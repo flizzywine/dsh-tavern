@@ -355,11 +355,20 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   assert.ok(registeredPanel && registeredStatus && registeredTurnView)
   assert.ok(dom.window.document.getElementById(mod.__test.MB_STYLE_ID), '应注入内置样式表')
 
+  // 模拟宿主 TavernPluginStatusSection：当 section.render 返回 null 时整块隐藏（不渲染外层 section 与标题）
+  function HostStatusSection({ section, gameId }) {
+    const body = section.render({ gameId })
+    if (!body) return null
+    return React.createElement('section', { className: 'dsh-tavern-status-section dsh-tavern-plugin-status-section' },
+      React.createElement('div', { className: 'dsh-tavern-status-label' }, section.title),
+      body)
+  }
+
   // 1. 测试右侧栏统一状态卡：展示摘要 + 触发 tidy + 跳转记忆簿面板
   const container = dom.window.document.getElementById('root')
   const root = createRoot(container)
   await act(async () => {
-    root.render(registeredStatus.render({ gameId: 'g1' }))
+    root.render(React.createElement(HostStatusSection, { section: registeredStatus, gameId: 'g1' }))
   })
   assert.match(container.textContent, /2 条记忆/)
   assert.match(container.textContent, /记到第 10 轮/)
@@ -381,17 +390,18 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   await act(async () => {
     root.render(React.createElement(React.Fragment, null,
       registeredPanel.render({ gameId: 'g1' }),
-      registeredStatus.render({ gameId: 'g1' })))
+      React.createElement(HostStatusSection, { section: registeredStatus, gameId: 'g1' })))
   })
   assert.match(container.textContent, /林雪/)
   assert.match(container.textContent, /看海之约/)
   assert.match(container.textContent, /别叫我会长/)
 
-  // 顶部总开关：点击关闭 -> 面板显示暂停提示、禁用整理按钮、设置抽屉同步关闭、右侧栏状态卡同步显示已关闭
+  // 顶部总开关：点击关闭 -> 面板显示暂停提示、禁用整理按钮；酒馆状态页里的记忆簿区块（标题+卡片）整体隐藏无残留
   const masterSwitch = container.querySelector('.mb-master-toggle [role="switch"]')
   assert.ok(masterSwitch, '面板顶部应有直观的一键总开关')
   assert.equal(masterSwitch.getAttribute('aria-checked'), 'true')
   assert.match(container.querySelector('.mb-master-label').textContent, /已开启/)
+  assert.ok(container.querySelector('.dsh-tavern-plugin-status-section'), '开启时状态页应渲染记忆簿区块')
 
   await act(async () => { masterSwitch.click() })
   assert.ok(calls.some(c => c.route === 'dsh-tavern-memory-book/settings' && c.args?.patch?.on === false))
@@ -399,14 +409,15 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   assert.match(container.querySelector('.mb-master-label').textContent, /已关闭/)
   assert.ok(container.querySelector('.mb-header.is-disabled'), '关闭时顶部卡片应呈现灰态/关闭样式')
   assert.match(container.querySelector('.mb-paused-banner').textContent, /记忆簿已关闭，当前暂停自动整理与召回/)
-  assert.ok(container.querySelector('.mb-status-card.is-disabled'), '右侧栏状态卡应同步显示已关闭状态')
-  assert.match(container.querySelector('.mb-status-card').textContent, /已关闭 · 暂停自动整理与召回/)
+  assert.equal(container.querySelector('.dsh-tavern-plugin-status-section'), null, '关闭时酒馆状态页的记忆簿区块（含标题与卡片）应整体隐藏无残留')
+  assert.equal(container.querySelector('.mb-status-card'), null, '关闭时不应残留灰态状态卡')
 
-  // 再次点击顶部总开关恢复开启
+  // 再次点击顶部总开关恢复开启：酒馆状态页记忆簿区块应实时恢复显示
   await act(async () => { container.querySelector('.mb-master-toggle [role="switch"]').click() })
   assert.equal(container.querySelector('.mb-master-toggle [role="switch"]').getAttribute('aria-checked'), 'true')
   assert.equal(container.querySelector('.mb-paused-banner'), null, '恢复开启后应隐藏暂停提示')
-  assert.equal(container.querySelector('.mb-status-card.is-disabled'), null, '右侧栏状态卡应恢复开启状态')
+  assert.ok(container.querySelector('.dsh-tavern-plugin-status-section'), '重新开启后酒馆状态页记忆簿区块应实时恢复')
+  assert.ok(container.querySelector('.mb-status-card'), '重新开启后状态卡应实时恢复')
 
   // 点击「人物」胶囊筛选
   const personChip = [...container.querySelectorAll('.mb-chip')].find(b => b.textContent.includes('人物'))

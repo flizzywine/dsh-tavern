@@ -1082,29 +1082,23 @@ window.__ModuleLoader__.load({
         }
       }
 
-      if (!page) {
-        return h('div', { className: 'mb-status-card' },
-          h('div', { className: 'mb-status-meta' }, '正在读取记忆簿状态…'))
-      }
+      if (!page || page.settings?.on === false) return null
 
-      const isEnabled = page.settings?.on !== false
-      const modeLabel = !isEnabled ? '已关闭' : (MODE_TEXT[page.mode] || page.mode)
+      const modeLabel = MODE_TEXT[page.mode] || page.mode
 
-      return h('div', { className: 'mb-status-card' + (!isEnabled ? ' is-disabled' : '') },
+      return h('div', { className: 'mb-status-card' },
         h('div', { className: 'mb-status-top' },
           h('div', { className: 'mb-status-count-row' },
             h('span', { className: 'mb-status-count' }, `${page.stats.total} 条记忆`),
             page.stats.pinned > 0 ? h('span', { className: 'mb-pill is-accent' }, `📌 ${page.stats.pinned}`) : null,
             page.stats.edited > 0 ? h('span', { className: 'mb-pill' }, `✎ ${page.stats.edited}`) : null),
-          h('span', { className: 'mb-pill ' + (!isEnabled ? 'is-off' : (page.mode === 'off' ? 'is-off' : 'is-ok')) }, modeLabel)),
+          h('span', { className: 'mb-pill ' + (page.mode === 'off' ? 'is-off' : 'is-ok') }, modeLabel)),
 
         h('div', { className: 'mb-status-meta' },
-          !isEnabled
-            ? '已关闭 · 暂停自动整理与召回'
-            : (page.tidiedThrough > 0
-              ? `记到第 ${page.tidiedThrough} 轮 · 早于第 ${page.coveredThrough} 轮算旧事`
-              : '尚未整理，玩几轮后可点下方按钮手动整理'),
-          isEnabled && page.fromMirror ? ' · 退回镜像' : ''),
+          page.tidiedThrough > 0
+            ? `记到第 ${page.tidiedThrough} 轮 · 早于第 ${page.coveredThrough} 轮算旧事`
+            : '尚未整理，玩几轮后可点下方按钮手动整理',
+          page.fromMirror ? ' · 退回镜像' : ''),
 
         feedback
           ? h('div', { className: `mb-status-feedback is-${feedback.type}`, role: feedback.type === 'error' ? 'alert' : 'status' },
@@ -1115,7 +1109,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'mb-status-actions' },
           h('button', {
             type: 'button', className: 'mb-btn is-primary',
-            disabled: tidying || !page.turn || !isEnabled,
+            disabled: tidying || !page.turn,
             onClick: triggerTidy,
           }, tidying ? h('span', { className: 'mb-spinner' }) : null, tidying ? '整理中…' : '现在整理记忆'),
           typeof ui?.openPanel === 'function'
@@ -1185,7 +1179,11 @@ window.__ModuleLoader__.load({
             ui.registerStatusSection({
               id: 'memory-book',
               title: '记忆簿',
-              render: ({ gameId }) => h(StatusCard, { ui, gameId }),
+              // 直接调用 StatusCard 以在宿主 TavernPluginStatusSection 内执行 hooks：
+              // 当记忆簿关闭返回 null 时，宿主会整块跳过外层 section 与「记忆簿」标题。
+              render: function RenderMemoryBookStatus({ gameId }) {
+                return StatusCard({ ui, gameId })
+              },
             })
           }
         } catch { /* 状态分节是附加能力 */ }
