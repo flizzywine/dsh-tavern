@@ -229,7 +229,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-count-note { grid-column: 2; color: var(--dsw-alias-label-primary); font-size: 12px; }
 .dti-model-feedback { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }
 .dti-presets-heading { display: flex; align-items: center; justify-content: space-between; }
-.dti-daily-prompt .dti-presets-heading { padding: 8px var(--dti-settings-inset) 5px; font-size: 14px; }
+.dti-daily-prompt .dti-presets-heading { padding: 8px var(--dti-settings-inset) 5px; font-size: 14px; gap: 8px; flex-wrap: wrap; }
+.dti-daily-prompt .dti-presets-heading strong { margin-inline-end: auto; }
 .dti-prompt-page { align-items: start; }
 .dti-daily-prompt .dti-overview-row { grid-template-columns: 5em minmax(0, 1fr); gap: 8px; }
 .dti-daily-prompt .dti-prompt-choice textarea { min-height: 54px; }

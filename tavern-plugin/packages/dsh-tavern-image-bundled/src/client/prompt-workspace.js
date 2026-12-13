@@ -88,21 +88,31 @@
       ]
     }
 
-    function PromptWorkspace({ config, workflows = [], definitions, save, booksState, editingTemplate, select: selectTemplate, renderResource, onTry }) {
-      const currentBook = config.promptSystem !== 'workbench' ? currentWorldbookTemplate(config, booksState) : null
-      const [bookTemplate, selectBookTemplate] = React.useState(null)
-      React.useEffect(() => selectBookTemplate(null), [config.promptSystem, config.worldbookBookId])
-      const select = currentBook ? selectBookTemplate : selectTemplate
+    function storyPreset(config) {
+      const id = config.activePromptPreset || defaultStoryPresetId(config)
+      if (!id) return config.promptDefault
+      return config.promptPresets?.find(item => item.id === id) || config.promptPresetLibrary?.find(item => item.id === id)
+    }
+
+    function currentComposition(config, booksState) {
+      if (config.promptSystem !== 'workbench') return currentWorldbookTemplate(config, booksState)
+      if (!config.storyPromptOverrides) return null
+      const preset = composeStoryPreset(storyPreset(config), config.storyPromptOverrides, config.promptMode)
+      return preset && { ...preset, id: 'story:current', name: (globalThis.__dshTavernT?.("imageSettings.currentCombo") ?? "当前组合") + ' · ' + preset.name }
+    }
+
+    function PromptWorkspace({ config, workflows = [], definitions, save, booksState, editingTemplate, select, renderResource, onTry }) {
+      const composition = currentComposition(config, booksState)
       const library = config.promptPresetLibrary || []
       const templates = library.filter(item => {
         if (item.id === 'structured-template') return false
         // Old style and Agent presets remain editable as copies when already selected.
         if (item.id?.startsWith('galgame-') || item.id === 'story-agent-default') {
-          return !currentBook && item.id === config.activePromptPreset
+          return config.promptSystem === 'workbench' && item.id === config.activePromptPreset
         }
         return true
       })
-      if (currentBook) templates.unshift(currentBook)
+      if (composition) templates.unshift(composition)
       const saved = config.promptPresets || EMPTY_PROMPT_PRESETS
       const limit = config.promptPresetLimit || 60
       const storageKey = 'dsh-tavern-image-prompt-draft-v1'
@@ -140,7 +150,7 @@
         const generationRules = typeof structure.generationRules === 'string' ? structure.generationRules.slice(0, 4000) : ''
         return exposePromptGeneration({ ...rest, structure: { format: structure.format, purpose: structure.purpose || 'both', blocks, ...(structure.scenarios ? { scenarios: JSON.parse(JSON.stringify(structure.scenarios)) } : {}), ...(Array.isArray(structure.inputs) ? { inputs: JSON.parse(JSON.stringify(structure.inputs)) } : {}), targets, ...(generationRules ? { generationRules } : {}) } })
       }
-      const [editOpen, setEditOpen] = React.useState(!currentBook && editingTemplate != null)
+      const [editOpen, setEditOpen] = React.useState(editingTemplate != null && editingTemplate !== composition?.id)
       const templateEditorId = React.useId()
       const initialDraft = React.useMemo(() => ({
         presets: saved.map(exposePromptGeneration), defaultTemplate: exposePromptGeneration(config.promptDefault),
@@ -160,9 +170,9 @@
       const defaultDraft = workspace.value.defaultTemplate
       const setDraft = presets => workspace.update(current => ({ ...current, presets }))
       const setDefaultDraft = defaultTemplate => workspace.update(current => ({ ...current, defaultTemplate }))
-      const requestedTemplate = currentBook ? bookTemplate ?? currentBook.id : editingTemplate ?? (config.promptEffectivePreset || config.activePromptPreset || '')
+      const requestedTemplate = editingTemplate ?? composition?.id ?? (config.activePromptPreset || defaultStoryPresetId(config))
       const selected = requestedTemplate === '' || [...templates, ...draft].some(item => item.id === requestedTemplate)
-        ? requestedTemplate : currentBook?.id || ''
+        ? requestedTemplate : composition?.id || ''
       const [query, setQuery] = React.useState('')
       const [projectFilter, setProjectFilter] = React.useState('')
       const [importText, setImportText] = React.useState('')
@@ -211,15 +221,21 @@
       }
       const editStructure = patch => edit({ structure: { ...structure, ...patch } })
       const append = (source, blank = false) => {
-        if (draft.length >= limit) return
-        const copyStyle = source && source === currentBook && !source.independent &&
+        if (draft.length >= limit || source?.structure?.blocks?.length > PROMPT_BLOCK_LIMIT) {
+          setMessage(globalThis.__dshTavernT?.("imageSettings.copyLimit") ?? "预设或模块数量已达上限，请先精简后再另存。")
+          return
+        }
+        const copyStyle = source && source === composition && config.promptSystem !== 'workbench' && !source.independent &&
           !PROMPT_PRESET_TEXT_FIELDS.some(key => source[key]) &&
           availableImageStyles(config).find(style => style.id === config.activePreset && style.enabled !== false)
+        const book = source && source === composition && config.promptSystem !== 'workbench'
+          ? worldbookChoices('main', booksState.library).find(item => item.id === config.worldbookBookId) : null
         source = source ? JSON.parse(JSON.stringify(source)) : null
         const item = source
           ? { ...source, id: 'custom-' + newPromptTryoutId(), name: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: source.name }) : (source.name + ' 副本')), enabled: true }
           : { id: 'custom-' + newPromptTryoutId(), name: (globalThis.__dshTavernT?.("imagePromptWorkspace.newName") ?? "新预设"), positive: '', negative: '', enabled: true, independent: true }
         if (!source && projectFilter.startsWith('project:')) item.project = projectFilter.slice(8)
+        if (book) item.name = [book.name, copyStyle?.name].filter(Boolean).join(' · ').slice(0, 80)
         item.structure = { ...source?.structure, format: source?.structure?.format || 'structured',
           blocks: blank ? [{ kind: 'scene', title: (globalThis.__dshTavernT?.("scriptCardUpdate.625b392c") ?? "场景"), text: '' }, generationBlock] : source?.structure?.blocks || defaultBlocks, targets: source?.structure?.targets || [] }
         if (copyStyle) {
@@ -233,9 +249,16 @@
         setProjectFilter(item.project ? 'project:' + item.project : '')
         setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.draftSavedLater") ?? "草稿已创建，编辑后点「保存预设」"))
       }
-      async function persist(next, activePromptPreset, useForStory = false) {
-        const nextDefault = defaultDraft
-        for (const item of nextDefault ? [...next, nextDefault] : next) {
+      React.useEffect(() => {
+        if (editingTemplate === 'copy:current') append(composition || storyPreset(config))
+      }, [editingTemplate])
+      async function persist(useForStory = false) {
+        // Save only the selected preset. A batch of imported presets is saved together.
+        const byId = new Map(saved.map(item => [item.id, item]))
+        const importing = selected.startsWith('import-') && !byId.has(selected)
+        const changes = draft.filter(item => item.id === selected ||
+          (importing && item.id.startsWith('import-') && !byId.has(item.id)))
+        for (const item of isDefault ? [profile] : changes) {
           const incomplete = item.structure?.blocks.find(block => block.kind === 'lora' && block.enabled !== false &&
             (!block.workflowId || !block.node || !block.text.trim()))
           if (incomplete) {
@@ -256,16 +279,21 @@
         }
         setBusy(true)
         try {
-          const result = await save({ promptPresets: next,
-            ...(!currentBook || (useForStory && !activePromptPreset) || nextDefault && JSON.stringify(nextDefault) !== JSON.stringify(initialDraft.defaultTemplate)
-              ? { promptDefault: nextDefault || fallback } : {}),
+          for (const item of changes) byId.set(item.id, item)
+          const result = await save({
+            ...(changes.length ? { promptPresets: Array.from(byId.values()) } : {}),
+            ...(isDefault ? { promptDefault: profile } : {}),
             ...(workspace.revision ? { promptRevision: workspace.revision } : {}),
-            ...(useForStory ? { promptSystem: 'workbench', activePromptPreset } : {}) })
+            ...(useForStory ? { promptSystem: 'workbench', activePromptPreset: selected, storyPromptOverrides: null } : {}) })
           if (!result) { setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.567607ef") ?? "保存失败，草稿已保留")); return false }
           const updated = result.state?.config || {}
-          workspace.reset({ presets: (updated.promptPresets || next).map(exposePromptGeneration),
-            defaultTemplate: exposePromptGeneration(Object.hasOwn(updated, 'promptDefault') ? updated.promptDefault : nextDefault) }, updated.promptRevision)
-          if (useForStory) selectTemplate(activePromptPreset)
+          const baseline = { presets: updated.promptPresets.map(exposePromptGeneration), defaultTemplate: exposePromptGeneration(updated.promptDefault) }
+          const committed = new Map(baseline.presets.map(item => [item.id, item]))
+          workspace.reset(baseline, updated.promptRevision, {
+            presets: draft.map(item => changes.includes(item) ? committed.get(item.id) : item),
+            defaultTemplate: isDefault ? baseline.defaultTemplate : defaultDraft,
+          })
+          if (useForStory) select(selected)
           clearLegacyDrafts()
           setMessage((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
           return true
@@ -277,7 +305,7 @@
         const remainingDrafts = draft.filter(item => item.id !== id)
         if (!saved.some(item => item.id === id)) {
           updateDraft(remainingDrafts)
-          select(currentBook?.id || (activeId === id ? '' : activeId))
+          select(composition?.id || (activeId === id ? '' : activeId))
           setDeleteRequest(null); setDeleteNote((globalThis.__dshTavernT?.("imagePromptWorkspace.draftDeleted") ?? "已删除预设草稿"))
           return
         }
@@ -293,7 +321,7 @@
             defaultTemplate: exposePromptGeneration(Object.hasOwn(updated, 'promptDefault') ? updated.promptDefault : config.promptDefault) }
           workspace.reset(baseline, updated.promptRevision, { ...workspace.value, presets: remainingDrafts })
           clearLegacyDrafts()
-          select(currentBook?.id || nextActive); setDeleteRequest(null)
+          select(composition?.id || nextActive); setDeleteRequest(null)
           setDeleteNote((globalThis.__dshTavernT?.("imagePromptWorkspace.deleted", { p0: deleteRequest.name }) ?? ('已删除预设「' + deleteRequest.name + '」')))
         } catch (error) { setDeleteNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9eaf5841", { p0: error.message }) : ('删除失败：' + error.message))) }
         finally { setBusy(false) }
@@ -330,8 +358,8 @@
       const purpose = structure.purpose || 'both'
       const purposeLabel = { both: (globalThis.__dshTavernT?.("imagePromptWorkspace.f25de541") ?? "生成与改图"), generate: (globalThis.__dshTavernT?.("imagePromptWorkspace.55e7017a") ?? "生成图片"), edit: (globalThis.__dshTavernT?.("imagePromptWorkspace.00097eec") ?? "编辑已有图片") }[purpose]
       const targets = structure.targets || []
-      const canUseForStory = profile && profile !== currentBook && profile.enabled !== false && purpose !== 'edit'
-        && (currentBook || selected !== activeId)
+      const canUseForStory = profile && profile !== composition && profile.enabled !== false && purpose !== 'edit'
+        && (composition || selected !== activeId)
       return h('section', { className: 'dti-workbench', 'aria-label': (globalThis.__dshTavernT?.("common.27b7e936") ?? "生图工作台") },
         h('style', null, PROMPT_WORKSPACE_CSS),
         !structureSupported ? h('p', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4426c42e") ?? "请重启 DSH NEXT 载入结构编辑器。")) : null,
@@ -345,15 +373,15 @@
               profile && purpose !== 'edit' ? h('button', { type: 'button', className: 'dti-secondary',
                 onClick: () => onTry(profile) }, (globalThis.__dshTavernT?.("imageSettings.trialPreset") ?? "试写预设")) : null,
               canUseForStory ? h('button', { type: 'button', className: 'dti-primary', disabled: workspace.conflict,
-                onClick: () => persist(draft, selected, true) },
+                onClick: () => persist(true) },
                 (globalThis.__dshTavernT?.("imagePromptWorkspace.useForStory") ?? "用于正文配图")) : null,
               h('button', { type: 'button', className: 'dti-secondary', 'aria-controls': templateEditorId, 'aria-expanded': editOpen,
                 onClick: () => setEditOpen(open => !open) }, editable ? (globalThis.__dshTavernT?.("imagePromptWorkspace.editPreset") ?? "编辑预设")
                   : (globalThis.__dshTavernT?.("imagePromptWorkspace.viewPreset") ?? "查看预设")),
               editable && (editOpen || workspace.dirty) ? h('button', { type: 'button', className: 'dti-secondary', disabled: workspace.conflict,
-                onClick: () => persist(draft, activeId) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.savePreset") ?? "保存预设")) : null,
+                onClick: () => persist() }, (globalThis.__dshTavernT?.("imagePromptWorkspace.savePreset") ?? "保存预设")) : null,
               profile && !editable ? h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit,
-                onClick: () => append(profile) }, profile === currentBook ? (globalThis.__dshTavernT?.("imagePromptWorkspace.saveAs") ?? "另存为预设")
+                onClick: () => append(profile) }, profile === composition ? (globalThis.__dshTavernT?.("imagePromptWorkspace.saveAs") ?? "另存为预设")
                   : (globalThis.__dshTavernT?.("imagePromptWorkspace.aaa692f8") ?? "复制并编辑")) : null,
               h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(null, true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.create") ?? "新建预设")),
               custom && deleteRequest?.id !== selected ? h('button', { type: 'button', className: 'dti-secondary',
@@ -445,9 +473,7 @@
     }
 
     function PromptTryout({ open, config, options, definitions, draft, bookRevision, storyImageTarget, waitForSettings, setTab, onComplete }) {
-      const active = config.activePromptPreset || defaultStoryPresetId(config)
-      const livePreset = active ? [...(config.promptPresets || []), ...(config.promptPresetLibrary || [])].find(item => item.id === active) : config.promptDefault
-      const profile = draft || (config.promptSystem === 'workbench' ? livePreset : null)
+      const profile = draft || (config.promptSystem === 'workbench' ? composeStoryPreset(storyPreset(config), config.storyPromptOverrides, config.promptMode) : null)
       const format = profile?.structure?.format || config.promptEffectiveFormat
       const [more, setMore] = React.useState(false)
       const [inputs, setInputs] = React.useState({})
@@ -497,7 +523,7 @@
           text: candidate?.prompts || scene, target,
           generationMode: reference ? 'reference' : generationMode || config.generationMode || 'text',
           ...(reference ? { sourceImage: reference } : {}), ...(selectedStyle ? { tryoutStyle: selectedStyle } : {}),
-          ...(draft ? { template: draft } : { storyTarget: true }), usage: usage || 'story', compare, inputs,
+          ...(draft ? { template: draft } : { storyTarget: true, sessionId: String(lastSessionId || '') }), usage: usage || 'story', compare, inputs,
           ...(useSubject ? { subjects: [subject] } : {}),
           ...(candidate ? plannedPromptFields(candidate) : {}),
         }
@@ -779,34 +805,61 @@
       }))]
     }
 
+    function RuleSourceSelect({ booksState, bookId, allowCustom, onChange, ...props }) {
+      return h('select', { ...props, 'aria-label': globalThis.__dshTavernT?.("imageSettings.ruleSource") ?? "规则来源",
+        value: typeof bookId === 'string' ? 'worldbook:' + bookId : 'custom',
+        onChange: event => onChange(event.target.value === 'custom' ? undefined : event.target.value.slice('worldbook:'.length)) },
+        allowCustom ? h('option', { value: 'custom' }, globalThis.__dshTavernT?.("imageSettings.customRules") ?? "自写规则") : null,
+        h(WorldbookRuleOptions, { booksState, bookId, forTemplate: allowCustom }))
+    }
+
     function DailyPromptSettings({ config, save, booksState, providers, setTab, selectTemplate }) {
       const [editingBook, setEditingBook] = React.useState(null)
       const daily = config.promptSystem !== 'workbench'
-      const bookId = config.worldbookBookId || ''
-      const format = config.promptMode || 'auto'
-      const bookFormat = bookId.split(':')[0]
-      const initialFormat = PROMPT_MODES_UI.some(([id]) => id !== 'auto' && id === bookFormat)
-        ? bookFormat : config.worldbookEditorFormat || config.promptEffectiveFormat || 'tags'
       const fallbackId = defaultStoryPresetId(config)
       const activeId = config.activePromptPreset || fallbackId
-      const preset = [...(config.promptPresets || []), ...(config.promptPresetLibrary || [])].find(item => item.id === activeId)
+      const base = storyPreset(config)
+      const profile = daily ? currentWorldbookTemplate(config, booksState) : composeStoryPreset(base, config.storyPromptOverrides, config.promptMode)
+      const output = profile?.structure?.blocks.find(block => block.kind === 'output' && block.enabled !== false)
+      const bookId = output?.worldbookBookId
+      const hasBook = typeof bookId === 'string'
+      const format = profile?.structure?.format || config.promptMode || 'auto'
+      const initialFormat = format === 'auto' ? config.promptEffectiveFormat || 'tags' : format
       const saved = (config.promptPresets || []).filter(isStoryTemplate)
       const presets = [...saved, ...(config.promptPresetLibrary || []).filter(item => item.registered && item.structure?.purpose !== 'edit')]
-      const rule = daily ? 'worldbook:' + bookId : 'template:' + activeId
-      async function chooseRule(event) {
+      const selection = daily ? 'daily' : 'template:' + activeId
+      async function choosePreset(event) {
         const value = event.target.value
-        if (value.startsWith('worldbook:')) {
-          const worldbookBookId = value.slice('worldbook:'.length)
-          return save(daily ? { worldbookBookId } : { promptSystem: 'worldbook', worldbookBookId, activePromptPreset: '' })
-        }
-        const id = value.slice('template:'.length)
-        if (await save({ promptSystem: 'workbench', activePromptPreset: id })) {
-          if (editingBook) setEditingBook(false)
-          selectTemplate(id)
+        const activePromptPreset = value === 'daily' ? '' : value.slice('template:'.length)
+        if (await save({ promptSystem: value === 'daily' ? 'worldbook' : 'workbench', activePromptPreset, storyPromptOverrides: null })) {
+          setEditingBook(null)
+          selectTemplate(null)
         }
       }
-      const styleLocked = daily ? preset?.id === 'no-style' : (preset || config.promptDefault)?.independent === true
+      function changeSetting(field, value) {
+        if (field === 'styleId' && !independentStyle) return save({ activePreset: value })
+        if (daily) return save({ [field === 'format' ? 'promptMode' : field]: value })
+        return save(latest => {
+          const original = base?.structure?.blocks.find(block => block.kind === 'output' && block.enabled !== false)
+          const defaults = { format: base?.structure?.format || config.promptMode || 'auto', worldbookBookId: original?.worldbookBookId, styleId: '' }
+          const overrides = { ...latest.storyPromptOverrides }
+          if (value === defaults[field]) delete overrides[field]
+          else overrides[field] = value ?? null
+          return { storyPromptOverrides: Object.keys(overrides).length ? overrides : null, promptRevision: config.promptRevision }
+        })
+      }
+      function openPresets(id) {
+        selectTemplate(id)
+        setTab('presets')
+      }
+      const independentStyle = !daily && profile?.independent === true
       const styles = availableImageStyles(config).filter(item => item.enabled !== false)
+      const styleId = independentStyle ? config.storyPromptOverrides?.styleId || '' : config.activePreset || ''
+      const linkedStyle = base?.structure?.blocks.find(block => block.kind === 'style' && block.enabled !== false && (!block.usage || block.usage === 'story'))
+      const presetStyle = styles.find(item => item.id === linkedStyle?.styleId)
+      const styleName = independentStyle
+        ? (globalThis.__dshTavernT?.("imageSettings.presetStyle") ?? "预设画风") + (presetStyle ? ' · ' + presetStyle.name : '')
+        : (globalThis.__dshTavernT?.("imageSettings.defaultStyle") ?? "默认画风")
       const styleOption = item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name)
       const builtins = styles.filter(item => item.builtin)
       const row = (label, field, action) => h('div', { className: 'dti-overview-row' },
@@ -814,41 +867,55 @@
         h('div', { className: 'dti-prompt-choice' }, field, action))
       const editLabel = (globalThis.__dshTavernT?.("imageSettings.manageBook") ?? "编辑世界书")
       const styleLabel = (globalThis.__dshTavernT?.("imageSettings.style") ?? "画风")
-      const ruleLabel = (globalThis.__dshTavernT?.("imageSettings.rule") ?? "配图规则")
+      const presetLabel = globalThis.__dshTavernT?.("imageSettings.storyPreset") ?? "配图预设"
+      const ruleLabel = globalThis.__dshTavernT?.("imageSettings.ruleSource") ?? "规则来源"
       const outputLabel = (globalThis.__dshTavernT?.("imageSettings.output") ?? "输出写法")
       const extraLabel = (globalThis.__dshTavernT?.("imageSettings.extra") ?? "补充要求")
       return h('div', { className: 'dti-overview dti-daily-prompt' },
         h('div', { className: 'dti-presets-heading' },
           h('strong', null, (globalThis.__dshTavernT?.("imageSettings.liveTrial") ?? "正文配图")),
-          h('button', { type: 'button', className: 'dti-prompt-link', onClick: () => setTab('presets') }, (globalThis.__dshTavernT?.("imageSettings.presetGroup") ?? "我的预设"))),
-        row(ruleLabel,
-          h('select', { className: 'dti-control', 'aria-label': ruleLabel, value: rule, onChange: chooseRule },
-            h(WorldbookRuleOptions, { booksState, bookId }),
+          !daily && config.storyPromptOverrides ? h('button', { type: 'button', className: 'dti-prompt-link',
+            onClick: () => save({ storyPromptOverrides: null }) }, globalThis.__dshTavernT?.("imageSettings.resetCombo") ?? "还原预设") : null,
+          h('button', { type: 'button', className: 'dti-prompt-link', onClick: () => openPresets('copy:current') },
+            globalThis.__dshTavernT?.("imagePromptWorkspace.saveAs") ?? "另存为预设")),
+        row(presetLabel,
+          h('select', { className: 'dti-control', 'aria-label': presetLabel, value: selection, onChange: choosePreset },
+            h('option', { value: 'daily' }, globalThis.__dshTavernT?.("imageSettings.dailyPreset") ?? "日常配图"),
             h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.presetsLabel") ?? "预设") },
               !fallbackId ? h('option', { value: 'template:' }, (globalThis.__dshTavernT?.("imageSettings.defaultCombo") ?? "默认预设")) : null,
               !daily && activeId && !presets.some(item => item.id === activeId)
-                ? h('option', { value: rule, hidden: true, disabled: true }, preset?.name || activeId) : null,
+                ? h('option', { value: selection, hidden: true, disabled: true }, base?.name || activeId) : null,
               presets.map(item => h('option', { key: item.id, value: 'template:' + item.id },
                 (item.name || (globalThis.__dshTavernT?.("imageSettings.unnamed") ?? "未命名预设")) + (item.registered ? ' · ' + item.source : ''))))),
-          daily ? h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': editLabel, 'aria-expanded': Boolean(editingBook),
+          h('button', { type: 'button', className: 'dti-prompt-link', onClick: () => setTab('presets') },
+            globalThis.__dshTavernT?.("imageSettings.presetGroup") ?? "我的预设")),
+        row(ruleLabel,
+          h(RuleSourceSelect, { className: 'dti-control', booksState, bookId, allowCustom: !daily,
+            onChange: id => {
+              if (id === undefined) setEditingBook(false)
+              changeSetting('worldbookBookId', id)
+            } }),
+          hasBook ? h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': editLabel, 'aria-expanded': Boolean(editingBook),
             onClick: () => setEditingBook(!editingBook) }, editingBook ? (globalThis.__dshTavernT?.("imageSettings.collapseBook") ?? "收起编辑") : (globalThis.__dshTavernT?.("imageSettings.quickBookEdit") ?? "编辑"))
-            : h('button', { type: 'button', className: 'dti-prompt-link',
-              onClick: () => save({ promptSystem: 'worldbook', activePromptPreset: '' }) }, (globalThis.__dshTavernT?.("imageSettings.restoreDaily") ?? "恢复日常设置"))),
-        daily && booksState.error ? h('p', { role: 'status', className: 'dti-setting-body' }, booksState.error) : null,
-        editingBook !== null ? h('div', { className: 'dti-book-editor', hidden: !daily || !editingBook },
+            : h('button', { type: 'button', className: 'dti-prompt-link', onClick: () => openPresets(activeId) },
+              globalThis.__dshTavernT?.("imageSettings.quickBookEdit") ?? "编辑")),
+        booksState.error ? h('p', { role: 'status', className: 'dti-setting-body' }, booksState.error) : null,
+        editingBook !== null && hasBook ? h('div', { className: 'dti-book-editor', hidden: !editingBook },
           h(LegacyWorldbookPanel, { initialFormat, selection: bookId, save, providers, booksState })) : null,
-        editingBook && daily ? null : h(React.Fragment, null,
-          styleLocked ? null : row(styleLabel,
-            h('select', { className: 'dti-control', 'aria-label': styleLabel, value: config.activePreset || '',
-              onChange: event => save({ activePreset: event.target.value }) },
-              h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.defaultStyle") ?? "默认画风")),
+        editingBook && hasBook ? null : h(React.Fragment, null,
+          daily && profile.independent ? null : row(styleLabel,
+            h('select', { className: 'dti-control', 'aria-label': styleLabel, value: styleId,
+              onChange: event => changeSetting('styleId', event.target.value) },
+              h('option', { value: '' }, styleName),
+              styleId && !styles.some(item => item.id === styleId) ? h('option', { value: styleId, disabled: true },
+                globalThis.__dshTavernT?.("imagePromptStructureEditor.e279e849") ?? "原画风已不可用") : null,
               styles.filter(item => !item.builtin).map(styleOption),
               builtins.length ? h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.builtinLooks") ?? "内置画风") }, builtins.map(styleOption)) : null),
             h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.goStyles") ?? "管理画风"),
               onClick: () => setTab('library') }, (globalThis.__dshTavernT?.("imageSettings.quickStyleEdit") ?? "管理"))),
-          daily ? row(outputLabel, h('select', { className: 'dti-control', 'aria-label': outputLabel, value: format,
-            onChange: event => save({ promptMode: event.target.value }) },
-            PROMPT_MODES_UI.map(([id, name]) => h('option', { key: id, value: id }, id === 'auto' ? (globalThis.__dshTavernT?.("imageSettings.followChannel") ?? "跟随渠道") : name)))) : null,
+          row(outputLabel, h('select', { className: 'dti-control', 'aria-label': outputLabel, value: format,
+            onChange: event => changeSetting('format', event.target.value) },
+            PROMPT_MODES_UI.map(([id, name]) => h('option', { key: id, value: id }, id === 'auto' ? (globalThis.__dshTavernT?.("imageSettings.followChannel") ?? "跟随渠道") : name)))),
           row(extraLabel, h(PresetTextField, { ariaLabel: extraLabel, value: config.plannerExtra || '', multiline: true,
             placeholder: (globalThis.__dshTavernT?.("imageSettings.extraExample") ?? "例如，优先画人物互动，保留远景"), onCommit: plannerExtra => save({ plannerExtra }) })),
           // Only the style part of the template changes for this card, including a local player override.

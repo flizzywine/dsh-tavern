@@ -127,15 +127,9 @@
               promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), style: S.input, value: block.format || structure.format, disabled: !editable,
                 onChange: event => patchBlock(index, { format: event.target.value }) },
                 PROMPT_MODES_UI.map(([id, label]) => h('option', { key: id, value: id }, globalThis.__dshTavernI18n?.translateText?.(label) ?? label)))),
-              promptField(sourceLabel, h('select', { 'aria-label': sourceLabel, style: S.input, disabled: !editable,
-                value: usesWorldbook ? 'worldbook:' + block.worldbookBookId : 'custom',
-                onChange: event => {
-                  setResourceOpen(null)
-                  const value = event.target.value
-                  patchBlock(index, { worldbookBookId: value === 'custom' ? undefined : value.slice('worldbook:'.length) })
-                } },
-                h('option', { value: 'custom' }, globalThis.__dshTavernT?.("imageSettings.customRules") ?? "自写规则"),
-                h(WorldbookRuleOptions, { booksState, bookId: block.worldbookBookId, forTemplate: true }))),
+              promptField(sourceLabel, h(RuleSourceSelect, { style: S.input, disabled: !editable, booksState,
+                bookId: block.worldbookBookId, allowCustom: true,
+                onChange: worldbookBookId => { setResourceOpen(null); patchBlock(index, { worldbookBookId }) } })),
               usesWorldbook ? null : promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), style: promptArea(100), value: block.text, readOnly: !editable, maxLength: 4000,
                 onChange: event => patchBlock(index, { text: event.target.value }) })))
               : block.kind === 'scene' ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.8896a257") ?? "把画面描述放在这里。已有同名模块的分节按模块顺序排列。"))

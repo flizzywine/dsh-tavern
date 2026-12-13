@@ -264,6 +264,9 @@ export function promptConfigForTarget(config, workflow = null, channel = null) {
       resolvedPromptTemplate: config.resolvedPromptTemplate?.id === selected?.id ? config.resolvedPromptTemplate : undefined,
       ...(selected?.structure ? { promptMode: selected.structure.format } : {}) }
   }
+  if (config.promptSelectionResolved && config.resolvedPromptTemplate?.structure) {
+    return { ...config, promptMode: config.resolvedPromptTemplate.structure.format }
+  }
   const registered = registeredPresets.get(config.activePromptPreset)
   if (registered) return registered.structure ? { ...config, promptMode: registered.structure.format } : config
   const presets = [...BUILTIN_PROMPT_PRESETS, ...(Array.isArray(config.promptPresets) ? config.promptPresets : [])]

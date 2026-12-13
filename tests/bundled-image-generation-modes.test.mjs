@@ -123,6 +123,72 @@ test('a workbench output references live image rules in drafts and saved templat
   assert.doesNotMatch(systems.at(-1), /BOOK_DUSK/)
 })
 
+test('story worldbook and format overrides retain preset modules and routing without changing the draft or the next preset', async t => {
+  const systems = []
+  const channels = ['default', 'illustration'].map(id => ({ id, name: id, provider: 'openai', authMode: 'none', baseUrl: 'https://' + id + '.example.test/v1' }))
+  const preset = template('travel', 'paper cut')
+  preset.structure.targets = [{ kind: 'channel', id: 'illustration' }]
+  preset.structure.blocks.push(
+    { kind: 'style', title: '原画风', text: 'INK_WASH' },
+    { kind: 'output', title: '生成方式', format: 'natural', text: 'PRESET_RULE' },
+    { kind: 'rule', title: '光线', text: 'LIGHT_RULE' },
+  )
+  const other = { ...preset, id: 'other', name: 'other' }
+  const fixture = await imagePluginFixture(t, {
+    config: { promptSystem: 'workbench', plannerStrategy: 'original', generationMode: 'text',
+      imageBackend: 'openai', imageChannels: channels, activeImageChannel: 'default',
+      activePromptPreset: preset.id, promptPresets: [preset, other] },
+    llm: { async *stream(request) {
+      systems.push(request.system)
+      yield { type: 'text-delta', text: '<image><regex>旅人站在门前。</regex><prompts>a traveler at the door</prompts></image>' }
+    } },
+  })
+  const runtime = await fixture.start()
+  const original = (await runtime.request('state')).body.config.promptPresets
+  const book = await runtime.request('worldbook-library', { purpose: 'image', name: '旅途', worldbook: { entries: [{ content: 'TRAVEL_RULE' }] } })
+  assert.equal(book.status, 200, book.body.error)
+  const save = async config => {
+    const response = await runtime.request('config', { config })
+    assert.equal(response.status, 200, response.body.error)
+    return response.body.state.config
+  }
+  const storyPromptOverrides = { worldbookBookId: book.body.id, format: 'mixed' }
+  const saved = await save({ storyPromptOverrides })
+  assert.deepEqual(saved.promptPresets, original)
+  const input = { text: '旅人站在门前。', storyTarget: true }
+  const plan = await runtime.request('prompt-plan', input)
+  assert.equal(plan.status, 200, plan.body.error)
+  assert.equal(plan.body.worldbook?.id, book.body.id)
+  assert.match(systems.at(-1), /TRAVEL_RULE/)
+  assert.match(systems.at(-1), /LIGHT_RULE/)
+  assert.doesNotMatch(systems.at(-1), /PRESET_RULE/)
+  const preview = await runtime.request('prompt-preview', { storyTarget: true, text: plan.body.plans[0].prompts })
+  assert.equal(preview.status, 200, preview.body.error)
+  assert.equal(preview.body.result.target, 'illustration')
+  assert.equal(preview.body.result.promptMode, 'mixed')
+  assert.match(preview.body.result.positive, /paper cut/)
+  assert.match(preview.body.result.positive, /INK_WASH/)
+  await save({ storyPromptOverrides: { ...storyPromptOverrides, styleId: 'builtin:galgame-clean' } })
+  const restyled = await runtime.request('prompt-preview', input)
+  assert.match(restyled.body.result.positive, /Clean cel-shaded anime/)
+  assert.doesNotMatch(restyled.body.result.positive, /INK_WASH/)
+
+  const draft = await runtime.request('prompt-plan', { text: input.text, template: preset })
+  assert.equal(draft.status, 200, draft.body.error)
+  assert.equal(draft.body.worldbook, undefined)
+  assert.match(systems.at(-1), /PRESET_RULE/)
+  assert.doesNotMatch(systems.at(-1), /TRAVEL_RULE/)
+  await save({ storyPromptOverrides: null })
+  assert.equal((await runtime.request('prompt-preview', input)).body.result.promptMode, 'natural')
+  await save({ storyPromptOverrides })
+  const switched = await save({ activePromptPreset: other.id })
+  assert.equal(switched.activePromptPreset, other.id)
+  const nextPlan = await runtime.request('prompt-plan', input)
+  assert.equal(nextPlan.status, 200, nextPlan.body.error)
+  assert.equal(nextPlan.body.worldbook, undefined)
+  assert.equal((await runtime.request('prompt-preview', input)).body.result.promptMode, 'natural')
+})
+
 test('an existing named worldbook is selected independently of the editor and reaches the illustration planner', async t => {
   const bookId = 'book-77179ca2-8a65-402f-8efd-50b1cc8c060a'
   const systems = []

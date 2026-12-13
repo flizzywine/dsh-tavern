@@ -2,7 +2,7 @@ import { fillPromptInputs } from '../prompt-materials.js'
 import { matchPromptEntries } from '../prompt-entries.js'
 import { activePromptBlocks, normalizePromptUsage } from '../prompt-structure.js'
 import { randomInt } from 'node:crypto'
-import { selectGenerationConfig, usesWorldbook } from '../generation-selection.js'
+import { selectStoryConfig, usesWorldbook } from '../generation-selection.js'
 import { generationMechanism } from '../generation-mechanism.js'
 import { normalizePromptPresets, effectivePromptPreset, promptConfigForTarget, resolveStylePreset } from '../prompt-presets.js'
 import { applyComfyReferenceImages } from '../comfy-reference-images.js'
@@ -12,7 +12,7 @@ import { pickWorkflow } from '../comfy-workflows.js'
 
 export function createPromptPreview({
   config, generationModes, usable, referenceCapability, styleWorkflow, workflowAcceptsReferences,
-  startJob, createJob, beginTask, finishTask, planMessage, readBody,
+  startJob, createJob, beginTask, finishTask, planMessage, storyCardConfig, readBody,
 }) {
   return async function preview({ action, request, response, ok, needMethod, needPanelJson, runJson }) {
     if (!needMethod('POST') || !needPanelJson('请从 DSH Tavern 生图面板试拼提示词')) return
@@ -31,18 +31,18 @@ export function createPromptPreview({
         if (!workflow) throw new Error('这个工作流当前不可用')
         base.imageBackend = 'comfyui'
       }
-      const draft = { ...base }
+      const sessionId = String(input.sessionId ?? '')
+      let draft = { ...base }
       let independent = false
       if (input.template !== undefined) {
         const [template] = normalizePromptPresets(input.template ? [{ ...input.template, id: 'prompt-preview', enabled: true }] : [])
         independent = template?.independent === true
         if (template?.structure) Object.assign(draft, { promptSystem: 'workbench', promptSelectionResolved: true })
         Object.assign(draft, { promptPresets: template ? [template] : [], activePromptPreset: template?.id ?? '', promptDefault: null })
-      }
-      if (input.storyTarget === true && input.template === undefined) {
-        const selected = selectGenerationConfig(draft, usable(), { keepTarget: Boolean(target) })
-        Object.assign(draft, selected.config)
+      } else if (input.storyTarget === true) {
+        const selected = selectStoryConfig(draft, usable(), target ? { keepTarget: true } : undefined)
         workflow = selected.workflow || workflow
+        draft = input.tryoutStyle ? selected.config : await storyCardConfig(selected.config, { sessionId, workflow })
       }
       const source = input.source
       if (source && typeof source === 'object') {
@@ -74,7 +74,7 @@ export function createPromptPreview({
         const controller = new AbortController()
         const abort = () => controller.abort(new Error('提示词生成已取消'))
         response.once?.('close', abort)
-        try { ok(await planMessage({ text: tag, count: 1, manual: true, sessionId: String(input.sessionId ?? ''), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]), trial })) }
+        try { ok(await planMessage({ text: tag, count: 1, manual: true, sessionId, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]), trial })) }
         finally { response.removeListener?.('close', abort) }
         return
       }

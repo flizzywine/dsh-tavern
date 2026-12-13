@@ -59,7 +59,7 @@ import {
 import { normalizeStoryResolution } from './job-limits.js'
 import { validateInstructionText } from './planner-options.js'
 import { publicChannels, activeChannel } from './image-channels.js'
-import { generationTemplates, selectGenerationConfig, usesWorldbook } from './generation-selection.js'
+import { generationTemplates, selectGenerationConfig, selectStoryConfig, usesWorldbook } from './generation-selection.js'
 import { comfyReferenceCapacity, normalizeImageMentions } from './comfy-dynamic.js'
 import {
   hideGlobalPlayers, runPlanner, normalizePrompts, parseDesign, parsePromptsBlock, formatPromptsBlock,
@@ -1592,7 +1592,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       'imageBackend', 'activeImageChannel', 'imageConcurrency', 'comfyUrl', 'defaultWorkflow', 'lockWorkflow',
       'autoImageGen', 'imageGenCount', 'imageDisplayAgentNotes',
       'imageStoryResolution', 'negativePromptEnabled', 'storyImageAgentEnabled', 'storyImageInBackground',
-      'promptDefault', 'promptEntries', 'worldbookBookId', 'characterWorldbookBookId',
+      'promptDefault', 'promptEntries', 'worldbookBookId', 'characterWorldbookBookId', 'storyPromptOverrides',
       'artistPosition', 'weightMode', 'negativeMode', 'overrideSteps', 'injectWeight', 'cacheDir',
     ]
 
@@ -1610,8 +1610,13 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
 
     async function consoleState({ panel = false } = {}) {
       const plannerStrategy = normalizeDrawStrategy(config.plannerStrategy)
-      const promptWorkflow = styleWorkflow()
-      const promptConfig = promptConfigForTarget(config, promptWorkflow)
+      // Resolve the same preset as story generation. Keep the panel usable if a
+      // saved binding points at a channel or workflow that has been removed.
+      let story
+      try { story = selectStoryConfig(config, usable()) }
+      catch { story = selectStoryConfig(config, [], { keepTarget: true }) }
+      const promptWorkflow = story.workflow || styleWorkflow(story.config)
+      const promptConfig = promptConfigForTarget(story.config, promptWorkflow)
       const promptPreset = effectivePromptPreset(promptConfig)
       const promptBackend = promptBackendContext(promptConfig, promptWorkflow)
       const format = worldbooks.format()
@@ -1739,7 +1744,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     })
     const preview = createPromptPreview({
       config, generationModes: GENERATION_MODES, usable, referenceCapability, styleWorkflow, workflowAcceptsReferences,
-      startJob, createJob, beginTask, finishTask, planMessage, readBody,
+      startJob, createJob, beginTask, finishTask, planMessage, storyCardConfig: storyPlanner.storyCardConfig, readBody,
     })
     const postRoutes = {
       ...workflowRoutes, ...characterRoutes, ...galleryRoutes,

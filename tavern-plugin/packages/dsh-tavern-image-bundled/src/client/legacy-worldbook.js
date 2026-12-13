@@ -178,6 +178,14 @@
       const formats = PROMPT_MODES_UI.filter(([key]) => key !== 'auto')
       const [format, setFormat] = React.useState(() => formats.find(([key]) => selection === key + ':' + group)?.[0] || initialFormat)
       const [book, setBook] = React.useState(selection.startsWith('book-') ? selection : '')
+      // Follow a newly selected illustration book while keeping per-book entry drafts.
+      React.useEffect(() => {
+        if (character || referenceName) return
+        setBook(selection.startsWith('book-') ? selection : '')
+        setFormat(formats.find(([key]) => selection === key + ':' + group)?.[0] || initialFormat)
+        setNameForm(null)
+        setNote('')
+      }, [selection, initialFormat])
       const [catalog, setCatalog] = React.useState(null)
       const [detail, setDetail] = React.useState(null)
       const [nameForm, setNameForm] = React.useState(null)

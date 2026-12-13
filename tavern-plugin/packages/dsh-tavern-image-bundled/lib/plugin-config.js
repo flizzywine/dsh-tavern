@@ -23,6 +23,17 @@ import { isCustomWorldbookId } from './format-worldbooks.js'
 export const GENERATION_MODES = ['text', 'reference', 'auto']
 export const PROMPT_MODE_VALUES = ['auto', ...PROMPT_FORMATS]
 export const DESIGN_PROMPT_MODES = ['auto', 'chinese', 'tags']
+function normalizeStoryOverrides(value) {
+  const overrides = {}
+  const id = value?.worldbookBookId
+  if (id === null || id === '' || isCustomWorldbookId(id) || builtInWorldbook(id)?.group === 'main') {
+    overrides.worldbookBookId = id
+  }
+  if (PROMPT_MODE_VALUES.includes(value?.format)) overrides.format = value.format
+  if (typeof value?.styleId === 'string' && value.styleId.trim()) overrides.styleId = value.styleId.trim().slice(0, 120)
+  return Object.keys(overrides).length ? overrides : null
+}
+
 function templateBookIds(config) {
   const templates = [config.promptDefault, ...config.promptPresets]
   return new Set(templates.map(template => outputWorldbookId(template?.structure?.blocks)).filter(Boolean))
@@ -40,7 +51,7 @@ export const DEFAULTS = {
   defaultWorkflow: '', lockWorkflow: false, autoImageGen: true, imageGenCount: 2,
   smartImageSelection: false, characterAutoUpdate: false,
   styleArtists: '', stylePresets: [], activePreset: '', styleNegative: '',
-  promptSystem: 'worldbook',
+  promptSystem: 'worldbook', storyPromptOverrides: null,
   promptPresets: [], promptDefault: undefined, promptEntries: [], activePromptPreset: '',
   promptMode: 'auto', worldbookEditorFormat: '', worldbookBookId: '', characterWorldbookBookId: '',
   designPromptMode: 'auto', closestMountTolerance: false, characterDesignRequirements: '', outfitDesignRequirements: '',
@@ -239,7 +250,10 @@ export function createConfigStore({ file, readJson, writeJsonAtomic }) {
     }
     if (!DESIGN_PROMPT_MODES.includes(config.designPromptMode)) config.designPromptMode = 'auto'
     for (const key of ['characterDesignRequirements', 'outfitDesignRequirements', 'promptManualPositive', 'promptManualNegative']) config[key] = String(config[key] ?? '').slice(0, 4000)
-    config.activePromptPreset = validPromptPresetId(config, String(config.activePromptPreset ?? '').slice(0, 80))
+    const savedSelection = config.activePromptPreset
+    config.activePromptPreset = validPromptPresetId(config, String(savedSelection ?? '').slice(0, 80))
+    config.storyPromptOverrides = config.promptSystem === 'workbench' && config.activePromptPreset === savedSelection
+      ? normalizeStoryOverrides(config.storyPromptOverrides) : null
     config.jpegQuality = Math.max(50, Math.min(100, Math.round(Number(config.jpegQuality) || 88)))
     config.jpegBackground = normalizeHexColor(config.jpegBackground)
     config.injectWeight = Number(config.injectWeight) || 0
@@ -299,6 +313,16 @@ export function createConfigStore({ file, readJson, writeJsonAtomic }) {
       const before = { ...current }
       const next = { ...current, ...selections }
       applyPatch(next, patch, workflows)
+      if (next.promptSystem !== 'workbench' || next.activePromptPreset !== current.activePromptPreset) {
+        next.storyPromptOverrides = null
+      }
+      if (next.promptSystem === 'workbench' && Object.hasOwn(patch, 'storyPromptOverrides')) {
+        const overrides = normalizeStoryOverrides(patch.storyPromptOverrides)
+        const book = patch.storyPromptOverrides?.worldbookBookId
+        if (book !== overrides?.worldbookBookId) throw new Error('请选择生图世界书')
+        if (book && book !== current.storyPromptOverrides?.worldbookBookId) await worldbooks.readSelected(book, 'image')
+        next.storyPromptOverrides = overrides
+      }
       if (next.promptPresets !== current.promptPresets || next.promptDefault !== current.promptDefault) {
         const existing = templateBookIds(current)
         for (const id of templateBookIds(next)) {

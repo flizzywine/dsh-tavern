@@ -2,7 +2,7 @@ import { normalizeDrawStrategy } from './draw-strategy.js'
 import { MAX_NATIVE_DRAW_BATCH } from './story-image-agent.js'
 import { createHash } from 'node:crypto'
 import { activeChannel } from './image-channels.js'
-import { selectGenerationConfig, usesWorldbook } from './generation-selection.js'
+import { selectStoryConfig, usesWorldbook } from './generation-selection.js'
 import { parsePlannerDecision, runPlanner } from './planner.js'
 import { applyCharacterSnapshot, boundCharacterSnapshot, mergeCharacterUpdates } from './character-history.js'
 import { withCardStyle } from './prompt-presets.js'
@@ -68,7 +68,7 @@ export function createStoryPlanner({
   function autoImageRoute() {
     const available = usable()
     try {
-      const route = selectGenerationConfig(config, available, { keepTarget: config.storyImageTargetOverride === true })
+      const route = selectStoryConfig(config, available)
       const selected = route.config
       const ready = selected.imageBackend && selected.imageBackend !== 'comfyui'
         ? activeChannel(selected)
@@ -78,6 +78,12 @@ export function createStoryPlanner({
       // The preset's bound channel or workflow may have been removed.
       return null
     }
+  }
+
+  async function storyCardConfig(cfg, { sessionId, turn, workflow }) {
+    const style = (await cardContextRaw(sessionId, turn))?.imageStyle
+    if (!style?.id) return cfg
+    return withCardStyle(cfg, style.id, { workflow: workflow ?? (cfg.imageBackend === 'comfyui' ? styleWorkflow(cfg) : null) })
   }
 
   const translationCache = new Map()
@@ -107,15 +113,9 @@ export function createStoryPlanner({
     if (!config.imageEnabled) throw new Error('生图插件已关闭')
     let cfg = trial?.config ?? config
     if (!trial && imageGeneration) {
-      if (!automaticTurn || manual || force || instruction) cfg = selectGenerationConfig(cfg, usable(), { keepTarget: cfg.storyImageTargetOverride === true }).config
-      else {
-        const selected = autoImageRoute()
-        if (selected) cfg = selected.config
-        else imageGeneration = false
-      }
-      // A card (or its 自动素材 pack) with its own CG 画风: this card's pictures paint in it; only the style part changes.
-      const cardStyle = imageGeneration ? (await cardContextRaw(sessionId, turn))?.imageStyle : null
-      if (cardStyle?.id) cfg = withCardStyle(cfg, cardStyle.id, { workflow: cfg.imageBackend === 'comfyui' ? styleWorkflow(cfg) : null })
+      const route = !automaticTurn || manual || force || instruction ? selectStoryConfig(cfg, usable()) : autoImageRoute()
+      if (route) cfg = await storyCardConfig(route.config, { sessionId, turn, workflow: route.workflow })
+      else imageGeneration = false
     }
     if (useTavernBackground) cfg = { ...cfg, plannerProvider: '', plannerModel: '', plannerEffort: '' }
     signal?.throwIfAborted()
@@ -382,5 +382,5 @@ export function createStoryPlanner({
     return plan
   }
 
-  return { planMessage, autoImageRoute, get lastContext() { return lastPlannerContext } }
+  return { planMessage, autoImageRoute, storyCardConfig, get lastContext() { return lastPlannerContext } }
 }

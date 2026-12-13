@@ -1,7 +1,17 @@
 import { effectivePromptPreset, GALGAME_STYLE_PRESETS, STORY_AGENT_PROMPT_PRESET, listRegisteredPromptPresets } from './prompt-presets.js'
+import { composeStoryPreset } from './story-prompt.js'
 
 /** Template selection and routing are shared by story, card, stage and image editing. */
 export const usesWorldbook = config => config?.promptSystem === 'worldbook'
+
+export function selectStoryConfig(config, workflows, { keepTarget = config.storyImageTargetOverride === true } = {}) {
+  const route = selectGenerationConfig(config, workflows, { keepTarget })
+  if (usesWorldbook(config) || !config.storyPromptOverrides) return route
+  const preset = effectivePromptPreset(route.config)
+  const resolvedPromptTemplate = composeStoryPreset(preset, config.storyPromptOverrides, config.promptMode)
+  return { ...route, config: { ...route.config, promptSelectionResolved: true, resolvedPromptTemplate } }
+}
+
 const eligibleFor = (template, purpose) => template?.enabled !== false && template?.structure?.blocks?.length
   && (!template.structure.purpose || template.structure.purpose === 'both' || template.structure.purpose === purpose)
 
