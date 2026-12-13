@@ -5,7 +5,7 @@ import { isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates }
 import { withPluginWorldbookEntries } from './plugin-worldbook.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
-import { renderMvuNpcRegistrations, selectMvuNpcRegistrations } from './mvu-npc-registration.js'
+import { mvuRuleTextKey, renderMvuNpcRegistrations, selectMvuNpcRegistrations } from './mvu-npc-registration.js'
 import { isIdentityOnlyEntry, withIdentityNames } from './worldbook-entry-classification.js'
 import { cardWritesTo, deliveredBubbleEntries, unmarkedBubbleTitle } from './dialogue-bubbles.js'
 
@@ -202,11 +202,11 @@ export function selectMvuSettlementRules(entries, { chat = {}, target, worldBook
   // Preserve the first active rule's position, even when a later copy supplies the NPC profile.
   const unique = new Map()
   for (const entry of active) {
-    const content = entry.content.trim()
-    const first = unique.get(content)
-    if (!first) unique.set(content, entry)
+    const key = mvuRuleTextKey(entry.content)
+    const first = unique.get(key)
+    if (!first) unique.set(key, entry)
     else if (entry.mvuNpcRegistration && !first.mvuNpcRegistration) {
-      unique.set(content, { ...first, mvuNpcRegistration: entry.mvuNpcRegistration })
+      unique.set(key, { ...first, mvuNpcRegistration: entry.mvuNpcRegistration })
     }
   }
   return renderMvuNpcRegistrations([...unique.values()])

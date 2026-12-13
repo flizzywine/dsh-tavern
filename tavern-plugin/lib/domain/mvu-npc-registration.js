@@ -5,6 +5,11 @@ import { extractMvuStoryText } from './mvu-background-settlement.js'
 const REGISTRATION_RULE = '登记时以上述硬字段为准：身份不写姓名（卡头已有），简介不复述身份、不写本名；态度仍只填本轮私心好恶的个人偏置。气血最大值照上面的落点逐字抄；有 `$道`、`$天资` 或 `兵甲` 各行就连它一并照抄，没有则不写该项。'
 const SHARED_RULE = '以下所有「NPC首登登记」条目共用这一条要求（硬字段取各自条目）：\n' + REGISTRATION_RULE
 
+// Card and bound books can use different line endings. Keep the original text for rendering.
+export function mvuRuleTextKey(content) {
+  return content.trim().replaceAll('\r\n', '\n')
+}
+
 function registration(entry) {
   const name = /^\[mvu_update\]人物登记·(.+)$/i.exec((entry.comment || entry.title || '').trim())?.[1]
   if (!name) return null
@@ -31,7 +36,7 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
     return record ? [[entry, record]] : []
   }))
   // The card and the bound book can both supply the same profile.
-  if (records.size < 2 || new Set([...records.values()].map(record => record.body)).size < 2) return entries
+  if (records.size < 2 || new Set([...records.values()].map(record => mvuRuleTextKey(record.body))).size < 2) return entries
 
   const registered = target?.variables?.stat_data?.NPC
   const eligible = new Set()
@@ -48,7 +53,7 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
       if (!context.length || entry.constant === true || !entry.primaryKeys?.some(key => key.trim())) continue
       eligible.add(entry)
       // A known NPC can still identify the scene and prevent a full-roster fallback.
-      if (Object.hasOwn(registered, record.name)) registeredTexts.add(entry.content.trim())
+      if (Object.hasOwn(registered, record.name)) registeredTexts.add(mvuRuleTextKey(entry.content))
       if (context.some(text =>
         text.includes(record.name) || matchesWorldBookKeywords(entry, text, settings) || matchesIdentity(record, text)
       )) matches.add(entry)
@@ -57,7 +62,7 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
 
   return entries.flatMap(entry => {
     // Copies under other titles carry the same initial values, even across books.
-    if (registeredTexts.has(entry.content.trim())) return []
+    if (registeredTexts.size && registeredTexts.has(mvuRuleTextKey(entry.content))) return []
     const record = records.get(entry)
     if (!record) return [entry]
     // With no positive identification, retain the compressed roster. Ambiguous

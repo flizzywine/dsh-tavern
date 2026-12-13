@@ -83,6 +83,27 @@ test('NPC registrations and ordinary copies deduplicate by original text before 
   assert.deepEqual(names(await rules([unmatched, ...roster])({}, {}, scene('关含英进门。'))), ['关含英'])
 })
 
+test('LF and CRLF copies of an NPC profile share the same registration across books', async () => {
+  const [alice] = roster
+  const content = alice.content.replaceAll('\n', '\r\n')
+  const copy = { name: '[mvu_update]副本', keys: alice.primaryKeys, constant: false, content }
+  const card = { character_book: { entries: [copy] } }
+  const render = rules(roster)
+  const target = scene('ALICE 进门。')
+  assert.deepEqual(names(await render({}, card, target)), ['关含英'])
+  target.variables.stat_data.NPC.关含英 = { 气血: 500 }
+  assert.deepEqual(await render({}, card, target), [])
+  assert.equal(copy.content, content)
+})
+
+test('different line endings alone do not turn a single keyword profile into a roster', async () => {
+  const [alice] = roster
+  const copy = { ...alice, ref: 'copy', content: alice.content.replaceAll('\n', '\r\n') }
+  const render = rules([copy, alice])
+  assert.deepEqual(await render({}, {}, scene('她走进茶楼。')), [])
+  assert.deepEqual(await render({}, {}, scene('ALICE 进门。')), [copy.content])
+})
+
 test('registered NPCs stay excluded through same-text copies in either order, except on manual retry', async () => {
   const copy = { ...roster[0], ref: 'copy', title: '[mvu_update]副本', content: '  ' + roster[0].content + '\n' }
   const ordinary = { ...copy, ref: 'separate', content: '单独的结算规则' }
