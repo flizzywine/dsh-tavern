@@ -79,6 +79,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
       backgroundTasks: { variables: true, posture: false, foregroundCandidates: true, preset: true },
       candidateTabs: false,
       webSearchEnabled: true,
+      whiteGloveEnabled: true,
       storyOutputToolCall: true,
       storyGenerationMode: 'plugin-direct',
       storyGenerationProvider: 'gen:one',
@@ -220,6 +221,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(restored.backgroundTasks.preset, true)
   assert.equal(restored.candidateTabs, false)
   assert.equal(restored.webSearchEnabled, true)
+  assert.equal(restored.whiteGloveEnabled, true)
   assert.equal(restored.storyOutputToolCall, undefined)
   assert.equal(savedSettings.storyOutputToolCall, true)
   assert.equal(restored.storyGenerationMode, undefined)
@@ -265,6 +267,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(publishedChat.backgroundTasks.preset, true)
   assert.equal(publishedChat.candidateTabs, false)
   assert.equal(publishedChat.webSearchEnabled, true)
+  assert.equal(publishedChat.whiteGloveEnabled, true)
   assert.deepEqual(publishedChat.disabledForegroundTools, ['web_fetch', 'tavern_recall_history'])
   assert.deepEqual(publishedChat.disabledWritingSkills, ['slow-burn'])
   assert.equal(publishedChat.storyGenerationMode, undefined)

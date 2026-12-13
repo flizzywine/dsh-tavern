@@ -294,6 +294,7 @@ export function createTavernPluginApi(deps) {
       const scope = await accessScope(owner)
       return !scope || scope.cards.includes(await deps.cardPathOf?.(gameId))
     },
+    defaultEnabled: async gameId => await deps.writingPreparationDefaultForGame?.(gameId) === true,
     runAgent: (owner, input, wp, onToolResult) => taskExecution.runAgent(owner, input, { writingPreparation: wp, onToolResult }),
     readSources: deps.writingSources
   })
@@ -977,7 +978,14 @@ export function createTavernPluginApi(deps) {
 
     async readGameData({ gameId } = {}) {
       const owner = ownerOf(this), game = await deps.resolveGame(gameIdOf(gameId))
-      return game ? deps.data.readGame({ chatId: game.chatId, owner }) : null
+      if (!game) return null
+      const saved = await deps.data.readGame({ chatId: game.chatId, owner })
+      if (saved !== null) return saved
+      if (writingPreparation.has(owner)) {
+        const defaultOn = await deps.writingPreparationDefaultForGame?.(game.sessionId)
+        return { enabled: defaultOn === true }
+      }
+      return null
     },
 
     async savePluginData({ data } = {}) {

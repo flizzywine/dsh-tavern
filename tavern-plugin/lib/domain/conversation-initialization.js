@@ -61,6 +61,7 @@ export function createConversationInitialization(options) {
       userProfileRevision: 0,
       userProfileContextSnapshot: '',
       webSearchEnabled: false,
+      whiteGloveEnabled: false,
       backgroundModelSelection: null,
       macroState: { userName: '你', local: {}, global: {} },
       settleStatus: 'idle',
@@ -176,6 +177,7 @@ export function createConversationInitialization(options) {
     // Sessions created by the retired edit experiment keep their cardEditContext.
     if (chatMode === 'card' && card !== null) chat.cardReferenceContext = { version: 1 }
     chat.webSearchEnabled = groupOfMode(chat.mode) === 'play' && defaults.webSearchEnabled
+    chat.whiteGloveEnabled = groupOfMode(chat.mode) === 'play' && defaults.whiteGloveEnabled
     if (groupOfMode(chat.mode) === 'play') {
       chat.candidateTabs = defaults.candidateTabs
     }

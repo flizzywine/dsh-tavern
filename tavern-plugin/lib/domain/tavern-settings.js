@@ -257,7 +257,8 @@ export function normalizePlayDefaults(value, legacyCandidateTabs) {
     statusBarPlacement: input.statusBarPlacement === 'body' ? 'body' : 'sidebar',
     candidateTabs: typeof input.candidateTabs === 'boolean' ? input.candidateTabs : legacyCandidateTabs === true,
     backgroundTasks: normalizeConfiguredBackgroundTasks(input.backgroundTasks),
-    webSearchEnabled: input.webSearchEnabled === true }
+    webSearchEnabled: input.webSearchEnabled === true,
+    whiteGloveEnabled: input.whiteGloveEnabled === true }
 }
 
 function readPlayDefaults(document) {
@@ -277,6 +278,10 @@ export function conversationUsesStoryOutputToolCall(chat, globalEnabled) {
   return typeof chat?.storyOutputToolCall === 'boolean' ? chat.storyOutputToolCall : globalEnabled === true
 }
 
+export function conversationUsesWhiteGlove(chat, defaultEnabled) {
+  return typeof chat?.whiteGloveEnabled === 'boolean' ? chat.whiteGloveEnabled : defaultEnabled === true
+}
+
 export function applyTavernSettingsPatch(current, patch) {
   const next = Object.assign({}, object(current))
   const input = object(patch)
@@ -291,6 +296,7 @@ export function applyTavernSettingsPatch(current, patch) {
   if (Object.hasOwn(input, 'defaultPlaySettings')) {
     const patch = object(input.defaultPlaySettings)
     if (Object.hasOwn(patch, 'webSearchEnabled') && typeof patch.webSearchEnabled !== 'boolean') throw new Error('默认开关必须为布尔值')
+    if (Object.hasOwn(patch, 'whiteGloveEnabled') && typeof patch.whiteGloveEnabled !== 'boolean') throw new Error('默认开关必须为布尔值')
     if (Object.hasOwn(patch, 'playerName') && (typeof patch.playerName !== 'string' || patch.playerName.length > 80)) throw new Error('玩家称呼最多 80 字')
     if (Object.hasOwn(patch, 'statusBarPlacement') && !['body', 'sidebar'].includes(patch.statusBarPlacement)) throw new Error('状态栏位置无效')
     for (const key of ['foregroundCandidates', 'preset']) if (Object.hasOwn(object(patch.backgroundTasks), key) && typeof patch.backgroundTasks[key] !== 'boolean') throw new Error('默认结算开关必须为布尔值')

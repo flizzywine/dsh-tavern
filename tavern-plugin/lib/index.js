@@ -321,7 +321,7 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, providerParallelism, resolveModelProviderRouting } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, conversationUsesWhiteGlove, providerParallelism, resolveModelProviderRouting } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { inspectAntigravityConfig, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
@@ -2735,6 +2735,14 @@ export async function apply(ctx, config) {
     // A new turn sees the plugin manager's switch as soon as it is written,
     // even when the host has not disposed the old plugin fiber yet.
     writingPluginEnabled: folder => !existsSync(path.join(dataRoot, 'plugins', folder, DISABLED_FILE)),
+    writingPreparationDefaultForGame: async sessionId => {
+      const [chat, settings] = await Promise.all([
+        chatHeaderForSession(sessionId, ['mode', 'whiteGloveEnabled']).catch(() => null),
+        readTavernSettings()
+      ])
+      if (chat && groupOfMode(chat.mode) !== 'play') return false
+      return conversationUsesWhiteGlove(chat, settings.defaultPlaySettings?.whiteGloveEnabled)
+    },
     writingSources: createWritingPreparationSources({
       tavernSkills, chatForSession, historyRecall,
       worldbookForChat: async chat => playWorldbooks.read(chat, await readChatCard(chat))
