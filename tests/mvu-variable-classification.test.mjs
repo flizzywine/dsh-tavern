@@ -640,3 +640,268 @@ test('card import 导入仅在 data.name 声明角色名的 Chara Card V3 JSON �
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('/force 模式解锁后台 codeOnly 视图投影与 schema，且不破坏固定 system 前缀', () => {
+  const vars = sampleState()
+  const classification = {
+    '/时空/累计天数': { llm: false, code: true },
+    '/时空/星期': { llm: false, code: true },
+    '/生理周期/**': { llm: false, code: true },
+    '/关系/阶段索引': { llm: false, code: true },
+    '/关系/关系阶段': { llm: false, code: true },
+    '/关系/阶段好感上限': { llm: false, code: true },
+    '/主角/体力': { llm: true, code: true, deltaOnly: true }
+  }
+  const baseInput = {
+    operationId: 'op-view-unlock', chatId: 'c1', branchId: 'main', basedOnRevision: 1,
+    messageId: 1, swipeId: 0, storyText: '跳到第4天，进入阶段3。',
+    currentVariables: vars, variableClassification: classification
+  }
+  const normalReq = projectMvuBackgroundRequest(createMvuBackgroundTaskFrame(baseInput))
+  const debugReq = projectMvuBackgroundRequest(createMvuBackgroundTaskFrame({
+    ...baseInput,
+    debugDirective: { instruction: '跳到第4天，进入阶段3' }
+  }))
+  const forceReq = projectMvuBackgroundRequest(createMvuBackgroundTaskFrame({
+    ...baseInput,
+    debugDirective: { instruction: '跳到第4天，进入阶段3', mode: 'force', forceBypass: true }
+  }))
+
+  // Fixed system prompt stays 100% byte-identical across normal, /debug, and /force
+  assert.equal(forceReq.system, normalReq.system)
+  assert.equal(debugReq.system, normalReq.system)
+
+  // Normal and /debug prune codeOnly paths
+  assert.doesNotMatch(normalReq.turnContext, /"累计天数"/)
+  assert.doesNotMatch(normalReq.turnContext, /"阶段索引"/)
+  assert.doesNotMatch(normalReq.turnContext, /"周期天数"/)
+  assert.doesNotMatch(debugReq.turnContext, /"累计天数"/)
+
+  // /force unlocks full stat_data & schema including all codeOnly paths and injects force directive
+  assert.match(forceReq.turnContext, /"累计天数":1/)
+  assert.match(forceReq.turnContext, /"阶段索引":1/)
+  assert.match(forceReq.turnContext, /"周期天数":27/)
+  assert.match(forceReq.turnContext, /"阶段好感上限":25/)
+  assert.match(forceReq.turnContext, /\/force/)
+  assert.match(forceReq.turnContext, /derive/)
+})
+
+test('/force 4 阶段放行：跳过 Stage 1/2/3、保留 Stage 4 derive 自动补齐并严格保护显式路径，支持确定性 resume', async () => {
+  const vars = sampleState()
+  const classification = {
+    '/时空/累计天数': { llm: false, code: true },
+    '/时空/星期': { llm: false, code: true },
+    '/生理周期/**': { llm: false, code: true },
+    '/关系/阶段索引': { llm: false, code: true },
+    '/关系/关系阶段': { llm: false, code: true },
+    '/关系/阶段好感上限': { llm: false, code: true },
+    '/关系/好感度': { llm: true, code: true, mode: 'propose-modulate' },
+    '/主角/体力': { llm: true, code: true, deltaOnly: true }
+  }
+  const limits = [
+    { path: '/关系/好感度', segments: ['关系', '好感度'], min: 0, max: 50, maxStep: 10, clamp: true }
+  ]
+
+  const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+  const stageMeta = {
+    1: { name: '陌生合租', cap: 25 },
+    2: { name: '熟悉室友', cap: 50 },
+    3: { name: '暧昧升温', cap: 75 }
+  }
+
+  let modulateCalls = 0
+  let tickCalls = 0
+  let deriveCalls = 0
+  const controller = {
+    owner: 'test-plugin',
+    name: 'linwei-controller',
+    classification,
+    modulate({ llmOperations }) {
+      modulateCalls += 1
+      return {
+        operations: llmOperations.map(op =>
+          op.path === '/stat_data/关系/好感度' && op.op === 'delta'
+            ? { ...op, value: Math.min(op.value, 5) }
+            : op
+        )
+      }
+    },
+    tick({ state }) {
+      tickCalls += 1
+      return {
+        set: {
+          '/时空/累计天数': state.时空.累计天数 + 1,
+          '/生理周期/周期天数': state.生理周期.周期天数 + 1
+        }
+      }
+    },
+    derive({ state }) {
+      deriveCalls += 1
+      const stage = stageMeta[state.关系.阶段索引] || stageMeta[1]
+      const weekday = weekdays[(Math.max(1, state.时空.累计天数) - 1) % 7]
+      const ops = [
+        { op: 'replace', path: '/时空/星期', value: weekday },
+        { op: 'replace', path: '/关系/关系阶段', value: stage.name },
+        { op: 'replace', path: '/关系/阶段好感上限', value: stage.cap }
+      ]
+      // Intentionally try to clamp 好感度 back down to stage.cap in derive (must be blocked when explicitly modified under /force)
+      if (state.关系.好感度 > stage.cap) {
+        ops.push({ op: 'replace', path: '/关系/好感度', value: stage.cap })
+      }
+      return { operations: ops }
+    }
+  }
+
+  // Case A: "/force 跳到第4天，进入阶段3，体力改到95" -> codeOnly & deltaOnly allowed, Stage 2/3 skipped, Stage 4 auto-fills 星期/关系阶段/阶段好感上限
+  const diagEventsA = []
+  const modA = createMvuSettlementModule({
+    model: {
+      async run({ onToolCall }) {
+        const res = await onToolCall({
+          name: 'mvu_submit_update',
+          arguments: {
+            operations: [
+              { op: 'replace', path: '/stat_data/时空/累计天数', valueJson: '4' },
+              { op: 'replace', path: '/stat_data/关系/阶段索引', valueJson: '3' },
+              { op: 'replace', path: '/stat_data/主角/体力', valueJson: '95' }
+            ]
+          }
+        })
+        assert.equal(JSON.parse(res).ok, true)
+        return { text: 'ok' }
+      }
+    },
+    runtime: makeMockRuntime(),
+    diagnostics: { async record(_sid, event) { diagEventsA.push(event) } }
+  })
+  const resA = await modA.settleVariables({
+    operationId: 'op-force-a', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 's1',
+    turn: 2, messageId: 2, swipeId: 0, storyText: '转眼到了第4天，两人已进入阶段3。',
+    currentVariables: vars, variableLimits: limits, variableClassification: classification,
+    mvuControllers: [controller],
+    debugDirective: { instruction: '跳到第4天，进入阶段3，体力改到95', mode: 'force', forceBypass: true }
+  })
+
+  assert.equal(resA.receipt.status, 'updated')
+  assert.equal(resA.receipt.forceBypass, true)
+  assert.equal(resA.receipt.protectedDerivePaths, undefined)
+  assert.equal(modulateCalls, 0, 'Stage 2 modulate must be skipped in /force')
+  assert.equal(tickCalls, 0, 'Stage 3 tick must be skipped in /force')
+  assert.equal(deriveCalls, 1, 'Stage 4 derive must still run in /force')
+  assert.equal(diagEventsA.some(e => e.stage === 'code-owned-paths-dropped'), false)
+  assert.equal(resA.variables.stat_data.时空.累计天数, 4)
+  assert.equal(resA.variables.stat_data.时空.星期, '周四', 'derive auto-fills weekday from day 4')
+  assert.equal(resA.variables.stat_data.生理周期.周期天数, 27, 'tick did not advance cycle day')
+  assert.equal(resA.variables.stat_data.关系.阶段索引, 3)
+  assert.equal(resA.variables.stat_data.关系.关系阶段, '暧昧升温', 'derive auto-fills stage name')
+  assert.equal(resA.variables.stat_data.关系.阶段好感上限, 75, 'derive auto-fills stage cap')
+  assert.equal(resA.variables.stat_data.主角.体力, 95, 'deltaOnly replace allowed in /force')
+
+  // Case B: "/force 留在阶段1但把好感强行改到99" -> explicit /关系/好感度 = 99 protected from derive clamping back to 25 AND static max=50 bypassed
+  const diagEventsB = []
+  let savedSubmissionB = null
+  const modB = createMvuSettlementModule({
+    model: {
+      async run({ onToolCall }) {
+        const res = await onToolCall({
+          name: 'mvu_submit_update',
+          arguments: {
+            operations: [
+              { op: 'replace', path: '/stat_data/关系/阶段索引', valueJson: '1' },
+              { op: 'replace', path: '/stat_data/关系/好感度', valueJson: '99' }
+            ]
+          }
+        })
+        assert.equal(JSON.parse(res).ok, true)
+        return { text: 'ok' }
+      }
+    },
+    runtime: makeMockRuntime(),
+    diagnostics: { async record(_sid, event) { diagEventsB.push(event) } }
+  })
+  const inputB = {
+    operationId: 'op-force-b', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 's1',
+    turn: 3, messageId: 3, swipeId: 0, storyText: '留在阶段1但好感直接飙升到99。',
+    currentVariables: vars, variableLimits: limits, variableClassification: classification,
+    mvuControllers: [controller],
+    onSubmission: sub => { savedSubmissionB = structuredClone(sub) },
+    debugDirective: { instruction: '留在阶段1但把好感强行改到99', mode: 'force', forceBypass: true }
+  }
+  const resB = await modB.settleVariables(inputB)
+  assert.equal(resB.receipt.status, 'updated')
+  assert.equal(resB.receipt.forceBypass, true)
+  assert.deepEqual(resB.receipt.protectedDerivePaths, ['/stat_data/关系/好感度'])
+  assert.equal(resB.variables.stat_data.关系.阶段索引, 1)
+  assert.equal(resB.variables.stat_data.关系.好感度, 99, 'explicit 好感度=99 must NOT be clamped back to 25 or 50')
+  assert.equal(resB.variables.stat_data.关系.阶段好感上限, 25)
+  assert.equal(diagEventsB.some(e => e.stage === 'force-bypass-derive-protected'), true)
+
+  // Resume / replay determinism: replaying savedSubmissionB produces identical variables & receipt metadata
+  const resumedB = await modB.resumeVariables({ ...inputB, onSubmission: undefined, submission: savedSubmissionB })
+  assert.deepEqual(resumedB.variables, resB.variables)
+  assert.equal(resumedB.receipt.forceBypass, true)
+  assert.deepEqual(resumedB.receipt.protectedDerivePaths, ['/stat_data/关系/好感度'])
+
+  // Case C: Parent/child explicit-path protection (explicit child blocks parent replace; explicit parent blocks child replace)
+  const parentChildController = {
+    owner: 'test-plugin',
+    name: 'parent-child-controller',
+    classification,
+    derive() {
+      return {
+        operations: [
+          { op: 'replace', path: '/关系', value: { 阶段索引: 1, 好感度: 10, 关系阶段: '重置', 阶段好感上限: 25, 林微心境: '冷淡', 当前阶段任务: { 好感达标: false, 破冰谈心: false } } },
+          { op: 'replace', path: '/时空/星期', value: '周二' }
+        ]
+      }
+    }
+  }
+  const resC = await modB.resumeVariables({
+    operationId: 'op-force-c', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 's1',
+    turn: 4, messageId: 4, swipeId: 0, storyText: '强制改好感度。',
+    currentVariables: vars, variableLimits: limits, variableClassification: classification,
+    mvuControllers: [parentChildController],
+    debugDirective: { instruction: '好感99', mode: 'force', forceBypass: true },
+    submission: { operations: [{ op: 'replace', path: '/stat_data/关系/好感度', value: 99 }] }
+  })
+  assert.equal(resC.variables.stat_data.关系.好感度, 99)
+  assert.equal(resC.variables.stat_data.时空.星期, '周二')
+  assert.deepEqual(resC.receipt.protectedDerivePaths, ['/stat_data/关系'])
+
+  // Case D: /debug (soft debug) still enforces codeOnly stripping, modulate, tick, and limits
+  modulateCalls = 0
+  tickCalls = 0
+  const diagEventsD = []
+  const modD = createMvuSettlementModule({
+    model: {
+      async run({ onToolCall }) {
+        const res = await onToolCall({
+          name: 'mvu_submit_update',
+          arguments: {
+            operations: [
+              { op: 'replace', path: '/stat_data/时空/累计天数', valueJson: '4' },
+              { op: 'delta', path: '/stat_data/关系/好感度', valueJson: '50' }
+            ]
+          }
+        })
+        assert.equal(JSON.parse(res).ok, true)
+        return { text: 'ok' }
+      }
+    },
+    runtime: makeMockRuntime(),
+    diagnostics: { async record(_sid, event) { diagEventsD.push(event) } }
+  })
+  const resD = await modD.settleVariables({
+    operationId: 'op-debug-d', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 's1',
+    turn: 5, messageId: 5, swipeId: 0, storyText: '软调试测试防线。',
+    currentVariables: vars, variableLimits: limits, variableClassification: classification,
+    mvuControllers: [controller],
+    debugDirective: { instruction: '跳到第4天，好感+50' }
+  })
+  assert.equal(resD.receipt.forceBypass, undefined)
+  assert.equal(modulateCalls, 1, '/debug still runs modulate')
+  assert.equal(tickCalls, 1, '/debug still runs tick')
+  assert.equal(diagEventsD.some(e => e.stage === 'code-owned-paths-dropped'), true, '/debug still drops codeOnly writes')
+  assert.equal(resD.variables.stat_data.时空.累计天数, 2, '/debug tick advances day 1 -> 2, ignoring LLM day=4')
+  assert.equal(resD.variables.stat_data.关系.好感度, 25, '/debug modulates +50 -> +5 (20+5=25)')
+})

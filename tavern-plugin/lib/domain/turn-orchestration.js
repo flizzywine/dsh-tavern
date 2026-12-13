@@ -227,12 +227,12 @@ export function foregroundFrameInputs(plan, sourceText, projectedText, presetSna
   const tail = inputs.concat(presetMiddleInstructions(presetSnapshot), scriptPromptFrameInputs(chat))
   for (const s of plugins.filter(i => i.position === 'last')) tail.push(pluginInput(s))
   const debugPrefix = parseDebugPrefix(sourceText)
-  if (debugPrefix.isDebug) {
+  if (debugPrefix.active) {
     tail.push({
       kind: 'foreground.guide',
-      text: formatForegroundDebugDirective(debugPrefix.instruction),
+      text: formatForegroundDebugDirective(debugPrefix.instruction, { forceBypass: debugPrefix.forceBypass }),
       required: true,
-      source: { stage: 'debug-directive' }
+      source: { stage: 'debug-directive', ...(debugPrefix.forceBypass ? { mode: 'force', forceBypass: true } : {}) }
     })
   }
   return tail
@@ -492,7 +492,7 @@ export function createTurnOrchestrator(options) {
     const debugPrefix = parseDebugPrefix(userText)
     let runtimeUserText = userText, reusedRuntimeInput = false, foregroundOperation = null, preparedDamperOutcome = null
     const mode = chat.mode || 'story'
-    if (isPlayMode(mode) && debugPrefix.isDebug) runtimeUserText = debugPrefix.instruction
+    if (isPlayMode(mode) && debugPrefix.active) runtimeUserText = debugPrefix.instruction
     if (!preview && isPlayMode(mode) && requestId && (userText || inputAttachments(input.userContent).length)) {
       if (!chat.messages.some(row => matchesRequestUser(row, requestId))) {
         await appendUser({ sessionId: input.sessionId, requestId, userText, userContent: input.userContent })
@@ -657,7 +657,11 @@ export function createTurnOrchestrator(options) {
     if (storyGraphVariableDelta) pluginSections.push({ owner: 'dsh-tavern', name: 'story-graph-variable-delta', position: 'after', text: storyGraphVariableDelta })
     const capabilityUpdate = foregroundWorldBook && typeof options.foregroundCapabilityUpdate === 'function' ? await options.foregroundCapabilityUpdate({ chat, userText: runtimeUserText }) : null
     const source = frameSource(chat, card, foregroundOperation)
-    if (debugPrefix.isDebug) source.debugDirective = { instruction: debugPrefix.instruction }
+    if (debugPrefix.active) {
+      source.debugDirective = debugPrefix.forceBypass
+        ? { instruction: debugPrefix.instruction, mode: 'force', forceBypass: true }
+        : { instruction: debugPrefix.instruction }
+    }
     if (capabilityUpdate?.record) source.foregroundCapabilityUpdate = capabilityUpdate.record
     if (typeof options.bodyGeneration === 'function') source.bodyGeneration = await (options.prepareBodyGeneration || options.bodyGeneration)(input.sessionId)
     if (typeof options.activeDamperRuling === 'function') {

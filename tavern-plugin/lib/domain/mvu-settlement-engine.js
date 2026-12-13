@@ -8,7 +8,7 @@ import { pendingMvuTarget } from './settlement-turn.js'
 import { settledVariables } from './read-variables.js'
 import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { settlementBudgetRuleText } from './narrative-damper.js'
-import { parseDebugPrefix } from './debug-prefix.js'
+import { normalizeDebugDirective, parseDebugPrefix } from './debug-prefix.js'
 import { resolveTurnGuides } from './turn-guides.js'
 
 function str(value) {
@@ -72,9 +72,14 @@ export function createMvuSettlementEngine(deps) {
       : null
     const parsedDebugUser = parseDebugPrefix(turnUserMessage?.sourceText ?? turnUserMessage?.text)
     const debugDirective = matchingFrame?.source?.debugDirective
-      || (parsedDebugUser.isDebug ? { instruction: parsedDebugUser.instruction } : null)
+      || (parsedDebugUser.active
+        ? (parsedDebugUser.forceBypass
+          ? { instruction: parsedDebugUser.instruction, mode: 'force', forceBypass: true }
+          : { instruction: parsedDebugUser.instruction })
+        : null)
+    const forceBypass = normalizeDebugDirective(debugDirective)?.forceBypass === true
     const baseUpdateRules = await mvuUpdateRules(snapshot, card, mvuTarget)
-    const damperBudgetRule = activeDamper ? settlementBudgetRuleText(activeDamper) : ''
+    const damperBudgetRule = !forceBypass && activeDamper ? settlementBudgetRuleText(activeDamper) : ''
     const baseline = settledVariables(snapshot, mvuTarget.messageId)
     const toolTurns = { after: baseline.turn, upTo: Number(mvuTarget.message.turn) }
     const mvuControllers = typeof deps.pluginApi?.mvuControllersFor === 'function'
@@ -89,6 +94,7 @@ export function createMvuSettlementEngine(deps) {
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),
       guidance: mvuTarget.message.mvu.guidance || '',
       ...(debugDirective ? { debugDirective } : {}),
+      ...(forceBypass ? { forceBypass: true } : {}),
       onPersistentSessionReady: id => taskRun.bindSession(id, { stateOnly: true }),
       backgroundTasks: backgroundTasksSettings,
       operationId: taskRun.operationId,

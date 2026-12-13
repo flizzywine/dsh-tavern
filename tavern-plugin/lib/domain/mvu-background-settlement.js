@@ -7,7 +7,7 @@ import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
 import { createMvuWriteGate, operationPointers, pathsOverlap, pointerSegments, variablesPointer } from './mvu-write-gate.js'
 import { clampMvuSubmissionOperationsWithReport } from './narrative-damper.js'
-import { formatSettlementDebugDirective } from './debug-prefix.js'
+import { formatSettlementDebugDirective, normalizeDebugDirective } from './debug-prefix.js'
 import {
   createSeededRandom,
   getHybridMode,
@@ -354,10 +354,12 @@ function shenghaoEventCommits(before, after, operation, target) {
  * and values outside the card's declared limits. */
 // `operations` are the background's, `ruleOperations` the rule tools' (written ahead of them, one segment). The gate's
 // segments say which of the background's operations failed; a failure outside them (the card's own scripts) fails the batch.
-function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged) {
+function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged, { forceBypass = false } = {}) {
   const allChanges = diffValues(before, after)
   const claimed = new Set()
-  const checked = gate.check({ source: 'settlement', before, after, operations, ruleOperations })
+  const checked = forceBypass
+    ? { failures: [], segments: [], side: { warnings: [] } }
+    : gate.check({ source: 'settlement', before, after, operations, ruleOperations })
   const failures = [...checked.failures]
   for (const operation of [...ruleOperations, ...operations]) {
     const eventCommits = shenghaoEventCommits(before, after, operation, target)
@@ -804,11 +806,9 @@ export function createMvuBackgroundTaskFrame(input = {}) {
   const storyText = extractMvuStoryText(input.storyText)
   const messageId = Number(input.messageId)
   const swipeId = Number(input.swipeId)
-  const debugInstruction = str(
-    typeof input.debugDirective === 'object' && input.debugDirective !== null
-      ? input.debugDirective.instruction
-      : input.debugDirective
-  ).trim()
+  const normalizedDebug = normalizeDebugDirective(input.debugDirective)
+  const debugInstruction = normalizedDebug?.instruction || ''
+  const forceBypass = input.forceBypass === true || normalizedDebug?.forceBypass === true
   if (!Number.isInteger(messageId) || messageId < 0) throw new Error('变量结算 messageId 无效')
   if (!Number.isInteger(swipeId) || swipeId < 0) throw new Error('变量结算 swipeId 无效')
   return createBackgroundTaskFrame({
@@ -849,6 +849,7 @@ export function createMvuBackgroundTaskFrame(input = {}) {
       guides: Array.isArray(input.guides) ? input.guides.map(item => str(item?.text ?? item).trim()).filter(Boolean) : [],
       guidance: str(input.guidance).trim(),
       ...(debugInstruction ? { debugDirective: debugInstruction } : {}),
+      ...(forceBypass ? { forceBypass: true } : {}),
       updateOnlyFromStory: true
     },
     outputContract: { tool: MVU_SUBMIT_UPDATE_TOOL_NAME, required: true, singleCommit: true, maxToolCalls: 3 }
@@ -862,9 +863,11 @@ export function projectMvuBackgroundRequest(frame) {
   const output = object(frame.foregroundOutput)
   const rules = object(frame.taskRules)
   const updateRules = Array.isArray(rules.updateRules) ? rules.updateRules : []
+  const forceBypass = rules.forceBypass === true
   const classification = normalizeMvuClassification(state.variableClassification)
-  const projectedSchema = classification ? pruneSchemaForSettlement(state.variableSchema || {}, classification) : (state.variableSchema || {})
-  const projectedSnapshot = promptVariables(withToolOperations(state.currentVariables, toolOperationsOf(rules.toolResults || [])), classification)
+  const projectionClassification = forceBypass ? null : classification
+  const projectedSchema = projectionClassification ? pruneSchemaForSettlement(state.variableSchema || {}, projectionClassification) : (state.variableSchema || {})
+  const projectedSnapshot = promptVariables(withToolOperations(state.currentVariables, toolOperationsOf(rules.toolResults || [])), projectionClassification)
   return {
     messages: [{
       id: frame.frameId + ':story',
@@ -894,7 +897,7 @@ export function projectMvuBackgroundRequest(frame) {
         PROMPT_PROSE.p007,
         ...rules.guides.map((text, index) => (index + 1) + '. ' + text)] : []),
       ...(rules.guidance ? [PROMPT_PROSE.p008, str(rules.guidance)] : []),
-      ...(rules.debugDirective ? [formatSettlementDebugDirective(rules.debugDirective)] : [])
+      ...(rules.debugDirective ? [formatSettlementDebugDirective(rules.debugDirective, { forceBypass })] : [])
     ].join('\n')),
     system: promptSection('variable_settlement', [
       PROMPT_PROSE.p011,
@@ -1021,6 +1024,7 @@ export function createMvuSettlementModule(options = {}) {
   // again with this submission from the same baseline, so the result equals saving them first; an operation of this
   // submission that touches a kept path is ignored (a kept delta sent twice would add twice).
   async function applySubmission(input, frame, submission, diagnosticId, backfill = {}, kept = []) {
+    const forceBypass = frame.taskRules.forceBypass === true
     const gate = gateOf(input, frame)
     const classification = normalizeMvuClassification(frame.authoritativeState.variableClassification)
     const controllers = Array.isArray(input.mvuControllers) ? input.mvuControllers : []
@@ -1046,7 +1050,7 @@ export function createMvuSettlementModule(options = {}) {
         try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'tool-paths-dropped', operations: dropped }) } catch { /* Diagnostics must not change settlement behaviour. */ }
       }
     }
-    if (classification && submission.operations.length) {
+    if (classification && !forceBypass && submission.operations.length) {
       const codeDropped = []
       submission = { ...submission, operations: submission.operations.filter(operation => {
         const hit = operationPointers(operation).some(pointer => isCodeOwnedPath(classification, pointer))
@@ -1060,9 +1064,16 @@ export function createMvuSettlementModule(options = {}) {
     const keptPointers = kept.flatMap(operationPointers)
     const ignored = submission.operations.filter(operation => operationPointers(operation).some(pointer => keptPointers.some(item => pathsOverlap(pointer, item))))
     const activeLlmOps = [...kept, ...submission.operations.filter(operation => !ignored.includes(operation))]
+    const explicitPaths = forceBypass ? [...new Set(activeLlmOps.flatMap(operationPointers))] : []
+    const isExplicitlyProtected = op => {
+      if (!explicitPaths.length) return false
+      return operationPointers(op).some(ptr => explicitPaths.some(explicit => pathsOverlap(ptr, explicit)))
+    }
+    const protectedDerivePaths = []
+    const protectedDeriveSet = new Set()
 
     // Stage 1 Hybrid contract pre-check: reject Hybrid(split) whole-object replace/remove and Hybrid(additive) replace via segmentedRejection before Stage 2/3.
-    if (classification && activeLlmOps.length) {
+    if (classification && !forceBypass && activeLlmOps.length) {
       const contracts = gate.checkOperationContracts(activeLlmOps, { source: 'settlement' })
       if (contracts.failures.length) {
         const audit = {
@@ -1103,12 +1114,14 @@ export function createMvuSettlementModule(options = {}) {
     if (!hasPipeline) {
       // Fast path for legacy cards without classification or MVU controllers: 100% identical to original behaviour.
       let damperSubmission = { ...submission, operations: activeLlmOps }
-      if (input.narrativeDamperRuling) {
+      if (!forceBypass && input.narrativeDamperRuling) {
         const clampedResult = clampMvuSubmissionOperationsWithReport(damperSubmission, input.currentVariables, input.narrativeDamperRuling)
         damperSubmission = clampedResult.submission
         damper = clampedResult.report
       }
-      const prepared = gate.prepare(damperSubmission.operations, baseAfterTools)
+      const prepared = forceBypass
+        ? { operations: damperSubmission.operations, clamped: [], unchanged: new Set() }
+        : gate.prepare(damperSubmission.operations, baseAfterTools)
       background = prepared.operations
       preparedClamped = prepared.clamped
       preparedUnchanged = prepared.unchanged
@@ -1144,168 +1157,182 @@ export function createMvuSettlementModule(options = {}) {
         return false
       }
 
-      // Stage 2a: Hybrid modulation, additive codeDelta composition, and auto-default injection.
-      let currentLlmOps = clone(activeLlmOps)
-      const codeDeltas = []
-      const autoDefaultCandidates = []
-      for (const controller of controllers) {
-        if (typeof controller?.modulate !== 'function') continue
-        try {
-          const out = await controller.modulate({
-            baseline: clone(object(input.currentVariables.stat_data)),
-            state: clone(object(baseAfterTools.stat_data)),
-            llmOperations: clone(currentLlmOps),
-            toolOperations: clone(own),
-            classification: clone(classification),
-            turn: input.turn,
-            chatId: input.chatId,
-            branchId: input.branchId,
-            storyText: frame.foregroundOutput.storyText,
-            seededRandom,
-            isToolTouched: p => isTouched(toolTouched, p),
-            isLlmTouched: p => isTouched(llmTouched, p),
-            getOperation: p => {
-              const ptr = variablesPointer(p)
-              return currentLlmOps.find(op => variablesPointer(op.path) === ptr) || null
-            },
-            getValue: p => valueAtPointer(baseAfterTools, variablesPointer(p)).value
-          })
-          if (out && typeof out === 'object') {
-            if (Array.isArray(out.operations)) {
-              const nextOps = out.operations.map(op => ({ ...clone(op), path: variablesPointer(op.path), ...(op.op === 'move' && op.from ? { from: variablesPointer(op.from) } : {}) }))
-              for (const op of nextOps) {
-                const ptr = variablesPointer(op.path)
-                const prev = currentLlmOps.find(item => variablesPointer(item.path) === ptr)
-                if (!prev || !sameValue(prev, op)) sourceMap.set(ptr, 'hybrid-modulated')
-              }
-              currentLlmOps = nextOps
-            }
-            if (Array.isArray(out.codeDeltas)) {
-              for (const entry of out.codeDeltas) {
-                if (entry && entry.path && typeof entry.delta === 'number' && Number.isFinite(entry.delta)) {
-                  codeDeltas.push({ path: variablesPointer(entry.path), delta: entry.delta })
-                }
-              }
-            } else if (out.codeDeltas && typeof out.codeDeltas === 'object') {
-              for (const [k, delta] of Object.entries(out.codeDeltas)) {
-                if (typeof delta === 'number' && Number.isFinite(delta)) codeDeltas.push({ path: variablesPointer(k), delta })
-              }
-            }
-            if (Array.isArray(out.autoDefaults)) {
-              for (const entry of out.autoDefaults) {
-                if (entry && entry.path && Object.hasOwn(entry, 'value')) {
-                  autoDefaultCandidates.push({ op: entry.op || 'replace', path: variablesPointer(entry.path), value: clone(entry.value) })
-                }
-              }
-            } else if (out.autoDefaults && typeof out.autoDefaults === 'object') {
-              for (const [k, val] of Object.entries(out.autoDefaults)) {
-                autoDefaultCandidates.push({ op: 'replace', path: variablesPointer(k), value: clone(val) })
-              }
-            }
-            if (Array.isArray(out.modulated)) {
-              for (const item of out.modulated) {
-                modulatedReport.push(clone(item))
-                if (item?.path) sourceMap.set(variablesPointer(item.path), 'hybrid-modulated')
-              }
-            }
-            if (Array.isArray(out.signals)) {
-              for (const item of out.signals) if (item !== undefined && item !== null && item !== '') narrativeSignals.push(clone(item))
-            }
-          }
-        } catch (error) {
-          try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'mvu-controller-error', controller: controller.owner + ':' + controller.name, hook: 'modulate', error: str(error?.message || error) }) } catch { /* ignore */ }
-          throw error
-        }
-      }
-
-      // Compose Hybrid(additive): baseline + toolDelta + codeDelta + llmDelta.
-      const additiveOps = []
-      if (codeDeltas.length) {
-        const groupedCode = new Map()
-        for (const item of codeDeltas) groupedCode.set(item.path, (groupedCode.get(item.path) || 0) + item.delta)
-        for (const [ptr, codeDelta] of groupedCode.entries()) {
-          let llmDelta = 0
-          const remaining = []
-          for (const op of currentLlmOps) {
-            if (op.op === 'delta' && variablesPointer(op.path) === ptr && typeof op.value === 'number') {
-              llmDelta += op.value
-            } else {
-              remaining.push(op)
-            }
-          }
-          currentLlmOps = remaining
-          const netDelta = Number((codeDelta + llmDelta).toPrecision(12))
-          sourceMap.set(ptr, 'hybrid-additive')
-          if (netDelta !== 0) additiveOps.push({ op: 'delta', path: ptr, value: netDelta })
-          else preparedUnchanged.add(ptr)
-        }
-      }
-
-      // Inject Hybrid(auto-default) only when neither tool nor LLM touched the path.
-      const autoDefaultOps = []
-      for (const candidate of autoDefaultCandidates) {
-        if (isTouched(toolTouched, candidate.path) || isTouched(llmTouched, candidate.path)) continue
-        autoDefaultOps.push(candidate)
-        sourceMap.set(candidate.path, 'hybrid-auto-default')
-      }
-
-      // Narrative damper on LLM operations (after business modulation, before static $meta.limits).
-      if (input.narrativeDamperRuling && currentLlmOps.length) {
-        const clampedResult = clampMvuSubmissionOperationsWithReport({ operations: currentLlmOps }, baseAfterTools, input.narrativeDamperRuling)
-        currentLlmOps = clampedResult.submission.operations
-        damper = clampedResult.report
-      }
-
-      // Static $meta.limits clamp on all Stage 2a operations against baseAfterTools.
-      const stage2aRaw = [...currentLlmOps, ...additiveOps, ...autoDefaultOps]
-      const prepared = gate.prepare(stage2aRaw, baseAfterTools)
-      const preparedLlm = prepared.operations.slice(0, currentLlmOps.length)
-      const preparedAdditive = prepared.operations.slice(currentLlmOps.length, currentLlmOps.length + additiveOps.length)
-      const preparedAutoDefaults = prepared.operations.slice(currentLlmOps.length + additiveOps.length)
-      preparedClamped = prepared.clamped
-      for (const path of prepared.unchanged) preparedUnchanged.add(path)
-
-      let workingVariables = applyOperationsToVariables(baseAfterTools, prepared.operations)
-
-      // Stage 2b: Code-owned Stateful Tick (deterministic, with seededRandom).
+      let preparedLlm
+      let preparedAdditive
+      let preparedAutoDefaults
+      let workingVariables
       const tickOps = []
-      for (const controller of controllers) {
-        if (typeof controller?.tick !== 'function') continue
-        try {
-          const out = await controller.tick({
-            baseline: clone(object(input.currentVariables.stat_data)),
-            state: clone(object(workingVariables.stat_data)),
-            llmOperations: clone(durableLlmOps),
-            toolOperations: clone(own),
-            appliedOperations: clone(prepared.operations),
-            classification: clone(classification),
-            turn: input.turn,
-            chatId: input.chatId,
-            branchId: input.branchId,
-            storyText: frame.foregroundOutput.storyText,
-            seededRandom
-          })
-          const normalized = normalizeControllerOperations(out)
-          for (const sig of normalized.signals) narrativeSignals.push(sig)
-          const effective = normalized.operations.filter(op => {
-            if (op.op !== 'replace') return true
-            const cur = valueAtPointer(workingVariables, op.path)
-            return !cur.exists || !sameValue(cur.value, op.value)
-          })
-          if (effective.length) {
-            workingVariables = applyOperationsToVariables(workingVariables, effective)
-            for (const op of effective) {
-              tickOps.push(op)
-              for (const ptr of operationPointers(op)) sourceMap.set(ptr, 'code-tick')
+
+      if (forceBypass) {
+        // /force bypass: skip Stage 2 (modulate, damper, static $meta.limits clamp) and Stage 3 (tick).
+        preparedLlm = clone(activeLlmOps)
+        preparedAdditive = []
+        preparedAutoDefaults = []
+        preparedClamped = []
+        workingVariables = applyOperationsToVariables(baseAfterTools, preparedLlm)
+      } else {
+        // Stage 2a: Hybrid modulation, additive codeDelta composition, and auto-default injection.
+        let currentLlmOps = clone(activeLlmOps)
+        const codeDeltas = []
+        const autoDefaultCandidates = []
+        for (const controller of controllers) {
+          if (typeof controller?.modulate !== 'function') continue
+          try {
+            const out = await controller.modulate({
+              baseline: clone(object(input.currentVariables.stat_data)),
+              state: clone(object(baseAfterTools.stat_data)),
+              llmOperations: clone(currentLlmOps),
+              toolOperations: clone(own),
+              classification: clone(classification),
+              turn: input.turn,
+              chatId: input.chatId,
+              branchId: input.branchId,
+              storyText: frame.foregroundOutput.storyText,
+              seededRandom,
+              isToolTouched: p => isTouched(toolTouched, p),
+              isLlmTouched: p => isTouched(llmTouched, p),
+              getOperation: p => {
+                const ptr = variablesPointer(p)
+                return currentLlmOps.find(op => variablesPointer(op.path) === ptr) || null
+              },
+              getValue: p => valueAtPointer(baseAfterTools, variablesPointer(p)).value
+            })
+            if (out && typeof out === 'object') {
+              if (Array.isArray(out.operations)) {
+                const nextOps = out.operations.map(op => ({ ...clone(op), path: variablesPointer(op.path), ...(op.op === 'move' && op.from ? { from: variablesPointer(op.from) } : {}) }))
+                for (const op of nextOps) {
+                  const ptr = variablesPointer(op.path)
+                  const prev = currentLlmOps.find(item => variablesPointer(item.path) === ptr)
+                  if (!prev || !sameValue(prev, op)) sourceMap.set(ptr, 'hybrid-modulated')
+                }
+                currentLlmOps = nextOps
+              }
+              if (Array.isArray(out.codeDeltas)) {
+                for (const entry of out.codeDeltas) {
+                  if (entry && entry.path && typeof entry.delta === 'number' && Number.isFinite(entry.delta)) {
+                    codeDeltas.push({ path: variablesPointer(entry.path), delta: entry.delta })
+                  }
+                }
+              } else if (out.codeDeltas && typeof out.codeDeltas === 'object') {
+                for (const [k, delta] of Object.entries(out.codeDeltas)) {
+                  if (typeof delta === 'number' && Number.isFinite(delta)) codeDeltas.push({ path: variablesPointer(k), delta })
+                }
+              }
+              if (Array.isArray(out.autoDefaults)) {
+                for (const entry of out.autoDefaults) {
+                  if (entry && entry.path && Object.hasOwn(entry, 'value')) {
+                    autoDefaultCandidates.push({ op: entry.op || 'replace', path: variablesPointer(entry.path), value: clone(entry.value) })
+                  }
+                }
+              } else if (out.autoDefaults && typeof out.autoDefaults === 'object') {
+                for (const [k, val] of Object.entries(out.autoDefaults)) {
+                  autoDefaultCandidates.push({ op: 'replace', path: variablesPointer(k), value: clone(val) })
+                }
+              }
+              if (Array.isArray(out.modulated)) {
+                for (const item of out.modulated) {
+                  modulatedReport.push(clone(item))
+                  if (item?.path) sourceMap.set(variablesPointer(item.path), 'hybrid-modulated')
+                }
+              }
+              if (Array.isArray(out.signals)) {
+                for (const item of out.signals) if (item !== undefined && item !== null && item !== '') narrativeSignals.push(clone(item))
+              }
             }
+          } catch (error) {
+            try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'mvu-controller-error', controller: controller.owner + ':' + controller.name, hook: 'modulate', error: str(error?.message || error) }) } catch { /* ignore */ }
+            throw error
           }
-        } catch (error) {
-          try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'mvu-controller-error', controller: controller.owner + ':' + controller.name, hook: 'tick', error: str(error?.message || error) }) } catch { /* ignore */ }
-          throw error
+        }
+
+        // Compose Hybrid(additive): baseline + toolDelta + codeDelta + llmDelta.
+        const additiveOps = []
+        if (codeDeltas.length) {
+          const groupedCode = new Map()
+          for (const item of codeDeltas) groupedCode.set(item.path, (groupedCode.get(item.path) || 0) + item.delta)
+          for (const [ptr, codeDelta] of groupedCode.entries()) {
+            let llmDelta = 0
+            const remaining = []
+            for (const op of currentLlmOps) {
+              if (op.op === 'delta' && variablesPointer(op.path) === ptr && typeof op.value === 'number') {
+                llmDelta += op.value
+              } else {
+                remaining.push(op)
+              }
+            }
+            currentLlmOps = remaining
+            const netDelta = Number((codeDelta + llmDelta).toPrecision(12))
+            sourceMap.set(ptr, 'hybrid-additive')
+            if (netDelta !== 0) additiveOps.push({ op: 'delta', path: ptr, value: netDelta })
+            else preparedUnchanged.add(ptr)
+          }
+        }
+
+        // Inject Hybrid(auto-default) only when neither tool nor LLM touched the path.
+        const autoDefaultOps = []
+        for (const candidate of autoDefaultCandidates) {
+          if (isTouched(toolTouched, candidate.path) || isTouched(llmTouched, candidate.path)) continue
+          autoDefaultOps.push(candidate)
+          sourceMap.set(candidate.path, 'hybrid-auto-default')
+        }
+
+        // Narrative damper on LLM operations (after business modulation, before static $meta.limits).
+        if (input.narrativeDamperRuling && currentLlmOps.length) {
+          const clampedResult = clampMvuSubmissionOperationsWithReport({ operations: currentLlmOps }, baseAfterTools, input.narrativeDamperRuling)
+          currentLlmOps = clampedResult.submission.operations
+          damper = clampedResult.report
+        }
+
+        // Static $meta.limits clamp on all Stage 2a operations against baseAfterTools.
+        const stage2aRaw = [...currentLlmOps, ...additiveOps, ...autoDefaultOps]
+        const prepared = gate.prepare(stage2aRaw, baseAfterTools)
+        preparedLlm = prepared.operations.slice(0, currentLlmOps.length)
+        preparedAdditive = prepared.operations.slice(currentLlmOps.length, currentLlmOps.length + additiveOps.length)
+        preparedAutoDefaults = prepared.operations.slice(currentLlmOps.length + additiveOps.length)
+        preparedClamped = prepared.clamped
+        for (const path of prepared.unchanged) preparedUnchanged.add(path)
+
+        workingVariables = applyOperationsToVariables(baseAfterTools, prepared.operations)
+
+        // Stage 2b: Code-owned Stateful Tick (deterministic, with seededRandom).
+        for (const controller of controllers) {
+          if (typeof controller?.tick !== 'function') continue
+          try {
+            const out = await controller.tick({
+              baseline: clone(object(input.currentVariables.stat_data)),
+              state: clone(object(workingVariables.stat_data)),
+              llmOperations: clone(durableLlmOps),
+              toolOperations: clone(own),
+              appliedOperations: clone(prepared.operations),
+              classification: clone(classification),
+              turn: input.turn,
+              chatId: input.chatId,
+              branchId: input.branchId,
+              storyText: frame.foregroundOutput.storyText,
+              seededRandom
+            })
+            const normalized = normalizeControllerOperations(out)
+            for (const sig of normalized.signals) narrativeSignals.push(sig)
+            const effective = normalized.operations.filter(op => {
+              if (op.op !== 'replace') return true
+              const cur = valueAtPointer(workingVariables, op.path)
+              return !cur.exists || !sameValue(cur.value, op.value)
+            })
+            if (effective.length) {
+              workingVariables = applyOperationsToVariables(workingVariables, effective)
+              for (const op of effective) {
+                tickOps.push(op)
+                for (const ptr of operationPointers(op)) sourceMap.set(ptr, 'code-tick')
+              }
+            }
+          } catch (error) {
+            try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'mvu-controller-error', controller: controller.owner + ':' + controller.name, hook: 'tick', error: str(error?.message || error) }) } catch { /* ignore */ }
+            throw error
+          }
         }
       }
 
-      // Stage 3: Pure Derived Recomputation.
+      // Stage 3: Pure Derived Recomputation (retained in /force mode with explicit-path write protection).
       const derivedOps = []
       for (const controller of controllers) {
         if (typeof controller?.derive !== 'function') continue
@@ -1317,14 +1344,26 @@ export function createMvuSettlementModule(options = {}) {
             turn: input.turn,
             chatId: input.chatId,
             branchId: input.branchId,
-            seededRandom
+            seededRandom,
+            ...(forceBypass ? { forceBypass: true, explicitPaths: [...explicitPaths] } : {})
           })
           const normalized = normalizeControllerOperations(out)
           for (const sig of normalized.signals) narrativeSignals.push(sig)
           const effective = normalized.operations.filter(op => {
-            if (op.op !== 'replace') return true
-            const cur = valueAtPointer(workingVariables, op.path)
-            return !cur.exists || !sameValue(cur.value, op.value)
+            if (op.op === 'replace') {
+              const cur = valueAtPointer(workingVariables, op.path)
+              if (cur.exists && sameValue(cur.value, op.value)) return false
+            }
+            if (forceBypass && isExplicitlyProtected(op)) {
+              for (const ptr of operationPointers(op)) {
+                if (!protectedDeriveSet.has(ptr)) {
+                  protectedDeriveSet.add(ptr)
+                  protectedDerivePaths.push(ptr)
+                }
+              }
+              return false
+            }
+            return true
           })
           if (effective.length) {
             workingVariables = applyOperationsToVariables(workingVariables, effective)
@@ -1337,6 +1376,10 @@ export function createMvuSettlementModule(options = {}) {
           try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'mvu-controller-error', controller: controller.owner + ':' + controller.name, hook: 'derive', error: str(error?.message || error) }) } catch { /* ignore */ }
           throw error
         }
+      }
+
+      if (forceBypass && protectedDerivePaths.length) {
+        try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'force-bypass-derive-protected', explicitPaths, protectedDerivePaths }) } catch { /* Diagnostics must not change settlement behaviour. */ }
       }
 
       background = preparedLlm
@@ -1356,12 +1399,12 @@ export function createMvuSettlementModule(options = {}) {
       // Card constraints must see the same setup/Helper facts as the model, including durable retries.
       storyText: [...frame.taskRules.helperContext, frame.foregroundOutput.storyText].filter(Boolean).join('\n\n'),
       command: formatMvuUpdateCommand({ operations: wireOperations }),
-      validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged)
+      validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
     })
-    if (applied.deferred === true || applied.stale === true) return { applied, damper }
+    if (applied.deferred === true || applied.stale === true) return { applied, damper, forceBypass, protectedDerivePaths }
     const projected = applied.context?.messages?.[input.messageId]
     const after = clone(applied.variables || projected?.variables || {})
-    const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, allRuleOps, preparedUnchanged)
+    const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
     const rolledBack = applied.rejected === true
     const changes = rolledBack ? [] : (sourceMap ? annotateChangesWithSource(audit.changes, sourceMap) : audit.changes)
     const sideEffects = rolledBack ? [] : audit.sideEffects
@@ -1371,10 +1414,10 @@ export function createMvuSettlementModule(options = {}) {
     if (audit.warnings?.length) {
       try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'script-writes-out-of-limits', warnings: audit.warnings }) } catch { /* Diagnostics must not change settlement behaviour. */ }
     }
-    return { applied, after, audit, rolledBack, changes, sideEffects, status, effect: applied.effect, damper, background, ignored, clamped: preparedClamped, narrativeSignals, modulated: modulatedReport }
+    return { applied, after, audit, rolledBack, changes, sideEffects, status, effect: applied.effect, damper, background, ignored, clamped: preparedClamped, narrativeSignals, modulated: modulatedReport, forceBypass, protectedDerivePaths }
   }
 
-  function pendingReceipt(applied, diagnosticId, damper = null) {
+  function pendingReceipt(applied, diagnosticId, damper = null, forceBypass = false) {
     const reasons = {
       'claim-timeout': '任务领取超时，变量操作已保存，等待重新投递；无需反复重载 MVU。',
       'runtime-busy': '执行器正在处理其他任务，变量操作已保存，等待空闲后继续。',
@@ -1382,7 +1425,7 @@ export function createMvuSettlementModule(options = {}) {
       'delivery-interrupted': '任务投递中断，变量操作已保存，等待重新投递。'
     }
     const deferredReason = Object.hasOwn(reasons, applied.deferredReason) ? applied.deferredReason : 'runtime-not-ready'
-    return { version: 1, status: 'pending', deferredReason, summary: reasons[deferredReason], diagnosticId, changes: [], sideEffects: [], failures: [], ...(damper ? { damper } : {}) }
+    return { version: 1, status: 'pending', deferredReason, summary: reasons[deferredReason], diagnosticId, changes: [], sideEffects: [], failures: [], ...(forceBypass ? { forceBypass: true } : {}), ...(damper ? { damper } : {}) }
   }
 
   async function resumeVariables(input = {}) {
@@ -1395,16 +1438,18 @@ export function createMvuSettlementModule(options = {}) {
       : outcome.damper
     if (outcome.applied.deferred === true) {
       return { frame, submission, variables: clone(input.currentVariables),
-        receipt: pendingReceipt(outcome.applied, diagnosticId, resolvedDamper) }
+        receipt: pendingReceipt(outcome.applied, diagnosticId, resolvedDamper, outcome.forceBypass) }
     }
     if (outcome.applied.stale === true) {
-      return { frame, submission, receipt: { version: 1, status: 'stale', summary: '变量结算目标已经变化，迟到结果未写入。', diagnosticId, changes: [], sideEffects: [], failures: [], ...(resolvedDamper ? { damper: resolvedDamper } : {}) } }
+      return { frame, submission, receipt: { version: 1, status: 'stale', summary: '变量结算目标已经变化，迟到结果未写入。', diagnosticId, changes: [], sideEffects: [], failures: [], ...(outcome.forceBypass ? { forceBypass: true } : {}), ...(resolvedDamper ? { damper: resolvedDamper } : {}) } }
     }
     const result = {
       frame, submission, variables: outcome.after, effect: outcome.effect,
       receipt: { version: 1, status: outcome.status, summary: '', diagnosticId,
         runtimeDiagnostics: outcome.applied.diagnostics || [], changes: outcome.changes,
         sideEffects: outcome.sideEffects, failures: outcome.audit.failures,
+        ...(outcome.forceBypass ? { forceBypass: true } : {}),
+        ...(outcome.protectedDerivePaths?.length ? { protectedDerivePaths: outcome.protectedDerivePaths } : {}),
         ...(outcome.clamped?.length ? { clamped: outcome.clamped } : {}),
         ...(outcome.narrativeSignals?.length ? { narrativeSignals: outcome.narrativeSignals } : {}),
         ...(outcome.modulated?.length ? { modulated: outcome.modulated } : {}),
@@ -1488,7 +1533,7 @@ export function createMvuSettlementModule(options = {}) {
       } catch (error) {
         await record('submission-rejected', { error: error.message, argumentKeys: Object.keys(object(call?.arguments)), operations: object(call?.arguments).operations })
         feedback = { ok: false, retryable: attempt < maxAttempts, rolledBack: true, error: error.message,
-          ...(feedback?.segmented ? { segmented: true, kept: feedback.kept, rejected: feedback.rejected, note: feedback.note } : { currentVariables: promptVariables(withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))), frame.authoritativeState.variableClassification) }),
+          ...(feedback?.segmented ? { segmented: true, kept: feedback.kept, rejected: feedback.rejected, note: feedback.note } : { currentVariables: promptVariables(withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))), frame.taskRules.forceBypass ? null : frame.authoritativeState.variableClassification) }),
           attemptsRemaining: maxAttempts - attempt }
         result = { variables: clone(input.currentVariables), receipt: { version: 1, status: 'error',
           summary: feedback.error, diagnosticId, changes: [], sideEffects: [], failures: [{ message: feedback.error }] } }
@@ -1520,7 +1565,7 @@ export function createMvuSettlementModule(options = {}) {
       }
       if (applied.applied.deferred === true) {
         await record('deferred')
-        const receipt = pendingReceipt(applied.applied, diagnosticId, applied.damper)
+        const receipt = pendingReceipt(applied.applied, diagnosticId, applied.damper, applied.forceBypass)
         feedback = { ok: false, retryable: false, deferred: true, deferredReason: receipt.deferredReason, error: receipt.summary }
         result = { variables: clone(input.currentVariables), submission: { operations: applied.background || submission.operations },
           receipt }
@@ -1529,7 +1574,7 @@ export function createMvuSettlementModule(options = {}) {
       if (applied.applied.stale === true) {
         await record('stale')
         feedback = { ok: false, retryable: false, error: '变量结算目标已经变化，迟到结果未写入。' }
-        result = { receipt: { version: 1, status: 'stale', summary: feedback.error, changes: [], sideEffects: [], failures: [], ...(applied.damper ? { damper: applied.damper } : {}) } }
+        result = { receipt: { version: 1, status: 'stale', summary: feedback.error, changes: [], sideEffects: [], failures: [], ...(applied.forceBypass ? { forceBypass: true } : {}), ...(applied.damper ? { damper: applied.damper } : {}) } }
         return feedback
       }
       const after = applied.after
@@ -1547,6 +1592,8 @@ export function createMvuSettlementModule(options = {}) {
         variables: after, submission: saved, effect: applied.effect,
         receipt: { version: 1, status, summary: dropped.length ? dropped.length + ' 条变量改动没通过检查，已丢弃；其余已保存。' : '', diagnosticId,
           runtimeDiagnostics: applied.applied.diagnostics || [], changes, sideEffects, failures: audit.failures,
+          ...(applied.forceBypass ? { forceBypass: true } : {}),
+          ...(applied.protectedDerivePaths?.length ? { protectedDerivePaths: applied.protectedDerivePaths } : {}),
           ...(dropped.length ? { dropped } : {}),
           ...(applied.clamped.length ? { clamped: applied.clamped } : {}),
           ...(applied.narrativeSignals?.length ? { narrativeSignals: applied.narrativeSignals } : {}),
@@ -1574,10 +1621,15 @@ export function createMvuSettlementModule(options = {}) {
         ...(applied.ignored.length ? { ignored: [...new Set(applied.ignored.map(operation => operation.path))] } : {}),
         ...(dropped.length ? { dropped } : {}),
         runtimeDiagnostics: applied.applied.diagnostics || [],
-        ...(audit.failures.length === 0 ? {} : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.authoritativeState.variableClassification) }),
+        ...(audit.failures.length === 0 ? {} : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.taskRules.forceBypass ? null : frame.authoritativeState.variableClassification) }),
         attemptsRemaining: maxAttempts - attempt
       }
-      await record('result', { status, rolledBack, retryable: feedback.retryable, segmented: Boolean(segments), variables: variableDiagnosticSummary(after), changes, sideEffects, failures: audit.failures, runtimeDiagnostics: applied.applied.diagnostics || [] })
+      await record('result', {
+        status, rolledBack, retryable: feedback.retryable, segmented: Boolean(segments),
+        ...(applied.forceBypass ? { forceBypass: true } : {}),
+        ...(applied.protectedDerivePaths?.length ? { protectedDerivePaths: applied.protectedDerivePaths } : {}),
+        variables: variableDiagnosticSummary(after), changes, sideEffects, failures: audit.failures, runtimeDiagnostics: applied.applied.diagnostics || []
+      })
       return feedback
     }    let run = {}
     try {

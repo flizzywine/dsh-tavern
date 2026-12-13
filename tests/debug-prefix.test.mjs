@@ -24,21 +24,47 @@ import {
 } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 import { createMvuSettlementEngine } from '../tavern-plugin/lib/domain/mvu-settlement-engine.js'
 
-test('parseDebugPrefix extracts /debug space and newline instructions and ignores bare or normal inputs', () => {
+test('parseDebugPrefix extracts /debug and /force instructions and ignores bare or normal inputs', () => {
   const spaceCase = parseDebugPrefix('/debug 推进3天，小夏好感度直接+50')
   assert.deepEqual(spaceCase, {
     isDebug: true,
+    active: true,
+    mode: 'debug',
+    forceBypass: false,
     instruction: '推进3天，小夏好感度直接+50',
     rawText: '/debug 推进3天，小夏好感度直接+50'
   })
 
   const newlineCase = parseDebugPrefix('  /debug\n立刻表白并推进到次日清晨\n好感直接拉满  ')
   assert.equal(newlineCase.isDebug, true)
+  assert.equal(newlineCase.active, true)
+  assert.equal(newlineCase.mode, 'debug')
+  assert.equal(newlineCase.forceBypass, false)
   assert.equal(newlineCase.instruction, '立刻表白并推进到次日清晨\n好感直接拉满')
 
-  for (const input of ['/debug', '  /debug   ', '/debug\n   ', '/debugging 推进3天', '普通玩家输入', '']) {
+  const forceLower = parseDebugPrefix('/force 跳到第4天，进入阶段3')
+  assert.deepEqual(forceLower, {
+    isDebug: true,
+    active: true,
+    mode: 'force',
+    forceBypass: true,
+    instruction: '跳到第4天，进入阶段3',
+    rawText: '/force 跳到第4天，进入阶段3'
+  })
+
+  const forceUpper = parseDebugPrefix('  /FORCE\n留在阶段1但把好感强行改到99  ')
+  assert.equal(forceUpper.active, true)
+  assert.equal(forceUpper.isDebug, true)
+  assert.equal(forceUpper.mode, 'force')
+  assert.equal(forceUpper.forceBypass, true)
+  assert.equal(forceUpper.instruction, '留在阶段1但把好感强行改到99')
+
+  for (const input of ['/debug', '  /debug   ', '/debug\n   ', '/debugging 推进3天', '/force', '  /FORCE   ', '/force\n   ', '/forced 推进3天', '普通玩家输入', '']) {
     const parsed = parseDebugPrefix(input)
     assert.equal(parsed.isDebug, false, `expected non-debug for: ${JSON.stringify(input)}`)
+    assert.equal(parsed.active, false, `expected inactive for: ${JSON.stringify(input)}`)
+    assert.equal(parsed.mode, null, `expected null mode for: ${JSON.stringify(input)}`)
+    assert.equal(parsed.forceBypass, false, `expected forceBypass=false for: ${JSON.stringify(input)}`)
     assert.equal(parsed.instruction, '')
   }
 })
@@ -304,4 +330,71 @@ test('createMvuSettlementEngine forwards debugDirective from foreground frame an
   // 3. Normal user message -> no debugDirective at all
   const fromNormal = await runWithSnapshot(makeSnapshot('我们去散步吧', {}))
   assert.equal(Object.hasOwn(fromNormal, 'debugDirective'), false)
+  assert.equal(Object.hasOwn(fromNormal, 'forceBypass'), false)
+
+  // 4. /force from foregroundFrame and fallback from user message
+  const fromForceFrame = await runWithSnapshot(makeSnapshot('/force 跳到第4天', {
+    'op-2': {
+      kind: 'foreground',
+      branchId: 'main',
+      turn: 1,
+      source: { debugDirective: { instruction: '跳到第4天', mode: 'force', forceBypass: true } }
+    }
+  }))
+  assert.deepEqual(fromForceFrame.debugDirective, { instruction: '跳到第4天', mode: 'force', forceBypass: true })
+  assert.equal(fromForceFrame.forceBypass, true)
+
+  const fromForceFallback = await runWithSnapshot(makeSnapshot('/FORCE 留在阶段1但把好感改到99', {}))
+  assert.deepEqual(fromForceFallback.debugDirective, { instruction: '留在阶段1但把好感改到99', mode: 'force', forceBypass: true })
+  assert.equal(fromForceFallback.forceBypass, true)
+})
+
+test('/force keeps fixed system prefix byte-identical to normal and /debug turns and injects force foreground directive', () => {
+  const frameBuilder = createForegroundFrameBuilder()
+  const plan = { sections: [{ kind: 'base', required: true, text: '固定写作规则' }] }
+  const chat = { mode: 'story', mvu: { enabled: true, owner: 'official' } }
+  const fixedSections = [{ name: 'tavern:character-card', text: '<character_card>\n小夏\n</character_card>' }]
+
+  const normalFrame = frameBuilder.build({
+    chatId: 'chat-1',
+    branchId: 'main',
+    basedOnRevision: 1,
+    operationId: 'op-normal',
+    turn: 1,
+    inputs: foregroundFrameInputs(plan, '你好', '你好', null, chat, [])
+  })
+  const forceInputs = foregroundFrameInputs(plan, '/FORCE 跳到第4天并进入阶段3', '跳到第4天并进入阶段3', null, chat, [])
+  const forceDirectiveItem = forceInputs.at(-1)
+  assert.deepEqual(forceDirectiveItem.source, { stage: 'debug-directive', mode: 'force', forceBypass: true })
+  assert.match(forceDirectiveItem.text, /\/force/)
+  assert.match(forceDirectiveItem.text, /无条件/)
+
+  const forceFrame = frameBuilder.build({
+    chatId: 'chat-1',
+    branchId: 'main',
+    basedOnRevision: 1,
+    operationId: 'op-force',
+    turn: 1,
+    inputs: forceInputs
+  })
+
+  const normalSections = pureWritingSystemSections(fixedSections, normalFrame, [])
+  const forceSections = pureWritingSystemSections(fixedSections, forceFrame, [])
+  assert.deepEqual(forceSections, normalSections)
+
+  const systemText = forceSections.map(s => s.text).join('\n\n')
+  const userMessage = {
+    id: 'u-1',
+    role: 'user',
+    content: [{ type: 'text', text: '跳到第4天并进入阶段3' }],
+    source: { kind: 'user' }
+  }
+  const baseRequest = { messages: [userMessage], tools: [] }
+  const normalReq = projectPureWritingRequest(baseRequest, { context: pureWritingContext(systemText, [userMessage], normalSections), frame: normalFrame })
+  const forceReq = projectPureWritingRequest(baseRequest, { context: pureWritingContext(systemText, [userMessage], forceSections), frame: forceFrame })
+
+  assert.equal(forceReq.system, normalReq.system)
+  const lastForceMsg = forceReq.messages.at(-1)
+  assert.equal(lastForceMsg.role, 'user')
+  assert.equal(lastForceMsg.content[0].text, formatForegroundDebugDirective('跳到第4天并进入阶段3', { forceBypass: true }))
 })
