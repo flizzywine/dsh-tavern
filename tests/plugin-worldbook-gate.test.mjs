@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
+import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
@@ -528,4 +529,139 @@ test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEnt
   await assert.rejects(globalTavern.worldbook.updateEntry('game-1', 1, {}), TypeError)
   await assert.rejects(globalTavern.worldbook.updateEntry('game-1', 1, { unknownField: 123 }), /不支持修改世界书条目字段/)
   await assert.rejects(globalTavern.worldbook.updateEntry('game-1', '', { enabled: false }), TypeError)
+})
+
+test('受 registerWorldbookGate 管辖的纯文本常驻条目：不进入冻结 staticPrefix，关→开必注入一次，持续开启不重复，关→再开再次注入', { skip: !cordis }, async t => {
+  const mem = makeMemoryWorldBookLibrary()
+  const card = {
+    name: '林微',
+    character_book: {
+      name: '林微世界书',
+      entries: [
+        { id: 1, comment: '固定背景', keys: [], content: '老城区三楼的合租公寓。', enabled: true, constant: true },
+        { id: 2, comment: '[阶段2] 渐渐熟络边界', keys: [], content: '阶段二纯文本设定：她会主动在阳台留一盏灯。', enabled: false, constant: true },
+        { id: 3, comment: '[mvu_code] 程序管理变量', keys: [], content: '程序派生变量，严禁进 LLM。', enabled: false, constant: true }
+      ]
+    }
+  }
+  mem.seedCard('cards/linwei.json', card)
+
+  const root = new cordis.Context()
+  t.after(() => root.registry?.clear?.())
+  const identities = new Map()
+  const install = root.plugin.bind(root)
+  root.plugin = (plugin, ...args) => {
+    identities.set(plugin.name, { runtimeName: plugin.name, origin: 'global' })
+    return install(plugin, ...args)
+  }
+
+  let api
+  await root.plugin({
+    name: 'host',
+    apply(ctx) {
+      api = createTavernPluginApi({
+        ctx,
+        runningUserPlugins: identities,
+        resolveGame: async id => id === 'game-gate-fg' ? { chatId: 'chat-gate-fg', sessionId: 'game-gate-fg', cardPath: 'cards/linwei.json' } : null,
+        cardPathOf: async id => id === 'game-gate-fg' ? 'cards/linwei.json' : null,
+        worldBooks: mem.pluginWorldBooksDeps
+      })
+      ctx.provide('tavern', api.service)
+    }
+  })
+
+  let stage2Enabled = false
+  await root.plugin({
+    name: 'stage2-gate-plugin',
+    inject: ['tavern'],
+    apply(ctx) {
+      ctx.tavern.registerWorldbookGate(context => {
+        if (context.stage !== 'foreground') return {}
+        return {
+          '[阶段2] 渐渐熟络边界': stage2Enabled,
+          '[mvu_code] 程序管理变量': true
+        }
+      })
+    }
+  })
+  await tick()
+
+  const play = createPlayWorldBook({
+    worldBooks: mem.library,
+    readChatCard: async () => card,
+    worldbookGates: gameId => api.worldbookGatesFor(gameId)
+  })
+  const foreground = createForegroundWorldbook({
+    bound: async (_cardPath, currentCard, currentChat) => await play.playWorldBook(currentChat, currentCard),
+    runtime: async () => ({ render: async text => ({ ok: true, text }) }),
+    globalVariables: async () => ({})
+  })
+
+  const chat = {
+    id: 'chat-gate-fg',
+    sessionId: 'game-gate-fg',
+    cardPath: 'cards/linwei.json',
+    cardName: '林微',
+    messages: [],
+    worldBookVirtualState: null
+  }
+
+  async function runTurn(turn, userText) {
+    const projected = await foreground({
+      requestKey: `req-${turn}`,
+      chat,
+      card,
+      turn,
+      userText,
+      purpose: 'generation'
+    })
+    chat.worldBookVirtualState = projected.virtualState
+    chat.messages.push({ role: 'user', turn, text: userText }, { role: 'assistant', turn, text: `第 ${turn} 轮回复` })
+    return projected
+  }
+
+  const stage2Body = '阶段二纯文本设定：她会主动在阳台留一盏灯。'
+
+  // Turn 1: gate 返回 false -> 既不在 staticPrefix，也不在动态输出
+  stage2Enabled = false
+  const t1 = await runTurn(1, '刚搬进来第一天')
+  assert.equal(t1.staticPrefix, '老城区三楼的合租公寓。')
+  assert.doesNotMatch(t1.staticPrefix, /阶段二纯文本设定|程序派生变量/)
+  assert.doesNotMatch(t1.foregroundContext, /阶段二纯文本设定|程序派生变量/)
+  assert.equal(Object.values(t1.virtualState.entries).some(item => item.text?.includes('阶段二纯文本设定')), false)
+
+  // Turn 2: gate 翻为 true -> 不进 staticPrefix（保持首轮前缀冻结），当轮动态输出必包含该条目正文
+  stage2Enabled = true
+  const t2 = await runTurn(2, '一起吃晚饭')
+  assert.equal(t2.staticPrefix, t1.staticPrefix)
+  assert.doesNotMatch(t2.staticPrefix, /阶段二纯文本设定|程序派生变量/)
+  assert.match(t2.foregroundContext, new RegExp(stage2Body))
+  assert.match(t2.context, new RegExp(stage2Body))
+  assert.doesNotMatch(t2.foregroundContext, /程序派生变量/)
+
+  // Turn 3: 保持 true 且内容不变 -> 不进 staticPrefix，也不重复注入（0 冗余 Token）
+  stage2Enabled = true
+  const t3 = await runTurn(3, '继续聊家常')
+  assert.equal(t3.staticPrefix, t1.staticPrefix)
+  assert.doesNotMatch(t3.foregroundContext, /阶段二纯文本设定/)
+  assert.doesNotMatch(t3.context, /阶段二纯文本设定/)
+
+  // Turn 4: gate 翻回 false -> 不再输出，且从 virtualState.entries 移除
+  stage2Enabled = false
+  const t4 = await runTurn(4, '气氛有点冷下来')
+  assert.equal(t4.staticPrefix, t1.staticPrefix)
+  assert.doesNotMatch(t4.foregroundContext, /阶段二纯文本设定/)
+  assert.equal(Object.values(t4.virtualState.entries).some(item => item.text?.includes('阶段二纯文本设定')), false)
+
+  // Turn 5: gate 再次翻为 true -> 再次注入一次，staticPrefix 仍保持不变
+  stage2Enabled = true
+  const t5 = await runTurn(5, '深夜回到阳台')
+  assert.equal(t5.staticPrefix, t1.staticPrefix)
+  assert.match(t5.foregroundContext, new RegExp(stage2Body))
+  assert.match(t5.context, new RegExp(stage2Body))
+
+  // 磁盘源文件未被 gateControlled 污染
+  const diskEntries = mem.cards.get('cards/linwei.json').character_book.entries
+  assert.equal('gateControlled' in diskEntries[1], false)
+  assert.equal(diskEntries[1].enabled, false)
 })

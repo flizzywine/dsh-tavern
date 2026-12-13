@@ -207,14 +207,15 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   const diagnosticRefs = new Set(projected.diagnostics.map(item => item.ref))
   for (const entry of toRender) {
     const type = classify(entry)
-    const output = renderedByRef.get(entry.ref)
+    const sourceEntry = original.get(entry.ref) || entry
+    const output = renderedByRef.get(entry.ref) || (type.gateControlled && !type.nativeFallback
+      ? { ref: entry.ref, text: staticWorldbookContent(sourceEntry.content).trim() } : undefined)
     if (!type.dynamic) { if (output) changed.push(output); continue }
     if (diagnosticRefs.has(entry.ref)) continue
     const text = output?.text || '', renderHash = virtualHash(text)
     const previous = chat.worldBookVirtualState?.scope === virtualState.scope ? chat.worldBookVirtualState.entries?.[entry.ref] : undefined
     const withdrawn = !text && Boolean(previous?.text || previous?.withdrawn)
     const contextText = text || (withdrawn ? withdrawnEntryText(entry.ref) : '')
-    const sourceEntry = original.get(entry.ref) || entry
     const projection = renderCache.get(entry.ref)
     const searchableOnly = type.channel !== 'tail' && !isWorldbookRuntimeEntry(sourceEntry) && projection?.helperVariableMacros !== true
     virtualState.entries[entry.ref] = { contextText, withdrawn, version: virtualEntryVersion(sourceEntry), text, renderHash, requestKey,

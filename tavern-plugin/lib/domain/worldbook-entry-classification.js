@@ -51,7 +51,8 @@ export function classifyWorldbookEntry(entry = {}) {
   const decorators = hasWorldbookPreprocessingSyntax(entry)
   const macros = /\{\{|\}\}/.test(body)
   const program = isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || hasRuntimeLabel(entry) || /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body)
-  const dynamic = ejs || decorators || macros || program
+  const gateControlled = entry.gateControlled === true
+  const dynamic = ejs || decorators || macros || program || gateControlled
   const dependencies = []
   let nativeFallback = ejs || decorators || program
   if (macros) {
@@ -69,7 +70,7 @@ export function classifyWorldbookEntry(entry = {}) {
     ? (constant || channel !== 'auto' ? 'dynamic-constant' : 'dynamic-conditional')
     : channel === 'tail' ? 'static-tail'
       : (channel === 'prefix' || constant) ? 'static-constant' : 'static-skill'
-  return { kind, channel, dynamic, constant, dependencies, nativeFallback, occasion: nativeFallback ? 'request' : 'dependency' }
+  return { kind, channel, dynamic, constant, gateControlled, dependencies, nativeFallback, occasion: nativeFallback ? 'request' : 'dependency' }
 }
 
 /** An entry whose only template syntax is {{char}}/{{user}}: names are fixed for a game (they change only when the
@@ -97,6 +98,7 @@ export function isStaticWorldbookSkillEntry(entry = {}) {
 /** Display-only templates can be read on demand. Unknown/effectful code and
  * variable settlement rules retain the original runtime delivery path. */
 export function isWorldbookRuntimeEntry(entry = {}) {
+  if (entry.gateControlled === true) return true
   const rawBody = String(entry.content ?? '')
   const body = /<%|%>/.test(rawBody) ? rawBody : stripWorldbookMacroComments(rawBody)
   return isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || hasWorldbookPreprocessingSyntax(entry) ||

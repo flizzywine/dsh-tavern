@@ -86,7 +86,7 @@ export function applyWorldbookGateOverrides(entries, overrides) {
     }
 
     changed = true
-    const cloned = { ...entry }
+    const cloned = { ...entry, gateControlled: true }
     if (hasOwn(patch, 'enabled')) cloned.enabled = patch.enabled
     if (hasOwn(patch, 'content')) cloned.content = patch.content
     if (hasOwn(patch, 'constant')) cloned.constant = patch.constant
