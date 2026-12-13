@@ -448,8 +448,8 @@ test('纸感主题下长预览的三点菜单不遮住按钮，点击外部或 E
 
 
 test('旧预览补齐真实楼号，左栏和宽屏页只显示最新正文', async t => {
-  const preview = (replyText, floorNo, turnCount) => ({
-    latest: true, floorNo, userText: '刚才的输入', replyText, turnCount, messageCount: floorNo * 2 - 1, openingText: '',
+  const preview = (replyText, floorNo, turnCount, lastRole = 'assistant') => ({
+    latest: true, floorNo, lastRole, userText: '刚才的输入', replyText, turnCount, messageCount: floorNo * 2 - 1, openingText: '',
   })
   const backfillCalls = []
   const { page, errors, updatePreviews } = await mountSidebar(t, {
@@ -489,10 +489,10 @@ test('旧预览补齐真实楼号，左栏和宽屏页只显示最新正文', as
   await manager.getByText('12 楼', { exact: true }).waitFor()
   await row.getByText('第十二楼正文').waitFor()
   assert.equal(await row.getByText('12 楼', { exact: true }).count(), 0)
-  updatePreviews({ 'chat-long': { latest: true, floorNo: 1, userText: '仅玩家的最新输入', replyText: '', turnCount: 1, messageCount: 2, openingText: '旧开场白' } })
+  updatePreviews({ 'chat-long': { latest: true, floorNo: 4, lastRole: 'user', userText: '仅玩家的最新输入', replyText: '倒数第二轮的旧正文', turnCount: 4, messageCount: 8, openingText: '' } })
   await page.evaluate(() => window.emitPreviewChange())
   await row.getByText('仅玩家的最新输入').waitFor()
-  assert.equal(await row.getByText('旧开场白').count(), 0)
+  assert.equal(await row.getByText('倒数第二轮的旧正文').count(), 0)
   assert.deepEqual(backfillCalls, ['chat-long'])
   assert.deepEqual(errors, [])
 })

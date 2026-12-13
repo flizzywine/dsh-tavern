@@ -101,10 +101,11 @@ test('预览提取：多轮存档按 turn 记轮数，助手多段回复不重�
   assert.equal(preview.openingText, '')
 })
 
-test('等待回复时保留最后一楼已保存的正文', () => {
+test('等待回复时保留最后一楼已保存的正文，并标记末轮为玩家输入', () => {
   const chat = importChat()
   chat.messages.push({ role: 'user', text: '我起身走出旅店。' }, { role: 'assistant', turn: 3, placeholder: true, text: '' })
   const preview = extractChatPreview(chat)
+  assert.equal(preview.lastRole, 'user')
   assert.equal(preview.userText, '我起身走出旅店。')
   assert.match(preview.replyText, /老板抬起头/)
   assert.equal(preview.floorNo, 2)
@@ -190,7 +191,7 @@ test('236 轮的旧存档从首轮预览升级到末轮，只读取小片段', a
 
 test('已经更新为末轮的预览跳过回填', async () => {
   const chat = importChat()
-  const kept = { latest: true, floorNo: 13, turnCount: 12, messageCount: 25, userText: '旧玩家', replyText: '旧角色', openingText: '' }
+  const kept = { latest: true, floorNo: 13, lastRole: 'assistant', turnCount: 12, messageCount: 25, userText: '旧玩家', replyText: '旧角色', openingText: '' }
   const store = memoryStore({
     links: { session: 'chat-import-1', other: 'chat-import-1' },
     index: { chats: [{ id: 'chat-import-1', cardPath: chat.cardPath, cardName: chat.cardName, title: '', mode: 'story', createdAt: 1000, updatedAt: 1000, lastOpenedAt: 1000, preview: kept }] },
@@ -201,6 +202,24 @@ test('已经更新为末轮的预览跳过回填', async () => {
   assert.deepEqual(result.previews, {})
   assert.deepEqual(store.snapshot().index.chats[0].preview, kept)
   assert.equal(store.counts.sliceReads, 0)
+})
+
+test('有楼号但缺少末轮角色标记的旧预览自动回填，识别最新一轮仅玩家输入', async () => {
+  const chat = importChat()
+  chat.messages.push({ role: 'user', text: '我顺手关掉水龙头。' })
+  const stale = { latest: true, floorNo: 2, turnCount: 1, messageCount: 3, userText: '我推门走进旅店。', replyText: '老板抬起头。', openingText: '' }
+  const store = memoryStore({
+    links: { session: 'chat-import-1' },
+    index: { chats: [{ id: 'chat-import-1', cardPath: chat.cardPath, cardName: chat.cardName, title: '', mode: 'story', createdAt: 1000, updatedAt: 1000, lastOpenedAt: 1000, preview: stale }] },
+    chats: { 'chat-import-1': chat }
+  })
+  const registry = createTavernConversationRegistry({ store: store.adapter })
+  const result = await registry.backfillPreviews(['chat-import-1'])
+  const preview = result.previews['chat-import-1']
+  assert.equal(preview.lastRole, 'user')
+  assert.equal(preview.userText, '我顺手关掉水龙头。')
+  assert.equal(preview.floorNo, 2)
+  assert.equal(store.counts.chatReads, 0)
 })
 
 test('局部正文写入、编辑和回退后索引预览跟随，并保留更新的版本', async () => {
@@ -273,10 +292,16 @@ test('预览优先显示最后一轮正文开头，无正文时显示玩家输�
   assert.equal(inputOnly.detailText, '我推门走进旅店。 把外套挂在门口。')
 
   const inputAfterOpening = ctx.formatTavernHistoryPreview({
-    floorNo: 1, turnCount: 1, messageCount: 2, userText: '我先打量四周。', replyText: '', openingText: '雨声落在窗外。'
+    floorNo: 1, lastRole: 'user', turnCount: 1, messageCount: 2, userText: '我先打量四周。', replyText: '', openingText: '雨声落在窗外。'
   })
   assert.equal(inputAfterOpening.hasPreview, true)
   assert.equal(inputAfterOpening.detailText, '我先打量四周。')
+
+  const pendingAfterPreviousReply = ctx.formatTavernHistoryPreview({
+    floorNo: 4, lastRole: 'user', turnCount: 4, messageCount: 8, userText: '我顺手关掉水龙头。', replyText: '倒数第二轮的正文输出。', openingText: ''
+  })
+  assert.equal(pendingAfterPreviousReply.hasPreview, true)
+  assert.equal(pendingAfterPreviousReply.detailText, '我顺手关掉水龙头。')
 
   const opening = ctx.formatTavernHistoryPreview({ floorNo: 1, turnCount: 0, messageCount: 1, openingText: '雨声落在窗外。' })
   assert.equal(opening.floorBadge, '仅开场')

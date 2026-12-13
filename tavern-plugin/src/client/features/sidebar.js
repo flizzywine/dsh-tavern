@@ -470,14 +470,17 @@
 				window.addEventListener("keydown", onKey, true);
 				return function () { window.removeEventListener("keydown", onKey, true); };
 			}, [historyManagerOpen, managerRenaming]);
-			// 缺少楼号的旧预览分批刷新。
+			// 缺少楼号或末轮角色标记的旧预览分批刷新。
 			const previewBackfillMounted = React.useRef(true);
+			function hasCurrentHistoryPreview(preview) {
+				return Boolean(preview && Number.isSafeInteger(preview.floorNo) && typeof preview.lastRole === "string");
+			}
 			React.useEffect(function () {
 				return function () { previewBackfillMounted.current = false; };
 			}, []);
 			React.useEffect(function () {
 				const missing = history.filter(function (item) {
-					return item && item.chatId && !Number.isSafeInteger(item.preview?.floorNo) && !attemptedPreviewIds.current.has(item.chatId);
+					return item && item.chatId && !hasCurrentHistoryPreview(item.preview) && !attemptedPreviewIds.current.has(item.chatId);
 				});
 				if (!missing.length) return;
 				// 已展开的分组和打开的管理器里的会话优先，用户正在看的那几行先补齐。
@@ -495,7 +498,7 @@
 					setHistory(function (prev) {
 						let changed = false;
 						const next = prev.map(function (item) {
-							if (!item || Number.isSafeInteger(item.preview?.floorNo) || !Number.isSafeInteger(map[item.chatId]?.floorNo)) return item;
+							if (!item || hasCurrentHistoryPreview(item.preview) || !hasCurrentHistoryPreview(map[item.chatId])) return item;
 							changed = true;
 							return Object.assign({}, item, { preview: map[item.chatId] });
 						});

@@ -66,9 +66,11 @@ function messageRawText(msg) {
 
 function normalizePreview(preview) {
   if (!preview || typeof preview !== 'object' || Array.isArray(preview)) return undefined
+  const lastRole = preview.lastRole === 'user' || preview.lastRole === 'assistant' || preview.lastRole === '' ? preview.lastRole : undefined
   return {
     ...(preview.latest === true ? { latest: true } : {}),
     ...(Number.isSafeInteger(preview.floorNo) ? { floorNo: preview.floorNo } : {}),
+    ...(lastRole !== undefined ? { lastRole } : {}),
     ...(Number.isSafeInteger(preview.storageRevision) ? { storageRevision: preview.storageRevision } : {}),
     turnCount: Math.max(0, Number(preview.turnCount) || 0),
     messageCount: Math.max(0, Number(preview.messageCount) || 0),
@@ -76,6 +78,10 @@ function normalizePreview(preview) {
     replyText: str(preview.replyText),
     openingText: str(preview.openingText)
   }
+}
+
+function hasCurrentPreview(preview) {
+  return Boolean(preview && Number.isSafeInteger(preview.floorNo) && typeof preview.lastRole === 'string')
 }
 
 // Use the same assistant ordinals as the transcript, including the opening.
@@ -118,8 +124,9 @@ export function extractChatPreview(chat, preservedPreview = undefined, options =
   const turnCount = exchangeMessages === 0 ? 0
     : maxTurn > 0 ? Math.max(1, maxTurn - greetingSlots)
     : Math.max(userCount, assistantCount - greetingSlots, Math.ceil(exchangeMessages / 2))
+  const lastRole = userIndex > assistantIndex ? 'user' : (assistantIndex >= 0 ? 'assistant' : '')
   return {
-    latest: true, floorNo,
+    latest: true, floorNo, lastRole,
     ...(Number.isSafeInteger(chat._storageRevision) ? { storageRevision: chat._storageRevision } : {}),
     turnCount,
     messageCount: totalMessages,
@@ -130,7 +137,7 @@ export function extractChatPreview(chat, preservedPreview = undefined, options =
 }
 
 function samePreviewContent(left, right) {
-  return Boolean(left && right && ['floorNo', 'turnCount', 'messageCount', 'userText', 'replyText', 'openingText'].every(key => left[key] === right[key]))
+  return Boolean(left && right && ['floorNo', 'lastRole', 'turnCount', 'messageCount', 'userText', 'replyText', 'openingText'].every(key => left[key] === right[key]))
 }
 
 function chatSummary(chat, preservedLastOpenedAt = 0, preservedPreview = undefined, options = {}) {
@@ -422,7 +429,7 @@ export function createTavernConversationRegistry(options = {}) {
     const candidates = (requested.length ? requested : rows.map(item => str(item && item.id)))
       .filter(id => {
         const row = byId.get(id)
-        return row && !Number.isSafeInteger(row.preview?.floorNo)
+        return row && !hasCurrentPreview(row.preview)
       })
     const batch = [...new Set(candidates)].slice(0, maxBatch)
     if (!batch.length) return { previews: {}, remaining: 0 }
@@ -442,7 +449,7 @@ export function createTavernConversationRegistry(options = {}) {
         const nextRows = currentRows.map(item => {
           const id = str(item && item.id)
           if (!extracted.has(id) || isDeleted(id)) return item
-          if (Number.isSafeInteger(item.preview?.floorNo)) {
+          if (hasCurrentPreview(item.preview)) {
             extracted.set(id, item.preview)
             return item
           }
