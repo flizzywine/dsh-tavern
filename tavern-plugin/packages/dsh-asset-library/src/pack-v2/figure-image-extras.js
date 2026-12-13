@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {jsonBytes, readDocument, sealPack} from './validation.js'
 import {canonicalJson, check} from '../asset-packs/common.js'
 import {BLOB_MIME_TYPES} from '../asset-packs/manifest.js'
-import {FIGURE_IMAGE_EXTENSION, figureImageReferenceMedia} from '../asset-packs/figure.js'
+import {FIGURE_IMAGE_EXTENSION, figureImageReferenceMedia, validateFigureImageExtension} from '../asset-packs/figure.js'
 import {imageKind} from './media.js'
 import {FIGURE_RECORD_UNAVAILABLE} from './figure-records.js'
 
@@ -20,10 +20,14 @@ export async function figureImageExtras(options, packId, figureIds) {
 // 配图 人物库 rather than copied from this pack). packId: the pack the extensions were read from.
 export async function carryFigureImageMedia(options, packId, extras, manifest, files, hashed) {
   for (const [figureId, extension] of Object.entries(extras)) for (const media of figureImageReferenceMedia(extension)) {
-    if (manifest.blobs[media]) continue
+    if (manifest.blobs[media]) {
+      check(manifest.blobs[media].mime.startsWith('image/'), `$.blobs.${media}`, 'Expected reference image', 'MISSING_DEPENDENCY')
+      continue
+    }
     // the 人物库 keeps PNG, JPEG and WebP named by their sha256, as a pack keeps its media
     const bytes = Buffer.from((await options.figureImageMedia({packId, figureId, media})).bytes)
     const ext = imageKind(bytes), name = `media/${media}.${ext}`
+    check(ext, name, 'Expected reference image')
     manifest.blobs[media] = {ext, mime:BLOB_MIME_TYPES[ext], size:bytes.length}
     files.set(name, bytes); hashed?.set(name, media)
   }
@@ -54,6 +58,7 @@ export async function withFigureImageExtras(pack, options) {
   for (const [figureId, extension] of Object.entries(extras)) {
     const name = 'figures/' + figureId + '.json', data = files.get(name)
     if (!data) continue
+    validateFigureImageExtension(extension, name + '.extensions.' + FIGURE_IMAGE_EXTENSION)
     const figure = readDocument(data.file ? await readFile(data.file) : Buffer.from(data))
     files.set(name, jsonBytes({...figure, extensions:{...figure.extensions, [FIGURE_IMAGE_EXTENSION]:extension}}))
   }

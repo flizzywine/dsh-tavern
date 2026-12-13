@@ -12,6 +12,44 @@ import { validateSpineOutfit } from './spine.js'
 // A figure's 配图 外貌 in transit (export, copy, automatic write): the host's 人物库 record carried as this extension until
 // the host moves it back into a record (pack-v2/figure-image-extras.js). Its 参考图 travel as pack media named here.
 export const FIGURE_IMAGE_EXTENSION = 'dsh.image-character'
+const IMAGE_TRAITS = ['feature', 'face', 'faceBack', 'bodySFW', 'bodySFWBack', 'lowerSFW', 'lowerSFWBack', 'bodyNSFW', 'bodyNSFWBack', 'lowerNSFW', 'lowerNSFWBack', 'negative']
+const IMAGE_OUTFIT_TEXT = ['upper', 'lower', 'shoes', 'accessory', 'full', 'back', 'negative']
+
+// Only the record projection gets the figure document's JSON budget. Match the record writer's
+// UTF-16 field limits; record outfits are independent of the figure's stage outfit list.
+export function validateFigureImageExtension(value, path) {
+  const field = (v, p, max = 8000) => {
+    check(typeof v === 'string' && v.trim(), p, 'Expected non-empty text')
+    check(v.length <= max, p, `Text exceeds ${max} UTF-16 units`, 'LIMIT_EXCEEDED')
+  }
+  const picture = (image, p) => {
+    shape(image, ['media', 'name'], ['media'], p)
+    validateHash(image.media, p + '.media')
+    if (image.name !== undefined) field(image.name, p + '.name', 160)
+  }
+  shape(value, ['traits', 'outfits', 'referenceImage'], [], path)
+  check(Object.keys(value).length, path, 'Empty appearance')
+  if (value.referenceImage !== undefined) picture(value.referenceImage, path + '.referenceImage')
+  if (value.traits !== undefined) {
+    shape(value.traits, IMAGE_TRAITS, [], path + '.traits')
+    check(Object.keys(value.traits).length, path + '.traits', 'Empty traits')
+    for (const [key, v] of Object.entries(value.traits)) field(v, path + '.traits.' + key)
+  }
+  if (value.outfits !== undefined) {
+    check(Array.isArray(value.outfits) && value.outfits.length, path + '.outfits', 'Expected outfits')
+    value.outfits.forEach((outfit, index) => {
+      const p = `${path}.outfits[${index}]`
+      shape(outfit, ['id', 'name', ...IMAGE_OUTFIT_TEXT, 'characterOutfitImage'], ['id'], p)
+      field(outfit.id, p + '.id', 64)
+      if (outfit.name !== undefined) field(outfit.name, p + '.name')
+      if (outfit.characterOutfitImage !== undefined) picture(outfit.characterOutfitImage, p + '.characterOutfitImage')
+      else check(IMAGE_OUTFIT_TEXT.some(key => Object.hasOwn(outfit, key)), p, 'Expected outfit text or picture')
+      for (const key of IMAGE_OUTFIT_TEXT) if (outfit[key] !== undefined) field(outfit[key], p + '.' + key)
+    })
+    unique(value.outfits.map(outfit => outfit.id), path + '.outfits')
+  }
+}
+
 /** The pack media a carried 配图 extension names: the person's 参考图 and each outfit's. */
 export function figureImageReferenceMedia(extension) {
   return [extension?.referenceImage, ...(extension?.outfits || []).map(outfit => outfit?.characterOutfitImage)].map(image => image?.media).filter(Boolean)
@@ -158,7 +196,11 @@ export function validateFigure(value, path = '$', voiceLibrary) {
   if (value.emotions !== undefined) validateFigureEmotions(value.emotions, path + '.emotions')
   if (value.voice !== undefined) validateVoiceBinding(value.voice, voiceLibrary, path + '.voice')
   if(voiceLibrary)for(const row of value.emotions||[])if(row.voiceEmotion!==undefined)check(voiceLibrary.voices[value.voice?.voice]?.emotions?.[row.voiceEmotion],path+'.emotions','Unknown voice emotion','MISSING_DEPENDENCY')
-  if (value.extensions !== undefined) extensions(value.extensions, path + '.extensions')
+  if (value.extensions?.[FIGURE_IMAGE_EXTENSION] !== undefined) {
+    const { [FIGURE_IMAGE_EXTENSION]: appearance, ...other } = value.extensions
+    validateFigureImageExtension(appearance, path + '.extensions.' + FIGURE_IMAGE_EXTENSION)
+    extensions(other, path + '.extensions')
+  } else if (value.extensions !== undefined) extensions(value.extensions, path + '.extensions')
   validateCopiedFrom(value.extensions,'figures',path + '.extensions')
   validateAutomaticWrite(value.extensions?.['dsh.automatic-write'], path + '.extensions.dsh.automatic-write')
   if (value.extensions?.['dsh.avatar-face-anchors'] !== undefined) {
