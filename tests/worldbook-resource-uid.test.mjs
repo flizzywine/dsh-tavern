@@ -6,11 +6,17 @@ import path from 'node:path'
 import {
   exportCharacterBook,
   exportSillyTavernWorldBook,
-  inspectWorldBookDocument
+  inspectWorldBookDocument,
+  updateWorldBookDocument
 } from '../tavern-plugin/lib/domain/worldbook-resource.js'
 import { mergeWorldBooks } from '../tavern-plugin/lib/domain/worldbook-merge.js'
 import { buildWorldBookPromptLayout } from '../tavern-plugin/lib/domain/worldbook-prompt-layout.js'
 import { createWorldbookFiles } from '../tavern-plugin/lib/domain/worldbook-files.js'
+import {
+  patchTavernHelperWorldbookEntries,
+  projectTavernHelperWorldbook,
+  replaceTavernHelperWorldbookOperations
+} from '../tavern-plugin/lib/domain/tavern-helper-worldbook.js'
 
 function assertKeysMatchUids(exported) {
   const entries = Object.entries(exported.entries)
@@ -64,6 +70,114 @@ test('Issue #1925: missing id colliding with later explicit id does not overwrit
   assert.equal(roundtripByComment.get('甲').custom_a, 'keep-a')
   assert.equal(roundtripByComment.get('乙').custom_b, 'keep-b')
   assert.equal(roundtripByComment.get('丙').custom_c, 'keep-c')
+})
+
+test('adding embedded entries reserves the UIDs already visible to scripts', () => {
+  for (const fields of [{}, { id: 0 }, { id: 'legacy-id' }]) {
+    const book = { entries: [{ id: 0, comment: 'A' }, { ...fields, comment: 'B' }, { id: 1, comment: 'C' }] }
+    const before = inspectWorldBookDocument(book).entries.map(entry => entry.sourceUid)
+    assert.deepEqual(before, [0, 2, 1])
+    const add = { op: 'add', entry: { comment: 'D' } }
+    assert.throws(() => updateWorldBookDocument(book, { operations: [{ ...add, uid: 2 }] }), /编号无效或重复/)
+    const updated = updateWorldBookDocument(book, { operations: [add, { op: 'add', entry: { comment: 'E' } }] })
+    assert.deepEqual(updated.view.entries.map(entry => entry.sourceUid), [...before, 3, 4])
+    assert.equal(exportSillyTavernWorldBook(updated.document).entries[2].comment, 'B')
+    assert.deepEqual(updated.document.entries.slice(0, 3), book.entries)
+  }
+})
+
+function patchBook(book, patch) {
+  const view = inspectWorldBookDocument(book)
+  const requested = patchTavernHelperWorldbookEntries(projectTavernHelperWorldbook(view).entries, patch)
+  return updateWorldBookDocument(book, { operations: replaceTavernHelperWorldbookOperations(view, requested) })
+}
+
+test('delete and add in one batch keep the original script UID attached to the surviving entry', () => {
+  const book = { entries: [{ comment: 'A' }, { comment: 'B' }] }
+  const updated = updateWorldBookDocument(book, { operations: [
+    { op: 'add', entry: { comment: 'D' } }, { op: 'delete', ref: 'entry:0' }
+  ] })
+  const reloaded = JSON.parse(JSON.stringify(updated.document))
+  const written = patchBook(reloaded, { upserts: [{ uid: 1, content: '写给 B' }] })
+  assert.deepEqual(written.view.entries.map(e => [e.comment, e.content]), [['B', '写给 B'], ['D', '']])
+  assert.deepEqual(book.entries, [{ comment: 'A' }, { comment: 'B' }])
+})
+
+test('a script can add a free UID while deleting an earlier row without taking over any fallback UID', () => {
+  const book = { entries: [{ id: 10, comment: 'A' }, { comment: 'B' }, { id: 10, comment: 'C' },
+    { id: 'legacy-id', comment: 'E', extensions: { other: true } }] }
+  const result = patchBook(book, { deletes: [10], upserts: [{ uid: 0, name: 'D', content: '新增' }] })
+  assert.deepEqual(result.view.entries.map(e => [e.comment, e.sourceUid]), [['B', 1], ['C', 2], ['E', 3], ['D', 0]])
+  assert.equal(result.document.entries[2].id, 'legacy-id')
+  assert.equal(result.document.entries[2].extensions.other, true)
+  assert.equal(exportSillyTavernWorldBook(result.document).entries[3].comment, 'E')
+  assert.throws(() => updateWorldBookDocument(book, { operations: [
+    { op: 'delete', ref: 'entry:0' }, { op: 'add', uid: 2 }
+  ] }), /编号无效或重复/)
+})
+
+test('a saved fallback for a string ID yields to a numeric ID added by an external editor', () => {
+  const book = { entries: [{ id: 10 }, { id: 'legacy-id', comment: 'B' }] }
+  const { document } = updateWorldBookDocument(book, { operations: [{ op: 'delete', ref: 'entry:0' }] })
+  assert.equal(inspectWorldBookDocument(document).entries[0].sourceUid, 1)
+  document.entries.push({ id: 1, comment: 'C' })
+  assert.deepEqual(inspectWorldBookDocument(document).entries.map(entry => entry.sourceUid), [0, 1])
+  assert.equal(exportSillyTavernWorldBook(document).entries[1].comment, 'C')
+})
+
+test('embedded additions find free UIDs when the largest safe ID is already taken', () => {
+  const book = { entries: [{ id: Number.MAX_SAFE_INTEGER }, {}, { id: 2 }] }
+  const added = updateWorldBookDocument(book, { operations: [{ op: 'add' }, { op: 'add' }] })
+  assert.deepEqual(added.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 1, 2, 0, 3])
+})
+
+test('Tavern Helper and standalone additions wrap past MAX_SAFE_INTEGER to free UIDs without collision', () => {
+  const embedded = { entries: [{ id: Number.MAX_SAFE_INTEGER }, {}, { id: 2 }] }
+  const helperEmbedded = patchBook(embedded, { upserts: [{ name: '新增甲' }, { name: '新增乙' }] })
+  assert.deepEqual(helperEmbedded.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 1, 2, 0, 3])
+
+  const sparse = { entries: [{ id: Number.MAX_SAFE_INTEGER }, { id: 2 }] }
+  const helperWithExplicitZero = patchBook(sparse, { upserts: [{ uid: 0, name: '零' }, { name: '自动' }] })
+  assert.deepEqual(helperWithExplicitZero.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 2, 0, 1])
+
+  const standalone = {
+    entries: {
+      [String(Number.MAX_SAFE_INTEGER)]: { uid: Number.MAX_SAFE_INTEGER, comment: '极限', key: [], content: '' },
+      '1': { uid: 1, comment: '一', key: [], content: '' },
+      '2': { uid: 2, comment: '二', key: [], content: '' },
+    },
+  }
+  const directStandalone = updateWorldBookDocument(standalone, { operations: [
+    { op: 'add', entry: { comment: '直接甲' } },
+    { op: 'add', entry: { comment: '直接乙' } },
+  ] })
+  assert.deepEqual(directStandalone.view.entries.map(entry => [entry.sourceUid, entry.comment]), [
+    [0, '直接甲'],
+    [1, '一'],
+    [2, '二'],
+    [3, '直接乙'],
+    [Number.MAX_SAFE_INTEGER, '极限'],
+  ])
+
+  const helperStandalone = patchBook(standalone, { upserts: [{ name: '脚本甲' }, { name: '脚本乙' }] })
+  assert.deepEqual(helperStandalone.view.entries.map(entry => [entry.sourceUid, entry.comment]), [
+    [0, '脚本甲'],
+    [1, '一'],
+    [2, '二'],
+    [3, '脚本乙'],
+    [Number.MAX_SAFE_INTEGER, '极限'],
+  ])
+
+  const nearMax = { entries: [{ id: Number.MAX_SAFE_INTEGER }] }
+  const wrappedDirect = updateWorldBookDocument(nearMax, {
+    operations: [{ op: 'add', uid: Number.MAX_SAFE_INTEGER - 1 }, { op: 'add' }],
+  })
+  assert.deepEqual(wrappedDirect.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, 0])
+
+  const wrappedHelper = patchBook(nearMax, {
+    upserts: [{ uid: Number.MAX_SAFE_INTEGER - 1, name: '次大' }, { name: '回绕' }],
+  })
+  assert.deepEqual(wrappedHelper.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, 0])
 })
 
 test('explicit duplicate ids keep the first entry id and reassign later duplicates without conflict', () => {

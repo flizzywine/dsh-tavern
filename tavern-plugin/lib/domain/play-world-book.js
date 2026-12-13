@@ -5,7 +5,7 @@ import { isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates }
 import { withPluginWorldbookEntries } from './plugin-worldbook.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
-import { projectMvuNpcRegistration } from './mvu-npc-registration.js'
+import { mvuRuleTextKey, renderMvuNpcRegistrations, selectMvuNpcRegistrations } from './mvu-npc-registration.js'
 import { isIdentityOnlyEntry, withIdentityNames } from './worldbook-entry-classification.js'
 import { cardWritesTo, deliveredBubbleEntries, unmarkedBubbleTitle } from './dialogue-bubbles.js'
 
@@ -144,6 +144,16 @@ function isConditionalMvuUpdateEntry(entry) {
   return Array.isArray(entry?.primaryKeys) && entry.primaryKeys.some(key => String(key || '').trim() !== '')
 }
 
+export function partitionMvuUpdateRules(entries) {
+  const constantEntries = []
+  const conditionalEntries = []
+  for (const entry of entries) {
+    if (isConditionalMvuUpdateEntry(entry)) conditionalEntries.push(entry)
+    else constantEntries.push(entry)
+  }
+  return { constantEntries, conditionalEntries }
+}
+
 function buildMvuUpdateScanText({ chat, target, projection }) {
   const parts = []
   if (target?.message) {
@@ -173,14 +183,9 @@ function buildMvuUpdateScanText({ chat, target, projection }) {
  * Prompt Cache prefix stability; trigger explicit constant === false entries with keys
  * only when matched against current story, player input, and location/presence state.
  */
-export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, projection } = {}) {
+export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, projection, settings = worldBookSettings(worldBook) } = {}) {
   const list = Array.isArray(entries) ? entries : []
-  const constantEntries = []
-  const conditionalEntries = []
-  for (const entry of list) {
-    if (isConditionalMvuUpdateEntry(entry)) conditionalEntries.push(entry)
-    else constantEntries.push(entry)
-  }
+  const { constantEntries, conditionalEntries } = partitionMvuUpdateRules(list)
   if (conditionalEntries.length === 0) return list
   // Without a target turn or during an explicit manual variable retry, keep all rules as a safety net.
   if (!target || target?.message?.mvu?.variableRetry === true) {
@@ -188,13 +193,28 @@ export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, p
   }
   const scanText = buildMvuUpdateScanText({ chat, target, projection })
   if (!scanText) return [...constantEntries, ...conditionalEntries]
-  const settings = worldBookSettings(worldBook)
-  const triggered = conditionalEntries.filter(entry => matchesWorldBookKeywords({
-    ...entry,
-    caseSensitive: entry.caseSensitive ?? settings.caseSensitive,
-    matchWholeWords: entry.matchWholeWords ?? settings.matchWholeWords
-  }, scanText))
+  // The roster selector already considered names, identities, the previous turn and its fallback.
+  const triggered = conditionalEntries.filter(entry => entry.mvuNpcRegistration?.selected || matchesWorldBookKeywords(entry, scanText, settings))
   return [...constantEntries, ...triggered]
+}
+
+/** Select the rules for both play and evaluation, before any template execution. */
+export function selectMvuSettlementRules(entries, { chat = {}, target, worldBook, projection } = {}) {
+  const enabled = entries.filter(entry =>
+    entry.enabled !== false && isMvuUpdateEntry(entry) && entry.content?.trim())
+  const context = { chat, target, projection, settings: worldBookSettings(worldBook) }
+  const active = filterMvuUpdateRuleEntries(selectMvuNpcRegistrations(enabled, context), context)
+  // Preserve the first active rule's position, even when a later copy supplies the NPC profile.
+  const unique = new Map()
+  for (const entry of active) {
+    const key = mvuRuleTextKey(entry.content)
+    const first = unique.get(key)
+    if (!first) unique.set(key, entry)
+    else if (entry.mvuNpcRegistration && !first.mvuNpcRegistration) {
+      unique.set(key, { ...first, mvuNpcRegistration: entry.mvuNpcRegistration })
+    }
+  }
+  return renderMvuNpcRegistrations([...unique.values()])
 }
 
 // The world book a game plays with, as the background and recall read it. cardBubbles(cardPath): the card's
@@ -207,19 +227,10 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
       : []
     // A standalone binding can replace the embedded book in bound(). Settlement
     // still needs the card's own rules, once each when the book is also bound.
-    const seen = new Set()
-    const enabledRules = [...cardEntries, ...(worldBook?.view?.entries || [])].filter(entry => {
-      if (entry.enabled === false || !isMvuUpdateEntry(entry)) return false
-      const content = entry.content?.trim()
-      if (!content || seen.has(content)) return false
-      seen.add(content)
-      return true
-    })
     const options = { charName: card?.name, macroState: chat.macroState }
-    const entries = filterMvuUpdateRuleEntries(
-      projectMvuNpcRegistration(enabledRules, { chat, target, projection: options }),
-      { chat, target, worldBook, projection: options }
-    )
+    const entries = selectMvuSettlementRules([...cardEntries, ...(worldBook?.view?.entries || [])], {
+      chat, target, worldBook, projection: options
+    })
     if (!entries.some(entry => isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(entry.content))) {
       return entries.map(entry => projectAgentContent(entry.content, options).agentText).filter(Boolean)
     }

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import * as mvuSettlementMod from '../../tavern-plugin/lib/domain/mvu-background-settlement.js'
-import * as playWorldBookMod from '../../tavern-plugin/lib/domain/play-world-book.js'
+import { partitionMvuUpdateRules, selectMvuSettlementRules } from '../../tavern-plugin/lib/domain/play-world-book.js'
 const {
   MVU_SUBMIT_UPDATE_TOOL,
   createMvuBackgroundTaskFrame,
@@ -18,6 +18,7 @@ import { describeMvuLimits } from '../../tavern-plugin/lib/domain/mvu-limits.js'
 import { generateSchema } from '../../tavern-plugin/lib/domain/mvu-schema.generated.js'
 import { isMvuUpdateEntry } from '../../tavern-plugin/lib/domain/worldbook-mvu-entry.js'
 import { activateWorldBook } from '../../tavern-plugin/lib/domain/worldbook-activation.js'
+import { inspectWorldBookDocument } from '../../tavern-plugin/lib/domain/worldbook-resource.js'
 import { estimateStoryTokens } from '../../tavern-plugin/lib/domain/story-compaction.js'
 import {
   diffStatData,
@@ -106,46 +107,88 @@ function countDuplicateSiblingLimits(limits) {
   return redundant
 }
 
-function normalizeRuleEntries(rawRules) {
-  if (!Array.isArray(rawRules)) return []
-  return rawRules.map((item, index) => {
-    if (typeof item === 'string') {
-      return {
-        ref: `mvu-rule-${index + 1}`,
-        uid: index + 1,
-        title: `[mvu_update] rule-${index + 1}`,
-        comment: `[mvu_update] rule-${index + 1}`,
-        content: item,
-        constant: true,
-        enabled: true,
-        primaryKeys: [],
-        secondaryKeys: [],
-        selective: false,
-        selectiveLogic: 0,
-        scanDepth: 2,
-        order: 100 + index,
-      }
-    }
-    const obj = isPlainObject(item) ? item : {}
-    const title = str(obj.title || obj.comment || obj.name || `[mvu_update] rule-${index + 1}`)
-    const primaryKeys = Array.isArray(obj.primaryKeys) ? obj.primaryKeys.map(str).filter(Boolean)
-      : (Array.isArray(obj.keys) ? obj.keys.map(str).filter(Boolean) : [])
-    const secondaryKeys = Array.isArray(obj.secondaryKeys) ? obj.secondaryKeys.map(str).filter(Boolean) : []
-    const constant = obj.constant !== undefined ? Boolean(obj.constant) : primaryKeys.length === 0
+const RULE_EXTENSION_FIELDS = [
+  ['displayIndex', 'display_index'],
+  ['selectiveLogic', 'selective_logic'],
+  ['vectorized', 'vectorized'],
+  ['position', 'position'],
+  ['depth', 'depth'],
+  ['role', 'role'],
+  ['useProbability', 'use_probability'],
+  ['probabilityEnabled', 'use_probability'],
+  ['probability', 'probability'],
+  ['groupOverride', 'group_override'],
+  ['groupWeight', 'group_weight'],
+  ['useGroupScoring', 'use_group_scoring'],
+  ['scanDepth', 'scan_depth'],
+  ['matchWholeWords', 'match_whole_words'],
+  ['excludeRecursion', 'exclude_recursion'],
+  ['preventRecursion', 'prevent_recursion'],
+  ['delayUntilRecursion', 'delay_until_recursion'],
+  ['group', 'group'],
+  ['sticky', 'sticky'],
+  ['cooldown', 'cooldown'],
+  ['delay', 'delay'],
+  ['channel', 'tavern_channel'],
+]
+
+function toInspectableRuleEntry(item, index) {
+  if (typeof item === 'string') {
     return {
-      ref: str(obj.ref || `mvu-rule-${index + 1}`),
-      uid: obj.uid ?? index + 1,
-      title,
-      comment: title,
-      content: str(obj.content),
-      constant,
-      enabled: obj.enabled !== false,
-      primaryKeys,
-      secondaryKeys,
-      selective: Boolean(obj.selective),
-      selectiveLogic: Number(obj.selectiveLogic) || 0,
-      scanDepth: Number.isInteger(obj.scanDepth) ? obj.scanDepth : 2,
-      order: Number.isFinite(Number(obj.order)) ? Number(obj.order) : 100 + index,
+      comment: `[mvu_update] rule-${index + 1}`,
+      content: item,
+      constant: true,
+      enabled: true,
+      keys: [],
+      secondary_keys: [],
+    }
+  }
+  const obj = isPlainObject(item) ? clone(item) : {}
+  const extensions = isPlainObject(obj.extensions) ? obj.extensions : {}
+  if (!str(obj.comment).trim() && !str(obj.name).trim()) {
+    obj.comment = str(obj.title).trim() || `[mvu_update] rule-${index + 1}`
+  }
+  obj.content = str(obj.content)
+  if (obj.enabled === false || obj.disable === true) obj.enabled = false
+  if (!Array.isArray(obj.keys)) {
+    obj.keys = Array.isArray(obj.primaryKeys) ? obj.primaryKeys : (Array.isArray(obj.key) ? obj.key : [])
+  }
+  if (!Array.isArray(obj.secondary_keys)) {
+    obj.secondary_keys = Array.isArray(obj.secondaryKeys)
+      ? obj.secondaryKeys
+      : (Array.isArray(obj.keysecondary) ? obj.keysecondary : [])
+  }
+  if (obj.insertion_order === undefined && obj.order !== undefined) obj.insertion_order = obj.order
+  if (obj.id === undefined && obj.uid !== undefined) obj.id = obj.uid
+  if (obj.case_sensitive === undefined && !Object.hasOwn(extensions, 'case_sensitive') && obj.caseSensitive !== undefined) {
+    obj.case_sensitive = obj.caseSensitive
+  }
+  let hasExtensionWrites = isPlainObject(obj.extensions)
+  for (const [source, target] of RULE_EXTENSION_FIELDS) {
+    if (obj[source] === undefined || Object.hasOwn(extensions, target) || Object.hasOwn(extensions, source)) continue
+    if (target === 'use_probability' && Object.hasOwn(extensions, 'useProbability')) continue
+    extensions[target] = obj[source]
+    hasExtensionWrites = true
+  }
+  if (hasExtensionWrites) obj.extensions = extensions
+  return obj
+}
+
+function normalizeRuleEntries(rawRules) {
+  if (!Array.isArray(rawRules) || rawRules.length === 0) return []
+  const prepared = rawRules.map(toInspectableRuleEntry)
+  const inspected = inspectWorldBookDocument({ entries: prepared })
+  return inspected.entries.map((entry, index) => {
+    const raw = rawRules[index]
+    // Preserve raw card/fixture object verbatim so omitted constant is not synthesized.
+    const rawEntry = isPlainObject(raw?.rawEntry)
+      ? clone(raw.rawEntry)
+      : (isPlainObject(raw) ? clone(raw) : entry.rawEntry)
+    return {
+      ...entry,
+      ref: str(raw?.ref || `mvu-rule-${index + 1}`),
+      uid: raw?.uid ?? entry.sourceUid,
+      rawEntry,
     }
   }).filter(entry => entry.content.trim() !== '')
 }
@@ -227,13 +270,12 @@ export async function loadMvuFixtures(targetPaths = ['testsets/mvu']) {
 }
 
 /**
- * Evaluate [mvu_update] rules for one turn: separates constant (blue-light) vs keyword-triggered
+ * Evaluate [mvu_update] rules for one turn: separates unconditional vs keyword-triggered
  * entries and runs real `activateWorldBook` to report which topical rules actually matched.
  */
 export function evaluateMvuRuleActivation(ruleEntries, { historyMessages = [], userInput = '', storyText = '' } = {}) {
   const enabled = (ruleEntries || []).filter(entry => entry.enabled !== false && isMvuUpdateEntry(entry))
-  const constantEntries = enabled.filter(entry => entry.constant === true)
-  const keywordEntries = enabled.filter(entry => entry.constant !== true)
+  const { constantEntries, conditionalEntries: keywordEntries } = partitionMvuUpdateRules(enabled)
 
   let triggeredKeywordEntries = []
   if (keywordEntries.length > 0) {
@@ -309,7 +351,7 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
     systemAppend: options.systemAppend,
   })
 
-  // 2. [mvu_update] rules evaluation (constant blue-light + keyword entries)
+  // 2. Keep raw keyword statistics separate from the rules actually injected by play.
   const ruleEval = evaluateMvuRuleActivation(card.mvuUpdateRules, {
     historyMessages,
     userInput: turnSpec.userInput,
@@ -319,21 +361,19 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
   let injectedEntries
   if (onlyTriggeredKeywordRules) {
     injectedEntries = [...ruleEval.constantEntries, ...ruleEval.triggeredKeywordEntries]
-  } else if (typeof playWorldBookMod.filterMvuUpdateRuleEntries === 'function') {
+  } else {
     const scanMessages = [
       ...historyMessages,
       ...(turnSpec.userInput ? [{ role: 'user', text: turnSpec.userInput }] : []),
       { role: 'assistant', text: turnSpec.storyText },
     ]
     const targetMsgId = scanMessages.length - 1
-    injectedEntries = playWorldBookMod.filterMvuUpdateRuleEntries(ruleEval.enabledEntries, {
+    injectedEntries = selectMvuSettlementRules(ruleEval.enabledEntries, {
       chat: { messages: scanMessages },
       target: { messageId: targetMsgId, message: scanMessages[targetMsgId], variables },
       worldBook: { view: { raw: { scan_depth: 2 } } },
       projection: { charName: card.name },
     })
-  } else {
-    injectedEntries = ruleEval.enabledEntries
   }
   const updateRules = injectedEntries.map(entry => entry.content)
 

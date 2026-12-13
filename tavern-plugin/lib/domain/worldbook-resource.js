@@ -34,17 +34,31 @@ function explicitEntryId(value) {
   return null
 }
 
+function legacyStringId(entry) {
+  return typeof entry?.id === 'string' && entry.id.trim() !== '' && explicitEntryId(entry.id) === null
+}
+
 function resolveEmbeddedEntryUids(entries) {
   const list = array(entries)
   const reserved = new Set()
   const assigned = new Array(list.length).fill(null)
 
   for (let index = 0; index < list.length; index++) {
-    const entry = object(list[index])
-    const explicit = explicitEntryId(entry && entry.id)
+    const explicit = explicitEntryId(list[index]?.id)
     if (explicit !== null && !reserved.has(explicit)) {
       assigned[index] = explicit
       reserved.add(explicit)
+    }
+  }
+
+  // An external editor may have added a numeric ID since the fallback was saved.
+  // Author-provided IDs always win, regardless of entry order.
+  for (let index = 0; index < list.length; index++) {
+    if (assigned[index] !== null || !legacyStringId(list[index])) continue
+    const pinned = explicitEntryId(list[index].extensions?.dsh_tavern_uid)
+    if (pinned !== null && !reserved.has(pinned)) {
+      assigned[index] = pinned
+      reserved.add(pinned)
     }
   }
 
@@ -64,6 +78,56 @@ function resolveEmbeddedEntryUids(entries) {
   }
 
   return assigned
+}
+
+// A deletion shifts indices and can promote a duplicate ID to the first occurrence.
+// Persist fallback UIDs before splicing, keeping legacy string IDs available to card scripts.
+function pinEmbeddedEntryUids(entries) {
+  const uids = resolveEmbeddedEntryUids(entries)
+  for (const [index, entry] of entries.entries()) {
+    const uid = uids[index]
+    if (explicitEntryId(entry?.id) === uid) continue
+    if (legacyStringId(entry)) {
+      if (entry.extensions?.dsh_tavern_uid === uid) continue
+      entries[index] = { ...entry, extensions: { ...entry.extensions, dsh_tavern_uid: uid } }
+    } else {
+      entries[index] = { ...entry, id: uid }
+    }
+  }
+}
+
+/** Allocate non-negative safe-integer UIDs without colliding with reserved ones, wrapping past MAX_SAFE_INTEGER to free low IDs. */
+export function createWorldBookUidAllocator(used = []) {
+  const reserved = new Set()
+  let next = 0
+  for (const value of used) {
+    const uid = explicitEntryId(value)
+    if (uid === null) continue
+    reserved.add(uid)
+    if (uid >= next) next = uid + 1
+  }
+  return function allocate(requested) {
+    if (requested === undefined) {
+      while (!Number.isSafeInteger(next) || reserved.has(next)) {
+        next = Number.isSafeInteger(next) ? next + 1 : 0
+      }
+      const id = next
+      reserved.add(id)
+      next = id + 1
+      return id
+    }
+    if (typeof requested !== 'number' || !Number.isSafeInteger(requested) || requested < 0 || reserved.has(requested)) {
+      throw new Error('世界书条目编号无效或重复')
+    }
+    reserved.add(requested)
+    if (requested >= next) next = requested + 1
+    return requested
+  }
+}
+
+// Reserve the same fallback UIDs that readers see, without rewriting legacy card IDs.
+function embeddedUidAllocator(entries) {
+  return createWorldBookUidAllocator(resolveEmbeddedEntryUids(entries))
 }
 
 function booleanOrNull(value) {
@@ -395,10 +459,6 @@ export function exportCharacterBook(document, options = {}) {
   return exported
 }
 
-function nextId(entries, field) {
-  return entries.reduce(function (maximum, entry) { return Math.max(maximum, numberOr(entry && entry[field], -1)) }, -1) + 1
-}
-
 // Field vocabulary accepted by entry patches; anything else would be dropped silently.
 export const WORLD_BOOK_PATCH_FIELDS = Object.freeze(['comment', 'content', 'enabled', 'primaryKeys', 'secondaryKeys', 'constant', 'channel', 'selective', 'order', 'caseSensitive', 'displayIndex', 'selectiveLogic', 'vectorized', 'position', 'depth', 'role', 'probabilityEnabled', 'probability', 'groupOverride', 'groupWeight', 'useGroupScoring', 'scanDepth', 'matchWholeWords', 'excludeRecursion', 'preventRecursion', 'group', 'delayUntilRecursion', 'sticky', 'cooldown', 'delay', 'helperExtra'])
 
@@ -500,7 +560,9 @@ export function updateWorldBookDocument(document, request = {}) {
   }
   const bookChannel = worldBookDefaultChannel(book)
   let operations = Array.isArray(request.operations) ? request.operations : (request.operations ? [request.operations] : [])
+  let allocateEmbeddedUid
   if (identified.format !== 'sillytavern-worldbook') {
+    if (operations.some(operation => operation?.op === 'delete')) pinEmbeddedEntryUids(book.entries)
     const priority = { update: 0, delete: 1, add: 2 }
     operations = operations.slice().sort(function (left, right) {
       const order = (priority[str(left && left.op)] ?? 9) - (priority[str(right && right.op)] ?? 9)
@@ -515,8 +577,7 @@ export function updateWorldBookDocument(document, request = {}) {
     if (identified.format === 'sillytavern-worldbook') {
       if (op === 'add') {
         const values = Object.values(book.entries).filter(object)
-        const uid = operation.uid === undefined ? nextId(values, 'uid') : operation.uid
-        if (!Number.isSafeInteger(uid) || uid < 0 || Object.hasOwn(book.entries, String(uid)) || values.some(entry => Number(entry.uid) === uid)) throw new Error('世界书条目编号无效或重复')
+        const uid = createWorldBookUidAllocator([...Object.keys(book.entries), ...values.map(entry => entry.uid)])(operation.uid)
         const entry = assignKnownPatch({ uid, key: [], keysecondary: [], comment: '', content: '', disable: false, constant: false, selective: true, order: 100, position: 0, extensions: {} }, object(operation.entry) || {}, identified.format, bookChannel)
         book.entries[String(uid)] = entry
         continue
@@ -527,8 +588,9 @@ export function updateWorldBookDocument(document, request = {}) {
       if (op === 'update') { book.entries[key] = assignKnownPatch(clone(object(book.entries[key]) || {}), object(operation.patch) || {}, identified.format, bookChannel); continue }
     } else {
       if (op === 'add') {
-        const id = operation.uid === undefined ? nextId(book.entries, 'id') : operation.uid
-        if (!Number.isSafeInteger(id) || id < 0 || book.entries.some(entry => Number(entry.id) === id)) throw new Error('世界书条目编号无效或重复')
+        // All deletes have run by the time we reach the first add.
+        allocateEmbeddedUid ??= embeddedUidAllocator(book.entries)
+        const id = allocateEmbeddedUid(operation.uid)
         const entry = assignKnownPatch({ id, keys: [], secondary_keys: [], comment: '', content: '', enabled: true, constant: false, selective: false, insertion_order: 100, position: 'after_char', extensions: {} }, object(operation.entry) || {}, identified.format, bookChannel)
         book.entries.push(entry)
         continue
