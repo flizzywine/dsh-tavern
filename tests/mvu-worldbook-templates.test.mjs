@@ -239,6 +239,60 @@ test('NPC registration uses the card identity and aliases, keeps ambiguity, and 
   assert.deepEqual(single, [])
 })
 
+test('NPC scene screening still runs when stat_data.NPC is uninitialized, and empty story falls back to keywords', async () => {
+  const entries = [
+    profile('关含英', '振远镖局的女镖师', ['ALICE', '关镖师']),
+    profile('关玉', '绣坊掌柜', ['BOB'])
+  ].map(entry => ({ ...entry, constant: false, rawEntry: { constant: false } }))
+  const render = rules(entries)
+  const makeTarget = (text, variables, variableRetry = false) => ({
+    messageId: 2,
+    message: { role: 'assistant', text, mvu: { variableRetry } },
+    variables
+  })
+  const baseChat = {
+    cardPath: 'cards/rules.json',
+    messages: [
+      { role: 'assistant', text: '开场。', greeting: true },
+      { role: 'user', text: '继续。' }
+    ]
+  }
+  for (const variables of [{ stat_data: {} }, {}, undefined, { stat_data: { NPC: null } }, { stat_data: { NPC: [] } }]) {
+    assert.deepEqual(names(await render(baseChat, {}, makeTarget('关含英进门。', variables))), ['关含英'])
+    assert.deepEqual(names(await render(baseChat, {}, makeTarget('振远镖局来招工。他往檐下一指，那位女镖师姓关。', variables))), ['关含英'])
+  }
+  const continued = { ...baseChat, messages: [{ role: 'assistant', text: '关镖师进了亭子。' }, baseChat.messages[1]] }
+  assert.deepEqual(names(await render(continued, {}, makeTarget('她转身离开了。', { stat_data: {} }))), ['关含英'])
+
+  const fallback = await render(baseChat, {}, makeTarget('她转身离开了。', { stat_data: {} }))
+  assert.deepEqual(names(fallback), ['关含英', '关玉'])
+  assert.equal(fallback.join('\n').split(common).length - 1, 1)
+
+  const retry = await render(baseChat, {}, makeTarget('关含英进门。', { stat_data: {} }, true))
+  assert.deepEqual(names(retry), ['关含英', '关玉'])
+
+  // When story text is empty, NPC screening is skipped and keyword screening still filters by player input.
+  const emptyStoryChat = { messages: [{ role: 'user', text: '去找 ALICE。' }] }
+  const emptyStoryTarget = { messageId: 1, message: { role: 'assistant', text: '' }, variables: { stat_data: {} } }
+  assert.deepEqual(names(await render(emptyStoryChat, {}, emptyStoryTarget)), ['关含英'])
+
+  const file = join(await mkdtemp(join(tmpdir(), 'mvu-no-npc-')), 'no-npc.json')
+  await writeFile(file, JSON.stringify({
+    card: { name: '无NPC初始字段', mvuUpdateRules: entries },
+    initialStatData: {},
+    turns: [{ userInput: '继续。', storyText: '关含英进门。' }]
+  }))
+  const [fixture] = await loadMvuFixtures([file])
+  const evaluation = assembleMvuTurnPrompts(fixture, fixture.turns[0])
+  const played = await render(
+    { messages: [{ role: 'user', text: '继续。' }, { role: 'assistant', text: '关含英进门。' }] },
+    {},
+    { messageId: 1, message: { role: 'assistant', text: '关含英进门。' }, variables: { stat_data: {} } }
+  )
+  assert.deepEqual(names(played), ['关含英'])
+  assert.deepEqual(evaluation.injectedEntries.map(entry => entry.content), played)
+})
+
 test('MVU settlement keeps card rules alongside separately bound and global books (#619)', async () => {
   const card = { name: '规则卡', character_book: { entries: [
     { id: 0, name: '[mvu_update]卡规则', content: '卡规则：接触阶段只能为独处/牵手/拥抱/接吻。', enabled: true },

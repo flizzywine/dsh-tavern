@@ -38,11 +38,12 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
   // The card and the bound book can both supply the same profile.
   if (records.size < 2 || new Set([...records.values()].map(record => mvuRuleTextKey(record.body))).size < 2) return entries
 
-  const registered = target?.variables?.stat_data?.NPC
+  const rawRegistered = target?.variables?.stat_data?.NPC
+  const registered = rawRegistered && typeof rawRegistered === 'object' && !Array.isArray(rawRegistered) ? rawRegistered : null
   const eligible = new Set()
   const matches = new Set()
   const registeredTexts = new Set()
-  if (registered && typeof registered === 'object' && !Array.isArray(registered) && target?.message?.mvu?.variableRetry !== true) {
+  if (target?.message && target.message.mvu?.variableRetry !== true) {
     const previous = Number.isInteger(target.messageId) ? chat.messages?.slice(0, target.messageId)
       .findLast(message => message?.role === 'assistant' && !message.greeting) : undefined
     const story = extractMvuStoryText(projectAgentMessageText(target.message, projection), { allowEmpty: true })
@@ -53,7 +54,7 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
       if (!context.length || entry.constant === true || !entry.primaryKeys?.some(key => key.trim())) continue
       eligible.add(entry)
       // A known NPC can still identify the scene and prevent a full-roster fallback.
-      if (Object.hasOwn(registered, record.name)) registeredTexts.add(mvuRuleTextKey(entry.content))
+      if (registered && Object.hasOwn(registered, record.name)) registeredTexts.add(mvuRuleTextKey(entry.content))
       if (context.some(text =>
         text.includes(record.name) || matchesWorldBookKeywords(entry, text, settings) || matchesIdentity(record, text)
       )) matches.add(entry)
@@ -68,7 +69,7 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
     // With no positive identification, retain the compressed roster. Ambiguous
     // aliases retain all matches, and a manual retry sees all profiles again.
     if (eligible.has(entry) && matches.size > 0 && !matches.has(entry)) return []
-    return [{ ...entry, mvuNpcRegistration: record }]
+    return [{ ...entry, mvuNpcRegistration: { ...record, selected: eligible.has(entry) } }]
   })
 }
 

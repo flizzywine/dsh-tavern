@@ -194,7 +194,7 @@ export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, p
   const scanText = buildMvuUpdateScanText({ chat, target, projection })
   if (!scanText) return [...constantEntries, ...conditionalEntries]
   // The roster selector already considered names, identities, the previous turn and its fallback.
-  const triggered = conditionalEntries.filter(entry => entry.mvuNpcRegistration || matchesWorldBookKeywords(entry, scanText, settings))
+  const triggered = conditionalEntries.filter(entry => entry.mvuNpcRegistration?.selected || matchesWorldBookKeywords(entry, scanText, settings))
   return [...constantEntries, ...triggered]
 }
 
