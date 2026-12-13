@@ -905,3 +905,79 @@ test('/force 4 阶段放行：跳过 Stage 1/2/3、保留 Stage 4 derive 自动�
   assert.equal(resD.variables.stat_data.时空.累计天数, 2, '/debug tick advances day 1 -> 2, ignoring LLM day=4')
   assert.equal(resD.variables.stat_data.关系.好感度, 25, '/debug modulates +50 -> +5 (20+5=25)')
 })
+
+test('registerMvuController 声明式 derived 自动归类为 codeOnly，并与 /force 显式路径保护及级联传播协同工作', { skip: !cordis }, async () => {
+  const root = new cordis.Context()
+  const api = createTavernPluginApi({
+    ctx: root,
+    resolveGame: async id => ({ id, sessionId: id }),
+    cardPathOf: async () => '/cards/linwei.json',
+    runningUserPlugins: new Map([['linwei-dag', { runtimeName: 'linwei-dag', origin: 'card' }]]),
+    cardScope: async () => new Map([['linwei-dag', { cards: ['/cards/linwei.json'] }]])
+  })
+  root.provide('tavern', api.service)
+  const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+  const fiber = root.plugin({
+    name: 'linwei-dag',
+    inject: ['tavern'],
+    apply(ctx) {
+      ctx.tavern.registerMvuController({
+        name: 'dag',
+        classification: { '/时空/累计天数': 'code' },
+        derived: {
+          '/时空/星期': {
+            deps: ['/时空/累计天数'],
+            description: '累计天数推算星期',
+            compute: ({ get }) => weekdays[(Math.max(1, get('/时空/累计天数')) - 1) % 7]
+          },
+          '/关系/阶段好感上限': {
+            deps: ['/关系/阶段索引'],
+            compute: ({ get }) => ({ 1: 25, 2: 50, 3: 75 }[get('/关系/阶段索引')] || 25)
+          },
+          '/关系/关系阶段': {
+            deps: ['/关系/阶段索引', '/关系/阶段好感上限'],
+            compute: ({ get }) => (get('/关系/阶段索引') === 3 ? '暧昧升温' : '陌生合租') + '(' + get('/关系/阶段好感上限') + ')'
+          }
+        }
+      })
+    }
+  })
+  await new Promise(resolve => setTimeout(resolve, 10))
+
+  try {
+    const controllers = await api.mvuControllersFor('game-dag')
+    assert.equal(controllers.length, 1)
+    assert.equal(isCodeOwnedPath(controllers[0].classification, '/时空/星期'), true)
+    assert.equal(isCodeOwnedPath(controllers[0].classification, '/关系/阶段好感上限'), true)
+    assert.equal(isCodeOwnedPath(controllers[0].classification, '/关系/关系阶段'), true)
+
+    const mod = createMvuSettlementModule({
+      model: { async run() { throw new Error('unused') } },
+      runtime: makeMockRuntime()
+    })
+    const vars = sampleState()
+    // /force overrides middle node 阶段好感上限=99 while setting 阶段索引=3 -> 阶段好感上限 protected, 关系阶段 cascades with 99!
+    const res = await mod.resumeVariables({
+      operationId: 'op-reg-dag', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 'game-dag',
+      turn: 2, messageId: 2, swipeId: 0, storyText: '跳到第4天，进入阶段3且上限临时99。',
+      currentVariables: vars,
+      variableClassification: controllers[0].classification,
+      mvuControllers: controllers,
+      debugDirective: { instruction: '第4天、阶段3、上限99', mode: 'force', forceBypass: true },
+      submission: {
+        operations: [
+          { op: 'replace', path: '/stat_data/时空/累计天数', value: 4 },
+          { op: 'replace', path: '/stat_data/关系/阶段索引', value: 3 },
+          { op: 'replace', path: '/stat_data/关系/阶段好感上限', value: 99 }
+        ]
+      }
+    })
+    assert.equal(res.variables.stat_data.时空.星期, '周四')
+    assert.equal(res.variables.stat_data.关系.阶段好感上限, 99)
+    assert.equal(res.variables.stat_data.关系.关系阶段, '暧昧升温(99)')
+    assert.deepEqual(res.receipt.protectedDerivePaths, ['/stat_data/关系/阶段好感上限'])
+    assert.deepEqual(res.receipt.derivedGraphEval.skippedExplicitPaths, ['/关系/阶段好感上限'])
+  } finally {
+    await fiber.dispose()
+  }
+})

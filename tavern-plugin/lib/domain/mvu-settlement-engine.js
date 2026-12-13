@@ -3,6 +3,7 @@ import { collectMvuHelperContext } from './mvu-background-settlement.js'
 import { applyMvuSettlementEffect } from './mvu-settlement-effect.js'
 import { cardMvuLimits } from './mvu-limits.js'
 import { resolveMvuClassification } from './mvu-classification.js'
+import { mergeDerivedAutoClassification } from './mvu-derived-graph.js'
 import { projectAgentMessageText } from './runtime-content-projection.js'
 import { pendingMvuTarget } from './settlement-turn.js'
 import { settledVariables } from './read-variables.js'
@@ -85,10 +86,13 @@ export function createMvuSettlementEngine(deps) {
     const mvuControllers = typeof deps.pluginApi?.mvuControllersFor === 'function'
       ? (await deps.pluginApi.mvuControllersFor(snapshot.sessionId) || [])
       : []
-    const variableClassification = resolveMvuClassification({
+    const baseClassification = resolveMvuClassification({
       card,
       pluginClassification: mvuControllers.map(item => item?.classification).filter(Boolean)
     })
+    const variableClassification = mvuControllers.length
+      ? mergeDerivedAutoClassification(baseClassification, mvuControllers)
+      : baseClassification
     const settlementInput = {
       onSubmission: submission => saveDelivery(submission),
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),

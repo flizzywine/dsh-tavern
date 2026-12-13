@@ -17,7 +17,8 @@ import { normalizeGameSettings, coerceSetting, settingValues } from './domain/pl
 import { TAVERN_PLUGIN_API_VERSION } from './domain/plugin-manifest.js'
 import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
-import { validateMvuClassification } from './domain/mvu-classification.js'
+import { resolveMvuClassification, validateMvuClassification } from './domain/mvu-classification.js'
+import { buildMvuDependencyGraph, compileMvuDerivedGraph, mergeDerivedAutoClassification } from './domain/mvu-derived-graph.js'
 import { matchWorldbookEntrySelector, normalizeWorldbookEntryPatch } from './domain/worldbook-gate.js'
 
 // The public `tavern` service for third-party DSH plugins (docs/plugin-api.md).
@@ -789,17 +790,22 @@ export function createTavernPluginApi(deps) {
       return register.call(this, mvuSettlementProviders, owner + '\u0000' + name, { owner, name, settle }, 'tavern.mvuSettlementProvider()', 'MVU 提供器 ' + name + ' 已注册')
     },
 
-    registerMvuController({ name = 'default', classification, modulate, tick, derive } = {}) {
+    registerMvuController({ name = 'default', classification, derived, modulate, tick, derive } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
-      if (classification === undefined && modulate === undefined && tick === undefined && derive === undefined) {
-        throw new TypeError('registerMvuController 至少需要提供 classification、modulate、tick、derive 之一')
+      if (classification === undefined && derived === undefined && modulate === undefined && tick === undefined && derive === undefined) {
+        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive 之一')
       }
       let normalizedClassification = null
       if (classification !== undefined && classification !== null) {
         const checked = validateMvuClassification(classification, 'registerMvuController(' + name + ').classification')
         if (checked.errors.length) throw new TypeError(checked.errors[0].path + ': ' + checked.errors[0].message)
         normalizedClassification = checked.normalized
+      }
+      let derivedGraph = null
+      if (derived !== undefined && derived !== null) {
+        derivedGraph = compileMvuDerivedGraph(derived, { owner, name, classification: normalizedClassification })
+        normalizedClassification = mergeDerivedAutoClassification(normalizedClassification, derivedGraph)
       }
       if (modulate !== undefined && typeof modulate !== 'function') throw new TypeError('modulate 必须是函数')
       if (tick !== undefined && typeof tick !== 'function') throw new TypeError('tick 必须是函数')
@@ -808,7 +814,16 @@ export function createTavernPluginApi(deps) {
         this,
         mvuControllers,
         owner + '\u0000' + name,
-        { owner, name, classification: normalizedClassification, modulate: modulate || null, tick: tick || null, derive: derive || null },
+        {
+          owner,
+          name,
+          classification: normalizedClassification,
+          derived: derived || null,
+          derivedGraph,
+          modulate: modulate || null,
+          tick: tick || null,
+          derive: derive || null
+        },
         'tavern.registerMvuController()',
         'MVU 控制器 ' + name + ' 已注册'
       )
@@ -2579,10 +2594,23 @@ export function createTavernPluginApi(deps) {
         owner: e.owner,
         name: e.name,
         classification: e.classification ? structuredClone(e.classification) : null,
+        derived: e.derived || null,
+        derivedGraph: e.derivedGraph || null,
         modulate: e.modulate,
         tick: e.tick,
         derive: e.derive
       }))
+  }
+
+  async function getMvuDependencyGraph(gameId, { card = null, inlineState = null, externalClassification = null } = {}) {
+    const controllers = await mvuControllersFor(gameId)
+    const classification = resolveMvuClassification({
+      card,
+      inlineState,
+      externalClassification,
+      pluginClassification: controllers.map(item => item?.classification).filter(Boolean)
+    })
+    return buildMvuDependencyGraph(controllers, { classification })
   }
 
   async function worldbookGatesFor(gameId) {
@@ -2708,7 +2736,7 @@ export function createTavernPluginApi(deps) {
 
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
-    mvuProvider, mvuProviderActive, mvuProviderRegistered, mvuControllersFor, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
+    mvuProvider, mvuProviderActive, mvuProviderRegistered, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
     toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,

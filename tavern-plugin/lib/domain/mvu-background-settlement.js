@@ -16,6 +16,7 @@ import {
   pruneSchemaForSettlement,
   pruneVariablesForSettlement
 } from './mvu-classification.js'
+import { compileMergedMvuDerivedGraph, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -802,7 +803,10 @@ export function collectMvuHelperContext(messages, messageId) {
 export function createMvuBackgroundTaskFrame(input = {}) {
   const currentVariables = clone(object(input.currentVariables))
   const variableSchema = clone(object(input.variableSchema || currentVariables.schema))
-  const variableClassification = normalizeMvuClassification(input.variableClassification)
+  const baseClassification = normalizeMvuClassification(input.variableClassification)
+  const variableClassification = Array.isArray(input.mvuControllers) && input.mvuControllers.length
+    ? mergeDerivedAutoClassification(baseClassification, input.mvuControllers)
+    : baseClassification
   const storyText = extractMvuStoryText(input.storyText)
   const messageId = Number(input.messageId)
   const swipeId = Number(input.swipeId)
@@ -1110,6 +1114,7 @@ export function createMvuSettlementModule(options = {}) {
     let sourceMap = null
     const narrativeSignals = []
     const modulatedReport = []
+    let derivedGraphEval = null
 
     if (!hasPipeline) {
       // Fast path for legacy cards without classification or MVU controllers: 100% identical to original behaviour.
@@ -1333,7 +1338,68 @@ export function createMvuSettlementModule(options = {}) {
       }
 
       // Stage 3: Pure Derived Recomputation (retained in /force mode with explicit-path write protection).
+      // Stage 3a: Declarative Derived DAG evaluated in topological order so upstream updates cascade to downstream nodes.
       const derivedOps = []
+      const mergedDerived = compileMergedMvuDerivedGraph(controllers, { classification })
+      if (mergedDerived.evaluators.length) {
+        derivedGraphEval = {
+          order: [...mergedDerived.order],
+          evaluatedNodes: [],
+          changedPaths: [],
+          skippedExplicitPaths: [],
+          skippedGuardPaths: []
+        }
+        for (const node of mergedDerived.evaluators) {
+          const targetPointer = variablesPointer(node.path)
+          if (forceBypass && explicitPaths.some(explicit => pathsOverlap(targetPointer, explicit))) {
+            if (!protectedDeriveSet.has(targetPointer)) {
+              protectedDeriveSet.add(targetPointer)
+              protectedDerivePaths.push(targetPointer)
+            }
+            derivedGraphEval.skippedExplicitPaths.push(node.path)
+            continue
+          }
+          const evalCtx = {
+            get: p => valueAtPointer(workingVariables, variablesPointer(p)).value,
+            has: p => valueAtPointer(workingVariables, variablesPointer(p)).exists,
+            getPrevious: p => valueAtPointer(input.currentVariables, variablesPointer(p)).value,
+            state: clone(object(workingVariables.stat_data)),
+            previousState: clone(object(input.currentVariables.stat_data)),
+            baseline: clone(object(input.currentVariables.stat_data)),
+            classification: clone(classification),
+            turn: input.turn,
+            chatId: input.chatId,
+            branchId: input.branchId,
+            seededRandom,
+            forceBypass,
+            explicitPaths: forceBypass ? [...explicitPaths] : []
+          }
+          try {
+            if (typeof node.when === 'function') {
+              const allowed = await node.when(evalCtx)
+              if (!allowed) {
+                derivedGraphEval.skippedGuardPaths.push(node.path)
+                continue
+              }
+            }
+            derivedGraphEval.evaluatedNodes.push(node.path)
+            const nextValue = await node.compute(evalCtx)
+            if (nextValue === undefined) continue
+            const cur = valueAtPointer(workingVariables, targetPointer)
+            if (cur.exists && sameValue(cur.value, nextValue)) continue
+            const op = { op: 'replace', path: targetPointer, value: clone(nextValue) }
+            workingVariables = applyOperationsToVariables(workingVariables, [op])
+            derivedOps.push(op)
+            sourceMap.set(targetPointer, 'code-derived')
+            derivedGraphEval.changedPaths.push(node.path)
+          } catch (error) {
+            try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'mvu-controller-error', controller: (node.owner || '') + ':' + (node.controller || 'default'), hook: 'derived', path: node.path, error: str(error?.message || error) }) } catch { /* ignore */ }
+            throw error
+          }
+        }
+      }
+
+      // Stage 3b: Handwritten controller.derive(ctx) (runs after DAG for 100% backward compatibility).
       for (const controller of controllers) {
         if (typeof controller?.derive !== 'function') continue
         try {
@@ -1414,7 +1480,7 @@ export function createMvuSettlementModule(options = {}) {
     if (audit.warnings?.length) {
       try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'script-writes-out-of-limits', warnings: audit.warnings }) } catch { /* Diagnostics must not change settlement behaviour. */ }
     }
-    return { applied, after, audit, rolledBack, changes, sideEffects, status, effect: applied.effect, damper, background, ignored, clamped: preparedClamped, narrativeSignals, modulated: modulatedReport, forceBypass, protectedDerivePaths }
+    return { applied, after, audit, rolledBack, changes, sideEffects, status, effect: applied.effect, damper, background, ignored, clamped: preparedClamped, narrativeSignals, modulated: modulatedReport, forceBypass, protectedDerivePaths, derivedGraphEval }
   }
 
   function pendingReceipt(applied, diagnosticId, damper = null, forceBypass = false) {
@@ -1450,6 +1516,7 @@ export function createMvuSettlementModule(options = {}) {
         sideEffects: outcome.sideEffects, failures: outcome.audit.failures,
         ...(outcome.forceBypass ? { forceBypass: true } : {}),
         ...(outcome.protectedDerivePaths?.length ? { protectedDerivePaths: outcome.protectedDerivePaths } : {}),
+        ...(outcome.derivedGraphEval ? { derivedGraphEval: outcome.derivedGraphEval } : {}),
         ...(outcome.clamped?.length ? { clamped: outcome.clamped } : {}),
         ...(outcome.narrativeSignals?.length ? { narrativeSignals: outcome.narrativeSignals } : {}),
         ...(outcome.modulated?.length ? { modulated: outcome.modulated } : {}),
@@ -1594,6 +1661,7 @@ export function createMvuSettlementModule(options = {}) {
           runtimeDiagnostics: applied.applied.diagnostics || [], changes, sideEffects, failures: audit.failures,
           ...(applied.forceBypass ? { forceBypass: true } : {}),
           ...(applied.protectedDerivePaths?.length ? { protectedDerivePaths: applied.protectedDerivePaths } : {}),
+          ...(applied.derivedGraphEval ? { derivedGraphEval: applied.derivedGraphEval } : {}),
           ...(dropped.length ? { dropped } : {}),
           ...(applied.clamped.length ? { clamped: applied.clamped } : {}),
           ...(applied.narrativeSignals?.length ? { narrativeSignals: applied.narrativeSignals } : {}),
@@ -1628,6 +1696,7 @@ export function createMvuSettlementModule(options = {}) {
         status, rolledBack, retryable: feedback.retryable, segmented: Boolean(segments),
         ...(applied.forceBypass ? { forceBypass: true } : {}),
         ...(applied.protectedDerivePaths?.length ? { protectedDerivePaths: applied.protectedDerivePaths } : {}),
+        ...(applied.derivedGraphEval ? { derivedGraphEval: applied.derivedGraphEval } : {}),
         variables: variableDiagnosticSummary(after), changes, sideEffects, failures: audit.failures, runtimeDiagnostics: applied.applied.diagnostics || []
       })
       return feedback
