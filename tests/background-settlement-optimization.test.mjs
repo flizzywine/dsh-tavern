@@ -5,6 +5,7 @@ import { filterCandidateSettlementMessages } from '../tavern-plugin/lib/backgrou
 import { compactMvuSchema, formatMvuSchemaForPrompt } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 import { describeMvuLimits, validateMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
 import { generateSchema } from '../tavern-plugin/lib/domain/mvu-schema.generated.js'
+import { createPlayWorldBook, filterMvuUpdateRuleEntries } from '../tavern-plugin/lib/domain/play-world-book.js'
 
 const textMsg = (role, text, extra = {}) => ({ role, content: [{ type: 'text', text }], ...extra })
 
@@ -184,4 +185,61 @@ test('Item 3: describeMvuLimits merges sibling leaves and sibling parents with i
   assert.equal(lines[1], '/stat_data/角色/{林雪, 苏晴}/{好感, 信任}：应在 0 到 100 之间，单轮净变化绝对值不超过 5；超出时自动按边界收回')
   assert.equal(lines[2], '/stat_data/角色/{林雪, 苏晴}/戒心：应在 0 到 100 之间，单轮净变化绝对值不超过 10')
   assert.match(lines[3], /^\/stat_data\/角色\/\{林雪, 苏晴\}\/体力：写成 "当前\/上限"/)
+})
+
+test('Item 4: filterMvuUpdateRuleEntries keeps constant/keyless/legacy entries, triggers explicit constant:false+keys by story/input/location/presence, and orders dynamic entries last', async () => {
+  const entries = [
+    // Dynamic entry placed BEFORE constant entry in worldbook to verify reordering
+    { ref: 'dyn-combat', title: '[mvu_update]战斗', constant: false, primaryKeys: ['交手', '负伤'], rawEntry: { constant: false, key: ['交手', '负伤'] }, content: '战斗规则' },
+    { ref: 'const-core', title: '[mvu_update]核心', constant: true, primaryKeys: ['不会被过滤'], rawEntry: { constant: true, key: ['不会被过滤'] }, content: '核心规则' },
+    { ref: 'legacy-undef', title: '[mvu_update]旧卡未写constant', constant: false, primaryKeys: ['不会误过滤'], rawEntry: { key: ['不会误过滤'] }, content: '旧卡兼容规则' },
+    { ref: 'keyless', title: '[mvu_update]无关键词', constant: false, primaryKeys: [], rawEntry: { constant: false, key: [] }, content: '无关键词常驻规则' },
+    { ref: 'dyn-location', title: '[mvu_update]茶楼专题', constant: false, primaryKeys: ['松风茶楼'], rawEntry: { constant: false, key: ['松风茶楼'] }, content: '茶楼规则' },
+    { ref: 'dyn-presence', title: '[mvu_update]林雪专题', constant: false, primaryKeys: ['林雪'], rawEntry: { constant: false, key: ['林雪'] }, content: '林雪规则' },
+    { ref: 'dyn-input', title: '[mvu_update]银庄专题', constant: false, primaryKeys: ['银庄'], rawEntry: { constant: false, key: ['银庄'] }, content: '银庄规则' },
+    { ref: 'dyn-unused', title: '[mvu_update]炼丹专题', constant: false, primaryKeys: ['丹炉', '药材'], rawEntry: { constant: false, key: ['丹炉', '药材'] }, content: '炼丹规则' }
+  ]
+
+  const chat = {
+    cardPath: 'test.json',
+    messages: [
+      { role: 'user', text: '我去银庄取点银两。' },
+      { role: 'assistant', text: '你在街角与人交手了一回合。', mvu: {} }
+    ]
+  }
+  const target = {
+    messageId: 1,
+    message: chat.messages[1],
+    variables: {
+      stat_data: {
+        当前地点: '松风茶楼',
+        角色: { 林雪: { 在场: true }, 陈默: { 在场: false } }
+      }
+    }
+  }
+
+  const play = createPlayWorldBook({
+    worldBooks: { bound: async () => ({ view: { entries, raw: {} } }) },
+    readOnlyTemplateRuntime: async () => { throw new Error('unused') }
+  })
+  const rendered = await play.mvuUpdateRules(chat, { name: '测试卡' }, target)
+  assert.deepEqual(rendered, [
+    // All 3 constant/legacy/keyless rules MUST come first in original order
+    '核心规则',
+    '旧卡兼容规则',
+    '无关键词常驻规则',
+    // Dynamically triggered rules come AFTER constant rules
+    '战斗规则',
+    '茶楼规则',
+    '林雪规则',
+    '银庄规则'
+  ])
+  assert.ok(!rendered.includes('炼丹规则'))
+
+  // Manual variableRetry keeps all rules (constant first, then conditional)
+  const retryTarget = { ...target, message: { ...chat.messages[1], mvu: { variableRetry: true } } }
+  const retryRendered = filterMvuUpdateRuleEntries(entries, { chat, target: retryTarget }).map(e => e.content)
+  assert.equal(retryRendered.length, entries.length)
+  assert.deepEqual(retryRendered.slice(0, 3), ['核心规则', '旧卡兼容规则', '无关键词常驻规则'])
+  assert.ok(retryRendered.includes('炼丹规则'))
 })

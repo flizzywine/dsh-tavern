@@ -1,5 +1,6 @@
-import { projectAgentContent } from './runtime-content-projection.js'
-import { historyScanDepth } from './worldbook-activation.js'
+import { projectAgentContent, projectAgentMessageText } from './runtime-content-projection.js'
+import { historyScanDepth, matchesWorldBookKeywords, worldBookSettings } from './worldbook-activation.js'
+import { extractMvuStoryText } from './mvu-background-settlement.js'
 import { isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates } from './worldbook-recall.js'
 import { withPluginWorldbookEntries } from './plugin-worldbook.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
@@ -38,6 +39,102 @@ async function bubbleBookOf(record, chat, worldBooks) {
   return entry => { const source = origin(entry); return !!source && cardWritesTo(source, binding, chat.cardPath) }
 }
 
+const LOCATION_PRESENCE_KEY_RE = /地点|位置|场所|场景|区域|所在|在场|同行|同伴|队伍|location|place|scene|area|present|party/i
+
+function collectLocationPresenceTokens(node, parentKey = '', depth = 0, out = []) {
+  if (depth > 6 || node === null || node === undefined) return out
+  if (typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (typeof item === 'string' && item.trim() && item.trim().length <= 120) out.push(item.trim())
+      else if (item && typeof item === 'object') collectLocationPresenceTokens(item, parentKey, depth + 1, out)
+    }
+    return out
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key.startsWith('$')) continue
+    if (LOCATION_PRESENCE_KEY_RE.test(key)) {
+      if (typeof value === 'string' && value.trim() && value.trim().length <= 120) {
+        out.push(value.trim())
+      } else if (value === true && parentKey && !parentKey.startsWith('$')) {
+        out.push(parentKey)
+      } else if (Array.isArray(value)) {
+        for (const item of value) {
+          if (typeof item === 'string' && item.trim() && item.trim().length <= 120) out.push(item.trim())
+        }
+      } else if (value && typeof value === 'object') {
+        collectLocationPresenceTokens(value, key, depth + 1, out)
+      }
+      continue
+    }
+    if (value && typeof value === 'object') {
+      collectLocationPresenceTokens(value, key, depth + 1, out)
+    }
+  }
+  return out
+}
+
+function isConditionalMvuUpdateEntry(entry) {
+  const explicitNonConstant = entry?.rawEntry && typeof entry.rawEntry === 'object'
+    ? entry.rawEntry.constant === false
+    : entry?.constant === false
+  if (!explicitNonConstant) return false
+  return Array.isArray(entry?.primaryKeys) && entry.primaryKeys.some(key => String(key || '').trim() !== '')
+}
+
+function buildMvuUpdateScanText({ chat, target, projection }) {
+  const parts = []
+  if (target?.message) {
+    const projected = projectAgentMessageText(target.message, projection)
+    const story = extractMvuStoryText(projected, { allowEmpty: true }) || projected
+    if (story && story.trim()) parts.push(story.trim())
+  }
+  if (Array.isArray(chat?.messages) && Number.isInteger(target?.messageId) && target.messageId > 0) {
+    const userMessage = chat.messages.slice(0, target.messageId).findLast(
+      message => message?.role === 'user' && message.tavernHidden !== true && message.is_hidden !== true && message.hidden !== true
+    )
+    if (userMessage) {
+      const userText = projectAgentMessageText(userMessage, projection)
+      if (userText && userText.trim()) parts.push(userText.trim())
+    }
+  }
+  const statData = target?.variables?.stat_data
+  if (statData && typeof statData === 'object') {
+    const stateTokens = [...new Set(collectLocationPresenceTokens(statData))]
+    if (stateTokens.length) parts.push(stateTokens.join(' '))
+  }
+  return parts.join('\n')
+}
+
+/**
+ * Keep all constant (or keyless) [mvu_update] entries unconditionally first to protect
+ * Prompt Cache prefix stability; trigger explicit constant === false entries with keys
+ * only when matched against current story, player input, and location/presence state.
+ */
+export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, projection } = {}) {
+  const list = Array.isArray(entries) ? entries : []
+  const constantEntries = []
+  const conditionalEntries = []
+  for (const entry of list) {
+    if (isConditionalMvuUpdateEntry(entry)) conditionalEntries.push(entry)
+    else constantEntries.push(entry)
+  }
+  if (conditionalEntries.length === 0) return list
+  // Without a target turn or during an explicit manual variable retry, keep all rules as a safety net.
+  if (!target || target?.message?.mvu?.variableRetry === true) {
+    return [...constantEntries, ...conditionalEntries]
+  }
+  const scanText = buildMvuUpdateScanText({ chat, target, projection })
+  if (!scanText) return [...constantEntries, ...conditionalEntries]
+  const settings = worldBookSettings(worldBook)
+  const triggered = conditionalEntries.filter(entry => matchesWorldBookKeywords({
+    ...entry,
+    caseSensitive: entry.caseSensitive ?? settings.caseSensitive,
+    matchWholeWords: entry.matchWholeWords ?? settings.matchWholeWords
+  }, scanText))
+  return [...constantEntries, ...triggered]
+}
+
 // The world book a game plays with, as the background and recall read it. cardBubbles(cardPath): the card's
 // 对话气泡, 'on' | 'off' | null (card-stage-settings.js cardBubbleChoice).
 export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, readOnlyTemplateRuntime, globalVariables = async () => ({}), cardBubbles = async () => null }) {
@@ -57,7 +154,10 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
       return true
     })
     const options = { charName: card?.name, macroState: chat.macroState }
-    const entries = projectMvuNpcRegistration(enabledRules, { chat, target, projection: options })
+    const entries = filterMvuUpdateRuleEntries(
+      projectMvuNpcRegistration(enabledRules, { chat, target, projection: options }),
+      { chat, target, worldBook, projection: options }
+    )
     if (!entries.some(entry => isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(entry.content))) {
       return entries.map(entry => projectAgentContent(entry.content, options).agentText).filter(Boolean)
     }
