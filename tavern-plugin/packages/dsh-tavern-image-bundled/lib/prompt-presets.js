@@ -215,7 +215,7 @@ export function withCardStyle(config, presetId, { workflow = null, channel = nul
 }
 
 const TAG_BACKENDS = new Set(['comfyui', 'novelai', 'stable-diffusion', 'sd', 'sdwebui', 'forge', 'automatic1111'])
-const NATURAL_BACKENDS = new Set(['openai', 'gemini', 'gemini-chat', 'grok', 'seedream', 'qwen', 'zhipu', 'atlascloud'])
+const NATURAL_BACKENDS = new Set(['openai', 'gemini', 'gemini-chat', 'dsh-agy', 'grok', 'seedream', 'qwen', 'zhipu', 'atlascloud'])
 
 function clean(value, max = MAX_TEXT) { return String(value ?? '').trim().slice(0, max) }
 function id(value) { return clean(value, 80).replace(/[^a-zA-Z0-9_-]/g, '-') }
@@ -419,7 +419,7 @@ export function getPromptGuidance(config = {}, backend = '', { compact = false, 
   }
   if (usesPresetText(preset)) {
     const visual = textForMode(preset, mode)
-    clauses.push(`Apply the selected visual profile “${preset.name}”: ${visual}. Keep the scene-specific subject and action from the request; use these as composition, lighting, material, and style guidance.`)
+    if (visual) clauses.push(`Apply the selected visual profile “${preset.name}”: ${visual}. Keep the scene-specific subject and action from the request; use these as composition, lighting, material, and style guidance.`)
     if (preset.negative) clauses.push(`Avoid these visual problems where applicable: ${preset.negative}.`)
   }
   clauses.push(mode === 'tags'

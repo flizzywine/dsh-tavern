@@ -145,6 +145,7 @@ function drawToolLlm(calls) {
 }
 
 const SD_CONFIG = {
+  plannerStrategy: 'director',
   plannerEnabled: true,
   plannerCount: 1,
   smartImageSelection: false,

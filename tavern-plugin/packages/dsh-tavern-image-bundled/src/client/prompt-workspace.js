@@ -64,6 +64,7 @@
     }
 
     const EMPTY_PROMPT_PRESETS = []
+    const PROMPT_PRESET_TEXT_FIELDS = ['positive', 'negative', 'tagPositive', 'naturalPositive', 'mixedPositive', 'structuredPositive', 'structuredNegative']
 
     function PromptEditor({ active, label, children }) {
       // 首次展开才加载。收起或换规则时保留正在编辑的草稿。
@@ -75,8 +76,32 @@
         open !== null ? h('div', { className: 'dti-setting-body' }, children(active && open)) : null)
     }
 
-    function PromptWorkspace({ config, workflows = [], definitions, save, editingTemplate, select, renderResource, visible }) {
+    function currentWorldbookTemplate(config, booksState) {
+      const format = config.promptMode || 'auto'
+      const worldbookBookId = config.worldbookBookId || ''
+      const book = worldbookChoices('main', booksState.library).find(item => item.id === worldbookBookId)
+      const label = globalThis.__dshTavernT?.("imageSettings.currentWorldbook") ?? "当前世界书"
+      // Older worldbooks can have a plain visual preset alongside the user's active style.
+      const visual = [...(config.promptPresetLibrary || []), ...(config.promptPresets || [])]
+        .find(item => !item.structure && item.enabled !== false && item.id === config.activePromptPreset)
+      return {
+        ...(visual?.id === 'no-style' ? { independent: true } : {}),
+        ...Object.fromEntries(PROMPT_PRESET_TEXT_FIELDS.filter(key => visual?.[key]).map(key => [key, visual[key]])),
+        id: 'worldbook:current', name: book ? label + ' · ' + book.name : label,
+        structure: { format, targets: [], blocks: [
+          { kind: 'output', title: promptBlockLabel('output'), format, worldbookBookId, text: '' },
+          { kind: 'scene', title: (globalThis.__dshTavernT?.("scriptCardUpdate.625b392c") ?? "场景"), text: '' },
+        ] },
+      }
+    }
+
+    function PromptWorkspace({ config, workflows = [], definitions, save, booksState, editingTemplate, select: selectTemplate, renderResource, visible }) {
+      const currentBook = config.promptSystem !== 'workbench' ? currentWorldbookTemplate(config, booksState) : null
+      const [bookTemplate, selectBookTemplate] = React.useState(null)
+      React.useEffect(() => selectBookTemplate(null), [config.promptSystem, config.worldbookBookId])
+      const select = currentBook ? selectBookTemplate : selectTemplate
       const library = config.promptPresetLibrary || []
+      const templates = currentBook ? [currentBook, ...library] : library
       const saved = config.promptPresets || EMPTY_PROMPT_PRESETS
       const limit = config.promptPresetLimit || 60
       const storageKey = 'dsh-tavern-image-prompt-draft-v1'
@@ -91,13 +116,14 @@
       const readProfile = item => {
         const { structure } = item
         const rest = { enabled: item.enabled !== false, ...(item.independent === true ? { independent: true } : {}) }
-        for (const key of ['id', 'name', 'project', 'positive', 'negative', 'tagPositive', 'naturalPositive', 'mixedPositive', 'structuredPositive', 'structuredNegative']) {
+        for (const key of ['id', 'name', 'project', ...PROMPT_PRESET_TEXT_FIELDS]) {
           if (typeof item[key] === 'string') rest[key] = item[key]
         }
         if (!PROMPT_MODES_UI.some(([id]) => id === structure?.format) || !Array.isArray(structure?.blocks)) return rest
         const blocks = structure.blocks.filter(block => promptBlockLabel(block?.kind)).slice(0, PROMPT_BLOCK_LIMIT).map(block => ({
           kind: block.kind, title: String(block.title ?? '').slice(0, 60), text: String(block.text ?? '').slice(0, ['rule', 'library', 'output'].includes(block.kind) ? 4000 : 1000),
           ...(block.kind === 'output' ? { format: PROMPT_MODES_UI.some(([id]) => id === block.format) ? block.format : structure.format } : {}),
+          ...(block.kind === 'output' && typeof block.worldbookBookId === 'string' ? { worldbookBookId: block.worldbookBookId } : {}),
           ...(Array.isArray(block.modes) ? { modes: [...block.modes] } : {}),
           ...(typeof block.usage === 'string' ? { usage: block.usage.slice(0, 64) } : {}),
           ...(block.enabled === false ? { enabled: false } : {}),
@@ -114,7 +140,7 @@
         return exposePromptGeneration({ ...rest, structure: { format: structure.format, purpose: structure.purpose || 'both', blocks, ...(structure.scenarios ? { scenarios: JSON.parse(JSON.stringify(structure.scenarios)) } : {}), ...(Array.isArray(structure.inputs) ? { inputs: JSON.parse(JSON.stringify(structure.inputs)) } : {}), targets, ...(generationRules ? { generationRules } : {}) } })
       }
       const [tryoutOpen, setTryoutOpen] = React.useState(false)
-      const [editOpen, setEditOpen] = React.useState(editingTemplate != null)
+      const [editOpen, setEditOpen] = React.useState(!currentBook && editingTemplate != null)
       const templateEditorId = React.useId()
       const initialDraft = React.useMemo(() => ({
         presets: saved.map(exposePromptGeneration), defaultTemplate: exposePromptGeneration(config.promptDefault),
@@ -134,8 +160,9 @@
       const defaultDraft = workspace.value.defaultTemplate
       const setDraft = presets => workspace.update(current => ({ ...current, presets }))
       const setDefaultDraft = defaultTemplate => workspace.update(current => ({ ...current, defaultTemplate }))
-      const requestedTemplate = editingTemplate ?? (config.promptEffectivePreset || config.activePromptPreset || '')
-      const selected = requestedTemplate !== 'structured-template' && [...library, ...draft].some(item => item.id === requestedTemplate) ? requestedTemplate : ''
+      const requestedTemplate = currentBook ? bookTemplate ?? currentBook.id : editingTemplate ?? (config.promptEffectivePreset || config.activePromptPreset || '')
+      const selected = requestedTemplate === '' || (requestedTemplate !== 'structured-template' && [...templates, ...draft].some(item => item.id === requestedTemplate))
+        ? requestedTemplate : currentBook?.id || ''
       const [query, setQuery] = React.useState('')
       const [projectFilter, setProjectFilter] = React.useState('')
       const [importText, setImportText] = React.useState('')
@@ -155,19 +182,20 @@
         name: (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板"), independent: true, structure: starter?.structure || { format: 'structured', blocks: defaultBlocks, targets: [] },
       }
       const isDefault = !selected
-      const profile = isDefault ? fallback : [...library, ...draft].find(item => item.id === selected)
+      const profile = isDefault ? fallback : [...templates, ...draft].find(item => item.id === selected)
       const custom = draft.includes(profile)
       const editable = custom || isDefault
       const projects = [...new Set(draft.map(item => item.project?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh'))
       const catalog = [
         ...(fallback ? [{ id: '', name: fallback.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板"), scope: 'builtin' }] : []),
-        ...library.filter(item => item.id !== 'structured-template').map(item => ({ ...item, scope: 'builtin' })),
+        ...templates.filter(item => item.id !== 'structured-template').map(item => ({ ...item, scope: 'builtin' })),
         ...draft.map(item => ({ ...item, scope: item.project?.trim() ? 'project:' + item.project.trim() : 'unfiled' })),
       ].filter(item => (!projectFilter || item.scope === projectFilter) &&
         [item.name, item.project].some(text => String(text || '').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())))
       const requestedFormat = profile?.structure?.format || config.promptMode || 'auto'
       const format = requestedFormat === 'auto' ? config.promptEffectiveFormat || 'natural' : requestedFormat
       const structure = profile?.structure || { format: requestedFormat, blocks: profile && fallback ? defaultBlocks : [], targets: [] }
+      const referencesBook = structure.blocks.some(block => block.kind === 'output' && block.enabled !== false && typeof block.worldbookBookId === 'string')
       const options = [
         ...(config.imageChannels || []).map(channel => ({ kind: 'channel', id: channel.id, label: channel.name || channel.id })),
         ...workflows.filter(workflow => !workflow.error && workflow.enabled !== false).map(workflow => ({ kind: 'workflow', id: workflow.id, label: workflow.label || workflow.id })),
@@ -222,13 +250,16 @@
         }
         setBusy(true)
         try {
-          const result = await save({ promptPresets: next, activePromptPreset, promptDefault: nextDefault || fallback,
+          const result = await save({ promptPresets: next,
+            ...(!currentBook || (useForStory && !activePromptPreset) || nextDefault && JSON.stringify(nextDefault) !== JSON.stringify(initialDraft.defaultTemplate)
+              ? { promptDefault: nextDefault || fallback } : {}),
             ...(workspace.revision ? { promptRevision: workspace.revision } : {}),
-            ...(useForStory ? { randomPromptTemplates: false } : {}) })
+            ...(useForStory ? { promptSystem: 'workbench', activePromptPreset, randomPromptTemplates: false } : {}) })
           if (!result) { setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.567607ef") ?? "保存失败，草稿已保留")); return false }
           const updated = result.state?.config || {}
           workspace.reset({ presets: (updated.promptPresets || next).map(exposePromptGeneration),
             defaultTemplate: exposePromptGeneration(Object.hasOwn(updated, 'promptDefault') ? updated.promptDefault : nextDefault) }, updated.promptRevision)
+          if (useForStory) selectTemplate(activePromptPreset)
           clearLegacyDrafts()
           setMessage((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
           return true
@@ -291,14 +322,14 @@
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
-      const effectiveName = config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")
+      const effectiveName = currentBook?.name || config.promptEffectiveName || [...library, ...saved].find(item => item.id === activeId)?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")
       const rawEffectiveFormat = PROMPT_MODES_UI.find(([id]) => id === config.promptEffectiveFormat)?.[1]
       const effectiveFormat = (rawEffectiveFormat ? (globalThis.__dshTavernI18n?.translateText?.(rawEffectiveFormat) ?? rawEffectiveFormat) : null) || (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")
       const purpose = structure.purpose || 'both'
       const purposeLabel = { both: (globalThis.__dshTavernT?.("imagePromptWorkspace.f25de541") ?? "生成与改图"), generate: (globalThis.__dshTavernT?.("imagePromptWorkspace.55e7017a") ?? "生成图片"), edit: (globalThis.__dshTavernT?.("imagePromptWorkspace.00097eec") ?? "编辑已有图片") }[purpose]
       const targets = structure.targets || []
-      const canUseForStory = profile && profile.enabled !== false && purpose !== 'edit'
-        && (selected !== activeId || config.randomPromptTemplates === true)
+      const canUseForStory = profile && profile !== currentBook && profile.enabled !== false && purpose !== 'edit'
+        && (currentBook || selected !== activeId || config.randomPromptTemplates === true)
       return h('section', { className: 'dti-workbench', 'aria-label': (globalThis.__dshTavernT?.("common.27b7e936") ?? "生图工作台") },
         h('style', null, PROMPT_WORKSPACE_CSS),
         !structureSupported ? h('p', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4426c42e") ?? "请重启 DSH NEXT 载入结构编辑器。")) : null,
@@ -308,7 +339,7 @@
           h('div', { className: 'dti-workbench-toolbar' },
             promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.740c1804") ?? "正在编辑的模板"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.740c1804") ?? "正在编辑的模板"), style: S.input, value: selected, onChange: event => { select(event.target.value); setMessage('') } },
               h('option', { value: '' }, fallback?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板")),
-              [...library.filter(item => item.id !== 'structured-template'), ...draft].map(item => h('option', { key: item.id, value: item.id }, item.project ? item.project + ' / ' + item.name : item.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"))))),
+              [...templates.filter(item => item.id !== 'structured-template'), ...draft].map(item => h('option', { key: item.id, value: item.id }, item.project ? item.project + ' / ' + item.name : item.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"))))),
             h('div', { className: 'dti-workbench-actions' },
               canUseForStory ? h('button', { type: 'button', className: 'dti-primary', disabled: workspace.conflict,
                 onClick: () => persist(draft, selected, true) },
@@ -342,7 +373,7 @@
           h('section', { className: 'dti-content-card dti-setting-sections' },
             h('details', { className: 'dti-setting-section', onToggle: event => setTryoutOpen(event.currentTarget.open) },
               settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.cdfa6a4c") ?? "试写台")),
-              h('div', { className: 'dti-setting-body' }, h(PromptTryout, { open: visible && tryoutOpen, config, options, definitions, profile, format })))),
+              h('div', { className: 'dti-setting-body' }, h(PromptTryout, { open: visible && tryoutOpen, config, options, definitions, profile, format, bookRevision: referencesBook ? booksState.update.revision : 0 })))),
           h('div', { id: templateEditorId, hidden: !editOpen, className: 'dti-workbench-editor' },
             editOpen ? h(React.Fragment, null,
               editable ? h('div', { style: S.row, className: 'dti-template-filters' },
@@ -353,7 +384,7 @@
                 h('button', { type: 'button', className: 'dti-secondary', disabled: draft.length >= limit, onClick: () => append(profile) },
                   (globalThis.__dshTavernT?.("imagePromptWorkspace.b880979a") ?? "复制模板"))) : null,
               h('section', { className: 'dti-content-card dti-workbench-modules', 'aria-label': (globalThis.__dshTavernT?.("common.da2312f5") ?? "提示词模块") },
-                profile ? h(PromptStructureEditor, { key: 'blocks-' + selected, structure: { ...structure, format }, editable, workflows, moduleTypes: config.promptModuleTypes || [], styles: config.stylePresets || [], entries: config.promptEntries || [], definitions, renderResource, onChange: editStructure })
+                profile ? h(PromptStructureEditor, { key: 'blocks-' + selected, structure: { ...structure, format }, editable, workflows, moduleTypes: config.promptModuleTypes || [], styles: config.stylePresets || [], entries: config.promptEntries || [], definitions, booksState, renderResource, onChange: editStructure })
                   : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.11b2b939") ?? "选择模板后可编辑模块。"))),
               h('section', { className: 'dti-content-card dti-setting-sections', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.240b1fc9") ?? "模板属性") },
               profile ? h(PromptInputEditor, { inputs: structure.inputs || [], editable, onChange: inputs => editStructure({ inputs }) }) : null,
@@ -368,7 +399,7 @@
                     : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.93692088") ?? "复制此模板后可编辑生成接口。")))))
             ) : null),
           h('section', { className: 'dti-content-card dti-setting-sections' },
-          config.randomPromptTemplates ? h('details', { className: 'dti-setting-section' },
+          !currentBook && config.randomPromptTemplates ? h('details', { className: 'dti-setting-section' },
             settingSummary(globalThis.__dshTavernT?.("imageSettings.randomPool") ?? "参与随机的模板"),
             h('div', { className: 'dti-setting-body' },
               [{ id: '__default__', name: fallback.name }, ...draft.filter(item => item.enabled !== false)].map(item => h('label', { key: item.id, style: S.row },
@@ -415,7 +446,7 @@
       return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
     }
 
-    function PromptTryout({ open, config, options, definitions, profile, format }) {
+    function PromptTryout({ open, config, options, definitions, profile, format, bookRevision }) {
       const [inputs, setInputs] = React.useState({})
       const [useSubject, setUseSubject] = React.useState(false)
       const [subject, setSubject] = React.useState({})
@@ -441,7 +472,7 @@
       const preferred = profile?.structure?.targets?.find(item => options.some(option => option.kind === item.kind && option.id === item.id))
       const target = options.find(item => item.kind + ':' + item.id === targetKey) || (preferred && options.find(item => item.kind === preferred.kind && item.id === preferred.id))
         || options.find(item => item.kind === (config.imageBackend === 'comfyui' ? 'workflow' : 'channel') && item.id === (config.imageBackend === 'comfyui' ? config.defaultWorkflow : config.activeImageChannel))
-      const sourceKey = JSON.stringify([scene, target, generationMode, usage, profile, inputs, useSubject, subject, reference, styleId, config.plannerStrategy, config.storyImageAgentEnabled])
+      const sourceKey = JSON.stringify([scene, target, generationMode, usage, profile, bookRevision, inputs, useSubject, subject, reference, styleId, config.plannerStrategy, config.storyImageAgentEnabled])
       const adopted = scenePlan?.sourceKey === sourceKey && scenePlan.config === config && scenePlan.definitions === definitions ? scenePlan : null
       function previewRequest(candidate = null) {
         const selectedStyle = styleId || candidate?.styleId
@@ -461,13 +492,13 @@
           try {
             const data = await jsonFetch(BASE + '/prompt-preview', { method: 'POST', headers: { 'content-type': 'application/json' },
               body: payload, signal: controller.signal })
-            if (!controller.signal.aborted) setPreview({ payload, config, definitions, compare, ...data })
+            if (!controller.signal.aborted) setPreview({ payload, config, definitions, bookRevision, compare, ...data })
           } catch (error) {
-            if (!controller.signal.aborted) setPreview({ payload, config, definitions, error: String(error?.message ?? error) })
+            if (!controller.signal.aborted) setPreview({ payload, config, definitions, bookRevision, error: String(error?.message ?? error) })
           }
         }, 320)
         return () => { clearTimeout(timer); controller.abort() }
-      }, [payload, config, definitions, compare, refresh])
+      }, [payload, config, definitions, bookRevision, compare, refresh])
       async function tryPlan(forceFresh = false) {
         if (!payload || uploading || planRequest.current || submitting.current) return
         const input = { ...previewRequest(), sessionId: String(lastSessionId || ''), forceFresh }
@@ -480,7 +511,7 @@
           const result = await jsonFetch(BASE + '/prompt-plan', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify(input), signal: controller.signal })
           if (!controller.signal.aborted) {
-            setPlan({ sourceKey, plans: result.plans, entryMatches: result.entryMatches, sceneTerms: result.sceneTerms, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
+            setPlan({ sourceKey, plans: result.plans, worldbook: result.worldbook, entryMatches: result.entryMatches, sceneTerms: result.sceneTerms, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
             const first = result.plans?.find(item => item.prompts && !item.subjectsError)
             if (first) setScenePlan({ ...first, sourceKey, config, definitions })
           }
@@ -506,7 +537,7 @@
         }, 1800)
         return () => { clearTimeout(timer); controller.abort() }
       }, [job, running])
-      const ready = payload && preview?.payload === payload && preview.config === config && preview.definitions === definitions ? preview : null
+      const ready = payload && preview?.payload === payload && preview.config === config && preview.definitions === definitions && preview.bookRevision === bookRevision ? preview : null
       const shown = payload && (ready || (preview?.result ? preview : null))
       async function drawOne(runMechanism = false) {
         if (uploading || submitting.current || planRequest.current || running || !ready?.result?.token) return
@@ -618,6 +649,9 @@
                         output((globalThis.__dshTavernT?.("imagePromptWorkspace.038f5a0f") ?? "已保存配置"), shown.comparison, 'compare')) : null))),
         plan?.sourceKey === sourceKey ? h('details', { className: 'dti-tryout-output', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.431212b6") ?? "模型原稿") },
           h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.431212b6") ?? "模型原稿")),
+          plan.worldbook ? h('p', { className: 'dti-tryout-meta' },
+            (globalThis.__dshTavernT?.("imageSettings.worldbookMatches") ?? "世界书命中") + ' · ' + plan.worldbook.name + ' (' + plan.worldbook.included.length + ')',
+            plan.worldbook.included.map(entry => h('span', { key: entry.index }, ' · ' + (entry.comment || '#' + (entry.index + 1))))) : null,
           h(PromptEntryMatches, { matches: plan.entryMatches }),
           h(PromptEntryMatches, { matches: plan.sceneTerms, label: (globalThis.__dshTavernT?.("imagePromptWorkspace.31f51fbf") ?? "场景参考词条") }),
           h(PromptAssemblyTrace, { result: plan }),
@@ -680,10 +714,21 @@
         cardToggleNote ? h('div', { role: 'status', style: STRUCTURE_MUTED }, cardToggleNote) : null)
     }
 
+    function WorldbookRuleOptions({ booksState, bookId, forTemplate = false }) {
+      const books = worldbookChoices('main', booksState.library)
+      const missing = forTemplate ? (globalThis.__dshTavernT?.("imageSettings.missingBook") ?? "引用的世界书不可用，请重新选择")
+        : (globalThis.__dshTavernT?.("imageLegacyWorldbook.missingSelection") ?? "已选世界书不可用，使用默认规则")
+      return h('optgroup', { label: globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书" },
+        h('option', { value: 'worldbook:' }, forTemplate ? (globalThis.__dshTavernT?.("imageSettings.followFormat") ?? "默认世界书（跟随写法）")
+          : (globalThis.__dshTavernT?.("imageSettings.defaultRules") ?? "默认配图规则")),
+        bookId && !books.some(book => book.id === bookId) ? h('option', { value: 'worldbook:' + bookId, disabled: true },
+          booksState.library ? missing : (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…")) : null,
+        books.map(book => h('option', { key: book.id, value: 'worldbook:' + book.id }, globalThis.__dshTavernI18n?.translateText?.(book.name) ?? book.name)))
+    }
+
     function PromptRulePicker({ config, save, booksState }) {
       const label = globalThis.__dshTavernT?.("imageSettings.rule") ?? "配图规则"
       const worldbook = config.promptSystem !== 'workbench'
-      const books = worldbookChoices('main', booksState.library)
       const bookId = config.worldbookBookId || ''
       const saved = config.promptPresets || []
       const library = config.promptPresetLibrary || []
@@ -702,12 +747,7 @@
         h('label', { className: 'dti-overview-row' },
           h('span', { className: 'dti-overview-label' }, label),
           h('select', { 'aria-label': label, className: 'dti-control', value, onChange: choose },
-            h('optgroup', { label: globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书" },
-              h('option', { value: 'worldbook:' }, globalThis.__dshTavernT?.("imageSettings.defaultRules") ?? "默认配图规则"),
-              bookId && !books.some(book => book.id === bookId) ? h('option', { value: 'worldbook:' + bookId, disabled: true },
-                booksState.library ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.missingSelection") ?? "已选世界书不可用，使用默认规则")
-                  : (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…")) : null,
-              books.map(book => h('option', { key: book.id, value: 'worldbook:' + book.id }, globalThis.__dshTavernI18n?.translateText?.(book.name) ?? book.name))),
+            h(WorldbookRuleOptions, { booksState, bookId }),
             h('optgroup', { label: globalThis.__dshTavernT?.("imageSettings.templates") ?? "模板" },
               legacy ? h('option', { value: 'template:' + selected, disabled: true, hidden: true },
                 [...saved, ...library].find(item => item.id === selected)?.name || selected) : null,

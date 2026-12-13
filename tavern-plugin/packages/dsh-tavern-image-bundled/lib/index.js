@@ -782,7 +782,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const anima = effectiveProvider === 'anima' ? animaPromptFields(channel, compiled) : null
       const submittedPositive = workflow ? boundPrompt('positive') : novelaiChat ? novelaiChatPrompt(compiled.positive) : anima?.prompt ?? compiled.positive
       const submittedNegative = compiled.negativePromptEnabled === false ? '' : workflow ? boundPrompt('negative') : novelaiChat ? novelaiChatPrompt(compiled.negative) : anima?.negativePrompt ?? compiled.negative
-      const singlePrompt = ['atlascloud', 'openai', 'seedream', 'grok', 'gemini', 'gemini-chat', 'zhipu'].includes(effectiveProvider)
+      const singlePrompt = ['atlascloud', 'openai', 'seedream', 'grok', 'gemini', 'gemini-chat', 'dsh-agy', 'zhipu'].includes(effectiveProvider)
       if (preview || previewToken) {
         const selected = promptConfigForTarget(compileConfig, workflow, channel)
         const result = {

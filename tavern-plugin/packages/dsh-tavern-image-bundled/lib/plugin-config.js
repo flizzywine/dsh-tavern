@@ -9,6 +9,7 @@ import {
 import { activeChannel, channelConfigPatch, migrateLegacyImageConfig } from './image-channels.js'
 import { effectiveImageProvider } from './image-provider-capabilities.js'
 import { normalizePromptEntries } from './prompt-entries.js'
+import { outputWorldbookId } from './prompt-structure.js'
 import { drawStrategies } from './draw-strategy.js'
 import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
 import { plannerTemperatureOf } from './planner-options.js'
@@ -22,6 +23,11 @@ import { isCustomWorldbookId } from './format-worldbooks.js'
 export const GENERATION_MODES = ['text', 'reference', 'auto']
 export const PROMPT_MODE_VALUES = ['auto', ...PROMPT_FORMATS]
 export const DESIGN_PROMPT_MODES = ['auto', 'chinese', 'tags']
+function templateBookIds(config) {
+  const templates = [config.promptDefault, ...config.promptPresets]
+  return new Set(templates.map(template => outputWorldbookId(template?.structure?.blocks)).filter(Boolean))
+}
+
 const normalizeHexColor = value => {
   const trimmed = String(value ?? '').trim()
   return /^#?[0-9a-f]{6}$/i.test(trimmed) ? (trimmed.startsWith('#') ? trimmed : '#' + trimmed) : '#ffffff'
@@ -294,6 +300,12 @@ export function createConfigStore({ file, readJson, writeJsonAtomic }) {
       const before = { ...current }
       const next = { ...current, ...selections }
       applyPatch(next, patch, workflows)
+      if (next.promptPresets !== current.promptPresets || next.promptDefault !== current.promptDefault) {
+        const existing = templateBookIds(current)
+        for (const id of templateBookIds(next)) {
+          if (!existing.has(id)) await worldbooks.readSelected(id, 'image')
+        }
+      }
       await persist(next)
       // Keep changes made by the workflow editor while the write was pending.
       for (const key of Object.keys(next)) {

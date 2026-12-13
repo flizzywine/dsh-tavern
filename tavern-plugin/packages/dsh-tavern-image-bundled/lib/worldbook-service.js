@@ -142,13 +142,17 @@ export function createWorldbookService({ root, defaultFormat, backendIds, logger
   }
 
   // The planner needs a stable entry index, without the editor's per-book summaries.
-  async function plannerEntries(id, mode, agentRules) {
-    const selection = await selected(id, 'image')
-    if (selection) return { entries: selection.book.entries, mode: selection.format || mode, selected: true }
+  async function plannerEntries(id, mode, agentRules, { strict = false } = {}) {
+    const selection = strict && id ? await readSelected(id, 'image') : await selected(id, 'image')
+    if (selection) {
+      const entries = selection.book.entries.map((entry, index) => ({ ...entry, index }))
+      return { id, name: selection.book.name, entries, mode: selection.format || mode, selected: true }
+    }
     const books = await store.readBookSet(format(mode))
     const entries = FORMAT_WORLDBOOK_GROUPS.flatMap(key => books[key].entries)
+    if (agentRules) entries.unshift(...(await agentRules).map(entry => ({ ...entry })))
     entries.forEach((entry, index) => { entry.index = index })
-    return { entries: agentRules ? [...await agentRules, ...entries] : entries, mode, selected: false }
+    return { id: '', name: books.main.name, entries, mode, selected: false }
   }
 
   async function libraryBooks(purpose) {

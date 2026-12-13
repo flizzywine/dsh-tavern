@@ -494,6 +494,7 @@
           ['novelai', 'NovelAI'], ['openai', (globalThis.__dshTavernT?.("imageSettings.83a19c76") ?? "OpenAI 兼容")], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'],
           ['grok', 'Grok'], ['seedream', 'Seedream'], ['qwen', 'Qwen'], ['zhipu', (globalThis.__dshTavernT?.("imageSettings.56808cf9") ?? "智谱 GLM-Image"), 'https://open.bigmodel.cn/api/paas/v4', 'glm-image'],
           ['anima', 'Anima / latent.moe', 'https://latent.moe', 'anima'],
+          ['dsh-agy', 'DSH AGY / Antigravity'],
           ['custom', (globalThis.__dshTavernT?.("imageSettings.ed2da8c7") ?? "自定义 API")], ['sdwebui', 'Stable Diffusion WebUI'],
         ].map(([id, label, baseUrl, model]) => ({ id, label, baseUrl, model }))).filter(item => item.id !== 'atlascloud')
         const channelPresets = [
@@ -502,6 +503,7 @@
           { id: 'modelscope', provider: 'custom', label: (globalThis.__dshTavernT?.("imageSettings.24480a2d") ?? "魔搭 ModelScope"), baseUrl: 'https://api-inference.modelscope.cn/v1', model: 'MiniMax/MiniMax-H3-Image', options: { apiProtocol: 'openai', editFormat: 'modelscopeAsync' } },
         ]
         const backend = imageBackend, channels = Array.isArray(config.imageChannels) ? config.imageChannels : [], channel = selectedChannel
+        const agy = backend === 'dsh-agy'
         const channelDraft = channel ? (channelSecretDrafts[channel.id] || { apiKey: '', password: '' }) : { apiKey: '', password: '' }
         const localFields = channel ? (channelDraft.fields || channel) : {}
         const full = extra => ({ ...S.input, width: '100%', boxSizing: 'border-box', ...extra })
@@ -551,7 +553,7 @@
           const preset = [...providerOptions, ...channelPresets].find(item => item.id === type) || {}, provider = preset.provider || type
           return { id: type + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
             name: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.7e6c624c", { p0: preset.label || provider }) : ((preset.label || provider) + ' 渠道')),
-            provider, baseUrl: preset.baseUrl || '', model: preset.model || '', authMode: 'bearer', username: '',
+            provider, baseUrl: preset.baseUrl || '', model: preset.model || '', authMode: provider === 'dsh-agy' ? 'none' : 'bearer', username: '',
             options: preset.options || (provider === 'custom' ? { apiProtocol: 'openai' } : {}), hasApiKey: false, hasPassword: false }
         }
         const legacyMatch = String((localFields.options || {}).size ?? '').match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i)
@@ -589,7 +591,8 @@
           return saved
         }
         const channelOptions = items => items.map(item => h('option', { key: item.id, value: 'channel/' + item.id }, item.name || item.provider))
-        const local = channels.filter(item => item.provider === 'sdwebui'), online = channels.filter(item => item.provider !== 'sdwebui' && item.provider !== 'comfyui')
+        const isLocal = item => item.provider === 'sdwebui' || item.provider === 'dsh-agy'
+        const local = channels.filter(isLocal), online = channels.filter(item => !isLocal(item) && item.provider !== 'comfyui')
         const chooseChannel = event => {
           if (event.target.value === 'comfy') { save({ imageBackend: 'comfyui' }); return }
           const selected = channels.find(item => 'channel/' + item.id === event.target.value)
@@ -603,7 +606,10 @@
           if (await save(cur => ({ imageChannels: [...(cur.imageChannels || []), created], imageBackend: created.provider, activeImageChannel: created.id }))) details.open = false
         }
         const removeChannel = async () => {
-          if (!confirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.c817b050", { p0: channel.name }) : ('删除渠道「' + channel.name + '」？该渠道的密钥也会删除。')))) return
+          const question = agy
+            ? (globalThis.__dshTavernT?.("imageSettings.removeLocalChannel", { p0: channel.name }) ?? ('删除渠道「' + channel.name + '」？'))
+            : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.c817b050", { p0: channel.name }) : ('删除渠道「' + channel.name + '」？该渠道的密钥也会删除。'))
+          if (!confirm(question)) return
           const saved = await save(cur => {
             const remaining = (cur.imageChannels || []).filter(item => item.id !== channel.id)
             if (cur.activeImageChannel !== channel.id) return { imageChannels: remaining }
@@ -621,6 +627,7 @@
         const testColor = testSt?.status === 'reachable' && testSt?.ok ? 'var(--dsw-alias-state-success-primary)'
           : testSt?.status === 'configured' || !testSt ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-state-error-primary)'
         const testText = !channel ? '' : testSt?.checking ? (globalThis.__dshTavernT?.("imageSettings.a7d6581f") ?? "正在探测渠道…")
+          : agy ? testSt?.message || testSt?.error || ''
           : testSt?.status === 'reachable' && testSt?.ok ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.698649cf", { p0: testSt.message ? '：' + testSt.message : '' }) : ('连接可用' + (testSt.message ? '：' + testSt.message : '')))
           : testSt?.status === 'configured' ? ((globalThis.__dshTavernT?.("imageSettings.9cc43474") ?? "已配置，尚未验证：") + (testSt.message || (globalThis.__dshTavernT?.("imageSettings.03335fbe") ?? "此服务没有可安全探测的接口。")))
           : testSt ? ((globalThis.__dshTavernT?.("imageSettings.c8069da9") ?? "无法连接：") + (testSt.message || testSt.error || (globalThis.__dshTavernT?.("imageSettings.04adb290") ?? "检查地址与鉴权")))
@@ -663,21 +670,25 @@
               comfyStatus.ok ? (globalThis.__dshTavernT?.("imageSettings.eb066358") ?? "连接成功") : (globalThis.__dshTavernT?.("common.f2f3e980") ?? "未连接"),
               comfyStatus.ok ? null : h('span', { title: String(comfyStatus.error || '') }, ' · ComfyUI')) : null,
           ) : channel ? h('div', null,
-            field('name', (globalThis.__dshTavernT?.("imageSettings.99e9ec8d") ?? "渠道名称"), (globalThis.__dshTavernT?.("imageSettings.28dbca82") ?? "例如：个人 API / 公司中转")),
-            field('baseUrl', (globalThis.__dshTavernT?.("imageSettings.6a4f2228") ?? "API 根地址"), 'https://api.example.com/v1'),
-            backend === 'custom' ? selectOptionField('apiProtocol', (globalThis.__dshTavernT?.("imageSettings.d54ca768") ?? "API 协议"), [['openai', (globalThis.__dshTavernT?.("imageSettings.2c938697") ?? "OpenAI 图片 API")], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['zhipu', (globalThis.__dshTavernT?.("imageSettings.56808cf9") ?? "智谱 GLM-Image")], ['anima', (globalThis.__dshTavernT?.("imageSettings.c4e26dd3") ?? "Anima（latent.moe，走本机 curl）")], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
-            protocolBackend === 'novelai' ? selectOptionField('protocol', (globalThis.__dshTavernT?.("imageSettings.29a27962") ?? "接口格式"), [['native', (globalThis.__dshTavernT?.("imageSettings.c465e9cc") ?? "官方格式（NovelAI 官方或同协议中转）")], ['chat', (globalThis.__dshTavernT?.("imageSettings.6a10bdb8") ?? "对话格式（chat/completions 中转站）")]], 'native') : null,
-            protocolBackend === 'gemini' ? selectOptionField('googleApiMode', (globalThis.__dshTavernT?.("imageSettings.d8ae5d2c") ?? "Gemini 接口"), [['generateContent', 'generateContent'], ['interactions', 'Interactions']], 'generateContent') : null,
-            protocolBackend === 'novelai' ? naiModelField : modelInput,
-            selectBox((globalThis.__dshTavernT?.("imageSettings.6ab2e222") ?? "鉴权方式"), (globalThis.__dshTavernT?.("imageSettings.6ab2e222") ?? "鉴权方式"), localFields.authMode || 'bearer', e => editChannel({ authMode: e.target.value }),
-              [['bearer', 'Bearer API Key'], ['none', (globalThis.__dshTavernT?.("imageSettings.767ce132") ?? "无需鉴权")], ['basic', (globalThis.__dshTavernT?.("imageSettings.22c3698e") ?? "Basic 用户名 / 密码")]]),
-            localFields.authMode === 'basic' ? h('div', null,
-              field('username', (globalThis.__dshTavernT?.("imageSettings.a1aaf352") ?? "用户名"), (globalThis.__dshTavernT?.("imageSettings.a1aaf352") ?? "用户名")),
-              secretInput((globalThis.__dshTavernT?.("cardPassword.c839a8ff") ?? "密码"), (globalThis.__dshTavernT?.("imageSettings.dc7d0af3") ?? "渠道密码"), 'password', 'clearPassword', channel.hasPassword,
-                (globalThis.__dshTavernT?.("imageSettings.8ac51341") ?? "已保存；留空保留原密码"), (globalThis.__dshTavernT?.("imageSettings.c757176e") ?? "输入密码"), (globalThis.__dshTavernT?.("imageSettings.ac7cc7c5") ?? "清除已保存密码"))) : null,
-            localFields.authMode !== 'none' && localFields.authMode !== 'basic' ? secretInput('API Key', (globalThis.__dshTavernT?.("imageSettings.751113a8") ?? "渠道 API Key"), 'apiKey', 'clearApiKey', channel.hasApiKey,
-              (globalThis.__dshTavernT?.("imageSettings.8a8be46f") ?? "已保存；留空保留原 Key"), (globalThis.__dshTavernT?.("imageSettings.dd347cd5") ?? "粘贴 API Key"), (globalThis.__dshTavernT?.("imageSettings.54910107") ?? "清除已保存 Key")) : null,
-            h('details', { key: channel.id, className: 'dti-channel-parameters' },
+            field('name', (globalThis.__dshTavernT?.("imageSettings.99e9ec8d") ?? "渠道名称"), agy ? 'DSH AGY / Antigravity' : (globalThis.__dshTavernT?.("imageSettings.28dbca82") ?? "例如：个人 API / 公司中转")),
+            agy ? h('p', { style: STRUCTURE_MUTED },
+              globalThis.__dshTavernT?.("imageSettings.agySetup") ?? "请先在本机安装 dsh-agy-link 并登录 Antigravity。dsh-agy-image 会按最接近的可用比例出图。")
+            : h(React.Fragment, null,
+              field('baseUrl', (globalThis.__dshTavernT?.("imageSettings.6a4f2228") ?? "API 根地址"), 'https://api.example.com/v1'),
+              backend === 'custom' ? selectOptionField('apiProtocol', (globalThis.__dshTavernT?.("imageSettings.d54ca768") ?? "API 协议"), [['openai', (globalThis.__dshTavernT?.("imageSettings.2c938697") ?? "OpenAI 图片 API")], ['atlascloud', 'AtlasCloud'], ['gemini', 'Gemini'], ['gemini-chat', 'Gemini Chat'], ['sdwebui', 'Stable Diffusion WebUI'], ['seedream', 'Seedream'], ['grok', 'Grok'], ['qwen', 'Qwen'], ['zhipu', (globalThis.__dshTavernT?.("imageSettings.56808cf9") ?? "智谱 GLM-Image")], ['anima', (globalThis.__dshTavernT?.("imageSettings.c4e26dd3") ?? "Anima（latent.moe，走本机 curl）")], ['novelai', 'NovelAI（NAI）']], 'openai') : null,
+              protocolBackend === 'novelai' ? selectOptionField('protocol', (globalThis.__dshTavernT?.("imageSettings.29a27962") ?? "接口格式"), [['native', (globalThis.__dshTavernT?.("imageSettings.c465e9cc") ?? "官方格式（NovelAI 官方或同协议中转）")], ['chat', (globalThis.__dshTavernT?.("imageSettings.6a10bdb8") ?? "对话格式（chat/completions 中转站）")]], 'native') : null,
+              protocolBackend === 'gemini' ? selectOptionField('googleApiMode', (globalThis.__dshTavernT?.("imageSettings.d8ae5d2c") ?? "Gemini 接口"), [['generateContent', 'generateContent'], ['interactions', 'Interactions']], 'generateContent') : null,
+              protocolBackend === 'novelai' ? naiModelField : modelInput,
+              selectBox((globalThis.__dshTavernT?.("imageSettings.6ab2e222") ?? "鉴权方式"), (globalThis.__dshTavernT?.("imageSettings.6ab2e222") ?? "鉴权方式"), localFields.authMode || 'bearer', e => editChannel({ authMode: e.target.value }),
+                [['bearer', 'Bearer API Key'], ['none', (globalThis.__dshTavernT?.("imageSettings.767ce132") ?? "无需鉴权")], ['basic', (globalThis.__dshTavernT?.("imageSettings.22c3698e") ?? "Basic 用户名 / 密码")]]),
+              localFields.authMode === 'basic' ? h('div', null,
+                field('username', (globalThis.__dshTavernT?.("imageSettings.a1aaf352") ?? "用户名"), (globalThis.__dshTavernT?.("imageSettings.a1aaf352") ?? "用户名")),
+                secretInput((globalThis.__dshTavernT?.("cardPassword.c839a8ff") ?? "密码"), (globalThis.__dshTavernT?.("imageSettings.dc7d0af3") ?? "渠道密码"), 'password', 'clearPassword', channel.hasPassword,
+                  (globalThis.__dshTavernT?.("imageSettings.8ac51341") ?? "已保存；留空保留原密码"), (globalThis.__dshTavernT?.("imageSettings.c757176e") ?? "输入密码"), (globalThis.__dshTavernT?.("imageSettings.ac7cc7c5") ?? "清除已保存密码"))) : null,
+              localFields.authMode !== 'none' && localFields.authMode !== 'basic' ? secretInput('API Key', (globalThis.__dshTavernT?.("imageSettings.751113a8") ?? "渠道 API Key"), 'apiKey', 'clearApiKey', channel.hasApiKey,
+                (globalThis.__dshTavernT?.("imageSettings.8a8be46f") ?? "已保存；留空保留原 Key"), (globalThis.__dshTavernT?.("imageSettings.dd347cd5") ?? "粘贴 API Key"), (globalThis.__dshTavernT?.("imageSettings.54910107") ?? "清除已保存 Key")) : null,
+            ),
+            agy ? null : h('details', { key: channel.id, className: 'dti-channel-parameters' },
               h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imageSettings.f5d508f2") ?? "出图参数")),
               protocolBackend === 'sdwebui' ? grid(120, optionField('steps', (globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数"), '20', 'number'), optionField('cfg', 'CFG', '7', 'number'), optionField('sampler', (globalThis.__dshTavernT?.("common.b63f887e") ?? "采样器"), 'Euler a')) : null,
               protocolBackend === 'anima' ? grid(150,
@@ -754,7 +765,9 @@
                   if ((channelDraftRevisions.current[channel.id] || 0) === editRevision) setChannelTestStatuses(cur => ({ ...cur, [channel.id]: result }))
                   else clearStatus(channel.id)
                 } finally { delete channelTestsInFlight.current[channel.id] }
-              } }, testSt?.checking ? (globalThis.__dshTavernT?.("imageSettings.49562bf1") ?? "测试中…") : (globalThis.__dshTavernT?.("imageSettings.b4a9a5f1") ?? "保存并测试连接")),
+              } }, testSt?.checking ? (globalThis.__dshTavernT?.("imageSettings.49562bf1") ?? "测试中…")
+                : agy ? (globalThis.__dshTavernT?.("imageSettings.agyCheck") ?? "保存并检测命令")
+                : (globalThis.__dshTavernT?.("imageSettings.b4a9a5f1") ?? "保存并测试连接")),
               h('span', { role: 'status', 'aria-live': 'polite', style: { fontSize: '12px', color: testColor } }, testText)),
           ) : h('div', { style: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '12px' } }, (globalThis.__dshTavernT?.("imageSettings.d55c1b43") ?? "此提供商还没有渠道。")),
         )
@@ -882,7 +895,7 @@
           modelOpen ? h('div', { className: 'dti-advanced-runtime' },
             modelRow(),
             h('div', { className: 'dti-setting-body' },
-              config.plannerStrategy === 'original'
+              (config.plannerStrategy || DEFAULT_DRAW_STRATEGY) === 'original'
                 ? titledSwitch((globalThis.__dshTavernT?.("imageSettings.5cda72c1") ?? "正文插图定位容错"), (globalThis.__dshTavernT?.("imageSettings.aae8307d") ?? "定位句只差一字且能唯一匹配时，使用正文中的对应句"), config.closestMountTolerance === true, v => save({ closestMountTolerance: v }))
                 : switchRow(globalThis.__dshTavernT?.("imageSettings.lookup") ?? "按需查人物和画风", config.storyImageAgentEnabled === true, v => save({ storyImageAgentEnabled: v })),
               h('div', { className: 'dti-advanced-field-grid' },
@@ -2225,6 +2238,14 @@
 
       // ---- 工作流 ----
       function renderPromptResource(block, close) {
+        if (block.kind === 'output') {
+          const selection = block.worldbookBookId || block.format + ':main'
+          const book = worldbookChoices('main', imageBooks.library).find(item => item.id === selection)
+          if (!book) return h('p', { role: 'status' }, imageBooks.library
+            ? (globalThis.__dshTavernT?.("imageSettings.missingBook") ?? "引用的世界书不可用，请重新选择")
+            : (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…"))
+          return h(LegacyWorldbookPanel, { key: selection, selection, referenceName: book.name, providers, booksState: imageBooks })
+        }
         if (block.kind === 'style') return h(InlineStyleEditor, { config, save, styleId: block.styleId })
         if (block.kind === 'entries') return h(PromptEntryLibrary, { entries: config.promptEntries || [], limit: config.promptEntryLimit,
           revision: config.promptRevision, save, compact: true, group: block.entryGroup })
@@ -2390,8 +2411,8 @@
           h(PromptEditor, { active: config.promptSystem !== 'workbench', label: globalThis.__dshTavernT?.("imageSettings.editBook") ?? "编辑世界书" },
             () => h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags',
               selection: config.worldbookBookId, save, providers, booksState: imageBooks })),
-          h(PromptEditor, { active: config.promptSystem === 'workbench', label: globalThis.__dshTavernT?.("imageSettings.workbench") ?? "模板工作台" },
-            visible => h(PromptWorkspace, { key: config.promptCatalogEpoch, config, workflows, definitions: data.definitions, save, visible,
+          h(PromptEditor, { active: true, label: globalThis.__dshTavernT?.("imageSettings.workbench") ?? "模板工作台" },
+            visible => h(PromptWorkspace, { key: config.promptCatalogEpoch, config, workflows, definitions: data.definitions, save, visible, booksState: imageBooks,
               editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource }))) : null,
         tab === 'library' ? h('section', { className: 'dti-materials-page', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.319f7a42") ?? "生图资料库") },
           h(ImageStyleLibrary, { config, save }),

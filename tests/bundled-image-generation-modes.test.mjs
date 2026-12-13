@@ -48,12 +48,78 @@ test('worldbook mode actually injects saved legacy rules; switching to workbench
       assert.match(system, /MODULAR_RULE_REAL_PATH/, plannerStrategy)
       assert.doesNotMatch(system, /LEGACY_RULE_REAL_PATH|MATCHED_SCENE_RULE|DISABLED_SCENE_RULE/, plannerStrategy)
     }
+    const linked = structuredClone(modernTemplate)
+    linked.structure.blocks[0].worldbookBookId = ''
+    linked.structure.blocks.push({ kind: 'rule', title: '镜头', text: 'EXTRA_SHOT_RULE' })
+    const combined = await runtime.request('prompt-plan', { ...input, template: linked })
+    assert.equal(combined.status, 200, combined.body.error)
+    assert.equal(combined.body.worldbook.name, '旧规则')
+    assert.match(systems.at(-1), /LEGACY_RULE_REAL_PATH/, plannerStrategy)
+    assert.match(systems.at(-1), /MATCHED_SCENE_RULE/, plannerStrategy)
+    assert.match(systems.at(-1), /EXTRA_SHOT_RULE/, plannerStrategy)
+    assert.doesNotMatch(systems.at(-1), /MODULAR_RULE_REAL_PATH/, plannerStrategy)
   }
   assert.equal(modern.body.plans[0].negative, 'extra people, watermark')
   const preview = await runtime.request('prompt-preview', { text: modern.body.plans[0].prompts, negative: modern.body.plans[0].negative, generationMode: 'text' })
   assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.match(preview.body.result.negative, /extra people, watermark/)
   const exported = await runtime.request('worldbook-export?format=structured&book=main')
   assert.match(exported.bytes.toString(), /LEGACY_RULE_REAL_PATH/)
+})
+
+test('a workbench output references live image rules in drafts and saved templates while keeping its other modules', async t => {
+  const systems = []
+  const fixture = await imagePluginFixture(t, {
+    config: { promptSystem: 'worldbook', plannerStrategy: 'original', generationMode: 'text', promptDefault: null },
+    llm: { async *stream(request) {
+      systems.push(request.system)
+      if (request.tools?.length) yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, title: '门前', scene: 'a traveler at the door' }) } }
+      else yield { type: 'text-delta', text: '<image><regex>旅人站在门前。</regex><prompts>a traveler at the door</prompts></image>' }
+    } },
+  })
+  const runtime = await fixture.start()
+  const book = await runtime.request('worldbook-library', { purpose: 'image', name: '旅途', worldbook: { entries: [
+    { comment: '光线', content: 'BOOK_LIGHT' },
+    { comment: '门口', content: 'BOOK_DOOR', keywords: ['门前'], andKeywords: ['旅人'] },
+    { comment: '室内', content: 'BOOK_ROOM', keywords: ['室内'] },
+    { comment: '渠道', content: 'BOOK_CHANNEL', backends: ['other-channel'] },
+    { comment: '停用', content: 'BOOK_DISABLED', enabled: false },
+  ] } })
+  assert.equal(book.status, 200)
+  const output = { kind: 'output', title: '生成方式', format: 'natural', text: 'SAVED_RULE', worldbookBookId: book.body.id }
+  const draft = template('travel', 'paper cut')
+  draft.independent = false
+  draft.structure.generationRules = 'OLD_RULE'
+  draft.structure.blocks.push(output, { kind: 'rule', title: '现场补充', text: 'EXTRA_RULE' })
+  const input = { text: '旅人站在门前。' }
+  const trial = await runtime.request('prompt-plan', { ...input, template: draft })
+  assert.equal(trial.status, 200, trial.body.error)
+  assert.equal(trial.body.worldbook.name, '旅途')
+  assert.deepEqual(trial.body.worldbook.included.map(e => [e.index, e.reason]), [[0, 'always'], [1, 'keyword-and-match']])
+  assert.deepEqual(trial.body.worldbook.omitted.map(e => e.reason), ['keyword-miss', 'backend-mismatch', 'disabled'])
+  assert.match(systems.at(-1), /BOOK_LIGHT/)
+  assert.match(systems.at(-1), /BOOK_DOOR/)
+  assert.match(systems.at(-1), /EXTRA_RULE/)
+  assert.doesNotMatch(systems.at(-1), /SAVED_RULE|OLD_RULE|BOOK_ROOM|BOOK_CHANNEL|BOOK_DISABLED|Apply the selected visual profile/)
+  const preview = await runtime.request('prompt-preview', { text: trial.body.plans[0].prompts, template: draft })
+  assert.match(preview.body.result.positive, /paper cut/)
+  const saved = await runtime.request('config', { config: { promptSystem: 'workbench', promptPresets: [draft], activePromptPreset: draft.id } })
+  assert.equal(saved.status, 200, saved.body.error)
+  assert.equal((await runtime.request('prompt-plan', input)).body.worldbook.id, book.body.id)
+  assert.equal((await runtime.request('prompt-plan', input)).body.cached, true)
+  assert.equal((await runtime.request('worldbook-entry', { bookId: book.body.id, index: 0, patch: { content: 'BOOK_DUSK' } })).status, 200)
+  assert.equal((await runtime.request('prompt-plan', input)).body.cached, false)
+  assert.match(systems.at(-1), /BOOK_DUSK/)
+  assert.doesNotMatch(systems.at(-1), /BOOK_LIGHT/)
+  output.worldbookBookId = 'natural:outfits'
+  assert.equal((await runtime.request('config', { config: { promptPresets: [draft] } })).status, 400)
+  assert.equal((await runtime.request('prompt-plan', { ...input, template: draft })).status, 400)
+  delete output.worldbookBookId
+  const own = await runtime.request('prompt-plan', { ...input, template: draft })
+  assert.equal(own.status, 200)
+  assert.equal(own.body.worldbook, undefined)
+  assert.match(systems.at(-1), /SAVED_RULE/)
+  assert.match(systems.at(-1), /OLD_RULE/)
+  assert.doesNotMatch(systems.at(-1), /BOOK_DUSK/)
 })
 
 test('an existing named worldbook is selected independently of the editor and reaches the illustration planner', async t => {

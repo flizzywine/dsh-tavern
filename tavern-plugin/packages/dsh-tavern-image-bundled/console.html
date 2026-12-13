@@ -293,7 +293,7 @@
       </div>
       <div class="setting">
         <div class="label"><label class="name" for="cfgPlannerStrategy">提示词生成方案</label></div>
-        <div class="control"><select id="cfgPlannerStrategy"><option value="director">导演 · 构图与互动</option></select></div>
+        <div class="control"><select id="cfgPlannerStrategy"><option value="original">原版 DSHT · 文本规划</option></select></div>
       </div>
       <div class="setting">
         <div class="label"><div class="name">一轮配几张</div><div class="why">规划会按这个数字产出；本地出图慢，建议 2-3</div></div>
@@ -573,7 +573,7 @@ const CONFIG_FIELDS = [
   ['#cfgPlannerProvider', 'plannerProvider', 'trim', ''],
   ['#cfgPlannerModel', 'plannerModel', 'trim', ''],
   ['#cfgPlannerCount', 'plannerCount', 'num', 3],
-  ['#cfgPlannerStrategy', 'plannerStrategy', 'str', 'director'],
+  ['#cfgPlannerStrategy', 'plannerStrategy', 'str', 'original'],
   ['#cfgPlannerTemp', 'plannerTemperature', 'raw', 1],
   ['#cfgPlannerExtra', 'plannerExtra', 'str', ''],
   ['#cfgImageSize', 'imageSize', 'str', '竖图'],

@@ -1,4 +1,4 @@
-export const DEFAULT_DRAW_STRATEGY = 'director'
+export const DEFAULT_DRAW_STRATEGY = 'original'
 
 export const drawStrategyOptions = Object.freeze([
   { id: 'original', label: '原版 DSHT · 文本规划' },

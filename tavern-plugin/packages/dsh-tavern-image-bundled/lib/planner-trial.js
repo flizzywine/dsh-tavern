@@ -15,7 +15,7 @@ export async function runPlannerTrial({
     provider, model, plannerEffort, cfg.plannerTemperature, plannerStrategy, system, plannerInput,
     nativeBackend, plannerMode, readsChinese, plannerConfig.traitMode, planningGenerationMode,
     scoped.characters, revision, template?.id, template?.name, plannerInputs.values, entryTrace.decisions,
-    trial.usage, trial.styleId, storyAssets?.styles, storyAssets && cfg.promptEntries,
+    trial.usage, trial.styleId, storyAssets?.styles, storyAssets && cfg.promptEntries, request.worldbook,
   ])).digest('hex')
   const cached = promptPlanCache.get(cacheKey)
   if (!trial.forceFresh && cached && Date.now() - cached.at < 300000) return { ...structuredClone(cached.result), cached: true }
@@ -32,6 +32,7 @@ export async function runPlannerTrial({
     ({ title, mount, prompts, ...(negative ? { negative } : {}), characters, size, subjects, subjectsError }))
   if (!plans.length) throw new Error(toolErrors[0] || '模型没有返回可用的规划结果')
   const output = { plans, entryMatches, sceneTerms, entryTrace, cached: false, ...(result.requests && { agentRequests: result.requests }),
+    ...(request.worldbook && { worldbook: request.worldbook }),
     assembly: { template: template?.name || '', scenario: plannerScenario.decision, usage: trial.usage, inputs: plannerInputs.values,
       modules: plannerBlocks.map(block => ({ title: block.title, kind: block.kind })),
       materials: plannerMaterials.selected.map(({ references, ...item }) => ({ ...item, referenceCount: references.length })),

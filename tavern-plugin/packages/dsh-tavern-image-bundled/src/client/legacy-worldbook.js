@@ -146,6 +146,8 @@
       const path = '/worldbook-library?purpose=' + purpose
       const [library, setLibrary] = React.useState(null)
       const [error, setError] = React.useState('')
+      const [update, setUpdate] = React.useState({ revision: 0 })
+      const publish = change => setUpdate(previous => ({ ...change, revision: previous.revision + 1 }))
       const load = React.useCallback(async () => (await jsonFetch(BASE + path)).books || [], [path])
       React.useEffect(() => {
         if (!active) return
@@ -156,7 +158,7 @@
         })
         return () => { alive = false }
       }, [active, load])
-      return { path, library, setLibrary, load, error }
+      return { path, library, setLibrary, load, error, update, publish }
     }
 
     function worldbookChoices(group, library) {
@@ -167,14 +169,14 @@
       return [...builtIn, ...(library || [])]
     }
 
-    function LegacyWorldbookPanel({ initialFormat = 'tags', purpose = 'image', selection = '', save, providers = [], booksState }) {
+    function LegacyWorldbookPanel({ initialFormat = 'tags', purpose = 'image', selection = '', referenceName = '', save, providers = [], booksState }) {
       const character = purpose === 'character'
       const group = character ? 'outfits' : 'main'
       const { library, setLibrary, path: libraryPath, load: libraryRequest } = booksState
       const title = character ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.characterLibrary") ?? "人物与服装世界书")
         : (globalThis.__dshTavernT?.("imageLegacyWorldbook.35eca28f") ?? "生图世界书")
       const formats = PROMPT_MODES_UI.filter(([key]) => key !== 'auto')
-      const [format, setFormat] = React.useState(() => character
+      const [format, setFormat] = React.useState(() => character || referenceName
         ? formats.find(([key]) => selection === key + ':' + group)?.[0] || initialFormat : initialFormat)
       const [book, setBook] = React.useState(selection.startsWith('book-') ? selection : '')
       const [catalog, setCatalog] = React.useState(null)
@@ -189,7 +191,8 @@
       const editing = books.find(item => item.key === book) || books[0]
       const custom = editing?.key?.startsWith('book-')
       const current = custom ? (detail?.key === editing.key ? detail : null) : editing
-      const loading = !library || catalog?.format !== format || Boolean(custom && !current && !note)
+      const loadBuiltIn = !referenceName || !selection.startsWith('book-')
+      const loading = !library || (loadBuiltIn && catalog?.format !== format) || Boolean(custom && !current && !note)
       const activeBook = current?.key
       const entries = current?.entries || []
       const draftPrefix = custom ? activeBook + ':' : format + ':' + activeBook + ':'
@@ -214,10 +217,18 @@
         })
       }
       async function refresh() {
-        if (custom) { setDetail(await detailRequest(activeBook)); return }
-        setCatalog(await builtInRequest())
+        const change = custom ? { book: await detailRequest(activeBook) } : await builtInRequest()
+        booksState.publish(change)
       }
+      // The library and the inline editor can be open on the same book.
       React.useEffect(() => {
+        const update = booksState.update
+        if (!activeBook || update.book?.key !== activeBook) return
+        if (custom) setDetail(update.book)
+        else if (update.format === format) setCatalog(update)
+      }, [booksState.update])
+      React.useEffect(() => {
+        if (!loadBuiltIn) return
         let alive = true
         builtInRequest().then(result => {
           if (alive) setCatalog(result)
@@ -225,7 +236,7 @@
           if (alive) { setCatalog({ format }); setNote(error.message) }
         })
         return () => { alive = false }
-      }, [group, format])
+      }, [group, format, loadBuiltIn])
       React.useEffect(() => {
         if (!custom) return
         let alive = true
@@ -270,6 +281,8 @@
       const toolsId = React.useId()
       return h('section', { 'aria-label': title, className: 'dti-worldbook' },
         h('style', null, WORLDBOOK_CSS),
+        referenceName ? h('p', { style: STRUCTURE_MUTED }, h('strong', null, referenceName), ' · ',
+          globalThis.__dshTavernT?.("imageSettings.sharedBook") ?? "保存条目会更新所有引用这本世界书的模板") :
         h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.a0d76fb9") ?? "规则组设置") },
           h('div', { className: 'dti-worldbook-fields' },
             h('div', { className: 'dti-worldbook-group' },

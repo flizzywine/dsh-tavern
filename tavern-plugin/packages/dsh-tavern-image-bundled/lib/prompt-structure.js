@@ -11,6 +11,11 @@ export function activePromptBlocks(structure, usage = 'story') {
   return (structure?.blocks || []).filter(block => block.enabled !== false && (!block.usage || block.usage === usage))
 }
 
+// An empty ID follows the output format. An absent ID keeps the template's own rules.
+export function outputWorldbookId(blocks) {
+  return blocks?.find(block => block.kind === 'output')?.worldbookBookId
+}
+
 const isPositive = block => ['positive', 'style'].includes(block.kind) && block.text
 
 export function normalizePromptStructure(value) {
@@ -35,8 +40,10 @@ export function normalizePromptStructure(value) {
     const usage = normalizePromptUsage(block.usage)
     const result = { kind: block.kind, title, text: block.kind === 'scene' ? '' : String(block.text ?? '').trim().slice(0, ['rule', 'library', 'output'].includes(block.kind) ? 4000 : 1000) }
     if (block.kind === 'extension') { result.moduleId = String(block.moduleId || 'core.custom').slice(0, 120); result.values = normalizeModuleValues(block.values) }
-    if (block.kind === 'output') result.format = FORMATS.includes(block.format) ? block.format : value.format
-    else if (usage) result.usage = usage
+    if (block.kind === 'output') {
+      result.format = FORMATS.includes(block.format) ? block.format : value.format
+      if (typeof block.worldbookBookId === 'string') result.worldbookBookId = block.worldbookBookId.trim()
+    } else if (usage) result.usage = usage
     if (Array.isArray(block.modes)) result.modes = [...new Set(block.modes.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(id)))].slice(0, 20)
     if (block.enabled === false) result.enabled = false
     if (block.kind === 'style' && typeof block.styleId === 'string' && block.styleId.trim()) {
@@ -86,8 +93,9 @@ export function normalizePromptStructure(value) {
 export function structureGuidance(structure, format = structure?.format, usage) {
   const blocks = activePromptBlocks(structure, usage)
   const sections = blocks.filter(block => block.kind === 'section')
-  const rules = [structure?.generationRules, ...blocks.flatMap(block => {
-    if (['rule', 'output'].includes(block.kind) && block.text) return [block.title + '：' + block.text]
+  const ownRules = outputWorldbookId(blocks) === undefined
+  const rules = [ownRules && structure?.generationRules, ...blocks.flatMap(block => {
+    if ((block.kind === 'rule' || (block.kind === 'output' && ownRules)) && block.text) return [block.title + '：' + block.text]
     if (block.kind !== 'library') return []
     const instructions = []
     if (block.librarySource !== 'outfits') instructions.push('画面涉及人物库已有角色时，引用对应的角色及可见外貌，不额外添加未出场角色。')

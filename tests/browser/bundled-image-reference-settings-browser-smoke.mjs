@@ -11,6 +11,7 @@ import { fillPromptInputs, selectPromptMaterials } from '../../tavern-plugin/pac
 import { STORY_AGENT_PROMPT_PRESET, STRUCTURED_PROMPT_TEMPLATE } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-presets.js'
 import { matchPromptEntries, normalizePromptEntries } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-entries.js'
 import { listTemplateModules, materializeTemplateModules } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/template-modules.js'
+import { IMAGE_PROVIDERS } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/provider-definitions.js'
 import { browserReactScript } from '../fixtures/browser-react.mjs'
 import { drawStrategyOptions, legacyDrawStrategyLabels } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
 
@@ -61,7 +62,8 @@ const state = {
       structure: { format: 'auto', blocks: [], targets: [], generationRules: '优先写当前画面的主体。' } }] },
   definitions: { revision: String(libraryRevision), characters: [{ id: 'person-a', name: '林月', match: 'Lin Yue', cards: ['cards/story.json'], traits: { face: 'keep original traits', faceBack: 'dark hair tied loosely' }, outfits: [{ id: 'outfit-a', name: '白衬衫', upper: 'white shirt', enabled: true }] }, { id: 'person-b', name: '另一张卡的角色', cards: ['cards/other.json'] }], scenes: [], props: [] },
   outfits: [{ id: 'shared-a', name: '通用外套', body: 'coat', enabled: true }],
-  worldbookFormat: 'tags', worldbookBooks: clone(worldbooks.tags), tasks: [], workflows: [{ id: 'workflow-a', label: 'Reference workflow', file: 'workflow-a.json', enabled: true, current: true, referenceCapacity: 1, summary: { nodeCount: 5 } }], imageProviders: [{ id: 'openai', label: 'OpenAI 兼容' }, { id: 'custom', label: '自定义 API' }],
+  worldbookFormat: 'tags', worldbookBooks: clone(worldbooks.tags), tasks: [], workflows: [{ id: 'workflow-a', label: 'Reference workflow', file: 'workflow-a.json', enabled: true, current: true, referenceCapacity: 1, summary: { nodeCount: 5 } }],
+  imageProviders: [{ id: 'openai', label: 'OpenAI 兼容' }, { id: 'custom', label: '自定义 API' }, IMAGE_PROVIDERS.find(item => item.id === 'dsh-agy')],
 }
 const [legacyId, legacyName] = Object.entries(legacyDrawStrategyLabels)[0]
 state.config.promptPresetLibrary.push(STORY_AGENT_PROMPT_PRESET)
@@ -190,7 +192,7 @@ try {
       }
       Object.assign(state.config, body.config)
       if (['promptPresets', 'promptDefault', 'activePromptPreset', 'promptEntries'].some(key => Object.hasOwn(body.config, key))) state.config.promptRevision = 'prompt-' + (++promptRevision)
-      state.referenceSupported = state.config.imageBackend === 'custom' ? ['openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'sdwebui'].includes(state.config.imageChannels.find(channel => channel.id === state.config.activeImageChannel)?.options?.apiProtocol || 'openai') : ['openai', 'atlascloud', 'comfyui'].includes(state.config.imageBackend)
+      state.referenceSupported = state.config.imageBackend === 'custom' ? ['openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'sdwebui'].includes(state.config.imageChannels.find(channel => channel.id === state.config.activeImageChannel)?.options?.apiProtocol || 'openai') : ['openai', 'atlascloud', 'comfyui', 'dsh-agy'].includes(state.config.imageBackend)
       state.imageProvider = state.config.imageBackend
       if (body.config.comfyMode === 'workflow') state.configurationWarning = ''
       response = { ok: true, state: publicState() }
@@ -215,7 +217,12 @@ try {
       result.entryMatches = result.entryTrace.matches
       response = { ok: true, result, comparison: body.compare ? { ...result, positive: body.text, negative: '', template: '', entryMatches: [] } : null }
     }
-    else if (path === '/prompt-plan') response = { ok: true, plans: [{ title: '窗边晨光', mount: '窗外晨光', prompts: '窗边站着一位旅人。' }] }
+    else if (path === '/prompt-plan') {
+      response = { ok: true, plans: [{ title: '窗边晨光', mount: '窗外晨光', prompts: '窗边站着一位旅人。' }] }
+      if (body.template?.structure?.blocks.some(block => block.worldbookBookId === 'book-image')) {
+        response.worldbook = { id: 'book-image', name: '测试配图书', included: [{ index: 0, comment: '配图专用规则' }], omitted: [] }
+      }
+    }
     else if (path === '/prompt-tryout') {
       assert.equal(body.token, 'fixture-preview')
       response = { ok: true, job: { id: 'tryout-image', state: 'pending' } }
@@ -904,6 +911,25 @@ try {
   assert.equal(await page.getByLabel('渠道 API Key', { exact: true }).inputValue(), '', 'saved key is never rendered back into the UI')
   await page.screenshot({ path: screenshotPath, fullPage: true })
 
+  await ensureDisclosure('管理渠道')
+  await page.getByLabel('新增渠道的服务商').selectOption({ label: 'DSH AGY / Antigravity' })
+  await Promise.all([waitForConfigPatch({ imageBackend: 'dsh-agy' }),
+    page.getByRole('button', { name: '新增渠道', exact: true }).click()])
+  await settings.getByText(/dsh-agy-image/).waitFor()
+  for (const label of ['API 根地址', '模型', '鉴权方式', '渠道 API Key']) {
+    assert.equal(await settings.getByLabel(label, { exact: true }).count(), 0)
+  }
+  await settings.getByLabel('渠道名称', { exact: true }).fill('本机 AGY')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/image-channel-test')),
+    settings.getByRole('button', { name: '保存并检测命令' }).click()])
+  const agyChannel = state.config.imageChannels.find(channel => channel.provider === 'dsh-agy')
+  assert.equal(agyChannel.name, '本机 AGY')
+  assert.equal(agyChannel.authMode, 'none')
+  assert.equal(calls.findLast(call => call.path === '/image-channel-test').body.id, agyChannel.id)
+  await settings.getByRole('status').filter({ hasText: 'mock connection' }).waitFor()
+  await openGenerationSettings()
+  assert.equal(await settings.locator('[aria-label="默认生图模式"] option[value="reference"]').isDisabled(), false)
+  await openChannelPage()
   await page.getByLabel('生图渠道', { exact: true }).selectOption('comfy')
   await page.getByRole('button', { name: '启用工作流' }).waitFor()
   assert.match(await page.getByRole('status').filter({ hasText: '旧版 ComfyUI 简易模式' }).textContent(), /原配置和数据已保留/)
@@ -1350,7 +1376,13 @@ try {
   await Promise.all([waitForConfigPatch({ promptSystem: 'worldbook', worldbookBookId: '' }), rule.selectOption('worldbook:')])
   await ensureDisclosure('编辑世界书')
   await page.getByLabel('世界书格式', { exact: true }).waitFor()
-  assert.equal(await settings.getByRole('region', { name: '生图工作台', exact: true }).count(), 0)
+  const workbenchTemplate = settings.getByLabel('正在编辑的模板', { exact: true })
+  assert.equal(await workbenchTemplate.inputValue(), 'worldbook:current')
+  await workbenchTemplate.selectOption('')
+  assert.equal(await workbenchTemplate.inputValue(), '')
+  await workbenchTemplate.selectOption('worldbook:current')
+  await settings.getByRole('button', { name: '查看模板', exact: true }).waitFor()
+  assert.equal(await settings.getByRole('button', { name: '用于正文配图', exact: true }).count(), 0)
   await page.getByLabel('世界书格式', { exact: true }).selectOption('structured')
   await page.getByText('structured条目', { exact: true }).waitFor()
   await page.waitForFunction(() => !document.querySelector('[aria-label="世界书格式"]')?.disabled)
@@ -1409,6 +1441,18 @@ try {
   await storyEditBook.selectOption('book-image')
   await storyWorldbook.getByText('配图专用规则', { exact: true }).waitFor()
   assert.equal(await rule.inputValue(), 'worldbook:book-image')
+  await ensureDisclosure('模板工作台')
+  await ensureDisclosure('试写台')
+  const beforeBookTryout = configPostCount()
+  await tryout.getByLabel('测试场景', { exact: true }).fill('窗外晨光，旅人坐在候车厅里。')
+  await tryout.getByRole('button', { name: '生成提示词', exact: true }).click()
+  const originalDraft = tryout.getByLabel('模型原稿', { exact: true })
+  await originalDraft.locator('summary').first().click()
+  assert.match(await originalDraft.textContent(), /世界书命中.*测试配图书.*配图专用规则/)
+  const bookTrial = calls.findLast(call => call.path === '/prompt-plan').body.template
+  assert.equal(bookTrial.structure.blocks.find(block => block.kind === 'output').worldbookBookId, 'book-image')
+  assert.equal(bookTrial.structure.format, state.config.promptMode)
+  assert.equal(configPostCount(), beforeBookTryout)
   await Promise.all([waitForConfigPatch({ promptSystem: 'workbench', activePromptPreset: '', randomPromptTemplates: false }),
     rule.selectOption('template:')])
   assert.equal(state.config.worldbookBookId, 'book-image')
@@ -1416,6 +1460,35 @@ try {
   await openTemplateEditor()
   await page.getByRole('button', { name: '保存工作台', exact: true }).waitFor()
   assert.deepEqual(state.config.promptPresets, templatesBeforeModeSwitch)
+  await Promise.all([waitForConfigPatch({ promptSystem: 'worldbook' }), rule.selectOption('worldbook:book-image')])
+  await settings.getByRole('button', { name: '复制并编辑', exact: true }).click()
+  await openPromptModule('生成方式')
+  const ruleSource = modules.getByLabel('规则来源', { exact: true })
+  assert.equal(await ruleSource.inputValue(), 'worldbook:book-image')
+  await ruleSource.selectOption('custom')
+  await modules.getByLabel('生成规则', { exact: true }).fill('我的备用规则')
+  await ruleSource.selectOption('worldbook:')
+  await modules.getByLabel('输出写法', { exact: true }).selectOption('natural')
+  await ruleSource.selectOption('worldbook:book-image')
+  assert.equal(await modules.getByLabel('生成规则', { exact: true }).count(), 0)
+  const copyId = await workbenchTemplate.inputValue()
+  const defaultBeforeCopy = clone(state.config.promptDefault)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')),
+    settings.getByRole('button', { name: '保存工作台', exact: true }).click()])
+  const copiedOutput = state.config.promptPresets.find(item => item.id === copyId).structure.blocks.find(block => block.kind === 'output')
+  assert.equal(copiedOutput.worldbookBookId, 'book-image')
+  assert.equal(copiedOutput.format, 'natural')
+  assert.equal(copiedOutput.text, '我的备用规则')
+  assert.deepEqual(state.config.promptDefault, defaultBeforeCopy)
+  assert.equal(await rule.inputValue(), 'worldbook:book-image')
+  await Promise.all([waitForConfigPatch({ promptSystem: 'workbench', activePromptPreset: copyId }),
+    settings.getByRole('button', { name: '用于正文配图', exact: true }).click()])
+  await rule.locator('option:checked', { hasText: '测试配图书' }).waitFor({ state: 'attached' })
+  assert.equal(await rule.inputValue(), 'template:' + copyId)
+  assert.equal(await workbenchTemplate.inputValue(), copyId)
+  await modules.getByRole('button', { name: '就地编辑引用资料', exact: true }).click()
+  await modules.getByText('配图专用规则', { exact: true }).waitFor()
+  assert.equal(await modules.getByLabel('正在编辑的世界书', { exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: '世界书', exact: true }).count(), 0)
   await page.getByRole('button', { name: '卡片世界书', exact: true }).waitFor()
   // Card workbench entries save one at a time, so switching buckets first flushes the pending write.

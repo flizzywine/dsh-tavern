@@ -36,6 +36,7 @@ export function createPromptPreview({
       if (input.template !== undefined) {
         const [template] = normalizePromptPresets(input.template ? [{ ...input.template, id: 'prompt-preview', enabled: true }] : [])
         independent = template?.independent === true
+        if (template?.structure) Object.assign(draft, { promptSystem: 'workbench', promptSelectionResolved: true })
         Object.assign(draft, { promptPresets: template ? [template] : [], activePromptPreset: template?.id ?? '', promptDefault: null })
       }
       if (input.storyTarget === true && input.template === undefined) {

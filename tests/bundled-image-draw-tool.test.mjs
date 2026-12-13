@@ -19,7 +19,7 @@ test('手动正文配图按宿主段号挂载，两位人物按视角与服装�
     { who: '小雨', action: 'smiling', outfit: 'white jacket' },
   ] }
   const runtime = await (await imagePluginFixture(t, { definitions,
-    config: { plannerCount: 1, imageBackend: 'sdwebui', generationMode: 'text', promptMode: 'tags', activeImageChannel: 'sd', imageChannels: [
+    config: { plannerStrategy: 'director', plannerCount: 1, imageBackend: 'sdwebui', generationMode: 'text', promptMode: 'tags', activeImageChannel: 'sd', imageChannels: [
       { id: 'sd', provider: 'sdwebui', baseUrl: 'http://127.0.0.1:7860', name: 'fixture' },
     ] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
@@ -302,7 +302,9 @@ test('启用查库时原版试写和正文配图仍使用原文和 XML，首张�
     } },
   })
   const runtime = await fixture.start()
-  assert.equal((await runtime.request('state')).body.config.plannerStrategy, 'director')
+  const defaults = (await runtime.request('state')).body.config
+  assert.equal(defaults.plannerStrategy, 'original')
+  assert.equal(defaults.storyImageAgentEnabled, false)
   assert.equal((await runtime.request('config', { plannerStrategy: 'original', storyImageAgentEnabled: true })).status, 200)
   assert.equal((await fixture.read('config.json')).plannerStrategy, 'original')
   const trial = await runtime.request('prompt-plan', { text, agent: true })
@@ -332,7 +334,7 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
   const attached = [], requests = [], payloads = []
   let imageLayout = { align: 'right', width: 42, wrap: 'auto' }
   const fixture = await imagePluginFixture(t, {
-    config: { plannerCount: 1, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
+    config: { plannerStrategy: 'director', plannerCount: 1, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'https://sd.example.test', options: { size: '768x768' } }] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
       getTurn: async () => ({ text, paragraphs, textVersion: 'v1', card: { id: 'demo' } }),
@@ -416,7 +418,7 @@ test('点击配图等待正文后仍重新规划，成功时替换旧锚点的�
   let turnReads = 0, plans = 0
   const changes = []
   const fixture = await imagePluginFixture(t, {
-    config: { plannerEnabled: true, plannerCount: 1, imageDisplayLayout: 'agent', imageBackend: 'sdwebui', activeImageChannel: 'sd',
+    config: { plannerStrategy: 'director', plannerEnabled: true, plannerCount: 1, imageDisplayLayout: 'agent', imageBackend: 'sdwebui', activeImageChannel: 'sd',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 5, onTurnSettled() {}, promptSection() {},
       list: async () => [...media.values()],
@@ -454,7 +456,7 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
   const text = 'A lantern glows on an empty platform.'
   const urls = []
   const fixture = await imagePluginFixture(t, {
-    config: { promptSystem: 'workbench', imageBackend: 'sdwebui', activeImageChannel: 'home', promptMode: 'tags',
+    config: { plannerStrategy: 'director', promptSystem: 'workbench', imageBackend: 'sdwebui', activeImageChannel: 'home', promptMode: 'tags',
       activePromptPreset: 'bound-story', promptPresets: [{ id: 'bound-story', name: '绑定渠道的模板', enabled: true,
         structure: { version: 1, format: 'tags', targets: [{ kind: 'channel', id: 'bound' }], blocks: [
           { id: 'home-test-output', kind: 'style', title: '画面风格', text: 'ink illustration', source: 'manual', enabled: true },
@@ -506,7 +508,7 @@ test('后台规划使用场景词条，前台不注册查询工具', async t => 
     any: ['雨夜'], all: ['车站'], exclude: ['白天'] }
   const direct = { id: 'custom-negative', title: '不要灯', group: '光线', content: 'do not add any lamps', injection: 'negative', any: ['车站'] }
   const fixture = await imagePluginFixture(t, {
-    config: { promptSystem: 'worldbook', promptEntries: [disabled, guidance, direct] },
+    config: { plannerStrategy: 'director', promptSystem: 'worldbook', promptEntries: [disabled, guidance, direct] },
     tavern: { toolModes() {} },
     tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
     llm: { async *stream(request) {
@@ -615,7 +617,7 @@ test('工作台试写区分相同标签模式下的 SD 和 NovelAI，重复试�
     { who: '路人：blue hair', action: 'holding hands', target: '路人：red hair' },
     { who: '路人：red hair', action: 'smiling' },
   ] }
-  const runtime = await (await imagePluginFixture(t, { config: { promptSystem: 'workbench', promptDefault: null, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
+  const runtime = await (await imagePluginFixture(t, { config: { plannerStrategy: 'director', promptSystem: 'workbench', promptDefault: null, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
     imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'http://127.0.0.1:7860' }, { id: 'nai', provider: 'novelai', name: 'NAI', baseUrl: 'https://example.test' }] },
     llm: { async *stream() { plannerCalls++; yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify(call) } } } },
   })).start()
@@ -706,7 +708,7 @@ test('Agent 试写按需批量查库，保留显式画风并可直接提交试�
   const requests = []
   const toolCall = (name, input) => ({ type: 'block-end', block: { id: name, type: 'tool-call', name, arguments: JSON.stringify(input) } })
   const runtime = await (await imagePluginFixture(t, {
-    config: { storyImageAgentEnabled: true, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
+    config: { plannerStrategy: 'director', storyImageAgentEnabled: true, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }],
       stylePresets: [{ id: 'ink', name: '水墨', artist: 'ink wash', negative: 'neon colors' },
         { id: 'paper', name: '纸艺', artist: 'paper cut', negative: 'metallic finish' }], activePreset: 'ink' },
@@ -762,7 +764,7 @@ test('自动配图登记在正文定稿阶段，变量结算未完成时也提�
   const submitted = []
   let registered, settled = false
   const fixture = await imagePluginFixture(t, {
-    config: { plannerEnabled: true, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
+    config: { plannerStrategy: 'director', plannerEnabled: true, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
       imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 8, capabilities: { settlementTasksOnReply: 1 }, list: async () => [], onTurnSettled() {}, promptSection() {},

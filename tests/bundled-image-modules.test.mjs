@@ -28,11 +28,11 @@ test('public library, channel, prompt and injected generation imports need neith
     const library=createImageLibrary(()=>({characters:[{id:'a',name:'A'}]}));
     const generator=createImageGenerator(()=>({imageBackend:'openai',activeImageChannel:'a',imageChannels:[{id:'a',provider:'openai'}]}),async()=>({bytes:new Uint8Array([1]),mediaType:'image/png'}));
     const result=await generator.generate({prompt:'one traveler'});
-    console.log(JSON.stringify([library.characters()[0].id,generator.models().length,IMAGE_PROVIDERS.length,resolvePromptMode({},'openai'),result.data[0]]));`
+    console.log(JSON.stringify([library.characters()[0].id,generator.models().length,IMAGE_PROVIDERS.some(item => item.id === 'dsh-agy'),resolvePromptMode({},'dsh-agy'),result.data[0]]));`
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
     cwd: fileURLToPath(packageRoot), env: { ...process.env, NODE_OPTIONS: '' }, windowsHide: true, encoding: 'utf8', timeout: 15000,
   })
-  assert.deepEqual(JSON.parse(output), ['a', 1, 11, 'natural', 1])
+  assert.deepEqual(JSON.parse(output), ['a', 1, true, 'natural', 1])
 })
 
 test('model discovery uses one snapshot, does not read credentials and isolates channel edits at generation', async () => {
