@@ -61,17 +61,32 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 		return out;
 	}
 
-	function routingMount(row) {
-		const editor = [...row.children].find(function (el) { return el.querySelector(":scope > details"); });
-		if (!editor) return null;
-		const details = editor.querySelector(":scope > details");
-		let node = editor.querySelector(":scope > .dsh-tavern-provider-routing");
+	function findProviderEditorFoldAnchor(row) {
+		if (!row) return null;
+		for (const el of row.children) {
+			const details = el.querySelector(":scope > details");
+			if (details) return { editor: el, before: details };
+			const folds = el.querySelectorAll(':scope > section[class*="_fold"]');
+			if (folds.length > 0) return { editor: el, before: folds[folds.length - 1] };
+		}
+		return null;
+	}
+
+	function mountProviderEditorExtension(row, className) {
+		const found = findProviderEditorFoldAnchor(row);
+		if (!found) return null;
+		const { editor, before } = found;
+		let node = editor.querySelector(":scope > ." + className);
 		if (!node) {
 			node = document.createElement("div");
-			node.className = "dsh-tavern-provider-routing";
-			editor.insertBefore(node, details);
+			node.className = className;
+			editor.insertBefore(node, before);
 		}
 		return { node, row };
+	}
+
+	function routingMount(row) {
+		return mountProviderEditorExtension(row, "dsh-tavern-provider-routing");
 	}
 
 	function ProviderRouting(props) {
@@ -502,5 +517,9 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 		return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), panel);
 	}
 
-	return { ProviderRouting: ProviderRouting };
+	return {
+		ProviderRouting: ProviderRouting,
+		findProviderEditorFoldAnchor: findProviderEditorFoldAnchor,
+		mountProviderEditorExtension: mountProviderEditorExtension
+	};
 }

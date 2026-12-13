@@ -3,6 +3,8 @@ import test from 'node:test'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
+import { JSDOM } from 'jsdom'
 
 import {
   applyTavernSettingsPatch,
@@ -429,4 +431,69 @@ test('settings.models.provider-card keyed 槽位仅登记单一组合组件，�
   assert.match(clientMain, /ProviderCardExtras/)
   assert.match(clientMain, /React\.createElement\(ProviderParallelism,\s*props\)/)
   assert.match(clientMain, /React\.createElement\(ProviderRouting,\s*props\)/)
+})
+
+test('ProviderParallelism 与 ProviderRouting 同时兼容 0.2.2 <details> 与 0.3.0 FoldSection 挂载', async t => {
+  const source = await readFile(new URL('../tavern-plugin/src/client/features/provider-routing.js', import.meta.url), 'utf8')
+  const dom = new JSDOM('<!doctype html><ul></ul>')
+  t.after(() => dom.window.close())
+  const { document } = dom.window
+
+  const sandbox = {
+    document,
+    URL,
+    console,
+    globalThis: {},
+  }
+  const factory = vm.runInNewContext(`${source}\n;createProviderRoutingFeature;`, sandbox)
+  const { findProviderEditorFoldAnchor, mountProviderEditorExtension } = factory({
+    React: { createElement: () => null },
+    ReactDOM: { createPortal: () => null },
+    rpc: async () => ({}),
+    HelpTip: () => null,
+  })
+
+  // 1) DSH 0.2.2: <details> as direct child of editor
+  const row022 = document.createElement('li')
+  row022.innerHTML = '<div class="editor"><div class="field"></div><details><summary>自定义设置</summary></details></div>'
+  const anchor022 = findProviderEditorFoldAnchor(row022)
+  assert.equal(anchor022?.before.tagName, 'DETAILS')
+
+  const p022 = mountProviderEditorExtension(row022, 'dsh-tavern-provider-parallelism')
+  const r022 = mountProviderEditorExtension(row022, 'dsh-tavern-provider-routing')
+  assert.ok(p022?.node && r022?.node)
+  assert.equal(mountProviderEditorExtension(row022, 'dsh-tavern-provider-routing')?.node, r022.node)
+  assert.deepEqual(
+    [...anchor022.editor.children].map(el => el.className || el.tagName.toLowerCase()),
+    ['field', 'dsh-tavern-provider-parallelism', 'dsh-tavern-provider-routing', 'details'],
+  )
+
+  // 2) DSH 0.3.0-rc.1: FoldSection (<section class="..._fold">) instead of <details>
+  const row030 = document.createElement('li')
+  row030.innerHTML = [
+    '<div class="jrmgQW_editor">',
+    '  <div class="jrmgQW_field"></div>',
+    '  <section class="jrmgQW_fold" aria-label="模型"></section>',
+    '  <section class="jrmgQW_fold" aria-label="高级设置"></section>',
+    '</div>',
+  ].join('')
+  const anchor030 = findProviderEditorFoldAnchor(row030)
+  assert.equal(anchor030?.before.getAttribute('aria-label'), '高级设置')
+
+  const p030 = mountProviderEditorExtension(row030, 'dsh-tavern-provider-parallelism')
+  const r030 = mountProviderEditorExtension(row030, 'dsh-tavern-provider-routing')
+  assert.ok(p030?.node && r030?.node)
+  assert.equal(mountProviderEditorExtension(row030, 'dsh-tavern-provider-parallelism')?.node, p030.node)
+  assert.deepEqual(
+    [...anchor030.editor.children].map(el => el.getAttribute('aria-label') || el.className),
+    ['jrmgQW_field', '模型', 'dsh-tavern-provider-parallelism', 'dsh-tavern-provider-routing', '高级设置'],
+  )
+
+  // 3) Credential-only / unknown editor without details or FoldSection does not mount
+  const rowUnknown = document.createElement('li')
+  rowUnknown.innerHTML = '<div class="jrmgQW_addBlock"><p class="jrmgQW_advancedHint"></p></div>'
+  assert.equal(findProviderEditorFoldAnchor(rowUnknown), null)
+  assert.equal(mountProviderEditorExtension(rowUnknown, 'dsh-tavern-provider-parallelism'), null)
+  assert.equal(mountProviderEditorExtension(rowUnknown, 'dsh-tavern-provider-routing'), null)
+  assert.equal(rowUnknown.querySelector('.dsh-tavern-provider-parallelism, .dsh-tavern-provider-routing'), null)
 })

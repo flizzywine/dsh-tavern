@@ -1651,35 +1651,35 @@ test('patches/dsh-better-sidebar@0.34.0-alpha.3.patch: dual-compat @deepseek-ai/
   }
 })
 
-test('DSH 0.3.0-alpha.1 compatibility config and hostLinePackages[0.3] patches widen bounds cleanly', async () => {
+test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.34.0 on rc.1+ cleanly', async () => {
   const { hostLinePackages } = await import('../bin/dsh-compatibility.mjs')
   const compat = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
   assert.equal(compat.belowDshVersion, '0.4.0')
+  const mobile03 = {
+    version: '3.4.0-alpha.1',
+    minDshVersion: '0.3.0-alpha.1',
+    patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
+  }
   const expected03 = {
     'dsh-better-sidebar': {
-      version: '0.34.0-alpha.4',
-      minDshVersion: '0.3.0-alpha.1',
-      patch: 'patches/dsh-better-sidebar@0.34.0-alpha.4.patch',
+      version: '0.34.0',
+      minDshVersion: '0.3.0-rc.1',
+      patch: 'patches/dsh-better-sidebar@0.34.0.patch',
     },
-    'dsh-web-mobile': {
-      version: '3.4.0-alpha.1',
-      minDshVersion: '0.3.0-alpha.1',
-      patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
-    },
+    'dsh-web-mobile': mobile03,
   }
   assert.deepEqual(compat.hostLinePackages['0.3'], expected03)
   assert.equal(compat.hostLinePackages['0.3.0'], undefined)
-  for (const dsh of ['0.3.0-alpha.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
+  assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), { 'dsh-web-mobile': mobile03 })
+  for (const dsh of ['0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), expected03, dsh)
   }
   assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})
   assert.deepEqual(hostLinePackages('0.2.1'), {})
 
-  const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url), 'utf8')
-  assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.34.0-alpha.4 patch must use LF')
-  assert.ok(sidebarPatch.includes('diff --git a/package.json b/package.json'))
-  assert.ok(sidebarPatch.includes('+"dsh": ">=0.2.3-alpha.4 <0.4.0"') || sidebarPatch.includes('+    "dsh": ">=0.2.3-alpha.4 <0.4.0"'))
-  assert.ok(sidebarPatch.includes('"@deepseek-ai/dsh-session": ">=0.2.3-alpha.4 <0.4.0"'))
+  const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0.patch', import.meta.url), 'utf8')
+  assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.34.0 patch must use LF')
+  assert.equal(sidebarPatch.includes('diff --git a/package.json b/package.json'), false, 'dsh-better-sidebar 0.34.0 natively targets >=0.3.0-rc.1 <0.4.0')
   assert.ok(sidebarPatch.includes('keepMounted: descriptor.keepMounted !== false'))
   assert.ok(sidebarPatch.includes('keepMounted: false'))
 
@@ -1688,7 +1688,7 @@ test('DSH 0.3.0-alpha.1 compatibility config and hostLinePackages[0.3] patches w
   assert.ok(mobilePatch.includes('diff --git a/package.json b/package.json'))
   assert.ok(mobilePatch.includes('"@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.1 <0.4.0-0"'))
   assert.ok(mobilePatch.includes('installSessionMenuDelete(ctx)'))
-  assert.ok(mobilePatch.includes('[class*="_7KE1Ra_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
+  assert.ok(mobilePatch.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
   assert.ok(mobilePatch.includes('openDrawerAnimated'))
 })
 
@@ -2140,7 +2140,7 @@ test('P1-4: fetch-termux-node.py validates Node version against DSH 0.2.2 and 0.
   assert.equal(out.trim(), 'OK')
 })
 
-test('0.3.0-rc.1: cordis.patch.yml disables default-enabled personalized recommendations and action cards', () => {
+test('0.3.0-rc.1: cordis.patch.yml disables default recommendations, action cards, session panel, chat preset, and connector rows', () => {
   const patchYml = readFileSync(new URL('../tavern-plugin/cordis.patch.yml', import.meta.url), 'utf8')
   for (const id of [
     'action-cards',
@@ -2149,6 +2149,10 @@ test('0.3.0-rc.1: cordis.patch.yml disables default-enabled personalized recomme
     'client-ui-creation-recommendations',
     'plugin-recommendations',
     'client-ui-plugin-recommendations',
+    'ui-session-panel',
+    'preset-chat',
+    'cli-account',
+    'ui-connector-account',
   ]) {
     assert.match(
       patchYml,
@@ -2156,6 +2160,28 @@ test('0.3.0-rc.1: cordis.patch.yml disables default-enabled personalized recomme
       `tavern-plugin/cordis.patch.yml must disable ${id} on DSH 0.3.0-rc.1`,
     )
   }
+})
+
+test('0.3.0-rc.1: tavern.css, theme.css, and paper.css replace stale CSS module hashes and removed class names', () => {
+  const tavernCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+  assert.match(tavernCss, /\[class\*="_headerUtilities"\]:has\(\.dsh-tavern-header-items\)\s+\[data-context-menu-trigger\]/)
+  assert.equal(tavernCss.includes('[data-context-menu-trigger][class*="_headerMenuButton"]'), false)
+  assert.match(tavernCss, /\[class\*="_menu"\]\[role="menu"\]:has\(>\s*\[class\*="_groups"\]\s*>\s*\[role="menuitemradio"\]\)/)
+  assert.equal(tavernCss.includes('_7KE1Ra_menu'), false)
+  assert.ok(tavernCss.includes('[data-slot="settings.launcher.notifications"]'))
+
+  const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  assert.ok(themeCss.includes('[data-chat-running]'))
+
+  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
+  for (const stale of ['.uV2eYG_', '_7KE1Ra_trigger', '.iWlSmW_trigger', '.P3OORG_iconButton', '.hHd-Xa_']) {
+    assert.equal(paperCss.includes(stale), false, `paper.css must not depend on stale CSS hash ${stale}`)
+  }
+  assert.ok(paperCss.includes('[data-composer-card] [class*="_add"]'))
+  assert.ok(paperCss.includes('[data-composer-card] [class*="_trigger"]'))
+  assert.ok(paperCss.includes('[data-composer-card] [class*="_primary"]'))
+  assert.ok(paperCss.includes('[data-dockkit-strip] [class*="_iconButton"]'))
+  assert.ok(paperCss.includes('[class*="_root"]:has(> [data-composer-card])'))
 })
 
 test('0.3.0-rc.1: sidebar isolates props.useSessionStatus in SessionStatusSubscriber for split dsh-client-ui-session-status', () => {
