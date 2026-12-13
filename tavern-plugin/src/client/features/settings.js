@@ -444,7 +444,12 @@
             React.useEffect(function () { void refresh(); }, []);
             async function run(work, done) {
                 setBusy(true); setError(""); setNotice("");
-                try { const result = await work(); setNotice(done(result)); await refresh(); }
+                try {
+                    const result = await work();
+                    window.dispatchEvent(new CustomEvent("dsh-tavern-user-plugins-changed"));
+                    setNotice(done(result));
+                    await refresh();
+                }
                 catch (err) { setError(String(err && err.message || err)); }
                 finally { setBusy(false); }
             }

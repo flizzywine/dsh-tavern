@@ -41,9 +41,11 @@
 				function onData(event) { if (tavernDataChangeAffects(event, ["cards"])) follow(); }
 				child.effect(function () {
 					window.addEventListener("dsh-tavern-card-plugins-changed", follow);
+					window.addEventListener("dsh-tavern-user-plugins-changed", follow);
 					window.addEventListener("dsh-tavern-data-changed", onData);
 					return function () {
 						window.removeEventListener("dsh-tavern-card-plugins-changed", follow);
+						window.removeEventListener("dsh-tavern-user-plugins-changed", follow);
 						window.removeEventListener("dsh-tavern-data-changed", onData);
 					};
 				}, "dsh-tavern: card plugin browser halves");

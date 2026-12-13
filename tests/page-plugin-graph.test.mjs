@@ -74,3 +74,12 @@ test('an unchanged graph is answered at once; a held sync or a plugin that never
   assert.equal(empty.listening(), 0)
   assert.deepEqual(await createPagePluginGraph({ modules: () => undefined, pluginsDir: dir, sync: async () => ({ plugins }) })(), { graph: null, settled: false })
 })
+
+test('user plugin settings mutations dispatch dsh-tavern-user-plugins-changed and followTavernPagePlugins listens to it', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const settingsSource = await readFile(new URL('../tavern-plugin/src/client/features/settings.js', import.meta.url), 'utf8')
+  const cardPluginsSource = await readFile(new URL('../tavern-plugin/src/client/features/card-plugins.js', import.meta.url), 'utf8')
+  assert.match(settingsSource, /new CustomEvent\("dsh-tavern-user-plugins-changed"\)/)
+  assert.match(cardPluginsSource, /addEventListener\("dsh-tavern-user-plugins-changed",\s*follow\)/)
+  assert.match(cardPluginsSource, /removeEventListener\("dsh-tavern-user-plugins-changed",\s*follow\)/)
+})

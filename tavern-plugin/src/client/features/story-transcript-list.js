@@ -1243,6 +1243,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			})
 			storyExternalHistory = external
 			function currentSession() {
+				if (typeof tavernMainSessionId === 'function') return tavernMainSessionId(ctx.sessions)
 				const snapshot = ctx.sessions && ctx.sessions.list && ctx.sessions.list.getSnapshot()
 				return snapshot && snapshot.current ? String(snapshot.current) : ''
 			}

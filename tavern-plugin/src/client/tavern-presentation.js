@@ -16,7 +16,7 @@ function installTavernPresentation(ctx) {
         subscribe: tavernFonts.subscribe
     }));
     ctx.provide("tavernView", Object.freeze({
-        getSessionId: () => ctx.sessions.list.getSnapshot().current || "",
+        getSessionId: () => typeof tavernMainSessionId === "function" ? tavernMainSessionId(ctx.sessions) : (ctx.sessions.list.getSnapshot().current || ""),
         getMode(sessionId) {
             const view = liveTavernView.getSnapshot(sessionId).view;
             return view ? (isPlayMode(view.mode) ? "play" : "card") : "";

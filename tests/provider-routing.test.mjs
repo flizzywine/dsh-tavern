@@ -429,4 +429,6 @@ test('settings.models.provider-card keyed 槽位仅登记单一组合组件，�
   assert.match(clientMain, /ProviderCardExtras/)
   assert.match(clientMain, /React\.createElement\(ProviderParallelism,\s*props\)/)
   assert.match(clientMain, /React\.createElement\(ProviderRouting,\s*props\)/)
+  assert.match(clientMain, /listConfigurableProviders\(\)\.then\([\s\S]*?\.catch\(\(\)\s*=>\s*\{\}\)/)
+  assert.match(clientMain, /scope\.effect\(\(\)\s*=>\s*scope\.remote\.\$on\("llm\/adapters-updated",\s*sync\)/)
 })

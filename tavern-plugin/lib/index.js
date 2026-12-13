@@ -2086,6 +2086,19 @@ export async function apply(ctx, config) {
     trace: requestPerformance,
     timeline: storyTimeline,
     snapshots: playCardSnapshots,
+    beforePlayerNameEdit: async sessionId => {
+      try {
+        const carry = await capturePluginMediaRebind(sessionId)
+        if (!carry) return null
+        return async () => {
+          try { await carry() }
+          catch (error) { console.warn('dsh-tavern: 修改玩家称呼后迁移插件媒体失败:', str(error?.message || error)) }
+        }
+      } catch (error) {
+        console.warn('dsh-tavern: 修改玩家称呼前读取插件媒体快照失败:', str(error?.message || error))
+        return null
+      }
+    },
     workbenchTaskForChat: chat => pluginApi.workbenchTasks.forChat(chat),
     pluginDataStore,
     presets: runtimePresets,

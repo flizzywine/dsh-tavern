@@ -362,3 +362,30 @@ test('命运之骰只安装校验通过的 Release，酒馆同步保留较新的
   assert.equal(manifest().version, '1.5.1')
   assert.equal((await installer.list())[0].state, 'disabled')
 })
+
+test('内置插件同步按相对根目录路径计算内容摘要，子目录文件移动会触发同步升级', t => {
+  const folder = 'dsh-tavern-fate-dice'
+  const source = makeSource(t, { folder, version: '1.0.0' })
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-bundled-digest-path-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+  const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+  writeFileSync(path.join(profileDir, 'package.json'), '{}')
+
+  mkdirSync(path.join(source.dir, 'lib', 'a'), { recursive: true })
+  writeFileSync(path.join(source.dir, 'lib', 'a', 'helper.js'), 'export const x = 1\n')
+  const syncBundled = () => syncBundledTavernPlugins({ sourceRoot: source.root, dshHome, dataRoot, profileDir, logger: quiet })
+    .find(item => item.packageName === folder)
+
+  const first = syncBundled()
+  assert.equal(first.action, 'installed')
+  assert.equal(syncBundled().action, 'skipped')
+
+  // Move helper.js from lib/a/helper.js to lib/b/helper.js with identical content and version.
+  rmSync(path.join(source.dir, 'lib', 'a'), { recursive: true, force: true })
+  mkdirSync(path.join(source.dir, 'lib', 'b'), { recursive: true })
+  writeFileSync(path.join(source.dir, 'lib', 'b', 'helper.js'), 'export const x = 1\n')
+  const moved = syncBundled()
+  assert.equal(moved.action, 'upgraded')
+})

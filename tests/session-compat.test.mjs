@@ -188,3 +188,16 @@ test('已移除或标记 removed 的会话不会被 tavern:recent 继续保活�
   compat.holdRecent('session-main')
   assert.equal(host.retained.length, 1, '已标记 removed 的会话不应再次被 retain')
 })
+
+test('status-panel、tavern-presentation 与 story-transcript-list 均使用 tavernMainSessionId 读取当前会话', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const files = [
+    '../tavern-plugin/src/client/status-panel.js',
+    '../tavern-plugin/src/client/tavern-presentation.js',
+    '../tavern-plugin/src/client/features/story-transcript-list.js',
+  ]
+  for (const rel of files) {
+    const source = await readFile(new URL(rel, import.meta.url), 'utf8')
+    assert.match(source, /tavernMainSessionId\(/, `${rel} 应通过 tavernMainSessionId 解析主会话`)
+  }
+})

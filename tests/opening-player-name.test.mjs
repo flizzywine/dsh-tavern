@@ -111,3 +111,53 @@ test('开场预览和新存档按本局选择、人物卡绑定、全局默认�
   const reopened = await initialization.start({ ...fixture.input, sessionId: medic.name })
   assert.deepEqual(reopened.playerPersona, medic, '存档可以继续使用已删除的设定')
 })
+
+test('局中修改玩家称呼重写开场白时，在持久化前后调用 beforePlayerNameEdit 迁移媒体绑定', async () => {
+  const { createSessionOpeningChanges } = await import('../tavern-plugin/lib/domain/session-opening.js')
+  let chat = {
+    id: 'chat-rename-1',
+    sessionId: 'rename-media-1',
+    cardPath: 'cards/one.json',
+    cardName: '测试角色',
+    mode: 'story',
+    requestMode: 'sillytavern',
+    macroState: { local: {}, global: {}, userName: '旅人' },
+    openingText: '旅人推开了酒馆的门。',
+    messages: [{
+      id: 'm0',
+      role: 'assistant',
+      greeting: true,
+      sourceText: '{{user}}推开了酒馆的门。',
+      projectionText: '旅人推开了酒馆的门。',
+      text: '旅人推开了酒馆的门。',
+    }],
+  }
+  const events = []
+  const opening = createSessionOpeningChanges({
+    chats: {
+      resolve: async () => structuredClone(chat),
+      update: async (_id, mutate) => {
+        const draft = structuredClone(chat)
+        await mutate(draft)
+        chat = draft
+        return structuredClone(chat)
+      },
+    },
+    cards: { extensions: async () => ({}) },
+    snapshots: {},
+    native: { wait: async () => null, assertReplacementAllowed() {}, flush: async () => {} },
+    scriptContinuity: { transition: ({ state }) => ({ state }) },
+    serialize: (_id, work) => work(),
+    beforePlayerNameEdit: async sessionId => {
+      events.push(['capture', sessionId, chat.messages[0].text])
+      return async () => {
+        events.push(['apply', sessionId, chat.messages[0].text])
+      }
+    },
+  })
+  await opening.setPlayerName('rename-media-1', '白鸦')
+  assert.deepEqual(events, [
+    ['capture', 'rename-media-1', '旅人推开了酒馆的门。'],
+    ['apply', 'rename-media-1', '白鸦推开了酒馆的门。'],
+  ])
+})

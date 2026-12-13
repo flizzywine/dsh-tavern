@@ -30,3 +30,47 @@ test('unused plans have their own limit message and generation rechecks capacity
   const result = await f.service.generate({planId:plan.planId, consentToken:plan.consentToken})
   assert.equal(result.jobs.length, 3)
 })
+
+test('dispose immediately rejects new queued calls and drains in-flight tasks', async t => {
+  const packId = randomUUID(), clock = 1_800_000_000_000
+  const files = new Map()
+  let releaseGenerate
+  let generateStarted = false
+  const store = {
+    readJson: async key => structuredClone(files.get(key)),
+    updateJson: async (key, update) => files.set(key, structuredClone(await update(files.get(key)))),
+    remove: async () => {},
+    readBytes: async () => null,
+    writeBytes: async () => {},
+  }
+  const provider = {
+    label: 'test',
+    status: async () => ({ ready: true, model: 'test', maxReferences: 4 }),
+    generate: async (_prompt, _opts, signal) => {
+      generateStarted = true
+      await new Promise((resolve, reject) => {
+        releaseGenerate = resolve
+        signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      })
+      throw Object.assign(new Error('stopped'), { requestMayHaveSucceeded: false })
+    },
+  }
+  const service = createAssetGeneration({
+    store,
+    now: () => clock,
+    imageProvider: () => provider,
+    getLibrary: () => ({ getPackSnapshot: async () => ({ revision: 1, manifest: { assets: [] } }) }),
+  })
+  const plan = await service.prepare({ target: { packId, kind: 'background' }, expectedRevision: 1, userPrompt: 'forest' })
+  await service.generate({ planId: plan.planId, consentToken: plan.consentToken })
+  for (let i = 0; i < 20 && !generateStarted; i++) await new Promise(r => setTimeout(r, 5))
+  assert.equal(generateStarted, true)
+
+  const disposing = service.dispose()
+  await assert.rejects(
+    service.prepare({ target: { packId, kind: 'background' }, expectedRevision: 1, userPrompt: 'lake' }),
+    { code: 'ASSET_UNAVAILABLE' },
+  )
+  releaseGenerate?.()
+  await disposing
+})

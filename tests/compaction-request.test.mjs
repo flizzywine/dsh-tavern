@@ -432,3 +432,30 @@ test('合并旧前情卷、导演连接探针与命运之骰后台请求均携�
   assert.equal(fateCalls[0].sessionId, 'dsh-fate-dice-profiler:game-42')
   assert.equal(fateCalls[1].sessionId, 'dsh-fate-dice-multi-check:game-42')
 })
+
+test('boundedCompaction prefers ctx.get("tokenMeter") without reading ctx.tokenMeter directly', async () => {
+  const { boundedCompaction } = await import('../tavern-plugin/lib/domain/bounded-compaction.js')
+  let estimated = 0
+  const meter = { estimateMessage: () => { estimated++; return 10 } }
+  const strictCtx = {
+    get: name => (name === 'tokenMeter' ? meter : undefined),
+    get tokenMeter() { throw new Error('cannot get property "tokenMeter" without inject') },
+    llm: { resolveModelInfo: async () => ({ context: { contextWindow: 4096 }, defaultMaxTokens: 256 }) },
+  }
+  const request = {
+    provider: 'test',
+    model: 'test-model',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '历史' }] },
+      { role: 'user', content: [{ type: 'text', text: '请总结' }] },
+    ],
+  }
+  const chunks = []
+  for await (const chunk of boundedCompaction(strictCtx, request, async function* () {
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: '摘要' } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })) chunks.push(chunk)
+  assert.ok(estimated > 0)
+  assert.equal(chunks.at(-1).type, 'finish')
+})

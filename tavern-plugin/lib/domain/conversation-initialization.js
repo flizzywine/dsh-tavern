@@ -35,7 +35,7 @@ export function createConversationInitialization(options) {
     return operation.finally(function () { if (pending.get(key) === operation) pending.delete(key) })
   }
 
-  const opening = createSessionOpeningChanges({ chats, cards, snapshots, native, scriptContinuity, serialize })
+  const opening = createSessionOpeningChanges({ chats, cards, snapshots, native, scriptContinuity, serialize, beforePlayerNameEdit: options.beforePlayerNameEdit })
 
   function newChat(card, mode) {
     const chatMode = mode === 'card' ? 'card' : (mode === 'script' ? 'script' : 'story')

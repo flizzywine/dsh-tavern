@@ -11,9 +11,10 @@ export async function* boundedCompaction(ctx, request, stream, { quoted = false 
   const info = await ctx.llm.resolveModelInfo?.(request.provider, request.model, request.signal)
   const capacity = info?.context?.contextWindow
   const reserve = request.maxTokens ?? info?.defaultMaxTokens ?? 8192
+  const tokenMeter = typeof ctx?.get === 'function' ? ctx.get('tokenMeter') : ctx?.tokenMeter
   const estimate = messages => Math.max(
     Math.ceil(JSON.stringify({ messages, tools: request.tools, system: request.system }).length / 4),
-    messages.reduce((sum, message) => sum + (ctx.tokenMeter?.estimateMessage(message) || 0), 0)
+    messages.reduce((sum, message) => sum + (tokenMeter?.estimateMessage(message) || 0), 0)
       + Math.ceil(JSON.stringify(request.tools || []).length / 4)
   )
   // Leave room for tokenizer/provider framing differences. This is an estimate,

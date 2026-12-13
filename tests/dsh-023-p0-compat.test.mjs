@@ -600,6 +600,49 @@ test('0.3.0-rc.1: preset replacement and retirement preserve other indexed instr
   assert.equal(projectCurrentPresetFront(legacy), legacy)
 })
 
+test('0.3.0-rc.1: generalized indexed system projection retires and deduplicates all mutable Tavern sections while preserving non-indexed system messages', () => {
+  const system = (texts, sections, extra = {}) => ({ role: 'system', content: texts.map(text => ({ type: 'text', text })), source: { kind: 'system-prompt', sections, ...extra } })
+  const plainSystem = { role: 'system', content: [{ type: 'text', text: 'plain historical system' }], source: { kind: 'plugin:dsh-tavern' } }
+  const first = system(
+    ['append-1', 'wb-1', 'plugin-1', 'host-core'],
+    [
+      { name: 'tavern:system-append', state: 'active', contentIndex: 0 },
+      { name: 'tavern:constant-worldbook', state: 'active', contentIndex: 1 },
+      { name: 'tavern-plugin:demo', state: 'active', contentIndex: 2 },
+      { name: 'dsh:core', state: 'active', contentIndex: 3 },
+    ],
+  )
+  const second = system(
+    ['append-2', 'plugin retired', 'session-1'],
+    [
+      { name: 'tavern:system-append', state: 'active', contentIndex: 0 },
+      { name: 'tavern-plugin:demo', state: 'retired', noticeIndex: [1] },
+      { name: 'tavern:session-context', state: 'active', contentIndex: 2 },
+    ],
+  )
+  const reset = system(
+    ['wb-2'],
+    [{ name: 'tavern:constant-worldbook', state: 'active', contentIndex: 0 }],
+    { reset: true },
+  )
+  const user = { role: 'user', content: [{ type: 'text', text: 'hello' }] }
+  // Without reset: append-1 and plugin-1 are dropped from first; plugin retired notice dropped from second; wb-1, host-core, append-2, session-1, plainSystem remain.
+  const withoutReset = projectCurrentPresetFront([plainSystem, first, user, second])
+  assert.equal(withoutReset[0], plainSystem)
+  assert.deepEqual(withoutReset[1].source.sections.map(s => s.name), ['tavern:constant-worldbook', 'dsh:core'])
+  assert.deepEqual(withoutReset[1].content.map(c => c.text), ['wb-1', 'host-core'])
+  assert.equal(withoutReset[2], user)
+  assert.deepEqual(withoutReset[3].source.sections.map(s => s.name), ['tavern:system-append', 'tavern:session-context'])
+  assert.deepEqual(withoutReset[3].content.map(c => c.text), ['append-2', 'session-1'])
+  // With reset: all earlier mutable Tavern sections are superseded, while host-core and plainSystem stay intact.
+  const withReset = projectCurrentPresetFront([plainSystem, first, user, second, reset])
+  assert.equal(withReset[0], plainSystem)
+  assert.deepEqual(withReset[1].source.sections.map(s => s.name), ['dsh:core'])
+  assert.deepEqual(withReset[1].content.map(c => c.text), ['host-core'])
+  assert.equal(withReset[2], user)
+  assert.equal(withReset[3], reset)
+})
+
 test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates front sections, assigns stable order, defers worldbook via session.append, and withdraws removed sections', async () => {
   const strategy = createNativePlayOrchestrationStrategy({
     modeFor: async () => 'story',

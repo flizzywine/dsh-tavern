@@ -176,7 +176,7 @@ export function projectSessionOpening(session, chat, decision) {
   return { ...decision, messages }
 }
 
-export function createSessionOpeningChanges({ chats, cards, snapshots, native, scriptContinuity, serialize }) {
+export function createSessionOpeningChanges({ chats, cards, snapshots, native, scriptContinuity, serialize, beforePlayerNameEdit }) {
   const playerNameBusy = '请等当前生成结束后再修改玩家称呼'
   // Chat is the durable selection. Reopen and first submission can finish an
   // interrupted write to the DSH history using this same operation.
@@ -287,6 +287,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
       ? await snapshots.rebuildPrefix({ ...chat, playerPersona, macroState: { local: {}, global: {}, ...chat.macroState, userName: name } })
       : null
     const target = (changed || prefixPatch || persona !== undefined) && chat.nativeOpeningAppended ? await native.wait(sessionId) : null
+    const carry = changed && typeof beforePlayerNameEdit === 'function' ? await beforePlayerNameEdit(sessionId) : null
     const saved = await persist(chat, target, 'player-name.set', current => {
       if (target?.agent?.phase?.kind === 'running' || current.regenInProgress) throw new Error(playerNameBusy)
       if ((nameChanged || personaChanged) && (Number(current.cardContextRevision) || 0) !== (Number(chat.cardContextRevision) || 0)) {
@@ -326,6 +327,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
       }
       return replacedGreeting
     })
+    if (carry) await carry()
     if (prefixPatch && target?.session && typeof native.ensurePrefix === 'function') {
       await native.ensurePrefix(target.session, saved.cardContextSnapshot, Number(saved.cardContextRevision) || 0)
       await native.flush(target.session)

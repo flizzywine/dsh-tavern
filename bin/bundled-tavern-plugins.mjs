@@ -129,12 +129,12 @@ function treeStatFingerprint(root, directory = root, ignore = null, list = []) {
 const TARGET_META_FILES = new Set([SOURCE_FILE, DISABLED_FILE, GUARD_FILE, STATUS_FILE, RESTART_FILE])
 
 /** 内容摘要：酒馆更新时插件代码会变、版本号未必变，靠摘要决定要不要替换已装的副本。 */
-function treeDigest(directory, list = []) {
+function treeDigest(root, directory = root, list = []) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (SKIP_NAMES.has(entry.name)) continue
     const full = path.join(directory, entry.name)
-    const relative = path.relative(directory, full).split(path.sep).join('/')
-    if (entry.isDirectory()) { treeDigest(full, list); continue }
+    const relative = path.relative(root, full).split(path.sep).join('/')
+    if (entry.isDirectory()) { treeDigest(root, full, list); continue }
     if (!entry.isFile()) continue
     list.push(relative + '\u0000' + createHash('sha256').update(readFileSync(full)).digest('hex'))
   }

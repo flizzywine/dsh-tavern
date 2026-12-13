@@ -668,9 +668,17 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       return publicJob(job)
     }),
     async dispose() {
+      disposed = true
       clearInterval(timer)
       for (const controller of controllers.values()) controller.abort()
-      await Promise.allSettled([...tasks]); await queue; disposed = true; plans.clear(); pendingBytes.clear()
+      while (true) {
+        const pendingTasks = [...tasks]
+        const currentQueue = queue
+        if (pendingTasks.length) await Promise.allSettled(pendingTasks)
+        await currentQueue
+        if (tasks.size === 0 && queue === currentQueue) break
+      }
+      plans.clear(); pendingBytes.clear()
     }
   }
   const timer = setInterval(() => { serial(() => {}).catch(() => {}) }, 60_000)

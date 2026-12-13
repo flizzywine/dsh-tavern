@@ -1513,10 +1513,10 @@ function clipReplayCore() {
 								name: "settings.models.provider-card", id: "dsh-tavern-provider-card-extras", key: settingsNs
 							}, ProviderCardExtras)), "dsh-tavern: provider card extras for " + settingsNs);
 						}
-					});
+					}).catch(() => {});
 				}
 				sync();
-				scope.remote.$on("llm/adapters-updated", sync);
+				scope.effect(() => scope.remote.$on("llm/adapters-updated", sync), "dsh-tavern: provider card extras refresh");
 			});
 			ctx.effect(() => displayPreferences.start(), "dsh-tavern: global display preferences");
 			ctx.effect(() => tavernInteractionDiagnostics.start(), "dsh-tavern: interaction diagnostics");

@@ -6,7 +6,10 @@ const TAVERN_STATUS_TAB_ICON_PATHS = Object.freeze([["settleStatus"]]);
 
 function StatusTabIcon(props) {
     const h = React.createElement;
-    const sessionId = React.useSyncExternalStore(function (fn) { return props.sessions.list.subscribe(fn); }, function () { return props.sessions.list.getSnapshot().current || ""; });
+    const sessionId = React.useSyncExternalStore(
+        function (fn) { return props.sessions.list.subscribe(fn); },
+        function () { return typeof tavernMainSessionId === "function" ? tavernMainSessionId(props.sessions) : (props.sessions.list.getSnapshot().current || ""); }
+    );
     const state = useLiveTavernView(sessionId, undefined, TAVERN_STATUS_TAB_ICON_PATHS);
     const settle = state && state.view && state.view.settleStatus;
     const label = settle === "running" ? (globalThis.__dshTavernT?.("statusPanel.5cbb6857") ?? "正在更新状态") : settle === "error" ? (globalThis.__dshTavernT?.("statusPanel.a61718af") ?? "状态更新失败，请打开酒馆状态重试") : (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态");
