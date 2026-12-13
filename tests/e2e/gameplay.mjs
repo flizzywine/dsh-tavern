@@ -213,7 +213,7 @@ try {
       'dsh-tavern-plugin': process.env.TAVERN_E2E_PLUGIN_SOURCE || join(applicationSource, 'tavern-plugin'),
       'dsh-tavern-stage': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-stage'),
       'dsh-tavern-remote': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-remote'),
-      'dsh-web-mobile': join(source, 'node_modules/dsh-web-mobile')
+      'dsh-web-mobile': process.env.TAVERN_E2E_MOBILE || join(source, 'node_modules/dsh-web-mobile')
     })) if (!(stageIsolation === 'absent' && name === 'dsh-tavern-stage')) await symlink(target, join(profile, 'node_modules', name), directoryLink)
     const sidebar = process.env.TAVERN_E2E_SIDEBAR || join(source, 'node_modules/dsh-better-sidebar')
     const sidebarVersion = JSON.parse(await readFile(join(sidebar, 'package.json'), 'utf8')).version
@@ -363,7 +363,7 @@ try {
       return {bootMs,openStarted,openSessionStarted}
     }
     browser = await chromium.launch({ headless: true, ...(stagePluginScenario ? {args:['--use-angle=swiftshader', '--enable-unsafe-swiftshader']} : {}) })
-    context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: process.env.TAVERN_E2E_LOCALE || 'en-US', ...(recoveryScenario ? { hasTouch: true } : {}) })
+    context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: process.env.TAVERN_E2E_LOCALE || (startupSmokeScenario ? 'en-US' : 'zh-CN'), ...(recoveryScenario ? { hasTouch: true } : {}) })
     context.setDefaultTimeout(timeout)
     if (!process.argv.includes('--settlement-performance')) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
     if(stageAudioLifecycle)await context.addInitScript(installStageAudioProbe)
@@ -403,11 +403,12 @@ try {
       if (message.type() === 'error' && /slot entry crashed|Minified React error|activation failed|ReferenceError:/.test(message.text())) errors.push(message.text())
     })
     await page.goto(url, { waitUntil: 'domcontentloaded' })
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByRole('button', { name: /^(Continue|继续)$/ }).click()
   })
   if (startupSmokeScenario) {
     await step('在真实 DSH 中打开发布包的酒馆界面', async () => {
       assert.notEqual(applicationSource, source, '启动验收必须使用解压后的发布包')
+      assert.doesNotMatch(log, /skipping profile bundle "(?:dsh-web-mobile|dsh-better-sidebar)"/, '发布包应加载配套的移动端和侧栏插件')
       const rpc = async method => {
         const response = await page.request.post(new URL('/api/dsh-tavern/' + method, page.url()).href, { data: {} })
         assert.ok(response.ok(), `${method} 返回 HTTP ${response.status()}`)
@@ -444,7 +445,8 @@ try {
       const sourceTitle = await activeTitle.innerText()
       const firstTail = chat.locator('[data-dsh-tavern-workbench-actions]').first()
       await firstTail.getByRole('button', { name: /^(Copy|复制)$/ }).waitFor()
-      await firstTail.getByRole('button', { name: 'Good response' }).waitFor()
+      // RC.1's local test provider has no native feedback controls.
+      await firstTail.locator('.dsh-tavern-message-fork').waitFor()
       assert.equal(await firstTail.getByRole('button', { name: /Branch into a new conversation|在新对话中分支/ }).count(), 1)
       await branch.first().click()
       await page.waitForFunction(id => {
@@ -1297,10 +1299,21 @@ try {
   } else if (!process.argv.includes('--card-memory') && !process.argv.includes('--message-rendering-only') && !process.argv.includes('--sidebar-only') && !process.argv.includes('--card-update') && !process.argv.includes('--card-variables')) {
     await step('生成候选项并选择行动，再玩一轮', async () => {
       await page.getByRole('button', { name: '生成候选项', exact: true }).click()
-      await page.getByText('5 个', { exact: true }).waitFor()
-      assert.deepEqual(inspectSaved(await savedChat()), report.afterReload, '生成候选不能修改正文或金币')
       const candidates = page.locator('.dsh-tavern-candidate-question')
-      if (await candidates.getByTitle('展开行动列表', { exact: true }).isVisible()) await candidates.getByTitle('展开行动列表', { exact: true }).click()
+      await page.getByRole('button', { name: '重新生成候选项', exact: true }).waitFor()
+      const heading = candidates.locator('.dsh-tavern-question-head')
+      const choices = candidates.locator('.dsh-tavern-question-option')
+      // The final session projection can collapse the provisional candidate list.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (await heading.getAttribute('aria-expanded') === 'false') await heading.click()
+        await choices.first().or(candidates.locator('[aria-expanded="false"]')).first().waitFor()
+        const count = await choices.count()
+        if (count || attempt === 2) {
+          assert.equal(count, 5)
+          break
+        }
+      }
+      assert.deepEqual(inspectSaved(await savedChat()), report.afterReload, '生成候选不能修改正文或金币')
       // Picking a candidate appends it to the input directly.
       await page.getByRole('button', { name: /再次领取奖励/ }).click()
       const composer = page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ })
@@ -1317,7 +1330,8 @@ try {
       await page.getByRole('button', { name: '生成并替换正文', exact: true }).click()
       await page.getByText('雨夜里，你重新领取了奖励。', { exact: true }).filter({ visible: true }).first().waitFor()
       await page.frameLocator('.dsh-tavern-status-runtime iframe:not([aria-hidden="true"])').locator('#e2e-gold').filter({ hasText: /^金币：30$/ }).waitFor()
-      assert.equal(await page.getByText('雨夜里，你重新领取了奖励。', { exact: true }).filter({ visible: true }).count(), 1)
+      // The sidebar also previews the latest reply; count only the conversation body.
+      assert.equal(await page.locator('[data-conversation-content]').getByText('雨夜里，你重新领取了奖励。', { exact: true }).filter({ visible: true }).count(), 1)
       await inspectRound('regenerated', 30, '雨夜里，你重新领取了奖励。')
       assert.equal(await page.getByText('你再次领取了奖励，金币累计二十枚。', { exact: true }).filter({ visible: true }).count(), 0)
     })
@@ -1504,8 +1518,13 @@ try {
     report.storyAlignment = result.alignment ?? result
     assert.ok(result.ok !== false, '核对接口失败：' + JSON.stringify(result))
     assert.ok(!result.alignment || result.alignment.aligned, '存档与模型上下文不一致：' + JSON.stringify(result.alignment))
-    // Rounds played in this run record where they entered the native session.
-    if (result.alignment) assert.ok(result.alignment.anchors.checked > 0 || !chat.messages.some(row => row.role === 'assistant' && !row.greeting), '新回合应记录原生锚点')
+    // Chat-backed play does not traverse the native surface. Check the durable
+    // rounds themselves rather than the number of surface lookups performed.
+    if (result.alignment) {
+      assert.deepEqual(result.alignment.anchors.lost, [])
+      const replies = chat.messages.filter(row => row.role === 'assistant' && !row.greeting)
+      assert.ok(replies.every(row => Number.isSafeInteger(row.turn)), '存档正文应记录回合号')
+    }
   })
   assert.deepEqual(errors, [], '整个验收不得出现未捕获浏览器异常')
   assert.doesNotMatch(log, /服务端模板进程异常|Unsupported or expired template RPC/, '验收期间模板子进程不得异常退出')

@@ -13,7 +13,7 @@ const unix = await readFile(new URL('../install.sh', import.meta.url), 'utf8')
 test('宿主按支持范围放行，范围外拦截；CLI 独立运行时仍精确匹配', () => {
   for (const host of ['desktop', 'android']) {
     for (const version of [minDshVersion, adaptedDshVersion, '0.2.1-rc.3', '0.2.2']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.9.0'), version)
-    for (const version of ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.22.3'), version)
+    for (const version of ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.22.3'), version)
     for (const version of ['0.1.5-rc.2', '0.4.0-rc.1', '0.4.0', '99.0.0']) {
       assert.throws(() => assertCompatibleDshVersion(version, host), error => {
         assert.match(error.message, version.startsWith('0.1.') ? /已停止安装，现有酒馆、存档和宿主都没有改动[^]*要用这个版本[^]*改装稳定版/ : /不在支持范围内；已停止安装/)
@@ -147,7 +147,7 @@ test('所有酒馆宿主统一要求 Node 24.9 或更新版本', () => {
       assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, host, node))
     }
   }
-  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3', '0.3.0-alpha.1', '0.3.0']) {
+  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0']) {
     assert.equal(minimumNodeVersion(dsh), '24.22.3')
     for (const node of ['22.22.2', '24.9.0', '24.21.0', '24.22.2', '25.0.0', '25.9.0', '26.0.0', '26.13.0']) {
       assert.throws(
@@ -197,7 +197,7 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
     }, dsh)
   }
   assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})
-  for (const dsh of ['0.3.0-alpha.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
+  for (const dsh of ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), {
       'dsh-better-sidebar': {
         version: '0.34.0-alpha.4',
@@ -319,7 +319,7 @@ test('酒馆及子包清单兼容 DSH 0.3.0-alpha.1 且上限拦截 0.4.0', asyn
     const manifest = JSON.parse(await readFile(new URL(`../${relPath}`, import.meta.url), 'utf8'))
     const dshPeers = Object.entries(manifest.peerDependencies || {}).filter(([name]) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
     for (const [name, range] of dshPeers) {
-      for (const okVer of ['0.3.0-alpha.1', '0.3.1']) {
+      for (const okVer of ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.1']) {
         assert.equal(satisfiesDshRange(okVer, range), true, `${relPath} ${name}@${range} must allow ${okVer}`)
       }
       if (range !== '*') {
@@ -332,6 +332,7 @@ test('酒馆及子包清单兼容 DSH 0.3.0-alpha.1 且上限拦截 0.4.0', asyn
     if (manifest.dsh?.compatibility?.dsh) {
       const range = manifest.dsh.compatibility.dsh
       assert.equal(satisfiesDshRange('0.3.0-alpha.1', range), true, `${relPath} dsh.compatibility.dsh must allow 0.3.0-alpha.1`)
+      assert.equal(satisfiesDshRange('0.3.0-rc.1', range), true, `${relPath} dsh.compatibility.dsh must allow 0.3.0-rc.1`)
       assert.equal(satisfiesDshRange('0.3.1', range), true, `${relPath} dsh.compatibility.dsh must allow 0.3.1`)
       assert.equal(satisfiesDshRange('0.4.0', range), false, `${relPath} dsh.compatibility.dsh must reject 0.4.0`)
     }

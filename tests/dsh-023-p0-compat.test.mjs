@@ -85,7 +85,7 @@ const { apply: applyProfileBridge } = await import('../tavern-plugin/packages/ds
 const { installSettingsMigration } = await import('../tavern-plugin/lib/settings-migration.js')
 const { markTavernSectionsLiteral } = await import('../tavern-plugin/lib/domain/literal-sections.js')
 const { patchTrajectoryPromptOrder } = await import('../tavern-plugin/lib/domain/chat-answer-boot-patch.js')
-const { createNativePlayOrchestrationStrategy } = await import('../tavern-plugin/lib/domain/foreground-orchestration-strategies.js')
+const { createNativePlayOrchestrationStrategy, projectCurrentPresetFront } = await import('../tavern-plugin/lib/domain/foreground-orchestration-strategies.js')
 const { registerTurnLifecycleHooks } = await import('../tavern-plugin/lib/hooks/turn-lifecycle.js')
 const { VIRTUAL_WORLDBOOK_SECTION } = await import('../tavern-plugin/lib/domain/worldbook-virtual-surface.js')
 
@@ -581,6 +581,23 @@ test('settings-migration.js: works on Cordis 4.1.0 where ctx.root throws without
   }
   assert.deepEqual(await runMigration(true), { settled: true, awaited: 1 })
   assert.deepEqual(await runMigration(false), { settled: true, awaited: 1 })
+})
+
+test('0.3.0-rc.1: preset replacement and retirement preserve other indexed instructions and stored history', () => {
+  const name = 'tavern:runtime-preset-front'
+  const system = (texts, sections) => ({ role: 'system', content: texts.map(text => ({ type: 'text', text })), source: { kind: 'system-prompt', sections } })
+  const initial = system(['A', 'notice', 'card'], [{ name, state: 'active', contentIndex: 0 }, { name: 'card', noticeIndex: [1], contentIndex: 2 }])
+  const replaced = system(['B'], [{ name, state: 'active', contentIndex: 0 }])
+  const retired = system(['no longer applies'], [{ name, state: 'retired', noticeIndex: [0] }])
+  const card = system(['notice', 'card'], [{ name: 'card', noticeIndex: [0], contentIndex: 1 }])
+  const input = { role: 'user', content: [{ type: 'text', text: 'A' }] }
+  const history = [initial, input, replaced, retired]
+  const original = structuredClone(history)
+  assert.deepEqual(projectCurrentPresetFront(history.slice(0, 3)), [card, input, replaced])
+  assert.deepEqual(projectCurrentPresetFront(history), [card, input])
+  assert.deepEqual(history, original)
+  const legacy = [system(['legacy'], [{ name, text: 'legacy' }]), input]
+  assert.equal(projectCurrentPresetFront(legacy), legacy)
 })
 
 test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates front sections, assigns stable order, defers worldbook via session.append, and withdraws removed sections', async () => {

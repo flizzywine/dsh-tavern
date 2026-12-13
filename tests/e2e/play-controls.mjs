@@ -6,7 +6,7 @@ import { join } from 'node:path'
 export async function playControls({ page, step, savedChat, inspectRound, output, report }) {
   const edited = '手工编辑：你把奖励放进了背包。'
   async function restoredBody() {
-    const bodies = page.getByText(edited, { exact: true }).filter({ visible: true })
+    const bodies = page.locator('[data-conversation-content]').getByText(edited, { exact: true }).filter({ visible: true })
     await bodies.first().waitFor()
     // Native history and Tavern projections reconcile asynchronously. Require
     // exactly one visible copy after that transition, including after reload.
@@ -53,9 +53,8 @@ export async function playControls({ page, step, savedChat, inspectRound, output
   })
   await step('重新结算变量：修正金币，保持编辑过的正文', async () => {
     const before = await savedChat()
-    const receipt = page.locator('.dsh-tavern-mvu-receipt[data-status="updated"]').filter({ visible: true }).last()
-    await receipt.locator('summary').click()
-    await receipt.getByRole('button', { name: '重新结算变量', exact: true }).click()
+    await page.locator('.fork-receipt-icon[data-receipt="updated"]').filter({ visible: true }).last().click()
+    await page.getByRole('button', { name: '重新结算变量', exact: true }).click()
     await page.getByPlaceholder('例如：这轮还没有交付物品，不要扣除库存。').fill('E2E 修正金币为四十')
     await page.getByRole('button', { name: '重新结算', exact: true }).click()
     await gold(40)

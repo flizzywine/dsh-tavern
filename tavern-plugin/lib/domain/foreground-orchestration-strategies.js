@@ -92,13 +92,13 @@ function committedIndexedWorldbookState(session) {
   return { indexed, needsRebuild, hasCommitted: text !== undefined, text: text ?? '' }
 }
 
-function dropIndexedWorldbookSection(message) {
+function dropIndexedSection(message, name) {
   const source = message?.source
   const sections = Array.isArray(source?.sections) ? source.sections : []
   const rawContent = Array.isArray(message?.content) ? message.content : []
   const dropped = new Set()
   for (const entry of sections) {
-    if (entry?.name !== VIRTUAL_WORLDBOOK_SECTION) continue
+    if (entry?.name !== name) continue
     if (Number.isInteger(entry.contentIndex)) dropped.add(entry.contentIndex)
     if (Array.isArray(entry.noticeIndex)) {
       for (const idx of entry.noticeIndex) {
@@ -114,7 +114,7 @@ function dropIndexedWorldbookSection(message) {
     content.push(rawContent[idx])
   }
   const nextSections = sections
-    .filter(entry => entry?.name !== VIRTUAL_WORLDBOOK_SECTION)
+    .filter(entry => entry?.name !== name)
     .map(entry => {
       const next = { ...entry }
       if (Number.isInteger(next.contentIndex)) {
@@ -131,6 +131,26 @@ function dropIndexedWorldbookSection(message) {
     })
   if (nextSections.length === 0) return null
   return { ...message, content, source: { ...source, sections: nextSections } }
+}
+
+// DSH 0.3 records an incremental instruction and a later retirement notice.
+// Tavern replays all system messages before the story, so omit superseded
+// preset text from the provider request, without rewriting session history.
+export function projectCurrentPresetFront(messages) {
+  const name = 'tavern:runtime-preset-front'
+  let seen = false
+  let projected
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message?.role !== 'system' || !isIndexedPromptSource(message.source)) continue
+    const entry = message.source.sections.find(section => section?.name === name)
+    if (entry && (seen || entry.state === 'retired')) {
+      projected ??= messages.slice()
+      projected[i] = dropIndexedSection(message, name)
+    }
+    if (entry || message.source.reset) seen = true
+  }
+  return projected ? projected.filter(Boolean) : messages
 }
 
 function installDeferredWorldbookAppend(session, signal, section, resolvedText) {
@@ -212,7 +232,7 @@ function installDeferredWorldbookAppend(session, signal, section, resolvedText) 
     let nextData = data
     if (isIndexedPromptSource(source)) {
       if (!source?.reset && !prior.needsRebuild && prior.hasCommitted && prior.text === body) {
-        const stripped = dropIndexedWorldbookSection(message)
+        const stripped = dropIndexedSection(message, VIRTUAL_WORLDBOOK_SECTION)
         if (!stripped) return undefined
         return originalAppend.call(this, type, { ...data, message: stripped }, ...rest)
       }
@@ -926,7 +946,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     // Empty surface tombstones preserve append-only history, but are not messages
     // for the provider. Remove them before choosing a regeneration target.
     const sourceMessages = optionsValue.messages || []
-    const priorMessages = projectRetiredPreferenceHistory(sourceMessages)
+    const priorMessages = projectRetiredPreferenceHistory(staged?.scope === 'foreground' ? projectCurrentPresetFront(sourceMessages) : sourceMessages)
     const visibleMessages = priorMessages.filter(hasProviderContent)
     if (staged === undefined) {
       // Card workbench turns are not staged, but they may still carry the empty
