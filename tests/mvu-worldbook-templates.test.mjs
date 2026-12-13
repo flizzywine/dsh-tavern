@@ -6,7 +6,7 @@ import { UpstreamTemplateRuntime } from './fixtures/upstream-template-runtime.mj
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { createMvuSettlementModule, PROMPT_PROSE } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 const runtime = await UpstreamTemplateRuntime.create()
-const rules = entries => createPlayWorldBook({ worldBooks: { bound: async () => ({ view: { entries } }) }, readOnlyTemplateRuntime: async () => runtime }).mvuUpdateRules
+const rules = (entries, raw = {}) => createPlayWorldBook({ worldBooks: { bound: async () => ({ view: { entries, raw } }) }, readOnlyTemplateRuntime: async () => runtime }).mvuUpdateRules
 
 test('MVU rule templates share variables without persisting autosaves', async t => {
   const chat = { sessionId: 'game', cardPath: 'rules.json', variables: {}, messages: [] }
@@ -43,12 +43,42 @@ test('MVU deduplicates matching rules after activation, including across card an
   assert.deepEqual(await bound({}, { character_book: { entries: [rain] } }, target), ['记录行动'])
 })
 
+const common = '登记时以上述硬字段为准：身份不写姓名（卡头已有），简介不复述身份、不写本名；态度仍只填本轮私心好恶的个人偏置。气血最大值照上面的落点逐字抄；有 `$道`、`$天资` 或 `兵甲` 各行就连它一并照抄，没有则不写该项。'
+const profile = (name, identity, primaryKeys) => ({
+  ref: name, title: '[mvu_update]人物登记·' + name, primaryKeys,
+  content: '# NPC首登登记·' + name + '\n身份：' + identity + '\n气血：860\n' + common
+})
+const names = rendered => [...rendered.join('\n').matchAll(/^# NPC首登登记·(.+)$/gm)].map(match => match[1])
+const roster = [
+  { ...profile('关含英', '镖师', ['ALICE']), constant: false },
+  { ...profile('关玉', '掌柜', ['BOB']), constant: false }
+]
+const scene = text => ({ messageId: 0, message: { role: 'assistant', text }, variables: { stat_data: { NPC: {} } } })
+
+test('NPC aliases inherit book keyword settings and allow explicit entry overrides', async () => {
+  for (const [setting, override, text] of [
+    ['case_sensitive', 'caseSensitive', 'alice 和 BOB 进门。'],
+    ['match_whole_words', 'matchWholeWords', 'ALICEX 和 BOB 进门。']
+  ]) {
+    const raw = { [setting]: true }
+    assert.deepEqual(names(await rules(roster, raw)({}, {}, scene(text))), ['关玉'])
+    const overridden = [{ ...roster[0], [override]: false }, roster[1]]
+    assert.deepEqual(names(await rules(overridden, raw)({}, {}, scene(text))), ['关含英', '关玉'])
+  }
+})
+
+test('NPC registrations and ordinary copies deduplicate by original text before sharing instructions', async () => {
+  const copy = { ...roster[0], ref: 'copy', title: '[mvu_update]副本' }
+  for (const entries of [[...roster, copy], [copy, ...roster], [...roster, { ...copy, constant: true }]]) {
+    const result = await rules(entries)({}, {}, scene('ALICE 和 BOB 进门。'))
+    assert.deepEqual(names(result), ['关含英', '关玉'])
+    assert.equal(result.join('\n').split(common).length - 1, 1)
+  }
+  const unmatched = { ...copy, primaryKeys: ['未命中'] }
+  assert.deepEqual(names(await rules([unmatched, ...roster])({}, {}, scene('关含英进门。'))), ['关含英'])
+})
+
 test('NPC registration uses the card identity and aliases, keeps ambiguity, and compresses the fallback', async () => {
-  const common = '登记时以上述硬字段为准：身份不写姓名（卡头已有），简介不复述身份、不写本名；态度仍只填本轮私心好恶的个人偏置。气血最大值照上面的落点逐字抄；有 `$道`、`$天资` 或 `兵甲` 各行就连它一并照抄，没有则不写该项。'
-  const profile = (name, identity, primaryKeys) => ({
-    ref: name, title: '[mvu_update]人物登记·' + name, primaryKeys,
-    content: '# NPC首登登记·' + name + '\n身份：' + identity + '\n气血：860\n' + common
-  })
   const entries = [
     { ref: 'ordinary', title: '[mvu_update]日常规则', content: '普通结算规则' },
     profile('关含英', '振远镖局的女镖师', ['关镖师', '关娘子']),
@@ -57,7 +87,6 @@ test('NPC registration uses the card identity and aliases, keeps ambiguity, and 
     { ...profile('自定义', '掌柜', ['自定义']), content: '自定义登记在正文未提及的时候也应执行。' },
   ]
   const render = rules(entries)
-  const names = rendered => [...rendered.join('\n').matchAll(/^# NPC首登登记·(.+)$/gm)].map(match => match[1])
   const target = (text, NPC = {}, variableRetry = false) => ({
     message: { role: 'assistant', text, mvu: { variableRetry } }, messageId: 2, variables: { stat_data: { NPC } }
   })

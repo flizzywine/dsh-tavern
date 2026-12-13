@@ -170,8 +170,16 @@ function keywordEvaluation(entry, body, sources, lowerBody) {
     primaryKeyCount: primaryKeys.length, secondaryKeys, selectiveLogic: entry.selective === true ? Number(entry.selectiveLogic) || 0 : null }
 }
 
-export function matchesWorldBookKeywords(entry, text) {
-  return keywordEvaluation(entry, text, []).matched
+function withKeywordSettings(entry, settings) {
+  return {
+    ...entry,
+    caseSensitive: entry.caseSensitive ?? settings.caseSensitive,
+    matchWholeWords: entry.matchWholeWords ?? settings.matchWholeWords
+  }
+}
+
+export function matchesWorldBookKeywords(entry, text, settings) {
+  return keywordEvaluation(settings ? withKeywordSettings(entry, settings) : entry, text, []).matched
 }
 
 export function worldbookScanMessages(input) {
@@ -244,10 +252,7 @@ export function activateWorldBook(input) {
   const messages = worldbookScanMessages(input)
   const injected = str(input.scanText)
   const random = input.random || Math.random
-  const entries = priorityOrder(input.entries).map(entry => ({ ...entry,
-    caseSensitive: entry.caseSensitive ?? settings.caseSensitive,
-    matchWholeWords: entry.matchWholeWords ?? settings.matchWholeWords
-  }))
+  const entries = priorityOrder(input.entries).map(entry => withKeywordSettings(entry, settings))
   const activated = [], activatedRefs = new Set(), recurse = [], diagnostics = new Map(), rejected = new Set()
   const entryRank = new Map(entries.map((entry, index) => [entry, index + 1]))
   const currentUserText = str(input.userText)

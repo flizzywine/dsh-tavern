@@ -25,7 +25,7 @@ function matchesIdentity({ name, identity }, text) {
 
 /** Keep other settlement rules in order. The catalogue is recognizable by
  * matching the authored heading and boilerplate, so custom rules stay intact. */
-export function projectMvuNpcRegistration(entries, { chat, target, projection }) {
+export function selectMvuNpcRegistrations(entries, { chat, target, projection, settings }) {
   const records = new Map(entries.flatMap(entry => {
     const record = registration(entry)
     return record ? [[entry, record]] : []
@@ -47,21 +47,29 @@ export function projectMvuNpcRegistration(entries, { chat, target, projection })
       if (!context.length || entry.constant === true || !entry.primaryKeys?.some(key => key.trim())) continue
       eligible.add(entry)
       if (context.some(text =>
-        text.includes(record.name) || matchesWorldBookKeywords(entry, text) || matchesIdentity(record, text)
+        text.includes(record.name) || matchesWorldBookKeywords(entry, text, settings) || matchesIdentity(record, text)
       )) matches.add(entry)
     }
   }
 
-  const emitted = new Set()
   return entries.flatMap(entry => {
     const record = records.get(entry)
     if (!record) return [entry]
     // With no positive identification, retain the compressed roster. Ambiguous
     // aliases retain all matches, and a manual retry sees all profiles again.
     if (eligible.has(entry) && (Object.hasOwn(registered, record.name) || (matches.size > 0 && !matches.has(entry)))) return []
-    if (emitted.has(record.body)) return []
-    const content = emitted.size ? record.body : SHARED_RULE + '\n\n' + record.body
-    emitted.add(record.body)
-    return [{ ...entry, content, mvuNpcRegistration: true }]
+    return [{ ...entry, mvuNpcRegistration: record }]
+  })
+}
+
+// Compress only after active entries have been deduplicated by their original text.
+export function renderMvuNpcRegistrations(entries) {
+  let shared = false
+  return entries.map(entry => {
+    const record = entry.mvuNpcRegistration
+    if (!record) return entry
+    const content = shared ? record.body : SHARED_RULE + '\n\n' + record.body
+    shared = true
+    return { ...entry, content }
   })
 }
