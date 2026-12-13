@@ -22,6 +22,22 @@
 			return WORLD_BOOK_CHANNEL_LABELS[text] ? text : "auto";
 		}
 		function worldBookEntryTitle(entry) { return entry.comment || entry.title || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"); }
+		function worldBookEntryGateState(entry) {
+			if (!entry || entry.gateControlled !== true) return "";
+			if (entry.gateEffectiveEnabled === true) return "on";
+			return entry.enabled === false ? "standby" : "off";
+		}
+		function worldBookEntryGateLabel(gateState) {
+			if (gateState === "on") return (globalThis.__dshTavernT?.("worldbookDetail.gateOn") ?? "程序开启");
+			if (gateState === "off") return (globalThis.__dshTavernT?.("worldbookDetail.gateOff") ?? "程序关闭");
+			if (gateState === "standby") return (globalThis.__dshTavernT?.("worldbookDetail.gateStandby") ?? "程序待命");
+			return "";
+		}
+		function worldBookEntryGateNotice(gateState) {
+			if (gateState === "on") return (globalThis.__dshTavernT?.("worldbookDetail.gateNoticeOn") ?? "当前局由程序门控动态控制：当前生效为开启（下方状态开关为静态默认值）");
+			if (gateState === "off" || gateState === "standby") return (globalThis.__dshTavernT?.("worldbookDetail.gateNoticeOff") ?? "当前局由程序门控动态控制：当前生效为关闭（下方状态开关为静态默认值）");
+			return "";
+		}
 		// The quiet text after an entry's name: its trigger words, else the start of its text.
 		function worldBookEntryHint(entry) {
 			const keys = entry.constant === true || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) ? [] : entry.primaryKeys || [];
@@ -32,13 +48,17 @@
 		// the entry's fields when it opens in place.
 		function WorldBookEntryRow(props) {
 			const h = React.createElement, entry = props.entry, title = worldBookEntryTitle(entry), hint = worldBookEntryHint(entry);
-			return h("li", { className: "dsh-wbd-entry", role: "option", "aria-selected": !!props.selected, "data-open": props.children ? true : undefined, "data-off": entry.enabled === false || undefined },
+			const gateState = worldBookEntryGateState(entry), gateLabel = worldBookEntryGateLabel(gateState);
+			const effectiveOff = gateState ? gateState !== "on" : entry.enabled === false;
+			return h("li", { className: "dsh-wbd-entry", role: "option", "aria-selected": !!props.selected, "data-open": props.children ? true : undefined, "data-off": effectiveOff || undefined, "data-gate": gateState || undefined },
 				h("div", { className: "dsh-wbd-entry-row", onClick: props.onOpen },
 					h(packUi.LampMenu, { mode: worldBookEntryLamp(entry), onOff: isMvuUpdateEntry(entry) || isMvuCodeEntry(entry), words: WORLD_BOOK_LAMP_WORDS, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c701008c", { p0: title }) : ("「" + title + "」的状态")),
 						anchorClassName: "ap-item-lamp-anchor", className: "ap-item-lamp", onChange: props.onLamp }),
 					h("button", { type: "button", className: "dsh-wbd-entry-main", "aria-expanded": !!props.selected, title: title,
 						onClick: function (event) { event.stopPropagation(); props.onOpen(); } },
-						h("span", { className: "dsh-wbd-entry-name" }, title), hint ? h("span", { className: "dsh-wbd-entry-hint" }, hint) : null),
+						h("span", { className: "dsh-wbd-entry-name" }, title),
+						gateLabel ? h("span", { className: "dsh-wbd-gate-badge", "data-gate": gateState }, gateLabel) : null,
+						hint ? h("span", { className: "dsh-wbd-entry-hint" }, hint) : null),
 					props.menu || null),
 				props.children || null);
 		}
@@ -63,7 +83,11 @@
 			const bookChannel = worldBookChannelValue(props.bookChannel);
 			const entryChannel = worldBookChannelValue(entry.channel);
 			const channelInherited = entry.channelInherited !== false;
+			const gateState = worldBookEntryGateState(entry), gateLabel = worldBookEntryGateLabel(gateState), gateNotice = worldBookEntryGateNotice(gateState);
 			return h("div", { className: "dsh-wbd-editor" },
+				gateState ? h("div", { className: "dsh-wbd-gate-notice", "data-gate": gateState, role: "note" },
+					h("span", { className: "dsh-wbd-gate-badge", "data-gate": gateState }, gateLabel),
+					h("span", { className: "dsh-wbd-gate-notice-text" }, gateNotice)) : null,
 				h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), columns: 1, className: "dsh-wbd-fields" },
 					h(InlineField, { key: "comment", kind: "text", label: (globalThis.__dshTavernT?.("common.748d7dc7") ?? "标题"), value: entry.comment || "", onCommit: function (value) { return set({ comment: value, title: value }); } }),
 					h(InlineRow, { key: "lamp", label: (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态") }, h(packUi.LampMenu, { named: true, mode: worldBookEntryLamp(entry), onOff: background, words: WORLD_BOOK_LAMP_WORDS, label: (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态"), onChange: props.onLamp })),

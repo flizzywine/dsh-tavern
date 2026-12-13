@@ -1,4 +1,4 @@
-import { isMvuCodeEntry } from './worldbook-mvu-entry.js'
+import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -147,6 +147,61 @@ export async function projectWorldbookEntriesWithGates({ entries, gates, context
   }
 
   return anyChanged ? { entries: current, changed: true } : { entries, changed: false }
+}
+
+/**
+ * Read-only gate evaluation for in-game worldbook inspection.
+ * Evaluates ordinary entries under `stage: 'foreground'` and `[mvu_update]`
+ * entries under `stage: 'settlement'`, while leaving `[mvu_code]` untouched.
+ * Preserves each entry's static fields (including `enabled` and `content`) and
+ * only attaches `gateControlled: true` + `gateEffectiveEnabled: boolean` on
+ * entries matched by a gate.
+ */
+export async function annotateWorldbookEntriesWithGates({ entries, gates, context, onError } = {}) {
+  if (!Array.isArray(entries) || !entries.length || !Array.isArray(gates) || !gates.length) {
+    return { entries, changed: false }
+  }
+  const hasForeground = entries.some(entry => entry && typeof entry === 'object' && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
+  const hasSettlement = entries.some(entry => entry && typeof entry === 'object' && isMvuUpdateEntry(entry))
+
+  const foregroundResult = hasForeground
+    ? await projectWorldbookEntriesWithGates({
+        entries,
+        gates,
+        context: { ...context, stage: 'foreground' },
+        onError
+      })
+    : { entries, changed: false }
+
+  const settlementResult = hasSettlement
+    ? await projectWorldbookEntriesWithGates({
+        entries,
+        gates,
+        context: { ...context, stage: 'settlement' },
+        onError
+      })
+    : { entries, changed: false }
+
+  if (!foregroundResult.changed && !settlementResult.changed) {
+    return { entries, changed: false }
+  }
+
+  let changed = false
+  const annotated = entries.map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || isMvuCodeEntry(entry)) return entry
+    const projected = isMvuUpdateEntry(entry)
+      ? settlementResult.entries[index]
+      : foregroundResult.entries[index]
+    if (!projected || projected.gateControlled !== true) return entry
+    changed = true
+    return {
+      ...entry,
+      gateControlled: true,
+      gateEffectiveEnabled: projected.enabled !== false
+    }
+  })
+
+  return changed ? { entries: annotated, changed: true } : { entries, changed: false }
 }
 
 export function matchWorldbookEntrySelector(entry, selector) {

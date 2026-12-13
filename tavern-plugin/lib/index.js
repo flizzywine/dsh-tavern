@@ -4710,9 +4710,11 @@ export async function apply(ctx, config) {
     createResourceHandlers({
       agentRegistry, bindScript, boundScriptActivation, chatForSession, chatHeaderForSession, ctx, dataRoot, deletePreset, deleteResource,
       deleteScript, exportSettingsBundle, fileResources, groupOfMode, guideLibrary, importPreset, importScript,
-      importSettingsBundle, importSource, listTavernResources, presetLibrary, previewPreset, readScript,
+      importSettingsBundle, importSource, listTavernResources, presetLibrary, previewPreset, readChat, readChatCard, readScript,
       readTavernSettings, renameResource, resourceGraph, runtimePresets, scriptContinuity, scriptNavigation, scriptOrganization, sessionActivity,
       skillImportFiles, str, tavernSkills, updateChat, updateTavernSettings, worldBooks,
+      worldbookGates: async gameId => pluginApi?.worldbookGatesFor?.(gameId) ?? [],
+      onWorldbookGateError: (gate, error, gameId) => pluginApi?.recordWorldbookGateError?.(gameId, gate?.owner, error),
       get invalidateTavernSkills() { return invalidateTavernSkills }, frameStorage,
     }),
     createWorldbookInspectorHandlers({ agentRegistry, chatForSession: sessionStateForSession, worldbookSkillProvider: playWorldbooks.files, sessionDebugEvidence }),

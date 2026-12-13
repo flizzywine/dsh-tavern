@@ -5,6 +5,7 @@ import test from 'node:test'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
+import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
 import { prepareWorldBookRecall } from '../tavern-plugin/lib/domain/worldbook-recall.js'
@@ -664,4 +665,129 @@ test('受 registerWorldbookGate 管辖的纯文本常驻条目：不进入冻结
   const diskEntries = mem.cards.get('cards/linwei.json').character_book.entries
   assert.equal('gateControlled' in diskEntries[1], false)
   assert.equal(diskEntries[1].enabled, false)
+})
+
+test('getWorldBook RPC：局内查看关联世界书实时附加门控状态（foreground + settlement），非局内与无关世界书不受影响', async () => {
+  const mem = makeMemoryWorldBookLibrary()
+  const card = sampleEmbeddedCard()
+  mem.seedCard('cards/linwei.json', card)
+  mem.seedCard('cards/other.json', {
+    name: '路人卡',
+    character_book: {
+      name: '路人世界书',
+      entries: [
+        { id: 1, comment: '合租公寓', keys: [], content: '无关世界书条目', enabled: true, constant: true }
+      ]
+    }
+  })
+
+  const chat = {
+    id: 'chat-1',
+    sessionId: 'game-1',
+    mode: 'story',
+    cardPath: 'cards/linwei.json',
+    cardName: '林微',
+    messages: [
+      { role: 'assistant', turn: 1, swipeId: 0, variables: [{ stat_data: { 关系: { 阶段索引: 2, 好感度: 35 } } }] }
+    ]
+  }
+
+  const seenStages = []
+  const gates = [{
+    owner: 'gate-plugin',
+    id: 1,
+    fn: context => {
+      seenStages.push(context.stage)
+      const stageIdx = context.statData?.关系?.阶段索引 ?? 1
+      if (context.stage === 'foreground') {
+        return {
+          '1': false, // 静态开启 -> 程序关闭
+          '隐藏剧情：深夜天台': stageIdx >= 2, // 静态关闭 -> 阶段 2 程序开启 / 阶段 1 程序待命
+          '5': true // [mvu_code] 绝不可被门控开启
+        }
+      }
+      if (context.stage === 'settlement') {
+        return {
+          '[mvu_update] 阶段一好感规则': stageIdx < 2, // 静态开启 -> 阶段 2 程序关闭
+          '[mvu_update] 阶段二好感规则': stageIdx >= 2, // 静态关闭 -> 阶段 2 程序开启
+          '5': true // [mvu_code] 绝不可被门控开启
+        }
+      }
+      return {}
+    }
+  }]
+
+  const handlers = createResourceHandlers({
+    str: value => typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value)),
+    groupOfMode: mode => mode === 'story' || mode === 'script' ? 'play' : 'other',
+    chatForSession: async id => id === 'game-1' ? chat : null,
+    readChat: async id => id === 'chat-1' ? chat : null,
+    readChatCard: async () => card,
+    worldbookGates: async gameId => gameId === 'game-1' ? gates : [],
+    worldBooks: mem.library
+  })
+
+  // 1. 局内（带 sessionId）查看本局关联世界书：普通条目走 foreground，[mvu_update] 走 settlement，[mvu_code] 不受门控影响
+  const inGame = await handlers.getWorldBook({ source: { kind: 'card', cardPath: 'cards/linwei.json' }, sessionId: 'game-1' })
+  assert.ok(seenStages.includes('foreground'))
+  assert.ok(seenStages.includes('settlement'))
+
+  const byComment = (result, name) => result.view.entries.find(e => e.comment === name)
+  const eApt = byComment(inGame, '合租公寓')
+  assert.equal(eApt.enabled, true, '保留静态 enabled 不变')
+  assert.equal(eApt.gateControlled, true)
+  assert.equal(eApt.gateEffectiveEnabled, false)
+
+  const eRoof = byComment(inGame, '隐藏剧情：深夜天台')
+  assert.equal(eRoof.enabled, false, '保留静态 enabled 不变')
+  assert.equal(eRoof.gateControlled, true)
+  assert.equal(eRoof.gateEffectiveEnabled, true)
+
+  const eMvu1 = byComment(inGame, '[mvu_update] 阶段一好感规则')
+  assert.equal(eMvu1.enabled, true)
+  assert.equal(eMvu1.gateControlled, true)
+  assert.equal(eMvu1.gateEffectiveEnabled, false)
+
+  const eMvu2 = byComment(inGame, '[mvu_update] 阶段二好感规则')
+  assert.equal(eMvu2.enabled, false)
+  assert.equal(eMvu2.gateControlled, true)
+  assert.equal(eMvu2.gateEffectiveEnabled, true)
+
+  const eCode = byComment(inGame, '[mvu_code] 程序管理变量')
+  assert.equal(eCode.gateControlled, undefined)
+  assert.equal(eCode.gateEffectiveEnabled, undefined)
+
+  // 2. 携带 ifRevision + statData 变更（降回阶段 1）时不会误命中静态缓存，且 summaryOnly 也保留门控字段
+  chat.messages[0].variables[0].stat_data.关系.阶段索引 = 1
+  const refreshed = await handlers.getWorldBook({
+    source: { kind: 'card', cardPath: 'cards/linwei.json' },
+    chatId: 'chat-1',
+    ifRevision: inGame.revision,
+    summaryOnly: true
+  })
+  assert.notEqual(refreshed.unchanged, true)
+  assert.equal(byComment(refreshed, '隐藏剧情：深夜天台').gateControlled, true)
+  assert.equal(byComment(refreshed, '隐藏剧情：深夜天台').gateEffectiveEnabled, false)
+  assert.equal(byComment(refreshed, '[mvu_update] 阶段一好感规则').gateEffectiveEnabled, true)
+  assert.equal(byComment(refreshed, '[mvu_update] 阶段二好感规则').gateEffectiveEnabled, false)
+
+  // 3. 全局世界书库查询（无 sessionId/chatId）：不附加 gateControlled / gateEffectiveEnabled，ifRevision 正常命中缓存
+  const globalView = await handlers.getWorldBook({ source: { kind: 'card', cardPath: 'cards/linwei.json' } })
+  for (const entry of globalView.view.entries) {
+    assert.equal(entry.gateControlled, undefined)
+    assert.equal(entry.gateEffectiveEnabled, undefined)
+  }
+  const globalCached = await handlers.getWorldBook({ source: { kind: 'card', cardPath: 'cards/linwei.json' }, ifRevision: globalView.revision })
+  assert.equal(globalCached.unchanged, true)
+
+  // 4. 局内查看与本局无关的另一张人物卡的世界书：不附加门控元数据
+  const unrelated = await handlers.getWorldBook({ source: { kind: 'card', cardPath: 'cards/other.json' }, sessionId: 'game-1' })
+  assert.equal(unrelated.view.entries[0].gateControlled, undefined)
+  assert.equal(unrelated.view.entries[0].gateEffectiveEnabled, undefined)
+
+  // 5. 静态磁盘数据绝对未被修改
+  const diskCard = mem.cards.get('cards/linwei.json')
+  assert.equal(diskCard.character_book.entries[0].enabled, true)
+  assert.equal(diskCard.character_book.entries[1].enabled, false)
+  assert.equal('gateControlled' in diskCard.character_book.entries[1], false)
 })
