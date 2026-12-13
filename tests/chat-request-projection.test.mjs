@@ -8,6 +8,7 @@ import {
   isUnloadedChatRow,
   projectChatBackedPlayMessages,
   projectChatHistoryMessages,
+  projectSelfContainedTurnContext,
   resolveHistoryCompactionBoundary,
   sanitizeFallbackPlayMessages
 } from '../tavern-plugin/lib/domain/chat-request-projection.js'
@@ -1298,4 +1299,103 @@ test('回落安全网：稀疏投影返回 null 时剔除隐藏/被覆盖/墓碑
   assert.match(step2Wire, /权威开场白/)
   assert.match(step2Wire, /第3轮有效正文/)
   assert.match(step2Wire, /工具返回结果/)
+})
+
+test('回归 #1922：activeWorldbook 仅有合并文本时，去重已包含的动态世界书条目且保留未包含条目与边界安全', () => {
+  const countOccurrences = (haystack, needle) => haystack.split(needle).length - 1
+
+  // 1. 合并文本含单行、多行及多段条目（含 CRLF 换行），不应与 regenerationMaterials.worldbookEntries 重复追加
+  const frameMerged = {
+    kind: 'foreground',
+    frameId: 'frame-1922-merged',
+    operationId: 'op-1922-1',
+    turn: 5,
+    contributions: [
+      {
+        slot: 'activeWorldbook',
+        text: '<lorebook_activated>\r\n动态状态：雨夜客栈\r\n当前体力：80\r\n\r\n多段设定第一段\r\n\r\n多段设定第二段\r\n\r\n关于书房的传闻由来已久。\r\n\r\n书房\r\n</lorebook_activated>',
+        source: { stage: 'context-plan', sectionKind: 'world-book' }
+      }
+    ],
+    source: {
+      regenerationMaterials: {
+        worldbookEntries: [
+          { ref: 'wb:status', text: '动态状态：雨夜客栈\n当前体力：80' },
+          { ref: 'wb:multi', text: '多段设定第一段\n\n多段设定第二段' },
+          { ref: 'wb:study-dup', text: '书房' },
+          { ref: 'wb:only-virtual', text: '仅存在于虚拟状态的常驻动态设定' }
+        ]
+      }
+    }
+  }
+
+  const projectedMerged = projectSelfContainedTurnContext({ frame: frameMerged, turnContextMessages: [] })
+  const wbMessage = projectedMerged.find(m => m.source?.form === 'worldbook-snapshot')
+  assert.ok(wbMessage, '应生成 worldbook-snapshot 消息')
+  const wbText = wbMessage.content[0].text
+  assert.equal(wbText.startsWith('<lorebook_activated>\n'), true, 'CRLF 包裹的 lorebook_activated 应正常解包不嵌套')
+  assert.equal(countOccurrences(wbText, '<lorebook_activated>'), 1, '不应嵌套 <lorebook_activated> 标签')
+  assert.equal(countOccurrences(wbText, '动态状态：雨夜客栈\n当前体力：80'), 1, '已包含的多行动态条目不应重复追加')
+  assert.equal(countOccurrences(wbText, '多段设定第一段\n\n多段设定第二段'), 1, '已包含的多段动态条目不应重复追加')
+  assert.equal(countOccurrences(wbText, '\n\n书房\n'), 1, '前文句内命中且后文独立成段的条目应识别为已包含')
+  assert.equal(countOccurrences(wbText, '仅存在于虚拟状态的常驻动态设定'), 1, '仅存在于 regenerationMaterials.worldbookEntries 的条目必须保留')
+
+  // 2. 段落边界保护：短词/子串或非独立段落行不得被误判为已包含
+  const frameBoundary = {
+    kind: 'foreground',
+    frameId: 'frame-1922-boundary',
+    operationId: 'op-1922-2',
+    turn: 6,
+    contributions: [
+      {
+        slot: 'activeWorldbook',
+        text: '<lorebook_constant>\n主角走进书房拿起了桌上的信件。\n\n【地点列表】\n客厅\n花园\n</lorebook_constant>',
+        source: { stage: 'context-plan', sectionKind: 'world-book' }
+      }
+    ],
+    source: {
+      regenerationMaterials: {
+        worldbookEntries: [
+          { ref: 'wb:short-inline', text: '书房' },
+          { ref: 'wb:line-in-block', text: '客厅' },
+          { ref: 'wb:prefix-inline', text: '主角走进书房' }
+        ]
+      }
+    }
+  }
+
+  const projectedBoundary = projectSelfContainedTurnContext({ frame: frameBoundary, turnContextMessages: [] })
+  const boundaryText = projectedBoundary.find(m => m.source?.form === 'worldbook-snapshot').content[0].text
+  assert.match(boundaryText, /\n\n书房\n\n/, '句内短词不得误杀独立虚拟条目')
+  assert.match(boundaryText, /\n\n客厅\n\n/, '多行段落内部单行不得误杀独立虚拟条目')
+  assert.match(boundaryText, /\n\n主角走进书房\n<\/lorebook_activated>$/, '前缀子串不得误杀独立虚拟条目')
+
+  // 3. 结构化 item.entries 存在时，不因某条目内含同名段落而误杀另一条不同 ref 的虚拟条目
+  const frameStructured = {
+    kind: 'foreground',
+    frameId: 'frame-1922-structured',
+    operationId: 'op-1922-3',
+    turn: 7,
+    contributions: [
+      {
+        slot: 'activeWorldbook',
+        text: '<lorebook_activated>\n第一段\n\n书房\n\n第三段\n</lorebook_activated>',
+        entries: [{ ref: 'wb:chapter', text: '第一段\n\n书房\n\n第三段' }],
+        source: { stage: 'context-plan', sectionKind: 'world-book' }
+      }
+    ],
+    source: {
+      regenerationMaterials: {
+        worldbookEntries: [
+          { ref: 'wb:chapter', text: '第一段\n\n书房\n\n第三段' },
+          { ref: 'wb:study-separate', text: '书房' }
+        ]
+      }
+    }
+  }
+
+  const projectedStructured = projectSelfContainedTurnContext({ frame: frameStructured, turnContextMessages: [] })
+  const structuredText = projectedStructured.find(m => m.source?.form === 'worldbook-snapshot').content[0].text
+  assert.equal(countOccurrences(structuredText, '第一段\n\n书房\n\n第三段'), 1, '同 ref 条目不应重复')
+  assert.match(structuredText, /第三段\n\n书房\n<\/lorebook_activated>$/, '不同 ref 的独立虚拟条目不应被结构化条目内部段落误杀')
 })

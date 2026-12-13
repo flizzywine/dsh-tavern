@@ -450,6 +450,50 @@ export function projectChatHistoryMessages({
   return projected
 }
 
+function normalizeWorldbookText(value) {
+  return str(value).replace(/\r\n?/g, '\n').trim()
+}
+
+function isParagraphBoundaryBefore(text, index) {
+  if (index === 0) return true
+  let cursor = index - 1
+  while (cursor >= 0 && (text[cursor] === ' ' || text[cursor] === '\t')) cursor -= 1
+  if (cursor < 0) return true
+  if (text[cursor] !== '\n') return false
+  cursor -= 1
+  while (cursor >= 0 && (text[cursor] === ' ' || text[cursor] === '\t')) cursor -= 1
+  if (cursor < 0) return true
+  return text[cursor] === '\n'
+}
+
+function isParagraphBoundaryAfter(text, endIndex) {
+  if (endIndex >= text.length) return true
+  let cursor = endIndex
+  while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+  if (cursor >= text.length) return true
+  if (text[cursor] !== '\n') return false
+  cursor += 1
+  while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+  if (cursor >= text.length) return true
+  return text[cursor] === '\n'
+}
+
+function containsWorldbookSegment(block, segment) {
+  if (!block || !segment) return false
+  if (block === segment) return true
+  if (segment.length > block.length) return false
+  let from = 0
+  while (from <= block.length - segment.length) {
+    const idx = block.indexOf(segment, from)
+    if (idx < 0) return false
+    if (isParagraphBoundaryBefore(block, idx) && isParagraphBoundaryAfter(block, idx + segment.length)) {
+      return true
+    }
+    from = idx + 1
+  }
+  return false
+}
+
 /**
  * 从当前轮的 frame 构建全量、自包含的生效世界书条目列表（不依赖历史轮次的 worldbook-snapshot）。
  */
@@ -457,18 +501,21 @@ function buildSelfContainedWorldbookText(frame) {
   if (!frame || frame.kind !== 'foreground') return ''
   const seenRefs = new Set()
   const seenTexts = new Set()
+  const mergedBlocks = []
   const bodies = []
 
-  const addEntry = (ref, rawText) => {
+  const addEntry = (ref, rawText, { isMergedBlock = false } = {}) => {
     const body = str(rawText).trim()
-    if (!body || isWithdrawnEntryText(body)) return
+    const normalized = normalizeWorldbookText(body)
+    if (!normalized || isWithdrawnEntryText(normalized)) return
     if (ref && seenRefs.has(ref)) return
-    if (seenTexts.has(body)) {
+    if (seenTexts.has(normalized) || mergedBlocks.some(block => containsWorldbookSegment(block, normalized))) {
       if (ref) seenRefs.add(ref)
       return
     }
     if (ref) seenRefs.add(ref)
-    seenTexts.add(body)
+    seenTexts.add(normalized)
+    if (isMergedBlock) mergedBlocks.push(normalized)
     bodies.push(body)
   }
 
@@ -480,8 +527,9 @@ function buildSelfContainedWorldbookText(frame) {
         addEntry(str(entry?.ref), entry?.text)
       }
     } else {
-      const unwrapped = promptSectionBody('lorebook_activated', promptSectionBody('lorebook_constant', str(item.text)))
-      addEntry('', unwrapped)
+      const normalizedItemText = normalizeWorldbookText(item.text)
+      const unwrapped = promptSectionBody('lorebook_activated', promptSectionBody('lorebook_constant', normalizedItemText))
+      addEntry('', unwrapped, { isMergedBlock: true })
     }
   }
 
