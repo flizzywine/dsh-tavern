@@ -5,6 +5,20 @@ import { dirname, join } from 'node:path'
 
 export const ANTIGRAVITY_PROVIDER_ID = 'antigravity'
 export const ANTIGRAVITY_ADAPTED_REQUEST = 'antigravity-adapted'
+export const ANTIGRAVITY_OVERFLOW_MODES = Object.freeze(['auto', 'chunked', 'archive', 'inline'])
+
+function parseOverflowContextMode(value) {
+  return typeof value === 'string' && ANTIGRAVITY_OVERFLOW_MODES.includes(value) ? value : undefined
+}
+
+const ARCHIVE_NO_TOOLS_ORIGINAL = '<output_method>本轮直接输出正文，不要调用任何工具。已提供的人物卡、世界书和历史就是全部资料。</output_method>'
+const ARCHIVE_NO_TOOLS_RELAXED = '<output_method>本轮直接输出正文；仅当上下文中包含 [BACKGROUND CONTEXT] 历史归档 .txt 文件时，须先调用 read_file 分页完整读完该归档文件，除此之外不要调用任何其他工具。</output_method>'
+
+function relaxNoToolsPromptForArchive(text) {
+  return typeof text === 'string' && text.includes(ARCHIVE_NO_TOOLS_ORIGINAL)
+    ? text.replaceAll(ARCHIVE_NO_TOOLS_ORIGINAL, ARCHIVE_NO_TOOLS_RELAXED)
+    : text
+}
 
 // A game session rewrites history on every regenerate / edit / rollback, so its
 // dsh-agy-link conversation lineage has to change while `options.sessionId` keeps the
@@ -464,6 +478,21 @@ export function detectAgyForwardSystemPrompt({ ctx, dshHome, readJson = readJson
   })
 }
 
+export function detectAgyOverflowContextMode({ ctx, dshHome, env = process.env, readJson = readJsonFile } = {}) {
+  const resolvedHome = resolveDshHome(dshHome)
+  const overridesPath = join(resolvedHome, 'agy-link', 'runtime-overrides.json')
+  const overrides = readJson === readJsonFile ? readJsonCached(overridesPath) : readJson(overridesPath)
+  const runtime = readCordisRuntimeConfig(ctx)
+  const patch = readCordisPatchEntries(resolvedHome)
+  return resolveAgyConfigKey('overflowContextMode', 'auto', {
+    overrides,
+    runtime,
+    patch,
+    envValue: env?.DSH_AGY_OVERFLOW_CONTEXT_MODE,
+    parser: parseOverflowContextMode,
+  })
+}
+
 export function inspectAntigravityConfig({
   ctx,
   dshHome,
@@ -767,6 +796,15 @@ export function projectAntigravityRequest(
     effectiveSystem = foldedMessageSystem || rawSystem
   }
 
+  const configuredOverflow = detectAgyOverflowContextMode({ ctx, dshHome: resolvedHome })
+  const effectiveOverflowMode = configuredOverflow === 'auto' ? 'chunked' : configuredOverflow
+  if (isTavernGame && (purpose === undefined || purpose === 'chat') && effectiveOverflowMode === 'archive') {
+    effectiveSystem = relaxNoToolsPromptForArchive(effectiveSystem)
+    for (let i = 0; i < volatileDynamicTexts.length; i += 1) {
+      volatileDynamicTexts[i] = relaxNoToolsPromptForArchive(volatileDynamicTexts[i])
+    }
+  }
+
   // 2) Merge consecutive user messages whenever a dsh-tavern dynamic block is part of the run,
   //    and normalize standalone dsh-tavern user blocks to source:{kind:'user'}.
   let normalizedMessages = []
@@ -886,7 +924,8 @@ export function projectAntigravityRequest(
   } else if (isTavernGame && (purpose === undefined || purpose === 'chat')) {
     agyScope = {
       agyDisableCompactionDetection: disableCompaction !== false,
-      agyInlineContextOnly: true,
+      agyOverflowContextMode: effectiveOverflowMode,
+      ...(effectiveOverflowMode === 'inline' ? { agyInlineContextOnly: true } : {}),
     }
   }
 

@@ -294,46 +294,73 @@ test('Tavern compaction keeps purpose=compaction and asks dsh-agy-link to keep t
   assert.equal(nonTavern.agyInlineContextOnly, undefined)
 })
 
-test('game chat turns disable heuristic compaction detection and keep context inline', () => {
-  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
-  const turn = (options, scope = {}) => projectAntigravityRequest({
-    provider: 'antigravity',
-    model: 'gemini-4-hydrogen',
-    sessionId: 'story-9',
-    system: 'persona',
-    messages: [msg('user', 'hi')],
-    ...options,
-  }, state, { isTavernGame: true, ...scope })
+test('game chat turns disable heuristic compaction detection and honor Antigravity overflowContextMode setting', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-overflow-cfg-'))
+  try {
+    const overridesPath = join(dir, 'agy-link', 'runtime-overrides.json')
+    mkdirSync(join(dir, 'agy-link'), { recursive: true })
+    const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+    const turn = (options, scope = {}) => projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-9',
+      system: 'persona\n<output_method>本轮直接输出正文，不要调用任何工具。已提供的人物卡、世界书和历史就是全部资料。</output_method>',
+      messages: [msg('user', 'hi')],
+      ...options,
+    }, state, { dshHome: dir, isTavernGame: true, ...scope })
 
-  const on = turn({})
-  assert.equal(on.agyDisableCompactionDetection, true)
-  assert.equal(on.agyInlineContextOnly, true)
+    // Default (auto): Tavern game turns default to lossless chunked seeding.
+    const on = turn({})
+    assert.equal(on.agyDisableCompactionDetection, true)
+    assert.equal(on.agyOverflowContextMode, 'chunked')
+    assert.equal(on.agyInlineContextOnly, undefined)
+    assert.match(on.system, /不要调用任何工具/)
 
-  const off = turn({}, { disableCompaction: false })
-  assert.equal(off.agyDisableCompactionDetection, false)
+    const off = turn({}, { disableCompaction: false })
+    assert.equal(off.agyDisableCompactionDetection, false)
 
-  // purpose: 'chat' is a normal game turn too.
-  const chatPurpose = projectAntigravityRequest({
-    provider: 'antigravity',
-    model: 'gemini-4-hydrogen',
-    sessionId: 'story-9b',
-    purpose: 'chat',
-    messages: [msg('user', 'hi')],
-  }, state, { isTavernGame: true })
-  assert.equal(chatPurpose.agyDisableCompactionDetection, true)
-  assert.equal(chatPurpose.agyInlineContextOnly, true)
+    // Antigravity setting = archive: relaxes strict no-tools notice so read_file can load the .txt archive.
+    writeFileSync(overridesPath, JSON.stringify({ overflowContextMode: 'archive' }))
+    const archived = turn({})
+    assert.equal(archived.agyOverflowContextMode, 'archive')
+    assert.equal(archived.agyInlineContextOnly, undefined)
+    assert.match(archived.system, /\[BACKGROUND CONTEXT\] 历史归档 \.txt 文件/)
+    assert.match(archived.system, /read_file/)
 
-  // A non-tavern antigravity request keeps no Tavern switches at all.
-  const plain = projectAntigravityRequest({
-    provider: 'antigravity',
-    model: 'gemini-4-hydrogen',
-    sessionId: 'code-session',
-    system: 'repo rules',
-    messages: [msg('user', 'fix the build')],
-  }, state)
-  assert.equal(plain.agyDisableCompactionDetection, undefined)
-  assert.equal(plain.agyInlineContextOnly, undefined)
-  assert.equal(plain.sessionId, 'code-session')
+    // Antigravity setting = inline: keeps legacy single-message inline-only flag.
+    writeFileSync(overridesPath, JSON.stringify({ overflowContextMode: 'inline' }))
+    const inline = turn({})
+    assert.equal(inline.agyOverflowContextMode, 'inline')
+    assert.equal(inline.agyInlineContextOnly, true)
+
+    // purpose: 'chat' follows the same Antigravity setting (back to auto -> chunked).
+    writeFileSync(overridesPath, JSON.stringify({ overflowContextMode: 'auto' }))
+    const chatPurpose = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-9b',
+      purpose: 'chat',
+      messages: [msg('user', 'hi')],
+    }, state, { dshHome: dir, isTavernGame: true })
+    assert.equal(chatPurpose.agyDisableCompactionDetection, true)
+    assert.equal(chatPurpose.agyOverflowContextMode, 'chunked')
+    assert.equal(chatPurpose.agyInlineContextOnly, undefined)
+
+    // A non-tavern antigravity request keeps no Tavern switches at all.
+    const plain = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'code-session',
+      system: 'repo rules',
+      messages: [msg('user', 'fix the build')],
+    }, state, { dshHome: dir })
+    assert.equal(plain.agyDisableCompactionDetection, undefined)
+    assert.equal(plain.agyOverflowContextMode, undefined)
+    assert.equal(plain.agyInlineContextOnly, undefined)
+    assert.equal(plain.sessionId, 'code-session')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('createModelCalls scopes antigravity helper calls with custom purpose, sessionId, system fold, and user source', async () => {
@@ -741,7 +768,8 @@ test('registerModelStreamHooks adapts antigravity streams without recursion and 
   assert.equal(downstream[0].sessionId, 'story-1')
   assert.equal(downstream[0].system, 'Card Persona')
   assert.equal(downstream[0].agyDisableCompactionDetection, true)
-  assert.equal(downstream[0].agyInlineContextOnly, true)
+  assert.equal(downstream[0].agyOverflowContextMode, 'chunked')
+  assert.equal(downstream[0].agyInlineContextOnly, undefined)
   assert.equal(downstream[0].messages.length, 2)
   assert.deepEqual(downstream[0].messages[1].source, { kind: 'user' })
   assert.match(downstream[0].messages[1].content[0].text, /Worldbook Entry/)
