@@ -34,17 +34,31 @@ function explicitEntryId(value) {
   return null
 }
 
+function legacyStringId(entry) {
+  return typeof entry?.id === 'string' && entry.id.trim() !== '' && explicitEntryId(entry.id) === null
+}
+
 function resolveEmbeddedEntryUids(entries) {
   const list = array(entries)
   const reserved = new Set()
   const assigned = new Array(list.length).fill(null)
 
   for (let index = 0; index < list.length; index++) {
-    const entry = object(list[index])
-    const explicit = explicitEntryId(entry && entry.id)
+    const explicit = explicitEntryId(list[index]?.id)
     if (explicit !== null && !reserved.has(explicit)) {
       assigned[index] = explicit
       reserved.add(explicit)
+    }
+  }
+
+  // An external editor may have added a numeric ID since the fallback was saved.
+  // Author-provided IDs always win, regardless of entry order.
+  for (let index = 0; index < list.length; index++) {
+    if (assigned[index] !== null || !legacyStringId(list[index])) continue
+    const pinned = explicitEntryId(list[index].extensions?.dsh_tavern_uid)
+    if (pinned !== null && !reserved.has(pinned)) {
+      assigned[index] = pinned
+      reserved.add(pinned)
     }
   }
 
@@ -64,6 +78,22 @@ function resolveEmbeddedEntryUids(entries) {
   }
 
   return assigned
+}
+
+// A deletion shifts indices and can promote a duplicate ID to the first occurrence.
+// Persist fallback UIDs before splicing, keeping legacy string IDs available to card scripts.
+function pinEmbeddedEntryUids(entries) {
+  const uids = resolveEmbeddedEntryUids(entries)
+  for (const [index, entry] of entries.entries()) {
+    const uid = uids[index]
+    if (explicitEntryId(entry?.id) === uid) continue
+    if (legacyStringId(entry)) {
+      if (entry.extensions?.dsh_tavern_uid === uid) continue
+      entries[index] = { ...entry, extensions: { ...entry.extensions, dsh_tavern_uid: uid } }
+    } else {
+      entries[index] = { ...entry, id: uid }
+    }
+  }
 }
 
 // Reserve the same fallback UIDs that readers see, without rewriting legacy card IDs.
@@ -518,6 +548,7 @@ export function updateWorldBookDocument(document, request = {}) {
   let operations = Array.isArray(request.operations) ? request.operations : (request.operations ? [request.operations] : [])
   let allocateEmbeddedUid
   if (identified.format !== 'sillytavern-worldbook') {
+    if (operations.some(operation => operation?.op === 'delete')) pinEmbeddedEntryUids(book.entries)
     const priority = { update: 0, delete: 1, add: 2 }
     operations = operations.slice().sort(function (left, right) {
       const order = (priority[str(left && left.op)] ?? 9) - (priority[str(right && right.op)] ?? 9)
