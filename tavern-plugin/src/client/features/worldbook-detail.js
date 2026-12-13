@@ -5,7 +5,6 @@
 		// the lamp filter, the sort (书中顺序 · 注入顺序 · 标题) and ＋ on one row; groups 常驻 · 非常驻 · 禁用 · 仅后台变量更新, each a windowed list). An entry's lamp is its
 		// state (蓝 常驻, 绿 非常驻, 灰 禁用). Every change saves itself when it is left (R17): one entry update per change, the book
 		// itself only when an entry is added or deleted; the head says 正在保存… / 已保存.
-		const WORLD_BOOK_SELECTIVE_LOGIC = [(globalThis.__dshTavernT?.("worldbookDetail.b1ec3b0a") ?? "至少一个命中"), (globalThis.__dshTavernT?.("worldbookDetail.74fc540b") ?? "不全部命中"), (globalThis.__dshTavernT?.("worldbookDetail.0de7996c") ?? "全部不命中"), (globalThis.__dshTavernT?.("worldbookDetail.27903e5e") ?? "全部命中")];
 		const WORLD_BOOK_CHANNEL_OPTIONS = [
 			{ value: "auto", label: (globalThis.__dshTavernT?.("common.4afad877") ?? "自动") },
 			{ value: "prefix", label: (globalThis.__dshTavernT?.("common.668cf70f") ?? "稳定前缀") },
@@ -54,19 +53,12 @@
 					? h(InlineField, { kind: "text", multiline: true, lines: true, wide: true, hideLabel: true, trim: false, label: (globalThis.__dshTavernT?.("common.163aec91") ?? "内容"), value: props.value, autoEdit: true, onCommit: props.onCommit })
 					: h("div", { className: "dsh-wbd-text-body", "data-empty": (globalThis.__dshTavernT?.("worldbookDetail.b4473300") ?? "还没有内容"), onDoubleClick: readOnly ? undefined : function () { setEditing(true); } }, props.value));
 		}
-		// An entry's fields. 标题 · 状态 · 触发词 · 内容 first; the rest of the trigger rules and the SillyTavern-only fields are two
-		// folded headings. Each field saves when it is left (onPatch).
+		// An entry's fields: 标题 · 状态 · 注入通道 · 触发词 · 内容. Legacy trigger-rule and SillyTavern-compat fields remain in
+		// the underlying data and runtime activation logic, but are hidden from the entry editor UI. Each field saves when left.
 		function WorldBookEntryEditor(props) {
-			const h = React.createElement, entry = props.entry, codeOnly = isMvuCodeEntry(entry), background = isMvuUpdateEntry(entry) || codeOnly, st = props.format === "sillytavern-worldbook";
+			const h = React.createElement, entry = props.entry, codeOnly = isMvuCodeEntry(entry), background = isMvuUpdateEntry(entry) || codeOnly;
 			const set = function (patch) { return props.onPatch(patch); };
 			const help = function (label, text) { return h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label + " 说明")) }, text); };
-			const number = function (key, label, fallback, extra) {
-				return h(InlineField, Object.assign({ key: key, kind: "number", integer: true, label: label, value: entry[key] ?? (extra && extra.optional ? null : fallback),
-					onCommit: function (value) { return set({ [key]: value === null ? (extra && extra.optional ? null : fallback) : value }); } }, extra || {}));
-			};
-			const toggle = function (key, label, checked, tip) {
-				return h(InlineRow, { key: key, label: label, help: tip ? help(label, tip) : null }, h(Switch, { label: label, checked: checked, onChange: function (value) { return set({ [key]: value }); } }));
-			};
 			const words = !background && entry.constant !== true;
 			const bookChannel = worldBookChannelValue(props.bookChannel);
 			const entryChannel = worldBookChannelValue(entry.channel);
@@ -88,34 +80,7 @@
 					}) : null,
 					words ? h(InlineField, { key: "primaryKeys", kind: "chips", label: (globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"), value: entry.primaryKeys || [], help: help((globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"), (globalThis.__dshTavernT?.("worldbookDetail.6314153f") ?? "在本轮输入和近期对话中匹配，默认忽略大小写。可以写 /正则/，也可在触发规则中开启整词匹配。")), onCommit: function (value) { return set({ primaryKeys: value }); } }) : null,
 					words ? h(InlineField, { key: "secondaryKeys", kind: "chips", label: (globalThis.__dshTavernT?.("worldbookDetail.e58134f3") ?? "二级触发词"), hideEmpty: true, value: entry.secondaryKeys || [], onCommit: function (value) { return set({ secondaryKeys: value }); } }) : null),
-				h(WorldBookEntryText, { value: entry.content || "", readOnly: codeOnly, onCommit: function (value) { return set({ content: value }); } }),
-				h(packUi.StageSection, { level: 2, title: (globalThis.__dshTavernT?.("worldbookDetail.7106dc46") ?? "触发规则"), foldKey: "worldbook-detail:entry-rules", defaultFolded: true,
-					help: (globalThis.__dshTavernT?.("worldbookDetail.a81d2bc3") ?? "默认扫描 2 条消息，通常是本轮输入和上一条剧情正文。自动注入的静态条目优先按 BM25 相关性挑选，同分时沿用原有激活顺序。") },
-					h(InlineGrid, { label: (globalThis.__dshTavernT?.("worldbookDetail.7106dc46") ?? "触发规则"), columns: 2, className: "dsh-wbd-fields" },
-						number("order", (globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"), 100),
-						number("displayIndex", (globalThis.__dshTavernT?.("worldbookDetail.0128a293") ?? "展示顺序"), props.index),
-						number("scanDepth", (globalThis.__dshTavernT?.("worldbookDetail.9475bc8f") ?? "扫描消息数"), null, { optional: true, min: 0, max: 1000, placeholder: (globalThis.__dshTavernT?.("worldbookDetail.f5a9392b") ?? "跟随世界书") }),
-						h(InlineField, { key: "selectiveLogic", kind: "menu", label: (globalThis.__dshTavernT?.("worldbookDetail.9db6f894") ?? "二级条件"), value: entry.selectiveLogic || 0,
-							options: WORLD_BOOK_SELECTIVE_LOGIC.map(function (label, value) { return { value: value, label: label }; }), onCommit: function (value) { return set({ selectiveLogic: value }); } }),
-						number("delayUntilRecursion", (globalThis.__dshTavernT?.("worldbookDetail.d5a2c0c7") ?? "递归等级"), 0, { min: 0 }),
-						h(InlineField, { key: "group", kind: "text", label: (globalThis.__dshTavernT?.("worldbookDetail.058265b8") ?? "包含组"), value: entry.group || "", onCommit: function (value) { return set({ group: value }); } }),
-						number("groupWeight", (globalThis.__dshTavernT?.("worldbookDetail.07f9f1f5") ?? "组权重"), 100, { min: 0 }),
-						h(InlineField, { key: "position", kind: st ? "number" : "text", integer: st || undefined, label: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"), value: entry.position ?? (st ? 0 : ""),
-							onCommit: function (value) { return set({ position: st ? (value === null ? 0 : value) : value }); } }),
-						toggle("selective", (globalThis.__dshTavernT?.("worldbookDetail.a6d89c08") ?? "使用二级条件"), entry.selective === true),
-						toggle("caseSensitive", (globalThis.__dshTavernT?.("worldbookDetail.e6f5345b") ?? "区分大小写"), entry.caseSensitive === true),
-						toggle("matchWholeWords", (globalThis.__dshTavernT?.("worldbookDetail.75a0da54") ?? "整词匹配"), entry.matchWholeWords === true),
-						toggle("groupOverride", (globalThis.__dshTavernT?.("worldbookDetail.697b671d") ?? "组内按排序"), entry.groupOverride === true),
-						toggle("useGroupScoring", (globalThis.__dshTavernT?.("worldbookDetail.3db756c0") ?? "组内计分"), entry.useGroupScoring === true),
-						toggle("excludeRecursion", (globalThis.__dshTavernT?.("worldbookDetail.8c84cdaa") ?? "不被递归触发"), entry.excludeRecursion === true),
-						toggle("preventRecursion", (globalThis.__dshTavernT?.("worldbookDetail.331c96a5") ?? "不触发递归"), entry.preventRecursion === true))),
-				h(packUi.StageSection, { level: 2, title: (globalThis.__dshTavernT?.("worldbookDetail.06e8a356") ?? "兼容字段"), foldKey: "worldbook-detail:entry-compat", defaultFolded: true,
-					help: (globalThis.__dshTavernT?.("worldbookDetail.8514e72c") ?? "只用于和 SillyTavern 互相导入导出，不影响这里的游玩；人物卡脚本仍能读到。") },
-					h(InlineGrid, { label: (globalThis.__dshTavernT?.("worldbookDetail.06e8a356") ?? "兼容字段"), columns: 2, className: "dsh-wbd-fields" },
-						number("depth", (globalThis.__dshTavernT?.("worldbookDetail.a1128a97") ?? "深度"), 4),
-						number("probability", (globalThis.__dshTavernT?.("worldbookDetail.1b95e9d5") ?? "概率 %"), 100, { min: 0, max: 100 }),
-						toggle("probabilityEnabled", (globalThis.__dshTavernT?.("worldbookDetail.3680f895") ?? "启用概率"), entry.probabilityEnabled !== false),
-						toggle("vectorized", (globalThis.__dshTavernT?.("worldbookDetail.ea611e31") ?? "向量候选"), entry.vectorized === true))));
+				h(WorldBookEntryText, { value: entry.content || "", readOnly: codeOnly, onCommit: function (value) { return set({ content: value }); } }));
 		}
 		function WorldBookDetail(props) {
 			const askConfirm = useTavernConfirm(props.sessionId);
