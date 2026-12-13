@@ -2168,7 +2168,11 @@ test('0.3.0-rc.1: tavern.css, theme.css, and paper.css replace stale CSS module 
   assert.equal(tavernCss.includes('[data-context-menu-trigger][class*="_headerMenuButton"]'), false)
   assert.match(tavernCss, /\[class\*="_menu"\]\[role="menu"\]:has\(>\s*\[class\*="_groups"\]\s*>\s*\[role="menuitemradio"\]\)/)
   assert.equal(tavernCss.includes('_7KE1Ra_menu'), false)
-  assert.ok(tavernCss.includes('[data-slot="settings.launcher.notifications"]'))
+  const notificationLines = tavernCss.match(/[^\r\n]*_notifications[^\r\n]*/g) || []
+  assert.equal(notificationLines.length, 4, 'tavern.css must keep all 4 mobile _notifications selector lines')
+  for (const line of notificationLines) {
+    assert.ok(line.includes('[data-slot="settings.launcher.notifications"]'), `every _notifications selector must pair with settings.launcher.notifications: ${line}`)
+  }
 
   const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
   assert.ok(themeCss.includes('[data-chat-running]'))
@@ -2178,10 +2182,56 @@ test('0.3.0-rc.1: tavern.css, theme.css, and paper.css replace stale CSS module 
     assert.equal(paperCss.includes(stale), false, `paper.css must not depend on stale CSS hash ${stale}`)
   }
   assert.ok(paperCss.includes('[data-composer-card] [class*="_add"]'))
-  assert.ok(paperCss.includes('[data-composer-card] [class*="_trigger"]'))
+  assert.ok(paperCss.includes('[data-composer-card] button[class*="_trigger"]'))
+  assert.equal(paperCss.includes('[data-composer-card] [class*="_trigger"]'), false, 'paper.css must scope _trigger to button elements')
   assert.ok(paperCss.includes('[data-composer-card] [class*="_primary"]'))
   assert.ok(paperCss.includes('[data-dockkit-strip] [class*="_iconButton"]'))
   assert.ok(paperCss.includes('[class*="_root"]:has(> [data-composer-card])'))
+})
+
+test('0.3.0-rc.1: dsh-dream-skin material rules and probes support hash-free 0.3.0 selectors without regressing Bloom or closed right sidebar', () => {
+  const dreamClient = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/client.js', import.meta.url), 'utf8')
+  const dreamClientUnescaped = dreamClient.replaceAll('\\"', '"')
+  const bloomCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/src/bloom-appearance.css', import.meta.url), 'utf8')
+
+  assert.ok(bloomCss.includes(':is([data-composer-card], .uV2eYG_card, [data-dsh-dream-skin-composer])::before'))
+  assert.ok(dreamClientUnescaped.includes(':is([data-composer-card], .uV2eYG_card, [data-dsh-dream-skin-composer])::before'), 'dsh-dream-skin/lib/client.js must inline updated BLOOM_APPEARANCE_CSS')
+  assert.match(dreamClient, /const COMPOSER_HASH_CARDS = "\[data-composer-card\], \.uV2eYG_card"/)
+
+  for (const selector of [
+    '[data-approval-key] > [class*="_card"]',
+    '[data-testid="todo-panel"], [data-queue-dock] > [class*="_panel"]',
+    '[class*="_root"]:has(> [data-composer-card])',
+    'body:not([data-dsh-bloom-backdrop]) [data-sidebar-right-panel][data-sidebar-right-open]',
+    '[data-sidebar-right-panel] :is([data-dockkit-pane], [data-dsh-pane], [class*="_emptyTabHost"], [class*="_paneContent"], [class*="_workbench"], [class*="_explorerBody"])',
+    'body:not(.dsh-tavern-shell-active) [class*="_sidebarCol"] [class*="_root"]:not([class*="_collapsed"]) > [class*="_footArea"]',
+    '[class*="_sidebarCol"] :is([class*="_footArea"], [class*="_settingsArea"], [class*="_footerActions"])',
+    '[class*="_sidebarCol"] :is([class*="_scrollFade"], [class*="_fade"])',
+    '[data-question-key] > section[class*="_card"], [data-plan-review-key] > section[class*="_card"]',
+    '[data-composer-card], .uV2eYG_card, [" + COMPOSER_CARD_ATTR + "]',
+    '[data-composer-card]::before,',
+    'html[data-dsh-material="liquid"] [data-composer-card]::before,',
+    'html[data-dsh-material="liquid"] [data-composer-card]::after,',
+    'html[data-dsh-material="liquid"] [data-question-key] > section[class*="_card"],',
+    'html[data-dsh-material="liquid"] [data-plan-review-key] > section[class*="_card"],',
+    'html[data-dsh-material="liquid"] [data-composer-card],',
+  ]) {
+    assert.ok(dreamClientUnescaped.includes(selector), `dsh-dream-skin/lib/client.js must include hash-free selector: ${selector}`)
+  }
+
+  const probeMatch = dreamClient.match(/const MATERIAL_SELECTOR_PROBES = \[([\s\S]*?)\];/)
+  assert.ok(probeMatch, 'MATERIAL_SELECTOR_PROBES must exist')
+  const probeBlock = probeMatch[1]
+  assert.equal(probeBlock.includes('COMPOSER_CARD_ATTR'), false, 'T1: probes must not depend on COMPOSER_CARD_ATTR')
+  assert.equal(probeBlock.includes('data-dsh-dream-skin-composer'), false, 'T1: probes must not depend on data-dsh-dream-skin-composer')
+  for (const probe of [
+    '[class*="_root"]:has(> [data-composer-card]), .uV2eYG_root',
+    '[data-sidebar-right-panel], .nArs4W_panel',
+    '[class*="_sidebarCol"] :is([class*="_footArea"], [class*="_settingsArea"], [class*="_footerActions"])',
+    '[class*="_sidebarCol"] :is([class*="_scrollFade"], [class*="_fade"])',
+  ]) {
+    assert.ok(probeBlock.includes(probe), `MATERIAL_SELECTOR_PROBES must check resident 0.3.0 selector: ${probe}`)
+  }
 })
 
 test('0.3.0-rc.1: sidebar isolates props.useSessionStatus in SessionStatusSubscriber for split dsh-client-ui-session-status', () => {

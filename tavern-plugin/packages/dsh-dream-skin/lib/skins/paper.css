@@ -269,8 +269,8 @@ body ::-webkit-scrollbar-track { background: transparent; }
   border-radius: var(--r-sm) !important;
 }
 [data-composer-card] [class*="_add"]:hover,
-[data-composer-card] [class*="_trigger"]:hover { background: var(--bg-sunken) !important; color: var(--text-primary) !important; }
-[data-composer-card] [class*="_trigger"] { font-size: 13px !important; color: var(--text-secondary) !important; }
+[data-composer-card] button[class*="_trigger"]:hover { background: var(--bg-sunken) !important; color: var(--text-primary) !important; }
+[data-composer-card] button[class*="_trigger"] { font-size: 13px !important; color: var(--text-secondary) !important; }
 
 /* 发送键：陶土色 34px 圆角方形（禁止圆形/渐变） */
 [data-composer-card] [class*="_primary"] {
