@@ -261,7 +261,7 @@ export function createSettlementRun(deps) {
       latest = head?.chat
       // The turn just settled, so what follows 本轮结算完 (needs, outputs) knows which turn it is.
       if (Number.isSafeInteger(head?.messageCount) && head.messageCount > 0) {
-        const last = (await chatPersistence.readSlice(chatId, [head.messageCount - 1]))?.chat?.messages?.at(-1)
+        const last = (await chatPersistence.readSlice(chatId, [head.messageCount - 1], []))?.chat?.messages?.at(-1)
         if (last?.role === 'assistant' && Number.isSafeInteger(Number(last.turn)) && Number(last.turn) > 0) turn = Number(last.turn)
       }
     } catch { latest = latest ?? null }

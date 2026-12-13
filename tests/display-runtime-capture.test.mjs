@@ -82,3 +82,36 @@ test('frame runtime reports are coalesced; first capture, errors and layout save
   assert.deepEqual(writes, ['a', 'd', 'e'])
   clock = 40000; assert.equal((await report('f', { errors: [{ kind: 'error', message: 'boom' }] })).captured, true)
 })
+
+test('captureDisplayRuntime passes narrow returnProjection to patchChat', async () => {
+  const seenMeta = []
+  const capture = createDisplayRuntimeCapture({
+    readSessionMap: async () => ({ s: 'c' }),
+    chatPersistence: {
+      readDisplayRuntimeState: async () => ({
+        id: 'c',
+        sessionId: 's',
+        mode: 'story',
+        _storageRevision: 3,
+        updatedAt: 1000,
+        backgroundConfigVersion: 1,
+        conversationFeaturesVersion: 1,
+        messageIndex: 0,
+        displayRuntime: null
+      })
+    },
+    chatForSession: async () => { throw new Error('should not read full chat') },
+    displayRuntimeStore: {
+      read: async () => ({ frames: [] }),
+      mergeFrame: async () => {}
+    },
+    patchChat: async (_id, _rev, _changes, meta) => {
+      seenMeta.push(meta)
+      return { id: 'c', _storageRevision: 4 }
+    }
+  })
+  const res = await capture('s', 1, 0, { captureKind: 'status-bar', errors: [] })
+  assert.equal(res.captured, true)
+  assert.equal(seenMeta.length, 1)
+  assert.deepEqual(seenMeta[0].returnProjection, ['id', '_storageRevision'])
+})

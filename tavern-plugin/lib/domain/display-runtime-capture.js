@@ -127,7 +127,7 @@ export function createDisplayRuntimeCapture({ readSessionMap, chatPersistence, c
       if (chat.rollbackUndo?.ready && chat.rollbackUndo.storageRevision === chat._storageRevision) {
         changes.push({ op: 'set', path: ['rollbackUndo', 'storageRevision'], value: chat._storageRevision + 1 })
       }
-      const saved = await patchChat(chat.id, chat._storageRevision, changes, { source: 'display.capture', touchUpdatedAt: false })
+      const saved = await patchChat(chat.id, chat._storageRevision, changes, { source: 'display.capture', touchUpdatedAt: false, returnProjection: ['id', '_storageRevision'] })
       if (saved) return { captured: true, turn, partIndex: index, captureKind: capture.captureKind }
     }
     throw new Error('状态栏诊断保存时对话持续变化，请稍后重试')

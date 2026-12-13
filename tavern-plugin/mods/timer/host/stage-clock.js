@@ -41,7 +41,7 @@ export function createStageTimerClock({stage,readChat,readDirection,patchChat,en
   async function flush(sessionId,attempt=0) {
     const chat=await readChat(sessionId),found=held(sessionId,chat)
     if(!found)return
-    if(await patchChat(chat.id,chat._storageRevision,[{op:'set',path:['messages',found.index,field],value:found.value.saved}],{source:'stage-timer.clock',touchUpdatedAt:false}))release(sessionId)
+    if(await patchChat(chat.id,chat._storageRevision,[{op:'set',path:['messages',found.index,field],value:found.value.saved}],{source:'stage-timer.clock',touchUpdatedAt:false,returnProjection:['id','_storageRevision']}))release(sessionId)
     else if(attempt===0)return flush(sessionId,1)
     else release(sessionId)
   }
@@ -164,7 +164,7 @@ export function createStageTimerClock({stage,readChat,readDirection,patchChat,en
       result={enabled:true,timer:shown?shown.timer:timer,checkpoint:shown?shown.checkpoint:checkpoint,revision:change || hold?saved.revision:local?.revision || 0,now:stamp,event,
         fallbackAction:event && timer.mode==='reply' && current.messages.at(-1)===message && args.waitingForInput===true && args.inputStarted!==true ? timer.onTimeout?.fallbackAction || null : null}
     }
-    if(change && !await patchChat(chat.id,chat._storageRevision,[change],{source:'stage-timer.clock',touchUpdatedAt:false})) {
+    if(change && !await patchChat(chat.id,chat._storageRevision,[change],{source:'stage-timer.clock',touchUpdatedAt:false,returnProjection:['id','_storageRevision']})) {
       // A concurrent projection receipt can advance the revision without changing
       // this clock. Re-read once, retaining the event's original arrival timestamp.
       if(attempt===0)return mutate(args,state,stamp,1)

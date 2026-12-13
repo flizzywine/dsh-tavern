@@ -156,6 +156,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     observeResourceSave(summary, work, s => options.recordResourceSave?.(sessionId, s))
   const patchMetadata = (source, sessionId, eventId, makeConflict) => ({
     source,
+    returnProjection: ['id', '_storageRevision', 'updatedAt'],
     assertCurrent() {
       settlement.assertEvent(sessionId, eventId)
       if (settlement.has(str(sessionId))) throw makeConflict()
@@ -227,7 +228,7 @@ export function createTavernScriptHostAdapter(options = {}) {
         const saved = options.patchChat && Number.isSafeInteger(chat._storageRevision) && chat._storageRevision > 0
           ? await options.patchChat(chat.id, chat._storageRevision, [
             { op: 'set', path: ['tavernScriptPrompts'], value: chat.tavernScriptPrompts }
-          ], { source: 'tavern-helper.prompts' })
+          ], { source: 'tavern-helper.prompts', returnProjection: ['id', '_storageRevision', 'updatedAt'] })
           : null
         if (!saved) await options.writeChat(chat, { source: 'tavern-helper.prompts' })
         else { chat._storageRevision = saved._storageRevision; chat.updatedAt = saved.updatedAt }

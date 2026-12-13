@@ -1,4 +1,5 @@
 import { assertWidgetSettlementAdmission } from './widget-variable-transaction.js'
+import { settlementCheckpointHeaderFields } from './chat-session-state.js'
 import { taskStateFields } from './task-state-reader.js'
 import { mergeProjectedHeader } from './chat-reads.js'
 import { createScopedMessages } from './scoped-messages.js'
@@ -363,7 +364,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
         // storage revision (and assertCurrent) inside its durable CAS write.
         if (store.readSlice && store.patchChat) {
           const selected = await store.readSettlementCheckpoint?.(chatId, messageId, begun.value.operationId)
-            || await store.readSlice(chatId, [messageId])
+            || await store.readSlice(chatId, [messageId], settlementCheckpointHeaderFields)
           const legacy = Object.values(selected?.chat.timeline?.operations || {}).some(op => op?.kind === 'body' && op.status === 'foreground-completed')
           if (selected?.chat.timeline?.schemaVersion === 1 && !legacy) {
             const before = selected.chat, after = structuredClone(before)
@@ -371,7 +372,8 @@ export function createBackgroundTaskCoordinator(options = {}) {
             const changes = diffJson(before, after)
             if (changes.every(c => c.path[0] === 'messages' && c.path[1] === 0 && c.path.length > 2)) {
               const saved = await serialize(chatId, () => store.patchChat(chatId, before._storageRevision,
-                changes.map(c => ({ ...c, path: ['messages', messageId, ...c.path.slice(2)] })), metadata), trace)
+                changes.map(c => ({ ...c, path: ['messages', messageId, ...c.path.slice(2)] })),
+                { ...metadata, returnProjection: ['id', '_storageRevision'] }), trace)
               if (saved) return
             }
           }
@@ -404,7 +406,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
                 || Object.keys(completed.chat.messages).some(key => !indices.includes(Number(key)))) break
               const changes = diffMvuChanges(before,completed.chat,indices)
               if (changes.some(c => c.path[0] === 'messages' && (!indices.includes(c.path[1]) || c.path.length < 2))) break
-              const saved = await serialize(chatId, () => store.patchChat(begun.chat.id,before._storageRevision,changes,{...metadata,returnProjection:'settlement'}))
+              const saved = await serialize(chatId, () => store.patchChat(begun.chat.id,before._storageRevision,changes,{...metadata,returnProjection:['id','_storageRevision','updatedAt']}))
               if (saved) return {chat:{...completed.chat,...saved,messages:completed.chat.messages},status:completed.value.status}
             }
           }

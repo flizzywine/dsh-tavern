@@ -134,7 +134,7 @@ export function createSettlementControls(deps) {
       const saved = await patchChat(chat.id, chat._storageRevision, [
         ...(mvuRetry === 'reset' ? [{op:'set',path:['messages',target.messageId,'mvu'],value:target.message.mvu}, ...(target.message.stageItems ? [{op:'set',path:['messages',target.messageId,'stageItems'],value:target.message.stageItems}] : [])] : []),
         {op:'set',path:['settleStatus'],value:'pending'}, {op:'set',path:['settleError'],value:null}
-      ], { source: 'settlement.retry' })
+      ], { source: 'settlement.retry', returnProjection: ['id', '_storageRevision', 'updatedAt'] })
       if (!saved) continue
       chat._storageRevision = saved._storageRevision
       chat.updatedAt = saved.updatedAt

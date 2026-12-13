@@ -361,7 +361,7 @@ export function createTurnOrchestrator(options) {
         const head = await store.readChatSlice(input.sessionId, [assistantIndex], ['id', '_storageRevision']).catch(() => null)
         const row = head?.denseMessages ? head.chat?.messages?.[0] : head?.chat?.messages?.[assistantIndex]
         if (head?.chat?.id === chat.id && row?.placeholder === true && !matches(row.narrativeDamper)) {
-          await store.patchChat(chat.id, head.chat._storageRevision, [{ op: 'set', path: ['messages', assistantIndex, 'narrativeDamper'], value: [clone(outcome)] }], { source: 'foreground.prepare-damper' }).catch(() => false)
+          await store.patchChat(chat.id, head.chat._storageRevision, [{ op: 'set', path: ['messages', assistantIndex, 'narrativeDamper'], value: [clone(outcome)] }], { source: 'foreground.prepare-damper', returnProjection: ['id', '_storageRevision'] }).catch(() => false)
         }
       } else if (typeof store.updateChat === 'function') {
         await store.updateChat(chat.id, current => {

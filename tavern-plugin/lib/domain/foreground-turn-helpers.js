@@ -513,7 +513,7 @@ export function createRuntimePresetResolver({
       const head = (await chatPersistence.readSlice(chat.id, [], ['_storageRevision', 'runtimePresetSnapshot.presetPath']))?.chat
       // Applying another preset meanwhile wins over refreshing this one.
       if (!head || head.runtimePresetSnapshot?.presetPath !== saved.presetPath) return saved
-      if (await patchChat(chat.id, head._storageRevision, [{ op: 'set', path: ['runtimePresetSnapshot'], value: fresh }], { source: 'preset.refresh', touchUpdatedAt: false })) break
+      if (await patchChat(chat.id, head._storageRevision, [{ op: 'set', path: ['runtimePresetSnapshot'], value: fresh }], { source: 'preset.refresh', touchUpdatedAt: false, returnProjection: ['id', '_storageRevision'] })) break
     }
     chat.runtimePresetSnapshot = fresh
     return fresh

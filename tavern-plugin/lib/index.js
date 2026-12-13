@@ -951,14 +951,14 @@ export async function apply(ctx, config) {
   // One message's own fields, patched against a one-row read: the history is not read whole.
   async function updateChatMessage(chatId, index, mutate, metadata) {
     for (let attempt = 0; attempt < 10; attempt++) {
-      const selected = (await chatPersistence.readSlice(chatId, [index]))?.chat
+      const selected = (await chatPersistence.readSlice(chatId, [index], ['id', '_storageRevision']))?.chat
       const before = selected?.messages?.[0]
       if (!before || !Number.isSafeInteger(selected._storageRevision)) break
       const after = structuredClone(before)
       mutate(after)
       const changes = diffJson(before, after).map(change => ({ ...change, path: ['messages', index, ...change.path] }))
       if (!changes.length) return true
-      if (await patchChat(chatId, selected._storageRevision, changes, metadata)) return true
+      if (await patchChat(chatId, selected._storageRevision, changes, { ...metadata, returnProjection: ['id', '_storageRevision'] })) return true
     }
     let written = false
     await rawUpdateChat(chatId, current => {
