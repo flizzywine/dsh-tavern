@@ -1,5 +1,5 @@
 {
-  "adaptedDshVersion": "0.3.0-rc.1",
+  "adaptedDshVersion": "0.2.2-rc.5",
   "minDshVersion": "0.2.0-rc.2",
   "belowDshVersion": "0.4.0",
   "blockedDshVersions": [],
@@ -52,7 +52,7 @@
       }
     }
   },
-  "recommendedDesktopVersion": "0.3.0-rc.1",
+  "recommendedDesktopVersion": "0.2.2-rc.5",
   "desktopReleasesUrl": "https://www.deepseek.com/harness/",
   "recommendedDshaVersion": "v0.2.0-rc2",
   "dshaReleasesUrl": "https://github.com/DSH-APP/DSHA/releases"

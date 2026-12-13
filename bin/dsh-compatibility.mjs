@@ -66,11 +66,6 @@ export function minimumNodeVersion(dshVersion) {
   return activeNodeRequirement(dshVersion).minNodeVersion
 }
 
-export function nodeRequirementLabel(dshVersion) {
-  const rule = activeNodeRequirement(dshVersion)
-  return rule.requirementLabel || `${rule.minNodeVersion}+`
-}
-
 // Desktop wrappers and Electron own their Node; the shell's Node may be older.
 export function hostNodeVersion(host, { env = process.env, run = spawnSync } = {}) {
   const desktopNode = (host === 'desktop' || host === 'next') && (env.DSH_DESKTOP_NODE_EXECUTABLE || env.DSH_DESKTOP_APP_EXECUTABLE)

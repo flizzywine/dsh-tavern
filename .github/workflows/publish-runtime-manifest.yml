@@ -72,20 +72,9 @@ jobs:
           npm ci --prefix "$sidebar_root" --legacy-peer-deps --no-audit --no-fund
           ln -s "$GITHUB_WORKSPACE/node_modules/react" "$sidebar_root/node_modules/react"
           ln -s "$GITHUB_WORKSPACE/node_modules/react-dom" "$sidebar_root/node_modules/react-dom"
-          for name in dsh-better-sidebar dsh-web-mobile; do
-            plugin="$sidebar_root/node_modules/$name"
-            patch=$(node --input-type=module -e '
-              import { adaptedDshVersion, hostLinePackages } from "./bin/dsh-compatibility.mjs"
-              import { readFileSync } from "node:fs"
-              const installed = JSON.parse(readFileSync(process.argv[1], "utf8"))
-              const pin = hostLinePackages(adaptedDshVersion)[installed.name]
-              if (installed.version !== pin.version) throw new Error(`${installed.name}: ${installed.version} != ${pin.version}`)
-              console.log(pin.patch)' "$plugin/package.json")
-            git -C "$plugin" apply "$GITHUB_WORKSPACE/$patch"
-            ln -s "$plugin" "$TAVERN_E2E_RUNTIME/lib/node_modules/$name"
-          done
           export TAVERN_E2E_SIDEBAR="$TAVERN_E2E_RUNTIME/lib/node_modules/dsh-better-sidebar"
-          export TAVERN_E2E_MOBILE="$TAVERN_E2E_RUNTIME/lib/node_modules/dsh-web-mobile"
+          ln -s "$sidebar_root/node_modules/dsh-better-sidebar" "$TAVERN_E2E_SIDEBAR"
+          git -C "$TAVERN_E2E_SIDEBAR" apply "$GITHUB_WORKSPACE/patches/dsh-better-sidebar@0.33.0.patch"
           node tests/e2e/runtime-archive.mjs "$RUNNER_TEMP/runtime.zip" dsh-tavern-runtime.json
       - uses: actions/upload-artifact@v4
         if: failure()
