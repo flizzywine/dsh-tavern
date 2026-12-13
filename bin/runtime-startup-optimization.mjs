@@ -601,6 +601,33 @@ export const RUNTIME_MINIFY_PROTECTED_PACKAGES = new Set([
   'dsh-client-ui-theme',
 ])
 const RUNTIME_ASCII_MIN_MARKER = '/*dsh-min1*/'
+const EXTERNAL_PATCH_MARKER_RE = /(?:\[dsh-purge\]|\bdsh-purge\b|(?:^|[^\w-])@?dsh-no-minify\b)/i
+
+export function hasExternalPatchMarker(source) {
+  return typeof source === 'string' && EXTERNAL_PATCH_MARKER_RE.test(source)
+}
+
+function normalizeMinifyPackageName(name) {
+  const trimmed = String(name ?? '').trim()
+  if (!trimmed) return ''
+  return trimmed.startsWith('@deepseek-ai/') ? trimmed.slice('@deepseek-ai/'.length) : trimmed
+}
+
+function resolveExcludedMinifyPackages({ excludePackages, env = process.env } = {}) {
+  const excluded = new Set(RUNTIME_MINIFY_PROTECTED_PACKAGES)
+  const rawEnv = typeof env?.DSH_TAVERN_MINIFY_EXCLUDE === 'string' ? env.DSH_TAVERN_MINIFY_EXCLUDE : ''
+  for (const token of rawEnv.split(',')) {
+    const normalized = normalizeMinifyPackageName(token)
+    if (normalized) excluded.add(normalized)
+  }
+  if (excludePackages) {
+    for (const pkg of excludePackages) {
+      const normalized = normalizeMinifyPackageName(pkg)
+      if (normalized) excluded.add(normalized)
+    }
+  }
+  return excluded
+}
 
 function collectMinifiableJsFiles(dir, out = []) {
   let entries
@@ -619,14 +646,17 @@ function collectMinifiableJsFiles(dir, out = []) {
 }
 
 // ASCII-minify installed DSH runtime and profile plugin server scripts (never
-// touching anchor-patched packages or symlinked source trees) to slash V8
-// script.source and line_ends memory. Runs once per runtime stamp.
-export async function minifyRuntimePackages({ runtimeNodeModules, extraDirs = [], esbuildModulePath } = {}) {
+// touching anchor-patched packages, externally patched files, or symlinked
+// source trees) to slash V8 script.source and line_ends memory. Runs once per
+// runtime stamp.
+export async function minifyRuntimePackages({ runtimeNodeModules, extraDirs = [], esbuildModulePath, excludePackages, env = process.env } = {}) {
+  if (env?.DSH_TAVERN_RUNTIME_MINIFY === '0') return { minified: 0 }
   if (!esbuildModulePath || !existsSync(esbuildModulePath)) return { minified: 0 }
   let transform
   try { ({ transform } = await import(pathToFileURL(esbuildModulePath).href)) } catch { return { minified: 0 } }
   if (typeof transform !== 'function') return { minified: 0 }
 
+  const excludedPackages = resolveExcludedMinifyPackages({ excludePackages, env })
   const targets = []
   if (runtimeNodeModules) {
     const scopeDir = path.join(runtimeNodeModules, '@deepseek-ai')
@@ -634,12 +664,15 @@ export async function minifyRuntimePackages({ runtimeNodeModules, extraDirs = []
     try { entries = readdirSync(scopeDir, { withFileTypes: true }) } catch {}
     for (const entry of entries) {
       if (entry.isSymbolicLink() || !entry.isDirectory()) continue
-      if (RUNTIME_MINIFY_PROTECTED_PACKAGES.has(entry.name)) continue
+      if (excludedPackages.has(entry.name)) continue
       collectMinifiableJsFiles(path.join(scopeDir, entry.name, 'lib'), targets)
     }
   }
   for (const dir of extraDirs) {
     if (!dir || !existsSync(dir)) continue
+    const dirName = path.basename(dir)
+    const pkgName = dirName === 'lib' ? path.basename(path.dirname(dir)) : dirName
+    if (excludedPackages.has(pkgName)) continue
     try { if (lstatSync(dir).isSymbolicLink()) continue } catch { continue }
     collectMinifiableJsFiles(dir, targets)
   }
@@ -654,6 +687,7 @@ export async function minifyRuntimePackages({ runtimeNodeModules, extraDirs = []
         const raw = readFileSync(file, 'utf8')
         if (raw.length < 512 || raw.startsWith(RUNTIME_ASCII_MIN_MARKER) || raw.endsWith(RUNTIME_ASCII_MIN_MARKER)) continue
         if (raw.startsWith('#!')) continue
+        if (hasExternalPatchMarker(raw)) continue
         const res = await transform(raw, {
           loader: 'js',
           minifyWhitespace: true,

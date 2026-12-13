@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { RUNTIME_MINIFY_PROTECTED_PACKAGES, buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, escapeNonAsciiToLatin1, lowMemoryNodeArgs, lowMemoryProcessEnv, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from '../bin/runtime-startup-optimization.mjs'
+import { RUNTIME_MINIFY_PROTECTED_PACKAGES, buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, escapeNonAsciiToLatin1, hasExternalPatchMarker, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from '../bin/runtime-startup-optimization.mjs'
 
 test('deduplicateRuntimePackages links identical nested copies and stays idempotent', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-dedupe-'))
@@ -370,6 +370,125 @@ test('patchClientModulesOnDemand supports DSH 0.3.0-alpha.1 rebuilt() layout and
     // DSH 0.2.3-alpha.2+ / 0.3.0-alpha.1 removed lib/types/providers.js from dsh-tool-cordis.
     mkdirSync(path.join(nm, '@deepseek-ai', 'dsh-tool-cordis', 'lib'), { recursive: true })
     assert.equal(patchToolCordisLazyCatalog({ runtimeNodeModules: nm }), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('hasExternalPatchMarker detects third-party patch and opt-out markers without false positives', () => {
+  assert.equal(hasExternalPatchMarker('// [dsh-purge] patched\nexport const x = 1\n'), true)
+  assert.equal(hasExternalPatchMarker('/* dsh-purge */\nexport const x = 1\n'), true)
+  assert.equal(hasExternalPatchMarker('/* DSH-PURGE v2 */\nexport const x = 1\n'), true)
+  assert.equal(hasExternalPatchMarker('/* dsh-no-minify */\nexport const x = 1\n'), true)
+  assert.equal(hasExternalPatchMarker('// @dsh-no-minify\nexport const x = 1\n'), true)
+  assert.equal(hasExternalPatchMarker('// @DSH-NO-MINIFY: keep original formatting\nexport const x = 1\n'), true)
+
+  assert.equal(hasExternalPatchMarker('export function normalCode(value) {\n  return value + 1\n}\n'), false)
+  assert.equal(hasExternalPatchMarker('const foo_dsh-no-minify = 1\n'), false)
+  assert.equal(hasExternalPatchMarker(''), false)
+  assert.equal(hasExternalPatchMarker(null), false)
+})
+
+test('minifyRuntimePackages skips externally patched files, honors env opt-out and exclude lists, and stays idempotent', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-minify-'))
+  try {
+    const nm = path.join(root, 'node_modules')
+    const stubEsbuild = path.join(root, 'stub-esbuild.mjs')
+    writeFileSync(stubEsbuild, [
+      'export async function transform(code) {',
+      '  const stripped = code.replace(/\\/\\*[\\s\\S]*?\\*\\//g, "").replace(/\\/\\/[^\\n]*/g, "").replace(/\\s+/g, " ").trim()',
+      '  return { code: stripped }',
+      '}',
+      '',
+    ].join('\n'))
+
+    const padding = Array.from({ length: 20 }, (_, i) => `  const line${i} = "padding-value-${i}";`).join('\n')
+    const normalSource = `// normal upstream comment\nexport function normal() {\n${padding}\n  return line0;\n}\n`
+    const purgeSource = `// [dsh-purge] custom patch\nexport function purged() {\n${padding}\n  return line0;\n}\n`
+    const noMinifySource = `/* dsh-no-minify */\nexport function optedOut() {\n${padding}\n  return line0;\n}\n`
+    const excludedBareSource = `export function excludedBare() {\n${padding}\n  return line0;\n}\n`
+    const excludedScopedSource = `export function excludedScoped() {\n${padding}\n  return line0;\n}\n`
+    const excludedParamSource = `export function excludedParam() {\n${padding}\n  return line0;\n}\n`
+
+    const writePkgFile = (pkg, rel, content) => {
+      const file = path.join(nm, '@deepseek-ai', pkg, 'lib', rel)
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, content, 'utf8')
+      return file
+    }
+
+    const normalFile = writePkgFile('dsh-normal', 'index.js', normalSource)
+    const purgeFile = writePkgFile('dsh-with-purge', 'index.js', purgeSource)
+    const noMinifyFile = writePkgFile('dsh-with-optout', 'index.js', noMinifySource)
+    const excludedBareFile = writePkgFile('dsh-exclude-bare', 'index.js', excludedBareSource)
+    const excludedScopedFile = writePkgFile('dsh-exclude-scoped', 'index.js', excludedScopedSource)
+    const excludedParamFile = writePkgFile('dsh-exclude-param', 'index.js', excludedParamSource)
+
+    // DSH_TAVERN_RUNTIME_MINIFY=0 disables all minification.
+    const disabled = await minifyRuntimePackages({
+      runtimeNodeModules: nm,
+      esbuildModulePath: stubEsbuild,
+      env: { DSH_TAVERN_RUNTIME_MINIFY: '0' },
+    })
+    assert.deepEqual(disabled, { minified: 0 })
+    assert.equal(readFileSync(normalFile, 'utf8'), normalSource)
+
+    // Normal run minifies only unprotected, unpatched, non-excluded files.
+    const first = await minifyRuntimePackages({
+      runtimeNodeModules: nm,
+      esbuildModulePath: stubEsbuild,
+      excludePackages: ['dsh-exclude-param'],
+      env: { DSH_TAVERN_MINIFY_EXCLUDE: 'dsh-exclude-bare, @deepseek-ai/dsh-exclude-scoped' },
+    })
+    assert.deepEqual(first, { minified: 1 })
+    assert.match(readFileSync(normalFile, 'utf8'), /\/\*dsh-min1\*\/$/)
+    assert.equal(readFileSync(purgeFile, 'utf8'), purgeSource)
+    assert.equal(readFileSync(noMinifyFile, 'utf8'), noMinifySource)
+    assert.equal(readFileSync(excludedBareFile, 'utf8'), excludedBareSource)
+    assert.equal(readFileSync(excludedScopedFile, 'utf8'), excludedScopedSource)
+    assert.equal(readFileSync(excludedParamFile, 'utf8'), excludedParamSource)
+
+    // Second run is idempotent.
+    const second = await minifyRuntimePackages({
+      runtimeNodeModules: nm,
+      esbuildModulePath: stubEsbuild,
+      excludePackages: ['dsh-exclude-param'],
+      env: { DSH_TAVERN_MINIFY_EXCLUDE: 'dsh-exclude-bare, @deepseek-ai/dsh-exclude-scoped' },
+    })
+    assert.deepEqual(second, { minified: 0 })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('minifyRuntimePackages preserves externally patched files with real esbuild when installed', async t => {
+  const esbuildPath = path.resolve('node_modules', 'esbuild', 'lib', 'main.js')
+  if (!existsSync(esbuildPath)) {
+    t.skip('esbuild not installed in pure-node checkout')
+    return
+  }
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-minify-esbuild-'))
+  try {
+    const nm = path.join(root, 'node_modules')
+    const padding = Array.from({ length: 20 }, (_, i) => `  const line${i} = "padding-value-${i}";`).join('\n')
+    const normalSource = `export function normal() {\n${padding}\n  return line0;\n}\n`
+    const purgeSource = `// [dsh-purge]\nexport function purged() {\n${padding}\n  return line0;\n}\n`
+
+    const normalFile = path.join(nm, '@deepseek-ai', 'dsh-normal', 'lib', 'index.js')
+    const purgeFile = path.join(nm, '@deepseek-ai', 'dsh-purged', 'lib', 'index.js')
+    mkdirSync(path.dirname(normalFile), { recursive: true })
+    mkdirSync(path.dirname(purgeFile), { recursive: true })
+    writeFileSync(normalFile, normalSource, 'utf8')
+    writeFileSync(purgeFile, purgeSource, 'utf8')
+
+    const res = await minifyRuntimePackages({
+      runtimeNodeModules: nm,
+      esbuildModulePath: esbuildPath,
+      env: {},
+    })
+    assert.deepEqual(res, { minified: 1 })
+    assert.match(readFileSync(normalFile, 'utf8'), /\/\*dsh-min1\*\/$/)
+    assert.equal(readFileSync(purgeFile, 'utf8'), purgeSource)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
