@@ -125,10 +125,66 @@ test('a saved fallback for a string ID yields to a numeric ID added by an extern
   assert.equal(exportSillyTavernWorldBook(document).entries[1].comment, 'C')
 })
 
+test('entry changes require a real ref and reject duplicate or conflicting deletions before editing', () => {
+  const embedded = { entries: [{}, {}, {}] }
+  const standalone = { entries: { 0: {}, 1: {}, 2: {} } }
+  for (const book of [embedded, standalone]) {
+    const apply = (...operations) => updateWorldBookDocument(book, { operations })
+    for (const op of ['update', 'delete']) {
+      for (const ref of [undefined, null, '', ' ', 'entry:', 'entry: ', [], ['entry:0']]) {
+        assert.throws(() => apply({ op, ref }), /条目/)
+      }
+      const del = { op: 'delete', ref: 'entry:1' }
+      const other = { op, ref: 'entry:1' }
+      assert.throws(() => apply(del, other), /重复|冲突/)
+      assert.throws(() => apply(other, del), /重复|冲突/)
+    }
+    const result = apply({ op: 'delete', ref: 'entry:0' }, { op: 'delete', ref: 'entry:2' })
+    assert.deepEqual(result.view.entries.map(entry => Number(entry.sourceUid)), [1])
+  }
+  for (const ref of ['entry:0x0', 'entry:00', 'entry:0.0', 'entry:+0', 'entry:0e2']) {
+    assert.throws(() => updateWorldBookDocument(embedded, { operations: { op: 'delete', ref } }), /条目/)
+  }
+})
+
+test('script allocation reserves standalone storage keys independently of entry UIDs', () => {
+  assert.deepEqual(exportCharacterBook({ entries: { 7: {}, 12: {} } }).entries.map(entry => entry.id), [7, 12])
+  const book = { entries: { 1: { uid: 0, comment: '原文' } } }
+  const result = patchBook(book, { upserts: [{ name: '新增' }] })
+  assert.deepEqual(result.document.entries[1], book.entries[1])
+  assert.equal(result.document.entries[2].comment, '新增')
+  const wrapped = patchBook({ entries: { 0: { uid: Number.MAX_SAFE_INTEGER } } }, { upserts: [{ name: '回绕' }] })
+  assert.equal(wrapped.document.entries[1].comment, '回绕')
+})
+
 test('embedded additions find free UIDs when the largest safe ID is already taken', () => {
   const book = { entries: [{ id: Number.MAX_SAFE_INTEGER }, {}, { id: 2 }] }
   const added = updateWorldBookDocument(book, { operations: [{ op: 'add' }, { op: 'add' }] })
   assert.deepEqual(added.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 1, 2, 0, 3])
+})
+
+test('clearing keyword overrides cannot revive stale card extensions or conversion provenance', () => {
+  const embedded = { case_sensitive: true, match_whole_words: true, entries: [
+    { id: 3, constant: false, extensions: { case_sensitive: false, match_whole_words: false, other: 42 } }
+  ] }
+  const edited = updateWorldBookDocument(embedded, { operations: {
+    op: 'update', ref: 'entry:0', patch: { caseSensitive: null, matchWholeWords: null }
+  } })
+  assert.equal(edited.view.entries[0].caseSensitive, null)
+  const standalone = exportSillyTavernWorldBook(embedded)
+  delete standalone.entries[3].constant
+  delete standalone.entries[3].caseSensitive
+  delete standalone.entries[3].matchWholeWords
+  delete standalone.case_sensitive
+  delete standalone.match_whole_words
+  const book = exportCharacterBook(standalone)
+  const [entry] = inspectWorldBookDocument(book).entries
+  assert.equal(entry.caseSensitive, null)
+  assert.equal(entry.matchWholeWords, null)
+  assert.equal(entry.rawEntry.extensions.other, 42)
+  assert.equal(Object.hasOwn(entry.rawEntry, 'constant'), false)
+  assert.equal(book.case_sensitive, undefined)
+  assert.equal(book.match_whole_words, undefined)
 })
 
 test('Tavern Helper and standalone additions wrap past MAX_SAFE_INTEGER to free UIDs without collision', () => {

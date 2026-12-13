@@ -315,7 +315,6 @@ function standaloneEntryFromEmbedded(value, index, resolvedUid) {
     keysecondary: array(entry.secondary_keys).map(str),
     comment: str(entry.comment || entry.name),
     content: str(entry.content),
-    constant: entry.constant === true,
     selective: entry.selective === true,
     order: numberOr(entry.insertion_order, 100),
     position: numberOr(position, entry.position === 'after_char' ? 1 : 0),
@@ -354,8 +353,9 @@ function standaloneEntryFromEmbedded(value, index, resolvedUid) {
     const name = names.find(function (candidate) { return hasOwn(extensions, candidate) })
     if (name !== undefined) exported[target] = clone(extensions[name])
   }
-  if (hasOwn(entry, 'case_sensitive')) exported.caseSensitive = booleanOrNull(entry.case_sensitive)
-  else if (hasOwn(extensions, 'case_sensitive')) exported.caseSensitive = extensions.case_sensitive === true
+  if (hasOwn(entry, 'case_sensitive') || hasOwn(extensions, 'case_sensitive')) {
+    exported.caseSensitive = booleanOrNull(entry.case_sensitive ?? extensions.case_sensitive)
+  }
   return exported
 }
 
@@ -376,12 +376,11 @@ export function exportSillyTavernWorldBook(document) {
   return exported
 }
 
-function embeddedEntryFromStandalone(value, index, original, replace = false) {
+function embeddedEntryFromStandalone(value, uid, original, replace = false) {
   const entry = object(value) || {}
   const previous = object(original) || {}
   const extensions = Object.assign({}, replace ? {} : object(previous.extensions) || {}, object(entry.extensions) || {})
   if (!hasOwn(object(entry.extensions) || {}, 'tavern_channel')) delete extensions.tavern_channel
-  const uid = numberOr(entry.uid, index)
   const position = numberOr(entry.position, 0)
   const exported = Object.assign({}, clone(replace ? entry : previous), {
     id: uid,
@@ -389,14 +388,20 @@ function embeddedEntryFromStandalone(value, index, original, replace = false) {
     secondary_keys: array(entry.keysecondary).map(str),
     comment: str(entry.comment || entry.name),
     content: str(entry.content),
-    constant: entry.constant === true,
     selective: entry.selective === true,
     insertion_order: numberOr(entry.order, 100),
     enabled: entry.disable !== true,
     position: position === 1 ? 'after_char' : 'before_char',
-    case_sensitive: entry.caseSensitive === true,
     extensions
   })
+  // Only an explicit false enables MVU keyword screening. Unset case sensitivity
+  // inherits from the book, including after an editor clears a previous override.
+  if (hasOwn(entry, 'constant')) exported.constant = entry.constant
+  else delete exported.constant
+  delete extensions.case_sensitive
+  delete extensions.match_whole_words
+  if (hasOwn(entry, 'caseSensitive')) exported.case_sensitive = booleanOrNull(entry.caseSensitive)
+  else delete exported.case_sensitive
   const optional = [
     ['displayIndex', 'display_index'],
     ['selectiveLogic', 'selective_logic'],
@@ -425,9 +430,6 @@ function embeddedEntryFromStandalone(value, index, original, replace = false) {
   }
   if (replace) {
     for (const key of ['uid', 'key', 'keysecondary', 'order', 'disable', 'caseSensitive']) delete exported[key]
-    delete extensions.case_sensitive
-    if (hasOwn(entry, 'caseSensitive')) exported.case_sensitive = booleanOrNull(entry.caseSensitive)
-    else delete exported.case_sensitive
   }
   return exported
 }
@@ -444,6 +446,7 @@ export function exportCharacterBook(document, options = {}) {
   if (hasOwn(book, 'description')) exported.description = str(book.description)
   for (const key of ['scan_depth', 'token_budget', 'recursive_scanning', 'case_sensitive', 'match_whole_words']) {
     if (hasOwn(book, key)) exported[key] = clone(book[key])
+    else if (key === 'case_sensitive' || key === 'match_whole_words') delete exported[key]
   }
   exported.extensions = Object.assign({}, object(original.extensions) || {}, object(book.extensions) || {})
   if (!hasOwn(object(book.extensions) || {}, 'tavern_channel') && !hasOwn(book, 'channel')) delete exported.extensions.tavern_channel
@@ -452,9 +455,9 @@ export function exportCharacterBook(document, options = {}) {
   const originals = new Map(originalEntries.map(function (entry, index) {
     return [originalUids[index], entry]
   }))
-  exported.entries = Object.values(book.entries).map(function (entry, index) {
-    const uid = numberOr(entry && entry.uid, index)
-    return embeddedEntryFromStandalone(entry, index, originals.get(uid), options.replace === true)
+  exported.entries = Object.entries(book.entries).map(function ([key, entry], index) {
+    const uid = numberOr(entry?.uid ?? key, index)
+    return embeddedEntryFromStandalone(entry, uid, originals.get(uid), options.replace === true)
   })
   return exported
 }
@@ -474,7 +477,12 @@ function assignKnownPatch(entry, patch, format, bookChannel = 'auto') {
   if (has('constant')) entry.constant = patch.constant === true
   if (has('selective')) entry.selective = patch.selective === true
   if (has('order')) entry[embedded ? 'insertion_order' : 'order'] = numberOr(patch.order, 100)
-  if (has('caseSensitive')) { if (embedded) entry.case_sensitive = booleanOrNull(patch.caseSensitive); else entry.caseSensitive = booleanOrNull(patch.caseSensitive) }
+  if (has('caseSensitive')) {
+    if (embedded) {
+      entry.case_sensitive = booleanOrNull(patch.caseSensitive)
+      delete extensions.case_sensitive
+    } else entry.caseSensitive = booleanOrNull(patch.caseSensitive)
+  }
   if (has('displayIndex')) { if (embedded) extensions.display_index = numberOr(patch.displayIndex, 0); else entry.displayIndex = numberOr(patch.displayIndex, 0) }
   if (has('selectiveLogic')) { if (embedded) extensions.selective_logic = numberOr(patch.selectiveLogic, 0); else entry.selectiveLogic = numberOr(patch.selectiveLogic, 0) }
   if (has('vectorized')) { if (embedded) extensions.vectorized = patch.vectorized === true; else entry.vectorized = patch.vectorized === true }
@@ -532,6 +540,24 @@ function editableDocument(document) {
   return Object.assign({}, raw, { entries: editableEntries(raw.entries) })
 }
 
+// Resolve references against the original list. A second splice at the same
+// position would otherwise delete the next entry, even with descending deletes.
+function checkedOperations(request, embedded) {
+  const list = Array.isArray(request) ? request : (request ? [request] : [])
+  const seen = new Map()
+  return list.map(operation => {
+    if (!object(operation)) throw new Error('世界书修改必须是对象')
+    const { op, ref } = operation
+    if (op === 'add') return operation
+    if (op !== 'update' && op !== 'delete') throw new Error('未知世界书操作: ' + str(op))
+    const key = typeof ref === 'string' ? ref.replace(/^entry:/, '') : (Number.isSafeInteger(ref) ? String(ref) : '')
+    if (!key.trim() || (embedded && !/^(0|[1-9]\d*)$/.test(key))) throw new Error('世界书条目编号无效或缺失')
+    if (seen.has(key) && (op === 'delete' || seen.get(key) === 'delete')) throw new Error('世界书条目删除重复或与修改冲突: ' + ref)
+    seen.set(key, op)
+    return { ...operation, key }
+  })
+}
+
 export function updateWorldBookDocument(document, request = {}) {
   const source = editableDocument(document)
   const identified = identifyDocument(source)
@@ -559,21 +585,18 @@ export function updateWorldBookDocument(document, request = {}) {
     if (Object.keys(extensions).length || Object.hasOwn(book, 'extensions')) book.extensions = extensions
   }
   const bookChannel = worldBookDefaultChannel(book)
-  let operations = Array.isArray(request.operations) ? request.operations : (request.operations ? [request.operations] : [])
+  const operations = checkedOperations(request.operations, identified.format !== 'sillytavern-worldbook')
   let allocateEmbeddedUid
   if (identified.format !== 'sillytavern-worldbook') {
     if (operations.some(operation => operation?.op === 'delete')) pinEmbeddedEntryUids(book.entries)
     const priority = { update: 0, delete: 1, add: 2 }
-    operations = operations.slice().sort(function (left, right) {
-      const order = (priority[str(left && left.op)] ?? 9) - (priority[str(right && right.op)] ?? 9)
-      if (order !== 0) return order
-      if (str(left && left.op) !== 'delete') return 0
-      return Number(str(right && right.ref).replace(/^entry:/, '')) - Number(str(left && left.ref).replace(/^entry:/, ''))
+    operations.sort(function (left, right) {
+      const order = priority[left.op] - priority[right.op]
+      return order || (left.op === 'delete' ? Number(right.key) - Number(left.key) : 0)
     })
   }
   for (const operation of operations) {
-    if (!object(operation)) throw new Error('世界书修改必须是对象')
-    const op = str(operation.op)
+    const { op, key } = operation
     if (identified.format === 'sillytavern-worldbook') {
       if (op === 'add') {
         const values = Object.values(book.entries).filter(object)
@@ -582,7 +605,6 @@ export function updateWorldBookDocument(document, request = {}) {
         book.entries[String(uid)] = entry
         continue
       }
-      const key = str(operation.ref).replace(/^entry:/, '')
       if (!Object.prototype.hasOwnProperty.call(book.entries, key)) throw new Error('世界书条目不存在: ' + operation.ref)
       if (op === 'delete') { delete book.entries[key]; continue }
       if (op === 'update') { book.entries[key] = assignKnownPatch(clone(object(book.entries[key]) || {}), object(operation.patch) || {}, identified.format, bookChannel); continue }
@@ -595,7 +617,7 @@ export function updateWorldBookDocument(document, request = {}) {
         book.entries.push(entry)
         continue
       }
-      const index = Number(str(operation.ref).replace(/^entry:/, ''))
+      const index = Number(key)
       if (!Number.isInteger(index) || index < 0 || index >= book.entries.length) throw new Error('世界书条目不存在: ' + operation.ref)
       if (op === 'delete') { book.entries.splice(index, 1); continue }
       if (op === 'update') { book.entries[index] = assignKnownPatch(clone(object(book.entries[index]) || {}), object(operation.patch) || {}, identified.format, bookChannel); continue }

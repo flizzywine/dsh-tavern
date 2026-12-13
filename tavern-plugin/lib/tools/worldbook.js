@@ -21,6 +21,18 @@ function entryText(ref, entry) {
 
 function text(value) { return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value)) }
 
+function bookSource(path) {
+  const normalized = normalizeResourcePath(path)
+  const kind = resourceKind(normalized)
+  if (kind === 'card') return { kind, cardPath: normalized }
+  if (kind === 'worldbook') return { kind: 'standalone', path: normalized }
+  throw new Error('世界书引用路径类型不正确')
+}
+
+function sourcePath(source) {
+  return source?.kind === 'card' ? source.cardPath : source?.path
+}
+
 export function registerWorldbookTools({
   chatForSession,
   checkCard,
@@ -29,12 +41,41 @@ export function registerWorldbookTools({
   tools,
   worldBooks,
 }) {
+  async function readBound(chat) {
+    const card = await readChatCard(chat)
+    return { card, record: await worldBooks.bound(chat.cardPath, card, chat) }
+  }
+
+  async function boundWriteSource(chat, operations) {
+    const { card, record } = await readBound(chat)
+    // A merged UID or a snapshot ref need not identify the same row in any live source.
+    if (record?.mergedSources || record?.localChatId != null || chat.openingWorldbookSnapshot?.version === 1) {
+      const paths = (record?.mergedSources || [record]).map(item => sourcePath(item?.source)).filter(Boolean)
+      throw new Error('合并书或会话快照不能直接修改，请指定源书 path 重新读取条目编号后再修改：' + paths.join('、'))
+    }
+    if (!record) {
+      if (!card?.character_book && Array.isArray(operations) && operations.length && operations.every(op => op?.op === 'add')) {
+        return { kind: 'card', cardPath: normalizeResourcePath(chat.cardPath, 'card') }
+      }
+      throw new Error('当前人物卡没有绑定世界书，请指定 path 后修改')
+    }
+    const source = bookSource(sourcePath(record.source))
+    // A global book can be the only visible book without being bound to this card.
+    if (source.kind === 'standalone') {
+      const binding = await worldBooks.binding(chat.cardPath, { card })
+      if (binding.kind === 'multiple' || binding.source?.path !== source.path) {
+        throw new Error('当前世界书未单独绑定到本卡，请指定 path 重新读取后再修改：' + source.path)
+      }
+    }
+    return source
+  }
+
   tools.register(defineTool({
     name: WORKBENCH_LOREBOOK_TOOL,
     description: '在卡片工作台读取或修改世界书（支持独立世界书 worldbooks/... 和人物卡内置世界书 cards/...，省略 path 时操作当前人物卡绑定的世界书）。action="read" 按编号、关键词或分页读取条目；action="update" 提交条目级最小修改（不要重写整本），改内置世界书时结果自动附带整卡格式校验。',
     parameters: {
       action: { type: 'string', enum: ['read', 'update'], required: true },
-      path: { type: 'string', description: '世界书相对路径；独立世界书为 worldbooks/...，人物卡内置世界书为 cards/...；省略时使用当前人物卡' },
+      path: { type: 'string', description: '独立世界书为 worldbooks/...，人物卡内置世界书为 cards/...；省略时使用当前绑定书。合并书须指定源路径重新读取编号后再修改' },
       ref: { type: 'string', description: 'read 用：目录中的条目编号，例如 entry:0' },
       query: { type: 'string', description: 'read 用：可选关键词' },
       offset: { type: 'integer', description: 'read 用：可选的 1 起始条目序号' },
@@ -70,19 +111,16 @@ export function registerWorldbookTools({
       const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : ''
       const chat = await chatForSession(sessionId)
       const action = str(args?.action).trim()
+      const requestedPath = str(args?.path).trim()
       if (action === 'read') {
         if (chat === undefined) return { text: '尚未选择人物卡。' }
         if ((chat.mode || 'story') !== 'card') throw new Error('世界书只能在卡片工作台中读取')
-        const requestedPath = str(args.path).trim()
         let record
         if (requestedPath !== '') {
-          const normalized = normalizeResourcePath(requestedPath)
-          const kind = resourceKind(normalized)
-          if (kind !== 'worldbook' && kind !== 'card') throw new Error('世界书引用路径类型不正确')
-          record = await worldBooks.get(kind === 'card' ? { kind: 'card', cardPath: normalized } : { kind: 'standalone', path: normalized })
+          record = await worldBooks.get(bookSource(requestedPath))
         } else {
           if (str(chat.cardPath) === '') return { text: '当前工作台尚未引用世界书。' }
-          record = await worldBooks.bound(chat.cardPath, await readChatCard(chat), chat)
+          record = (await readBound(chat)).record
           if (record === null) return { text: '当前人物卡没有世界书。' }
         }
         const allEntries = Array.isArray(record.view.entries) ? record.view.entries : []
@@ -102,12 +140,8 @@ export function registerWorldbookTools({
       }
       if (action !== 'update') throw new Error('不支持的世界书操作：' + action)
       if (chat === undefined || (chat.mode || 'story') !== 'card') throw new Error('世界书只能在卡片工作台中修改')
-      const requestedPath = str(args.path).trim()
       if (requestedPath === '' && str(chat.cardPath) === '') throw new Error('当前工作台尚未绑定人物卡，无法修改世界书')
-      const normalized = requestedPath === '' ? normalizeResourcePath(chat.cardPath, 'card') : normalizeResourcePath(requestedPath)
-      const kind = resourceKind(normalized)
-      if (kind !== 'worldbook' && kind !== 'card') throw new Error('世界书引用路径类型不正确')
-      const source = kind === 'card' ? { kind: 'card', cardPath: normalized } : { kind: 'standalone', path: normalized }
+      const source = requestedPath ? bookSource(requestedPath) : await boundWriteSource(chat, args.operations)
       // Accept the SillyTavern spellings models naturally use; only fields that
       // would otherwise be silently dropped are reported.
       const operations = (Array.isArray(args.operations) ? args.operations : []).map(operation => {
@@ -130,7 +164,7 @@ export function registerWorldbookTools({
       if (Object.prototype.hasOwnProperty.call(args, 'name')) request.name = args.name
       if (Object.prototype.hasOwnProperty.call(args, 'description')) request.description = args.description
       const result = await worldBooks.update(source, request)
-      const validation = kind === 'card' ? await checkCard(chat, normalized) : undefined
+      const validation = source.kind === 'card' ? await checkCard(chat, source.cardPath) : undefined
       const summary = '世界书《' + str(result.view.displayName) + '》已修改并生效 · ' + (Number(result.view.entryCount) || 0) + ' 条' + (validation ? '\n' + validationText(validation) : '')
       return validation ? { text: summary, validation } : { text: summary }
     }

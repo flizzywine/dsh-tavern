@@ -10,7 +10,7 @@ import { createServerTemplateRuntime } from '../tavern-plugin/lib/domain/server-
 import { UpstreamTemplateRuntime } from './fixtures/upstream-template-runtime.mjs'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { createMvuSettlementModule, PROMPT_PROSE } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
-import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
+import { exportCharacterBook, exportSillyTavernWorldBook, inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
 const runtime = await UpstreamTemplateRuntime.create()
 const rules = (entries, raw = {}) => createPlayWorldBook({ worldBooks: { bound: async () => ({ view: { entries, raw } }) }, readOnlyTemplateRuntime: async () => runtime }).mvuUpdateRules
 
@@ -60,6 +60,41 @@ const roster = [
   { ...profile('关玉', '掌柜', ['BOB']), constant: false }
 ]
 const scene = text => ({ messageId: 0, message: { role: 'assistant', text }, variables: { stat_data: { NPC: {} } } })
+
+test('MVU selects the last visible story and user message before the target', async () => {
+  const render = rules([...roster, { title: '[mvu_update]茶', constant: false, primaryKeys: ['喝茶'], content: '茶' }])
+  for (const flag of ['tavernHidden', 'is_hidden', 'hidden', 'regenerationDiscarded', 'placeholder', 'stub']) {
+    const messages = [
+      { role: 'assistant', text: 'ALICE 进门。' },
+      { role: 'assistant', text: 'BOB 离开。', [flag]: true },
+      { role: 'user', text: '喝茶。' },
+      { role: 'user', text: '走了。', [flag]: true },
+    ]
+    const target = { ...scene('她坐下了。'), messageId: messages.length }
+    const result = await render({ messages }, {}, target)
+    assert.deepEqual(names(result), ['关含英'], flag)
+    assert.ok(result.includes('茶'), flag)
+  }
+})
+
+test('card export and reimport retain legacy constant and book-level keyword inheritance', async () => {
+  const book = { case_sensitive: true, match_whole_words: true, entries: {
+    0: { uid: 0, comment: '[mvu_update]旧卡', key: ['BOB'], content: '旧卡' },
+    1: { uid: 1, comment: '[mvu_update]继承', key: ['ALICE'], constant: false, content: '继承' },
+    2: { uid: 2, comment: '[mvu_update]覆盖', key: ['ALICE'], constant: false, caseSensitive: false, content: '覆盖' },
+    3: { uid: 3, comment: '[mvu_update]默认', key: ['ALICE'], constant: false, caseSensitive: null, content: '默认' },
+  } }
+  const embedded = exportCharacterBook(book)
+  const exported = exportSillyTavernWorldBook(embedded)
+  for (const document of [book, embedded, exported, exportCharacterBook(exported), exportCharacterBook(book, { replace: true })]) {
+    const { entries, raw } = inspectWorldBookDocument(document)
+    const render = rules(entries, raw)
+    assert.deepEqual(await render({}, {}, scene('alice')), ['旧卡', '覆盖'])
+    assert.deepEqual(await render({}, {}, scene('ALICEX')), ['旧卡'])
+    assert.deepEqual(await render({}, {}, scene('ALICE')), ['旧卡', '继承', '覆盖', '默认'])
+    assert.equal(Object.hasOwn(entries[0].rawEntry, 'constant'), false)
+  }
+})
 
 test('NPC aliases inherit book keyword settings and allow explicit entry overrides', async () => {
   for (const [setting, override, text] of [

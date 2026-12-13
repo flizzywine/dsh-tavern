@@ -162,6 +162,8 @@ export function replaceTavernHelperWorldbookOperations(view, requested) {
   const seen = new Set()
   const allocateUid = createWorldBookUidAllocator([
     ...source.map(entry => entry.uid),
+    // Imported standalone books can store an entry under a key different from its uid.
+    ...(view.format === 'sillytavern-worldbook' ? view.entries.map(entry => entry.ref.replace(/^entry:/, '')) : []),
     ...requested.map(entry => entry && typeof entry === 'object' ? entry.uid : undefined)
   ])
   const operations = []
