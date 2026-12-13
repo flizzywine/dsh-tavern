@@ -41,9 +41,9 @@ export function createGameSaveResources({ resources, cardPreparation, cardArchiv
     const workspace = cardPreparation.create({ kind: 'import', payload })
     if (reuse) {
       const existing = await identicalCard(workspace)
-      if (existing) return existing
+      if (existing) return { path: existing, duplicate: true }
     }
-    return resources.importCard(payload, workspace, { unique: true })
+    return { path: await resources.importCard(payload, workspace, { unique: true }), duplicate: false }
   }
 
   async function prepare(save) {
@@ -77,7 +77,9 @@ export function createGameSaveResources({ resources, cardPreparation, cardArchiv
           } catch {}
         }
         if (!same) {
-          cardPath = importedCard = await importCard(save.card.payload, !save.script)
+          const restored = await importCard(save.card.payload, !save.script)
+          cardPath = restored.path
+          if (!restored.duplicate) importedCard = cardPath
         }
       }
       if (save.script && (save.chat.mode || 'story') === 'script') {
@@ -95,7 +97,7 @@ export function createGameSaveResources({ resources, cardPreparation, cardArchiv
               const raw = cardPreparation.isWorkspace(current) ? cardPreparation.present({ card: current, as: 'raw' }) : current
               payload = { kind: 'text', name: path.posix.basename(cardPath) || '存档人物卡.json', text: JSON.stringify(raw) }
             }
-            cardPath = importedCard = await importCard(payload)
+            cardPath = importedCard = (await importCard(payload, false)).path
           }
           // A script belongs to one card. Always create an independent material,
           // including when another material has the same name or same contents.

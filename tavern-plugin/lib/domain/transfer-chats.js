@@ -185,7 +185,7 @@ export function createTransferChats(deps) {
       let exported
       try {
         exported = await exportSave(chat.sessionId, { images: options.images !== false,
-          embedWorldbook: options.embedWorldbook !== false, embedPreset: options.embedPreset !== false, format: 'buffer' })
+          bundledResources: options.bundledResources, format: 'buffer' })
       }
       catch (error) { throw new Error('导出「' + title + '」失败：' + messageOf(error)) }
       const content = Buffer.isBuffer(exported?.buffer) ? exported.buffer : (str(exported && exported.base64) ? Buffer.from(str(exported.base64), 'base64') : null)
@@ -291,7 +291,8 @@ export function createTransferChats(deps) {
       }
     }
     let imported
-    try { imported = await importSave({ fileB64: content.toString('base64'), latestOnly: args && args.latestOnly === true }) }
+    try { imported = await importSave({ fileB64: content.toString('base64'), latestOnly: args && args.latestOnly === true },
+      { restoreSnapshots: args?.restoreSnapshots }) }
     catch (error) { throw new Error('导入「' + title + '」失败：' + messageOf(error)) }
     if (updateChat && imported && imported.chatId && str(args && args.sha256)) {
       try {

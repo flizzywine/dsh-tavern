@@ -4,8 +4,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { buildGameSave } from '../tavern-plugin/lib/domain/game-save.js'
+import { buildGameSave, collectSaveRevisions } from '../tavern-plugin/lib/domain/game-save.js'
+import { conversationStateAtMessage } from '../tavern-plugin/lib/domain/conversation-fork-point.js'
 import { createGameSaveImporter } from '../tavern-plugin/lib/domain/game-save-import.js'
+import { createGameSaveResources } from '../tavern-plugin/lib/domain/game-save-resources.js'
+import { createCardPreparation } from '../tavern-plugin/lib/domain/card-preparation.js'
+import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
 import { createConversationHandlers } from '../tavern-plugin/lib/rpc/conversations.js'
 import { createUploads } from '../tavern-plugin/lib/domain/uploads.js'
 
@@ -37,6 +41,82 @@ async function harness(t, fail = '', options = {}) {
   })
   return { dataRoot, run, calls, states, metadata, hold(promise) { release = promise } }
 }
+
+test('旧存档发布失败只清理新建的卡，保留异路径复用的卡和剧本绑定', async t => {
+  const dataRoot = await mkdtemp(path.join(tmpdir(), 'save-card-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const resources = createFileResourceStore({ dataRoot })
+  const cardPreparation = createCardPreparation({ id: () => 'card-test', now: Date.now })
+  const payload = { kind: 'text', name: 'local.json', text: JSON.stringify({ name: 'Alice', description: 'story' }) }
+  const local = await resources.importCard(payload, cardPreparation.create({ kind: 'import', payload }))
+  const script = await resources.importText('source', { name: 'story.txt', text: 'local story' })
+  await resources.bindMaterial(local, script)
+  const h = await harness(t, 'publish', { prepareGameSaveResources: createGameSaveResources({ resources, cardPreparation }) })
+  for (const name of ['Alice', 'Bob']) {
+    const bytes = buildGameSave({
+      chat: { id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/source.json', messages: [] },
+      revisions: [], session: { header: { id: 'old-session' }, events: [{ seq: 0, type: 'turn/end' }] },
+      card: { payload: { ...payload, name: 'source.json', text: JSON.stringify({ name, description: 'story' }) } }
+    })
+    await assert.rejects(h.run({ fileB64: bytes.toString('base64') }), /failed publish/)
+    assert.equal(h.states.at(-1).cardPath === local, name === 'Alice')
+    assert.deepEqual(await resources.list('card'), [local])
+    assert.equal(await resources.scriptForCard(local), script)
+  }
+})
+
+test('整局迁移后分叉优先使用结算态，旧检查点使用正文完成态，缺失的引用不指向新局', async t => {
+  const messages = [1, 2, 3].flatMap(turn => [{ role: 'user', text: 'in' + turn }, { role: 'assistant', turn, text: 'out' + turn }])
+  const state = (revision, length, hp) => ({
+    id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/a.json', _storageRevision: revision,
+    messages: messages.slice(0, length), mvu: { enabled: true }, variables: { hp }, settleStatus: 'done'
+  })
+  const chat = { ...state(40, 6, 7), timeline: {
+    checkpoints: [{ beforeRevision: 10, afterRevision: 11, operationId: 'first' },
+      { beforeRevision: 20, afterRevision: 21 }, { beforeRevision: 30, afterRevision: 31 }],
+    operations: { first: { settledRevision: 12 } }
+  } }
+  const history = new Map([state(10, 1, 10), { ...state(11, 2, 10), settleStatus: 'pending' },
+    state(12, 2, 9), state(20, 3, 9), state(21, 4, 8), state(30, 5, 8)].map(s => [s._storageRevision, s]))
+  const revisions = await collectSaveRevisions(chat, async (_, revision) => history.get(revision))
+  assert.deepEqual(revisions.map(item => item.revision), [10, 11, 12, 20, 21, 30])
+  const fileB64 = buildGameSave({ chat, revisions,
+    session: { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] } }).toString('base64')
+  const h = await harness(t)
+  await h.run({ fileB64 })
+  const stored = h.states.map((s, index) => ({ ...s, _storageRevision: index + 1 }))
+  const current = stored.at(-1)
+  assert.deepEqual(current.timeline.operations, {})
+  assert.deepEqual(current.timeline.checkpoints.map(c => [c.beforeRevision, c.afterRevision]), [[1, 3], [4, 5], [6, undefined]])
+  for (const [index, hp] of [[1, 9], [3, 8]]) {
+    const fork = await conversationStateAtMessage(current, index, async (_, revision) => stored[revision - 1])
+    assert.equal(fork.state.mvu.enabled, true)
+    assert.equal(fork.state.variables.hp, hp)
+  }
+  const latest = await harness(t)
+  await latest.run({ fileB64, latestOnly: true })
+  assert.equal(latest.states.length, 1)
+  assert.deepEqual(latest.states[0].timeline.checkpoints, [])
+})
+
+test('最新结算修订恰好是导出时的当前进度，导入续玩后仍能从该结算态分叉', async t => {
+  const chat = { id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/a.json', _storageRevision: 12,
+    messages: [{ role: 'user', text: 'walk' }, { role: 'assistant', turn: 1, text: 'done' }],
+    timeline: { checkpoints: [{ beforeRevision: 10, afterRevision: 11, operationId: 'walk' }],
+      operations: { walk: { settledRevision: 12 } } }, variables: { hp: 8 }, settleStatus: 'done' }
+  const revisions = await collectSaveRevisions(chat, async (_, revision) => {
+    if (revision === 10) return { ...chat, messages: chat.messages.slice(0, 1), timeline: {}, _storageRevision: 10 }
+    if (revision === 11) return { ...chat, variables: { hp: 10 }, timeline: {}, _storageRevision: 11, settleStatus: 'pending' }
+  })
+  const h = await harness(t)
+  await h.run({ fileB64: buildGameSave({ chat, revisions,
+    session: { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] } }).toString('base64') })
+  const states = h.states.map((s, i) => ({ ...s, _storageRevision: i + 1 }))
+  const continued = { ...states.at(-1), _storageRevision: states.length + 1,
+    messages: [...chat.messages, { role: 'user', text: 'next' }, { role: 'assistant', turn: 2, text: 'next' }] }
+  const fork = await conversationStateAtMessage(continued, 1, async (_, revision) => states[revision - 1])
+  assert.equal(fork.state.variables.hp, 8)
+})
 
 test('import RPC reads a raw uploaded save and releases the upload', async t => {
   const h = await harness(t)

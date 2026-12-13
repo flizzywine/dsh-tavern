@@ -377,10 +377,8 @@ export async function createRescueTransferCatalog(options = {}) {
       ])
       return data || media ? { data, media } : null
     },
-    hasBoundWorldbook: async cardPath => {
-      if (str(cardPath) === '') return false
-      try { return (await worldBooks.bound(cardPath)) !== null } catch { return false }
-    },
+    boundWorldbookPath: async cardPath => (await worldBooks.bound(cardPath))?.source?.path,
+    hydratePreset: presetLibrary.snapshotDocuments.hydrate,
     tavernVersion,
     warn: (...args) => warnings.push(args.map(str).join(' '))
   })
@@ -531,9 +529,6 @@ export async function exportRescueBundle(options = {}) {
     throw new Error(hasSelection ? '所选板块或条目没有可导出的内容' : '没有找到可导出的存档或资源')
   }
 
-  // 与正常「导出」一致：同包已包含世界书/预设时，不在每局对话存档里重复嵌入整份副本，大幅减小体积与内存占用。
-  const embedWorldbook = !targets.some(part => part.kind === 'worldbooks')
-  const embedPreset = !targets.some(part => part.kind === 'presets')
   const includeImages = options.includeImages !== false
 
   const parts = []
@@ -576,7 +571,8 @@ export async function exportRescueBundle(options = {}) {
 
   try {
     for (const part of targets) {
-      const collectOpts = { images: includeImages, embedWorldbook, embedPreset }
+      // 逐项救援时只引用已成功写进包里的资源，不能把跳过的损坏项算进去。
+      const collectOpts = { images: includeImages, collectedParts: parts }
       if (WHOLE_PART_KINDS.has(part.kind)) {
         const keys = part.items.map(item => item.key)
         report(part.label, '')

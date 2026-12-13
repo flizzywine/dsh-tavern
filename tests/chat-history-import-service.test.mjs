@@ -7,6 +7,12 @@ import assert from 'node:assert/strict'
 import { Session } from './fixtures/dsh-session-host.mjs'
 import { createChatHistoryImportService } from '../tavern-plugin/lib/domain/chat-history-import-service.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
+import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
+import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const timeline = createStoryTimeline()
 const text = [ {chat_metadata:{}}, {is_user:false,mes:'opening',variables:[{stat_data:{hp:10},schema:{}}]},
@@ -27,6 +33,48 @@ function fixture() {
  return {options,session,phase,history,chats,records,get publishes(){return publishes},fail:()=>{failFlush=true}}
 }
 const input={cardPath:'card.json',text,operationId:'operation-123',sessionId:'session'}
+
+test('检查点写入中断后从已落盘的前缀续跑，保留各轮回退位置且只发布一次', async t => {
+  const dataRoot = await mkdtemp(join(tmpdir(), 'chat-import-retry-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const h = fixture()
+  const request = { ...input, text: text + '\n' + [{ is_user: true, mes: 'read' }, { is_user: false, mes: 'done' }].map(JSON.stringify).join('\n') }
+  const open = () => {
+    const db = createChatPersistence({ store: createChatJournalStore({ dataRoot, newConversations: true, keepOpenMs: 0 }) })
+    h.options.store = createProfileDataStore({ dataRoot })
+    Object.assign(h.chats, { read: db.read, readRevision: db.readRevision, write: db.write })
+    return createChatHistoryImportService(h.options)
+  }
+  const first = open()
+  const write = h.chats.write
+  let writes = 0
+  h.chats.write = async (...args) => {
+    if (++writes === 3) throw new Error('interrupted')
+    return write(...args)
+  }
+  await assert.rejects(first.import(request), /interrupted/)
+  assert.equal(h.publishes, 0)
+  const changed = open()
+  const read = h.chats.read
+  h.chats.read = async id => {
+    const head = await read(id)
+    head.messages[0].text = 'unrelated change'
+    return head
+  }
+  await assert.rejects(changed.import(request), /拒绝覆盖/)
+  assert.equal(h.publishes, 0)
+  await open().import(request)
+  await open().import(request)
+  assert.equal(h.publishes, 1)
+  const chat = await h.chats.read('chat')
+  assert.deepEqual(chat.timeline.checkpoints.map(cp => cp.beforeRevision), [1, 2, 3])
+  for (const cp of chat.timeline.checkpoints) {
+    const before = await h.chats.readRevision(chat.id, cp.beforeRevision)
+    assert.equal(before.messages.length, 2 * cp.beforeRevision - 1)
+    assert.equal(cp.importBefore, undefined)
+    assert.equal(cp.importMessageCount, undefined)
+  }
+})
 
 for (const textOnly of [false,true]) test(`历史导入与旧预筛调用均不启动 Agent（textOnly=${textOnly}）`, async()=>{
  const h=fixture(), runtime=await UpstreamTemplateRuntime.create()

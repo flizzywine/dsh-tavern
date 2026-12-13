@@ -14,22 +14,29 @@ const SIZE_PARTS = [['对话与回退历史', /^(chat|nodes|session)\//], ['图�
 const sha = value => createHash('sha256').update(value).digest('hex')
 const safeSegment = value => String(value).replace(/[^a-zA-Z0-9_.-]/g, '_')
 
-/** Revisions reachable through rollback checkpoints, including those of earlier states. */
+/** Rollback baselines and the completed story prefixes used by historical forks. */
 export async function collectSaveRevisions(chat, readRevision) {
   const states = new Map()
+  const visited = new Set([chat._storageRevision])
   const pending = [chat]
+  async function follow(revision) {
+    if (!Number.isSafeInteger(revision) || revision < 0 || visited.has(revision)) return
+    visited.add(revision)
+    // History older than the kept window was cleaned up; export what remains.
+    let value
+    try { value = await readRevision(chat.id, revision) } catch (error) { if (error?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') return; throw error }
+    if (!value || value._storageRevision !== revision) return
+    if (states.size >= MAX_REVISIONS) throw new Error('这局的回退历史过长，暂不能导出')
+    states.set(revision, value)
+    pending.push(value)
+  }
   while (pending.length) {
     const state = pending.pop()
     for (const checkpoint of state?.timeline?.checkpoints || []) {
-      const revision = Number(checkpoint?.beforeRevision)
-      if (!Number.isSafeInteger(revision) || revision < 0 || states.has(revision)) continue
-      if (states.size >= MAX_REVISIONS) throw new Error('这局的回退历史过长，暂不能导出')
-      // History older than the kept window was cleaned up; export what remains.
-      let value
-      try { value = await readRevision(chat.id, revision) } catch (error) { if (error?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') continue; throw error }
-      if (!value || value._storageRevision !== revision) continue
-      states.set(revision, value)
-      pending.push(value)
+      const round = state.timeline.operations?.[checkpoint?.operationId]
+      await follow(Number(checkpoint?.beforeRevision))
+      await follow(Number(checkpoint?.afterRevision))
+      await follow(Number(round?.settledRevision))
     }
   }
   return [...states.entries()].sort((a, b) => a[0] - b[0]).map(([revision, state]) => ({ revision, state }))
