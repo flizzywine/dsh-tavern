@@ -25,6 +25,7 @@ const header=({messages,...value})=>value
 const jsonValue=value=>value===undefined?undefined:normalizeJsonCopy(value)
 const CHANGE_WINDOW=64
 const WORLD_SOURCE_FIELDS=new Set(['variables','swipeId','role','tavernRole'])
+const SESSION_STATE_BASE_HEADER_FIELDS=Object.freeze(sessionStateHeaderFields.filter(field=>field!=='nativeCommits'))
 
 // The page store bounds physical I/O across these independent decoders. Keep
 // logical workers bounded too, and install results in the original order.
@@ -637,8 +638,12 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readSessionState(id,options={}){
   const view=await head(id)
   if(!view)return null
-  const chat=await selectedHeader(id,view,sessionStateHeaderFields)
-  if(Object.values(chat.timeline?.operations??{}).some(op=>op?.kind==='body'&&op.status==='foreground-completed'))return projectChatSessionState((await read(id)).chat,{detach:false})
+  const chat=await selectedHeader(id,view,SESSION_STATE_BASE_HEADER_FIELDS)
+  if(Object.values(chat.timeline?.operations??{}).some(op=>op?.kind==='body'&&op.status==='foreground-completed'))return projectChatSessionState((await read(id,Infinity,view.snapshotCursor.snapshotId)).chat,{detach:false})
+  if((chat.mode||'story')==='card'){
+   const commits=await tree(id).get(view.state.chatHeaderRef,'/nativeCommits')
+   if(commits!==undefined)chat.nativeCommits=commits
+  }
   // Cached rows never leave this module: full projections detach them below,
   // scoped projections clone each row on access. Snapshot identity pins validity.
   const {messages,pending}=await sessionSummaries(id,view)

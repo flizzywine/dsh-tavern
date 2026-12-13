@@ -747,3 +747,40 @@ test('不可变页摘要缓存遵守条目数与字节数上限淘汰',async t=>
  await dbTiny.readSessionState('bound')
  assert.equal(ioTiny.filter(e=>e.kind==='read'&&e.type==='page').length,3,'超过字节上限的页不得驻留页摘要缓存')
 })
+
+test('readSessionState 在剧情模式按需跳过 nativeCommits，并保留卡片模式与旧档迁移分支',async t=>{
+ const dataRoot=await mkdtemp(join(tmpdir(),'session-native-commits-'))
+ t.after(async()=>{await rm(dataRoot,{recursive:true,force:true})})
+ const largeCommits={'1':{turn:1,blob:'x'.repeat(512*1024)}}
+
+ {
+  const setup=createNativeConversationStorage({dataRoot,format:3})
+  await setup.create('story-chat',{id:'story-chat',mode:'story',_storageRevision:1,nativeCommits:largeCommits,messages:[{role:'assistant',turn:1,greeting:true,text:'hi'}]})
+  await setup.create('card-chat',{id:'card-chat',mode:'card',_storageRevision:1,nativeCommits:{'2':{turn:2,userText:'hello'}},messages:[{role:'assistant',turn:1,greeting:true,text:'hi'}]})
+  await setup.create('legacy-chat',{id:'legacy-chat',mode:'story',_storageRevision:1,nativeCommits:{'1':{turn:1,userText:'legacy'}},timeline:{schemaVersion:1,branchId:'b',revision:1,checkpoints:[],participants:{},operations:{op1:{kind:'body',status:'foreground-completed'}}},messages:[{role:'assistant',turn:1,text:'body'}]})
+  await setup.closeAll()
+ }
+
+ // 1. 剧情模式冷读：不读取 512 KiB nativeCommits
+ const ioStory=[]
+ const dbStory=createNativeConversationStorage({dataRoot,format:3,onIO:e=>ioStory.push(e)})
+ t.after(async()=>{await dbStory.closeAll()})
+ const storyState=await dbStory.readSessionState('story-chat')
+ const storyNonPageBytes=ioStory.filter(e=>e.kind==='read'&&e.type!=='page').reduce((sum,e)=>sum+(e.bytes||0),0)
+ assert.equal(storyState.nativeCommits,undefined)
+ assert.ok(storyNonPageBytes<64*1024,`剧情模式不应读取大 nativeCommits，实际非 page 字节=${storyNonPageBytes}`)
+
+ // 2. 卡片模式冷读：同快照内按需读取 nativeCommits
+ const dbCard=createNativeConversationStorage({dataRoot,format:3})
+ t.after(async()=>{await dbCard.closeAll()})
+ const cardState=await dbCard.readSessionState('card-chat')
+ assert.deepEqual(cardState.nativeCommits,{'2':{turn:2,userText:'hello'}})
+
+ // 3. 旧版 foreground-completed 迁移分支：仍返回完整历史并保留 nativeCommits
+ const dbLegacy=createNativeConversationStorage({dataRoot,format:3})
+ t.after(async()=>{await dbLegacy.closeAll()})
+ const legacyState=await dbLegacy.readSessionState('legacy-chat')
+ assert.equal(legacyState._sessionStateHistoryComplete,true)
+ assert.deepEqual(legacyState.nativeCommits,{'1':{turn:1,userText:'legacy'}})
+ assert.equal(legacyState.messages[0].text,'body')
+})
