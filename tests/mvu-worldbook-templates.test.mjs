@@ -10,6 +10,7 @@ import { createServerTemplateRuntime } from '../tavern-plugin/lib/domain/server-
 import { UpstreamTemplateRuntime } from './fixtures/upstream-template-runtime.mjs'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { createMvuSettlementModule, PROMPT_PROSE } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
+import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
 const runtime = await UpstreamTemplateRuntime.create()
 const rules = (entries, raw = {}) => createPlayWorldBook({ worldBooks: { bound: async () => ({ view: { entries, raw } }) }, readOnlyTemplateRuntime: async () => runtime }).mvuUpdateRules
 
@@ -144,7 +145,72 @@ test('MVU evaluation preserves omitted constant and uses the same keyword condit
       assert.equal(evaluation.sections.updateRules.keywordCount, 1)
     }
   }
-  assert.equal(Object.hasOwn(fixture.card.mvuUpdateRules[0], 'constant'), false)
+  assert.equal(Object.hasOwn(fixture.card.mvuUpdateRules[0].rawEntry, 'constant'), false)
+})
+
+test('MVU evaluation matches play for raw card keyword fields and standalone entry formats', async () => {
+  const cardEntries = [
+    { name: '[mvu_update]顶层大小写', keys: ['Tea'], constant: false, case_sensitive: true, content: '顶层区分大小写' },
+    { name: '[mvu_update]扩展大小写', keys: ['Wine'], constant: false, extensions: { case_sensitive: true }, content: '扩展区分大小写' },
+    { name: '[mvu_update]全词匹配', keys: ['bar'], constant: false, extensions: { match_whole_words: true }, content: '全词匹配' },
+    { name: '[mvu_update]次关键词', keys: ['令牌'], secondary_keys: ['通行'], selective: true, constant: false, content: '次关键词命中' },
+    { name: '[mvu_update]排除逻辑', keys: ['客栈'], secondary_keys: ['打烊'], selective: true, constant: false, extensions: { selective_logic: 2 }, content: '未打烊客栈' },
+  ]
+  const turns = [
+    { storyText: 'tea wine barrel 出示令牌 客栈已打烊。' },
+    { storyText: 'Tea Wine bar 拿着令牌通行 走进客栈。' },
+  ]
+  const cardFile = join(await mkdtemp(join(tmpdir(), 'mvu-raw-fields-')), 'card-fields.json')
+  await writeFile(cardFile, JSON.stringify({
+    card: { name: '原始字段卡', mvuUpdateRules: cardEntries },
+    initialStatData: {},
+    turns,
+  }))
+  const [cardFixture] = await loadMvuFixtures([cardFile])
+  const playCard = rules([])
+  for (const [idx, expected] of [
+    [],
+    ['顶层区分大小写', '扩展区分大小写', '全词匹配', '次关键词命中', '未打烊客栈'],
+  ].entries()) {
+    const turn = cardFixture.turns[idx]
+    const actual = await playCard({}, { character_book: { entries: cardEntries } }, scene(turn.storyText))
+    assert.deepEqual(actual, expected)
+    for (const onlyTriggeredKeywordRules of [false, true]) {
+      const evaluation = assembleMvuTurnPrompts(cardFixture, turn, { onlyTriggeredKeywordRules })
+      assert.deepEqual(evaluation.injectedEntries.map(entry => entry.content), actual)
+    }
+  }
+
+  const standaloneDoc = {
+    entries: {
+      0: { uid: 0, comment: '[mvu_update]独立全词', key: ['cat'], keysecondary: ['dog'], selective: true, selectiveLogic: 2, caseSensitive: true, matchWholeWords: true, constant: false, disable: false, content: '独立规则生效' },
+      1: { uid: 1, comment: '[mvu_update]独立禁用', key: ['cat'], constant: false, disable: true, content: '独立禁用不应注入' },
+    },
+  }
+  const standaloneFile = join(await mkdtemp(join(tmpdir(), 'mvu-standalone-fields-')), 'standalone.json')
+  await writeFile(standaloneFile, JSON.stringify({
+    card: { name: '独立格式卡', mvuUpdateRules: Object.values(standaloneDoc.entries) },
+    initialStatData: {},
+    turns: [
+      { storyText: 'Cat cater cat dog' },
+      { storyText: 'cater only' },
+      { storyText: 'cat with dog' },
+      { storyText: 'cat alone' },
+    ],
+  }))
+  const [standaloneFixture] = await loadMvuFixtures([standaloneFile])
+  const playStandalone = rules(inspectWorldBookDocument(standaloneDoc).entries)
+  for (const [idx, expected] of [
+    [], [], [], ['独立规则生效'],
+  ].map((exp, i) => [i, exp])) {
+    const turn = standaloneFixture.turns[idx]
+    const actual = await playStandalone({}, {}, scene(turn.storyText))
+    assert.deepEqual(actual, expected)
+    for (const onlyTriggeredKeywordRules of [false, true]) {
+      const evaluation = assembleMvuTurnPrompts(standaloneFixture, turn, { onlyTriggeredKeywordRules })
+      assert.deepEqual(evaluation.injectedEntries.map(entry => entry.content), actual)
+    }
+  }
 })
 
 test('default MVU evaluation injects the same selected and compressed rules as play', async () => {
