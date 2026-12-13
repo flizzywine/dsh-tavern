@@ -78,6 +78,9 @@ export function createPresetLibrary({ resources: fileResources, state: profileDa
     const normalized = normalizeResourcePath(presetPath, 'preset')
     const text = await fileResources.readText(normalized)
     if (text === undefined) return undefined
+    return presetFromText(normalized, text)
+  }
+  function presetFromText(normalized, text) {
     const inspected = inspectPreset(text, normalized)
     const conversion = previewPresetConversion(text, normalized)
     return Object.assign({
@@ -131,7 +134,7 @@ export function createPresetLibrary({ resources: fileResources, state: profileDa
     writeText: async function (path, text) { return await fileResources.writeWorking(path, text) },
     inspectRegexScripts: runtimeRegexScriptsOf
   })
-  const runtimePresets = createRuntimePresetModule({
+  const runtimeOptions = {
     listPaths: async function () { return await fileResources.list('preset') },
     readPreset,
     readPresetDocument,
@@ -142,7 +145,22 @@ export function createPresetLibrary({ resources: fileResources, state: profileDa
       if (await snapshotPool.save(snapshotKey(digest), documents)) await pruneSnapshotPool(digest)
     },
     now: Date.now
-  })
+  }
+  const runtimePresets = createRuntimePresetModule(runtimeOptions)
+  // Compile the exact document from a transfer without selecting, installing or
+  // looking up a possibly unrelated preset under the same name on this device.
+  async function snapshotFromText(path, text) {
+    const normalized = normalizeResourcePath(path, 'preset')
+    const runtime = createRuntimePresetModule({
+      ...runtimeOptions,
+      listPaths: async () => [normalized],
+      readPreset: async () => presetFromText(normalized, text),
+      readPresetDocument: async () => JSON.parse(text),
+      readState: async () => ({}),
+      updateState: async () => {}
+    })
+    return runtime.fullSnapshot(normalized)
+  }
   async function readRetiredPlans() {
     const value = await readJson('bypass-plans.json')
     const plans = Array.isArray(value?.plans) ? value.plans.filter(function (plan) { return plan && typeof plan.id === 'string' && plan.id !== '' }) : []
@@ -289,7 +307,7 @@ export function createPresetLibrary({ resources: fileResources, state: profileDa
   async function migrate() {
     await migrateActivePresetSelection()
   }
-  return Object.freeze({ read: readPreset, readDocument: readPresetDocument, detail,
+  return Object.freeze({ read: readPreset, readDocument: readPresetDocument, detail, snapshotFromText,
     catalog, select, import: importPreset, export: exportPreset, preview: previewPreset,
     listForGeneration, readForGeneration,
     updateEntry, updateRegex, moveEntry, migrate, restoreChat: restoreRetiredPlanChat,

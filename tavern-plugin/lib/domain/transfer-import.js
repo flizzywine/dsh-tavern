@@ -4,6 +4,7 @@ import { TAVERN_SETTINGS_PATH } from '../profile-data-store.js'
 import { beginRelaxedSync, endRelaxedSync } from './conversation-page-store.js'
 import { cardNameFromText, inspectSillyTavernChatItem, isSillyTavernChatItem } from './transfer-chats.js'
 import { isPng, pngCardPayload } from './card-assets.js'
+import { sha256 } from './transfer-bundle.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -17,6 +18,38 @@ const IMPORTABLE = Object.freeze(['cards', 'worldbooks', 'presets', 'prompts', '
 // Only these kinds can be compared by content after import; prompts/regex have no local twin.
 const DEDUPE_KINDS = Object.freeze(['cards', 'worldbooks', 'presets', 'scripts'])
 const SETTINGS_PART = 'settings'
+
+// Resolve only the exact entry that was shared at export. Keep at most one
+// document per kind in memory while materializing a game's rollback history.
+function snapshotReader(manifest, files, presetLibrary, presetPaths) {
+  const cache = new Map()
+  async function read(kind, key, hash) {
+    const last = cache.get(kind)
+    if (last && last.key === key && last.hash === hash) return last.value
+    const item = manifest.parts.find(part => part.kind === kind)?.items.find(row => row.key === key && row.sha256 === hash)
+    const bytes = item && item.usable !== false && await files.get(item.entry)
+    if (!bytes || sha256(bytes) !== hash) throw new Error('存档所需的快照资源缺失或已变化：' + key)
+    const text = bytes.toString('utf8')
+    const value = kind === 'worldbooks' ? JSON.parse(text) : await presetLibrary.snapshotFromText(presetPaths.get(hash) || key, text)
+    cache.set(kind, { key, hash, value })
+    return value
+  }
+  return async (state, refs) => {
+    if (refs.worldbook) {
+      const { snapshot, hash } = refs.worldbook
+      const document = await read('worldbooks', snapshot.source.path, hash)
+      state.openingWorldbookSnapshot = { ...snapshot, document }
+    }
+    if (refs.preset) {
+      const snapshot = await read('presets', state.runtimePresetPath, refs.preset)
+      // A different preset at the old path would replace the snapshot on the
+      // very next turn. Follow only the matching install, or stay frozen.
+      const presetPath = presetPaths.get(refs.preset) || ''
+      state.runtimePresetSnapshot = { ...snapshot, presetPath }
+      state.runtimePresetPath = presetPath
+    }
+  }
+}
 
 /** A name that does not collide: 名字, 名字 (2), 名字 (3), … */
 function uniqueName(taken, base, limit = 60) {
@@ -122,14 +155,18 @@ export function createTransferImport(deps) {
   }
 
   // What is already here, by content: importing the same package twice must not double the library.
-  async function contentIndex() {
+  async function contentIndex(presetPaths) {
     const kinds = { cards: 'card', worldbooks: 'worldbook', presets: 'preset', scripts: 'source' }
     const index = new Map()
     for (const [kind, listKind] of Object.entries(kinds)) {
       const hashes = new Set()
       for (const path of await fileResources.list(listKind).catch(() => [])) {
         const text = await fileResources.readText(path).catch(() => undefined)
-        if (typeof text === 'string') hashes.add(contentHashOf(kind, text))
+        if (typeof text === 'string') {
+          const hash = contentHashOf(kind, text)
+          hashes.add(hash)
+          if (kind === 'presets') presetPaths?.set(hash, path)
+        }
       }
       index.set(kind, hashes)
     }
@@ -338,8 +375,10 @@ export function createTransferImport(deps) {
   }
 
   async function apply({ manifest, files, policies = {}, selection = null, onProgress = null }) {
+    const presetPaths = new Map()
+    const restoreSnapshots = snapshotReader(manifest, files, presetLibrary, presetPaths)
     const index = await existingIndex()
-    const contents = await contentIndex()
+    const contents = await contentIndex(presetPaths)
     const dedupe = new Set(DEDUPE_KINDS)
     // 这一趟已经处理过的内容，用来挡住同一个包里重复的条目。
     const handled = new Set()
@@ -499,7 +538,9 @@ export function createTransferImport(deps) {
             result.added += 1
             if (importedPreset && importedPreset.path) {
               result.created.push({ kind: 'presets', title: item.title, path: importedPreset.path })
-              await dropDuplicate('presets', result, item.title, importedPreset.path)
+              if (!await dropDuplicate('presets', result, item.title, importedPreset.path)) {
+                presetPaths.set(sha256(content), importedPreset.path)
+              }
             }
             continue
           }
@@ -637,6 +678,7 @@ export function createTransferImport(deps) {
                 content,
                 sha256: saveHash,
                 latestOnly,
+                restoreSnapshots,
                 cardPathsByCharacter
               })
             } finally {

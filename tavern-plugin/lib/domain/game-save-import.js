@@ -12,7 +12,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
   restorePresetSnapshot = async chat => chat, adoptConfiguration = chat => chat,
   newChatId = () => 'chat-' + randomUUID(), newSessionId = () => 'session-' + randomUUID() }) {
   const importingGameSaves = new Set()
-  async function importGameSave(args, { file } = {}) {
+  async function importGameSave(args, { file, restoreSnapshots } = {}) {
     if (!file && (typeof args?.fileB64 !== 'string' || !args.fileB64)) throw new Error('请选择 .dshsave 存档文件')
     if (file && (await stat(file)).size > GAME_SAVE_LIMITS.maxArchiveBytes) {
       throw new Error('存档文件超过 ' + GAME_SAVE_LIMITS.maxArchiveBytes / 1024 ** 2 + ' MiB')
@@ -32,6 +32,15 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
     const markStage = stage => { stageMs[stage] = Date.now() - stageFrom; stageFrom = Date.now() }
     let importedResources
     try {
+      // Restore shared data before rewriting ids, even when the player imports
+      // only chats. Never publish a game with unresolved transfer references.
+      const historyRevisions = args?.latestOnly === true ? [] : save.revisions
+      for (const state of [save.chat, ...historyRevisions.map(item => item.state)]) {
+        if (!state.transferSnapshotRefs) continue
+        if (!restoreSnapshots) throw new Error('这份存档引用了迁移包中的共享快照，请直接导入原 .dshtransfer 文件')
+        await restoreSnapshots(state, state.transferSnapshotRefs)
+        delete state.transferSnapshotRefs
+      }
       const chatId = newChatId(), sessionId = newSessionId()
       // 1. Reuse matching resources; isolate conflicting cards and scripts.
       importedResources = await prepareGameSaveResources(save)
@@ -61,7 +70,6 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         // A save that came without its preset snapshot re-freezes it from the preset it points
         // at: the bundle installed that preset just before these games.
         // 只要最新进度时这些存档点不写：一局 7 份快照就是 7 倍写盘，还带来几千个块。
-        const historyRevisions = args?.latestOnly === true ? [] : save.revisions
         for (const { revision, state } of historyRevisions) {
           const historyState = await rawWriteChat(adoptConfiguration(await restorePresetSnapshot(prepare(state, revision))), { source: 'game-save.import.history' })
           written = true

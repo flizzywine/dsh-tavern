@@ -4,6 +4,10 @@ import test from 'node:test'
 import { buildTransferManifest, packTransferBundle, readTransferBundle } from '../tavern-plugin/lib/domain/transfer-bundle.js'
 import { createTransferCatalog } from '../tavern-plugin/lib/domain/transfer-catalog.js'
 import { createTransferImport } from '../tavern-plugin/lib/domain/transfer-import.js'
+import { createTransferChats } from '../tavern-plugin/lib/domain/transfer-chats.js'
+import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
+import { createGameSaveImporter } from '../tavern-plugin/lib/domain/game-save-import.js'
+import { createPresetLibrary } from '../tavern-plugin/lib/domain/preset-library.js'
 
 const CARD = JSON.stringify({ name: '作家', description: '写东西的人', extensions: {} })
 
@@ -20,6 +24,7 @@ function environment(options = {}) {
   }
 
   const fileResources = {
+    absolute: path => '/fixture/' + path,
     async list(kind) {
       const map = { card: state.cards, worldbook: state.worldbooks, preset: state.presets }
       return [...(map[kind] || new Map()).keys()]
@@ -47,6 +52,7 @@ function environment(options = {}) {
   }
 
   const presetLibrary = {
+    snapshotFromText: createPresetLibrary({ resources: fileResources, state: {} }).snapshotFromText,
     async catalog() {
       return { presets: [...state.presets.keys()].map(path => ({ path, title: path.replace(/^presets\//, '').replace(/\.json$/, ''), valid: true, promptCount: 1 })), activePresetPath: 'presets/默认.json' }
     },
@@ -231,6 +237,48 @@ test('策略 skip 不写入该板块；导入包里的损坏条目单独记失�
   assert.equal(rows.cards.added, 0)
   assert.deepEqual(rows.presets.failed.map(item => item.error), ['包内缺少该文件'])
   assert.equal(to.state.imported.presets.length, 0)
+})
+
+test('迁移包共享快照从包内还原，跳过安装和同名冲突都不读取本地同名资源', async () => {
+  const presetPath = 'presets/默认.json', bookPath = 'worldbooks/世界观总纲.json'
+  const presetText = JSON.stringify({ prompts: [{ identifier: 'main', name: '主提示', role: 'system', content: '包内原文', enabled: true }],
+    prompt_order: [{ order: [{ identifier: 'main', enabled: true }] }] })
+  const document = { name: '原书', entries: {} }
+  const preset = await createPresetLibrary({ resources: { absolute: p => p }, state: {} }).snapshotFromText(presetPath, presetText)
+  const chat = { id: 'chat-source', sessionId: 'session-source', cardPath: 'cards/test.json', messages: [],
+    runtimePresetPath: presetPath, runtimePresetSnapshot: preset,
+    openingWorldbookSnapshot: { version: 1, source: { kind: 'standalone', path: bookPath }, document } }
+  const session = { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] }
+  const exportSave = createGameSaveExporter({ chatForSession: async () => chat, boundWorldbookPath: async () => bookPath,
+    gameSaveSnapshot: async (_, __, task) => task({ chat, session }), exportPluginData: async () => null,
+    gameFootprint: { readSceneFiles: async () => [] }, sceneWorldbookArchive: { exportForSave: async () => [] } })
+  const from = environment({ chats: createTransferChats({ listSessions: async () => [chat], exportSave }),
+    presets: [[presetPath, presetText]], worldbooks: [[bookPath, JSON.stringify(document)]] })
+  const bundle = await bundleFrom(from, { chats: [chat.id], presets: true, worldbooks: true })
+  for (const skip of [true, false]) {
+    let saved
+    const importSave = createGameSaveImporter({ dataRoot: '/fixture', readCard: async () => ({}),
+      prepareGameSaveResources: async () => ({ cardPath: chat.cardPath }), rawWriteChat: async value => value,
+      sessions: { create: async () => ({ agent: { session: {} }, dispose() {} }), flush() {}, attach() {} },
+      conversationRegistry: { publish: async state => { saved = state } }, sceneWorldbookArchive: { importForSave() {} } })
+    const to = environment({ chats: createTransferChats({ listSessions: async () => [], importSave }) })
+    const entry = bundle.manifest.parts.find(part => part.kind === 'chats').items[0].entry
+    await assert.rejects(importSave({ fileB64: bundle.files.get(entry).toString('base64') }), /原 .dshtransfer/)
+    const damaged = new Map(bundle.files)
+    damaged.delete(bundle.manifest.parts.find(part => part.kind === 'worldbooks').items[0].entry)
+    const failed = await to.importer.apply({ ...bundle, files: damaged, policies: { presets: 'skip', worldbooks: 'skip' } })
+    assert.match(failed.results.find(row => row.kind === 'chats').failed[0].error, /快照资源缺失/)
+    assert.equal(saved, undefined)
+    const result = await to.importer.apply({ ...bundle, policies: skip ? { presets: 'skip', worldbooks: 'skip' } : {} })
+    const rows = Object.fromEntries(result.results.map(row => [row.kind, row]))
+    assert.deepEqual(rows.chats.failed, [])
+    assert.deepEqual(saved.openingWorldbookSnapshot, chat.openingWorldbookSnapshot)
+    assert.equal(saved.transferSnapshotRefs, undefined)
+    assert.equal(saved.runtimePresetSnapshot.front.entries[0].content, '包内原文')
+    assert.equal(saved.runtimePresetSnapshot.presetPath, saved.runtimePresetPath)
+    assert.notEqual(saved.runtimePresetPath, presetPath)
+    assert.equal(saved.runtimePresetPath, skip ? '' : rows.presets.created[0].path)
+  }
 })
 
 test('游玩记忆随同包的存档并进新局；包里没带存档时明确说明无处可并', async () => {

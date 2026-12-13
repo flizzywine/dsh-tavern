@@ -284,9 +284,11 @@ test('exportRescueBundle 同包带世界书/预设时不在对话存档里重复
     })
     const chatPersistence = createChatPersistence({ store: chatJournalStore, normalize: c => c, now: Date.now })
     const chat = await chatPersistence.read('chat-good1')
-    chat.openingWorldbookSnapshot = { name: '江南风物志', entries: [{ uid: 0, content: '很大的一本世界书' }] }
+    chat.openingWorldbookSnapshot = { version: 1, source: { kind: 'standalone', path: books[0] },
+      document: JSON.parse(await fileResources.readText(books[0])) }
     chat.runtimePresetPath = presets[0]
-    chat.runtimePresetSnapshot = { prompts: [{ identifier: 'main', content: '预设快照' }] }
+    chat.runtimePresetSnapshot = { presetPath: presets[0],
+      presetRevision: createHash('sha256').update(await fileResources.readText(presets[0])).digest('hex') }
     await chatPersistence.write(chat)
 
     // 同时选 chats + worldbooks + presets → 对话存档应省去重复的世界书和预设快照
@@ -316,6 +318,16 @@ test('exportRescueBundle 同包带世界书/预设时不在对话存档里重复
     const soloSave = readGameSave(soloBundle.files.get(soloChatEntry))
     assert.ok(soloSave.chat.openingWorldbookSnapshot, '只导对话时应保留开局世界书快照')
     assert.ok(soloSave.chat.runtimePresetSnapshot, '只导对话时应保留预设快照')
+
+    chat.openingWorldbookSnapshot.document.name = '本局改动'
+    chat.runtimePresetSnapshot.presetRevision = 'old'
+    await chatPersistence.write(chat)
+    await exportRescueBundle({ dshHome: fixture.dshHome, sourceRoot: REPO_ROOT, outFile: dedupOut,
+      selection: { chats: ['chat-good1'], worldbooks: ['*'], presets: ['*'] } })
+    const changed = readTransferBundle(await readFile(dedupOut))
+    const changedSave = readGameSave(changed.files.get(dedupChatEntry))
+    assert.equal(changedSave.chat.openingWorldbookSnapshot.document.name, '本局改动')
+    assert.equal(changedSave.chat.runtimePresetSnapshot.presetRevision, 'old')
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }

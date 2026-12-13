@@ -6,6 +6,9 @@ import path from 'node:path'
 import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
 import { assertGameSaveExportable, createGameSaveSnapshot } from '../tavern-plugin/lib/domain/game-save-snapshot.js'
 import { readGameSave } from '../tavern-plugin/lib/domain/game-save.js'
+import { createTransferCatalog } from '../tavern-plugin/lib/domain/transfer-catalog.js'
+import { createTransferChats } from '../tavern-plugin/lib/domain/transfer-chats.js'
+import { sha256 } from '../tavern-plugin/lib/domain/transfer-bundle.js'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { createTransferExportStore } from '../tavern-plugin/lib/domain/transfer-store.js'
 import { createConversationHandlers } from '../tavern-plugin/lib/rpc/conversations.js'
@@ -15,7 +18,7 @@ function fixture({ images = true, missing = false, pluginFailure = false, mutate
   const chat = { id: 'chat-a', sessionId: 'session-a', cardPath: 'cards/a.json', cardName: '卡', mode: 'script',
     _storageRevision: 2, messages: [{ role: 'assistant', turn: 1, text: '正文' }],
     cardDefinitionSnapshot: { raw: { name: '卡' } }, timeline: { checkpoints: [{ turn: 2, beforeRevision: 1 }] },
-    ...(preset ? { runtimePresetPath: presetPath, runtimePresetSnapshot: { presetPath, presetName: '默认', digest: 'digest-1',
+    ...(preset ? { runtimePresetPath: presetPath, runtimePresetSnapshot: { presetPath, presetName: '默认', digest: 'digest-1', presetRevision: sha256('{"preset":1}'),
       regexScripts: [{ scriptName: '去掉括号', findRegex: '/(\\()/g', replaceString: '（' }], front: [], middle: [], back: [] } } : {}),
     ...(worldbook ? { openingWorldbookSnapshot: { version: 1, libraryDigest: 'wb-digest', source: { kind: 'standalone', path: 'worldbooks/w.json' },
       document: { name: '书', entries: { '0': { uid: 0, key: ['a'], content: '很长的一本世界书'.repeat(50) } }, extensions: {} } } } : {}) }
@@ -47,25 +50,70 @@ function fixture({ images = true, missing = false, pluginFailure = false, mutate
         { id: 'duplicate', turn: 1, key, attachment: { attachmentId: 'audio', name: 'voice.mp3' } },
         { id: 'stale', turn: 1, key: 'other-branch', attachment: image('stale') }
       ] } }
-    }, tavernVersion: '3.0.1', hasBoundWorldbook: async () => boundWorldbook, warn: (...args) => warnings.push(args)
+    }, tavernVersion: '3.0.1', boundWorldbookPath: async () => boundWorldbook ? 'worldbooks/w.json' : '', warn: (...args) => warnings.push(args)
   })
-  return { exporter, reads, warnings, session }
+  return { exporter, reads, warnings, session, chat, old }
 }
+
+test('迁移按每份修订的资源路径和内容去重，选错资源、缺项和同路径不同版本均保留原快照', async () => {
+  const { exporter, chat, old } = fixture({ preset: true, worldbook: true })
+  const book = chat.openingWorldbookSnapshot
+  const preset = chat.runtimePresetSnapshot
+  old.openingWorldbookSnapshot = { ...book, document: { ...book.document, name: 'old' } }
+  old.runtimePresetSnapshot = { ...preset, presetRevision: sha256('old') }
+  const chats = createTransferChats({ listSessions: async () => [chat], exportSave: exporter })
+  const catalog = createTransferCatalog({ chats,
+    worldBooks: { catalog: async () => ({ standalone: [book.source, { path: 'worldbooks/other.json' }] }),
+      export: async () => ({ name: 'book', document: book.document }) },
+    presetLibrary: { catalog: async () => ({ presets: [{ path: preset.presetPath }, { path: 'presets/other.json' }] }),
+      export: async () => ({ name: 'preset.json', text: '{"preset":1}' }) }
+  })
+  async function collect(worldbooks, presets) {
+    const { parts, files } = await catalog.collect({ chats: [chat.id], worldbooks, presets })
+    return readGameSave(files.get(parts.find(p => p.kind === 'chats').items[0].entry))
+  }
+  for (const key of ['other', 'missing']) {
+    const save = await collect(['worldbooks/' + key + '.json'], ['presets/' + key + '.json'])
+    assert.deepEqual(save.chat.openingWorldbookSnapshot, book)
+    assert.deepEqual(save.chat.runtimePresetSnapshot, preset)
+  }
+  const matching = await collect(['*'], ['*'])
+  assert.equal(matching.chat.openingWorldbookSnapshot, undefined)
+  assert.equal(matching.chat.runtimePresetSnapshot, undefined)
+  assert.deepEqual(matching.revisions[0].state.openingWorldbookSnapshot, old.openingWorldbookSnapshot)
+  assert.deepEqual(matching.revisions[0].state.runtimePresetSnapshot, old.runtimePresetSnapshot)
+})
 
 test('同包带走预设时存档不再内嵌预设快照，但保留 runtimePresetPath 供导入重新冻结', async () => {
   const { exporter } = fixture({ preset: true })
   const full = readGameSave(Buffer.from((await exporter('session-a')).base64, 'base64'))
   assert.ok(full.chat.runtimePresetSnapshot?.regexScripts, '单独导出照旧自带快照')
 
-  const slim = readGameSave(Buffer.from((await exporter('session-a', { embedPreset: false })).base64, 'base64'))
+  const bundledResources = new Map([['presets/play.json', sha256('{"preset":1}')]])
+  const slim = readGameSave(Buffer.from((await exporter('session-a', { bundledResources })).base64, 'base64'))
   assert.equal(slim.chat.runtimePresetSnapshot, undefined)
   assert.equal(slim.chat.runtimePresetPath, 'presets/play.json', '记住这局用的是哪份预设')
   assert.equal(slim.revisions[0].state.runtimePresetSnapshot, undefined, '回退历史也不存')
 
   // 没有记下预设路径的局，导入端无从重新冻结，快照就必须留着。
   const noPath = fixture({ preset: true, presetPath: '' })
-  const kept = readGameSave(Buffer.from((await noPath.exporter('session-a', { embedPreset: false })).base64, 'base64'))
+  const kept = readGameSave(Buffer.from((await noPath.exporter('session-a', { bundledResources })).base64, 'base64'))
   assert.ok(kept.chat.runtimePresetSnapshot)
+})
+
+test('未打包的预设从源机文档池补齐，当前和历史快照均可独立读取', async () => {
+  const chat = { id: 'c1', sessionId: 's1', messages: [], runtimePresetPath: 'presets/a.json',
+    runtimePresetSnapshot: { presetSnapshotRef: 'ref-a' }, timeline: { checkpoints: [{ beforeRevision: 1 }] } }
+  const exporter = createGameSaveExporter({ chatForSession: async () => chat,
+    gameSaveSnapshot: async (_, __, task) => task({ chat, session: { events: [] } }),
+    readChatRevision: async () => ({ ...chat, _storageRevision: 1, timeline: {} }),
+    hydratePreset: async snapshot => ({ ...snapshot, compatibilityPresetDocument: { name: 'frozen' } }),
+    exportPluginData: async () => null })
+  const save = readGameSave((await exporter('s1', { format: 'buffer', images: false })).buffer)
+  for (const state of [save.chat, save.revisions[0].state]) {
+    assert.equal(state.runtimePresetSnapshot.compatibilityPresetDocument.name, 'frozen')
+  }
+  assert.equal(chat.runtimePresetSnapshot.compatibilityPresetDocument, undefined)
 })
 
 test('导出存档不再内嵌人物卡文件或卡包，仅保留来源卡路径', async () => {
