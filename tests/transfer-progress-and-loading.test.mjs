@@ -142,7 +142,6 @@ test('createTransferExport 支持 exportId 实时上报板块与条目进度，�
     worldBooks: { async catalog() { return { standalone: [] } }, async characterBookForCard() { return null }, async remove() {} },
     presetLibrary: { async catalog() { return { presets: [] } } },
     promptDocuments: { export() { return { name: '默认提示词', prompts: {} } } },
-    userPreferenceProfile: { async read() { return { profiles: [] } } },
     regexManager: { async read() { return { global: [] } } },
     readTavernSettings: () => ({ promptSets: { sets: [] } }),
     updateTavernSettings: async () => ({}),

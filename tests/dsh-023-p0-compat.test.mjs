@@ -1528,7 +1528,6 @@ test('DSH 0.2.3-alpha.4 client icons resolve *Regular exports and fall back to l
     'dsh-tavern:status',
     'dsh-tavern:conversation-settings',
     'dsh-tavern:stage-config',
-    'dsh-tavern:user-profile',
     'dsh-tavern:player-personas',
     'dsh-tavern:cards',
     'dsh-tavern:presets',

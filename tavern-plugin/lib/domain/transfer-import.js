@@ -14,7 +14,7 @@ function stemOf(value) {
   return path.posix.basename(str(value), path.posix.extname(str(value))) || '未命名'
 }
 
-const IMPORTABLE = Object.freeze(['cards', 'worldbooks', 'presets', 'prompts', 'profile', 'regex', 'settings', 'chats', 'plugins', 'scripts', 'fonts', 'plugin-data', 'skills', 'assets', 'memory'])
+const IMPORTABLE = Object.freeze(['cards', 'worldbooks', 'presets', 'prompts', 'regex', 'settings', 'chats', 'plugins', 'scripts', 'fonts', 'plugin-data', 'skills', 'assets', 'memory'])
 // Only these kinds can be compared by content after import; prompts/regex have no local twin.
 const DEDUPE_KINDS = Object.freeze(['cards', 'worldbooks', 'presets', 'scripts'])
 const SETTINGS_PART = 'settings'
@@ -81,7 +81,7 @@ function errorText(error) {
  * overwritten. The one singleton, settings, merges whitelisted fields after a backup.
  */
 export function createTransferImport(deps) {
-  const { fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile, regexManager,
+  const { fileResources, worldBooks, presetLibrary, promptDocuments, regexManager,
     readTavernSettings, updateTavernSettings, importCard, importPreset, backup, chats, plugins, materials, fonts, pluginData, skills,
     removeCreated, readSettingsDocument, cardArchives, assets, memory } = deps
 
@@ -186,16 +186,6 @@ export function createTransferImport(deps) {
     }
     index.set('prompts', promptHashes)
 
-    const profileHashes = new Set()
-    const library = await userPreferenceProfile.read().catch(() => ({ profiles: [] }))
-    for (const row of library.profiles || []) {
-      const profile = await userPreferenceProfile.read(row.id).catch(() => null)
-      if (profile && profile.confirmed) {
-        profileHashes.add(fingerprintOf({ summary: str(profile.confirmed.summary), injectionText: str(profile.confirmed.injectionText) }))
-      }
-    }
-    index.set('profile', profileHashes)
-
     const chatHashes = new Set()
     if (chats && typeof chats.importedHashes === 'function') {
       for (const hash of await chats.importedHashes().catch(() => new Set())) chatHashes.add(hash)
@@ -211,11 +201,10 @@ export function createTransferImport(deps) {
   }
 
   async function existingIndex() {
-    const [cards, worlds, presets, profiles] = await Promise.all([
+    const [cards, worlds, presets] = await Promise.all([
       cardIndex(),
       worldBooks.catalog().then(catalog => catalog.standalone).catch(() => []),
-      presetLibrary.catalog().then(catalog => catalog.presets).catch(() => []),
-      userPreferenceProfile.read().then(library => library.profiles || []).catch(() => [])
+      presetLibrary.catalog().then(catalog => catalog.presets).catch(() => [])
     ])
     const regex = await regexManager.read('').catch(() => ({ global: [] }))
     const pluginFolders = plugins ? new Set((await plugins.list().catch(() => [])).map(row => str(row.key).toLowerCase())) : new Set()
@@ -239,7 +228,6 @@ export function createTransferImport(deps) {
       presetNames: new Set(presets.map(row => str(row.title || stemOf(row.path)).toLowerCase())),
       presetStems: new Set(presets.map(row => stemOf(row.path).toLowerCase())),
       promptNames: new Set((((settings.promptSets || {}).sets) || []).map(row => str(row.name).toLowerCase())),
-      profileNames: new Set(profiles.map(row => str(row.name).toLowerCase())),
       regexIds: new Set((regex.global || []).map(row => str(row.id))),
       pluginFolders,
       materialNames,
@@ -257,7 +245,6 @@ export function createTransferImport(deps) {
     if (kind === 'worldbooks') return index.worldNames.has(title) || index.worldStems.has(stem) ? '本机已有同名世界书，会加「导入」副本' : ''
     if (kind === 'presets') return index.presetNames.has(title) || index.presetStems.has(stem) ? '本机已有同名预设，会加「导入」副本' : ''
     if (kind === 'prompts') return index.promptNames.has(title) ? '本机已有同名方案，会加新方案' : ''
-    if (kind === 'profile') return index.profileNames.has(title) ? '本机已有同名长期偏好，会加新的一份' : ''
     if (kind === 'regex') return index.regexIds.has(str(item.key)) ? '同编号的正则已存在，会换新编号' : ''
     if (kind === 'chats') return ''
     if (kind === 'plugins') return index.pluginFolders.has(stemOf(item.entry).toLowerCase()) ? '同文件夹的插件已存在，会加序号' : ''
@@ -299,7 +286,7 @@ export function createTransferImport(deps) {
     for (const part of manifest.parts) {
       if (!IMPORTABLE.includes(part.kind)) {
         parts.push({ kind: part.kind, label: part.label, importable: false, conflicts: 0, selectable: 0,
-          note: part.kind === 'logs' ? '诊断日志只导出，不导入' : '下一版支持，这次不会导入', items: part.items.map(function (item) {
+          note: part.kind === 'logs' ? '诊断日志只导出，不导入' : part.kind === 'profile' ? '长期偏好功能已移除，不会导入' : '下一版支持，这次不会导入', items: part.items.map(function (item) {
             return { key: item.key, title: item.title, bytes: item.bytes, usable: false, conflict: false, duplicate: false, reason: '不导入' }
           }) })
         continue
@@ -448,7 +435,7 @@ export function createTransferImport(deps) {
 
     for (const part of orderedParts) {
       const result = resultByPart.get(part)
-      if (!IMPORTABLE.includes(part.kind)) { result.skipped = part.items.length; result.note = '下一版支持'; continue }
+      if (!IMPORTABLE.includes(part.kind)) { result.skipped = part.items.length; result.note = part.kind === 'profile' ? '长期偏好功能已移除' : '下一版支持'; continue }
       const policy = policies[part.kind] === 'skip' ? 'skip' : 'apply'
       if (policy === 'skip') { result.skipped = part.items.length; finishedItems += part.items.length; continue }
       report(part.kind, part.label, 'start')
@@ -562,28 +549,6 @@ export function createTransferImport(deps) {
             await updateTavernSettings({ promptSet: patch })
             used.promptNames.add(name.toLowerCase())
             result.added += 1
-            continue
-          }
-          if (part.kind === 'profile') {
-            let document
-            try { document = JSON.parse(text) } catch { throw new Error('长期偏好文件不是有效的 JSON') }
-            const list = Array.isArray(document && document.profiles) ? document.profiles : []
-            if (!list.length) throw new Error('包里没有可导入的长期偏好')
-            for (const row of list) {
-              const name = uniqueName(used.profileNames, str(row.name) || '导入的长期偏好')
-              const content = str(row.injectionText).trim()
-              if (!content) { result.failed.push({ title: name, error: '正文为空' }); continue }
-              const profileHash = fingerprintOf({ summary: str(row.summary), injectionText: content })
-              if (contents.get('profile').has(profileHash)) {
-                result.skipped += 1
-                result.duplicates = (result.duplicates || []).concat(name)
-                continue
-              }
-              contents.get('profile').add(profileHash)
-              await userPreferenceProfile.manage({ action: 'create', name, content, summary: str(row.summary) })
-              used.profileNames.add(name.toLowerCase())
-              result.added += 1
-            }
             continue
           }
           if (part.kind === 'regex') {

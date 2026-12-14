@@ -118,7 +118,7 @@ function withWithdrawnCommittedTavernSections(assembly, session) {
   return withdrawn.length ? { ...assembly, sections: [...assembly.sections, ...withdrawn] } : assembly
 }
 
-export async function createInitializationNative(bootPath, { preset, contextWindow = 2000, modelStream, cardOverrides, userPreferenceProfile, settings = {}, assembleStablePrefix = true, nativeTools = true, workbenchTaskForChat } = {}) {
+export async function createInitializationNative(bootPath, { preset, contextWindow = 2000, modelStream, cardOverrides, settings = {}, assembleStablePrefix = true, nativeTools = true, workbenchTaskForChat } = {}) {
   const bootUrl = pathToFileURL(bootPath)
   const { boot } = await import(bootUrl.href)
   const { LlmAdapter } = await import(new URL('../../dsh-llm/lib/index.js', bootUrl))
@@ -194,12 +194,12 @@ export async function createInitializationNative(bootPath, { preset, contextWind
       if (state.failMarker && metadata.source === 'opening.native-append') throw Error('marker failure')
       return persistence.write(chat, metadata)
     }
-    const snapshots = createPlayCardSnapshots({ worldBooks, planner: createContextPlanner({ prompt: () => '' }), readCard: async () => card, writeChat: write, userPreferenceProfile })
+    const snapshots = createPlayCardSnapshots({ worldBooks, planner: createContextPlanner({ prompt: () => '' }), readCard: async () => card, writeChat: write })
     const timeline = createStoryTimeline({ id: () => randomUUID() })
     const initialization = createConversationInitialization({
       cards: { read: async () => card, readChat: async () => card, script: async () => undefined, extensions: async () => state.extensions },
       chats: { resolve: registry.resolve, publish: registry.publish, write, update: persistence.update, openingSwitchState: registry.resolve },
-      snapshots, timeline, userPreferenceProfile, workbenchTaskForChat,
+      snapshots, timeline, workbenchTaskForChat,
       presets: { fullSnapshot: async () => state.openingPreset }, settings: async () => settings,
       logger: { warn() {} }, emptyCardWorkspace: () => ({}), id: () => randomUUID(), present: async chat => structuredClone(chat),
       native: { wait: async () => target, assertReplacementAllowed() {}, selection: () => selection, ensurePrefix: (session, text, revision) => ensureSessionStablePrefix(session, text, storage, revision),

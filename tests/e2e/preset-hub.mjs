@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-// Export presets, system prompts and preference archives from the 预设 tab.
+// Export presets and system prompts from the 预设 tab.
 export async function presetHubChecks({ page, step, output, report }) {
   const call = (method, args = {}) => page.evaluate(async ([method, args]) => {
     const value = await (await fetch('/api/dsh-tavern/' + method, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) })).json()
@@ -43,7 +43,7 @@ export async function presetHubChecks({ page, step, output, report }) {
     await item.first().click()
   }
   const inlineMenuValue = async (scope, label) => String(await inlineMenu(scope, label).getAttribute('aria-label')).replace(new RegExp('^' + label + '：'), '')
-  await step('预设标签页取代系统提示词和长期偏好两个标签页', async () => {
+  await step('预设标签页聚合酒馆预设、系统提示词和卡片工作台性格', async () => {
     await page.getByRole('button', { name: /^(新建标签页|New tab)$/ }).filter({ visible: true }).first().click()
     const start = page.locator('.dsh-tavern-start').filter({ visible: true })
     await start.waitFor()
@@ -52,31 +52,27 @@ export async function presetHubChecks({ page, step, output, report }) {
     assert.ok(!labels.includes('系统提示词') && !labels.includes('长期偏好') && !labels.includes('预设库'), '旧标签页不再单独出现：' + labels.join('、'))
     await start.locator('.dsh-tavern-start-card').filter({ hasText: /^预设$/ }).first().click()
     await hub.waitFor()
-    for (const name of ['酒馆预设', '系统提示词', '长期偏好']) await hub.getByRole('region', { name, exact: true }).waitFor()
+    for (const name of ['酒馆预设', '系统提示词', '卡片工作台性格']) await hub.getByRole('region', { name, exact: true }).waitFor()
+    assert.equal(await hub.getByRole('region', { name: '长期偏好', exact: true }).count(), 0)
     await page.screenshot({ path: join(output, 'preset-hub.png'), fullPage: true })
   })
-  await step('在预设页选择导出内容，包括长期偏好归档', async () => {
+  await step('在预设页选择导出内容', async () => {
     await call('manageSystemPromptSet', { action: 'create', name: '快节奏' })
     await call('updateSystemPrompt', { name: 'story', text: 'E2E_FAST_STORY' })
-    await call('importSettingsBundle', { payload: { name: 'preferences.json', text: JSON.stringify({
-      spec: 'dsh-tavern.bundle', version: 1, userProfile: { name: '验收偏好', injectionText: 'E2E 偏好正文' },
-    }) } })
     await page.reload({ waitUntil: 'domcontentloaded' })
     await openHub()
     await pickInlineMenu(hub, '新游戏默认预设', 'E2E-A')
     await hub.getByRole('status').filter({ hasText: '新游戏默认预设已更新' }).waitFor()
-    assert.equal(await inlineMenu(hub, '新游戏默认长期偏好').count(), 0)
-    await hub.getByRole('region', { name: '长期偏好' }).getByText(/功能已废弃/).waitFor()
     assert.equal(await inlineMenuValue(hub, '系统提示词方案'), '快节奏')
     // Unchecking an item leaves it out of the file.
     await hub.getByRole('button', { name: '导出…', exact: true }).click()
     const panel = hub.getByRole('region', { name: '选择导出内容' })
     // The shared switch paints its track over the input, so the pointer lands on the track.
-    await panel.getByRole('switch', { name: '导出长期偏好' }).uncheck({ force: true })
+    await panel.getByRole('switch', { name: '导出系统提示词' }).uncheck({ force: true })
     await page.screenshot({ path: join(output, 'preset-hub-export.png'), fullPage: true })
     const [partial] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: '导出所选' }).click()])
     const some = JSON.parse(await readFile(await partial.path(), 'utf8'))
-    assert.deepEqual(['preset', 'systemPrompts', 'userProfile'].filter(key => key in some), ['preset', 'systemPrompts'])
+    assert.deepEqual(['preset', 'systemPrompts'].filter(key => key in some), ['preset'])
     await hub.getByRole('button', { name: '导出…', exact: true }).click()
     const [download] = await Promise.all([page.waitForEvent('download'), hub.getByRole('region', { name: '选择导出内容' }).getByRole('button', { name: '导出所选' }).click()])
     const file = join(output, download.suggestedFilename())
@@ -86,10 +82,9 @@ export async function presetHubChecks({ page, step, output, report }) {
     assert.match(bundle.preset.text, /E2E_PRESET_A_ACTIVE/)
     assert.equal(bundle.systemPrompts.name, '快节奏')
     assert.equal(bundle.systemPrompts.prompts.story, 'E2E_FAST_STORY')
-    assert.equal(bundle.userProfile.injectionText, 'E2E 偏好正文')
-    report.presetHubExport = { file: download.suggestedFilename(), parts: Object.keys(bundle).filter(key => ['preset', 'systemPrompts', 'userProfile'].includes(key)) }
+    report.presetHubExport = { file: download.suggestedFilename(), parts: Object.keys(bundle).filter(key => ['preset', 'systemPrompts'].includes(key)) }
   })
-  await step('导入同一个文件：预设和提示词设为使用中，长期偏好归档', async () => {
+  await step('导入同一个文件：预设和提示词设为使用中', async () => {
     const file = join(output, report.presetHubExport.file)
     await hub.locator('input[type=file]').setInputFiles(file)
     await confirmDialog()
@@ -100,10 +95,6 @@ export async function presetHubChecks({ page, step, output, report }) {
     const prompts = (await call('getSystemPrompts')).systemPrompts
     assert.deepEqual(prompts.promptSets.sets.map(set => set.name), ['默认方案', '快节奏', '快节奏 (2)'])
     assert.equal(prompts.promptSets.sets.find(set => set.active).name, '快节奏 (2)')
-    const profile = (await call('getUserPreferenceProfile')).userProfile
-    const imported = profile.profiles.find(item => item.name === '验收偏好 (2)')
-    assert.ok(imported, '长期偏好作为新条目加入')
-    assert.equal(profile.defaultProfileId, '')
     assert.equal(await inlineMenuValue(hub, '系统提示词方案'), '快节奏 (2)')
     await page.screenshot({ path: join(output, 'preset-hub-imported.png'), fullPage: true })
   })
@@ -114,7 +105,7 @@ export async function presetHubChecks({ page, step, output, report }) {
     // Exporting one item lives in its own detail page.
     const [single] = await Promise.all([page.waitForEvent('download'), detail.getByRole('button', { name: '导出', exact: true }).click()])
     const one = JSON.parse(await readFile(await single.path(), 'utf8'))
-    assert.deepEqual(['preset', 'systemPrompts', 'userProfile'].filter(key => key in one), ['systemPrompts'])
+    assert.deepEqual(['preset', 'systemPrompts'].filter(key => key in one), ['systemPrompts'])
     assert.equal(one.systemPrompts.name, '快节奏 (2)')
     // Deleting the set in use switches to another one.
     await detail.getByRole('button', { name: '删除', exact: true }).click()

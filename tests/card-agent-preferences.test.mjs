@@ -5,24 +5,12 @@ import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
-import { createUserPreferenceProfile } from '../tavern-plugin/lib/domain/user-preference-profile.js'
 import { createPlayCardSnapshots } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
 import { createNativePlayOrchestrationStrategy, projectRetiredPreferenceHistory } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 import { readSessionStablePrefix, ensureSessionStablePrefix, sessionStablePrefixSections, withoutLongTermPreference } from '../tavern-plugin/lib/domain/session-stable-prefix.js'
 import { ensureSessionVariableDirectory } from '../tavern-plugin/lib/domain/session-variable-directory.js'
 import { resourceWorkspaceContext } from '../tavern-plugin/lib/domain/workspace-resources.js'
-
-async function profiles() {
-  let value
-  const profile = createUserPreferenceProfile({ store: {
-    readJson: async () => structuredClone(value),
-    updateJson: async (_path, update) => { value = await update(structuredClone(value)); return structuredClone(value) }
-  } })
-  await profile.save({ content: '固定偏好：偏爱细腻的人物描写。' })
-  await profile.setDefaultEnabled(true, 'default')
-  return profile
-}
 
 test('归档的 Skill 和工具交换从模型历史中排除，普通内容仍保留', () => {
   const history = [
@@ -43,9 +31,8 @@ test('归档的 Skill 和工具交换从模型历史中排除，普通内容仍�
   assert.match(JSON.stringify(history), /旧偏好正文/)
 })
 
-test('真实卡片 Agent 请求沿用性格和建卡 Skill，忽略已保存的偏好', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
-  const profile = await profiles()
-  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { userPreferenceProfile: profile, assembleStablePrefix: false })
+test('真实卡片 Agent 请求沿用性格和建卡 Skill', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false })
   t.after(() => h.dispose())
   const errors = []
   h.ctx.on('agent/error', ({ error }) => errors.push(error?.stack || String(error)))
@@ -60,7 +47,7 @@ test('真实卡片 Agent 请求沿用性格和建卡 Skill，忽略已保存的�
   let chat = await h.open().start({ ...h.input, mode: 'card', cardPath: '' })
   let append = '附加指令第一版'
   const persona = '叫自己阿刺，称呼用户为主编。回复使用英文。'
-  const snapshots = createPlayCardSnapshots({ userPreferenceProfile: profile, writeChat: async next => { chat = next; return next } })
+  const snapshots = createPlayCardSnapshots({ writeChat: async next => { chat = next; return next } })
   const source = await readFile(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
   const implementation = source.slice(source.indexOf('  async function ensureNativeSystemPrefix('), source.indexOf('  async function ensureNativeCardWorkspace('))
   const ensurePrefix = vm.runInNewContext(`(${implementation.trim()})`, {
@@ -84,7 +71,6 @@ test('真实卡片 Agent 请求沿用性格和建卡 Skill，忽略已保存的�
     append = value
     h.target.agent.followup({ id: crypto.randomUUID(), role: 'user', content: [{ type: 'text', text: input }], source: { kind: 'user' } })
     await h.target.agent.whenIdle()
-    await profile.save({ profileId: 'default', content: '不应自动替换的偏好' })
   }
   assert.deepEqual(errors, [])
   assert.equal(h.requests.length, 3)

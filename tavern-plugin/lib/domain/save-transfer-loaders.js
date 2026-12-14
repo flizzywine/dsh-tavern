@@ -37,7 +37,6 @@ export function createSaveTransferLoaders({
   importPreset,
   runtimePresets,
   promptDocuments,
-  userPreferenceProfile,
   prepareTextImport,
   readTavernSettings,
   updateTavernSettings,
@@ -76,7 +75,6 @@ export function createSaveTransferLoaders({
     presetLibrary,
     readTavernSettings,
     updateTavernSettings,
-    userPreferenceProfile,
     prepareTextImport,
     promptDocuments,
   })))

@@ -46,7 +46,6 @@ import { createTransferPluginData } from './domain/transfer-plugin-data.js'
 import { createTransferPlugins } from './domain/transfer-plugins.js'
 import { createTransferSkills } from './domain/transfer-skills.js'
 import { createUserPluginInstaller } from './domain/user-plugin-install.js'
-import { createUserPreferenceProfile } from './domain/user-preference-profile.js'
 import { createWorldBookLibrary } from './domain/worldbook-library.js'
 import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-store.js'
 import { prompt as promptFile, SYSTEM_PROMPT_NAMES } from './prompt-catalog.js'
@@ -256,7 +255,6 @@ export async function createRescueTransferCatalog(options = {}) {
     return presentTavernSettings(raw, promptDefaults())
   }
   const promptDocuments = createSystemPromptDocuments()
-  const userPreferenceProfile = createUserPreferenceProfile({ store: profileData })
 
   const tavernExtensionSettings = createTavernExtensionSettings(profileData)
   const regexManager = createRegexManager({
@@ -430,7 +428,6 @@ export async function createRescueTransferCatalog(options = {}) {
     worldBooks,
     presetLibrary,
     promptDocuments,
-    userPreferenceProfile,
     regexManager,
     readTavernSettings,
     tavernVersion,

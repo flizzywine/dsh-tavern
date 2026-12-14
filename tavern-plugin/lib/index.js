@@ -157,7 +157,6 @@ import { createConversationForkRuntime } from './domain/conversation-fork-runtim
 import { readBackgroundModelReasoning } from './domain/background-model-selection.js'
 import { createModelCalls } from './domain/model-calls.js'
 import { createPlayCardSnapshots } from './domain/play-card-snapshots.js'
-import { createUserPreferenceProfile } from './domain/user-preference-profile.js'
 import { createContextPlanner } from './domain/context-planner.js'
 import { createCoordinationEventPublisher } from './domain/coordination-event-publisher.js'
 import { createSessionSignalTransport } from './domain/session-signal-transport.js'
@@ -312,7 +311,7 @@ import { installTavernCompaction } from './host/compaction.js'
 import { createPluginApiBridge } from './host/plugin-api-bridge.js'
 import { createAssetGenerationLoader } from './domain/asset-generation-loader.js'
 import { createAutoPolishRuntime } from './domain/auto-polish-runtime.js'
-import { createCardLibraryOps, presentUserPreferenceProfile } from './domain/card-library-ops.js'
+import { createCardLibraryOps } from './domain/card-library-ops.js'
 import { createSaveTransferLoaders } from './domain/save-transfer-loaders.js'
 import {
   activeTurnOf,
@@ -543,7 +542,6 @@ export async function apply(ctx, config) {
   const worldbookRecallLog = createWorldbookRecallLog({ store: profileData })
   const guideLibrary = createGuideLibrary({ store: profileData })
   const regexLibrary = createRegexLibrary({ store: profileData })
-  const userPreferenceProfile = createUserPreferenceProfile({ store: profileData })
   // Per-turn worldbook snapshots old saves carry; kept so their export and import round-trip.
   const sceneWorldbookArchive = createSceneWorldbooks({ store: profileData })
   const tavernExtensionSettings = createTavernExtensionSettings(profileData)
@@ -1786,7 +1784,7 @@ export async function apply(ctx, config) {
     ctx, dataRoot, tavernVersion: TAVERN_PACKAGE_VERSION, runtimeGeneration, hostCompatibility, sessionPatch,
     uid, sleep, agentRegistry, agentDefaultModel, sessionStore, profileData, fileResources, stablePrefixStorage,
     sceneWorldbookArchive, cardPreparation, cardArchives, readCard, readChatCard, readCardExtensions, deleteCard,
-    worldBooks, presetLibrary, importPreset, runtimePresets, promptDocuments, userPreferenceProfile,
+    worldBooks, presetLibrary, importPreset, runtimePresets, promptDocuments,
     prepareTextImport, readTavernSettings, updateTavernSettings, tavernRemoteAssets, mvuDiagnostics,
     compatibilityDiagnostics, apiDiagnostics, displayRuntimeStore, performanceDiagnostics, requestPerformance,
     applicationUpdater, fullTemplateRuntime, gameFootprint, chatPersistence, readChat, readChatRevision,
@@ -2966,8 +2964,8 @@ export async function apply(ctx, config) {
     }),
     createSettingsHandlers({
       modelRequestLog, agentRegistry, autoChoices, chatForSession, chatHeaderForSession, conversationBackgroundSettings, groupOfMode,
-      llm, presentSystemPrompts, presentUserPreferenceProfile, readTavernSettings,
-      sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile,
+      llm, presentSystemPrompts, readTavernSettings,
+      sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings,
       damperSettings: damperSettingsService, narrativeDamper, scoringCatalog, slotDeclarations, pluginApi,
       checkSlotSelection, modelSelectionChanged: () => presentationObservers.modelChanged(), modelSelection,
       providerBaseUrls: () => {
@@ -3048,7 +3046,7 @@ export async function apply(ctx, config) {
     (() => {
       let transferHandlersPromise = null
       const loadTransferHandlers = () => (transferHandlersPromise ??= import('./rpc/transfer.js').then(({ createTransferHandlers }) => createTransferHandlers({
-        ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile,
+        ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments,
         regexManager, readTavernSettings, updateTavernSettings, importCard, importPreset, readCardWorkspace,
         cardArchives,
         cardPreparation, TAVERN_PACKAGE_VERSION, listTavernSessions, readChat, chatPersistence, exportGameSave,

@@ -12,12 +12,12 @@ import {
 } from '../domain/pi-ai-vertex-stream.js'
 import { parseNanoGptProvidersResponse } from '../domain/provider-routing.js'
 
-// Tavern settings, system prompts, user profile and background model requests.
+// Tavern settings, system prompts and background model requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createSettingsHandlers(deps) {
   const { agentRegistry, autoChoices, chatForSession, chatHeaderForSession, conversationBackgroundSettings, groupOfMode,
-    llm, presentSystemPrompts, presentUserPreferenceProfile, readTavernSettings,
-    sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile } = deps
+    llm, presentSystemPrompts, readTavernSettings,
+    sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings } = deps
   // 叙事阻尼器的设置实现只有一份（../domain/damper-settings.js）：内置插件面板也走它。
   // 按调用时构造：只测其他设置的调用方不必带上这组依赖，缺依赖也在真正调用时才报错。
   let damperSettings = deps.damperSettings || null
@@ -25,7 +25,6 @@ export function createSettingsHandlers(deps) {
     readTavernSettings, updateTavernSettings, damper: deps.narrativeDamper, str
   }))
   let tavernSettingsPending = null
-  const retiredPreference = '长期偏好功能已废弃，历史内容仅供查看和导出'
   const handlers = {
     async getPlayerPersonas() {
       return { playerPersonas: (await readTavernSettings()).playerPersonas }
@@ -35,22 +34,6 @@ export function createSettingsHandlers(deps) {
       const { playerPersonas } = await updateTavernSettings({ playerPersona: { action, id, name, description, cardPath } })
       await syncBoundPlayerPersona?.(sessionId)
       return { playerPersonas }
-    },
-    async getUserPreferenceProfile(args) {
-      return { userProfile: presentUserPreferenceProfile(await userPreferenceProfile.read(args?.profileId)), currentConversation: null }
-    },
-    async manageUserPreferenceProfile(args) {
-      if (args?.action !== 'select') throw new Error(retiredPreference)
-      return { userProfile: presentUserPreferenceProfile(await userPreferenceProfile.read(args.profileId)) }
-    },
-    async updateUserPreferenceProfile() {
-      throw new Error(retiredPreference)
-    },
-    async setConversationUserProfileEnabled() {
-      throw new Error(retiredPreference)
-    },
-    async setUserPreferenceProfileDefaultEnabled() {
-      throw new Error(retiredPreference)
     },
     async getConversationBackgroundModel(args) {
       return conversationBackgroundSettings.read(args?.sessionId)

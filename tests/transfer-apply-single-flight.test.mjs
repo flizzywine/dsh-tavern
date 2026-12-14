@@ -34,7 +34,6 @@ async function environment(t, delayMs = 30) {
     worldBooks: { async catalog() { return { standalone: [] } }, async remove() {} },
     presetLibrary: { async catalog() { return { presets: [] } } },
     promptDocuments: {},
-    userPreferenceProfile: { async read() { return { profiles: [] } } },
     regexManager: { async read() { return { global: [] } } },
     readTavernSettings: () => ({ promptSets: { sets: [] } }),
     updateTavernSettings: async () => ({}),

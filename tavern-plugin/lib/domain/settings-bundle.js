@@ -9,20 +9,19 @@ export function safeExportFileName(value, fallback) {
 }
 
 // One shareable file for "how the story is told": a SillyTavern preset (raw
-// text, untouched), a system prompt set and a confirmed long-term preference.
+// text, untouched) and a system prompt set.
 // Every part is optional; import always adds new entries and never overwrites.
 export const SETTINGS_BUNDLE_SPEC = 'dsh-tavern.bundle'
-export const SETTINGS_BUNDLE_PARTS = Object.freeze(['preset', 'systemPrompts', 'userProfile'])
+export const SETTINGS_BUNDLE_PARTS = Object.freeze(['preset', 'systemPrompts'])
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null
 }
 
-export function buildSettingsBundle({ name, preset, systemPrompts, userProfile }) {
+export function buildSettingsBundle({ name, preset, systemPrompts }) {
   const bundle = { spec: SETTINGS_BUNDLE_SPEC, version: 1, name: String(name || '').trim() || 'DSH Tavern 预设' }
   if (preset) bundle.preset = { name: preset.name, text: preset.text }
   if (systemPrompts) bundle.systemPrompts = systemPrompts
-  if (userProfile) bundle.userProfile = { name: userProfile.name, summary: userProfile.summary, injectionText: userProfile.injectionText }
   return bundle
 }
 
@@ -43,13 +42,8 @@ export function readSettingsBundle(text, fileName = '') {
       parts.preset = { name: String(preset.name || parts.name + '.json'), text: preset.text }
     }
     if (record(value.systemPrompts)) parts.systemPrompts = value.systemPrompts
-    const profile = record(value.userProfile)
-    if (profile) {
-      const injectionText = typeof profile.injectionText === 'string' ? profile.injectionText.trim() : ''
-      if (injectionText === '' || injectionText.length > 3000) throw new Error('预设包里的长期偏好正文须为 1 至 3000 字')
-      parts.userProfile = { name: String(profile.name || parts.name).trim().slice(0, 100), summary: typeof profile.summary === 'string' ? profile.summary : '', injectionText }
-    }
-    if (!parts.preset && !parts.systemPrompts && !parts.userProfile) throw new Error('预设包里没有可导入的内容')
+    // Legacy bundles may still carry a retired `userProfile` field; ignore it safely.
+    if (!parts.preset && !parts.systemPrompts) throw new Error('预设包里没有可导入的内容')
     return parts
   }
   if (value.spec === 'dsh-tavern.system-prompts') return { kind: 'systemPrompts', name: String(value.name || baseName || '导入的方案'), systemPrompts: value }

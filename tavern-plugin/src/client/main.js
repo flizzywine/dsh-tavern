@@ -1290,7 +1290,6 @@ window.__ModuleLoader__.load({
 // @include features/prose-layout.js
 // @include features/text-layout.js
 
-// @include features/user-profile.js
 // @include features/player-personas.js
 
 // @include features/guide-library.js
@@ -1668,7 +1667,7 @@ function clipReplayCore() {
 						return;
 					}
 					(node.tabs || []).forEach(function (tab) {
-						// 系统提示词与长期偏好已并入“预设”标签页。
+						// 已下线或并入“预设”标签页的旧标签页自动关闭。
 						if (tab.type === "dsh-tavern:boundary-prompts" || tab.type === "dsh-tavern:bypass-plans" || tab.type === "dsh-tavern:system-prompts" || tab.type === "dsh-tavern:user-profile") { retiredTabs.push(tab.id); return; }
 						if (tab.title === "开始" && typeof isTavernZh === "function" && !isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: "Start" }); return; }
 						if (tab.title === "Start" && typeof isTavernZh === "function" && isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始") }); return; }
@@ -1823,7 +1822,7 @@ function clipReplayCore() {
             ctx.effect(function () {
                 return slots.inject("settings.section", function () { return slots.register({ name:"settings.section", id:"dsh-tavern-plugins", order:113, label:() => (globalThis.__dshTavernT?.("common.18b29b1e") ?? "酒馆插件") }, TavernPluginsSettingsSection); });
             }, "dsh-tavern: plugins settings section");
-			// 系统提示词与长期偏好在「预设」标签页（preset-hub.js）。
+			// 系统提示词与卡片工作台性格在「预设」标签页（preset-hub.js）。
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理"), order: 5, single: true,

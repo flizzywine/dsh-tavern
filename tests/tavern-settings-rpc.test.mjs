@@ -16,8 +16,7 @@ function harness({settingsDelay = 0} = {}){
     scoringCatalog: () => ({ weights: [] }),
     tavernModelCatalog: async () => { catalogCalls++; return [{ provider: 'p1', providerName: 'P1', models: [{ id: 'm1', name: 'M1' }] }] },
     pluginApi: { bodyGenerators: { list: async () => [] } },
-    presentSystemPrompts: () => ({}),
-    presentUserPreferenceProfile: () => ({})
+    presentSystemPrompts: () => ({})
   }
   return { handlers: createSettingsHandlers(deps), reads: () => reads, catalogCalls: () => catalogCalls }
 }

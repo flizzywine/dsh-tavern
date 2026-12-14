@@ -152,19 +152,6 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
         return { presetPath: p, presetName: presets.get(p).title, regexScripts: [] }
       }
     },
-    userPreferenceProfile: {
-      read: async () => ({
-        profileId: defaultProfileId || 'default',
-        defaultEnabled: Boolean(defaultProfileId),
-        defaultProfileId,
-        profiles: [{ id: 'p1', name: '偏好一', hasConfirmed: true, confirmedRevision: 2 }]
-      }),
-      manage: async ({ action, profileId }) => {
-        if (action === 'default') defaultProfileId = profileId
-        return {}
-      },
-      stableContext: async id => id === 'p1' ? { profileId: 'p1', revision: 2, text: '[偏好正文]' } : null
-    },
     pluginApi: {
       gamePlugins: async () => ({
         settings: [
@@ -211,8 +198,9 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(restored.userProfileEnabled, false)
   assert.equal(restored.userProfileId, 'default')
   assert.equal(restored.userProfileContextSnapshot, '')
-  await assert.rejects(handlers.setConversationUserProfileEnabled({ sessionId: 's2', enabled: true }), /已废弃/)
-  await assert.rejects(handlers.manageUserPreferenceProfile({ action: 'default', profileId: 'p1' }), /已废弃/)
+  assert.equal(handlers.getUserPreferenceProfile, undefined)
+  assert.equal(handlers.setConversationUserProfileEnabled, undefined)
+  assert.equal(handlers.manageUserPreferenceProfile, undefined)
   assert.equal(defaultProfileId, 'previous-default')
   assert.deepEqual(restored.backgroundModelSelection, { provider: 'reapi', model: 'deepseek/deepseek-v4.1', reasoningEffort: 'high' })
   assert.equal(Object.hasOwn(restored.backgroundTasks, 'posture'), false)

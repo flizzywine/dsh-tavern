@@ -147,7 +147,6 @@ test('注册的本局设置保存玩家称呼、预设、后台模型与前台�
     if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
     if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName, runtimePreset: preset, statusBarPlacement: 'sidebar' } }
     if (method === 'listPresets') return { presets: [{ path: 'presets/one.json', title: '测试预设', valid: true, recognized: true }] }
-    if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
     if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
     if (method === 'getConversationWritingSkills') return { skills: [] }
     if (method === 'getPlayerPersonas') throw new Error('读取人设失败测试')
@@ -279,7 +278,6 @@ test('本局设置顶栏支持保存目前设置为默认模板与恢复默认�
       if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
       if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: state.playerName, runtimePreset: state.preset, statusBarPlacement: 'sidebar' } }
       if (method === 'listPresets') return { presets: [{ path: 'presets/reborn.json', title: 'Reborn2.4.2', valid: true, recognized: true }] }
-      if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
       if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
       if (method === 'getConversationWritingSkills') return { skills: [] }
       if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
@@ -370,7 +368,6 @@ test('本局设置功能区包含“后台任务附加预设”开关，默认�
       if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
       if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: '你', runtimePreset: null, statusBarPlacement: 'sidebar' } }
       if (method === 'listPresets') return { presets: [] }
-      if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
       if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
       if (method === 'getConversationWritingSkills') return { skills: [] }
       if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [] } }
@@ -459,7 +456,6 @@ for (const leave of [false, true]) test(leave ? '保存模板后离开设置页�
       if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
       if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: '阿良', runtimePreset: null, statusBarPlacement: 'sidebar' } }
       if (method === 'listPresets') return { presets: [] }
-      if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
       if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
       if (method === 'getConversationWritingSkills') return { skills: [] }
       if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [] } }

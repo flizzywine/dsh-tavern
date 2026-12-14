@@ -43,7 +43,6 @@ export function initializationFixture(options = {}) {
   function make() {
     const timeline = createStoryTimeline({ id: prefix => prefix + '-' + ++sequence, now: () => 123 })
     const snapshots = createPlayCardSnapshots({
-      userPreferenceProfile: options.userPreferenceProfile,
       worldBooks: { bound: async () => ({ view: { entries: [{ constant: true, content: '固定世界书' }, { constant: false, content: '动态世界书' }] } }) },
       planner: createContextPlanner({ prompt: () => '' }), readCard: async () => structuredClone(card), writeChat: write
     })
@@ -51,7 +50,6 @@ export function initializationFixture(options = {}) {
       cards: { read: async path => { state.reads++; await fail('card'); return path === card.path ? structuredClone(card) : undefined }, readChat: async () => structuredClone(card), script: async () => structuredClone(state.script), extensions: async () => structuredClone(state.extensions), startDefaults: async () => structuredClone(state.startDefaults || null) },
       chats: { resolve: registry.resolve, publish: registry.publish, write, writeHeader: options.writeHeader }, snapshots,
       timeline,
-      userPreferenceProfile: options.userPreferenceProfile,
       presets: { fullSnapshot: async path => { state.presetReads++; state.presetPaths = [...(state.presetPaths || []), path]; await fail('preset'); return structuredClone(path ? { ...state.preset, presetPath: path } : state.preset) } },
       settings: async () => state.settings, emptyCardWorkspace: () => ({ mountedResources: [], draft: {} }),
       id: prefix => prefix + '-' + ++sequence, now: () => 123,

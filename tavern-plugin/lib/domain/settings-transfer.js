@@ -1,10 +1,9 @@
 import { buildSettingsBundle, readSettingsBundle, safeExportFileName, SETTINGS_BUNDLE_PARTS } from './settings-bundle.js'
-import { uniqueName } from './tavern-settings.js'
 
 const str = value => typeof value === 'string' ? value : (value == null ? '' : String(value))
 
 /** Transfer selected settings as independent resources; never overwrite a local preset. */
-export function createSettingsTransfer({ importPreset, presetLibrary, readTavernSettings, updateTavernSettings, userPreferenceProfile, prepareTextImport, promptDocuments }) {
+export function createSettingsTransfer({ importPreset, presetLibrary, readTavernSettings, updateTavernSettings, prepareTextImport, promptDocuments }) {
   async function importPresetAsNew(preset) {
     const base = str(preset.name).replace(/^.*[\\/]/, '').replace(/\.json$/i, '').trim() || '导入的预设'
     for (let index = 1; index < 100; index += 1) {
@@ -23,20 +22,14 @@ export function createSettingsTransfer({ importPreset, presetLibrary, readTavern
       parts.preset = await presetLibrary.export(path)
     }
     if (include.systemPrompts === true) parts.systemPrompts = promptDocuments.export(await readTavernSettings())
-    if (include.userProfile === true) {
-      const library = await userPreferenceProfile.read()
-      const profile = await userPreferenceProfile.read(str(args.userProfileId) || library.defaultProfileId || library.profileId)
-      if (!profile.confirmed || !str(profile.confirmed.injectionText).trim()) throw new Error('该长期偏好还没有确认的内容，无法导出')
-      parts.userProfile = { name: profile.name, summary: profile.confirmed.summary, injectionText: profile.confirmed.injectionText }
-    }
-    const name = str(args && args.name).trim() || (parts.preset ? parts.preset.name.replace(/\.json$/i, '') : parts.systemPrompts ? parts.systemPrompts.name : parts.userProfile.name)
+    const name = str(args && args.name).trim() || (parts.preset ? parts.preset.name.replace(/\.json$/i, '') : parts.systemPrompts.name)
     const bundle = buildSettingsBundle({ name, ...parts })
     return { name: safeExportFileName(bundle.name, 'dsh-tavern-preset') + '.dshpreset.json', text: JSON.stringify(bundle, null, 2) + '\n' }
   }
   async function importSettingsBundle(args) {
     const prepared = prepareTextImport(args && args.payload, '导入文件为空')
     const parts = readSettingsBundle(prepared.text, prepared.name)
-    const include = Object.assign({ preset: true, systemPrompts: true, userProfile: true }, args && args.include)
+    const include = Object.assign({ preset: true, systemPrompts: true }, args && args.include)
     // Parse everything first so a bad part does not leave a half-applied import.
     const promptSet = parts.systemPrompts && include.systemPrompts !== false ? promptDocuments.import(parts.systemPrompts, parts.name) : null
     const imported = {}
@@ -49,12 +42,6 @@ export function createSettingsTransfer({ importPreset, presetLibrary, readTavern
     if (promptSet) {
       const settings = await updateTavernSettings({ promptSet })
       imported.systemPrompts = { name: (settings.promptSets.sets.find(set => set.active) || {}).name || promptSet.name }
-    }
-    if (parts.userProfile && include.userProfile !== false) {
-      const library = await userPreferenceProfile.read()
-      const name = uniqueName(library.profiles.map(item => item.name), parts.userProfile.name || '导入的长期偏好')
-      const created = await userPreferenceProfile.manage({ action: 'create', name, content: parts.userProfile.injectionText, summary: parts.userProfile.summary })
-      imported.userProfile = { id: created.profileId, name }
     }
     if (Object.keys(imported).length === 0) throw new Error('没有选择要导入的内容')
     return { kind: parts.kind, imported }

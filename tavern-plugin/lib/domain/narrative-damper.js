@@ -249,7 +249,6 @@ export function resolveDamperActorIdentity({ chat, card } = {}) {
   const cardName = str(card?.name || chat?.cardName).trim().slice(0, 120)
   const macroContext = { playerName, cardName }
   const summaryOf = text => expandDamperIdentityMacros(str(text).trim(), macroContext).replace(/\s+/g, ' ').slice(0, 240)
-  const userProfileSummary = chat?.userProfileEnabled === true ? summaryOf(chat.userProfileContextSnapshot) : ''
   const playerPersonaSummary = !chat?.playerPersona?.builtin && typeof chat?.playerPersona?.description === 'string'
     ? summaryOf(chat.playerPersona.description) : ''
 
@@ -263,7 +262,7 @@ export function resolveDamperActorIdentity({ chat, card } = {}) {
     knownNpcs.push(npcName)
     if (knownNpcs.length >= 20) break
   }
-  return { playerName, isExplicitName, cardName, userProfileSummary, playerPersonaSummary, knownNpcs }
+  return { playerName, isExplicitName, cardName, playerPersonaSummary, knownNpcs }
 }
 
 const stripQuotedSpeech = text => str(text)
@@ -881,7 +880,6 @@ function buildRoleplayIdentitySection(identity) {
   const selfRefHint = identity.isExplicitName ? `第一人称（我）、第二人称（你）或第三人称姓名（${identity.playerName}）` : '第一人称（我）、第二人称（你）或第三人称指代主角本人'
   return [
     '【角色身份与操控边界】', actorLine,
-    identity.userProfileSummary ? `玩家偏好与背景摘要：${identity.userProfileSummary}` : '',
     identity.playerPersonaSummary ? `受控角色人设摘要：${identity.playerPersonaSummary}` : '',
     identity.knownNpcs.length ? `已知其他角色（NPC，不受玩家直接操控）：${identity.knownNpcs.join('、')}` : '',
     `操控边界：本轮输入使用${selfRefHint}描写受控角色自身的言行、动作尝试、提问或心理活动均属合法控制，不算越权代笔；仅当替其他角色（NPC）直接指定心理活动、感情归属、服从妥协、答应结果或生理峰值反应时，才构成越权。`
@@ -1335,7 +1333,7 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
         chatId: str(chat.id), branchId: str(chat.timeline?.branchId), turn: Number(turn) || 0, posture: str(chat.posture),
         actorIdentity: {
           playerName: actorIdentity.playerName, isExplicitName: actorIdentity.isExplicitName, cardName: actorIdentity.cardName,
-          userProfileSummary: actorIdentity.userProfileSummary, playerPersonaSummary: actorIdentity.playerPersonaSummary, knownNpcs: actorIdentity.knownNpcs
+          playerPersonaSummary: actorIdentity.playerPersonaSummary, knownNpcs: actorIdentity.knownNpcs
         },
         state: stateSnapshot, input: trimmedInput,
         extra: extraBatches.map(b => ({ owner: b.owner, questions: b.questions.map(q => ({ id: q.id, type: q.type, instructions: q.instructions, criteria: q.criteria ?? null })) })),

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { initializationFixture } from './fixtures/conversation-initialization.mjs'
 
-import { createUserPreferenceProfile } from '../tavern-plugin/lib/domain/user-preference-profile.js'
 import { legacySeedMessages } from './fixtures/legacy-seed-messages.mjs'
 
 const messages = session => session.events.filter(event => event.type === 'assistant/message' && event.data?.message?.source?.model === 'character-card')
@@ -60,33 +59,18 @@ test('删除默认模型渠道后仍可创建游玩对话和卡片工作台', as
   assert.equal(await h.registry.resolve('other-error'), undefined)
 })
 
-async function profileFixture() {
-  let value
-  const profile = createUserPreferenceProfile({ store: {
-    readJson: async () => structuredClone(value),
-    updateJson: async (_path, update) => { value = await update(structuredClone(value)); return structuredClone(value) }
-  } })
-  const draft = await profile.saveDraft({ summary: '偏好', injectionText: '偏好慢热但持续推进。' })
-  await profile.confirm({ draftRevision: draft.draft.revision, confirmation: '确认保存用户画像' })
-  return profile
-}
-
-test('旧全局默认偏好不再用于新游戏，恢复旧游戏时保留原有偏好快照', async () => {
-  const profile = await profileFixture()
-  await profile.setDefaultEnabled(true)
-  const h = initializationFixture({ userPreferenceProfile: profile })
+test('新游戏不写入旧偏好字段，恢复含旧偏好字段的存档时安全保留且不报错', async () => {
+  const h = initializationFixture()
   const first = await h.make().start(h.input)
   assert.equal(h.saved.get(first.id).messages.find(row => row.role === 'assistant').stagePageVersion, 2)
-  assert.equal(first.userProfileEnabled, false)
-  assert.equal(first.userProfileContextSnapshot, '')
-  const archived = (await profile.read()).confirmed
-  Object.assign(h.saved.get(first.id), { userProfileEnabled: true, userProfileRevision: archived.profileRevision, userProfileContextSnapshot: archived.injectionText })
+  assert.equal(Object.hasOwn(first, 'userProfileEnabled'), false)
+  assert.equal(Object.hasOwn(first, 'userProfileContextSnapshot'), false)
+  Object.assign(h.saved.get(first.id), { userProfileEnabled: true, userProfileRevision: 2, userProfileContextSnapshot: '偏好慢热但持续推进。' })
   const existing = await h.make().start(h.input)
   assert.equal(existing.userProfileEnabled, true)
-  assert.equal(existing.userProfileRevision, archived.profileRevision)
-  assert.equal(existing.userProfileContextSnapshot, archived.injectionText)
-  assert.equal((await h.make().start({ ...h.input, sessionId: 'next' })).userProfileEnabled, false)
-  assert.deepEqual((await profile.read()).confirmed, archived)
+  assert.equal(existing.userProfileRevision, 2)
+  assert.equal(existing.userProfileContextSnapshot, '偏好慢热但持续推进。')
+  assert.equal(Object.hasOwn(await h.make().start({ ...h.input, sessionId: 'next' }), 'userProfileEnabled'), false)
 })
 
 test('新游戏复制全局 Skill 开关，本局调整和后续全局修改互不覆盖', async () => {

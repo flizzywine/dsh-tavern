@@ -4,7 +4,6 @@ const TAB_ICONS = {
     "dsh-tavern:status": ["IconGaugeOutlineRegular", "IconGaugeOutline16"],
     "dsh-tavern:conversation-settings": ["IconSettingsOutlineRegular", "IconSettingsOutline16"],
     "dsh-tavern:stage-config": ["IconSettingsOutlineRegular", "IconSettingsOutline16"],
-    "dsh-tavern:user-profile": ["IconPersonalizationOutlineRegular", "IconPersonalizationOutline16"],
     "dsh-tavern:player-personas": ["IconPersonalizationOutlineRegular", "IconPersonalizationOutline16"],
     "dsh-tavern:cards": ["IconUserOutlineRegular", "IconUserOutline16"],
     "dsh-tavern:presets": ["IconAgentPresetOutlineRegular", "IconAgentPresetOutline16"],

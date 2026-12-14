@@ -278,10 +278,6 @@ export function createSessionViewProjection({
       requestMode: chat.requestMode === 'sillytavern' ? 'sillytavern' : 'dsh',
       playerName: str(chat.macroState && chat.macroState.userName).trim() || '你',
       playerPersona: chat.playerPersona || null,
-      userProfile: {
-        enabled: false,
-        revision: Math.max(0, Number(chat.userProfileRevision) || 0)
-      },
       bypassPlan: null,
       runtimePreset: activePresetSnapshot === null ? null : { id: activePresetSnapshot.presetPath, name: activePresetSnapshot.presetName },
       card: cardView,
