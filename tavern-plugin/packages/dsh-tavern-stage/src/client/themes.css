@@ -4623,6 +4623,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     left: calc(100% - (var(--art-body-x) + var(--art-body-w) - var(--art-cue-x)) * var(--art-u) - var(--adv-cue) / 2); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-lamp][data-fk-skin-portrait-beside]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box.is-auto:not(.is-skipping)::after {
     left: calc(100% - (var(--art-body-x) + var(--art-body-w) - var(--art-lamp-x)) * var(--art-u)); }
+  /* Reserve space for a sprite or bust only while it or a face is visible. Otherwise centre the frame image at its
+     existing width: the text body can have unequal left and right insets. Avatar skins keep their original layout. */
+  .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-beside]:not([data-fk-skin-portrait="avatar"], [data-fk-portrait-bust], [data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box:not(.is-facing) {
+    left: calc(50% + (2 * var(--art-body-x) + var(--art-body-w) - var(--art-img-w)) * var(--art-u) / 2); }
 }
 @media (max-width: 640px) {
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-beside]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box {
@@ -5205,10 +5209,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    turned with its drawn plate (data-fk-skin-art-name-rot); choices images.alt / focus.alt = the even rows' own bar and focus
    images (alternating colours) and number.prefix (CALL 01); menu tiles number (a counter in the tile's ::after, not with a
    hover stain), tilt (each tile's own angle, cycled over 8) and lift (the focused tile's scale and rise). */
-.fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-narration-box]:not(.is-film) .fork-gal-box.is-narration .fork-skin-frame::before { background-image: var(--art-narration); }
-@media (max-width: 640px) {
-  .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-narration-box]:not([data-fk-skin-art-span]):not(.is-film) .fork-gal-box.is-narration .fork-skin-frame::before { border-image-source: var(--art-narration); }
-}
+/* Let the frame draw the narration image once, as a background or a nine-slice border. Setting the background
+   directly would also draw a stretched copy underneath the slices, visible beyond rounded corners. */
+.fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-narration-box]:not(.is-film) .fork-gal-box.is-narration { --art-cast-box: var(--art-narration); }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name][data-fk-skin-art-name-rot]:not(.is-film) :is(.fork-gal-box, .fork-gal-box[data-speaker-side]) .fork-gal-name { rotate: var(--art-np-rot); transform-origin: 0 50%; }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name][data-fk-skin-art-name-rot]:not(.is-film) .fork-gal-box[data-speaker-side="left"][data-speaker-side] .fork-gal-name { rotate: var(--art-np-left-rot, var(--art-np-rot)); }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name][data-fk-skin-art-name-rot]:not(.is-film) .fork-gal-box[data-speaker-side="center"][data-speaker-side] .fork-gal-name { rotate: var(--art-np-center-rot, var(--art-np-rot)); }
