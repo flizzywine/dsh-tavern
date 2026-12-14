@@ -203,7 +203,9 @@ export function createTavernPluginApi(deps) {
     ...(deps.damperSettings ? { damperSettings: 1 } : {}),
     ...(deps.readCharacterDesign && deps.saveCharacterDesign && deps.removeCharacterDesign ? { characterDesignTools: 1 } : {}),
     ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {}),
-    ...(deps.worldBooks ? { worldbookEntryControl: 1 } : {})
+    ...(deps.worldBooks ? { worldbookEntryControl: 1 } : {}),
+    ...(deps.readReplyPrefix ? { replyPrefix: 1 } : {}),
+    streamingMedia: 1
   })
 
   function requireDamperSettings() {
@@ -1230,6 +1232,11 @@ export function createTavernPluginApi(deps) {
     },
 
     async getTurnState({ gameId } = {}) { return await turnState(gameId) },
+    async getReplyPrefix({ gameId, turn } = {}) {
+      const game = await requireGame(gameId)
+      const at = turn === undefined ? undefined : positiveTurn(turn)
+      return String((await deps.readReplyPrefix?.(game.sessionId, at)) ?? '')
+    },
     async getDefaultPlayerName() { return String(await deps.readDefaultPlayerName() || '').trim() || '你' },
     async getPlayerName({ gameId } = {}) { return String(await deps.readPlayerName((await requireGame(gameId)).sessionId) || '').trim() || '你' },
 
@@ -1966,9 +1973,35 @@ export function createTavernPluginApi(deps) {
       const owner = ownerOf(this), material = await requireTurn(gameId, turn, this)
       if (typeof textVersion !== 'string' || textVersion === '') throw new Error('textVersion 必须是 onTurnSettled 或 getTurn 给出的值')
       const record = await deps.media.attach({ chatId: material.chatId, sessionId: material.sessionId, owner, turn: material.turn, key: textVersion, currentKey: material.key, item })
+      deps.media.clearStreaming?.({ sessionId: material.sessionId, owner, turn: material.turn })
       await changed(material.sessionId)
       pictureReady(material.sessionId, record)
       return { id: record.id }
+    },
+
+    async publishStreamingMedia({ gameId, turn, item, itemId } = {}) {
+      const owner = ownerOf(this), game = await requireEnabledGame(owner, gameId)
+      const at = turn !== undefined ? positiveTurn(turn) : await deps.readStreamingTurn?.(game.sessionId)
+      if (!Number.isSafeInteger(at) || at < 1) throw fail('当前没有正在生成的轮次，请传入 turn', 'TAVERN_PLUGIN_TURN_UNAVAILABLE')
+      if (itemId !== undefined && (typeof itemId !== 'string' || !itemId.trim())) throw new TypeError('itemId 必须是非空字符串')
+      if (typeof deps.media?.publishStreaming !== 'function') throw fail('当前版本不支持流式临时媒体', 'TAVERN_PLUGIN_NOT_FOUND')
+      const record = deps.media.publishStreaming({ sessionId: game.sessionId, owner, turn: at, item, ...(itemId !== undefined ? { itemId: itemId.trim() } : {}) })
+      await changed(game.sessionId)
+      return { id: record.id, turn: record.turn, item: publicPluginMedia(record) }
+    },
+
+    async clearStreamingMedia({ gameId, turn, itemId } = {}) {
+      const owner = ownerOf(this), game = await requireGame(gameId)
+      const at = turn === undefined ? undefined : positiveTurn(turn)
+      if (itemId !== undefined && (typeof itemId !== 'string' || !itemId.trim())) throw new TypeError('itemId 必须是非空字符串')
+      const removed = deps.media?.clearStreaming?.({
+        sessionId: game.sessionId,
+        owner,
+        ...(at !== undefined ? { turn: at } : {}),
+        ...(itemId !== undefined ? { itemId: itemId.trim() } : {})
+      }) || 0
+      if (removed > 0) await changed(game.sessionId)
+      return { removed }
     },
 
     async update(itemId, changes) {
@@ -2269,6 +2302,7 @@ export function createTavernPluginApi(deps) {
   function gameRemoved(gameId) {
     if (!gameId) return
     gameModes.stop(gameId)
+    deps.media?.clearStreaming?.({ sessionId: gameId })
     for (const key of Array.from(publishedStates.keys())) if (key.startsWith(gameId + '\u0000')) publishedStates.delete(key)
     void checkVersions(gameId, { all: true })
     dispatch(removedHandlers, { gameId }, 'onGameRemoved')
@@ -2276,7 +2310,15 @@ export function createTavernPluginApi(deps) {
 
   function timelineChanged(gameId, change = {}) {
     if (!gameId || !TIMELINE_KINDS.has(change.kind)) return
-    if (change.kind !== 'fork') void checkVersions(gameId).catch(() => {})
+    if (change.kind !== 'fork') {
+      const changedTurn = Number(change.turn)
+      const cleared = deps.media?.clearStreaming?.({
+        sessionId: gameId,
+        ...(Number.isSafeInteger(changedTurn) && changedTurn > 0 ? { fromTurn: changedTurn } : {})
+      }) || 0
+      if (cleared > 0) void changed(gameId).catch(() => {})
+      void checkVersions(gameId).catch(() => {})
+    }
     if (!timelineHandlers.size) return
     const turn = Number(change.turn), known = Number.isSafeInteger(turn) && turn > 0
     void Promise.all([choicesFor(gameId), known ? deps.currentKey(gameId, turn).catch(() => null) : null]).then(([{ disabled }, textVersion]) =>

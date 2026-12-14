@@ -2493,6 +2493,14 @@ export async function apply(ctx, config) {
     })
     return { name: target, worldbookRemoved: result.removed, worldbookEdited: result.edited }
   }
+  function readReplyPrefix(sessionId, turn) {
+    const agent = agentRegistry.get(sessionId)
+    const session = sessionStore.get(sessionId) || agent?.session
+    const targetTurn = turn === undefined
+      ? (agent?.phase?.kind === 'running' ? Math.max(0, Number(agent.phase.turn) || 0) : 0)
+      : turn
+    return targetTurn > 0 ? (assistantResultForTurn(session, targetTurn)?.text || '') : ''
+  }
   // Work other modules report as busy to the deployment gate (getDeploymentActivity).
   const deploymentWork = []
   await stageRuntime.start({hostLibrary, contextHost, dataRoot, uploads, activeStageSkin, workbenchAuthority,
@@ -2501,7 +2509,7 @@ export async function apply(ctx, config) {
     presentationObservers, settlementParticipants, workflow, modelSlots, chatHeaderForSession, dialogueBubbles, activeRoundBodies, voiceBackfillLines, voiceBackfillKept,
     // No background task starts while the game is compacted (ADR 0003); the coordinator's own guard.
     backgroundBlocked: chat => Boolean(autoCompaction?.blocked(chat)),
-    readReplyPrefix:(sessionId,turn) => assistantResultForTurn(sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session,turn)?.text || '',
+    readReplyPrefix,
  worldBooks, containStage, cardsActive: () => assetCardsActive, llm, requestPerformance, sessionSignals, coordinationEvents, fileResources, cardPreparation, cardStorage, cardPlugins, bumpCardProjectionRevision, syncCardName, readChat, readChatCard, readStageChat, stageReads, readRoundView, storyEvents, deploymentWork, backgroundTaskPolicies, chatForSession, chatPersistence, chatJournalStore, rawUpdateChat, updateChat, updateChatMessage, patchChat, storyTimeline, replyDisplayForChat, sessionActivity, modelSelection, resolveSlot, readTavernSettings, callModel, modelRequestLog, backgroundAgentRunner, tavernScriptHostAdapter, tavernScriptDispatch})
   const mvuSettlement = createMvuSettlementModule({
     model: backgroundAgentRunner,
@@ -2852,6 +2860,18 @@ export async function apply(ctx, config) {
       }
     },
     ...pluginTurns,
+    readReplyPrefix,
+    async readStreamingTurn(sessionId) {
+      const [header, latest] = await Promise.all([
+        chatHeaderForSession(sessionId, ['regenInProgress']),
+        pluginTurns.readTurnState(sessionId)
+      ])
+      if (!latest) return 0
+      const running = agentRegistry.get(sessionId)?.phase?.kind === 'running' || header?.regenInProgress === true
+      if (!running) return 0
+      if (header?.regenInProgress === true && latest.turn > 0) return latest.turn
+      return latest.turn + 1
+    },
     resolveGalleryContext,
     backgroundModel: async sessionId => backgroundModelSelection(await backgroundConfigForSession(sessionId)),
     modelCatalog: tavernModelCatalog,

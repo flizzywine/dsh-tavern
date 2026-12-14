@@ -52,15 +52,36 @@ export function createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignal
     const rawTurns = typeof pluginMedia.turns === 'function'
       ? await pluginMedia.turns(game.chatId)
       : (await pluginMedia.list({ chatId: game.chatId })).map(item => item.turn)
-    return { turns: [...new Set(rawTurns)].sort((a, b) => a - b) }
+    const streaming = typeof pluginMedia.streamingTurns === 'function'
+      ? pluginMedia.streamingTurns(game.sessionId)
+      : []
+    return { turns: [...new Set([...rawTurns, ...streaming])].sort((a, b) => a - b) }
   }
-  async function pluginMediaForTurn(sessionId, turn) {
+  async function pluginMediaForTurn(sessionId, turn, { streaming = false } = {}) {
     const game = await pluginTurns.resolveGame(str(sessionId))
     if (!game) return { key: null, items: [] }
-    const key = await pluginTurns.currentKey(game.sessionId, Number(turn))
+    const turnNumber = Number(turn)
+    const streamingItems = typeof pluginMedia.listStreaming === 'function'
+      ? pluginMedia.listStreaming({ sessionId: game.sessionId, turn: turnNumber })
+      : []
+    if (streaming) {
+      return { key: null, streaming: true, items: streamingItems.map(item => publicPluginMedia(item)) }
+    }
+    const key = await pluginTurns.currentKey(game.sessionId, turnNumber)
     if (!key) return { key: null, items: [] }
-    const items = (await pluginMedia.list({ chatId: game.chatId, turn: Number(turn) })).filter(item => item.key === key)
-    return { key, items: items.map(item => publicPluginMedia(item)) }
+    const persisted = (await pluginMedia.list({ chatId: game.chatId, turn: turnNumber })).filter(item => item.key === key)
+    if (!streamingItems.length) return { key, items: persisted.map(item => publicPluginMedia(item)) }
+    // Bridge the window between streaming end and onTurnSettled calling attach:
+    // only on the latest turn, and only for owners that have not yet attached persisted items.
+    const latestState = typeof pluginTurns.readTurnState === 'function'
+      ? await pluginTurns.readTurnState(game.sessionId).catch(() => null)
+      : null
+    if (!latestState || latestState.turn !== turnNumber) {
+      return { key, items: persisted.map(item => publicPluginMedia(item)) }
+    }
+    const persistedOwners = new Set(persisted.map(item => item.owner))
+    const fallback = streamingItems.filter(item => !persistedOwners.has(item.owner))
+    return { key, items: [...persisted, ...fallback].map(item => publicPluginMedia(item)) }
   }
   // The gallery also shows pictures plugins attached (dsh-tavern-image draws new ones there),
   // limited to the current text version of each turn, the same rule the story view uses.

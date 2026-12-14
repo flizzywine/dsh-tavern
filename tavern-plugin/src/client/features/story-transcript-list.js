@@ -567,7 +567,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const mediaSessionId = row.role === 'assistant' ? String(props.sessionId || '') : ''
 		const turnView = typeof useTavernTurnView === 'function' ? useTavernTurnView(mediaSessionId) : null
 		const pluginMedia = typeof useTavernPluginMedia === 'function'
-			? useTavernPluginMedia(mediaSessionId, projectionTurn, playView && !row.streaming)
+			? useTavernPluginMedia(mediaSessionId, projectionTurn, playView, row.streaming === true)
 			: { key: null, items: [] }
 		const pluginText = playView && typeof createTavernPluginTextContext === 'function'
 			? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId: mediaSessionId, turn: projectionTurn, streaming: row.streaming === true })
