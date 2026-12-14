@@ -31,11 +31,12 @@ export function createTemplateHistoryWindow({window,rows,read}) {
    if(chat.length!==window.messageCount)throw Error('模板不能改变聊天楼层数量')
    return [...values].flatMap(([id,row])=>diffJson(base.get(id),row).map(change=>({...change,path:['chat',id,...change.path]})))
   },
-  baseline(){const rows=new Array(chat.length);for(const [id,row] of base)rows[id]=structuredClone(row);return rows},
+  baseline({shared=false}={}){const rows=new Array(chat.length);for(const [id,row] of base)rows[id]=shared?row:structuredClone(row);return rows},
   materialize(){const rows=new Array(chat.length);for(const [id,row] of values)rows[id]=structuredClone(row);return rows},
-  acknowledge(submitted,saved,reconcile){for(const id of values.keys()){
+  acknowledge(submitted,saved,reconcile,{shared=false}={}){for(const id of values.keys()){
    if(!submitted[id])continue
-   reconcile(values.get(id),submitted[id],saved[id]);base.set(id,structuredClone(saved[id]))
+   if(submitted[id]!==saved[id])reconcile(values.get(id),submitted[id],saved[id])
+   if(saved[id]!==base.get(id))base.set(id,shared?saved[id]:structuredClone(saved[id]))
   }}
  }
  windows.set(chat,api)

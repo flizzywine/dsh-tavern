@@ -20,7 +20,7 @@ export function createTemplateWindowReader({ links, readWindow, access, historyF
     // Older floors the browser has displayed stay loaded, so their template
     // display is processed as in a complete history.
     const from = requestedFrom(sessionId)
-    const window = await readRecentWindow(readWindow, chatId, { limit: 200, from: from ?? undefined, requirePartial: true })
+    const window = await readRecentWindow(readWindow, chatId, { limit: 200, from: from ?? undefined, requirePartial: true, fields: templateStateFields })
     if (!window || window.chat.sessionId !== sessionId || window.chat.backgroundConfigVersion !== 1 || window.chat.conversationFeaturesVersion !== 1) return undefined
     return { chat: window.chat, historyWindow: {
       ...access.issue({ chatId, revision: window.revision, messageCount: window.messageCount }),

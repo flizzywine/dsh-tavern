@@ -19,6 +19,8 @@ export async function buildServerTemplate({ dependencyRoot, outputPath }) {
     resolve: { extensions: ['.ts', '.js'], alias: { marked$: hostRequire.resolve('marked'), yaml$: hostRequire.resolve('yaml'), chevrotain$: hostRequire.resolve('chevrotain') }, modules: [resolve(dependencyRoot, 'node_modules'), resolve(here, '../../../../../node_modules'), 'node_modules'] },
     module: { rules: [{ test: /\.ts$/, exclude: /node_modules/, use: { loader: require.resolve('babel-loader'), options: { configFile: false, babelrc: false, presets: [require.resolve('@babel/preset-typescript')] } } }] },
     plugins: [new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }),
+      new webpack.NormalModuleReplacementPlugin(/^node:util$/, resolve(here, 'node-util-shim.js')),
+      new webpack.NormalModuleReplacementPlugin(/^node:module$/, resolve(here, 'node-module-shim.js')),
       new webpack.NormalModuleReplacementPlugin(/^\.\.\//, resource => {
         if (resource.context.startsWith(root) && relative(root, resolve(resource.context, resource.request)).startsWith('..' + sep)) resource.request = resolve(here, 'host.js')
       })],

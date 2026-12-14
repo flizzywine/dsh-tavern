@@ -8,6 +8,7 @@ const record = value => value !== null && typeof value === 'object'
 
 /** Reconcile receipts without discarding edits made while a save was in flight. */
 export function reconcileTemplateReceipt(current, submitted, saved) {
+  if (submitted === saved) return
   const unchangedArray = Array.isArray(current) && same(current,submitted)
   for(const key of new Set([...Object.keys(current),...Object.keys(submitted),...Object.keys(saved)])) {
     const unchanged=own(current,key)===own(submitted,key) && same(current[key],submitted[key])
@@ -63,7 +64,7 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
   const supportsPatches=initial.capabilities?.statePatch === 1
   let pendingRows=null
   const changedRow=index=>pendingRows?.add(index)
-  let baseline=history?{...initial.state,chat:history.baseline()}:initial.state, settingsBaseline=clone(initial.environment.extension_settings.EjsTemplate)
+  let baseline=initial.state, settingsBaseline=clone(initial.environment.extension_settings.EjsTemplate)
   let globalBaseline=clone(initial.environment.extension_settings.variables?.global)
   const snapshot=clone({...initial.state,...initial.environment})
   if(history)snapshot.chat=history.chat
@@ -86,18 +87,18 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
     loadWorldInfo:async name=>clone(initial.environment.worldbooks[name] || null),
     saveChatConditional: data=>enqueue(async()=>{
       await saveGlobals(data.extension_settings)
-      if(history)baseline={...baseline,chat:history.baseline()}
       const changes=history
         ? [...history.changes(),...diffJson({chat_metadata:baseline.chat_metadata},{chat_metadata:data.chat_metadata})]
         : diffJson({chat:baseline.chat,chat_metadata:baseline.chat_metadata},{chat:data.chat,chat_metadata:data.chat_metadata})
       if(!changes.length)return {updated:false}
       writes++
-      const submitted=applyTemplateStateChanges(baseline,changes)
-      const {chat:_chat,chat_metadata:_metadata,...header}=baseline
+      const baseState=history?{...baseline,chat:history.baseline({shared:supportsPatches})}:baseline
+      const submitted=applyTemplateStateChanges(baseState,changes)
+      const {chat:_chat,chat_metadata:_metadata,...header}=baseState
       const result=await rpc('saveFullPromptTemplateState',{sessionId,state:supportsPatches?{...header,changes}:submitted})
       if(result.updated!==true || (!result.state && !Array.isArray(result.statePatch))) throw new Error('Template state save was not acknowledged')
       const saved=result.state || applyTemplateStateChanges(submitted,result.statePatch)
-      if(history)history.acknowledge(submitted.chat,saved.chat,reconcileTemplateReceipt)
+      if(history)history.acknowledge(submitted.chat,saved.chat,reconcileTemplateReceipt,{shared:!result.state})
       else reconcileTemplateReceipt(data.chat,submitted.chat,saved.chat)
       reconcileTemplateReceipt(data.chat_metadata,submitted.chat_metadata,saved.chat_metadata)
       baseline=saved
