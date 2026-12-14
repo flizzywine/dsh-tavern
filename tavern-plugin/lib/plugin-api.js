@@ -198,6 +198,7 @@ export function createTavernPluginApi(deps) {
     ...(deps.readTavernSettings && deps.updateTavernSettings ? { bodyGenerationDefaults: 1 } : {}),
     ...(deps.generationPresets ? { generationPresets: 1 } : {}),
     ...(deps.regenerateLatest ? { regenerateTurn: 1 } : {}),
+    ...(deps.generateCandidates ? { generateCandidates: 1 } : {}),
     ...(deps.decisionJudge ? { decisionJudge: 1 } : {}),
     ...(deps.damperSettings ? { damperSettings: 1 } : {}),
     ...(deps.readCharacterDesign && deps.saveCharacterDesign && deps.removeCharacterDesign ? { characterDesignTools: 1 } : {}),
@@ -1763,6 +1764,32 @@ export function createTavernPluginApi(deps) {
       const result = await deps.regenerateLatest(game.sessionId, text, { turn: wanted, textVersion })
       if (result.aborted) throw fail('重新生成已停止', 'TAVERN_PLUGIN_ABORTED')
       return { turn: result.turn, textVersion: result.textVersion }
+    },
+
+    async generateCandidates(input = {}) {
+      const owner = ownerOf(this)
+      if (typeof deps.generateCandidates !== 'function') throw fail('当前版本不支持插件生成候选项', 'TAVERN_PLUGIN_NOT_FOUND')
+      if (!isPlainObj(input)) throw new TypeError('参数必须是对象')
+      const { gameId, guidance = '', count = 3, transient = true, signal } = input
+      const game = await requireEnabledGame(owner, gameId)
+      if (typeof guidance !== 'string') throw new TypeError('guidance 必须是字符串')
+      const text = guidance.trim()
+      if (text.length > MAX_GUIDANCE) throw new Error('guidance 不能超过 ' + MAX_GUIDANCE + ' 字')
+      if (typeof count !== 'number' || !Number.isFinite(count)) throw new TypeError('count 必须是有限数字')
+      const clampedCount = Math.min(6, Math.max(1, Math.floor(count)))
+      if (typeof transient !== 'boolean') throw new TypeError('transient 必须是布尔值')
+      if (signal !== undefined && (typeof signal !== 'object' || signal === null || typeof signal.aborted !== 'boolean')) {
+        throw new TypeError('signal 必须是 AbortSignal')
+      }
+      signal?.throwIfAborted()
+      const result = await deps.generateCandidates({
+        gameId: game.sessionId,
+        guidance: text,
+        count: clampedCount,
+        transient,
+        signal
+      })
+      return structuredClone(result)
     },
 
     async sendPlayerInput({ gameId, text } = {}) {

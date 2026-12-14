@@ -3276,6 +3276,32 @@ export async function apply(ctx, config) {
       const { view } = await dispatchMethod('regenBody', { sessionId, guidance, [PLUGIN_REGENERATION_TARGET]: target })
       return view?.aborted ? { aborted: true } : view.pluginRegeneration
     },
+    generateCandidates: async ({ gameId, guidance = '', count = 3, transient = true, signal } = {}) => {
+      if (transient !== false) {
+        return await candidateGenerator.generateTransient({ sessionId: gameId, guidance, count, signal })
+      }
+      signal?.throwIfAborted()
+      const chat = await candidateContextReader.forSession(gameId)
+      const latestMessage = chat?.messages?.findLast(message => message?.role === 'assistant')
+      const session = sessionStore.get(gameId) || agentRegistry.get(gameId)?.session
+      const turn = Number(latestMessage?.turn) || 0
+      const messageId = str(assistantResultForTurn(session, turn)?.event?.data?.message?.id || latestMessage?.id)
+      const result = await candidateGenerator.generate({ sessionId: gameId, messageId, guidance })
+      const choices = Array.isArray(result?.choices) ? result.choices : []
+      return {
+        ok: true,
+        candidates: choices.slice(0, count).map(choice => ({
+          text: str(choice?.text).trim(),
+          ...(choice?.routeTag ? { label: str(choice.routeTag).trim() } : {}),
+          ...(choice?.type ? { type: choice.type } : {}),
+          ...(choice?.actor ? { actor: choice.actor } : {}),
+          ...(choice?.routeTag ? { routeTag: choice.routeTag } : {})
+        })).filter(item => item.text !== ''),
+        mode: chat?.mode || 'story',
+        ...(result?.traceSessionId ? { traceSessionId: result.traceSessionId } : {}),
+        transient: false
+      }
+    },
     runTask: runPluginTask,
     async readTaskVariables(sessionId, args) {
       return readVariables(await readOnlyChatForSession(sessionId), args, { settledOnly: true })
