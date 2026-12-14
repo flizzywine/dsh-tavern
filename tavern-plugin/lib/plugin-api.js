@@ -863,7 +863,9 @@ export function createTavernPluginApi(deps) {
       foregroundVisible,
       hideCodeUpdatesFromForeground,
       hideAllUpdatesFromForeground,
-      foregroundVariableUpdates
+      foregroundVariableUpdates,
+      hideDirectoryFromForeground,
+      foregroundVariableDirectory
     } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
@@ -878,8 +880,10 @@ export function createTavernPluginApi(deps) {
         && hideCodeUpdatesFromForeground === undefined
         && hideAllUpdatesFromForeground === undefined
         && foregroundVariableUpdates === undefined
+        && hideDirectoryFromForeground === undefined
+        && foregroundVariableDirectory === undefined
       ) {
-        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive、foregroundHidden、foregroundVisible、hideCodeUpdatesFromForeground 或 hideAllUpdatesFromForeground 之一')
+        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive、foregroundHidden、foregroundVisible、hideCodeUpdatesFromForeground、hideAllUpdatesFromForeground 或 hideDirectoryFromForeground 之一')
       }
       let normalizedClassification = null
       if (classification !== undefined && classification !== null) {
@@ -916,6 +920,15 @@ export function createTavernPluginApi(deps) {
       const resolvedHideAllUpdates = typeof hideAllUpdatesFromForeground === 'boolean'
         ? hideAllUpdatesFromForeground
         : (typeof foregroundVariableUpdates === 'boolean' ? !foregroundVariableUpdates : undefined)
+      if (hideDirectoryFromForeground !== undefined && typeof hideDirectoryFromForeground !== 'boolean') {
+        throw new TypeError('hideDirectoryFromForeground 必须是布尔值')
+      }
+      if (foregroundVariableDirectory !== undefined && typeof foregroundVariableDirectory !== 'boolean') {
+        throw new TypeError('foregroundVariableDirectory 必须是布尔值')
+      }
+      const resolvedHideDirectory = typeof hideDirectoryFromForeground === 'boolean'
+        ? hideDirectoryFromForeground
+        : (typeof foregroundVariableDirectory === 'boolean' ? !foregroundVariableDirectory : undefined)
       if (modulate !== undefined && typeof modulate !== 'function') throw new TypeError('modulate 必须是函数')
       if (tick !== undefined && typeof tick !== 'function') throw new TypeError('tick 必须是函数')
       if (derive !== undefined && typeof derive !== 'function') throw new TypeError('derive 必须是函数')
@@ -933,6 +946,7 @@ export function createTavernPluginApi(deps) {
           foregroundVisible: normalizedForegroundVisible,
           hideCodeUpdatesFromForeground: typeof hideCodeUpdatesFromForeground === 'boolean' ? hideCodeUpdatesFromForeground : undefined,
           hideAllUpdatesFromForeground: resolvedHideAllUpdates,
+          hideDirectoryFromForeground: resolvedHideDirectory,
           modulate: modulate || null,
           tick: tick || null,
           derive: derive || null
@@ -2807,6 +2821,7 @@ export function createTavernPluginApi(deps) {
         foregroundVisible: Array.isArray(e.foregroundVisible) ? [...e.foregroundVisible] : null,
         ...(typeof e.hideCodeUpdatesFromForeground === 'boolean' ? { hideCodeUpdatesFromForeground: e.hideCodeUpdatesFromForeground } : {}),
         ...(typeof e.hideAllUpdatesFromForeground === 'boolean' ? { hideAllUpdatesFromForeground: e.hideAllUpdatesFromForeground } : {}),
+        ...(typeof e.hideDirectoryFromForeground === 'boolean' ? { hideDirectoryFromForeground: e.hideDirectoryFromForeground } : {}),
         modulate: e.modulate,
         tick: e.tick,
         derive: e.derive

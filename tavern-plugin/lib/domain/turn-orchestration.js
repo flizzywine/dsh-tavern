@@ -1158,7 +1158,11 @@ export function createTurnOrchestrator(options) {
       if (offered || (chat.usedModTools || []).includes(tool.name)) modTools.push(tool.name)
       if (!offered) replayOnly.add(tool.name)
     }
-    const names = playToolNames({ mode, webSearchEnabled: chat.webSearchEnabled, modTools, storyTools })
+    const foregroundPolicy = isPlayMode(mode) && typeof options.mvuForegroundPolicyFor === 'function'
+      ? await options.mvuForegroundPolicyFor(chat, sessionId).catch(() => null)
+      : null
+    const hideVariableDirectory = foregroundPolicy?.hideDirectory === true
+    const names = playToolNames({ mode, webSearchEnabled: chat.webSearchEnabled, modTools, storyTools, hideVariableDirectory })
     const disabled = new Set(normalizeDisabledForegroundTools(chat.disabledForegroundTools))
     if (bodyMode === 'plugin-direct') disabled.delete(STORY_GENERATE_TOOL_NAME)
     if (bodyMode === 'plugin-tool-call' && disabled.has(STORY_GENERATE_TOOL_NAME)) throw new Error('已选择插件生成正文，但本局禁用了正文生成工具')

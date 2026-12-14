@@ -8,8 +8,8 @@ import reminders from './system-reminders.cjs'
 
 export const isPlayMode = mode => mode === 'story' || mode === 'script'
 
-export function playToolNames({ mode, webSearchEnabled, modTools, storyTools }) {
-  return [...modTools, 'tavern_read_variables', USE_SKILL_TOOL,
+export function playToolNames({ mode, webSearchEnabled, modTools, storyTools, hideVariableDirectory = false }) {
+  return [...modTools, ...(hideVariableDirectory ? [] : ['tavern_read_variables']), USE_SKILL_TOOL,
     ...(mode === 'script' ? ['tavern_read_script'] : []), 'tavern_recall_history', QUERY_LOREBOOK_TOOL,
     ...(webSearchEnabled === true ? ['web_search', 'web_fetch'] : []), ...storyTools]
 }

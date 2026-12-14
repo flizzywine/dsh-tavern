@@ -2487,6 +2487,7 @@ export async function apply(ctx, config) {
     historyLayout: resolveActiveHistoryLayout,
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
     cardOffer: async chat => { const card = await readChatCard(chat); return tool => cardOffer(tool, card) },
+    mvuForegroundPolicyFor,
     modTools,
     store: {
       chatForSession,
