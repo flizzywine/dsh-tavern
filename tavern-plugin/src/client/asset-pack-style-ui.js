@@ -2,7 +2,7 @@
   // window's head carries the pack's 画风 tag, a menu: 跟随角色卡 (a card's 自动素材 pack only) / 跟随配图插件 / 无画风, then the
   // styles by where they come from (角色卡自带, 素材包自带, 配图插件), and last 「按用途分别设 ›」, which opens the five rows
   // (全部 + 人物 / 设定图 / 背景 / CG), each the same full menu. The figure 生图 tab, a background and a CG show the style their
-  // pictures get on one quiet line that opens the same menu. The card's own value is a row of the card detail (CardGenStyleRow).
+  // pictures get on one quiet line that opens the same menu. The card's own value is a section of the card detail (CardGenStyleSection).
   // What each place resolves to, and from where, is the host's (listAssetGenStyles); the client only lists and writes values.
   const GEN_STYLE_USE_NAMES={figure:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),sheet:(globalThis.__dshTavernT?.("common.add5c88f") ?? "设定图"),background:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"),cg:'CG'};
   const GEN_STYLE_LAYER_NAMES={all:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"),...GEN_STYLE_USE_NAMES};
