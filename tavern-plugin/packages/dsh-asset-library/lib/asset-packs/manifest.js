@@ -139,6 +139,13 @@ export function validateAssetContent(kind, content, path = '$') {
   if (PENDING_MEDIA_KINDS.includes(kind) && value.pendingMedia !== undefined) { bool(value.pendingMedia,path+'.pendingMedia'); check(!value.pendingMedia || value.media === null,path+'.pendingMedia') }
   if (value.kind === 'backgrounds') {
     if (value.stageTheme !== undefined) widgetTheme.validateStageTheme(value.stageTheme)
+    // 分层光照: a depth map (near bright), a normal map (camera space, OpenGL colours) and an optional glow mask (windows, lamps),
+    // each aligned with this picture; the stage lights the picture by them (stage-relight.md).
+    if (value.relight !== undefined) {
+      shape(value.relight, ['depth', 'normal', 'glow'], ['depth', 'normal'], path + '.relight')
+      for (const key of ['depth', 'normal', 'glow']) if (value.relight[key] !== undefined) validateHash(value.relight[key], path + '.relight.' + key)
+      check(value.media !== null, path + '.relight', 'Relight maps belong to a picture')
+    }
   }
   if (value.usage !== undefined) text(value.usage, path + '.usage', 300, 0)
   if (value.tags !== undefined) { array(value.tags, path + '.tags', 32); value.tags.forEach(t => text(t, path + '.tags', 80)) }

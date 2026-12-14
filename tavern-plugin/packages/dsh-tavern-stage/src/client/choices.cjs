@@ -462,11 +462,17 @@ function choiceMenuKeys(event, root) {
     const rowsKey = choices.map(choice => choice.id).join("|") + (field ? "|field" : "");
     useChoiceArt(rootRef, resnapRef, true, rowsKey, rowsKey);
     // The field grows a line as the player types (TextArea fits its text): its bar re-snaps to hold it before the frame is painted.
-    (React.useLayoutEffect || React.useEffect)(function () { resnapRef.current?.(null, null); }, [field ? field.text : null]);
+    // A game's field on a drawn bar holds one line and scrolls (themes.css has-field, unless art.choices.field grow): with the caret at the end -
+    // typing on, or a line the card wrote - its latest line is the one in view.
+    (React.useLayoutEffect || React.useEffect)(function () {
+        resnapRef.current?.(null, null);
+        const input = inputRef.current;
+        if (input && input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight;
+    }, [field ? field.text : null]);
     React.useEffect(function () { forkUiSfx.play("choice"); }, []);
     React.useEffect(function () {
         const input = inputRef.current;
-        if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+        if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); input.scrollTop = input.scrollHeight; }
         else rootRef.current?.querySelector('.fork-gal-choice-main')?.focus?.();
     }, []);
     // the card's answer done: the keyboard back in the field (it was disabled while waiting, and lost focus)

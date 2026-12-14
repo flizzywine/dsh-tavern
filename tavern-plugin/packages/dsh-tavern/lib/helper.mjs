@@ -1,8 +1,9 @@
+import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { existsSync, mkdirSync, writeFileSync, lstatSync, renameSync, symlinkSync, unlinkSync, readFileSync, readdirSync, realpathSync, statSync, rmSync, copyFileSync } from 'node:fs'
-import { join, dirname, resolve, relative, isAbsolute } from 'node:path'
+import { basename, join, dirname, resolve, relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { trustedHome, withinPath } from './trusted-home.mjs'
 import { relaunchEnvironment } from './startup-profile.mjs'
@@ -19,6 +20,7 @@ const STALE_LIMIT = 5
 function manifest(dir) {
   const doc = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   if (!Array.isArray(doc?.dsh?.profile?.bundles)) throw new Error('目标 profile 缺少有效的 bundle 列表')
+  return doc
 }
 const samePath = (left, right) => process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
 const present = path => { try { lstatSync(path); return true } catch (e) { if (e.code === 'ENOENT') return false; throw e } }
@@ -58,8 +60,24 @@ export function registeredTavernTarget(profilesRoot, targetDir) {
   } catch { return undefined }
 }
 
+// Bind new switches to the exact backup. For older installs only inspect
+// the newest candidate, never silently substitute an older one on failure.
+export function originalBackup(profilesRoot, stateDir) {
+  try {
+    const file = stateDir && join(stateDir, 'desktop-backup.json')
+    const name = file && present(file) ? readJson(file)?.name
+      : readdirSync(profilesRoot).filter(name => name.startsWith('desktop.fresh-')).sort().at(-1)
+    if (typeof name !== 'string' || !name.startsWith('desktop.fresh-') || basename(name) !== name) return undefined
+    const dir = join(profilesRoot, name)
+    if (!lstatSync(dir).isDirectory()) return undefined
+    const doc = manifest(dir)
+    if (doc.name === 'dsh-profile-tavern' || doc.dsh.profile.bundles.includes('dsh-tavern-plugin')) return undefined
+    return dir
+  } catch { return undefined }
+}
+
 // The caller must own the operation lock and have waited for Desktop and its Host to exit.
-export async function switchProfile({ mode, profilesRoot, liveDir, targetDir, stamp }, { rename = renameSync, link = symlinkSync, removeLink = unlinkSync, retry = {} } = {}) {
+export async function switchProfile({ mode, profilesRoot, stateDir, liveDir, targetDir, stamp }, { rename = renameSync, link = symlinkSync, removeLink = unlinkSync, retry = {} } = {}) {
   const move = (from, to) => renameWithRetry(from, to, { rename, ...retry })
   const root = realpathSync(profilesRoot)
   if (resolve(liveDir) !== join(resolve(profilesRoot), 'desktop')) throw new Error('只允许切换 desktop 入口')
@@ -72,13 +90,13 @@ export async function switchProfile({ mode, profilesRoot, liveDir, targetDir, st
     if (present(liveDir) && realpathSync(liveDir) === destination) return { changed: false }
   } else if (mode === 'unlink') {
     if (!linked) throw new Error('desktop 不是链接，无需还原')
-    destination = readdirSync(profilesRoot).filter(name => name.startsWith('desktop.fresh-')).sort().reverse()
-      .map(name => join(profilesRoot, name)).find(dir => { try { return lstatSync(dir).isDirectory() && !lstatSync(dir).isSymbolicLink() && (manifest(dir), true) } catch { return false } })
+    destination = originalBackup(profilesRoot, stateDir)
     if (!destination) throw new Error('找不到可用的原版 desktop 备份，未修改目录')
   } else throw new Error('未知切换操作')
   if (!present(liveDir)) throw new Error('desktop 入口不存在，未执行切换')
   const previous = join(profilesRoot, linked ? `desktop.switch-${stamp}` : `desktop.fresh-${stamp}`)
   const staged = join(profilesRoot, `desktop.switch-stage-${stamp}`)
+  const receipt = stateDir && join(stateDir, 'desktop-backup.json')
   if (present(previous) || present(staged)) throw new Error('备份路径已存在')
   if (mode === 'link') link(registeredTavernTarget(profilesRoot, targetDir) === destination ? resolve(targetDir) : destination, staged, process.platform === 'win32' ? 'junction' : 'dir')
   let moved = false
@@ -86,6 +104,7 @@ export async function switchProfile({ mode, profilesRoot, liveDir, targetDir, st
   try {
     await move(liveDir, previous)
     moved = true
+    if (!linked && receipt) writeJsonAtomic(receipt, { name: basename(previous) })
     await move(mode === 'link' ? staged : destination, liveDir)
   } catch (error) {
     failure = error
@@ -94,6 +113,7 @@ export async function switchProfile({ mode, profilesRoot, liveDir, targetDir, st
         failure = Object.assign(new Error(`切换失败且自动恢复失败；请勿启动桌面或重新切换。原入口保存在 ${previous}，目标为 ${destination}：${rollback.message}`, { cause: error }), { code: 'recovery-required', recoveryRequired: true, previous, destination })
         throw failure
       }
+      if (!linked && receipt) try { rmSync(receipt, { force: true }) } catch {}
     }
     throw error
   } finally {
@@ -106,8 +126,13 @@ export async function switchProfile({ mode, profilesRoot, liveDir, targetDir, st
       else throw cleanupError
     }
   }
-  if (linked) unlinkSync(previous) // remove only the saved link, never its target
-  return { changed: true, target: realpathSync(liveDir), backup: linked ? undefined : previous }
+  // Publication has committed. A leftover link must not be reported as a rollback.
+  let warning
+  if (mode === 'unlink' && receipt) try { rmSync(receipt, { force: true }) } catch {}
+  if (linked) {
+    try { removeLink(previous) } catch (error) { warning = `已切换，旧链接未能清理 ${previous}：${error.message}` }
+  }
+  return { changed: true, target: mode === 'link' ? destination : liveDir, backup: linked ? undefined : previous, warning }
 }
 
 /** Retry only Windows sharing/access errors, for a bounded period per move.
@@ -166,14 +191,29 @@ export function relaunchApp(exe, { continueProfile = false, env = process.env } 
   // rather than handing the launch to macOS Launch Services.
   const [command, args] = continueProfile && process.platform === 'darwin' && !exe.endsWith('.app')
     ? [exe, []] : relaunchCommand(exe)
-  // The helper itself runs the app binary as node; the reopened app must not.
-  const child = spawn(command, args, { windowsHide: true, detached: true, stdio: 'ignore', env: relaunchEnvironment(env, continueProfile) })
+  // Only the background worker should be hidden. SW_HIDE suppresses the
+  // desktop's first ShowWindow call on Windows, leaving just the tray icon.
+  const child = spawn(command, args, { windowsHide: false, detached: true, stdio: 'ignore', env: relaunchEnvironment(env, continueProfile) })
   child.unref()
   return child
 }
 
 function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return undefined }
+}
+
+function writeJsonAtomic(file, result) {
+  const temp = file + '.' + randomUUID() + '.tmp'
+  try {
+    writeFileSync(temp, JSON.stringify(result), { flag: 'wx', mode: 0o600 })
+    renameSync(temp, file)
+  } finally {
+    try { rmSync(temp, { force: true }) } catch {}
+  }
+}
+
+export function publishResult(stateDir, result) {
+  writeJsonAtomic(join(stateDir, 'last-result.json'), result)
 }
 
 /** Read the durable outcome, not log text (which may contain earlier failures). */
@@ -202,6 +242,7 @@ export function readLastResult(stateDir, { alive = processAlive, now = Date.now 
       stamp: result.stamp,
       finishedAt: result.finishedAt,
       updated: result.updated === true,
+      warning: typeof result.warning === 'string' ? result.warning : undefined,
       closesApp: result.status === 'pending' ? readPendingQuitStatus(stateDir, result) : undefined,
       message: typeof result.message === 'string' ? result.message : '',
       code: typeof result.code === 'string' ? result.code : undefined,
@@ -377,6 +418,30 @@ function assertManagementJournalComplete(stateDir) {
   throw Object.assign(new Error(`安装管理记录尚未安全结束；请先检查备份与 ${file}，未安排切换。`), { code: 'recovery-required', recoveryRequired: true })
 }
 
+// A spawned process can still fail to import the worker. Wait for readiness
+// before authorizing it to run, and before the Host asks Desktop to quit.
+async function startWorker(worker, job, request, reclaimed) {
+  const child = spawn(process.execPath, [worker, job, '--handshake'], {
+    windowsHide: true, detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    cwd: request.stateDir, env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+  })
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 15000)
+  const options = { signal: controller.signal }
+  try {
+    const [message] = await Promise.race([once(child, 'message', options), once(child, 'exit', options), once(child, 'disconnect', options)])
+    if (message !== 'ready' || !child.connected || !Number.isInteger(child.pid) || child.pid <= 1) throw Error('助手在就绪前退出')
+    writeFileSync(join(dirname(job), 'worker.json'), JSON.stringify({ pid: child.pid, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 })
+    await new Promise((resolve, reject) => child.send('start', error => error ? reject(error) : resolve()))
+    return { pid: child.pid, logPath: join(request.stateDir, 'last-run.log'), reclaimed, stamp: request.stamp }
+  } finally {
+    clearTimeout(timeout)
+    controller.abort()
+    if (child.connected) child.disconnect()
+    child.unref()
+  }
+}
+
 // Lock is acquired before responding, so repeated clicks cannot schedule competing switches.
 export function scheduleSwitch(request, options = {}) {
   assertManagementJournalComplete(request.stateDir)
@@ -411,6 +476,15 @@ export function scheduleSwitch(request, options = {}) {
   }
   const { lock, reclaimed } = acquirePendingLock(request.stateDir, { ...options, installing: request.mode === 'install' })
   const job = join(lock, 'request.json')
+  const failed = error => {
+    const message = '无法启动切换助手：' + error.message
+    try {
+      publishResult(request.stateDir, { status: 'failed', mode: request.mode, stamp: request.stamp, code: 'worker-start-failed', message })
+    } finally {
+      rmSync(lock, { recursive: true, force: true, maxRetries: 3 })
+    }
+    throw Object.assign(new Error(message, { cause: error }), { code: 'worker-start-failed' })
+  }
   let worker = fileURLToPath(new URL('./worker.mjs', import.meta.url))
   try {
     if (['install', 'relocate', 'uninstall'].includes(request.mode)) {
@@ -426,15 +500,9 @@ export function scheduleSwitch(request, options = {}) {
       worker = join(runtime, 'worker.mjs')
     }
     writeFileSync(job, JSON.stringify(request), { flag: 'wx', mode: 0o600 })
-    writeFileSync(join(request.stateDir, 'last-result.json'), JSON.stringify({ status: 'pending', mode: request.mode, stamp: request.stamp }), { mode: 0o600 })
-    const child = spawn(process.execPath, [worker, job], { windowsHide: true, detached: true, stdio: 'ignore', cwd: request.stateDir, env: { ...process.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } })
-    if (Number.isInteger(child.pid) && child.pid > 1) {
-      try { writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: child.pid, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 }) } catch {}
-    }
-    child.on('error', () => { /* request stays on disk for diagnosis; no profile was changed */ })
-    child.unref()
-    return { pid: child.pid, logPath: join(request.stateDir, 'last-run.log'), reclaimed, stamp: request.stamp }
+    publishResult(request.stateDir, { status: 'pending', mode: request.mode, stamp: request.stamp })
+    return startWorker(worker, job, request, reclaimed).catch(failed)
   } catch (error) {
-    throw new Error(`无法启动切换助手，待处理记录位于 ${lock}：${error.message}`)
+    return failed(error)
   }
 }

@@ -84,6 +84,13 @@ test('two cards resume their own lease reading position after leaving and re-ent
   })
 })
 
+test('a game line\'s badge (a seat number) is read with its speaker, trimmed; a blank one is none',async()=>{
+  await harness(async({registry,view,step})=>{
+    await step(()=>registry.publish('s1',lease('werewolf',[{id:'L1',speaker:'小夜',text:'我先说。',badge:' 3 '},{id:'L2',speaker:'葛城',text:'谁在说话？',badge:'  '},{id:'L3',text:'夜色渐深。',badge:'9'}])))
+    // (narration has no speaker, so no name plate to carry it)
+    assert.deepEqual(view().pages.map(page=>[page.kind,page.name,page.badge]),[['line','小夜','3'],['line','葛城',undefined],['narration',undefined,'9']])
+  })
+})
 test('game history includes all committed lines; story borrows still show only the lines read',async()=>{
   for(const name of ['backlog-rows','backlog-history','backlog-paging','backlog-voice','backlog-view'])client(name)
   await harness(async({registry,view,step})=>{

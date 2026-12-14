@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, symlinkSync, existsSync, renameSync, rmSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, symlinkSync, existsSync, renameSync, rmSync, readdirSync, cpSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { switchProfile, waitForExit } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
@@ -192,8 +192,7 @@ test('只能切到同样启用桥接的 profile，否则切过去后无法在应
  profile('desktop',['dsh-tavern']);profile('tavern',['@deepseek-ai/dsh-base','dsh-tavern']);profile('web',['@deepseek-ai/dsh-base'])
  for (const name of ['desktop','tavern']) {
    const dir = join(root,name,'node_modules','dsh-tavern')
-   mkdirSync(dir,{recursive:true})
-   writeFileSync(join(dir,'package.json'),readFileSync(new URL('../tavern-plugin/packages/dsh-tavern/package.json',import.meta.url)))
+   cpSync(new URL('../tavern-plugin/packages/dsh-tavern/',import.meta.url),dir,{recursive:true})
  }
  const paths={profilesDir:root,activeDir:join(root,'desktop'),activeName:'desktop'}
  assert.equal(validateTarget(paths,'tavern').name,'tavern')

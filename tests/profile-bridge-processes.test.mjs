@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { captureOwnedProcesses, cleanupOwnedProcesses, selectOwnedProcesses, waitForOwnedExit } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
+import { captureOwnedProcesses, selectOwnedProcesses, waitForOwnedExit } from '../tavern-plugin/packages/dsh-tavern/lib/processes.mjs'
+import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
+import { renameWithRetry } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 
 const row = (pid, parentPid, created) => ({ pid, parentPid, created: String(created) })
 test('ownership follows pre-quit ancestry, not executable names or shared profile paths', () => {
@@ -35,33 +37,16 @@ test('capture refuses a recycled Desktop root PID and wrong parent relationship'
   }
 })
 
-test('identity waits are bounded and cleanup records reused PID skips', async () => {
+test('identity waits are bounded and reject invalid identities', async () => {
   const ownership = { roots: [row(10, 2, 100)], descendants: [row(11, 10, 110)] }
   let script
   await waitForOwnedExit(ownership, { timeout: 123, inspect: async (body, options) => { script = body; assert.equal(options.timeout, 30123); return true } })
   assert.match(script, /WaitExit/)
   await assert.rejects(waitForOwnedExit(ownership, { inspect: async () => false }), /等待桌面退出超时/)
-  const logs = []
-  const result = await cleanupOwnedProcesses(ownership, { platform: 'win32', log: line => logs.push(line), inspect: async body => {
-    assert.match(body, /Desktop is still running/)
-    assert.match(body, /protected.Add/)
-    assert.match(body, /BridgeProcesses\]::Stop/)
-    return { results: [{ pid: 11, status: 'reused-pid-skipped' }] }
-  } })
-  assert.equal(result[0].status, 'reused-pid-skipped')
-  assert.match(logs[0], /11.*reused-pid-skipped/)
-  await assert.rejects(cleanupOwnedProcesses({ roots: [], descendants: [] }, { platform: 'win32' }), /身份/)
+  await assert.rejects(waitForOwnedExit({ roots: [] }), /身份/)
 })
 
-test('partial cleanup failures preserve completed-process diagnostics and fail closed', async () => {
-  const logs = []
-  await assert.rejects(cleanupOwnedProcesses({ roots: [row(10, 2, 100)], descendants: [row(11, 10, 110)] }, {
-    platform: 'win32', log: line => logs.push(line), inspect: async () => ({ results: [{ pid: 11, status: 'terminated' }], error: 'access denied' }),
-  }), /access denied/)
-  assert.match(logs[0], /11.*terminated/)
-})
-
-test('Windows: detached descendant cwd lock is released; unrelated CLI and helper survive', { skip: process.platform !== 'win32', timeout: 90000 }, async t => {
+test('Windows: a busy desktop directory leaves detached work and unrelated CLI alive', { skip: process.platform !== 'win32', timeout: 90000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'pb-cwd-lock-'))
   const live = join(root, 'desktop'); mkdirSync(live)
   const sleeper = 'setInterval(() => {}, 1000)'
@@ -81,13 +66,16 @@ test('Windows: detached descendant cwd lock is released; unrelated CLI and helpe
   const owned = await captureOwnedProcesses([info.hostPid, host.pid])
   assert.ok(owned.descendants.some(p => p.pid === orphanPid))
   assert.ok(!owned.descendants.some(p => p.pid === unrelated.pid))
-  await assert.rejects(cleanupOwnedProcesses(owned), /still running/)
   const exited = once(host, 'exit'); host.stdin.write('quit'); await exited
-  await waitForOwnedExit(owned)
-  assert.throws(() => renameSync(live, join(root, 'backup')), error => ['EBUSY', 'EPERM', 'EACCES'].includes(error.code))
-  const result = await cleanupOwnedProcesses(owned)
-  assert.ok(result.some(p => p.pid === orphanPid && p.status === 'terminated'))
-  renameSync(live, join(root, 'backup'))
+  mkdirSync(join(root, 'pending'))
+  const job = join(root, 'pending', 'request.json')
+  writeFileSync(job, JSON.stringify({ mode: 'link', stateDir: root, ownership: owned }))
+  const result = await runSwitchJob(job, {
+    perform: (_, { retry }) => renameWithRetry(live, join(root, 'backup'), { ...retry, timeout: 300 }),
+  })
+  assert.equal(result, 1)
+  assert.match(JSON.parse(readFileSync(join(root, 'last-result.json'))).message, /目录仍被占用/)
+  process.kill(orphanPid, 0)
   process.kill(unrelated.pid, 0)
   process.kill(process.pid, 0)
 })

@@ -6,13 +6,18 @@ import {createRoot} from 'react-dom/client'
 import {JSDOM} from 'jsdom'
 const require=createRequire(import.meta.url)
 const {createStageLeaseHud}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/lease-hud.cjs')
+const {createStageChoices}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/choices.cjs')
+const {createStageChoiceLayout}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/choice-layout.cjs')
 class Boundary extends React.Component {
   state={failed:false}
   static getDerivedStateFromError(){return {failed:true}}
   render(){return this.state.failed?this.props.fallback:this.props.children}
 }
 const PackImage=props=>React.createElement('img',{'data-pack':props.identity,src:props.src,alt:props.alt})
-const views=createStageLeaseHud({React,Boundary,PackImage})
+const sounds=[]
+const TextArea=({inputRef,onChange,className,...rest})=>React.createElement('textarea',{...rest,ref:inputRef,className,onChange:event=>onChange(event.target.value)})
+const choiceViews=createStageChoices({React,window:{},layout:createStageChoiceLayout({React,getComputedStyle:()=>({getPropertyValue:()=>'0'})}),sounds:{play:cue=>sounds.push(cue)},useSounds(){},TextArea,Icon:()=>null})
+const views=createStageLeaseHud({React,Boundary,PackImage,Choices:choiceViews.BorrowChoices})
 async function mount(element,run){
   const dom=new JSDOM('<!doctype html><div id="app"></div>',{url:'https://example.test'}),{window}=dom
   const before={window:globalThis.window,document:globalThis.document,act:globalThis.IS_REACT_ACT_ENVIRONMENT}
@@ -79,22 +84,85 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
   })
 })
 
-test('lease input seeds its draft from the card, sends it with Ctrl+Enter or the button and runs the card actions',async()=>{
+test('lease input is the stage choice menu: the card actions are its rows, the draft its open field; Enter or the send control sends it',async()=>{
   const sent=[],acted=[]
-  const input={key:'vote:1',value:'本轮我投票给 3号 Emma',placeholder:'写点什么',submitLabel:'投出',onSubmit:text=>{sent.push(text)},actions:[{id:'abstain',label:'弃票',onSelect:()=>acted.push('abstain')}]}
-  await mount(React.createElement(views.StageLeaseInput,{input}),async document=>{
-    const field=document.querySelector('.fork-gal-lease-input-field')
+  const input={key:'vote:1',value:'本轮我投票给 3号 Emma',placeholder:'写点什么',submitLabel:'投出',tag:'投票',onSubmit:text=>{sent.push(text)},
+    actions:[{id:'abstain',label:'弃票',onSelect:()=>acted.push('abstain')},{id:'explode',label:'取消自爆',icon:'/seal-explode.webp',pressed:true,onSelect:()=>acted.push('explode')}]}
+  await mount(React.createElement(views.StageLeaseInput,{input,session:'s-menu'}),async document=>{
+    const menu=document.querySelector('.fork-gal-choices.fork-gal-borrow-choices.is-lease.has-field')
+    assert.ok(menu,'drawn in the stage choice menu, not in the text box')
+    const rows=[...menu.querySelectorAll(':scope > .fork-gal-choice')]
+    assert.deepEqual(rows.map(row=>[...row.querySelectorAll('.fork-gal-choice-text, .fork-gal-choice-tool')].map(el=>el.textContent).join('|')),['弃票','取消自爆','投出'],'the actions as rows, the field last')
+    assert.equal(rows[1].querySelector('button').getAttribute('aria-pressed'),'true')
+    assert.equal(rows[1].querySelector('.fork-gal-choice-main > img.fork-gal-choice-icon')?.getAttribute('src'),'/seal-explode.webp','the action icon is drawn before its words')
+    assert.equal(rows[0].querySelector('.fork-gal-choice-icon'),null,'no icon: the row as any other')
+    assert.ok(rows[2].classList.contains('is-free')&&rows[2].classList.contains('is-editing'),'the field is the open 自由输入 row')
+    const field=menu.querySelector('.fork-gal-choice-input')
     assert.equal(field.value,'本轮我投票给 3号 Emma')
-    const buttons=[...document.querySelectorAll('.fork-gal-lease-input-row button')]
-    assert.deepEqual(buttons.map(b=>b.textContent),['弃票','投出'])
-    await act(async()=>buttons[1].click())
+    assert.equal(document.activeElement,field,'the field takes the keyboard')
+    const send=menu.querySelector('.fork-gal-choice-tool')
+    assert.equal(send.getAttribute('aria-label'),'投出')
+    await act(async()=>send.click())
     assert.deepEqual(sent,['本轮我投票给 3号 Emma'])
-    await act(async()=>buttons[0].click())
+    await act(async()=>field.dispatchEvent(new document.defaultView.KeyboardEvent('keydown',{key:'Enter',shiftKey:true,bubbles:true})))
+    assert.equal(sent.length,1,'Shift+Enter is a new line, not a send')
+    await act(async()=>field.dispatchEvent(new document.defaultView.KeyboardEvent('keydown',{key:'Enter',bubbles:true})))
+    assert.equal(sent.length,2,'Enter sends')
+    await act(async()=>rows[0].querySelector('button').click())
     assert.deepEqual(acted,['abstain'])
   })
   assert.notEqual(views.leaseInputKey(input),views.leaseInputKey({...input,value:'本轮我弃票'}),'a new value is a new draft')
 })
-
+test('lease input with no text cannot send; the menu waits while the card answers',async()=>{
+  await mount(React.createElement(views.StageLeaseInput,{input:{key:'empty',onSubmit:()=>{}},session:'s-empty'}),async document=>{
+    assert.equal(document.querySelector('.fork-gal-choice-tool').disabled,true,'nothing written: no send')
+  })
+  let answer
+  const input={key:'speak',value:'我是预言家',placeholder:'你的推理',onSubmit:()=>new Promise(resolve=>{answer=resolve})}
+  await mount(React.createElement(views.StageLeaseInput,{input,session:'s-wait'}),async document=>{
+    const send=document.querySelector('.fork-gal-choice-tool'),field=document.querySelector('.fork-gal-choice-input')
+    assert.equal(send.disabled,false)
+    await act(async()=>send.click())
+    assert.equal(document.querySelector('.fork-gal-choices').getAttribute('aria-busy'),'true')
+    assert.equal(field.disabled,true)
+    await act(async()=>answer())
+    assert.equal(document.querySelector('.fork-gal-choices').getAttribute('aria-busy'),null)
+    assert.equal(field.value,'我是预言家','sent: the draft goes back to the value the card gave')
+  })
+})
+test('two activations in one frame (Enter twice, a row and the send) submit once',async()=>{
+  const calls=[]
+  let answer
+  const input={key:'twice',value:'投 3 号',onSubmit:()=>{calls.push('send');return new Promise(resolve=>{answer=resolve})},actions:[{id:'pass',label:'弃票',onSelect:()=>{calls.push('pass')}}]}
+  await mount(React.createElement(views.StageLeaseInput,{input,session:'s-twice'}),async document=>{
+    const send=document.querySelector('.fork-gal-choice-tool')
+    await act(async()=>{send.click();send.click();document.querySelector('.fork-gal-choice:not(.has-field) button, .fork-gal-choice button')?.click()})
+    assert.deepEqual(calls,['send'],'one answer at a time, even inside one frame')
+    await act(async()=>answer())
+  })
+})
+test('the typed draft waits while the menu is put away, an action is handed it, and a sent draft goes',async()=>{
+  const got=[],sent=[]
+  const input={key:'speak:2',value:'',placeholder:'你的发言',onSubmit:text=>{sent.push(text)},actions:[{id:'withdraw',label:'退水',onSelect:text=>{got.push(text)}}]}
+  // the player types: the field's change handler with the new text (as TextArea reports it)
+  const type=async(document,text)=>{const field=document.querySelector('.fork-gal-choice-input'),props=field[Object.keys(field).find(name=>name.startsWith('__reactProps'))]
+    await act(async()=>props.onChange({target:{value:text}}))}
+  await mount(React.createElement(views.StageLeaseInput,{input,session:'s-draft'}),async document=>{
+    await type(document,'3 号很可疑')
+    assert.equal(document.querySelector('.fork-gal-choice-input').value,'3 号很可疑')
+  })
+  await mount(React.createElement(views.StageLeaseInput,{input,session:'s-draft'}),async document=>{
+    assert.equal(document.querySelector('.fork-gal-choice-input').value,'3 号很可疑','the menu back: the words are still there')
+    await act(async()=>document.querySelector('.fork-gal-choice-main').click())
+    assert.deepEqual(got,['3 号很可疑'],'a row is handed what is written')
+    await act(async()=>document.querySelector('.fork-gal-choice-tool').click())
+    assert.deepEqual(sent,['3 号很可疑'])
+    assert.equal(document.querySelector('.fork-gal-choice-input').value,'','sent: the draft goes')
+  })
+  await mount(React.createElement(views.StageLeaseInput,{input:{...input,key:'speak:3'},session:'s-draft'}),async document=>{
+    assert.equal(document.querySelector('.fork-gal-choice-input').value,'','another turn does not show a draft typed for another')
+  })
+})
 test('a wheel over a card panel that scrolls stays with the panel; elsewhere in the HUD it reaches the stage',async()=>{
   const hud=()=>React.createElement('div',null,
     React.createElement('div',{className:'sheet',style:{overflowY:'auto'}},React.createElement('p',{className:'inside'},'notes')),

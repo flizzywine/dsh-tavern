@@ -159,7 +159,10 @@ const skinGlyphPose = skinObject({dx:skinNumber(-1,1),dy:skinNumber(-1,1),rot:sk
 // No 'page' and no 'name': a page turn and a speaker change never make a sound , so no skin can
 // declare one.
 const STAGE_SKIN_SFX_CUES = ['open','close','move','confirm','cancel','toggle','choice','type','auto','skip'];
-const skinSfxCue = value => skinFile(value) || skinObject({file:skinFile,gain:skinNumber(0,2),every:skinNumber(1,8,true),pitch:skinNumber(0,.2)},['file'])(value);
+// loudness: the file's measured EBU R128 integrated loudness (lufs) and true peak (dBTP); the mixer brings it to the interface bus's
+// level as it does a card's measured sound (without it the file is taken as hot, -10 LUFS), gain then trims it.
+const skinSfxLoudness = skinObject({lufs:skinNumber(-60,0),peak:skinNumber(-60,3)},['lufs']);
+const skinSfxCue = value => skinFile(value) || skinObject({file:skinFile,gain:skinNumber(0,2),every:skinNumber(1,8,true),pitch:skinNumber(0,.2),loudness:skinSfxLoudness},['file'])(value);
 const skinSfx = skinObject(Object.fromEntries(STAGE_SKIN_SFX_CUES.map(cue => [cue,skinSfxCue])));
 const skinDuckDb = skinNumber(-24,0);
 const skinDuck = value => skinObject({voice:skinObject({sfx:skinDuckDb,ambience:skinDuckDb,music:skinDuckDb}),sfx:skinObject({ambience:skinDuckDb,music:skinDuckDb})})(value) && Object.keys(value).length > 0;
@@ -546,15 +549,23 @@ const skinBacklogRoll = value => skinBacklogRollProblem(value) === null;
 // decor: up to 16 placed images over the sheet and under the list, each with an optional loop (motion: pulse = a slow swell
 // about its centre, ping = a ring growing out and fading, then resting; period s, delay s into the first loop). Still under
 // CONFIG 减少动态 and the system's reduced motion.
-// latest false: no 跳到最新 control (an original whose log has none); the wheel and End still reach the end. Omitted = the control.
+// latest false: no 跳到最新 control (an original whose log has none); the wheel and End still reach the end. latest {image, focus?,
+// scale?, x, y}: the control drawn as the skin's own image at its place (phones: at the shared control's place and size).
+// Omitted = the shared control.
 // ground false: no panel ground round the sheet - a log card over the scene, the stage showing round it as through its clear parts.
 // Omitted = the panel ground fills the window round the sheet.
 const skinBacklogClip = skinObject({image:skinImage,focus:skinImage,on:skinImage,scale:skinScale,x:skinPx,y:skinPx},['image','x','y']);
 const skinBacklogHelp = skinObject({image:skinImage,focus:skinImage,scale:skinScale,x:skinPx,y:skinPx},['image','x','y']);
+// hidden {image, focus?, on?, scale?, x, y}: the 隐藏信息 toggle of a game's 履历 (the private roles and choices) as the skin's own image at its
+// place, drawn like help / clip (on = while the information is hidden). Omitted = a plain round button in the shared group.
+const skinBacklogHidden = skinObject({image:skinImage,focus:skinImage,on:skinImage,scale:skinScale,x:skinPx,y:skinPx},['image','x','y']);
+const skinBacklogLatest = skinObject({image:skinImage,focus:skinImage,scale:skinScale,x:skinPx,y:skinPx},['image','x','y']);
 const skinBacklogTurn = skinObject({x:skinPx,y:skinPx,w:skinNumber(8,1024),h:skinNumber(8,1024),font:skinNumber(8,256),ink:skinColor},['x','y','w','h','font']);
 const skinBacklogDecor = skinArray(skinObject({image:skinImage,scale:skinScale,x:skinPx,y:skinPx,
-    motion:skinObject({kind:skinEnum(['pulse','ping']),period:skinNumber(1,30),delay:skinNumber(0,30)},['kind','period'])},['image','x','y']),1,16);
-const skinBacklog = skinObject({...skinArtScreen,title:value => value === false || skinArtPlaced(value),clip:value => value === false || skinBacklogClip(value),help:skinBacklogHelp,turn:skinBacklogTurn,decor:skinBacklogDecor,latest:value => value === false,ground:value => value === false,list:skinRect,pitch:skinNumber(8,512),text:skinArray(skinNumber(0,8192),2,2),top:skinNumber(0,512),gap:skinNumber(0,512),
+    motion:skinObject({kind:skinEnum(['pulse','ping']),period:skinNumber(1,30),delay:skinNumber(0,30)},['kind','period']),
+    // turn true: the seal behind the turn's number; a game's 履历 shows no turn number, so it leaves the seal out.
+    turn:value => value === true},['image','x','y']),1,16);
+const skinBacklog = skinObject({...skinArtScreen,title:value => value === false || skinArtPlaced(value),clip:value => value === false || skinBacklogClip(value),help:skinBacklogHelp,hidden:skinBacklogHidden,turn:skinBacklogTurn,decor:skinBacklogDecor,latest:value => value === false || skinBacklogLatest(value),ground:value => value === false,list:skinRect,pitch:skinNumber(8,512),text:skinArray(skinNumber(0,8192),2,2),top:skinNumber(0,512),gap:skinNumber(0,512),
     // name.letter ransom (C2): the name as glyph tiles (glyphTiles below); name.align end: the name's right edge on the text
     // column's left edge, a long name growing to the left.
     voice:skinBacklogVoice,name:skinObject({x:skinPx,y:skinPx,h:skinNumber(1,1024),font:skinNumber(8,512),head:skinNumber(0,1024),frame:skinArtPlaced,rule:skinArtPlaced,ink:skinColor,
@@ -700,7 +711,7 @@ const skinArtShape = skinObject({
     // textbox.fit = the share of the stage width the box image may take (default
     // .96; a box image as wide as the design screen's HUD row needs 1); textbox.stroke = an outline round the text (colour,
     // px); nameplate.fill = the name's two-band ink (upper, lower half); nameplate.shadow = its outline's drop shadow [dx, dy]
-    // px; nameplate.spacing = the name's own letter spacing (em); nameplate.center = with an image plate, the name centred on
+    // px; nameplate.spacing = the name's own letter spacing (em); nameplate.center = with an image plate (or a printed one, wide stages), the name centred on
     // this x; nameplate.band = a strip under the name that follows its width (skinNameBand);
     // cast = per-figure art (skinCast; a cast box at textbox.scale, a cast plate at nameplate.scale); decor = still HUD prints.
     // lead (§18 N9): the plate leads the lines - on a page without a face (art bare) it moves with them to the face's place.
@@ -708,7 +719,7 @@ const skinArtShape = skinObject({
     // slice (skinSlice): the image plate 9-sliced, growing along the name - down for a vertical plate, right for a level one -
     // up to grow design px past its drawn size before the name shrinks; the name keeps pad [start, end] (design px along that
     // axis; default the slice edges there) clear of the plate's two ends. Needs image; grow and pad need slice.
-    nameplate:value => skinObject({x:skinPx,y:skinPx,w:skinNumber(0,4096),h:skinNumber(4,512),font:skinNumber(8,256),stroke:skinNumber(0,16),emblem:skinArray(skinPx,3,3),image:skinImage,text:skinNumber(0,4096),weight:skinEnum([400,500,700]),scale:skinScale,
+    nameplate:value => skinObject({x:skinPx,y:skinPx,w:skinNumber(0,4096),h:skinNumber(4,512),font:skinNumber(8,256),stroke:skinNumber(0,16),emblem:skinArray(skinPx,3,3),slot:skinArray(skinPx,3,3),image:skinImage,text:skinNumber(0,4096),weight:skinEnum([400,500,700]),scale:skinScale,
         slice:skinSlice,grow:skinNumber(0,2048),pad:skinArray(skinNumber(0,4096),2,2),
         vertical:vertical => vertical === true,printed:printed => printed === true,sides:skinObject({left:skinNameSide,center:skinNameSide,right:skinNameSide}),
         halo:skinHalo,initials:skinInitials,lift:skinNumber(-256,256),fill:skinInk,shadow:skinArray(skinNumber(-32,32),2,2),spacing:skinNumber(-0.2,0.5),band:skinNameBand,center:skinNumber(0,4096),rotate:skinNumber(-15,15),narrow:skinEnum(['pill','level','under','on']),wide:skinEnum(['under','on']),lead:value => value === true,tint:value => value === true,axis:skinEnum(['portrait']),latin:skinNameLatin},['x','y','h','font'])(value) && !(value.printed && value.image) && !(value.slice && !value.image) && !((value.grow !== undefined || value.pad) && !value.slice)
@@ -744,9 +755,11 @@ const skinArtShape = skinObject({
     // game area's height, the box stepping aside while it shows (as center does); above-box = centred in the room above the box
     // image's top, the box (the line just read) staying in view. tool.button (instead of image / send): the 自由输入 row's control
     // drawn as a buttonArt body (normal, hover, disabled) with the action's own icon (重新生成 / 发送) in its glyph box, in ink
-    // (one colour, or [at rest, under the pointer / focus] for a body that lights up).
+    // (one colour, or [at rest, under the pointer / focus] for a body that lights up). field: the 自由输入 row past one line -
+    // line (unset) keeps the bar one line high, the text scrolling with its latest line in view; grow = the bar grows to five
+    // lines and then scrolls, for a bar whose end slices stretch cleanly (plain rims, no medallion or flourish drawn there).
     choices:value => skinObject({images:skinObject({plain:skinImage,off:skinImage,alt:skinImage},['plain']),slice:skinSlice,text:skinArray(skinNumber(0,4096),3,3),band:skinArray(skinNumber(0,4096),2,2),
-        font:skinNumber(8,256),pitch:skinNumber(8,512),gap:skinNumber(-512,512),center:skinNumber(0,4096),anchor:skinEnum(['stage','above-box']),x:skinNumber(0,8192),align:skinEnum(['left','center','right']),tilt:skinArray(skinNumber(-15,15),2,2),stagger:skinArray(skinNumber(-512,512),2,2),tint:skinImage,
+        font:skinNumber(8,256),pitch:skinNumber(8,512),gap:skinNumber(-512,512),center:skinNumber(0,4096),anchor:skinEnum(['stage','above-box']),field:skinEnum(['line','grow']),x:skinNumber(0,8192),align:skinEnum(['left','center','right']),tilt:skinArray(skinNumber(-15,15),2,2),stagger:skinArray(skinNumber(-512,512),2,2),tint:skinImage,
         tool:tool => skinObject({image:skinImage,x:skinNumber(0,4096),h:skinNumber(8,1024),tint:skinImage,send:skinImage,button:skinButtonArt,ink:ink => skinColor(ink) || skinArray(skinColor,2,2)(ink)},['x','h'])(tool)
             && (tool.button ? !tool.image && !tool.send && !tool.tint : Boolean(tool.image && tool.send) && !tool.ink),
         // number: each suggestion row numbered 01, 02, ... centred at x on the bar (its cell drawn in the bar images).

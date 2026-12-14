@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync, rmdirSync, lstatSync, realpathSync, openSync, fsyncSync, closeSync, renameSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { installPublishGate, nextUpdateRestartMarker, processAlive, stagesNextUpdate, waitForExit, switchProfile, relaunchApp } from './helper.mjs'
-import { cleanupOwnedProcesses, waitForOwnedExit } from './processes.mjs'
-import { hasNextTavern } from './state.mjs'
+import { installPublishGate, nextUpdateRestartMarker, processAlive, publishResult, stagesNextUpdate, waitForExit, switchProfile, relaunchApp } from './helper.mjs'
+import { waitForOwnedExit } from './processes.mjs'
+import { hasInstalledBridge, hasNextTavern, readManifest } from './state.mjs'
 import { downloadInstaller } from './installer-download.mjs'
 import { recordProfileContinuation } from './startup-profile.mjs'
 
@@ -103,6 +104,9 @@ async function installTavern(request, { log, waitForDesktop }) {
 
 async function performJob(request, options) {
   if (request.mode === 'install') return installTavern(request, options)
+  if (request.mode === 'link' && !hasInstalledBridge(readManifest(request.targetDir), request.targetDir)) {
+    throw Error('目标配置的酒馆启动器缺失或不完整，未修改当前入口。')
+  }
   if (!['relocate', 'uninstall'].includes(request.mode)) return switchProfile(request, options)
   const require = createRequire(import.meta.url)
   const { acquireInstallation } = require('./installation-state.cjs')
@@ -162,7 +166,7 @@ async function performJob(request, options) {
 
 /** Run outside the profiles tree; never relaunch an app after failed recovery. */
 export async function runSwitchJob(job, {
-  wait = waitForExit, waitOwned = waitForOwnedExit, perform = performJob, cleanup = cleanupOwnedProcesses,
+  wait = waitForExit, waitOwned = waitForOwnedExit, perform = performJob,
   relaunch = relaunchApp,
 } = {}) {
   const lock = dirname(job)
@@ -171,14 +175,18 @@ export async function runSwitchJob(job, {
   let exited = false
   let recoveryRequired = false
   let failed = false
+  let outcome
+  const persist = result => {
+    outcome = { mode: request.mode, stamp: request.stamp, finishedAt: new Date().toISOString(),
+      logPath: join(request.stateDir, 'last-run.log'), ...result }
+    publishResult(request.stateDir, outcome)
+  }
   let log = () => {}
   try {
     request = JSON.parse(readFileSync(job, 'utf8'))
-    log = message => appendFileSync(join(request.stateDir, 'last-run.log'), new Date().toISOString() + ' ' + message + '\n')
-    const persist = result => writeFileSync(join(request.stateDir, 'last-result.json'), JSON.stringify({
-      mode: request.mode, stamp: request.stamp, finishedAt: new Date().toISOString(),
-      logPath: join(request.stateDir, 'last-run.log'), ...result,
-    }), { mode: 0o600 })
+    log = message => {
+      try { appendFileSync(join(request.stateDir, 'last-run.log'), new Date().toISOString() + ' ' + message + '\n') } catch {}
+    }
     log(`已排队 ${request.stamp} (${request.mode})。`)
     try {
       const stagedUpdate = stagesNextUpdate(request)
@@ -193,23 +201,16 @@ export async function runSwitchJob(job, {
         }
       }
       if (!stagedUpdate && (request.mode !== 'install' || request.host === 'next')) await waitForDesktop()
-      let cleaned = false
-      const result = await perform(request, { log, waitForDesktop: stagedUpdate ? waitForDesktop : undefined, retry: { onRetry: async ({ from, to, code, attempt }) => {
+      // Ancestry alone cannot identify the holder of a directory lock.
+      const result = await perform(request, { log, waitForDesktop: stagedUpdate ? waitForDesktop : undefined, retry: { onRetry: ({ from, to, code, attempt }) => {
         log(`目录占用重试 ${attempt}: ${code} ${from} → ${to}`)
-        if (!cleaned) {
-          cleaned = true
-          // Only identities captured while Desktop was still alive are eligible.
-          // Unrelated sessions and unknown occupiers are never force-closed.
-          if (request.ownership && !['relocate', 'uninstall'].includes(request.mode)) await cleanup(request.ownership, { log })
-          else log('无可验证的桌面子进程记录；仅等待目录锁释放，不结束任何进程。')
-        }
       } } })
       log(JSON.stringify(result))
       if (request.host !== 'next' && ['link', 'unlink'].includes(request.mode)) {
         try { recordProfileContinuation(request.home || dirname(resolve(request.stateDir)), request.mode === 'link' ? 'tavern' : 'desktop') } catch {}
       }
       const message = stagedUpdate ? '酒馆更新完成。' : request.mode === 'install' ? '酒馆安装完成。' : '切换完成。'
-      persist({ status: 'succeeded', message, updated: stagedUpdate })
+      persist({ status: 'succeeded', message, updated: stagedUpdate, warning: result?.warning })
       log(message)
     } catch (error) {
       failed = true
@@ -222,7 +223,19 @@ export async function runSwitchJob(job, {
     log('ERROR: ' + error.message)
   } finally {
     if (exited && !recoveryRequired && request?.relaunch) {
-      try { relaunch(request.relaunch, { continueProfile: request.host !== 'next' }); log('已重新打开桌面。') } catch (error) { log('ERROR: 无法重新打开桌面：' + error.message) }
+      try {
+        const child = relaunch(request.relaunch, { continueProfile: request.host !== 'next' })
+        if (child) await once(child, 'spawn')
+        log('已发起桌面启动。')
+      } catch (error) {
+        failed = true
+        const message = `${outcome?.message ?? ''} 无法重新打开桌面，请手动启动：${error.message}`
+        log('ERROR: ' + message)
+        const code = outcome?.status === 'succeeded' ? 'relaunch-failed' : outcome?.code
+        try { persist({ ...outcome, status: 'failed', code, message }) } catch (writeError) {
+          log('ERROR: 无法保存启动失败记录：' + writeError.message)
+        }
+      }
     }
     if (recoveryRequired) log('入口需要手动恢复，未重新打开桌面；请保留备份和日志。')
     try {
@@ -235,6 +248,14 @@ export async function runSwitchJob(job, {
   return failed ? 1 : 0
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// A redirected home can put a junction in argv[1], while Node has already
+// resolved the physical file in import.meta.url.
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  if (process.argv[3] === '--handshake') {
+    const accepted = Promise.race([once(process, 'message'), once(process, 'disconnect')])
+    process.send('ready')
+    const [command] = await accepted
+    if (command !== 'start') process.exit(1)
+  }
   process.exitCode = await runSwitchJob(process.argv[2])
 }

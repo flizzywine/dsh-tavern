@@ -28,7 +28,7 @@
 
 ## 字段要点
 
-- 背景：`media`，可选时段 `variants`、`tags`。触发词写地名和常见活动，不写纯时间词，时段交给 `variants`。
+- 背景：`media`，可选时段 `variants`、`tags`、分层光照贴图 `relight`（`{depth, normal, glow?}`，与图对齐的深度、法线、发光图，舞台借用场景的 `light` 按它们打光，见 `stage-relight.md`）。触发词写地名和常见活动，不写纯时间词，时段交给 `variants`。
 - CG：`media`、`description`（≤80 字），可选 `focusHints`（镜头焦点，最多 8 个，坐标为 0–1 比例，缩放 1–3）和多张差分（最多 16 张）。
 - 物品：`media`、`inventoryId`（界面「库存标识」），存储的种类是 `props`。读取工具目前只接受 `items`，读不到物品；物品请用户在素材库界面里加和改。
 - 其他（`other`）：一个条目装一个文件夹（`bundleKey`、`entry`，像舞台皮肤那样），只给绑定这个包的卡的插件读（敌人图、逐帧动作条、图标、插件自己的 JSON），插件用 `tavernUi.packAssetUrl({ packId, assetId, path })` 按文件夹里的相对路径取。启用或关闭，没有触发词和导演说明，导演永远看不到。卡正文里的物品或剧情画面不要放这里。

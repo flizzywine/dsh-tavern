@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 const require=createRequire(import.meta.url)
-const {leaseScene,leaseCursor}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/lease-scene.cjs')
+const {leaseScene,leaseCursor,leaseLightAt}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/lease-scene.cjs')
 
 // Fixture ids (actorKey) differ from names and aliases on purpose.
 const row=(actorKey,name,alias,figureId)=>({actorKey,name,aliases:[alias],alias:actorKey,ref:{packId:'pk-'+figureId,figureId},enabled:true})
@@ -55,4 +55,12 @@ test('a scene keeps the text box unless it says textbox: false (a setup screen t
  assert.equal(lease({lines:[],textbox:false}).textbox,false)
  assert.equal(lease({lines:[],textbox:0}).textbox,true,'other values keep the box')
  assert.equal(lease({lines:[{id:'L1',text:'x'}],textbox:'until-end'}).textbox,'until-end')
+})
+test('a line that sets a light holds it for the lines after it; before any, the scene\'s light stands',()=>{
+ const scene=lease({light:{warmth:0.4},lines:[{id:'L1',text:'a'},{id:'L2',text:'b',light:{warmth:-0.5,point:{x:0.9,y:0.4,color:'#ff2a1a',strength:3}}},{id:'L3',text:'c'},{id:'L4',text:'d',light:'dusk'}]})
+ assert.equal(scene.light.warmth,0.4)
+ assert.equal(scene.pages[0].light,undefined)
+ assert.deepEqual([0,1,2,3].map(i=>leaseLightAt(scene,scene.pages,i).warmth),[0.4,-0.5,-0.5,-0.5],'a light out of shape (a word) is no light: the one before stands')
+ assert.deepEqual(leaseLightAt(scene,scene.pages,2).pointColor,[1,42/255,26/255])
+ assert.equal(leaseLightAt(lease({lines:[{id:'L1',text:'a'}]}),[{}],0),null,'no light anywhere: the picture as it is')
 })

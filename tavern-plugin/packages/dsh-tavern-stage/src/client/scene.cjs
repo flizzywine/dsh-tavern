@@ -263,6 +263,7 @@ function galCreateScene(host, options, own) {
     function pruneTextures() {
         const keep = new Set(describe().preload || []);
         backgrounds.layers.forEach(layer => keep.add(layer.url));
+        backgrounds.mapUrls.forEach(url => keep.add(url));
         if (backgrounds.pending) keep.add(backgrounds.pending);
         [...state.figures.values(), ...state.offstage.values(), ...[...state.offstage.values()].map(entry => entry.next).filter(Boolean)].forEach(function (entry) { if (entry.src) keep.add(entry.src); if (entry.pendingSrc) keep.add(entry.pendingSrc); layeredSpriteUrls(entry.figure.spriteBundle).forEach(url => keep.add(url)); stageViews.figureBlink.urls(entry.figure.blinkBundle).forEach(url => keep.add(url)); (entry.fading || []).forEach(item => keep.add(item.url)); });
         textures.prune(keep,describe().visit);
@@ -1165,7 +1166,7 @@ function galCreateScene(host, options, own) {
         if (state.coverOn) return GAL_COVERED_FPS;
         const desc = describe(), plan = effects.looks.plan();
         const neutral = plan && !plan.grade && !plan.soften && !plan.frame && !plan.bloom && !plan.screen && !plan.film && !plan.backBlur && !plan.motes.length && !plan.vignette && !plan.haze && !plan.leaks.length && !plan.flare;
-        const idle = !state.figures.size && !(desc.figures || []).length && !desc.animatedUi && !desc.thinking && !(thinking.alpha > 0) && !galWeathering(desc) && !(desc.effects || []).length && !state.debugEffects.length && !state.override && !state.preview && neutral && backgrounds.layers.length <= 1 && !backgrounds.pending && performance.now() - state.changedAt > 4000 && state.clock >= state.camera.start + state.camera.ms;
+        const idle = !state.figures.size && !(desc.figures || []).length && !desc.animatedUi && !desc.thinking && !(thinking.alpha > 0) && !galWeathering(desc) && !(desc.effects || []).length && !state.debugEffects.length && !state.override && !state.preview && neutral && backgrounds.layers.length <= 1 && !backgrounds.pending && !backgrounds.lighting && performance.now() - state.changedAt > 4000 && state.clock >= state.camera.start + state.camera.ms;
         state.unsettled = idle ? "" : unsettled(desc, plan);
         state.settled = !state.unsettled;
         return galFrameRate(tier, !idle, refreshRate, stageReading.get().frameCap, handheld, state.settled);
@@ -1183,6 +1184,7 @@ function galCreateScene(host, options, own) {
         if ((desc.effects || []).length || state.debugEffects.length) return "effects";
         if (state.override || state.preview || desc.skipping) return "override";
         if (backgrounds.layers.length > 1 || backgrounds.pending) return "background";
+        if (backgrounds.lighting) return "light";
         if (desc.thinking ? thinking.alpha < 1 : thinking.alpha > 0) return "thinking";
         if (plan && (plan.film || plan.motes.length || plan.screen)) return "look";
         for (const entry of state.figures.values()) {
@@ -1302,7 +1304,7 @@ function galCreateScene(host, options, own) {
             const shake = { x: round(world.position.x - (safe.ax || 0.5) * app.screen.width, 1), y: round(world.position.y - (safe.ay || 0.42) * app.screen.height, 1) };
             return { quality, grade: backgrounds.grade.name, look: effects.looks.stats(), camera: { shot: state.camera.key, zoom: round(safe.zoom, 3), fx: round(safe.fx, 3), fy: round(safe.fy, 3), rotation: round(safe.rotation * 180 / Math.PI, 2) },
                 scale: round(world.scale.x, 3), shake, frame: state.visibleFrame, figureLayer: { visible: figuresBox.visible, alpha: round(figuresBox.alpha, 3) }, phoneShade: round(phoneShade.alpha, 3), call: { ...call.snapshot(), offstage: [...state.offstage.values()].map(entry => ({ key: entry.key, identity: entry.identity, ready: Boolean(entry.model || entry.sprite) })), covers: Boolean(state.callCovers), world: world.visible }, thinking: round(thinking.sprite.visible ? thinking.alpha : 0, 3), dof: round(state.dof.v, 2), effects: effects.stats(),
-                layers: backgrounds.layers.map(layer => ({ url: layer.url, time: layer.time, transition: layer.plan ? layer.plan.kind : "", corrected: Boolean(layer.correction) })),
+                layers: backgrounds.layers.map(layer => ({ url: layer.url, time: layer.time, transition: layer.plan ? layer.plan.kind : "", corrected: Boolean(layer.correction), lit: Boolean(layer.relight), maps: Boolean(layer.maps) })), lighting: backgrounds.lighting, unsettled: state.unsettled,
                 figures: Array.from(state.figures.values()).map(entry => ({ key: entry.key, kind: entry.kind, leaving: entry.leaving, parked: Boolean(entry.figure.parked), ready: Boolean(entry.model || entry.sprite),
                     x: entry.started ? round(entry.cx.v, 3) : null, alpha: entry.started ? round(entry.alpha.v, 3) : null, shade: entry.started ? round(entry.shade.v, 2) : null,
                     glow: round(entry.appearance.snapshot().glow, 2), shadow: round(entry.appearance.snapshot().shadow, 2), blur: round(entry.appearance.snapshot().blur, 2), filters: entry.filters.all().length,

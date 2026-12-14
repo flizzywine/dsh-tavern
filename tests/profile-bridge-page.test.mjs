@@ -468,6 +468,17 @@ test('重开页面后切换失败显示在折叠日志之外；文本不会解�
   page.dispose()
 })
 
+test('切换已完成后启动失败，提示手动打开桌面并保留实际配置', async () => {
+  const page = await mount({ appKind: 'desktop', desktopApp: true, activeIsLink: true, linkTargetName: 'tavern',
+    profiles: [tavernProfile], backups: ['desktop.fresh-test'],
+    lastResult: { status: 'failed', mode: 'link', code: 'relaunch-failed', message: '切换完成。请手动启动。' } })
+  try {
+    assert.match(page.text(), /当前配置 · DSH 酒馆/)
+    assert.match(page.text(), /桌面启动失败.*手动启动/)
+    assert.doesNotMatch(page.text(), /上次切换失败/)
+  } finally { await page.dispose() }
+})
+
 test('等待退出时禁用重复切换，超时结果不需要重新打开页面即可看到', async () => {
   let status = { appKind: 'desktop', profiles: [tavernProfile], lastResult: { status: 'pending', stamp: '1' } }
   const page = await mount(status, [], { rpc: async () => ({ ok: true, value: status }) })
@@ -477,6 +488,37 @@ test('等待退出时禁用重复切换，超时结果不需要重新打开页�
   assert.match(page.dom.window.document.querySelector('[role="alert"]').textContent, /等待桌面退出超时/)
   assert.equal(page.button().disabled, false)
   page.dispose()
+})
+
+test('启动器轮询遇到临时缺失的结果仍能显示退出超时并恢复切换按钮', async () => {
+  const base = { appKind: 'desktop', desktopApp: true, profiles: [tavernProfile] }
+  let status = base
+  const page = await mount(base, [], { rpc: async endpoint => ({ ok: true, value: endpoint === 'status'
+    ? status : endpoint === 'link' ? { stamp: 'one', closesApp: true } : [] }) })
+  try {
+    await page.act(async () => page.button().click())
+    await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
+    assert.equal(page.button(), null)
+    status = { ...base, lastResult: { mode: 'link', status: 'failed', stamp: 'one', message: '退出超时' } }
+    await page.act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)) })
+    assert.match(page.dom.window.document.querySelector('[role="alert"]').textContent, /退出超时/)
+    assert.equal(page.button().disabled, false)
+  } finally { await page.dispose() }
+})
+
+test('默认配置损坏时可独立重置，仍可切换并看到清理警告', async () => {
+  const status = { appKind: 'desktop', desktopApp: true, profiles: [tavernProfile], defaultProfileError: 'bad JSON',
+    lastResult: { status: 'succeeded', mode: 'unlink', warning: '旧链接未能清理' } }
+  const page = await mount(status, [], { rpc: async endpoint => ({ ok: true, value: endpoint === 'status'
+    ? status : endpoint === 'set-default' ? { defaultProfile: null } : [] }) })
+  try {
+    assert.match(page.text(), /旧链接未能清理/)
+    assert.equal(page.button().disabled, false)
+    await page.act(async () => namedButton(page, '重置默认配置').click())
+    assert.deepEqual(page.calls.at(-1), ['set-default', { profile: null }])
+    assert.doesNotMatch(page.text(), /无法读取默认启动配置/)
+    assert.match(page.text(), /下次从官方入口启动时打开原版 DSH/)
+  } finally { await page.dispose() }
 })
 
 const managedStatus = {

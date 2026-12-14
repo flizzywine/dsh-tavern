@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { validateInstallationRequest, inspectInstallation, performInstallation } from '../tavern-plugin/packages/dsh-tavern/lib/installation.mjs'
-import { readLastResult, registeredTavernTarget, switchProfile, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { readLastResult, registeredTavernTarget, switchProfile, scheduleSwitch, waitForExit } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { beginDesktopProfileInstallation } from '../bin/desktop-profile-installation.mjs'
 import location from '../bin/installation-location.cjs'
 import { copyTreeSync, removeTreeSync } from '../bin/portable-fs.mjs'
@@ -97,19 +97,16 @@ syncBuiltinESMExports()
     let receipt
     try {
       if (process.platform !== 'win32') process.env.PATH = [tools, savedPath].filter(Boolean).join(path.delimiter)
-      receipt = scheduleSwitch({ ...request, stamp: String(Date.now()), pids: [], relaunch: undefined })
+      receipt = await scheduleSwitch({ ...request, stamp: String(Date.now()), pids: [], relaunch: undefined })
     } finally {
       if (savedPath === undefined) delete process.env.PATH
       else process.env.PATH = savedPath
     }
-    const end = Date.now() + 15000
-    let result
-    do {
-      await new Promise(resolve => setTimeout(resolve, 25))
-      result = readLastResult(f.paths.stateDir)
-    } while ((!result || result.status === 'pending' || fs.existsSync(path.join(f.paths.stateDir, 'pending'))) && Date.now() < end)
-    assert.equal(result?.status, 'succeeded', JSON.stringify(result))
     assert.ok(receipt.pid > 1)
+    await waitForExit([receipt.pid], { timeout: 15000 })
+    const result = readLastResult(f.paths.stateDir)
+    assert.equal(result?.status, 'succeeded', JSON.stringify(result))
+    assert.equal(fs.existsSync(path.join(f.paths.stateDir, 'pending')), false)
   }
   const tavernDir = path.join(f.profilesRoot, 'tavern')
   const selection = path.join(f.home, 'desktop-next.json')
