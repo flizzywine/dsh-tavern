@@ -8,7 +8,7 @@ import { copyTreeSync, removeTreeSync } from './portable-fs.mjs'
 import { setLauncherPackageName } from './launcher-package-name.mjs'
 import installationLocation from './installation-location.cjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
-import { acquirePendingLock, installPublishGate, processAlive, readLastResult } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { acquirePendingLock, installPublishGate, originalBackup, processAlive, readLastResult } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { launcherBundle, LAUNCHER_BUNDLE } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 
 const present = file => { try { lstatSync(file); return true } catch (error) { if (error.code === 'ENOENT') return false; throw error } }
@@ -172,10 +172,7 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
       if (!same(realpathSync(live), realpathSync(path.join(profiles, 'tavern')))) throw Error('desktop 当前链接到其他 profile，未更新切换组件。')
       // Match switchProfile(unlink) exactly: never update historical backups or
       // a different candidate from the one the restore button will actually use.
-      original = readdirSync(profiles).filter(name => name.startsWith('desktop.fresh-')).sort().reverse()
-        .map(name => path.join(profiles, name)).find(dir => {
-          try { return lstatSync(dir).isDirectory() && !lstatSync(dir).isSymbolicLink() && Array.isArray(read(dir)?.dsh?.profile?.bundles) } catch { return false }
-        })
+      original = originalBackup(profiles, state)
       if (!original) throw Error('找不到可恢复的原版 desktop 配置，未更新切换组件。')
     } else originalActive = checkStopped(preparingForPid)?.originalDesktopActive === true
     ordinary(original)

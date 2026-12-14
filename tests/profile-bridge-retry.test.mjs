@@ -1,21 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync, existsSync, readdirSync, rmSync } from 'node:fs'
+import childProcess from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { syncBuiltinESMExports } from 'node:module'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync, existsSync, readdirSync, rmSync, cpSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { switchProfile, renameWithRetry } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { removeTreeSync } from '../bin/portable-fs.mjs'
+import { switchProfile, renameWithRetry, readLastResult, scheduleSwitch, waitForExit } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
+import { listBackups, validateTarget, listProfiles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 import { runSwitchJob } from '../tavern-plugin/packages/dsh-tavern/lib/worker.mjs'
 
 function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), 'pb-retry-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+  t.after(() => removeTreeSync(home, { retries: 5 }))
   const profilesRoot = join(home, 'profiles')
   for (const name of ['desktop', 'tavern']) {
     mkdirSync(join(profilesRoot, name), { recursive: true })
-    writeFileSync(join(profilesRoot, name, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [] } } }))
+    writeFileSync(join(profilesRoot, name, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['dsh-tavern'] } } }))
     writeFileSync(join(profilesRoot, name, 'save'), `${name} bytes`)
   }
   const stateDir = join(home, 'profile-bridge')
+  cpSync(new URL('../tavern-plugin/packages/dsh-tavern/', import.meta.url), join(profilesRoot, 'tavern/node_modules/dsh-tavern'), { recursive: true })
   mkdirSync(stateDir)
   return { mode: 'link', profilesRoot, liveDir: join(profilesRoot, 'desktop'), targetDir: join(profilesRoot, 'tavern'), stateDir, stamp: 'test', pids: [], relaunch: 'fake-desktop' }
 }
@@ -65,18 +71,20 @@ test('retry releases lock and round trip preserves both profiles; reverse publis
   assert.equal(readFileSync(join(request.targetDir, 'save'), 'utf8'), 'tavern bytes')
 })
 
-test('worker persists success before relaunch and cleans owned leftovers only after root exit on lock failure', async t => {
+test('worker retries a temporary lock without stopping descendants and persists success before relaunch', async t => {
   const request = { ...fixture(t), ownership: { roots: [], descendants: [] } }
   const order = []
   let blocked = true
   const result = await runSwitchJob(job(request), {
     waitOwned: async () => { order.push('exited') },
-    cleanup: async () => { order.push('cleanup'); blocked = false },
-    perform: (r, options) => switchProfile(r, { retry: { ...options.retry, ...clock() }, rename: (a, b) => { if (blocked) throw busy(); renameSync(a, b) } }),
+    perform: (r, options) => switchProfile(r, { retry: { ...options.retry, ...clock() }, rename: (a, b) => {
+      if (blocked) { blocked = false; order.push('busy'); throw busy() }
+      renameSync(a, b)
+    } }),
     relaunch: () => { order.push('relaunch'); assert.equal(JSON.parse(readFileSync(join(request.stateDir, 'last-result.json'))).status, 'succeeded') },
   })
   assert.equal(result, 0)
-  assert.deepEqual(order, ['exited', 'cleanup', 'relaunch'])
+  assert.deepEqual(order, ['exited', 'busy', 'relaunch'])
   assert.equal(existsSync(join(request.stateDir, 'pending')), false)
 })
 
@@ -138,7 +146,6 @@ test('normal quit timeout never cleans descendants, changes directories, or rela
   const request = fixture(t)
   assert.equal(await runSwitchJob(job(request), {
     wait: async () => { throw Error('quit timeout') },
-    cleanup: () => assert.fail('not exited'),
     relaunch: () => assert.fail('not exited'),
   }), 1)
   assert.equal(JSON.parse(readFileSync(join(request.stateDir, 'last-result.json'))).message, 'quit timeout')
@@ -175,16 +182,146 @@ test('scheduling rejects unresolved recovery instead of overwriting evidence', a
 
 test('real standalone worker process switches and restores without losing profile data', async t => {
   const { execFileSync } = await import('node:child_process')
-  const { fileURLToPath } = await import('node:url')
   const request = { ...fixture(t), relaunch: undefined }
-  const worker = fileURLToPath(new URL('../tavern-plugin/packages/dsh-tavern/lib/worker.mjs', import.meta.url))
-  for (const mode of ['link', 'unlink']) {
-    execFileSync(process.execPath, [worker, job({ ...request, mode, stamp: mode })], { cwd: request.stateDir, timeout: 10000 })
-    const status = JSON.parse(readFileSync(join(request.stateDir, 'last-result.json')))
-    assert.equal(status.status, 'succeeded')
-    assert.equal(status.mode, mode)
-    assert.equal(existsSync(join(request.stateDir, 'pending')), false)
-  }
+  const alias = join(request.stateDir, 'launcher')
+  const copy = join(request.targetDir, 'node_modules', 'dsh-tavern')
+  symlinkSync(copy, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  const worker = join(alias, 'lib/worker.mjs')
+  try {
+    for (const mode of ['link', 'unlink']) {
+      execFileSync(process.execPath, [worker, job({ ...request, mode, stamp: mode })], { cwd: request.stateDir, timeout: 10000 })
+      const status = JSON.parse(readFileSync(join(request.stateDir, 'last-result.json')))
+      assert.equal(status.status, 'succeeded')
+      assert.equal(status.mode, mode)
+      assert.equal(existsSync(join(request.stateDir, 'pending')), false)
+    }
+  } finally { unlinkSync(alias) }
   assert.equal(readFileSync(join(request.liveDir, 'save'), 'utf8'), 'desktop bytes')
   assert.equal(readFileSync(join(request.targetDir, 'save'), 'utf8'), 'tavern bytes')
+})
+
+test('spawn failure or a worker exiting before readiness leaves the desktop intact and allows retry', async t => {
+  const request = { ...fixture(t), relaunch: undefined }
+  const spawn = childProcess.spawn
+  for (const mode of ['missing', 'early-exit']) {
+    const mock = t.mock.method(childProcess, 'spawn', (exe, args, options) => mode === 'missing'
+      ? spawn(join(request.stateDir, 'missing-worker.exe'), args, options)
+      : spawn(exe, ['-e', 'process.exit(1)'], options))
+    syncBuiltinESMExports()
+    try {
+      await assert.rejects(scheduleSwitch(request), { code: 'worker-start-failed' })
+    } finally {
+      mock.mock.restore()
+      syncBuiltinESMExports()
+    }
+    assert.equal(existsSync(join(request.stateDir, 'pending')), false)
+    assert.equal(readLastResult(request.stateDir).code, 'worker-start-failed')
+    assert.equal(readFileSync(join(request.liveDir, 'save'), 'utf8'), 'desktop bytes')
+  }
+  const receipt = await scheduleSwitch(request)
+  assert.ok(receipt.pid > 1)
+  await waitForExit([receipt.pid], { timeout: 15000 })
+  assert.equal(existsSync(join(request.stateDir, 'pending')), false)
+  assert.equal(readLastResult(request.stateDir).status, 'succeeded')
+  assert.equal(realpathSync(request.liveDir), realpathSync(request.targetDir))
+})
+
+test('切入酒馆和切回原版时允许桌面首次显示窗口，并保留当前配置', async t => {
+  const r = fixture(t)
+  const launches = []
+  const mock = t.mock.method(childProcess, 'spawn', (exe, args, options) => {
+    launches.push({ exe, options })
+    const child = new EventEmitter()
+    child.unref = () => {}
+    queueMicrotask(() => child.emit('spawn'))
+    return child
+  })
+  syncBuiltinESMExports()
+  try {
+    for (const mode of ['link', 'unlink']) {
+      assert.equal(await runSwitchJob(job({ ...r, mode, stamp: mode })), 0)
+    }
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(launches.length, 2)
+  for (const { exe, options } of launches) {
+    assert.equal(exe, r.relaunch)
+    assert.notEqual(options.windowsHide, true)
+    assert.equal(options.detached, true)
+    assert.equal(options.env.ELECTRON_RUN_AS_NODE, undefined)
+    assert.equal(options.env.DSH_TAVERN_CONTINUE_PROFILE, '1')
+  }
+})
+
+test('failed Desktop spawn reports the committed switch and the need for manual launch', async t => {
+  const r = fixture(t)
+  r.relaunch = join(r.stateDir, 'missing-desktop.exe')
+  assert.equal(await runSwitchJob(job(r)), 1)
+  assert.equal(realpathSync(r.liveDir), realpathSync(r.targetDir))
+  const result = readLastResult(r.stateDir)
+  assert.equal(result.code, 'relaunch-failed')
+  assert.match(result.message, /切换完成.*手动启动/)
+  assert.doesNotMatch(readFileSync(result.logPath, 'utf8'), /已重新打开|已发起桌面启动/)
+})
+
+test('a declared link cannot substitute for installed launcher files before or after quit', async t => {
+  const r = fixture(t)
+  const paths = { profilesDir: r.profilesRoot, activeDir: r.liveDir, activeName: 'desktop' }
+  const pkg = join(r.targetDir, 'node_modules', 'dsh-tavern')
+  const source = join(r.stateDir, 'app')
+  writeFileSync(join(r.targetDir, 'package.json'), JSON.stringify({
+    dsh: { profile: { bundles: ['dsh-tavern'] } }, dshTavern: { source, profileBridge: true },
+    dependencies: { 'dsh-tavern': 'link:' + join(source, 'tavern-plugin', 'packages', 'dsh-tavern') },
+  }))
+  assert.equal(validateTarget(paths, 'tavern').name, 'tavern')
+  const result = await runSwitchJob(job(r), {
+    wait: async () => rmSync(join(pkg, 'lib/worker.mjs')),
+    relaunch: () => {},
+  })
+  assert.equal(result, 1)
+  assert.equal(readFileSync(join(r.liveDir, 'save'), 'utf8'), 'desktop bytes')
+  for (const file of ['lib/worker.mjs', 'client.js', 'package.json']) {
+    const path = join(pkg, file)
+    rmSync(path, { force: true })
+    assert.throws(() => validateTarget(paths, 'tavern'), { code: 'no-bridge' })
+    assert.equal(listProfiles(paths).find(p => p.name === 'tavern').hasBridge, false)
+    cpSync(new URL('../tavern-plugin/packages/dsh-tavern/' + file, import.meta.url), path)
+    assert.equal(validateTarget(paths, 'tavern').name, 'tavern')
+  }
+})
+
+test('a damaged or missing active backup never falls through to a historical desktop', async t => {
+  const r = fixture(t)
+  const paths = { profilesDir: r.profilesRoot, stateDir: r.stateDir }
+  const { backup } = await switchProfile(r)
+  cpSync(backup, join(r.profilesRoot, 'desktop.fresh-older'), { recursive: true })
+  cpSync(backup, join(r.profilesRoot, 'desktop.fresh-zzz'), { recursive: true })
+  assert.deepEqual(listBackups(paths), ['desktop.fresh-test'])
+  writeFileSync(join(backup, 'package.json'), '{')
+  for (const missing of [false, true]) {
+    if (missing) rmSync(backup, { recursive: true })
+    assert.deepEqual(listBackups(paths), [])
+    await assert.rejects(switchProfile({ ...r, mode: 'unlink' }), /备份/)
+    assert.equal(realpathSync(r.liveDir), realpathSync(r.targetDir))
+  }
+  rmSync(join(r.stateDir, 'desktop-backup.json'))
+  writeFileSync(join(r.profilesRoot, 'desktop.fresh-zzz', 'package.json'), '{}')
+  assert.deepEqual(listBackups(paths), [])
+})
+
+test('failure to remove the old junction is a warning after a committed restore', async t => {
+  const r = fixture(t)
+  await switchProfile(r)
+  const result = await runSwitchJob(job({ ...r, mode: 'unlink' }), {
+    perform: request => switchProfile(request, { removeLink: () => { throw busy() } }),
+    relaunch: () => {},
+  })
+  assert.equal(result, 0)
+  const status = readLastResult(r.stateDir)
+  assert.equal(status.status, 'succeeded')
+  assert.match(status.warning, /desktop.switch-test/)
+  assert.equal(readFileSync(join(r.liveDir, 'save'), 'utf8'), 'desktop bytes')
+  assert.equal(readFileSync(join(r.targetDir, 'save'), 'utf8'), 'tavern bytes')
 })

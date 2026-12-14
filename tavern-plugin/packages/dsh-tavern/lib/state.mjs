@@ -10,12 +10,12 @@
  *
  * @module dsh-tavern/state
  */
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { inspectInstallation } from './installation.mjs'
 import { readDefaultProfile } from './startup-profile.mjs'
-import { installPublishGate, nextUpdatePreparation, readLastResult } from './helper.mjs'
+import { installPublishGate, nextUpdatePreparation, originalBackup, readLastResult } from './helper.mjs'
 export { readLastResult } from './helper.mjs'
 
 /** Throw a coded bridge error the RPC layer turns into a structured failure. */
@@ -117,7 +117,7 @@ export function inspectProfile(dir, paths) {
   const linkTarget = readLinkTarget(dir)
   const manifest = readManifest(dir)
   const dependencies = manifest?.dependencies ?? {}
-  const bundles = manifest?.dsh?.profile?.bundles ?? []
+  const bundles = Array.isArray(manifest?.dsh?.profile?.bundles) ? manifest.dsh.profile.bundles : []
   let isActive = false
   try {
     isActive = realpathSync(dir) === realpathSync(paths.activeDir)
@@ -137,7 +137,7 @@ export function inspectProfile(dir, paths) {
     dependencies: Object.keys(dependencies),
     bundleCount: bundles.length,
     bundles,
-    hasBridge: hasBridge(manifest, dir),
+    hasBridge: hasInstalledBridge(manifest, dir),
     hasNodeModules: existsSync(join(dir, 'node_modules')),
     hasPatch: existsSync(join(dir, 'cordis.patch.yml')),
   }
@@ -164,20 +164,13 @@ export function listProfiles(paths) {
 }
 
 /**
- * List the `desktop.fresh-*` backups a previous switch left behind.
- * @param {{ profilesDir: string, activeName: string }} paths - resolved plugin paths.
+ * List only the backup that the restore operation can actually use.
+ * @param {{ profilesDir: string, stateDir: string }} paths - resolved plugin paths.
  * @returns {string[]} backup directory names.
  */
 export function listBackups(paths) {
-  if (!existsSync(paths.profilesDir)) return []
-  try {
-    return readdirSync(paths.profilesDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name.startsWith(`${paths.activeName}.fresh-`))
-      .map((entry) => entry.name)
-      .sort()
-  } catch {
-    return []
-  }
+  const backup = originalBackup(paths.profilesDir, paths.stateDir)
+  return backup ? [basename(backup)] : []
 }
 
 /**
@@ -194,7 +187,7 @@ export function detectAppExe() {
     if (typeof candidate !== 'string' || candidate === '') continue
     const name = basename(candidate)
     if (/^node(\.exe)?$/iu.test(name)) continue
-    if (/deepseek|harness|dsh/iu.test(name)) return candidate
+    if (/deepseek|harness|dsh/iu.test(name) && existsSync(candidate)) return candidate
   }
   const guesses = process.platform === 'win32'
     ? [join(process.env.LOCALAPPDATA ?? '', 'Programs', 'DeepSeek Harness', 'DeepSeek Harness.exe')]
@@ -233,10 +226,14 @@ export function statusPayload(paths) {
   const gate = installPublishGate(paths.stateDir)
   const installation = inspectInstallation(paths)
   const next = paths.host === 'next'
+  let defaultProfile, defaultProfileError
+  if (!next) {
+    try { defaultProfile = readDefaultProfile(paths.home) } catch (error) { defaultProfileError = error.message }
+  }
   return {
     installation,
     host: paths.host ?? 'desktop',
-    defaultProfile: readDefaultProfile(paths.home),
+    defaultProfile, defaultProfileError,
     installAvailable: canInstallTavern(paths),
     replacesNext: hasNextTavern(paths.home),
     platform: process.platform,
@@ -345,13 +342,34 @@ export function assertLauncherSlotAvailable(manifest, dir, { replaceNext = false
 }
 
 export function launcherBundle(manifest, dir) {
-  if (manifest?.dsh?.profile?.bundles?.includes('dsh-tavern-bundle')) return undefined
+  const bundles = manifest?.dsh?.profile?.bundles
+  if (!Array.isArray(bundles) || bundles.includes('dsh-tavern-bundle')) return undefined
   const enabled = launcherBundles(manifest, dir, 'desktop')
   return enabled.includes(LAUNCHER_BUNDLE) ? LAUNCHER_BUNDLE : enabled[0]
 }
 
 export function hasBridge(manifest, dir) {
   return launcherBundle(manifest, dir) !== undefined
+}
+
+// Installers can repair a declared link, but a switch requires a working
+// Host, browser client, bundle patch and worker on disk.
+export function hasInstalledBridge(manifest, dir) {
+  const name = launcherBundle(manifest, dir)
+  if (!name) return false
+  const root = join(dir, 'node_modules', name)
+  const installed = readManifest(root)
+  if (launcherHost(installed) !== 'desktop') return false
+  const files = ['index.js', 'client.js', 'cordis.patch.yml']
+  if (installed.repository.url === tavernRepository) {
+    files.push('lib/worker.mjs', 'lib/helper.mjs', 'lib/state.mjs', 'lib/processes.mjs', 'lib/quit.mjs')
+  }
+  try {
+    return files.every(file => {
+      const stat = statSync(join(root, file))
+      return stat.isFile() && stat.size > 0
+    })
+  } catch { return false }
 }
 
 /**
@@ -372,17 +390,11 @@ export function validateTarget(paths, name) {
     fail('missing-profile', `No profile manifest at ${join(dir, 'package.json')}.`)
   }
   // A profile without this page has no way back from inside the app.
-  if (!hasBridge(readManifest(dir), dir)) {
+  const manifest = readManifest(dir)
+  if (!hasInstalledBridge(manifest, dir)) {
     fail('no-bridge', `"${trimmed}" does not enable the Tavern launcher, so the app could not switch back from it.`)
   }
   const warnings = []
-  if (!existsSync(join(dir, 'node_modules'))) {
-    warnings.push('That profile has no node_modules yet, so its plugins are not installed.')
-  }
-  const manifest = readManifest(dir)
-  if ((manifest?.dsh?.profile?.bundles ?? []).length === 0) {
-    warnings.push('That profile enables no bundles.')
-  }
   const dependencyCount = Object.keys(manifest?.dependencies ?? {}).length
   if (dependencyCount === 0) {
     warnings.push('That profile installs no packages.')

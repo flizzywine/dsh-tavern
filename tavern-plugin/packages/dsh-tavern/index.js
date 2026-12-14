@@ -1,4 +1,5 @@
 // Queue a directory switch for when Desktop exits, then ask it to quit and reopen it.
+import { once } from 'node:events'
 import { basename, join } from 'node:path'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -6,7 +7,7 @@ import { inspectInstallation, validateInstallationRequest } from './lib/installa
 import { readAchievementLibrary } from './lib/achievements.mjs'
 import { captureOwnedProcesses } from './lib/processes.mjs'
 import { requestDesktopQuit } from './lib/quit.mjs'
-import { confirmNextUpdate, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
+import { confirmNextUpdate, originalBackup, recordPendingQuitStatus, relaunchApp, scheduleSwitch } from './lib/helper.mjs'
 import { createTavernShortcut } from './lib/shortcut.mjs'
 import { canInstallTavern, detectAppExe, fail, isActiveTavern, isDesktopApp, isOfficialDesktopApp, isDesktopTavernWindow, launcherPaths, readLinkTarget, statusPayload, validateTarget } from './lib/state.mjs'
 import { consumeProfileContinuation, initializeDefaultProfile, setDefaultProfile, startupSwitchMode } from './lib/startup-profile.mjs'
@@ -102,13 +103,17 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
   const management = ['relocate', 'uninstall'].includes(mode)
     ? validateInstallationRequest(paths, mode, request) : undefined
   const target = mode === 'link' ? validateTarget(paths, request.target) : undefined
+  if (mode === 'unlink' && (!readLinkTarget(paths.activeDir) || !originalBackup(paths.profilesDir, paths.stateDir))) {
+    fail('no-backup', '找不到当前切换对应的原版 desktop 备份，未安排重启。')
+  }
   const relaunch = next || mode === 'install' ? process.execPath : detectAppExe()
+  if (!relaunch) fail('no-app', '找不到 DeepSeek Harness，未安排重启。')
   if (!process.versions.electron || !process.send || process.ppid <= 1) {
     fail('not-desktop', '请在 DSH 桌面中执行此操作。')
   }
   // Snapshot before quitting: detached children lose a trustworthy parent once it exits.
   const ownership = await captureOwnedProcesses([process.pid, process.ppid])
-  const result = scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
+  const result = await scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
     home: paths.home, profilesRoot: management?.profilesRoot ?? paths.profilesDir, liveDir: management?.liveDir ?? paths.activeDir,
     activeName: paths.activeName, targetDir: target?.dir, stateDir: paths.stateDir,
     stamp: new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid,
@@ -124,10 +129,10 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
 }
 
 /** From the standalone DSH 酒馆 window: bring up (or start) the Desktop app, which runs the original DSH. */
-function openOriginal() {
+async function openOriginal() {
   const exe = detectAppExe()
   if (!exe) fail('no-app', '找不到 DeepSeek Harness，请手动打开它。')
-  relaunchApp(exe)
+  await once(relaunchApp(exe), 'spawn')
   return { opened: true }
 }
 
@@ -162,7 +167,7 @@ async function handleCall(ctx, endpoint, payload) {
     if (updateActions.has(endpoint)) return { ok: true, value: await runUpdate(updateActions.get(endpoint), paths) }
     if (['link', 'unlink', 'install', 'relocate', 'uninstall'].includes(endpoint)) return { ok: true, value: await runSwitch(endpoint, paths, payload) }
     if (endpoint === 'shortcut' && paths.host !== 'next') return { ok: true, value: createTavernShortcut({ paths }) }
-    if (endpoint === 'openOriginal') return { ok: true, value: openOriginal() }
+    if (endpoint === 'openOriginal') return { ok: true, value: await openOriginal() }
     fail('not-found', `Unknown endpoint ${JSON.stringify(endpoint)}.`)
   } catch (error) {
     return {
@@ -266,8 +271,8 @@ export function apply(ctx) {
     Promise.resolve().then(async () => {
       const link = readLinkTarget(paths.activeDir)
       const current = link ? basename(link) : 'desktop'
-      const preferred = initializeDefaultProfile(paths.home, current)
       const continued = consumeProfileContinuation(paths.home, current)
+      const preferred = initializeDefaultProfile(paths.home, current)
       const mode = continued ? undefined : startupSwitchMode(current, preferred)
       if (mode) await runSwitch(mode, paths, { target: 'tavern' })
     }).catch(error => ctx.logger?.warn?.(`默认配置未能应用：${error.message}`))

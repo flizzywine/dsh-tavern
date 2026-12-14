@@ -107,6 +107,9 @@ window.__ModuleLoader__.load({
       nextUninstallWarning: '请先保存工作。确认后 NEXT 将退出，删除完成后会重新打开原版 DSH。',
       nextQuit: '请在两分钟内从应用菜单或托盘退出 NEXT。操作完成后会重新打开。',
       startupTitle: '默认启动配置',
+      startupInvalid: '无法读取默认启动配置。可重置为原版 DSH，当前窗口不受影响。',
+      resetDefault: '重置默认配置',
+      relaunchFailure: '桌面启动失败',
       startupOriginal: '下次从官方入口启动时打开原版 DSH。',
       startupTavern: '下次从官方入口启动时打开 DSH 酒馆。',
       startupHint: '设置或取消默认只影响下次启动，不切换或重启当前窗口。',
@@ -138,7 +141,7 @@ window.__ModuleLoader__.load({
       shortcutDone: '已添加到桌面：',
       shortcutExists: '桌面上已经有了：',
       logEmpty: '（还没有日志）',
-      why: '桌面版固定读取 profiles/desktop。切换到 DSH 酒馆时，会把当前入口链接到 profiles/tavern（Windows 用 junction，macOS/Linux 用符号链接）；原版配置先备份为 desktop.fresh-*，切回原版时恢复。切换需要桌面版先退出：重启走正常退出流程，有任务时会先请你确认。Windows 目录仍被占用时，只会在桌面退出后清理已核实属于本次桌面的残留子进程，不会按路径批量结束其他会话。',
+      why: '桌面版固定读取 profiles/desktop。切换到 DSH 酒馆时，会把当前入口链接到 profiles/tavern（Windows 用 junction，macOS/Linux 用符号链接）；原版配置先备份为 desktop.fresh-*，切回原版时恢复。切换需要桌面版先退出：重启走正常退出流程，有任务时会先请你确认。Windows 目录持续被占用时，请关闭占用目录的程序后重试。启动器不会强制结束后台任务。',
     }
     const en = {
       management: "DSH Tavern installation",
@@ -229,6 +232,9 @@ window.__ModuleLoader__.load({
       nextUninstallWarning: 'Save your work first. NEXT will quit after confirmation and reopen in original DSH when removal finishes.',
       nextQuit: 'Quit NEXT from the app menu or tray within two minutes. It reopens after the operation.',
       startupTitle: 'Default startup profile',
+      startupInvalid: 'The startup preference could not be read. Reset it to original DSH without switching this window.',
+      resetDefault: 'Reset startup profile',
+      relaunchFailure: 'Desktop could not start',
       startupOriginal: 'The next fresh launch opens original DSH.',
       startupTavern: 'The next fresh launch opens DSH Tavern.',
       startupHint: 'Changing this setting affects the next launch, without switching or restarting this window.',
@@ -260,7 +266,7 @@ window.__ModuleLoader__.load({
       shortcutDone: 'Added to the desktop: ',
       shortcutExists: 'Already on the desktop: ',
       logEmpty: '(no log yet)',
-      why: 'Desktop always reads profiles/desktop. Switching the current profile to DSH Tavern links it to profiles/tavern (a junction on Windows, a symlink elsewhere); the original is first backed up as desktop.fresh-* and restored when you switch back. Desktop has to exit first: restarting is a normal quit that asks for confirmation when tasks are running. If a Windows directory remains busy after Desktop exits, only verified leftover descendants of this Desktop session may be stopped; other sessions are not killed by path matching.',
+      why: 'Desktop always reads profiles/desktop. Switching the current profile to DSH Tavern links it to profiles/tavern (a junction on Windows, a symlink elsewhere); the original is first backed up as desktop.fresh-* and restored when you switch back. Desktop has to exit first: restarting is a normal quit that asks for confirmation when tasks are running. If a Windows directory stays busy, close the programs using it and retry. The launcher will not force background tasks to quit.',
     }
 
     /** Scoped stylesheet; class names are prefixed so they never leak into the host. */
@@ -482,7 +488,7 @@ window.__ModuleLoader__.load({
           try {
             const result = await call('status', {})
             if (!alive) return
-            if (result?.ok === true) {
+            if (result?.ok === true && result.value?.lastResult) {
               setStatus(result.value)
               if (['failed', 'succeeded'].includes(result.value?.lastResult?.status)) {
                 setApplied(null)
@@ -554,7 +560,7 @@ window.__ModuleLoader__.load({
         setFailure(null)
         try {
           const result = await call('set-default', { profile })
-          if (result?.ok === true) setStatus(previous => ({ ...previous, defaultProfile: result.value.defaultProfile }))
+          if (result?.ok === true) setStatus(previous => ({ ...previous, defaultProfile: result.value.defaultProfile, defaultProfileError: undefined }))
           else setFailure(describeFailure(result?.error))
         } catch (error) {
           setFailure(describeFailure(error))
@@ -727,13 +733,15 @@ window.__ModuleLoader__.load({
             h('button', { key: name, type: 'button', className: 'pb-btn', disabled: busy || (pending && !manualQuitPending) || !!updateAction || updating || lastFailure?.recoveryRequired, onClick: () => void apply(name) }, t(action)))),
         ),
         lastFailure ? h('div', { className: 'pb-error', role: 'alert' },
-          h('strong', null, t(['install', 'relocate', 'uninstall'].includes(lastFailure.mode) ? 'lastOperationFailure' : 'lastFailure')),
+          h('strong', null, t(lastFailure.code === 'relaunch-failed' ? 'relaunchFailure'
+            : ['install', 'relocate', 'uninstall'].includes(lastFailure.mode) ? 'lastOperationFailure' : 'lastFailure')),
           h('div', null, lastFailure.message),
           lastFailure.recoveryRequired ? h('div', null, t('recoveryRequired')) : null,
           h('div', null, t('logLocation') + (lastFailure.logPath || status.logPath || '')),
           diagnosticLog ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', onClick: copyLogs }, t('copyLogs')) : null,
           logCopy ? h('div', { role: 'status' }, t(logCopy)) : null,
         ) : null,
+        status?.lastResult?.warning ? h('p', { className: 'pb-error', role: 'status' }, status.lastResult.warning) : null,
         failure !== null ? h('p', { className: 'pb-error' }, `${t('failure')}: ${failure}`) : null,
         installDone
           ? h('p', { className: 'pb-done', role: 'status' }, t(status.lastResult.updated ? 'updateComplete' : 'installDone')) : null,
@@ -752,12 +760,12 @@ window.__ModuleLoader__.load({
         !isDesktop || next || standalone || status === null ? null : h('section', { className: 'pb-shortcut pb-default', 'aria-label': t('startupTitle') },
           h('div', { className: 'pb-bar-text' },
             h('strong', null, t('startupTitle')),
-            h('p', { className: 'pb-sub' }, t(status.defaultProfile === 'tavern' ? 'startupTavern' : 'startupOriginal')),
+            h('p', { className: 'pb-sub' }, t(status.defaultProfileError ? 'startupInvalid' : status.defaultProfile === 'tavern' ? 'startupTavern' : 'startupOriginal')),
             h('p', { className: 'pb-sub' }, t('startupHint'))),
           h('button', { type: 'button', className: 'pb-btn pb-btn-quiet',
-            disabled: busy || pending || updating || !!updateAction || lastFailure?.recoveryRequired || (status.defaultProfile !== 'tavern' && !ready('tavern')),
-            onClick: () => void changeDefault(status.defaultProfile === 'tavern' ? null : 'tavern') },
-            t(status.defaultProfile === 'tavern' ? 'clearDefault' : 'setDefault')),
+            disabled: busy || pending || updating || !!updateAction || lastFailure?.recoveryRequired || (!status.defaultProfileError && status.defaultProfile !== 'tavern' && !ready('tavern')),
+            onClick: () => void changeDefault(status.defaultProfileError || status.defaultProfile === 'tavern' ? null : 'tavern') },
+            t(status.defaultProfileError ? 'resetDefault' : status.defaultProfile === 'tavern' ? 'clearDefault' : 'setDefault')),
         ),
         !isDesktop || next || standalone || !ready('tavern') || status?.installAvailable ? null : h('div', { className: 'pb-shortcut' },
           h('div', { className: 'pb-bar-text' },
