@@ -1,9 +1,12 @@
-// 画风 (the style a generated picture is painted in): one chain, 素材包 → 角色卡 → 配图插件.
+// 画风 (the style a generated picture is painted in). Two chains, one computation (resolveGenStyle):
+// - a card's pictures (its CG, its 自动素材 背景 and 人物): 我的画风 (the player's choice for this card, on this machine) →
+//   角色卡 → the card's packs (bound ones in the card's order, then its 自动素材 pack) → 配图插件;
+// - a pack's pictures made in its window: 素材包 → its card (only for a card's 自动素材 pack) → 配图插件.
 // A pack (manifest.genStyle) and a card (extensions.dsh_tavern.genStyle) store the same
 // shape: a style id (= every use), or {all?, figure?, sheet?, background?, cg?}. A style id names a style preset of the image
-// plugin; 'no-style' paints none; 'follow-plugin' skips the card and takes the plugin's choice. A missing value follows the
-// next link: a pack's goes to its card (only a card's 自动素材 pack has one card) and then to the plugin; a card's goes to the
-// plugin. The plugin's own choice ends the chain (a template that adds no style = no style).
+// plugin; 'no-style' paints none; 'follow-plugin' skips the rest and takes the plugin's choice. A missing value follows the
+// next link; the plugin's own choice ends the chain (a template that adds no style = no style). A card's value, 全部 included,
+// comes before its packs: they only fill in the kinds of picture the card does not name.
 // A card and a pack may carry style definitions of their own (`styles`, the image plugin's preset format), so a style travels
 // with the card; the host registers them read-only into the plugin (随卡 / 随包) before it names one.
 import { check, assertJson } from './common.js'
@@ -67,24 +70,53 @@ export function validateCarriedStyles(value, path = '$.styles') {
   })
 }
 
+// 我的画风 is chosen per kind of picture: CG, 背景, and 新人物立绘 (a figure's 立绘 and 头像, and the 设定图 they are drawn from);
+// a kind without a choice uses 卡片内置.
+export const PLAYER_STYLE_USES = Object.freeze(['cg', 'background', 'figure'])
+export const playerStyleUse = use => use === 'sheet' ? 'figure' : use
+
+/** A stored 我的画风: {cg?, background?, figure?}, each a style id; at least one. */
+export function validatePlayerStyle(value, path = '$') {
+  check(value && typeof value === 'object' && !Array.isArray(value), path, 'Expected {cg, background, figure}')
+  const keys = Object.keys(value)
+  check(keys.length > 0, path, 'No choice is written as no value')
+  for (const key of keys) {
+    check(PLAYER_STYLE_USES.includes(key), path + '.' + key, 'Unknown kind; expected cg, background or figure', 'UNKNOWN_FIELD')
+    check(validGenStyle(value[key]), path + '.' + key, 'Unknown style id')
+  }
+}
+
+const layerOf = (own, use) => own[use] !== undefined ? use : own.all !== undefined ? 'all' : null
+// One pack's value for a use: {id, layer} (the pack's background style for a background it does not name), else null.
+function packValue(pack, use) {
+  const own = readGenStyle(pack.genStyle)
+  if (use === 'background' && own.background === undefined && pack.backgroundStyle) return {id:PACK_BACKGROUND_STYLE, layer:'background'}
+  const layer = layerOf(own, use)
+  return layer ? {id:own[layer], layer} : null
+}
+
 /**
- * The one computation of a picture's 画风. use: figure | sheet | background | cg. pack: {genStyle, backgroundStyle, automatic}
- * (null without a pack); card: the card's genStyle value (read only for a card's 自动素材 pack, or with no pack: the card's
- * own pictures, its CG); plugin: the image plugin's current style id, null when it adds none. request: this one request's
- * choice. → {id, from: request | pack | card | plugin, layer: all | use | null}.
+ * The one computation of a picture's 画风. use: figure | sheet | background | cg. plugin: the image plugin's current style
+ * id, null when it adds none. request: this one request's choice.
+ * A pack's pictures: pack {genStyle, backgroundStyle, automatic}; card: its card's genStyle (read for a 自动素材 pack only).
+ * A card's pictures (no `pack`): player {cg?, background?, figure?} (我的画风, null when none), card: the card's genStyle, packs: the
+ * card's packs in order, its 自动素材 pack last ({id, genStyle, backgroundStyle, automatic}).
+ * → {id, from: request | player | card | pack | plugin, layer: all | use | null, packId? (from a pack in `packs`)}.
  */
-export function resolveGenStyle({use, request, pack = null, card, plugin = null}) {
+export function resolveGenStyle({use, request, pack = null, card, packs = [], player = null, plugin = null}) {
   check(GEN_STYLE_USES.includes(use), '$.use', 'Unknown use')
   const fromPlugin = {id:plugin || NO_STYLE, from:'plugin', layer:null}
   if (request !== undefined) return {id:genStyleId(request), from:'request', layer:null}
   if (pack) {
-    const own = readGenStyle(pack.genStyle)
-    if (use === 'background' && own.background === undefined && pack.backgroundStyle) return {id:PACK_BACKGROUND_STYLE, from:'pack', layer:'background'}
-    const layer = own[use] !== undefined ? use : own.all !== undefined ? 'all' : null
-    if (layer) return own[layer] === FOLLOW_PLUGIN ? fromPlugin : {id:own[layer], from:'pack', layer}
+    const own = packValue(pack, use)
+    if (own) return own.id === FOLLOW_PLUGIN ? fromPlugin : {...own, from:'pack'}
     if (!pack.automatic) return fromPlugin
+  } else if (player?.[playerStyleUse(use)]) return {id:player[playerStyleUse(use)], from:'player', layer:null}
+  const own = readGenStyle(card), layer = layerOf(own, use)
+  if (layer) return own[layer] === FOLLOW_PLUGIN ? fromPlugin : {id:own[layer], from:'card', layer}
+  if (!pack) for (const row of packs) {
+    const value = packValue(row, use)
+    if (value) return value.id === FOLLOW_PLUGIN ? fromPlugin : {...value, from:'pack', packId:row.id}
   }
-  const own = readGenStyle(card)
-  const layer = own[use] !== undefined ? use : own.all !== undefined ? 'all' : null
-  return layer && own[layer] !== FOLLOW_PLUGIN ? {id:own[layer], from:'card', layer} : fromPlugin
+  return fromPlugin
 }
