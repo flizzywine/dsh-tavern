@@ -23,7 +23,7 @@
 .dti-worldbook-file input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: inherit; }
 .dti-worldbook :is(button, a, summary):focus-visible, .dti-worldbook-file:focus-within { outline: 2px solid var(--dti-accent); outline-offset: -2px; }
 .dti-card-worldbook { margin: 0; padding: 0; border: 0; }
-.dti-card-worldbook-field { display: grid; min-width: 0; gap: 4px; font-size: 13px; }
+.dti-card-worldbook-field { display: grid; min-width: 0; gap: 4px; }
 .dti-card-worldbook-field > :is(select, input, textarea) { width: 100%; }
 .dti-card-worldbook-field > input[type=text] { min-height: 36px; }
 .dti-card-worldbook-preview, .dti-card-worldbook-hint { color: var(--dti-muted); overflow-wrap: anywhere; }
@@ -44,7 +44,7 @@
 .dti-worldbook-disclosure::-webkit-details-marker { display: none; }
 .dti-worldbook-disclosure strong { min-width: 0; overflow-wrap: anywhere; color: var(--dti-ink); font-weight: 550; }
 .dti-worldbook-disclosure .dti-chevron { flex: 0 0 15px; margin-inline-start: auto; }
-.dti-worldbook-status { margin: 0; color: var(--dti-muted); font-size: 12px; padding: 0 var(--dti-worldbook-inset) 10px; overflow-wrap: anywhere; }
+.dti-worldbook-status { margin: 0; color: var(--dti-muted); padding: 0 var(--dti-worldbook-inset) 10px; overflow-wrap: anywhere; }
 .dti-worldbook-status:empty { display: none; }
 .dti-worldbook-status[data-quiet] { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 .dti-worldbook-disclosure:hover, .dti-worldbook-entry[open] > summary { background: var(--dti-subtle); }
@@ -54,7 +54,7 @@
 .dti-worldbook-upgrade { margin-top: 8px; }
 .dti-worldbook-upgrade p { margin: 2px 0 6px; color: var(--dti-muted); }
 .dti-worldbook-upgrade pre { padding: 8px; background: var(--dti-subtle); }
-.dti-worldbook-sensitive { flex: none; padding: 2px 7px; border-radius: 6px; background: #fef2f2; color: #dc2626; font-size: 11px; font-weight: 600; }
+.dti-worldbook-sensitive { flex: none; padding: 2px 7px; border-radius: 6px; background: #fef2f2; color: #dc2626; font-weight: 600; }
 @media (prefers-color-scheme: dark) {
   .dti-worldbook-sensitive { background: color-mix(in srgb, var(--dti-danger) 13%, var(--dti-surface)); color: var(--dti-danger); }
 }
@@ -143,7 +143,7 @@
             h('div', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.6d1d44b2") ?? "当前内容")), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.current?.content ?? (globalThis.__dshTavernT?.("imageLegacyWorldbook.af03886b") ?? "（当前不存在）")),
             h('div', null, (globalThis.__dshTavernT?.("imageLegacyWorldbook.b5b908a5") ?? "新版内容")), h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '180px', overflowY: 'auto' } }, entry.proposed?.content ?? (globalThis.__dshTavernT?.("imageLegacyWorldbook.af789b3d") ?? "（没有新版内容）")))),
           h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: busy || !selected.length, onClick: () => load(true) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageLegacyWorldbook.941eb0ae", { p0: selected.length }) : ('确认更新所选 ' + selected.length + ' 条')))) : null,
-        note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '8px' } }, note) : null)
+        note ? h('div', { role: 'status', style: { marginTop: '8px' } }, note) : null)
     }
 
     function useWorldbookLibrary(purpose, active) {

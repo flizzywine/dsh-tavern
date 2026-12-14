@@ -39,7 +39,7 @@
 .dti-gallery .dti-gallery-views > button:is(:hover, [aria-pressed=true]) { color: var(--dsw-alias-label-primary, CanvasText); }
 .dti-gallery .dti-gallery-danger:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 .dti-gallery .dti-library-filters { margin-block: 12px 0; }
-.dti-gallery-summary { color: var(--dti-muted); margin: 12px 0 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dti-gallery-summary { color: var(--dti-muted); margin: 12px 0 10px; font-variant-numeric: tabular-nums; }
 .dti-gallery-summary:empty { display: none; }
 .dti-gallery-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 5px; margin-top: 8px; }
 .dti-gallery-batch > output { margin-inline-start: 6px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
@@ -57,8 +57,8 @@
 .dti-gallery-check { position: absolute; display: grid; place-items: center; inset: 8px auto auto 8px; width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--dsw-alias-label-secondary); background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); }
 .dti-gallery-tile-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 6px; min-height: 36px; padding: 0 5px; color: var(--dti-ink, CanvasText); }
 .dti-gallery-title { flex: 1 1 42px; min-width: 0; }
-.dti-gallery-caption { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.dti-gallery-caption-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 10px; }
+.dti-gallery-caption { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dti-gallery-caption-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); }
 .dti-gallery-card-actions { display: flex; align-items: center; min-width: 0; max-width: 100%; }
 .dti-gallery .dti-gallery-card-actions .dti-gallery-action { display: grid; place-items: center; flex: 0 1 34px; width: 34px; min-width: 0; min-height: 44px; padding-inline: 0; font-size: 18px; line-height: 1; }
 .dti-gallery-card-actions .dti-gallery-action[aria-pressed=true] { color: var(--dsw-alias-brand-primary); }
@@ -719,12 +719,12 @@
               galleryButton((globalThis.__dshTavernT?.("imageCardGallery.ead2e1b4") ?? "复制完整内容"), { style: { marginTop: 4 }, onClick: copyPrompt }))
               : !prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.field === 'negative' ? (globalThis.__dshTavernT?.("imageCardGallery.f6633748") ?? "这张图没有记录负面提示词") : (globalThis.__dshTavernT?.("imageCardGallery.211939c4") ?? "这张图没有记录正面提示词")) : null,
           prompt.note ? h('p', { role: 'status', className: 'dti-gallery-status' }, prompt.note) : null) : null,
-        exporting ? h('div', { style: { fontSize: 12 } },
+        exporting ? h('div', null,
           h('p', { role: 'status', style: { margin: 0 } }, exporting.note),
           exporting.failed?.length ? h(React.Fragment, null,
             h('ul', { style: { margin: '4px 0 0 18px', padding: 0 } }, exporting.failed.map(item => h('li', { key: item.entry.key }, (item.entry.label || item.entry.id) + '：' + item.reason))),
             h('button', { type: 'button', style: { ...buttonStyle, marginTop: 4 }, disabled: Boolean(exporting.busy) || deleting, onClick: () => void exportEntries(exporting.failed.map(item => item.entry)) }, (globalThis.__dshTavernT?.("imageCardGallery.5fefadf5") ?? "重试失败项"))) : null) : null,
-        deleteNote ? h('p', { role: 'status', style: { fontSize: 12, margin: 0 } }, deleteNote) : null,
+        deleteNote ? h('p', { role: 'status', style: { margin: 0 } }, deleteNote) : null,
         flat.length ? h(ProgressiveMasonry, { key: JSON.stringify([view, selectedCard, selectedConversation]), items: flat,
           render: entries => h(MasonryGrid, { pressure: true }, entries.map(tile)) })
           : note ? null : h('p', { className: 'dti-gallery-status' },

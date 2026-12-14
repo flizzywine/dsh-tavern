@@ -123,12 +123,11 @@
             galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.5ee0d4ad", { p0: item.name || (at + 1) }) : ('移除示例图 ' + (item.name || (at + 1)))), { danger: true, disabled: busy,
               onClick: () => remove(item.id) }, GALLERY_ICONS.delete)))) : null,
         h('button', { type: 'button', className: 'dti-secondary', disabled: busy || list.length >= PRESET_SAMPLE_LIMIT,
+          title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.a6dbafca", { p0: PRESET_SAMPLE_LIMIT }) : ('示例图只在本机保存，用来辨认这套画风；图片文件不随配置导出或迁移，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张。')),
           onClick: () => filesInput.current.click() }, busy ? (globalThis.__dshTavernT?.("common.670f6d26") ?? "上传中…") : (globalThis.__dshTavernT?.("imagePromptStyle.8c42b38b") ?? "上传示例图（可多选）")),
         h('input', { ref: filesInput, hidden: true, type: 'file', accept: PRESET_SAMPLE_TYPES.join(','), multiple: true,
           'aria-label': (label || (globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")) + (globalThis.__dshTavernT?.("imagePromptStyle.51f5d40c") ?? "上传示例图"), onChange: upload, disabled: busy }),
-        h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)', marginTop: '5px' } },
-          (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.a6dbafca", { p0: PRESET_SAMPLE_LIMIT }) : ('示例图只在本机保存，用来辨认这套画风；图片文件不随配置导出或迁移，每套最多 ' + PRESET_SAMPLE_LIMIT + ' 张。'))),
-        note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null,
+        note ? h('div', { role: 'status', style: { marginTop: '4px', overflowWrap: 'anywhere' } }, note) : null,
       )
     }
 
@@ -249,7 +248,7 @@
         }
         const ta = (hgt) => Object.assign({}, S.input, {
           width: '100%', minHeight: hgt, fontFamily: 'ui-monospace, Consolas, monospace',
-          lineHeight: '1.6', resize: 'vertical', boxSizing: 'border-box', fontSize: '12px',
+          lineHeight: '1.6', resize: 'vertical', boxSizing: 'border-box',
         })
         const optStyle = {}
         // 每套画风预设自己的生成参数（空 = 跟渠道设置）
@@ -265,10 +264,10 @@
         })
         const PARAM_ROW = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 150px),1fr))', gap: '10px 12px' }
         const paramGroupTitle = (text, first) => h('div', {
-          style: { fontSize: '11px', letterSpacing: '.02em', color: 'var(--dsw-alias-label-tertiary)', margin: first ? '0 0 6px' : '12px 0 6px', paddingTop: first ? '0' : '10px', borderTop: first ? 'none' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent)' },
+          style: { letterSpacing: '.02em', color: 'var(--dsw-alias-label-tertiary)', margin: first ? '0 0 6px' : '12px 0 6px', paddingTop: first ? '0' : '10px', borderTop: first ? 'none' : '1px solid color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent)' },
         }, text)
         const paramField = (caption, control) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: '5px', minWidth: '0' } },
-          h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-tertiary)' } }, caption), control)
+          h('div', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, caption), control)
         const paramSelect = (i, p, key, caption, items) => paramField(caption,
           h('select', { value: paramValue(p, key), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.b7d1bd30", { p0: caption }) : (caption + '：留空表示沿用渠道设置')), style: Object.assign({}, S.input, { width: '100%', boxSizing: 'border-box' }), onChange: e => setParam(i, key, e.target.value === '' ? undefined : e.target.value) },
             h('option', { value: '', style: optStyle }, (globalThis.__dshTavernT?.("imagePromptStyle.4e573da2") ?? "跟随渠道")),
@@ -411,11 +410,11 @@
       if (inline && !styleId) return h(DefaultStyleFields, { config, save })
       const style = (config.stylePresets || []).find(item => item.id === styleId)
       const patch = change => save(({ stylePresets = [] }) => ({ stylePresets: stylePresets.map(item => item.id === styleId ? { ...item, ...change } : item) }))
-      return h('div', { style: PROMPT_FIELDS, 'aria-label': (globalThis.__dshTavernT?.("imagePromptStyle.54d13ea0") ?? "引用画风编辑") },
+      return h('div', { style: PROMPT_FIELDS,
+          title: style ? (globalThis.__dshTavernT?.("imagePromptStyle.9c33006d") ?? "修改会保存到资料库，并用于其他引用这套画风的模板。") : undefined, 'aria-label': (globalThis.__dshTavernT?.("imagePromptStyle.54d13ea0") ?? "引用画风编辑") },
         style ? h(React.Fragment, null,
           inline ? null : h('strong', null, style.name),
           promptField((globalThis.__dshTavernT?.("imagePromptStyle.d69a39de") ?? "画风正面词"), h(PresetTextField, { multiline: true, value: style.artist || '', style: promptArea(72), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.a47162fa") ?? "引用画风正面词"), onCommit: artist => patch({ artist }) })),
-          promptField((globalThis.__dshTavernT?.("imagePromptStyle.c8213e90") ?? "画风排除词"), h(PresetTextField, { multiline: true, value: style.negative || '', style: promptArea(54), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.bd41703f") ?? "引用画风排除词"), onCommit: negative => patch({ negative }) })),
-          h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStyle.9c33006d") ?? "修改会保存到资料库，并用于其他引用这套画风的模板。")))
+          promptField((globalThis.__dshTavernT?.("imagePromptStyle.c8213e90") ?? "画风排除词"), h(PresetTextField, { multiline: true, value: style.negative || '', style: promptArea(54), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.bd41703f") ?? "引用画风排除词"), onCommit: negative => patch({ negative }) })))
           : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStyle.3935c4f1") ?? "先在画风来源中选择资料库里的画风。")))
     }

@@ -75,8 +75,10 @@ test('reference upload posts image bytes once, binds metadata to draft, and keep
   assert.equal(ui.value.consistencyText, 'keep eyes')
   assert.deepEqual(ui.value.traits, { face: 'existing face' })
   assert.equal(one(ui.tree, node => node.type === 'img').props.src, '/plugins/dsh-tavern-image/reference-image?id=' + 'a'.repeat(64))
-  assert.match(text(ui.tree), /参考图仅本机保存，不随导出迁移/)
-  assert.match(text(ui.tree), /请保存/)
+  const picker = one(ui.tree, node => node.props.type === 'file')
+  assert.match(picker.props['aria-description'], /参考图仅本机保存，不随导出迁移/)
+  assert.match(picker.props['aria-description'], /请保存/)
+  assert.match(text(ui.tree), /reference\.png/)
 })
 
 for (const [description, input, expected] of [
