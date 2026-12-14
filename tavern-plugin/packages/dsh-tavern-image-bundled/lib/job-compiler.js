@@ -7,7 +7,8 @@ import { normalizeCharacterLoras, applyDynamicLoras } from './comfy-dynamic.js'
 import { resolvePromptMode, effectivePromptPreset, promptBackendContext, promptConfigForTarget } from './prompt-presets.js'
 import { comfyPromptMarkers, applyComfyPromptMarkers } from './comfy-inputs.js'
 import { applyWeights, prepareImagePrompt, stripNegativeBlocks } from './prompt-assembly.js'
-import { compileCharacterList, containsNameToken, injectDefinitions } from './character-prompt.js'
+import { splitTags } from './prompt-text.js'
+import { compileCharacterList, resolveNameTokenMatches, injectDefinitions } from './character-prompt.js'
 
 // =====================================================================
 // 编译工作流
@@ -173,8 +174,12 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   }
   const loraApplied = [...loraBindings.values()].map(binding => applyWorkflowLora(prompt, binding)).filter(Boolean)
   const selectedIds = new Set([...(params.libraryCharacterIds || []), ...[...(params.subjects || []), ...(params.promptSubjects || [])].map(item => item?.characterId).filter(Boolean)])
-  const characterLoras = (definitions?.characters || []).filter(person => person.enabled !== false &&
-    (selectedIds.has(person.id) || hits.includes(person.name) || person.name && containsNameToken(params.rawTag || params.tag || '', person.name)))
+  const enabledCharacters = (definitions?.characters || []).filter(person => person && person.enabled !== false)
+  const rawMatchedNames = new Set(resolveNameTokenMatches(params.rawTag || params.tag || '', enabledCharacters.flatMap(person => [person.name, person.promptLabel, ...splitTags(person.match)])).map(match => match.lower))
+  const characterLoras = enabledCharacters.filter(person => (
+    selectedIds.has(person.id) || hits.includes(person.name) ||
+    Boolean(person.name && rawMatchedNames.has(String(person.name).trim().toLowerCase()))
+  ))
     .flatMap(person => normalizeCharacterLoras(person.comfyLoras).filter(item => item.workflowId === workflow.id))
   loraApplied.push(...applyDynamicLoras(prompt, [...templateLoras, ...characterLoras]))
 
