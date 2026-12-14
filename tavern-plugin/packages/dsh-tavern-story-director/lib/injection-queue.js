@@ -27,6 +27,9 @@ export function normalizeQueue(raw) {
   return null
 }
 
+const latestCountsAsSavedAfter = (latest, afterTurn) =>
+  Boolean(latest?.turn > afterTurn && latest.textVersion && !latest.greeting)
+
 // Count saved replies rather than native turn numbers, which skip failed attempts.
 // The latest reply counts as soon as it has a saved version, even during settlement.
 async function savedTurnsAfter(tavern, gameId, afterTurn, latest, through = latest.turn, limit = Infinity) {
@@ -42,7 +45,7 @@ async function savedTurnsAfter(tavern, gameId, afterTurn, latest, through = late
       }
     }
   }
-  if (latest.turn === end && latest.turn > afterTurn && latest.textVersion && !latest.greeting) {
+  if (latest.turn === end && latestCountsAsSavedAfter(latest, afterTurn)) {
     saved.add(latest.turn)
   }
   return [...saved].sort((a, b) => a - b).slice(0, limit)
@@ -65,14 +68,20 @@ export async function inspectQueue(tavern, gameId, rawQueue, latest) {
 export async function guideForTurn(tavern, gameId, rawQueue, latest, storyTurn) {
   const queue = normalizeQueue(rawQueue)
   if (!queue) return ''
+  const effectiveAfterTurn = Math.min(queue.afterTurn, latest.turn)
   if (!Number.isSafeInteger(storyTurn)) {
+    if (!queue.pending.length) return ''
+    if (queue.pending.length === 1 && latestCountsAsSavedAfter(latest, effectiveAfterTurn)) return ''
     const { pending } = await inspectQueue(tavern, gameId, queue, latest)
     return pending[0] ?? ''
   }
   const recorded = queue.used.findLast(entry => entry.turn === storyTurn && entry.turn <= latest.turn)
   if (recorded) return recorded.text
-  const effectiveAfterTurn = Math.min(queue.afterTurn, latest.turn)
+  if (!queue.pending.length) return ''
   if (storyTurn <= effectiveAfterTurn) return ''
+  if (queue.pending.length === 1 && storyTurn - 1 >= latest.turn && latestCountsAsSavedAfter(latest, effectiveAfterTurn)) {
+    return ''
+  }
   const prior = await savedTurnsAfter(tavern, gameId, effectiveAfterTurn, latest, storyTurn - 1, queue.pending.length + 1)
   return queue.pending[prior.length] ?? ''
 }
