@@ -93,7 +93,10 @@ jobs:
         run: node --test --test-concurrency=2 --test-timeout=30000 tests/bundled-image-*.test.mjs tests/bundled-scene-image-plugin.test.mjs
       - name: Install Chromium
         if: matrix.os == 'ubuntu-22.04'
-        run: pnpm exec playwright install --with-deps chromium
+        shell: bash
+        run: |
+          (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps chromium
       - name: Run reference settings browser check
         if: matrix.os == 'ubuntu-22.04'
         run: node tests/browser/bundled-image-reference-settings-browser-smoke.mjs

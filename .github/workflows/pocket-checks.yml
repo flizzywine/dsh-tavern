@@ -52,6 +52,10 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Remove Microsoft apt source
+        if: runner.os == 'Linux'
+        shell: bash
+        run: (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
       - run: pnpm exec playwright install --with-deps chromium --only-shell
       - name: Check Pocket, browser interactions and Profile upgrades
         run: node --test --test-timeout=30000 tests/pocket-proxy.test.mjs tests/pocket-client-browser.test.mjs tests/pocket-profile.test.mjs tests/profile-configuration.test.mjs

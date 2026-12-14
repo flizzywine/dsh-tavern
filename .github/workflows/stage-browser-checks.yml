@@ -43,6 +43,10 @@ jobs:
           node-version: 24.12.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium --only-shell
+      - name: Install Chromium
+        shell: bash
+        run: |
+          (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps chromium --only-shell
       - name: Create a Pixi stage and render figures in headless Chromium
         run: node --test tests/fork-stage-figure-video-scene-browser.test.mjs
