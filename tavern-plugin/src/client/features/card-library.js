@@ -956,7 +956,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					return h("li", { key: pack.id, className: "dsh-card-fold-row" + (pack.missing ? " is-missing" : "") },
 						h("button", { type: "button", className: "dsh-card-fold-head", disabled: pack.missing, title: pack.missing ? (globalThis.__dshTavernT?.("cardLibrary.d1ce3d00") ?? "本机没有这个素材包") : (globalThis.__dshTavernT?.("cardLibrary.de5952e6") ?? "在舞台素材里打开"), onClick: function () { openCardStagePack(pack.id, props.sessionId); } },
 							h(ui.Glyph, { name: "stage" }), h("span", { className: "dsh-card-book-name" }, pack.name), h("span", { className: "dsh-card-fold-preview" }, pack.note)));
-				})) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
+				})) : null) : null;
 			return h("div", { className: "fork-tab-scroll dsh-card-detail-scroll" },
 				h("section", { className: "ap-ui dsh-card-detail", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
 					head,
@@ -968,7 +968,6 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), meta: boundWorldBooks.length, foldKey: "card-detail:worldbooks", help: (globalThis.__dshTavernT?.("cardLibrary.2430ba15") ?? "绑定多本时，书里设定互相矛盾，AI 可能会混淆。") }, worldBookPanel),
 					storyGraphSection,
 					packSection,
-					styleSection,
 					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), meta: 1 + altItems.length, foldKey: "card-detail:greetings" },
 						h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), columns: 1, className: "dsh-card-fields" }, greetings)),
 					h(TavernCardPluginsSection, { path: cardPath }),
