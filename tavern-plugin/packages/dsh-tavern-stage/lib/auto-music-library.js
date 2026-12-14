@@ -44,10 +44,20 @@ export function createAutomaticMusic({library, generation, store, warn, clock = 
     const prompt = automaticMusicPrompt(input), key = digest(JSON.stringify([input.cardPath, prompt]))
     const active = inFlight.get(input.cardPath)
     if (active) return active.key === key ? active.pending : {...selection, generate:false, busy:true}
-    const pending = prepare(input, prompt, key, selection)
+    // The card is free again by the time a caller sees the request settle: a caller that awaits the completion (or a result
+    // without one) can ask for the next track at once.
+    const release = () => inFlight.delete(input.cardPath)
+    const pending = prepare(input, prompt, key, selection).then(result => {
+      if (!result.completion) {
+        release()
+        return result
+      }
+      return {...result, completion:result.completion.finally(release)}
+    }, error => {
+      release()
+      throw error
+    })
     inFlight.set(input.cardPath, {key, pending})
-    const finished = () => inFlight.delete(input.cardPath)
-    void pending.then(result => result.completion).then(finished, finished)
     return pending
   }
 }

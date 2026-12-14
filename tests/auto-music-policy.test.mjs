@@ -111,10 +111,61 @@ test('parallel requests share one generation and a deleted track is not regenera
   const [first, second] = await Promise.all([queue(input), queue(input)])
   assert.equal(first.completion, second.completion)
   assert.ok(await first.completion)
-  await Promise.resolve()
   manifest.assets = []
   assert.equal((await queue(input)).duplicate, true)
   assert.equal(calls, 1)
+})
+
+// Issue #1951: a different track asked for right after the last request settles is not refused as busy.
+test('a card takes its next track as soon as the previous request settles, however it ended', async () => {
+  let manifest = {assets:[], blobs:{}}, now = 0, storeDown = false
+  const values = new Map(), prompts = [], warnings = []
+  const service = {cardAutomaticPack:async () => ({packId:'auto'}), getPackSnapshot:async () => ({manifest, revision:'rev'}),
+    async patchPack({patch}) { manifest = patch }}
+  const store = {readJson:async path => values.get(path), async updateJson(path, edit) {
+    if (storeDown) throw new Error('store down')
+    values.set(path, edit(values.get(path)))
+  }}
+  const held = Promise.withResolvers()
+  let answer
+  const queue = createAutomaticMusic({library:() => service, store, warn:message => warnings.push(message), clock:() => now,
+    generation:() => ({async generate({prompt, signal}) { prompts.push(prompt); return answer(signal) }})})
+  const input = (mood, signal) => ({cardPath:'card', suitable:[], reason:'missing', mood, style:'jazz', tone:'investigation',
+    name:mood, keywords:[mood], directorNote:mood, signal})
+  const audio = {bytes:Buffer.from([1]), mimeType:'audio/mpeg'}
+
+  // While one track is generating, a different one is busy and the same one shares it.
+  answer = () => held.promise
+  const first = await queue(input('tense'))
+  assert.equal((await queue(input('calm'))).busy, true)
+  assert.equal((await queue(input('tense'))).completion, first.completion)
+  held.resolve(audio)
+  assert.equal((await first.completion).packId, 'auto')
+  // Installed already: reused without a completion.
+  assert.deepEqual(await queue(input('tense')), {reuse:{packId:'auto', kind:'music', assetId:manifest.assets[0].id}})
+  // The service returns nothing.
+  answer = () => null
+  assert.equal(await (await queue(input('calm'))).completion, null)
+  // The per-card budget is spent: refused without a completion.
+  assert.equal((await queue(input('eerie'))).limited, true)
+  now += musicSpendWindow.ms
+  // The service fails.
+  answer = () => { throw new Error('service failed') }
+  assert.equal(await (await queue(input('eerie'))).completion, null)
+  assert.deepEqual(warnings, ['service failed'])
+  // The request is cancelled while generating.
+  const cancel = new AbortController()
+  answer = () => { cancel.abort(); return audio }
+  assert.equal(await (await queue(input('bright', cancel.signal))).completion, null)
+  now += musicSpendWindow.ms
+  // Recording the attempt fails.
+  storeDown = true
+  await assert.rejects(queue(input('somber')), /store down/)
+  storeDown = false
+  answer = () => audio
+  assert.equal((await (await queue(input('somber'))).completion).packId, 'auto')
+  assert.equal(prompts.length, 5)
+  assert.equal(manifest.assets.length, 2)
 })
 
 test('missing music retains the current track while requesting generation', () => {
@@ -202,6 +253,7 @@ test('saved dialogue replay covers reuse, missing music and budget exhaustion', 
   const exhausted = await queue(input(scenes[2], []))
   assert.equal(exhausted.fallback, current)
   assert.equal(await exhausted.completion, null)
+  assert.equal(requests, 2)
   assert.equal(pack.manifest.assets.length, 1)
 })
 
