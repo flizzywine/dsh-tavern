@@ -335,7 +335,10 @@ export function registerTurnLifecycleHooks({
         sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter,
         fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat)
       }))
-      return appendWithdrawnCommittedSections(pureAssembled, agent.session)
+      const appendText = typeof systemAppend === 'function' ? systemAppend(agent.session.id) : (typeof runtimePrompt === 'function' ? runtimePrompt('system-append') : '')
+      return appendWithdrawnCommittedSections(
+        markTavernSectionsLiteral(prependSystemInstruction(pureAssembled, chat ? appendText : '')),
+        agent.session)
     }
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
     const nativeWorldbook = needWorldbook && chat.requestMode !== 'sillytavern'

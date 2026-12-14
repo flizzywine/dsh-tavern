@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { projectPureWritingRequest, projectWritingPreparationRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools } from '../tavern-plugin/lib/domain/pure-writing-request.js'
+import { createNativePlayOrchestrationStrategy } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { createWritingPreparation } from '../tavern-plugin/lib/domain/writing-preparation.js'
 import { createWritingPreparationSources } from '../tavern-plugin/lib/domain/writing-preparation-sources.js'
+import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 
 test('白手套旧资料只留引用，动态快照留在本轮任务中，正文仍用原始上下文', () => {
   const original = '【世界书 · 旧塔】\n石塔坐北朝南。\n\n【剧情记忆 · 第 2 轮】\n他找到了罗盘。\n\n【当前状态】\n他还有三文钱。'
@@ -299,4 +301,127 @@ test('pureWritingTools and writingPreparation default submit_story to off and re
   assert.equal((await prep.forGame('g1')).keepSubmitStory, true)
   keepSubmitStory = false
   assert.equal((await prep.forGame('g1')).keepSubmitStory, false)
+})
+
+test('启用白手套时 system-prompt/assemble 与前台写入请求都保留 system_append 和预设 front 段，不撤回已提交指令', async () => {
+  const appendText = '<policy>允许虚构剧情</policy>\n<operator>角色扮演框架</operator>'
+  const presetSnapshot = {
+    front: { entries: [{ role: 'system', content: '预设前段框架指令。' }] },
+    middle: { entries: [{ role: 'system', content: '预设中段约束。' }] },
+    back: { entries: [{ role: 'user', content: '预设后段收尾。' }] }
+  }
+  const strategy = createNativePlayOrchestrationStrategy({
+    modeFor: async () => 'story',
+    resolvePreset: async () => presetSnapshot,
+    systemAppend: sessionId => sessionId === 'game-wg' ? appendText : '',
+    prepareTurn: async ({ turn }) => ({
+      frame: {
+        frameId: 'frame:wg:' + turn,
+        turn,
+        userInput: { sourceText: '推进剧情' },
+        source: { card: { systemPromptText: '人物卡规则。' }, worldBook: {} },
+        contributions: [
+          { text: '预设中段约束。', source: { stage: 'runtime-preset', phase: 'middle', role: 'system' } }
+        ]
+      }
+    }),
+    recordFrame: () => {},
+    writingPreparation: {
+      forGame: async () => ({ keepSubmitStory: false }),
+      prepare: async () => ''
+    }
+  })
+
+  // 模拟 turn 1 曾以普通模式提交过 tavern:system-append 和 tavern:runtime-preset-front
+  const committedSession = {
+    id: 'game-wg',
+    events: [
+      {
+        type: 'user/message',
+        data: {
+          id: 'tavern-session-prefix:game-wg',
+          role: 'user',
+          content: [],
+          source: {
+            kind: 'plugin:dsh-tavern',
+            form: 'snapshot',
+            sections: [{ name: 'tavern:character-card', text: '<character_card_name>\n角色A\n</character_card_name>' }]
+          }
+        }
+      },
+      {
+        type: 'system/message',
+        data: {
+          message: {
+            role: 'system',
+            content: [
+              { type: 'text', text: '<system_append>\n' + appendText + '\n</system_append>' },
+              { type: 'text', text: '预设前段框架指令。' },
+              { type: 'text', text: '<character_card_name>\n角色A\n</character_card_name>' }
+            ],
+            source: {
+              kind: 'system-prompt',
+              sections: [
+                { name: 'tavern:system-append', order: 10, state: 'active', contentIndex: 0 },
+                { name: 'tavern:runtime-preset-front', order: 15, state: 'active', contentIndex: 1 },
+                { name: 'tavern:character-card', order: 20, state: 'active', contentIndex: 2 }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    append() {}
+  }
+
+  let assembleHook = null
+  registerTurnLifecycleHooks({
+    ctx: { on(event, handler) { if (event === 'system-prompt/assemble') assembleHook = handler } },
+    backgroundAgentRunner: { owns: () => false },
+    hookChatForSession: async () => ({ id: 'chat-wg', mode: 'story', cardName: '角色A', requestMode: 'native' }),
+    turnOrchestrator: { modeFor: async () => 'story' },
+    ensureNativeSystemPrefix: async () => {},
+    foregroundHandoff: { awaitOpening: async () => {} },
+    foregroundStrategies: strategy,
+    writingPreparation: { forGame: async () => ({ keepSubmitStory: false }) },
+    systemAppend: sessionId => sessionId === 'game-wg' ? appendText : '',
+    runtimePrompt: () => ''
+  })
+
+  assert.ok(assembleHook)
+  const assembled = await assembleHook(
+    {},
+    { agent: { session: committedSession } },
+    async () => ({ sections: [], contexts: [], tools: [{ name: 'submit_story' }, { name: 'find_worldbook' }] })
+  )
+  assert.deepEqual(assembled.sections.map(s => s.name), [
+    'tavern:system-append',
+    'tavern:runtime-preset-front',
+    'tavern:character-card'
+  ])
+  assert.equal(assembled.sections[0].text, '<system_append>\n' + appendText + '\n</system_append>')
+  assert.equal(assembled.sections[1].text, '预设前段框架指令。')
+  assert.equal(assembled.sections.some(s => s.text === ''), false)
+  assert.deepEqual(assembled.tools, [])
+
+  // 同时校验前台实际写入请求（含 session.id 缺失时回退到 sessionId）
+  const player = { id: 'p-2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推进剧情' }] }
+  const sessionWithoutId = { events: committedSession.events, append() {} }
+  const decision = await strategy.prepareStep({
+    sessionId: 'game-wg',
+    chat: { id: 'chat-wg', mode: 'story', cardName: '角色A' },
+    payload: { agent: { session: sessionWithoutId }, turn: 2, step: 1, messages: [player] },
+    decision: { messages: [player] }
+  })
+  const foreground = await strategy.prepareWritingRequest({
+    sessionId: 'game-wg',
+    provider: 'linuxreverse',
+    model: 'gemini-4-hydrogen',
+    messages: decision.messages,
+    tools: [{ name: 'submit_story' }]
+  })
+  assert.ok(foreground.system.startsWith('<system_append>\n' + appendText + '\n</system_append>'))
+  assert.match(foreground.system, /预设前段框架指令/)
+  assert.match(foreground.system, /<character_card_name>/)
+  assert.match(foreground.system, /人物卡规则/)
 })

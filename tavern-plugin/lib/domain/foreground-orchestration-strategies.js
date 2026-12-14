@@ -735,7 +735,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const frame = prepared.frame
       agentMessages = replaceTurnInput(agentMessages, frameUserInput(frame).projectedText)
       const baseFixed = pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session, '', authoritativeChat), frame)
-      const appendText = str(options.systemAppend?.(payload.agent?.session?.id)).trim()
+      const appendText = str(options.systemAppend?.(payload.agent?.session?.id || sessionId)).trim()
       const hasAppend = baseFixed.some(section => section.name === 'tavern:system-append')
       const fixed = [
         ...(appendText && !hasAppend ? [{ name: 'tavern:system-append', text: promptSection('system_append', appendText) }] : []),
@@ -1143,9 +1143,12 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (input.pureWriter) {
       const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall(input.chat)) === true : false
       const allowSubmitStory = storyOutputToolCall || input.pureWriter.keepSubmitStory === true
+      const raw = typeof options.resolvePreset === 'function' ? await options.resolvePreset(input.chat) : null
+      const front = presetFrontSections(resolveRuntimePresetMacros(raw, { charName: input.chat?.cardName, macroState: input.chat?.macroState, phases: ['front'] }).snapshot)
+      frontTexts.set(input.sessionId, front.map(section => section.text))
       return markTavernSectionsLiteral({
         ...assembly,
-        sections: pureWritingFixedSections(input.fixedSystemSections || []),
+        sections: [...front, ...pureWritingFixedSections(input.fixedSystemSections || [])],
         contexts: [],
         tools: pureWritingTools(input.toolDefinitions ?? assembly.tools, { allowSubmitStory })
       })
