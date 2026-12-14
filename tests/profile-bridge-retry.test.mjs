@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { syncBuiltinESMExports } from 'node:module'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync, existsSync, readdirSync, rmSync, cpSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -223,6 +224,35 @@ test('spawn failure or a worker exiting before readiness leaves the desktop inta
   assert.equal(existsSync(join(request.stateDir, 'pending')), false)
   assert.equal(readLastResult(request.stateDir).status, 'succeeded')
   assert.equal(realpathSync(request.liveDir), realpathSync(request.targetDir))
+})
+
+test('切入酒馆和切回原版时允许桌面首次显示窗口，并保留当前配置', async t => {
+  const r = fixture(t)
+  const launches = []
+  const mock = t.mock.method(childProcess, 'spawn', (exe, args, options) => {
+    launches.push({ exe, options })
+    const child = new EventEmitter()
+    child.unref = () => {}
+    queueMicrotask(() => child.emit('spawn'))
+    return child
+  })
+  syncBuiltinESMExports()
+  try {
+    for (const mode of ['link', 'unlink']) {
+      assert.equal(await runSwitchJob(job({ ...r, mode, stamp: mode })), 0)
+    }
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(launches.length, 2)
+  for (const { exe, options } of launches) {
+    assert.equal(exe, r.relaunch)
+    assert.notEqual(options.windowsHide, true)
+    assert.equal(options.detached, true)
+    assert.equal(options.env.ELECTRON_RUN_AS_NODE, undefined)
+    assert.equal(options.env.DSH_TAVERN_CONTINUE_PROFILE, '1')
+  }
 })
 
 test('failed Desktop spawn reports the committed switch and the need for manual launch', async t => {

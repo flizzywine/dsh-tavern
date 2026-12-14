@@ -191,8 +191,9 @@ export function relaunchApp(exe, { continueProfile = false, env = process.env } 
   // rather than handing the launch to macOS Launch Services.
   const [command, args] = continueProfile && process.platform === 'darwin' && !exe.endsWith('.app')
     ? [exe, []] : relaunchCommand(exe)
-  // The helper itself runs the app binary as node; the reopened app must not.
-  const child = spawn(command, args, { windowsHide: true, detached: true, stdio: 'ignore', env: relaunchEnvironment(env, continueProfile) })
+  // Only the background worker should be hidden. SW_HIDE suppresses the
+  // desktop's first ShowWindow call on Windows, leaving just the tray icon.
+  const child = spawn(command, args, { windowsHide: false, detached: true, stdio: 'ignore', env: relaunchEnvironment(env, continueProfile) })
   child.unref()
   return child
 }
