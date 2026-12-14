@@ -51,6 +51,7 @@ export const PLAY_SUBCOMMANDS = [
   'status',
   'cancel',
   'run',
+  'replay',
 ]
 
 export function renderPlayHelp() {
@@ -110,6 +111,8 @@ export function parsePlayCliArgs(args = []) {
     out: '',
     html: '',
     noHtml: false,
+    title: '',
+    cleanup: false,
   }
   const valueFlags = new Set([
     '--url', '--token', '--dsh-home',
@@ -123,7 +126,7 @@ export function parsePlayCliArgs(args = []) {
     '--text', '--guidance',
     '--timeout', '--poll-ms',
     '--turn', '--scope', '--agent',
-    '--out', '--html',
+    '--out', '--html', '--title',
   ])
   const positionals = []
   let stopFlags = false
@@ -147,6 +150,7 @@ export function parsePlayCliArgs(args = []) {
       if (arg === '--raw-events') { options.rawEvents = true; continue }
       if (arg === '--check') { options.check = true; continue }
       if (arg === '--no-html') { options.noHtml = true; continue }
+      if (arg === '--cleanup') { options.cleanup = true; continue }
       if (arg === '--polish') { options.polish = true; continue }
       if (arg === '--no-polish') { options.polish = false; continue }
       if (arg === '--reasoning' && (i + 1 >= args.length || args[i + 1].startsWith('--'))) {
@@ -211,6 +215,7 @@ export function parsePlayCliArgs(args = []) {
         case '--agent': options.agent = value; break
         case '--out': options.out = value; break
         case '--html': options.html = value; break
+        case '--title': options.title = value; break
       }
       continue
     }
@@ -665,7 +670,7 @@ export function latestAssistantSignature(chat) {
   }
 }
 
-export async function waitForTurnCompletion(client, sessionId, baseline, { waitBg = false, timeoutSec = 180, pollMs = 500, isRegen = false } = {}) {
+export async function waitForTurnCompletion(client, sessionId, baseline, { waitBg = false, timeoutSec = 180, pollMs = 500, isRegen = false, useInspect = false } = {}) {
   const startedAt = Date.now()
   const deadline = startedAt + timeoutSec * 1000
   let fgDone = false
@@ -673,10 +678,17 @@ export async function waitForTurnCompletion(client, sessionId, baseline, { waitB
 
   while (Date.now() <= deadline) {
     await sleep(pollMs)
-    const [stateRes, nativeRes] = await Promise.all([
-      client.rpc('gameplay.state', { sessionId }),
-      client.rpc('gameplay.native', { sessionId }),
-    ])
+    let stateRes
+    let nativeRes
+    if (useInspect) {
+      stateRes = await client.rpc('gameplay.inspect', { sessionId, includeNative: true })
+      nativeRes = { events: stateRes?.events || [] }
+    } else {
+      ;[stateRes, nativeRes] = await Promise.all([
+        client.rpc('gameplay.state', { sessionId }),
+        client.rpc('gameplay.native', { sessionId }),
+      ])
+    }
     lastState = stateRes
     const chat = stateRes?.chat || {}
     const activity = stateRes?.activity || {}
@@ -723,8 +735,302 @@ export async function waitForTurnCompletion(client, sessionId, baseline, { waitB
     chat,
     activity,
     latest,
+    view: viewRes?.view || null,
     waitedMs: Date.now() - startedAt,
   }
+}
+
+function previewText(text, maxLen = 180) {
+  const normalized = str(text).replace(/\s+/g, ' ').trim()
+  if (!normalized) return ''
+  return normalized.length > maxLen ? normalized.slice(0, maxLen) + '…' : normalized
+}
+
+export function resolveReplayTarget(chat, requestedTurn) {
+  const rawMessages = Array.isArray(chat?.messages) ? chat.messages : []
+  const rounds = []
+  let lastAssistantIndex = -1
+
+  for (let i = 0; i < rawMessages.length; i++) {
+    const msg = rawMessages[i]
+    if (!msg || msg.tavernHidden === true || msg.placeholder === true) continue
+    if (msg.role === 'assistant') {
+      const pending = rounds[rounds.length - 1]
+      if (pending && pending.assistantIndex < 0) {
+        pending.assistantIndex = i
+        const assistantTurn = Number(msg.turn)
+        if (Number.isInteger(assistantTurn) && assistantTurn > 0) {
+          pending.turn = assistantTurn
+        }
+      }
+      lastAssistantIndex = i
+      continue
+    }
+    if (msg.role === 'user') {
+      const prevRound = rounds[rounds.length - 1]
+      const forkMsg = lastAssistantIndex >= 0 ? rawMessages[lastAssistantIndex] : null
+      const forkTurn = forkMsg && Number.isInteger(Number(forkMsg.turn)) ? Number(forkMsg.turn) : 0
+      const userTurn = Number(msg.turn)
+      const fallbackTurn = prevRound ? prevRound.turn + 1 : (forkTurn >= 1 ? forkTurn + 1 : 1)
+      rounds.push({
+        roundIndex: rounds.length + 1,
+        turn: Number.isInteger(userTurn) && userTurn > 0 ? userTurn : fallbackTurn,
+        userIndex: i,
+        userInput: str(msg.sourceText || msg.text),
+        assistantIndex: -1,
+        forkMessageIndex: lastAssistantIndex,
+        forkTurn,
+        forkIsGreeting: Boolean(forkMsg && (forkMsg.greeting === true || lastAssistantIndex === 0)),
+      })
+    }
+  }
+
+  if (!rounds.length) {
+    throw new Error('该对话没有可重放的玩家输入轮次')
+  }
+
+  let target = null
+  if (requestedTurn === undefined) {
+    target = rounds[rounds.length - 1]
+  } else {
+    target = rounds.findLast(r => r.turn === requestedTurn) || null
+    if (!target && requestedTurn === 1 && rounds[0]?.forkIsGreeting && rounds[0].turn === 2) {
+      target = rounds[0]
+    }
+    if (!target) {
+      throw new Error(`未找到可重放的第 ${requestedTurn} 轮（可用轮次：${rounds.map(r => r.turn).join(', ')}）`)
+    }
+  }
+
+  if (!target.userInput.trim()) {
+    throw new Error(`第 ${target.turn} 轮的玩家输入为空，无法重放`)
+  }
+  if (target.forkMessageIndex < 0) {
+    throw new Error(`第 ${target.turn} 轮之前没有可分叉的开场白或助手正文`)
+  }
+
+  return {
+    ...target,
+    totalRounds: rounds.length,
+    isLatestRound: target === rounds[rounds.length - 1],
+  }
+}
+
+function summarizeToolCalls(toolCalls = []) {
+  return toolCalls.map(tc => ({
+    name: str(tc?.name),
+    isError: Boolean(tc?.isError),
+    ...(tc?.agentSessionId ? { agentSessionId: str(tc.agentSessionId) } : {}),
+    ...(tc?.arguments !== undefined && tc?.arguments !== null ? { arguments: tc.arguments } : {}),
+  }))
+}
+
+export function extractReplayTurnSnapshot({
+  chat = {},
+  view = null,
+  fgEvents = [],
+  fgEventsStartIndex = 0,
+  background = null,
+  targetTurn,
+  targetUserInput = '',
+  targetAssistantIndex = -1,
+  isFork = false,
+  isLatestRound = true,
+} = {}) {
+  const storyMessages = extractStoryMessages(chat, view)
+  let assistantMsg = null
+  if (isFork) {
+    assistantMsg = storyMessages.findLast(m => m.role === 'assistant') || null
+  } else {
+    if (Number.isInteger(targetTurn) && targetTurn > 0) {
+      assistantMsg = storyMessages.findLast(m => m.role === 'assistant' && m.turn === targetTurn) || null
+    }
+    if (!assistantMsg && targetAssistantIndex >= 0 && Array.isArray(chat?.messages) && chat.messages[targetAssistantIndex]) {
+      const raw = chat.messages[targetAssistantIndex]
+      assistantMsg = {
+        turn: Number(raw.turn ?? targetTurn ?? 0),
+        role: 'assistant',
+        text: str(raw.displayText || raw.text || raw.sourceText),
+        rawText: str(raw.sourceText || raw.text),
+      }
+    }
+  }
+
+  const effectiveTurn = assistantMsg?.turn ?? targetTurn ?? null
+  const body = str(assistantMsg?.text)
+
+  // Foreground tools
+  let foregroundTools = []
+  if (isFork) {
+    const newEvents = Array.isArray(fgEvents) ? fgEvents.slice(Math.max(0, fgEventsStartIndex)) : []
+    const trace = summarizeNativeTrace(newEvents)
+    foregroundTools = summarizeToolCalls(trace.turns.flatMap(t => t.toolCalls || []))
+  } else {
+    const trace = summarizeNativeTrace(Array.isArray(fgEvents) ? fgEvents : [])
+    const needle = str(targetUserInput).trim()
+    let matchedTurn = null
+    if (needle) {
+      matchedTurn = trace.turns.findLast(t => str(t.userInput).trim() === needle)
+        || trace.turns.findLast(t => str(t.userInput).includes(needle))
+        || null
+    }
+    if (!matchedTurn && isLatestRound && trace.turns.length > 0) {
+      matchedTurn = trace.turns[trace.turns.length - 1]
+    }
+    if (matchedTurn) {
+      foregroundTools = summarizeToolCalls(matchedTurn.toolCalls || [])
+    }
+  }
+
+  // Background runs & tools
+  const allRuns = Array.isArray(background?.runs) ? background.runs : []
+  const hasTurnTaggedRuns = allRuns.some(r => r && r.turn !== undefined && r.turn !== null)
+  const matchedRuns = isFork || !hasTurnTaggedRuns
+    ? allRuns
+    : allRuns.filter(r => Number(r?.turn) === Number(effectiveTurn))
+
+  const backgroundRuns = matchedRuns.map(r => ({
+    task: str(r?.task),
+    status: str(r?.status),
+    member: str(r?.member),
+    agentSessionId: str(r?.agentSessionId),
+    ...(r?.turn !== undefined ? { turn: Number(r.turn) } : {}),
+    ...(r?.error ? { error: str(r.error) } : {}),
+  }))
+
+  const allAgents = Array.isArray(background?.agents) ? background.agents : []
+  const matchedAgentIds = new Set(backgroundRuns.map(r => r.agentSessionId).filter(Boolean))
+  const selectedAgents = isFork || matchedAgentIds.size === 0
+    ? allAgents
+    : allAgents.filter(a => matchedAgentIds.has(str(a?.nativeSessionId)))
+
+  const backgroundTools = []
+  for (const agent of selectedAgents) {
+    const trace = summarizeNativeTrace(Array.isArray(agent?.events) ? agent.events : [])
+    const turnsToInspect = (!isFork && matchedAgentIds.size === 0 && trace.turns.length > 1 && isLatestRound)
+      ? [trace.turns[trace.turns.length - 1]]
+      : trace.turns
+    for (const t of turnsToInspect) {
+      for (const tc of t.toolCalls || []) {
+        backgroundTools.push({
+          name: str(tc.name),
+          isError: Boolean(tc.isError),
+          agentSessionId: str(agent?.nativeSessionId),
+          ...(tc.arguments !== undefined && tc.arguments !== null ? { arguments: tc.arguments } : {}),
+        })
+      }
+    }
+  }
+
+  // MVU stat_data
+  const floors = extractSessionVarFloors(chat, view)
+  let floor = null
+  if (floors.length > 0) {
+    if (isFork) {
+      floor = (effectiveTurn !== null ? floors.findLast(f => f.turn === effectiveTurn) : null) || floors[floors.length - 1]
+    } else {
+      floor = (effectiveTurn !== null ? floors.findLast(f => f.turn === effectiveTurn) : null)
+        || (targetAssistantIndex >= 0 ? floors.findLast(f => f.messageIndex === targetAssistantIndex) : null)
+        || null
+    }
+  }
+
+  return {
+    turn: effectiveTurn,
+    body,
+    bodyLength: body.length,
+    bodyPreview: previewText(body),
+    foregroundError: chat?.foregroundError || null,
+    settleStatus: chat?.settleStatus || null,
+    foregroundTools,
+    backgroundTools,
+    backgroundRuns,
+    statData: floor ? floor.statData : null,
+    mvuReceipt: floor?.receipt || null,
+  }
+}
+
+export function buildReplayComparison({ source, replay, target, before, after, waitedMs = 0, cleanedUp = false }) {
+  const hasMvu = Boolean(before?.statData || after?.statData)
+  const mvuDiff = hasMvu ? diffStatData(before?.statData || {}, after?.statData || {}) : []
+  return {
+    source,
+    replay,
+    target: {
+      turn: target.turn,
+      roundIndex: target.roundIndex,
+      forkMessageIndex: target.forkMessageIndex,
+      forkTurn: target.forkTurn,
+      forkIsGreeting: Boolean(target.forkIsGreeting),
+      userInput: target.userInput,
+    },
+    before,
+    after,
+    comparison: {
+      bodyChanged: str(before?.body) !== str(after?.body),
+      bodyLengthDelta: (Number(after?.bodyLength) || 0) - (Number(before?.bodyLength) || 0),
+      foregroundErrorBefore: before?.foregroundError || null,
+      foregroundErrorAfter: after?.foregroundError || null,
+      foregroundToolsBefore: (before?.foregroundTools || []).map(t => `${t.name}${t.isError ? '[ERR]' : ''}`),
+      foregroundToolsAfter: (after?.foregroundTools || []).map(t => `${t.name}${t.isError ? '[ERR]' : ''}`),
+      backgroundToolsBefore: (before?.backgroundTools || []).map(t => `${t.name}${t.isError ? '[ERR]' : ''}`),
+      backgroundToolsAfter: (after?.backgroundTools || []).map(t => `${t.name}${t.isError ? '[ERR]' : ''}`),
+      hasMvu,
+      mvuDiffCount: mvuDiff.length,
+      mvuDiff,
+    },
+    waitedMs,
+    cleanedUp: Boolean(cleanedUp),
+  }
+}
+
+function formatToolList(tools = []) {
+  if (!tools.length) return '（无）'
+  return tools.map(t => `${t.name}${t.isError ? '[ERROR]' : ''}`).join(', ')
+}
+
+function formatBackgroundRunsList(runs = []) {
+  if (!runs.length) return '（无）'
+  return runs.map(r => `${r.task || 'task'}[${r.status || '?'}]${r.error ? `(err: ${r.error})` : ''}`).join(', ')
+}
+
+export function formatReplayReportText(report) {
+  const lines = [
+    '=== 现场无损分叉复现验证报告 ===',
+    `原局 chatId: ${report.source.chatId} (sessionId=${report.source.sessionId || '-'}, 标题=${report.source.title || '-'})`,
+    `复现局 chatId: ${report.replay.chatId} (sessionId=${report.replay.sessionId || '-'})`,
+    `复现局标题: ${report.replay.title}`,
+    `复现局状态: ${report.cleanedUp ? '已清理（--cleanup）' : '已保留在 WebUI 左侧对话列表，可直接点进查看'}`,
+    `重放轮次: 第 ${report.target.turn} 轮（分叉基点：${report.target.forkIsGreeting ? '开场白' : `第 ${report.target.forkTurn} 轮`}，messageIndex=${report.target.forkMessageIndex}，耗时 ${report.waitedMs}ms）`,
+    `原始用户输入: ${previewText(report.target.userInput, 200)}`,
+    '',
+    '--- 正文对比（修复前 vs 修复后） ---',
+    `修复前 (${report.before.bodyLength}字${report.before.foregroundError ? `, 错误=${str(report.before.foregroundError?.message || report.before.foregroundError)}` : ''}): ${report.before.bodyPreview || '（空）'}`,
+    `修复后 (${report.after.bodyLength}字${report.after.foregroundError ? `, 错误=${str(report.after.foregroundError?.message || report.after.foregroundError)}` : ''}): ${report.after.bodyPreview || '（空）'}`,
+    '',
+    '--- 前后台工具调用对比 ---',
+    `修复前 前台工具: ${formatToolList(report.before.foregroundTools)}`,
+    `修复后 前台工具: ${formatToolList(report.after.foregroundTools)}`,
+    `修复前 后台任务: ${formatBackgroundRunsList(report.before.backgroundRuns)}`,
+    `修复后 后台任务: ${formatBackgroundRunsList(report.after.backgroundRuns)}`,
+    `修复前 后台工具: ${formatToolList(report.before.backgroundTools)}`,
+    `修复后 后台工具: ${formatToolList(report.after.backgroundTools)}`,
+    '',
+    '--- MVU stat_data 差异（修复前 vs 修复后） ---',
+  ]
+  if (!report.comparison.hasMvu) {
+    lines.push('（双方均无 MVU stat_data 快照）')
+  } else if (!report.comparison.mvuDiff.length) {
+    lines.push('（MVU stat_data 无差异）')
+  } else {
+    for (const item of report.comparison.mvuDiff) {
+      const deltaTag = item.delta !== undefined ? ` (Δ${item.delta >= 0 ? '+' : ''}${item.delta})` : ''
+      if (item.op === 'add') lines.push(`  + ${item.path} = ${JSON.stringify(item.after)}`)
+      else if (item.op === 'remove') lines.push(`  - ${item.path} (原值 ${JSON.stringify(item.before)})`)
+      else lines.push(`  ~ ${item.path}: ${JSON.stringify(item.before)} -> ${JSON.stringify(item.after)}${deltaTag}`)
+    }
+  }
+  return lines.join('\n')
 }
 
 function printOutput(data, json, formatter, write = chunk => process.stdout.write(chunk)) {
@@ -1043,6 +1349,119 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     })
     out(report, options.json, () => formatScenarioReportText(report))
     if (!report.passed) process.exitCode = 1
+    return
+  }
+
+  if (options.subcommand === 'replay') {
+    const targetChatArg = options.positionals[0]
+    if (!targetChatArg) {
+      throw new Error('缺少 chatId：dsh-tavern play replay <chatId> [--turn <N>] [--title <自定义标题>] [--cleanup] [--json]')
+    }
+    const sourceInspect = await client.rpc('gameplay.inspect', {
+      chatId: targetChatArg,
+      includeNative: true,
+      includeRequests: true,
+      includeBackground: true,
+    })
+    const sourceChat = sourceInspect?.chat || {}
+    const sourceChatId = str(sourceInspect?.chatId || sourceChat.id || targetChatArg)
+    const sourceSessionId = str(sourceInspect?.sessionId || sourceChat.sessionId)
+    const sourceViewRes = sourceSessionId
+      ? await client.rpc('getSession', { sessionId: sourceSessionId, fullView: true }).catch(() => null)
+      : null
+
+    const target = resolveReplayTarget(sourceChat, options.turn)
+    const before = extractReplayTurnSnapshot({
+      chat: sourceChat,
+      view: sourceViewRes?.view || null,
+      fgEvents: sourceInspect?.events || [],
+      background: sourceInspect?.background || null,
+      targetTurn: target.turn,
+      targetUserInput: target.userInput,
+      targetAssistantIndex: target.assistantIndex,
+      isFork: false,
+      isLatestRound: target.isLatestRound,
+    })
+
+    const sourceTitle = str(sourceChat.title).trim()
+    const replayTitle = str(options.title).trim() || `[复现验证] ${sourceTitle || sourceChatId} · 第${target.turn}轮`
+    const forkRes = await client.rpc('gameplay.fork', {
+      chatId: sourceChatId,
+      sessionId: sourceSessionId,
+      messageIndex: target.forkMessageIndex,
+      revision: sourceChat._storageRevision,
+      title: replayTitle,
+    })
+    const forkSessionId = str(forkRes?.sessionId || forkRes?.fork?.sessionId)
+    const forkChatId = str(forkRes?.chatId || forkRes?.fork?.chatId)
+    if (!forkSessionId) throw new Error('无损分叉未返回新会话 ID')
+
+    const forkBeforeRes = await client.rpc('gameplay.inspect', {
+      sessionId: forkSessionId,
+      includeNative: true,
+    })
+    const baseline = {
+      eventCount: Array.isArray(forkBeforeRes?.events) ? forkBeforeRes.events.length : 0,
+      sig: latestAssistantSignature(forkBeforeRes?.chat),
+    }
+
+    await client.rpc('sendPlayerInput', {
+      sessionId: forkSessionId,
+      text: target.userInput,
+    })
+
+    const done = await waitForTurnCompletion(client, forkSessionId, baseline, {
+      waitBg: true,
+      timeoutSec: options.timeoutSec,
+      pollMs: options.pollMs,
+      isRegen: false,
+      useInspect: true,
+    })
+
+    const forkAfterRes = await client.rpc('gameplay.inspect', {
+      sessionId: forkSessionId,
+      includeNative: true,
+      includeRequests: true,
+      includeBackground: true,
+    })
+    const forkChat = forkAfterRes?.chat || done.chat || {}
+    const resolvedForkChatId = forkChatId || str(forkAfterRes?.chatId || forkChat.id)
+    const after = extractReplayTurnSnapshot({
+      chat: forkChat,
+      view: done.view || null,
+      fgEvents: forkAfterRes?.events || [],
+      fgEventsStartIndex: baseline.eventCount,
+      background: forkAfterRes?.background || null,
+      targetTurn: done.latest?.turn ?? target.turn,
+      targetUserInput: target.userInput,
+      isFork: true,
+      isLatestRound: true,
+    })
+
+    if (options.cleanup && resolvedForkChatId) {
+      await client.rpc('deleteChat', { chatId: resolvedForkChatId })
+    }
+
+    const report = buildReplayComparison({
+      source: {
+        chatId: sourceChatId,
+        sessionId: sourceSessionId,
+        title: sourceTitle,
+        cardName: str(sourceChat.cardName),
+        cardPath: str(sourceChat.cardPath),
+      },
+      replay: {
+        chatId: resolvedForkChatId,
+        sessionId: forkSessionId,
+        title: str(forkRes?.title || replayTitle),
+      },
+      target,
+      before,
+      after,
+      waitedMs: done.waitedMs,
+      cleanedUp: options.cleanup,
+    })
+    out(report, options.json, () => formatReplayReportText(report))
     return
   }
 

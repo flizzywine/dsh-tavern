@@ -2886,7 +2886,8 @@ export async function apply(ctx, config) {
   const gameplayApi = createGameplayApi({
     controller: () => ctx.get('sessionController'), registry: agentRegistry, llm, dataRoot,
     store: profileData, dispatch: (method, args) => dispatchMethod(method, args, undefined, false),
-    chatForSession, listCards,
+    chatForSession, readChat, listCards,
+    archiveSession: sessionId => ctx.get('workspaceRegistry')?.archiveSession(sessionId),
     requests: async chat => (await modelRequestLog.evidence(chat.id)).requests,
     requestIndex: async chat => chat ? await modelRequestLog.list(chat.id) : [],
     native: readNativeEvents,
