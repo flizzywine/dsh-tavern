@@ -88,7 +88,14 @@ test('antigravity storyOutputToolCall attaches hostHandoffTools and trims submit
   assert.deepEqual(Object.keys(submitOpenai.parameters.properties), ['analysis', 'think', 'content'])
 })
 
-test('model-stream captures submit_story body from block-end when no tool-call-delta arrived, without double-appending when delta did arrive', async () => {
+test('model-stream captures submit_story body from block-end when no tool-call-delta arrived, without double-appending when delta did arrive', async t => {
+  // The default is now chunked; exercise the explicit inline handoff independently of local settings.
+  const previousMode = process.env.DSH_AGY_OVERFLOW_CONTEXT_MODE
+  t.after(() => {
+    if (previousMode === undefined) delete process.env.DSH_AGY_OVERFLOW_CONTEXT_MODE
+    else process.env.DSH_AGY_OVERFLOW_CONTEXT_MODE = previousMode
+  })
+  process.env.DSH_AGY_OVERFLOW_CONTEXT_MODE = 'inline'
   async function runStream(chunks) {
     let streamHandler
     const appended = []
@@ -155,18 +162,22 @@ test('model-stream captures submit_story body from block-end when no tool-call-d
   const forwarded = blockEndOnly.sent[0].snapshot
   assert.equal(forwarded.sessionId, 'sess-agy')
   assert.equal(forwarded.agySessionLineage, undefined)
+  assert.equal(forwarded.agyOverflowContextMode, 'inline')
   assert.equal(forwarded.agyInlineContextOnly, true)
   assert.equal(forwarded.agyDisableCompactionDetection, true)
   assert.deepEqual(forwarded.hostHandoffTools, [STORY_SUBMIT_TOOL_NAME])
   assert.deepEqual(forwarded.tools.map(t => t.name), [STORY_SUBMIT_TOOL_NAME, 'worldbook_search'])
 
   // Case 2: tool-call-delta followed by block-end (host-handoff shape) must not duplicate.
+  process.env.DSH_AGY_OVERFLOW_CONTEXT_MODE = 'auto'
   const withDelta = await runStream([
     { type: 'block-start', index: 0, blockType: 'tool-call' },
     { type: 'tool-call-delta', index: 0, id: 'tc-2', name: STORY_SUBMIT_TOOL_NAME, argumentsDelta: JSON.stringify({ content: '交接正文。' }) },
     { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'tc-2', name: STORY_SUBMIT_TOOL_NAME, arguments: JSON.stringify({ content: '交接正文。' }) } },
     { type: 'finish', reason: { kind: 'tool-calls' } }
   ])
+  assert.equal(withDelta.sent[0].snapshot.agyOverflowContextMode, 'chunked')
+  assert.equal(withDelta.sent[0].snapshot.agyInlineContextOnly, undefined)
   assert.deepEqual(withDelta.appended, ['交接正文。'])
   assert.deepEqual(withDelta.finishState, { completed: true, cleanStop: false })
 })
