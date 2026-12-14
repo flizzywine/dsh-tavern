@@ -68,7 +68,7 @@ const stageClientPlugin = (() => {
         // 舞台借用 (lease-scene.cjs over the core's figureResolution, lease-hud.cjs): a gameMode view lending a session's stage.
         function createStageLeaseScene(figureResolution) {
             __STAGE_LEASE_SCENE__
-            return {leaseScene,leaseCursor};
+            return {leaseScene,leaseCursor,leaseLightAt};
         }
         __STAGE_LEASE_HUD__
         __STAGE_LEASE_BORROW__
@@ -311,9 +311,9 @@ const stageClientPlugin = (() => {
                     // session's lease and mounts its HUD. The clip export host lends none.
                     if(host.stageLeases){
                         const leases=host.stageLeases,characters=options.sourceWidgets.characters;
-                        const {leaseScene,leaseCursor}=createStageLeaseScene(options.sourceWidgets.figureResolution);
+                        const {leaseScene,leaseCursor,leaseLightAt}=createStageLeaseScene(options.sourceWidgets.figureResolution);
                         // a game's own sound effect plays as the stage's SE (its volume, mute and the one-shot cap: sfx.cjs)
-                        const hud=createStageLeaseHud({React:options.React,ReactDOM:options.ReactDOM,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,
+                        const hud=createStageLeaseHud({React:options.React,ReactDOM:options.ReactDOM,Choices:choices.BorrowChoices,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,
                             playSound:(url,sound)=>sfx.play(url,undefined,undefined,undefined,1,{...(sound?.loudness?{loudness:sound.loudness}:{}),...(Number.isFinite(sound?.gainDb)?{gainDb:sound.gainDb}:{}),...(Number.isFinite(sound?.volume)?{volume:sound.volume}:{}),layer:sound?.layer==='ui'?'ui':'sfx',trace:{reason:'lease'}}),
                             searchFigures:async query=>(await options.sourceWidgets.rpc('searchStageFigures',{query})).figures});
                         views.lease={subscribe:(sessionId,changed)=>leases.subscribe(sessionId,changed),get:sessionId=>leases.get(sessionId),
@@ -329,7 +329,7 @@ const stageClientPlugin = (() => {
                                 if(signal.aborted)return null;
                                 return getResourceOwner().prepare(result.value,authority,{signal});
                             },
-                            cursor:leaseCursor,Hud:hud.StageLeaseHud,Input:hud.StageLeaseInput,inputKey:hud.leaseInputKey,borrows};
+                            cursor:leaseCursor,lightAt:leaseLightAt,Hud:hud.StageLeaseHud,Input:hud.StageLeaseInput,inputKey:hud.leaseInputKey,borrows};
                     }
                     views.sessions=sessions=own(createStageSessions({views,navigation:options.navigation,clock:options.sceneServices?.foreground,window,document,startLifetime:startStageClientLifetime,textIndex}));
                     views.controller=own(createStageController({React:options.React,window,document,views,navigation:options.navigation,services:{...(options.controller || {dialogue:{},figures:{}}),ClipStatus:clipExport?.ClipStatus},legacy:options.controllerLegacy || {},options}));
