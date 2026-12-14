@@ -17,6 +17,10 @@ import { normalizeGameSettings, coerceSetting, settingValues } from './domain/pl
 import { TAVERN_PLUGIN_API_VERSION } from './domain/plugin-manifest.js'
 import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
+import { resolveMvuClassification, validateMvuClassification } from './domain/mvu-classification.js'
+import { buildMvuDependencyGraph, compileMvuDerivedGraph, mergeDerivedAutoClassification } from './domain/mvu-derived-graph.js'
+import { validateForegroundHidden, validateForegroundVisible } from './domain/mvu-foreground-visibility.js'
+import { matchWorldbookEntrySelector, normalizeWorldbookEntryPatch } from './domain/worldbook-gate.js'
 
 import { VOICE_TEXT_INSTRUCTIONS } from './domain/dialogue-bubbles.js'
 
@@ -161,14 +165,15 @@ export function createTavernPluginApi(deps) {
   const workbenchTaskEntries = new Map(), guideSources = new Map(), cardImporters = new Map()
   const cardImportTransforms = new Map()
   const gameSettingDefs = new Map(), speechProviders = new Map(), imageProviders = new Map()
-  const pricingProviders = new Map(), mvuSettlementProviders = new Map()
+  const pricingProviders = new Map(), mvuSettlementProviders = new Map(), mvuControllers = new Map()
   const galleryProviders = new Map()
   const damperQuestionProviders = new Map(), loaderOrigins = new Map()
   const settledHandlers = new Set(), removedHandlers = new Set(), mediaRemovedHandlers = new Set()
   const pictureObservers = new Set(), timelineHandlers = new Set(), castHandlers = new Set()
   const cardHandlers = new Set(), settingHandlers = new Set()
   const sections = new Map(), turnSections = new Map(), settlementSections = new Map(), settlementTools = new Map()
-  const worldbookSources = new Map(), worldbookPools = new Map(), worldbookScanSections = new Map(), castSources = new Map()
+  const worldbookSources = new Map(), worldbookPools = new Map(), worldbookScanSections = new Map(), worldbookGates = new Map(), castSources = new Map()
+  let worldbookGateSeq = 0
   const handlers = new Map(), candidateSections = new Map(), compactionSections = new Map()
   const replacements = { settlement: new Map() }
   const settlementTasks = new Map(), ownEvents = new Map(), manualTasks = new Map()
@@ -190,8 +195,8 @@ export function createTavernPluginApi(deps) {
 
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1,
-    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
-    worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1,
+    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
+    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
@@ -200,10 +205,14 @@ export function createTavernPluginApi(deps) {
     ...(deps.readTavernSettings && deps.updateTavernSettings ? { bodyGenerationDefaults: 1 } : {}),
     ...(deps.generationPresets ? { generationPresets: 1 } : {}),
     ...(deps.regenerateLatest ? { regenerateTurn: 1 } : {}),
+    ...(deps.generateCandidates ? { generateCandidates: 1 } : {}),
     ...(deps.decisionJudge ? { decisionJudge: 1 } : {}),
     ...(deps.damperSettings ? { damperSettings: 1 } : {}),
     ...(deps.readCharacterDesign && deps.saveCharacterDesign && deps.removeCharacterDesign ? { characterDesignTools: 1 } : {}),
-    ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {})
+    ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {}),
+    ...(deps.worldBooks ? { worldbookEntryControl: 1 } : {}),
+    ...(deps.readReplyPrefix ? { replyPrefix: 1 } : {}),
+    streamingMedia: 1
   })
 
   function requireDamperSettings() {
@@ -300,6 +309,7 @@ export function createTavernPluginApi(deps) {
       const scope = await accessScope(owner)
       return !scope || scope.cards.includes(await deps.cardPathOf?.(gameId))
     },
+    defaultEnabled: async gameId => await deps.writingPreparationDefaultForGame?.(gameId) === true,
     runAgent: (owner, input, wp, onToolResult) => taskExecution.runAgent(owner, input, { writingPreparation: wp, onToolResult }),
     readSources: deps.writingSources
   })
@@ -629,6 +639,118 @@ export function createTavernPluginApi(deps) {
     return collected
   }
 
+  function summarizeWorldbookEntry(entry, source, revision) {
+    return {
+      uid: entry.uid ?? entry.sourceUid,
+      sourceUid: entry.sourceUid,
+      ref: entry.ref,
+      title: entry.title,
+      comment: entry.comment,
+      enabled: entry.enabled !== false,
+      constant: entry.constant === true,
+      content: entry.content,
+      primaryKeys: Array.isArray(entry.primaryKeys) ? [...entry.primaryKeys] : [],
+      secondaryKeys: Array.isArray(entry.secondaryKeys) ? [...entry.secondaryKeys] : [],
+      order: entry.order,
+      position: entry.position,
+      depth: entry.depth,
+      role: entry.role,
+      source: structuredClone(source),
+      ...(revision !== undefined ? { revision } : {})
+    }
+  }
+
+  function assertWorldbookSelector(selector) {
+    if (typeof selector === 'number' && Number.isFinite(selector)) return
+    if (typeof selector === 'string' && selector.trim()) return
+    if (isPlainObj(selector) && Object.keys(selector).length > 0) return
+    throw new TypeError('selector 必须是条目 uid、标题或匹配对象')
+  }
+
+  async function resolveBoundWorldbooksForGame(caller, rawGameId) {
+    const owner = ownerOf(caller)
+    const id = gameIdOf(isPlainObj(rawGameId) ? rawGameId.gameId : rawGameId)
+    const game = await requireEnabledGame(owner, id)
+    if (typeof deps.worldBooks?.read !== 'function') throw fail('当前版本不支持读写世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+    const cardPath = game.cardPath || (typeof deps.cardPathOf === 'function' ? await deps.cardPathOf(game.sessionId) : '') || ''
+    if (!cardPath) throw fail('当前对局未绑定人物卡，无法访问绑定世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+
+    let locators = []
+    if (typeof deps.worldBooks.binding === 'function') {
+      const bound = await deps.worldBooks.binding(cardPath)
+      if (!bound || bound.kind === 'none') throw fail('当前对局没有绑定的世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+      if (bound.kind === 'multiple') {
+        locators = (Array.isArray(bound.books) ? bound.books : [])
+          .filter(book => book && book.available !== false && book.source)
+          .map(book => book.source)
+      } else if (bound.available !== false && bound.source) {
+        locators = [bound.source]
+      }
+      if (!locators.length) throw fail('当前对局绑定的世界书不可用', 'TAVERN_PLUGIN_NOT_FOUND')
+    } else {
+      locators = [{ kind: 'card', cardPath }]
+    }
+
+    const books = []
+    for (const locator of locators) {
+      const record = await deps.worldBooks.read(locator)
+      if (record) books.push({ locator, record })
+    }
+    if (!books.length) throw fail('当前对局绑定的世界书不可用', 'TAVERN_PLUGIN_NOT_FOUND')
+    return { game, books }
+  }
+
+  async function listBoundWorldbookEntries(caller, gameId) {
+    const { books } = await resolveBoundWorldbooksForGame(caller, gameId)
+    const entries = []
+    for (const { locator, record } of books) {
+      const source = record.source || locator
+      for (const entry of Array.isArray(record.entries) ? record.entries : []) {
+        entries.push(summarizeWorldbookEntry(entry, source))
+      }
+    }
+    return structuredClone(entries)
+  }
+
+  async function updateBoundWorldbookEntry(caller, gameId, selector, patch) {
+    assertWorldbookSelector(selector)
+    const normalizedPatch = normalizeWorldbookEntryPatch(patch)
+    if (typeof deps.worldBooks?.update !== 'function') throw fail('当前版本不支持修改世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+    const { books } = await resolveBoundWorldbooksForGame(caller, gameId)
+    let matchedBook = null
+    let matchedEntry = null
+    for (const book of books) {
+      const entries = Array.isArray(book.record.entries) ? book.record.entries : []
+      const found = entries.find(entry => matchWorldbookEntrySelector(entry, selector))
+      if (found) {
+        matchedBook = book
+        matchedEntry = found
+        break
+      }
+    }
+    if (!matchedBook || !matchedEntry) {
+      const label = typeof selector === 'object' ? JSON.stringify(selector) : String(selector)
+      throw fail('找不到匹配的世界书条目：' + label, 'TAVERN_PLUGIN_NOT_FOUND')
+    }
+    const expectedRevision = matchedBook.record.revision !== undefined ? matchedBook.record.revision : undefined
+    const updated = await deps.worldBooks.update(
+      matchedBook.locator,
+      { operations: [{ op: 'update', ref: matchedEntry.ref, patch: normalizedPatch }] },
+      expectedRevision
+    )
+    const freshRecord = await deps.worldBooks.read(matchedBook.locator).catch(() => null)
+    const freshEntry = (Array.isArray(freshRecord?.entries) ? freshRecord.entries : []).find(item => item.ref === matchedEntry.ref)
+      || { ...matchedEntry, ...normalizedPatch, ...(normalizedPatch.comment !== undefined ? { title: normalizedPatch.comment || matchedEntry.title } : {}) }
+    const source = updated?.source || freshRecord?.source || matchedBook.record.source || matchedBook.locator
+    const revision = updated?.revision ?? freshRecord?.revision ?? null
+    return structuredClone(summarizeWorldbookEntry(freshEntry, source, revision))
+  }
+
+  async function setBoundWorldbookEntryEnabled(caller, gameId, selector, enabled) {
+    if (typeof enabled !== 'boolean') throw new TypeError('enabled 必须是布尔值')
+    return await updateBoundWorldbookEntry(caller, gameId, selector, { enabled })
+  }
+
   const service = {
     ctx: deps.ctx,
     apiVersion: TAVERN_PLUGIN_API_VERSION,
@@ -687,6 +809,96 @@ export function createTavernPluginApi(deps) {
       sectionName(name)
       if (typeof settle !== 'function') throw new TypeError('settle 必须是函数')
       return register.call(this, mvuSettlementProviders, owner + '\u0000' + name, { owner, name, settle }, 'tavern.mvuSettlementProvider()', 'MVU 提供器 ' + name + ' 已注册')
+    },
+
+    registerMvuController({
+      name = 'default',
+      classification,
+      derived,
+      modulate,
+      tick,
+      derive,
+      foregroundHidden,
+      foregroundVisible,
+      hideCodeUpdatesFromForeground,
+      hideAllUpdatesFromForeground,
+      foregroundVariableUpdates
+    } = {}) {
+      const owner = ownerOf(this)
+      sectionName(name)
+      if (
+        classification === undefined
+        && derived === undefined
+        && modulate === undefined
+        && tick === undefined
+        && derive === undefined
+        && foregroundHidden === undefined
+        && foregroundVisible === undefined
+        && hideCodeUpdatesFromForeground === undefined
+        && hideAllUpdatesFromForeground === undefined
+        && foregroundVariableUpdates === undefined
+      ) {
+        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive、foregroundHidden、foregroundVisible、hideCodeUpdatesFromForeground 或 hideAllUpdatesFromForeground 之一')
+      }
+      let normalizedClassification = null
+      if (classification !== undefined && classification !== null) {
+        const checked = validateMvuClassification(classification, 'registerMvuController(' + name + ').classification')
+        if (checked.errors.length) throw new TypeError(checked.errors[0].path + ': ' + checked.errors[0].message)
+        normalizedClassification = checked.normalized
+      }
+      let derivedGraph = null
+      if (derived !== undefined && derived !== null) {
+        derivedGraph = compileMvuDerivedGraph(derived, { owner, name, classification: normalizedClassification })
+        normalizedClassification = mergeDerivedAutoClassification(normalizedClassification, derivedGraph)
+      }
+      let normalizedForegroundHidden = null
+      if (foregroundHidden !== undefined && foregroundHidden !== null) {
+        const checkedHidden = validateForegroundHidden(foregroundHidden, 'registerMvuController(' + name + ').foregroundHidden')
+        if (checkedHidden.errors.length) throw new TypeError(checkedHidden.errors[0].path + ': ' + checkedHidden.errors[0].message)
+        normalizedForegroundHidden = checkedHidden.normalized
+      }
+      let normalizedForegroundVisible = null
+      if (foregroundVisible !== undefined && foregroundVisible !== null) {
+        const checkedVisible = validateForegroundVisible(foregroundVisible, 'registerMvuController(' + name + ').foregroundVisible')
+        if (checkedVisible.errors.length) throw new TypeError(checkedVisible.errors[0].path + ': ' + checkedVisible.errors[0].message)
+        normalizedForegroundVisible = checkedVisible.normalized
+      }
+      if (hideCodeUpdatesFromForeground !== undefined && typeof hideCodeUpdatesFromForeground !== 'boolean') {
+        throw new TypeError('hideCodeUpdatesFromForeground 必须是布尔值')
+      }
+      if (hideAllUpdatesFromForeground !== undefined && typeof hideAllUpdatesFromForeground !== 'boolean') {
+        throw new TypeError('hideAllUpdatesFromForeground 必须是布尔值')
+      }
+      if (foregroundVariableUpdates !== undefined && typeof foregroundVariableUpdates !== 'boolean') {
+        throw new TypeError('foregroundVariableUpdates 必须是布尔值')
+      }
+      const resolvedHideAllUpdates = typeof hideAllUpdatesFromForeground === 'boolean'
+        ? hideAllUpdatesFromForeground
+        : (typeof foregroundVariableUpdates === 'boolean' ? !foregroundVariableUpdates : undefined)
+      if (modulate !== undefined && typeof modulate !== 'function') throw new TypeError('modulate 必须是函数')
+      if (tick !== undefined && typeof tick !== 'function') throw new TypeError('tick 必须是函数')
+      if (derive !== undefined && typeof derive !== 'function') throw new TypeError('derive 必须是函数')
+      return register.call(
+        this,
+        mvuControllers,
+        owner + '\u0000' + name,
+        {
+          owner,
+          name,
+          classification: normalizedClassification,
+          derived: derived || null,
+          derivedGraph,
+          foregroundHidden: normalizedForegroundHidden,
+          foregroundVisible: normalizedForegroundVisible,
+          hideCodeUpdatesFromForeground: typeof hideCodeUpdatesFromForeground === 'boolean' ? hideCodeUpdatesFromForeground : undefined,
+          hideAllUpdatesFromForeground: resolvedHideAllUpdates,
+          modulate: modulate || null,
+          tick: tick || null,
+          derive: derive || null
+        },
+        'tavern.registerMvuController()',
+        'MVU 控制器 ' + name + ' 已注册'
+      )
     },
 
     registerGalleryProvider({ list, read, remove } = {}) {
@@ -968,7 +1180,14 @@ export function createTavernPluginApi(deps) {
 
     async readGameData({ gameId } = {}) {
       const owner = ownerOf(this), game = await deps.resolveGame(gameIdOf(gameId))
-      return game ? deps.data.readGame({ chatId: game.chatId, owner }) : null
+      if (!game) return writingPreparation.has(owner) ? { enabled: false } : null
+      const saved = await deps.data.readGame({ chatId: game.chatId, owner })
+      if (saved !== null) return saved
+      if (writingPreparation.has(owner)) {
+        const defaultOn = await deps.writingPreparationDefaultForGame?.(game.sessionId)
+        return { enabled: defaultOn === true }
+      }
+      return null
     },
 
     async savePluginData({ data } = {}) {
@@ -1030,6 +1249,11 @@ export function createTavernPluginApi(deps) {
     },
 
     async getTurnState({ gameId } = {}) { return await turnState(gameId) },
+    async getReplyPrefix({ gameId, turn } = {}) {
+      const game = await requireGame(gameId)
+      const at = turn === undefined ? undefined : positiveTurn(turn)
+      return String((await deps.readReplyPrefix?.(game.sessionId, at)) ?? '')
+    },
     async getDefaultPlayerName() { return String(await deps.readDefaultPlayerName() || '').trim() || '你' },
     async getPlayerName({ gameId } = {}) { return String(await deps.readPlayerName((await requireGame(gameId)).sessionId) || '').trim() || '你' },
 
@@ -1572,6 +1796,32 @@ export function createTavernPluginApi(deps) {
       return { turn: result.turn, textVersion: result.textVersion }
     },
 
+    async generateCandidates(input = {}) {
+      const owner = ownerOf(this)
+      if (typeof deps.generateCandidates !== 'function') throw fail('当前版本不支持插件生成候选项', 'TAVERN_PLUGIN_NOT_FOUND')
+      if (!isPlainObj(input)) throw new TypeError('参数必须是对象')
+      const { gameId, guidance = '', count = 3, transient = true, signal } = input
+      const game = await requireEnabledGame(owner, gameId)
+      if (typeof guidance !== 'string') throw new TypeError('guidance 必须是字符串')
+      const text = guidance.trim()
+      if (text.length > MAX_GUIDANCE) throw new Error('guidance 不能超过 ' + MAX_GUIDANCE + ' 字')
+      if (typeof count !== 'number' || !Number.isFinite(count)) throw new TypeError('count 必须是有限数字')
+      const clampedCount = Math.min(6, Math.max(1, Math.floor(count)))
+      if (typeof transient !== 'boolean') throw new TypeError('transient 必须是布尔值')
+      if (signal !== undefined && (typeof signal !== 'object' || signal === null || typeof signal.aborted !== 'boolean')) {
+        throw new TypeError('signal 必须是 AbortSignal')
+      }
+      signal?.throwIfAborted()
+      const result = await deps.generateCandidates({
+        gameId: game.sessionId,
+        guidance: text,
+        count: clampedCount,
+        transient,
+        signal
+      })
+      return structuredClone(result)
+    },
+
     async sendPlayerInput({ gameId, text } = {}) {
       const owner = ownerOf(this)
       if (typeof deps.sendPlayerInput !== 'function') throw fail('当前版本不支持插件提交玩家输入', 'TAVERN_PLUGIN_NOT_FOUND')
@@ -1746,9 +1996,35 @@ export function createTavernPluginApi(deps) {
       const owner = ownerOf(this), material = await requireTurn(gameId, turn, this)
       if (typeof textVersion !== 'string' || textVersion === '') throw new Error('textVersion 必须是 onTurnSettled 或 getTurn 给出的值')
       const record = await deps.media.attach({ chatId: material.chatId, sessionId: material.sessionId, owner, turn: material.turn, key: textVersion, currentKey: material.key, item })
+      deps.media.clearStreaming?.({ sessionId: material.sessionId, owner, turn: material.turn })
       await changed(material.sessionId)
       pictureReady(material.sessionId, record)
       return { id: record.id }
+    },
+
+    async publishStreamingMedia({ gameId, turn, item, itemId } = {}) {
+      const owner = ownerOf(this), game = await requireEnabledGame(owner, gameId)
+      const at = turn !== undefined ? positiveTurn(turn) : await deps.readStreamingTurn?.(game.sessionId)
+      if (!Number.isSafeInteger(at) || at < 1) throw fail('当前没有正在生成的轮次，请传入 turn', 'TAVERN_PLUGIN_TURN_UNAVAILABLE')
+      if (itemId !== undefined && (typeof itemId !== 'string' || !itemId.trim())) throw new TypeError('itemId 必须是非空字符串')
+      if (typeof deps.media?.publishStreaming !== 'function') throw fail('当前版本不支持流式临时媒体', 'TAVERN_PLUGIN_NOT_FOUND')
+      const record = deps.media.publishStreaming({ sessionId: game.sessionId, owner, turn: at, item, ...(itemId !== undefined ? { itemId: itemId.trim() } : {}) })
+      await changed(game.sessionId)
+      return { id: record.id, turn: record.turn, item: publicPluginMedia(record) }
+    },
+
+    async clearStreamingMedia({ gameId, turn, itemId } = {}) {
+      const owner = ownerOf(this), game = await requireGame(gameId)
+      const at = turn === undefined ? undefined : positiveTurn(turn)
+      if (itemId !== undefined && (typeof itemId !== 'string' || !itemId.trim())) throw new TypeError('itemId 必须是非空字符串')
+      const removed = deps.media?.clearStreaming?.({
+        sessionId: game.sessionId,
+        owner,
+        ...(at !== undefined ? { turn: at } : {}),
+        ...(itemId !== undefined ? { itemId: itemId.trim() } : {})
+      }) || 0
+      if (removed > 0) await changed(game.sessionId)
+      return { removed }
     },
 
     async update(itemId, changes) {
@@ -1892,6 +2168,29 @@ export function createTavernPluginApi(deps) {
       sectionName(name)
       if (typeof entries !== 'function') throw new TypeError('entries 必须是函数')
       return register.call(this, worldbookPools, owner + '\u0000' + name, { owner, name, entries }, 'tavern.worldbookEntries()', '世界书条目来源 ' + name + ' 已注册')
+    },
+
+    registerWorldbookGate(fn) {
+      const owner = ownerOf(this)
+      if (typeof fn !== 'function') throw new TypeError('registerWorldbookGate 需要一个函数')
+      const id = ++worldbookGateSeq
+      return register.call(
+        this,
+        worldbookGates,
+        owner + '\u0000' + id,
+        { owner, id, fn },
+        'tavern.registerWorldbookGate()',
+        '世界书门控已注册'
+      )
+    },
+
+    get worldbook() {
+      const caller = this
+      return Object.freeze({
+        listEntries: gameId => listBoundWorldbookEntries(caller, gameId),
+        setEntryEnabled: (gameId, selector, enabled) => setBoundWorldbookEntryEnabled(caller, gameId, selector, enabled),
+        updateEntry: (gameId, selector, patch) => updateBoundWorldbookEntry(caller, gameId, selector, patch)
+      })
     }
   }
 
@@ -2026,6 +2325,7 @@ export function createTavernPluginApi(deps) {
   function gameRemoved(gameId) {
     if (!gameId) return
     gameModes.stop(gameId)
+    deps.media?.clearStreaming?.({ sessionId: gameId })
     for (const key of Array.from(publishedStates.keys())) if (key.startsWith(gameId + '\u0000')) publishedStates.delete(key)
     void checkVersions(gameId, { all: true })
     dispatch(removedHandlers, { gameId }, 'onGameRemoved')
@@ -2033,7 +2333,15 @@ export function createTavernPluginApi(deps) {
 
   function timelineChanged(gameId, change = {}) {
     if (!gameId || !TIMELINE_KINDS.has(change.kind)) return
-    if (change.kind !== 'fork') void checkVersions(gameId).catch(() => {})
+    if (change.kind !== 'fork') {
+      const changedTurn = Number(change.turn)
+      const cleared = deps.media?.clearStreaming?.({
+        sessionId: gameId,
+        ...(Number.isSafeInteger(changedTurn) && changedTurn > 0 ? { fromTurn: changedTurn } : {})
+      }) || 0
+      if (cleared > 0) void changed(gameId).catch(() => {})
+      void checkVersions(gameId).catch(() => {})
+    }
     if (!timelineHandlers.size) return
     const turn = Number(change.turn), known = Number.isSafeInteger(turn) && turn > 0
     void Promise.all([choicesFor(gameId), known ? deps.currentKey(gameId, turn).catch(() => null) : null]).then(([{ disabled }, textVersion]) =>
@@ -2420,6 +2728,52 @@ export function createTavernPluginApi(deps) {
 
   const mvuProviderRegistered = owner => typeof owner === 'string' && Array.from(mvuSettlementProviders.values()).some(e => e.owner === owner)
 
+  async function mvuControllersFor(gameId) {
+    if (!mvuControllers.size) return []
+    const choices = await choicesFor(gameId)
+    return Array.from(mvuControllers.values())
+      .filter(e => !choices.disabled.has(e.owner))
+      .sort(byOwnerName)
+      .map(e => ({
+        owner: e.owner,
+        name: e.name,
+        classification: e.classification ? structuredClone(e.classification) : null,
+        derived: e.derived || null,
+        derivedGraph: e.derivedGraph || null,
+        foregroundHidden: Array.isArray(e.foregroundHidden) ? [...e.foregroundHidden] : null,
+        foregroundVisible: Array.isArray(e.foregroundVisible) ? [...e.foregroundVisible] : null,
+        ...(typeof e.hideCodeUpdatesFromForeground === 'boolean' ? { hideCodeUpdatesFromForeground: e.hideCodeUpdatesFromForeground } : {}),
+        ...(typeof e.hideAllUpdatesFromForeground === 'boolean' ? { hideAllUpdatesFromForeground: e.hideAllUpdatesFromForeground } : {}),
+        modulate: e.modulate,
+        tick: e.tick,
+        derive: e.derive
+      }))
+  }
+
+  async function getMvuDependencyGraph(gameId, { card = null, inlineState = null, externalClassification = null } = {}) {
+    const controllers = await mvuControllersFor(gameId)
+    const classification = resolveMvuClassification({
+      card,
+      inlineState,
+      externalClassification,
+      pluginClassification: controllers.map(item => item?.classification).filter(Boolean)
+    })
+    return buildMvuDependencyGraph(controllers, { classification })
+  }
+
+  async function worldbookGatesFor(gameId) {
+    if (!worldbookGates.size) return []
+    const choices = await choicesFor(gameId)
+    return Array.from(worldbookGates.values())
+      .filter(e => !choices.disabled.has(e.owner))
+      .sort((a, b) => a.owner.localeCompare(b.owner) || a.id - b.id)
+      .map(e => ({ owner: e.owner, id: e.id, fn: e.fn }))
+  }
+
+  function recordWorldbookGateError(gameId, owner, error) {
+    recordError(gameId || null, owner || 'unknown', '世界书门控', error)
+  }
+
   function taskCatalog() {
     const item = (entry, kind) => ({
       task: 'plugin:' + entry.owner + ':' + entry.name, name: entry.title, plugin: entry.owner,
@@ -2530,7 +2884,7 @@ export function createTavernPluginApi(deps) {
 
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
-    mvuProvider, mvuProviderActive, mvuProviderRegistered, capabilities, toolModesFor, playPluginToolNames,
+    mvuProvider, mvuProviderActive, mvuProviderRegistered, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
     toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,

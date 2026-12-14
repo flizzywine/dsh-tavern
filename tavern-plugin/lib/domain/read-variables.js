@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import { dshParameterFields } from './dsh-tool-schema.js'
 import {lastTavernHelperVariables,latestTavernMessageVariableSnapshot} from './tavern-helper-context.js'
+import {hasForegroundHiddenRules,isPathHiddenFromForeground,isSubtreeHiddenFromForeground} from './mvu-foreground-visibility.js'
 const object=value=>value!==null&&typeof value==='object'
 const type=value=>value===null?'null':Array.isArray(value)?'array':typeof value
 const escape=value=>value.replace(/~/g,'~0').replace(/\//g,'~1')
@@ -23,7 +24,7 @@ export function settledVariables(chat,before=chat?.messages?.length??0){
   return {snapshot:lastTavernHelperVariables([], chat?.variables)?.stat_data,turn:0}
 }
 
-export function readVariables(chat,args={}, {settledOnly=false}={}) {
+export function readVariables(chat,args={}, {settledOnly=false,foregroundPolicy=null}={}) {
   if(!chat||!['story','script'].includes(chat.mode||'story'))throw Error('变量查询仅用于当前游玩会话')
   const action=args.action||'list',query=args.query||''
   let path=args.path||''
@@ -43,11 +44,14 @@ export function readVariables(chat,args={}, {settledOnly=false}={}) {
   }
   const cursor=offset=>Buffer.from(JSON.stringify({identity,offset})).toString('base64url')
   const base={available:true,action,path,revision,turn:turn??null,settlement:chat.settleStatus||'idle'}
+  const filterHidden=hasForegroundHiddenRules(foregroundPolicy)
+  if(filterHidden&&path&&isPathHiddenFromForeground(foregroundPolicy,path,snapshot))return {...base,found:false}
   let value=snapshot
   for(const key of path?path.slice(1).split('/').map(key=>key.replace(/~1/g,'/').replace(/~0/g,'~')):[]){
     if(!visible(key)||key==='constructor'||!object(value)||!Object.hasOwn(value,key))return {...base,found:false}
     value=value[key]
   }
+  if(filterHidden&&path&&isSubtreeHiddenFromForeground(foregroundPolicy,path,value,snapshot))return {...base,found:false}
   if(action==='read'&&!object(value)){
     if(typeof value==='string')return {...base,found:true,type:'string',value:value.slice(offset,offset+1000),truncated:offset+1000<value.length,nextCursor:offset+1000<value.length?cursor(offset+1000):null}
     return {...base,found:true,type:type(value),value,nextCursor:null}
@@ -58,6 +62,7 @@ export function readVariables(chat,args={}, {settledOnly=false}={}) {
       const frame=stack.at(-1)
       if(frame.index===frame.keys.length){stack.pop();continue}
       const key=frame.keys[frame.index++],child=frame.value[key],childPath=frame.path+'/'+escape(key)
+      if(filterHidden&&isSubtreeHiddenFromForeground(foregroundPolicy,childPath,child,snapshot))continue
       yield {path:childPath,type:type(child),value:child}
       if(recursive&&object(child))stack.push({value:child,path:childPath,keys:Object.keys(child).filter(visible),index:0})
     }
@@ -130,7 +135,7 @@ export const VARIABLE_READ_TOOL = {
   }
 }
 
-export function registerVariableReadTool({ tools, defineTool, chatForSession }) {
+export function registerVariableReadTool({ tools, defineTool, chatForSession, mvuForegroundPolicyFor }) {
   tools.register(defineTool({
     ...VARIABLE_READ_TOOL,
     parameters: dshParameterFields(VARIABLE_READ_TOOL.parameters),
@@ -141,7 +146,12 @@ export function registerVariableReadTool({ tools, defineTool, chatForSession }) 
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
-      return { report: readVariables(await chatForSession(exec?.agent?.session?.id || ''), args) }
+      const sessionId = exec?.agent?.session?.id || ''
+      const chat = await chatForSession(sessionId)
+      const foregroundPolicy = typeof mvuForegroundPolicyFor === 'function'
+        ? await mvuForegroundPolicyFor(chat, sessionId).catch(() => null)
+        : null
+      return { report: readVariables(chat, args, { foregroundPolicy }) }
     }
   }))
 }

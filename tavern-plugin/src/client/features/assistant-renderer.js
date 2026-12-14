@@ -1023,8 +1023,9 @@
 				const waitingForHistory = Boolean(currentView?.historyWindow && ownsTurn && !projection && settled && storyTurn>0 && storyTurn<latestProjectionTurn);
 				const playView = isPlayMode(liveState.view && liveState.view.mode) && storyTurn > 0 && !sessionTransitioning && ownsTurn;
 				const turnView = useTavernTurnView(props.sessionId);
-				const pluginMedia = useTavernPluginMedia(props.sessionId, storyTurn, playView && settled);
-				const pluginText = playView ? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId: props.sessionId, turn: storyTurn, streaming: data.status === "running" }) : null;
+				const streamingMedia = data.status === "running" || !settled;
+				const pluginMedia = useTavernPluginMedia(props.sessionId, storyTurn, playView, streamingMedia);
+				const pluginText = playView ? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId: props.sessionId, turn: storyTurn, streaming: streamingMedia }) : null;
 
                 // 正文走工具调用时整段正文一次性落地：宿主把提交折叠成一条普通回复，
                 // 消息 ID 带 tavern-tool-reply: 前缀。普通逐字流式的回复没有这个前缀，

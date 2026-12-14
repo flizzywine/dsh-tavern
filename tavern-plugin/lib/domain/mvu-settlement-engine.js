@@ -2,11 +2,15 @@ import { settlementTurn } from './chat-session-state.js'
 import { collectMvuHelperContext } from './mvu-background-settlement.js'
 import { applyMvuSettlementEffect } from './mvu-settlement-effect.js'
 import { cardMvuLimits } from './mvu-limits.js'
+import { resolveMvuClassification } from './mvu-classification.js'
+import { mergeDerivedAutoClassification } from './mvu-derived-graph.js'
+import { extractCardMvuVisibility } from './mvu-visibility.js'
 import { projectAgentMessageText } from './runtime-content-projection.js'
 import { pendingMvuTarget } from './settlement-turn.js'
 import { settledVariables } from './read-variables.js'
 import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { settlementBudgetRuleText } from './narrative-damper.js'
+import { normalizeDebugDirective, parseDebugPrefix } from './debug-prefix.js'
 import { resolveTurnGuides } from './turn-guides.js'
 
 function str(value) {
@@ -60,18 +64,47 @@ export function createMvuSettlementEngine(deps) {
       })
     }
     const turnNumber = settlementTurn(snapshot)
-    const persistedDamper = Object.values(snapshot.foregroundFrames || {})
+    const matchingFrame = Object.values(snapshot.foregroundFrames || {})
       .filter(item => item && item.kind === 'foreground' && Number(item.turn) === Number(turnNumber) && (!taskRun.basedOn.branchId || item.branchId === taskRun.basedOn.branchId))
-      .at(-1)?.source?.narrativeDamper || null
+      .at(-1) || null
+    const persistedDamper = matchingFrame?.source?.narrativeDamper || null
     const activeDamper = deps.narrativeDamper?.activeRuling?.(snapshot.id, turnNumber)?.ruling || persistedDamper
+    const turnUserMessage = Array.isArray(snapshot.messages)
+      ? snapshot.messages.slice(0, mvuTarget.messageId).findLast(message => message?.role === 'user')
+      : null
+    const parsedDebugUser = parseDebugPrefix(turnUserMessage?.sourceText ?? turnUserMessage?.text)
+    const debugDirective = matchingFrame?.source?.debugDirective
+      || (parsedDebugUser.active
+        ? (parsedDebugUser.forceBypass
+          ? { instruction: parsedDebugUser.instruction, mode: 'force', forceBypass: true }
+          : { instruction: parsedDebugUser.instruction })
+        : null)
+    const forceBypass = normalizeDebugDirective(debugDirective)?.forceBypass === true
     const baseUpdateRules = await mvuUpdateRules(snapshot, card, mvuTarget)
-    const damperBudgetRule = activeDamper ? settlementBudgetRuleText(activeDamper) : ''
+    const damperBudgetRule = !forceBypass && activeDamper ? settlementBudgetRuleText(activeDamper) : ''
     const baseline = settledVariables(snapshot, mvuTarget.messageId)
     const toolTurns = { after: baseline.turn, upTo: Number(mvuTarget.message.turn) }
+    const mvuControllers = typeof deps.pluginApi?.mvuControllersFor === 'function'
+      ? (await deps.pluginApi.mvuControllersFor(snapshot.sessionId) || [])
+      : []
+    const baseClassification = resolveMvuClassification({
+      card,
+      pluginClassification: mvuControllers.map(item => item?.classification).filter(Boolean)
+    })
+    const variableClassification = mvuControllers.length
+      ? mergeDerivedAutoClassification(baseClassification, mvuControllers)
+      : baseClassification
+    const mvuVisibility = (typeof deps.mvuVisibilityFor === 'function' ? await deps.mvuVisibilityFor(snapshot, card).catch(() => null) : null)
+      ?? extractCardMvuVisibility(card)
+      ?? snapshot.mvuVisibility
+      ?? snapshot.mvu?.visibility
+      ?? null
     const settlementInput = {
       onSubmission: submission => saveDelivery(submission),
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),
       guidance: mvuTarget.message.mvu.guidance || '',
+      ...(debugDirective ? { debugDirective } : {}),
+      ...(forceBypass ? { forceBypass: true } : {}),
       onPersistentSessionReady: id => taskRun.bindSession(id, { stateOnly: true }),
       backgroundTasks: backgroundTasksSettings,
       operationId: taskRun.operationId,
@@ -100,6 +133,9 @@ export function createMvuSettlementEngine(deps) {
         ...(typeof deps.extraVariableLimits === 'function' ? (await deps.extraVariableLimits(card, snapshot) || []) : [])
       ],
       variableConstraints: deps.variableConstraints?.(card, snapshot) || null,
+      ...(variableClassification ? { variableClassification } : {}),
+      ...(mvuVisibility ? { mvuVisibility } : {}),
+      ...(mvuControllers.length ? { mvuControllers } : {}),
       charName: card && card.name,
       macroState: snapshot.macroState,
       updateRules: damperBudgetRule ? [...(Array.isArray(baseUpdateRules) ? baseUpdateRules : []), damperBudgetRule] : baseUpdateRules,

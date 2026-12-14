@@ -1,6 +1,6 @@
 import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
 import { mergeWorldBooks } from './worldbook-merge.js'
-import { isMvuUpdateEntry } from './worldbook-recall.js'
+import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { worldBookChannel } from './worldbook-channel.js'
 import {
@@ -116,7 +116,7 @@ export function buildWorldBookPromptLayout({
     originOf = entry => lookup.get(Number(entry.sourceUid)) || { bookIndex: 0, originalEntry: entry }
   }
 
-  const enabled = (effectiveRecord.view?.entries || []).filter(entry => entry.enabled !== false && !isMvuUpdateEntry(entry))
+  const enabled = (effectiveRecord.view?.entries || []).filter(entry => entry.enabled !== false && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
   const prefixRaw = promptOrder(enabled.filter(entry => classifyWorldbookEntry(entry).kind === 'static-constant'))
   const tailRaw = promptOrder(enabled.filter(entry => {
     const type = classifyWorldbookEntry(entry)

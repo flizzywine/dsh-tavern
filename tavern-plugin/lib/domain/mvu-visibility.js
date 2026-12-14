@@ -72,19 +72,21 @@ const MVU_VISIBILITY_MODES = ['masked', 'trend', 'tiered', 'unlisted']
 function normalizeSingleMvuVisibilityRule(rawRule, rulePath, error) {
   if (typeof rawRule === 'string') {
     const shorthand = rawRule.trim().toLowerCase()
-    if (shorthand === 'masked' || shorthand === 'trend' || shorthand === 'unlisted') {
-      return { mode: shorthand, trend: shorthand === 'trend', placeholder: '？？？', largeDelta: 10 }
+    if (shorthand === 'masked' || shorthand === 'trend' || shorthand === 'unlisted' || shorthand === 'hidden') {
+      const mode = shorthand === 'hidden' ? 'unlisted' : shorthand
+      return { mode, trend: mode === 'trend', placeholder: '？？？', largeDelta: 10 }
     }
-    if (error) error(rulePath, '简写隐藏规则仅支持 "masked"、"trend" 或 "unlisted"')
+    if (error) error(rulePath, '简写隐藏规则仅支持 "masked"、"trend"、"unlisted" 或 "hidden"')
     return null
   }
   if (!mvuVisPlainObject(rawRule)) {
     if (error) error(rulePath, '隐藏规则必须是对象，如 { "mode": "trend" }')
     return null
   }
-  const rawMode = rawRule.mode === undefined ? 'masked' : mvuVisStr(rawRule.mode).trim().toLowerCase()
+  const rawModeInput = rawRule.mode === undefined ? 'masked' : mvuVisStr(rawRule.mode).trim().toLowerCase()
+  const rawMode = rawModeInput === 'hidden' ? 'unlisted' : rawModeInput
   if (!MVU_VISIBILITY_MODES.includes(rawMode)) {
-    if (error) error(rulePath + '/mode', 'mode 必须是 masked、trend、tiered 或 unlisted（连名字一起不列出）')
+    if (error) error(rulePath + '/mode', 'mode 必须是 masked、trend、tiered、unlisted 或 hidden（连名字一起不列出）')
     return null
   }
   const mode = rawMode === 'masked' && rawRule.trend === true ? 'trend' : rawMode

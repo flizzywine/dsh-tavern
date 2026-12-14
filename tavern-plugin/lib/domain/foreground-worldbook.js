@@ -5,7 +5,7 @@ import { currentVirtualState, withdrawnEntryText, virtualEntriesVersion, virtual
 import { promptOrder } from './worldbook-activation.js'
 import { worldbookRandomState, hasWorldbookRandom, entryRandom } from './worldbook-random.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
-import { fingerprint, isMvuUpdateEntry, isWorldBookTemplateEntry, prepareTemplateWorldbook, projectWorldBookRequest, worldbookTemplatesEnabled } from './worldbook-recall.js'
+import { fingerprint, isMvuCodeEntry, isMvuUpdateEntry, isWorldBookTemplateEntry, prepareTemplateWorldbook, projectWorldBookRequest, worldbookTemplatesEnabled } from './worldbook-recall.js'
 
 /** Persist only preprocessing differences. Original bodies stay authoritative in
  * the bound worldbook, never copied wholesale into a Chat header cache. */
@@ -170,7 +170,7 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
     if (snapshot.requestKey === requestKey && snapshot.projection) renderCache.set(ref, snapshot.projection)
   }
   const staticEntries = promptOrder((worldBook?.view?.entries || []).filter(entry =>
-    entry.enabled !== false && classify(entry).kind === 'static-constant' && !isMvuUpdateEntry(entry)
+    entry.enabled !== false && classify(entry).kind === 'static-constant' && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry)
     && staticWorldbookContent((original.get(entry.ref) || entry).content).trim() !== ''))
   const staticPrefix = staticEntries.map(entry => staticWorldbookContent((original.get(entry.ref) || entry).content)).join('\n\n')
   const dynamicBook = { ...worldBook, view: { ...worldBook?.view, entries: activePoolEntries } }
@@ -207,14 +207,15 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   const diagnosticRefs = new Set(projected.diagnostics.map(item => item.ref))
   for (const entry of toRender) {
     const type = classify(entry)
-    const output = renderedByRef.get(entry.ref)
+    const sourceEntry = original.get(entry.ref) || entry
+    const output = renderedByRef.get(entry.ref) || (type.gateControlled && !type.nativeFallback
+      ? { ref: entry.ref, text: staticWorldbookContent(sourceEntry.content).trim() } : undefined)
     if (!type.dynamic) { if (output) changed.push(output); continue }
     if (diagnosticRefs.has(entry.ref)) continue
     const text = output?.text || '', renderHash = virtualHash(text)
     const previous = chat.worldBookVirtualState?.scope === virtualState.scope ? chat.worldBookVirtualState.entries?.[entry.ref] : undefined
     const withdrawn = !text && Boolean(previous?.text || previous?.withdrawn)
     const contextText = text || (withdrawn ? withdrawnEntryText(entry.ref) : '')
-    const sourceEntry = original.get(entry.ref) || entry
     const projection = renderCache.get(entry.ref)
     const searchableOnly = type.channel !== 'tail' && !isWorldbookRuntimeEntry(sourceEntry) && projection?.helperVariableMacros !== true
     virtualState.entries[entry.ref] = { contextText, withdrawn, version: virtualEntryVersion(sourceEntry), text, renderHash, requestKey,

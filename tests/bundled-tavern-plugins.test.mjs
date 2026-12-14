@@ -233,6 +233,64 @@ for (const folder of ['dsh-tavern-fate-dice', 'dsh-tavern-plot-compass', 'dsh-ta
   test(`${folder} 默认加载，迁移旧版自动停用标记并保留手动停用`, t => checkBundledLoadDefault(t, folder))
 }
 
+test('记忆簿内置副本默认关闭，手动开启后持续生效，且可干净替换旧版手动 ZIP 安装并保留用户数据', async t => {
+  const sourceRoot = fileURLToPath(new URL('..', import.meta.url))
+  const folder = 'dsh-tavern-memory-book'
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-memory-book-bundle-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+  const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+  writeFileSync(path.join(profileDir, 'package.json'), '{}')
+
+  const sync = () => syncUserPlugins({ dataRoot, dshHome, logger: quiet })
+  const installer = createUserPluginInstaller({ dataRoot, sync })
+  const syncBundled = () => syncBundledTavernPlugins({ sourceRoot, dshHome, dataRoot, profileDir, logger: quiet })
+    .find(item => item.packageName === folder)
+  const listed = async () => (await installer.list()).find(item => item.folder === folder)
+
+  // 1. 全新安装默认关闭
+  const fresh = syncBundled()
+  assert.equal(fresh.action, 'installed')
+  assert.equal((await listed()).source.kind, 'builtin')
+  assert.equal((await listed()).enabled, false)
+  assert.equal((await listed()).state, 'disabled')
+  assert.equal((await sync()).plugins.some(p => p.name === folder), false)
+
+  // 手动开启后注册进运行清单，且后续同步保持开启
+  await installer.enable(folder)
+  assert.equal((await listed()).enabled, true)
+  assert.ok((await sync()).plugins.some(p => p.name === folder && p.main === './index.mjs'))
+  assert.equal(syncBundled().action, 'skipped')
+  assert.equal((await listed()).enabled, true)
+
+  // 2. 模拟用户之前手动通过 ZIP 安装了 0.1.0 旧版（处于启用状态），并留有 plugin-data 记忆数据
+  rmSync(fresh.target, { recursive: true, force: true })
+  const oldZip = writeZipEntries([
+    { path: 'package.json', content: JSON.stringify({ name: folder, version: '0.1.0', type: 'module', exports: { '.': './index.mjs', './client': './client.js' } }) },
+    { path: 'index.mjs', content: 'export const name = "dsh-tavern-memory-book"; export function apply() {}' },
+    { path: 'client.js', content: '// old zip client' },
+  ])
+  assert.equal((await installer.installFromZip(oldZip, 'dsh-tavern-memory-book.zip')).folder, folder)
+  assert.equal((await listed()).source.kind, 'zip')
+  const pluginDataDir = path.join(dataRoot, 'plugin-data')
+  mkdirSync(pluginDataDir, { recursive: true })
+  const userDataFile = path.join(pluginDataDir, `${folder}.json`)
+  const userData = JSON.stringify({ every: 10, budget: 1500 })
+  writeFileSync(userDataFile, userData)
+
+  // 同步内置版：应干净升级为 builtin、保留既有启用状态、不碰 plugin-data
+  const upgraded = syncBundled()
+  assert.equal(upgraded.action, 'upgraded')
+  assert.equal((await listed()).source.kind, 'builtin')
+  assert.equal((await listed()).enabled, true)
+  assert.equal(readFileSync(userDataFile, 'utf8'), userData)
+  assert.equal(syncBundled().action, 'skipped')
+  await assert.rejects(installer.remove(folder), /内置插件/)
+  const synced = await sync()
+  assert.ok(synced.plugins.some(p => p.name === folder && p.main === './index.mjs'))
+})
+
 test('发行副本默认启用，旧名成就 ZIP 迁移到新名并保留记录和停用状态', async t => {
   const sourceRoot = new URL('..', import.meta.url)
   const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-achievement-bundle-'))

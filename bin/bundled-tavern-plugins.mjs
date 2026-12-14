@@ -53,6 +53,13 @@ export const BUNDLED_TAVERN_PLUGINS = Object.freeze([
     source: ['tavern-plugin', 'packages', 'dsh-tavern-STcontext'],
     preserveExternalInstalls: true,
   },
+  {
+    folder: 'dsh-tavern-memory-book',
+    packageName: 'dsh-tavern-memory-book',
+    source: ['tavern-plugin', 'packages', 'dsh-tavern-memory-book'],
+    defaultDisabled: true,
+    runtimeFiles: Object.freeze(['package.json', 'index.mjs', 'lib/book.mjs', 'client.js']),
+  },
 ])
 
 /** 已整合进酒馆核心或其他内置插件而废弃的旧内置插件目录；同步时仅清理带 builtin 标记的旧副本，保留用户自建或 Git 检出目录。 */
@@ -153,7 +160,8 @@ function runtimeFilesMatch(expected, installed) {
 
 function runtimeProblem(directory, definition, runtimeImports = []) {
   try {
-    for (const file of [...bundledPluginRuntimeFiles(definition.packageName), ...runtimeImports]) {
+    const requiredFiles = definition.runtimeFiles || bundledPluginRuntimeFiles(definition.packageName)
+    for (const file of [...requiredFiles, ...runtimeImports]) {
       if (typeof file !== 'string' || /[:\\]/.test(file) || file.split('/').some(part => !part || part === '.' || part === '..')) {
         return '无效的运行文件路径'
       }

@@ -107,11 +107,19 @@ function itemFields(input, base = {}) {
   const point = has('anchorPoint') ? input.anchorPoint : has('anchor') && fields.anchor !== base.anchor ? null : base.anchorPoint
   if (point == null && base.anchorPoint) fields.anchorPoint = null
   if (point != null) {
-    if (!Number.isSafeInteger(point.para) || point.para < 1) throw invalid('anchorPoint 需要有效段号')
-    fields.anchorPoint = { para: point.para }
-    if (point.part !== undefined || point.end !== undefined) {
-      if (!Number.isSafeInteger(point.part) || point.part < 0 || !Number.isSafeInteger(point.end) || point.end < 1) throw invalid('anchorPoint 需要有效的正文位置')
-      Object.assign(fields.anchorPoint, { part: point.part, end: point.end })
+    if (typeof point !== 'object' || Array.isArray(point)) throw invalid('anchorPoint 必须是对象')
+    if (!Number.isSafeInteger(point.para) || point.para < 0) throw invalid('anchorPoint 需要有效段号')
+    if (point.para === 0) {
+      const part = point.part === undefined ? 0 : point.part
+      const end = point.end === undefined ? 0 : point.end
+      if (!Number.isSafeInteger(part) || part < 0 || end !== 0) throw invalid('anchorPoint 开头锚点需要有效的正文位置')
+      fields.anchorPoint = { para: 0, part, end: 0 }
+    } else {
+      fields.anchorPoint = { para: point.para }
+      if (point.part !== undefined || point.end !== undefined) {
+        if (!Number.isSafeInteger(point.part) || point.part < 0 || !Number.isSafeInteger(point.end) || point.end < 1) throw invalid('anchorPoint 需要有效的正文位置')
+        Object.assign(fields.anchorPoint, { part: point.part, end: point.end })
+      }
     }
   }
   const data = has('data') ? pluginData(input.data) : base.data
@@ -132,7 +140,9 @@ export function pluginMediaSession(itemId) {
 
 export function publicPluginMedia(item, current) {
   return {
-    id: item.id, owner: item.owner, turn: item.turn, textVersion: item.key, kind: item.kind, status: item.status,
+    id: item.id, owner: item.owner, turn: item.turn, textVersion: item.key,
+    ...(item.streaming === true ? { streaming: true } : {}),
+    kind: item.kind, status: item.status,
     progress: item.progress, anchor: item.anchor, ...(item.anchorPoint && { anchorPoint: { ...item.anchorPoint } }), caption: item.caption, error: item.error,
     attachment: item.attachment ? { ...item.attachment } : null,
     activity: item.activity ? { ...item.activity } : null, actions: (item.actions || []).map(action => ({ ...action })), prompt: item.prompt || '',
@@ -163,6 +173,9 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
   // disk on every turn query or image fetch after skipping profile-data-store's JSON cache.
   const indexCache = new Map()
   const writeSeq = new Map()
+  // Ephemeral streaming media keyed by sessionId; never persisted to disk.
+  const streamingBySession = new Map()
+  const MAX_STREAMING_PER_SESSION = 50
   registerWeakMemoryTrimmer(indexCache, cache => cache.clear())
 
   function normalizeState(value) {
@@ -406,7 +419,61 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
     else await store.remove(pathFor(chatId))
     for (const known of issuedKnown) if (known.startsWith(chatId + '\u0000')) issuedKnown.delete(known)
   }
-  return Object.freeze({ issue, attach, patch, remove, removeVersion, list, find, copyForFork, snapshot, importInto, rebindKeys, turns, removeChat, pathFor })
+  function publishStreaming({ sessionId, owner, turn, item, itemId }) {
+    const key = String(sessionId || '')
+    if (!key) throw invalid('sessionId 不能为空')
+    if (!Number.isSafeInteger(turn) || turn < 1) throw invalid('turn 必须是正整数')
+    const current = streamingBySession.get(key) || []
+    // Prune stale streaming entries from the same owner on earlier turns.
+    const next = current.filter(entry => !(entry.owner === owner && entry.turn < turn))
+    const existingIndex = itemId !== undefined
+      ? next.findIndex(entry => entry.id === itemId && entry.owner === owner && entry.turn === turn)
+      : -1
+    const at = now()
+    if (existingIndex >= 0) {
+      const previous = next[existingIndex]
+      const updated = { ...previous, ...itemFields(item, previous), updatedAt: at }
+      next[existingIndex] = updated
+      streamingBySession.set(key, next)
+      return structuredClone(updated)
+    }
+    const fields = itemFields(item)
+    if (next.length >= MAX_STREAMING_PER_SESSION) throw invalid('本轮流式插件媒体已达上限（' + MAX_STREAMING_PER_SESSION + ' 项）')
+    const recordId = itemId !== undefined ? String(itemId) : 'stream:' + pluginMediaId(key, id())
+    const record = { id: recordId, owner, turn, key: null, streaming: true, ...fields, createdAt: at, updatedAt: at }
+    next.push(record)
+    streamingBySession.set(key, next)
+    return structuredClone(record)
+  }
+  function clearStreaming({ sessionId, owner, turn, itemId, fromTurn } = {}) {
+    const key = String(sessionId || '')
+    const current = streamingBySession.get(key)
+    if (!current || !current.length) return 0
+    const kept = current.filter(entry => {
+      if (owner !== undefined && entry.owner !== owner) return true
+      if (itemId !== undefined) return entry.id !== itemId
+      if (fromTurn !== undefined) return entry.turn < fromTurn
+      if (turn !== undefined) return entry.turn !== turn
+      return false
+    })
+    const removed = current.length - kept.length
+    if (!kept.length) streamingBySession.delete(key)
+    else if (removed > 0) streamingBySession.set(key, kept)
+    return removed
+  }
+  function listStreaming({ sessionId, owner, turn } = {}) {
+    const current = streamingBySession.get(String(sessionId || ''))
+    if (!current || !current.length) return []
+    return current
+      .filter(entry => (owner === undefined || entry.owner === owner) && (turn === undefined || entry.turn === turn))
+      .map(entry => structuredClone(entry))
+  }
+  function streamingTurns(sessionId) {
+    const current = streamingBySession.get(String(sessionId || ''))
+    if (!current || !current.length) return []
+    return [...new Set(current.map(entry => entry.turn))].sort((a, b) => a - b)
+  }
+  return Object.freeze({ issue, attach, patch, remove, removeVersion, list, find, copyForFork, snapshot, importInto, rebindKeys, turns, removeChat, pathFor, publishStreaming, clearStreaming, listStreaming, streamingTurns })
 }
 
 const FILE_MEDIA_TYPES = {

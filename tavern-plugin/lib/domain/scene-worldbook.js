@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { projectAgentContent } from './runtime-content-projection.js'
-import { isMvuUpdateEntry } from './worldbook-recall.js'
+import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const digest = value => hash(JSON.stringify(value))
@@ -46,7 +46,7 @@ export function createSceneWorldbooks({ store, keepTurns = SCENE_WORLDBOOK_KEEP_
     let remaining = maxCharacters, omittedCount = 0
     function omit(entry) { omittedCount++; if (omitted.length < 20) omitted.push(String(entry.ref || '').slice(0, 200)) }
     for (const entry of worldBook.view.entries) {
-      if (!entry || entry.enabled === false || isMvuUpdateEntry(entry) || typeof entry.content !== 'string' || !entry.content.trim()) continue
+      if (!entry || entry.enabled === false || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || typeof entry.content !== 'string' || !entry.content.trim()) continue
       if (entries.length >= maxEntries || entry.content.length > remaining) { omit(entry); continue }
       const text = projectAgentContent(entry.content, { macroState: chat?.macroState, charName: card?.name }).agentText
       if (!text.trim()) continue

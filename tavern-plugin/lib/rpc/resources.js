@@ -1,6 +1,8 @@
 import { normalizeResourcePath } from '../domain/file-resources.js'
+import { currentVariableSnapshot } from '../domain/read-variables.js'
 import { scriptChapters } from '../domain/script-chapters.js'
 import { canonicalTavernSkillName } from '../domain/tavern-skills.js'
+import { annotateWorldbookEntriesWithGates } from '../domain/worldbook-gate.js'
 import { worldBookViewForWire } from '../domain/worldbook-resource.js'
 
 const SCRIPT_PREVIEW_CHUNKS_PER_PAGE = 10
@@ -17,10 +19,58 @@ function worldBookForClient(record, options) {
 export function createResourceHandlers(deps) {
   const { agentRegistry, bindScript, boundScriptActivation, chatForSession, chatHeaderForSession, ctx, dataRoot, deletePreset,
     deleteResource, deleteScript, exportSettingsBundle, fileResources, groupOfMode, guideLibrary,
-    importPreset, importScript, importSettingsBundle, importSource, listTavernResources, presetLibrary,
-    previewPreset, readScript, readTavernSettings, renameResource, resourceGraph, runtimePresets,
+    importPreset, importScript, importSettingsBundle, importSource, listTavernResources, onWorldbookGateError, presetLibrary,
+    previewPreset, readChat, readChatCard, readScript, readTavernSettings, renameResource, resourceGraph, runtimePresets,
     scriptContinuity, scriptNavigation, scriptOrganization, sessionActivity, skillImportFiles, str, tavernSkills, updateChat,
-    updateTavernSettings, worldBooks } = deps
+    updateTavernSettings, worldbookGates, worldBooks } = deps
+  function sameWorldBookSource(left, right) {
+    if (!left || !right || left.kind !== right.kind) return false
+    return left.kind === 'card' ? str(left.cardPath) === str(right.cardPath) : str(left.path) === str(right.path)
+  }
+  function bindingIncludesSource(binding, source) {
+    if (!binding || !source) return false
+    if (binding.kind === 'multiple') return (binding.books || []).some(book => sameWorldBookSource(book && book.source, source))
+    return sameWorldBookSource(binding.source, source)
+  }
+  async function isBookAssociatedWithChat(source, record, chat) {
+    if (!source || !chat) return false
+    if (record && record.globalEnabled === true) return true
+    const cardPath = str(chat.cardPath)
+    if (cardPath) {
+      if (source.kind === 'card' && str(source.cardPath) === cardPath) return true
+      if (typeof worldBooks.binding === 'function') {
+        const currentBinding = await worldBooks.binding(cardPath).catch(() => null)
+        if (bindingIncludesSource(currentBinding, source)) return true
+      }
+    }
+    if (!record && source.kind === 'standalone' && typeof worldBooks.catalog === 'function') {
+      const catalog = await worldBooks.catalog().catch(() => null)
+      if ((catalog?.standalone || []).some(item => str(item.path) === str(source.path) && item.globalEnabled === true)) return true
+    }
+    return false
+  }
+  async function resolveWorldBookGateContext(args, source, record) {
+    if (typeof worldbookGates !== 'function') return null
+    const sessionId = str(args && args.sessionId)
+    const chatId = str(args && args.chatId)
+    if (!sessionId && !chatId) return null
+    const chat = chatId && typeof readChat === 'function'
+      ? await readChat(chatId).catch(() => null)
+      : (sessionId && typeof chatForSession === 'function' ? await chatForSession(sessionId).catch(() => null) : null)
+    if (!chat) return null
+    if (typeof groupOfMode === 'function' && groupOfMode(chat.mode) !== 'play') return null
+    const gameId = str(chat.sessionId || sessionId)
+    if (!gameId) return null
+    const gates = await worldbookGates(gameId).catch(() => [])
+    if (!Array.isArray(gates) || !gates.length) return null
+    const targetSource = record?.source || source
+    if (!targetSource) return null
+    if (!await isBookAssociatedWithChat(targetSource, record, chat)) return null
+    const statData = currentVariableSnapshot(chat).snapshot
+    if (statData === undefined || statData === null) return null
+    const card = typeof readChatCard === 'function' ? await readChatCard(chat).catch(() => null) : null
+    return { gameId, chat, card, statData, gates }
+  }
   async function skillsWithWritingDefaults() {
     const [skills, settings] = await Promise.all([tavernSkills.list(), readTavernSettings()])
     const disabled = new Set(settings.defaultDisabledWritingSkills)
@@ -147,10 +197,14 @@ export function createResourceHandlers(deps) {
     },
     async getWorldBook(args) {
       const source = args && args.source
+      // When viewing a play session's associated worldbook with active gates,
+      // runtime gate status can change with statData even if the static file
+      // revision is unchanged, so skip the revision-only shortcut.
+      const gateContext = await resolveWorldBookGateContext(args, source, null)
       // A panel refresh may pass the revision it already holds. Answering that
       // from one stat keeps a reopen from loading or re-projecting the book.
       const ifRevision = args && args.ifRevision
-      if (ifRevision !== undefined && ifRevision !== null && typeof worldBooks.revision === 'function') {
+      if (!gateContext && ifRevision !== undefined && ifRevision !== null && typeof worldBooks.revision === 'function') {
         const revision = await worldBooks.revision(source).catch(() => null)
         if (revision !== null && revision !== undefined && String(revision) === String(ifRevision)) {
           return { unchanged: true, source, revision }
@@ -158,15 +212,35 @@ export function createResourceHandlers(deps) {
       }
       const record = await worldBooks.get(source)
       // Storage without a revision still needs the full-book comparison.
-      if (ifRevision !== undefined && ifRevision !== null && record && record.revision !== undefined && record.revision !== null
+      if (!gateContext && ifRevision !== undefined && ifRevision !== null && record && record.revision !== undefined && record.revision !== null
         && String(record.revision) === String(ifRevision)) {
         return { unchanged: true, source: record.source, revision: record.revision }
       }
+      let effectiveRecord = record
+      const activeGateContext = gateContext || await resolveWorldBookGateContext(args, source, record)
+      if (activeGateContext && Array.isArray(record?.view?.entries) && record.view.entries.length) {
+        const annotated = await annotateWorldbookEntriesWithGates({
+          entries: record.view.entries,
+          gates: activeGateContext.gates,
+          context: {
+            gameId: activeGateContext.gameId,
+            chat: activeGateContext.chat,
+            card: activeGateContext.card,
+            statData: activeGateContext.statData
+          },
+          onError: onWorldbookGateError
+        })
+        if (annotated.changed) {
+          effectiveRecord = Object.assign({}, record, {
+            view: Object.assign({}, record.view, { entries: annotated.entries })
+          })
+        }
+      }
       // 列表只要元数据：摘要视图省掉每条正文，几 MB 的书也能秒回。
       if (args && args.summaryOnly === true) {
-        return Object.assign(worldBookForClient(record, { summaryOnly: true }), { summaryOnly: true })
+        return Object.assign(worldBookForClient(effectiveRecord, { summaryOnly: true }), { summaryOnly: true })
       }
-      return worldBookForClient(record)
+      return worldBookForClient(effectiveRecord)
     },
     async getWorldBookPromptLayout(args) {
       const sessionId = str(args && args.sessionId)

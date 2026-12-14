@@ -208,7 +208,7 @@ export async function ensureSessionStablePrefix(session, text, storage, revision
 }
 
 /** Native system assembly is the only model-visible owner of fixed background. */
-export function sessionStablePrefixSections(session, openingText = '', chat = null) {
+export function sessionStablePrefixSections(session, openingText = '', chat = null, foregroundPolicy = null) {
   const prefix = readSessionStablePrefix(session)
   const stored = prefix?.message?.source
   const text = Array.isArray(stored?.sections) && stored.sections.length && typeof stored.fixedSystemText !== 'string'
@@ -218,7 +218,7 @@ export function sessionStablePrefixSections(session, openingText = '', chat = nu
   // Imports prepare their events before a native Session is published.
   const sections = active ? sourceSections(active) : []
   const rawDirectory = sessionVariableDirectorySection(session)
-  const directory = chat ? projectVariableDirectorySection(rawDirectory, chat) : rawDirectory
+  const directory = chat ? projectVariableDirectorySection(rawDirectory, chat, foregroundPolicy) : rawDirectory
   return directory ? [...sections, directory] : sections
 }
 

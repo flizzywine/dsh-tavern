@@ -1,4 +1,5 @@
 import { clampToLimit, describeMvuLimits, limitFailuresAt, limitsAt, parseMeter } from './mvu-limits.js'
+import { isDeltaOnlyPath, isProtectedMixedContainer, normalizeMvuClassification } from './mvu-classification.js'
 
 // The one check every write of MVU variables (stat_data) passes before it is saved:
 // path → owner → type, range and integer (the card's $meta.limits) → the rules' relations (a mod's constraints). Only the
@@ -119,10 +120,61 @@ function segmentsOf(operations) {
   return [...groups.values()]
 }
 
-/** One gate per card: its limits, the rule-owned paths and a mod's constraints ({ check, settle?, describe? }). */
-export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints = null } = {}) {
+/** One gate per card: its limits, the rule-owned paths, optional variable classification and a mod's constraints ({ check, settle?, describe? }). */
+export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints = null, classification = null } = {}) {
   const owned = ownedPaths.map(variablesPointer)
   const isOwned = pointer => owned.some(path => pathsOverlap(pointer, path))
+  const normalizedClassification = normalizeMvuClassification(classification)
+
+  /**
+   * Check co-managed write contracts on background settlement operations before applying them:
+   * - Protected mixed container: reject whole-object replace/remove/move on containers with Code-only subpaths.
+   * - Delta-only co-managed path: reject absolute replace (must use op: "delta").
+   */
+  function checkOperationContracts(operations = [], { source = 'settlement' } = {}) {
+    if (source !== 'settlement' || !normalizedClassification || !Array.isArray(operations) || !operations.length) {
+      return { failures: [], segments: segmentsOf(operations) }
+    }
+    const segments = segmentsOf(operations)
+    const failures = []
+    for (const operation of operations) {
+      const segment = segments.find(item => item.operations.includes(operation))
+      const pointers = operationPointers(operation)
+      let rejected = false
+      for (const pointer of pointers) {
+        if (['replace', 'remove', 'move'].includes(operation.op) && isProtectedMixedContainer(normalizedClassification, pointer)) {
+          const row = {
+            operation: operation.op,
+            path: pointer,
+            rule: 'code-container-split',
+            allowed: '容器内包含程序管理的子字段，请改为提交具体子路径（如 ' + pointer + '/子字段），禁止整对象 ' + operation.op,
+            message: pointer + ' 包含程序管理的子字段，禁止整对象 ' + operation.op + '；请改为提交需要修改的具体子路径',
+            ...(segment ? { segment: segment.id } : {})
+          }
+          failures.push(row)
+          segment?.failures.push(row)
+          rejected = true
+          break
+        }
+        if (operation.op === 'replace' && isDeltaOnlyPath(normalizedClassification, pointer)) {
+          const row = {
+            operation: operation.op,
+            path: pointer,
+            rule: 'delta-only',
+            allowed: '该字段由程序与剧情共同增减，仅接受 op="delta" 提交本轮净变化量，禁止用 replace 提交绝对值',
+            message: pointer + ' 由程序与剧情共同增减（deltaOnly），禁止用 replace 提交绝对值；请改用 op="delta" 提交本轮剧情净变化量',
+            ...(segment ? { segment: segment.id } : {})
+          }
+          failures.push(row)
+          segment?.failures.push(row)
+          rejected = true
+          break
+        }
+      }
+      if (rejected) continue
+    }
+    return { failures, segments }
+  }
 
   /**
    * before/after: variables ({ stat_data }). operations: the submitted operations, ruleOperations: the rule tools' (one
@@ -170,6 +222,15 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
         }
         fail(pointer, { rule: broken.rule, current: leaf.before, value: leaf.after, allowed: broken.allowed, message: broken.message })
         break
+      }
+    }
+    if (source === 'settlement' && normalizedClassification && operations.length) {
+      const contracts = checkOperationContracts(operations, { source })
+      for (const failure of contracts.failures) {
+        const segment = segments.find(item => item.pointers.some(pointer => pathsOverlap(failure.path, pointer)))
+        const row = { ...failure, ...(segment ? { segment: segment.id } : {}) }
+        failures.push(row)
+        segment?.failures.push(row)
       }
     }
     const changed = leaves.map(leaf => pointerOf(leaf.segments))
@@ -240,10 +301,10 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
   }
 
   function describe() {
-    return [describeMvuLimits(limits), ...(constraints?.describe?.() || [])].filter(Boolean).join('\n')
+    return [describeMvuLimits(limits, normalizedClassification), ...(constraints?.describe?.() || [])].filter(Boolean).join('\n')
   }
 
-  return Object.freeze({ check, prepare, describe, owned: Object.freeze([...owned]) })
+  return Object.freeze({ check, checkOperationContracts, prepare, describe, owned: Object.freeze([...owned]) })
 }
 
 /**

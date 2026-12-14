@@ -49,7 +49,7 @@ function hasHistoricalVariableFacts(messages) {
   return false
 }
 
-export function createWritingPreparation({ allowed, runAgent, readSources }) {
+export function createWritingPreparation({ allowed, runAgent, readSources, defaultEnabled }) {
   const entries = new Map()
 
   function register(owner, { prepare, settingsForGame } = {}) {
@@ -67,11 +67,15 @@ export function createWritingPreparation({ allowed, runAgent, readSources }) {
 
   async function forGame(gameId) {
     if (!entries.size) return null
+    const fallbackEnabled = typeof defaultEnabled === 'function'
+      ? await defaultEnabled(gameId) === true
+      : defaultEnabled !== false
     const applicable = []
     for (const entry of entries.values()) {
       if (!await allowed(entry.owner, gameId)) continue
       const settings = await entry.settingsForGame?.(gameId)
-      if (settings?.enabled !== false && !entry.lifetime.signal.aborted) {
+      const enabled = typeof settings?.enabled === 'boolean' ? settings.enabled : fallbackEnabled
+      if (enabled && !entry.lifetime.signal.aborted) {
         applicable.push({ ...entry, selection: settings?.selection, keepSubmitStory: settings?.keepSubmitStory === true })
       }
     }
@@ -289,5 +293,8 @@ export function createWritingPreparation({ allowed, runAgent, readSources }) {
     }
   }
 
-  return { register, forGame, prepare }
+  const has = owner => entries.has(owner)
+  const hasAny = () => entries.size > 0
+
+  return { register, forGame, prepare, has, hasAny }
 }

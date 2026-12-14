@@ -591,11 +591,12 @@ test('内置插件专属图标表与 registerPanel({ icon })：9 个内置插件
     'dsh-tavern-achievements',
     'dsh-tavern-STcontext',
     'dsh-tavern-style-recall',
-    'dsh-tavern-image'
+    'dsh-tavern-image',
+    'dsh-tavern-memory-book'
   ]
   const paths = expectedBuiltins.map(name => icons.builtinPluginIconPath(name))
-  assert.ok(paths.every(p => typeof p === 'string' && p.length > 10), '9 个内置插件都应有非空专属 SVG path')
-  assert.equal(new Set(paths).size, expectedBuiltins.length, '9 个内置插件图标 path 必须互不重复')
+  assert.ok(paths.every(p => typeof p === 'string' && p.length > 10), '10 个内置插件都应有非空专属 SVG path')
+  assert.equal(new Set(paths).size, expectedBuiltins.length, '10 个内置插件图标 path 必须互不重复')
   assert.equal(icons.builtinPluginIconPath('dsh-tavern-adventure-medal'), icons.builtinPluginIconPath('dsh-tavern-achievements'), '成就旧包名应映射到成就图标')
   assert.equal(icons.builtinPluginIconPath('dsh-tavern-comfy'), icons.builtinPluginIconPath('dsh-tavern-image'), '配图旧包名应映射到配图图标')
   assert.notEqual(

@@ -7,7 +7,7 @@ import { readClientSource } from '../helpers/runtime-artifacts.mjs'
 const source = await readClientSource()
 const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to))
 const code = slice('function worldBookEntryLamp(', 'function createWorldBookLibraryFeatureModule(') + '\n' +
-  slice('const WORLD_BOOK_SELECTIVE_LOGIC', 'function WorldBookLibraryTab(') +
+  slice('const WORLD_BOOK_CHANNEL_OPTIONS', 'function WorldBookLibraryTab(') +
   '\n({ WorldBookDetail, WorldBookEntryRow, WorldBookEntryEditor, WorldBookEntryText })'
 
 export function mountWorldBookDetail(view, { open = true, props: extra = {} } = {}) {

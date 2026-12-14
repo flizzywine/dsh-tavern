@@ -39,9 +39,13 @@ function pluginParagraphEnd(text, end) {
   return next ? next.index : text.length
 }
 
+function isPluginStartAnchorPoint(point) {
+  return Boolean(point && point.para === 0 && (point.end === undefined || point.end === 0))
+}
+
 /** Reconcile saved coordinates against the Markdown parts actually shown. */
 function resolvePluginTextAnchors(parts, anchors) {
-  if (!anchors.some(item => item.anchorPoint?.part !== undefined)) return anchors
+  if (!anchors.some(item => item.anchorPoint?.part !== undefined || isPluginStartAnchorPoint(item.anchorPoint))) return anchors
   const prose = parts.flatMap((part, index) => {
     if (part?.kind !== 'markdown') return []
     const text = String(part.text || '')
@@ -50,6 +54,11 @@ function resolvePluginTextAnchors(parts, anchors) {
   const byIndex = new Map(prose.map(part => [part.index, part]))
   return anchors.map(item => {
     const point = item.anchorPoint
+    if (isPluginStartAnchorPoint(point)) {
+      if (point.part !== undefined && byIndex.has(point.part)) return { ...item, anchorPoint: { ...point, para: 0, part: point.part, end: 0 } }
+      if (prose.length > 0) return { ...item, anchorPoint: { ...point, para: 0, part: prose[0].index, end: 0 } }
+      return { ...item, anchorPoint: null, anchor: '' }
+    }
     if (point?.part === undefined) return item
     const needle = pluginAnchorProjection(String(item.anchor || '')).normalized
     const saved = byIndex.get(point.part)
@@ -116,9 +125,12 @@ function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) 
   const projection = anchors.length ? pluginAnchorProjection(source) : null
   for (const item of anchors) {
     const point = item.anchorPoint
+    const isStart = isPluginStartAnchorPoint(point)
     if (point?.part !== undefined && point.part !== part) continue
-    let at = point?.part === part && point.end > 0 && point.end <= source.length
-      ? point.end : pluginAnchorInsertion(source, item.anchor, projection)
+    if (isStart && point.part === undefined && part !== 0) continue
+    let at = isStart ? 0
+      : point?.part === part && point.end > 0 && point.end <= source.length
+        ? point.end : pluginAnchorInsertion(source, item.anchor, projection)
     if (at < 0) continue
     const inside = kept.find(match => match.start < at && at < match.end)
     if (inside) at = inside.end

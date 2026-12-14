@@ -23,7 +23,7 @@ const SESSION_STATE_DIRECT_FIELDS = Object.freeze([
   'id', 'sessionId', '_storageRevision', 'mode', 'cardPath', 'cardContextRevision',
   'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks', 'disabledWritingSkills',
   'contextCompaction', 'updatedAt', 'timeline', 'candidateAgent', 'cardName', 'requestMode',
-  'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'candidates', 'taskMailbox',
+  'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'whiteGloveEnabled', 'candidates', 'taskMailbox',
   'regenInProgress', 'settleStatus', 'settleError', 'scriptState', 'ledger', 'ledgerTask',
   'hiddenDshErrorTurns', 'suppressedDshTurns', 'replacingDshTurns', 'failedRegenerationTarget',
   'regeneratedDshTurns', 'userInputEdits', 'lastCardSave', 'tavernHelperLifecycleRevision'
@@ -462,7 +462,7 @@ export function projectDisplayRuntimeState(chat, requestedTurn) {
 const BACKGROUND_CONFIG_DIRECT_FIELDS = Object.freeze([
   'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion',
   'modModels', 'backgroundModelSelection', 'backgroundModelRevision', 'backgroundTasks',
-  'candidateTabs', 'webSearchEnabled', 'storyOutputToolCall', 'disabledForegroundTools', 'cardContextRevision'
+  'candidateTabs', 'webSearchEnabled', 'whiteGloveEnabled', 'storyOutputToolCall', 'disabledForegroundTools', 'cardContextRevision'
 ])
 
 export const backgroundConfigHeaderFields = Object.freeze([

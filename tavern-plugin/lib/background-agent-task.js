@@ -758,14 +758,14 @@ export function createBackgroundAgentTask(options) {
         }
         settlementText = text
       }
-      const candidateNotes = input.task === 'candidate' && typeof options.pluginCandidate === 'function'
+      const candidateNotes = input.task === 'candidate' && input.candidateRequest?.transient !== true && typeof options.pluginCandidate === 'function'
         ? await options.pluginCandidate()?.sections(pluginContext).catch(() => []) || [] : []
       const candidateText = candidateNotes.length ? promptSection('plugin_task', promptSection('plugin_choice_requirements', candidateNotes.map(note => note.text).join('\n\n'))) : ''
       const ownTaskText = input.task === 'polish' || input.ownPrefix === true
       const taskText = ownTaskText ? (typeof input.taskText === 'function' ? input.taskText() : input.taskText)
         : backgroundTaskPrompt({ input, turnContext: scriptContext?.turnContext ?? input.turnContext, worldbook: snapshot, worldbookUpdate, systemUpdate,
           pluginText: [settlementText, candidateText].filter(Boolean).join('\n\n') })
-      if (input.continueOwnConversation) conversationBoundary = completedBoundary(sessionEvents(agent.session)) ?? -1
+      if (input.continueOwnConversation || input.ephemeralTurn === true) conversationBoundary = completedBoundary(sessionEvents(agent.session)) ?? -1
       if (!sharedContext && !ownTaskText) {
         for (const message of input.messages || []) agent.followup({ ...message, id: randomUUID(), source: message.source || { kind: 'plugin:dsh-tavern' } })
       } else if (input.fromUser === true) {

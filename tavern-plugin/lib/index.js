@@ -17,6 +17,9 @@ import { createConversationBackgroundSettings } from './domain/conversation-back
 import { createChatWrites } from './domain/chat-writes.js'
 import { createCardEditor, CARD_PROJECTION_REVISIONS, cardProjectionRevisionOf, bumpCardProjectionState } from './domain/card-editor.js'
 import { ensureSessionVariableDirectory } from './domain/session-variable-directory.js'
+import { buildMvuForegroundPolicy } from './domain/mvu-foreground-visibility.js'
+import { resolveMvuClassification } from './domain/mvu-classification.js'
+import { mergeDerivedAutoClassification } from './domain/mvu-derived-graph.js'
 import {createTavernClientAssets} from './domain/tavern-client-assets.js'
 import { registerTavernHttpRoutes } from './http/routes.js'
 import { verifyPublicHostname } from './http/public-hostname.js'
@@ -1638,6 +1641,31 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => foregroundCapabilities.dispose(), 'dsh-tavern: foreground capabilities')
   const playCardSnapshots = createPlayCardSnapshots({ worldBooks, planner: contextPlanner, readCard: readChatCard, readLatestCard, writeChat, updateChat })
   const ensurePlayCardSnapshot = playCardSnapshots.ensure
+  async function mvuForegroundPolicyFor(chat, sessionId = chat?.sessionId) {
+    if (!chat || !['story', 'script'].includes(chat.mode || 'story')) return null
+    const id = str(sessionId || chat.sessionId)
+    const [controllers, extensions] = await Promise.all([
+      id && typeof pluginApi?.mvuControllersFor === 'function'
+        ? pluginApi.mvuControllersFor(id).catch(() => [])
+        : Promise.resolve([]),
+      chat.cardPath || chat.cardId || chat.cardDefinitionSnapshot
+        ? readCardExtensionSources(chat.cardPath || chat.cardId, chat).catch(() => null)
+        : Promise.resolve(null)
+    ])
+    const mvuVisibility = extensions?.mvuVisibility ?? sessionProjection.visibility(chat) ?? chat.mvuVisibility ?? chat.mvu?.visibility ?? null
+    const baseClassification = resolveMvuClassification({
+      externalClassification: extensions?.mvuClassification ?? null,
+      pluginClassification: controllers.map(item => item?.classification).filter(Boolean)
+    })
+    const classification = controllers.length
+      ? mergeDerivedAutoClassification(baseClassification, controllers)
+      : baseClassification
+    return buildMvuForegroundPolicy({
+      controllers,
+      mvuVisibility,
+      classification
+    })
+  }
   async function ensureNativeSystemPrefix(session, chat) {
     // Rebuilding the snapshot persists the complete Chat; a bounded history cannot.
     if (isScopedMessages(chat?.messages) && playCardSnapshots.settled(chat) === undefined) chat = await chatForSession(session.id)
@@ -1646,7 +1674,8 @@ export async function apply(ctx, config) {
     const cardAgent = chat.mode === 'card' && chat.cardEditContext?.version !== 1
     const text = !cardAgent && before?.version === 3 && revision <= before.revision ? '' : await ensurePlayCardSnapshot(chat)
     const prefix = await ensureSessionStablePrefix(session, text, stablePrefixStorage, revision)
-    const directory = cardAgent ? false : ensureSessionVariableDirectory(session, chat)
+    const foregroundPolicy = cardAgent ? null : await mvuForegroundPolicyFor(chat, session.id)
+    const directory = cardAgent ? false : ensureSessionVariableDirectory(session, chat, foregroundPolicy)
     if (directory || prefix && prefix.event !== before?.event) await sessionStore.flush(session)
     return prefix
   }
@@ -1737,6 +1766,8 @@ export async function apply(ctx, config) {
       globalVariables: readPromptTemplateGlobalVariables, settings: async () => (await tavernExtensionSettings.read()).EjsTemplate
     },
     poolEntries: input => pluginApi.worldbookPoolEntries(input),
+    worldbookGates: async gameId => pluginApi?.worldbookGatesFor?.(gameId) ?? [],
+    onWorldbookGateError: (gate, error, gameId) => pluginApi?.recordWorldbookGateError?.(gameId, gate?.owner, error),
     pluginScanTexts: async input => pluginApi?.worldbookScanTexts(input) ?? []
   })
   const cardLeftovers = createCardLeftovers({ dataRoot, profileData, castAssets, worldbookFiles: playWorldbooks.files, presentationObservers })
@@ -1972,6 +2003,14 @@ export async function apply(ctx, config) {
     })
     return { name: target, worldbookRemoved: result.removed, worldbookEdited: result.edited }
   }
+  function readReplyPrefix(sessionId, turn) {
+    const agent = agentRegistry.get(sessionId)
+    const session = sessionStore.get(sessionId) || agent?.session
+    const targetTurn = turn === undefined
+      ? (agent?.phase?.kind === 'running' ? Math.max(0, Number(agent.phase.turn) || 0) : 0)
+      : turn
+    return targetTurn > 0 ? (assistantResultForTurn(session, targetTurn)?.text || '') : ''
+  }
   // Work other modules report as busy to the deployment gate (getDeploymentActivity).
   const deploymentWork = []
   await stageRuntime.start({hostLibrary, contextHost, dataRoot, uploads, activeStageSkin, workbenchAuthority,
@@ -1980,7 +2019,7 @@ export async function apply(ctx, config) {
     presentationObservers, settlementParticipants, workflow, modelSlots, chatHeaderForSession, dialogueBubbles, activeRoundBodies, voiceBackfillLines, voiceBackfillKept,
     // No background task starts while the game is compacted (ADR 0003); the coordinator's own guard.
     backgroundBlocked: chat => Boolean(compaction?.autoCompaction?.blocked(chat)),
-    readReplyPrefix:(sessionId,turn) => assistantResultForTurn(sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session,turn)?.text || '',
+    readReplyPrefix,
  worldBooks, containStage, cardsActive: () => assetCardsActive, llm, requestPerformance, sessionSignals, coordinationEvents, fileResources, cardPreparation, cardStorage, cardPlugins, bumpCardProjectionRevision, syncCardName, readChat, readChatCard, readStageChat, stageReads, readRoundView, storyEvents, deploymentWork, backgroundTaskPolicies, chatForSession, chatPersistence, chatJournalStore, rawUpdateChat, updateChat, updateChatMessage, patchChat, storyTimeline, replyDisplayForChat, sessionActivity, modelSelection, resolveSlot, readTavernSettings, callModel, modelRequestLog, backgroundAgentRunner, tavernScriptHostAdapter, tavernScriptDispatch})
   const mvuSettlement = createMvuSettlementModule({
     model: backgroundAgentRunner,
@@ -2029,7 +2068,7 @@ export async function apply(ctx, config) {
   // ---------- 插件接口：读人物卡与历史、改变量、后台任务（docs/plugin-api.md） ----------
   const pluginApiBridge = createPluginApiBridge({
     ctx, dataRoot, tavernVersion: TAVERN_PACKAGE_VERSION, profileData, fileResources,
-    agentRegistry, foregroundSessionHost, withForegroundTaskAgent, sessionPatch, sessionSignals,
+    agentRegistry, sessionStore, foregroundSessionHost, withForegroundTaskAgent, sessionPatch, sessionSignals,
     storyEvents, workflow, scriptLibrary, scriptContinuity, readScript, replyStreamRewriters,
     stageRuntime, cardStageExtension, cardPreparation, cardPlugins, cardProjectionRevision,
     readCardWorkspace, readLatestCard, readChatCard, readCardExtensions, updateCard, listCards,
@@ -2039,13 +2078,15 @@ export async function apply(ctx, config) {
     modelRequestLog, requestPerformance, runtimeLogs, historyRecall, historyRecallChat,
     chatForSession, readOnlyChatForSession, chatHeaderForSession, chatSliceForSession,
     sessionStateForSession, readChat, patchChat, boundedHistory, normalizeChat, groupOfMode,
-    playCardSnapshots, contextPlanner, mvuWriteGateFor, pluginTurnRegexScripts, pluginMedia,
+    playCardSnapshots, contextPlanner, mvuWriteGateFor, mvuForegroundPolicyFor, readReplyPrefix, pluginTurnRegexScripts, pluginMedia,
     pluginData, pluginDataStore, pluginTurns, backgroundAgentRunner, backgroundModelSelection,
     backgroundConfigForSession, backgroundTools: BACKGROUND_TOOLS, modelSelection,
     tavernModelCatalog, readTavernSettings, updateTavernSettings, writingPreparationBindingPath,
     characterDesignDocuments, removeCharacterDesignEntry, requireDamperSettings, taskStateReader,
     exportConversation, exportGameSave,
     getBackgroundTasks: () => backgroundTasks,
+    getCandidateGenerator: () => candidateGenerator,
+    getCandidateContextReader: () => candidateContextReader,
     getCandidateWorldbookPreparation: () => candidateWorldbookPreparation,
     getNarrativeDamper: () => narrativeDamper,
     getStartPluginTask: () => startPluginTask,
@@ -2286,11 +2327,18 @@ export async function apply(ctx, config) {
       const doc = await readCard(cardPath).catch(() => undefined)
       return str(doc?.data?.name || doc?.name || '')
     },
+    mvuForegroundPolicyFor,
     logger: console
   })
   const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, tavernScriptDispatch, settlementParticipants,
     extraVariableLimits: storyGraphEnabled ? storyGraphRuntime.extraVariableLimits : undefined,
     narrativeDamper, pluginApi, readPendingTurn: gameId => pluginTurns.readPendingTurn(gameId),
+    mvuVisibilityFor: async chat => {
+      const extensions = chat?.cardPath || chat?.cardId || chat?.cardDefinitionSnapshot
+        ? await readCardExtensionSources(chat.cardPath || chat.cardId, chat).catch(() => null)
+        : null
+      return extensions?.mvuVisibility ?? sessionProjection.visibility(chat) ?? chat?.mvuVisibility ?? chat?.mvu?.visibility ?? null
+    },
     // What the reply's mod tools settled for its variables (their settlement(results) in tools.js), over the given turns.
     // The rules' constraints on the card's variables (its tools' variables hook), for the settlement's write check and prompt.
     variableConstraints: (card, chat) => cardVariableRules(card, chat).constraints,
@@ -2707,7 +2755,8 @@ export async function apply(ctx, config) {
     bodyEditor,
     gameFootprint,
     sessionSignals,
-    notifyPluginTimeline
+    notifyPluginTimeline,
+    mvuForegroundPolicyFor
   })
 
   // 小组件变量、CG 图鉴、舞台计时器（stage-module.js）。
@@ -2901,9 +2950,11 @@ export async function apply(ctx, config) {
     createResourceHandlers({
       agentRegistry, bindScript, boundScriptActivation, chatForSession, chatHeaderForSession, ctx, dataRoot, deletePreset, deleteResource,
       deleteScript, exportSettingsBundle, fileResources, groupOfMode, guideLibrary, importPreset, importScript,
-      importSettingsBundle, importSource, listTavernResources, presetLibrary, previewPreset, readScript,
+      importSettingsBundle, importSource, listTavernResources, presetLibrary, previewPreset, readChat, readChatCard, readScript,
       readTavernSettings, renameResource, resourceGraph, runtimePresets, scriptContinuity, scriptNavigation, scriptOrganization, sessionActivity,
       skillImportFiles, str, tavernSkills, updateChat, updateTavernSettings, worldBooks,
+      worldbookGates: async gameId => pluginApi?.worldbookGatesFor?.(gameId) ?? [],
+      onWorldbookGateError: (gate, error, gameId) => pluginApi?.recordWorldbookGateError?.(gameId, gate?.owner, error),
       get invalidateTavernSkills() { return skillHostRuntime.invalidateTavernSkills }, frameStorage,
     }),
     createWorldbookInspectorHandlers({ agentRegistry, chatForSession: sessionStateForSession, worldbookSkillProvider: playWorldbooks.files, sessionDebugEvidence }),
@@ -3289,6 +3340,7 @@ export async function apply(ctx, config) {
       ensureSessionPrefix: async function (input) {
         return await ensureNativeSystemPrefix(input.payload.agent.session, input.chat)
       },
+      mvuForegroundPolicyFor,
       controlledToolNames,
       pluginToolModes: name => pluginApi.toolModesFor(name),
       playPluginToolNames: pluginApi.playPluginToolNames
@@ -3311,6 +3363,7 @@ export async function apply(ctx, config) {
     },
     ctx,
     foregroundStrategies,
+    mvuForegroundPolicyFor,
     persistClearedBodyEdits,
     requestCoordinates,
     requestIdForMessages,
@@ -3385,6 +3438,7 @@ export async function apply(ctx, config) {
     ensureNativeSystemPrefix,
     foregroundHandoff,
     foregroundStrategies,
+    mvuForegroundPolicyFor,
     // The story request's system prefix: its book with this turn's foreground capabilities (dialogue format, roster, mod rules).
     nativeWorldBookTemplateContext: (chat, card, options) => playWorldbooks.projectPrefix(chat, card, { ...options, foreground: true }),
     persistClearedBodyEdits,
@@ -3454,7 +3508,7 @@ export async function apply(ctx, config) {
       tools,
     })
 
-    registerVariableReadTool({tools,defineTool,chatForSession:readOnlyChatForSession})
+    registerVariableReadTool({tools,defineTool,chatForSession:readOnlyChatForSession,mvuForegroundPolicyFor})
 
     const checkCard = createCardValidationCheck({ cardMemory, fileResources, cardChecks: modTools.filter(tool => tool.checkCard).map(tool => tool.checkCard) })
     registerCardReadingTools({

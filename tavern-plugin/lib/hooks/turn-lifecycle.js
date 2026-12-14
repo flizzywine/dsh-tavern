@@ -153,6 +153,7 @@ export function registerTurnLifecycleHooks({
   foregroundHandoff,
   foregroundStrategies,
   flushQueuedBodyEdits,
+  mvuForegroundPolicyFor,
   nativeWorldBookTemplateContext,
   persistClearedBodyEdits,
   pluginPromptSections,
@@ -329,11 +330,14 @@ export function registerTurnLifecycleHooks({
     if (chat && chat.requestMode !== 'sillytavern' && ['story', 'script', 'card'].includes(mode)) {
       await timed('prefix', () => ensureNativeSystemPrefix(agent.session, chat))
     }
+    const foregroundPolicy = chat && ['story', 'script'].includes(mode) && typeof mvuForegroundPolicyFor === 'function'
+      ? await mvuForegroundPolicyFor(chat, agent.session.id).catch(() => null)
+      : null
     const pureWriter = ['story', 'script'].includes(mode) ? await writingPreparation?.forGame(agent.session.id) : null
     if (pureWriter) {
       const pureAssembled = await hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
         sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter,
-        fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat)
+        fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat, foregroundPolicy)
       }))
       const appendText = typeof systemAppend === 'function' ? systemAppend(agent.session.id) : (typeof runtimePrompt === 'function' ? runtimePrompt('system-append') : '')
       return appendWithdrawnCommittedSections(
@@ -362,7 +366,7 @@ export function registerTurnLifecycleHooks({
         }))
         : Promise.resolve([])
     ])
-    let fixedSystemSections = sessionStablePrefixSections(agent.session, '', chat)
+    let fixedSystemSections = sessionStablePrefixSections(agent.session, '', chat, foregroundPolicy)
     let deferWorldbook = false
     if (needWorldbook && projectedWorldbook) {
       deferWorldbook = nativeWorldbook && !!context.signal && projectedWorldbook.visibilityPending === true

@@ -7,7 +7,7 @@ import { projectAgentContent } from './runtime-content-projection.js'
 import { hasTavernHelperVariableMacro, renderTavernHelperVariableMacros } from './tavern-helper-variable-macros.js'
 import { tavernPromptMessageVariables } from './tavern-helper-context.js'
 import { activateWorldBook, promptOrder, worldBookSettings } from './worldbook-activation.js'
-import { isMvuUpdateEntry } from './worldbook-mvu-entry.js'
+import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 import { applyTemplateStateChanges } from './template-state-patch.js'
 
 const READ_COOLDOWN_TURNS = 10
@@ -151,7 +151,7 @@ function transcriptOf(chat) {
     })
 }
 
-export { isMvuUpdateEntry }
+export { isMvuUpdateEntry, isMvuCodeEntry }
 
 export function mvuUpdateRulesFromWorldBook(worldBook) {
   return enabledEntries(worldBook).filter(isMvuUpdateEntry).map(function (entry) {
@@ -193,7 +193,7 @@ function readRecorder(entries, turn) {
 export function constantWorldBookContext(input = {}) {
   const entries = promptOrder(enabledEntries(input.worldBook).filter(function (entry) {
     const content = staticWorldbookContent(entry.content)
-    if (!content.trim() || isMvuUpdateEntry(entry) || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(content) || hasWorldbookRandom(content) || hasWorldbookStateReads(content)) return false
+    if (!content.trim() || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(content) || hasWorldbookRandom(content) || hasWorldbookStateReads(content)) return false
     const channel = worldBookChannel(entry)
     if (channel === 'tail') return false
     return channel === 'prefix' || entry.constant === true
@@ -272,7 +272,7 @@ export async function projectWorldBookTemplates(input = {}) {
   if (!runtime || typeof runtime.render !== 'function') throw new Error('缺少世界书模板运行时')
   const resources = allEntries(input.worldBook)
   const controllers = promptOrder((input.selectedEntries || resources).filter(function (entry) {
-    return (entry.enabled !== false || (input.activationRequests || []).some(request => request.ref === entry.ref && request.force)) && (input.selectedEntries || entry.constant === true) && (input.mvuUpdateOnly === true ? isMvuUpdateEntry(entry) : !isMvuUpdateEntry(entry)) && (input.includeConstants === true || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(entry.content))
+    return (entry.enabled !== false || (input.activationRequests || []).some(request => request.ref === entry.ref && request.force)) && (input.selectedEntries || entry.constant === true) && !isMvuCodeEntry(entry) && (input.mvuUpdateOnly === true ? isMvuUpdateEntry(entry) : !isMvuUpdateEntry(entry)) && (input.includeConstants === true || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(entry.content))
   }))
   const projectedEntries = []
   const messageVariables = input.messageVariables ?? tavernPromptMessageVariables(input.chat) ?? {}
@@ -384,7 +384,7 @@ export async function projectWorldBookTemplates(input = {}) {
     refs.push(str(entry.ref))
   }
   // EJS may emit a group's opening/closing tags; place the rendered span together.
-  const { foregroundRefs, prefixRefs } = worldbookPlacement([...resources.filter(entry => !isMvuUpdateEntry(entry)), ...controllers.filter(entry => entry.enabled === false).map(entry => ({ ...entry, enabled: true }))], projectedEntries)
+  const { foregroundRefs, prefixRefs } = worldbookPlacement([...resources.filter(entry => !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry)), ...controllers.filter(entry => entry.enabled === false).map(entry => ({ ...entry, enabled: true }))], projectedEntries)
   return {
     context: context.join('\n\n'),
     renderedEntries: projectedEntries.map(entry => ({ ref: entry.ref, text: entry.content, location: foregroundRefs.has(entry.ref) ? 'foreground' : 'prefix', ...(foregroundRefs.has(entry.ref) && prefixRefs.has(entry.ref) ? { alsoInPrefix: true } : {}) })),
@@ -402,7 +402,7 @@ export async function projectWorldBookTemplates(input = {}) {
  * only for callers that pass read history (foreground dynamic projection intentionally omits it). */
 export function prepareWorldBookRecall(input = {}) {
   const forced = new Set((input.activationRequests || []).filter(request => request.force).map(request => request.ref))
-  const all = allEntries(input.worldBook).filter(entry => (entry.enabled !== false || forced.has(entry.ref)) && str(entry.content).trim() && !isMvuUpdateEntry(entry))
+  const all = allEntries(input.worldBook).filter(entry => (entry.enabled !== false || forced.has(entry.ref)) && str(entry.content).trim() && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry))
   const emptyRecorder = readRecorder([], input.turn)
   if (!input.worldBook || !input.worldBook.view) {
     return { kind: 'skip', context: '', refs: [], totalChars: 0, reason: 'unbound', recordReads: emptyRecorder }
