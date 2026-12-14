@@ -173,6 +173,7 @@
 		}
 
 		function createWorldBookLibraryFeatureModule() {
+		const bookWrites = createLibraryWriteQueue();
 		// @include features/worldbook-detail.js
 		// @include features/worldbook-layout.js
 		function WorldBookLibraryTab(props) {
@@ -214,6 +215,16 @@
 			const loadSequence = React.useRef(0);
 			const refreshModule = React.useRef(null);
 			const draftDirty = React.useRef(false);
+			const activeSourceRef = React.useRef(null);
+			activeSourceRef.current = record ? record.source : null;
+			function sameSource(left, right) {
+				if (!left || !right || left.kind !== right.kind) return false;
+				return left.kind === "card" ? left.cardPath === right.cardPath : left.path === right.path;
+			}
+			function sourceKey(source) {
+				if (!source) return "";
+				return source.kind === "card" ? "card:" + source.cardPath : "standalone:" + source.path;
+			}
 			const [recordStale, setRecordStale] = React.useState(false);
 			const requestedSource = props.tab && props.tab.meta && props.tab.meta.worldBookSource ? props.tab.meta.worldBookSource : null;
 			const sessionMode = useTavernSessionMode(props.scope.sessionId);
@@ -238,26 +249,45 @@
 				return refreshModule.current.whenIdle();
 			}
 			function load(source, entryRef, fromLayout) {
+				const loadId = ++loadSequence.current;
+				const sameBook = Boolean(source && sameSource(activeSourceRef.current, source));
 				setRecordStale(false);
 				setInitialEntryRef(entryRef || "");
 				setReturnToLayout(Boolean(fromLayout));
 				if (source) setLayoutOpen(false);
-				if (!source) { setRecord(null); setAssociations(null); return Promise.resolve(); }
+				if (!source) {
+					activeSourceRef.current = null;
+					draftDirty.current = false;
+					setRecordLoading(false);
+					setRecord(null);
+					setAssociations(null);
+					return Promise.resolve();
+				}
+				if (!sameBook) {
+					activeSourceRef.current = null;
+					draftDirty.current = false;
+					setRecord(null);
+					setAssociations(null);
+				}
 				setRecordLoading(true); setError("");
 				// Entries paint as soon as the book is read: the association scan walks the whole
 				// card library for the binding panel below, so it must not hold the book open.
-				const loadId = ++loadSequence.current;
 				// 已经拿着同一本书的 revision 时走条件读取：文件没改就复用本地这份，
 				// 不再把整本文档取回来再解析一遍。
-				const known = record && record.source && JSON.stringify(record.source) === JSON.stringify(source) ? record.revision : null;
+				const known = sameBook && record ? record.revision : null;
 				const bookArgs = known === undefined || known === null ? { source: source } : { source: source, ifRevision: known };
-				const bookRequest = rpcWithTimeout("getWorldBook", bookArgs, props.scope.sessionId).then(function (result) {
+				const bookRequest = bookWrites.wait(sourceKey(source)).then(function () {
+					if (loadSequence.current !== loadId) return;
+					return rpcWithTimeout("getWorldBook", bookArgs, props.scope.sessionId);
+				}).then(function (result) {
 					if (loadSequence.current !== loadId) return;
 					if (result && result.unchanged === true) { setRecordLoading(false); return; }
+					activeSourceRef.current = result && result.source ? result.source : source;
 					setRecord(result);
 					setRecordLoading(false);
 				}, function (err) {
 					if (loadSequence.current !== loadId) return;
+					activeSourceRef.current = null;
 					setRecord(null); setAssociations(null);
 					setError(String(err && err.message || err)); setRecordLoading(false);
 				});
@@ -270,7 +300,7 @@
 			function reloadAssociations(source) {
 				return rpcWithTimeout("getWorldBookAssociations", { source: source }, props.scope.sessionId).then(function (result) {
 					const relations = result && result.associations ? result.associations : { cards: [], boundCards: [], conflict: false };
-					setAssociations(relations);
+					if (sameSource(activeSourceRef.current, source)) setAssociations(relations);
 					return relations;
 				});
 			}
@@ -292,13 +322,18 @@
 				const ifRevision = record.revision === undefined ? null : record.revision;
 				return Promise.all([listed, summaryTask, rpcWithTimeout("getWorldBook", { source: source, ifRevision: ifRevision }, props.scope.sessionId).then(function (result) {
 					if (result && result.unchanged === true) return;
-					setRecord(function (current) { return current && JSON.stringify(current.source) === JSON.stringify(source) && !draftDirty.current ? result : current; });
+					setRecord(function (current) { return current === record && !draftDirty.current ? result : current; });
 				}, function () {})]);
 			}
 			useVisibleDataRefresh(props.visible, function (event) { return tavernDataChangeAffects(event, ["worldbooks", "cards"], "worldbooks"); }, refreshAll, props.scope.sessionId);
 			React.useEffect(function () { return function () { refreshModule.current.dispose(); }; }, []);
 			React.useEffect(function () { if (requestedSource) load(requestedSource); }, [JSON.stringify(requestedSource)]);
 			function clear() {
+				loadSequence.current += 1;
+				activeSourceRef.current = null;
+				draftDirty.current = false;
+				setRecordStale(false);
+				setRecordLoading(false);
 				setRecord(null); setAssociations(null); setInitialEntryRef("");
 				if (returnToLayout) { setReturnToLayout(false); setLayoutOpen(true); }
 				if (props.ctx && props.tab) props.ctx.betterSidebar.updateTab(props.tab.id, { meta: null });
@@ -311,10 +346,11 @@
 			async function importFile(file) { if (!file) return; setBusy(true); setError(""); try { const result = await rpc("importWorldBook", { payload: await parseTextResourceFile(file) }, props.scope.sessionId); await refresh(); await load({ kind: "standalone", path: result.worldBook.path }); notifyTavernDataChanged(["worldbooks"], "worldbooks"); } catch (err) { setError(String(err && err.message || err)); } finally { setBusy(false); } }
 			async function toggleGlobal(enabled) {
                 if (!record || busy) return;
+                const targetSource = record.source;
                 setBusy(true); setError("");
                 try {
-                    const result = await rpc("setGlobalWorldBook", { source: record.source, enabled: enabled }, props.scope.sessionId);
-                    setRecord(function (previous) { return Object.assign({}, previous, { globalEnabled: result.globalEnabled }); }); await refresh(); notifyTavernDataChanged(["worldbooks"], "worldbooks");
+                    const result = await rpc("setGlobalWorldBook", { source: targetSource, enabled: enabled }, props.scope.sessionId);
+                    setRecord(function (previous) { return previous && sameSource(previous.source, targetSource) ? Object.assign({}, previous, { globalEnabled: result.globalEnabled }) : previous; }); await refresh(); notifyTavernDataChanged(["worldbooks"], "worldbooks");
                 } catch (err) { setError(String(err && err.message || err)); }
                 finally { setBusy(false); }
             }
@@ -326,7 +362,7 @@
 				setBusy(true); setError("");
 				try {
 					await rpc("deleteWorldBook", { source: source }, props.scope.sessionId);
-					if (record) clear();
+					if (sameSource(activeSourceRef.current, source)) clear();
 					await refresh(); notifyTavernDataChanged(["worldbooks", "cards"], "worldbooks");
 				} catch (err) { setError(String(err && err.message || err)); }
 				finally { setBusy(false); }
@@ -353,9 +389,25 @@
 			if (recordLoading) return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" }, h("div", { className: "ap-ui dsh-wbd-detail" }, h(PanelLoading, { shape: "fields", label: (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") })));
 			if (record) {
 				const bookPath = record.source.kind === "card" ? record.source.cardPath : record.source.path;
-				return h(WorldBookDetail, { record: record, sessionId: props.scope.sessionId, initialOpenRef: initialEntryRef, onBack: clear, stale: recordStale, error: error, busy: busy || bindingBusy,
-					onReload: function () { draftDirty.current = false; return load(record.source, initialEntryRef, returnToLayout); }, onDirty: function (value) { draftDirty.current = value; if (!value) setRecordStale(false); },
-					onSaved: function (result) { setRecord(result); refresh(); refreshLayoutSummary(); },
+				return h(WorldBookDetail, { key: sourceKey(record.source), record: record, sessionId: props.scope.sessionId, initialOpenRef: initialEntryRef, onBack: clear, stale: recordStale, error: error, busy: busy || bindingBusy,
+					enqueueWrite: function (write) { return bookWrites.enqueue(sourceKey(record.source), write); },
+					onReload: function () { draftDirty.current = false; return load(record.source, initialEntryRef, returnToLayout); },
+					onDirty: function (value, dirtySource) {
+						if (dirtySource && !sameSource(activeSourceRef.current, dirtySource)) return;
+						draftDirty.current = value;
+						if (!value) setRecordStale(false);
+					},
+					onSaved: function (result, savedSource) {
+						const targetSource = savedSource || (result && typeof result === "object" ? result.source : null);
+						setRecord(function (current) {
+							if (!current || !current.source || (targetSource && !sameSource(current.source, targetSource))) return current;
+							const next = typeof result === "function" ? result(current) : result;
+							if (!next || !next.source || !sameSource(next.source, current.source)) return current;
+							return next;
+						});
+						refresh();
+						refreshLayoutSummary();
+					},
 					globalEnabled: record.globalEnabled === true, onToggleGlobal: toggleGlobal,
 					associations: associations, bindingBusy: bindingBusy, onBindCard: bindCard, onUnbindCard: unbindCard, onOpenCard: props.openCard,
 					onExport: exportFile, onRename: record.source.kind === "standalone" ? rename : null, onDelete: function () { remove(record.source, record.view.displayName); },

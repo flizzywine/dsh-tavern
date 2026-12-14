@@ -3,12 +3,17 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 function extractTemplateCss(source, constName) {
-  const marker = `const ${constName} = \``
-  const start = source.indexOf(marker)
-  assert.notEqual(start, -1, `未找到 ${constName}`)
-  const end = source.indexOf('\n`', start + marker.length)
-  assert.notEqual(end, -1, `未找到 ${constName} 结束位置`)
-  return source.slice(start + marker.length, end)
+  const match = new RegExp(`(?:\\bconst\\s+|,)\\s*${constName}\\s*=\\s*\``).exec(source)
+  assert.ok(match, `未找到 ${constName}`)
+  const start = match.index + match[0].length
+  let end = start
+  while (end < source.length) {
+    if (source[end] === '\\') { end += 2; continue }
+    if (source[end] === '`') break
+    end += 1
+  }
+  assert.ok(end < source.length && source[end] === '`', `未找到 ${constName} 结束位置`)
+  return source.slice(start, end)
 }
 
 test('剧情罗盘、叙事阻尼器、命运之骰在移动端右侧栏不发生控件拉伸变形', { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 60000 }, async t => {

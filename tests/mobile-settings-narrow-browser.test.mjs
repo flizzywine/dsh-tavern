@@ -11,7 +11,7 @@ test('手机窄屏的宿主设置改为顶部导航，内容栏占满宽度', { 
   const source = await readFile(hostRequire.resolve('@deepseek-ai/dsh-client-ui-settings-general/client'), 'utf8')
   const extractCss = text => {
     const out = []
-    for (const m of text.matchAll(/(?:const css(?:\$\d+)?\s*=\s*|style\.textContent\s*=\s*)(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
+    for (const m of text.matchAll(/(?:const css(?:\$\d+)?\s*=\s*|style\.textContent\s*=\s*|text\s*:\s*(?:[A-Za-z_$][\w$]*|\([^)]*\))\s*=>\s*)(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
       const [, q, body] = m
       if (q === '"') out.push(JSON.parse('"' + body + '"'))
       else if (q === "'") out.push(body.replace(/\\'/g, "'").replace(/\\n/g, '\n').replace(/\\\\/g, '\\'))

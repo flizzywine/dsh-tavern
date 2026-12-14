@@ -123,10 +123,26 @@
 			const [draft, setDraft] = React.useState(function () { return worldBookViewClone(record.view); });
 			const draftRef = React.useRef(draft);
 			draftRef.current = draft;
-			// the view this page saved itself (lean writes keep the client's copy); any other new view replaces the page's copy.
-			const savedView = React.useRef(null);
-			React.useEffect(function () { if (record.view !== savedView.current) setDraft(worldBookViewClone(record.view)); }, [record.view]);
-			const [pending, setPending] = React.useState(0), pendingRef = React.useRef(0), queue = React.useRef(Promise.resolve());
+			const mountedRef = React.useRef(true);
+			React.useEffect(function () {
+				mountedRef.current = true;
+				return function () { mountedRef.current = false; };
+			}, []);
+			const confirmedViewRef = React.useRef(draft);
+			// The parent echoes our own view after a save. Do not keep old books alive just to identify those echoes.
+			const savedViewsRef = React.useRef(null);
+			if (!savedViewsRef.current) savedViewsRef.current = new WeakSet();
+			React.useEffect(function () {
+				if (savedViewsRef.current.has(record.view)) return;
+				const fresh = worldBookViewClone(record.view);
+				confirmedViewRef.current = fresh;
+				draftRef.current = fresh;
+				setDraft(fresh);
+			}, [record.view]);
+			const [pending, setPending] = React.useState(0);
+			const edits = React.useRef([]), batchFailed = React.useRef(false);
+			const deletingRef = React.useRef(false);
+			const [deleting, setDeleting] = React.useState(false);
 			const [saved, setSaved] = React.useState(false);
 			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("worldbookDetail.cbe956cc") ?? "世界书编辑"));
 			const [query, setQuery] = React.useState(""), deferredQuery = React.useDeferredValue(query);
@@ -146,36 +162,58 @@
 				setOpenRefs(function (current) { return current.has(props.initialOpenRef) ? current : new Set(current).add(props.initialOpenRef); });
 			}, [props.initialOpenRef]);
 			const [renaming, setRenaming] = React.useState(false);
-			// Writes run one after another. `nextView` (an entry or the name / 说明) is a lean write: the server answers with the
+			// Writes run one after another. `applyView` (an entry or the name / 说明) is a lean write: the server answers with the
 			// revision and the page keeps its own copy; without it (add, delete) the whole book comes back.
-			function persist(update, nextView) {
-				pendingRef.current += 1; setPending(pendingRef.current); setError("");
-				if (props.onDirty) props.onDirty(true);
-				const run = queue.current.then(function () {
-					return rpc("updateWorldBook", { source: source, lean: !!nextView, update: update }, props.sessionId);
-				}).then(function (result) {
-					if (nextView) {
-						savedView.current = nextView;
-						props.onSaved(function (current) { return Object.assign({}, current, { view: nextView, revision: result && result.revision !== undefined ? result.revision : current.revision }); });
-					} else props.onSaved(result);
-					setSaved(true);
-					return result;
-				}, function (err) {
-					setError(String(err && err.message || err));
-					setDraft(worldBookViewClone(record.view));
-					return null;
-				}).then(function (result) {
-					pendingRef.current -= 1; setPending(pendingRef.current);
-					if (!pendingRef.current && props.onDirty) props.onDirty(false);
-					if (result) notifyTavernDataChanged(["worldbooks", "cards"], "worldbooks");
+			function persist(update, applyView) {
+				if (applyView) {
+					draftRef.current = applyView(draftRef.current);
+					setDraft(draftRef.current);
+				}
+				if (!edits.current.length) { batchFailed.current = false; setError(""); }
+				edits.current.push(applyView);
+				setPending(edits.current.length);
+				setSaved(false);
+				if (props.onDirty) props.onDirty(true, source);
+				return props.enqueueWrite(async function () {
+					let result;
+					try {
+						result = await rpc("updateWorldBook", { source: source, lean: !!applyView, update: update }, props.sessionId);
+					} catch (err) {
+						batchFailed.current = true;
+						if (mountedRef.current) setError(String(err && err.message || err));
+					}
+					edits.current.shift();
+					if (result) {
+						const committed = applyView ? applyView(confirmedViewRef.current) : result.view;
+						confirmedViewRef.current = committed;
+						savedViewsRef.current.add(committed);
+						if (mountedRef.current) {
+							props.onSaved(applyView ? function (current) {
+								if (!current || !worldBookSameSource(current.source, source)) return current;
+								return Object.assign({}, current, { view: committed, revision: result.revision ?? current.revision });
+							} : result, source);
+						}
+					}
+					if (mountedRef.current) {
+						// Rebase edits made while an add was in flight, or remove a rejected patch from the draft.
+						if (!applyView || !result) {
+							let next = confirmedViewRef.current;
+							for (const edit of edits.current) if (edit) next = edit(next);
+							draftRef.current = next;
+							setDraft(next);
+						}
+						setPending(edits.current.length);
+						if (!edits.current.length) {
+							setSaved(!batchFailed.current);
+							if (props.onDirty) props.onDirty(false, source);
+						}
+					}
+					if (result) notifyTavernDataChanged(["worldbooks", "cards"], mountedRef.current ? "worldbooks" : "");
 					return result;
 				});
-				queue.current = run;
-				return run;
 			}
-			function patchEntry(ref, patch) {
-				const current = draftRef.current;
-				const bookChannel = worldBookChannelValue(current.channel);
+			function applyEntryPatch(base, ref, patch) {
+				const bookChannel = worldBookChannelValue(base.channel);
 				const localPatch = Object.assign({}, patch);
 				if (Object.prototype.hasOwnProperty.call(patch, "channel")) {
 					if (patch.channel === null || patch.channel === "") {
@@ -187,55 +225,75 @@
 						localPatch.channelInherited = nextChannel === "auto" && bookChannel === "auto";
 					}
 				}
-				const next = Object.assign({}, current, { entries: current.entries.map(function (entry) { return entry.ref === ref ? Object.assign({}, entry, localPatch) : entry; }) });
-				draftRef.current = next; setDraft(next);
+				return Object.assign({}, base, { entries: (base.entries || []).map(function (entry) { return entry.ref === ref ? Object.assign({}, entry, localPatch) : entry; }) });
+			}
+			function patchEntry(ref, patch) {
+				if (deletingRef.current || !mountedRef.current) return;
 				const sent = Object.assign({}, patch);
 				delete sent.title;
 				delete sent.channelInherited;
-				return persist({ operations: [{ op: "update", ref: ref, patch: sent }] }, next);
+				return persist({ operations: [{ op: "update", ref: ref, patch: sent }] }, function (base) { return applyEntryPatch(base, ref, patch); });
 			}
 			// 一次点击把整本默认和全部条目同时改掉，之后仍可在条目里单独覆盖或还原为跟随整本。
 			function applyBookChannel(value) {
-				const current = draftRef.current;
 				const nextChannel = worldBookChannelValue(value);
 				const inherited = nextChannel === "auto";
-				const currentEntries = current.entries || [];
-				const next = Object.assign({}, current, {
-					channel: nextChannel,
-					entries: currentEntries.map(function (entry) {
-						return Object.assign({}, entry, { channel: nextChannel, channelInherited: inherited });
-					})
-				});
-				draftRef.current = next; setDraft(next);
+				const currentEntries = draftRef.current.entries || [];
 				return persist({
 					channel: nextChannel,
 					operations: currentEntries.map(function (entry) { return { op: "update", ref: entry.ref, patch: { channel: nextChannel } }; })
-				}, next);
+				}, function (base) {
+					return Object.assign({}, base, {
+						channel: nextChannel,
+						entries: (base.entries || []).map(function (entry) {
+							return Object.assign({}, entry, { channel: nextChannel, channelInherited: inherited });
+						})
+					});
+				});
 			}
 			function saveMeta(key, value) {
 				const current = draftRef.current, field = key === "name" ? "displayName" : key;
 				if ((current[field] || "") === value) return;
-				const next = Object.assign({}, current, { [field]: value });
-				draftRef.current = next; setDraft(next);
-				return persist({ [key]: value }, next);
+				return persist({ [key]: value }, function (base) { return Object.assign({}, base, { [field]: value }); });
 			}
 			function openEntry(ref) {
 				setOpenRefs(function (current) { const next = new Set(current); if (next.has(ref)) next.delete(ref); else next.add(ref); return next; });
 			}
 			async function addEntry() {
+				if (deletingRef.current || edits.current.length) return;
 				const before = new Set(draftRef.current.entries.map(function (entry) { return entry.ref; }));
 				const result = await persist({ operations: [{ op: "add", entry: {
 					comment: (globalThis.__dshTavernT?.("worldbookDetail.03c91822") ?? "新条目"), content: "", enabled: true, primaryKeys: [], secondaryKeys: [], constant: false, selective: false, selectiveLogic: 0, order: 100,
 					position: draftRef.current.format === "sillytavern-worldbook" ? 0 : "after_char", depth: 4, role: 0,
 					probabilityEnabled: true, probability: 100, caseSensitive: false, matchWholeWords: false } }] }, null);
 				const created = result && result.view && (result.view.entries || []).find(function (entry) { return !before.has(entry.ref); });
-				if (!created) return;
+				if (!created || !mountedRef.current) return;
 				setQuery(""); setFilter("all");
 				setOpenRefs(function (current) { return new Set(current).add(created.ref); });
 			}
 			async function removeEntry(entry) {
 				if (!await askConfirm((globalThis.__dshTavernT?.("worldbookDetail.fbdb4a74") ?? "删除后不能恢复。"), { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.d6c06345", { p0: worldBookEntryTitle(entry) }) : ("删除条目「" + worldBookEntryTitle(entry) + "」？")), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: "worldbook-entry" })) return;
-				await persist({ operations: [{ op: "delete", ref: entry.ref }] }, null);
+				if (!mountedRef.current || deletingRef.current) return;
+				// Embedded refs are array offsets. Do not accept actions on the old rows during a splice.
+				deletingRef.current = true;
+				setDeleting(true);
+				try {
+					const before = draftRef.current;
+					const result = await persist({ operations: [{ op: "delete", ref: entry.ref }] }, null);
+					if (!result || !mountedRef.current) return;
+					const remaining = before.entries.filter(item => item.ref !== entry.ref);
+					setOpenRefs(current => {
+						const next = new Set();
+						remaining.forEach((item, index) => {
+							const ref = before.format === "sillytavern-worldbook" ? item.ref : result.view.entries[index]?.ref;
+							if (ref && current.has(item.ref)) next.add(ref);
+						});
+						return next;
+					});
+				} finally {
+					deletingRef.current = false;
+					if (mountedRef.current) setDeleting(false);
+				}
 			}
 			const entries = draft.entries || [];
 			const title = draft.displayName || (globalThis.__dshTavernT?.("worldbookDetail.b8fa090b") ?? "未命名世界书");
@@ -351,7 +409,8 @@
 					onLamp: function (mode) { return patchEntry(entry.ref, worldBookLampPatch(mode)); }, menu: open ? entryMenu(entry) : null }, open ? editor(entry) : null);
 			};
 			const shownGroups = WORLD_BOOK_ENTRY_GROUPS.filter(function (group) { return groups[group.key].length; });
-			const list = !entries.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })
+			const list = deleting ? h(PanelLoading, { shape: "fields", label: (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") })
+				: !entries.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })
 				: !shownGroups.length ? h(EmptyState, { query: deferredQuery, filter: filter !== "all" ? filterName : "", noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), onClear: function () { setQuery(""); setFilter("all"); } })
 				: shownGroups.map(function (group) {
 					return h(ui.StageSection, { key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: "worldbook-detail:group:" + group.key, className: "dsh-wbd-group", reveal: narrowing },

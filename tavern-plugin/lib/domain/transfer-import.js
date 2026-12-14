@@ -453,12 +453,14 @@ export function createTransferImport(deps) {
       if (policy === 'skip') { result.skipped = part.items.length; finishedItems += part.items.length; continue }
       report(part.kind, part.label, 'start')
 
-      const picked = selection && Array.isArray(selection[part.kind]) ? new Set(selection[part.kind]) : null
+      const picked = selection
+        ? (selection[part.kind] === true ? null : new Set(Array.isArray(selection[part.kind]) ? selection[part.kind] : []))
+        : null
       for (const item of part.items) {
         finishedItems += 1
         report(part.kind, part.label, 'item')
-        if (item.usable === false) { result.failed.push({ title: item.title, error: '包内文件损坏或缺失' }); continue }
         if (picked && !picked.has(item.key)) { result.skipped += 1; continue }
+        if (item.usable === false) { result.failed.push({ title: item.title, error: '包内文件损坏或缺失' }); continue }
         const content = await files.get(item.entry)
         if (content === undefined) { result.failed.push({ title: item.title, error: '包内缺少该文件' }); continue }
         if (part.kind === 'cards' && isCardArchive(item)) {

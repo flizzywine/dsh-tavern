@@ -32,3 +32,19 @@ test('同一人物卡的并发读取共用一个请求', async function () {
   pending.resolve('done')
   assert.equal(await first, 'done')
 })
+
+test('保存后重新读取人物卡，不复用写入前的读取，迟到的旧响应不影响新请求', async () => {
+  const createRefresh = await loadFactory()
+  const refresh = createRefresh()
+  const old = deferred(), fresh = deferred()
+  const path = 'cards/a.json'
+  const first = refresh.load(path, () => old.promise)
+  refresh.invalidate(path)
+  const second = refresh.load(path, () => fresh.promise)
+  assert.notEqual(first, second)
+  old.resolve('before')
+  await first
+  assert.equal(refresh.load(path, () => assert.fail('重复读取')), second)
+  fresh.resolve('after')
+  assert.equal(await second, 'after')
+})
