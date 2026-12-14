@@ -42,8 +42,8 @@
           onChange: event => edit({ text: event.target.value }) })))
     }
 
-    function PromptStructureEditor({ structure, editable, workflows, styles, entries, definitions, booksState, moduleTypes = [], renderResource, onChange }) {
-      const [openBlock, setOpenBlock] = React.useState(null)
+    function PromptStructureEditor({ structure, editable, workflows, styles, entries, definitions, booksState, moduleTypes = [], renderResource, focusRule, onChange }) {
+      const [openBlock, setOpenBlock] = React.useState(() => focusRule ? structure.blocks.findIndex(block => block.kind === 'output') : null)
       const [resourceOpen, setResourceOpen] = React.useState(null)
       const [moduleNote, setModuleNote] = React.useState('')
       const blocks = structure.blocks

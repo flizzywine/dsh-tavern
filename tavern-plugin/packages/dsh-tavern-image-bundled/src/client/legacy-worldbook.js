@@ -9,7 +9,7 @@
 .dti-worldbook .dti-entry-conditions > summary { padding: 2px 0; min-height: 32px; color: var(--dti-muted); }
 .dti-entry-conditions > :not(summary) { margin-top: 8px; }
 .dti-entry-conditions small { min-width: 0; overflow-wrap: anywhere; }
-.dti-worldbook-entry-body > .dti-primary { justify-self: end; }
+.dti-entry-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .dti-worldbook-config select { width: 100%; }
 .dti-worldbook-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .dti-worldbook-heading { position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 14px var(--dti-worldbook-inset); }
@@ -173,7 +173,7 @@
       return [...(library || []), ...builtIn]
     }
 
-    function LegacyWorldbookPanel({ initialFormat = 'tags', purpose = 'image', selection = '', referenceName = '', save, providers = [], booksState, onUse, visible = true }) {
+    function LegacyWorldbookPanel({ initialFormat = 'tags', purpose = 'image', selection = '', referenceName = '', save, providers = [], booksState, onUse, visible = true, inspect, onClose, checkRemoval }) {
       const character = purpose === 'character'
       const group = character ? 'outfits' : 'main'
       const { library, setLibrary, path: libraryPath, load: libraryRequest } = booksState
@@ -184,10 +184,11 @@
       const selectedId = selection || (character ? '' : defaultId)
       const [toolsOpen, setToolsOpen] = React.useState(false)
       const [inspectedId, setInspectedId] = React.useState('')
-      const editorId = inspectedId || selectedId || (toolsOpen ? defaultId : '')
+      const editorId = inspectedId || (onClose ? inspect || defaultId : selectedId || (toolsOpen ? defaultId : ''))
       const book = editorId.startsWith('book-') ? editorId : ''
       const format = book ? initialFormat : editorId.split(':')[0]
-      const otherBook = editorId !== selectedId
+      const choice = onClose && !inspectedId ? inspect : editorId
+      const otherBook = onClose ? choice !== selection : editorId !== selectedId
       const [query, setQuery] = React.useState('')
       const [added, setAdded] = React.useState(null)
       const [catalog, setCatalog] = React.useState(null)
@@ -201,7 +202,7 @@
         setNameForm(null)
         setNote('')
         if (!visible) setToolsOpen(false)
-      }, [selection, selectedId, visible])
+      }, [selection, selectedId, visible, inspect])
       const builtIn = catalog?.format === format ? catalog.book : null
       const custom = Boolean(book)
       const current = custom ? (detail?.key === book ? detail : null) : builtIn
@@ -265,7 +266,12 @@
         setInspectedId(event.target.value)
       }
       async function useBook(id) {
-        if (!character) return onUse(id)
+        if (!character) {
+          setBusy(true)
+          try { if (await onUse(id)) onClose?.() }
+          finally { setBusy(false) }
+          return
+        }
         setBusy(true)
         setNote('')
         try {
@@ -290,6 +296,21 @@
           setNameForm(null)
         } catch (error) { setNote(error.message) }
         finally { setBusy(false) }
+      }
+      async function removeBook() {
+        const blocked = checkRemoval?.(book)
+        if (blocked) { setNote(blocked); return }
+        setBusy(true)
+        try {
+          const result = await save({ purpose, bookId: book, expectedName: current.name, remove: true }, '/worldbook-library')
+          if (!result) return
+          setLibrary(items => items.filter(item => item.id !== book))
+          remapBookDrafts()
+          setDetail(null)
+          setInspectedId('')
+          setNameForm(null)
+          onClose?.()
+        } finally { setBusy(false) }
       }
       const generationLabel = (globalThis.__dshTavernT?.("imageLegacyWorldbook.characterSelection") ?? "人物与服装生成使用的世界书")
       const editingLabel = globalThis.__dshTavernT?.("imageLegacyWorldbook.editingBook") ?? "正在编辑的世界书"
@@ -316,19 +337,30 @@
           setAdded(draftPrefix + result.index)
         }
       }
+      if (!visible) return null
       const options = selectionOptions.map(item => h('option', { key: item.id, value: item.id },
         globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name))
-      const settings = toolsOpen || otherBook ? h('section', { className: 'dti-ui-card dti-worldbook-config',
+      const missing = custom && !selectionOptions.some(item => item.id === book)
+        ? h('option', { value: book, disabled: true }, current?.name || book) : null
+      const remove = custom && current && !referenceName ? h(PromptDelete, { key: book,
+        label: globalThis.__dshTavernT?.("imageLegacyWorldbook.deleteBook") ?? "删除世界书", name: current.name,
+        disabled: busy, onRemove: removeBook }) : null
+      const use = otherBook ? h('button', { type: 'button', className: onClose ? 'dti-prompt-link' : 'dti-secondary',
+        disabled: busy || !current, onClick: () => useBook(choice) }, globalThis.__dshTavernT?.("common.0e2d3a3c") ?? "使用") : null
+      const header = onClose ? h('div', { className: 'dti-author-bar' },
+        h('button', { type: 'button', className: 'dti-prompt-link', disabled: busy, onClick: onClose },
+          globalThis.__dshTavernT?.("common.11d02415") ?? "返回"),
+        h('select', { className: 'dti-control', 'aria-label': editingLabel, value: editorId, disabled: busy, onChange: chooseEditorBook }, missing, options),
+        remove, use) : null
+      const settings = toolsOpen || (!onClose && otherBook) ? h('section', { className: 'dti-ui-card dti-worldbook-config',
         'aria-label': globalThis.__dshTavernT?.("imageLegacyWorldbook.a0d76fb9") ?? "规则组设置" },
-          h('div', { className: 'dti-worldbook-group' },
+          !onClose ? h('div', { className: 'dti-worldbook-group' },
             h(WorldbookSelectField, { label: editingLabel, value: editorId, disabled: busy || loading, onChange: chooseEditorBook },
-              custom && !selectionOptions.some(item => item.id === book) ? h('option', { value: book, disabled: true }, current?.name || book) : null,
-              options),
-            otherBook ? h('button', { type: 'button', className: 'dti-secondary',
-              disabled: busy || !current, onClick: () => useBook(editorId) }, globalThis.__dshTavernT?.("common.0e2d3a3c") ?? "使用") : null),
+              missing, options), use) : null,
           toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
             h('div', { className: 'dti-worldbook-actions' },
             h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: () => setNameForm({ name: '' }) }, createLabel),
+            !onClose ? remove : null,
             custom && current ? h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: () => setNameForm({ bookId: activeBook, name: current.name }) }, globalThis.__dshTavernT?.("imageLegacyWorldbook.renameBook") ?? "重命名世界书") : null,
             h('label', { className: 'dti-worldbook-action dti-secondary dti-worldbook-file' }, (globalThis.__dshTavernT?.("common.0270837c") ?? "导入世界书"), h('input', { type: 'file', accept: '.json,.txt', disabled: busy, onChange: async event => {
               const file = event.target.files?.[0]
@@ -356,6 +388,7 @@
               request: (path, body) => jsonFetch(BASE + path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) }) : null) : null) : null
       return h('section', { 'aria-label': title, className: 'dti-worldbook' },
         h('style', null, WORLDBOOK_CSS),
+        header,
         character ? h('div', { className: 'dti-worldbook-group' },
           h(WorldbookSelectField, { label: generationLabel, value: selection, disabled: busy || !library,
             onChange: event => useBook(event.target.value) },
@@ -446,11 +479,12 @@
               promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.167c679d") ?? "附加关键词"), h('input', { style: S.input, value: (value.andKeywords || []).join(', '), onChange: event => change({ andKeywords: event.target.value.split(/[,，]/) }) }))) : null,
             h('div', null, globalThis.__dshTavernT?.("imageLegacyWorldbook.28444ad1") ?? "适用渠道"),
             h('div', { className: 'dti-worldbook-entry-options' }, [{ id: 'comfyui', label: 'ComfyUI' }, ...providers.filter(item => item.id !== 'comfyui')].map(provider =>
-              h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.59883a29") ?? "Atlas兼容（自定义）") : provider.label || provider.id))),
-            h('button', { type: 'button', className: 'dti-worldbook-action dti-secondary', 'data-danger': true, onClick: removeEntry },
-              globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目")),
-          h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: !dirty, onClick: saveEntry },
-            globalThis.__dshTavernT?.("imageLegacyWorldbook.f5e2022b") ?? "保存条目")) : null)
+              h('label', { key: provider.id }, h('input', { type: 'checkbox', checked: (value.backends || []).includes(provider.id), onChange: event => change({ backends: event.target.checked ? [...new Set([...(value.backends || []), provider.id])] : (value.backends || []).filter(id => id !== provider.id) }) }), provider.id === 'atlascloud' ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.59883a29") ?? "Atlas兼容（自定义）") : provider.label || provider.id)))),
+          h('div', { className: 'dti-entry-actions' },
+            h(PromptDelete, { label: globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目",
+              name: title || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"), onRemove: removeEntry }),
+            h('button', { type: 'button', className: 'dti-worldbook-action dti-primary', disabled: !dirty, onClick: saveEntry },
+              globalThis.__dshTavernT?.("imageLegacyWorldbook.f5e2022b") ?? "保存条目"))) : null)
     }
 
     function CharacterDesignWorldbook({ initialFormat, selection, save, providers }) {

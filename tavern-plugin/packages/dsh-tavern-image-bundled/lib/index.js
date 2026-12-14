@@ -2011,7 +2011,11 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         } catch (error) { return ok({ providers: [], models: [], error: errText(error) }) }
       }
 
-      if (action === 'worldbook-library') return runJson(async () => ok({ id: await worldbooks.saveLibraryBook(body) }))
+      if (action === 'worldbook-library') return runJson(async () => {
+        if (body.remove !== true) return ok({ id: await worldbooks.saveLibraryBook(body) })
+        await settings.removeWorldbook(config, worldbooks, body, listRegisteredPromptPresets())
+        ok({ state: await consoleState({ panel: true }) })
+      })
       if (action === 'worldbook-import') return runJson(async () => ok(await worldbooks.importBook(body)))
       if (action === 'worldbook-entry') return runJson(async () => ok(await worldbooks.updateEntry(body)))
       if (action === 'worldbook-add') return runJson(async () => ok(await worldbooks.addEntry(body)))

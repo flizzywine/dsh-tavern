@@ -189,6 +189,14 @@ export function createWorldbookService({ root, defaultFormat, backendIds, logger
     })
   }
 
+  function removeLibraryBook({ bookId, purpose, expectedName }, commit) {
+    return write(async () => {
+      const book = await requireBook(bookId)
+      if (book.purpose !== purpose || book.name !== expectedName) throw new Error('世界书已变更，请重新选择')
+      await store.archiveLibraryBook(bookId, commit)
+    })
+  }
+
   async function importBook(input) {
     const key = bookKey(input.book)
     const mode = format(input.format)
@@ -262,7 +270,7 @@ export function createWorldbookService({ root, defaultFormat, backendIds, logger
   }
 
   return {
-    format, readSelected, selected, plannerEntries, libraryBooks, saveLibraryBook, importBook, updateEntry, addEntry,
+    format, readSelected, selected, plannerEntries, libraryBooks, saveLibraryBook, removeLibraryBook, importBook, updateEntry, addEntry,
     exportBook, backup, restore,
     load: mode => store.readFormat(format(mode)),
     upgradeStatus: key => store.getUpgradeStatus(bookKey(key)),

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { imagePluginFixture, imageJson, IMAGE_PNG } from './fixtures/image-plugin-runtime.mjs'
 import { drawStrategies } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
@@ -248,6 +248,31 @@ test('an existing named worldbook is selected independently of the editor and re
   assert.equal((await runtime.request('prompt-plan', input)).status, 200)
   assert.match(systems.at(-1), /PINNED_MIXED_RULE/)
   assert.doesNotMatch(systems.at(-1), /EXISTING_IMAGE_RULE/)
+})
+
+test('removing a named worldbook protects preset references, resets the active choice and archives the original', async t => {
+  const fixture = await imagePluginFixture(t)
+  const runtime = await fixture.start()
+  const book = { purpose: 'image', name: '站台', worldbook: { entries: [{ content: '窗外有雨' }] } }
+  const { id } = (await runtime.request('worldbook-library', book)).body
+  const remove = { remove: true, purpose: 'image', bookId: id, expectedName: book.name }
+  const preset = template('train', 'travel')
+  preset.structure.blocks.unshift({ kind: 'output', title: '规则', format: 'natural', worldbookBookId: id })
+  const save = config => runtime.request('config', { config })
+  assert.equal((await save({ worldbookBookId: id, promptPresets: [preset] })).status, 200)
+  assert.equal((await runtime.request('worldbook-library', remove)).status, 400)
+  assert.equal((await runtime.request('worldbook-library', { ...remove, bookId: 'natural:main' })).status, 400)
+  await save({ promptPresets: [], promptSystem: 'workbench', storyPromptOverrides: { worldbookBookId: id, plannerExtra: '远景' } })
+  const original = await readFile(join(fixture.pluginRoot, 'format-worldbooks', 'library', id + '.json'))
+  const result = await runtime.request('worldbook-library', remove)
+  assert.equal(result.status, 200, result.body.error)
+  assert.equal(result.body.state.config.worldbookBookId, '')
+  assert.deepEqual(result.body.state.config.storyPromptOverrides, { plannerExtra: '远景' })
+  assert.deepEqual((await runtime.request('worldbook-library?purpose=image')).body.books, [])
+  const backup = join(fixture.pluginRoot, 'backups', 'format-worldbooks-deleted')
+  const [file] = await readdir(backup)
+  assert.deepEqual(await readFile(join(backup, file)), original)
+  assert.equal((await save({ worldbookBookId: id })).status, 400)
 })
 
 test('worldbook styles keep the book and user collection, resolve per use and submit exactly the preview', async t => {

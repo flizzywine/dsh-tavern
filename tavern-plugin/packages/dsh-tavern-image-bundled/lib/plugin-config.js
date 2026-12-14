@@ -337,5 +337,28 @@ export function createConfigStore({ file, readJson, writeJsonAtomic }) {
     })
   }
 
-  return { connectCredentials, loadConfig, saveConfig, updateConfig, promptRevision, flush: () => serialize(() => {}) }
+  function removeWorldbook(current, worldbooks, input, registered) {
+    // Share the config queue with preset saves so a reference cannot be added during deletion.
+    return serialize(async () => {
+      const { bookId } = input
+      if (!isCustomWorldbookId(bookId)) throw new Error('只能删除自建或导入的世界书')
+      const templates = [current.promptDefault, ...current.promptPresets, ...registered]
+      const linked = templates.find(item => item?.structure?.blocks.some(block => block.worldbookBookId === bookId))
+      if (linked) throw new Error('预设「' + linked.name + '」正在引用这本世界书，请先更换引用')
+      const patch = {}
+      if (current.worldbookBookId === bookId) patch.worldbookBookId = ''
+      if (current.characterWorldbookBookId === bookId) patch.characterWorldbookBookId = ''
+      if (current.storyPromptOverrides?.worldbookBookId === bookId) {
+        const overrides = { ...current.storyPromptOverrides }
+        delete overrides.worldbookBookId
+        patch.storyPromptOverrides = normalizeStoryOverrides(overrides)
+      }
+      await worldbooks.removeLibraryBook(input, async () => {
+        if (Object.keys(patch).length) await persist({ ...current, ...patch })
+        Object.assign(current, patch)
+      })
+    })
+  }
+
+  return { connectCredentials, loadConfig, saveConfig, updateConfig, removeWorldbook, promptRevision, flush: () => serialize(() => {}) }
 }

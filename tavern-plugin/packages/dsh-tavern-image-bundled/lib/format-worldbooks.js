@@ -572,6 +572,19 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
       if (await writeLibraryBook(id, raw, { create: true })) return id
     }
   }
+  async function archiveLibraryBook(id, commit) {
+    const file = libraryFile(id)
+    const backup = join(base, 'backups', 'format-worldbooks-deleted', id + '-' + randomUUID() + '.json')
+    return serialize(file, async () => {
+      await io.mkdir(dirname(backup), { recursive: true })
+      await io.rename(file, backup)
+      try { await commit() }
+      catch (error) {
+        await io.rename(backup, file)
+        throw error
+      }
+    })
+  }
   return { ensure, readBook, readBookSet, writeBook, readFormat, readWithIndex, listBooks, getUpgradeStatus, applyDefaultUpgrade,
-    readLibraryBook, listLibraryBooks, writeLibraryBook, createLibraryBook }
+    readLibraryBook, listLibraryBooks, writeLibraryBook, createLibraryBook, archiveLibraryBook }
 }

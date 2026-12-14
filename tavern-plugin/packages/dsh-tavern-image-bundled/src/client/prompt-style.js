@@ -152,6 +152,26 @@
         opened ? h(ImageStylePanel, { config, save }) : null)
     }
 
+    function removeImageStyle(save, id, report, drafts = []) {
+      return save(current => {
+        const templates = [current.promptDefault, ...(current.promptPresets || []), ...(current.promptPresetLibrary || []), ...drafts]
+        const linked = templates.find(item => item && (item.styleId === id || item.structure?.blocks.some(block => block.styleId === id)))
+        if (linked) {
+          report('「' + linked.name + '」正在引用这套画风，请先更换引用')
+          return
+        }
+        report('')
+        const overrides = { ...current.storyPromptOverrides }
+        const patch = { stylePresets: current.stylePresets.filter((item, i) => String(item.id || i) !== id) }
+        if (id === current.activePreset) patch.activePreset = ''
+        if (overrides.styleId === id) {
+          delete overrides.styleId
+          patch.storyPromptOverrides = Object.keys(overrides).length ? overrides : null
+        }
+        return patch
+      })
+    }
+
     function ImageStylePanel({ config, save }) {
         const [editing, editPreset] = React.useState(null)
         const [sorting, setSorting] = React.useState(false)
@@ -229,14 +249,6 @@
             setImporting(false)
           }
         }
-        const remove = (i) => {
-          if (!confirm((globalThis.__dshTavernT?.("imagePromptStyle.1e2add67") ?? "删除这套画风？"))) return
-          const id = presetKey(presets[i], i)
-          save(({ stylePresets = [], activePreset }) => ({
-            stylePresets: stylePresets.filter((item, index) => presetKey(item, index) !== id),
-            ...(id === String(activePreset) ? { activePreset: '' } : {}),
-          }))
-        }
         const reorder = (from, to) => {
           const source = presetKey(presets[from], from)
           const target = presetKey(presets[to], to)
@@ -308,7 +320,8 @@
             h('header', { className: 'dti-style-editor-header' },
               h('h3', { tabIndex: -1 }, name),
               h('div', { className: 'dti-style-actions' },
-                galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.05cefdc5", { p0: name }) : ('删除 ' + name)), { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
+                h(PromptDelete, { label: globalThis.__dshTavernT?.("scriptCardUpdate.05cefdc5", { p0: name }) ?? ('删除 ' + name),
+                  name, onRemove: () => removeImageStyle(save, presetId, setImportNote) }),
                 galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.48a93f56", { p0: name }) : ('收起 ' + name)), { onClick: event => {
                   const panel = event.currentTarget.closest('.dti-style-library')
                   editPreset(null)

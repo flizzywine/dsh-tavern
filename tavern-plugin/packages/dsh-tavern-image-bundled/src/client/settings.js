@@ -393,14 +393,14 @@
       function post(pathname, body, signal) {
         return jsonFetch(BASE + pathname, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
       }
-      async function save(patch) {
+      async function save(patch, path = '/config') {
         const operation = configSaveQueue.current.catch(() => {}).then(async () => {
           const next = typeof patch === 'function' ? patch(dataRef.current?.config || {}) : patch
           if (!next) return
           setNote((globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…"))
           const revision = libraryRevision.current
           try {
-            const r = await post('/config', { config: next, view: 'panel' })
+            const r = await post(path, path === '/config' ? { config: next, view: 'panel' } : next)
             receiveState(r.state, revision)
             try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: r.state?.config })) } catch {}
             setNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
