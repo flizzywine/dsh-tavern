@@ -6,6 +6,7 @@ import installationLocation from './installation-location.cjs'
 import { beginOriginalBridgeUpdate, recoverInterruptedBridgeUpdate } from './original-bridge-update.mjs'
 import { copyTreeSync, renameWithRetrySync } from './portable-fs.mjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
+import { originalBackup } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { assertLauncherSlotAvailable, hasBridge, hasNextTavern, LAUNCHER_BUNDLE, launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
 
 const present = file => { try { lstatSync(file); return true } catch (e) { if (e.code === 'ENOENT') return false; throw e } }
@@ -36,6 +37,11 @@ export function clearUninstalledInstallationRecord(home) {
 function originalProfile(home, live, linked) {
   if (!linked && !isTavern(read(live))) return { directory: live }
   const profiles = path.join(home, 'profiles')
+  if (linked) {
+    const directory = originalBackup(profiles, path.join(home, 'profile-bridge'))
+    if (!directory) throw Error('找不到本次切换对应的原版 desktop 备份，未修改 profile。')
+    return { directory }
+  }
   const candidates = readdirSync(profiles).filter(n => n.startsWith('desktop.fresh-')).sort().reverse().map(n => path.join(profiles, n))
   const backups = path.join(home, 'backups')
   if (existsSync(backups)) for (const n of readdirSync(backups).sort().reverse()) candidates.push(path.join(backups, n, 'profiles', 'desktop'))

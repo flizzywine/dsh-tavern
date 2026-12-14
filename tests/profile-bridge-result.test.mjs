@@ -35,6 +35,22 @@ test('NEXT accepts restart confirmation only for the prepared update in this ses
   assert.equal(statusPayload(paths).nextUpdatePreparation, 'restarting')
 })
 
+test('corrupt startup preferences and an unrelated malformed profile do not block status', t => {
+  const home = mkdtempSync(join(tmpdir(), 'pb-preference-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const paths = resolvePaths({ DSH_HOME: home })
+  mkdirSync(paths.stateDir)
+  writeFileSync(join(paths.stateDir, 'startup-profile.json'), '{')
+  const other = join(paths.profilesDir, 'other')
+  mkdirSync(other, { recursive: true })
+  writeFileSync(join(other, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: {} } } }))
+  const status = statusPayload(paths)
+  assert.ok(status.defaultProfileError)
+  assert.equal(status.profiles[0].hasBridge, false)
+  assert.deepEqual(status.profiles[0].bundles, [])
+  assert.equal(statusPayload({ ...paths, host: 'next' }).defaultProfileError, undefined)
+})
+
 test('status reads the latest durable result, not previous log errors', t => {
   const root = mkdtempSync(join(tmpdir(), 'pb-result-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
