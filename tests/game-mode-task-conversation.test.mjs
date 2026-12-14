@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { installHostSessionPatch } from '../tavern-plugin/lib/domain/host-session-patch.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPluginGameModes } from '../tavern-plugin/lib/domain/plugin-game-mode.js'
@@ -11,12 +13,13 @@ import { registerPluginMember } from '../tavern-plugin/lib/domain/background-mem
 import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
 
 // A game mode whose model keeps a conversation through tavern.runTask({ history: 'conversation' }).
-async function setup(t) {
+async function setup(t, options) {
   const root = await mkdtemp(join(tmpdir(), 'game-task-conversation-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const data = createPluginData({ store: createProfileDataStore({ dataRoot: root }) })
   t.after(registerPluginMember({ owner: 'table', name: 'director', title: 'director', system: 'Narrate the table.' }))
-  const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE)
+  t.after(registerPluginMember({ owner: 'table', name: 'guest', title: 'guest', system: 'Join the table.' }))
+  const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, options)
   t.after(() => native.dispose())
   let doc = null
   const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next }, allowed: async () => {},
@@ -30,16 +33,17 @@ async function setup(t) {
   })
   modes.register('table', { name: 'table', version: 1, create: () => ({ state: {} }), project: () => ({}),
     async advance({ gameId, input, signal }) {
-      await tasks.runAgent('table', { gameId, member: 'director', history: 'conversation', fromUser: true, prompt: input.text, signal,
+      if (input.text) await tasks.runAgent('table', { gameId, member: input.member ?? 'director', history: 'conversation', fromUser: true, prompt: input.text, signal,
         acceptWithoutText: true })
       if (input.fail) throw new Error('unaccepted action')
-      return { state: {} }
+      return { state: {}, autosave: input.autosave }
     } })
   const game = 'scene-parent'
   await modes.execute(game, { op: 'create', key: 'table:table' })
   return {
     native,
     doc: () => doc,
+    execute: request => modes.execute(game, { revision: doc.revision, ...request }),
     act: (text, fail) => modes.execute(game, { op: 'advance', revision: doc.revision, input: { text, ...(fail ? { fail } : {}) } }),
     seek: cursor => modes.execute(game, { op: 'seek', revision: doc.revision, cursor }),
     history: () => JSON.stringify(native.requests.at(-1).messages)
@@ -75,6 +79,71 @@ test('returning to the node before the first task call starts the conversation a
   await game.act('NEW_FIRST_STEP')
   assert.match(game.history(), /NEW_FIRST_STEP/)
   assert.doesNotMatch(game.history(), /STEP_ONE_UNDONE/)
+})
+
+for (const kind of ['manual', 'auto']) test(`${kind} load restores only members present at the save point`, async t => {
+  const game = await setup(t)
+  await game.act('BEFORE_SAVE')
+  const view = await game.execute({ op: 'advance', input: { autosave: 'A' } })
+  await game.execute({ op: 'save', slot: 20, name: 'A' })
+  await game.act('AFTER_SAVE')
+  await game.execute({ op: 'advance', input: { member: 'guest', text: 'LATE_GUEST' } })
+  await game.execute({ op: 'load', ...(kind === 'auto' ? { autosave: view.autosaves[0].id } : { slot: 20 }) })
+  await game.native.restart()
+  await game.act('NEW_BRANCH')
+  assert.match(game.history(), /BEFORE_SAVE/)
+  assert.doesNotMatch(game.history(), /AFTER_SAVE/)
+  await game.execute({ op: 'save', slot: 2, name: 'B' })
+  await game.execute({ op: 'load', slot: 2 })
+  await game.execute({ op: 'advance', input: { member: 'guest', text: 'NEW_GUEST' } })
+  assert.doesNotMatch(game.history(), /LATE_GUEST/)
+})
+
+test('undoing a load resumes the conversation before the load', async t => {
+  const game = await setup(t)
+  await game.execute({ op: 'save', slot: 1, name: 'Start' })
+  await game.act('ORIGINAL')
+  await game.execute({ op: 'load', slot: 1 })
+  await game.seek(1)
+  await game.act('CONTINUE')
+  assert.match(game.history(), /ORIGINAL/)
+})
+
+test('a quiet member keeps their last checkpoint after the frame leaves the undo window', async t => {
+  const game = await setup(t)
+  await game.act('EARLY_TURN')
+  for (let i = 0; i < 35; i++) await game.execute({ op: 'advance', input: {} })
+  await game.seek(0)
+  await game.act('LATER_TURN')
+  assert.match(game.history(), /EARLY_TURN/)
+})
+
+test('loading a saved branch after continuing another restores its own turns', async t => {
+  const game = await setup(t, {
+    async setupHost(ctx) {
+      const patch = await installHostSessionPatch({ hostRequire: createRequire(process.env.DSH_BOOT_MODULE),
+        persistence: ctx.get('sessionPersistence'), query: ctx.get('sessionQuery'), sessionData: ctx.get('sessionData') })
+      assert.equal(patch.serverReady, true, patch.reason)
+      return () => patch.dispose()
+    }
+  })
+  await game.act('COMMON_TURN')
+  await game.act('FIRST_BRANCH')
+  await game.execute({ op: 'save', slot: 1, name: 'First' })
+  await game.seek(1)
+  await game.act('SECOND_BRANCH')
+  assert.doesNotMatch(game.history(), /FIRST_BRANCH/)
+  await game.execute({ op: 'save', slot: 2, name: 'Second' })
+  await game.execute({ op: 'load', slot: 1 })
+  await game.act('BACK_ON_FIRST')
+  assert.match(game.history(), /FIRST_BRANCH/)
+  assert.doesNotMatch(game.history(), /SECOND_BRANCH/)
+  await game.native.restart()
+  await game.execute({ op: 'load', slot: 2 })
+  await game.act('BACK_ON_SECOND')
+  assert.match(game.history(), /COMMON_TURN/)
+  assert.match(game.history(), /SECOND_BRANCH/)
+  assert.doesNotMatch(game.history(), /FIRST_BRANCH|BACK_ON_FIRST/)
 })
 
 test('one member holds one conversation at a time within an action', async t => {

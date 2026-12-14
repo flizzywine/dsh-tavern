@@ -99,13 +99,14 @@
 					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', refresh);
 					return function () { disposed = true; stop(); };
 				}, [sessionId, extensionsVersion]);
-				async function act(input) {
-					if (input.op === 'stop' || input.op === 'seek') setPaused(true);
-					if (actionLocks.has(sessionId) && input.op !== 'stop') return false;
+				// strict: a refusal rejects with its reason instead of answering false (the saves of renderProps).
+				async function act(input, strict) {
+					if (input.op === 'stop' || input.op === 'seek' || input.op === 'load') setPaused(true);
+					if (actionLocks.has(sessionId) && input.op !== 'stop') { if (strict) throw new Error("玩法正在推进，稍后再试"); return false; }
 					if (input.op !== 'stop') actionLocks.add(sessionId);
 					setPending(true); setError('');
 					try { const result = await rpc('gameMode', Object.assign({ revision: snapshot && snapshot.revision, actionId: randomId() }, input), sessionId); if (result.mode) setSnapshot(result.mode); return true; }
-					catch (e) { setError(e.message); setPaused(true); return false; }
+					catch (e) { setError(e.message); setPaused(true); if (strict) throw e; return false; }
 					finally { if (input.op !== 'stop') actionLocks.delete(sessionId); setPending(false); }
 				}
 				// Stop / step back / undo step back, as a component the stage HUD can place too.
@@ -143,7 +144,7 @@
 				// this game's page has gone (another chat, closed) changes nothing.
 				const [, setOwnState] = React.useState(0);
 				const invalidate = React.useCallback(function () { setOwnState(function (n) { return n + 1; }); }, []);
-				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, advance: function (input) { return act({ op: 'advance', input: input }); }, invalidate: invalidate } : null;
+				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, advance: function (input) { return act({ op: 'advance', input: input }); }, saves: { auto: snapshot.autosaves, slots: snapshot.saves, slotCount: snapshot.saveSlots, save: function (slot, name) { return act({ op: 'save', slot: slot, name: name }, true); }, load: function (which) { return act({ op: 'load', slot: which.slot, autosave: which.autosave }, true); }, clear: function (slot) { return act({ op: 'delete-save', slot: slot }, true); } }, invalidate: invalidate } : null;
 				// presentation 'stage': while a stage consumer is attached, the page host lends the game the
 				// stage as one in-memory lease and renders no page; scene null releases it (story returns).
 				const stageView = props.pageHost && snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : null;

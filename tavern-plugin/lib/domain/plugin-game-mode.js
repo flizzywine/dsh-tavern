@@ -10,6 +10,46 @@ function json(value) {
   return clone(value)
 }
 
+export const UNDO_STEPS = 30, MAX_FRAMES = UNDO_STEPS + 1, AUTOSAVES = 10, SAVE_SLOTS = 20
+
+// Loading starts a new conversation history, but earlier frames remain available for undo.
+function historyThrough(doc, index) {
+  const frames = doc.frames.slice(0, index + 1)
+  const root = frames.findLastIndex(frame => frame.conversationRoot)
+  return root < 0 ? frames : frames.slice(root)
+}
+function standaloneFrame(doc, index) {
+  const frame = { ...doc.frames[index] }
+  const checkpoints = Object.assign({}, ...historyThrough(doc, index).map(row => row.conversationCheckpoints))
+  if (Object.keys(checkpoints).length) frame.conversationCheckpoints = checkpoints
+  return frame
+}
+// Old games can have up to 2000 frames. Keep the current node, its past and any redo steps that fit.
+function fitWindow(doc) {
+  if (doc.frames.length <= MAX_FRAMES) return
+  const first = Math.max(0, doc.cursor - UNDO_STEPS)
+  doc.frames = [standaloneFrame(doc, first), ...doc.frames.slice(first + 1, first + MAX_FRAMES)]
+  doc.cursor -= first
+}
+function pushFrame(doc, frame) {
+  doc.frames.length = doc.cursor + 1
+  doc.frames.push(frame)
+  doc.cursor++
+}
+function savedNode(doc) {
+  const { id, actionId, events, ...node } = standaloneFrame(doc, doc.cursor)
+  return clone(node)
+}
+function saveName(value, what) {
+  const name = typeof value === 'string' ? value.trim() : ''
+  if (!name || name.length > 80) throw new Error(what + '需要 1–80 字的名称')
+  return name
+}
+function saveSlot(value) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > SAVE_SLOTS) throw new Error('存档栏位只能是 1–' + SAVE_SLOTS)
+  return value
+}
+
 // One durable document is the transaction: cursor, snapshots and accepted actions.
 // Agents are disposable executors; only the state returned by advance is authoritative.
 export function createPluginGameModes({ read, write, allowed, runAgent, foreground, changed = () => {}, timeoutMs = 600000 }) {
@@ -49,6 +89,8 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       await foreground(gameId, { key: doc.key, revision: doc.revision, text })
     }
     return { key: doc.key, revision: doc.revision, cursor: doc.cursor, length: doc.frames.length,
+      autosaves: (doc.autosaves ?? []).map(({ id, label, at }) => ({ id, label, at })),
+      saves: (doc.saves ?? []).map(({ slot, name, at }) => ({ slot, name, at })), saveSlots: SAVE_SLOTS,
       foreground: hasForeground, foregroundMessageId: hasForeground ? gameModeForegroundId(doc.key, text) : null,
       busy: running.has(gameId), data: publicView }
   }
@@ -69,9 +111,24 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       const provider = await providerFor(gameId, previous?.key || request.key, previous?.version)
       run.key = provider.key
       const doc = previous ? clone(previous) : { key: provider.key, version: provider.version, revision: 0, cursor: -1, frames: [] }
+      doc.autosaves ??= []
+      doc.saves ??= []
       if (request.op === 'seek') {
         if (!Number.isSafeInteger(request.cursor) || !doc.frames[request.cursor]) throw new Error('无效的玩法节点')
         doc.cursor = request.cursor
+      } else if (request.op === 'save') {
+        const slot = saveSlot(request.slot)
+        doc.saves = [...doc.saves.filter(save => save.slot !== slot), { slot, name: saveName(request.name, '存档'), at: new Date().toISOString(), node: savedNode(doc) }]
+          .sort((a, b) => a.slot - b.slot)
+      } else if (request.op === 'delete-save') {
+        const slot = saveSlot(request.slot)
+        if (!doc.saves.some(save => save.slot === slot)) throw new Error('这个存档栏是空的')
+        doc.saves = doc.saves.filter(save => save.slot !== slot)
+      } else if (request.op === 'load') {
+        const slot = request.autosave === undefined ? saveSlot(request.slot) : null
+        const save = slot === null ? doc.autosaves.find(row => row.id === request.autosave) : doc.saves.find(row => row.slot === slot)
+        if (!save) throw new Error('存档不存在')
+        pushFrame(doc, { ...clone(save.node), id: randomUUID(), actionId: request.actionId || randomUUID(), conversationRoot: true, events: [] })
       } else {
         if (!['create', 'advance'].includes(request.op)) throw new Error('未知玩法操作')
         run.conversations = { doc, checkpoints: new Map(), talking: new Set() }
@@ -88,12 +145,12 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         signal.throwIfAborted()
         const state = json(result.state), events = json(result.events ?? [])
         if (!Array.isArray(events)) throw new Error('events 必须为数组')
-        doc.frames = doc.frames.slice(0, doc.cursor + 1)
-        if (doc.frames.length >= 2000) throw new Error('玩法节点达到 2000 条上限')
-        doc.frames.push({ id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
+        const autosave = result.autosave === undefined ? null : saveName(result.autosave, '自动存档')
+        pushFrame(doc, { id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
           ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}) })
-        doc.cursor++
+        if (autosave) doc.autosaves = [...doc.autosaves, { id: randomUUID(), label: autosave, at: new Date().toISOString(), node: savedNode(doc) }].slice(-AUTOSAVES)
       }
+      fitWindow(doc)
       // Validate the public projection before committing, so a broken result never becomes current.
       const projected = json(await provider.project({ state: clone(doc.frames[doc.cursor].state) }))
       if (typeof foreground === 'function' && typeof provider.foreground === 'function') await foregroundText(provider, projected)
@@ -117,7 +174,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (!own) return null
     if (own.talking.has(member)) throw new Error('同一成员的连续对话不能同时进行')
     own.talking.add(member)
-    const checkpoint = own.checkpoints.get(member) ?? own.doc.frames.slice(0, own.doc.cursor + 1)
+    const checkpoint = own.checkpoints.get(member) ?? historyThrough(own.doc, own.doc.cursor)
       .findLast(frame => Object.hasOwn(frame.conversationCheckpoints ?? {}, member))?.conversationCheckpoints[member]
     return {
       checkpoint: checkpoint ? clone(checkpoint) : null,

@@ -10,7 +10,7 @@ import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { prependSystemInstruction } from './domain/system-append.js'
 import { backgroundSystemPrompt, backgroundTaskPrompt, backgroundWorldbookUpdate, usesSharedBackgroundContext, directorTaskTools, assertDirectorToolSurface } from './domain/background-task-prompt.js'
 import { markTavernSectionsLiteral } from './domain/literal-sections.js'
-import { rewindBackgroundSurface } from './domain/background-surface.js'
+import { resumeGameConversation, rewindBackgroundSurface } from './domain/background-surface.js'
 import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEventAt, sessionEvents } from './domain/session-events.js'
 // expose provider-reported director usage before the temporary agent is disposed.
 import { lastDirectorProviderUsage } from './domain/stage-director-tokens.js'
@@ -655,8 +655,10 @@ export function createBackgroundAgentTask(options) {
     const runtimeInput = state.input
     state.sharedAnchor = persistent && !ownsPrefix(input) && typeof options.resolveSharedTaskAnchor === 'function'
       ? await options.resolveSharedTaskAnchor(input) : null
-    try { rewindBackgroundSurface(agent.session, input.rewindTo, agent, input.rewindFormatVersion || 3) }
-    catch (error) {
+    try {
+      if (input.continueOwnConversation && input.rewindTo >= 0) resumeGameConversation(agent.session, input.rewindTo, agent)
+      else rewindBackgroundSurface(agent.session, input.rewindTo, agent, input.rewindFormatVersion || 3)
+    } catch (error) {
       const failure = new Error('后台历史回退失败，本次任务已停止，未基于旧上下文继续执行。原因：' + str(error?.message || error), { cause: error })
       failure.code = 'BACKGROUND_REWIND_FAILED'
       throw failure
