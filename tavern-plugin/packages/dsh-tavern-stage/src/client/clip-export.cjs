@@ -143,6 +143,8 @@ function useClipJob(sessionId) {
 function clipSaveMode() {
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     if (coarse && typeof navigator.share === "function" && navigator.canShare?.({ files: [new File([""], "clip.mp4", { type: "video/mp4" })] })) return "share";
+    const nativeBridge = typeof window !== "undefined" ? window.DshNativeDownload : null;
+    if (nativeBridge && (typeof nativeBridge.downloadUrl === "function" || (typeof nativeBridge.begin === "function" && typeof nativeBridge.chunk === "function" && typeof nativeBridge.finish === "function"))) return "download";
     return typeof window.showSaveFilePicker === "function" ? "picker" : "download";
 }
 const CLIP_SAVE_LABEL = { share: (globalThis.__dshTavernT?.("stageClipExport.e6462e1e") ?? "存到相册"), picker: (globalThis.__dshTavernT?.("stageClipExport.e60a833c") ?? "保存到…"), download: (globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载") };

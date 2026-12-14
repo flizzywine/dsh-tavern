@@ -48,11 +48,13 @@
 
     async function createGalleryImageSaver() {
       let directory
-      if (typeof window.showDirectoryPicker === 'function') {
+      const nativeBridge = typeof window !== 'undefined' ? window.DshNativeDownload : null
+      const hasNativeDownload = Boolean(nativeBridge && (typeof nativeBridge.downloadUrl === 'function' || (typeof nativeBridge.begin === 'function' && typeof nativeBridge.chunk === 'function' && typeof nativeBridge.finish === 'function')))
+      if (!hasNativeDownload && typeof window.showDirectoryPicker === 'function') {
         try {
           directory = await window.showDirectoryPicker({ mode: 'readwrite' })
         } catch (error) {
-          if (error.name !== 'SecurityError') throw error
+          if (error?.name === 'AbortError') throw error
         }
       }
       const fileNames = new Set()
