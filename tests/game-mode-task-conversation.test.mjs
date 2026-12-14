@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { installHostSessionPatch } from '../tavern-plugin/lib/domain/host-session-patch.js'
+import { resumeGameConversation, rewindBackgroundSurface } from '../tavern-plugin/lib/domain/background-surface.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPluginGameModes } from '../tavern-plugin/lib/domain/plugin-game-mode.js'
@@ -22,7 +23,10 @@ async function setup(t, options) {
   const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, options)
   t.after(() => native.dispose())
   let doc = null
-  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next }, allowed: async () => {},
+  const modes = createPluginGameModes({ read: () => data.readMode('test-chat'), write: async (_id, rev, next) => {
+    await data.writeMode('test-chat', rev, next)
+    doc = next
+  }, allowed: async () => {},
     runAgent: () => { throw new Error('not used') } })
   const tasks = createPluginTaskExecution({
     runTask: input => native.runBackground({ ...input, sessionId: input.gameId, task: 'plugin', persistent: Boolean(input.member),
@@ -118,15 +122,15 @@ test('a quiet member keeps their last checkpoint after the frame leaves the undo
   assert.match(game.history(), /EARLY_TURN/)
 })
 
+async function setupHost(ctx) {
+  const patch = await installHostSessionPatch({ hostRequire: createRequire(process.env.DSH_BOOT_MODULE),
+    persistence: ctx.get('sessionPersistence'), query: ctx.get('sessionQuery'), sessionData: ctx.get('sessionData') })
+  assert.equal(patch.serverReady, true, patch.reason)
+  return () => patch.dispose()
+}
+
 test('loading a saved branch after continuing another restores its own turns', async t => {
-  const game = await setup(t, {
-    async setupHost(ctx) {
-      const patch = await installHostSessionPatch({ hostRequire: createRequire(process.env.DSH_BOOT_MODULE),
-        persistence: ctx.get('sessionPersistence'), query: ctx.get('sessionQuery'), sessionData: ctx.get('sessionData') })
-      assert.equal(patch.serverReady, true, patch.reason)
-      return () => patch.dispose()
-    }
-  })
+  const game = await setup(t, { setupHost })
   await game.act('COMMON_TURN')
   await game.act('FIRST_BRANCH')
   await game.execute({ op: 'save', slot: 1, name: 'First' })
@@ -144,6 +148,62 @@ test('loading a saved branch after continuing another restores its own turns', a
   assert.match(game.history(), /COMMON_TURN/)
   assert.match(game.history(), /SECOND_BRANCH/)
   assert.doesNotMatch(game.history(), /FIRST_BRANCH|BACK_ON_FIRST/)
+})
+
+test('physical rotation keeps saved conversation branches resumable across restarts', async t => {
+  const game = await setup(t, { setupHost, residentOptions: { maxBackgroundSessionEvents: 100, rotationCarryoverMaxMessages: 6 } })
+  const trace = () => game.doc().frames.at(-1).conversationCheckpoints['plugin:table:director'].traceSessionId
+  await game.act('COMMON_TURN')
+  await game.act('BRANCH_ALPHA')
+  const alpha = trace()
+  await game.execute({ op: 'save', slot: 1, name: 'Alpha' })
+  await game.seek(1)
+  await game.act('BRANCH_BETA')
+  assert.equal(trace(), alpha)
+  const tracks = new Set([alpha])
+  for (let i = 0; i < 40; i++) {
+    await game.act(`BETA_TURN_${i}_END`)
+    tracks.add(trace())
+  }
+  assert.ok(tracks.size >= 4, 'repeated physical rotation must actually change the session ID')
+  assert.doesNotMatch(game.history(), /BRANCH_ALPHA|BETA_TURN_0_END/)
+  assert.match(game.history(), /BETA_TURN_38_END/)
+  const view = await game.execute({ op: 'advance', input: { autosave: 'Beta' } })
+  await game.native.restart()
+  await game.execute({ op: 'load', slot: 1 })
+  await game.act('RETURN_TO_ALPHA')
+  assert.match(game.history(), /COMMON_TURN/)
+  assert.match(game.history(), /BRANCH_ALPHA/)
+  assert.doesNotMatch(game.history(), /BETA/)
+  await game.native.restart()
+  await game.execute({ op: 'load', autosave: view.autosaves[0].id })
+  await game.act('RETURN_TO_BETA')
+  assert.match(game.history(), /BETA_TURN_39_END/)
+  assert.doesNotMatch(game.history(), /ALPHA/)
+  await game.native.restart()
+  await game.execute({ op: 'load', slot: 1 })
+  await game.act('ALPHA_AGAIN')
+  assert.match(game.history(), /BRANCH_ALPHA/)
+  assert.doesNotMatch(game.history(), /BETA|RETURN_TO_ALPHA/)
+})
+
+test('a missing boundary cannot silently resume an unrelated conversation', () => {
+  const session = { events: [{ seq: 42, type: 'turn/end' }], surface: { nodes: [] } }
+  assert.throws(() => resumeGameConversation(session, 23), /对话边界已不可用/)
+})
+
+test('ordinary background rewind still translates pre-V4 coordinates and only cuts the tail', () => {
+  const events = [
+    { seq: 0, type: 'system/message' },
+    { seq: 1, type: 'user/message' },
+    { seq: 2, type: 'assistant/message' },
+    { seq: 3, type: 'user/message' },
+    { seq: 4, type: 'dsh-tavern/session-upgrade-v1', data: { version: 1, seqMap: [[1, 2]] } }
+  ]
+  const session = { events, surface: { nodes: [0, 1, 2, 3] },
+    append(type, data, options) { events.push({ seq: events.length, type, data, ...options }) } }
+  assert.equal(rewindBackgroundSurface(session, 1, null, 3), 1)
+  assert.deepEqual(events.find(event => event.surfaceOp)?.sourceEventSeqs, [3])
 })
 
 test('one member holds one conversation at a time within an action', async t => {

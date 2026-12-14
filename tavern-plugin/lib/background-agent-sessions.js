@@ -1,4 +1,5 @@
 import { appendSessionEvent, matchesEventType, sessionEvents } from './domain/session-events.js'
+import { resumeGameConversation } from './domain/background-surface.js'
 import { extractBackgroundCarryover, seedRotatedBackgroundSession, shouldRotateBackgroundSession } from './domain/background-session-rotation.js'
 import { LEGACY_BACKGROUND_PROVIDER, STAGE_DIRECTOR_DESCRIPTOR, WRITING_PREPARATION_DESCRIPTOR, WRITING_PREPARATION_PROVIDER, subagentDescriptor } from './domain/background-descriptors.js'
 import { randomUUID } from 'node:crypto'
@@ -248,6 +249,8 @@ export function createBackgroundAgentSessions(options, task) {
     const startOver = input.newSession === true || input.startOverAfterRewindFailure === true
     const requestedSessionId = startOver ? '' : str(persistent && typeof input.resolvePersistentSessionId === 'function'
       ? await input.resolvePersistentSessionId() : input.persistentSessionId)
+    // Only game-mode member conversations supply both a conversation and a V4 node boundary.
+    const gameConversation = input.task === 'plugin' && input.continueOwnConversation && input.rewindFormatVersion === 4 && Number.isSafeInteger(input.rewindTo)
     const key = residentKey(input)
     // Only 书记's Session is bound in the save and may need a fresh one after a rewind.
     const needsSession = persistent && memberFor(input) === 'background' && typeof options.needsNewBackgroundSession === 'function'
@@ -318,6 +321,7 @@ export function createBackgroundAgentSessions(options, task) {
           }
         }
         if (handle === undefined) {
+          if (gameConversation && input.rewindTo >= 0) throw new Error('存档引用的玩法成员对话已不可用')
           // A resumed handle may already have run setup before being discarded.
           // Tool registrations and their cache belong to that handle's context.
           state = { input: runtimeInput, ctx: null, readCapability }
@@ -355,6 +359,11 @@ export function createBackgroundAgentSessions(options, task) {
       }
     }
     let taskInput = input
+    // Restore before rotation so carryover comes from the selected branch.
+    if (gameConversation && input.rewindTo >= 0) {
+      resumeGameConversation(handle.agent.session, input.rewindTo, handle.agent)
+      taskInput = { ...input, rewindTo: undefined }
+    }
     // 常驻后台轨迹过长或已完成压缩且累积过多旧事件时，物理换轨到全新短 Session，
     // 迁移当前模型可见的有效 Surface 并退休释放旧句柄，避免单条 JSONL 无限增长。
     if (persistent && !startOver && !conversation && input.undoLastTask !== true
@@ -367,7 +376,7 @@ export function createBackgroundAgentSessions(options, task) {
       let nextHandle
       try {
         const carryover = extractBackgroundCarryover(oldSession, {
-          boundary: input.rewindTo,
+          boundary: taskInput.rewindTo,
           formatVersion: input.rewindFormatVersion || 4,
           ...(rotationOptions.maxMessages !== undefined ? { maxMessages: rotationOptions.maxMessages } : {})
         })
@@ -391,18 +400,23 @@ export function createBackgroundAgentSessions(options, task) {
         const nextResident = { handle: nextHandle, state: nextState, parentSessionId: str(input.sessionId), key, queueKey: queueKey(input), lastUsedAt: now() }
         residentHandles.set(nextTraceSessionId, nextResident)
         residentSessionByParent.set(key, nextTraceSessionId)
-        abandonedSessions.add(oldTraceSessionId)
-        residentHandles.delete(oldTraceSessionId)
-        requestContexts.delete(oldTraceSessionId)
-        requestSessions.delete(oldTraceSessionId)
-        try { await options.retirement?.retire(oldTraceSessionId, str(input.sessionId)) }
-        catch (retireError) { console.warn('dsh-tavern: 换轨退休旧后台会话状态保存失败', oldTraceSessionId, retireError) }
-        void Promise.resolve().then(async () => {
-          try { await options.flushSession?.(oldSession) }
-          finally { await oldHandle.dispose() }
-          options.onRetired?.(oldTraceSessionId, str(input.sessionId))
-          await options.retirement?.prune?.(str(input.sessionId))
-        }).catch(disposeError => console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, disposeError))
+        if (gameConversation) {
+          // A save or undo node can still name this log. Close its handle without retiring the log.
+          await releaseResident(oldTraceSessionId, resident)
+        } else {
+          abandonedSessions.add(oldTraceSessionId)
+          residentHandles.delete(oldTraceSessionId)
+          requestContexts.delete(oldTraceSessionId)
+          requestSessions.delete(oldTraceSessionId)
+          try { await options.retirement?.retire(oldTraceSessionId, str(input.sessionId)) }
+          catch (retireError) { console.warn('dsh-tavern: 换轨退休旧后台会话状态保存失败', oldTraceSessionId, retireError) }
+          void Promise.resolve().then(async () => {
+            try { await options.flushSession?.(oldSession) }
+            finally { await oldHandle.dispose() }
+            options.onRetired?.(oldTraceSessionId, str(input.sessionId))
+            await options.retirement?.prune?.(str(input.sessionId))
+          }).catch(disposeError => console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, disposeError))
+        }
         handle = nextHandle
         state = nextState
         traceSessionId = nextTraceSessionId

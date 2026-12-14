@@ -9,8 +9,10 @@ import { randomUUID } from 'node:crypto'
 // prefix only when there has been a replacement since that checkpoint.
 export function resumeGameConversation(session, boundary, agent) {
   const events = sessionEvents(session)
-  const replaced = events.findLast(event => event.surfaceOp?.op === 'replace')
-  if (!replaced || replaced.seq <= boundary) return rewindBackgroundSurface(session, boundary, agent)
+  if (sessionEventAt(session, boundary)?.type !== 'turn/end') throw new Error('存档引用的玩法成员对话边界已不可用')
+  let index = events.length - 1
+  while (index >= 0 && events[index].seq > boundary && events[index].surfaceOp?.op !== 'replace') index--
+  if (index < 0 || events[index].seq <= boundary) return rewindBackgroundSurface(session, boundary, agent)
   const target = []
   for (const event of events) {
     if (event.seq > boundary) break
