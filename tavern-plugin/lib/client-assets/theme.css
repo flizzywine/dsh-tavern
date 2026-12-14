@@ -3612,9 +3612,26 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui .ap-style-line-value { display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 30px; padding: 0; border: 0; background: none; color: var(--fork-ink-2); font: inherit; text-align: left; cursor: pointer; }
 .ap-ui .ap-style-line-value:hover { color: var(--fork-ink); }
 .ap-style-said, .ap-gd-style-from { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; }
-.ap-card-style-value { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
-.ap-ui .ap-card-style-uses { display: inline-flex; align-items: center; gap: 2px; min-height: 30px; margin-left: auto; color: var(--fork-ink-3); }
-@media (max-width: 600px) { .ap-pack-head > .fork-inline-anchor { max-width: 40%; } .ap-style-tag-key { display: none; } .ap-ui .ap-style-tag, .ap-ui .ap-style-line-value, .ap-ui .ap-card-style-uses { min-height: 36px; } }
+@media (max-width: 600px) { .ap-pack-head > .fork-inline-anchor { max-width: 40%; } .ap-style-tag-key { display: none; } .ap-ui .ap-style-tag, .ap-ui .ap-style-line-value { min-height: 36px; } }
+/* 自动素材画风 (CardGenStyleSection: its own section of the card detail, beside 素材包, and a group of 舞台设置 › 自动素材): the
+   title (help, reset icon) is said once in the section head; its rows are the three kinds of picture, each label with its menu
+   right beside it (never pushed to the far edge). A kind on 卡片内置 is grey (the style it paints in, e.g. 三角机构); a kind on
+   我的画风 is plain with the 本卡 dot. Phone and desktop sidebar share the one layout: label column, value next to it. */
+.ap-my-style { --ap-my-style-label: 6.5em; }
+.ap-my-style .fork-inline-field { --fork-inline-label-w: var(--ap-my-style-label); grid-template-columns: var(--ap-my-style-label) minmax(0, 1fr); }
+.ap-my-style .fork-inline-label { gap: 4px; }
+.ap-my-style-kind > .fork-inline-value { justify-content: flex-start; min-width: 0; }
+.ap-my-style-kind .fork-inline-trigger.is-follow .fork-inline-text { color: var(--fork-ink-2); font-weight: 400; }
+.ap-my-style-note:empty { display: none; }
+.ap-my-style-note { min-height: 20px; margin: 0 0 0 calc(var(--ap-my-style-label) + 12px); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
+@media (max-width: 720px) {
+  .ap-my-style .fork-inline-field { min-height: 44px; }
+  .ap-my-style .ap-my-style-kind .fork-inline-trigger { min-height: 40px; }
+  .ap-my-style-section > .ap-section-head button.ap-icon-button { width: 40px; height: 40px; }
+}
+/* On the 自动素材 page the rows line up with the page's list above (its 7em labels). */
+.ap-auto-cast-page .ap-my-style { --ap-my-style-label: 7em; }
+.ap-auto-cast-page .ap-my-style-section { margin-top: 16px; }
 /* the pack's name is the head, renamed in place (the shared inline edit look); its text lines up where the plain title sat. */
 .ap-pack-title-edit { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin-left: -6px; }
 .ap-ui .ap-pack-title-edit input.ap-pack-title-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1; min-width: 0; height: 34px; font-size: var(--fork-fs-title); font-weight: 700; text-overflow: ellipsis; }

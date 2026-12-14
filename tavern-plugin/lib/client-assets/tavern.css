@@ -6656,6 +6656,8 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 /* the 「＋ 名称」 chips and an opened empty field line up with the folds' labels. */
 .dsh-card-fields > .fork-inline-field { --fork-inline-label-w: 6em; padding-left: 24px; }
 .dsh-card-fields > .fork-inline-adds { padding: 6px 0 0 24px; }
+/* 自动素材画风 (its own section, CardGenStyleSection): its rows sit like the card's other fields, values in the same column. */
+.dsh-card-detail .ap-my-style { --ap-my-style-label: 6em; padding-left: 24px; }
 /* 世界书: each bound book is a fold of its entries. */
 .dsh-card-detail .dsh-tavern-worldbook { display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; border-radius: 0; }
 .dsh-card-detail .dsh-tavern-worldbook-list { margin: 0; padding: 0; list-style: none; }

@@ -595,5 +595,10 @@ return assetGenerationResult(() => assetGeneration.accept(args))
       const { assetGeneration, assetGenerationResult } = deps
 return assetGenerationResult(() => assetGeneration.styles(args))
     },
+    // 我的画风 of a card, on this machine (never written into the card): {cardPath, use: cg | background | figure, style: a preset id | null}; no use + style null: every kind back to 卡片内置.
+    async saveAssetPlayerStyle(args, method, serverTemplate, authority) {
+      const { assetGeneration, assetGenerationResult } = deps
+return assetGenerationResult(() => assetGeneration.savePlayerStyle(args))
+    },
   }
 }

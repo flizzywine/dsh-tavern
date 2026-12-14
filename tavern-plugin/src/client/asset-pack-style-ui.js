@@ -2,16 +2,16 @@
   // window's head carries the pack's 画风 tag, a menu: 跟随角色卡 (a card's 自动素材 pack only) / 跟随配图插件 / 无画风, then the
   // styles by where they come from (角色卡自带, 素材包自带, 配图插件), and last 「按用途分别设 ›」, which opens the five rows
   // (全部 + 人物 / 设定图 / 背景 / CG), each the same full menu. The figure 生图 tab, a background and a CG show the style their
-  // pictures get on one quiet line that opens the same menu. The card's own value is a row of the card detail (CardGenStyleRow).
+  // pictures get on one quiet line that opens the same menu. The card's own value is a section of the card detail (CardGenStyleSection).
   // What each place resolves to, and from where, is the host's (listAssetGenStyles); the client only lists and writes values.
   const GEN_STYLE_USE_NAMES={figure:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),sheet:(globalThis.__dshTavernT?.("common.add5c88f") ?? "设定图"),background:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"),cg:'CG'};
   const GEN_STYLE_LAYER_NAMES={all:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"),...GEN_STYLE_USE_NAMES};
-  const GEN_STYLE_FROM={request:(globalThis.__dshTavernT?.("assetPackStyleUi.4c2da07a") ?? "只用这一次"),pack:(globalThis.__dshTavernT?.("assetPackStyleUi.ea529387") ?? "来自素材包"),card:(globalThis.__dshTavernT?.("assetPackStyleUi.082408fa") ?? "来自卡"),plugin:(globalThis.__dshTavernT?.("assetPackStyleUi.47360162") ?? "来自配图插件")};
+  const GEN_STYLE_FROM={request:(globalThis.__dshTavernT?.("assetPackStyleUi.4c2da07a") ?? "只用这一次"),player:'来自我的画风',pack:(globalThis.__dshTavernT?.("assetPackStyleUi.ea529387") ?? "来自素材包"),card:(globalThis.__dshTavernT?.("assetPackStyleUi.082408fa") ?? "来自卡"),plugin:(globalThis.__dshTavernT?.("assetPackStyleUi.47360162") ?? "来自配图插件")};
   const GEN_STYLE_FOLLOW_PLUGIN='follow-plugin',GEN_STYLE_PER_USE='\u0000per-use';
   const genStyleFromText=from=>GEN_STYLE_FROM[from]||'';
-  // listAssetGenStyles answers {ok, data} | {ok:false, error}.
-  async function genStyleLoad(rpc,args){
-    const reply=await rpc('listAssetGenStyles',args);
+  // listAssetGenStyles (and saveAssetPlayerStyle, which answers the same menu) answer {ok, data} | {ok:false, error}.
+  async function genStyleLoad(rpc,args,method='listAssetGenStyles'){
+    const reply=await rpc(method,args);
     if(reply&&reply.ok===false)throw Object.assign(new Error(reply.error?.message||(globalThis.__dshTavernT?.("assetPackStyleUi.81f98636") ?? "读不到画风")),{code:reply.error?.code});
     return reply&&reply.ok===true?reply.data:reply;
   }
@@ -114,29 +114,71 @@
     if(row)return h(InlineRow,{label:(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风"),className},picker);
     return h('div',{className:'ap-style-line'+(className?' '+className:'')},h('span',{className:'ap-style-line-key'},(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")),picker);
   }
-  // The card detail's 画风 row (the card's own value: its 自动素材 pack and the pictures the image plugin draws for it) and
-  // 「按用途 ›」 under it. rpc: the host's (getCardAssetBindings / saveCardAssetBindings, listAssetGenStyles).
-  function CardGenStyleRow({cardPath,rpc}){
-    const [menu,setMenu]=React.useState(null),[error,setError]=React.useState(''),[busy,setBusy]=React.useState(false),[open,setOpen]=React.useState(false),[stamp,setStamp]=React.useState(0);
+  // 自动素材画风: the card's own pictures (its CG, its 自动素材 背景 and 新人物立绘), one menu per kind: 卡片内置 (shown in grey as
+  // the style the card and its packs give, e.g. 三角机构) or 我的画风, a preset of the image plugin kept on this machine and never
+  // written into the card (我的画风 > 卡片内置 > 素材包 > 自动素材 > 配图插件). The reset icon puts every kind back to 卡片内置
+  // in one click. The card author's own value (「改卡片内置画风 ›」) opens the per-use rows in a dialog. The card detail and
+  // 舞台设置 › 自动素材 show the same section: its title (with the help and the reset icon) said once, the three kinds as its
+  // rows. It belongs to the card, not to any of its packs, so it is never inside the 素材包 section (主人 12-14).
+  // level: 1 on the card detail (beside 素材包), 2 inside the 自动素材 page.
+  // rpc: the host's (listAssetGenStyles, saveAssetPlayerStyle; getCardAssetBindings / saveCardAssetBindings for the card's own).
+  // openSettings: opens 设置 › 配图, where the presets themselves are made and edited.
+  const MY_STYLE_KINDS=[['cg','CG'],['background','背景'],['figure','新人物立绘']];
+  const MY_STYLE_MANAGE='\u0000manage',MY_STYLE_CARD='\u0000card';
+  const MY_STYLE_HELP='每种图可以选一个画风（我的画风），只在本机生效，不改卡；不选就用卡片内置的。画风预设本身存在配图插件里。以后新画的图按这里画，已经画好的不变。';
+  // 卡片内置 is shown as the style it paints in (the card's, or its packs' or the image plugin's when the card names none).
+  function myStyleOptions(menu,kind,{manage}){
+    const mine=menu.player?.[kind],options=[{value:'',label:menu.builtin?.[kind]?.name||'卡片内置',note:'卡片内置'}];
+    for(const style of menu.options||[])options.push({value:style.id,label:style.name,note:style.experimental?'实验':undefined,group:'配图插件里的画风'});
+    if(mine?.missing)options.push({value:mine.style,label:'这个画风不在了，请另选',group:'配图插件里的画风'});
+    if(manage)options.push({value:MY_STYLE_MANAGE,label:'管理画风 ›'});
+    options.push({value:MY_STYLE_CARD,label:'改卡片内置画风 ›'});
+    return options;
+  }
+  const MY_STYLE_TITLE='自动素材画风';
+  function CardGenStyleSection({cardPath,rpc,openSettings,cardMissing=false,level=1,foldKey='card-detail:gen-style'}){
+    // 我的画风 is per card on this machine. The palette itself is independent of any card.
+    const section=(action,children)=>h(StageSection,{title:MY_STYLE_TITLE,help:MY_STYLE_HELP,level,foldKey,action,className:'ap-my-style-section'},children);
+    if(cardMissing)return section(null,openSettings&&h(Button,{onClick:openSettings},'管理画风 ›'));
+    return h(CardGenStyleControls,{cardPath,rpc,openSettings,section});
+  }
+  function CardGenStyleControls({cardPath,rpc,openSettings,section}){
+    const [menu,setMenu]=React.useState(null),[error,setError]=React.useState(''),[busy,setBusy]=React.useState(false),[own,setOwn]=React.useState(false),[stamp,setStamp]=React.useState(0),[notice,setNotice]=React.useState('');
     React.useEffect(()=>{let live=true;setError('');
       genStyleLoad(rpc,{cardPath}).then(next=>{if(live)setMenu(next);},e=>{if(live){setMenu(null);setError(errorText(e));}});
       return()=>{live=false;};},[cardPath,stamp]);
-    const pick=async(layer,style)=>{
+    React.useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),2600);return()=>clearTimeout(timer);},[notice]);
+    const run=async(work,said)=>{
       setBusy(true);setError('');
-      try{
-        const card=await rpc('getCardAssetBindings',{path:cardPath,metadataOnly:true});
-        await rpc('saveCardAssetBindings',{path:cardPath,expectedRevision:card.revision,patch:{genStyle:genStyleWith(card.extension?.genStyle,layer,style)}});
-        setStamp(n=>n+1);
-      }catch(e){setError(errorText(e));}finally{setBusy(false);}
+      try{const next=await work();if(next)setMenu(next);else setStamp(n=>n+1);if(said)setNotice(said);}
+      catch(e){setError(errorText(e));}finally{setBusy(false);}
     };
-    if(!menu)return error?h(HintLine,{text:error}):null;
-    const value=menu.card?.value||{};
-    return h('div',{className:'ap-card-style'},
-      h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风"),columns:1,className:'ap-card-style-grid'},
-        h(InlineRow,{label:(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风"),help:h(Help,{label:(globalThis.__dshTavernT?.("assetPackStyleUi.ec73d03c") ?? "画风 说明"),text:(globalThis.__dshTavernT?.("assetPackStyleUi.f2662aaa") ?? "这张卡的自动素材包新画的图、游戏里配的插图都用它；素材包自己设了画风的，以素材包为准。其他素材包不跟这张卡，没设画风时跟随配图插件。")})},
-          h('span',{className:'ap-card-style-value'},
-            h(GenStylePicker,{menu,place:'card',value:value.all,onPick:pick,disabled:busy}),
-            h('button',{type:'button',className:'ap-inline-link ap-card-style-uses','aria-expanded':open,onClick:()=>setOpen(!open)},(globalThis.__dshTavernT?.("assetPackStyleUi.5569d6e9") ?? "按用途"),h(Glyph,{name:open?'chevDown':'chevRight'}))))),
-      open&&h(GenStyleUseRows,{menu,place:'card',onPick:pick,disabled:busy}),
-      error&&h(HintLine,{text:error}));
+    const savePlayer=args=>genStyleLoad(rpc,{cardPath,...args},'saveAssetPlayerStyle');
+    const choose=(kind,value)=>{
+      if(value===MY_STYLE_MANAGE){openSettings?.();return;}
+      if(value===MY_STYLE_CARD){setOwn(true);return;}
+      run(()=>savePlayer({use:kind,style:value||null}));
+    };
+    const reset=()=>run(()=>savePlayer({style:null}),'已全部用回卡片内置画风');
+    // the card author's own value (「改卡片内置画风 ›」): written into the card, like 素材包窗口's 按用途
+    const pickOwn=(layer,style)=>run(async()=>{
+      const card=await rpc('getCardAssetBindings',{path:cardPath,metadataOnly:true});
+      await rpc('saveCardAssetBindings',{path:cardPath,expectedRevision:card.revision,patch:{genStyle:genStyleWith(card.extension?.genStyle,layer,style)}});
+    });
+    if(!menu)return section(null,error?h(HintLine,{text:error}):h(Loading,{shape:'fields',count:3,label:'正在读取画风…'}));
+    const player=menu.player||{},chosen=MY_STYLE_KINDS.some(([kind])=>player[kind]);
+    return section(chosen&&h(IconButton,{icon:'reset',label:'全部用回卡片内置',disabled:busy,onClick:reset}),
+      h('div',{className:'ap-my-style','aria-busy':busy||undefined},
+      h(InlineGrid,{label:MY_STYLE_TITLE,columns:1,className:'ap-my-style-grid'},
+        MY_STYLE_KINDS.map(([kind,label])=>{
+          const mine=player[kind],applies=!!mine&&!mine.missing;
+          return h(InlineField,{key:kind,kind:'menu',label,className:'ap-my-style-kind',value:mine?.style||'',disabled:busy,
+            options:myStyleOptions(menu,kind,{manage:!!openSettings}),onCommit:value=>choose(kind,value),
+            controlClassName:applies?undefined:'is-follow',
+            help:applies?h(OverrideDot,{layer:'card',label:'我的画风'}):null});
+        })),
+      h('p',{className:'ap-my-style-note',role:'status'},notice),
+      error&&h(HintLine,{text:error}),
+      own&&h(Modal,{title:'卡片内置画风',className:'ap-style-uses-modal',onClose:()=>setOwn(false)},
+        h(GenStyleUseRows,{menu:{...menu,resolved:menu.builtin},place:'card',onPick:pickOwn,disabled:busy}),error&&h(ErrorBox,{error}))));
   }
