@@ -5,6 +5,7 @@ import { withCurrentWorldbook } from './session-stable-prefix.js'
 import { normalizeRuntimeRequestRoles, runtimePresetPhaseMessages } from './runtime-preset-lifecycle.js'
 import { STORY_SUBMIT_TOOL_NAME } from './story-tool-submission.js'
 import { stripWritingSystemReminders, writingRequestMessages } from './writing-system-reminders.js'
+import { stripInitVarBlocks } from './reply-presentation.js'
 import receipts from './writing-material-receipts.cjs'
 
 export const PURE_WRITING_REQUEST = 'pure-writing'
@@ -43,7 +44,12 @@ function writingConversation(messages) {
       return visible?.content?.length ? [visible] : []
     }
     if (message?.role !== 'assistant' || !(message.source?.kind === 'model' || !message.source)) return []
-    const content = (message.content || []).filter(block => block.type === 'text')
+    const content = (message.content || [])
+      .filter(block => block.type === 'text')
+      .map(block => {
+        const cleaned = stripInitVarBlocks(block.text)
+        return cleaned === block.text ? block : { ...block, text: cleaned }
+      })
     if (!content.some(block => block.text?.trim())) return []
     const { id, role } = message
     const source = message.source && { kind: 'model', provider: message.source.provider, model: message.source.model }

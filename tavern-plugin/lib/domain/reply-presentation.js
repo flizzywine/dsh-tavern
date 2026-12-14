@@ -17,6 +17,24 @@ function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
+const INITVAR_BLOCK_RE = /<initvar\b[^>]*>[\s\S]*?<\/initvar\s*>/gi
+
+/**
+ * Strip MVU `<initvar>...</initvar>` initialization blocks from model-facing text
+ * (case-insensitive) and normalize extra blank lines left behind.
+ * Leaves text without `<initvar>` completely untouched.
+ */
+export function stripInitVarBlocks(value) {
+  const source = str(value)
+  if (!/<initvar\b/i.test(source)) return source
+  const stripped = source.replace(INITVAR_BLOCK_RE, '')
+  if (stripped === source) return source
+  return stripped
+    .replace(/(?:[ \t]*\r?\n){3,}/g, '\n\n')
+    .replace(/^(?:[ \t]*\r?\n)+/, '')
+    .replace(/[ \t\r\n]+$/, '')
+}
+
 /** Display refreshes resolve identity only; never replay stateful/random macros. */
 export function resolveDisplayIdentityMacros(value, options = {}) {
   const withNames = replaceOpeningIdentities(str(value), (name, syntax, token) => {
@@ -66,6 +84,7 @@ export function projectReplyLayers(value, options = {}) {
     : sourceText
   const scripts = Array.isArray(options.regexScripts) ? options.regexScripts : []
   const session = applyTavernRegexText(projectionText, scripts, targetOptions(options, false))
+  const sessionText = stripInitVarBlocks(session.text)
   const displayOptions = targetOptions(options, true)
   const displayScripts = options.displayRegexScripts || scripts
   let display = applyTavernRegexText(projectionText, displayScripts, displayOptions)
@@ -92,7 +111,7 @@ export function projectReplyLayers(value, options = {}) {
   return {
     sourceText,
     projectionText,
-    sessionText: session.text,
+    sessionText,
     displayText: display.text,
     displayMode,
     displayParts: displayProjection.parts,

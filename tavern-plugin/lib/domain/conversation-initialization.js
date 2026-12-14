@@ -319,7 +319,7 @@ export function createConversationInitialization(options) {
     if (greeting !== undefined) return greeting.text
     const projection = projectOpeningCommit(card.first_mes, openingMacroContext(card, chat.macroState || {}, chat.playerPersona))
     Object.assign(chat.macroState || (chat.macroState = {}), projection.macroState)
-    return projection.renderedText
+    return projection.sessionText
   }
 
   function openingId(chat) { return nativeOpeningMessageId(chat.id) }
