@@ -148,6 +148,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 }
 
 		function createCardLibraryFeatureModule() {
+		const cardWrites = createLibraryWriteQueue();
 		function CardLibraryTab(props) {
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 
@@ -194,11 +195,12 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			}
 			function loadCard(path) {
 				if (!path) { setSelectedPath(""); setCard(null); setLoading(false); return Promise.resolve(); }
-				return refreshModule.current.load(path, function () {
-					const request = ++cardRequest.current;
-					if (path !== selectedPathRef.current) setCard(null);
-					setSelectedPath(path); setLoading(true); setError("");
-					return rpcWithTimeout("getCard", { path: path }).then(function (result) {
+				const request = ++cardRequest.current;
+				if (path !== selectedPathRef.current) setCard(null);
+				setSelectedPath(path); setLoading(true); setError("");
+				return cardWrites.wait(path).then(function () {
+					if (request !== cardRequest.current) return;
+					return refreshModule.current.load(path, () => rpcWithTimeout("getCard", { path: path })).then(function (result) {
 						if (request !== cardRequest.current) return;
 						const next = result.card || null;
 						const withPath = next ? Object.assign({}, next, { path: next.path || path }) : null;
@@ -217,7 +219,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				function onData(event) {
 					if (!tavernDataChangeAffects(event, ["cards"], "cards")) return;
 					refreshCards().then(function (items) {
-						if (!selectedPath) return;
+						if (!selectedPath || selectedPathRef.current !== selectedPath) return;
 						if (!items.some(function (item) { return item.path === selectedPath; })) { setSelectedPath(""); setCard(null); return; }
 						loadCard(selectedPath);
 					});
@@ -329,6 +331,9 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				return h(React.Fragment, null, error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null, importStatus ? h("div", { role: "status" }, importStatus) : null, h(CardFieldsPanel, { key: selectedPath, view: { card: card }, library: true, displayName: listedCard?.displayName, organizationSettings: listedCard ? h(TavernLibraryItemTags, { card: listedCard, organization }) : null, hasImage: listedCard?.hasImage, onCoverUpload: listedCard ? function () { cardCover.pick(listedCard); } : null, coverSaving: cardCover.saving === selectedPath, busy: busy, sessionId: props.scope && props.scope.sessionId || "", onBack: clearCard, onOpenWorldBook: props.openWorldBook, onOpenStoryGraph: props.openStoryGraph, onRename: listedCard ? function () { actions.rename(listedCard); } : null, menu: listedCard ? function (close) { return h(TavernCardMenu, { card: listedCard, actions, organization, close, detail: detailMenu }); } : null, onSaved: function (saved, savedPath) {
 					const targetPath = savedPath || (saved && saved.path) || "";
 					if (targetPath && targetPath === selectedPathRef.current) {
+						refreshModule.current.invalidate(targetPath);
+						cardRequest.current += 1;
+						setLoading(false);
 						setCard(Object.assign({}, saved, { path: targetPath }));
 					}
 					refreshCards();
@@ -396,7 +401,6 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			}, []);
 			const cardPathRef = React.useRef(cardPath);
 			cardPathRef.current = cardPath;
-			const saveQueueRef = React.useRef(Promise.resolve());
 			const nextAltIdRef = React.useRef(1);
 			function wrapAlternates(list) {
 				return (Array.isArray(list) ? list : []).map(function (text) {
@@ -573,17 +577,15 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			function commitField(key, value) {
 				const targetPath = cardPath;
 				if (mountedRef.current && cardPathRef.current === targetPath) setError("");
-				const run = saveQueueRef.current.then(async function () {
+				return cardWrites.enqueue(targetPath, async function () {
 					try {
 						const res = await call("updateCard", { path: targetPath, patch: { [key]: value } });
-						if (res && res.card) props.onSaved(res.card, targetPath);
-						notifyTavernDataChanged(["cards", "sessions"], "cards");
+						if (mountedRef.current && res && res.card) props.onSaved(res.card, targetPath);
+						notifyTavernDataChanged(["cards", "sessions"], mountedRef.current ? "cards" : "");
 					} catch (err) {
 						if (mountedRef.current && cardPathRef.current === targetPath) setError(String(err && err.message || err));
 					}
 				});
-				saveQueueRef.current = run;
-				return run;
 			}
 			function commitAlternates(applyChange) {
 				const targetPath = cardPath;
@@ -592,7 +594,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				setAltItems(optimistic);
 				pendingAltWritesRef.current += 1;
 				if (mountedRef.current && cardPathRef.current === targetPath) setError("");
-				const run = saveQueueRef.current.then(async function () {
+				return cardWrites.enqueue(targetPath, async function () {
 					const nextItems = applyChange(confirmedAltItemsRef.current);
 					const nextValues = nextItems.map(function (item) { return item.text; });
 					try {
@@ -600,8 +602,8 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						const serverList = res && res.card && Array.isArray(res.card.alternate_greetings) ? res.card.alternate_greetings : nextValues;
 						const sameAsSent = serverList.length === nextItems.length && serverList.every(function (text, index) { return String(text || "") === nextItems[index].text; });
 						confirmedAltItemsRef.current = sameAsSent ? nextItems : wrapAlternates(serverList);
-						if (res && res.card) props.onSaved(res.card, targetPath);
-						notifyTavernDataChanged(["cards", "sessions"], "cards");
+						if (mountedRef.current && res && res.card) props.onSaved(res.card, targetPath);
+						notifyTavernDataChanged(["cards", "sessions"], mountedRef.current ? "cards" : "");
 					} catch (err) {
 						if (mountedRef.current && cardPathRef.current === targetPath) setError(String(err && err.message || err));
 					} finally {
@@ -613,8 +615,6 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						}
 					}
 				});
-				saveQueueRef.current = run;
-				return run;
 			}
 			async function importScriptFile(file) {
 				if (!cardPath || !file) return;

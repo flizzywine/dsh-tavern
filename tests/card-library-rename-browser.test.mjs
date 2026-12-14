@@ -436,7 +436,7 @@ test('人物卡保存未完成时切换到另一张卡，迟到响应不会覆�
   assert.deepEqual(errors, [])
 })
 
-test('快速连续编辑两条备选开场白不会丢失前一次修改', async t => {
+for (const reopen of [false, true]) test(reopen ? '保存期间退出并重开同一人物卡，读取和后续编辑等待上次写入' : '快速连续编辑两条备选开场白不会丢失前一次修改', async t => {
   let stored = { path: 'cards/multi.json', name: '多开场白', first_mes: 'Main', alternate_greetings: ['Hi', 'Hello'], tags: [] }
   let releaseFirst
   const firstGate = new Promise(resolve => { releaseFirst = resolve })
@@ -480,7 +480,16 @@ test('快速连续编辑两条备选开场白不会丢失前一次修改', async
   await fold1.locator('textarea').blur()
   await firstSeen
 
-  // 在第一条尚未保存完成时，编辑第二条并失焦触发第二次保存
+  if (reopen) {
+    await page.getByRole('button', { name: '返回人物卡库', exact: true }).click()
+    await page.getByRole('button', { name: stored.name, exact: true }).click()
+    await page.getByRole('button', { name: '← 返回人物卡库', exact: true }).waitFor()
+    const read = page.waitForResponse(resp => resp.url().endsWith('/getCard'))
+    releaseFirst()
+    assert.deepEqual((await (await read).json()).card.alternate_greetings, ['FIRST', 'Hello'])
+    for (const label of ['备选 1', '备选 2']) await page.locator('.dsh-card-fold-head', { hasText: label }).click()
+  }
+
   await page.getByRole('button', { name: '编辑备选 2', exact: true }).click()
   const fold2 = page.locator('.dsh-card-fold').filter({ has: page.locator('.dsh-card-fold-label', { hasText: '备选 2' }) })
   await fold2.locator('textarea').fill('SECOND')
@@ -488,9 +497,9 @@ test('快速连续编辑两条备选开场白不会丢失前一次修改', async
   await fold2.locator('textarea').blur()
 
   // 放行第一条保存，等待两条保存均完成
-  releaseFirst()
+  if (!reopen) releaseFirst()
   await secondDone
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await fold2.locator('.dsh-card-fold-text', { hasText: 'SECOND' }).waitFor()
 
   assert.deepEqual(updatePayloads, [['FIRST', 'Hello'], ['FIRST', 'SECOND']])
   assert.deepEqual(stored.alternate_greetings, ['FIRST', 'SECOND'])

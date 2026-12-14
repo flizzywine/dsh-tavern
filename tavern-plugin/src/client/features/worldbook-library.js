@@ -173,6 +173,7 @@
 		}
 
 		function createWorldBookLibraryFeatureModule() {
+		const bookWrites = createLibraryWriteQueue();
 		// @include features/worldbook-detail.js
 		// @include features/worldbook-layout.js
 		function WorldBookLibraryTab(props) {
@@ -275,7 +276,10 @@
 				// 不再把整本文档取回来再解析一遍。
 				const known = sameBook && record ? record.revision : null;
 				const bookArgs = known === undefined || known === null ? { source: source } : { source: source, ifRevision: known };
-				const bookRequest = rpcWithTimeout("getWorldBook", bookArgs, props.scope.sessionId).then(function (result) {
+				const bookRequest = bookWrites.wait(sourceKey(source)).then(function () {
+					if (loadSequence.current !== loadId) return;
+					return rpcWithTimeout("getWorldBook", bookArgs, props.scope.sessionId);
+				}).then(function (result) {
 					if (loadSequence.current !== loadId) return;
 					if (result && result.unchanged === true) { setRecordLoading(false); return; }
 					activeSourceRef.current = result && result.source ? result.source : source;
@@ -318,7 +322,7 @@
 				const ifRevision = record.revision === undefined ? null : record.revision;
 				return Promise.all([listed, summaryTask, rpcWithTimeout("getWorldBook", { source: source, ifRevision: ifRevision }, props.scope.sessionId).then(function (result) {
 					if (result && result.unchanged === true) return;
-					setRecord(function (current) { return current && JSON.stringify(current.source) === JSON.stringify(source) && !draftDirty.current ? result : current; });
+					setRecord(function (current) { return current === record && !draftDirty.current ? result : current; });
 				}, function () {})]);
 			}
 			useVisibleDataRefresh(props.visible, function (event) { return tavernDataChangeAffects(event, ["worldbooks", "cards"], "worldbooks"); }, refreshAll, props.scope.sessionId);
@@ -386,6 +390,7 @@
 			if (record) {
 				const bookPath = record.source.kind === "card" ? record.source.cardPath : record.source.path;
 				return h(WorldBookDetail, { key: sourceKey(record.source), record: record, sessionId: props.scope.sessionId, initialOpenRef: initialEntryRef, onBack: clear, stale: recordStale, error: error, busy: busy || bindingBusy,
+					enqueueWrite: function (write) { return bookWrites.enqueue(sourceKey(record.source), write); },
 					onReload: function () { draftDirty.current = false; return load(record.source, initialEntryRef, returnToLayout); },
 					onDirty: function (value, dirtySource) {
 						if (dirtySource && !sameSource(activeSourceRef.current, dirtySource)) return;

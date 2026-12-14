@@ -17,55 +17,46 @@ function createConversationSettingsModule({
     const tavernSettingsPendingWrites = new Map();
     const saveListeners = new Map();
     function emitSaveState(sessionId, state) { for (const listener of [...(saveListeners.get(sessionId) || [])]) listener(state); }
-    function trackTavernSettingsWrite(sessionId, promise) {
+    // A successful write clears only its own error. Unrelated switches can save independently.
+    function settingKey(method, patch) {
+        if (patch.setting) return JSON.stringify([method, patch.setting.plugin, patch.setting.key]);
+        if (patch.modModelSelection) return JSON.stringify([method, patch.modModelSelection.modId, patch.modModelSelection.slotId]);
+        if (patch.backgroundTasks) return JSON.stringify([method, "backgroundTasks", Object.keys(patch.backgroundTasks)[0]]);
+        return JSON.stringify([method, Object.keys(patch)[0]]);
+    }
+    function trackTavernSettingsWrite(sessionId, key, promise) {
         let entry = tavernSettingsPendingWrites.get(sessionId);
         if (!entry) {
-            entry = { promises: new Set(), failed: false };
+            entry = { promises: new Set(), failures: new Map() };
             tavernSettingsPendingWrites.set(sessionId, entry);
         }
-        const settle = ok => {
+        const settle = (ok, err) => {
             entry.promises.delete(promise);
-            if (!ok) entry.failed = true;
+            if (ok) entry.failures.delete(key);
+            else entry.failures.set(key, errorText(err));
             if (entry.promises.size) return;
-            const failed = entry.failed;
-            if (tavernSettingsPendingWrites.get(sessionId) === entry) tavernSettingsPendingWrites.delete(sessionId);
-            emitSaveState(sessionId, failed ? "idle" : "saved");
+            if (!entry.failures.size || !saveListeners.has(sessionId)) tavernSettingsPendingWrites.delete(sessionId);
+            emitSaveState(sessionId, entry.failures.size ? "idle" : "saved");
         };
         entry.promises.add(promise);
         emitSaveState(sessionId, "saving");
-        promise.then(() => settle(true), () => settle(false));
+        promise.then(() => settle(true), err => settle(false, err));
         return promise;
     }
     async function flushTavernSettingsWrites(sessionId, { requireSuccess = false } = {}) {
-        const seen = new Set();
-        const failures = [];
-        const collectPending = () => {
-            const entry = tavernSettingsPendingWrites.get(sessionId);
-            if (!entry) return [];
-            const batch = [];
-            for (const promise of entry.promises) {
-                if (!seen.has(promise)) {
-                    seen.add(promise);
-                    batch.push(promise);
-                }
-            }
-            return batch;
-        };
-        let batch = collectPending();
+        // Keep the batch alive for this action even if the tab closes and its last listener is removed.
+        let entry = tavernSettingsPendingWrites.get(sessionId);
         await new Promise(resolve => setTimeout(resolve, 0));
-        while (true) {
-            batch = batch.concat(collectPending());
-            if (!batch.length) break;
-            const results = await Promise.allSettled(batch);
-            for (const item of results) {
-                if (item.status === "rejected") failures.push(item.reason);
-            }
-            batch = collectPending();
+        entry = tavernSettingsPendingWrites.get(sessionId) ?? entry;
+        while (entry?.promises.size) {
+            await Promise.allSettled([...entry.promises]);
+            entry = tavernSettingsPendingWrites.get(sessionId) ?? entry;
         }
-        if (requireSuccess && failures.length) {
+        if (requireSuccess && entry?.failures.size) {
+            const reason = entry.failures.values().next().value;
             throw new Error(globalThis.__dshTavernT
-                ? globalThis.__dshTavernT("conversationSettings.5c7afeb7", { p0: errorText(failures[0]) })
-                : ("本局设置保存失败，未保存为默认模板：" + errorText(failures[0])));
+                ? globalThis.__dshTavernT("conversationSettings.5c7afeb7", { p0: reason })
+                : ("本局设置保存失败，未保存为默认模板：" + reason));
         }
     }
     function useSaveState(sessionId) {
@@ -75,7 +66,14 @@ function createConversationSettingsModule({
             const listener = next => { clearTimeout(timer); setState(next); if (next === "saved") timer = setTimeout(() => setState("idle"), 1800); };
             if (!saveListeners.has(sessionId)) saveListeners.set(sessionId, new Set());
             saveListeners.get(sessionId).add(listener);
-            return () => { clearTimeout(timer); saveListeners.get(sessionId)?.delete(listener); };
+            return () => {
+                clearTimeout(timer);
+                const listeners = saveListeners.get(sessionId);
+                listeners.delete(listener);
+                if (listeners.size) return;
+                saveListeners.delete(sessionId);
+                if (!tavernSettingsPendingWrites.get(sessionId)?.promises.size) tavernSettingsPendingWrites.delete(sessionId);
+            };
         }, [sessionId]);
         return state;
     }
@@ -102,7 +100,7 @@ function createConversationSettingsModule({
             setBusy(true);
             setError("");
             try {
-                await trackTavernSettingsWrite(sessionId, rpc("setPlayerName", { userName }, sessionId));
+                await trackTavernSettingsWrite(sessionId, "playerName", rpc("setPlayerName", { userName }, sessionId));
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["sessions"], "play-controls");
             } catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: errorText(err) }) : ("保存失败：" + errorText(err)))); }
@@ -125,7 +123,7 @@ function createConversationSettingsModule({
         async function change(path) {
             setBusy(true); setError("");
             try {
-                await trackTavernSettingsWrite(sessionId, rpc("applyConversationPreset", { sessionId, path }, sessionId));
+                await trackTavernSettingsWrite(sessionId, "preset", rpc("applyConversationPreset", { sessionId, path }, sessionId));
                 await refresh();
                 invalidateView(sessionId);
                 notifyTavernDataChanged(["presets", "sessions"], "presets");
@@ -181,7 +179,7 @@ function createConversationSettingsModule({
             setBusy(true);
             state.reader.replace();
             try {
-                const result = await trackTavernSettingsWrite(sessionId, rpc(writeMethod, { sessionId, ...patch }, sessionId));
+                const result = await trackTavernSettingsWrite(sessionId, settingKey(writeMethod, patch), rpc(writeMethod, { sessionId, ...patch }, sessionId));
                 if (active.current === state) { setData(current => ({ ...current, ...result })); setError(""); }
                 invalidateView(sessionId);
                 return "";
@@ -419,7 +417,7 @@ function createConversationSettingsModule({
             if (busy) return;
             setBusy(true); setError("");
             try {
-                await trackTavernSettingsWrite(sessionId, rpc("setConversationWritingSkill", { sessionId, name, enabled }, sessionId));
+                await trackTavernSettingsWrite(sessionId, "skill:" + name, rpc("setConversationWritingSkill", { sessionId, name, enabled }, sessionId));
                 setSkills(current => current.map(skill => skill.name === name ? { ...skill, enabled } : skill));
             } catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: errorText(err) }) : ("保存失败：" + errorText(err)))); }
             finally { setBusy(false); }
@@ -486,6 +484,7 @@ function createConversationSettingsModule({
             try {
                 await flushTavernSettingsWrites(owner);
                 const result = await rpc("restoreConversationSettingsFromDefaultTemplate", { sessionId: owner }, owner);
+                tavernSettingsPendingWrites.get(owner)?.failures.clear();
                 tavernSettingsSessionReads.delete(owner);
                 setReloadKey(value => value + 1);
                 invalidateView(owner);

@@ -447,7 +447,8 @@ test('本局设置随舞台和剧情罗盘的启用状态显示与隐藏', async
   assert.equal(backgroundReads(), 3)
 })
 
-test('本局设置写入失败时，不能继续将旧设置保存为默认模板', async t => {
+for (const leave of [false, true]) test(leave ? '保存模板后离开设置页，仍须等待并检查在途写入' : '本局设置写入失败时，不能继续将旧设置保存为默认模板', async t => {
+  let fail = true
   let resolveWrite
   const writeGate = new Promise(resolve => { resolveWrite = resolve })
   let signalWriteSeen
@@ -475,8 +476,10 @@ test('本局设置写入失败时，不能继续将旧设置保存为默认模�
       if (method === 'setConversationBackgroundConfig') {
         signalWriteSeen()
         await writeGate
-        throw new Error('写入配置失败')
+        if (fail) throw new Error('写入配置失败')
+        return { webSearchEnabled: true }
       }
+      if (method === 'setPlayerName') return { playerName: '旅人' }
       if (method === 'saveConversationSettingsAsDefaultTemplate') {
         return { saved: true, warnings: [] }
       }
@@ -490,9 +493,37 @@ test('本局设置写入失败时，不能继续将旧设置保存为默认模�
 
   // 在开关写入尚未落定前点击「保存目前设置为默认模板」
   await templateMenu(page, '保存目前设置为默认模板')
+  if (leave) {
+    await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:player-personas'))
+    await page.locator('.dsh-session-settings').waitFor({ state: 'detached' })
+    const failed = page.waitForResponse(response => response.url().endsWith('/setConversationBackgroundConfig'))
+    resolveWrite()
+    await (await failed).finished()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(calls.some(call => call.method === 'saveConversationSettingsAsDefaultTemplate'), false)
+    return
+  }
   resolveWrite()
 
   await page.getByRole('alert').filter({ hasText: '本局设置保存失败，未保存为默认模板' }).waitFor()
   assert.equal(calls.some(call => call.method === 'saveConversationSettingsAsDefaultTemplate'), false)
   assert.equal(await page.getByRole('status').filter({ hasText: '已保存目前设置为默认模板' }).count(), 0)
+
+  // 另一个字段的成功不应清掉联网搜索的失败，已结束的写入同样必须检查。
+  const player = page.getByRole('textbox', { name: '玩家称呼' })
+  await player.fill('旅人')
+  const renamed = page.waitForResponse(response => response.url().endsWith('/setPlayerName'))
+  await player.press('Enter')
+  await renamed
+  await templateMenu(page, '保存目前设置为默认模板')
+  await page.getByRole('button', { name: '模板', exact: true }).waitFor()
+  await page.getByRole('alert').filter({ hasText: '本局设置保存失败，未保存为默认模板' }).waitFor()
+  assert.equal(calls.some(call => call.method === 'saveConversationSettingsAsDefaultTemplate'), false)
+
+  fail = false
+  await online.click()
+  await page.locator('.ap-save-state[data-state="saved"]').waitFor()
+  await templateMenu(page, '保存目前设置为默认模板')
+  await page.getByRole('status').filter({ hasText: '已保存目前设置为默认模板' }).waitFor()
+  assert.equal(calls.filter(call => call.method === 'saveConversationSettingsAsDefaultTemplate').length, 1)
 })

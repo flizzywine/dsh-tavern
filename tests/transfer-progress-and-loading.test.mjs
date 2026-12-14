@@ -521,6 +521,7 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
 
   const calls = []
   let catalogVersion = 0
+  const undoGate = deferred()
   const previousFetch = globalThis.fetch
   globalThis.fetch = async () => ({ ok: true, status: 200, async json() { return { ok: true, uploadId: 'up-regression' } } })
   t.after(() => { globalThis.fetch = previousFetch })
@@ -590,7 +591,7 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
         })
       }
       if (method === 'undoTransferImport') {
-        return Promise.resolve({ removed: [{ path: 'cards/a.json', title: '爱丽丝' }], skipped: [] })
+        return undoGate.promise
       }
       return Promise.resolve({})
     }
@@ -657,5 +658,11 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
 
   const undoCall = calls.find(entry => entry.method === 'undoTransferImport')
   assert.deepEqual(undoCall.args, { token: 'undo-tok-1' })
+  const again = Array.from(host.querySelectorAll('button')).find(btn => btn.textContent === '再导入一个包')
+  assert.equal(again.disabled, true)
+  await act(async () => { undoGate.resolve({ removed: [{ path: 'cards/a.json', title: '爱丽丝' }], skipped: [] }) })
   assert.match(host.textContent, /已撤销 1 项/)
+  assert.equal(again.disabled, false)
+  await act(async () => { clickElement(again) })
+  assert.ok(host.querySelector('.dsh-tavern-transfer-drop'))
 })

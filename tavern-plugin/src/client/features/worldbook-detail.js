@@ -128,11 +128,10 @@
 				mountedRef.current = true;
 				return function () { mountedRef.current = false; };
 			}, []);
-			const confirmedViewRef = React.useRef(null);
-			if (!confirmedViewRef.current) confirmedViewRef.current = worldBookViewClone(record.view);
-			// the view this page saved itself (lean writes keep the client's copy); any other new view replaces the page's copy.
+			const confirmedViewRef = React.useRef(draft);
+			// The parent echoes our own view after a save. Do not keep old books alive just to identify those echoes.
 			const savedViewsRef = React.useRef(null);
-			if (!savedViewsRef.current) savedViewsRef.current = new Set();
+			if (!savedViewsRef.current) savedViewsRef.current = new WeakSet();
 			React.useEffect(function () {
 				if (savedViewsRef.current.has(record.view)) return;
 				const fresh = worldBookViewClone(record.view);
@@ -140,8 +139,10 @@
 				draftRef.current = fresh;
 				setDraft(fresh);
 			}, [record.view]);
-			const [pending, setPending] = React.useState(0), pendingRef = React.useRef(0), queue = React.useRef(Promise.resolve());
-			const hasRejectedRef = React.useRef(false);
+			const [pending, setPending] = React.useState(0);
+			const edits = React.useRef([]), batchFailed = React.useRef(false);
+			const deletingRef = React.useRef(false);
+			const [deleting, setDeleting] = React.useState(false);
 			const [saved, setSaved] = React.useState(false);
 			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("worldbookDetail.cbe956cc") ?? "世界书编辑"));
 			const [query, setQuery] = React.useState(""), deferredQuery = React.useDeferredValue(query);
@@ -165,66 +166,51 @@
 			// revision and the page keeps its own copy; without it (add, delete) the whole book comes back.
 			function persist(update, applyView) {
 				if (applyView) {
-					const optimistic = applyView(draftRef.current);
-					draftRef.current = optimistic;
-					setDraft(optimistic);
+					draftRef.current = applyView(draftRef.current);
+					setDraft(draftRef.current);
 				}
-				pendingRef.current += 1;
-				setPending(pendingRef.current);
+				if (!edits.current.length) { batchFailed.current = false; setError(""); }
+				edits.current.push(applyView);
+				setPending(edits.current.length);
 				setSaved(false);
-				setError("");
 				if (props.onDirty) props.onDirty(true, source);
-				const run = queue.current.then(function () {
-					return rpc("updateWorldBook", { source: source, lean: !!applyView, update: update }, props.sessionId);
-				}).then(function (result) {
-					if (applyView) {
-						const committed = applyView(confirmedViewRef.current);
-						confirmedViewRef.current = worldBookViewClone(committed);
+				return props.enqueueWrite(async function () {
+					let result;
+					try {
+						result = await rpc("updateWorldBook", { source: source, lean: !!applyView, update: update }, props.sessionId);
+					} catch (err) {
+						batchFailed.current = true;
+						if (mountedRef.current) setError(String(err && err.message || err));
+					}
+					edits.current.shift();
+					if (result) {
+						const committed = applyView ? applyView(confirmedViewRef.current) : result.view;
+						confirmedViewRef.current = committed;
 						savedViewsRef.current.add(committed);
-						props.onSaved(function (current) {
-							if (!current || !worldBookSameSource(current.source, source)) return current;
-							return Object.assign({}, current, { view: committed, revision: result && result.revision !== undefined ? result.revision : current.revision });
-						}, source);
 						if (mountedRef.current) {
-							setSaved(true);
-							if (hasRejectedRef.current && pendingRef.current === 1) {
-								hasRejectedRef.current = false;
-								const synced = worldBookViewClone(committed);
-								draftRef.current = synced;
-								setDraft(synced);
-							}
-						}
-					} else {
-						if (result && result.view) confirmedViewRef.current = worldBookViewClone(result.view);
-						props.onSaved(result, source);
-						if (mountedRef.current) {
-							setSaved(true);
-							if (pendingRef.current === 1) hasRejectedRef.current = false;
+							props.onSaved(applyView ? function (current) {
+								if (!current || !worldBookSameSource(current.source, source)) return current;
+								return Object.assign({}, current, { view: committed, revision: result.revision ?? current.revision });
+							} : result, source);
 						}
 					}
-					return result;
-				}, function (err) {
-					hasRejectedRef.current = true;
 					if (mountedRef.current) {
-						setError(String(err && err.message || err));
-						setSaved(false);
-						if (pendingRef.current === 1) {
-							hasRejectedRef.current = false;
-							const rollback = worldBookViewClone(confirmedViewRef.current);
-							draftRef.current = rollback;
-							setDraft(rollback);
+						// Rebase edits made while an add was in flight, or remove a rejected patch from the draft.
+						if (!applyView || !result) {
+							let next = confirmedViewRef.current;
+							for (const edit of edits.current) if (edit) next = edit(next);
+							draftRef.current = next;
+							setDraft(next);
+						}
+						setPending(edits.current.length);
+						if (!edits.current.length) {
+							setSaved(!batchFailed.current);
+							if (props.onDirty) props.onDirty(false, source);
 						}
 					}
-					return null;
-				}).then(function (result) {
-					pendingRef.current -= 1;
-					if (mountedRef.current) setPending(pendingRef.current);
-					if (!pendingRef.current && props.onDirty) props.onDirty(false, source);
-					if (result) notifyTavernDataChanged(["worldbooks", "cards"], "worldbooks");
+					if (result) notifyTavernDataChanged(["worldbooks", "cards"], mountedRef.current ? "worldbooks" : "");
 					return result;
 				});
-				queue.current = run;
-				return run;
 			}
 			function applyEntryPatch(base, ref, patch) {
 				const bookChannel = worldBookChannelValue(base.channel);
@@ -242,6 +228,7 @@
 				return Object.assign({}, base, { entries: (base.entries || []).map(function (entry) { return entry.ref === ref ? Object.assign({}, entry, localPatch) : entry; }) });
 			}
 			function patchEntry(ref, patch) {
+				if (deletingRef.current || !mountedRef.current) return;
 				const sent = Object.assign({}, patch);
 				delete sent.title;
 				delete sent.channelInherited;
@@ -273,19 +260,40 @@
 				setOpenRefs(function (current) { const next = new Set(current); if (next.has(ref)) next.delete(ref); else next.add(ref); return next; });
 			}
 			async function addEntry() {
+				if (deletingRef.current || edits.current.length) return;
 				const before = new Set(draftRef.current.entries.map(function (entry) { return entry.ref; }));
 				const result = await persist({ operations: [{ op: "add", entry: {
 					comment: (globalThis.__dshTavernT?.("worldbookDetail.03c91822") ?? "新条目"), content: "", enabled: true, primaryKeys: [], secondaryKeys: [], constant: false, selective: false, selectiveLogic: 0, order: 100,
 					position: draftRef.current.format === "sillytavern-worldbook" ? 0 : "after_char", depth: 4, role: 0,
 					probabilityEnabled: true, probability: 100, caseSensitive: false, matchWholeWords: false } }] }, null);
 				const created = result && result.view && (result.view.entries || []).find(function (entry) { return !before.has(entry.ref); });
-				if (!created) return;
+				if (!created || !mountedRef.current) return;
 				setQuery(""); setFilter("all");
 				setOpenRefs(function (current) { return new Set(current).add(created.ref); });
 			}
 			async function removeEntry(entry) {
 				if (!await askConfirm((globalThis.__dshTavernT?.("worldbookDetail.fbdb4a74") ?? "删除后不能恢复。"), { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.d6c06345", { p0: worldBookEntryTitle(entry) }) : ("删除条目「" + worldBookEntryTitle(entry) + "」？")), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: "worldbook-entry" })) return;
-				await persist({ operations: [{ op: "delete", ref: entry.ref }] }, null);
+				if (!mountedRef.current || deletingRef.current) return;
+				// Embedded refs are array offsets. Do not accept actions on the old rows during a splice.
+				deletingRef.current = true;
+				setDeleting(true);
+				try {
+					const before = draftRef.current;
+					const result = await persist({ operations: [{ op: "delete", ref: entry.ref }] }, null);
+					if (!result || !mountedRef.current) return;
+					const remaining = before.entries.filter(item => item.ref !== entry.ref);
+					setOpenRefs(current => {
+						const next = new Set();
+						remaining.forEach((item, index) => {
+							const ref = before.format === "sillytavern-worldbook" ? item.ref : result.view.entries[index]?.ref;
+							if (ref && current.has(item.ref)) next.add(ref);
+						});
+						return next;
+					});
+				} finally {
+					deletingRef.current = false;
+					if (mountedRef.current) setDeleting(false);
+				}
 			}
 			const entries = draft.entries || [];
 			const title = draft.displayName || (globalThis.__dshTavernT?.("worldbookDetail.b8fa090b") ?? "未命名世界书");
@@ -401,7 +409,8 @@
 					onLamp: function (mode) { return patchEntry(entry.ref, worldBookLampPatch(mode)); }, menu: open ? entryMenu(entry) : null }, open ? editor(entry) : null);
 			};
 			const shownGroups = WORLD_BOOK_ENTRY_GROUPS.filter(function (group) { return groups[group.key].length; });
-			const list = !entries.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })
+			const list = deleting ? h(PanelLoading, { shape: "fields", label: (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") })
+				: !entries.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })
 				: !shownGroups.length ? h(EmptyState, { query: deferredQuery, filter: filter !== "all" ? filterName : "", noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), onClear: function () { setQuery(""); setFilter("all"); } })
 				: shownGroups.map(function (group) {
 					return h(ui.StageSection, { key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: "worldbook-detail:group:" + group.key, className: "dsh-wbd-group", reveal: narrowing },

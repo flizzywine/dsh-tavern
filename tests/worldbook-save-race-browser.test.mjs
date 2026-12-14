@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { inspectWorldBookDocument, updateWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
 
 const browserOptions = { headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH }
 
@@ -43,6 +44,67 @@ async function openWorldBookLibrary(page, initialSource = null) {
 function makeBookView(name, entries) {
   return { displayName: name, description: '', channel: 'auto', format: 'dsh-worldbook', entries, diagnostics: [] }
 }
+
+for (const action of ['delete', 'add']) test(action === 'delete'
+  ? '内嵌世界书删除期间暂停操作，删除后编辑 B 不会写到 C'
+  : '新增条目返回整本世界书时保留已排队的正文编辑', async t => {
+  const source = { kind: 'card', cardPath: 'cards/abc.json' }
+  let book = { name: 'ABC', entries: ['A', 'B', 'C'].map((comment, id) => ({
+    id, comment, content: comment + '-initial', constant: true, enabled: true, keys: []
+  })) }
+  const writes = [], started = deferred(), release = deferred()
+  const record = () => ({ source, revision: String(writes.length), view: inspectWorldBookDocument(book) })
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => { release.resolve(); return browser.close() })
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  page.setDefaultTimeout(5000)
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    const ok = data => route.fulfill({ json: { ok: true, ...data } })
+    if (method === 'listWorldBooks') return ok({ standalone: [], embedded: [] })
+    if (method === 'getWorldBook') return ok(record())
+    if (method !== 'updateWorldBook') return ok({})
+    const args = route.request().postDataJSON()
+    writes.push(args.update.operations[0])
+    if (writes.length === 1) { started.resolve(); await release.promise }
+    book = updateWorldBookDocument(book, args.update).document
+    return ok(args.lean ? { source, revision: String(writes.length), lean: true } : record())
+  })
+  await openWorldBookLibrary(page, source)
+  const row = name => page.locator('.dsh-wbd-entry').filter({ has: page.locator('button[title="' + name + '"]') })
+  const saved = page.locator('.dsh-wbd-save', { hasText: '已保存' })
+  await row('B').locator('.dsh-wbd-entry-main').click()
+  if (action === 'delete') {
+    await row('A').locator('.dsh-wbd-entry-main').click()
+    await row('A').getByRole('button', { name: '条目操作' }).click()
+    await page.getByText('删除条目…', { exact: true }).click()
+    await page.getByRole('button', { name: '删除', exact: true }).click()
+    await started.promise
+    assert.equal(await row('B').getByRole('button', { name: '编辑内容' }).count(), 0)
+    release.resolve()
+    await saved.waitFor()
+  } else {
+    await page.getByRole('button', { name: '新增条目' }).click()
+    await started.promise
+  }
+  await row('B').getByRole('button', { name: '编辑内容' }).click()
+  const field = row('B').locator('.dsh-wbd-text textarea')
+  await field.fill('B-edited')
+  const done = page.waitForResponse(response => response.url().endsWith('/updateWorldBook') && writes.length === 2)
+  await field.blur()
+  if (action === 'add') {
+    await row('B').locator('.dsh-wbd-text-body', { hasText: 'B-edited' }).waitFor()
+    release.resolve()
+  }
+  await done
+  await saved.waitFor()
+  assert.deepEqual(writes.map(op => op.op), [action, 'update'])
+  assert.equal(book.entries.find(entry => entry.comment === 'B').content, 'B-edited')
+  assert.equal(book.entries.find(entry => entry.comment === 'C').content, 'C-initial')
+  assert.equal(await row('B').locator('.dsh-wbd-text-body').innerText(), 'B-edited')
+  assert.equal(await page.locator('.dsh-wbd-entry').count(), action === 'delete' ? 2 : 4)
+})
 
 test('世界书保存未完成时返回并打开另一本世界书，迟到响应不会覆盖当前页面或导致报错', async t => {
   const sourceA = { kind: 'standalone', path: 'worldbooks/a.json' }

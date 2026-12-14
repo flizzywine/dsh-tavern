@@ -663,7 +663,10 @@ function createTransferFeatureModule() {
 			setBusy(true)
 			setError("")
 			rpc("undoTransferImport", { token: undoToken }, sessionId).then(function (result) {
-				setImporting(function (current) { return Object.assign({}, current, { undo: result }) })
+				setImporting(function (current) {
+					if (!current || current.stage !== "done" || current.result !== importing.result) return current
+					return Object.assign({}, current, { undo: result })
+				})
 				notifyTavernDataChanged(["cards", "worldbooks", "presets", "scripts", "sessions"], "transfer")
 				void refresh()
 			}, function (err) { setError(String(err && err.message || err)) }).finally(function () { setBusy(false) })
@@ -850,7 +853,7 @@ function createTransferFeatureModule() {
 					undoToken && !state.undo ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: undoImport }, (globalThis.__dshTavernT?.("transfer.3b0a07a1") ?? "撤销本次导入")) : null,
 					state.undo ? h("p", { className: "dsh-tavern-transfer-hint" }, (globalThis.__dshTavernT?.("transfer.23dc37c4") ?? "已撤销 ") + (state.undo.removed || []).length + (globalThis.__dshTavernT?.("common.12de8e12") ?? " 项") +
 						((state.undo.skipped || []).length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.ab379062", { p0: state.undo.skipped.length, p1: state.undo.skipped.map(function (row) { return (row.path || row.title) + "：" + row.reason }).slice(0, 3).join("；") }) : ("；跳过 " + state.undo.skipped.length + " 项（" + state.undo.skipped.map(function (row) { return (row.path || row.title) + "：" + row.reason }).slice(0, 3).join("；") + "）")) : "")) : null,
-					h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setImporting(null) } }, (globalThis.__dshTavernT?.("transfer.ef40736e") ?? "再导入一个包"))
+					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { setImporting(null) } }, (globalThis.__dshTavernT?.("transfer.ef40736e") ?? "再导入一个包"))
 				) : null,
 				state.stage !== "done" ? h("div", { className: "dsh-tavern-transfer-bar is-inline" },
 					h("div", { className: "dsh-tavern-transfer-summary" },
