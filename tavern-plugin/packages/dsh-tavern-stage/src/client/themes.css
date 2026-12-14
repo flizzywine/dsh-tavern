@@ -4604,6 +4604,14 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-beside]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box[data-speaker-side="right"] .fork-skin-frame::before { border-image-source: var(--art-cast-box, var(--art-right, var(--art-plain))); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-beside]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box.fork-gal-box[data-speaker-tint] .fork-skin-frame::after { content: none; }
 }
+/* art.textbox.tint on a 9-sliced box (every width but a span layout: the narrow and middle boxes and the box beside a face):
+   the whole-image overlay above would not follow the slices, so here the speaker colour lies over the box image in `color`
+   blend (the speaker's hue on the image's own luminance: the same rule) masked by the tint mask sliced exactly as the box
+   (art.choices.tint does the same for its bars). */
+.fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-tint]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box.fork-gal-box[data-speaker-tint] .fork-skin-frame { isolation: isolate; }
+.fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-tint]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box.fork-gal-box[data-speaker-tint] .fork-skin-frame::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; clip-path: none; mask: none; background: linear-gradient(var(--speaker-tint), var(--speaker-tint)); mix-blend-mode: color;
+  -webkit-mask-box-image: var(--art-tint-mask) var(--art-sl) / calc(var(--art-sl-t) * var(--art-u)) calc(var(--art-sl-r) * var(--art-u)) calc(var(--art-sl-b) * var(--art-u)) calc(var(--art-sl-l) * var(--art-u)) stretch; }
 @media all {
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-beside]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box {
     --art-beside: calc((var(--art-face-x0) - var(--art-face-gl)) * var(--art-u));
