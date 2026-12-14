@@ -24,17 +24,19 @@ export const RELAY_SOURCES = [
 ]
 
 // estimate: the story's token estimate, from the host's shared-context service.
-export function createPhoneRelayHost({library, estimate, chatForSession, profileData, managedModManagement, modConfigHost, readModCard, contextHost, service}) {
+export function createPhoneRelayHost({library, estimate, chatForSession, chatHeaderForSession, profileData, managedModManagement, modConfigHost, readModCard, contextHost, service}) {
   const {callEventsSection} = createCallSections(library)
   const relays = new Map()
   const callsOf = async chatId => (await profileData.readJson('phone-calls/' + chatId + '.json'))?.threads || {}
+  const readHeader = (sessionId, fields) => chatHeaderForSession ? chatHeaderForSession(sessionId, fields) : chatForSession(sessionId)
 
-  async function enabled(sessionId) {
-    const chat = await chatForSession(sessionId)
-    if (!chat?.cardPath || !await managedModManagement.enabled({modId:MOD, cardPath:chat.cardPath})) return false
+  async function enabledChat(sessionId) {
+    const chat = await readHeader(sessionId, ['cardPath'])
+    if (!chat?.cardPath || !await managedModManagement.enabled({modId:MOD, cardPath:chat.cardPath})) return null
     // The resolved two-layer value: 本卡 when set, else 全局, else the default off (the four-state order for an on/off field).
-    return (await modConfigHost.values(MOD, await readModCard(chat.cardPath))).summaryRelay === 'on'
+    return (await modConfigHost.values(MOD, await readModCard(chat.cardPath))).summaryRelay === 'on' ? chat : null
   }
+  const enabled = async sessionId => Boolean(await enabledChat(sessionId))
 
   function relayFor(sessionId, chatId) {
     let entry = relays.get(sessionId)
@@ -95,8 +97,9 @@ export function createPhoneRelayHost({library, estimate, chatForSession, profile
 
   // One switch read per use: an off chat gets its controller disabled (in-flight work cancelled), and nothing else.
   async function active(sessionId) {
-    const on = await enabled(sessionId)
-    const entry = on ? relayFor(sessionId, (await chatForSession(sessionId)).id) : relays.get(sessionId)
+    const chat = await enabledChat(sessionId)
+    const on = Boolean(chat)
+    const entry = on ? (relays.get(sessionId) || relayFor(sessionId, chat.id ?? (await chatForSession(sessionId)).id)) : relays.get(sessionId)
     if (!entry) return null
     entry.relay.setEnabled(on)
     if (!on) return null
@@ -108,7 +111,7 @@ export function createPhoneRelayHost({library, estimate, chatForSession, profile
   // The phone's calls, readable by turn through the shared source tool; a call's own reader sees only its contact.
   const capability = service.readCapability({name:RELAY_CAPABILITY, authorize:({sessionId}) => enabled(sessionId), sources:[{name:'phone',
     readRaw:async ({sessionId, args, scope}) => {
-      const chat = await chatForSession(sessionId), threads = await callsOf(chat.id)
+      const chat = await readHeader(sessionId, ['id']), chatId = chat?.id ?? (await chatForSession(sessionId)).id, threads = await callsOf(chatId)
       return Object.entries(threads).filter(([contactId]) => !scope?.contact || scope.contact === contactId)
         .flatMap(([contactId, thread]) => thread.calls.filter(call => call.anchor?.turn === args.turn && (args.para === undefined || !call.anchor.para || call.anchor.para <= args.para))
           .map(call => '#' + args.turn + ' Phone Call [' + contactId + ']\n' + callTranscript(call, '玩家', contactId))).join('\n\n') || '这一轮没有通话。'
@@ -151,9 +154,10 @@ export function createPhoneRelayHost({library, estimate, chatForSession, profile
       return {summary:projected.text, rounds:turn - projected.plan.raw.from + 1}
     },
     async bindCall({sessionId, anchor, contactId}) {
-      const chat = await chatForSession(sessionId)
+      const chat = await readHeader(sessionId, ['timeline.branchId', 'timeline.revision'])
+      const timeline = chat?.timeline ?? (await chatForSession(sessionId)).timeline
       return contextHost.bind({owner:'dsh-tavern-stage', name:RELAY_CAPABILITY, sessionId, consumer:{id:'phone-call', contact:contactId},
-        anchor:{branchId:chat.timeline.branchId, turn:anchor.turn, textVersion:String(chat.timeline.revision), ...(anchor.para ? {para:anchor.para} : {})},
+        anchor:{branchId:timeline.branchId, turn:anchor.turn, textVersion:String(timeline.revision), ...(anchor.para ? {para:anchor.para} : {})},
         scope:{contact:contactId}})
     },
     dispose() {

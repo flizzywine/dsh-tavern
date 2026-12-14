@@ -3055,7 +3055,7 @@ export async function apply(ctx, config) {
   const extensionRequests = createExtensionRequests({reserved:Object.keys(rpcHandlers)})
   const stageRequests = {
     DEFAULT_BUBBLE_TEMPLATE, activeRoundBodies, activeTurnOf, agentRegistry, assetGeneration, assetGenerationResult,
-    backgroundTasks, bubbleInjection, bubbleInstructionPreview, callModel, chatForSession, chatPersistence, ctx,
+    backgroundTasks, bubbleInjection, bubbleInstructionPreview, callModel, chatForSession, chatHeaderForSession, chatPersistence, ctx,
     dataRoot, deletedChatIds, dialogueBubblePresets, dialogueBubbles, fileResources, foregroundCapabilities,
     hasCardAssetBindings, importPreset, normalizeBubbleConfig, paragraphSpeech, path, pluginApi, profileData,
     rawUpdateChat, readCardAssetExtension, readCardWorkspace, readChat, readChatCard, readDialogueBubblePlacement,
