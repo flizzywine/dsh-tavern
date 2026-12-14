@@ -365,6 +365,7 @@ const stageClientPlugin = (() => {
                     if(activeViews){
                         if(typeof host.sessionInputs!=='function')throw new Error('Stage session host is unavailable');
                         const inputs=host.sessionInputs();
+                        if(activeViews.lease)activeViews.lease.packs=inputs.observation.packs;
                         activeViews.sessions.start({...inputs,assets:{createOwner:createStageResourceOwner,decode:stageResources.stageDecodeImage,...inputs.assets}});
                     }
                     return dispose;

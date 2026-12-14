@@ -177,7 +177,7 @@ function GalBacklog(props) {
 const STAGE_NO_LEASE = Object.freeze({subscribe:()=>()=>{},get:()=>null}), STAGE_NO_LENT = Object.freeze([]);
 const stageNoRoundAction = () => null;
 const STAGE_LEASE_NO_INPUTS = Object.freeze({}), STAGE_LEASE_NO_ROUNDS = new Map();
-function useStageLeaseAssets(sessionId, view, source, assetRevision) {
+function useStageLeaseAssets(sessionId, view, source, assetRevision, setLoaded) {
     const line = view.leasing ? view.pages[view.page] : null;
     const actors = view.lease?.scene.actors || [];
     // Reading an earlier line can bring its speaker back, including a deceased last-words speaker.
@@ -188,43 +188,78 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     for (let index = Math.min(view.page, sceneLines.length - 1); index >= 0; index -= 1) if (sceneLines[index].background !== undefined) { background = sceneLines[index].background; break; }
     // names: every name the lease shows; the ones the card's cast does not know come back lent from the library (lent).
     const request = {sessionId, actors:present, names:view.scene?.hudNames || [], ...(view.scene?.figures ? {figures:view.scene.figures} : {}), ...(background === undefined ? {} : {scene:background})};
-    const key = view.leasing && source ? JSON.stringify([view.key, source.authorityEpoch, assetRevision, request]) : '';
-    const [loaded, setLoaded] = React.useState(null);
+    const key = view.leasing && source ? JSON.stringify([view.key, source.authorityEpoch, assetRevision, view.scope.changes.serial, request]) : '';
     React.useEffect(() => {
-        if (!key) return;
+        if (!key) { setLoaded(null); return; }
         const abort = new AbortController();
         let prepared;
         stageViews.lease?.prepare(request, JSON.stringify([sessionId, source.authorityEpoch]), abort.signal).then(value => {
             if (abort.signal.aborted) { value?.release(); return; }
             prepared = value;
-            setLoaded(value ? {key, lease:view.key, value:value.value} : null);
+            setLoaded({key, scope:view.scope, value:value?.value});
         }).catch(error => {
             if (abort.signal.aborted) return;
             // a device-tier budget failure names what held the tier (bytes by pinning usage), not the whole inventory
+            if (view.scope.figures) setLoaded({key, scope:view.scope, value:null});
             const budget = error?.budget;
             console.warn('Stage lease projection', error, ...(budget ? [{requestedBytes:budget.requestedBytes, tierBytes:budget.tiers.bytes, pinnedBytes:budget.tiers.pinnedBytes, byUsage:budget.tiers.byUsage}] : []));
         });
         return () => { abort.abort(); prepared?.release(); };
     }, [key]);
-    // Within one lease the last projection stays while the next (another speaker, a line's background) loads.
-    return loaded?.key === key || loaded?.lease === view.key && view.leasing ? loaded.value : null;
+    return {borrowed:view.selected, pending:!!key && key !== view.loadedKey};
 }
 
-// lent: [{name, alias}] the lease presentation lent from the library for names the card's cast does not know.
-function useStageLease({sessionId, config, voiceAvailable, story, lent = STAGE_NO_LENT}) {
+// A seat's alias survives a change of person. Retire the old seat immediately, both in the
+// projection (speech) and in the separately prepared media, without blanking the rest of the table.
+function stageLeaseSelection(snapshot, scope) {
+    if (!snapshot?.value || !scope || snapshot.scope.key !== scope.key || snapshot.scope.epoch !== scope.epoch) return null;
+    const {value, scope:before} = snapshot;
+    if (before === scope) return value;
+    const changed = name => {
+        const a = before.figures && Object.hasOwn(before.figures, name) && before.figures[name];
+        const b = scope.figures && Object.hasOwn(scope.figures, name) && scope.figures[name];
+        return a && b ? a.packId !== b.packId || a.figureId !== b.figureId
+            || before.changes.packs.get(a.packId) !== scope.changes.packs.get(b.packId) : Boolean(a) !== Boolean(b);
+    };
+    const retired = new Set((value.lent || []).filter(row => changed(row.name)).map(row => row.alias));
+    const keep = row => !retired.has(row.alias);
+    return {...value, lent:value.lent?.filter(keep), characters:value.characters.filter(keep), avatars:value.avatars.filter(keep),
+        issues:value.issues?.filter(row => !changed(row.name))};
+}
+
+function useStageLease({sessionId, config, voiceAvailable, story, lent = STAGE_NO_LENT, projection, epoch}) {
     const source = stageViews.lease || STAGE_NO_LEASE;
     const subscribe = React.useCallback(changed => source.subscribe(sessionId, changed), [source, sessionId]);
     const lease = React.useSyncExternalStore(subscribe, () => source.get(sessionId));
-    // Names resolve as every dialogue consumer resolves them: the card's characters by their actor key (bubbleCharacter),
-    // then the names lent from the library, by the alias their presentation carries, each with the voice its own pack binds it to
-    // (none = silent: a lent figure never speaks with 通用声音).
+    const figures = lease?.scene.figures;
+    const borrow = lease?.props?.borrow || null;
+    const key = lease ? JSON.stringify(borrow ? [sessionId, lease.owner, borrow.id] : [sessionId, lease.owner]) : '';
+    // The host publishes library changes even for packs not bound to this card. The director's revision need not move.
+    const [changes, setChanges] = React.useState(() => ({serial:0, packs:new Map()}));
+    React.useLayoutEffect(() => {
+        if (!figures || !source.packs) return;
+        const ids = new Set(Object.values(figures).map(ref => ref?.packId).filter(Boolean));
+        if (!ids.size) return;
+        return source.packs.subscribe(event => {
+            const reset = event?.type === 'reset';
+            if (!reset && !ids.has(event?.packId)) return;
+            setChanges(old => {
+                const serial = old.serial + 1, packs = new Map();
+                for (const id of ids) packs.set(id, reset || id === event.packId ? serial : old.packs.get(id));
+                return {serial, packs};
+            });
+        });
+    }, [source, figures]);
+    const scope = React.useMemo(() => key ? {key, epoch, figures, changes} : null, [key, epoch, figures, changes]);
+    const selected = React.useMemo(() => stageLeaseSelection(projection, scope), [projection, scope]);
+    if (projection) lent = selected?.lent || STAGE_NO_LENT;
     const characters = config.characters;
-    const rows = React.useMemo(() => [...(characters || []).map(row => ({...row, actorKey:row.alias})),
-        ...lent.map(row => ({alias:row.alias, actorKey:row.alias, name:row.name, aliases:[], enabled:true, lent:true, ref:row.ref, voice:row.voice?.voiceId || '',
-            voiceKey:row.voice?.voiceKey || null, voiceLanguage:row.voice?.language, voiceLang:row.voice?.language}))], [characters, lent]);
-    // The speech config: the card's, plus the lent rows (a lent figure resolves like a cast one, to its own voice or to none).
-    const voiceConfig = React.useMemo(() => lent.length ? {...config, characters:[...(characters || []), ...rows.filter(row => row.lent)]} : config, [config, characters, rows, lent]);
-    const scene = React.useMemo(() => lease ? source.scene(lease.scene, {rows, config}) : null, [lease, rows, config]);
+    const rows = React.useMemo(() => [
+        ...(characters || []).filter(row => !figures || !Object.hasOwn(figures,row.name)).map(row => ({...row, actorKey:row.alias})),
+        ...lent.map(row => ({alias:row.alias, actorKey:row.alias, name:row.name, aliases:[], enabled:true, lent:true, ref:row.ref, color:row.color, voice:row.voice?.voiceId || '',
+            voiceKey:row.voice?.voiceKey || null, voiceLanguage:row.voice?.language, voiceLang:row.voice?.language}))], [characters, figures, lent]);
+    const voiceConfig = React.useMemo(() => figures || lent.length ? {...config, characters:rows} : config, [config, figures, rows, lent]);
+    const scene = React.useMemo(() => lease ? source.scene(lease.scene, {rows, config:voiceConfig}) : null, [lease, rows, voiceConfig]);
     const lines = lease && lease.scene.lines || [];
     const pages = React.useMemo(() => scene ? scene.pages.map((row, index) => {
         const line = lines[index], paragraphId = 'lease:' + row.lineId;
@@ -234,9 +269,6 @@ function useStageLease({sessionId, config, voiceAvailable, story, lent = STAGE_N
             lineId:row.lineId, para:index + 1, anchor:{para:index + 1, paragraphId}, pending:line.pending === true,
             voice:row.voice ? stageVoiceHandle(sessionId, row.voice, voiceConfig, paragraphId, voiceAvailable) : null};
     }) : null, [scene, sessionId, voiceConfig, voiceAvailable]);
-    // A story's borrow (lease-borrow.cjs, props.borrow) is read once per scene it plays: its own key, never bookmarked.
-    const borrow = lease?.props?.borrow || null;
-    const key = lease ? JSON.stringify(borrow ? [sessionId, lease.owner, borrow.id] : [sessionId, lease.owner]) : '';
     // key -> {read: the last line read, index: the line shown, waiting: the line count the reader turned past the end at}
     const [marks, setMarks] = React.useState(() => new Map());
     const bookmarkKey = borrow ? '' : 'dsh-tavern:stage-lease-position:' + key;
@@ -262,7 +294,7 @@ function useStageLease({sessionId, config, voiceAvailable, story, lent = STAGE_N
     if (!lease) return {leasing:false, lease:null, borrow:null, scene:null, key:'', pages:story.pages, page:story.page, setPage:story.setPage, markRead:story.markRead,
         pastEnd:null, waiting:false, read:null, isRead:() => false};
     const readAt = firstUnread - 1;
-    return {leasing:true, lease, borrow, scene, key, pages, page:index,
+    return {leasing:true, lease, borrow, scene, key, pages, page:index, scope, selected, loadedKey:projection?.key, castConfig:voiceConfig,
         setPage:next => update({index:next, waiting:null}),
         // (also settles a read-on index into the cursor; an unchanged mark is not rewritten)
         markRead:() => { if (lines[index] && (index > readAt || !mark || mark.index !== index)) update({read:lines[Math.max(index, readAt)].id, index}); },
@@ -349,8 +381,8 @@ function GalStage(props) {
     })), [reader?.lines]);
     // While a gameMode view leases the stage its lines are the pages read here (useStageLease); the story keeps its place.
     // The names the lease's presentation lent from the library (useStageLeaseAssets below), kept for the next reading.
-    const [leaseLent, setLeaseLent] = React.useState(STAGE_NO_LENT);
-    const gameLease = useStageLease({sessionId, config, voiceAvailable, lent:leaseLent, story:{pages:storyPages, page:storyPage, setPage:setStoryPage, markRead:markStoryRead}});
+    const [leaseProjection, setLeaseProjection] = React.useState(null);
+    const gameLease = useStageLease({sessionId, config, voiceAvailable, projection:leaseProjection, epoch:runtime.source?.authorityEpoch, story:{pages:storyPages, page:storyPage, setPage:setStoryPage, markRead:markStoryRead}});
     const leaseView = readerPanel ? {
         leasing: true, scene: {actors: []}, key: readerPanel.pageId + ':' + (reader?.section || ''),
         pages: readerPages, page: reader?.index || 0, waiting: !reader?.canAdvance,
@@ -461,13 +493,14 @@ function GalStage(props) {
     const accepted = runtime.accepted;
     const interopNotice = useCapabilityNotice(sessionId, runtime.cursor.mode === 'live', accepted.scene?.interopNotices);
     // with 「导演布景」 off the scene shows the manual picture; director state is untouched.
-    const borrowed = useStageLeaseAssets(sessionId, gameLease, runtime.source, runtime.director.assetRevision);
-    const lentKey = JSON.stringify(borrowed?.lent || []);
-    React.useEffect(() => { setLeaseLent(old => JSON.stringify(old) === lentKey ? old : Object.freeze(JSON.parse(lentKey))); }, [lentKey]);
+    const {borrowed, pending:leasePending} = useStageLeaseAssets(sessionId, gameLease, runtime.source, runtime.director.assetRevision, setLeaseProjection);
+    const leaseLent = leaseView.selected?.lent || STAGE_NO_LENT;
+    const leaseIssues = leaseView.selected?.issues;
+    const lineConfig = leaseView.scene?.figures ? leaseView.castConfig : config;
     // A story's borrow that names no background (yet) keeps the story's own scene behind its lines.
     const borrowKeepsScene = Boolean(leaseView.borrow && leaseView.lease.scene.background === undefined && !leaseView.lease.scene.lines.slice(0, page + 1).some(line => line.background !== undefined));
     const pack = {state:accepted.layout?.state || accepted.scene?.state, scene:useBgManualScene(sessionId, leasing && !borrowKeepsScene ? borrowed?.scene : accepted.scene), characters:leasing ? borrowed?.characters || [] : accepted.figures || [],
-        avatars:accepted.avatars || [], widgets:accepted.widgets || [],
+        avatars:leaseView.scene?.figures ? [...(accepted.avatars || []), ...(borrowed?.avatars || [])] : accepted.avatars || [], widgets:accepted.widgets || [],
         audio:{music:accepted.music,soundscape:accepted.ambience,sfx:[]}, core:leasing ? borrowed?.scene?.core || '' : accepted.layout?.core || accepted.scene?.core || ''};
     const rootRef = React.useRef(null);
     // the load gate is the one readiness authority; a 入场演出 (stage-entrance.js) holds what the
@@ -953,11 +986,14 @@ function GalStage(props) {
     // does not hold: what sounds goes on.
     // A card page performing the outcome of the player's choice (cardPage.perform holdLine) holds the line the same way.
     const stageRevealed = entryGate.visible && !entrance.active && performanceKinds.settled && !entryOpen && !(pagePerform?.holdLine && pagePerform.sessionId === sessionId);
+    // Do not mark a first showing read before its chosen voice can arrive. Input stays available.
+    const awaitingPick = current?.name && leaseView.scene?.figures && Object.hasOwn(leaseView.scene.figures, current.name)
+        && leasePending;
     // A lease line types under the entrance's cover; it is read only once the stage is revealed, so its first showing still
     // speaks (the lease voice effect below skips a read line).
     React.useEffect(function () {
-        if (typed && lastCard && !subtitles.provisional && current && !current.pending && !transitioning && !hidden && !backlog && !configOpen && !galleryOpen && !pageOpen && !menuOpen && !sceneHolding && (!leasing || stageRevealed)) markRead();
-    }, [sessionId, turn, page, typed, lastCard, subtitles.provisional, current && current.text, current && current.pending, transitioning, hidden, backlog, configOpen, galleryOpen, pageOpen, menuOpen, sceneHolding, leasing && stageRevealed]);
+        if (typed && lastCard && !subtitles.provisional && current && !current.pending && !transitioning && !hidden && !backlog && !configOpen && !galleryOpen && !pageOpen && !menuOpen && !sceneHolding && (!leasing || stageRevealed && !awaitingPick)) markRead();
+    }, [sessionId, turn, page, typed, lastCard, subtitles.provisional, current && current.text, current && current.pending, transitioning, hidden, backlog, configOpen, galleryOpen, pageOpen, menuOpen, sceneHolding, leasing && stageRevealed, awaitingPick]);
     // the end-of-round choices and an open mod take turns. A mod still open when the choices
     // arrive (a phone run ending the round) folds back to its launcher once; the player can reopen it from the top-right
     // icon, and while it is open the choices step aside (kept mounted, so a free-input draft survives).
@@ -1180,7 +1216,7 @@ function GalStage(props) {
     });
     const para = current && current.para || 1;
     // A stage actor key (speaker, member ids) may be a carried key: its card character comes through the figure ref.
-    function characterOf(alias) { return stageActorCharacter(config, pack.characters, alias); }
+    function characterOf(alias) { return stageActorCharacter(lineConfig, pack.characters, alias); }
     function colorOf(alias) { return bubbleColor(characterOf(alias), props.data?.temporarySpeakerColors, alias) || (alias ? 'var(--fork-figure-fallback)' : ''); }
     // the accepted state as this device shows it (stage plugin device profile); a profile change re-renders.
     const state = React.useMemo(() => stageViews.device.state(pack.state, device), [pack.state, device]);
@@ -1210,6 +1246,14 @@ function GalStage(props) {
     },performanceLayer.accept,cg.accept,{play:modPerformances.play,cancel:intent=>{modPerformances.cancel(intent);takeover.cancel();if(skippingRef.current)endTitle();}},
     (value,token,state)=>stageShownVoice(sessionId,state,value,token.anchor));
     React.useLayoutEffect(() => { runtime.store.dispatch({type:'STAGE_REVEAL', revealed:stageRevealed}); }, [stageRevealed, runtime.store]);
+    // Replacing a seat can change the voice without turning the page.
+    React.useLayoutEffect(() => {
+        if (!leasing || !voice) return;
+        return () => {
+            const active = voicePlayer.get();
+            if (active?.owner === voice.owner && active.id === voice.id) voicePlayer.stopPlayback(voice.owner);
+        };
+    }, [leasing, voiceKey]);
     // The runtime voices story lines as they are presented; a lease line speaks when it is first shown, unread, through the
     // same stage speech handle and player (skip is silent: a line shown under SKIP stays silent when the skip stops on it).
     // Taking or releasing the lease cuts what was sounding.
@@ -1219,7 +1263,7 @@ function GalStage(props) {
         // a whole-stage screen (textbox: false) shows no line, so none is read aloud until the box is back
         if (!leasing || leaseFull || !voice || skipping || !stageRevealed || leaseView.isRead(page)) return;
         void voice.click({handoff:true, automatic:true});
-    }, [leasing, leaseFull, leaseView.key, current?.lineId, Boolean(voice), stageRevealed]);
+    }, [leasing, leaseFull, leaseView.key, current?.lineId, voiceKey, stageRevealed]);
     // A scene presented under an entrance's cover (the renderer starts with the load) plays its one-shots once it is shown.
     const heldPresented = React.useRef(null);
     React.useEffect(() => {
@@ -1234,7 +1278,7 @@ function GalStage(props) {
         voicePlayer.stopPlayback(); runtime.store.dispatch({type:'SKIP_START'});
         return () => runtime.store.dispatch({type:'SKIP_END'});
     },[skipping,runtime.store]);
-    const moodList = bubbleMoodList(config, current ? bubbleCharacter(config, current)?.alias : undefined);
+    const moodList = bubbleMoodList(lineConfig, current ? bubbleCharacter(lineConfig, current)?.alias : undefined);
     // The DOM UI follows the scene (colour, flashes, vignette, grain, shake) through the stage root.
     React.useLayoutEffect(function () {
         const root = rootRef.current;
@@ -1249,7 +1293,7 @@ function GalStage(props) {
     const track = accepted.music;
     // Every dialogue consumer resolves the same current figure ref; off-stage speakers keep their card identity.
     const speakerRows = React.useMemo(() => stageViews.speaker.rows(pack.characters), [pack.characters]);
-    const stageSpeaker = React.useCallback(row => stageViews.speaker.key(config,speakerRows,row), [config,speakerRows]);
+    const stageSpeaker = React.useCallback(row => stageViews.speaker.key(lineConfig,speakerRows,row), [lineConfig,speakerRows]);
     const speaker = stageSpeaker(current);
     const skinSweep = useSkinSweep(activeSkin, { loading: entryGate.phase === "loading" || entryGate.phase === "slow", stage: revealed && !stageLeaving, menu: menuOpen, config: configOpen, backlog,
         // page: every page the reader turns to, a box card of a long page included (its text is replaced just as a page's);
@@ -1441,14 +1485,14 @@ function GalStage(props) {
     // A phone line keeps the held line's page key, so the box's face and gutter do not change hands.
     const boxPageKey = !phoneLine ? pageKey : heldBox.current && boxLine === heldBox.current.line ? heldBox.current.key : turn + ":" + boxIndex + ":held";
     if (!phoneLine && heldBox.current && heldBox.current.line === current) heldBox.current.key = pageKey;
-    const name = current && current.kind === "line" ? bubbleDisplayName(current, config) : "";
+    const name = current && current.kind === "line" ? bubbleDisplayName(current, lineConfig) : "";
     const boxName = !phoneLine ? name : boxLine && boxLine.kind === "line" ? bubbleDisplayName(boxLine, config) : "";
     // a named line the avatar resolver (portraits) gives no face shows the skin's stand-in - its image, or the engine's disc
     // with the displayed name's first glyph - in the face window; narration shows none. Without the declaration such a page
     // stays faceless, as before.
     const placeholderSpec = activeSkin?.resolvedArt?.placeholder || null;
     const standIn = placeholderSpec && boxName && !boxFace?.src ? galPlaceholderFace(placeholderSpec, boxName) : null;
-    const facing = useGalFaceColumn(sessionId, boxPageKey, boxSpeaker, portraits, config.characters, faceMode === "always" && !faceOffStage, Boolean(standIn));
+    const facing = useGalFaceColumn(sessionId, boxPageKey, boxSpeaker, portraits, lineConfig.characters, faceMode === "always" && !faceOffStage, Boolean(standIn));
     // the shown skin's sound palette replaces the engine's UI cues and voices the
     // stage's own moments - auto / skip switched on (a moment it has no sound for stays silent). A page turn and a speaker
     // change are always silent (mainstream galgame: they would step on the voice line's start).
@@ -1502,7 +1546,7 @@ function GalStage(props) {
         return () => clearTimeout(timer);
     }, [insert, auto, picturePaused, skipping, hidden, backlog, configOpen, galleryOpen, pageOpen, menuOpen, pictureShown, insertPageKey]);
     // Portraits retain historical stage actor keys; the card speaker identifies the same figure by ref.
-    function avatarOf(entry) { return stageViews.speaker.avatarOf(config, pack.avatars, portraits, entry); }
+    function avatarOf(entry) { return stageViews.speaker.avatarOf(lineConfig, pack.avatars, portraits, entry); }
     function nameOf(alias) { const character = bubbleCharacter(config,alias); return character && character.name || ""; }
     // The lease HUD's names (its seat list, actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
     // still: the figure's whole static 差分 picture and its head box (packFigureStill: {hash, head}) with its pack, for the
@@ -1517,8 +1561,8 @@ function GalStage(props) {
         // color: the figure's image colour (the card's character, else the lent figure's), as the name plate and bubbles read it
         return leaseView.scene.hudNames.map(name => {
             const lent = leaseLent.find(row => row.name === name);
-            const figure = stageViews.speaker.figureOf(config, pack.avatars, {name}) || (lent ? lentAvatars.find(row => row.alias === lent.alias) : null);
-            return {name, face:avatarOf({name}) || lentFaces.get(lent?.alias) || undefined, still:stillOf(figure), color:(lent ? lent.color : bubbleCharacter(config, {name})?.color) || undefined};
+            const figure = stageViews.speaker.figureOf(lineConfig, pack.avatars, {name}) || (lent ? lentAvatars.find(row => row.alias === lent.alias) : null);
+            return {name, face:avatarOf({name}) || lentFaces.get(lent?.alias) || undefined, still:stillOf(figure), color:(lent ? lent.color : bubbleCharacter(lineConfig, {name})?.color) || undefined};
         });
     }
     // Generic skin hook: the box carries --speaker-x / --stage-w (stage px) only while the line's speaker stands on stage.
@@ -1680,8 +1724,8 @@ function GalStage(props) {
                 h("button", { type: "button", className: "fork-gal-quit", title: (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), "aria-label": (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), onClick: props.onExit }, h(Icon, { name: "close", size: 16 }))),
             // the runtime notice is laid out from the top bar's own box
             // (theme.css ".fork-gal-topbar > .fork-gal-notices"), so it sits under whatever the skin puts top-right.
-            (interopNotice || awaitingDirection || roundPhase || topVoice || firstRun.keys || firstRun.sound || runtime.indicators.error || accepted.scene?.diagnostics?.length || sceneError || cg.notice || spriteFallbacks.length || nameConflicts.length || live2dMissing || pictureWorking || lateShown) ?
-            h(GalRuntimeStatus, { interopNotice, page: awaitingDirection, round: roundPhase, voice: topVoice, onStop: roundPhase ? stopReply : null, stopping, hints: firstRun, bodyFailure, onRetry: bodyRetry, error: runtime.indicators.error, diagnostics: accepted.scene?.diagnostics, sceneError, onReloadScene: () => setSceneReload(n => n + 1), cgNotice:cg.notice, spriteFallbacks, nameOf, pages: pageList, picture: pictureWorking, nameConflicts, onOpenFigure: stageViews.notices.openLibrary ? openConflictFigure : null,
+            (leaseIssues?.length || interopNotice || awaitingDirection || roundPhase || topVoice || firstRun.keys || firstRun.sound || runtime.indicators.error || accepted.scene?.diagnostics?.length || sceneError || cg.notice || spriteFallbacks.length || nameConflicts.length || live2dMissing || pictureWorking || lateShown) ?
+            h(GalRuntimeStatus, { leaseIssues, interopNotice, page: awaitingDirection, round: roundPhase, voice: topVoice, onStop: roundPhase ? stopReply : null, stopping, hints: firstRun, bodyFailure, onRetry: bodyRetry, error: runtime.indicators.error, diagnostics: accepted.scene?.diagnostics, sceneError, onReloadScene: () => setSceneReload(n => n + 1), cgNotice:cg.notice, spriteFallbacks, nameOf, pages: pageList, picture: pictureWorking, nameConflicts, onOpenFigure: stageViews.notices.openLibrary ? openConflictFigure : null,
                 pictureReady: lateShown ? { onView: () => { setPictureLate(null); setInserted({key:pictureKey, list:[lateShown.picture], index:0, delta:1, view:true, since:Date.now()}); } } : null,
                 live2dRequest: live2dMissing ? live2dRequest : null, scope: sessionId }) : null)),
         // the skin's own LOG / AUTO / SKIP on the stage;
@@ -1709,11 +1753,11 @@ function GalStage(props) {
             // (art.shape.thought, §18 N25: an inner thought drawn in the narration box - Persona 5's thought cloud)
             activeSkin ? h(StageSkinFrame,{key:activeSkin.textbox.motion ? 'frame:' + boxPageKey : 'frame',skin:activeSkin,page:boxPageKey,narration:boxLine?.kind === 'narration' || Boolean(boxLine?.thought && activeSkin.art?.shape?.thought)}) : h(GalBoxFrame),
             // every theme shares the bottom-aligned sprite face window.
-            faceMode !== "off" ? h(GalSide, { face, emote: faceEmote, snap: faceSnap || handoff.cut, calm: calmMotion, clearMs: galFaceClearMs(calmMotion),
+            faceMode !== "off" ? h(GalSide, { face, emote: faceEmote, snap: faceSnap || handoff.cut || Boolean(leaseView.scene?.figures && !boxSpeaker), calm: calmMotion, clearMs: galFaceClearMs(calmMotion),
                 name: boxName, nameArc: activeSkin?.resolvedArt?.faceName || null, tint: activeSkin?.resolvedArt?.marks['data-fk-skin-portrait-tint'] === '',
                 moodOf: activeSkin?.resolvedArt?.marks['data-fk-skin-portrait-mood'] === '' ? stateId => bubbleMoodBadge(stateId, boxMoodList, config, boxSpeaker)?.label : null }) : null,
             phoneLine ? (boxName ? h(GalNamePlate, { key: boxName, name: boxName, mood: bubbleMoodBadge(boxLine.mood, boxMoodList, config, boxSpeaker)?.label, classic, film, ransom, voiceState: "", voiceError: null, onReplay: replay }) : null) :
-            name ? h(GalNamePlate, { key: name, name, tag: leasing ? current.tag : undefined, badge: leasing ? current.badge : undefined, parts: nameInitials && !film ? galNameParts(name, bubbleCharacter(config, current)) : null, latin: nameLatin && !film ? figureLatin(bubbleCharacter(config, current)) : null, mood: bubbleMoodBadge(current.mood, moodList, config, speaker)?.label, classic, film, ransom, voiceState: voiceBox === "control" || voiceBox === "notice" && voiceState === "error" ? voiceState : "", voiceError, onReplay: replay, onOpenVoice: openSpeakerVoice }) : null,
+            name ? h(GalNamePlate, { key: name, name, tag: leasing ? current.tag : undefined, badge: leasing ? current.badge : undefined, parts: nameInitials && !film ? galNameParts(name, bubbleCharacter(lineConfig, current)) : null, latin: nameLatin && !film ? figureLatin(bubbleCharacter(lineConfig, current)) : null, mood: bubbleMoodBadge(current.mood, moodList, lineConfig, speaker)?.label, classic, film, ransom, voiceState: voiceBox === "control" || voiceBox === "notice" && voiceState === "error" ? voiceState : "", voiceError, onReplay: replay, onOpenVoice: openSpeakerVoice }) : null,
             transitioning ? h("div", { className: "fork-gal-transition-label" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageController.af41ca58", { p0: turns[turnIndex + 1] }) : ("你 · 第 " + turns[turnIndex + 1] + " 轮"))) : null,
             h("div", { ref: textRef, className: "fork-gal-text", "aria-live": phoneLine ? "off" : "polite", 'data-fk-open': openBlock ? "" : undefined, style: openBlock ? { "--fk-page-block": openBlock + "px" } : undefined },
                 phoneLine && boxLine ? h(GalTypewriter, { key: "held:" + boxPageKey, text: heldText, speed: reading.textSpeed, skin: activeSkin, instant: true, reducedMotion:reading.reducedMotion,photosensitive:reading.photosensitive }) : null,
