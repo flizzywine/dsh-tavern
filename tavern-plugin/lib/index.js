@@ -159,7 +159,7 @@ import { createContextPlanner } from './domain/context-planner.js'
 import { createCoordinationEventPublisher } from './domain/coordination-event-publisher.js'
 import { createSessionSignalTransport } from './domain/session-signal-transport.js'
 import { createCandidateTasks } from './domain/candidate-tasks.js'
-import { createAutoChoices } from './domain/auto-choices.js'
+import { createAutoChoices, createAutoChoicesChatReader } from './domain/auto-choices.js'
 import { assistantResultForTurn } from './domain/session-turn-result.js'
 import { prepareTextImport } from './domain/text-resource-import.js'
 import { createCardWorkspaceReader } from './domain/card-workspace-reader.js'
@@ -2171,6 +2171,11 @@ export async function apply(ctx, config) {
     prepareLegacy: sessionId => pullBackgroundCycle(sessionId)
   })
   // 自动生成候选项: fed by live turn ends only, submitting through candidateTasks like the button.
+  const readAutoChoicesChat = createAutoChoicesChatReader({
+    links: readSessionMap,
+    readWindow: chatPersistence.readWindow,
+    readChat: chatForSession
+  })
   const autoChoices = createAutoChoices({
     canRun: async () => (await readTavernSettings()).candidateAutoGenerate === true,
     enabled: async chat => {
@@ -2181,7 +2186,7 @@ export async function apply(ctx, config) {
       return checkBackgroundTaskMinChars(settings, latestAssistantReply(chat)).allowed
     },
     async read(sessionId) {
-      const chat = await chatForSession(sessionId)
+      const chat = await readAutoChoicesChat(sessionId)
       const agent = agentRegistry.get(sessionId)
       const session = sessionStore.get(sessionId) || agent?.session
       const turn = chat?.messages?.findLast(message => message?.role === 'assistant')?.turn
