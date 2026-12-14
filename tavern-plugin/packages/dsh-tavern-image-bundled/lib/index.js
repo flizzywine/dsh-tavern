@@ -1621,6 +1621,34 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       }
     }
 
+    function workflowChoices(details = false) {
+      return workflows.map(wf => ({
+        id: wf.id, label: wf.label, enabled: wf.enabled, error: wf.error,
+        current: wf.id === config.defaultWorkflow, referenceCapacity: inputCapacity(wf),
+        ...(details && { file: wf.file, match: wf.match, sizes: wf.sizes, digest: wf.digest ?? '', summary: wf.summary ?? null }),
+      }))
+    }
+
+    // The redraw and image edit dialogs choose a route. The server resolves full templates at submission.
+    function editorState() {
+      const template = item => {
+        if (!item?.structure || item.enabled === false || item.structure.purpose === 'generate') return null
+        const { purpose, targets } = item.structure
+        return { id: item.id, name: item.name, structure: { purpose, targets } }
+      }
+      const { imageBackend, activeImageChannel, defaultWorkflow, comfyUrl, promptSystem, activePromptPreset } = config
+      return {
+        referenceSupported: referenceCapability(), workflows: workflowChoices(),
+        config: {
+          imageBackend, activeImageChannel, defaultWorkflow, comfyUrl, promptSystem, activePromptPreset,
+          imageChannels: publicChannels(config.imageChannels),
+          ...(promptSystem !== 'worldbook' && {
+            promptDefault: template(config.promptDefault), promptPresets: config.promptPresets.map(template).filter(Boolean),
+          }),
+        },
+      }
+    }
+
     async function consoleState({ panel = false } = {}) {
       const plannerStrategy = normalizeDrawStrategy(config.plannerStrategy)
       // Resolve the same preset as story generation. Keep the panel usable if a
@@ -1725,10 +1753,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           },
         },
         sizes: config.sizes ?? {},
-        workflows: workflows.map(wf => ({
-          id: wf.id, label: wf.label, file: wf.file, match: wf.match, sizes: wf.sizes, enabled: wf.enabled,
-          referenceCapacity: inputCapacity(wf), error: wf.error, digest: wf.digest ?? '', summary: wf.summary ?? null, current: wf.id === config.defaultWorkflow,
-        })),
+        workflows: workflowChoices(true),
         definitions: currentFigurePictures(library),
         figurePictures: figurePicturesByCharacter(library, pictures),
         outfits: library.outfits ?? [], kinds: DEFINITION_KINDS,
@@ -1946,6 +1971,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         if (action === 'state') {
           const view = _url.searchParams.get('view')
           if (view === 'display') return ok({ config: displayConfig() })
+          if (view === 'editor') return ok(editorState())
           if (view === 'panel') return sendJson(response, 200, await consoleState({ panel: true }))
           const [state, comfy] = await Promise.all([consoleState(), config.imageBackend === 'comfyui' ? comfyHealth() : null])
           return sendJson(response, 200, { ...state, comfy })

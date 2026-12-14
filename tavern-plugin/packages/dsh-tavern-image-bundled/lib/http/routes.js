@@ -61,6 +61,12 @@ const CONSOLE_ROUTES = [
   ["improve-prompt","improve-prompt"],
 ]
 
+// Keep job submission, cancellation and gallery reads behind restoration of the job/key indexes.
+const independentRoutes = new Set([
+  'runtime', 'worldbook', 'worldbook-library', 'worldbook-export', 'worldbook-upgrade',
+  'prompt-preview', 'prompt-plan', 'llm-models', 'comfy-test', 'image-channel-test',
+])
+
 export function registerImageRoutes(ctx, { ready, logger, base, legacyBase, sendJson, handlers }) {
   const route = (path, handler, auth = 'required', action) => {
     const paths = [path]
@@ -72,7 +78,8 @@ export function registerImageRoutes(ctx, { ready, logger, base, legacyBase, send
         auth,
         handler: (request, response) => {
           const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`)
-          const lightweight = action === 'runtime' || (action === 'state' && ['display', 'panel'].includes(url.searchParams.get('view')))
+          const lightweight = independentRoutes.has(action)
+            || (action === 'state' && ['display', 'panel', 'editor'].includes(url.searchParams.get('view')))
           ready({ waitForHistory: !lightweight }).then(engine => handler(request, response, url, engine))
             .catch(error => {
               logger.error?.(`dsh-tavern-image: ${error?.message ?? error}`)

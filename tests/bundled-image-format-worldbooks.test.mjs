@@ -385,3 +385,26 @@ test('upgrade previews detect concurrent edits and compare-and-write after backu
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1)
   assert.equal(results.find(r => r.status === 'rejected').reason.code, 'WORLDBOOK_UPGRADE_STALE')
 })
+
+test('library pickers share labels and notice replacements, broken books and deletions', async t => {
+  const root = await fixture(t)
+  let reads = 0
+  const store = createFormatWorldbooks({ root, io: { ...fs, readFile(...args) {
+    reads++
+    return fs.readFile(...args)
+  } } })
+  const id = await store.createLibraryBook(main)
+  const path = join(root, 'format-worldbooks', 'library', id + '.json')
+  const summaries = await Promise.all([store.readLibrarySummary(id), store.readLibrarySummary(id)])
+  assert.equal(reads, 1)
+  assert.deepEqual(summaries[0], { name: main.name, purpose: 'image' })
+  await fs.writeFile(path, JSON.stringify({ ...outfits, purpose: 'character' }))
+  assert.deepEqual(await store.readLibrarySummary(id), { name: outfits.name, purpose: 'character' })
+  await fs.writeFile(path, JSON.stringify({ entries: [null] }))
+  await assert.rejects(store.readLibrarySummary(id), /不是对象/)
+  await store.writeLibraryBook(id, main)
+  assert.equal((await store.readLibrarySummary(id)).name, main.name)
+  await fs.unlink(path)
+  assert.deepEqual(await store.listLibraryBooks(), [])
+  assert.equal(await store.readLibrarySummary(id), null)
+})

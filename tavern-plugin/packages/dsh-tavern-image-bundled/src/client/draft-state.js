@@ -1,4 +1,4 @@
-    function useImageDraft(name, initial, revision = '', recover, revisionFollowsSource = false) {
+    function useImageDraft(name, initial, revision = '', recover, revisionFollowsSource = false, sameValue) {
       const key = 'dsh-image-draft-v2:' + name
       const initialText = React.useMemo(() => JSON.stringify(initial), [initial])
       const source = React.useRef({ text: initialText, revision })
@@ -18,8 +18,12 @@
       current.current = value
       // A shared revision may change when a referenced entry is saved while this source stays identical.
       if (revisionFollowsSource && source.current.text === initialText) source.current.revision = revision
-      const valueText = React.useMemo(() => JSON.stringify(value), [value])
-      const dirty = valueText !== source.current.text
+      // A restored draft may still belong to an older revision. Compare it with its own base.
+      const base = source.current.text
+      const dirty = React.useMemo(() => {
+        if (base === initialText && sameValue) return !sameValue(value, initial)
+        return JSON.stringify(value) !== base
+      }, [value, base, initialText, initial, sameValue])
       React.useEffect(() => {
         const text = JSON.stringify(current.current)
         if (text === source.current.text || text === initialText) {

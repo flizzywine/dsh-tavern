@@ -199,6 +199,22 @@
           } }, globalThis.__dshTavernT?.("assetPackUi.3c06abe1") ?? "确认删除"))
     }
 
+    // Preset records are replaced on edit. Reuse comparisons for untouched records,
+    // including drafts restored from storage where object identity has been lost.
+    const profileTexts = new WeakMap()
+    function profileText(profile) {
+      if (!profile) return JSON.stringify(profile)
+      if (!profileTexts.has(profile)) profileTexts.set(profile, JSON.stringify(profile))
+      return profileTexts.get(profile)
+    }
+    function sameProfile(a, b) {
+      return a === b || profileText(a) === profileText(b)
+    }
+    function sameWorkspace(a, b) {
+      return sameProfile(a.defaultTemplate, b.defaultTemplate) && a.presets.length === b.presets.length
+        && a.presets.every((item, index) => sameProfile(item, b.presets[index]))
+    }
+
     function PromptWorkspace({ config, workflows, definitions, save, booksState, renderResource, providers, visible,
       trialProps }) {
       const [trialOpen, setTrialOpen] = React.useState(null)
@@ -263,7 +279,7 @@
           if (cachedDefault?.structure && config.promptDefault !== null) defaultTemplate = readProfile(cachedDefault)
         } catch {}
         return { presets, defaultTemplate }
-      }, true)
+      }, true, sameWorkspace)
       const { presets: draft, defaultTemplate: defaultDraft } = workspace.value
       const setDraft = presets => workspace.update(current => ({ ...current, presets }))
       const setDefaultDraft = defaultTemplate => workspace.update(current => ({ ...current, defaultTemplate }))
@@ -294,10 +310,9 @@
       const changedIds = React.useMemo(() => {
         const changed = new Set()
         if (!workspace.dirty) return changed
-        const differs = (a, b) => a !== b && JSON.stringify(a) !== JSON.stringify(b)
-        if (defaultDraft && differs(defaultDraft, initialDraft.defaultTemplate)) changed.add('')
+        if (defaultDraft && !sameProfile(defaultDraft, initialDraft.defaultTemplate)) changed.add('')
         for (const item of draft) {
-          if (differs(item, savedById.get(item.id))) changed.add(item.id)
+          if (!sameProfile(item, savedById.get(item.id))) changed.add(item.id)
         }
         return changed
       }, [workspace.dirty, draft, defaultDraft, initialDraft, savedById])
@@ -314,7 +329,6 @@
       const templates = library.filter(item => (item.registered && item.structure?.purpose !== 'edit') || (item.id === selected && !custom))
       const presetKey = daily ? 'daily' : 'template:' + selected
       const selection = modified && (isDefault || source) ? 'draft:' + selected : presetKey
-      const projects = [...new Set(draft.map(item => item.project?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh'))
       const requestedFormat = profile?.structure?.format || config.promptMode || 'auto'
       const format = requestedFormat === 'auto' ? config.promptEffectiveFormat || 'natural' : requestedFormat
       const structure = profile?.structure || { format: requestedFormat, blocks: profile && fallback ? defaultBlocks : [], targets: [] }
@@ -570,22 +584,32 @@
       const draftSuffix = globalThis.__dshTavernT?.("imageSettings.draftSuffix") ?? " · 草稿"
       const unnamed = globalThis.__dshTavernT?.("imageSettings.unnamed") ?? "未命名预设"
       const option = (value, label) => h('option', { key: value, value }, label)
-      const presetOption = item => {
-        const savedItem = savedById.get(item.id)
-        if (!savedItem) return option('template:' + item.id, (item.name || unnamed) + draftSuffix)
-        return [
-          option('template:' + item.id, savedItem.name || unnamed),
-          changedIds.has(item.id) ? option('draft:' + item.id, (item.name || unnamed) + draftSuffix) : null,
-        ]
-      }
+      const { projects, presetOptions } = React.useMemo(() => {
+        if (!managing) return { projects: [], presetOptions: [] }
+        const groups = new Map([['', []]])
+        for (const item of draft) {
+          const project = item.project?.trim() || ''
+          if (!groups.has(project)) groups.set(project, [])
+          const items = groups.get(project)
+          const savedItem = savedById.get(item.id)
+          const label = item.name || unnamed
+          if (!savedItem) items.push(option('template:' + item.id, label + draftSuffix))
+          else {
+            items.push(option('template:' + item.id, savedItem.name || unnamed))
+            if (workspace.dirty && !sameProfile(item, savedItem)) items.push(option('draft:' + item.id, label + draftSuffix))
+          }
+        }
+        const projects = [...groups.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh'))
+        const presetOptions = [...groups.get(''), ...projects.map(project =>
+          h('optgroup', { key: project, label: project }, groups.get(project)))]
+        return { projects, presetOptions }
+      }, [managing, draft, savedById, workspace.dirty, unnamed, draftSuffix])
       const presetSelect = managing && h('select', {
         className: 'dti-control', 'aria-label': presetLabel, value: selection, onChange: event => choosePreset(event.target.value),
       },
         option('template:', defaultName || defaultLabel),
         changedIds.has('') ? option('draft:', (defaultDraft.name || defaultLabel) + draftSuffix) : null,
-        draft.filter(item => !item.project?.trim()).map(presetOption),
-        projects.map(project => h('optgroup', { key: project, label: project },
-          draft.filter(item => item.project?.trim() === project).map(presetOption))),
+        presetOptions,
         templates.map(item => option('template:' + item.id, (item.name || unnamed) + (item.registered ? ' · ' + item.source : ''))))
       const copyField = copyName === null ? null : h('div', { className: 'dti-workbench-actions dti-copy-field' },
         h('input', { className: 'dti-control', autoFocus: true, 'aria-label': nameLabel, placeholder: nameLabel, value: copyName,
@@ -851,8 +875,8 @@
       const channel = options.find(item => item.kind === currentTarget?.kind && item.id === currentTarget.id)
       // An unrelated job finishing can refresh the entire settings panel.
       const revisionFor = settings => JSON.stringify([settings, definitions, bookRevision])
-      const revision = React.useMemo(() => revisionFor(config), [config, definitions, bookRevision])
-      const sourceKey = JSON.stringify([scene, target, generationMode, usage, draft, inputs, useSubject, subject, reference, lastSessionId])
+      const revision = React.useMemo(() => open ? revisionFor(config) : '', [open, config, definitions, bookRevision])
+      const sourceKey = open ? JSON.stringify([scene, target, generationMode, usage, draft, inputs, useSubject, subject, reference, lastSessionId]) : ''
       const matches = item => item?.sourceKey === sourceKey && item.revision === revision
       const adopted = matches(scenePlan) ? scenePlan : null
       const currentPlan = matches(plan) ? plan : null
@@ -870,7 +894,7 @@
         }
       }
       // Drafts can preview local module edits immediately. Story text goes through the planner first.
-      const payload = enabled && !planning && scene.trim() && (adopted || draft) ? JSON.stringify(previewRequest(adopted)) : ''
+      const payload = open && enabled && !planning && scene.trim() && (adopted || draft) ? JSON.stringify(previewRequest(adopted)) : ''
       const ready = payload && preview?.payload === payload && preview.revision === revision && preview.refresh === refresh ? preview : null
       React.useEffect(() => {
         if (!open || !payload || ready) return

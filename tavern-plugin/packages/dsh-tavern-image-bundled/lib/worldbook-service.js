@@ -159,7 +159,7 @@ export function createWorldbookService({ root, defaultFormat, backendIds, logger
     const ids = await store.listLibraryBooks()
     const books = await Promise.all(ids.map(id => readFile(async () => {
       try {
-        const document = await store.readLibraryBook(id)
+        const document = purpose ? await store.readLibrarySummary(id) : await store.readLibraryBook(id)
         if (!document) return null
         if (!purpose) return { id, document }
         return document.purpose === purpose ? { id, name: document.name } : null

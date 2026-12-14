@@ -31,11 +31,15 @@ export function isCustomWorldbookId(id) {
   return typeof id === 'string' && /^book-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
 }
 
-const libraryDocument = raw => {
-  const book = normalizeFormatWorldbook(raw)
+function libraryPurpose(book) {
   const purpose = book.purpose === undefined ? 'image' : book.purpose
   if (!['image', 'character'].includes(purpose)) throw new Error('世界书用途无效')
-  return { ...book, purpose }
+  return purpose
+}
+
+function libraryDocument(raw) {
+  const book = normalizeFormatWorldbook(raw)
+  return { ...book, purpose: libraryPurpose(book) }
 }
 
 function assertMode(mode) {
@@ -48,7 +52,7 @@ function assertGroup(key) {
 }
 
 /** Preserve authored entry metadata and activation, while accepting old import shapes. */
-export function normalizeFormatWorldbook(raw, { name = '生图世界书' } = {}) {
+function unpackWorldbook(raw, name = '生图世界书') {
   let list, title = name, extra = {}
   if (typeof raw === 'string') {
     list = raw.split(/\n{2,}/).map(text => text.trim()).filter(Boolean).map(content => ({ content }))
@@ -68,8 +72,17 @@ export function normalizeFormatWorldbook(raw, { name = '生图世界书' } = {})
     else if (source.entries && typeof source.entries === 'object') list = Object.values(source.entries)
     else throw new Error('世界书 entries 必须是数组或条目对象')
   } else throw new Error('世界书内容格式无效')
-  const entries = list.map((entry, index) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('世界书第 ' + (index + 1) + ' 个条目不是对象')
+  return { ...extra, name: title, entries: list }
+}
+
+function validateEntry(entry, index) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('世界书第 ' + (index + 1) + ' 个条目不是对象')
+}
+
+export function normalizeFormatWorldbook(raw, { name } = {}) {
+  const book = unpackWorldbook(raw, name)
+  const entries = book.entries.map((entry, index) => {
+    validateEntry(entry, index)
     // `enabled` is the editable switch after import. Retaining an old
     // disable:true alias would permanently defeat a later enabled:true edit.
     const { disable, ...metadata } = entry
@@ -81,7 +94,7 @@ export function normalizeFormatWorldbook(raw, { name = '生图世界书' } = {})
       ...normalizeEntryActivation(entry),
     }
   })
-  return { ...extra, name: title, entries }
+  return { ...book, entries }
 }
 
 /** A fresh pair on every call, so editing one format/group never mutates a seed. */
@@ -545,12 +558,44 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     const source = await readText(file)
     return source === null ? null : libraryDocument(parse(source, file))
   }
+  // Only cache picker labels. Editors, planning and backups always read the document.
+  const summaries = new Map()
+  async function readLibrarySummary(id) {
+    const file = libraryFile(id)
+    const info = await io.stat(file, { bigint: true }).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return null
+    })
+    if (!info) {
+      summaries.delete(id)
+      return null
+    }
+    const stamp = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':')
+    const previous = summaries.get(id)
+    if (previous?.stamp === stamp) return previous.result
+    // Both purpose pickers can open together. Share parsing for this file version.
+    const result = readText(file).then(text => {
+      if (text === null) return null
+      const book = unpackWorldbook(parse(text, file))
+      book.entries.forEach(validateEntry)
+      return { name: book.name, purpose: libraryPurpose(book) }
+    })
+    summaries.set(id, { stamp, result })
+    try { return await result }
+    catch (error) {
+      if (summaries.get(id)?.result === result) summaries.delete(id)
+      throw error
+    }
+  }
   async function listLibraryBooks() {
     const files = await io.readdir(library).catch(error => {
       if (error.code === 'ENOENT') return []
       throw error
     })
-    return files.sort().filter(file => file.endsWith('.json')).map(file => file.slice(0, -5)).filter(isCustomWorldbookId)
+    const ids = files.sort().filter(file => file.endsWith('.json')).map(file => file.slice(0, -5)).filter(isCustomWorldbookId)
+    const present = new Set(ids)
+    for (const id of summaries.keys()) if (!present.has(id)) summaries.delete(id)
+    return ids
   }
   async function writeLibraryBook(id, raw, { create = false } = {}) {
     const file = libraryFile(id)
@@ -586,5 +631,5 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     })
   }
   return { ensure, readBook, readBookSet, writeBook, readFormat, readWithIndex, listBooks, getUpgradeStatus, applyDefaultUpgrade,
-    readLibraryBook, listLibraryBooks, writeLibraryBook, createLibraryBook, archiveLibraryBook }
+    readLibraryBook, readLibrarySummary, listLibraryBooks, writeLibraryBook, createLibraryBook, archiveLibraryBook }
 }

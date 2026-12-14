@@ -207,11 +207,11 @@ export function createPluginApiBridge({
   }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
-    const chat = await getStoryContext()({ sessionId: gameId })
-    const recent = (chat?.messages || []).filter(message => message && !message.greeting && ['user', 'assistant'].includes(message.role)).slice(-2)
-      .map(message => ({ role: message.role, content: [{ type: 'text', text: pluginSource(message).slice(-2400) }] }))
-    // With a plugin member, its resident Session (one per game) instead of a fresh one.
     const ownSystem = writingPreparation?.system ?? system
+    // A self-contained task only needs the chat for a missing turn number.
+    const chat = ownSystem === undefined || taskInfo?.turn == null ? await getStoryContext()({ sessionId: gameId }) : null
+    const recent = ownSystem !== undefined ? [] : (chat?.messages || []).filter(message => message && !message.greeting && ['user', 'assistant'].includes(message.role)).slice(-2)
+      .map(message => ({ role: message.role, content: [{ type: 'text', text: pluginSource(message).slice(-2400) }] }))
     const own = ownSystem !== undefined
       ? { ownPrefix: true, system: ownSystem, taskText: prompt, ...(taskContext ? { taskContext } : {}), ...(fromUser ? { fromUser: true } : {}), messages: [] }
       : { system: prompt, messages: recent }
