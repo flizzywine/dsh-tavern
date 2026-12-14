@@ -42,6 +42,22 @@ function textOnlyBranch(source, rows) {
   return state
 }
 
+function sameStoryRow(old, now) {
+  if (!old || !now || old.role !== now.role) return false
+  if ((old.sourceText ?? old.text) === (now.sourceText ?? now.text)) return true
+  // Card updates / opening syncs can refresh a greeting's embedded metadata
+  // (e.g. <initvar> inside sourceText) without changing the story branch or the
+  // visible greeting narrative text. Treat it as the same story row so historical
+  // snapshots retain their MVU/variables/ledger state instead of falling back to textOnly.
+  if (old.greeting === true && now.greeting === true) {
+    const sameUid = Boolean(old.messageUid && now.messageUid && old.messageUid === now.messageUid)
+    const sameOpening = Boolean(old.openingId && now.openingId && old.openingId === now.openingId)
+    const sameText = typeof old.text === 'string' && typeof now.text === 'string' && old.text === now.text
+    if (sameText && (sameUid || sameOpening)) return true
+  }
+  return false
+}
+
 // A snapshot is usable only when it holds exactly the story prefix the chosen
 // message ends: same absolute row count, same roles, same narrative text.
 // Turn numbers are deliberately ignored here: duplicated, missing or out-of-order
@@ -90,9 +106,7 @@ function harvestSnapshots(state, queue, claimed) {
 
 function holdsAvailablePrefix(rows, sourceMessages) {
   for (let index = 0; index < rows.length; index++) {
-    const old = rows[index], now = sourceMessages[index]
-    if (!old || !now || old.role !== now.role) return false
-    if ((old.sourceText ?? old.text) !== (now.sourceText ?? now.text)) return false
+    if (!sameStoryRow(rows[index], sourceMessages[index])) return false
   }
   return true
 }

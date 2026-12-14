@@ -512,10 +512,11 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
   let current = null
   const toolCallsById = new Map()
 
-  function ensureTurn(index) {
+  function ensureTurn(index, nativeTurn = null) {
     if (!current) {
       current = {
         index: turns.length + 1,
+        ...(Number.isInteger(nativeTurn) && nativeTurn > 0 ? { nativeTurn } : {}),
         startedAtEvent: index,
         endedAtEvent: null,
         userInput: '',
@@ -525,6 +526,8 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
         completed: false,
       }
       turns.push(current)
+    } else if (Number.isInteger(nativeTurn) && nativeTurn > 0 && !current.nativeTurn) {
+      current.nativeTurn = nativeTurn
     }
     return current
   }
@@ -542,6 +545,15 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
     if (!event || typeof event !== 'object') continue
     const type = str(event.type)
     const data = event.data || {}
+
+    if (type === 'turn/start') {
+      if (current && current.completed) current = null
+      const nativeTurn = Number(data.turn)
+      if (Number.isInteger(nativeTurn) && nativeTurn > 0) {
+        ensureTurn(i, nativeTurn)
+      }
+      continue
+    }
 
     if (type === 'user/message') {
       if (current && current.completed) current = null
@@ -613,6 +625,10 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
 
     if (type === 'turn/end') {
       if (!current) continue
+      const nativeTurn = Number(data.turn)
+      if (Number.isInteger(nativeTurn) && nativeTurn > 0 && !current.nativeTurn) {
+        current.nativeTurn = nativeTurn
+      }
       current.completed = true
       current.endedAtEvent = i
       if (data.usage) current.usage = data.usage
@@ -711,7 +727,14 @@ export async function waitForTurnCompletion(client, sessionId, baseline, { waitB
 
     if (fgDone) {
       if (!waitBg) break
-      const settleBusy = chat.settleStatus === 'running' || chat.settleStatus === 'pending'
+      const latestRawAssistant = Array.isArray(chat.messages)
+        ? chat.messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden && m.placeholder !== true)
+        : null
+      const mvuPending = latestRawAssistant?.mvu?.pending === true
+      const settleBusy = chat.settleStatus === 'running'
+        || chat.settleStatus === 'pending'
+        || chat.settleStatus === 'waiting-runtime'
+        || mvuPending
       if (!activity?.busy && !settleBusy) {
         const bgRuns = await client.rpc('getBackgroundRuns', { sessionId }).catch(() => null)
         const activeJobs = Array.isArray(bgRuns?.activeJobs) ? bgRuns.activeJobs : []
@@ -725,7 +748,14 @@ export async function waitForTurnCompletion(client, sessionId, baseline, { waitB
   }
   const chat = lastState?.chat || {}
   const activity = lastState?.activity || {}
-  if (waitBg && (activity?.busy || chat.settleStatus === 'running' || chat.settleStatus === 'pending')) {
+  const latestRawAssistant = Array.isArray(chat.messages)
+    ? chat.messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden && m.placeholder !== true)
+    : null
+  const finalSettleBusy = chat.settleStatus === 'running'
+    || chat.settleStatus === 'pending'
+    || chat.settleStatus === 'waiting-runtime'
+    || latestRawAssistant?.mvu?.pending === true
+  if (waitBg && (activity?.busy || finalSettleBusy)) {
     throw new Error(`前台已完成，但等待后台任务超时（>${timeoutSec}s）`)
   }
   const viewRes = await client.rpc('getSession', { sessionId, fullView: true }).catch(() => null)
@@ -831,6 +861,7 @@ export function extractReplayTurnSnapshot({
   fgEvents = [],
   fgEventsStartIndex = 0,
   background = null,
+  requests = [],
   targetTurn,
   targetUserInput = '',
   targetAssistantIndex = -1,
@@ -882,14 +913,19 @@ export function extractReplayTurnSnapshot({
     }
   }
 
-  // Background runs & tools
+  // Background runs & tools (prefer background.runs; fall back to persisted background requests)
   const allRuns = Array.isArray(background?.runs) ? background.runs : []
   const hasTurnTaggedRuns = allRuns.some(r => r && r.turn !== undefined && r.turn !== null)
   const matchedRuns = isFork || !hasTurnTaggedRuns
     ? allRuns
     : allRuns.filter(r => Number(r?.turn) === Number(effectiveTurn))
 
-  const backgroundRuns = matchedRuns.map(r => ({
+  const allBgRequests = (Array.isArray(requests) ? requests : []).filter(r => r && r.scope === 'background')
+  const matchedBgRequests = isFork
+    ? allBgRequests
+    : allBgRequests.filter(r => Number(r.turn) === Number(effectiveTurn))
+
+  let backgroundRuns = matchedRuns.map(r => ({
     task: str(r?.task),
     status: str(r?.status),
     member: str(r?.member),
@@ -898,8 +934,39 @@ export function extractReplayTurnSnapshot({
     ...(r?.error ? { error: str(r.error) } : {}),
   }))
 
+  if (!backgroundRuns.length && matchedBgRequests.length) {
+    const seenRunKeys = new Set()
+    for (const req of matchedBgRequests) {
+      const key = `${str(req.task)}:${str(req.sessionId)}:${str(req.agentTurn ?? '')}:${str(req.status)}`
+      if (seenRunKeys.has(key)) continue
+      seenRunKeys.add(key)
+      backgroundRuns.push({
+        task: str(req.task),
+        status: str(req.status),
+        member: '',
+        agentSessionId: str(req.sessionId),
+        ...(req.turn !== undefined ? { turn: Number(req.turn) } : {}),
+        ...(req.agentTurn !== undefined ? { agentTurn: Number(req.agentTurn) } : {}),
+        ...(req.error ? { error: str(req.error) } : {}),
+      })
+    }
+  }
+
+  const agentTurnsBySession = new Map()
+  for (const req of matchedBgRequests) {
+    const sid = str(req.sessionId)
+    const agentTurn = Number(req.agentTurn)
+    if (sid && Number.isInteger(agentTurn) && agentTurn > 0) {
+      if (!agentTurnsBySession.has(sid)) agentTurnsBySession.set(sid, new Set())
+      agentTurnsBySession.get(sid).add(agentTurn)
+    }
+  }
+
   const allAgents = Array.isArray(background?.agents) ? background.agents : []
-  const matchedAgentIds = new Set(backgroundRuns.map(r => r.agentSessionId).filter(Boolean))
+  const matchedAgentIds = new Set([
+    ...backgroundRuns.map(r => r.agentSessionId).filter(Boolean),
+    ...agentTurnsBySession.keys(),
+  ])
   const selectedAgents = isFork || matchedAgentIds.size === 0
     ? allAgents
     : allAgents.filter(a => matchedAgentIds.has(str(a?.nativeSessionId)))
@@ -907,9 +974,14 @@ export function extractReplayTurnSnapshot({
   const backgroundTools = []
   for (const agent of selectedAgents) {
     const trace = summarizeNativeTrace(Array.isArray(agent?.events) ? agent.events : [])
-    const turnsToInspect = (!isFork && matchedAgentIds.size === 0 && trace.turns.length > 1 && isLatestRound)
-      ? [trace.turns[trace.turns.length - 1]]
-      : trace.turns
+    const expectedAgentTurns = agentTurnsBySession.get(str(agent?.nativeSessionId))
+    let turnsToInspect = trace.turns
+    if (!isFork && expectedAgentTurns && expectedAgentTurns.size > 0) {
+      const byNativeTurn = trace.turns.filter(t => Number.isInteger(t.nativeTurn) && expectedAgentTurns.has(t.nativeTurn))
+      if (byNativeTurn.length > 0) turnsToInspect = byNativeTurn
+    } else if (!isFork && matchedAgentIds.size === 0 && trace.turns.length > 1 && isLatestRound) {
+      turnsToInspect = [trace.turns[trace.turns.length - 1]]
+    }
     for (const t of turnsToInspect) {
       for (const tc of t.toolCalls || []) {
         backgroundTools.push({
@@ -942,6 +1014,8 @@ export function extractReplayTurnSnapshot({
     bodyPreview: previewText(body),
     foregroundError: chat?.foregroundError || null,
     settleStatus: chat?.settleStatus || null,
+    mvuEnabled: Boolean(chat?.mvu?.enabled),
+    mvuChangeCount: Array.isArray(floor?.receipt?.changes) ? floor.receipt.changes.length : 0,
     foregroundTools,
     backgroundTools,
     backgroundRuns,
@@ -1015,6 +1089,8 @@ export function formatReplayReportText(report) {
     `修复后 后台任务: ${formatBackgroundRunsList(report.after.backgroundRuns)}`,
     `修复前 后台工具: ${formatToolList(report.before.backgroundTools)}`,
     `修复后 后台工具: ${formatToolList(report.after.backgroundTools)}`,
+    `修复前 MVU 回执: ${report.before.mvuChangeCount ? `🎚 ${report.before.mvuChangeCount} 项变更` : (report.before.mvuReceipt?.status || '无')}`,
+    `修复后 MVU 回执: ${report.after.mvuChangeCount ? `🎚 ${report.after.mvuChangeCount} 项变更` : (report.after.mvuReceipt?.status || '无')}`,
     '',
     '--- MVU stat_data 差异（修复前 vs 修复后） ---',
   ]
@@ -1376,6 +1452,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       view: sourceViewRes?.view || null,
       fgEvents: sourceInspect?.events || [],
       background: sourceInspect?.background || null,
+      requests: sourceInspect?.requests || [],
       targetTurn: target.turn,
       targetUserInput: target.userInput,
       targetAssistantIndex: target.assistantIndex,
@@ -1432,6 +1509,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       fgEvents: forkAfterRes?.events || [],
       fgEventsStartIndex: baseline.eventCount,
       background: forkAfterRes?.background || null,
+      requests: forkAfterRes?.requests || [],
       targetTurn: done.latest?.turn ?? target.turn,
       targetUserInput: target.userInput,
       isFork: true,

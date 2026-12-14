@@ -458,3 +458,207 @@ test('extractReplayTurnSnapshot + buildReplayComparison handles empty MVU cleanl
   assert.equal(report.comparison.mvuDiffCount, 0)
   assert.match(formatReplayReportText(report), /双方均无 MVU stat_data 快照/)
 })
+
+test('runPlayCommand replay waits through waiting-runtime and mvu.pending, and filters multi-turn background agent by agentTurn', async () => {
+  const sourceChat = {
+    id: 'chat-mvu-live',
+    sessionId: 'sess-mvu-live',
+    title: '同居女友-林微',
+    _storageRevision: 73,
+    settleStatus: 'done',
+    mvu: { enabled: true, owner: 'official' },
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, text: '开场白', variables: [{ stat_data: { 当前时间: '11:30' } }] },
+      { role: 'user', text: '第4轮输入' },
+      { role: 'assistant', turn: 4, text: '第4轮正文', variables: [{ stat_data: { 当前时间: '11:40' } }] },
+      { role: 'user', text: '第5轮一起做午饭' },
+      {
+        role: 'assistant',
+        turn: 5,
+        text: '修复前第5轮正文',
+        variables: [{ stat_data: { 当前时间: '11:40', 好感度: 29 } }],
+        mvu: { pending: false, modified: true, receipt: { status: 'updated', changes: [{ path: '/stat_data/好感度' }] } },
+      },
+    ],
+  }
+  const sourceBgAgentEvents = [
+    { type: 'turn/start', data: { turn: 4 } },
+    { type: 'tool/call', data: { callId: 't4', name: 'old_turn4_tool', arguments: '{}' } },
+    { type: 'tool/result', data: { callId: 't4', output: 'ok', isError: false } },
+    { type: 'turn/end', data: { turn: 4 } },
+    { type: 'turn/start', data: { turn: 7 } },
+    { type: 'tool/call', data: { callId: 't5', name: 'mvu_submit_update', arguments: '{"好感度":29}' } },
+    { type: 'tool/result', data: { callId: 't5', output: 'ok', isError: false } },
+    { type: 'turn/end', data: { turn: 7 } },
+  ]
+  const sourceRequests = [
+    { scope: 'background', task: 'settlement', turn: 4, agentTurn: 4, status: 'completed', sessionId: 'bg-shared' },
+    { scope: 'background', task: 'settlement', turn: 5, agentTurn: 7, status: 'completed', sessionId: 'bg-shared' },
+  ]
+
+  let forkChat = null
+  let forkFgEvents = []
+  let forkRequests = []
+  let forkBgAgents = []
+  let pollCount = 0
+
+  const fakeClient = {
+    rpc: async (method, payload) => {
+      if (method === 'gameplay.inspect') {
+        if (payload.chatId === 'chat-mvu-live' || payload.sessionId === 'sess-mvu-live') {
+          return {
+            chatId: sourceChat.id,
+            sessionId: sourceChat.sessionId,
+            chat: sourceChat,
+            activity: { busy: false },
+            running: false,
+            events: [
+              { type: 'user/message', data: { content: '第5轮一起做午饭' } },
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '修复前第5轮正文' }] } } },
+              { type: 'turn/end', data: { turn: 5 } },
+            ],
+            requests: sourceRequests,
+            background: {
+              runs: [],
+              turns: [],
+              activeJobs: [],
+              agents: [{ nativeSessionId: 'bg-shared', events: sourceBgAgentEvents }],
+            },
+          }
+        }
+        if (payload.sessionId === 'sess-mvu-fork') {
+          pollCount += 1
+          // Poll 1: baseline before send
+          // Poll 2: fg done, settleStatus = 'waiting-runtime', activity.busy = false, activeJobs = []
+          // Poll 3: settleStatus = 'done' but assistant.mvu.pending = true (still writing receipt)
+          // Poll 4+: fully settled with mvu.receipt and updated 当前时间 = 12:15
+          if (pollCount === 2) {
+            forkChat = {
+              ...forkChat,
+              settleStatus: 'waiting-runtime',
+              messages: [
+                ...forkChat.messages,
+                { role: 'user', text: '第5轮一起做午饭' },
+                {
+                  role: 'assistant',
+                  turn: 5,
+                  text: '修复后第5轮正文',
+                  variables: [{ stat_data: { 当前时间: '11:40', 好感度: 29 } }],
+                  mvu: { pending: true },
+                },
+              ],
+            }
+            forkFgEvents = [
+              ...forkFgEvents,
+              { type: 'user/message', data: { content: '第5轮一起做午饭' } },
+              { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '修复后第5轮正文' }] } } },
+              { type: 'turn/end', data: { turn: 5 } },
+            ]
+          } else if (pollCount === 3) {
+            forkChat = {
+              ...forkChat,
+              settleStatus: 'done',
+            }
+          } else if (pollCount >= 4) {
+            forkChat = {
+              ...forkChat,
+              settleStatus: 'done',
+              messages: forkChat.messages.map(m =>
+                m.turn === 5 && m.role === 'assistant'
+                  ? {
+                      ...m,
+                      variables: [{ stat_data: { 当前时间: '12:15', 好感度: 31 } }],
+                      mvu: {
+                        pending: false,
+                        modified: true,
+                        receipt: {
+                          status: 'updated',
+                          changes: [
+                            { path: '/stat_data/当前时间', before: '11:40', after: '12:15' },
+                            { path: '/stat_data/好感度', before: '29', after: '31' },
+                          ],
+                        },
+                      },
+                    }
+                  : m
+              ),
+            }
+            forkRequests = [
+              { scope: 'background', task: 'settlement', turn: 5, agentTurn: 2, status: 'completed', sessionId: 'bg-fork-1' },
+            ]
+            forkBgAgents = [
+              {
+                nativeSessionId: 'bg-fork-1',
+                events: [
+                  { type: 'turn/start', data: { turn: 2 } },
+                  { type: 'tool/call', data: { callId: 'bf1', name: 'mvu_submit_update', arguments: '{"当前时间":"12:15"}' } },
+                  { type: 'tool/result', data: { callId: 'bf1', output: 'ok', isError: false } },
+                  { type: 'turn/end', data: { turn: 2 } },
+                ],
+              },
+            ]
+          }
+          return {
+            chatId: forkChat.id,
+            sessionId: forkChat.sessionId,
+            chat: forkChat,
+            activity: { busy: false },
+            running: false,
+            events: forkFgEvents,
+            requests: forkRequests,
+            background: { runs: [], turns: [], activeJobs: [], agents: forkBgAgents },
+          }
+        }
+      }
+      if (method === 'gameplay.fork') {
+        forkChat = {
+          id: 'chat-mvu-fork',
+          sessionId: 'sess-mvu-fork',
+          title: payload.title,
+          settleStatus: 'done',
+          mvu: { enabled: true, owner: 'official' },
+          messages: sourceChat.messages.slice(0, 3),
+        }
+        forkFgEvents = [{ type: 'turn/end', data: { turn: 4 } }]
+        return {
+          chatId: 'chat-mvu-fork',
+          sessionId: 'sess-mvu-fork',
+          title: payload.title,
+          fork: { chatId: 'chat-mvu-fork', sessionId: 'sess-mvu-fork', lastTurn: 4, messageCount: 3 },
+        }
+      }
+      if (method === 'sendPlayerInput') return { requestId: 'req-mvu-1' }
+      if (method === 'getBackgroundRuns') return { runs: [], activeJobs: [] }
+      if (method === 'getSession') return { view: null }
+      throw new Error('Unexpected RPC: ' + method)
+    },
+  }
+
+  let jsonOut = ''
+  await runPlayCommand(['replay', 'chat-mvu-live', '--turn', '5', '--poll-ms', '50', '--json'], {
+    client: fakeClient,
+    stdout: chunk => { jsonOut += String(chunk) },
+  })
+  const report = JSON.parse(jsonOut)
+
+  // Must have waited past poll 2 (waiting-runtime) and poll 3 (mvu.pending=true) to poll 4+
+  assert.ok(pollCount >= 4)
+  // Source turn 5 background tools filtered to agentTurn 7 only (no old_turn4_tool!)
+  assert.deepEqual(report.before.backgroundTools.map(t => t.name), ['mvu_submit_update'])
+  assert.deepEqual(report.before.backgroundRuns.map(r => r.task), ['settlement'])
+  // Replayed fork turn 5 settled with MVU receipt (🎚 2) and updated 当前时间
+  assert.equal(report.after.mvuEnabled, true)
+  assert.equal(report.after.mvuChangeCount, 2)
+  assert.deepEqual(report.after.backgroundTools.map(t => t.name), ['mvu_submit_update'])
+  assert.deepEqual(report.after.backgroundRuns.map(r => r.task), ['settlement'])
+  assert.deepEqual(
+    report.comparison.mvuDiff.map(d => ({ path: d.path, before: d.before, after: d.after })),
+    [
+      { path: '/stat_data/当前时间', before: '11:40', after: '12:15' },
+      { path: '/stat_data/好感度', before: 29, after: 31 },
+    ]
+  )
+  const textReport = formatReplayReportText(report)
+  assert.match(textReport, /修复后 MVU 回执: 🎚 2 项变更/)
+  assert.match(textReport, /\/stat_data\/当前时间: "11:40" -> "12:15"/)
+})

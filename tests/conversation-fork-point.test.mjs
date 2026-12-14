@@ -159,3 +159,49 @@ test('原生分叉边界按所选回合确定，不把后续模型历史带入',
   assert.equal(conversationForkBoundary(session, {}, 3), 8)
   assert.throws(() => conversationForkBoundary(session, {}, 4), /边界/)
 })
+
+test('开场白 sourceText 元数据（如 <initvar>）在卡片同步后变化时，历史分叉仍命中已结算快照并保留 MVU', async () => {
+  const greetingOld = {
+    role: 'assistant', greeting: true, turn: 1,
+    messageUid: 'uid-greeting-1', openingId: 'alternate:1',
+    text: '欢迎来到客栈。',
+    sourceText: '欢迎来到客栈。\n<initvar>{"old":1}</initvar>',
+  }
+  const greetingNew = {
+    ...greetingOld,
+    sourceText: '欢迎来到客栈。\n<initvar>{"new":2}</initvar>',
+  }
+  const round4 = [
+    { role: 'user', text: '做午饭' },
+    {
+      role: 'assistant', turn: 4, text: '厨房热气腾腾。',
+      variables: [{ stat_data: { 当前时间: '11:40' } }],
+      mvu: { pending: false, modified: true, receipt: { status: 'updated', changes: [{ path: '/stat_data/当前时间' }] } },
+    },
+  ]
+  const round5 = [
+    { role: 'user', text: '边做饭边聊' },
+    { role: 'assistant', turn: 5, text: '午饭做好了。', variables: [{ stat_data: { 当前时间: '12:15' } }] },
+  ]
+  const rev31 = {
+    id: 'chat-mvu', sessionId: 'sess-1', mode: 'story', settleStatus: 'done', _storageRevision: 31,
+    mvu: { enabled: true, owner: 'official', runtime: 'magvarupdate' },
+    messages: [greetingOld, ...round4],
+    timeline: { checkpoints: [], operations: {} },
+  }
+  const head = {
+    id: 'chat-mvu', sessionId: 'sess-1', mode: 'story', settleStatus: 'done', _storageRevision: 73,
+    mvu: { enabled: true, owner: 'official', runtime: 'magvarupdate' },
+    messages: [greetingNew, ...round4, ...round5],
+    timeline: {
+      checkpoints: [{ id: 'cp-4', operationId: 'op-4', turn: 4, beforeRevision: 22, afterRevision: 25 }],
+      operations: { 'op-4': { settledRevision: 31 } },
+    },
+  }
+  const selected = await conversationStateAtMessage(head, 2, async (_id, rev) => (rev === 31 ? structuredClone(rev31) : undefined))
+  assert.equal(selected.textOnly, undefined)
+  assert.equal(selected.state._storageRevision, 31)
+  assert.equal(selected.state.mvu?.enabled, true)
+  assert.equal(selected.state.messages.length, 3)
+  assert.equal(selected.state.messages[2].variables[0].stat_data['当前时间'], '11:40')
+})
