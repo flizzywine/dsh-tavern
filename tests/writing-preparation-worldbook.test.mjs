@@ -195,10 +195,77 @@ test('白手套前台保留系统附加指令、预设原始角色、插件段�
   assert.match(foreground.system, /阻尼器单轮裁定/)
   assert.match(foreground.system, /MVU 所有权规则/)
   assert.doesNotMatch(foreground.system, /标题提示应跳过|变量提示应跳过|工具说明应移除/)
-  assert.equal(foreground.messages[1].role, 'system')
-  assert.equal(foreground.messages[1].content[0].text, '中段系统预设。')
-  assert.equal(foreground.messages[2].role, 'assistant')
-  assert.equal(foreground.messages[2].content[0].text, '后段预填。')
+  assert.deepEqual(foreground.messages.map(m => [m.role, m.content[0].text]), [
+    ['user', '推门。\n\n中段系统预设。'],
+    ['assistant', '后段预填。']
+  ])
+})
+
+test('纯净写作归一化第 0 条之后的 system 角色并合并相邻同角色消息，避免 back 段 assistant 后 system 报错', () => {
+  const fixed = [{ name: 'tavern:character-card', text: '人物卡设定。' }]
+  const frame = {
+    frameId: 'f-issue-1958',
+    turn: 2,
+    source: { worldBook: {}, card: {} },
+    contributions: [
+      { text: '中段系统约束。', source: { stage: 'runtime-preset', phase: 'middle', role: 'system' } },
+      { text: '本轮文风参考。', source: { stage: 'plugin', plugin: 'dsh-tavern', name: 'style-reference', writingReference: true } }
+    ]
+  }
+  const back = [
+    { role: 'system', content: '后段首条规则。' },
+    { role: 'assistant', content: '好的，我明白了。' },
+    { role: 'system', content: '<Interleaved_thinking>先思考</Interleaved_thinking>' },
+    { role: 'system', content: '<content_constraints>保持人设</content_constraints>' }
+  ]
+  const sections = pureWritingSystemSections(fixed, frame, back)
+  const opening = { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '开场白。' }] }
+  const player = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推开大门。' }] }
+  const context = pureWritingContext(sections.map(s => s.text).join('\n\n'), [opening, player], sections)
+  const injection = pureWritingInjection(frame, '【世界书 · 大门】\n橡木门很沉。')
+  const foreground = projectPureWritingRequest({}, { context, injection, frame })
+
+  assert.equal(foreground.messages.slice(1).some(m => m.role === 'system'), false)
+  assert.deepEqual(foreground.messages.map(m => [m.role, m.content[0].text]), [
+    ['assistant', '开场白。'],
+    ['user', '推开大门。\n\n中段系统约束。'],
+    ['user', '【世界书 · 大门】\n橡木门很沉。'],
+    ['user', '本轮文风参考。'],
+    ['user', '后段首条规则。'],
+    ['assistant', '好的，我明白了。'],
+    ['user', '<Interleaved_thinking>先思考</Interleaved_thinking>\n\n<content_constraints>保持人设</content_constraints>']
+  ])
+  assert.equal(foreground.messages[2].source?.form, 'inject')
+  assert.equal(foreground.messages[3].source?.form, 'inject')
+})
+
+test('纯净写作保留首条 system 消息并合并连续首条 system，后续非首条 system 转为 user', () => {
+  const context = {
+    system: '顶层系统提示。',
+    messages: [],
+    foregroundPreset: {
+      system: '顶层系统提示。',
+      middle: {
+        entries: [
+          { role: 'system', content: '首条系统预设 A。' },
+          { role: 'system', content: '首条系统预设 B。' }
+        ]
+      },
+      back: {
+        entries: [
+          { role: 'assistant', content: '预填确认。' },
+          { role: 'system', content: '后段约束 A。' },
+          { role: 'user', content: '后段补充 B。' }
+        ]
+      }
+    }
+  }
+  const foreground = projectPureWritingRequest({}, { context })
+  assert.deepEqual(foreground.messages.map(m => [m.role, m.content[0].text]), [
+    ['system', '首条系统预设 A。\n\n首条系统预设 B。'],
+    ['assistant', '预填确认。'],
+    ['user', '后段约束 A。\n\n后段补充 B。']
+  ])
 })
 
 test('pureWritingTools and writingPreparation default submit_story to off and respect explicit opt-in', async () => {

@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { isProducerSource, isSystemPromptSource } from './message-source.js'
 import { isTurnInput } from './session-turn-input.js'
+import receipts from './writing-material-receipts.cjs'
+
+const { tavernIsWritingInjection } = receipts
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -65,7 +68,7 @@ function squashTextRoles(messages) {
       return block && typeof block === 'object' ? Object.assign({}, block) : block
     }) : source && source.content
     const previous = merged[merged.length - 1]
-    if (previous && previous.role === message.role && !hasToolSemantics(previous) && !hasToolSemantics(message)) {
+    if (previous && previous.role === message.role && !hasToolSemantics(previous) && !hasToolSemantics(message) && !tavernIsWritingInjection(previous) && !tavernIsWritingInjection(message)) {
       if (textOnly(previous) && textOnly(message)) {
         if (hasIndexedSections(previous) || hasIndexedSections(message)) {
           const offset = previous.content.length
@@ -91,7 +94,7 @@ function squashTextRoles(messages) {
   return merged
 }
 
-function normalizeRuntimeRequestRoles(messages) {
+export function normalizeRuntimeRequestRoles(messages) {
   const merged = squashTextRoles(messages)
   for (let index = 1; index < merged.length; index += 1) {
     if (merged[index].role === 'system') merged[index].role = 'user'
