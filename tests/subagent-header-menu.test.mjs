@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import React from 'react'
 import { act } from 'react'
+import ReactDOM from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 
@@ -90,6 +91,7 @@ function createHarness(options = {}) {
 
   const sandbox = {
     React,
+    ReactDOM,
     window: dom.window,
     document: dom.window.document,
     console,
@@ -109,7 +111,7 @@ function createHarness(options = {}) {
 
   vm.runInNewContext(
     SESSION_COMPAT_SOURCE + '\n' + MENU_SOURCE + '\n'
-      + 'globalThis.__exports = { hasNativeSubagentHeaderEntry, shouldShowTavernSubagentHeaderMenu, readSubagentCatalogView, TavernSubagentHeaderMenu };',
+      + 'globalThis.__exports = { hasNativeSubagentHeaderEntry, shouldShowTavernSubagentHeaderMenu, readSubagentCatalogView, computeSubagentMenuPlacement, TavernSubagentHeaderMenu };',
     sandbox,
   )
 
@@ -284,7 +286,13 @@ test('0.3.0+: parent isolation, refreshProjections on open, status resolution, n
     await act(async () => { trigger.click() })
     assert.deepEqual(h.refreshed, ['parent-A'])
 
-    const items = [...h.container.querySelectorAll('[role="menuitem"]')]
+    const doc = h.dom.window.document
+    const menu = doc.body.querySelector('[role="menu"]')
+    assert.ok(menu, 'menu should be rendered in document.body')
+    assert.equal(menu.parentElement, doc.body, 'menu should be portaled directly under document.body')
+    assert.equal(h.container.querySelector('[role="menu"]'), null, 'menu must not stay inside header container')
+
+    const items = [...menu.querySelectorAll('[role="menuitem"]')]
     assert.deepEqual(
       items.map(node => node.getAttribute('data-subagent-id')),
       ['child-run', 'child-done', 'ext-1'],
@@ -308,23 +316,23 @@ test('0.3.0+: parent isolation, refreshProjections on open, status resolution, n
       via: 'uiWorkspace.openSession',
       target: { parentSessionId: 'parent-A', childSessionId: 'child-run', mode: 'continuable' },
     }])
-    assert.equal(h.container.querySelector('[role="menu"]'), null, 'menu should close after opening child')
+    assert.equal(doc.body.querySelector('[role="menu"]'), null, 'menu should close after opening child')
 
     // Re-open and test Escape dismissal
     await act(async () => { trigger.click() })
-    assert.ok(h.container.querySelector('[role="menu"]'))
+    assert.ok(doc.body.querySelector('[role="menu"]'))
     await act(async () => {
-      h.dom.window.document.dispatchEvent(new h.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      doc.dispatchEvent(new h.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
-    assert.equal(h.container.querySelector('[role="menu"]'), null)
+    assert.equal(doc.body.querySelector('[role="menu"]'), null)
 
     // Re-open and test outside pointerdown dismissal
     await act(async () => { trigger.click() })
-    assert.ok(h.container.querySelector('[role="menu"]'))
+    assert.ok(doc.body.querySelector('[role="menu"]'))
     await act(async () => {
-      h.dom.window.document.getElementById('outside').dispatchEvent(new h.dom.window.Event('pointerdown', { bubbles: true }))
+      doc.getElementById('outside').dispatchEvent(new h.dom.window.Event('pointerdown', { bubbles: true }))
     })
-    assert.equal(h.container.querySelector('[role="menu"]'), null)
+    assert.equal(doc.body.querySelector('[role="menu"]'), null)
   } finally {
     await h.cleanup()
   }
@@ -355,7 +363,7 @@ test('fallback to byId[id].running when uiSession.sessionStatus is absent', asyn
     await h.render('parent-A')
     const trigger = h.container.querySelector('[data-tavern-subagent-trigger]')
     await act(async () => { trigger.click() })
-    const item = h.container.querySelector('[data-subagent-id="child-bg"]')
+    const item = h.dom.window.document.body.querySelector('[data-subagent-id="child-bg"]')
     assert.equal(item.getAttribute('data-subagent-status'), 'running')
     await act(async () => { item.click() })
     assert.deepEqual(h.opened, [{
@@ -371,4 +379,86 @@ test('play-controls registers dsh-tavern-subagent-menu while preserving 0.2.2 su
   const playControls = readFileSync(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
   assert.match(playControls, /id:\s*"subagent-catalog",\s*order:\s*10,\s*priority:\s*-1/)
   assert.match(playControls, /id:\s*"dsh-tavern-subagent-menu",\s*order:\s*10/)
+})
+
+test('portal fixed positioning, viewport clamping, resize/scroll updates, inside click preservation, and unmount cleanup', async () => {
+  const h = createHarness({
+    debugViewEnabled: true,
+    mode: 'story',
+    listSnapshot: {
+      byId: { 'child-1': { id: 'child-1', running: true, title: '后台代理' } },
+      projectionsBySession: {
+        'parent-A': {
+          state: 'ready',
+          values: {
+            subagentCatalog: [{ id: 'child-1', mode: 'continuable', label: '后台代理' }],
+          },
+        },
+      },
+    },
+  })
+
+  try {
+    const win = h.dom.window
+    const doc = win.document
+    Object.defineProperty(win, 'innerWidth', { configurable: true, value: 1200 })
+    Object.defineProperty(win, 'innerHeight', { configurable: true, value: 800 })
+    Object.defineProperty(doc.documentElement, 'clientWidth', { configurable: true, value: 1200 })
+
+    // Pure placement math checks (left-aligned, right-edge clamped, narrow viewport)
+    const { computeSubagentMenuPlacement } = h.exports
+    assert.deepEqual(
+      { ...computeSubagentMenuPlacement({ top: 8, bottom: 36, left: 48, right: 140 }, { width: 296, height: 180 }, { width: 1200, height: 800 }) },
+      { top: 42, left: 48, maxHeight: 360, side: 'down' },
+    )
+    assert.deepEqual(
+      { ...computeSubagentMenuPlacement({ top: 8, bottom: 36, left: 1080, right: 1180 }, { width: 296, height: 180 }, { width: 1200, height: 800 }) },
+      { top: 42, left: 884, maxHeight: 360, side: 'down' },
+    )
+    assert.deepEqual(
+      { ...computeSubagentMenuPlacement({ top: 8, bottom: 36, left: 200, right: 260 }, { width: 296, height: 180 }, { width: 320, height: 640 }) },
+      { top: 42, left: 12, maxHeight: 360, side: 'down' },
+    )
+
+    await h.render('parent-A')
+    const trigger = h.container.querySelector('[data-tavern-subagent-trigger]')
+    let triggerRect = { top: 8, bottom: 36, left: 64, right: 156, width: 92, height: 28 }
+    trigger.getBoundingClientRect = () => triggerRect
+
+    await act(async () => { trigger.click() })
+    const menu = doc.body.querySelector('[data-tavern-subagent-menu-panel]')
+    assert.ok(menu, 'portaled menu panel should exist in document.body')
+    assert.equal(menu.parentElement, doc.body)
+    assert.equal(menu.style.position, 'fixed')
+    assert.equal(menu.style.top, '42px')
+    assert.equal(menu.style.left, '64px')
+
+    // pointerdown inside the portaled menu must NOT close the menu
+    await act(async () => {
+      menu.querySelector('.dsh-tavern-subagent-refresh').dispatchEvent(new win.Event('pointerdown', { bubbles: true }))
+    })
+    assert.ok(doc.body.querySelector('[data-tavern-subagent-menu-panel]'), 'pointerdown inside portaled menu must keep menu open')
+
+    // resize / scroll updates fixed coordinates from trigger rect
+    triggerRect = { top: 12, bottom: 44, left: 1040, right: 1160, width: 120, height: 32 }
+    await act(async () => {
+      win.dispatchEvent(new win.Event('resize'))
+    })
+    assert.equal(menu.style.top, '50px')
+    assert.equal(menu.style.left, '864px')
+
+    triggerRect = { top: 20, bottom: 52, left: 120, right: 220, width: 100, height: 32 }
+    await act(async () => {
+      win.dispatchEvent(new win.Event('scroll'))
+    })
+    assert.equal(menu.style.top, '58px')
+    assert.equal(menu.style.left, '120px')
+
+    // Unmount cleans up the portaled menu from document.body
+    await h.cleanup()
+    assert.equal(doc.body.querySelector('[data-tavern-subagent-menu-panel]'), null, 'unmount must remove portaled menu from document.body')
+  } finally {
+    // cleanup is idempotent if already called above; restore globals safely if test threw early
+    if (globalThis.window === h.dom.window) await h.cleanup()
+  }
 })

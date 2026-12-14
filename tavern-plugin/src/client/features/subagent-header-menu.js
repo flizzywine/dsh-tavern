@@ -165,6 +165,54 @@
 			return null;
 		}
 
+		function canPortalSubagentMenu() {
+			return typeof ReactDOM !== "undefined"
+				&& Boolean(ReactDOM)
+				&& typeof ReactDOM.createPortal === "function"
+				&& typeof document !== "undefined"
+				&& Boolean(document.body);
+		}
+
+		function computeSubagentMenuPlacement(triggerRect, menuRect, viewport) {
+			const margin = 12;
+			const gap = 6;
+			const vw = viewport && viewport.width > 0 ? viewport.width : 0;
+			const vh = viewport && viewport.height > 0 ? viewport.height : 0;
+			const measuredWidth = menuRect && menuRect.width > 0 ? menuRect.width : 296;
+			const menuWidth = vw > 0 ? Math.min(measuredWidth, Math.max(0, vw - margin * 2)) : measuredWidth;
+			const menuHeight = menuRect && menuRect.height > 0 ? menuRect.height : 0;
+
+			let left = triggerRect ? triggerRect.left : margin;
+			if (vw > 0) {
+				const maxLeft = Math.max(margin, vw - margin - menuWidth);
+				if (left + menuWidth > vw - margin && triggerRect) {
+					left = triggerRect.right - menuWidth;
+				}
+				left = Math.min(Math.max(left, margin), maxLeft);
+			}
+
+			const triggerTop = triggerRect ? triggerRect.top : 0;
+			const triggerBottom = triggerRect ? triggerRect.bottom : 0;
+			const below = vh > 0 ? Math.max(0, vh - margin - (triggerBottom + gap)) : 360;
+			const above = vh > 0 ? Math.max(0, triggerTop - gap - margin) : 0;
+			const openUp = vh > 0 && menuHeight > below && above > below;
+			const availableHeight = openUp ? above : below;
+			const maxHeight = vh > 0
+				? Math.max(0, Math.min(360, Math.floor(Math.min(vh * 0.6, availableHeight))))
+				: 360;
+			const renderedHeight = menuHeight > 0 ? Math.min(menuHeight, maxHeight || menuHeight) : 0;
+			const top = openUp
+				? Math.max(margin, Math.round(triggerTop - gap - renderedHeight))
+				: Math.round(triggerBottom + gap);
+
+			return {
+				top: top,
+				left: Math.round(left),
+				maxHeight: maxHeight,
+				side: openUp ? "up" : "down",
+			};
+		}
+
 		function TavernSubagentHeaderMenu(props) {
 			const h = React.createElement;
 			const sessionId = String(props.sessionId || "");
@@ -225,10 +273,39 @@
 			});
 
 			const [open, setOpen] = React.useState(false);
-			const [offsetX, setOffsetX] = React.useState(0);
+			const [placement, setPlacement] = React.useState(null);
+			const [stageScheme, setStageScheme] = React.useState(null);
 			const rootRef = React.useRef(null);
 			const triggerRef = React.useRef(null);
 			const menuRef = React.useRef(null);
+			const useLayout = typeof window !== "undefined" && typeof React.useLayoutEffect === "function"
+				? React.useLayoutEffect
+				: React.useEffect;
+
+			const updatePlacement = React.useCallback(function () {
+				const triggerNode = triggerRef.current;
+				if (!triggerNode || typeof triggerNode.getBoundingClientRect !== "function" || typeof window === "undefined") return;
+				const triggerRect = triggerNode.getBoundingClientRect();
+				const menuNode = menuRef.current;
+				const menuRect = menuNode && typeof menuNode.getBoundingClientRect === "function"
+					? menuNode.getBoundingClientRect()
+					: null;
+				const vw = (typeof document !== "undefined" && document.documentElement && document.documentElement.clientWidth)
+					|| window.innerWidth
+					|| 0;
+				const vh = window.innerHeight || 0;
+				const next = computeSubagentMenuPlacement(triggerRect, menuRect, { width: vw, height: vh });
+				setPlacement(function (prev) {
+					if (prev
+						&& prev.top === next.top
+						&& prev.left === next.left
+						&& prev.maxHeight === next.maxHeight
+						&& prev.side === next.side) {
+						return prev;
+					}
+					return next;
+				});
+			}, []);
 
 			React.useEffect(function () {
 				if (!visible && open) setOpen(false);
@@ -240,12 +317,20 @@
 
 			React.useEffect(function () {
 				if (!open) {
-					setOffsetX(0);
+					setPlacement(null);
+					setStageScheme(null);
 					return undefined;
 				}
+				const schemeHost = triggerRef.current && typeof triggerRef.current.closest === "function"
+					? triggerRef.current.closest("[data-dsh-card-stage-scheme]")
+					: null;
+				setStageScheme(schemeHost ? schemeHost.getAttribute("data-dsh-card-stage-scheme") : null);
 				function onPointerDown(event) {
 					const target = event && event.target;
-					if (rootRef.current && target && rootRef.current.contains(target)) return;
+					if (target && typeof target.nodeType === "number") {
+						if (rootRef.current && rootRef.current.contains(target)) return;
+						if (menuRef.current && menuRef.current.contains(target)) return;
+					}
 					setOpen(false);
 				}
 				function onKeyDown(event) {
@@ -266,23 +351,28 @@
 			}, [open]);
 
 			React.useEffect(function () {
-				if (!open || !menuRef.current || typeof window === "undefined") return undefined;
-				function clamp() {
-					const node = menuRef.current;
-					if (!node || typeof node.getBoundingClientRect !== "function") return;
-					const rect = node.getBoundingClientRect();
-					const vw = window.innerWidth || 0;
-					if (!vw || !rect.width) return;
-					const margin = 12;
-					let shift = 0;
-					if (rect.right > vw - margin) shift -= rect.right - (vw - margin);
-					if (rect.left + shift < margin) shift += margin - (rect.left + shift);
-					setOffsetX(Math.round(shift));
+				if (!open || typeof window === "undefined") return undefined;
+				function onScroll(event) {
+					const target = event && event.target;
+					if (target && typeof target.nodeType === "number" && menuRef.current && menuRef.current.contains(target)) return;
+					updatePlacement();
 				}
-				clamp();
-				window.addEventListener("resize", clamp);
-				return function () { window.removeEventListener("resize", clamp); };
-			}, [open]);
+				window.addEventListener("resize", updatePlacement);
+				window.addEventListener("scroll", onScroll, true);
+				const vv = window.visualViewport;
+				if (vv && typeof vv.addEventListener === "function") {
+					vv.addEventListener("resize", updatePlacement);
+					vv.addEventListener("scroll", updatePlacement);
+				}
+				return function () {
+					window.removeEventListener("resize", updatePlacement);
+					window.removeEventListener("scroll", onScroll, true);
+					if (vv && typeof vv.removeEventListener === "function") {
+						vv.removeEventListener("resize", updatePlacement);
+						vv.removeEventListener("scroll", updatePlacement);
+					}
+				};
+			}, [open, updatePlacement]);
 
 			const refreshCatalog = React.useCallback(function () {
 				if (!sessionId || !sessions || typeof sessions.refreshProjections !== "function") return;
@@ -301,17 +391,98 @@
 				});
 			}, [ctx, sessions]);
 
-			if (!visible) return null;
-
 			const view = readSubagentCatalogView({
 				parentSessionId: sessionId,
 				listSnapshot: listSnapshot,
 				statusMap: statusMap,
 			});
+
+			useLayout(function () {
+				if (!visible || !open) return;
+				updatePlacement();
+			}, [visible, open, view.totalCount, view.state, updatePlacement]);
+
+			if (!visible) return null;
+
 			const title = subagentMenuText("subagentMenu.title", "子代理");
 			const triggerLabel = view.totalCount > 0
 				? subagentMenuText("subagentMenu.triggerAriaCount", "子代理（{count}）", { count: view.totalCount })
 				: title;
+
+			const menuStyle = placement
+				? {
+					position: "fixed",
+					top: placement.top + "px",
+					left: placement.left + "px",
+					right: "auto",
+					bottom: "auto",
+					maxHeight: placement.maxHeight > 0 ? placement.maxHeight + "px" : undefined,
+				}
+				: {
+					position: "fixed",
+					top: "0px",
+					left: "0px",
+					right: "auto",
+					bottom: "auto",
+					visibility: "hidden",
+				};
+
+			const menuNode = open ? h("div", {
+				ref: menuRef,
+				className: "dsh-tavern-more-menu dsh-tavern-subagent-menu",
+				role: "menu",
+				"aria-label": title,
+				"data-tavern-subagent-menu-panel": "true",
+				"data-placement": placement ? placement.side : "down",
+				"data-dsh-card-stage-scheme": stageScheme || undefined,
+				style: menuStyle,
+			},
+				h("div", { className: "dsh-tavern-subagent-menu-head" },
+					h("span", { className: "dsh-tavern-subagent-menu-title" },
+						title,
+						view.totalCount > 0 ? h("span", { className: "dsh-tavern-subagent-menu-badge" }, String(view.totalCount)) : null),
+					h("button", {
+						type: "button",
+						className: "dsh-tavern-subagent-refresh",
+						"aria-label": subagentMenuText("subagentMenu.refresh", "刷新"),
+						title: subagentMenuText("subagentMenu.refresh", "刷新"),
+						onClick: refreshCatalog,
+					}, subagentMenuText("subagentMenu.refresh", "刷新"))),
+				view.state === "loading" && view.totalCount === 0
+					? h("div", { className: "dsh-tavern-subagent-empty" }, subagentMenuText("subagentMenu.loading", "正在加载子代理…"))
+					: view.state === "error" && view.totalCount === 0
+						? h("div", { className: "dsh-tavern-subagent-error", role: "alert" },
+							h("span", null, (view.error && view.error.message) || subagentMenuText("subagentMenu.loadError", "子代理列表加载失败")),
+							h("button", { type: "button", className: "dsh-tavern-subagent-retry", onClick: refreshCatalog }, subagentMenuText("subagentMenu.retry", "重试")))
+						: view.totalCount === 0
+							? h("div", { className: "dsh-tavern-subagent-empty" }, subagentMenuText("subagentMenu.empty", "本局暂无子代理"))
+							: h("div", { className: "dsh-tavern-subagent-list" },
+								view.entries.map(function (entry) {
+									const statusText = subagentStatusLabel(entry.status);
+									const disabledReason = entry.external ? subagentMenuText("subagentMenu.externalDisabled", "外部任务不支持在会话内打开") : undefined;
+									return h("button", {
+										key: entry.id,
+										type: "button",
+										role: "menuitem",
+										className: "dsh-tavern-subagent-item" + (entry.external ? " is-external" : ""),
+										disabled: entry.external,
+										"aria-disabled": entry.external || undefined,
+										"data-subagent-id": entry.id,
+										"data-subagent-mode": entry.mode || "",
+										"data-subagent-status": entry.status,
+										title: disabledReason || (entry.primaryLabel + " · " + statusText),
+										onClick: function () { openChild(entry); },
+									},
+										h("span", { className: "dsh-tavern-subagent-dot is-" + entry.status, "aria-hidden": "true" }),
+										h("span", { className: "dsh-tavern-subagent-copy" },
+											h("span", { className: "dsh-tavern-subagent-label" }, entry.primaryLabel),
+											entry.secondaryLabel ? h("span", { className: "dsh-tavern-subagent-sub" }, entry.secondaryLabel) : null),
+										h("span", { className: "dsh-tavern-subagent-status is-" + entry.status }, statusText));
+								}))) : null;
+
+			const renderedMenu = menuNode && canPortalSubagentMenu()
+				? ReactDOM.createPortal(menuNode, document.body)
+				: menuNode;
 
 			return h("div", {
 				ref: rootRef,
@@ -338,53 +509,5 @@
 					h("span", { className: "dsh-tavern-subagent-trigger-label" }, title),
 					view.runningCount > 0 ? h("span", { className: "dsh-tavern-subagent-running-dot", "aria-hidden": "true" }) : null,
 					view.totalCount > 0 ? h("span", { className: "dsh-tavern-subagent-count" }, String(view.totalCount)) : null),
-				open ? h("div", {
-					ref: menuRef,
-					className: "dsh-tavern-more-menu dsh-tavern-subagent-menu",
-					role: "menu",
-					"aria-label": title,
-					style: offsetX ? { transform: "translateX(" + offsetX + "px)" } : undefined,
-				},
-					h("div", { className: "dsh-tavern-subagent-menu-head" },
-						h("span", { className: "dsh-tavern-subagent-menu-title" },
-							title,
-							view.totalCount > 0 ? h("span", { className: "dsh-tavern-subagent-menu-badge" }, String(view.totalCount)) : null),
-						h("button", {
-							type: "button",
-							className: "dsh-tavern-subagent-refresh",
-							"aria-label": subagentMenuText("subagentMenu.refresh", "刷新"),
-							title: subagentMenuText("subagentMenu.refresh", "刷新"),
-							onClick: refreshCatalog,
-						}, subagentMenuText("subagentMenu.refresh", "刷新"))),
-					view.state === "loading" && view.totalCount === 0
-						? h("div", { className: "dsh-tavern-subagent-empty" }, subagentMenuText("subagentMenu.loading", "正在加载子代理…"))
-						: view.state === "error" && view.totalCount === 0
-							? h("div", { className: "dsh-tavern-subagent-error", role: "alert" },
-								h("span", null, (view.error && view.error.message) || subagentMenuText("subagentMenu.loadError", "子代理列表加载失败")),
-								h("button", { type: "button", className: "dsh-tavern-subagent-retry", onClick: refreshCatalog }, subagentMenuText("subagentMenu.retry", "重试")))
-							: view.totalCount === 0
-								? h("div", { className: "dsh-tavern-subagent-empty" }, subagentMenuText("subagentMenu.empty", "本局暂无子代理"))
-								: h("div", { className: "dsh-tavern-subagent-list" },
-									view.entries.map(function (entry) {
-										const statusText = subagentStatusLabel(entry.status);
-										const disabledReason = entry.external ? subagentMenuText("subagentMenu.externalDisabled", "外部任务不支持在会话内打开") : undefined;
-										return h("button", {
-											key: entry.id,
-											type: "button",
-											role: "menuitem",
-											className: "dsh-tavern-subagent-item" + (entry.external ? " is-external" : ""),
-											disabled: entry.external,
-											"aria-disabled": entry.external || undefined,
-											"data-subagent-id": entry.id,
-											"data-subagent-mode": entry.mode || "",
-											"data-subagent-status": entry.status,
-											title: disabledReason || (entry.primaryLabel + " · " + statusText),
-											onClick: function () { openChild(entry); },
-										},
-											h("span", { className: "dsh-tavern-subagent-dot is-" + entry.status, "aria-hidden": "true" }),
-											h("span", { className: "dsh-tavern-subagent-copy" },
-												h("span", { className: "dsh-tavern-subagent-label" }, entry.primaryLabel),
-												entry.secondaryLabel ? h("span", { className: "dsh-tavern-subagent-sub" }, entry.secondaryLabel) : null),
-											h("span", { className: "dsh-tavern-subagent-status is-" + entry.status }, statusText));
-									}))) : null);
+				renderedMenu);
 		}

@@ -4130,15 +4130,17 @@ button.dsh-tavern-subagent-trigger:focus-visible { outline: 2px solid var(--dsh-
   font-size: 11px; font-variant-numeric: tabular-nums;
 }
 .dsh-tavern-subagent-menu {
-  position: absolute; top: calc(100% + 6px); left: 0; right: auto; bottom: auto; z-index: 65;
+  position: fixed; top: 0; left: 0; right: auto; bottom: auto; z-index: var(--fk-z-host-pop, 2200);
   box-sizing: border-box; width: 296px; min-width: 220px; max-width: calc(100vw - 24px);
   max-height: min(60vh, 360px); overflow-y: auto; overscroll-behavior: contain;
   display: flex; flex-direction: column; gap: 4px; padding: 6px;
   border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px;
   background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill));
   color: var(--dsw-alias-label-primary);
+  font-family: var(--dsh-tavern-font-sans);
   box-shadow: 0 10px 28px rgba(0,0,0,.22); transform-origin: top left;
 }
+.dsh-tavern-subagent-menu[data-placement="up"] { transform-origin: bottom left; }
 .dsh-tavern-subagent-menu-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 2px 6px 4px; border-bottom: 1px solid var(--dsw-alias-border-l2);
@@ -5692,7 +5694,7 @@ body :is(
   html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed),
   html.dsh-tavern-short-viewport .dsh-tavern-candidate-question .dsh-tavern-question-head
 ) { background: var(--dsh-tavern-solid); }
-body[data-ds-dark-theme] :is(.dsh-ctx-popover, .dsh-ctx-modal, .dsh-ctx-sheet, .dsh-ctx-sheet-sticky, .dsh-polish-tip) { color-scheme: dark; }
+body[data-ds-dark-theme] :is(.dsh-ctx-popover, .dsh-ctx-modal, .dsh-ctx-sheet, .dsh-ctx-sheet-sticky, .dsh-polish-tip, .dsh-tavern-subagent-menu) { color-scheme: dark; }
 /* 宿主的设置窗口画的是上浮层 token（--dsw-alias-bg-layer-2），玻璃皮肤把它做成半透明且没有模糊，窗口后面的正文会透出来：
    同样叠在 Canvas 上，保留宿主的色调。 */
 body [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) { background: linear-gradient(var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base, transparent)) 0 0) Canvas; }
