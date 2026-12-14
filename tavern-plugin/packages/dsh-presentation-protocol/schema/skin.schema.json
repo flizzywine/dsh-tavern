@@ -2214,6 +2214,13 @@
         "above-box"
        ],
        "description": "Instead of center: where the stack stands on wide stages - stage = centred on the game area's height, the box stepping aside while it shows (as with center); above-box = centred in the room above the box image's top, the box staying in view."
+      },
+      "field": {
+       "enum": [
+        "line",
+        "grow"
+       ],
+       "description": "A game's free-input row (scene.input, the last row of its choice menu) past one line; a story's suggestion being edited is not affected: line (default) keeps the bar one line high, the text scrolling with its latest line in view; grow = the bar grows to five lines and then scrolls, for a bar whose end slices stretch cleanly."
       }
      },
      "oneOf": [
@@ -12030,7 +12037,7 @@
    }
   },
   "skinSfxCue": {
-   "description": "A cue file, or {file, gain, every (type: one in every n glyphs), pitch (random rate spread)}.",
+   "description": "A cue file, or {file, gain, every (type: one in every n glyphs), pitch (random rate spread), loudness (the file's measured loudness)}.",
    "anyOf": [
     {
      "$ref": "#/$defs/file"
@@ -12059,6 +12066,26 @@
        "type": "number",
        "minimum": 0,
        "maximum": 0.2
+      },
+      "loudness": {
+       "description": "The file's measured EBU R128 loudness: lufs (integrated) and peak (true peak, dBTP). The mixer brings the cue to the interface bus's level from it; without it the file is taken as hot (-10 LUFS).",
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "lufs"
+       ],
+       "properties": {
+        "lufs": {
+         "type": "number",
+         "minimum": -60,
+         "maximum": 0
+        },
+        "peak": {
+         "type": "number",
+         "minimum": -60,
+         "maximum": 3
+        }
+       }
       }
      }
     }

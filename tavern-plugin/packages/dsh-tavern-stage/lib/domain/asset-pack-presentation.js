@@ -571,7 +571,10 @@ export function createAssetPackPresentation({raw, getEngine, getService, getAllo
         await walk(params); return {ref:result.ref, params, ...(result.value.event === true ? {event:true} : {})}
       }
       {
-        const backgroundMedia = {identity:background ? mediaIdentity(background.ref,variant.media) : null,url:background ? await resource(background.ref,background.revision,variant.media,descriptors) : null}
+        // the shown picture's relight maps (stage-relight.md), urls of the same entry
+        const maps = background && variant.media ? assetContent(background.value,variant.variant ?? undefined).relight : null
+        const relight = maps ? Object.fromEntries(await Promise.all(Object.entries(maps).map(async ([key,hash]) => [key,await resource(background.ref,background.revision,hash,descriptors)]))) : null
+        const backgroundMedia = {identity:background ? mediaIdentity(background.ref,variant.media) : null,url:background ? await resource(background.ref,background.revision,variant.media,descriptors) : null,...(relight ? {relight} : {})}
         const result = {skin,skinDefault:override ? null : clone(defaultSkin),...(background && assetContent(background.value,variant.variant ?? undefined).stageTheme ? {stageTheme:clone(assetContent(background.value,variant.variant ?? undefined).stageTheme)} : {}),backgroundMedia,background:background?.ref || scene?.background || null, backgroundName:background?.value.name || '', backgroundUrl:background ? await resource(background.ref,background.revision,variant.media,descriptors) : null,
           timeOfDay:scene?.timeOfDay ?? null, timeMatched:variant.timeMatched, time, mood:await look(validMood),
           compensateBackground:variant.compensateBackground===true && getEngine?.()?.dimensions?.['lighting.time']!==false, figureLighting:getEngine?.()?.dimensions?.['figure.light']!==false, timeTransitionMs:snap ? 0 : timeTransitionMs, diagnostics,interopNotices:clone(state.interopNotices || [])}

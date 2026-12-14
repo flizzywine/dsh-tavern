@@ -110,3 +110,7 @@ ctx.tavernUi.registerPanel({
   - 行条用 `border-image: var(--gal-ui-row) var(--gal-ui-row-slice) fill / …`，边框宽度按面板的尺寸换算；
   - 字和触控尺寸照 `fork-ui-standard` 的规则，不拿图片画字。
 - **测试**：`tests/stage-skin-card-panel-tokens.test.mjs`。
+
+## 5. 借舞台的玩法场景：背景的光 `light`
+
+`registerGameModeView` 的借用场景（`stage.scene(props)` 返回的 `StageScene`）可带 `light`，`lines[].light` 从那一句起换、后面沿用：亮度 `ambient`、色温 `warmth`、主光 `sun`、窗灯 `glow`、一盏点光 `point`（可心跳脉动）、暗角 `vignette`，换光按 `ms` 平滑过渡。例：`light: {warmth: 0.4, sun: {x: -0.6, y: 0.5, strength: 0.8}, point: {x: 0.9, y: 0.45, color: '#ff2a1a', strength: 3, radius: 0.4, pulse: 1}, ms: 2000}`。背景条目带深度 / 法线 / 发光贴图（`relight`）时按它们立体地打光，没有时照在平面上；「减少动态」下是原图。不写就和以前一样。字段与做贴图见 `stage-relight.md`。

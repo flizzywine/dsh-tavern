@@ -158,7 +158,10 @@ const skinGlyphPose = skinObject({dx:skinNumber(-1,1),dy:skinNumber(-1,1),rot:sk
 // No 'page' and no 'name': a page turn and a speaker change never make a sound , so no skin can
 // declare one.
 const STAGE_SKIN_SFX_CUES = ['open','close','move','confirm','cancel','toggle','choice','type','auto','skip'];
-const skinSfxCue = value => skinFile(value) || skinObject({file:skinFile,gain:skinNumber(0,2),every:skinNumber(1,8,true),pitch:skinNumber(0,.2)},['file'])(value);
+// loudness: the file's measured EBU R128 integrated loudness (lufs) and true peak (dBTP); the mixer brings it to the interface bus's
+// level as it does a card's measured sound (without it the file is taken as hot, -10 LUFS), gain then trims it.
+const skinSfxLoudness = skinObject({lufs:skinNumber(-60,0),peak:skinNumber(-60,3)},['lufs']);
+const skinSfxCue = value => skinFile(value) || skinObject({file:skinFile,gain:skinNumber(0,2),every:skinNumber(1,8,true),pitch:skinNumber(0,.2),loudness:skinSfxLoudness},['file'])(value);
 const skinSfx = skinObject(Object.fromEntries(STAGE_SKIN_SFX_CUES.map(cue => [cue,skinSfxCue])));
 const skinDuckDb = skinNumber(-24,0);
 const skinDuck = value => skinObject({voice:skinObject({sfx:skinDuckDb,ambience:skinDuckDb,music:skinDuckDb}),sfx:skinObject({ambience:skinDuckDb,music:skinDuckDb})})(value) && Object.keys(value).length > 0;
@@ -751,9 +754,11 @@ const skinArtShape = skinObject({
     // game area's height, the box stepping aside while it shows (as center does); above-box = centred in the room above the box
     // image's top, the box (the line just read) staying in view. tool.button (instead of image / send): the 自由输入 row's control
     // drawn as a buttonArt body (normal, hover, disabled) with the action's own icon (重新生成 / 发送) in its glyph box, in ink
-    // (one colour, or [at rest, under the pointer / focus] for a body that lights up).
+    // (one colour, or [at rest, under the pointer / focus] for a body that lights up). field: the 自由输入 row past one line -
+    // line (unset) keeps the bar one line high, the text scrolling with its latest line in view; grow = the bar grows to five
+    // lines and then scrolls, for a bar whose end slices stretch cleanly (plain rims, no medallion or flourish drawn there).
     choices:value => skinObject({images:skinObject({plain:skinImage,off:skinImage,alt:skinImage},['plain']),slice:skinSlice,text:skinArray(skinNumber(0,4096),3,3),band:skinArray(skinNumber(0,4096),2,2),
-        font:skinNumber(8,256),pitch:skinNumber(8,512),gap:skinNumber(-512,512),center:skinNumber(0,4096),anchor:skinEnum(['stage','above-box']),x:skinNumber(0,8192),align:skinEnum(['left','center','right']),tilt:skinArray(skinNumber(-15,15),2,2),stagger:skinArray(skinNumber(-512,512),2,2),tint:skinImage,
+        font:skinNumber(8,256),pitch:skinNumber(8,512),gap:skinNumber(-512,512),center:skinNumber(0,4096),anchor:skinEnum(['stage','above-box']),field:skinEnum(['line','grow']),x:skinNumber(0,8192),align:skinEnum(['left','center','right']),tilt:skinArray(skinNumber(-15,15),2,2),stagger:skinArray(skinNumber(-512,512),2,2),tint:skinImage,
         tool:tool => skinObject({image:skinImage,x:skinNumber(0,4096),h:skinNumber(8,1024),tint:skinImage,send:skinImage,button:skinButtonArt,ink:ink => skinColor(ink) || skinArray(skinColor,2,2)(ink)},['x','h'])(tool)
             && (tool.button ? !tool.image && !tool.send && !tool.tint : Boolean(tool.image && tool.send) && !tool.ink),
         // number: each suggestion row numbered 01, 02, ... centred at x on the bar (its cell drawn in the bar images).

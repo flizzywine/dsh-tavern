@@ -357,14 +357,14 @@ function stageSkinControlIcons(document, files, entry = '') {
 // declared image is not in the bundle (the layout's drawn look stays). Sizes are art px of the design screen.
 // the skin's own faces from its prepared bundle, [{id, blob, weight,
 // fallback}] for tavernFonts.provide; a face whose file is not in the bundle is left out (its role falls back).
-// the skin's sound palette as playable cues - cue -> {url, gain, every, pitch} for the
+// the skin's sound palette as playable cues - cue -> {url, gain, every, pitch, loudness?} for the
 // bundle files that resolved (forkUiSfx.useSkin plays them in place of the engine's own; a missing file keeps the engine cue).
 function stageSkinSfx(document, files, entry = '') {
     if (!document?.sfx || !files) return null;
     const dir=entry.includes('/') ? entry.replace(/[^/]*$/,'') : '', cues={};
     for (const [cue,spec] of Object.entries(document.sfx)) {
         const item=typeof spec === 'string' ? {file:spec} : spec, url=files[dir + item.file]?.url;
-        if (url) cues[cue]={url,gain:item.gain ?? 1,every:item.every || 1,pitch:item.pitch || 0};
+        if (url) cues[cue]={url,gain:item.gain ?? 1,every:item.every || 1,pitch:item.pitch || 0,...(item.loudness ? {loudness:{v:1,lufs:item.loudness.lufs,...(item.loudness.peak === undefined ? {} : {peak:item.loudness.peak})}} : {})};
     }
     return Object.keys(cues).length ? cues : null;
 }
@@ -481,6 +481,9 @@ function stageSkinArt(document, files, entry = '') {
             Object.assign(tokens,{'--art-np-x':String(plate.x),'--art-np-y':String(plate.y),'--art-np-w':String(plate.w || 0),'--art-np-h':String(plate.h),'--art-np-font':String(plate.font),'--art-np-stroke':String(plate.stroke || 0)});
             // A plate from the skin's own image (a ribbon, a rule): its natural size, the name `text` px in.
             if (plate.image) {const [pw,ph]=size(plate.image,plate.scale); marks['data-fk-skin-art-name']='image'; Object.assign(tokens,{'--art-np-img':url(plate.image),'--art-np-w':String(pw),'--art-np-h':String(ph),'--art-np-text':String(plate.text || 0),'--art-np-weight':String(plate.weight || 500)});}
+            // slot [x, y, d]: an empty socket drawn in the plate image (a diamond, a medallion), its centre and size in design px from the plate's top left (like pad) - a
+            // game line's badge (a seat number) is set in it (theme.css «name badge»)
+            if (plate.image && plate.slot) {marks['data-fk-skin-art-np-slot']=''; Object.assign(tokens,{'--art-np-slot-x':String(plate.slot[0]),'--art-np-slot-y':String(plate.slot[1]),'--art-np-slot-d':String(plate.slot[2])});}
             if (plate.emblem) {marks['data-fk-skin-art-emblem']=''; Object.assign(tokens,{'--art-em-x':String(plate.emblem[0]),'--art-em-y':String(plate.emblem[1]),'--art-em-d':String(plate.emblem[2])});}
             // the plate printed on the box images (the name only, in weight), and the name's x
             // per speaker side (align end: its right edge there).
@@ -591,6 +594,8 @@ function stageSkinArt(document, files, entry = '') {
         const boxTop=box ? art.screen - box.bottom - size(box.images.plain,box.scale)[1] : art.screen;
         tokens['--art-choice-center']=String(c.anchor === 'above-box' ? Math.round(Math.max(0,boxTop) / 2) : c.anchor === 'stage' ? art.screen / 2 : c.center);
         if (c.anchor === 'above-box') marks['data-fk-skin-choices-anchor']='above-box';
+        // field grow: the free-input bar grows with its lines (its end slices stretch cleanly); unset it keeps one line (theme.css).
+        if (c.field === 'grow') marks['data-fk-skin-choices-field']='grow';
         // Optional design-space placement and alternating row poses; omitted fields preserve the centred stack.
         if (c.band) Object.assign(tokens,{'--art-choice-top':String(c.band[0]),'--art-choice-bottom':String(c.band[1])});
         if (c.x != null) tokens['--art-choice-x']=String(c.x);

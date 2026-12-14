@@ -11,7 +11,8 @@
 // playSound(url): a sound effect of the card's own (an assetUrl), played as the stage's SE: its volume and mute.
 // searchFigures(query) → [{figure, name, alias, pack, face}]: the library figures a lease can lend whose name or alias contains
 // the query (RPC searchStageFigures); FigureInput suggests them as the player types a name.
-function createStageLeaseHud({React, ReactDOM, Boundary, PackImage, playSound, searchFigures}) {
+// Choices: the stage's choice menu (choices.cjs BorrowChoices), the player's own line (StageLeaseInput) draws in it.
+function createStageLeaseHud({React, ReactDOM, Boundary, PackImage, playSound, searchFigures, Choices}) {
 let facesContext;
 // Created on first use: non-UI consumers load the bundle without React's component runtime.
 function faces() { return facesContext ||= React.createContext(null); }
@@ -193,33 +194,41 @@ function Seats({seats, layout, size, frame, decorate, onPick, label}) {
                     : h('div', {className: 'fork-gal-seat-button', role: 'img', 'aria-label': name}, body));
         }));
 }
-// The player's own line in the text box (scene.input, lease-scene.cjs): a draft seeded with input.value, replaced when the
-// card gives another key or value (a seat picked writes 「投给 3 号」: the controller keys this by both); Ctrl+Enter or the
-// submit button sends it, the card's actions sit beside it. While the card answers (a promise) the controls wait.
+// The player's own line (scene.input, lease-scene.cjs) is the stage's choice menu (choices.cjs BorrowChoices, the look of
+// every story's 自由输入): the card's actions are its rows, the line its last row - the field already open - over the text
+// box, which keeps the line read last in view. A draft seeded with input.value, replaced when the card gives another key or
+// value (a seat picked writes 「投给 3 号」); Enter or the send control sends it. While the card answers (a promise) the
+// menu waits.
 function leaseInputKey(input) { return JSON.stringify([input.key ?? '', String(input.value ?? '')]); }
-function StageLeaseInput({input}) {
-    const h = React.createElement;
-    const [text, setText] = React.useState(() => String(input.value ?? ''));
-    const [pending, setPending] = React.useState(false);
-    const field = React.useRef(null);
-    React.useEffect(() => { const el = field.current; if (el) { el.focus({preventScroll:true}); el.setSelectionRange(el.value.length, el.value.length); } }, []);
-    const run = async fn => {
-        if (pending) return;
-        setPending(true);
-        try { await fn(); } finally { setPending(false); }
-    };
-    const send = () => { if (text.trim()) void run(() => input.onSubmit(text)); };
-    return h('div', {className: 'fork-gal-lease-input', onClick: event => event.stopPropagation(), 'aria-busy': pending || undefined},
-        h('textarea', {ref: field, className: 'fork-gal-lease-input-field', value: text, maxLength: 1200, disabled: pending,
-            placeholder: input.placeholder || '', 'aria-label': input.placeholder || input.submitLabel || (globalThis.__dshTavernT?.("errorCenter.e8850440") ?? "输入"),
-            onChange: event => setText(event.target.value),
-            onKeyDown: event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send(); } }}),
-        h('div', {className: 'fork-gal-lease-input-row'},
-            h('span', {className: 'fork-gal-lease-input-hint'}, (globalThis.__dshTavernT?.("stageLeaseHud.7889730a") ?? "Ctrl+Enter 发送")),
-            (input.actions || []).map(action => h('button', {key: action.id, type: 'button', className: 'fork-gal-lease-input-action', disabled: pending,
-                onClick: () => void run(() => action.onSelect())}, action.label)),
-            h('button', {type: 'button', className: 'fork-gal-lease-input-send', disabled: pending || !text.trim(), onClick: send}, input.submitLabel || (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送"))));
+// The typed draft, one per session: {key, text} for the input key it was typed into. It lives here, not in the menu, so the
+// menu may come and go (the reading panel, a jump back in 履历) and the words wait for it; a draft for another key is not
+// shown. It goes when sent (onSubmit not answering false).
+const drafts = new Map(), draftWatchers = new Set();
+function writeDraft(session, entry) {
+    if (entry) drafts.set(session, entry); else if (drafts.has(session)) drafts.delete(session); else return;
+    draftWatchers.forEach(fn => fn());
 }
-return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor, FigureInput, FigureFace, FigurePortrait};
+const watchDrafts = fn => { draftWatchers.add(fn); return () => draftWatchers.delete(fn); };
+function StageLeaseInput({input, session}) {
+    const h = React.createElement, key = leaseInputKey(input);
+    const draft = React.useSyncExternalStore(watchDrafts, () => drafts.get(session));
+    const text = draft?.key === key ? draft.text : String(input.value ?? '');
+    const [pending, setPending] = React.useState(false);
+    // one answer at a time: a synchronous lock, so two activations in one frame (Enter twice, a row and the send) submit once
+    const running = React.useRef(false);
+    const run = async fn => {
+        if (running.current) return;
+        running.current = true; setPending(true);
+        try { await fn(); } finally { running.current = false; setPending(false); }
+    };
+    const actions = input.actions || [];
+    // an action is handed the words written so far (a skill armed for the line may add to them)
+    return h(Choices, {lease: true, pending,
+        choices: actions.map(action => ({id: action.id, label: action.label, icon: action.icon, pressed: action.pressed})),
+        onPick: id => void run(() => actions.find(action => action.id === id).onSelect(text)),
+        field: {text, placeholder: input.placeholder, sendLabel: input.submitLabel, className: input.className,
+            onChange: value => writeDraft(session, {key, text: value}),
+            onSend: () => void run(async () => { if (await input.onSubmit(text) !== false && drafts.get(session)?.key === key) writeDraft(session, null); })}});
+}return {StageLeaseHud, Avatar, Seats, StageLeaseInput, leaseInputKey, leaseNameColor, FigureInput, FigureFace, FigurePortrait};
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createStageLeaseHud};
