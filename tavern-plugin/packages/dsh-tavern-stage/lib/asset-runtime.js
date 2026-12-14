@@ -9,7 +9,8 @@ import { assetVoiceBinding } from '../../../lib/domain/figure-voice.js'
 import { migrateServiceSourceModels } from './service-model-migration.js'
 import { migrateReadingVoices } from './reading-voice-migration.js'
 import { cgPlaybackAvailable } from './scene-cg.js'
-import { leaseLibraryRows, leaseNamedFigure } from './domain/stage-lease-projection.js'
+import { cardFigureRows } from './card-stage.js'
+import { leaseBoundVoiceLanguage, leaseCastVoiceLanguage, leasePickedFigure, leaseLibraryRows, leaseNamedFigure } from './domain/stage-lease-projection.js'
 export { assetVoiceBinding } from '../../../lib/domain/figure-voice.js'
 
 // A session's speech warms its cast again when the chat is used after this long without (the player is back).
@@ -153,7 +154,16 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
     }
     return leaseLibrary.rows
   }
-  return {snapshot, consumer, leaseLibraryRowsNow, async resolveLeaseFigures(names) {
+  async function leaseVoiceLanguage(cardPath, {speaker, figure}) {
+    if (figure === null) return null
+    if (figure) {
+      const row = leasePickedFigure(await leaseLibraryRowsNow(), figure)
+      return row ? leaseBoundVoiceLanguage(row.figure, row.pack) : null
+    }
+    const assets = await snapshot(cardPath)
+    return assets ? leaseCastVoiceLanguage(cardFigureRows(assets), assets.snapshots, speaker) : null
+  }
+  return {snapshot, consumer, leaseVoiceLanguage, leaseLibraryRowsNow, async resolveLeaseFigures(names) {
       const rows = await leaseLibraryRowsNow()
       return names.map(name => leaseNamedFigure(rows, name)?.ref ?? null)
     }, invalidate:clear, get revision() {return generation},

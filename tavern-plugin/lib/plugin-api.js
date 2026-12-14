@@ -18,9 +18,16 @@ import { TAVERN_PLUGIN_API_VERSION } from './domain/plugin-manifest.js'
 import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
 
+import { VOICE_TEXT_INSTRUCTIONS } from './domain/dialogue-bubbles.js'
+
 // The public `tavern` service for third-party DSH plugins (docs/plugin-api.md).
 // Only additive changes are allowed here; internals are reached through `deps`, never exposed.
 export { TAVERN_PLUGIN_API_VERSION }
+
+const JAPANESE_STAGE_VOICE_INSTRUCTIONS = [
+  VOICE_TEXT_INSTRUCTIONS,
+  '- For Japanese voiceText, identify the original character by their full name in the cast. First silently confirm how the full name is pronounced in the original work. For a given name or nickname, write only that form in kana, keeping any honorific. Do not guess the reading of an isolated kanji.',
+].join('\n')
 
 const TRACKER = Symbol.for('cordis.tracker')
 const SECTION_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
@@ -459,6 +466,16 @@ export function createTavernPluginApi(deps) {
     const game = await deps.resolveGame(gameIdOf(gameId))
     if (!game) throw fail('这一局不存在或不是游玩对话', 'TAVERN_PLUGIN_NOT_FOUND')
     return game
+  }
+
+  async function stageVoiceLanguage({ gameId, speaker, figure } = {}) {
+    const name = typeof speaker === 'string' ? speaker.trim() : ''
+    if (!name || name.length > 40) throw new TypeError('发言者必须是 1–40 字的名字')
+    if (figure != null && (typeof figure.packId !== 'string' || !figure.packId || figure.packId.length > 64 ||
+      typeof figure.figureId !== 'string' || !figure.figureId || figure.figureId.length > 128)) throw new TypeError('需要有效的人物引用')
+    const game = await requireGame(gameId)
+    const cardPath = await deps.cardPathOf?.(game.sessionId)
+    return cardPath ? (await deps.stageVoiceLanguage?.(cardPath, {speaker:name, figure})) ?? null : null
   }
 
   async function locateItem(itemId) {
@@ -1064,6 +1081,12 @@ export function createTavernPluginApi(deps) {
       }
       await requireGame(gameId)
       return (await deps.resolveStageFigures?.(names.map(name => name.trim()))) ?? names.map(() => null)
+    },
+
+    async getStageVoicePrompt(options) {
+      const language = await stageVoiceLanguage(options)
+      if (language === null) return null
+      return { language, instructions: language === 'ja' ? JAPANESE_STAGE_VOICE_INSTRUCTIONS : VOICE_TEXT_INSTRUCTIONS }
     },
 
     async getCard({ gameId } = {}) {

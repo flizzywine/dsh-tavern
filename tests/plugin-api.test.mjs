@@ -5,7 +5,12 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createPluginMedia, pluginMediaRange, pluginMediaSession, slicePluginMediaStream, pluginFileMediaType } from '../tavern-plugin/lib/domain/plugin-media.js'
 import { createTavernPluginApi, TAVERN_PLUGIN_API_VERSION } from '../tavern-plugin/lib/plugin-api.js'
-import { loaderOrigin } from '../tavern-plugin/lib/domain/user-plugins.js'
+import { loaderOrigin, runningUserPlugins } from '../tavern-plugin/lib/domain/user-plugins.js'
+import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-bridge.js'
+import { createOptionalStage } from '../tavern-plugin/lib/optional-stage.js'
+import { defaultAssetEngineSettings } from '../tavern-plugin/lib/domain/asset-engine-settings.js'
+import { createAssetRuntime } from '../tavern-plugin/packages/dsh-tavern-stage/lib/asset-runtime.js'
+import { projectStageLease } from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-lease-projection.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
@@ -15,6 +20,8 @@ import { projectPureWritingRequest } from '../tavern-plugin/lib/domain/pure-writ
 import { projectPriorWritingReferences, projectWithoutStyleReference } from '../tavern-plugin/lib/domain/style-reference-request.js'
 import { createPluginBodyGeneration } from '../tavern-plugin/lib/domain/plugin-body-generation.js'
 import * as stcontext from '../tavern-plugin/packages/dsh-tavern-STcontext/index.mjs'
+
+import { bubbleInstructionPreview, VOICE_TEXT_INSTRUCTIONS } from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
 
 function memoryStore() {
   const files = new Map()
@@ -2296,4 +2303,98 @@ test('薄开放接口（诊断与世界书写入）：会话解析、模型请�
   await assert.rejects(cardApi.updateWorldbook({ card: 'cards/b.json', name: '越权' }), { code: 'TAVERN_PLUGIN_SCOPE' })
   await assert.rejects(globalApi.updateWorldbook({ path: 'worldbooks/lore.json' }), TypeError)
   assert.equal(wbUpdates.length, 2)
+})
+
+test('玩法配音经宿主桥按手选副本查询，与舞台一致；缺声、缺人或缺包不借同名原件', async t => {
+  const speaker = 'Mira', name = 'voice-bridge-test'
+  const packs = ['en', 'ja'].map((language, i) => {
+    const id = `00000000-0000-4000-8000-00000000000${i}`
+    return {
+      manifest: {id, name:id, assets:[], figures:['m'], voiceLibrary:{voices:{v:{language}}}},
+      figures: {m:{id:'m', name:speaker, enabled:true, aliases:[], outfits:[], voice:{voice:'v'}}},
+    }
+  })
+  const [source, copy] = packs.map(pack => ({packId:pack.manifest.id, figureId:'m'}))
+  packs[1].figures.m.extensions = {dsh_tavern:{copiedFrom:source}}
+  const library = {apiVersion:2, listPacks:async () => packs, getPackSnapshot:async () => packs[0]}
+  const extension = {schemaVersion:1, stage:{enabled:true}, assetBindings:{boundPackIds:[source.packId]}}
+  const assetRuntime = createAssetRuntime({
+    ctx: {inject() {}, get:key => key === 'assetLibrary' ? library : undefined},
+    engineSettings: {read:() => ({values:defaultAssetEngineSettings()}), subscribe:() => () => {}},
+    readWorkspace: async () => ({raw:{extensions:{dsh_tavern:extension}}}),
+  })
+  const stageRuntime = await createOptionalStage({}, {load:async () => ({
+    createStageRuntime: () => ({assets:{assetRuntime}, requests() {}, dispose:() => assetRuntime.dispose()}),
+  })})
+  t.after(() => stageRuntime.dispose())
+  stageRuntime.requests({}, {})
+  runningUserPlugins.set(name, {runtimeName:name, origin:'card'})
+  t.after(() => runningUserPlugins.delete(name))
+  const { pluginApi } = createPluginApiBridge({
+    ctx:{get() {}}, dataRoot:process.cwd(), stageRuntime, backgroundTools:[], presetLibrary:{}, playWorldbooks:{},
+    cardPlugins:{scope:async () => new Map([[name, {cards:['own']}]])},
+    chatHeaderForSession:async id => ({cardPath:id}), pluginTurns:{resolveGame:async id => ({sessionId:id})},
+  })
+  const tavern = Object.assign(Object.create(pluginApi.service), {ctx:{fiber:{name}}})
+  const prompt = figure => tavern.getStageVoicePrompt({gameId:'own', speaker, figure})
+  const consumer = {allowedPackIds:[], presentation:{extension, figureRows:async () => [], character:async () => null, scene:async () => null}}
+  async function check(language, issue) {
+    const result = await prompt(copy)
+    const {lent, issues} = await projectStageLease({consumer, names:[speaker], figures:{[speaker]:copy}, libraryRows:assetRuntime.leaseLibraryRowsNow})
+    assert.deepEqual(lent.map(row => row.ref), issue === 'figure' ? [] : [copy])
+    assert.equal(issues?.[0]?.kind, issue)
+    assert.equal(lent[0]?.voice?.language ?? null, language)
+    if (language) assert.equal(result.language, language)
+    else assert.equal(result, null)
+    assert.equal((await prompt()).language, 'en')
+  }
+  await check('ja')
+  delete packs[1].manifest.voiceLibrary.voices.v
+  assetRuntime.invalidate()
+  await check(null, 'voice')
+  packs[1].manifest.figures = []
+  packs[1].figures = {}
+  assetRuntime.invalidate()
+  await check(null, 'figure')
+  packs.pop()
+  assetRuntime.invalidate()
+  await check(null, 'figure')
+})
+
+test('玩法配音共享普通气泡正文规则，仅日语追加按角色全名确认称呼读音的指令', { skip: !cordis }, async t => {
+  const own = '/cards/own', requests = []
+  const h = await harness(t, {
+    cardScope: async () => new Map([['voice-prompt', {cards:[own]}]]),
+    cardPathOf: async id => id === 'own' ? own : '/cards/other',
+    resolveGame: async id => ({sessionId:id}),
+    stageVoiceLanguage: async (path, {speaker, figure}) => {
+      requests.push({path, speaker, figure})
+      return figure === null ? null : speaker === 'Mira' ? 'ja' : 'en'
+    },
+  })
+  let tavern
+  await h.root.plugin({name:'voice-prompt', inject:['tavern'], apply(ctx) { tavern = ctx.tavern }})
+  const figure = {packId:'pack', figureId:'mira'}, line = {gameId:'own', speaker:' Mira '}
+  const {language, instructions} = await tavern.getStageVoicePrompt({...line, figure})
+  assert.equal(language, 'ja')
+  assert.match(instructions, /personal names.*hiragana or katakana/)
+  assert.doesNotMatch(instructions, /@bubble|\[Voice language:|\{sighs\}/)
+  const bubble = bubbleInstructionPreview({enabled:true, voice:{enabled:true}, characters:[
+    {alias:'mira', name:'Mira', ref:figure, voice:'sample', voiceLang:'ja'},
+  ]}).sections.find(section => section.key === 'voice').text
+  assert.ok(bubble.endsWith('\n' + VOICE_TEXT_INSTRUCTIONS + '\n</voiced_bubbles>'))
+  assert.equal(instructions, [
+    VOICE_TEXT_INSTRUCTIONS,
+    '- For Japanese voiceText, identify the original character by their full name in the cast. First silently confirm how the full name is pronounced in the original work. For a given name or nickname, write only that form in kana, keeping any honorific. Do not guess the reading of an isolated kanji.',
+  ].join('\n'))
+
+  assert.deepEqual(await tavern.getStageVoicePrompt({...line, speaker:'Ren'}), {language:'en', instructions:VOICE_TEXT_INSTRUCTIONS})
+  assert.equal(await tavern.getStageVoicePrompt({...line, figure:null}), null)
+  await assert.rejects(tavern.getStageVoicePrompt({...line, figure:{packId:'pack'}}), /人物引用/)
+  await assert.rejects(tavern.getStageVoicePrompt({...line, gameId:'other'}), {code:'TAVERN_PLUGIN_SCOPE'})
+  assert.deepEqual(requests, [
+    {path:own, speaker:'Mira', figure},
+    {path:own, speaker:'Ren', figure:undefined},
+    {path:own, speaker:'Mira', figure:null},
+  ])
 })

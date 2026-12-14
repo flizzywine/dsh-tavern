@@ -22,12 +22,25 @@ export function leaseLibraryRows(packs) {
     shadowed:row.sourceRefs?.some(ref => ref.figureId && figureRefKey(ref) !== figureRefKey(row.ref) && listed.has(figureRefKey(ref)))}))
 }
 
+export function leaseBoundVoiceLanguage(figure, pack) {
+  const voice = figure?.voice
+  return figure?.enabled !== false && voice?.voice && voice.source !== null && pack?.manifest.voiceLibrary?.voices[voice.voice]
+    ? figureVoiceLanguage(figure, pack) : null
+}
+
+export function leaseCastVoiceLanguage(rows, packs, speaker) {
+  const found = figureResolution.resolveFigureName(rows, {alias:speaker, name:speaker})
+  if (found.status !== 'resolved') return null
+  const pack = packs.find(row => row.manifest.id === found.ref.packId)
+  return leaseBoundVoiceLanguage(found.row.figure, pack)
+}
+
 // The voice a lent figure speaks with: the one its own pack binds it to (the stage's one voice path, asset-pack-speech.js
 // lent voices), or null = not voiced (no binding, or 「不配音」). {voiceKey, language, voiceId}: the client's clip cache key and 配音语言.
 export function leaseVoice(row, extension) {
-  const {figure, pack, ref} = row, voice = figure?.voice
-  if (row.enabled === false || !voice?.voice || voice.source === null || !pack?.manifest.voiceLibrary?.voices[voice.voice]) return null
-  return {voiceKey:figureVoiceKey(ref, figure, pack, extension), language:figureVoiceLanguage(figure, pack), voiceId:voice.voice}
+  const {figure, pack, ref} = row
+  const language = row.enabled === false ? null : leaseBoundVoiceLanguage(figure, pack)
+  return language ? {voiceKey:figureVoiceKey(ref, figure, pack, extension), language, voiceId:figure.voice.voice} : null
 }
 
 export function leaseNamedFigure(rows, name) {
@@ -35,7 +48,7 @@ export function leaseNamedFigure(rows, name) {
   return found.status === 'resolved' ? leasePickedFigure(rows, found.ref) ?? null : null
 }
 
-function leasePickedFigure(rows, ref) {
+export function leasePickedFigure(rows, ref) {
   return rows.find(row => row.enabled !== false && figureRefKey(row.ref) === figureRefKey(ref))
 }
 

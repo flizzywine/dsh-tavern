@@ -51,7 +51,7 @@ test('a borrow plays the written scene as a lease, its choices at the end; the p
   let started = 0
   const done = borrows.borrow('g1', 'journey', {scene:invitation, onChoice: async id => {
     picks.push(id)
-    return picks.length === 1 ? {lines:[{id:'end', speaker:'可莉', text:'找到了！', background:'lake'}], choices:[{id:'home', label:'回去'}]} : null
+    return picks.length === 1 ? {lines:[{id:'end', speaker:'可莉', text:'找到了！', voiceText:' 見つけた！ ', background:'lake'}], choices:[{id:'home', label:'回去'}]} : null
   }}, {onStart: () => { started += 1 }})
   await settle()
   const lease = leases.get('g1')
@@ -67,7 +67,7 @@ test('a borrow plays the written scene as a lease, its choices at the end; the p
   await settle(); await settle()
   const next = leases.get('g1')
   assert.notEqual(next.props.borrow.id, lease.props.borrow.id, 'each scene reads from its first line')
-  assert.deepEqual(next.scene.lines, [{id:'2:end', speaker:'可莉', text:'找到了！', background:LAKE}])
+  assert.deepEqual(next.scene.lines, [{id:'2:end', speaker:'可莉', text:'找到了！', voiceText:'見つけた！', background:LAKE}])
   next.props.borrow.finish()
   assert.ok(leases.get('g1'), 'a scene with choices ends only by a pick')
   next.props.borrow.choose('home')

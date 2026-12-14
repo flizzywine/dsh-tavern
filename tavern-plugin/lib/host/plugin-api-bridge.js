@@ -287,6 +287,7 @@ export function createPluginApiBridge({
     }),
     replyStreamRewriters,
     logger: console,
+    stageVoiceLanguage: (cardPath, speaker) => stageRuntime.assets.leaseVoiceLanguage(cardPath, speaker),
     resolveStageFigures: names => stageRuntime.assets.resolveLeaseFigures(names),
     // The asset packs a card plays with: its own and the ones every card uses.
     async cardAssetPacks(cardPath) {

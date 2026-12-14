@@ -59,6 +59,8 @@ export const PROMPT_PROSE = Object.freeze({
   p023: "- Fields: handle identifies the speaker; name is their displayed name; variant selects the expression, mood or pose shown on stage; text is their words. Every line carries all four fields in this order, each separated by `|`; a speaker with no variant options keeps the variant field empty, as in `@bubble:niangao|年糕||[喵～]`.",
 })
 
+export const VOICE_TEXT_INSTRUCTIONS = [PROMPT_PROSE.p013, PROMPT_PROSE.p014, PROMPT_PROSE.p015].join('\n')
+
 export const BUBBLE_MOOD_GROUPS = moods
 const MOOD_IDS = new Set(BUBBLE_MOOD_GROUPS.map(group => group.id))
 export const CUSTOM_EMOTION_ID = /^[a-z][a-z0-9_-]{0,23}$/
@@ -289,9 +291,7 @@ function voicedBubblesSection(current, characters) {
       PROMPT_PROSE.p011,
       PROMPT_PROSE.p012,
       ...(voiceDirection ? [PROMPT_PROSE.p020] : []),
-      PROMPT_PROSE.p013,
-      PROMPT_PROSE.p014,
-      PROMPT_PROSE.p015
+      VOICE_TEXT_INSTRUCTIONS
     ] : voiceDirection ? [PROMPT_PROSE.p020] : []).join('\n'))
 }
 function rosterGroups(current, speakerRows, characters) {
