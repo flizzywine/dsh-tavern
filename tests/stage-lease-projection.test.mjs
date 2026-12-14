@@ -55,13 +55,45 @@ test('names the card does not know are lent from the library by the shared resol
   assert.equal(lent['同名'], undefined, 'a name the card\'s cast finds ambiguous stays unresolved')
 })
 
-test('a name the game picked a figure for is lent that figure, with no lookup by name; a pick the library lacks falls back to the name', () => {
+// An explicit pick is an identity. Resolve each name independently, even with a partial selection.
+function pickedSeats() {
   const libraryRows = leaseLibraryRows(library)
-  const lent = Object.fromEntries(leaseLentFigures(rows, libraryRows, ['双生', '三木', '星野'], {
+  return Object.fromEntries(leaseLentFigures(rows, libraryRows, ['双生', '三木', '星野'], {
     '双生': {packId:COPY, figureId:'copy-twin'}, '三木': {packId:LIB, figureId:'gone'}, '星野': {packId:LIB, figureId:'lib-mami'}}))
+}
+
+test('a pick disambiguates a name even while a neighbour is missing', () => {
+  const lent = pickedSeats()
   assert.deepEqual(lent['双生'], {packId:COPY, figureId:'copy-twin'}, 'an ambiguous name is the picked figure')
-  assert.deepEqual(lent['三木'], {packId:LIB, figureId:'lib-mika'}, 'a pick no longer in the library: looked up by name')
-  assert.equal(lent['星野'], undefined, 'the card\'s own figure stays the card\'s')
+})
+
+test('a missing pick cannot borrow a namesake; without that pick the name still resolves', () => {
+  const lent = pickedSeats()
+  assert.equal(Object.hasOwn(lent, '三木'), false, 'neither the source nor its copy may replace the missing pick')
+  const byName = Object.fromEntries(leaseLentFigures(rows, leaseLibraryRows(library), ['三木']))
+  assert.deepEqual(byName['三木'], {packId:LIB, figureId:'lib-mika'}, 'without a pick the source wins over its copy')
+})
+
+test('an explicit identity wins over a card namesake; without a pick the card still wins', () => {
+  const lent = pickedSeats()
+  assert.deepEqual(lent['星野'], {packId:LIB, figureId:'lib-mami'}, 'use the selection, not the card actor')
+  const byName = Object.fromEntries(leaseLentFigures(rows, leaseLibraryRows(library), ['星野']))
+  assert.equal(byName['星野'], undefined, 'the card actor needs no loan')
+})
+
+test('a partial table keeps automatic loans and card actors, and reports only missing picks', async () => {
+  const own = consumer(), names = ['星野', '艾玛', '三木', '双生', '同名', '美月']
+  const chosen = {packId:COPY, figureId:'copy-twin'}, missing = {packId:LIB, figureId:'gone'}
+  const result = await projectStageLease({consumer:own, names, actors:names.slice(0,4).map(name => ({name})),
+    figures:{'星野':missing, '双生':chosen}, libraryRows:async () => leaseLibraryRows(library)})
+  // The missing seat has a card namesake. Neither its card alias nor an unrelated ambiguous name may appear.
+  assert.deepEqual(result.characters.map(row => row.alias), ['actor-two', standInKey('三木'), standInKey('双生')])
+  assert.deepEqual(result.lent.map(({name, ref}) => [name, ref]), [
+    ['三木', {packId:LIB, figureId:'lib-mika'}], ['双生', chosen], ['美月', {packId:LIB, figureId:'lib-mami'}],
+  ])
+  assert.deepEqual(result.avatars.map(row => row.alias), ['三木', '双生', '美月'].map(name => standInKey(name)))
+  assert.deepEqual(result.issues, [{name:'星野', kind:'figure'}])
+  assert.equal(own.calls.some(call => call.alias === 'actor-one'), false, 'no card actor materialized for the missing pick')
 })
 
 test('the figure search finds names and aliases containing the text, best first, with the pack name; no automatic pack', () => {

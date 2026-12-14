@@ -208,7 +208,7 @@ function GalCubismNotice({ icon, request }) {
 // voice: useVoiceStatus's phase (GAL_VOICE_TEXT): synthesizing is a quiet line, slow a busy one, a reply gone to text a hint,
 // a failure the ⚠ line. overSheet: the stack stands over a reading sheet (the handheld phone call) rather than under the top bar.
 // nameConflicts: useNameConflicts's list; each row names the figures, and a figure opens in 素材库 (onOpenFigure).
-function GalRuntimeStatus({ interopNotice, page = false, round = null, voice = null, overSheet = false, onStop, stopping, hints, pages = [], error, bodyFailure = false, onRetry = null, diagnostics, sceneError, onReloadScene = null, cgNotice, spriteFallbacks = [], live2dRequest = null, nameOf, scope, picture = null, pictureReady = null, nameConflicts = [], onOpenFigure = null }) {
+function GalRuntimeStatus({ leaseIssues = [], interopNotice, page = false, round = null, voice = null, overSheet = false, onStop, stopping, hints, pages = [], error, bodyFailure = false, onRetry = null, diagnostics, sceneError, onReloadScene = null, cgNotice, spriteFallbacks = [], live2dRequest = null, nameOf, scope, picture = null, pictureReady = null, nameConflicts = [], onOpenFigure = null }) {
     const h = React.createElement;
     const cancelled = error === 'cancelled';
     const icon = h('svg', { className: 'fork-gal-runtime-icon', width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
@@ -253,6 +253,9 @@ function GalRuntimeStatus({ interopNotice, page = false, round = null, voice = n
         : roundLine ? notice('direction', 'round', h(Spinner, { className: 'fork-gal-runtime-spinner' }), null, null, null, roundLine) : null;
     // first-run hints ride the same stack (no modal): 「点任意处开启声音」 while the
     // browser holds the BGM back, and the stage's real shortcuts once (useGalFirstRunHints).
+    const missing = leaseIssues.map(({name, kind}) => ({text:'「' + name + '」' + ({
+        figure:'所选人物不可用，可继续游戏或重新选人。', image:'缺少立绘，可继续游戏。', voice:'所选声音不可用，已跳过配音。'
+    })[kind]}));
     return h('div', { className: 'fork-gal-notices' + (overSheet ? ' is-over-sheet' : ''), onWheel: event => event.stopPropagation(), onClick: event => event.stopPropagation() },
         hints?.sound ? notice('sound', 'hint', h('span', { className: 'fork-gal-runtime-icon', 'aria-hidden': true }, h(Icon, { name: 'speaker', size: 15 })), (globalThis.__dshTavernT?.("stageNotices.14619d23") ?? "点任意处开启声音")) : null,
         hints?.keys ? h('div', { key: 'keys', className: 'fork-gal-runtime-status fork-gal-runtime-keys', 'data-tone': 'hint', role: 'note', 'aria-label': (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键") },
@@ -265,6 +268,7 @@ function GalRuntimeStatus({ interopNotice, page = false, round = null, voice = n
         picture ? notice('picture', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageNotices.c15da67e", { p0: typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '' }) : ('正在生成 CG…' + (typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '')))) : null,
         pictureReady ? notice('picture-ready', 'hint', null, (globalThis.__dshTavernT?.("stageNotices.c93436a4") ?? "CG 已生成"), null,
             h('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'view-picture', onClick: event => { event.preventDefault(); event.stopPropagation(); pictureReady.onView(); } }, (globalThis.__dshTavernT?.("common.f7acefd2") ?? "查看"))) : null,
+        missing.length ? notice('lease', 'error', icon, missing.length === 1 ? missing[0].text : '部分人物素材不可用，可继续游戏', missing.length === 1 ? null : missing) : null,
         interopNotice ? notice('interop', 'hint', null, interopNotice) : null,
         live2dRequest && live2dRuntime ? h(GalCubismNotice, { key: 'live2d-core', icon, request: live2dRequest }) : null,
         notes.length ? notice('diagnostics', 'debug', icon, (globalThis.__dshTavernT?.("stageNotices.788ff9f1") ?? "场景诊断"), notes.map(note => ({
