@@ -4771,9 +4771,12 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: 100vw !important; max-width: none !important; border-right: 0 !important;
   }
   /* 收起态与展开态统一保持 100vw 恒定宽度，避免点击展开第 0 帧从 280px 突变到 100vw 引发全树重排；
-     -101% 消除 100vw 抽屉在 -110% 下约 40px 的屏外空跑段，点击瞬间立即可见滑入。 */
+     -101% 消除 100vw 抽屉在 -110% 下约 40px 的屏外空跑段，点击瞬间立即可见滑入。
+     底色用宿主侧栏自己的 sidebar-fill：移动外壳给这一列刷的是 bg-base，深色/壁纸主题下它是半透明的
+     （rgba(0,0,0,.45)），而不透明的宿主侧栏根仍是 280px，铺满后右侧三分之一会透出聊天正文。 */
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
     width: 100vw !important; max-width: none !important; border-right: 0 !important;
+    background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base)) !important;
   }
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
     transition: transform .24s var(--dsh-motion-ease-out);
