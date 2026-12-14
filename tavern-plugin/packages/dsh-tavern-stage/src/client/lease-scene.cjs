@@ -10,7 +10,7 @@ function leaseActorKey(rows, name) {
     const found = stageLeaseResolver().resolveFigureName(rows, {alias:name, name});
     return found.status === 'resolved' ? found.actorKey : null;
 }
-// scene: {actors:[{name, emotion?, focus?}] (at most 4 kept, left to right), lines:[{id, speaker?, text, emotion?}]}.
+// scene: {actors:[{name, emotion?, focus?}] (at most 4 kept, left to right), lines:[{id, speaker?, text, voiceText?, emotion?}]}.
 // hudNames?: [name] - seats the HUD shows (avatar and name) before they speak; display only, never stands on the stage.
 // figures?: {[name]: {packId, figureId}} - the library figure the player picked for a name (FigureInput): that name is lent
 // that figure instead of being looked up by name (a missing pick stays unresolved).
@@ -70,7 +70,8 @@ function leaseScene(scene, {rows, normalizeEmotion}) {
         let voice = {narration:true, text:line.text, lineIdentity};
         if (line.speaker) {
             const alias = actorKey(line.speaker);
-            voice = alias ? {alias, name:line.speaker, mood:emotion, text:line.text, lineIdentity} : null;
+            voice = alias ? {alias, name:line.speaker, mood:emotion, text:line.text,
+                ...(line.voiceText !== undefined ? {speech:line.voiceText} : {}), lineIdentity} : null;
         }
         return {lineId:line.id, voice, text:line.text, emotion, tag:typeof line.tag === 'string' && line.tag.trim() ? line.tag.trim() : undefined,
             badge:line.badge != null && String(line.badge).trim() ? String(line.badge).trim() : undefined, ...(line.light ? {light:leaseLightOf(line.light) || undefined} : {})};

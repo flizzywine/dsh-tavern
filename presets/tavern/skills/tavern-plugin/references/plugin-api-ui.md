@@ -87,6 +87,8 @@ ctx.tavernUi.registerGameModeView({
 - `pending: true`（可选）：最后一行仍在写。用定稿的同一行 `id` 发布逐步增长的 `text`；定稿后去掉 `pending`，失败则撤回临时行。临时行只显示在文本框里，不配音、不进履历或已读书签。玩法履历展示全部已发布的定稿，与读到哪一行无关。
 - `speakerOnly: true`（可选）：不摆放 `actors` 中的候场或聚焦人物，只显示正在读的台词的说话人；换人时旧人物直接退场，不做两人同屏的淡出。
 - `voiceText`（可选）：人物配音原文；文本框和履历仍只显示 `text`。绑定日语等外语声音的角色，请让模型在同一次请求中给出中文 `text` 和对应语言的 `voiceText`。旧台词缺少 `voiceText` 时照旧使用 `text`，通用声音的路由不变。`stage.borrow` 的对白也支持这个字段。
+- 玩法后端在生成台词前可调用 `await ctx.tavern.getStageVoicePrompt({ gameId, speaker, figure })`。`speaker` 是发言者名字；手选人物传与舞台一致的 `{ packId, figureId }`，明确未选传 `null`，省略 `figure` 则按本卡人物查询。只查人物绑定，不查询通用声音，也不合成音频。
+- 返回 `{ language, instructions }`。只需语言时读 `language` 即可；需要外语配音时，在同一请求中说明目标语言和输出字段，附上 `instructions`。它与普通气泡共用配音文本规则，日语另提示先确认全名读音，不含气泡格式。舞台不可用、明确未选、引用失效或人物无配音时返回 `null`，继续生成 `text`，不要求 `voiceText`，不要按同名另选声音。
 - 不传 `figures` 时，名字由 `resolveFigureName` 在本卡可用人物里按精确名字或别名解析；多个候选或认不出时不猜。传 `figures` 时，只按该名字明确选择的人物引用借用立绘、头像和包绑定的声音，不按同名人物回退。引用通常来自 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
 - `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲（玩法声明了 `director: true` 时是这一局自己导演选的曲，见下文「跟这一局的导演」）。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。

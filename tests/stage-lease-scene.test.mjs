@@ -33,6 +33,46 @@ test('a focus actor dims the others and the phone standing actor is the focus ac
  assert.equal(lease(null),null)
 })
 
+test('借用台词只把配音原文送给已解析的人物，字幕与旧台词不变',()=>{
+ const picked={...rows[0],lent:true,alias:'seat'}
+ const {pages}=leaseScene({figures:{小夜:picked.ref},lines:[
+   {id:'a',speaker:'小夜',text:'早。',voiceText:'おはよう。'},
+   {id:'b',speaker:'小夜',text:'旧台词。'},
+   {id:'c',speaker:'未找到',text:'继续。',voiceText:'Go on.'},
+ ]},{rows:[...rows,picked],normalizeEmotion})
+ assert.deepEqual(pages.map(page=>page.text),['早。','旧台词。','继续。'])
+ assert.equal(pages[0].voice.alias,'seat')
+ assert.equal(pages[0].voice.speech,'おはよう。')
+ assert.equal(pages[1].voice.text,'旧台词。')
+ assert.equal(pages[1].voice.speech,undefined)
+ assert.equal(pages[2].voice,null)
+})
+
+test('手选人物初播与重播使用同一份原文，缺声或缺人时不改用本卡同名人物',async t=>{
+ const {createStageSpeech}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/speech.cjs')
+ const {bubbleCharacter,characterVoiceLanguage,packSpeechInput}=require('../tavern-plugin/src/client/bubble-line.cjs')
+ const own={...rows[0],voice:'own',voiceLanguage:'zh'}
+ const picked={...own,alias:'seat',lent:true,ref:{packId:'other',figureId:'f'},voice:'picked',voiceLanguage:'ja'}
+ const scene={figures:{小夜:picked.ref},lines:[{id:'a',speaker:'小夜',text:'早。',voiceText:'おはよう。'}]}
+ const played=[]
+ const speech=createStageSpeech({available:()=>true,character:bubbleCharacter,language:characterVoiceLanguage,
+   speechInput:(line,config)=>packSpeechInput(line,config,bubbleCharacter(config,line)),
+   open:async(_,args)=>args.figure,
+   player:{async play(resource,request){played.push([await resource(),request.text,request.automatic])}}})
+ t.after(()=>speech.dispose())
+ function handle(characters){
+   const {pages:[page]}=leaseScene(scene,{rows:characters,normalizeEmotion})
+   assert.equal(page.text,'早。')
+   return speech.handle('game',page.voice,{characters},page.lineId)
+ }
+ const voice=handle([own,picked])
+ await voice.click({automatic:true,handoff:true})
+ await voice.click()
+ assert.deepEqual(played,[[picked.ref,'おはよう。',true],[picked.ref,'おはよう。',false]])
+ assert.equal(handle([own,{...picked,voice:''}]),null)
+ assert.equal(handle([own]),null)
+})
+
 test('hudNames lists seats for the HUD in the card order without adding stage actors',()=>{
  const scene=lease({hudNames:['甲一','小夜','甲二','甲一'],actors:[{name:'包豪斯'},{name:'小夜'}],lines:[{id:'L1',speaker:'甲三',text:'x'},{id:'L2',text:'旁白'}]})
  assert.deepEqual(scene.hudNames,['甲一','小夜','甲二','包豪斯','甲三'],'seat order first, then actors and speakers not listed, no repeats')

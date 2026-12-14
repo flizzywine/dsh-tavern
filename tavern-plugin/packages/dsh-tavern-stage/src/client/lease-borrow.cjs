@@ -31,6 +31,7 @@ function readScene(scene, onChoice) {
         if (ids.has(id)) fail((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageLeaseBorrow.0490c3da", { p0: at, p1: id }) : (at + '.id「' + id + '」重复了，每句的 id 要不同')));
         ids.add(id);
         return {id, speaker:optional(line.speaker, LIMITS.name, at + '.speaker '), text:text(line.text, LIMITS.text, at + '.text '),
+            voiceText:optional(line.voiceText, 1500, at + '.voiceText '),
             emotion:optional(line.emotion, LIMITS.name, at + '.emotion '), background:line.background ?? null};
     });
     const actors = scene.actors === undefined ? [] : scene.actors;
@@ -62,7 +63,7 @@ async function leaseSceneOf(sessionId, scene, segment) {
     const [background, ...lineBackgrounds] = wanted.some(value => value !== null && value !== '')
         ? await resolve(sessionId, wanted) : [];
     const lines = scene.lines.map((line, index) => ({id:segment + ':' + line.id, ...(line.speaker ? {speaker:line.speaker} : {}), text:line.text,
-        ...(line.emotion ? {emotion:line.emotion} : {}), ...(lineBackgrounds[index] ? {background:lineBackgrounds[index]} : {})}));
+        ...(line.voiceText !== undefined ? {voiceText:line.voiceText} : {}), ...(line.emotion ? {emotion:line.emotion} : {}), ...(lineBackgrounds[index] ? {background:lineBackgrounds[index]} : {})}));
     return {actors:scene.actors, lines, ...(background ? {background} : {})};
 }
 // sessionId: the game; owner: the plugin borrowing; input {scene, onChoice?}. Resolves when the stage is given back
