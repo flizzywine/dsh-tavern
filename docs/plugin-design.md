@@ -2,7 +2,7 @@
 
 ## 自定义玩法（gameMode）
 
-通用玩法接口已发布到 main。宿主注册、持久成员、状态投影和恢复契约见[玩法 API](../presets/tavern/skills/tavern-plugin/references/plugin-api-game.md)；独立页面与大厅见[浏览器 API](../presets/tavern/skills/tavern-plugin/references/plugin-api-ui.md)。
+通用玩法接口已发布到 main。宿主注册、持久成员、状态投影、跨插件首次启动交接（`gameModeHandoff`）和恢复契约见[玩法 API](../presets/tavern/skills/tavern-plugin/references/plugin-api-game.md)；独立页面与大厅见[浏览器 API](../presets/tavern/skills/tavern-plugin/references/plugin-api-ui.md)。
 
 狼人杀是独立人物卡，其规则、界面、构建与测试由 [dshcard-werewolf](https://github.com/flizzywine/dshcard-werewolf) 维护；[下载最新版人物卡](https://github.com/flizzywine/dshcard-werewolf/releases/latest/download/werewolf.dshcard)。Tavern 只维护通用玩法能力，不内置狼人杀规则。
 

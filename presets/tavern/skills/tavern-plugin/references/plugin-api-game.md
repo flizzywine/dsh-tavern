@@ -43,6 +43,81 @@
 
 独立人物卡示例：[dshcard-werewolf](https://github.com/flizzywine/dshcard-werewolf)。规则与 UI 由人物卡维护，本体只提供通用接口。
 
+### 跨插件首次启动交接 `gameModeHandoff`（`capabilities.gameModeHandoff === 1`）
+
+当外部 Opening / Studio 插件需要将冻结起始包交给目标卡的 `gameMode` 引擎并读取持久化证明时，采用**目标显式声明、宿主中介、仅首次启动、只读读回**的窄契约；未声明 `handoff` 的 `gameMode` 保持原有行为并失败关闭。
+
+#### 1. 目标卡插件声明 `handoff`
+
+在 `ctx.tavern.gameMode({ ..., handoff })` 中传入可选 `handoff` 对象：
+
+```js
+ctx.tavern.gameMode({
+  name: 'roommate-gf',
+  title: '同居女友',
+  version: 1,
+  create,
+  advance,
+  project,
+  handoff: {
+    contractVersion: 1,       // 必填，正整数契约版本
+    deferAutoStart: false,    // 可选，为 true 时抑制前端 dsh_tavern.gameMode 自动 create(null)
+    supports({ gameId, snapshot, signal }) {
+      return { supported: true, reason: null }
+    },
+    async initialize({ gameId, snapshot, signal, agent }) {
+      return {
+        state: createInitialStateFromSnapshot(snapshot),
+        events: [],
+        slotIds: ['protagonist', 'scene', 'variables'],
+        unsupportedFields: [],
+      }
+    },
+  },
+})
+```
+
+- `contractVersion` 为正整数，`initialize` 必填，`supports` 和 `deferAutoStart` 可选。
+- `snapshot` 对宿主保持不透明 JSON（须包含非空字符串 `snapshotDigest`，可选正整数 `schemaVersion`），由目标引擎自行校验并映射为权威初始 `state`。
+- 提交前宿主会校验 `state` 的 JSON 合法性与大小上限（单快照 8 MiB、文档 64 MiB），调用 `project({ state })`（及声明的 `foreground`）验证无误后再原子落盘为首个状态帧（`revision: 1`）；校验失败、取消、超时或插件卸载不落盘。
+
+#### 2. 消费方插件调用 `ctx.tavern.gameModeHandoff`
+
+```js
+if (ctx.tavern.capabilities?.gameModeHandoff === 1) {
+  // 可选：在 Opening 配置期间抑制 dsh_tavern.gameMode 自动 create(null)，卸载时自动释放
+  const release = ctx.tavern.gameModeHandoff.reserve({ gameId })
+  try {
+    const resolved = await ctx.tavern.gameModeHandoff.resolve({ gameId, contractVersion: 1, snapshot, signal })
+    if (!resolved.supported) return // 失败关闭
+
+    const accepted = await ctx.tavern.gameModeHandoff.initialize({
+      gameId,
+      gameModeKey: resolved.gameModeKey,
+      contractVersion: 1,
+      snapshot: { schemaVersion: 1, snapshotDigest: 'sha256:...', payload: frozenStartingPackage },
+      requestId: 'handoff:...',
+      signal,
+    })
+
+    const proof = await ctx.tavern.gameModeHandoff.readback({
+      gameId,
+      gameModeKey: resolved.gameModeKey,
+      snapshotDigest: accepted.snapshotDigest,
+      signal,
+    })
+  } finally {
+    release()
+  }
+}
+```
+
+- `resolve({ gameId, gameModeKey?, contractVersion?, snapshot?, signal? })`：返回 `{ supported, reason, gameModeKey, engine, adapter }`。目标不存在、插件停用/越权、未声明 `handoff`、版本不匹配或 `supports` 拒绝时返回 `supported: false` 及具体 `reason`。省略 `gameModeKey` 时优先按人物卡 `dsh_tavern.gameMode` 解析，否则在当前局唯一支持 `handoff` 的玩法中解析（多目标歧义返回 `AMBIGUOUS_TARGET`）。
+- `initialize({ gameId, gameModeKey?, contractVersion?, snapshot, requestId?, signal? })`：仅在本局尚无 GameMode 状态帧且前台/后台轮次空闲时允许创建。已有状态帧时，仅同 `gameModeKey`、同 `snapshotDigest` 且 `requestId` 兼容的重试幂等返回已有证明（不重跑 `initialize`）；不同快照、不同 `requestId` 或已通过普通 `create()` 启动的对局一律报 `TAVERN_GAME_MODE_HANDOFF_CONFLICT` 拒绝。
+- `readback({ gameId, gameModeKey?, snapshotDigest?, signal? })`：从已持久化文档重新读取并重新计算首帧 `stateDigest` 校验一致性，不暴露原始 `state`，也不触发 `initialize` 或模型调用。返回：
+  `{ accepted: true, gameModeKey, engine: { pluginId, gameMode, version }, adapter: { contractVersion }, snapshotDigest, stateDigest, revision, currentRevision, slotIds, unsupportedFields }`。
+- `reserve({ gameId })`：在调用方准备 Opening 期间临时抑制前端 `dsh_tavern.gameMode` 自动 `create(null)`，返回释放函数，并在调用方插件卸载或 `initialize` 落盘后自动释放。
+
 ## 正文生成器 `bodyGenerator({ name, title, prepare?, generate, controlInput? })`（第 7 版）
 
 检查 `ctx.tavern.capabilities?.bodyGeneration === 1` 后注册。一个生成器同时处理正常发送、最新正文重生成和最新失败输入重试。插件组织自己的上下文、调用 DSH 模型或独立子代理、解析响应，返回最终正文；宿主负责采用、保存、原生会话同步、版本通知和结算。注册返回清理函数，插件卸载自动撤销并取消运行中的回调。传入 `controlInput: true`（可检查 `capabilities.controlInput === 1`）时，该生成器在本局自动接管对话输入并走 `plugin-direct` 路由；同一局同时只允许一个生效的 `controlInput` 插件。

@@ -194,7 +194,7 @@ export function createTavernPluginApi(deps) {
   }
 
   const capabilities = Object.freeze({
-    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1,
+    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
@@ -287,6 +287,8 @@ export function createTavernPluginApi(deps) {
     },
     runAgent: createGameModeAgents({ data: deps.data, resolveGame: requireGame, runTask: input => deps.runTask(input) }),
     foreground: deps.projectGameForeground,
+    cardGameModeOf: deps.cardGameModeOf,
+    isCardScoped: async owner => Boolean(await accessScope(owner)),
     changed: gameId => deps.publishState?.(gameId, '@tavern', 'game-mode')
   })
 
@@ -791,6 +793,39 @@ export function createTavernPluginApi(deps) {
 
     hostBehavior(input) { const owner = ownerOf(this); return owned(this, () => hostBehavior.register(owner, input), 'tavern.hostBehavior()') },
     gameMode(input) { const owner = ownerOf(this); return owned(this, () => gameModes.register(owner, input), 'tavern.gameMode()') },
+
+    get gameModeHandoff() {
+      const caller = this
+      return Object.freeze({
+        async resolve(input = {}) {
+          const owner = ownerOf(caller)
+          const gameId = gameIdOf(input?.gameId)
+          await guardScope(owner, { gameId })
+          await requireGame(gameId)
+          return await gameModes.resolveHandoff(gameId, input)
+        },
+        async initialize(input = {}) {
+          const owner = ownerOf(caller)
+          const gameId = gameIdOf(input?.gameId)
+          await guardScope(owner, { gameId })
+          await requireGame(gameId)
+          if ((await turnState(gameId)).busy) throw fail('请先停止或等待正文与后台任务结束', 'TAVERN_GAME_MODE_BUSY')
+          return await gameModes.initializeHandoff(gameId, owner, input)
+        },
+        async readback(input = {}) {
+          const owner = ownerOf(caller)
+          const gameId = gameIdOf(input?.gameId)
+          await guardScope(owner, { gameId })
+          await requireGame(gameId)
+          return await gameModes.readbackHandoff(gameId, input)
+        },
+        reserve(input = {}) {
+          const owner = ownerOf(caller)
+          const gameId = gameIdOf(input?.gameId)
+          return owned(caller, () => gameModes.reserveAutoStart(owner, gameId), 'tavern.gameModeHandoff.reserve()')
+        }
+      })
+    },
 
     registerMod(manifest, implementation) {
       const owner = ownerOf(this), ctx = this.ctx

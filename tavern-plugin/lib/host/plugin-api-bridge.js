@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { foregroundRequestContext } from '../domain/agent-input-frame.js'
-import { composeTavernRegexScripts } from '../domain/card-extension-reading.js'
+import { cardGameMode, composeTavernRegexScripts } from '../domain/card-extension-reading.js'
 import {
   CHARACTER_DESIGN_READ_TOOL,
   CHARACTER_DESIGN_REUSE_TOOL,
@@ -803,6 +803,10 @@ export function createPluginApiBridge({
     loaderOrigin: fiber => loaderOrigin(ctx.get('loader'), fiber),
     cardScope: () => cardPlugins.scope(),
     cardPathOf: async sessionId => str((await chatHeaderForSession(str(sessionId), ['cardPath']))?.cardPath) || null,
+    cardGameModeOf: async sessionId => {
+      const cardPath = str((await chatHeaderForSession(str(sessionId), ['cardPath']))?.cardPath)
+      return cardPath ? cardGameMode((await readLatestCard(cardPath))?.extensions) : ''
+    },
     readCardPackFile: async (sessionId, packId, file) => {
       const pack = (await cardPacksOf(sessionId)).find(item => item.id === packId)
       const found = pack ? await assetPacks.file(pack.id, pack.contentHash, file) : undefined
