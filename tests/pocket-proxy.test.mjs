@@ -58,13 +58,25 @@ async function fixture(t, password = false) {
 for (const password of [false, true]) {
   test(`Pocket restores a rejected DSH session through its real proxy (LAN password: ${password})`, async t => {
     const h = await fixture(t, password)
-    const stale = { accept: 'text/html', cookie: h.cookie('dsh-auth-old=expired') }
-    const rejected = await h.request('/', { headers: stale })
-    assert.equal(rejected.status, 303, 'a stale browser cookie must restart the DSH exchange')
+    // An unrecognized stale cookie from a previous host port now triggers the launch-token exchange directly.
+    const stalePort = { accept: 'text/html', cookie: h.cookie('dsh-auth-old=expired') }
+    const directExchange = await h.request('/', { headers: stalePort })
+    assert.equal(directExchange.status, 200, 'an unrecognized stale cookie must exchange immediately')
+    assert.equal(directExchange.headers.get('x-dsh-pocket-handshake'), 'transition')
+    const freshFromDirect = directExchange.headers.get('set-cookie').split(';')[0]
+    await directExchange.text()
+    const restoredDirect = await h.request('/', { headers: { accept: 'text/html', cookie: h.cookie(freshFromDirect) } })
+    assert.equal(restoredDirect.status, 200)
+    assert.match(await restoredDirect.text(), /原有游戏/)
+
+    // A rejected cookie matching the current host's learned cookie name restarts the exchange via 303.
+    const revokedCurrent = { accept: 'text/html', cookie: h.cookie('dsh-auth-current=expired') }
+    const rejected = await h.request('/', { headers: revokedCurrent })
+    assert.equal(rejected.status, 303, 'a rejected current-host cookie must restart the DSH exchange')
     assert.equal(rejected.headers.get('location'), '/?dsh-pocket-auth=1')
     await rejected.text()
 
-    const exchange = await h.request(rejected.headers.get('location'), { headers: stale })
+    const exchange = await h.request(rejected.headers.get('location'), { headers: revokedCurrent })
     assert.equal(exchange.status, 200)
     assert.equal(exchange.headers.get('x-dsh-pocket-handshake'), 'transition')
     const fresh = exchange.headers.get('set-cookie').split(';')[0]
