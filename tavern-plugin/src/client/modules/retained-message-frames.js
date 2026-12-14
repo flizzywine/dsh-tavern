@@ -96,9 +96,21 @@ function createRetainedTavernFrames(options) {
         const finish = retirements.get(record.key);
         if (finish) host.setTimeout(finish, 300);
     }
+    function notifyReady(record) {
+        if (record.ready) return;
+        record.ready = true;
+        if (record.loadReadyTimer !== null) { host.clearTimeout(record.loadReadyTimer); record.loadReadyTimer = null; }
+        const listeners = Array.from(record.readyListeners);
+        record.readyListeners.clear();
+        for (const listener of listeners) {
+            try { listener(); } catch (_) {}
+        }
+    }
     function release(record, replaced) {
         if (records.get(record.key) !== record) return;
         records.delete(record.key);
+        if (record.loadReadyTimer !== null) { host.clearTimeout(record.loadReadyTimer); record.loadReadyTimer = null; }
+        record.readyListeners.clear();
         if (record.unmount) record.unmount();
         if (record.forget) record.forget();
         if (record.stop) record.stop();
@@ -127,6 +139,14 @@ function createRetainedTavernFrames(options) {
                 if (!descriptor.trustedCardMode) frame.setAttribute("sandbox", "allow-scripts");
                 frame.srcdoc = descriptor.html;
                 if (retirements.has(record.key)) frame.addEventListener("load", function () { successorLoaded(record); }, { once: true });
+                if (!hidden) frame.addEventListener("load", function () {
+                    if (record.ready || record.loadReadyTimer !== null) return;
+                    // 正常帧会主动发 dsh-tavern-frame-ready；极端无脚本或被拦截的帧在 load 后兜底就绪。
+                    record.loadReadyTimer = host.setTimeout(function () {
+                        record.loadReadyTimer = null;
+                        notifyReady(record);
+                    }, 300);
+                }, { once: true });
                 item = { node: frame, descriptor: descriptor };
                 record.frames.set(descriptor.token, item);
                 record.node.appendChild(frame);
@@ -142,6 +162,7 @@ function createRetainedTavernFrames(options) {
                 width: "100%", opacity: hidden ? "0" : "", pointerEvents: hidden ? "none" : "",
                 overflow: state.height >= 32000 ? "auto" : "hidden" });
         }
+        if (state.ready === true) notifyReady(record);
     }
     function get(props) {
         const id = key(props);
@@ -151,7 +172,7 @@ function createRetainedTavernFrames(options) {
             node.className = "dsh-tavern-message-frame-slot";
             node.style.position = "relative";
             parked().appendChild(node);
-            record = { key: id, sessionId: props.sessionId, panelId: props.panelId, persistent: props.persistent, owner: props.frameOwner, node: node, frames: new Map(), unmount: null, unpin: null };
+            record = { key: id, sessionId: props.sessionId, panelId: props.panelId, persistent: props.persistent, owner: props.frameOwner, node: node, frames: new Map(), unmount: null, unpin: null, ready: false, loadReadyTimer: null, readyListeners: new Set() };
             records.set(id, record);
             // Story frames follow the reading font size; status panels keep their layout.
             if (!props.persistent) record.unzoom = bindTavernFontZoom(node, host);
@@ -243,6 +264,24 @@ function createRetainedTavernFrames(options) {
             attach(props);
             let attached = true;
             let latest = props;
+            let readyListener = null;
+            function bindReady(target, callback) {
+                if (readyListener) {
+                    target.readyListeners.delete(readyListener);
+                    readyListener = null;
+                }
+                if (typeof callback !== "function") return;
+                if (target.ready || target.lifecycle.snapshot().ready === true) {
+                    Promise.resolve().then(function () { if (attached) callback(); });
+                    return;
+                }
+                readyListener = function () {
+                    readyListener = null;
+                    if (attached) callback();
+                };
+                target.readyListeners.add(readyListener);
+            }
+            bindReady(record, props.onReady);
             function update(next) {
                 latest = next;
                 if (!attached) return;
@@ -251,6 +290,7 @@ function createRetainedTavernFrames(options) {
                 if (records.get(record.key) !== record) {
                     if (records.has(record.key) || !home.isConnected || retention.isSelected && !retention.isSelected(next.sessionId)) return;
                     record = get(next); attach(next);
+                    bindReady(record, next.onReady);
                 } else record.lifecycle.update(next);
             }
             const stopSelection = retention.onSelect?.(id => { if (id === latest.sessionId) update(latest); });
@@ -260,6 +300,7 @@ function createRetainedTavernFrames(options) {
                 detach: function () {
                     if (!attached) return;
                     attached = false;
+                    if (readyListener) { record.readyListeners.delete(readyListener); readyListener = null; }
                     stopSelection?.();
                     if (records.get(record.key) !== record) return;
                     // Another React root may attach the new placement before
@@ -284,6 +325,9 @@ function createRetainedTavernFrames(options) {
 function TavernRetainedMessageFrame(props) {
     const home = React.useRef(null), lease = React.useRef(null);
     const pendingPin = React.useRef(null);
+    const onReadyRef = React.useRef(props.onReady);
+    onReadyRef.current = props.onReady;
+    const stableOnReady = React.useCallback(function () { onReadyRef.current?.(); }, []);
     // A floor that scrolls back in finds its retained document still alive: reattach it at
     // once instead of waiting behind a placeholder and reloading.
     const [activated, setActivated] = React.useState(props.eager === true || tavernRetainedFrames.has(props));
@@ -322,7 +366,7 @@ function TavernRetainedMessageFrame(props) {
         // Deferred historical frames take their frozen baseline when activated.
         // Their parent need not receive every intervening Helper update.
         const initialProps = props.helperContextReader
-            ? Object.assign({}, frameProps, { helperContext: props.helperContextReader() }) : frameProps;
+            ? Object.assign({}, frameProps, { helperContext: props.helperContextReader(), onReady: stableOnReady }) : Object.assign({}, frameProps, { onReady: stableOnReady });
         const mounted = tavernRetainedFrames.mount(initialProps, home.current);
         lease.current = mounted;
         // The first click may activate a cold frame. Wait for mount to register its

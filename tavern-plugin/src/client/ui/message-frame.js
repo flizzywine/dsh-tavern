@@ -198,6 +198,24 @@
 			const pendingDocument = state.pendingDocument;
 			const height = state.height;
 			const [activated, setActivated] = React.useState(props.eager === true);
+			const onReadyRef = React.useRef(props.onReady);
+			onReadyRef.current = props.onReady;
+			const notifiedReadyRef = React.useRef(false);
+			const loadFallbackTimerRef = React.useRef(null);
+			const notifyReadyOnce = React.useCallback(function () {
+				if (notifiedReadyRef.current) return;
+				notifiedReadyRef.current = true;
+				if (loadFallbackTimerRef.current !== null) { window.clearTimeout(loadFallbackTimerRef.current); loadFallbackTimerRef.current = null; }
+				onReadyRef.current?.();
+			}, []);
+			React.useEffect(function () {
+				if (state.ready === true) notifyReadyOnce();
+			}, [state.ready, notifyReadyOnce]);
+			React.useEffect(function () {
+				return function () {
+					if (loadFallbackTimerRef.current !== null) { window.clearTimeout(loadFallbackTimerRef.current); loadFallbackTimerRef.current = null; }
+				};
+			}, []);
 			React.useEffect(function () { return lifecycle.start(setState); }, [lifecycle]);
 			React.useEffect(function () { lifecycle.update(frameProps); });
 			React.useEffect(function () {
@@ -236,6 +254,13 @@
 					referrerPolicy: "no-referrer",
 					loading: "lazy",
 					srcDoc: document.html,
+					onLoad: hidden ? undefined : function () {
+						if (notifiedReadyRef.current || loadFallbackTimerRef.current !== null) return;
+						loadFallbackTimerRef.current = window.setTimeout(function () {
+							loadFallbackTimerRef.current = null;
+							notifyReadyOnce();
+						}, 300);
+					},
 					style: hidden
 						? { position: "absolute", left: 0, top: 0, width: "100%", height: pendingHeight + "px", opacity: 0, pointerEvents: "none" }
 						: { height: height + "px", overflow: height >= TAVERN_FRAME_MAX_HEIGHT ? "auto" : "hidden" }
@@ -484,26 +509,34 @@
 				return h(TavernMessageFrame, Object.assign({}, options, { key: "opening-runtime", content: content, partIndex: 0, eager: options.eagerFrame }));
 			}
 			options.plugin?.prepare?.(parts);
+			let markdownOrdinal = 0, htmlOrdinal = 0;
 			return parts.map(function (part, index) {
 				if (part.kind === "markdown") {
+					const partKey = "markdown:" + String(markdownOrdinal++);
 					const renderMarkdown = function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
-					const scripted = options.scriptLayer && !options.streaming;
-					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, renderMarkdown, scripted) : renderMarkdown(String(part.text || ""), index);
-					return scripted ? h(TavernScriptLayerPart, { key: index, layer: options.scriptLayer, partIndex: index, text: String(part.text || "") }, markdown) : markdown;
+					const scripted = Boolean(options.scriptLayer && !options.streaming);
+					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, renderMarkdown, scripted) : renderMarkdown(String(part.text || ""), options.scriptLayer ? index : partKey);
+					if (options.scriptLayer) {
+						// 流式期间先保留同结构外壳、不挂载脚本层，结束时就地激活，避免整棵正文树卸载重挂载闪烁。
+						return h(TavernScriptLayerPart, { key: partKey, layer: options.scriptLayer, active: scripted, partIndex: index, text: String(part.text || "") }, markdown);
+					}
+					return options.plugin ? h(React.Fragment, { key: partKey }, markdown) : markdown;
 				}
+				const htmlKey = "html:" + String(htmlOrdinal++);
 				// Rounds past the render depth keep their prose; the card's HTML waits for one click.
 				if (typeof options.deferHtml === "function") {
 					if (parts.findIndex(function (item) { return item.kind === "html"; }) !== index) return null;
-					return h("button", { key: index, type: "button", className: "dsh-tavern-btn dsh-tavern-render-round", title: (globalThis.__dshTavernT?.("messageFrame.e96c7d7b") ?? "只有最近 3 轮渲染卡片界面，更早的轮次只显示文字；点击后渲染本轮"), onClick: options.deferHtml }, (globalThis.__dshTavernT?.("messageFrame.d754aaf2") ?? "渲染此轮"));
+					return h("button", { key: htmlKey, type: "button", className: "dsh-tavern-btn dsh-tavern-render-round", title: (globalThis.__dshTavernT?.("messageFrame.e96c7d7b") ?? "只有最近 3 轮渲染卡片界面，更早的轮次只显示文字；点击后渲染本轮"), onClick: options.deferHtml }, (globalThis.__dshTavernT?.("messageFrame.d754aaf2") ?? "渲染此轮"));
 				}
 				// Plugin markers inside card HTML cannot be split out; show them after that part.
 				const pluginHtml = options.plugin && !options.openingPreview ? options.plugin.renderHtmlMarkers(String(part.content !== undefined ? part.content : part.html || "")) : null;
 				const content = pluginHtml ? pluginHtml.html : String(part.content !== undefined ? part.content : part.html || "");
+				const onReady = typeof options.onFrameReady === "function" ? function () { options.onFrameReady(htmlKey, index); } : undefined;
 				// Keep the original frame identity when markers are moved after its HTML.
 				const html = options.trustedCardMode === true && !options.openingPreview && parseTavernInlineFragment(content, window.document)
-					? h(TavernInlineFragment, { key: index, content: content })
-					: h(TavernMessageFrame, { key: index, content: content, sessionId: options.sessionId, turn: options.turn, partIndex: index, frameOwner: options.frameOwner, frameSizing: options.frameSizing, helperContext: options.helperContext, helperContextReader: options.helperContextReader, openingPreview: options.openingPreview, onSelectOpening: options.onSelectOpening, onSubmitOpening: options.onSubmitOpening, trustedCardMode: options.trustedCardMode, eager: options.eagerFrame, executeSlash: options.executeSlash });
-				return pluginHtml && pluginHtml.after ? h(React.Fragment, { key: index }, html, pluginHtml.after) : html;
+					? h(TavernInlineFragment, { key: htmlKey, content: content })
+					: h(TavernMessageFrame, { key: htmlKey, content: content, sessionId: options.sessionId, turn: options.turn, partIndex: index, frameOwner: options.frameOwner, frameSizing: options.frameSizing, helperContext: options.helperContext, helperContextReader: options.helperContextReader, openingPreview: options.openingPreview, onSelectOpening: options.onSelectOpening, onSubmitOpening: options.onSubmitOpening, trustedCardMode: options.trustedCardMode, eager: options.eagerFrame, executeSlash: options.executeSlash, onReady: onReady });
+				return pluginHtml && pluginHtml.after ? h(React.Fragment, { key: htmlKey }, html, pluginHtml.after) : html;
 			});
 		}
 
@@ -519,17 +552,19 @@
 
 		function TavernScriptLayerPart(props) {
 			const native = React.useRef(null), layer = React.useRef(null);
+			const active = props.active !== false && Boolean(props.layer);
 			React.useLayoutEffect(function () {
+				if (!active || !native.current || !layer.current) return undefined;
 				const unmount = mountTavernScriptLayer({ native: native.current, layer: layer.current, sessionId: props.layer.sessionId, messageId: props.layer.messageId });
 				// Once a card script takes the layer over, the native prose (and its quote colors) is hidden;
 				// the layer is a copy of plain DOM and needs its own (#305). A hidden layer yields no ranges.
 				const colors = installTavernTextColors(layer.current, {}, findTavernQuoteRanges);
 				return function () { colors.dispose(); unmount(); };
-			}, [props.layer.sessionId, props.layer.messageId, props.partIndex, props.text]);
+			}, [active, props.layer && props.layer.sessionId, props.layer && props.layer.messageId, props.partIndex, props.text]);
 			// Visibility is toggled by the layer itself; React never sets `hidden` here.
 			return React.createElement("div", { className: "dsh-tavern-script-part" },
 				React.createElement("div", { ref: native }, props.children),
-				React.createElement("div", { ref: layer, className: "mes_text dsh-tavern-script-layer", "data-dsh-script-layer": "", "data-session": props.layer.sessionId, "data-mesid": String(props.layer.messageId) }));
+				active ? React.createElement("div", { ref: layer, className: "mes_text dsh-tavern-script-layer", "data-dsh-script-layer": "", "data-session": props.layer.sessionId, "data-mesid": String(props.layer.messageId) }) : null);
 		}
 
 		function TavernAssistantReasoningBox(props) {
@@ -651,8 +686,13 @@
 						return part.kind === "sketch" ? h(TavernHtmlSketch, { key: partIndex, html: part.html }) : h(TavernColoredMarkdown, { key: partIndex, text: part.text, streaming: input.streaming, labels: tavernMarkdownLabels(codeLabels), codeLabels: codeLabels, fileMentions: input.mentions });
 					})));
 					else {
+						const partKey = "markdown:" + String(index);
 						const renderMarkdown = function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: input.sessionId, voiceScope: String(input.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: input.forkStageSource, stageParaBase: (input.blocks || []).slice(0, index).reduce((n, block) => n + (block.kind === "text" ? galParagraphCount(block.text) : 0), 0), stageParaOffset: pluginTextPosition(block.text, offset), interrupted: input.interrupted, voiceAuto: input.voiceAuto, text: text, streaming: input.streaming, labels: tavernMarkdownLabels(codeLabels), codeLabels: codeLabels, fileMentions: input.mentions }); };
-						rendered.push(input.plugin ? input.plugin.render(String(block.text || ""), index, renderMarkdown) : renderMarkdown(String(block.text || ""), index));
+						const markdown = input.plugin ? input.plugin.render(String(block.text || ""), index, renderMarkdown) : renderMarkdown(String(block.text || ""), input.scriptLayer ? index : partKey);
+						const wrapped = input.scriptLayer
+							? h(TavernScriptLayerPart, { key: partKey, layer: input.scriptLayer, active: false, partIndex: index, text: String(block.text || "") }, markdown)
+							: (input.plugin ? h(React.Fragment, { key: partKey }, markdown) : markdown);
+						rendered.push(h(React.Fragment, { key: index }, [wrapped]));
 					}
 					projected = true;
 					continue;

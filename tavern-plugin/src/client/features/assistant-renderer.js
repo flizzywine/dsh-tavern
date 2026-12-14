@@ -1092,7 +1092,7 @@
 					turn: storyTurn,
 					scriptLayer: (function () {
 						const messageId = liveState.view?.tavernHelper?.turnMessageIds?.[String(storyTurn)];
-						return settled && !sessionTransitioning && Number.isSafeInteger(messageId) && liveState.view?.tavernRuntimePolicy?.trustedCardMode
+						return !sessionTransitioning && Number.isSafeInteger(messageId) && liveState.view?.tavernRuntimePolicy?.trustedCardMode
 							? { sessionId: props.sessionId, messageId: messageId } : null;
 					})(),
 					renderMessageImages: function (images) { return renderTavernMessageImages(props, images && images.images, images && images.align); },

@@ -375,7 +375,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					heightKey: tavernFrameHeightKey(props), content: props.content,
                     sizing: tavernFrameSizing(props.content, props.frameSizing, props.persistent ? props.panelId : undefined),
 					sessionId: props.sessionId,
-						trustedCardMode: props.trustedCardMode, openingPreview: Boolean(props.openingPreview), refreshRequested: false
+						trustedCardMode: props.trustedCardMode, openingPreview: Boolean(props.openingPreview), refreshRequested: false, ready: false
 				};
 				document.storage = forkFrameStorage.capability({ sessionId: props.sessionId, cardPath: helperContext && helperContext.frameStorageScope && helperContext.frameStorageScope.cardPath }, hostWindow); // storage token is separate from helper tokens
 				document.zoomCard = helperContext?.frameStorageScope?.cardPath || "";
@@ -455,7 +455,7 @@ async function cardFrameAssetBlob(sessionId, args) {
                 if (config) channel.element()?.contentWindow?.postMessage({ type: "dsh-tavern-frame-layout", token: document.token, scroll: config.mode === "content" && measured > value }, "*");
                 if (document === visible && (changed || height !== value || (config && Math.abs(node?.clientHeight - value) > 1))) { rememberHeight(document, value); publish(); }
             }
-			function snapshot() { return { visibleDocument: visible, pendingDocument: pending, height: height }; }
+			function snapshot() { return { visibleDocument: visible, pendingDocument: pending, height: height, ready: visible.ready === true }; }
 			function syncPreviewRelay() {
 				const frame = listener && visible.openingPreview && visible.trustedCardMode
 					? channels.get(visible.token)?.element() : null;
@@ -590,6 +590,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					return;
 				}
 				if (data.type === "dsh-tavern-frame-ready") {
+                    sourceDocument.ready = true;
                     forkFrameZoom.ready(data.token); // catch updates during document load
                     forkFrameTheme.ready(data.token);
                     frameVisibility.get(data.token)?.sync();
@@ -601,6 +602,8 @@ async function cardFrameAssetBlob(sessionId, args) {
 						touchRelay.stop();
 						retireGenerations(visible);
                         visible = pending; pending = null;
+						publish();
+					} else if (sourceDocument === visible) {
 						publish();
 					}
 				} else if (data.type === "dsh-tavern-frame-touch-start" || data.type === "dsh-tavern-frame-scroll") {
