@@ -4105,6 +4105,97 @@ button.dsh-tavern-play-fullscreen {
   background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer;
 }
 .dsh-tavern-icon-fullscreen { display: block; width: 18px; height: 18px; flex: none; }
+/* DSH 0.3.0+ 调试视图 / 卡片工作台顶栏只读子代理菜单。 */
+.dsh-tavern-subagent-menu-wrap { position: relative; display: inline-flex; align-items: center; flex: none; }
+button.dsh-tavern-subagent-trigger {
+  appearance: none; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px;
+  background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+button.dsh-tavern-subagent-trigger:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+button.dsh-tavern-subagent-trigger.active { background: var(--dsh-tavern-accent-soft); color: var(--dsh-tavern-accent); }
+button.dsh-tavern-subagent-trigger:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: -2px; }
+.dsh-tavern-subagent-icon { display: block; flex: none; }
+.dsh-tavern-subagent-running-dot {
+  width: 6px; height: 6px; border-radius: 999px; flex: none;
+  background: var(--dsw-alias-state-business-primary, var(--dsh-tavern-accent));
+}
+.dsh-tavern-subagent-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary);
+  font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.dsh-tavern-subagent-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; right: auto; bottom: auto; z-index: 65;
+  box-sizing: border-box; width: 296px; min-width: 220px; max-width: calc(100vw - 24px);
+  max-height: min(60vh, 360px); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 4px; padding: 6px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 10px 28px rgba(0,0,0,.22); transform-origin: top left;
+}
+.dsh-tavern-subagent-menu-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 2px 6px 4px; border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.dsh-tavern-subagent-menu-title {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-secondary);
+}
+.dsh-tavern-subagent-menu-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 5px; border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.dsh-tavern-subagent-menu button.dsh-tavern-subagent-refresh,
+.dsh-tavern-subagent-menu button.dsh-tavern-subagent-retry {
+  width: auto; min-height: 0; padding: 3px 7px; border-radius: 6px;
+  font-size: 11px; font-weight: 500; color: var(--dsw-alias-label-secondary);
+}
+.dsh-tavern-subagent-list { display: flex; flex-direction: column; gap: 2px; }
+.dsh-tavern-subagent-menu button.dsh-tavern-subagent-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0;
+  padding: 7px 8px; border-radius: 8px; white-space: normal; text-align: left;
+}
+.dsh-tavern-subagent-menu button.dsh-tavern-subagent-item:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary);
+}
+.dsh-tavern-subagent-menu button.dsh-tavern-subagent-item.is-external { cursor: not-allowed; opacity: .62; }
+.dsh-tavern-subagent-dot {
+  width: 7px; height: 7px; border-radius: 999px; flex: none;
+  background: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+.dsh-tavern-subagent-dot.is-running { background: var(--dsw-alias-state-business-primary, var(--dsh-tavern-accent)); }
+.dsh-tavern-subagent-dot.is-done { background: var(--dsw-alias-state-success-primary, #3a9a63); }
+.dsh-tavern-subagent-copy {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; gap: 1px;
+}
+.dsh-tavern-subagent-label {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-primary);
+}
+.dsh-tavern-subagent-sub {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+}
+.dsh-tavern-subagent-status {
+  flex: none; font-size: 11px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); white-space: nowrap;
+}
+.dsh-tavern-subagent-status.is-running { color: var(--dsw-alias-state-business-primary, var(--dsh-tavern-accent)); }
+.dsh-tavern-subagent-status.is-done { color: var(--dsw-alias-state-success-primary, #3a9a63); }
+.dsh-tavern-subagent-empty,
+.dsh-tavern-subagent-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary);
+}
+@media (max-width: 640px) {
+  .dsh-tavern-subagent-trigger-label { display: none; }
+}
 .dsh-tavern-header-settings, .dsh-tavern-export-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 /* 顶栏快捷入口：一个容器按用户顺序渲染；放不下的页面从尾部收进「⋯」。
    宿主把 utilities 设为 flex:none，这里让它在窄窗口里可以收缩，容器才能量出可用宽度。 */

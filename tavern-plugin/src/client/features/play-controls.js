@@ -1626,6 +1626,18 @@
                 { name: "conversation.session.header.actions", id: "dsh-tavern-immersive", order: 9 },
                 () => React.createElement(TavernImmersiveAction)
             )), "dsh-tavern: immersive header action");
+            ctx.effect(() => slots.inject("conversation.session.header.actions", () => slots.register(
+                { name: "conversation.session.header.actions", id: "dsh-tavern-subagent-menu", order: 10 },
+                function (props) {
+                    return React.createElement(TavernSubagentHeaderMenu, {
+                        sessionId: props.sessionId,
+                        ctx: ctx,
+                        slots: slots,
+                        sessions: ctx.sessions,
+                        useSessionStatus: props.useSessionStatus,
+                    });
+                }
+            )), "dsh-tavern: 0.3.0+ read-only subagent header menu");
             ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
                 // the ⋯ menu's phone-play readout row (filled by dsh-tavern-ui with the composer's model and context controls).
                 { name: "conversation.session.header.utilities", id: "dsh-tavern-header-items", order: 80, children: { "tavern.play.readout": { kind: "list", scope: "session" } } },
