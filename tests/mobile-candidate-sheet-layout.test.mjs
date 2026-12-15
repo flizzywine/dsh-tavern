@@ -24,11 +24,13 @@ function sheetMarkup(htmlClass) {
     + '<div class="dsh-tavern-question dsh-tavern-candidate-question">'
     + '<div class="dsh-tavern-question-head" role="button" tabindex="0" aria-expanded="true"><span>接下来的行动</span>'
     + '<button type="button" class="dsh-tavern-question-close" title="收起行动列表">⌃</button></div>'
+    + '<div class="dsh-tavern-question-collapse"><div class="dsh-tavern-question-collapse-inner">'
     + '<div class="dsh-tavern-question-tabs" role="tablist">'
     + ['精选 6', '角色甲 3', '全局 2'].map((label, index) => '<button type="button" role="tab" class="dsh-tavern-question-tab' + (index ? '' : ' active') + '">'
       + '<span class="dsh-tavern-question-tab-label">' + label + '</span></button>').join('')
     + '</div>'
     + '<div class="dsh-tavern-question-body">' + Array.from({ length: 11 }, (_, index) => option(index + 1)).join('') + '</div>'
+    + '</div></div>'
     + '</div></div></div></body></html>'
 }
 
@@ -48,6 +50,7 @@ async function measure(page) {
   return page.evaluate(() => {
     const panel = document.querySelector('.dsh-tavern-candidate-question')
     const head = document.querySelector('.dsh-tavern-question-head')
+    const tabs = document.querySelector('.dsh-tavern-question-tabs')
     const body = document.querySelector('.dsh-tavern-question-body')
     const options = [...document.querySelectorAll('.dsh-tavern-question-option')]
     const rect = element => element.getBoundingClientRect()
@@ -56,9 +59,10 @@ async function measure(page) {
       direction: style.flexDirection, wrap: style.flexWrap, align: style.alignItems,
       panel: { left: rect(panel).left, right: rect(panel).right, width: rect(panel).width, clientWidth: panel.clientWidth, scrollWidth: panel.scrollWidth },
       head: { left: rect(head).left, right: rect(head).right, height: rect(head).height },
+      tabs: tabs ? { left: rect(tabs).left, right: rect(tabs).right, height: rect(tabs).height } : null,
       body: { left: rect(body).left, right: rect(body).right, width: rect(body).width, clientWidth: body.clientWidth, scrollWidth: body.scrollWidth },
       bodyInner: parseFloat(getComputedStyle(body).paddingLeft) + parseFloat(getComputedStyle(body).paddingRight),
-      options: options.map(element => ({ left: rect(element).left, right: rect(element).right, width: rect(element).width, top: rect(element).top }))
+      options: options.map(element => ({ left: rect(element).left, right: rect(element).right, width: rect(element).width, height: rect(element).height, top: rect(element).top, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight }))
     }
   })
 }
@@ -76,12 +80,14 @@ test('手机候选抽屉排成单列，标题与选项都不越出面板', async
   assert.equal(view.panel.scrollWidth, view.panel.clientWidth, '面板没有横向滚动')
   assert.equal(view.body.scrollWidth, view.body.clientWidth, '列表没有横向滚动')
   assert.ok(view.head.height < 64, '标题只占一行，不再按整块高度撑开：' + Math.round(view.head.height))
+  assert.ok(view.tabs && view.tabs.height >= 24, '移动端 Tab 栏不被压缩：' + Math.round(view.tabs?.height || 0))
   for (const [label, box] of [['标题', view.head], ['列表', view.body], ...view.options.map((box, index) => ['选项 ' + (index + 1), box])]) {
     assert.ok(box.left >= view.panel.left - 1 && box.right <= view.panel.right + 1, label + ' 留在面板内')
   }
   const width = view.body.clientWidth - view.bodyInner
   for (const [index, box] of view.options.entries()) {
     assert.ok(Math.abs(box.width - width) <= 2, '选项 ' + (index + 1) + ' 撑满列表宽度')
+    assert.ok(box.scrollHeight <= box.clientHeight + 1, '多行选项 ' + (index + 1) + ' 不被压扁溢出：' + box.scrollHeight + ' > ' + box.clientHeight)
   }
   assert.ok(view.options[1].top > view.options[0].top + 20, '选项自上而下堆叠')
   assert.ok(view.body.left < view.panel.left + 24, '列表贴着面板左侧，不再被推到右手边')
@@ -152,7 +158,9 @@ function dsh022Markup({ gridCols, appInsets = false }) {
     + '<div class="dsh-tavern-question dsh-tavern-candidate-question">'
     + '<div class="dsh-tavern-question-head" role="button" tabindex="0" aria-expanded="true"><span>接下来的行动</span>'
     + '<button type="button" class="dsh-tavern-question-close" title="收起行动列表">⌃</button></div>'
+    + '<div class="dsh-tavern-question-collapse"><div class="dsh-tavern-question-collapse-inner">'
     + '<div class="dsh-tavern-question-body">' + option(1) + option(2) + '</div>'
+    + '</div></div>'
     + '</div></div>'
     + '<div data-slot="conversation.composer.bar" style="display:contents"><div class="uV2eYG_root"><div class="uV2eYG_card" data-composer-card="true">composer</div></div></div>'
     + '</div></div></div></div></div></div></div></div>'

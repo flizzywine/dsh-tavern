@@ -711,8 +711,8 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 10px;
+  min-height: 28px;
+  padding: 5px 10px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md, 8px);
   background: var(--dsw-specific-input-major, var(--dsw-alias-bg-base));
@@ -4376,7 +4376,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     flex-wrap: nowrap; align-items: stretch; column-gap: 0; row-gap: 0;
     background: var(--dsw-specific-sidebar-fill); box-shadow: 0 -6px 24px #0002;
   }
-  html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed) > :is(.dsh-tavern-question-head, .dsh-tavern-question-compass-bar, .dsh-tavern-question-sub, .dsh-tavern-question-tabs) { flex: 0 0 auto; min-width: 0; }
+  html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed) > :is(.dsh-tavern-question-head, .dsh-tavern-question-compass-bar, .dsh-tavern-question-sub, .dsh-tavern-question-tabs),
+  html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed) .dsh-tavern-question-tabs { flex: 0 0 auto; min-width: 0; }
   /* 极短窗口（键盘弹出）里列表由整个面板滚动，body 仍是 flex: none。 */
   html.dsh-tavern-viewport-pinned:not(.dsh-tavern-short-viewport) .dsh-tavern-candidate-question:not(.collapsed) > .dsh-tavern-question-collapse { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   html.dsh-tavern-viewport-pinned:not(.dsh-tavern-short-viewport) .dsh-tavern-candidate-question:not(.collapsed) .dsh-tavern-question-collapse-inner { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }

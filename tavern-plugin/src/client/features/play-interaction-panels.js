@@ -113,7 +113,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             if (buttons[nextIndex]) buttons[nextIndex].focus();
         }
         const hasContent = tabs.hasTabs || visibleItems.length > 0;
-        return h("div", { className: "dsh-tavern-question dsh-tavern-candidate-question" + (expanded ? "" : " collapsed") + (hasContent ? "" : " is-empty") },
+        return h("div", { className: "dsh-tavern-question dsh-tavern-candidate-question" + (expanded ? "" : " collapsed") },
             h("div", { className: "dsh-tavern-question-head", role: "button", tabIndex: 0, "aria-expanded": expanded ? "true" : "false", onClick: function () { setExpanded(!expanded); }, onKeyDown: function (event) { if (event.target === event.currentTarget && !event.isComposing && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setExpanded(!expanded); } } },
                 h("span", null, (globalThis.__dshTavernT?.("playInteractionPanels.1476c61c") ?? "接下来的行动")),
                 summary ? h("span", { className: "dsh-tavern-question-sub" }, summary) : null,
@@ -125,7 +125,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                     tabs.hasTabs ? h("div", { className: "dsh-tavern-question-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), onKeyDown: onTabKeyDown }, tabs.tabs.map(function (tab) {
                         const isSelectedTab = tab.key === currentTab.key;
                         const hasPicked = (tab.kind !== "featured" || tab.custom) && tab.items.some(function (item) { return added.includes(item.index); });
-                        return h("button", { key: tab.key, type: "button", role: "tab", "data-tab": tab.key, "data-kind": tab.kind, className: "dsh-tavern-question-tab" + (isSelectedTab ? " active" : "") + (hasPicked ? " has-picked" : ""), "aria-selected": isSelectedTab ? "true" : "false", tabIndex: isSelectedTab ? 0 : -1, onClick: function () { setActiveTab(tab.key); } },
+                        return h("button", { key: tab.key, type: "button", role: "tab", "data-tab": tab.key, "data-kind": tab.kind, className: "dsh-tavern-question-tab" + (isSelectedTab ? " active" : "") + (hasPicked ? " has-picked" : ""), "aria-selected": isSelectedTab ? "true" : "false", tabIndex: expanded && isSelectedTab ? 0 : -1, onClick: function () { setActiveTab(tab.key); } },
                             h("span", { className: "dsh-tavern-question-tab-label" }, tab.label),
                             hasPicked ? h("span", { className: "dsh-tavern-question-tab-picked" }, "✓") : null);
                     })) : null,

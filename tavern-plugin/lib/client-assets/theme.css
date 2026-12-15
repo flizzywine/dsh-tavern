@@ -241,9 +241,8 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 28px;
   min-height: 28px;
-  padding: 0 10px;
+  padding: 5px 10px;
   border: 1px solid var(--dsw-alias-border-l2, var(--fork-hairline));
   border-radius: var(--dsw-radius-md, 8px);
   background: var(--dsw-specific-input-major, var(--fork-surface));
@@ -472,9 +471,10 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   transition: none;
   animation: none;
 }
-.dsh-tavern-question-body { display: flex; flex-direction: column; gap: 2px; max-height: min(300px, 38vh); margin: 0 -4px; padding: 0 4px; }
+.dsh-tavern-question-body { display: flex; flex-direction: column; gap: 2px; max-height: min(300px, 38vh); margin: 0; padding: 0; }
 .dsh-tavern-question-option {
   position: relative;
+  flex: none;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -629,7 +629,7 @@ body:not(.dsh-fork-debug) [data-dsh-fork-session="play"] .dsh-tavern-question-fr
 .dsh-tavern-candidate-error-banner {
   box-sizing: border-box;
   width: calc(100% - 32px);
-  max-width: min(680px, var(--dsh-composer-card-max-width, 780px));
+  max-width: var(--dsh-composer-card-max-width, 780px);
   margin: 0 auto 6px;
   padding: 6px 12px;
   border: 1px solid color-mix(in srgb, var(--dsh-tavern-accent-error) 35%, transparent);
