@@ -428,6 +428,33 @@
                         || view.settleStatus === "running" || record.execution.inspect().busy;
                 });
             }
+			function syncVirtualDom(record) {
+				if (typeof syncStVirtualDomState !== "function") return;
+				const target = record || current;
+				const sid = target ? target.sessionId : "";
+				const generating = Boolean(sid && (target.foregroundRunning || sessions.list.getSnapshot().byId?.[sid]?.running === true));
+				const view = target && target.viewState && target.viewState.phase === "ready" ? (target.viewState.view || {}) : null;
+				const helper = view && view.tavernHelper && typeof view.tavernHelper === "object" ? view.tavernHelper : null;
+				const character = (helper && helper.character) || (view && view.character) || undefined;
+				const userAvatar = (helper && helper.userAvatar !== undefined ? helper.userAvatar : undefined)
+					?? (view && view.userAvatar !== undefined ? view.userAvatar : undefined);
+				const invokeRpc = options.rpc || rpc;
+				syncStVirtualDomState({
+					generating: generating,
+					character: character,
+					userAvatar: userAvatar,
+					onStopGeneration: sid ? function () {
+						Promise.resolve(invokeRpc("interruptTurn", {}, sid)).catch(function () {});
+					} : null,
+					onStartNewChat: sid ? function () {
+						if (typeof options.executeSlash === "function") {
+							Promise.resolve(options.executeSlash("/newchat", { sessionId: sid })).catch(function () {});
+						} else if (hostWindow && typeof hostWindow.dispatchEvent === "function" && typeof hostWindow.CustomEvent === "function") {
+							hostWindow.dispatchEvent(new hostWindow.CustomEvent("dsh-tavern-st-start-new-chat", { detail: { sessionId: sid } }));
+						}
+					} : null
+				}, { window: hostWindow, document: hostWindow && hostWindow.document });
+			}
 			function syncView(record) {
 				if (records.get(record.sessionId) !== record) return;
 				if (current === record && transition.getSnapshot()) return;
@@ -441,6 +468,7 @@
 					}
 					record.execution.sync(record.sessionId, view);
 					record.templatePanel.sync(record.sessionId, view);
+					if (current === record) syncVirtualDom(record);
 				}
 				retire(record);
 			}
@@ -485,6 +513,7 @@
                     const visible = tavernMainSessionId(sessions) === sessionId;
                     if (current?.execution.setForeground) current.execution.setForeground(visible);
                     if (current && !visible) current.templatePanel.close();
+                    syncVirtualDom(current);
                     return;
                 }
 				const previous = current;
@@ -510,6 +539,7 @@
 						syncView(record);
 					});
 				}
+				syncVirtualDom(current);
 				publish();
 			}
 			function resume() {
@@ -529,6 +559,7 @@
 				hostWindow.__dshTavernSelectedSessionId = "";
 				retention.clear();
 				records.forEach(release);
+				syncVirtualDom(null);
 				publish();
 			}
 			function triggerButton(sessionId, scriptId, name) {
@@ -591,19 +622,37 @@
 
 		function TavernScriptButtonMenu({ owner, sessionId }) {
 			const { sessionId: activeSessionId, buttons } = React.useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
+			const extensionItems = React.useSyncExternalStore(
+				typeof subscribeStExtensionsMenuItems === "function" ? subscribeStExtensionsMenuItems : function () { return function () {}; },
+				typeof getStExtensionsMenuItems === "function" ? getStExtensionsMenuItems : function () { return []; },
+				typeof getStExtensionsMenuItems === "function" ? getStExtensionsMenuItems : function () { return []; }
+			);
 			const trigger = React.useRef(null);
-			if (sessionId !== activeSessionId || !buttons.length) return null;
+			const activeButtons = sessionId === activeSessionId ? buttons : [];
+			const activeExtensions = sessionId === activeSessionId ? extensionItems : [];
+			if (!activeButtons.length && !activeExtensions.length) return null;
 			const h = React.createElement, label = (globalThis.__dshTavernT?.("common.7ff7a3c9") ?? "脚本按钮");
 			return h("div", { className: "ap-ui dsh-tavern-script-buttons", ref: trigger }, h(packUi.Popover, {
 				label, className: "dsh-tavern-script-menu", stopClicks: true,
 				trigger: ({ open, toggle }) => h(packUi.Button, { "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle }, label),
-				content: close => buttons.map(({ scriptId, name }) => h(packUi.MenuItem, {
-					key: JSON.stringify([scriptId, name]), onClick: () => {
-						close();
-						trigger.current?.querySelector("button")?.focus({ preventScroll: true });
-						owner.triggerButton(sessionId, scriptId, name).catch(error => tavernErrorHub.report(name, error));
-					}
-				}, name))
+				content: close => [
+					...activeButtons.map(({ scriptId, name }) => h(packUi.MenuItem, {
+						key: "btn:" + JSON.stringify([scriptId, name]), onClick: () => {
+							close();
+							trigger.current?.querySelector("button")?.focus({ preventScroll: true });
+							owner.triggerButton(sessionId, scriptId, name).catch(error => tavernErrorHub.report(name, error));
+						}
+					}, name)),
+					...activeExtensions.map(item => h(packUi.MenuItem, {
+						key: "ext:" + item.key, disabled: item.disabled, onClick: () => {
+							close();
+							trigger.current?.querySelector("button")?.focus({ preventScroll: true });
+							try { item.click(); } catch (error) { tavernErrorHub.report(item.label, error); }
+						}
+					}, item.icon ? h("i", { className: item.icon, "aria-hidden": "true", style: { marginRight: "6px" } })
+						: (item.iconSrc ? h("img", { src: item.iconSrc, alt: "", "aria-hidden": "true", style: { width: "14px", height: "14px", marginRight: "6px", objectFit: "contain" } }) : null),
+						item.label))
+				]
 			}));
 		}
 
