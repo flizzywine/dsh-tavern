@@ -918,7 +918,8 @@
 				try { hostCompat = window.parent && window.parent.__dshStCompat ? window.parent.__dshStCompat : null; } catch (_) {}
 				const lwbBridge = hostCompat && hostCompat.lwb && typeof hostCompat.lwb.install === "function" ? hostCompat.lwb : null;
 				if (!lwbBridge) return;
-				const lwbInstance = lwbBridge.install({ window: window, tasksOptions: { runInitOnInstall: false } });
+				// Xiaobaix iframes post to the host page, so this sandbox only keeps the LittleWhiteBox facade and stays off chat events.
+				const lwbInstance = lwbBridge.install({ window: window, tasksOptions: { runInitOnInstall: false }, iframeBridgeOptions: { forwardEvents: false } });
 				if (lwbInstance && typeof lwbInstance.dispose === "function") {
 					const disposeLwb = function () { try { lwbInstance.dispose(); } catch (_) {} };
 					window.addEventListener("pagehide", disposeLwb, { once: true });

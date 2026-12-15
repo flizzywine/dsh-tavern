@@ -948,3 +948,15 @@ test('uninstall cleanup removes message listeners, globals, and ignores subseque
   await flushMicrotasks()
   assert.equal(received.length, beforeCount)
 })
+
+test('forwardEvents: false keeps the LittleWhiteBox facade without listening to chat events', async () => {
+  const { hostWin, eventSource } = createHostAndFrameHarness()
+  const host = installLwbIframeHostBridge(hostWin, { forwardEvents: false })
+  try {
+    assert.equal(eventSource.totalListeners(), 0)
+    assert.equal(typeof hostWin.LittleWhiteBox.assemblePrompt, 'function')
+    assert.equal(typeof hostWin.LittleWhiteBox.contextBridge.getContextSnapshot, 'function')
+  } finally {
+    host.uninstall()
+  }
+})
