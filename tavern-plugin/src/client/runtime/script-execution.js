@@ -624,27 +624,82 @@
 			});
 		}
 
+		const EMPTY_SCRIPT_OWNER_SNAPSHOT = Object.freeze({ sessionId: null, buttons: [], loadState: null });
+		const EMPTY_ST_EXTENSION_ITEMS = Object.freeze([]);
+		const EMPTY_SCRIPT_OWNER_SUBSCRIBE = function () { return function () {}; };
+		const EMPTY_SCRIPT_OWNER_GET_SNAPSHOT = function () { return EMPTY_SCRIPT_OWNER_SNAPSHOT; };
+		const EMPTY_ST_EXTENSION_GET_SNAPSHOT = function () { return EMPTY_ST_EXTENSION_ITEMS; };
+		const activeScriptOwnerListeners = new Set();
+		let activeScriptOwner = null;
+		function setActiveTavernScriptOwner(owner) {
+			const next = owner || null;
+			if (activeScriptOwner === next) return;
+			activeScriptOwner = next;
+			activeScriptOwnerListeners.forEach(function (listener) { listener(); });
+		}
+		function clearActiveTavernScriptOwner(owner) {
+			if (owner && activeScriptOwner !== owner) return;
+			setActiveTavernScriptOwner(null);
+		}
+		function useActiveTavernScriptOwner() {
+			return React.useSyncExternalStore(
+				function (listener) {
+					activeScriptOwnerListeners.add(listener);
+					return function () { activeScriptOwnerListeners.delete(listener); };
+				},
+				function () { return activeScriptOwner; },
+				function () { return activeScriptOwner; }
+			);
+		}
+
 		function TavernScriptButtonMenu({ owner, sessionId }) {
-			const { sessionId: activeSessionId, buttons } = React.useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
+			const sharedOwner = useActiveTavernScriptOwner();
+			const activeOwner = owner || sharedOwner;
+			const { sessionId: activeSessionId, buttons } = React.useSyncExternalStore(
+				activeOwner ? activeOwner.subscribe : EMPTY_SCRIPT_OWNER_SUBSCRIBE,
+				activeOwner ? activeOwner.getSnapshot : EMPTY_SCRIPT_OWNER_GET_SNAPSHOT,
+				activeOwner ? activeOwner.getSnapshot : EMPTY_SCRIPT_OWNER_GET_SNAPSHOT
+			);
 			const extensionItems = React.useSyncExternalStore(
-				typeof subscribeStExtensionsMenuItems === "function" ? subscribeStExtensionsMenuItems : function () { return function () {}; },
-				typeof getStExtensionsMenuItems === "function" ? getStExtensionsMenuItems : function () { return []; },
-				typeof getStExtensionsMenuItems === "function" ? getStExtensionsMenuItems : function () { return []; }
+				typeof subscribeStExtensionsMenuItems === "function" ? subscribeStExtensionsMenuItems : EMPTY_SCRIPT_OWNER_SUBSCRIBE,
+				typeof getStExtensionsMenuItems === "function" ? getStExtensionsMenuItems : EMPTY_ST_EXTENSION_GET_SNAPSHOT,
+				typeof getStExtensionsMenuItems === "function" ? getStExtensionsMenuItems : EMPTY_ST_EXTENSION_GET_SNAPSHOT
 			);
 			const trigger = React.useRef(null);
-			const activeButtons = sessionId === activeSessionId ? buttons : [];
-			const activeExtensions = sessionId === activeSessionId ? extensionItems : [];
+			const activeButtons = activeOwner && sessionId === activeSessionId ? buttons : [];
+			const activeExtensions = activeOwner && sessionId === activeSessionId ? extensionItems : [];
 			if (!activeButtons.length && !activeExtensions.length) return null;
 			const h = React.createElement, label = (globalThis.__dshTavernT?.("common.7ff7a3c9") ?? "脚本按钮");
-			return h("div", { className: "ap-ui dsh-tavern-script-buttons", ref: trigger }, h(packUi.Popover, {
-				label, className: "dsh-tavern-script-menu", stopClicks: true,
-				trigger: ({ open, toggle }) => h(packUi.Button, { "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle }, label),
+			const scriptIcon = h("svg", {
+				className: "dsh-tavern-choice-icon",
+				width: 14, height: 14, viewBox: "0 0 16 16", fill: "none",
+				stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round",
+				"aria-hidden": "true"
+			},
+				h("path", { d: "M3 4.5L6.5 8L3 11.5" }),
+				h("path", { d: "M8.25 11.5H13" }));
+			const chevronIcon = h("svg", {
+				className: "dsh-tavern-choice-chevron",
+				width: 12, height: 12, viewBox: "0 0 16 16", fill: "none",
+				stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round",
+				"aria-hidden": "true"
+			}, h("path", { d: "M4 6.25L8 10.25l4-4" }));
+			return h("div", { className: "dsh-tavern-script-buttons", ref: trigger }, h(packUi.Popover, {
+				label, className: "dsh-tavern-script-menu", stopClicks: true, float: true,
+				trigger: ({ open, toggle }) => h("button", {
+					type: "button",
+					className: "dsh-tavern-choice-trigger",
+					"data-fork-action": "script-buttons",
+					"aria-haspopup": "menu",
+					"aria-expanded": open,
+					onClick: toggle
+				}, scriptIcon, h("span", null, label), chevronIcon),
 				content: close => [
 					...activeButtons.map(({ scriptId, name }) => h(packUi.MenuItem, {
 						key: "btn:" + JSON.stringify([scriptId, name]), onClick: () => {
 							close();
 							trigger.current?.querySelector("button")?.focus({ preventScroll: true });
-							owner.triggerButton(sessionId, scriptId, name).catch(error => tavernErrorHub.report(name, error));
+							activeOwner.triggerButton(sessionId, scriptId, name).catch(error => tavernErrorHub.report(name, error));
 						}
 					}, name)),
 					...activeExtensions.map(item => h(packUi.MenuItem, {
