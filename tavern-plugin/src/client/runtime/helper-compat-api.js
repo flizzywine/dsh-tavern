@@ -22,7 +22,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
             let saved;
             try { saved = JSON.parse(w.localStorage?.getItem(key) || '{}'); } catch (_) {}
             const store = Object.assign(Object.create(null), object(saved));
-            for (const name of ['books', 'characters', 'personas', 'presets', 'bindings', 'variables', 'scripts', 'audio', 'files', 'regexes']) {
+            for (const name of ['books', 'hostBooks', 'characters', 'personas', 'presets', 'bindings', 'variables', 'scripts', 'audio', 'files', 'regexes']) {
                 store[name] = Object.assign(Object.create(null), object(store[name]));
             }
             stores.set(key, store);
@@ -93,16 +93,21 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     }, 'hybrid', true);
     const hasHostWorldbookBridge = () => Boolean(typeof request === 'function' && (state().hostWorldbookBridge === true || state().sessionId));
     const syncedHostBooks = new Set();
+    const isHostSyncedBook = bookName => syncedHostBooks.has(bookName)
+        || Boolean(library().hostBooks && library().hostBooks[bookName])
+        || (nativeBooks.getWorldbookNames?.() || []).includes(bookName);
     expose('replaceWorldbook', async (name, entries) => {
         if (isNativeBook(name) && nativeBooks.replaceWorldbook) return nativeBooks.replaceWorldbook(nativeBookName() || name, entries);
         if (isNativeBook(name) && nativeBooks.updateWorldbookWith) return nativeBooks.updateWorldbookWith(nativeBookName() || name, () => entries);
         const key = bookKey(name);
         const normalized = normalizeEntries(entries);
         library().books[key] = normalized; save();
-        if (hasHostWorldbookBridge() && (syncedHostBooks.has(key) || state().hostWorldbookBridge === true)) {
+        if (hasHostWorldbookBridge() && (isHostSyncedBook(key) || state().hostWorldbookBridge === true)) {
             try {
                 await request('createTavernHelperWorldbook', { name: key, entries: normalized, overwrite: true });
                 syncedHostBooks.add(key);
+                library().hostBooks[key] = true;
+                save();
             } catch (_) { /* keep local fallback */ }
         }
     }, 'hybrid', true);
@@ -114,14 +119,20 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         const key = bookKey(name);
         if (w.getWorldbookNames().includes(key)) return false;
         const normalized = normalizeEntries(entries);
+        let syncedToHost = false;
         if (hasHostWorldbookBridge()) {
             try {
                 const res = await request('createTavernHelperWorldbook', { name: key, entries: normalized });
                 if (res && res.created === false && res.existed) return false;
-                if (res && res.created) syncedHostBooks.add(key);
+                if (res && res.created) {
+                    syncedHostBooks.add(key);
+                    syncedToHost = true;
+                }
             } catch (_) { /* keep local fallback */ }
         }
-        library().books[key] = normalized; save(); return true;
+        library().books[key] = normalized;
+        if (syncedToHost) library().hostBooks[key] = true;
+        save(); return true;
     }, 'hybrid', true);
     expose('createOrReplaceWorldbook', async (name, entries = []) => {
         if (!w.getWorldbookNames().includes(bookKey(name))) return w.createWorldbook(name, entries);
@@ -131,6 +142,8 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         const key = bookKey(name), books = library().books;
         if (!own(books, key)) return false;
         delete books[key];
+        syncedHostBooks.delete(key);
+        if (library().hostBooks) delete library().hostBooks[key];
         const bindings = library().bindings;
         for (const binding of Object.values(bindings)) {
             if (binding && typeof binding === 'object') {
@@ -168,7 +181,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         const next = { primary: null, additional: [], ...copy(binding) };
         const names = [next.primary, ...list(next.additional)].filter(v => typeof v === 'string' && v.trim());
         const isCurrent = !name || name === 'current' || name === state().characterName;
-        const usesLocalOnly = names.some(bookName => Object.hasOwn(library().books, bookName));
+        const usesLocalOnly = names.some(bookName => Object.hasOwn(library().books, bookName) && !isHostSyncedBook(bookName));
         if (nativeRebindCharWorldbooks && isCurrent && !usesLocalOnly) {
             const persisted = await nativeRebindCharWorldbooks(name, next);
             library().bindings[charBindingKey(name)] = copy(persisted || next);
@@ -325,8 +338,14 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     }
     constant('RawCharacter', RawCharacter);
 
-    const personaKey = name => !name || name === 'current' ? state().playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : String(name);
+    const currentUserName = () => {
+        const current = state();
+        const custom = typeof current.chatVariables?.playerName === 'string' ? current.chatVariables.playerName.trim() : '';
+        return String(custom || current.playerName || w.SillyTavern?.getContext?.()?.name1 || (globalThis.__dshTavernT?.("common.5630b886") ?? "你"));
+    };
+    const personaKey = name => !name || name === 'current' ? currentUserName() : String(name);
     const personaRecord = name => ({ avatar_id: personaKey(name) + '.png', avatar: personaKey(name) + '.png', name: personaKey(name), title: '', description: '', position: 0, depth: 2, role: 0, lorebook: '', connections: [], is_default: false, ...copy(library().personas[personaKey(name)]) });
+    expose('getUserName', currentUserName);
     expose('getPersonaNames', () => [...new Set([personaKey('current'), ...Object.keys(library().personas)])]);
     expose('getPersonaIds', () => w.getPersonaNames().map(name => personaRecord(name).avatar_id));
     expose('getCurrentPersonaName', () => personaKey('current'));

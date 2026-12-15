@@ -750,7 +750,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 						});
 						return;
 					}
-					const allowedMethods = new Set(["generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "createTavernHelperMessages", "deleteTavernHelperMessages", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks"]);
+					const allowedMethods = new Set(["generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "createTavernHelperMessages", "deleteTavernHelperMessages", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "syncTavernCustomMacros"]);
 					if (data.method === "switchSessionOpening") {
 						if (!current()) return;
 						invoke(data.method, data.args, requestProps.sessionId).then(function (result) {

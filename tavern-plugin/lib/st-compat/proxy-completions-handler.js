@@ -55,6 +55,28 @@ function normalizeOpenAiBaseUrl(rawUrl) {
   return url
 }
 
+function normalizeFallbackMessages(rawMessages) {
+  if (!Array.isArray(rawMessages)) return []
+  return rawMessages
+    .filter(m => m && typeof m === 'object')
+    .map(m => {
+      const rawRole = String(m.role || 'user').toLowerCase()
+      const role = ['system', 'user', 'assistant'].includes(rawRole) ? rawRole : 'user'
+      let content = ''
+      if (typeof m.content === 'string') {
+        content = m.content
+      } else if (Array.isArray(m.content)) {
+        content = m.content
+          .filter(part => part && part.type === 'text' && typeof part.text === 'string')
+          .map(part => part.text)
+          .join('\n')
+      } else if (m.content !== undefined && m.content !== null) {
+        content = String(m.content)
+      }
+      return { role, content }
+    })
+}
+
 function stripHopByHopHeaders(headers) {
   const skip = new Set([
     'host', 'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
@@ -315,8 +337,9 @@ export function createProxyCompletionsHandler({
       // Fallback to DSH current model
       if (typeof fallbackGenerate === 'function') {
         try {
+          const structuredMessages = normalizeFallbackMessages(body.messages)
           const result = await fallbackGenerate({
-            messages: Array.isArray(body.messages) ? body.messages : [],
+            messages: structuredMessages,
             model: body.model,
             stream: wantStream,
             body,

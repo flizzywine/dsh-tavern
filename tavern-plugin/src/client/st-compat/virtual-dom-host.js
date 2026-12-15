@@ -606,7 +606,8 @@ function createVirtualDomHostInstance(doc, win, options) {
 			node.disabled = false;
 			safeSetAttribute(node, "aria-disabled", "false");
 		} else if (spec.id === "option_start_new_chat") {
-			const onNewChat = () => {
+			const onNewChat = (event) => {
+				if (host.dispatchingNativeNewChat || (event && event.detail && event.detail.fromHost === true)) return;
 				for (const owner of Array.from(host.owners.values()).reverse()) {
 					if (typeof owner.onStartNewChat === "function") {
 						owner.onStartNewChat();
@@ -903,6 +904,43 @@ export function installStVirtualDomHost(options = {}) {
 			return host.refreshMenu();
 		},
 	};
+}
+
+export function notifyStVirtualDomNewChat(detail = {}, options = {}) {
+	const { doc, win } = resolveDocumentAndWindow(options);
+	const targetDoc = doc || activeDocument;
+	if (!targetDoc) return false;
+	const host = hostsByDocument.get(targetDoc) || null;
+	const info = detail && typeof detail === "object" ? detail : {};
+	const sessionId = info.sessionId ? String(info.sessionId) : "";
+	if (host && sessionId && info.force !== true && host.lastNotifiedNewChatSessionId === sessionId) {
+		return false;
+	}
+	const node = (host && host.allNodes.get("option_start_new_chat"))
+		|| (typeof targetDoc.getElementById === "function" ? targetDoc.getElementById("option_start_new_chat") : null);
+	if (!node || typeof node.dispatchEvent !== "function") return false;
+	if (host && sessionId) host.lastNotifiedNewChatSessionId = sessionId;
+	if (host) host.dispatchingNativeNewChat = true;
+	try {
+		const payload = Object.assign({}, info, { fromHost: true });
+		if (win && typeof win.MouseEvent === "function") {
+			node.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
+		} else if (win && typeof win.Event === "function") {
+			node.dispatchEvent(new win.Event("click", { bubbles: true, cancelable: true }));
+		} else if (typeof Event === "function") {
+			node.dispatchEvent(new Event("click", { bubbles: true, cancelable: true }));
+		}
+		if (win && typeof win.CustomEvent === "function") {
+			node.dispatchEvent(new win.CustomEvent("dsh-st-start-new-chat", { bubbles: true, detail: payload }));
+		} else if (typeof CustomEvent === "function") {
+			node.dispatchEvent(new CustomEvent("dsh-st-start-new-chat", { bubbles: true, detail: payload }));
+		}
+		return true;
+	} catch (_) {
+		return false;
+	} finally {
+		if (host) host.dispatchingNativeNewChat = false;
+	}
 }
 
 export function isStVirtualDomNode(node) {

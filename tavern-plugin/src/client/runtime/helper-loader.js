@@ -166,7 +166,6 @@
 		}
 
 		function loadTavernHelperModule(source, scriptId, previewScope, beforeMount) {
-            // @include st-compat/esm-shim.js
             if (typeof installStEsmShim === "function") installStEsmShim(window);
             // Saved card snapshots can retain the previous projected asset URL.
             // Change only the projection version, not the pinned source hash.

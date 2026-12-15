@@ -316,6 +316,13 @@ function installStSlashCommands(options) {
 						return { pipe: res && res.pipe !== undefined ? String(res.pipe) : "" };
 					} catch (_) {}
 				}
+				const newChatNode = win.document && typeof win.document.getElementById === "function"
+					? win.document.getElementById("option_start_new_chat")
+					: null;
+				if (newChatNode && typeof newChatNode.click === "function") {
+					newChatNode.click();
+					return { pipe: "started" };
+				}
 				return { pipe: "" };
 			}
 

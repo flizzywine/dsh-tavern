@@ -6,6 +6,7 @@
 
 // @include st-compat/tavern-events.js
 // @include st-compat/http-interceptor.js
+// @include st-compat/esm-shim.js
 
 function resolveStVirtualDomBridge(hostWindow) {
     const win = hostWindow || (typeof window !== "undefined" ? window : null);
@@ -19,6 +20,7 @@ function registerStCompatHostBridge({ window: targetWindow, virtualDom }) {
     const virtualDomBridge = Object.freeze({
         install: virtualDom.installStVirtualDomHost,
         sync: virtualDom.syncStVirtualDomState,
+        notifyNewChat: virtualDom.notifyStVirtualDomNewChat,
         subscribeExtensionsMenuItems: virtualDom.subscribeStExtensionsMenuItems,
         getExtensionsMenuItems: virtualDom.getStExtensionsMenuItems,
         uninstall: virtualDom.uninstallStVirtualDomHost,

@@ -1197,6 +1197,7 @@ window.__ModuleLoader__.load({
             ST_VIRTUAL_DOM_SPEC_BY_ID,
             installStVirtualDomHost,
             syncStVirtualDomState,
+            notifyStVirtualDomNewChat,
             subscribeStExtensionsMenuItems,
             getStExtensionsMenuItems,
             uninstallStVirtualDomHost,
@@ -1936,6 +1937,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.installStCompatClientHttpLayer = installStCompatClientHttpLayer;
 		exports.installStVirtualDomHost = installStVirtualDomHost;
 		exports.syncStVirtualDomState = syncStVirtualDomState;
+		exports.notifyStVirtualDomNewChat = notifyStVirtualDomNewChat;
 		exports.subscribeStExtensionsMenuItems = subscribeStExtensionsMenuItems;
 		exports.getStExtensionsMenuItems = getStExtensionsMenuItems;
 		exports.uninstallStVirtualDomHost = uninstallStVirtualDomHost;

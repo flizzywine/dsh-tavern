@@ -33,7 +33,7 @@
 			const closedEventIds = new Set();
 			const closedEventOrder = [];
 			const structuralMutationMethods = new Set(["updateTavernHelperPrompts", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "saveTavernWorldInfo", "saveTavernChatData"]);
-			const allowedMethods = new Set(["getTavernHelperContext", "generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "loadTavernWorldInfo", "saveTavernWorldInfo", "saveTavernChatData"]);
+			const allowedMethods = new Set(["getTavernHelperContext", "generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "loadTavernWorldInfo", "saveTavernWorldInfo", "saveTavernChatData", "syncTavernCustomMacros"]);
 			let activeSessionId = "";
 			let root = null;
 			let previous = null;

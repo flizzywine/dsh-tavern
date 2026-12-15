@@ -10,10 +10,12 @@ function str(value) {
 }
 
 function macroSnapshot(value = {}) {
+  const custom = Object.assign({}, value.custom && typeof value.custom === 'object' ? value.custom : {})
   return {
     userName: str(value.userName) || '你',
     local: Object.assign({}, value.local && typeof value.local === 'object' ? value.local : {}),
-    global: Object.assign({}, value.global && typeof value.global === 'object' ? value.global : {})
+    global: Object.assign({}, value.global && typeof value.global === 'object' ? value.global : {}),
+    ...(Object.keys(custom).length ? { custom } : {})
   }
 }
 
@@ -24,7 +26,8 @@ function macroProjection(value, options = {}) {
     userName: state.userName,
     lastUserMessage: str(options.lastUserMessage),
     localVariables: state.local,
-    globalVariables: state.global
+    globalVariables: state.global,
+    customMacros: state.custom
   })
   return {
     text: rendered.text,
@@ -32,7 +35,8 @@ function macroProjection(value, options = {}) {
     macroState: {
       userName: state.userName,
       local: rendered.localVariables,
-      global: rendered.globalVariables
+      global: rendered.globalVariables,
+      ...(state.custom && Object.keys(state.custom).length ? { custom: state.custom } : {})
     }
   }
 }

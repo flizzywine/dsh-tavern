@@ -50,7 +50,8 @@ const ST_ESM_MODULE_EXPORTS = {
 	"/scripts/group-chats.js": ["groups", "selected_group"],
 	"/scripts/loader.js": ["showLoader", "hideLoader", "loader"],
 	"/scripts/i18n.js": ["getCurrentLocale", "t", "translate"],
-	"/scripts/RossAscends-mods.js": ["isMobile", "humanizedDateTime"]
+	"/scripts/RossAscends-mods.js": ["isMobile", "humanizedDateTime"],
+	"/scripts/extensions/gallery/index.js": ["listGallery", "showGallery", "getGalleryFolders", "refreshGallery"]
 };
 
 function normalizeStEsmPath(specifier) {
@@ -162,7 +163,29 @@ function installStEsmShim(targetWindow) {
 			},
 			existsGlobalVariable: function () {
 				return function (k) { return Object.prototype.hasOwnProperty.call(win.getVariables?.({ type: "global" }) || {}, k); };
-			}
+			},
+			listGallery: function () {
+				return async function (characterName) {
+					try {
+						if (typeof win.fetch !== "function") return [];
+						const folder = String(characterName || ctx.name2 || "").trim();
+						const headers = Object.assign({ "Content-Type": "application/json" }, typeof ctx.getRequestHeaders === "function" ? ctx.getRequestHeaders() : {});
+						const res = await win.fetch("/api/images/list", {
+							method: "POST",
+							headers: headers,
+							body: JSON.stringify({ folder: folder })
+						});
+						if (!res || !res.ok) return [];
+						const data = await res.json();
+						return Array.isArray(data) ? data : (Array.isArray(data && data.images) ? data.images : []);
+					} catch (_) {
+						return [];
+					}
+				};
+			},
+			showGallery: function () { return async function () { return false; }; },
+			getGalleryFolders: function () { return async function () { return []; }; },
+			refreshGallery: function () { return async function () { return []; }; }
 		};
 
 		for (const name of names) {
@@ -191,10 +214,12 @@ function installStEsmShim(targetWindow) {
 	return win.__DSH_ST_ESM_SHIM__;
 }
 
-function getStEsmVirtualModuleUrl(normalizedPath, targetWindow) {
-	const win = targetWindow || window;
-	const cache = win.__dshStEsmBlobUrls || (win.__dshStEsmBlobUrls = Object.create(null));
-	if (cache[normalizedPath]) return cache[normalizedPath];
+function getStEsmVirtualModuleUrl(normalizedPath, targetWindow, options) {
+	const useDataUrl = Boolean(options && options.useDataUrl);
+	const win = targetWindow || (typeof window !== "undefined" ? window : null);
+	const cacheKey = useDataUrl ? "__dshStEsmDataUrls" : "__dshStEsmBlobUrls";
+	const cache = win ? (win[cacheKey] || (win[cacheKey] = Object.create(null))) : null;
+	if (cache && cache[normalizedPath]) return cache[normalizedPath];
 	const names = ST_ESM_MODULE_EXPORTS[normalizedPath] || [];
 	const lines = [
 		"const __m = globalThis.__DSH_ST_ESM_SHIM__(" + JSON.stringify(normalizedPath) + ");"
@@ -205,16 +230,16 @@ function getStEsmVirtualModuleUrl(normalizedPath, targetWindow) {
 	lines.push("export default __m.default;");
 	const code = lines.join("\n") + "\n";
 	let url;
-	if (typeof win.Blob === "function" && win.URL && typeof win.URL.createObjectURL === "function") {
+	if (!useDataUrl && win && typeof win.Blob === "function" && win.URL && typeof win.URL.createObjectURL === "function") {
 		url = win.URL.createObjectURL(new win.Blob([code], { type: "text/javascript" }));
 	} else {
 		url = "data:text/javascript;charset=utf-8," + encodeURIComponent(code);
 	}
-	cache[normalizedPath] = url;
+	if (cache) cache[normalizedPath] = url;
 	return url;
 }
 
-function rewriteStEsmImports(source, targetWindow) {
+function rewriteStEsmImports(source, targetWindow, options) {
 	let output = String(source ?? "");
 	// 1. Dynamic imports: import("/script.js") -> Promise.resolve(globalThis.__DSH_ST_ESM_SHIM__("/script.js"))
 	output = output.replace(/\bimport\s*\(\s*(["'])([^"'\r\n]+)\1\s*\)/g, function (match, _quote, specifier) {
@@ -226,7 +251,7 @@ function rewriteStEsmImports(source, targetWindow) {
 	output = output.replace(/(\b(?:from|import)\s*)(["'])([^"'\r\n]+)\2/g, function (match, prefix, quote, specifier) {
 		const normalized = normalizeStEsmPath(specifier);
 		if (!normalized) return match;
-		const virtualUrl = getStEsmVirtualModuleUrl(normalized, targetWindow);
+		const virtualUrl = getStEsmVirtualModuleUrl(normalized, targetWindow, options);
 		return prefix + quote + virtualUrl + quote;
 	});
 	return output;

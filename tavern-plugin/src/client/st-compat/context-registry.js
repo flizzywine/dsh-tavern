@@ -32,6 +32,26 @@ function installStVirtualContext(options) {
 		return String(key ?? "").trim().replace(/^\{\{|\}\}$/g, "").trim();
 	}
 
+	let macroSyncScheduled = false;
+	function snapshotCustomMacros() {
+		const out = Object.create(null);
+		for (const [lookupKey, entry] of customMacros.entries()) {
+			if (!lookupKey || !entry) continue;
+			out[lookupKey] = evaluateMacroValue(entry);
+		}
+		return Object.assign({}, out);
+	}
+	function scheduleCustomMacroSync() {
+		if (macroSyncScheduled || typeof request !== "function") return;
+		macroSyncScheduled = true;
+		Promise.resolve().then(function () {
+			macroSyncScheduled = false;
+			try {
+				Promise.resolve(request("syncTavernCustomMacros", { macros: snapshotCustomMacros() })).catch(function () {});
+			} catch (_) {}
+		});
+	}
+
 	function registerMacro(key, valueOrFn, description) {
 		const normalized = normalizeMacroKey(key);
 		if (!normalized) return false;
@@ -41,13 +61,16 @@ function installStVirtualContext(options) {
 			value: valueOrFn,
 			description: typeof description === "string" ? description : ""
 		});
+		scheduleCustomMacroSync();
 		return true;
 	}
 
 	function unregisterMacro(key) {
 		const normalized = normalizeMacroKey(key);
 		if (!normalized) return false;
-		return customMacros.delete(normalized.toLowerCase());
+		const deleted = customMacros.delete(normalized.toLowerCase());
+		if (deleted) scheduleCustomMacroSync();
+		return deleted;
 	}
 
 	function evaluateMacroValue(entry, extraArg) {

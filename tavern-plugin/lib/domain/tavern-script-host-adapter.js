@@ -1201,6 +1201,33 @@ export function createTavernScriptHostAdapter(options = {}) {
     return { updated: true, extensionSettings }
   }
 
+  async function syncCustomMacros(sessionId, macros) {
+    const sanitized = Object.create(null)
+    if (macros && typeof macros === 'object' && !Array.isArray(macros)) {
+      for (const [k, v] of Object.entries(macros)) {
+        const key = str(k).trim().toLowerCase()
+        if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+        if (v === undefined || v === null) continue
+        sanitized[key] = str(v)
+      }
+    }
+    const nextCustom = Object.assign({}, sanitized)
+    return await serializeMutation('chat:' + str(sessionId), async () => {
+      const chat = await resolveChat(sessionId)
+      const currentMacroState = chat.macroState && typeof chat.macroState === 'object'
+        ? chat.macroState
+        : { userName: '你', local: {}, global: {} }
+      chat.macroState = {
+        ...currentMacroState,
+        custom: nextCustom
+      }
+      if (typeof options.writeChat === 'function') {
+        await options.writeChat(chat, { source: 'tavern-helper.custom-macros' })
+      }
+      return { updated: true, macros: nextCustom }
+    })
+  }
+
   async function context(sessionId, chatValue, transientUserText = '', indices, contextOptions = {}) {
     const selected = !chatValue && !transientUserText && !indices ? await options.resolveHelperContext?.(sessionId) : undefined
     const chat = chatValue || selected?.chat || await resolveChat(sessionId)
@@ -1281,7 +1308,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     getWorldbook, replaceWorldbook, patchWorldbook, createWorldbook, rebindWorldbooks,
     readFullPromptTemplateState, saveFullPromptTemplateState,
     saveFullPromptTemplateSettings, readGlobalPromptTemplateSettings, saveGlobalPromptTemplateSettings,
-    saveFullPromptTemplateGlobals, saveExtensionSettings, saveChatData,
+    saveFullPromptTemplateGlobals, saveExtensionSettings, saveChatData, syncCustomMacros,
     loadWorldInfo, saveWorldInfo,
     transactionContext: settlement.context,
     claimWork: (sessionId, runtimeId, ready, initError, baseline) =>

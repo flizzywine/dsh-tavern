@@ -302,7 +302,10 @@
 				embeddedImages: installTavernEmbeddedImages.toString(),
 				pointerTiltGuard: installTavernPointerTiltGuard.toString(),
 				frameFormGuard: installTavernFrameFormGuard.toString(),
-				frameSoundtrack: installTavernFrameSoundtrack.toString()
+				frameSoundtrack: installTavernFrameSoundtrack.toString(),
+				stEsmShimBootstrap: typeof ST_ESM_MODULE_EXPORTS === "object" && typeof normalizeStEsmPath === "function" && typeof installStEsmShim === "function"
+					? "(function(){const ST_ESM_MODULE_EXPORTS=" + JSON.stringify(ST_ESM_MODULE_EXPORTS) + ";" + normalizeStEsmPath.toString() + ";" + installStEsmShim.toString() + ";installStEsmShim(window);})()"
+					: ""
 			});
 			return tavernFrameStaticSourcesCache;
 		}
@@ -421,7 +424,18 @@
             const sizingStyle = !sizing ? "" : '<style data-dsh-tavern-sizing>html[data-dsh-tavern-sizing-scroll]{overflow-y:auto!important}html[data-dsh-tavern-sizing-scroll] body{overflow-y:visible!important}' + (sizing.mode === "content" ? '' : 'html:root,html:root body{height:100%!important;min-height:0!important}html:root body{white-space:normal}') + '</style>';
 			// Card module scripts wait for the helper globals (z, YAML) as the script sandbox does;
 			// otherwise a module using them at top level races the async import.
-			const frameHtml = helperShim || preparationRuntime ? String(html).replace(/<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*>/gi, tag => /\bsrc\s*=/i.test(tag) ? tag : tag + 'await window.__dshTavernHelperReady;') : html;
+			// Also rewrite ST native ESM imports (e.g. import("/script.js"), import("/scripts/..."))
+			// inside inline <script type="module"> blocks (such as regex_scripts rendered modules).
+			let hasRewrittenStEsm = false;
+			const frameHtml = String(html).replace(/<script\b([^>]*\btype\s*=\s*["']?module["']?[^>]*)>([\s\S]*?)<\/script>/gi, function (full, attrs, body) {
+				if (/\bsrc\s*=/i.test(attrs)) return full;
+				const rewritten = typeof rewriteStEsmImports === "function"
+					? rewriteStEsmImports(body, null, { useDataUrl: true })
+					: body;
+				if (rewritten !== body) hasRewrittenStEsm = true;
+				const prefix = helperShim || preparationRuntime ? "await window.__dshTavernHelperReady;" : "";
+				return "<script" + attrs + ">" + prefix + rewritten + "<\/script>";
+			});
 			const cleanRuntimeReporter = runtimeReporter.replace('addEventListener("load",schedule);schedule();', 'addEventListener("load",schedule);addEventListener("resize",schedule);schedule();').replace("capturedAt:Date.now(),", "capturedAt:Date.now(),layout:window.__dshTavernFrameLayout?window.__dshTavernFrameLayout():null,").replace('dom=copy.innerHTML;', 'Array.from(copy.querySelectorAll("script[data-dsh-tavern-text-colors],script[data-dsh-tavern-touch]")).forEach(function(node){node.remove();});dom=copy.innerHTML;');
 			return '<!doctype html><html><head><meta charset="utf-8">'
                 + '<script data-dsh-tavern-crypto>(' + sources.cryptoSubtlePolyfill + ')(window);<\/script>'
@@ -439,7 +453,8 @@
 				// inside a dark DSH theme.
 				+ '<style>@layer dsh-tavern-base,theme,base,components,utilities;html,body,*{scrollbar-width:none!important;scrollbar-gutter:auto!important}*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}html[data-dsh-tavern-scroll]{overflow-y:auto!important}html[data-dsh-tavern-scroll] body{overflow-y:visible!important}@layer dsh-tavern-base{:root{color-scheme:' + (input && /^(light|dark)$/.test(input.colorScheme) ? input.colorScheme : 'light dark') + '}html,body{box-sizing:border-box;margin:0;min-height:0;background:transparent;color:CanvasText;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.75}body{padding:0 1px;overflow-wrap:anywhere;white-space:pre-wrap}body>*{white-space:normal}maintext{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.dsh-tavern-plain-text{white-space:pre-wrap;overflow-wrap:anywhere}*,*:before,*:after{box-sizing:border-box}img,video,svg,canvas{max-width:100%;height:auto}pre{max-width:100%;overflow:auto;white-space:pre-wrap}table{max-width:100%;border-collapse:collapse}a{color:LinkText}}</style>' + (preparationRuntime ? preparationRuntime.head : helperDependencies) + ((!sizing || sizing.mode === "content") && !hostSized ? '<style data-dsh-tavern-content-roots>html:root,html:root body{height:auto!important;min-height:0!important}html:root[data-dsh-tavern-viewport-roots],html:root[data-dsh-tavern-viewport-roots] body{height:100%!important}</style>' : '') + tavernStaticAssetShim() + '<script data-dsh-tavern-remote-document>(' + installTavernRemoteDocumentLoader.toString() + ')();<\/script>' + storageShim + forkStorageShim + helperShim + interactiveHelperShim + mvuViewObservationShim + cleanRuntimeReporter + sizingStyle
 				+ (input && input.helperContext && input.helperContext.openingHost ? '<script data-dsh-tavern-session-opening>(' + installSessionOpeningBridge.toString() + ')(' + token + ',' + JSON.stringify(Object.assign({}, input.helperContext.openingHost, { extensionSettings: input.helperContext.extensionSettings || {}, lifecycleRevision: input.helperContext.lifecycleRevision })).replace(/</g, '\\u003c') + ');<\/script>' : '')
-				+ (helperShim ? '<script data-dsh-tavern-frame-chat-context>(' + sources.installHelperContext + ')({window:window,facade:window.SillyTavern,context:window.__dshTavernReadHelperContext});<\/script>' : '') + characterShim
+				+ (helperShim ? '<script data-dsh-tavern-frame-chat-context>(' + sources.installHelperContext + ')({window:window,facade:window.SillyTavern,context:window.__dshTavernReadHelperContext});<\/script>' : '')
+				+ ((hasRewrittenStEsm || helperShim) && sources.stEsmShimBootstrap ? '<script data-dsh-tavern-st-esm-shim>' + sources.stEsmShimBootstrap + '<\/script>' : '') + characterShim
 				+ (input && input.helperContext ? '<script data-dsh-tavern-frame-variable-aliases>(' + installTavernFrameVariableAliases.toString() + ')();<\/script>' : '')
 				+ (input && input.helperContext && input.persistent === true && input.preserveInstance !== true ? '<script data-dsh-tavern-status-refresh>(' + installTavernStatusRefresh.toString() + ')(' + token + ');<\/script>' : '')
 				+ (input && input.openingPreview ? '<script data-dsh-tavern-opening-preview>(function(){const install=()=>(' + installOpeningPreviewBridge.toString() + ')(' + token + ',' + JSON.stringify(input.openingPreview).replace(/</g, '\\u003c') + ');if(window.__dshTavernHelperReady)window.__dshTavernHelperReady.then(install);else install();})();<\/script>' : '')

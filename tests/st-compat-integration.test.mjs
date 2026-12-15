@@ -7,16 +7,20 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
-import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
+import { helperClient, helperHostHarness } from './fixtures/helper-host-harness.mjs'
 import { createStCompatGateway } from '../tavern-plugin/lib/st-compat/http-gateway.js'
 import { cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
 import { createTemplateHandlers } from '../tavern-plugin/lib/rpc/template.js'
 import {
   installStVirtualDomHost,
+  notifyStVirtualDomNewChat,
   syncStVirtualDomState,
   uninstallStVirtualDomHost,
 } from '../tavern-plugin/src/client/st-compat/virtual-dom-host.js'
+import { resolveRuntimePresetMacros } from '../tavern-plugin/lib/domain/runtime-presets.js'
+import { compileSillyTavernRequest } from '../tavern-plugin/lib/domain/sillytavern-compatibility.js'
+import { resolveRuntimeMacroText } from '../tavern-plugin/lib/domain/runtime-content-projection.js'
 
 const plain = value => JSON.parse(JSON.stringify(value))
 
@@ -651,6 +655,357 @@ test('闭环 6：GET /scripts/extensions/third-party/:extName/manifest.json 虚�
       assert.equal(json.version, c.expectedVersion)
       assert.equal(json.author, 'DSH Tavern')
     }
+  } finally {
+    await rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('回归 1：createWorldbook 落盘宿主库后 rebindCharWorldbooks 不再误判 usesLocalOnly，真正绑定到宿主原生链路', async () => {
+  const importedBooks = new Map()
+  let currentBindings = [{ kind: 'card', cardPath: 'cards/xinghai.json' }]
+  const chat = {
+    id: 'chat-wb-rebind',
+    sessionId: 'session-wb-rebind',
+    cardPath: 'cards/xinghai.json',
+    cardName: '星海',
+    cardDefinitionSnapshot: { name: '星海', character_book: { name: '星海主书', entries: [] } },
+    messages: [],
+  }
+  const worldBooks = {
+    async catalog() {
+      return {
+        standalone: Array.from(importedBooks.values()).map(b => ({
+          kind: 'standalone',
+          path: b.path,
+          name: b.name,
+          displayName: b.name,
+          source: { kind: 'standalone', path: b.path },
+        })),
+        embedded: [{ kind: 'card', cardPath: 'cards/xinghai.json', name: '星海主书', displayName: '星海主书' }],
+        diagnostics: [],
+      }
+    },
+    async import(payload) {
+      const parsed = JSON.parse(payload.text)
+      const name = String(parsed.name || payload.name.replace(/\.json$/i, ''))
+      const p = `worldbooks/${name}.json`
+      importedBooks.set(p, { path: p, name, document: parsed })
+      return { kind: 'standalone', path: p, name, entryCount: Object.keys(parsed.entries || {}).length }
+    },
+    async binding() {
+      return {
+        kind: 'multiple',
+        books: currentBindings.map(source => ({ available: true, source })),
+      }
+    },
+    async setBindings(_cardPath, next) {
+      currentBindings = structuredClone(next)
+      return currentBindings
+    },
+    async bound() {
+      return {
+        view: {
+          displayName: '星海主书',
+          entries: Array.from(importedBooks.values()).flatMap(b => Object.values(b.document.entries || {})),
+        },
+      }
+    },
+  }
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat: async () => chat,
+    writeChat: async next => { Object.assign(chat, next) },
+    readCard: async () => ({ name: '星海', path: 'cards/xinghai.json', character_book: { name: '星海主书', entries: [] } }),
+    hasScripts: async () => true,
+    worldBooks,
+    scriptDispatch: { dispatch: async () => ({ handled: true }) },
+    presetRegexScripts: async () => [],
+  })
+  const handlers = createTemplateHandlers({ tavernScriptHostAdapter: adapter, str: v => String(v ?? '') })
+  const rebindCalls = []
+
+  let run
+  run = helperHostHarness({
+    sessionId: 'session-wb-rebind',
+    chatId: 'chat-wb-rebind',
+    characterName: '星海',
+    hostWorldbookBridge: true,
+    worldbook: { name: '星海主书', entries: [] },
+    messages: [],
+  }, {
+    onCall(msg) {
+      if (msg.type !== 'dsh-tavern-helper-call') return
+      if (msg.method === 'createTavernHelperWorldbook') {
+        handlers.createTavernHelperWorldbook({ sessionId: 'session-wb-rebind', ...msg.args })
+          .then(res => run.reply(msg, res), err => run.reply(msg, err.message, false))
+      } else if (msg.method === 'rebindTavernHelperWorldbooks') {
+        rebindCalls.push(msg.args)
+        handlers.rebindTavernHelperWorldbooks({ sessionId: 'session-wb-rebind', ...msg.args })
+          .then(res => run.reply(msg, res), err => run.reply(msg, err.message, false))
+      }
+    },
+  })
+
+  const w = run.window
+  const created = await w.createWorldbook('星海动态设定', [
+    { name: '设定A', content: '星海扩展内容', strategy: { type: 'constant', keys: ['星海'] } },
+  ])
+  assert.equal(created, true)
+  assert.ok(importedBooks.has('worldbooks/星海动态设定.json'))
+
+  await w.rebindCharWorldbooks('current', { primary: '星海主书', additional: ['星海动态设定'] })
+  assert.equal(rebindCalls.length, 1, 'rebindTavernHelperWorldbooks must be called for host-synced worldbook')
+  assert.deepEqual(currentBindings, [
+    { kind: 'card', cardPath: 'cards/xinghai.json' },
+    'worldbooks/星海动态设定.json',
+  ])
+})
+
+test('回归 2：/newchat 与 #option_start_new_chat 双向打通且不触发递归死循环', async () => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div data-conversation-scroll></div></body></html>', {
+    url: 'http://localhost/',
+  })
+  const hostWin = dom.window
+  const hostDoc = dom.window.document
+
+  // 1. Host slash executor handles /newchat via dsh-tavern-new-game
+  const newGameEvents = []
+  hostWin.addEventListener('dsh-tavern-new-game', event => {
+    event.detail.handled = true
+    newGameEvents.push(event.detail.sessionId)
+    event.detail.respond(true)
+  })
+  const executeSlash = helperClient.createTavernFrameSlashExecutor({ sessions: { scope: () => null, binding: () => null }, get: () => null }, hostWin)
+  const slashResult = await executeSlash('/newchat', 'session-newchat-1')
+  assert.equal(slashResult, 'started')
+  assert.deepEqual(newGameEvents, ['session-newchat-1'])
+
+  // 2. Virtual DOM #option_start_new_chat: host notification notifies script listeners WITHOUT looping back to onStartNewChat
+  let onStartNewChatCount = 0
+  const vdomHandle = installStVirtualDomHost({
+    window: hostWin,
+    document: hostDoc,
+    ownerId: 'newchat-bidir-test',
+    onStartNewChat() {
+      onStartNewChatCount += 1
+    },
+  })
+  const node = hostDoc.getElementById('option_start_new_chat')
+  assert.ok(node)
+  let scriptClicks = 0
+  let scriptCustomEvents = 0
+  node.addEventListener('click', () => { scriptClicks += 1 })
+  node.addEventListener('dsh-st-start-new-chat', () => { scriptCustomEvents += 1 })
+
+  const notified = notifyStVirtualDomNewChat({ sessionId: 'session-newchat-2', reason: 'startChat' }, { window: hostWin, document: hostDoc })
+  assert.equal(notified, true)
+  assert.equal(scriptClicks, 1)
+  assert.equal(scriptCustomEvents, 1)
+  assert.equal(onStartNewChatCount, 0, 'host-originated new chat notification must not re-trigger onStartNewChat')
+
+  // Duplicate notification for the same sessionId is deduplicated
+  assert.equal(notifyStVirtualDomNewChat({ sessionId: 'session-newchat-2' }, { window: hostWin, document: hostDoc }), false)
+  assert.equal(scriptClicks, 1)
+
+  // 3. Script-initiated click on #option_start_new_chat DOES trigger onStartNewChat
+  node.click()
+  assert.equal(onStartNewChatCount, 1)
+  vdomHandle.uninstall()
+})
+
+test('回归 3：TavernHelper.getUserName() 与 SillyTavern.getContext().name1 一致并响应 playerName 变更', async () => {
+  const run = helperHostHarness({
+    sessionId: 'session-uname-1',
+    chatId: 'chat-uname-1',
+    playerName: '漂泊者',
+    characterName: '今汐',
+    messages: [],
+  })
+  const w = run.window
+  assert.equal(typeof w.getUserName, 'function')
+  assert.equal(typeof w.TavernHelper.getUserName, 'function')
+  assert.equal(w.getUserName(), '漂泊者')
+  assert.equal(w.TavernHelper.getUserName(), '漂泊者')
+  assert.equal(w.TavernHelper.getUserName(), w.SillyTavern.getContext().name1)
+
+  run.receive({
+    type: 'dsh-tavern-helper-context',
+    context: {
+      sessionId: 'session-uname-1',
+      chatId: 'chat-uname-1',
+      playerName: '漂泊者',
+      chatVariables: { playerName: '阿漂' },
+      characterName: '今汐',
+      messages: [],
+    },
+  })
+  assert.equal(w.TavernHelper.getUserName(), '阿漂')
+  assert.equal(w.SillyTavern.getContext().name1, '阿漂')
+})
+
+test('回归 4：SillyTavern.registerMacro / unregisterMacro 同步到服务端 macroState.custom 并参与主模型 Prompt 拼装', async () => {
+  const chat = {
+    id: 'chat-macro-1',
+    sessionId: 'session-macro-1',
+    cardPath: 'cards/log.json',
+    cardName: '日志卡',
+    macroState: { userName: '旅人', local: {}, global: {} },
+    messages: [],
+  }
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat: async () => chat,
+    writeChat: async next => { Object.assign(chat, next) },
+    readCard: async () => ({ name: '日志卡', path: 'cards/log.json' }),
+    worldBooks: { bound: async () => ({ name: 'Book', entries: [] }) },
+    scriptDispatch: { dispatch: async () => ({ handled: true }) },
+  })
+  const handlers = createTemplateHandlers({ tavernScriptHostAdapter: adapter, str: v => String(v ?? '') })
+  const syncDone = []
+
+  let run
+  run = helperHostHarness({
+    sessionId: 'session-macro-1',
+    chatId: 'chat-macro-1',
+    playerName: '旅人',
+    characterName: '日志卡',
+    messages: [],
+  }, {
+    onCall(msg) {
+      if (msg.type === 'dsh-tavern-helper-call' && msg.method === 'syncTavernCustomMacros') {
+        const p = handlers.syncTavernCustomMacros({ sessionId: 'session-macro-1', ...msg.args })
+          .then(res => run.reply(msg, res), err => run.reply(msg, err.message, false))
+        syncDone.push(p)
+      }
+    },
+  })
+
+  const ctx = run.window.SillyTavern.getContext()
+  ctx.registerMacro('runtime_log', () => 'HP=98,MP=50')
+  ctx.registerMacro('weather_tag', '暴雨')
+  await Promise.resolve()
+  await Promise.all(syncDone)
+
+  assert.deepEqual(chat.macroState.custom, { runtime_log: 'HP=98,MP=50', weather_tag: '暴雨' })
+
+  // Verify server-side preset macro resolution & ST request compilation both expand synced custom macros
+  const presetResult = resolveRuntimePresetMacros({
+    front: { entries: [{ id: 'f1', role: 'system', content: '当前状态：{{runtime_log}} / {{weather_tag}}' }] },
+    middle: { entries: [] },
+    back: { entries: [] },
+  }, { charName: '日志卡', macroState: chat.macroState })
+  assert.equal(presetResult.snapshot.front.entries[0].content, '当前状态：HP=98,MP=50 / 暴雨')
+
+  const compiled = compileSillyTavernRequest({
+    card: { name: '日志卡', description: '天气={{weather_tag}}' },
+    preset: {
+      entries: [
+        { identifier: 'main', ordered: true, enabled: true, role: 'system', content: '状态={{runtime_log}}' },
+        { identifier: 'charDescription', ordered: true, enabled: true, marker: true },
+        { identifier: 'chatHistory', ordered: true, enabled: true, marker: true },
+      ],
+    },
+    userName: '旅人',
+    macroState: chat.macroState,
+    resolveMacros: resolveRuntimeMacroText,
+    history: [{ role: 'user', text: '查看{{runtime_log}}' }],
+  })
+  assert.ok(compiled.messages.some(m => m.content.includes('状态=HP=98,MP=50')))
+  assert.ok(compiled.messages.some(m => m.content.includes('天气=暴雨')))
+  assert.ok(compiled.messages.some(m => m.content.includes('查看HP=98,MP=50')))
+
+  // Unregistering syncs removal to server
+  ctx.unregisterMacro('weather_tag')
+  await Promise.resolve()
+  await Promise.all(syncDone)
+  assert.deepEqual(chat.macroState.custom, { runtime_log: 'HP=98,MP=50' })
+})
+
+test('回归 5：/scripts/extensions/gallery/index.js 虚拟导出与 frame-document 内联 <script type="module"> ESM 重写', async () => {
+  const html = [
+    '<div id="app"></div>',
+    '<script type="module">',
+    'import { listGallery, showGallery } from "/scripts/extensions/gallery/index.js";',
+    'const scriptMod = await import("/script.js");',
+    'console.log(listGallery, showGallery, scriptMod);',
+    '</script>',
+  ].join('\n')
+  const docHtml = helperClient.buildTavernFrameDocument({
+    token: 'tok-esm-1',
+    content: html,
+    helperContext: {
+      chatId: 'chat-esm-1',
+      playerName: '旅人',
+      characterName: '原著指导',
+      messages: [],
+    },
+  })
+  assert.ok(docHtml.includes('data-dsh-tavern-st-esm-shim'), 'frame document should inject ST ESM shim bootstrap')
+  assert.ok(docHtml.includes('Promise.resolve(globalThis.__DSH_ST_ESM_SHIM__("/script.js"))'), 'dynamic import("/script.js") should be rewritten')
+  assert.ok(docHtml.includes('data:text/javascript;charset=utf-8,'), 'static gallery import should be rewritten to self-contained data URL')
+  assert.ok(!docHtml.includes('from "/scripts/extensions/gallery/index.js"'), 'raw gallery specifier must not remain')
+
+  // Verify gallery virtual module exports & listGallery bridge
+  const esmSrc = await readFile(new URL('../tavern-plugin/src/client/st-compat/esm-shim.js', import.meta.url), 'utf8')
+  const fetchedCalls = []
+  const fakeWin = {
+    SillyTavern: {
+      getContext: () => ({
+        name2: '原著指导',
+        getRequestHeaders: () => ({ 'X-CSRF-Token': 'dsh-tavern' }),
+      }),
+    },
+    fetch: async (url, init) => {
+      fetchedCalls.push({ url, body: JSON.parse(init.body) })
+      return { ok: true, json: async () => [{ path: '/img/a.png' }] }
+    },
+  }
+  vm.runInNewContext(`${esmSrc}\ninstallStEsmShim(fakeWin);`, { fakeWin })
+  const galleryMod = fakeWin.__DSH_ST_ESM_SHIM__('/scripts/extensions/gallery/index.js')
+  assert.equal(typeof galleryMod.listGallery, 'function')
+  assert.equal(typeof galleryMod.showGallery, 'function')
+  assert.equal(typeof galleryMod.getGalleryFolders, 'function')
+  assert.equal(typeof galleryMod.refreshGallery, 'function')
+  const images = await galleryMod.listGallery('原著指导')
+  assert.deepEqual(images, [{ path: '/img/a.png' }])
+  assert.deepEqual(fetchedCalls, [{ url: '/api/images/list', body: { folder: '原著指导' } }])
+})
+
+test('回归 6：POST /api/backends/chat-completions/generate 回退 DSH 模型时保留结构化 messages (system/user/assistant)', async () => {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-int-fallback-'))
+  try {
+    const received = []
+    const gateway = createStCompatGateway({
+      dataRoot,
+      fallbackGenerate: async payload => {
+        received.push(payload)
+        return { text: '结构化回复', model: 'dsh-structured' }
+      },
+    })
+    const gwFetch = createGatewayFetch(gateway, { 'x-dsh-tavern-session-id': 'session-msg-1' })
+    const res = await gwFetch('/api/backends/chat-completions/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'dsh-default',
+        temperature: 0.7,
+        messages: [
+          { role: 'system', content: '你是系统设定' },
+          { role: 'user', content: [{ type: 'text', text: '第一段' }, { type: 'text', text: '第二段' }] },
+          { role: 'assistant', content: '上一轮回答' },
+          { role: 'user', content: '继续' },
+        ],
+      }),
+    })
+    assert.equal(res.status, 200)
+    const json = await res.json()
+    assert.equal(json.choices[0].message.content, '结构化回复')
+    assert.equal(received.length, 1)
+    assert.equal(received[0].sessionId, 'session-msg-1')
+    assert.deepEqual(received[0].messages, [
+      { role: 'system', content: '你是系统设定' },
+      { role: 'user', content: '第一段\n第二段' },
+      { role: 'assistant', content: '上一轮回答' },
+      { role: 'user', content: '继续' },
+    ])
   } finally {
     await rm(dataRoot, { recursive: true, force: true })
   }

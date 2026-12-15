@@ -449,7 +449,7 @@
 					} : null,
 					onStartNewChat: sid ? function () {
 						if (typeof options.executeSlash === "function") {
-							Promise.resolve(options.executeSlash("/newchat", { sessionId: sid })).catch(function () {});
+							Promise.resolve(options.executeSlash("/newchat", sid)).catch(function () {});
 						} else if (hostWindow && typeof hostWindow.dispatchEvent === "function" && typeof hostWindow.CustomEvent === "function") {
 							hostWindow.dispatchEvent(new hostWindow.CustomEvent("dsh-tavern-st-start-new-chat", { detail: { sessionId: sid } }));
 						}
@@ -541,6 +541,9 @@
 					});
 				}
 				syncVirtualDom(current);
+				if (previous && current && previous.sessionId !== current.sessionId && typeof notifyStVirtualDomNewChat === "function") {
+					notifyStVirtualDomNewChat({ sessionId: current.sessionId, previousSessionId: previous.sessionId }, { window: hostWindow, document: hostWindow && hostWindow.document });
+				}
 				publish();
 			}
 			function resume() {

@@ -728,6 +728,7 @@ export async function apply(ctx, config) {
     macroState.userName = result.macroState.userName
     macroState.local = result.macroState.local
     macroState.global = result.macroState.global
+    if (result.macroState.custom) macroState.custom = result.macroState.custom
     return result.renderedText
   }
 
@@ -3256,7 +3257,28 @@ export async function apply(ctx, config) {
     renameConversation: async (id, title) => dispatch('renameConversation', { id, title }),
     deleteChat: async id => dispatch('deleteChat', { id }),
     getModelCatalog: async sessionId => (await dispatch('getTavernModelCatalog', { sessionId }).catch(() => ({}))).models || [],
-    fallbackGenerate: async ({ messages, model, sessionId }) => {
+    fallbackGenerate: async ({ messages, model, body, sessionId }) => {
+      const structured = (Array.isArray(messages) ? messages : [])
+        .filter(m => m && typeof m === 'object' && typeof m.content === 'string' && m.content.trim() !== '')
+        .map(m => ({
+          role: ['system', 'user', 'assistant'].includes(String(m.role || '').toLowerCase()) ? String(m.role).toLowerCase() : 'user',
+          content: m.content,
+        }))
+      if (structured.length > 0) {
+        const completion = { messages: structured }
+        if (body && typeof body === 'object') {
+          if (body.temperature !== undefined) completion.temperature = body.temperature
+          if (body.max_tokens !== undefined) completion.max_tokens = body.max_tokens
+          if (body.max_completion_tokens !== undefined) completion.max_completion_tokens = body.max_completion_tokens
+        }
+        try {
+          return await dispatch('generateTavernHelperRaw', { sessionId, completion })
+        } catch {
+          // Fall back to flattened prompt only when structured completion is unsupported
+          const prompt = structured.map(m => `${m.role}: ${m.content}`).join('\n')
+          return await dispatch('generateTavernHelper', { sessionId, prompt, model })
+        }
+      }
       const prompt = (messages || []).map(m => `${m.role || 'user'}: ${typeof m.content === 'string' ? m.content : ''}`).join('\n')
       return await dispatch('generateTavernHelper', { sessionId, prompt, model })
     },

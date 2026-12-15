@@ -238,6 +238,9 @@ export function createTemplateHandlers(deps) {
     async saveTavernChatData(args) {
       return await tavernScriptHostAdapter.saveChatData(args && args.sessionId, args && args.request)
     },
+    async syncTavernCustomMacros(args) {
+      return await tavernScriptHostAdapter.syncCustomMacros(args && args.sessionId, args && args.macros)
+    },
     async saveTavernExtensionSettings(args) {
       return await tavernScriptHostAdapter.saveExtensionSettings(args && args.sessionId, args && args.settings, args && args.expectedSettings)
     },
