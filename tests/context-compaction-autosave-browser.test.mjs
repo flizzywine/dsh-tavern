@@ -1,0 +1,107 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
+import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
+
+// 设置 › DSH Tavern › 高级 › 上下文压缩 saves like the rest of the page: a menu on pick, a number on Enter / blur,
+// never while typing, never an invalid or unchanged value (each save restarts the compaction count).
+async function openCompaction(t, { fail } = {}) {
+  let stored = { defaultPlaySettings: { playerName: '你', backgroundTasks: {} } }
+  const saves = []
+  const opened = await openTavernSettings(t, {
+    contextOptions: { locale: 'zh-CN' },
+    respond(method, args) {
+      if (method === 'getTavernSettings') return { settings: presentTavernSettings(stored, {}), modelCatalog: [] }
+      if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [] } }
+      if (method === 'updateTavernSettings') {
+        if (fail?.(args.patch)) throw new Error('磁盘已满')
+        stored = applyTavernSettingsPatch(stored, args.patch)
+        saves.push(args.patch.contextCompaction)
+        return { settings: presentTavernSettings(stored, {}) }
+      }
+      return undefined
+    }
+  })
+  const block = opened.page.getByRole('group', { name: '上下文压缩', exact: true })
+  await block.getByRole('button', { name: /^压缩模式：/ }).waitFor()
+  return { ...opened, block, saves, stored: () => stored }
+}
+
+const until = async (check, ms = 3000) => {
+  const end = Date.now() + ms
+  while (!check()) { if (Date.now() > end) throw new Error('timed out'); await new Promise(resolve => setTimeout(resolve, 20)) }
+}
+
+test('压缩设置即改即存：下拉选中即存，数字回车或失焦才存，没有保存按钮', async t => {
+  const { page, block, saves, stored } = await openCompaction(t)
+  assert.equal(await block.getByRole('button', { name: /保存/ }).count(), 0)
+  assert.equal(await block.getByText('有未保存的修改').count(), 0)
+
+  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
+  await until(() => saves.length === 1)
+  assert.deepEqual(saves[0], { mode: 'rounds', rounds: 20, percent: 80, retainRounds: 10 })
+  assert.equal(await block.getByText('已保存').count(), 0, 'saves silently')
+
+  const rounds = block.getByRole('textbox', { name: '剧情轮数', exact: true })
+  await rounds.fill('35')
+  await page.waitForTimeout(150)
+  assert.equal(saves.length, 1, 'typing alone does not save')
+  await rounds.blur()
+  await until(() => saves.length === 2)
+  assert.equal(saves[1].rounds, 35)
+  assert.equal(stored().contextCompaction.rounds, 35)
+
+  const retain = block.getByRole('textbox', { name: '压缩后保留最近几轮原文', exact: true })
+  await retain.fill('4')
+  await retain.press('Enter')
+  await until(() => saves.length === 3)
+  assert.deepEqual(saves[2], { mode: 'rounds', rounds: 35, percent: 80, retainRounds: 4 })
+})
+
+test('同值不重复保存，不会重复重新计数', async t => {
+  const { page, block, saves, stored } = await openCompaction(t)
+  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
+  await until(() => saves.length === 1)
+  const revision = stored().contextCompaction.revision
+  assert.ok(revision > 0)
+
+  const rounds = block.getByRole('textbox', { name: '剧情轮数', exact: true })
+  await rounds.click()
+  await rounds.press('Enter')
+  await rounds.fill('20')
+  await rounds.blur()
+  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
+  await page.waitForTimeout(200)
+  assert.equal(saves.length, 1)
+  assert.equal(stored().contextCompaction.revision, revision, 'the count baseline is not restarted')
+})
+
+test('非法值不保存并就地提示，Esc 回到上次保存的值；保存失败时提示并保持原值', async t => {
+  const { page, block, saves, stored } = await openCompaction(t, { fail: patch => patch.contextCompaction.retainRounds === 7 })
+  await block.getByRole('button', { name: /^压缩模式：/ }).click()
+  await page.getByRole('menuitemradio', { name: '每 N 轮自动压缩', exact: true }).click()
+  await until(() => saves.length === 1)
+
+  const rounds = block.getByRole('textbox', { name: '剧情轮数', exact: true })
+  for (const bad of ['0', '1001', '2.5']) {
+    await rounds.fill(bad)
+    await rounds.blur()
+    await block.getByRole('alert').waitFor()
+    assert.equal(await rounds.getAttribute('aria-invalid'), 'true')
+  }
+  assert.equal(saves.length, 1)
+  await rounds.focus()
+  await rounds.press('Escape')
+  assert.equal(await rounds.inputValue(), '20')
+  assert.equal(await block.getByRole('alert').count(), 0)
+
+  const retain = block.getByRole('textbox', { name: '压缩后保留最近几轮原文', exact: true })
+  await retain.fill('7')
+  await retain.press('Enter')
+  await block.getByText('保存失败：磁盘已满', { exact: true }).waitFor()
+  assert.equal(await retain.inputValue(), '10')
+  assert.equal(stored().contextCompaction.retainRounds, 10)
+})
