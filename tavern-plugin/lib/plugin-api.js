@@ -13,7 +13,7 @@ import { createPluginImageCatalog } from './domain/plugin-image-catalog.js'
 import { packPictureCopy } from './domain/image-character-appearance.js'
 import path from 'node:path'
 import { publicPluginMedia, pluginMediaSession } from './domain/plugin-media.js'
-import { normalizeGameSettings, coerceSetting, settingValues } from './domain/plugin-game-settings.js'
+import { normalizeGameSettings, coerceSetting, settingValues, settingOverrides } from './domain/plugin-game-settings.js'
 import { TAVERN_PLUGIN_API_VERSION } from './domain/plugin-manifest.js'
 import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
@@ -1270,10 +1270,11 @@ export function createTavernPluginApi(deps) {
       deps.settingsChanged?.(game.sessionId, owner)
     },
 
-    async getGameSettings({ gameId } = {}) {
+    async getGameSettings({ gameId, raw = false } = {}) {
       const owner = ownerOf(this), entry = gameSettingDefs.get(owner)
       if (!entry) return {}
-      return settingValues(entry, (await deps.data.readSettings((await requireGame(gameId)).chatId)).values[owner])
+      const stored = (await deps.data.readSettings((await requireGame(gameId)).chatId)).values[owner]
+      return raw === true ? settingOverrides(entry, stored) : settingValues(entry, stored)
     },
 
     async getTurn({ gameId, turn } = {}) {

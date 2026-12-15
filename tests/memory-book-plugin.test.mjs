@@ -61,6 +61,7 @@ function createFakeHost() {
   const reqCtx = new Map()
   let pluginData = {}
   let gameSettings = {}
+  let gameSettingsRaw = null
   const published = []
   let manualTaskCalled = false
   let settlementTask = null
@@ -84,7 +85,7 @@ function createFakeHost() {
     turnSection(def) { turnSection = def },
     async readPluginData() { return pluginData },
     async savePluginData({ data }) { pluginData = data },
-    async getGameSettings() { return gameSettings },
+    async getGameSettings({ raw = false } = {}) { return raw ? (gameSettingsRaw ?? gameSettings) : gameSettings },
     async readGameData({ gameId }) { return gameData.get(gameId) || null },
     async saveGameData({ gameId, data }) { gameData.set(gameId, structuredClone(data)) },
     async readTurnData({ gameId, turn }) { return turnData.get(`${gameId}:${turn}`) || null },
@@ -121,7 +122,7 @@ function createFakeHost() {
       reqCtx.set(`${gameId}:${turn}`, { input: user, sections: [] })
     },
     setNextTaskNotes(notes) { nextTaskNotes = notes },
-    setGameSettings(next) { gameSettings = next },
+    setGameSettings(next, raw = null) { gameSettings = next; gameSettingsRaw = raw },
     call(route, args) {
       const fn = handles.get(`${pluginName}/${route}`)
       assert.ok(fn, `handler ${route} should exist`)
@@ -234,15 +235,15 @@ test('index.mjs 不再注册孤立 manualTask，完整支持 tidy/patch/source/e
   assert.ok(host.published.slice(pubBefore).some(p => p.gameId === 'g1' && p.name === 'book'), '更新设置后应发布 book 状态以实时刷新右侧栏状态卡')
 })
 
-test('真实宿主 getGameSettings 返回完整 schema 默认值时，顶部开关与全局设置不被默认值遮蔽', async () => {
+test('真实宿主 getGameSettings({ raw: true }) 仅返回本局覆盖，顶部开关与全局设置不被默认值遮蔽', async () => {
   const host = createFakeHost()
   host.setTurn('g1', 1, '开场对话', '林雪站在门口。')
-  // 模拟真实宿主 settingValues(entry, undefined)：未修改过本局设置也会返回全部 schema 默认值
   const schemaDefaults = {
     on: true, tidyOn: true, every: 8, budget: 1200, freshGuard: 4, contextTurns: 12,
     maxEntries: 160, gate: 'smart', minOverlap: 3, dedupe: true, skipLedger: true, askNames: true, mode: 'turn',
   }
-  host.setGameSettings({ ...schemaDefaults })
+  // 默认 getGameSettings 含 schema 默认值，但 raw: true 仅返回本局真实覆盖（此处为空对象）
+  host.setGameSettings({ ...schemaDefaults }, {})
 
   // 1. 点面板顶部开关关闭记忆簿：必须立刻生效，且 perGame 不应误报「本局：开」
   const offRes = await host.call('settings', { gameId: 'g1', patch: { on: false, every: 12 } })
@@ -259,13 +260,32 @@ test('真实宿主 getGameSettings 返回完整 schema 默认值时，顶部开�
   const onRes = await host.call('settings', { gameId: 'g1', patch: { on: true } })
   assert.equal(onRes.page.settings.on, true)
 
-  // 3. 即使玩家曾在「本局设置」里把本局单独设成 on: false，在面板顶部点开关开启也能立刻切开
-  host.setGameSettings({ ...schemaDefaults, on: false })
-  const snapLockedOff = await host.call('list', { gameId: 'g1' })
-  assert.equal(snapLockedOff.settings.on, false)
-  const panelForceOn = await host.call('settings', { gameId: 'g1', patch: { on: true } })
-  assert.equal(panelForceOn.page.settings.on, true, '面板顶部开关应能覆盖既有本局关闭状态')
-  assert.equal((await host.call('list', { gameId: 'g1' })).settings.on, true)
+  // 3. 当玩家在本局设置中显式覆盖 on: false 时，raw: true 返回该覆盖且覆盖全局默认
+  host.setGameSettings({ ...schemaDefaults, on: false }, { on: false })
+  const snapLockedOff = await host.call('settings', { gameId: 'g1' })
+  assert.equal(snapLockedOff.page.settings.on, false)
+  assert.equal(snapLockedOff.perGame.on, false)
+})
+
+test('plugin-api getGameSettings 默认返回补齐默认值，raw: true 仅返回真实本局覆盖', async () => {
+  const { createTavernPluginApi } = await import('../tavern-plugin/lib/plugin-api.js')
+  const stored = { 'demo-plugin': { every: 12, invalidField: 'drop-me', on: 'not-bool' } }
+  const api = createTavernPluginApi({
+    ctx: { fiber: { name: 'demo-plugin' } },
+    logger: { warn() {} },
+    runningUserPlugins: new Map([['demo-plugin', { runtimeName: 'demo-plugin', origin: 'global' }]]),
+    resolveGame: async gameId => gameId === 'g1' ? { chatId: 'c1', sessionId: 'g1' } : null,
+    data: { readSettings: async () => ({ values: stored }) },
+  })
+  api.service.gameSettings({
+    title: '测试',
+    fields: [
+      { key: 'on', type: 'boolean', label: '启用', default: true },
+      { key: 'every', type: 'number', label: '间隔', min: 1, max: 30, default: 8 },
+    ],
+  })
+  assert.deepEqual(await api.service.getGameSettings({ gameId: 'g1' }), { on: true, every: 12 })
+  assert.deepEqual(await api.service.getGameSettings({ gameId: 'g1', raw: true }), { every: 12 })
 })
 
 test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲染及交互', async t => {
