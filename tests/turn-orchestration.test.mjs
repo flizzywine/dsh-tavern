@@ -317,7 +317,7 @@ test('正文请求里的世界书标题提示独立于激活正文', async () =>
   }
 })
 
-test('自动注入正文进入实际前台帧，提交回合后冷却记录随存档保留', async () => {
+test('自动注入正文进入实际前台帧，提交回合后随存档留在工作集内且不重复新选', async () => {
   const planner = createContextPlanner({ prompt: () => '正文写作规则' })
   const worldBook = { view: { entries: [{ ref: 'lore', title: '钟楼', primaryKeys: ['钟楼'], content: '钟楼闭门前响铃三次。' }] } }
   const projectForegroundWorldbook = createForegroundWorldbook({ bound: async () => worldBook,
@@ -331,9 +331,11 @@ test('自动注入正文进入实际前台帧，提交回合后冷却记录随�
   assert.equal(first.find(message => message.source.form === 'worldbook-snapshot').content[0].text,
     '<lorebook_activated>\n【世界书 · 钟楼】\n钟楼闭门前响铃三次。\n</lorebook_activated>')
   await run.orchestrator.finalize({ ...input, assistantText: '钟楼响起第一声铃。' })
+  assert.equal(run.chat().worldBookVirtualState.automatic.entries.lore.turn, 2)
   const next = await run.orchestrator.prepare({ ...input, turn: 4 })
   assert.deepEqual(next.frame.source.worldBook.refs, [])
-  assert.equal(adapter.append({ frame: next.frame, step: 1 }).messages.some(message => message.source.form === 'worldbook-snapshot'), false)
+  assert.equal(adapter.append({ frame: next.frame, step: 1 }).messages.find(message => message.source.form === 'worldbook-snapshot').content[0].text,
+    '<lorebook_activated>\n【世界书 · 钟楼】\n钟楼闭门前响铃三次。\n</lorebook_activated>')
 })
 
 test('停用姿势和台账后，新请求和旧上下文帧均不会注入这些状态', async () => {
