@@ -147,7 +147,7 @@ export function assertDesktopStopped(homes, { requireGuiClosed = false, guiRoot,
       // Electron's crash reporter uses the same .exe and can outlive the GUI.
       const args = windowsCommand && command.slice(windowsCommand[0].length).trimStart()
       if (platform === 'win32' && args && /^--type=crashpad-handler(?:\s|$)/.test(args)) continue
-      throw Object.assign(new Error(`请完整退出 DeepSeek Harness 后再安装或迁移数据。仍在运行：${executable.split('/').at(-1)}（PID ${row.id}）。`), { code: 'DSH_DESKTOP_RUNNING' })
+      throw Object.assign(new Error(`请完整退出 DeepSeek Harness 后再安装或迁移数据。仍在运行：${executable.split('/').at(-1)}（PID ${row.id}）。切勿在桌面版改用 DSH_TAVERN_HOST=cli，请通过「设置 → 酒馆启动器」或退出桌面后更新。`), { code: 'DSH_DESKTOP_RUNNING' })
     }
     if (!command.includes('dsh-desktop-host')) continue
     if (homes.some(home => command.includes(normalize(path.join(home, 'profiles'))))) throw Error('请完整退出使用源目录或目标目录的官方桌面，再迁移用户数据。')

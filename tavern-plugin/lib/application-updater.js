@@ -14,7 +14,12 @@ import { readInstallationReceipt } from '../../bin/installation-receipt.mjs'
 import { findStandaloneDesktopService } from '../../bin/desktop-update-preflight.mjs'
 import installationState from '../../bin/installation-state.cjs'
 import desktopRuntime from '../../bin/official-desktop-runtime.cjs'
+import downloadModule from '../../bin/download.cjs'
+import { appDependencyFingerprint, appDependencyFingerprintFromEntries } from '../../bin/dependency-fingerprint.mjs'
 import { applySystemProxy, describeProxy, refreshSystemProxy, withoutAppliedSystemProxy } from '../../bin/system-proxy.mjs'
+import { classifyDshVersion, compareDshVersions, dshRangeLabel, readHostCompatibility } from './domain/host-compatibility.js'
+
+const { inspectOfflineArchive, compareVersions } = downloadModule
 
 const STATUS_FILE = 'update-status.json'
 const CHECKED_MANIFEST_FILE = 'checked-manifest.json'
@@ -823,6 +828,195 @@ export function createApplicationUpdater(options) {
     return await status()
   }
 
+  async function inspectOffline(archivePath) {
+    if (!archivePath || typeof archivePath !== 'string') throw new Error('缺少离线安装包文件路径')
+    const info = await inspectOfflineArchive(archivePath)
+    const identity = await localIdentity(true)
+    const installHost = await host()
+    let relation = 'unknown'
+    if (identity.currentCommit && identity.currentCommit.toLowerCase() === info.revision.toLowerCase()) {
+      relation = 'reinstall'
+    } else if (info.releaseSequence && identity.currentReleaseSequence) {
+      relation = info.releaseSequence > identity.currentReleaseSequence ? 'upgrade'
+        : info.releaseSequence < identity.currentReleaseSequence ? 'downgrade' : 'reinstall'
+    } else if (identity.currentVersion && identity.currentVersion !== 'unknown') {
+      const cmp = compareVersions(info.version, identity.currentVersion)
+      relation = cmp > 0 ? 'upgrade' : cmp < 0 ? 'downgrade' : 'reinstall'
+    }
+    let compatible = true
+    let compatibilityReason = ''
+    if (info.compatibility) {
+      const policy = info.compatibility
+      const nodeVersion = String(options.nodeVersion || process.versions.node || '').replace(/^v/, '')
+      if (installHost === 'cli') {
+        const minNode = String(policy.minNodeVersion || '')
+        if (minNode && nodeVersion && compareDshVersions(nodeVersion, minNode) < 0) {
+          compatible = false
+          compatibilityReason = `该版本需要 Node.js ${minNode} 或更高版本，当前为 Node.js ${nodeVersion}。`
+        }
+      } else {
+        const currentDshVersion = String(options.currentDshVersion ?? readHostCompatibility().version ?? '')
+        if (currentDshVersion) {
+          const classified = classifyDshVersion(currentDshVersion, policy)
+          if (classified.status !== 'allowed') {
+            compatible = false
+            compatibilityReason = `${classified.reason}。该离线包支持的 DSH 版本：${dshRangeLabel(policy)}。`
+          }
+        }
+        const minNode = String(policy.minNodeVersion || '')
+        if (compatible && minNode && nodeVersion && compareDshVersions(nodeVersion, minNode) < 0) {
+          compatible = false
+          compatibilityReason = `该版本需要 Node.js ${minNode} 或更高版本，当前宿主为 Node.js ${nodeVersion}。`
+        }
+      }
+    }
+    const currentFp = appDependencyFingerprint(sourceRoot)
+    const nextFp = appDependencyFingerprintFromEntries(info.entries)
+    const depsChanged = !(currentFp && nextFp && currentFp === nextFp)
+    return {
+      version: info.version,
+      revision: info.revision,
+      releaseSequence: info.releaseSequence,
+      fileCount: info.fileCount,
+      currentVersion: identity.currentVersion,
+      currentCommit: identity.currentCommit,
+      relation,
+      compatible,
+      compatibilityReason,
+      depsChanged,
+      host: installHost,
+    }
+  }
+
+  async function startOffline(archivePath, { cleanupArchive = true } = {}) {
+    const currentIdentity = await localIdentity()
+    if (currentIdentity.pluginManaged) {
+      throw new Error('请返回日常 Profile，通过酒馆启动器更新。')
+    }
+    const installHost = await host()
+    if (installHost === 'next') throw new Error('请打开当前酒馆的「设置 → 酒馆启动器」导入离线包更新。')
+    if ((options.updateChannel ?? process.env.DSH_TAVERN_UPDATE_CHANNEL) === 'apk') {
+      throw new Error('安卓 APK 版请在启动页更新。')
+    }
+    if (installHost !== 'android' && await stat(path.join(sourceRoot, '.git')).then(() => true, () => false)) {
+      throw new Error(`此酒馆从 Git 仓库运行（${sourceRoot}），应用内更新不会更新它。请在仓库里用 git pull 更新，然后重新启动酒馆。`)
+    }
+    const identity = await localIdentity(true)
+    record('identity', identity)
+    const current = await statusWithIdentity(identity)
+    if (BUSY_PHASES.has(current.phase)) {
+      throw new Error('更新正在进行，请勿重复启动')
+    }
+    const inspected = await inspectOffline(archivePath)
+    if (!inspected.compatible) {
+      throw new Error(inspected.compatibilityReason || '当前宿主版本与该离线安装包不兼容，已停止升级。')
+    }
+    const desktopPids = installHost === 'desktop' ? (options.nativeDesktopPids ??
+      (process.versions.electron && typeof process.send === 'function' && process.ppid > 1
+        ? [process.pid, process.ppid] : [])) : []
+    const residual = platform === 'win32' && desktopPids.length === 2
+      ? await (options.findStandaloneDesktopService || findStandaloneDesktopService)({ dshHome, sourceRoot, executable: execPath })
+      : null
+    if (residual && !desktopPids.includes(residual.pid)) {
+      throw Object.assign(new Error(`独立酒馆后台（PID ${residual.pid}）仍在运行。请保存并等正在进行的请求结束，再在系统 PowerShell 运行 dsh-tavern stop --host desktop，然后重试更新。如果命令不可用，可以重启 Windows，再直接打开原生酒馆更新。`), { code: 'DSH_TAVERN_STANDALONE_RUNNING' })
+    }
+    const attemptId = randomUUID()
+    const lease = installationState.acquireInstallation({ dshHome, sourceRoot, statusFile: path.join(dataRoot, STATUS_FILE), attemptId, pid: 0, state: 'reserved' })
+    const reservationGeneration = lease.owner.generation
+    const running = {
+      phase: 'running', attemptId, host: installHost, startedAt: now(), cancellable: false,
+      currentVersion: identity.currentVersion, latestVersion: inspected.version,
+      currentCommit: identity.currentCommit, latestCommit: inspected.revision,
+      checkSource: 'offline-archive',
+    }
+    try {
+      await writeStatus(running, { attemptId })
+    } catch (error) {
+      lease.release()
+      throw error
+    }
+    const statusFile = path.join(dataRoot, STATUS_FILE)
+    const updaterArgs = [
+      path.join(sourceRoot, 'bin', 'dsh-tavern.mjs'),
+      'update',
+      '--host', installHost,
+      '--status-file', statusFile,
+      '--attempt-id', attemptId,
+      '--delay=800',
+      '--offline-archive', path.resolve(archivePath),
+      ...(cleanupArchive ? ['--cleanup-offline-archive'] : []),
+      ...(desktopPids.length === 2 ? ['--desktop-pids', desktopPids.join(',')] : []),
+      ...(inspected.revision ? ['--target-commit', inspected.revision] : []),
+    ]
+    const args = platform === 'win32'
+      ? [path.join(sourceRoot, 'bin', 'dsh-tavern-update-helper.mjs'), execPath, ...updaterArgs]
+      : updaterArgs
+    const launchEnvironment = withoutAppliedSystemProxy()
+    for (const key of Object.keys(launchEnvironment)) {
+      if (/^DSH_TAVERN_INSTALL_/i.test(key) || key === 'DSH_TAVERN_UPDATE_ATTEMPT') delete launchEnvironment[key]
+    }
+    let launchObserved = false
+    try {
+      const child = spawnProcess(execPath, args, {
+        cwd: dshHome,
+        detached: true,
+        windowsHide: true,
+        stdio: platform === 'win32' ? ['ignore', 'pipe', 'pipe'] : 'ignore',
+        env: process.versions.electron
+          ? {
+              ...launchEnvironment, DSH_HOME: dshHome, ...(installHost === 'cli' ? { DSH_TAVERN_CLI_HOME: dshHome } : {}),
+              ...(hostDependencyAnchor ? { DSH_TAVERN_HOST_DEPENDENCY_ANCHOR: hostDependencyAnchor } : {}),
+              ELECTRON_RUN_AS_NODE: '1',
+            }
+          : {
+              ...launchEnvironment, DSH_HOME: dshHome, ...(installHost === 'cli' ? { DSH_TAVERN_CLI_HOME: dshHome } : {}),
+              ...(hostDependencyAnchor ? { DSH_TAVERN_HOST_DEPENDENCY_ANCHOR: hostDependencyAnchor } : {}),
+            },
+      })
+      let launcherPid = Number(child.pid)
+      if (typeof child.once === 'function') {
+        await new Promise(function (resolve, reject) {
+          child.once('spawn', () => { launchObserved = true })
+          if (platform === 'win32') {
+            let launchError = '', launchOutput = ''
+            child.stdout?.on('data', chunk => { launchOutput = (launchOutput + chunk.toString('utf8')).slice(-200) })
+            child.stderr?.on('data', chunk => { launchError = (launchError + chunk.toString('utf8')).slice(-6000) })
+            child.once('close', code => {
+              launcherPid = Number(launchOutput.trim())
+              code === 0 ? resolve() : reject(new Error(sanitizeUpdateError(launchError.trim() || `Windows 更新器启动失败（退出码 ${code}）`)))
+            })
+          } else child.once('spawn', resolve)
+          child.once('error', reject)
+        })
+      }
+      launchObserved = true
+      child.unref()
+      const childPid = Number(child.pid)
+      if (platform !== 'win32' && Number.isInteger(childPid) && childPid > 0) {
+        running.pid = childPid
+        await writeStatus(value => ({ ...value, pid: childPid }), { attemptId, expectedAttemptId: attemptId, onlyIf: value => value?.phase === 'running' && !value?.supervisorReady })
+      }
+      record('updater.launched', { launcherPid, execPath, electronNode: Boolean(process.versions.electron), offline: true })
+      if (Number.isSafeInteger(launcherPid) && launcherPid > 1) {
+        try { lease.update({ launcherPid }) } catch {}
+      }
+    } catch (error) {
+      if (!launchObserved) {
+        const failed = { ...running, phase: 'failed', error: String(error?.message || error) }
+        await writeStatus(failed, { attemptId, expectedAttemptId: attemptId })
+        lease.release()
+        throw error
+      }
+      const blocked = { ...running, phase: 'blocked', error: String(error?.message || error), repairRequired: true, repairSince: now() }
+      const owner = installationState.readInstallation(dshHome)
+      if (owner?.attemptId !== attemptId || owner.generation !== reservationGeneration) return await status()
+      lease.update({ unsafeToRetry: true, state: 'blocked' })
+      await writeStatus(blocked, { attemptId, expectedAttemptId: attemptId })
+      throw error
+    }
+    return await status()
+  }
+
   async function cancel() {
     if ((await localIdentity()).pluginManaged) throw new Error('请通过 DSH NEXT 插件管理取消更新。')
     const current = await status()
@@ -835,16 +1029,24 @@ export function createApplicationUpdater(options) {
   // otherwise both read idle before either persists its running status.
   let actionInFlight = false
   function traced(action, operation) {
-    return async () => {
+    return async (...args) => {
       if (actionInFlight) throw new Error('检查或更新正在进行，请稍后重试')
       actionInFlight = true
       try {
         return await diagnosticContext.run(randomUUID(), () => stage(action, async () => {
           record('environment', { platform, arch: process.arch, nodeVersion: process.version, host: await host() })
-          return operation()
+          return operation(...args)
         }))
       } finally { actionInFlight = false }
     }
   }
-  return { check: traced('check', check), start: traced('start', start), cancel: traced('cancel', cancel), status, diagnostics: () => readUpdateDiagnostics(dataRoot) }
+  return {
+    check: traced('check', check),
+    start: traced('start', start),
+    inspectOffline,
+    startOffline: traced('startOffline', startOffline),
+    cancel: traced('cancel', cancel),
+    status,
+    diagnostics: () => readUpdateDiagnostics(dataRoot),
+  }
 }

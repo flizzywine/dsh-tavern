@@ -1,0 +1,111 @@
+name: Publish Release offline package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach offline package for (e.g. v3.7)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release-offline-package-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.event.release.tag_name, 'v') && !startsWith(github.event.release.tag_name, 'launcher-'))
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Resolve release tag
+        id: target
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$EVENT_TAG}"
+          if [[ ! "$tag" =~ ^v[0-9] ]]; then
+            echo "::error::Tag must start with v<digit> (got: $tag)"
+            exit 1
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.target.outputs.tag }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Build offline upgrade package
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(git rev-parse HEAD)
+          version=$(node -p "require('./package.json').version")
+
+          # Reuse the exact releaseSequence from runtime-archive-main when it matches HEAD.
+          # Never substitute this workflow's own run_number, which starts at 1 and would
+          # diverge from publish-runtime-manifest.yml's monotonic sequence.
+          matched_seq=""
+          if git fetch -q --depth 1 origin refs/heads/runtime-archive-main 2>/dev/null \
+            && git cat-file -e FETCH_HEAD:dsh-tavern-runtime.json 2>/dev/null; then
+            matched_seq=$(git show FETCH_HEAD:dsh-tavern-runtime.json | node -e '
+              const fs = require("node:fs");
+              const m = JSON.parse(fs.readFileSync(0, "utf8"));
+              const head = process.argv[1].toLowerCase();
+              const seq = Number(m.releaseSequence);
+              if (String(m.revision || "").toLowerCase() === head && Number.isSafeInteger(seq) && seq > 0) {
+                process.stdout.write(String(seq));
+              }
+            ' "$revision")
+          fi
+
+          node .github/scripts/write-runtime-manifest.mjs "$revision" "${matched_seq:-1}"
+          if [[ -z "$matched_seq" ]]; then
+            node -e '
+              const fs = require("node:fs");
+              const manifest = JSON.parse(fs.readFileSync("dsh-tavern-runtime.json", "utf8"));
+              delete manifest.releaseSequence;
+              fs.writeFileSync("dsh-tavern-runtime.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
+            '
+          fi
+
+          node --experimental-vm-modules .github/scripts/check-runtime-imports.mjs
+
+          runtime_zip="$RUNNER_TEMP/runtime.zip"
+          rm -f "$runtime_zip"
+          node -e "for (const file of require('./dsh-tavern-runtime.json').files) console.log(file.path)" | zip -X -9 -q -D "$runtime_zip" -@
+          node .github/scripts/check-runtime-archive.mjs "$runtime_zip"
+
+          asset_name="dsh-tavern-v${version}-offline.zip"
+          offline_zip="$RUNNER_TEMP/$asset_name"
+          offline_sha="$RUNNER_TEMP/${asset_name}.sha256"
+          cp "$runtime_zip" "$offline_zip"
+          zip -X -9 -q "$offline_zip" dsh-tavern-runtime.json
+          (cd "$RUNNER_TEMP" && sha256sum "$asset_name" > "${asset_name}.sha256")
+
+          ls -lh "$offline_zip" "$offline_sha"
+          cat "$offline_sha"
+          printf 'offline_zip=%s\noffline_sha=%s\nasset_name=%s\n' "$offline_zip" "$offline_sha" "$asset_name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload offline package to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.target.outputs.tag }}
+          OFFLINE_ZIP: ${{ steps.pack.outputs.offline_zip }}
+          OFFLINE_SHA: ${{ steps.pack.outputs.offline_sha }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" > /dev/null
+          gh release upload "$TAG" "$OFFLINE_ZIP" "$OFFLINE_SHA" --clobber

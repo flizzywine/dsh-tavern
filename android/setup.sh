@@ -351,6 +351,23 @@ is_disposable_upgrade_residue() {
 }
 
 update_source() {
+  if [ -n "${DSH_TAVERN_OFFLINE_ARCHIVE:-}" ]; then
+    [ -f "${DSH_TAVERN_OFFLINE_ARCHIVE}" ] || fail "找不到离线安装包：${DSH_TAVERN_OFFLINE_ARCHIVE}"
+    [ -f "${APP_DIR}/bin/download.cjs" ] || fail "当前安装缺少离线解压模块（bin/download.cjs）。"
+    prepare_temp_root
+    local candidate="${TEMP_ROOT}/offline-source"
+    local manifest_out="${TEMP_ROOT}/offline-manifest.json"
+    stage "校验并解压离线安装包"
+    node "${APP_DIR}/bin/download.cjs" extract-offline "${DSH_TAVERN_OFFLINE_ARCHIVE}" "${manifest_out}" "${candidate}" || fail "离线安装包校验或解压失败。"
+    if [ ! -f "${candidate}/android/install.sh" ]; then
+      rm -rf -- "${candidate}/android"
+      cp -a "${APP_DIR}/android" "${candidate}/android" || fail "无法保留 Android 安装脚本。"
+    fi
+    printf '%s\n' "${TARBALL_URL}" >"${candidate}/${SOURCE_MARKER}"
+    replace_source "${candidate}"
+    info '已用离线安装包完成源码更新'
+    return
+  fi
   # APK 升级：新 APK 自带比已装源码更新的快照时，直接离线换源码 + 依赖。
   # 原生层已经确认“用户没在应用内更新过”，所以这里不需要再比较版本。
   if [ "${APK_BUNDLE_UPDATE}" = 1 ]; then

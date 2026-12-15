@@ -1582,6 +1582,100 @@ async function extractRuntimeArchive({ archive, files, rootUrl, archiveUrl, stal
   status(`代码已就绪：${files.length} 个文件`)
 }
 
+async function readOfflineArchive(archivePath) {
+  const bytes = await fs.readFile(archivePath)
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
+    throw failure('OFFLINE_ARCHIVE', '文件不是有效的 ZIP 离线安装包（请从 GitHub Release 下载 dsh-tavern-vX.Y.Z-offline.zip）。')
+  }
+  const entries = unzipEntries(bytes)
+  const manifestBytes = entries.get('dsh-tavern-runtime.json')
+  if (!manifestBytes) {
+    const names = [...entries.keys()]
+    const roots = new Set(names.map(name => name.split('/')[0]))
+    if (names.length > 0 && roots.size === 1 && names.every(name => name.includes('/'))) {
+      throw failure('OFFLINE_SOURCE_ZIP', '这不是酒馆离线升级包（检测到 GitHub 自动生成的源码压缩包）。请从 Release 资产列表下载 dsh-tavern-vX.Y.Z-offline.zip。')
+    }
+    throw failure('OFFLINE_ARCHIVE', '离线安装包缺少 dsh-tavern-runtime.json 运行清单，请确认下载的是官方发布的离线升级包。')
+  }
+  let metadata
+  try { metadata = JSON.parse(manifestBytes.toString('utf8')) }
+  catch { throw failure('OFFLINE_ARCHIVE', '离线安装包内的 dsh-tavern-runtime.json 格式损坏。') }
+  if (metadata?.schemaVersion !== 2) {
+    throw failure('OFFLINE_ARCHIVE', `不支持的离线安装包清单版本（schemaVersion=${String(metadata?.schemaVersion ?? '未知')}）。`)
+  }
+  if (!/^[0-9a-f]{40}$/i.test(String(metadata?.revision || ''))) {
+    throw failure('OFFLINE_ARCHIVE', '离线安装包运行清单缺少有效的提交号。')
+  }
+  if (!/^\d+\.\d+\.\d+(?:[-+].+)?$/.test(String(metadata?.version || ''))) {
+    throw failure('OFFLINE_ARCHIVE', '离线安装包运行清单缺少有效的版本号。')
+  }
+  const files = runtimeFiles(metadata)
+  for (const name of entries.keys()) {
+    if (name === 'dsh-tavern-runtime.json') continue
+    if (name.includes('\\') || name.startsWith('/') || name.split('/').some(part => EXCLUDED_PART.has(part)) || !RUNTIME_PATH.test(name)) {
+      throw failure('OFFLINE_ARCHIVE', `离线安装包包含不允许的路径：${name}`)
+    }
+  }
+  const verified = files.map(file => {
+    const content = entries.get(file.path)
+    if (!content || content.length !== file.size || createHash('sha256').update(content).digest('hex') !== file.sha256.toLowerCase()) {
+      throw failure('OFFLINE_CHECKSUM', `离线安装包文件校验失败（可能已损坏或被篡改）：${file.path}`)
+    }
+    return { file, content }
+  })
+  let compatibility = null
+  const compatBytes = entries.get('config/dsh-compatibility.json')
+  if (compatBytes) {
+    try { compatibility = JSON.parse(compatBytes.toString('utf8')) } catch {}
+  }
+  const releaseSequence = Number(metadata?.releaseSequence)
+  return {
+    metadata: {
+      schemaVersion: 2,
+      revision: metadata.revision,
+      ...(Number.isSafeInteger(releaseSequence) && releaseSequence > 0 ? { releaseSequence } : {}),
+      version: metadata.version,
+      files: metadata.files,
+      ...(Array.isArray(metadata.executables) ? { executables: metadata.executables } : {}),
+    },
+    files,
+    verified,
+    entries,
+    compatibility,
+  }
+}
+
+async function inspectOfflineArchive(archivePath) {
+  const { metadata, files, entries, compatibility } = await readOfflineArchive(archivePath)
+  return {
+    version: metadata.version,
+    revision: metadata.revision,
+    releaseSequence: metadata.releaseSequence ?? null,
+    fileCount: files.length,
+    compatibility,
+    entries,
+    metadata,
+  }
+}
+
+async function extractOfflineArchive(archivePath, manifestOutPath, destination, { status = () => {} } = {}) {
+  status('离线安装：正在校验离线安装包完整性…')
+  const { metadata, files, verified } = await readOfflineArchive(archivePath)
+  status(`离线安装：正在解压 v${metadata.version}（${files.length} 个文件）…`)
+  const write = runtimeWriter(destination, metadata.executables)
+  for (const { file, content } of verified) {
+    await write(file.path, content)
+  }
+  const serialized = `${JSON.stringify(metadata, null, 2)}\n`
+  await fs.writeFile(path.join(destination, 'dsh-tavern-runtime.json'), serialized)
+  if (manifestOutPath) {
+    await fs.mkdir(path.dirname(manifestOutPath), { recursive: true })
+    await fs.writeFile(manifestOutPath, serialized)
+  }
+  status(`离线代码已就绪：v${metadata.version}（${metadata.revision.slice(0, 12)}）`)
+  return metadata
+}
+
 const PROXY_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY']
 const INTERNET_SETTINGS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
 const envValue = (env, name) => Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1]
@@ -1787,6 +1881,25 @@ async function main(argv) {
     status(`下载代码完成：${metadata.revision.slice(0, 12)}`)
     return
   }
+  if (command === 'inspect-offline') {
+    const [archivePath] = rest
+    if (!archivePath) throw new Error('用法：download.cjs inspect-offline <离线包.zip>')
+    const info = await inspectOfflineArchive(archivePath)
+    console.log(JSON.stringify({
+      version: info.version,
+      revision: info.revision,
+      releaseSequence: info.releaseSequence,
+      fileCount: info.fileCount,
+      compatibility: info.compatibility,
+    }))
+    return
+  }
+  if (command === 'extract-offline') {
+    const [archivePath, manifestOutPath, destination] = rest
+    if (!archivePath || !manifestOutPath || !destination) throw new Error('用法：download.cjs extract-offline <离线包.zip> <清单输出文件> <目标目录>')
+    await extractOfflineArchive(archivePath, manifestOutPath, destination, { status })
+    return
+  }
   if (command === 'proxy-env') {
     const { added, summary } = proxyEnvironment(process.env)
     for (const [key, value] of Object.entries(added)) console.log(`${key}=${value}`)
@@ -1796,7 +1909,7 @@ async function main(argv) {
   throw new Error(`未知命令：${command || '(空)'}`)
 }
 
-module.exports = { download, downloadFile, downloadRuntime, unzipEntries, readManifest, manifestCandidates, archiveUrls, probeArchives, rawMirror, compareVersions, describeFailure, runtimeFiles, proxyEnvironment, applyProxyEnvironment, DownloadError, RUNTIME_PATH }
+module.exports = { download, downloadFile, downloadRuntime, unzipEntries, readManifest, manifestCandidates, archiveUrls, probeArchives, rawMirror, compareVersions, describeFailure, runtimeFiles, proxyEnvironment, applyProxyEnvironment, DownloadError, RUNTIME_PATH, inspectOfflineArchive, extractOfflineArchive }
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1 }).then(async () => {
@@ -1856,19 +1969,37 @@ done <<EOF
 $(node "${TEMP_DIR}/download.cjs" proxy-env 2>/dev/null || true)
 EOF
 
-echo "正在确认已发布的酒馆版本……"
-write_publish_progress '正在确认已发布的酒馆版本…'
 PUBLISHED_MANIFEST=${TEMP_DIR}/published-runtime.json
-node "${TEMP_DIR}/download.cjs" manifest "${CDN_METADATA_URL}" "${PUBLISHED_MANIFEST}" --min-version "${INSTALLER_VERSION}"
-TARGET_COMMIT=$(node -p 'require(process.argv[1]).revision' "${PUBLISHED_MANIFEST}")
-export DSH_TAVERN_TARGET_COMMIT="${TARGET_COMMIT}"
-ARCHIVE_URL=${DSH_TAVERN_ARCHIVE_URL:-https://codeload.github.com/${REPOSITORY}/tar.gz/${TARGET_COMMIT}}
-
 USED_GIT=0
 USED_ARCHIVE=0
 USED_CDN=0
 CDN_SOURCE=${TEMP_DIR}/cdn-source
-if [ -z "${DSH_TAVERN_ARCHIVE_URL:-}" ] && [ -f "${APP_DIR}/package.json" ]; then
+if [ -n "${DSH_TAVERN_OFFLINE_ARCHIVE:-}" ]; then
+  [ -f "${DSH_TAVERN_OFFLINE_ARCHIVE}" ] || fail "找不到离线安装包：${DSH_TAVERN_OFFLINE_ARCHIVE}"
+  echo "正在校验并解压离线安装包……"
+  write_publish_progress '离线安装：正在校验并解压离线安装包…'
+  update_log installer.stage.started source.offline '' '' ''
+  OFFLINE_SOURCE=${TEMP_DIR}/offline-source
+  if node "${TEMP_DIR}/download.cjs" extract-offline "${DSH_TAVERN_OFFLINE_ARCHIVE}" "${PUBLISHED_MANIFEST}" "${OFFLINE_SOURCE}"; then
+    update_log installer.stage.succeeded source.offline 0 '' ''
+    TARGET_COMMIT=$(node -p 'require(process.argv[1]).revision' "${PUBLISHED_MANIFEST}")
+    export DSH_TAVERN_TARGET_COMMIT="${TARGET_COMMIT}"
+    CDN_SOURCE=${OFFLINE_SOURCE}
+    USED_CDN=1
+  else
+    update_log installer.stage.failed source.offline 1 '' ''
+    fail "离线安装包校验或解压失败，请确认文件完整后重试。"
+  fi
+else
+  echo "正在确认已发布的酒馆版本……"
+  write_publish_progress '正在确认已发布的酒馆版本…'
+  node "${TEMP_DIR}/download.cjs" manifest "${CDN_METADATA_URL}" "${PUBLISHED_MANIFEST}" --min-version "${INSTALLER_VERSION}"
+  TARGET_COMMIT=$(node -p 'require(process.argv[1]).revision' "${PUBLISHED_MANIFEST}")
+  export DSH_TAVERN_TARGET_COMMIT="${TARGET_COMMIT}"
+  ARCHIVE_URL=${DSH_TAVERN_ARCHIVE_URL:-https://codeload.github.com/${REPOSITORY}/tar.gz/${TARGET_COMMIT}}
+fi
+
+if [ "${USED_CDN}" -eq 0 ] && [ -z "${DSH_TAVERN_ARCHIVE_URL:-}" ] && [ -f "${APP_DIR}/package.json" ]; then
   update_log installer.stage.started source.incremental '' '' ''
   if node "${TEMP_DIR}/download.cjs" runtime "${CDN_METADATA_URL}" "${CDN_ROOT_URL}" "${TEMP_DIR}/incremental-source" "${APP_DIR}" --manifest-file "${PUBLISHED_MANIFEST}" --mode incremental 2>"${TEMP_DIR}/incremental.stderr"; then
     update_log installer.stage.succeeded source.incremental 0 '' ''

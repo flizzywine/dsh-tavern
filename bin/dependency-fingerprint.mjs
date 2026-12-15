@@ -78,6 +78,40 @@ export function appDependencyFingerprint(directory) {
   return hash.digest('hex')
 }
 
+export function appDependencyFingerprintFromEntries(entries) {
+  if (!(entries instanceof Map)) return null
+  const readEntryJson = name => {
+    const bytes = entries.get(name)
+    if (!bytes) return null
+    try { return JSON.parse(bytes.toString('utf8')) } catch { return null }
+  }
+  const manifest = readEntryJson('package.json')
+  const lockfile = entries.get('pnpm-lock.yaml')
+  if (!manifest || !lockfile) return null
+  const hash = createHash('sha256')
+  hash.update(`app-deps:v${FINGERPRINT_VERSION}\0`)
+  hash.update(JSON.stringify(dependencyFields(manifest)))
+  hash.update('\0lock:')
+  hash.update(lockfile)
+  const workspace = entries.get('pnpm-workspace.yaml')
+  if (workspace) {
+    hash.update('\0workspace:')
+    hash.update(workspace)
+  }
+  const pluginManifest = readEntryJson('tavern-plugin/package.json')
+  if (pluginManifest) {
+    hash.update('\0plugin:')
+    hash.update(JSON.stringify(dependencyFields(pluginManifest)))
+  }
+  const patchNames = [...entries.keys()].filter(name => name.startsWith('patches/')).sort((a, b) => a.localeCompare(b))
+  for (const label of patchNames) {
+    hash.update(`file:${label}\0`)
+    hash.update(entries.get(label))
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
 export function canReuseAppDependencies(appDir, stagingDir, { env = process.env } = {}) {
   if (env.DSH_TAVERN_FORCE_INSTALL_DEPS === '1') return { ok: false, reason: 'forced' }
   const resolvedApp = path.resolve(appDir)
