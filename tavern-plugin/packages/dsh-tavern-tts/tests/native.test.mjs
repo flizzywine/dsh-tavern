@@ -18,11 +18,13 @@ async function until(predicate) {
     await tick()
   }
 }
-async function profile(t, {legacy, dataDir, settings=true, setup, initialOverrides}={}) {
+// saved: tts values already in the profile (a user override row), as the settings form writes them.
+async function profile(t, {saved, dataDir, settings=true, setup}={}) {
   const routes=new Map()
-  const f=await nativeSettingsProfile(t,{ownerUrl:new URL('../src/index.js',import.meta.url).href,ownerId:'tts',ownerConfig:{profileId:'test',...(dataDir ? {dataDir}: {})},settings,legacy,initialOverrides,
+  const initialOverrides=saved ? [{id:'tts',config:{tts:saved}}] : []
+  const f=await nativeSettingsProfile(t,{ownerUrl:new URL('../src/index.js',import.meta.url).href,ownerId:'tts',ownerConfig:{profileId:'test',...(dataDir ? {dataDir}: {})},settings,initialOverrides,
     setup(ctx){ctx.provide('connection',{fetch:{register(route){routes.set(route.path,route);return () => routes.delete(route.path)}}});setup?.(ctx)}})
-  if (settings) await until(() => f.ctx.get('settings').describe().filter(row => row.ns === 'tts').every(row => row.value.forkSettingsImported===1))
+  if (settings) await until(() => f.ctx.get('settings').describe().some(row => row.ns === 'tts'))
   await tick()
   return {...f,value:(id)=>f.value(id) ?? {enabled:true},routes,plugin:{dispose:()=>f.setEnabled('tts',false)}}
 }
@@ -101,7 +103,7 @@ test('enabled stream sends a comment heartbeat every 30 s so idle cut-offs do no
 })
 
 test('saved enabled=false never exposes consumer service after activation',async t => {
-  const f=await profile(t,{legacy:{tts:{enabled:false}}}),{ctx,plugin}=f
+  const f=await profile(t,{saved:{enabled:false}}),{ctx,plugin}=f
   await tick(); assert.equal(f.value('tts').enabled,false); assert.equal(ctx.get('tts'),undefined)
   await f.update('tts',{enabled:true}); await tick(); assert.equal(ctx.get('tts').apiVersion,1)
   await plugin.dispose(); await ctx.fiber.dispose()
@@ -134,7 +136,7 @@ test('native preset controls persist descriptors and expose imported ids through
 test('old 字母词 settings rows move once into the active reading preset and the key is dropped',async t => {
   const dataDir = await mkdtemp(fileURLToPath(new URL('.cache-pron-',import.meta.url)))
   t.after(() => rm(dataDir,{recursive:true,force:true}))
-  const f=await profile(t,{dataDir,legacy:{tts:{cacheMaxGB:2,pronunciationDictionary:[{term:'Aoi',spoken:'あおい'},{term:'AI',spoken:''},{term:'あおい',spoken:'円'}]}}}),{ctx,plugin}=f
+  const f=await profile(t,{dataDir,saved:{cacheMaxGB:2,pronunciationDictionary:[{term:'Aoi',spoken:'あおい'},{term:'AI',spoken:''},{term:'あおい',spoken:'円'}]}}),{ctx,plugin}=f
   try {
     await until(() => !Object.hasOwn(f.value('tts'),'pronunciationDictionary'))
     const value = f.value('tts')
@@ -180,7 +182,7 @@ test('saved native cache limits apply when loading existing audio',async t => {
   const realNow = Date.now(), clock = t.mock.method(Date,'now',() => realNow - 2 * 86400000)
   await createCache({dataDir}).put('a'.repeat(64),pcmWav(Buffer.alloc(100)),[])
   clock.mock.restore()
-  const f=await profile(t,{dataDir,legacy:{tts:{cacheMaxGB:0.2,cacheMaxAgeDays:1}}}),{ctx,plugin}=f
+  const f=await profile(t,{dataDir,saved:{cacheMaxGB:0.2,cacheMaxAgeDays:1}}),{ctx,plugin}=f
   try {
     const stats = await ctx.get('tts').cacheStats()
     assert.equal(stats.count,0); assert.equal(stats.maxBytes,0.2 * 1024 ** 3); assert.equal(stats.maxAgeDays,1)
