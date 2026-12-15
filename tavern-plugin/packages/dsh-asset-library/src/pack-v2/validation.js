@@ -364,7 +364,7 @@ export async function verifyBytes(manifest, files, {limits = PACK_LIMITS, decode
   }
   // Retain the established per-use byte limits in addition to the aggregate cap.
   for (const asset of manifest.assets) if (asset.kind === 'backgrounds') for (const {hash} of assetContentMedia(asset)) check(manifest.blobs[hash].size <= MEDIA_PURPOSE_LIMITS.background, '$.backgrounds', 'Background byte limit', 'LIMIT_EXCEEDED')
-  for (const figure of Object.values(figures)) for (const outfit of figure.outfits) for (const hash of Object.values(outfit.avatars || {})) check(manifest.blobs[hash].size <= 3 * 1024 ** 2, '$.avatars', 'Avatar byte limit', 'LIMIT_EXCEEDED')
+  for (const figure of Object.values(figures)) for (const outfit of figure.outfits) for (const hash of Object.values(outfit.avatars || {})) check(manifest.blobs[hash].size <= MEDIA_PURPOSE_LIMITS.avatar, '$.avatars', 'Avatar byte limit', 'LIMIT_EXCEEDED')
   if (invalidSkinBundles.size) {
     beforeSkinNormalization ||= {manifest:structuredClone(manifest),files:new Map(files)}
     const removed = manifest.assets.filter(asset => asset.kind === 'skins' && assetContents(asset).some(content => invalidSkinBundles.has(content.bundleKey)))

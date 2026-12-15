@@ -36,7 +36,8 @@ async function stageViews() {
   return {views: create(names), IconButton}
 }
 
-const fakeGen = (overrides = {}) => ({jobFor: () => null, pending: {}, errors: {}, adoptErrors: {}, after: new Set(), progress: null, jobs: [], ...overrides})
+const fakeGen = (overrides = {}) => ({jobFor: () => null, pending: {}, errors: {}, adoptErrors: {}, adopting: {}, avatarNotices: () => null,
+  after: new Set(), progress: null, jobs: [], ...overrides})
 const figure = {id: 'hero', emotions: [{id: 'calm', label: '平和'}, {id: 'joy', label: '喜悦'}, {id: 'sad', label: '悲伤'}, {id: 'shy', label: '害羞'}, {id: 'talk', label: '说话'}]}
 const rows = figure.emotions
 // calm: 立绘 + 头像; joy: 立绘 only; sad: nothing; shy: nothing but 回退; talk: a talking 立绘 without 头像.
@@ -61,9 +62,15 @@ test('a waiting picture is decided by the one ✕｜✓ pill; 不要 drops every
   const rejected = [], adopted = []
   const gen = fakeGen({reject: job => { rejected.push(job.jobId); return Promise.resolve() }})
   const cells = [{state: 'candidate', job: {jobId: 's'}}, {state: 'idle'}, {state: 'candidate', job: {jobId: 'a'}}]
-  const pill = views.GenTileDecide({gen, cells, label: '「喜悦」新图', id: 'joy', run: fn => fn(), acceptAll: jobs => adopted.push(...jobs.map(j => j.jobId))})
-  const decide = pill.type({...pill.props})
-  const [no, yes] = decide.children
+  const buttons = () => {
+    const pill = views.GenTileDecide({gen, cells, label: '「喜悦」新图', id: 'joy', run: fn => fn(), acceptAll: jobs => adopted.push(...jobs.map(j => j.jobId))})
+    return pill.type(pill.props).children
+  }
+  gen.adopting.a = true
+  assert.deepEqual(buttons().map(button => button.props.disabled), [true, true])
+  delete gen.adopting.a
+  const [no, yes] = buttons()
+  assert.deepEqual([no.props.disabled, yes.props.disabled], [false, false])
   no.props.onClick(); yes.props.onClick()
   assert.deepEqual(rejected, ['s', 'a'])
   assert.deepEqual(adopted, ['s', 'a'])

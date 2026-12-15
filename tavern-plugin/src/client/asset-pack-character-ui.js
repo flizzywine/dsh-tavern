@@ -30,17 +30,32 @@ async function fillImportedFigureColors(binding,pack) {
   }
   return fileUpdates.size?binding.service.patchPack({packId:pack.manifest.id,expectedRevision:pack.revision,fileUpdates}):{snapshot:pack};
 }
+// Draw every attempt from the decoded original. The first WebP keeps the whole canvas at native size.
+async function fitGeneratedAvatar(bitmap,limit) {
+  const canvas=document.createElement('canvas');
+  for(let attempt=0,scale=1;attempt<5;attempt++){
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const g=canvas.getContext('2d');
+    if(!g)throw new Error('无法创建头像画布');
+    g.imageSmoothingQuality='high';g.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.95));
+    if(!blob?.size||blob.type!=='image/webp')throw new Error('浏览器无法编码透明 WebP');
+    if(blob.size<=limit)return {blob,width:canvas.width,height:canvas.height};
+    scale*=Math.min(0.9,0.96*Math.sqrt(limit/blob.size));
+  }
+  throw new Error('等比缩小后仍超过头像上限');
+}
 // Browser image intake: PNG/WebP pass through; any other still the browser decodes (JPEG, GIF — its first frame —,
 // BMP, AVIF…) is re-encoded (WebP, else PNG) because the pack only stores PNG/WebP. Dimensions, alpha and size are
 // measured here for the §7.2 warnings.
-async function browserPrepareImage(file,kind,sampleColor=true) {
+async function browserPrepareImage(file,kind,sampleColor=true,avatarLimit=Infinity) {
   const kept=IMAGE_KEPT[file?.type]||(/\.png$/i.test(file?.name)?'png':/\.webp$/i.test(file?.name)?'webp':'');
   if(kept&&file.size>IMAGE_LIMIT)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.e997593c") ?? "图片过大（上限 12 MiB）"));
   const bitmap=await createImageBitmap(file).catch(()=>{throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.249bcd08") ?? "读不出这张图片，请换成 PNG、JPG 或 WebP 图片"));}),width=bitmap.width,height=bitmap.height;
   try {
   if(width>8192||height>8192||width*height>32*1024*1024)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.982ed75f") ?? "图片尺寸过大（上限 8192 像素、总计 32 MP）"));
   const canvas=(w,hgt)=>{const c=document.createElement('canvas');c.width=w;c.height=hgt;return c;};
-  let blob=file,ext=kept,alpha=false;
+  let blob=file,ext=kept;
   if(!kept){
     const c=canvas(width,height);c.getContext('2d').drawImage(bitmap,0,0);
     blob=await new Promise(resolve=>c.toBlob(resolve,'image/webp',0.92));ext='webp';
@@ -48,19 +63,30 @@ async function browserPrepareImage(file,kind,sampleColor=true) {
     if(!blob)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.f0cdfa41") ?? "没能转换这张图片，请换成 PNG 或 WebP 图片"));
     if(blob.size>IMAGE_LIMIT)throw new Error((globalThis.__dshTavernT?.("assetPackCharacterUi.c80a5b1e") ?? "图片转换后过大（上限 12 MiB）"));
   }
-  const side=64,c=canvas(side,side),g=c.getContext('2d');g.drawImage(bitmap,0,0,side,side);
-  const data=g.getImageData(0,0,side,side).data;for(let i=3;i<data.length;i+=4)if(data[i]<250){alpha=true;break;}
-  let autoColor;
-  if(sampleColor&&(kind==='avatar'||kind==='sprite')){
+  const hasAlpha=source=>{
+    const side=64,g=canvas(side,side).getContext('2d');g.drawImage(source,0,0,side,side);
+    const data=g.getImageData(0,0,side,side).data;for(let i=3;i<data.length;i+=4)if(data[i]<250)return true;
+    return false;
+  };
+  const alpha=hasAlpha(bitmap);
+  let fit,autoColor;
+  if(kind==='avatar'&&alpha&&file.size>avatarLimit){
+    const result=await fitGeneratedAvatar(bitmap,avatarLimit);blob=result.blob;ext='webp';
+    fit={originalWidth:width,originalHeight:height,width:result.width,height:result.height,size:blob.size};
+  }
+  if(fit||sampleColor&&(kind==='avatar'||kind==='sprite')){
     // Sample the committed encoding, so JPEG intake and a later offline fill agree.
     const sample=blob===file?bitmap:await createImageBitmap(blob);
-    try{autoColor=figureBitmapAutoColor(sample,kind==='sprite',canvas(1,1));}finally{if(sample!==bitmap)sample.close();}
+    try{
+      if(fit&&!hasAlpha(sample))throw new Error('优化后的头像没有保留透明底');
+      if(sampleColor)autoColor=figureBitmapAutoColor(sample,kind==='sprite',canvas(1,1));
+    }finally{if(sample!==bitmap)sample.close();}
   }
   const warnings=[];
   if(kind==='sprite'&&!alpha)warnings.push((globalThis.__dshTavernT?.("assetPackCharacterUi.542a8366") ?? "这张图没有透明背景，舞台上会显示整块底色"));
   if(kind==='sprite'&&height<800)warnings.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCharacterUi.3c787037", { p0: height }) : ('图片较小（高 '+height+'px），舞台上可能发糊')));
   if(kind==='avatar'&&width!==height)warnings.push((globalThis.__dshTavernT?.("assetPackCharacterUi.491ae19a") ?? "头像不是正方形，显示时会居中裁切"));
-  return {bytes:new Uint8Array(await blob.arrayBuffer()),descriptor:{ext,mime:'image/'+ext,size:blob.size},width,height,warnings,autoColor,hasAlpha:alpha};
+  return {bytes:new Uint8Array(await blob.arrayBuffer()),descriptor:{ext,mime:'image/'+ext,size:blob.size},width:fit?.width??width,height:fit?.height??height,warnings,autoColor,hasAlpha:alpha,fit};
   } finally { bitmap.close?.(); }
 }
 const newResourceKey=prefix=>prefix+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);

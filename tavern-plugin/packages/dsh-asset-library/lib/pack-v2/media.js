@@ -2,7 +2,7 @@
 import { inflateSync, crc32 } from 'node:zlib'
 import { open } from 'node:fs/promises'
 import { check } from '../asset-packs/common.js'
-export const MEDIA_PURPOSE_LIMITS = Object.freeze({icon:512*1024,image:12*1024**2,background:8*1024**2,audio:96*1024**2})
+export const MEDIA_PURPOSE_LIMITS = Object.freeze({icon:512*1024,image:12*1024**2,avatar:3*1024**2,background:8*1024**2,audio:96*1024**2})
 export const STAGE_IMAGE_MAX_BYTES = MEDIA_PURPOSE_LIMITS.image
 export function imageKind(bytes) {
   if (bytes.length >= 16 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'webp'

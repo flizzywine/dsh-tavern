@@ -1146,7 +1146,8 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const genTools=genView&&!pickGrid&&h(GenOutfitTool,{gen,plan:genOutfitPlan(gen,packId,figure,outfit,manifest,rows),basis,accepting,onAcceptAll:acceptJobs,onGate:setGenNotice,
     onStart:batch=>{setError('');batch.catch(e=>setError(errorText(e)));}});
   const showProblem=genView&&!!gen.problem&&!gen.dialog&&!gen.sheet;
-  const genNotices=(showProblem||genNotice)&&h('div',{className:'ap-gen-notices'},
+  const avatarNotices=genView&&gen.avatarNotices?.(figure,outfit);
+  const genNotices=(showProblem||genNotice||avatarNotices)&&h('div',{className:'ap-gen-notices'},avatarNotices,
     showProblem&&h('p',{className:'ap-gen-problem',role:'alert'},h(Glyph,{name:'warning'}),h('span',null,gen.problem)),
     genNotice&&h(GenGateNote,{text:genNotice}));
   // every 差分 tile's menu, in 模型 / 立绘 / 头像 alike, by
