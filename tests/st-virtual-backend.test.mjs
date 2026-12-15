@@ -476,6 +476,51 @@ test('worldinfo: list, get, edit with immediate persistence & snapshot sync, imp
   }
 })
 
+test('compat chat mutations never target a host conversation with the same id', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-mutations-'))
+  try {
+    const host = new Map([['chat-1', 'Original']])
+    const gateway = createStCompatGateway({
+      dataRoot: dir,
+      deleteChat: async id => host.delete(id),
+      renameConversation: async (id, title) => host.set(id, title),
+    })
+    const avatar_url = 'Alice.png'
+    const chatfile = 'chat-1.jsonl'
+    const post = (url, body) => dispatchHttp(gateway, { url, body })
+    const save = await post('/api/chats/save', { avatar_url, file_name: chatfile, chat: [{ mes: 'Copy' }] })
+    assert.equal(save.status, 200)
+    assert.equal((await post('/api/chats/delete', { avatar_url, chatfile })).status, 200)
+    assert.equal(host.get('chat-1'), 'Original')
+
+    const repeated = await post('/api/chats/delete', { avatar_url, chatfile })
+    assert.equal(host.get('chat-1'), 'Original')
+    assert.equal(repeated.status, 404)
+    const rename = await post('/api/chats/rename', { avatar_url, original_file: chatfile, renamed_file: 'Other' })
+    assert.equal(host.get('chat-1'), 'Original')
+    assert.equal(rename.status, 404)
+    assert.equal((await post('/api/chats/delete', { chatfile })).status, 400)
+    assert.equal((await post('/api/chats/delete', { avatar_url, chatfile: '.jsonl' })).status, 400)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('character deletion requires a target even with an active session', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-card-delete-'))
+  try {
+    const { gateway, cards } = createFixtureHost(dir)
+    const headers = { 'X-DSH-Tavern-Session-Id': 'session-1' }
+    const remove = body => dispatchHttp(gateway, { url: '/api/characters/delete', headers, body })
+    assert.equal((await remove({ avatar_url: 'Unknown.png' })).status, 404)
+    const missing = await remove({})
+    assert.ok(cards.has('cards/alice.json'))
+    assert.equal(missing.status, 400)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('chats & groups: single-character JSONL conversion, CRUD, search, recent, and group stubs', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-chats-'))
   try {
