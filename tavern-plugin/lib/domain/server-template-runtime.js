@@ -1,12 +1,12 @@
 import {serveTemplateHistoryPipe} from './template-history-pipe.js'
 import { fork } from 'node:child_process'
 import { randomUUID, createHash } from 'node:crypto'
-import { readdirSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { redactMvuLoadError } from './mvu-diagnostics.js'
 import { isMobileRuntime } from './mobile-runtime.js'
+import { buildSandboxedWorkerSpawnOptions, resolveSandboxedWorkerReadAllowList } from './sandbox-worker-exec.js'
 
 const rpcMethods = new Set(['getFullPromptTemplateState', 'saveFullPromptTemplateState',
   'saveFullPromptTemplateSettings', 'saveFullPromptTemplateGlobals', 'countFullTemplateTokens',
@@ -14,57 +14,7 @@ const rpcMethods = new Set(['getFullPromptTemplateState', 'saveFullPromptTemplat
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-template-worker.js', import.meta.url))
 
-function isWithinDir(candidate, dir) {
-  const rel = relative(dir, candidate)
-  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
-}
-
-function safeRealpath(target) {
-  try { return realpathSync(target) } catch { return null }
-}
-
-export function resolveTemplateWorkerReadAllowList(baseDirs, moduleDirs = []) {
-  const allowed = new Set()
-  const roots = []
-  const addPath = target => {
-    if (!target) return
-    const normalized = resolve(target)
-    if (roots.some(root => isWithinDir(normalized, root))) return
-    allowed.add(normalized)
-    roots.push(normalized)
-  }
-  const addWithRealpath = target => {
-    if (!target) return null
-    addPath(target)
-    const real = safeRealpath(target)
-    if (real) addPath(real)
-    return real
-  }
-  for (const dir of baseDirs) addWithRealpath(dir)
-  for (const dir of moduleDirs) {
-    const scanRoot = addWithRealpath(dir) || (dir ? resolve(dir) : null)
-    if (!scanRoot) continue
-    let entries
-    try { entries = readdirSync(scanRoot, { withFileTypes: true }) } catch { continue }
-    for (const entry of entries) {
-      if (entry.name === '.bin') continue
-      const entryPath = join(scanRoot, entry.name)
-      if (entry.isSymbolicLink()) {
-        const real = safeRealpath(entryPath)
-        if (real) addPath(real)
-      } else if (entry.isDirectory() && entry.name.startsWith('@')) {
-        let scoped
-        try { scoped = readdirSync(entryPath, { withFileTypes: true }) } catch { continue }
-        for (const sub of scoped) {
-          if (!sub.isSymbolicLink()) continue
-          const real = safeRealpath(join(entryPath, sub.name))
-          if (real) addPath(real)
-        }
-      }
-    }
-  }
-  return [...allowed]
-}
+export { resolveSandboxedWorkerReadAllowList as resolveTemplateWorkerReadAllowList }
 
 function resolveEnvInt(name, fallback, min, max, unit = '') {
   const raw = process.env[name]
@@ -235,11 +185,10 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
     const modules = dirname(dirname(require.resolve('jsdom/package.json')))
     const jsdomEntry = pathToFileURL(require.resolve('jsdom')).href
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
-    const allowFsReadArgs = resolveTemplateWorkerReadAllowList([plugin], [modules]).map(dir => '--allow-fs-read=' + dir)
-    // Node 24 removed the experimental alias; older hosts still need it.
-    const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
-    const child = spawn(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.platform === 'darwin' ? { MallocSpaceEfficient: '1' } : process.platform === 'linux' ? { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: [permissionFlag, ...allowFsReadArgs, '--optimize-for-size', '--max-semi-space-size=1', '--max-old-space-size=' + heapMb],
+    const { env, execArgv } = buildSandboxedWorkerSpawnOptions({ baseDirs: [plugin], moduleDirs: [modules], heapMb })
+    const child = spawn(worker, [jsdomEntry], {
+      env,
+      execArgv,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], serialization: 'advanced', windowsHide: true })
     const record = { child, sessionId, pending: new Map(), busy: true, ready: false, closed: false, startSettled: false, stderr: '', usedAt: Date.now(), writes: Promise.resolve() }
     startingCount++

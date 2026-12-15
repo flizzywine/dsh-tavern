@@ -8,6 +8,7 @@ import { Readable, Writable } from 'node:stream'
 import { finished } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { isMobileRuntime } from './mobile-runtime.js'
+import { buildSandboxedWorkerSpawnOptions } from './sandbox-worker-exec.js'
 
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-script-worker.js', import.meta.url))
@@ -207,10 +208,15 @@ export function createServerScriptExecutor({
   function startChild(id, demandedAt) {
     const modules = dirname(dirname(require.resolve('jsdom/package.json')))
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
-    const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
+    const { env, execArgv } = buildSandboxedWorkerSpawnOptions({
+      baseDirs: [plugin],
+      moduleDirs: [modules],
+      heapMb,
+      extraExecArgv: ['--experimental-vm-modules', '--no-warnings'],
+    })
     const child = spawn(worker, [], {
-      env: { NODE_ENV: 'production', ...(process.platform === 'darwin' ? { MallocSpaceEfficient: '1' } : process.platform === 'linux' ? { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: ['--experimental-vm-modules', '--no-warnings', permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--optimize-for-size', '--max-semi-space-size=1', '--max-old-space-size=' + heapMb],
+      env,
+      execArgv,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced', windowsHide: true
     })
     const record = { sessionId: id, child, demandedAt: Math.max(demandedAt, now()), stderr: '', stopSignals: () => {}, startTimer: null }

@@ -5,6 +5,8 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServerTemplateRuntime, resolveTemplateWorkerReadAllowList } from '../tavern-plugin/lib/domain/server-template-runtime.js'
+import { createServerScriptExecutor } from '../tavern-plugin/lib/domain/server-script-executor.js'
+import { buildSandboxedWorkerSpawnOptions } from '../tavern-plugin/lib/domain/sandbox-worker-exec.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 
@@ -357,4 +359,37 @@ test('resolveTemplateWorkerReadAllowList 解析跨目录软链依赖真实路径
   assert.ok(!allowed.includes(realInternal), '已在 modules 目录内的内部软链无需冗余追加')
   assert.ok(!allowed.includes(realExternalStore), '不应放宽到整个外部父目录')
   assert.ok(!allowed.includes(realUnrelated), '不应放宽到外部无关同级目录')
+})
+
+test('server-script-executor 复用共享沙箱参数并包含软链解析后的 --allow-fs-read', async () => {
+  const captured = []
+  const fakeSpawn = (scriptPath, args, options) => {
+    captured.push({ scriptPath, args, options })
+    const child = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.stderr.setEncoding = () => {}
+    child.connected = false
+    child.send = () => {}
+    child.kill = () => {}
+    queueMicrotask(() => child.emit('message', { type: 'started' }))
+    return child
+  }
+  const executor = createServerScriptExecutor({
+    spawn: fakeSpawn,
+    handle: () => {},
+    subscribeSignals: () => () => {},
+    logger: { log() {}, warn() {}, error() {} },
+  })
+  executor.demand('s-script-allow')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  executor.dispose()
+  assert.equal(captured.length, 1)
+  const execArgv = captured[0].options.execArgv
+  assert.ok(execArgv.includes('--experimental-vm-modules'))
+  assert.ok(execArgv.some(arg => arg === '--permission' || arg === '--experimental-permission'))
+  const allowArgs = execArgv.filter(arg => arg.startsWith('--allow-fs-read='))
+  assert.ok(allowArgs.length >= 2, '应包含插件目录与模块目录的 --allow-fs-read')
+  const built = buildSandboxedWorkerSpawnOptions({ baseDirs: [], moduleDirs: [], heapMb: 128, extraExecArgv: ['--no-warnings'] })
+  assert.ok(built.execArgv.includes('--no-warnings'))
+  assert.ok(built.execArgv.includes('--max-old-space-size=128'))
 })
