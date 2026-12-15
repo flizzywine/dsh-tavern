@@ -247,7 +247,7 @@
 				return React.createElement("iframe", {
 					key: document.token,
 					ref: document.ref,
-					className: "dsh-tavern-message-frame",
+					className: "dsh-tavern-message-frame xiaobaix-iframe",
 					title: hidden ? (globalThis.__dshTavernT?.("common.6e23d67e") ?? "正在准备人物卡消息界面") : (globalThis.__dshTavernT?.("common.018eb9be") ?? "人物卡消息界面"),
 					"aria-hidden": hidden || undefined,
 					sandbox: document.trustedCardMode !== false ? undefined : "allow-scripts",

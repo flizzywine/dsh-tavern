@@ -3,13 +3,16 @@
 // 1. Canonical ST_TAVERN_EVENTS registry (st-compat/tavern-events.js)
 // 2. Host HTTP fetch interception layering (st-compat/http-interceptor.js beneath modules/script-card-update.js)
 // 3. Host Virtual DOM bridge publication (window.__dshStCompat.virtualDom & legacy window.__dshStVirtualDomBridge alias)
-// 4. LittleWhiteBox (LWB) Clean-Room Mock assembly (window.__dshStCompat.lwb: streaming pool & xiaobaix-tasks runtime)
+// 4. LittleWhiteBox (LWB) Clean-Room Mock assembly (window.__dshStCompat.lwb: M2 streaming, M3 tasks, M4 iframe bridges, M5 state/macros, M6 compat stubs)
 
 // @include st-compat/tavern-events.js
 // @include st-compat/http-interceptor.js
 // @include st-compat/esm-shim.js
 // @include-esm st-compat/lwb-streaming.js as stLwbStreamingClient
 // @include-esm st-compat/lwb-tasks-runtime.js as stLwbTasksClient
+// @include-esm st-compat/lwb-iframe-bridges.js as stLwbIframeBridgesClient
+// @include-esm st-compat/lwb-state-macros.js as stLwbStateMacrosClient
+// @include-esm st-compat/lwb-compat-stubs.js as stLwbCompatStubsClient
 
 const __dshStCompatLwbInstances = new WeakMap();
 
@@ -21,16 +24,36 @@ function resolveStVirtualDomBridge(hostWindow) {
     return null;
 }
 
-function createStCompatLwbBridge({ window: defaultWindow, lwbStreaming, lwbTasks } = {}) {
+function createStCompatLwbBridge({
+    window: defaultWindow,
+    lwbStreaming,
+    lwbTasks,
+    lwbIframeBridges,
+    lwbStateMacros,
+    lwbCompatStubs,
+} = {}) {
     const streamingMod = lwbStreaming || (typeof stLwbStreamingClient !== "undefined" ? stLwbStreamingClient : null);
     const tasksMod = lwbTasks || (typeof stLwbTasksClient !== "undefined" ? stLwbTasksClient : null);
+    const iframeBridgesMod = lwbIframeBridges || (typeof stLwbIframeBridgesClient !== "undefined" ? stLwbIframeBridgesClient : null);
+    const stateMacrosMod = lwbStateMacros || (typeof stLwbStateMacrosClient !== "undefined" ? stLwbStateMacrosClient : null);
+    const compatStubsMod = lwbCompatStubs || (typeof stLwbCompatStubsClient !== "undefined" ? stLwbCompatStubsClient : null);
     const sharedState = { variables: {} };
 
     function install(options) {
         const opts = options && typeof options === "object" ? options : {};
         const targetWindow = opts.window || defaultWindow || (typeof window !== "undefined" ? window : null);
         if (!targetWindow) {
-            return { installed: false, yielded: false, streaming: null, tasks: null, getButtonActivatedTasks: function () { return []; }, dispose: function () {} };
+            return {
+                installed: false,
+                yielded: false,
+                streaming: null,
+                tasks: null,
+                iframeBridge: null,
+                stateMacros: null,
+                compatStubs: null,
+                getButtonActivatedTasks: function () { return []; },
+                dispose: function () {},
+            };
         }
         const existingInstance = __dshStCompatLwbInstances.get(targetWindow);
         if (existingInstance && opts.reinstall !== true) {
@@ -55,6 +78,9 @@ function createStCompatLwbBridge({ window: defaultWindow, lwbStreaming, lwbTasks
 
         let streaming = null;
         let tasks = null;
+        let iframeBridge = null;
+        let stateMacros = null;
+        let compatStubs = null;
 
         function getButtonActivatedTasksForWindow(w) {
             const win = w || targetWindow;
@@ -68,10 +94,16 @@ function createStCompatLwbBridge({ window: defaultWindow, lwbStreaming, lwbTasks
             if (__dshStCompatLwbInstances.get(targetWindow) === instance) {
                 __dshStCompatLwbInstances.delete(targetWindow);
             }
+            try { if (iframeBridge && typeof iframeBridge.dispose === "function") iframeBridge.dispose(); } catch (_) {}
+            try { if (compatStubs && typeof compatStubs.dispose === "function") compatStubs.dispose(); } catch (_) {}
             try { if (tasks && typeof tasks.dispose === "function") tasks.dispose(); } catch (_) {}
             try { if (streaming && typeof streaming.uninstall === "function") streaming.uninstall(); } catch (_) {}
+            try { if (stateMacros && typeof stateMacros.dispose === "function") stateMacros.dispose(); } catch (_) {}
+            iframeBridge = null;
+            compatStubs = null;
             tasks = null;
             streaming = null;
+            stateMacros = null;
         }
 
         const winLwbNamespace = {
@@ -79,9 +111,18 @@ function createStCompatLwbBridge({ window: defaultWindow, lwbStreaming, lwbTasks
             install: install,
             installStreaming: streamingMod ? streamingMod.installLwbStreaming : null,
             installTasksRuntime: tasksMod ? tasksMod.installLwbTasksRuntime : null,
+            installIframeHostBridge: iframeBridgesMod ? iframeBridgesMod.installLwbIframeHostBridge : null,
+            installIframeClientApi: iframeBridgesMod ? iframeBridgesMod.installLwbIframeClientApi : null,
+            buildIframeInlineSnippet: iframeBridgesMod ? iframeBridgesMod.buildLwbIframeInlineSnippet : null,
+            installStateMacros: stateMacrosMod ? stateMacrosMod.installLwbStateMacros : null,
+            expandLwbMacros: stateMacrosMod ? stateMacrosMod.expandLwbMacros : null,
+            installCompatStubs: compatStubsMod ? compatStubsMod.installLwbCompatStubs : null,
             getButtonActivatedTasks: getButtonActivatedTasksForWindow,
             get streaming() { return streaming; },
             get tasks() { return tasks; },
+            get iframeBridge() { return iframeBridge; },
+            get stateMacros() { return stateMacros; },
+            get compatStubs() { return compatStubs; },
             dispose: dispose,
         };
 
@@ -97,19 +138,61 @@ function createStCompatLwbBridge({ window: defaultWindow, lwbStreaming, lwbTasks
             existingCompat.lwb = winLwbNamespace;
         }
 
-        // Install streaming pool first so /xbgen & /xbgenraw are registered before init tasks execute.
-        if (streamingMod && typeof streamingMod.installLwbStreaming === "function") {
+        // 1. M5: State engines, guard, varevent, and custom macros (wires winState for M1 /xb*var interop).
+        if (opts.stateMacros !== false && stateMacrosMod && typeof stateMacrosMod.installLwbStateMacros === "function") {
+            stateMacros = stateMacrosMod.installLwbStateMacros(targetWindow, opts.stateMacrosOptions || {});
+        }
+
+        // 2. M2: Streaming generation pool (registers /xbgen & /xbgenraw before init tasks execute).
+        if (opts.streaming !== false && streamingMod && typeof streamingMod.installLwbStreaming === "function") {
             streaming = streamingMod.installLwbStreaming(targetWindow, opts.streamingOptions || {});
         }
-        if (tasksMod && typeof tasksMod.installLwbTasksRuntime === "function") {
+
+        // 3. M3: xiaobaix-tasks runtime.
+        if (opts.tasks !== false && tasksMod && typeof tasksMod.installLwbTasksRuntime === "function") {
             tasks = tasksMod.installLwbTasksRuntime(targetWindow, opts.tasksOptions || {});
         }
 
+        // 4. M6: Global compat stubs & media bridges (automatically yields any external-occupied globals).
+        if (opts.compatStubs !== false && compatStubsMod && typeof compatStubsMod.installLwbCompatStubs === "function") {
+            compatStubs = compatStubsMod.installLwbCompatStubs(targetWindow, opts.compatStubsOptions || {});
+        }
+
+        // 5. M4: Iframe host postMessage bridge (automatically yields if external LittleWhiteBox is present).
+        if (opts.iframeBridge !== false && iframeBridgesMod && typeof iframeBridgesMod.installLwbIframeHostBridge === "function") {
+            iframeBridge = iframeBridgesMod.installLwbIframeHostBridge(targetWindow, opts.iframeBridgeOptions || {});
+        }
+
+        // Merge M4's richer contextBridge & assemblePrompt into M6's mock LittleWhiteBox facade
+        // without touching any external plugin's LittleWhiteBox object.
+        if (
+            iframeBridge && iframeBridge.installed &&
+            targetWindow.LittleWhiteBox && targetWindow.LittleWhiteBox.__dshLwbMock === true
+        ) {
+            if (iframeBridge.contextBridge) {
+                if (targetWindow.LittleWhiteBox.contextBridge && targetWindow.LittleWhiteBox.contextBridge.__dshLwbMock === true) {
+                    Object.assign(targetWindow.LittleWhiteBox.contextBridge, iframeBridge.contextBridge);
+                } else if (!targetWindow.LittleWhiteBox.contextBridge) {
+                    targetWindow.LittleWhiteBox.contextBridge = iframeBridge.contextBridge;
+                }
+            }
+            if (
+                typeof iframeBridge.assemblePrompt === "function" &&
+                !(opts.compatStubsOptions && typeof opts.compatStubsOptions.assemblePrompt === "function")
+            ) {
+                targetWindow.LittleWhiteBox.assemblePrompt = iframeBridge.assemblePrompt;
+            }
+        }
+
+        const activeModules = [stateMacros, streaming, tasks, compatStubs, iframeBridge].filter(Boolean);
         const instance = {
-            installed: Boolean((streaming && streaming.installed) || (tasks && tasks.installed)),
-            yielded: Boolean((streaming ? streaming.yielded : true) && (tasks ? tasks.yielded : true)),
+            installed: activeModules.some(function (mod) { return Boolean(mod.installed); }),
+            yielded: activeModules.length > 0 && activeModules.every(function (mod) { return Boolean(mod.yielded); }),
             streaming: streaming,
             tasks: tasks,
+            iframeBridge: iframeBridge,
+            stateMacros: stateMacros,
+            compatStubs: compatStubs,
             state: winState,
             getButtonActivatedTasks: getButtonActivatedTasksForWindow,
             dispose: dispose,
@@ -123,6 +206,12 @@ function createStCompatLwbBridge({ window: defaultWindow, lwbStreaming, lwbTasks
         install: install,
         installStreaming: streamingMod ? streamingMod.installLwbStreaming : null,
         installTasksRuntime: tasksMod ? tasksMod.installLwbTasksRuntime : null,
+        installIframeHostBridge: iframeBridgesMod ? iframeBridgesMod.installLwbIframeHostBridge : null,
+        installIframeClientApi: iframeBridgesMod ? iframeBridgesMod.installLwbIframeClientApi : null,
+        buildIframeInlineSnippet: iframeBridgesMod ? iframeBridgesMod.buildLwbIframeInlineSnippet : null,
+        installStateMacros: stateMacrosMod ? stateMacrosMod.installLwbStateMacros : null,
+        expandLwbMacros: stateMacrosMod ? stateMacrosMod.expandLwbMacros : null,
+        installCompatStubs: compatStubsMod ? compatStubsMod.installLwbCompatStubs : null,
         getButtonActivatedTasks: function (w) {
             const win = w || defaultWindow || (typeof window !== "undefined" ? window : null);
             return tasksMod && typeof tasksMod.getButtonActivatedTasks === "function"
@@ -137,10 +226,30 @@ function createStCompatLwbBridge({ window: defaultWindow, lwbStreaming, lwbTasks
             const active = defaultWindow ? __dshStCompatLwbInstances.get(defaultWindow) : null;
             return active ? active.tasks : null;
         },
+        get iframeBridge() {
+            const active = defaultWindow ? __dshStCompatLwbInstances.get(defaultWindow) : null;
+            return active ? active.iframeBridge : null;
+        },
+        get stateMacros() {
+            const active = defaultWindow ? __dshStCompatLwbInstances.get(defaultWindow) : null;
+            return active ? active.stateMacros : null;
+        },
+        get compatStubs() {
+            const active = defaultWindow ? __dshStCompatLwbInstances.get(defaultWindow) : null;
+            return active ? active.compatStubs : null;
+        },
     };
 }
 
-function registerStCompatHostBridge({ window: targetWindow, virtualDom, lwbStreaming, lwbTasks }) {
+function registerStCompatHostBridge({
+    window: targetWindow,
+    virtualDom,
+    lwbStreaming,
+    lwbTasks,
+    lwbIframeBridges,
+    lwbStateMacros,
+    lwbCompatStubs,
+}) {
     const virtualDomBridge = Object.freeze({
         install: virtualDom.installStVirtualDomHost,
         sync: virtualDom.syncStVirtualDomState,
@@ -154,6 +263,9 @@ function registerStCompatHostBridge({ window: targetWindow, virtualDom, lwbStrea
         window: targetWindow,
         lwbStreaming: lwbStreaming,
         lwbTasks: lwbTasks,
+        lwbIframeBridges: lwbIframeBridges,
+        lwbStateMacros: lwbStateMacros,
+        lwbCompatStubs: lwbCompatStubs,
     });
     const hostBridge = Object.freeze({
         events: ST_TAVERN_EVENTS,

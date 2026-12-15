@@ -132,7 +132,7 @@ function createRetainedTavernFrames(options) {
             let item = record.frames.get(descriptor.token);
             if (!item) {
                 const frame = document.createElement("iframe");
-                frame.className = "dsh-tavern-message-frame";
+                frame.className = "dsh-tavern-message-frame xiaobaix-iframe";
                 retainFrameElement(frame);
                 frame.__dshTavernSessionId = record.sessionId;
                 const trusted = descriptor.trustedCardMode !== false;

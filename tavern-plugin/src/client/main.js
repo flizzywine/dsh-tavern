@@ -1205,7 +1205,14 @@ window.__ModuleLoader__.load({
             resolveStVirtualSendButton
         } = stVirtualDomClient;
 // @include st-compat/index.js
-        registerStCompatHostBridge({ window: typeof window !== "undefined" ? window : null, virtualDom: stVirtualDomClient });
+        const stCompatHostBridge = registerStCompatHostBridge({ window: typeof window !== "undefined" ? window : null, virtualDom: stVirtualDomClient });
+        if (typeof window !== "undefined" && stCompatHostBridge && stCompatHostBridge.lwb && typeof stCompatHostBridge.lwb.install === "function") {
+            stCompatHostBridge.lwb.install({
+                window: window,
+                streaming: false,
+                tasks: false,
+            });
+        }
 
 // @include features/reasoning-stream.js
 

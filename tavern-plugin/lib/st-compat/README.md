@@ -71,6 +71,15 @@ st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
 - 信任模式脚本通过 `helper-host.js` 的 `installTavernTrustedHostFacade` 接入虚拟 DOM 宿主（引用计数管理生命周期）。
 - `legacy-composer.js` 通过 `resolveSendButton` 显式复用虚拟 DOM 提供的 `#send_but`，并独立维护 `#send_textarea` 的焦点归属与草稿双向同步，避免重复 ID。
 
+### 4. LittleWhiteBox Clean-Room 接口 Mock（`window.__dshStCompat.lwb`，M1–M6）
+在保留外部完整插件自动让权（检测非 Mock 哨兵对象时跳过覆盖）的前提下，提供面向卡片脚本与楼层 iframe 的轻量接口兼容层：
+- **M1 · Slash 扩展命令**（`st-compat/slash-commands.js`）：`/xbgetvar`、`/xbsetvar`、`/xbaddvar`、`/xbdelvar`、`/xbmusic` 等扩展命令与嵌套路径读写。
+- **M2 · 流式生成任务池**（`st-compat/lwb-streaming.js`）：`/xbgen`、`/xbgenraw` 等并发流式生成任务注册与流式回调管理。
+- **M3 · 定时与按钮任务运行时**（`st-compat/lwb-tasks-runtime.js`）：`card.data.extensions["xiaobaix-tasks"]` 解析、`XBTasks` 调度、`<<taskjs>>` 执行与按钮触发任务栏接入。
+- **M4 · 楼层 iframe 双向桥接**（`st-compat/lwb-iframe-bridges.js`）：宿主 `postMessage` 桥（`runCommand`、`generateRequest`、`request-context`、`worldbookRequest`、`getAvatars`、`probe` 等），并在楼层文档（`frame-document.js`）注入 `STscript`、`callGenerate`、`updateTemplateVariables`、`loadExternalPage` 与头像 CSS 变量，楼层 `<iframe>` 同时附带 `xiaobaix-iframe` 兼容类名。
+- **M5 · 状态引擎与自定义宏**（`st-compat/lwb-state-macros.js`）：`LWB_Guard`（`$range`/`$step`/`$ro`/`$enum`）、`LWB_StateV2`（`<state>` / `<plot-log>`）、`LWB_StateV3`、`LWBVE`（`<varevent>`），以及 `{{xbgetvar::}}`、`{{xbgetvar_yaml::}}`、`{{xbgetvar_yaml_idx::}}`、`{{xbvardesc::}}` 宏注册，与 M1 共享 `window.__dshStCompat.lwb.state`。
+- **M6 · 全局兼容门面与媒体桥接**（`st-compat/lwb-compat-stubs.js`）：`isXiaobaixEnabled`、`LittleWhiteBox`、`xbEventCenter`、`xbLog`、`xbCacheRegistry`、`xiaobaixDraw`、`xiaobaixTts` 及子应用/调试面板安全空实现。
+
 ---
 
 ## 三、常见改动速查表
