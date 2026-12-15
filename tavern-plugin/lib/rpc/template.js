@@ -155,6 +155,16 @@ export function createTemplateHandlers(deps) {
     async deleteTavernHelperMessages(args) {
       return await tavernScriptHostAdapter.deleteMessages(args?.sessionId, args?.messageIds, args?.expectedLifecycleRevision, args?.eventId)
     },
+    async createTavernHelperWorldbook(args) {
+      return await tavernScriptHostAdapter.createWorldbook(
+        args?.sessionId,
+        args?.name,
+        args?.entries,
+        args?.expectedLifecycleRevision,
+        args?.eventId,
+        { overwrite: args?.overwrite === true }
+      )
+    },
     async rebindTavernHelperWorldbooks(args) {
       return await tavernScriptHostAdapter.rebindWorldbooks(args?.sessionId, args?.binding, args?.expectedLifecycleRevision, args?.eventId)
     },

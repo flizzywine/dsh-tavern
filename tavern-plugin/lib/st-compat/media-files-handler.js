@@ -18,32 +18,143 @@ const BUILTIN_EXTENSION_MANIFESTS = Object.freeze({
     author: 'DSH Tavern',
     homePage: 'https://github.com/N0VI028/JS-Slash-Runner',
     js: 'index.js',
+    loading_order: 10,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  },
+  'js_slash_runner': {
+    display_name: 'JS-Slash-Runner (DSH Tavern Compat)',
+    version: '4.14.0',
+    author: 'DSH Tavern',
+    homePage: 'https://github.com/N0VI028/JS-Slash-Runner',
+    js: 'index.js',
+    loading_order: 10,
+    requires: [],
+    optional: [],
+    auto_update: false,
   },
   'tavernhelper': {
     display_name: 'TavernHelper (DSH Tavern Compat)',
     version: '4.14.0',
     author: 'DSH Tavern',
     js: 'index.js',
+    loading_order: 10,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  },
+  'tavern-helper': {
+    display_name: 'TavernHelper (DSH Tavern Compat)',
+    version: '4.14.0',
+    author: 'DSH Tavern',
+    js: 'index.js',
+    loading_order: 10,
+    requires: [],
+    optional: [],
+    auto_update: false,
   },
   'prompttemplate': {
     display_name: 'ST-Prompt-Template (DSH Tavern Compat)',
     version: '2.0.0',
     author: 'DSH Tavern',
     js: 'index.js',
+    loading_order: 20,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  },
+  'prompt-template': {
+    display_name: 'ST-Prompt-Template (DSH Tavern Compat)',
+    version: '2.0.0',
+    author: 'DSH Tavern',
+    js: 'index.js',
+    loading_order: 20,
+    requires: [],
+    optional: [],
+    auto_update: false,
   },
   'st-prompt-template': {
     display_name: 'ST-Prompt-Template (DSH Tavern Compat)',
     version: '2.0.0',
     author: 'DSH Tavern',
     js: 'index.js',
+    loading_order: 20,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  },
+  'st_prompt_template': {
+    display_name: 'ST-Prompt-Template (DSH Tavern Compat)',
+    version: '2.0.0',
+    author: 'DSH Tavern',
+    js: 'index.js',
+    loading_order: 20,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  },
+  'sillytavern-expression-images': {
+    display_name: 'SillyTavern Expression Images (DSH Tavern Compat)',
+    version: '1.0.0',
+    author: 'DSH Tavern',
+    js: 'index.js',
+    loading_order: 30,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  },
+  'expression-images': {
+    display_name: 'SillyTavern Expression Images (DSH Tavern Compat)',
+    version: '1.0.0',
+    author: 'DSH Tavern',
+    js: 'index.js',
+    loading_order: 30,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  },
+  'expressions': {
+    display_name: 'Expressions (DSH Tavern Compat)',
+    version: '1.0.0',
+    author: 'DSH Tavern',
+    js: 'index.js',
+    loading_order: 30,
+    requires: [],
+    optional: [],
+    auto_update: false,
   },
   'regex': {
     display_name: 'Regex (DSH Tavern Compat)',
     version: '1.0.0',
     author: 'DSH Tavern',
     js: 'index.js',
+    loading_order: 40,
+    requires: [],
+    optional: [],
+    auto_update: false,
   },
 })
+
+function buildExtensionManifest(rawName) {
+  let decoded = String(rawName || '').trim()
+  try { decoded = decodeURIComponent(decoded) } catch { /* keep raw */ }
+  const extKey = decoded.toLowerCase()
+  if (Object.prototype.hasOwnProperty.call(BUILTIN_EXTENSION_MANIFESTS, extKey)) {
+    return BUILTIN_EXTENSION_MANIFESTS[extKey]
+  }
+  const safeName = decoded || 'third-party-extension'
+  return {
+    display_name: `${safeName} (DSH Tavern Compat)`,
+    version: '1.0.0',
+    author: 'DSH Tavern',
+    js: 'index.js',
+    loading_order: 100,
+    requires: [],
+    optional: [],
+    auto_update: false,
+  }
+}
 
 function decodeBase64Payload(raw) {
   const str = String(raw || '').trim()
@@ -190,12 +301,8 @@ export function createMediaFilesHandler({
       const rel = pathname.slice('/scripts/extensions/third-party/'.length)
       const match = /^([^/]+)\/manifest\.json$/i.exec(rel)
       if (match) {
-        const extKey = match[1].toLowerCase()
-        const manifest = BUILTIN_EXTENSION_MANIFESTS[extKey]
-        if (manifest) {
-          sendJson(res, 200, manifest)
-          return true
-        }
+        sendJson(res, 200, buildExtensionManifest(match[1]))
+        return true
       }
       sendJson(res, 404, { ok: false, error: 'Extension asset not found' })
       return true

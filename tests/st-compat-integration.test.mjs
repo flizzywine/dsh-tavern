@@ -498,3 +498,160 @@ test('闭环 4：registerMacro / SlashCommandParser / 内置命令 (/echo, /setv
     await rm(dataRoot, { recursive: true, force: true })
   }
 })
+
+test('闭环 5：createWorldbook / createWorldbookEntries / rebindChatWorldbook 桥接至宿主原生世界书库与当前会话绑定链路', async () => {
+  const importedBooks = new Map()
+  let currentBindings = [{ kind: 'card', cardPath: 'cards/qianling.json' }]
+  const chat = {
+    id: 'chat-wb-1',
+    sessionId: 'session-wb-1',
+    cardPath: 'cards/qianling.json',
+    cardName: '潜令V1.7',
+    mode: 'story',
+    messages: [],
+    _storageRevision: 1,
+    chatWorldbook: null,
+  }
+  const card = {
+    name: '潜令V1.7',
+    path: 'cards/qianling.json',
+    character_book: { name: '潜令主书', entries: [{ id: 0, keys: ['主线'], content: '主书条目', enabled: true }] },
+  }
+
+  const worldBooks = {
+    catalog: async () => ({
+      standalone: Array.from(importedBooks.values()).map(b => ({
+        kind: 'standalone',
+        path: b.path,
+        name: b.name,
+        displayName: b.name,
+        source: { kind: 'standalone', path: b.path },
+      })),
+      embedded: [{ kind: 'card', cardPath: 'cards/qianling.json', name: '潜令主书', displayName: '潜令主书' }],
+      diagnostics: [],
+    }),
+    import: async payload => {
+      const parsed = JSON.parse(payload.text)
+      const name = String(parsed.name || payload.name.replace(/\.json$/i, ''))
+      const bookPath = `worldbooks/${name}.json`
+      importedBooks.set(bookPath, { path: bookPath, name, document: parsed })
+      return { kind: 'standalone', path: bookPath, name, entryCount: Object.keys(parsed.entries || {}).length }
+    },
+    replaceNative: async (locator, doc) => {
+      const bookPath = locator.path
+      const prev = importedBooks.get(bookPath)
+      assert.ok(prev, 'expected existing standalone worldbook')
+      importedBooks.set(bookPath, { ...prev, document: structuredClone(doc) })
+      return { ok: true }
+    },
+    binding: async () => ({
+      kind: 'multiple',
+      books: currentBindings.map(source => ({ available: true, source })),
+    }),
+    setBindings: async (_cardPath, locators) => {
+      currentBindings = structuredClone(locators)
+    },
+    bound: async () => ({
+      view: {
+        displayName: '潜令主书',
+        entries: Array.from(importedBooks.values()).flatMap(b => Object.values(b.document.entries || {})),
+      },
+    }),
+  }
+
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat: async () => chat,
+    writeChat: async next => { Object.assign(chat, next) },
+    readCard: async () => card,
+    hasScripts: async () => true,
+    worldBooks,
+    scriptDispatch: { dispatch: async () => ({ handled: true }) },
+    presetRegexScripts: async () => [],
+  })
+  const handlers = createTemplateHandlers({
+    tavernScriptHostAdapter: adapter,
+    chatHeaderForSession: async () => chat,
+    str: v => String(v ?? ''),
+  })
+
+  let run
+  run = helperHostHarness({
+    sessionId: 'session-wb-1',
+    chatId: 'chat-wb-1',
+    characterName: '潜令V1.7',
+    hostWorldbookBridge: true,
+    worldbook: { name: '潜令主书', entries: [] },
+    messages: [],
+  }, {
+    onCall(msg) {
+      if (msg.type !== 'dsh-tavern-helper-call') return
+      if (msg.method === 'createTavernHelperWorldbook') {
+        handlers.createTavernHelperWorldbook({ sessionId: 'session-wb-1', ...msg.args })
+          .then(res => run.reply(msg, res), err => run.reply(msg, err.message, false))
+      } else if (msg.method === 'rebindTavernHelperWorldbooks') {
+        handlers.rebindTavernHelperWorldbooks({ sessionId: 'session-wb-1', ...msg.args })
+          .then(res => run.reply(msg, res), err => run.reply(msg, err.message, false))
+      }
+    },
+  })
+
+  const w = run.window
+  // 1. createWorldbook creates a real standalone worldbook in DSH worldBooks
+  const created = await w.createWorldbook('潜令聊天记忆', [
+    { name: '设定1', content: '群聊初始背景', strategy: { type: 'constant', keys: ['群聊'] } },
+  ])
+  assert.equal(created, true)
+  assert.equal(await w.createWorldbook('潜令聊天记忆'), false)
+  assert.ok(importedBooks.has('worldbooks/潜令聊天记忆.json'))
+  assert.equal(Object.values(importedBooks.get('worldbooks/潜令聊天记忆.json').document.entries)[0].content, '群聊初始背景')
+
+  // 2. createWorldbookEntries updates the persisted standalone worldbook on disk
+  await w.createWorldbookEntries('潜令聊天记忆', [
+    { name: '设定2', content: '新增角色关系', strategy: { type: 'selective', keys: ['关系'] } },
+  ])
+  const entriesOnDisk = Object.values(importedBooks.get('worldbooks/潜令聊天记忆.json').document.entries)
+  assert.equal(entriesOnDisk.length, 2)
+  assert.equal(entriesOnDisk[1].content, '新增角色关系')
+
+  // 3. rebindChatWorldbook binds the standalone book into the card's native worldbook bindings & persists chat.chatWorldbook
+  await w.rebindChatWorldbook('current', '潜令聊天记忆')
+  assert.equal(w.getChatWorldbookName('current'), '潜令聊天记忆')
+  assert.equal(chat.chatWorldbook, '潜令聊天记忆')
+  assert.deepEqual(currentBindings, [
+    { kind: 'card', cardPath: 'cards/qianling.json' },
+    { kind: 'standalone', path: 'worldbooks/潜令聊天记忆.json' },
+  ])
+
+  // 4. Unbinding chat worldbook removes only the chat book while preserving the card's embedded book
+  await w.rebindChatWorldbook('current', null)
+  assert.equal(w.getChatWorldbookName('current'), null)
+  assert.equal(chat.chatWorldbook, null)
+  assert.deepEqual(currentBindings, [{ kind: 'card', cardPath: 'cards/qianling.json' }])
+})
+
+test('闭环 6：GET /scripts/extensions/third-party/:extName/manifest.json 虚拟版本探测桩（内置扩展 + 未知扩展默认响应）', async () => {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-int-6-'))
+  try {
+    const { gateway } = createIntegratedBackendFixture(dataRoot)
+    const gwFetch = createGatewayFetch(gateway)
+
+    const cases = [
+      { path: '/scripts/extensions/third-party/JS-Slash-Runner/manifest.json', expectedVersion: '4.14.0' },
+      { path: '/scripts/extensions/third-party/TavernHelper/manifest.json', expectedVersion: '4.14.0' },
+      { path: '/scripts/extensions/third-party/Prompt-Template/manifest.json', expectedVersion: '2.0.0' },
+      { path: '/scripts/extensions/third-party/SillyTavern-Expression-Images/manifest.json', expectedVersion: '1.0.0' },
+      { path: '/scripts/extensions/third-party/Some-Custom-Card-Ext/manifest.json', expectedVersion: '1.0.0' },
+    ]
+    for (const c of cases) {
+      const res = await gwFetch(c.path, { method: 'GET' })
+      assert.equal(res.status, 200, `expected 200 for ${c.path}`)
+      const json = await res.json()
+      assert.equal(typeof json.display_name, 'string')
+      assert.ok(json.display_name.length > 0)
+      assert.equal(json.version, c.expectedVersion)
+      assert.equal(json.author, 'DSH Tavern')
+    }
+  } finally {
+    await rm(dataRoot, { recursive: true, force: true })
+  }
+})

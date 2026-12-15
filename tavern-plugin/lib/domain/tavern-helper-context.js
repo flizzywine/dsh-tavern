@@ -232,6 +232,7 @@ export function projectTavernHelperContext(chat, options = {}) {
     chatVariables: clone(chat && chat.variables && typeof chat.variables === 'object' ? chat.variables : {}),
     scriptVariables: clone(chat && chat.tavernHelperScriptVariables && typeof chat.tavernHelperScriptVariables === 'object' ? chat.tavernHelperScriptVariables : {})
   }
+  if (chat && chat.chatWorldbook) result.chatWorldbook = str(chat.chatWorldbook)
   if (skeletonUntil > 0 && messages.length > skeletonUntil) {
     result.messagesPending = { from: 0, to: skeletonUntil - 1 }
   }

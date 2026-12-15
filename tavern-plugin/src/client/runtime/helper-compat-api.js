@@ -91,19 +91,38 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         if (isNativeBook(name) && nativeBooks.getWorldbook) return nativeBooks.getWorldbook(nativeBookName() || name);
         return copy(library().books[bookKey(name)] || []);
     }, 'hybrid', true);
+    const hasHostWorldbookBridge = () => Boolean(typeof request === 'function' && (state().hostWorldbookBridge === true || state().sessionId));
+    const syncedHostBooks = new Set();
     expose('replaceWorldbook', async (name, entries) => {
         if (isNativeBook(name) && nativeBooks.replaceWorldbook) return nativeBooks.replaceWorldbook(nativeBookName() || name, entries);
         if (isNativeBook(name) && nativeBooks.updateWorldbookWith) return nativeBooks.updateWorldbookWith(nativeBookName() || name, () => entries);
-        library().books[bookKey(name)] = normalizeEntries(entries); save();
+        const key = bookKey(name);
+        const normalized = normalizeEntries(entries);
+        library().books[key] = normalized; save();
+        if (hasHostWorldbookBridge() && (syncedHostBooks.has(key) || state().hostWorldbookBridge === true)) {
+            try {
+                await request('createTavernHelperWorldbook', { name: key, entries: normalized, overwrite: true });
+                syncedHostBooks.add(key);
+            } catch (_) { /* keep local fallback */ }
+        }
     }, 'hybrid', true);
     expose('updateWorldbookWith', async (name, updater) => {
         if (isNativeBook(name) && nativeBooks.updateWorldbookWith) return nativeBooks.updateWorldbookWith(nativeBookName() || name, updater);
         return await update(await w.getWorldbook(name), updater, async next => { await w.replaceWorldbook(name, next); return await w.getWorldbook(name); });
     }, 'hybrid', true);
     expose('createWorldbook', async (name, entries = []) => {
-        if (w.getWorldbookNames().includes(bookKey(name))) return false;
-        library().books[bookKey(name)] = normalizeEntries(entries); save(); return true;
-    });
+        const key = bookKey(name);
+        if (w.getWorldbookNames().includes(key)) return false;
+        const normalized = normalizeEntries(entries);
+        if (hasHostWorldbookBridge()) {
+            try {
+                const res = await request('createTavernHelperWorldbook', { name: key, entries: normalized });
+                if (res && res.created === false && res.existed) return false;
+                if (res && res.created) syncedHostBooks.add(key);
+            } catch (_) { /* keep local fallback */ }
+        }
+        library().books[key] = normalized; save(); return true;
+    }, 'hybrid', true);
     expose('createOrReplaceWorldbook', async (name, entries = []) => {
         if (!w.getWorldbookNames().includes(bookKey(name))) return w.createWorldbook(name, entries);
         await w.replaceWorldbook(name, entries); return true;
@@ -162,8 +181,18 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     }, 'hybrid', true);
     expose('getGlobalWorldbookNames', () => copy(library().bindings.global || []), 'local', true);
     expose('rebindGlobalWorldbooks', async names => { library().bindings.global = copy(list(names)); save(); });
-    expose('getChatWorldbookName', () => library().bindings.chat || null, 'local', true);
-    expose('rebindChatWorldbook', async (_chat, name) => { library().bindings.chat = name == null ? null : String(name); save(); });
+    expose('getChatWorldbookName', () => (library().bindings.chatExplicit ? (library().bindings.chat || null) : (library().bindings.chat || state().chatWorldbook || null)), 'hybrid', true);
+    expose('rebindChatWorldbook', async (_chat, name) => {
+        const nextName = name == null ? null : String(name);
+        library().bindings.chat = nextName;
+        library().bindings.chatExplicit = true;
+        save();
+        if (hasHostWorldbookBridge()) {
+            try {
+                await request('rebindTavernHelperWorldbooks', { binding: { mode: 'chat', chatWorldbook: nextName } });
+            } catch (_) { /* keep local fallback */ }
+        }
+    }, 'hybrid', true);
     expose('getOrCreateChatWorldbook', async (_chat, name) => {
         if (w.getChatWorldbookName('current')) return w.getChatWorldbookName('current');
         const selected = name || 'Chat ' + uuid(); await w.createWorldbook(selected); await w.rebindChatWorldbook('current', selected); return selected;
