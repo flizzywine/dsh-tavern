@@ -142,6 +142,8 @@ test('侧栏版本和补丁跟随宿主，较早的 0.2.2 预发布版沿用旧�
     ['0.2.2-rc.2', '0.33.0'],
     ['0.2.2-rc.5', '0.33.0'],
     ['0.2.2', '0.33.0'],
+    ['0.3.0-rc.1', '0.35.1'],
+    ['0.3.0-rc.2', '0.35.1'],
   ]) {
     const manifest = mergeProfileManifest({ ...options, dshVersion })
     assert.equal(manifest.dependencies['dsh-better-sidebar'], sidebar, dshVersion)

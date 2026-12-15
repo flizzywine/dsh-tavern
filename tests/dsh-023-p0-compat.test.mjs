@@ -1661,7 +1661,7 @@ test('patches/dsh-better-sidebar@0.34.0-alpha.3.patch: dual-compat @deepseek-ai/
   }
 })
 
-test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.34.0 on rc.1+ cleanly', async () => {
+test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.1 on rc.1+ cleanly', async () => {
   const { hostLinePackages } = await import('../bin/dsh-compatibility.mjs')
   const compat = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
   assert.equal(compat.belowDshVersion, '0.4.0')
@@ -1672,24 +1672,24 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.34.
   }
   const expected03 = {
     'dsh-better-sidebar': {
-      version: '0.34.0',
+      version: '0.35.1',
       minDshVersion: '0.3.0-rc.1',
-      patch: 'patches/dsh-better-sidebar@0.34.0.patch',
+      patch: 'patches/dsh-better-sidebar@0.35.1.patch',
     },
     'dsh-web-mobile': mobile03,
   }
   assert.deepEqual(compat.hostLinePackages['0.3'], expected03)
   assert.equal(compat.hostLinePackages['0.3.0'], undefined)
   assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), { 'dsh-web-mobile': mobile03 })
-  for (const dsh of ['0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
+  for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), expected03, dsh)
   }
   assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})
   assert.deepEqual(hostLinePackages('0.2.1'), {})
 
-  const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0.patch', import.meta.url), 'utf8')
-  assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.34.0 patch must use LF')
-  assert.equal(sidebarPatch.includes('diff --git a/package.json b/package.json'), false, 'dsh-better-sidebar 0.34.0 natively targets >=0.3.0-rc.1 <0.4.0')
+  const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.35.1.patch', import.meta.url), 'utf8')
+  assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.35.1 patch must use LF')
+  assert.equal(sidebarPatch.includes('diff --git a/package.json b/package.json'), false, 'dsh-better-sidebar 0.35.1 natively targets >=0.3.0-rc.1 <0.4.0')
   assert.ok(sidebarPatch.includes('keepMounted: descriptor.keepMounted !== false'))
   assert.ok(sidebarPatch.includes('keepMounted: false'))
 
