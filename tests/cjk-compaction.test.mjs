@@ -150,3 +150,33 @@ test('real host transaction: old chars/4 retry stalls, Tavern CJK selection yiel
   t.diagnostic(JSON.stringify({ providerInput: 205888, meterBefore: before, oldRetained, calibratedAfter: after.totalTokens, nextRequestCjkTokens: nextTokens,
     retainedReplies: next.filter(m => m.role === 'assistant').length, newSummaryCalls: calls.length - oldCalls }))
 })
+
+test('boundedCompaction 对中文历史按 CJK 词元估算分段，不再按 length/4 误判为可单次发送', async () => {
+  const { boundedCompaction } = await import('../tavern-plugin/lib/domain/bounded-compaction.js')
+  const sent = []
+  // 2000 个汉字：length/4 仅估 ~500 token，但 CJK 估算约 2000 token；
+  // 窗口 2000、reserve 400 -> budget = floor(2000*0.8) - 400 = 1200，必须分段压缩。
+  const request = {
+    provider: 'p', model: 'm', maxTokens: 400,
+    messages: [
+      { id: 'u1', role: 'user', content: [{ type: 'text', text: cjk(2000) }] },
+      { id: 'ins', role: 'user', content: [{ type: 'text', text: '请总结以上剧情' }] },
+    ],
+  }
+  const ctx = {
+    llm: { resolveModelInfo: async () => ({ context: { contextWindow: 2000 }, defaultMaxTokens: 400 }) },
+    get: () => ({ estimateMessage: m => Math.ceil(JSON.stringify(m).length / 4) }),
+  }
+  async function* stream(req) {
+    sent.push(req)
+    yield { type: 'block-end', block: { type: 'text', text: '简短摘要' } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  const out = []
+  for await (const event of boundedCompaction(ctx, request, stream)) out.push(event)
+  assert.ok(sent.length >= 2, `期望中文历史触发分段（实际调用 ${sent.length} 次）`)
+  for (const req of sent) {
+    const tokens = estimateCjkText(JSON.stringify({ messages: req.messages, tools: req.tools, system: req.system }))
+    assert.ok(tokens <= 1200, `每个分段估算词元 ${tokens} 不应超过预算 1200`)
+  }
+})

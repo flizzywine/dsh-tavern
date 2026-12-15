@@ -1,5 +1,6 @@
 import { promptSection } from './prompt-section.js'
 import { isContextOverflow as isOverflow } from './provider-overflow.js'
+import { estimateCjkMessage, estimateCjkText } from './cjk-compaction.js'
 
 // Oversized restored histories cannot be sent to the summarizer in one request.
 // Intermediate summaries are private to this operation: the native engine alone
@@ -12,10 +13,12 @@ export async function* boundedCompaction(ctx, request, stream, { quoted = false 
   const capacity = info?.context?.contextWindow
   const reserve = request.maxTokens ?? info?.defaultMaxTokens ?? 8192
   const tokenMeter = typeof ctx?.get === 'function' ? ctx.get('tokenMeter') : ctx?.tokenMeter
+  const toolsTokens = request.tools?.length ? estimateCjkText(JSON.stringify(request.tools)) : 0
+  const systemTokens = request.system ? estimateCjkText(String(request.system)) : 0
   const estimate = messages => Math.max(
-    Math.ceil(JSON.stringify({ messages, tools: request.tools, system: request.system }).length / 4),
-    messages.reduce((sum, message) => sum + (tokenMeter?.estimateMessage(message) || 0), 0)
-      + Math.ceil(JSON.stringify(request.tools || []).length / 4)
+    estimateCjkText(JSON.stringify({ messages, tools: request.tools, system: request.system })),
+    messages.reduce((sum, message) => sum + estimateCjkMessage(message, tokenMeter?.estimateMessage(message) || 0), 0)
+      + toolsTokens + systemTokens
   )
   // Leave room for tokenizer/provider framing differences. This is an estimate,
   // not a claim that all providers tokenize text identically.
