@@ -1936,7 +1936,8 @@ export function installLwbIframeHostBridge(win, options = {}) {
 	if (typeof win.addEventListener === "function") {
 		win.addEventListener("message", onMessage);
 	}
-	subscribeForwardedEvents();
+	// Windows that never host xiaobaix iframes (script sandboxes) keep the facade without listening to chat events.
+	if (opts.forwardEvents !== false) subscribeForwardedEvents();
 
 	const contextBridgeFacade = {
 		__dshLwbMock: true,
