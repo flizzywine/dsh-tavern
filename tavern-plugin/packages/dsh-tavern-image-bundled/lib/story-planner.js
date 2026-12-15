@@ -13,6 +13,7 @@ import { normName, splitTags } from './prompt-text.js'
 import { imageAnchorText } from './scene-context.js'
 import { pickWorkflow } from './comfy-workflows.js'
 import { plannerTemperatureOf, validateInstructionText } from './planner-options.js'
+import { stripHtmlMarkup } from './html-strip.js'
 import { createPlannerRequestBuilder } from './planner-request.js'
 import { createDrawingPlanner } from './drawing-planner.js'
 import { runPlannerTrial } from './planner-trial.js'
@@ -33,7 +34,7 @@ export function createStoryPlanner({
   async function previousReplyTail({ gameId, turn, body, signal, previousText }) {
     const at = Number(turn)
     if (!gameId || !Number.isSafeInteger(at) || at <= 1 || typeof deps.tavern?.getTurn !== 'function') return ''
-    const flat = value => String(value ?? '').replace(/<[^>]{1,80}>/g, ' ').replace(/\s+/g, ' ').trim()
+    const flat = value => stripHtmlMarkup(value ?? '', { replacement: ' ' }).replace(/\s+/g, ' ').trim()
     const own = flat(body)
     const readText = async previous => {
       if (previous === at - 1 && previousText !== undefined) {
