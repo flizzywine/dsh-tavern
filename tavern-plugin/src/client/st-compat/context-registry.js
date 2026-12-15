@@ -461,6 +461,12 @@ function installStVirtualContext(options) {
 		}
 		const current = safeCopy(source);
 		if (!current.data) current.data = safeCopy(source);
+		if (state.xiaobaixTasks !== undefined) {
+			if (!current.data.extensions || typeof current.data.extensions !== "object") current.data.extensions = {};
+			if (current.data.extensions["xiaobaix-tasks"] === undefined) {
+				current.data.extensions["xiaobaix-tasks"] = safeCopy(state.xiaobaixTasks);
+			}
+		}
 		const extensions = current.data.extensions;
 		if (Array.isArray(extensions && extensions.TavernHelper_scripts)) {
 			extensions.TavernHelper_scripts = extensions.TavernHelper_scripts.map(function (entry) {

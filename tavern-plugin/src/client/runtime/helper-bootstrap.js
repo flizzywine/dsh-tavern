@@ -196,6 +196,15 @@
                                 await call("updateTavernHelperVariables", { option: option, variables: next });
                                 return [id];
                             }
+                            if (data.name === "DSH_LWB_TASK_EXEC") {
+                                const taskName = String(suppliedArgs[0] || "");
+                                if (!window.XBTasks || typeof window.XBTasks.exec !== "function") {
+                                    throw new Error("LittleWhiteBox 任务运行时尚未就绪");
+                                }
+                                const execResult = await window.XBTasks.exec(taskName);
+                                reportSubscriptions();
+                                return [execResult];
+                            }
 							if (data.name === "mag_variable_update_ended" && suppliedArgs.length === 0) {
 								const option = { type: "message", message_id: currentId() };
 								const variables = getVariables(option);
@@ -342,6 +351,26 @@
 				return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 			}
 			function buttonEvent(name, scriptId) { return String(scriptId || callingScript().id) + "_" + stringHash(String(name || "")); }
+			function collectLwbButtons() {
+				const getter = window.__dshStCompat && window.__dshStCompat.lwb && typeof window.__dshStCompat.lwb.getButtonActivatedTasks === "function"
+					? window.__dshStCompat.lwb.getButtonActivatedTasks
+					: (window.__dshLwbTasksRuntime && typeof window.__dshLwbTasksRuntime.getButtonActivatedTasks === "function"
+						? window.__dshLwbTasksRuntime.getButtonActivatedTasks
+						: null);
+				if (!getter) return [];
+				try {
+					const list = getter(window);
+					if (!Array.isArray(list)) return [];
+					return list.map(function (item) {
+						return {
+							id: String(item && item.id || ""),
+							scriptId: "__lwb_task__",
+							name: String(item && item.name || ""),
+							scope: String(item && item.scope || "character")
+						};
+					}).filter(function (item) { return item.name.trim() !== ""; });
+				} catch (_) { return []; }
+			}
 			function reportSubscriptions() {
 				postToHost({
 					type: "dsh-tavern-helper-subscriptions",
@@ -349,7 +378,8 @@
 					names: events.names(),
 					ready: scriptList.every(function (script) { return script.ready || script.failed; }),
 					scripts: scriptList.map(function (script) { return { id: script.id, names: events.subscriptionsFor(script.id), ready: script.ready, failed: script.failed }; }),
-					buttons: window.getAllEnabledScriptButtons()
+					buttons: window.getAllEnabledScriptButtons(),
+					lwbButtons: collectLwbButtons()
 				}, "*");
 			}
 			function lastId() { return Math.max(-1, (state.messages || []).length - 1); }
@@ -715,6 +745,10 @@
 				if (!resolveCompanionScriptsReady) return;
 				const resolve = resolveCompanionScriptsReady;
 				resolveCompanionScriptsReady = null;
+				if (window.__dshLwbTasksRuntime && typeof window.__dshLwbTasksRuntime.runInitializationTasks === "function") {
+					Promise.resolve(window.__dshLwbTasksRuntime.runInitializationTasks())
+						.then(function () { reportSubscriptions(); }, function () { reportSubscriptions(); });
+				}
 				resolve();
 			};
 			window.__dshTavernHelperSetCurrentScript = function (scriptId) { if (scriptsById[String(scriptId)]) currentScriptId = String(scriptId); };
@@ -859,6 +893,18 @@
 			window.toastr.warning = console.warn;
 			window.toastr.error = console.error;
 			modules.installCompatibilityApi({window, context: () => state, request: call, installPromptApi: modules.installPromptApi, tavernEvents: modules.tavernEvents});
+			(function installLwbCompatLayer() {
+				let hostCompat = null;
+				try { hostCompat = window.parent && window.parent.__dshStCompat ? window.parent.__dshStCompat : null; } catch (_) {}
+				const lwbBridge = hostCompat && hostCompat.lwb && typeof hostCompat.lwb.install === "function" ? hostCompat.lwb : null;
+				if (!lwbBridge) return;
+				const lwbInstance = lwbBridge.install({ window: window, tasksOptions: { runInitOnInstall: false } });
+				if (lwbInstance && typeof lwbInstance.dispose === "function") {
+					const disposeLwb = function () { try { lwbInstance.dispose(); } catch (_) {} };
+					window.addEventListener("pagehide", disposeLwb, { once: true });
+					window.addEventListener("unload", disposeLwb, { once: true });
+				}
+			})();
 			const ready = Promise.all([
 				import(new URL("/api/dsh-tavern/vendor/runtime-assets/zod/index.mjs",document.baseURI).href),
 				import(new URL("/api/dsh-tavern/vendor/runtime-assets/yaml/index.mjs",document.baseURI).href)
