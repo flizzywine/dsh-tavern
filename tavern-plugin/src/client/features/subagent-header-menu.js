@@ -166,6 +166,7 @@
 		}
 
 		function canPortalSubagentMenu() {
+			if (typeof canPortalHeaderMenu === "function") return canPortalHeaderMenu();
 			return typeof ReactDOM !== "undefined"
 				&& Boolean(ReactDOM)
 				&& typeof ReactDOM.createPortal === "function"
@@ -174,6 +175,9 @@
 		}
 
 		function computeSubagentMenuPlacement(triggerRect, menuRect, viewport) {
+			if (typeof computeHeaderMenuPlacement === "function") {
+				return computeHeaderMenuPlacement(triggerRect, menuRect, viewport, { defaultWidth: 296, maxHeightCap: 360 });
+			}
 			const margin = 12;
 			const gap = 6;
 			const vw = viewport && viewport.width > 0 ? viewport.width : 0;
@@ -480,9 +484,11 @@
 										h("span", { className: "dsh-tavern-subagent-status is-" + entry.status }, statusText));
 								}))) : null;
 
-			const renderedMenu = menuNode && canPortalSubagentMenu()
-				? ReactDOM.createPortal(menuNode, document.body)
-				: menuNode;
+			const renderedMenu = menuNode
+				? (typeof portalHeaderMenu === "function"
+					? portalHeaderMenu(menuNode)
+					: (canPortalSubagentMenu() ? ReactDOM.createPortal(menuNode, document.body) : menuNode))
+				: null;
 
 			return h("div", {
 				ref: rootRef,

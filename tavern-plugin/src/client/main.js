@@ -1325,6 +1325,7 @@ window.__ModuleLoader__.load({
 // @include features/turn-history.js
 
 // @include modules/conversation-settings.js
+// @include ui/header-menu-portal.js
 // @include features/conversation-header.js
 // @include features/subagent-header-menu.js
 // @include-domain play-interaction-flow.js
