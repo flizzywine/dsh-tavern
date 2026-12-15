@@ -721,7 +721,12 @@ export function createCharactersHandler({
       case 'delete': {
         const parsed = await parseRequestBody(req)
         const body = parsed.data || {}
-        const resolved = await resolveCardByAvatar(body.avatar_url || body.avatar, sessionId)
+        const avatarRef = body.avatar_url || body.avatar
+        if (typeof avatarRef !== 'string' || !avatarRef.trim()) {
+          sendJson(res, 400, { ok: false, error: 'Missing character avatar' })
+          return true
+        }
+        const resolved = await resolveCardByAvatar(avatarRef, sessionId)
         if (!resolved) {
           sendJson(res, 404, { ok: false, error: 'Character not found' })
           return true

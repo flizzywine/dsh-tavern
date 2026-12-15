@@ -3259,8 +3259,6 @@ export async function apply(ctx, config) {
       const result = await dispatch('saveTavernWorldInfo', { name, worldInfo: data, expectedWorldInfo, sessionId })
       return Boolean(result && result.updated !== false)
     },
-    renameConversation: async (id, title) => dispatch('renameConversation', { id, title }),
-    deleteChat: async id => dispatch('deleteChat', { id }),
     getModelCatalog: async sessionId => (await dispatch('getTavernModelCatalog', { sessionId }).catch(() => ({}))).models || [],
     fallbackGenerate: async ({ messages, model, body, sessionId }) => {
       const structured = (Array.isArray(messages) ? messages : [])

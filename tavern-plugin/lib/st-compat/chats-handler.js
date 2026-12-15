@@ -62,21 +62,20 @@ export function createChatsHandler({
   storage,
   chatForSession,
   listSessions,
-  renameConversation,
-  deleteChat,
   saveSessionChat,
   userName = 'User',
 }) {
   const GROUPS_FILE = 'groups.json'
 
-  function charFolder(avatarOrName) {
-    const raw = String(avatarOrName || 'default').replace(/\.(png|json|charx)$/i, '')
-    return sanitizeFilename(raw, 'default')
+  function charFolder(avatarOrName, fallback = 'default') {
+    const raw = String(avatarOrName || '').replace(/\.(png|json|charx)$/i, '')
+    return sanitizeFilename(raw, fallback)
   }
 
-  function chatFilename(fileName) {
-    const base = String(fileName || 'chat').replace(/\.jsonl$/i, '')
-    return `${sanitizeFilename(base, 'chat')}.jsonl`
+  function chatFilename(fileName, fallback = 'chat') {
+    const base = String(fileName || '').replace(/\.jsonl$/i, '')
+    const stem = sanitizeFilename(base, fallback)
+    return stem && `${stem}.jsonl`
   }
 
   async function readCompatChat(charKey, fileName) {
@@ -186,14 +185,19 @@ export function createChatsHandler({
           const exists = await storage.exists('groupChats', chatFilename(orig))
           if (exists) await storage.renameBinary('groupChats', chatFilename(orig), chatFilename(next))
         } else {
-          const folder = charFolder(body.avatar_url || body.ch_name)
-          const fromRel = `${folder}/${chatFilename(orig)}`
-          const toRel = `${folder}/${chatFilename(next)}`
-          if (await storage.exists('chats', fromRel)) {
-            await storage.renameBinary('chats', fromRel, toRel)
-          } else if (typeof renameConversation === 'function') {
-            await renameConversation(orig.replace(/\.jsonl$/i, ''), next.replace(/\.jsonl$/i, '')).catch(() => {})
+          const folder = charFolder(body.avatar_url || body.ch_name, '')
+          const from = chatFilename(orig, '')
+          const to = chatFilename(next, '')
+          if (!folder || !from || !to) {
+            sendJson(res, 400, { ok: false, error: 'Invalid character or chat filename' })
+            return true
           }
+          const fromRel = `${folder}/${from}`
+          if (!await storage.exists('chats', fromRel)) {
+            sendJson(res, 404, { ok: false, error: 'Chat not found' })
+            return true
+          }
+          await storage.renameBinary('chats', fromRel, `${folder}/${to}`)
         }
         sendJson(res, 200, { ok: true, sanitizedFileName: chatFilename(next) })
         return true
@@ -202,15 +206,15 @@ export function createChatsHandler({
       case 'delete': {
         const parsed = await parseRequestBody(req)
         const body = parsed.data || {}
-        const file = String(body.chatfile || body.file_name || '').trim()
-        if (!file) {
-          sendJson(res, 400, { ok: false, error: 'Missing chatfile' })
+        const folder = charFolder(body.avatar_url || body.ch_name, '')
+        const file = chatFilename(String(body.chatfile || body.file_name || '').trim(), '')
+        if (!folder || !file) {
+          sendJson(res, 400, { ok: false, error: 'Invalid character or chat filename' })
           return true
         }
-        const folder = charFolder(body.avatar_url || body.ch_name)
-        const deletedCompat = await storage.deleteBinary('chats', `${folder}/${chatFilename(file)}`)
-        if (!deletedCompat && typeof deleteChat === 'function') {
-          await deleteChat(file.replace(/\.jsonl$/i, '')).catch(() => {})
+        if (!await storage.deleteBinary('chats', `${folder}/${file}`)) {
+          sendJson(res, 404, { ok: false, error: 'Chat not found' })
+          return true
         }
         sendJson(res, 200, { ok: true })
         return true
