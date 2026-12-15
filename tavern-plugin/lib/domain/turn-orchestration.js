@@ -29,6 +29,8 @@ import { frameUserInput } from './agent-input-frame.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
 import { formatForegroundDebugDirective, parseDebugPrefix } from './debug-prefix.js'
 import { readRowsAt } from './bounded-history.js'
+import { normalizeForegroundToolResults } from './foreground-tool-results.js'
+import { activeHistoryWorldbookEntries, mergeWorldbookHistoryEntries } from './worldbook-auto-injection.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
@@ -674,6 +676,9 @@ export function createTurnOrchestrator(options) {
     if (typeof scriptWorldBook?.recordReads === 'function') chat.worldBookReads = scriptWorldBook.recordReads(chat.worldBookReads)
     source.worldBook.templateRefs = Array.isArray(templateWorldBook?.refs) ? clone(templateWorldBook.refs) : []
     if (foregroundWorldBook?.automaticContext) source.worldBook.automaticContext = foregroundWorldBook.automaticContext
+    if (Array.isArray(foregroundWorldBook?.automaticEntries) && foregroundWorldBook.automaticEntries.length > 0) {
+      source.worldBook.automaticEntries = clone(foregroundWorldBook.automaticEntries)
+    }
     if (foregroundWorldBook?.virtualState) {
       const refs = foregroundWorldBook.changedVirtualRefs || [], entries = foregroundWorldBook.virtualState.entries
       source.worldBook.virtualWorldbook = {
@@ -995,12 +1000,22 @@ export function createTurnOrchestrator(options) {
         }
         delete draft.promptTemplateInput
         const adopted = input.adopt === true
+        const persistedToolResults = !adopted ? normalizeForegroundToolResults(input.foregroundToolResults) : []
+        const persistedWorldbookEntries = !adopted
+          ? mergeWorldbookHistoryEntries(
+              frame?.source?.worldBook?.automaticEntries,
+              input.worldbookReadEntries,
+              activeHistoryWorldbookEntries(draft)
+            )
+          : []
         const assistantMessage = {
           role: 'assistant', ...replyProse(reply.sourceText, { ...reply, sessionText: assistantText }), displayMode: 'html',
           ...(adopted ? {} : { stagePageVersion: 2 }), ts: now(), native: true, turn,
           ...(pluginBody ? { bodyRegenerationProcessed: true } : {}),
           ...(hostRegex ? { bodyHostRegexApplied: true } : {}),
           ...(generated?.regexScripts !== undefined || generated?.projectionWarning ? { bodyPluginProjection: true } : {}),
+          ...(persistedToolResults.length > 0 ? { foregroundToolResults: persistedToolResults } : {}),
+          ...(persistedWorldbookEntries.length > 0 ? { worldbookEntries: persistedWorldbookEntries } : {}),
           ...(input.incomplete === true ? { incomplete: true, incompleteReason: str(input.incompleteReason) || '这次生成被中断，保留了已生成的部分正文' } : {}),
           ...(validAnchor(input.nativeAnchor) && input.nativeAnchor.turn === turn ? { nativeAnchor: { ...input.nativeAnchor } } : {})
         }

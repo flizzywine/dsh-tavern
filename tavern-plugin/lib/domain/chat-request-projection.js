@@ -9,6 +9,8 @@ import { sessionEventAt, sessionEvents, sessionScanState } from './session-event
 import { sessionStablePrefixSections, stableSectionBody } from './session-stable-prefix.js'
 import { inputKind, isTurnInput } from './session-turn-input.js'
 import { STORY_SUMMARY_NOTE, storySummaryVolumes } from './story-compaction.js'
+import { formatForegroundToolResultsBlock } from './foreground-tool-results.js'
+import { formatWorldbookHistoryBlock } from './worldbook-auto-injection.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
 import { hasUnloadedMessages, isUnloadedMessage } from './scoped-messages.js'
 
@@ -434,6 +436,30 @@ export function projectChatHistoryMessages({
       })
     } else {
       if (!text.trim()) continue
+      const worldbookText = formatWorldbookHistoryBlock(row.worldbookEntries)
+      if (worldbookText) {
+        projected.push({
+          id: `${stableId}:worldbook-entries`,
+          role: 'user',
+          content: [{ type: 'text', text: worldbookText }],
+          source: {
+            kind: 'plugin:dsh-tavern',
+            form: 'turn-worldbook-entries'
+          }
+        })
+      }
+      const toolResultsText = formatForegroundToolResultsBlock(row.foregroundToolResults)
+      if (toolResultsText) {
+        projected.push({
+          id: `${stableId}:tool-results`,
+          role: 'user',
+          content: [{ type: 'text', text: toolResultsText }],
+          source: {
+            kind: 'plugin:dsh-tavern',
+            form: 'turn-tool-results'
+          }
+        })
+      }
       projected.push({
         id: stableId,
         role: 'assistant',

@@ -16,6 +16,7 @@ import { agentForSession } from '../domain/agent-lookup.js'
 import { VIRTUAL_WORLDBOOK_SECTION, withVirtualWorldbook } from '../domain/worldbook-virtual-surface.js'
 import { appendStorySubmissionReminder, STORY_SUBMIT_TOOL_NAME } from '../domain/story-tool-submission.js'
 import { extractStreamedToolReplyContent, parsePartialToolReplyJson } from '../domain/tool-reply-stream-parser.js'
+import { extractTurnForegroundToolResults } from '../domain/foreground-tool-results.js'
 
 // A provider can stop mid-stream (SAFETY, an idle timeout) and DSH then keeps only the
 // attempt's stream, never an assistant/message: the turn looks empty even though the
@@ -171,6 +172,8 @@ export function registerTurnLifecycleHooks({
   turnOrchestrator,
   turnStarted,
   userMessageForTurn,
+  toolNetworkFor,
+  extractWorldbookReadEntries,
   chatBackedPlay = false,
 }) {
   const hostTools = createHostToolPolicy(ctx)
@@ -236,6 +239,8 @@ export function registerTurnLifecycleHooks({
     }
     const projectedMessageId = assistant.storyToolSubmission ? 'tavern-tool-reply:' + randomUUID() : randomUUID()
     let replyMessageId = String(assistant.event?.data?.message?.id || '')
+    const foregroundToolResults = extractTurnForegroundToolResults(session, payload.turn, { capabilityFor: toolNetworkFor })
+    const worldbookReadEntries = typeof extractWorldbookReadEntries === 'function' ? extractWorldbookReadEntries(session, payload.turn) : []
     const finalize = () => foregroundHandoff.finalize({
       sessionId,
       turn: payload.turn,
@@ -245,6 +250,8 @@ export function registerTurnLifecycleHooks({
       pluginBodyGeneration: assistant?.pluginBodyGeneration === true,
       assistantText: assistant === null ? '' : assistant.text,
       replyMessageId: projectedMessageId,
+      foregroundToolResults,
+      worldbookReadEntries,
       incomplete: interrupted || reachedOutputLimit(assistant),
       incompleteReason: '这次生成达到输出上限或被中断，保留了已生成的部分正文',
       nativeAnchor: roundAnchor(payload.turn, inputEventForTurn(session, payload.turn), assistant.event)

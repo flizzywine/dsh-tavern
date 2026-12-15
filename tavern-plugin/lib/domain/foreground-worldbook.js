@@ -1,6 +1,6 @@
 import { worldbookTitleHints } from './worldbook-title-hints.js'
 import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isStaticWorldbookSkillEntry, isWorldbookRuntimeEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
-import { createWorldbookAutoInjection, recentCompletedWorldbookTurns } from './worldbook-auto-injection.js'
+import { activeHistoryWorldbookEntries, createWorldbookAutoInjection, recentCompletedWorldbookTurns } from './worldbook-auto-injection.js'
 import { currentVirtualState, withdrawnEntryText, virtualEntriesVersion, virtualEntryVersion, virtualDependencyHash, virtualHash, virtualScope, virtualDependencyHasDynamicValue } from './worldbook-virtual-state.js'
 import { promptOrder } from './worldbook-activation.js'
 import { worldbookRandomState, hasWorldbookRandom, entryRandom } from './worldbook-random.js'
@@ -66,7 +66,10 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
       const resolvedScanText = await scanText(chat)
       const completedTurns = purpose === 'generation' ? recentCompletedWorldbookTurns(chat.messages) : new Set()
       const currentTurn = nativeTurn ?? ((completedTurns.values().next().value ?? 0) + 1)
-      const version = virtualHash([executionKey, virtualEntriesVersion(sourceEntries), staticStrategy?.id, resolvedScanText, recentlyReadRefs, recentLookupTurns, useTemplates,
+      const historyActiveKey = purpose === 'generation'
+        ? [...activeHistoryWorldbookEntries(chat, { epoch: worldbookEpoch }).values()].map(item => `${item.ref}:${item.version}:${item.turn}`)
+        : []
+      const version = virtualHash([executionKey, virtualEntriesVersion(sourceEntries), staticStrategy?.id, resolvedScanText, recentlyReadRefs, recentLookupTurns, historyActiveKey, useTemplates,
         purpose, userText, userTextInHistory, worldbookEpoch, currentTurn, [...completedTurns]])
       const previous = requests.get(scope)
       if (previous?.version === version) return await previous.result
@@ -259,31 +262,36 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   if (automatic) virtualState.automatic = automatic.state
   const autoOutputs = automatic?.selected || []
   const autoRefs = new Set(autoOutputs.map(output => output.ref))
+  const automaticEntries = autoOutputs.map(({ ref, title, text, version, source, epoch }) => ({
+    ref,
+    ...(title ? { title } : {}),
+    text,
+    ...(version ? { version } : {}),
+    source: source || 'auto',
+    ...(epoch ? { epoch } : {})
+  }))
   const runtimeChanged = changed.filter(output => !tailRefs.has(output.ref) && (isWorldbookRuntimeEntry(original.get(output.ref) || {}) || hasProjectedHelperVariables(output)))
-  const runtimeChangedRefs = new Set(runtimeChanged.map(output => output.ref))
-  const retainedOutputs = (automatic?.retained || []).filter(output => !tailRefs.has(output.ref) && !autoRefs.has(output.ref) && !runtimeChangedRefs.has(output.ref))
   const refs = [...new Set([
     ...changed.filter(output => !original.get(output.ref)?.constant).map(output => output.ref),
     ...tailOutputs.filter(output => !original.get(output.ref)?.constant).map(output => output.ref),
     ...autoOutputs.map(output => output.ref)
   ])]
   const titleHints = automatic?.titleHints ?? worldbookTitleHints(titleInput)
-  const deliveredOutputs = [...runtimeChanged, ...tailOutputs, ...retainedOutputs, ...autoOutputs]
+  const deliveredOutputs = [...runtimeChanged, ...tailOutputs, ...autoOutputs]
   const renderedMap = new Map(changed.map(output => [output.ref, output]))
-  for (const output of [...tailOutputs, ...retainedOutputs, ...autoOutputs]) if (!renderedMap.has(output.ref)) renderedMap.set(output.ref, output)
+  for (const output of [...tailOutputs, ...autoOutputs]) if (!renderedMap.has(output.ref)) renderedMap.set(output.ref, output)
   const renderedEntries = [...renderedMap.values()]
   // File-version notifications are emitted once by the shared pre-step hook,
   // for both foreground and background agents; do not duplicate them here.
   const context = deliveredOutputs.map(output => output.text).join('\n\n')
   const combinedDiagnostics = [...activationDiagnostics, ...(automatic?.diagnostics || [])]
   const effectiveScanSources = scanSources.length ? scanSources : (automatic?.scanSources || [])
-  return { ...projected, context, foregroundContext: context, titleHints, automaticContext: [...retainedOutputs, ...autoOutputs].map(output => output.text).join('\n\n'), prefixContext: staticPrefix, staticPrefix, virtualState, variableConstantRefs, changedVirtualRefs: changed.filter(output => classify(original.get(output.ref) || {}).dynamic).map(output => output.ref), renderedEntries, refs, reads: { ...chat.worldBookReads },
+  return { ...projected, context, foregroundContext: context, titleHints, automaticContext: autoOutputs.map(output => output.text).join('\n\n'), automaticEntries, prefixContext: staticPrefix, staticPrefix, virtualState, variableConstantRefs, changedVirtualRefs: changed.filter(output => classify(original.get(output.ref) || {}).dynamic).map(output => output.ref), renderedEntries, refs, reads: { ...chat.worldBookReads },
     randomState: { ...randomState, seed: executionSeed, outputs: { ...randomState.outputs, ...Object.fromEntries(projected.renderedEntries
       .filter(output => hasWorldbookRandom(original.get(output.ref)?.content)).map(output => [output.ref, output.text])) } },
     activation: { schemaVersion: 2, turn, refs, diagnostics: combinedDiagnostics, mode: 'native-skills' },
     log: { strategy: automatic?.strategy ?? 'native-skills', entries: [...selectedEntries.map(entry => ({ ref: entry.ref, title: entry.title, reason: classify(entry).kind })),
-      ...retainedOutputs.map(({ ref, title, source }) => ({ ref, title, reason: source === 'lookup' ? 'working-set-lookup' : 'working-set' })),
       ...autoOutputs.map(({ ref, title, score }) => ({ ref, title, score, reason: score === undefined ? 'plugin-strategy' : 'keyword-bm25' }))],
-      outputs: deliveredOutputs, counts: { changed: changed.length, static: staticEntries.length, automatic: autoOutputs.length, workingSet: retainedOutputs.length }, activationRequests,
+      outputs: deliveredOutputs, counts: { changed: changed.length, static: staticEntries.length, automatic: autoOutputs.length, workingSet: 0 }, activationRequests,
       diagnostics: combinedDiagnostics, scanSources: effectiveScanSources, templateDiagnostics: projected.diagnostics }, error: null }
 }

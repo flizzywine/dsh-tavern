@@ -2578,6 +2578,8 @@ export async function apply(ctx, config) {
   // ---------- 重新生成正文（生成即替换，无确认） ----------
   const { regenerate: nativeRegenBody, regenerateWithProvider, recover: recoverRegeneration, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback: undoRollbackTurn } = createRoundHistory({
     chatBackedPlay: true,
+    toolNetworkFor: name => pluginApi.toolNetworkFor(name),
+    extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),
     diagnostics: mvuDiagnostics,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     chats: { read: readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, forSession: chatForSession, readCard: readChatCard,
@@ -3520,6 +3522,8 @@ export async function apply(ctx, config) {
   })
   registerTurnLifecycleHooks({
     pluginBodyGeneration,
+    toolNetworkFor: name => pluginApi.toolNetworkFor(name),
+    extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),
     followScriptBinding: boundScriptActivation.follow,
     turnStarted: (sessionId, turn) => storyEvents.emit('turn-started', { sessionId, turn }),
     flushQueuedBodyEdits: sessionId => bodyEditor.flushQueued(sessionId),

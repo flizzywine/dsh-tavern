@@ -13,6 +13,7 @@ import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planne
 import { projectRegenerationRequestMessages } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
+import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value)
@@ -317,7 +318,7 @@ test('正文请求里的世界书标题提示独立于激活正文', async () =>
   }
 })
 
-test('自动注入正文进入实际前台帧，提交回合后随存档留在工作集内且不重复新选', async () => {
+test('自动注入正文进入实际前台帧，提交回合后沉入权威消息流且下一轮不重复新选', async () => {
   const planner = createContextPlanner({ prompt: () => '正文写作规则' })
   const worldBook = { view: { entries: [{ ref: 'lore', title: '钟楼', primaryKeys: ['钟楼'], content: '钟楼闭门前响铃三次。' }] } }
   const projectForegroundWorldbook = createForegroundWorldbook({ bound: async () => worldBook,
@@ -330,12 +331,21 @@ test('自动注入正文进入实际前台帧，提交回合后随存档留在�
   assert.deepEqual(frame.source.worldBook.refs, ['lore'])
   assert.equal(first.find(message => message.source.form === 'worldbook-snapshot').content[0].text,
     '<lorebook_activated>\n【世界书 · 钟楼】\n钟楼闭门前响铃三次。\n</lorebook_activated>')
-  await run.orchestrator.finalize({ ...input, assistantText: '钟楼响起第一声铃。' })
-  assert.equal(run.chat().worldBookVirtualState.automatic.entries.lore.turn, 2)
+  await run.orchestrator.finalize({
+    ...input,
+    assistantText: '钟楼响起第一声铃。',
+    foregroundToolResults: [{ tool: 'web_search', query: 'query=钟楼', text: '钟楼建于1890年。' }]
+  })
+  const committedRow = run.chat().messages.at(-1)
+  assert.equal(committedRow.worldbookEntries?.[0]?.ref, 'lore')
+  assert.match(committedRow.worldbookEntries?.[0]?.text || '', /钟楼闭门前响铃三次/)
+  assert.equal(committedRow.foregroundToolResults?.[0]?.tool, 'web_search')
+  const history = projectChatHistoryMessages({ chat: run.chat(), session: null })
+  assert.ok(history.some(m => m.source?.form === 'turn-worldbook-entries' && m.content[0].text.includes('钟楼闭门前响铃三次')))
+  assert.ok(history.some(m => m.source?.form === 'turn-tool-results' && m.content[0].text.includes('钟楼建于1890年')))
   const next = await run.orchestrator.prepare({ ...input, turn: 4 })
   assert.deepEqual(next.frame.source.worldBook.refs, [])
-  assert.equal(adapter.append({ frame: next.frame, step: 1 }).messages.find(message => message.source.form === 'worldbook-snapshot').content[0].text,
-    '<lorebook_activated>\n【世界书 · 钟楼】\n钟楼闭门前响铃三次。\n</lorebook_activated>')
+  assert.equal(adapter.append({ frame: next.frame, step: 1 }).messages.find(message => message.source.form === 'worldbook-snapshot'), undefined)
 })
 
 test('停用姿势和台账后，新请求和旧上下文帧均不会注入这些状态', async () => {

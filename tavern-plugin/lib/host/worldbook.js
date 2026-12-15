@@ -8,7 +8,7 @@ import { installWorldbookSkillRead, nativeWorldbookReadAvailable } from '../doma
 import { resolveWorldbookSkillChat } from '../domain/worldbook-skill-scope.js'
 import { createWorldbookStrategies } from '../domain/worldbook-strategies.js'
 import { recentWorldbookLookupTurns } from '../domain/worldbook-title-hints.js'
-import { WORKING_SET_TTL_ROUNDS } from '../domain/worldbook-auto-injection.js'
+import { extractTurnWorldbookReadEntries } from '../domain/worldbook-auto-injection.js'
 import { projectVirtualWorldbookPrefix } from '../domain/worldbook-virtual-state.js'
 import { registerWorldbookFileTools } from '../tools/worldbook-files.js'
 import { QUERY_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
@@ -93,10 +93,18 @@ export function installWorldbookHost(ctx, {
 
   async function projectForeground(input) {
     const agent = input.purpose === 'history-import' ? null : getAgent(input.chat.sessionId)
-    const lookupTurns = recentWorldbookLookupTurns(agent?.session, input.chat.messages, { chat: input.chat, maxRounds: WORKING_SET_TTL_ROUNDS })
+    const lookupTurns = recentWorldbookLookupTurns(agent?.session, input.chat.messages, { chat: input.chat })
     const recentLookupTurns = files.lookupTurnsFor(agent, lookupTurns)
     return strategies.project({ ...input, worldbookEpoch: completedCompactionEpoch(agent?.session),
       recentlyReadRefs: Object.keys(recentLookupTurns), recentLookupTurns })
+  }
+
+  function extractTurnReadEntries(session, turn) {
+    const agent = session?.id ? getAgent(session.id) : null
+    if (!agent) return []
+    return extractTurnWorldbookReadEntries(session, turn, query => files.entryForLookup(agent, query), {
+      epoch: completedCompactionEpoch(session)
+    })
   }
 
   async function projectPrefix(chat, card, { foreground = false, ...options } = {}) {
@@ -114,6 +122,6 @@ export function installWorldbookHost(ctx, {
 
   return {
     read: playWorldBook, scanDepth: worldBookScanDepth, mvuRules: mvuUpdateRules,
-    projectForeground, projectPrefix, registerStrategy: strategies.register, files
+    projectForeground, projectPrefix, extractTurnReadEntries, registerStrategy: strategies.register, files
   }
 }

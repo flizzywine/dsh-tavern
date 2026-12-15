@@ -43,7 +43,7 @@ for (const screening of [false, true]) test(`世界书模型筛选已退役，�
   assert.equal(h.screened.length, 0)
 })
 
-test('正文超预算未能进入工作集时保留标题提示；预算内已入工作集则隐藏标题提示，不影响常驻设定', async () => {
+test('正文超预算未进入消息流时保留标题提示；已沉淀到消息流或近期已读则防重复并隐藏标题提示，不影响常驻设定', async () => {
   const h = setup({ tokenBudget: 100 })
   h.chat.messages[0].text = '剑宗'
   h.worldBook.view.entries.push(
@@ -52,10 +52,16 @@ test('正文超预算未能进入工作集时保留标题提示；预算内已�
   )
   const request = { chat: h.chat, card: {}, userText: '继续', requestKey: 'same-request' }
   assert.match((await h.project(request)).titleHints, /可能用到的世界书条目：剑宗/)
-  // e1 正文超预算，无法进入尾部工作集，因此不得隐藏标题提示；short 在预算内，进入工作集并隐藏标题提示。
-  const lookedUp = await h.project({ ...request, userText: '继续看秘籍', recentlyReadRefs: ['e1', 'short'] })
-  assert.match(lookedUp.context, /剑法总纲/)
-  assert.doesNotMatch(lookedUp.titleHints, /简短秘籍/)
-  assert.match(lookedUp.titleHints, /可能用到的世界书条目：剑宗/)
-  assert.equal(lookedUp.prefixContext, '常驻设定')
+  // short 在预算内，命中后立即自动注入并隐藏标题提示；e1 超预算未能注入，保留标题提示。
+  const first = await h.project({ ...request, userText: '继续看秘籍', requestKey: 'req-2' })
+  assert.match(first.context, /剑法总纲/)
+  assert.doesNotMatch(first.titleHints, /简短秘籍/)
+  assert.match(first.titleHints, /可能用到的世界书条目：剑宗/)
+  assert.equal(first.prefixContext, '常驻设定')
+  // 将 short 沉淀到消息流后，下一轮冷却防重复注入且继续隐藏标题提示；e1 仍未在消息流中，保留标题提示。
+  h.chat.messages.push({ role: 'assistant', turn: 2, text: '翻看秘籍。', worldbookEntries: first.automaticEntries })
+  const next = await h.project({ ...request, userText: '继续看剑宗秘籍', requestKey: 'req-3' })
+  assert.deepEqual(next.refs, [])
+  assert.doesNotMatch(next.titleHints, /简短秘籍/)
+  assert.match(next.titleHints, /可能用到的世界书条目：剑宗/)
 })

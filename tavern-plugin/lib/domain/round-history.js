@@ -30,6 +30,8 @@ import { compactUserInput, frameUserInput } from './agent-input-frame.js'
 import { legacyMessageUid } from './message-uid.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
 import { trimChatCompactionForTurn } from './chat-compaction.js'
+import { extractTurnForegroundToolResults } from './foreground-tool-results.js'
+import { activeHistoryWorldbookEntries, mergeWorldbookHistoryEntries } from './worldbook-auto-injection.js'
 
 // Both regeneration paths (native and plugin) read the same tail rule.
 export { unansweredTailIndex }
@@ -264,7 +266,8 @@ function commitOfRound(commits, assistant, userText) {
 export function createRoundHistory({
   chats, sessions, scripts, timeline, queueSettlement, replyCommitted, cancelSettlement, present, diagnostics, sessionPatch,
   readRegenerationMaterials, prepareRegenerationFrame, prepareRegenerationFrameCache, prepareRegenerationReply,
-  extractForegroundChoices = extractForegroundStoryChoices, notifyRegeneration, trace, chatBackedPlay = false
+  extractForegroundChoices = extractForegroundStoryChoices, notifyRegeneration, trace, chatBackedPlay = false,
+  toolNetworkFor, extractWorldbookReadEntries
 }) {
   const isChatBackedPlay = chat => Boolean(chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story'))
   const { read: readChat, forSession: chatForSession, readCard: readChatCard, readState: readChatState, readRevision: readChatRevision, update: updateChat } = chats
@@ -629,11 +632,20 @@ export function createRoundHistory({
         : (rollbackIntent?.beforeChat?.messages || legacyBefore?.messages || [])
       const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = oldAssistantIndex >= 0 ? originalChat.messages[oldAssistantIndex] : null
+      const regenToolResults = extractTurnForegroundToolResults(session, syntheticTurn, { capabilityFor: toolNetworkFor })
+      const regenReadEntries = typeof extractWorldbookReadEntries === 'function' ? extractWorldbookReadEntries(session, syntheticTurn) : []
+      const regenWorldbookEntries = mergeWorldbookHistoryEntries(
+        candidateFrame?.source?.worldBook?.automaticEntries,
+        regenReadEntries,
+        activeHistoryWorldbookEntries(draft)
+      )
       const row = {
         role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0, swipes: [prose.projectionText],
         ...(oldRow?.nativeAnchor ? { nativeAnchor: cloneJsonLike(oldRow.nativeAnchor) } : {}),
         ...(Array.isArray(oldRow?.modToolResults) && oldRow.modToolResults.length ? { modToolResults: cloneJsonLike(oldRow.modToolResults) } : {}),
         ...(oldRow?.worldbookLookups ? { worldbookLookups: cloneJsonLike(oldRow.worldbookLookups) } : {}),
+        ...(regenToolResults.length > 0 ? { foregroundToolResults: regenToolResults } : {}),
+        ...(regenWorldbookEntries.length > 0 ? { worldbookEntries: regenWorldbookEntries } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {})
       }
       const officialMvu = draft.mvu?.enabled && draft.mvu.owner === 'official'

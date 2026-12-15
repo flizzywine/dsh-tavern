@@ -17,6 +17,7 @@ import {
 import { isCompactionCheckpoint } from './compaction-checkpoint.js'
 import { sessionEventAt } from './session-events.js'
 import { promptSection } from './prompt-section.js'
+import { formatForegroundToolResultsForCompaction } from './foreground-tool-results.js'
 import { hasUnloadedMessages, isUnloadedMessage } from './scoped-messages.js'
 
 const COMPACTION_VERSION = 1
@@ -259,7 +260,15 @@ export function collectUncompactedStoryRounds(chat, startIndex = 0) {
 
 function roundTranscriptText(round) {
   return round.entries
-    .map(entry => `${entry.role === 'user' ? '[玩家]' : '[正文]'}\n${entry.text}`)
+    .flatMap(entry => {
+      const parts = []
+      if (entry.role === 'assistant') {
+        const toolText = formatForegroundToolResultsForCompaction(entry.row?.foregroundToolResults)
+        if (toolText) parts.push(toolText)
+      }
+      parts.push(`${entry.role === 'user' ? '[玩家]' : '[正文]'}\n${entry.text}`)
+      return parts
+    })
     .join('\n\n')
 }
 
@@ -471,6 +480,17 @@ export async function compactChatHistory({
   }
   for (const round of toFold) {
     for (const entry of round.entries) {
+      if (entry.role === 'assistant') {
+        const toolText = formatForegroundToolResultsForCompaction(entry.row?.foregroundToolResults)
+        if (toolText) {
+          summaryMessages.push({
+            id: `compact-row-${entry.index}:tool-results`,
+            role: 'user',
+            content: [{ type: 'text', text: toolText }],
+            source: { kind: 'plugin:dsh-tavern', form: 'turn-tool-results' }
+          })
+        }
+      }
       summaryMessages.push({
         id: `compact-row-${entry.index}`,
         role: entry.role,

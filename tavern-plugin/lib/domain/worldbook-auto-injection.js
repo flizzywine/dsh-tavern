@@ -4,38 +4,246 @@ import { staticWorldbookContent } from './worldbook-entry-classification.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
 import { formatWorldbookTitleHints } from './worldbook-title-hints.js'
 import { virtualEntriesVersion, virtualEntryVersion } from './worldbook-virtual-state.js'
+import { promptSection } from './prompt-section.js'
+import { isUnloadedMessage } from './scoped-messages.js'
+import { lorebookQueryAction } from './foreground-tools.js'
+import { readLorebookReceipt } from './worldbook-files.js'
+import { sessionScanState } from './session-events.js'
+import { toolResultsOf } from './tool-result-message.js'
 
 const MAX_ENTRIES = 5
-export const WORKING_SET_TTL_ROUNDS = 5
-export const WORKING_SET_MAX_ENTRIES = 8
-export const WORKING_SET_BUDGET_MULTIPLIER = 1.5
-const COOLDOWN_ROUNDS = WORKING_SET_TTL_ROUNDS
+const COOLDOWN_HISTORY_MIN_ROUNDS = 5
 const STRATEGY_HISTORY_LIMIT = 20
+
+function str(value) {
+  return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
+}
+
+function isHiddenRow(row) {
+  return row?.tavernHidden === true || row?.is_hidden === true || row?.hidden === true
+}
+
+function parseJson(value) {
+  if (typeof value !== 'string') return value
+  try { return JSON.parse(value) } catch { return null }
+}
 
 export function recentCompletedWorldbookTurns(messages = []) {
   const turns = new Set()
-  for (let i = messages.length - 1; i >= 0 && turns.size < COOLDOWN_ROUNDS; i--) {
+  for (let i = messages.length - 1; i >= 0 && turns.size < COOLDOWN_HISTORY_MIN_ROUNDS; i--) {
     const row = messages[i]
     if (row?.role === 'assistant' && !row.placeholder && !row.greeting && !row.regenerationDiscarded && Number.isSafeInteger(row.turn)) turns.add(row.turn)
   }
   return turns
 }
 
-export const hasWorldbookCooldownHistory = messages => recentCompletedWorldbookTurns(messages).size >= COOLDOWN_ROUNDS
+export const hasWorldbookCooldownHistory = messages => recentCompletedWorldbookTurns(messages).size >= COOLDOWN_HISTORY_MIN_ROUNDS
+
+export function formatStaticWorldbookEntryText(title, body) {
+  const safeTitle = str(title).slice(0, 120).replaceAll('】', '］')
+  const trimmedBody = str(body).trim()
+  if (!trimmedBody) return ''
+  return '【世界书 · ' + safeTitle + '】\n' + trimmedBody
+}
 
 function formatAutomaticEntry(entry) {
   const title = worldbookEntryTitle(entry).slice(0, 120).replaceAll('】', '］')
   const body = staticWorldbookContent(entry.content)
   if (!body.trim()) return null
-  const text = '【世界书 · ' + title + '】\n' + body
+  const text = formatStaticWorldbookEntryText(title, body)
   return { title, text, cost: estimateWorldBookTokens(text) + 2 }
 }
 
-function compareWorkingSetLru(a, b) {
-  if (b.turn !== a.turn) return b.turn - a.turn
-  const sourceDiff = (a.source === 'lookup' ? 0 : 1) - (b.source === 'lookup' ? 0 : 1)
-  if (sourceDiff !== 0) return sourceDiff
-  return a.rank - b.rank
+/**
+ * 规范化持久化在 chat.messages[i].worldbookEntries 上的静态世界书召回记录。
+ */
+export function normalizeWorldbookHistoryEntries(value) {
+  if (!Array.isArray(value) || value.length === 0) return []
+  const result = []
+  const seen = new Set()
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const ref = str(raw.ref).trim()
+    const text = str(raw.text).replace(/\r\n?/g, '\n').trim()
+    if (!ref || !text || seen.has(ref)) continue
+    seen.add(ref)
+    const title = str(raw.title).trim()
+    const version = str(raw.version).trim()
+    const source = raw.source === 'lookup' ? 'lookup' : 'auto'
+    const epoch = str(raw.epoch).trim()
+    result.push({
+      ref,
+      ...(title ? { title } : {}),
+      text,
+      ...(version ? { version } : {}),
+      source,
+      ...(epoch ? { epoch } : {})
+    })
+  }
+  return result
+}
+
+/**
+ * 扫描当前权威未压缩消息流中已沉淀的静态世界书条目（跳过已压缩、已隐藏、占位与重生成废弃楼层）。
+ * 返回 Map<ref, { ref, version, turn, source, epoch }>（同 ref 以最新楼层为准）。
+ */
+export function activeHistoryWorldbookEntries(chat, { epoch = '' } = {}) {
+  const active = new Map()
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  if (messages.length === 0) return active
+
+  let startIndex = 0
+  const compaction = chat?.compaction?.version === 1 ? chat.compaction : null
+  if (compaction) {
+    const uid = str(compaction.throughMessageUid).trim()
+    const throughTurn = Number.isSafeInteger(Number(compaction.throughTurn)) ? Number(compaction.throughTurn) : 0
+    let cutIndex = -1
+    if (uid) {
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const row = messages[i]
+        if (!row || isUnloadedMessage(row)) continue
+        if (str(row.messageUid).trim() === uid) {
+          cutIndex = i
+          break
+        }
+      }
+    }
+    if (cutIndex < 0 && throughTurn > 0) {
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const row = messages[i]
+        if (!row || isUnloadedMessage(row) || isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true) continue
+        if (row.role === 'assistant' && !row.greeting && Number(row.turn) <= throughTurn) {
+          cutIndex = i
+          break
+        }
+      }
+    }
+    if (cutIndex >= 0) startIndex = cutIndex + 1
+  }
+
+  const excludedIndices = new Set()
+  if (chat?.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object' && chat.regenRecovery.unansweredTail !== true) {
+    const targetUid = str(chat.regenRecovery.targetMessageUid).trim()
+    let targetIdx = targetUid
+      ? messages.findIndex(row => row && !isUnloadedMessage(row) && str(row.messageUid).trim() === targetUid)
+      : -1
+    if (targetIdx < 0) {
+      targetIdx = messages.findLastIndex(row => row && !isUnloadedMessage(row) && row.regenerationDiscarded === true)
+    }
+    if (targetIdx >= 0) excludedIndices.add(targetIdx)
+  }
+
+  const compactedThroughTurn = compaction && Number.isSafeInteger(Number(compaction.throughTurn))
+    ? Number(compaction.throughTurn)
+    : 0
+  const currentEpoch = str(epoch).trim()
+
+  for (let i = startIndex; i < messages.length; i += 1) {
+    if (excludedIndices.has(i)) continue
+    const row = messages[i]
+    if (!row || isUnloadedMessage(row) || isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true) continue
+    if (row.role !== 'assistant' || row.greeting === true) continue
+    const rowTurn = Number.isSafeInteger(Number(row.turn)) ? Number(row.turn) : 0
+    if (compactedThroughTurn > 0 && rowTurn > 0 && rowTurn <= compactedThroughTurn) continue
+    const entries = normalizeWorldbookHistoryEntries(row.worldbookEntries)
+    for (const item of entries) {
+      if (currentEpoch && (item.epoch || '') !== currentEpoch) continue
+      active.set(item.ref, {
+        ref: item.ref,
+        version: item.version || '',
+        turn: rowTurn,
+        source: item.source,
+        epoch: item.epoch || ''
+      })
+    }
+  }
+  return active
+}
+
+/**
+ * 合并本轮新触发的静态世界书自动注入条目与本轮 query_lorebook 读出条目，去重并跳过已在未压缩历史中的同版本条目。
+ */
+export function mergeWorldbookHistoryEntries(autoEntries = [], readEntries = [], existingActive = null) {
+  const merged = []
+  const seen = new Set()
+  const add = list => {
+    for (const item of normalizeWorldbookHistoryEntries(list)) {
+      if (seen.has(item.ref)) continue
+      const prior = existingActive instanceof Map ? existingActive.get(item.ref) : null
+      if (prior && item.version && prior.version === item.version) continue
+      seen.add(item.ref)
+      merged.push(item)
+    }
+  }
+  add(autoEntries)
+  add(readEntries)
+  return merged
+}
+
+/**
+ * 将 chat.messages[i].worldbookEntries 确定性渲染为历史投影只读参考块。
+ */
+export function formatWorldbookHistoryBlock(entries) {
+  const normalized = normalizeWorldbookHistoryEntries(entries)
+  if (normalized.length === 0) return ''
+  return promptSection('lorebook_activated', normalized.map(item => item.text).join('\n\n'))
+}
+
+/**
+ * 从原生 session 当轮事件中提取本轮 query_lorebook / read_lorebook / read 成功读出的静态世界书条目。
+ */
+export function extractTurnWorldbookReadEntries(session, turn, resolveLookup, { epoch = '' } = {}) {
+  const turnNumber = Number(turn)
+  if (!session || !Number.isSafeInteger(turnNumber) || turnNumber <= 0 || typeof resolveLookup !== 'function') return []
+  const turnEvents = sessionScanState(session).toolCallsByTurn.get(turnNumber)
+  if (!Array.isArray(turnEvents) || turnEvents.length === 0) return []
+
+  const calls = new Map()
+  const collected = []
+  const seenRefs = new Set()
+  const currentEpoch = str(epoch).trim()
+
+  for (const event of turnEvents) {
+    const data = event?.data
+    if (!data) continue
+    if (event.type === 'tool/call') {
+      const callId = str(data.callId).trim()
+      const name = str(data.name).trim()
+      if (!callId || !name || calls.has(callId)) continue
+      calls.set(callId, { name, arguments: data.arguments })
+    } else if (event.type === 'tool/result') {
+      if (data.error) continue
+      for (const result of toolResultsOf(data.message)) {
+        if (result.isError) continue
+        const call = calls.get(str(result.toolCallId).trim())
+        if (!call) continue
+        const args = parseJson(call.arguments)
+        const action = lorebookQueryAction(call.name, args)
+        if (call.name !== 'read' && action !== 'read') continue
+        const body = (Array.isArray(result.content) ? result.content : [])
+          .filter(block => block?.type === 'text' && typeof block.text === 'string')
+          .map(block => block.text)
+          .join('\n')
+        if (!body.trim()) continue
+        let resolved = null
+        if (call.name === 'read') {
+          resolved = resolveLookup({ path: args?.file_path })
+        } else {
+          const receipt = readLorebookReceipt(body, data.meta)
+          if (receipt?.id) resolved = resolveLookup({ id: receipt.id })
+        }
+        if (!resolved || !resolved.ref || !resolved.text || seenRefs.has(resolved.ref)) continue
+        seenRefs.add(resolved.ref)
+        collected.push({
+          ...resolved,
+          source: 'lookup',
+          ...(currentEpoch ? { epoch: currentEpoch } : {})
+        })
+      }
+    }
+  }
+
+  return normalizeWorldbookHistoryEntries(collected)
 }
 
 /** Admit ordered static entries from the built-in ranker or the selected plugin. */
@@ -64,7 +272,7 @@ export function createWorldbookAutoInjection() {
     return { ranked, diagnostics: matched.diagnostics, scanSources: matched.scanSources }
   }
 
-  return async function project(input, { entries, original, currentTurn, completedTurns, epoch, prior, strategy }) {
+  return async function project(input, { entries, original, currentTurn, epoch = '', strategy }) {
     const docs = entries.map(entry => original.get(entry.ref) || entry)
     const byRef = new Map()
     const versions = new Map()
@@ -73,55 +281,36 @@ export function createWorldbookAutoInjection() {
       versions.set(doc.ref, virtualEntryVersion(doc))
     }
     const tokenBudget = worldBookSettings(input.worldBook).tokenBudget
-    const workingSetBudget = Math.max(tokenBudget, Math.floor(tokenBudget * WORKING_SET_BUDGET_MULTIPLIER))
-    const lastCompletedTurn = completedTurns.values().next().value ?? 0
-    const canCarryTurn = turn => Number.isSafeInteger(turn) && completedTurns.has(turn) && turn < currentTurn
+    const currentEpoch = str(epoch).trim()
 
-    // 1. 恢复仍在有效 TTL / 预算内的工作集候选（含先前自动注入与近期 query_lorebook 读取），
-    //    并在选新条目前严格按容量与 token 预算裁剪；未进入工作集的条目不施加冷却。
-    const candidates = new Map()
-    if (prior?.epoch === epoch && prior.entries && typeof prior.entries === 'object') {
-      for (const [ref, receipt] of Object.entries(prior.entries)) {
-        if (!byRef.has(ref) || !receipt || !canCarryTurn(receipt.turn)) continue
-        if (receipt.version !== versions.get(ref)) continue
-        candidates.set(ref, {
-          ref,
-          turn: receipt.turn,
-          version: receipt.version,
-          source: receipt.source === 'lookup' ? 'lookup' : 'auto',
-          rank: Number.isFinite(receipt.rank) ? receipt.rank : 0
-        })
-      }
+    // 1. 冷却仅防重复注入：检查当前未压缩权威消息流中已沉淀的静态世界书条目（版本须一致）。
+    //    条目经上下文压缩退役、回退/重生成、隐藏/删除、停用或内容版本变化时，冷却自动解除。
+    const historyActive = new Set()
+    const fromHistory = activeHistoryWorldbookEntries(input.chat, { epoch: currentEpoch })
+    for (const [ref, item] of fromHistory) {
+      if (!byRef.has(ref)) continue
+      if (item.version && item.version !== versions.get(ref)) continue
+      historyActive.add(ref)
     }
-    const recentLookupTurns = input.recentLookupTurns
-    if (recentLookupTurns && typeof recentLookupTurns === 'object') {
-      for (const [ref, rawTurn] of Object.entries(recentLookupTurns)) {
+
+    // 兼容未落盘 worldbookEntries 的老存档/调用方：若传入了未压缩窗口内的 recentlyReadRefs，同样防重复注入。
+    const compactedThrough = input.chat?.compaction?.version === 1 && Number.isSafeInteger(Number(input.chat.compaction.throughTurn))
+      ? Number(input.chat.compaction.throughTurn)
+      : 0
+    if (input.recentLookupTurns && typeof input.recentLookupTurns === 'object') {
+      for (const [ref, rawTurn] of Object.entries(input.recentLookupTurns)) {
         const readTurn = Number(rawTurn)
-        if (!byRef.has(ref) || !canCarryTurn(readTurn)) continue
-        const existing = candidates.get(ref)
-        if (!existing || readTurn > existing.turn || (readTurn === existing.turn && existing.source !== 'lookup')) {
-          candidates.set(ref, { ref, turn: readTurn, version: versions.get(ref), source: 'lookup', rank: 0 })
-        }
+        if (!byRef.has(ref) || !Number.isSafeInteger(readTurn) || readTurn <= 0 || readTurn >= currentTurn) continue
+        if (compactedThrough > 0 && readTurn <= compactedThrough) continue
+        historyActive.add(ref)
       }
-    } else if (Array.isArray(input.recentlyReadRefs) && input.recentlyReadRefs.length > 0 && canCarryTurn(lastCompletedTurn)) {
+    } else if (Array.isArray(input.recentlyReadRefs)) {
       for (const ref of input.recentlyReadRefs) {
-        if (!byRef.has(ref) || candidates.has(ref)) continue
-        candidates.set(ref, { ref, turn: lastCompletedTurn, version: versions.get(ref), source: 'lookup', rank: 0 })
+        if (byRef.has(ref)) historyActive.add(ref)
       }
     }
 
-    const priorActive = new Map()
-    let priorBudget = workingSetBudget
-    for (const item of [...candidates.values()].sort(compareWorkingSetLru)) {
-      if (priorActive.size >= WORKING_SET_MAX_ENTRIES) break
-      const formatted = formatAutomaticEntry(byRef.get(item.ref))
-      if (!formatted || formatted.cost > priorBudget) continue
-      priorBudget -= formatted.cost
-      priorActive.set(item.ref, { ...item, ...formatted })
-    }
-
-    // 冷却与工作集在场状态严格对齐：只有仍在工作集内的条目才冷却。
-    const isCoolingDown = entry => priorActive.has(entry.ref)
+    const isCoolingDown = entry => historyActive.has(entry.ref)
     let pluginRefs = null
     if (strategy) {
       const history = worldbookScanMessages({ ...input, userTextInHistory: true })
@@ -137,53 +326,40 @@ export function createWorldbookAutoInjection() {
       ranked = pluginRefs.map(ref => byRef.get(ref)).filter(entry => entry && !isCoolingDown(entry)).map(entry => ({ entry }))
     }
 
-    // 2. 本轮新命中自动注入（受单轮 MAX_ENTRIES 与 tokenBudget 约束）
+    // 2. 本轮新命中自动注入（受单轮 MAX_ENTRIES 与 tokenBudget 约束）；
+    //    本轮提交后将沉入 chat.messages[i].worldbookEntries，随历史前缀保留直至压缩退役。
     const selected = [], selectedRefs = new Set()
     let remainingBudget = tokenBudget
-    let selectedTokens = 0
     for (const { entry, score } of ranked) {
       if (selected.length >= MAX_ENTRIES) break
       const formatted = formatAutomaticEntry(entry)
       if (!formatted || formatted.cost > remainingBudget) continue
       remainingBudget -= formatted.cost
-      selectedTokens += formatted.cost
       selectedRefs.add(entry.ref)
-      selected.push({ ref: entry.ref, title: formatted.title, text: formatted.text, score, location: 'foreground' })
+      selected.push({
+        ref: entry.ref,
+        title: formatted.title,
+        text: formatted.text,
+        version: versions.get(entry.ref),
+        score,
+        location: 'foreground',
+        source: 'auto',
+        ...(currentEpoch ? { epoch: currentEpoch } : {})
+      })
     }
 
-    // 3. 合成新工作集：当轮新命中优先，剩余名额与预算按 LRU 保留近期工作集条目；
-    //    因预算/容量淘汰的旧条目不写入新状态，下一轮冷却自动解除。
-    const nextStateEntries = {}
-    selected.forEach((item, rank) => {
-      nextStateEntries[item.ref] = { turn: currentTurn, version: versions.get(item.ref), source: 'auto', rank }
-    })
-    const retained = [], retainedRefs = new Set()
-    let totalCount = selected.length
-    let remainingWorkingSetBudget = Math.max(0, workingSetBudget - selectedTokens)
-    for (const item of priorActive.values()) {
-      if (selectedRefs.has(item.ref)) continue
-      if (totalCount >= WORKING_SET_MAX_ENTRIES) break
-      if (item.cost > remainingWorkingSetBudget) continue
-      remainingWorkingSetBudget -= item.cost
-      totalCount += 1
-      retainedRefs.add(item.ref)
-      nextStateEntries[item.ref] = { turn: item.turn, version: item.version, source: item.source, rank: item.rank }
-      retained.push({ ref: item.ref, title: item.title, text: item.text, turn: item.turn, source: item.source, location: 'foreground', retained: true })
-    }
-    retained.sort((a, b) => (a.turn - b.turn) || ((a.source === 'lookup' ? 0 : 1) - (b.source === 'lookup' ? 0 : 1)))
-
-    // 4. 标题提示仅隐藏本轮实际已送达正文（新命中 + 留存工作集）的条目。
-    const visibleRefs = new Set([...selectedRefs, ...retainedRefs])
+    // 3. 标题提示仅隐藏本轮新送达或已在未压缩消息流中的条目。
+    const visibleRefs = new Set([...selectedRefs, ...historyActive])
     const titleHints = formatWorldbookTitleHints(ranked.map(item => item.entry)
       .filter(entry => !visibleRefs.has(entry.ref)))
     return {
       selected,
-      retained,
+      retained: [],
       titleHints,
       diagnostics,
       scanSources,
       strategy: pluginRefs === null ? 'native-skills' : strategy.id,
-      state: { epoch, entries: nextStateEntries }
+      state: { epoch: currentEpoch, entries: {} }
     }
   }
 }

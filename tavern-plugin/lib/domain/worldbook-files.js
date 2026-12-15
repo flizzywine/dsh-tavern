@@ -3,7 +3,7 @@ import path from 'node:path'
 import { createWorldbookFileStore, worldbookFileDigest, worldbookFileLabel } from './worldbook-file-store.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
 import { classifyWorldbookEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
-import { currentVirtualState, eligibleVirtualSourceEntries } from './worldbook-virtual-state.js'
+import { currentVirtualState, eligibleVirtualSourceEntries, virtualEntryVersion } from './worldbook-virtual-state.js'
 
 const sourceIdentity = source => source?.kind === 'merged'
   ? ['merged', (source.sources || []).map(sourceIdentity)]
@@ -96,7 +96,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
     const entries = visible.flatMap(entry => {
       const type = classifyWorldbookEntry(entry)
       const content = type.dynamic ? snapshots.entries[entry.ref]?.text : staticWorldbookContent(entry.content)
-      return String(content || '').trim() ? [{ ...entry, content,
+      return String(content || '').trim() ? [{ ...entry, content, sourceVersion: virtualEntryVersion(entry),
         category: type.dynamic ? '动态快照' : type.kind === 'static-constant' ? '常驻资料' : '静态资料' }] : []
     }).sort((a, b) => String(a.ref).localeCompare(String(b.ref)))
     const used = new Set()
@@ -106,7 +106,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       let name = base, n = 2
       while (used.has(entry.category + '/' + name.toLowerCase())) name = base + '--' + n++
       used.add(entry.category + '/' + name.toLowerCase())
-      return { ref: entry.ref, identity: entryIdentity(state, entry), title: worldbookEntryTitle(entry), category: entry.category, filename: entry.category === '常驻资料' ? path.join(entry.category, name + '.md') : name + '.md', content: '# ' + worldbookEntryTitle(entry) + '\n\n' + String(entry.content) + '\n' }
+      return { ref: entry.ref, identity: entryIdentity(state, entry), title: worldbookEntryTitle(entry), category: entry.category, version: entry.sourceVersion, rawBody: String(entry.content).trim(), filename: entry.category === '常驻资料' ? path.join(entry.category, name + '.md') : name + '.md', content: '# ' + worldbookEntryTitle(entry) + '\n\n' + String(entry.content) + '\n' }
     })
     // Keep dynamic generations separate: a weather/relationship change must not
     // rewrite hundreds of static files or invalidate their already-known paths.
@@ -220,8 +220,29 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       snapshot.version = worldbookFileDigest(JSON.stringify(snapshot))
       const changed = snapshots.get(scope)?.snapshot.version !== snapshot.version
       const rows = view?.rows || []
+      const formatLookupEntry = row => {
+        if (row.category !== '静态资料' || !row.rawBody) return null
+        const safeTitle = String(row.title || '').slice(0, 120).replaceAll('】', '］')
+        const paged = sliceCodePoints(row.rawBody, 0, 8000)
+        const body = paged.nextOffset == null ? paged.text : paged.text.trimEnd() + '\n…（已截断）'
+        return {
+          ref: row.ref,
+          title: row.title,
+          text: '【世界书 · ' + safeTitle + '】\n' + body,
+          version: row.version,
+          source: 'lookup'
+        }
+      }
+      const entriesByPath = new Map()
+      const entriesById = new Map()
+      for (const row of rows) {
+        const entry = formatLookupEntry(row)
+        if (!entry) continue
+        entriesByPath.set(row.path, entry)
+        entriesById.set(lookupId(row), entry)
+      }
       snapshots.set(scope, { snapshot, refsByPath: new Map(rows.map(row => [row.path, row.ref])),
-        refsById: new Map(rows.map(row => [lookupId(row), row.ref])) })
+        refsById: new Map(rows.map(row => [lookupId(row), row.ref])), entriesByPath, entriesById })
       return changed
     },
     changeSnapshot(scope) { return snapshots.get(scope)?.snapshot },
@@ -241,6 +262,13 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       if (paths instanceof Map) for (const [file, turn] of paths) record(indexed.refsByPath.get(file), turn)
       if (ids instanceof Map) for (const [id, turn] of ids) record(indexed.refsById.get(id), turn)
       return result
+    },
+    entryForLookup(scope, { id, path: filePath } = {}) {
+      const indexed = snapshots.get(scope)
+      if (!indexed) return null
+      if (typeof id === 'string' && id) return indexed.entriesById?.get(id) || null
+      if (typeof filePath === 'string' && filePath) return indexed.entriesByPath?.get(path.resolve(filePath)) || null
+      return null
     },
     // A deleted card's derived files (named after its file, as current() labels them); a game that reads them again regenerates them.
     removeCard: cardPath => files.removeLabelled(path.parse(String(cardPath)).name),
