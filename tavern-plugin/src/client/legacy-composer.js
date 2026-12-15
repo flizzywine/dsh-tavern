@@ -55,24 +55,31 @@ function installLegacyTavernComposer() {
 // Preparation pages address the parent DOM. Own these controls only while that
 // preview is mounted; they must never forward a submission to the current chat.
 function installOpeningHostComposer(hostDocument, submit, report) {
-  if (hostDocument.getElementById('send_textarea') || hostDocument.getElementById('send_but')) return function () {};
+  const existingSendBut = hostDocument.getElementById('send_but');
+  const reuseVirtualSendBut = Boolean(existingSendBut && typeof existingSendBut.getAttribute === 'function' && existingSendBut.getAttribute('data-dsh-st-virtual-dom'));
+  if (hostDocument.getElementById('send_textarea') || (existingSendBut && !reuseVirtualSendBut)) return function () {};
   const controls = hostDocument.createElement('div');
   controls.hidden = true;
   const area = hostDocument.createElement('textarea');
   area.id = 'send_textarea';
-  const button = hostDocument.createElement('button');
-  button.id = 'send_but'; button.type = 'button';
-  controls.append(area, button);
+  const button = reuseVirtualSendBut ? existingSendBut : hostDocument.createElement('button');
+  if (!reuseVirtualSendBut) {
+    button.id = 'send_but'; button.type = 'button';
+    controls.append(area, button);
+  } else {
+    controls.append(area);
+  }
   hostDocument.body.append(controls);
   const sender = createTavernFrameLifecycle(hostDocument.defaultView || {}, hostDocument).sender({
     once: true, submit, busy: value => { button.disabled = value; }
   });
   let active = true;
-  button.addEventListener('click', function () {
+  function onSendClick() {
     if (!active || button.disabled || !String(area.value || '').trim()) return;
     sender.send(area.value).then(() => { area.value = ''; }, report);
-  });
-  return function () { active = false; sender.dispose(); controls.remove(); };
+  }
+  button.addEventListener('click', onSendClick);
+  return function () { active = false; button.removeEventListener('click', onSendClick); sender.dispose(); controls.remove(); };
 }
 
 // Parent DOM IDs are shared, but the focused iframe identifies the sender even
@@ -133,7 +140,9 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
     }).finally(function () { state.pendingFills--; });
   }
   if (!state) {
-    if (doc.getElementById('send_textarea') || doc.getElementById('send_but')) return function () {};
+    const existingSendBut = doc.getElementById('send_but');
+    const reuseVirtualSendBut = Boolean(existingSendBut && typeof existingSendBut.getAttribute === 'function' && existingSendBut.getAttribute('data-dsh-st-virtual-dom'));
+    if (doc.getElementById('send_textarea') || (existingSendBut && !reuseVirtualSendBut)) return function () {};
     const controls = doc.createElement('div');
     // Native regexes call focus() before reading #send_textarea.value. A
     // hidden element cannot take focus, so park the controls offscreen
@@ -141,11 +150,18 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
     controls.setAttribute('aria-hidden', 'true');
     // off screen is already invisible, so no translucent opacity layer.
     controls.setAttribute('style', 'position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;');
-    const area = doc.createElement('textarea'), button = doc.createElement('button');
+    const area = doc.createElement('textarea');
+    const button = reuseVirtualSendBut ? existingSendBut : doc.createElement('button');
     // Card scripts focus() this field programmatically; on phones that would pop
     // the soft keyboard for an invisible box, so ask for no virtual keyboard.
-    area.id = 'send_textarea'; area.tabIndex = -1; area.setAttribute('inputmode', 'none'); button.id = 'send_but'; button.type = 'button';
-    controls.append(area, button); doc.body.append(controls);
+    area.id = 'send_textarea'; area.tabIndex = -1; area.setAttribute('inputmode', 'none');
+    if (!reuseVirtualSendBut) {
+      button.id = 'send_but'; button.type = 'button';
+      controls.append(area, button);
+    } else {
+      controls.append(area);
+    }
+    doc.body.append(controls);
     const valueAccessor = Object.getOwnPropertyDescriptor(doc.defaultView.HTMLTextAreaElement.prototype, 'value');
     state = { controls, area, owners: new Set(), lastOwner: null, observedValue: null, fillFailed: false, pendingFills: 0, valueAccessor };
     tavernHostComposers.set(doc, state);
@@ -160,11 +176,7 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
     doc.addEventListener('focusin', noteFrameFocus);
     // focusout fires on the iframe before focus reaches the offscreen textarea.
     doc.addEventListener('focusout', noteFrameFocus);
-    state.cleanup = function () {
-      doc.removeEventListener('focusin', noteFrameFocus);
-      doc.removeEventListener('focusout', noteFrameFocus);
-    };
-    button.addEventListener('click', function () {
+    function onSendClick() {
       let owner;
       try { owner = resolveOwner(); } catch (error) { report(error); return; }
       const text = String(area.value || '').trim();
@@ -176,7 +188,13 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
           state.fillFailed = false;
         }
       }, owner.report);
-    });
+    }
+    button.addEventListener('click', onSendClick);
+    state.cleanup = function () {
+      doc.removeEventListener('focusin', noteFrameFocus);
+      doc.removeEventListener('focusout', noteFrameFocus);
+      button.removeEventListener('click', onSendClick);
+    };
   }
   const owner = { ownsFrame, report, fill, read };
   owner.sender = createTavernFrameLifecycle(doc.defaultView || {}, doc).sender({ submit, valid: () => state.owners.has(owner) });
@@ -316,10 +334,20 @@ function createTavernComposerWindow(frame, host = frame.parent) {
       if (layoutFrame !== null) host.cancelAnimationFrame(layoutFrame);
     }, {once:true});
   }
+  const ANCHOR_SELECTOR = /^#(?:sheld|form_sheld|send_form|top-settings-holder|top-bar)$/;
   function layoutAnchor(id) {
-    if (!['sheld', 'top-settings-holder'].includes(id)) return null;
+    if (!['sheld', 'form_sheld', 'send_form', 'top-settings-holder', 'top-bar'].includes(id)) return null;
     const doc = host.document;
+    const mounted = doc.getElementById(id);
+    if (mounted) return mounted;
     function viewport() {
+      const pane = doc.querySelector('[data-conversation-scroll]');
+      if (pane) {
+        if (layoutObserver && observedViewport !== pane) {
+          layoutObserver.disconnect(); observedViewport = pane; layoutObserver.observe(pane);
+        }
+        return pane;
+      }
       let node = doc.querySelector('.dsh-tavern-assistant');
       for (; node && node !== doc.body; node = node.parentElement) {
         const style = host.getComputedStyle(node);
@@ -332,14 +360,33 @@ function createTavernComposerWindow(frame, host = frame.parent) {
       }
       return null;
     }
-    if (!viewport()) return null;
+    function composerBox() {
+      return doc.querySelector('[data-slot="conversation.composer"] [data-composer-card], [data-composer-card], [data-slot="conversation.composer"]');
+    }
+    function topbarBox() {
+      return doc.querySelector('[data-slot="conversation.session.header"], [data-slot="conversation.header"] > header, [data-slot="conversation.header"], [data-phase] > header');
+    }
+    if (!viewport() && !composerBox() && !topbarBox()) return null;
     if (!anchors.has(id)) {
       const node = doc.createElement('div');
       node.id = id;
       node.getBoundingClientRect = function () {
+        if (id === 'form_sheld' || id === 'send_form') {
+          const box = composerBox();
+          if (box) return box.getBoundingClientRect();
+        }
+        if (id === 'top-settings-holder' || id === 'top-bar') {
+          const bar = topbarBox();
+          if (bar) return bar.getBoundingClientRect();
+        }
         const rect = viewport()?.getBoundingClientRect();
         if (!rect) return new host.DOMRect();
-        return id === 'sheld' ? rect : new host.DOMRect(rect.left, 0, rect.width, rect.top);
+        if (id === 'sheld') return rect;
+        if (id === 'form_sheld' || id === 'send_form') {
+          const h = Math.max(0, (Number(host.innerHeight) || 0) - rect.bottom);
+          return new host.DOMRect(rect.left, rect.bottom, rect.width, h);
+        }
+        return new host.DOMRect(rect.left, 0, rect.width, rect.top);
       };
       anchors.set(id, node);
     }
@@ -389,7 +436,7 @@ function createTavernComposerWindow(frame, host = frame.parent) {
       };
       if (key === 'getElementById') return id => lookup(doc, id);
       if (key === 'querySelector' || key === 'querySelectorAll') return selector => {
-        if (/^#(?:sheld|top-settings-holder)$/.test(selector) && !doc.querySelector(selector)) {
+        if (ANCHOR_SELECTOR.test(selector) && !doc.querySelector(selector)) {
           const anchor = layoutAnchor(selector.slice(1));
           return key === 'querySelector' ? anchor : [anchor].filter(Boolean);
         }
@@ -409,7 +456,7 @@ function createTavernComposerWindow(frame, host = frame.parent) {
   }
   function jquery(selector, context) {
     if (typeof selector === 'string' && /^#(?:send_textarea|send_but)$/.test(selector)) return jq(frame.document.querySelector(selector));
-    if (typeof selector === 'string' && /^#(?:sheld|top-settings-holder)$/.test(selector) && !host.document.querySelector(selector)) return jq(layoutAnchor(selector.slice(1)));
+    if (typeof selector === 'string' && ANCHOR_SELECTOR.test(selector) && !host.document.querySelector(selector)) return jq(layoutAnchor(selector.slice(1)));
     if (context === documentView(host.document)) context = host.document;
     if (selector === documentView(host.document)) {
       const result = jq(host.document);

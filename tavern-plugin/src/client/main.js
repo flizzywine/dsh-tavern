@@ -1190,6 +1190,27 @@ window.__ModuleLoader__.load({
             createConversationAttemptStore, createConversationLifecycleModule, createConversationPrewarmModule,
             createStartChatRequest } = conversationLifecycleClient;
 
+// @include-esm st-compat/virtual-dom-host.js as stVirtualDomClient
+        const {
+            ST_VIRTUAL_DOM_CATEGORIES,
+            ST_VIRTUAL_DOM_SPECS,
+            ST_VIRTUAL_DOM_SPEC_BY_ID,
+            installStVirtualDomHost,
+            syncStVirtualDomState,
+            subscribeStExtensionsMenuItems,
+            getStExtensionsMenuItems,
+            uninstallStVirtualDomHost
+        } = stVirtualDomClient;
+        if (typeof window !== "undefined" && window) {
+            window.__dshStVirtualDomBridge = Object.freeze({
+                install: installStVirtualDomHost,
+                sync: syncStVirtualDomState,
+                subscribeExtensionsMenuItems: subscribeStExtensionsMenuItems,
+                getExtensionsMenuItems: getStExtensionsMenuItems,
+                uninstall: uninstallStVirtualDomHost
+            });
+        }
+
 // @include features/reasoning-stream.js
 
 // @include features/disable-enter-send.js
@@ -1910,6 +1931,14 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.createTavernHelperScriptRuntime = createTavernHelperScriptRuntime;
 		exports.ensureTavernHostJQuery = ensureTavernHostJQuery;
 		exports.installTavernTrustedHostFacade = installTavernTrustedHostFacade;
+		exports.ST_VIRTUAL_DOM_CATEGORIES = ST_VIRTUAL_DOM_CATEGORIES;
+		exports.ST_VIRTUAL_DOM_SPECS = ST_VIRTUAL_DOM_SPECS;
+		exports.ST_VIRTUAL_DOM_SPEC_BY_ID = ST_VIRTUAL_DOM_SPEC_BY_ID;
+		exports.installStVirtualDomHost = installStVirtualDomHost;
+		exports.syncStVirtualDomState = syncStVirtualDomState;
+		exports.subscribeStExtensionsMenuItems = subscribeStExtensionsMenuItems;
+		exports.getStExtensionsMenuItems = getStExtensionsMenuItems;
+		exports.uninstallStVirtualDomHost = uninstallStVirtualDomHost;
         exports.loadTavernHelperModule = loadTavernHelperModule;
         exports.installTavernBackgroundModel = installTavernBackgroundModel;
         exports.mountTavernLegacyMessage = mountTavernLegacyMessage;
