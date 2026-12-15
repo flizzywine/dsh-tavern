@@ -246,8 +246,9 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         commitStep(doc, { id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
           ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}) },
         result.turnEnd !== false)
+        // only an action trims the window: a seek keeps the turns ahead of it to undo back to (an older, longer save too)
+        fitWindow(doc)
       }
-      fitWindow(doc)
       // Validate the public projection before committing, so a broken result never becomes current.
       const projected = json(await provider.project({ state: clone(doc.frames[doc.cursor].state) }))
       if (typeof foreground === 'function' && typeof provider.foreground === 'function') await foregroundText(provider, projected)
