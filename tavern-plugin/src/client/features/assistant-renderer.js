@@ -1338,18 +1338,17 @@
 				const scriptOwner = createTavernScriptSessionOwner({ sessions: createSessionCompat(input.ctx.sessions, resolveUiWorkspace()), executeSlash: executeSlash });
 				input.ctx.effect(function () {
 					scriptOwner.start();
-					return function () { scriptOwner.dispose(); };
+					setActiveTavernScriptOwner(scriptOwner);
+					return function () {
+						clearActiveTavernScriptOwner(scriptOwner);
+						scriptOwner.dispose();
+					};
 				}, "dsh-tavern: game script owner");
 				input.ctx.effect(function () {
 					return input.slots.inject("conversation.session.header.actions", function () { return input.slots.register({
 						name: "conversation.session.header.actions", id: "dsh-tavern-script-runtime", order: -140, label: (globalThis.__dshTavernT?.("assistantRenderer.c4606174") ?? "人物卡脚本运行时")
 					}, function () { return React.createElement(TavernScriptRuntime, { owner: scriptOwner }); }); });
 				}, "dsh-tavern: conversation script lifecycle");
-				input.ctx.effect(function () {
-					return input.slots.inject("conversation.input.dock", function () { return input.slots.register({
-						name: "conversation.input.dock", id: "dsh-tavern-script-buttons", order: -105, label: (globalThis.__dshTavernT?.("common.7ff7a3c9") ?? "脚本按钮")
-					}, function (props) { return React.createElement(TavernScriptButtonMenu, { key: props.sessionId, owner: scriptOwner, sessionId: props.sessionId }); }); });
-				}, "dsh-tavern: card script buttons");
 				input.ctx.effect(function () {
 					return input.slots.inject("conversation.chat.node", function () { return input.slots.register({
 						name: "conversation.chat.node",

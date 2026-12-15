@@ -2309,8 +2309,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-gal-config-switch:disabled { color: var(--gal-ui-ink-disabled); cursor: default; }
 .fork-gal-config-switch:disabled .fork-gal-config-switch-track > i { background: var(--gal-ui-ink-disabled); }
 .fork-gal-config-switch[aria-busy="true"] { cursor: progress; }
-/* The state word (开 / 关) lives in the track and shows only where a skin draws the track itself (a plate, the skin's images below):
-   there neither the knob nor the colour is readable alone. The other looks keep their own (the lamp, the two words, the groove). */
+/* The state word (开 / 关) lives in the track and shows only where a skin draws the track itself (a lamp plate, the art CONFIG's
+   images below): there neither the knob nor the colour is readable alone. A switch plate draws its knob where it is, so it shows
+   no word; the other looks keep their own (the lamp, the two words, the groove). Each state is shown once (owner 12-15). */
 .fork-gal-config-switch-word { display: none; }
 /* Skin previews: a miniature stage with a text box drawn by that skin's own tokens (a .fork-gal-theme-scope for the
    built-ins, the pack skin's palette inline). Sized by where it sits (the select's trigger or its list). */
@@ -2480,6 +2481,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    up to four choices stays on one line, its segments sized by their words. */
 @media (max-width: 1023px) {
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+  /* Keep switches beside their labels in landscape. Segmented controls still use the full row. */
+  .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-row[data-fk-control="toggle"]:has(.fork-gal-config-switch) { grid-template-columns: minmax(0, 1fr) auto; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-label { white-space: normal; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-preview { margin-left: 0; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-row { grid-template-columns: 46px minmax(0, 1fr) auto 46px; grid-template-areas: "mute label value test" "mute slider slider test"; column-gap: 12px; row-gap: 4px; }
@@ -6331,6 +6334,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   /* the word takes the half of the cell the knob leaves: off = knob left, word right; on = knob right, word left. */
   .fork-gal-stage[data-fk-skin-art-config-parts~="toggle"]:not(.is-film) .fork-gal-config .fork-gal-config-switch-track > .fork-gal-config-switch-word { position: absolute; inset: 0 8% 0 36%; display: flex; align-items: center; justify-content: center; font-size: .85em; font-weight: 700; letter-spacing: .1em; color: var(--art-config-ink, var(--gal-ui-ink)); pointer-events: none; }
   .fork-gal-stage[data-fk-skin-art-config-parts~="toggle"]:not(.is-film) .fork-gal-config .fork-gal-config-switch[aria-checked="true"] .fork-gal-config-switch-track > .fork-gal-config-switch-word { inset: 0 36% 0 8%; }
+  /* toggle.knob false: the cell alone tells the state (plain = 关, on = 开, like the chosen segmented cell), its word centred once. */
+  .fork-gal-stage[data-fk-skin-art-config-toggle-knob="none"]:not(.is-film) .fork-gal-config .fork-gal-config-switch-track > i { display: none; }
+  .fork-gal-stage[data-fk-skin-art-config-toggle-knob="none"]:not(.is-film) .fork-gal-config .fork-gal-config-switch[aria-checked] .fork-gal-config-switch-track > .fork-gal-config-switch-word { inset: 0; }
   /* Voice controls (art.voice): the skin's image in the control's box; focus on hover / keyboard, active while playing. The
      backlog's here (wide only - a phone keeps the shared 履历); the box's below, at every width. */
   .fork-gal-stage[data-fk-skin-art-voice]:not(.is-film) .fork-gal-backlog-name > .fork-voice-button { box-sizing: border-box; min-width: 0; min-height: 0; padding: 0; border: 0 none; border-radius: 0;
@@ -6504,6 +6510,14 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-cs-frame="full"] > .fork-gal-config:not([data-layout="compact"]) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: stretch; }
 .fork-gal-stage[data-fk-cs-frame="full"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0;
   padding: clamp(10px, 2.4vh, 32px) clamp(16px, 5vw, 128px); grid-template-columns: clamp(220px, 18vw, 340px) minmax(0, 1fr); }
+/* full frame plates: a full frame's plate draws the screen's own layout (the tab column along its left edge, a band along its top);
+   at every size the page keeps inside the plate's edges - it starts past the left one, ends before the right one, under the top one
+   (owner 12-15 和风live on a phone: the words stood on the wave border). */
+.fork-gal-stage[data-fk-cs-frame="full"][data-fk-cs-art~="frame"]:not([data-fk-cs-nav-place="top"], [data-fk-cs-nav-place="end"], [data-fk-cs-title="vertical"]) > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet {
+  --cs-full-x: clamp(16px, 5vw, 128px); --cs-full-y: clamp(10px, 2.4vh, 32px);
+  padding: var(--cs-full-y) max(var(--cs-full-x), var(--cs-frame-edge-r, 0px)) var(--cs-full-y) var(--cs-full-x);
+  grid-template-columns: max(clamp(220px, 18vw, 340px), var(--cs-frame-edge-l, 0px) - var(--cs-full-x)) minmax(0, 1fr);
+  grid-template-rows: minmax(max(0px, var(--cs-frame-edge-t, 0px) - var(--cs-full-y)), auto) minmax(0, 1fr); }
 /* frame.texture: a quiet pattern in the panel ink. */
 .fork-gal-stage[data-fk-cs-texture="halftone"] > .fork-gal-config .fork-gal-config-sheet { background-image: radial-gradient(color-mix(in srgb, var(--gal-ui-ink) 8%, transparent) 1px, transparent 1.6px); background-size: 7px 7px; }
 .fork-gal-stage[data-fk-cs-texture="hatch"] > .fork-gal-config .fork-gal-config-sheet { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--gal-ui-ink) 5%, transparent) 0 1px, transparent 1px 7px); }
@@ -6658,6 +6672,13 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* index: a large numeral over each name (two-digit when the skin chose no numerals). */
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: var(--gal-cfg-gap) calc(var(--gal-cfg-gap) * 1.5); }
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab .fork-gal-config-gem { display: none; }
+/* index tabs on a plate: the number and the name keep inside the plate's top and bottom edges at every size (owner 12-15 和风live
+   on a phone: the names ran over the tab's drawn line). */
+.fork-gal-stage[data-fk-cs-nav="index"][data-fk-cs-art~="nav"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { flex-shrink: 0; padding-block: max(var(--gal-cfg-gap), var(--cs-nav-edge-t, 0px)) max(var(--gal-cfg-gap), var(--cs-nav-edge-b, 0px)); }
+/* a short wide stage (a phone on its side): the number stands beside the name, so four tabs fit the height whole. */
+@media (max-height: 560px) {
+  .fork-gal-stage[data-fk-cs-nav="index"][data-fk-cs-art~="nav"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: .6em; }
+}
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab::before { content: counter(fk-cs-tab, decimal-leading-zero); color: var(--gal-ui-ink-2); font-size: 2.1em; font-weight: 700; line-height: 1; letter-spacing: .02em; }
 .fork-gal-stage[data-fk-cs-nav="index"][data-fk-cs-numerals="roman"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab::before { content: counter(fk-cs-tab, upper-roman); }
 .fork-gal-stage[data-fk-cs-nav="index"][data-fk-cs-numerals="kanji"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab::before { content: counter(fk-cs-tab, cjk-ideographic); }
@@ -6783,8 +6804,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-cs-control-toggle="lamp"] > .fork-gal-config .fork-gal-config-switch-track > i { inset: calc(var(--gal-cfg-b) * .35); width: auto; height: auto; transform: none; background: var(--gal-ui-ink-disabled); box-shadow: none; }
 .fork-gal-stage[data-fk-cs-control-toggle="lamp"] > .fork-gal-config .fork-gal-config-switch[aria-checked="true"] .fork-gal-config-switch-track { background: color-mix(in srgb, var(--gal-ui-accent) 22%, var(--gal-ui-surface-2)); }
 .fork-gal-stage[data-fk-cs-control-toggle="lamp"] > .fork-gal-config .fork-gal-config-switch[aria-checked="true"] .fork-gal-config-switch-track > i { transform: none; background: var(--gal-ui-accent); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--gal-ui-accent) 55%, transparent); }
-.fork-gal-stage[data-fk-cs-control-toggle="lamp"] > .fork-gal-config .fork-gal-config-switch::after { content: "关"; }
-.fork-gal-stage[data-fk-cs-control-toggle="lamp"] > .fork-gal-config .fork-gal-config-switch[aria-checked="true"]::after { content: "开"; }
+.fork-gal-stage[data-fk-cs-control-toggle="lamp"]:not([data-fk-cs-art~="toggle"]) > .fork-gal-config .fork-gal-config-switch::after { content: "关"; }
+.fork-gal-stage[data-fk-cs-control-toggle="lamp"]:not([data-fk-cs-art~="toggle"]) > .fork-gal-config .fork-gal-config-switch[aria-checked="true"]::after { content: "开"; }
 .fork-gal-stage[data-fk-cs-control-toggle="word"] > .fork-gal-config .fork-gal-config-switch-track { display: inline-flex; align-items: center; gap: 2px; width: auto; height: auto; background: none; box-shadow: none; }
 .fork-gal-stage[data-fk-cs-control-toggle="word"] > .fork-gal-config .fork-gal-config-switch-track > i { display: none; }
 .fork-gal-stage[data-fk-cs-control-toggle="word"] > .fork-gal-config .fork-gal-config-switch-track::before { content: "开"; padding: .2em .55em; color: var(--gal-ui-ink-disabled); }
@@ -6793,7 +6814,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-cs-control-toggle="word"] > .fork-gal-config .fork-gal-config-switch[aria-checked="true"] .fork-gal-config-switch-track::after { background: none; color: var(--gal-ui-ink-disabled); }
 .fork-gal-stage[data-fk-cs-art~="toggle"] > .fork-gal-config .fork-gal-config-switch-track { border: 0 solid; border-image: var(--cs-art-toggle) var(--cs-art-toggle-slice) / var(--cs-art-toggle-edge) / var(--cs-art-toggle-outset, 0) var(--cs-art-toggle-repeat, stretch); width: calc(var(--gal-cfg-toggle-h) * var(--cs-art-toggle-ratio, 1.8)); height: var(--gal-cfg-toggle-h); background: none; box-shadow: none; }
 .fork-gal-stage[data-fk-cs-art~="toggle"] > .fork-gal-config .fork-gal-config-switch-track > i { display: none; }
-.fork-gal-stage[data-fk-cs-art~="toggle"] > .fork-gal-config .fork-gal-config-switch-track > .fork-gal-config-switch-word { position: absolute; inset: 0; display: grid; place-items: center; font: 600 1em/1 var(--gal-ui-font); letter-spacing: .12em; pointer-events: none; }
+/* a toggle plate drawn past its box (outset: a bigger switch than the ladder's) keeps that room in the row, so it lines up with
+   the controls above and never runs past the row's end. */
+.fork-gal-stage[data-fk-cs-art~="toggle"] > .fork-gal-config .fork-gal-config-switch-track { margin: var(--cs-art-toggle-outset, 0); }
+.fork-gal-stage[data-fk-cs-art~="toggle"][data-fk-cs-control-toggle="lamp"] > .fork-gal-config .fork-gal-config-switch-track > .fork-gal-config-switch-word { position: absolute; inset: 0; display: grid; place-items: center; font: 600 1em/1 var(--gal-ui-font); letter-spacing: .12em; pointer-events: none; }
 .fork-gal-stage[data-fk-cs-art~="toggle"] > .fork-gal-config .fork-gal-config-switch:is(:hover, :focus-visible) .fork-gal-config-switch-track { border-image-source: var(--cs-art-toggle-focus, var(--cs-art-toggle)); }
 .fork-gal-stage[data-fk-cs-art~="toggle"] > .fork-gal-config .fork-gal-config-switch[aria-checked="true"] .fork-gal-config-switch-track { border-image-source: var(--cs-art-toggle-on, var(--cs-art-toggle)); background: none; }
 /* slider: ticks (a ruler of ten marks under the track) / bar (a thick flat bar, no knob halo); track / fill / thumb images. */
@@ -6853,6 +6877,11 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-cs-frame-outset]:not([data-fk-cs-frame]) > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet { height: min(calc(800 * var(--gal-cfg-k)), 86vh, 100vh - var(--cs-frame-room-top, 0px) - var(--cs-frame-room-bottom, 0px) - var(--gal-cfg-gap) * 2);
   margin: var(--cs-frame-room-top, 0px) 0 var(--cs-frame-room-bottom, 0px); }
 .fork-gal-stage[data-fk-cs-frame-outset] > .fork-gal-config[data-layout="compact"] .fork-gal-config-sheet { border-image: none; }
+/* On short screens, keep the top frame visible and extend the sheet to the bottom to fit more rows. */
+@media (max-height: 560px) {
+  .fork-gal-stage[data-fk-cs-frame-outset]:not([data-fk-cs-frame]) > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet { height: min(calc(800 * var(--gal-cfg-k)), 100vh - var(--cs-frame-room-top, 0px) - var(--gal-cfg-gap));
+    margin: var(--cs-frame-room-top, 0px) 0 0; align-self: start; }
+}
 /* ambient: looping image layers - back over the backdrop behind the sheet (moved by transform, whole tiles: a seamless loop),
    panel over the sheet's face (at most half opaque, never taking a pointer). Position only, nothing flashes; none under 减少动态. */
 .fork-gal-stage[data-fk-cs-ambient~="back"] > .fork-gal-config { overflow: clip; }

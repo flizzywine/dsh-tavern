@@ -122,7 +122,7 @@ async function runUpdate(method, paths, payload) {
   }
   const updater = await installedUpdater.service
   if (method === 'inspectOffline') {
-    if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线包预检，请先升级到支持离线升级的版本。')
+    if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线安装包预检，请先升级到支持离线升级的版本。')
     const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
     try {
       const inspection = await updater.inspectOffline(taken.file)
@@ -134,7 +134,7 @@ async function runUpdate(method, paths, payload) {
   }
   if (method === 'startOffline') {
     if (typeof updater.inspectOffline !== 'function' || typeof updater.startOffline !== 'function') {
-      fail('update-unavailable', '当前酒馆版本不支持离线包升级。')
+      fail('update-unavailable', '当前酒馆版本不支持离线安装包升级。')
     }
     const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
     try {
@@ -248,7 +248,7 @@ async function handleCall(ctx, endpoint, payload) {
       if (!method || method === 'restart') fail('unsupported', '此操作仅适用于桌面宿主。')
       if (!updater) fail('update-unavailable', '酒馆更新服务尚未加载。')
       if (method === 'inspectOffline') {
-        if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线包预检。')
+        if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线安装包预检。')
         const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
         try {
           return { ok: true, value: { uploadId: payload.uploadId, inspection: await updater.inspectOffline(taken.file), canUpdate: true } }
@@ -258,7 +258,7 @@ async function handleCall(ctx, endpoint, payload) {
         }
       }
       if (method === 'startOffline') {
-        if (typeof updater.startOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线包升级。')
+        if (typeof updater.startOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线安装包升级。')
         const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
         try {
           return { ok: true, value: { ...await updater.startOffline(taken.file, { cleanupArchive: true }), canUpdate: true } }

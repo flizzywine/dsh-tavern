@@ -63,15 +63,15 @@ window.__ModuleLoader__.load({
       unchecked: '尚未检查',
       checkUpdate: '检查更新',
       checkingUpdate: '正在检查更新…',
-      offlineImport: '导入离线包',
+      offlineImport: '导入离线安装包',
       offlineUploading: '正在上传离线安装包…',
       offlineInspecting: '正在校验离线安装包…',
-      offlineConfirmTitle: '确认离线包升级',
-      offlineTargetBuild: '离线包版本',
+      offlineConfirmTitle: '确认离线安装包升级',
+      offlineTargetBuild: '离线安装包版本',
       offlineUpgrade: '升级到新版本',
       offlineReinstall: '同版本修复重装',
       offlineDowngrade: '降级到旧版本',
-      offlineDowngradeWarn: '注意：该离线包版本低于当前已安装版本，确认降级吗？',
+      offlineDowngradeWarn: '注意：该离线安装包版本低于当前已安装版本，确认降级吗？',
       offlineCompatOk: '宿主兼容性检查通过',
       offlineDepsPure: '依赖未变化，可纯离线完成升级。',
       offlineDepsChanged: '此版本包含依赖变更，安装时将通过 npmmirror 镜像拉取变更依赖（不依赖 GitHub）。',
@@ -765,6 +765,7 @@ window.__ModuleLoader__.load({
       const checking = updateAction === 'check-update'
       const updateRestart = update?.phase === 'completed' && update.requiresRestart
       const updateButtonsBlocked = updateUnavailable || busy || pending || !!managementAction || !!updateAction || Boolean(lastFailure?.recoveryRequired)
+      const offlineGitBlocked = Boolean(update?.gitCheckout)
       const updateError = !checking && (updateFailure || update?.error || (['failed', 'check-failed'].includes(update?.phase) ? t('updateFailed') : ''))
       const progressLabel = updateAction === 'cancel-update' || update?.phase === 'cancelling' ? t('cancellingUpdate')
         : update?.phase === 'blocked' ? t('updateBlocked') : update?.stage || t('updating')
@@ -864,7 +865,7 @@ window.__ModuleLoader__.load({
           className: 'pb-management' + (offlineDragOver ? ' pb-drop-active' : ''),
           'aria-label': t('updates'),
           onDragOver: (event) => {
-            if (updateButtonsBlocked || pending || updating || updateRestart) return
+            if (updateButtonsBlocked || offlineGitBlocked || pending || updating || updateRestart) return
             event.preventDefault()
             setOfflineDragOver(true)
           },
@@ -872,7 +873,7 @@ window.__ModuleLoader__.load({
           onDrop: (event) => {
             event.preventDefault()
             setOfflineDragOver(false)
-            if (updateButtonsBlocked || pending || updating || updateRestart) return
+            if (updateButtonsBlocked || offlineGitBlocked || pending || updating || updateRestart) return
             const file = event.dataTransfer?.files?.[0]
             if (file) void handleOfflineFile(file)
           },
@@ -904,6 +905,7 @@ window.__ModuleLoader__.load({
           next && showUpdateAction && !pending ? h('p', { className: 'pb-sub' }, t('nextUpdateHint')) : null,
           cli && showUpdateAction ? h('p', { className: 'pb-sub' }, t('cliUpdateHint')) : null,
           updateUnavailable ? h('p', { className: 'pb-error', role: 'alert' }, t('cliUpdateUnavailable')) : null,
+          offlineGitBlocked && update?.inAppUpdateBlockedReason ? h('p', { className: 'pb-sub', role: 'note' }, update.inAppUpdateBlockedReason) : null,
           !checking && update?.checkWarning ? h('p', { className: 'pb-sub' }, update.checkWarning) : null,
           checking ? h('p', { role: 'status' }, t('checkingUpdate')) : null,
           updateAction === 'offline-upload' ? h('p', { role: 'status' }, t('offlineUploading')) : null,
@@ -912,8 +914,8 @@ window.__ModuleLoader__.load({
             h('strong', null, t('offlineConfirmTitle')),
             h('dl', { className: 'pb-builds' },
               h('dt', null, t('installedBuild')), h('dd', null, renderBuild(t, offlineReview.inspection?.currentVersion, offlineReview.inspection?.currentCommit)),
-              h('dt', null, t('offlineTargetBuild')), h('dd', null, renderBuild(t, offlineReview.inspection?.version, offlineReview.inspection?.revision)
-                + ' · ' + t(offlineReview.inspection?.relation === 'downgrade' ? 'offlineDowngrade' : offlineReview.inspection?.relation === 'reinstall' ? 'offlineReinstall' : 'offlineUpgrade'))),
+              h('dt', null, t('offlineTargetBuild')), h('dd', null, renderBuild(t, offlineReview.inspection?.version, offlineReview.inspection?.revision),
+                ' · ', t(offlineReview.inspection?.relation === 'downgrade' ? 'offlineDowngrade' : offlineReview.inspection?.relation === 'reinstall' ? 'offlineReinstall' : 'offlineUpgrade'))),
             offlineReview.inspection?.relation === 'downgrade' ? h('p', { className: 'pb-error', role: 'alert' }, t('offlineDowngradeWarn')) : null,
             offlineReview.inspection?.compatible
               ? h('p', { className: 'pb-sub' }, '✓ ' + t('offlineCompatOk'))
@@ -947,7 +949,7 @@ window.__ModuleLoader__.load({
             update?.awaitingDesktopExit && !standalone ? h('button', { type: 'button', className: 'pb-btn',
               disabled: updateButtonsBlocked, onClick: () => void applyUpdate('restart-desktop-update') }, t('nextRestartUpdate')) : null,
             !pending && !updating && !updateRestart ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('check-update') }, t('checkUpdate')) : null,
-            !pending && !updating && !updateRestart && !offlineReview ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => offlineInputRef.current?.click() }, t('offlineImport')) : null,
+            !pending && !updating && !updateRestart && !offlineReview ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked || offlineGitBlocked, title: offlineGitBlocked ? (update?.inAppUpdateBlockedReason || '') : undefined, onClick: () => offlineInputRef.current?.click() }, t('offlineImport')) : null,
             showUpdateAction ? h('button', { type: 'button', className: 'pb-btn', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('start-update') }, t(updateButtonLabel)) : null,
             update?.phase === 'running' && update.canUpdate && update.cancellable ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('cancel-update') }, t('cancelUpdate')) : null)) : null,
         installation && !status?.installAvailable ? h('section', { className: 'pb-management', 'aria-label': t('management') },

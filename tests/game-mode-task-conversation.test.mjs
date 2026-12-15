@@ -134,6 +134,20 @@ test('a game saved before turns keeps every action as a turn and comes down to t
   assert.deepEqual([view.length, view.turn], [31, 51])
 })
 
+test('undo on an older, longer save trims nothing: the step undone can be redone', async t => {
+  const game = await setup(t)
+  const legacy = game.doc()
+  legacy.frames = Array.from({ length: 40 }, (_, i) => ({ id: 'old-' + i, actionId: 'old-' + i, state: {}, events: [] }))
+  legacy.cursor = 39
+  await game.restore(legacy)
+  const back = await game.seek(38)
+  assert.deepEqual([back.length, back.cursor, back.turn], [40, 38, 39])
+  const redone = await game.seek(39)
+  assert.deepEqual([redone.length, redone.turn], [40, 40], 'the newest step is still there')
+  const next = await game.execute({ op: 'advance', input: {} })
+  assert.deepEqual([next.length, next.turn], [31, 41], 'the next action comes down to the window')
+})
+
 test('a quiet member keeps their last checkpoint after the frame leaves the undo window', async t => {
   const game = await setup(t)
   await game.act('EARLY_TURN')

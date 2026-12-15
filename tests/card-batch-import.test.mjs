@@ -1,7 +1,6 @@
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 const source = await readClientSource()
 const start = source.indexOf('async function importCardFiles(')
