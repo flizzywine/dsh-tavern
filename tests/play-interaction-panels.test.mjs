@@ -332,7 +332,7 @@ test('AI 融合精选条目独占 [精选] Tab，渲染多角色/事件/场景�
 
   const compactChoices = choices.slice(0, 4).map(({ type, text }) => ({ type, text })).concat(choices[5]);
   await act(async () => interactions.candidates.set({ sessionId: 'a', messageId: 'm-featured', phase: 'ready', expanded: true, choices: compactChoices }))
-  assert.equal(dom.window.document.querySelector('.dsh-tavern-question-head').textContent, '接下来的行动⌃')
+  assert.equal(dom.window.document.querySelector('.dsh-tavern-question-head').textContent, '接下来的行动')
   assert.equal(dom.window.document.querySelectorAll('.dsh-tavern-question-tab').length, 0)
   assert.equal(dom.window.document.querySelectorAll('.dsh-tavern-question-option').length, 5)
 
@@ -389,7 +389,7 @@ test('候选项面板展示 routeTag 角标，并按全局设置填入或直发'
   const routeBadge = dom.window.document.querySelector('.dsh-tavern-question-tag-route')
   assert.ok(routeBadge && routeBadge.textContent.includes('顺势破防'))
 
-  assert.equal(dom.window.document.querySelector('.dsh-tavern-question-head').textContent, '接下来的行动⌃')
+  assert.equal(dom.window.document.querySelector('.dsh-tavern-question-head').textContent, '接下来的行动')
   const option = dom.window.document.querySelector('.dsh-tavern-question-option')
   const composer = dom.window.document.querySelector('textarea')
   const pointerClick = () => {

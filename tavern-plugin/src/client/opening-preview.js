@@ -400,7 +400,11 @@ function TavernOpeningNav({ sessionId, opening, lifecycleRevision }) {
 	}
 	const h = React.createElement;
 	return h("div", { className: "dsh-tavern-greeting-nav", role: "group", "aria-label": (globalThis.__dshTavernT?.("common.8a862492") ?? "切换开场白") },
-		h("button", { type: "button", className: "dsh-tavern-btn", disabled: switching, "aria-label": (globalThis.__dshTavernT?.("common.75eaf92e") ?? "上一条开场白"), onClick: () => select(-1) }, "←"),
+		h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-greeting-nav-btn", disabled: switching, "aria-label": (globalThis.__dshTavernT?.("common.75eaf92e") ?? "上一条开场白"), title: (globalThis.__dshTavernT?.("common.75eaf92e") ?? "上一条开场白"), onClick: () => select(-1) },
+			h("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+				h("path", { d: "M10 3.5L5.5 8 10 12.5" }))),
 		h("span", { className: "dsh-tavern-greeting-count", "aria-live": "polite" }, (position + 1) + " / " + indices.length),
-		h("button", { type: "button", className: "dsh-tavern-btn", disabled: switching, "aria-label": (globalThis.__dshTavernT?.("common.535d31aa") ?? "下一条开场白"), onClick: () => select(1) }, "→"));
+		h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-greeting-nav-btn", disabled: switching, "aria-label": (globalThis.__dshTavernT?.("common.535d31aa") ?? "下一条开场白"), title: (globalThis.__dshTavernT?.("common.535d31aa") ?? "下一条开场白"), onClick: () => select(1) },
+			h("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+				h("path", { d: "M6 3.5L10.5 8 6 12.5" }))));
 }
