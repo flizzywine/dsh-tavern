@@ -1,4 +1,6 @@
+import fs from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import {
   getMimeType,
@@ -215,6 +217,19 @@ function serveBuffer(req, res, buffer, filename) {
   res.end(req.method === 'HEAD' ? undefined : buffer)
 }
 
+const BUNDLED_JQUERY_PATH = fileURLToPath(new URL('../vendor/runtime-assets/jquery/jquery.min.js', import.meta.url))
+let cachedJqueryBuffer = null
+
+async function readBundledJquery() {
+  if (cachedJqueryBuffer) return cachedJqueryBuffer
+  try {
+    cachedJqueryBuffer = await fs.readFile(BUNDLED_JQUERY_PATH)
+    return cachedJqueryBuffer
+  } catch {
+    return null
+  }
+}
+
 export function createMediaFilesHandler({
   storage,
   resolveCardByAvatar,
@@ -226,6 +241,13 @@ export function createMediaFilesHandler({
 
   async function handleStatic(req, res, pathname, urlObj, { sessionId }) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false
+
+    if (pathname === '/lib/jquery-3.5.1.min.js' || pathname === '/lib/jquery.min.js') {
+      const buf = await readBundledJquery()
+      if (!buf) { sendJson(res, 404, { ok: false, error: 'jQuery asset not found' }); return true }
+      serveBuffer(req, res, buf, 'jquery-3.5.1.min.js')
+      return true
+    }
 
     if (pathname.startsWith('/user/images/')) {
       const rel = pathname.slice('/user/images/'.length)

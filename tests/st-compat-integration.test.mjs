@@ -1010,3 +1010,218 @@ test('回归 6：POST /api/backends/chat-completions/generate 回退 DSH 模型�
     await rm(dataRoot, { recursive: true, force: true })
   }
 })
+
+test('回归 7：triggerSlash("/cut ...") 支持单索引/负数/闭区间/多段并校验非法范围', async () => {
+  const slashSrc = await readFile(new URL('../tavern-plugin/src/client/st-compat/slash-commands.js', import.meta.url), 'utf8')
+  const deletedCalls = []
+  const fakeWin = {
+    getLastMessageId: () => 5,
+    deleteChatMessages: async ids => { deletedCalls.push(ids) },
+    substitudeMacros: s => s,
+  }
+  vm.runInNewContext(`${slashSrc}\ninstallStSlashCommands({ window: fakeWin, fallbackTriggerSlash: async () => "fallback" });`, { fakeWin })
+
+  // Inclusive range (/cut 1-3)
+  await fakeWin.triggerSlash('/cut 1-3')
+  assert.deepEqual(plain(deletedCalls.at(-1)), [1, 2, 3])
+
+  // Negative index (/cut -1) -> resolves against total=6 => [5]
+  await fakeWin.triggerSlash('/cut -1')
+  assert.deepEqual(plain(deletedCalls.at(-1)), [5])
+
+  // Multi-segment + out-of-bounds clamping (/cut 0 4-99) -> [0, 4, 5]
+  await fakeWin.triggerSlash('/cut 0 4-99')
+  assert.deepEqual(plain(deletedCalls.at(-1)), [0, 4, 5])
+
+  // Invalid descending range must reject
+  await assert.rejects(() => fakeWin.triggerSlash('/cut 4-2'), /无效的 \/cut 楼层范围/)
+
+  // Invalid non-numeric arg must reject
+  await assert.rejects(() => fakeWin.triggerSlash('/cut abc'), /无效的 \/cut 参数/)
+
+  // Oversized range when total is unknown must reject
+  const unboundedWin = {
+    deleteChatMessages: async () => {},
+    substitudeMacros: s => s,
+  }
+  vm.runInNewContext(`${slashSrc}\ninstallStSlashCommands({ window: unboundedWin });`, { unboundedWin })
+  await assert.rejects(() => unboundedWin.triggerSlash('/cut 0-20000'), /删除范围过大/)
+})
+
+test('回归 8：TavernHelper._th_impl 与 TavernHelper._bind 支持子 iframe 绑定与诊断日志', async () => {
+  const compatSrc = await readFile(new URL('../tavern-plugin/src/client/runtime/helper-compat-api.js', import.meta.url), 'utf8')
+  const logs = []
+  const extWrites = []
+  const listeners = new Map()
+  const fakeWin = {
+    console: {
+      log: (...args) => logs.push(['log', ...args]),
+      info: (...args) => logs.push(['info', ...args]),
+      warn: (...args) => logs.push(['warn', ...args]),
+      error: (...args) => logs.push(['error', ...args]),
+    },
+    SillyTavern: {
+      getContext: () => ({
+        writeExtensionField: async (cid, k, v) => { extWrites.push([cid, k, v]); return true },
+      }),
+    },
+    eventOn: (name, fn) => {
+      listeners.set(name, (listeners.get(name) || []).concat([fn]))
+      return { stop: () => listeners.set(name, (listeners.get(name) || []).filter(x => x !== fn)) }
+    },
+    eventRemoveListener: (name, fn) => listeners.set(name, (listeners.get(name) || []).filter(x => x !== fn)),
+    getIframeName: () => 'host-frame',
+    getCurrentMessageId: () => 2,
+    TavernHelper: {},
+  }
+  vm.runInNewContext(`${compatSrc}\ninstallTavernHelperCompatibilityApi({ window: fakeWin, context: () => ({}), request: async () => ({}), installPromptApi: () => {}, tavernEvents: {} });`, { fakeWin })
+
+  // _th_impl
+  assert.ok(fakeWin.TavernHelper._th_impl)
+  assert.equal(fakeWin._th_impl, fakeWin.TavernHelper._th_impl)
+  fakeWin.TavernHelper._th_impl._log('道渊EXPR', 'error', '测试诊断')
+  assert.deepEqual(logs, [['error', '[道渊EXPR]', '测试诊断']])
+  assert.equal(await fakeWin.TavernHelper._th_impl.writeExtensionField(0, 'k', 'v'), true)
+  assert.deepEqual(extWrites, [[0, 'k', 'v']])
+
+  // _bind (mimics 原著指导 child iframe bootstrap)
+  assert.ok(fakeWin.TavernHelper._bind)
+  const pagehideHandlers = []
+  const childWin = {
+    name: 'TH-message--7--99001_1',
+    reloaded: false,
+    location: { reload() { childWin.reloaded = true } },
+    addEventListener(ev, fn) { if (ev === 'pagehide') pagehideHandlers.push(fn) },
+  }
+  for (const [k, fn] of Object.entries(fakeWin.TavernHelper._bind)) {
+    childWin[k.replace('_', '')] = fn.bind(childWin)
+  }
+  assert.equal(childWin.getIframeName(), 'TH-message--7--99001_1')
+  assert.equal(childWin.getMessageId(), 7)
+  assert.equal(childWin.getCurrentMessageId(), 7)
+  assert.equal(childWin.getScriptId(), 'TH-message--7--99001_1')
+  childWin.reloadIframe()
+  assert.equal(childWin.reloaded, true)
+
+  const cb = () => {}
+  childWin.eventOn('MESSAGE_RECEIVED', cb)
+  assert.equal((listeners.get('MESSAGE_RECEIVED') || []).length, 1)
+  for (const h of pagehideHandlers) h()
+  assert.equal((listeners.get('MESSAGE_RECEIVED') || []).length, 0)
+})
+
+test('回归 9：/api/chats/import 返回 fileNames、/api/chats/get 删后回读返回空数组且支持 /lib/jquery-3.5.1.min.js', async () => {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-int-chats-'))
+  try {
+    const gateway = createStCompatGateway({
+      dataRoot,
+      chatForSession: async sid => ({
+        id: 'chat-active-1',
+        sessionId: sid,
+        title: '主线存档',
+        cardName: '原著指导',
+        messages: [{ role: 'assistant', content: '活跃会话正文' }],
+      }),
+    })
+    const gwFetch = createGatewayFetch(gateway, { 'x-dsh-tavern-session-id': 'sess-active-1' })
+
+    // 1. /api/chats/import returns fileNames array
+    const impRes = await gwFetch('/api/chats/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        avatar_url: '原著指导.png',
+        file_name: 'work-slot-1',
+        chat: [{ user_name: 'User', character_name: '原著指导' }, { name: '原著指导', is_user: false, mes: '工作副本' }],
+      }),
+    })
+    assert.equal(impRes.status, 200)
+    const impJson = await impRes.json()
+    assert.deepEqual(impJson.fileNames, ['work-slot-1.jsonl'])
+    assert.equal(impJson.result, 'work-slot-1.jsonl')
+
+    // 2. Reading imported working chat returns its rows
+    const read1 = await (await gwFetch('/api/chats/get', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatar_url: '原著指导.png', file_name: 'work-slot-1' }),
+    })).json()
+    assert.equal(read1.length, 2)
+    assert.equal(read1[1].mes, '工作副本')
+
+    // 3. After /api/chats/delete, readback with allow_not_found must return [] (NOT fall back to active session)
+    const delRes = await gwFetch('/api/chats/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatar_url: '原著指导.png', chatfile: 'work-slot-1' }),
+    })
+    assert.equal(delRes.status, 200)
+    const readAfterDel = await (await gwFetch('/api/chats/get', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatar_url: '原著指导.png', file_name: 'work-slot-1', allow_not_found: true }),
+    })).json()
+    assert.deepEqual(readAfterDel, [])
+
+    // 4. Active session read still works when file_name matches active session or is omitted
+    const readActiveByTitle = await (await gwFetch('/api/chats/get', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatar_url: '原著指导.png', file_name: '主线存档' }),
+    })).json()
+    assert.equal(readActiveByTitle.length, 2)
+    assert.equal(readActiveByTitle[1].mes, '活跃会话正文')
+
+    const readActiveEmpty = await (await gwFetch('/api/chats/get', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatar_url: '原著指导.png' }),
+    })).json()
+    assert.equal(readActiveEmpty.length, 2)
+
+    // 5. /lib/jquery-3.5.1.min.js & /lib/jquery.min.js serve bundled jQuery
+    for (const p of ['/lib/jquery-3.5.1.min.js', '/lib/jquery.min.js']) {
+      const jq = await gwFetch(p, { method: 'GET' })
+      assert.equal(jq.status, 200)
+      assert.match(String(jq.headers['content-type'] || ''), /javascript/i)
+      assert.ok((await jq.text()).length > 1000)
+    }
+
+    // 6. /api/extensions/install returns HTTP 501 so StageDog sees !res.ok
+    const extInstall = await gwFetch('/api/extensions/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://github.com/example/MissingExt' }),
+    })
+    assert.equal(extInstall.status, 501)
+    assert.equal(extInstall.ok, false)
+    const extJson = await extInstall.json()
+    assert.equal(extJson.unsupported, true)
+  } finally {
+    await rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('回归 10：信任模式下消息 iframe 与 frame-document 放开 referrerPolicy，非信任模式保持严格沙箱', async () => {
+  // 1. frame-document referrer meta
+  const untrustedHtml = helperClient.buildTavernFrameDocument({
+    token: 'tok-untrusted',
+    content: '<div>hello</div>',
+    trustedCardMode: false,
+  })
+  assert.ok(untrustedHtml.includes('<meta name="referrer" content="no-referrer">'))
+  assert.ok(!untrustedHtml.includes('strict-origin-when-cross-origin'))
+
+  const trustedHtml = helperClient.buildTavernFrameDocument({
+    token: 'tok-trusted',
+    content: '<div>hello</div>',
+    trustedCardMode: true,
+  })
+  assert.ok(trustedHtml.includes('<meta name="referrer" content="strict-origin-when-cross-origin">'))
+  assert.ok(!trustedHtml.includes('<meta name="referrer" content="no-referrer">'))
+
+  // 2. message-frame.js sandbox & referrerPolicy props
+  const messageFrameSrc = await readFile(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
+  assert.match(messageFrameSrc, /sandbox:\s*document\.trustedCardMode\s*\?\s*undefined\s*:\s*"allow-scripts"/)
+  assert.match(messageFrameSrc, /referrerPolicy:\s*document\.trustedCardMode\s*\?\s*"strict-origin-when-cross-origin"\s*:\s*"no-referrer"/)
+})

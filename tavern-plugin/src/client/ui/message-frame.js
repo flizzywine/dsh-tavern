@@ -251,7 +251,7 @@
 					title: hidden ? (globalThis.__dshTavernT?.("common.6e23d67e") ?? "正在准备人物卡消息界面") : (globalThis.__dshTavernT?.("common.018eb9be") ?? "人物卡消息界面"),
 					"aria-hidden": hidden || undefined,
 					sandbox: document.trustedCardMode ? undefined : "allow-scripts",
-					referrerPolicy: "no-referrer",
+					referrerPolicy: document.trustedCardMode ? "strict-origin-when-cross-origin" : "no-referrer",
 					loading: "lazy",
 					srcDoc: document.html,
 					onLoad: hidden ? undefined : function () {

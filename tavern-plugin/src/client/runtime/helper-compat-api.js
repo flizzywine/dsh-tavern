@@ -529,6 +529,92 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         : (typeof ST_TAVERN_EVENTS === 'object' && ST_TAVERN_EVENTS ? ST_TAVERN_EVENTS : null);
     w.tavern_events = Object.assign({}, baseEvents || {}, w.tavern_events || {});
     constant('tavern_events', w.tavern_events);
+    constant('_th_impl', {
+        _log(name, level, ...args) {
+            const method = ['error', 'warn', 'info', 'debug', 'log'].includes(String(level || '').toLowerCase())
+                ? String(level).toLowerCase()
+                : 'log';
+            const fn = w.console && typeof w.console[method] === 'function' ? w.console[method] : w.console?.log;
+            if (typeof fn === 'function') fn.call(w.console, '[' + String(name || 'TavernHelper') + ']', ...args);
+        },
+        writeExtensionField: async (characterId, key, value) => {
+            const ctx = w.SillyTavern?.getContext?.() || w.SillyTavern;
+            if (ctx && typeof ctx.writeExtensionField === 'function') {
+                return await ctx.writeExtensionField(characterId, key, value);
+            }
+            return false;
+        },
+    });
+    const boundFrameCleanups = new WeakMap();
+    function trackBoundListener(frameWin, stop) {
+        if (!frameWin || frameWin === w || typeof stop !== 'function' || typeof frameWin.addEventListener !== 'function') return;
+        let cleanups = boundFrameCleanups.get(frameWin);
+        if (!cleanups) {
+            cleanups = new Set();
+            boundFrameCleanups.set(frameWin, cleanups);
+            const flush = () => {
+                for (const fn of Array.from(cleanups)) {
+                    try { fn(); } catch (_) {}
+                }
+                cleanups.clear();
+            };
+            frameWin.addEventListener('pagehide', flush, { once: true });
+            frameWin.addEventListener('unload', flush, { once: true });
+        }
+        cleanups.add(stop);
+    }
+    function wrapBoundEventRegister(methodName) {
+        return function (...args) {
+            const fn = w[methodName];
+            if (typeof fn !== 'function') return undefined;
+            const handle = fn.apply(w, args);
+            if (handle && typeof handle.stop === 'function') trackBoundListener(this, handle.stop);
+            else if (typeof w.eventRemoveListener === 'function' && args.length >= 2) {
+                trackBoundListener(this, () => w.eventRemoveListener(args[0], args[1]));
+            }
+            return handle;
+        };
+    }
+    const boundHelperApi = {
+        _getIframeName() {
+            const name = this && (this.name || this.__TH_IFRAME_ID);
+            if (name) return String(name);
+            return typeof w.getIframeName === 'function' ? w.getIframeName() : '';
+        },
+        _getMessageId(iframeName) {
+            const raw = iframeName !== undefined
+                ? String(iframeName || '')
+                : String((this && (this.name || this.__TH_IFRAME_ID)) || '');
+            const match = /^TH-message--(-?\d+)--/.exec(raw);
+            if (match) return Number(match[1]);
+            if (typeof w.getMessageId === 'function') return w.getMessageId(iframeName);
+            return typeof w.getCurrentMessageId === 'function' ? w.getCurrentMessageId() : 0;
+        },
+        _getCurrentMessageId() {
+            return boundHelperApi._getMessageId.call(this);
+        },
+        _getScriptId() {
+            const raw = String((this && (this.name || this.__TH_IFRAME_ID)) || '');
+            if (raw) return raw;
+            return typeof w.getScriptId === 'function' ? w.getScriptId() : '';
+        },
+        _getScriptName() {
+            return boundHelperApi._getScriptId.call(this);
+        },
+        _reloadIframe() {
+            if (this && this.location && typeof this.location.reload === 'function') this.location.reload();
+            else if (typeof w.reloadIframe === 'function') w.reloadIframe();
+        },
+        _eventOn: wrapBoundEventRegister('eventOn'),
+        _eventOnce: wrapBoundEventRegister('eventOnce'),
+        _eventMakeLast: wrapBoundEventRegister('eventMakeLast'),
+        _eventMakeFirst: wrapBoundEventRegister('eventMakeFirst'),
+        _eventRemoveListener(...args) { return typeof w.eventRemoveListener === 'function' ? w.eventRemoveListener(...args) : undefined; },
+        _eventClearEvent(...args) { return typeof w.eventClearEvent === 'function' ? w.eventClearEvent(...args) : undefined; },
+        _eventClearListener(...args) { return typeof w.eventClearListener === 'function' ? w.eventClearListener(...args) : undefined; },
+        _eventClearAll() { return typeof w.eventClearAll === 'function' ? w.eventClearAll() : undefined; },
+    };
+    constant('_bind', boundHelperApi);
     // Expose explicit status, never a catch-all Proxy claiming arbitrary APIs.
     const bookWrappers = Object.fromEntries(['getWorldbook', 'updateWorldbookWith', 'getCharWorldbookNames', 'getGlobalWorldbookNames', 'getChatWorldbookName'].map(name => [name, w[name]]));
     function refresh() {

@@ -107,6 +107,22 @@ export function createChatsHandler({
     return rel
   }
 
+  function matchesActiveSession(chat, fileName, allowNotFound = false) {
+    const target = String(fileName || '').replace(/\.jsonl$/i, '').trim()
+    if (!target) return true
+    if (!allowNotFound && target === 'current') return true
+    if (!chat || typeof chat !== 'object') return false
+    const sanitizedTarget = sanitizeFilename(target, '')
+    const candidates = [chat.sessionId, chat.id, chat.title, chat.chatId]
+      .filter(Boolean)
+      .map(v => String(v).replace(/\.jsonl$/i, '').trim())
+    for (const candidate of candidates) {
+      if (candidate === target) return true
+      if (sanitizedTarget && sanitizeFilename(candidate, '') === sanitizedTarget) return true
+    }
+    return false
+  }
+
   async function handleChats(req, res, action, { sessionId }) {
     if (req.method !== 'POST') {
       sendJson(res, 405, { ok: false, error: 'Method Not Allowed' })
@@ -118,7 +134,7 @@ export function createChatsHandler({
         const parsed = await parseRequestBody(req)
         const body = parsed.data || {}
         const charKey = body.avatar_url || body.ch_name || ''
-        const fileName = body.file_name || ''
+        const fileName = String(body.file_name || '').trim()
 
         // 1. Check compat storage first
         if (charKey && fileName) {
@@ -129,10 +145,10 @@ export function createChatsHandler({
           }
         }
 
-        // 2. Fall back to current DSH session
+        // 2. Fall back to current DSH session only when file_name is omitted or matches the active session
         if (sessionId && typeof chatForSession === 'function') {
           const chat = await chatForSession(sessionId).catch(() => null)
-          if (chat) {
+          if (chat && matchesActiveSession(chat, fileName, Boolean(body.allow_not_found))) {
             sendJson(res, 200, dshChatToStJsonl(chat, userName))
             return true
           }
@@ -229,7 +245,8 @@ export function createChatsHandler({
           else if (typeof body.data === 'string') rows = parseJsonl(body.data)
         }
         await writeCompatChat(charKey, fileName, rows)
-        sendJson(res, 200, { ok: true, result: `${sanitizeFilename(fileName)}.jsonl` })
+        const savedFileName = `${sanitizeFilename(fileName)}.jsonl`
+        sendJson(res, 200, { ok: true, result: savedFileName, fileNames: [savedFileName] })
         return true
       }
 

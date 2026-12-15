@@ -132,7 +132,7 @@ function installStSlashCommands(options) {
 	const LOCAL_COMMANDS = new Set([
 		"echo", "setvar", "getvar", "addvar", "flushvar", "setglobalvar", "getglobalvar",
 		"genraw", "newchat", "reload-page", "pass", "return", "let", "var",
-		"send", "sendas", "sys", "hide", "unhide", "inject", "flushinject", "abort", "stop"
+		"send", "sendas", "sys", "hide", "unhide", "cut", "inject", "flushinject", "abort", "stop"
 	]);
 
 	function getCustomCommand(name) {
@@ -153,7 +153,7 @@ function installStSlashCommands(options) {
 		}
 		if (stages.some(function (s) {
 			const p = parseStage(s);
-			return p && ["findentry", "findlore", "findwi", "ejs", "ejs-refresh", "setinput", "cut"].includes(p.name) && !getCustomCommand(p.name);
+			return p && ["findentry", "findlore", "findwi", "ejs", "ejs-refresh", "setinput"].includes(p.name) && !getCustomCommand(p.name);
 		})) {
 			return true;
 		}
@@ -383,6 +383,69 @@ function installStSlashCommands(options) {
 						}
 						if (patches.length) await win.setChatMessages(patches);
 					}
+				}
+				return { pipe: "" };
+			}
+
+			case "cut": {
+				const rawTarget = parsed.unnamed !== "" ? parsed.unnamed.trim() : String(pipe ?? "").trim();
+				if (!rawTarget) return { pipe: "" };
+				if (typeof win.deleteChatMessages !== "function") {
+					throw new Error("deleteChatMessages 尚未就绪");
+				}
+				const MAX_CUT_EXPANSION = 10000;
+				let total = null;
+				if (typeof win.getLastMessageId === "function") {
+					const lastId = Number(win.getLastMessageId());
+					if (Number.isInteger(lastId) && lastId >= -1) total = lastId + 1;
+				}
+				if (total === null) {
+					const ctx = win.SillyTavern && typeof win.SillyTavern.getContext === "function" ? win.SillyTavern.getContext() : null;
+					if (ctx && Array.isArray(ctx.chat)) total = ctx.chat.length;
+				}
+				const idSet = new Set();
+				const tokens = rawTarget.split(/\s+/).filter(Boolean);
+				for (let tIdx = 0; tIdx < tokens.length; tIdx++) {
+					const token = unquote(tokens[tIdx]);
+					if (!token) continue;
+					const singleMatch = /^(-?\d+)$/.exec(token);
+					if (singleMatch) {
+						let idx = Number(singleMatch[1]);
+						if (total !== null) {
+							if (idx < 0) idx = total + idx;
+							if (idx >= 0 && idx < total) idSet.add(idx);
+						} else {
+							idSet.add(idx);
+						}
+						continue;
+					}
+					const rangeMatch = /^(\d+)-(\d+)$/.exec(token);
+					if (rangeMatch) {
+						const start = Number(rangeMatch[1]);
+						let end = Number(rangeMatch[2]);
+						if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) {
+							throw new Error("无效的 /cut 楼层范围: " + token);
+						}
+						if (total !== null) {
+							if (total <= 0 || start >= total) continue;
+							end = Math.min(end, total - 1);
+						}
+						if ((end - start + 1) > MAX_CUT_EXPANSION) {
+							throw new Error("/cut 删除范围过大（最多 " + MAX_CUT_EXPANSION + " 条）: " + token);
+						}
+						for (let id = start; id <= end; id++) {
+							idSet.add(id);
+							if (idSet.size > MAX_CUT_EXPANSION) {
+								throw new Error("/cut 删除总数超过上限（" + MAX_CUT_EXPANSION + "）");
+							}
+						}
+						continue;
+					}
+					throw new Error("无效的 /cut 参数: " + token);
+				}
+				const ids = Array.from(idSet).sort(function (a, b) { return a - b; });
+				if (ids.length) {
+					await win.deleteChatMessages(ids);
 				}
 				return { pipe: "" };
 			}

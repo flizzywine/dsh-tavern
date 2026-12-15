@@ -444,7 +444,7 @@
                 + '<script data-dsh-tavern-form-guard>(' + sources.frameFormGuard + ')(window);<\/script>'
                 + (/<audio\b/i.test(html) && /<video\b/i.test(html) ? '<script data-dsh-tavern-soundtrack>(' + sources.frameSoundtrack + ')(window);<\/script>' : '')
 				+ '<meta name="viewport" content="width=device-width,initial-scale=1">'
-				+ '<meta name="referrer" content="no-referrer">'
+				+ '<meta name="referrer" content="' + (input?.trustedCardMode === true ? 'strict-origin-when-cross-origin' : 'no-referrer') + '">'
 				// No base-uri: srcdoc frames a card builds inherit this policy, and a page it
 				// embeds (e.g. a map with <base href> to its CDN) must resolve its own files.
 				+ '<meta http-equiv="Content-Security-Policy" content="default-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; img-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; media-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; font-src dsh-app://app/api/dsh-tavern/ https: http: data:; style-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' https: http:; script-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' \'unsafe-eval\' https: http: data: blob:; connect-src dsh-app://app/api/dsh-tavern/ https: http: wss: data: blob:; frame-src https: http: data: blob:; object-src \'none\'; form-action \'none\'">'

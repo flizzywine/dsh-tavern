@@ -148,6 +148,8 @@ export const ST_COMPAT_MOUNT_EXACT = Object.freeze([
   '/api/settings/make-snapshot',
   '/api/settings/load-snapshot',
   '/api/settings/restore-snapshot',
+  '/lib/jquery-3.5.1.min.js',
+  '/lib/jquery.min.js',
 ])
 
 export function resolveDeprecatedAlias(pathname) {
@@ -346,6 +348,10 @@ export function registerStCompatGatewayRoutes(webServer, gateway, { auth = 'requ
     '/thumbnail',
     '/csrf-token',
   ])
+  const staticReadExact = new Set([
+    '/lib/jquery-3.5.1.min.js',
+    '/lib/jquery.min.js',
+  ])
   const disposers = []
   const makeHandler = () => async (req, res) => {
     const handled = await gateway.handleRequest(req, res)
@@ -357,7 +363,7 @@ export function registerStCompatGatewayRoutes(webServer, gateway, { auth = 'requ
     const dispose = webServer.register({
       kind: 'exact',
       path: exactPath,
-      auth,
+      auth: staticReadExact.has(exactPath) ? 'anonymous' : auth,
       handler: makeHandler(),
     })
     if (typeof dispose === 'function') disposers.push(dispose)

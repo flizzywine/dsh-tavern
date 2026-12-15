@@ -688,8 +688,15 @@ test('proxy, chat-completions (custom + SSE + DSH fallback), tokenizers, users, 
     assert.equal(extDiscover.status, 200)
     assert.ok(extDiscover.res.getJson().some(e => e.name.includes('JS-Slash-Runner')))
     const extInstall = await dispatchHttp(gateway, { url: '/api/extensions/install', body: { url: 'https://github.com/test/ext' } })
-    assert.equal(extInstall.status, 200)
+    assert.equal(extInstall.status, 501)
+    assert.equal(extInstall.res.getJson().ok, false)
     assert.equal(extInstall.res.getJson().unsupported, true)
+
+    // Bundled jQuery compatibility route
+    const jqRes = await dispatchHttp(gateway, { method: 'GET', url: '/lib/jquery-3.5.1.min.js' })
+    assert.equal(jqRes.status, 200)
+    assert.match(String(jqRes.headers['content-type'] || ''), /javascript/i)
+    assert.ok(jqRes.res.getText().length > 1000)
 
     assert.equal((await dispatchHttp(gateway, { url: '/api/ping', body: {} })).status, 204)
     assert.equal((await dispatchHttp(gateway, { method: 'GET', url: '/csrf-token' })).res.getJson().token, 'dsh-tavern')

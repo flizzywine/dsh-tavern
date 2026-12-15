@@ -907,7 +907,7 @@ export function createProxyCompletionsHandler({
       }
       if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }); return true }
       if (action === 'install') {
-        sendJson(res, 200, { ok: false, unsupported: true, message: 'Extension installation is managed by DSH Tavern host' })
+        sendJson(res, 501, { ok: false, unsupported: true, message: 'Extension installation is managed by DSH Tavern host' })
         return true
       }
       if (action === 'update') {
