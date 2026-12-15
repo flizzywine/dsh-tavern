@@ -133,6 +133,8 @@ function collectLocationPresenceTokens(node, parentKey = '', depth = 0, out = []
       } else if (hasExplicitPresenceFlag(value)) {
         out.push(key)
         collectLocationStrings(value, out)
+      } else if (scope === 'global' && depth === 0 && key === '剧情' && Object.hasOwn(value, '当前地点') && isShortToken(value.当前地点)) {
+        out.push(value.当前地点.trim())
       }
     }
   }

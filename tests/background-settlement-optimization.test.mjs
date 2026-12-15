@@ -278,3 +278,40 @@ test('Item 4 narrowed scope: inactive NPC locations do not trigger location rule
   assert.ok(!matched.includes('工坊规则'), 'NPC without present=true must not trigger location rule')
   assert.ok(!matched.includes('市集规则'), 'NPC with 在场=false must not trigger location rule')
 })
+
+test('Item 4 issue #1978: conditional [mvu_update] rules match stat_data.剧情.当前地点 without scanning other 剧情 location fields', async () => {
+  const entries = [
+    { ref: 'dyn-teahouse', title: '[mvu_update]茶楼', constant: false, primaryKeys: ['茶楼'], rawEntry: { constant: false, key: ['茶楼'] }, content: '茶楼规则' },
+    { ref: 'dyn-workshop', title: '[mvu_update]工坊', constant: false, primaryKeys: ['工坊'], rawEntry: { constant: false, key: ['工坊'] }, content: '工坊规则' },
+    { ref: 'dyn-valley', title: '[mvu_update]山谷', constant: false, primaryKeys: ['山谷'], rawEntry: { constant: false, key: ['山谷'] }, content: '山谷规则' },
+  ]
+  const chat = {
+    cardPath: 'test.json',
+    messages: [
+      { role: 'user', text: '看看菜单。' },
+      { role: 'assistant', text: '买了点心。', mvu: {} }
+    ]
+  }
+  const play = createPlayWorldBook({
+    worldBooks: { bound: async () => ({ view: { entries, raw: {} } }) },
+    readOnlyTemplateRuntime: async () => { throw new Error('unused') }
+  })
+
+  const runCase = async (statData) => play.mvuUpdateRules(chat, { name: '测试卡' }, {
+    messageId: 1,
+    message: chat.messages[1],
+    variables: { stat_data: statData }
+  })
+
+  assert.deepEqual(await runCase({ 当前地点: '茶楼' }), ['茶楼规则'])
+  assert.deepEqual(await runCase({ 世界: { 当前地点: '茶楼' } }), ['茶楼规则'])
+  assert.deepEqual(await runCase({ 剧情: { 当前地点: '茶楼', 目标地点: '工坊', 昨日地点: '山谷' } }), ['茶楼规则'])
+  assert.deepEqual(await runCase({ 剧情: { 目标地点: '工坊', 昨日地点: '山谷' } }), [])
+  assert.deepEqual(await runCase({ 角色: { 甲: { 当前地点: '茶楼', 在场: false } } }), [])
+
+  // Trimming, 120-char limit, and blank/non-string guards
+  assert.deepEqual(await runCase({ 剧情: { 当前地点: '  茶楼  ' } }), ['茶楼规则'])
+  assert.deepEqual(await runCase({ 剧情: { 当前地点: '   ' } }), [])
+  assert.deepEqual(await runCase({ 剧情: { 当前地点: '茶楼' + 'x'.repeat(120) } }), [])
+  assert.deepEqual(await runCase({ 当前地点: '茶楼', 剧情: { 当前地点: '茶楼' } }), ['茶楼规则'])
+})
