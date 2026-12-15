@@ -19,7 +19,7 @@ for(const count of [20,400,10000]) test(`wire merge and parent refresh avoid unc
  let reads=0,frame
  const sent=[],listeners={}
  const hostWindow={crypto:{randomUUID:()=> 'view-test'},setTimeout,clearTimeout,addEventListener(n,fn){listeners[n]=fn},removeEventListener(){}}
- const document={body:{appendChild(){}},createElement(tag){if(tag==='div')return {isConnected:true,appendChild(){},remove(){}};return frame={contentWindow:{postMessage(m){sent.push(m)}},listeners:{},addEventListener(n,fn){this.listeners[n]=fn},remove(){}}}}
+ const document={body:{appendChild(){}},createElement(tag){if(tag==='div')return {isConnected:true,appendChild(){},remove(){}};if(tag!=='iframe')return {appendChild(){},remove(){}};return frame={contentWindow:{postMessage(m){sent.push(m)}},listeners:{},addEventListener(n,fn){this.listeners[n]=fn},remove(){}}}}
  const runtime=helperClient.createTavernHelperScriptRuntime({window:hostWindow,document,reportError(){},resolveError(){}})
  t.after(()=>runtime.dispose())
  const messages=Array.from({length:count},(_,i)=>({message_id:i,role:'assistant',message:'body',variables:{hp:10}}))

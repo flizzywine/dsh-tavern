@@ -386,7 +386,8 @@
 			// Opening previews and preparation runtimes keep the full dependency set.
 			const messageRuntime = !input || !input.helperContext || input.openingPreview || tavernFrameUsesHelperRuntime(html);
 			const frameHasScript = !input || !input.helperContext || Boolean(input.openingPreview) || /<script\b|\son[a-z]+\s*=/i.test(html);
-			const characterShim = input?.trustedCardMode && input.helperContext?.characterResourceAccess && /\b(?:getCharData|SillyTavern)\b/.test(html)
+			const trustedCardMode = input?.trustedCardMode !== false;
+			const characterShim = trustedCardMode && input?.helperContext?.characterResourceAccess && /\b(?:getCharData|SillyTavern)\b/.test(html)
 				? '<script data-dsh-tavern-frame-card>(' + sources.frameCardData + ')(' + sources.resourceReader + ',' + sources.trustedHostFacade + ');<\/script>' : '';
 			// A frame its host sizes (a stage card page fills its sheet) keeps the page's own root height and needs no height:
 			// no content-height reset of the roots and no reporter walking the whole document after every layout-changing
@@ -439,12 +440,12 @@
 			const cleanRuntimeReporter = runtimeReporter.replace('addEventListener("load",schedule);schedule();', 'addEventListener("load",schedule);addEventListener("resize",schedule);schedule();').replace("capturedAt:Date.now(),", "capturedAt:Date.now(),layout:window.__dshTavernFrameLayout?window.__dshTavernFrameLayout():null,").replace('dom=copy.innerHTML;', 'Array.from(copy.querySelectorAll("script[data-dsh-tavern-text-colors],script[data-dsh-tavern-touch]")).forEach(function(node){node.remove();});dom=copy.innerHTML;');
 			return '<!doctype html><html><head><meta charset="utf-8">'
                 + '<script data-dsh-tavern-crypto>(' + sources.cryptoSubtlePolyfill + ')(window);<\/script>'
-                + (input?.trustedCardMode === true ? '' : '<script data-dsh-tavern-embedded-images>(' + sources.embeddedImages + ')(' + token + ',' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');<\/script>')
+                + (trustedCardMode ? '' : '<script data-dsh-tavern-embedded-images>(' + sources.embeddedImages + ')(' + token + ',' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');<\/script>')
                 + '<script data-dsh-tavern-tilt-guard>(' + sources.pointerTiltGuard + ')(window);<\/script>'
                 + '<script data-dsh-tavern-form-guard>(' + sources.frameFormGuard + ')(window);<\/script>'
                 + (/<audio\b/i.test(html) && /<video\b/i.test(html) ? '<script data-dsh-tavern-soundtrack>(' + sources.frameSoundtrack + ')(window);<\/script>' : '')
 				+ '<meta name="viewport" content="width=device-width,initial-scale=1">'
-				+ '<meta name="referrer" content="' + (input?.trustedCardMode === true ? 'strict-origin-when-cross-origin' : 'no-referrer') + '">'
+				+ '<meta name="referrer" content="' + (trustedCardMode ? 'strict-origin-when-cross-origin' : 'no-referrer') + '">'
 				// No base-uri: srcdoc frames a card builds inherit this policy, and a page it
 				// embeds (e.g. a map with <base href> to its CDN) must resolve its own files.
 				+ '<meta http-equiv="Content-Security-Policy" content="default-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; img-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; media-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; font-src dsh-app://app/api/dsh-tavern/ https: http: data:; style-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' https: http:; script-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' \'unsafe-eval\' https: http: data: blob:; connect-src dsh-app://app/api/dsh-tavern/ https: http: wss: data: blob:; frame-src https: http: data: blob:; object-src \'none\'; form-action \'none\'">'
@@ -458,11 +459,11 @@
 				+ (input && input.helperContext ? '<script data-dsh-tavern-frame-variable-aliases>(' + installTavernFrameVariableAliases.toString() + ')();<\/script>' : '')
 				+ (input && input.helperContext && input.persistent === true && input.preserveInstance !== true ? '<script data-dsh-tavern-status-refresh>(' + installTavernStatusRefresh.toString() + ')(' + token + ');<\/script>' : '')
 				+ (input && input.openingPreview ? '<script data-dsh-tavern-opening-preview>(function(){const install=()=>(' + installOpeningPreviewBridge.toString() + ')(' + token + ',' + JSON.stringify(input.openingPreview).replace(/</g, '\\u003c') + ');if(window.__dshTavernHelperReady)window.__dshTavernHelperReady.then(install);else install();})();<\/script>' : '')
-				+ (preparationRuntime && input.trustedCardMode === true ? '<script data-dsh-tavern-opening-host>(function(){const release=(' + installTavernTrustedHostFacade.toString() + ')(window.parent,window,10);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
+				+ (preparationRuntime && trustedCardMode ? '<script data-dsh-tavern-opening-host>(function(){const release=(' + installTavernTrustedHostFacade.toString() + ')(window.parent,window,10);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
 				// Viewers without the execution lease still receive live variables. Legacy
 				// message/status frames read parent.TavernHelper / parent.Mvu / parent.SillyTavern;
 				// expose their Helper API below the shared script executor (-0.5 < 0).
-				+ (!preparationRuntime && input && input.helperContext && (messageRuntime || input.persistent === true) && input.trustedCardMode === true ? '<script data-dsh-tavern-status-host>(function(){const release=(' + installTavernTrustedHostFacade.toString() + ')(window.parent,window,-0.5,["SillyTavern","TavernHelper","Mvu"]);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
+				+ (!preparationRuntime && input && input.helperContext && (messageRuntime || input.persistent === true) && trustedCardMode ? '<script data-dsh-tavern-status-host>(function(){const release=(' + installTavernTrustedHostFacade.toString() + ')(window.parent,window,-0.5,["SillyTavern","TavernHelper","Mvu"]);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
 				+ fontRuntime + '<script data-dsh-fork-hscroll>(' + installHScroll.toString() + ')(window,"bubble");<\/script>' + '</head><body class="no-blur">' + (input && input.helperContext && frameHasScript ? '<script data-dsh-tavern-legacy-composer>const createTavernFrameLifecycle=' + createTavernFrameLifecycle.toString() + ';(' + installLegacyTavernComposer.toString() + ')();<\/script>' : '') + (preparationRuntime ? preparationRuntime.body : '') + frameHtml + sizingRuntime + layoutNormalizer + (input && input.persistent ? "" : textColorRuntime) + zoomFrameReporter(reporter) + '<script data-dsh-tavern-touch>(' + installTavernFrameTouch.toString() + ')(' + token + ',' + scrollTavernTouchChain.toString() + ');<\/script>' + readyReporter + '</body></html>';
 		}
 

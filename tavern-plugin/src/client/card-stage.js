@@ -157,8 +157,9 @@ function mountCardStageRegion(container, initialProps) {
                 const node = container.ownerDocument.createElement("iframe");
                 node.className = "dsh-card-stage-frame";
                 node.title = (globalThis.__dshTavernT?.("cardStage.399d2182") ?? "人物卡舞台");
-                if (!doc.trustedCardMode) node.setAttribute("sandbox", "allow-scripts");
-                node.setAttribute("referrerpolicy", "no-referrer");
+                const trusted = doc.trustedCardMode !== false;
+                if (!trusted) node.setAttribute("sandbox", "allow-scripts");
+                node.setAttribute("referrerpolicy", trusted ? "strict-origin-when-cross-origin" : "no-referrer");
                 node.setAttribute("allow", "autoplay");
                 node.srcdoc = doc.html;
                 container.appendChild(node);

@@ -52,7 +52,7 @@ function storyRowAsyncHtmlFrameKeys(projection, options) {
 		if (!part || part.kind !== 'html') continue
 		const htmlKey = 'html:' + String(htmlOrdinal++)
 		const content = String(part.content !== undefined ? part.content : part.html || '')
-		const inline = options.trustedCardMode === true && typeof parseTavernInlineFragment === 'function'
+		const inline = options.trustedCardMode !== false && typeof parseTavernInlineFragment === 'function'
 			&& typeof window !== 'undefined' && window.document
 			&& Boolean(parseTavernInlineFragment(content, window.document))
 		if (!inline) keys.push(htmlKey)
@@ -610,7 +610,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId: mediaSessionId, turn: projectionTurn, streaming: row.streaming === true })
 			: null
 		const projection = row.role === 'assistant' ? storyRowProjection(row, projectionTurn, props.view, props.storyView) : null
-		const trustedCardMode = Boolean(props.helperView && props.helperView.tavernRuntimePolicy && props.helperView.tavernRuntimePolicy.trustedCardMode)
+		const trustedCardMode = props.helperView?.tavernRuntimePolicy?.trustedCardMode !== false
 		const handoff = handoffRef.current
 		if (row.role === 'assistant') {
 			if (row.streaming === true) {
@@ -678,7 +678,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			}),
 				h('div', { className: 'dsh-tavern-user-bubble' },
 					templateDisplay && typeof TavernMessageFrame === 'function'
-						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, eager: true })
+						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, trustedCardMode: trustedCardMode, eager: true })
 						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)),
 				h(StoryTranscriptActions, { row: row, transcript: props.transcript, sessionId: props.sessionId, running: props.running }))
 		}

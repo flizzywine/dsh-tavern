@@ -1202,8 +1202,15 @@ test('回归 9：/api/chats/import 返回 fileNames、/api/chats/get 删后回�
   }
 })
 
-test('回归 10：信任模式下消息 iframe 与 frame-document 放开 referrerPolicy，非信任模式保持严格沙箱', async () => {
-  // 1. frame-document referrer meta
+test('回归 10：信任模式默认开启并放开 referrerPolicy，显式关闭时保持严格沙箱', async () => {
+  // 1. frame-document referrer meta: default is trusted (strict-origin-when-cross-origin)
+  const defaultHtml = helperClient.buildTavernFrameDocument({
+    token: 'tok-default',
+    content: '<div>hello</div>',
+  })
+  assert.ok(defaultHtml.includes('<meta name="referrer" content="strict-origin-when-cross-origin">'))
+  assert.ok(!defaultHtml.includes('<meta name="referrer" content="no-referrer">'))
+
   const untrustedHtml = helperClient.buildTavernFrameDocument({
     token: 'tok-untrusted',
     content: '<div>hello</div>',
@@ -1220,8 +1227,63 @@ test('回归 10：信任模式下消息 iframe 与 frame-document 放开 referre
   assert.ok(trustedHtml.includes('<meta name="referrer" content="strict-origin-when-cross-origin">'))
   assert.ok(!trustedHtml.includes('<meta name="referrer" content="no-referrer">'))
 
-  // 2. message-frame.js sandbox & referrerPolicy props
+  // 2. message-frame.js sandbox & referrerPolicy props default to trusted (trustedCardMode !== false)
   const messageFrameSrc = await readFile(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
-  assert.match(messageFrameSrc, /sandbox:\s*document\.trustedCardMode\s*\?\s*undefined\s*:\s*"allow-scripts"/)
-  assert.match(messageFrameSrc, /referrerPolicy:\s*document\.trustedCardMode\s*\?\s*"strict-origin-when-cross-origin"\s*:\s*"no-referrer"/)
+  assert.match(messageFrameSrc, /sandbox:\s*document\.trustedCardMode\s*!==\s*false\s*\?\s*undefined\s*:\s*"allow-scripts"/)
+  assert.match(messageFrameSrc, /referrerPolicy:\s*document\.trustedCardMode\s*!==\s*false\s*\?\s*"strict-origin-when-cross-origin"\s*:\s*"no-referrer"/)
+
+  // 3. helper-host.js buildTavernHelperScriptDocument default is trusted; explicit false is sandboxed
+  const defaultHelperDoc = helperClient.buildTavernHelperScriptDocument({
+    token: 'tok-helper-default',
+    scripts: [{ id: 's1', content: 'void 0' }],
+    context: {},
+  })
+  assert.ok(defaultHelperDoc.includes('<meta name="referrer" content="strict-origin-when-cross-origin">'))
+  assert.ok(defaultHelperDoc.includes('__dshTavernPrepareTrustedHost'))
+
+  const untrustedHelperDoc = helperClient.buildTavernHelperScriptDocument({
+    token: 'tok-helper-untrusted',
+    scripts: [{ id: 's1', content: 'void 0' }],
+    context: {},
+    trustedCardMode: false,
+  })
+  assert.ok(untrustedHelperDoc.includes('<meta name="referrer" content="no-referrer">'))
+  assert.ok(!untrustedHelperDoc.includes('__dshTavernPrepareTrustedHost'))
+
+  // 4. message-frame-lifecycle defaults trustedCardMode to true, preserves explicit false
+  const defaultLifecycle = helperClient.createTavernMessageFrameLifecycle({ content: '<div>hi</div>', sessionId: 's1', turn: 1 })
+  assert.equal(defaultLifecycle.snapshot().visibleDocument.trustedCardMode, true)
+  const untrustedLifecycle = helperClient.createTavernMessageFrameLifecycle({ content: '<div>hi</div>', sessionId: 's1', turn: 1, trustedCardMode: false })
+  assert.equal(untrustedLifecycle.snapshot().visibleDocument.trustedCardMode, false)
+
+  // 5. helper-script-runtime defaults to trusted when tavernRuntimePolicy is omitted, falls back when false
+  const createdFrames = []
+  const fakeWindow = {
+    crypto: { randomUUID: () => 'rt-tok' },
+    setTimeout,
+    clearTimeout,
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  const fakeDoc = {
+    body: { childNodes: [], appendChild() {} },
+    createElement(tag) {
+      if (tag === 'div') return { isConnected: true, appendChild() {}, remove() {}, style: {} }
+      if (tag !== 'iframe') return { appendChild() {}, remove() {} }
+      const frame = { contentWindow: { postMessage() {} }, addEventListener() {}, remove() {} }
+      createdFrames.push(frame)
+      return frame
+    },
+  }
+  const runtime = helperClient.createTavernHelperScriptRuntime({ window: fakeWindow, document: fakeDoc, reportError() {}, resolveError() {} })
+  runtime.sync('s1', { chatId: 'c1', tavernHelper: { messages: [] }, tavernHelperScripts: [{ id: 'a', content: 'void 0' }] })
+  assert.equal(createdFrames.length, 1)
+  assert.equal(createdFrames[0].sandbox, undefined)
+  assert.equal(createdFrames[0].referrerPolicy, 'strict-origin-when-cross-origin')
+
+  runtime.sync('s1', { chatId: 'c1', tavernRuntimePolicy: { trustedCardMode: false }, tavernHelper: { messages: [] }, tavernHelperScripts: [{ id: 'a', content: 'void 0' }] })
+  assert.equal(createdFrames.length, 2)
+  assert.equal(createdFrames[1].sandbox, 'allow-scripts')
+  assert.equal(createdFrames[1].referrerPolicy, 'no-referrer')
+  runtime.dispose()
 })

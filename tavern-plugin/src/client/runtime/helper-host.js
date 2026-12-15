@@ -338,11 +338,11 @@
             }
 		}
 
-        function createTavernCardFrameResources({ hostWindow, hostDocument, frame, sessionId, trustedCardMode, legacyPhoneScriptIds, storage, visible }) {
+        function createTavernCardFrameResources({ hostWindow, hostDocument, frame, sessionId, trustedCardMode = true, legacyPhoneScriptIds, storage, visible }) {
             let artifacts, releaseStorage, releaseHostFacade, jqueryScope = null;
             let disposed = false;
             function openDocument() {
-                artifacts = trustedCardMode ? createTavernHostArtifactScope({
+                artifacts = trustedCardMode !== false ? createTavernHostArtifactScope({
                     document: hostDocument, sessionId, legacyPhoneScriptIds, visible
                 }) : null;
                 frame.__dshTavernHostArtifacts = artifacts;
@@ -416,6 +416,7 @@
         }
 
 		function buildTavernHelperScriptParts(input) {
+			const trustedCardMode = input?.previewScope === true ? false : input?.trustedCardMode !== false;
 			const scripts = Array.isArray(input && input.scripts)
 				? input.scripts
 				: (input && input.script ? [input.script] : []);
@@ -487,11 +488,11 @@
 				+ 'const createMvuLoader=' + createMvuBundleLoader.toString() + ';\n'
 				+ 'const scripts=' + JSON.stringify(modules).replace(/</g, "\\u003c") + ';\n'
 				+ 'const token=' + (deferred ? 'window.__dshTavernHelperDocumentToken' : JSON.stringify(metadata.token)) + ';\n'
-                + (input?.trustedCardMode === true || input?.previewScope === true ? '' : '(' + installTavernEmbeddedImages.toString() + ')(token,' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');\n')
+                + (trustedCardMode || input?.previewScope === true ? '' : '(' + installTavernEmbeddedImages.toString() + ')(token,' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');\n')
 				+ 'try{'
-				+ (input && input.trustedCardMode ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("helperHost.4c1e0a74", { p0: installTavernTrustedHostFacade.toString() }) : ('const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error("人物卡脚本已关闭");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade=' + installTavernTrustedHostFacade.toString() + ';const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);const deferReleaseHostFacade=()=>{Promise.resolve().then(releaseHostFacade);};window.addEventListener("pagehide",deferReleaseHostFacade,{once:true});window.addEventListener("unload",deferReleaseHostFacade,{once:true});\n')) : '')
+				+ (trustedCardMode ? 'if(window.frameElement&&typeof window.frameElement.__dshTavernPrepareTrustedHost==="function"){' + (globalThis.__dshTavernT ? globalThis.__dshTavernT("helperHost.4c1e0a74", { p0: installTavernTrustedHostFacade.toString() }) : ('const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error("人物卡脚本已关闭");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade=' + installTavernTrustedHostFacade.toString() + ';const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);const deferReleaseHostFacade=()=>{Promise.resolve().then(releaseHostFacade);};window.addEventListener("pagehide",deferReleaseHostFacade,{once:true});window.addEventListener("unload",deferReleaseHostFacade,{once:true});')) + '}\n' : '')
 				+ 'const installComposer=' + installLegacyTavernComposer.toString() + ';await installComposer();\n'
-                + (input && input.trustedCardMode ? 'window.__dshTavernComposerWindow=(' + createTavernComposerWindow.toString() + ')(window);(' + installTavernModuleBlobScope.toString() + ')(window);if(window.jQuery){window.$=window.jQuery=window.__dshTavernComposerWindow.jQuery;}\n' : '')
+                + (trustedCardMode ? 'window.__dshTavernComposerWindow=(' + createTavernComposerWindow.toString() + ')(window);(' + installTavernModuleBlobScope.toString() + ')(window);if(window.jQuery){window.$=window.jQuery=window.__dshTavernComposerWindow.jQuery;}\n' : '')
                 + 'const installNodeCompatibility=' + installTavernNodeCompatibility.toString() + ';installNodeCompatibility(window);\n'
 				+ 'for(const script of scripts){window.__dshTavernHelperSetCurrentScript(script.id);try{'
 				+ 'if(script.system==="official-mvu"&&script.assetUrl){const loader=createMvuLoader({fetch:window.fetch.bind(window),evaluate:source=>loadModule(source,script.id,false,installComposer),onDiagnostic(diagnostic){parent.postMessage({type:"dsh-tavern-mvu-load-diagnostic",token,diagnostic},"*");},onState(state){parent.postMessage({type:"dsh-tavern-mvu-load-state",token,state},"*");}});'
@@ -513,8 +514,9 @@
         }
 
         function buildTavernHelperScriptDocument(input) {
+			const trustedCardMode = input?.trustedCardMode !== false;
 			const parts = buildTavernHelperScriptParts(input);
-			return '<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+			return '<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="' + (trustedCardMode ? 'strict-origin-when-cross-origin' : 'no-referrer') + '">'
 				+ '<meta http-equiv="Content-Security-Policy" content="default-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; script-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' \'unsafe-eval\' https: http: data: blob:; connect-src dsh-app://app/api/dsh-tavern/ https: http: wss: data: blob:; img-src dsh-app://app/api/dsh-tavern/ https: http: data: blob:; style-src dsh-app://app/api/dsh-tavern/ \'unsafe-inline\' https: http:; object-src \'none\'; base-uri \'none\'; form-action \'none\'">'
 				+ parts.head + '</head><body>' + parts.body + '</body></html>';
         }

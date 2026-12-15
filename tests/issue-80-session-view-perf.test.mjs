@@ -47,6 +47,7 @@ function helperRuntime(options = {}) {
     body: { appendChild() {} },
     createElement(tag) {
       if (tag === 'div') return { isConnected: true, appendChild() {}, remove() {}, style: {} }
+      if (tag !== 'iframe') return { appendChild() {}, remove() {} }
       const frame = {
         contentWindow: { messages: [], postMessage(data) { this.messages.push(copy(data)) } },
         style: {},

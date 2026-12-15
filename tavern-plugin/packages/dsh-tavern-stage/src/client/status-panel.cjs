@@ -385,8 +385,9 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 // the element's scheme is the document's (the host's light or dark), so a transparent page shows what is under it
                 const scheme = colorScheme?.();
                 if (scheme === 'light' || scheme === 'dark') node.style.colorScheme = scheme;
-                node.referrerPolicy = 'no-referrer';
-                if (!descriptor.trustedCardMode) node.setAttribute('sandbox', 'allow-scripts');
+                const trusted = descriptor.trustedCardMode !== false;
+                node.referrerPolicy = trusted ? 'strict-origin-when-cross-origin' : 'no-referrer';
+                if (!trusted) node.setAttribute('sandbox', 'allow-scripts');
                 node.srcdoc = descriptor.html;
                 // A message posted while the document still loads is lost, and the html carries the data of its mount:
                 // the loaded page gets the data as it is now (faces prepared meanwhile, a later read).
@@ -411,7 +412,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         }
     }
     const frameProps = () => ({content, sessionId, turn: latestTurn(helper), partIndex: 0, panelId: (perform !== undefined ? 'stage-perform-' : 'stage-page-') + page,
-        helperContext: helper || undefined, trustedCardMode: trustedCardMode === true && !skinPage, eager: true, persistent: true,
+        helperContext: helper || undefined, trustedCardMode: trustedCardMode !== false && !skinPage, eager: true, persistent: true,
         // the sheet sizes the frame (flex), so the page reports no height (frame-document hostSized)
         observeMvuView: false, runtimeReporting: true, hostSized: true});
     function mount(html) {
@@ -608,7 +609,7 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
     };
     const live = useLiveView ? useLiveView(sessionId, 'card-page', [['tavernRuntimePolicy'], ['tavernHelper']]) : null;
     const ready = !useLiveView || Boolean(live?.view);
-    const trusted = useLiveView ? Boolean(live?.view?.tavernRuntimePolicy?.trustedCardMode) : true;
+    const trusted = useLiveView ? live?.view?.tavernRuntimePolicy?.trustedCardMode !== false : true;
     const helper = live?.view?.tavernHelper || null, helperNow = React.useRef(helper);
     helperNow.current = helper;
     const [state, setState] = React.useState({phase: 'loading', label: declaredLabel || '', size: size || 'window', figures: [], shown: false});
@@ -697,7 +698,7 @@ function Performance({sessionId, pageId, skinPage, cue, calm, region, onEnd}) {
     end.current = onEnd;
     const live = useLiveView ? useLiveView(sessionId, 'card-page', [['tavernRuntimePolicy'], ['tavernHelper']]) : null;
     const ready = !!skinPage || !useLiveView || Boolean(live?.view);
-    const trusted = !skinPage && (!useLiveView || Boolean(live?.view?.tavernRuntimePolicy?.trustedCardMode));
+    const trusted = !skinPage && (!useLiveView || live?.view?.tavernRuntimePolicy?.trustedCardMode !== false);
     const helper = live?.view?.tavernHelper || null, helperNow = React.useRef(helper), panel = React.useRef(null);
     helperNow.current = helper;
     const [shown, setShown] = React.useState(false);

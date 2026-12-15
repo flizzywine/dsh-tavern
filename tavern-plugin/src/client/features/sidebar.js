@@ -1242,7 +1242,7 @@
 				const previousOpeningPicker = from || openingPicker;
                 let created = null;
 				const transitionOpening = previousOpeningPicker && previousOpeningPicker.openings ? previousOpeningPicker.openings.filter(function (item) { return item.id === openingId; })[0] : null;
-				tavernSessionTransition.begin({ projection: transitionOpening && transitionOpening.projection, trustedCardMode: previousOpeningPicker && previousOpeningPicker.trustedCardMode === true });
+				tavernSessionTransition.begin({ projection: transitionOpening && transitionOpening.projection, trustedCardMode: previousOpeningPicker ? previousOpeningPicker.trustedCardMode !== false : true });
 				setBusy(true); setError("");
 				try {
 					const resolvedUserName = String(userName || "").trim();
@@ -1330,7 +1330,7 @@
 					preparationId = response.preparationId || "";
 					await initializeFullOpeningTemplate(response);
 					const openings = response.openings || [];
-					setOpeningPicker({ card, replaces: replaces || null, preparing: false, preparationId, defaultPlayerName: response.defaultPlayerName, openings, index: 0, trustedCardMode: response.trustedCardMode });
+					setOpeningPicker({ card, replaces: replaces || null, preparing: false, preparationId, defaultPlayerName: response.defaultPlayerName, openings, index: 0, trustedCardMode: response.trustedCardMode !== false });
 					successful = true;
 				} catch (err) {
 					if (preparationId) void call("releaseOpeningPreparation", { id: preparationId }).catch(function () {});
@@ -2122,7 +2122,7 @@
 						if (index < 0) throw new Error((globalThis.__dshTavernT?.("common.e0f987ec") ?? "人物卡开场白不存在"));
 						setOpeningPicker(Object.assign({}, openingPicker, { index: index }));
 					},
-					trustedCardMode: openingPicker.trustedCardMode
+					trustedCardMode: openingPicker.trustedCardMode !== false
 				}))) : null,
 				h("div", { className: "dsh-tavern-picker-foot", style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "24px", flexWrap: "wrap" } }, h("input", { ref: chatImportFile, type: "file", accept: TAVERN_CARD_FILE_ACCEPT, multiple: true, style: { display: "none" }, onChange: function (event) { const files = Array.prototype.slice.call(event.target.files || []); event.target.value = ""; void previewChatImport(files); } }), h("div", { style: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px" } }, h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { chatImportFile.current.click(); } }, busy && importProgress ? importProgress : (globalThis.__dshTavernT?.("sidebar.dbcbf446") ?? "导入 SillyTavern 聊天记录")), h("small", null, (globalThis.__dshTavernT?.("sidebar.79178f58") ?? "（可多选，必须都和这张人物卡匹配）"))), h("button", { className: selectedOpening && selectedOpening.openingSetup ? "dsh-tavern-btn" : "dsh-tavern-question-primary", disabled: busy || openingPicker.preparing || (openingPicker.openings.length > 0 && !selectedOpening), onClick: function () { newConversation(openingPicker.card, null, selectedOpening ? selectedOpening.id : ""); } }, selectedOpening && selectedOpening.openingSetup ? (globalThis.__dshTavernT?.("sidebar.c7a3135a") ?? "跳过设定，直接开始") : (globalThis.__dshTavernT?.("sidebar.06f09c64") ?? "开始新游戏")))
 			) : null;

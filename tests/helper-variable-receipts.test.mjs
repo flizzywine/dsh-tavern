@@ -55,6 +55,7 @@ for (const mismatch of [false,true]) test('parent runtime forwards compact recei
  const root={isConnected:true,appendChild(){},remove(){}}
  const document={body:{appendChild(){}},createElement(tag){
   if(tag==='div')return root
+  if(tag!=='iframe')return {appendChild(){},remove(){}}
   return frame={contentWindow:{postMessage(message){sent.push(message)}},listeners:{},addEventListener(name,fn){this.listeners[name]=fn},remove(){}}
  }}
  const runtime=helperClient.createTavernHelperScriptRuntime({window:hostWindow,document,mutationCoalesceMs:0,
