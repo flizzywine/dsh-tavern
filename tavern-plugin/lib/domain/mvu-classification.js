@@ -375,7 +375,7 @@ export function resolveMvuClassification({ card = null, inlineState = null, exte
   return Object.keys(merged).length ? merged : null
 }
 
-function segmentsMatch(patternSegs, targetSegs, pIdx = 0, tIdx = 0) {
+export function segmentsMatch(patternSegs, targetSegs, pIdx = 0, tIdx = 0) {
   while (pIdx < patternSegs.length && tIdx < targetSegs.length) {
     const pat = patternSegs[pIdx]
     if (pat === '**') {

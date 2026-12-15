@@ -148,9 +148,65 @@ export function hasEnabledHelperScripts(helperScripts) {
   return false
 }
 
+const LWB_RUNTIME_EXTENSION_KEYS = new Set(['xiaobaix-tasks', 'xiaobaix-template', 'lwb-state3'])
+
+function isActiveXiaobaixTasks(value) {
+  const tasks = Array.isArray(value) ? value : (object(value) && Array.isArray(value.tasks) ? value.tasks : null)
+  if (!tasks || tasks.length === 0) return false
+  return tasks.some(task => object(task) && task.disabled !== true)
+}
+
+function isActiveLwbObjectExtension(value) {
+  if (!object(value) || value.enabled === false) return false
+  return Object.keys(value).length > 0
+}
+
+export function hasLwbCardExtensions(source) {
+  if (!object(source)) return false
+  const extensions = object(source.extensions)
+    ? source.extensions
+    : (object(source.data?.extensions) ? source.data.extensions : source)
+  if (isActiveXiaobaixTasks(extensions['xiaobaix-tasks'])) return true
+  if (isActiveLwbObjectExtension(extensions['xiaobaix-template'])) return true
+  if (isActiveLwbObjectExtension(extensions['lwb-state3'])) return true
+  if (Array.isArray(source.otherExtensions)) {
+    for (let i = 0; i < source.otherExtensions.length; i++) {
+      const entry = source.otherExtensions[i]
+      if (!object(entry) || !LWB_RUNTIME_EXTENSION_KEYS.has(str(entry.name))) continue
+      if (typeof entry.text === 'string' && entry.text.trim() !== '') {
+        try {
+          const parsed = JSON.parse(entry.text)
+          if (entry.name === 'xiaobaix-tasks' ? isActiveXiaobaixTasks(parsed) : isActiveLwbObjectExtension(parsed)) return true
+        } catch {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function extractChatCardExtensions(chat) {
+  if (!object(chat)) return null
+  return chat.cardDefinitionSnapshot?.extensions
+    || chat.cardDefinitionSnapshot?.data?.extensions
+    || chat.cardDefinitionSnapshot?.raw?.data?.extensions
+    || chat.cardDefinitionSnapshot?.raw?.extensions
+    || chat.card?.data?.extensions
+    || chat.card?.extensions
+    || chat.extensions
+    || null
+}
+
 /** Ordinary card scripts do not require the MVU variable framework. */
-export function hasTavernScriptRuntime(chat, helperScripts) {
+export function hasTavernScriptRuntime(chat, helperScripts, cardExtensions) {
   if (!chat || !chat.cardPath || !['story', 'script'].includes(chat.mode || 'story')) return false
   if (chat.mvu?.enabled === true) return true
-  return hasEnabledHelperScripts(helperScripts)
+  const scriptsList = Array.isArray(helperScripts)
+    ? helperScripts
+    : (object(helperScripts) && Array.isArray(helperScripts.helperScripts) ? helperScripts.helperScripts : null)
+  if (hasEnabledHelperScripts(scriptsList)) return true
+  if (object(cardExtensions) && hasLwbCardExtensions(cardExtensions)) return true
+  if (object(helperScripts) && !Array.isArray(helperScripts) && hasLwbCardExtensions(helperScripts)) return true
+  return hasLwbCardExtensions(extractChatCardExtensions(chat))
 }

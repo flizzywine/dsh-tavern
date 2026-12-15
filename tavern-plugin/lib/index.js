@@ -21,6 +21,7 @@ import { resolveMvuClassification } from './domain/mvu-classification.js'
 import { mergeDerivedAutoClassification } from './domain/mvu-derived-graph.js'
 import {createTavernClientAssets} from './domain/tavern-client-assets.js'
 import { registerTavernHttpRoutes } from './http/routes.js'
+import { createStCompatGateway } from './st-compat/http-gateway.js'
 import { verifyPublicHostname } from './http/public-hostname.js'
 import { installChatAnswerBootPatch } from './domain/chat-answer-boot-patch.js'
 import { installHostViewportPatch } from './domain/host-viewport-patch.js'
@@ -727,6 +728,7 @@ export async function apply(ctx, config) {
     macroState.userName = result.macroState.userName
     macroState.local = result.macroState.local
     macroState.global = result.macroState.global
+    if (result.macroState.custom) macroState.custom = result.macroState.custom
     return result.renderedText
   }
 
@@ -3222,8 +3224,70 @@ export async function apply(ctx, config) {
     }
   }))
 
+  const stCompatGateway = createStCompatGateway({
+    dataRoot,
+    listCards,
+    readCardWorkspace,
+    presentCardText,
+    updateCard,
+    replaceCard,
+    importCard,
+    deleteCard,
+    duplicateCard: cardPath => dispatch('duplicateCard', { path: cardPath }),
+    setCardCover: async (cardPath, buffer) => dispatch('setCardCover', { path: cardPath, dataUrl: 'data:image/png;base64,' + buffer.toString('base64') }),
+    readCardImage: cardPath => fileResources.readCardImage(cardPath),
+    withCardLock: cardStorage.withCardLock,
+    chatForSession,
+    patchChat,
+    updateChat,
+    listSessions: async () => (await dispatch('listSessions', {})).sessions || [],
+    listWorldBooks: async () => (await dispatch('listWorldBooks', {})).worldBooks || [],
+    getWorldBook: async (name, sessionId) => {
+      const res = await dispatch('loadTavernWorldInfo', { name, sessionId }).catch(() => null)
+      return res?.worldInfo || res?.world || null
+    },
+    saveWorldBook: async (name, data, sessionId) => {
+      if (!sessionId) return false
+      const loaded = await dispatch('loadTavernWorldInfo', { name, sessionId }).catch(() => null)
+      const expectedWorldInfo = loaded?.worldInfo
+      if (!expectedWorldInfo) return false
+      const result = await dispatch('saveTavernWorldInfo', { name, worldInfo: data, expectedWorldInfo, sessionId })
+      return Boolean(result && result.updated !== false)
+    },
+    renameConversation: async (id, title) => dispatch('renameConversation', { id, title }),
+    deleteChat: async id => dispatch('deleteChat', { id }),
+    getModelCatalog: async sessionId => (await dispatch('getTavernModelCatalog', { sessionId }).catch(() => ({}))).models || [],
+    fallbackGenerate: async ({ messages, model, body, sessionId }) => {
+      const structured = (Array.isArray(messages) ? messages : [])
+        .filter(m => m && typeof m === 'object' && typeof m.content === 'string' && m.content.trim() !== '')
+        .map(m => ({
+          role: ['system', 'user', 'assistant'].includes(String(m.role || '').toLowerCase()) ? String(m.role).toLowerCase() : 'user',
+          content: m.content,
+        }))
+      if (structured.length > 0) {
+        const completion = { messages: structured }
+        if (body && typeof body === 'object') {
+          if (body.temperature !== undefined) completion.temperature = body.temperature
+          if (body.max_tokens !== undefined) completion.max_tokens = body.max_tokens
+          if (body.max_completion_tokens !== undefined) completion.max_completion_tokens = body.max_completion_tokens
+        }
+        try {
+          return await dispatch('generateTavernHelperRaw', { sessionId, completion })
+        } catch {
+          // Fall back to flattened prompt only when structured completion is unsupported
+          const prompt = structured.map(m => `${m.role}: ${m.content}`).join('\n')
+          return await dispatch('generateTavernHelper', { sessionId, prompt, model })
+        }
+      }
+      const prompt = (messages || []).map(m => `${m.role || 'user'}: ${typeof m.content === 'string' ? m.content : ''}`).join('\n')
+      return await dispatch('generateTavernHelper', { sessionId, prompt, model })
+    },
+    saveExtensionSettings: async (extSettings, sessionId) => dispatch('saveTavernExtensionSettings', { sessionId, settings: extSettings }),
+  })
+
   registerTavernHttpRoutes({
     ctx,
+    stCompatGateway,
     clientAssets,
     castAssets,
     exportCardFile,

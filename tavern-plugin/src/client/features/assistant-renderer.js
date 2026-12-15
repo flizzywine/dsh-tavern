@@ -205,6 +205,25 @@
                             return { submitted:true };
                         }).finally(release);
                 }
+                if (/^\s*\/newchat(?:\s|$)/i.test(String(line))) {
+                    return new Promise(function (resolve) {
+                        let settled = false;
+                        const finish = function (started) {
+                            if (settled) return;
+                            settled = true;
+                            resolve(started ? "started" : "");
+                        };
+                        const detail = { sessionId: sessionId, fresh: false, respond: finish };
+                        if (hostWindow && typeof hostWindow.dispatchEvent === "function" && typeof hostWindow.CustomEvent === "function") {
+                            hostWindow.dispatchEvent(new hostWindow.CustomEvent("dsh-tavern-new-game", { detail: detail }));
+                            if (detail.handled) return;
+                            const compatDetail = { sessionId: sessionId, handled: false, respond: finish };
+                            hostWindow.dispatchEvent(new hostWindow.CustomEvent("dsh-tavern-st-start-new-chat", { detail: compatDetail }));
+                            if (compatDetail.handled) return;
+                        }
+                        finish(false);
+                    });
+                }
                 if (/^\s*\/(?:pass|return|findentry|findlore|findwi)(?:\s|$)/i.test(String(line))) return executeReadPipeline(String(line), sessionId);
                 if (/^\/ejs(?:-refresh)?(?:\s|$)/.test(String(line))) return rpc("executeFullTemplateCommand", {text:line}, sessionId).then(function(result){return result.pipe;});
 				const draftMatch = /^\/setinput(?: ([\s\S]*))?$/.exec(String(line || ""));
@@ -1084,7 +1103,7 @@
 					helperContext: liveState.view && liveState.view.tavernHelper,
                     frameSizing: liveState.view?.tavernRuntimePolicy?.frameSizing,
                     helperContextReader: () => liveTavernView.getSnapshot(props.sessionId).view?.tavernHelper,
-					trustedCardMode: Boolean(liveState.view && liveState.view.tavernRuntimePolicy && liveState.view.tavernRuntimePolicy.trustedCardMode),
+					trustedCardMode: liveState.view?.tavernRuntimePolicy?.trustedCardMode !== false,
 					htmlSketches: Boolean(liveState.view && groupOfMode(liveState.view.mode) === "card"),
 					frameOwner: props.frameOwner,
                     eagerFrame: storyTurn > 0 && storyTurn === latestProjectionTurn,
@@ -1093,7 +1112,7 @@
 					turn: storyTurn,
 					scriptLayer: (function () {
 						const messageId = liveState.view?.tavernHelper?.turnMessageIds?.[String(storyTurn)];
-						return !sessionTransitioning && Number.isSafeInteger(messageId) && liveState.view?.tavernRuntimePolicy?.trustedCardMode
+						return !sessionTransitioning && Number.isSafeInteger(messageId) && liveState.view?.tavernRuntimePolicy?.trustedCardMode !== false
 							? { sessionId: props.sessionId, messageId: messageId } : null;
 					})(),
 					renderMessageImages: function (images) { return renderTavernMessageImages(props, images && images.images, images && images.align); },
@@ -1144,7 +1163,7 @@
                 const openingNav = playView && settled && greetingId === 0 && helper?.openingHost
                     ? React.createElement(TavernOpeningNav, { sessionId: props.sessionId, opening: helper.openingHost, lifecycleRevision: Number(helper.lifecycleRevision) || 0 }) : null;
                 const stageEntry = playView && settled && greetingId === 0 ? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), React.createElement(GalStageOpeningEntry, { sessionId: props.sessionId })) : null;
-                const legacyGreeting = settled && !sessionTransitioning && greetingId === 0 && liveState.view?.tavernRuntimePolicy?.trustedCardMode;
+                const legacyGreeting = settled && !sessionTransitioning && greetingId === 0 && liveState.view?.tavernRuntimePolicy?.trustedCardMode !== false;
                 const greetingSource = helper?.messages?.[0]?.message || "";
                 // Recover messages staged by earlier system versions, independent
                 // of any card name, wording, or rendered guide DOM.

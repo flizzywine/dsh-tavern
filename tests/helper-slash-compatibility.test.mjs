@@ -28,6 +28,7 @@ function scriptHost(options = {}) {
   const h = host(), frames = []
   const document = { body: { appendChild() {} }, createElement(tag) {
     if (tag === 'div') return { isConnected: true, appendChild() {}, remove() {}, style: {} }
+    if (tag !== 'iframe') return { appendChild() {}, remove() {} }
     const frame = { contentWindow: { messages: [], postMessage(data) { this.messages.push(copy(data)) } }, style: {},
       addEventListener(type, fn) { if (type === 'load') this.load = fn }, remove() {} }
     frames.push(frame); return frame

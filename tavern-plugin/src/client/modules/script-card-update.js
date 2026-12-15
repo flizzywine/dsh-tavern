@@ -85,8 +85,9 @@ function askTavernScriptCardUpdate(request) {
     });
 }
 
-function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCardUpdate, onUpdated = () => {} }) {
+function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCardUpdate, onUpdated = () => {}, virtualBackend }) {
     const original = w.fetch;
+    const hasVirtualBackend = typeof virtualBackend === 'boolean' ? virtualBackend : Boolean(original && original.__dshStCompatHttpInterceptor);
     const pending = new Map(); // sessionId -> { worlds: name -> World Info, copies: id -> { card, cover } }
     const copy = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
     const same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
@@ -121,7 +122,17 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         const next = JSON.parse(String(form.get('json_data') || 'null'));
         if (!next || typeof next !== 'object') return reply(400, (globalThis.__dshTavernT?.("scriptCardUpdate.058296df") ?? "缺少人物卡数据"));
         const worldName = String((next.data || next).extensions?.world || '');
-        const world = !worldName ? null : state.worlds.has(worldName) ? state.worlds.get(worldName) : worldName === card.worldName ? card.world : undefined;
+        let world = !worldName ? null : state.worlds.has(worldName) ? state.worlds.get(worldName) : worldName === card.worldName ? card.world : undefined;
+        if (world === undefined && hasVirtualBackend && worldName) {
+            try {
+                const res = await original.call(w, '/api/worldinfo/get', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: worldName })
+                });
+                if (res && res.ok) world = await res.json();
+            } catch (_) { /* fall through to missing-world error */ }
+        }
         if (world === undefined) return reply(400, (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.c77417d4", { p0: worldName }) : ('世界书「' + worldName + '」不存在')));
         const avatar = form.get('avatar');
         const image = avatar && typeof avatar.arrayBuffer === 'function' ? await bytes(avatar) : null;
@@ -144,25 +155,61 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         onUpdated(sessionId);
         return reply(200, 'OK');
     }
-    async function handle(path, init, sessionId, source) {
-        if (path === '/csrf-token') return reply(200, { token: 'dsh-tavern' });
+    async function handle(path, input, init, sessionId, source) {
+        if (path === '/csrf-token') {
+            if (hasVirtualBackend) return original.call(w, input, init);
+            return reply(200, { token: 'dsh-tavern' });
+        }
         const body = init.body, form = body && typeof body.get === 'function' ? body : null;
         const args = form ? { avatar_url: form.get('avatar_url') } : JSON.parse(typeof body === 'string' && body ? body : '{}');
-        const state = stateOf(sessionId), card = await read(sessionId);
-        if (path === '/api/settings/get') return reply(200, { world_names: [...new Set([card.worldName, ...state.worlds.keys()].filter(Boolean))] });
+        const state = stateOf(sessionId);
+        if (path === '/api/settings/get') {
+            if (hasVirtualBackend) {
+                const response = await original.call(w, input, init);
+                if (!state.worlds.size || !response || !response.ok) return response;
+                try {
+                    const data = await (typeof response.clone === 'function' ? response.clone() : response).json();
+                    if (data && typeof data === 'object') {
+                        const existing = Array.isArray(data.world_names) ? data.world_names : [];
+                        data.world_names = [...new Set([...existing, ...state.worlds.keys()].filter(Boolean))];
+                        return reply(response.status, data);
+                    }
+                } catch (_) { /* keep original response */ }
+                return response;
+            }
+            const card = await read(sessionId);
+            return reply(200, { world_names: [...new Set([card.worldName, ...state.worlds.keys()].filter(Boolean))] });
+        }
         if (path === '/api/worldinfo/get') {
-            const world = state.worlds.has(args.name) ? state.worlds.get(args.name) : args.name === card.worldName ? card.world : null;
+            if (state.worlds.has(args.name)) return reply(200, state.worlds.get(args.name));
+            if (hasVirtualBackend) return original.call(w, input, init);
+            const card = await read(sessionId);
+            const world = args.name === card.worldName ? card.world : null;
             return world ? reply(200, world) : reply(404, (globalThis.__dshTavernT?.("scriptCardUpdate.e5d08641") ?? "世界书不存在"));
         }
         if (path === '/api/worldinfo/edit') {
             if (!args.name || !args.data || typeof args.data !== 'object') return reply(400, (globalThis.__dshTavernT?.("scriptCardUpdate.abb6b68f") ?? "世界书数据无效"));
+            if (hasVirtualBackend) {
+                const card = await read(sessionId);
+                if (String(args.name) !== String(card.worldName || '')) {
+                    return original.call(w, input, init);
+                }
+            }
             state.worlds.set(String(args.name), copy(args.data));
             return reply(200, { ok: true });
         }
-        // The card's own book goes with the card; only pending books can be dropped.
-        if (path === '/api/worldinfo/delete') { state.worlds.delete(args.name); return reply(200, { ok: true }); }
+        // The card's own book goes with the card; only pending books can be dropped here.
+        if (path === '/api/worldinfo/delete') {
+            if (hasVirtualBackend && !state.worlds.has(args.name)) return original.call(w, input, init);
+            state.worlds.delete(args.name);
+            return reply(200, { ok: true });
+        }
+        const card = await read(sessionId);
         const id = String(args.avatar_url || ''), held = state.copies.get(id), current = card.ids.includes(id);
-        if (!held && !current) return reply(404, (globalThis.__dshTavernT?.("scriptCardUpdate.d8d923a9") ?? "找不到人物卡"));
+        if (!held && !current) {
+            if (hasVirtualBackend) return original.call(w, input, init);
+            return reply(404, (globalThis.__dshTavernT?.("scriptCardUpdate.d8d923a9") ?? "找不到人物卡"));
+        }
         if (path === '/api/characters/get') return reply(200, held ? held.card : card.card);
         if (path === '/api/characters/export') {
             if (args.format !== 'png') return reply(400, (globalThis.__dshTavernT?.("scriptCardUpdate.0e53e937") ?? "只支持导出 PNG"));
@@ -190,7 +237,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         // Compared by scheme and host: the desktop page's own scheme has no web origin everywhere.
         if (!sessionId || !url || url.protocol + url.host !== w.location.protocol + w.location.host || !TAVERN_SCRIPT_CARD_ROUTES.has(url.pathname)) return original.call(w, input, init);
         const source = tavernScriptCardSource(new Error().stack, w.location.origin);
-        return handle(url.pathname, init || {}, sessionId, source).catch(error => reply(Number(error?.status) || 500, String(error?.message || error)));
+        return handle(url.pathname, input, init || {}, sessionId, source).catch(error => reply(Number(error?.status) || 500, String(error?.message || error)));
     }
     w.fetch = fetch;
     return function () { if (w.fetch === fetch) w.fetch = original; pending.clear(); };

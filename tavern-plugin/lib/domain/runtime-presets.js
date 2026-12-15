@@ -97,10 +97,12 @@ export function lastUserMessageOf(chat, currentUserText = '') {
 }
 
 export function resolveRuntimePresetMacros(snapshot, options = {}) {
+  const custom = Object.assign({}, options.macroState?.custom && typeof options.macroState.custom === 'object' ? options.macroState.custom : {})
   const macroState = {
     userName: typeof options.macroState?.userName === 'string' && options.macroState.userName !== '' ? options.macroState.userName : '你',
     local: Object.assign({}, options.macroState?.local && typeof options.macroState.local === 'object' ? options.macroState.local : {}),
-    global: Object.assign({}, options.macroState?.global && typeof options.macroState.global === 'object' ? options.macroState.global : {})
+    global: Object.assign({}, options.macroState?.global && typeof options.macroState.global === 'object' ? options.macroState.global : {}),
+    ...(Object.keys(custom).length ? { custom } : {})
   }
   if (snapshot === null || typeof snapshot !== 'object') return { snapshot: null, macroState, diagnostics: [] }
   const rawPhases = snapshot.front || snapshot.middle || snapshot.back
@@ -157,7 +159,8 @@ export function resolveRuntimePresetMacros(snapshot, options = {}) {
     macroState: {
       userName: state.userName,
       local: state.local,
-      global: state.global
+      global: state.global,
+      ...(state.custom && Object.keys(state.custom).length ? { custom: state.custom } : {})
     },
     diagnostics
   }

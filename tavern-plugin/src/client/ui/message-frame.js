@@ -247,11 +247,11 @@
 				return React.createElement("iframe", {
 					key: document.token,
 					ref: document.ref,
-					className: "dsh-tavern-message-frame",
+					className: "dsh-tavern-message-frame xiaobaix-iframe",
 					title: hidden ? (globalThis.__dshTavernT?.("common.6e23d67e") ?? "正在准备人物卡消息界面") : (globalThis.__dshTavernT?.("common.018eb9be") ?? "人物卡消息界面"),
 					"aria-hidden": hidden || undefined,
-					sandbox: document.trustedCardMode ? undefined : "allow-scripts",
-					referrerPolicy: "no-referrer",
+					sandbox: document.trustedCardMode !== false ? undefined : "allow-scripts",
+					referrerPolicy: document.trustedCardMode !== false ? "strict-origin-when-cross-origin" : "no-referrer",
 					loading: "lazy",
 					srcDoc: document.html,
 					onLoad: hidden ? undefined : function () {
@@ -533,7 +533,7 @@
 				const content = pluginHtml ? pluginHtml.html : String(part.content !== undefined ? part.content : part.html || "");
 				const onReady = typeof options.onFrameReady === "function" ? function () { options.onFrameReady(htmlKey, index); } : undefined;
 				// Keep the original frame identity when markers are moved after its HTML.
-				const html = options.trustedCardMode === true && !options.openingPreview && parseTavernInlineFragment(content, window.document)
+				const html = options.trustedCardMode !== false && !options.openingPreview && parseTavernInlineFragment(content, window.document)
 					? h(TavernInlineFragment, { key: htmlKey, content: content })
 					: h(TavernMessageFrame, { key: htmlKey, content: content, sessionId: options.sessionId, turn: options.turn, partIndex: index, frameOwner: options.frameOwner, frameSizing: options.frameSizing, helperContext: options.helperContext, helperContextReader: options.helperContextReader, openingPreview: options.openingPreview, onSelectOpening: options.onSelectOpening, onSubmitOpening: options.onSubmitOpening, trustedCardMode: options.trustedCardMode, eager: options.eagerFrame, executeSlash: options.executeSlash, onReady: onReady });
 				return pluginHtml && pluginHtml.after ? h(React.Fragment, { key: htmlKey }, html, pluginHtml.after) : html;

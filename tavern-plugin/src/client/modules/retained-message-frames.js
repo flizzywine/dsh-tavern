@@ -132,11 +132,12 @@ function createRetainedTavernFrames(options) {
             let item = record.frames.get(descriptor.token);
             if (!item) {
                 const frame = document.createElement("iframe");
-                frame.className = "dsh-tavern-message-frame";
+                frame.className = "dsh-tavern-message-frame xiaobaix-iframe";
                 retainFrameElement(frame);
                 frame.__dshTavernSessionId = record.sessionId;
-                frame.referrerPolicy = "no-referrer";
-                if (!descriptor.trustedCardMode) frame.setAttribute("sandbox", "allow-scripts");
+                const trusted = descriptor.trustedCardMode !== false;
+                frame.referrerPolicy = trusted ? "strict-origin-when-cross-origin" : "no-referrer";
+                if (!trusted) frame.setAttribute("sandbox", "allow-scripts");
                 frame.srcdoc = descriptor.html;
                 if (retirements.has(record.key)) frame.addEventListener("load", function () { successorLoaded(record); }, { once: true });
                 if (!hidden) frame.addEventListener("load", function () {

@@ -32,8 +32,8 @@
 			const pendingMutationSessions = new Map();
 			const closedEventIds = new Set();
 			const closedEventOrder = [];
-			const structuralMutationMethods = new Set(["updateTavernHelperPrompts", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "saveTavernWorldInfo", "saveTavernChatData"]);
-			const allowedMethods = new Set(["getTavernHelperContext", "generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "loadTavernWorldInfo", "saveTavernWorldInfo", "saveTavernChatData"]);
+			const structuralMutationMethods = new Set(["updateTavernHelperPrompts", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "saveTavernWorldInfo", "saveTavernChatData"]);
+			const allowedMethods = new Set(["getTavernHelperContext", "generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "loadTavernWorldInfo", "saveTavernWorldInfo", "saveTavernChatData", "syncTavernCustomMacros"]);
 			let activeSessionId = "";
 			let root = null;
 			let previous = null;
@@ -428,7 +428,8 @@
 					Promise.resolve(invoke("recordMvuRuntimeDiagnostic", { diagnostic: data }, record.sessionId)).catch(function () {});
 				} catch (_) {}
 			}
-			function createRecord(sessionId, scripts, context, trustedCardMode, viewer) {
+			function createRecord(sessionId, scripts, context, trustedCardMode = true, viewer) {
+				trustedCardMode = trustedCardMode !== false;
 				const container = ensureRoot();
 				const frame = hostDocument.createElement("iframe");
 				const fingerprint = scripts.map(function (script) { return script.id + "\n" + script.content; }).join("\n---\n") + "\ntrusted=" + String(trustedCardMode) + "\nviewer=" + String(viewer) + "\ncard=" + String(context.frameStorageScope && context.frameStorageScope.cardPath || ""); // card changes revoke the sandbox capability
@@ -471,7 +472,7 @@
 						ensureTavernHostJQueryUi(hostWindow);
 					};
 				} else frame.sandbox = "allow-scripts";
-				frame.referrerPolicy = "no-referrer";
+				frame.referrerPolicy = trustedCardMode ? "strict-origin-when-cross-origin" : "no-referrer";
 				const storage = forkFrameStorage.capability({ sessionId: sessionId, cardPath: context.frameStorageScope && context.frameStorageScope.cardPath }, hostWindow); // owner-only storage grant
 				frame.srcdoc = buildTavernHelperScriptDocument({ frameStorage: storage, token: record.bootstrapToken, scripts: scripts, context: context, trustedCardMode: trustedCardMode, deferContext: true });
 				frame.addEventListener("load", function () {
@@ -565,6 +566,12 @@
 				}, companionTimeoutMs) };
 				record.companionDeadline = deadline;
 			}
+			function hasActiveXiaobaixTasks(view) {
+				const raw = view && view.tavernHelper && view.tavernHelper.xiaobaixTasks;
+				const tasks = Array.isArray(raw) ? raw : (raw && typeof raw === "object" && Array.isArray(raw.tasks) ? raw.tasks : null);
+				if (!tasks || tasks.length === 0) return false;
+				return tasks.some(function (task) { return task && typeof task === "object" && task.disabled !== true; });
+			}
 			function scriptsForView(view) {
 				const scripts = Array.isArray(view && view.tavernHelperScripts) ? view.tavernHelperScripts.slice() : [];
 				const mvu = view && view.tavernScriptRuntimeMode !== "viewer" && view.tavernMvuRuntime;
@@ -575,6 +582,15 @@
 						system: "official-mvu",
 						assetUrl: String(mvu.assetUrl),
 						content: 'await import(new URL(' + JSON.stringify(String(mvu.assetUrl)) + ', document.baseURI).href);',
+						data: {}, buttons: [], info: ""
+					});
+				}
+				if (scripts.length === 0 && view && view.tavernScriptRuntimeMode !== "viewer" && hasActiveXiaobaixTasks(view)) {
+					scripts.push({
+						id: "__dsh_lwb_tasks_host__",
+						name: "LittleWhiteBox Tasks",
+						system: "lwb-tasks",
+						content: "",
 						data: {}, buttons: [], info: ""
 					});
 				}
@@ -605,7 +621,7 @@
 				supersededOpening = null;
 				const scripts = scriptsForView(view);
 				const viewer = Boolean(view && view.tavernScriptRuntimeMode === "viewer");
-				const trustedCardMode = Boolean(view && view.tavernRuntimePolicy && view.tavernRuntimePolicy.trustedCardMode);
+				const trustedCardMode = view?.tavernRuntimePolicy?.trustedCardMode !== false;
 				readinessKey = scripts.length === 0 ? "" : nextSessionId + "\n" + scripts.map(function (script) { return script.id + "\n" + script.content; }).join("\n---\n") + "\ntrusted=" + String(trustedCardMode) + "\nviewer=" + String(viewer);
 				if (scripts.length === 0) { clear(); activeSessionId = nextSessionId; return; }
                 let record = records.get("shared");
@@ -774,11 +790,25 @@
 						}
 						if (record.subscriptionsReady) resolveError((globalThis.__dshTavernT?.("helperScriptRuntime.b6e3aa74") ?? "人物卡共享脚本沙箱"), record.startedAt);
 						const buttons = [];
-						if (record.subscriptionsReady) for (const script of record.scripts.values()) {
-							const entries = data.buttons?.[script.id];
-							if (!script.subscriptionsReady || script.initializationFailed || !Array.isArray(entries)) continue;
-							for (const entry of entries) if (typeof entry?.button_name === "string" && entry.button_name.trim()) {
-								buttons.push({ scriptId: script.id, name: entry.button_name });
+						if (record.subscriptionsReady) {
+							for (const script of record.scripts.values()) {
+								const entries = data.buttons?.[script.id];
+								if (!script.subscriptionsReady || script.initializationFailed || !Array.isArray(entries)) continue;
+								for (const entry of entries) if (typeof entry?.button_name === "string" && entry.button_name.trim()) {
+									buttons.push({ scriptId: script.id, name: entry.button_name });
+								}
+							}
+							const lwbButtonSource = Array.isArray(data.lwbButtons) && data.lwbButtons.length > 0
+								? data.lwbButtons
+								: (hostWindow.__dshStCompat && hostWindow.__dshStCompat.lwb && typeof hostWindow.__dshStCompat.lwb.getButtonActivatedTasks === "function" && record.frame && record.frame.contentWindow
+									? hostWindow.__dshStCompat.lwb.getButtonActivatedTasks(record.frame.contentWindow)
+									: []);
+							for (const taskBtn of lwbButtonSource) {
+								const btnName = typeof taskBtn?.name === "string" ? taskBtn.name.trim() : "";
+								if (!btnName) continue;
+								if (!buttons.some(function (item) { return item.scriptId === "__lwb_task__" && item.name === btnName; })) {
+									buttons.push({ scriptId: "__lwb_task__", name: btnName });
+								}
 							}
 						}
 						publishButtons(buttons);
@@ -1072,7 +1102,7 @@
 						syncMvuDataReadiness(record);
 					}
 					reply({ ok: true, result: result });
-					if ((data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "replaceTavernHelperWorldbook" || data.method === "patchTavernHelperWorldbook" || data.method === "rebindTavernHelperWorldbooks" || data.method === "saveTavernExtensionSettings" || data.method === "saveTavernWorldInfo" || data.method === "saveTavernChatData") && result && !result.transactional && result.updated !== false && result.stale !== true && records.get(record.id) === record) reportMutation(record.sessionId, data.method, result.contextDelta && currentDocument() ? Object.assign({}, result, { context: record.context }) : result);
+					if ((data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "replaceTavernHelperWorldbook" || data.method === "patchTavernHelperWorldbook" || data.method === "createTavernHelperWorldbook" || data.method === "rebindTavernHelperWorldbooks" || data.method === "saveTavernExtensionSettings" || data.method === "saveTavernWorldInfo" || data.method === "saveTavernChatData") && result && !result.transactional && result.updated !== false && result.stale !== true && records.get(record.id) === record) reportMutation(record.sessionId, data.method, result.contextDelta && currentDocument() ? Object.assign({}, result, { context: record.context }) : result);
 				}, function (error) {
 					reply({ ok: false, error: String(error && error.message || error), errorCode: String(error && error.code || "") });
 				});
@@ -1122,6 +1152,15 @@
 				flushCompatibilityDiagnostics: function () { return Promise.all(Array.from(records.values()).map(flushCompatibility)); },
 				triggerButton: function (scriptId, name) {
 					const record = records.get("shared");
+					if (String(scriptId) === "__lwb_task__") {
+						if (!record) return Promise.reject(new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行")));
+						let frameWindow = null;
+						try { frameWindow = record.frame && record.frame.contentWindow ? record.frame.contentWindow : null; } catch (_) {}
+						if (frameWindow && frameWindow.XBTasks && typeof frameWindow.XBTasks.exec === "function") {
+							return Promise.resolve(frameWindow.XBTasks.exec(String(name || "")));
+						}
+						return emitToRecord(record, "DSH_LWB_TASK_EXEC", [String(name || "")], record.context);
+					}
 					if (!record || !record.scripts.has(String(scriptId))) return Promise.reject(new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行")));
 					return emitToRecord(record, buttonEvent(scriptId, name), [], record.context);
 				},

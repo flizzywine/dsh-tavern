@@ -10,7 +10,8 @@ import {
   formatClassificationPointer,
   isCodeOwnedPath,
   normalizeMvuClassification,
-  normalizeMvuClassificationPointer
+  normalizeMvuClassificationPointer,
+  segmentsMatch
 } from './mvu-classification.js'
 import { extractDerivedForegroundVisible, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
 import { matchMvuVisibilityRule, normalizeMvuVisibility } from './mvu-visibility.js'
@@ -23,22 +24,6 @@ function isPublicKey(key) {
   return !key.startsWith('$') && !key.startsWith('__') && key !== 'constructor' && key !== 'prototype'
 }
 
-function segmentsMatch(patternSegs, targetSegs, pIdx = 0, tIdx = 0) {
-  while (pIdx < patternSegs.length && tIdx < targetSegs.length) {
-    const pat = patternSegs[pIdx]
-    if (pat === '**') {
-      if (pIdx === patternSegs.length - 1) return true
-      for (let skip = tIdx + 1; skip <= targetSegs.length; skip += 1) {
-        if (segmentsMatch(patternSegs, targetSegs, pIdx + 1, skip)) return true
-      }
-      return false
-    }
-    if (pat !== '*' && pat !== targetSegs[tIdx]) return false
-    pIdx += 1
-    tIdx += 1
-  }
-  return pIdx === patternSegs.length && tIdx === targetSegs.length
-}
 
 function validatePointerPatternList(input, prefix, fieldLabel) {
   const errors = []

@@ -3,15 +3,23 @@ import { redactDiagnostic } from './mvu-diagnostics.js'
 
 // Explicitly audited gaps only. Never claim every unknown property is a function.
 export const TAVERN_COMPATIBILITY_CAPABILITIES = Object.freeze([
-  ...['scrollChatToBottom', 'showLoader', 'hideLoader', 'unregisterMacro'].map(name => ({ surface: 'SillyTavern', name, policy: 'noop' })),
-  ...['registerMacro'].map(name => ({ surface: 'SillyTavern', name, policy: 'reject' })),
-  ...['generate', 'generateRaw', 'stopGeneration', 'clearChat', 'reloadCurrentChat', 'openCharacterChat', 'openGroupChat', 'executeSlashCommandsWithOptions'].map(name => ({ surface: 'SillyTavern', name, policy: 'missing' })),
+  ...['generate', 'openCharacterChat', 'openGroupChat'].map(name => ({ surface: 'SillyTavern', name, policy: 'missing' })),
 ].map(entry => Object.freeze({ ...entry, id: entry.surface + '.' + entry.name })))
 
-// Continue accepting diagnostics from older clients after getPreset gained its
-// compatibility implementation; new runtimes no longer install a missing getter.
+// Continue accepting diagnostics from older clients after capabilities gained
+// their compatibility implementations; new runtimes no longer install stubs/missing getters for them.
 const catalog = new Map([...TAVERN_COMPATIBILITY_CAPABILITIES,
-  { surface: 'TavernHelper', name: 'getPreset', policy: 'missing', id: 'TavernHelper.getPreset' }
+  { surface: 'TavernHelper', name: 'getPreset', policy: 'missing', id: 'TavernHelper.getPreset' },
+  { surface: 'SillyTavern', name: 'reloadCurrentChat', policy: 'missing', id: 'SillyTavern.reloadCurrentChat' },
+  { surface: 'SillyTavern', name: 'scrollChatToBottom', policy: 'noop', id: 'SillyTavern.scrollChatToBottom' },
+  { surface: 'SillyTavern', name: 'showLoader', policy: 'noop', id: 'SillyTavern.showLoader' },
+  { surface: 'SillyTavern', name: 'hideLoader', policy: 'noop', id: 'SillyTavern.hideLoader' },
+  { surface: 'SillyTavern', name: 'unregisterMacro', policy: 'noop', id: 'SillyTavern.unregisterMacro' },
+  { surface: 'SillyTavern', name: 'registerMacro', policy: 'reject', id: 'SillyTavern.registerMacro' },
+  { surface: 'SillyTavern', name: 'generateRaw', policy: 'missing', id: 'SillyTavern.generateRaw' },
+  { surface: 'SillyTavern', name: 'stopGeneration', policy: 'missing', id: 'SillyTavern.stopGeneration' },
+  { surface: 'SillyTavern', name: 'clearChat', policy: 'missing', id: 'SillyTavern.clearChat' },
+  { surface: 'SillyTavern', name: 'executeSlashCommandsWithOptions', policy: 'missing', id: 'SillyTavern.executeSlashCommandsWithOptions' }
 ].map(entry => [entry.id, entry]))
 const types = new Set(['undefined', 'null', 'boolean', 'number', 'bigint', 'string', 'symbol', 'function', 'object'])
 const hash = value => createHash('sha256').update(value).digest('hex')

@@ -16,6 +16,7 @@ import { PLUGIN_PACK_ASSET_PREFIX } from '../domain/plugin-pack-assets.js'
 import { connectionRequestRejection, isTrustedHostRequest } from './host-fence.js'
 import { isSameOriginRequest, requestAuthorityOrigin } from './request-origin.js'
 import { createTavernWsRpcServer, TAVERN_WS_RPC_PATH } from './ws-rpc.js'
+import { registerStCompatGatewayRoutes } from '../st-compat/http-gateway.js'
 import ttsMessages from '../../packages/dsh-presentation-protocol/src/tts-messages.cjs'
 const { describeTtsError } = ttsMessages
 
@@ -87,6 +88,7 @@ export function registerTavernHttpRoutes({
   uploads,
   transferExports,
   exposeHandler,
+  stCompatGateway,
 }) {
   const isFigureVoiceMethod = method => /^(?:getFigureVoiceEditor|listFigureVoiceChoices|assignFigureVoice|previewFigureVoice|openFigureVoicePreview|closeFigureVoicePreview)$/.test(method)
   const isAssetGenerationMethod = method => /^(?:prepareAssetGeneration|generateAssetCandidate|getAssetGenerationJob|cancelAssetGenerationJob|listAssetCandidates|readAssetCandidate|rejectAssetCandidate|retryAssetCandidateSave|acceptAssetCandidate|listAssetGenStyles)$/.test(method)
@@ -228,6 +230,9 @@ export function registerTavernHttpRoutes({
       auth: request => isCookieFreeTavernRequest(request) ? 'anonymous' : 'required',
       handler: (req, res, peer) => handleTavernRequest(req, res, true, peer)
     }), 'dsh-tavern: web route')
+    if (stCompatGateway) {
+      ctx.effect(() => registerStCompatGatewayRoutes(webServer, stCompatGateway), 'dsh-tavern: st-compat virtual backend')
+    }
     if (typeof webServer.registerUpgrade === 'function') {
       const wsRpcServer = createTavernWsRpcServer({
         ctx,

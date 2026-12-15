@@ -97,7 +97,7 @@ export function createCardOpeningRuntime({
         previewTransport: previewTransport === 'deferred-v1' ? previewTransport : undefined,
         openings: previews.openings,
         diagnostics: previews.diagnostics,
-        trustedCardMode: settings.trustedCardMode
+        trustedCardMode: settings.trustedCardMode !== false
       }
     } finally {
       console.info('[dsh-tavern.opening]', JSON.stringify({ success, durationMs: Math.round(performance.now() - startedAt), stages }))

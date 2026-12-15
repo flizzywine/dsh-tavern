@@ -22,7 +22,7 @@ const sameContext = (a, b) => a && b && ['sessionId', 'authorityEpoch', 'branchI
 const emptyText = () => ({revision: -1, streaming: false, pages: [], hasReadableText: false});
 const emptyDirector = () => ({phase: 'unknown', revision: -1, bindingKey: null, prefixRevision: -1, through: 0, complete: false, baseline: null, entries: []});
 const emptyAccepted = (revision = 0) => ({presentationRevision: revision, provenanceByChannel: {}, figuresBySlot: {}, layout: null, scene: null, lighting: null, figures: null, ruler: null, music: null, musicRequest: null, ambience: null, avatars: null, widgets: null, performance: null, cg: null});
-const emptyObservation = () => ({flight: null, timer: null, dirty: false, failures: 0, error: null});
+const emptyObservation = () => ({flight: null, timer: null, dirty: false, projectionStale: false, failures: 0, error: null});
 // skip never waits for a one-shot and is silent.
 // One rule picks what it still shows: a one-shot plays while skipping only when it is page DOM alone - no sound, no media
 // to load, no Pixi effect, Live2D motion or timeline - so the next page turn removes it whole and nothing outlives its
@@ -407,6 +407,7 @@ function reduceStageRuntime(previous, event) {
         // A replay shows its round's starting state (the predecessor's end) before its first page.
         if (state.replay?.phase === 'baseline') return;
         cancelProjection();
+        if (state.observation.projectionStale) observation({projectionStale: false});
         // A carry is the predecessor's sealed end, not a page of this turn: a turn with no page to anchor (a gameMode
         // step, a text-less opening) still shows it, else the entry never has a backdrop to accept and keeps its veil.
         if (!directed()) {
@@ -418,7 +419,7 @@ function reduceStageRuntime(previous, event) {
         const textless = !state.cursor.anchor && state.director.through === 0 && state.text.pages.length === 0;
         if (!state.cursor.anchor && !textless) return;
         const token = {id: nextId(), source: state.source, direction: directionToken(state), visitId: state.cursor.visitId, anchor: state.cursor.anchor};
-        patch({projection: {token, outstanding: Object.keys(GROUPS).filter(key => key !== 'visual')}});
+        patch({projection: {token, revision: state.director.revision, outstanding: Object.keys(GROUPS).filter(key => key !== 'visual')}});
         pending({projection: true});
         effect('project', {
             token, at: textless ? 0 : Math.min(state.cursor.anchor.para, state.director.through),
@@ -587,7 +588,7 @@ function reduceStageRuntime(previous, event) {
         // still consumes late one-shots, so staging cannot replay already read actions.
         const readFence = state.liveStreamSeen && state.visitStaged && !!envelope.binding?.stream && state.cursor.mode === 'live' && state.text.hasReadableText;
 
-        if (hasPrefix && (!sameDirection(before, directionToken(state)) || envelope.complete && !previous.director.complete)) {
+        if (hasPrefix && (state.observation.projectionStale || !sameDirection(before, directionToken(state)) || envelope.complete && !previous.director.complete)) {
             requestProjection();
         }
         if (dropped && state.carry) requestProjection();
@@ -910,7 +911,12 @@ function reduceStageRuntime(previous, event) {
         if (!event.directionToken && dropUnservedPrefix()) {
             if (state.carry) requestProjection(); else requestCarry();
         }
-        // A newer direction is picked up by the ordinary read; its new token projects the current page.
+        // A -> B -> A: a newer observation can confirm the original binding before or after this
+        // stale reply. Only that newer observation authorizes projecting the cancelled page again.
+        if (event.directionToken) {
+            if (state.director.revision > previous.projection.revision) { requestProjection(); break; }
+            observation({projectionStale: true});
+        }
         requestRead();
         break;
     }

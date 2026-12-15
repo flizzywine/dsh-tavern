@@ -1,0 +1,97 @@
+# SillyTavern / TavernHelper 兼容层架构地图
+
+本文档说明 DSH Tavern 中 SillyTavern 与 TavernHelper 兼容能力的分层边界、核心数据流和常见改动入口，便于维护与排查。
+
+---
+
+## 一、三层边界划分
+
+DSH Tavern 的运行时逻辑分为三个明确层次：
+
+1. **DSH 原生宿主层**（`tavern-plugin/lib/domain/*`、`tavern-plugin/src/client/features/*`、`tavern-plugin/src/client/modules/*`）
+   - 负责会话、消息楼层、人物卡库、世界书、舞台、提示词管线与持久化存储。
+   - **原则**：ST 兼容层不得破坏或劫持 `/api/dsh-tavern/*` 原生路由与 DSH 扩展字段（如 `extensions.dsh_tavern`）。
+
+2. **TavernHelper（JS-Slash-Runner / MVU）宿主运行时层**
+   - **服务端**：`tavern-plugin/lib/domain/tavern-script-host-adapter.js`、`tavern-plugin/lib/domain/tavern-helper-context.js`、`tavern-plugin/lib/domain/tavern-compatibility-diagnostics.js`、`tavern-plugin/lib/domain/script-card-update.js`
+   - **客户端**：`tavern-plugin/src/client/runtime/helper-*.js`、`tavern-plugin/src/client/runtime/frame-document.js`、`tavern-plugin/src/client/legacy-composer.js`、`tavern-plugin/src/client/helper-model.js`、`tavern-plugin/src/client/modules/script-card-update.js`
+   - 负责人物卡脚本 iframe 生命周期、MVU 结算事务、变量/消息/世界书 RPC 同步、以及卡内脚本自更新确认弹窗。
+
+3. **SillyTavern 原生协议兼容层（`st-compat/*`）**
+   - **服务端虚拟后端**（`tavern-plugin/lib/st-compat/*`）：
+     - `http-gateway.js`：总网关（50 条废弃 308 别名、70 条专有后端 501 结构化提示、路由前缀注册）
+     - `characters-handler.js`：`/api/characters/*`（含 `merge-attributes` 深度合并、增删改查、复制/导出/封面）
+     - `worldinfo-handler.js`：`/api/worldinfo/*`（世界书读写删导入导出与会话快照同步）
+     - `chats-handler.js`：`/api/chats/*` 与 `/api/groups/*`
+     - `media-files-handler.js`：静态读取与 `/api/{images,image-metadata,files,backgrounds,avatars,sprites,assets}/*`
+     - `proxy-completions-handler.js`：`/proxy/*`、`/api/backends/chat-completions/*`、`/api/tokenizers/*`、`/api/users/*`、`/api/settings/*`、`/api/presets/*`、`/api/secrets/*`、`/api/extensions/*` 等
+     - `storage.js`：`st-compat` 独立持久化目录与请求解析/路径安全工具
+   - **客户端兼容模块**（`tavern-plugin/src/client/st-compat/*`）：
+     - `index.js`：客户端统一装配门面（暴露 `window.__dshStCompat`、`window.__dshStVirtualDomBridge` 与 `installStCompatClientHttpLayer`）
+     - `tavern-events.js`：唯一规范 `ST_TAVERN_EVENTS` 事件名常量表（被 `helper-bootstrap.js`、`frame-document.js`、`context-registry.js`、`helper-compat-api.js` 共同复用）
+     - `http-interceptor.js`：主窗口同源 ST HTTP 请求拦截器（注入 `X-DSH-Tavern-Session-Id` 并触发卡片刷新回调）
+     - `context-registry.js`：补齐 `SillyTavern.getContext()`（宏、SlashCommand 类族、Tokenizers、accountStorage、角色懒序列化 `json_data` 等）
+     - `slash-commands.js`：ST Slash 管道引擎（`|`、`{{pipe}}`、`{{var::}}`、内置与自定义命令分发）
+     - `esm-shim.js`：ST 内部 ESM 模块（`/script.js`、`/scripts/*.js`）静态/动态 import 重写与虚拟命名空间
+     - `virtual-dom-host.js` & `virtual-dom-specs.js`：宿主侧虚拟 ST DOM 骨架（`#chat`、`#send_but`、`#mes_stop`、`#extensionsMenu`、角色表单镜像与坐标锚点）
+
+> 注：`lib/domain/sillytavern-migration-helper.js`（离线迁移导出器）与 `lib/domain/sillytavern-compatibility.js`（提示词模板兼容编排）属于独立业务子域，不属于 `st-compat` 运行时协议层。
+
+---
+
+## 二、三条核心运行链路
+
+### 1. HTTP 请求链路（主窗口 `fetch` -> 服务端虚拟后端）
+```text
+脚本/扩展 fetch(url)
+  └─> [外层] modules/script-card-update.js
+        ├─ 当前卡整卡替换流（/api/characters/edit 当前卡提交、当前卡世界书暂存、备份副本）-> 玩家确认弹窗 -> RPC replaceScriptCard
+        └─ 其余全部放行（/csrf-token、/api/settings/get、独立 /api/worldinfo/*、非当前卡 /api/characters/*、/api/characters/merge-attributes 等）
+              └─> [底层] st-compat/http-interceptor.js（注入 X-DSH-Tavern-Session-Id，写操作成功后触发 onCardMutated）
+                    └─> lib/http/routes.js -> lib/st-compat/http-gateway.js
+                          ├─ 废弃别名 -> 308 重定向
+                          ├─ characters / worldinfo / chats / media-files / proxy-completions
+                          └─ 未实现 / 专有外部后端 -> 结构化 JSON 501
+```
+- 两层拦截器通过 `st-compat/index.js` 的 `installStCompatClientHttpLayer` 按固定顺序统一装配和卸载。
+- 卡片 iframe 内部另有 `frame-document.js`（诊断日志）与 `helper-model.js`（`/chat/completions` 转本局后台模型）。
+
+### 2. 上下文与事件链路（`window.SillyTavern` / `window.TavernHelper` / `tavern_events`）
+```text
+st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
+  ├─> helper-host.js -> helper-bootstrap.js（脚本 iframe 初始化 window.tavern_events）
+  │     ├─> helper-facade.js（基础门面） -> st-compat/context-registry.js（补齐完整 ST Context）
+  │     └─> helper-compat-api.js -> st-compat/slash-commands.js（Slash 管道引擎）
+  └─> frame-document.js（消息楼层 iframe 初始化 window.tavern_events）
+```
+- 模块加载阶段由 `helper-loader.js` 调用 `st-compat/esm-shim.js`，将 `/script.js`、`/scripts/*.js` 重写为指向 `window.SillyTavern.getContext()` 的实时虚拟模块。
+
+### 3. 虚拟 DOM 与输入桥链路（`virtual-dom-host.js` <-> `legacy-composer.js` <-> `helper-host.js`）
+- `main.js` 启动时通过 `registerStCompatHostBridge` 将虚拟 DOM 能力挂载到 `window.__dshStCompat.virtualDom`（同时保留 `window.__dshStVirtualDomBridge` 兼容别名）。
+- 信任模式脚本通过 `helper-host.js` 的 `installTavernTrustedHostFacade` 接入虚拟 DOM 宿主（引用计数管理生命周期）。
+- `legacy-composer.js` 通过 `resolveSendButton` 显式复用虚拟 DOM 提供的 `#send_but`，并独立维护 `#send_textarea` 的焦点归属与草稿双向同步，避免重复 ID。
+
+### 4. LittleWhiteBox Clean-Room 接口 Mock（`window.__dshStCompat.lwb`，M1–M6）
+在保留外部完整插件自动让权（检测非 Mock 哨兵对象时跳过覆盖）的前提下，提供面向卡片脚本与楼层 iframe 的轻量接口兼容层：
+- **M1 · Slash 扩展命令**（`st-compat/slash-commands.js`）：`/xbgetvar`、`/xbsetvar`、`/xbaddvar`、`/xbdelvar`、`/xbmusic` 等扩展命令与嵌套路径读写。
+- **M2 · 流式生成任务池**（`st-compat/lwb-streaming.js`）：`/xbgen`、`/xbgenraw` 等并发流式生成任务注册与流式回调管理。
+- **M3 · 定时与按钮任务运行时**（`st-compat/lwb-tasks-runtime.js`）：`card.data.extensions["xiaobaix-tasks"]` 解析、`XBTasks` 调度、`<<taskjs>>` 执行与按钮触发任务栏接入。
+- **M4 · 楼层 iframe 双向桥接**（`st-compat/lwb-iframe-bridges.js`）：宿主 `postMessage` 桥（`runCommand`、`generateRequest`、`request-context`、`worldbookRequest`、`getAvatars`、`probe` 等），并在楼层文档（`frame-document.js`）注入 `STscript`、`callGenerate`、`updateTemplateVariables`、`loadExternalPage` 与头像 CSS 变量，楼层 `<iframe>` 同时附带 `xiaobaix-iframe` 兼容类名。
+- **M5 · 状态引擎与自定义宏**（`st-compat/lwb-state-macros.js`）：`LWB_Guard`（`$range`/`$step`/`$ro`/`$enum`）、`LWB_StateV2`（`<state>` / `<plot-log>`）、`LWB_StateV3`、`LWBVE`（`<varevent>`），以及 `{{xbgetvar::}}`、`{{xbgetvar_yaml::}}`、`{{xbgetvar_yaml_idx::}}`、`{{xbvardesc::}}` 宏注册，与 M1 共享 `window.__dshStCompat.lwb.state`。
+- **M6 · 全局兼容门面与媒体桥接**（`st-compat/lwb-compat-stubs.js`）：`isXiaobaixEnabled`、`LittleWhiteBox`、`xbEventCenter`、`xbLog`、`xbCacheRegistry`、`xiaobaixDraw`、`xiaobaixTts` 及子应用/调试面板安全空实现。
+
+---
+
+## 三、常见改动速查表
+
+| 你想改什么 | 去哪里改 |
+| --- | --- |
+| 新增或调整 ST HTTP 路由 / 废弃别名 | `tavern-plugin/lib/st-compat/{http-gateway,*-handler}.js` |
+| 调整主窗口 `fetch` 拦截前缀或刷新回调 | `tavern-plugin/src/client/st-compat/http-interceptor.js` |
+| 调整卡内脚本自更新确认弹窗流 | `tavern-plugin/src/client/modules/script-card-update.js` + `tavern-plugin/lib/domain/script-card-update.js` |
+| 新增或修改 `SillyTavern.getContext()` 字段/方法 | `tavern-plugin/src/client/st-compat/context-registry.js`（宿主 RPC 能力在 `runtime/helper-facade.js`） |
+| 新增或修正 `tavern_events` 事件名 | `tavern-plugin/src/client/st-compat/tavern-events.js`（唯一修改点） |
+| 新增 ST 内置 Slash 命令或管道语法 | `tavern-plugin/src/client/st-compat/slash-commands.js` |
+| 新增 ST 虚拟 ESM 模块路径（`/scripts/*.js`） | `tavern-plugin/src/client/st-compat/esm-shim.js` |
+| 新增宿主虚拟 ST DOM 节点或锚点映射 | `tavern-plugin/src/client/st-compat/virtual-dom-specs.js` & `virtual-dom-host.js` |
+| 调整客户端 `st-compat` 统一装配与桥接 | `tavern-plugin/src/client/st-compat/index.js` & `tavern-plugin/src/client/main.js` |

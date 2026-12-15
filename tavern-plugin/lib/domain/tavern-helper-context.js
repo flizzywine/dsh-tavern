@@ -156,6 +156,42 @@ function rememberAssistantTurn(turnMessageIds, source, messageId, role) {
   if (turn > 0) turnMessageIds[String(turn)] = messageId
 }
 
+function extractXiaobaixTasks(chat) {
+  if (!chat || typeof chat !== 'object') return undefined
+  const extensionSources = [
+    chat.cardDefinitionSnapshot?.extensions,
+    chat.cardDefinitionSnapshot?.data?.extensions,
+    chat.cardDefinitionSnapshot?.raw?.data?.extensions,
+    chat.cardDefinitionSnapshot?.raw?.extensions,
+    chat.card?.data?.extensions,
+    chat.card?.extensions,
+    chat.extensions
+  ]
+  for (let i = 0; i < extensionSources.length; i++) {
+    const ext = extensionSources[i]
+    if (ext && typeof ext === 'object' && ext['xiaobaix-tasks'] !== undefined) {
+      return ext['xiaobaix-tasks']
+    }
+  }
+  const otherLists = [
+    chat.cardDefinitionSnapshot?.otherExtensions,
+    chat.cardDefinitionSnapshot?.raw?.otherExtensions,
+    chat.card?.otherExtensions
+  ]
+  for (let i = 0; i < otherLists.length; i++) {
+    const list = otherLists[i]
+    if (!Array.isArray(list)) continue
+    for (let j = 0; j < list.length; j++) {
+      const entry = list[j]
+      if (!entry || typeof entry !== 'object' || str(entry.name) !== 'xiaobaix-tasks') continue
+      if (typeof entry.text === 'string' && entry.text.trim() !== '') {
+        try { return JSON.parse(entry.text) } catch { return undefined }
+      }
+    }
+  }
+  return undefined
+}
+
 /** Project authoritative Chat state into the synchronous Tavern Helper read API. */
 export function projectTavernHelperContext(chat, options = {}) {
   const sources = Array.isArray(chat && chat.messages) ? chat.messages : []
@@ -232,6 +268,9 @@ export function projectTavernHelperContext(chat, options = {}) {
     chatVariables: clone(chat && chat.variables && typeof chat.variables === 'object' ? chat.variables : {}),
     scriptVariables: clone(chat && chat.tavernHelperScriptVariables && typeof chat.tavernHelperScriptVariables === 'object' ? chat.tavernHelperScriptVariables : {})
   }
+  if (chat && chat.chatWorldbook) result.chatWorldbook = str(chat.chatWorldbook)
+  const xiaobaixTasks = extractXiaobaixTasks(chat)
+  if (xiaobaixTasks !== undefined) result.xiaobaixTasks = clone(xiaobaixTasks)
   if (skeletonUntil > 0 && messages.length > skeletonUntil) {
     result.messagesPending = { from: 0, to: skeletonUntil - 1 }
   }
