@@ -1550,6 +1550,8 @@ bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box
 @supports (anchor-name: --a) {
 .fork-gal-stage .fork-gal-choices.is-lease { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px))) !important; }
 }
+.fork-gal-stage.is-hud-line:has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease:not(.has-field):has(> .fork-gal-choice:only-child) {
+top: 50% !important; bottom: auto !important; left: 50%; transform: translate(-50%, -50%); padding: 0; min-width: 0; max-width: 60%; }
 .fork-gal-choices > * { flex: none; min-width: 0; pointer-events: auto; animation: fork-gal-choice-in .25s ease-out; }
 .fork-gal-choices[data-settled], .fork-gal-choices[data-settled] > * { animation: none; }
 @keyframes fork-gal-choices-in { from { transform: translate(-50%, 10px); } }

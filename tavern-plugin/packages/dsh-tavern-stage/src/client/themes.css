@@ -450,6 +450,10 @@
 @supports (anchor-name: --a) {
   .fork-gal-stage .fork-gal-choices.is-lease { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px))) !important; }
 }
+/* A single continuation after a HUD announcement replaces the announcement, not the skin's story menu.
+   Centre the bar itself (no menu header padding) and leave the outer columns for the game's seats. */
+.fork-gal-stage.is-hud-line:has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease:not(.has-field):has(> .fork-gal-choice:only-child) {
+  top: 50% !important; bottom: auto !important; left: 50%; transform: translate(-50%, -50%); padding: 0; min-width: 0; max-width: 60%; }
 /* The list slides in; each row wipes in top-down. Nothing fades: a row is a text surface and is opaque on every frame.
    Once per reply: a remounted panel of the same reply ([data-settled], gal-choices.js) shows at once. The padding
    band above the rows (room for the wait chip's soft scrim, which the scrolling list would otherwise clip into a frame)
