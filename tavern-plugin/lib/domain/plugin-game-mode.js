@@ -10,6 +10,46 @@ function json(value) {
   return clone(value)
 }
 
+// Undo points follow turns, the axis the rest of the host is built on. A game says where its turn ends:
+// advance returns turnEnd: false while the turn goes on (a member's line, a move inside a battle), and
+// that step replaces the turn's progress instead of adding an undo point. A turn without a model call is
+// still a turn; it only exists in this document and never reaches a model's context.
+export const UNDO_TURNS = 30, MAX_FRAMES = UNDO_TURNS + 1
+
+// Games saved before turns were recorded made every action a turn and kept every node.
+function numberTurns(doc) {
+  doc.frames.forEach((frame, index) => { frame.turn ??= index + 1 })
+}
+// The oldest kept node carries what it read from the nodes dropped before it.
+function standaloneFrame(frames, index) {
+  const frame = { ...frames[index] }
+  const checkpoints = Object.assign({}, ...frames.slice(0, index + 1).map(row => row.conversationCheckpoints))
+  if (Object.keys(checkpoints).length) frame.conversationCheckpoints = checkpoints
+  return frame
+}
+// Keep the current turn, the UNDO_TURNS before it and the undone turns after it that still fit.
+function fitWindow(doc) {
+  const first = Math.max(0, doc.cursor - UNDO_TURNS)
+  if (first) doc.frames = [standaloneFrame(doc.frames, first), ...doc.frames.slice(first + 1)]
+  doc.cursor -= first
+  doc.frames.length = Math.min(doc.frames.length, MAX_FRAMES)
+}
+// A step either continues the open turn at the cursor or starts the next one; either way the future goes.
+function commitStep(doc, frame, turnEnd) {
+  const current = doc.frames[doc.cursor]
+  doc.frames.length = doc.cursor + 1
+  if (current?.open) {
+    const checkpoints = { ...current.conversationCheckpoints, ...frame.conversationCheckpoints }
+    frame = { ...frame, turn: current.turn, ...(Object.keys(checkpoints).length ? { conversationCheckpoints: checkpoints } : {}) }
+    doc.frames[doc.cursor] = frame
+  } else {
+    frame = { ...frame, turn: (current?.turn ?? 0) + 1 }
+    doc.frames.push(frame)
+    doc.cursor++
+  }
+  if (!turnEnd) frame.open = true
+}
+
 function fail(message, code) {
   return Object.assign(new Error(message), { code })
 }
@@ -159,7 +199,9 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (hasForeground && !running.has(gameId)) {
       await foreground(gameId, { key: doc.key, revision: doc.revision, text })
     }
+    const frame = doc.frames[doc.cursor]
     return { key: doc.key, revision: doc.revision, cursor: doc.cursor, length: doc.frames.length,
+      turn: frame.turn ?? doc.cursor + 1, turnOpen: frame.open === true,
       foreground: hasForeground, foregroundMessageId: hasForeground ? gameModeForegroundId(doc.key, text) : null,
       busy: running.has(gameId), data: publicView }
   }
@@ -180,6 +222,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       const provider = await providerFor(gameId, previous?.key || request.key, previous?.version)
       run.key = provider.key
       const doc = previous ? clone(previous) : { key: provider.key, version: provider.version, revision: 0, cursor: -1, frames: [] }
+      numberTurns(doc)
       if (request.op === 'seek') {
         if (!Number.isSafeInteger(request.cursor) || !doc.frames[request.cursor]) throw new Error('无效的玩法节点')
         doc.cursor = request.cursor
@@ -199,12 +242,12 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         signal.throwIfAborted()
         const state = json(result.state), events = json(result.events ?? [])
         if (!Array.isArray(events)) throw new Error('events 必须为数组')
-        doc.frames = doc.frames.slice(0, doc.cursor + 1)
-        if (doc.frames.length >= 2000) throw new Error('玩法节点达到 2000 条上限')
-        doc.frames.push({ id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
-          ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}) })
-        doc.cursor++
+        if (result.turnEnd !== undefined && typeof result.turnEnd !== 'boolean') throw new Error('turnEnd 只能是 true 或 false')
+        commitStep(doc, { id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
+          ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}) },
+        result.turnEnd !== false)
       }
+      fitWindow(doc)
       // Validate the public projection before committing, so a broken result never becomes current.
       const projected = json(await provider.project({ state: clone(doc.frames[doc.cursor].state) }))
       if (typeof foreground === 'function' && typeof provider.foreground === 'function') await foregroundText(provider, projected)
@@ -228,6 +271,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (!own) return null
     if (own.talking.has(member)) throw new Error('同一成员的连续对话不能同时进行')
     own.talking.add(member)
+    // The turn at the cursor may still be open: its earlier steps count, as the turn's own.
     const checkpoint = own.checkpoints.get(member) ?? own.doc.frames.slice(0, own.doc.cursor + 1)
       .findLast(frame => Object.hasOwn(frame.conversationCheckpoints ?? {}, member))?.conversationCheckpoints[member]
     return {
@@ -358,7 +402,11 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (!Array.isArray(doc.frames) || doc.frames.length < 1) {
       throw fail('交接记录缺少初始状态帧', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
     }
-    const computedStateDigest = digestJson(doc.frames[0].state)
+    // Older turns leave the window, so the start node is found by its id (a document written without one starts at frames[0]).
+    const start = doc.handoff.frameId ? doc.frames.find(frame => frame.id === doc.handoff.frameId)
+      : doc.frames[0].turn > 1 ? null : doc.frames[0]
+    if (!start) throw fail('交接起始节点已超出可回退范围，无法再核对', 'TAVERN_GAME_MODE_HANDOFF_NOT_FOUND')
+    const computedStateDigest = digestJson(start.state)
     if (computedStateDigest !== doc.handoff.stateDigest) {
       throw fail('已持久化状态摘要与交接记录不一致', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
     }
@@ -446,9 +494,11 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       const unsupportedFields = normalizeStringList(result.unsupportedFields, 'unsupportedFields')
       const stateDigest = digestJson(state)
 
+      const frameId = randomUUID()
       doc.frames.push({
-        id: randomUUID(),
+        id: frameId,
         actionId: normalizedRequestId || randomUUID(),
+        turn: 1,
         state,
         events,
         ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}),
@@ -461,6 +511,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         version: provider.version,
         contractVersion: provider.handoff.contractVersion,
         requestId: normalizedRequestId,
+        frameId,
         snapshotDigest: snapshotCopy.snapshotDigest,
         stateDigest,
         revision: doc.revision,

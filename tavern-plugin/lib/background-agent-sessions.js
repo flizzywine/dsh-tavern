@@ -1,4 +1,5 @@
 import { appendSessionEvent, matchesEventType, sessionEvents } from './domain/session-events.js'
+import { resumeGameConversation } from './domain/background-surface.js'
 import { extractBackgroundCarryover, seedRotatedBackgroundSession, shouldRotateBackgroundSession } from './domain/background-session-rotation.js'
 import { LEGACY_BACKGROUND_PROVIDER, STAGE_DIRECTOR_DESCRIPTOR, WRITING_PREPARATION_DESCRIPTOR, WRITING_PREPARATION_PROVIDER, subagentDescriptor } from './domain/background-descriptors.js'
 import { randomUUID } from 'node:crypto'
@@ -71,6 +72,8 @@ export function createBackgroundAgentSessions(options, task) {
   const agentPreset = str(options.agentPreset)
   const makeId = typeof options.id === 'function' ? options.id : function () { return 'background-' + randomUUID() }
   const abandonedSessions = new Set()
+  // Game member logs closed after a stop or timeout, until their handle has let go of them.
+  const closingSessions = new Map()
   const activeSessions = new Set()
   const requestContexts = new Map()
   const requestSessions = new Map()
@@ -251,6 +254,8 @@ export function createBackgroundAgentSessions(options, task) {
     const startOver = input.newSession === true || input.startOverAfterRewindFailure === true
     const requestedSessionId = startOver ? '' : str(persistent && typeof input.resolvePersistentSessionId === 'function'
       ? await input.resolvePersistentSessionId() : input.persistentSessionId)
+    // Only game-mode member conversations supply both a conversation and a V4 node boundary.
+    const gameConversation = input.task === 'plugin' && input.continueOwnConversation && input.rewindFormatVersion === 4 && Number.isSafeInteger(input.rewindTo)
     const key = residentKey(input)
     // Only 书记's Session is bound in the save and may need a fresh one after a rewind.
     const needsSession = persistent && memberFor(input) === 'background' && typeof options.needsNewBackgroundSession === 'function'
@@ -280,11 +285,13 @@ export function createBackgroundAgentSessions(options, task) {
     }
     let handle = resident && resident.handle
     let state = resident && resident.state
+    let rebuilt = false
     if (handle === undefined) {
       state = { input: runtimeInput, ctx: null, readCapability }
       try {
         if (!abandoned && (requestedSessionId !== '' || (persistent && residentSessionId !== ''))) {
           if (typeof agents.resume !== 'function') throw new Error('当前 DSH 不支持恢复持久后台 Agent')
+          await closingSessions.get(traceSessionId)
           try {
             handle = await agents.resume({
               resumeSessionId: traceSessionId,
@@ -321,6 +328,9 @@ export function createBackgroundAgentSessions(options, task) {
           }
         }
         if (handle === undefined) {
+          // A game node naming a log this profile does not have (an imported save, a log retired before
+          // stopping kept it) starts the member over instead of locking the game.
+          rebuilt = gameConversation
           // A resumed handle may already have run setup before being discarded.
           // Tool registrations and their cache belong to that handle's context.
           state = { input: runtimeInput, ctx: null, readCapability }
@@ -358,6 +368,14 @@ export function createBackgroundAgentSessions(options, task) {
       }
     }
     let taskInput = input
+    // Restore before rotation so carryover comes from the selected branch.
+    if (rebuilt) {
+      if (input.rewindTo >= 0) console.warn('dsh-tavern: 玩法成员对话记录在本机不可用，从头开始', input.member, input.rewindTo)
+      taskInput = { ...input, rewindTo: undefined }
+    } else if (gameConversation && input.rewindTo >= 0) {
+      resumeGameConversation(handle.agent.session, input.rewindTo, handle.agent)
+      taskInput = { ...input, rewindTo: undefined }
+    }
     // 常驻后台轨迹过长或已完成压缩且累积过多旧事件时，物理换轨到全新短 Session，
     // 迁移当前模型可见的有效 Surface 并退休释放旧句柄，避免单条 JSONL 无限增长。
     if (persistent && !startOver && !conversation && input.undoLastTask !== true
@@ -370,7 +388,7 @@ export function createBackgroundAgentSessions(options, task) {
       let nextHandle
       try {
         const carryover = extractBackgroundCarryover(oldSession, {
-          boundary: input.rewindTo,
+          boundary: taskInput.rewindTo,
           formatVersion: input.rewindFormatVersion || 4,
           ...(rotationOptions.maxMessages !== undefined ? { maxMessages: rotationOptions.maxMessages } : {})
         })
@@ -394,18 +412,23 @@ export function createBackgroundAgentSessions(options, task) {
         const nextResident = { handle: nextHandle, state: nextState, parentSessionId: str(input.sessionId), key, queueKey: queueKey(input), lastUsedAt: now() }
         residentHandles.set(nextTraceSessionId, nextResident)
         residentSessionByParent.set(key, nextTraceSessionId)
-        abandonedSessions.add(oldTraceSessionId)
-        residentHandles.delete(oldTraceSessionId)
-        requestContexts.delete(oldTraceSessionId)
-        requestSessions.delete(oldTraceSessionId)
-        try { await options.retirement?.retire(oldTraceSessionId, str(input.sessionId)) }
-        catch (retireError) { console.warn('dsh-tavern: 换轨退休旧后台会话状态保存失败', oldTraceSessionId, retireError) }
-        void Promise.resolve().then(async () => {
-          try { await options.flushSession?.(oldSession) }
-          finally { await oldHandle.dispose() }
-          options.onRetired?.(oldTraceSessionId, str(input.sessionId))
-          await options.retirement?.prune?.(str(input.sessionId))
-        }).catch(disposeError => console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, disposeError))
+        if (gameConversation) {
+          // A save or undo node can still name this log. Close its handle without retiring the log.
+          await releaseResident(oldTraceSessionId, resident)
+        } else {
+          abandonedSessions.add(oldTraceSessionId)
+          residentHandles.delete(oldTraceSessionId)
+          requestContexts.delete(oldTraceSessionId)
+          requestSessions.delete(oldTraceSessionId)
+          try { await options.retirement?.retire(oldTraceSessionId, str(input.sessionId)) }
+          catch (retireError) { console.warn('dsh-tavern: 换轨退休旧后台会话状态保存失败', oldTraceSessionId, retireError) }
+          void Promise.resolve().then(async () => {
+            try { await options.flushSession?.(oldSession) }
+            finally { await oldHandle.dispose() }
+            options.onRetired?.(oldTraceSessionId, str(input.sessionId))
+            await options.retirement?.prune?.(str(input.sessionId))
+          }).catch(disposeError => console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, disposeError))
+        }
         handle = nextHandle
         state = nextState
         traceSessionId = nextTraceSessionId
@@ -481,7 +504,19 @@ export function createBackgroundAgentSessions(options, task) {
       state.abandoned = true
     } finally {
       activeSessions.delete(traceSessionId)
-      if (state.abandoned) {
+      if (state.abandoned && gameConversation) {
+        // Stopped or timed out: game nodes still name this log, so it is closed, not retired; the next
+        // action resumes it from disk and cuts it back to its node.
+        residentHandles.delete(traceSessionId)
+        if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
+        requestContexts.delete(traceSessionId); requestSessions.delete(traceSessionId)
+        const closing = Promise.resolve().then(async () => {
+          try { await options.flushSession?.(handle.agent.session) }
+          finally { await handle.dispose() }
+        }).catch(error => console.warn('dsh-tavern: 玩法成员对话释放失败', traceSessionId, error))
+          .finally(() => { if (closingSessions.get(traceSessionId) === closing) closingSessions.delete(traceSessionId) })
+        closingSessions.set(traceSessionId, closing)
+      } else if (state.abandoned) {
         // Never reuse a provider consumer that may ignore cancellation.
         abandonedSessions.add(traceSessionId)
         try { if (persistent) await options.retirement?.retire(traceSessionId, str(input.sessionId)) }
