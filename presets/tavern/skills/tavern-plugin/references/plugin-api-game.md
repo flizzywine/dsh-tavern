@@ -120,7 +120,7 @@ if (ctx.tavern.capabilities?.gameModeHandoff === 1) {
 
 - `resolve({ gameId, gameModeKey?, contractVersion?, snapshot?, signal? })`：返回 `{ supported, reason, gameModeKey, engine, adapter }`。目标不存在、插件停用/越权、未声明 `handoff`、版本不匹配或 `supports` 拒绝时返回 `supported: false` 及具体 `reason`。省略 `gameModeKey` 时优先按人物卡 `dsh_tavern.gameMode` 解析，否则在当前局唯一支持 `handoff` 的玩法中解析（多目标歧义返回 `AMBIGUOUS_TARGET`）。
 - `initialize({ gameId, gameModeKey?, contractVersion?, snapshot, requestId?, signal? })`：仅在本局尚无 GameMode 状态帧且前台/后台轮次空闲时允许创建。已有状态帧时，仅同 `gameModeKey`、同 `snapshotDigest` 且 `requestId` 兼容的重试幂等返回已有证明（不重跑 `initialize`）；不同快照、不同 `requestId` 或已通过普通 `create()` 启动的对局一律报 `TAVERN_GAME_MODE_HANDOFF_CONFLICT` 拒绝。
-- `readback({ gameId, gameModeKey?, snapshotDigest?, signal? })`：从已持久化文档重新读取并重新计算首帧 `stateDigest` 校验一致性，不暴露原始 `state`，也不触发 `initialize` 或模型调用。返回：
+- `readback({ gameId, gameModeKey?, snapshotDigest?, signal? })`：从已持久化文档重新读取并重新计算首帧 `stateDigest` 校验一致性，不暴露原始 `state`，也不触发 `initialize` 或模型调用。交接锚点独立于 30 轮回退窗口持久化，首帧随推进移出回退窗口后，`readback` 与同 `requestId` / `snapshotDigest` 的幂等 `initialize` 重试仍继续校验锚点一致性并返回最新 `currentRevision`（篡改或缺失仍失败关闭）。返回：
   `{ accepted: true, gameModeKey, engine: { pluginId, gameMode, version }, adapter: { contractVersion }, snapshotDigest, stateDigest, revision, currentRevision, slotIds, unsupportedFields }`。
 - `reserve({ gameId })`：在调用方准备 Opening 期间临时抑制前端 `dsh_tavern.gameMode` 自动 `create(null)`，返回释放函数，并在调用方插件卸载或 `initialize` 落盘后自动释放。
 

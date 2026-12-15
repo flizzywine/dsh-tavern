@@ -212,7 +212,7 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
 
   async function inspectOfflineUpdate(uploadId) {
     if (!active) return null;
-    if (action.pending || isUpdateBusy(statusValue)) throw new Error('更新正在进行，暂时无法导入离线包');
+    if (action.pending || isUpdateBusy(statusValue)) throw new Error('更新正在进行，暂时无法导入离线安装包');
     return await callUpdate("inspectOfflineUpdate", { uploadId });
   }
   async function performOfflineUpdate(uploadId) {
@@ -235,7 +235,7 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
       } else {
         publishUpdateStatus({ ...status, host: status.host || "cli", error: String(err && err.message || err) });
       }
-      errors.report("离线包更新", err);
+      errors.report("离线安装包更新", err);
     } finally {
       action.pending = false;
       action.generation += 1;

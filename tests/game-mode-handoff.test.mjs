@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
 import { createPluginHandlers } from '../tavern-plugin/lib/rpc/plugins.js'
+import { UNDO_TURNS, MAX_FRAMES } from '../tavern-plugin/lib/domain/plugin-game-mode.js'
 
 async function loadCordis() {
   const require = createRequire(process.env.DSH_BOOT_MODULE ? pathToFileURL(process.env.DSH_BOOT_MODULE) : import.meta.url)
@@ -575,5 +576,212 @@ test('gameModeHandoff: mid-flight game removal aborts cleanly, tampered state fa
 
   // Suppress unused variable warning
   assert.ok(targetB)
+})
+
+test('gameModeHandoff: readback, restart recovery, and idempotent initialize survive >30-turn undo window pruning', { skip: !cordis }, async t => {
+  const store = memoryStore()
+  const h = createHarness({ store })
+  t.after(() => h.stop())
+  let targetTavern, consumerTavern
+  await h.mountPlugin('card-engine', ctx => { targetTavern = ctx.tavern })
+  await h.mountPlugin('opening-studio', ctx => { consumerTavern = ctx.tavern })
+
+  let initCalls = 0
+  const registerTarget = tavern => tavern.gameMode({
+    name: 'roommate',
+    title: '同居女友',
+    version: 2,
+    create: () => ({ state: { day: 1, source: 'default' } }),
+    advance: ({ state, input }) => ({ state: { ...state, day: state.day + 1, last: input } }),
+    project: ({ state }) => ({ day: state.day, scene: state.scene }),
+    handoff: {
+      contractVersion: 1,
+      async initialize({ snapshot }) {
+        initCalls++
+        return {
+          state: { day: 1, scene: snapshot.payload.scene, secret: 'server-only', vars: snapshot.payload.vars },
+          events: [{ type: 'handoff-init' }],
+          slotIds: ['protagonist', 'scene'],
+          unsupportedFields: ['weather.fog'],
+        }
+      },
+    },
+  })
+  registerTarget(targetTavern)
+
+  const snapshot = { schemaVersion: 1, snapshotDigest: 'sha256:long-game', payload: { scene: 'bookstore', vars: { mood: 8 } } }
+  const accepted = await consumerTavern.gameModeHandoff.initialize({
+    gameId: 'game-1',
+    gameModeKey: 'card-engine:roommate',
+    contractVersion: 1,
+    snapshot,
+    requestId: 'handoff:long-1',
+  })
+  assert.equal(initCalls, 1)
+  assert.equal(accepted.revision, 1)
+  assert.equal(accepted.currentRevision, 1)
+
+  // Advance 34 times (turn 35, revision 35) so the initial frame (turn 1) is pruned by fitWindow()
+  const totalAdvances = UNDO_TURNS + 4
+  for (let i = 1; i <= totalAdvances; i++) {
+    await h.api.gameModes.execute('game-1', { op: 'advance', revision: i, input: `step-${i}` })
+  }
+  const expectedRevision = 1 + totalAdvances
+
+  const chatId = h.games.get('game-1').chatId
+  const prunedDoc = await h.data.readMode(chatId)
+  assert.equal(prunedDoc.frames.length, MAX_FRAMES)
+  assert.equal(prunedDoc.frames.some(frame => frame.id === prunedDoc.handoff.frameId), false, 'initial frame should be pruned from window')
+
+  // Direct readback succeeds with original digests and latest currentRevision
+  const proof = await consumerTavern.gameModeHandoff.readback({
+    gameId: 'game-1',
+    gameModeKey: 'card-engine:roommate',
+    snapshotDigest: 'sha256:long-game',
+  })
+  assert.equal(proof.accepted, true)
+  assert.equal(proof.snapshotDigest, accepted.snapshotDigest)
+  assert.equal(proof.stateDigest, accepted.stateDigest)
+  assert.equal(proof.revision, 1)
+  assert.equal(proof.currentRevision, expectedRevision)
+  assert.deepEqual(proof.slotIds, ['protagonist', 'scene'])
+  assert.deepEqual(proof.unsupportedFields, ['weather.fog'])
+  assert.equal('state' in proof, false)
+  assert.equal('initialState' in proof, false)
+
+  // Restart host instance and verify both readback() and idempotent initialize() retry succeed
+  h.stop()
+  const restarted = createHarness({ store })
+  t.after(() => restarted.stop())
+  let targetTavern2, consumerTavern2
+  await restarted.mountPlugin('card-engine', ctx => { targetTavern2 = ctx.tavern })
+  await restarted.mountPlugin('opening-studio', ctx => { consumerTavern2 = ctx.tavern })
+  registerTarget(targetTavern2)
+
+  const proofAfterRestart = await consumerTavern2.gameModeHandoff.readback({
+    gameId: 'game-1',
+    gameModeKey: 'card-engine:roommate',
+    snapshotDigest: 'sha256:long-game',
+  })
+  assert.deepEqual(proofAfterRestart, proof)
+
+  const retried = await consumerTavern2.gameModeHandoff.initialize({
+    gameId: 'game-1',
+    gameModeKey: 'card-engine:roommate',
+    contractVersion: 1,
+    snapshot,
+    requestId: 'handoff:long-1',
+  })
+  assert.equal(initCalls, 1, 'idempotent initialize retry after >30 turns must not re-run initialize')
+  assert.deepEqual(retried, proof)
+
+  // Conflicting initialize still fails closed after pruning
+  await assert.rejects(
+    () => consumerTavern2.gameModeHandoff.initialize({
+      gameId: 'game-1',
+      gameModeKey: 'card-engine:roommate',
+      snapshot: { schemaVersion: 1, snapshotDigest: 'sha256:different', payload: { scene: 'park' } },
+      requestId: 'handoff:long-2',
+    }),
+    err => err.code === 'TAVERN_GAME_MODE_HANDOFF_CONFLICT'
+  )
+
+  // Tampering with persisted handoff.initialState fails closed on readback and idempotent initialize
+  const docBeforeTamper = await restarted.data.readMode(chatId)
+  docBeforeTamper.handoff.initialState.scene = 'tampered-scene'
+  await restarted.data.writeMode(chatId, docBeforeTamper.revision, docBeforeTamper)
+  await assert.rejects(
+    () => consumerTavern2.gameModeHandoff.readback({ gameId: 'game-1' }),
+    err => err.code === 'TAVERN_GAME_MODE_HANDOFF_MISMATCH'
+  )
+  await assert.rejects(
+    () => consumerTavern2.gameModeHandoff.initialize({
+      gameId: 'game-1',
+      gameModeKey: 'card-engine:roommate',
+      contractVersion: 1,
+      snapshot,
+      requestId: 'handoff:long-1',
+    }),
+    err => err.code === 'TAVERN_GAME_MODE_HANDOFF_MISMATCH'
+  )
+})
+
+test('gameModeHandoff: legacy 3.7.0 doc without initialState backfills anchor before fitWindow prunes frame 1, and already-lost anchor fails closed', { skip: !cordis }, async t => {
+  const store = memoryStore()
+  const h = createHarness({ store })
+  t.after(() => h.stop())
+  let targetTavern, consumerTavern
+  await h.mountPlugin('card-engine', ctx => { targetTavern = ctx.tavern })
+  await h.mountPlugin('opening-studio', ctx => { consumerTavern = ctx.tavern })
+
+  let initCalls = 0
+  targetTavern.gameMode({
+    name: 'roommate',
+    title: '同居女友',
+    version: 1,
+    create: () => ({ state: { day: 1 } }),
+    advance: ({ state, input }) => ({ state: { ...state, day: state.day + 1, input } }),
+    project: ({ state }) => ({ day: state.day }),
+    handoff: {
+      contractVersion: 1,
+      initialize({ snapshot }) {
+        initCalls++
+        return { state: { day: 1, seed: snapshot.payload.seed } }
+      },
+    },
+  })
+
+  const snapshot = { schemaVersion: 1, snapshotDigest: 'sha256:legacy-save', payload: { seed: 7 } }
+  const accepted = await consumerTavern.gameModeHandoff.initialize({
+    gameId: 'game-1',
+    gameModeKey: 'card-engine:roommate',
+    snapshot,
+    requestId: 'handoff:legacy-1',
+  })
+  assert.equal(initCalls, 1)
+
+  // Simulate a 3.7.0 save where doc.handoff did not yet persist initialState
+  const chatId = h.games.get('game-1').chatId
+  const legacyDoc = await h.data.readMode(chatId)
+  delete legacyDoc.handoff.initialState
+  await h.data.writeMode(chatId, legacyDoc.revision, legacyDoc)
+
+  // Advance past the 30-turn undo window (33 advances -> turn 34, revision 34)
+  const totalAdvances = UNDO_TURNS + 3
+  for (let i = 1; i <= totalAdvances; i++) {
+    await h.api.gameModes.execute('game-1', { op: 'advance', revision: i, input: i })
+  }
+  const expectedRevision = 1 + totalAdvances
+
+  const afterPrune = await h.data.readMode(chatId)
+  assert.equal(afterPrune.frames.length, MAX_FRAMES)
+  assert.equal(afterPrune.frames.some(frame => frame.id === afterPrune.handoff.frameId), false)
+  assert.deepEqual(afterPrune.handoff.initialState, { day: 1, seed: 7 })
+
+  const proof = await consumerTavern.gameModeHandoff.readback({
+    gameId: 'game-1',
+    gameModeKey: 'card-engine:roommate',
+    snapshotDigest: 'sha256:legacy-save',
+  })
+  assert.equal(proof.stateDigest, accepted.stateDigest)
+  assert.equal(proof.revision, 1)
+  assert.equal(proof.currentRevision, expectedRevision)
+
+  const retried = await consumerTavern.gameModeHandoff.initialize({
+    gameId: 'game-1',
+    gameModeKey: 'card-engine:roommate',
+    snapshot,
+    requestId: 'handoff:legacy-1',
+  })
+  assert.equal(initCalls, 1)
+  assert.deepEqual(retried, proof)
+
+  // If both the initial frame AND handoff.initialState are gone, readback must fail closed
+  delete afterPrune.handoff.initialState
+  await h.data.writeMode(chatId, afterPrune.revision, afterPrune)
+  await assert.rejects(
+    () => consumerTavern.gameModeHandoff.readback({ gameId: 'game-1' }),
+    err => err.code === 'TAVERN_GAME_MODE_HANDOFF_NOT_FOUND'
+  )
 })
 

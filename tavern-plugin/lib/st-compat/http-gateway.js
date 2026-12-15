@@ -212,8 +212,6 @@ export function createStCompatGateway(deps = {}) {
     storage,
     chatForSession: deps.chatForSession,
     listSessions: deps.listSessions,
-    renameConversation: deps.renameConversation,
-    deleteChat: deps.deleteChat,
     saveSessionChat: deps.saveSessionChat,
     userName: deps.userName,
   })
