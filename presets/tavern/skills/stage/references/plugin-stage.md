@@ -1,6 +1,6 @@
-# 卡自带插件用舞台：演写死的小插曲、换场景、轮末按钮
+# 插件用舞台：故事插曲与独立玩法
 
-卡自带的插件（随卡插件）可以直接用舞台做三件事。都只在这张卡的游戏里、舞台开着时可用；不用的卡什么都不加载。
+故事局里，随卡插件可以直接用舞台做下面三件事。整局小游戏看第 5 节，不要把每步行动都写成 `borrow`。都只在这张卡的游戏里、舞台开着时可用；不用的卡什么都不加载。
 
 | 想做的事 | 用什么 | 写进哪里 |
 | --- | --- | --- |
@@ -10,7 +10,7 @@
 
 `stage` 是舞台交给插件的对象：舞台上打开的插件面板 `render({ gameId, stage })` 收到它，轮末按钮的 `run({ gameId, stage })` 也收到它。侧栏里的面板没有 `stage`（`undefined`），旧宿主也没有，先判断再显示入口。面板要在舞台上打开，注册时写 `stage: true`（见插件 API 的 `registerPanel`）。
 
-名字和素材只认本卡的：`background`、`music` 是本卡绑定素材包里条目的 id（和卡页 `asset({kind, id})` 用同一个 id，`DshCardPage.assets(kind)` 能列出来）；人物写名字或别名，和舞台其他地方一样精确匹配，一个名字对上多个人物算认不出。
+这三个故事接口按本卡取素材：`background`、`music` 是本卡绑定素材包里条目的 id（和卡页 `asset({kind, id})` 用同一个 id，`DshCardPage.assets(kind)` 能列出来）；人物写名字或别名，和舞台其他地方一样精确匹配，一个名字对上多个人物算认不出。
 
 ## 1. 借舞台演一段写死的对白：`stage.borrow`
 
@@ -23,7 +23,7 @@ render: ({ gameId, stage }) => {
         scene: {
           background: view.background,                  // 本卡背景的 id，可省略（保持当前背景）
           actors: [{ name: view.name, emotion: '开心' }],   // 从左到右，最多 4 个
-          lines: view.lines.map(line => ({ speaker: line.speaker, text: line.text, emotion: line.emotion })),
+          lines: view.lines.map(line => ({ speaker: line.speaker, text: line.text, voiceText: line.voiceText, emotion: line.emotion })),
           choices: view.options.map(option => ({ id: option.action, label: option.label }))
         },
         // 玩家选了一个分支：先把结果存进插件自己的存档，再返回下一段，没有下一段返回 null（归还舞台）
@@ -39,7 +39,7 @@ render: ({ gameId, stage }) => {
 
 玩家看到的：面板关上，舞台换成这段的背景和人物，像平常读剧情一样一句一句读，AUTO、跳过、履历照常用；最后一句读完，在平常出选项的地方出作者的分支；选了接着演 `onChoice` 返回的下一段；演完回到刚才的那一页，背景和人物恢复原样。
 
-- `scene.lines`：1–200 句，每句 `{ speaker?, text, emotion?, background?, id? }`。没有 `speaker` 是旁白；说话人认不出时照样显示文字，不配音。`background` 从这一句起换背景（本卡背景的 id），之后的句子保持；`id` 可省，要写就每句不同。
+- `scene.lines`：1–200 句，每句 `{ speaker?, text, voiceText?, emotion?, background?, id? }`。`text` 是字幕（最多 2000 字），可用 `voiceText` 单独给朗读文本（最多 1500 字）。没有 `speaker` 是旁白；说话人认不出时照样显示文字，不配音。`background` 从这一句起换背景（本卡背景的 id），之后的句子保持；`id` 可省，要写就每句不同。
 - `scene.background` 和每句的 `background` 也可用 `{background: {packId, kind: 'backgrounds', assetId}, timeOfDay: null}` 指定卡绑定的素材包；`timeOfDay` 可填 `day`、`dusk` 或 `night`。短 id 仍按本卡的绑定顺序找第一个启用的条目。
 - `scene.choices`：最多 6 个 `{ id, label }`（`label` 最多 40 字）。有选项时必须给 `onChoice`；没有选项的一段读完最后一句就归还舞台。
 - `stage.borrow` 返回的 Promise 在舞台归还时完成（`{ returned: true }`）。开不了时 Promise 拒绝，`message` 是能直接给玩家或作者看的话：这一轮正文还在生成（「等这一轮写完再开始」）、舞台正在演别的、素材包里没有这个背景、`scene` 的哪一项写错了。`onChoice` 抛错时舞台归还，Promise 以那个错误拒绝。
@@ -108,7 +108,7 @@ ctx.tavernUi.registerPanel({
 - **是什么**：这些都是皮肤自己画的部件，不是从颜色推出来的近似值。用了它们，面板就是这款皮肤的样子；换一款有同样部件的皮肤，面板跟着换。
 - **怎么画**：
   - 行条用 `border-image: var(--gal-ui-row) var(--gal-ui-row-slice) fill / …`，边框宽度按面板的尺寸换算；
-  - 字和触控尺寸照 `fork-ui-standard` 的规则，不拿图片画字。
+  - 文字用可缩放的正文，窄屏也要能点中整行，不拿图片画字。
 - **测试**：`tests/stage-skin-card-panel-tokens.test.mjs`。
 
 ## 5. 借舞台的玩法场景：背景的光 `light`

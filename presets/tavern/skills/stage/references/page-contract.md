@@ -227,7 +227,7 @@ function applyTheme(t) {
 
 ## 按界面取用能力
 
-旧卡不需要迁移。写新界面时先选玩家从哪里打开，再取这个入口提供的能力。卡页继续通过带来源和令牌校验的消息桥通信，不接收宿主对象；玩法只公开玩家可见的快照。
+先检查入口是否提供 `capabilities` 和要用的成员；没有时沿用前面的页面 API，不显示依赖缺失能力的操作。写新界面时先选玩家从哪里打开，再取这个入口提供的能力。卡页继续通过带来源和令牌校验的消息桥通信，不接收宿主对象；玩法只公开玩家可见的快照。
 
 | 入口 | 可以做什么 | 不要这样用 |
 | --- | --- | --- |
@@ -243,7 +243,7 @@ function applyTheme(t) {
 
 ```js
 async function markRead(id) {
-  const { store } = DshCardPage.capabilities;
+  const store = DshCardPage.store;
   const read = (await store.get('save', 'mailRead')) ?? [];
   if (!read.includes(id)) await store.set('save', 'mailRead', [...read, id]);
 }
