@@ -229,61 +229,14 @@
 		function installTavernTrustedHostFacade(host, frameWindow, priority, names) {
 			// A visible mount root supports legacy host detection and panel mounting.
 			// Never fake send_textarea: scripts must reach the real composer.
-			const virtualDomBridge = (host && host.__dshStVirtualDomBridge && typeof host.__dshStVirtualDomBridge.install === 'function')
-				? host.__dshStVirtualDomBridge
-				: (typeof installStVirtualDomHost === 'function' ? { install: installStVirtualDomHost } : null);
+			const virtualDomBridge = (host && host.__dshStCompat && host.__dshStCompat.virtualDom && typeof host.__dshStCompat.virtualDom.install === 'function')
+				? host.__dshStCompat.virtualDom
+				: (host && host.__dshStVirtualDomBridge && typeof host.__dshStVirtualDomBridge.install === 'function')
+					? host.__dshStVirtualDomBridge
+					: (typeof installStVirtualDomHost === 'function' ? { install: installStVirtualDomHost } : null);
 			const virtualDomHandle = virtualDomBridge && host && host.document && host.document.createElement
 				? virtualDomBridge.install({ window: host, document: host.document })
 				: null;
-			let chatRoot = null, ownsChatRoot = false;
-			let sortControl = null, ownsSortControl = false;
-			if (!virtualDomHandle) {
-				chatRoot = host.document && host.document.getElementById('chat');
-				if (!chatRoot && host.document && host.document.createElement) {
-					// Prefer the real conversation scroll pane so `#chat .mes[mesid]` and
-					// `#chat [data-...]` selectors reach mounted story rows instead of an empty node.
-					const scrollPane = typeof host.document.querySelector === 'function'
-						? host.document.querySelector('[data-conversation-scroll]') : null;
-					if (scrollPane && !scrollPane.id && typeof scrollPane.setAttribute === 'function' && typeof scrollPane.removeAttribute === 'function') {
-						chatRoot = scrollPane;
-						chatRoot.id = 'chat';
-						chatRoot.tavernCompatibilityIdOwner = true;
-						chatRoot.tavernCompatibilityOwners = 0;
-					} else {
-						chatRoot = host.document.createElement('div');
-						chatRoot.id = 'chat';
-						// This compatibility mount is not another chat viewport. Legacy
-						// panel padding must not add a second, page-level scroll range.
-						if (chatRoot.style) chatRoot.style.setProperty('display', 'contents', 'important');
-						// display:contents has no box, but scripts measure #chat as the reading
-						// pane (clip windows, "is my slot visible"). A 0x0 rect hides them.
-						chatRoot.getBoundingClientRect = function () {
-							const pane = host.document.querySelector('[data-conversation-scroll]');
-							return (pane || host.document.documentElement).getBoundingClientRect();
-						};
-						chatRoot.tavernCompatibilityOwners = 0;
-						host.document.body.appendChild(chatRoot);
-					}
-				}
-				ownsChatRoot = chatRoot && typeof chatRoot.tavernCompatibilityOwners === 'number';
-				if (ownsChatRoot) chatRoot.tavernCompatibilityOwners++;
-				// Legacy sorting scripts address the parent document in trusted mode.
-				// This hidden select accepts their UI events only; it has no host listeners.
-				sortControl = host.document && host.document.getElementById('world_info_sort_order');
-				if (!sortControl && host.document && host.document.createElement) {
-					sortControl = host.document.createElement('select');
-					sortControl.id = 'world_info_sort_order';
-					sortControl.hidden = true;
-					const option = host.document.createElement('option');
-					option.value = '13';
-					option.textContent = (globalThis.__dshTavernT?.("helperHost.eecbb4a2") ?? "自定义排序");
-					sortControl.appendChild(option);
-					sortControl.tavernCompatibilityOwners = 0;
-					host.document.body.appendChild(sortControl);
-				}
-				ownsSortControl = sortControl && typeof sortControl.tavernCompatibilityOwners === 'number';
-				if (ownsSortControl) sortControl.tavernCompatibilityOwners++;
-			}
 			const frameElement = frameWindow.frameElement, frameDocument = frameWindow.document;
 			const bindings = (names || ["SillyTavern", "TavernHelper", "Mvu", "EjsTemplate", "_", "toastr"]).map(function (name) {
 				const previous = Object.getOwnPropertyDescriptor(host, name);
@@ -324,16 +277,6 @@
 				if (released) return;
 				released = true;
 				if (virtualDomHandle && typeof virtualDomHandle.uninstall === 'function') virtualDomHandle.uninstall();
-				if (ownsSortControl && --sortControl.tavernCompatibilityOwners === 0) sortControl.remove();
-				if (ownsChatRoot && --chatRoot.tavernCompatibilityOwners === 0) {
-					if (chatRoot.tavernCompatibilityIdOwner) {
-						chatRoot.removeAttribute('id');
-						delete chatRoot.tavernCompatibilityIdOwner;
-						delete chatRoot.tavernCompatibilityOwners;
-					} else {
-						chatRoot.remove();
-					}
-				}
 				for (const binding of bindings) {
 					binding.active = false;
 					if (Object.getOwnPropertyDescriptor(host, binding.name)?.get !== binding.get) continue;
@@ -398,15 +341,6 @@
         function createTavernCardFrameResources({ hostWindow, hostDocument, frame, sessionId, trustedCardMode, legacyPhoneScriptIds, storage, visible }) {
             let artifacts, releaseStorage, releaseHostFacade, jqueryScope = null;
             let disposed = false;
-            if (trustedCardMode && hostWindow && !hostWindow.__dshStVirtualDomBridge && typeof installStVirtualDomHost === "function") {
-                hostWindow.__dshStVirtualDomBridge = Object.freeze({
-                    install: installStVirtualDomHost,
-                    sync: syncStVirtualDomState,
-                    subscribeExtensionsMenuItems: subscribeStExtensionsMenuItems,
-                    getExtensionsMenuItems: getStExtensionsMenuItems,
-                    uninstall: uninstallStVirtualDomHost
-                });
-            }
             function openDocument() {
                 artifacts = trustedCardMode ? createTavernHostArtifactScope({
                     document: hostDocument, sessionId, legacyPhoneScriptIds, visible
@@ -535,6 +469,7 @@
                 + 'createChatData:' + createTavernChatDataFacade.toString() + ','
                 + 'createLocalVariables:' + createTavernLocalVariables.toString() + ','
 				+ 'installBackgroundModel:' + installTavernBackgroundModel.toString() + ','
+				+ 'tavernEvents:' + JSON.stringify(ST_TAVERN_EVENTS) + ','
 				+ 'installFacade:' + installTavernHelperFacade.toString() + '});';
             if (deferred) bootstrap = '(' + startTavernHelperFromMessage.toString() + ')(' + safeMetadata + ',function(initialContext,documentToken){' + bootstrap + '});';
 			const modules = scripts.map(function (script) {

@@ -3246,8 +3246,12 @@ export async function apply(ctx, config) {
       return res?.worldInfo || res?.world || null
     },
     saveWorldBook: async (name, data, sessionId) => {
-      await dispatch('saveTavernWorldInfo', { name, data, sessionId })
-      return true
+      if (!sessionId) return false
+      const loaded = await dispatch('loadTavernWorldInfo', { name, sessionId }).catch(() => null)
+      const expectedWorldInfo = loaded?.worldInfo
+      if (!expectedWorldInfo) return false
+      const result = await dispatch('saveTavernWorldInfo', { name, worldInfo: data, expectedWorldInfo, sessionId })
+      return Boolean(result && result.updated !== false)
     },
     renameConversation: async (id, title) => dispatch('renameConversation', { id, title }),
     deleteChat: async id => dispatch('deleteChat', { id }),

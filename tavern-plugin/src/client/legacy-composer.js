@@ -52,17 +52,25 @@ function installLegacyTavernComposer() {
   return ready;
 }
 
+function findReusableVirtualSendButton(doc) {
+  const bridge = doc && doc.defaultView && (doc.defaultView.__dshStCompat?.virtualDom || doc.defaultView.__dshStVirtualDomBridge);
+  if (bridge && typeof bridge.resolveSendButton === 'function') return bridge.resolveSendButton(doc);
+  const existing = doc && typeof doc.getElementById === 'function' ? doc.getElementById('send_but') : null;
+  return existing && typeof existing.getAttribute === 'function' && existing.getAttribute('data-dsh-st-virtual-dom') ? existing : null;
+}
+
 // Preparation pages address the parent DOM. Own these controls only while that
 // preview is mounted; they must never forward a submission to the current chat.
 function installOpeningHostComposer(hostDocument, submit, report) {
   const existingSendBut = hostDocument.getElementById('send_but');
-  const reuseVirtualSendBut = Boolean(existingSendBut && typeof existingSendBut.getAttribute === 'function' && existingSendBut.getAttribute('data-dsh-st-virtual-dom'));
+  const virtualSendBut = findReusableVirtualSendButton(hostDocument);
+  const reuseVirtualSendBut = Boolean(virtualSendBut);
   if (hostDocument.getElementById('send_textarea') || (existingSendBut && !reuseVirtualSendBut)) return function () {};
   const controls = hostDocument.createElement('div');
   controls.hidden = true;
   const area = hostDocument.createElement('textarea');
   area.id = 'send_textarea';
-  const button = reuseVirtualSendBut ? existingSendBut : hostDocument.createElement('button');
+  const button = virtualSendBut || hostDocument.createElement('button');
   if (!reuseVirtualSendBut) {
     button.id = 'send_but'; button.type = 'button';
     controls.append(area, button);
@@ -141,7 +149,8 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
   }
   if (!state) {
     const existingSendBut = doc.getElementById('send_but');
-    const reuseVirtualSendBut = Boolean(existingSendBut && typeof existingSendBut.getAttribute === 'function' && existingSendBut.getAttribute('data-dsh-st-virtual-dom'));
+    const virtualSendBut = findReusableVirtualSendButton(doc);
+    const reuseVirtualSendBut = Boolean(virtualSendBut);
     if (doc.getElementById('send_textarea') || (existingSendBut && !reuseVirtualSendBut)) return function () {};
     const controls = doc.createElement('div');
     // Native regexes call focus() before reading #send_textarea.value. A
@@ -151,7 +160,7 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
     // off screen is already invisible, so no translucent opacity layer.
     controls.setAttribute('style', 'position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;');
     const area = doc.createElement('textarea');
-    const button = reuseVirtualSendBut ? existingSendBut : doc.createElement('button');
+    const button = virtualSendBut || doc.createElement('button');
     // Card scripts focus() this field programmatically; on phones that would pop
     // the soft keyboard for an invisible box, so ask for no virtual keyboard.
     area.id = 'send_textarea'; area.tabIndex = -1; area.setAttribute('inputmode', 'none');

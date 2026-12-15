@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 
-import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
+import { helperHostHarness, helperClient } from './fixtures/helper-host-harness.mjs'
 import { TAVERN_COMPATIBILITY_CAPABILITIES } from '../tavern-plugin/lib/domain/tavern-compatibility-diagnostics.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
 import { createTemplateHandlers } from '../tavern-plugin/lib/rpc/template.js'
@@ -374,4 +374,25 @@ test('getTavernHelperContext returns fresh character, null characterResourceAcce
   const second = await handlers.getTavernHelperContext({ sessionId: 'sess-sync-1' })
   assert.equal(second.context.character.description, 'v2-updated')
   assert.equal(second.context.characterResourceAccess, null)
+})
+
+test('canonical ST_TAVERN_EVENTS is frozen and shared consistently across helper runtime', () => {
+  assert.equal(Object.isFrozen(helperClient.ST_TAVERN_EVENTS), true)
+  assert.equal(helperClient.ST_TAVERN_EVENTS.MESSAGE_SENT, 'MESSAGE_SENT')
+  assert.equal(helperClient.ST_TAVERN_EVENTS.GENERATION_STARTED, 'GENERATION_STARTED')
+  assert.equal(helperClient.ST_TAVERN_EVENTS.CHARACTER_PAGE_LOADED, 'CHARACTER_PAGE_LOADED')
+  assert.equal(helperClient.ST_TAVERN_EVENTS.GENERATE_BEFORE_COMBINE_PROMPTS, 'GENERATE_BEFORE_COMBINE_PROMPTS')
+  assert.equal(helperClient.ST_TAVERN_EVENTS.WORLDINFO_UPDATED, 'worldinfo_updated')
+  assert.equal(helperClient.ST_TAVERN_EVENTS.CHARACTER_DELETED, 'characterDeleted')
+  assert.equal(helperClient.ST_TAVERN_EVENTS.CHARACTER_MANAGEMENT_DROPDOWN, 'charManagementDropdown')
+
+  const h = helperHostHarness({
+    chatId: 'chat-events-1',
+    playerName: 'Player',
+    characterName: 'Card',
+    character: { name: 'Card', avatar: 'card.png' },
+    messages: [{ message_id: 0, role: 'assistant', message: 'hello' }]
+  })
+  assert.deepEqual(plain(h.window.tavern_events), plain(helperClient.ST_TAVERN_EVENTS))
+  assert.equal(h.window.SillyTavern.event_types, h.window.tavern_events)
 })

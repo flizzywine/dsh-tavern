@@ -11,7 +11,8 @@ function installStVirtualContext(options) {
 		saveChatData,
 		saveExtensionSettings,
 		extensionSettings,
-		HelperPopup
+		HelperPopup,
+		tavernEvents
 	} = options;
 
 	const safeCopy = typeof copy === "function"
@@ -783,77 +784,11 @@ function installStVirtualContext(options) {
 		await saveCharacterDebounced();
 	}
 
-	// Ensure complete ST event_types enum without altering existing DSH dispatch strings.
-	const fullEventTypes = {
-		APP_READY: "app_ready",
-		EXTRAS_CONNECTED: "extras_connected",
-		MESSAGE_SWIPED: "MESSAGE_SWIPED",
-		MESSAGE_SENT: "MESSAGE_SENT",
-		MESSAGE_RECEIVED: "MESSAGE_RECEIVED",
-		MESSAGE_EDITED: "MESSAGE_EDITED",
-		MESSAGE_DELETED: "MESSAGE_DELETED",
-		MESSAGE_UPDATED: "MESSAGE_UPDATED",
-		MESSAGE_FILE_EMBEDDED: "message_file_embedded",
-		MESSAGE_REASONING_EDITED: "message_reasoning_edited",
-		MESSAGE_REASONING_DELETED: "message_reasoning_deleted",
-		MESSAGE_SWIPE_DELETED: "message_swipe_deleted",
-		MORE_MESSAGES_LOADED: "more_messages_loaded",
-		IMPERSONATE_READY: "impersonate_ready",
-		CHAT_CHANGED: "CHAT_CHANGED",
-		CHAT_CREATED: "CHAT_CREATED",
-		CHAT_DELETED: "chat_deleted",
-		GROUP_CHAT_CREATED: "group_chat_created",
-		GROUP_CHAT_DELETED: "group_chat_deleted",
-		GENERATION_AFTER_COMMANDS: "GENERATION_AFTER_COMMANDS",
-		GENERATION_STARTED: "GENERATION_STARTED",
-		GENERATION_STOPPED: "GENERATION_STOPPED",
-		GENERATION_ENDED: "GENERATION_ENDED",
-		SD_PROMPT_PROCESSING: "sd_prompt_processing",
-		EXTENSIONS_FIRST_LOAD: "extensions_first_load",
-		EXTENSION_SETTINGS_LOADED: "extension_settings_loaded",
-		SETTINGS_LOADED: "settings_loaded",
-		SETTINGS_UPDATED: "settings_updated",
-		SETTINGS_LOADED_BEFORE: "settings_loaded_before",
-		SETTINGS_LOADED_AFTER: "settings_loaded_after",
-		CHATCOMPLETION_SOURCE_CHANGED: "chatcompletion_source_changed",
-		CHATCOMPLETION_MODEL_CHANGED: "chatcompletion_model_changed",
-		OAI_PRESET_CHANGED_BEFORE: "oai_preset_changed_before",
-		OAI_PRESET_CHANGED_AFTER: "oai_preset_changed_after",
-		OAI_PRESET_EXPORT_READY: "oai_preset_export_ready",
-		OAI_PRESET_IMPORT_READY: "oai_preset_import_ready",
-		WORLDINFO_SETTINGS_UPDATED: "worldinfo_settings_updated",
-		WORLDINFO_UPDATED: "worldinfo_updated",
-		CHARACTER_EDITOR_OPENED: "character_editor_opened",
-		CHARACTER_EDITED: "character_edited",
-		CHARACTER_DELETED: "character_deleted",
-		CHARACTER_DUPLICATED: "character_duplicated",
-		CHARACTER_PAGE_LOADED: "CHARACTER_PAGE_LOADED",
-		USER_MESSAGE_RENDERED: "user_message_rendered",
-		CHARACTER_MESSAGE_RENDERED: "character_message_rendered",
-		FORCE_SET_BACKGROUND: "force_set_background",
-		GENERATE_BEFORE_COMBINE_PROMPTS: "GENERATE_BEFORE_COMBINE_PROMPTS",
-		GENERATE_AFTER_COMBINE_PROMPTS: "generate_after_combine_prompts",
-		GENERATE_AFTER_DATA: "generate_after_data",
-		CHAT_COMPLETION_PROMPT_READY: "chat_completion_prompt_ready",
-		CHAT_COMPLETION_SETTINGS_READY: "chat_completion_settings_ready",
-		STREAM_TOKEN_RECEIVED: "stream_token_received",
-		FILE_ATTACHMENT_DELETED: "file_attachment_deleted",
-		WORLD_INFO_ACTIVATED: "world_info_activated",
-		TEXT_COMPLETION_SETTINGS_READY: "text_completion_settings_ready",
-		ONLINE_STATUS_CHANGED: "online_status_changed",
-		IMAGE_SWIPED: "image_swiped",
-		CONNECTION_PROFILE_LOADED: "connection_profile_loaded",
-		TOOL_CALLS_PERFORMED: "tool_calls_performed",
-		TOOL_CALLS_RENDERED: "tool_calls_rendered",
-		CHARACTER_MANAGEMENT_DROPDOWN: "character_management_dropdown",
-		SECRET_WRITTEN: "secret_written",
-		SECRET_DELETED: "secret_deleted",
-		SECRET_ROTATED: "secret_rotated",
-		PRESET_CHANGED: "preset_changed",
-		PRESET_DELETED: "preset_deleted",
-		MAIN_API_CHANGED: "main_api_changed"
-	};
-	win.tavern_events = Object.assign({}, fullEventTypes, win.tavern_events || {});
+	// Ensure win.tavern_events is populated from the canonical ST_TAVERN_EVENTS registry.
+	const baseEvents = tavernEvents && typeof tavernEvents === "object"
+		? tavernEvents
+		: (typeof ST_TAVERN_EVENTS === "object" && ST_TAVERN_EVENTS ? ST_TAVERN_EVENTS : null);
+	win.tavern_events = Object.assign({}, baseEvents || {}, win.tavern_events || {});
 
 	// --- 6. Attach all ST Virtual Context members to facade ---
 	Object.defineProperty(facade, "characters", {
@@ -895,7 +830,6 @@ function installStVirtualContext(options) {
 		saveCharacter: saveCharacter,
 		saveCharacterDebounced: saveCharacterDebounced,
 		clearChat: clearChat,
-		saveChat: saveChatData,
 		saveChatConditional: saveChatData,
 		// Macros
 		registerMacro: registerMacro,

@@ -535,33 +535,11 @@
 			window.TavernHelper = helper;
 			const sillyTavern = {
                 variables: Object.freeze({ local: localVariables.api }),
-				substituteParams: function (value) { return window.substitudeMacros(value); },
 				Popup: HelperPopup,
 				POPUP_TYPE: Object.freeze({ DISPLAY: "display", TEXT: "text", CONFIRM: "confirm", INPUT: "input" }),
 				POPUP_RESULT: Object.freeze({ AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null, CUSTOM1: 2 }),
 				extensionSettings: settingsView(),
-				// These ST rewriting/media restrictions are disabled in Tavern rendering.
-				powerUserSettings: Object.freeze({ auto_fix_generated_markdown: false, trim_sentences: false, forbid_external_media: false, encode_tags: false }),
-				get characters() {
-					const character = options.readCharacter ? options.readCharacter() : context().character;
-					if (!character || typeof character !== "object") return [];
-					const current = copy(character);
-                    if (!current.data) current.data = copy(character);
-                    // Legacy exports wrap scripts in {type, value}; expose the same
-                    // effective script records that the host execution reader uses.
-                    const extensions = current.data.extensions;
-                    if (Array.isArray(extensions?.TavernHelper_scripts)) {
-                        extensions.TavernHelper_scripts = extensions.TavernHelper_scripts.map(function (entry) {
-                            if (entry?.type !== "script" || !entry.value || typeof entry.value !== "object" || Array.isArray(entry.value)) return entry;
-                            return Object.assign({}, entry.value, { type: entry.type,
-                                enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true });
-                        });
-                    }
-					if (!current.avatar) current.avatar = String(current.path || "");
-					return [current];
-				},
 				get characterId() { return context().character && typeof context().character === "object" ? 0 : undefined; },
-				chatCompletionSettings: {},
 				ToolManager: Object.freeze({ isToolCallingSupported: function () { return false; } }),
 				isToolCallingSupported: function () { return false; },
 				canPerformToolCalls: function () { return false; },
@@ -658,7 +636,8 @@
 					saveChatData: saveChatData,
 					saveExtensionSettings: saveExtensionSettings,
 					extensionSettings: extensionSettings,
-					HelperPopup: HelperPopup
+					HelperPopup: HelperPopup,
+					tavernEvents: options.tavernEvents
 				});
 			}
 			options.installContext({ window, facade: sillyTavern, context, readChat: chatData.chat, readExtensionSettings: () => extensionSettings });

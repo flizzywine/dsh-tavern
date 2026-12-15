@@ -156,6 +156,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         return promise;
     }
 
+    stCompatFetch.__dshStCompatHttpInterceptor = true;
     w.fetch = stCompatFetch;
     return function disposeStCompatHttpInterceptor() {
         if (w.fetch === stCompatFetch) w.fetch = original;

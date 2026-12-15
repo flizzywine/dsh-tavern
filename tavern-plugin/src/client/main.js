@@ -1199,17 +1199,12 @@ window.__ModuleLoader__.load({
             syncStVirtualDomState,
             subscribeStExtensionsMenuItems,
             getStExtensionsMenuItems,
-            uninstallStVirtualDomHost
+            uninstallStVirtualDomHost,
+            isStVirtualDomNode,
+            resolveStVirtualSendButton
         } = stVirtualDomClient;
-        if (typeof window !== "undefined" && window) {
-            window.__dshStVirtualDomBridge = Object.freeze({
-                install: installStVirtualDomHost,
-                sync: syncStVirtualDomState,
-                subscribeExtensionsMenuItems: subscribeStExtensionsMenuItems,
-                getExtensionsMenuItems: getStExtensionsMenuItems,
-                uninstall: uninstallStVirtualDomHost
-            });
-        }
+// @include st-compat/index.js
+        registerStCompatHostBridge({ window: typeof window !== "undefined" ? window : null, virtualDom: stVirtualDomClient });
 
 // @include features/reasoning-stream.js
 
@@ -1299,7 +1294,6 @@ window.__ModuleLoader__.load({
 // @include features/opening-setup-form.js
 // @include features/opening-setup-template.js
 // @include modules/card-update-dialog.js
-// @include st-compat/http-interceptor.js
 // @include modules/script-card-update.js
 // @include features/sidebar.js
 
@@ -1670,8 +1664,12 @@ function clipReplayCore() {
 			tavernSessionSignals = signals;
 			ctx.effect(function () { return function () { if (tavernSessionSignals === signals) tavernSessionSignals = undefined; }; }, "dsh-tavern: remote session signals");
 			ctx.effect(function () { return tavernRuntimeGenerationMonitor.start(); }, "dsh-tavern: runtime generation monitor");
-            ctx.effect(() => installStCompatHttpInterceptor({ window, onCardMutated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "st-compat-http"); } }), "dsh-tavern: st-compat virtual backend http interceptor");
-            ctx.effect(() => installTavernScriptCardUpdate({ window, rpc, onUpdated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "script-card-update"); } }), "dsh-tavern: card scripts updating their own card");
+            ctx.effect(() => installStCompatClientHttpLayer({
+                window,
+                rpc,
+                onCardMutated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "st-compat-http"); },
+                onCardUpdated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "script-card-update"); }
+            }), "dsh-tavern: st-compat http layer & card script update");
             // Host shortcuts and exit registration; the plugin starts its own session runtime.
             stageEffect(() => galStageShortcut(ctx), "dsh-tavern: stage keyboard shortcut");
             stageEffect(() => galStageLifetime(), "dsh-tavern: stage visibility lifetime");
@@ -1934,6 +1932,8 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.ST_VIRTUAL_DOM_CATEGORIES = ST_VIRTUAL_DOM_CATEGORIES;
 		exports.ST_VIRTUAL_DOM_SPECS = ST_VIRTUAL_DOM_SPECS;
 		exports.ST_VIRTUAL_DOM_SPEC_BY_ID = ST_VIRTUAL_DOM_SPEC_BY_ID;
+		exports.ST_TAVERN_EVENTS = ST_TAVERN_EVENTS;
+		exports.installStCompatClientHttpLayer = installStCompatClientHttpLayer;
 		exports.installStVirtualDomHost = installStVirtualDomHost;
 		exports.syncStVirtualDomState = syncStVirtualDomState;
 		exports.subscribeStExtensionsMenuItems = subscribeStExtensionsMenuItems;

@@ -905,4 +905,14 @@ export function installStVirtualDomHost(options = {}) {
 	};
 }
 
+export function isStVirtualDomNode(node) {
+	return Boolean(node && typeof node.getAttribute === "function" && node.getAttribute("data-dsh-st-virtual-dom"));
+}
+
+export function resolveStVirtualSendButton(doc) {
+	if (!doc || typeof doc.getElementById !== "function") return null;
+	const existing = doc.getElementById("send_but");
+	return isStVirtualDomNode(existing) ? existing : null;
+}
+
 export { ST_VIRTUAL_DOM_CATEGORIES, ST_VIRTUAL_DOM_SPECS, ST_VIRTUAL_DOM_SPEC_BY_ID };

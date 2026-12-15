@@ -797,12 +797,38 @@ test('routes.js single-point mount and client http-interceptor coexist with scri
     await win.fetch('/api/dsh-tavern/listCards', { method: 'POST', body: '{}' })
     assert.equal(forwarded.at(-1).sessionHeader, null)
 
-    // 4. /api/characters/edit still hits script-card-update confirmation dialog (returns 409 when declined)
+    // 4. /api/characters/edit for current card still hits script-card-update confirmation dialog (returns 409 when declined)
     const form = new FormData()
     form.set('avatar_url', 'A.png')
     form.set('json_data', JSON.stringify({ data: { name: 'A', description: 'changed', extensions: {} } }))
     const editResp = await win.fetch('/api/characters/edit', { method: 'POST', body: form })
     assert.equal(editResp.status, 409)
+
+    // 5. P0 non-shadowing: /api/settings/get, independent /api/worldinfo/*, and non-current /api/characters/get
+    // pass through to the ST Virtual Backend with X-DSH-Tavern-Session-Id instead of being swallowed.
+    await win.fetch('/api/settings/get', { method: 'POST', body: '{}' })
+    assert.equal(forwarded.at(-1).url, '/api/settings/get')
+    assert.equal(forwarded.at(-1).sessionHeader, 'session-42')
+
+    await win.fetch('/api/worldinfo/edit', { method: 'POST', body: JSON.stringify({ name: 'IndependentBook', data: { entries: {} } }) })
+    assert.equal(forwarded.at(-1).url, '/api/worldinfo/edit')
+    assert.equal(forwarded.at(-1).sessionHeader, 'session-42')
+
+    await win.fetch('/api/worldinfo/get', { method: 'POST', body: JSON.stringify({ name: 'IndependentBook' }) })
+    assert.equal(forwarded.at(-1).url, '/api/worldinfo/get')
+    assert.equal(forwarded.at(-1).sessionHeader, 'session-42')
+
+    await win.fetch('/api/worldinfo/delete', { method: 'POST', body: JSON.stringify({ name: 'IndependentBook' }) })
+    assert.equal(forwarded.at(-1).url, '/api/worldinfo/delete')
+    assert.equal(forwarded.at(-1).sessionHeader, 'session-42')
+
+    await win.fetch('/api/characters/get', { method: 'POST', body: JSON.stringify({ avatar_url: 'Other.png' }) })
+    assert.equal(forwarded.at(-1).url, '/api/characters/get')
+    assert.equal(forwarded.at(-1).sessionHeader, 'session-42')
+
+    // 6. Verify saveWorldBook optimistic-lock contract (loadTavernWorldInfo -> saveTavernWorldInfo)
+    const indexSrc = await readFile(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
+    assert.match(indexSrc, /saveWorldBook:\s*async[\s\S]*loadTavernWorldInfo[\s\S]*saveTavernWorldInfo[\s\S]*worldInfo:\s*data[\s\S]*expectedWorldInfo/)
 
     stopCardUpdate()
     stopInterceptor()
