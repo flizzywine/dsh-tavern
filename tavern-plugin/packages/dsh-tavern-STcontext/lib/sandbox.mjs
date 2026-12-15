@@ -44,8 +44,15 @@ export function executeScript(source, input, { kind = 'function', stage = 'scrip
   const runtime = engine.newRuntime();
   runtime.setMemoryLimit(64 * 1024 * 1024);
   runtime.setMaxStackSize(1024 * 1024);
-  const deadline = Date.now() + Math.min(Math.max(timeout, 1), 2000);
-  runtime.setInterruptHandler(() => Date.now() >= deadline);
+  const budget = Math.min(Math.max(timeout, 1), 2000);
+  const deadline = performance.now() + budget;
+  // Attribute a timeout only to a deadline check that actually stopped work.
+  let timedOut = false;
+  function checkDeadline() {
+    if (performance.now() >= deadline) timedOut = true;
+    return timedOut;
+  }
+  runtime.setInterruptHandler(checkDeadline);
   const context = runtime.newContext();
   let result;
   try {
@@ -76,7 +83,9 @@ export function executeScript(source, input, { kind = 'function', stage = 'scrip
     // Allow async pure computations, but no timers or indefinitely pending work.
     let state = context.getPromiseState(result.value), jobs = 0;
     while (state.type === 'pending') {
-      if (++jobs > 1000 || Date.now() >= deadline || !runtime.hasPendingJob()) throw new Error('脚本异步任务未完成或超时');
+      if (checkDeadline()) throw new Error('脚本执行超时');
+      if (++jobs > 1000) throw new Error('脚本异步任务数量超过限制');
+      if (!runtime.hasPendingJob()) throw new Error('脚本异步任务未完成');
       const pending = runtime.executePendingJobs(1);
       if (pending.error) { pending.error.dispose(); throw new Error('脚本异步任务失败'); }
       state = context.getPromiseState(result.value);
@@ -89,8 +98,12 @@ export function executeScript(source, input, { kind = 'function', stage = 'scrip
       return JSON.parse(output);
     } finally { if (handle !== result.value) handle.dispose(); }
   } catch (error) {
-    const detail = Date.now() >= deadline ? '脚本执行超时' : String(error?.message || error).slice(0, 350);
-    throw new Error(stage + '：' + detail);
+    if (timedOut) {
+      const hint = stage === 'FinalRequestProcessing'
+        ? '。当前预设的最终请求处理耗时过长，可能与历史消息数量或文本长度有关，尚未发送模型请求。' : '';
+      throw new Error(`${stage}：脚本执行超时（限制 ${budget} ms）${hint}`);
+    }
+    throw new Error(stage + '：' + String(error?.message || error).slice(0, 350));
   } finally {
     if (result?.error) result.error.dispose();
     if (result?.value) result.value.dispose();

@@ -2,6 +2,21 @@ const kinds = { 'writing-rules': 'writingRules', guide: 'guide', script: 'script
 const contextKinds = new Set(['character', 'persona', 'worldbook', ...Object.keys(kinds)]);
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 
+// Normal generation may already have staged this input and an empty reply.
+// Schema 1 omits the placeholder flag, so require a matching tail, not just empty prose.
+function completedHistory({ reason, history, input }) {
+  const reply = history.at(-1), user = history.at(-2);
+  if (reason !== 'normal' || reply?.role !== 'assistant' || reply.text !== '' || reply.greeting ||
+      !Number.isSafeInteger(reply.turn) || reply.turn < 1 || reply.hidden || reply.is_hidden || reply.tavernHidden) return history;
+  if (user?.role === 'user') {
+    if (user.turn !== reply.turn || user.hidden || user.is_hidden || user.tavernHidden ||
+        (user.text !== input.raw && user.text !== input.text)) return history;
+    return history.slice(0, -2);
+  }
+  // A continuation with no player input stages only the assistant.
+  return input.raw === '' && input.text === '' && !reply.input ? history.slice(0, -1) : history;
+}
+
 /** Adapt upstream's public DTO; internal revisions/checkpoints never enter the compiler. */
 export function compilerMaterials(materials) {
   const m = materials;
@@ -21,7 +36,7 @@ export function compilerMaterials(materials) {
   return structuredClone({
     // Upstream schema 1 guarantees complete visible history without a separate flag.
     schemaVersion: 1, completeness: { history: 'all-visible' }, gameId: m.gameId,
-    trigger: m.reason === 'normal' ? 'normal' : 'regenerate', history: m.history,
+    trigger: m.reason === 'normal' ? 'normal' : 'regenerate', history: completedHistory(m),
     ...(m.scriptState ? { scriptState: m.scriptState } : {}),
     input: { raw: m.input.raw, projected: m.input.text, ...(typeof m.input.sourceText === 'string' ? { sourceText: m.input.sourceText } : {}) },
     card: { name: m.identities.characterName }, persona: { name: m.identities.playerName },

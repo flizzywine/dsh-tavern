@@ -14,9 +14,15 @@ export function selectGenerationModel(value) {
   return model;
 }
 
+// The preference is a host-side transport control, not a preset request field.
+export function generationTransport(request, apiStreaming) {
+  if (!needsProtocolTransport(request)) return 'dsh'
+  return apiStreaming === true ? 'sse' : 'json'
+}
+
 /** One-shot generation using DSH controls and, when needed, a plugin protocol transport. */
 export function createDshGeneration({ llm, meter, protocolTransport }) {
-  return async function runIsolated({ request, reverieSystemPrompt, signal }) {
+  return async function runIsolated({ request, reverieSystemPrompt, apiStreaming, signal }) {
     signal?.throwIfAborted()
     request = structuredClone(request)
     const names = validateRequestProtocol(request)
@@ -34,10 +40,11 @@ export function createDshGeneration({ llm, meter, protocolTransport }) {
     if (request.maxTokens !== undefined && !positive(request.maxTokens)) throw new Error('maxTokens 必须是正整数')
     if (request.contextLimit !== undefined && !positive(request.contextLimit)) throw new Error('contextLimit 必须是正整数')
     if (request.temperature !== undefined && (!Number.isFinite(request.temperature) || request.temperature < 0 || request.temperature > 2)) throw new Error('temperature 必须在 0 到 2 之间')
-    const extended = needsProtocolTransport(request)
+    const transport = generationTransport(request, apiStreaming)
+    const extended = transport !== 'dsh'
     if (extended && !protocolTransport) throw fail('STCONTEXT_PROTOCOL_ROUTE_UNSUPPORTED',
       stop ? '当前正文模型需要停止串兼容发送接口；未发送请求' : '当前环境未提供工具选择/签名兼容发送接口；未降级发送')
-    const route = extended ? protocolTransport.capture(model, { stop: !!stop, reverieSystemPrompt }) : undefined
+    const route = extended ? protocolTransport.capture(model, { stop: !!stop, reverieSystemPrompt, streaming: transport === 'sse' }) : undefined
     const config = { ...model }
     if (stop && !extended) config.stop = stop
     if (request.maxTokens !== undefined) config.maxTokens = request.maxTokens

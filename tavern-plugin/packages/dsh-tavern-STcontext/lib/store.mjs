@@ -273,7 +273,7 @@ export function createPresetStore(tavern, now = Date.now) {
           if (input.personaDescription?.trim()) next.personaDescription = input.personaDescription;
           else delete next.personaDescription;
         }
-        for (const key of ['injectNarrativeDamper', 'injectFateDice']) if (Object.hasOwn(input, key)) {
+        for (const key of ['apiStreaming', 'injectNarrativeDamper', 'injectFateDice']) if (Object.hasOwn(input, key)) {
           const value = input[key];
           if (value === true) next[key] = true;
           else if (value === false || value === null) delete next[key];
