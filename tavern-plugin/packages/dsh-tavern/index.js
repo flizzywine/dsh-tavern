@@ -1,7 +1,11 @@
 // Queue a directory switch for when Desktop exits, then ask it to quit and reopen it.
 import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
 import { basename, join } from 'node:path'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, createWriteStream, readFileSync } from 'node:fs'
+import { mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
 import { inspectInstallation, validateInstallationRequest } from './lib/installation.mjs'
 import { readAchievementLibrary } from './lib/achievements.mjs'
@@ -15,17 +19,75 @@ import { consumeProfileContinuation, initializeDefaultProfile, setDefaultProfile
 /** Shared RPC channel owned by this plugin; the browser half calls it by name. */
 const CHANNEL = '/profile-bridge'
 const LOGO_PATH = `${CHANNEL}/logo.png`
+const OFFLINE_UPLOAD_PATH = `${CHANNEL}/offline-update-upload`
+const OFFLINE_UPLOAD_MAX_BYTES = 50 * 1024 * 1024
+const OFFLINE_UPLOAD_MAX_AGE_MS = 60 * 60 * 1000
+const UPLOAD_ID_RE = /^[0-9a-f-]{36}$/
 
 /** Control requests are tiny; anything larger is refused instead of buffered. */
 const BODY_LIMIT_BYTES = 64 * 1024
 
+function offlineUploadDir(paths) {
+  return join(paths.stateDir, 'offline-uploads')
+}
+
+async function sweepOfflineUploads(dir) {
+  const now = Date.now()
+  for (const name of await readdir(dir).catch(() => [])) {
+    const file = join(dir, name)
+    const info = await stat(file).catch(() => null)
+    if (info && now - info.mtimeMs > OFFLINE_UPLOAD_MAX_AGE_MS) {
+      await rm(file, { force: true }).catch(() => {})
+    }
+  }
+}
+
+async function receiveOfflineUpload(req, dir) {
+  await mkdir(dir, { recursive: true })
+  void sweepOfflineUploads(dir)
+  const id = randomUUID()
+  const file = join(dir, `${id}.zip`)
+  let size = 0
+  const meter = new Transform({
+    transform(chunk, _encoding, done) {
+      size += chunk.length
+      if (size > OFFLINE_UPLOAD_MAX_BYTES) {
+        done(Object.assign(new Error(`离线安装包不能超过 ${Math.round(OFFLINE_UPLOAD_MAX_BYTES / 1048576)} MB`), { code: 'payload-too-large' }))
+      } else {
+        done(null, chunk)
+      }
+    },
+  })
+  try {
+    await pipeline(req, meter, createWriteStream(file, { mode: 0o600 }))
+  } catch (error) {
+    await rm(file, { force: true }).catch(() => {})
+    throw error
+  }
+  if (!size) {
+    await rm(file, { force: true }).catch(() => {})
+    fail('bad-request', '上传的离线安装包是空的。')
+  }
+  return { id, size }
+}
+
+async function resolveOfflineUpload(dir, uploadId) {
+  const id = String(uploadId || '')
+  if (!UPLOAD_ID_RE.test(id)) fail('not-found', '上传的离线安装包不存在或已过期，请重新导入。')
+  const file = join(dir, `${id}.zip`)
+  const info = await stat(file).catch(() => null)
+  if (!info?.isFile()) fail('not-found', '上传的离线安装包不存在或已过期，请重新导入。')
+  return { file, remove: () => rm(file, { force: true }).catch(() => {}) }
+}
+
 const updateActions = new Map([
   ['update-status', 'status'], ['check-update', 'check'],
   ['start-update', 'start'], ['cancel-update', 'cancel'], ['restart-desktop-update', 'restart'],
+  ['inspect-offline-update', 'inspectOffline'], ['start-offline-update', 'startOffline'],
 ])
 let installedUpdater
 
-async function runUpdate(method, paths) {
+async function runUpdate(method, paths, payload) {
   const installation = inspectInstallation(paths)
   const next = paths.host === 'next'
   const original = paths.activeDir === join(paths.profilesDir, 'desktop')
@@ -39,7 +101,7 @@ async function runUpdate(method, paths) {
   // The Windows publisher needs the native desktop's exit gate to replace the running install.
   const standaloneWindows = !next && !desktopApp && process.platform === 'win32'
   const canUpdate = !standaloneWindows && (isActiveTavern(paths, installation) || (next && original))
-  if (['start', 'cancel', 'restart'].includes(method) && !canUpdate) {
+  if (['start', 'startOffline', 'cancel', 'restart'].includes(method) && !canUpdate) {
     if (standaloneWindows) fail('update-unavailable', '请打开官方 DeepSeek Harness，切换到酒馆并停止独立后台后，再在启动器中更新。')
     fail('update-unavailable', next ? '请在 NEXT 的原版 DSH 或酒馆配置中更新。' : '请先切换到 DSH 酒馆，再在启动器中更新。')
   }
@@ -59,6 +121,35 @@ async function runUpdate(method, paths) {
     service.catch(() => { if (installedUpdater?.service === service) installedUpdater = undefined })
   }
   const updater = await installedUpdater.service
+  if (method === 'inspectOffline') {
+    if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线包预检，请先升级到支持离线升级的版本。')
+    const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
+    try {
+      const inspection = await updater.inspectOffline(taken.file)
+      return { uploadId: payload.uploadId, inspection, canUpdate }
+    } catch (error) {
+      await taken.remove()
+      throw error
+    }
+  }
+  if (method === 'startOffline') {
+    if (typeof updater.inspectOffline !== 'function' || typeof updater.startOffline !== 'function') {
+      fail('update-unavailable', '当前酒馆版本不支持离线包升级。')
+    }
+    const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
+    try {
+      if (next) {
+        const inspected = await updater.inspectOffline(taken.file)
+        if (!inspected.compatible) fail('incompatible', inspected.compatibilityReason || '当前宿主版本与该离线安装包不兼容。')
+        const scheduled = await runSwitch('install', paths, { confirmed: true, offlineArchive: taken.file }, installation)
+        return { ...(await updater.status()), canUpdate: false, scheduled }
+      }
+      return { ...await updater.startOffline(taken.file, { cleanupArchive: true }), canUpdate }
+    } catch (error) {
+      await taken.remove()
+      throw error
+    }
+  }
   if (method === 'restart') {
     if (next || !isOfficialDesktopApp()) fail('not-desktop', '请在官方 DeepSeek Harness 中重启应用。')
     const current = await updater.status()
@@ -114,6 +205,7 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
   // Snapshot before quitting: detached children lose a trustworthy parent once it exits.
   const ownership = await captureOwnedProcesses([process.pid, process.ppid])
   const result = await scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
+    ...(typeof request.offlineArchive === 'string' && request.offlineArchive ? { offlineArchive: request.offlineArchive } : {}),
     home: paths.home, profilesRoot: management?.profilesRoot ?? paths.profilesDir, liveDir: management?.liveDir ?? paths.activeDir,
     activeName: paths.activeName, targetDir: target?.dir, stateDir: paths.stateDir,
     stamp: new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid,
@@ -155,6 +247,26 @@ async function handleCall(ctx, endpoint, payload) {
       const method = updateActions.get(endpoint)
       if (!method || method === 'restart') fail('unsupported', '此操作仅适用于桌面宿主。')
       if (!updater) fail('update-unavailable', '酒馆更新服务尚未加载。')
+      if (method === 'inspectOffline') {
+        if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线包预检。')
+        const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
+        try {
+          return { ok: true, value: { uploadId: payload.uploadId, inspection: await updater.inspectOffline(taken.file), canUpdate: true } }
+        } catch (error) {
+          await taken.remove()
+          throw error
+        }
+      }
+      if (method === 'startOffline') {
+        if (typeof updater.startOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线包升级。')
+        const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
+        try {
+          return { ok: true, value: { ...await updater.startOffline(taken.file, { cleanupArchive: true }), canUpdate: true } }
+        } catch (error) {
+          await taken.remove()
+          throw error
+        }
+      }
       return { ok: true, value: { ...await updater[method](), canUpdate: true } }
     }
     if (endpoint === 'status') return { ok: true, value: statusPayload(paths) }
@@ -164,7 +276,7 @@ async function handleCall(ctx, endpoint, payload) {
       return { ok: true, value: setDefaultProfile(paths.home, payload?.profile) }
     }
     if (endpoint === 'restart-update') return { ok: true, value: confirmNextUpdate(paths, payload?.stamp) }
-    if (updateActions.has(endpoint)) return { ok: true, value: await runUpdate(updateActions.get(endpoint), paths) }
+    if (updateActions.has(endpoint)) return { ok: true, value: await runUpdate(updateActions.get(endpoint), paths, payload) }
     if (['link', 'unlink', 'install', 'relocate', 'uninstall'].includes(endpoint)) return { ok: true, value: await runSwitch(endpoint, paths, payload) }
     if (endpoint === 'shortcut' && paths.host !== 'next') return { ok: true, value: createTavernShortcut({ paths }) }
     if (endpoint === 'openOriginal') return { ok: true, value: await openOriginal() }
@@ -299,6 +411,33 @@ export function apply(ctx) {
       },
     }), 'profile-bridge: ' + filename)
   }
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OFFLINE_UPLOAD_PATH,
+    auth: 'required',
+    handler: async (req, res, peer) => {
+      try {
+        const rejection = rejectRequest(ctx, req, peer)
+        if (rejection !== undefined) {
+          res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
+          res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')
+          return
+        }
+        if (req.method !== 'POST') {
+          res.writeHead(405, { allow: 'POST', 'content-type': 'text/plain; charset=utf-8' })
+          res.end('method not allowed')
+          return
+        }
+        const upload = await receiveOfflineUpload(req, offlineUploadDir(launcherPaths(ctx)))
+        sendJson(res, 200, { ok: true, uploadId: upload.id, size: upload.size })
+      } catch (error) {
+        const status = error?.code === 'payload-too-large' ? 413 : 400
+        if (!res.headersSent) sendJson(res, status, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        else res.destroy()
+      }
+    },
+  }), 'profile-bridge: offline update upload')
 
   // Preferred: the Connection service's own channel registry (it also applies the
   // browser-trust fence and session authentication).

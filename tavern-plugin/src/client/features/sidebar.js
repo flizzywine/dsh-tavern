@@ -622,6 +622,39 @@
             const performUpdate = () => updater.current?.perform();
             const cancelUpdate = () => updater.current?.cancel();
             const restartUpdate = () => updater.current?.restart();
+            const offlineUpdateInputRef = React.useRef(null);
+            const [offlineUpdateBusy, setOfflineUpdateBusy] = React.useState(false);
+            const [offlineUpdateReview, setOfflineUpdateReview] = React.useState(null);
+            async function handleOfflineUpdateFile(file) {
+                if (!file || offlineUpdateBusy || !updater.current || updater.current.isBusy(updateStatus)) return;
+                setOfflineUpdateBusy(true);
+                setOfflineUpdateReview(null);
+                try {
+                    const response = await fetch("/api/dsh-tavern/offline-update-upload", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/octet-stream" },
+                        body: file
+                    });
+                    const uploaded = await response.json().catch(() => ({ ok: false, error: "HTTP " + response.status }));
+                    if (!response.ok || uploaded?.ok !== true || !uploaded.uploadId) {
+                        throw new Error(uploaded?.error || ("上传失败（HTTP " + response.status + "）"));
+                    }
+                    const inspected = await updater.current.inspectOffline(uploaded.uploadId);
+                    if (inspected && inspected.inspection) {
+                        setOfflineUpdateReview({ uploadId: uploaded.uploadId, fileName: file.name, inspection: inspected.inspection });
+                    }
+                } catch (err) {
+                    tavernErrorHub.report("离线包更新", err);
+                } finally {
+                    setOfflineUpdateBusy(false);
+                }
+            }
+            async function confirmOfflineUpdate() {
+                if (!offlineUpdateReview || !offlineUpdateReview.inspection?.compatible || offlineUpdateBusy) return;
+                const { uploadId } = offlineUpdateReview;
+                setOfflineUpdateReview(null);
+                await updater.current?.performOffline(uploadId);
+            }
 			const lastModeSession = React.useRef(null);
 			const fileRef = React.useRef(null);
 			// the picker's 「导入人物卡」 also takes a card ZIP (the 导入卡片 sheet, card-zip-entry.js),
@@ -2288,17 +2321,44 @@
 			const checkingOrRunning = updater.current?.isBusy(updateStatus) ?? false;
 			const awaitingDesktopRestart = updateStatus.phase === "completed" && updateStatus.host === "desktop" && updateStatus.requiresRestart;
 			const cancelSupported = ["running", "cancelling"].includes(updateStatus.phase) && updateStatus.cancellable === true;
+			const offlineImportAllowed = !checkingOrRunning && !offlineUpdateBusy && !awaitingDesktopRestart && updateStatus.phase !== "restart-required" && updateStatus.phase !== "installed-restart-required";
+			const offlineImportButton = offlineImportAllowed
+				? h("button", { className: "dsh-tavern-update-button", title: "导入离线安装包升级", onClick: function () { offlineUpdateInputRef.current?.click(); } }, "离线包")
+				: null;
 			const updateActions = updateStatus.phase === "update-available" || updateStatus.phase === "repair-required"
 				? h("div", { className: "dsh-tavern-update-actions" },
 					h("button", { className: "dsh-tavern-update-button", onClick: checkUpdate }, (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新")),
+					offlineImportButton,
 					h("button", { className: "dsh-tavern-update-button primary", onClick: performUpdate }, updateStatus.phase === "repair-required" ? (globalThis.__dshTavernT?.("sidebar.83e57eee") ?? "修复安装") : (globalThis.__dshTavernT?.("sidebar.08803ecc") ?? "进行更新")))
 				: updateStatus.awaitingDesktopExit
 					? h("div", { className: "dsh-tavern-update-actions" },
 						h("button", { className: "dsh-tavern-update-button primary", onClick: restartUpdate }, "重启并应用更新"),
 						cancelSupported ? h("button", { className: "dsh-tavern-update-button", disabled: updateStatus.phase === "cancelling", onClick: cancelUpdate }, updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (globalThis.__dshTavernT?.("sidebar.d00d1d7d") ?? "取消更新")) : null)
 				: h("div", { className: "dsh-tavern-update-actions" },
-					h("button", { className: "dsh-tavern-update-button", disabled: checkingOrRunning || awaitingDesktopRestart || updateStatus.phase === "restart-required" || updateStatus.phase === "installed-restart-required", onClick: checkUpdate }, awaitingDesktopRestart ? (globalThis.__dshTavernT?.("sidebar.363d6b9d") ?? "请重启 Desktop") : updateStatus.phase === "checking" ? (globalThis.__dshTavernT?.("common.481ee2d4") ?? "正在检查…") : (updateStatus.phase === "running" ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : (updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (updateStatus.phase === "blocked" ? (globalThis.__dshTavernT?.("sidebar.12950857") ?? "等待安全停止") : (updateStatus.phase === "installed-restart-required" ? (globalThis.__dshTavernT?.("sidebar.f6c8c46b") ?? "请手动重启") : (updateStatus.phase === "restart-required" ? (globalThis.__dshTavernT?.("sidebar.a29a2f7d") ?? "重启 Desktop 后可用") : (upToDateQuiet ? (globalThis.__dshTavernT?.("sidebar.97568d7a") ?? "✓ 已是最新") : (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新")))))))),
+					h("button", { className: "dsh-tavern-update-button", disabled: checkingOrRunning || offlineUpdateBusy || awaitingDesktopRestart || updateStatus.phase === "restart-required" || updateStatus.phase === "installed-restart-required", onClick: checkUpdate }, offlineUpdateBusy ? "校验离线包…" : awaitingDesktopRestart ? (globalThis.__dshTavernT?.("sidebar.363d6b9d") ?? "请重启 Desktop") : updateStatus.phase === "checking" ? (globalThis.__dshTavernT?.("common.481ee2d4") ?? "正在检查…") : (updateStatus.phase === "running" ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : (updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (updateStatus.phase === "blocked" ? (globalThis.__dshTavernT?.("sidebar.12950857") ?? "等待安全停止") : (updateStatus.phase === "installed-restart-required" ? (globalThis.__dshTavernT?.("sidebar.f6c8c46b") ?? "请手动重启") : (updateStatus.phase === "restart-required" ? (globalThis.__dshTavernT?.("sidebar.a29a2f7d") ?? "重启 Desktop 后可用") : (upToDateQuiet ? (globalThis.__dshTavernT?.("sidebar.97568d7a") ?? "✓ 已是最新") : (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新")))))))),
+					offlineImportButton,
 					cancelSupported ? h("button", { className: "dsh-tavern-update-button", disabled: updateStatus.phase === "cancelling", onClick: cancelUpdate }, updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (globalThis.__dshTavernT?.("sidebar.d00d1d7d") ?? "取消更新")) : null);
+			const offlineUpdateDialog = offlineUpdateReview ? h(packUi.Modal, {
+				title: "确认离线包升级",
+				busy: offlineUpdateBusy,
+				onClose: function () { if (!offlineUpdateBusy) setOfflineUpdateReview(null); },
+				foot: h("footer", null,
+					h(packUi.Button, { variant: "primary", disabled: offlineUpdateBusy || !offlineUpdateReview.inspection?.compatible, onClick: function () { void confirmOfflineUpdate(); } }, "确认升级"),
+					h(packUi.Button, { disabled: offlineUpdateBusy, onClick: function () { setOfflineUpdateReview(null); } }, (globalThis.__dshTavernT?.("common.625fb26b") ?? "取消"))
+				)
+			},
+				h("p", null, "当前版本：v" + (offlineUpdateReview.inspection?.currentVersion || "未知") + " · " + ((offlineUpdateReview.inspection?.currentCommit || "").slice(0, 7) || "未知")),
+				h("p", null, "离线包版本：v" + (offlineUpdateReview.inspection?.version || "未知") + " · " + ((offlineUpdateReview.inspection?.revision || "").slice(0, 7) || "未知")
+					+ "（" + (offlineUpdateReview.inspection?.relation === "downgrade" ? "降级" : offlineUpdateReview.inspection?.relation === "reinstall" ? "同版本修复重装" : "升级") + "）"),
+				offlineUpdateReview.inspection?.relation === "downgrade" ? h("p", { className: "dsh-tavern-update-status error", role: "alert" }, "注意：该离线包版本低于当前已安装版本，确认降级吗？") : null,
+				offlineUpdateReview.inspection?.compatible
+					? h("p", null, "✓ 宿主兼容性检查通过")
+					: h("p", { className: "dsh-tavern-update-status error", role: "alert" }, offlineUpdateReview.inspection?.compatibilityReason),
+				offlineUpdateReview.inspection?.compatible
+					? h("p", null, offlineUpdateReview.inspection?.depsChanged ? "此版本包含依赖变更，安装时将通过 npmmirror 镜像拉取变更依赖（不依赖 GitHub）。" : "依赖未变化，可纯离线完成升级。")
+					: null,
+				h("p", null, "升级期间页面会短暂断开，人物卡、资料和对话数据会保留。")
+			) : null;
 			const debugTargetDialog = debugTargetPicker ? h(packUi.Modal, {
 				title: (globalThis.__dshTavernT?.("sidebar.7c0dce86") ?? "选择调试工作台"),
 				busy: debugAttachBusy || busy,
@@ -2333,7 +2393,7 @@
 					})
 				)
 			) : null;
-			return h(React.Fragment, null, statusBridge, h(TavernErrorCenter), debugTargetDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
+			return h(React.Fragment, null, statusBridge, h(TavernErrorCenter), debugTargetDialog, offlineUpdateDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
 				h("div", { className: "dsh-tavern-side-top" },
 					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角留酒馆自己的收回按钮（桌面端由 CSS 隐藏）。
 					collapsed ? null : h("button", { className: "dsh-tavern-side-collapse", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), "aria-label": (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: function () { props.toggleSidebar(); } }, h("span", { "aria-hidden": "true" }, sidebarIcon("IconChevronLeftOutlineRegular", 14, "‹")), h("span", null, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
@@ -2386,7 +2446,21 @@
 				deleteNotice ? h("div", { role: "status", style: { padding: "4px 12px" } }, deleteNotice) : null,
 				!picking && error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 				collapsed ? null : props.renderSlot("tavern.sidebar.chrome", {}),
-				(updateStatus.host === "desktop" || updateStatus.host === "next") ? h(TavernHostCompatibility, { info: hostCompatibility }) : updateStatus.pluginManaged ? null : h("div", { className: "dsh-tavern-update" },
+				h("input", { ref: offlineUpdateInputRef, type: "file", accept: ".zip,application/zip,application/octet-stream", style: { display: "none" }, onChange: function (event) {
+					const file = event.target.files?.[0];
+					event.target.value = "";
+					if (file) void handleOfflineUpdateFile(file);
+				} }),
+				(updateStatus.host === "desktop" || updateStatus.host === "next") ? h(TavernHostCompatibility, { info: hostCompatibility }) : updateStatus.pluginManaged ? null : h("div", {
+					className: "dsh-tavern-update",
+					onDragOver: function (event) { if (offlineImportAllowed) event.preventDefault(); },
+					onDrop: function (event) {
+						event.preventDefault();
+						if (!offlineImportAllowed) return;
+						const file = event.dataTransfer?.files?.[0];
+						if (file) void handleOfflineUpdateFile(file);
+					}
+				},
 					h("div", { className: "dsh-tavern-update-row" },
 						h("div", { className: "dsh-tavern-update-identity", title: updateStatusLoading ? "DSH Tavern · " + updateHostLabel : "DSH Tavern " + currentVersionLabel + " · " + updateHostLabel },
 							h("span", { className: "dsh-tavern-update-identity-wide" }, updateIdentityText),

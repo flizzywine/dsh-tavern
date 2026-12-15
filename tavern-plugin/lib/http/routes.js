@@ -86,6 +86,7 @@ export function registerTavernHttpRoutes({
   exportCardFile,
   assetPacks,
   uploads,
+  offlineUpdateUploads,
   transferExports,
   exposeHandler,
   stCompatGateway,
@@ -459,6 +460,20 @@ export function registerTavernHttpRoutes({
             try { const upload = await uploads.receive(req); reply = { ok: true, uploadId: upload.id, size: upload.size } }
             catch (error) { reply = { ok: false, error: String(error?.message || error) } }
             res.writeHead(reply.ok ? 200 : 413, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff' })
+            res.end(JSON.stringify(reply))
+            return
+          }
+          if (req.method === 'POST' && pathname === '/api/dsh-tavern/offline-update-upload') {
+            let reply, status = 200
+            try {
+              if (!offlineUpdateUploads) throw new Error('离线升级上传服务未就绪')
+              const upload = await offlineUpdateUploads.receive(req)
+              reply = { ok: true, uploadId: upload.id, size: upload.size }
+            } catch (error) {
+              status = error?.code === 'TAVERN_UPLOAD_TOO_LARGE' ? 413 : 400
+              reply = { ok: false, error: String(error?.message || error) }
+            }
+            res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff' })
             res.end(JSON.stringify(reply))
             return
           }

@@ -63,6 +63,20 @@ window.__ModuleLoader__.load({
       unchecked: '尚未检查',
       checkUpdate: '检查更新',
       checkingUpdate: '正在检查更新…',
+      offlineImport: '导入离线包',
+      offlineUploading: '正在上传离线安装包…',
+      offlineInspecting: '正在校验离线安装包…',
+      offlineConfirmTitle: '确认离线包升级',
+      offlineTargetBuild: '离线包版本',
+      offlineUpgrade: '升级到新版本',
+      offlineReinstall: '同版本修复重装',
+      offlineDowngrade: '降级到旧版本',
+      offlineDowngradeWarn: '注意：该离线包版本低于当前已安装版本，确认降级吗？',
+      offlineCompatOk: '宿主兼容性检查通过',
+      offlineDepsPure: '依赖未变化，可纯离线完成升级。',
+      offlineDepsChanged: '此版本包含依赖变更，安装时将通过 npmmirror 镜像拉取变更依赖（不依赖 GitHub）。',
+      offlineConfirmBtn: '确认升级',
+      offlineDropHint: '支持直接拖拽 dsh-tavern-vX.Y.Z-offline.zip 到此处',
       updateAvailable: '发现新版本',
       upToDate: '已是最新版本',
       updateTavern: '更新酒馆',
@@ -188,6 +202,20 @@ window.__ModuleLoader__.load({
       unchecked: 'Not checked yet',
       checkUpdate: 'Check for updates',
       checkingUpdate: 'Checking for updates…',
+      offlineImport: 'Import offline package',
+      offlineUploading: 'Uploading offline package…',
+      offlineInspecting: 'Verifying offline package…',
+      offlineConfirmTitle: 'Confirm offline package upgrade',
+      offlineTargetBuild: 'Package build',
+      offlineUpgrade: 'Upgrade',
+      offlineReinstall: 'Reinstall / repair',
+      offlineDowngrade: 'Downgrade',
+      offlineDowngradeWarn: 'Warning: this package is older than the currently installed version. Continue?',
+      offlineCompatOk: 'Host compatibility verified',
+      offlineDepsPure: 'Dependencies unchanged — upgrade runs completely offline.',
+      offlineDepsChanged: 'Dependencies changed — pnpm will fetch updated packages from the npm mirror (no GitHub access required).',
+      offlineConfirmBtn: 'Confirm upgrade',
+      offlineDropHint: 'Or drag and drop dsh-tavern-vX.Y.Z-offline.zip here',
       updateAvailable: 'Update available',
       upToDate: 'Already up to date',
       updateTavern: 'Update Tavern',
@@ -292,6 +320,7 @@ window.__ModuleLoader__.load({
 .pb-btn-quiet:hover:not(:disabled) { background: var(--pb-accent-soft); }
 .pb-error { margin: 0; padding: 10px 12px; border-radius: 10px; color: #e5484d; background: rgba(229,72,77,0.08); }
 .pb-management { display: grid; gap: 10px; border: 1px solid var(--pb-line); border-radius: 10px; padding: 14px; min-width: 0; }
+.pb-management.pb-drop-active { border-color: var(--pb-accent); background: var(--pb-accent-soft); }
 .pb-management h3, .pb-management p { margin: 0; }
 .pb-builds { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
 .pb-builds dt { opacity: .65; }
@@ -431,6 +460,9 @@ window.__ModuleLoader__.load({
       const [update, setUpdate] = React.useState(null)
       const [updateAction, setUpdateAction] = React.useState('')
       const [updateFailure, setUpdateFailure] = React.useState('')
+      const [offlineReview, setOfflineReview] = React.useState(null)
+      const [offlineDragOver, setOfflineDragOver] = React.useState(false)
+      const offlineInputRef = React.useRef(null)
       const diagnosticLog = [status?.logTail?.trim(), status?.transcriptTail?.trim()].filter(Boolean).join('\n\n')
       async function copyLogs() {
         const nav = typeof window !== 'undefined' ? window.navigator : null
@@ -653,6 +685,61 @@ window.__ModuleLoader__.load({
           setUpdateAction('')
         }
       }
+      async function handleOfflineFile(file) {
+        if (!file || actionInFlight.current || busy || pending || managementAction || lastFailure?.recoveryRequired) return
+        actionInFlight.current = true
+        setUpdateAction('offline-upload')
+        setUpdateFailure('')
+        setOfflineReview(null)
+        try {
+          const response = await fetch(`${CHANNEL}/offline-update-upload`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: file,
+          })
+          const uploaded = await response.json().catch(() => ({ ok: false, error: `HTTP ${response.status}` }))
+          if (!response.ok || uploaded?.ok !== true || !uploaded.uploadId) {
+            throw new Error(uploaded?.error || `上传失败（HTTP ${response.status}）`)
+          }
+          setUpdateAction('offline-inspect')
+          const inspected = await call('inspect-offline-update', { uploadId: uploaded.uploadId })
+          if (inspected?.ok !== true) throw new Error(describeFailure(inspected?.error))
+          setOfflineReview({ uploadId: uploaded.uploadId, fileName: file.name, ...inspected.value })
+        } catch (error) {
+          setUpdateFailure(describeFailure(error))
+        } finally {
+          actionInFlight.current = false
+          setUpdateAction('')
+        }
+      }
+      async function confirmOfflineUpdate() {
+        if (!offlineReview || !offlineReview.inspection?.compatible || actionInFlight.current || busy || pending || managementAction || lastFailure?.recoveryRequired) return
+        const { uploadId } = offlineReview
+        actionInFlight.current = true
+        setUpdateAction('start-update')
+        setUpdateFailure('')
+        setOfflineReview(null)
+        const restartingCli = cli
+        if (restartingCli) setUpdate({ ...update, phase: 'running', cancellable: false })
+        try {
+          const result = await call('start-offline-update', { uploadId })
+          if (result?.ok !== true) {
+            if (restartingCli) setUpdate(update)
+            throw new Error(describeFailure(result?.error))
+          }
+          setUpdate(result.value)
+          if (result.value.scheduled) {
+            setApplied(result.value.scheduled)
+            setStatus(previous => ({ ...previous, nextUpdatePreparation: 'preparing', installProgress: '',
+              lastResult: { status: 'pending', mode: 'install', stamp: result.value.scheduled.stamp } }))
+          }
+        } catch (error) {
+          setUpdateFailure(describeFailure(error))
+        } finally {
+          actionInFlight.current = false
+          setUpdateAction('')
+        }
+      }
       async function restartNextUpdate() {
         if (actionInFlight.current || !['ready', 'restarting'].includes(nextUpdatePreparation)) return
         actionInFlight.current = true
@@ -773,7 +860,34 @@ window.__ModuleLoader__.load({
             shortcut ? h('p', { className: 'pb-done' }, (shortcut.existed ? t('shortcutExists') : t('shortcutDone')) + shortcut.path) : null),
           h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: busy || pending || lastFailure?.recoveryRequired, onClick: () => void addShortcut() }, t('shortcut')),
         ),
-        showUpdates ? h('section', { className: 'pb-management', 'aria-label': t('updates') },
+        showUpdates ? h('section', {
+          className: 'pb-management' + (offlineDragOver ? ' pb-drop-active' : ''),
+          'aria-label': t('updates'),
+          onDragOver: (event) => {
+            if (updateButtonsBlocked || pending || updating || updateRestart) return
+            event.preventDefault()
+            setOfflineDragOver(true)
+          },
+          onDragLeave: () => setOfflineDragOver(false),
+          onDrop: (event) => {
+            event.preventDefault()
+            setOfflineDragOver(false)
+            if (updateButtonsBlocked || pending || updating || updateRestart) return
+            const file = event.dataTransfer?.files?.[0]
+            if (file) void handleOfflineFile(file)
+          },
+        },
+          h('input', {
+            ref: offlineInputRef,
+            type: 'file',
+            accept: '.zip,application/zip,application/octet-stream',
+            style: { display: 'none' },
+            onChange: (event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void handleOfflineFile(file)
+            },
+          }),
           h('h3', null, t('updates')),
           nextUpdatePreparation === 'ready' ? h('p', { role: 'status' }, t('nextUpdateReady')) : null,
           nextUpdatePreparation === 'restarting' ? h('p', { role: 'status' }, t('nextUpdateRestarting')) : null,
@@ -792,6 +906,35 @@ window.__ModuleLoader__.load({
           updateUnavailable ? h('p', { className: 'pb-error', role: 'alert' }, t('cliUpdateUnavailable')) : null,
           !checking && update?.checkWarning ? h('p', { className: 'pb-sub' }, update.checkWarning) : null,
           checking ? h('p', { role: 'status' }, t('checkingUpdate')) : null,
+          updateAction === 'offline-upload' ? h('p', { role: 'status' }, t('offlineUploading')) : null,
+          updateAction === 'offline-inspect' ? h('p', { role: 'status' }, t('offlineInspecting')) : null,
+          offlineReview ? h('div', { className: 'pb-review', role: 'group', 'aria-label': t('offlineConfirmTitle') },
+            h('strong', null, t('offlineConfirmTitle')),
+            h('dl', { className: 'pb-builds' },
+              h('dt', null, t('installedBuild')), h('dd', null, renderBuild(t, offlineReview.inspection?.currentVersion, offlineReview.inspection?.currentCommit)),
+              h('dt', null, t('offlineTargetBuild')), h('dd', null, renderBuild(t, offlineReview.inspection?.version, offlineReview.inspection?.revision)
+                + ' · ' + t(offlineReview.inspection?.relation === 'downgrade' ? 'offlineDowngrade' : offlineReview.inspection?.relation === 'reinstall' ? 'offlineReinstall' : 'offlineUpgrade'))),
+            offlineReview.inspection?.relation === 'downgrade' ? h('p', { className: 'pb-error', role: 'alert' }, t('offlineDowngradeWarn')) : null,
+            offlineReview.inspection?.compatible
+              ? h('p', { className: 'pb-sub' }, '✓ ' + t('offlineCompatOk'))
+              : h('p', { className: 'pb-error', role: 'alert' }, offlineReview.inspection?.compatibilityReason),
+            offlineReview.inspection?.compatible
+              ? h('p', { className: 'pb-sub' }, t(offlineReview.inspection?.depsChanged ? 'offlineDepsChanged' : 'offlineDepsPure'))
+              : null,
+            offlineReview.canUpdate === false ? h('p', { className: 'pb-sub' }, t(updateHint)) : null,
+            h('div', { className: 'pb-actions' },
+              h('button', {
+                type: 'button',
+                className: 'pb-btn',
+                disabled: updateButtonsBlocked || !offlineReview.inspection?.compatible || offlineReview.canUpdate === false,
+                onClick: () => void confirmOfflineUpdate(),
+              }, t('offlineConfirmBtn')),
+              h('button', {
+                type: 'button',
+                className: 'pb-btn pb-btn-quiet',
+                disabled: updateButtonsBlocked,
+                onClick: () => setOfflineReview(null),
+              }, t('cancel')))) : null,
           update?.awaitingDesktopExit ? h('p', { role: 'status' }, t('desktopUpdateReady'))
             : updating || updateAction === 'start-update' ? h(React.Fragment, null,
             h('p', { role: 'status' }, progressLabel),
@@ -804,6 +947,7 @@ window.__ModuleLoader__.load({
             update?.awaitingDesktopExit && !standalone ? h('button', { type: 'button', className: 'pb-btn',
               disabled: updateButtonsBlocked, onClick: () => void applyUpdate('restart-desktop-update') }, t('nextRestartUpdate')) : null,
             !pending && !updating && !updateRestart ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('check-update') }, t('checkUpdate')) : null,
+            !pending && !updating && !updateRestart && !offlineReview ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => offlineInputRef.current?.click() }, t('offlineImport')) : null,
             showUpdateAction ? h('button', { type: 'button', className: 'pb-btn', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('start-update') }, t(updateButtonLabel)) : null,
             update?.phase === 'running' && update.canUpdate && update.cancellable ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('cancel-update') }, t('cancelUpdate')) : null)) : null,
         installation && !status?.installAvailable ? h('section', { className: 'pb-management', 'aria-label': t('management') },

@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { inflateRawSync } from 'node:zlib'
 import { installPublishGate, nextUpdateRestartMarker, processAlive, publishResult, stagesNextUpdate, waitForExit, switchProfile, relaunchApp } from './helper.mjs'
 import { waitForOwnedExit } from './processes.mjs'
 import { hasInstalledBridge, hasNextTavern, readManifest } from './state.mjs'
@@ -34,6 +35,34 @@ function summarizeTranscriptError(transcriptPath) {
   }
 }
 
+function readZipTextEntry(zipPath, targetName) {
+  const buffer = readFileSync(zipPath)
+  let end = -1
+  for (let at = buffer.length - 22; at >= Math.max(0, buffer.length - 65557); at--) {
+    if (buffer.readUInt32LE(at) === 0x06054b50) { end = at; break }
+  }
+  if (end < 0) throw new Error('离线安装包结构损坏')
+  const count = buffer.readUInt16LE(end + 10)
+  let at = buffer.readUInt32LE(end + 16)
+  for (let index = 0; index < count; index++) {
+    if (at + 46 > end || buffer.readUInt32LE(at) !== 0x02014b50) throw new Error('离线安装包目录损坏')
+    const method = buffer.readUInt16LE(at + 10)
+    const compressed = buffer.readUInt32LE(at + 20)
+    const size = buffer.readUInt32LE(at + 24)
+    const nameLength = buffer.readUInt16LE(at + 28)
+    const local = buffer.readUInt32LE(at + 42)
+    const name = buffer.toString('utf8', at + 46, at + 46 + nameLength)
+    at += 46 + nameLength + buffer.readUInt16LE(at + 30) + buffer.readUInt16LE(at + 32)
+    if (name !== targetName) continue
+    const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28)
+    const data = buffer.subarray(start, start + compressed)
+    const bytes = method === 0 ? data : method === 8 ? inflateRawSync(data) : null
+    if (!bytes || bytes.length !== size) throw new Error(`离线安装包内容损坏：${name}`)
+    return bytes.toString('utf8')
+  }
+  throw new Error(`离线安装包缺少 ${targetName}`)
+}
+
 async function installTavern(request, { log, waitForDesktop }) {
   const windows = process.platform === 'win32'
   const next = request.host === 'next'
@@ -43,12 +72,21 @@ async function installTavern(request, { log, waitForDesktop }) {
   const gate = installPublishGate(request.stateDir)
   const transcriptPath = join(request.stateDir, 'last-run.log.out')
   writeFileSync(transcriptPath, '')
-  writeFileSync(gate + '.progress', '正在下载安装脚本…')
-  const { content, proxyEnv } = await downloadInstaller(name, { log, preparingUpdate: Boolean(waitForDesktop), next, replacesNext })
+  let content
+  let proxyEnv = {}
+  if (request.offlineArchive) {
+    if (!existsSync(request.offlineArchive)) throw new Error(`找不到离线安装包：${request.offlineArchive}`)
+    writeFileSync(gate + '.progress', '离线安装：正在准备本地安装脚本…')
+    content = readZipTextEntry(request.offlineArchive, name)
+  } else {
+    writeFileSync(gate + '.progress', '正在下载安装脚本…')
+    ;({ content, proxyEnv } = await downloadInstaller(name, { log, preparingUpdate: Boolean(waitForDesktop), next, replacesNext }))
+  }
   const normalizedContent = content.replace(/^\uFEFF/, '')
   writeFileSync(script, windows ? '\uFEFF' + normalizedContent : normalizedContent, { flag: 'wx', mode: 0o600 })
   const env = { ...process.env, ...proxyEnv, DSH_HOME: request.home, DSH_TAVERN_HOST: next ? 'next' : 'desktop',
-    DSH_DESKTOP_APP_EXECUTABLE: request.relaunch, DSH_TAVERN_LAUNCHER_INSTALL: '1', DSH_TAVERN_PUBLISH_GATE: gate }
+    DSH_DESKTOP_APP_EXECUTABLE: request.relaunch, DSH_TAVERN_LAUNCHER_INSTALL: '1', DSH_TAVERN_PUBLISH_GATE: gate,
+    ...(request.offlineArchive ? { DSH_TAVERN_OFFLINE_ARCHIVE: request.offlineArchive } : {}) }
   if (next) {
     env.DSH_TAVERN_NEXT_EXECUTABLE = request.relaunch
     if (!waitForDesktop) writeFileSync(gate, 'publish', { flag: 'wx' })
@@ -98,6 +136,9 @@ async function installTavern(request, { log, waitForDesktop }) {
     if (error) throw error
   } finally {
     closeSync(transcript)
+    if (request.offlineArchive && existsSync(request.offlineArchive)) {
+      try { rmSync(request.offlineArchive, { force: true }) } catch {}
+    }
   }
   return { installed: true }
 }

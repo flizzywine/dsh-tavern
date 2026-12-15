@@ -13,7 +13,7 @@ export function createMaintenanceHandlers(deps) {
   const { TAVERN_PACKAGE_VERSION, agentRegistry, applicationUpdater, attachPlayChatDebug,
     backgroundAgentRunner, chatForSession, chatHeaderForSession, compatibilityDiagnostics, ctx,
     displayRuntimeCaptures, exportTavernLogs, hostCompatibility, llm, modelRequestLog, modelSelection,
-    mvuDiagnostics, pluginApi, preparedSaveSessions, readChat, readChatCard, readSessionMap,
+    mvuDiagnostics, offlineUpdateUploads, pluginApi, preparedSaveSessions, readChat, readChatCard, readSessionMap,
     readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession, sessionStore, str,
     worldbookRecallLog } = deps
   let storageConversion = null
@@ -87,6 +87,29 @@ export function createMaintenanceHandlers(deps) {
     },
     async startUpdate(args) {
       return { status: await applicationUpdater.start() }
+    },
+    async inspectOfflineUpdate(args) {
+      if (!offlineUpdateUploads) throw new Error('离线升级上传服务未就绪')
+      const uploadId = str(args?.uploadId)
+      const taken = await offlineUpdateUploads.take(uploadId)
+      try {
+        const inspection = await applicationUpdater.inspectOffline(taken.file)
+        return { uploadId, inspection }
+      } catch (error) {
+        await taken.remove().catch(() => {})
+        throw error
+      }
+    },
+    async startOfflineUpdate(args) {
+      if (!offlineUpdateUploads) throw new Error('离线升级上传服务未就绪')
+      const uploadId = str(args?.uploadId)
+      const taken = await offlineUpdateUploads.take(uploadId)
+      try {
+        return { status: await applicationUpdater.startOffline(taken.file, { cleanupArchive: true }) }
+      } catch (error) {
+        await taken.remove().catch(() => {})
+        throw error
+      }
     },
     async cancelUpdate(args) {
       return { status: await applicationUpdater.cancel() }

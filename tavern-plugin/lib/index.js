@@ -1177,8 +1177,12 @@ export async function apply(ctx, config) {
   const pluginPackAssets = createPluginPackAssets({ scope: () => cardPlugins.scope(), library: () => ctx.get('assetLibrary'),
     boundPackIds: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [] })
   const cardPluginUploads = createUploads({ root: path.join(tmpdir(), 'dsh-card-plugin-update', castAssets.keyOf(dataRoot)), maxAgeMs: 10 * 60 * 1000 })
+  const offlineUpdateUploads = createUploads({ root: path.join(tmpdir(), 'dsh-offline-update', castAssets.keyOf(dataRoot)), maxBytes: 50 * 1024 * 1024, maxAgeMs: 60 * 60 * 1000 })
   ctx.effect(() => {
-    const timer = setInterval(() => { void cardPluginUploads.sweep().catch(() => {}) }, 60 * 1000)
+    const timer = setInterval(() => {
+      void cardPluginUploads.sweep().catch(() => {})
+      void offlineUpdateUploads.sweep().catch(() => {})
+    }, 60 * 1000)
     timer.unref?.()
     return () => clearInterval(timer)
   })
@@ -2940,7 +2944,7 @@ export async function apply(ctx, config) {
     createMaintenanceHandlers({
       TAVERN_PACKAGE_VERSION, agentRegistry, applicationUpdater, attachPlayChatDebug, backgroundAgentRunner,
       chatForSession, chatHeaderForSession, compatibilityDiagnostics, ctx, displayRuntimeCaptures, exportTavernLogs,
-      hostCompatibility, llm, modelRequestLog, modelSelection, mvuDiagnostics, pluginApi, preparedSaveSessions,
+      hostCompatibility, llm, modelRequestLog, modelSelection, mvuDiagnostics, offlineUpdateUploads, pluginApi, preparedSaveSessions,
       readChat, readChatCard, readSessionMap, readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession,
       sessionStore, str, worldbookRecallLog, backgroundTasks, deploymentActivity, deploymentWork, autoChoices,
       listTavernSessions, pluginSettlementProgress, taskStateReader, chatJournalStore, assertSaveIdle, transferExports,
@@ -3299,6 +3303,7 @@ export async function apply(ctx, config) {
       if (params.get('purpose') === 'card-archive') return cardArchiveUploads.receive(req, params)
       return uploads.receive(req)
     } },
+    offlineUpdateUploads,
     transferExports,
     exposeHandler: handle => { tavernHttpHandle = handle },
     pluginAssets: createPluginAssets({ pluginsDir: userPluginPaths(dataRoot).plugins }),
