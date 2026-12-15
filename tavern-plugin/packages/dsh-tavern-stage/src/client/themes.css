@@ -5132,10 +5132,11 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 }
 @keyframes fork-art-band-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices { counter-reset: fk-choice; }
-.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index] { counter-increment: fk-choice; }
-/* An open field keeps its row's cell (the cell stood empty while typing): the row itself carries the mark. */
-.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index]:not(.is-editing) > .fork-gal-choice-main::before,
-.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index].is-editing::before {
+.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index] { counter-increment: fk-choice; }
+/* Only numbered alternatives count: a free field or a menu tool is not a second option.
+   An open field keeps its row's cell (the cell stood empty while typing): the row itself carries the mark. */
+.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index]:not(.is-editing) > .fork-gal-choice-main::before,
+.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index].is-editing::before {
   content: counter(fk-choice, decimal-leading-zero); display: block; position: absolute; top: 50%; left: calc(var(--art-choice-num-x) * var(--cu)); translate: -50% calc(-50% + var(--art-choice-num-dy) * var(--cu));
   color: var(--art-choice-num-ink, var(--gal-skin-accent)); font: 500 calc(var(--art-choice-num-font) * var(--cu)) / 1 var(--gal-tc-mono); letter-spacing: .04em; pointer-events: none; }
 .fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-compact) > .fork-gal-choice-main { position: static; }
@@ -5145,9 +5146,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   content: var(--art-choice-num-free); display: block; position: absolute; top: 50%; left: calc(var(--art-choice-num-x) * var(--cu)); translate: -50% calc(-50% + var(--art-choice-num-dy) * var(--cu));
   color: var(--art-choice-num-ink, var(--gal-skin-accent)); font: 500 calc(var(--art-choice-num-font) * var(--cu)) / 1 var(--gal-tc-mono); pointer-events: none; }
 /* number.numerals kanji (§18 N9): seal numerals 一 二 三 in the name face */
-.fork-gal-stage[data-fk-skin-choices-number~="kanji"]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index]:not(.is-editing) > .fork-gal-choice-main::before,
-.fork-gal-stage[data-fk-skin-choices-number~="kanji"]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index].is-editing::before { content: counter(fk-choice, cjk-decimal); font-family: var(--gal-skin-font-name, var(--gal-skin-font-body, var(--gal-ui-font))); font-weight: 700; letter-spacing: 0; }
-.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index]:not(.is-editing):is(:focus-within, .is-picked) > .fork-gal-choice-main::before {
+.fork-gal-stage[data-fk-skin-choices-number~="kanji"]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index]:not(.is-editing) > .fork-gal-choice-main::before,
+.fork-gal-stage[data-fk-skin-choices-number~="kanji"]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index].is-editing::before { content: counter(fk-choice, cjk-decimal); font-family: var(--gal-skin-font-name, var(--gal-skin-font-body, var(--gal-ui-font))); font-weight: 700; letter-spacing: 0; }
+.fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index]:not(.is-editing):is(:focus-within, .is-picked) > .fork-gal-choice-main::before {
   color: var(--art-choice-num-focus-ink, var(--art-choice-num-ink, var(--gal-skin-accent))); }
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-focus]:not(.is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) { left: 0; transition: left .12s ease-out; }
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-focus]:not(.is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact):is(:focus-within, .is-picked) { left: calc(var(--art-choice-focus-dx, 0) * var(--cu)); }
@@ -5216,8 +5217,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name][data-fk-skin-art-name-rot]:not(.is-film) .fork-gal-box[data-speaker-side="left"][data-speaker-side] .fork-gal-name { rotate: var(--art-np-left-rot, var(--art-np-rot)); }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name][data-fk-skin-art-name-rot]:not(.is-film) .fork-gal-box[data-speaker-side="center"][data-speaker-side] .fork-gal-name { rotate: var(--art-np-center-rot, var(--art-np-rot)); }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name][data-fk-skin-art-name-rot]:not(.is-film) .fork-gal-box[data-speaker-side="right"][data-speaker-side] .fork-gal-name { rotate: var(--art-np-right-rot, var(--art-np-rot)); transform-origin: calc(var(--art-np-right-end, 0) * 100%) 50%; }
-.fork-gal-stage[data-fk-skin-choices-number][data-fk-skin-choices-number-prefix]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index]:not(.is-editing) > .fork-gal-choice-main::before,
-.fork-gal-stage[data-fk-skin-choices-number][data-fk-skin-choices-number-prefix]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index].is-editing::before { content: var(--art-choice-num-prefix) counter(fk-choice, decimal-leading-zero); }
+.fork-gal-stage[data-fk-skin-choices-number][data-fk-skin-choices-number-prefix]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index]:not(.is-editing) > .fork-gal-choice-main::before,
+.fork-gal-stage[data-fk-skin-choices-number][data-fk-skin-choices-number-prefix]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index].is-editing::before { content: var(--art-choice-num-prefix) counter(fk-choice, decimal-leading-zero); }
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-alt]:not(.is-film) .fork-gal-choices > .fork-gal-choice:nth-child(even) { --art-choice: var(--art-choice-alt); --art-choice-focus: var(--art-choice-focus-alt); --art-choice-hover: var(--art-choice-hover-alt); }
 @media (min-width: 641px) {
   .fork-gal-stage[data-fk-skin-art-menu-tiles][data-fk-skin-art-menu-number]:not(.is-film) .fork-gal-menu-list { counter-reset: fk-tile; }
@@ -5525,7 +5526,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-free:has(> .fork-gal-choice-tool):not([data-type], .is-editing, .is-error, .is-compact) > .fork-gal-choice-main {
     --art-free-end: calc(max(.6em, (var(--art-choice-w) - var(--art-choice-r)) * var(--cu)) + var(--art-pad));
     padding-inline: max(calc(.6em + var(--art-pad)), min(var(--art-free-end), calc(100% - var(--art-free-end) - 5em))) var(--art-free-end); }
-  .fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index]:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-main {
+  .fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index]:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-main {
     padding-inline-start: calc(max(var(--art-choice-num-x) + var(--art-choice-num-font) * .5, var(--art-choice-sl)) * var(--cu) + 6px); }
 }
 /* (the letter spacing after its last glyph, balanced before the first) */
@@ -5583,7 +5584,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    change - the words a quarter of the way to the focus ink over a hairline. The focus bar, its step aside (focus.dx) and its
    ray stay the focus's; a focused or picked row keeps the focus look under the pointer. */
 @media (hover: hover) {
-  .fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices > .fork-gal-choice[data-index]:not(.is-editing, .is-error, .is-compact, :focus-within, .is-picked):hover > .fork-gal-choice-main::before {
+  .fork-gal-stage[data-fk-skin-choices-number]:not(.is-film) .fork-gal-choices:where(:has(> [data-index] ~ [data-index])) > .fork-gal-choice[data-index]:not(.is-editing, .is-error, .is-compact, :focus-within, .is-picked):hover > .fork-gal-choice-main::before {
     color: color-mix(in srgb, var(--art-choice-num-ink, var(--gal-skin-accent)) 72%, var(--art-choice-num-focus-ink, var(--art-choice-focus-ink, var(--gal-skin-accent)))); }
   .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-hover], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact, :focus-within, .is-picked):hover {
     color: color-mix(in srgb, var(--art-choice-ink, var(--gal-skin-fg)) 72%, var(--art-choice-focus-ink, var(--gal-skin-accent))); }
