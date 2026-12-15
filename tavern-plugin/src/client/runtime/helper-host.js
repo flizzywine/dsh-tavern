@@ -272,6 +272,7 @@
 				return binding;
 			});
 			for (const binding of bindings) Object.defineProperty(host, binding.name, { configurable: true, get: binding.get });
+			try { host?.__dshStCompat?.lwb?.iframeBridge?.ensureEventSubscriptions?.(); } catch (_) {}
 			let released = false;
 			function release() {
 				if (released) return;
