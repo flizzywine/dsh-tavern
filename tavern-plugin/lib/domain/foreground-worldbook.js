@@ -51,7 +51,7 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
   const projectAutoInjection = createWorldbookAutoInjection()
   // `preparationKey` 只影响上游整书预处理的复用：历史迁移一轮一个 requestKey，
   // 但一本书在同一段迁移里并不变，预处理没必要每轮重跑一遍。
-  const project = async function project({ requestKey, preparationKey, chat, card, turn: nativeTurn, userText, userTextInHistory = false, worldBook: snapshot, purpose = 'generation', signal, staticStrategy, recentlyReadRefs = [], worldbookEpoch = '' }) {
+  const project = async function project({ requestKey, preparationKey, chat, card, turn: nativeTurn, userText, userTextInHistory = false, worldBook: snapshot, purpose = 'generation', signal, staticStrategy, recentlyReadRefs = [], recentLookupTurns = null, worldbookEpoch = '' }) {
     try {
       // No bound book is an empty projection, including its request preparation cache.
       let worldBook = snapshot || await bound(chat.cardPath, card, chat, {purpose,userText}) || { view: { entries: [] } }
@@ -66,7 +66,7 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
       const resolvedScanText = await scanText(chat)
       const completedTurns = purpose === 'generation' ? recentCompletedWorldbookTurns(chat.messages) : new Set()
       const currentTurn = nativeTurn ?? ((completedTurns.values().next().value ?? 0) + 1)
-      const version = virtualHash([executionKey, virtualEntriesVersion(sourceEntries), staticStrategy?.id, resolvedScanText, recentlyReadRefs, useTemplates,
+      const version = virtualHash([executionKey, virtualEntriesVersion(sourceEntries), staticStrategy?.id, resolvedScanText, recentlyReadRefs, recentLookupTurns, useTemplates,
         purpose, userText, userTextInHistory, worldbookEpoch, currentTurn, [...completedTurns]])
       const previous = requests.get(scope)
       if (previous?.version === version) return await previous.result
@@ -109,7 +109,7 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
         const previousState = previous?.requestKey === executionKey ? (await previous.result).virtualState : undefined
         const executionChat = previousState ? { ...chat, worldBookVirtualState: previousState } : chat
         const projected = await projectNativeWorldbook({ worldBook, sourceEntries, chat: executionChat, card, templateRuntime, globals, preparedActivations, randomState, turn,
-          requestKey: executionKey, userText, userTextInHistory, scanText: resolvedScanText, recentlyReadRefs, signal,
+          requestKey: executionKey, userText, userTextInHistory, scanText: resolvedScanText, recentlyReadRefs, recentLookupTurns, signal,
           autoInjection: purpose !== 'generation' ? null : { project: projectAutoInjection, currentTurn, completedTurns, epoch: worldbookEpoch, strategy: staticStrategy } })
         if (useTemplates && initial.sources.some(entry => entry.decorated)) projected.virtualState.preprocessing = {
           requestKey: preparationScope, sources: initial.sources,
@@ -134,7 +134,7 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
 /** Native strategy: static optional content is selectively injected and always searchable;
  * dynamic optional entries retain native conditions. Each controller executes at
  * most once per request, including activation convergence and empty outputs. */
-async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, templateRuntime, globals, preparedActivations, randomState, turn, requestKey, userText, userTextInHistory, scanText, recentlyReadRefs, signal, autoInjection }) {
+async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, templateRuntime, globals, preparedActivations, randomState, turn, requestKey, userText, userTextInHistory, scanText, recentlyReadRefs, recentLookupTurns, signal, autoInjection }) {
   const original = new Map(sourceEntries.map(entry => [entry.ref, entry]))
   const classifyCache = new Map()
   const classify = entry => {
@@ -252,34 +252,38 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   }
   const staticOptionalBook = { ...worldBook, view: { ...worldBook?.view,
     entries: (worldBook?.view?.entries || []).filter(entry => classify(entry).kind === 'static-skill' && isStaticWorldbookSkillEntry(entry)) } }
-  const titleInput = { worldBook: staticOptionalBook, chat, turn, userText, userTextInHistory, scanText, recentlyReadRefs, ignorePlaceholders: true,
+  const titleInput = { worldBook: staticOptionalBook, chat, turn, userText, userTextInHistory, scanText, recentlyReadRefs, recentLookupTurns, ignorePlaceholders: true,
     random: entryRandom(virtualHash([executionSeed, requestKey]), 'title-hints') }
   const automatic = await autoInjection?.project(titleInput, { ...autoInjection, entries: staticOptionalBook.view.entries, original,
     prior: chat.worldBookVirtualState?.scope === virtualState.scope ? chat.worldBookVirtualState.automatic : undefined })
   if (automatic) virtualState.automatic = automatic.state
   const autoOutputs = automatic?.selected || []
+  const autoRefs = new Set(autoOutputs.map(output => output.ref))
+  const runtimeChanged = changed.filter(output => !tailRefs.has(output.ref) && (isWorldbookRuntimeEntry(original.get(output.ref) || {}) || hasProjectedHelperVariables(output)))
+  const runtimeChangedRefs = new Set(runtimeChanged.map(output => output.ref))
+  const retainedOutputs = (automatic?.retained || []).filter(output => !tailRefs.has(output.ref) && !autoRefs.has(output.ref) && !runtimeChangedRefs.has(output.ref))
   const refs = [...new Set([
     ...changed.filter(output => !original.get(output.ref)?.constant).map(output => output.ref),
     ...tailOutputs.filter(output => !original.get(output.ref)?.constant).map(output => output.ref),
     ...autoOutputs.map(output => output.ref)
   ])]
   const titleHints = automatic?.titleHints ?? worldbookTitleHints(titleInput)
-  const runtimeChanged = changed.filter(output => !tailRefs.has(output.ref) && (isWorldbookRuntimeEntry(original.get(output.ref) || {}) || hasProjectedHelperVariables(output)))
-  const deliveredOutputs = [...runtimeChanged, ...tailOutputs, ...autoOutputs]
+  const deliveredOutputs = [...runtimeChanged, ...tailOutputs, ...retainedOutputs, ...autoOutputs]
   const renderedMap = new Map(changed.map(output => [output.ref, output]))
-  for (const output of [...tailOutputs, ...autoOutputs]) if (!renderedMap.has(output.ref)) renderedMap.set(output.ref, output)
+  for (const output of [...tailOutputs, ...retainedOutputs, ...autoOutputs]) if (!renderedMap.has(output.ref)) renderedMap.set(output.ref, output)
   const renderedEntries = [...renderedMap.values()]
   // File-version notifications are emitted once by the shared pre-step hook,
   // for both foreground and background agents; do not duplicate them here.
   const context = deliveredOutputs.map(output => output.text).join('\n\n')
   const combinedDiagnostics = [...activationDiagnostics, ...(automatic?.diagnostics || [])]
   const effectiveScanSources = scanSources.length ? scanSources : (automatic?.scanSources || [])
-  return { ...projected, context, foregroundContext: context, titleHints, automaticContext: autoOutputs.map(output => output.text).join('\n\n'), prefixContext: staticPrefix, staticPrefix, virtualState, variableConstantRefs, changedVirtualRefs: changed.filter(output => classify(original.get(output.ref) || {}).dynamic).map(output => output.ref), renderedEntries, refs, reads: { ...chat.worldBookReads },
+  return { ...projected, context, foregroundContext: context, titleHints, automaticContext: [...retainedOutputs, ...autoOutputs].map(output => output.text).join('\n\n'), prefixContext: staticPrefix, staticPrefix, virtualState, variableConstantRefs, changedVirtualRefs: changed.filter(output => classify(original.get(output.ref) || {}).dynamic).map(output => output.ref), renderedEntries, refs, reads: { ...chat.worldBookReads },
     randomState: { ...randomState, seed: executionSeed, outputs: { ...randomState.outputs, ...Object.fromEntries(projected.renderedEntries
       .filter(output => hasWorldbookRandom(original.get(output.ref)?.content)).map(output => [output.ref, output.text])) } },
     activation: { schemaVersion: 2, turn, refs, diagnostics: combinedDiagnostics, mode: 'native-skills' },
     log: { strategy: automatic?.strategy ?? 'native-skills', entries: [...selectedEntries.map(entry => ({ ref: entry.ref, title: entry.title, reason: classify(entry).kind })),
+      ...retainedOutputs.map(({ ref, title, source }) => ({ ref, title, reason: source === 'lookup' ? 'working-set-lookup' : 'working-set' })),
       ...autoOutputs.map(({ ref, title, score }) => ({ ref, title, score, reason: score === undefined ? 'plugin-strategy' : 'keyword-bm25' }))],
-      outputs: deliveredOutputs, counts: { changed: changed.length, static: staticEntries.length, automatic: autoOutputs.length }, activationRequests,
+      outputs: deliveredOutputs, counts: { changed: changed.length, static: staticEntries.length, automatic: autoOutputs.length, workingSet: retainedOutputs.length }, activationRequests,
       diagnostics: combinedDiagnostics, scanSources: effectiveScanSources, templateDiagnostics: projected.diagnostics }, error: null }
 }
