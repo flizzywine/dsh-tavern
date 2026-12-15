@@ -11,6 +11,7 @@ import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
 import { mobileScaled } from './mobile-runtime.js'
 import { registerWeakMemoryTrimmer } from './memory-budget.js'
 import { stripHtmlMarkup } from './html-strip.js'
+import { replaceDisplayAvatarMacros } from './avatar-macros.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -18,10 +19,11 @@ function str(value) {
 
 /** Display refreshes resolve identity only; never replay stateful/random macros. */
 export function resolveDisplayIdentityMacros(value, options = {}) {
-  return replaceOpeningIdentities(str(value), (name, syntax, token) => {
+  const withNames = replaceOpeningIdentities(str(value), (name, syntax, token) => {
     const value = name === 'user' ? str(options.macroState?.userName) || '你' : str(options.charName)
     return value ? encodeOpeningIdentity(value, syntax) : token
   })
+  return replaceDisplayAvatarMacros(withNames, options)
 }
 
 function targetOptions(options, isMarkdown) {
@@ -176,6 +178,7 @@ export function createReplyHistoryProjector({ maxCacheBytes = mobileScaled(2, 1)
   function signatureOf(options) {
     return digest(JSON.stringify({ regexScripts: options.regexScripts || [],
       charName: options.charName, userName: options.macroState?.userName,
+      userAvatar: options.userAvatar, charAvatar: options.charAvatar,
       placement: options.placement, isEdit: options.isEdit, depth: options.depth }))
   }
   function projectHistory(messages, options = {}, signature = signatureOf(options)) {

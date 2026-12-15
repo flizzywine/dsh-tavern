@@ -695,8 +695,18 @@ async function cardFrameAssetBlob(sessionId, args) {
                         const preparesOnly = /^\/(send|sys)\s+[\s\S]+$/.test(line.trim()) && !/(?<!\\)\|(?=\s*\/)/.test(line);
                         if (!preparesOnly && !/(?:^|\|)\s*\/trigger(?:\s[^|]*)?\s*$/.test(line)) {
                             const query = /^\s*\/pass\s+([\s\S]*)$/.exec(line);
-                            const names = { user: String(helperContext && helperContext.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")), char: String(helperContext && helperContext.characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) };
-                            const result = query ? { pipe: query[1].replace(/{{\s*(user|char)\s*}}/gi, function (_, key) { return names[key.toLowerCase()]; }).replace(/{{[^{}]*}}/g, "") }
+                            const resolveAvatar = typeof resolveTavernFrameAvatar === "function"
+                                ? function (kind) { return resolveTavernFrameAvatar(kind, helperContext); }
+                                : function () { return ""; };
+                            const names = {
+                                user: String(helperContext && helperContext.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")),
+                                char: String(helperContext && helperContext.characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")),
+                                useravatarpath: resolveAvatar("user"),
+                                user_avatar: resolveAvatar("user"),
+                                charavatarpath: resolveAvatar("char"),
+                                char_avatar: resolveAvatar("char")
+                            };
+                            const result = query ? { pipe: query[1].replace(/{{\s*(user|char|userAvatarPath|charAvatarPath|user_avatar|char_avatar)\s*}}/gi, function (_, key) { return names[key.toLowerCase()]; }).replace(/{{[^{}]*}}/g, "") }
                                 : /^\s*\/echo\b/.test(line) ? { pipe: "" } : null;
                             if (current()) event.source.postMessage(result
                                 ? { type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: true, result: result }

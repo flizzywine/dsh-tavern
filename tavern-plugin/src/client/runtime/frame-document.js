@@ -59,11 +59,53 @@
 		}
 
 
+		const TAVERN_DEFAULT_AVATAR_URL = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2232%22%20fill%3D%22%23d8dee9%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2224%22%20r%3D%2211%22%20fill%3D%22%238896ab%22%2F%3E%3Cpath%20d%3D%22M14%2054c2-11%2010-16%2018-16s16%205%2018%2016%22%20fill%3D%22%238896ab%22%2F%3E%3C%2Fsvg%3E";
+		function validTavernAvatarUrl(value) {
+			if (typeof value !== "string") return "";
+			const trimmed = value.trim();
+			if (!trimmed || trimmed.toLowerCase() === "none" || trimmed.includes("{{")) return "";
+			return /^(?:\/|https?:\/\/|data:|blob:)/i.test(trimmed) ? trimmed : "";
+		}
+		function resolveTavernFrameAvatar(kind, ctx) {
+			const state = ctx && typeof ctx === "object" ? ctx : {};
+			const candidates = kind === "user"
+				? [state.userAvatarPath, state.userAvatar, state.user_avatar, state.playerPersona && state.playerPersona.avatarUrl, state.playerPersona && state.playerPersona.avatar]
+				: [state.charAvatarPath, state.characterAvatar, state.charAvatar, state.char_avatar, state.character && state.character.avatarUrl, state.character && state.character.imageUrl, state.character && state.character.avatar];
+			for (const candidate of candidates) {
+				const valid = validTavernAvatarUrl(candidate);
+				if (valid) return valid;
+			}
+			return TAVERN_DEFAULT_AVATAR_URL;
+		}
+		function replaceTavernFrameAvatarMacros(source, ctx) {
+			const text = String(source || "");
+			const macroRe = /\{\{\s*(userAvatarPath|charAvatarPath|user_avatar|char_avatar)\s*\}\}/gi;
+			if (!macroRe.test(text)) return text;
+			macroRe.lastIndex = 0;
+			const userUrl = resolveTavernFrameAvatar("user", ctx);
+			const charUrl = resolveTavernFrameAvatar("char", ctx);
+			const replaceSegment = function (segment) {
+				return segment.replace(macroRe, function (_match, name) {
+					const lower = String(name || "").toLowerCase();
+					return lower === "useravatarpath" || lower === "user_avatar" ? userUrl : charUrl;
+				});
+			};
+			if (!/<script\b/i.test(text)) return replaceSegment(text);
+			const scriptBlock = /(<script\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/script\s*>)/gi;
+			let result = "", offset = 0;
+			for (const match of text.matchAll(scriptBlock)) {
+				const [block, open, body, close] = match;
+				result += replaceSegment(text.slice(offset, match.index) + open) + body + close;
+				offset = match.index + block.length;
+			}
+			return result + replaceSegment(text.slice(offset));
+		}
+
 		function buildOpeningPreviewDocument(value) {
 			const source = String(value || "");
-			const content = rewriteTavernStaticMarkup(isHtmlOpening(source)
+			const content = replaceTavernFrameAvatarMacros(rewriteTavernStaticMarkup(isHtmlOpening(source)
 				? source
-				: '<div class="dsh-tavern-greeting-text">' + escapeOpeningPreviewText(source) + '</div>');
+				: '<div class="dsh-tavern-greeting-text">' + escapeOpeningPreviewText(source) + '</div>'));
 			const preserveMixedTextLines = isHtmlOpening(source)
 				? '<script data-dsh-preserve-lines>(function(){var walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);var nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);nodes.forEach(function(node){if(node.nodeValue.indexOf("\\n")<0||!node.nodeValue.trim())return;var parent=node.parentElement;if(!parent||parent.closest("script,style,pre,textarea,code"))return;var span=document.createElement("span");span.className="dsh-tavern-preserve-lines";node.replaceWith(span);span.appendChild(node);});})();</script>'
 				: '';
@@ -375,7 +417,10 @@
 		}
 
 		function buildTavernFrameDocument(input) {
-			const html = rewriteTavernStaticMarkup(String(input && (input.content !== undefined ? input.content : input.html) || ""));
+			const html = replaceTavernFrameAvatarMacros(
+				rewriteTavernStaticMarkup(String(input && (input.content !== undefined ? input.content : input.html) || "")),
+				input && input.helperContext
+			);
 			const sources = tavernFrameStaticSources();
 			const sizing = tavernFrameSizing(html, input && input.frameSizing, input && input.persistent ? input.panelId : undefined);
             const token = JSON.stringify(String(input && input.token || "")).replace(/</g, "\\u003c");

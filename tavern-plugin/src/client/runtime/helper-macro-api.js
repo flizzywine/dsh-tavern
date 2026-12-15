@@ -25,13 +25,52 @@ function installTavernHelperMacroApi({window, context}) {
         if (typeof value === 'object') { try { return JSON.stringify(value); } catch (_) { return ''; } }
         return String(value);
     }
+    const DEFAULT_AVATAR_URL = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2232%22%20fill%3D%22%23d8dee9%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2224%22%20r%3D%2211%22%20fill%3D%22%238896ab%22%2F%3E%3Cpath%20d%3D%22M14%2054c2-11%2010-16%2018-16s16%205%2018%2016%22%20fill%3D%22%238896ab%22%2F%3E%3C%2Fsvg%3E';
+    function validAvatarUrl(value) {
+        if (typeof value !== 'string') return '';
+        const trimmed = value.trim();
+        if (!trimmed || trimmed.toLowerCase() === 'none' || trimmed.includes('{{')) return '';
+        return /^(?:\/|https?:\/\/|data:|blob:)/i.test(trimmed) ? trimmed : '';
+    }
+    function readStContext() {
+        try {
+            return window.SillyTavern && typeof window.SillyTavern.getContext === 'function' ? window.SillyTavern.getContext() : null;
+        } catch (_) { return null; }
+    }
+    function resolveAvatarUrl(kind, state, options) {
+        const stCtx = readStContext();
+        const candidates = kind === 'user'
+            ? [
+                options.userAvatarPath, options.userAvatar, options.user_avatar,
+                state.userAvatarPath, state.userAvatar, state.user_avatar,
+                state.playerPersona?.avatarUrl, state.playerPersona?.avatar,
+                stCtx?.userAvatar, stCtx?.user_avatar, stCtx?.powerUserSettings?.persona_avatar,
+                window.user_avatar
+            ]
+            : [
+                options.charAvatarPath, options.charAvatar, options.characterAvatar, options.char_avatar,
+                state.charAvatarPath, state.characterAvatar, state.charAvatar, state.char_avatar,
+                state.character?.avatarUrl, state.character?.imageUrl, state.character?.avatar,
+                stCtx?.characterAvatar, stCtx?.charAvatar,
+                window.char_avatar
+            ];
+        for (const candidate of candidates) {
+            const valid = validAvatarUrl(candidate);
+            if (valid) return valid;
+        }
+        return DEFAULT_AVATAR_URL;
+    }
     window.substitudeMacros = function (input, options = {}) {
         const state = context() || {};
         const id = options.message_id === undefined ? window.getCurrentMessageId?.() : options.message_id;
-        return String(input ?? '').replace(/{{\s*(user|char|lastMessageId|messageId)\s*}}|<(user|char)>/gi, function (_match, name, legacy) {
+        return String(input ?? '').replace(/{{\s*(user|char|lastMessageId|messageId|userAvatarPath|charAvatarPath|user_avatar|char_avatar)\s*}}|<(user|char)>/gi, function (_match, name, legacy) {
             switch ((name || legacy).toLowerCase()) {
                 case 'user': return String((typeof state.chatVariables?.playerName === 'string' && state.chatVariables.playerName.trim()) || state.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你"));
                 case 'char': return String(options.character_name ?? state.characterName ?? state.character?.name ?? (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
+                case 'useravatarpath':
+                case 'user_avatar': return resolveAvatarUrl('user', state, options);
+                case 'charavatarpath':
+                case 'char_avatar': return resolveAvatarUrl('char', state, options);
                 case 'lastmessageid': return String(window.getLastMessageId?.() ?? -1);
                 default: return String(id ?? -1);
             }
