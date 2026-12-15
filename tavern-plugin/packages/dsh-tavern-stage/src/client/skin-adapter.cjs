@@ -301,6 +301,9 @@ function stageSkinConfigArt(document, files, entry = '') {
         // outset / repeat: the plate drawn past its part / its edges and centre tiled (theme.css reads them with 0 / stretch).
         if (plate.outset !== undefined) tokens[p + '-outset']=[plate.outset].flat().map(stageSkinConfigLength).join(' ');
         // the frame's surroundings above and below the sheet: a wide sheet makes room for them on the stage (theme.css).
+        // the frame's and the tabs' own edges, one by one: a full frame's columns and an index tab's words keep inside them
+        // (theme.css «full frame plates», «index tabs on a plate»).
+        if (part === 'frame' || part === 'nav') ['t','r','b','l'].forEach((side,i) => {tokens['--cs-' + part + '-edge-' + side]=stageSkinConfigLength(edges[i] * scale);});
         if (part === 'frame' && plate.outset !== undefined) {const [top,,bottom=top]=[plate.outset].flat(); tokens['--cs-frame-room-top']=stageSkinConfigLength(top); tokens['--cs-frame-room-bottom']=stageSkinConfigLength(bottom);}
         if (plate.repeat) tokens[p + '-repeat']=plate.repeat;
         // A placed image (the slider thumb, a toggle) keeps its proportions; its height is its control type's size on the ladder.
@@ -946,6 +949,8 @@ function stageSkinArt(document, files, entry = '') {
         if (c.toggle) {
             const s=c.toggle; parts.push('toggle');
             Object.assign(tokens,{[p + '-tg']:url(s.plain),[p + '-tg-on']:url(s.on),[p + '-tg-focus']:url(s.focus || s.on),[p + '-tg-frame']:s.frame ? url(s.frame) : 'none',[p + '-tg-h']:String(s.h)});
+            // knob false: the cell's own image tells the state (no slider thumb in it).
+            if (s.knob === false) marks['data-fk-skin-art-config-toggle-knob']='none';
         }
         if (c.select) {
             const s=c.select; parts.push('select');

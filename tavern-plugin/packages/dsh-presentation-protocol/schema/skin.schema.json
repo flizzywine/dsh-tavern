@@ -3191,6 +3191,10 @@
          "type": "number",
          "minimum": 8,
          "maximum": 256
+        },
+        "knob": {
+         "const": false,
+         "description": "false: no slider thumb in the switch cell; its plain / on images alone tell off / on (its word centred once)."
         }
        }
       },
