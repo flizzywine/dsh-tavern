@@ -24,6 +24,29 @@ function events(at, ...kinds) {
   return {at, ordinal: at - 1, events: kinds.map((kind, ordinal) => ({kind, ordinal, identity: 'same-media'}))}
 }
 
+for (const order of ['read-first', 'stale-first']) test(`a stale opening projects again when the original binding returns (${order})`, () => {
+  const h = createStageRuntimeHarness()
+  h.dispatch({type: 'TURN_CHANGED', source: source(), text: text(1, pages(1))})
+  const opening = direction(1, 1, {phase: 'done', complete: true})
+  h.replyRead(h.state.observation.flight, opening)
+  const first = h.last('project').token
+  h.dispatch({type: 'DIRECTOR_WAKE', source: source()})
+  const confirm = () => h.replyRead(h.state.observation.flight, {...opening, revision: 3})
+  if (order === 'read-first') confirm()
+  assert.equal(h.effects('project').length, 1)
+  h.dispatch({type: 'PROJECTION_STALE', token: first, directionToken: {bindingKey: 'other', prefixRevision: 1}})
+  if (order === 'stale-first') confirm()
+  const next = h.last('project').token
+  assert.notEqual(next.id, first.id)
+  h.readyProjection(first, groups('obsolete'))
+  assert.equal(h.state.accepted.provenanceByChannel.background, undefined)
+  h.readyProjection(next, groups('opening'))
+  assert.equal(h.state.accepted.scene.identity, 'opening')
+  h.dispatch({type: 'DIRECTOR_SNAPSHOT', source: source(), envelope: {...opening, revision: 4}})
+  assert.equal(h.effects('project').length, 2)
+  h.dispose()
+})
+
 test('a cold voice service plays only the currently visible opening line once it becomes available', () => {
   for (const target of [0, 1]) {
     const h = createStageRuntimeHarness()
