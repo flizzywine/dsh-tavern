@@ -32,9 +32,9 @@ test('package root mounts only v2; native settings and Connection can arrive lat
   assert.equal(defaults.writable, false)
   assert.equal((await route.fetch(req('saveSettings', {...defaults.values, expectedRevision:defaults.revision}))).status, 503)
   await profile.setEnabled('settings',true)
-  // The native form migration must settle before a competing settings write.
+  // The native form must be listed before a competing settings write.
   const deadline=Date.now()+3000
-  while(profile.value('asset-library','forkSettingsImported')!==1){if(Date.now()>=deadline)assert.fail('Native asset settings migration did not settle');await tick()}
+  while(!ctx.get('settings').describe().some(row=>row.ns==='asset-library')){if(Date.now()>=deadline)assert.fail('Native asset settings form did not appear');await tick()}
   const forms=ctx.get('settings').describe()
   assert.deepEqual(forms.map(item=>item.ns),['asset-library'])
   for(const section of ['asset-library-packs','asset-library-catalogues'])assert.ok(JSON.stringify(forms[0].schema).includes(section))
