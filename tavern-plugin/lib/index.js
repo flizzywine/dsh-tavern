@@ -5,7 +5,6 @@ import {createExtensionRequests} from './domain/extension-requests.js'
 import {mvuConditionHolds} from './domain/mvu-visibility.js'
 import {createPresentationObservers} from './domain/presentation-observers.js'
 import {createReplyStreamRewriters} from './domain/reply-stream-rewrite.js'
-import { installPluginSettingsMigration } from './settings-config.js'
 export { Config } from './settings-config.js'
 import { createModelSlotRuntime } from './domain/model-slot-runtime.js'
 import { isWorldBookTemplateEntry, projectWorldBookTemplates } from './domain/worldbook-recall.js'
@@ -741,7 +740,6 @@ export async function apply(ctx, config) {
     cardStageExtension, readLiveCardStage, readCardExtensionSources, readCardExtensions } = createCardWorkspaceReader({
     fileResources, cardStorage, cardPreparation, cardScripts, tavernExtensionSettings
   })
-  installPluginSettingsMigration(ctx)
   // 舞台的素材与判断（stage-module.js）。
   const { modelSlots, registerCore, scoringCatalog, slotDeclarations, resolveSlot, checkSlotSelection } = createModelSlotRuntime({
     readTavernSettings, backgroundConfigForSession, llm, modelSelection: (...args) => modelSelection(...args),

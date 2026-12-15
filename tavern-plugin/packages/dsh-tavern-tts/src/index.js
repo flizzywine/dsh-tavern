@@ -2,7 +2,6 @@ import { join } from 'node:path'
 import { credentialRef } from './providers/params.js'
 import { createMusicGeneration } from './music.js'
 import { installSettingsSection, settingsSectionProvider } from './shared/native-settings.js'
-import { installTtsSettingsMigration } from './settings-config.js'
 export { Config } from './settings-config.js'
 import { createModelEndpoints } from './model-endpoints.js'
 import { createReadingPresetStore } from './reading-presets.js'
@@ -14,8 +13,8 @@ import { registerRoutes, registerEnabledRoute } from './routes.js'
 import { fail, hash, id, canonical } from './core.js'
 export const name = 'dsh-tavern-tts'
 export function apply(ctx, config = {}) {
-  const settingsReady = installTtsSettingsMigration(ctx)
-  let ready = !ctx.get('settings') || typeof ctx.get('settings').installSection === 'function'
+  const settingsReady = Promise.resolve(true)
+  let ready = true
   const entry = Settings(config.settings || {})
   let source = () => entry, generation = 0
   // named reading presets, one active; synthesis reads the active one.

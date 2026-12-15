@@ -1,6 +1,5 @@
 import { createAssetPackService } from './service.js'
 import { createAssetPackSettings } from './native-settings.js'
-import { installAssetSettingsMigration } from './settings-config.js'
 export { Config } from './settings-config.js'
 import { createCatalogueSettings } from '../pack-catalogue/settings.js'
 import { createAssetPackTransport, registerAssetPackTransport } from './transport.js'
@@ -11,7 +10,6 @@ import { PACK_BUDGET } from './budget.js'
 export const name = 'dsh-asset-library'
 // The sole installed asset owner. Seeds are explicit input, never a runtime catalogue.
 export function apply(ctx, config = {}) {
-  installAssetSettingsMigration(ctx)
   const runningAgents = new Set()
   ctx.on('agent/status', ({agent,status}) => {
     if (status === 'running') runningAgents.add(agent)

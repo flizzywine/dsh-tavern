@@ -11,7 +11,7 @@ import { updateWorldBookDocument } from './worldbook-resource.js'
 import { BUBBLE_FORMAT_TITLE, LEGACY_BUBBLE_FORMAT_TITLES } from './worldbook-entry-title.js'
 import { normalizeSpriteDialogue } from './layered-sprite-dialogue.js'
 import { normalizeStageBudget } from './stage-incremental.js'
-import { estimateDirectorTokens } from './stage-director-tokens.js'
+import { estimateRequestTokens } from './request-cache-diff.js'
 // stage.theme accepts exactly the built-in skin registry's ids.
 import skinContract from '../../packages/dsh-presentation-protocol/src/stage-skin.cjs'
 // per-card dialogue bubbles.
@@ -347,8 +347,8 @@ export function bubbleInjection(config, options = {}) {
   const roster = bubbleFigureEntries(config, options)[0]
   const content = [text, roster?.content].filter(Boolean).join('\n')
   return [{key:'format', name:BUBBLE_WORLDBOOK_COMMENT, constant:true, text:content,
-    ...(roster ? {packs:roster.packIds} : {}), tokens:estimateDirectorTokens(content),
-    ...(voice ? {voice:{tokens:estimateDirectorTokens(voice)}} : {})}]
+    ...(roster ? {packs:roster.packIds} : {}), tokens:estimateRequestTokens(content),
+    ...(voice ? {voice:{tokens:estimateRequestTokens(voice)}} : {})}]
 }
 
 export function bubbleVoiceSwitches(config, character) {

@@ -4,7 +4,7 @@ import {judgeEnabled} from './engine-judge.js'
 import {recallFigures} from './figure-recall.js'
 import {figureJudgeId,selectJudgeRecall} from './stage-judge-recall.js'
 import {completedCompactionEpoch,sessionScanState} from './session-events.js'
-import {estimateDirectorTokens} from './stage-director-tokens.js'
+import {estimateRequestTokens} from './request-cache-diff.js'
 import {managedForegroundEntries,managedPromptSections} from './mod-system-prompt-adapter.js'
 import {promptSection} from './prompt-section.js'
 import {liveContextUpdate} from './card-system-prompt.js'
@@ -40,7 +40,7 @@ export function foregroundCapabilityEntries(config,chat,{userText='',judge,alias
 }
 
 export function foregroundCapabilityInjection(snapshot) {
-  return snapshot.entries.map(entry=>({...entry.capabilityPart,text:entry.content,tokens:estimateDirectorTokens(entry.content)}))
+  return snapshot.entries.map(entry=>({...entry.capabilityPart,text:entry.content,tokens:estimateRequestTokens(entry.content)}))
 }
 
 const digest=value=>createHash('sha256').update(typeof value==='string' ? value : JSON.stringify(value)).digest('hex').slice(0,16)
@@ -190,12 +190,12 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
     if(rendered.diagnostics?.length)throw new Error('Foreground capability template projection failed')
     const entries=new Map(snapshot.entries.map(entry=>[entry.ref,entry]))
     const parts=rendered.renderedEntries.filter(row=>entries.has(row.ref)).map(row=>({
-      ...entries.get(row.ref).capabilityPart,text:row.text,tokens:estimateDirectorTokens(row.text),
+      ...entries.get(row.ref).capabilityPart,text:row.text,tokens:estimateRequestTokens(row.text),
     }))
     // A freshly captured prefix already holds everything current, so only a saved one can have an update pending.
     const {text}=saved ? await updateFor(chat,{userText,snapshot,read:previewConfig}) : {text:''}
     assertCurrent()
-    return text ? [...parts,{key:'capability-update',name:'前台能力追加说明',owners:'全局',text,tokens:estimateDirectorTokens(text)}] : parts
+    return text ? [...parts,{key:'capability-update',name:'前台能力追加说明',owners:'全局',text,tokens:estimateRequestTokens(text)}] : parts
   }
   const projectBook=(chat,book,entries)=>replace(book,entries)
   async function projectActive(chat,book,{persist=true,userText=''}={}) {

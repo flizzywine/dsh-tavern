@@ -82,7 +82,6 @@ const { registerTavernHttpRoutes } = await import('../tavern-plugin/lib/http/rou
 const { createTavernWsRpcServer, encodeWsFrame, TAVERN_WS_RPC_PATH } = await import('../tavern-plugin/lib/http/ws-rpc.js')
 const { createStageClipExport, CLIP_FILE_ROUTE } = await import('../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-stage.js')
 const { apply: applyProfileBridge } = await import('../tavern-plugin/packages/dsh-tavern/index.js')
-const { installSettingsMigration } = await import('../tavern-plugin/lib/settings-migration.js')
 const { markTavernSectionsLiteral } = await import('../tavern-plugin/lib/domain/literal-sections.js')
 const { patchTrajectoryPromptOrder } = await import('../tavern-plugin/lib/domain/chat-answer-boot-patch.js')
 const { createNativePlayOrchestrationStrategy, projectCurrentPresetFront } = await import('../tavern-plugin/lib/domain/foreground-orchestration-strategies.js')
@@ -550,37 +549,6 @@ test('clip-export-stage.js & dsh-tavern/index.js: support 0.2.3 peer admission a
     )
     assert.equal(res.status, 403)
   }
-})
-
-test('settings-migration.js: works on Cordis 4.1.0 where ctx.root throws without inject and keeps ctx.root fallback', async () => {
-  async function runMigration(useSymbol) {
-    let awaited = 0
-    const fakeRoot = { loader: { await: async () => { awaited++ } } }
-    const provider = {
-      configure: () => () => {},
-      describe: () => [{ ns: 'dsh-tavern', value: { forkSettingsImported: 1 }, user: {}, revision: 1 }],
-    }
-    const ctx = {
-      fiber: { entry: { options: { id: 'dsh-tavern' } } },
-      logger: { error(msg, code) { throw new Error(`unexpected logger.error: ${msg} ${code}`) } },
-      effect() {},
-      inject(deps, fn) {
-        if (deps.includes('settings')) fn({ get: () => provider, inject: (_d, cb) => cb({ effect() {} }) })
-      },
-    }
-    if (useSymbol) {
-      ctx[Symbol.for('cordis.root')] = fakeRoot
-      Object.defineProperty(ctx, 'root', {
-        get() { throw new Error('cannot get property "root" without inject') },
-      })
-    } else {
-      ctx.root = fakeRoot
-    }
-    const settled = await installSettingsMigration(ctx, [])
-    return { settled, awaited }
-  }
-  assert.deepEqual(await runMigration(true), { settled: true, awaited: 1 })
-  assert.deepEqual(await runMigration(false), { settled: true, awaited: 1 })
 })
 
 test('0.3.0-rc.1: preset replacement and retirement preserve other indexed instructions and stored history', () => {

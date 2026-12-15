@@ -61,7 +61,7 @@ for (const [source, target] of [
   vendorProtocol(source, target)
 }
 // Vendor the shared host-settings adapter into the standalone runtime bundle.
-for (const name of ['native-settings.js', 'settings-migration.js']) {
+for (const name of ['native-settings.js']) {
   emit(join(root, 'src/shared', name), '// Generated from Tavern host settings by build.mjs; do not edit.\n' +
     readFileSync(join(root, '../../lib', name), 'utf8'))
 }
