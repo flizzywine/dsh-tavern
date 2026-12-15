@@ -1044,7 +1044,12 @@
 				waitForSession: waitForSessionSummary,
 				ensurePreset: ensureTavernPreset,
 				createChat: createStartChatRequest({
-					call, seedView: (sessionId, view) => liveTavernView.seed?.(sessionId, view)
+					call, seedView: (sessionId, view) => {
+						liveTavernView.seed?.(sessionId, view);
+						if (typeof notifyStVirtualDomNewChat === "function") {
+							notifyStVirtualDomNewChat({ sessionId: sessionId, reason: "startChat" }, { window: window, document: document });
+						}
+					}
 				}),
 				rememberPending: setPendingOpen,
 				finishOpen: finishPendingOpen

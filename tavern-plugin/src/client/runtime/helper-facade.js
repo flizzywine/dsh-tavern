@@ -535,33 +535,11 @@
 			window.TavernHelper = helper;
 			const sillyTavern = {
                 variables: Object.freeze({ local: localVariables.api }),
-				substituteParams: function (value) { return window.substitudeMacros(value); },
 				Popup: HelperPopup,
 				POPUP_TYPE: Object.freeze({ DISPLAY: "display", TEXT: "text", CONFIRM: "confirm", INPUT: "input" }),
 				POPUP_RESULT: Object.freeze({ AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null, CUSTOM1: 2 }),
 				extensionSettings: settingsView(),
-				// These ST rewriting/media restrictions are disabled in Tavern rendering.
-				powerUserSettings: Object.freeze({ auto_fix_generated_markdown: false, trim_sentences: false, forbid_external_media: false, encode_tags: false }),
-				get characters() {
-					const character = options.readCharacter ? options.readCharacter() : context().character;
-					if (!character || typeof character !== "object") return [];
-					const current = copy(character);
-                    if (!current.data) current.data = copy(character);
-                    // Legacy exports wrap scripts in {type, value}; expose the same
-                    // effective script records that the host execution reader uses.
-                    const extensions = current.data.extensions;
-                    if (Array.isArray(extensions?.TavernHelper_scripts)) {
-                        extensions.TavernHelper_scripts = extensions.TavernHelper_scripts.map(function (entry) {
-                            if (entry?.type !== "script" || !entry.value || typeof entry.value !== "object" || Array.isArray(entry.value)) return entry;
-                            return Object.assign({}, entry.value, { type: entry.type,
-                                enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true });
-                        });
-                    }
-					if (!current.avatar) current.avatar = String(current.path || "");
-					return [current];
-				},
 				get characterId() { return context().character && typeof context().character === "object" ? 0 : undefined; },
-				chatCompletionSettings: {},
 				ToolManager: Object.freeze({ isToolCallingSupported: function () { return false; } }),
 				isToolCallingSupported: function () { return false; },
 				canPerformToolCalls: function () { return false; },
@@ -575,7 +553,12 @@
 				},
 				unregisterFunctionTool: function (name) { functionTools.delete(String(name || "")); },
 				// The SillyTavern routes card scripts call are answered in the page (modules/script-card-update.js).
-				getRequestHeaders: function () { return { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" }; },
+				getRequestHeaders: function () {
+					const headers = { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" };
+					const sessionId = String(context().sessionId || "");
+					if (sessionId) headers["X-DSH-Tavern-Session-Id"] = sessionId;
+					return headers;
+				},
 				getCurrentChatId: function () { return String(context().chatId || ""); },
 				getCurrentLocale: function () { return "zh-CN"; },
 				getCharacterCardFields: function () { const character = options.readCharacter ? options.readCharacter() : context().character; return copy(character && (character.data || character) || {}); },
@@ -641,6 +624,22 @@
 				}
 			};
 			Object.defineProperty(sillyTavern, "chatMetadata", { enumerable: true, get: chatData.metadata });
+			// @include st-compat/context-registry.js
+			if (typeof installStVirtualContext === "function") {
+				installStVirtualContext({
+					window: window,
+					facade: sillyTavern,
+					context: context,
+					copy: copy,
+					request: call,
+					readCharacter: options.readCharacter,
+					saveChatData: saveChatData,
+					saveExtensionSettings: saveExtensionSettings,
+					extensionSettings: extensionSettings,
+					HelperPopup: HelperPopup,
+					tavernEvents: options.tavernEvents
+				});
+			}
 			options.installContext({ window, facade: sillyTavern, context, readChat: chatData.chat, readExtensionSettings: () => extensionSettings });
 			options.installCompatibility({ catalog: context().compatibilityCapabilities, surfaces: { TavernHelper: helper, SillyTavern: sillyTavern }, window: window, currentScript: options.currentScript, post: options.post });
 			window.SillyTavern = Object.freeze(sillyTavern);

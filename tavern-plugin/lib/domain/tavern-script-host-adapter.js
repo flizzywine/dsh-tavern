@@ -742,6 +742,133 @@ export function createTavernScriptHostAdapter(options = {}) {
     return { worldInfo: await exportBoundWorldbook(resolved.record) }
   }
 
+  const ST_POSITION_CODE = Object.freeze({
+    before_character_definition: 0,
+    after_character_definition: 1,
+    before_author_note: 2,
+    after_author_note: 3,
+    at_depth: 4,
+    before_example_messages: 5,
+    after_example_messages: 6,
+  })
+  const ST_ROLE_CODE = Object.freeze({ system: 0, user: 1, assistant: 2 })
+  const ST_LOGIC_CODE = Object.freeze({ and_any: 0, not_all: 1, not_any: 2, and_all: 3 })
+
+  function helperEntriesToStWorldbook(bookName, entries) {
+    const out = {}
+    const list = Array.isArray(entries) ? entries : []
+    list.forEach((raw, index) => {
+      const e = raw && typeof raw === 'object' ? raw : {}
+      const uid = Number.isInteger(Number(e.uid)) ? Number(e.uid) : index
+      const posType = str(e.position?.type || 'after_character_definition')
+      const roleName = str(e.position?.role || 'system')
+      const logicName = str(e.strategy?.keys_secondary?.logic || 'and_any')
+      const keys = Array.isArray(e.strategy?.keys)
+        ? e.strategy.keys.map(v => str(v)).filter(Boolean)
+        : (Array.isArray(e.key) ? e.key.map(v => str(v)).filter(Boolean) : [])
+      const secondaryKeys = Array.isArray(e.strategy?.keys_secondary?.keys)
+        ? e.strategy.keys_secondary.keys.map(v => str(v)).filter(Boolean)
+        : (Array.isArray(e.keysecondary) ? e.keysecondary.map(v => str(v)).filter(Boolean) : [])
+      out[String(uid)] = {
+        uid,
+        key: keys,
+        keysecondary: secondaryKeys,
+        comment: str(e.name ?? e.comment ?? ''),
+        content: str(e.content ?? ''),
+        constant: e.strategy?.type === 'constant' || e.constant === true,
+        vectorized: e.strategy?.type === 'vectorized' || e.vectorized === true,
+        selective: e.strategy?.type !== 'constant',
+        selectiveLogic: ST_LOGIC_CODE[logicName] ?? 0,
+        order: Number.isFinite(Number(e.position?.order ?? e.order)) ? Number(e.position?.order ?? e.order) : 100,
+        position: ST_POSITION_CODE[posType] ?? 1,
+        disable: e.enabled === false || e.disable === true,
+        excludeRecursion: Boolean(e.recursion?.prevent_incoming ?? e.excludeRecursion),
+        preventRecursion: Boolean(e.recursion?.prevent_outgoing ?? e.preventRecursion),
+        delayUntilRecursion: e.recursion?.delay_until ?? e.delayUntilRecursion ?? false,
+        probability: Number.isFinite(Number(e.probability)) ? Number(e.probability) : 100,
+        useProbability: true,
+        depth: Number.isFinite(Number(e.position?.depth ?? e.depth)) ? Number(e.position?.depth ?? e.depth) : 4,
+        role: ST_ROLE_CODE[roleName] ?? 0,
+        sticky: e.effect?.sticky ?? e.sticky ?? 0,
+        cooldown: e.effect?.cooldown ?? e.cooldown ?? 0,
+        delay: e.effect?.delay ?? e.delay ?? 0,
+        scanDepth: e.strategy?.scan_depth === 'same_as_global' ? null : (e.strategy?.scan_depth ?? null),
+      }
+    })
+    return { name: str(bookName).trim() || 'Untitled', entries: out }
+  }
+
+  async function listAllWorldbooks() {
+    if (typeof options.worldBooks?.catalog === 'function') {
+      const res = await options.worldBooks.catalog()
+      return [
+        ...(Array.isArray(res?.standalone) ? res.standalone : []),
+        ...(Array.isArray(res?.embedded) ? res.embedded : []),
+      ]
+    }
+    if (typeof options.worldBooks?.list === 'function') {
+      const res = await options.worldBooks.list()
+      return Array.isArray(res) ? res : []
+    }
+    return []
+  }
+
+  function findWorldbookByName(allBooks, name) {
+    const target = str(name).trim()
+    if (!target) return null
+    return allBooks.find(b => str(b?.name).trim() === target || str(b?.displayName).trim() === target)
+      || allBooks.find(b => str(b?.path).trim() === target || str(b?.cardPath).trim() === target)
+      || null
+  }
+
+  function locatorOfBook(book) {
+    if (!book) return null
+    if (book.source) return book.source
+    if (book.kind === 'embedded' || book.kind === 'card') {
+      return { kind: 'card', cardPath: book.cardPath || book.path }
+    }
+    return book.path ? { kind: 'standalone', path: book.path } : null
+  }
+
+  async function createWorldbook(sessionId, name, entries, expectedLifecycleRevision, eventId, opts = {}) {
+    settlement.assertEvent(sessionId, eventId)
+    if (settlement.has(str(sessionId))) throw new Error('MVU 结算事务不能创建世界书')
+    const chat = await resolveChat(sessionId)
+    await assertScriptEnabled(chat)
+    if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
+    const bookName = str(name).trim()
+    if (!bookName) throw new Error('世界书名称不能为空')
+    if (typeof options.worldBooks?.import !== 'function') throw new Error('当前宿主不支持创建世界书')
+
+    const stDoc = helperEntriesToStWorldbook(bookName, entries)
+    return await serializeMutation('worldbook-create:' + bookName, async () => {
+      const allBooks = await listAllWorldbooks()
+      const existing = findWorldbookByName(allBooks, bookName)
+      if (existing) {
+        if (!opts?.overwrite) {
+          return { created: false, existed: true, name: str(existing.name || existing.displayName || bookName).trim(), path: existing.path || null }
+        }
+        const locator = locatorOfBook(existing)
+        if (locator && typeof options.worldBooks.replaceNative === 'function') {
+          await options.worldBooks.replaceNative(locator, stDoc)
+          writtenWorldbooks.delete(str(sessionId))
+          return { created: true, updated: true, name: str(existing.name || existing.displayName || bookName).trim(), path: existing.path || null }
+        }
+      }
+      const imported = await options.worldBooks.import({
+        name: bookName.endsWith('.json') ? bookName : `${bookName}.json`,
+        text: JSON.stringify(stDoc, null, 2),
+      })
+      writtenWorldbooks.delete(str(sessionId))
+      return {
+        created: true,
+        updated: true,
+        name: str(imported?.name || bookName).trim(),
+        path: imported?.path || null,
+      }
+    })
+  }
+
   async function rebindWorldbooks(sessionId, binding, expectedLifecycleRevision, eventId) {
     settlement.assertEvent(sessionId, eventId)
     if (settlement.has(str(sessionId))) throw new Error('MVU 结算事务不能重绑世界书')
@@ -750,6 +877,80 @@ export function createTavernScriptHostAdapter(options = {}) {
     if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
     if (!chat.cardPath) throw new Error('当前对话未绑定人物卡，无法重绑世界书')
     if (!options.worldBooks?.setBindings) throw new Error('当前宿主不支持重绑多本世界书')
+
+    const allBooks = await listAllWorldbooks()
+    const card = await options.readCard(chat)
+    const embeddedName = str(card?.character_book?.name || card?.name).trim()
+
+    if (binding?.mode === 'chat') {
+      const nextChatBookName = typeof binding.chatWorldbook === 'string' ? binding.chatWorldbook.trim() : ''
+      const prevChatBookName = str(chat.chatWorldbook).trim()
+      const prevHit = prevChatBookName ? findWorldbookByName(allBooks, prevChatBookName) : null
+      const prevLocatorKey = prevHit ? JSON.stringify(locatorOfBook(prevHit)) : ''
+
+      let baseLocators = []
+      if (typeof options.worldBooks.binding === 'function') {
+        const currentBinding = await options.worldBooks.binding(chat.cardPath, { card }).catch(() => null)
+        if (currentBinding?.kind === 'multiple' && Array.isArray(currentBinding.books)) {
+          baseLocators = currentBinding.books.filter(b => b && b.available !== false).map(b => b.source).filter(Boolean)
+        } else if (currentBinding?.source) {
+          baseLocators = [currentBinding.source]
+        }
+      } else if (card?.character_book) {
+        baseLocators = [{ kind: 'card', cardPath: chat.cardPath }]
+      }
+
+      // Remove previous chat-bound book (without removing the card's own embedded book)
+      const nextLocators = []
+      const seenKeys = new Set()
+      for (const loc of baseLocators) {
+        const key = JSON.stringify(loc)
+        if (prevLocatorKey && key === prevLocatorKey && loc.kind !== 'card') continue
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key)
+          nextLocators.push(loc)
+        }
+      }
+
+      let matchedChatName = null
+      if (nextChatBookName) {
+        const hit = findWorldbookByName(allBooks, nextChatBookName)
+        let loc = null
+        if (hit) {
+          loc = locatorOfBook(hit)
+          matchedChatName = str(hit.name || hit.displayName || nextChatBookName).trim()
+        } else if (card?.character_book && (nextChatBookName === embeddedName || nextChatBookName === chat.cardPath)) {
+          loc = { kind: 'card', cardPath: chat.cardPath }
+          matchedChatName = embeddedName || nextChatBookName
+        } else {
+          throw new Error('找不到要绑定的聊天世界书: ' + nextChatBookName)
+        }
+        const key = JSON.stringify(loc)
+        if (loc && !seenKeys.has(key)) {
+          seenKeys.add(key)
+          nextLocators.push(loc)
+        }
+      }
+
+      await serializeMutation('chat:' + sessionId, async () => {
+        await options.worldBooks.setBindings(chat.cardPath, nextLocators)
+        chat.chatWorldbook = matchedChatName
+        if (typeof options.writeChat === 'function') {
+          await options.writeChat(chat, { source: 'tavern-helper.chat-worldbook' })
+        }
+        writtenWorldbooks.delete(str(sessionId))
+      })
+
+      const refreshedCard = await options.readCard(chat)
+      const record = await options.worldBooks.bound(chat.cardPath, refreshedCard, chat)
+      const projected = record ? projectTavernHelperWorldbook(record.view) : null
+      return {
+        updated: true,
+        chatWorldbook: matchedChatName,
+        worldbook: projected,
+        context: await fullContext(chat)
+      }
+    }
 
     const primary = typeof binding?.primary === 'string' ? binding.primary.trim() : ''
     const additional = Array.isArray(binding?.additional)
@@ -760,13 +961,8 @@ export function createTavernScriptHostAdapter(options = {}) {
     const locators = []
     const matchedNames = []
     if (requestedNames.length) {
-      const catalog = typeof options.worldBooks.list === 'function' ? await options.worldBooks.list() : []
-      const allBooks = Array.isArray(catalog) ? catalog : []
-      const card = await options.readCard(chat)
-      const embeddedName = str(card?.character_book?.name || card?.name).trim()
       for (const name of requestedNames) {
-        const hit = allBooks.find(b => str(b?.name).trim() === name || str(b?.displayName).trim() === name)
-          || allBooks.find(b => str(b?.path).trim() === name || str(b?.cardPath).trim() === name)
+        const hit = findWorldbookByName(allBooks, name)
         if (hit) {
           locators.push(hit.kind === 'embedded' || hit.kind === 'card'
             ? { kind: 'card', cardPath: hit.cardPath || hit.path }
@@ -786,8 +982,8 @@ export function createTavernScriptHostAdapter(options = {}) {
       writtenWorldbooks.delete(str(sessionId))
     })
 
-    const card = await options.readCard(chat)
-    const record = await options.worldBooks.bound(chat.cardPath, card, chat)
+    const refreshedCard = await options.readCard(chat)
+    const record = await options.worldBooks.bound(chat.cardPath, refreshedCard, chat)
     const projected = record ? projectTavernHelperWorldbook(record.view) : null
     return {
       updated: true,
@@ -1005,7 +1201,34 @@ export function createTavernScriptHostAdapter(options = {}) {
     return { updated: true, extensionSettings }
   }
 
-  async function context(sessionId, chatValue, transientUserText = '', indices) {
+  async function syncCustomMacros(sessionId, macros) {
+    const sanitized = Object.create(null)
+    if (macros && typeof macros === 'object' && !Array.isArray(macros)) {
+      for (const [k, v] of Object.entries(macros)) {
+        const key = str(k).trim().toLowerCase()
+        if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+        if (v === undefined || v === null) continue
+        sanitized[key] = str(v)
+      }
+    }
+    const nextCustom = Object.assign({}, sanitized)
+    return await serializeMutation('chat:' + str(sessionId), async () => {
+      const chat = await resolveChat(sessionId)
+      const currentMacroState = chat.macroState && typeof chat.macroState === 'object'
+        ? chat.macroState
+        : { userName: '你', local: {}, global: {} }
+      chat.macroState = {
+        ...currentMacroState,
+        custom: nextCustom
+      }
+      if (typeof options.writeChat === 'function') {
+        await options.writeChat(chat, { source: 'tavern-helper.custom-macros' })
+      }
+      return { updated: true, macros: nextCustom }
+    })
+  }
+
+  async function context(sessionId, chatValue, transientUserText = '', indices, contextOptions = {}) {
     const selected = !chatValue && !transientUserText && !indices ? await options.resolveHelperContext?.(sessionId) : undefined
     const chat = chatValue || selected?.chat || await resolveChat(sessionId)
     await ensureRows(chat, transientUserText ? undefined : indices)
@@ -1024,6 +1247,29 @@ export function createTavernScriptHostAdapter(options = {}) {
       delete projected.turnMessageIds
     }
     if (typeof options.globalVariables?.read === 'function') projected.globalVariables = await options.globalVariables.read()
+    if (chat.chatWorldbook !== undefined) projected.chatWorldbook = chat.chatWorldbook || null
+    if (options.worldBooks && (typeof options.worldBooks.import === 'function' || typeof options.worldBooks.setBindings === 'function')) {
+      projected.hostWorldbookBridge = true
+    }
+    if (contextOptions?.includeCharacter === true) {
+      try {
+        const card = await options.readCard(chat)
+        if (card && typeof card === 'object') {
+          const clonedCard = structuredClone(card)
+          if (!clonedCard.path && chat.cardPath) clonedCard.path = str(chat.cardPath)
+          if (!clonedCard.avatar && clonedCard.path) clonedCard.avatar = clonedCard.path
+          projected.character = clonedCard
+          projected.characterName = str(clonedCard.name || chat.cardName || '')
+          projected.characterResourceAccess = null
+          const presetRegexes = typeof options.presetRegexScripts === 'function'
+            ? applyRegexOverrides(await options.presetRegexScripts(chat) || [], chat.regexOverrides?.preset, 'preset')
+            : []
+          const characterRegexes = applyRegexOverrides(clonedCard.extensions?.regex_scripts || [], chat.regexOverrides?.card, 'card')
+          const globalRegexes = Array.isArray(projected.regexScripts?.global) ? projected.regexScripts.global : []
+          projected.regexScripts = { global: globalRegexes, preset: presetRegexes, character: characterRegexes }
+        }
+      } catch {}
+    }
     try {
       const resolved = await worldbookRecord(sessionId, 'current', false, chat)
       projected.worldbook = projectTavernHelperWorldbook(resolved.record.view)
@@ -1059,10 +1305,10 @@ export function createTavernScriptHostAdapter(options = {}) {
       })
     },
     updatePrompts, updateVariables, updateMessages, createMessages, deleteMessages,
-    getWorldbook, replaceWorldbook, patchWorldbook, rebindWorldbooks,
+    getWorldbook, replaceWorldbook, patchWorldbook, createWorldbook, rebindWorldbooks,
     readFullPromptTemplateState, saveFullPromptTemplateState,
     saveFullPromptTemplateSettings, readGlobalPromptTemplateSettings, saveGlobalPromptTemplateSettings,
-    saveFullPromptTemplateGlobals, saveExtensionSettings, saveChatData,
+    saveFullPromptTemplateGlobals, saveExtensionSettings, saveChatData, syncCustomMacros,
     loadWorldInfo, saveWorldInfo,
     transactionContext: settlement.context,
     claimWork: (sessionId, runtimeId, ready, initError, baseline) =>

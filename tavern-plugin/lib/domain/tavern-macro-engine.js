@@ -187,9 +187,18 @@ export function renderTavernMacros(text, context = {}) {
   }
   const userName = str(context.userName) || '你'
   const charName = str(context.charName)
+  const customMacros = context.customMacros && typeof context.customMacros === 'object' ? context.customMacros : {}
+  const dynamicMacros = Object.create(null)
+  for (const [rawKey, rawValue] of Object.entries(customMacros)) {
+    const key = str(rawKey).trim().toLowerCase()
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+    if (rawValue === undefined || rawValue === null) continue
+    dynamicMacros[key] = str(rawValue)
+  }
+  const hasCustomMacros = Object.keys(dynamicMacros).length > 0
   // Fast path: text only contains plain {{user}}/{{char}}/<user>/<char> without escapes or other macros,
   // and replacement names themselves do not introduce macro syntax.
-  if (isSimpleIdentityOnly(source) && !userName.includes('{{') && !charName.includes('{{')
+  if (!hasCustomMacros && isSimpleIdentityOnly(source) && !userName.includes('{{') && !charName.includes('{{')
     && !userName.includes('\\{') && !charName.includes('\\{')
     && !HAS_LEGACY_IDENTITY_TAG_RE.test(userName) && !HAS_LEGACY_IDENTITY_TAG_RE.test(charName)) {
     const fastText = source.replace(SIMPLE_IDENTITY_TOKEN_RE, (_, braceName, tagName) => {
@@ -214,7 +223,7 @@ export function renderTavernMacros(text, context = {}) {
     system: { model: '' },
     functions: { postProcess: value => value },
     variables: { local, global },
-    dynamicMacros: {},
+    dynamicMacros,
     extra: {}
   }
   // Legacy identity tokens are macros too, not HTML elements.

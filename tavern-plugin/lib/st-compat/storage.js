@@ -1,0 +1,413 @@
+import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { randomBytes } from 'node:crypto'
+
+export const ST_COMPAT_SUBDIRS = Object.freeze({
+  userImages: 'user-images',
+  userFiles: 'user-files',
+  backgrounds: 'backgrounds',
+  avatars: 'avatars',
+  assets: 'assets',
+  sprites: 'sprites',
+  presets: 'presets',
+  quickReplies: 'quick-replies',
+  themes: 'themes',
+  backups: 'backups',
+  settingsSnapshots: 'settings-snapshots',
+  movingUi: 'moving-ui',
+  groupChats: 'group-chats',
+  chats: 'chats',
+  worldinfo: 'worldinfo',
+  comfyWorkflows: 'comfy-workflows',
+  vectors: 'vectors',
+})
+
+const MIME_TYPES = Object.freeze({
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.json': 'application/json; charset=utf-8',
+  '.jsonl': 'application/x-ndjson; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.yaml': 'application/yaml; charset=utf-8',
+  '.yml': 'application/yaml; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.pdf': 'application/pdf',
+  '.zip': 'application/zip',
+  '.charx': 'application/zip',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+})
+
+export function getMimeType(filename) {
+  const ext = path.extname(String(filename || '')).toLowerCase()
+  return MIME_TYPES[ext] || 'application/octet-stream'
+}
+
+export function sanitizeFilename(raw, fallback = 'file') {
+  const input = String(raw ?? '').trim()
+  if (!input) return fallback
+  const cleaned = input
+    .replace(/\0/g, '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\.+$/g, '')
+    .replace(/^\.+/g, '')
+    .trim()
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback
+  return cleaned.slice(0, 200)
+}
+
+export function resolveSafePath(baseDir, ...segments) {
+  const base = path.resolve(baseDir)
+  const parts = []
+  for (const raw of segments) {
+    if (raw === undefined || raw === null || raw === '') continue
+    const str = String(raw)
+    if (str.includes('\0')) {
+      throw Object.assign(new Error('Invalid path: null byte'), { status: 400, code: 'INVALID_PATH' })
+    }
+    const normalized = str.replace(/\\/g, '/')
+    if (path.isAbsolute(normalized) || /^[a-zA-Z]:/.test(normalized)) {
+      throw Object.assign(new Error('Invalid path: absolute path not allowed'), { status: 400, code: 'INVALID_PATH' })
+    }
+    for (const piece of normalized.split('/')) {
+      if (!piece || piece === '.') continue
+      if (piece === '..') {
+        throw Object.assign(new Error('Invalid path: traversal not allowed'), { status: 403, code: 'PATH_TRAVERSAL' })
+      }
+      parts.push(piece)
+    }
+  }
+  const target = parts.length ? path.resolve(base, ...parts) : base
+  if (target !== base && !target.startsWith(base + path.sep)) {
+    throw Object.assign(new Error('Invalid path: outside root directory'), { status: 403, code: 'PATH_TRAVERSAL' })
+  }
+  return target
+}
+
+export async function readRawBody(req, maxBytes = 64 * 1024 * 1024) {
+  if (req && Buffer.isBuffer(req.rawBody)) return req.rawBody
+  if (req && typeof req.body === 'string') return Buffer.from(req.body, 'utf8')
+  if (req && Buffer.isBuffer(req.body)) return req.body
+  const chunks = []
+  let total = 0
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    total += buf.length
+    if (total > maxBytes) {
+      throw Object.assign(new Error('Payload too large'), { status: 413, code: 'PAYLOAD_TOO_LARGE' })
+    }
+    chunks.push(buf)
+  }
+  return Buffer.concat(chunks, total)
+}
+
+export async function parseJsonBody(req, maxBytes = 64 * 1024 * 1024) {
+  if (req && req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    return req.body
+  }
+  const buf = await readRawBody(req, maxBytes)
+  if (!buf.length) return {}
+  const text = buf.toString('utf8').trim()
+  if (!text) return {}
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw Object.assign(new Error('Invalid JSON body'), { status: 400, code: 'BAD_JSON' })
+  }
+}
+
+export async function parseRequestBody(req, maxBytes = 64 * 1024 * 1024) {
+  const contentType = String(req?.headers?.['content-type'] || '').toLowerCase()
+  if (contentType.includes('multipart/form-data')) {
+    const buf = await readRawBody(req, maxBytes)
+    const request = new Request('http://localhost/', {
+      method: 'POST',
+      headers: { 'content-type': String(req.headers['content-type']) },
+      body: buf,
+    })
+    const formData = await request.formData()
+    return { kind: 'multipart', formData, raw: buf }
+  }
+  if (contentType.includes('application/x-www-form-urlencoded')) {
+    const buf = await readRawBody(req, maxBytes)
+    const params = new URLSearchParams(buf.toString('utf8'))
+    const data = {}
+    for (const [k, v] of params.entries()) data[k] = v
+    return { kind: 'urlencoded', data, raw: buf }
+  }
+  const data = await parseJsonBody(req, maxBytes)
+  return { kind: 'json', data }
+}
+
+export function sendJson(res, status, data, extraHeaders = {}) {
+  const body = JSON.stringify(data)
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  })
+  res.end(body)
+}
+
+export function sendText(res, status, text, extraHeaders = {}) {
+  res.writeHead(status, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  })
+  res.end(String(text ?? ''))
+}
+
+export function sendNoContent(res, extraHeaders = {}) {
+  res.writeHead(204, {
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  })
+  res.end()
+}
+
+export function createStCompatStorage({ dataRoot }) {
+  const rootDir = path.resolve(dataRoot, 'st-compat')
+  const writeQueues = new Map()
+
+  function withFileLock(filePath, fn) {
+    const key = path.resolve(filePath)
+    const prev = writeQueues.get(key) || Promise.resolve()
+    const next = prev.catch(() => {}).then(fn)
+    writeQueues.set(key, next)
+    const cleanup = () => { if (writeQueues.get(key) === next) writeQueues.delete(key) }
+    next.then(cleanup, cleanup)
+    return next
+  }
+
+  async function ensureDir(dirPath) {
+    await mkdir(dirPath, { recursive: true })
+    return dirPath
+  }
+
+  function areaDir(area) {
+    const folder = ST_COMPAT_SUBDIRS[area] || area
+    return resolveSafePath(rootDir, folder)
+  }
+
+  function resolveAreaPath(area, ...segments) {
+    return resolveSafePath(areaDir(area), ...segments)
+  }
+
+  async function readJson(relPath, defaultValue = {}) {
+    const target = resolveSafePath(rootDir, relPath)
+    try {
+      const raw = await readFile(target, 'utf8')
+      return JSON.parse(raw)
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return typeof defaultValue === 'function' ? defaultValue() : structuredClone(defaultValue)
+      throw err
+    }
+  }
+
+  async function writeJson(relPath, value) {
+    const target = resolveSafePath(rootDir, relPath)
+    return withFileLock(target, async () => {
+      await ensureDir(path.dirname(target))
+      const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
+      const payload = JSON.stringify(value, null, 2) + '\n'
+      try {
+        await writeFile(tmp, payload, 'utf8')
+        await rename(tmp, target)
+      } catch (err) {
+        await unlink(tmp).catch(() => {})
+        throw err
+      }
+      return value
+    })
+  }
+
+  async function updateJson(relPath, defaultValue, mutator) {
+    const target = resolveSafePath(rootDir, relPath)
+    return withFileLock(target, async () => {
+      let current
+      try {
+        current = JSON.parse(await readFile(target, 'utf8'))
+      } catch (err) {
+        if (err && err.code === 'ENOENT') {
+          current = typeof defaultValue === 'function' ? defaultValue() : structuredClone(defaultValue)
+        } else {
+          throw err
+        }
+      }
+      const next = await mutator(current)
+      const toWrite = next === undefined ? current : next
+      await ensureDir(path.dirname(target))
+      const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
+      try {
+        await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
+        await rename(tmp, target)
+      } catch (err) {
+        await unlink(tmp).catch(() => {})
+        throw err
+      }
+      return toWrite
+    })
+  }
+
+  async function writeBinary(area, relPath, buffer) {
+    const target = resolveAreaPath(area, relPath)
+    return withFileLock(target, async () => {
+      await ensureDir(path.dirname(target))
+      const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
+      try {
+        await writeFile(tmp, buffer)
+        await rename(tmp, target)
+      } catch (err) {
+        await unlink(tmp).catch(() => {})
+        throw err
+      }
+      return target
+    })
+  }
+
+  async function readBinary(area, relPath) {
+    const target = resolveAreaPath(area, relPath)
+    try {
+      return await readFile(target)
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null
+      throw err
+    }
+  }
+
+  async function deleteBinary(area, relPath) {
+    const target = resolveAreaPath(area, relPath)
+    try {
+      await unlink(target)
+      return true
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return false
+      throw err
+    }
+  }
+
+  async function renameBinary(area, fromRelPath, toRelPath) {
+    const fromTarget = resolveAreaPath(area, fromRelPath)
+    const toTarget = resolveAreaPath(area, toRelPath)
+    await ensureDir(path.dirname(toTarget))
+    await rename(fromTarget, toTarget)
+    return toTarget
+  }
+
+  async function exists(area, relPath) {
+    const target = resolveAreaPath(area, relPath)
+    try {
+      const info = await stat(target)
+      return info.isFile()
+    } catch {
+      return false
+    }
+  }
+
+  async function statFile(area, relPath) {
+    const target = resolveAreaPath(area, relPath)
+    try {
+      return await stat(target)
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null
+      throw err
+    }
+  }
+
+  async function listFiles(area, subDir = '') {
+    const dir = subDir ? resolveAreaPath(area, subDir) : areaDir(area)
+    try {
+      const entries = await readdir(dir, { withFileTypes: true })
+      return entries.filter(e => e.isFile() && !e.name.startsWith('.')).map(e => e.name).sort()
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return []
+      throw err
+    }
+  }
+
+  async function listDirs(area, subDir = '') {
+    const dir = subDir ? resolveAreaPath(area, subDir) : areaDir(area)
+    try {
+      const entries = await readdir(dir, { withFileTypes: true })
+      return entries.filter(e => e.isDirectory() && !e.name.startsWith('.')).map(e => e.name).sort()
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return []
+      throw err
+    }
+  }
+
+  async function listFilesRecursive(area, subDir = '') {
+    const base = subDir ? resolveAreaPath(area, subDir) : areaDir(area)
+    const results = []
+    async function walk(current, prefix) {
+      let entries
+      try {
+        entries = await readdir(current, { withFileTypes: true })
+      } catch (err) {
+        if (err && err.code === 'ENOENT') return
+        throw err
+      }
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+        if (entry.isDirectory()) {
+          await walk(path.join(current, entry.name), rel)
+        } else if (entry.isFile()) {
+          results.push(rel)
+        }
+      }
+    }
+    await walk(base, '')
+    return results.sort()
+  }
+
+  async function removeDir(area, subDir = '') {
+    const dir = subDir ? resolveAreaPath(area, subDir) : areaDir(area)
+    await rm(dir, { recursive: true, force: true })
+  }
+
+  return Object.freeze({
+    rootDir,
+    areaDir,
+    resolveSafePath: (...segments) => resolveSafePath(rootDir, ...segments),
+    resolveAreaPath,
+    sanitizeFilename,
+    readJson,
+    writeJson,
+    updateJson,
+    readBinary,
+    writeBinary,
+    deleteBinary,
+    renameBinary,
+    exists,
+    statFile,
+    listFiles,
+    listDirs,
+    listFilesRecursive,
+    removeDir,
+    ensureDir,
+  })
+}

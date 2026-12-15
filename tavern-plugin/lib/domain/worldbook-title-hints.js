@@ -15,40 +15,58 @@ function parseJson(value) {
   try { return JSON.parse(value) } catch { return null }
 }
 
-/** Recent successful model-visible lookups. 优先读权威 Chat 持久化记录，老存档回退扫描原生 session.surface。 */
-export function recentWorldbookLookups(session, messages, { chat = null } = {}) {
-  const paths = new Set(), ids = new Set()
-  const lookups = { paths, ids }
+/** Recent successful model-visible lookups with their latest turn.
+ * 优先读权威 Chat 持久化记录，老存档回退扫描原生 session.surface；跳过已压缩轮次之前的数据。 */
+export function recentWorldbookLookupTurns(session, messages, { chat = null, maxRounds = RECENT_STORY_ROUNDS } = {}) {
+  const paths = new Map(), ids = new Map()
+  const record = (map, key, turn) => {
+    if (typeof key !== 'string' || !key) return
+    const t = Number.isSafeInteger(turn) ? turn : 0
+    if (!map.has(key) || t > map.get(key)) map.set(key, t)
+  }
+  const limit = Number.isSafeInteger(maxRounds) && maxRounds > 0 ? maxRounds : RECENT_STORY_ROUNDS
+  const compactedThrough = chat?.compaction?.version === 1 && Number.isSafeInteger(chat.compaction.throughTurn)
+    ? chat.compaction.throughTurn
+    : 0
+  const recentAssistantTurns = []
+  if (Array.isArray(messages)) {
+    for (let i = messages.length - 1; i >= 0 && recentAssistantTurns.length < limit; i--) {
+      const message = messages[i]
+      if (message?.role !== 'assistant' || message.placeholder === true || message.greeting === true || message.regenerationDiscarded === true) continue
+      if (Number.isSafeInteger(message.turn) && message.turn > compactedThrough) recentAssistantTurns.push(message.turn)
+    }
+  }
+  const latestTurn = recentAssistantTurns[0] ?? 0
   let collectedFromChat = false
 
   if (Array.isArray(chat?.worldBookLookups) && chat.worldBookLookups.length > 0) {
     collectedFromChat = true
-    for (const entry of chat.worldBookLookups.slice(-RECENT_STORY_ROUNDS)) {
-      for (const p of Array.isArray(entry?.paths) ? entry.paths : []) if (typeof p === 'string' && p) paths.add(p)
-      for (const id of Array.isArray(entry?.ids) ? entry.ids : []) if (typeof id === 'string' && id) ids.add(id)
+    for (const entry of chat.worldBookLookups.slice(-limit)) {
+      const entryTurn = Number.isSafeInteger(entry?.turn) ? entry.turn : latestTurn
+      if (compactedThrough > 0 && entryTurn > 0 && entryTurn <= compactedThrough) continue
+      for (const p of Array.isArray(entry?.paths) ? entry.paths : []) record(paths, p, entryTurn)
+      for (const id of Array.isArray(entry?.ids) ? entry.ids : []) record(ids, id, entryTurn)
     }
   }
   if (!collectedFromChat && Array.isArray(messages)) {
     let seenReplies = 0
-    for (let i = messages.length - 1; i >= 0 && seenReplies < RECENT_STORY_ROUNDS; i--) {
+    for (let i = messages.length - 1; i >= 0 && seenReplies < limit; i--) {
       const message = messages[i]
-      if (message?.role !== 'assistant' || message.placeholder === true) continue
+      if (message?.role !== 'assistant' || message.placeholder === true || message.greeting === true || message.regenerationDiscarded === true) continue
       seenReplies += 1
+      const msgTurn = Number.isSafeInteger(message.turn) ? message.turn : 0
+      if (compactedThrough > 0 && msgTurn > 0 && msgTurn <= compactedThrough) continue
       if (message.worldbookLookups && typeof message.worldbookLookups === 'object') {
         collectedFromChat = true
-        for (const p of Array.isArray(message.worldbookLookups.paths) ? message.worldbookLookups.paths : []) if (typeof p === 'string' && p) paths.add(p)
-        for (const id of Array.isArray(message.worldbookLookups.ids) ? message.worldbookLookups.ids : []) if (typeof id === 'string' && id) ids.add(id)
+        for (const p of Array.isArray(message.worldbookLookups.paths) ? message.worldbookLookups.paths : []) record(paths, p, msgTurn)
+        for (const id of Array.isArray(message.worldbookLookups.ids) ? message.worldbookLookups.ids : []) record(ids, id, msgTurn)
       }
     }
   }
-  if (collectedFromChat) return lookups
-  if (!session?.surface?.nodes || typeof session.eventAt !== 'function') return lookups
-  const turns = new Set()
-  for (let i = (messages?.length || 0) - 1; i >= 0 && turns.size < RECENT_STORY_ROUNDS; i--) {
-    const message = messages[i]
-    if (message?.role === 'assistant' && Number.isSafeInteger(message.turn)) turns.add(message.turn)
-  }
-  if (!turns.size) return lookups
+  if (collectedFromChat) return { paths, ids }
+  if (!session?.surface?.nodes || typeof session.eventAt !== 'function') return { paths, ids }
+  const turns = new Set(recentAssistantTurns)
+  if (!turns.size) return { paths, ids }
 
   const oldest = Math.min(...turns), results = new Map()
   const nodes = session.surface.nodes
@@ -74,23 +92,29 @@ export function recentWorldbookLookups(session, messages, { chat = null } = {}) 
       if (!body.trim()) continue
       if (call.name === 'read') {
         const file = parseJson(call.arguments)?.file_path
-        if (typeof file === 'string' && file) paths.add(file)
+        record(paths, file, turn)
       } else if (action === 'read') {
         const receipt = readLorebookReceipt(body, result.meta)
-        if (receipt) ids.add(receipt.id)
+        if (receipt) record(ids, receipt.id, turn)
       } else if (Array.isArray(result.meta?.lorebookGrepIds)) {
-        for (const id of result.meta.lorebookGrepIds) if (typeof id === 'string') ids.add(id)
+        for (const id of result.meta.lorebookGrepIds) record(ids, id, turn)
       } else {
         const matches = parseJson(body)?.matches
         if (!Array.isArray(matches)) continue
         for (const match of matches) {
           // The generated heading is line 1. A title by itself carries no lore.
-          if (match?.line > 2 && typeof match.path === 'string' && typeof match.text === 'string' && match.text.trim()) paths.add(match.path)
+          if (match?.line > 2 && typeof match.path === 'string' && typeof match.text === 'string' && match.text.trim()) record(paths, match.path, turn)
         }
       }
     }
   }
-  return lookups
+  return { paths, ids }
+}
+
+/** Recent successful model-visible lookups. 优先读权威 Chat 持久化记录，老存档回退扫描原生 session.surface。 */
+export function recentWorldbookLookups(session, messages, options = {}) {
+  const { paths, ids } = recentWorldbookLookupTurns(session, messages, options)
+  return { paths: new Set(paths.keys()), ids: new Set(ids.keys()) }
 }
 
 /** Advisory only: reuse keyword/history/secondary-key matching without recording

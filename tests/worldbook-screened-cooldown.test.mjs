@@ -43,14 +43,19 @@ for (const screening of [false, true]) test(`世界书模型筛选已退役，�
   assert.equal(h.screened.length, 0)
 })
 
-test('正文超预算且十轮内已有工具结果时不补标题，也不影响常驻设定', async () => {
+test('正文超预算未能进入工作集时保留标题提示；预算内已入工作集则隐藏标题提示，不影响常驻设定', async () => {
   const h = setup({ tokenBudget: 100 })
   h.chat.messages[0].text = '剑宗'
-  h.worldBook.view.entries.push({ ref: 'constant', enabled: true, constant: true, content: '常驻设定' })
+  h.worldBook.view.entries.push(
+    { ref: 'constant', enabled: true, constant: true, content: '常驻设定' },
+    { ref: 'short', title: '简短秘籍', enabled: true, primaryKeys: ['秘籍'], content: '剑法总纲。' }
+  )
   const request = { chat: h.chat, card: {}, userText: '继续', requestKey: 'same-request' }
   assert.match((await h.project(request)).titleHints, /可能用到的世界书条目：剑宗/)
-  const lookedUp = await h.project({ ...request, recentlyReadRefs: ['e1'] })
-  assert.equal(lookedUp.context, '')
-  assert.equal(lookedUp.titleHints, '')
+  // e1 正文超预算，无法进入尾部工作集，因此不得隐藏标题提示；short 在预算内，进入工作集并隐藏标题提示。
+  const lookedUp = await h.project({ ...request, userText: '继续看秘籍', recentlyReadRefs: ['e1', 'short'] })
+  assert.match(lookedUp.context, /剑法总纲/)
+  assert.doesNotMatch(lookedUp.titleHints, /简短秘籍/)
+  assert.match(lookedUp.titleHints, /可能用到的世界书条目：剑宗/)
   assert.equal(lookedUp.prefixContext, '常驻设定')
 })
