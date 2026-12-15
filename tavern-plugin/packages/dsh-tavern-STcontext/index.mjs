@@ -5,7 +5,7 @@ import { displayRegexes } from './lib/regex.mjs';
 import { createTurnMemory } from './lib/turn-memory.mjs';
 import { createTurnRulings } from './lib/turn-rulings.mjs';
 import { runCompiler } from './lib/worker-client.mjs';
-import { createDshGeneration, selectGenerationModel } from './lib/generation.mjs';
+import { createDshGeneration, generationTransport, selectGenerationModel } from './lib/generation.mjs';
 import { listGenerationModels, readGenerationModelReasoning } from './lib/models.mjs';
 import { compilerMaterials } from './lib/materials.mjs';
 import { createProtocolTransport } from './lib/protocol-transport.mjs';
@@ -74,8 +74,10 @@ export function apply(ctx) {
     if (turnRulings) input.turnRulings = turnRulings;
     signal?.throwIfAborted();
     const memoryWarnings = await memory.restore(input, digest(active.document), signal);
-    const compiled = await runCompiler('compile', { document: active.document, materials: input, settings: active.settings }, { signal });
+    const { apiStreaming, ...settings } = active.settings;
+    const compiled = await runCompiler('compile', { document: active.document, materials: input, settings }, { signal });
     const report = { ...compiled.report, preset: active.name, presetDigest: compiled.presetDigest, historyMessages: compiled.historyMessages,
+      apiTransport: generationTransport(compiled.request, apiStreaming),
       operationId: materials.operationId, reason: materials.reason,
       ...(typeof materials.outputProcessing?.hostRegex === 'boolean'
         ? { outputProcessing: { hostRegex: materials.outputProcessing.hostRegex } } : {}) };
@@ -88,7 +90,7 @@ export function apply(ctx) {
     const entry = { json: preview(), report, createdAt: Date.now() };
     previews.set(materials.gameId, entry);
     while (previews.size > 3) previews.delete(previews.keys().next().value);
-    const response = await generateBody({ request: compiled.request, reverieSystemPrompt: compiled.reverieSystemPrompt, signal });
+    const response = await generateBody({ request: compiled.request, reverieSystemPrompt: compiled.reverieSystemPrompt, apiStreaming, signal });
     signal?.throwIfAborted();
     const result = await runCompiler('output', { document: active.document, response, helperState: compiled.helperState, projectDisplay: false,
       toolNames: (compiled.request.tools || []).map(tool => tool.name) }, { signal });
@@ -96,7 +98,8 @@ export function apply(ctx) {
     // Keep the host's saved model layer usable as the source for future depths.
     // A rule targeting both channels is applied to the prompt later by the compiler.
     const regexScripts = projectsDisplay ? displayRegexes(active.document) : [];
-    const warnings = await memory.stage(materials, compiled, result.sourceText, signal);
+    // Use the same completed floors as restore/compile, not the pending reply as its own parent.
+    const warnings = await memory.stage({ ...materials, history: input.history }, compiled, result.sourceText, signal);
     if (warnings.length) {
       report.warnings.push(...warnings);
       entry.json = preview();
