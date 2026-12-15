@@ -40,14 +40,16 @@ async function setup(t, options) {
       if (input.text) await tasks.runAgent('table', { gameId, member: input.member ?? 'director', history: 'conversation', fromUser: true, prompt: input.text, signal,
         acceptWithoutText: true })
       if (input.fail) throw new Error('unaccepted action')
-      return { state: {}, autosave: input.autosave }
+      return { state: {}, ...(input.turnEnd === false ? { turnEnd: false } : {}) }
     } })
   const game = 'scene-parent'
   await modes.execute(game, { op: 'create', key: 'table:table' })
   return {
     native,
-    doc: () => doc,
+    doc: () => structuredClone(doc),
     execute: request => modes.execute(game, { revision: doc.revision, ...request }),
+    // A copied chat brings its game document along; switching to it is writing that document back.
+    async restore(saved) { await data.writeMode('test-chat', doc.revision, { ...structuredClone(saved), revision: doc.revision + 1 }); doc = await data.readMode('test-chat') },
     act: (text, fail) => modes.execute(game, { op: 'advance', revision: doc.revision, input: { text, ...(fail ? { fail } : {}) } }),
     seek: cursor => modes.execute(game, { op: 'seek', revision: doc.revision, cursor }),
     history: () => JSON.stringify(native.requests.at(-1).messages)
@@ -85,32 +87,51 @@ test('returning to the node before the first task call starts the conversation a
   assert.doesNotMatch(game.history(), /STEP_ONE_UNDONE/)
 })
 
-for (const kind of ['manual', 'auto']) test(`${kind} load restores only members present at the save point`, async t => {
+test('steps inside a turn replace its progress; undo returns to the end of the turn before', async t => {
   const game = await setup(t)
-  await game.act('BEFORE_SAVE')
-  const view = await game.execute({ op: 'advance', input: { autosave: 'A' } })
-  await game.execute({ op: 'save', slot: 20, name: 'A' })
-  await game.act('AFTER_SAVE')
-  await game.execute({ op: 'advance', input: { member: 'guest', text: 'LATE_GUEST' } })
-  await game.execute({ op: 'load', ...(kind === 'auto' ? { autosave: view.autosaves[0].id } : { slot: 20 }) })
-  await game.native.restart()
-  await game.act('NEW_BRANCH')
-  assert.match(game.history(), /BEFORE_SAVE/)
-  assert.doesNotMatch(game.history(), /AFTER_SAVE/)
-  await game.execute({ op: 'save', slot: 2, name: 'B' })
-  await game.execute({ op: 'load', slot: 2 })
-  await game.execute({ op: 'advance', input: { member: 'guest', text: 'NEW_GUEST' } })
-  assert.doesNotMatch(game.history(), /LATE_GUEST/)
+  await game.act('TURN_ONE')
+  await game.execute({ op: 'advance', input: { text: 'ROUND_A', turnEnd: false } })
+  await game.execute({ op: 'advance', input: { member: 'guest', text: 'ROUND_B', turnEnd: false } })
+  const view = await game.execute({ op: 'advance', input: { text: 'ROUND_C' } })
+  assert.equal(game.doc().frames.length, 3)
+  assert.deepEqual([view.turn, view.turnOpen, view.cursor], [3, false, 2])
+  assert.deepEqual(Object.keys(game.doc().frames[2].conversationCheckpoints).sort(), ['plugin:table:director', 'plugin:table:guest'])
+  await game.seek(1)
+  await game.act('REPLAYED_ROUND')
+  assert.match(game.history(), /TURN_ONE/)
+  assert.doesNotMatch(game.history(), /ROUND_A|ROUND_C/)
+  await game.execute({ op: 'advance', input: { member: 'guest', text: 'GUEST_AGAIN' } })
+  assert.doesNotMatch(game.history(), /ROUND_B/)
 })
 
-test('undoing a load resumes the conversation before the load', async t => {
+test('a turn without a model call is still a turn and reaches no model', async t => {
   const game = await setup(t)
-  await game.execute({ op: 'save', slot: 1, name: 'Start' })
-  await game.act('ORIGINAL')
-  await game.execute({ op: 'load', slot: 1 })
-  await game.seek(1)
-  await game.act('CONTINUE')
-  assert.match(game.history(), /ORIGINAL/)
+  await game.act('BEFORE_EMPTY')
+  const requests = game.native.requests.length
+  const view = await game.execute({ op: 'advance', input: {} })
+  assert.equal(game.native.requests.length, requests)
+  assert.equal(view.turn, 3)
+  await game.act('AFTER_EMPTY')
+  assert.match(game.history(), /BEFORE_EMPTY/)
+  assert.equal((game.history().match(/BEFORE_EMPTY/g) || []).length, 1)
+})
+
+test('undo keeps the latest thirty turns', async t => {
+  const game = await setup(t)
+  let view
+  for (let i = 0; i < 40; i++) view = await game.execute({ op: 'advance', input: {} })
+  assert.deepEqual([view.length, view.cursor, view.turn], [31, 30, 41])
+  assert.equal(game.doc().frames[0].turn, 11)
+})
+
+test('a game saved before turns keeps every action as a turn and comes down to the window', async t => {
+  const game = await setup(t)
+  const legacy = game.doc()
+  legacy.frames = Array.from({ length: 50 }, (_, i) => ({ id: 'old-' + i, actionId: 'old-' + i, state: {}, events: [] }))
+  legacy.cursor = 49
+  await game.restore(legacy)
+  const view = await game.execute({ op: 'advance', input: {} })
+  assert.deepEqual([view.length, view.turn], [31, 51])
 })
 
 test('a quiet member keeps their last checkpoint after the frame leaves the undo window', async t => {
@@ -122,6 +143,30 @@ test('a quiet member keeps their last checkpoint after the frame leaves the undo
   assert.match(game.history(), /EARLY_TURN/)
 })
 
+test('a stopped member conversation resumes from its node instead of locking the game', async t => {
+  let release = () => {}
+  const game = await setup(t, { residentOptions: { modelIdleTimeoutMs: 300 },
+    beforeModelRequest: input => JSON.stringify(input.messages).includes('STALLS') ? new Promise(resolve => { release = resolve }) : undefined })
+  t.after(() => release())
+  await game.act('BEFORE_STOP')
+  await assert.rejects(game.act('STALLS'))
+  release()
+  await game.act('AFTER_STOP')
+  assert.match(game.history(), /BEFORE_STOP/)
+  assert.doesNotMatch(game.history(), /STALLS/)
+})
+
+test('a node naming a log this profile does not have starts the member over', async t => {
+  const game = await setup(t)
+  await game.act('ON_ANOTHER_MACHINE')
+  const imported = game.doc()
+  for (const frame of imported.frames) for (const checkpoint of Object.values(frame.conversationCheckpoints ?? {})) checkpoint.traceSessionId = 'background-missing'
+  await game.restore(imported)
+  await game.act('AFTER_IMPORT')
+  assert.match(game.history(), /AFTER_IMPORT/)
+  assert.doesNotMatch(game.history(), /ON_ANOTHER_MACHINE/)
+})
+
 async function setupHost(ctx) {
   const patch = await installHostSessionPatch({ hostRequire: createRequire(process.env.DSH_BOOT_MODULE),
     persistence: ctx.get('sessionPersistence'), query: ctx.get('sessionQuery'), sessionData: ctx.get('sessionData') })
@@ -129,34 +174,34 @@ async function setupHost(ctx) {
   return () => patch.dispose()
 }
 
-test('loading a saved branch after continuing another restores its own turns', async t => {
+test('switching to a copied game after continuing another restores its own turns', async t => {
   const game = await setup(t, { setupHost })
   await game.act('COMMON_TURN')
   await game.act('FIRST_BRANCH')
-  await game.execute({ op: 'save', slot: 1, name: 'First' })
+  const first = game.doc()
   await game.seek(1)
   await game.act('SECOND_BRANCH')
   assert.doesNotMatch(game.history(), /FIRST_BRANCH/)
-  await game.execute({ op: 'save', slot: 2, name: 'Second' })
-  await game.execute({ op: 'load', slot: 1 })
+  const second = game.doc()
+  await game.restore(first)
   await game.act('BACK_ON_FIRST')
   assert.match(game.history(), /FIRST_BRANCH/)
   assert.doesNotMatch(game.history(), /SECOND_BRANCH/)
   await game.native.restart()
-  await game.execute({ op: 'load', slot: 2 })
+  await game.restore(second)
   await game.act('BACK_ON_SECOND')
   assert.match(game.history(), /COMMON_TURN/)
   assert.match(game.history(), /SECOND_BRANCH/)
   assert.doesNotMatch(game.history(), /FIRST_BRANCH|BACK_ON_FIRST/)
 })
 
-test('physical rotation keeps saved conversation branches resumable across restarts', async t => {
+test('physical rotation keeps copied conversation branches resumable across restarts', async t => {
   const game = await setup(t, { setupHost, residentOptions: { maxBackgroundSessionEvents: 100, rotationCarryoverMaxMessages: 6 } })
   const trace = () => game.doc().frames.at(-1).conversationCheckpoints['plugin:table:director'].traceSessionId
   await game.act('COMMON_TURN')
   await game.act('BRANCH_ALPHA')
   const alpha = trace()
-  await game.execute({ op: 'save', slot: 1, name: 'Alpha' })
+  const alphaCopy = game.doc()
   await game.seek(1)
   await game.act('BRANCH_BETA')
   assert.equal(trace(), alpha)
@@ -168,20 +213,21 @@ test('physical rotation keeps saved conversation branches resumable across resta
   assert.ok(tracks.size >= 4, 'repeated physical rotation must actually change the session ID')
   assert.doesNotMatch(game.history(), /BRANCH_ALPHA|BETA_TURN_0_END/)
   assert.match(game.history(), /BETA_TURN_38_END/)
-  const view = await game.execute({ op: 'advance', input: { autosave: 'Beta' } })
+  await game.execute({ op: 'advance', input: {} })
+  const betaCopy = game.doc()
   await game.native.restart()
-  await game.execute({ op: 'load', slot: 1 })
+  await game.restore(alphaCopy)
   await game.act('RETURN_TO_ALPHA')
   assert.match(game.history(), /COMMON_TURN/)
   assert.match(game.history(), /BRANCH_ALPHA/)
   assert.doesNotMatch(game.history(), /BETA/)
   await game.native.restart()
-  await game.execute({ op: 'load', autosave: view.autosaves[0].id })
+  await game.restore(betaCopy)
   await game.act('RETURN_TO_BETA')
   assert.match(game.history(), /BETA_TURN_39_END/)
   assert.doesNotMatch(game.history(), /ALPHA/)
   await game.native.restart()
-  await game.execute({ op: 'load', slot: 1 })
+  await game.restore(alphaCopy)
   await game.act('ALPHA_AGAIN')
   assert.match(game.history(), /BRANCH_ALPHA/)
   assert.doesNotMatch(game.history(), /BETA|RETURN_TO_ALPHA/)

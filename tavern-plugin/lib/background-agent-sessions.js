@@ -72,6 +72,8 @@ export function createBackgroundAgentSessions(options, task) {
   const agentPreset = str(options.agentPreset)
   const makeId = typeof options.id === 'function' ? options.id : function () { return 'background-' + randomUUID() }
   const abandonedSessions = new Set()
+  // Game member logs closed after a stop or timeout, until their handle has let go of them.
+  const closingSessions = new Map()
   const activeSessions = new Set()
   const requestContexts = new Map()
   const requestSessions = new Map()
@@ -283,11 +285,13 @@ export function createBackgroundAgentSessions(options, task) {
     }
     let handle = resident && resident.handle
     let state = resident && resident.state
+    let rebuilt = false
     if (handle === undefined) {
       state = { input: runtimeInput, ctx: null, readCapability }
       try {
         if (!abandoned && (requestedSessionId !== '' || (persistent && residentSessionId !== ''))) {
           if (typeof agents.resume !== 'function') throw new Error('当前 DSH 不支持恢复持久后台 Agent')
+          await closingSessions.get(traceSessionId)
           try {
             handle = await agents.resume({
               resumeSessionId: traceSessionId,
@@ -324,7 +328,9 @@ export function createBackgroundAgentSessions(options, task) {
           }
         }
         if (handle === undefined) {
-          if (gameConversation && input.rewindTo >= 0) throw new Error('存档引用的玩法成员对话已不可用')
+          // A game node naming a log this profile does not have (an imported save, a log retired before
+          // stopping kept it) starts the member over instead of locking the game.
+          rebuilt = gameConversation
           // A resumed handle may already have run setup before being discarded.
           // Tool registrations and their cache belong to that handle's context.
           state = { input: runtimeInput, ctx: null, readCapability }
@@ -363,7 +369,10 @@ export function createBackgroundAgentSessions(options, task) {
     }
     let taskInput = input
     // Restore before rotation so carryover comes from the selected branch.
-    if (gameConversation && input.rewindTo >= 0) {
+    if (rebuilt) {
+      if (input.rewindTo >= 0) console.warn('dsh-tavern: 玩法成员对话记录在本机不可用，从头开始', input.member, input.rewindTo)
+      taskInput = { ...input, rewindTo: undefined }
+    } else if (gameConversation && input.rewindTo >= 0) {
       resumeGameConversation(handle.agent.session, input.rewindTo, handle.agent)
       taskInput = { ...input, rewindTo: undefined }
     }
@@ -495,7 +504,19 @@ export function createBackgroundAgentSessions(options, task) {
       state.abandoned = true
     } finally {
       activeSessions.delete(traceSessionId)
-      if (state.abandoned) {
+      if (state.abandoned && gameConversation) {
+        // Stopped or timed out: game nodes still name this log, so it is closed, not retired; the next
+        // action resumes it from disk and cuts it back to its node.
+        residentHandles.delete(traceSessionId)
+        if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
+        requestContexts.delete(traceSessionId); requestSessions.delete(traceSessionId)
+        const closing = Promise.resolve().then(async () => {
+          try { await options.flushSession?.(handle.agent.session) }
+          finally { await handle.dispose() }
+        }).catch(error => console.warn('dsh-tavern: 玩法成员对话释放失败', traceSessionId, error))
+          .finally(() => { if (closingSessions.get(traceSessionId) === closing) closingSessions.delete(traceSessionId) })
+        closingSessions.set(traceSessionId, closing)
+      } else if (state.abandoned) {
         // Never reuse a provider consumer that may ignore cancellation.
         abandonedSessions.add(traceSessionId)
         try { if (persistent) await options.retirement?.retire(traceSessionId, str(input.sessionId)) }
