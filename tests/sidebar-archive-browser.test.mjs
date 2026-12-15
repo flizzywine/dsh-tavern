@@ -4,10 +4,10 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}) }) {
+async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, interactiveSessions = false } = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
-  const page = await browser.newPage({ locale: 'zh-CN' })
+  const page = await browser.newPage({ locale: 'zh-CN', ...(viewport ? { viewport } : {}) })
   page.setDefaultTimeout(5000)
   const errors = [], deleteCalls = [], favoriteCalls = []
   let finishDeletion = null
@@ -62,9 +62,26 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: 'window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};' })
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
-  await page.evaluate(({ archived, current }) => {
-    const slots = {}, listeners = new Set()
-    const sessionState = { current, byId: {} }
+  await page.evaluate(({ archived, current, initialHistory, interactiveSessions }) => {
+    const slots = {}, listeners = new Set(), sessionListeners = new Set()
+    const byId = interactiveSessions
+      ? Object.fromEntries(initialHistory.map(item => [item.sessionId, { id: item.sessionId, blank: false, title: item.title || item.cardName || '' }]))
+      : {}
+    let sessionState = { current, byId }
+    function setCurrentSession(nextId) {
+      sessionState = { ...sessionState, current: nextId }
+      for (const listener of sessionListeners) listener()
+    }
+    const toggleCalls = []
+    window.__sidebarTestState = {
+      get current() { return sessionState.current },
+      get toggleCalls() { return toggleCalls.slice() },
+    }
+    const uiWorkspace = interactiveSessions ? {
+      openSession(id) { setCurrentSession(id) },
+      clearMain() { setCurrentSession('') },
+      main: { getSnapshot: () => ({ sessionId: sessionState.current || null }) },
+    } : undefined
     const previewEvents = new Set()
     window.emitPreviewChange = () => { for (const notify of previewEvents) notify() }
     let workspace = { items: [], archivedSessionIds: archived }
@@ -75,10 +92,19 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
     const React = modules.react
     const ctx = {
       inject() { return { dispose() {} } },
-      get() {}, provide() {},
+      get(name) { return name === 'uiWorkspace' ? uiWorkspace : undefined },
+      provide() {},
       effect(run, label) { return label === 'dsh-tavern: Tavern workspace browser' ? run() : () => {} },
       slots: { inject(_name, run) { return run() }, register(spec, component) { slots[spec.name] = component; return () => {} } },
-      sessions: { list: { getSnapshot: () => sessionState }, binding: () => null },
+      sessions: {
+        list: {
+          getSnapshot: () => sessionState,
+          subscribe(listener) { sessionListeners.add(listener); return () => sessionListeners.delete(listener) },
+        },
+        refresh: async () => {},
+        binding: () => null,
+      },
+      layout: { toggleSidebar() { toggleCalls.push('toggle') } },
       workspaces: {
         async archiveSession(id) { setArchived([...new Set([...workspace.archivedSessionIds, id])]) },
         async unarchiveSession(id) { setArchived(workspace.archivedSessionIds.filter(item => item !== id)) },
@@ -91,12 +117,14 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
     }
     window.client.apply(ctx)
     const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener) }
+    const subscribeSessions = listener => { sessionListeners.add(listener); return () => sessionListeners.delete(listener) }
     modules['react-dom/client'].createRoot(document.querySelector('main')).render(React.createElement(slots['sidebar.workspaces'], {
-      wide: true, useSessions: select => select(sessionState),
+      wide: true,
+      useSessions: select => select(interactiveSessions ? React.useSyncExternalStore(subscribeSessions, () => sessionState) : sessionState),
       useWorkspaces: select => select(React.useSyncExternalStore(subscribe, () => workspace)),
       renderSlot: () => null,
     }))
-  }, { archived, current })
+  }, { archived, current, initialHistory, interactiveSessions })
   return { page, errors, deleteCalls, favoriteCalls, releaseDeletion, updatePreviews }
 }
 
@@ -590,5 +618,43 @@ test('对话管理支持收藏、取消收藏、收藏分组与归档联动', as
     { sessionId: 'wb1', favorite: true },
     { sessionId: 'wb1', favorite: false },
   ])
+  assert.deepEqual(errors, [])
+})
+
+test('窄屏删除当前存档后保持左侧边栏打开，手动选择存档后再收起', async t => {
+  const { page, errors, releaseDeletion } = await mountSidebar(t, {
+    viewport: { width: 390, height: 844 },
+    interactiveSessions: true,
+    current: 'session-1',
+    archived: [],
+    initialHistory: [
+      { sessionId: 'session-1', chatId: 'chat-1', mode: 'story', cardPath: 'a.png', cardName: '测试卡', title: '存档一', createdAt: 2000 },
+      { sessionId: 'session-2', chatId: 'chat-2', mode: 'story', cardPath: 'a.png', cardName: '测试卡', title: '存档二', createdAt: 1000 },
+    ],
+  })
+  const row = title => page.locator('.dsh-tavern-side-row').filter({ hasText: title })
+  await row('存档一').waitFor()
+  await row('存档二').waitFor()
+  // 初始挂载或打开已有会话时，不应在窄屏下自动关闭已展开的左侧边栏。
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), [])
+
+  // 删除当前正在查看的「存档一」：后台会补位切到「存档二」，但左侧边栏应保持打开。
+  await row('存档一').getByRole('button', { name: '对话操作' }).click()
+  await page.getByRole('menu', { name: '对话操作' }).getByRole('menuitem', { name: '彻底删除', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: '确认操作' })
+  await confirm.waitFor({ state: 'visible' })
+  await confirm.getByRole('button', { name: '彻底删除', exact: true }).click()
+  await releaseDeletion()
+
+  await row('存档一').waitFor({ state: 'detached' })
+  await page.waitForFunction(() => window.__sidebarTestState.current === 'session-2')
+  // 等一轮微任务/效应，确保不会延迟收起左侧边栏。
+  await page.waitForTimeout(100)
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), [], '删除当前存档后不应自动关闭左侧边栏')
+
+  // 用户在左侧边栏主动点击选择「存档二」后，应正常收起左侧边栏。
+  await row('存档二').locator('.dsh-tavern-side-row-main').click()
+  await page.waitForFunction(() => window.__sidebarTestState.toggleCalls.length === 1)
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), ['toggle'])
   assert.deepEqual(errors, [])
 })

@@ -790,12 +790,15 @@
 				}, TAVERN_AUTO_OPEN_BLANK_MS);
 				return function () { window.clearTimeout(timer); };
 			}, [current]);
+			// 窄屏下右侧标签页本来就不自动展开；如果在这里调用 open*Tab，会把被动切会话
+			// （删除/归档当前存档补位、首屏恢复上一局、顶部切换模式等）也当成主动进入会话并收起左栏。
+			// 窄屏收起左侧边栏只应由用户主动打开/新建对话的入口显式触发。
 			React.useEffect(function () {
-				if (!readyTavernSession || typeof props.openConversationSettingsTab !== "function") return;
+				if (!readyTavernSession || narrowLayout() || typeof props.openConversationSettingsTab !== "function") return;
 				props.openConversationSettingsTab(readyTavernSession);
 			}, [readyTavernSession]);
 			React.useEffect(function () {
-				if (!readyCardSession) return;
+				if (!readyCardSession || narrowLayout()) return;
 				if (!workbenchTasksLoaded && readyCardTask && readyCardTask.includes("/")) return;
 				const modeEntry = readyCardTask ? pluginModeByTask.get(readyCardTask) : null;
 				if (modeEntry) {
@@ -1010,6 +1013,7 @@
 					if (modeEntry) {
 						const panelTabId = modeEntry.modeTab && modeEntry.modeTab.panelTabId;
 						if (panelTabId && typeof props.openPluginModeTab === "function") props.openPluginModeTab(pending.sessionId, panelTabId);
+						else if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
 					} else {
 						if (typeof props.openCardLibraryTab === "function") props.openCardLibraryTab(pending.sessionId);
 						if (typeof props.openPresetLibraryTab === "function") props.openPresetLibraryTab(pending.sessionId);
