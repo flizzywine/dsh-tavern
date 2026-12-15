@@ -1,4 +1,4 @@
-import { normalizeResourcePath, resourceKind } from './file-resources.js'
+import { isBinaryMediaResourcePath, normalizeResourcePath, resourceKind } from './file-resources.js'
 import { scriptChunkLayout } from './script-chunks.js'
 import { mobileScaled } from './mobile-runtime.js'
 import { registerWeakMemoryTrimmer } from './memory-budget.js'
@@ -18,6 +18,7 @@ export function createScriptReader({ resources, version, maxBytes = mobileScaled
     const kind = resourceKind(path)
     if (kind !== 'source' && kind !== 'script') throw new Error('剧本引用必须指向剧本文件')
     path = normalizeResourcePath(path, kind)
+    if (isBinaryMediaResourcePath(path)) return undefined
     const stamp = await version(path)
     const previous = cache.get(path)
     if (previous?.stamp === stamp) {

@@ -286,8 +286,8 @@
 						if (result && result.active) releaseLease(currentLease);
 						return;
 					}
-					if (result && result.active) claimRetryCount = 0;
-					else if (pageVisible()) scheduleClaimRetry(currentLease);
+					if (result && (result.active || result.serverManaged)) claimRetryCount = 0;
+					else if (pageActive()) scheduleClaimRetry(currentLease);
 					if (!ownershipKnown || Boolean(result && result.active) !== active) {
 						ownershipKnown = true;
 						active = Boolean(result && result.active);

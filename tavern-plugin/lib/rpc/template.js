@@ -230,22 +230,20 @@ export function createTemplateHandlers(deps) {
       const sessionId = String(args?.sessionId || '')
       const runtimeId = String(args?.runtimeId || '')
       const isServer = runtimeId.startsWith('server-')
-      // A visible desktop page runs its game's card scripts; a visible phone
-      // keeps the server runtime warm; a hidden tab (inactive desktop tab or
-      // hidden mobile tab) stays lazy and only wakes the server when this game
-      // actually has active or pending script work.
+      // A visible desktop page runs its game's card scripts; a mobile page or
+      // hidden tab stays lazy and only wakes the server runtime when this game
+      // actually has active/pending script or MVU work (avoiding cold-boot idle
+      // spin when merely browsing history).
       if (deps.serverScripts && args?.foreground === true && !isServer) {
         if (args?.pageActive === true) {
           pagesInFront.set(sessionId, (deps.now || Date.now)())
-        } else if (args?.pageVisible === true) {
-          deps.serverScripts.demand(sessionId, { priority: 1 })
         } else if (!deps.pageInFront?.(sessionId)) {
           const dispatchBusy = deps.tavernScriptDispatch?.status?.(sessionId)?.busy === true
           const needed = dispatchBusy || await Promise.resolve(deps.serverScriptsNeeded?.(sessionId)).catch(() => false)
-          if (needed) deps.serverScripts.demand(sessionId)
-          if (args?.pageVisible === false && !dispatchBusy) {
+          if (needed) deps.serverScripts.demand(sessionId, args?.pageVisible === true ? { priority: 1 } : undefined)
+          if (!dispatchBusy && (args?.pageVisible === false || args?.pageVisible === true)) {
             tavernScriptHostAdapter.releaseRuntime(sessionId, runtimeId)
-            return { active: false, ready: false, event: null }
+            return { active: false, ready: false, event: null, ...(args?.pageVisible === true ? { serverManaged: true } : {}) }
           }
         }
       }

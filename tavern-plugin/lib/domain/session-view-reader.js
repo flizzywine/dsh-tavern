@@ -254,7 +254,14 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
       }
       const window = await trace.stage('readStoryWindow', () => readStoryWindow(sessionId, args.historyFrom,
         { includeToolCalls: includeTools }))
-      if (!window) return { view: null, storyTranscript: null, revision: 0 }
+      if (!window || !window.chat) {
+        return {
+          view: null,
+          storyTranscript: null,
+          revision: 0,
+          ...(window?.emptyReason ? { emptyReason: window.emptyReason } : {})
+        }
+      }
       // 同一份窗口快照 + 同一份外部资源（世界书/扩展）才算同一份正文。签名里带上
       // 全部投影输入，客户端把上次拿到的签名带回来时才能断言「屏幕上那份就是这份」。
       // 只凭 revision 相等不行：世界书被外部改过时 revision 不变、正文却变了。

@@ -49,6 +49,33 @@ function resolveEnvInt(name, fallback, min, max, unit = '') {
   return value
 }
 
+export async function isServerScriptSessionBusy(sessionId, {
+  dispatchStatus,
+  readState,
+  pendingMvuSettlement,
+  backgroundActivity,
+  foregroundRunning,
+  hasCardScripts
+} = {}) {
+  if (dispatchStatus?.(sessionId)?.busy === true) return true
+  const state = await Promise.resolve(readState?.(sessionId)).catch(() => null)
+  if (!state) return false
+  const officialMvu = Boolean(state.mvu?.enabled && state.mvu.owner === 'official')
+  if (officialMvu && state.mvu.openingInitialization?.status === 'pending') return true
+  const pendingMvu = pendingMvuSettlement?.(state)
+  if (pendingMvu?.hasSubmission && !pendingMvu.prepared) return true
+  const activity = backgroundActivity?.(state)
+  if (activity && activity.role === 'settlement'
+    && (activity.busy || activity.phase === 'pending' || activity.phase === 'running')) {
+    return true
+  }
+  if (foregroundRunning?.(sessionId) === true) {
+    if (officialMvu) return true
+    if (await Promise.resolve(hasCardScripts?.(state)).catch(() => false)) return true
+  }
+  return false
+}
+
 export function createServerScriptExecutor({
   handle,
   subscribeSignals,

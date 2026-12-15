@@ -138,3 +138,22 @@ test('工具记录只按需读取，分页和旧存储都使用正文实际对�
     assert.equal(older.find(row => row.legacyTurn === 1).toolCalls, undefined)
   }
 })
+
+test('空结果保留并区分 5 种 emptyReason 而不折叠为 null', async () => {
+  const makeReader = ({ sessionMap = { s1: 'c1' }, windowResult = null, chatResult = null }) => createStoryTranscriptReader({
+    readSessionMap: async () => sessionMap,
+    readWindow: async () => windowResult,
+    readRecentSummaries: async () => null,
+    readChat: async () => chatResult,
+    messageFields: storyTranscriptMessageFields,
+    limit: 3
+  })
+
+  assert.deepEqual(await makeReader({ sessionMap: {} })('s1'), { emptyReason: 'no-session' })
+  assert.deepEqual(await makeReader({ chatResult: null })('s1'), { emptyReason: 'no-chat' })
+  assert.deepEqual(await makeReader({ chatResult: { id: 'c1', sessionId: 'other', mode: 'story', messages: [] } })('s1'), { emptyReason: 'session-mismatch' })
+  assert.deepEqual(await makeReader({ chatResult: { id: 'c1', sessionId: 's1', mode: 'card', messages: [] } })('s1'), { emptyReason: 'unsupported-mode' })
+  assert.deepEqual(await makeReader({ chatResult: { id: 'c1', sessionId: 's1', mode: 'story', messages: null } })('s1'), { emptyReason: 'invalid-messages' })
+  assert.deepEqual(await makeReader({ windowResult: { chat: { id: 'c1', sessionId: 'other', mode: 'story', messages: [] }, from: 0, to: -1, messageCount: 0, revision: 1 } })('s1'), { emptyReason: 'session-mismatch' })
+  assert.deepEqual(await makeReader({ windowResult: { chat: { id: 'c1', sessionId: 's1', mode: 'card', messages: [] }, from: 0, to: -1, messageCount: 0, revision: 1 } })('s1'), { emptyReason: 'unsupported-mode' })
+})

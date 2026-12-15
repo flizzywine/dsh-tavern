@@ -71,6 +71,7 @@ import { createSessionResourceAccess } from './domain/session-resource-access.js
 import { createSaveUpgrade, detachSaveSessions, prepareSaveUpgrade, saveSessionIds, unreadySaveSessions } from './domain/save-upgrade.js'
 import { storedSessionVersion } from './domain/session-upgrade.js'
 import { createTaskStateReader, taskStateFields } from './domain/task-state-reader.js'
+import { pendingMvuSettlementState } from './domain/chat-session-state.js'
 import { installHostProjectionReplay } from './domain/host-projection-replay.js'
 import { installHostTurnRailFilter } from './domain/host-turn-rail.js'
 import { createBoundedHistory, readRecentWindow, readRowsAt, storyContextMessageFields, windowCoversHistory } from './domain/bounded-history.js'
@@ -204,7 +205,7 @@ import { createTavernCompatibilityDiagnosticStore } from './domain/tavern-compat
 import { createMvuDiagnosticStore } from './domain/mvu-diagnostics.js'
 import { createSaveMaintenance } from './domain/save-maintenance.js'
 import { blockVisits, RELAYOUT_COLD_VISITS } from './domain/conversation-page-store.js'
-import { createServerScriptExecutor } from './domain/server-script-executor.js'
+import { createServerScriptExecutor, isServerScriptSessionBusy } from './domain/server-script-executor.js'
 import { createDisplayRuntimeStore } from './domain/display-runtime-store.js'
 import { createPresetLibrary } from './domain/preset-library.js'
 import { createForegroundOrchestrationStrategies } from './domain/foreground-orchestration-strategies.js'
@@ -459,6 +460,7 @@ export async function apply(ctx, config) {
   const pageInFront = sessionId => Date.now() - (pagesInFront.get(String(sessionId || '')) || 0) < 25000
 	const tavernScriptDispatch = createTavernScriptDispatch({
     publishSignal: function (sessionId, signal) { sessionSignals.publish(sessionId, signal) },
+    onUnavailableDispatch: sessionId => { if (serverScripts && !pageInFront(sessionId)) serverScripts.demand(sessionId, { priority: 1 }) },
     // A page in front of the player executes card scripts itself; otherwise
     // (closed, hidden, or a phone) the server runtime takes over.
     priority: (runtimeId, sessionId) => !serverScripts ? 0
@@ -782,6 +784,7 @@ export async function apply(ctx, config) {
     edit: 'card-task-edit',
     extract: 'card-task-extract',
     script: 'card-task-script',
+    // Legacy alias kept for backward compatibility after "materials" was renamed to "script".
     material: 'card-task-script',
     worldbook: 'card-task-worldbook',
     preset: 'card-task-preset',
@@ -814,8 +817,9 @@ export async function apply(ctx, config) {
     if (extensions === undefined) extensions = withGlobalRegexScripts({}, await tavernExtensionSettings.read(), header?.regexOverrides)
     return composeTavernRegexScripts(extensions, presetRegexScripts(header), header?.regexOverrides?.preset)
   }
-  const readScript = createScriptReader({ resources: fileResources, version: path => profileData.version('resources/' + path) })
-  const scriptLibrary = createScriptLibrary({ fileResources, readScript })
+  const sourceVersion = path => profileData.version('resources/' + path)
+  const readScript = createScriptReader({ resources: fileResources, version: sourceVersion })
+  const scriptLibrary = createScriptLibrary({ fileResources, readScript, version: sourceVersion })
   const { importScript, bindScript, deleteScript, readSource, listSources, importSource } = scriptLibrary
   const { prepareWorkspace, commitWorkspace, workspaceViewOf, createWorkspaceCard } = createCardWorkbenchWorkspace({
     readSource, cardPreparation, fileResources, updateIndex
@@ -2497,6 +2501,12 @@ export async function apply(ctx, config) {
     turns: turnOrchestrator,
     scriptDispatch: tavernScriptDispatch,
     demandScriptRuntime: sessionId => { if (serverScripts && !pageInFront(sessionId)) serverScripts.demand(sessionId, { priority: 1 }) },
+    demandScriptRuntimeOnSend: (sessionId, chat) => {
+      if (!serverScripts || pageInFront(sessionId)) return
+      void sessionHasCardScripts(chat).then(needed => {
+        if (needed && serverScripts && !pageInFront(sessionId)) serverScripts.demand(sessionId, { priority: 1 })
+      }).catch(() => {})
+    },
     store: { chatForSession, readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, openingStateForSession },
     tasks: backgroundTasks,
     queueBackground: queueSettlement,
@@ -2905,13 +2915,22 @@ export async function apply(ctx, config) {
 
   // Request handlers by area live in rpc/; bindings assigned later are read through getters.
   // paragraphSpeech: a paragraph's spoken line, the core's voice selection (the stage's clip export reads it).
+  async function sessionHasCardScripts(state) {
+    if (!state) return false
+    if (state.mvu?.enabled && state.mvu.owner === 'official') return true
+    if (!state.cardPath) return false
+    const extensions = await readCardExtensions(state.cardPath, state).catch(() => null)
+    return Array.isArray(extensions?.helperScripts) && extensions.helperScripts.length > 0
+  }
   async function serverScriptSessionBusy(sessionId) {
-    if (tavernScriptDispatch.status(sessionId)?.busy === true) return true
-    // A reply still being written settles next: keep the runtime for it.
-    if (agentRegistry.get(sessionId)?.phase?.kind === 'running') return true
-    const state = await taskStateReader.forSession(sessionId).catch(() => null)
-    const activity = state ? backgroundTasks.activity(state) : null
-    return Boolean(activity && (activity.busy || activity.phase === 'pending' || activity.phase === 'running'))
+    return await isServerScriptSessionBusy(sessionId, {
+      dispatchStatus: id => tavernScriptDispatch.status(id),
+      readState: id => taskStateReader.forSession(id),
+      pendingMvuSettlement: pendingMvuSettlementState,
+      backgroundActivity: state => backgroundTasks.activity(state),
+      foregroundRunning: id => agentRegistry.get(id)?.phase?.kind === 'running',
+      hasCardScripts: sessionHasCardScripts
+    })
   }
   const rpcHandlers = Object.assign(Object.create(null),
     createMaintenanceHandlers({

@@ -92,6 +92,8 @@ export function createForegroundHandoff(options = {}) {
     if (openingPending(chat)) {
       options.demandScriptRuntime?.(input.sessionId)
       await options.scriptDispatch.waitUntilReady(input.sessionId)
+    } else if (chat !== undefined) {
+      options.demandScriptRuntimeOnSend?.(input.sessionId, chat)
     }
     // The tasks the next turn waits for (blocksNextTurn: settlement, plugin tasks) finish first.
     if (chat !== undefined) await options.beforeNextTurn?.(chat)

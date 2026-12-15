@@ -25,6 +25,7 @@ export function createTavernScriptDispatch(options = {}) {
   const publishSignal = typeof options.publishSignal === 'function' ? options.publishSignal : function () {}
   const renewableExecution = options.renewableExecution !== false
   const priority = typeof options.priority === 'function' ? options.priority : () => 0
+  const onUnavailableDispatch = typeof options.onUnavailableDispatch === 'function' ? options.onUnavailableDispatch : null
   const records = new Map()
   const presence = new Map()
   // Execution receipts contain identities only; durable MVU effects remain in delivery.
@@ -182,7 +183,12 @@ export function createTavernScriptDispatch(options = {}) {
     if (work.signal?.aborted) return { handled: false, disposed: true, args: clone(args) }
     const state = status(id)
     if (state.initializationError) return { handled: false, initializationFailed: true, error: state.initializationError, args: clone(args) }
-    if (id === '' || !available(id, '', true)) return { handled: false, unavailable: true, args: clone(args) }
+    if (id === '' || !available(id, '', true)) {
+      if (id !== '' && onUnavailableDispatch) {
+        try { onUnavailableDispatch(id) } catch {}
+      }
+      return { handled: false, unavailable: true, args: clone(args) }
+    }
     if (records.has(id)) return { handled: false, busy: true, args: clone(args) }
     const event = {
       id: str(work && work.eventId).trim() || 'script-work-' + (++sequence),
