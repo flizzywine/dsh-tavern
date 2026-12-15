@@ -143,7 +143,14 @@ export function projectRuntimePresetRequest(request, snapshot, options = {}) {
   })
   let systemText = str(request.system)
   const moveSystem = front.length > 0 && systemText !== ''
-  if (!moveSystem && front.length === 0 && back.length === 0 && ordinary.length === source.length) return request
+  if (!moveSystem && front.length === 0 && back.length === 0 && ordinary.length === source.length) {
+    const hasExtraNonLeadingSystem = source.some((message, index) =>
+      index > 0 && message?.role === 'system'
+      && (!isSystemPromptSource(message.source) || source.slice(0, index).some(prev => prev?.role === 'system'))
+    )
+    if (!hasExtraNonLeadingSystem) return request
+    return Object.assign({}, request, { messages: normalizeRuntimeRequestRoles(source) })
+  }
   // V3 carries the assembled system prompt as a native message, sometimes
   // after the opening seed. Keep the head system message at the system boundary;
   // incremental 0.2.3 system updates stay in chronological position in history.

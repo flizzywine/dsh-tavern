@@ -165,3 +165,26 @@ test('DSH 0.2.3 Turn 2+ incremental system/message squashed with player user inp
     { name: 'tavern:runtime-preset-back', text: '外部预设后段' },
   ])
 })
+
+test('无 back 预设且无边界消息时，仍归一化非首部 system role 避免严格接口报错', () => {
+  const cleanRequest = {
+    messages: [
+      { role: 'system', content: [{ type: 'text', text: '系统提示' }] },
+      { role: 'user', content: [{ type: 'text', text: '玩家输入' }] },
+    ],
+  }
+  assert.equal(projectRuntimePresetRequest(cleanRequest, null), cleanRequest, '无非首部 system 时保持零拷贝早退')
+
+  const withMidSystem = {
+    messages: [
+      { role: 'system', content: [{ type: 'text', text: '系统提示' }] },
+      { role: 'user', content: [{ type: 'text', text: '第一轮输入' }] },
+      { role: 'assistant', content: [{ type: 'text', text: '第一轮回复' }] },
+      { role: 'system', content: [{ type: 'text', text: '增量系统更新' }] },
+      { role: 'user', content: [{ type: 'text', text: '第二轮输入' }] },
+    ],
+  }
+  const normalized = projectRuntimePresetRequest(withMidSystem, null)
+  assert.equal(normalized.messages[0].role, 'system')
+  assert.ok(normalized.messages.slice(1).every(m => m.role !== 'system'), '非首部 system 必须归一化为 user')
+})
