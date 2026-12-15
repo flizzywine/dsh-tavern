@@ -960,3 +960,116 @@ test('forwardEvents: false keeps the LittleWhiteBox facade without listening to 
     host.uninstall()
   }
 })
+
+test('P0-2: ensureEventSubscriptions lazily binds after delayed SillyTavern mount and rebinds on eventSource switch', async () => {
+  const { hostWin, createFrame } = createHostAndFrameHarness()
+  // Simulate host page boot before any chat/SillyTavern facade is mounted
+  delete hostWin.SillyTavern
+  delete hostWin.eventOn
+  delete hostWin.TavernHelper
+
+  const host = installLwbIframeHostBridge(hostWin)
+  try {
+    assert.equal(host.ensureEventSubscriptions(), false)
+
+    const { frameWin, received } = createFrame()
+    // Mount first SillyTavern facade AFTER host bridge installation
+    const emitterA = createEventEmitter()
+    hostWin.SillyTavern = {
+      getContext: () => ({
+        eventSource: emitterA,
+        event_types: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', CHAT_CHANGED: 'CHAT_CHANGED' },
+        chat: [],
+      }),
+    }
+
+    // iframe-ready triggers lazy ensureEventSubscriptions()
+    frameWin.parent.postMessage({ type: 'iframe-ready' })
+    await flushMicrotasks()
+    assert.ok(emitterA.totalListeners() > 0, 'emitterA should be subscribed on iframe-ready')
+
+    emitterA.emit('MESSAGE_RECEIVED', 7)
+    const msgEvA = received.find((m) => m.type === 'st-event' && m.event === 'message_received')
+    assert.ok(msgEvA, 'iframe should receive st-event after delayed SillyTavern mount')
+    assert.equal(msgEvA.payload, 7)
+
+    // Switch to a new eventSource (e.g., new card / facade takeover)
+    const emitterB = createEventEmitter()
+    hostWin.SillyTavern = {
+      getContext: () => ({
+        eventSource: emitterB,
+        event_types: { MESSAGE_RECEIVED: 'MESSAGE_RECEIVED', CHAT_CHANGED: 'CHAT_CHANGED' },
+        chat: [],
+      }),
+    }
+    assert.equal(host.ensureEventSubscriptions(), true)
+    assert.equal(emitterA.totalListeners(), 0, 'old emitterA listeners must be unbound before switching')
+    assert.ok(emitterB.totalListeners() > 0, 'new emitterB must be subscribed')
+
+    const beforeCount = received.length
+    emitterA.emit('CHAT_CHANGED', 'stale-chat')
+    assert.equal(received.length, beforeCount, 'stale emitterA must not forward events')
+
+    emitterB.emit('CHAT_CHANGED', 'new-chat')
+    const chatEvB = received.slice(beforeCount).find((m) => m.type === 'st-event' && m.event === 'chat_id_changed')
+    assert.ok(chatEvB)
+    assert.equal(chatEvB.payload, 'new-chat')
+  } finally {
+    host.uninstall()
+  }
+})
+
+test('P1-1: unregisterIframe, detached/closed iframe lazy cleanup, and resetSessionState', async () => {
+  const { hostWin, createFrame } = createHostAndFrameHarness()
+  const host = installLwbIframeHostBridge(hostWin)
+  try {
+    const f1 = createFrame()
+    const f2 = createFrame()
+    const f3 = createFrame()
+    f1.iframeEl.isConnected = true
+    f2.iframeEl.isConnected = true
+    f3.iframeEl.isConnected = true
+
+    f1.frameWin.parent.postMessage({ type: 'iframe-ready' })
+    f2.frameWin.parent.postMessage({ type: 'iframe-ready' })
+    f3.frameWin.parent.postMessage({ type: 'iframe-ready' })
+    await flushMicrotasks()
+    assert.equal(host.broadcastContext(), 3)
+
+    // 1. Explicit unregisterIframe works even after detached iframe loses contentWindow
+    f1.iframeEl.contentWindow = null
+    assert.equal(host.unregisterIframe(f1.iframeEl), true)
+    assert.equal(host.broadcastContext(), 2)
+
+    // 2. Lazy cleanup prunes detached (isConnected === false) and closed (closed === true) frames
+    f2.iframeEl.isConnected = false
+    f3.frameWin.closed = true
+    const f4 = createFrame()
+    f4.iframeEl.isConnected = true
+    f4.frameWin.parent.postMessage({ type: 'iframe-ready' })
+    await flushMicrotasks()
+    assert.equal(host.broadcastContext(), 1, 'only live frame f4 should remain registered')
+
+    // 3. resetSessionState clears globalPreReadyQueue and fallbackTimedEffects
+    host.unregisterIframe(f4.iframeEl)
+    delete hostWin.SillyTavern
+    host.forwardEvent('chat_id_changed', 'old-session')
+    await host.dispatchWorldbookAction('wiSetTimedEffect', { book: 'B1', uid: '1', effect: 'sticky', value: 3 })
+    assert.equal(await host.dispatchWorldbookAction('wiGetTimedEffect', { book: 'B1', uid: '1', effect: 'sticky' }), 3)
+
+    host.resetSessionState()
+    assert.equal(await host.dispatchWorldbookAction('wiGetTimedEffect', { book: 'B1', uid: '1', effect: 'sticky' }), 0)
+
+    const f5 = createFrame()
+    f5.iframeEl.isConnected = true
+    f5.frameWin.parent.postMessage({ type: 'iframe-ready' })
+    await flushMicrotasks()
+    assert.equal(
+      f5.received.some((m) => m.type === 'st-event' && m.payload === 'old-session'),
+      false,
+      'cleared globalPreReadyQueue must not replay stale session events'
+    )
+  } finally {
+    host.uninstall()
+  }
+})

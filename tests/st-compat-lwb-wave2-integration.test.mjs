@@ -368,3 +368,72 @@ test('Wave 2 E2E: external LittleWhiteBox plugin causes automatic yielding witho
   assert.equal(win.LWB_StateV2, extStateV2)
   dom.window.close()
 })
+
+test('P1-2 + P0-2 + P1-1 integration: static floor skips 17.5KB LWB/ESM scripts, facade triggers ensureEventSubscriptions, lifecycle unregisters iframe', async () => {
+  const { assembleClientSource } = await import('../bin/build-tavern-client.mjs')
+  const vm = (await import('./fixtures/client-vm.mjs')).default
+  const assembled = await assembleClientSource()
+  let descriptor
+  vm.runInNewContext(assembled, {
+    window: {
+      forkForeground: { now: Date.now, setInterval, clearInterval },
+      __ModuleLoader__: { load(value) { descriptor = value } },
+    },
+    console,
+    TextEncoder,
+    TextDecoder,
+    structuredClone,
+  })
+  const client = descriptor.factory(() => ({}))
+
+  // P1-2: Pure static HTML floor with helperContext must NOT inline stEsmShimBootstrap or lwbIframeClientSnippet
+  const staticHtml = client.buildTavernFrameDocument({
+    token: 'static-floor-token',
+    content: '<div class="status-card"><p>HP: 100 / 100</p></div>',
+    helperContext: { messages: [] },
+    turn: 1,
+  })
+  assert.equal(staticHtml.includes('data-dsh-tavern-st-esm-shim'), false, 'static floor must not inline ST ESM shim')
+  assert.equal(staticHtml.includes('data-dsh-tavern-lwb-iframe-api'), false, 'static floor must not inline LWB iframe client snippet')
+
+  // P1-2: Floor with LWB API keyword / avatar class / data-xiaobaix-var / script DOES inline LWB iframe client snippet
+  const lwbKeywordHtml = client.buildTavernFrameDocument({
+    token: 'lwb-keyword-token',
+    content: '<button onclick="STscript(\'/echo hi\')">Run</button>',
+    helperContext: { messages: [] },
+    turn: 1,
+  })
+  assert.equal(lwbKeywordHtml.includes('data-dsh-tavern-lwb-iframe-api'), true, 'floor with inline handler/STscript must inline LWB iframe client snippet')
+  assert.equal(lwbKeywordHtml.includes('data-dsh-tavern-st-esm-shim'), false, 'floor without ESM import must not inline ST ESM shim')
+
+  const avatarHtml = client.buildTavernFrameDocument({
+    token: 'lwb-avatar-token',
+    content: '<div class="xb-char-avatar"></div>',
+    helperContext: { messages: [] },
+    turn: 1,
+  })
+  assert.equal(avatarHtml.includes('data-dsh-tavern-lwb-iframe-api'), true, 'floor with xb-char-avatar must inline LWB iframe client snippet')
+
+  const esmHtml = client.buildTavernFrameDocument({
+    token: 'esm-floor-token',
+    content: '<script type="module">import { eventSource } from "/script.js";</script>',
+    helperContext: { messages: [] },
+    turn: 1,
+  })
+  assert.equal(esmHtml.includes('data-dsh-tavern-st-esm-shim'), true, 'floor with ST ESM import must inline ST ESM shim')
+  assert.equal(esmHtml.includes('data-dsh-tavern-lwb-iframe-api'), true, 'floor with <script> must inline LWB iframe client snippet')
+
+  // P0-2: installTavernTrustedHostFacade calls host.__dshStCompat.lwb.iframeBridge.ensureEventSubscriptions()
+  const helperHostSrc = await readFile(new URL('../tavern-plugin/src/client/runtime/helper-host.js', import.meta.url), 'utf8')
+  assert.ok(
+    helperHostSrc.includes('ensureEventSubscriptions'),
+    'helper-host.js installTavernTrustedHostFacade should trigger ensureEventSubscriptions'
+  )
+
+  // P1-1: message-frame-lifecycle.js calls unregisterIframe on frame detach/cleanup
+  const lifecycleSrc = await readFile(new URL('../tavern-plugin/src/client/runtime/message-frame-lifecycle.js', import.meta.url), 'utf8')
+  assert.ok(
+    lifecycleSrc.includes('unregisterIframe'),
+    'message-frame-lifecycle.js should call unregisterIframe when destroying/detaching message iframes'
+  )
+})

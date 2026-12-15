@@ -340,7 +340,11 @@ async function cardFrameAssetBlob(sessionId, args) {
 			const frameStorageReleases = new Map(); // capabilities follow the document owner
 			const frameSizeObservers = new Map();
             const sizingObservers = new Map();
-            const frameVisibility = new Map();
+			const frameVisibility = new Map();
+			function unregisterLwbIframe(frame) {
+				if (!frame) return;
+				try { hostWindow.__dshStCompat?.lwb?.iframeBridge?.unregisterIframe?.(frame); } catch (_) {}
+			}
 			let props = initial;
 			let frozenHelperContext = initial.helperContext;
 			let helperContext = frozenHelperContext;
@@ -399,6 +403,8 @@ async function cardFrameAssetBlob(sessionId, args) {
                     const previous = frameSizeObservers.get(document.token);
                     if (previous) { previous.disconnect(); frameSizeObservers.delete(document.token); }
 					touchRelay.stop();
+                    const previousNode = channel.element();
+                    if (previousNode && previousNode !== node) unregisterLwbIframe(previousNode);
                     if (node) node.__dshTavernSessionId = document.sessionId;
                     channel.attach(node);
                     if (node && typeof hostWindow.IntersectionObserver === "function") {
@@ -514,6 +520,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					frameThemeReleases.forEach(release => release()); frameThemeReleases.clear();
 					frameStorageReleases.forEach(release => release()); frameStorageReleases.clear(); // session switch revokes old grants
                     for (const owner of Array.from(generationOwners)) retireGenerations(owner);
+					for (const ch of channels.values()) unregisterLwbIframe(ch.element());
 					channels.clear();
 					visible = desired; pending = null;
 					height = (props.openingPreview ? 160 : restoredTavernFrameHeight(visible.heightKey, visible.content));
@@ -906,6 +913,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 							}
 							openingArtifacts.dispose();
 						}
+						for (const channel of channels.values()) unregisterLwbIframe(channel.element());
 						if (unsubscribeTheme) unsubscribeTheme();
                         frameSizeObservers.forEach(function (observer) { observer.disconnect(); });
                         frameSizeObservers.clear();
