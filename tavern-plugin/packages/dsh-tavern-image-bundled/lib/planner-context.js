@@ -1,6 +1,7 @@
 import { RULE_ENTRY_HINT, stripEngineSyntax } from './planner.js'
 import { PROMPT_FORMATS } from './prompt-presets.js'
 import { sameCharacterForm } from './character-forms.js'
+import { resolveNameTokenMatches } from './name-match.js'
 
 const list = value => Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,，\n]/) : []
 const clean = values => [...new Set(values.map(v => String(v ?? '').trim()).filter(Boolean))]
@@ -94,11 +95,14 @@ export function selectPlannerContext({ entries = [], selected = [], text = '', d
   }
 
   const characters = (definitions?.characters ?? []).filter(c => c && c.enabled !== false)
-  const named = new Set(characters.filter(person => characterTerms(person).some(term => matches(text, term))))
+  const allTerms = characters.flatMap(characterTerms)
+  const matchedTextTerms = new Set(resolveNameTokenMatches(text, allTerms).map(m => m.lower))
+  const named = new Set(characters.filter(person => characterTerms(person).some(term => matchedTextTerms.has(term.toLowerCase()))))
   const recent = new Set()
   if (named.size && recentText) {
+    const matchedRecentTerms = new Set(resolveNameTokenMatches(recentText, allTerms).map(m => m.lower))
     for (const person of characters) {
-      if (!named.has(person) && characterTerms(person).some(term => matches(recentText, term))) recent.add(person)
+      if (!named.has(person) && characterTerms(person).some(term => matchedRecentTerms.has(term.toLowerCase()))) recent.add(person)
     }
   }
   // No name in this turn means all characters remain available. Otherwise also

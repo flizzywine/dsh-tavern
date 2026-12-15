@@ -153,3 +153,39 @@ test('multi-word English and mixed CJK-Latin names prefer the longest valid toke
   assert.match(mixed.text, /red scarf/)
   assert.doesNotMatch(mixed.text, /round glasses/)
 })
+
+test('selectPlannerContext 与 wardrobeSection 共用最长非重叠匹配', async () => {
+  const { selectPlannerContext } = await import('../tavern-plugin/packages/dsh-tavern-image-bundled/lib/planner-context.js')
+  const { wardrobeSection } = await import('../tavern-plugin/packages/dsh-tavern-image-bundled/lib/wardrobe-hints.js')
+  const qing = person('q', '林晴', '林晴, 晴雪', 'short hair')
+  const zhou = person('z', '周晴雪', '周晴雪', 'long hair')
+  const solo = selectPlannerContext({ text: '周晴雪推开书店门。', definitions: { characters: [qing, zhou] } })
+  assert.deepEqual(solo.definitions.characters.map(c => c.name), ['周晴雪'])
+  const duo = selectPlannerContext({ text: '周晴雪和晴雪一起推开书店门。', definitions: { characters: [qing, zhou] } })
+  assert.deepEqual(duo.definitions.characters.map(c => c.name).sort(), ['周晴雪', '林晴'])
+
+  const people = [{
+    id: 'p1', name: '周晴雪', enabled: true, cards: ['c.json'],
+    outfits: [
+      { id: 'o1', name: '晚礼服', nsfw: true, full: '红色露背晚礼服' },
+      { id: 'o2', name: '黑色晚礼服', full: '端庄黑色长袖礼服' },
+      { id: 'o3', name: 'suit', nsfw: true, full: 'tight bodysuit' },
+    ],
+  }]
+  const section = wardrobeSection(people, [], '今天穿黑色晚礼服，昨天买过 swimsuit')
+  assert.match(section, /黑色晚礼服/)
+  assert.doesNotMatch(section, /红色露背晚礼服/)
+  assert.doesNotMatch(section, /tight bodysuit/)
+})
+
+test('recallFigures 跨角色最长非重叠匹配：全名覆盖他人简称，独立出现仍召回', async () => {
+  const { recallFigures } = await import('../tavern-plugin/lib/domain/figure-recall.js')
+  const rows = [
+    { enabled: true, name: '林晴', aliases: ['晴雪'], ref: { packId: 'p', figureId: 'lin' } },
+    { enabled: true, name: '周晴雪', aliases: [], ref: { packId: 'p', figureId: 'zhou' } },
+  ]
+  const solo = recallFigures({ rows, units: ['周晴雪走进房间。'] })
+  assert.deepEqual(solo.rows.map(r => r.name), ['周晴雪'])
+  const duo = recallFigures({ rows, units: ['周晴雪回头看了一眼晴雪。'] })
+  assert.deepEqual(duo.rows.map(r => r.name).sort(), ['周晴雪', '林晴'])
+})

@@ -7,6 +7,9 @@ import { applyWeights, resolveWeightMode, stripNegativeBlocks } from './prompt-a
 import { escapeRegExp, normName, parseMacroRows, stripMacros, MACRO_BLOCK, repairMacros, splitTags } from './prompt-text.js'
 import { DEFINITION_KINDS, DEFAULT_OFF_FIELDS } from './definition-schema.js'
 import { SCENE_CAMERA_ZH } from './scene-context.js'
+import { containsNameToken, resolveNameTokenMatches } from './name-match.js'
+
+export { containsNameToken, resolveNameTokenMatches }
 
 /** 出图时按 POV / 景别 / 穿不穿挑块（正面背面互斥）。 */
 const BACK_VIEW = /\b(from behind|from back|back view|seen from behind|from the back|backside|doggystyle|reversed)\b/i
@@ -855,72 +858,7 @@ export function compileCharacterList(list, scoped, cfg, style, backend = cfg.ima
 }
 
 /** 人物库注入：提示词里出现某个定义的名字（或触发词）时，把它的稳定 tag 补齐。 */
-/**
- * 名字是否作为**完整词**出现在正文里。
- * PR #14 修好了人物宏的精确匹配，但这里仍用 source.includes(key)：短别名会命中更长的名字
- * （Li 命中 Lina），于是把外貌/服装注入给错的人。
- * 规则：纯中文按子串（中文没有词边界），拉丁词及中英混合的拉丁侧加词边界，避免短名吃掉长名。
- */
-const WORD_BOUNDARY_CHAR = /[A-Za-z0-9_]/
-const HAN_CHAR = /[\u3400-\u9fff]/
-
-function findNameTokenSpans(text, key) {
-  const needle = String(key || '').trim()
-  if (!needle) return []
-  const source = String(text || '')
-  if (!source) return []
-  const hasHan = HAN_CHAR.test(needle)
-  const checkBefore = !hasHan || WORD_BOUNDARY_CHAR.test(needle[0])
-  const checkAfter = !hasHan || WORD_BOUNDARY_CHAR.test(needle[needle.length - 1])
-  const haystack = source.toLowerCase()
-  const needleLower = needle.toLowerCase()
-  const spans = []
-  let from = haystack.indexOf(needleLower)
-  while (from >= 0) {
-    const afterAt = from + needleLower.length
-    const beforeOk = !checkBefore || from === 0 || !WORD_BOUNDARY_CHAR.test(source[from - 1])
-    const afterOk = !checkAfter || afterAt >= source.length || !WORD_BOUNDARY_CHAR.test(source[afterAt])
-    if (beforeOk && afterOk) spans.push({ start: from, end: afterAt })
-    from = haystack.indexOf(needleLower, from + 1)
-  }
-  return spans
-}
-
-export function containsNameToken(text, key) {
-  return findNameTokenSpans(text, key).length > 0
-}
-
-/**
- * 在文本中解析所有候选用名的非重叠命中：同一位置优先最长名字，忽略被更长名字覆盖的短称，
- * 同时保留文本其他位置独立出现的短称，且结果与候选列表顺序无关。
- */
-export function resolveNameTokenMatches(text, keys) {
-  const source = String(text ?? '')
-  if (!source) return []
-  const uniqueKeys = new Map()
-  for (const raw of keys ?? []) {
-    const key = String(raw ?? '').trim()
-    if (!key) continue
-    const lower = key.toLowerCase()
-    if (!uniqueKeys.has(lower)) uniqueKeys.set(lower, key)
-  }
-  if (!uniqueKeys.size) return []
-  const candidates = []
-  for (const [lower, key] of uniqueKeys) {
-    for (const span of findNameTokenSpans(source, key)) {
-      candidates.push({ start: span.start, end: span.end, length: span.end - span.start, lower, key })
-    }
-  }
-  if (!candidates.length) return []
-  candidates.sort((a, b) => b.length - a.length || a.start - b.start || (a.lower < b.lower ? -1 : a.lower > b.lower ? 1 : 0))
-  const accepted = []
-  for (const candidate of candidates) {
-    if (accepted.some(span => candidate.start < span.end && span.start < candidate.end)) continue
-    accepted.push(candidate)
-  }
-  accepted.sort((a, b) => a.start - b.start)
-  return accepted
-}
+// Name token matching lives in ./name-match.js (re-exported above for callers).
 // An explicit card path identifies one card. Older records can use a file
 // name or display name, including longer legacy aliases.
 export function cardBindingMatches(cards, card) {
