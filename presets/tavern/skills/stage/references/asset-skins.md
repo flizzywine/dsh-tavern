@@ -15,7 +15,7 @@
 1. `tavern_assets_read({request:{kind:'skins', operation:{action:'schema'}}})` 看字段；`item {kind:'skins', packId}` 记下包的 `revision`。
 2. 先上传资源包：`tavern_media_upload({request:{action:'bundle', packId:'…', expectedRevision:'…', directory:'skins/rain', bundleKey:'skin-rain', kind:'skin', entry:'skin.json'}})`。资源包要先存在，条目才能写（否则报 `Missing skin bundle`）。
 3. 用回执的新 revision 写条目。皮肤不用触发词：`tavern_assets_patch({request:{expectedRevision:'…', operation:{packId:'…', operation:{action:'item', item:{kind:'skins', id:'rain', name:'雨夜', recall:{mode:'constant', keywords:[]}, directorNote:'', bundleKey:'skin-rain', entry:'skin.json'}}}}})`。
-4. 回读条目；请用户在 舞台设置 › 皮肤，或舞台齿轮「设置」›「画面」›「本卡皮肤」选它看一次。
+4. 回读条目；请用户在 舞台设置 › 舞台模式 › 皮肤，或舞台菜单 ›「设置」›「画面」›「本卡皮肤」选它看一次。
 
 ## 完成标准
 

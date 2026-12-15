@@ -1,6 +1,6 @@
 ---
 name: stage
-description: "给人物卡做 galgame 舞台或排查舞台问题：开舞台与舞台设置、素材包、人物立绘与 Live2D、配音、开场画面、导演、模组与检定等卡声明的引擎接口、卡自带的舞台整页 HTML，以及带素材分享人物卡。"
+description: "给人物卡做 galgame 舞台或排查舞台问题：开舞台与舞台设置、素材包、人物立绘与 Live2D、配音、开场画面、导演、模组与检定等卡声明的引擎接口、插件借舞台演插曲或小游戏、卡自带的舞台整页 HTML，以及带素材分享人物卡。"
 ---
 
 # 舞台
@@ -17,6 +17,8 @@ description: "给人物卡做 galgame 舞台或排查舞台问题：开舞台与
 | 把一张普通卡做成舞台卡、一次配齐整张卡；旧卡换新版、存档迁移 | [做成舞台卡](references/card-convert.md) |
 | 换皮肤、只给这张卡开某个功能、导入 Live2D、带素材分享的最短路线 | [常见任务](references/setup-tasks.md) |
 | 四态开关（对话气泡、配音、舞台模式、自动素材）、本卡皮肤与默认皮肤、物品、全局引擎设置 | [开关与皮肤](references/setup-switches.md) |
+| 给小游戏借舞台、按轮回退、NPC 扮演和配音 | [玩法借舞台](references/plugin-stage.md) |
+| 玩法背景打光、随台词换光（不是素材召回灯态） | [分层光照](references/stage-relight.md) |
 | 开场画面、入场演出 | [开场画面](references/setup-openings.md) |
 | 字体、阅读快捷键 | [本机显示与阅读](references/setup-local-ui.md) |
 | 素材库通用读写：查装了哪些包、本卡和全局范围、写入规则 | [素材库](references/assets.md)（动素材前先读） |
