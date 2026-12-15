@@ -112,7 +112,27 @@ export function createTemplateHandlers(deps) {
           }
         }
       }
-      return { context: args?.eventId ? await tavernScriptHostAdapter.transactionContext(args.sessionId,args.eventId) : await tavernScriptHostAdapter.context(args && args.sessionId) }
+      const context = args?.eventId
+        ? await tavernScriptHostAdapter.transactionContext(args.sessionId, args.eventId)
+        : await tavernScriptHostAdapter.context(args && args.sessionId, undefined, '', undefined, { includeCharacter: true })
+      if (!args?.eventId && context && typeof readCardExtensions === 'function') {
+        try {
+          const chat = typeof chatHeaderForSession === 'function'
+            ? await chatHeaderForSession(args?.sessionId, ['id', 'cardPath', 'cardId', 'cardDefinitionSnapshot', 'regexOverrides'])
+            : await chatForSession(args?.sessionId)
+          if (chat?.cardPath) {
+            const extensions = await readCardExtensions(chat.cardPath, chat)
+            if (extensions) {
+              context.regexScripts = {
+                global: Array.isArray(extensions.globalRegexScripts) ? extensions.globalRegexScripts : (context.regexScripts?.global || []),
+                preset: Array.isArray(context.regexScripts?.preset) ? context.regexScripts.preset : [],
+                character: Array.isArray(extensions.characterRegexScripts) ? extensions.characterRegexScripts : (context.regexScripts?.character || [])
+              }
+            }
+          }
+        } catch {}
+      }
+      return { context }
     },
     async updateTavernHelperPrompts(args) {
       return await tavernScriptHostAdapter.updatePrompts(args && args.sessionId, args && args.operation, args && args.expectedLifecycleRevision, args && args.eventId)

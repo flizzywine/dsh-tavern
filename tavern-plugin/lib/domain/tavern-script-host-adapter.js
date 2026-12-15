@@ -1005,7 +1005,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     return { updated: true, extensionSettings }
   }
 
-  async function context(sessionId, chatValue, transientUserText = '', indices) {
+  async function context(sessionId, chatValue, transientUserText = '', indices, contextOptions = {}) {
     const selected = !chatValue && !transientUserText && !indices ? await options.resolveHelperContext?.(sessionId) : undefined
     const chat = chatValue || selected?.chat || await resolveChat(sessionId)
     await ensureRows(chat, transientUserText ? undefined : indices)
@@ -1024,6 +1024,25 @@ export function createTavernScriptHostAdapter(options = {}) {
       delete projected.turnMessageIds
     }
     if (typeof options.globalVariables?.read === 'function') projected.globalVariables = await options.globalVariables.read()
+    if (contextOptions?.includeCharacter === true) {
+      try {
+        const card = await options.readCard(chat)
+        if (card && typeof card === 'object') {
+          const clonedCard = structuredClone(card)
+          if (!clonedCard.path && chat.cardPath) clonedCard.path = str(chat.cardPath)
+          if (!clonedCard.avatar && clonedCard.path) clonedCard.avatar = clonedCard.path
+          projected.character = clonedCard
+          projected.characterName = str(clonedCard.name || chat.cardName || '')
+          projected.characterResourceAccess = null
+          const presetRegexes = typeof options.presetRegexScripts === 'function'
+            ? applyRegexOverrides(await options.presetRegexScripts(chat) || [], chat.regexOverrides?.preset, 'preset')
+            : []
+          const characterRegexes = applyRegexOverrides(clonedCard.extensions?.regex_scripts || [], chat.regexOverrides?.card, 'card')
+          const globalRegexes = Array.isArray(projected.regexScripts?.global) ? projected.regexScripts.global : []
+          projected.regexScripts = { global: globalRegexes, preset: presetRegexes, character: characterRegexes }
+        }
+      } catch {}
+    }
     try {
       const resolved = await worldbookRecord(sessionId, 'current', false, chat)
       projected.worldbook = projectTavernHelperWorldbook(resolved.record.view)
