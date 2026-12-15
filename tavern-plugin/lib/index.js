@@ -344,6 +344,20 @@ async function createCardStageIfPresent(options) {
     return {bubbles:{read:async () => off(), snapshot:async () => ({config:off(), requireAvailable:off}), sync:async () => {}}}
   }
 }
+export function createLazyApplicationUpdater({ dataRoot, options, load = () => import('./application-updater.js') }) {
+  let applicationUpdaterPromise = null
+  const loadApplicationUpdater = () => (applicationUpdaterPromise ??= Promise.resolve().then(load).then(({ createApplicationUpdater }) => createApplicationUpdater(options)))
+  return {
+    check: async () => (await loadApplicationUpdater()).check(),
+    start: async () => (await loadApplicationUpdater()).start(),
+    inspectOffline: async (...args) => (await loadApplicationUpdater()).inspectOffline(...args),
+    startOffline: async (...args) => (await loadApplicationUpdater()).startOffline(...args),
+    cancel: async () => (await loadApplicationUpdater()).cancel(),
+    status: async () => (await loadApplicationUpdater()).status(),
+    diagnostics: () => readUpdateDiagnostics(dataRoot),
+  }
+}
+
 export async function apply(ctx, config) {
   const restoreHttpStreams = installHttpStreamPatch()
   ctx.effect(() => restoreHttpStreams)
@@ -632,15 +646,10 @@ export async function apply(ctx, config) {
     runtimeHost: nativeProfile?.dir && nativeProfile.dir === ctx.get('profileContext')?.dir ? 'next' : desktopHost ? 'desktop' : undefined,
     hostDependencyAnchor: fileURLToPath(import.meta.url),
   }
-  let applicationUpdaterPromise = null
-  const loadApplicationUpdater = () => (applicationUpdaterPromise ??= import('./application-updater.js').then(({ createApplicationUpdater }) => createApplicationUpdater(applicationUpdaterOptions)))
-  const applicationUpdater = {
-    check: async () => (await loadApplicationUpdater()).check(),
-    start: async () => (await loadApplicationUpdater()).start(),
-    cancel: async () => (await loadApplicationUpdater()).cancel(),
-    status: async () => (await loadApplicationUpdater()).status(),
-    diagnostics: () => readUpdateDiagnostics(dataRoot),
-  }
+  const applicationUpdater = createLazyApplicationUpdater({
+    dataRoot,
+    options: applicationUpdaterOptions,
+  })
   if (process.env.DSH_TAVERN_RUNTIME_HOST === 'cli' && process.env.DSH_TAVERN_UPDATE_CHANNEL !== 'apk') {
     ctx.provide('tavernApplicationUpdater', applicationUpdater)
   }

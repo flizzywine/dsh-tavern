@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import test from 'node:test'
 
 import downloadModule from '../bin/download.cjs'
@@ -11,6 +12,9 @@ import { parseUpdateOptions } from '../bin/application-update.mjs'
 import { appDependencyFingerprint, appDependencyFingerprintFromEntries } from '../bin/dependency-fingerprint.mjs'
 import { createApplicationUpdater } from '../tavern-plugin/lib/application-updater.js'
 import { createUpdateStatusController } from '../tavern-plugin/lib/domain/update-status-controller.js'
+import { createUploads } from '../tavern-plugin/lib/domain/uploads.js'
+import { createLazyApplicationUpdater } from '../tavern-plugin/lib/index.js'
+import { createMaintenanceHandlers } from '../tavern-plugin/lib/rpc/maintenance.js'
 
 const { inspectOfflineArchive, extractOfflineArchive } = downloadModule
 
@@ -292,4 +296,65 @@ test('update-status-controller inspectOffline and performOffline drive running s
   assert.equal(controller.getSnapshot().latestVersion, '3.8.0')
   assert.deepEqual(calls.map(c => c.method), ['getUpdateStatus', 'inspectOfflineUpdate', 'startOfflineUpdate'])
   controller.stop()
+})
+
+test('createLazyApplicationUpdater forwards inspectOffline/startOffline for sidebar RPC', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'dsh-offline-lazy-'))
+  try {
+    const dshHome = path.join(dir, 'home')
+    const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+    const sourceRoot = path.join(dir, 'app')
+    mkdirSync(dataRoot, { recursive: true })
+
+    const { zipPath: v37Zip } = makeOfflineZip(dir, { version: '3.7.0', revision: '1'.repeat(40), releaseSequence: 2400 })
+    await extractOfflineArchive(v37Zip, null, sourceRoot)
+    const { zipPath: v38Zip } = makeOfflineZip(dir, { version: '3.8.0', revision: '2'.repeat(40), releaseSequence: 2500 })
+
+    const launched = []
+    const lazyUpdater = createLazyApplicationUpdater({
+      dataRoot,
+      options: {
+        dataRoot,
+        sourceRoot,
+        dshHome,
+        runtimeHost: 'cli',
+        platform: 'linux',
+        nodeVersion: '24.12.0',
+        isProcessAlive: () => true,
+        spawnProcess(cmd, args, opts) {
+          launched.push({ cmd, args, opts })
+          const child = new EventEmitter()
+          child.pid = process.pid
+          child.unref = () => {}
+          queueMicrotask(() => child.emit('spawn'))
+          return child
+        },
+      },
+    })
+
+    assert.equal(typeof lazyUpdater.inspectOffline, 'function')
+    assert.equal(typeof lazyUpdater.startOffline, 'function')
+
+    const offlineUpdateUploads = createUploads({ root: path.join(dir, 'uploads'), maxBytes: 50 * 1024 * 1024 })
+    const uploaded = await offlineUpdateUploads.receive(Readable.from([readFileSync(v38Zip)]))
+    const handlers = createMaintenanceHandlers({
+      applicationUpdater: lazyUpdater,
+      offlineUpdateUploads,
+      str: value => typeof value === 'string' ? value : '',
+    })
+
+    const inspected = await handlers.inspectOfflineUpdate({ uploadId: uploaded.id })
+    assert.equal(inspected.uploadId, uploaded.id)
+    assert.equal(inspected.inspection.version, '3.8.0')
+    assert.equal(inspected.inspection.relation, 'upgrade')
+    assert.equal(inspected.inspection.compatible, true)
+
+    const started = await handlers.startOfflineUpdate({ uploadId: uploaded.id })
+    assert.equal(started.status.phase, 'running')
+    assert.equal(launched.length, 1)
+    assert.ok(launched[0].args.includes('--offline-archive'))
+    assert.ok(launched[0].args.includes('--cleanup-offline-archive'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
