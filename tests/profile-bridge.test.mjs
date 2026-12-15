@@ -393,8 +393,17 @@ test('Desktop 与 NEXT 启动器离线安装包上传与预检/启动链路可�
      assert.equal(started.value.phase, 'running')
      assert.equal(started.value.cleanupArchive, true)
    } else {
-     assert.equal(started.ok, false)
-     assert.equal(started.error.code, 'incompatible')
-   }
- }
+      assert.equal(started.ok, false)
+      assert.equal(started.error.code, 'incompatible')
+    }
+  }
+})
+
+test('酒馆启动器离线安装包预检面板将目标版本作为 React 子节点渲染且在 Git 仓库下禁用导入', async () => {
+  const { readFileSync } = await import('node:fs')
+  const source = readFileSync(new URL('../tavern-plugin/packages/dsh-tavern/client.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /renderBuild\([^)]*\)\s*\+\s*['"`]\s*·/)
+  assert.match(source, /renderBuild\(t,\s*offlineReview\.inspection\?\.version,\s*offlineReview\.inspection\?\.revision\),\s*\n\s*' · ',/)
+  assert.match(source, /const offlineGitBlocked = Boolean\(update\?\.gitCheckout\)/)
+  assert.match(source, /disabled:\s*updateButtonsBlocked \|\| offlineGitBlocked/)
 })

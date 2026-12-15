@@ -358,3 +358,40 @@ test('createLazyApplicationUpdater forwards inspectOffline/startOffline for side
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('applicationUpdater flags git checkout in status() and inspectOffline() before apply', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'dsh-offline-git-'))
+  try {
+    const dshHome = path.join(dir, 'home')
+    const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+    const sourceRoot = path.join(dir, 'app')
+    mkdirSync(dataRoot, { recursive: true })
+
+    const { zipPath: v37Zip } = makeOfflineZip(dir, { version: '3.7.0', revision: '1'.repeat(40), releaseSequence: 2400 })
+    await extractOfflineArchive(v37Zip, null, sourceRoot)
+    mkdirSync(path.join(sourceRoot, '.git'), { recursive: true })
+
+    const { zipPath: v38Zip } = makeOfflineZip(dir, { version: '3.8.0', revision: '2'.repeat(40), releaseSequence: 2500 })
+    const updater = createApplicationUpdater({
+      dataRoot,
+      sourceRoot,
+      dshHome,
+      runtimeHost: 'cli',
+      platform: 'darwin',
+      nodeVersion: '24.12.0',
+    })
+
+    const st = await updater.status()
+    assert.equal(st.gitCheckout, true)
+    assert.match(st.inAppUpdateBlockedReason, /Git 仓库/)
+
+    const inspected = await updater.inspectOffline(v38Zip)
+    assert.equal(inspected.compatible, false)
+    assert.equal(inspected.gitCheckout, true)
+    assert.match(inspected.compatibilityReason, /Git 仓库/)
+
+    await assert.rejects(() => updater.startOffline(v38Zip), /Git 仓库/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

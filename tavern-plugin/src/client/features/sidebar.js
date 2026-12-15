@@ -2321,9 +2321,10 @@
 			const checkingOrRunning = updater.current?.isBusy(updateStatus) ?? false;
 			const awaitingDesktopRestart = updateStatus.phase === "completed" && updateStatus.host === "desktop" && updateStatus.requiresRestart;
 			const cancelSupported = ["running", "cancelling"].includes(updateStatus.phase) && updateStatus.cancellable === true;
-			const offlineImportAllowed = !checkingOrRunning && !offlineUpdateBusy && !awaitingDesktopRestart && updateStatus.phase !== "restart-required" && updateStatus.phase !== "installed-restart-required";
-			const offlineImportButton = offlineImportAllowed
-				? h("button", { className: "dsh-tavern-update-button", title: "导入离线安装包升级", onClick: function () { offlineUpdateInputRef.current?.click(); } }, "离线安装包")
+			const offlineGitBlocked = Boolean(updateStatus.gitCheckout);
+			const offlineImportAllowed = !checkingOrRunning && !offlineUpdateBusy && !awaitingDesktopRestart && !offlineGitBlocked && updateStatus.phase !== "restart-required" && updateStatus.phase !== "installed-restart-required";
+			const offlineImportButton = (offlineImportAllowed || offlineGitBlocked)
+				? h("button", { className: "dsh-tavern-update-button", disabled: offlineGitBlocked, title: offlineGitBlocked ? (updateStatus.inAppUpdateBlockedReason || "当前从 Git 仓库运行，请使用 git pull 更新") : "导入离线安装包升级", onClick: function () { if (!offlineGitBlocked) offlineUpdateInputRef.current?.click(); } }, "离线安装包")
 				: null;
 			const updateActions = updateStatus.phase === "update-available" || updateStatus.phase === "repair-required"
 				? h("div", { className: "dsh-tavern-update-actions" },

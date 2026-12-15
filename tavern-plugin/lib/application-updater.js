@@ -591,8 +591,19 @@ export function createApplicationUpdater(options) {
     return { phase: 'idle', host: await host(), ...identity }
   }
 
+  async function isGitCheckout(installHost) {
+    return installHost !== 'android' && await stat(path.join(sourceRoot, '.git')).then(() => true, () => false)
+  }
+  function gitCheckoutReason() {
+    return `此酒馆从 Git 仓库运行（${sourceRoot}），应用内更新不会更新它。请在仓库里用 git pull 更新，然后重新启动酒馆。`
+  }
+
   async function status() {
-    return await statusWithIdentity(await localIdentity())
+    const result = await statusWithIdentity(await localIdentity())
+    if (await isGitCheckout(result.host)) {
+      return { ...result, gitCheckout: true, inAppUpdateBlockedReason: gitCheckoutReason() }
+    }
+    return result
   }
 
   async function check() {
@@ -870,6 +881,11 @@ export function createApplicationUpdater(options) {
         }
       }
     }
+    const gitCheckout = await isGitCheckout(installHost)
+    if (compatible && gitCheckout) {
+      compatible = false
+      compatibilityReason = gitCheckoutReason()
+    }
     const currentFp = appDependencyFingerprint(sourceRoot)
     const nextFp = appDependencyFingerprintFromEntries(info.entries)
     const depsChanged = !(currentFp && nextFp && currentFp === nextFp)
@@ -883,6 +899,7 @@ export function createApplicationUpdater(options) {
       relation,
       compatible,
       compatibilityReason,
+      ...(gitCheckout ? { gitCheckout: true } : {}),
       depsChanged,
       host: installHost,
     }
@@ -898,8 +915,8 @@ export function createApplicationUpdater(options) {
     if ((options.updateChannel ?? process.env.DSH_TAVERN_UPDATE_CHANNEL) === 'apk') {
       throw new Error('安卓 APK 版请在启动页更新。')
     }
-    if (installHost !== 'android' && await stat(path.join(sourceRoot, '.git')).then(() => true, () => false)) {
-      throw new Error(`此酒馆从 Git 仓库运行（${sourceRoot}），应用内更新不会更新它。请在仓库里用 git pull 更新，然后重新启动酒馆。`)
+    if (await isGitCheckout(installHost)) {
+      throw new Error(gitCheckoutReason())
     }
     const identity = await localIdentity(true)
     record('identity', identity)
