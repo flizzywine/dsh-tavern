@@ -1,6 +1,7 @@
 import { normalizeStopSequences, toolPolicy, toolSignature } from './request.mjs';
 import manifest from '../package.json' with { type: 'json' };
 import { generationError, modelFailure } from './errors.mjs';
+import { streamProtocolChunks } from './protocol-stream.mjs';
 
 const object = v => v && typeof v === 'object' && !Array.isArray(v);
 function normalizeProviderRouting(value) {
@@ -74,7 +75,7 @@ export function createProtocolTransport(ctx, { fetchImpl = globalThis.fetch } = 
     return structuredClone({ entry, profile, revision: descriptor.revision });
   };
   return {
-    capture(model, { stop = false, reverieSystemPrompt = false } = {}) {
+    capture(model, { stop = false, reverieSystemPrompt = false, streaming = false } = {}) {
       const feature = stop ? '停止串' : '工具选择/签名';
       if (['openai-codex', 'github-copilot', 'google-vertex', 'azure'].includes(model.provider)) throw fail(feature + '兼容发送暂不支持此服务商的专用认证流程');
       const captured = snapshot(model.provider, feature), { entry, profile } = captured;
@@ -101,6 +102,7 @@ export function createProtocolTransport(ctx, { fetchImpl = globalThis.fetch } = 
       if (profile.cacheRetention && profile.cacheRetention !== 'none' || profile.transport && !['auto', 'sse'].includes(profile.transport)) throw fail('兼容发送不支持当前缓存/传输配置');
       const normalizedBaseURL = url.href.replace(/\/$/, '');
       let providerRouting = null;
+      // Probe once with an empty payload; budget and dispatch must use the same model pins.
       if (api === 'openai-completions' && typeof ctx.waterfall === 'function') {
         try {
           const probe = ctx.waterfall('llm-pi-ai/request-payload', Object.freeze({
@@ -109,11 +111,10 @@ export function createProtocolTransport(ctx, { fetchImpl = globalThis.fetch } = 
             baseURL: normalizedBaseURL,
           }), {}, () => ({}));
           providerRouting = normalizeProviderRouting(probe?.provider);
-        } catch {}
+        } catch {} // Older hosts may not support this optional hook.
       }
-      const route = { api, baseURL: normalizedBaseURL, compat, reverieSystemPrompt, reasoningEfforts: modelProfile.reasoningEfforts,
-        thinkingBudgets: profile.thinkingBudgets, timeoutMs: profile.timeoutMs || profile.streamIdleTimeoutMs || 300000,
-        ...(providerRouting ? { providerRouting } : {}) };
+      const route = { api, baseURL: normalizedBaseURL, compat, reverieSystemPrompt, streaming, reasoningEfforts: modelProfile.reasoningEfforts,
+        thinkingBudgets: profile.thinkingBudgets, ...(providerRouting ? { providerRouting } : {}) };
       return {
         verify() {
           if (JSON.stringify(snapshot(model.provider, feature)) !== JSON.stringify(captured)) throw fail('服务商配置在模型预算检查期间发生变化，请重新生成');
@@ -133,24 +134,39 @@ export function createProtocolTransport(ctx, { fetchImpl = globalThis.fetch } = 
           if (key) headers.set(api === 'google-generative-ai' ? 'x-goog-api-key' : 'authorization', api === 'google-generative-ai' ? key.trim() : 'Bearer ' + key.trim());
           if (!headers.has('authorization') && !headers.has('x-goog-api-key')) throw fail('兼容发送需要 credentials 服务可解析的 API Key 或已配置的认证头；不复用 OAuth 登录或读取凭据文件');
           headers.set('content-type', 'application/json');
-          headers.set('accept', 'application/json');
+          headers.set('accept', streaming ? 'text/event-stream' : 'application/json');
           headers.set('user-agent', `${manifest.name}/${manifest.version} (+https://github.com/koabop/dsh-tavern-STcontext)`);
-          const endpoint = route.baseURL + (api === 'openai-completions' ? '/chat/completions' : '/models/' + encodeURIComponent(controls.model.replace(/^models\//, '')) + ':generateContent');
-          const operation = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(route.timeoutMs)]);
+          const endpoint = route.baseURL + (api === 'openai-completions' ? '/chat/completions'
+            : '/models/' + encodeURIComponent(controls.model.replace(/^models\//, '')) + (streaming ? ':streamGenerateContent?alt=sse' : ':generateContent'));
+          const signals = signal ? [signal] : [];
+          if (!streaming || profile.timeoutMs) signals.push(AbortSignal.timeout(profile.timeoutMs || profile.streamIdleTimeoutMs || 300000));
+          const idle = new AbortController();
+          if (streaming) signals.push(idle.signal);
+          const operation = AbortSignal.any(signals);
           operation.throwIfAborted();
-          let response;
-          try { response = await fetchImpl(endpoint, { method: 'POST', headers, body, signal: operation, redirect: 'error' }); }
-          catch (error) { signal?.throwIfAborted(); throw modelFailure(operation.aborted ? operation.reason : error, { stage: 'request', fallback: 'NETWORK_ERROR' }); }
-          if (!response.ok) {
-            let value;
-            // Error bodies are bounded separately; malformed/large/failed reads
-            // must not replace the HTTP failure with a JSON or size complaint.
-            try { value = await readJson(response, operation, 64 * 1024); }
-            catch { signal?.throwIfAborted(); }
-            throw modelFailure(value?.error ?? value, { status: response.status, stage: 'request' });
-          }
-          const value = await readJson(response, operation);
-          yield* protocolChunks(api, value);
+          // Keep an explicit provider deadline, but don't turn a stream idle
+          // timeout into a hard limit on an actively generating response.
+          const timer = streaming && setTimeout(() => idle.abort(new DOMException('Stream idle', 'TimeoutError')),
+            profile.streamIdleTimeoutMs || 300000);
+          try {
+            let response;
+            try { response = await fetchImpl(endpoint, { method: 'POST', headers, body, signal: operation, redirect: 'error' }); }
+            catch (error) { signal?.throwIfAborted(); throw modelFailure(operation.aborted ? operation.reason : error, { stage: 'request', fallback: 'NETWORK_ERROR' }); }
+            if (!response.ok) {
+              let value;
+              // A malformed error body must not replace the HTTP failure.
+              try { value = await readJson(responseBytes(response, operation, 64 * 1024)); }
+              catch { signal?.throwIfAborted(); }
+              throw modelFailure(value?.error ?? value, { status: response.status, stage: 'request' });
+            }
+            const bytes = responseBytes(response, operation, MAX_BYTES, timer);
+            if (!streaming) yield* protocolChunks(api, await readJson(bytes));
+            else if (/^application\/json\b/i.test(response.headers?.get?.('content-type') || '')) {
+              const value = await readJson(bytes);
+              if (value?.error) throw modelFailure(value.error);
+              throw generationError('INVALID_RESPONSE', '服务商返回了普通 JSON 而非 SSE，请关闭「API 流式传输」后重试', 'response');
+            } else yield* streamProtocolChunks(api, bytes);
+          } finally { if (timer) clearTimeout(timer); }
         },
       };
     },
@@ -201,7 +217,8 @@ export function buildProtocolBody(route, request, controls) {
       for (const message of messages) if (message.role === 'assistant') message.reasoning_content = '';
     }
     const providerRouting = normalizeProviderRouting(route.providerRouting);
-    return { model: controls.model, messages, stream: false, [cap]: controls.maxTokens,
+    return { model: controls.model, messages, stream: route.streaming === true, [cap]: controls.maxTokens,
+      ...(route.streaming && route.compat?.supportsUsageInStreaming ? { stream_options: { include_usage: true } } : {}),
       ...(stop ? { stop } : {}),
       ...(route.compat?.supportsStore ? { store: false } : {}),
       ...(route.compat?.vllmPriority === undefined ? {} : { priority: route.compat.vllmPriority }),
@@ -253,9 +270,11 @@ export function buildProtocolBody(route, request, controls) {
       ...(controls.temperature === undefined ? {} : { temperature: controls.temperature }), ...reasoningConfig(route, controls) } };
 }
 
-async function readJson(response, signal, maxBytes = MAX_BYTES) {
+async function* responseBytes(response, signal, maxBytes, timer) {
   if (!response.body) throw generationError('EMPTY_RESPONSE', '模型回包为空，服务商未提供具体原因', 'response');
-  const reader = response.body.getReader(), chunks = [];
+  const reader = response.body.getReader();
+  const cancel = () => reader.cancel().catch(() => {});
+  signal.addEventListener('abort', cancel, { once: true });
   let size = 0, finished = false;
   try {
     while (true) {
@@ -265,11 +284,24 @@ async function readJson(response, signal, maxBytes = MAX_BYTES) {
       if (done) { finished = true; break; }
       size += value.byteLength;
       if (size > maxBytes) throw generationError('RESPONSE_TOO_LARGE', '模型回包超过大小限制，未采用正文', 'response');
-      chunks.push(Buffer.from(value));
+      if (timer && value.byteLength) timer.refresh();
+      yield value;
     }
-    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-    catch { throw generationError('INVALID_RESPONSE', '模型回包不是完整 JSON，无法读取正文', 'response'); }
-  } finally { if (!finished) await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    if (!finished) await cancel();
+    reader.releaseLock();
+  }
+}
+
+async function readJson(bytes) {
+  const chunks = [];
+  for await (const value of bytes) chunks.push(Buffer.from(value));
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw generationError('INVALID_RESPONSE', '模型回包不是完整 JSON，无法读取正文', 'response'); }
 }
 
 function* protocolChunks(api, value) {
