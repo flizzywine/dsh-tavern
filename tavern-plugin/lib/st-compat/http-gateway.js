@@ -89,7 +89,9 @@ export const ST_COMPAT_MOUNT_PREFIXES = Object.freeze([
   '/api/backends',
   '/api/tokenizers',
   '/api/users',
-  '/api/settings',
+  // Note: Never mount '/api/settings' as a prefix — DSH's own settings controller
+  // serves /api/settings/describe, /api/settings/update, etc. Mount ST settings
+  // endpoints via ST_COMPAT_MOUNT_EXACT instead.
   '/api/presets',
   '/api/quick-replies',
   '/api/themes',
@@ -107,7 +109,8 @@ export const ST_COMPAT_MOUNT_PREFIXES = Object.freeze([
   '/api/openai',
   '/api/google',
   '/api/anthropic',
-  '/api/speech',
+  // Narrowed so DSH's own speech-to-text controller (/api/speech/*) is not shadowed.
+  '/api/speech/pollinations',
   '/api/azure',
   '/api/volcengine',
   '/api/minimax',
@@ -127,13 +130,24 @@ export const ST_COMPAT_MOUNT_PREFIXES = Object.freeze([
   '/User Avatars',
   '/user/images',
   '/user/files',
-  '/assets',
+  // Note: Never mount '/assets' here — DSH Web serves its Vite frontend bundle
+  // (/assets/index-*.js, /assets/vendor-*.css, fonts, langs) via webServer fallback.
+  '/st-assets',
   '/sprites',
   '/scripts/extensions/third-party',
   '/callback',
   '/login',
   '/listimgfiles',
   ...Object.keys(DEPRECATED_ROUTE_ALIASES).filter(p => !p.startsWith('/api/')),
+])
+
+export const ST_COMPAT_MOUNT_EXACT = Object.freeze([
+  '/api/settings/get',
+  '/api/settings/save',
+  '/api/settings/get-snapshots',
+  '/api/settings/make-snapshot',
+  '/api/settings/load-snapshot',
+  '/api/settings/restore-snapshot',
 ])
 
 export function resolveDeprecatedAlias(pathname) {
@@ -310,6 +324,7 @@ export function createStCompatGateway(deps = {}) {
     storage,
     handleRequest,
     mountPrefixes: ST_COMPAT_MOUNT_PREFIXES,
+    mountExact: ST_COMPAT_MOUNT_EXACT,
   })
 }
 
@@ -325,24 +340,34 @@ export function registerStCompatGatewayRoutes(webServer, gateway, { auth = 'requ
     '/User Avatars',
     '/user/images',
     '/user/files',
-    '/assets',
+    '/st-assets',
     '/sprites',
     '/scripts/extensions/third-party',
     '/thumbnail',
     '/csrf-token',
   ])
   const disposers = []
+  const makeHandler = () => async (req, res) => {
+    const handled = await gateway.handleRequest(req, res)
+    if (!handled && !res.writableEnded) {
+      sendJson(res, 404, { ok: false, error: 'Not found' })
+    }
+  }
+  for (const exactPath of (gateway.mountExact || ST_COMPAT_MOUNT_EXACT)) {
+    const dispose = webServer.register({
+      kind: 'exact',
+      path: exactPath,
+      auth,
+      handler: makeHandler(),
+    })
+    if (typeof dispose === 'function') disposers.push(dispose)
+  }
   for (const prefix of gateway.mountPrefixes) {
     const dispose = webServer.register({
       kind: 'prefix',
       path: prefix,
       auth: staticReadPrefixes.has(prefix) ? 'anonymous' : auth,
-      handler: async (req, res) => {
-        const handled = await gateway.handleRequest(req, res)
-        if (!handled && !res.writableEnded) {
-          sendJson(res, 404, { ok: false, error: 'Not found' })
-        }
-      },
+      handler: makeHandler(),
     })
     if (typeof dispose === 'function') disposers.push(dispose)
   }

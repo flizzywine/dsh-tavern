@@ -12,6 +12,8 @@ import {
   createStCompatGateway,
   DEPRECATED_ROUTE_ALIASES,
   registerStCompatGatewayRoutes,
+  ST_COMPAT_MOUNT_EXACT,
+  ST_COMPAT_MOUNT_PREFIXES,
 } from '../tavern-plugin/lib/st-compat/http-gateway.js'
 import { registerTavernHttpRoutes } from '../tavern-plugin/lib/http/routes.js'
 import { cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
@@ -588,8 +590,14 @@ test('media, files, images, metadata, backgrounds, avatars, sprites, assets, thu
     assert.equal(sprites.length, 1)
     assert.equal(sprites[0].label, 'happy')
 
-    await dispatchHttp(gateway, { url: '/api/assets/download', body: { url: 'https://example.test/asset.mp3', category: 'bgm', filename: 'theme.mp3' } })
-    assert.equal((await dispatchHttp(gateway, { method: 'GET', url: '/assets/bgm/theme.mp3' })).status, 200)
+    const downloaded = (await dispatchHttp(gateway, { url: '/api/assets/download', body: { url: 'https://example.test/asset.mp3', category: 'bgm', filename: 'theme.mp3' } })).res.getJson()
+    assert.equal(downloaded.path, '/st-assets/bgm/theme.mp3')
+    assert.equal((await dispatchHttp(gateway, { method: 'GET', url: '/st-assets/bgm/theme.mp3' })).status, 200)
+    assert.ok(!ST_COMPAT_MOUNT_PREFIXES.includes('/assets'), 'must not mount /assets and shadow DSH Web Vite assets')
+    assert.ok(!ST_COMPAT_MOUNT_PREFIXES.includes('/api/settings'), 'must not mount /api/settings prefix and shadow DSH settings RPC')
+    assert.ok(!ST_COMPAT_MOUNT_PREFIXES.includes('/api/speech'), 'must not mount /api/speech prefix and shadow DSH speech RPC')
+    assert.ok(ST_COMPAT_MOUNT_EXACT.includes('/api/settings/get'))
+    assert.ok(ST_COMPAT_MOUNT_EXACT.includes('/api/settings/save'))
 
     assert.equal((await dispatchHttp(gateway, { method: 'GET', url: '/characters/Alice.png' })).status, 200)
     const manifest = await dispatchHttp(gateway, { method: 'GET', url: '/scripts/extensions/third-party/JS-Slash-Runner/manifest.json' })

@@ -261,8 +261,8 @@ export function createMediaFilesHandler({
       return true
     }
 
-    if (pathname.startsWith('/assets/')) {
-      const rel = pathname.slice('/assets/'.length)
+    if (pathname.startsWith('/st-assets/')) {
+      const rel = pathname.slice('/st-assets/'.length)
       const buf = await storage.readBinary('assets', rel)
       if (!buf) { sendJson(res, 404, { ok: false, error: 'Asset not found' }); return true }
       serveBuffer(req, res, buf, rel)
@@ -839,7 +839,7 @@ export function createMediaFilesHandler({
         const category = sanitizeFilename(parsed.data?.category || 'bgm')
         const name = sanitizeFilename(parsed.data?.name || '')
         const files = name ? await storage.listFiles('assets', `${category}/${name}`) : []
-        sendJson(res, 200, files.map(f => `/assets/${category}/${name}/${f}`))
+        sendJson(res, 200, files.map(f => `/st-assets/${category}/${name}/${f}`))
         return true
       }
 
@@ -859,7 +859,7 @@ export function createMediaFilesHandler({
         }
         const buf = Buffer.from(await resp.arrayBuffer())
         await storage.writeBinary('assets', `${category}/${filename}`, buf)
-        sendJson(res, 200, { ok: true, path: `/assets/${category}/${filename}` })
+        sendJson(res, 200, { ok: true, path: `/st-assets/${category}/${filename}` })
         return true
       }
 

@@ -1,6 +1,6 @@
 // Client-side HTTP interceptor for the SillyTavern Virtual Backend gateway.
 // Routes same-origin ST HTTP requests (/api/*, /proxy/*, /backgrounds/*, /characters/*,
-// /User%20Avatars/*, /user/images/*, /user/files/*, /assets/*, /sprites/*, /thumbnail,
+// /User%20Avatars/*, /user/images/*, /user/files/*, /st-assets/*, /sprites/*, /thumbnail,
 // /csrf-token, and deprecated legacy aliases) to DSH's ST Virtual Backend with the active
 // session context header `X-DSH-Tavern-Session-Id`.
 // Installed beneath `script-card-update.js` so whole-card update confirmation dialogs keep
@@ -15,7 +15,7 @@ const ST_COMPAT_INTERCEPT_PREFIXES = [
     '/User Avatars/',
     '/user/images/',
     '/user/files/',
-    '/assets/',
+    '/st-assets/',
     '/sprites/',
     '/scripts/extensions/third-party/',
     '/listimgfiles/',
