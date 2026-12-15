@@ -591,7 +591,8 @@ const skinConfig = skinObject({...skinArtScreen,
     tabs:skinObject({images:skinObject({plain:skinImage,on:skinImage},['plain','on']),x:skinPx,y:skinPx,pitch:skinNumber(8,1024),text:skinArray(skinNumber(0,4096),3,3),font:skinNumber(8,256),scale:skinScale},['images','x','y','pitch','text','font']),
     page:skinRect,row:skinNumber(16,1024),control:skinNumber(64,4096),focus:skinImage,
     slider:skinObject({track:skinImage,fill:skinImage,frame:skinImage,thumb:skinImage,focus:skinImage,h:skinNumber(4,256),thumbSize:skinNumber(4,256)},['track','fill','thumb','h','thumbSize']),
-    toggle:skinObject({plain:skinImage,on:skinImage,focus:skinImage,frame:skinImage,h:skinNumber(8,256)},['plain','on','h']),
+    // toggle.knob false: no slider thumb in the switch cell - its plain / on images alone tell 关 / 开 (one word centred in it).
+    toggle:skinObject({plain:skinImage,on:skinImage,focus:skinImage,frame:skinImage,h:skinNumber(8,256),knob:skinEnum([false])},['plain','on','h']),
     // select = the pickers (font, skin) as the original's drop-down bar (plain; focus = open / under the pointer; h = its height).
     select:skinObject({plain:skinImage,focus:skinImage,h:skinNumber(8,256),ink:skinColor},['plain','h'])},['page','font','row','control']);
 // voice = every voice replay control's art (the backlog rows' and the box's replay): idle, focus (hover / keyboard) and
