@@ -149,3 +149,51 @@ test('HelperPopup renders passive markup and the actual facade returns numeric p
   buttons()[1].click()
   assert.equal(await direct, false)
 })
+
+test('initializeGlobal mirrors to accessible same-origin parent and ignores cross-origin parent errors', async () => {
+  const parentWin = { Object }
+  const run = local({ parent: parentWin })
+  const published = { open() {} }
+  await run.window.initializeGlobal('DaoyuanWorkshopAPI', published)
+  assert.equal(run.window.DaoyuanWorkshopAPI, published)
+  assert.equal(parentWin.DaoyuanWorkshopAPI, published)
+
+  // Another sibling frame with the same accessible parent resolves via waitGlobalInitialized.
+  const sibling = local({ parent: parentWin })
+  assert.equal(await sibling.window.waitGlobalInitialized('DaoyuanWorkshopAPI'), published)
+
+  // Cross-origin parent throwing SecurityError must not break local initializeGlobal.
+  const blockedParent = new Proxy({}, {
+    get() { throw new Error('SecurityError: blocked cross-origin frame') },
+    set() { throw new Error('SecurityError: blocked cross-origin frame') },
+  })
+  const isolated = local({ parent: blockedParent })
+  const localOnly = { ok: true }
+  await isolated.window.initializeGlobal('LocalOnlyAPI', localOnly)
+  assert.equal(isolated.window.LocalOnlyAPI, localOnly)
+  assert.equal(await isolated.window.waitGlobalInitialized('LocalOnlyAPI'), localOnly)
+})
+
+test('helper-bootstrap buttonEvent resolves owning script when called asynchronously from external ESM modules', async () => {
+  const bootstrapSource = await readFile(new URL('../tavern-plugin/src/client/runtime/helper-bootstrap.js', import.meta.url), 'utf8')
+  const start = bootstrapSource.indexOf('function resolveButtonScriptId(')
+  const end = bootstrapSource.indexOf('function collectLwbButtons(', start)
+  assert.ok(start > 0 && end > start, 'resolveButtonScriptId and buttonEvent should exist in helper-bootstrap.js')
+  const snippet = bootstrapSource.slice(start, end)
+  const scriptList = [
+    { id: 'script-mvu', buttons: [{ name: '刷新', visible: true }], failed: false },
+    { id: 'script-workshop', buttons: [{ name: '道渊工坊', visible: true }], failed: false },
+  ]
+  const scriptsById = Object.fromEntries(scriptList.map(s => [s.id, s]))
+  const harness = new Function('errorScriptId', 'scriptsById', 'scriptList', 'currentScript', 'stringHash', snippet + '\nreturn { buttonEvent };')
+  const { buttonEvent } = harness(
+    () => '', // external ESM module has no dsh-script:<id> stack frame
+    scriptsById,
+    scriptList,
+    () => scriptList[0], // fallback currentScript is the first script (does not own 道渊工坊)
+    name => 'H_' + name,
+  )
+  assert.equal(buttonEvent('道渊工坊'), 'script-workshop_H_道渊工坊')
+  assert.equal(buttonEvent('刷新'), 'script-mvu_H_刷新')
+  assert.equal(buttonEvent('道渊工坊', 'explicit-id'), 'explicit-id_H_道渊工坊')
+})

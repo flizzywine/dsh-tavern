@@ -566,6 +566,12 @@
 				}, companionTimeoutMs) };
 				record.companionDeadline = deadline;
 			}
+			function hasActiveXiaobaixTasks(view) {
+				const raw = view && view.tavernHelper && view.tavernHelper.xiaobaixTasks;
+				const tasks = Array.isArray(raw) ? raw : (raw && typeof raw === "object" && Array.isArray(raw.tasks) ? raw.tasks : null);
+				if (!tasks || tasks.length === 0) return false;
+				return tasks.some(function (task) { return task && typeof task === "object" && task.disabled !== true; });
+			}
 			function scriptsForView(view) {
 				const scripts = Array.isArray(view && view.tavernHelperScripts) ? view.tavernHelperScripts.slice() : [];
 				const mvu = view && view.tavernScriptRuntimeMode !== "viewer" && view.tavernMvuRuntime;
@@ -576,6 +582,15 @@
 						system: "official-mvu",
 						assetUrl: String(mvu.assetUrl),
 						content: 'await import(new URL(' + JSON.stringify(String(mvu.assetUrl)) + ', document.baseURI).href);',
+						data: {}, buttons: [], info: ""
+					});
+				}
+				if (scripts.length === 0 && view && view.tavernScriptRuntimeMode !== "viewer" && hasActiveXiaobaixTasks(view)) {
+					scripts.push({
+						id: "__dsh_lwb_tasks_host__",
+						name: "LittleWhiteBox Tasks",
+						system: "lwb-tasks",
+						content: "",
 						data: {}, buttons: [], info: ""
 					});
 				}
@@ -775,11 +790,25 @@
 						}
 						if (record.subscriptionsReady) resolveError((globalThis.__dshTavernT?.("helperScriptRuntime.b6e3aa74") ?? "人物卡共享脚本沙箱"), record.startedAt);
 						const buttons = [];
-						if (record.subscriptionsReady) for (const script of record.scripts.values()) {
-							const entries = data.buttons?.[script.id];
-							if (!script.subscriptionsReady || script.initializationFailed || !Array.isArray(entries)) continue;
-							for (const entry of entries) if (typeof entry?.button_name === "string" && entry.button_name.trim()) {
-								buttons.push({ scriptId: script.id, name: entry.button_name });
+						if (record.subscriptionsReady) {
+							for (const script of record.scripts.values()) {
+								const entries = data.buttons?.[script.id];
+								if (!script.subscriptionsReady || script.initializationFailed || !Array.isArray(entries)) continue;
+								for (const entry of entries) if (typeof entry?.button_name === "string" && entry.button_name.trim()) {
+									buttons.push({ scriptId: script.id, name: entry.button_name });
+								}
+							}
+							const lwbButtonSource = Array.isArray(data.lwbButtons) && data.lwbButtons.length > 0
+								? data.lwbButtons
+								: (hostWindow.__dshStCompat && hostWindow.__dshStCompat.lwb && typeof hostWindow.__dshStCompat.lwb.getButtonActivatedTasks === "function" && record.frame && record.frame.contentWindow
+									? hostWindow.__dshStCompat.lwb.getButtonActivatedTasks(record.frame.contentWindow)
+									: []);
+							for (const taskBtn of lwbButtonSource) {
+								const btnName = typeof taskBtn?.name === "string" ? taskBtn.name.trim() : "";
+								if (!btnName) continue;
+								if (!buttons.some(function (item) { return item.scriptId === "__lwb_task__" && item.name === btnName; })) {
+									buttons.push({ scriptId: "__lwb_task__", name: btnName });
+								}
 							}
 						}
 						publishButtons(buttons);
@@ -1123,6 +1152,15 @@
 				flushCompatibilityDiagnostics: function () { return Promise.all(Array.from(records.values()).map(flushCompatibility)); },
 				triggerButton: function (scriptId, name) {
 					const record = records.get("shared");
+					if (String(scriptId) === "__lwb_task__") {
+						if (!record) return Promise.reject(new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行")));
+						let frameWindow = null;
+						try { frameWindow = record.frame && record.frame.contentWindow ? record.frame.contentWindow : null; } catch (_) {}
+						if (frameWindow && frameWindow.XBTasks && typeof frameWindow.XBTasks.exec === "function") {
+							return Promise.resolve(frameWindow.XBTasks.exec(String(name || "")));
+						}
+						return emitToRecord(record, "DSH_LWB_TASK_EXEC", [String(name || "")], record.context);
+					}
 					if (!record || !record.scripts.has(String(scriptId))) return Promise.reject(new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行")));
 					return emitToRecord(record, buttonEvent(scriptId, name), [], record.context);
 				},
