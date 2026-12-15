@@ -99,5 +99,13 @@ export function createChatWrites({ persistence, isDeleted, candidatesChanged, sy
     return update(chatId, async current => Object.assign(current, await mutate(structuredClone(pick(current)))), metadata)
   }
 
-  return Object.freeze({ write, writeHeader, update, patch, writeRaw, updateHeader })
+  async function patchQuiet(id, revision, changes, metadata = {}) {
+    return patch(id, revision, changes, { returnProjection: ['id', '_storageRevision'], ...metadata })
+  }
+
+  async function patchHead(id, revision, changes, metadata = {}) {
+    return patch(id, revision, changes, { returnProjection: ['id', '_storageRevision', 'updatedAt'], ...metadata })
+  }
+
+  return Object.freeze({ write, writeHeader, update, patch, patchQuiet, patchHead, writeRaw, updateHeader })
 }

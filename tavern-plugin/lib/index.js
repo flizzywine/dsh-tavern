@@ -2613,7 +2613,10 @@ export async function apply(ctx, config) {
   })
 
   async function regenBody(chatId, guidance, sessionId, options = {}) {
-    const id = sessionId || (await requestPerformance.stage('regen.resolve', () => readChat(chatId)))?.sessionId
+    const id = sessionId || (await requestPerformance.stage('regen.resolve', async () => {
+      const sliced = await chatPersistence.readSlice?.(chatId, [], ['id', 'sessionId'])
+      return sliced?.chat ?? await readChat(chatId)
+    }))?.sessionId
     // A fresh request (长按发送键 1 秒重新生成) is a new sample of the round, not a
     // revision of the body the player is looking at. The plugin provider builds its
     // prompt from guidance only (the old body is never in its materials), so the

@@ -33,7 +33,8 @@ export function createPluginVariableWriter({ readState, readSlice, activity, gen
       next[swipe] = admitMvuWrite(await gate(sessionId), { source: 'plugin', before: next[swipe], after: variables }).variables
       writable(state, taskOperation)
       const saved = await patch(selected.chat.id, selected.chat._storageRevision,
-        [{ op: 'set', path: ['messages', material.index, 'variables'], value: JSON.parse(JSON.stringify(next)) }], { source: 'plugin.variables' })
+        [{ op: 'set', path: ['messages', material.index, 'variables'], value: JSON.parse(JSON.stringify(next)) }],
+        { source: 'plugin.variables', returnProjection: ['id', '_storageRevision'] })
       if (saved) return
     }
     throw stale()

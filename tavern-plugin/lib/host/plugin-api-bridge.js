@@ -648,9 +648,11 @@ export function createPluginApiBridge({
       return await worldbookRecallLog.read(chat, turn)
     },
     readGameSnapshot: async sessionId => {
-      const header = await chatForSession(sessionId)
-      if (!header) return null
-      const full = (await readChat(header.id)) || header
+      const full = await chatHeaderForSession(sessionId, [
+        'id', 'sessionId', 'cardPath', 'cardName', 'cardContextSnapshot', 'cardContextSnapshotVersion',
+        'runtimePresetPath', 'runtimePresetSnapshot', 'regexOverrides', 'macroState',
+      ])
+      if (!full) return null
       const snapshot = str(full.cardContextSnapshot)
       return {
         gameId: str(full.sessionId),
@@ -666,9 +668,10 @@ export function createPluginApiBridge({
       }
     },
     readRegexComposition: async sessionId => {
-      const header = await chatForSession(sessionId)
-      if (!header) return null
-      const full = (await readChat(header.id)) || header
+      const full = await chatHeaderForSession(sessionId, [
+        'id', 'sessionId', 'cardPath', 'cardId', 'cardDefinitionSnapshot', 'runtimePresetSnapshot', 'regexOverrides',
+      ])
+      if (!full) return null
       const extensions = await readCardExtensions(full.cardPath || full.cardId, full)
       const scripts = composeTavernRegexScripts(extensions, full.runtimePresetSnapshot?.regexScripts, full.regexOverrides?.preset)
       return { gameId: str(full.sessionId), scripts }
