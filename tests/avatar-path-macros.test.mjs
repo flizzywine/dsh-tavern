@@ -4,7 +4,12 @@ import vm from 'node:vm'
 import { readFile } from 'node:fs/promises'
 import { renderTavernMacros } from '../tavern-plugin/lib/domain/tavern-macro-engine.js'
 import { resolveDisplayIdentityMacros, projectReplyLayers } from '../tavern-plugin/lib/domain/reply-presentation.js'
-import { DEFAULT_USER_AVATAR_URL, DEFAULT_CHAR_AVATAR_URL } from '../tavern-plugin/lib/domain/avatar-macros.js'
+import {
+  AVATAR_MACRO_RE,
+  DEFAULT_USER_AVATAR_URL,
+  DEFAULT_CHAR_AVATAR_URL,
+  replaceDisplayAvatarMacros
+} from '../tavern-plugin/lib/domain/avatar-macros.js'
 
 const helperMacroSource = await readFile(new URL('../tavern-plugin/src/client/runtime/helper-macro-api.js', import.meta.url), 'utf8')
 const contextRegistrySource = await readFile(new URL('../tavern-plugin/src/client/st-compat/context-registry.js', import.meta.url), 'utf8')
@@ -187,4 +192,15 @@ test('frame-document avatar macro replacement rewrites HTML attributes without b
   const previewDoc = buildOpeningPreviewDocument('<img src="{{userAvatarPath}}">')
   assert.ok(!previewDoc.includes('src="{{userAvatarPath}}"'))
   assert.ok(previewDoc.includes(`src="${TAVERN_DEFAULT_AVATAR_URL}"`))
+})
+
+test('P2-2: replaceDisplayAvatarMacros resets AVATAR_MACRO_RE.lastIndex before .test()', () => {
+  const sample = '<img src="{{userAvatarPath}}">'
+  // Simulate an external caller advancing the exported /g regex lastIndex
+  AVATAR_MACRO_RE.lastIndex = 0
+  assert.equal(AVATAR_MACRO_RE.test(sample), true)
+  assert.ok(AVATAR_MACRO_RE.lastIndex > 0, 'lastIndex should be non-zero after external .test()')
+
+  const replaced = replaceDisplayAvatarMacros(sample, { userAvatar: '/avatars/u.png' })
+  assert.equal(replaced, '<img src="/avatars/u.png">')
 })

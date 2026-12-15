@@ -59,6 +59,7 @@ export function resolveCharAvatarUrl(options = {}) {
  */
 export function replaceDisplayAvatarMacros(source, options = {}) {
   const text = source === undefined || source === null ? '' : String(source)
+  AVATAR_MACRO_RE.lastIndex = 0
   if (!AVATAR_MACRO_RE.test(text)) return text
   AVATAR_MACRO_RE.lastIndex = 0
   const userUrl = resolveUserAvatarUrl(options)

@@ -33,7 +33,14 @@ function createMockResponse() {
   })
   res.statusCode = 0
   res.headers = {}
+  res.headersSent = false
   res.writeHead = (status, headers = {}) => {
+    if (res.headersSent) {
+      throw Object.assign(new Error('Cannot set headers after they are sent to the client'), {
+        code: 'ERR_HTTP_HEADERS_SENT',
+      })
+    }
+    res.headersSent = true
     res.statusCode = status
     for (const [k, v] of Object.entries(headers)) {
       res.headers[k.toLowerCase()] = v
@@ -839,6 +846,335 @@ test('routes.js single-point mount and client http-interceptor coexist with scri
 
     stopCardUpdate()
     stopInterceptor()
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('P0-4: streaming proxy and chat-completions abort upstream on client disconnect and avoid ERR_HTTP_HEADERS_SENT', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-p0-4-'))
+  try {
+    // 1. /proxy/* client disconnect aborts upstream signal and cancels reader
+    {
+      let capturedSignal = null
+      let readerCancelled = false
+      let pullCount = 0
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        fetchImpl: async (_url, init) => {
+          capturedSignal = init?.signal || null
+          const body = new ReadableStream({
+            pull(controller) {
+              pullCount += 1
+              if (pullCount === 1) {
+                controller.enqueue(new TextEncoder().encode('chunk-1\n'))
+              } else {
+                // Keep stream pending until cancelled
+                return new Promise(() => {})
+              }
+            },
+            cancel() {
+              readerCancelled = true
+            },
+          })
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'text/plain' } })
+        },
+      })
+
+      const req = Readable.from([])
+      req.method = 'GET'
+      req.url = '/proxy/https://example.com/stream'
+      req.headers = {}
+      const res = createMockResponse()
+      const origWrite = res.write.bind(res)
+      res.write = (chunk, ...args) => {
+        const ret = origWrite(chunk, ...args)
+        // Simulate client disconnect right after first chunk
+        res.destroy()
+        return ret
+      }
+
+      const handled = await gateway.handleRequest(req, res)
+      assert.equal(handled, true)
+      assert.ok(capturedSignal, 'fetchImpl should receive AbortSignal')
+      assert.equal(capturedSignal.aborted, true, 'upstream signal should be aborted on client close')
+      assert.equal(readerCancelled, true, 'upstream reader should be cancelled on disconnect')
+      assert.equal(res.listenerCount('close'), 0, 'close listener should be cleaned up')
+    }
+
+    // 1b. /proxy/* client close event during pending upstream fetch aborts signal via res.on('close')
+    {
+      let aborted = false
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted = true
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+          })
+        }),
+      })
+      const req = Readable.from([])
+      req.method = 'GET'
+      req.url = '/proxy/https://example.com/slow-stream'
+      req.headers = {}
+      const res = createMockResponse()
+      const handlePromise = gateway.handleRequest(req, res)
+      await new Promise(resolve => setImmediate(resolve))
+      res.emit('close')
+      const handled = await handlePromise
+      assert.equal(handled, true)
+      assert.equal(aborted, true, 'res close event should abort in-flight upstream fetch')
+      assert.equal(res.listenerCount('close'), 0)
+    }
+
+    // 2. /proxy/* mid-stream error after headersSent does not throw ERR_HTTP_HEADERS_SENT
+    {
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        fetchImpl: async () => {
+          let step = 0
+          const body = new ReadableStream({
+            pull(controller) {
+              step += 1
+              if (step === 1) {
+                controller.enqueue(new TextEncoder().encode('first'))
+              } else {
+                controller.error(new Error('upstream reset'))
+              }
+            },
+          })
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'text/plain' } })
+        },
+      })
+      const r = await dispatchHttp(gateway, { method: 'GET', url: '/proxy/https://example.com/err' })
+      assert.equal(r.handled, true)
+      assert.equal(r.status, 200)
+      assert.equal(r.res.writableEnded, true)
+      assert.equal(r.res.getText(), 'first')
+    }
+
+    // 3. /api/backends/chat-completions/generate streaming abort on disconnect + mid-stream error safety
+    {
+      let capturedSignal = null
+      let readerCancelled = false
+      let pullCount = 0
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        fetchImpl: async (_url, init) => {
+          capturedSignal = init?.signal || null
+          const body = new ReadableStream({
+            pull(controller) {
+              pullCount += 1
+              if (pullCount === 1) {
+                controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'))
+              } else {
+                return new Promise(() => {})
+              }
+            },
+            cancel() {
+              readerCancelled = true
+            },
+          })
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+        },
+      })
+
+      const payload = Buffer.from(JSON.stringify({
+        custom_url: 'https://llm.example.com/v1',
+        stream: true,
+        messages: [{ role: 'user', content: 'hi' }],
+      }))
+      const req = Readable.from([payload])
+      req.method = 'POST'
+      req.url = '/api/backends/chat-completions/generate'
+      req.headers = { 'content-type': 'application/json' }
+      const res = createMockResponse()
+      const origWrite = res.write.bind(res)
+      res.write = (chunk, ...args) => {
+        const ret = origWrite(chunk, ...args)
+        res.destroy()
+        return ret
+      }
+
+      const handled = await gateway.handleRequest(req, res)
+      assert.equal(handled, true)
+      assert.ok(capturedSignal)
+      assert.equal(capturedSignal.aborted, true)
+      assert.equal(readerCancelled, true)
+      assert.equal(res.listenerCount('close'), 0)
+    }
+
+    {
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        fetchImpl: async () => {
+          let step = 0
+          const body = new ReadableStream({
+            pull(controller) {
+              step += 1
+              if (step === 1) {
+                controller.enqueue(new TextEncoder().encode('data: {"ok":true}\n\n'))
+              } else {
+                controller.error(new Error('sse mid-stream boom'))
+              }
+            },
+          })
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+        },
+      })
+      const r = await dispatchHttp(gateway, {
+        url: '/api/backends/chat-completions/generate',
+        body: { custom_url: 'https://llm.example.com/v1', stream: true, messages: [{ role: 'user', content: 'hi' }] },
+      })
+      assert.equal(r.handled, true)
+      assert.equal(r.status, 200)
+      assert.equal(r.res.writableEnded, true)
+      assert.match(r.res.getText(), /"ok":true/)
+    }
+
+    // 4. http-gateway top-level catch avoids ERR_HTTP_HEADERS_SENT if error occurs after headers are sent
+    {
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+      })
+      const req = Readable.from([])
+      req.method = 'GET'
+      req.url = '/version'
+      req.headers = {}
+      const res = createMockResponse()
+      res.end = () => {
+        if (!res._threwOnce) {
+          res._threwOnce = true
+          throw new Error('simulated post-header write failure')
+        }
+        Writable.prototype.end.call(res)
+      }
+      const handled = await gateway.handleRequest(req, res)
+      assert.equal(handled, true)
+      assert.equal(res.statusCode, 200)
+      assert.equal(res.writableEnded, true)
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('P1-5: asset download timeout/size limit, dataMaidTokens TTL/cap eviction, and binary file locks', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-p1-5-'))
+  try {
+    // 1. /api/assets/download timeout -> 504
+    {
+      let signalAborted = false
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        assetDownloadTimeoutMs: 40,
+        fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            signalAborted = true
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+          })
+        }),
+      })
+      const r = await dispatchHttp(gateway, {
+        url: '/api/assets/download',
+        body: { url: 'https://example.com/slow.bin', category: 'misc', filename: 'slow.bin' },
+      })
+      assert.equal(r.status, 504)
+      assert.equal(signalAborted, true)
+    }
+
+    // 2. /api/assets/download streaming byte cap -> 413 and aborts stream
+    {
+      let chunksPulled = 0
+      let cancelled = false
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        assetDownloadMaxBytes: 16,
+        fetchImpl: async () => {
+          const body = new ReadableStream({
+            pull(controller) {
+              chunksPulled += 1
+              if (chunksPulled <= 5) {
+                controller.enqueue(new Uint8Array(10))
+              } else {
+                controller.close()
+              }
+            },
+            cancel() {
+              cancelled = true
+            },
+          })
+          return new Response(body, { status: 200 })
+        },
+      })
+      const r = await dispatchHttp(gateway, {
+        url: '/api/assets/download',
+        body: { url: 'https://example.com/big.bin', category: 'misc', filename: 'big.bin' },
+      })
+      assert.equal(r.status, 413)
+      assert.equal(cancelled, true)
+      assert.ok(chunksPulled <= 3, `expected early abort, got ${chunksPulled} chunks pulled`)
+      assert.equal(await gateway.storage.exists('assets', 'misc/big.bin'), false)
+    }
+
+    // 3. /api/assets/download Content-Length header exceeding cap -> immediate 413
+    {
+      const gateway = createStCompatGateway({
+        dataRoot: dir,
+        assetDownloadMaxBytes: 16,
+        fetchImpl: async () => new Response(new Uint8Array(4), {
+          status: 200,
+          headers: { 'Content-Length': '999999' },
+        }),
+      })
+      const r = await dispatchHttp(gateway, {
+        url: '/api/assets/download',
+        body: { url: 'https://example.com/header-big.bin', category: 'misc', filename: 'header-big.bin' },
+      })
+      assert.equal(r.status, 413)
+    }
+
+    // 4. dataMaidTokens max entries cap (100 default) & TTL eviction
+    {
+      const gateway = createStCompatGateway({ dataRoot: dir })
+      const tokens = []
+      for (let i = 0; i < 105; i++) {
+        const rep = await dispatchHttp(gateway, { url: '/api/data-maid/report', body: {} })
+        assert.equal(rep.status, 200)
+        tokens.push(rep.res.getJson().token)
+      }
+      // Oldest tokens (0..4) evicted -> Invalid token
+      const evictedView = await dispatchHttp(gateway, { method: 'GET', url: `/api/data-maid/view?token=${tokens[0]}` })
+      assert.equal(evictedView.res.getJson().error, 'Invalid token')
+      // Newest token still valid -> reaches File not found
+      const validView = await dispatchHttp(gateway, { method: 'GET', url: `/api/data-maid/view?token=${tokens.at(-1)}` })
+      assert.equal(validView.res.getJson().error, 'File not found')
+    }
+
+    {
+      const gateway = createStCompatGateway({ dataRoot: dir, dataMaidTokenTtlMs: 25 })
+      const rep = await dispatchHttp(gateway, { url: '/api/data-maid/report', body: {} })
+      const token = rep.res.getJson().token
+      const before = await dispatchHttp(gateway, { method: 'GET', url: `/api/data-maid/view?token=${token}` })
+      assert.equal(before.res.getJson().error, 'File not found')
+      await new Promise(resolve => setTimeout(resolve, 45))
+      const after = await dispatchHttp(gateway, { method: 'GET', url: `/api/data-maid/view?token=${token}` })
+      assert.equal(after.res.getJson().error, 'Invalid token')
+    }
+
+    // 5. storage.deleteBinary & renameBinary serialize cleanly with writeBinary via withFileLock
+    {
+      const storage = createStCompatStorage({ dataRoot: dir })
+      const p1 = storage.writeBinary('userFiles', 'race.bin', Buffer.from('v1'))
+      const p2 = storage.renameBinary('userFiles', 'race.bin', 'race-moved.bin')
+      const p3 = storage.deleteBinary('userFiles', 'race-moved.bin')
+      const p4 = storage.writeBinary('userFiles', 'race-moved.bin', Buffer.from('v2'))
+      await Promise.all([p1, p2, p3, p4])
+      const finalBuf = await storage.readBinary('userFiles', 'race-moved.bin')
+      assert.equal(finalBuf.toString('utf8'), 'v2')
+      assert.equal(await storage.exists('userFiles', 'race.bin'), false)
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

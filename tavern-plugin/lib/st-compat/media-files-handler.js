@@ -230,11 +230,16 @@ async function readBundledJquery() {
   }
 }
 
+const ASSET_DOWNLOAD_TIMEOUT_MS = 30_000
+const ASSET_DOWNLOAD_MAX_BYTES = 64 * 1024 * 1024
+
 export function createMediaFilesHandler({
   storage,
   resolveCardByAvatar,
   readCardImage,
   fetchImpl = globalThis.fetch,
+  assetDownloadTimeoutMs = ASSET_DOWNLOAD_TIMEOUT_MS,
+  assetDownloadMaxBytes = ASSET_DOWNLOAD_MAX_BYTES,
 }) {
   const METADATA_FILE = 'image-metadata.json'
   const defaultMetadata = () => ({ images: {}, folders: {} })
@@ -874,15 +879,69 @@ export function createMediaFilesHandler({
           sendJson(res, 400, { ok: false, error: 'Invalid asset URL' })
           return true
         }
-        const resp = await fetchImpl(url)
-        if (!resp.ok) {
-          sendJson(res, 502, { ok: false, error: `Upstream returned ${resp.status}` })
+        const controller = new AbortController()
+        let timedOut = false
+        const timer = setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, assetDownloadTimeoutMs)
+        timer.unref?.()
+        try {
+          const resp = await fetchImpl(url, { signal: controller.signal })
+          if (!resp.ok) {
+            sendJson(res, 502, { ok: false, error: `Upstream returned ${resp.status}` })
+            return true
+          }
+          const contentLength = Number(resp.headers?.get?.('content-length'))
+          if (Number.isFinite(contentLength) && contentLength > assetDownloadMaxBytes) {
+            controller.abort()
+            await resp.body?.cancel?.().catch(() => {})
+            sendJson(res, 413, { ok: false, error: `Asset exceeds maximum size of ${assetDownloadMaxBytes} bytes` })
+            return true
+          }
+          let buf
+          if (resp.body && typeof resp.body.getReader === 'function') {
+            const reader = resp.body.getReader()
+            const chunks = []
+            let total = 0
+            try {
+              while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+                const chunk = Buffer.from(value)
+                total += chunk.length
+                if (total > assetDownloadMaxBytes) {
+                  controller.abort()
+                  await reader.cancel().catch(() => {})
+                  sendJson(res, 413, { ok: false, error: `Asset exceeds maximum size of ${assetDownloadMaxBytes} bytes` })
+                  return true
+                }
+                chunks.push(chunk)
+              }
+            } finally {
+              reader.releaseLock()
+            }
+            buf = Buffer.concat(chunks, total)
+          } else {
+            buf = Buffer.from(await resp.arrayBuffer())
+            if (buf.length > assetDownloadMaxBytes) {
+              sendJson(res, 413, { ok: false, error: `Asset exceeds maximum size of ${assetDownloadMaxBytes} bytes` })
+              return true
+            }
+          }
+          await storage.writeBinary('assets', `${category}/${filename}`, buf)
+          sendJson(res, 200, { ok: true, path: `/st-assets/${category}/${filename}` })
           return true
+        } catch (err) {
+          if (timedOut || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+            sendJson(res, 504, { ok: false, error: 'Asset download timed out' })
+            return true
+          }
+          sendJson(res, 502, { ok: false, error: `Asset download failed: ${err?.message || err}` })
+          return true
+        } finally {
+          clearTimeout(timer)
         }
-        const buf = Buffer.from(await resp.arrayBuffer())
-        await storage.writeBinary('assets', `${category}/${filename}`, buf)
-        sendJson(res, 200, { ok: true, path: `/st-assets/${category}/${filename}` })
-        return true
       }
 
       case 'delete': {

@@ -102,12 +102,27 @@ export function createProxyCompletionsHandler({
   listAllWorldNames,
   listSessions,
   saveExtensionSettings,
+  dataMaidTokenTtlMs = 10 * 60 * 1000,
+  dataMaidTokenMaxEntries = 100,
 }) {
   const SETTINGS_FILE = 'settings.json'
   const SECRETS_FILE = 'secrets.json'
   const STATS_FILE = 'stats.json'
   const USER_FILE = 'user.json'
   const dataMaidTokens = new Map()
+
+  function pruneDataMaidTokens(now = Date.now()) {
+    for (const [key, entry] of dataMaidTokens) {
+      if (!entry || now - entry.createdAt >= dataMaidTokenTtlMs) {
+        dataMaidTokens.delete(key)
+      }
+    }
+    while (dataMaidTokens.size > dataMaidTokenMaxEntries) {
+      const oldestKey = dataMaidTokens.keys().next().value
+      if (oldestKey === undefined) break
+      dataMaidTokens.delete(oldestKey)
+    }
+  }
 
   async function readUserProfile() {
     return await storage.readJson(USER_FILE, {
@@ -182,11 +197,17 @@ export function createProxyCompletionsHandler({
     const headers = stripHopByHopHeaders(req.headers)
     const hasBody = !['GET', 'HEAD'].includes(req.method)
     const body = hasBody ? await readRawBody(req) : undefined
+    const controller = new AbortController()
+    const onClose = () => {
+      if (!res.writableEnded) controller.abort()
+    }
+    res.on?.('close', onClose)
     try {
       const upstream = await fetchImpl(targetRaw, {
         method: req.method,
         headers,
         body: hasBody && body && body.length ? body : undefined,
+        signal: controller.signal,
       })
       const respHeaders = {
         'Access-Control-Allow-Origin': '*',
@@ -202,20 +223,37 @@ export function createProxyCompletionsHandler({
         const reader = upstream.body.getReader()
         try {
           while (true) {
+            if (res.destroyed || res.writableEnded) {
+              if (!res.writableEnded) controller.abort()
+              await reader.cancel().catch(() => {})
+              break
+            }
             const { done, value } = await reader.read()
             if (done) break
+            if (res.destroyed || res.writableEnded) {
+              if (!res.writableEnded) controller.abort()
+              await reader.cancel().catch(() => {})
+              break
+            }
             res.write(Buffer.from(value))
           }
         } finally {
           reader.releaseLock()
         }
-        res.end()
+        if (!res.writableEnded) res.end()
       } else {
         const buf = Buffer.from(await upstream.arrayBuffer())
-        res.end(buf)
+        if (!res.writableEnded) res.end(buf)
       }
     } catch (err) {
+      if (res.headersSent || res.writableEnded) {
+        if (!res.writableEnded) res.end()
+        return true
+      }
       sendJson(res, 502, { ok: false, error: `Proxy fetch failed: ${err?.message || err}` })
+    } finally {
+      if (typeof res.off === 'function') res.off('close', onClose)
+      else res.removeListener?.('close', onClose)
     }
     return true
   }
@@ -243,6 +281,10 @@ export function createProxyCompletionsHandler({
           try { data = JSON.parse(text) } catch { data = { raw: text } }
           sendJson(res, upstream.status, data)
         } catch (err) {
+          if (res.headersSent || res.writableEnded) {
+            if (!res.writableEnded) res.end()
+            return true
+          }
           sendJson(res, 502, { ok: false, error: `Upstream status failed: ${err?.message || err}` })
         }
         return true
@@ -290,11 +332,17 @@ export function createProxyCompletionsHandler({
           Object.assign(headers, body.custom_headers)
         }
 
+        const controller = new AbortController()
+        const onClose = () => {
+          if (!res.writableEnded) controller.abort()
+        }
+        res.on?.('close', onClose)
         try {
           const upstream = await fetchImpl(`${customUrl}/chat/completions`, {
             method: 'POST',
             headers,
             body: JSON.stringify(forwardBody),
+            signal: controller.signal,
           })
           const upstreamCt = String(upstream.headers.get('content-type') || '')
           if (wantStream || upstreamCt.includes('text/event-stream')) {
@@ -307,17 +355,28 @@ export function createProxyCompletionsHandler({
               const reader = upstream.body.getReader()
               try {
                 while (true) {
+                  if (res.destroyed || res.writableEnded) {
+                    if (!res.writableEnded) controller.abort()
+                    await reader.cancel().catch(() => {})
+                    break
+                  }
                   const { done, value } = await reader.read()
                   if (done) break
+                  if (res.destroyed || res.writableEnded) {
+                    if (!res.writableEnded) controller.abort()
+                    await reader.cancel().catch(() => {})
+                    break
+                  }
                   res.write(Buffer.from(value))
                 }
               } finally {
                 reader.releaseLock()
               }
             } else {
-              res.write(Buffer.from(await upstream.arrayBuffer()))
+              const buf = Buffer.from(await upstream.arrayBuffer())
+              if (!res.destroyed && !res.writableEnded) res.write(buf)
             }
-            res.end()
+            if (!res.writableEnded) res.end()
             return true
           }
 
@@ -329,8 +388,15 @@ export function createProxyCompletionsHandler({
           res.end(text)
           return true
         } catch (err) {
+          if (res.headersSent || res.writableEnded) {
+            if (!res.writableEnded) res.end()
+            return true
+          }
           sendJson(res, 502, { error: { message: `Upstream chat-completions failed: ${err?.message || err}` } })
           return true
+        } finally {
+          if (typeof res.off === 'function') res.off('close', onClose)
+          else res.removeListener?.('close', onClose)
         }
       }
 
@@ -399,6 +465,10 @@ export function createProxyCompletionsHandler({
           })
           return true
         } catch (err) {
+          if (res.headersSent || res.writableEnded) {
+            if (!res.writableEnded) res.end()
+            return true
+          }
           sendJson(res, 502, { error: { message: `DSH fallback generation failed: ${err?.message || err}` } })
           return true
         }
@@ -932,8 +1002,10 @@ export function createProxyCompletionsHandler({
     if (pathname.startsWith('/api/data-maid/')) {
       const action = pathname.slice('/api/data-maid/'.length)
       if (action === 'report' && req.method === 'POST') {
+        const now = Date.now()
         const token = randomUUID()
-        dataMaidTokens.set(token, { createdAt: Date.now(), items: [] })
+        dataMaidTokens.set(token, { createdAt: now, items: [] })
+        pruneDataMaidTokens(now)
         sendJson(res, 200, { token, report: [] })
         return true
       }
@@ -944,6 +1016,7 @@ export function createProxyCompletionsHandler({
         return true
       }
       if (action === 'view' && req.method === 'GET') {
+        pruneDataMaidTokens()
         const token = urlObj.searchParams.get('token')
         if (!token || !dataMaidTokens.has(token)) { sendJson(res, 404, { ok: false, error: 'Invalid token' }); return true }
         sendJson(res, 404, { ok: false, error: 'File not found' })

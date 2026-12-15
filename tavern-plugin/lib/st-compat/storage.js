@@ -300,21 +300,32 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function deleteBinary(area, relPath) {
     const target = resolveAreaPath(area, relPath)
-    try {
-      await unlink(target)
-      return true
-    } catch (err) {
-      if (err && err.code === 'ENOENT') return false
-      throw err
-    }
+    return withFileLock(target, async () => {
+      try {
+        await unlink(target)
+        return true
+      } catch (err) {
+        if (err && err.code === 'ENOENT') return false
+        throw err
+      }
+    })
   }
 
   async function renameBinary(area, fromRelPath, toRelPath) {
     const fromTarget = resolveAreaPath(area, fromRelPath)
     const toTarget = resolveAreaPath(area, toRelPath)
-    await ensureDir(path.dirname(toTarget))
-    await rename(fromTarget, toTarget)
-    return toTarget
+    const fromKey = path.resolve(fromTarget)
+    const toKey = path.resolve(toTarget)
+    const doRename = async () => {
+      await ensureDir(path.dirname(toTarget))
+      await rename(fromTarget, toTarget)
+      return toTarget
+    }
+    if (fromKey === toKey) {
+      return withFileLock(fromTarget, doRename)
+    }
+    const [first, second] = fromKey < toKey ? [fromTarget, toTarget] : [toTarget, fromTarget]
+    return withFileLock(first, () => withFileLock(second, doRename))
   }
 
   async function exists(area, relPath) {

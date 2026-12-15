@@ -223,6 +223,8 @@ export function createStCompatGateway(deps = {}) {
     resolveCardByAvatar: characters.resolveCardByAvatar,
     readCardImage: deps.readCardImage,
     fetchImpl: deps.fetchImpl,
+    assetDownloadTimeoutMs: deps.assetDownloadTimeoutMs,
+    assetDownloadMaxBytes: deps.assetDownloadMaxBytes,
   })
 
   const proxyCompletions = createProxyCompletionsHandler({
@@ -234,6 +236,8 @@ export function createStCompatGateway(deps = {}) {
     listAllWorldNames: worldinfo.listAllWorldNames,
     listSessions: deps.listSessions,
     saveExtensionSettings: deps.saveExtensionSettings,
+    dataMaidTokenTtlMs: deps.dataMaidTokenTtlMs,
+    dataMaidTokenMaxEntries: deps.dataMaidTokenMaxEntries,
   })
 
   async function handleRequest(req, res) {
@@ -312,6 +316,10 @@ export function createStCompatGateway(deps = {}) {
 
       return false
     } catch (err) {
+      if (res.headersSent || res.writableEnded) {
+        if (!res.writableEnded) res.end()
+        return true
+      }
       const status = Number(err?.status) || 500
       sendJson(res, status, {
         ok: false,
