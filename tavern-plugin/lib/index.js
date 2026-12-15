@@ -1524,6 +1524,7 @@ export async function apply(ctx, config) {
     worldBooks,
     sessionDebugEvidence,
     cardViewOf,
+    hasCardImage: cardPath => fileResources.hasCardImage(cardPath).catch(() => false),
     readCardImageProjection: castAssets.cardImageProjection,
 
     readPromptTemplateGlobalVariables,

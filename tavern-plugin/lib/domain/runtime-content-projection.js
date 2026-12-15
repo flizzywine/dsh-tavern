@@ -24,6 +24,8 @@ function macroProjection(value, options = {}) {
   const rendered = renderTavernMacros(str(value), {
     charName: str(options.charName),
     userName: state.userName,
+    userAvatar: options.userAvatar ?? options.userAvatarPath ?? state.userAvatar,
+    charAvatar: options.charAvatar ?? options.characterAvatar ?? options.charAvatarPath ?? state.charAvatar,
     lastUserMessage: str(options.lastUserMessage),
     localVariables: state.local,
     globalVariables: state.global,
@@ -75,6 +77,8 @@ function contentProjection(value, options, { opening = false, preview = false } 
   const renderedText = preview ? rendered.text : renderWorldbookRandom(rendered.text, Math.random)
   const layers = projectReplyLayers(renderedText, {
     charName: options && options.charName,
+    userAvatar: options && (options.userAvatar ?? options.userAvatarPath),
+    charAvatar: options && (options.charAvatar ?? options.characterAvatar ?? options.charAvatarPath),
     macroState: options && options.macroState,
     regexScripts: options && options.regexScripts,
     placement: options && options.regexPlacement,

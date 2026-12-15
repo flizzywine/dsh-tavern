@@ -6,6 +6,7 @@ import { MACRO_VARIABLE_SHORTHAND_PATTERN } from '../vendor/sillytavern-macros/M
 import { collectMacroDiagnostics } from '../vendor/sillytavern-macros/MacroDiagnostics.js'
 import { ELSE_MARKER } from '../vendor/sillytavern-macros/constants.js'
 import { isFalseBoolean } from '../vendor/sillytavern-macros/runtime.js'
+import { resolveUserAvatarUrl, resolveCharAvatarUrl } from './avatar-macros.js'
 
 let registered = false
 
@@ -95,6 +96,10 @@ function registerMacros() {
 
   MacroRegistry.registerMacro('user', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.user })
   MacroRegistry.registerMacro('char', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.char })
+  MacroRegistry.registerMacro('userAvatarPath', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.user })
+  MacroRegistry.registerMacro('charAvatarPath', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.char })
+  MacroRegistry.registerMacro('user_avatar', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.user })
+  MacroRegistry.registerMacro('char_avatar', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.char })
   MacroRegistry.registerMacro('lastUserMessage', { category: MacroCategory.CHAT, handler: ({ env }) => str(env.messages?.lastUserMessage) })
   MacroRegistry.registerMacro('//', {
     category: MacroCategory.UTILITY,
@@ -218,6 +223,7 @@ export function renderTavernMacros(text, context = {}) {
   const env = {
     content: source,
     names: { user: userName, char: charName },
+    avatars: { user: resolveUserAvatarUrl(context), char: resolveCharAvatarUrl(context) },
     messages: { lastUserMessage: str(context.lastUserMessage) },
     character: {},
     system: { model: '' },

@@ -108,6 +108,36 @@ function installStVirtualContext(options) {
 	// Expose helper so helper-macro-api / helper-compat-api can expand registered macros seamlessly.
 	win.__dshTavernExpandCustomMacros = expandRegisteredMacros;
 
+	const DEFAULT_AVATAR_URL = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2232%22%20fill%3D%22%23d8dee9%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2224%22%20r%3D%2211%22%20fill%3D%22%238896ab%22%2F%3E%3Cpath%20d%3D%22M14%2054c2-11%2010-16%2018-16s16%205%2018%2016%22%20fill%3D%22%238896ab%22%2F%3E%3C%2Fsvg%3E";
+	function validAvatarUrl(value) {
+		if (typeof value !== "string") return "";
+		const trimmed = value.trim();
+		if (!trimmed || trimmed.toLowerCase() === "none" || trimmed.includes("{{")) return "";
+		return /^(?:\/|https?:\/\/|data:|blob:)/i.test(trimmed) ? trimmed : "";
+	}
+	function resolveFallbackAvatar(kind) {
+		const state = typeof context === "function" ? (context() || {}) : {};
+		const candidates = kind === "user"
+			? [
+				state.userAvatarPath, state.userAvatar, state.user_avatar,
+				state.playerPersona && state.playerPersona.avatarUrl, state.playerPersona && state.playerPersona.avatar,
+				facade && facade.userAvatar, facade && facade.user_avatar,
+				powerUserSettings && powerUserSettings.persona_avatar,
+				win && win.user_avatar
+			]
+			: [
+				state.charAvatarPath, state.characterAvatar, state.charAvatar, state.char_avatar,
+				state.character && state.character.avatarUrl, state.character && state.character.imageUrl, state.character && state.character.avatar,
+				facade && facade.characterAvatar, facade && facade.charAvatar,
+				win && win.char_avatar
+			];
+		for (const candidate of candidates) {
+			const valid = validAvatarUrl(candidate);
+			if (valid) return valid;
+		}
+		return DEFAULT_AVATAR_URL;
+	}
+
 	function substituteParams(content, name1Override, name2Override, _original, _group, _replaceCard, additionalMacro) {
 		let text = String(content ?? "");
 		if (name1Override !== undefined && name1Override !== null) {
@@ -116,10 +146,19 @@ function installStVirtualContext(options) {
 		if (name2Override !== undefined && name2Override !== null) {
 			text = text.replace(/\{\{\s*char\s*\}\}|<char>/gi, String(name2Override));
 		}
+		if (additionalMacro && typeof additionalMacro === "object") {
+			text = expandRegisteredMacros(text, additionalMacro);
+		}
 		if (typeof win.substitudeMacros === "function") {
 			text = win.substitudeMacros(text);
 		}
 		text = expandRegisteredMacros(text, additionalMacro);
+		if (/\{\{\s*(?:userAvatarPath|charAvatarPath|user_avatar|char_avatar)\s*\}\}/i.test(text)) {
+			text = text.replace(/\{\{\s*(userAvatarPath|charAvatarPath|user_avatar|char_avatar)\s*\}\}/gi, function (_match, name) {
+				const lower = String(name || "").toLowerCase();
+				return resolveFallbackAvatar(lower === "useravatarpath" || lower === "user_avatar" ? "user" : "char");
+			});
+		}
 		return text;
 	}
 
