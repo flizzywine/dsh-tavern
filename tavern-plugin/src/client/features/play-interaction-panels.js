@@ -57,7 +57,9 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         if (panel.phase === "error") {
             return h("div", { className: "dsh-tavern-candidate-error-banner", role: "alert" },
                 h("span", null, (globalThis.__dshTavernT?.("playInteractionPanels.3e23ec4f") ?? "⚠ 这次没能生成选项，可以再点「生成候选项」")),
-                h("button", { type: "button", className: "dsh-tavern-candidate-error-close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { dismissCandidateError(panel); } }, "✕"));
+                h("button", { type: "button", className: "dsh-tavern-candidate-error-close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { dismissCandidateError(panel); } },
+                    h("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", "aria-hidden": "true" },
+                        h("path", { d: "M4 4l8 8M12 4l-8 8" }))));
         }
         const isScript = sessionMode === "script";
         const summary = panel.phase === "loading" ? (globalThis.__dshTavernT?.("common.9fea7c2d") ?? "正在生成候选项…") : (isScript ? (globalThis.__dshTavernT?.("playInteractionPanels.906790dc") ?? "跟随剧本") : "");
@@ -110,23 +112,28 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             const buttons = event.currentTarget.querySelectorAll("[role='tab']");
             if (buttons[nextIndex]) buttons[nextIndex].focus();
         }
-        return h("div", { className: "dsh-tavern-question dsh-tavern-candidate-question" + (expanded ? "" : " collapsed") },
+        const hasContent = tabs.hasTabs || visibleItems.length > 0;
+        return h("div", { className: "dsh-tavern-question dsh-tavern-candidate-question" + (expanded ? "" : " collapsed") + (hasContent ? "" : " is-empty") },
             h("div", { className: "dsh-tavern-question-head", role: "button", tabIndex: 0, "aria-expanded": expanded ? "true" : "false", onClick: function () { setExpanded(!expanded); }, onKeyDown: function (event) { if (event.target === event.currentTarget && !event.isComposing && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setExpanded(!expanded); } } },
                 h("span", null, (globalThis.__dshTavernT?.("playInteractionPanels.1476c61c") ?? "接下来的行动")),
                 summary ? h("span", { className: "dsh-tavern-question-sub" }, summary) : null,
-                h("button", { type: "button", className: "dsh-tavern-question-close", title: expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"), "aria-label": expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"), onClick: function (event) { event.stopPropagation(); setExpanded(!expanded); } }, expanded ? "⌃" : "⌄")),
-            expanded && tabs.hasTabs ? h("div", { className: "dsh-tavern-question-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), onKeyDown: onTabKeyDown }, tabs.tabs.map(function (tab) {
-                const isSelectedTab = tab.key === currentTab.key;
-                const hasPicked = (tab.kind !== "featured" || tab.custom) && tab.items.some(function (item) { return added.includes(item.index); });
-                return h("button", { key: tab.key, type: "button", role: "tab", "data-tab": tab.key, "data-kind": tab.kind, className: "dsh-tavern-question-tab" + (isSelectedTab ? " active" : "") + (hasPicked ? " has-picked" : ""), "aria-selected": isSelectedTab ? "true" : "false", tabIndex: isSelectedTab ? 0 : -1, onClick: function () { setActiveTab(tab.key); } },
-                    h("span", { className: "dsh-tavern-question-tab-label" }, tab.label),
-                    hasPicked ? h("span", { className: "dsh-tavern-question-tab-picked" }, "✓") : null);
-            })) : null,
-            expanded ? h("div", { className: "dsh-tavern-question-body" }, visibleItems.map(function (item, visibleIndex) {
+                h("button", { type: "button", className: "dsh-tavern-question-close", title: expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"), "aria-label": expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"), onClick: function (event) { event.stopPropagation(); setExpanded(!expanded); } },
+                    h("svg", { className: "dsh-tavern-question-chevron", width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+                        h("path", { d: "M4 10l4-4 4 4" })))),
+            hasContent ? h("div", { className: "dsh-tavern-question-collapse", "aria-hidden": expanded ? undefined : "true" },
+                h("div", { className: "dsh-tavern-question-collapse-inner" },
+                    tabs.hasTabs ? h("div", { className: "dsh-tavern-question-tabs", role: "tablist", "aria-label": (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), onKeyDown: onTabKeyDown }, tabs.tabs.map(function (tab) {
+                        const isSelectedTab = tab.key === currentTab.key;
+                        const hasPicked = (tab.kind !== "featured" || tab.custom) && tab.items.some(function (item) { return added.includes(item.index); });
+                        return h("button", { key: tab.key, type: "button", role: "tab", "data-tab": tab.key, "data-kind": tab.kind, className: "dsh-tavern-question-tab" + (isSelectedTab ? " active" : "") + (hasPicked ? " has-picked" : ""), "aria-selected": isSelectedTab ? "true" : "false", tabIndex: isSelectedTab ? 0 : -1, onClick: function () { setActiveTab(tab.key); } },
+                            h("span", { className: "dsh-tavern-question-tab-label" }, tab.label),
+                            hasPicked ? h("span", { className: "dsh-tavern-question-tab-picked" }, "✓") : null);
+                    })) : null,
+                    h("div", { className: "dsh-tavern-question-body" }, visibleItems.map(function (item, visibleIndex) {
                         const isAdded = added.includes(item.index);
                         const badges = candidateItemBadges(item, currentTab.kind);
                         const actorAttr = item.actor || (Array.isArray(item.actors) && item.actors.length > 0 ? item.actors.join(",") : undefined);
-                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, title: directMode ? (globalThis.__dshTavernT?.("playInteractionPanels.a9319c09") ?? "立即发送此行动") : (isAdded ? (globalThis.__dshTavernT?.("playInteractionPanels.7a8dbb79") ?? "从输入框移除") : (globalThis.__dshTavernT?.("playInteractionPanels.0751177a") ?? "追加到输入框")), onClick: function (event) { pick(item.index, event); } },
+                        return h("button", { key: item.index, className: "dsh-tavern-question-option" + (isAdded ? " selected" : ""), "data-type": item.type, "data-actor": actorAttr, "aria-pressed": isAdded, tabIndex: expanded ? undefined : -1, title: directMode ? (globalThis.__dshTavernT?.("playInteractionPanels.a9319c09") ?? "立即发送此行动") : (isAdded ? (globalThis.__dshTavernT?.("playInteractionPanels.7a8dbb79") ?? "从输入框移除") : (globalThis.__dshTavernT?.("playInteractionPanels.0751177a") ?? "追加到输入框")), onClick: function (event) { pick(item.index, event); } },
                             h("span", { className: "dsh-tavern-question-index", "aria-hidden": true }, isAdded ? "✓" : String(visibleIndex + 1)),
                             h("span", { className: "dsh-tavern-question-text" },
                                 badges.length > 0 ? h("span", { className: "dsh-tavern-question-tags" }, badges.map(function (badge, badgeIndex) {
@@ -135,7 +142,9 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
                                 h("span", null, item.text)
                             )
                         );
-            })) : null
+                    }))
+                )
+            ) : null
         );
     }
 
