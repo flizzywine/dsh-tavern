@@ -91,7 +91,7 @@ const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0
   PACK_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.4c588a4a") ?? "这张卡用到的一个素材包找不到了，请在 舞台设置 › 素材包 里移除或重新安装它"),
   AbortError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查"),TimeoutError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查")};
 // Names a player reads as words, not code: product names and short capitals (MP3、FLAC、CG、BGM — not HTTP or a CODE_NAME).
-const PLAYER_TERMS=/ffmpeg|Live2D|Spine|ComfyUI|Fish Audio|WebP|\b(?!HTTP\b)[A-Z][A-Z0-9]{1,4}\b(?!_)/g;
+const PLAYER_TERMS=/ffmpeg|Live2D|Spine|ComfyUI|Fish Audio|WebP|MiB|\b(?!HTTP\b)[A-Z][A-Z0-9]{1,4}\b(?!_)/g;
 const playerErrorSeen=new Set();
 function playerPlain(text){
   const t=String(text||'').replace(/（HTTP\s*\d+）[\s\S]*$/,'').replace(/[：:]\s*[A-Za-z][\s\S]*$/,'').trim();
@@ -1100,15 +1100,31 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // One figure picture (立绘 / 头像) into a pack through its serialized writer `enqueue(job(snapshot) → {snapshot})`: the pack
   // modal's uploads and every generation 采用 (useAssetGen), also the 新人物 page's (asset-pack-setup-ui.js).
   function figureImageImporter({binding,packId,enqueue}) {
-    return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId,replace}={})=>{
-      const image=await prepareImage(file,kind,false),media=await assetImagePublication.closure(image),svc=binding.service;
-      if(expectedRevision!==undefined&&image.hasAlpha===false)throw new Error((globalThis.__dshTavernT?.("assetPackUi.81f7d01a") ?? "这张图没有透明底，不能采用。请重画：这个模型以后会先画在纯色底上，再自动抠成透明"));
+    return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId,replace,avatarLimit=Infinity}={})=>{
+      let image;
+      try{
+        image=await prepareImage(file,kind,false,avatarLimit);
+        if(expectedRevision!==undefined&&image.hasAlpha===false)throw new Error((globalThis.__dshTavernT?.("assetPackUi.81f7d01a") ?? "这张图没有透明底，不能采用。请重画：这个模型以后会先画在纯色底上，再自动抠成透明"));
+      }catch(error){
+        if(file.size>avatarLimit){
+          const reason='原图 '+file.size+' 字节，头像上限 '+avatarLimit/1024**2+' MiB。'+errorText(error,'浏览器无法处理这张图片');
+          throw new Error(reason);
+        }
+        throw error;
+      }
+      const media=await assetImagePublication.closure(image),svc=binding.service;
       const committed=await enqueue(async c=>{
         if(expectedRevision!==undefined&&(expectedPackId!==packId||c.revision!==expectedRevision))throw Object.assign(new Error((globalThis.__dshTavernT?.("assetPackUi.66d3b3cf") ?? "原素材包或目标已变化，请刷新复核后再采用")),{code:'REVISION_CONFLICT'});
+        // A reopened sheet can have committed only some cells. Compare the actual publication, in its exact slot.
+        if(kind==='avatar'&&expectedRevision!==undefined){
+          const outfit=c.figures[figureId]?.outfits.find(o=>o.key===outfitKey);
+          if(imageId&&!outfit?.sprite?.imagePools?.[emotion]?.imageIds.includes(imageId))throw new Error('这张立绘已移除，请刷新后再采用');
+          if(outfit?.avatars?.[imageId||outfitImageId(outfit,emotion)]===media.hash)return {snapshot:c};
+        }
         return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,replace,
           auto:(...args)=>figureAutoPatch(binding,...args)}));
       });
-      await onImported?.({hash:media.hash,revision:committed.snapshot.revision});return image.warnings;
+      await onImported?.({hash:media.hash,revision:committed.snapshot.revision,fit:image.fit});return image.warnings;
     };
   }
   // initial: {kind?, figureId?, tab?: 'gen' | 'voice' (stage setup wizard: the figure opens on 生图 or its 声音 page)}. scope: the surface's usePackScope (its errors show in the foot; figure-editor r4:

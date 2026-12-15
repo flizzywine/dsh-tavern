@@ -11,7 +11,7 @@ import {validateUuid, validateHash, validateShortId, validateStateId} from '../.
 import {validateIdentitySettei} from '../../packages/dsh-asset-library/lib/asset-packs/identity-settei.js'
 import {validGenStyle} from '../../packages/dsh-asset-library/lib/asset-packs/manifest.js'
 import {createAssetGenStyle, genStyleUse, NO_STYLE, PACK_BACKGROUND_STYLE} from './asset-generation-style.js'
-import {imageKind, imageDimensions, pngSize} from '../../packages/dsh-asset-library/lib/pack-v2/media.js'
+import {imageKind, imageDimensions, pngSize, MEDIA_PURPOSE_LIMITS} from '../../packages/dsh-asset-library/lib/pack-v2/media.js'
 import {coverImageType, coverImageAsPng} from './card-cover-image.js'
 import {figureBaseSettei, figureDefaultOutfit} from './figure-sprite-reference.js'
 
@@ -25,7 +25,11 @@ const assert = (condition, code, message) => { if (!condition) fail(code, messag
 const path = id => ROOT + id + '.png'
 const referencePath = (id,index) => ROOT + id + '.ref-' + index
 const targetKey = target => JSON.stringify(target)
-const publicJob = job => clone(Object.fromEntries(Object.entries(job).filter(([key]) => !['slot','prompt','basePrompt','provider','output','anchor'].includes(key))))
+const publicJob = job => {
+  const view = clone(Object.fromEntries(Object.entries(job).filter(([key]) => !['slot','prompt','basePrompt','provider','output','anchor'].includes(key))))
+  if (view.candidate && ['avatar','avatar-sheet'].includes(job.target.kind)) view.candidate.avatarByteLimit = MEDIA_PURPOSE_LIMITS.avatar
+  return view
+}
 // A failed request in plain words: why, and what to change. The channel's own text goes along as `detail` (the tile's
 // tooltip), because it is often the only clue to what this channel refuses (a size, a reference picture, the balance).
 export function generationFailure(error, {size, references = 0} = {}) {
@@ -597,7 +601,7 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
         }
         bytes = alignAssetSprite(bytes,anchor)
       }
-      return {base64:bytes.toString('base64'),mediaType:job.candidate.mediaType,target:clone(job.target)}
+      return {base64:bytes.toString('base64'),mediaType:job.candidate.mediaType,target:clone(job.target),...(emotionId?{size:bytes.length}:{})}
     }),
     cancel: ({jobId}) => serial(async () => {
       const job = find(jobId)
@@ -635,7 +639,12 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
           if(pool){
             const manifest=pack.sprites[ctx.outfit.sprite.manifestKey]
             const source=id=>{const state=spriteEmotions.spriteEmotionState(manifest,id);return ctx.outfit.sprite.assets[state?.stage?.src || state?.src]}
-            const imported=[...pool.imageIds].reverse().find(id=>(job.target.kind==='avatar'?ctx.outfit.avatars?.[id]:source(id))===input.importedHash && (!job.target.imageId || source(id)===source(job.target.imageId)))
+            // Prefer the exact avatar slot. Paired imports may also name a copy of the selected sprite.
+            const selected=job.target.imageId || pool.defaultImageId
+            const sameSource=id=>!job.target.imageId || source(id)===source(job.target.imageId)
+            const imported=job.target.kind==='sprite' ? [...pool.imageIds].reverse().find(id=>source(id)===input.importedHash && sameSource(id)) :
+              pool.imageIds.includes(selected) && (ctx.slot===input.importedHash ? selected : job.target.imageId &&
+                [...pool.imageIds].reverse().find(id=>ctx.outfit.avatars?.[id]===input.importedHash && sameSource(id)))
             assert(imported,'IMPORT_REQUIRED','Import this candidate into its exact image pool first')
             job.acceptedImageId=imported
           }else assert(ctx.slot === input.importedHash, 'IMPORT_REQUIRED', '请先通过原槽位图片导入完成裁切、对齐和写入')

@@ -27,6 +27,7 @@
   const genError=e=>e?.code==='BILLING_CONFIRMATION_REQUIRED'?(globalThis.__dshTavernT?.("stageAssetPackGenUi.3728663d") ?? "上一次请求没有返回结果，请确认后再生成"):errorText(e);
   const genKey=t=>t.kind==='background'?'background/'+(t.assetId||''):[t.kind,t.figureId,t.outfitKey,t.emotionId||''].join('/');
   const genShown=job=>['running','candidate','save_failed','failed'].includes(job?.status);
+  const avatarDeadline='采用后请在关闭本窗口前下载原图';
   const genSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   function genBytes(base64){const s=atob(base64),out=new Uint8Array(s.length);for(let i=0;i<s.length;i++)out[i]=s.charCodeAt(i);return out;}
   function genBase64(bytes){let s='';for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(s);}
@@ -59,6 +60,7 @@
     const [sheet,setSheet]=React.useState(null),[dialog,setDialog]=React.useState(null),[gate,setGate]=React.useState(null),[models,setModels]=React.useState({}),[run,setRun]=React.useState(null);
     const alive=React.useRef(true),active=React.useRef(false),known=React.useRef(null),queue=React.useRef([]),pumping=React.useRef(false),receipts=React.useRef(new Map()),urls=React.useRef(new Map()),sheets=React.useRef(0),epoch=React.useRef(0);
     const dropping=React.useRef(new Set()),progressRef=React.useRef(null);
+    const [originals,setOriginals]=React.useState({}),[adopting,setAdopting]=React.useState({}),[sliceSizes,setSliceSizes]=React.useState({});
     React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;queue.current=[];};},[]);
     const call=async(method,args)=>(await binding.rpc(method,args))?.data;
     const settle=()=>enqueue(async c=>({value:c})).then(r=>r.value);
@@ -171,39 +173,82 @@
     // Candidate pixels for previews: one read per job / slice, kept as a data URL while the modal is open.
     function candidateUrl(jobId,emotionId){
       const key=jobId+'|'+(emotionId||'');let entry=urls.current.get(key);
-      if(!entry){entry=call('readAssetCandidate',{jobId,...(emotionId?{emotionId}:{})}).then(d=>'data:'+d.mediaType+';base64,'+d.base64);urls.current.set(key,entry);entry.catch(()=>urls.current.delete(key));}
+      if(!entry){
+        entry=call('readAssetCandidate',{jobId,...(emotionId?{emotionId}:{})}).then(d=>{
+          // Measure the previewed slice, including sheets saved before avatar fitting existed.
+          if(emotionId)setSliceSizes(s=>({...s,[key]:d.size}));
+          return 'data:'+d.mediaType+';base64,'+d.base64;
+        });
+        urls.current.set(key,entry);entry.catch(()=>urls.current.delete(key));
+      }
       return entry;
     }
     const candidateData=(job,emotionId)=>call('readAssetCandidate',{jobId:job.jobId,...(emotionId?{emotionId}:{})});
     // 下载: a waiting picture as it arrived, whether or not it can be adopted.
-    async function download(job,name){const d=await candidateData(job);savePictureFile(new Blob([genBytes(d.base64)],{type:d.mediaType}),name+'.png');}
+    async function download(job,name,emotionId){savePictureFile(await candidateFile(job,emotionId),name+'.png');}
+    // Only the current window holds the original File after finalize removes the candidate on disk.
+    function avatarNotices(figure,outfit){
+      if(!outfit)return null;
+      const rows=[],size=n=>(n/1024**2).toFixed(2)+' MiB';
+      for(const {id,label} of figure.emotions||[]){
+        const target={packId,figureId:figure.id,outfitKey:outfit.key,emotionId:id,kind:'avatar'},key=genKey(target);
+        const cell=genCell({jobFor,pending,errors,adoptErrors},target),job=cell.job;
+        const bytes=cell.sheet?sliceSizes[job?.jobId+'|'+id]:job?.candidate?.size,limit=job?.candidate?.avatarByteLimit;
+        const waiting=cell.state==='candidate'&&bytes>limit,done=originals[key];
+        if(!waiting&&(!done||outfit.avatars?.[done.imageId||outfitImageId(outfit,id)]!==done.hash))continue;
+        const name=(label||'')+'头像',fileName=figure.name+'-'+outfit.label+'-'+name,busy=adopting[job?.jobId];
+        let text;
+        if(waiting){
+          const before=size(bytes)===size(limit)?bytes+' 字节':size(bytes);
+          text=before+'，将尝试优化至 '+limit/1024**2+' MiB 以内。'+avatarDeadline;
+        }else{
+          const {originalWidth,originalHeight,width,height}=done.fit;
+          const dimensions=(originalWidth===width&&originalHeight===height?'':originalWidth+'×'+originalHeight+' → ')+width+'×'+height;
+          text=size(done.file.size)+' → '+size(done.fit.size)+' · '+dimensions+' WebP（仅本窗口可取原图）';
+        }
+        const save=()=>waiting?download(job,fileName,cell.sheet?id:null).catch(e=>adoptFail(key,errorText(e))):savePictureFile(done.file,fileName+'.png');
+        const error=waiting&&!busy&&cell.error;
+        rows.push(h('div',{key,className:'ap-notice',role:error?'alert':'status'},
+          h('span',{className:error?'ap-gen-warn-ink':undefined},error&&h(Glyph,{name:'warning'}),name+' · '+(error||text)),
+          h(Button,{disabled:!!busy,onClick:save},'下载原图'),busy&&h(Spinner)));
+      }
+      return rows.length?h('div',{className:'ap-gen-notices'},rows):null;
+    }
     // The 画风 menu of this pack (asset-pack-style-ui.js) and, for an asset kind, the style it paints in now and from where.
     const listStyles=kind=>call('listAssetGenStyles',{packId,kind});
     async function candidateFile(job,emotionId,forImport=false){
       const d=await call('readAssetCandidate',{jobId:job.jobId,...(emotionId?{emotionId}:{}),...(forImport?{forImport:true}:{})});
       return new File([genBytes(d.base64)],(emotionId||job.target.kind)+'.png',{type:d.mediaType});
     }
-    const finalize=(job,extra)=>enqueue(async c=>{merge([await call('acceptAssetCandidate',{jobId:job.jobId,expectedRevision:c.revision,...extra})]);return {snapshot:await binding.service.getPackSnapshot({packId})};});
+    const finalize=(job,extra,revision)=>enqueue(async c=>{merge([await call('acceptAssetCandidate',{jobId:job.jobId,expectedRevision:revision??c.revision,...extra})]);return {snapshot:await binding.service.getPackSnapshot({packId})};});
     // 采用. settei / background: the backend writes the original pack (CAS on its slot). sprite / avatar: the candidate goes
     // through importFigureImage (aligned sprite read), then accept with the receipt. A sheet imports slot by slot and
     // resumes after a failure from the first slot without a receipt. Older candidates of the same slot are dropped.
-    async function accept(job,{replace=false,keywords}={}){
+    async function accept(job,options){
+      if(!job.candidate?.avatarByteLimit)return adopt(job,options);
+      setAdopting(a=>({...a,[job.jobId]:true}));
+      try{return await adopt(job,options);}
+      finally{setAdopting(a=>{const next={...a};delete next[job.jobId];return next;});}
+    }
+    async function adopt(job,{replace=false,keywords}={}){
       const t=job.target;
       if(['settei','identity-settei','background'].includes(t.kind)){
         await enqueue(async c=>{merge([await call('acceptAssetCandidate',{jobId:job.jobId,expectedRevision:c.revision,keywords,...(replace?{replace:true}:{})})]);return {snapshot:await binding.service.getPackSnapshot({packId})};});
       } else {
-        const receipt=receipts.current.get(job.jobId)||{hashes:{}};receipts.current.set(job.jobId,receipt);
-        const slots=t.kind==='avatar-sheet'?t.emotionIds.filter(Boolean):[t.emotionId];
-        // An avatar is imported byte for byte, so a slot that already holds this candidate (an earlier attempt, maybe
-        // before the modal was reopened) counts as imported. Sprites are aligned on import; their receipt is the session's.
-        const now=(await settle()).figures?.[t.figureId]?.outfits.find(o=>o.key===t.outfitKey);
-        for(const id of slots){const want=t.kind==='avatar-sheet'?job.candidate?.slices?.[id]?.hash:t.kind==='avatar'?job.candidate?.hash:null;if(!receipt.hashes[id]&&want&&(now?.sprite?.imagePools?.[id]?.imageIds.some(imageId=>now.avatars?.[imageId]===want)||now?.avatars?.[id]===want))receipt.hashes[id]=want;}
+        const receipt=receipts.current.get(job.jobId)||{hashes:{},originals:{}};receipts.current.set(job.jobId,receipt);
+        const sheet=t.kind==='avatar-sheet',slots=sheet?t.emotionIds.filter(Boolean):[t.emotionId],avatarLimit=job.candidate?.avatarByteLimit;
+        // Chain the avatar writes to the snapshot the user accepted, including the final receipt.
+        let revision=avatarLimit?(await settle()).revision:undefined;
         for(const id of slots){
           if(receipt.hashes[id])continue;
-          const image=await candidateFile(job,t.kind==='avatar-sheet'?id:null,t.kind==='sprite');
-          await importFigureImage(t.figureId,t.outfitKey,id,image,t.kind==='sprite'?'sprite':'avatar',{expectedPackId:packId,expectedRevision:(await settle()).revision,imageId:t.imageId,onImported:r=>{receipt.hashes[id]=r.hash;}});
+          const image=await candidateFile(job,sheet?id:null,t.kind==='sprite');
+          await importFigureImage(t.figureId,t.outfitKey,id,image,t.kind==='sprite'?'sprite':'avatar',{expectedPackId:packId,expectedRevision:revision??(await settle()).revision,imageId:t.imageId,avatarLimit,onImported:r=>{
+            receipt.hashes[id]=r.hash;if(avatarLimit)revision=r.revision;
+            if(r.fit)receipt.originals[genKey({...t,kind:'avatar',emotionId:id})]={...r,file:image,imageId:t.imageId};
+          }});
         }
-        await finalize(job,t.kind==='avatar-sheet'?{importedHashes:receipt.hashes}:{importedHash:receipt.hashes[t.emotionId]});
+        await finalize(job,sheet?{importedHashes:receipt.hashes}:{importedHash:receipt.hashes[t.emotionId]},revision);
+        if(Object.keys(receipt.originals).length)setOriginals(all=>({...all,...receipt.originals}));
       }
       // Adopting settles the slot: other candidates of it are dropped, and a failed request's ⚠ (a redraw that brought
       // nothing) is cleared with it.
@@ -239,7 +284,7 @@
       return left?{total:run.keys.length,done:run.keys.length-left,keys:run.keys}:null;})():null;
     progressRef.current=progress;
     return {jobs,pending,errors,adoptErrors,problem,models,sheet,dialog,progress,after,open,refresh,jobFor,start,startSlot,previewPrompt,batch,stop,dequeue,cancel,reject,retrySave,redraw,accept,acceptAll,
-      candidateUrl,candidateData,listStyles,candidateFile,download,dialogs,openSheet,clearError:key=>{fail(key,'');adoptFail(key,'');},
+      candidateUrl,candidateData,listStyles,candidateFile,download,avatarNotices,adopting,dialogs,openSheet,clearError:key=>{fail(key,'');adoptFail(key,'');},
       openDialog:(target,extra={})=>{open();setDialog({id:++sheets.current,target,mode:'gen',...extra});},closeDialog:()=>setDialog(null),
       retarget:(target,extra)=>setSheet(s=>s&&{...s,...extra,target}),closeSheet:()=>setSheet(null),
       waiting:(figureId,kinds)=>(jobs||[]).some(j=>j.target.figureId===figureId&&(!kinds||kinds.includes(j.target.kind))&&['candidate','save_failed'].includes(j.status))};
@@ -640,6 +685,8 @@
     const side=[
       gen.problem&&h('p',{className:'ap-gen-problem',role:'alert'},h(Glyph,{name:'warning'}),h('span',null,gen.problem)),
       state==='candidate'&&h(GenWarnings,{warnings:sideWarnings}),
+      state==='candidate'&&sheetSlices&&candidate.avatarByteLimit&&h('p',{className:'ap-gen-reason'},'请在采用前下载整张原图。超过 '+candidate.avatarByteLimit/1024**2+' MiB 的切片将尝试优化，原切片可在关闭本窗口前下载。'),
+      state==='candidate'&&kind==='avatar'&&candidate?.size>candidate?.avatarByteLimit&&h('p',{className:'ap-gen-reason'},avatarDeadline),
       state==='candidate'&&kind==='background'&&!target.assetId&&h(InlineField,{kind:'chips',label:(globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"),controlLabel:(globalThis.__dshTavernT?.("stageAssetPackGenUi.b73b68b6") ?? "背景触发词"),className:'ap-gen-row is-words',value:words,split:splitKeywords,validate:keywordProblem,onCommit:setWords,help:h(Help,{text:(globalThis.__dshTavernT?.("stageAssetPackGenUi.d970ecd7") ?? "填写 3–6 个正文里会出现的短词，如：教室、黄昏、樱花。"),label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.20d7e8e1") ?? "触发词说明")})}),
       state==='candidate'&&['sprite','avatar'].includes(kind)&&h('div',{className:'ap-gen-tones','data-shape':kind},['light','dark'].map(tone=>h('span',{key:tone,className:'ap-gen-tone','data-tone':tone,title:tone==='light'?(globalThis.__dshTavernT?.("stageAssetPackGenUi.18080c70") ?? "浅色底"):(globalThis.__dshTavernT?.("stageAssetPackGenUi.952e1980") ?? "深色底")},h(CandidateArt,{gen,jobId:job.jobId})))),
       state==='candidate'&&kind==='avatar-sheet'&&sheetSlices&&h(Segmented,{className:'ap-gen-view',label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.71b6771b") ?? "显示"),value:view,onChange:setView,options:[['slices',(globalThis.__dshTavernT?.("stageAssetPackGenUi.1ab4d03c") ?? "切开")],['whole',(globalThis.__dshTavernT?.("assetPackEntryUi.cd0f3ad8") ?? "原图")]]}),
@@ -659,7 +706,7 @@
     const actions=state==='running'?[h(Button,{key:'cancel',disabled:busy||pend==='starting',onClick:()=>run(()=>pend==='queued'?gen.dequeue(target):gen.cancel(job))},pend==='queued'?(globalThis.__dshTavernT?.("assetPackFigureUi.e905f50a") ?? "取消排队"):(globalThis.__dshTavernT?.("stageAssetPackGenUi.4268b9f8") ?? "取消生成"))]:
       state==='candidate'&&redrawing?[h(Button,{key:'back',disabled:busy,onClick:()=>{setRedrawing(false);setNote('');}},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{key:'go',primary:true,disabled:busy||!note.trim(),onClick:()=>run(async()=>{await gen.redraw(job,note.trim());setRedrawing(false);setNote('');})},(globalThis.__dshTavernT?.("common.628ea455") ?? "重画"))]:
       state==='candidate'?[h(Button,{key:'no',className:'ap-gen-no',disabled:busy,onClick:drop},(globalThis.__dshTavernT?.("assetPackFigureUi.adbe2468") ?? "不要")),
-        kind!=='avatar-sheet'&&h(Button,{key:'down',disabled:busy,onClick:()=>run(()=>gen.download(job,(figure?figure.name+'-'+meta+'-':'')+title))},(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载")),
+        h(Button,{key:'down',disabled:busy,onClick:()=>run(()=>gen.download(job,(figure?figure.name+'-'+meta+'-':'')+title))},(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载")),
         figureKind?h(Button,{key:'redraw',disabled:busy,onClick:()=>dialog('redraw')},(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…")):h(Button,{key:'redraw',disabled:busy,onClick:()=>setRedrawing(true)},(globalThis.__dshTavernT?.("pluginExtensions.357d6043") ?? "按意见重画")),
         changed?h(Button,{key:'replace',primary:true,disabled:busy,onClick:()=>accept({replace:true})},(globalThis.__dshTavernT?.("stageAssetPackGenUi.2196f713") ?? "仍用这张替换")):h(Button,{key:'yes',primary:true,disabled:busy||!sliced,title:sliced?undefined:(globalThis.__dshTavernT?.("stageAssetPackGenUi.577fc698") ?? "这张图不能自动切开"),onClick:()=>accept()},kind==='avatar-sheet'?(globalThis.__dshTavernT?.("stageAssetPackGenUi.53a5f775") ?? "采用全部"):(globalThis.__dshTavernT?.("assetPackFigureUi.36545691") ?? "采用"))]:
       state==='save_failed'?[h(Button,{key:'no',className:'ap-gen-no',disabled:busy,onClick:drop},(globalThis.__dshTavernT?.("assetPackFigureUi.adbe2468") ?? "不要")),h(Button,{key:'save',primary:true,disabled:busy,onClick:()=>run(()=>gen.retrySave(job))},(globalThis.__dshTavernT?.("stageAssetPackGenUi.c47e2636") ?? "重试保存"))]:
@@ -695,9 +742,9 @@
   const genCoachSeen=()=>{try{return typeof localStorage!=='undefined'&&localStorage.getItem(GEN_COACH)==='1';}catch(_){return false;}};
   const genCoachDone=()=>{try{localStorage.setItem(GEN_COACH,'1');}catch(_){}};
   // A new picture's decision: one pill — ✕ quiet, ✓ filled — at the foot of its tile (or beside its 设定图 slot).
-  const GenDecide=({label,onNo,onYes,id})=>h('span',{className:'ap-gw-decide',role:'group','aria-label':label},
-    h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("assetPackFigureUi.adbe2468") ?? "不要"),className:'ap-icon-button ap-gw-no','data-gen-decide':'no-'+id,onClick:onNo}),
-    h(IconButton,{icon:'check',label:(globalThis.__dshTavernT?.("assetPackFigureUi.36545691") ?? "采用"),className:'ap-icon-button ap-gw-yes','data-gen-decide':'yes-'+id,onClick:onYes}));
+  const GenDecide=({label,onNo,onYes,id,busy})=>h('span',{className:'ap-gw-decide',role:'group','aria-label':label},
+    h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("assetPackFigureUi.adbe2468") ?? "不要"),className:'ap-icon-button ap-gw-no','data-gen-decide':'no-'+id,disabled:busy,onClick:onNo}),
+    h(IconButton,{icon:'check',label:(globalThis.__dshTavernT?.("assetPackFigureUi.36545691") ?? "采用"),className:'ap-icon-button ap-gw-yes','data-gen-decide':'yes-'+id,disabled:busy,onClick:onYes}));
   const genFlagText=cell=>cell.state==='failed'?genFailTitle(cell):[cell.error&&(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.8cc3a46c", { p0: cell.error }) : ('采用失败：'+cell.error)),...(cell.warnings||[]).map(w=>w.message)].filter(Boolean).join('\n');
   const genFlag=cell=>(cell.state==='failed'||cell.error||cell.warnings?.length>0)&&h('span',{className:'ap-gen-flag',title:genFlagText(cell)},h(Glyph,{name:'warning'}));
   // A waiting picture's ⚠ sits beside it, not on it: hovering or tapping it says what the check found (or why 采用 failed).
@@ -708,7 +755,7 @@
   // sheet waiting for this 差分 opens its large view instead.
   function GenTileDecide({gen,cells,label,id,run,acceptAll}) {
     const waiting=cells.filter(x=>x.state==='candidate'),jobs=waiting.filter(x=>!x.sheet&&x.job).map(x=>x.job),sheet=waiting.find(x=>x.sheet);
-    if(jobs.length)return h(GenDecide,{label,id,onNo:()=>run(()=>Promise.all(jobs.map(j=>gen.reject(j)))),onYes:()=>acceptAll(jobs)});
+    if(jobs.length)return h(GenDecide,{label,id,busy:jobs.some(j=>gen.adopting[j.jobId]),onNo:()=>run(()=>Promise.all(jobs.map(j=>gen.reject(j)))),onYes:()=>acceptAll(jobs)});
     return sheet?h(IconButton,{icon:'eye',label:(globalThis.__dshTavernT?.("assetPackFigureUi.ebd6c6e2") ?? "查看八个头像"),className:'ap-icon-button ap-gw-round ap-gw-sheet',onClick:()=>gen.openSheet(sheet.sheet)}):null;
   }
   // 「生成缺少的差分」 of one outfit: per 差分 with nothing in flight or waiting, a missing still 立绘 (no 回退) with its 头像 as
@@ -1003,6 +1050,7 @@
       head('「'+outfit.label+'」',undefined,tool,'is-outfit'),note&&h(GenGateNote,{text:note}),
       h(GenSettei,{c}),
       head((globalThis.__dshTavernT?.("common.f611e26f") ?? "差分"),rows.length),
+      gen.avatarNotices(figure,outfit),
       h('div',{className:'ap-gw-wall',role:'list','aria-label':(globalThis.__dshTavernT?.("common.f611e26f") ?? "差分"),onClickCapture:endCoach},rows.map(r=>h(GenWallCard,{key:r.id,c,row:r,
         coach:r.id===start?h(GenCoach,{text:c.blank?(globalThis.__dshTavernT?.("stageAssetPackGenUi.66ef7f6f") ?? "从这一格开始"):(globalThis.__dshTavernT?.("stageAssetPackGenUi.0fba6a6e") ?? "虚线格 = 缺图，点击生成"),onClose:endCoach}):null}))));
     // 画风 above 服装: what this figure's pictures paint in, from where (the pack window's menu; asset-pack-style-ui.js).

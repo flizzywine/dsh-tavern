@@ -631,6 +631,7 @@ function NewFigureStudio({ctx,draft,pack,figure,sprite,avatar,request,notes,inpu
         h('span',{className:'ap-nf-wait'},running&&sprite?h(Spinner,{delay:0}):null)),
       word&&h('p',{className:'ap-nf-status',role:'status'},h('span',null,word),running?.since&&h('span',{className:'ap-gen-time'},elapsed)),
       gen.problem&&h(HintLine,{text:gen.problem}),
+      gen.avatarNotices?.(figure,figure?.outfits.find(o=>o.key===NEW_FIGURE_OUTFIT)),
       notes.map(text=>h(HintLine,{key:text,text})),
       error&&!gen.problem&&!running&&h('p',{className:'ap-nf-problem',role:'alert'},h(Glyph,{name:'warning'}),h('span',null,error)),
       error&&!running&&h(Button,{className:'ap-manage',onClick:onRetry},h(Glyph,{name:'reset'}),(globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"))),
