@@ -357,15 +357,35 @@ function installStVirtualContext(options) {
 		return await stGenerateRaw(String(optionsOrPrompt ?? ""));
 	}
 
+	let stoppingGeneration = false;
 	async function stStopGeneration() {
+		if (stoppingGeneration) return false;
+		stoppingGeneration = true;
 		let stopped = false;
-		if (typeof win.stopAllGeneration === "function") {
-			try { stopped = Boolean(await win.stopAllGeneration()); } catch (_) {}
-		} else if (typeof request === "function") {
+		try {
+			if (typeof win.stopAllGeneration === "function") {
+				try { stopped = Boolean(await win.stopAllGeneration()) || stopped; } catch (_) {}
+			} else if (typeof request === "function") {
+				try {
+					const res = await request("stopAllTavernHelperGeneration", {});
+					stopped = Boolean(res && res.stopped) || stopped;
+				} catch (_) {}
+			}
 			try {
-				const res = await request("stopAllTavernHelperGeneration", {});
-				stopped = Boolean(res && res.stopped);
+				const hostWin = (win.parent && win.parent !== win) ? win.parent : win;
+				const stopBtn = hostWin && hostWin.document && typeof hostWin.document.getElementById === "function"
+					? hostWin.document.getElementById("mes_stop")
+					: null;
+				const stopBtnVisible = Boolean(
+					stopBtn && (stopBtn.__dshStProxyVisible === true || (!stopBtn.hidden && (!stopBtn.style || stopBtn.style.display !== "none")))
+				);
+				if (stopBtnVisible && typeof stopBtn.click === "function") {
+					stopBtn.click();
+					stopped = true;
+				}
 			} catch (_) {}
+		} finally {
+			stoppingGeneration = false;
 		}
 		return stopped;
 	}
@@ -466,7 +486,21 @@ function installStVirtualContext(options) {
 				body: JSON.stringify(payload)
 			});
 			if (response && response.ok) {
-				cachedCharSource = null;
+				try {
+					const hostWin = (win.parent && win.parent !== win) ? win.parent : win;
+					const bridge = hostWin && hostWin.__dshStVirtualDomBridge;
+					if (bridge && typeof bridge.sync === "function") {
+						let updatedCard = payload;
+						if (typeof response.clone === "function") {
+							const body = await response.clone().json().catch(function () { return null; });
+							if (body && body.card && typeof body.card === "object") updatedCard = body.card;
+						} else if (typeof response.json === "function") {
+							const body = await response.json().catch(function () { return null; });
+							if (body && body.card && typeof body.card === "object") updatedCard = body.card;
+						}
+						bridge.sync({ character: updatedCard }, { window: hostWin, document: hostWin.document });
+					}
+				} catch (_) {}
 				return true;
 			}
 			if (response && response.status === 404) {
@@ -476,7 +510,6 @@ function installStVirtualContext(options) {
 					body: JSON.stringify(payload)
 				});
 				if (fallback && fallback.ok) {
-					cachedCharSource = null;
 					return true;
 				}
 			}

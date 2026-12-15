@@ -427,7 +427,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     }
 
     // @include st-compat/slash-commands.js
-    installStSlashCommands({ window: w, fallbackTriggerSlash: w.triggerSlash, request });
+    if (typeof installStSlashCommands === "function") installStSlashCommands({ window: w, fallbackTriggerSlash: w.triggerSlash, request });
 
     expose('getProxyPresetNames', () => []);
     expose('getModelList', async config => {

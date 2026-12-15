@@ -1,0 +1,500 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { Readable, Writable } from 'node:stream'
+import test from 'node:test'
+import vm from 'node:vm'
+import { JSDOM } from 'jsdom'
+
+import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
+import { createStCompatGateway } from '../tavern-plugin/lib/st-compat/http-gateway.js'
+import { cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
+import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import { createTemplateHandlers } from '../tavern-plugin/lib/rpc/template.js'
+import {
+  installStVirtualDomHost,
+  syncStVirtualDomState,
+  uninstallStVirtualDomHost,
+} from '../tavern-plugin/src/client/st-compat/virtual-dom-host.js'
+
+const plain = value => JSON.parse(JSON.stringify(value))
+
+function createMockResponse() {
+  const chunks = []
+  const res = new Writable({
+    write(chunk, _enc, cb) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+      cb()
+    },
+  })
+  res.statusCode = 0
+  res.headers = {}
+  res.writeHead = (status, headers = {}) => {
+    res.statusCode = status
+    for (const [k, v] of Object.entries(headers)) {
+      res.headers[k.toLowerCase()] = v
+    }
+  }
+  res.getText = () => Buffer.concat(chunks).toString('utf8')
+  res.getJson = () => JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  return res
+}
+
+function createGatewayFetch(gateway, defaultHeaders = {}) {
+  return async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : (input?.url || String(input))
+    const method = (init.method || 'GET').toUpperCase()
+    const headers = { ...defaultHeaders }
+    const rawHeaders = init.headers || {}
+    if (typeof rawHeaders.forEach === 'function') {
+      rawHeaders.forEach((v, k) => { headers[k.toLowerCase()] = v })
+    } else {
+      for (const [k, v] of Object.entries(rawHeaders)) {
+        headers[k.toLowerCase()] = v
+      }
+    }
+    let bodyBuf = Buffer.alloc(0)
+    if (init.body !== undefined && init.body !== null) {
+      bodyBuf = Buffer.isBuffer(init.body) ? init.body : Buffer.from(String(init.body), 'utf8')
+    }
+    const req = Readable.from(bodyBuf.length ? [bodyBuf] : [])
+    req.method = method
+    req.url = url.startsWith('http') ? new URL(url).pathname + new URL(url).search : url
+    req.headers = headers
+    const res = createMockResponse()
+    const handled = await gateway.handleRequest(req, res)
+    if (!handled) {
+      return {
+        ok: false,
+        status: 404,
+        text: async () => 'Not Found',
+        json: async () => ({ error: 'Not Found' }),
+        clone() { return this },
+      }
+    }
+    const text = res.getText()
+    const makeResp = () => ({
+      ok: res.statusCode >= 200 && res.statusCode < 300,
+      status: res.statusCode,
+      headers: res.headers,
+      text: async () => text,
+      json: async () => JSON.parse(text),
+      clone: () => makeResp(),
+    })
+    return makeResp()
+  }
+}
+
+function createIntegratedBackendFixture(dataRoot) {
+  const initialCard = {
+    spec: 'chara_card_v3',
+    spec_version: '3.0',
+    data: {
+      name: '顾绒绒',
+      description: '初始描述',
+      personality: '温柔',
+      scenario: '旧书店',
+      first_mes: '欢迎光临。',
+      alternate_greetings: ['开场A'],
+      tags: ['治愈'],
+      extensions: {
+        world: 'BookstoreLore',
+        dsh_tavern: { assetBindings: { boundPackIds: ['pack-keep'] }, customFlag: true },
+        regex_scripts: [{ id: 'rx-1', scriptName: 'InitialRegex', findRegex: 'foo', replaceString: 'bar' }],
+      },
+      character_book: {
+        name: 'BookstoreLore',
+        entries: [{ id: 0, keys: ['书店'], content: '初始设定', enabled: true, insertion_order: 100 }],
+      },
+    },
+  }
+
+  const initialSnap = structuredClone(initialCard.data)
+  const cards = new Map([
+    ['cards/gu-rongrong.json', { meta: { id: 'card-gu' }, raw: structuredClone(initialCard) }],
+  ])
+  const chats = new Map([
+    ['session-int-1', {
+      id: 'chat-int-1',
+      sessionId: 'session-int-1',
+      title: '书店日常',
+      cardPath: 'cards/gu-rongrong.json',
+      cardName: '顾绒绒',
+      playerName: '旅人',
+      _storageRevision: 1,
+      cardDefinitionSnapshot: initialSnap,
+      cardContentDigest: cardContentDigest(initialSnap),
+      messages: [
+        { message_id: 0, role: 'assistant', name: '顾绒绒', message: '欢迎光临。' },
+      ],
+    }],
+  ])
+
+  const updateCard = async (cardPath, patch, _rev, rawOperations) => {
+    const entry = cards.get(cardPath)
+    if (!entry) throw new Error('Card not found')
+    const raw = structuredClone(entry.raw)
+    if (!raw.data) raw.data = {}
+    if (patch && typeof patch === 'object') {
+      Object.assign(raw.data, structuredClone(patch))
+    }
+    if (Array.isArray(rawOperations)) {
+      for (const op of rawOperations) {
+        if (op.path.startsWith('/data/')) {
+          const key = op.path.slice('/data/'.length)
+          if (op.op === 'remove') delete raw.data[key]
+          else raw.data[key] = structuredClone(op.value)
+        }
+      }
+    }
+    entry.raw = raw
+    return { changed: true, card: { path: cardPath, name: raw.data.name } }
+  }
+
+  const patchChat = async (chatId, expectedRev, changes) => {
+    for (const chat of chats.values()) {
+      if (chat.id !== chatId) continue
+      assert.equal(chat._storageRevision, expectedRev, 'expected revision match')
+      for (const c of changes) {
+        if (c.op === 'set' && c.path.length === 1) {
+          chat[c.path[0]] = structuredClone(c.value)
+        }
+      }
+      chat._storageRevision += 1
+      return { id: chat.id, _storageRevision: chat._storageRevision }
+    }
+    return null
+  }
+
+  const gateway = createStCompatGateway({
+    dataRoot,
+    listCards: async () => Array.from(cards.entries()).map(([p, item]) => ({
+      path: p,
+      name: item.raw.data.name,
+      createdAt: 1000,
+      updatedAt: 2000,
+    })),
+    readCardWorkspace: async cardPath => cards.get(cardPath) || null,
+    presentCardText: async cardPath => (cards.has(cardPath) ? { document: structuredClone(cards.get(cardPath).raw) } : null),
+    updateCard,
+    chatForSession: async sid => chats.get(sid) || null,
+    patchChat,
+    listSessions: async () => Array.from(chats.values()).map(c => ({
+      id: c.id,
+      sessionId: c.sessionId,
+      cardPath: c.cardPath,
+    })),
+    withCardLock: async (_cardPath, fn) => await fn(),
+  })
+
+  return { gateway, cards, chats }
+}
+
+test('闭环 1 & 2：saveCharacter / saveCharacterDebounced -> /api/characters/merge-attributes 写盘同步快照 -> getTavernHelperContext/getOneCharacter 回读 -> Virtual DOM 镜像同步', async () => {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-int-1-'))
+  try {
+    const { gateway, cards, chats } = createIntegratedBackendFixture(dataRoot)
+    const dom = new JSDOM('<!doctype html><html><head></head><body><div data-conversation-scroll></div></body></html>', {
+      url: 'http://localhost/',
+    })
+    const hostWin = dom.window
+    const hostDoc = dom.window.document
+
+    const vdomHandle = installStVirtualDomHost({ window: hostWin, document: hostDoc, ownerId: 'int-test' })
+    const vdomBridge = Object.freeze({
+      install: installStVirtualDomHost,
+      sync: syncStVirtualDomState,
+      uninstall: uninstallStVirtualDomHost,
+    })
+    hostWin.__dshStVirtualDomBridge = vdomBridge
+
+    // Wire backend adapter & RPC template handler for getTavernHelperContext read-after-write
+    const adapter = createTavernScriptHostAdapter({
+      resolveChat: async sid => chats.get(sid),
+      writeChat: async () => {},
+      readCard: async chat => {
+        const cardPath = typeof chat === 'string' ? chat : chat?.cardPath
+        const raw = cards.get(cardPath)?.raw
+        if (!raw) return null
+        return {
+          ...structuredClone(raw.data || {}),
+          path: cardPath,
+          avatar: `${raw.data?.name || 'character'}.png`,
+          data: structuredClone(raw.data || {}),
+        }
+      },
+      worldBooks: { bound: async () => ({ name: 'BookstoreLore', entries: [] }) },
+      scriptDispatch: { dispatch: async () => ({ handled: true }) },
+      presetRegexScripts: async () => [],
+    })
+    const templateHandlers = createTemplateHandlers({
+      tavernScriptHostAdapter: adapter,
+      chatHeaderForSession: async sid => chats.get(sid),
+      readCardExtensions: async cardPath => ({
+        characterRegexScripts: cards.get(cardPath)?.raw?.data?.extensions?.regex_scripts || [],
+      }),
+      str: v => String(v ?? ''),
+    })
+
+    // Verify client http-interceptor attaches X-DSH-Tavern-Session-Id & fires onCardMutated
+    const interceptorSrc = await readFile(
+      new URL('../tavern-plugin/src/client/st-compat/http-interceptor.js', import.meta.url),
+      'utf8',
+    )
+    const mutatedEvents = []
+    hostWin.__dshTavernSelectedSessionId = 'session-int-1'
+    hostWin.fetch = createGatewayFetch(gateway)
+    vm.runInNewContext(`${interceptorSrc}\ninstallStCompatHttpInterceptor({ window: w, onCardMutated });`, {
+      w: hostWin,
+      onCardMutated: (sid, pathname) => mutatedEvents.push({ sid, pathname }),
+    })
+
+    let latestContext = {
+      sessionId: 'session-int-1',
+      chatId: 'chat-int-1',
+      playerName: '旅人',
+      characterName: '顾绒绒',
+      character: {
+        name: '顾绒绒',
+        path: 'cards/gu-rongrong.json',
+        avatar: '顾绒绒.png',
+        description: '初始描述',
+        alternate_greetings: ['开场A'],
+        data: structuredClone(cards.get('cards/gu-rongrong.json').raw.data),
+      },
+      messages: [{ message_id: 0, role: 'assistant', message: '欢迎光临。' }],
+    }
+
+    let run
+    run = helperHostHarness(latestContext, {
+      fetch: hostWin.fetch,
+      onCall(msg) {
+        if (msg.type === 'dsh-tavern-helper-call' && msg.method === 'getTavernHelperContext') {
+          templateHandlers.getTavernHelperContext({ sessionId: 'session-int-1' }).then(fresh => {
+            const freshChar = fresh.context.character
+            latestContext = { ...latestContext, character: freshChar }
+            run.receive({ type: 'dsh-tavern-helper-context', context: latestContext })
+            syncStVirtualDomState({ character: freshChar }, { window: hostWin, document: hostDoc })
+            run.reply(msg, fresh)
+          })
+        }
+      },
+    })
+    run.window.parent.document = hostDoc
+    run.window.parent.__dshStVirtualDomBridge = vdomBridge
+
+    const ctx = run.window.SillyTavern.getContext()
+    // Verify getRequestHeaders includes X-DSH-Tavern-Session-Id for iframe -> Module 1 routing
+    const headers = ctx.getRequestHeaders()
+    assert.equal(headers['X-DSH-Tavern-Session-Id'], 'session-int-1')
+
+    // Step A: Mutate character in-place via Module 2 and call saveCharacter()
+    const char0 = ctx.characters[0]
+    char0.data.description = '更新后的书店老板娘'
+    char0.data.alternate_greetings.push('雨天开场B')
+    const saved = await ctx.saveCharacter()
+    assert.equal(saved, true)
+
+    // Verify Module 1 persisted to disk, protected dsh_tavern, and synced chat cardSnapshot
+    const persisted = cards.get('cards/gu-rongrong.json').raw
+    assert.equal(persisted.data.description, '更新后的书店老板娘')
+    assert.deepEqual(persisted.data.alternate_greetings, ['开场A', '雨天开场B'])
+    assert.deepEqual(persisted.data.extensions.dsh_tavern, {
+      assetBindings: { boundPackIds: ['pack-keep'] },
+      customFlag: true,
+    })
+    assert.equal(chats.get('session-int-1').cardDefinitionSnapshot.description, '更新后的书店老板娘')
+    assert.equal(mutatedEvents.length, 1)
+    assert.equal(mutatedEvents[0].pathname, '/api/characters/merge-attributes')
+
+    // Verify Module 3 Virtual DOM mirror updated immediately after saveCharacter()
+    assert.ok(hostDoc.getElementById('form_create'))
+    assert.equal(hostDoc.getElementById('avatar_url_pole').value, '顾绒绒.png')
+    const mirroredAfterSave = JSON.parse(hostDoc.getElementById('character_json_data').value)
+    assert.equal(mirroredAfterSave.description, '更新后的书店老板娘')
+
+    // Step B: Debounced saveCharacterDebounced() coalesces rapid mutations
+    ctx.characters[0].data.personality = '冷静而温柔'
+    const [r1, r2] = await Promise.all([ctx.saveCharacterDebounced(), ctx.saveCharacterDebounced()])
+    assert.equal(r1, true)
+    assert.equal(r2, true)
+    assert.equal(cards.get('cards/gu-rongrong.json').raw.data.personality, '冷静而温柔')
+    assert.equal(chats.get('session-int-1').cardDefinitionSnapshot.personality, '冷静而温柔')
+
+    // Step C: Module 2 getOneCharacter() triggers getTavernHelperContext read-after-write & updates Virtual DOM
+    const reloaded = await ctx.getOneCharacter('顾绒绒.png')
+    assert.ok(reloaded)
+    assert.equal(reloaded.data.description, '更新后的书店老板娘')
+    assert.equal(reloaded.data.personality, '冷静而温柔')
+    const mirroredAfterReload = JSON.parse(hostDoc.getElementById('character_json_data').value)
+    assert.equal(mirroredAfterReload.personality, '冷静而温柔')
+
+    vdomHandle.uninstall()
+  } finally {
+    await rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('闭环 3：Module 3 #mes_stop.click() 与 Module 2 stopGeneration() 双向一致且无死循环', async () => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><div data-conversation-scroll></div></body></html>', {
+    url: 'http://localhost/',
+  })
+  const hostWin = dom.window
+  const hostDoc = dom.window.document
+
+  const events = []
+  const vdomHandle = installStVirtualDomHost({
+    window: hostWin,
+    document: hostDoc,
+    ownerId: 'stop-sync-test',
+  })
+
+  let run
+  run = helperHostHarness({
+    sessionId: 'session-stop-1',
+    chatId: 'chat-stop-1',
+    character: { name: '顾绒绒', path: 'cards/gu.json', avatar: 'gu.png' },
+    messages: [],
+  }, {
+    onCall(msg) {
+      if (msg.type === 'dsh-tavern-helper-call') {
+        events.push(`helper:${msg.method}`)
+        if (msg.method === 'stopAllTavernHelperGeneration') {
+          queueMicrotask(() => run.reply(msg, { stopped: true, generationIds: ['g1'] }))
+        }
+      }
+    },
+  })
+  run.window.parent.document = hostDoc
+  hostWin.SillyTavern = run.window.SillyTavern
+
+  // Case 1: Host has onStopGeneration (foreground turn running) -> stopGeneration() stops helper AND clicks #mes_stop
+  syncStVirtualDomState({
+    generating: true,
+    onStopGeneration: () => {
+      events.push('host:interruptTurn')
+    },
+  }, { window: hostWin, document: hostDoc })
+
+  const stopBtn = hostDoc.getElementById('mes_stop')
+  assert.equal(stopBtn.hidden, false)
+  assert.notEqual(stopBtn.style.display, 'none')
+  assert.ok(stopBtn.offsetParent)
+
+  const stopped = await run.window.SillyTavern.getContext().stopGeneration()
+  assert.equal(stopped, true)
+  assert.ok(events.includes('helper:stopAllTavernHelperGeneration'))
+  assert.ok(events.includes('host:interruptTurn'))
+
+  // Case 2: Clicking #mes_stop directly triggers onStopGeneration
+  events.length = 0
+  stopBtn.click()
+  assert.deepEqual(events, ['host:interruptTurn'])
+
+  // Case 3: When no host onStopGeneration is bound, #mes_stop.click() falls back to SillyTavern.getContext().stopGeneration()
+  events.length = 0
+  syncStVirtualDomState({ generating: true, onStopGeneration: null }, { window: hostWin, document: hostDoc })
+  stopBtn.click()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(events, ['helper:stopAllTavernHelperGeneration'])
+
+  vdomHandle.uninstall()
+})
+
+test('闭环 4：registerMacro / SlashCommandParser / 内置命令 (/echo, /setvar, /genraw) / /script.js ESM shim 与 Module 1/3 协同', async () => {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-int-4-'))
+  try {
+    const { gateway } = createIntegratedBackendFixture(dataRoot)
+    const dom = new JSDOM('<!doctype html><html><head></head><body><div data-conversation-scroll></div></body></html>', {
+      url: 'http://localhost/',
+    })
+    const hostWin = dom.window
+    const hostDoc = dom.window.document
+    const vdomHandle = installStVirtualDomHost({ window: hostWin, document: hostDoc, ownerId: 'macro-slash-esm' })
+
+    const genRawCalls = []
+    const toastrInfo = []
+    let run
+    run = helperHostHarness({
+      sessionId: 'session-int-1',
+      chatId: 'chat-int-1',
+      playerName: '旅人',
+      characterName: '顾绒绒',
+      character: { name: '顾绒绒', path: 'cards/gu-rongrong.json', avatar: '顾绒绒.png', description: '书店老板娘' },
+      messages: [{ message_id: 0, role: 'assistant', message: '你好' }],
+    }, {
+      fetch: createGatewayFetch(gateway, { 'x-dsh-tavern-session-id': 'session-int-1' }),
+      onCall(msg) {
+        if (msg.type === 'dsh-tavern-helper-call') {
+          if (msg.method === 'generateTavernHelperRaw') {
+            genRawCalls.push(msg.args)
+            queueMicrotask(() => run.reply(msg, { text: '模型生成的书店回响' }))
+          } else if (msg.method === 'updateTavernHelperVariables') {
+            queueMicrotask(() => run.reply(msg, { updated: true }))
+          }
+        }
+      },
+    })
+
+    const w = run.window
+    w.toastr = { info: msg => toastrInfo.push(msg), success: () => {}, warning: () => {}, error: () => {} }
+    const ctx = w.SillyTavern.getContext()
+
+    // 1. registerMacro integrates with substituteParams & slash commands
+    ctx.registerMacro('shop_mood', () => '晴朗微风')
+    assert.equal(ctx.substituteParams('今日书店：{{shop_mood}}'), '今日书店：晴朗微风')
+
+    // 2. Built-in /setvar, /getvar, /echo, /genraw & custom SlashCommandParser command
+    await w.triggerSlash('/setvar key=weather 晴朗微风')
+    const varVal = await w.triggerSlash('/getvar weather')
+    assert.equal(varVal, '晴朗微风')
+
+    const echoVal = await w.triggerSlash('/echo 书店状态:{{shop_mood}}')
+    assert.equal(echoVal, '书店状态:晴朗微风')
+    assert.ok(toastrInfo.some(m => m.includes('书店状态:晴朗微风')))
+
+    const genRes = await w.triggerSlash('/genraw 描写一下书店午后')
+    assert.equal(genRes, '模型生成的书店回响')
+    assert.equal(genRawCalls.length, 1)
+
+    ctx.SlashCommandParser.addCommandObject(ctx.SlashCommand.fromProps({
+      name: 'sync_card_tag',
+      callback: async (_args, value) => {
+        const res = await w.fetch('/api/characters/merge-attributes', {
+          method: 'POST',
+          headers: ctx.getRequestHeaders(),
+          body: JSON.stringify({ avatar: '顾绒绒.png', tags: ['治愈', String(value || '').trim()] }),
+        })
+        const json = await res.json()
+        syncStVirtualDomState({ character: json.card }, { window: hostWin, document: hostDoc })
+        return json.card.tags.join(',')
+      },
+    }))
+    const slashResult = await ctx.executeSlashCommandsWithOptions('/sync_card_tag 暖阳')
+    assert.equal(slashResult.isError, false, slashResult.errorMessage || '')
+    assert.equal(slashResult.pipe, '治愈,暖阳')
+    assert.deepEqual(plain(JSON.parse(hostDoc.getElementById('character_json_data').value).tags), ['治愈', '暖阳'])
+
+    // 3. /script.js ESM shim rewrites imports to live virtual exports and reaches Module 1 & Module 3
+    const shimSource = await readFile(
+      new URL('../tavern-plugin/src/client/st-compat/esm-shim.js', import.meta.url),
+      'utf8',
+    )
+    vm.runInContext(shimSource, w)
+    w.installStEsmShim(w)
+    const rewrittenDynamic = w.rewriteStEsmImports(
+      `const { getRequestHeaders, substituteParams, saveCharacterDebounced } = await import('/script.js');`,
+      w,
+    )
+    assert.match(rewrittenDynamic, /__DSH_ST_ESM_SHIM__\("\/script\.js"\)/)
+    const scriptExports = w.__DSH_ST_ESM_SHIM__('/script.js')
+    assert.equal(scriptExports.getRequestHeaders()['X-DSH-Tavern-Session-Id'], 'session-int-1')
+    assert.equal(scriptExports.substituteParams('{{shop_mood}}'), '晴朗微风')
+    assert.equal(typeof scriptExports.saveCharacterDebounced, 'function')
+
+    vdomHandle.uninstall()
+  } finally {
+    await rm(dataRoot, { recursive: true, force: true })
+  }
+})

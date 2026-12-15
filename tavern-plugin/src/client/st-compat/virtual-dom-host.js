@@ -588,7 +588,16 @@ function createVirtualDomHostInstance(doc, win, options) {
 				}
 				if (typeof host.state.onStopGeneration === "function") {
 					host.state.onStopGeneration();
+					return;
 				}
+				try {
+					const ctx = win && win.SillyTavern && typeof win.SillyTavern.getContext === "function"
+						? win.SillyTavern.getContext()
+						: null;
+					if (ctx && typeof ctx.stopGeneration === "function") {
+						Promise.resolve(ctx.stopGeneration()).catch(function () {});
+					}
+				} catch (_) {}
 			};
 			safeAddEventListener(node, "click", onStopClick);
 			cleanups.push(() => safeRemoveEventListener(node, "click", onStopClick));

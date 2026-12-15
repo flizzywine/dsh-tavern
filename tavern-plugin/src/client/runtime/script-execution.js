@@ -445,6 +445,7 @@
 					userAvatar: userAvatar,
 					onStopGeneration: sid ? function () {
 						Promise.resolve(invokeRpc("interruptTurn", {}, sid)).catch(function () {});
+						Promise.resolve(invokeRpc("stopAllTavernHelperGeneration", {}, sid)).catch(function () {});
 					} : null,
 					onStartNewChat: sid ? function () {
 						if (typeof options.executeSlash === "function") {

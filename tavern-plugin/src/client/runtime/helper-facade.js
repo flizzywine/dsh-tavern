@@ -575,7 +575,12 @@
 				},
 				unregisterFunctionTool: function (name) { functionTools.delete(String(name || "")); },
 				// The SillyTavern routes card scripts call are answered in the page (modules/script-card-update.js).
-				getRequestHeaders: function () { return { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" }; },
+				getRequestHeaders: function () {
+					const headers = { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" };
+					const sessionId = String(context().sessionId || "");
+					if (sessionId) headers["X-DSH-Tavern-Session-Id"] = sessionId;
+					return headers;
+				},
 				getCurrentChatId: function () { return String(context().chatId || ""); },
 				getCurrentLocale: function () { return "zh-CN"; },
 				getCharacterCardFields: function () { const character = options.readCharacter ? options.readCharacter() : context().character; return copy(character && (character.data || character) || {}); },
@@ -642,18 +647,20 @@
 			};
 			Object.defineProperty(sillyTavern, "chatMetadata", { enumerable: true, get: chatData.metadata });
 			// @include st-compat/context-registry.js
-			installStVirtualContext({
-				window: window,
-				facade: sillyTavern,
-				context: context,
-				copy: copy,
-				request: call,
-				readCharacter: options.readCharacter,
-				saveChatData: saveChatData,
-				saveExtensionSettings: saveExtensionSettings,
-				extensionSettings: extensionSettings,
-				HelperPopup: HelperPopup
-			});
+			if (typeof installStVirtualContext === "function") {
+				installStVirtualContext({
+					window: window,
+					facade: sillyTavern,
+					context: context,
+					copy: copy,
+					request: call,
+					readCharacter: options.readCharacter,
+					saveChatData: saveChatData,
+					saveExtensionSettings: saveExtensionSettings,
+					extensionSettings: extensionSettings,
+					HelperPopup: HelperPopup
+				});
+			}
 			options.installContext({ window, facade: sillyTavern, context, readChat: chatData.chat, readExtensionSettings: () => extensionSettings });
 			options.installCompatibility({ catalog: context().compatibilityCapabilities, surfaces: { TavernHelper: helper, SillyTavern: sillyTavern }, window: window, currentScript: options.currentScript, post: options.post });
 			window.SillyTavern = Object.freeze(sillyTavern);

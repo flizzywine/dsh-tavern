@@ -167,14 +167,14 @@
 
 		function loadTavernHelperModule(source, scriptId, previewScope, beforeMount) {
             // @include st-compat/esm-shim.js
-            installStEsmShim(window);
+            if (typeof installStEsmShim === "function") installStEsmShim(window);
             // Saved card snapshots can retain the previous projected asset URL.
             // Change only the projection version, not the pinned source hash.
             source = String(source).replace(/(\/api\/dsh-tavern\/remote-assets\/[^\s"'`<>?]+)\?host=[12]\b/g, "$1?host=3");
 			// WebKit can give srcdoc modules an about:srcdoc resolution base.
 			source = source.replace(/(\b(?:from|import)\s*)(["'])(\/api\/dsh-tavern\/(?:remote-assets\/|static-assets\?)[^"'\r\n]+)\2/g,
 				(match, prefix, quote, url) => document.baseURI ? prefix + quote + new URL(url, document.baseURI).href + quote : match);
-            source = rewriteStEsmImports(source, window);
+            if (typeof rewriteStEsmImports === "function") source = rewriteStEsmImports(source, window);
 			// Card pages may declare a lexical `$` that shadows window.jQuery.
 			// Bind the managed MVU module to its runtime dependency, not page globals.
 			if (scriptId === "__dsh_official_mvu__") {
