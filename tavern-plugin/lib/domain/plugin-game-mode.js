@@ -27,10 +27,23 @@ function standaloneFrame(frames, index) {
   if (Object.keys(checkpoints).length) frame.conversationCheckpoints = checkpoints
   return frame
 }
+function findHandoffStartFrame(doc) {
+  if (!doc?.handoff || !Array.isArray(doc.frames) || doc.frames.length < 1) return null
+  if (doc.handoff.frameId) return doc.frames.find(frame => frame.id === doc.handoff.frameId) ?? null
+  return doc.frames[0].turn > 1 ? null : doc.frames[0]
+}
 // Keep the current turn, the UNDO_TURNS before it and the undone turns after it that still fit.
 function fitWindow(doc) {
   const first = Math.max(0, doc.cursor - UNDO_TURNS)
-  if (first) doc.frames = [standaloneFrame(doc.frames, first), ...doc.frames.slice(first + 1)]
+  if (first) {
+    if (doc.handoff && (!Object.hasOwn(doc.handoff, 'initialState') || doc.handoff.initialState === undefined)) {
+      const start = findHandoffStartFrame(doc)
+      if (start && Object.hasOwn(start, 'state') && start.state !== undefined) {
+        doc.handoff.initialState = clone(start.state)
+      }
+    }
+    doc.frames = [standaloneFrame(doc.frames, first), ...doc.frames.slice(first + 1)]
+  }
   doc.cursor -= first
   doc.frames.length = Math.min(doc.frames.length, MAX_FRAMES)
 }
@@ -403,13 +416,25 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (!Array.isArray(doc.frames) || doc.frames.length < 1) {
       throw fail('交接记录缺少初始状态帧', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
     }
-    // Older turns leave the window, so the start node is found by its id (a document written without one starts at frames[0]).
-    const start = doc.handoff.frameId ? doc.frames.find(frame => frame.id === doc.handoff.frameId)
-      : doc.frames[0].turn > 1 ? null : doc.frames[0]
-    if (!start) throw fail('交接起始节点已超出可回退范围，无法再核对', 'TAVERN_GAME_MODE_HANDOFF_NOT_FOUND')
-    const computedStateDigest = digestJson(start.state)
-    if (computedStateDigest !== doc.handoff.stateDigest) {
-      throw fail('已持久化状态摘要与交接记录不一致', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
+    // Older turns leave the undo window, so verify the start frame when still present and fall back to the persisted handoff anchor once pruned.
+    const start = findHandoffStartFrame(doc)
+    const hasPersistedAnchor = Object.hasOwn(doc.handoff, 'initialState') && doc.handoff.initialState !== undefined
+    if (!start && !hasPersistedAnchor) {
+      throw fail('交接起始节点已超出可回退范围，无法再核对', 'TAVERN_GAME_MODE_HANDOFF_NOT_FOUND')
+    }
+    let computedStateDigest = null
+    if (start) {
+      computedStateDigest = digestJson(start.state)
+      if (computedStateDigest !== doc.handoff.stateDigest) {
+        throw fail('已持久化状态摘要与交接记录不一致', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
+      }
+    }
+    if (hasPersistedAnchor) {
+      const anchorDigest = digestJson(doc.handoff.initialState)
+      if (anchorDigest !== doc.handoff.stateDigest) {
+        throw fail('已持久化状态摘要与交接记录不一致', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
+      }
+      computedStateDigest ??= anchorDigest
     }
     return handoffProofFromDoc(doc, computedStateDigest)
   }
@@ -515,6 +540,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         frameId,
         snapshotDigest: snapshotCopy.snapshotDigest,
         stateDigest,
+        initialState: clone(state),
         revision: doc.revision,
         slotIds,
         unsupportedFields,
