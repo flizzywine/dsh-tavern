@@ -101,6 +101,9 @@
 			}).filter(function (script) { return script.id !== ""; });
 			const scriptsById = Object.create(null);
 			for (const script of scriptList) scriptsById[script.id] = script;
+			const LWB_TASK_SCRIPT_ID = "__lwb_task__";
+			const internalScriptsById = Object.create(null);
+			internalScriptsById[LWB_TASK_SCRIPT_ID] = { id: LWB_TASK_SCRIPT_ID, name: "LittleWhiteBox Tasks", info: "", buttons: [], buttonsEnabled: false, ready: true, failed: false };
 			let currentScriptId = scriptList[0] ? scriptList[0].id : "";
 			let activeHostEventId = "";
 			// MVU settlement events keep a short sticky identity so setTimeout/debounce
@@ -309,7 +312,13 @@
 				try { return structuredClone(value); }
 				catch (_) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
 			}
-			function currentScript() { return scriptsById[currentScriptId] || scriptList[0] || { id: "", name: "", info: "", buttons: [] }; }
+			function currentScript() { return scriptsById[currentScriptId] || internalScriptsById[currentScriptId] || scriptList[0] || { id: "", name: "", info: "", buttons: [] }; }
+			function withLwbTaskScript(fn) {
+				const previous = currentScriptId;
+				currentScriptId = LWB_TASK_SCRIPT_ID;
+				try { return fn(); }
+				finally { currentScriptId = previous; }
+			}
 			async function withScript(scriptId, factory) {
 				const previous = currentScriptId;
 				currentScriptId = String(scriptId || previous || "");
@@ -760,7 +769,7 @@
 				const resolve = resolveCompanionScriptsReady;
 				resolveCompanionScriptsReady = null;
 				if (window.__dshLwbTasksRuntime && typeof window.__dshLwbTasksRuntime.runInitializationTasks === "function") {
-					Promise.resolve(window.__dshLwbTasksRuntime.runInitializationTasks())
+					withScript(LWB_TASK_SCRIPT_ID, function () { return window.__dshLwbTasksRuntime.runInitializationTasks(); })
 						.then(function () { reportSubscriptions(); }, function () { reportSubscriptions(); });
 				}
 				resolve();
@@ -809,12 +818,31 @@
 			};
 			if (officialMvuEnabled) window.Mvu = Object.assign({ __dshBootstrap: true }, mvuApi);
 			else if (state.mvuEnabled !== false) window.Mvu = mvuApi;
+			const mirroredParentGlobals = new Map();
+			function cleanupMirroredParentGlobals() {
+				if (!mirroredParentGlobals.size) return;
+				try {
+					if (window.parent && window.parent !== window) {
+						void window.parent.Object;
+						for (const [name, value] of mirroredParentGlobals.entries()) {
+							try {
+								if (window.parent[name] === value) delete window.parent[name];
+							} catch (_) {}
+						}
+					}
+				} catch (_) {}
+				mirroredParentGlobals.clear();
+			}
+			window.addEventListener("pagehide", cleanupMirroredParentGlobals, { once: true });
+			window.addEventListener("unload", cleanupMirroredParentGlobals, { once: true });
 			window.initializeGlobal = function (name, value) {
 				window[name] = value;
 				try {
 					if (window.parent && window.parent !== window) {
 						void window.parent.Object;
-						Reflect.set(window.parent, name, value);
+						if (Reflect.set(window.parent, name, value)) {
+							mirroredParentGlobals.set(name, value);
+						}
 					}
 				} catch {}
 				return window.eventEmit("global_" + String(name) + "_initialized");
@@ -919,9 +947,20 @@
 				const lwbBridge = hostCompat && hostCompat.lwb && typeof hostCompat.lwb.install === "function" ? hostCompat.lwb : null;
 				if (!lwbBridge) return;
 				// Xiaobaix iframes post to the host page, so this sandbox only keeps the LittleWhiteBox facade and stays off chat events.
-				const lwbInstance = lwbBridge.install({ window: window, tasksOptions: { runInitOnInstall: false }, iframeBridgeOptions: { forwardEvents: false } });
+				const previewScope = metadata.previewScope === true || state.previewScope === true;
+				const lwbInstance = withLwbTaskScript(function () {
+					return lwbBridge.install({
+						window: window,
+						tasksOptions: {
+							runInitOnInstall: false,
+							mirrorToTop: !previewScope,
+							withOwner: withLwbTaskScript
+						},
+						iframeBridgeOptions: { forwardEvents: false }
+					});
+				});
 				if (lwbInstance && typeof lwbInstance.dispose === "function") {
-					const disposeLwb = function () { try { lwbInstance.dispose(); } catch (_) {} };
+					const disposeLwb = function () { try { withLwbTaskScript(function () { lwbInstance.dispose(); }); } catch (_) {} };
 					window.addEventListener("pagehide", disposeLwb, { once: true });
 					window.addEventListener("unload", disposeLwb, { once: true });
 				}

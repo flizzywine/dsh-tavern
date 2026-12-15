@@ -340,6 +340,7 @@ function createVirtualDomHostInstance(doc, win, options) {
 	let layoutResizeObserver = null;
 	let layoutRaf = null;
 	let observedLayoutTargets = new Set();
+	const anchorLayoutCache = new Map();
 	let menuItems = EMPTY_MENU_ITEMS;
 	const menuListeners = new Set();
 	const cleanups = [];
@@ -354,6 +355,8 @@ function createVirtualDomHostInstance(doc, win, options) {
 			generating: false,
 			onStopGeneration: null,
 			onStartNewChat: null,
+			lastCharacterRef: undefined,
+			lastCharacterJsonData: undefined,
 		},
 		getMenuItems() {
 			return menuItems;
@@ -386,11 +389,14 @@ function createVirtualDomHostInstance(doc, win, options) {
 				if (!node) continue;
 				const rect = resolveTargetRect(host, spec.anchorTarget, spec.id);
 				if (node.style) {
+					const layoutKey = `${rect.left},${rect.top},${rect.width},${rect.height}`;
+					if (anchorLayoutCache.get(spec.id) === layoutKey) continue;
+					anchorLayoutCache.set(spec.id, layoutKey);
 					safeSetStyle(node, "left", `${rect.left}px`);
 					safeSetStyle(node, "top", `${rect.top}px`);
 					safeSetStyle(node, "width", `${rect.width}px`);
 					safeSetStyle(node, "height", `${rect.height}px`);
-					safeSetStyle(node, "--dsh-layout", `${rect.left},${rect.top},${rect.width},${rect.height}`);
+					safeSetStyle(node, "--dsh-layout", layoutKey);
 				}
 			}
 		},
@@ -404,6 +410,9 @@ function createVirtualDomHostInstance(doc, win, options) {
 				layoutResizeObserver = null;
 			}
 			observedLayoutTargets.clear();
+			anchorLayoutCache.clear();
+			host.state.lastCharacterRef = undefined;
+			host.state.lastCharacterJsonData = undefined;
 			if (layoutRaf !== null && win && typeof win.cancelAnimationFrame === "function") {
 				win.cancelAnimationFrame(layoutRaf);
 				layoutRaf = null;
@@ -678,11 +687,12 @@ function createVirtualDomHostInstance(doc, win, options) {
 		}
 	}
 	if (win) {
+		const scrollListenerOptions = { capture: true, passive: true };
 		safeAddEventListener(win, "resize", scheduleLayoutRefresh);
-		safeAddEventListener(win, "scroll", scheduleLayoutRefresh, true);
+		safeAddEventListener(win, "scroll", scheduleLayoutRefresh, scrollListenerOptions);
 		cleanups.push(() => {
 			safeRemoveEventListener(win, "resize", scheduleLayoutRefresh);
-			safeRemoveEventListener(win, "scroll", scheduleLayoutRefresh, true);
+			safeRemoveEventListener(win, "scroll", scheduleLayoutRefresh, scrollListenerOptions);
 		});
 	}
 
@@ -753,8 +763,14 @@ export function syncStVirtualDomState(state, options = {}) {
 		setFieldValue(allNodes.get("avatar_url_pole"), avatarUrl);
 	}
 
-	let jsonData = state.characterJsonData;
-	if (jsonData === undefined && character) {
+	if (state.characterJsonData !== undefined) {
+		if (host.state.lastCharacterJsonData !== state.characterJsonData) {
+			host.state.lastCharacterJsonData = state.characterJsonData;
+			host.state.lastCharacterRef = character || null;
+			setFieldValue(allNodes.get("character_json_data"), state.characterJsonData);
+		}
+	} else if (character && character !== host.state.lastCharacterRef) {
+		let jsonData;
 		if (typeof character.json_data === "string") {
 			jsonData = character.json_data;
 		} else {
@@ -764,9 +780,11 @@ export function syncStVirtualDomState(state, options = {}) {
 				jsonData = "";
 			}
 		}
-	}
-	if (jsonData !== undefined) {
-		setFieldValue(allNodes.get("character_json_data"), jsonData);
+		host.state.lastCharacterRef = character;
+		if (jsonData !== host.state.lastCharacterJsonData) {
+			host.state.lastCharacterJsonData = jsonData;
+			setFieldValue(allNodes.get("character_json_data"), jsonData);
+		}
 	}
 
 	const fieldMap = [
@@ -915,6 +933,16 @@ export function notifyStVirtualDomNewChat(detail = {}, options = {}) {
 	const sessionId = info.sessionId ? String(info.sessionId) : "";
 	if (host && sessionId && info.force !== true && host.lastNotifiedNewChatSessionId === sessionId) {
 		return false;
+	}
+	const compatLwb = win && win.__dshStCompat && win.__dshStCompat.lwb;
+	if (compatLwb) {
+		try {
+			if (typeof compatLwb.resetSessionState === "function") {
+				compatLwb.resetSessionState();
+			} else if (compatLwb.iframeBridge && typeof compatLwb.iframeBridge.resetSessionState === "function") {
+				compatLwb.iframeBridge.resetSessionState();
+			}
+		} catch (_) {}
 	}
 	const node = (host && host.allNodes.get("option_start_new_chat"))
 		|| (typeof targetDoc.getElementById === "function" ? targetDoc.getElementById("option_start_new_chat") : null);

@@ -642,3 +642,62 @@ test('runtime listens to chat events only once an enabled task exists', () => {
   }
   assert.deepEqual(env.eventSource.eventNames(), [])
 })
+
+test('P0-1: mirrorToTop: false neither overwrites nor deletes window.top.XBTasks and withOwner scopes subscriptions', () => {
+  const topWin = {}
+  const mainXBTasks = { __mainSession: true, list: () => [] }
+  topWin.XBTasks = mainXBTasks
+
+  const ownerLog = []
+  const env = createMockEnv({
+    characterTasks: [{ id: 't1', name: 'PreviewTask', commands: '/echo preview', disabled: false }],
+  })
+  const childWin = Object.assign(Object.create(null), {
+    document: env.win.document,
+    SillyTavern: env.win.SillyTavern,
+    triggerSlash: env.win.triggerSlash,
+    Event: env.win.Event,
+    CustomEvent: env.win.CustomEvent,
+    dispatchEvent: env.win.dispatchEvent.bind(env.win),
+    top: topWin,
+  })
+
+  let activeOwner = 'script-0'
+  const subscribedOwners = []
+  const unsubscribedOwners = []
+  const origOn = env.eventSource.on.bind(env.eventSource)
+  const origOff = env.eventSource.removeListener.bind(env.eventSource)
+  env.eventSource.on = (name, handler) => {
+    subscribedOwners.push({ name, owner: activeOwner })
+    return origOn(name, handler)
+  }
+  env.eventSource.removeListener = (name, handler) => {
+    unsubscribedOwners.push({ name, owner: activeOwner })
+    return origOff(name, handler)
+  }
+
+  const rt = installLwbTasksRuntime(childWin, {
+    mirrorToTop: false,
+    runInitOnInstall: false,
+    withOwner(fn) {
+      const prev = activeOwner
+      activeOwner = '__lwb_task__'
+      ownerLog.push('enter')
+      try { return fn() }
+      finally { activeOwner = prev; ownerLog.push('exit') }
+    },
+  })
+
+  try {
+    assert.equal(topWin.XBTasks, mainXBTasks, 'preview sandbox must not overwrite window.top.XBTasks')
+    assert.ok(childWin.XBTasks && childWin.XBTasks !== mainXBTasks, 'sandbox still mounts its own XBTasks')
+    assert.ok(subscribedOwners.length > 0)
+    assert.ok(subscribedOwners.every((s) => s.owner === '__lwb_task__'), 'all task subscriptions run under __lwb_task__ owner')
+  } finally {
+    rt.dispose()
+  }
+
+  assert.equal(topWin.XBTasks, mainXBTasks, 'disposing preview sandbox must not delete window.top.XBTasks')
+  assert.ok(unsubscribedOwners.length > 0)
+  assert.ok(unsubscribedOwners.every((s) => s.owner === '__lwb_task__'), 'dispose unsubscribes under __lwb_task__ owner')
+})

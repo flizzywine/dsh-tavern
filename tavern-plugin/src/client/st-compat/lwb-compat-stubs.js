@@ -804,6 +804,7 @@ export function installLwbCompatStubs(win, options = {}) {
 			mounted: [],
 			skipped: [],
 			runModuleCleanups() { return { total: 0, succeeded: 0, failed: 0, errors: [] }; },
+			resetSessionState() {},
 			dispose() {},
 			uninstall() {},
 		};
@@ -924,6 +925,12 @@ export function installLwbCompatStubs(win, options = {}) {
 
 	let disposed = false;
 
+	function resetSessionState() {
+		if (disposed) return;
+		try { xbCacheRegistry.clear(); } catch (_) {}
+		try { xbEventCenter.clear(); } catch (_) {}
+	}
+
 	function dispose() {
 		if (disposed) return;
 		disposed = true;
@@ -958,6 +965,7 @@ export function installLwbCompatStubs(win, options = {}) {
 			xiaobaixTts,
 		},
 		dispose,
+		resetSessionState,
 		uninstall: dispose,
 	};
 }

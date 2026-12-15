@@ -12,6 +12,7 @@ import {
 import {
   getStExtensionsMenuItems,
   installStVirtualDomHost,
+  notifyStVirtualDomNewChat,
   subscribeStExtensionsMenuItems,
   syncStVirtualDomState,
   uninstallStVirtualDomHost,
@@ -388,3 +389,121 @@ test('ST_VIRTUAL_DOM_SPEC_BY_ID 与声明清单一致且无重复 ID', () => {
   assert.equal(ST_VIRTUAL_DOM_SPEC_BY_ID.form_create.category, ST_VIRTUAL_DOM_CATEGORIES.INERT)
   assert.equal(ST_VIRTUAL_DOM_SPEC_BY_ID.extensionsMenu.category, ST_VIRTUAL_DOM_CATEGORIES.UI_SLOT)
 })
+
+test('P1-3: syncStVirtualDomState caches character reference, scroll uses passive capture, refreshLayout skips unchanged rects', () => {
+  const { window, document } = createDom()
+  const scrollAddCalls = []
+  const origAddEventListener = window.addEventListener.bind(window)
+  window.addEventListener = (type, listener, opts) => {
+    if (type === 'scroll') scrollAddCalls.push(opts)
+    return origAddEventListener(type, listener, opts)
+  }
+
+  let rectWidth = 400
+  const host = installStVirtualDomHost({
+    document,
+    window,
+    ownerId: 'p1-3-test',
+    resolveAnchorRect: () => ({ left: 10, top: 20, width: rectWidth, height: 300 }),
+  })
+
+  // 1. scroll listener uses { capture: true, passive: true }
+  assert.equal(scrollAddCalls.length, 1)
+  assert.deepEqual(scrollAddCalls[0], { capture: true, passive: true })
+
+  // 2. character reference caching skips redundant JSON.stringify and DOM writes
+  let toJsonCalls = 0
+  const character = {
+    name: '大角色卡',
+    toJSON() {
+      toJsonCalls += 1
+      return { name: '大角色卡', version: 1 }
+    },
+  }
+  const jsonInput = host.getNode('character_json_data')
+  let valueWriteCount = 0
+  const protoDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(jsonInput), 'value')
+  Object.defineProperty(jsonInput, 'value', {
+    configurable: true,
+    get() { return protoDesc.get.call(this) },
+    set(v) {
+      valueWriteCount += 1
+      return protoDesc.set.call(this, v)
+    },
+  })
+
+  host.sync({ character })
+  assert.equal(toJsonCalls, 1)
+  assert.equal(valueWriteCount, 1)
+  assert.equal(jsonInput.value, '{"name":"大角色卡","version":1}')
+
+  // Sync again with the exact same character reference -> no stringify, no DOM write
+  host.sync({ character, generating: true })
+  assert.equal(toJsonCalls, 1)
+  assert.equal(valueWriteCount, 1)
+
+  // Sync with a new character reference -> re-serializes and writes
+  const nextCharacter = {
+    name: '新角色卡',
+    toJSON() {
+      toJsonCalls += 1
+      return { name: '新角色卡', version: 2 }
+    },
+  }
+  host.sync({ character: nextCharacter })
+  assert.equal(toJsonCalls, 2)
+  assert.equal(valueWriteCount, 2)
+  assert.equal(jsonInput.value, '{"name":"新角色卡","version":2}')
+
+  // 3. refreshLayout skips inline style writes when anchor rect has not changed
+  host.refreshLayout()
+  const anchor = host.getNode('sheld')
+  let styleWrites = 0
+  const origSetProperty = anchor.style.setProperty.bind(anchor.style)
+  anchor.style.setProperty = (...args) => {
+    styleWrites += 1
+    return origSetProperty(...args)
+  }
+
+  host.refreshLayout()
+  assert.equal(styleWrites, 0, 'unchanged rect should not rewrite inline styles')
+
+  rectWidth = 520
+  host.refreshLayout()
+  assert.equal(styleWrites, 5, 'changed rect should update inline styles')
+
+  host.uninstall()
+})
+
+test('P1-4: notifyStVirtualDomNewChat resets host LWB session state and supports iframeBridge fallback', () => {
+  const { window, document } = createDom()
+  const host = installStVirtualDomHost({ document, window, ownerId: 'p1-4-new-chat' })
+
+  let lwbResetCount = 0
+  window.__dshStCompat = {
+    lwb: {
+      resetSessionState() { lwbResetCount += 1 },
+    },
+  }
+  assert.equal(notifyStVirtualDomNewChat({ sessionId: 'sess-1' }, { document, window }), true)
+  assert.equal(lwbResetCount, 1)
+
+  // Duplicate sessionId notification is deduplicated and does not re-trigger reset
+  assert.equal(notifyStVirtualDomNewChat({ sessionId: 'sess-1' }, { document, window }), false)
+  assert.equal(lwbResetCount, 1)
+
+  // Fallback when only iframeBridge.resetSessionState exists
+  let iframeResetCount = 0
+  window.__dshStCompat = {
+    lwb: {
+      iframeBridge: {
+        resetSessionState() { iframeResetCount += 1 },
+      },
+    },
+  }
+  assert.equal(notifyStVirtualDomNewChat({ sessionId: 'sess-2' }, { document, window }), true)
+  assert.equal(iframeResetCount, 1)
+
+  host.uninstall()
+})
+
