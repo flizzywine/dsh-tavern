@@ -6803,6 +6803,8 @@
   "pluginExtensions.fa049e77": "请先打开一局游戏。",
   "pluginExtensions.fab76e8a": "registerTurnView 需要 1–20 字的 label",
   "pluginExtensions.fed988f9": "getCardPacks 需要 gameId",
+  "pluginLoadingWatchdog.reloadAction": "重新加载页面",
+  "pluginLoadingWatchdog.stuckMessage": "插件列表加载较慢或已卡住，可重新加载页面恢复。",
   "polishCompare.13d33ee7": "（删去）",
   "polishCompare.156d8854": "审稿和改字用的模型，对所有游戏生效。推理强度越低越快，但容易漏掉前后矛盾这类问题。",
   "polishCompare.17e703f3": "开启后，每轮正文写完自动精修，不用再手动点「精修」；每轮多一次模型调用。关闭时点「精修」才开始审稿，要等半分钟到一分钟。",

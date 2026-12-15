@@ -5691,7 +5691,7 @@ html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored
 body { --dsh-tavern-solid: linear-gradient(var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, transparent)) 0 0) Canvas; }
 body :is(
   .dsh-tavern-card-picker, .dsh-tavern-history-manager, .dsh-tavern-mobile-import-panel, .dsh-tavern-header-dialog, .dsh-tavern-prompt, .dsh-ejs-editor,
-  .dsh-tavern-plugin-overlay, .dsh-tavern-error-center, .dsh-tavern-wbsw-shell, .dsh-polish-tip,
+  .dsh-tavern-plugin-overlay, .dsh-tavern-plugin-watchdog, .dsh-tavern-error-center, .dsh-tavern-wbsw-shell, .dsh-polish-tip,
   .dsh-tavern-side-row-menu, .dsh-tavern-more-menu, .dsh-tavern-more-actions > .dsh-tavern-more-menu,
   .dsh-tavern-resource-menu-popup,
   .dsh-tavern-picker-foot, .dsh-tavern-prompt-editor-actions, .dsh-tavern-worldbook-editor-actions,
@@ -7109,5 +7109,48 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-tavern-routing-badge.is-muted { opacity: 0.75; }
 .dsh-tavern-routing-badge.is-warn { border-color: color-mix(in srgb, #c64545 45%, transparent); color: #c64545; }
 .dsh-tavern-routing-nanogpt-metrics { font-size: 11.5px; color: var(--dsw-alias-label-secondary); line-height: 1.4; }
+
+/* DSH 插件管理页骨架屏长时间卡住时的轻量恢复提示条 */
+.dsh-tavern-plugin-watchdog {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.dsh-tavern-plugin-watchdog-text { flex: 1 1 200px; min-width: 0; }
+.dsh-tavern-plugin-watchdog-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.dsh-tavern-plugin-watchdog-btn {
+  appearance: none;
+  padding: 5px 11px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dsh-tavern-plugin-watchdog-btn:hover { border-color: var(--dsh-tavern-accent-border); color: var(--dsw-alias-label-primary); }
+.dsh-tavern-plugin-watchdog-btn.is-primary {
+  background: var(--dsh-tavern-accent-soft);
+  border-color: var(--dsh-tavern-accent-border);
+  color: var(--dsh-tavern-accent-active, var(--dsh-tavern-accent));
+  font-weight: 500;
+}
 
 

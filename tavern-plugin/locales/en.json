@@ -6803,6 +6803,8 @@
   "pluginExtensions.fa049e77": "Please open a game first.",
   "pluginExtensions.fab76e8a": "registerTurnView requires a 1–20 character label",
   "pluginExtensions.fed988f9": "getCardPacks requires gameId",
+  "pluginLoadingWatchdog.reloadAction": "Reload page",
+  "pluginLoadingWatchdog.stuckMessage": "Plugin list is loading slowly or stuck. Reload the page to recover.",
   "polishCompare.13d33ee7": "(removed)",
   "polishCompare.156d8854": "Model used for reviewing and editing text, applies to all games. Lower reasoning effort is faster but more likely to miss issues like contradictions.",
   "polishCompare.17e703f3": "When on, text is automatically polished after each turn finishes, no need to click \"Polish\" manually; adds one model call per turn. When off, reviewing starts only after you click \"Polish\", taking 30–60 seconds.",

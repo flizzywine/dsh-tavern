@@ -551,6 +551,7 @@ window.__ModuleLoader__.load({
 		}
 
 		// @include modules/runtime-generation-monitor.js
+		// @include modules/plugin-loading-watchdog.js
 
 		function reloadTavernClient() {
 			const script = Array.from(document.scripts || []).find(function (item) {
@@ -1517,6 +1518,9 @@ function clipReplayCore() {
 			ctx.effect(() => displayPreferences.start(), "dsh-tavern: global display preferences");
 			ctx.effect(() => tavernInteractionDiagnostics.start(), "dsh-tavern: interaction diagnostics");
 			if (!window.__dshTavernHeadless && window.location?.hostname !== "clip-export.invalid") {
+				ctx.effect(() => createPluginLoadingWatchdog().start(), "dsh-tavern: plugin loading watchdog");
+			}
+			if (!window.__dshTavernHeadless && window.location?.hostname !== "clip-export.invalid") {
 				if (ttsEnabledFeedBridge && typeof ctx.provide === "function") {
 					ctx.provide("ttsEnabledFeed", ttsEnabledFeedBridge);
 				}
@@ -1977,6 +1981,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.installTavernStoryExternalHistory = installTavernStoryExternalHistory;
 		exports.createTavernShellFeatureModule = createTavernShellFeatureModule;
 		exports.createTavernRuntimeGenerationMonitor = createTavernRuntimeGenerationMonitor;
+		exports.createPluginLoadingWatchdog = createPluginLoadingWatchdog;
 		exports.openSettingsSection = openSettingsSection;
 		// @include modules/reply-reveal.js
 		// @include modules/assistant-visibility.js
