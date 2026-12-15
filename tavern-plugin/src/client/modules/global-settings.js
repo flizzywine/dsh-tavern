@@ -78,6 +78,28 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
     function TavernSettingsSection({ renderSlot }) {
         const askConfirm = useTavernConfirm();
         const [state, setState] = React.useState({ loading: true, busy: false, notice: "", settings: null, antigravityDiagnostics: null, modelCatalog: [], modModelSlots: [], error: "" });
+        const [disableEnterSend, setDisableEnterSendState] = React.useState(() =>
+            typeof getTavernDisableEnterSend === "function" ? getTavernDisableEnterSend() : false
+        );
+        React.useEffect(() => {
+            const sync = () => {
+                if (typeof getTavernDisableEnterSend === "function") {
+                    setDisableEnterSendState(getTavernDisableEnterSend(state.settings?.disableEnterSend));
+                }
+            };
+            sync();
+            window.addEventListener("dsh-tavern-disable-enter-send-changed", sync);
+            window.addEventListener("storage", sync);
+            return () => {
+                window.removeEventListener("dsh-tavern-disable-enter-send-changed", sync);
+                window.removeEventListener("storage", sync);
+            };
+        }, [state.settings?.disableEnterSend]);
+        function saveDisableEnterSend(value) {
+            const next = Boolean(value);
+            if (typeof setTavernDisableEnterSend === "function") setTavernDisableEnterSend(next);
+            setDisableEnterSendState(next);
+        }
         React.useEffect(function () {
             let active = true;
             rpc("getTavernSettings").then(function (result) {
@@ -208,7 +230,17 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 card(sw("reasoningStreamOnly", (globalThis.__dshTavernT?.("globalSettings.2c0523d5") ?? "流式显示思维链"), (globalThis.__dshTavernT?.("globalSettings.fad70d8f") ?? "思考内容在生成过程中自动铺开，本次思考写完立即收起；不改变宿主「工作步骤展示」的档位。关闭后宿主怎么显示就怎么显示。"), true),
                     sw("cleanHistoryToolTraces", (globalThis.__dshTavernT?.("globalSettings.1cafee0e") ?? "清除历史正文工具调用痕迹"), (globalThis.__dshTavernT?.("globalSettings.19579de1") ?? "开启后，发给模型时会非破坏式清除已完成历史轮次中的所有前台工具调用、结果与 Skill 注入痕迹（保留当前轮次，不影响存档、界面显示与「输入走工具调用」回放）。注意：改写历史前缀会连带丢弃 Claude 等带签名思考模型更早轮次的思考过程，可能降低连贯性或过往检定复述准确度。默认关闭。"), false, saveCleanHistoryToolTraces),
                     sw("longPressSendRegenerate", (globalThis.__dshTavernT?.("globalSettings.a8f30b32") ?? "长按 1 秒发送键重新生成"), (globalThis.__dshTavernT?.("globalSettings.ecc46346") ?? "按住输入框右侧的发送键 1 秒，直接重新生成本轮正文，不打开「重新生成正文」的意见面板；触发前松开或移开即取消。默认关闭。"), false),
-                    sw("disableEnterSend", (globalThis.__dshTavernT?.("globalSettings.a58d6a5c") ?? "关闭回车键发送消息"), (globalThis.__dshTavernT?.("globalSettings.7daf84ca") ?? "开启后，在输入框按回车键只换行不发送，需要点击发送按钮（或按 Ctrl/Cmd + 回车）发送消息。默认关闭。"), false),
+                    h(TavernSettingRow, {
+                        key: "disableEnterSend",
+                        title: (globalThis.__dshTavernT?.("globalSettings.a58d6a5c") ?? "关闭回车键发送消息"),
+                        help: (globalThis.__dshTavernT?.("globalSettings.7daf84ca") ?? "开启后，在输入框按回车键只换行不发送，需要点击发送按钮（或按 Ctrl/Cmd + 回车）发送消息。仅对当前设备生效：手机/触屏端默认开启，桌面端默认关闭。")
+                    },
+                        h(Switch, {
+                            label: (globalThis.__dshTavernT?.("globalSettings.a58d6a5c") ?? "关闭回车键发送消息"),
+                            disabled,
+                            checked: disableEnterSend,
+                            onChange: saveDisableEnterSend
+                        })),
                     sw("recentReplyFirst", (globalThis.__dshTavernT?.("globalSettings.4a9902bc") ?? "对话按最新回复排序"), (globalThis.__dshTavernT?.("globalSettings.243cdff2") ?? "关闭时左侧对话按创建时间固定排列（默认），打开或继续一个对话都不改变它的位置。打开后改成最近回复优先：只有生成出新回复的对话才会排到最前，单纯切换/打开对话不会把它顶上去，一行右侧的时间也换成最近回复时间。只改变列表顺序，不改动存档。"), false),
                     sw("backgroundTaskMinCharsEnabled", (globalThis.__dshTavernT?.("globalSettings.77fe6936") ?? "后台任务最小字数限制"), (globalThis.__dshTavernT?.("globalSettings.05c78232") ?? "开启后，只有本轮正文字数大于下方设置的最小字数（默认 50 字），才会自动继续后台任务（变量结算、自动候选项、自动精修、舞台导演、配音补译、自动生图及插件后台任务等）；未超过时跳过本轮自动后台任务，不影响手动触发与重试。默认关闭。"), false),
                     state.settings?.backgroundTaskMinCharsEnabled === true ? h(TavernSettingRow, {

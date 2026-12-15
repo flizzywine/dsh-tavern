@@ -3330,7 +3330,7 @@
   "globalSettings.78450cd2": "全部转回",
   "globalSettings.79b2bae1": "Discord 交流群",
   "globalSettings.7c1fae02": "新对局继承开局设置。精修适用于所有对局。",
-  "globalSettings.7daf84ca": "开启后，在输入框按回车键只换行不发送，需要点击发送按钮（或按 Ctrl/Cmd + 回车）发送消息。默认关闭。",
+  "globalSettings.7daf84ca": "开启后，在输入框按回车键只换行不发送，需要点击发送按钮（或按 Ctrl/Cmd + 回车）发送消息。仅对当前设备生效：手机/触屏端默认开启，桌面端默认关闭。",
   "globalSettings.7e318cda": "正在加载舞台引擎…",
   "globalSettings.8e68aa40": "写正文、扮演角色，直接决定剧情质量",
   "globalSettings.8fe14fa4": "用于整理较早的前台对话内容（手动 /compact 与自动压缩）；设为「跟随前台」时使用当前对话的前台模型",

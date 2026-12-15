@@ -3330,7 +3330,7 @@
   "globalSettings.78450cd2": "Revert All",
   "globalSettings.79b2bae1": "Discord Community",
   "globalSettings.7c1fae02": "New sessions inherit the game-start setting. Polish applies to all sessions.",
-  "globalSettings.7daf84ca": "When enabled, pressing Enter in the input box only inserts a newline; click Send (or press Ctrl/Cmd + Enter) to send. Off by default.",
+  "globalSettings.7daf84ca": "When enabled, pressing Enter in the input box only inserts a newline; click Send (or press Ctrl/Cmd + Enter) to send. Saved per device: on by default on mobile/touch devices, off by default on desktop.",
   "globalSettings.7e318cda": "Loading Stage Engine…",
   "globalSettings.8e68aa40": "Writes story text and plays characters; directly affects story quality",
   "globalSettings.8fe14fa4": "Used to organize earlier foreground conversation content (manual /compact and auto-compaction); set to Follow Foreground to use the current chat's foreground model",
