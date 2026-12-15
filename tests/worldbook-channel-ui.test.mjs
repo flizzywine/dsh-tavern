@@ -129,7 +129,35 @@ test('真实浏览器中可切换整本注入通道与条目注入通道，并�
   await trigger.click()
   await page.getByRole('menu', { name: '注入通道' }).getByRole('menuitemradio', { name: '跟随整本（稳定前缀）' }).click()
   assert.equal(await trigger.locator('.fork-inline-text').innerText(), '跟随整本（稳定前缀）')
+  // 条目详情不渲染「触发规则」和「兼容字段」两个区块。
+  assert.equal(await entry.getByText('触发规则', { exact: true }).count(), 0)
+  assert.equal(await entry.getByText('兼容字段', { exact: true }).count(), 0)
   assert.deepEqual(pageErrors, [])
+})
+
+test('条目详情页对所有类型条目隐藏「触发规则」和「兼容字段」区块', () => {
+  const entries = [
+    { ref: 'const', comment: '常驻条目', title: '常驻条目', content: '常驻', enabled: true, constant: true, primaryKeys: [], secondaryKeys: [] },
+    { ref: 'kw', comment: '非常驻条目', title: '非常驻条目', content: '非常驻', enabled: true, constant: false, primaryKeys: ['甲'], secondaryKeys: ['乙'] },
+    { ref: 'off', comment: '禁用条目', title: '禁用条目', content: '禁用', enabled: false, constant: false, primaryKeys: ['丙'], secondaryKeys: [] },
+    { ref: 'mvu', comment: '[mvu_update] 后台变量', title: '[mvu_update] 后台变量', content: '规则', enabled: true, constant: true, primaryKeys: [], secondaryKeys: [] },
+    { ref: 'code', comment: '[mvu_code] 程序管理', title: '[mvu_code] 程序管理', content: '只读', enabled: true, constant: true, primaryKeys: [], secondaryKeys: [] }
+  ]
+  for (const format of ['dsh-worldbook', 'sillytavern-worldbook']) {
+    const page = mountWorldBookDetail({ displayName: '测试书', format, channel: 'auto', entries }, { open: true })
+    const editors = page.nodes().filter(node => node.tag === page.components.WorldBookEntryEditor)
+    assert.equal(editors.length, entries.length)
+    const sectionTitles = page.nodes()
+      .filter(node => node.tag === page.ui.StageSection)
+      .map(node => node.props.title)
+    assert.equal(sectionTitles.includes('触发规则'), false)
+    assert.equal(sectionTitles.includes('兼容字段'), false)
+    const foldKeys = page.nodes()
+      .filter(node => node.tag === page.ui.StageSection)
+      .map(node => node.props.foldKey)
+    assert.equal(foldKeys.includes('worldbook-detail:entry-rules'), false)
+    assert.equal(foldKeys.includes('worldbook-detail:entry-compat'), false)
+  }
 })
 
 test('世界书页「人物卡」一节：点卡名打开这张卡，✕ 只解绑', () => {

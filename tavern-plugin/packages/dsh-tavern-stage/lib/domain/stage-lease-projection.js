@@ -11,42 +11,57 @@ const figureRefKey = ref => ref.packId + '/' + ref.figureId
 const LEASE_MAX_NAMES = 24
 
 // The library rows a lease lends from: every enabled figure of the installed packs no automatic writer owns (never another
-// card's person), less the copies of a figure also listed (a copy is the same person as its source: the source answers).
+// card's person). A listed source hides its copies only for search and name lookup, never an exact pick.
 export function leaseLibraryRows(packs) {
   const lendable = packs.filter(pack => pack?.manifest && !pack.automatic)
   const rows = packsFigureRows(lendable)
   const listed = new Set(rows.map(row => figureRefKey(row.ref)))
   const packOf = new Map(lendable.map(pack => [pack.manifest.id, pack]))
   // the row keeps its pack: the voice a lent figure speaks with is read from it (leaseVoice)
-  return rows.filter(row => !(row.sourceRefs || []).some(ref => ref.figureId && figureRefKey(ref) !== figureRefKey(row.ref) && listed.has(figureRefKey(ref)))).map(row => ({...row, pack:packOf.get(row.ref.packId)}))
+  return rows.map(row => ({...row, pack:packOf.get(row.ref.packId),
+    shadowed:row.sourceRefs?.some(ref => ref.figureId && figureRefKey(ref) !== figureRefKey(row.ref) && listed.has(figureRefKey(ref)))}))
+}
+
+export function leaseBoundVoiceLanguage(figure, pack) {
+  const voice = figure?.voice
+  return figure?.enabled !== false && voice?.voice && voice.source !== null && pack?.manifest.voiceLibrary?.voices[voice.voice]
+    ? figureVoiceLanguage(figure, pack) : null
+}
+
+export function leaseCastVoiceLanguage(rows, packs, speaker) {
+  const found = figureResolution.resolveFigureName(rows, {alias:speaker, name:speaker})
+  if (found.status !== 'resolved') return null
+  const pack = packs.find(row => row.manifest.id === found.ref.packId)
+  return leaseBoundVoiceLanguage(found.row.figure, pack)
 }
 
 // The voice a lent figure speaks with: the one its own pack binds it to (the stage's one voice path, asset-pack-speech.js
 // lent voices), or null = not voiced (no binding, or 「不配音」). {voiceKey, language, voiceId}: the client's clip cache key and 配音语言.
 export function leaseVoice(row, extension) {
-  const {figure, pack, ref} = row, voice = figure?.voice
-  if (row.enabled === false || !voice?.voice || voice.source === null || !pack?.manifest.voiceLibrary?.voices[voice.voice]) return null
-  return {voiceKey:figureVoiceKey(ref, figure, pack, extension), language:figureVoiceLanguage(figure, pack), voiceId:voice.voice}
+  const {figure, pack, ref} = row
+  const language = row.enabled === false ? null : leaseBoundVoiceLanguage(figure, pack)
+  return language ? {voiceKey:figureVoiceKey(ref, figure, pack, extension), language, voiceId:figure.voice.voice} : null
 }
 
 export function leaseNamedFigure(rows, name) {
-  const found = figureResolution.resolveFigureName(rows, {alias:name, name})
+  const found = figureResolution.resolveFigureName(rows.filter(row => !row.shadowed), {alias:name, name})
   return found.status === 'resolved' ? leasePickedFigure(rows, found.ref) ?? null : null
 }
 
-function leasePickedFigure(rows, ref) {
+export function leasePickedFigure(rows, ref) {
   return rows.find(row => row.enabled !== false && figureRefKey(row.ref) === figureRefKey(ref))
 }
 
-// The names a lease shows that the card's own cast does not know (the shared resolver answers 'unknown'), each resolved over
-// the library rows by the same resolver: exact name or alias, one figure only; a name the game picked a figure for
-// (figures: {[name]: {packId, figureId}}, the player's choice from searchLeaseFigures) is that figure, with no guess. → [[name, ref]].
+// Explicit picks are identities, not hints. Only unpicked names consult the card or the library by name.
 export function leaseLentFigures(castRows, libraryRows, names, figures = {}) {
   const lent = []
   for (const name of names) {
+    if (Object.hasOwn(figures, name)) {
+      const picked = leasePickedFigure(libraryRows, figures[name])
+      if (picked) lent.push([name, picked.ref])
+      continue
+    }
     if (figureResolution.resolveFigureName(castRows, {alias:name, name}).status !== 'unknown') continue
-    const picked = Object.hasOwn(figures, name) ? leasePickedFigure(libraryRows, figures[name]) : null
-    if (picked) { lent.push([name, picked.ref]); continue }
     const found = leaseNamedFigure(libraryRows, name)
     if (found) lent.push([name, found.ref])
   }
@@ -64,7 +79,7 @@ export function searchLeaseFigures(rows, query, limit = LEASE_SEARCH_LIMIT) {
   if (!needle) return []
   const found = []
   for (const row of rows) {
-    if (row.enabled === false) continue
+    if (row.enabled === false || row.shadowed) continue
     let best = null
     for (const [index, label] of [row.name, ...(row.aliases || [])].entries()) {
       const text = searchText(label)
@@ -90,15 +105,19 @@ export async function projectStageLease({consumer, actors = [], names = [], figu
   const {presentation, allowedPackIds} = consumer
   const castRows = await presentation.figureRows()
   const wanted = [...new Set([...names, ...actors.map(actor => actor.name)].filter(name => typeof name === 'string' && name.trim()))].slice(0, LEASE_MAX_NAMES)
-  const unknown = wanted.filter(name => figureResolution.resolveFigureName(castRows, {alias:name, name}).status === 'unknown')
+  const picked = name => Object.hasOwn(figures, name)
+  const issues = []
+  const unknown = wanted.filter(name => picked(name) || figureResolution.resolveFigureName(castRows, {alias:name, name}).status === 'unknown')
   const library = unknown.length ? await libraryRows() : []
   const lent = unknown.length ? leaseLentFigures(castRows, library, unknown, figures) : []
   const roster = Object.fromEntries(lent.map(([name, ref]) => [standInKey(name), {figure:ref, standIn:name}]))
   const rows = lent.length ? await presentation.figureRows(roster) : castRows
   const lentAlias = new Map(lent.map(([name]) => [name, standInKey(name)]))
+  for (const name of wanted) if (picked(name) && !lentAlias.has(name)) issues.push({name, kind:'figure'})
   const characterOf = async (name, options) => {
     const alias = lentAlias.get(name)
     if (alias) return presentation.character(alias, {...options, actor:roster[alias], figureRows:rows})
+    if (picked(name)) return null
     const found = figureResolution.resolveFigureName(castRows, {alias:name, name})
     return found.status === 'resolved' ? presentation.character(found.actorKey, {...options, figureRows:rows}) : null
   }
@@ -106,6 +125,9 @@ export async function projectStageLease({consumer, actors = [], names = [], figu
   for (const actor of actors.slice(0, 4)) {
     const character = await characterOf(actor.name, {emotion:actor.emotion, live2d, spine})
     if (!character || seen.has(character.alias)) continue
+    if (picked(actor.name) && character.form === 'avatar' && character.diagnostics?.includes('stage-form-unavailable')) {
+      issues.push({name:actor.name, kind:'image'})
+    }
     seen.add(character.alias)
     characters.push(await presentation.materialize(character, {descriptors:true}))
   }
@@ -120,9 +142,14 @@ export async function projectStageLease({consumer, actors = [], names = [], figu
   const permitted = selected?.background && allowedPackIds.includes(selected.background.packId) ? selected : null
   const projected = await presentation.scene({scene:permitted}, {snap:true, descriptors:true, performanceAllowed:false})
   // a lent figure's image colour, as a card's own character carries it (card-stage.js: imageColor, else autoColor)
-  const colorOf = ref => { const figure = library.find(row => figureRefKey(row.ref) === figureRefKey(ref))?.figure; return (figure?.imageColor ?? figure?.autoColor ?? '').toLowerCase() }
-  const voiceOf = ref => { const row = library.find(row => figureRefKey(row.ref) === figureRefKey(ref)); return row ? leaseVoice(row, presentation.extension) : null }
-  return {characters, avatars, lent:lent.map(([name, ref]) => ({name, alias:lentAlias.get(name), color:colorOf(ref), ref:{packId:ref.packId, figureId:ref.figureId}, voice:voiceOf(ref)})), scene:projected}
+  const seats = lent.map(([name, ref]) => {
+    const row = leasePickedFigure(library, ref)
+    const voice = leaseVoice(row, presentation.extension), binding = row.figure.voice
+    if (picked(name) && binding?.voice && binding.source !== null && !voice) issues.push({name, kind:'voice'})
+    return {name, alias:lentAlias.get(name), color:(row.figure.imageColor ?? row.figure.autoColor ?? '').toLowerCase(),
+      ref:{packId:ref.packId, figureId:ref.figureId}, voice}
+  })
+  return {characters, avatars, lent:seats, ...(issues.length ? {issues} : {}), scene:projected}
 }
 
 // stage.borrow normalizes both forms to the same scene selection before publishing the lease.

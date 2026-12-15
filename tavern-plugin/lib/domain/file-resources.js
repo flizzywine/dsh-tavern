@@ -6,13 +6,62 @@ import { createDurableFilePromotion } from '../durable-file-promotion.js'
 import { createResourceMutationJournal } from './resource-mutation-journal.js'
 import { inspectPreset } from './preset-reading.js'
 import { cardPngBytes, isPng, pngWithTextChunks } from './card-assets.js'
-import { decodeTextResourceByEncoding, detectAndDecodeTextResource } from './text-encoding.js'
+import { DEFAULT_TEXT_RESOURCE_ENCODING_ERROR, decodeTextResourceByEncoding, detectAndDecodeTextResource } from './text-encoding.js'
 
 const KIND_DIR = Object.freeze({ card: 'cards', preset: 'presets', source: 'materials', script: 'scripts', worldbook: 'worldbooks' })
 const ENCODING_DETECTED_KINDS = new Set(['source', 'script'])
 const TEXT_ENCODING_CACHE_LIMIT = 256
+const DEFAULT_MAX_TEXT_RESOURCE_BYTES = 32 * 1024 * 1024
+const TEXT_HEADER_PROBE_BYTES = 4096
+const BINARY_MEDIA_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif', '.ico', '.tif', '.tiff', '.heic', '.heif', '.psd',
+  '.mp3', '.wav', '.ogg', '.flac', '.aac', '.m4a', '.opus', '.wma',
+  '.mp4', '.webm', '.mov', '.mkv', '.avi', '.m4v', '.wmv',
+  '.zip', '.7z', '.rar', '.tar', '.gz', '.bz2', '.xz',
+  '.pdf', '.woff', '.woff2', '.ttf', '.otf', '.eot',
+  '.exe', '.dll', '.so', '.dylib', '.wasm', '.bin', '.sqlite', '.db'
+])
 const INTERNAL_FILE_PATTERNS = Object.freeze([/\.write-lock$/i, /\.pending-\d+-[0-9a-f-]+$/i, /\.staging-[0-9a-f-]+$/i])
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
+
+export function isBinaryMediaResourcePath(relativePath) {
+  const ext = path.posix.extname(str(relativePath).replace(/\\/g, '/')).toLowerCase()
+  return ext !== '' && BINARY_MEDIA_EXTENSIONS.has(ext)
+}
+
+function hasKnownBinaryMagic(bytes) {
+  if (!bytes || bytes.length < 4) return false
+  // PNG, JPEG, GIF, RIFF/WEBP, ZIP, PDF
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return true
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true
+  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
+    && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return true
+  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return true
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07) && bytes[3] === 0x04) return true
+  if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) return true
+  return false
+}
+
+export function assertTextResourceHeader(bytes, relativePath = '') {
+  if (!bytes || bytes.length === 0) return
+  const hasUtf32Bom = bytes.length >= 4 && (
+    (bytes[0] === 0xff && bytes[1] === 0xfe && bytes[2] === 0 && bytes[3] === 0)
+    || (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0xfe && bytes[3] === 0xff)
+  )
+  const hasUtf16Bom = bytes.length >= 2 && (
+    (bytes[0] === 0xff && bytes[1] === 0xfe)
+    || (bytes[0] === 0xfe && bytes[1] === 0xff)
+  )
+  if (hasKnownBinaryMagic(bytes) || hasUtf32Bom || (!hasUtf16Bom && bytes.includes(0))) {
+    const ext = path.posix.extname(str(relativePath).replace(/\\/g, '/')).toLowerCase()
+    if (ext === '') {
+      throw Object.assign(new Error('不支持以文本方式读取媒体/二进制文件: ' + relativePath), { code: 'DSH_TAVERN_NON_TEXT_RESOURCE' })
+    }
+    throw Object.assign(new Error(DEFAULT_TEXT_RESOURCE_ENCODING_ERROR), { code: 'DSH_TAVERN_TEXT_ENCODING' })
+  }
+}
 
 function isInternalFile(name) {
   return INTERNAL_FILE_PATTERNS.some(function (pattern) { return pattern.test(name) })
@@ -91,6 +140,8 @@ export function createFileResourceStore(options = {}) {
   const legacyRoot = path.join(dataRoot, 'legacy-id-storage')
   const markerPath = path.join(dataRoot, '.file-resources-v1.json')
   const durableFiles = options.files || createDurableFilePromotion(options.filePromotion)
+  const maxTextBytes = Number.isFinite(options.maxTextBytes) && options.maxTextBytes > 0
+    ? Number(options.maxTextBytes) : DEFAULT_MAX_TEXT_RESOURCE_BYTES
   const textEncodingCache = new Map()
   const mutations = options.mutations || createResourceMutationJournal({
     dataRoot,
@@ -311,9 +362,28 @@ export function createFileResourceStore(options = {}) {
       const value = await durableFiles.read(target)
       return value === undefined ? undefined : value.toString('utf8')
     }
+    if (isBinaryMediaResourcePath(normalized)) {
+      forgetTextEncoding(target)
+      throw Object.assign(new Error('不支持以文本方式读取媒体/二进制文件: ' + normalized), { code: 'DSH_TAVERN_NON_TEXT_RESOURCE' })
+    }
     const loaded = typeof durableFiles.readWithVersion === 'function'
-      ? await durableFiles.readWithVersion(target)
-      : await durableFiles.read(target).then(bytes => bytes === undefined ? undefined : { bytes, version: '' })
+      ? await durableFiles.readWithVersion(target, {
+        maxBytes: maxTextBytes,
+        probeBytes: TEXT_HEADER_PROBE_BYTES,
+        onProbe: head => assertTextResourceHeader(head, normalized)
+      })
+      : await durableFiles.read(target).then(bytes => {
+        if (bytes === undefined) return undefined
+        if (bytes.length > maxTextBytes) {
+          throw Object.assign(new Error('文件体积超出单文件文本读取上限'), {
+            code: 'DSH_TAVERN_TEXT_TOO_LARGE',
+            size: bytes.length,
+            maxBytes: maxTextBytes
+          })
+        }
+        assertTextResourceHeader(bytes.subarray(0, TEXT_HEADER_PROBE_BYTES), normalized)
+        return { bytes, version: '' }
+      })
     if (loaded === undefined) {
       forgetTextEncoding(target)
       return undefined
@@ -377,10 +447,14 @@ export function createFileResourceStore(options = {}) {
     return result.sort(zhCollator.compare)
   }
 
-  async function list(kind) {
+  async function list(kind, options = {}) {
     const dir = KIND_DIR[kind]
     if (dir === undefined) throw new Error('未知资源类型: ' + kind)
-    return (await scanFiles(path.join(resourcesRoot, dir), '')).map(function (name) { return dir + '/' + name })
+    const files = (await scanFiles(path.join(resourcesRoot, dir), '')).map(function (name) { return dir + '/' + name })
+    if (kind === 'source' && options?.includeBinary !== true) {
+      return files.filter(function (relative) { return !isBinaryMediaResourcePath(relative) })
+    }
+    return files
   }
 
   let copyTail = Promise.resolve()
@@ -457,7 +531,21 @@ export function createFileResourceStore(options = {}) {
       })
       return relative
     }
-    let rawName = safeResourceName(payload && payload.name || '未命名人物卡.json')
+    let fallbackName = payload && typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : ''
+    if (!fallbackName) {
+      const cardDisplayName = (payload && payload.data && typeof payload.data.name === 'string' && payload.data.name.trim())
+        || (card && card.raw && card.raw.data && typeof card.raw.data.name === 'string' && card.raw.data.name.trim())
+        || (card && card.data && typeof card.data.name === 'string' && card.data.name.trim())
+        || (card && typeof card.name === 'string' && card.name.trim())
+        || ''
+      if (cardDisplayName) {
+        const sanitized = cardDisplayName.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/, '').trim()
+        if (sanitized && sanitized !== '.' && sanitized !== '..' && !WINDOWS_RESERVED.test(sanitized)) {
+          fallbackName = sanitized.toLowerCase().endsWith('.json') ? sanitized : sanitized + '.json'
+        }
+      }
+    }
+    let rawName = safeResourceName(fallbackName || '未命名人物卡.json')
     if (options.unique) {
       const parsed = path.parse(rawName)
       for (let suffix = 1; ; suffix += 1) {

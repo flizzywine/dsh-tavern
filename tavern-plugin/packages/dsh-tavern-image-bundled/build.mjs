@@ -18,7 +18,7 @@ async function minifyImageJs(source) {
 }
 
 const root = new URL('./', import.meta.url)
-const sharedFragments = { 'prompt-entry-catalog.js': 'lib/prompt-entry-catalog.js', 'transport.js': 'lib/client/transport.js', 'capabilities.js': 'lib/image-provider-capabilities.js', 'job-limits.js': 'lib/job-limits.js', 'outfit-parts.js': 'lib/outfit-parts.js', 'library-prompts.js': 'lib/library-prompts.js', 'draw-strategy.js': 'lib/draw-strategy-options.js' }
+const sharedFragments = { 'prompt-entry-catalog.js': 'lib/prompt-entry-catalog.js', 'transport.js': 'lib/client/transport.js', 'capabilities.js': 'lib/image-provider-capabilities.js', 'job-limits.js': 'lib/job-limits.js', 'outfit-parts.js': 'lib/outfit-parts.js', 'library-prompts.js': 'lib/library-prompts.js', 'draw-strategy.js': 'lib/draw-strategy-options.js', 'story-prompt.js': 'lib/story-prompt.js' }
 const fragments = new Set(['media.js', 'image-display.js', 'workflow-lora.js', 'image-editor.js', 'legacy-worldbook.js', 'settings-fields.js', 'sortable-rows.js', 'prompt-structure-editor.js', 'prompt-workspace.js', 'prompt-entry-library.js', 'draft-state.js', 'prompt-forms.js', 'prompt-style.js', 'settings.js', 'card-worldbook.js', 'masonry-grid.js', 'card-gallery.js', ...Object.keys(sharedFragments)])
 const normalize = value => value.replace(/\r\n?/g, '\n')
 

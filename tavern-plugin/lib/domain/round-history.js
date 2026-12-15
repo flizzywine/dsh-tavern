@@ -858,7 +858,7 @@ export function createRoundHistory({
     const merged = { ...last, turn: first.turn, beforeRevision: first.beforeRevision, foreground: { ...last.foreground, nodes: first.foreground.nodes }, background: [...background.values()] }
     if (first.before) merged.before = first.before; else delete merged.before
     const revision = Number(chat._storageRevision || 0)
-    const head = typeof chats.patch === 'function' ? await chats.patch(chatId, revision, [{ op: 'set', path: ['rollbackUndo'], value: { ...merged, storageRevision: revision + 1 } }], { source: 'rollback.undo-point' }) : undefined
+    const head = typeof chats.patch === 'function' ? await chats.patch(chatId, revision, [{ op: 'set', path: ['rollbackUndo'], value: { ...merged, storageRevision: revision + 1 } }], { source: 'rollback.undo-point', returnProjection: ['id', '_storageRevision', 'updatedAt', 'rollbackUndo'] }) : undefined
     const saved = head ? { ...chat, ...head, messages: chat.messages } : await updateChat(chatId, current => {
       if (!isDeepStrictEqual(current.rollbackUndo, last)) return current
       current.rollbackUndo = { ...merged, storageRevision: Number(current._storageRevision || 0) + 1 }
@@ -1058,7 +1058,7 @@ export function createRoundHistory({
     if (changes.some(c => c.path[0] === 'messages' || c.path[0] === 'id')) return undefined
     if (count > restoredCount) changes.push({ op: 'splice', path: ['messages'], index: restoredCount, deleteCount: count - restoredCount, items: [] })
     restoredIndices.forEach((index, offset) => { if (index < restoredCount) changes.push({ op: 'set', path: ['messages', index], value: restoredRows.chat.messages[offset] }) })
-    const saved = await chats.patch(chat.id, revision, changes, { source: 'rollback' })
+    const saved = await chats.patch(chat.id, revision, changes, { source: 'rollback', returnProjection: ['id', '_storageRevision', 'updatedAt'] })
     if (!saved) return undefined
     const committed = { ...rolled, _storageRevision: saved._storageRevision, updatedAt: saved.updatedAt, messages: createScopedMessages(restoredCount) }
     return await finishRollback({
@@ -1074,7 +1074,7 @@ export function createRoundHistory({
       },
       saveUndoPoint: async () => {
         const point = readyRollbackUndo(undo, committed, session, saved._storageRevision + 1)
-        const head = await chats.patch(chat.id, saved._storageRevision, [{ op: 'set', path: ['rollbackUndo'], value: point }], { source: 'rollback.undo-point' })
+        const head = await chats.patch(chat.id, saved._storageRevision, [{ op: 'set', path: ['rollbackUndo'], value: point }], { source: 'rollback.undo-point', returnProjection: ['id', '_storageRevision', 'updatedAt', 'rollbackUndo'] })
         if (head) return { ...committed, ...head, messages: committed.messages }
         return updateChat(chat.id, current => {
           if (current.timeline?.branchId !== committed.timeline.branchId || current.timeline?.revision !== committed.timeline.revision) return current
@@ -1160,13 +1160,13 @@ export function createRoundHistory({
         const result = undo({ ...header, messages: [] }), changes = headerDiff({ ...header, messages: [] }, result)
         if (changes.some(c => c.path[0] === 'messages' || c.path[0] === 'id')) throw new Error('找不到回退前的恢复点')
         changes.push(...bounded.changes)
-        let head = await chats.patch(chat.id, chat._storageRevision, changes, { source: 'rollback.undo' })
+        let head = await chats.patch(chat.id, chat._storageRevision, changes, { source: 'rollback.undo', returnProjection: ['id', '_storageRevision', 'updatedAt'] })
         if (!head) {
           const latest = await chats.readRecent(chat.id), moved = await chats.changedSince(chat.id, chat._storageRevision)
           if (!latest || !moved || moved.indices.length !== 0 || latest.rollbackUndo?.id !== chat.rollbackUndo?.id
             || latest.timeline?.branchId !== chat.timeline?.branchId || Number(latest.timeline?.revision) !== Number(chat.timeline?.revision)
             || latest.messages.length !== chat.messages.length) throw new Error('回退期间聊天已被其他操作修改，请刷新后重试')
-          head = await chats.patch(chat.id, moved.revision, changes, { source: 'rollback.undo' })
+          head = await chats.patch(chat.id, moved.revision, changes, { source: 'rollback.undo', returnProjection: ['id', '_storageRevision', 'updatedAt'] })
         }
         if (!head) throw new Error('回退期间聊天已被其他操作修改，请刷新后重试')
         restored = { ...result, ...head, messages: createScopedMessages(bounded.count) }

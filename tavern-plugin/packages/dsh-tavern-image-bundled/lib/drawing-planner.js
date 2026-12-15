@@ -10,7 +10,7 @@ import { imageAnchorText } from './scene-context.js'
 // Only completed translations are shared across messages.
 export function createDrawingPlanner({
   request, llm, translationCache, sessionId, signal, report, task,
-  provider, model, plannerEffort, imageGeneration, useTavernBackground, runAgent,
+  provider, model, plannerEffort, imageGeneration, useTavernBackground, runAgent, historyRecall,
 }) {
   const {
     plannerMode, nativeBackend, readsChinese, plannerConfig, plannerStrategy, negativePromptEnabled,
@@ -53,9 +53,9 @@ export function createDrawingPlanner({
   const drawingKey = plan => JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.call.styleId,
     plan.call.composition, plan.call.interaction, plan.people.map(c =>
     [c.personId || c.who, c.extra, c.action.trim(), c.target, c.outfit, c.back_view, c.position, c.visibility])])
-  const nativePlanner = Boolean(imageGeneration && useTavernBackground && typeof runAgent === 'function')
+  const nativePlanner = Boolean(imageGeneration && (useTavernBackground || storyAssets) && typeof runAgent === 'function')
   const runNative = async (request, limit = want, lookup = Boolean(storyAssets && request.onDrawImage)) => {
-    const result = await runBackgroundStoryImageAgent(runAgent, request, { assets: storyAssets, limit, lookup,
+    const result = await runBackgroundStoryImageAgent(runAgent, request, { assets: storyAssets, limit, lookup, historyRecall,
       readKey(input) {
         const key = drawingKey(readDrawing(input))
         if (validDrawings.has(key)) throw new Error('这张分镜已在前一批提交，请改选画面')

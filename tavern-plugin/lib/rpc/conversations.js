@@ -7,7 +7,7 @@ export function createConversationHandlers(deps) {
   return {
     async listSessions(args) {
       const settings = await readTavernSettings()
-      return { sessions: (await listTavernSessions()).filter(chat => chat.requestMode !== 'sillytavern'), capabilities: { trustedCardMode: settings.trustedCardMode } }
+      return { sessions: (await listTavernSessions()).filter(chat => chat.requestMode !== 'sillytavern'), capabilities: { trustedCardMode: settings.trustedCardMode !== false } }
     },
     async loadSessionPreviews(args) {
       const chatIds = Array.isArray(args?.chatIds) ? args.chatIds.map(str).filter(Boolean) : []

@@ -142,20 +142,24 @@ export function createWorldbookService({ root, defaultFormat, backendIds, logger
   }
 
   // The planner needs a stable entry index, without the editor's per-book summaries.
-  async function plannerEntries(id, mode, agentRules) {
-    const selection = await selected(id, 'image')
-    if (selection) return { entries: selection.book.entries, mode: selection.format || mode, selected: true }
+  async function plannerEntries(id, mode, agentRules, { strict = false } = {}) {
+    const selection = strict && id ? await readSelected(id, 'image') : await selected(id, 'image')
+    if (selection) {
+      const entries = selection.book.entries.map((entry, index) => ({ ...entry, index }))
+      return { id, name: selection.book.name, entries, mode: selection.format || mode, selected: true }
+    }
     const books = await store.readBookSet(format(mode))
     const entries = FORMAT_WORLDBOOK_GROUPS.flatMap(key => books[key].entries)
+    if (agentRules) entries.unshift(...(await agentRules).map(entry => ({ ...entry })))
     entries.forEach((entry, index) => { entry.index = index })
-    return { entries: agentRules ? [...await agentRules, ...entries] : entries, mode, selected: false }
+    return { id: '', name: books.main.name, entries, mode, selected: false }
   }
 
   async function libraryBooks(purpose) {
     const ids = await store.listLibraryBooks()
     const books = await Promise.all(ids.map(id => readFile(async () => {
       try {
-        const document = await store.readLibraryBook(id)
+        const document = purpose ? await store.readLibrarySummary(id) : await store.readLibraryBook(id)
         if (!document) return null
         if (!purpose) return { id, document }
         return document.purpose === purpose ? { id, name: document.name } : null
@@ -182,6 +186,14 @@ export function createWorldbookService({ root, defaultFormat, backendIds, logger
       if (book.purpose !== purpose) throw new Error('世界书用途不符')
       await store.writeLibraryBook(bookId, { ...book, name })
       return bookId
+    })
+  }
+
+  function removeLibraryBook({ bookId, purpose, expectedName }, commit) {
+    return write(async () => {
+      const book = await requireBook(bookId)
+      if (book.purpose !== purpose || book.name !== expectedName) throw new Error('世界书已变更，请重新选择')
+      await store.archiveLibraryBook(bookId, commit)
     })
   }
 
@@ -258,7 +270,7 @@ export function createWorldbookService({ root, defaultFormat, backendIds, logger
   }
 
   return {
-    format, readSelected, selected, plannerEntries, libraryBooks, saveLibraryBook, importBook, updateEntry, addEntry,
+    format, readSelected, selected, plannerEntries, libraryBooks, saveLibraryBook, removeLibraryBook, importBook, updateEntry, addEntry,
     exportBook, backup, restore,
     load: mode => store.readFormat(format(mode)),
     upgradeStatus: key => store.getUpgradeStatus(bookKey(key)),

@@ -1,6 +1,7 @@
 import { parse as parseYaml } from 'yaml'
 import { validateMvuLimits, initialMvuLimitViolations } from './mvu-limits.js'
 import { promptSection } from './prompt-section.js'
+import { filterDirectoryEntriesForForeground, hasForegroundHiddenRules } from './mvu-foreground-visibility.js'
 
 const INITVAR_TITLE = /^\s*(?:\d+[a-z]?[_\s.-]*)?\[initvar\]/i
 
@@ -202,10 +203,14 @@ export function mergePhasedMvuIntoVariables(currentVariables, rawNodeInit) {
   return { variables: base, addedPaths, changed }
 }
 
-export function formatVariableDirectoryDelta(nodeTitle, addedPaths) {
+export function formatVariableDirectoryDelta(nodeTitle, addedPaths, foregroundPolicy = null) {
   if (!Array.isArray(addedPaths) || addedPaths.length === 0) return ''
+  const visible = hasForegroundHiddenRules(foregroundPolicy)
+    ? filterDirectoryEntriesForForeground(addedPaths, foregroundPolicy)
+    : addedPaths
+  if (visible.length === 0) return ''
   const header = `Story stage switched to "${nodeTitle}". Newly unlocked variable paths under stat_data (call tavern_read_variables with list, search, or read for live values):\n`
-  return promptSection('variable_directory_delta', header + JSON.stringify(addedPaths))
+  return promptSection('variable_directory_delta', header + JSON.stringify(visible))
 }
 
 /**

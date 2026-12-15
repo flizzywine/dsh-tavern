@@ -192,7 +192,7 @@ test('transfer bundles migrate a CHARX card using the native card archive; indiv
   assert.match(item.entry, /\.dshcard$/)
   const transfer = createTransferImport({ fileResources: target.fileResources, cardArchives: target.files.cardArchives,
     worldBooks: { catalog: async () => ({ standalone: [] }) }, presetLibrary: { catalog: async () => ({ presets: [] }) },
-    userPreferenceProfile: { read: async () => ({ profiles: [] }) }, regexManager: { read: async () => ({ global: [] }) },
+    regexManager: { read: async () => ({ global: [] }) },
     readTavernSettings: async () => ({}) })
   assert.equal((await transfer.preview(bundle.manifest, bundle.files)).canApply, true)
   const request = { manifest: bundle.manifest, files: bundle.files }

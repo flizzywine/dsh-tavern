@@ -175,7 +175,7 @@ function inspectImage(bytes, mediaType, max) {
 export function createAssetGeneration({store, imageProvider = () => null, getLibrary, now = Date.now,
   readTemplate = kind => readFile(new URL(`../../presets/asset-gen/templates/${kind}.md`, import.meta.url), 'utf8'),
   planTtlMs = 15 * 60_000, candidateTtlMs = 24 * 60 * 60_000, timeoutMs = 5 * 60_000, linkedAppearance = async () => null, readCardStyle = async () => null}) {
-  const genStyle = createAssetGenStyle({imageProvider, getLibrary, readCardStyle})
+  const genStyle = createAssetGenStyle({imageProvider, getLibrary, readCardStyle, store})
   const plans = new Map(), pendingBytes = new Map(), controllers = new Map(), tasks = new Set()
   let jobs, queue = Promise.resolve(), disposed = false
   const save = () => store.updateJson(INDEX, () => jobs)
@@ -541,7 +541,7 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       } finally { controllers.delete(key) }
     },
     // 自动选角 (auto cast): the prompt and output of one automatic picture, from the same templates as the asset pictures. figure {ref, name, emotions}: its 外貌 is its 配图 人物库 record's (方案甲), else `appearance`
-    // Before the record exists, appearance comes from the assistant. 画风 follows the card and its 自动素材 pack.
+    // Before the record exists, appearance comes from the assistant. 画风 is the card's chain (我的画风, the card, its packs).
     async autoPrompt({kind, figure, emotionId, userPrompt = '', fromSettei = false, appearance = '', cardPath}) {
       assert(['identity-settei','sprite'].includes(kind), 'INVALID_ARGUMENT', '未知素材类型')
       const chain = await genStyle.links({cardPath})
@@ -569,6 +569,8 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       return use ? {...menu, current:{...menu.resolved[use], use}} : menu
     },
     cardImageStyle: cardPath => genStyle.cardImageStyle(cardPath),
+    // 我的画风 of a card (cardPath) per kind: {use, style: a preset id | null}, or {style: null} for all; answers the card's 画风 menu.
+    savePlayerStyle: ({cardPath, use, style} = {}) => genStyle.setPlayerStyle({cardPath, use, style}),
     get: ({jobId}) => serial(() => publicJob(find(jobId))),
     list: ({packId}) => serial(() => { validateUuid(packId); return Object.values(jobs).filter(j => j.target.packId === packId).map(publicJob) }),
     read: ({jobId,emotionId,forImport = false}) => serial(async () => {

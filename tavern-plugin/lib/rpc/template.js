@@ -112,7 +112,27 @@ export function createTemplateHandlers(deps) {
           }
         }
       }
-      return { context: args?.eventId ? await tavernScriptHostAdapter.transactionContext(args.sessionId,args.eventId) : await tavernScriptHostAdapter.context(args && args.sessionId) }
+      const context = args?.eventId
+        ? await tavernScriptHostAdapter.transactionContext(args.sessionId, args.eventId)
+        : await tavernScriptHostAdapter.context(args && args.sessionId, undefined, '', undefined, { includeCharacter: true })
+      if (!args?.eventId && context && typeof readCardExtensions === 'function') {
+        try {
+          const chat = typeof chatHeaderForSession === 'function'
+            ? await chatHeaderForSession(args?.sessionId, ['id', 'cardPath', 'cardId', 'cardDefinitionSnapshot', 'regexOverrides'])
+            : await chatForSession(args?.sessionId)
+          if (chat?.cardPath) {
+            const extensions = await readCardExtensions(chat.cardPath, chat)
+            if (extensions) {
+              context.regexScripts = {
+                global: Array.isArray(extensions.globalRegexScripts) ? extensions.globalRegexScripts : (context.regexScripts?.global || []),
+                preset: Array.isArray(context.regexScripts?.preset) ? context.regexScripts.preset : [],
+                character: Array.isArray(extensions.characterRegexScripts) ? extensions.characterRegexScripts : (context.regexScripts?.character || [])
+              }
+            }
+          }
+        } catch {}
+      }
+      return { context }
     },
     async updateTavernHelperPrompts(args) {
       return await tavernScriptHostAdapter.updatePrompts(args && args.sessionId, args && args.operation, args && args.expectedLifecycleRevision, args && args.eventId)
@@ -134,6 +154,16 @@ export function createTemplateHandlers(deps) {
     },
     async deleteTavernHelperMessages(args) {
       return await tavernScriptHostAdapter.deleteMessages(args?.sessionId, args?.messageIds, args?.expectedLifecycleRevision, args?.eventId)
+    },
+    async createTavernHelperWorldbook(args) {
+      return await tavernScriptHostAdapter.createWorldbook(
+        args?.sessionId,
+        args?.name,
+        args?.entries,
+        args?.expectedLifecycleRevision,
+        args?.eventId,
+        { overwrite: args?.overwrite === true }
+      )
     },
     async rebindTavernHelperWorldbooks(args) {
       return await tavernScriptHostAdapter.rebindWorldbooks(args?.sessionId, args?.binding, args?.expectedLifecycleRevision, args?.eventId)
@@ -208,6 +238,9 @@ export function createTemplateHandlers(deps) {
     async saveTavernChatData(args) {
       return await tavernScriptHostAdapter.saveChatData(args && args.sessionId, args && args.request)
     },
+    async syncTavernCustomMacros(args) {
+      return await tavernScriptHostAdapter.syncCustomMacros(args && args.sessionId, args && args.macros)
+    },
     async saveTavernExtensionSettings(args) {
       return await tavernScriptHostAdapter.saveExtensionSettings(args && args.sessionId, args && args.settings, args && args.expectedSettings)
     },
@@ -230,22 +263,20 @@ export function createTemplateHandlers(deps) {
       const sessionId = String(args?.sessionId || '')
       const runtimeId = String(args?.runtimeId || '')
       const isServer = runtimeId.startsWith('server-')
-      // A visible desktop page runs its game's card scripts; a visible phone
-      // keeps the server runtime warm; a hidden tab (inactive desktop tab or
-      // hidden mobile tab) stays lazy and only wakes the server when this game
-      // actually has active or pending script work.
+      // A visible desktop page runs its game's card scripts; a mobile page or
+      // hidden tab stays lazy and only wakes the server runtime when this game
+      // actually has active/pending script or MVU work (avoiding cold-boot idle
+      // spin when merely browsing history).
       if (deps.serverScripts && args?.foreground === true && !isServer) {
         if (args?.pageActive === true) {
           pagesInFront.set(sessionId, (deps.now || Date.now)())
-        } else if (args?.pageVisible === true) {
-          deps.serverScripts.demand(sessionId, { priority: 1 })
         } else if (!deps.pageInFront?.(sessionId)) {
           const dispatchBusy = deps.tavernScriptDispatch?.status?.(sessionId)?.busy === true
           const needed = dispatchBusy || await Promise.resolve(deps.serverScriptsNeeded?.(sessionId)).catch(() => false)
-          if (needed) deps.serverScripts.demand(sessionId)
-          if (args?.pageVisible === false && !dispatchBusy) {
+          if (needed) deps.serverScripts.demand(sessionId, args?.pageVisible === true ? { priority: 1 } : undefined)
+          if (!dispatchBusy && (args?.pageVisible === false || args?.pageVisible === true)) {
             tavernScriptHostAdapter.releaseRuntime(sessionId, runtimeId)
-            return { active: false, ready: false, event: null }
+            return { active: false, ready: false, event: null, ...(args?.pageVisible === true ? { serverManaged: true } : {}) }
           }
         }
       }

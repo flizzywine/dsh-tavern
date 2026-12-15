@@ -144,7 +144,7 @@
             // document. In particular, delayed callbacks query fixed IDs again.
             const parking = hostDocument.createElement ? hostDocument.createElement("html") : null;
             const parkingRoots = new Map();
-            if (parking) for (const root of roots) {
+            if (parking && typeof parking.appendChild === "function") for (const root of roots) {
                 const container = hostDocument.createElement(root === hostDocument.head ? "head" : "body");
                 parking.appendChild(container);
                 parkingRoots.set(root, container);

@@ -42,6 +42,38 @@ function storyRowProjection(row, turn, view, storyView) {
 	return row.projection
 }
 
+function storyRowAsyncHtmlFrameKeys(projection, options) {
+	if (!projection || typeof projectionPartsOf !== 'function' || typeof options.deferHtml === 'function') return []
+	const parts = projectionPartsOf(projection)
+	const keys = []
+	let htmlOrdinal = 0
+	for (let index = 0; index < parts.length; index++) {
+		const part = parts[index]
+		if (!part || part.kind !== 'html') continue
+		const htmlKey = 'html:' + String(htmlOrdinal++)
+		const content = String(part.content !== undefined ? part.content : part.html || '')
+		const inline = options.trustedCardMode !== false && typeof parseTavernInlineFragment === 'function'
+			&& typeof window !== 'undefined' && window.document
+			&& Boolean(parseTavernInlineFragment(content, window.document))
+		if (!inline) keys.push(htmlKey)
+	}
+	return keys
+}
+
+function storyRowNeedsHtmlHandoff(streamedText, projection, options) {
+	const trimmedStream = String(streamedText || '').trim()
+	if (!trimmedStream || !projection || typeof projectionPartsOf !== 'function') return []
+	const frameKeys = storyRowAsyncHtmlFrameKeys(projection, options)
+	if (!frameKeys.length) return []
+	const parts = projectionPartsOf(projection)
+	const markdownLen = parts.reduce(function (sum, part) {
+		return part && part.kind === 'markdown' ? sum + String(part.text || '').trim().length : sum
+	}, 0)
+	// 只有异步 HTML iframe 取代了流式正文（无 markdown 段，或剩余 markdown 显著短于流式原文）时才保留流式原文过渡。
+	if (markdownLen === 0 || markdownLen < trimmedStream.length * 0.5) return frameKeys
+	return []
+}
+
 function storyRowTextLength(projection, text) {
 	// HTML can carry megabytes of assets without taking up many lines on screen.
 	if (Array.isArray(projection?.parts)) {
@@ -298,6 +330,9 @@ function createTavernStoryTranscriptFeature(deps) {
 		: function (text, info) { return h(TavernStoryMarkdown, { text: text, labels: labels, streaming: Boolean(info && info.streaming) }) }
 	const renderProjection = typeof options.renderProjection === 'function' ? options.renderProjection
 		: (typeof renderTavernProjection === 'function' ? renderTavernProjection : null)
+	const canStageHtmlHandoff = typeof options.renderProjection !== 'function'
+		? typeof renderTavernProjection === 'function'
+		: options.enableHtmlHandoff === true
 	const mode = options.mode || data.createModeStore()
 	// 故事楼层是唯一展示模式；旧版本保存的“原生”偏好在升级后直接纠正。
 	mode.set(true)
@@ -551,6 +586,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		const row = props.row
 		const [renderRound, setRenderRound] = React.useState(false)
 		const [damperExpanded, setDamperExpanded] = React.useState(false)
+		const [, setHandoffTick] = React.useState(0)
+		const handoffRef = React.useRef({ wasStreaming: false, text: '', active: false, completed: false, pending: new Set() })
 		const floorNo = Number(row.floorNo) || 0
 		const floorCount = Number(props.transcript && props.transcript.floorCount) || 0
 		// Match the native assistant renderer: only the latest three floors mount
@@ -567,11 +604,69 @@ function createTavernStoryTranscriptFeature(deps) {
 		const mediaSessionId = row.role === 'assistant' ? String(props.sessionId || '') : ''
 		const turnView = typeof useTavernTurnView === 'function' ? useTavernTurnView(mediaSessionId) : null
 		const pluginMedia = typeof useTavernPluginMedia === 'function'
-			? useTavernPluginMedia(mediaSessionId, projectionTurn, playView && !row.streaming)
+			? useTavernPluginMedia(mediaSessionId, projectionTurn, playView, row.streaming === true)
 			: { key: null, items: [] }
 		const pluginText = playView && typeof createTavernPluginTextContext === 'function'
 			? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId: mediaSessionId, turn: projectionTurn, streaming: row.streaming === true })
 			: null
+		const projection = row.role === 'assistant' ? storyRowProjection(row, projectionTurn, props.view, props.storyView) : null
+		const trustedCardMode = props.helperView?.tavernRuntimePolicy?.trustedCardMode !== false
+		const handoff = handoffRef.current
+		if (row.role === 'assistant') {
+			if (row.streaming === true) {
+				if (handoff.active || handoff.completed) {
+					handoff.active = false
+					handoff.completed = false
+					handoff.pending.clear()
+				}
+				if (String(row.text || '').trim() !== '') {
+					handoff.wasStreaming = true
+					handoff.text = row.text
+				}
+			} else if (canStageHtmlHandoff && handoff.wasStreaming && !handoff.active && !handoff.completed) {
+				const frameKeys = storyRowNeedsHtmlHandoff(handoff.text, projection, { trustedCardMode: trustedCardMode, deferHtml: deferHtml })
+				if (frameKeys.length > 0) {
+					handoff.active = true
+					handoff.pending = new Set(frameKeys)
+				} else {
+					handoff.wasStreaming = false
+				}
+			} else if (handoff.active) {
+				const frameKeys = storyRowNeedsHtmlHandoff(handoff.text, projection, { trustedCardMode: trustedCardMode, deferHtml: deferHtml })
+				if (!frameKeys.length) {
+					handoff.active = false
+					handoff.completed = false
+					handoff.wasStreaming = false
+					handoff.pending.clear()
+				}
+			}
+		}
+		const handoffActive = row.role === 'assistant' && handoff.active === true
+		const handoffCompleted = row.role === 'assistant' && handoff.completed === true
+		const onHandoffFrameReady = React.useCallback(function (frameKey) {
+			const current = handoffRef.current
+			if (!current.active) return
+			current.pending.delete(frameKey)
+			if (current.pending.size === 0) {
+				current.active = false
+				current.completed = true
+				current.wasStreaming = false
+				setHandoffTick(function (v) { return v + 1 })
+			}
+		}, [])
+		React.useEffect(function () {
+			if (!handoffActive) return undefined
+			const timer = window.setTimeout(function () {
+				const current = handoffRef.current
+				if (!current.active) return
+				current.active = false
+				current.completed = true
+				current.wasStreaming = false
+				current.pending.clear()
+				setHandoffTick(function (v) { return v + 1 })
+			}, 1600)
+			return function () { window.clearTimeout(timer) }
+		}, [handoffActive])
 		if (row.role === 'user') {
 			const userText = row.text
 			const templateDisplay = row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey])
@@ -583,19 +678,17 @@ function createTavernStoryTranscriptFeature(deps) {
 			}),
 				h('div', { className: 'dsh-tavern-user-bubble' },
 					templateDisplay && typeof TavernMessageFrame === 'function'
-						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, eager: true })
+						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, trustedCardMode: trustedCardMode, eager: true })
 						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)),
 				h(StoryTranscriptActions, { row: row, transcript: props.transcript, sessionId: props.sessionId, running: props.running }))
 		}
-		const projection = storyRowProjection(row, projectionTurn, props.view, props.storyView)
-		const trustedCardMode = Boolean(props.helperView && props.helperView.tavernRuntimePolicy && props.helperView.tavernRuntimePolicy.trustedCardMode)
 		const helper = props.helperView && props.helperView.tavernHelper
 		const helperMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0
 			? row.absoluteIndex
 			: helper?.turnMessageIds?.[String(projectionTurn)]
-		const scriptLayer = !row.streaming && trustedCardMode && Number.isSafeInteger(helperMessageId)
+		const scriptLayer = trustedCardMode && Number.isSafeInteger(helperMessageId)
 			? { sessionId: String(props.sessionId || ''), messageId: helperMessageId } : null
-		const rendered = projection && renderProjection ? renderProjection(projection, {
+		const renderOptions = {
 			sessionId: String(props.sessionId || ''),
 			turn: projectionTurn,
 			streaming: row.streaming === true,
@@ -617,9 +710,17 @@ function createTavernStoryTranscriptFeature(deps) {
 			frameOwner: props.frameOwner,
 			executeSlash: props.executeSlash,
 			scriptLayer: scriptLayer,
-			eagerFrame: row.streaming === true || props.latest === true || (typeof tavernLatestProjectionTurn === 'function' && projectionTurn === tavernLatestProjectionTurn(props.view)),
-			deferHtml: deferHtml
-		}) : null
+			eagerFrame: handoffActive || row.streaming === true || props.latest === true || (typeof tavernLatestProjectionTurn === 'function' && projectionTurn === tavernLatestProjectionTurn(props.view)),
+			deferHtml: deferHtml,
+			onFrameReady: handoffActive ? onHandoffFrameReady : undefined
+		}
+		const rendered = projection && renderProjection ? renderProjection(projection, renderOptions) : null
+		const streamingHold = handoffActive && renderProjection
+			? renderProjection({ version: 1, turn: projectionTurn, text: handoff.text, mode: 'markdown', warnings: [] }, Object.assign({}, renderOptions, {
+				streaming: true,
+				onFrameReady: undefined
+			}))
+			: null
 		const rawBody = rendered || markdown(row.text, { greeting: row.greeting, streaming: row.streaming })
 		const legacyGreeting = !row.streaming && row.greeting && trustedCardMode && typeof mountTavernLegacyMessage === 'function'
 		const greetingSource = helper?.messages?.[0]?.message ?? row.text ?? ''
@@ -712,7 +813,25 @@ function createTavernStoryTranscriptFeature(deps) {
 					})
 					: null
 			})() : null,
-			h('div', { className: 'dsh-tavern-story-body' }, turnBody),
+			handoffActive
+				? h('div', { className: 'dsh-tavern-story-body', style: { position: 'relative' } },
+					(Array.isArray(streamingHold) ? streamingHold : [streamingHold]).concat(
+						h('div', {
+							key: 'stream-handoff-stage',
+							className: 'dsh-tavern-stream-handoff-stage',
+							'data-stream-handoff': 'loading',
+							'aria-hidden': 'true',
+							style: { position: 'absolute', left: 0, top: 0, width: '100%', maxHeight: '100%', overflow: 'hidden', opacity: 0, pointerEvents: 'none' }
+						}, turnBody)
+					))
+				: handoffCompleted
+					? h('div', { className: 'dsh-tavern-story-body' }, [
+						h('div', {
+							key: 'stream-handoff-stage',
+							className: 'dsh-tavern-stream-handoff-stage'
+						}, turnBody)
+					])
+					: h('div', { className: 'dsh-tavern-story-body' }, turnBody),
 			row.greeting && !props.running && props.helperView?.tavernHelper?.openingHost
 				? h(TavernOpeningNav, { sessionId: props.sessionId, opening: props.helperView.tavernHelper.openingHost,
 					lifecycleRevision: Number(props.helperView.tavernHelper.lifecycleRevision) || 0 }) : null,
@@ -869,18 +988,21 @@ function createTavernStoryTranscriptFeature(deps) {
 			|| activeLiveDamper.regeneration === true
 		) ? activeLiveDamper.outcome : regenDamperOutcome
 		const streamRef = React.useRef({
-			sessionId: sessionId, turn: null, nativeTurn: null, partial: null,
+			sessionId: sessionId, turn: null, nativeTurn: null, partial: null, textPartial: null,
+			targetUid: null, regenerating: false,
 			stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: props.running === true
 		})
 		if (streamRef.current.sessionId !== sessionId) {
 			streamRef.current = {
-				sessionId: sessionId, turn: null, nativeTurn: null, partial: null,
+				sessionId: sessionId, turn: null, nativeTurn: null, partial: null, textPartial: null,
+				targetUid: null, regenerating: false,
 				stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: props.running === true
 			}
 		}
 		if (props.running === true && !streamRef.current.running) {
 			streamRef.current = {
-				sessionId: sessionId, turn: null, nativeTurn: null, partial: null,
+				sessionId: sessionId, turn: null, nativeTurn: null, partial: null, textPartial: null,
+				targetUid: null, regenerating: false,
 				stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: true
 			}
 		} else if (props.running !== true) streamRef.current.running = false
@@ -903,38 +1025,63 @@ function createTavernStoryTranscriptFeature(deps) {
 			const partialNativeTurn = props.partial && Number.isInteger(props.partial.turn) && props.partial.turn > 0 ? props.partial.turn : null
 			const partialStep = props.partial && Number.isInteger(props.partial.step) ? props.partial.step : 0
 			if (previous.settledTurn !== liveTurn && previous.turn !== liveTurn) {
+				// 轮号从回退值切到权威值时，若本帧 props.partial 刚好清空，继承已缓存流式正文以免尾帧闪白。
+				const carrying = !props.partial && previous.turn !== null && previous.settledTurn === null
 				const steps = new Map()
 				if (reasoningState.text !== '') steps.set(partialStep, reasoningState)
+				else if (carrying) previous.stepReasonings.forEach(function (value, key) { steps.set(key, value) })
 				streamRef.current = {
-					sessionId: sessionId, turn: liveTurn, nativeTurn: partialNativeTurn, partial: props.partial,
-					stepReasonings: steps, activeStep: props.partial ? partialStep : null,
-					revision: transcript && transcript.revision, settledTurn: null, running: props.running === true
+					sessionId: sessionId,
+					turn: liveTurn,
+					nativeTurn: partialNativeTurn !== null ? partialNativeTurn : (carrying ? previous.nativeTurn : null),
+					partial: carrying && previous.partial ? previous.partial : props.partial,
+					textPartial: text !== '' ? props.partial : (carrying ? previous.textPartial : null),
+					targetUid: storyStreamUid || (carrying ? previous.targetUid : null),
+					regenerating: isRegenerating || (carrying && previous.regenerating === true),
+					stepReasonings: steps,
+					activeStep: props.partial ? partialStep : (carrying ? previous.activeStep : null),
+					revision: transcript && transcript.revision,
+					settledTurn: null,
+					running: props.running === true
 				}
 			} else if (previous.settledTurn !== liveTurn) {
 				if (partialNativeTurn !== null) previous.nativeTurn = partialNativeTurn
 				if (props.partial) previous.activeStep = partialStep
 				if (reasoningState.text !== '') previous.stepReasonings.set(partialStep, reasoningState)
+				if (text !== '') previous.textPartial = props.partial
 				if (text !== '' || reasoningState.text !== '') previous.partial = props.partial
+				if (storyStreamUid !== null) previous.targetUid = storyStreamUid
+				if (isRegenerating) previous.regenerating = true
 			}
 		}
 		const cached = streamRef.current
-		let partial = cached.turn === null ? null : cached.partial
-		const allowCommitted = liveTurn !== null && liveTurn === cached.turn
-		const finalRow = cached.turn === null || !transcript || !Array.isArray(transcript.messages) ? null : transcript.messages.find(function (entry) {
+		let partial = cached.turn === null ? null : (
+			tavernStoryTranscriptStreamText(cached.partial) !== '' ? cached.partial : (cached.textPartial || cached.partial)
+		)
+		const effectiveStreamUid = storyStreamUid || (cached.turn !== null ? cached.targetUid : null)
+		const awaitingFreshTranscript = Number.isSafeInteger(liveRevision) && Number.isSafeInteger(storyRevision) && liveRevision > storyRevision
+		const allowCommitted = (liveTurn !== null && liveTurn === cached.turn)
+			|| (cached.regenerating === true && cached.turn !== null && awaitingFreshTranscript)
+		const finalRow = cached.turn === null || !transcript || !Array.isArray(transcript.messages) ? null : transcript.messages.findLast(function (entry) {
 			if (!entry || !entry.message || entry.message.role !== 'assistant' || entry.message.placeholder === true) return false
 			// 重生成提交的是同一行：只有目标 UID 落成正文才算这份流已经结束。
-			if (storyStreamUid !== null) return entry.messageUid === storyStreamUid
+			if (effectiveStreamUid !== null) return entry.messageUid === effectiveStreamUid
 			return Number(entry.message.turn) === Number(cached.turn)
 		})
-		if (partial && finalRow && (cached.revision !== (transcript && transcript.revision) || (!props.running && !props.partial))) {
+		const transcriptAdvanced = cached.revision !== (transcript && transcript.revision)
+		// 重生成覆盖已有正文时，在拉回新版本 transcript 前不能被旧版本 finalRow 提前清掉流式缓存。
+		const regeneratingStillAwaitingCommit = cached.regenerating === true && !transcriptAdvanced && (isRegenerating || awaitingFreshTranscript)
+		if (partial && finalRow && !regeneratingStillAwaitingCommit && (transcriptAdvanced || (!props.running && !props.partial))) {
 			streamRef.current = {
-				sessionId: sessionId, turn: cached.turn, nativeTurn: null, partial: null,
+				sessionId: sessionId, turn: cached.turn, nativeTurn: null, partial: null, textPartial: null,
+				targetUid: null, regenerating: false,
 				stepReasonings: new Map(), activeStep: null,
 				revision: transcript && transcript.revision, settledTurn: cached.turn, running: props.running === true
 			}
 			partial = null
 		}
-		const streamLive = Boolean(props.partial && partial === props.partial)
+		const streamLive = Boolean(props.partial && (cached.partial === props.partial || partial === props.partial))
+		const retainCommittedOverlay = Boolean(cached.regenerating === true && partial !== null && (isRegenerating || awaitingFreshTranscript))
 		const summarizedReasoning = cached.turn !== null
 			? tavernStoryTranscriptSummarizeSteps(cached.stepReasonings, cached.activeStep, streamLive)
 			: { text: '', live: false }
@@ -948,11 +1095,11 @@ function createTavernStoryTranscriptFeature(deps) {
 			const base = typeof tavernStoryTranscriptPendingRows === 'function'
 				? tavernStoryTranscriptPendingRows(drafted, props.pendingInputs)
 				: drafted
-			const streamed = tavernStoryTranscriptStreamRows(base, partial, props.runningCalls, cached.turn, allowCommitted && streamLive, storyStreamUid, reasoningOverride)
+			const streamed = tavernStoryTranscriptStreamRows(base, partial, props.runningCalls, cached.turn, allowCommitted && (streamLive || retainCommittedOverlay), effectiveStreamUid, reasoningOverride)
 			const overlaid = typeof tavernStoryTranscriptDamperRows === 'function'
 				? tavernStoryTranscriptDamperRows(streamed, {
 					regenerating: regeneratingTarget !== null || regeneratingStoryTurn !== null,
-					targetUid: storyStreamUid,
+					targetUid: effectiveStreamUid,
 					storyTurn: regeneratingStoryTurn,
 					regenOutcome: regenDamperOutcome,
 					live: activeLiveDamper
@@ -962,7 +1109,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			if (regeneratingTarget === null) return overlaid
 			const streaming = overlaid.some(function (row) { return row.streaming === true && row.messageUid === regeneratingTarget })
 			return streaming ? overlaid : overlaid.filter(function (row) { return !(row.role === 'assistant' && row.messageUid === regeneratingTarget) })
-		}, [transcript, partial, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, summarizedReasoning.text, summarizedReasoning.live, storyStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome])
+		}, [transcript, partial, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome])
 		const latest = rows.findLast(row => row.role === 'assistant')
 		const generating = Boolean(props.partial || streamView?.regenInProgress || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)

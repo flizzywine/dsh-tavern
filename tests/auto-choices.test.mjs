@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createAutoChoices } from '../tavern-plugin/lib/domain/auto-choices.js'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createAutoChoices, createAutoChoicesChatReader } from '../tavern-plugin/lib/domain/auto-choices.js'
+import { checkBackgroundTaskMinChars, latestAssistantReply } from '../tavern-plugin/lib/domain/background-task-min-chars.js'
+import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
+import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 
 function harness() {
@@ -192,5 +198,142 @@ test('hidden, placeholder, or discarded assistant replies at the tail do not tri
     await h.scheduler.completed({ sessionId: 'game', messageId: 'reply-2', turn: 2, reason: 'completed' })
     await h.tick()
     assert.equal(h.calls.length, 0, `flag ${Object.keys(flag)[0]} must not qualify as latest reply`)
+  }
+})
+
+test('completed reuses its initial read instead of double-reading before waiting', async () => {
+  const timers = new Set()
+  const calls = []
+  let readCount = 0
+  let busy = true
+  const scheduler = createAutoChoices({
+    read: async () => {
+      readCount++
+      return {
+        messageId: 'reply-1',
+        chat: {
+          id: 'chat', mode: 'story', timeline: { branchId: 'branch' },
+          messages: [{ role: 'assistant', turn: 1, ts: 100, text: 'A completed reply' }]
+        }
+      }
+    },
+    enabled: () => true,
+    activity: () => ({ busy, role: busy ? 'settlement' : '', phase: busy ? 'running' : 'idle' }),
+    submit: async args => { calls.push(args) },
+    defer: callback => { timers.add(callback); return callback },
+    clear: callback => timers.delete(callback),
+    report: (...args) => assert.fail(String(args))
+  })
+  await scheduler.completed({ sessionId: 'game', messageId: 'reply-1', turn: 1, reason: 'completed' })
+  assert.equal(readCount, 1, 'completed should read once before deferring')
+  assert.equal(calls.length, 0)
+  for (let i = 0; i < 4; i++) {
+    busy = i < 3
+    const batch = [...timers]; timers.clear()
+    for (const callback of batch) callback()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.equal(readCount, 5, '1 initial read plus 4 deferred check ticks')
+  assert.equal(calls.length, 1)
+  scheduler.dispose()
+})
+
+test('auto-choices chat reader reads header metadata and tail reply without full chat reads', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'auto-choices-reader-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const persistence = createChatPersistence({ store: createChatJournalStore({ dataRoot: root, newConversations: true }) })
+  const baseChat = {
+    id: 'c', sessionId: 's', mode: 'story', requestMode: 'dsh', cardPath: 'cards/test.json',
+    backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
+    timeline: { schemaVersion: 1, branchId: 'branch-1', revision: 1, operations: {} },
+    cardDefinitionSnapshot: { name: 'Sample', extensions: { script: 'x'.repeat(256 * 1024) } },
+    nativeCommits: { a: { data: 'a'.repeat(128 * 1024) } },
+    foregroundFrames: { b: { data: 'b'.repeat(128 * 1024) } },
+    messages: Array.from({ length: 120 }, (_, i) => ({
+      role: 'assistant', turn: i + 1, ts: 1000 + i, text: 'story reply '.repeat(10) + (i + 1)
+    }))
+  }
+  await persistence.write(baseChat)
+
+  let fullReads = 0, windowReads = 0
+  const readAutoChoicesChat = createAutoChoicesChatReader({
+    links: async () => ({ s: 'c' }),
+    readWindow: (id, options) => { windowReads++; return persistence.readWindow(id, options) },
+    readChat: async () => { fullReads++; return persistence.read('c') }
+  })
+
+  const projected = await readAutoChoicesChat('s')
+  assert.equal(fullReads, 0)
+  assert.equal(windowReads, 1)
+  assert.equal(projected.messages.length, 1)
+  assert.equal(projected.messages[0].turn, 120)
+  assert.equal(projected.cardDefinitionSnapshot, undefined)
+  assert.equal(projected.nativeCommits, undefined)
+  assert.equal(projected.foregroundFrames, undefined)
+
+  // Verify waiting, min-chars, edit drop, branch drop, and manual preemption all work via projected reads.
+  let busy = true
+  let settings = { candidateAutoGenerate: true, backgroundTaskMinCharsEnabled: true, backgroundTaskMinChars: 50 }
+  const timers = new Set()
+  const submitted = []
+  const scheduler = createAutoChoices({
+    read: async sessionId => ({ chat: await readAutoChoicesChat(sessionId), messageId: 'm-120' }),
+    enabled: chat => settings.candidateAutoGenerate === true && checkBackgroundTaskMinChars(settings, latestAssistantReply(chat)).allowed,
+    activity: () => ({ busy }),
+    submit: async args => { submitted.push(args) },
+    defer: callback => { timers.add(callback); return callback },
+    clear: callback => timers.delete(callback),
+    report: (...args) => assert.fail(String(args))
+  })
+  await scheduler.completed({ sessionId: 's', messageId: 'm-120', turn: 120, reason: 'completed' })
+  assert.equal(fullReads, 0)
+  assert.equal(submitted.length, 0)
+  busy = false
+  const batch = [...timers]; timers.clear()
+  for (const callback of batch) callback()
+  for (let i = 0; i < 200 && submitted.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(fullReads, 0)
+  assert.equal(submitted.length, 1)
+  scheduler.dispose()
+
+  // Trailing >8 hidden/user messages pages back to find the latest valid assistant reply and preserves raw tail assistant.
+  const pagedChat = await persistence.read('c')
+  pagedChat.messages.push(
+    ...Array.from({ length: 10 }, (_, i) => ({ role: 'user', turn: 121 + i, text: 'u' + i })),
+    { role: 'assistant', turn: 131, ts: 9999, text: 'placeholder', placeholder: true }
+  )
+  await persistence.write(pagedChat)
+  const beforePaged = windowReads
+  const withPlaceholder = await readAutoChoicesChat('s')
+  assert.equal(fullReads, 0)
+  assert.equal(windowReads - beforePaged, 2)
+  assert.equal(withPlaceholder.messages.length, 2)
+  assert.equal(withPlaceholder.messages[0].turn, 120)
+  assert.equal(withPlaceholder.messages[1].turn, 131)
+  assert.equal(withPlaceholder.messages[1].placeholder, true)
+})
+
+test('auto-choices chat reader falls back to readChat on legacy storage, alias mismatch, legacy body op, or revision mismatch', async () => {
+  const fullChat = { id: 'c', sessionId: 's', mode: 'story', messages: [{ role: 'assistant', turn: 1, text: 'ok' }] }
+  for (const scenario of ['legacy-null', 'alias-mismatch', 'legacy-body-op', 'paging-version-mismatch']) {
+    let fullReads = 0, calls = 0
+    const reader = createAutoChoicesChatReader({
+      links: async () => ({ s: 'c' }),
+      readWindow: async () => {
+        calls++
+        if (scenario === 'legacy-null') return null
+        if (scenario === 'alias-mismatch') return { chat: { id: 'c', sessionId: 'other', messages: [] }, from: 0, revision: 1 }
+        if (scenario === 'legacy-body-op') return {
+          chat: { id: 'c', sessionId: 's', timeline: { operations: { op1: { kind: 'body', status: 'foreground-completed' } } }, messages: [] },
+          from: 0, revision: 1
+        }
+        if (calls === 1) return { chat: { id: 'c', sessionId: 's', messages: [{ role: 'user', text: 'u' }] }, from: 10, revision: 2, stamp: 'native:' + 'a'.repeat(64) }
+        return { chat: { messages: [] }, from: 0, revision: 3, stamp: 'native:' + 'b'.repeat(64) }
+      },
+      readChat: async () => { fullReads++; return fullChat }
+    })
+    const result = await reader('s')
+    assert.equal(result, fullChat, scenario)
+    assert.equal(fullReads, 1, scenario)
   }
 })

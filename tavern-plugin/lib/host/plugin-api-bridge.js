@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { foregroundRequestContext } from '../domain/agent-input-frame.js'
-import { composeTavernRegexScripts } from '../domain/card-extension-reading.js'
+import { cardGameMode, composeTavernRegexScripts } from '../domain/card-extension-reading.js'
 import {
   CHARACTER_DESIGN_READ_TOOL,
   CHARACTER_DESIGN_REUSE_TOOL,
@@ -27,8 +27,10 @@ import { runtimeHealthReport } from '../domain/runtime-health.js'
 import { projectedSceneText } from '../domain/scene-illustration.js'
 import { scriptForState } from '../domain/script-layout.js'
 import { sessionStablePrefixSections, withCurrentWorldbook } from '../domain/session-stable-prefix.js'
+import { assistantResultForTurn } from '../domain/session-turn-result.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME } from '../domain/story-tool-submission.js'
 import { STYLE_REFERENCE_TOOL_NAME } from '../domain/style-reference-protocol.cjs'
+import { conversationUsesWhiteGlove } from '../domain/tavern-settings.js'
 import { resolveTurnGuides } from '../domain/turn-guides.js'
 import { DISABLED_FILE, loaderOrigin, runningUserPlugins } from '../domain/user-plugins.js'
 import { createWritingPreparationSources } from '../domain/writing-preparation-sources.js'
@@ -52,6 +54,7 @@ export function createPluginApiBridge({
   profileData,
   fileResources,
   agentRegistry,
+  sessionStore,
   foregroundSessionHost,
   withForegroundTaskAgent,
   sessionPatch,
@@ -109,6 +112,8 @@ export function createPluginApiBridge({
   playCardSnapshots,
   contextPlanner,
   mvuWriteGateFor,
+  mvuForegroundPolicyFor,
+  readReplyPrefix,
   pluginTurnRegexScripts,
   pluginMedia,
   pluginData,
@@ -130,6 +135,8 @@ export function createPluginApiBridge({
   exportConversation,
   exportGameSave,
   getBackgroundTasks,
+  getCandidateGenerator,
+  getCandidateContextReader,
   getCandidateWorldbookPreparation,
   getNarrativeDamper,
   getStartPluginTask,
@@ -201,17 +208,17 @@ export function createPluginApiBridge({
   async function runPluginTask({
     gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system,
     selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText,
-    includeIntermediateText, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion,
+    includeIntermediateText, inheritWebSearch, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion,
     resolvePersistentSessionId, onPersistentSessionReady, writingPreparation,
     continueOwnConversation, ephemeralTurn, conversationOpening, preset, idleTimeoutMs,
   }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
-    const chat = await getStoryContext()({ sessionId: gameId })
-    const recent = (chat?.messages || []).filter(message => message && !message.greeting && ['user', 'assistant'].includes(message.role)).slice(-2)
-      .map(message => ({ role: message.role, content: [{ type: 'text', text: pluginSource(message).slice(-2400) }] }))
-    // With a plugin member, its resident Session (one per game) instead of a fresh one.
     const ownSystem = writingPreparation?.system ?? system
+    // A self-contained task only needs the chat for a missing turn number.
+    const chat = ownSystem === undefined || taskInfo?.turn == null ? await getStoryContext()({ sessionId: gameId }) : null
+    const recent = ownSystem !== undefined ? [] : (chat?.messages || []).filter(message => message && !message.greeting && ['user', 'assistant'].includes(message.role)).slice(-2)
+      .map(message => ({ role: message.role, content: [{ type: 'text', text: pluginSource(message).slice(-2400) }] }))
     const own = ownSystem !== undefined
       ? { ownPrefix: true, system: ownSystem, taskText: prompt, ...(taskContext ? { taskContext } : {}), ...(fromUser ? { fromUser: true } : {}), messages: [] }
       : { system: prompt, messages: recent }
@@ -231,6 +238,7 @@ export function createPluginApiBridge({
       pluginName: id ? owner + '/' + id : owner,
       ...(taskInfo?.name ? { pluginTask: taskInfo.name, title: taskInfo.title } : {}),
       ...(includeIntermediateText === true ? { includeIntermediateText: true } : {}),
+      ...(inheritWebSearch === true ? { inheritWebSearch: true } : {}),
       writingPreparation,
       member,
       persistent: Boolean(member || writingPreparation),
@@ -278,14 +286,24 @@ export function createPluginApiBridge({
     // A new turn sees the plugin manager's switch as soon as it is written,
     // even when the host has not disposed the old plugin fiber yet.
     writingPluginEnabled: folder => !existsSync(path.join(dataRoot, 'plugins', folder, DISABLED_FILE)),
+    writingPreparationDefaultForGame: async sessionId => {
+      const [chat, settings] = await Promise.all([
+        chatHeaderForSession(sessionId, ['mode', 'whiteGloveEnabled']).catch(() => null),
+        readTavernSettings(),
+      ])
+      if (chat && groupOfMode(chat.mode) !== 'play') return false
+      return conversationUsesWhiteGlove(chat, settings.defaultPlaySettings?.whiteGloveEnabled)
+    },
     writingSources: createWritingPreparationSources({
       tavernSkills,
       chatForSession,
       historyRecall,
+      mvuForegroundPolicyFor,
       worldbookForChat: async chat => playWorldbooks.read(chat, await readChatCard(chat)),
     }),
     replyStreamRewriters,
     logger: console,
+    stageVoiceLanguage: (cardPath, speaker) => stageRuntime.assets.leaseVoiceLanguage(cardPath, speaker),
     resolveStageFigures: names => stageRuntime.assets.resolveLeaseFigures(names),
     // The asset packs a card plays with: its own and the ones every card uses.
     async cardAssetPacks(cardPath) {
@@ -376,6 +394,18 @@ export function createPluginApiBridge({
       },
     },
     ...pluginTurns,
+    readReplyPrefix,
+    async readStreamingTurn(sessionId) {
+      const [header, latest] = await Promise.all([
+        chatHeaderForSession(sessionId, ['regenInProgress']),
+        pluginTurns.readTurnState(sessionId),
+      ])
+      if (!latest) return 0
+      const running = agentRegistry.get(sessionId)?.phase?.kind === 'running' || header?.regenInProgress === true
+      if (!running) return 0
+      if (header?.regenInProgress === true && latest.turn > 0) return latest.turn
+      return latest.turn + 1
+    },
     resolveGalleryContext,
     backgroundModel: async sessionId => backgroundModelSelection(await backgroundConfigForSession(sessionId)),
     modelCatalog: tavernModelCatalog,
@@ -618,9 +648,11 @@ export function createPluginApiBridge({
       return await worldbookRecallLog.read(chat, turn)
     },
     readGameSnapshot: async sessionId => {
-      const header = await chatForSession(sessionId)
-      if (!header) return null
-      const full = (await readChat(header.id)) || header
+      const full = await chatHeaderForSession(sessionId, [
+        'id', 'sessionId', 'cardPath', 'cardName', 'cardContextSnapshot', 'cardContextSnapshotVersion',
+        'runtimePresetPath', 'runtimePresetSnapshot', 'regexOverrides', 'macroState',
+      ])
+      if (!full) return null
       const snapshot = str(full.cardContextSnapshot)
       return {
         gameId: str(full.sessionId),
@@ -636,9 +668,10 @@ export function createPluginApiBridge({
       }
     },
     readRegexComposition: async sessionId => {
-      const header = await chatForSession(sessionId)
-      if (!header) return null
-      const full = (await readChat(header.id)) || header
+      const full = await chatHeaderForSession(sessionId, [
+        'id', 'sessionId', 'cardPath', 'cardId', 'cardDefinitionSnapshot', 'runtimePresetSnapshot', 'regexOverrides',
+      ])
+      if (!full) return null
       const extensions = await readCardExtensions(full.cardPath || full.cardId, full)
       const scripts = composeTavernRegexScripts(extensions, full.runtimePresetSnapshot?.regexScripts, full.regexOverrides?.preset)
       return { gameId: str(full.sessionId), scripts }
@@ -664,6 +697,7 @@ export function createPluginApiBridge({
     },
     worldBooks: {
       list: async () => await worldBooks.catalog(),
+      binding: async cardPath => await worldBooks.binding(cardPath),
       read: async locator => {
         const record = await worldBooks.get(locator)
         return record ? {
@@ -772,6 +806,10 @@ export function createPluginApiBridge({
     loaderOrigin: fiber => loaderOrigin(ctx.get('loader'), fiber),
     cardScope: () => cardPlugins.scope(),
     cardPathOf: async sessionId => str((await chatHeaderForSession(str(sessionId), ['cardPath']))?.cardPath) || null,
+    cardGameModeOf: async sessionId => {
+      const cardPath = str((await chatHeaderForSession(str(sessionId), ['cardPath']))?.cardPath)
+      return cardPath ? cardGameMode((await readLatestCard(cardPath))?.extensions) : ''
+    },
     readCardPackFile: async (sessionId, packId, file) => {
       const pack = (await cardPacksOf(sessionId)).find(item => item.id === packId)
       const found = pack ? await assetPacks.file(pack.id, pack.contentHash, file) : undefined
@@ -805,6 +843,33 @@ export function createPluginApiBridge({
     regenerateLatest: async (sessionId, guidance, target) => {
       const { view } = await getDispatchMethod()('regenBody', { sessionId, guidance, [PLUGIN_REGENERATION_TARGET]: target })
       return view?.aborted ? { aborted: true } : view.pluginRegeneration
+    },
+    generateCandidates: async ({ gameId, guidance = '', count = 3, transient = true, signal } = {}) => {
+      const candidateGenerator = getCandidateGenerator()
+      if (transient !== false) {
+        return await candidateGenerator.generateTransient({ sessionId: gameId, guidance, count, signal })
+      }
+      signal?.throwIfAborted()
+      const chat = await getCandidateContextReader().forSession(gameId)
+      const latestMessage = chat?.messages?.findLast(message => message?.role === 'assistant')
+      const session = sessionStore.get(gameId) || agentRegistry.get(gameId)?.session
+      const turn = Number(latestMessage?.turn) || 0
+      const messageId = str(assistantResultForTurn(session, turn)?.event?.data?.message?.id || latestMessage?.id)
+      const result = await candidateGenerator.generate({ sessionId: gameId, messageId, guidance })
+      const choices = Array.isArray(result?.choices) ? result.choices : []
+      return {
+        ok: true,
+        candidates: choices.slice(0, count).map(choice => ({
+          text: str(choice?.text).trim(),
+          ...(choice?.routeTag ? { label: str(choice.routeTag).trim() } : {}),
+          ...(choice?.type ? { type: choice.type } : {}),
+          ...(choice?.actor ? { actor: choice.actor } : {}),
+          ...(choice?.routeTag ? { routeTag: choice.routeTag } : {}),
+        })).filter(item => item.text !== ''),
+        mode: chat?.mode || 'story',
+        ...(result?.traceSessionId ? { traceSessionId: result.traceSessionId } : {}),
+        transient: false,
+      }
     },
     runTask: runPluginTask,
     async readTaskVariables(sessionId, args) {

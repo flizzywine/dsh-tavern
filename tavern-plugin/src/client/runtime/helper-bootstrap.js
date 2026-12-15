@@ -741,14 +741,7 @@
 				postToHost({ type: "dsh-tavern-helper-script-runtime", token: token, scriptId: script && script.id || currentScript().id, level: "error", message: String(error && error.message || error || (globalThis.__dshTavernT?.("helperBootstrap.c431838b") ?? "人物卡脚本初始化失败")), moduleFailure: error && error.dshTavernModuleFailure || null }, "*");
 				reportSubscriptions();
 			};
-			window.tavern_events = {
-				MESSAGE_SENT: "MESSAGE_SENT", MESSAGE_RECEIVED: "MESSAGE_RECEIVED", MESSAGE_UPDATED: "MESSAGE_UPDATED",
-				MESSAGE_SWIPED: "MESSAGE_SWIPED", MESSAGE_DELETED: "MESSAGE_DELETED", MESSAGE_EDITED: "MESSAGE_EDITED",
-				CHAT_CHANGED: "CHAT_CHANGED", CHAT_CREATED: "CHAT_CREATED", CHARACTER_PAGE_LOADED: "CHARACTER_PAGE_LOADED",
-				GENERATION_STARTED: "GENERATION_STARTED", GENERATION_STOPPED: "GENERATION_STOPPED", GENERATION_ENDED: "GENERATION_ENDED",
-				GENERATION_AFTER_COMMANDS: "GENERATION_AFTER_COMMANDS",
-				GENERATE_BEFORE_COMBINE_PROMPTS: "GENERATE_BEFORE_COMBINE_PROMPTS"
-			};
+			window.tavern_events = Object.assign({}, modules.tavernEvents || {});
 			window.iframe_events = Object.freeze({
 				MESSAGE_IFRAME_RENDER_STARTED: "message_iframe_render_started",
 				MESSAGE_IFRAME_RENDER_ENDED: "message_iframe_render_ended",
@@ -794,7 +787,7 @@
 			};
 			window.submitTavernInput = function (text) { return call("submitTavernHelperInput", { text: String(text || "") }); };
             const backgroundModel = modules.installBackgroundModel({ window: window, request: call, context: function () { return state; } });
-			facade = modules.installFacade({ projectMvuSettings: backgroundModel.projectMvuSettings, normalizeMvuSettings: backgroundModel.normalizeMvuSettings, readGlobalRegexes: function () { return regexGroups().global.map(rawRegex); }, installCompatibility: modules.installCompatibility, installContext: modules.installContext, currentScript: currentScript, post: transport.post, createChatData: modules.createChatData, readMessage:readMessage, readCharacter:readCharacter, createLocalVariables: modules.createLocalVariables, window: window, copy: copy, request: call, context: function () { return state; },
+			facade = modules.installFacade({ projectMvuSettings: backgroundModel.projectMvuSettings, normalizeMvuSettings: backgroundModel.normalizeMvuSettings, readGlobalRegexes: function () { return regexGroups().global.map(rawRegex); }, installCompatibility: modules.installCompatibility, installContext: modules.installContext, currentScript: currentScript, post: transport.post, createChatData: modules.createChatData, readMessage:readMessage, readCharacter:readCharacter, createLocalVariables: modules.createLocalVariables, window: window, copy: copy, request: call, context: function () { return state; }, tavernEvents: modules.tavernEvents,
 				Popup: modules.createPopup({ document: window.document, parent: parent, token: token }) });
             modules.installUtilities(window);
             modules.installEventApi(window);
@@ -865,7 +858,7 @@
 			}
 			window.toastr.warning = console.warn;
 			window.toastr.error = console.error;
-			modules.installCompatibilityApi({window, context: () => state, request: call, installPromptApi: modules.installPromptApi});
+			modules.installCompatibilityApi({window, context: () => state, request: call, installPromptApi: modules.installPromptApi, tavernEvents: modules.tavernEvents});
 			const ready = Promise.all([
 				import(new URL("/api/dsh-tavern/vendor/runtime-assets/zod/index.mjs",document.baseURI).href),
 				import(new URL("/api/dsh-tavern/vendor/runtime-assets/yaml/index.mjs",document.baseURI).href)

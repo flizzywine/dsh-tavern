@@ -2,8 +2,7 @@ import z from '@deepseek-ai/schemastery'
 import { ENGINE_SECTION, defaultAssetEngineSettings, validateAssetEngineSettings } from './domain/asset-engine-settings.js'
 import { DIRECTOR_PROBE_SECTION, validateDirectorProbeSettings } from './director-probe.js'
 import { MOD_SETTINGS_SECTION, defaultModSettings, validateModSettings } from './mod-owners.js'
-import { SETTINGS_IMPORT_MARKER as PLUGIN_SETTINGS_MARKER, importLegacySettings, installSettingsMigration } from './settings-migration.js'
-export { PLUGIN_SETTINGS_MARKER }
+export const PLUGIN_SETTINGS_MARKER = 'forkSettingsImported'
 
 import { MANAGED_MOD_SETTINGS_SECTION } from './mod-system-settings.js'
 import { emptyGlobalMods, validateModSystem } from './domain/mod-system-contract.js'
@@ -24,5 +23,3 @@ const fields = {
   [AUTO_CAST_SECTION]: z.transform(z.object(Object.fromEntries(Object.entries(AUTO_CAST_DEFAULTS).map(([key, value]) => [key, z.any().default(value)]))), value => validateAutoCastLayer(value, '$', Object.keys(AUTO_CAST_DEFAULTS)), true).default({ ...AUTO_CAST_DEFAULTS }).volatile(),
 }
 export const Config = z.object({ ...fields, [PLUGIN_SETTINGS_MARKER]: z.number().min(0).max(1).step(1).default(0).volatile() })
-export const importLegacyPluginSettings = (ctx, provider) => importLegacySettings(ctx, provider, fields)
-export const installPluginSettingsMigration = ctx => installSettingsMigration(ctx, fields)

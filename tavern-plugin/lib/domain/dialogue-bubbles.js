@@ -11,7 +11,7 @@ import { updateWorldBookDocument } from './worldbook-resource.js'
 import { BUBBLE_FORMAT_TITLE, LEGACY_BUBBLE_FORMAT_TITLES } from './worldbook-entry-title.js'
 import { normalizeSpriteDialogue } from './layered-sprite-dialogue.js'
 import { normalizeStageBudget } from './stage-incremental.js'
-import { estimateDirectorTokens } from './stage-director-tokens.js'
+import { estimateRequestTokens } from './request-cache-diff.js'
 // stage.theme accepts exactly the built-in skin registry's ids.
 import skinContract from '../../packages/dsh-presentation-protocol/src/stage-skin.cjs'
 // per-card dialogue bubbles.
@@ -58,6 +58,8 @@ export const PROMPT_PROSE = Object.freeze({
   p026: "These speaker entries were added or changed after the speaker roster above was written; treat them as roster entries, each replacing any earlier entry for the same speaker.\n",
   p023: "- Fields: handle identifies the speaker; name is their displayed name; variant selects the expression, mood or pose shown on stage; text is their words. Every line carries all four fields in this order, each separated by `|`; a speaker with no variant options keeps the variant field empty, as in `@bubble:niangao|年糕||[喵～]`.",
 })
+
+export const VOICE_TEXT_INSTRUCTIONS = [PROMPT_PROSE.p013, PROMPT_PROSE.p014, PROMPT_PROSE.p015].join('\n')
 
 export const BUBBLE_MOOD_GROUPS = moods
 const MOOD_IDS = new Set(BUBBLE_MOOD_GROUPS.map(group => group.id))
@@ -289,9 +291,7 @@ function voicedBubblesSection(current, characters) {
       PROMPT_PROSE.p011,
       PROMPT_PROSE.p012,
       ...(voiceDirection ? [PROMPT_PROSE.p020] : []),
-      PROMPT_PROSE.p013,
-      PROMPT_PROSE.p014,
-      PROMPT_PROSE.p015
+      VOICE_TEXT_INSTRUCTIONS
     ] : voiceDirection ? [PROMPT_PROSE.p020] : []).join('\n'))
 }
 function rosterGroups(current, speakerRows, characters) {
@@ -347,8 +347,8 @@ export function bubbleInjection(config, options = {}) {
   const roster = bubbleFigureEntries(config, options)[0]
   const content = [text, roster?.content].filter(Boolean).join('\n')
   return [{key:'format', name:BUBBLE_WORLDBOOK_COMMENT, constant:true, text:content,
-    ...(roster ? {packs:roster.packIds} : {}), tokens:estimateDirectorTokens(content),
-    ...(voice ? {voice:{tokens:estimateDirectorTokens(voice)}} : {})}]
+    ...(roster ? {packs:roster.packIds} : {}), tokens:estimateRequestTokens(content),
+    ...(voice ? {voice:{tokens:estimateRequestTokens(voice)}} : {})}]
 }
 
 export function bubbleVoiceSwitches(config, character) {

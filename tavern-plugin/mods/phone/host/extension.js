@@ -9,7 +9,7 @@ const {figureSpeakerHandle} = figureResolution
 // (getStagePhoneThreads) and its calls (phoneCall*, phone-call.md). Speech recognition stays the core's shared service
 // (ctx 'asr'); the call's voice goes through the card's asset consumer as the stage's own voices do. The core helpers it
 // shares with the stage come in hostLibrary (the stage's request bindings: the core's mod library, lib/mod-library.js), never by import.
-export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspace, stageDirector, chatForSession, assetRuntime, profileData, callModel,
+export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspace, stageDirector, chatForSession, chatHeaderForSession, assetRuntime, profileData, callModel,
   readRoundOps, readChatCard, readModCard, modConfigHost, replyDisplayForChat, pluginApi, resolveSlot, agentRegistry, backgroundTasks, speech,
   speechRecognition, readStageChat, readRoundView, worldbookRecallLog, dialogueBubbles, figureRuntimes,
   hostLibrary}) {
@@ -36,7 +36,7 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
   // The experimental summary relay (off unless switched on for a card); only where the host provides the shared context.
   // A host without the shared-context service (upstream today) has no relay: the phone works as before.
   const contextHost = ctx.get('tavernContextHost')
-  const relay = contextHost ? createPhoneRelayHost({library:hostLibrary, estimate:contextHost.estimate, chatForSession, profileData, managedModManagement, modConfigHost, readModCard,
+  const relay = contextHost ? createPhoneRelayHost({library:hostLibrary, estimate:contextHost.estimate, chatForSession, chatHeaderForSession, profileData, managedModManagement, modConfigHost, readModCard,
     contextHost, service:ctx.get('tavern')}) : null
   if (relay) ctx.effect(() => () => relay.dispose())
 

@@ -81,6 +81,9 @@ export function createSessionViewProjection({
     if (visibility && typeof visibility === 'object' && Object.keys(visibility).length) mvuVisibilityByCardPath.set(key, visibility)
     else mvuVisibilityByCardPath.delete(key)
   }
+  function visibilityOf(chat) {
+    return mvuVisibilityByCardPath.get(str(chat?.cardPath)) || chat?.mvuVisibility || chat?.mvu?.visibility || null
+  }
   const replyExtensionsPending = new Map()
   async function replyExtensions(chat, settings) {
     const rev = Number.isSafeInteger(chat._storageRevision) ? chat._storageRevision
@@ -278,10 +281,6 @@ export function createSessionViewProjection({
       requestMode: chat.requestMode === 'sillytavern' ? 'sillytavern' : 'dsh',
       playerName: str(chat.macroState && chat.macroState.userName).trim() || '你',
       playerPersona: chat.playerPersona || null,
-      userProfile: {
-        enabled: false,
-        revision: Math.max(0, Number(chat.userProfileRevision) || 0)
-      },
       bypassPlan: null,
       runtimePreset: activePresetSnapshot === null ? null : { id: activePresetSnapshot.presetPath, name: activePresetSnapshot.presetName },
       card: cardView,
@@ -334,7 +333,7 @@ export function createSessionViewProjection({
       tavernHelperScriptDiagnostics: helperRuntime.diagnostics,
       tavernRemoteAssetPins: Array.isArray(cardExtensions.remoteAssetPins) ? cardExtensions.remoteAssetPins : [],
       tavernHelperWorldbook: helperWorldbook,
-      tavernRuntimePolicy: { trustedCardMode: runtimeSettings.trustedCardMode, frameSizing: cardExtensions.frameSizing },
+      tavernRuntimePolicy: { trustedCardMode: runtimeSettings.trustedCardMode !== false, frameSizing: cardExtensions.frameSizing },
       presentationWarnings: (Array.isArray(chat.presentationWarnings) ? chat.presentationWarnings : []).concat(
         chat.importHistory?.rescue ? [rescueHistoryNotice(chat.importHistory.rescue)] : [],
         chat.importHistory?.contextPreparation?.status === 'trimmed'
@@ -444,7 +443,7 @@ export function createSessionViewProjection({
     activity: chat => activityOf(chat),
     evidence: sessionId => sessionDebugEvidence(sessionId, true),
     foregroundRunning: sessionId => agentRegistry.get(sessionId)?.phase?.kind === 'running',
-    visibility: chat => mvuVisibilityByCardPath.get(str(chat?.cardPath)) || chat?.mvuVisibility || chat?.mvu?.visibility || null
+    visibility: visibilityOf
   })
   function mvuReceiptsOf(chat, changes) { return sessionStateView.receipts(chat, changes) }
   function rollbackViewFields(chat, evidence, changes) { return sessionStateView.rollback(chat, evidence, changes) }
@@ -782,7 +781,7 @@ export function createSessionViewProjection({
     }
   }
 
-  return Object.freeze({ view, replyDisplay: replyDisplayForChat, status: chat => sessionStateView.status(chat), stats: () => incrementalReplyView.stats(),
+  return Object.freeze({ view, replyDisplay: replyDisplayForChat, status: chat => sessionStateView.status(chat), visibility: visibilityOf, stats: () => incrementalReplyView.stats(),
     project: Object.freeze({ full: projectFullSessionView, cached: projectCachedSessionView, dirty: projectDirtySessionView, opening: projectOpeningWindow,
       openingHelper: projectOpeningHelperContext,
       story: (window, options = {}) => projectOpeningWindow(window, { ...options, storyTranscript: true }), storyVersion }) })

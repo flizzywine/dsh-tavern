@@ -8,6 +8,7 @@ import { Readable, Writable } from 'node:stream'
 import { finished } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { isMobileRuntime } from './mobile-runtime.js'
+import { buildSandboxedWorkerSpawnOptions } from './sandbox-worker-exec.js'
 
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-script-worker.js', import.meta.url))
@@ -19,9 +20,9 @@ const ALLOWED_METHODS = new Set([
   'claimTavernScriptWork', 'startTavernScriptWork', 'getTavernScriptWorkState', 'heartbeatTavernScriptRuntime',
   'completeTavernHelperEvent', 'releaseTavernHelperRuntime',
   'updateTavernHelperPrompts', 'updateTavernHelperVariables', 'updateTavernHelperMessages', 'createTavernHelperMessages', 'deleteTavernHelperMessages',
-  'getTavernHelperWorldbook', 'replaceTavernHelperWorldbook', 'patchTavernHelperWorldbook', 'rebindTavernHelperWorldbooks', 'loadTavernWorldInfo',
+  'getTavernHelperWorldbook', 'replaceTavernHelperWorldbook', 'patchTavernHelperWorldbook', 'createTavernHelperWorldbook', 'rebindTavernHelperWorldbooks', 'loadTavernWorldInfo',
   'generateTavernHelper', 'generateTavernHelperRaw', 'stopTavernHelperGeneration', 'stopAllTavernHelperGeneration',
-  'recordMvuRuntimeDiagnostic', 'recordTavernCompatibilityCalls', 'saveTavernExtensionSettings', 'saveTavernWorldInfo', 'saveTavernChatData',
+  'recordMvuRuntimeDiagnostic', 'recordTavernCompatibilityCalls', 'saveTavernExtensionSettings', 'saveTavernWorldInfo', 'saveTavernChatData', 'syncTavernCustomMacros',
   'getFullPromptTemplateState', 'releaseFullTemplateRuntime', 'heartbeatFullTemplateRuntime', 'claimFullTemplateWork', 'completeFullTemplateWork'
 ])
 const API_PREFIX = '/api/dsh-tavern/'
@@ -47,6 +48,33 @@ function resolveEnvInt(name, fallback, min, max, unit = '') {
     throw new RangeError(`${name} 必须是 ${min} 到 ${max} 之间的整数${unit}`)
   }
   return value
+}
+
+export async function isServerScriptSessionBusy(sessionId, {
+  dispatchStatus,
+  readState,
+  pendingMvuSettlement,
+  backgroundActivity,
+  foregroundRunning,
+  hasCardScripts
+} = {}) {
+  if (dispatchStatus?.(sessionId)?.busy === true) return true
+  const state = await Promise.resolve(readState?.(sessionId)).catch(() => null)
+  if (!state) return false
+  const officialMvu = Boolean(state.mvu?.enabled && state.mvu.owner === 'official')
+  if (officialMvu && state.mvu.openingInitialization?.status === 'pending') return true
+  const pendingMvu = pendingMvuSettlement?.(state)
+  if (pendingMvu?.hasSubmission && !pendingMvu.prepared) return true
+  const activity = backgroundActivity?.(state)
+  if (activity && activity.role === 'settlement'
+    && (activity.busy || activity.phase === 'pending' || activity.phase === 'running')) {
+    return true
+  }
+  if (foregroundRunning?.(sessionId) === true) {
+    if (officialMvu) return true
+    if (await Promise.resolve(hasCardScripts?.(state)).catch(() => false)) return true
+  }
+  return false
 }
 
 export function createServerScriptExecutor({
@@ -180,10 +208,15 @@ export function createServerScriptExecutor({
   function startChild(id, demandedAt) {
     const modules = dirname(dirname(require.resolve('jsdom/package.json')))
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
-    const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
+    const { env, execArgv } = buildSandboxedWorkerSpawnOptions({
+      baseDirs: [plugin],
+      moduleDirs: [modules],
+      heapMb,
+      extraExecArgv: ['--experimental-vm-modules', '--no-warnings'],
+    })
     const child = spawn(worker, [], {
-      env: { NODE_ENV: 'production', ...(process.platform === 'darwin' ? { MallocSpaceEfficient: '1' } : process.platform === 'linux' ? { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: ['--experimental-vm-modules', '--no-warnings', permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--optimize-for-size', '--max-semi-space-size=1', '--max-old-space-size=' + heapMb],
+      env,
+      execArgv,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced', windowsHide: true
     })
     const record = { sessionId: id, child, demandedAt: Math.max(demandedAt, now()), stderr: '', stopSignals: () => {}, startTimer: null }

@@ -6,12 +6,15 @@ import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { redactMvuLoadError } from './mvu-diagnostics.js'
 import { isMobileRuntime } from './mobile-runtime.js'
+import { buildSandboxedWorkerSpawnOptions, resolveSandboxedWorkerReadAllowList } from './sandbox-worker-exec.js'
 
 const rpcMethods = new Set(['getFullPromptTemplateState', 'saveFullPromptTemplateState',
   'saveFullPromptTemplateSettings', 'saveFullPromptTemplateGlobals', 'countFullTemplateTokens',
   'getFullTemplateWorldbook', 'replaceFullTemplateWorldbook', 'executeTemplateHostCommand'])
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-template-worker.js', import.meta.url))
+
+export { resolveSandboxedWorkerReadAllowList as resolveTemplateWorkerReadAllowList }
 
 function resolveEnvInt(name, fallback, min, max, unit = '') {
   const raw = process.env[name]
@@ -182,10 +185,10 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
     const modules = dirname(dirname(require.resolve('jsdom/package.json')))
     const jsdomEntry = pathToFileURL(require.resolve('jsdom')).href
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
-    // Node 24 removed the experimental alias; older hosts still need it.
-    const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
-    const child = spawn(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.platform === 'darwin' ? { MallocSpaceEfficient: '1' } : process.platform === 'linux' ? { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: [permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--optimize-for-size', '--max-semi-space-size=1', '--max-old-space-size=' + heapMb],
+    const { env, execArgv } = buildSandboxedWorkerSpawnOptions({ baseDirs: [plugin], moduleDirs: [modules], heapMb })
+    const child = spawn(worker, [jsdomEntry], {
+      env,
+      execArgv,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], serialization: 'advanced', windowsHide: true })
     const record = { child, sessionId, pending: new Map(), busy: true, ready: false, closed: false, startSettled: false, stderr: '', usedAt: Date.now(), writes: Promise.resolve() }
     startingCount++

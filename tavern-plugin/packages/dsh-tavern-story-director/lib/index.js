@@ -535,7 +535,7 @@ export function apply(ctx) {
       const phase = runs.get(gameId)?.phase
       if (phase === 'timeline' || phase === 'reset') return ''
       const { queue } = await read(gameId)
-      if (!queue) return ''
+      if (!queue || (!queue.pending.length && !queue.used.length)) return ''
       const latest = await tavern.getTurnState({ gameId })
       const entry = await guideForTurn(tavern, gameId, queue, latest, storyTurn)
       return entry ? GUIDE_PREFIX + entry : ''

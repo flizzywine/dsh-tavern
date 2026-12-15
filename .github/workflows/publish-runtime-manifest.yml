@@ -59,6 +59,7 @@ jobs:
         shell: bash
         run: |
           pnpm install --frozen-lockfile
+          (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
           pnpm exec playwright install --with-deps chromium
           export TAVERN_E2E_RUNTIME="$RUNNER_TEMP/tavern-smoke-runtime"
           export TAVERN_E2E_OUTPUT="$RUNNER_TEMP/tavern-smoke-results"

@@ -551,6 +551,7 @@ window.__ModuleLoader__.load({
 		}
 
 		// @include modules/runtime-generation-monitor.js
+		// @include modules/plugin-loading-watchdog.js
 
 		function reloadTavernClient() {
 			const script = Array.from(document.scripts || []).find(function (item) {
@@ -1189,6 +1190,23 @@ window.__ModuleLoader__.load({
             createConversationAttemptStore, createConversationLifecycleModule, createConversationPrewarmModule,
             createStartChatRequest } = conversationLifecycleClient;
 
+// @include-esm st-compat/virtual-dom-host.js as stVirtualDomClient
+        const {
+            ST_VIRTUAL_DOM_CATEGORIES,
+            ST_VIRTUAL_DOM_SPECS,
+            ST_VIRTUAL_DOM_SPEC_BY_ID,
+            installStVirtualDomHost,
+            syncStVirtualDomState,
+            notifyStVirtualDomNewChat,
+            subscribeStExtensionsMenuItems,
+            getStExtensionsMenuItems,
+            uninstallStVirtualDomHost,
+            isStVirtualDomNode,
+            resolveStVirtualSendButton
+        } = stVirtualDomClient;
+// @include st-compat/index.js
+        registerStCompatHostBridge({ window: typeof window !== "undefined" ? window : null, virtualDom: stVirtualDomClient });
+
 // @include features/reasoning-stream.js
 
 // @include features/disable-enter-send.js
@@ -1261,6 +1279,7 @@ window.__ModuleLoader__.load({
 // @include ui/message-frame.js
 
 // @include features/message-deletion.js
+// @include features/debug-prefix-commands.js
 // @include features/assistant-renderer.js
 
 // @include features/narrative-damper-status.js
@@ -1289,7 +1308,6 @@ window.__ModuleLoader__.load({
 // @include features/prose-layout.js
 // @include features/text-layout.js
 
-// @include features/user-profile.js
 // @include features/player-personas.js
 
 // @include features/guide-library.js
@@ -1324,7 +1342,9 @@ window.__ModuleLoader__.load({
 // @include features/turn-history.js
 
 // @include modules/conversation-settings.js
+// @include ui/header-menu-portal.js
 // @include features/conversation-header.js
+// @include features/subagent-header-menu.js
 // @include-domain play-interaction-flow.js
 // @include features/play-interaction-panels.js
 // @include features/play-controls.js
@@ -1362,7 +1382,7 @@ function clipReplayCore() {
 				PluginActions: TavernPluginMessageActions
 			}
 		});
-		const inject = ["slots", "sessions", "workspaces", "layout", "connection", "conversation", "commandUi", "betterSidebar", "remote", "remote.commands", "remote.session", "tavernSessionSignals", "theme", "modelDirectories", "remote.settings"]; // host theme, shared model directory, settings writes (「能看图」)
+		const inject = ["slots", "sessions", "workspaces", "layout", "connection", "conversation", "commandUi", "inputTriggers", "betterSidebar", "remote", "remote.commands", "remote.session", "tavernSessionSignals", "theme", "modelDirectories", "remote.settings"]; // host theme, shared model directory, settings writes (「能看图」)
 
 		// @include tavern-presentation.js
 
@@ -1516,6 +1536,9 @@ function clipReplayCore() {
 			ctx.effect(() => displayPreferences.start(), "dsh-tavern: global display preferences");
 			ctx.effect(() => tavernInteractionDiagnostics.start(), "dsh-tavern: interaction diagnostics");
 			if (!window.__dshTavernHeadless && window.location?.hostname !== "clip-export.invalid") {
+				ctx.effect(() => createPluginLoadingWatchdog().start(), "dsh-tavern: plugin loading watchdog");
+			}
+			if (!window.__dshTavernHeadless && window.location?.hostname !== "clip-export.invalid") {
 				if (ttsEnabledFeedBridge && typeof ctx.provide === "function") {
 					ctx.provide("ttsEnabledFeed", ttsEnabledFeedBridge);
 				}
@@ -1642,7 +1665,12 @@ function clipReplayCore() {
 			tavernSessionSignals = signals;
 			ctx.effect(function () { return function () { if (tavernSessionSignals === signals) tavernSessionSignals = undefined; }; }, "dsh-tavern: remote session signals");
 			ctx.effect(function () { return tavernRuntimeGenerationMonitor.start(); }, "dsh-tavern: runtime generation monitor");
-            ctx.effect(() => installTavernScriptCardUpdate({ window, rpc, onUpdated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "script-card-update"); } }), "dsh-tavern: card scripts updating their own card");
+            ctx.effect(() => installStCompatClientHttpLayer({
+                window,
+                rpc,
+                onCardMutated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "st-compat-http"); },
+                onCardUpdated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "script-card-update"); }
+            }), "dsh-tavern: st-compat http layer & card script update");
             // Host shortcuts and exit registration; the plugin starts its own session runtime.
             stageEffect(() => galStageShortcut(ctx), "dsh-tavern: stage keyboard shortcut");
             stageEffect(() => galStageLifetime(), "dsh-tavern: stage visibility lifetime");
@@ -1666,7 +1694,7 @@ function clipReplayCore() {
 						return;
 					}
 					(node.tabs || []).forEach(function (tab) {
-						// 系统提示词与长期偏好已并入“预设”标签页。
+						// 已下线或并入“预设”标签页的旧标签页自动关闭。
 						if (tab.type === "dsh-tavern:boundary-prompts" || tab.type === "dsh-tavern:bypass-plans" || tab.type === "dsh-tavern:system-prompts" || tab.type === "dsh-tavern:user-profile") { retiredTabs.push(tab.id); return; }
 						if (tab.title === "开始" && typeof isTavernZh === "function" && !isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: "Start" }); return; }
 						if (tab.title === "Start" && typeof isTavernZh === "function" && isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始") }); return; }
@@ -1791,6 +1819,7 @@ function clipReplayCore() {
 			registerTavernPhonePanel(ctx);
 			playControlsFeature.register({ ctx: ctx, slots: slots });
 			messageDeletionFeature.register({ ctx: ctx, slots: slots });
+			debugPrefixCommandsFeature.register({ ctx: ctx });
 			assistantRendererFeature.register({ ctx: ctx, slots: slots });
 			storyTranscriptFeature.register({ ctx: ctx, slots: slots });
 			tavernReplyObserverFeature.register({ ctx: ctx, slots: slots });
@@ -1820,7 +1849,7 @@ function clipReplayCore() {
             ctx.effect(function () {
                 return slots.inject("settings.section", function () { return slots.register({ name:"settings.section", id:"dsh-tavern-plugins", order:113, label:() => (globalThis.__dshTavernT?.("common.18b29b1e") ?? "酒馆插件") }, TavernPluginsSettingsSection); });
             }, "dsh-tavern: plugins settings section");
-			// 系统提示词与长期偏好在「预设」标签页（preset-hub.js）。
+			// 系统提示词与卡片工作台性格在「预设」标签页（preset-hub.js）。
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理"), order: 5, single: true,
@@ -1901,6 +1930,17 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.createTavernHelperScriptRuntime = createTavernHelperScriptRuntime;
 		exports.ensureTavernHostJQuery = ensureTavernHostJQuery;
 		exports.installTavernTrustedHostFacade = installTavernTrustedHostFacade;
+		exports.ST_VIRTUAL_DOM_CATEGORIES = ST_VIRTUAL_DOM_CATEGORIES;
+		exports.ST_VIRTUAL_DOM_SPECS = ST_VIRTUAL_DOM_SPECS;
+		exports.ST_VIRTUAL_DOM_SPEC_BY_ID = ST_VIRTUAL_DOM_SPEC_BY_ID;
+		exports.ST_TAVERN_EVENTS = ST_TAVERN_EVENTS;
+		exports.installStCompatClientHttpLayer = installStCompatClientHttpLayer;
+		exports.installStVirtualDomHost = installStVirtualDomHost;
+		exports.syncStVirtualDomState = syncStVirtualDomState;
+		exports.notifyStVirtualDomNewChat = notifyStVirtualDomNewChat;
+		exports.subscribeStExtensionsMenuItems = subscribeStExtensionsMenuItems;
+		exports.getStExtensionsMenuItems = getStExtensionsMenuItems;
+		exports.uninstallStVirtualDomHost = uninstallStVirtualDomHost;
         exports.loadTavernHelperModule = loadTavernHelperModule;
         exports.installTavernBackgroundModel = installTavernBackgroundModel;
         exports.mountTavernLegacyMessage = mountTavernLegacyMessage;
@@ -1975,6 +2015,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.installTavernStoryExternalHistory = installTavernStoryExternalHistory;
 		exports.createTavernShellFeatureModule = createTavernShellFeatureModule;
 		exports.createTavernRuntimeGenerationMonitor = createTavernRuntimeGenerationMonitor;
+		exports.createPluginLoadingWatchdog = createPluginLoadingWatchdog;
 		exports.openSettingsSection = openSettingsSection;
 		// @include modules/reply-reveal.js
 		// @include modules/assistant-visibility.js

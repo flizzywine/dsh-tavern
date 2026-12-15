@@ -5,17 +5,23 @@ const {normalizeCatalogueText, codepointCompare} = figureResolution
 const length = value => [...value].length
 
 const timeOnly = /^(?:清晨|早晨|早上|上午|中午|午后|下午|傍晚|黄昏|夜晚|夜间|深夜|凌晨|白天|日间|早|晚|夜|day|night|morning|noon|afternoon|evening|dawn|dusk)$/u
-function matchOffset(text, word) {
+function matchAllOffsets(text, word) {
+  const spans = []
   let offset = text.indexOf(word)
   const han = /\p{Script=Han}/u.test(word)
   while (offset >= 0) {
-    if (han || (!/[\p{Script=Latin}\p{N}]/u.test(text[offset - 1] || '') && !/[\p{Script=Latin}\p{N}]/u.test(text[offset + word.length] || ''))) return offset
+    if (han || (!/[\p{Script=Latin}\p{N}]/u.test(text[offset - 1] || '') && !/[\p{Script=Latin}\p{N}]/u.test(text[offset + word.length] || ''))) {
+      spans.push({ start: offset, end: offset + word.length })
+    }
     offset = text.indexOf(word, offset + 1)
   }
-  return -1
+  return spans
 }
-// Names and author words are equally hard triggers; no lexical score or soft ranking.
-function triggerEvidence(item, units, { excludeTimeWords = true, minLength = 2 } = {}) {
+function matchOffset(text, word) {
+  const spans = matchAllOffsets(text, word)
+  return spans.length ? spans[0].start : -1
+}
+function candidateWords(item, { excludeTimeWords = true, minLength = 2 } = {}) {
   const candidates = new Map()
   for (const raw of [item.name, item.label, ...(item.keywords || [])].filter(Boolean)) {
     const canonical = normalizeCatalogueText(raw)
@@ -24,6 +30,36 @@ function triggerEvidence(item, units, { excludeTimeWords = true, minLength = 2 }
       if (length(word) >= minLength && !(excludeTimeWords && timeOnly.test(word))) candidates.set(word, canonical)
     }
   }
+  return candidates
+}
+// Resolve non-overlapping longest-first hits across a shared vocabulary so a full name
+// (e.g. 周晴雪) covers another entity's shorter alias (e.g. 晴雪 / 小雪) at the same span.
+function matchNonOverlappingWords(units, words) {
+  const unique = [...new Set(words)].filter(Boolean)
+  const matched = new Set()
+  if (!unique.length) return matched
+  for (const unit of units) {
+    if (!unit) continue
+    const candidates = []
+    for (const word of unique) {
+      for (const span of matchAllOffsets(unit, word)) {
+        candidates.push({ start: span.start, end: span.end, length: span.end - span.start, word })
+      }
+    }
+    if (!candidates.length) continue
+    candidates.sort((a, b) => b.length - a.length || a.start - b.start || codepointCompare(a.word, b.word))
+    const accepted = []
+    for (const candidate of candidates) {
+      if (accepted.some(span => candidate.start < span.end && span.start < candidate.end)) continue
+      accepted.push(candidate)
+      matched.add(candidate.word)
+    }
+  }
+  return matched
+}
+// Names and author words are equally hard triggers; no lexical score or soft ranking.
+function triggerEvidence(item, units, options = {}) {
+  const candidates = candidateWords(item, options)
   const groups = new Map()
   for (const [word, canonical] of candidates) for (let i = 0; i < units.length; i++) {
     const offset = matchOffset(units[i], word)
@@ -40,4 +76,4 @@ function deepFreeze(value) {
   return value
 }
 
-export { normalizeCatalogueText, triggerEvidence, codepointCompare, deepFreeze }
+export { normalizeCatalogueText, triggerEvidence, candidateWords, matchNonOverlappingWords, codepointCompare, deepFreeze }

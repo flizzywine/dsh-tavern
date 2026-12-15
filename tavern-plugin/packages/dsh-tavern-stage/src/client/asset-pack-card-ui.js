@@ -718,6 +718,9 @@ function StageAutoCastPage({ctx,onBack}) {
         help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_LEVEL_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.34892ec7") ?? "生成策略 说明")}),dot),onCommit:set,
         trail:own?[h(ResetButton,{key:'reset',label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset})]:[]}),
       AUTO_CAST_PARTS.map(part=>h(AutoCastPart,{key:part.key,ctx,part,scope,global,card,services:status?.services,loading}))),
+    // 自动素材画风: the card detail's section (我的画风, per card on this machine, so outside 全局 | 本卡), here a group beside the
+    // parts it paints.
+    h(CardGenStyleSection,{level:2,foldKey:'stage:auto-cast-gen-style',cardPath:ctx.path,cardMissing:ctx.cardMissing,rpc:ctx.binding.rpc,openSettings:ctx.nav?.openSettings?()=>ctx.nav.openSettings((globalThis.__dshTavernT?.("common.27848450") ?? "配图")):undefined}),
     loading?null:h(AutoCastVoices,{ctx}),
     notes.map((text,index)=>h('p',{key:index,className:'ap-reading-note',role:'status'},h('span',null,text))));
 }

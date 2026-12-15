@@ -27,7 +27,7 @@ export function measureCompactionSurface(session, meter) {
   const measured = meter.measure(session)
   const tools = session.requestHeader()?.tools || []
   const toolsJson = tools.length ? JSON.stringify(tools) : ''
-  const toolsTokens = toolsJson ? Math.ceil(toolsJson.length / 4) + 4 : 0
+  const toolsTokens = toolsJson ? estimateCjkText(toolsJson) + 4 : 0
   // Recover the *sampled* heuristic envelope, not today's shrinking surface.
   // This ratio stays stable across replacement events and includes cache input.
   const anchorTokens = toolsTokens + measured.surfaceTokens - measured.surfaceDeltaTokens

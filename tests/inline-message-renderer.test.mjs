@@ -33,6 +33,7 @@ test('Helper Host 在共享沙箱全部脚本完成初始化后才开放事件',
     documentElement: { appendChild() {} },
     createElement(tag) {
       if (tag === 'div') return root
+      if (tag !== 'iframe') return { appendChild() {}, remove() {} }
       const frame = {
         contentWindow: { messages: [], postMessage(message) { this.messages.push(message) } },
         listeners: {},
@@ -360,6 +361,7 @@ test('Host acknowledgements confirm liveness without imposing a total event dead
     documentElement: { appendChild() {} },
     createElement(tag) {
       if (tag === 'div') return root
+      if (tag !== 'iframe') return { appendChild() {}, remove() {} }
       const frame = {
         contentWindow: { messages: [], postMessage(message) { this.messages.push(message) } },
         listeners: {},

@@ -2,6 +2,11 @@
 // Keep factories self-contained: the document builders serialize their source.
 function installTavernHelperContext({window, facade, context, readChat, readExtensionSettings = () => context().extensionSettings}) {
     function chatId() { return String(context().chatId || ''); }
+    function userName() {
+        const current = context();
+        const custom = typeof current.chatVariables?.playerName === 'string' ? current.chatVariables.playerName.trim() : '';
+        return String(custom || current.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你"));
+    }
     let source, chat;
     function readMessageChat() {
         const messages = context().messages || [];
@@ -27,7 +32,7 @@ function installTavernHelperContext({window, facade, context, readChat, readExte
         [key, (...args) => window[name](...args)]));
     Object.defineProperties(facade, {
         chatId: { enumerable: true, get: chatId },
-        name1: { enumerable: true, get: () => String(context().playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) },
+        name1: { enumerable: true, get: userName },
         name2: { enumerable: true, get: () => String(context().characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) },
         TavernHelper: { enumerable: true, configurable: true, get: () => window.TavernHelper },
         eventTypes: { enumerable: true, get: () => window.tavern_events },
@@ -75,6 +80,14 @@ function installTavernHelperContext({window, facade, context, readChat, readExte
     facade.extension_prompt_roles = extensionPromptRoles;
     facade.setExtensionPrompt = setExtensionPrompt;
     if (typeof window.setExtensionPrompt !== 'function') window.setExtensionPrompt = setExtensionPrompt;
+    if (typeof window.getUserName !== 'function') window.getUserName = userName;
+    if (window.TavernHelper && typeof window.TavernHelper.getUserName !== 'function') {
+        Object.defineProperty(window.TavernHelper, 'getUserName', {
+            configurable: true, enumerable: true,
+            get: () => window.getUserName,
+            set: value => { window.getUserName = value; }
+        });
+    }
     if (!window.extension_prompt_types) window.extension_prompt_types = extensionPromptTypes;
     if (!window.extension_prompt_roles) window.extension_prompt_roles = extensionPromptRoles;
     window.getContext = () => window.SillyTavern.getContext();

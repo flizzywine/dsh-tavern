@@ -230,6 +230,18 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       return indexed ? [...new Set([...paths].map(file => indexed.refsByPath.get(file))
         .concat([...ids].map(id => indexed.refsById.get(id))).filter(Boolean))] : []
     },
+    lookupTurnsFor(scope, { paths, ids } = {}) {
+      const indexed = snapshots.get(scope)
+      if (!indexed) return {}
+      const result = {}
+      const record = (ref, turn) => {
+        if (!ref || !Number.isSafeInteger(turn) || turn <= 0) return
+        if (!(ref in result) || turn > result[ref]) result[ref] = turn
+      }
+      if (paths instanceof Map) for (const [file, turn] of paths) record(indexed.refsByPath.get(file), turn)
+      if (ids instanceof Map) for (const [id, turn] of ids) record(indexed.refsById.get(id), turn)
+      return result
+    },
     // A deleted card's derived files (named after its file, as current() labels them); a game that reads them again regenerates them.
     removeCard: cardPath => files.removeLabelled(path.parse(String(cardPath)).name),
     // Old generations are a cache of JSON state (access is granted only to the current one).

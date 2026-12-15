@@ -7,6 +7,9 @@ import { applyWeights, resolveWeightMode, stripNegativeBlocks } from './prompt-a
 import { escapeRegExp, normName, parseMacroRows, stripMacros, MACRO_BLOCK, repairMacros, splitTags } from './prompt-text.js'
 import { DEFINITION_KINDS, DEFAULT_OFF_FIELDS } from './definition-schema.js'
 import { SCENE_CAMERA_ZH } from './scene-context.js'
+import { containsNameToken, resolveNameTokenMatches } from './name-match.js'
+
+export { containsNameToken, resolveNameTokenMatches }
 
 /** 出图时按 POV / 景别 / 穿不穿挑块（正面背面互斥）。 */
 const BACK_VIEW = /\b(from behind|from back|back view|seen from behind|from the back|backside|doggystyle|reversed)\b/i
@@ -166,19 +169,22 @@ function sceneSubjects(characters = []) {
 
 function sceneClauses(text, subjects) {
   let owner = null
+  const subjectMap = new Map(subjects)
+  const subjectKeys = [...subjectMap.keys()]
   return String(text ?? '').split(/([，,；;。！？!?…\n]+)/).map((raw, index) => {
     if (index % 2) {
       if (/[；;。！？!?…\n]/.test(raw)) owner = null
       return { raw }
     }
     const clause = raw.trim()
-    const leading = subjects.find(([alias]) => clause.toLowerCase().startsWith(alias) && containsNameToken(clause, alias))
-    if (leading) owner = leading[1]
-    const tail = leading ? clause.slice(leading[0].length) : clause
+    const matches = resolveNameTokenMatches(clause, subjectKeys)
+    const leading = matches[0]?.start === 0 ? matches[0] : null
+    if (leading) owner = subjectMap.get(leading.lower) ?? null
+    const tailStart = leading ? leading.end : 0
+    const tail = clause.slice(tailStart)
     if (!owner) return { raw }
-    const foreignOffset = Math.min(tail.length, ...subjects
-      .filter(([alias, person]) => person !== owner && containsNameToken(tail, alias))
-      .map(([alias]) => tail.toLowerCase().indexOf(alias)))
+    const foreignMatch = matches.find(match => match.start >= tailStart && subjectMap.get(match.lower) !== owner)
+    const foreignOffset = foreignMatch ? foreignMatch.start - tailStart : tail.length
     // Only an explicit subject may own state before a second named participant.
     const shared = foreignOffset < tail.length
     const state = shared && !leading ? '' : tail.slice(0, foreignOffset)
@@ -227,11 +233,13 @@ export function expandRosterCalls(text, scoped, mode, options = {}) {
   const personMacroCount = new Set(macroRows.filter(c => String(c.upperBody ?? '').toLowerCase() !== 'visible').map(c => normName(macroNameOf(c))).filter(Boolean)).size
   const sceneText = repaired.replace(MACRO_BLOCK, ' ')
   const bareScene = BARE_SCENE.test(sceneText)
+  const legacySceneKeys = [...new Set((scoped?.characters ?? []).filter(ch => ch && ch.enabled !== false)
+    .flatMap(ch => [ch.name, ...splitTags(ch.match)].map(v => String(v ?? '').trim()).filter(v => v.length >= 2)))]
   const legacySceneForPerson = person => {
     if (personMacroCount === 1) return sceneText
     if (personMacroCount === 0) return ''
-    const aliases = [person?.name, ...splitTags(person?.match)].map(v => String(v ?? '').trim()).filter(v => v.length >= 2)
-    return aliases.length ? sceneText.split(/(?<=[。！？!?…\n])/).filter(s => aliases.some(a => s.toLowerCase().includes(a.toLowerCase()))).join(' ') : ''
+    const aliases = new Set([person?.name, ...splitTags(person?.match)].map(v => String(v ?? '').trim().toLowerCase()).filter(v => v.length >= 2))
+    return aliases.size ? sceneText.split(/(?<=[。！？!?…\n])/).filter(s => resolveNameTokenMatches(s, legacySceneKeys).some(match => aliases.has(match.lower))).join(' ') : ''
   }
   const subjects = natural ? sceneSubjects(scoped?.characters) : []
   const clauses = natural ? sceneClauses(sceneText, subjects) : []
@@ -850,36 +858,7 @@ export function compileCharacterList(list, scoped, cfg, style, backend = cfg.ima
 }
 
 /** 人物库注入：提示词里出现某个定义的名字（或触发词）时，把它的稳定 tag 补齐。 */
-/**
- * 名字是否作为**完整词**出现在正文里。
- * PR #14 修好了人物宏的精确匹配，但这里仍用 source.includes(key)：短别名会命中更长的名字
- * （Li 命中 Lina），于是把外貌/服装注入给错的人。
- * 规则：中文按子串（中文没有词边界），拉丁词加边界，避免短名吃掉长名。
- */
-export function containsNameToken(text, key) {
-  const needle = String(key || '').trim()
-  if (!needle) return false
-  const source = String(text || '')
-  if (!source) return false
-  // 中文没有词边界，按子串判断即可
-  for (const ch of needle) {
-    const code = ch.codePointAt(0)
-    if (code >= 0x4e00 && code <= 0x9fa5) return source.includes(needle)
-  }
-  // 拉丁词：前后不能紧邻字母、数字或下划线（否则 Li 会命中 Lina）
-  const boundaryChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'
-  const haystack = source.toLowerCase()
-  const needleLower = needle.toLowerCase()
-  let from = haystack.indexOf(needleLower)
-  while (from >= 0) {
-    const beforeOk = from === 0 || boundaryChars.indexOf(source[from - 1]) < 0
-    const afterAt = from + needle.length
-    const afterOk = afterAt >= source.length || boundaryChars.indexOf(source[afterAt]) < 0
-    if (beforeOk && afterOk) return true
-    from = haystack.indexOf(needleLower, from + 1)
-  }
-  return false
-}
+// Name token matching lives in ./name-match.js (re-exported above for callers).
 // An explicit card path identifies one card. Older records can use a file
 // name or display name, including longer legacy aliases.
 export function cardBindingMatches(cards, card) {
@@ -921,11 +900,30 @@ export function injectDefinitions(text, definitions, config = {}, options = {}) 
   const sourceMacros = parseMacroRows(options?.raw ?? source)
     .filter(row => String(row.upperBody ?? row.body ?? '').toLowerCase() !== 'visible')
     .map(row => String(row.name ?? row['名称'] ?? row['角色'] ?? '').trim()).filter(Boolean)
+  const enabledCharacters = (definitions.characters ?? []).filter(character => character && character.enabled !== false)
+  const unqualifiedName = value => String(value ?? '').replace(/\s*[（(][^）)]*[）)]\s*$/, '').trim()
+  const ambiguous = ambiguousAliases(definitions.characters)
   const aliasesFor = character => [...new Set([character?.promptLabel, character?.name, character?.id, ...splitTags(character?.match)].map(value => String(value ?? '').trim()).filter(Boolean))]
+  const blockingKeysFor = character => {
+    const fullName = String(character?.name ?? '').trim()
+    const bareName = unqualifiedName(fullName)
+    const id = String(character?.id ?? '').trim()
+    return [
+      character?.promptLabel,
+      fullName,
+      [...bareName].length >= 2 ? bareName : '',
+      structured || id.length > 2 ? id : '',
+      ...splitTags(character?.match),
+      ...structuredAliases(character),
+    ].map(value => String(value ?? '').trim()).filter(Boolean)
+  }
+  const allBlockingKeys = [...new Set(enabledCharacters.flatMap(blockingKeysFor))]
   const matchesAlias = (character, value) => aliasesFor(character).some(alias => normName(alias) === normName(value))
   const macroCharacters = sourceMacros.map(name => (definitions.characters ?? []).find(character => character && matchesAlias(character, name))).filter(Boolean)
-  const sceneCharacters = (definitions.characters ?? []).filter(character => character && character.enabled !== false && (
-    macroCharacters.includes(character) || aliasesFor(character).some(alias => containsNameToken(footText, alias))
+  const footMatchedKeys = new Set(resolveNameTokenMatches(footText, allBlockingKeys).map(match => match.lower))
+  const sceneCharacters = enabledCharacters.filter(character => (
+    macroCharacters.includes(character) ||
+    aliasesFor(character).some(alias => !ambiguous.has(alias.toLowerCase()) && footMatchedKeys.has(alias.toLowerCase()))
   ))
   const scopedClauses = natural ? sceneClauses(footText, sceneSubjects(definitions.characters)) : []
   const globalFraming = natural ? commonFraming(scopedClauses) : ''
@@ -936,15 +934,16 @@ export function injectDefinitions(text, definitions, config = {}, options = {}) 
     const clauses = footText.split(/(?<=[，,。！？!?；;\n])/).map(value => value.trim()).filter(Boolean)
     const own = aliasesFor(character)
     return clauses.filter(clause => {
-      if (!own.some(alias => containsNameToken(clause, alias))) return false
-      return !sceneCharacters.some(other => other !== character && aliasesFor(other).some(alias => containsNameToken(clause, alias)))
+      const matched = new Set(resolveNameTokenMatches(clause, allBlockingKeys).map(match => match.lower))
+      if (!own.some(alias => matched.has(alias.toLowerCase()))) return false
+      return !sceneCharacters.some(other => other !== character && aliasesFor(other).some(alias => matched.has(alias.toLowerCase())))
     }).join(' ')
   }
   // 规划里的人物宏已经展开过的人，不再按名字重复注入；他的其他形态也不注入
   // （否则同一个人的两种外貌会同时出现）。
   const label = c => (splitTags(c?.match)[0] || String(c?.name ?? '')) + ' is '
   const fingerprint = c => [libraryPromptOverride(c), c?.traits?.face, c?.traits?.faceBack].map(v => String(v ?? '').trim()).filter(v => v.length >= 12)
-  const expanded = (definitions.characters ?? []).filter(c => c && c.enabled !== false && (
+  const expanded = enabledCharacters.filter(c => (
     ['the woman', 'the man', 'a character'].some(who => source.includes(label(c) + who + ' in this scene')) ||
     (natural && source.includes(`人物“${structuredCharacterName(c)}”：`)) ||
     fingerprint(c).some(f => source.includes(f)) ||
@@ -954,18 +953,15 @@ export function injectDefinitions(text, definitions, config = {}, options = {}) 
   // 人物的负面词作用于整张图：多人画面里 A 的「不要短发」会压掉 B 的短发。
   // 所以先按人收集，最后只在画面里只有一个库中人物时才用上。
   const personNegatives = []
-  const unqualifiedName = value => String(value ?? '').replace(/\s*[（(][^）)]*[）)]\s*$/, '').trim()
-  const ambiguous = ambiguousAliases(definitions.characters)
   const nameCounts = new Map()
   if (options?.style === 'natural') {
-    for (const character of definitions.characters ?? []) {
-      if (!character || character.enabled === false) continue
+    for (const character of enabledCharacters) {
       const name = unqualifiedName(character.name)
       nameCounts.set(name, (nameCounts.get(name) || 0) + 1)
     }
   }
-  for (const character of definitions.characters ?? []) {
-    if (!character || character.enabled === false) continue
+  const sourceMatchedKeys = new Set(resolveNameTokenMatches(source, allBlockingKeys).map(match => match.lower))
+  for (const character of enabledCharacters) {
     if (expanded.includes(character)) {
       hits.push(character.name || character.id)
       // 人物宏展开时负面词没地方放（宏只产出正向文字），在这里补回负向通道。
@@ -999,7 +995,8 @@ export function injectDefinitions(text, definitions, config = {}, options = {}) 
     }
     if (natural && character.promptLabel && character.promptLabel !== character.name) keys = [character.promptLabel]
     keys = keys.filter(key => !ambiguous.has(String(key).trim().toLowerCase()))
-    if (!keys.some(key => containsNameToken(source, key))) continue
+    const matchedKey = keys.find(key => sourceMatchedKeys.has(String(key).trim().toLowerCase()))
+    if (!matchedKey) continue
     hits.push(character.name || character.id)
     // 露的画面（nsfw 或写着洗澡/裸体/内衣）不自动补衣服：既不补「当前穿着」，也不补常穿。
     const bare = nsfw || bareScene || NOTHING_WORN.test(String(character.current?.outfit ?? '').trim())
@@ -1018,7 +1015,7 @@ export function injectDefinitions(text, definitions, config = {}, options = {}) 
       mode: config.traitMode, barefoot: noShoes || closeShot, keepSocks: shoesOff && !closeShot,
       noOutfit: Boolean(recordedRaw) || bare || dressedByPlanner || unknownOutfit(character.current?.outfit), tags: !natural })
     // options.provenance：诊断用，记录每段注入文字来自哪个人物的哪个字段、作用于正向还是整图负向。
-    if (Array.isArray(options?.provenance)) for (const origin of picked.origins ?? []) options.provenance.push({ stage: 'definition-injection', characterId: String(character.id ?? ''), characterName: String(character.name ?? ''), matchedBy: keys.find(key => key && source.includes(key)) ?? '', appliedScope: origin.channel === 'negative' ? 'whole-image-negative' : 'whole-image-positive', ...origin })
+    if (Array.isArray(options?.provenance)) for (const origin of picked.origins ?? []) options.provenance.push({ stage: 'definition-injection', characterId: String(character.id ?? ''), characterName: String(character.name ?? ''), matchedBy: matchedKey, appliedScope: origin.channel === 'negative' ? 'whole-image-negative' : 'whole-image-positive', ...origin })
     if (natural) {
       const looseHair = looseHairIn(footwearScene)
       const wear = looseHair ? withoutTiedHair(recorded) : recorded
@@ -1099,13 +1096,17 @@ export function injectDefinitions(text, definitions, config = {}, options = {}) 
     for (const tag of ['shoes', 'footwear']) if (!negatives.includes(tag)) negatives.push(tag)
   }
   // 按名字注入的外貌插在这个人名字所在的那一段后面；找不到名字时退回到末尾。
-  const segments = source.split(',')
+  const segments = source.split(',').map(part => ({
+    text: part,
+    matchedKeys: new Set(resolveNameTokenMatches(part, allBlockingKeys).map(match => match.lower)),
+  }))
   for (const { keys, tags } of placed) {
-    const at = segments.findIndex(segment => keys.some(key => containsNameToken(segment, key)))
+    const lowerKeys = new Set(keys.map(key => String(key).trim().toLowerCase()))
+    const at = segments.findIndex(segment => segment.matchedKeys && [...lowerKeys].some(key => segment.matchedKeys.has(key)))
     if (at < 0) added.unshift(...tags)
-    else segments.splice(at + 1, 0, ' ' + tags.join(', '))
+    else segments.splice(at + 1, 0, { text: ' ' + tags.join(', '), matchedKeys: null })
   }
-  const placedText = segments.join(',')
+  const placedText = segments.map(segment => segment.text).join(',')
   if (structured) return { text: [source, ...added].filter(Boolean).join('\n\n'), hits, negatives, additions: added }
   return { text: added.length ? `${placedText}, ${added.join(', ')}` : placedText, hits, negatives }
 }

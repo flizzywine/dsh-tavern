@@ -46,3 +46,16 @@ test('collect 未知或读不到的路径报「剧本素材不存在」', async 
   await assert.rejects(() => transfer.collect(['materials/读不到.txt']), /剧本素材不存在：materials\/读不到\.txt/)
   await assert.rejects(() => transfer.collect(['materials/剧情大纲.txt', 'materials/不存在.txt']), /剧本素材不存在：materials\/不存在\.txt/)
 })
+
+test('list 跳过二进制媒体扩展名，不触发 readText', async () => {
+  const resources = memoryResources({
+    'materials/cg-1.png': 'PNG',
+    'materials/bgm.mp3': 'MP3',
+    'materials/正文.txt': '内容'
+  })
+  const transfer = createTransferMaterials({ fileResources: resources })
+  const items = await transfer.list()
+  assert.deepEqual(resources.calls.filter(c => c.method === 'readText').map(c => c.relative), ['materials/正文.txt'])
+  assert.equal(items.length, 1)
+  assert.equal(items[0].key, 'materials/正文.txt')
+})

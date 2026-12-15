@@ -7,33 +7,6 @@ function str(v) {
   return typeof v === 'string' ? v : (v === undefined || v === null ? '' : String(v))
 }
 
-export function presentUserPreferenceProfile(value) {
-  const confirmed = value?.confirmed || null
-  const draft = value?.draft || null
-  function presentEntry(entry) {
-    return entry && {
-      summary: str(entry.summary),
-      injectionText: str(entry.injectionText),
-      dimensions: Array.isArray(entry.dimensions) ? entry.dimensions : [],
-      rawAnswers: Array.isArray(entry.rawAnswers) ? entry.rawAnswers : [],
-      uncertainties: Array.isArray(entry.uncertainties) ? entry.uncertainties : [],
-    }
-  }
-  return {
-    defaultProfileId: '',
-    profileId: value?.profileId,
-    name: value?.name,
-    profiles: value?.profiles || [],
-    hasDraft: draft !== null,
-    draftRevision: Number(draft?.revision) || 0,
-    hasConfirmed: confirmed !== null,
-    confirmedRevision: Number(confirmed?.profileRevision) || 0,
-    defaultEnabled: false,
-    draft: presentEntry(draft),
-    confirmed: confirmed && { ...presentEntry(confirmed), confirmedAt: Number(confirmed.confirmedAt) || 0 },
-  }
-}
-
 // 人物卡库「复制」/「另存副本」: a new file with a new meta.id (or mod settings would follow the wrong card); the stage
 // settings and pack bindings live in the card JSON (extensions.dsh_tavern) and come along. Without a name the copy
 // keeps the card's name and is numbered 「原名 (n)」. The world book binding is keyed by card path, so the copy gets the

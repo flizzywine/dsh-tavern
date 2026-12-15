@@ -5,17 +5,16 @@ import { fillPromptInputs, bindPromptConfig, selectPromptMaterials } from './pro
 import { activePromptBlocks, normalizePromptUsage } from './prompt-structure.js'
 import { effectiveImageProvider } from './image-provider-capabilities.js'
 import { dedupeTags } from './planner.js'
-import { composePresetText, composeStructuredPrompt, effectivePromptPreset, formatPromptForBackend, inheritsUserStyle, promptBackendContext, promptConfigForTarget, promptPresetNegative, resolvePromptMode } from './prompt-presets.js'
+import { composePresetText, composeStructuredPrompt, effectivePromptPreset, formatPromptForBackend, inheritsUserStyle, promptBackendContext, promptConfigForTarget, promptPresetNegative, resolvePromptMode, resolveStylePreset } from './prompt-presets.js'
 
-export function activeArtistText(config) {
+export function activeArtistText(config, usage) {
   const fallback = { text: String(config?.styleArtists ?? ''), position: 'prefix', name: '默认', negative: String(config?.styleNegative ?? '') }
   const id = String(config?.activePreset ?? config?.activeArtistSet ?? '')
   if (!id) return fallback
   // 新版：画风预设
-  const presets = Array.isArray(config?.stylePresets) ? config.stylePresets : []
-  const p = presets.find(s => s && String(s.id) === id && s.enabled !== false)
+  const p = resolveStylePreset(config, id, usage)
   if (p && (p.temporaryOverride === true || String(p.artist ?? '').trim())) {
-    return { text: String(p.artist), position: p.position === 'suffix' ? 'suffix' : 'prefix', name: String(p.name ?? ''), negative: String(p.negative ?? '') }
+    return { text: String(p.artist), position: p.position === 'suffix' ? 'suffix' : 'prefix', name: String(p.name ?? ''), negative: String(p.negative ?? ''), builtin: p.builtin === true }
   }
   // 兼容旧版：画师串多套
   const sets = Array.isArray(config?.artistSets) ? config.artistSets : []
@@ -68,6 +67,15 @@ export function resolveWeightMode(config = {}, backend = '', mode = 'tags') {
   return novelai ? 'keep' : 'convert'
 }
 
+function templateIncludesStyle(config, structure, usage, styleId) {
+  if (!styleId || !structure || config.omitLinkedStyles) return false
+  const style = resolveStylePreset(config, styleId, usage)
+  if (!style || (!style.temporaryOverride && !String(style.artist ?? '').trim())) return false
+  // Older Galgame templates contain the style text directly rather than a style ID.
+  return activePromptBlocks(structure, usage).some(block => block.kind === 'style'
+    && (block.styleId === styleId || (style.builtin && (style.artist === block.text || style.artist.startsWith(block.text + '. ')))))
+}
+
 export function prepareImagePrompt({ workflow, params, config, definitions, onStage = null, channel = null }, injectDefinitions) {
   const stage = (name, data) => { if (onStage) { try { onStage(name, data) } catch {} } }
   const usage = normalizePromptUsage(params.promptUsage, 'story')
@@ -104,14 +112,11 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
     outfits: (definitions?.outfits || []).filter(item => !boundOutfits.has(item.id)),
   } : definitions
   const independent = !inheritsUserStyle(config, preset)
-  const activeStyleId = String(config.activePreset ?? '')
-  const linkedActiveStyle = activeStyleId && activePromptBlocks(preset?.structure, usage)
-    .some(block => block.kind === 'style' && block.styleId === activeStyleId)
-    && Array.isArray(config.stylePresets) && config.stylePresets.some(style => String(style?.id) === activeStyleId && style.enabled !== false &&
-      (style.temporaryOverride === true || String(style.artist ?? '').trim()))
-  const omitInheritedStyle = independent || linkedActiveStyle
-  const artist = omitInheritedStyle && params.inheritedArtist ? '' : String(params.artist ?? '').trim()
-  const styleNegative = params.styleNegative ?? (omitInheritedStyle ? '' : activeArtistText(config).negative)
+  const styleId = String(params.tryoutStyleId ?? config.activePreset ?? '')
+  const linkedStyle = templateIncludesStyle(config, preset?.structure, usage, styleId)
+  const omitStyle = linkedStyle || (independent && !params.tryoutStyleId)
+  const artist = omitStyle && (params.inheritedArtist || params.tryoutStyleId) ? '' : String(params.artist ?? '').trim()
+  const styleNegative = omitStyle ? '' : params.styleNegative ?? activeArtistText(config, usage).negative
 
   if (mode === 'structured') {
     const injected = injectDefinitions(tag, injectionDefinitions, config, { style: 'structured', raw: params.rawTag })
@@ -198,8 +203,10 @@ export function composePluginImagePrompt(config, { channel, prompt, negative, us
   const selected = promptConfigForTarget(config, null, channel)
   const tag = selected.negativePromptEnabled === false ? stripNegativeBlocks(prompt) : String(prompt ?? '')
   if (selected.negativePromptEnabled === false) negative = ''
-  if (!effectivePromptPreset(selected) && !subjects?.length) return { positive: tag, ...(negative ? { negative } : {}) }
-  const artist = activeArtistText(selected)
+  const artist = activeArtistText(selected, usage)
+  if (!effectivePromptPreset(selected) && !subjects?.length && !artist.builtin) {
+    return { positive: tag, ...(negative ? { negative } : {}) }
+  }
   const result = prepareImagePrompt({ config: selected, channel,
     definitions, params: { tag, negative, inputs, promptSubjects: subjects, promptUsage: usage, artist: artist.text, inheritedArtist: true, artistPosition: artist.position, maxPromptLength: Infinity } },
   text => ({ text, hits: [] }))

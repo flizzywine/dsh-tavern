@@ -12,12 +12,11 @@
 
 - `presentation: 'page'` 使用独立游戏页面，隐藏正文内重复的玩法界面；默认在正文内展示。宿主提供进入游戏、返回酒馆和再次进入的入口。
 - `presentation: 'stage'` 另需 `stage: { scene(props), hud?(props) }`，让玩法借用舞台（见下文「舞台借用」）；舞台不可用时与 `'page'` 完全相同，`render` 仍是页面视图。缺少 `stage.scene` 函数或 `stage.hud` 不是函数时注册直接报错。
-- 可选 `lobby({ busy, start })` 返回开局大厅，调用 `start()` 创建本局；当前大厅入口不接收自定义开局参数，服务端 `create` 收到的 `input` 为 null。卡想跳过大厅、新开一局就开玩（舞台开着时直接在舞台上开局），在人物卡里声明 `dsh_tavern.gameMode`（内置 Skill `create-dsh-card` 的 `references/format-and-stage.md`「新游戏直接开玩法」）；这时大厅只在开局失败时出现，带着报错让玩家重试。
-- `render({ gameId, data, revision, busy, paused, error, resume, advance, saves, page, foreground, Avatar })` 返回 React 元素。`data` 仅为服务端 `project` 的玩家可见投影；`page` 表示独立页面，`foreground` 表示原生正文投射模式。`Avatar({ name, size? })` 画这个名字在聊天里的头像（本卡人物，以及下文「舞台借用」从素材库借来的人物），认不出时是人形剪影，舞台关着时页面也有头像。
+- 可选 `lobby({ busy, start })` 返回开局大厅，调用 `start(input?)` 创建本局；不传参数时服务端 `create` 收到的 `input` 为 `null`，传入可序列化 JSON 参数时会原样透传给服务端 `create({ input })`。卡想跳过大厅、新开一局就开玩（舞台开着时直接在舞台上开局），在人物卡里声明 `dsh_tavern.gameMode`（内置 Skill `create-dsh-card` 的 `references/format-and-stage.md`「新游戏直接开玩法」）；这时大厅只在开局失败时出现，带着报错让玩家重试。若玩法正在进行跨插件 `gameModeHandoff` 交接或被 `reserve()` / `deferAutoStart: true` 抑制自动启动，前端不会抢先触发自动 `create(null)`。
+- `render({ gameId, data, revision, busy, paused, error, resume, advance, page, foreground, Avatar })` 返回 React 元素。`data` 仅为服务端 `project` 的玩家可见投影；`page` 表示独立页面，`foreground` 表示原生正文投射模式。`Avatar({ name, size? })` 画这个名字在聊天里的头像（本卡人物，以及下文「舞台借用」从素材库借来的人物），认不出时是人形剪影，舞台关着时页面也有头像。
 - `advance(input)` 提交结构化行动，成功返回 true，失败返回 false。自动推进应尊重 busy、paused、error，按 revision 去重；`resume()` 清除错误并恢复推进。
-- `saves`：这一局的存档，`{ auto, slots, slotCount, save(slot, name), load(which), clear(slot) }`；`auto` 是自动存档 `[{ id, label, at }]`（旧的在前，最多 10 份），`slots` 是手动存档 `[{ slot, name, at }]`（栏位 1–`slotCount`，即 20），`at` 为 ISO 时间；`save` 存到（或覆盖）一栏，`load({ slot })` 或 `load({ autosave: id })` 读档，`clear` 清空一栏，三者失败时抛出原因。把入口放在玩法自己的菜单里。自动存档点由服务端 `advance` 返回的 `autosave` 决定（plugin-api-game.md）。
 
-宿主提供停止、回退和撤销回退控件；停止、失败、回退或读档后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
+宿主提供停止、回退和撤销回退控件；停止、失败或回退后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
 
 宿主注册、成员代理与存档契约见[玩法 API](plugin-api-game.md)。
 
@@ -88,6 +87,8 @@ ctx.tavernUi.registerGameModeView({
 - `pending: true`（可选）：最后一行仍在写。用定稿的同一行 `id` 发布逐步增长的 `text`；定稿后去掉 `pending`，失败则撤回临时行。临时行只显示在文本框里，不配音、不进履历或已读书签。玩法履历展示全部已发布的定稿，与读到哪一行无关。
 - `speakerOnly: true`（可选）：不摆放 `actors` 中的候场或聚焦人物，只显示正在读的台词的说话人；换人时旧人物直接退场，不做两人同屏的淡出。
 - `voiceText`（可选）：人物配音原文；文本框和履历仍只显示 `text`。绑定日语等外语声音的角色，请让模型在同一次请求中给出中文 `text` 和对应语言的 `voiceText`。旧台词缺少 `voiceText` 时照旧使用 `text`，通用声音的路由不变。`stage.borrow` 的对白也支持这个字段。
+- 玩法后端在生成台词前可调用 `await ctx.tavern.getStageVoicePrompt({ gameId, speaker, figure })`。`speaker` 是发言者名字；手选人物传与舞台一致的 `{ packId, figureId }`，明确未选传 `null`，省略 `figure` 则按本卡人物查询。只查人物绑定，不查询通用声音，也不合成音频。
+- 返回 `{ language, instructions }`。只需语言时读 `language` 即可；需要外语配音时，在同一请求中说明目标语言和输出字段，附上 `instructions`。它与普通气泡共用配音文本规则，日语另提示先确认全名读音，不含气泡格式。舞台不可用、明确未选、引用失效或人物无配音时返回 `null`，继续生成 `text`，不要求 `voiceText`，不要按同名另选声音。
 - 不传 `figures` 时，名字由 `resolveFigureName` 在本卡可用人物里按精确名字或别名解析；多个候选或认不出时不猜。传 `figures` 时，只按该名字明确选择的人物引用借用立绘、头像和包绑定的声音，不按同名人物回退。引用通常来自 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
 - `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲（玩法声明了 `director: true` 时是这一局自己导演选的曲，见下文「跟这一局的导演」）。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。

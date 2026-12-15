@@ -80,3 +80,15 @@ export function settingValues(declaration, stored) {
   }
   return values
 }
+
+/** Only the stored per-game overrides that still satisfy the declared schema (no defaults filled in). */
+export function settingOverrides(declaration, stored) {
+  const values = {}
+  if (!stored || typeof stored !== 'object') return values
+  for (const field of declaration.fields) {
+    if (!Object.hasOwn(stored, field.key)) continue
+    const saved = coerceSetting(field, stored[field.key])
+    if (saved !== undefined) values[field.key] = saved
+  }
+  return values
+}

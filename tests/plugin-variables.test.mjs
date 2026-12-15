@@ -26,8 +26,9 @@ function harness() {
     },
     activity: coordinator.activity, generating: () => state.generating,
     currentKey: async () => material().key,
-    patch: async (_id, revision, changes) => {
+    patch: async (_id, revision, changes, metadata) => {
       const hook = state.beforePatch; state.beforePatch = null; await hook?.()
+      state.lastPatchMetadata = metadata
       if (revision !== chat._storageRevision) return null
       const next = copy(); next.messages[1].variables = changes[0].value; writes++; return save(next)
     }
@@ -77,3 +78,10 @@ for (const boundary of ['beforeSlice', 'beforePatch']) {
     assert.equal(h.writes(), 0)
   })
 }
+
+test('写变量补丁显式声明最小 returnProjection 避免整局回读', async () => {
+  const h = harness()
+  await h.service.setVariables(h.input({ hp: 8 }))
+  assert.deepEqual(h.state.lastPatchMetadata?.returnProjection, ['id', '_storageRevision'])
+  assert.deepEqual(h.copy().messages[1].variables[0], { hp: 8 })
+})

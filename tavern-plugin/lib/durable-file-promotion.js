@@ -272,12 +272,32 @@ export function createDurableFilePromotion(options = {}) {
     },
     async size(target) { return await inspectTarget(path.resolve(target), async file => (await stat(file)).size) ?? 0 },
     async read(target) { return readTarget(path.resolve(target)) },
-    async readWithVersion(target) {
+    async readWithVersion(target, options = {}) {
+      const maxBytes = Number.isFinite(options?.maxBytes) && options.maxBytes > 0 ? options.maxBytes : 0
+      const probeBytes = Number.isInteger(options?.probeBytes) && options.probeBytes > 0 ? options.probeBytes : 0
+      const onProbe = typeof options?.onProbe === 'function' ? options.onProbe : null
       return await inspectTarget(path.resolve(target), async (file, revision) => {
         const handle = await open(file, 'r')
         try {
           const before = await handle.stat({ bigint: true })
-          const data = await handle.readFile()
+          const size = Number(before.size)
+          if (maxBytes > 0 && size > maxBytes) {
+            throw Object.assign(new Error('文件体积超出单文件文本读取上限'), {
+              code: 'DSH_TAVERN_TEXT_TOO_LARGE',
+              size,
+              maxBytes
+            })
+          }
+          let data
+          if (probeBytes > 0 && onProbe && size > 0) {
+            const sampleSize = Math.min(probeBytes, size)
+            const sample = Buffer.allocUnsafe(sampleSize)
+            const { bytesRead } = await handle.read(sample, 0, sampleSize, 0)
+            const head = sample.subarray(0, bytesRead)
+            onProbe(head, size)
+            if (size <= sampleSize && bytesRead === size) data = head
+          }
+          if (data === undefined) data = await handle.readFile()
           const after = await handle.stat({ bigint: true })
           const stable = before.dev === after.dev && before.ino === after.ino
             && before.size === after.size && before.mtimeNs === after.mtimeNs

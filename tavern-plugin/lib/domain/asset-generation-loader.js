@@ -22,7 +22,7 @@ export function createAssetGenerationLoader({
         const linked = await findFigureImageCharacter(getPluginApi(), { packId, figureId })
         return linked.status === 'linked' ? appearanceFromImageCharacter(linked.character, outfitKey) : null
       },
-      // 画风: a card's own (extensions.dsh_tavern genStyle, styles), by path, or by id for the card a 自动素材 pack belongs to.
+      // 画风: resolve the card and its bound packs by path or by card id; the id also keys 我的画风.
       readCardStyle: async ({ cardPath, cardId }) => {
         let resolvedPath = cardPath
         let workspace
@@ -37,7 +37,7 @@ export function createAssetGenerationLoader({
         const raw = workspace && (workspace.raw?.data || workspace.raw)
         if (!raw) return null
         const own = raw.extensions?.dsh_tavern
-        return { path: resolvedPath, name: String(raw.name || ''), genStyle: own?.genStyle, styles: own?.styles }
+        return { id: workspace.meta?.id, path: resolvedPath, name: String(raw.name || ''), genStyle: own?.genStyle, styles: own?.styles, boundPackIds: own?.assetBindings?.boundPackIds || [] }
       },
     })
     instance = created
@@ -52,6 +52,7 @@ export function createAssetGenerationLoader({
     autoPrompt: async input => (await load()).autoPrompt(input),
     autoCheck: (data, kind) => instance.autoCheck(data, kind),
     styles: async input => (await load()).styles(input),
+    savePlayerStyle: async input => (await load()).savePlayerStyle(input),
     cardImageStyle: async cardPath => (await load()).cardImageStyle(cardPath),
     get: async input => (await load()).get(input),
     list: async input => (await load()).list(input),

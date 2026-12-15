@@ -6,7 +6,9 @@ import test from 'node:test'
 
 import { createCardStorage } from '../tavern-plugin/lib/card-storage.js'
 import { createCardDeletion } from '../tavern-plugin/lib/domain/card-deletion.js'
-import { createFileResourceStore, stripPngTextChunks } from '../tavern-plugin/lib/domain/file-resources.js'
+import { createFileResourceStore, isBinaryMediaResourcePath, stripPngTextChunks } from '../tavern-plugin/lib/domain/file-resources.js'
+import { createScriptReader } from '../tavern-plugin/lib/domain/script-reader.js'
+import { createScriptLibrary } from '../tavern-plugin/lib/domain/script-library.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 
 function pngCardBuffer(card) {
@@ -312,4 +314,85 @@ test('直接放入 materials/ 和 scripts/ 的 GBK/UTF-16 文本自动探测编�
   const bound = await store.importBoundScript(card, { name: '损坏.txt', text: '正常新剧本' })
   assert.equal(bound, 'materials/损坏 (1).txt')
   assert.equal(await store.readText(bound), '正常新剧本')
+})
+
+test('materials/ 允许挂载大量图片，剧本列举与读取按类型过滤、探测前 4KB 二进制头、限制单文件大小与并发并缓存摘要', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-materials-filter-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = createFileResourceStore({ dataRoot: root, maxTextBytes: 1024 })
+  await store.ensure()
+
+  const materialsDir = path.join(root, 'resources', 'materials')
+  await mkdir(path.join(materialsDir, 'gallery'), { recursive: true })
+  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
+  for (let i = 0; i < 20; i++) {
+    await writeFile(path.join(materialsDir, 'gallery', `cg-${i}.png`), pngHeader)
+    await writeFile(path.join(materialsDir, 'gallery', `bg-${i}.webp`), Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 '))
+  }
+  await writeFile(path.join(materialsDir, 'plain-no-ext'), Buffer.from('第一章 旅途\n无扩展名纯文本剧本。', 'utf8'))
+  await writeFile(path.join(materialsDir, 'binary-no-ext'), Buffer.concat([pngHeader, Buffer.alloc(64, 1)]))
+  await writeFile(path.join(materialsDir, 'oversized.txt'), Buffer.from('甲'.repeat(600), 'utf8'))
+  for (let i = 0; i < 8; i++) {
+    await writeFile(path.join(materialsDir, `story-${i}.txt`), Buffer.from(`第${i + 1}章 序幕\n这是第 ${i + 1} 份正常剧本文本。`, 'utf8'))
+  }
+
+  assert.equal(isBinaryMediaResourcePath('materials/gallery/cg-0.png'), true)
+  assert.equal(isBinaryMediaResourcePath('materials/plain-no-ext'), false)
+
+  // list('source') 自动跳过媒体扩展名，但保留无扩展名文本（图片本体仍完整存在于磁盘上）
+  const listed = await store.list('source')
+  assert.equal(listed.some(p => p.endsWith('.png') || p.endsWith('.webp')), false)
+  assert.equal(listed.includes('materials/plain-no-ext'), true)
+  assert.equal((await store.list('source', { includeBinary: true })).filter(p => p.endsWith('.png')).length, 20)
+
+  // readText 对媒体扩展名、无扩展名二进制头、超限文件均提前拒绝
+  await assert.rejects(store.readText('materials/gallery/cg-0.png'), err => err?.code === 'DSH_TAVERN_NON_TEXT_RESOURCE')
+  await assert.rejects(store.readText('materials/binary-no-ext'), err => err?.code === 'DSH_TAVERN_NON_TEXT_RESOURCE')
+  await assert.rejects(store.readText('materials/oversized.txt'), err => err?.code === 'DSH_TAVERN_TEXT_TOO_LARGE')
+  assert.match(await store.readText('materials/plain-no-ext'), /无扩展名纯文本剧本/)
+
+  // script-library 并发池上限 + 按 version 缓存摘要 + 过滤非文本
+  const versions = new Map()
+  let activeReads = 0, maxActiveReads = 0, readCalls = 0
+  const baseReader = createScriptReader({
+    resources: store,
+    version: async p => versions.get(p) || 'v1'
+  })
+  const trackingReadScript = async p => {
+    readCalls++
+    activeReads++
+    maxActiveReads = Math.max(maxActiveReads, activeReads)
+    try {
+      await new Promise(resolve => setTimeout(resolve, 5))
+      return await baseReader(p)
+    } finally {
+      activeReads--
+    }
+  }
+  const library = createScriptLibrary({
+    fileResources: store,
+    readScript: trackingReadScript,
+    version: async p => versions.get(p) || 'v1',
+    listConcurrency: 3
+  })
+
+  const first = await library.listSources()
+  assert.ok(maxActiveReads <= 3, `并发度不应超过 3，实际为 ${maxActiveReads}`)
+  assert.equal(first.some(item => item.path.endsWith('.png') || item.path === 'materials/binary-no-ext'), false)
+  assert.equal(first.some(item => item.path === 'materials/plain-no-ext' && item.sourceChars > 0), true)
+  assert.equal(first.some(item => item.path === 'materials/oversized.txt' && Boolean(item.readError)), true)
+  assert.equal(first.filter(item => item.path.startsWith('materials/story-')).length, 8)
+
+  // 同版本二次列出命中摘要缓存，不再重读已缓存文本
+  const readsAfterFirst = readCalls
+  const second = await library.listSources()
+  assert.equal(second.length, first.length)
+  // 只有未缓存的 binary-no-ext / oversized.txt 会再探查，已缓存的 9 份正常剧本全部命中缓存
+  assert.equal(readCalls - readsAfterFirst, 2)
+
+  // 修改单份剧本版本后仅重读该份
+  versions.set('materials/story-0.txt', 'v2')
+  const readsBeforeBump = readCalls
+  await library.listSources()
+  assert.equal(readCalls - readsBeforeBump, 3)
 })

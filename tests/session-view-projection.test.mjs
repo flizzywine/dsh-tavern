@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { projectionFixture } from './fixtures/session-view-projection.mjs'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
@@ -150,4 +151,66 @@ test('游玩模式下线 transcript-row-plan，视图状态与流式定位完全
   const failed = await f.projection.project.full({ ...chat, regenInProgress: false,
     failedRegenerationTarget: { dshTurn: 1, assistant: { messageUid: 'uid-old' } } })
   assert.deepEqual(failed.replacingDshTurns, [1], '失败后仍保留失败重生成目标标记')
+})
+
+test('sessionProjection.visibility 导出并与 mvuVisibilityByCardPath 及 chat 回退保持一致 (#1963)', async () => {
+  let cardVisibility = null
+  const f = projectionFixture({
+    readCardExtensions: async () => ({ regexScripts: [], helperScripts: [], mvuVisibility: cardVisibility })
+  })
+  assert.equal(typeof f.projection.visibility, 'function')
+
+  // 无卡级 mvuVisibility 且 chat 未携带时安全返回 null，不抛 TypeError
+  assert.equal(f.projection.visibility(f.chat), null)
+  assert.equal(f.projection.visibility(null), null)
+  assert.equal(f.projection.visibility(undefined), null)
+
+  // 无卡级缓存时按 chat.mvuVisibility -> chat.mvu.visibility 回退
+  const chatLevel = { '/关系/好感度': 'masked' }
+  const legacyMvuLevel = { '/关系/暗恋度': 'trend' }
+  assert.deepEqual(f.projection.visibility({ ...f.chat, mvuVisibility: chatLevel, mvu: { enabled: true, visibility: legacyMvuLevel } }), chatLevel)
+  assert.deepEqual(f.projection.visibility({ ...f.chat, mvu: { enabled: true, visibility: legacyMvuLevel } }), legacyMvuLevel)
+
+  // 视图投影读取到卡级 mvuVisibility 后，visibility() 立即返回缓存值并与 sessionStateView 回执脱敏一致
+  cardVisibility = { '/全局/黑化值': { mode: 'masked', placeholder: '未知' } }
+  const chatWithReceipt = {
+    ...f.chat,
+    mvuVisibility: chatLevel,
+    messages: [
+      f.chat.messages[0],
+      {
+        role: 'assistant', turn: 2, text: '第二回合',
+        mvu: { receipt: { version: 1, status: 'updated', summary: '', changes: [{ operation: 'set', path: '/stat_data/全局/黑化值', before: '10', after: '30' }], sideEffects: [] } }
+      }
+    ]
+  }
+  const fullView = await f.projection.project.full(chatWithReceipt)
+  assert.deepEqual(f.projection.visibility(chatWithReceipt), cardVisibility)
+  const receiptRow = fullView.mvuReceipts.find(item => item.turn === 2)
+  assert.equal(receiptRow?.receipt?.changes?.[0]?.after, '未知')
+
+  // 卡级 mvuVisibility 清空后，缓存移除并恢复回退到 chat 字段或 null
+  cardVisibility = null
+  await f.projection.project.full({ ...f.chat, _storageRevision: 2 })
+  assert.equal(f.projection.visibility(f.chat), null)
+  assert.deepEqual(f.projection.visibility({ ...f.chat, mvuVisibility: chatLevel }), chatLevel)
+})
+
+test('所有宿主与域模块调用的 sessionProjection 成员均已导出', async () => {
+  const f = projectionFixture()
+  const files = [
+    '../tavern-plugin/lib/index.js',
+    '../tavern-plugin/lib/domain/tavern-log-export.js'
+  ]
+  const referenced = new Set()
+  for (const rel of files) {
+    const source = await readFile(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
+    for (const match of source.matchAll(/\bsessionProjection\.([A-Za-z_$][\w$]*)/g)) {
+      referenced.add(match[1])
+    }
+  }
+  assert.ok(referenced.has('visibility'), '宿主调用包含 sessionProjection.visibility')
+  for (const member of referenced) {
+    assert.notEqual(f.projection[member], undefined, `sessionProjection.${member} 必须已导出`)
+  }
 })

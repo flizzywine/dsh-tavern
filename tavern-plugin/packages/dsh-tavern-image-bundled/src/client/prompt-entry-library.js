@@ -38,7 +38,6 @@
       return h(compact ? 'div' : 'details', { className: compact ? 'dti-template-library' : 'dti-content-card dti-setting-section dti-library-card', 'aria-label': compact ? (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e09b6752") ?? "引用词条编辑") : (globalThis.__dshTavernT?.("imagePromptEntryLibrary.651af46e") ?? "生图词条库") },
         !compact ? settingSummary((globalThis.__dshTavernT?.("imagePromptEntryLibrary.651af46e") ?? "生图词条库"), entries.length + ' / ' + limit) : null,
         h('fieldset', { className: 'dti-entry-library', disabled: busy },
-          !compact ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.ec94dc74") ?? "支持自然语言、标签串和混合内容。用模板里的「词条库」模块引用分组；可交给模型参考，也可命中后原样加入提示词。最多保存 1000 条，每轮匹配 32 条。")) : null,
           !compact ? h('div', { style: S.row },
             h('input', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imagePromptEntryLibrary.cfb815c3") ?? "搜索词条"), placeholder: (globalThis.__dshTavernT?.("imagePromptEntryLibrary.912c8b0d") ?? "搜索名称或分组"), value: query, onChange: event => setQuery(event.target.value) }),
             h('button', { type: 'button', className: 'dti-primary', disabled: entries.length >= limit, onClick: () => edit({
@@ -86,8 +85,8 @@
                 !draft.always ? field('all', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.c4247c0b") ?? "同时命中全部词"), 1328, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.5c38e16e") ?? "例如：冬天，停电")) : null,
                 field('exclude', (globalThis.__dshTavernT?.("imagePromptEntryLibrary.2a5d584d") ?? "出现任一词时排除"), 1328, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.e17c7541") ?? "例如：照片，梦境")),
                 promptField((globalThis.__dshTavernT?.("imagePromptEntryLibrary.7cabe771") ?? "优先级"), h('input', { type: 'number', style: S.input, min: -100, max: 100, value: draft.priority,
-                  onChange: event => patch({ priority: event.target.value }) })),
-                h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.8896df54") ?? "词用逗号分隔。任一词与全部词都填写时，两组条件必须同时满足。优先级越大越靠前。")))),
+                  title: (globalThis.__dshTavernT?.("imagePromptEntryLibrary.8896df54") ?? "词用逗号分隔。任一词与全部词都填写时，两组条件必须同时满足。优先级越大越靠前。"),
+                  onChange: event => patch({ priority: event.target.value }) })))),
             h('div', { style: S.row },
               h('label', { style: S.row }, h('input', { type: 'checkbox', checked: draft.enabled, onChange: event => patch({ enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("imagePromptEntryLibrary.9aff7a25") ?? "启用词条")),
               h('button', { type: 'button', style: S.tab(true), onClick: () => persist() }, (globalThis.__dshTavernT?.("imagePromptEntryLibrary.075b320c") ?? "保存词条")),

@@ -28,8 +28,9 @@ for (const mode of ['history', 'single-message', 'failed-chunk', 'cancelled-chun
           }
         }
         const markers = [...new Set(text.match(/STORY_FACT_\d+/g) || [])]
+        // Chinese counts about one token per character: the fake summary stays well inside the 4096-token output cap.
         yield { type: 'block-start', index: 0, blockType: 'text' }
-        yield { type: 'block-end', index: 0, block: { type: 'text', text: request.purpose === 'compaction' ? markers.join(' ') + '\n' + '摘要保留人物关系。'.repeat(500) : '正文已记录。' } }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: request.purpose === 'compaction' ? markers.join(' ') + '\n' + '摘要保留人物关系。'.repeat(200) : '正文已记录。' } }
         const truncated = request.purpose === 'compaction' && calls.length === 2 && fault === 'truncated-chunk'
         if (truncated) fault = ''
         yield { type: 'finish', reason: { kind: truncated ? 'length' : 'stop' } }

@@ -73,26 +73,57 @@ test('JSON 人物卡在 Android 原生桥接下走 DshNativeDownload，无桥接
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/src/client/download.js', import.meta.url), 'utf8') })
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/src/client/pack-transport.js', import.meta.url), 'utf8') })
 
-  await t.test('存在 DshNativeDownload 时直接分块写入原生桥接', async () => {
+  await t.test('存在 DshNativeDownload 时跳过 showSaveFilePicker/showDirectoryPicker 并直接分块写入原生桥接', async () => {
     const bridged = await page.evaluate(async () => {
       const chunks = []
-      let begun = null, finished = false
+      let begun = null, finished = false, pickerCalls = 0
+      window.showSaveFilePicker = async () => { pickerCalls++; throw new DOMException('Cancelled', 'AbortError') }
+      window.showDirectoryPicker = async () => { pickerCalls++; throw new DOMException('Cancelled', 'AbortError') }
       window.DshNativeDownload = {
         begin(name, mime) { begun = { name, mime }; return 'dl-1' },
         chunk(id, base64) { if (id !== 'dl-1') return false; chunks.push(base64); return true },
         finish(id) { if (id !== 'dl-1') return false; finished = true; return true },
         abort() {}
       }
-      const saved = await saveExportFile({ url: '/api/dsh-tavern/card-export?format=json', filename: '人物卡.json' }, { name: '示例角色' })
+      const singleTarget = await pickExportTarget({ name: '示例角色', description: 'JSON 人物卡', extension: '.json', type: 'application/json' })
+      const manyTarget = await pickExportTarget({ name: '示例角色', many: true })
+      const saved = await saveExportFile({ url: '/api/dsh-tavern/card-export?format=json', filename: '人物卡.json' }, { target: singleTarget, name: '示例角色' })
       // Wait for async readBlobAsUint8Array microtask to complete bridge writes.
       for (let i = 0; i < 40 && !finished; i++) await new Promise(r => setTimeout(r, 10))
       delete window.DshNativeDownload
-      return { saved, begun, finished, payload: chunks.map(part => atob(part)).join('') }
+      delete window.showSaveFilePicker
+      delete window.showDirectoryPicker
+      return { singleTarget, manyTarget, pickerCalls, saved, begun, finished, payload: chunks.map(part => atob(part)).join('') }
     })
+    assert.equal(bridged.singleTarget, null)
+    assert.equal(bridged.manyTarget, null)
+    assert.equal(bridged.pickerCalls, 0)
     assert.equal(bridged.finished, true)
     assert.equal(bridged.begun.name, '示例角色.json')
     assert.equal(Buffer.from(bridged.payload, 'latin1').toString('utf8'), cardJson)
     assert.deepEqual(bridged.saved.names, ['示例角色.json'])
+  })
+
+  await t.test('无原生桥接时，picker 抛出非取消异常回退为 null，AbortError 仍向上抛出', async () => {
+    const outcome = await page.evaluate(async () => {
+      window.showSaveFilePicker = async () => { throw new DOMException('Not supported in this WebView', 'NotSupportedError') }
+      window.showDirectoryPicker = async () => { throw new DOMException('Blocked', 'SecurityError') }
+      const fallbackSingle = await pickExportTarget({ name: '示例角色', extension: '.dshcard', type: 'application/zip' })
+      const fallbackMany = await pickExportTarget({ name: '示例角色', many: true })
+      window.showSaveFilePicker = async () => { throw new DOMException('User cancelled', 'AbortError') }
+      let abortName = ''
+      try {
+        await pickExportTarget({ name: '示例角色', extension: '.dshcard', type: 'application/zip' })
+      } catch (error) {
+        abortName = error?.name || ''
+      }
+      delete window.showSaveFilePicker
+      delete window.showDirectoryPicker
+      return { fallbackSingle, fallbackMany, abortName }
+    })
+    assert.equal(outcome.fallbackSingle, null)
+    assert.equal(outcome.fallbackMany, null)
+    assert.equal(outcome.abortName, 'AbortError')
   })
 
   await t.test('无原生桥接时通过挂入 document.body 的 anchor 下载', async () => {

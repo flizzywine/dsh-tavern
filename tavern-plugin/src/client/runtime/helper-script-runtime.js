@@ -32,8 +32,8 @@
 			const pendingMutationSessions = new Map();
 			const closedEventIds = new Set();
 			const closedEventOrder = [];
-			const structuralMutationMethods = new Set(["updateTavernHelperPrompts", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "saveTavernWorldInfo", "saveTavernChatData"]);
-			const allowedMethods = new Set(["getTavernHelperContext", "generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "loadTavernWorldInfo", "saveTavernWorldInfo", "saveTavernChatData"]);
+			const structuralMutationMethods = new Set(["updateTavernHelperPrompts", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "saveTavernWorldInfo", "saveTavernChatData"]);
+			const allowedMethods = new Set(["getTavernHelperContext", "generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook", "createTavernHelperWorldbook", "rebindTavernHelperWorldbooks", "saveTavernExtensionSettings", "loadTavernWorldInfo", "saveTavernWorldInfo", "saveTavernChatData", "syncTavernCustomMacros"]);
 			let activeSessionId = "";
 			let root = null;
 			let previous = null;
@@ -428,7 +428,8 @@
 					Promise.resolve(invoke("recordMvuRuntimeDiagnostic", { diagnostic: data }, record.sessionId)).catch(function () {});
 				} catch (_) {}
 			}
-			function createRecord(sessionId, scripts, context, trustedCardMode, viewer) {
+			function createRecord(sessionId, scripts, context, trustedCardMode = true, viewer) {
+				trustedCardMode = trustedCardMode !== false;
 				const container = ensureRoot();
 				const frame = hostDocument.createElement("iframe");
 				const fingerprint = scripts.map(function (script) { return script.id + "\n" + script.content; }).join("\n---\n") + "\ntrusted=" + String(trustedCardMode) + "\nviewer=" + String(viewer) + "\ncard=" + String(context.frameStorageScope && context.frameStorageScope.cardPath || ""); // card changes revoke the sandbox capability
@@ -471,7 +472,7 @@
 						ensureTavernHostJQueryUi(hostWindow);
 					};
 				} else frame.sandbox = "allow-scripts";
-				frame.referrerPolicy = "no-referrer";
+				frame.referrerPolicy = trustedCardMode ? "strict-origin-when-cross-origin" : "no-referrer";
 				const storage = forkFrameStorage.capability({ sessionId: sessionId, cardPath: context.frameStorageScope && context.frameStorageScope.cardPath }, hostWindow); // owner-only storage grant
 				frame.srcdoc = buildTavernHelperScriptDocument({ frameStorage: storage, token: record.bootstrapToken, scripts: scripts, context: context, trustedCardMode: trustedCardMode, deferContext: true });
 				frame.addEventListener("load", function () {
@@ -605,7 +606,7 @@
 				supersededOpening = null;
 				const scripts = scriptsForView(view);
 				const viewer = Boolean(view && view.tavernScriptRuntimeMode === "viewer");
-				const trustedCardMode = Boolean(view && view.tavernRuntimePolicy && view.tavernRuntimePolicy.trustedCardMode);
+				const trustedCardMode = view?.tavernRuntimePolicy?.trustedCardMode !== false;
 				readinessKey = scripts.length === 0 ? "" : nextSessionId + "\n" + scripts.map(function (script) { return script.id + "\n" + script.content; }).join("\n---\n") + "\ntrusted=" + String(trustedCardMode) + "\nviewer=" + String(viewer);
 				if (scripts.length === 0) { clear(); activeSessionId = nextSessionId; return; }
                 let record = records.get("shared");
@@ -1072,7 +1073,7 @@
 						syncMvuDataReadiness(record);
 					}
 					reply({ ok: true, result: result });
-					if ((data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "replaceTavernHelperWorldbook" || data.method === "patchTavernHelperWorldbook" || data.method === "rebindTavernHelperWorldbooks" || data.method === "saveTavernExtensionSettings" || data.method === "saveTavernWorldInfo" || data.method === "saveTavernChatData") && result && !result.transactional && result.updated !== false && result.stale !== true && records.get(record.id) === record) reportMutation(record.sessionId, data.method, result.contextDelta && currentDocument() ? Object.assign({}, result, { context: record.context }) : result);
+					if ((data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "replaceTavernHelperWorldbook" || data.method === "patchTavernHelperWorldbook" || data.method === "createTavernHelperWorldbook" || data.method === "rebindTavernHelperWorldbooks" || data.method === "saveTavernExtensionSettings" || data.method === "saveTavernWorldInfo" || data.method === "saveTavernChatData") && result && !result.transactional && result.updated !== false && result.stale !== true && records.get(record.id) === record) reportMutation(record.sessionId, data.method, result.contextDelta && currentDocument() ? Object.assign({}, result, { context: record.context }) : result);
 				}, function (error) {
 					reply({ ok: false, error: String(error && error.message || error), errorCode: String(error && error.code || "") });
 				});

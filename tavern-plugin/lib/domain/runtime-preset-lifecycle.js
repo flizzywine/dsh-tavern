@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { isProducerSource, isSystemPromptSource } from './message-source.js'
 import { isTurnInput } from './session-turn-input.js'
+import receipts from './writing-material-receipts.cjs'
+
+const { tavernIsWritingInjection } = receipts
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -65,7 +68,7 @@ function squashTextRoles(messages) {
       return block && typeof block === 'object' ? Object.assign({}, block) : block
     }) : source && source.content
     const previous = merged[merged.length - 1]
-    if (previous && previous.role === message.role && !hasToolSemantics(previous) && !hasToolSemantics(message)) {
+    if (previous && previous.role === message.role && !hasToolSemantics(previous) && !hasToolSemantics(message) && !tavernIsWritingInjection(previous) && !tavernIsWritingInjection(message)) {
       if (textOnly(previous) && textOnly(message)) {
         if (hasIndexedSections(previous) || hasIndexedSections(message)) {
           const offset = previous.content.length
@@ -91,7 +94,7 @@ function squashTextRoles(messages) {
   return merged
 }
 
-function normalizeRuntimeRequestRoles(messages) {
+export function normalizeRuntimeRequestRoles(messages) {
   const merged = squashTextRoles(messages)
   for (let index = 1; index < merged.length; index += 1) {
     if (merged[index].role === 'system') merged[index].role = 'user'
@@ -140,7 +143,14 @@ export function projectRuntimePresetRequest(request, snapshot, options = {}) {
   })
   let systemText = str(request.system)
   const moveSystem = front.length > 0 && systemText !== ''
-  if (!moveSystem && front.length === 0 && back.length === 0 && ordinary.length === source.length) return request
+  if (!moveSystem && front.length === 0 && back.length === 0 && ordinary.length === source.length) {
+    const hasExtraNonLeadingSystem = source.some((message, index) =>
+      index > 0 && message?.role === 'system'
+      && (!isSystemPromptSource(message.source) || source.slice(0, index).some(prev => prev?.role === 'system'))
+    )
+    if (!hasExtraNonLeadingSystem) return request
+    return Object.assign({}, request, { messages: normalizeRuntimeRequestRoles(source) })
+  }
   // V3 carries the assembled system prompt as a native message, sometimes
   // after the opening seed. Keep the head system message at the system boundary;
   // incremental 0.2.3 system updates stay in chronological position in history.

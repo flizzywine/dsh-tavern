@@ -59,7 +59,7 @@ import {
 import { normalizeStoryResolution } from './job-limits.js'
 import { validateInstructionText } from './planner-options.js'
 import { publicChannels, activeChannel } from './image-channels.js'
-import { generationTemplates, selectGenerationConfig, usesWorldbook } from './generation-selection.js'
+import { generationTemplates, selectGenerationConfig, selectStoryConfig, usesWorldbook } from './generation-selection.js'
 import { comfyReferenceCapacity, normalizeImageMentions } from './comfy-dynamic.js'
 import {
   hideGlobalPlayers, runPlanner, normalizePrompts, parseDesign, parsePromptsBlock, formatPromptsBlock,
@@ -84,6 +84,8 @@ import { createReferenceRoutes } from './http/references.js'
 import { createBackupRoutes } from './http/backup.js'
 import { createPromptPreview } from './http/prompt-preview.js'
 import { createStoryPlanner } from './story-planner.js'
+import { createStoryImageAssets } from './story-image-assets.js'
+import { currentStoryAnchor, runBackgroundStoryImageAgent } from './story-image-agent.js'
 import { createPlanStore } from './plan-store.js'
 import { createTaskRegistry, taskLogText } from './task-registry.js'
 import { createDiagnostics, errText } from './diagnostics.js'
@@ -106,7 +108,7 @@ import {
 } from './definition-schema.js'
 import {
   structuredCharacterNames, applyShotOutfits, expandRosterCalls, chinesePerson, chineseAllowed,
-  rosterStyle, cardBindingMatches,
+  rosterStyle, cardBindingMatches, characterOutfits,
 } from './character-prompt.js'
 import { shotConflict } from './scene-context.js'
 import { scanWorkflows, loadWorkflows, pickWorkflow } from './comfy-workflows.js'
@@ -597,18 +599,20 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false, preserveSize = false } = {}) {
       // 浏览器半边只传 tag 和 key，其余（画师串、画幅）由控制台配置兜底。
       const inputPrompt = jobConfig.negativePromptEnabled === false ? stripNegativeBlocks : value => String(value ?? '')
+      const promptUsage = normalizePromptUsage(rawParams?.promptUsage, 'story')
+      const activeArtist = activeArtistText(jobConfig, promptUsage)
       let params = {
         drawImage: rawParams?.drawImage === true,
         tag: inputPrompt(rawParams?.tag),
         // 展开前的原始提示词（含 ${...}$ 宏），编辑器里显示这个 —— 一眼能看出调用了谁
         rawTag: inputPrompt(rawParams?.rawTag ?? rawParams?.tag),
         ...(typeof rawParams?.plannerInput === 'string' && rawParams.plannerInput && { plannerInput: rawParams.plannerInput }),
-        promptUsage: normalizePromptUsage(rawParams?.promptUsage, 'story'),
+        promptUsage,
         promptSubjects: rawParams?.promptSubjects,
         ...(rawParams?.loraOverride ? { loraOverride: rawParams.loraOverride } : {}),
         inheritedArtist: !rawParams?.tryoutStyle && (rawParams?.inheritedArtist === true || !rawParams?.artist),
-        artist: rawParams?.tryoutStyle?.artist ?? (rawParams?.artist ? String(rawParams.artist) : activeArtistText(jobConfig).text),
-        artistPosition: rawParams?.tryoutStyle?.position ?? rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtistText(jobConfig).position),
+        artist: rawParams?.tryoutStyle?.artist ?? (rawParams?.artist ? String(rawParams.artist) : activeArtist.text),
+        artistPosition: rawParams?.tryoutStyle?.position ?? rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtist.position),
         ...(rawParams?.tryoutStyle && { styleNegative: rawParams.tryoutStyle.negative ?? '' }),
         negative: String(rawParams?.negative ?? ''),
         size: String(rawParams?.size || jobConfig.imageSize || '竖图'),
@@ -758,7 +762,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const compileConfig = forceWorkflow ? { ...jobConfig, imageBackend: 'comfyui' } : jobConfig
       const traceStages = diagTrace?.traceId ? [] : null
       const onStage = traceStages ? (name, data) => traceStages.push({ name, data }) : null
-      const compileParams = { ...params, names, moduleParameters: modules.parameters, moduleWorkflowValues: modules.workflowValues, preparedMaterials, libraryCharacterIds: pickedMaterials.selected.map(item => item.characterId).filter(Boolean) }
+      const compileParams = { ...params, names, tryoutStyleId: rawParams?.tryoutStyle?.id, moduleParameters: modules.parameters, moduleWorkflowValues: modules.workflowValues, preparedMaterials, libraryCharacterIds: pickedMaterials.selected.map(item => item.characterId).filter(Boolean) }
       if (referenceState?.sourceImages) {
         const text = [params.tag, params.referenceText].filter(Boolean).join('\n\n')
         compileParams.tag = text
@@ -782,7 +786,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const anima = effectiveProvider === 'anima' ? animaPromptFields(channel, compiled) : null
       const submittedPositive = workflow ? boundPrompt('positive') : novelaiChat ? novelaiChatPrompt(compiled.positive) : anima?.prompt ?? compiled.positive
       const submittedNegative = compiled.negativePromptEnabled === false ? '' : workflow ? boundPrompt('negative') : novelaiChat ? novelaiChatPrompt(compiled.negative) : anima?.negativePrompt ?? compiled.negative
-      const singlePrompt = ['atlascloud', 'openai', 'seedream', 'grok', 'gemini', 'gemini-chat', 'zhipu'].includes(effectiveProvider)
+      const singlePrompt = ['atlascloud', 'openai', 'seedream', 'grok', 'gemini', 'gemini-chat', 'dsh-agy', 'zhipu'].includes(effectiveProvider)
       if (preview || previewToken) {
         const selected = promptConfigForTarget(compileConfig, workflow, channel)
         const result = {
@@ -951,7 +955,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     }
 
     /** 重画时「重新整理提示词」：按玩家意见（可为空）改写一张图的提示词，用规划模型。 */
-    async function revisePrompt({ prompt, characters = [], instruction, sessionId, turn, signal } = {}) {
+    async function revisePrompt({ prompt, characters = [], instruction, sessionId, turn, textVersion, signal, characterSnapshot, promptMode } = {}) {
       if (!deps.llm) throw new Error('当前 DSH 没有 llm 服务，无法整理提示词')
       let original = String(prompt ?? '').trim()
       if (Array.isArray(characters) && characters.length && !/<scene_composition|<character_\d/i.test(original)) original = formatPromptsBlock(original, characters)
@@ -963,7 +967,18 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const system = '你是生图提示词编辑。根据原提示词、这一轮正文和玩家意见，写出这张图的新提示词。保持原提示词的写法（标签或自然语言）、画风词和人物外貌；只按意见改动画面内容、构图、镜头或动作。只输出新的提示词本身，不要解释，不要加引号或代码块。'
       const ask = ['原提示词：\n' + original, story ? '这一轮正文：\n' + story : '',
         '玩家意见：\n' + (String(instruction ?? '').trim() || '没有具体意见：人物和场景不变，重新构思构图、镜头和动作，画一个不同的瞬间')].filter(Boolean).join('\n\n')
-      const result = await runPlanner(deps.llm, { provider, model, reasoningEffort, system, text: ask, temperature: 0.9, maxTokens: 4000, signal })
+      const request = { provider, model, reasoningEffort, system, text: ask, temperature: 0.9, maxTokens: 4000, signal }
+      let result
+      if (config.storyImageAgentEnabled && sessionId && typeof deps.tavern?.runTask === 'function') {
+        const card = await currentCard(sessionId, turn)
+        const scoped = applyCharacterSnapshot(definitions, characterSnapshot)
+        const people = card ? { ...scoped, characters: scopeCharacters(scoped.characters, card) } : scoped
+        const assets = createStoryImageAssets({ definitions: () => people, config, outfitsFor: characterOutfits,
+          paragraphs: [{ para: 1, text: story }], promptMode: promptMode || config.promptMode })
+        const runAgent = input => deps.tavern.runTask({ ...input, gameId: sessionId })
+        const historyRecall = await currentStoryAnchor(deps.tavern, sessionId, turn, textVersion)
+        result = await runBackgroundStoryImageAgent(runAgent, request, { assets, limit: 1, historyRecall })
+      } else result = await runPlanner(deps.llm, request)
       let revised = String(result?.text ?? '').replace(/^```\w*\s*|\s*```$/g, '').trim()
       if (!revised) throw new Error('模型没有给出新的提示词')
       return (structured ? preserveCharacterMetadata(original, revised, characters) : revised).slice(0, 12000)
@@ -1590,7 +1605,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       'imageBackend', 'activeImageChannel', 'imageConcurrency', 'comfyUrl', 'defaultWorkflow', 'lockWorkflow',
       'autoImageGen', 'imageGenCount', 'imageDisplayAgentNotes',
       'imageStoryResolution', 'negativePromptEnabled', 'storyImageAgentEnabled', 'storyImageInBackground',
-      'promptDefault', 'promptEntries', 'worldbookBookId', 'characterWorldbookBookId',
+      'promptDefault', 'promptEntries', 'worldbookBookId', 'characterWorldbookBookId', 'storyPromptOverrides',
       'artistPosition', 'weightMode', 'negativeMode', 'overrideSteps', 'injectWeight', 'cacheDir',
     ]
 
@@ -1606,10 +1621,43 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       }
     }
 
+    function workflowChoices(details = false) {
+      return workflows.map(wf => ({
+        id: wf.id, label: wf.label, enabled: wf.enabled, error: wf.error,
+        current: wf.id === config.defaultWorkflow, referenceCapacity: inputCapacity(wf),
+        ...(details && { file: wf.file, match: wf.match, sizes: wf.sizes, digest: wf.digest ?? '', summary: wf.summary ?? null }),
+      }))
+    }
+
+    // The redraw and image edit dialogs choose a route. The server resolves full templates at submission.
+    function editorState() {
+      const template = item => {
+        if (!item?.structure || item.enabled === false || item.structure.purpose === 'generate') return null
+        const { purpose, targets } = item.structure
+        return { id: item.id, name: item.name, structure: { purpose, targets } }
+      }
+      const { imageBackend, activeImageChannel, defaultWorkflow, comfyUrl, promptSystem, activePromptPreset } = config
+      return {
+        referenceSupported: referenceCapability(), workflows: workflowChoices(),
+        config: {
+          imageBackend, activeImageChannel, defaultWorkflow, comfyUrl, promptSystem, activePromptPreset,
+          imageChannels: publicChannels(config.imageChannels),
+          ...(promptSystem !== 'worldbook' && {
+            promptDefault: template(config.promptDefault), promptPresets: config.promptPresets.map(template).filter(Boolean),
+          }),
+        },
+      }
+    }
+
     async function consoleState({ panel = false } = {}) {
       const plannerStrategy = normalizeDrawStrategy(config.plannerStrategy)
-      const promptWorkflow = styleWorkflow()
-      const promptConfig = promptConfigForTarget(config, promptWorkflow)
+      // Resolve the same preset as story generation. Keep the panel usable if a
+      // saved binding points at a channel or workflow that has been removed.
+      let story
+      try { story = selectStoryConfig(config, usable()) }
+      catch { story = selectStoryConfig(config, [], { keepTarget: true }) }
+      const promptWorkflow = story.workflow || styleWorkflow(story.config)
+      const promptConfig = promptConfigForTarget(story.config, promptWorkflow)
       const promptPreset = effectivePromptPreset(promptConfig)
       const promptBackend = promptBackendContext(promptConfig, promptWorkflow)
       const format = worldbooks.format()
@@ -1659,7 +1707,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           promptDefaultSections: STRUCTURED_PROMPT_SECTIONS, promptDefaultEditable: true, promptWorkbench: true, promptWorkbenchDraw: true,
           storyImageBackgroundAvailable: deps.bridge?.backgroundTaskAvailable === true,
           storyImageBackgroundOnReply: deps.tavern?.capabilities?.settlementTasksOnReply === 1,
-          promptSystem: config.promptSystem || 'workbench', randomPromptTemplates: config.randomPromptTemplates === true, randomTemplateIds: config.randomTemplateIds || [],
+          promptSystem: config.promptSystem || 'workbench',
           promptDefaultTemplate: DEFAULT_MODULAR_TEMPLATE, storyAgentTemplateId: STORY_AGENT_PROMPT_PRESET.id,
           promptRevision: promptRevision(config), promptCatalogEpoch: String(config.promptCatalogEpoch || ''),
           promptModuleTypes: listTemplateModules(), promptEntryLimit: PROMPT_ENTRY_LIMIT, promptPresetLimit: MAX_PROMPT_PRESETS,
@@ -1705,10 +1753,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           },
         },
         sizes: config.sizes ?? {},
-        workflows: workflows.map(wf => ({
-          id: wf.id, label: wf.label, file: wf.file, match: wf.match, sizes: wf.sizes, enabled: wf.enabled,
-          referenceCapacity: inputCapacity(wf), error: wf.error, digest: wf.digest ?? '', summary: wf.summary ?? null, current: wf.id === config.defaultWorkflow,
-        })),
+        workflows: workflowChoices(true),
         definitions: currentFigurePictures(library),
         figurePictures: figurePicturesByCharacter(library, pictures),
         outfits: library.outfits ?? [], kinds: DEFINITION_KINDS,
@@ -1737,7 +1782,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     })
     const preview = createPromptPreview({
       config, generationModes: GENERATION_MODES, usable, referenceCapability, styleWorkflow, workflowAcceptsReferences,
-      startJob, createJob, beginTask, finishTask, planMessage, readBody,
+      startJob, createJob, beginTask, finishTask, planMessage, storyCardConfig: storyPlanner.storyCardConfig, readBody,
     })
     const postRoutes = {
       ...workflowRoutes, ...characterRoutes, ...galleryRoutes,
@@ -1868,7 +1913,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
             if (!channel || !supportsImageReferences(channel)) throw new Error('所选渠道不可用或不支持图生图')
             editConfig = { ...editConfig, imageBackend: channel.provider, activeImageChannel: channel.id }
           } else if (!explicitTarget && !usesWorldbook(config)) {
-            const selected = selectGenerationConfig(config, usable(), { templateId: input.templateId, purpose: 'edit', random: false })
+            const selected = selectGenerationConfig(config, usable(), { templateId: input.templateId, purpose: 'edit' })
             editConfig = selected.config; workflow = selected.workflow
           }
           if (!input.channelId && !workflow && (editConfig.imageBackend === 'comfyui' || input.workflowId)) {
@@ -1926,6 +1971,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         if (action === 'state') {
           const view = _url.searchParams.get('view')
           if (view === 'display') return ok({ config: displayConfig() })
+          if (view === 'editor') return ok(editorState())
           if (view === 'panel') return sendJson(response, 200, await consoleState({ panel: true }))
           const [state, comfy] = await Promise.all([consoleState(), config.imageBackend === 'comfyui' ? comfyHealth() : null])
           return sendJson(response, 200, { ...state, comfy })
@@ -1991,7 +2037,11 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         } catch (error) { return ok({ providers: [], models: [], error: errText(error) }) }
       }
 
-      if (action === 'worldbook-library') return runJson(async () => ok({ id: await worldbooks.saveLibraryBook(body) }))
+      if (action === 'worldbook-library') return runJson(async () => {
+        if (body.remove !== true) return ok({ id: await worldbooks.saveLibraryBook(body) })
+        await settings.removeWorldbook(config, worldbooks, body, listRegisteredPromptPresets())
+        ok({ state: await consoleState({ panel: true }) })
+      })
       if (action === 'worldbook-import') return runJson(async () => ok(await worldbooks.importBook(body)))
       if (action === 'worldbook-entry') return runJson(async () => ok(await worldbooks.updateEntry(body)))
       if (action === 'worldbook-add') return runJson(async () => ok(await worldbooks.addEntry(body)))
@@ -2111,7 +2161,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const templates = [...new Map([...generationTemplates(config), ...generationTemplates(config, 'edit')].map(item => [item.id, item])).values()]
       return templates.map(template => {
         try {
-          const selected = selectGenerationConfig(config, usable(), { templateId: template.id, purpose: template.structure.purpose === 'edit' ? 'edit' : 'generate', random: false })
+          const selected = selectGenerationConfig(config, usable(), { templateId: template.id, purpose: template.structure.purpose === 'edit' ? 'edit' : 'generate' })
           const workflow = selected.workflow || usable().find(item => item.id === selected.config.defaultWorkflow) || usable()[0]
           const maxReferences = selected.config.imageBackend === 'comfyui'
             ? template.structure.targets?.length ? inputCapacity(workflow) : Math.max(0, ...usable().map(inputCapacity))
@@ -2151,7 +2201,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           { structured: resolvePromptMode(promptConfig, backend) === 'structured' })
       },
       currentConfig: () => config,
-      imageReady: () => config.imageEnabled && Boolean(autoImageRoute({ probe: true })),
+      imageReady: () => config.imageEnabled && Boolean(autoImageRoute()),
       currentDefinitions: () => definitions,
       // What a picture reads: the records with the pictures the host lends linked people (never saved).
       pictureDefinitions: () => lendFigurePictures(definitions),

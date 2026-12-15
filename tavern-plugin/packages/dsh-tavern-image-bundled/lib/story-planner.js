@@ -1,8 +1,8 @@
 import { normalizeDrawStrategy } from './draw-strategy.js'
-import { MAX_NATIVE_DRAW_BATCH } from './story-image-agent.js'
+import { currentStoryAnchor, MAX_NATIVE_DRAW_BATCH } from './story-image-agent.js'
 import { createHash } from 'node:crypto'
 import { activeChannel } from './image-channels.js'
-import { generationTemplates, selectGenerationConfig, usesWorldbook } from './generation-selection.js'
+import { selectStoryConfig, usesWorldbook } from './generation-selection.js'
 import { parsePlannerDecision, runPlanner } from './planner.js'
 import { applyCharacterSnapshot, boundCharacterSnapshot, mergeCharacterUpdates } from './character-history.js'
 import { withCardStyle } from './prompt-presets.js'
@@ -13,6 +13,7 @@ import { normName, splitTags } from './prompt-text.js'
 import { imageAnchorText } from './scene-context.js'
 import { pickWorkflow } from './comfy-workflows.js'
 import { plannerTemperatureOf, validateInstructionText } from './planner-options.js'
+import { stripHtmlMarkup } from './html-strip.js'
 import { createPlannerRequestBuilder } from './planner-request.js'
 import { createDrawingPlanner } from './drawing-planner.js'
 import { runPlannerTrial } from './planner-trial.js'
@@ -33,7 +34,7 @@ export function createStoryPlanner({
   async function previousReplyTail({ gameId, turn, body, signal, previousText }) {
     const at = Number(turn)
     if (!gameId || !Number.isSafeInteger(at) || at <= 1 || typeof deps.tavern?.getTurn !== 'function') return ''
-    const flat = value => String(value ?? '').replace(/<[^>]{1,80}>/g, ' ').replace(/\s+/g, ' ').trim()
+    const flat = value => stripHtmlMarkup(value ?? '', { replacement: ' ' }).replace(/\s+/g, ' ').trim()
     const own = flat(body)
     const readText = async previous => {
       if (previous === at - 1 && previousText !== undefined) {
@@ -65,25 +66,25 @@ export function createStoryPlanner({
     return ''
   }
 
-  function autoImageRoute({ probe = false } = {}) {
+  function autoImageRoute() {
     const available = usable()
-    const isReady = ({ config: selected, workflow }) => {
-      if (selected.imageBackend !== 'comfyui' && selected.imageBackend) return Boolean(activeChannel(selected))
-      return selected.comfyMode !== 'simple' && Boolean(workflow || pickWorkflow(available, selected))
+    try {
+      const route = selectStoryConfig(config, available)
+      const selected = route.config
+      const ready = selected.imageBackend && selected.imageBackend !== 'comfyui'
+        ? activeChannel(selected)
+        : selected.comfyMode !== 'simple' && (route.workflow || pickWorkflow(available, selected))
+      return ready ? route : null
+    } catch {
+      // The preset's bound channel or workflow may have been removed.
+      return null
     }
-    const candidates = config.randomPromptTemplates && !usesWorldbook(config)
-      ? generationTemplates(config).filter(item => !config.randomTemplateIds?.length || config.randomTemplateIds.includes(item.id))
-      : [null]
-    const routes = []
-    for (const template of candidates) {
-      try {
-        const selected = selectGenerationConfig(config, available, { templateId: template?.id, keepTarget: config.storyImageTargetOverride === true })
-        if (!isReady(selected)) continue
-        if (probe) return selected
-        routes.push(selected)
-      } catch { /* A removed route is not eligible for automatic planning. */ }
-    }
-    return routes.length ? routes[Math.floor(Math.random() * routes.length)] : null
+  }
+
+  async function storyCardConfig(cfg, { sessionId, turn, workflow }) {
+    const style = (await cardContextRaw(sessionId, turn))?.imageStyle
+    if (!style?.id) return cfg
+    return withCardStyle(cfg, style.id, { workflow: workflow ?? (cfg.imageBackend === 'comfyui' ? styleWorkflow(cfg) : null) })
   }
 
   const translationCache = new Map()
@@ -113,21 +114,15 @@ export function createStoryPlanner({
     if (!config.imageEnabled) throw new Error('生图插件已关闭')
     let cfg = trial?.config ?? config
     if (!trial && imageGeneration) {
-      if (!automaticTurn || manual || force || instruction) cfg = selectGenerationConfig(cfg, usable(), { keepTarget: cfg.storyImageTargetOverride === true }).config
-      else {
-        const selected = autoImageRoute()
-        if (selected) cfg = selected.config
-        else imageGeneration = false
-      }
-      // A card (or its 自动素材 pack) with its own CG 画风: this card's pictures paint in it; only the style part changes.
-      const cardStyle = imageGeneration ? (await cardContextRaw(sessionId, turn))?.imageStyle : null
-      if (cardStyle?.id) cfg = withCardStyle(cfg, cardStyle.id, { workflow: cfg.imageBackend === 'comfyui' ? styleWorkflow(cfg) : null })
+      const route = !automaticTurn || manual || force || instruction ? selectStoryConfig(cfg, usable()) : autoImageRoute()
+      if (route) cfg = await storyCardConfig(route.config, { sessionId, turn, workflow: route.workflow })
+      else imageGeneration = false
     }
     if (useTavernBackground) cfg = { ...cfg, plannerProvider: '', plannerModel: '', plannerEffort: '' }
     signal?.throwIfAborted()
     instruction = validateInstructionText(instruction, true)
     if (instruction) { manual = true; force = true; smartSelection = false; characterUpdates = false; reusePlan = false }
-    if (cfg.plannerEnabled === false && !manual && !characterUpdates) throw new Error('生图规划没打开（控制台 → 高级设置）')
+    if (cfg.plannerEnabled === false && !manual && !characterUpdates) throw new Error('请在配图设置的「配图时机」中选择「自动配图」')
     if (!deps.llm) throw new Error('当前 DSH 没有 llm 服务，无法做生图规划')
     let body = String(text ?? '').trim()
     if (!body) throw new Error('正文是空的')
@@ -159,9 +154,13 @@ export function createStoryPlanner({
       smartRequested, toolPlanning, want, storyAssets, readImagePlans, template, templateKey,
     } = request
     report?.('规划模型 ' + model + '，生图渠道 ' + (plannerWorkflow?.label || drawBackend) + '，提示词格式 ' + plannerMode + '。')
+    if (storyAssets && !runAgent && sessionId && typeof deps.tavern?.runTask === 'function') {
+      runAgent = input => deps.tavern.runTask({ ...input, gameId: sessionId })
+    }
     const drawingPlanner = createDrawingPlanner({
       request, llm: deps.llm, translationCache, sessionId, signal, report, task,
       provider, model, plannerEffort, imageGeneration, useTavernBackground, runAgent,
+      historyRecall: storyAssets && runAgent && !trial ? await currentStoryAnchor(deps.tavern, sessionId, turn, textVersion) : undefined,
     })
     if (trial) return runPlannerTrial({
       request, drawing: drawingPlanner, promptPlanCache, trial, cfg, provider, model, plannerEffort, sessionId, signal,
@@ -388,5 +387,5 @@ export function createStoryPlanner({
     return plan
   }
 
-  return { planMessage, autoImageRoute, get lastContext() { return lastPlannerContext } }
+  return { planMessage, autoImageRoute, storyCardConfig, get lastContext() { return lastPlannerContext } }
 }

@@ -79,6 +79,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
       backgroundTasks: { variables: true, posture: false, foregroundCandidates: true, preset: true },
       candidateTabs: false,
       webSearchEnabled: true,
+      whiteGloveEnabled: true,
       storyOutputToolCall: true,
       storyGenerationMode: 'plugin-direct',
       storyGenerationProvider: 'gen:one',
@@ -151,19 +152,6 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
         return { presetPath: p, presetName: presets.get(p).title, regexScripts: [] }
       }
     },
-    userPreferenceProfile: {
-      read: async () => ({
-        profileId: defaultProfileId || 'default',
-        defaultEnabled: Boolean(defaultProfileId),
-        defaultProfileId,
-        profiles: [{ id: 'p1', name: '偏好一', hasConfirmed: true, confirmedRevision: 2 }]
-      }),
-      manage: async ({ action, profileId }) => {
-        if (action === 'default') defaultProfileId = profileId
-        return {}
-      },
-      stableContext: async id => id === 'p1' ? { profileId: 'p1', revision: 2, text: '[偏好正文]' } : null
-    },
     pluginApi: {
       gamePlugins: async () => ({
         settings: [
@@ -210,8 +198,9 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(restored.userProfileEnabled, false)
   assert.equal(restored.userProfileId, 'default')
   assert.equal(restored.userProfileContextSnapshot, '')
-  await assert.rejects(handlers.setConversationUserProfileEnabled({ sessionId: 's2', enabled: true }), /已废弃/)
-  await assert.rejects(handlers.manageUserPreferenceProfile({ action: 'default', profileId: 'p1' }), /已废弃/)
+  assert.equal(handlers.getUserPreferenceProfile, undefined)
+  assert.equal(handlers.setConversationUserProfileEnabled, undefined)
+  assert.equal(handlers.manageUserPreferenceProfile, undefined)
   assert.equal(defaultProfileId, 'previous-default')
   assert.deepEqual(restored.backgroundModelSelection, { provider: 'reapi', model: 'deepseek/deepseek-v4.1', reasoningEffort: 'high' })
   assert.equal(Object.hasOwn(restored.backgroundTasks, 'posture'), false)
@@ -220,6 +209,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(restored.backgroundTasks.preset, true)
   assert.equal(restored.candidateTabs, false)
   assert.equal(restored.webSearchEnabled, true)
+  assert.equal(restored.whiteGloveEnabled, true)
   assert.equal(restored.storyOutputToolCall, undefined)
   assert.equal(savedSettings.storyOutputToolCall, true)
   assert.equal(restored.storyGenerationMode, undefined)
@@ -265,6 +255,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(publishedChat.backgroundTasks.preset, true)
   assert.equal(publishedChat.candidateTabs, false)
   assert.equal(publishedChat.webSearchEnabled, true)
+  assert.equal(publishedChat.whiteGloveEnabled, true)
   assert.deepEqual(publishedChat.disabledForegroundTools, ['web_fetch', 'tavern_recall_history'])
   assert.deepEqual(publishedChat.disabledWritingSkills, ['slow-burn'])
   assert.equal(publishedChat.storyGenerationMode, undefined)

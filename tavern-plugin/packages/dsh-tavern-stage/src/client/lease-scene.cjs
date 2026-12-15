@@ -10,10 +10,10 @@ function leaseActorKey(rows, name) {
     const found = stageLeaseResolver().resolveFigureName(rows, {alias:name, name});
     return found.status === 'resolved' ? found.actorKey : null;
 }
-// scene: {actors:[{name, emotion?, focus?}] (at most 4 kept, left to right), lines:[{id, speaker?, text, emotion?}]}.
+// scene: {actors:[{name, emotion?, focus?}] (at most 4 kept, left to right), lines:[{id, speaker?, text, voiceText?, emotion?}]}.
 // hudNames?: [name] - seats the HUD shows (avatar and name) before they speak; display only, never stands on the stage.
 // figures?: {[name]: {packId, figureId}} - the library figure the player picked for a name (FigureInput): that name is lent
-// that figure instead of being looked up by name (a name the card's own cast knows stays the card's).
+// that figure instead of being looked up by name (a missing pick stays unresolved).
 // A line without a speaker is narration; a line whose speaker does not resolve keeps its text with no voice.
 // lines[].tag?: a short label the name plate and the log show beside the speaker (e.g. 「狼队密谈」「遗言」).
 // lines[].badge?: a few characters the name plate carries in front of the name (a seat number), in the skin's slot when it
@@ -53,10 +53,12 @@ function leaseLightAt(scene, pages, index) {
 function leaseScene(scene, {rows, normalizeEmotion}) {
     if (!scene) return null;
     const emotionOf = raw => raw == null || raw === '' ? undefined : normalizeEmotion(raw);
+    const actorKey = name => scene.figures && Object.hasOwn(scene.figures, name)
+        ? rows.find(row => row.lent && row.name === name)?.alias || null : leaseActorKey(rows, name);
     const kept = [];
     for (const actor of scene.actors || []) {
         if (kept.length >= LEASE_MAX_ACTORS) break;
-        const alias = leaseActorKey(rows, actor.name);
+        const alias = actorKey(actor.name);
         if (!alias || kept.some(item => item.alias === alias)) continue;
         kept.push({alias, emotion:emotionOf(actor.emotion), focus:actor.focus === true});
     }
@@ -67,8 +69,9 @@ function leaseScene(scene, {rows, normalizeEmotion}) {
         const emotion = emotionOf(line.emotion), lineIdentity = [line.id];
         let voice = {narration:true, text:line.text, lineIdentity};
         if (line.speaker) {
-            const alias = leaseActorKey(rows, line.speaker);
-            voice = alias ? {alias, name:line.speaker, mood:emotion, text:line.text, lineIdentity} : null;
+            const alias = actorKey(line.speaker);
+            voice = alias ? {alias, name:line.speaker, mood:emotion, text:line.text,
+                ...(line.voiceText !== undefined ? {speech:line.voiceText} : {}), lineIdentity} : null;
         }
         return {lineId:line.id, voice, text:line.text, emotion, tag:typeof line.tag === 'string' && line.tag.trim() ? line.tag.trim() : undefined,
             badge:line.badge != null && String(line.badge).trim() ? String(line.badge).trim() : undefined, ...(line.light ? {light:leaseLightOf(line.light) || undefined} : {})};

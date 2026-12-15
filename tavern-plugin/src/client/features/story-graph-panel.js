@@ -12,6 +12,7 @@
 			function entryKindMeta(kind) {
 				if (kind === "initvar") return { label: "[initvar]", cls: "is-initvar" };
 				if (kind === "mvu_update") return { label: "[mvu_update]", cls: "is-mvu" };
+				if (kind === "mvu_code") return { label: "[mvu_code]", cls: "is-mvu" };
 				if (kind === "constant") return { label: (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻"), cls: "is-constant" };
 				return { label: (globalThis.__dshTavernT?.("storyGraphPanel.cc1b21e8") ?? "关键词"), cls: "is-keyword" };
 			}

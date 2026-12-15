@@ -49,6 +49,11 @@ test('startup reads only display settings and the embedded panel does not probe 
   const fixture = await imagePluginFixture(t, { config: {
     imageBackend: 'comfyui', imageDisplayWidth: 650, imageDisplayWrap: true, imageDisplayActions: false,
     comfyAuthMode: 'bearer', comfyAuthToken: 'TEST_TOKEN',
+    promptSystem: 'workbench',
+    promptPresets: ['edit', 'generate'].map(purpose => ({
+      id: purpose, name: purpose,
+      structure: { format: 'auto', purpose, blocks: [{ kind: 'scene', title: '场景' }], targets: [{ kind: 'channel', id: 'studio' }] },
+    })),
   } })
   const calls = []
   globalThis.fetch = async input => {
@@ -58,6 +63,15 @@ test('startup reads only display settings and the embedded panel does not probe 
   const runtime = await fixture.start()
   const display = await runtime.request('state?view=display')
   const panel = await runtime.request('state?view=panel')
+  const editor = await runtime.request('state?view=editor')
+  assert.equal(editor.body.referenceSupported, panel.body.referenceSupported)
+  assert.deepEqual(editor.body.config.imageChannels, panel.body.config.imageChannels)
+  assert.deepEqual(editor.body.config.promptPresets, [{
+    id: 'edit', name: 'edit', structure: { purpose: 'edit', targets: [{ kind: 'channel', id: 'studio' }] },
+  }])
+  assert.equal(editor.body.config.promptEntries, undefined)
+  assert.equal(editor.body.definitions, undefined)
+  assert.ok(editor.bytes.length < panel.bytes.length)
   assert.deepEqual(calls, [])
   assert.equal(panel.body.config.comfyHasAuthToken, true)
   assert.ok(panel.body.definitions && panel.body.worldbookFormat)

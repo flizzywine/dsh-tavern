@@ -38,7 +38,7 @@
 					turn: Math.max(1, Number(statusView.targetTurn) || 1), partIndex: Math.max(0, Number(statusView.sourcePartIndex) || 0),
 					panelId: statusView.viewId, helperContext: view.tavernHelper,
                     frameSizing: view.tavernRuntimePolicy?.frameSizing,
-					trustedCardMode: Boolean(view.tavernRuntimePolicy && view.tavernRuntimePolicy.trustedCardMode),
+					trustedCardMode: view.tavernRuntimePolicy?.trustedCardMode !== false,
 					eager: true, persistent: true, executeSlash: props.executeSlash,
 					observeMvuView: false, runtimeReporting: true
 				})); }),

@@ -204,12 +204,12 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
       patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
     },
   })
-  for (const dsh of ['0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
+  for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), {
       'dsh-better-sidebar': {
-        version: '0.34.0',
+        version: '0.35.1',
         minDshVersion: '0.3.0-rc.1',
-        patch: 'patches/dsh-better-sidebar@0.34.0.patch',
+        patch: 'patches/dsh-better-sidebar@0.35.1.patch',
       },
       'dsh-web-mobile': {
         version: '3.4.0-alpha.1',
@@ -236,11 +236,12 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
   assert.match(alpha3Patch, /^diff --git a\/lib\/index\.js b\/lib\/index\.js$/m)
   assert.ok(alpha3Patch.includes('keepMounted: descriptor.keepMounted !== false'))
   assert.ok(alpha3Patch.includes('keepMounted: false'))
-  const sidebar0340Patch = await readFile(new URL('../patches/dsh-better-sidebar@0.34.0.patch', import.meta.url), 'utf8')
-  assert.equal(sidebar0340Patch.includes('\r\n'), false, '0.34.0.patch must use LF line endings')
-  assert.match(sidebar0340Patch, /^diff --git a\/lib\/client\.js b\/lib\/client\.js$/m)
-  assert.ok(sidebar0340Patch.includes('keepMounted: descriptor.keepMounted !== false'))
-  assert.ok(sidebar0340Patch.includes('keepMounted: false'))
+  const sidebar0351Patch = await readFile(new URL('../patches/dsh-better-sidebar@0.35.1.patch', import.meta.url), 'utf8')
+  assert.equal(sidebar0351Patch.includes('\r\n'), false, '0.35.1.patch must use LF line endings')
+  assert.match(sidebar0351Patch, /^diff --git a\/lib\/client\.js b\/lib\/client\.js$/m)
+  assert.ok(sidebar0351Patch.includes('keepMounted: descriptor.keepMounted !== false'))
+  assert.ok(sidebar0351Patch.includes('keepMounted: false'))
+  assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.34.0.patch', import.meta.url)), false)
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url)), false)
   const mobile34Patch = await readFile(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url), 'utf8')
   assert.equal(mobile34Patch.includes('\r\n'), false, '3.4.0-alpha.1.patch must use LF line endings')

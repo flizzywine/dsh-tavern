@@ -251,7 +251,7 @@ const settings = (await ctx.tavern.readPluginData()) || {}
 - 宿主提供 `updatePluginData` 时，可用 `await ctx.tavern.updatePluginData(current => ({ ...current, value: nextValue }))` 原子读取并更新本插件的数据。宿主将它和其他写入顺序执行。回调返回要保存的文档或 `null`，回调内避免再次写入本插件的数据。
 - 密钥不要放这里，用 DSH 的 `credentials` 服务。
 
-### `gameSettings({ title?, fields, present? })`、`getGameSettings({ gameId })`、`onGameSettingsChanged(handler)`（第 2 版）
+### `gameSettings({ title?, fields, present? })`、`getGameSettings({ gameId, raw? })`、`onGameSettingsChanged(handler)`（第 2 版）
 
 给每一局加插件自己的配置项。插件只声明有哪些项，Tavern 把它们画在本局设置里（和本局设置的其他项同样的样式），玩家的取值按局保存，分叉、导出存档时一起带走。
 
@@ -263,12 +263,13 @@ ctx.tavern.gameSettings({ title: '舞台导演', fields: [
   { key: 'note', type: 'text', label: '导演备注', maxLength: 200 }
 ] })
 const { director } = await ctx.tavern.getGameSettings({ gameId })
+const overrides = await ctx.tavern.getGameSettings({ gameId, raw: true })
 ctx.tavern.onGameSettingsChanged(({ gameId, values }) => { /* 玩家在本局设置里改了 */ })
 ```
 
 - 每个插件声明一次；`title` 最多 20 字，默认用插件名。`fields` 1–20 项，`key` 用字母、数字和下划线；`label` 1–40 字，`description` 最多 200 字。
 - `type`：`boolean` 开关；`select` 单选（`options` 1–20 项，写成字符串或 `{ value, label }`）；`number` 数字（可选 `min`、`max`、`step`）；`text` 一行文本（`maxLength` 最多 500，默认 200）。不写 `default` 时分别默认为关、第一个选项、`min` 或 0、空字符串。
-- `getGameSettings` 返回这一局实际生效的值：玩家改过的用玩家的，没改过或已不合法（例如插件更新后选项变了）的用默认值。
+- `getGameSettings` 默认返回这一局实际生效的值：玩家改过的用玩家的，没改过或已不合法（例如插件更新后选项变了）的用默认值；传入 `raw: true` 时仅返回这一局显式保存且仍合法的覆盖项（不补 schema 默认值），适合区分「未覆盖」与「全局默认」的插件。
 - 卡内插件的配置项只在它那张卡的局里显示。
 - 浏览器侧用 `tavernUi.getGameSettings(gameId)` 读页面上可用的值，`tavernUi.watchGameSettings(gameId, listener)` 在订阅时和改动后收到最新的值。
 - 如果插件自己管理功能的开关，可以提供 `present({ gameId, values })`。`values` 是宿主保存的配置与声明的默认值。返回对象以指定本局设置显示的字段和值，返回 `null` 可隐藏整个区块。

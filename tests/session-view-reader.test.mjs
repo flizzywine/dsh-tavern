@@ -89,3 +89,16 @@ for (const fields of [undefined, ['openingWorldbookSnapshot'], ['cardDefinitionS
   assert.equal(view.cardResourceAccess.revision, 2)
   assert.equal(f.calls.dirty, 0)
 })
+
+test('storyTranscript 空视图透传 emptyReason 而不退化为 unknown', async () => {
+  for (const reason of ['no-session', 'no-chat', 'session-mismatch', 'unsupported-mode', 'invalid-messages']) {
+    const reader = createSessionViewReader({
+      readStoryWindow: async () => ({ emptyReason: reason }),
+      project: { story: async () => ({}) },
+      trace: { stage: (_name, fn) => fn(), state() {} },
+      synchronize: (_id, view) => ({ view })
+    })
+    const response = await reader.response({ sessionId: 's', storyTranscript: 1 })
+    assert.deepEqual(response, { view: null, storyTranscript: null, revision: 0, emptyReason: reason })
+  }
+})

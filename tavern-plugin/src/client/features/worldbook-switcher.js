@@ -311,9 +311,19 @@ function createWorldBookSwitcherFeatureModule() {
 				!loading && book && entries.length === 0 ? (needle ? h(EmptyState, { compact: true, plain: true, query: query.trim(), onClear: function () { setQuery(""); } }) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })) : null,
 				entries.map(function (entry) {
 					const enabled = entry.enabled !== false;
-					return h("div", { key: entry.ref, className: "dsh-tavern-wbsw-row" + (enabled ? "" : " is-disabled"), onClick: function () { void toggleEntry(entry, !enabled); } },
+					const gateState = entry.gateControlled === true ? (entry.gateEffectiveEnabled === true ? "on" : (enabled ? "off" : "standby")) : "";
+					const gateLabel = gateState === "on"
+						? (globalThis.__dshTavernT?.("worldbookDetail.gateOn") ?? "程序开启")
+						: gateState === "off"
+							? (globalThis.__dshTavernT?.("worldbookDetail.gateOff") ?? "程序关闭")
+							: gateState === "standby"
+								? (globalThis.__dshTavernT?.("worldbookDetail.gateStandby") ?? "程序待命")
+								: "";
+					const effectiveEnabled = gateState ? gateState === "on" : enabled;
+					return h("div", { key: entry.ref, className: "dsh-tavern-wbsw-row" + (effectiveEnabled ? "" : " is-disabled"), "data-gate": gateState || undefined, onClick: function () { void toggleEntry(entry, !enabled); } },
 						h(WbSwitch, { checked: enabled, title: enabled ? (globalThis.__dshTavernT?.("worldbookSwitcher.6968384c") ?? "停用条目") : (globalThis.__dshTavernT?.("worldbookSwitcher.8029c35e") ?? "启用条目"), onChange: function (next) { void toggleEntry(entry, next); } }),
-						h("span", { className: "dsh-tavern-wbsw-row-name", title: wbRowLabel(entry) }, wbRowLabel(entry)));
+						h("span", { className: "dsh-tavern-wbsw-row-name", title: wbRowLabel(entry) }, wbRowLabel(entry)),
+						gateLabel ? h("span", { className: "dsh-wbd-gate-badge", "data-gate": gateState }, gateLabel) : null);
 				})),
 			allEntries.length > 8 ? h("div", { className: "dsh-tavern-wbsw-footer" },
 				h(SearchBox, { bare: true, inputClassName: "dsh-tavern-wbsw-search", value: query, placeholder: (globalThis.__dshTavernT?.("worldbookSwitcher.afdcaa5d") ?? "搜索条目…"), label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), onChange: function (value) { setQuery(value); } })) : null);

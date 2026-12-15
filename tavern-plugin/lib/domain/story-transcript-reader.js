@@ -83,9 +83,10 @@ export function createStoryTranscriptReader({
 
   async function fullWindow(chatId, sessionId, tools) {
     const chat = await readChat(chatId)
-    if (!chat || String(chat.sessionId || '') !== String(sessionId)
-      || !['story', 'script'].includes(chat.mode || 'story')
-      || !Array.isArray(chat.messages)) return null
+    if (!chat) return { emptyReason: 'no-chat' }
+    if (String(chat.sessionId || '') !== String(sessionId)) return { emptyReason: 'session-mismatch' }
+    if (!['story', 'script'].includes(chat.mode || 'story')) return { emptyReason: 'unsupported-mode' }
+    if (!Array.isArray(chat.messages)) return { emptyReason: 'invalid-messages' }
     const messageCount = chat.messages.length
     const revision = Number(chat._storageRevision) || 0
     const window = {
@@ -109,7 +110,7 @@ export function createStoryTranscriptReader({
 
   return async function readStoryTranscriptWindow(sessionId, historyFrom, { includeToolCalls = false } = {}) {
     const chatId = (await readSessionMap())[String(sessionId)]
-    if (!chatId) return null
+    if (!chatId) return { emptyReason: 'no-session' }
     const tools = includeToolCalls ? readToolEvents : undefined
     const from = Number.isSafeInteger(historyFrom) && historyFrom >= 0 ? historyFrom : undefined
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -119,8 +120,8 @@ export function createStoryTranscriptReader({
         messageFields
       })
       if (!window) return fullWindow(chatId, sessionId, tools)
-      if (String(window.chat?.sessionId || '') !== String(sessionId)
-        || !['story', 'script'].includes(window.chat?.mode || 'story')) return null
+      if (String(window.chat?.sessionId || '') !== String(sessionId)) return { emptyReason: 'session-mismatch' }
+      if (!['story', 'script'].includes(window.chat?.mode || 'story')) return { emptyReason: 'unsupported-mode' }
       const key = !tools && window.revision > 0
         ? JSON.stringify([chatId, String(sessionId), window.revision, window.from, window.to, window.messageCount, window.stamp])
         : null

@@ -25,7 +25,7 @@ export function createMediaHandlers(deps) {
       return { place }
     },
     async pluginMediaForTurn(args) {
-      return await pluginMediaForTurn(args && args.sessionId, args && args.turn)
+      return await pluginMediaForTurn(args && args.sessionId, args && args.turn, { streaming: args && args.streaming === true })
     },
     async removePluginMediaVersion(args) {
       return await removePluginMediaVersion(args && args.sessionId, args && args.itemId, args && args.version)

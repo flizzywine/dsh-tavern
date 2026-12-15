@@ -19,7 +19,7 @@ test('手动正文配图按宿主段号挂载，两位人物按视角与服装�
     { who: '小雨', action: 'smiling', outfit: 'white jacket' },
   ] }
   const runtime = await (await imagePluginFixture(t, { definitions,
-    config: { plannerCount: 1, imageBackend: 'sdwebui', generationMode: 'text', promptMode: 'tags', activeImageChannel: 'sd', imageChannels: [
+    config: { plannerStrategy: 'director', plannerCount: 1, imageBackend: 'sdwebui', generationMode: 'text', promptMode: 'tags', activeImageChannel: 'sd', imageChannels: [
       { id: 'sd', provider: 'sdwebui', baseUrl: 'http://127.0.0.1:7860', name: 'fixture' },
     ] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
@@ -159,10 +159,11 @@ test('导演试写在共享动作里只描述一次道具，角色分栏保留�
       yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ ...drawing, ...extra }) } }
     } },
   })).start()
-  const input = { text: '男店员把黄杯递给女顾客。', agent: true }
+  const input = { text: '男店员把黄杯递给女顾客。' }
   const trial = await runtime.request('prompt-plan', input)
   assert.equal(trial.status, 200, JSON.stringify(trial.body))
   assert.equal(requests.length, 1)
+  assert.ok(requests[0].tools.some(tool => tool.name === 'find_image_assets'))
   assert.match(requests[0].system, /交接写法示例/)
   assert.doesNotMatch(requests[0].system, /施动者 action 写清物件/)
   const plan = trial.body.plans[0]
@@ -179,6 +180,9 @@ test('导演试写在共享动作里只描述一次道具，角色分栏保留�
   assert.equal(standard.body.cached, false)
   assert.equal(requests[1].tools.find(tool => tool.name === 'draw_image').parameters.properties.interaction, undefined)
   assert.match(standard.body.plans[0].characters[1].prompt, /动作对象/)
+  const withoutLookup = await runtime.request('prompt-plan', { ...input, agent: false })
+  assert.equal(withoutLookup.body.cached, false)
+  assert.equal(requests[2].tools.some(tool => tool.name === 'find_image_assets'), false)
 })
 
 test('导演构图和互动参与翻译，保留 NovelAI 双向标记与角色定位', async () => {
@@ -271,7 +275,7 @@ test('试写切换规划方案，按人物保留遮挡、脱下的衣物与成�
   }
 })
 
-test('原版方案在试写和正文配图中使用原文和 XML，首张仍能流式提交', async t => {
+test('常规原版试写和正文配图使用原文和 XML，首张能流式提交', async t => {
   const text = '雨停后，月台上的蓝灯亮了。\n\n一列红色火车驶进站台。'
   const paragraphs = numberParagraphs(text)
   const requests = [], payloads = [], attached = []
@@ -298,10 +302,12 @@ test('原版方案在试写和正文配图中使用原文和 XML，首张仍能�
     } },
   })
   const runtime = await fixture.start()
-  assert.equal((await runtime.request('state')).body.config.plannerStrategy, 'director')
-  assert.equal((await runtime.request('config', { plannerStrategy: 'original' })).status, 200)
+  const defaults = (await runtime.request('state')).body.config
+  assert.equal(defaults.plannerStrategy, 'original')
+  assert.equal(defaults.storyImageAgentEnabled, false)
+  assert.equal((await runtime.request('config', { plannerStrategy: 'original', storyImageAgentEnabled: false })).status, 200)
   assert.equal((await fixture.read('config.json')).plannerStrategy, 'original')
-  const trial = await runtime.request('prompt-plan', { text })
+  const trial = await runtime.request('prompt-plan', { text, agent: true })
   assert.equal(trial.status, 200, JSON.stringify(trial.body))
   assert.equal(trial.body.plans[0].prompts, 'empty platform, blue lantern')
   assert.equal(trial.body.plans[0].mount, paragraphs[0].text)
@@ -328,7 +334,7 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
   const attached = [], requests = [], payloads = []
   let imageLayout = { align: 'right', width: 42, wrap: 'auto' }
   const fixture = await imagePluginFixture(t, {
-    config: { plannerCount: 1, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
+    config: { plannerStrategy: 'director', plannerCount: 1, imageBackend: 'sdwebui', activeImageChannel: 'sd', generationMode: 'text', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'https://sd.example.test', options: { size: '768x768' } }] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
       getTurn: async () => ({ text, paragraphs, textVersion: 'v1', card: { id: 'demo' } }),
@@ -412,7 +418,7 @@ test('点击配图等待正文后仍重新规划，成功时替换旧锚点的�
   let turnReads = 0, plans = 0
   const changes = []
   const fixture = await imagePluginFixture(t, {
-    config: { plannerEnabled: true, plannerCount: 1, imageDisplayLayout: 'agent', imageBackend: 'sdwebui', activeImageChannel: 'sd',
+    config: { plannerStrategy: 'director', plannerEnabled: true, plannerCount: 1, imageDisplayLayout: 'agent', imageBackend: 'sdwebui', activeImageChannel: 'sd',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 5, onTurnSettled() {}, promptSection() {},
       list: async () => [...media.values()],
@@ -450,7 +456,7 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
   const text = 'A lantern glows on an empty platform.'
   const urls = []
   const fixture = await imagePluginFixture(t, {
-    config: { promptSystem: 'workbench', imageBackend: 'sdwebui', activeImageChannel: 'home', promptMode: 'tags',
+    config: { plannerStrategy: 'director', promptSystem: 'workbench', imageBackend: 'sdwebui', activeImageChannel: 'home', promptMode: 'tags',
       activePromptPreset: 'bound-story', promptPresets: [{ id: 'bound-story', name: '绑定渠道的模板', enabled: true,
         structure: { version: 1, format: 'tags', targets: [{ kind: 'channel', id: 'bound' }], blocks: [
           { id: 'home-test-output', kind: 'style', title: '画面风格', text: 'ink illustration', source: 'manual', enabled: true },
@@ -474,6 +480,12 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
   }
   await draw('follow-template')
   assert.equal(urls.at(-1).url, 'bound.example.test')
+  const follow = { text, usage: 'story', storyTarget: true }
+  const bound = await runtime.request('prompt-preview', follow)
+  const trial = await runtime.request('prompt-tryout', { ...follow, token: bound.body.result.token, requestId: 'c'.repeat(32) })
+  assert.equal(trial.status, 200, JSON.stringify(trial.body))
+  await t.waitFor(() => assert.equal(urls.length, 2))
+  assert.equal(urls.at(-1).url, 'bound.example.test')
   const saved = await runtime.request('config', { storyImageTargetOverride: true })
   assert.equal(saved.body.state.config.storyImageTargetOverride, true)
   await draw('explicit-channel')
@@ -484,7 +496,7 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
   assert.equal(preview.status, 200, JSON.stringify(preview.body))
   const result = await runtime.request('prompt-tryout', { ...input, token: preview.body.result.token, requestId: 'd'.repeat(32) })
   assert.equal(result.status, 200, JSON.stringify(result.body))
-  await t.waitFor(() => assert.equal(urls.length, 3))
+  await t.waitFor(() => assert.equal(urls.length, 4))
   assert.equal(urls.at(-1).url, 'home.example.test')
   assert.match(urls.at(-1).prompt, /ink illustration/)
 })
@@ -496,7 +508,7 @@ test('后台规划使用场景词条，前台不注册查询工具', async t => 
     any: ['雨夜'], all: ['车站'], exclude: ['白天'] }
   const direct = { id: 'custom-negative', title: '不要灯', group: '光线', content: 'do not add any lamps', injection: 'negative', any: ['车站'] }
   const fixture = await imagePluginFixture(t, {
-    config: { promptSystem: 'worldbook', promptEntries: [disabled, guidance, direct] },
+    config: { plannerStrategy: 'director', promptSystem: 'worldbook', promptEntries: [disabled, guidance, direct] },
     tavern: { toolModes() {} },
     tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
     llm: { async *stream(request) {
@@ -605,7 +617,7 @@ test('工作台试写区分相同标签模式下的 SD 和 NovelAI，重复试�
     { who: '路人：blue hair', action: 'holding hands', target: '路人：red hair' },
     { who: '路人：red hair', action: 'smiling' },
   ] }
-  const runtime = await (await imagePluginFixture(t, { config: { promptSystem: 'workbench', promptDefault: null, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
+  const runtime = await (await imagePluginFixture(t, { config: { plannerStrategy: 'director', promptSystem: 'workbench', promptDefault: null, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
     imageChannels: [{ id: 'sd', provider: 'sdwebui', name: 'SD', baseUrl: 'http://127.0.0.1:7860' }, { id: 'nai', provider: 'novelai', name: 'NAI', baseUrl: 'https://example.test' }] },
     llm: { async *stream() { plannerCalls++; yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify(call) } } } },
   })).start()
@@ -690,13 +702,13 @@ test('第一张分镜在规划流结束前发往渠道，每张只发一次', as
   assert.match(payloads[1].prompt, /red train entering a tunnel/)
 })
 
-test('Agent 试写按需批量查库，保留显式画风并可直接提交试出图', async t => {
+test('原版方案也能选择 Agent 试写，按需批量查库并保留显式画风', async t => {
   const scene = '旅人在月台等车。'
   const payloads = []
   const requests = []
   const toolCall = (name, input) => ({ type: 'block-end', block: { id: name, type: 'tool-call', name, arguments: JSON.stringify(input) } })
   const runtime = await (await imagePluginFixture(t, {
-    config: { storyImageAgentEnabled: true, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
+    config: { plannerStrategy: 'original', storyImageAgentEnabled: true, imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }],
       stylePresets: [{ id: 'ink', name: '水墨', artist: 'ink wash', negative: 'neon colors' },
         { id: 'paper', name: '纸艺', artist: 'paper cut', negative: 'metallic finish' }], activePreset: 'ink' },
@@ -752,7 +764,7 @@ test('自动配图登记在正文定稿阶段，变量结算未完成时也提�
   const submitted = []
   let registered, settled = false
   const fixture = await imagePluginFixture(t, {
-    config: { plannerEnabled: true, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
+    config: { plannerStrategy: 'director', plannerEnabled: true, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
       imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 8, capabilities: { settlementTasksOnReply: 1 }, list: async () => [], onTurnSettled() {}, promptSection() {},
@@ -771,6 +783,12 @@ test('自动配图登记在正文定稿阶段，变量结算未完成时也提�
   }
   await registered.run({ ...turn, signal: new AbortController().signal, async runAgent(options) {
     assert.equal(settled, false)
+    assert.equal(options.inheritWebSearch, true)
+    const find = options.tools.find(tool => tool.name === 'find_image_assets')
+    const first = await find.execute({ queries: [{ kind: 'style', query: '动画' }] })
+    assert.ok(first.results[0].matches.some(style => style.id === 'builtin:galgame-anime'))
+    const followup = await find.execute({ queries: [{ kind: 'visual', query: '逆光' }] })
+    assert.equal(followup.ok, true)
     const draw = options.tools.find(tool => tool.name === 'draw_image')
     assert.equal(draw.execute({ after: 1, title: '蓝灯', scene: 'empty platform, blue lantern' }).ok, true)
     return { text: '', traceSessionId: 'image-agent-child' }
@@ -792,13 +810,17 @@ test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智�
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
       settlementTask() { assert.fail('自动配图关闭时不登记结算任务') },
+      capabilities: { taskHistoryRecall: 1 },
+      getTurnState: async () => ({ turn: 1, textVersion: runs.length ? 'rewritten' : 'v1' }),
       backgroundModel: async () => ({ provider: 'mock', model: 'background' }),
       getTurn: async () => ({ text, paragraphs, textVersion: 'v1', card: { id: 'demo' } }),
       attach: async () => ({ id: 'media' }), update: async () => {},
       async runTask(options) {
         runs.push(options)
         assert.equal(options.taskName, 'story-image-manual')
-        assert.equal(options.selection.model, 'background')
+        assert.equal(options.selection.model, runs.length === 1 ? 'background' : 'planner')
+        assert.equal(options.inheritWebSearch, true)
+        assert.deepEqual(options.historyRecall, runs.length === 1 ? { turn: 1, textVersion: 'v1' } : undefined)
         assert.ok(options.tools.some(tool => tool.name === 'find_image_assets'))
         assert.ok(options.tools.find(tool => tool.name === 'draw_image').parameters.properties.composition)
         assert.match(options.tools.find(tool => tool.name === 'draw_image').execute({ ...drawing, after: 2 }).error, /段号/)
@@ -824,5 +846,5 @@ test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智�
   const foreground = await runtime.request('draw-turn', { gameId: 'g', turn: 1 })
   assert.equal(foreground.body.attached, 1, JSON.stringify(foreground.body))
   assert.equal(sent[1], sent[0])
-  assert.equal(runs.length, 1)
+  assert.equal(runs.length, 2)
 })

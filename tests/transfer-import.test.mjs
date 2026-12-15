@@ -16,10 +16,9 @@ function environment(options = {}) {
     cards: new Map(options.cards || [['cards/作家.json', CARD]]),
     worldbooks: new Map(options.worldbooks || [['worldbooks/世界观总纲.json', JSON.stringify({ name: '世界观总纲', entries: {} })]]),
     presets: new Map(options.presets || [['presets/默认.json', JSON.stringify({ prompts: [{ identifier: 'main', content: 'x' }] })]]),
-    profiles: options.profiles || [{ id: 'default', name: '默认长期偏好', confirmed: { injectionText: '少写心理描写', summary: '偏短句' } }],
     regex: options.regex || [{ id: 'rx-1', name: '去掉思维链', findRegex: '/<thinking>[\\s\\S]*?<\\/thinking>/g', replaceString: '', enabled: true, placement: [2], trimStrings: [] }],
     settings: options.settings || { candidateDismissMode: 'after-send', headerItems: { display: 'icon-text', items: [] }, promptSets: { sets: [{ id: 'default', name: '默认方案', active: true }], activeSetId: 'default' } },
-    imported: { cards: [], worldbooks: [], presets: [], profiles: [], prompts: [], settings: [], regex: 0 },
+    imported: { cards: [], worldbooks: [], presets: [], prompts: [], settings: [], regex: 0 },
     backups: []
   }
 
@@ -70,19 +69,6 @@ function environment(options = {}) {
     }
   }
 
-  const userPreferenceProfile = {
-    async read(id) {
-      const row = id ? state.profiles.find(item => item.id === id) : state.profiles[0]
-      return { profileId: row.id, name: row.name, confirmed: row.confirmed, profiles: state.profiles.map(item => ({ id: item.id, name: item.name, hasConfirmed: true })) }
-    },
-    async manage(args) {
-      const row = { id: 'profile-' + (state.profiles.length + 1), name: args.name, confirmed: { injectionText: args.content, summary: args.summary } }
-      state.profiles.push(row)
-      state.imported.profiles.push(args.name)
-      return { profileId: row.id, name: row.name }
-    }
-  }
-
   const regexManager = {
     async read() { return { global: state.regex, sessionId: '', preset: [], card: [], overrides: {} } },
     async importGlobal({ text }) {
@@ -113,7 +99,6 @@ function environment(options = {}) {
     worldBooks,
     presetLibrary,
     promptDocuments,
-    userPreferenceProfile,
     regexManager,
     readTavernSettings,
     fileSize: async path => Buffer.byteLength(state.cards.get(path) ?? state.worldbooks.get(path) ?? state.presets.get(path) ?? ''),
@@ -129,7 +114,6 @@ function environment(options = {}) {
     worldBooks,
     presetLibrary,
     promptDocuments,
-    userPreferenceProfile,
     regexManager,
     readTavernSettings,
     updateTavernSettings,
@@ -185,10 +169,14 @@ test('预览指出同名冲突，应用时全部新建、不覆盖，并在写�
     cards: new Map([['cards/作家.json', JSON.stringify({ name: '作家', description: '另一台机器的版本', extensions: {} })]]),
     presets: new Map([['presets/默认.json', JSON.stringify({ prompts: [{ identifier: 'main', content: 'other' }] })]]),
     worldbooks: new Map([['worldbooks/世界观总纲.json', JSON.stringify({ name: '世界观总纲', entries: { 1: { uid: 1, key: ['a'], content: 'x' } } })]]),
-    profiles: [{ id: 'default', name: '默认长期偏好', confirmed: { injectionText: '来自另一台机器', summary: '另一台' } }],
     regex: [{ id: 'rx-1', name: '去掉思维链', findRegex: '/<other>[\\s\\S]*?<\\/other>/g', replaceString: '', enabled: true, placement: [2], trimStrings: [] }]
   })
-  const bundle = await bundleFrom(from, { cards: ['cards/作家.json'], worldbooks: ['worldbooks/世界观总纲.json'], presets: ['presets/默认.json'], prompts: ['current'], profile: ['default'], regex: ['rx-1'], settings: ['current'] })
+  const bundle = await bundleFrom(from, { cards: ['cards/作家.json'], worldbooks: ['worldbooks/世界观总纲.json'], presets: ['presets/默认.json'], prompts: ['current'], regex: ['rx-1'], settings: ['current'] })
+
+  // Append a legacy retired `profile` part to verify old .dshtransfer bundles are previewed and imported safely without error.
+  const legacyProfileBytes = Buffer.from(JSON.stringify({ spec: 'dsh-tavern.transfer.user-profiles', version: 1, profiles: [{ name: '旧长期偏好', summary: '旧摘要', injectionText: '来自另一台机器' }] }), 'utf8')
+  bundle.manifest.parts.push({ kind: 'profile', label: '长期偏好', items: [{ key: 'profiles', title: '长期偏好 1 份', entry: 'parts/profile/user-profiles.json', bytes: legacyProfileBytes.length }] })
+  bundle.files.set('parts/profile/user-profiles.json', legacyProfileBytes)
 
   const rawSettings = { candidateTabs: true, promptOverrides: { story: '仅在原始设置中保存的提示词' } }
   const to = environment({ rawSettings })
@@ -198,6 +186,9 @@ test('预览指出同名冲突，应用时全部新建、不覆盖，并在写�
   const worldbooks = preview.parts.find(part => part.kind === 'worldbooks')
   assert.equal(worldbooks.conflicts, 1)
   assert.equal(preview.parts.find(part => part.kind === 'settings').overwriteAllowed, true)
+  const legacyProfilePreview = preview.parts.find(part => part.kind === 'profile')
+  assert.equal(legacyProfilePreview.importable, false)
+  assert.match(legacyProfilePreview.note, /已移除/)
 
   const result = await to.importer.apply({ manifest: bundle.manifest, files: bundle.files, policies: {} })
   const rows = Object.fromEntries(result.results.map(row => [row.kind, row]))
@@ -208,13 +199,13 @@ test('预览指出同名冲突，应用时全部新建、不覆盖，并在写�
   assert.deepEqual(to.state.imported.presets, ['默认 (2).json'])
   assert.equal(to.state.imported.prompts.length, 1)
   assert.match(to.state.imported.prompts[0].name, /默认方案 \(2\)/)
-  assert.deepEqual(to.state.imported.profiles, ['默认长期偏好 (2)'])
+  assert.equal(rows.profile.skipped, 1)
+  assert.equal(rows.profile.failed.length, 0)
   assert.equal(to.state.imported.regex, 1)
   assert.equal(to.state.imported.settings.filter(patch => !patch.promptSet).length, 1)
   assert.equal(to.state.backups.length, 1, '设置写入前留备份')
   assert.deepEqual(JSON.parse(to.state.backups[0].text), rawSettings)
   assert.match(result.backupPath, /^backups\/transfer\//)
-  assert.equal(to.state.profiles.at(-1).confirmed.injectionText, '来自另一台机器')
 })
 
 test('备份写入失败时不覆盖任何设置字段', async () => {

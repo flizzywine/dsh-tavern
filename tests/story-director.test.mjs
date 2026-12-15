@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { apply, name } from '../tavern-plugin/packages/dsh-tavern-story-director/lib/index.js'
+import { guideForTurn } from '../tavern-plugin/packages/dsh-tavern-story-director/lib/injection-queue.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 
 const version = turn => 'version-' + turn
@@ -579,4 +580,140 @@ test('长存档新开或重开对话时收束未读正文并提示按需召回�
   assert.ok(reopenedContext.length <= 80000, `期望重开后 context 不超过 80000 字，实际 ${reopenedContext.length}`)
   assert.match(reopenedContext, /第 700 轮/)
   assert.match(reopenedContext, /请用 get_guide 查看完整待用队列/)
+})
+
+test('guideForTurn 空队列与单条已消费时短路不查历史，同时保留重生成、开场、无保存版本、回退与多条排队语义', async () => {
+  const makeTavern = (rows = []) => {
+    const calls = []
+    return {
+      calls,
+      tavern: {
+        async getHistory({ gameId, from, to }) {
+          calls.push({ gameId, from, to })
+          return rows.filter(row => row.turn >= from && row.turn <= to)
+        }
+      }
+    }
+  }
+
+  // 1. 空队列查未来轮：直接短路返回空，不查历史
+  {
+    const { tavern, calls } = makeTavern([{ turn: 11, text: 'saved' }])
+    const queue = { used: [], pending: [], afterTurn: 10 }
+    const latest = { turn: 1000, textVersion: 'v1000' }
+    assert.equal(await guideForTurn(tavern, 'game', queue, latest, 1001), '')
+    assert.equal(await guideForTurn(tavern, 'game', queue, latest, undefined), '')
+    assert.equal(calls.length, 0)
+  }
+
+  // 2. 单条已消费查未来轮（latest 在 afterTurn 之后、有已保存版本且非开场）：安全短路返回空，不查历史
+  {
+    const { tavern, calls } = makeTavern([{ turn: 11, text: 'saved' }])
+    const queue = { used: [], pending: ['only-one'], afterTurn: 10 }
+    const latest = { turn: 1000, textVersion: 'v1000', greeting: false }
+    assert.equal(await guideForTurn(tavern, 'game', queue, latest, 1001), '')
+    assert.equal(await guideForTurn(tavern, 'game', queue, latest, undefined), '')
+    assert.equal(calls.length, 0)
+  }
+
+  // 3. 既有轮次重生成命中 used：即使 pending 为空或仅 1 条，仍命中且不查历史
+  {
+    const { tavern, calls } = makeTavern([{ turn: 5, text: 'saved' }])
+    const latest = { turn: 1000, textVersion: 'v1000' }
+    assert.equal(
+      await guideForTurn(tavern, 'game', { used: [{ turn: 5, text: 'recorded-5' }], pending: [], afterTurn: 10 }, latest, 5),
+      'recorded-5'
+    )
+    assert.equal(
+      await guideForTurn(tavern, 'game', { used: [{ turn: 5, text: 'recorded-5' }], pending: ['only-one'], afterTurn: 10 }, latest, 5),
+      'recorded-5'
+    )
+    assert.equal(
+      await guideForTurn(tavern, 'game', { used: [{ turn: 5, text: 'recorded-5' }], pending: [], afterTurn: 10 }, latest, 1001),
+      ''
+    )
+    assert.equal(calls.length, 0)
+  }
+
+  // 4. 开场（latest.greeting === true）：不可短路，忽略开场轮并返回待用项
+  {
+    const { tavern, calls } = makeTavern([{ turn: 1, text: 'greeting' }])
+    const queue = { used: [], pending: ['first-guide'], afterTurn: 0 }
+    const latest = { turn: 1, textVersion: 'v1', greeting: true }
+    assert.equal(await guideForTurn(tavern, 'game', queue, latest, 2), 'first-guide')
+    assert.equal(calls.length, 1)
+  }
+
+  // 5. 无已保存版本（!latest.textVersion）：不可短路，需查历史判断是否有已保存回复
+  {
+    const emptyHistory = makeTavern([])
+    const queue = { used: [], pending: ['first-guide'], afterTurn: 10 }
+    const latest = { turn: 15, textVersion: '' }
+    assert.equal(await guideForTurn(emptyHistory.tavern, 'game', queue, latest, 16), 'first-guide')
+    assert.equal(emptyHistory.calls.length, 1)
+
+    const withSaved = makeTavern([{ turn: 12, text: 'saved' }])
+    assert.equal(await guideForTurn(withSaved.tavern, 'game', queue, latest, 16), '')
+    assert.equal(withSaved.calls.length, 1)
+  }
+
+  // 6. 查询 <= latest.turn（例如同轮重生成，且之前尝试失败跳号）：不可短路，需查 storyTurn - 1 之前的历史
+  {
+    const failedBeforeLatest = makeTavern([])
+    const queue = { used: [], pending: ['first-guide'], afterTurn: 10 }
+    const latest = { turn: 15, textVersion: 'v15' }
+    assert.equal(await guideForTurn(failedBeforeLatest.tavern, 'game', queue, latest, 15), 'first-guide')
+    assert.deepEqual(failedBeforeLatest.calls, [{ gameId: 'game', from: 11, to: 14 }])
+
+    const savedBeforeLatest = makeTavern([{ turn: 12, text: 'saved' }])
+    assert.equal(await guideForTurn(savedBeforeLatest.tavern, 'game', queue, latest, 15), '')
+    assert.deepEqual(savedBeforeLatest.calls, [{ gameId: 'game', from: 11, to: 14 }])
+  }
+
+  // 7. 回退到 latest.turn <= afterTurn 或查询 <= effectiveAfterTurn
+  {
+    const { tavern, calls } = makeTavern([])
+    const queue = { used: [], pending: ['first-guide'], afterTurn: 10 }
+    const latest = { turn: 8, textVersion: 'v8' }
+    assert.equal(await guideForTurn(tavern, 'game', queue, latest, 9), 'first-guide')
+    assert.equal(await guideForTurn(tavern, 'game', queue, latest, 8), '')
+    assert.equal(calls.length, 0)
+  }
+
+  // 8. 多条排队：不可简单按轮号相减，仍查历史以保留失败跳号语义
+  {
+    const allIntermediateFailed = makeTavern([])
+    const queue = { used: [], pending: ['first-guide', 'second-guide'], afterTurn: 10 }
+    const latest = { turn: 15, textVersion: 'v15' }
+    assert.equal(await guideForTurn(allIntermediateFailed.tavern, 'game', queue, latest, 16), 'second-guide')
+    assert.equal(allIntermediateFailed.calls.length, 1)
+
+    const withTwoSaved = makeTavern([{ turn: 11, text: 'a' }, { turn: 12, text: 'b' }])
+    assert.equal(await guideForTurn(withTwoSaved.tavern, 'game', queue, latest, 16), '')
+    assert.equal(withTwoSaved.calls.length, 1)
+  }
+
+  // 9. 通过导演 guideSource 入口验证：空队列或单条已消费时均不触发 getHistory
+  {
+    const historyCalls = []
+    const f = fixture({
+      history: ({ from, to }) => {
+        historyCalls.push([from, to])
+        return [{ turn: from, text: 'saved' }]
+      }
+    })
+    f.restore({ model: selection, turns: [], queue: { used: [], pending: [], afterTurn: 10 } })
+    f.move(1000)
+    assert.equal(await f.guideAt(1001), '')
+    assert.equal(historyCalls.length, 0)
+
+    f.restore({ model: selection, turns: [], queue: { used: [{ turn: 5, text: 'old-5' }], pending: [], afterTurn: 10 } })
+    assert.equal(await f.guideAt(1001), '')
+    assert.equal(await f.guideAt(1002, 5), GUIDE_PREFIX + 'old-5')
+    assert.equal(historyCalls.length, 0)
+
+    f.restore({ model: selection, turns: [], queue: { used: [], pending: ['only-one'], afterTurn: 10 } })
+    assert.equal(await f.guideAt(1001), '')
+    assert.equal(historyCalls.length, 0)
+  }
 })

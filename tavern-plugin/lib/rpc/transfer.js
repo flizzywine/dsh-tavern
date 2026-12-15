@@ -34,7 +34,7 @@ function stamp() {
 
 /** Export / import of `.dshtransfer` bundles (Wiki「设计：data-transfer」). */
 export function createTransferHandlers(deps) {
-  const { ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile,
+  const { ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments,
     regexManager, readTavernSettings, updateTavernSettings, importCard, importPreset, readCardWorkspace,
     cardPreparation, TAVERN_PACKAGE_VERSION, listTavernSessions, readChat, chatPersistence, exportGameSave, importGameSave,
     importChatHistoryText, userPluginInstaller, pluginDataStore, tavernSkills, transferExports, exportTavernLogs,
@@ -120,7 +120,6 @@ export function createTransferHandlers(deps) {
     worldBooks,
     presetLibrary,
     promptDocuments,
-    userPreferenceProfile,
     regexManager,
     readTavernSettings,
     tavernVersion: TAVERN_PACKAGE_VERSION,
@@ -138,7 +137,7 @@ export function createTransferHandlers(deps) {
   })
 
   const importer = createTransferImport({
-    fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile, regexManager,
+    fileResources, worldBooks, presetLibrary, promptDocuments, regexManager,
     readTavernSettings, readSettingsDocument: readRawTavernSettings, updateTavernSettings, importCard, importPreset,
     backup: writeBackup, chats, plugins, materials, fonts, pluginData, skills, assets, memory, removeCreated, cardArchives
   })

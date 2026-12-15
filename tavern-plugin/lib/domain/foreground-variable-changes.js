@@ -1,11 +1,12 @@
 import { promptSection } from './prompt-section.js'
 import { isDeepStrictEqual } from 'node:util'
 import contract from '../../src/client/widget-contracts.cjs'
+import { hasForegroundUpdateFilterRules, pruneValueForForegroundUpdate } from './mvu-foreground-visibility.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
-  p001: "Current values after last turn's settlement and the user's widget actions (paths relative to stat_data); an action may have restored an old value, so a listing isn't a net change. Write this turn from these values.",
-  p002: "Variables changed by last turn's settlement, with latest values (paths relative to stat_data); others are unchanged. Write this turn from these values.",
+  p001: "Current variable values after last turn and the user's widget actions (paths relative to stat_data); an action may have restored an old value, so a listing isn't a net change. Write this turn from these values.",
+  p002: "Updated variable values since last turn (paths relative to stat_data); others are unchanged. Write this turn from these values.",
   p003: "…and ",
   p004: " more changes not listed; query them with tavern_read_variables"
 })
@@ -61,7 +62,8 @@ function isExcludedChangeRow(message) {
     || message.hidden === true
 }
 
-function lastRoundChanges(chat) {
+function lastRoundChanges(chat, foregroundPolicy = null) {
+  if (foregroundPolicy?.hideAllUpdates === true) return null
   const messages = chat?.messages
   if (!messages || !['story', 'script'].includes(chat.mode || 'story') || chat.mvu?.enabled !== true) return null
   if (chat.regenInProgress === true) return null
@@ -105,19 +107,28 @@ function lastRoundChanges(chat) {
     if (ancestor) { ancestor[2] = true; continue }
     changes.push([path, readPath(after, parts), true])
   }
+  if (hasForegroundUpdateFilterRules(foregroundPolicy)) {
+    const filtered = []
+    for (const [path, value, isEdited] of changes) {
+      const pruned = pruneValueForForegroundUpdate(foregroundPolicy, path, value, after)
+      if (pruned.omitted) continue
+      filtered.push(isEdited ? [path, pruned.value, true] : [path, pruned.value])
+    }
+    return { changes: filtered, edited: filtered.some(item => item[2] === true) }
+  }
   return { changes, edited: editedPaths.length > 0 }
 }
 
-export function lastRoundVariableValues(chat) {
-  return (lastRoundChanges(chat)?.changes ?? []).map(([path, value]) => ({ names: pathParts(path), value }))
+export function lastRoundVariableValues(chat, foregroundPolicy = null) {
+  return (lastRoundChanges(chat, foregroundPolicy)?.changes ?? []).map(([path, value]) => ({ names: pathParts(path), value }))
 }
 
 /**
  * The foreground writes without the variable state; settlement updates it afterwards.
  * Before the next reply, hand back only what the last round changed, latest values.
  */
-export function lastRoundVariableChanges(chat) {
-  const { changes, edited } = lastRoundChanges(chat) ?? {}
+export function lastRoundVariableChanges(chat, foregroundPolicy = null) {
+  const { changes, edited } = lastRoundChanges(chat, foregroundPolicy) ?? {}
   if (!changes?.length) return null
   const lines = []
   let size = 0, omitted = 0

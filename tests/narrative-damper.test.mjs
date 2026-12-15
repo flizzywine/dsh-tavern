@@ -1500,7 +1500,7 @@ test('真骰反向调节：五档结果改写裁定档位与结算配额，strip
   assert.equal(applied.ruling.deltaBudget, 'frozen')
 })
 
-test('受控角色身份解析与宏展开：变量优先、偏好快照受开关控制、NPC 名单排除玩家同名项', () => {
+test('受控角色身份解析与宏展开：变量优先、忽略旧长期偏好快照、NPC 名单排除玩家同名项', () => {
   const card = { name: '千鹤', description: '{{char}}是{{user}}的剑道社前辈。', personality: '外冷内热，对{{user}}格外严厉。' }
   const identityFromVar = resolveDamperActorIdentity({
     chat: {
@@ -1514,21 +1514,21 @@ test('受控角色身份解析与宏展开：变量优先、偏好快照受开�
   })
   assert.equal(identityFromVar.playerName, '林舟')
   assert.equal(identityFromVar.isExplicitName, true)
-  assert.equal(identityFromVar.userProfileSummary, '林舟偏爱循序渐进，千鹤节奏放慢。')
+  assert.equal(identityFromVar.userProfileSummary, undefined)
   assert.deepEqual(identityFromVar.knownNpcs, ['千鹤', '纱织'])
   assert.equal(expandDamperIdentityMacros(card.description, identityFromVar), '千鹤是林舟的剑道社前辈。')
 
-  const identityDisabledProfile = resolveDamperActorIdentity({
+  const identityLegacyOnly = resolveDamperActorIdentity({
     chat: {
       macroState: { userName: '陆宁' },
       userProfileEnabled: false,
-      userProfileContextSnapshot: '未启用时不应该透传'
+      userProfileContextSnapshot: '旧字段不应透传'
     },
     card
   })
-  assert.equal(identityDisabledProfile.playerName, '陆宁')
-  assert.equal(identityDisabledProfile.isExplicitName, true)
-  assert.equal(identityDisabledProfile.userProfileSummary, '')
+  assert.equal(identityLegacyOnly.playerName, '陆宁')
+  assert.equal(identityLegacyOnly.isExplicitName, true)
+  assert.equal(identityLegacyOnly.userProfileSummary, undefined)
 
   const genericIdentity = resolveDamperActorIdentity({ chat: { macroState: { userName: '你' } }, card })
   assert.equal(genericIdentity.playerName, '你')
@@ -1582,6 +1582,8 @@ test('roleplay 送审素材、题干锚定受控角色身份与缓存指纹隔�
   const req1 = sent[0]
   assert.match(req1.input, /【角色身份与操控边界】/)
   assert.match(req1.input, /受控角色（玩家扮演的主角）：林舟/)
+  assert.equal(req1.input.includes('玩家偏好与背景摘要'), false)
+  assert.equal(req1.input.includes('细腻心理'), false)
   assert.match(req1.input, /已知其他角色（NPC，不受玩家直接操控）：沈青、顾言/)
   assert.match(req1.input, /第三人称姓名（林舟）/)
   assert.match(req1.input, /【角色人设摘要】（角色卡\/世界设定，非受控角色）/)

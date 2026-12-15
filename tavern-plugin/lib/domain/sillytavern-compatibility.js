@@ -12,6 +12,7 @@ function macro(text, resolveMacros, state, card) {
   state.userName = result.macroState.userName
   state.local = result.macroState.local
   state.global = result.macroState.global
+  if (result.macroState.custom) state.custom = result.macroState.custom
   return { text: result.text, diagnostics: result.diagnostics || [] }
 }
 
@@ -144,10 +145,12 @@ export function compileSillyTavernRequest(options = {}) {
     ? options.projectPromptText
     : function (text) { return { text: str(text), warnings: [], applied: [] } }
   const validatePromptText = options.validatePromptText
+  const customMacros = Object.assign({}, options.macroState && options.macroState.custom || {})
   const state = {
     userName: str(options.userName).trim() || '你',
     local: Object.assign({}, options.macroState && options.macroState.local || {}),
-    global: Object.assign({}, options.macroState && options.macroState.global || {})
+    global: Object.assign({}, options.macroState && options.macroState.global || {}),
+    ...(Object.keys(customMacros).length ? { custom: customMacros } : {})
   }
   const diagnostics = []
   const history = (Array.isArray(options.history) ? options.history : []).map(function (item) {

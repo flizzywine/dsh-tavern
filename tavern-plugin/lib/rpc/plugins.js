@@ -13,8 +13,10 @@ export function createPluginHandlers(deps) {
       const id = str(args?.sessionId)
       // start: the mode the card's new game starts at once (card dsh_tavern.gameMode), '' when it opens at the lobby
       if (args?.op === 'list') {
-        const [modes, start] = await Promise.all([pluginApi.gameModes.list(id), cardGameModeOf(id)])
-        return { modes, start }
+        const [modes, declaredStart] = await Promise.all([pluginApi.gameModes.list(id), cardGameModeOf(id)])
+        const suppressed = pluginApi.gameModes.autoStartSuppressed?.(id, declaredStart) === true
+        const busy = pluginApi.gameModes.busy?.(id) === true
+        return { modes, start: suppressed ? '' : declaredStart, ...(busy ? { busy: true } : {}) }
       }
       if (args?.op === 'stop') { pluginApi.gameModes.stop(id); return { stopped: true } }
       if (!args?.op || args.op === 'view') return { mode: await pluginApi.gameModes.view(id) }

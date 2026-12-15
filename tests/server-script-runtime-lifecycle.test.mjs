@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fork} from 'node:child_process'
 import {EventEmitter} from 'node:events'
-import {createServerScriptExecutor} from '../tavern-plugin/lib/domain/server-script-executor.js'
+import {createServerScriptExecutor, isServerScriptSessionBusy} from '../tavern-plugin/lib/domain/server-script-executor.js'
 import {createTavernScriptDispatch} from '../tavern-plugin/lib/domain/tavern-script-dispatch.js'
 import {registerTavernHttpRoutes} from '../tavern-plugin/lib/http/routes.js'
 import {createTemplateHandlers} from '../tavern-plugin/lib/rpc/template.js'
@@ -409,8 +409,58 @@ test('桌面隐藏标签页冷启动与空闲轮询不拉起也不续命服务�
   await delay(25)
   assert.equal(serverScripts.has('tab-b'), false, '空闲隐藏页轮询不能阻止 reaper 回收服务端运行时')
 
-  // 4) 手机可见页（pageActive=false, pageVisible=true）仍主动预热服务端运行时
-  await handlers.claimTavernScriptWork({ sessionId: 'mobile-s', runtimeId: 'phone-1', ready: false, foreground: true, pageActive: false, pageVisible: true })
-  assert.equal(children.length, 2)
+  // 4) 手机可见页（pageActive=false, pageVisible=true）纯浏览空闲时不冷启动服务端运行时，仅在有待办时按需拉起
+  const idleMobile = await handlers.claimTavernScriptWork({ sessionId: 'mobile-s', runtimeId: 'phone-1', ready: false, foreground: true, pageActive: false, pageVisible: true })
+  assert.equal(idleMobile.active, false)
+  assert.equal(idleMobile.serverManaged, true)
+  assert.equal(children.length, 1, '空闲移动端浏览历史不应冷启动服务端运行时')
+
+  busySessions.add('mobile-s')
+  const busyMobile = await handlers.claimTavernScriptWork({ sessionId: 'mobile-s', runtimeId: 'phone-1', ready: false, foreground: true, pageActive: false, pageVisible: true })
+  assert.equal(busyMobile.active, false)
+  assert.equal(busyMobile.serverManaged, true)
+  assert.equal(children.length, 2, '移动端存在待办任务时按需拉起服务端运行时')
   assert.equal(children[1].sent[0].sessionId, 'mobile-s')
+  children[1].emit('message', { type: 'started', sessionId: 'mobile-s' })
+
+  // 移动端任务结束后，空闲轮询不能永续刷新 demandedAt，到期按 lingerMs 回收
+  busySessions.delete('mobile-s')
+  clock += 65_000
+  await handlers.claimTavernScriptWork({ sessionId: 'mobile-s', runtimeId: 'phone-1', ready: false, foreground: true, pageActive: false, pageVisible: true })
+  await delay(25)
+  assert.equal(serverScripts.has('mobile-s'), false, '移动端空闲轮询不应阻止 reaper 回收服务端运行时')
+})
+
+test('isServerScriptSessionBusy 仅对脚本/MVU 相关工作返回 true，忽略标题/润色/候选等无关后台任务', async () => {
+  const base = {
+    dispatchStatus: () => ({ busy: false }),
+    readState: async () => ({ id: 'c1', cardPath: 'cards/a.json' }),
+    pendingMvuSettlement: () => null,
+    backgroundActivity: () => ({ phase: 'idle', busy: false, role: '' }),
+    foregroundRunning: () => false,
+    hasCardScripts: async () => false
+  }
+  assert.equal(await isServerScriptSessionBusy('s1', base), false)
+  for (const role of ['candidate', 'polish', 'game-title', 'plugin-task', 'character-design']) {
+    assert.equal(await isServerScriptSessionBusy('s1', {
+      ...base,
+      backgroundActivity: () => ({ phase: 'running', busy: true, role })
+    }), false, `后台任务 ${role} 不应触发或保活卡脚本运行时`)
+  }
+  assert.equal(await isServerScriptSessionBusy('s1', { ...base, foregroundRunning: () => true }), false, '无脚本普通卡的前台回合不应拉起卡脚本运行时')
+  assert.equal(await isServerScriptSessionBusy('s1', { ...base, foregroundRunning: () => true, hasCardScripts: async () => true }), true)
+  assert.equal(await isServerScriptSessionBusy('s1', { ...base, backgroundActivity: () => ({ phase: 'pending', busy: false, role: 'settlement' }) }), true)
+  assert.equal(await isServerScriptSessionBusy('s1', { ...base, readState: async () => ({ mvu: { enabled: true, owner: 'official', openingInitialization: { status: 'pending' } } }) }), true)
+  assert.equal(await isServerScriptSessionBusy('s1', { ...base, pendingMvuSettlement: () => ({ hasSubmission: true, prepared: false }) }), true)
+  assert.equal(await isServerScriptSessionBusy('s1', { ...base, dispatchStatus: () => ({ busy: true }) }), true)
+})
+
+test('tavernScriptDispatch 在无就绪运行时派发事件时触发 onUnavailableDispatch 按需唤醒', async () => {
+  const demanded = []
+  const dispatch = createTavernScriptDispatch({
+    onUnavailableDispatch: sessionId => demanded.push(sessionId)
+  })
+  const result = await dispatch.dispatch('mobile-1', 'MESSAGE_RECEIVED', [1])
+  assert.equal(result.unavailable, true)
+  assert.deepEqual(demanded, ['mobile-1'])
 })

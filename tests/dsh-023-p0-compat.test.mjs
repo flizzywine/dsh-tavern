@@ -82,7 +82,6 @@ const { registerTavernHttpRoutes } = await import('../tavern-plugin/lib/http/rou
 const { createTavernWsRpcServer, encodeWsFrame, TAVERN_WS_RPC_PATH } = await import('../tavern-plugin/lib/http/ws-rpc.js')
 const { createStageClipExport, CLIP_FILE_ROUTE } = await import('../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-stage.js')
 const { apply: applyProfileBridge } = await import('../tavern-plugin/packages/dsh-tavern/index.js')
-const { installSettingsMigration } = await import('../tavern-plugin/lib/settings-migration.js')
 const { markTavernSectionsLiteral } = await import('../tavern-plugin/lib/domain/literal-sections.js')
 const { patchTrajectoryPromptOrder } = await import('../tavern-plugin/lib/domain/chat-answer-boot-patch.js')
 const { createNativePlayOrchestrationStrategy, projectCurrentPresetFront } = await import('../tavern-plugin/lib/domain/foreground-orchestration-strategies.js')
@@ -550,37 +549,6 @@ test('clip-export-stage.js & dsh-tavern/index.js: support 0.2.3 peer admission a
     )
     assert.equal(res.status, 403)
   }
-})
-
-test('settings-migration.js: works on Cordis 4.1.0 where ctx.root throws without inject and keeps ctx.root fallback', async () => {
-  async function runMigration(useSymbol) {
-    let awaited = 0
-    const fakeRoot = { loader: { await: async () => { awaited++ } } }
-    const provider = {
-      configure: () => () => {},
-      describe: () => [{ ns: 'dsh-tavern', value: { forkSettingsImported: 1 }, user: {}, revision: 1 }],
-    }
-    const ctx = {
-      fiber: { entry: { options: { id: 'dsh-tavern' } } },
-      logger: { error(msg, code) { throw new Error(`unexpected logger.error: ${msg} ${code}`) } },
-      effect() {},
-      inject(deps, fn) {
-        if (deps.includes('settings')) fn({ get: () => provider, inject: (_d, cb) => cb({ effect() {} }) })
-      },
-    }
-    if (useSymbol) {
-      ctx[Symbol.for('cordis.root')] = fakeRoot
-      Object.defineProperty(ctx, 'root', {
-        get() { throw new Error('cannot get property "root" without inject') },
-      })
-    } else {
-      ctx.root = fakeRoot
-    }
-    const settled = await installSettingsMigration(ctx, [])
-    return { settled, awaited }
-  }
-  assert.deepEqual(await runMigration(true), { settled: true, awaited: 1 })
-  assert.deepEqual(await runMigration(false), { settled: true, awaited: 1 })
 })
 
 test('0.3.0-rc.1: preset replacement and retirement preserve other indexed instructions and stored history', () => {
@@ -1528,7 +1496,6 @@ test('DSH 0.2.3-alpha.4 client icons resolve *Regular exports and fall back to l
     'dsh-tavern:status',
     'dsh-tavern:conversation-settings',
     'dsh-tavern:stage-config',
-    'dsh-tavern:user-profile',
     'dsh-tavern:player-personas',
     'dsh-tavern:cards',
     'dsh-tavern:presets',
@@ -1694,7 +1661,7 @@ test('patches/dsh-better-sidebar@0.34.0-alpha.3.patch: dual-compat @deepseek-ai/
   }
 })
 
-test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.34.0 on rc.1+ cleanly', async () => {
+test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.1 on rc.1+ cleanly', async () => {
   const { hostLinePackages } = await import('../bin/dsh-compatibility.mjs')
   const compat = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
   assert.equal(compat.belowDshVersion, '0.4.0')
@@ -1705,24 +1672,24 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.34.
   }
   const expected03 = {
     'dsh-better-sidebar': {
-      version: '0.34.0',
+      version: '0.35.1',
       minDshVersion: '0.3.0-rc.1',
-      patch: 'patches/dsh-better-sidebar@0.34.0.patch',
+      patch: 'patches/dsh-better-sidebar@0.35.1.patch',
     },
     'dsh-web-mobile': mobile03,
   }
   assert.deepEqual(compat.hostLinePackages['0.3'], expected03)
   assert.equal(compat.hostLinePackages['0.3.0'], undefined)
   assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), { 'dsh-web-mobile': mobile03 })
-  for (const dsh of ['0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
+  for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), expected03, dsh)
   }
   assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})
   assert.deepEqual(hostLinePackages('0.2.1'), {})
 
-  const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0.patch', import.meta.url), 'utf8')
-  assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.34.0 patch must use LF')
-  assert.equal(sidebarPatch.includes('diff --git a/package.json b/package.json'), false, 'dsh-better-sidebar 0.34.0 natively targets >=0.3.0-rc.1 <0.4.0')
+  const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.35.1.patch', import.meta.url), 'utf8')
+  assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.35.1 patch must use LF')
+  assert.equal(sidebarPatch.includes('diff --git a/package.json b/package.json'), false, 'dsh-better-sidebar 0.35.1 natively targets >=0.3.0-rc.1 <0.4.0')
   assert.ok(sidebarPatch.includes('keepMounted: descriptor.keepMounted !== false'))
   assert.ok(sidebarPatch.includes('keepMounted: false'))
 

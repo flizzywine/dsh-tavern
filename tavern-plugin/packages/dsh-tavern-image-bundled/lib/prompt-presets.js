@@ -1,4 +1,5 @@
 import { effectiveImageProvider } from './image-provider-capabilities.js'
+import { storyPresetFields } from './story-prompt.js'
 import { activePromptBlocks, applyStructurePositive, normalizePromptStructure, structureGuidance, structureNegative } from './prompt-structure.js'
 export { normalizePromptStructure } from './prompt-structure.js'
 
@@ -168,6 +169,7 @@ export function registerPromptPreset(definition) {
   const structure = definition.structure === undefined ? null : normalizePromptStructure(definition.structure)
   if (definition.structure !== undefined && !structure) throw new Error('预设结构无效：' + presetId)
   const preset = { id: presetId, name: clean(definition.name, 80) || presetId, source: clean(definition.source, 80) || presetId.split('.')[0], registered: true,
+    ...storyPresetFields(definition),
     ...(definition.independent === true ? { independent: true } : {}), ...(definition.status === 'experimental' ? { status: 'experimental' } : {}),
     positive: clean(definition.positive), negative: clean(definition.negative, 2000), tagPositive: clean(definition.tagPositive),
     naturalPositive: clean(definition.naturalPositive), mixedPositive: clean(definition.mixedPositive),
@@ -215,7 +217,7 @@ export function withCardStyle(config, presetId, { workflow = null, channel = nul
 }
 
 const TAG_BACKENDS = new Set(['comfyui', 'novelai', 'stable-diffusion', 'sd', 'sdwebui', 'forge', 'automatic1111'])
-const NATURAL_BACKENDS = new Set(['openai', 'gemini', 'gemini-chat', 'grok', 'seedream', 'qwen', 'zhipu', 'atlascloud'])
+const NATURAL_BACKENDS = new Set(['openai', 'gemini', 'gemini-chat', 'dsh-agy', 'grok', 'seedream', 'qwen', 'zhipu', 'atlascloud'])
 
 function clean(value, max = MAX_TEXT) { return String(value ?? '').trim().slice(0, max) }
 function id(value) { return clean(value, 80).replace(/[^a-zA-Z0-9_-]/g, '-') }
@@ -231,6 +233,7 @@ export function normalizePromptPresets(input) {
     return {
       id: presetId,
       name: clean(item.name, 80) || `Prompt profile ${index + 1}`,
+      ...storyPresetFields(item),
       ...(typeof item.project === 'string' && clean(item.project, 60) ? { project: clean(item.project, 60) } : {}),
       ...(item.independent === true ? { independent: true } : {}),
       positive: clean(item.positive),
@@ -263,6 +266,9 @@ export function promptConfigForTarget(config, workflow = null, channel = null) {
     return { ...config, activePromptPreset: selected?.id || '', promptPresets: presets, promptDefault: null,
       resolvedPromptTemplate: config.resolvedPromptTemplate?.id === selected?.id ? config.resolvedPromptTemplate : undefined,
       ...(selected?.structure ? { promptMode: selected.structure.format } : {}) }
+  }
+  if (config.promptSelectionResolved && config.resolvedPromptTemplate?.structure) {
+    return { ...config, promptMode: config.resolvedPromptTemplate.structure.format }
   }
   const registered = registeredPresets.get(config.activePromptPreset)
   if (registered) return registered.structure ? { ...config, promptMode: registered.structure.format } : config
@@ -319,16 +325,19 @@ export function validPromptPresetId(config = {}, value = config.activePromptPres
 // A preset adds a painting style when it carries style words and is not a structured scene template (those organise a
 // whole scene description; their style block is only an example). 'no-style' and the empty templates add none.
 const STYLE_TEXT_FIELDS = ['positive', 'structuredPositive', 'tagPositive', 'naturalPositive', 'mixedPositive']
-function presetAddsStyle(preset) {
+function presetAddsStyle(preset, config) {
   if (preset.structure?.format === 'structured') return false
-  return STYLE_TEXT_FIELDS.some(key => String(preset[key] || '').trim()) ||
-    (preset.structure?.blocks || []).some(block => block.kind === 'style' && block.enabled !== false && String(block.text || '').trim())
+  if (STYLE_TEXT_FIELDS.some(key => clean(preset[key]))) return true
+  return (preset.structure?.blocks || []).some(block => {
+    if (block.kind !== 'style' || block.enabled === false) return false
+    return clean(block.text) || (block.styleId && clean(resolveStylePreset(config, block.styleId, block.usage)?.artist))
+  })
 }
 export function listPromptPresets(config = {}) {
   const saved = normalizePromptPresets(config.promptPresets).filter(preset => preset.enabled !== false)
   return [...BUILTIN_PROMPT_PRESETS.map(preset => [preset, 'builtin']), ...[...registeredPresets.values()].map(preset => [preset, 'registered']), ...saved.map(preset => [preset, 'saved'])]
     .map(([preset, origin]) => ({ id: preset.id, name: preset.name, origin, ...(origin === 'registered' ? { source: preset.source } : {}),
-      status: preset.status === 'experimental' ? 'experimental' : 'stable', addsStyle: presetAddsStyle(preset),
+      status: preset.status === 'experimental' ? 'experimental' : 'stable', addsStyle: presetAddsStyle(preset, config),
       usages: [...new Set((preset.structure?.blocks || []).filter(block => block.enabled !== false && ['style', 'positive', 'negative'].includes(block.kind))
         .map(block => block.usage).filter(Boolean))] }))
 }
@@ -419,7 +428,7 @@ export function getPromptGuidance(config = {}, backend = '', { compact = false, 
   }
   if (usesPresetText(preset)) {
     const visual = textForMode(preset, mode)
-    clauses.push(`Apply the selected visual profile “${preset.name}”: ${visual}. Keep the scene-specific subject and action from the request; use these as composition, lighting, material, and style guidance.`)
+    if (visual) clauses.push(`Apply the selected visual profile “${preset.name}”: ${visual}. Keep the scene-specific subject and action from the request; use these as composition, lighting, material, and style guidance.`)
     if (preset.negative) clauses.push(`Avoid these visual problems where applicable: ${preset.negative}.`)
   }
   clauses.push(mode === 'tags'
@@ -434,15 +443,23 @@ export function getPromptGuidance(config = {}, backend = '', { compact = false, 
   return clauses.filter(Boolean).join('\n')
 }
 
+// Resolve the painting instructions by usage without copying the template into the user's collection.
+export function resolveStylePreset(config, id, usage) {
+  const saved = Array.isArray(config?.stylePresets) && config.stylePresets.find(style => style && String(style.id) === id && style.enabled !== false)
+  if (saved) return saved
+  const preset = GALGAME_STYLE_PRESETS.find(item => 'builtin:' + item.id === id)
+  if (!preset) return
+  const blocks = activePromptBlocks(preset.structure, usage).filter(block => block.kind === 'style')
+  return { id, name: preset.name, artist: blocks.map(block => block.text).join('. '), position: 'suffix', negative: '', builtin: true }
+}
+
 function structureWithStyles(structure, config, usage, mode) {
   const linked = activePromptBlocks(structure, usage).filter(block => block.kind === 'style' && block.styleId)
-  if (!linked.length || !Array.isArray(config.stylePresets)) return structure
-  const styles = new Map(config.stylePresets.filter(style => style?.enabled !== false && style?.id != null)
-    .map(style => [String(style.id), style]))
+  if (!linked.length || config.omitLinkedStyles) return structure
   const resolved = new Set()
   const blocks = structure.blocks.flatMap(block => {
     if (!linked.includes(block)) return [block]
-    const style = styles.get(block.styleId)
+    const style = resolveStylePreset(config, block.styleId, usage)
     if (!style || resolved.has(block.styleId)) return [block]
     resolved.add(block.styleId)
     const separator = mode === 'tags' ? ', ' : mode === 'structured' ? '\n' : '. '

@@ -28,11 +28,11 @@ test('public library, channel, prompt and injected generation imports need neith
     const library=createImageLibrary(()=>({characters:[{id:'a',name:'A'}]}));
     const generator=createImageGenerator(()=>({imageBackend:'openai',activeImageChannel:'a',imageChannels:[{id:'a',provider:'openai'}]}),async()=>({bytes:new Uint8Array([1]),mediaType:'image/png'}));
     const result=await generator.generate({prompt:'one traveler'});
-    console.log(JSON.stringify([library.characters()[0].id,generator.models().length,IMAGE_PROVIDERS.length,resolvePromptMode({},'openai'),result.data[0]]));`
+    console.log(JSON.stringify([library.characters()[0].id,generator.models().length,IMAGE_PROVIDERS.some(item => item.id === 'dsh-agy'),resolvePromptMode({},'dsh-agy'),result.data[0]]));`
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
     cwd: fileURLToPath(packageRoot), env: { ...process.env, NODE_OPTIONS: '' }, windowsHide: true, encoding: 'utf8', timeout: 15000,
   })
-  assert.deepEqual(JSON.parse(output), ['a', 1, 11, 'natural', 1])
+  assert.deepEqual(JSON.parse(output), ['a', 1, true, 'natural', 1])
 })
 
 test('model discovery uses one snapshot, does not read credentials and isolates channel edits at generation', async () => {
@@ -133,7 +133,7 @@ test('frontend build is reproducible and rejects stale or invalid sources before
   t.after(() => rm(directory, { recursive: true, force: true }))
   await mkdir(join(directory, 'lib/client'), { recursive: true })
   await cp(new URL('src', packageRoot), join(directory, 'src'), { recursive: true })
-  for (const file of ['lib/client/transport.js', 'lib/image-provider-capabilities.js', 'lib/outfit-parts.js', 'lib/library-prompts.js', 'lib/prompt-entry-catalog.js', 'lib/job-limits.js', 'lib/draw-strategy-options.js', 'client.js']) await cp(new URL(file, packageRoot), join(directory, file))
+  for (const file of ['lib/client/transport.js', 'lib/image-provider-capabilities.js', 'lib/outfit-parts.js', 'lib/library-prompts.js', 'lib/prompt-entry-catalog.js', 'lib/job-limits.js', 'lib/draw-strategy-options.js', 'lib/story-prompt.js', 'client.js']) await cp(new URL(file, packageRoot), join(directory, file))
   const target = join(directory, 'client.js'), original = await readFile(target, 'utf8')
   await writeFile(join(directory, 'src/client/settings.js'), '\nfunction broken( {')
   await assert.rejects(buildImageClient({ packageRoot: fixture }), error =>

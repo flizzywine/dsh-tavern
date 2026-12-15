@@ -9,6 +9,7 @@ window.__ModuleLoader__.load({
         const ui = ctx.tavernUi, call = (name, args = {}) => ui.callHost('dsh-tavern-stcontext/' + name, args);
         const editableSettings = value => ({
           model: value?.model || null, personaDescription: value?.personaDescription || '',
+          apiStreaming: value?.apiStreaming === true,
           injectNarrativeDamper: value?.injectNarrativeDamper === true, injectFateDice: value?.injectFateDice === true,
         });
         const check = (label, checked, onChange, disabled = false) => h('label', { className: 'stc-check' },
@@ -551,6 +552,8 @@ body[data-ds-dark-theme] .stc-panel{--stc-surface:var(--dsw-specific-input-major
               !modelsLoading && !modelOptions.length && message('暂无可选文本模型，请先在 DSH 配置模型服务商，再刷新列表。'),
               modelError && message(modelError, 'error', 'alert'),
               ...catalog.filter(group => group.error).map(group => h('p', { key: group.provider, className: 'stc-message stc-error', role: 'alert' }, group.providerName + '：' + group.error)),
+              check('API 流式传输', settings.apiStreaming === true, checked => setSettings({ ...settings, apiStreaming: checked }), busy || !config),
+              h('p', { className: 'stc-muted' }, '仅影响 OpenAI 和 Gemini 兼容请求。勾选并保存后分段接收（SSE），关闭时接收完整 JSON。DSH 原生请求不变，聊天仍一次性显示正文。'),
               h('label', { className: 'stc-field' }, '玩家设定',
                 h('textarea', { 'aria-label': '玩家设定', className: 'stc-select', rows: 5, value: settings.personaDescription || '', disabled: busy || !config,
                   placeholder: '填写你扮演的玩家的身份、外貌、性格、背景等',
@@ -581,7 +584,7 @@ body[data-ds-dark-theme] .stc-panel{--stc-surface:var(--dsw-specific-input-major
               h('h3', null, '正文生成'),
               h('p', { className: 'stc-muted' }, '先保存预设与模型设置，再从侧栏「＋ → 插件 → STcontext」设置默认生成方式。本局设置可以覆盖默认值。'),
               h('p', { className: 'stc-muted' }, '使用宿主的发送、重生成、失败重试和停止按钮。生成进度及错误由宿主显示；提交后结算失败时，在宿主中重试结算。'),
-              h('p', { className: 'stc-muted' }, '预设、模型、玩家设定与注入选项在操作开始时冻结；之后保存更改不会改写已冻结的操作。'),
+              h('p', { className: 'stc-muted' }, '预设和生成设置在操作开始时冻结；之后保存更改不会改写已冻结的操作。'),
               gameId ? h('div', { className: 'stc-actions' },
                 h('button', { className: 'stc-button stc-quiet', disabled: working, onClick: () => act(readRequest) }, '查看本次请求'))
                 : h('p', { className: 'stc-muted' }, '打开游戏后，通过侧栏「＋ → STcontext」或输入框上方的「STcontext」查看本次请求。')),
@@ -598,6 +601,8 @@ body[data-ds-dark-theme] .stc-panel{--stc-surface:var(--dsw-specific-input-major
             requestShown && h('section', { className: 'stc-card stc-request', 'aria-label': '请求预览' },
               h('div', { className: 'stc-card-title' }, h('div', null, h('h3', null, '请求预览'), h('p', { className: 'stc-request-name' }, 'stcontext-request.json')),
                 h('div', { className: 'stc-row' }, h('button', { className: 'stc-button', onClick: () => download('stcontext-request.json', request) }, '下载完整请求'), h('button', { className: 'stc-button stc-quiet', onClick: () => setRequestShown(false) }, '收起'))),
+              report?.apiTransport && h('p', { className: 'stc-muted' }, '本次传输：',
+                { dsh: 'DSH 原生接口（由宿主管理）', sse: '兼容接口 · 流式（SSE）', json: '兼容接口 · 非流式（JSON）' }[report.apiTransport]),
               typeof report?.outputProcessing?.hostRegex === 'boolean' && h('p', { className: 'stc-muted' },
                 report.outputProcessing.hostRegex
                   ? '宿主额外正则已开启，会继续处理模型历史和聊天显示。两边启用相同规则时可能重复替换。'

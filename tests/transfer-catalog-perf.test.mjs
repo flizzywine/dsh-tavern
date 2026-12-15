@@ -26,7 +26,6 @@ test('getTransferCatalog 服务端 single-flight 合并并发请求并共享单�
     worldBooks: { async catalog() { return { standalone: [] } } },
     presetLibrary: { async catalog() { return { presets: [] } } },
     promptDocuments: { export: () => ({ name: '默认', prompts: {} }) },
-    userPreferenceProfile: { async read() { return { profiles: [] } } },
     regexManager: { async read() { return { global: [] } } },
     async readTavernSettings() { return {} },
     async listTavernSessions() {
@@ -138,7 +137,6 @@ test('开启「对话按最新回复排序」时，导出列表（诊断日志�
     worldBooks: { async catalog() { return { standalone: [] } } },
     presetLibrary: { async catalog() { return { presets: [] } } },
     promptDocuments: { export: () => ({ name: '默认', prompts: {} }) },
-    userPreferenceProfile: { async read() { return { profiles: [] } } },
     regexManager: { async read() { return { global: [] } } },
     async readTavernSettings() { return { recentReplyFirst } },
     async listTavernSessions() { return sessions },

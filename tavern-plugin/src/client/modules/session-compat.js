@@ -214,6 +214,9 @@ function createSessionCompat(sessions, uiWorkspace) {
 		return knownSession(target);
 	}
 	compat.open = function (sessionId) {
+		if (sessionId && typeof sessionId === "object" && typeof sessionId.childSessionId === "string" && sessionId.childSessionId) {
+			return openTarget(sessionId);
+		}
 		const target = String(sessionId || "");
 		if (!target) return compat.clear();
 		if (knownSession(target)) return openTarget(target);
@@ -225,14 +228,15 @@ function createSessionCompat(sessions, uiWorkspace) {
 		});
 	};
 	function openTarget(target) {
-		if (recentRetention && (!knownSession(target) || recentRetention.isRemoved(target))) {
-			recentRetention.release(target);
+		const targetId = typeof target === "string" ? target : String(target && target.childSessionId || "");
+		if (recentRetention && targetId && (!knownSession(targetId) || recentRetention.isRemoved(targetId))) {
+			recentRetention.release(targetId);
 		}
 		if (uiWorkspace && typeof uiWorkspace.openSession === "function") {
 			// Acquire the previous Session before replaceMain releases it. The reference
 			// keeps its event stream (and any running turn) alive for the hot-return window.
 			const previous = compat.current;
-			if (previous && previous !== target) compat.holdRecent(previous);
+			if (previous && previous !== targetId) compat.holdRecent(previous);
 			return Promise.resolve(uiWorkspace.openSession(target));
 		}
 		// 兜底：至少 retain 一次，让 summary+binding 两个就绪条件成立。

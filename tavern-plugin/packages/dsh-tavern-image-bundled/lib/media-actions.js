@@ -188,6 +188,15 @@ export function createMediaActions({
     }
   }
 
+  function selectedImage(input, item) {
+    if (input.historyIndex === undefined) return item
+    const previous = Number.isInteger(input.historyIndex) && item.history?.[input.historyIndex]
+    if (!['redraw', 'revise'].includes(input.operation) || !previous?.data?.jobId || previous.data.jobId !== input.jobId) {
+      throw Object.assign(new Error('历史插图已变化，请重新选择要修改的版本'), { code: 'JOB_MISMATCH' })
+    }
+    return previous
+  }
+
   async function start(input, item) {
     const data = item.data || {}
     const existing = data.replacement
@@ -218,7 +227,7 @@ export function createMediaActions({
       }
       return { ok: true, jobId: existing.jobId, mediaId: item.id, state: 'pending' }
     }
-    const sourceJobId = String(data.jobId || input.jobId || '')
+    const sourceJobId = String(selectedImage(input, item).data?.jobId || input.jobId || '')
     if (!sourceJobId) throw new Error('找不到原始作业号，不能重绘或重试')
     const sourceJob = await readJob(sourceJobId)
     const latestJob = existing?.jobId && existing.jobId !== sourceJobId ? await readJob(existing.jobId) : sourceJob
@@ -446,20 +455,25 @@ export function createMediaActions({
     if (!['redraw', 'revise', 'retry', 'cancel', 'recover'].includes(input.operation)) throw new Error('operation 必须是 redraw、revise、retry、cancel 或 recover')
     const normalized = { ...input, turn: Number(input.turn) }
     const { item } = await locate(normalized)
+    const selected = selectedImage(normalized, item)
+    if (input.jobId && input.jobId !== selected.data?.jobId && input.jobId !== selected.data?.replacement?.jobId) {
+      throw Object.assign(new Error('作业号与所选图片不匹配'), { code: 'JOB_MISMATCH' })
+    }
     // 重新整理提示词：先按意见改写这张图的提示词，再像改提示词一样重画。
     if (input.operation === 'revise') {
       if (typeof revisePrompt !== 'function') throw new Error('当前插件不支持重新整理提示词')
-      const sourceJob = await readJob(String(item.data?.replacement?.jobId || item.data?.jobId || ''))
-      const prompt = String(sourceJob?.params?.rawTag || sourceJob?.params?.tag || item.prompt || sourceJob?.positive || '')
+      const sourceJob = await readJob(String(selected.data?.jobId || selected.data?.replacement?.jobId || ''))
+      const prompt = String(sourceJob?.params?.rawTag || sourceJob?.params?.tag || selected.prompt || sourceJob?.positive || '')
       const characters = Array.isArray(sourceJob?.params?.characters) ? sourceJob.params.characters : []
       await tavern.update(item.id, { activity: { label: '整理提示词', progress: null, cancellable: false } })
       let revised
-      try { revised = await revisePrompt({ prompt, characters, instruction: input.instruction, sessionId: normalized.gameId, turn: normalized.turn }) }
+      try {
+        revised = await revisePrompt({ prompt, characters, instruction: input.instruction, sessionId: normalized.gameId,
+          turn: normalized.turn, textVersion: normalized.textVersion,
+          characterSnapshot: sourceJob?.characterSnapshot, promptMode: sourceJob?.promptMode })
+      }
       finally { await tavern.update(item.id, { activity: null }).catch(() => {}) }
       return start({ ...normalized, operation: 'redraw', prompt: revised, characters }, (await locate(normalized)).item)
-    }
-    if (input.jobId && input.jobId !== item.data?.jobId && input.jobId !== item.data?.replacement?.jobId) {
-      throw Object.assign(new Error('作业号与所选图片不匹配'), { code: 'JOB_MISMATCH' })
     }
     if (input.operation === 'cancel') return cancel(normalized, item)
     const failedJobId = String(item.data?.replacement?.jobId || item.data?.jobId || '')

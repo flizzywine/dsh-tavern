@@ -2,9 +2,9 @@ import { fillPromptInputs } from '../prompt-materials.js'
 import { matchPromptEntries } from '../prompt-entries.js'
 import { activePromptBlocks, normalizePromptUsage } from '../prompt-structure.js'
 import { randomInt } from 'node:crypto'
-import { selectGenerationConfig, usesWorldbook } from '../generation-selection.js'
+import { selectStoryConfig, usesWorldbook } from '../generation-selection.js'
 import { generationMechanism } from '../generation-mechanism.js'
-import { normalizePromptPresets, effectivePromptPreset, promptConfigForTarget } from '../prompt-presets.js'
+import { normalizePromptPresets, effectivePromptPreset, promptConfigForTarget, resolveStylePreset } from '../prompt-presets.js'
 import { applyComfyReferenceImages } from '../comfy-reference-images.js'
 import { taskLogText } from '../task-registry.js'
 import { normalizeReferenceImage } from '../reference-images.js'
@@ -12,7 +12,7 @@ import { pickWorkflow } from '../comfy-workflows.js'
 
 export function createPromptPreview({
   config, generationModes, usable, referenceCapability, styleWorkflow, workflowAcceptsReferences,
-  startJob, createJob, beginTask, finishTask, planMessage, readBody,
+  startJob, createJob, beginTask, finishTask, planMessage, storyCardConfig, readBody,
 }) {
   return async function preview({ action, request, response, ok, needMethod, needPanelJson, runJson }) {
     if (!needMethod('POST') || !needPanelJson('请从 DSH Tavern 生图面板试拼提示词')) return
@@ -31,26 +31,32 @@ export function createPromptPreview({
         if (!workflow) throw new Error('这个工作流当前不可用')
         base.imageBackend = 'comfyui'
       }
-      const draft = { ...base }
+      const sessionId = String(input.sessionId ?? '')
+      let draft = { ...base }
       let independent = false
       if (input.template !== undefined) {
         const [template] = normalizePromptPresets(input.template ? [{ ...input.template, id: 'prompt-preview', enabled: true }] : [])
         independent = template?.independent === true
+        if (!independent && template?.styleId !== undefined) draft.activePreset = template.styleId
+        if (template?.structure) Object.assign(draft, { promptSystem: 'workbench', promptSelectionResolved: true })
+        else if (template?.plannerExtra !== undefined) draft.plannerExtra = template.plannerExtra
         Object.assign(draft, { promptPresets: template ? [template] : [], activePromptPreset: template?.id ?? '', promptDefault: null })
-      }
-      if (input.storyTarget === true && target && input.template === undefined) {
-        Object.assign(draft, selectGenerationConfig(draft, usable(), { keepTarget: true, random: false }).config)
+      } else if (input.storyTarget === true) {
+        const selected = selectStoryConfig(draft, usable(), target ? { keepTarget: true } : undefined)
+        workflow = selected.workflow || workflow
+        draft = input.tryoutStyle ? selected.config : await storyCardConfig(selected.config, { sessionId, workflow })
       }
       const source = input.source
       if (source && typeof source === 'object') {
         const activeStyle = (Array.isArray(draft.stylePresets) ? draft.stylePresets : []).find(item => String(item.id) === String(draft.activePreset) && item.enabled !== false)
         const artist = String(source.artist ?? '').slice(0, 4000), negative = String(source.artistNegative ?? '').slice(0, 2000), position = source.position === 'suffix' ? 'suffix' : 'prefix'
         if (activeStyle) draft.stylePresets = draft.stylePresets.map(item => item === activeStyle ? { ...item, artist, negative, position } : item)
-        else Object.assign(draft, { styleArtists: artist, styleNegative: negative })
+        else Object.assign(draft, { activePreset: '', styleArtists: artist, styleNegative: negative })
         draft.promptManualPositive = String(source.positive ?? '').slice(0, 4000)
         draft.promptManualNegative = String(source.negative ?? '').slice(0, 4000)
       }
-      const tryoutStyle = input.tryoutStyle ? draft.stylePresets?.find(item => item.id === input.tryoutStyle && item.enabled !== false) : undefined
+      const usage = normalizePromptUsage(input.usage, 'story')
+      const tryoutStyle = input.tryoutStyle ? resolveStylePreset(draft, input.tryoutStyle, usage) : undefined
       if (input.tryoutStyle && !tryoutStyle) throw new Error('所选画风已不存在')
       const sourceImage = input.sourceImage == null ? null : normalizeReferenceImage(input.sourceImage)
       if (input.sourceImage != null && !sourceImage) throw new Error('参考图无效，请重新选择图片')
@@ -64,11 +70,13 @@ export function createPromptPreview({
       const generationMode = sourceImage ? 'reference' : input.generationMode ?? draft.generationMode ?? 'text'
       if (action === 'prompt-plan') {
         if (!generationModes.includes(generationMode)) throw new Error('生图模式无效')
-        const trial = { config: { ...draft, generationMode }, workflow, sourceImageCount: sourceImage ? 1 : 0, agent: input.agent === true, styleId: tryoutStyle?.id, usage: normalizePromptUsage(input.usage, 'story'), inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
+        const trial = { config: { ...draft, generationMode }, workflow, sourceImageCount: sourceImage ? 1 : 0,
+          agent: input.agent !== false, styleId: tryoutStyle?.id, usage,
+          inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
         const controller = new AbortController()
         const abort = () => controller.abort(new Error('提示词生成已取消'))
         response.once?.('close', abort)
-        try { ok(await planMessage({ text: tag, count: 1, manual: true, sessionId: String(input.sessionId ?? ''), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]), trial })) }
+        try { ok(await planMessage({ text: tag, count: 1, manual: true, sessionId, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]), trial })) }
         finally { response.removeListener?.('close', abort) }
         return
       }
@@ -107,8 +115,8 @@ export function createPromptPreview({
       const comparisons = {
         saved: base,
         plain: { ...draft, promptPresets: [], activePromptPreset: '', promptDefault: null, promptMode: result.promptMode,
-          ...(independent ? { stylePresets: [], artistSets: [], styleArtists: '', styleNegative: '', promptManualPositive: '', promptManualNegative: '' } : {}) },
-        style: { ...draft, stylePresets: [], artistSets: [], styleArtists: '', styleNegative: '' },
+          ...(independent ? { activePreset: '', stylePresets: [], artistSets: [], styleArtists: '', styleNegative: '', promptManualPositive: '', promptManualNegative: '' } : {}) },
+        style: { ...draft, activePreset: '', omitLinkedStyles: true, stylePresets: [], artistSets: [], styleArtists: '', styleNegative: '' },
         extra: { ...draft, promptManualPositive: '', promptManualNegative: '' },
       }
       const comparison = Object.hasOwn(comparisons, input.compare)

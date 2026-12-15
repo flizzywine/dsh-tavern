@@ -190,7 +190,7 @@ test('an opaque card frame displays embedded images through the parent page', { 
       + '<script>const image = new Image(); image.onload = () => { image.id = "dynamic"; document.body.append(image); }; image.src = '
       + JSON.stringify(origin + path) + ';</script>'
     modules['react-dom/client'].createRoot(document.querySelector('main')).render(
-      modules.react.createElement(client.TavernMessageFrame, { content, turn: 1 })
+      modules.react.createElement(client.TavernMessageFrame, { content, turn: 1, trustedCardMode: false })
     )
   }, { origin, path })
   const frame = page.frameLocator('iframe.dsh-tavern-message-frame')

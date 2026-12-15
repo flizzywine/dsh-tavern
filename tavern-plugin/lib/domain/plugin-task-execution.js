@@ -116,7 +116,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
   }
 
   async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls,
-    stopToolsWhen, acceptWithoutText, includeIntermediateText, onProgress, history, opening, ephemeral, historyRecall, variableRead, preset, idleTimeoutMs } = {},
+    stopToolsWhen, acceptWithoutText, includeIntermediateText, inheritWebSearch, onProgress, history, opening, ephemeral, historyRecall, variableRead, preset, idleTimeoutMs } = {},
   { writingPreparation, onToolResult, taskInfo } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
@@ -247,6 +247,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         } } : {}),
         ...(taskInfo ? { taskInfo } : {}),
         ...(includeIntermediateText === true ? { includeIntermediateText: true } : {}),
+        ...(inheritWebSearch === true ? { inheritWebSearch: true } : {}),
         ...(writingPreparation ? { writingPreparation } : {}),
         ...(systemPrompt !== undefined ? { system: systemPrompt } : {}),
         ...(modelOverride ? { selection: modelOverride } : {}),

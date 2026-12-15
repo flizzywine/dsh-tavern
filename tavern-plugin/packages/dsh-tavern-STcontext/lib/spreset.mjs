@@ -6,6 +6,8 @@ import { outputStage } from './errors.mjs';
 import { normalizeStopSequences } from './request.mjs';
 import { diagnosticLocation } from './diagnostics.mjs';
 
+// The final hook can reconcile the entire request with the visible chat.
+const FINAL_REQUEST_TIMEOUT_MS = 2000;
 const object = v => v && typeof v === 'object' && !Array.isArray(v);
 const knownSections = new Set(['ChatSquash', 'ToolBindings', 'MessageInjections', 'OutputPreprocessing', 'FinalRequestProcessing', 'RegexBinding', 'MacroNest', 'FixedPresetName', 'ForcedPostProcessing', 'LogUpload']);
 export function activePromptIds(document, trigger) {
@@ -146,7 +148,8 @@ export function transformSpresetRequest(document, messages, request, { execute, 
   let updatedState;
   if (config.FinalRequestProcessing?.enabled) {
     const result = execute(config.FinalRequestProcessing.script, { request: protection.restore(wire) }, {
-      stage: 'FinalRequestProcessing', requestContext: requestContext(document, env, materials, scriptState),
+      stage: 'FinalRequestProcessing', timeout: FINAL_REQUEST_TIMEOUT_MS,
+      requestContext: requestContext(document, env, materials, scriptState),
     });
     const raw = result.value;
     if (!object(raw)) throw new Error('FinalRequestProcessing 必须返回请求对象');

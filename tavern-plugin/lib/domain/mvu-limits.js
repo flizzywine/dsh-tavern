@@ -1,4 +1,5 @@
 import { parse as parseYaml } from 'yaml'
+import { filterLimitsForSettlement } from './mvu-classification.js'
 
 // Value limits for MVU variables, declared where the card already describes its variables' structure: an object's
 // `$meta` in the initial values (next to extensible / required / template) may carry `limits`, keyed by a path relative
@@ -151,13 +152,15 @@ function describeLimitRule(limit) {
 }
 
 /** One line per limit (merging sibling paths with identical constraints) for the background prompt. */
-export function describeMvuLimits(limits) {
-  const list = limits || []
-  if (!list.length) return ''
+export function describeMvuLimits(limits, classification = null) {
+  const { limits: visibleLimits, hints } = classification
+    ? filterLimitsForSettlement(limits, classification)
+    : { limits: limits || [], hints: [] }
+  if (!visibleLimits.length) return hints.join('\n')
   // Pass 1: merge sibling leaves sharing the same parent path and identical constraint text.
   const byParent = new Map()
   const parentGroups = []
-  for (const limit of list) {
+  for (const limit of visibleLimits) {
     const desc = describeLimitRule(limit)
     const full = '/stat_data' + limit.path
     const slash = full.lastIndexOf('/')
@@ -197,12 +200,13 @@ export function describeMvuLimits(limits) {
       group.middles.push(middle)
     }
   }
-  return finalGroups.map(group => {
+  const lines = finalGroups.map(group => {
     const path = group.canFold
       ? group.grandparent + '/' + (group.middles.length > 1 ? '{' + group.middles.join(', ') + '}' : group.middles[0]) + '/' + group.tail
       : group.path
     return path + '：' + group.desc
-  }).join('\n')
+  })
+  return [...lines, ...hints].join('\n')
 }
 
 // The reason a value breaks a limit, or '' when it does not.

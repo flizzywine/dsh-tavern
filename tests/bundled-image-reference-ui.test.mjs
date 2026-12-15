@@ -75,8 +75,10 @@ test('reference upload posts image bytes once, binds metadata to draft, and keep
   assert.equal(ui.value.consistencyText, 'keep eyes')
   assert.deepEqual(ui.value.traits, { face: 'existing face' })
   assert.equal(one(ui.tree, node => node.type === 'img').props.src, '/plugins/dsh-tavern-image/reference-image?id=' + 'a'.repeat(64))
-  assert.match(text(ui.tree), /参考图仅本机保存，不随导出迁移/)
-  assert.match(text(ui.tree), /请保存/)
+  const picker = one(ui.tree, node => node.props.type === 'file')
+  assert.match(picker.props['aria-description'], /参考图仅本机保存，不随导出迁移/)
+  assert.match(picker.props['aria-description'], /请保存/)
+  assert.match(text(ui.tree), /reference\.png/)
 })
 
 for (const [description, input, expected] of [
@@ -124,7 +126,7 @@ for (const [backend, protocol, supported] of [
     const effective = selected?.provider === 'custom' ? selected.options?.apiProtocol || 'openai' : selected?.provider
     return new Set(['atlascloud', 'openai', 'gemini', 'gemini-chat', 'sdwebui', 'seedream', 'grok', 'qwen']).has(effective)
   }
-  const context = vm.createContext({ h, promptField, config, data, channelSecretDrafts: {}, uiSupportsImageReferences, imageBackend: backend, S: { input: {} }, save: patch => patches.push(clone(patch)) })
+  const context = vm.createContext({ h, promptField, config, data, selectedChannel: channel, channelSecretDrafts: {}, uiSupportsImageReferences, imageBackend: backend, S: { input: {} }, save: patch => patches.push(clone(patch)) })
   const tree = vm.runInContext(`(()=>{${generationCard};return generationModeCard()})()`, context)
   const select = one(tree, node => node.props['aria-label'] === '默认生图模式')
   assert.equal(select.props.value, 'reference')
@@ -138,7 +140,7 @@ for (const [backend, protocol, supported] of [
 
 test('global generation selector offers auto (use references when the picture has them)', () => {
   const config = { generationMode: 'auto', imageBackend: 'custom', activeImageChannel: 'channel', imageChannels: [{ id: 'channel', provider: 'custom', options: { apiProtocol: 'novelai' } }] }, patches = []
-  const context = vm.createContext({ h, promptField, config, data: { config }, channelSecretDrafts: {}, uiSupportsImageReferences: () => false, imageBackend: 'custom', S: { input: {} }, save: patch => patches.push(clone(patch)) })
+  const context = vm.createContext({ h, promptField, config, data: { config }, selectedChannel: config.imageChannels[0], channelSecretDrafts: {}, uiSupportsImageReferences: () => false, imageBackend: 'custom', S: { input: {} }, save: patch => patches.push(clone(patch)) })
   const tree = vm.runInContext(`(()=>{${generationCard};return generationModeCard()})()`, context)
   const select = one(tree, node => node.props['aria-label'] === '默认生图模式')
   assert.equal(select.props.value, 'auto')

@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   dsh-better-sidebar@0.28.0: 6955c1594d254dc98512e96fb84a4e6b3395913225c9fd4d201a106861e1fcbf
-  dsh-pocket@2.13.2: 974fb9f92cebfababdb89a5421d4d53e75fa76aa5a907943bebbecfebc2519a4
+  dsh-pocket@2.13.3: cd3010f0126bceb775d2b543611261c1740b1a4937e4235dc4f4adc0655f1b09
   dsh-web-mobile@3.1.0: fa8ba5881bdfd1eee1dabfd72e5886a0e4be01b547bb0dd3c6327d6ca0825f13
 
 importers:
@@ -78,8 +78,8 @@ importers:
         specifier: link:./tavern-plugin/packages/dsh-dream-skin
         version: link:tavern-plugin/packages/dsh-dream-skin
       dsh-pocket:
-        specifier: 2.13.2
-        version: 2.13.2(patch_hash=974fb9f92cebfababdb89a5421d4d53e75fa76aa5a907943bebbecfebc2519a4)
+        specifier: 2.13.3
+        version: 2.13.3(patch_hash=cd3010f0126bceb775d2b543611261c1740b1a4937e4235dc4f4adc0655f1b09)
       dsh-tavern-plugin:
         specifier: link:./tavern-plugin
         version: link:tavern-plugin
@@ -1174,8 +1174,8 @@ packages:
       '@deepseek-ai/dsh-app-boot':
         optional: true
 
-  dsh-pocket@2.13.2:
-    resolution: {integrity: sha512-ZxIvV30EFsZIKN8wjmd+yqRqiCvKsEkOzJNi2D2D0qZyaPLPibwrYUmzwgZYCN40irlp1K+KNVrB6ZXd7oP+wA==}
+  dsh-pocket@2.13.3:
+    resolution: {integrity: sha512-GY/NoT5jzoRiaKmgjHI367dB+YcAryZKtkqJULPl2qxbVa3a4mI+rUV3WEJHySW8Z9hzQBRAq4ME8EZ9S8yJsQ==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -1388,10 +1388,6 @@ packages:
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
-
-  qrcode-terminal@0.12.0:
-    resolution: {integrity: sha512-EXtzRZmC+YGmGlDFbXKxQiMZNwCLEO6BANKXG4iCtSIM0yqc/pappSx3RIKr4r0uh5JsBckOXeKrB3Iz7mdQpQ==}
-    hasBin: true
 
   qrcode@1.5.4:
     resolution: {integrity: sha512-1ca71Zgiu6ORjHqFBDpnSMTR2ReToX4l1Au1VFLyVeBTFavzQnv5JxMFr3ukHVKpSrSA2MCk0lNJSykjUfz7Zg==}
@@ -2676,10 +2672,9 @@ snapshots:
       yaml: 2.9.0
       zod: 4.6.5
 
-  dsh-pocket@2.13.2(patch_hash=974fb9f92cebfababdb89a5421d4d53e75fa76aa5a907943bebbecfebc2519a4):
+  dsh-pocket@2.13.3(patch_hash=cd3010f0126bceb775d2b543611261c1740b1a4937e4235dc4f4adc0655f1b09):
     dependencies:
       qrcode: 1.5.4
-      qrcode-terminal: 0.12.0
 
   dsh-web-mobile@3.1.0(patch_hash=fa8ba5881bdfd1eee1dabfd72e5886a0e4be01b547bb0dd3c6327d6ca0825f13)(react@19.2.0):
     dependencies:
@@ -2903,8 +2898,6 @@ snapshots:
       points-on-curve: 0.2.0
 
   punycode@2.3.1: {}
-
-  qrcode-terminal@0.12.0: {}
 
   qrcode@1.5.4:
     dependencies:

@@ -20,7 +20,7 @@ export function openaiCompatibleFormat(channel) {
 }
 
 const referenceProtocols = new Set([
-  'openai', 'gemini', 'gemini-chat', 'atlascloud', 'seedream', 'grok', 'qwen', 'sdwebui',
+  'openai', 'gemini', 'gemini-chat', 'dsh-agy', 'atlascloud', 'seedream', 'grok', 'qwen', 'sdwebui',
 ])
 // Anima (latent.moe) job ids are resumable: the adapter stores the platform job id in the
 // job record, so a timeout is re-queried with the same id instead of resubmitting.

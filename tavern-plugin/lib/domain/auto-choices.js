@@ -1,9 +1,16 @@
 import { createHash } from 'node:crypto'
+import { taskStateFields } from './task-state-reader.js'
 
 // 自动生成候选项: after a live foreground reply completes, submit the same candidate task the
 // 生成候选项 button submits. Only scheduling lives here; generation, persistence, recovery and
 // errors stay with the candidate task mailbox. Eligibility is held in memory: nothing is
 // written, old replies are never caught up on chat open or restart, and nothing retries.
+
+export const autoChoicesHeaderFields = Object.freeze([...taskStateFields])
+export const autoChoicesMessageFields = Object.freeze([
+  'role', 'turn', 'ts', 'swipeId', 'sourceText', 'text', 'greeting',
+  'tavernHidden', 'is_hidden', 'hidden', 'placeholder', 'regenerationDiscarded'
+])
 
 function isHiddenOrDiscardedReply(message) {
   return message?.tavernHidden === true || message?.is_hidden === true || message?.hidden === true
@@ -12,6 +19,51 @@ function isHiddenOrDiscardedReply(message) {
 
 function latestReply(chat) {
   return (chat?.messages || []).findLast(message => message?.role === 'assistant' && !isHiddenOrDiscardedReply(message))
+}
+
+function needsStory(chat) {
+  return Object.values(chat?.timeline?.operations || {}).some(operation =>
+    operation?.kind === 'body' && operation.status === 'foreground-completed')
+}
+
+function sameWindowVersion(base, page) {
+  if (!page) return false
+  if (base.revision !== undefined && page.revision !== base.revision) return false
+  if (base.stamp !== undefined && page.stamp !== base.stamp) return false
+  return true
+}
+
+// Waiting checks only need task/activity header metadata and the latest assistant reply,
+// never historic message bodies or large card/commit blobs.
+export function createAutoChoicesChatReader({ links, readWindow, readChat }) {
+  return async function readAutoChoicesChat(sessionId) {
+    const id = (await links())[String(sessionId ?? '')]
+    if (!id) return readChat(sessionId)
+    let page = await readWindow(id, { limit: 8, fields: autoChoicesHeaderFields, messageFields: autoChoicesMessageFields })
+    if (!page?.chat || page.chat.sessionId !== sessionId || needsStory(page.chat)) return readChat(sessionId)
+    const chat = page.chat
+    let rawAssistant = page.chat.messages.findLast(message => message?.role === 'assistant')
+    let validReply = latestReply(page.chat)
+    const base = { revision: page.revision, stamp: page.stamp }
+    while (!validReply && page.from > 0) {
+      try {
+        page = await readWindow(id, {
+          limit: 32, before: page.from, revision: base.revision, stamp: base.stamp,
+          fields: [], messageFields: autoChoicesMessageFields
+        })
+      } catch (error) {
+        if (error?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') return readChat(sessionId)
+        throw error
+      }
+      if (!sameWindowVersion(base, page)) return readChat(sessionId)
+      if (!rawAssistant) rawAssistant = page.chat.messages.findLast(message => message?.role === 'assistant')
+      validReply = latestReply(page.chat)
+    }
+    const messages = []
+    if (validReply) messages.push(validReply)
+    if (rawAssistant && rawAssistant !== validReply) messages.push(rawAssistant)
+    return { ...chat, messages }
+  }
 }
 
 // The reply the player is looking at; any edit, swipe, branch or newer reply changes it.
@@ -48,10 +100,10 @@ export function createAutoChoices({ read, enabled: enabledFor, canRun, activity,
     item.timer?.unref?.()
   }
 
-  async function check(item) {
+  async function check(item, initial) {
     try {
-      const state = await read(item.sessionId)
-      const enabled = await enabledFor(state?.chat) === true
+      const state = initial ? initial.state : await read(item.sessionId)
+      const enabled = initial ? initial.enabled : await enabledFor(state?.chat) === true
       if (!current(item)) return
       const chat = state?.chat
       if (!enabled || !chat || !playModes.includes(chat.mode || 'story') ||
@@ -110,7 +162,7 @@ export function createAutoChoices({ read, enabled: enabledFor, canRun, activity,
         return
       }
       item.identity = identity(chat)
-      await check(item)
+      await check(item, { state, enabled })
     } catch (error) {
       if (current(item)) cancel(sessionId)
       report('dsh-tavern: 自动生成候选项失败', error)

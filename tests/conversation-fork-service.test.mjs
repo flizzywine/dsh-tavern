@@ -37,7 +37,7 @@ async function runServiceFixture() {
     await Promise.all([load('./fixtures/plugin-host.mjs'), load('../tavern-plugin/lib/domain/game-save.js'),
       load('../tavern-plugin/lib/profile-data-store.js'), load('../tavern-plugin/lib/domain/scene-worldbook.js')])
 
-  const host = await createPluginHost()
+  const host = await createPluginHost({ withTools: true })
   const sessions = host.services.get('sessions')
   // Only the host's native Session service is adapted (as the existing save fixture does):
   // a Session here is its event log, which is all the fork path reads or flushes.
@@ -171,6 +171,12 @@ async function runServiceFixture() {
     const targetChat = await chatOf(target)
     assert.equal(targetChat.messages[2].messageUid, 'fork-world-source', '分叉保留世界来源行的永久 UID')
     assert.equal(targetChat.messages[2].variables[0].stat_data.gold, 10)
+    // 回归 #1963：无卡级 mvuVisibility 的故事分叉后，新回合前台读取变量 / 构建前台策略不会因 sessionProjection.visibility 缺失而中断
+    const readVariablesTool = host.registeredTools.get('tavern_read_variables')
+    assert.ok(readVariablesTool, '宿主已注册 tavern_read_variables 工具')
+    const readAfterFork = await readVariablesTool.execute({ action: 'read', path: '/gold' }, { agent: { session: { id: target } } })
+    assert.equal(readAfterFork.report.found, true)
+    assert.equal(readAfterFork.report.value, 10)
     const { createChatJournalStore } = await load('../tavern-plugin/lib/domain/chat-journal-store.js')
     const targetHead = await createChatJournalStore({ dataRoot: process.env.DSH_HOME + '/profile-data/tavern/data' })
       .readWindow(targetChat.id, { limit: 1 })

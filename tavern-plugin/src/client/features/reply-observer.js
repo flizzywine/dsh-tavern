@@ -81,7 +81,7 @@
 				const h = React.createElement, sessionId = props.sessionId;
 				const [launchRoot, setLaunchRoot] = React.useState(null);
 				const launchRef = React.useCallback(function (node) { if (node) setLaunchRoot(node.shadowRoot || node.attachShadow({ mode: 'open' })); }, []);
-				const [snapshot, setSnapshot] = React.useState(null), [modes, setModes] = React.useState([]), [start, setStart] = React.useState('');
+				const [snapshot, setSnapshot] = React.useState(null), [modes, setModes] = React.useState([]), [start, setStart] = React.useState(''), [listBusy, setListBusy] = React.useState(false);
 				const [error, setError] = React.useState(''), [pending, setPending] = React.useState(false);
 				const [paused, setPaused] = React.useState(false);
                 const [pageOpen, setPageOpen] = React.useState(true);
@@ -92,21 +92,21 @@
 						try {
 							const result = await rpc('gameMode', { op: 'view' }, sessionId);
 							if (!disposed) setSnapshot(result.mode);
-							if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed) { setModes(list.modes); setStart(list.start); } }
+							if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed) { setModes(list.modes); setStart(list.start); setListBusy(list.busy === true); } }
+							else if (!disposed) setListBusy(false);
 						} catch (e) { if (!disposed) setError(e.message); }
 					}
 					refresh();
 					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', refresh);
 					return function () { disposed = true; stop(); };
 				}, [sessionId, extensionsVersion]);
-				// strict: a refusal rejects with its reason instead of answering false (the saves of renderProps).
-				async function act(input, strict) {
-					if (input.op === 'stop' || input.op === 'seek' || input.op === 'load') setPaused(true);
-					if (actionLocks.has(sessionId) && input.op !== 'stop') { if (strict) throw new Error("玩法正在推进，稍后再试"); return false; }
+				async function act(input) {
+					if (input.op === 'stop' || input.op === 'seek') setPaused(true);
+					if (actionLocks.has(sessionId) && input.op !== 'stop') return false;
 					if (input.op !== 'stop') actionLocks.add(sessionId);
 					setPending(true); setError('');
 					try { const result = await rpc('gameMode', Object.assign({ revision: snapshot && snapshot.revision, actionId: randomId() }, input), sessionId); if (result.mode) setSnapshot(result.mode); return true; }
-					catch (e) { setError(e.message); setPaused(true); if (strict) throw e; return false; }
+					catch (e) { setError(e.message); setPaused(true); return false; }
 					finally { if (input.op !== 'stop') actionLocks.delete(sessionId); setPending(false); }
 				}
 				// Stop / step back / undo step back, as a component the stage HUD can place too.
@@ -144,7 +144,7 @@
 				// this game's page has gone (another chat, closed) changes nothing.
 				const [, setOwnState] = React.useState(0);
 				const invalidate = React.useCallback(function () { setOwnState(function (n) { return n + 1; }); }, []);
-				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, advance: function (input) { return act({ op: 'advance', input: input }); }, saves: { auto: snapshot.autosaves, slots: snapshot.saves, slotCount: snapshot.saveSlots, save: function (slot, name) { return act({ op: 'save', slot: slot, name: name }, true); }, load: function (which) { return act({ op: 'load', slot: which.slot, autosave: which.autosave }, true); }, clear: function (slot) { return act({ op: 'delete-save', slot: slot }, true); } }, invalidate: invalidate } : null;
+				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, advance: function (input) { return act({ op: 'advance', input: input }); }, invalidate: invalidate } : null;
 				// presentation 'stage': while a stage consumer is attached, the page host lends the game the
 				// stage as one in-memory lease and renders no page; scene null releases it (story returns).
 				const stageView = props.pageHost && snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : null;
@@ -153,7 +153,7 @@
 				const stageAttached = React.useSyncExternalStore(watchConsumers, function () { return stageCapable && tavernStageLeases.attached(sessionId); });
 				// The card declares that its new game starts this mode at once (card dsh_tavern.gameMode): the page host creates it
 				// with the lobby's own request and shows no lobby; a failed start shows the lobby with the error, to try again.
-				const autoStart = props.pageHost && !snapshot && !error && start && modes.some(function (mode) { return mode.key === start; }) ? start : '';
+				const autoStart = props.pageHost && !snapshot && !error && !listBusy && start && modes.some(function (mode) { return mode.key === start; }) ? start : '';
 				React.useEffect(function () { if (autoStart) act({ op: 'create', key: autoStart }); }, [autoStart]);
 				let leasing = stageCapable && stageAttached, lease = null, sceneError = '';
 				if (leasing) {
@@ -198,7 +198,7 @@
 				const renderer = snapshot && tavernUiExtensions.gameModeView(snapshot.key);
 				const surface = h('section', { className: 'dsh-tavern-game-mode', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.83963737") ?? "自定义玩法"), 'data-revision': snapshot && snapshot.revision },
 					error || sceneError ? h('p', { role: 'alert' }, error || sceneError) : null,
-					!snapshot && props.pageHost && pageRenderer?.lobby ? h(tavernPluginBoundary(), { owner: pageRenderer.owner }, h(pageRenderer.lobby, { busy: pending, start: function () { const mode = modes.find(mode => tavernUiExtensions.gameModeView(mode.key) === pageRenderer); if (mode) return act({ op: 'create', key: mode.key }); } })) : !snapshot ? h('div', { ref: launchRef }, launchRoot && ReactDOM.createPortal(h(React.Fragment, null,
+					!snapshot && props.pageHost && pageRenderer?.lobby ? h(tavernPluginBoundary(), { owner: pageRenderer.owner }, h(pageRenderer.lobby, { busy: pending || listBusy, start: function (input) { const mode = modes.find(mode => tavernUiExtensions.gameModeView(mode.key) === pageRenderer); if (mode) return act(input === undefined ? { op: 'create', key: mode.key } : { op: 'create', key: mode.key, input: input }); } })) : !snapshot ? h('div', { ref: launchRef }, launchRoot && ReactDOM.createPortal(h(React.Fragment, null,
 						h('style', null, ':host{display:block;margin:24px 0}*{box-sizing:border-box}.launch{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px;border:1px solid var(--fork-hairline);border-radius:16px;background:var(--fork-surface-2);color:var(--fork-ink);font-family:inherit;font-size:var(--fork-fs-body);line-height:1.6;box-shadow:none}.title{font-size:var(--fork-fs-title);font-weight:650}.hint{color:var(--fork-ink-2);margin-top:4px;font-size:var(--fork-fs-meta)}button{flex-shrink:0;border:1px solid var(--fork-hairline);border-radius:10px;padding:13px 24px;background:var(--fk-current-fill);color:var(--fk-current-onAccent);font-family:inherit;font-weight:650;font-size:var(--fork-fs-body);line-height:1.5;cursor:pointer;box-shadow:none}button:hover{filter:brightness(1.1)}button:focus-visible{outline:var(--fork-focus);outline-offset:4px}button:disabled{filter:var(--fk-current-dim);cursor:wait}@media(max-width:600px){.launch{flex-wrap:wrap;padding:20px}button{width:100%}}'),
 						modes.map(function (mode) { return h('div', { key: mode.key, className: 'launch' }, h('div', null, h('div', { className: 'title' }, mode.title), h('div', { className: 'hint' }, (globalThis.__dshTavernT?.("replyObserver.95fd1a31") ?? "准备就绪，开启你的游戏"))), h('button', { type: 'button', disabled: pending, onClick: function () { act({ op: 'create', key: mode.key }); } }, pending ? (globalThis.__dshTavernT?.("replyObserver.82ada826") ?? "正在开启…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("replyObserver.02bd3fff", { p0: mode.title }) : ('开始 ' + mode.title)))); })), launchRoot)) : null,
 					snapshot ? h('div', { className: props.pageHost ? 'dsh-tavern-game-page-content' : undefined },

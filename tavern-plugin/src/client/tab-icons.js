@@ -4,7 +4,6 @@ const TAB_ICONS = {
     "dsh-tavern:status": ["IconGaugeOutlineRegular", "IconGaugeOutline16"],
     "dsh-tavern:conversation-settings": ["IconSettingsOutlineRegular", "IconSettingsOutline16"],
     "dsh-tavern:stage-config": ["IconSettingsOutlineRegular", "IconSettingsOutline16"],
-    "dsh-tavern:user-profile": ["IconPersonalizationOutlineRegular", "IconPersonalizationOutline16"],
     "dsh-tavern:player-personas": ["IconPersonalizationOutlineRegular", "IconPersonalizationOutline16"],
     "dsh-tavern:cards": ["IconUserOutlineRegular", "IconUserOutline16"],
     "dsh-tavern:presets": ["IconAgentPresetOutlineRegular", "IconAgentPresetOutline16"],
@@ -40,7 +39,9 @@ const BUILTIN_PLUGIN_ICON_PATHS = Object.freeze({
     // 文风参考：羽毛蘸水笔
     "dsh-tavern-style-recall": "M20.2 3.8C15.8 3.6 11.4 5.9 9 10.2L6.6 17.4l7.2-2.4c4.3-2.4 6.6-6.8 6.4-11.2zM16.4 7.6L4 20M11.5 20h8.5",
     // 剧情配图：AI 星芒画框
-    "dsh-tavern-image": "M12.5 4.5H5.5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6.5M3.5 16.8l4.5-4.5a1.2 1.2 0 0 1 1.7 0l3.1 3.1 2-2a1.2 1.2 0 0 1 1.7 0l3 3M18.2 3l.82 2.18L21.2 6l-2.18.82L18.2 9l-.82-2.18L15.2 6l2.18-.82z"
+    "dsh-tavern-image": "M12.5 4.5H5.5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6.5M3.5 16.8l4.5-4.5a1.2 1.2 0 0 1 1.7 0l3.1 3.1 2-2a1.2 1.2 0 0 1 1.7 0l3 3M18.2 3l.82 2.18L21.2 6l-2.18.82L18.2 9l-.82-2.18L15.2 6l2.18-.82z",
+    // 记忆簿：带书签的装订记事簿
+    "dsh-tavern-memory-book": "M6 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5zM8.5 3.5v17M12.5 3.5v6.5l2-1.4 2 1.4V3.5"
 });
 // 特定子面板的细化图标（如剧情配图在侧栏注册的「角色历史」肖像叠影画框）。
 const BUILTIN_PLUGIN_PANEL_ICON_PATHS = Object.freeze({

@@ -2,7 +2,7 @@
     const noteStyle = { display: 'inline-block', padding: '10px 16px', borderRadius: '10px', fontSize: '13px',
       color: 'var(--dsw-alias-label-tertiary)', border: '1px dashed var(--dsw-alias-border-l2)', background: 'transparent' }
     const buttonStyle = { padding: '8px 16px', borderRadius: '9px', border: '1px solid var(--dsw-alias-border-l2)',
-      background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer', fontSize: '13px' }
+      background: 'transparent', color: 'var(--dsw-alias-label-primary)', cursor: 'pointer', fontSize: 'var(--dti-text-size, 13px)' }
     const jobImageUrl = id => id ? `${BASE}/jobs?id=${encodeURIComponent(id)}&image=1` : ''
     const postApiJson = (url, body) => jsonFetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
@@ -482,7 +482,7 @@ function versionsOf(jobId) {
       useEffect(() => {
         if (!view.open) return undefined
         let live = true
-        jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' }).then(result => {
+        jsonFetch(BASE + '/state?view=editor', { cache: 'no-store' }).then(result => {
           if (!live) return
           const config = result?.config || {}
           const channels = (Array.isArray(config.imageChannels) ? config.imageChannels : []).map(channel => ({ id: String(channel.id || ''), name: String(channel.name || channel.id || ''), provider: String(channel.provider || ''), options: channel.options || {}, referenceSupported: uiSupportsImageReferences(channel, result) })).filter(channel => channel.id)

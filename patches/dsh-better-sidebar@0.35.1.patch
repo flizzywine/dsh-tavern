@@ -1,8 +1,8 @@
 diff --git a/lib/client.js b/lib/client.js
-index df48456..dd30931 100644
+index 2573009..71352e4 100644
 --- a/lib/client.js
 +++ b/lib/client.js
-@@ -56574,7 +56574,7 @@ window.__ModuleLoader__.load({
+@@ -56583,7 +56583,7 @@ window.__ModuleLoader__.load({
  					const disposeType = tabs.register({
  						id,
  						kind: descriptor.nativeKind ?? descriptor.id,
@@ -11,7 +11,7 @@ index df48456..dd30931 100644
  						...isMultipleTab(descriptor) ? { multiple: true } : {},
  						...isEditor ? {
  							patterns: ["dsh-resource://file/**"],
-@@ -56620,7 +56620,7 @@ window.__ModuleLoader__.load({
+@@ -56629,7 +56629,7 @@ window.__ModuleLoader__.load({
  					const disposeType = tabs.register({
  						id,
  						kind: FILES_KIND,
@@ -21,7 +21,7 @@ index df48456..dd30931 100644
  						title: () => t("files"),
  						guide: [{
 diff --git a/lib/types/client/service.d.ts b/lib/types/client/service.d.ts
-index 16d37fe..e1244f8 100644
+index cefebd1..dd5b0db 100644
 --- a/lib/types/client/service.d.ts
 +++ b/lib/types/client/service.d.ts
 @@ -186,6 +186,8 @@ export interface TabDescriptor {
@@ -56,7 +56,7 @@ index 5b5de8b..2e59024 100644
          title: () => t('files'),
          guide: [{
 diff --git a/src/client/service.ts b/src/client/service.ts
-index 940cdef..97fbcaf 100644
+index fcbb618..f20ee82 100644
 --- a/src/client/service.ts
 +++ b/src/client/service.ts
 @@ -215,6 +215,8 @@ export interface TabDescriptor {

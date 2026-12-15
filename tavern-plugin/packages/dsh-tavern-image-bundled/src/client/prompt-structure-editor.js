@@ -1,7 +1,7 @@
     const PROMPT_BLOCK_KINDS = [['output', (globalThis.__dshTavernT?.("common.9d48527d") ?? "生成方式")], ['section', (globalThis.__dshTavernT?.("imagePromptStructureEditor.0a2c49ef") ?? "模型填写")], ['positive', (globalThis.__dshTavernT?.("imagePromptStructureEditor.f548d7a0") ?? "原样加入")], ['negative', (globalThis.__dshTavernT?.("imagePromptStructureEditor.3998bd11") ?? "排除词")], ['scene', (globalThis.__dshTavernT?.("imagePromptStructureEditor.3c64f746") ?? "插入场景")], ['rule', (globalThis.__dshTavernT?.("imagePromptStructureEditor.48443cee") ?? "提示词生成")], ['style', (globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")], ['entries', (globalThis.__dshTavernT?.("imagePromptStructureEditor.54ccfd6d") ?? "词条库")], ['library', (globalThis.__dshTavernT?.("imagePromptStructureEditor.022791b8") ?? "角色与服装引用")], ['lora', 'ComfyUI LoRA'], ['mechanism', (globalThis.__dshTavernT?.("imagePromptStructureEditor.dac10b05") ?? "生成机制")], ['extension', (globalThis.__dshTavernT?.("imagePromptStructureEditor.57ba896b") ?? "自制 / 插件模块")]]
     const PROMPT_BLOCK_LIMIT = 31
     const promptBlockLabel = kind => PROMPT_BLOCK_KINDS.find(([id]) => id === kind)?.[1]
-    const STRUCTURE_MUTED = { fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }
+    const STRUCTURE_MUTED = { color: 'var(--dsw-alias-label-secondary)' }
 
     const PROMPT_USAGES = [
       ['story', (globalThis.__dshTavernT?.("imagePromptStructureEditor.f3b0df36") ?? "剧情与卡片配图")], ['stage', (globalThis.__dshTavernT?.("imagePromptStructureEditor.4863eb26") ?? "舞台与宿主素材")], ['plugin', (globalThis.__dshTavernT?.("imagePromptStructureEditor.7d0147d9") ?? "直接调用生图 SDK")],
@@ -42,9 +42,8 @@
           onChange: event => edit({ text: event.target.value }) })))
     }
 
-    function PromptStructureEditor({ structure, editable, workflows, styles, entries, definitions, moduleTypes = [], renderResource, onChange }) {
-      const [kind, setKind] = React.useState('section')
-      const [openBlock, setOpenBlock] = React.useState(null)
+    function PromptStructureEditor({ structure, editable, workflows, styles, entries, definitions, booksState, moduleTypes = [], renderResource, focusRule, onChange }) {
+      const [openBlock, setOpenBlock] = React.useState(() => focusRule ? structure.blocks.findIndex(block => block.kind === 'output') : null)
       const [resourceOpen, setResourceOpen] = React.useState(null)
       const [moduleNote, setModuleNote] = React.useState('')
       const blocks = structure.blocks
@@ -82,6 +81,7 @@
       const hasOutput = blocks.some(block => block.kind === 'output')
       const hasScene = blocks.some(block => block.kind === 'scene')
       const add = type => {
+        if (!type || blocks.length >= PROMPT_BLOCK_LIMIT) return
         const names = new Set(blocks.map(block => block.title))
         const base = promptBlockLabel(type)
         let title = base
@@ -91,40 +91,72 @@
         setOpenBlock(blocks.length)
       }
       return h('div', { className: 'dti-inline-structure' },
-        h('div', { className: 'dti-module-heading' }, h('h2', null, (globalThis.__dshTavernT?.("common.da2312f5") ?? "提示词模块")),
-          h('span', { className: 'dti-pill', 'data-muted': true }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.671f3b57", { p0: blocks.length }) : (blocks.length + ' 个')))),
         h(SortableRows, { className: 'dti-inline-blocks', ordered: true, label: (globalThis.__dshTavernT?.("imagePromptStructureEditor.c4530719") ?? "提示词分节顺序"), dragOnTitle: true,
           items: blocks, itemKey: (block, i) => block.kind + ':' + i, itemLabel: block => block.title,
           disabled: !editable, onMove: move, renderRow(block, index, titleDragProps) {
+            const usesWorldbook = block.kind === 'output' && typeof block.worldbookBookId === 'string'
+            const canEditBook = editable && usesWorldbook && (block.worldbookBookId || (block.format && block.format !== 'auto'))
+            const sourceLabel = globalThis.__dshTavernT?.("imageSettings.ruleSource") ?? "规则来源"
             const textLabel = block.kind === 'section' ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.dbb5de13") ?? "给模型的填写要求") : ['rule', 'output'].includes(block.kind) ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则") : (globalThis.__dshTavernT?.("imagePromptStructureEditor.c6a46eb7") ?? "固定内容")
             const title = block.title || (globalThis.__dshTavernT?.("imagePromptStructureEditor.1a995eb6") ?? "未命名模块")
             const kindLabel = promptBlockLabel(block.kind)
-            const summary = [title !== kindLabel ? kindLabel : '', block.enabled === false ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : ''].filter(Boolean).join(' · ')
+            const textBlock = ['section', 'rule', 'positive', 'negative'].includes(block.kind)
+            const expanded = openBlock === index
+            const inline = textBlock && !expanded && block.enabled !== false
+            const book = usesWorldbook && worldbookChoices('main', booksState.library).find(item => item.id === block.worldbookBookId)
+            const style = block.kind === 'style' && styles.find(item => item.id === block.styleId)
+            const format = block.kind === 'output' && PROMPT_MODES_UI.find(([id]) => id === (block.format || structure.format))
+            const detail = book?.name || style?.name || format?.[1] || (block.kind === 'entries' && block.entryGroup)
+            const summary = block.enabled === false ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用")
+              : inline ? '' : detail || (block.kind !== 'scene' && title !== kindLabel ? kindLabel : '')
+            const sectionText = textBlock ? h('textarea', {
+              className: 'dti-section-text', 'aria-label': textLabel, title, rows: 1, maxLength: block.kind === 'rule' ? 4000 : 1000,
+              placeholder: block.kind === 'rule' ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.f214224d") ?? "例如：先写人物动作，再补镜头和光线。") : undefined,
+              value: block.text, readOnly: !editable, onChange: event => patchBlock(index, { text: event.target.value }),
+            }) : null
+            const fixedBlock = block.kind === 'scene' || block.kind === 'output'
+            const heading = expanded && h('div', { className: 'dti-inline-block-title' },
+              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.477ccbbd") ?? "分节名称"), h('input', { style: S.input, value: block.title, readOnly: !editable, maxLength: 60,
+                onChange: event => patchBlock(index, { title: event.target.value }) })),
+              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.ad058d2e") ?? "分节类型"), h('select', { style: S.input, value: block.kind, disabled: !editable,
+                onChange: event => patchBlock(index, { kind: event.target.value, worldbookBookId: undefined, ...(event.target.value === 'output' ? { format: structure.format || 'auto' } : {}), ...(event.target.value === 'scene' ? { text: '' } : {}) }) },
+                PROMPT_BLOCK_KINDS.map(([key, label]) => h('option', { key, value: key, disabled: (key === 'scene' && hasScene && block.kind !== 'scene') || (key === 'output' && hasOutput && block.kind !== 'output') }, label)))))
+            const actions = expanded && h(React.Fragment, null,
+              h('div', { style: S.row },
+                h('label', { style: S.row }, h('input', { type: 'checkbox', checked: block.enabled !== false, disabled: !editable,
+                  onChange: event => patchBlock(index, { enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
+                block.kind !== 'output' ? h(PromptUsageField, { key: block.title, label: (globalThis.__dshTavernT?.("imagePromptStructureEditor.ec57e54c") ?? "限定用途"), value: block.usage, editable, onChange: usage => patchBlock(index, { usage }) }) : null),
+              editable ? h('div', { className: 'dti-module-actions', style: S.row },
+                h('button', { type: 'button', style: buttonStyle, onClick: () => { writeBlocks(blocks.filter((_, at) => at !== index)); setOpenBlock(null) } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.d987437b") ?? "删除分节")),
+                !fixedBlock ? h('button', { type: 'button', style: buttonStyle, disabled: blocks.length >= PROMPT_BLOCK_LIMIT, onClick: () => {
+                  const copy = JSON.parse(JSON.stringify(block)); copy.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: block.title.slice(0, 45) }) : (block.title.slice(0, 45) + ' 副本')); let count = 2
+                  while (blocks.some(item => item.title === copy.title)) copy.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.77713b4b", { p0: block.title.slice(0, 45), p1: count++ }) : (block.title.slice(0, 45) + ' 副本 ' + count++))
+                  const next = [...blocks]; next.splice(index + 1, 0, copy); writeBlocks(next); setOpenBlock(index + 1)
+                } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.b6e1099f") ?? "复制模块")) : null,
+                h('button', { type: 'button', style: buttonStyle, onClick: () => exportBlock(block) }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.3eef5af7") ?? "导出模块"))) : null)
             return h('div', { 'data-prompt-block': block.title, className: 'dti-inline-block' },
-            h('details', { className: 'dti-module-disclosure', open: openBlock === index },
+            h('details', { className: 'dti-module-disclosure', open: expanded },
             h('summary', { ...titleDragProps, className: 'dti-module-summary', onClick: event => { event.preventDefault(); setOpenBlock(current => current === index ? null : index); setResourceOpen(null) } },
               h('strong', { title }, title),
               summary ? h('span', { className: 'dti-pill', 'data-muted': block.enabled === false || undefined }, summary) : null,
               settingChevron()),
-            h('div', { className: 'dti-module-body' },
-            renderResource && ['style', 'entries', 'library', 'lora', 'mechanism'].includes(block.kind)
+            expanded && h('div', { className: 'dti-module-body' },
+            renderResource && (canEditBook || (block.kind === 'style' && !block.styleId?.startsWith('builtin:')) || ['entries', 'library', 'lora', 'mechanism'].includes(block.kind))
               ? h('div', null,
                 h('button', { type: 'button', style: buttonStyle, 'aria-expanded': resourceOpen === index,
                   onClick: () => setResourceOpen(current => current === index ? null : index) },
                   resourceOpen === index ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.84a731f8") ?? "收起引用编辑") : ['lora', 'mechanism'].includes(block.kind) ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.1048dd31") ?? "就地编辑工作流") : (globalThis.__dshTavernT?.("imagePromptStructureEditor.1549d0f1") ?? "就地编辑引用资料")),
-                resourceOpen === index && openBlock === index ? h('section', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.40348822") ?? "模块引用编辑"), style: { ...S.card, margin: '8px 0', maxHeight: '65vh', overflow: 'auto' } },
+                resourceOpen === index ? h('section', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.40348822") ?? "模块引用编辑"), style: { ...S.card, margin: '8px 0', maxHeight: '65vh', overflow: 'auto' } },
                   renderResource(block, () => setResourceOpen(null))) : null) : null,
-            h('div', { className: 'dti-inline-block-title' },
-              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.477ccbbd") ?? "分节名称"), h('input', { style: S.input, value: block.title, readOnly: !editable, maxLength: 60,
-                onChange: event => patchBlock(index, { title: event.target.value }) })),
-              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.ad058d2e") ?? "分节类型"), h('select', { style: S.input, value: block.kind, disabled: !editable,
-                onChange: event => patchBlock(index, { kind: event.target.value, ...(event.target.value === 'output' ? { format: structure.format || 'auto' } : {}), ...(event.target.value === 'scene' ? { text: '' } : {}) }) },
-                PROMPT_BLOCK_KINDS.map(([key, label]) => h('option', { key, value: key, disabled: (key === 'scene' && hasScene && block.kind !== 'scene') || (key === 'output' && hasOutput && block.kind !== 'output') }, label))))),
-            block.kind === 'output' ? h('div', { style: PROMPT_FIELDS },
+            fixedBlock ? null : heading,
+            block.kind === 'output' ? h('div', { className: 'dti-module-output' },
               promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.efe99184") ?? "输出写法"), style: S.input, value: block.format || structure.format, disabled: !editable,
                 onChange: event => patchBlock(index, { format: event.target.value }) },
                 PROMPT_MODES_UI.map(([id, label]) => h('option', { key: id, value: id }, globalThis.__dshTavernI18n?.translateText?.(label) ?? label)))),
-              promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), style: promptArea(100), value: block.text, readOnly: !editable, maxLength: 4000,
+              promptField(sourceLabel, h(RuleSourceSelect, { style: S.input, disabled: !editable, booksState,
+                bookId: block.worldbookBookId, allowCustom: true,
+                onChange: worldbookBookId => { setResourceOpen(null); patchBlock(index, { worldbookBookId }) } })),
+              usesWorldbook ? null : promptField((globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.084035cc") ?? "生成规则"), style: promptArea(100), value: block.text, readOnly: !editable, maxLength: 4000,
                 onChange: event => patchBlock(index, { text: event.target.value }) })))
               : block.kind === 'scene' ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.8896a257") ?? "把画面描述放在这里。已有同名模块的分节按模块顺序排列。"))
               : block.kind === 'mechanism' ? h('div', { style: PROMPT_FIELDS },
@@ -156,32 +188,22 @@
                   block.entryGroup && !groups.includes(block.entryGroup) ? h('option', { value: block.entryGroup }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.ee1ec750", { p0: block.entryGroup }) : (block.entryGroup + '（当前无词条）'))) : null,
                   groups.map(group => h('option', { key: group, value: group }, group)))),
                 h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.b3e9ce39") ?? "规划时按正文匹配；直接加入提示词的词条在出图时也会匹配，保留标签串。每轮最多 32 条、16000 字符。")))
-              : promptField(textLabel,
-              h('textarea', { 'aria-label': textLabel, style: promptArea(64), value: block.text, readOnly: !editable, maxLength: block.kind === 'rule' ? 4000 : 1000,
-                placeholder: block.kind === 'rule' ? (globalThis.__dshTavernT?.("imagePromptStructureEditor.f214224d") ?? "例如：先写人物动作，再补镜头和光线。") : undefined,
-                onChange: event => patchBlock(index, { text: event.target.value }) })),
+              : sectionText ? promptField(textLabel, sectionText) : null,
             structure.scenarios?.modes?.length ? h('fieldset', { disabled: !editable, style: { border: 0, padding: '8px 0', margin: 0 } },
               h('legend', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.deeaeb75") ?? "在哪些模式启用（全不选表示所有模式）")),
               h('div', { style: S.row }, structure.scenarios.modes.map(mode => h('label', { key: mode.id, style: S.row },
                 h('input', { type: 'checkbox', checked: block.modes?.includes(mode.id) || false, onChange: event => patchBlock(index, { modes: event.target.checked ? [...(block.modes || []), mode.id] : (block.modes || []).filter(id => id !== mode.id) }) }), mode.name)))) : null,
-            h('div', { style: S.row },
-              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: block.enabled !== false, disabled: !editable,
-                onChange: event => patchBlock(index, { enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
-              block.kind !== 'output' ? h(PromptUsageField, { key: block.title, label: (globalThis.__dshTavernT?.("imagePromptStructureEditor.ec57e54c") ?? "限定用途"), value: block.usage, editable, onChange: usage => patchBlock(index, { usage }) }) : null),
-            editable ? h('div', { className: 'dti-module-actions', style: S.row },
-              h('button', { type: 'button', style: buttonStyle, onClick: () => { writeBlocks(blocks.filter((_, at) => at !== index)); setOpenBlock(null) } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.d987437b") ?? "删除分节")),
-              h('button', { type: 'button', style: buttonStyle, disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ['scene', 'output'].includes(block.kind), onClick: () => {
-                const copy = JSON.parse(JSON.stringify(block)); copy.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: block.title.slice(0, 45) }) : (block.title.slice(0, 45) + ' 副本')); let count = 2
-                while (blocks.some(item => item.title === copy.title)) copy.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStructureEditor.77713b4b", { p0: block.title.slice(0, 45), p1: count++ }) : (block.title.slice(0, 45) + ' 副本 ' + count++))
-                const next = [...blocks]; next.splice(index + 1, 0, copy); writeBlocks(next); setOpenBlock(index + 1)
-              } }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.b6e1099f") ?? "复制模块")),
-              h('button', { type: 'button', style: buttonStyle, onClick: () => exportBlock(block) }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.3eef5af7") ?? "导出模块"))) : null)))
+            fixedBlock ? h('details', { className: 'dti-block-options' },
+              h('summary', { style: PROMPT_DISCLOSURE }, globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项"),
+              heading, actions) : actions)),
+            inline ? sectionText : null)
           } }),
         editable ? h('footer', { className: 'dti-workbench-add' },
-          h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.a466777a") ?? "新增分节类型"), style: S.input, value: kind, onChange: event => setKind(event.target.value) },
+          h('select', { 'aria-label': globalThis.__dshTavernT?.("imagePromptStructureEditor.32e6ed8d") ?? "添加分节",
+            className: 'dti-control', value: '', disabled: blocks.length >= PROMPT_BLOCK_LIMIT, onChange: event => add(event.target.value) },
+            h('option', { value: '', disabled: true }, '＋ ' + (globalThis.__dshTavernT?.("imagePromptStructureEditor.32e6ed8d") ?? "添加分节")),
             PROMPT_BLOCK_KINDS.map(([value, label]) => h('option', { key: value, value, disabled: (value === 'scene' && hasScene) || (value === 'output' && hasOutput) }, label))),
-          h('button', { type: 'button', className: 'dti-secondary', disabled: blocks.length >= PROMPT_BLOCK_LIMIT || ((kind === 'scene' && hasScene) || (kind === 'output' && hasOutput)), onClick: () => add(kind) }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.32e6ed8d") ?? "添加分节")),
-          h('label', { className: 'dti-workbench-file dti-secondary' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.d6bb387c") ?? "导入模块"), h('input', { type: 'file', accept: '.json,application/json', 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.7dc08425") ?? "导入模块文件"), onChange: importBlock })),
+          h('label', { className: 'dti-file-picker dti-secondary' }, (globalThis.__dshTavernT?.("imagePromptStructureEditor.d6bb387c") ?? "导入模块"), h('input', { type: 'file', accept: '.json,application/json', 'aria-label': (globalThis.__dshTavernT?.("imagePromptStructureEditor.7dc08425") ?? "导入模块文件"), onChange: importBlock })),
           moduleNote ? h('span', { role: 'status', style: STRUCTURE_MUTED }, moduleNote) : null) : null)
     }
 

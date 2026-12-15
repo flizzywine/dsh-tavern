@@ -7,7 +7,7 @@ import { resolveImageReferences } from './reference-images.js'
 import { normName, splitTags } from './prompt-text.js'
 import {
   characterOutfits, applyShotOutfits, expandRosterCalls, ambiguousAliases, chineseAllowed, rosterStyle,
-  containsNameToken,
+  resolveNameTokenMatches,
 } from './character-prompt.js'
 import { resolveMountFallback, imageAnchorText, shotConflict, crowdSize, addSceneTime } from './scene-context.js'
 import { sizeLabel } from './planner-options.js'
@@ -224,23 +224,16 @@ export function createShotQueue({
 function noteAmbiguousNames(characters, scene, unmatched) {
   const ambiguous = ambiguousAliases(characters)
   if (!ambiguous.size) return
-  const text = scene.toLowerCase()
-  const unique = new Set()
+  const allKeys = new Set(ambiguous.keys())
   for (const person of characters) {
     if (!person || person.enabled === false) continue
     for (const alias of [person.name, person.id, ...splitTags(person.match)]) {
-      const name = String(alias ?? '').trim().toLowerCase()
-      if (name && !ambiguous.has(name)) unique.add(name)
+      const name = String(alias ?? '').trim()
+      if (name) allKeys.add(name)
     }
   }
-  const names = [...unique].sort((a, b) => b.length - a.length)
-  for (const [key, alias] of ambiguous) {
-    if (unmatched.has(key) || !text.includes(key)) continue
-    let unresolved = text
-    for (const name of names) {
-      if (name.length <= key.length) break
-      if (name.includes(key)) unresolved = unresolved.split(name).join('')
-    }
-    if (containsNameToken(unresolved, key)) unmatched.set(key, { asked: alias, ambiguous: true })
+  for (const match of resolveNameTokenMatches(scene, allKeys)) {
+    const alias = ambiguous.get(match.lower)
+    if (alias && !unmatched.has(match.lower)) unmatched.set(match.lower, { asked: alias, ambiguous: true })
   }
 }

@@ -89,3 +89,14 @@ test('adjacent plain-text projection helpers preserve prose angle brackets while
   assert.ok(preview.replyText.includes('中间这一整段正文会被静默删除。'), `preview swallowed middle paragraph: ${preview.replyText}`)
   assert.ok(preview.replyText.includes('(>_<)') || preview.replyText.includes('（>_<）'), `preview lost emoticon: ${preview.replyText}`)
 })
+
+test('fate-dice extractContextSnippet reuses stripHtmlMarkup without swallowing prose angle brackets', async () => {
+  const { extractContextSnippet } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/prompt-builder.js')
+  const snippet = extractContextSnippet({
+    text: '<div class="card">她低声道：<心声>如果 a < b 且 c > d</心声></div><script>bad()</script>'
+  })
+  assert.ok(snippet.includes('<心声>'), `should keep prose angle brackets: ${snippet}`)
+  assert.ok(snippet.includes('a < b 且 c > d'), `should keep comparisons: ${snippet}`)
+  assert.ok(!snippet.includes('bad()'), `should strip script block: ${snippet}`)
+  assert.ok(!snippet.includes('<div'), `should strip HTML tags: ${snippet}`)
+})

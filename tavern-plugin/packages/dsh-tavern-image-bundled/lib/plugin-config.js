@@ -9,6 +9,8 @@ import {
 import { activeChannel, channelConfigPatch, migrateLegacyImageConfig } from './image-channels.js'
 import { effectiveImageProvider } from './image-provider-capabilities.js'
 import { normalizePromptEntries } from './prompt-entries.js'
+import { outputWorldbookId } from './prompt-structure.js'
+import { storyPresetFields } from './story-prompt.js'
 import { drawStrategies } from './draw-strategy.js'
 import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
 import { plannerTemperatureOf } from './planner-options.js'
@@ -22,6 +24,21 @@ import { isCustomWorldbookId } from './format-worldbooks.js'
 export const GENERATION_MODES = ['text', 'reference', 'auto']
 export const PROMPT_MODE_VALUES = ['auto', ...PROMPT_FORMATS]
 export const DESIGN_PROMPT_MODES = ['auto', 'chinese', 'tags']
+function normalizeStoryOverrides(value) {
+  const overrides = storyPresetFields(value)
+  const id = value?.worldbookBookId
+  if (id === null || id === '' || isCustomWorldbookId(id) || builtInWorldbook(id)?.group === 'main') {
+    overrides.worldbookBookId = id
+  }
+  if (PROMPT_MODE_VALUES.includes(value?.format)) overrides.format = value.format
+  return Object.keys(overrides).length ? overrides : null
+}
+
+function templateBookIds(config) {
+  const templates = [config.promptDefault, ...config.promptPresets]
+  return new Set(templates.map(template => outputWorldbookId(template?.structure?.blocks)).filter(Boolean))
+}
+
 const normalizeHexColor = value => {
   const trimmed = String(value ?? '').trim()
   return /^#?[0-9a-f]{6}$/i.test(trimmed) ? (trimmed.startsWith('#') ? trimmed : '#' + trimmed) : '#ffffff'
@@ -34,7 +51,7 @@ export const DEFAULTS = {
   defaultWorkflow: '', lockWorkflow: false, autoImageGen: true, imageGenCount: 2,
   smartImageSelection: false, characterAutoUpdate: false,
   styleArtists: '', stylePresets: [], activePreset: '', styleNegative: '',
-  promptSystem: 'worldbook', randomPromptTemplates: false, randomTemplateIds: [],
+  promptSystem: 'worldbook', storyPromptOverrides: null,
   promptPresets: [], promptDefault: undefined, promptEntries: [], activePromptPreset: '',
   promptMode: 'auto', worldbookEditorFormat: '', worldbookBookId: '', characterWorldbookBookId: '',
   designPromptMode: 'auto', closestMountTolerance: false, characterDesignRequirements: '', outfitDesignRequirements: '',
@@ -135,7 +152,7 @@ function applyPatch(config, patch, workflows) {
     ['promptSystem', ['workbench', 'worldbook']], ['promptMode', PROMPT_MODE_VALUES],
     ['worldbookEditorFormat', PROMPT_FORMATS], ['designPromptMode', DESIGN_PROMPT_MODES],
   ]) if (allowed.includes(patch[key])) config[key] = patch[key]
-  for (const key of ['imageDisplayWrap', 'imageDisplayCaption', 'imageDisplayActions', 'negativePromptEnabled', 'storyImageTargetOverride', 'randomPromptTemplates', 'lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'storyImageAgentEnabled', 'storyImageInBackground', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance', 'allowChinesePrompt']) {
+  for (const key of ['imageDisplayWrap', 'imageDisplayCaption', 'imageDisplayActions', 'negativePromptEnabled', 'storyImageTargetOverride', 'lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'storyImageAgentEnabled', 'storyImageInBackground', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance', 'allowChinesePrompt']) {
     if (typeof patch[key] === 'boolean') config[key] = patch[key]
   }
   if (patch.imageDisplayWidth !== undefined) config.imageDisplayWidth = normalizeImageDisplayWidth(patch.imageDisplayWidth)
@@ -146,7 +163,6 @@ function applyPatch(config, patch, workflows) {
   if (typeof patch.comfyAuthPass === 'string' && patch.comfyAuthPass !== '') config.comfyAuthPass = patch.comfyAuthPass
   if (patch.clearComfyAuthToken === true) config.comfyAuthToken = ''
   if (patch.clearComfyAuthPass === true) config.comfyAuthPass = ''
-  if (Array.isArray(patch.randomTemplateIds)) config.randomTemplateIds = patch.randomTemplateIds.filter(id => typeof id === 'string').slice(0, 200)
   if (typeof patch.plannerEnabled !== 'boolean' && typeof patch.autoImageGen === 'boolean') config.plannerEnabled = patch.autoImageGen
   config.autoImageGen = config.plannerEnabled !== false
   if (Array.isArray(patch.promptEntries)) config.promptEntries = normalizePromptEntries(patch.promptEntries)
@@ -234,7 +250,10 @@ export function createConfigStore({ file, readJson, writeJsonAtomic }) {
     }
     if (!DESIGN_PROMPT_MODES.includes(config.designPromptMode)) config.designPromptMode = 'auto'
     for (const key of ['characterDesignRequirements', 'outfitDesignRequirements', 'promptManualPositive', 'promptManualNegative']) config[key] = String(config[key] ?? '').slice(0, 4000)
-    config.activePromptPreset = validPromptPresetId(config, String(config.activePromptPreset ?? '').slice(0, 80))
+    const savedSelection = config.activePromptPreset
+    config.activePromptPreset = validPromptPresetId(config, String(savedSelection ?? '').slice(0, 80))
+    config.storyPromptOverrides = config.promptSystem === 'workbench' && config.activePromptPreset === savedSelection
+      ? normalizeStoryOverrides(config.storyPromptOverrides) : null
     config.jpegQuality = Math.max(50, Math.min(100, Math.round(Number(config.jpegQuality) || 88)))
     config.jpegBackground = normalizeHexColor(config.jpegBackground)
     config.injectWeight = Number(config.injectWeight) || 0
@@ -294,6 +313,22 @@ export function createConfigStore({ file, readJson, writeJsonAtomic }) {
       const before = { ...current }
       const next = { ...current, ...selections }
       applyPatch(next, patch, workflows)
+      if (next.promptSystem !== 'workbench' || next.activePromptPreset !== current.activePromptPreset) {
+        next.storyPromptOverrides = null
+      }
+      if (next.promptSystem === 'workbench' && Object.hasOwn(patch, 'storyPromptOverrides')) {
+        const overrides = normalizeStoryOverrides(patch.storyPromptOverrides)
+        const book = patch.storyPromptOverrides?.worldbookBookId
+        if (book !== overrides?.worldbookBookId) throw new Error('请选择生图世界书')
+        if (book && book !== current.storyPromptOverrides?.worldbookBookId) await worldbooks.readSelected(book, 'image')
+        next.storyPromptOverrides = overrides
+      }
+      if (next.promptPresets !== current.promptPresets || next.promptDefault !== current.promptDefault) {
+        const existing = templateBookIds(current)
+        for (const id of templateBookIds(next)) {
+          if (!existing.has(id)) await worldbooks.readSelected(id, 'image')
+        }
+      }
       await persist(next)
       // Keep changes made by the workflow editor while the write was pending.
       for (const key of Object.keys(next)) {
@@ -302,5 +337,28 @@ export function createConfigStore({ file, readJson, writeJsonAtomic }) {
     })
   }
 
-  return { connectCredentials, loadConfig, saveConfig, updateConfig, promptRevision, flush: () => serialize(() => {}) }
+  function removeWorldbook(current, worldbooks, input, registered) {
+    // Share the config queue with preset saves so a reference cannot be added during deletion.
+    return serialize(async () => {
+      const { bookId } = input
+      if (!isCustomWorldbookId(bookId)) throw new Error('只能删除自建或导入的世界书')
+      const templates = [current.promptDefault, ...current.promptPresets, ...registered]
+      const linked = templates.find(item => item?.structure?.blocks.some(block => block.worldbookBookId === bookId))
+      if (linked) throw new Error('预设「' + linked.name + '」正在引用这本世界书，请先更换引用')
+      const patch = {}
+      if (current.worldbookBookId === bookId) patch.worldbookBookId = ''
+      if (current.characterWorldbookBookId === bookId) patch.characterWorldbookBookId = ''
+      if (current.storyPromptOverrides?.worldbookBookId === bookId) {
+        const overrides = { ...current.storyPromptOverrides }
+        delete overrides.worldbookBookId
+        patch.storyPromptOverrides = normalizeStoryOverrides(overrides)
+      }
+      await worldbooks.removeLibraryBook(input, async () => {
+        if (Object.keys(patch).length) await persist({ ...current, ...patch })
+        Object.assign(current, patch)
+      })
+    })
+  }
+
+  return { connectCredentials, loadConfig, saveConfig, updateConfig, removeWorldbook, promptRevision, flush: () => serialize(() => {}) }
 }

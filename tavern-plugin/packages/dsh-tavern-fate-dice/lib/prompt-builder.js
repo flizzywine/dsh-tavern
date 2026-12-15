@@ -1,10 +1,11 @@
+import { stripHtmlMarkup } from './html-strip.js'
+
 /**
  * 清理正文中的 HTML 块与长面板标签，保留精简叙事摘要喂给决策模型。
  */
 export function extractContextSnippet(turnSnapshot, maxLength = 700) {
   if (!turnSnapshot) return ''
-  const raw = String(turnSnapshot.text || turnSnapshot.rawText || '')
-    .replace(/<[^>]+>/g, ' ')
+  const raw = stripHtmlMarkup(turnSnapshot.text || turnSnapshot.rawText || '', { replacement: ' ' })
     .replace(/\s+/g, ' ')
     .trim()
   if (!raw) return ''

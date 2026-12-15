@@ -7,11 +7,24 @@
 // `type` is the file's media type for the dialog's filter (default ZIP; a JSON or PNG card export names its own).
 const PACK_ROOT = '/api/dsh-asset-library/v2/';
 function exportFileName(name) { return String(name || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim() || (globalThis.__dshTavernT?.("common.18889679") ?? "导出"); }
+function hasNativeExportBridge() {
+    if (typeof hasNativeTavernDownload === 'function') return hasNativeTavernDownload();
+    const bridge = typeof window !== 'undefined' ? window.DshNativeDownload : null;
+    if (!bridge) return false;
+    return typeof bridge.downloadUrl === 'function'
+        || (typeof bridge.begin === 'function' && typeof bridge.chunk === 'function' && typeof bridge.finish === 'function');
+}
 async function pickExportTarget({name, many = false, description = (globalThis.__dshTavernT?.("packTransport.73e4452f") ?? "ZIP 压缩包"), extension = '.zip', type = 'application/zip'}) {
+    if (hasNativeExportBridge()) return null;
     if (many ? typeof window.showDirectoryPicker !== 'function' : typeof window.showSaveFilePicker !== 'function') return null;
-    if (many) return {folder:await window.showDirectoryPicker({id:'dsh-export', mode:'readwrite', startIn:'downloads'})};
-    const file = await window.showSaveFilePicker({id:'dsh-export', startIn:'downloads', suggestedName:exportFileName(name) + extension, types:[{description, accept:{[type]:[extension]}}]});
-    return {file, empty:(await file.getFile()).size === 0};
+    try {
+        if (many) return {folder:await window.showDirectoryPicker({id:'dsh-export', mode:'readwrite', startIn:'downloads'})};
+        const file = await window.showSaveFilePicker({id:'dsh-export', startIn:'downloads', suggestedName:exportFileName(name) + extension, types:[{description, accept:{[type]:[extension]}}]});
+        return {file, empty:(await file.getFile()).size === 0};
+    } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        return null;
+    }
 }
 // saveExportFile(result, {target, name, onProgress, signal}) writes each archive of an export result ({download:{ticket}},
 // {url[, size]} of a GET that streams the file, or {bytes}) to the picked target, streamed to disk with onProgress({loaded,

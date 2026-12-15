@@ -97,3 +97,26 @@ test('带 returnProjection 的 patch 读取副作用头时保留 mvu.owner，开
   assert.equal(templates[0].mvu?.owner, 'official')
   assert.equal(serverTemplateSyncState(templates[0]).blocked, true)
 })
+
+test('patchQuiet 与 patchHead 默认附带最小 returnProjection 且允许调用方覆盖', async () => {
+  const calls = []
+  const writes = createChatWrites({
+    persistence: {
+      write: async c => c,
+      writeHeader: async c => c,
+      update: async () => null,
+      patch: async (_id, _rev, _changes, metadata) => { calls.push(metadata); return { id: 'chat', _storageRevision: 2 } },
+      readSlice: async () => ({ chat: { id: 'chat', sessionId: 's', _storageRevision: 2 } })
+    },
+    isDeleted: () => false,
+    candidatesChanged: () => {},
+    syncSummary: async () => {},
+    publish: () => {},
+    syncTemplates: () => {},
+    queueCompaction: () => {}
+  })
+  await writes.patchQuiet('chat', 1, [{ op: 'set', path: ['updatedAt'], value: 1 }], { source: 'test.quiet' })
+  await writes.patchHead('chat', 1, [{ op: 'set', path: ['updatedAt'], value: 2 }], { source: 'test.head' })
+  assert.deepEqual(calls[0].returnProjection, ['id', '_storageRevision'])
+  assert.deepEqual(calls[1].returnProjection, ['id', '_storageRevision', 'updatedAt'])
+})

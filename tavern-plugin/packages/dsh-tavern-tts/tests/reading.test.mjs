@@ -11,7 +11,7 @@ async function until(predicate) {
 async function profile(t) {
   const f = await nativeSettingsProfile(t, {ownerUrl:new URL('../src/index.js', import.meta.url).href, ownerId:'tts', ownerConfig:{profileId:'test'}, settings:true,
     setup(ctx) { ctx.provide('connection', {fetch:{register() { return () => {} }}}) }})
-  await until(() => f.ctx.get('settings').describe().filter(row => row.ns === 'tts').every(row => row.value.forkSettingsImported === 1))
+  await until(() => f.ctx.get('settings').describe().some(row => row.ns === 'tts'))
   await tick()
   t.after(() => f.ctx.fiber.dispose())
   return f

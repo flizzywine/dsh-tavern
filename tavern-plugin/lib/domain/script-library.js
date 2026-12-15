@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto'
 import { chatHistoryScriptText } from './chat-history-import.js'
 import { bm25Scores, buildBm25Index, tokenizeBigram } from './bm25.js'
-import { normalizeResourcePath } from './file-resources.js'
+import { isBinaryMediaResourcePath, normalizeResourcePath } from './file-resources.js'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 import { scriptChapters } from './script-chapters.js'
 import { prepareTextImport } from './text-resource-import.js'
+
+const DEFAULT_LIST_CONCURRENCY = 6
+const SUMMARY_CACHE_LIMIT = 512
 
 const contentHashes = new WeakMap()
 
@@ -35,8 +39,20 @@ function bestMatchingChunk(chunks, scores) {
   return ties.length ? [ties[Math.floor(Math.random() * ties.length)]] : []
 }
 
-export function createScriptLibrary({ fileResources, readScript }) {
+export function createScriptLibrary({ fileResources, readScript, version, listConcurrency = DEFAULT_LIST_CONCURRENCY }) {
   const searchIndexes = new WeakMap()
+  const summaryCache = new Map()
+  const concurrency = Number.isInteger(listConcurrency) ? Math.max(1, Math.min(16, listConcurrency)) : DEFAULT_LIST_CONCURRENCY
+  registerWeakMemoryTrimmer(summaryCache, target => target.clear())
+
+  function rememberSummary(path, stamp, summary) {
+    if (!stamp) return
+    summaryCache.delete(path)
+    summaryCache.set(path, { stamp, summary })
+    while (summaryCache.size > SUMMARY_CACHE_LIMIT) {
+      summaryCache.delete(summaryCache.keys().next().value)
+    }
+  }
 
   function prepareScriptImport(payload) {
     const prepared = prepareTextImport(payload, '剧本文件为空')
@@ -65,18 +81,56 @@ export function createScriptLibrary({ fileResources, readScript }) {
     return readScript(normalizeResourcePath(sourcePath, 'source'))
   }
   async function listSourceTitles() {
-    return (await fileResources.list('source')).map(path => ({ path, title: path.split('/').pop() }))
+    return (await fileResources.list('source'))
+      .filter(path => !isBinaryMediaResourcePath(path))
+      .map(path => ({ path, title: path.split('/').pop() }))
   }
   async function listSources() {
-    const sources = await Promise.all((await listSourceTitles()).map(async ({ path, title }) => {
-      try {
-        const source = await readSource(path)
-        return source && { path, title, sourceChars: source.sourceChars, chunkCount: source.chunks.length, chapterCount: scriptChapters(source).length }
-      } catch (error) {
-        return { path, title, sourceChars: 0, chunkCount: 0, chapterCount: 0, readError: error?.message || String(error) }
+    const titles = await listSourceTitles()
+    const activePaths = new Set(titles.map(item => item.path))
+    for (const cachedPath of summaryCache.keys()) {
+      if (!activePaths.has(cachedPath)) summaryCache.delete(cachedPath)
+    }
+    const results = new Array(titles.length)
+    let cursor = 0
+    const workerCount = Math.min(concurrency, titles.length)
+    async function worker() {
+      while (cursor < titles.length) {
+        const index = cursor++
+        const { path, title } = titles[index]
+        try {
+          const stamp = typeof version === 'function' ? await version(path).catch(() => '') : ''
+          if (stamp) {
+            const cached = summaryCache.get(path)
+            if (cached && cached.stamp === stamp) {
+              rememberSummary(path, stamp, cached.summary)
+              results[index] = cached.summary
+              continue
+            }
+          }
+          const source = await readSource(path)
+          if (!source) { results[index] = null; continue }
+          const summary = {
+            path,
+            title,
+            sourceChars: source.sourceChars,
+            chunkCount: source.chunks.length,
+            chapterCount: scriptChapters(source).length
+          }
+          rememberSummary(path, stamp, summary)
+          results[index] = summary
+        } catch (error) {
+          if (error?.code === 'DSH_TAVERN_NON_TEXT_RESOURCE') {
+            summaryCache.delete(path)
+            results[index] = null
+          } else {
+            results[index] = { path, title, sourceChars: 0, chunkCount: 0, chapterCount: 0, readError: error?.message || String(error) }
+          }
+        }
       }
-    }))
-    return sources.filter(Boolean)
+    }
+    await Promise.all(Array.from({ length: workerCount }, () => worker()))
+    return results.filter(Boolean)
   }
   async function searchSource({ path, query, limit, selection }) {
     const source = await readSource(path)

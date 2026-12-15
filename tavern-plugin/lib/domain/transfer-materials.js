@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { isBinaryMediaResourcePath } from './file-resources.js'
 
 // 导出/导入里的「剧本」子模块：剧本就是 materials/ 下的纯文本，
 // 只做列出、读取与回写，不解析内容、不改扩展名规则（交给 fileStorage 决定）。
@@ -55,7 +56,7 @@ export function createTransferMaterials(deps) {
     try { rows = await fileResources.list(MATERIALS_KIND) }
     catch { return [] }
     if (!Array.isArray(rows)) return []
-    return rows.map(str).filter(Boolean)
+    return rows.map(str).filter(item => item && !isBinaryMediaResourcePath(item))
   }
 
   async function readText(key) {

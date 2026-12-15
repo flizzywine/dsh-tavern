@@ -1,15 +1,14 @@
 import { drawStrategyPrompt, normalizeDrawStrategy } from './draw-strategy.js'
-import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
 import { readDrawImage } from './draw-image.js'
 import { createStoryImageAssets, readStoryDrawing } from './story-image-assets.js'
 import { selectPromptMaterials } from './prompt-materials.js'
 import { matchPromptEntries, promptEntryGuidance, suggestPlannerSceneTerms } from './prompt-entries.js'
-import { activePromptBlocks } from './prompt-structure.js'
+import { activePromptBlocks, outputWorldbookId } from './prompt-structure.js'
 import { createHash } from 'node:crypto'
 import { supportsImageReferences } from './image-provider-capabilities.js'
 import { normalizePlannerImageCount, normalizeStoryResolution } from './job-limits.js'
 import { activeChannel } from './image-channels.js'
-import { usesWorldbook } from './generation-selection.js'
+import { plannerExtraFor, usesWorldbook } from './generation-selection.js'
 import {
   agentImageLayoutGuidance, storyImageSpacingGuidance, parseImagePlan, characterRoster,
   buildPlannerSystem,
@@ -51,21 +50,26 @@ export function createPlannerRequestBuilder({
     const { boundConfig: plannerConfig, filled: plannerInputs, scenario: plannerScenario, backend: plannerBackend } = plannerPipe
     body = plannerPipe.renderedScene
     const plannerMode = resolvePromptMode(plannerConfig, plannerBackend)
-    const configuredStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
-    const useStoryAgent = imageGeneration && cfg.storyImageAgentEnabled === true && (trial ? trial.agent : configuredStrategy !== 'original')
-    const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? DEFAULT_DRAW_STRATEGY : configuredStrategy
-    const originalPlanner = imageGeneration && plannerStrategy === 'original'
+    const plannerStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
+    const agentRequested = cfg.storyImageAgentEnabled === true && trial?.agent !== false
+    const originalPlanner = imageGeneration && plannerStrategy === 'original' && !agentRequested
     const want = imageGeneration ? normalizePlannerImageCount(Number(count) || cfg.plannerCount) : 0
-    const numbered = Array.isArray(paragraphs) ? paragraphs : trial
+    const numbered = Array.isArray(paragraphs) ? paragraphs : trial || agentRequested
       ? deps.tavern?.numberParagraphs?.(body) ?? body.split(/\r?\n[ \t]*\r?\n/u).map(text => text.trim()).filter(Boolean)
         .map((text, i) => ({ para: i + 1, text }))
       : null
     // The original planner emits text <image> blocks with verbatim story anchors.
     const toolPlanning = Boolean(imageGeneration && numbered && !originalPlanner)
+    const useStoryAgent = toolPlanning && agentRequested
+    const template = effectivePromptPreset(plannerConfig)
+    const plannerExtra = imageGeneration ? plannerExtraFor(plannerConfig, template) : cfg.plannerExtra
+    const plannerBlocks = activePromptBlocks(template?.structure, trial?.usage)
+    const templateBook = outputWorldbookId(plannerBlocks)
+    const bookId = templateBook ?? (usesWorldbook(cfg) ? cfg.worldbookBookId || '' : undefined)
     const [card, candidates, rules, playerName] = await Promise.all([
       currentCard(sessionId, turn),
       imageGeneration && sessionId && Number.isSafeInteger(turn) ? deps.tavern?.imagePackCharacters?.({ gameId: sessionId, turn }) : null,
-      usesWorldbook(cfg) ? worldbooks.plannerEntries(cfg.worldbookBookId, plannerMode, useStoryAgent && defaultStoryAgentWorldbook) : null,
+      bookId === undefined ? null : worldbooks.plannerEntries(bookId, plannerMode, useStoryAgent && defaultStoryAgentWorldbook, { strict: templateBook !== undefined }),
       toolPlanning && sessionId ? playerForSession(sessionId) : '',
     ])
     const visualSnapshot = { ...(historySnapshot ?? emptyCharacterSnapshot()), turn: Number(turn) || 0 }
@@ -92,7 +96,7 @@ export function createPlannerRequestBuilder({
     const plannerRoster = () => roster ??= characterRoster(plannerContext.definitions, { fullTraits: characterUpdates, text: body, identityReferences,
       strictWardrobe: ['natural', 'structured'].includes(plannerMode), includeOutfitBack: !originalPlanner,
       hasIdentityReference: person => Boolean(normalizeReferenceImage(person.referenceImage)) })
-    const storyAssets = toolPlanning && useStoryAgent
+    const storyAssets = useStoryAgent
       ? createStoryImageAssets({ definitions: () => scoped, config: cfg, paragraphs: numbered, outfitsFor: characterOutfits, styleLocked: Boolean(trial?.styleId || cfg.cardStyle?.id),
         promptMode: plannerMode, entryGroups: activePromptBlocks(plannerInputs.structure, trial?.usage).filter(b => b.kind === 'entries').map(b => String(b.entryGroup || '').trim().toLowerCase()),
         async wearing(paragraph, ids) {
@@ -128,14 +132,12 @@ export function createPlannerRequestBuilder({
     const drawBackend = effectiveConfiguredProvider(plannerConfig)
     const nativeBackend = drawBackend === 'novelai' && activeChannel(plannerConfig)?.options?.protocol === 'chat' ? 'chat' : drawBackend
     const readsChinese = plannerMode === 'structured' || chineseAllowed(plannerConfig, plannerWorkflow)
-      || plannerMode === 'natural' && ['openai', 'gemini', 'gemini-chat', 'grok', 'qwen', 'seedream'].includes(drawBackend)
+      || plannerMode === 'natural' && ['openai', 'gemini', 'gemini-chat', 'dsh-agy', 'grok', 'qwen', 'seedream'].includes(drawBackend)
     // 生图只依赖两样：正文本身，和「生成图片的世界书」+ 人物库。
     // 卡片自己的世界书是给叙事用的（NPC生成/宗门生成那类规则），掺进画面提示词只会带偏。
     const guidance = toolPlanning && usesWorldbook(cfg) ? '' : getPromptGuidance(plannerConfig, plannerBackend, { compact: true, usage: trial?.usage })
     const referenceGuidance = imageGeneration && planningGenerationMode === 'reference'
       ? referencePlannerGuidance(plannerContext.definitions, { structured: plannerMode === 'structured', prose: identityReferences, tool: toolPlanning }) : ''
-    const template = effectivePromptPreset(plannerConfig)
-    const plannerBlocks = activePromptBlocks(template?.structure, trial?.usage)
     const entryTrace = trial ? matchPromptEntries(cfg.promptEntries, plannerBlocks, body, { explain: true }) : null
     const entryMatches = imageGeneration ? entryTrace?.matches ?? matchPromptEntries(cfg.promptEntries, plannerBlocks, body) : []
     const sceneTerms = imageGeneration && !originalPlanner ? suggestPlannerSceneTerms(cfg.promptEntries, plannerBlocks, body) : []
@@ -166,17 +168,17 @@ export function createPlannerRequestBuilder({
       plannerMode === 'structured' && '使用中文填写画面、人物与动作字段。生图端会把它们编入中文画面分节。',
       '可用人物：\n' + toolCharacterList(scoped, playerName, characterUpdates),
       characterUpdates && '先输出 <character_updates>{"updates":[]}</character_updates>。仅记录正文明确的永久外貌变化或当前穿着。永久变化用 {id,name,permanent:true,fields:{字段:完整新描述},reason}，穿着变化用 {id,name,current:{outfit:已知穿着},reason}。没有变化时保留空数组。',
-      usesWorldbook(cfg) ? plannerContext.staticRules : guidance,
-      plannerContext.dynamicRules, cfg.plannerExtra, entryGuidance, referenceGuidance, suppressNegative,
+      plannerContext.staticRules, guidance,
+      plannerContext.dynamicRules, plannerExtra, entryGuidance, referenceGuidance, suppressNegative,
       plannerMaterials.selected.length && '仅本张采用以下主体、服装、视角和状态：' + JSON.stringify(plannerMaterials.selected.map(({ characterName, outfitName, angle, state }) => ({ characterName, outfitName, angle, state }))),
       '以上材料的画面规则继续适用。交付格式统一使用 draw_image：旧规则或工作台给出的 <images>、<image>、<regex> 和人物宏是旧协议示例，请将其中的场景、人物、镜头和挂载要求填入工具字段。'
     ].filter(Boolean).join('\n\n') : buildPlannerSystem({
-      rules: usesWorldbook(cfg) ? plannerContext.staticRules || (rules?.selected ? '' : BASIC_IMAGE_WORLDBOOK) : activePromptBlocks(template?.structure).some(block => block.kind === 'output') ? '' : BASIC_IMAGE_WORLDBOOK,
-      dynamicRules: usesWorldbook(cfg) ? plannerContext.dynamicRules : '',
+      rules: rules ? plannerContext.staticRules || (rules.selected ? '' : BASIC_IMAGE_WORLDBOOK) : plannerBlocks.some(block => block.kind === 'output') ? '' : BASIC_IMAGE_WORLDBOOK,
+      dynamicRules: plannerContext.dynamicRules,
       roster: plannerRoster(), rosterIndex: plannerContext.rosterIndex, count: want, visualEntries: [entryGuidance, plannerMaterials.selected.length
         ? '本次明确选择的主体与服装，只用于这次画面：\n' + JSON.stringify(plannerMaterials.selected.map(({ characterId, characterName, outfitId, outfitName, angle, state }) =>
           ({ characterId, characterName, outfitId, outfitName, angle, state }))) : ''].filter(Boolean).join('\n\n'),
-      extra: [cfg.plannerExtra, guidance, suppressNegative, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
+      extra: [plannerExtra, guidance, suppressNegative, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
       smartSelection: smart, characterUpdates, force: Boolean(force || manual), promptMode: plannerMode, compactWorldbook: true, identityReferences,
         referenceSubjects: imageGeneration && planningGenerationMode === 'reference', agentLayout, agentLayoutFormat, agentLayoutNotes,
     })
@@ -192,6 +194,10 @@ export function createPlannerRequestBuilder({
       plannerContext, plannerRoster, card, timelineDefinitions, packCharacters, scoped, visualSnapshot,
       agentLayout, agentLayoutKey, storyResolution, smart, smartRequested, toolPlanning, want,
       storyAssets, readDrawing, readImagePlans, mountInBody, template, templateKey, planningJobConfig,
+      ...(trial && rules && { worldbook: {
+        id: rules.id, name: rules.name,
+        included: plannerContext.diagnostics.includedEntries, omitted: plannerContext.diagnostics.omittedEntries,
+      } }),
       ...(trial && { plannerInputs, plannerScenario, plannerBlocks, plannerMaterials, entryTrace, entryMatches, sceneTerms }),
     }
   }

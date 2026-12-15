@@ -277,6 +277,7 @@ function sandbox(options = {}) {
   let respond = () => Promise.resolve({ updated: true })
   const document = { body: { appendChild() {} }, createElement(tag) {
     if (tag === 'div') return { isConnected: true, appendChild() {}, remove() {}, style: {} }
+    if (tag !== 'iframe') return { appendChild() {}, remove() {} }
     const frame = { contentWindow: { messages: [], postMessage(data) { this.messages.push(copy(data)) } }, style: {},
       addEventListener(type, run) { if (type === 'load') this.load = run }, remove() { this.removed = true }
     }
@@ -636,4 +637,36 @@ test('隐藏标签页上报 pageVisible=false 且未获权时不触发高频退�
   assert.equal(claims[1].args.pageVisible, true)
   assert.equal(h.module.inspect().active, true)
   h.module.dispose()
+})
+
+test('移动端可见页由服务端托管时不启动 2 秒高频退避轮询', async () => {
+  const h = host()
+  const calls = []
+  h.window.navigator = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148' }
+  h.window.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }
+  const mobileExec = h.client.createTavernScriptExecutionModule({
+    window: h.window,
+    rpc: (method, args, sessionId) => {
+      calls.push({ method, args, sessionId })
+      if (method === 'claimTavernScriptWork') return Promise.resolve({ active: false, ready: false, event: null, serverManaged: true })
+      return Promise.resolve({})
+    },
+    signals: { subscribe: () => () => {} },
+    invalidate() {},
+    startHeartbeat: null,
+    createRuntime: () => ({
+      sync() {},
+      inspect: () => ({ scripts: [] }),
+      deliver: () => Promise.resolve(),
+      dispose() {}
+    })
+  })
+  mobileExec.sync('M', view())
+  for (let i = 0; i < 6; i++) await tick()
+  const claim = calls.find(c => c.method === 'claimTavernScriptWork')
+  assert.equal(claim.args.pageActive, false)
+  assert.equal(claim.args.pageVisible, true)
+  const retryTimers = [...h.timers.values()].filter(timer => timer.delay <= 2000)
+  assert.equal(retryTimers.length, 0, '移动端 viewer 模式不应触发 250ms..2000ms 高频重试')
+  mobileExec.dispose()
 })

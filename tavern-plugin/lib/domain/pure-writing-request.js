@@ -2,7 +2,7 @@ import { isCompactionCheckpointMessage } from './compaction-checkpoint.js'
 import { inputKind } from './session-turn-input.js'
 import { promptSection } from './prompt-section.js'
 import { withCurrentWorldbook } from './session-stable-prefix.js'
-import { runtimePresetPhaseMessages } from './runtime-preset-lifecycle.js'
+import { normalizeRuntimeRequestRoles, runtimePresetPhaseMessages } from './runtime-preset-lifecycle.js'
 import { STORY_SUBMIT_TOOL_NAME } from './story-tool-submission.js'
 import { stripWritingSystemReminders, writingRequestMessages } from './writing-system-reminders.js'
 import receipts from './writing-material-receipts.cjs'
@@ -73,7 +73,7 @@ export function pureWritingSystemSections(fixedSections, frame, back = []) {
   const hasAutomaticWorldbook = Boolean(frame.source?.worldBook?.automaticContext && String(frame.source.worldBook.automaticContext).trim())
   for (const item of frame.contributions || []) {
     const source = item?.source || {}
-    if (!item?.text || source.writingReference === true) continue
+    if (!item?.text || source.writingReference === true || source.stage === 'debug-directive') continue
     if (source.stage === 'runtime-preset') {
       sections.push({ name: 'tavern:runtime-preset-middle', text: item.text, ...(source.role ? { role: source.role } : {}) })
     } else if (source.stage === 'context-plan') {
@@ -179,7 +179,10 @@ export function projectPureWritingRequest(request, { context, injection, frame, 
     .map(item => item.text).join('\n\n')
   if (referenceText) messages.push(pureWritingInjection({ ...frame, frameId: frame.frameId + ':reference' }, referenceText))
   if (preset) messages.push(...runtimePresetPhaseMessages(preset, 'back'))
+  const debugDirectiveText = (frame?.contributions || []).filter(item => item.source?.stage === 'debug-directive')
+    .map(item => item.text).join('\n\n')
+  if (debugDirectiveText) messages.push(pureWritingInjection({ ...frame, frameId: frame.frameId + ':debug-directive' }, debugDirectiveText))
   // Existing host protocol choices refer to the tool list that was replaced.
   const { toolChoice, ...base } = request
-  return { ...base, system: preset?.system ?? context.system, messages, tools: pureWritingTools(request.tools, { allowSubmitStory }) }
+  return { ...base, system: preset?.system ?? context.system, messages: normalizeRuntimeRequestRoles(messages), tools: pureWritingTools(request.tools, { allowSubmitStory }) }
 }

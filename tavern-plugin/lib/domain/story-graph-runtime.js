@@ -12,7 +12,7 @@ import {
   formatVariableDirectoryDelta,
   mergePhasedMvuIntoVariables
 } from './story-graph-mvu.js'
-import { isMvuUpdateEntry } from './worldbook-mvu-entry.js'
+import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 
 const INITVAR_TITLE = /^\s*(?:\d+[a-z]?[_\s.-]*)?\[initvar\]/i
 
@@ -20,7 +20,7 @@ function summarizeWorldBookForUi(loaded) {
   if (!loaded) return null
   const entries = (loaded.view?.entries || []).map(entry => {
     const title = String(entry.title || entry.comment || entry.name || '未命名条目')
-    const kind = INITVAR_TITLE.test(title) ? 'initvar' : isMvuUpdateEntry(entry) ? 'mvu_update' : entry.constant ? 'constant' : 'keyword'
+    const kind = INITVAR_TITLE.test(title) ? 'initvar' : isMvuUpdateEntry(entry) ? 'mvu_update' : isMvuCodeEntry(entry) ? 'mvu_code' : entry.constant ? 'constant' : 'keyword'
     return {
       uid: entry.uid ?? entry.sourceUid ?? entry.ref,
       title,
@@ -91,6 +91,7 @@ export function createStoryGraphRuntime({
   chatForSession,
   listCardPaths,
   readCardName,
+  mvuForegroundPolicyFor = null,
   logger = console
 }) {
   async function initializeForCard(cardPath) {
@@ -171,9 +172,12 @@ export function createStoryGraphRuntime({
     const nextState = result.state
     const deltas = []
     let variablesUpdated = false
+    const foregroundPolicy = typeof mvuForegroundPolicyFor === 'function'
+      ? await mvuForegroundPolicyFor(chat, chat.sessionId).catch(() => null)
+      : null
 
     if (nextState.pendingDirectoryDelta?.addedPaths?.length) {
-      deltas.push(formatVariableDirectoryDelta(nextState.pendingDirectoryDelta.nodeTitle, nextState.pendingDirectoryDelta.addedPaths))
+      deltas.push(formatVariableDirectoryDelta(nextState.pendingDirectoryDelta.nodeTitle, nextState.pendingDirectoryDelta.addedPaths, foregroundPolicy))
       nextState.pendingDirectoryDelta = null
     }
 
@@ -181,7 +185,7 @@ export function createStoryGraphRuntime({
       const mvuRes = await applyPhasedMvuForNode({ chat, bundle, targetNodeId: result.toNodeId, state: nextState })
       variablesUpdated = mvuRes.variablesUpdated
       if (mvuRes.addedPaths.length) {
-        deltas.push(formatVariableDirectoryDelta(mvuRes.nodeTitle, mvuRes.addedPaths))
+        deltas.push(formatVariableDirectoryDelta(mvuRes.nodeTitle, mvuRes.addedPaths, foregroundPolicy))
       }
     }
 

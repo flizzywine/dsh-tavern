@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { createServerTemplateRuntime } from '../tavern-plugin/lib/domain/server-template-runtime.js'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServerTemplateRuntime, resolveTemplateWorkerReadAllowList } from '../tavern-plugin/lib/domain/server-template-runtime.js'
+import { createServerScriptExecutor } from '../tavern-plugin/lib/domain/server-script-executor.js'
+import { buildSandboxedWorkerSpawnOptions } from '../tavern-plugin/lib/domain/sandbox-worker-exec.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 
@@ -309,4 +314,82 @@ test('模板运行时环境变量可配置 maxSessions、idleMs 与冷启动并�
   process.env.DSH_TAVERN_TEMPLATE_MAX_SESSIONS = '99'
   process.env.DSH_TAVERN_TEMPLATE_MAX_CONCURRENT_STARTS = '1'
   assert.throws(() => createServerTemplateRuntime({ rpc: async () => ({}) }), RangeError)
+})
+
+test('resolveTemplateWorkerReadAllowList 解析跨目录软链依赖真实路径、去重、跳过无效链接且不扩大权限范围', t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-template-allow-fs-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+
+  const pluginDir = join(root, 'plugin')
+  const realModulesDir = join(root, 'real-node-modules')
+  const linkedModulesDir = join(pluginDir, 'node_modules')
+  const externalStore = join(root, 'external-runtime', 'node_modules')
+  const externalWs = join(externalStore, 'ws')
+  const externalScoped = join(externalStore, '@scope', 'pkg')
+  const unrelatedSibling = join(externalStore, 'secret-sibling')
+  const internalPnpmPkg = join(realModulesDir, '.pnpm', 'foo@1.0.0', 'node_modules', 'foo')
+
+  mkdirSync(pluginDir, { recursive: true })
+  mkdirSync(join(realModulesDir, '@scope'), { recursive: true })
+  mkdirSync(internalPnpmPkg, { recursive: true })
+  mkdirSync(externalWs, { recursive: true })
+  mkdirSync(externalScoped, { recursive: true })
+  mkdirSync(unrelatedSibling, { recursive: true })
+
+  symlinkSync(realModulesDir, linkedModulesDir, 'dir')
+  symlinkSync(externalWs, join(realModulesDir, 'ws'), 'dir')
+  symlinkSync(externalWs, join(realModulesDir, 'ws-dup'), 'dir')
+  symlinkSync(externalScoped, join(realModulesDir, '@scope', 'pkg'), 'dir')
+  symlinkSync(internalPnpmPkg, join(realModulesDir, 'foo'), 'dir')
+  symlinkSync(join(root, 'does-not-exist'), join(realModulesDir, 'broken-link'), 'dir')
+
+  const allowed = resolveTemplateWorkerReadAllowList([pluginDir], [linkedModulesDir])
+  const realWs = realpathSync(externalWs)
+  const realScoped = realpathSync(externalScoped)
+  const realModules = realpathSync(realModulesDir)
+  const realInternal = realpathSync(internalPnpmPkg)
+  const realExternalStore = realpathSync(externalStore)
+  const realUnrelated = realpathSync(unrelatedSibling)
+
+  assert.ok(allowed.includes(realpathSync(pluginDir)))
+  assert.ok(allowed.includes(realModules))
+  assert.ok(allowed.includes(realWs))
+  assert.ok(allowed.includes(realScoped))
+  assert.equal(allowed.filter(p => p === realWs).length, 1, '重复软链目标应去重')
+  assert.ok(!allowed.includes(realInternal), '已在 modules 目录内的内部软链无需冗余追加')
+  assert.ok(!allowed.includes(realExternalStore), '不应放宽到整个外部父目录')
+  assert.ok(!allowed.includes(realUnrelated), '不应放宽到外部无关同级目录')
+})
+
+test('server-script-executor 复用共享沙箱参数并包含软链解析后的 --allow-fs-read', async () => {
+  const captured = []
+  const fakeSpawn = (scriptPath, args, options) => {
+    captured.push({ scriptPath, args, options })
+    const child = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.stderr.setEncoding = () => {}
+    child.connected = false
+    child.send = () => {}
+    child.kill = () => {}
+    queueMicrotask(() => child.emit('message', { type: 'started' }))
+    return child
+  }
+  const executor = createServerScriptExecutor({
+    spawn: fakeSpawn,
+    handle: () => {},
+    subscribeSignals: () => () => {},
+    logger: { log() {}, warn() {}, error() {} },
+  })
+  executor.demand('s-script-allow')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  executor.dispose()
+  assert.equal(captured.length, 1)
+  const execArgv = captured[0].options.execArgv
+  assert.ok(execArgv.includes('--experimental-vm-modules'))
+  assert.ok(execArgv.some(arg => arg === '--permission' || arg === '--experimental-permission'))
+  const allowArgs = execArgv.filter(arg => arg.startsWith('--allow-fs-read='))
+  assert.ok(allowArgs.length >= 2, '应包含插件目录与模块目录的 --allow-fs-read')
+  const built = buildSandboxedWorkerSpawnOptions({ baseDirs: [], moduleDirs: [], heapMb: 128, extraExecArgv: ['--no-warnings'] })
+  assert.ok(built.execArgv.includes('--no-warnings'))
+  assert.ok(built.execArgv.includes('--max-old-space-size=128'))
 })

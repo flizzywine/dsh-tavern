@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { assertPluginJson } from './tavern-chat-plugin-data.js'
 import { gameModeForegroundId } from './game-mode-foreground.js'
 
@@ -10,56 +10,127 @@ function json(value) {
   return clone(value)
 }
 
-export const UNDO_STEPS = 30, MAX_FRAMES = UNDO_STEPS + 1, AUTOSAVES = 10, SAVE_SLOTS = 20
+function fail(message, code) {
+  return Object.assign(new Error(message), { code })
+}
 
-// Loading starts a new conversation history, but earlier frames remain available for undo.
-function historyThrough(doc, index) {
-  const frames = doc.frames.slice(0, index + 1)
-  const root = frames.findLastIndex(frame => frame.conversationRoot)
-  return root < 0 ? frames : frames.slice(root)
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
+  const keys = Object.keys(value).sort()
+  return '{' + keys.map(k => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}'
 }
-function standaloneFrame(doc, index) {
-  const frame = { ...doc.frames[index] }
-  const checkpoints = Object.assign({}, ...historyThrough(doc, index).map(row => row.conversationCheckpoints))
-  if (Object.keys(checkpoints).length) frame.conversationCheckpoints = checkpoints
-  return frame
+
+function digestJson(value) {
+  return 'sha256:' + createHash('sha256').update(canonicalJson(value)).digest('hex')
 }
-// Old games can have up to 2000 frames. Keep the current node, its past and any redo steps that fit.
-function fitWindow(doc) {
-  if (doc.frames.length <= MAX_FRAMES) return
-  const first = Math.max(0, doc.cursor - UNDO_STEPS)
-  doc.frames = [standaloneFrame(doc, first), ...doc.frames.slice(first + 1, first + MAX_FRAMES)]
-  doc.cursor -= first
+
+function normalizeStringList(value, label) {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw fail(label + ' 必须为字符串数组', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+  const seen = new Set()
+  const out = []
+  for (const item of value) {
+    if (typeof item !== 'string' || !item.trim() || item.length > 256) {
+      throw fail(label + ' 只能包含 1-256 字符的非空字符串', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+    }
+    if (!seen.has(item)) {
+      seen.add(item)
+      out.push(item)
+    }
+  }
+  return out
 }
-function pushFrame(doc, frame) {
-  doc.frames.length = doc.cursor + 1
-  doc.frames.push(frame)
-  doc.cursor++
+
+function normalizeHandoffConfig(handoff) {
+  if (handoff === undefined || handoff === null) return null
+  if (typeof handoff !== 'object' || Array.isArray(handoff)) throw new Error('玩法 handoff 必须为对象')
+  if (!Number.isSafeInteger(handoff.contractVersion) || handoff.contractVersion < 1) {
+    throw new Error('玩法 handoff 需要正整数 contractVersion')
+  }
+  if (typeof handoff.initialize !== 'function') throw new Error('玩法 handoff 需要 initialize 函数')
+  if (handoff.supports !== undefined && typeof handoff.supports !== 'function') {
+    throw new Error('玩法 handoff.supports 必须为函数')
+  }
+  if (handoff.deferAutoStart !== undefined && typeof handoff.deferAutoStart !== 'boolean') {
+    throw new Error('玩法 handoff.deferAutoStart 必须为布尔值')
+  }
+  return {
+    contractVersion: handoff.contractVersion,
+    supports: handoff.supports || null,
+    initialize: handoff.initialize,
+    deferAutoStart: handoff.deferAutoStart === true,
+  }
 }
-function savedNode(doc) {
-  const { id, actionId, events, ...node } = standaloneFrame(doc, doc.cursor)
-  return clone(node)
+
+function normalizeSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    throw fail('snapshot 必须为 JSON 对象', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+  }
+  const copy = json(snapshot)
+  if (typeof copy.snapshotDigest !== 'string' || !copy.snapshotDigest.trim() || copy.snapshotDigest.length > 256) {
+    throw fail('snapshot.snapshotDigest 必须为非空字符串', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+  }
+  if (copy.schemaVersion !== undefined && (!Number.isSafeInteger(copy.schemaVersion) || copy.schemaVersion < 1)) {
+    throw fail('snapshot.schemaVersion 必须为正整数', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+  }
+  return copy
 }
-function saveName(value, what) {
-  const name = typeof value === 'string' ? value.trim() : ''
-  if (!name || name.length > 80) throw new Error(what + '需要 1–80 字的名称')
-  return name
+
+function normalizeRequestId(requestId) {
+  if (requestId === undefined || requestId === null) return null
+  if (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 256) {
+    throw fail('requestId 必须为 1-256 字符的非空字符串', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+  }
+  return requestId.trim()
 }
-function saveSlot(value) {
-  if (!Number.isSafeInteger(value) || value < 1 || value > SAVE_SLOTS) throw new Error('存档栏位只能是 1–' + SAVE_SLOTS)
-  return value
+
+function engineInfo(provider) {
+  return { pluginId: provider.owner, gameMode: provider.name, version: provider.version }
+}
+
+function adapterInfo(provider) {
+  return provider.handoff ? { contractVersion: provider.handoff.contractVersion } : null
+}
+
+function handoffProofFromDoc(doc, verifiedStateDigest) {
+  const h = doc.handoff
+  return {
+    accepted: true,
+    gameModeKey: doc.key,
+    engine: { pluginId: h.pluginId, gameMode: h.gameMode, version: h.version },
+    adapter: { contractVersion: h.contractVersion },
+    snapshotDigest: h.snapshotDigest,
+    stateDigest: verifiedStateDigest,
+    revision: h.revision,
+    currentRevision: doc.revision,
+    slotIds: [...(h.slotIds || [])],
+    unsupportedFields: [...(h.unsupportedFields || [])],
+  }
+}
+
+function linkSignal(controller, externalSignal) {
+  if (!externalSignal) return () => {}
+  if (externalSignal.aborted) {
+    controller.abort(externalSignal.reason || new Error('玩法交接已取消'))
+    return () => {}
+  }
+  const onAbort = () => controller.abort(externalSignal.reason || new Error('玩法交接已取消'))
+  externalSignal.addEventListener('abort', onAbort, { once: true })
+  return () => externalSignal.removeEventListener('abort', onAbort)
 }
 
 // One durable document is the transaction: cursor, snapshots and accepted actions.
 // Agents are disposable executors; only the state returned by advance is authoritative.
-export function createPluginGameModes({ read, write, allowed, runAgent, foreground, changed = () => {}, timeoutMs = 600000 }) {
-  const providers = new Map(), running = new Map()
+export function createPluginGameModes({ read, write, allowed, runAgent, foreground, cardGameModeOf = null, isCardScoped = null, changed = () => {}, timeoutMs = 600000 }) {
+  const providers = new Map(), running = new Map(), autoStartHolds = new Map()
   function register(owner, input) {
     if (!keyPattern.test(input?.name) || !Number.isSafeInteger(input?.version) || input.version < 1) throw new Error('玩法需要 name 和正整数 version')
     for (const name of ['create', 'advance', 'project']) if (typeof input[name] !== 'function') throw new Error('玩法需要 ' + name)
+    const handoff = normalizeHandoffConfig(input.handoff)
     const key = owner + ':' + input.name
     if (providers.has(key)) throw new Error('玩法已注册：' + key)
-    const provider = { ...input, owner, key }
+    const provider = { ...input, handoff, owner, key }
     providers.set(key, provider)
     return () => {
       providers.delete(key)
@@ -89,8 +160,6 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       await foreground(gameId, { key: doc.key, revision: doc.revision, text })
     }
     return { key: doc.key, revision: doc.revision, cursor: doc.cursor, length: doc.frames.length,
-      autosaves: (doc.autosaves ?? []).map(({ id, label, at }) => ({ id, label, at })),
-      saves: (doc.saves ?? []).map(({ slot, name, at }) => ({ slot, name, at })), saveSlots: SAVE_SLOTS,
       foreground: hasForeground, foregroundMessageId: hasForeground ? gameModeForegroundId(doc.key, text) : null,
       busy: running.has(gameId), data: publicView }
   }
@@ -111,24 +180,9 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       const provider = await providerFor(gameId, previous?.key || request.key, previous?.version)
       run.key = provider.key
       const doc = previous ? clone(previous) : { key: provider.key, version: provider.version, revision: 0, cursor: -1, frames: [] }
-      doc.autosaves ??= []
-      doc.saves ??= []
       if (request.op === 'seek') {
         if (!Number.isSafeInteger(request.cursor) || !doc.frames[request.cursor]) throw new Error('无效的玩法节点')
         doc.cursor = request.cursor
-      } else if (request.op === 'save') {
-        const slot = saveSlot(request.slot)
-        doc.saves = [...doc.saves.filter(save => save.slot !== slot), { slot, name: saveName(request.name, '存档'), at: new Date().toISOString(), node: savedNode(doc) }]
-          .sort((a, b) => a.slot - b.slot)
-      } else if (request.op === 'delete-save') {
-        const slot = saveSlot(request.slot)
-        if (!doc.saves.some(save => save.slot === slot)) throw new Error('这个存档栏是空的')
-        doc.saves = doc.saves.filter(save => save.slot !== slot)
-      } else if (request.op === 'load') {
-        const slot = request.autosave === undefined ? saveSlot(request.slot) : null
-        const save = slot === null ? doc.autosaves.find(row => row.id === request.autosave) : doc.saves.find(row => row.slot === slot)
-        if (!save) throw new Error('存档不存在')
-        pushFrame(doc, { ...clone(save.node), id: randomUUID(), actionId: request.actionId || randomUUID(), conversationRoot: true, events: [] })
       } else {
         if (!['create', 'advance'].includes(request.op)) throw new Error('未知玩法操作')
         run.conversations = { doc, checkpoints: new Map(), talking: new Set() }
@@ -145,12 +199,12 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         signal.throwIfAborted()
         const state = json(result.state), events = json(result.events ?? [])
         if (!Array.isArray(events)) throw new Error('events 必须为数组')
-        const autosave = result.autosave === undefined ? null : saveName(result.autosave, '自动存档')
-        pushFrame(doc, { id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
+        doc.frames = doc.frames.slice(0, doc.cursor + 1)
+        if (doc.frames.length >= 2000) throw new Error('玩法节点达到 2000 条上限')
+        doc.frames.push({ id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
           ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}) })
-        if (autosave) doc.autosaves = [...doc.autosaves, { id: randomUUID(), label: autosave, at: new Date().toISOString(), node: savedNode(doc) }].slice(-AUTOSAVES)
+        doc.cursor++
       }
-      fitWindow(doc)
       // Validate the public projection before committing, so a broken result never becomes current.
       const projected = json(await provider.project({ state: clone(doc.frames[doc.cursor].state) }))
       if (typeof foreground === 'function' && typeof provider.foreground === 'function') await foregroundText(provider, projected)
@@ -174,7 +228,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (!own) return null
     if (own.talking.has(member)) throw new Error('同一成员的连续对话不能同时进行')
     own.talking.add(member)
-    const checkpoint = own.checkpoints.get(member) ?? historyThrough(own.doc, own.doc.cursor)
+    const checkpoint = own.checkpoints.get(member) ?? own.doc.frames.slice(0, own.doc.cursor + 1)
       .findLast(frame => Object.hasOwn(frame.conversationCheckpoints ?? {}, member))?.conversationCheckpoints[member]
     return {
       checkpoint: checkpoint ? clone(checkpoint) : null,
@@ -185,12 +239,313 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       release() { own.talking.delete(member) }
     }
   }
-  return { register, view, execute, conversation, active: async gameId => Boolean(await read(gameId)),
+  async function resolveTargetProvider(gameId, gameModeKey) {
+    if (gameModeKey !== undefined && gameModeKey !== null && gameModeKey !== '') {
+      if (typeof gameModeKey !== 'string') throw fail('gameModeKey 必须为字符串', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+      const provider = providers.get(gameModeKey)
+      if (!provider) return { provider: null, reason: 'NO_GAME_MODE', gameModeKey, engine: null }
+      try { await allowed(provider.owner, gameId) }
+      catch { return { provider: null, reason: 'PLUGIN_DISABLED', gameModeKey, engine: engineInfo(provider) } }
+      return { provider, reason: null, gameModeKey: provider.key, engine: engineInfo(provider) }
+    }
+    const cardKey = typeof cardGameModeOf === 'function' ? String(await cardGameModeOf(gameId) || '') : ''
+    if (cardKey) {
+      const provider = providers.get(cardKey)
+      if (!provider) return { provider: null, reason: 'NO_GAME_MODE', gameModeKey: cardKey, engine: null }
+      try { await allowed(provider.owner, gameId) }
+      catch { return { provider: null, reason: 'PLUGIN_DISABLED', gameModeKey: cardKey, engine: engineInfo(provider) } }
+      return { provider, reason: null, gameModeKey: provider.key, engine: engineInfo(provider) }
+    }
+    const allowedProviders = []
+    for (const p of providers.values()) {
+      try { await allowed(p.owner, gameId); allowedProviders.push(p) } catch {}
+    }
+    const handoffProviders = allowedProviders.filter(p => Boolean(p.handoff))
+    if (handoffProviders.length === 1) {
+      const provider = handoffProviders[0]
+      return { provider, reason: null, gameModeKey: provider.key, engine: engineInfo(provider) }
+    }
+    if (handoffProviders.length > 1) {
+      if (typeof isCardScoped === 'function') {
+        const scoped = []
+        for (const p of handoffProviders) {
+          if (await isCardScoped(p.owner)) scoped.push(p)
+        }
+        if (scoped.length === 1) {
+          const provider = scoped[0]
+          return { provider, reason: null, gameModeKey: provider.key, engine: engineInfo(provider) }
+        }
+      }
+      return { provider: null, reason: 'AMBIGUOUS_TARGET', gameModeKey: null, engine: null }
+    }
+    if (allowedProviders.length > 0) {
+      const provider = allowedProviders[0]
+      return { provider, reason: null, gameModeKey: provider.key, engine: engineInfo(provider) }
+    }
+    return { provider: null, reason: 'NO_GAME_MODE', gameModeKey: null, engine: null }
+  }
+
+  async function checkSupports(provider, { gameId, snapshot, signal }) {
+    if (!provider.handoff.supports) return { supported: true, reason: null }
+    const controller = new AbortController()
+    const unlink = linkSignal(controller, signal)
+    const timer = setTimeout(() => controller.abort(new Error('玩法交接探测超时')), Math.min(timeoutMs, 30000))
+    const aborted = new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }))
+    try {
+      const raw = await Promise.race([
+        Promise.resolve().then(() => provider.handoff.supports({
+          gameId,
+          snapshot: snapshot === undefined || snapshot === null ? null : json(snapshot),
+          signal: controller.signal,
+        })),
+        aborted,
+      ])
+      controller.signal.throwIfAborted()
+      if (typeof raw === 'boolean') return { supported: raw, reason: raw ? null : 'REJECTED_BY_ADAPTER' }
+      if (raw && typeof raw === 'object' && typeof raw.supported === 'boolean') {
+        return { supported: raw.supported, reason: raw.supported ? null : (typeof raw.reason === 'string' && raw.reason ? raw.reason : 'REJECTED_BY_ADAPTER') }
+      }
+      return { supported: false, reason: 'INVALID_SUPPORTS_RESULT' }
+    } finally {
+      clearTimeout(timer)
+      unlink()
+    }
+  }
+
+  async function resolveHandoff(gameId, { gameModeKey, contractVersion, snapshot, signal } = {}) {
+    signal?.throwIfAborted()
+    if (contractVersion !== undefined && (!Number.isSafeInteger(contractVersion) || contractVersion < 1)) {
+      throw fail('contractVersion 必须为正整数', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+    }
+    const snapshotCopy = snapshot === undefined || snapshot === null ? null : json(snapshot)
+    const target = await resolveTargetProvider(gameId, gameModeKey)
+    if (!target.provider) {
+      return { supported: false, reason: target.reason, gameModeKey: target.gameModeKey, engine: target.engine, adapter: null }
+    }
+    const provider = target.provider
+    if (!provider.handoff) {
+      return { supported: false, reason: 'HANDOFF_UNSUPPORTED', gameModeKey: provider.key, engine: engineInfo(provider), adapter: null }
+    }
+    if (contractVersion !== undefined && provider.handoff.contractVersion !== contractVersion) {
+      return { supported: false, reason: 'CONTRACT_VERSION_MISMATCH', gameModeKey: provider.key, engine: engineInfo(provider), adapter: adapterInfo(provider) }
+    }
+    try {
+      const check = await checkSupports(provider, { gameId, snapshot: snapshotCopy, signal })
+      if (!check.supported) {
+        return { supported: false, reason: check.reason, gameModeKey: provider.key, engine: engineInfo(provider), adapter: adapterInfo(provider) }
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error
+      return { supported: false, reason: String(error?.message || 'ADAPTER_ERROR'), gameModeKey: provider.key, engine: engineInfo(provider), adapter: adapterInfo(provider) }
+    }
+    return {
+      supported: true,
+      reason: null,
+      gameModeKey: provider.key,
+      engine: engineInfo(provider),
+      adapter: adapterInfo(provider),
+    }
+  }
+
+  function verifyDocReadback(doc, { gameModeKey, snapshotDigest } = {}) {
+    if (!doc || !doc.handoff) throw fail('本局没有已提交的玩法交接记录', 'TAVERN_GAME_MODE_HANDOFF_NOT_FOUND')
+    if (gameModeKey && doc.key !== gameModeKey) {
+      throw fail('交接记录的玩法标识与请求不匹配', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
+    }
+    if (snapshotDigest && doc.handoff.snapshotDigest !== snapshotDigest) {
+      throw fail('交接记录的 snapshotDigest 与请求不匹配', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
+    }
+    if (!Array.isArray(doc.frames) || doc.frames.length < 1) {
+      throw fail('交接记录缺少初始状态帧', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
+    }
+    const computedStateDigest = digestJson(doc.frames[0].state)
+    if (computedStateDigest !== doc.handoff.stateDigest) {
+      throw fail('已持久化状态摘要与交接记录不一致', 'TAVERN_GAME_MODE_HANDOFF_MISMATCH')
+    }
+    return handoffProofFromDoc(doc, computedStateDigest)
+  }
+
+  async function initializeHandoff(gameId, callerOwner, { gameModeKey, contractVersion, snapshot, requestId, signal } = {}) {
+    signal?.throwIfAborted()
+    if (contractVersion !== undefined && (!Number.isSafeInteger(contractVersion) || contractVersion < 1)) {
+      throw fail('contractVersion 必须为正整数', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+    }
+    const snapshotCopy = normalizeSnapshot(snapshot)
+    const normalizedRequestId = normalizeRequestId(requestId)
+    const target = await resolveTargetProvider(gameId, gameModeKey)
+    if (!target.provider) {
+      throw fail('目标玩法不可用：' + target.reason, 'TAVERN_GAME_MODE_HANDOFF_UNAVAILABLE')
+    }
+    const provider = target.provider
+    if (!provider.handoff) {
+      throw fail('目标玩法未声明支持 handoff：' + provider.key, 'TAVERN_GAME_MODE_HANDOFF_UNSUPPORTED')
+    }
+    if (contractVersion !== undefined && provider.handoff.contractVersion !== contractVersion) {
+      throw fail('目标玩法 handoff 契约版本不兼容', 'TAVERN_GAME_MODE_HANDOFF_VERSION_MISMATCH')
+    }
+    if (running.has(gameId)) throw fail('玩法正在运行', 'TAVERN_GAME_MODE_BUSY')
+
+    const controller = new AbortController(), runSignal = controller.signal
+    const unlink = linkSignal(controller, signal)
+    const run = { controller, key: provider.key }
+    running.set(gameId, run)
+    const timer = setTimeout(() => controller.abort(new Error('玩法操作超时')), timeoutMs)
+    const aborted = new Promise((_, reject) => runSignal.addEventListener('abort', () => reject(runSignal.reason), { once: true }))
+    let active = true
+    let committedProof = null
+
+    const work = async () => {
+      const previous = await read(gameId)
+      if (previous) {
+        if (!previous.handoff) {
+          throw fail('本局已有玩法状态，不能由外部交接重新初始化', 'TAVERN_GAME_MODE_HANDOFF_CONFLICT')
+        }
+        if (previous.key !== provider.key) {
+          throw fail('本局已由其他玩法初始化', 'TAVERN_GAME_MODE_HANDOFF_CONFLICT')
+        }
+        if (previous.handoff.snapshotDigest !== snapshotCopy.snapshotDigest) {
+          throw fail('本局已由不同起始快照初始化', 'TAVERN_GAME_MODE_HANDOFF_CONFLICT')
+        }
+        if (normalizedRequestId && previous.handoff.requestId && previous.handoff.requestId !== normalizedRequestId) {
+          throw fail('requestId 与已提交交接不匹配', 'TAVERN_GAME_MODE_HANDOFF_CONFLICT')
+        }
+        await providerFor(gameId, previous.key, previous.version)
+        committedProof = verifyDocReadback(previous, { gameModeKey: provider.key, snapshotDigest: snapshotCopy.snapshotDigest })
+        return
+      }
+
+      const check = await checkSupports(provider, { gameId, snapshot: snapshotCopy, signal: runSignal })
+      if (!check.supported) {
+        throw fail('目标玩法拒绝接收此起始快照：' + check.reason, 'TAVERN_GAME_MODE_HANDOFF_UNSUPPORTED')
+      }
+
+      await providerFor(gameId, provider.key, provider.version)
+      const doc = { key: provider.key, version: provider.version, revision: 0, cursor: -1, frames: [] }
+      run.conversations = { doc, checkpoints: new Map(), talking: new Set() }
+      const context = {
+        gameId,
+        signal: runSignal,
+        agent: async ({ id, member, system, prompt }) => {
+          if (!active) throw new Error('玩法操作已结束')
+          runSignal.throwIfAborted()
+          if (!keyPattern.test(id) || typeof system !== 'string' || !system.trim() || typeof prompt !== 'string') throw new Error('Agent 需要 id、system、prompt')
+          if (system.length + prompt.length > 200000) throw new Error('Agent 上下文超过限制')
+          if (member !== undefined && !keyPattern.test(member)) throw new Error('Agent 成员名称无效')
+          return runAgent({ gameId, owner: provider.owner, id, member, system, prompt, signal: runSignal })
+        },
+      }
+      const result = await provider.handoff.initialize({ ...context, snapshot: clone(snapshotCopy) })
+      runSignal.throwIfAborted()
+      if (!result || typeof result !== 'object' || Array.isArray(result) || !Object.hasOwn(result, 'state')) {
+        throw fail('handoff.initialize 必须返回包含 state 的对象', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+      }
+      const state = json(result.state)
+      const events = json(result.events ?? [])
+      if (!Array.isArray(events)) throw new Error('events 必须为数组')
+      const slotIds = normalizeStringList(result.slotIds, 'slotIds')
+      const unsupportedFields = normalizeStringList(result.unsupportedFields, 'unsupportedFields')
+      const stateDigest = digestJson(state)
+
+      doc.frames.push({
+        id: randomUUID(),
+        actionId: normalizedRequestId || randomUUID(),
+        state,
+        events,
+        ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}),
+      })
+      doc.cursor = 0
+      doc.revision = 1
+      doc.handoff = {
+        pluginId: provider.owner,
+        gameMode: provider.name,
+        version: provider.version,
+        contractVersion: provider.handoff.contractVersion,
+        requestId: normalizedRequestId,
+        snapshotDigest: snapshotCopy.snapshotDigest,
+        stateDigest,
+        revision: doc.revision,
+        slotIds,
+        unsupportedFields,
+        caller: callerOwner,
+      }
+
+      // Validate the public projection before committing, so a broken result never becomes current.
+      const projected = json(await provider.project({ state: clone(state) }))
+      if (typeof foreground === 'function' && typeof provider.foreground === 'function') await foregroundText(provider, projected)
+      await providerFor(gameId, doc.key, doc.version)
+      runSignal.throwIfAborted()
+      if (Buffer.byteLength(JSON.stringify(doc)) > 64 * 1024 * 1024) throw new Error('玩法存档超过 64 MB')
+      await write(gameId, null, doc)
+      autoStartHolds.delete(gameId)
+      changed(gameId)
+      committedProof = handoffProofFromDoc(doc, stateDigest)
+    }
+
+    try { await Promise.race([work(), aborted]) }
+    finally {
+      active = false
+      run.conversations = null
+      clearTimeout(timer)
+      unlink()
+      if (running.get(gameId) === run) running.delete(gameId)
+      changed(gameId)
+    }
+    return committedProof
+  }
+
+  async function readbackHandoff(gameId, { gameModeKey, snapshotDigest, signal } = {}) {
+    signal?.throwIfAborted()
+    if (gameModeKey !== undefined && gameModeKey !== null && typeof gameModeKey !== 'string') {
+      throw fail('gameModeKey 必须为字符串', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+    }
+    if (snapshotDigest !== undefined && snapshotDigest !== null && typeof snapshotDigest !== 'string') {
+      throw fail('snapshotDigest 必须为字符串', 'TAVERN_GAME_MODE_HANDOFF_INVALID')
+    }
+    const doc = await read(gameId)
+    const proof = verifyDocReadback(doc, { gameModeKey: gameModeKey || undefined, snapshotDigest: snapshotDigest || undefined })
+    await providerFor(gameId, doc.key, doc.version)
+    signal?.throwIfAborted()
+    return proof
+  }
+
+  function reserveAutoStart(owner, gameId) {
+    let holds = autoStartHolds.get(gameId)
+    if (!holds) { holds = new Set(); autoStartHolds.set(gameId, holds) }
+    const token = { owner }
+    holds.add(token)
+    changed(gameId)
+    return () => {
+      const current = autoStartHolds.get(gameId)
+      if (!current || !current.delete(token)) return
+      if (current.size === 0) autoStartHolds.delete(gameId)
+      changed(gameId)
+    }
+  }
+
+  function autoStartSuppressed(gameId, startKey) {
+    if (running.has(gameId)) return true
+    if (autoStartHolds.get(gameId)?.size > 0) return true
+    if (startKey && providers.get(startKey)?.handoff?.deferAutoStart === true) return true
+    return false
+  }
+
+  return { register, view, execute, conversation,
+    resolveHandoff, initializeHandoff, readbackHandoff, reserveAutoStart, autoStartSuppressed,
+    busy: gameId => running.has(gameId),
+    active: async gameId => Boolean(await read(gameId)),
     stop(gameId) { running.get(gameId)?.controller.abort(new Error('玩家已停止玩法')); },
     async list(gameId) {
       const result = []
       for (const p of providers.values()) {
-        try { await allowed(p.owner, gameId); result.push({ key: p.key, title: p.title || p.name, version: p.version }) } catch {}
+        try {
+          await allowed(p.owner, gameId)
+          result.push({
+            key: p.key,
+            title: p.title || p.name,
+            version: p.version,
+            ...(p.handoff ? { handoff: { contractVersion: p.handoff.contractVersion, deferAutoStart: p.handoff.deferAutoStart } } : {}),
+          })
+        } catch {}
       }
       return result
     } }

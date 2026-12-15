@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { combineStructuredPrompt } from './prompt-presets.js'
+import { generateAgy, probeAgy } from './agy-image.js'
 import { effectiveImageProvider, imageReferenceLimit, openaiCompatibleFormat, supportsImageReferences, supportsImageTaskResume } from './image-provider-capabilities.js'
 export { effectiveImageProvider, supportsImageReferences, supportsImageTaskResume }
 
@@ -1003,10 +1004,23 @@ async function generateSdwebui(channel, request, ctx) {
   return decodeBase64(String(data.images[0]).replace(/^data:image\/[^;]+;base64,/i, ''), max)
 }
 
+const AGY_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:8', '8:1', '1:4', '4:1']
+
+async function generateAgyImage(channel, request, ctx) {
+  const { width, height } = requestedDims(channel, request)
+  const bytes = await generateAgy({
+    ...ctx,
+    prompt: combinedPrompt(request, channel),
+    references: referenceFiles(request.references, ctx.max),
+    aspectRatio: closestRatio(width, height, AGY_RATIOS),
+  })
+  return { bytes, mediaType: imageType(bytes) }
+}
+
 const PROVIDER_GENERATORS = {
   novelai: generateNovelai, openai: generateOpenai, grok: generateOpenai, seedream: generateOpenai,
   zhipu: generateZhipu, gemini: generateGemini, 'gemini-chat': generateGeminiChat, qwen: generateQwen,
-  atlascloud: generateAtlascloud, anima: generateAnima, sdwebui: generateSdwebui,
+  atlascloud: generateAtlascloud, anima: generateAnima, sdwebui: generateSdwebui, 'dsh-agy': generateAgyImage,
 }
 
 /**
@@ -1042,10 +1056,11 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
   try {
     if (!channel || !PROVIDERS[channel.provider]) throw new Error('不支持的生图渠道')
     const provider = effectiveImageProvider(channel)
-    if (typeof fetchImpl !== 'function') throw new Error('当前环境没有可用的网络请求功能')
+    if (provider !== 'dsh-agy' && typeof fetchImpl !== 'function') throw new Error('当前环境没有可用的网络请求功能')
     if (channel.provider === 'custom' && !String(channel.baseUrl || '').trim()) throw new Error('请填写自定义渠道地址')
     if (channel.provider === 'custom' && !String(channel.model || '').trim() && !resumeTaskId) throw new Error('请填写自定义渠道模型')
-    const base = validateBase(channel), max = bounded(maxImageBytes, 1024, 128 * 1024 * 1024)
+    const base = provider === 'dsh-agy' ? '' : validateBase(channel)
+    const max = bounded(maxImageBytes, 1024, 128 * 1024 * 1024)
     const jsonLimit = Math.min(192 * 1024 * 1024, max * 2 + 1024 * 1024)
     if (resumeTaskId !== undefined && (!supportsImageTaskResume(channel) || !validTaskId(resumeTaskId))) throw new Error('无效的平台任务编号')
     // A recovered task needs no local image files. Never upload or POST again.
@@ -1103,6 +1118,7 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
 export async function testImageChannel(channel, { signal, fetchImpl = globalThis.fetch } = {}) {
   if (!channel || !PROVIDERS[channel.provider]) throw new Error('不支持的生图渠道')
   const provider = effectiveImageProvider(channel)
+  if (provider === 'dsh-agy') return probeAgy({ signal })
   // Anima is reachable only through curl, so its probe must not go through fetchImpl.
   if (provider === 'anima') return testAnimaChannel(channel, { signal })
   const resolvedBase = validateBase(channel)
