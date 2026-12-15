@@ -835,6 +835,7 @@ export function installLwbStateMacros(win, options = {}) {
 			lwbve: null,
 			stateBridge: null,
 			expandLwbMacros,
+			resetSessionState() {},
 			uninstall() {},
 			dispose() {},
 		};
@@ -871,17 +872,14 @@ export function installLwbStateMacros(win, options = {}) {
 	const stateBridge = ensureStateBridge();
 
 	function readSharedState() {
-		const merged = {};
-		if (stateBridge && isPlainObject(stateBridge.variables)) {
-			Object.assign(merged, safeClone(stateBridge.variables));
-		}
 		const metaRef = getChatMetadataObject(win);
 		if (metaRef && isPlainObject(metaRef.meta.variables)) {
-			Object.assign(merged, safeClone(metaRef.meta.variables));
-		} else if (Object.keys(merged).length === 0) {
-			Object.assign(merged, safeClone(fallbackVars));
+			return safeClone(metaRef.meta.variables);
 		}
-		return merged;
+		if (stateBridge && isPlainObject(stateBridge.variables) && Object.keys(stateBridge.variables).length > 0) {
+			return safeClone(stateBridge.variables);
+		}
+		return safeClone(fallbackVars);
 	}
 
 	function writeSharedState(nextState, mutatedRootKeys = null) {
@@ -1766,7 +1764,7 @@ export function installLwbStateMacros(win, options = {}) {
 	const ctx = getStContext(win);
 	if (!globalExternalYield && options.registerMacros !== false && ctx && typeof ctx.registerMacro === "function") {
 		const registerOne = (name, handler, desc) => {
-			ctx.registerMacro(name, handler, desc);
+			ctx.registerMacro(name, handler, desc, { syncToServer: false });
 			registeredMacros.push(name);
 		};
 
@@ -1816,6 +1814,28 @@ export function installLwbStateMacros(win, options = {}) {
 		return expandLwbMacros(text, targetState, { definition: resolveActiveDefinition() });
 	}
 
+	function resetSessionState() {
+		guardRules = Object.create(null);
+		bumpAliasStore = Object.create(null);
+		state3OpeningIndex = 0;
+		state3Definition = null;
+		state3Staged = [];
+		state3Revision = 0;
+		state3UndoStack.length = 0;
+		for (const key of Object.keys(fallbackVars)) {
+			delete fallbackVars[key];
+		}
+		if (stateBridge && typeof stateBridge === "object") {
+			if (isPlainObject(stateBridge.variables)) {
+				for (const key of Object.keys(stateBridge.variables)) {
+					delete stateBridge.variables[key];
+				}
+			} else {
+				stateBridge.variables = {};
+			}
+		}
+	}
+
 	function uninstall() {
 		for (const propName of mountedGlobals) {
 			if (win[propName] && win[propName].__dshLwbMock === true) {
@@ -1837,7 +1857,7 @@ export function installLwbStateMacros(win, options = {}) {
 		if (activeCtx && typeof activeCtx.unregisterMacro === "function") {
 			for (const macroName of registeredMacros) {
 				try {
-					activeCtx.unregisterMacro(macroName);
+					activeCtx.unregisterMacro(macroName, { syncToServer: false });
 				} catch (_) {}
 			}
 		}
@@ -1857,6 +1877,7 @@ export function installLwbStateMacros(win, options = {}) {
 		lwbve: mountedLwbve ? lwbveApi : win.LWBVE,
 		stateBridge,
 		expandLwbMacros: expandForWindow,
+		resetSessionState,
 		uninstall,
 		dispose: uninstall,
 	};

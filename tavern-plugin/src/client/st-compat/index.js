@@ -52,6 +52,7 @@ function createStCompatLwbBridge({
                 stateMacros: null,
                 compatStubs: null,
                 getButtonActivatedTasks: function () { return []; },
+                resetSessionState: function () {},
                 dispose: function () {},
             };
         }
@@ -90,6 +91,19 @@ function createStCompatLwbBridge({
             return [];
         }
 
+        function resetSessionState() {
+            try { if (stateMacros && typeof stateMacros.resetSessionState === "function") stateMacros.resetSessionState(); } catch (_) {}
+            try { if (compatStubs && typeof compatStubs.resetSessionState === "function") compatStubs.resetSessionState(); } catch (_) {}
+            try { if (iframeBridge && typeof iframeBridge.resetSessionState === "function") iframeBridge.resetSessionState(); } catch (_) {}
+            if (winState && typeof winState === "object") {
+                if (winState.variables && typeof winState.variables === "object") {
+                    for (const key of Object.keys(winState.variables)) delete winState.variables[key];
+                } else {
+                    winState.variables = {};
+                }
+            }
+        }
+
         function dispose() {
             if (__dshStCompatLwbInstances.get(targetWindow) === instance) {
                 __dshStCompatLwbInstances.delete(targetWindow);
@@ -99,6 +113,7 @@ function createStCompatLwbBridge({
             try { if (tasks && typeof tasks.dispose === "function") tasks.dispose(); } catch (_) {}
             try { if (streaming && typeof streaming.uninstall === "function") streaming.uninstall(); } catch (_) {}
             try { if (stateMacros && typeof stateMacros.dispose === "function") stateMacros.dispose(); } catch (_) {}
+            try { if (typeof revokeStEsmVirtualModuleUrls === "function") revokeStEsmVirtualModuleUrls(targetWindow); } catch (_) {}
             iframeBridge = null;
             compatStubs = null;
             tasks = null;
@@ -118,6 +133,7 @@ function createStCompatLwbBridge({
             expandLwbMacros: stateMacrosMod ? stateMacrosMod.expandLwbMacros : null,
             installCompatStubs: compatStubsMod ? compatStubsMod.installLwbCompatStubs : null,
             getButtonActivatedTasks: getButtonActivatedTasksForWindow,
+            resetSessionState: resetSessionState,
             get streaming() { return streaming; },
             get tasks() { return tasks; },
             get iframeBridge() { return iframeBridge; },
@@ -195,6 +211,7 @@ function createStCompatLwbBridge({
             compatStubs: compatStubs,
             state: winState,
             getButtonActivatedTasks: getButtonActivatedTasksForWindow,
+            resetSessionState: resetSessionState,
             dispose: dispose,
         };
         __dshStCompatLwbInstances.set(targetWindow, instance);
@@ -217,6 +234,16 @@ function createStCompatLwbBridge({
             return tasksMod && typeof tasksMod.getButtonActivatedTasks === "function"
                 ? tasksMod.getButtonActivatedTasks(win)
                 : [];
+        },
+        resetSessionState: function (w) {
+            const win = w || defaultWindow || (typeof window !== "undefined" ? window : null);
+            const active = win ? __dshStCompatLwbInstances.get(win) : null;
+            if (active && typeof active.resetSessionState === "function") {
+                active.resetSessionState();
+            }
+            if (sharedState && sharedState.variables && typeof sharedState.variables === "object") {
+                for (const key of Object.keys(sharedState.variables)) delete sharedState.variables[key];
+            }
         },
         get streaming() {
             const active = defaultWindow ? __dshStCompatLwbInstances.get(defaultWindow) : null;

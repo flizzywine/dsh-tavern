@@ -396,3 +396,123 @@ test('canonical ST_TAVERN_EVENTS is frozen and shared consistently across helper
   assert.deepEqual(plain(h.window.tavern_events), plain(helperClient.ST_TAVERN_EVENTS))
   assert.equal(h.window.SillyTavern.event_types, h.window.tavern_events)
 })
+
+test('P0-3: registerMacro/unregisterMacro respects { syncToServer: false } and skips RPC during pagehide/unload', async () => {
+  const listeners = new Map()
+  const syncCalls = []
+  const h = helperHostHarness({
+    chatId: 'chat-macro-sync-1',
+    playerName: 'Player',
+    characterName: 'Card',
+    messages: [],
+    request: async (method, payload) => {
+      if (method === 'syncTavernCustomMacros') syncCalls.push(payload)
+      return { ok: true }
+    },
+  })
+  // Re-install context-registry on a window with addEventListener to test pagehide/unload gating
+  const ctxRegSource = await readFile(new URL('../tavern-plugin/src/client/st-compat/context-registry.js', import.meta.url), 'utf8')
+  const installStVirtualContext = new Function(`${ctxRegSource}\nreturn installStVirtualContext;`)()
+  const win = {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, [])
+      listeners.get(type).push(fn)
+    },
+  }
+  const rpcCalls = []
+  const facade = { chat: [], chatMetadata: {}, extensionSettings: {}, characters: [] }
+  installStVirtualContext({
+    window: win,
+    facade,
+    context: () => ({}),
+    copy: v => structuredClone(v),
+    request: async (method, payload) => {
+      rpcCalls.push({ method, payload })
+      return { ok: true }
+    },
+    tavernEvents: helperClient.ST_TAVERN_EVENTS,
+  })
+
+  // 1. syncToServer: false registers locally without scheduling syncTavernCustomMacros
+  facade.registerMacro('xbgetvar', (arg) => `val:${arg || ''}`, 'LWB dynamic macro', { syncToServer: false })
+  await Promise.resolve()
+  assert.equal(rpcCalls.length, 0, 'syncToServer: false must not trigger syncTavernCustomMacros')
+  assert.equal(facade.substituteParams('{{xbgetvar::hp}}'), 'val:hp')
+
+  // 2. Registering a normal macro syncs ONLY synced macros, excluding syncToServer: false macros
+  facade.registerMacro('custom_title', '旅人', 'synced macro')
+  await Promise.resolve()
+  assert.equal(rpcCalls.length, 1)
+  assert.equal(rpcCalls[0].method, 'syncTavernCustomMacros')
+  assert.deepEqual(rpcCalls[0].payload.macros, { custom_title: '旅人' })
+
+  // 3. Unregistering a syncToServer: false macro does not trigger RPC
+  facade.unregisterMacro('xbgetvar', { syncToServer: false })
+  await Promise.resolve()
+  assert.equal(rpcCalls.length, 1)
+
+  // 4. After pagehide, unregisterMacro on a synced macro must NOT trigger syncTavernCustomMacros
+  for (const fn of listeners.get('pagehide') || []) fn()
+  facade.unregisterMacro('custom_title')
+  await Promise.resolve()
+  assert.equal(rpcCalls.length, 1, 'pagehide unloading must suppress syncTavernCustomMacros RPC')
+  assert.ok(h.window.SillyTavern)
+})
+
+test('P2-1: esm-shim getters read live getCtx() dynamically and dispose revokes cached Blob URLs', async () => {
+  const shimSource = await readFile(new URL('../tavern-plugin/src/client/st-compat/esm-shim.js', import.meta.url), 'utf8')
+  const loadShim = new Function(`${shimSource}\nreturn { installStEsmShim, getStEsmVirtualModuleUrl, revokeStEsmVirtualModuleUrls };`)
+  const { installStEsmShim, getStEsmVirtualModuleUrl, revokeStEsmVirtualModuleUrls } = loadShim()
+
+  let liveCtx = {
+    characterId: 0,
+    name1: 'Alice',
+    chatMetadata: { turn: 1 },
+    variables: { local: { get: k => `v1:${k}` } },
+  }
+  const revokedUrls = []
+  let blobSeq = 0
+  const win = {
+    SillyTavern: { getContext: () => liveCtx },
+    Blob: class FakeBlob { constructor(parts) { this.parts = parts } },
+    URL: {
+      createObjectURL: () => `blob:test-esm-${++blobSeq}`,
+      revokeObjectURL: (url) => { revokedUrls.push(url) },
+    },
+  }
+
+  installStEsmShim(win)
+  const scriptNs = win.__DSH_ST_ESM_SHIM__('/script.js')
+  const userNs = win.__DSH_ST_ESM_SHIM__('/scripts/user.js')
+  const varsNs = win.__DSH_ST_ESM_SHIM__('/scripts/variables.js')
+
+  assert.equal(scriptNs.this_chid, 0)
+  assert.deepEqual(scriptNs.chat_metadata, { turn: 1 })
+  assert.equal(userNs.user_avatar, 'Alice.png')
+  assert.equal(varsNs.getLocalVariable('hp'), 'v1:hp')
+
+  // Replace the object returned by getContext() -> existing namespace getters must see the new context
+  liveCtx = {
+    characterId: 7,
+    name1: 'Bob',
+    chatMetadata: { turn: 9 },
+    variables: { local: { get: k => `v2:${k}` } },
+  }
+  assert.equal(scriptNs.this_chid, 7)
+  assert.deepEqual(scriptNs.chat_metadata, { turn: 9 })
+  assert.equal(userNs.user_avatar, 'Bob.png')
+  assert.equal(varsNs.getLocalVariable('hp'), 'v2:hp')
+
+  // Blob URL caching + revoke cleanup
+  const u1 = getStEsmVirtualModuleUrl('/script.js', win)
+  const u2 = getStEsmVirtualModuleUrl('/scripts/user.js', win)
+  assert.equal(u1, 'blob:test-esm-1')
+  assert.equal(u2, 'blob:test-esm-2')
+  assert.equal(Object.keys(win.__dshStEsmBlobUrls).length, 2)
+
+  const revokedCount = revokeStEsmVirtualModuleUrls(win)
+  assert.equal(revokedCount, 2)
+  assert.deepEqual(revokedUrls.sort(), ['blob:test-esm-1', 'blob:test-esm-2'])
+  assert.equal(Object.keys(win.__dshStEsmBlobUrls).length, 0)
+})
+

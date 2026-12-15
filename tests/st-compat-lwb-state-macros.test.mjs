@@ -543,3 +543,67 @@ test('parseStateBlock supports JSON op arrays and object maps inside <state>', (
   const ops2 = parseStateBlock(JSON.stringify([{ op: 'set', path: 'flag', value: true }]))
   assert.deepEqual(ops2, [{ op: 'set', path: 'flag', value: true }])
 })
+
+test('P0-3: installLwbStateMacros registers and unregisters the 4 dynamic macros with { syncToServer: false }', () => {
+  const registerCalls = []
+  const unregisterCalls = []
+  const { win } = createMockWindow()
+  const ctx = win.SillyTavern.getContext()
+  const origReg = ctx.registerMacro
+  const origUnreg = ctx.unregisterMacro
+  ctx.registerMacro = (name, fn, desc, opts) => {
+    registerCalls.push({ name, opts })
+    return origReg(name, fn, desc, opts)
+  }
+  ctx.unregisterMacro = (name, opts) => {
+    unregisterCalls.push({ name, opts })
+    return origUnreg(name, opts)
+  }
+
+  const handle = installLwbStateMacros(win)
+  assert.deepEqual(
+    registerCalls.map((c) => c.name).sort(),
+    ['xbgetvar', 'xbgetvar_yaml', 'xbgetvar_yaml_idx', 'xbvardesc']
+  )
+  assert.ok(registerCalls.every((c) => c.opts && c.opts.syncToServer === false))
+
+  handle.uninstall()
+  assert.deepEqual(
+    unregisterCalls.map((c) => c.name).sort(),
+    ['xbgetvar', 'xbgetvar_yaml', 'xbgetvar_yaml_idx', 'xbvardesc']
+  )
+  assert.ok(unregisterCalls.every((c) => c.opts && c.opts.syncToServer === false))
+})
+
+test('P1-4: resetSessionState clears guard rules, stateBridge.variables, bumpAliasStore, and readSharedState prefers meta.variables without stale bridge bleed', () => {
+  const { win, chatMetadata } = createMockWindow({
+    chatMetadata: {
+      variables: { oldKey: 'from-card-a', shared: 'a' },
+      extensions: {},
+    },
+  })
+  const handle = installLwbStateMacros(win)
+
+  win.LWB_Guard.loadRules({ player: { hp: { $range: [0, 100] } } })
+  win.LWB_StateV2.apply([{ op: 'set', path: 'player.hp', value: 80 }])
+  win.LWBVE.setBumpAliasStore({ 生命: 'player.hp' })
+  win.LWB_StateV3.stage({ 'player.hp': 90 })
+
+  // Switch chat metadata to a fresh session WITHOUT calling resetSessionState yet:
+  // readSharedState() must use meta.variables directly and not merge stale stateBridge.variables keys.
+  chatMetadata.variables = { freshKey: 'from-card-b' }
+  assert.equal(win.__dshStCompat.lwb.state.getVar('oldKey'), undefined)
+  assert.equal(win.__dshStCompat.lwb.state.getVar('player.hp'), undefined)
+  assert.equal(win.__dshStCompat.lwb.state.getVar('freshKey'), 'from-card-b')
+
+  // Now call resetSessionState() and verify all in-memory stores are cleared without touching chatMetadata.
+  handle.resetSessionState()
+  assert.deepEqual(win.LWB_Guard.getRules(), {})
+  assert.deepEqual(win.__dshStCompat.lwb.state.variables, {})
+  assert.deepEqual(win.LWB_StateV3.inspect().staged, [])
+  // Clear chatMetadata extensions bucket to verify internal bumpAliasStore fallback is also empty
+  delete chatMetadata.extensions.LittleWhiteBox
+  assert.deepEqual(win.LWBVE.getBumpAliasStore(), {})
+  assert.equal(chatMetadata.variables.freshKey, 'from-card-b', 'resetSessionState does not erase current chatMetadata')
+})
+

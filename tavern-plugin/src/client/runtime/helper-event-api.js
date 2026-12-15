@@ -143,13 +143,18 @@
                 }
                 return target[name];
             }
+            const mirroredParentGlobals = new Map();
             target.initializeGlobal = function (name, value) {
                 assertOpen();
                 name = globalName(name);
                 if (!Reflect.set(target, name, value)) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperEventApi.254e8d45", { p0: name }) : ("全局接口不可写: " + name)));
                 const parentWin = accessibleParent();
                 if (parentWin) {
-                    try { Reflect.set(parentWin, name, value); } catch {}
+                    try {
+                        if (Reflect.set(parentWin, name, value)) {
+                            mirroredParentGlobals.set(name, value);
+                        }
+                    } catch {}
                 }
                 return target.eventEmitAndWait("global_" + name + "_initialized");
             };
@@ -203,6 +208,17 @@
                 disposed = true;
                 for (const cancel of Array.from(pendingWaits)) cancel();
                 if (clearLocalEvents) clearLocalEvents();
+                if (mirroredParentGlobals.size > 0) {
+                    const parentWin = accessibleParent();
+                    if (parentWin) {
+                        for (const [name, value] of mirroredParentGlobals.entries()) {
+                            try {
+                                if (parentWin[name] === value) delete parentWin[name];
+                            } catch {}
+                        }
+                    }
+                    mirroredParentGlobals.clear();
+                }
                 if (typeof target.removeEventListener === "function") target.removeEventListener("pagehide", dispose);
             }
             if (typeof target.addEventListener === "function") target.addEventListener("pagehide", dispose, { once: true });

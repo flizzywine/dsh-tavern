@@ -33,43 +33,77 @@ function installStVirtualContext(options) {
 	}
 
 	let macroSyncScheduled = false;
+	let macroSyncUnloading = false;
+	function markMacroSyncUnloading() {
+		macroSyncUnloading = true;
+	}
+	if (win && typeof win.addEventListener === "function") {
+		win.addEventListener("pagehide", markMacroSyncUnloading, { once: true });
+		win.addEventListener("unload", markMacroSyncUnloading, { once: true });
+	}
+	function resolveMacroOptions(descriptionOrOptions, maybeOptions) {
+		if (maybeOptions && typeof maybeOptions === "object") {
+			return {
+				description: typeof descriptionOrOptions === "string" ? descriptionOrOptions : "",
+				syncToServer: maybeOptions.syncToServer !== false
+			};
+		}
+		if (descriptionOrOptions && typeof descriptionOrOptions === "object") {
+			return {
+				description: typeof descriptionOrOptions.description === "string" ? descriptionOrOptions.description : "",
+				syncToServer: descriptionOrOptions.syncToServer !== false
+			};
+		}
+		return {
+			description: typeof descriptionOrOptions === "string" ? descriptionOrOptions : "",
+			syncToServer: true
+		};
+	}
 	function snapshotCustomMacros() {
 		const out = Object.create(null);
 		for (const [lookupKey, entry] of customMacros.entries()) {
-			if (!lookupKey || !entry) continue;
+			if (!lookupKey || !entry || entry.syncToServer === false) continue;
 			out[lookupKey] = evaluateMacroValue(entry);
 		}
 		return Object.assign({}, out);
 	}
 	function scheduleCustomMacroSync() {
-		if (macroSyncScheduled || typeof request !== "function") return;
+		if (macroSyncUnloading || macroSyncScheduled || typeof request !== "function") return;
 		macroSyncScheduled = true;
 		Promise.resolve().then(function () {
 			macroSyncScheduled = false;
+			if (macroSyncUnloading) return;
 			try {
 				Promise.resolve(request("syncTavernCustomMacros", { macros: snapshotCustomMacros() })).catch(function () {});
 			} catch (_) {}
 		});
 	}
 
-	function registerMacro(key, valueOrFn, description) {
+	function registerMacro(key, valueOrFn, description, options) {
 		const normalized = normalizeMacroKey(key);
 		if (!normalized) return false;
+		const resolved = resolveMacroOptions(description, options);
 		const lookupKey = normalized.toLowerCase();
 		customMacros.set(lookupKey, {
 			key: normalized,
 			value: valueOrFn,
-			description: typeof description === "string" ? description : ""
+			description: resolved.description,
+			syncToServer: resolved.syncToServer
 		});
-		scheduleCustomMacroSync();
+		if (resolved.syncToServer) scheduleCustomMacroSync();
 		return true;
 	}
 
-	function unregisterMacro(key) {
+	function unregisterMacro(key, options) {
 		const normalized = normalizeMacroKey(key);
 		if (!normalized) return false;
-		const deleted = customMacros.delete(normalized.toLowerCase());
-		if (deleted) scheduleCustomMacroSync();
+		const lookupKey = normalized.toLowerCase();
+		const existing = customMacros.get(lookupKey);
+		const deleted = customMacros.delete(lookupKey);
+		const syncOpt = !(options && typeof options === "object" && options.syncToServer === false);
+		if (deleted && syncOpt && (!existing || existing.syncToServer !== false) && !macroSyncUnloading) {
+			scheduleCustomMacroSync();
+		}
 		return deleted;
 	}
 
@@ -181,7 +215,7 @@ function installStVirtualContext(options) {
 	const macrosSystem = Object.freeze({
 		register: function (name, opts) {
 			if (opts && typeof opts === "object" && !Array.isArray(opts)) {
-				return registerMacro(name, opts.handler !== undefined ? opts.handler : opts.value, opts.description);
+				return registerMacro(name, opts.handler !== undefined ? opts.handler : opts.value, opts.description, opts);
 			}
 			return registerMacro(name, opts);
 		},

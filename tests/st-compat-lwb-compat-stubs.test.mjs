@@ -519,3 +519,26 @@ test('external plugin yielding sentinel never overwrites external globals and di
   assert.equal(win.xbEventCenter, undefined)
   assert.equal(win.xbCacheRegistry, undefined)
 })
+
+test('P1-4: resetSessionState clears xbCacheRegistry and xbEventCenter while keeping stubs mounted', () => {
+  const { win, eventSource } = createMockWindow()
+  const handle = installLwbCompatStubs(win)
+
+  win.xbCacheRegistry.set('cardA:key', 'valueA')
+  let called = 0
+  win.xbEventCenter.on('MESSAGE_RECEIVED', () => { called += 1 })
+  assert.equal(win.xbCacheRegistry.size, 1)
+  assert.equal(eventSource.listenerCount('MESSAGE_RECEIVED'), 1)
+
+  handle.resetSessionState()
+  assert.equal(win.xbCacheRegistry.size, 0)
+  assert.equal(eventSource.listenerCount('MESSAGE_RECEIVED'), 0)
+  eventSource.emit('MESSAGE_RECEIVED', {})
+  assert.equal(called, 0)
+
+  // Stubs remain mounted and usable for the next session
+  win.xbCacheRegistry.set('cardB:key', 'valueB')
+  assert.equal(win.xbCacheRegistry.get('cardB:key'), 'valueB')
+  handle.dispose()
+})
+

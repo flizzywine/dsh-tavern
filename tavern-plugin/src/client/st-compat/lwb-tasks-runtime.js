@@ -887,6 +887,10 @@ export function installLwbTasksRuntime(win, options) {
 		return false;
 	}
 
+	const runWithOwner = typeof opts.withOwner === "function"
+		? opts.withOwner
+		: function (fn) { return fn(); };
+
 	// Chat events reach the sandbox only when a task can react, so cards without tasks keep their event routing.
 	function subscribeEvents() {
 		if (disposed || eventSubscriptions.length > 0 || !hasEnabledTask()) return;
@@ -900,13 +904,15 @@ export function installLwbTasksRuntime(win, options) {
 			[events.CHAT_CHANGED, handleChatSwitch],
 			[events.CHAT_CREATED, handleChatSwitch],
 		];
-		for (let i = 0; i < bindings.length; i++) {
-			const eventName = bindings[i][0];
-			const handler = bindings[i][1];
-			if (!eventName) continue;
-			source.on(eventName, handler);
-			eventSubscriptions.push({ source: source, eventName: eventName, handler: handler });
-		}
+		runWithOwner(function () {
+			for (let i = 0; i < bindings.length; i++) {
+				const eventName = bindings[i][0];
+				const handler = bindings[i][1];
+				if (!eventName) continue;
+				source.on(eventName, handler);
+				eventSubscriptions.push({ source: source, eventName: eventName, handler: handler });
+			}
+		});
 	}
 
 	function collectButtonActivatedTasks() {
@@ -1081,12 +1087,15 @@ export function installLwbTasksRuntime(win, options) {
 
 	// Mirror XBTasks onto window.top when accessible and not occupied by external plugin
 	let mountedOnTop = false;
-	try {
-		if (targetWindow.top && targetWindow.top !== targetWindow && !isExternalTasksPluginPresent(targetWindow.top)) {
-			targetWindow.top.XBTasks = XBTasks;
-			mountedOnTop = true;
-		}
-	} catch (_) {}
+	const mirrorToTop = opts.mirrorToTop !== false;
+	if (mirrorToTop) {
+		try {
+			if (targetWindow.top && targetWindow.top !== targetWindow && !isExternalTasksPluginPresent(targetWindow.top)) {
+				targetWindow.top.XBTasks = XBTasks;
+				mountedOnTop = true;
+			}
+		} catch (_) {}
+	}
 
 	subscribeEvents();
 
@@ -1101,16 +1110,18 @@ export function installLwbTasksRuntime(win, options) {
 			if (disposed) return;
 			disposed = true;
 			resetAllTasks();
-			for (let i = 0; i < eventSubscriptions.length; i++) {
-				const sub = eventSubscriptions[i];
-				try {
-					if (sub.source && typeof sub.source.removeListener === "function") {
-						sub.source.removeListener(sub.eventName, sub.handler);
-					} else if (sub.source && typeof sub.source.off === "function") {
-						sub.source.off(sub.eventName, sub.handler);
-					}
-				} catch (_) {}
-			}
+			runWithOwner(function () {
+				for (let i = 0; i < eventSubscriptions.length; i++) {
+					const sub = eventSubscriptions[i];
+					try {
+						if (sub.source && typeof sub.source.removeListener === "function") {
+							sub.source.removeListener(sub.eventName, sub.handler);
+						} else if (sub.source && typeof sub.source.off === "function") {
+							sub.source.off(sub.eventName, sub.handler);
+						}
+					} catch (_) {}
+				}
+			});
 			eventSubscriptions.length = 0;
 			if (targetWindow.XBTasks === XBTasks) delete targetWindow.XBTasks;
 			if (targetWindow.STscript === globalStScript) delete targetWindow.STscript;

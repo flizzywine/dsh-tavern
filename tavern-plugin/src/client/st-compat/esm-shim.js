@@ -105,31 +105,31 @@ function installStEsmShim(targetWindow) {
 	}
 
 	function buildModuleNamespace(modulePath) {
-		const ctx = getCtx();
 		const ns = Object.create(null);
 		const names = ST_ESM_MODULE_EXPORTS[modulePath] || [];
 		const getters = {
-			chat_metadata: function () { return ctx.chatMetadata || {}; },
-			this_chid: function () { return ctx.characterId; },
-			extension_prompts: function () { return ctx.extensionPrompts || {}; },
-			extension_settings: function () { return ctx.extensionSettings || {}; },
-			main_api: function () { return ctx.mainApi || "openai"; },
-			max_context: function () { return ctx.maxContext || 32768; },
-			online_status: function () { return ctx.onlineStatus || "connected"; },
-			oai_settings: function () { return ctx.chatCompletionSettings || {}; },
-			power_user: function () { return ctx.powerUserSettings || {}; },
-			selected_group: function () { return ctx.groupId ?? null; },
-			world_names: function () { return typeof ctx.getWorldInfoNames === "function" ? ctx.getWorldInfoNames() : []; },
+			chat_metadata: function () { return getCtx().chatMetadata || {}; },
+			this_chid: function () { return getCtx().characterId; },
+			extension_prompts: function () { return getCtx().extensionPrompts || {}; },
+			extension_settings: function () { return getCtx().extensionSettings || {}; },
+			main_api: function () { return getCtx().mainApi || "openai"; },
+			max_context: function () { return getCtx().maxContext || 32768; },
+			online_status: function () { return getCtx().onlineStatus || "connected"; },
+			oai_settings: function () { return getCtx().chatCompletionSettings || {}; },
+			power_user: function () { return getCtx().powerUserSettings || {}; },
+			selected_group: function () { return getCtx().groupId ?? null; },
+			world_names: function () { const c = getCtx(); return typeof c.getWorldInfoNames === "function" ? c.getWorldInfoNames() : []; },
 			updateWorldInfoList: function () { return async function () {}; },
 			reloadEditor: function () { return function () {}; },
-			user_avatar: function () { return String(ctx.name1 || "User") + ".png"; },
-			currentUser: function () { return ctx.user || { handle: "default-user", name: "local" }; },
-			getCurrentUserHandle: function () { return function () { return ctx.userHandle || "default-user"; }; },
-			getUserAvatar: function () { return function () { return String(ctx.name1 || "User") + ".png"; }; },
+			user_avatar: function () { return String(getCtx().name1 || "User") + ".png"; },
+			currentUser: function () { return getCtx().user || { handle: "default-user", name: "local" }; },
+			getCurrentUserHandle: function () { return function () { return getCtx().userHandle || "default-user"; }; },
+			getUserAvatar: function () { return function () { return String(getCtx().name1 || "User") + ".png"; }; },
 			MacrosParser: function () {
+				const c = getCtx();
 				return {
-					registerMacro: ctx.registerMacro,
-					unregisterMacro: ctx.unregisterMacro
+					registerMacro: c.registerMacro,
+					unregisterMacro: c.unregisterMacro
 				};
 			},
 			getContext: function () { return function () { return getCtx(); }; },
@@ -140,11 +140,11 @@ function installStEsmShim(targetWindow) {
 			copyText: function () { return win.TavernHelper?.builtin?.copyText || function () {}; },
 			t: function () { return function (s) { return String(s || ""); }; },
 			translate: function () { return function (s) { return String(s || ""); }; },
-			getLocalVariable: function () { return function (k) { return ctx.variables?.local?.get?.(k); }; },
-			setLocalVariable: function () { return function (k, v) { return ctx.variables?.local?.set?.(k, v); }; },
-			deleteLocalVariable: function () { return function (k) { return ctx.variables?.local?.del?.(k); }; },
-			addLocalVariable: function () { return function (k, v) { return ctx.variables?.local?.add?.(k, v); }; },
-			existsLocalVariable: function () { return function (k) { return ctx.variables?.local?.has?.(k); }; },
+			getLocalVariable: function () { return function (k) { return getCtx().variables?.local?.get?.(k); }; },
+			setLocalVariable: function () { return function (k, v) { return getCtx().variables?.local?.set?.(k, v); }; },
+			deleteLocalVariable: function () { return function (k) { return getCtx().variables?.local?.del?.(k); }; },
+			addLocalVariable: function () { return function (k, v) { return getCtx().variables?.local?.add?.(k, v); }; },
+			existsLocalVariable: function () { return function (k) { return getCtx().variables?.local?.has?.(k); }; },
 			getGlobalVariable: function () {
 				return function (k) { return win.getVariables?.({ type: "global" })?.[k]; };
 			},
@@ -168,8 +168,9 @@ function installStEsmShim(targetWindow) {
 				return async function (characterName) {
 					try {
 						if (typeof win.fetch !== "function") return [];
-						const folder = String(characterName || ctx.name2 || "").trim();
-						const headers = Object.assign({ "Content-Type": "application/json" }, typeof ctx.getRequestHeaders === "function" ? ctx.getRequestHeaders() : {});
+						const c = getCtx();
+						const folder = String(characterName || c.name2 || "").trim();
+						const headers = Object.assign({ "Content-Type": "application/json" }, typeof c.getRequestHeaders === "function" ? c.getRequestHeaders() : {});
 						const res = await win.fetch("/api/images/list", {
 							method: "POST",
 							headers: headers,
@@ -205,13 +206,59 @@ function installStEsmShim(targetWindow) {
 		return ns;
 	}
 
+	function disposeBlobUrls() {
+		const cache = win.__dshStEsmBlobUrls;
+		let revoked = 0;
+		if (cache && typeof cache === "object") {
+			const revoke = win.URL && typeof win.URL.revokeObjectURL === "function"
+				? function (url) { win.URL.revokeObjectURL(url); }
+				: (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function" ? function (url) { URL.revokeObjectURL(url); } : null);
+			for (const key of Object.keys(cache)) {
+				const url = cache[key];
+				if (typeof url === "string" && url.startsWith("blob:") && revoke) {
+					try { revoke(url); revoked += 1; } catch (_) {}
+				}
+				delete cache[key];
+			}
+		}
+		return revoked;
+	}
+
 	win.__DSH_ST_ESM_SHIM__ = function (specifier) {
 		const normalized = normalizeStEsmPath(specifier);
 		if (!normalized) return Object.create(null);
 		return buildModuleNamespace(normalized);
 	};
 	win.__DSH_ST_ESM_SHIM__.supportedModules = Object.freeze(Object.keys(ST_ESM_MODULE_EXPORTS));
+	win.__DSH_ST_ESM_SHIM__.dispose = disposeBlobUrls;
+	if (typeof win.addEventListener === "function") {
+		win.addEventListener("pagehide", disposeBlobUrls, { once: true });
+		win.addEventListener("unload", disposeBlobUrls, { once: true });
+	}
 	return win.__DSH_ST_ESM_SHIM__;
+}
+
+function revokeStEsmVirtualModuleUrls(targetWindow) {
+	const win = targetWindow || (typeof window !== "undefined" ? window : null);
+	if (!win) return 0;
+	if (win.__DSH_ST_ESM_SHIM__ && typeof win.__DSH_ST_ESM_SHIM__.dispose === "function") {
+		return win.__DSH_ST_ESM_SHIM__.dispose();
+	}
+	const cache = win.__dshStEsmBlobUrls;
+	let revoked = 0;
+	if (cache && typeof cache === "object") {
+		const revoke = win.URL && typeof win.URL.revokeObjectURL === "function"
+			? function (url) { win.URL.revokeObjectURL(url); }
+			: (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function" ? function (url) { URL.revokeObjectURL(url); } : null);
+		for (const key of Object.keys(cache)) {
+			const url = cache[key];
+			if (typeof url === "string" && url.startsWith("blob:") && revoke) {
+				try { revoke(url); revoked += 1; } catch (_) {}
+			}
+			delete cache[key];
+		}
+	}
+	return revoked;
 }
 
 function getStEsmVirtualModuleUrl(normalizedPath, targetWindow, options) {
