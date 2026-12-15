@@ -348,7 +348,16 @@
 			window.getCharData = name => !name || name === 'current' || name === context().characterName ? currentCharacter() : null;
 			Object.defineProperties(facade, {
 				characters: { configurable: true, get() { const character = currentCharacter(); return character ? [character] : []; } },
-				characterId: { configurable: true, get() { return context().character ? 0 : undefined; } }
+				characterId: { configurable: true, get() { return context().character ? 0 : undefined; } },
+				getOneCharacter: { configurable: true, value: async function (avatar) {
+					const current = currentCharacter();
+					if (!current) return undefined;
+					const requested = avatar === undefined || avatar === null ? '' : String(avatar);
+					if (!requested) return current;
+					const name = String(current.data?.name || current.name || '');
+					const ids = [current.avatar, current.path, name ? name + '.png' : ''].filter(Boolean);
+					return ids.includes(requested) ? current : undefined;
+				} }
 			});
 			// The visible floor can run before its shared script host has mounted.
 			// The shared host takes over this fallback once its APIs are ready.

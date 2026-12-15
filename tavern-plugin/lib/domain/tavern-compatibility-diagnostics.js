@@ -5,13 +5,14 @@ import { redactDiagnostic } from './mvu-diagnostics.js'
 export const TAVERN_COMPATIBILITY_CAPABILITIES = Object.freeze([
   ...['scrollChatToBottom', 'showLoader', 'hideLoader', 'unregisterMacro'].map(name => ({ surface: 'SillyTavern', name, policy: 'noop' })),
   ...['registerMacro'].map(name => ({ surface: 'SillyTavern', name, policy: 'reject' })),
-  ...['generate', 'generateRaw', 'stopGeneration', 'clearChat', 'reloadCurrentChat', 'openCharacterChat', 'openGroupChat', 'executeSlashCommandsWithOptions'].map(name => ({ surface: 'SillyTavern', name, policy: 'missing' })),
+  ...['generate', 'generateRaw', 'stopGeneration', 'clearChat', 'openCharacterChat', 'openGroupChat', 'executeSlashCommandsWithOptions'].map(name => ({ surface: 'SillyTavern', name, policy: 'missing' })),
 ].map(entry => Object.freeze({ ...entry, id: entry.surface + '.' + entry.name })))
 
-// Continue accepting diagnostics from older clients after getPreset gained its
-// compatibility implementation; new runtimes no longer install a missing getter.
+// Continue accepting diagnostics from older clients after getPreset / reloadCurrentChat gained
+// their compatibility implementations; new runtimes no longer install missing getters for them.
 const catalog = new Map([...TAVERN_COMPATIBILITY_CAPABILITIES,
-  { surface: 'TavernHelper', name: 'getPreset', policy: 'missing', id: 'TavernHelper.getPreset' }
+  { surface: 'TavernHelper', name: 'getPreset', policy: 'missing', id: 'TavernHelper.getPreset' },
+  { surface: 'SillyTavern', name: 'reloadCurrentChat', policy: 'missing', id: 'SillyTavern.reloadCurrentChat' }
 ].map(entry => [entry.id, entry]))
 const types = new Set(['undefined', 'null', 'boolean', 'number', 'bigint', 'string', 'symbol', 'function', 'object'])
 const hash = value => createHash('sha256').update(value).digest('hex')

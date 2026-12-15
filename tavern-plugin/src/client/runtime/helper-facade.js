@@ -579,6 +579,19 @@
 				getCurrentChatId: function () { return String(context().chatId || ""); },
 				getCurrentLocale: function () { return "zh-CN"; },
 				getCharacterCardFields: function () { const character = options.readCharacter ? options.readCharacter() : context().character; return copy(character && (character.data || character) || {}); },
+				getOneCharacter: async function (avatar) {
+					await call("getTavernHelperContext", {});
+					const current = sillyTavern.characters[0];
+					if (!current) return undefined;
+					const requested = avatar === undefined || avatar === null ? "" : String(avatar);
+					if (!requested) return current;
+					const name = String(current.data?.name || current.name || "");
+					const ids = [current.avatar, current.path, name ? name + ".png" : ""].filter(Boolean);
+					return ids.includes(requested) ? current : undefined;
+				},
+				reloadCurrentChat: async function () {
+					await call("getTavernHelperContext", {});
+				},
 				loadWorldInfo: async function (name) {
 					const result = await call("loadTavernWorldInfo", { name: name });
 					const document = copy(result.worldInfo);

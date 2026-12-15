@@ -139,3 +139,60 @@ for (const frozen of [false, true]) test('nested script errors retain the failin
   assert.equal(receipt.scriptId, 'b')
   assert.equal(receipt.error, original.message)
 })
+
+test('SillyTavern.getContext().getOneCharacter refreshes current character and matches by avatar, path, or <name>.png', async () => {
+  const initial = {
+    chatId: 'chat-char', stateRevision: 1, lifecycleRevision: 1, messages: [],
+    characterName: '道渊',
+    character: { name: '道渊', path: 'cards/daoyuan.json', data: { name: '道渊', description: 'v1' } }
+  }
+  const h = helperHostHarness(initial), ctx = h.window.SillyTavern.getContext()
+  assert.equal(typeof ctx.getOneCharacter, 'function')
+
+  const pending = ctx.getOneCharacter('道渊.png')
+  const read = h.calls().at(-1)
+  assert.equal(read.method, 'getTavernHelperContext')
+  const updated = {
+    ...initial, stateRevision: 2,
+    character: { name: '道渊', path: 'cards/daoyuan.json', data: { name: '道渊', description: 'v2' } }
+  }
+  h.reply(read, { context: updated })
+  const refreshed = await pending
+  assert.equal(refreshed.data.description, 'v2')
+  assert.equal(refreshed.avatar, 'cards/daoyuan.json')
+  assert.equal(ctx.characters[0].data.description, 'v2')
+
+  const byPathPending = ctx.getOneCharacter('cards/daoyuan.json')
+  h.reply(h.calls().at(-1), { context: updated })
+  assert.equal((await byPathPending).data.description, 'v2')
+
+  const noArgPending = ctx.getOneCharacter()
+  h.reply(h.calls().at(-1), { context: updated })
+  assert.equal((await noArgPending).data.description, 'v2')
+
+  const otherPending = ctx.getOneCharacter('other-card.png')
+  h.reply(h.calls().at(-1), { context: updated })
+  assert.equal(await otherPending, undefined)
+})
+
+test('SillyTavern.getContext().reloadCurrentChat is exposed and syncs latest chat context', async () => {
+  const initial = {
+    chatId: 'chat-reload', stateRevision: 1, lifecycleRevision: 1,
+    messages: [{ message_id: 0, role: 'assistant', message: 'before', pluginData: {}, swipes: ['before'], swipe_id: 0, swipes_data: [{}] }],
+    chatMetadata: { stage: 'old' }
+  }
+  const h = helperHostHarness(initial), ctx = h.window.SillyTavern.getContext()
+  assert.equal(typeof ctx.reloadCurrentChat, 'function')
+
+  const pending = ctx.reloadCurrentChat()
+  const read = h.calls().at(-1)
+  assert.equal(read.method, 'getTavernHelperContext')
+  h.reply(read, { context: {
+    ...initial, stateRevision: 2,
+    messages: [{ message_id: 0, role: 'assistant', message: 'after', pluginData: {}, swipes: ['after'], swipe_id: 0, swipes_data: [{}] }],
+    chatMetadata: { stage: 'new' }
+  } })
+  await pending
+  assert.equal(ctx.chat[0].mes, 'after')
+  assert.equal(ctx.chatMetadata.stage, 'new')
+})
