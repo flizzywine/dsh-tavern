@@ -1278,6 +1278,7 @@ window.__ModuleLoader__.load({
 // @include features/opening-setup-form.js
 // @include features/opening-setup-template.js
 // @include modules/card-update-dialog.js
+// @include st-compat/http-interceptor.js
 // @include modules/script-card-update.js
 // @include features/sidebar.js
 
@@ -1648,6 +1649,7 @@ function clipReplayCore() {
 			tavernSessionSignals = signals;
 			ctx.effect(function () { return function () { if (tavernSessionSignals === signals) tavernSessionSignals = undefined; }; }, "dsh-tavern: remote session signals");
 			ctx.effect(function () { return tavernRuntimeGenerationMonitor.start(); }, "dsh-tavern: runtime generation monitor");
+            ctx.effect(() => installStCompatHttpInterceptor({ window, onCardMutated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "st-compat-http"); } }), "dsh-tavern: st-compat virtual backend http interceptor");
             ctx.effect(() => installTavernScriptCardUpdate({ window, rpc, onUpdated: sessionId => { liveTavernView.invalidate(sessionId); notifyTavernDataChanged(["cards"], "script-card-update"); } }), "dsh-tavern: card scripts updating their own card");
             // Host shortcuts and exit registration; the plugin starts its own session runtime.
             stageEffect(() => galStageShortcut(ctx), "dsh-tavern: stage keyboard shortcut");
