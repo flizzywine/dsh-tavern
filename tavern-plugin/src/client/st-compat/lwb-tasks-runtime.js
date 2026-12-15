@@ -878,7 +878,18 @@ export function installLwbTasksRuntime(win, options) {
 		runInitializationTasks().catch(function () {});
 	}
 
+	function hasEnabledTask() {
+		const ctx = getCtx();
+		for (let s = 0; s < SCOPES.length; s++) {
+			const list = getTasksArrayForScope(ctx, SCOPES[s], fallbackStore, false);
+			if (list.some(function (task) { return task && task.disabled !== true; })) return true;
+		}
+		return false;
+	}
+
+	// Chat events reach the sandbox only when a task can react, so cards without tasks keep their event routing.
 	function subscribeEvents() {
+		if (disposed || eventSubscriptions.length > 0 || !hasEnabledTask()) return;
 		const source = getEventSource();
 		if (!source || typeof source.on !== "function") return;
 		const events = getEvents();
@@ -977,6 +988,7 @@ export function installLwbTasksRuntime(win, options) {
 				};
 				list.push(created);
 				persistScope(sc);
+				subscribeEvents();
 				notifyButtonsChanged();
 				return true;
 			}
@@ -1016,6 +1028,7 @@ export function installLwbTasksRuntime(win, options) {
 				if (inst) disposeInstance(inst);
 			}
 			persistScope(record.scope);
+			subscribeEvents();
 			if (buttonRelevant) notifyButtonsChanged();
 			return true;
 		},

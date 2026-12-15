@@ -627,3 +627,18 @@ test('hasTavernScriptRuntime recognizes xiaobaix-tasks, xiaobaix-template, and l
     false
   )
 })
+
+test('runtime listens to chat events only once an enabled task exists', () => {
+  const env = createMockEnv({ characterTasks: [{ id: 'off', name: 'Off', commands: '/echo off', disabled: true }] })
+  const rt = installLwbTasksRuntime(env.win)
+  try {
+    assert.deepEqual(env.eventSource.eventNames(), [], 'cards without enabled tasks keep chat events out of the sandbox')
+    env.win.XBTasks.setCommands('Later', '/echo later', { create: true })
+    for (const name of Object.values(ST_EVENTS)) assert.equal(env.eventSource.listenerCount(name), 1, name)
+    env.win.XBTasks.setCommands('Another', '/echo again', { create: true })
+    assert.equal(env.eventSource.listenerCount(ST_EVENTS.CHAT_CHANGED), 1, 'subscriptions are not duplicated')
+  } finally {
+    rt.dispose()
+  }
+  assert.deepEqual(env.eventSource.eventNames(), [])
+})
