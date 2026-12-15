@@ -1,0 +1,940 @@
+// ST Virtual Context registry: completes SillyTavern.getContext() and window.SillyTavern
+// against upstream public/scripts/st-context.js while staying decoupled from DSH internals.
+function installStVirtualContext(options) {
+	const {
+		window: win,
+		facade,
+		context,
+		copy,
+		request,
+		readCharacter,
+		saveChatData,
+		saveExtensionSettings,
+		extensionSettings,
+		HelperPopup
+	} = options;
+
+	const safeCopy = typeof copy === "function"
+		? copy
+		: function (value) {
+			if (value === undefined) return undefined;
+			try { return structuredClone(value); }
+			catch (_) { return JSON.parse(JSON.stringify(value)); }
+		};
+
+	// --- 1. Shared Macro Registry (registerMacro / unregisterMacro / substituteParams) ---
+	const customMacros = win.__dshTavernCustomMacros instanceof Map
+		? win.__dshTavernCustomMacros
+		: (win.__dshTavernCustomMacros = new Map());
+
+	function normalizeMacroKey(key) {
+		return String(key ?? "").trim().replace(/^\{\{|\}\}$/g, "").trim();
+	}
+
+	function registerMacro(key, valueOrFn, description) {
+		const normalized = normalizeMacroKey(key);
+		if (!normalized) return false;
+		const lookupKey = normalized.toLowerCase();
+		customMacros.set(lookupKey, {
+			key: normalized,
+			value: valueOrFn,
+			description: typeof description === "string" ? description : ""
+		});
+		return true;
+	}
+
+	function unregisterMacro(key) {
+		const normalized = normalizeMacroKey(key);
+		if (!normalized) return false;
+		return customMacros.delete(normalized.toLowerCase());
+	}
+
+	function evaluateMacroValue(entry, extraArg) {
+		if (!entry) return "";
+		const raw = entry.value;
+		if (typeof raw === "function") {
+			try {
+				const result = raw(extraArg);
+				return result === undefined || result === null ? "" : String(result);
+			} catch (_) {
+				return "";
+			}
+		}
+		return raw === undefined || raw === null ? "" : String(raw);
+	}
+
+	function expandRegisteredMacros(text, additionalMacro) {
+		let output = String(text ?? "");
+		const extraMap = new Map();
+		if (additionalMacro && typeof additionalMacro === "object") {
+			for (const [k, v] of Object.entries(additionalMacro)) {
+				const nk = normalizeMacroKey(k);
+				if (nk) extraMap.set(nk.toLowerCase(), { key: nk, value: v, description: "" });
+			}
+		}
+		if (customMacros.size === 0 && extraMap.size === 0) return output;
+		return output.replace(/\{\{\s*([^{}:]+?)(?:::([^{}]*))?\s*\}\}/g, function (match, name, arg) {
+			const lookup = String(name || "").trim().toLowerCase();
+			if (extraMap.has(lookup)) return evaluateMacroValue(extraMap.get(lookup), arg);
+			if (customMacros.has(lookup)) return evaluateMacroValue(customMacros.get(lookup), arg);
+			return match;
+		});
+	}
+
+	// Expose helper so helper-macro-api / helper-compat-api can expand registered macros seamlessly.
+	win.__dshTavernExpandCustomMacros = expandRegisteredMacros;
+
+	function substituteParams(content, name1Override, name2Override, _original, _group, _replaceCard, additionalMacro) {
+		let text = String(content ?? "");
+		if (name1Override !== undefined && name1Override !== null) {
+			text = text.replace(/\{\{\s*user\s*\}\}|<user>/gi, String(name1Override));
+		}
+		if (name2Override !== undefined && name2Override !== null) {
+			text = text.replace(/\{\{\s*char\s*\}\}|<char>/gi, String(name2Override));
+		}
+		if (typeof win.substitudeMacros === "function") {
+			text = win.substitudeMacros(text);
+		}
+		text = expandRegisteredMacros(text, additionalMacro);
+		return text;
+	}
+
+	function substituteParamsExtended(content, additionalMacro) {
+		return substituteParams(content, undefined, undefined, undefined, undefined, undefined, additionalMacro);
+	}
+
+	const macrosRegistry = Object.freeze({
+		registerMacro: registerMacro,
+		unregisterMacro: unregisterMacro,
+		getMacro: function (key) {
+			const entry = customMacros.get(normalizeMacroKey(key).toLowerCase());
+			return entry ? Object.assign({}, entry) : undefined;
+		},
+		listMacros: function () {
+			return Array.from(customMacros.values()).map(function (entry) { return entry.key; });
+		}
+	});
+
+	const macrosSystem = Object.freeze({
+		register: function (name, opts) {
+			if (opts && typeof opts === "object" && !Array.isArray(opts)) {
+				return registerMacro(name, opts.handler !== undefined ? opts.handler : opts.value, opts.description);
+			}
+			return registerMacro(name, opts);
+		},
+		unregister: unregisterMacro,
+		registry: macrosRegistry
+	});
+
+	// --- 2. Slash Command Registry & Compatible Classes ---
+	const ARGUMENT_TYPE = Object.freeze({
+		STRING: "string",
+		NUMBER: "number",
+		BOOLEAN: "boolean",
+		LIST: "list",
+		RANGE: "range",
+		SUBCOMMAND: "subcommand",
+		CLOSURE: "closure",
+		VARIABLE_NAME: "variable_name"
+	});
+
+	class SlashCommandEnumValue {
+		constructor(value, description, type, enumType) {
+			this.value = value;
+			this.description = description || "";
+			this.type = type || "enum";
+			this.enumType = enumType || "";
+		}
+	}
+
+	class SlashCommandArgument {
+		constructor(props) {
+			const p = props && typeof props === "object" ? props : {};
+			this.description = String(p.description || "");
+			this.typeList = Array.isArray(p.typeList) ? p.typeList.slice() : (p.typeList ? [p.typeList] : [ARGUMENT_TYPE.STRING]);
+			this.isRequired = Boolean(p.isRequired);
+			this.acceptsMultiple = Boolean(p.acceptsMultiple);
+			this.defaultValue = p.defaultValue;
+			this.enumList = Array.isArray(p.enumList) ? p.enumList.slice() : [];
+			this.enumProvider = typeof p.enumProvider === "function" ? p.enumProvider : null;
+			this.forceEnum = Boolean(p.forceEnum);
+		}
+		static fromProps(props) {
+			return new SlashCommandArgument(props);
+		}
+	}
+
+	class SlashCommandNamedArgument extends SlashCommandArgument {
+		constructor(props) {
+			super(props);
+			const p = props && typeof props === "object" ? props : {};
+			this.name = String(p.name || "");
+			this.aliasList = Array.isArray(p.aliasList) ? p.aliasList.slice() : [];
+		}
+		static fromProps(props) {
+			return new SlashCommandNamedArgument(props);
+		}
+	}
+
+	class SlashCommandClosure {
+		constructor(rawText, scope) {
+			this.rawText = String(rawText || "");
+			this.scope = scope && typeof scope === "object" ? scope : {};
+			this.executorList = [];
+		}
+		async execute(namedArgs, unnamedArgs) {
+			let source = this.rawText;
+			if (namedArgs && typeof namedArgs === "object") {
+				for (const [k, v] of Object.entries(namedArgs)) {
+					source = source.replace(new RegExp("\\{\\{\\s*var::" + k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\}\\}", "gi"), String(v ?? ""));
+				}
+			}
+			if (unnamedArgs !== undefined && unnamedArgs !== null) {
+				source = source.replace(/\{\{\s*pipe\s*\}\}/gi, String(unnamedArgs));
+			}
+			if (typeof win.triggerSlash === "function") {
+				const pipe = await win.triggerSlash(source);
+				return { pipe: pipe === undefined || pipe === null ? "" : String(pipe), isError: false, isAborted: false };
+			}
+			return { pipe: "", isError: false, isAborted: false };
+		}
+		getCopy() {
+			return new SlashCommandClosure(this.rawText, Object.assign({}, this.scope));
+		}
+		toString() {
+			return this.rawText;
+		}
+	}
+
+	class SlashCommand {
+		constructor(props) {
+			const p = props && typeof props === "object" ? props : {};
+			this.name = String(p.name || "").replace(/^\/+/, "").trim();
+			this.callback = typeof p.callback === "function" ? p.callback : function () { return ""; };
+			this.aliases = Array.isArray(p.aliases) ? p.aliases.map(function (a) { return String(a || "").replace(/^\/+/, "").trim(); }).filter(Boolean) : [];
+			this.returns = String(p.returns || "");
+			this.namedArgumentList = Array.isArray(p.namedArgumentList) ? p.namedArgumentList.slice() : [];
+			this.unnamedArgumentList = Array.isArray(p.unnamedArgumentList) ? p.unnamedArgumentList.slice() : [];
+			this.helpString = String(p.helpString || "");
+			this.splitUnnamedArgument = Boolean(p.splitUnnamedArgument);
+			this.splitUnnamedArgumentCount = Number.isFinite(p.splitUnnamedArgumentCount) ? p.splitUnnamedArgumentCount : undefined;
+		}
+		static fromProps(props) {
+			return new SlashCommand(props);
+		}
+	}
+
+	const slashCommandRegistry = win.__dshTavernSlashCommands && typeof win.__dshTavernSlashCommands === "object"
+		? win.__dshTavernSlashCommands
+		: (win.__dshTavernSlashCommands = Object.create(null));
+
+	class SlashCommandParser {
+		static commands = slashCommandRegistry;
+		static addCommandObject(cmd) {
+			if (!cmd || typeof cmd !== "object") return;
+			const command = cmd instanceof SlashCommand ? cmd : SlashCommand.fromProps(cmd);
+			const primary = String(command.name || "").replace(/^\/+/, "").trim().toLowerCase();
+			if (!primary) return;
+			slashCommandRegistry[primary] = command;
+			if (command.name !== primary) slashCommandRegistry[command.name] = command;
+			for (const alias of command.aliases || []) {
+				const normalized = String(alias || "").replace(/^\/+/, "").trim().toLowerCase();
+				if (normalized) slashCommandRegistry[normalized] = command;
+			}
+		}
+		static removeCommand(name) {
+			const normalized = String(name || "").replace(/^\/+/, "").trim().toLowerCase();
+			if (!normalized) return false;
+			const existed = Object.prototype.hasOwnProperty.call(slashCommandRegistry, normalized);
+			delete slashCommandRegistry[normalized];
+			return existed;
+		}
+		constructor() {
+			this.commands = slashCommandRegistry;
+		}
+		parse(text, _verify, scope) {
+			return new SlashCommandClosure(String(text || ""), scope);
+		}
+		async execute(text, options) {
+			return executeSlashCommandsWithOptions(text, options);
+		}
+	}
+
+	function registerSlashCommand(name, callback, aliases, helpString, returns, splitUnnamedArgument) {
+		SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+			name: name,
+			callback: callback,
+			aliases: Array.isArray(aliases) ? aliases : [],
+			helpString: helpString || "",
+			returns: returns || "",
+			splitUnnamedArgument: Boolean(splitUnnamedArgument)
+		}));
+	}
+
+	async function executeSlashCommandsWithOptions(text, _options) {
+		try {
+			const raw = typeof win.triggerSlash === "function" ? await win.triggerSlash(String(text || "")) : "";
+			if (raw && typeof raw === "object" && Object.prototype.hasOwnProperty.call(raw, "pipe")) {
+				return {
+					pipe: raw.pipe === undefined || raw.pipe === null ? "" : String(raw.pipe),
+					isError: Boolean(raw.isError),
+					isAborted: Boolean(raw.isAborted),
+					abortReason: raw.abortReason
+				};
+			}
+			return { pipe: raw === undefined || raw === null ? "" : String(raw), isError: false, isAborted: false };
+		} catch (error) {
+			return { pipe: "", isError: true, errorMessage: String(error && error.message || error), isAborted: false };
+		}
+	}
+
+	async function executeSlashCommands(text) {
+		return executeSlashCommandsWithOptions(text);
+	}
+
+	// --- 3. Generation & Control ---
+	function adaptGenerateRawConfig(input) {
+		if (typeof input === "string") {
+			return { ordered_prompts: [{ role: "user", content: input }] };
+		}
+		if (!input || typeof input !== "object" || Array.isArray(input)) {
+			return { ordered_prompts: [{ role: "user", content: "" }] };
+		}
+		const hasStFields = Object.prototype.hasOwnProperty.call(input, "prompt")
+			|| Object.prototype.hasOwnProperty.call(input, "systemPrompt")
+			|| Object.prototype.hasOwnProperty.call(input, "prefill")
+			|| Object.prototype.hasOwnProperty.call(input, "quietPrompt");
+		const hasHelperFields = Array.isArray(input.ordered_prompts)
+			|| Object.prototype.hasOwnProperty.call(input, "user_input")
+			|| Object.prototype.hasOwnProperty.call(input, "injects")
+			|| Object.prototype.hasOwnProperty.call(input, "overrides");
+		if (hasHelperFields && !hasStFields) {
+			return safeCopy(input);
+		}
+		const ordered = [];
+		if (typeof input.systemPrompt === "string" && input.systemPrompt.trim()) {
+			ordered.push({ role: "system", content: input.systemPrompt });
+		}
+		const promptText = input.prompt !== undefined ? input.prompt : input.quietPrompt;
+		if (typeof promptText === "string") {
+			ordered.push({ role: "user", content: promptText });
+		} else if (Array.isArray(promptText)) {
+			for (const msg of promptText) {
+				if (msg && typeof msg === "object" && typeof msg.content === "string") {
+					ordered.push({ role: msg.role || "user", content: msg.content });
+				} else if (typeof msg === "string") {
+					ordered.push({ role: "user", content: msg });
+				}
+			}
+		}
+		if (typeof input.prefill === "string" && input.prefill.trim()) {
+			ordered.push({ role: "assistant", content: input.prefill });
+		}
+		if (!ordered.length) ordered.push({ role: "user", content: "" });
+		const adapted = { ordered_prompts: ordered };
+		if (input.should_stream !== undefined) adapted.should_stream = Boolean(input.should_stream);
+		if (input.generation_id !== undefined) adapted.generation_id = String(input.generation_id);
+		if (input.max_chat_history !== undefined) adapted.max_chat_history = input.max_chat_history;
+		return adapted;
+	}
+
+	async function stGenerateRaw(input) {
+		const target = typeof win.generateRaw === "function"
+			? win.generateRaw
+			: (win.TavernHelper && typeof win.TavernHelper.generateRaw === "function" ? win.TavernHelper.generateRaw : null);
+		if (!target) throw new Error("generateRaw 尚未就绪");
+		return await target(adaptGenerateRawConfig(input));
+	}
+
+	async function stGenerateQuietPrompt(optionsOrPrompt, _quietToLoud, _skipWIAN, _quietImage, _quietName, _responseLength, _noContext) {
+		if (optionsOrPrompt && typeof optionsOrPrompt === "object" && !Array.isArray(optionsOrPrompt)) {
+			return await stGenerateRaw({
+				prompt: optionsOrPrompt.quietPrompt ?? optionsOrPrompt.prompt ?? "",
+				systemPrompt: optionsOrPrompt.systemPrompt,
+				prefill: optionsOrPrompt.prefill
+			});
+		}
+		return await stGenerateRaw(String(optionsOrPrompt ?? ""));
+	}
+
+	async function stStopGeneration() {
+		let stopped = false;
+		if (typeof win.stopAllGeneration === "function") {
+			try { stopped = Boolean(await win.stopAllGeneration()); } catch (_) {}
+		} else if (typeof request === "function") {
+			try {
+				const res = await request("stopAllTavernHelperGeneration", {});
+				stopped = Boolean(res && res.stopped);
+			} catch (_) {}
+		}
+		return stopped;
+	}
+
+	let sendButtonsDeactivated = false;
+	function deactivateSendButtons() { sendButtonsDeactivated = true; }
+	function activateSendButtons() { sendButtonsDeactivated = false; }
+
+	async function updateMessageBlock(messageId) {
+		if (typeof win.refreshOneMessage === "function") {
+			return await win.refreshOneMessage(messageId);
+		}
+	}
+
+	// --- 4. Characters (lazy json_data + cached mutable view for saveCharacter) & Chat ---
+	let cachedCharSource = null;
+	let cachedCharRevision = null;
+	let cachedCharObject = null;
+
+	function attachLazyJsonData(charObj) {
+		if (!charObj || typeof charObj !== "object") return charObj;
+		const existing = Object.getOwnPropertyDescriptor(charObj, "json_data");
+		if (!existing || !existing.get) {
+			Object.defineProperty(charObj, "json_data", {
+				enumerable: true,
+				configurable: true,
+				get: function () {
+					const payload = Object.assign({}, charObj.data || charObj);
+					delete payload.json_data;
+					return JSON.stringify(payload);
+				}
+			});
+		}
+		return charObj;
+	}
+
+	function buildCurrentCharacterView() {
+		const state = context() || {};
+		const source = typeof readCharacter === "function" ? readCharacter() : state.character;
+		if (!source || typeof source !== "object") {
+			cachedCharSource = null;
+			cachedCharRevision = null;
+			cachedCharObject = null;
+			return null;
+		}
+		const revisionKey = String(state.chatId || "") + ":" + String(state.lifecycleRevision || 0) + ":" + String(state.stateRevision || 0) + ":" + String(source.path || source.avatar || source.name || "");
+		if (cachedCharObject && cachedCharSource === source && cachedCharRevision === revisionKey) {
+			return cachedCharObject;
+		}
+		const current = safeCopy(source);
+		if (!current.data) current.data = safeCopy(source);
+		const extensions = current.data.extensions;
+		if (Array.isArray(extensions && extensions.TavernHelper_scripts)) {
+			extensions.TavernHelper_scripts = extensions.TavernHelper_scripts.map(function (entry) {
+				if (!entry || entry.type !== "script" || !entry.value || typeof entry.value !== "object" || Array.isArray(entry.value)) return entry;
+				return Object.assign({}, entry.value, {
+					type: entry.type,
+					enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true
+				});
+			});
+		}
+		if (!current.avatar) current.avatar = String(current.path || (current.name ? current.name + ".png" : ""));
+		attachLazyJsonData(current);
+		cachedCharSource = source;
+		cachedCharRevision = revisionKey;
+		cachedCharObject = current;
+		return current;
+	}
+
+	async function saveCharacter() {
+		const current = buildCurrentCharacterView();
+		if (!current) return false;
+		const data = current.data && typeof current.data === "object" ? current.data : current;
+		const payload = {
+			avatar: current.avatar || current.path || "",
+			name: data.name || current.name || "",
+			description: data.description,
+			personality: data.personality,
+			scenario: data.scenario,
+			first_mes: data.first_mes,
+			mes_example: data.mes_example,
+			creator_notes: data.creator_notes,
+			system_prompt: data.system_prompt,
+			post_history_instructions: data.post_history_instructions,
+			alternate_greetings: Array.isArray(data.alternate_greetings) ? safeCopy(data.alternate_greetings) : undefined,
+			tags: Array.isArray(data.tags) ? safeCopy(data.tags) : undefined,
+			creator: data.creator,
+			character_version: data.character_version,
+			data: safeCopy(data)
+		};
+		if (typeof win.fetch === "function") {
+			const headers = typeof facade.getRequestHeaders === "function"
+				? facade.getRequestHeaders()
+				: { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" };
+			const response = await win.fetch("/api/characters/merge-attributes", {
+				method: "POST",
+				headers: headers,
+				body: JSON.stringify(payload)
+			});
+			if (response && response.ok) {
+				cachedCharSource = null;
+				return true;
+			}
+			if (response && response.status === 404) {
+				const fallback = await win.fetch("/api/characters/edit", {
+					method: "POST",
+					headers: headers,
+					body: JSON.stringify(payload)
+				});
+				if (fallback && fallback.ok) {
+					cachedCharSource = null;
+					return true;
+				}
+			}
+			throw new Error("保存角色卡失败: HTTP " + String(response && response.status || "unknown"));
+		}
+		return false;
+	}
+
+	let saveCharacterTimer = null;
+	let saveCharacterResolvers = [];
+	function saveCharacterDebounced() {
+		return new Promise(function (resolve, reject) {
+			saveCharacterResolvers.push({ resolve: resolve, reject: reject });
+			if (saveCharacterTimer !== null) clearTimeout(saveCharacterTimer);
+			saveCharacterTimer = setTimeout(function () {
+				saveCharacterTimer = null;
+				const waiters = saveCharacterResolvers.slice();
+				saveCharacterResolvers = [];
+				saveCharacter().then(
+					function (result) { for (const w of waiters) w.resolve(result); },
+					function (error) { for (const w of waiters) w.reject(error); }
+				);
+			}, 250);
+		});
+	}
+
+	async function clearChat() {
+		if (typeof win.triggerSlash === "function") {
+			return await win.triggerSlash("/newchat");
+		}
+		return false;
+	}
+
+	// --- 5. Account / Storage / Groups / Tokenizers / Settings / Utils ---
+	const accountStoragePrefix = "dsh-st-account:";
+	const memoryAccountStorage = Object.create(null);
+
+	function readAccountStorageBackend() {
+		try {
+			const ls = win.localStorage;
+			if (ls && typeof ls.getItem === "function" && typeof ls.setItem === "function" && typeof ls.removeItem === "function") {
+				return ls;
+			}
+		} catch (_) {}
+		return null;
+	}
+
+	const accountStorage = {
+		getItem: function (key) {
+			const fullKey = accountStoragePrefix + String(key);
+			const ls = readAccountStorageBackend();
+			if (ls) {
+				try { return ls.getItem(fullKey); } catch (_) {}
+			}
+			return Object.prototype.hasOwnProperty.call(memoryAccountStorage, fullKey) ? memoryAccountStorage[fullKey] : null;
+		},
+		setItem: function (key, value) {
+			const fullKey = accountStoragePrefix + String(key);
+			const text = String(value);
+			const ls = readAccountStorageBackend();
+			if (ls) {
+				try { ls.setItem(fullKey, text); return; } catch (_) {}
+			}
+			memoryAccountStorage[fullKey] = text;
+		},
+		removeItem: function (key) {
+			const fullKey = accountStoragePrefix + String(key);
+			const ls = readAccountStorageBackend();
+			if (ls) {
+				try { ls.removeItem(fullKey); return; } catch (_) {}
+			}
+			delete memoryAccountStorage[fullKey];
+		},
+		clear: function () {
+			const ls = readAccountStorageBackend();
+			if (ls && typeof ls.length === "number" && typeof ls.key === "function") {
+				try {
+					const toRemove = [];
+					for (let i = 0; i < ls.length; i++) {
+						const k = ls.key(i);
+						if (typeof k === "string" && k.startsWith(accountStoragePrefix)) toRemove.push(k);
+					}
+					for (const k of toRemove) ls.removeItem(k);
+				} catch (_) {}
+			}
+			for (const k of Object.keys(memoryAccountStorage)) delete memoryAccountStorage[k];
+		},
+		key: function (index) {
+			const keys = [];
+			const ls = readAccountStorageBackend();
+			if (ls && typeof ls.length === "number" && typeof ls.key === "function") {
+				try {
+					for (let i = 0; i < ls.length; i++) {
+						const k = ls.key(i);
+						if (typeof k === "string" && k.startsWith(accountStoragePrefix)) keys.push(k.slice(accountStoragePrefix.length));
+					}
+					return index >= 0 && index < keys.length ? keys[index] : null;
+				} catch (_) {}
+			}
+			const memKeys = Object.keys(memoryAccountStorage).map(function (k) { return k.slice(accountStoragePrefix.length); });
+			return index >= 0 && index < memKeys.length ? memKeys[index] : null;
+		},
+		get length() {
+			const ls = readAccountStorageBackend();
+			if (ls && typeof ls.length === "number" && typeof ls.key === "function") {
+				try {
+					let count = 0;
+					for (let i = 0; i < ls.length; i++) {
+						const k = ls.key(i);
+						if (typeof k === "string" && k.startsWith(accountStoragePrefix)) count++;
+					}
+					return count;
+				} catch (_) {}
+			}
+			return Object.keys(memoryAccountStorage).length;
+		}
+	};
+
+	const tokenizers = Object.freeze({
+		NONE: 0,
+		GPT3: 1,
+		CLASSIC: 2,
+		LLAMA: 3,
+		NERD: 4,
+		NERD2: 5,
+		BEST_MATCH: 99,
+		OPENAI: 100
+	});
+
+	function estimateTokenCount(text, padding) {
+		const raw = String(text ?? "");
+		const pad = Number.isFinite(Number(padding)) ? Number(padding) : 0;
+		if (!raw) return Math.max(0, pad);
+		// Accurate CJK + Latin hybrid estimate (~1 token per CJK char, ~1 token per 4 Latin chars).
+		let cjk = 0;
+		let other = 0;
+		for (let i = 0; i < raw.length; i++) {
+			const code = raw.charCodeAt(i);
+			if ((code >= 0x4E00 && code <= 0x9FFF) || (code >= 0x3400 && code <= 0x4DBF) || (code >= 0x3000 && code <= 0x30FF) || (code >= 0xFF00 && code <= 0xFFEF) || (code >= 0xAC00 && code <= 0xD7AF)) {
+				cjk++;
+			} else {
+				other++;
+			}
+		}
+		return Math.max(0, cjk + Math.ceil(other / 4) + pad);
+	}
+
+	async function getTokenCountAsync(text, padding) {
+		const raw = String(text ?? "");
+		if (!raw) return Math.max(0, Number(padding) || 0);
+		return estimateTokenCount(raw, padding);
+	}
+
+	function getTokenCount(text, padding) {
+		return estimateTokenCount(text, padding);
+	}
+
+	function getTextTokens(_tokenizerType, text) {
+		const count = estimateTokenCount(text, 0);
+		const ids = new Array(count);
+		for (let i = 0; i < count; i++) ids[i] = i + 1;
+		return ids;
+	}
+
+	function getTokenizerModel() {
+		const state = context() || {};
+		return String(state.chatCompletionModel || "gpt-4o");
+	}
+
+	const chatCompletionSettings = Object.assign({
+		chat_completion_source: "custom",
+		openai_model: "",
+		temperature: 1,
+		frequency_penalty: 0,
+		presence_penalty: 0,
+		top_p: 1,
+		top_k: 0,
+		min_p: 0,
+		repetition_penalty: 1,
+		openai_max_context: 32768,
+		openai_max_tokens: 4096,
+		stream_openai: true,
+		prompts: [],
+		prompt_order: []
+	}, facade.chatCompletionSettings || {});
+
+	Object.defineProperty(chatCompletionSettings, "openai_model", {
+		enumerable: true,
+		configurable: true,
+		get: function () { return String((context() || {}).chatCompletionModel || ""); },
+		set: function () {}
+	});
+
+	const powerUserSettings = Object.assign({
+		auto_fix_generated_markdown: false,
+		trim_sentences: false,
+		forbid_external_media: false,
+		encode_tags: false,
+		persona_description: "",
+		personas: {},
+		default_persona: "",
+		fast_ui_mode: false,
+		waifuMode: false,
+		movingUI: false,
+		noShadows: false,
+		theme: "Default"
+	}, facade.powerUserSettings || {});
+
+	function getThumbnailUrl(type, file) {
+		const target = String(file || "").trim();
+		if (!target) return "";
+		return "/thumbnail?type=" + encodeURIComponent(String(type || "avatar")) + "&file=" + encodeURIComponent(target);
+	}
+
+	async function renderExtensionTemplateAsync(_extensionName, _templateName, templateData) {
+		if (templateData && typeof templateData === "object" && typeof templateData.html === "string") {
+			return templateData.html;
+		}
+		return "";
+	}
+
+	function renderExtensionTemplate(_extensionName, _templateName, templateData) {
+		if (templateData && typeof templateData === "object" && typeof templateData.html === "string") {
+			return templateData.html;
+		}
+		return "";
+	}
+
+	function uuidv4() {
+		if (win.crypto && typeof win.crypto.randomUUID === "function") return win.crypto.randomUUID();
+		return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+			const r = Math.floor(Math.random() * 16);
+			return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+		});
+	}
+
+	function humanizedDateTime(date) {
+		const d = date ? new Date(date) : new Date();
+		const pad = function (n) { return String(n).padStart(2, "0"); };
+		return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
+			+ " @" + pad(d.getHours()) + "h " + pad(d.getMinutes()) + "m " + pad(d.getSeconds()) + "s";
+	}
+
+	function callPopup(text, type, _inputValue, popupOptions) {
+		if (typeof facade.callGenericPopup === "function") {
+			return facade.callGenericPopup(text, type, "", popupOptions);
+		}
+		if (HelperPopup) {
+			return new HelperPopup(text, type, "", popupOptions).show().then(function (result) { return result ? 1 : 0; });
+		}
+		return Promise.resolve(0);
+	}
+
+	async function writeExtensionField(characterId, key, value) {
+		const chars = facade.characters || [];
+		const target = chars[Number(characterId) || 0] || chars[0];
+		if (!target) return;
+		if (!target.data) target.data = {};
+		if (!target.data.extensions || typeof target.data.extensions !== "object") target.data.extensions = {};
+		target.data.extensions[String(key)] = safeCopy(value);
+		await saveCharacterDebounced();
+	}
+
+	async function writeExtensionFieldBulk(characterId, fields) {
+		const chars = facade.characters || [];
+		const target = chars[Number(characterId) || 0] || chars[0];
+		if (!target || !fields || typeof fields !== "object") return;
+		if (!target.data) target.data = {};
+		if (!target.data.extensions || typeof target.data.extensions !== "object") target.data.extensions = {};
+		for (const [k, v] of Object.entries(fields)) target.data.extensions[k] = safeCopy(v);
+		await saveCharacterDebounced();
+	}
+
+	// Ensure complete ST event_types enum without altering existing DSH dispatch strings.
+	const fullEventTypes = {
+		APP_READY: "app_ready",
+		EXTRAS_CONNECTED: "extras_connected",
+		MESSAGE_SWIPED: "MESSAGE_SWIPED",
+		MESSAGE_SENT: "MESSAGE_SENT",
+		MESSAGE_RECEIVED: "MESSAGE_RECEIVED",
+		MESSAGE_EDITED: "MESSAGE_EDITED",
+		MESSAGE_DELETED: "MESSAGE_DELETED",
+		MESSAGE_UPDATED: "MESSAGE_UPDATED",
+		MESSAGE_FILE_EMBEDDED: "message_file_embedded",
+		MESSAGE_REASONING_EDITED: "message_reasoning_edited",
+		MESSAGE_REASONING_DELETED: "message_reasoning_deleted",
+		MESSAGE_SWIPE_DELETED: "message_swipe_deleted",
+		MORE_MESSAGES_LOADED: "more_messages_loaded",
+		IMPERSONATE_READY: "impersonate_ready",
+		CHAT_CHANGED: "CHAT_CHANGED",
+		CHAT_CREATED: "CHAT_CREATED",
+		CHAT_DELETED: "chat_deleted",
+		GROUP_CHAT_CREATED: "group_chat_created",
+		GROUP_CHAT_DELETED: "group_chat_deleted",
+		GENERATION_AFTER_COMMANDS: "GENERATION_AFTER_COMMANDS",
+		GENERATION_STARTED: "GENERATION_STARTED",
+		GENERATION_STOPPED: "GENERATION_STOPPED",
+		GENERATION_ENDED: "GENERATION_ENDED",
+		SD_PROMPT_PROCESSING: "sd_prompt_processing",
+		EXTENSIONS_FIRST_LOAD: "extensions_first_load",
+		EXTENSION_SETTINGS_LOADED: "extension_settings_loaded",
+		SETTINGS_LOADED: "settings_loaded",
+		SETTINGS_UPDATED: "settings_updated",
+		SETTINGS_LOADED_BEFORE: "settings_loaded_before",
+		SETTINGS_LOADED_AFTER: "settings_loaded_after",
+		CHATCOMPLETION_SOURCE_CHANGED: "chatcompletion_source_changed",
+		CHATCOMPLETION_MODEL_CHANGED: "chatcompletion_model_changed",
+		OAI_PRESET_CHANGED_BEFORE: "oai_preset_changed_before",
+		OAI_PRESET_CHANGED_AFTER: "oai_preset_changed_after",
+		OAI_PRESET_EXPORT_READY: "oai_preset_export_ready",
+		OAI_PRESET_IMPORT_READY: "oai_preset_import_ready",
+		WORLDINFO_SETTINGS_UPDATED: "worldinfo_settings_updated",
+		WORLDINFO_UPDATED: "worldinfo_updated",
+		CHARACTER_EDITOR_OPENED: "character_editor_opened",
+		CHARACTER_EDITED: "character_edited",
+		CHARACTER_DELETED: "character_deleted",
+		CHARACTER_DUPLICATED: "character_duplicated",
+		CHARACTER_PAGE_LOADED: "CHARACTER_PAGE_LOADED",
+		USER_MESSAGE_RENDERED: "user_message_rendered",
+		CHARACTER_MESSAGE_RENDERED: "character_message_rendered",
+		FORCE_SET_BACKGROUND: "force_set_background",
+		GENERATE_BEFORE_COMBINE_PROMPTS: "GENERATE_BEFORE_COMBINE_PROMPTS",
+		GENERATE_AFTER_COMBINE_PROMPTS: "generate_after_combine_prompts",
+		GENERATE_AFTER_DATA: "generate_after_data",
+		CHAT_COMPLETION_PROMPT_READY: "chat_completion_prompt_ready",
+		CHAT_COMPLETION_SETTINGS_READY: "chat_completion_settings_ready",
+		STREAM_TOKEN_RECEIVED: "stream_token_received",
+		FILE_ATTACHMENT_DELETED: "file_attachment_deleted",
+		WORLD_INFO_ACTIVATED: "world_info_activated",
+		TEXT_COMPLETION_SETTINGS_READY: "text_completion_settings_ready",
+		ONLINE_STATUS_CHANGED: "online_status_changed",
+		IMAGE_SWIPED: "image_swiped",
+		CONNECTION_PROFILE_LOADED: "connection_profile_loaded",
+		TOOL_CALLS_PERFORMED: "tool_calls_performed",
+		TOOL_CALLS_RENDERED: "tool_calls_rendered",
+		CHARACTER_MANAGEMENT_DROPDOWN: "character_management_dropdown",
+		SECRET_WRITTEN: "secret_written",
+		SECRET_DELETED: "secret_deleted",
+		SECRET_ROTATED: "secret_rotated",
+		PRESET_CHANGED: "preset_changed",
+		PRESET_DELETED: "preset_deleted",
+		MAIN_API_CHANGED: "main_api_changed"
+	};
+	win.tavern_events = Object.assign({}, fullEventTypes, win.tavern_events || {});
+
+	// --- 6. Attach all ST Virtual Context members to facade ---
+	Object.defineProperty(facade, "characters", {
+		enumerable: true,
+		configurable: true,
+		get: function () {
+			const current = buildCurrentCharacterView();
+			return current ? [current] : [];
+		}
+	});
+
+	Object.defineProperty(facade, "user", {
+		enumerable: true,
+		configurable: true,
+		get: function () {
+			const state = context() || {};
+			if (state.user && typeof state.user === "object") return Object.freeze(Object.assign({ handle: "default-user", name: "local" }, state.user));
+			return Object.freeze({ handle: "default-user", name: String(state.playerName || "local") });
+		}
+	});
+
+	Object.defineProperty(facade, "userHandle", {
+		enumerable: true,
+		configurable: true,
+		get: function () { return facade.user.handle; }
+	});
+
+	Object.assign(facade, {
+		// Generation & control
+		generateRaw: stGenerateRaw,
+		generateQuietPrompt: stGenerateQuietPrompt,
+		stopGeneration: stStopGeneration,
+		deactivateSendButtons: deactivateSendButtons,
+		activateSendButtons: activateSendButtons,
+		isSendButtonsDeactivated: function () { return sendButtonsDeactivated; },
+		updateMessageBlock: updateMessageBlock,
+		// Characters & chat
+		getCharacters: async function () { return facade.characters; },
+		saveCharacter: saveCharacter,
+		saveCharacterDebounced: saveCharacterDebounced,
+		clearChat: clearChat,
+		saveChat: saveChatData,
+		saveChatConditional: saveChatData,
+		// Macros
+		registerMacro: registerMacro,
+		unregisterMacro: unregisterMacro,
+		macros: macrosSystem,
+		substituteParams: substituteParams,
+		substituteParamsExtended: substituteParamsExtended,
+		// Slash command parser & classes
+		SlashCommandParser: SlashCommandParser,
+		SlashCommand: SlashCommand,
+		SlashCommandArgument: SlashCommandArgument,
+		SlashCommandNamedArgument: SlashCommandNamedArgument,
+		SlashCommandEnumValue: SlashCommandEnumValue,
+		SlashCommandClosure: SlashCommandClosure,
+		ARGUMENT_TYPE: ARGUMENT_TYPE,
+		registerSlashCommand: registerSlashCommand,
+		executeSlashCommands: executeSlashCommands,
+		executeSlashCommandsWithOptions: executeSlashCommandsWithOptions,
+		// Account, groups, tokenizers, settings, popups, utils
+		accountStorage: accountStorage,
+		groupId: null,
+		groups: [],
+		tokenizers: tokenizers,
+		getTokenCount: getTokenCount,
+		getTokenCountAsync: getTokenCountAsync,
+		getTextTokens: getTextTokens,
+		getTokenizerModel: getTokenizerModel,
+		chatCompletionSettings: chatCompletionSettings,
+		textCompletionSettings: {},
+		powerUserSettings: powerUserSettings,
+		callPopup: callPopup,
+		renderExtensionTemplate: renderExtensionTemplate,
+		renderExtensionTemplateAsync: renderExtensionTemplateAsync,
+		getThumbnailUrl: getThumbnailUrl,
+		uuidv4: uuidv4,
+		humanizedDateTime: humanizedDateTime,
+		timestampToMoment: function (ts) { return new Date(ts || Date.now()); },
+		mainApi: "openai",
+		onlineStatus: "connected",
+		maxContext: 32768,
+		streamingProcessor: null,
+		menuType: "",
+		tags: [],
+		tagMap: {},
+		scrollChatToBottom: function () {},
+		showLoader: function () {},
+		hideLoader: function () {},
+		loader: Object.freeze({ show: function () {}, hide: function () {} }),
+		sendSystemMessage: function (_type, text) {
+			if (win.toastr && typeof win.toastr.info === "function") win.toastr.info(String(text || ""));
+		},
+		addOneMessage: function () {},
+		writeExtensionField: writeExtensionField,
+		writeExtensionFieldBulk: writeExtensionFieldBulk,
+		getCharacterSource: function () { return ""; },
+		symbols: Object.freeze({ ignore: Symbol.for("dsh.st.ignore") }),
+		constants: Object.freeze({ unset: Symbol.for("dsh.st.unset") })
+	});
+
+	// Expose commonly accessed ST window globals for legacy scripts (e.g. 顾绒绒).
+	if (typeof win.saveCharacterDebounced !== "function") win.saveCharacterDebounced = saveCharacterDebounced;
+	if (typeof win.saveCharacter !== "function") win.saveCharacter = saveCharacter;
+	if (typeof win.saveSettingsDebounced !== "function" && typeof saveExtensionSettings === "function") {
+		win.saveSettingsDebounced = saveExtensionSettings;
+	}
+	if (typeof win.substituteParams !== "function") win.substituteParams = substituteParams;
+	if (typeof win.substituteParamsExtended !== "function") win.substituteParamsExtended = substituteParamsExtended;
+	if (!win.SlashCommandParser) win.SlashCommandParser = SlashCommandParser;
+	if (!win.SlashCommand) win.SlashCommand = SlashCommand;
+	if (!win.SlashCommandArgument) win.SlashCommandArgument = SlashCommandArgument;
+	if (!win.SlashCommandNamedArgument) win.SlashCommandNamedArgument = SlashCommandNamedArgument;
+	if (!win.SlashCommandEnumValue) win.SlashCommandEnumValue = SlashCommandEnumValue;
+	if (!win.SlashCommandClosure) win.SlashCommandClosure = SlashCommandClosure;
+	if (!win.ARGUMENT_TYPE) win.ARGUMENT_TYPE = ARGUMENT_TYPE;
+}

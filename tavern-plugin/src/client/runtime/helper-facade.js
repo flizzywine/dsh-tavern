@@ -641,6 +641,19 @@
 				}
 			};
 			Object.defineProperty(sillyTavern, "chatMetadata", { enumerable: true, get: chatData.metadata });
+			// @include st-compat/context-registry.js
+			installStVirtualContext({
+				window: window,
+				facade: sillyTavern,
+				context: context,
+				copy: copy,
+				request: call,
+				readCharacter: options.readCharacter,
+				saveChatData: saveChatData,
+				saveExtensionSettings: saveExtensionSettings,
+				extensionSettings: extensionSettings,
+				HelperPopup: HelperPopup
+			});
 			options.installContext({ window, facade: sillyTavern, context, readChat: chatData.chat, readExtensionSettings: () => extensionSettings });
 			options.installCompatibility({ catalog: context().compatibilityCapabilities, surfaces: { TavernHelper: helper, SillyTavern: sillyTavern }, window: window, currentScript: options.currentScript, post: options.post });
 			window.SillyTavern = Object.freeze(sillyTavern);

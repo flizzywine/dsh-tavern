@@ -415,11 +415,19 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     expose('registerMacroLike', (regex, replacer) => { macros.set(String(regex), { regex, replacer }); return { unregister: () => macros.delete(String(regex)) }; });
     expose('unregisterMacroLike', regex => { macros.delete(String(regex)); });
     const substitute = w.substitudeMacros;
-    if (substitute) expose('substitudeMacros', (...args) => {
-        let text = substitute.apply(w, args);
-        for (const entry of macros.values()) text = text.replace(entry.regex, (...match) => entry.replacer(args[1] || {}, ...match));
-        return text;
-    }, 'hybrid', true);
+    if (substitute) {
+        const enhancedSubstitute = (...args) => {
+            let text = substitute.apply(w, args);
+            for (const entry of macros.values()) text = text.replace(entry.regex, (...match) => entry.replacer(args[1] || {}, ...match));
+            if (typeof w.__dshTavernExpandCustomMacros === 'function') text = w.__dshTavernExpandCustomMacros(text);
+            return text;
+        };
+        expose('substitudeMacros', enhancedSubstitute, 'hybrid', true);
+        expose('substituteMacros', enhancedSubstitute, 'hybrid', true);
+    }
+
+    // @include st-compat/slash-commands.js
+    installStSlashCommands({ window: w, fallbackTriggerSlash: w.triggerSlash, request });
 
     expose('getProxyPresetNames', () => []);
     expose('getModelList', async config => {
