@@ -14,6 +14,11 @@ import { toolResultsOf } from './tool-result-message.js'
 const MAX_ENTRIES = 5
 const COOLDOWN_HISTORY_MIN_ROUNDS = 5
 const STRATEGY_HISTORY_LIMIT = 20
+const LOREBOOK_ACTIVATED_TAG_RE = /<(\s*\/?\s*lorebook_activated\b[^<>]*)>/gi
+
+function neutralizeLorebookActivatedTags(text) {
+  return str(text).replace(LOREBOOK_ACTIVATED_TAG_RE, '＜$1＞')
+}
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -40,8 +45,8 @@ export function recentCompletedWorldbookTurns(messages = []) {
 export const hasWorldbookCooldownHistory = messages => recentCompletedWorldbookTurns(messages).size >= COOLDOWN_HISTORY_MIN_ROUNDS
 
 export function formatStaticWorldbookEntryText(title, body) {
-  const safeTitle = str(title).slice(0, 120).replaceAll('】', '］')
-  const trimmedBody = str(body).trim()
+  const safeTitle = neutralizeLorebookActivatedTags(str(title).slice(0, 120).replaceAll('】', '］'))
+  const trimmedBody = neutralizeLorebookActivatedTags(str(body).trim())
   if (!trimmedBody) return ''
   return '【世界书 · ' + safeTitle + '】\n' + trimmedBody
 }
@@ -186,7 +191,8 @@ export function mergeWorldbookHistoryEntries(autoEntries = [], readEntries = [],
 export function formatWorldbookHistoryBlock(entries) {
   const normalized = normalizeWorldbookHistoryEntries(entries)
   if (normalized.length === 0) return ''
-  return promptSection('lorebook_activated', normalized.map(item => item.text).join('\n\n'))
+  const body = neutralizeLorebookActivatedTags(normalized.map(item => item.text).join('\n\n'))
+  return promptSection('lorebook_activated', body)
 }
 
 /**
@@ -199,47 +205,50 @@ export function extractTurnWorldbookReadEntries(session, turn, resolveLookup, { 
   if (!Array.isArray(turnEvents) || turnEvents.length === 0) return []
 
   const calls = new Map()
+  for (const event of turnEvents) {
+    if (event?.type !== 'tool/call') continue
+    const data = event.data
+    if (!data) continue
+    const callId = str(data.callId).trim()
+    const name = str(data.name).trim()
+    if (!callId || !name || calls.has(callId)) continue
+    calls.set(callId, { name, arguments: data.arguments })
+  }
+  if (calls.size === 0) return []
+
   const collected = []
   const seenRefs = new Set()
   const currentEpoch = str(epoch).trim()
-
   for (const event of turnEvents) {
-    const data = event?.data
-    if (!data) continue
-    if (event.type === 'tool/call') {
-      const callId = str(data.callId).trim()
-      const name = str(data.name).trim()
-      if (!callId || !name || calls.has(callId)) continue
-      calls.set(callId, { name, arguments: data.arguments })
-    } else if (event.type === 'tool/result') {
-      if (data.error) continue
-      for (const result of toolResultsOf(data.message)) {
-        if (result.isError) continue
-        const call = calls.get(str(result.toolCallId).trim())
-        if (!call) continue
-        const args = parseJson(call.arguments)
-        const action = lorebookQueryAction(call.name, args)
-        if (call.name !== 'read' && action !== 'read') continue
-        const body = (Array.isArray(result.content) ? result.content : [])
-          .filter(block => block?.type === 'text' && typeof block.text === 'string')
-          .map(block => block.text)
-          .join('\n')
-        if (!body.trim()) continue
-        let resolved = null
-        if (call.name === 'read') {
-          resolved = resolveLookup({ path: args?.file_path })
-        } else {
-          const receipt = readLorebookReceipt(body, data.meta)
-          if (receipt?.id) resolved = resolveLookup({ id: receipt.id })
-        }
-        if (!resolved || !resolved.ref || !resolved.text || seenRefs.has(resolved.ref)) continue
-        seenRefs.add(resolved.ref)
-        collected.push({
-          ...resolved,
-          source: 'lookup',
-          ...(currentEpoch ? { epoch: currentEpoch } : {})
-        })
+    if (event?.type !== 'tool/result') continue
+    const data = event.data
+    if (!data || data.error) continue
+    for (const result of toolResultsOf(data.message)) {
+      if (result.isError) continue
+      const call = calls.get(str(result.toolCallId).trim())
+      if (!call) continue
+      const args = parseJson(call.arguments)
+      const action = lorebookQueryAction(call.name, args)
+      if (call.name !== 'read' && action !== 'read') continue
+      const body = (Array.isArray(result.content) ? result.content : [])
+        .filter(block => block?.type === 'text' && typeof block.text === 'string')
+        .map(block => block.text)
+        .join('\n')
+      if (!body.trim()) continue
+      let resolved = null
+      if (call.name === 'read') {
+        resolved = resolveLookup({ path: args?.file_path })
+      } else {
+        const receipt = readLorebookReceipt(body, data.meta)
+        if (receipt?.id) resolved = resolveLookup({ id: receipt.id })
       }
+      if (!resolved || !resolved.ref || !resolved.text || seenRefs.has(resolved.ref)) continue
+      seenRefs.add(resolved.ref)
+      collected.push({
+        ...resolved,
+        source: 'lookup',
+        ...(currentEpoch ? { epoch: currentEpoch } : {})
+      })
     }
   }
 
@@ -272,7 +281,7 @@ export function createWorldbookAutoInjection() {
     return { ranked, diagnostics: matched.diagnostics, scanSources: matched.scanSources }
   }
 
-  return async function project(input, { entries, original, currentTurn, epoch = '', strategy }) {
+  return async function project(input, { entries, original, currentTurn, epoch = '', strategy, historyActiveEntries = null }) {
     const docs = entries.map(entry => original.get(entry.ref) || entry)
     const byRef = new Map()
     const versions = new Map()
@@ -286,7 +295,9 @@ export function createWorldbookAutoInjection() {
     // 1. 冷却仅防重复注入：检查当前未压缩权威消息流中已沉淀的静态世界书条目（版本须一致）。
     //    条目经上下文压缩退役、回退/重生成、隐藏/删除、停用或内容版本变化时，冷却自动解除。
     const historyActive = new Set()
-    const fromHistory = activeHistoryWorldbookEntries(input.chat, { epoch: currentEpoch })
+    const fromHistory = historyActiveEntries instanceof Map
+      ? historyActiveEntries
+      : activeHistoryWorldbookEntries(input.chat, { epoch: currentEpoch })
     for (const [ref, item] of fromHistory) {
       if (!byRef.has(ref)) continue
       if (item.version && item.version !== versions.get(ref)) continue

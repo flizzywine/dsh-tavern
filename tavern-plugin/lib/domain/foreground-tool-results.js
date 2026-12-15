@@ -8,6 +8,9 @@ export const MAX_TOOL_RESULT_TURN_CHARS = 6000
 export const MAX_TOOL_QUERY_CHARS = 300
 
 const MIN_REMAINING_BUDGET_CHARS = 200
+const BLOCK_HEADER = '【本轮联网/工具检索记录】'
+const SECTION_SEPARATOR = '\n\n'
+const TURN_TOOL_RESULTS_TAG_RE = /<(\s*\/?\s*turn_tool_results\b[^<>]*)>/gi
 
 const EXCLUDED_FOREGROUND_TOOLS = new Set([
   'tavern_read_variables',
@@ -37,14 +40,23 @@ function normalizeText(value) {
 }
 
 function truncateText(text, limit) {
-  if (!Number.isFinite(limit) || limit <= 0) return { text: '', truncated: text.length > 0 }
-  if (text.length <= limit) return { text, truncated: false }
+  const cap = Math.floor(limit)
+  if (!Number.isFinite(cap) || cap <= 0) return { text: '', truncated: text.length > 0 }
+  if (text.length <= cap) return { text, truncated: false }
   const suffix = `\n…（已截断，原文共 ${text.length} 字）`
-  const headLimit = Math.max(0, limit - suffix.length)
+  if (cap <= suffix.length) {
+    const hard = cap > 1 ? text.slice(0, cap - 1).trimEnd() + '…' : text.slice(0, cap)
+    return { text: hard.slice(0, cap), truncated: true }
+  }
+  const headLimit = cap - suffix.length
   return {
     text: text.slice(0, headLimit).trimEnd() + suffix,
     truncated: true
   }
+}
+
+function neutralizeTurnToolResultsTags(text) {
+  return str(text).replace(TURN_TOOL_RESULTS_TAG_RE, '＜$1＞')
 }
 
 /**
@@ -100,8 +112,11 @@ export function normalizeForegroundToolResults(value, {
 } = {}) {
   if (!Array.isArray(value) || value.length === 0) return []
   const items = []
-  let remaining = Math.max(0, Number(maxTurnChars) || MAX_TOOL_RESULT_TURN_CHARS)
-  const itemCap = Math.max(1, Number(maxItemChars) || MAX_TOOL_RESULT_ITEM_CHARS)
+  const turnCap = Math.max(0, Math.floor(Number(maxTurnChars) || 0))
+  const itemCap = Math.max(0, Math.floor(Number(maxItemChars) || 0))
+  if (turnCap <= 0 || itemCap <= 0) return []
+  const minRemaining = Math.min(MIN_REMAINING_BUDGET_CHARS, itemCap)
+  let remaining = turnCap
 
   for (const raw of value) {
     if (!raw || typeof raw !== 'object') continue
@@ -109,9 +124,15 @@ export function normalizeForegroundToolResults(value, {
     const rawText = normalizeText(raw.text)
     if (!tool || !rawText) continue
     const query = summarizeToolQuery(raw.query)
-    if (remaining < MIN_REMAINING_BUDGET_CHARS && items.length > 0) break
-    const budget = Math.min(itemCap, remaining)
-    if (budget <= 0) break
+    const headerOverhead = tool.length + 2 + (query ? query.length + 1 : 0) + 1
+    const prefixOverhead = (items.length === 0 ? BLOCK_HEADER.length : 0) + SECTION_SEPARATOR.length + headerOverhead
+    const availableForText = remaining - prefixOverhead
+    if (availableForText <= 0) {
+      if (items.length > 0) break
+      continue
+    }
+    if (items.length > 0 && availableForText < minRemaining) break
+    const budget = Math.min(itemCap, availableForText)
     const { text, truncated } = truncateText(rawText, budget)
     if (!text) continue
     const wasTruncated = truncated || raw.truncated === true
@@ -121,7 +142,7 @@ export function normalizeForegroundToolResults(value, {
       text,
       ...(wasTruncated ? { truncated: true } : {})
     })
-    remaining -= text.length + tool.length + query.length
+    remaining -= prefixOverhead + text.length
     if (remaining <= 0) break
   }
   return items
@@ -142,37 +163,40 @@ export function extractTurnForegroundToolResults(session, turn, {
   if (!Array.isArray(turnEvents) || turnEvents.length === 0) return []
 
   const calls = new Map()
+  for (const event of turnEvents) {
+    if (event?.type !== 'tool/call') continue
+    const data = event.data
+    if (!data) continue
+    const callId = str(data.callId).trim()
+    const name = str(data.name).trim()
+    if (!callId || !name || calls.has(callId)) continue
+    calls.set(callId, { name, arguments: data.arguments })
+  }
+  if (calls.size === 0) return []
+
   const collected = []
   const seenCallIds = new Set()
-
   for (const event of turnEvents) {
-    const data = event?.data
-    if (!data) continue
-    if (event.type === 'tool/call') {
-      const callId = str(data.callId).trim()
-      const name = str(data.name).trim()
-      if (!callId || !name || calls.has(callId)) continue
-      calls.set(callId, { name, arguments: data.arguments })
-    } else if (event.type === 'tool/result') {
-      if (data.error) continue
-      for (const result of toolResultsOf(data.message)) {
-        const callId = str(result.toolCallId).trim()
-        if (!callId || seenCallIds.has(callId) || result.isError) continue
-        const call = calls.get(callId)
-        if (!call || !isRetainedForegroundTool(call.name, { capabilityFor })) continue
-        seenCallIds.add(callId)
-        const text = (Array.isArray(result.content) ? result.content : [])
-          .filter(block => block?.type === 'text' && typeof block.text === 'string')
-          .map(block => block.text)
-          .join('\n')
-        const cleaned = normalizeText(text)
-        if (!cleaned) continue
-        collected.push({
-          tool: call.name,
-          query: summarizeToolQuery(call.arguments),
-          text: cleaned
-        })
-      }
+    if (event?.type !== 'tool/result') continue
+    const data = event.data
+    if (!data || data.error) continue
+    for (const result of toolResultsOf(data.message)) {
+      const callId = str(result.toolCallId).trim()
+      if (!callId || seenCallIds.has(callId) || result.isError) continue
+      const call = calls.get(callId)
+      if (!call || !isRetainedForegroundTool(call.name, { capabilityFor })) continue
+      seenCallIds.add(callId)
+      const text = (Array.isArray(result.content) ? result.content : [])
+        .filter(block => block?.type === 'text' && typeof block.text === 'string')
+        .map(block => block.text)
+        .join('\n')
+      const cleaned = normalizeText(text)
+      if (!cleaned) continue
+      collected.push({
+        tool: call.name,
+        query: summarizeToolQuery(call.arguments),
+        text: cleaned
+      })
     }
   }
 
@@ -192,7 +216,7 @@ function renderItemLines(items) {
 export function formatForegroundToolResultsBlock(items) {
   const normalized = normalizeForegroundToolResults(items)
   if (normalized.length === 0) return ''
-  const body = ['【本轮联网/工具检索记录】', ...renderItemLines(normalized)].join('\n\n')
+  const body = neutralizeTurnToolResultsTags([BLOCK_HEADER, ...renderItemLines(normalized)].join(SECTION_SEPARATOR))
   return promptSection('turn_tool_results', body)
 }
 

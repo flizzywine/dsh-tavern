@@ -632,8 +632,22 @@ export function createRoundHistory({
         : (rollbackIntent?.beforeChat?.messages || legacyBefore?.messages || [])
       const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = oldAssistantIndex >= 0 ? originalChat.messages[oldAssistantIndex] : null
-      const regenToolResults = extractTurnForegroundToolResults(session, syntheticTurn, { capabilityFor: toolNetworkFor })
-      const regenReadEntries = typeof extractWorldbookReadEntries === 'function' ? extractWorldbookReadEntries(session, syntheticTurn) : []
+      let regenToolResults = []
+      try {
+        regenToolResults = extractTurnForegroundToolResults(session, syntheticTurn, { capabilityFor: toolNetworkFor })
+      } catch (error) {
+        console.warn('dsh-tavern: 提取重生成前台工具结果失败，已降级忽略', session?.id, syntheticTurn, error?.message || error)
+        regenToolResults = []
+      }
+      let regenReadEntries = []
+      if (typeof extractWorldbookReadEntries === 'function') {
+        try {
+          regenReadEntries = extractWorldbookReadEntries(session, syntheticTurn)
+        } catch (error) {
+          console.warn('dsh-tavern: 提取重生成世界书主动读取记录失败，已降级忽略', session?.id, syntheticTurn, error?.message || error)
+          regenReadEntries = []
+        }
+      }
       const regenWorldbookEntries = mergeWorldbookHistoryEntries(
         candidateFrame?.source?.worldBook?.automaticEntries,
         regenReadEntries,

@@ -66,8 +66,11 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
       const resolvedScanText = await scanText(chat)
       const completedTurns = purpose === 'generation' ? recentCompletedWorldbookTurns(chat.messages) : new Set()
       const currentTurn = nativeTurn ?? ((completedTurns.values().next().value ?? 0) + 1)
-      const historyActiveKey = purpose === 'generation'
-        ? [...activeHistoryWorldbookEntries(chat, { epoch: worldbookEpoch }).values()].map(item => `${item.ref}:${item.version}:${item.turn}`)
+      const historyActiveEntries = purpose === 'generation'
+        ? activeHistoryWorldbookEntries(chat, { epoch: worldbookEpoch })
+        : null
+      const historyActiveKey = historyActiveEntries
+        ? [...historyActiveEntries.values()].map(item => `${item.ref}:${item.version}:${item.turn}`)
         : []
       const version = virtualHash([executionKey, virtualEntriesVersion(sourceEntries), staticStrategy?.id, resolvedScanText, recentlyReadRefs, recentLookupTurns, historyActiveKey, useTemplates,
         purpose, userText, userTextInHistory, worldbookEpoch, currentTurn, [...completedTurns]])
@@ -113,7 +116,7 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
         const executionChat = previousState ? { ...chat, worldBookVirtualState: previousState } : chat
         const projected = await projectNativeWorldbook({ worldBook, sourceEntries, chat: executionChat, card, templateRuntime, globals, preparedActivations, randomState, turn,
           requestKey: executionKey, userText, userTextInHistory, scanText: resolvedScanText, recentlyReadRefs, recentLookupTurns, signal,
-          autoInjection: purpose !== 'generation' ? null : { project: projectAutoInjection, currentTurn, completedTurns, epoch: worldbookEpoch, strategy: staticStrategy } })
+          autoInjection: purpose !== 'generation' ? null : { project: projectAutoInjection, currentTurn, completedTurns, epoch: worldbookEpoch, strategy: staticStrategy, historyActiveEntries } })
         if (useTemplates && initial.sources.some(entry => entry.decorated)) projected.virtualState.preprocessing = {
           requestKey: preparationScope, sources: initial.sources,
           prepared: initial.snapshot

@@ -239,8 +239,22 @@ export function registerTurnLifecycleHooks({
     }
     const projectedMessageId = assistant.storyToolSubmission ? 'tavern-tool-reply:' + randomUUID() : randomUUID()
     let replyMessageId = String(assistant.event?.data?.message?.id || '')
-    const foregroundToolResults = extractTurnForegroundToolResults(session, payload.turn, { capabilityFor: toolNetworkFor })
-    const worldbookReadEntries = typeof extractWorldbookReadEntries === 'function' ? extractWorldbookReadEntries(session, payload.turn) : []
+    let foregroundToolResults = []
+    try {
+      foregroundToolResults = extractTurnForegroundToolResults(session, payload.turn, { capabilityFor: toolNetworkFor })
+    } catch (error) {
+      console.warn('dsh-tavern: 提取本轮前台工具结果失败，已降级忽略', sessionId, payload.turn, error?.message || error)
+      foregroundToolResults = []
+    }
+    let worldbookReadEntries = []
+    if (typeof extractWorldbookReadEntries === 'function') {
+      try {
+        worldbookReadEntries = extractWorldbookReadEntries(session, payload.turn)
+      } catch (error) {
+        console.warn('dsh-tavern: 提取本轮世界书主动读取记录失败，已降级忽略', sessionId, payload.turn, error?.message || error)
+        worldbookReadEntries = []
+      }
+    }
     const finalize = () => foregroundHandoff.finalize({
       sessionId,
       turn: payload.turn,
