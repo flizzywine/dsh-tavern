@@ -3088,11 +3088,9 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
   .dsh-tavern-global-settings .dsh-tavern-settings-control > input.fork-edit { width: calc(100% + 6px); margin-left: -6px; }
 }
 .dsh-tavern-global-settings .dsh-tavern-settings-copy > .dtts-line-main { min-height: 32px; }
-.dsh-tavern-global-settings .dsh-tavern-settings-actions:last-child { padding-bottom: 10px; }
 /* 场景生图: its card is the page's one .dsh-tavern-settings-group; headings carry their 「?」 inline. */
 .dsh-tavern-global-settings :is(.dsh-tavern-image-settings-title, .dsh-tavern-image-section > h4, .dsh-tavern-image-section > summary) .fork-help-tip { margin-left: 4px; vertical-align: middle; }
 .dsh-tavern-global-settings .dsh-tavern-compaction-settings { display: flex; flex-direction: column; gap: 0; padding: 0 0 10px; }
-.dsh-tavern-global-settings .dsh-tavern-settings-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; padding-top: 6px; }
 .dsh-tavern-global-settings .dsh-tavern-gs-card > .fork-runtime-list { gap: 0; padding: 4px 0; }
 .dsh-tavern-global-settings .fork-runtime { padding: 6px 0; }
 .dsh-tavern-global-settings .fork-runtime-head strong { font-weight: 400; }

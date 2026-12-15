@@ -543,7 +543,6 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-compaction-settings > h3, .dsh-tavern-compaction-settings > p { margin: 0; }
 .dsh-tavern-compaction-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; font-size: 14px; line-height: 1.6; }
 .dsh-tavern-compaction-field .dsh-tavern-settings-select { box-sizing: border-box; min-width: 0; width: 100%; font: inherit; }
-.dsh-tavern-compaction-settings > .dsh-tavern-btn { align-self: flex-start; margin-top: 4px; }
 .dsh-tavern-settings-error { color: #c45f5f; font-size: 13px; }
 .dsh-tavern-background-model { min-width: 0; max-width: min(360px,45cqw); height: 28px; display: flex; align-items: center; padding: 0 8px; color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 500; line-height: 20px; }
 .dsh-tavern-background-model span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

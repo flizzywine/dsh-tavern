@@ -15,35 +15,36 @@
 
         function ContextCompactionSettings() {
             const h = React.createElement;
-            const [policy, setPolicy] = React.useState(null), [saved, setSaved] = React.useState(null), [notice, setNotice] = React.useState(""), [busy, setBusy] = React.useState(false);
-            React.useEffect(function () { let active = true; rpc("getTavernSettings").then(function (result) { if (active) { const value = result.settings.contextCompaction || { mode: "manual", rounds: 20, percent: 80 }; setPolicy(value); setSaved(value); } }, function (error) { if (active) setNotice(error.message); }); return function () { active = false; }; }, []);
-            async function save() {
-                setBusy(true); setNotice("");
-                try { const result = await rpc("updateTavernSettings", { patch: { contextCompaction: { mode: policy.mode, rounds: Number(policy.rounds), percent: Number(policy.percent), retainRounds: Number(policy.retainRounds ?? 10) } } }); setPolicy(result.settings.contextCompaction); setSaved(result.settings.contextCompaction); setNotice((globalThis.__dshTavernT?.("settings.3927956c") ?? "已保存，下一个安全边界生效")); }
-                catch (error) { setNotice(String(error.message || error)); } finally { setBusy(false); }
+            const [policy, setPolicy] = React.useState(null), [notice, setNotice] = React.useState(null), [loadError, setLoadError] = React.useState(""), [busy, setBusy] = React.useState(false);
+            React.useEffect(function () { let active = true; rpc("getTavernSettings").then(function (result) { if (active) setPolicy(result.settings.contextCompaction || { mode: "manual", rounds: 20, percent: 80, retainRounds: 10 }); }, function (error) { if (active) setLoadError(String(error.message || error)); }); return function () { active = false; }; }, []);
+            // saved as soon as it changes (R17), like the page's other rows: a menu on pick, a number on Enter / blur
+            // (InlineField commits only a valid, changed value). Every save restarts the count from the current
+            // progress (docs/auto-compaction.md), so an unchanged value is never sent.
+            async function save(key, value) {
+                if (!policy || busy || policy[key] === value) return;
+                const previous = policy, next = Object.assign({}, policy, { [key]: value });
+                setBusy(true); setNotice(null); setPolicy(next);
+                try { const result = await rpc("updateTavernSettings", { patch: { contextCompaction: { mode: next.mode, rounds: Number(next.rounds), percent: Number(next.percent), retainRounds: Number(next.retainRounds ?? 10) } } }); setPolicy(result.settings.contextCompaction); }
+                catch (error) { setPolicy(previous); setNotice({ key, tone: "warn", text: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: String(error.message || error) }) : ("保存失败：" + String(error.message || error))) }); }
+                finally { setBusy(false); }
             }
-            // a draft page (R17) — rows like the rest of the page, the explanations
-            // in 「?」, one 保存 with 「有未保存的修改」 beside it.
-            const field = (key, value) => { setNotice(""); setPolicy(Object.assign({}, policy, { [key]: value })); };
-            const same = (a, b) => !a || !b || ["mode", "rounds", "percent", "retainRounds"].every(key => String(a[key] ?? "") === String(b[key] ?? ""));
-            const dirty = !same(policy, saved);
+            // saves silently (owner 12-16); only a failed save shows, beside the row just changed (TavernSettingRow `note`).
+            const note = key => notice && notice.key === key ? { note: notice.text, noteTone: notice.tone } : {};
             const rounds = policy && policy.mode === "rounds";
             return h("div", { className: "dsh-tavern-compaction-settings", role: "group", "aria-label": (globalThis.__dshTavernT?.("common.c8798fb1") ?? "上下文压缩") },
                 h("h3", { className: "dsh-tavern-gs-subhead" }, (globalThis.__dshTavernT?.("common.c8798fb1") ?? "上下文压缩"),
-                    typeof HelpTip === "function" ? h(HelpTip, { label: (globalThis.__dshTavernT?.("settings.6d90c091") ?? "上下文压缩说明") }, (globalThis.__dshTavernT?.("settings.1208ae99") ?? "把较早的剧情压成摘要，前后台都适用；手动模式下只有你主动压缩才执行，按轮数或占用比例才自动触发，请求超限时仍会尝试恢复，原始剧情记录不删。")) : null),
-                policy ? h(TavernSettingRow, { title: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), help: (globalThis.__dshTavernT?.("settings.da977950") ?? "手动（默认，不按容量自动压缩）、每 N 轮或上下文达到一定比例时自动压缩。") },
-                    h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), hideLabel: true, value: policy.mode, disabled: busy, onCommit: value => field("mode", value),
+                    typeof HelpTip === "function" ? h(HelpTip, { label: (globalThis.__dshTavernT?.("settings.6d90c091") ?? "上下文压缩说明") }, (globalThis.__dshTavernT?.("settings.5a6e3663") ?? "把较早的剧情压成摘要，前后台都适用；手动模式下只有你主动压缩才执行，按轮数或占用比例才自动触发，请求超限时仍会尝试恢复，原始剧情记录不删。改动即时保存，在下一个安全边界生效。")) : null),
+                policy ? h(TavernSettingRow, { ...note("mode"), title: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), help: (globalThis.__dshTavernT?.("settings.da977950") ?? "手动（默认，不按容量自动压缩）、每 N 轮或上下文达到一定比例时自动压缩。") },
+                    h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("settings.97e9cd85") ?? "压缩模式"), hideLabel: true, value: policy.mode, disabled: busy, onCommit: value => save("mode", value),
                         options: [{ value: "manual", label: (globalThis.__dshTavernT?.("settings.6a796686") ?? "手动压缩（默认，不自动触发）") }, { value: "rounds", label: (globalThis.__dshTavernT?.("settings.e732d730") ?? "每 N 轮自动压缩") }, { value: "percent", label: (globalThis.__dshTavernT?.("settings.472db603") ?? "上下文达到 X% 自动压缩") }] })) : null,
-                policy && policy.mode !== "manual" ? h(TavernSettingRow, { title: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.dafb5b06") ?? "上下文占用"),
+                policy && policy.mode !== "manual" ? h(TavernSettingRow, { ...note(policy.mode), title: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.dafb5b06") ?? "上下文占用"),
                         help: rounds ? (globalThis.__dshTavernT?.("settings.616342c9") ?? "1–1000 轮；重写同一轮、工具调用和生图不计轮数。") : (globalThis.__dshTavernT?.("settings.6b2a80c1") ?? "10–95%，按估算；模型窗口未知时会提示，可改用轮数模式。") },
                     h(InlineField, { kind: "number", label: rounds ? (globalThis.__dshTavernT?.("settings.50b90a6f") ?? "剧情轮数") : (globalThis.__dshTavernT?.("settings.d4d2ec54") ?? "上下文占用百分比"), hideLabel: true, integer: true, min: rounds ? 1 : 10, max: rounds ? 1000 : 95, unit: rounds ? (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮") : "%",
-                        value: policy[policy.mode], disabled: busy, onCommit: value => field(policy.mode, value) })) : null,
-                policy ? h(TavernSettingRow, { title: (globalThis.__dshTavernT?.("settings.43f1ef01") ?? "保留最近原文"), help: (globalThis.__dshTavernT?.("settings.6c08ccd6") ?? "压缩后保留最近几轮原文（0–100，默认 10，0 表示全部压缩）；原文太长时按模型窗口少留，超限保护不保留。") },
+                        value: policy[policy.mode], disabled: busy, onCommit: value => save(policy.mode, value) })) : null,
+                policy ? h(TavernSettingRow, { ...note("retainRounds"), title: (globalThis.__dshTavernT?.("settings.43f1ef01") ?? "保留最近原文"), help: (globalThis.__dshTavernT?.("settings.6c08ccd6") ?? "压缩后保留最近几轮原文（0–100，默认 10，0 表示全部压缩）；原文太长时按模型窗口少留，超限保护不保留。") },
                     h(InlineField, { kind: "number", label: (globalThis.__dshTavernT?.("settings.e555eeeb") ?? "压缩后保留最近几轮原文"), hideLabel: true, integer: true, min: 0, max: 100, unit: (globalThis.__dshTavernT?.("settings.f8880e7f") ?? "轮"), value: policy.retainRounds ?? 10, disabled: busy,
-                        onCommit: value => field("retainRounds", value) })) : null,
-                h("div", { className: "dsh-tavern-settings-actions" },
-                    notice ? h("span", { role: "status", className: "dsh-tavern-settings-note" }, notice) : dirty ? h("span", { className: "dsh-tavern-settings-note" }, (globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改")) : null,
-                    h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || !policy, onClick: save }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("settings.dc853d24") ?? "保存压缩设置"))));
+                        onCommit: value => save("retainRounds", value) })) : null,
+                loadError ? h("p", { role: "alert", className: "dsh-tavern-gs-notice is-alert" }, "⚠ " + (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: loadError }) : ("读取失败：" + loadError))) : null);
         }
 		const EMPTY_PROJECTION_FACE = Object.freeze({ subscribe: function () { return function () {}; }, getSnapshot: function () { return null; } });
 
