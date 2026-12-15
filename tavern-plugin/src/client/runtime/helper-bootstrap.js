@@ -350,7 +350,21 @@
 				h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
 				return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 			}
-			function buttonEvent(name, scriptId) { return String(scriptId || callingScript().id) + "_" + stringHash(String(name || "")); }
+			function resolveButtonScriptId(name, scriptId) {
+				if (scriptId) return String(scriptId);
+				const fromStack = errorScriptId(new Error());
+				if (fromStack && scriptsById[fromStack]) return fromStack;
+				const buttonName = String(name || "");
+				const fallback = currentScript();
+				if (buttonName && !(fallback && Array.isArray(fallback.buttons) && fallback.buttons.some(function (b) { return b && b.name === buttonName; }))) {
+					const owner = scriptList.find(function (script) {
+						return !script.failed && Array.isArray(script.buttons) && script.buttons.some(function (b) { return b && b.name === buttonName; });
+					});
+					if (owner) return owner.id;
+				}
+				return fallback.id;
+			}
+			function buttonEvent(name, scriptId) { return resolveButtonScriptId(name, scriptId) + "_" + stringHash(String(name || "")); }
 			function collectLwbButtons() {
 				const getter = window.__dshStCompat && window.__dshStCompat.lwb && typeof window.__dshStCompat.lwb.getButtonActivatedTasks === "function"
 					? window.__dshStCompat.lwb.getButtonActivatedTasks
@@ -797,6 +811,12 @@
 			else if (state.mvuEnabled !== false) window.Mvu = mvuApi;
 			window.initializeGlobal = function (name, value) {
 				window[name] = value;
+				try {
+					if (window.parent && window.parent !== window) {
+						void window.parent.Object;
+						Reflect.set(window.parent, name, value);
+					}
+				} catch {}
 				return window.eventEmit("global_" + String(name) + "_initialized");
 			};
 			window.waitGlobalInitialized = async function (name) {

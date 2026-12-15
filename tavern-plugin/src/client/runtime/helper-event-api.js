@@ -123,19 +123,43 @@
                 return name;
             }
             function settled(value) { return value !== undefined && !(value && value.__dshBootstrap === true); }
+            function accessibleParent() {
+                try {
+                    const parentWin = target && target.parent;
+                    if (!parentWin || parentWin === target) return null;
+                    void parentWin.Object;
+                    return parentWin;
+                } catch {
+                    return null;
+                }
+            }
+            function readGlobal(name) {
+                if (settled(target[name])) return target[name];
+                const parentWin = accessibleParent();
+                if (parentWin) {
+                    try {
+                        if (settled(parentWin[name])) return parentWin[name];
+                    } catch {}
+                }
+                return target[name];
+            }
             target.initializeGlobal = function (name, value) {
                 assertOpen();
                 name = globalName(name);
                 if (!Reflect.set(target, name, value)) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperEventApi.254e8d45", { p0: name }) : ("全局接口不可写: " + name)));
+                const parentWin = accessibleParent();
+                if (parentWin) {
+                    try { Reflect.set(parentWin, name, value); } catch {}
+                }
                 return target.eventEmitAndWait("global_" + name + "_initialized");
             };
             target.waitGlobalInitialized = async function (name) {
                 assertOpen();
                 name = globalName(name);
-                const value = target[name];
+                const value = readGlobal(name);
                 if (settled(value)) return value;
                 return await waitFor("global_" + name + "_initialized", function () {
-                    const current = target[name];
+                    const current = readGlobal(name);
                     return { ready: settled(current), value: current };
                 }, true);
             };
