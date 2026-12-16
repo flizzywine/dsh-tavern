@@ -2170,17 +2170,30 @@ test('0.3.0-rc.1: cordis.patch.yml disables default recommendations, action card
     'preset-chat',
     'cli-account',
     'ui-connector-account',
-    'script-realm',
-    'script-realm-iframe',
-    'ui-responsive',
-    'ui-device-info',
-    'shared-texture',
-    'tool-session-control',
   ]) {
     assert.match(
       patchYml,
       new RegExp(`^- id: ${id}\\r?\\n  disabled: true$`, 'm'),
       `tavern-plugin/cordis.patch.yml must disable ${id} on DSH 0.3.0-rc.1`,
+    )
+  }
+
+  // Regression guard (Issue #2023): never disable core DSH 0.3.x client/host infrastructure
+  // modules required by web boot or Desktop/plugin runtime (e.g. ui-responsive -> uiResponsive
+  // injected by dsh-client-ui-conversation / ui-chat / ui-model-selection / ui-settings-account /
+  // ui-sidebar-right; ui-device-info -> deviceInfo; shared-texture -> sharedTexture;
+  // script-realm + script-realm-iframe -> scriptRealms for script-isolated plugins).
+  for (const id of [
+    'ui-responsive',
+    'ui-device-info',
+    'shared-texture',
+    'script-realm',
+    'script-realm-iframe',
+  ]) {
+    assert.doesNotMatch(
+      patchYml,
+      new RegExp(`^- id: ${id}\\r?\\n  disabled: true$`, 'm'),
+      `tavern-plugin/cordis.patch.yml must not disable required DSH 0.3.x entry ${id}`,
     )
   }
 })

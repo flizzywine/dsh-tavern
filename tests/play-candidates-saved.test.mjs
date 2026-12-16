@@ -102,3 +102,14 @@ test('前台开始后撤下候选和引导框，上一轮提交的迟到错误�
   assert.equal(interactions.candidates.getSnapshot(), null)
   assert.deepEqual(requests.map(([method]) => method), ['submitTask'])
 })
+
+test('正文重生成完成后立即刷新 coordination，确保重新读取新落盘的前台候选项', async () => {
+  const invalidated = []
+  const interactions = flow([], () => ({ view: { aborted: false } }), {
+    coordination: { setView() {}, invalidate(sessionId) { invalidated.push(sessionId) } }
+  })
+  const panel = interactions.regeneration.set({ sessionId: 'a', phase: 'input', tail: null })
+  await interactions.regenerateBody(panel, '')
+  await interactions.submitBodyRegeneration('a', {}, '')
+  assert.deepEqual(invalidated, ['a', 'a'])
+})

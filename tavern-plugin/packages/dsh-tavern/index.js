@@ -81,7 +81,7 @@ async function resolveOfflineUpload(dir, uploadId) {
 }
 
 const updateActions = new Map([
-  ['update-status', 'status'], ['check-update', 'check'],
+  ['update-status', 'status'], ['check-update', 'check'], ['set-update-source', 'setUpdateSource'],
   ['start-update', 'start'], ['cancel-update', 'cancel'], ['restart-desktop-update', 'restart'],
   ['inspect-offline-update', 'inspectOffline'], ['start-offline-update', 'startOffline'],
 ])
@@ -157,11 +157,15 @@ async function runUpdate(method, paths, payload) {
     const closesApp = await requestDesktopQuit({ pid: process.ppid, executable: process.execPath })
     return { ...current, canUpdate, closesApp }
   }
+  if (method === 'setUpdateSource') {
+    if (typeof updater.setUpdateSource !== 'function') fail('update-unavailable', '当前酒馆版本不支持切换更新源，请先更新到最新版。')
+    return { ...await updater.setUpdateSource(payload?.source), canUpdate }
+  }
   if (next && method === 'start') {
     let current = typeof updater.status === 'function' ? await updater.status() : null
     if (!current || !['update-available', 'repair-required'].includes(current.phase)) current = await updater.check()
     if (!['update-available', 'repair-required'].includes(current.phase)) return { ...current, canUpdate }
-    const scheduled = await runSwitch('install', paths, { confirmed: true }, installation)
+    const scheduled = await runSwitch('install', paths, { confirmed: true, ...(current.updateSource ? { updateSource: current.updateSource } : {}) }, installation)
     return { ...current, canUpdate: false, scheduled }
   }
   return { ...await updater[method](), canUpdate }
@@ -205,6 +209,7 @@ async function runSwitch(mode, paths, payload, updateInstallation) {
   // Snapshot before quitting: detached children lose a trustworthy parent once it exits.
   const ownership = await captureOwnedProcesses([process.pid, process.ppid])
   const result = await scheduleSwitch({ ...management, mode, host: paths.host, appDir: updateInstallation?.logicalAppDir,
+    ...(typeof request.updateSource === 'string' && request.updateSource ? { updateSource: request.updateSource } : {}),
     ...(typeof request.offlineArchive === 'string' && request.offlineArchive ? { offlineArchive: request.offlineArchive } : {}),
     home: paths.home, profilesRoot: management?.profilesRoot ?? paths.profilesDir, liveDir: management?.liveDir ?? paths.activeDir,
     activeName: paths.activeName, targetDir: target?.dir, stateDir: paths.stateDir,
@@ -266,6 +271,10 @@ async function handleCall(ctx, endpoint, payload) {
           await taken.remove()
           throw error
         }
+      }
+      if (method === 'setUpdateSource') {
+        if (typeof updater.setUpdateSource !== 'function') fail('update-unavailable', '当前酒馆版本不支持切换更新源，请先更新到最新版。')
+        return { ok: true, value: { ...await updater.setUpdateSource(payload?.source), canUpdate: true } }
       }
       return { ok: true, value: { ...await updater[method](), canUpdate: true } }
     }

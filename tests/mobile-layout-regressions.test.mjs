@@ -357,3 +357,174 @@ test('APK / DSH 0.3.x 移动端自定义顶栏回归：dsh-web-mobile 样式后�
   assert.ok(e.sessionPanel.width > 0 && e.sessionPanel.height > 0, '场景E：非酒馆会话 session-panel-toggle 应可见')
   assert.equal(e.hostMore.display, 'none', '场景E：非酒馆会话宿主 ⋯ 仍应隐藏')
 })
+
+test('移动端开启舞台/BGM 顶栏回归：全屏按钮、⋯、BGM 与舞台按钮在 360/390/320px 下绝不重叠且样式统一', { timeout: 60000 }, async t => {
+  const [tavernCss, themeCss, webMobileClient] = await Promise.all([
+    readAsset('../tavern-plugin/lib/client-assets/tavern.css'),
+    readAsset('../tavern-plugin/lib/client-assets/theme.css'),
+    readAsset('../tavern-plugin/packages/dsh-web-mobile/lib/client.js'),
+  ])
+
+  const layoutMatch = webMobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
+  assert.ok(layoutMatch, '应从本地 dsh-web-mobile/lib/client.js 提取到 LAYOUT_CSS')
+  const mobileLayoutCss = layoutMatch[1]
+
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+
+  const hostCss = `
+    :root { --dsw-alias-bg-base: #0d1818; --dsw-alias-label-primary: #d8f0ec; --dsw-alias-label-secondary: #8fb4ae; --dsh-tavern-accent: #18a589; --dsh-tavern-accent-soft: rgba(24, 165, 137, .24); }
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    .pI_x6G_frame { position: fixed; inset: 0; display: grid; grid-template-columns: 0 minmax(0, 1fr) 0; }
+    .pI_x6G_centerCol { display: flex; flex-direction: column; min-width: 0; width: 100%; }
+    .wSkVaW_header { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); }
+    .wSkVaW_headerLeading { grid-area: 1 / 1; width: 0; }
+    .wSkVaW_titleRow { grid-column: 2; display: flex; align-items: center; min-height: 40px; }
+    .wSkVaW_titleCluster { flex: 1; min-width: 0; display: flex; align-items: center; }
+    .wSkVaW_crumbs { flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+    .wSkVaW_headerActions { display: flex; align-items: center; flex: none; }
+    .wSkVaW_headerUtilities { display: flex; align-items: center; flex: none; }
+    .wSkVaW_headerCorner { display: flex; align-items: center; flex: none; width: 40px; height: 40px; }
+    [data-slot="conversation.session.header.actions"] { display: contents; }
+    [data-slot="conversation.session.header.utilities"] { display: contents; }
+    .mock-dot { width: 34px; height: 26px; flex: none; border-radius: 999px; border: 1px solid #2b4a46; }
+    .mock-mode { width: 68px; height: 28px; flex: none; border-radius: 999px; border: 1px solid #2b4a46; }
+    .mock-sub { width: 28px; height: 28px; flex: none; }
+    button { transition: none !important; }
+  `
+
+  async function measure({ width, hasExport = true, hasBgm = false }) {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true })
+    const page = await context.newPage()
+    try {
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'pointer', value: 'coarse' }] }).catch(() => {})
+
+      const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${hostCss}</style></head>
+      <body class="dsh-tavern-shell-active">
+        <div class="pI_x6G_frame" data-mobile-nav="frame" data-sidebar-collapsed="true">
+          <div class="pI_x6G_sidebarCol" style="display:none"></div>
+          <div class="pI_x6G_centerCol">
+            <div class="wSkVaW_root" data-phase="active">
+              <header class="wSkVaW_header">
+                <div class="wSkVaW_headerLeading" data-conversation-header-leading=""></div>
+                <div class="wSkVaW_titleRow">
+                  <div class="wSkVaW_titleCluster" id="title-cluster">
+                    <nav class="wSkVaW_crumbs" id="crumbs"><span class="wSkVaW_crumbCurrent">傲娇妹妹与Cos网吧</span></nav>
+                    <div class="wSkVaW_headerActions" id="header-actions">
+                      <div data-slot="conversation.session.header.actions">
+                        <button type="button" data-mobile-nav="toggle" id="btn-toggle" style="width:28px;height:28px">☰</button>
+                        <button type="button" data-mobile-nav="files" id="btn-files">📁</button>
+                        <button type="button" class="mock-dot" id="btn-dot">●</button>
+                        <button type="button" class="mock-mode" id="btn-mode">◇ 编排</button>
+                        <button type="button" class="mock-sub" id="btn-sub">○</button>
+                        <button type="button" class="dsh-tavern-btn dsh-tavern-play-fullscreen" id="btn-fullscreen">[ ]</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="wSkVaW_headerUtilities" id="header-utilities">
+                    <div data-slot="conversation.session.header.utilities">
+                      ${hasExport ? `
+                      <div data-slot-item="dsh-tavern-header-items">
+                        <div class="dsh-tavern-header-items is-icon">
+                          <span class="dsh-tavern-header-item" data-header-item="header:export">
+                            <div class="dsh-tavern-more-actions dsh-tavern-export-menu">
+                              <button type="button" class="dsh-tavern-export-action" id="btn-export">⋯</button>
+                            </div>
+                          </span>
+                        </div>
+                      </div>` : ''}
+                      ${hasBgm ? `
+                      <div data-slot-item="dsh-fork-bgm-player">
+                        <button type="button" class="dsh-tavern-btn fork-bgm fork-bgm-chip is-chat" id="btn-bgm">♪<span id="bgm-label">深夜雨声与咖啡馆</span></button>
+                      </div>` : ''}
+                      <div data-slot-item="dsh-fork-gal-stage-toggle">
+                        <button type="button" class="dsh-tavern-btn fork-gal-toggle" id="btn-stage">🎭<span id="stage-label">舞台</span></button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="wSkVaW_headerCorner" data-conversation-header-corner="" id="header-corner">
+                    <button type="button" id="btn-corner">▤</button>
+                  </div>
+                </div>
+              </header>
+            </div>
+          </div>
+        </div>
+      </body></html>`
+
+      await page.setContent(html)
+      await page.addStyleTag({ content: tavernCss })
+      await page.addStyleTag({ content: themeCss })
+      await page.addStyleTag({ content: mobileLayoutCss })
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+
+      return await page.evaluate(() => {
+        const box = id => {
+          const el = document.getElementById(id)
+          if (!el) return null
+          const r = el.getBoundingClientRect()
+          const cs = getComputedStyle(el)
+          const hit = r.width > 0 && r.height > 0 ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null
+          return {
+            left: Math.round(r.left), right: Math.round(r.right),
+            width: Math.round(r.width), height: Math.round(r.height),
+            bg: cs.backgroundColor, display: cs.display,
+            hitSelf: Boolean(hit && (hit === el || el.contains(hit))),
+          }
+        }
+        return {
+          toggle: box('btn-toggle'),
+          crumbs: box('crumbs'),
+          actions: box('header-actions'),
+          fullscreen: box('btn-fullscreen'),
+          utilities: box('header-utilities'),
+          exportBtn: box('btn-export'),
+          bgmBtn: box('btn-bgm'),
+          bgmLabel: box('bgm-label'),
+          stageBtn: box('btn-stage'),
+          stageLabel: box('stage-label'),
+          corner: box('header-corner'),
+        }
+      })
+    } finally {
+      await context.close()
+    }
+  }
+
+  // 默认设置（含 ⋯）+ 开启舞台：360px 与 390px 下全屏、⋯、舞台、角落按钮两两互不重叠且全部可点击
+  for (const width of [360, 390]) {
+    const m = await measure({ width, hasExport: true, hasBgm: false })
+    assert.ok(m.toggle.hitSelf, `${width}px：左侧栏开关不得被裁切遮挡`)
+    assert.ok(m.crumbs.width >= 40, `${width}px：标题区应保留至少 40px 可见宽度（实际 ${m.crumbs.width}）`)
+    assert.ok(m.actions.right <= m.utilities.left, `${width}px：_headerActions(${m.actions.right}) 不得侵入 _headerUtilities(${m.utilities.left})`)
+    assert.ok(m.fullscreen.right <= m.exportBtn.left, `${width}px：全屏按钮(${m.fullscreen.right}) 不得与 ⋯(${m.exportBtn.left}) 重叠`)
+    assert.ok(m.exportBtn.right <= m.stageBtn.left, `${width}px：⋯(${m.exportBtn.right}) 不得与舞台按钮(${m.stageBtn.left}) 重叠`)
+    assert.ok(m.stageBtn.right <= m.corner.left, `${width}px：舞台按钮(${m.stageBtn.right}) 不得与角落按钮(${m.corner.left}) 重叠`)
+    assert.ok(m.corner.right <= width, `${width}px：角落按钮不得超出视口（right=${m.corner.right}）`)
+    assert.equal(m.fullscreen.hitSelf, true, `${width}px：全屏按钮中心点必须精准命中自身`)
+    assert.equal(m.exportBtn.hitSelf, true, `${width}px：⋯ 按钮中心点必须精准命中自身`)
+    assert.equal(m.stageBtn.hitSelf, true, `${width}px：舞台按钮中心点必须精准命中自身`)
+    assert.equal(m.stageLabel.display, 'none', `${width}px：舞台按钮在手机顶栏应隐藏文字仅留图标`)
+  }
+
+  // 无 ⋯ 时 BGM + 舞台按钮并列（对应反馈图 1）：BGM 应为纯透明图标按钮，与全屏/舞台互不重叠
+  for (const width of [360, 390]) {
+    const m = await measure({ width, hasExport: false, hasBgm: true })
+    assert.equal(m.bgmBtn.bg, 'rgba(0, 0, 0, 0)', `${width}px：BGM 图标按钮背景应透明，不保留大块实色按钮底`)
+    assert.equal(m.bgmLabel.display, 'none', `${width}px：BGM 曲名在手机顶栏应隐藏，不撑宽顶栏`)
+    assert.equal(m.bgmBtn.width, 36, `${width}px：BGM 图标按钮宽度应统一为 36px`)
+    assert.ok(m.fullscreen.right <= m.bgmBtn.left, `${width}px：全屏按钮(${m.fullscreen.right}) 不得与 BGM(${m.bgmBtn.left}) 重叠`)
+    assert.ok(m.bgmBtn.right <= m.stageBtn.left, `${width}px：BGM(${m.bgmBtn.right}) 不得与舞台按钮(${m.stageBtn.left}) 重叠`)
+    assert.equal(m.bgmBtn.hitSelf, true, `${width}px：BGM 按钮中心点必须精准命中自身`)
+    assert.equal(m.stageBtn.hitSelf, true, `${width}px：舞台按钮中心点必须精准命中自身`)
+  }
+
+  // 320px 极窄屏兜底：即使多颗宿主 chip + 舞台同时出现，_headerActions 也在自身容器内收口，绝不压盖 _headerUtilities
+  const narrow = await measure({ width: 320, hasExport: true, hasBgm: false })
+  assert.ok(narrow.actions.right <= narrow.utilities.left, `320px：_headerActions(${narrow.actions.right}) 不得压盖 _headerUtilities(${narrow.utilities.left})`)
+  assert.ok(narrow.exportBtn.left >= narrow.utilities.left, `320px：⋯(${narrow.exportBtn.left}) 不得从 _headerUtilities(${narrow.utilities.left}) 向左溢出`)
+  assert.equal(narrow.exportBtn.hitSelf, true, '320px：⋯ 按钮必须可正常点击')
+  assert.equal(narrow.stageBtn.hitSelf, true, '320px：舞台按钮必须可正常点击')
+})

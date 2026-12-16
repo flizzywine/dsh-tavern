@@ -3121,6 +3121,7 @@ window.__ModuleLoader__.load({
 		/** Remove the wallpaper layer and its token contribution. */
 		function teardownWallpaper(ctx = null) {
 			setBloomBackdrop(null);
+			try { document.body?.removeAttribute("data-dsh-wallpaper-active"); } catch {}
 			wallpaperEl?.remove();
 			wallpaperEl = null;
 			wallpaperTokenOverrides = {};
@@ -3493,6 +3494,21 @@ window.__ModuleLoader__.load({
 				"  z-index: -1;",
 				"  pointer-events: none;",
 				"}",
+				// 壁纸可见时，输入卡本体保持透明（特异性高于后挂载的宿主 .uV2eYG_card），
+				// 由 ::before 承担适度半透明的混合填充，避免默认 100% 不透明实底在底部形成突兀黑/白块，
+				// 同时继续随「输入框透明度」滑块线性响应（liquid 材质已自带 0.15 缩放，bloom 另有专属规则）。
+				"@supports ((background: color-mix(in srgb, red 50%, transparent)) and (backdrop-filter: blur(1px))) {",
+				"  body[data-dsh-wallpaper-active] [data-composer-card],",
+				"  body[data-dsh-wallpaper-active] .uV2eYG_card,",
+				"  body[data-dsh-wallpaper-active] [" + COMPOSER_CARD_ATTR + "] {",
+				"    background: transparent;",
+				"  }",
+				"}",
+				'html:not([data-dsh-material="liquid"]) body[data-dsh-wallpaper-active]:not([data-dsh-bloom-backdrop]) [data-composer-card]::before,',
+				'html:not([data-dsh-material="liquid"]) body[data-dsh-wallpaper-active]:not([data-dsh-bloom-backdrop]) .uV2eYG_card::before,',
+				'html:not([data-dsh-material="liquid"]) body[data-dsh-wallpaper-active]:not([data-dsh-bloom-backdrop]) [' + COMPOSER_CARD_ATTR + ']::before {',
+				"  background: color-mix(in srgb, var(" + GLASS_TINT_VAR + ", var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base))) calc(var(" + COMPOSER_FILL_VAR + ", 85%) * var(" + GLASS_FILL_SCALE_VAR + ", 1) * 0.56), transparent);",
+				"}",
 				// Liquid-glass edge catch light (round-7, tuned round-8 per user:
 				// "太重了" — thinner, lighter, fainter). A hairline rim now:
 				// 0.5px-ish via low-alpha 1px + barely-there top/bottom accents.
@@ -3600,10 +3616,14 @@ window.__ModuleLoader__.load({
 				"  background: transparent !important;",
 				"}",
 				"@media (max-width: 1023px) and (pointer: coarse) {",
-				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
-				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-ds-dark-theme] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
-				"  html:root[data-ds-dark-theme]:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
+				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-ds-dark-theme]:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root[data-ds-dark-theme]:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
 				"    background-color: var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff))) !important;",
+				"  }",
+				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-dsh-wallpaper-active] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-ds-dark-theme][data-dsh-wallpaper-active] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
+				"    background: transparent !important;",
 				"  }",
 				"  html:root:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"]) body [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
 				"    background-color: var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff)) !important;",
@@ -5673,6 +5693,7 @@ window.__ModuleLoader__.load({
 				}
 				if (wallpaperEl === null || !document.body.contains(wallpaperEl)) {
 					wallpaperEl = document.createElement("div");
+					wallpaperEl.setAttribute("data-dsh-dream-skin-wallpaper", "1");
 					wallpaperEl.style.cssText = "position:fixed;inset:0;z-index:-1;pointer-events:none;background-size:cover;background-position:center;background-repeat:no-repeat;";
 					document.body.prepend(wallpaperEl);
 				}
@@ -5685,6 +5706,7 @@ window.__ModuleLoader__.load({
 				// Auto-dim lowers the wash opacity when enabled.
 				const baseFill = readWallpaperOpacity();
 				const wash = readWallpaperAutodim() ? Math.min(baseFill, 0.45) : baseFill;
+				try { document.body?.toggleAttribute("data-dsh-wallpaper-active", wash < 1); } catch {}
 				shadeTokens2(ctx, wash, current);
 			} finally {
 				_applyingWallpaper = false;
