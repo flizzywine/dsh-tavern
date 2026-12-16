@@ -613,4 +613,27 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    以前按一台机器量出来的 -8 / -12 / -16 负上移（及 max(-12px, -inset) 夹取）全部撤掉：
    它在 inset 为 0 的容器里是 0，在 inset 真实的设备上却会把标题拉进状态栏。 */
 
+/* 原生温控轻量降载态：设备达到温热以上时关闭高耗 GPU 模糊并收紧过渡动画。 */
+html[data-dsh-thermal="light"] *,
+html[data-dsh-thermal="light"] *::before,
+html[data-dsh-thermal="light"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* 横向滚动条动态边缘渐隐：只在有内容被遮挡的一侧柔和淡出，避免硬裁切。 */
+[data-dsh-edge-fade="right"] {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+[data-dsh-edge-fade="left"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+}
+[data-dsh-edge-fade="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+}
+
 `

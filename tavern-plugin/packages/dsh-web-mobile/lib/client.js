@@ -4779,6 +4779,29 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    以前按一台机器量出来的 -8 / -12 / -16 负上移（及 max(-12px, -inset) 夹取）全部撤掉：
    它在 inset 为 0 的容器里是 0，在 inset 真实的设备上却会把标题拉进状态栏。 */
 
+/* 原生温控轻量降载态：设备达到温热以上时关闭高耗 GPU 模糊并收紧过渡动画。 */
+html[data-dsh-thermal="light"] *,
+html[data-dsh-thermal="light"] *::before,
+html[data-dsh-thermal="light"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* 横向滚动条动态边缘渐隐：只在有内容被遮挡的一侧柔和淡出，避免硬裁切。 */
+[data-dsh-edge-fade="right"] {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+[data-dsh-edge-fade="left"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+}
+[data-dsh-edge-fade="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+}
+
 `;
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/styles/index.ts
@@ -9363,6 +9386,172 @@ function installFileShare(ctx) {
   });
 }
 
+// tavern-plugin/packages/dsh-web-mobile/src/client/effects/native-bridge.ts
+function getNativeBridge() {
+  return window.DshTavernNative;
+}
+function triggerNativeHaptic(kind) {
+  try {
+    getNativeBridge()?.haptic?.(kind);
+  } catch {
+  }
+}
+function computeHorizontalEdgeFade(scrollLeft, clientWidth, scrollWidth) {
+  if (scrollWidth <= clientWidth + 2) return "";
+  const leftHidden = scrollLeft > 2;
+  const rightHidden = scrollLeft + clientWidth < scrollWidth - 2;
+  if (leftHidden && rightHidden) return "both";
+  if (leftHidden) return "left";
+  if (rightHidden) return "right";
+  return "";
+}
+function applyThermalDataset(throttled) {
+  document.documentElement.dataset.dshThermal = throttled ? "light" : "normal";
+}
+var HORIZONTAL_STRIP_SELECTOR = [
+  ".dsh-tavern-dock-actions",
+  ".dsh-tavern-script-buttons",
+  '[data-mobile-nav="edge-strip"]',
+  '[role="tablist"]'
+].join(",");
+function updateStripFade(el) {
+  const mode = computeHorizontalEdgeFade(el.scrollLeft, el.clientWidth, el.scrollWidth);
+  if (mode === "") {
+    if (el.hasAttribute("data-dsh-edge-fade")) el.removeAttribute("data-dsh-edge-fade");
+  } else if (el.getAttribute("data-dsh-edge-fade") !== mode) {
+    el.setAttribute("data-dsh-edge-fade", mode);
+  }
+}
+function installNativeBridge(ctx) {
+  ctx.effect(() => {
+    const cleanups = [];
+    const bridge = getNativeBridge();
+    if (bridge !== void 0) {
+      try {
+        const raw = bridge.getCapabilities?.();
+        if (raw) {
+          const caps = JSON.parse(raw);
+          if (typeof caps.motorTier === "string" && caps.motorTier !== "") {
+            document.documentElement.dataset.dshMotor = caps.motorTier;
+          }
+          if (typeof caps.thermalThrottled === "boolean") {
+            applyThermalDataset(caps.thermalThrottled);
+          }
+        }
+      } catch {
+      }
+      const onThermal = (event) => {
+        const detail = event.detail;
+        if (detail && typeof detail.throttled === "boolean") {
+          applyThermalDataset(detail.throttled);
+        }
+      };
+      window.addEventListener("dsh-tavern:thermal", onThermal);
+      cleanups.push(() => window.removeEventListener("dsh-tavern:thermal", onThermal));
+      let lastSessionId = "";
+      const syncSession = () => {
+        try {
+          const listState = ctx.sessions?.list?.getSnapshot?.();
+          const sid = currentSessionIdOf(listState) ?? "";
+          if (sid !== lastSessionId) {
+            lastSessionId = sid;
+            bridge.setActiveSession?.(sid);
+          }
+        } catch {
+        }
+      };
+      syncSession();
+      const sessionsList = ctx.sessions?.list;
+      if (typeof sessionsList?.subscribe === "function") {
+        const unsub = sessionsList.subscribe(syncSession);
+        if (typeof unsub === "function") cleanups.push(unsub);
+      }
+      const onClick = (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target === null) return;
+        if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
+        const interactive = target.closest('button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="tab"]');
+        if (interactive !== null) {
+          triggerNativeHaptic("tap");
+        }
+      };
+      const onChange = (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target === null) return;
+        if (target.matches('input[type="checkbox"], input[type="radio"], select') || target.closest('[role="switch"]')) {
+          triggerNativeHaptic("toggle");
+        }
+      };
+      const onInput = (event) => {
+        const target = event.target instanceof HTMLInputElement ? event.target : null;
+        if (target !== null && target.type === "range") {
+          triggerNativeHaptic("detent");
+        }
+      };
+      document.addEventListener("click", onClick, true);
+      document.addEventListener("change", onChange, true);
+      document.addEventListener("input", onInput, true);
+      cleanups.push(() => {
+        document.removeEventListener("click", onClick, true);
+        document.removeEventListener("change", onChange, true);
+        document.removeEventListener("input", onInput, true);
+      });
+      const drawerObserver = new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.type === "attributes" && r.attributeName === "data-mobile-nav-drawer-open") {
+            triggerNativeHaptic("threshold");
+            break;
+          }
+        }
+      });
+      if (document.body) {
+        drawerObserver.observe(document.body, { attributes: true, attributeFilter: ["data-mobile-nav-drawer-open"] });
+        cleanups.push(() => drawerObserver.disconnect());
+      }
+    }
+    const watched = /* @__PURE__ */ new WeakSet();
+    const resizeObs = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target instanceof HTMLElement) updateStripFade(entry.target);
+      }
+    }) : null;
+    const bindStrips = () => {
+      for (const el of document.querySelectorAll(HORIZONTAL_STRIP_SELECTOR)) {
+        updateStripFade(el);
+        if (watched.has(el)) continue;
+        watched.add(el);
+        const onScroll = () => updateStripFade(el);
+        el.addEventListener("scroll", onScroll, { passive: true });
+        resizeObs?.observe(el);
+        cleanups.push(() => {
+          el.removeEventListener("scroll", onScroll);
+          resizeObs?.unobserve(el);
+        });
+      }
+    };
+    bindStrips();
+    let scanTimer = null;
+    const domObs = new MutationObserver(() => {
+      if (scanTimer !== null) return;
+      scanTimer = window.setTimeout(() => {
+        scanTimer = null;
+        bindStrips();
+      }, 250);
+    });
+    if (document.body) {
+      domObs.observe(document.body, { childList: true, subtree: true });
+    }
+    cleanups.push(() => {
+      domObs.disconnect();
+      resizeObs?.disconnect();
+      if (scanTimer !== null) clearTimeout(scanTimer);
+    });
+    return () => {
+      for (const stop of cleanups) stop();
+    };
+  }, "dsh-web-mobile: native bridge & edge fade");
+}
+
 // tavern-plugin/packages/dsh-web-mobile/src/client/core/layout-compat.ts
 function panelSelectorOf(layout) {
   if (typeof layout !== "object" || layout === null) return null;
@@ -9780,6 +9969,7 @@ function apply(ctx) {
   installAttachmentMention(ctx);
   installPhoneChrome(ctx);
   installFileShare(ctx);
+  installNativeBridge(ctx);
   ctx.slots.inject("conversation.session.header.actions", () => ctx.slots.register({
     name: "conversation.session.header.actions",
     id: "mobile-nav-toggle",

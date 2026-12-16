@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import {
+  isAndroidNativeEventsEnabled,
+  registerAndroidNativeEventBridge,
+} from '../tavern-plugin/lib/android-native-events.js'
+import { buildWebMobile } from '../bin/build-web-mobile.mjs'
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const BIONIC_DIR = path.join(REPO, 'android/native/app/src/io/github/flizzywine/dshtavern/bionic')
+const MANIFEST_PATH = path.join(REPO, 'android/native/app/AndroidManifest.xml')
+
+function findToolchain() {
+  const sdk = process.env.ANDROID_HOME || path.join(os.homedir(), 'Android/Sdk')
+  const jar = process.env.ANDROID_JAR || path.join(sdk, 'platforms/android-36/android.jar')
+  const bt = process.env.BUILD_TOOLS || path.join(sdk, 'build-tools/36.0.0')
+  const jdk = process.env.JAVA_HOME || path.join(os.homedir(), 'devtools/jdk-17.0.20.1+1')
+  const javac = path.join(jdk, 'bin/javac')
+  const java = path.join(jdk, 'bin/java')
+  const d8 = path.join(bt, 'd8')
+  const aapt2 = path.join(bt, 'aapt2')
+  return { jar, javac, java, d8, aapt2, ready: existsSync(jar) && existsSync(javac) && existsSync(java) && existsSync(d8) && existsSync(aapt2) }
+}
+
+test('Android 原生源码与清单具备按需持锁、前后台门控、权限声明与三通道通知', () => {
+  const manifest = readFileSync(MANIFEST_PATH, 'utf8')
+  assert.match(manifest, /android\.permission\.POST_PROMOTED_NOTIFICATIONS/)
+  assert.match(manifest, /android\.permission\.VIBRATE/)
+
+  const mainSrc = readFileSync(path.join(BIONIC_DIR, 'MainActivity.java'), 'utf8')
+  assert.match(mainSrc, /protected void onStart\(\)/)
+  assert.match(mainSrc, /protected void onStop\(\)/)
+  assert.match(mainSrc, /protected void onResume\(\)/)
+  assert.match(mainSrc, /protected void onPause\(\)/)
+  assert.match(mainSrc, /web\.onPause\(\)/)
+  assert.match(mainSrc, /web\.onResume\(\)/)
+  assert.match(mainSrc, /new NativeAppBridge\(this, web\)/)
+  assert.match(mainSrc, /deferredApkCheck/)
+
+  const serviceSrc = readFileSync(path.join(BIONIC_DIR, 'TavernService.java'), 'utf8')
+  assert.match(serviceSrc, /WakeLockArbiter/)
+  assert.match(serviceSrc, /UV_THREADPOOL_SIZE/)
+  assert.match(serviceSrc, /DSH_NATIVE_EVENT /)
+  assert.match(serviceSrc, /handleNativeServerEvent/)
+  assert.match(serviceSrc, /SessionNotifier\.get\(this\)/)
+  assert.match(serviceSrc, /LiveStatusController\.get\(this\)/)
+})
+
+test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) => {
+  const tc = findToolchain()
+  if (!tc.ready) {
+    t.skip('当前环境缺少 Android SDK / JDK 工具链，跳过 Java 编译与 JVM 执行测试')
+    return
+  }
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'dsh-android-exp-'))
+  try {
+    const classesDir = path.join(tmp, 'classes')
+    const dexDir = path.join(tmp, 'dex')
+    const harnessDir = path.join(tmp, 'harness')
+    mkdirSync(classesDir, { recursive: true })
+    mkdirSync(dexDir, { recursive: true })
+    mkdirSync(harnessDir, { recursive: true })
+    const javaFiles = [
+      'AboutDialog.java',
+      'DataRepair.java',
+      'HapticSoundEngine.java',
+      'LanProxy.java',
+      'LiveStatusController.java',
+      'MainActivity.java',
+      'NativeAppBridge.java',
+      'SessionNotifier.java',
+      'TarExtractor.java',
+      'TavernService.java',
+      'ThermalMonitor.java',
+      'UpdatedReceiver.java',
+      'WakeLockArbiter.java',
+      'WebDownloads.java',
+    ].map(f => path.join(BIONIC_DIR, f))
+
+    execFileSync(tc.javac, [
+      '-encoding', 'UTF-8', '-source', '11', '-target', '11',
+      '-classpath', tc.jar,
+      '-d', classesDir,
+      ...javaFiles,
+    ], { stdio: 'pipe' })
+
+    const classFiles = execFileSync('find', [classesDir, '-name', '*.class'], { encoding: 'utf8' })
+      .trim().split('\n').filter(Boolean)
+    execFileSync(tc.d8, ['--min-api', '30', '--lib', tc.jar, '--output', dexDir, ...classFiles], { stdio: 'pipe' })
+    assert.ok(existsSync(path.join(dexDir, 'classes.dex')), 'd8 必须生成 classes.dex')
+
+    // 校验真实资源与清单能正常经 aapt2 compile + link 打包
+    const resDir = path.join(tmp, 'res')
+    const resZip = path.join(tmp, 'res.zip')
+    const baseApk = path.join(tmp, 'base.apk')
+    execFileSync('python3', [
+      path.join(REPO, 'android/native/make-icons.py'),
+      path.join(REPO, 'docs/assets/brand/dsh-tavern-app-icon-512.png'),
+      resDir,
+    ], { stdio: 'pipe' })
+    execFileSync(tc.aapt2, ['compile', '--dir', resDir, '-o', resZip], { stdio: 'pipe' })
+    execFileSync(tc.aapt2, [
+      'link', '-o', baseApk, '-I', tc.jar,
+      '--manifest', MANIFEST_PATH, '-R', resZip, '--auto-add-overlay',
+      '--min-sdk-version', '30', '--target-sdk-version', '35',
+    ], { stdio: 'pipe' })
+    assert.ok(existsSync(baseApk), 'aapt2 link 必须成功')
+
+    // 在标准 JVM 中运行纯逻辑行为验收（验证状态机、分档算法、WAV 合成、通知投递与防闪烁逻辑）
+    const driverPath = path.join(tmp, 'ExperienceLogicDriver.java')
+    writeFileSync(driverPath, `
+package io.github.flizzywine.dshtavern.bionic;
+
+import java.util.HashMap;
+import java.util.Map;
+
+public final class ExperienceLogicDriver {
+    private static void check(boolean cond, String msg) {
+        if (!cond) throw new AssertionError("FAIL: " + msg);
+    }
+
+    public static void main(String[] args) {
+        // 1. WakeLockArbiter 状态机与策略
+        final int[] acquires = {0};
+        final int[] releases = {0};
+        final int[] schedules = {0};
+        final int[] cancels = {0};
+        final Runnable[] pending = {null};
+        WakeLockArbiter arbiter = new WakeLockArbiter(8000L, new WakeLockArbiter.Ops() {
+            public boolean acquire() { acquires[0]++; return true; }
+            public void release() { releases[0]++; }
+            public void schedule(long delayMs, Runnable task) { schedules[0]++; pending[0] = task; }
+            public void cancel(Runnable task) { if (pending[0] == task) { cancels[0]++; pending[0] = null; } }
+        });
+        arbiter.sync(false);
+        check(!arbiter.isHeld() && acquires[0] == 0, "空闲不持锁");
+        arbiter.sync(true);
+        arbiter.sync(true);
+        check(arbiter.isHeld() && acquires[0] == 1, "活跃只持锁一次");
+        arbiter.sync(false);
+        arbiter.sync(false);
+        check(arbiter.isHeld() && arbiter.isReleaseScheduled() && schedules[0] == 1, "重复空闲不叠加宽限计时");
+        arbiter.sync(true);
+        check(arbiter.isHeld() && !arbiter.isReleaseScheduled() && cancels[0] == 1 && releases[0] == 0, "宽限期新任务取消释放");
+        arbiter.sync(false);
+        pending[0].run();
+        check(!arbiter.isHeld() && releases[0] == 1, "宽限到期释放唤醒锁");
+        arbiter.sync(true);
+        arbiter.releaseImmediately();
+        check(!arbiter.isHeld() && releases[0] == 2, "releaseImmediately 立即释放");
+        check(!WakeLockArbiter.shouldHold(true, false, true, false, false, 0, false), "默认按需模式下纯空闲不持锁");
+        check(WakeLockArbiter.shouldHold(true, false, true, false, false, 1, false), "活跃对话轮次应持锁");
+        check(WakeLockArbiter.shouldHold(true, true, true, false, false, 0, false), "始终保活模式进程存活即持锁");
+        check(!WakeLockArbiter.shouldHold(false, true, true, true, true, 3, true), "用户关闭开关永不持锁");
+
+        // 2. ThermalMonitor 设备分档与 30s 冷却迟滞
+        check(ThermalMonitor.classifyDevice(true, 8L << 30, 8, 33) == ThermalMonitor.DeviceTier.LOW, "lowRam 归为 LOW");
+        check(ThermalMonitor.classifyDevice(false, 4L << 30, 8, 31) == ThermalMonitor.DeviceTier.LOW, "<5GiB 归为 LOW");
+        check(ThermalMonitor.classifyDevice(false, 8L << 30, 8, 0) == ThermalMonitor.DeviceTier.STANDARD, "8GB 无 MPC 归为 STANDARD");
+        check(ThermalMonitor.classifyDevice(false, 12L << 30, 8, 33) == ThermalMonitor.DeviceTier.HIGH, "12GB+MPC33 归为 HIGH");
+        check(ThermalMonitor.chooseUvThreadpoolSize(ThermalMonitor.DeviceTier.LOW, 8, false) == 2, "低配机线程池压至 2");
+        check(ThermalMonitor.chooseUvThreadpoolSize(ThermalMonitor.DeviceTier.HIGH, 8, true) == 2, "热降载线程池压至 2");
+        check(ThermalMonitor.chooseUvThreadpoolSize(ThermalMonitor.DeviceTier.HIGH, 8, false) == 4, "高配机常规上限 4");
+
+        ThermalMonitor.HysteresisState hs = new ThermalMonitor.HysteresisState(30_000L);
+        check(!hs.onStatus(1, 1000L) && !hs.isThrottled(), "LIGHT 不降载");
+        check(hs.onStatus(2, 2000L) && hs.isThrottled(), "MODERATE 立刻降载");
+        check(!hs.onStatus(0, 5000L) && hs.isThrottled(), "刚降温仍保持降载");
+        check(!hs.tick(34_999L) && hs.isThrottled(), "未满 30s 不恢复");
+        check(hs.tick(35_000L) && !hs.isThrottled(), "满 30s 恢复正常");
+        check(hs.onStatus(3, 40_000L) && hs.isThrottled(), "SEVERE 再次降载");
+        hs.onStatus(1, 45_000L);
+        hs.onStatus(2, 60_000L);
+        check(!hs.tick(80_000L) && hs.isThrottled(), "冷却中途回温重置冷却计时");
+
+        // 3. HapticSoundEngine 马达分级、去重与 WAV 合成
+        check(HapticSoundEngine.classifyMotor(false, 35, true, true, true) == HapticSoundEngine.MotorTier.NONE, "无马达归为 NONE");
+        check(HapticSoundEngine.classifyMotor(true, 31, true, true, true) == HapticSoundEngine.MotorTier.LINEAR_PRIMITIVE, "API31+原语归为 LINEAR_PRIMITIVE");
+        check(HapticSoundEngine.classifyMotor(true, 30, true, true, true) == HapticSoundEngine.MotorTier.LINEAR_TUNED, "API30 不走原语，归为 LINEAR_TUNED");
+        check(HapticSoundEngine.classifyMotor(true, 34, false, false, true) == HapticSoundEngine.MotorTier.AMPLITUDE_WAVE, "仅支持振幅归为 AMPLITUDE_WAVE");
+        check(HapticSoundEngine.classifyMotor(true, 34, false, false, false) == HapticSoundEngine.MotorTier.BASIC_MOTOR, "转子马达归为 BASIC_MOTOR");
+        check(HapticSoundEngine.MotorTier.LINEAR_PRIMITIVE.fineCapable && HapticSoundEngine.MotorTier.LINEAR_TUNED.fineCapable, "前两档支持细震");
+        check(!HapticSoundEngine.MotorTier.AMPLITUDE_WAVE.fineCapable && !HapticSoundEngine.MotorTier.BASIC_MOTOR.fineCapable, "后两档屏蔽细震");
+        check(HapticSoundEngine.isFineOnlyKind("detent") && HapticSoundEngine.isFineOnlyKind("stream") && !HapticSoundEngine.isFineOnlyKind("tap"), "细震语义分类正确");
+
+        Map<String, Long> ledger = new HashMap<>();
+        check(HapticSoundEngine.shouldTriggerOnce(ledger, "k1", 1000L, 5000L), "首次完成触发");
+        check(!HapticSoundEngine.shouldTriggerOnce(ledger, "k1", 4000L, 5000L), "5s 内同 key 去重");
+        check(HapticSoundEngine.shouldTriggerOnce(ledger, "k1", 6000L, 5000L), "超过 5s 允许再次触发");
+
+        byte[] wav = HapticSoundEngine.synthesizeTwoToneWavBytes(587.33, 880.0, 90, 140);
+        check(wav.length > 44 && wav[0] == 'R' && wav[1] == 'I' && wav[2] == 'F' && wav[3] == 'F'
+                && wav[8] == 'W' && wav[9] == 'A' && wav[10] == 'V' && wav[11] == 'E', "WAV 头有效");
+        boolean nonZero = false;
+        for (int i = 44; i < wav.length; i++) if (wav[i] != 0) { nonZero = true; break; }
+        check(nonZero, "WAV 音频数据非静音");
+
+        // 4. SessionNotifier 投递计划与前台抑制
+        SessionNotifier.DeliveryPlan p1 = SessionNotifier.planDelivery(SessionNotifier.AlertType.DONE, true, null);
+        check(SessionNotifier.CHANNEL_DONE.equals(p1.channelId) && !p1.onlyAlertOnce && !p1.cancelBeforePost, "首次完成投递计划");
+        SessionNotifier.DeliveryPlan p2 = SessionNotifier.planDelivery(SessionNotifier.AlertType.FAILED, true, SessionNotifier.CHANNEL_DONE);
+        check(SessionNotifier.CHANNEL_FAILED.equals(p2.channelId) && p2.cancelBeforePost, "跨通道切换先 cancel 再 notify");
+        SessionNotifier.DeliveryPlan p3 = SessionNotifier.planDelivery(SessionNotifier.AlertType.DONE, false, SessionNotifier.CHANNEL_FAILED);
+        check(p3.onlyAlertOnce && !p3.cancelBeforePost, "静默更新走 onlyAlertOnce");
+        check(SessionNotifier.shouldSuppressForForeground(true, true, "s1", "s1"), "前台同会话抑制通知");
+        check(!SessionNotifier.shouldSuppressForForeground(true, true, "s1", "s2"), "前台不同会话照常提醒");
+        check(!SessionNotifier.shouldSuppressForForeground(false, true, "s1", "s1"), "后台照常提醒");
+        check(!SessionNotifier.shouldSuppressForForeground(true, false, "s1", "s1"), "在启动页照常提醒");
+
+        // 5. LiveStatusController 能力诊断、芯片截断与空态防闪烁
+        LiveStatusController.Capability cap1 = LiveStatusController.evaluateCapability(true, true, 0, false, false);
+        check(cap1.supported && cap1.ready && "android16".equals(cap1.backend), "Android 16 实时更新就绪");
+        LiveStatusController.Capability cap2 = LiveStatusController.evaluateCapability(false, false, 2, true, false);
+        check(cap2.supported && cap2.ready && "hyperos".equals(cap2.backend), "HyperOS 焦点通知就绪");
+        LiveStatusController.Capability cap3 = LiveStatusController.evaluateCapability(true, true, 2, true, true);
+        check(cap3.supported && !cap3.ready && cap3.channelBlocked, "渠道关闭时 ready=false");
+        check("一二三四五六".equals(LiveStatusController.trimChip("一二三四五六七八", LiveStatusController.StateKind.RUNNING)), "短词截断至 6 字");
+        check("等你选".equals(LiveStatusController.trimChip("   ", LiveStatusController.StateKind.ATTENTION)), "空词回退默认状态词");
+        check(LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, false, false), "RUNNING 转空态短暂缓冲防闪烁");
+        check(!LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.DONE, false, false), "DONE 转空态直接撤销");
+        check(!LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, true, false), "显式清理直接撤销");
+        System.out.println("ALL_JAVA_LOGIC_OK");
+    }
+}
+`, 'utf8')
+
+    execFileSync(tc.javac, [
+      '-encoding', 'UTF-8', '-source', '11', '-target', '11',
+      '-classpath', `${classesDir}${path.delimiter}${tc.jar}`,
+      '-d', harnessDir,
+      driverPath,
+    ], { stdio: 'pipe' })
+
+    const out = execFileSync(tc.java, [
+      '-cp', `${harnessDir}${path.delimiter}${classesDir}${path.delimiter}${tc.jar}`,
+      'io.github.flizzywine.dshtavern.bionic.ExperienceLogicDriver',
+    ], { encoding: 'utf8' })
+    assert.match(out, /ALL_JAVA_LOGIC_OK/)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('服务端 android-native-events 桥接：过滤子代理/内部编辑，精准上报开始/等待/完成/失败与错误去重', async () => {
+  assert.equal(isAndroidNativeEventsEnabled({}), false)
+  assert.equal(isAndroidNativeEventsEnabled({ DSH_TAVERN_UPDATE_CHANNEL: 'apk' }), true)
+  assert.equal(isAndroidNativeEventsEnabled({ DSH_TAVERN_ANDROID_EVENTS: '1' }), true)
+
+  const handlers = new Map()
+  const ctx = {
+    on(event, fn) {
+      if (!handlers.has(event)) handlers.set(event, [])
+      handlers.get(event).push(fn)
+    },
+  }
+  const emit = (event, ...args) => {
+    for (const fn of handlers.get(event) || []) fn(...args)
+  }
+
+  const lines = []
+  const bridge = registerAndroidNativeEventBridge({
+    ctx,
+    enabled: true,
+    backgroundAgentRunner: { owns: id => id === 'bg-child' },
+    isSurfaceEditTurn: (_session, turn) => turn === 99,
+    resolveSessionTitle: async id => (id === 's1' ? '清晨书店重逢\n第二章' : ''),
+    writeLine: line => lines.push(line),
+  })
+
+  // 被过滤的事件：后台子代理与内部编辑轮
+  emit('session/event', { id: 'bg-child' }, { type: 'turn/start', data: { turn: 1 } })
+  emit('session/event', { id: 's1' }, { type: 'turn/start', data: { turn: 99 } })
+  await new Promise(r => setTimeout(r, 15))
+  assert.equal(lines.length, 0)
+  assert.equal(bridge.activeCount(), 0)
+
+  // 正常前台轮次：开始 -> 等待提问 -> 完成
+  emit('session/event', { id: 's1' }, { type: 'turn/start', data: { turn: 1 } })
+  assert.equal(bridge.activeCount(), 1)
+  emit('session/event', { id: 's1' }, { type: 'ask/question', data: { prompt: '是否推开书店木门？' } })
+  emit('session/event', { id: 's1' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(bridge.activeCount(), 0)
+
+  // 失败轮次 + 紧随其后的 agent/error 应去重不重复报警
+  emit('session/event', { id: 's2', header: { title: '测试会话' } }, { type: 'turn/start', data: { turn: 2 } })
+  emit('session/event', { id: 's2' }, { type: 'turn/end', data: { turn: 2, reason: { kind: 'error', error: new Error('上游限流 429') } } })
+  emit('agent/error', { agent: { session: { id: 's2' } }, error: new Error('上游限流 429') })
+  await new Promise(r => setTimeout(r, 20))
+
+  const events = lines.map(l => {
+    assert.ok(l.startsWith('DSH_NATIVE_EVENT '))
+    return JSON.parse(l.slice('DSH_NATIVE_EVENT '.length))
+  })
+  assert.deepEqual(events.map(e => e.kind), ['turn_start', 'attention', 'turn_done', 'turn_start', 'turn_failed'])
+  assert.equal(events[0].title, '清晨书店重逢 第二章')
+  assert.equal(events[1].detail, '是否推开书店木门？')
+  assert.equal(events[4].error, '上游限流 429')
+})
+
+test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', async () => {
+  const result = await buildWebMobile({ check: true })
+  assert.ok(result.clientBytes > 0)
+  const clientJs = readFileSync(path.join(REPO, 'tavern-plugin/packages/dsh-web-mobile/lib/client.js'), 'utf8')
+  assert.match(clientJs, /DshTavernNative/)
+  assert.match(clientJs, /data-dsh-thermal="light"/)
+  assert.match(clientJs, /data-dsh-edge-fade="both"/)
+})

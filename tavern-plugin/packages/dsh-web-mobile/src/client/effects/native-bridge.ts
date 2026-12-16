@@ -1,0 +1,219 @@
+import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import { currentSessionIdOf } from '../core/sessions-compat.ts'
+
+export interface DshTavernNativeApi {
+  getCapabilities?: () => string
+  haptic?: (kind: string) => void
+  finished?: (dedupeKey: string) => void
+  setActiveSession?: (sessionId: string) => void
+}
+
+type NativeWindow = Window & {
+  DshTavernNative?: DshTavernNativeApi
+}
+
+function getNativeBridge(): DshTavernNativeApi | undefined {
+  return (window as NativeWindow).DshTavernNative
+}
+
+/** 触发原生马达分档触感；非原生 APK 环境安全空操作。 */
+export function triggerNativeHaptic(kind: string): void {
+  try {
+    getNativeBridge()?.haptic?.(kind)
+  } catch {
+    // 忽略桥接异常
+  }
+}
+
+/** 触发原生完成仪式（先轻后重双震 + 柔和完成音，原生侧 5s 去重）。 */
+export function triggerNativeFinished(dedupeKey: string): void {
+  try {
+    getNativeBridge()?.finished?.(dedupeKey)
+  } catch {
+    // 忽略桥接异常
+  }
+}
+
+/** 计算横向滚动容器的边缘渐隐状态：仅在确实有溢出内容被挡住的一侧渐隐。 */
+export function computeHorizontalEdgeFade(scrollLeft: number, clientWidth: number, scrollWidth: number): '' | 'left' | 'right' | 'both' {
+  if (scrollWidth <= clientWidth + 2) return ''
+  const leftHidden = scrollLeft > 2
+  const rightHidden = scrollLeft + clientWidth < scrollWidth - 2
+  if (leftHidden && rightHidden) return 'both'
+  if (leftHidden) return 'left'
+  if (rightHidden) return 'right'
+  return ''
+}
+
+function applyThermalDataset(throttled: boolean): void {
+  document.documentElement.dataset.dshThermal = throttled ? 'light' : 'normal'
+}
+
+const HORIZONTAL_STRIP_SELECTOR = [
+  '.dsh-tavern-dock-actions',
+  '.dsh-tavern-script-buttons',
+  '[data-mobile-nav="edge-strip"]',
+  '[role="tablist"]',
+].join(',')
+
+function updateStripFade(el: HTMLElement): void {
+  const mode = computeHorizontalEdgeFade(el.scrollLeft, el.clientWidth, el.scrollWidth)
+  if (mode === '') {
+    if (el.hasAttribute('data-dsh-edge-fade')) el.removeAttribute('data-dsh-edge-fade')
+  } else if (el.getAttribute('data-dsh-edge-fade') !== mode) {
+    el.setAttribute('data-dsh-edge-fade', mode)
+  }
+}
+
+/**
+ * 移动端原生 APK 桥接与增强效果：
+ * 1. 同步温控降载态（data-dsh-thermal="light"）与当前活跃会话 ID；
+ * 2. 在原生 APK 内为常用控件（按钮、开关、滑块刻度、侧栏抽屉）接入马达分档触感；
+ * 3. 为移动端横向滚动条挂载动态边缘渐隐（仅在溢出侧渐隐）。
+ */
+export function installNativeBridge(ctx: ClientContext): void {
+  ctx.effect(() => {
+    const cleanups: Array<() => void> = []
+    const bridge = getNativeBridge()
+
+    if (bridge !== undefined) {
+      // 1) 初始化硬件能力与温控状态
+      try {
+        const raw = bridge.getCapabilities?.()
+        if (raw) {
+          const caps = JSON.parse(raw) as { motorTier?: string; thermalThrottled?: boolean }
+          if (typeof caps.motorTier === 'string' && caps.motorTier !== '') {
+            document.documentElement.dataset.dshMotor = caps.motorTier
+          }
+          if (typeof caps.thermalThrottled === 'boolean') {
+            applyThermalDataset(caps.thermalThrottled)
+          }
+        }
+      } catch {
+        // 忽略 JSON 解析异常
+      }
+
+      const onThermal = (event: Event): void => {
+        const detail = (event as CustomEvent<{ throttled?: boolean }>).detail
+        if (detail && typeof detail.throttled === 'boolean') {
+          applyThermalDataset(detail.throttled)
+        }
+      }
+      window.addEventListener('dsh-tavern:thermal', onThermal)
+      cleanups.push(() => window.removeEventListener('dsh-tavern:thermal', onThermal))
+
+      // 2) 同步当前活跃会话 ID 给原生通知抑制器
+      let lastSessionId = ''
+      const syncSession = (): void => {
+        try {
+          const listState = (ctx.sessions as unknown as { list?: { getSnapshot?: () => unknown } })?.list?.getSnapshot?.()
+          const sid = currentSessionIdOf(listState) ?? ''
+          if (sid !== lastSessionId) {
+            lastSessionId = sid
+            bridge.setActiveSession?.(sid)
+          }
+        } catch {
+          // 忽略宿主 sessions 差异
+        }
+      }
+      syncSession()
+      const sessionsList = (ctx.sessions as unknown as { list?: { subscribe?: (fn: () => void) => () => void } })?.list
+      if (typeof sessionsList?.subscribe === 'function') {
+        const unsub = sessionsList.subscribe(syncSession)
+        if (typeof unsub === 'function') cleanups.push(unsub)
+      }
+
+      // 3) 轻量事件委托：给移动端常用控件接入马达分档触感
+      const onClick = (event: MouseEvent): void => {
+        const target = event.target instanceof Element ? event.target : null
+        if (target === null) return
+        if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
+        const interactive = target.closest('button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="tab"]')
+        if (interactive !== null) {
+          triggerNativeHaptic('tap')
+        }
+      }
+      const onChange = (event: Event): void => {
+        const target = event.target instanceof Element ? event.target : null
+        if (target === null) return
+        if (target.matches('input[type="checkbox"], input[type="radio"], select') || target.closest('[role="switch"]')) {
+          triggerNativeHaptic('toggle')
+        }
+      }
+      const onInput = (event: Event): void => {
+        const target = event.target instanceof HTMLInputElement ? event.target : null
+        if (target !== null && target.type === 'range') {
+          triggerNativeHaptic('detent')
+        }
+      }
+      document.addEventListener('click', onClick, true)
+      document.addEventListener('change', onChange, true)
+      document.addEventListener('input', onInput, true)
+      cleanups.push(() => {
+        document.removeEventListener('click', onClick, true)
+        document.removeEventListener('change', onChange, true)
+        document.removeEventListener('input', onInput, true)
+      })
+
+      // 4) 侧栏展开/收起过线触感
+      const drawerObserver = new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.type === 'attributes' && r.attributeName === 'data-mobile-nav-drawer-open') {
+            triggerNativeHaptic('threshold')
+            break
+          }
+        }
+      })
+      if (document.body) {
+        drawerObserver.observe(document.body, { attributes: true, attributeFilter: ['data-mobile-nav-drawer-open'] })
+        cleanups.push(() => drawerObserver.disconnect())
+      }
+    }
+
+    // 5) 横向滚动条动态边缘渐隐（原生 APK 与普通移动浏览器均可受益）
+    const watched = new WeakSet<HTMLElement>()
+    const resizeObs = typeof ResizeObserver === 'function'
+      ? new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.target instanceof HTMLElement) updateStripFade(entry.target)
+        }
+      })
+      : null
+
+    const bindStrips = (): void => {
+      for (const el of document.querySelectorAll<HTMLElement>(HORIZONTAL_STRIP_SELECTOR)) {
+        updateStripFade(el)
+        if (watched.has(el)) continue
+        watched.add(el)
+        const onScroll = (): void => updateStripFade(el)
+        el.addEventListener('scroll', onScroll, { passive: true })
+        resizeObs?.observe(el)
+        cleanups.push(() => {
+          el.removeEventListener('scroll', onScroll)
+          resizeObs?.unobserve(el)
+        })
+      }
+    }
+    bindStrips()
+    let scanTimer: number | null = null
+    const domObs = new MutationObserver(() => {
+      if (scanTimer !== null) return
+      scanTimer = window.setTimeout(() => {
+        scanTimer = null
+        bindStrips()
+      }, 250)
+    })
+    if (document.body) {
+      domObs.observe(document.body, { childList: true, subtree: true })
+    }
+    cleanups.push(() => {
+      domObs.disconnect()
+      resizeObs?.disconnect()
+      if (scanTimer !== null) clearTimeout(scanTimer)
+    })
+
+    return () => {
+      for (const stop of cleanups) stop()
+    }
+  }, 'dsh-web-mobile: native bridge & edge fade')
+}

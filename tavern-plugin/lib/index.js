@@ -40,6 +40,8 @@ import { createPluginAssets } from './domain/plugin-assets.js'
 import { createPluginPackAssets } from './domain/plugin-pack-assets.js'
 import { registerModelStreamHooks } from './hooks/model-stream.js'
 import { registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
+import { registerAndroidNativeEventBridge } from './android-native-events.js'
+import { isSurfaceEditTurn } from './domain/session-events.js'
 import { createNarrativeDamper } from './domain/narrative-damper.js'
 import { createDamperSettings } from './domain/damper-settings.js'
 import { registerGameplayTools } from './tools/gameplay.js'
@@ -3561,6 +3563,15 @@ export async function apply(ctx, config) {
     turnOrchestrator,
     userMessageForTurn,
     chatBackedPlay: true,
+  })
+  registerAndroidNativeEventBridge({
+    ctx,
+    backgroundAgentRunner,
+    isSurfaceEditTurn,
+    resolveSessionTitle: async sessionId => {
+      const chat = await hookChatForSession(sessionId)
+      return chat?.title || chat?.name || ''
+    },
   })
 
   // ---------- 模型可选工具 ----------

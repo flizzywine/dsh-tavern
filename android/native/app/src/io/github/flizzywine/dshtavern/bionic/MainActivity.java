@@ -74,6 +74,7 @@ import java.util.Set;
 /** 启动页（状态、启停、更新、后台运行、维护）+ 全屏 WebView。服务就绪后默认直接进酒馆，返回键回到启动页。 */
 public final class MainActivity extends Activity {
     static final String EXTRA_SHOW_UPDATE = "showUpdate";
+    static final String EXTRA_SESSION_ID = "sessionId";
     private static final int PICK_FILES = 1;
     private static final int SAVE_RESCUE = 2;
     private static final String INSTALL_ACTION = "io.github.flizzywine.dshtavern.bionic.INSTALL_STATUS";
@@ -81,6 +82,7 @@ public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
     private WebDownloads downloads;
+    private NativeAppBridge nativeBridge;
     private ScrollView launcher;
     private TextView versionText, updateText, updateStatusTitle, keepAliveText, logText;
     private ProgressBar bar, updateBar;
@@ -88,7 +90,10 @@ public final class MainActivity extends Activity {
     private View updateStatusDot;
     private Button enter, restart, startStop, check, updateAction, themeToggle;
     private TextView logsToggle;
-    private Switch autoOpen, wakeLock, lanAccess, agyToggle;
+    private Switch autoOpen, wakeLock, wakeLockAlways, lanAccess, agyToggle;
+    private Switch notifyEnabled, liveStatusEnabled, feelHaptics, feelSounds, feelStreamHaptics;
+    private TextView notifyDiagText, motorTierText;
+    private Button liveSettingsBtn;
     private TextView lanStatusText, lanUrlText, lanHintText;
     private LinearLayout lanActionsRow;
     private Button lanCopy, lanShare, lanRefresh;
@@ -100,6 +105,17 @@ public final class MainActivity extends Activity {
     private TextView advancedToggle, advancedChevron, runtimeHint;
     private boolean clearHistoryOnLoad;
     private ValueCallback<Uri[]> fileCallback;
+    private boolean activityStarted;
+    private boolean activityResumed;
+    private boolean webPaused;
+    private volatile SessionNotifier.Diagnostics notifyDiagCache;
+    private final Runnable deferredApkCheck = () -> send(TavernService.ACTION_APK_CHECK);
+    private final ThermalMonitor.Listener thermalListener = (throttled, status) -> {
+        if (nativeBridge != null) nativeBridge.pushThermalState(throttled, status);
+        if (activityStarted && !TavernService.uiWebVisible) {
+            handler.post(this::render);
+        }
+    };
 
     private SharedPreferences prefs() {
         return getSharedPreferences(TavernService.PREFS, MODE_PRIVATE);
@@ -132,10 +148,14 @@ public final class MainActivity extends Activity {
         IntentFilter filter = new IntentFilter(INSTALL_ACTION);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(installReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(installReceiver, filter);
-        showLauncher = !prefs().getBoolean("autoOpen", true) || getIntent().getBooleanExtra(EXTRA_SHOW_UPDATE, false);
+        ThermalMonitor tm = ThermalMonitor.get(this);
+        tm.start();
+        tm.addListener(thermalListener);
+        boolean openFromSession = getIntent().hasExtra(EXTRA_SESSION_ID);
+        showLauncher = !openFromSession && (!prefs().getBoolean("autoOpen", true) || getIntent().getBooleanExtra(EXTRA_SHOW_UPDATE, false));
         send(TavernService.ACTION_START);
-        send(TavernService.ACTION_APK_CHECK);
-        handler.post(poll);
+        // 错峰发起安装包检查，避免与首次解压和冷启动争抢 I/O。
+        handler.postDelayed(deferredApkCheck, 2500L);
     }
 
     // ---------------------------------------------------------------- 界面（配色、圆角、分段按钮取自酒馆本体，支持浅色 / 深色 / 跟随系统）
@@ -361,7 +381,11 @@ public final class MainActivity extends Activity {
         b.setElevation(0);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
-        b.setOnClickListener(click);
+        b.setHapticFeedbackEnabled(false);
+        b.setOnClickListener(v -> {
+            HapticSoundEngine.get(this).haptic("tap");
+            if (click != null) click.onClick(v);
+        });
         return b;
     }
 
@@ -402,7 +426,9 @@ public final class MainActivity extends Activity {
         s.setThumbTintList(new ColorStateList(states, new int[]{ACCENT, SWITCH_THUMB_OFF}));
         s.setTrackTintList(new ColorStateList(states, new int[]{blend(ACCENT, CARD, 0.45f), SWITCH_TRACK_OFF}));
         s.setChecked(prefs().getBoolean(key, def));
+        s.setHapticFeedbackEnabled(false);
         s.setOnCheckedChangeListener((b, on) -> {
+            HapticSoundEngine.get(this).haptic("toggle");
             prefs().edit().putBoolean(key, on).apply();
             if (after != null) after.run();
         });
@@ -418,7 +444,11 @@ public final class MainActivity extends Activity {
         r.setPadding(dp(4), 0, dp(4), 0);
         r.setBackground(pressable(CARD, 0, 10));
         r.setClickable(true);
-        r.setOnClickListener(click);
+        r.setHapticFeedbackEnabled(false);
+        r.setOnClickListener(v -> {
+            HapticSoundEngine.get(this).haptic("tap");
+            if (click != null) click.onClick(v);
+        });
         TextView t = label(r, 15, color, false);
         t.setText(text);
         t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -569,12 +599,43 @@ public final class MainActivity extends Activity {
         bg.setPadding(dp(16), dp(2), dp(16), dp(12));
         autoOpen = toggle(bg, "打开应用后直接进入酒馆", "autoOpen", true, null);
         divider(bg);
-        wakeLock = toggle(bg, "熄屏后保持运行（防止生成到一半卡住，略增耗电）", "wakelock", true, () -> send(TavernService.ACTION_PREFS));
+        wakeLock = toggle(bg, "熄屏按需保持运行（生成、更新与局域网时防中断，空闲自动休眠）", "wakelock", true, () -> {
+            if (wakeLockAlways != null) wakeLockAlways.setEnabled(wakeLock.isChecked());
+            send(TavernService.ACTION_PREFS);
+        });
+        divider(bg);
+        wakeLockAlways = toggle(bg, "始终持有唤醒锁（仅极端杀后台机型需要，会增加待机耗电）", "wakelockAlways", false, () -> send(TavernService.ACTION_PREFS));
+        wakeLockAlways.setEnabled(wakeLock.isChecked());
         divider(bg);
         keepAliveText = label(bg, 13, MUTED, false);
         keepAliveText.setPadding(0, dp(10), 0, 0);
         LinearLayout br = row(bg, 10);
         batteryButton = secondary(br, "允许后台运行", true, v -> requestBatteryExemption());
+
+        heading(c, "通知与体感");
+        LinearLayout nf = card(c, 0);
+        nf.setPadding(dp(16), dp(2), dp(16), dp(14));
+        notifyEnabled = toggle(nf, "后台回复完成与失败提醒（锁屏自动隐藏私密内容）", SessionNotifier.PREF_NOTIFY_ENABLED, true, () -> send(TavernService.ACTION_PREFS));
+        divider(nf);
+        liveStatusEnabled = toggle(nf, "状态栏灵动岛 / 实时状态（Android 16 / HyperOS）", SessionNotifier.PREF_LIVE_ENABLED, true, () -> send(TavernService.ACTION_PREFS));
+        notifyDiagText = label(nf, 12, MUTED, false);
+        notifyDiagText.setPadding(0, dp(6), 0, 0);
+        LinearLayout nfBtns = row(nf, 10);
+        Button openNotifySettings = secondary(nfBtns, "通知设置", false, v -> openNotificationSettings());
+        liveSettingsBtn = secondary(nfBtns, "实时状态设置", false, v -> openLiveStatusSettings());
+        Button sendTestNotify = secondary(nfBtns, "发送测试通知", true, v -> sendTestNotification());
+        for (Button b : new Button[]{openNotifySettings, liveSettingsBtn, sendTestNotify}) b.setPadding(dp(12), 0, dp(12), 0);
+        divider(nf);
+        feelHaptics = toggle(nf, "界面触感反馈（按马达档位自动适配）", HapticSoundEngine.PREF_HAPTICS, true, this::syncFeelControls);
+        divider(nf);
+        feelSounds = toggle(nf, "操作完成柔和音效（遵循系统静音与勿扰）", HapticSoundEngine.PREF_SOUNDS, true, null);
+        divider(nf);
+        HapticSoundEngine feel = HapticSoundEngine.get(this);
+        feelStreamHaptics = toggle(nf, "流式输出微震（仅线性马达可用）", HapticSoundEngine.PREF_STREAM_HAPTICS, false, null);
+        motorTierText = label(nf, 12, MUTED, false);
+        motorTierText.setPadding(0, dp(4), 0, 0);
+        syncFeelControls();
+        refreshNotifyDiagnosticsAsync(false);
 
         heading(c, "维护");
         LinearLayout tools = card(c, 0);
@@ -682,6 +743,8 @@ public final class MainActivity extends Activity {
                     clearHistoryOnLoad = false;
                     view.clearHistory();
                 }
+                ThermalMonitor tm = ThermalMonitor.get(MainActivity.this);
+                if (nativeBridge != null) nativeBridge.pushThermalState(tm.isThrottled(), tm.currentStatus());
                 sampleWebColor();
             }
 
@@ -731,6 +794,8 @@ public final class MainActivity extends Activity {
         });
         downloads = new WebDownloads(this, web);
         downloads.attach();
+        nativeBridge = new NativeAppBridge(this, web);
+        nativeBridge.attach();
         web.setVisibility(View.GONE);
         return web;
     }
@@ -805,12 +870,77 @@ public final class MainActivity extends Activity {
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
+            if (!activityStarted) return;
             render();
-            // 页面里切换主题、打开深色弹层时跟着变：每 1.5 秒取一次色，只在显示酒馆时。
-            if (++pollTicks % 3 == 0) sampleWebColor();
+            // 页面里切换主题、打开深色弹层时跟着变：每 3 秒取一次色，只在显示酒馆且前台活跃时。
+            if (++pollTicks % 6 == 0 && activityResumed) sampleWebColor();
             handler.postDelayed(this, 500);
         }
     };
+
+    private void syncWebPauseState() {
+        if (web == null) return;
+        boolean shouldRun = activityResumed && web.getVisibility() == View.VISIBLE;
+        if (shouldRun && webPaused) {
+            webPaused = false;
+            web.onResume();
+        } else if (!shouldRun && !webPaused) {
+            webPaused = true;
+            web.onPause();
+        }
+    }
+
+    private void syncFeelControls() {
+        if (feelStreamHaptics == null || motorTierText == null) return;
+        HapticSoundEngine feel = HapticSoundEngine.get(this);
+        boolean hapticsOn = feelHaptics == null || feelHaptics.isChecked();
+        boolean linear = feel.supportsFineHaptics();
+        feelStreamHaptics.setEnabled(hapticsOn && linear);
+        if (!linear) {
+            feelStreamHaptics.setChecked(false);
+            motorTierText.setText("马达探测：" + feel.motorTier().label + "（已自动关闭高频细震，仅保留干脆单下反馈，避免嗡嗡声）");
+        } else {
+            motorTierText.setText("马达探测：" + feel.motorTier().label + "（支持精细刻度、拖拽越线与柔和双拍触感）");
+        }
+    }
+
+    private void refreshNotifyDiagnosticsAsync(boolean freshLive) {
+        new Thread(() -> {
+            SessionNotifier.Diagnostics diag = SessionNotifier.get(this).diagnose(freshLive);
+            notifyDiagCache = diag;
+            handler.post(() -> {
+                if (activityStarted && !TavernService.uiWebVisible) render();
+            });
+        }, "notify-diag").start();
+    }
+
+    private void openNotificationSettings() {
+        try {
+            startActivity(SessionNotifier.notificationSettingsIntent(this, null));
+        } catch (Exception e) {
+            Toast.makeText(this, "无法直接打开通知设置，请在系统应用信息中开启", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openLiveStatusSettings() {
+        try {
+            startActivity(LiveStatusController.promotionSettingsIntent(this));
+        } catch (Exception e) {
+            openNotificationSettings();
+        }
+    }
+
+    private void sendTestNotification() {
+        boolean ok = SessionNotifier.get(this).sendTestNotification();
+        if (ok) {
+            HapticSoundEngine.get(this).playFinished("test-notify");
+            Toast.makeText(this, "已发送测试通知，请下拉通知栏查看", Toast.LENGTH_SHORT).show();
+        } else {
+            HapticSoundEngine.get(this).playErrorCue("test-notify-blocked");
+            Toast.makeText(this, "系统拦截了通知，请先点「通知设置」开启权限", Toast.LENGTH_LONG).show();
+        }
+        refreshNotifyDiagnosticsAsync(true);
+    }
 
     /** 只在内容变化时更新：每 0.5 秒无条件 setText 会不停发出无障碍事件、触发重绘（耗电，也让 uiautomator 等不到空闲）。 */
     private static void set(TextView view, CharSequence value) {
@@ -848,6 +978,8 @@ public final class MainActivity extends Activity {
         boolean wasWeb = web.getVisibility() == View.VISIBLE;
         show(web, showWeb);
         show(launcher, !showWeb);
+        TavernService.uiWebVisible = showWeb;
+        syncWebPauseState();
         if (showWeb) {
             if (!wasWeb) sampleWebColor();
             return;
@@ -868,6 +1000,9 @@ public final class MainActivity extends Activity {
         if ("running".equals(phase)) {
             long minutes = (System.currentTimeMillis() - TavernService.runningSince) / 60000;
             s.append("已运行 ").append(minutes).append(" 分钟 · 内存 ").append(memoryMbCached()).append(" MB");
+            ThermalMonitor tm = ThermalMonitor.get(this);
+            if (tm.isThrottled()) s.append(" · 温控：").append(tm.statusLabel());
+            if (TavernService.activeTurnsCount > 0) s.append(" · 活跃生成 ").append(TavernService.activeTurnsCount);
         }
         if (TavernService.autoRestarts > 0) {
             if (s.length() > 0) s.append('\n');
@@ -990,8 +1125,16 @@ public final class MainActivity extends Activity {
         PowerManager pm = getSystemService(PowerManager.class);
         boolean exempt = pm.isIgnoringBatteryOptimizations(getPackageName());
         set(keepAliveText, (exempt ? "✓ 已允许后台运行（不受电池优化限制）" : "⚠ 受电池优化限制：锁屏后可能被系统停掉，建议允许后台运行")
+                + (TavernService.wakeLockCurrentlyHeld ? "\n当前状态：正在持有按需唤醒锁" : "\n当前状态：空闲低功耗（按需自动唤醒）")
                 + (Build.VERSION.SDK_INT >= 31 ? "\nAndroid 12 起系统可能清理应用的后台子进程，酒馆服务被清理后会自动重启。频繁发生时，可在开发者选项里开启「停用子进程限制」。" : ""));
         set(batteryButton, exempt ? "电池优化设置" : "允许后台运行");
+        if (notifyDiagText != null) {
+            SessionNotifier.Diagnostics diag = notifyDiagCache;
+            set(notifyDiagText, diag != null ? diag.summaryLine() : "正在检测通知权限与灵动岛/实时状态支持…");
+            if (liveSettingsBtn != null) {
+                show(liveSettingsBtn, diag != null && diag.live != null && diag.live.supported);
+            }
+        }
         set(logsToggle, logsVisible ? "隐藏日志" : "查看日志");
         String logs = logsVisible || err != null ? TavernService.tail() : "";
         set(logText, logs);
@@ -2215,10 +2358,48 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        activityStarted = true;
+        handler.removeCallbacks(poll);
+        handler.post(poll);
+        refreshNotifyDiagnosticsAsync(true);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        activityResumed = true;
+        TavernService.uiForeground = true;
+        syncWebPauseState();
+    }
+
+    @Override
+    protected void onPause() {
+        activityResumed = false;
+        TavernService.uiForeground = false;
+        HapticSoundEngine.get(this).cancelPending();
+        syncWebPauseState();
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        activityStarted = false;
+        handler.removeCallbacks(poll);
+        super.onStop();
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         send(TavernService.ACTION_START);
+        if (intent.hasExtra(EXTRA_SESSION_ID)) {
+            showLauncher = false;
+            render();
+            return;
+        }
         // 从「有新版安装包」通知点进来：回到启动页并再弹一次提示。
         if (intent.getBooleanExtra(EXTRA_SHOW_UPDATE, false)) {
             showLauncher = true;
@@ -2303,7 +2484,11 @@ public final class MainActivity extends Activity {
         if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) runtimeScanDialog.dismiss();
         if (runtimeDialog != null && runtimeDialog.isShowing()) runtimeDialog.dismiss();
         cancelBackFallback();
+        handler.removeCallbacks(deferredApkCheck);
         handler.removeCallbacks(poll);
+        ThermalMonitor.get(this).removeListener(thermalListener);
+        TavernService.uiForeground = false;
+        TavernService.uiWebVisible = false;
         unregisterReceiver(installReceiver);
         if (downloads != null) downloads.destroy();
         web.destroy();
