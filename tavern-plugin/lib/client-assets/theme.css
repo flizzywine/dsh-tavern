@@ -7374,6 +7374,17 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [ro
 body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="true"] { padding-right: 8px; }
 body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"] [data-dockkit-tab-title] { flex: 1 1 auto; min-width: 0; mask-image: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-tab-close] { position: static; flex: 0 0 20px; width: 20px; height: 20px; margin: 0; transform: none; }
+@media (max-width: 1023px), (pointer: coarse) {
+  /* 窄屏与触屏：单个标签宽度不超过 stripTabs 自身（标题先省略、关闭按钮永不被裁出），
+     并收紧激活标签关闭按钮的布局占位，避免与 tavern.css / 纸感皮肤规则冲突。 */
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"] { box-sizing: border-box; max-width: min(240px, 100%) !important; }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"] [data-dockkit-tab-title] { overflow: hidden !important; text-overflow: ellipsis !important; }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="true"] [data-dockkit-tab-close] {
+    display: inline-flex; align-items: center; justify-content: center;
+    position: static; flex: 0 0 32px; width: 32px; height: 32px; min-width: 32px; min-height: 32px;
+    padding: 0; margin: 0 -6px 0 -2px; opacity: 1; pointer-events: auto; transform: none;
+  }
+}
 /* An unavailable optional status icon must not leave an empty title prefix. */
 body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title] [aria-hidden="true"]:has(> .fork-status-tab-icon:empty) { display: none; }
 

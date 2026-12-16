@@ -4571,6 +4571,31 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      同处 frame 的层叠上下文，顶栏和输入区反而盖在右栏上。恢复 40：高于中间栏，
      低于手机布局的抽屉、悬浮按钮（55）和弹层。 */
   body.dsh-tavern-shell-active [data-sidebar-right-open][data-sidebar-right-panel="fullscreen"] { z-index: 40; }
+  /* dsh-web-mobile 3.4+ 在 <768px 触屏下把右侧全屏面板压成 80vw 靠右抽屉（z-index: auto !important），
+     并把铺满全屏的 [data-mobile-nav="hit"] 设为 z-index: 10 / pointer-events: auto !important。
+     但上方 viewport-pinned 对全屏右栏设了 position: fixed !important，Chromium 会为 fixed 元素
+     强制建立 z=0 层叠上下文，导致 dock（z=11）反被 hit（z=10）盖住：点 + 或栏内按钮直接命中 hit 退出右侧栏，
+     同时 80vw 窄抽屉还会把激活标签的 × 关闭按钮挤出 stripTabs 裁切区。
+     Tavern 手机右侧栏本身是带「‹ 回到故事」返回胶囊的全屏工作区（与全屏左栏一致），
+     在此锁定全宽与 z-index: 40，并禁用右侧全屏展开时的 hit 遮罩。 */
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] {
+    width: 100% !important;
+    inset-inline: 0 !important;
+    --dsh-dockkit-dock-layer: 40;
+  }
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"][data-sidebar-right-open] {
+    z-index: 40 !important;
+  }
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"]:not([data-mobile-drawer-drag]) [data-sidebar-right-panel="fullscreen"]:not([data-sidebar-right-open]) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+    transform: translateX(calc(100% * var(--mobile-drawer-side, 1))) !important;
+  }
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open]:not([data-mobile-drawer-drag]):not([data-mobile-drawer-closing]) > [class*="_centerCol"] {
+    transform: none !important;
+    border-radius: 0 !important;
+  }
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open] > [data-mobile-nav="hit"] {
+    pointer-events: none !important;
+  }
   html.dsh-tavern-viewport-pinned [data-composer-seat] {
     /* DSH 0.2.2 给激活态 .composerSeat 加了 will-change: transform，会将其变成 fixed 后代的包含块，
        导致候选抽屉的视口坐标叠加左侧栏与底部偏移后甩出列外；移动端固定抽屉期间解除该包含块。 */
@@ -4601,9 +4626,10 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active :is([data-sidebar-right-expand], [data-sidebar-right-toggle], [data-sidebar-right-mode], [data-dockkit-add-tab]) {
     box-sizing: border-box; width: 40px; height: 40px; min-width: 40px; flex-shrink: 0; opacity: 1;
   }
-  /* 标签内的关闭按钮只扩大命中区，不占标签高度，否则 × 被挤出标签（#215）。 */
+  /* 标签内的关闭按钮在触屏下保留 32px 命中区，并通过轻微负边距把布局占位收紧到 24px，
+     既不撑爆窄屏标签，也不会因 margin: 0 + min-width: 40px 把 × 挤出 stripTabs 裁切区（#215）。 */
   body.dsh-tavern-shell-active [data-dockkit-strip] [data-dockkit-tab-close] {
-    box-sizing: border-box; width: 40px; height: 40px; min-width: 40px; min-height: 40px; margin: -10px; padding: 10px;
+    box-sizing: border-box; width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin: 0 -6px 0 -2px; padding: 0;
     background-clip: content-box; flex-shrink: 0; opacity: 1;
   }
   body.dsh-tavern-shell-active [data-dockkit-strip] { min-height: 44px; }
@@ -4612,7 +4638,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [data-dockkit-strip-tabs] { touch-action: pan-x; scrollbar-width: none; }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"] { flex: none; height: 40px; padding-right: 4px; }
   body.dsh-tavern-shell-active [data-dockkit-tab-close] {
-    position: static; flex: none; box-sizing: border-box; width: 32px; height: 32px; margin-left: 2px; opacity: 1; pointer-events: auto;
+    position: static; flex: none; box-sizing: border-box; width: 32px; height: 32px; margin: 0 -6px 0 -2px; opacity: 1; pointer-events: auto;
   }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"][aria-selected="false"] [data-dockkit-tab-close] { display: none; }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"] [data-dockkit-tab-title]:not([data-dockkit-tab-clipped]) { mask-image: none; }

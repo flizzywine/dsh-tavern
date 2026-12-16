@@ -429,3 +429,172 @@ test('Android APK MainActivity 在历史为空时通过兜底脚本关闭展开�
   assert.match(mainActivitySrc, /data-mobile-nav=\\"backdrop\\"/, 'MainActivity 兜底脚本应在旧前端下回退点击遮罩关闭抽屉')
   assert.match(mainActivitySrc, /evaluateJavascript\(BACK_FALLBACK_JS/, 'canGoBack() 为 false 时应先询问页面是否消费返回键')
 })
+
+test('dsh-web-mobile 3.4+ 下手机全屏右侧栏不被 hit 遮罩拦截且激活标签关闭按钮完整可见', { timeout: 60000 }, async t => {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+
+  // 复现 DSH 0.3 dockkit + sidebar-right + dsh-web-mobile 3.4.0-alpha.1 的真实样式组合：
+  // dsh-web-mobile 3.4+ 把右侧全屏面板压成 80vw（z-index: auto !important）并启用 z-index: 10 的全屏 hit 层；
+  // 配合 Tavern 的 position: fixed !important 会在 Chromium 建立 z=0 层叠上下文，未修复时整栏被 hit 盖住、点 + 直接关闭右栏，
+  // 且 80vw 窄抽屉 + min-width: 40px/margin: 0 冲突会把激活标签的 × 关闭按钮挤出 stripTabs 裁切区。
+  const hostAndMobile34Css = `
+    body { margin: 0; font-family: sans-serif; }
+    .host_frame { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 0 0; height: 100%; overflow: hidden; }
+    .host_centerCol { grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column; }
+    .host_rightbarCol { grid-area: 1 / 3; min-width: 0; position: relative; overflow: visible; }
+    .host_panel { position: absolute; top: 0; bottom: 0; right: 0; width: 100vw; display: flex; flex-direction: column; pointer-events: none; overflow: clip; --dsh-dockkit-dock-layer: 40; }
+    .host_panelBody, .host_surface { display: flex; flex: auto; min-width: 0; min-height: 0; }
+    .host_tabLayout { display: grid; flex: auto; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr); }
+    .host_tabCell { display: flex; min-width: 0; min-height: 0; z-index: var(--dsh-dockkit-dock-layer, 10); }
+    .host_tabHost { display: flex; flex: auto; min-width: 0; min-height: 0; pointer-events: auto; background: #fff; }
+    .host_pane { display: flex; flex: auto; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+    .host_tabStrip { display: flex; flex: none; align-items: center; gap: 4px; height: 28px; padding: 10px 6px 0 10px; }
+    .host_stripTabs { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+    .host_stripFill { flex: 1 1 0; min-width: 0; }
+    .host_stripChrome { display: flex; flex: none; align-items: center; gap: 4px; height: 28px; }
+    .host_slot { flex: none; width: 10px; height: 28px; }
+    .host_tab { position: relative; display: flex; flex: 0 1 auto; align-items: center; min-width: 80px; max-width: 170px; height: 28px; padding: 0 10px; white-space: nowrap; }
+    .host_tabTitle { display: flex; flex: 1 1 auto; gap: 5px; align-items: center; min-width: 0; overflow: hidden; }
+    .host_tabClose { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; opacity: 0; pointer-events: none; }
+    .host_tabActive .host_tabClose { opacity: 1; pointer-events: auto; }
+    .host_addTab { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; }
+    [data-mobile-nav="hit"] { position: absolute; inset: 0; z-index: 1250; background: transparent; }
+    @media (width < 768px) and (pointer: coarse) {
+      [data-mobile-nav="frame"] { --mobile-drawer-width: 80vw; --mobile-drawer-side: 1; }
+      [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open]:not([data-mobile-drawer-closing]) > [class*="_centerCol"] {
+        transform: translateX(calc(-1 * var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
+        border-radius: 20px;
+      }
+      [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] {
+        width: var(--mobile-drawer-width) !important;
+        inset-inline: auto 0 !important;
+        z-index: auto !important;
+        background-color: transparent !important;
+        --dsh-dockkit-dock-layer: 11;
+      }
+      [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+        transform: translateX(calc(var(--mobile-drawer-width) * var(--mobile-drawer-side))) !important;
+      }
+      [data-mobile-nav="frame"]:where([data-sidebar-collapsed]:not([data-mobile-drawer-closing])) [data-sidebar-right-panel="fullscreen"]:where([data-sidebar-right-open]:not([hidden], [hidden] *)) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+        transform: translateX(0px) !important;
+      }
+      [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open] > [data-mobile-nav="hit"] {
+        z-index: 10;
+        pointer-events: auto !important;
+      }
+    }
+  `
+
+  const cases = [
+    { vw: 360, skin: 'default', tabs: ['本局对话设置', '酒馆状态'] },
+    { vw: 390, skin: 'default', tabs: ['本局对话设置', '酒馆状态'] },
+    { vw: 360, skin: 'default', tabs: ['非常非常长的自定义面板标签名称测试'] },
+    { vw: 390, skin: 'paper', tabs: ['本局对话设置', '酒馆状态'] },
+    { vw: 360, skin: 'paper', tabs: ['非常非常长的自定义面板标签名称测试'] },
+  ]
+
+  for (const cfg of cases) {
+    const ctx = await browser.newContext({ viewport: { width: cfg.vw, height: 844 }, hasTouch: true, isMobile: true })
+    const page = await ctx.newPage()
+    const tabsHtml = cfg.tabs.map((title, idx) => {
+      const active = idx === cfg.tabs.length - 1
+      return `<div role="tab" aria-selected="${active}" class="host_tab ${active ? 'host_tabActive' : ''}" data-dockkit-tab="tab${idx}">
+        <span class="host_tabTitle" data-dockkit-tab-title="true">
+          <span aria-hidden="true" style="display:inline-flex;width:14px;height:14px;">★</span>
+          <span>${title}</span>
+        </span>
+        <button type="button" class="host_tabClose" data-dockkit-tab-close="tab${idx}" aria-label="关闭">
+          <svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 2L12 12"/></svg>
+        </button>
+      </div>${idx < cfg.tabs.length - 1 ? '<div class="host_slot"></div>' : ''}`
+    }).join('')
+
+    await page.setContent(`<!doctype html>
+<html class="dsh-tavern-viewport-pinned" style="--dsh-vv-top: 0px; --dsh-vv-height: 844px; --dsh-shell-height: 844px;">
+<head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body class="dsh-tavern-shell-active"${cfg.skin === 'paper' ? ' data-dream-skin="paper"' : ''}>
+  <div data-slot="root" style="height:100vh;">
+    <div class="host_frame" data-mobile-nav="frame" data-sidebar-drawer="true" data-sidebar-collapsed="true" data-rightbar-fullscreen="true" data-mobile-nav-right-open="">
+      <div class="host_centerCol">chat</div>
+      <div class="host_rightbarCol" data-rightbar-col="true">
+        <div class="host_panel" data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true">
+          <div class="host_panelBody"><div class="host_surface"><div class="host_tabLayout">
+            <div class="host_tabCell" data-dockkit-host="dock" data-dockkit-column="0">
+              <div class="host_tabHost"><div class="host_pane" data-dockkit-pane="pane1">
+                <div class="host_tabStrip" role="tablist" data-dockkit-strip="pane1">
+                  <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="pane1">${tabsHtml}</div>
+                  <button type="button" class="host_addTab" data-dockkit-add-tab="pane1" aria-label="新建标签">+</button>
+                  <div class="host_stripFill" data-dockkit-strip-fill="true"></div>
+                  <div class="host_stripChrome" data-dockkit-strip-chrome="true">
+                    <button type="button" data-sidebar-right-toggle="true" aria-label="收起"><svg width="15" height="15"><path d="M2 2h12v12H2z"/></svg></button>
+                  </div>
+                </div>
+              </div></div>
+            </div>
+          </div></div></div>
+        </div>
+      </div>
+      <div data-mobile-nav="hit" aria-hidden="true" style="pointer-events: none;"></div>
+    </div>
+  </div>
+</body></html>`)
+    // 故意将 dsh-web-mobile 3.4 样式放在 tavern.css 之后，确保靠选择器权重而非加载顺序胜出
+    await page.addStyleTag({ content: css })
+    await page.addStyleTag({ content: themeCss })
+    if (cfg.skin === 'paper') await page.addStyleTag({ content: paperCss })
+    await page.addStyleTag({ content: hostAndMobile34Css })
+
+    const res = await page.evaluate(() => {
+      let hitClicks = 0, addClicks = 0, closeClicks = 0
+      document.querySelector('[data-mobile-nav="hit"]').addEventListener('click', () => { hitClicks += 1 })
+      document.querySelector('[data-dockkit-add-tab]').addEventListener('click', () => { addClicks += 1 })
+      document.querySelector('[role="tab"][aria-selected="true"] [data-dockkit-tab-close]').addEventListener('click', () => { closeClicks += 1 })
+      // 模拟 dockkit TabPanel 的 alignChip：激活标签滚入 stripTabs 视野
+      document.querySelector('[role="tab"][aria-selected="true"]').scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+
+      const panel = document.querySelector('[data-sidebar-right-panel]').getBoundingClientRect()
+      const stripTabs = document.querySelector('[data-dockkit-strip-tabs]').getBoundingClientRect()
+      const activeTab = document.querySelector('[role="tab"][aria-selected="true"]')
+      const title = activeTab.querySelector('[data-dockkit-tab-title]').getBoundingClientRect()
+      const closeBtn = activeTab.querySelector('[data-dockkit-tab-close]')
+      const closeRect = closeBtn.getBoundingClientRect()
+      const addBtn = document.querySelector('[data-dockkit-add-tab]')
+      const addRect = addBtn.getBoundingClientRect()
+      const closeCs = getComputedStyle(closeBtn)
+
+      const hitOf = r => document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      const addHitEl = hitOf(addRect)
+      const closeHitEl = hitOf(closeRect)
+      addHitEl?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      closeHitEl?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+      return {
+        panelX: Math.round(panel.left),
+        panelW: Math.round(panel.width),
+        centerTransform: getComputedStyle(document.querySelector('.host_centerCol')).transform,
+        closeOpacity: Number(closeCs.opacity),
+        closeDisplay: closeCs.display,
+        closeInStrip: closeRect.left >= stripTabs.left - 1 && closeRect.right <= stripTabs.right + 1,
+        closeAligned: Math.abs((closeRect.top + closeRect.height / 2) - (title.top + title.height / 2)) <= 2,
+        addHitsAdd: addHitEl === addBtn || addBtn.contains(addHitEl),
+        closeHitsClose: closeHitEl === closeBtn || closeBtn.contains(closeHitEl),
+        hitClicks, addClicks, closeClicks,
+      }
+    })
+    const label = `${cfg.vw}px/${cfg.skin}/${cfg.tabs.join('+')}`
+    assert.equal(res.panelX, 0, `${label}: 右侧全屏面板应从左缘 0 开始，实际 ${res.panelX}`)
+    assert.equal(res.panelW, cfg.vw, `${label}: 右侧全屏面板应占满 ${cfg.vw}px，实际 ${res.panelW}`)
+    assert.equal(res.centerTransform, 'none', `${label}: 右侧全屏展开时正文列不应偏移缩放`)
+    assert.ok(res.closeDisplay !== 'none' && res.closeOpacity >= 0.7, `${label}: 激活标签关闭按钮应可见`)
+    assert.equal(res.closeInStrip, true, `${label}: 激活标签关闭按钮不应被 stripTabs 裁切`)
+    assert.equal(res.closeAligned, true, `${label}: 关闭按钮应与标题垂直居中对齐`)
+    assert.equal(res.addHitsAdd, true, `${label}: 点 + 应命中新增标签按钮而非 hit 遮罩`)
+    assert.equal(res.closeHitsClose, true, `${label}: 点 × 应命中关闭按钮而非 hit 遮罩`)
+    assert.equal(res.hitClicks, 0, `${label}: 点击 + 和 × 不应触发 hit 遮罩退出右侧栏`)
+    assert.equal(res.addClicks, 1, `${label}: 点击 + 应触发新建标签`)
+    assert.equal(res.closeClicks, 1, `${label}: 点击 × 应触发关闭标签`)
+    await ctx.close()
+  }
+})
