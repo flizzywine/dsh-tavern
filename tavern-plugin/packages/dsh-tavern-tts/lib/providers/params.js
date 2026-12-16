@@ -11,7 +11,7 @@ export const PROVIDER_ID = /^[a-z][a-z0-9-]{0,23}$/
 export const isGeminiMusicModel = id => typeof id === 'string' && /^lyria-\d[\w.-]*$/i.test(id) && !/(?:realtime|stream)/i.test(id)
 export const PROVIDER_KINDS = [
   { kind: 'lyria', label: 'Google', protocolLabel: 'Gemini API', category: 'music', paid: true, voiceSources: [], fields: [
-    { key: 'model', label: '默认模型', type: 'select' },
+    { key: 'model', label: '默认模型', type: 'select', default: 'lyria-4' },
     { key: 'key', label: 'API Key', secret: true, required: true },
     { key: 'url', label: 'Base URL', required: true, default: 'https://generativelanguage.googleapis.com' },
   ] },
@@ -79,7 +79,7 @@ function defaultModel(kind, value) {
 export function providerConfig(kind, input = {}) {
   providerKind(kind)
   if (kind === 'lyria') {
-    const model = input.model ?? 'lyria-3.5'
+    const model = input.model ?? providerKind(kind).fields.find(f => f.key === 'model').default
     const url = new URL(input.url || providerKind(kind).fields.find(f => f.key === 'url').default)
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('音乐生成 Base URL 无效')
     if (!isGeminiMusicModel(model)) throw new Error('音乐生成模型无效')
