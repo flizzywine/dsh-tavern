@@ -121,7 +121,14 @@ async function mountGameCard({ start, attached, failCreate = false }) {
     const React=modules.react, ReactDOM=modules['react-dom'];
     const useTavernUiExtensions=()=>0, tavernSessionSignals={subscribe:()=>()=>{}};
     const tavernPluginBoundary=()=>p=>p.children, randomId=()=>crypto.randomUUID();
-    const view={owner:'test',page:true,lobby:p=>React.createElement('button',{onClick:p.start},'lobby'),render:()=>React.createElement('span',null,'page game'),stage:{scene:p=>({seats:p.data.seats})}};
+    const usePackRevision=()=>0;
+    const gameFigureRows=async(id,figures,names)=>{window.pageLookup={id,figures,names};return []};
+    const stageViews={lease:{pageCast:({read})=>({Cast:()=>{
+      React.useEffect(()=>{read({guest:'selected'},['host'])},[]);
+      return null;
+    }})}};
+    const view={owner:'test',page:true,lobby:p=>React.createElement('button',{onClick:p.start},'lobby'),
+      render:p=>React.createElement('span',null,'page game',p.Cast&&React.createElement(p.Cast)),stage:{scene:p=>({seats:p.data.seats})}};
     const tavernUiExtensions={gameModeView:()=>view};
     window.creates=0; window.leases=[];
     const tavernStageLeases={subscribe:()=>()=>{},attached:()=>${attached},publish:(id,lease)=>window.leases.push(lease.scene),release(){}};
@@ -156,6 +163,8 @@ test('with the stage off the declared game opens on its page, already started', 
     assert.equal(await page.evaluate(() => window.creates), 1)
     assert.equal(await page.getByRole('dialog', { name: '专属游玩页面' }).count(), 1)
     assert.equal(await page.getByText('lobby').count(), 0, 'no lobby before the game')
+    await page.waitForFunction(() => window.pageLookup)
+    assert.deepEqual(await page.evaluate(() => window.pageLookup), { id: 'game', figures: { guest: 'selected' }, names: ['host'] })
     assert.deepEqual(errors, [])
   } finally { await close() }
 })
