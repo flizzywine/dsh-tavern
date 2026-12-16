@@ -233,7 +233,7 @@ function galCreateScene(host, options, own) {
         dof: galSpringValue(0),
 
         // videoBlend: 动态立绘 frame blending, the share of each video frame spent crossfading into the next
-        // (always on over the whole frame, no setting; 0 off through forkGalDebug.videoBlend).
+        // (owner 11-26: always on over the whole frame, no setting; 0 off through forkGalDebug.videoBlend).
         frames: [], lastPrune: 0, clock: performance.now(), timeScale: 1, preview: null, previewCount: 0, videoBlend: 1,
         offstage: new Map()            // call view figures not on stage: key → entry
     };
