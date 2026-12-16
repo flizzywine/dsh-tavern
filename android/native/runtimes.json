@@ -1,4 +1,18 @@
 {
   "schemaVersion": 1,
-  "runtimes": []
+  "runtimes": [
+    {
+      "id": "0.3.0-rc.2",
+      "version": "0.3.0-rc.2",
+      "label": "DSH 0.3.0-rc.2（预览）",
+      "channel": "preview",
+      "minNodeVersion": "24.22.3",
+      "nodeRequirementLabel": "^24.22.3 || >=26.13.1",
+      "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-runtime-0.3.0-rc.2.tar.gz",
+      "sha256": "dd184e1a11bb328736c5f42352ff3a487456e88213413926f562ae6124ad3cad",
+      "size": 128562781,
+      "unpackedSize": 489369267,
+      "notes": "DSH 0.3 预览运行时（支持下载后与内置版本离线互切）"
+    }
+  ]
 }
