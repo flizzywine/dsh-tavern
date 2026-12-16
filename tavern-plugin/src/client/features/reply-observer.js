@@ -162,6 +162,11 @@
 				const stageCapable = !!(stageView && stageView.stage);
 				const watchConsumers = React.useCallback(function (changed) { return stageCapable ? tavernStageLeases.subscribe(sessionId, changed) : function () {}; }, [sessionId, stageCapable]);
 				const stageAttached = React.useSyncExternalStore(watchConsumers, function () { return stageCapable && tavernStageLeases.attached(sessionId); });
+                const pageNeedsCast = stageCapable && !stageAttached;
+                React.useEffect(() => pageNeedsCast && typeof galStageHold === 'function' ? galStageHold() : undefined, [pageNeedsCast]);
+                if (typeof packUi !== 'undefined') packUi.stageScope.use();
+                const castViews = pageNeedsCast && typeof stageViews !== 'undefined' ? stageViews?.lease : null;
+                const pageCast = React.useMemo(() => castViews?.pageCast({read:(figures, names) => gameFigureRows(sessionId, figures, names), revision:usePackRevision}), [sessionId, castViews]);
 				// The card declares that its new game starts this mode at once (card dsh_tavern.gameMode): the page host creates it
 				// with the lobby's own request and shows no lobby; a failed start shows the lobby with the error, to try again.
 				const autoStart = props.pageHost && !snapshot && !error && !listBusy && start && modes.some(function (mode) { return mode.key === start; }) ? start : '';
@@ -219,7 +224,7 @@
 					snapshot ? h('div', { className: props.pageHost ? 'dsh-tavern-game-page-content' : undefined },
 						props.pageHost ? null : h(GameControls),
 						renderer ? h(tavernPluginBoundary(), { owner: renderer.owner, fallback: h('p', null, (globalThis.__dshTavernT?.("replyObserver.225da1f8") ?? "玩法界面出错，请恢复插件")) },
-							h(renderer.render, renderProps)) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
+							h(renderer.render, {...renderProps, ...pageCast})) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
                 if (!props.pageHost) return surface;
                 if (!pageOpen) return h('button', { type: 'button', ref: focusReturn, className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
                 return ReactDOM.createPortal(h('div', { ref: focusPage, tabIndex: -1, className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },

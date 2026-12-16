@@ -93,8 +93,8 @@ test('a game\'s field on a drawn bar keeps one line with its latest line in view
   }finally{await browser.close()}
 })
 
-// art.choices.field is a game's: a story's suggestion being edited on the same drawn bar (no field said) grows with its text as before
-test('a story\'s 自由输入 on a drawn bar is not held to one line by a game\'s field rule',async()=>{
+// The same drawn ends frame story and game input. Only a skin with stretchable ends opts into growth.
+for(const field of [undefined,'grow'])test(`a story's 自由输入 on a drawn bar ${field?'grows when requested':'keeps one line by default'}`,async()=>{
   const browser=await chromium.launch({headless:true,args:['--mute-audio']})
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[]
@@ -121,13 +121,14 @@ test('a story\'s 自由输入 on a drawn bar is not held to one line by a game\'
         requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,80)));
       });
     `})
-    await page.evaluate(skin=>mount(skin),skinOf(bar()))
+    await page.evaluate(skin=>mount(skin),skinOf(bar(field)))
     await page.click('[data-action="free"]')
     await page.keyboard.insertText(LONG.replace(/\n/g,''))
     await page.waitForTimeout(150)
     const box=await page.evaluate(()=>{const input=document.querySelector('.fork-gal-choice.is-editing > .fork-gal-choice-input');return {line:parseFloat(getComputedStyle(input).lineHeight),height:input.clientHeight}})
     await page.close()
     assert.deepEqual(errors,[])
-    assert.ok(box.height>box.line*3,`the story's field grows with its text (${box.height}px for a ${box.line}px line)`)
+    if(field==='grow')assert.ok(box.height>box.line*3,`the story's field grows with its text (${box.height}px for a ${box.line}px line)`)
+    else assert.ok(box.height<box.line*2,`the story's field keeps one line (${box.height}px for a ${box.line}px line)`)
   }finally{await browser.close()}
 })
