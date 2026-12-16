@@ -1394,8 +1394,9 @@ function installStSlashCommands(options) {
 				const hidden = parsed.name === "hide";
 				const target = parsed.unnamed !== "" ? parsed.unnamed.trim() : String(pipe ?? "").trim();
 				if (typeof fallbackTriggerSlash === "function") {
+					const commandLine = parsed.unnamed !== "" ? expandedStage.trim() : (expandedStage.trim() + (target ? " " + target : ""));
 					try {
-						const res = await fallbackTriggerSlash("/" + parsed.name + (target ? " " + target : ""));
+						const res = await fallbackTriggerSlash(commandLine);
 						return { pipe: res === undefined || res === null ? "" : String(res) };
 					} catch (_) {}
 				}

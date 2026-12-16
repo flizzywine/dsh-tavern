@@ -18,11 +18,16 @@ import { createHistoryRecall, renderHistoryRecall } from '../tavern-plugin/lib/d
 import { createCandidateContextReader } from '../tavern-plugin/lib/domain/candidate-context-reader.js'
 import { createStoryTranscriptReader } from '../tavern-plugin/lib/domain/story-transcript-reader.js'
 import { projectStoryTranscript } from '../tavern-plugin/lib/domain/story-transcript.js'
+import { createPlayHandlers } from '../tavern-plugin/lib/rpc/play.js'
+import { createTemplateHandlers } from '../tavern-plugin/lib/rpc/template.js'
 import { withStyleReferenceProtocol } from './helpers/style-reference-source.mjs'
+import clientVm from './fixtures/client-vm.mjs'
 
 const dataSource = await readFile(new URL('../tavern-plugin/src/client/features/story-transcript-data.js', import.meta.url), 'utf8').then(withStyleReferenceProtocol)
 const refreshSource = await readFile(new URL('../tavern-plugin/src/client/modules/session-refresh-controller.js', import.meta.url), 'utf8')
 const listSource = await readFile(new URL('../tavern-plugin/src/client/features/story-transcript-list.js', import.meta.url), 'utf8')
+const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const slashCommandsSource = await readFile(new URL('../tavern-plugin/src/client/st-compat/slash-commands.js', import.meta.url), 'utf8')
 
 function createStore(initialChat) {
   let chat = structuredClone(initialChat)
@@ -484,4 +489,150 @@ test('createMessageVisibility.setHiddenRange：批量隐藏/取消隐藏并联�
   // 全部恢复后发给 LLM 的历史完整包含 5 条消息
   const afterUnhide = projectChatHistoryMessages({ chat: store.chat, currentTurn: 4 })
   assert.deepEqual(afterUnhide.map(m => m.content.map(b => b.text).join('')), ['开场白', '第一句输入', '第一段回复', '第二句输入', '第二段回复'])
+})
+
+test('脚本触发 /hide 与 /unhide 走静默 RPC（setMessagesHiddenRange），不经宿主 commands.execute 写入回显节点', async () => {
+  const rpcRequests = []
+  const fakeFetch = async (url, init) => {
+    const method = String(url).replace(/^\/api\/dsh-tavern\//, '')
+    const args = JSON.parse(String(init?.body || '{}'))
+    rpcRequests.push({ url, method, args })
+    if (method === 'setMessagesHiddenRange') {
+      const action = args.hidden ? '隐藏' : '取消隐藏'
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () => JSON.stringify({
+          ok: true,
+          hidden: args.hidden,
+          matchedCount: 1,
+          changedCount: 1,
+          indices: [4],
+          text: `已${action}第 #4 条消息`,
+          view: { storageRevision: rpcRequests.length }
+        })
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ ok: true })
+    }
+  }
+
+  let descriptor
+  const sandbox = {
+    window: { __ModuleLoader__: { load(value) { descriptor = value } }, setTimeout, clearTimeout },
+    console,
+    fetch: fakeFetch,
+    performance,
+    setTimeout,
+    clearTimeout
+  }
+  clientVm.runInNewContext(clientSource, sandbox)
+  const client = descriptor.factory(() => ({}))
+
+  const hostCommandCalls = []
+  const mutatedEvents = []
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
+  dom.window.addEventListener('dsh-tavern-story-mutated', event => mutatedEvents.push(event.detail?.sessionId))
+
+  const ctx = {
+    sessions: { scope: () => null, binding: () => null },
+    get: () => null,
+    remote: {
+      commands: {
+        execute: async (...args) => {
+          hostCommandCalls.push(args)
+          return { result: { kind: 'success', text: 'host-command' } }
+        }
+      }
+    }
+  }
+  const executeSlash = client.createTavernFrameSlashExecutor(ctx, dom.window)
+
+  // 通过 ST 兼容层执行单条、多段管道、命名参数与 pipe 透传
+  const stWin = {}
+  vm.runInNewContext(`${slashCommandsSource}\nthis.installStSlashCommands = installStSlashCommands`, stWin)
+  stWin.installStSlashCommands({
+    window: stWin,
+    fallbackTriggerSlash: line => executeSlash(line, 'sess-silent')
+  })
+
+  const resPipe = await stWin.triggerSlash('/hide 4 | /unhide 4')
+  assert.equal(resPipe, '已取消隐藏第 #4 条消息')
+
+  await stWin.triggerSlash('/hide name=旅行者 1-3')
+  await stWin.triggerSlash('/pass 4 | /hide')
+
+  assert.equal(hostCommandCalls.length, 0, '脚本触发 /hide 与 /unhide 不应调用宿主 commands.execute')
+  assert.deepEqual(
+    rpcRequests
+      .filter(item => item.method === 'setMessagesHiddenRange')
+      .map(item => ({ method: item.method, rawInput: item.args.rawInput, hidden: item.args.hidden })),
+    [
+      { method: 'setMessagesHiddenRange', rawInput: '4', hidden: true },
+      { method: 'setMessagesHiddenRange', rawInput: '4', hidden: false },
+      { method: 'setMessagesHiddenRange', rawInput: 'name=旅行者 1-3', hidden: true },
+      { method: 'setMessagesHiddenRange', rawInput: '4', hidden: true }
+    ]
+  )
+  assert.deepEqual(mutatedEvents, ['sess-silent', 'sess-silent', 'sess-silent', 'sess-silent'])
+})
+
+test('Play RPC setMessagesHiddenRange 与模板命令 executeTemplateHostCommand 静默更新可见性', async () => {
+  const store = createStore({
+    id: 'chat-rpc-vis',
+    sessionId: 'sess-rpc-vis',
+    mode: 'story',
+    _storageRevision: 1,
+    tavernHelperLifecycleRevision: 0,
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, text: '开场白', messageUid: 'm0' },
+      { role: 'user', turn: 2, text: '输入一', messageUid: 'm1' },
+      { role: 'assistant', turn: 2, text: '回复一', messageUid: 'm2' }
+    ]
+  })
+  const visibility = createMessageVisibility({
+    chats: store.chats,
+    sessions: { get: () => ({ phase: { kind: 'idle' } }) },
+    view: async () => ({ storageRevision: store.chat._storageRevision })
+  })
+  const cancelled = []
+  const timelineEvents = []
+  const hostCommandCalls = []
+  const str = value => (typeof value === 'string' ? value : (value == null ? '' : String(value)))
+
+  const playHandlers = createPlayHandlers({
+    autoChoices: { cancel: id => cancelled.push(id) },
+    messageVisibility: visibility,
+    notifyPluginTimeline: (id, kind, opts) => timelineEvents.push({ id, kind, opts }),
+    str
+  })
+  const r1 = await playHandlers.setMessagesHiddenRange({ sessionId: 'sess-rpc-vis', rawInput: '2', hidden: true })
+  assert.equal(r1.changedCount, 1)
+  assert.equal(isMessageHidden(store.chat.messages[2]), true)
+  assert.equal(timelineEvents.length, 1)
+
+  // 重复隐藏幂等：不再触发 timeline 通知
+  const r2 = await playHandlers.setMessagesHiddenRange({ sessionId: 'sess-rpc-vis', rawInput: '2', hidden: true })
+  assert.equal(r2.changedCount, 0)
+  assert.equal(timelineEvents.length, 1)
+
+  const templateHandlers = createTemplateHandlers({
+    agentRegistry: { get: () => ({ id: 'sess-rpc-vis' }) },
+    autoChoices: { cancel: id => cancelled.push(id) },
+    commands: { execute: async (...args) => { hostCommandCalls.push(args); return { result: { kind: 'success', text: 'host' } } } },
+    messageVisibility: visibility,
+    notifyPluginTimeline: (id, kind, opts) => timelineEvents.push({ id, kind, opts }),
+    str
+  })
+  const t1 = await templateHandlers.executeTemplateHostCommand({ sessionId: 'sess-rpc-vis', text: '/unhide 2' }, 'executeTemplateHostCommand', true)
+  assert.match(t1.pipe, /已取消隐藏第 #2 条消息/)
+  assert.equal(isMessageHidden(store.chat.messages[2]), false)
+  assert.equal(hostCommandCalls.length, 0, '服务端模板执行 /hide 与 /unhide 不应调用宿主 commands.execute')
+  assert.equal(timelineEvents.length, 2)
+  assert.deepEqual(cancelled, ['sess-rpc-vis', 'sess-rpc-vis', 'sess-rpc-vis'])
 })

@@ -10,8 +10,8 @@ import { randomUUID } from 'node:crypto'
 // Prompt template and Tavern Helper script runtime requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createTemplateHandlers(deps) {
-  const { agentRegistry, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx, fullTemplateRuntime,
-    helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, openingPreparation, pagesInFront,
+  const { agentRegistry, autoChoices, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx, fullTemplateRuntime,
+    helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation, pagesInFront,
     projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap, sessionViews,
     str, tavernScriptHostAdapter, updateChat, worldBooks } = deps
   // Writes the variables of a floor or the chat for a page script or the variable panel. source is set by the RPC, and
@@ -194,6 +194,17 @@ export function createTemplateHandlers(deps) {
         return { pipe: '' }
       }
       if (/^\/setinput(?:\s|$)/.test(text)) throw new Error('服务端模板不能操作网页输入框，请使用 /send … | /trigger')
+      const visibilityMatch = /^\s*\/(hide|unhide)(?:\s+([\s\S]*))?$/i.exec(text)
+      if (visibilityMatch && messageVisibility) {
+        autoChoices?.cancel?.(args.sessionId)
+        const result = await messageVisibility.setHiddenRange({
+          sessionId: args.sessionId,
+          rawInput: str(visibilityMatch[2]).trim(),
+          hidden: visibilityMatch[1].toLowerCase() === 'hide',
+        })
+        if (result.changedCount > 0) notifyPluginTimeline?.(args.sessionId, 'edit', { settled: true })
+        return { pipe: str(result.text) }
+      }
       const agent = agentRegistry.get(args.sessionId)
       if (!agent || !commands) throw new Error('当前会话没有可用的命令执行器')
       const result = await commands.execute(agent, text, [])

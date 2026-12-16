@@ -196,6 +196,26 @@ export function createPlayHandlers(deps) {
         revision: result.revision
       }
     },
+    async setMessagesHiddenRange(args) {
+      autoChoices.cancel(args && args.sessionId)
+      const result = await messageVisibility.setHiddenRange({
+        sessionId: args && args.sessionId,
+        rawInput: str(args && args.rawInput),
+        hidden: args?.hidden !== false,
+      })
+      if (result.changedCount > 0) notifyPluginTimeline(args && args.sessionId, 'edit', { settled: true })
+      return {
+        view: result.view,
+        hidden: result.hidden,
+        matchedCount: result.matchedCount,
+        changedCount: result.changedCount,
+        indices: result.indices,
+        start: result.start,
+        end: result.end,
+        revision: result.revision,
+        text: result.text,
+      }
+    },
     async getBodyEdit(args) {
       // Editing or regenerating the reply drops its waiting automatic candidates.
       autoChoices.cancel(args && args.sessionId)
