@@ -723,7 +723,11 @@ export function patchPiAiGoogleVertexSource(source) {
 
 export function patchPiAiGoogleSharedSource(source) {
   const text = String(source)
-  if (text.includes(PI_AI_GOOGLE_SHARED_MODELS_MARKER) || text.includes('/gemini-(?:[4-9]|[1-9]\\d)/.test(id)')) {
+  if (
+    text.includes(PI_AI_GOOGLE_SHARED_MODELS_MARKER) ||
+    text.includes('/gemini-(?:[4-9]|[1-9]\\d)/.test(id)') ||
+    /export\s+function\s+usesGoogleThinkingLevel\b[\s\S]*?\(\s*getGeminiMajorVersion\s*\(\s*id\s*\)\s*\?\?\s*0\s*\)\s*>=\s*4/.test(text)
+  ) {
     return { status: 'patched', text }
   }
   const from = '    /gemini-3(?:\\.\\d+)?-(?:pro|flash)/.test(id) ||\n        id === "gemini-flash-latest" ||'

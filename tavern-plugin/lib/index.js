@@ -2973,8 +2973,8 @@ export async function apply(ctx, config) {
       resolveCardId: cardStorage.resolve,
     }),
     createTemplateHandlers({
-      agentRegistry, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
-      fullTemplateRuntime, helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, openingPreparation,
+      agentRegistry, autoChoices, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
+      fullTemplateRuntime, helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
       pagesInFront, pageInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,
       sessionViews, str, tavernScriptDispatch, tavernScriptHostAdapter, updateChat, worldBooks,
       serverScriptsNeeded: serverScriptSessionBusy,

@@ -12,8 +12,8 @@ const unix = await readFile(new URL('../install.sh', import.meta.url), 'utf8')
 
 test('宿主按支持范围放行，范围外拦截；CLI 独立运行时仍精确匹配', () => {
   for (const host of ['desktop', 'android']) {
-    for (const version of [minDshVersion, adaptedDshVersion, '0.2.1-rc.3', '0.2.2']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.9.0'), version)
-    for (const version of ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.22.3'), version)
+    for (const version of [minDshVersion, '0.2.1-rc.3', '0.2.2-rc.5', '0.2.2']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.9.0'), version)
+    for (const version of ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', adaptedDshVersion, '0.3.0']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.22.3'), version)
     for (const version of ['0.1.5-rc.2', '0.4.0-rc.1', '0.4.0', '99.0.0']) {
       assert.throws(() => assertCompatibleDshVersion(version, host), error => {
         assert.match(error.message, version.startsWith('0.1.') ? /已停止安装，现有酒馆、存档和宿主都没有改动[^]*要用这个版本[^]*改装稳定版/ : /不在支持范围内；已停止安装/)
@@ -23,8 +23,8 @@ test('宿主按支持范围放行，范围外拦截；CLI 独立运行时仍精�
       })
     }
   }
-  assert.doesNotThrow(() => assertCompatibleDshVersion(adaptedDshVersion, 'cli'))
-  for (const version of ['', '0.2.0', '99.0.0']) assert.throws(() => assertCompatibleDshVersion(version, 'cli'), /DSH_TAVERN_REINSTALL_RUNTIME/)
+  assert.doesNotThrow(() => assertCompatibleDshVersion(adaptedDshVersion, 'cli', minimumNodeVersion(adaptedDshVersion)))
+  for (const version of ['', '0.2.0', '99.0.0']) assert.throws(() => assertCompatibleDshVersion(version, 'cli', minimumNodeVersion(adaptedDshVersion)), /DSH_TAVERN_REINSTALL_RUNTIME/)
 })
 
 test('范围下限含预发布、上限按版本线；黑名单与读不出版本拦截', () => {
@@ -83,7 +83,17 @@ test('安装脚本以 --check 执行检查：范围内退出码 0，范围外非
   assert.notEqual(spawnSync(process.execPath, [script, '--check', 'desktop', 'dsh 0.4.0'], { encoding: 'utf8', env: cleanCheckEnv() }).status, 0)
 })
 
-test('Unix 工具准备只处理 pnpm，不提前复用或更换 DSH', { skip: process.platform === 'win32' }, () => {
+test('Unix 工具准备只处理 pnpm，不提前复用或更换 DSH', { skip: process.platform === 'win32' }, async t => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const shimDir = await mkdtemp(`${tmpdir()}/tavern-unix-prep-node-`)
+  t.after(() => rm(shimDir, { recursive: true, force: true }))
+  const requiredNode = minimumNodeVersion(adaptedDshVersion)
+  await writeFile(
+    `${shimDir}/node`,
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then printf 'v%s\\n' '${requiredNode}'; exit 0; fi\nexec "${process.execPath}" "$@"\n`,
+    { mode: 0o755 },
+  )
   const start = unix.indexOf('# Read the downloaded release')
   const end = unix.indexOf('\n# Validate the downloaded release', start)
   assert.ok(start >= 0 && end > start)
@@ -116,7 +126,7 @@ fail() { printf 'FAIL:%s\\n' "$1"; exit 1; }
     { host: 'desktop', dsh: '1', pnpm: '1', packages: [] }
   ]) {
     const result = spawnSync('sh', ['-ec', mocks + block], { encoding: 'utf8', env: {
-      ...process.env, SOURCE_DIR: root, RUNTIME_ROOT: '/unused-mocked-runtime',
+      ...process.env, PATH: `${shimDir}:${process.env.PATH || ''}`, SOURCE_DIR: root, RUNTIME_ROOT: '/unused-mocked-runtime',
       INSTALL_HOST: row.host, HAS_DSH: row.dsh, HAS_PNPM: row.pnpm,
       PNPM_VERSION: '11.25.0', MOCK_PNPM_VERSION: row.pnpmVersion || '11.25.0'
     } })
@@ -137,8 +147,8 @@ test('宿主没有补丁要改的字号代码时跳过（返回 null），不让
 })
 
 
-test('所有酒馆宿主统一要求 Node 24.9 或更新版本', () => {
-  const hosts = { desktop: minDshVersion, next: '0.2.2-rc.1', android: '0.2.1-rc.5', cli: adaptedDshVersion }
+test('所有酒馆宿主按 DSH 版本线校验 Node 要求（0.2.2 要求 24.9+，0.2.3+/0.3.0+ 与 CLI 要求 ^24.22.3 || >=26.13.1）', () => {
+  const hosts = { desktop: minDshVersion, next: '0.2.2-rc.1', android: '0.2.1-rc.5' }
   for (const [host, dsh] of Object.entries(hosts)) {
     for (const node of ['22.22.2', '24.8.9']) {
       assert.throws(() => assertCompatibleDshVersion(dsh, host, node), /需要 Node.js 24\.9\.0[^]*当前宿主 Node.js/)
@@ -147,20 +157,21 @@ test('所有酒馆宿主统一要求 Node 24.9 或更新版本', () => {
       assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, host, node))
     }
   }
-  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0']) {
+  for (const [host, dsh] of [['desktop', '0.2.3-alpha.1'], ['desktop', '0.2.3-alpha.3'], ['desktop', '0.2.3-alpha.4'], ['desktop', '0.2.3'], ['desktop', '0.3.0-alpha.1'], ['desktop', '0.3.0-rc.1'], ['desktop', '0.3.0'], ['cli', adaptedDshVersion]]) {
     assert.equal(minimumNodeVersion(dsh), '24.22.3')
     for (const node of ['22.22.2', '24.9.0', '24.21.0', '24.22.2', '25.0.0', '25.9.0', '26.0.0', '26.13.0']) {
       assert.throws(
-        () => assertCompatibleDshVersion(dsh, 'desktop', node),
+        () => assertCompatibleDshVersion(dsh, host, node),
         /需要 Node\.js 24\.22\.3 ≤ 版本 < 25\.0\.0 或 ≥ 26\.13\.1（\^24\.22\.3 \|\| >=26\.13\.1）[^]*当前宿主 Node\.js/,
-        `${dsh} must reject Node ${node}`,
+        `${host}/${dsh} must reject Node ${node}`,
       )
     }
     for (const node of ['24.22.3', '24.99.0', '26.13.1', '26.99.0', '27.0.0']) {
-      assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node), `${dsh} must allow Node ${node}`)
+      assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, host, node), `${host}/${dsh} must allow Node ${node}`)
     }
   }
-  assert.throws(() => assertCompatibleNodeVersion(adaptedDshVersion, '22.18.0'), /24\.9\.0/)
+  assert.throws(() => assertCompatibleNodeVersion('0.2.2-rc.5', '22.18.0'), /24\.9\.0/)
+  assert.throws(() => assertCompatibleNodeVersion(adaptedDshVersion, '22.18.0'), /24\.22\.3/)
   assert.throws(() => assertCompatibleNodeVersion('0.2.2-rc.1', ''), /当前宿主 Node.js 未知/)
 })
 

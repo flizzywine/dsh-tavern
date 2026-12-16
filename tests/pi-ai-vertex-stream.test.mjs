@@ -336,6 +336,19 @@ function buildParams(model, context, options = {}) {
   assert.equal(await readFile(vertexFile, 'utf8'), drifted)
   assert.equal(patchPiAiGoogleVertexSource('unknown').status, 'unmatched')
   assert.equal(patchPiAiGoogleSharedSource('unknown').status, 'unmatched')
+  assert.equal(
+    patchPiAiGoogleSharedSource(`export function usesGoogleThinkingLevel(model) {
+    const id = model.id.toLowerCase();
+    return (
+    /gemini-3(?:\\.\\d+)?-(?:pro|flash)/.test(id) ||
+        (getGeminiMajorVersion(id) ?? 0) >= 4 ||
+        id === "gemini-flash-latest" ||
+        id === "gemini-flash-lite-latest" ||
+        /gemma-?4/.test(id));
+}
+`).status,
+    'patched',
+  )
   assert.equal(patchPiAiGoogleVertexModelsJson('{bad').status, 'unmatched')
 
   // 模型 JSON 键顺序不同但语义一致时不重复重写

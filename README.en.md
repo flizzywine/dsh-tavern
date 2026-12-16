@@ -240,7 +240,7 @@ Always pulls the latest version from `main`; runs directly on Termux's `nodejs-l
 
 ### CLI Edition (Windows / macOS / Linux, Play in Browser)
 
-Requires [Node.js 24.9+](https://nodejs.org/) and pnpm. Bundles a standalone DSH instance installed to `~/.dsh-tavern` by default, completely isolated from any existing Desktop or global DSH installation.
+Requires [Node.js 24.22.3+](https://nodejs.org/) (`^24.22.3 || >=26.13.1`) and pnpm. Bundles a standalone DSH instance installed to `~/.dsh-tavern` by default, completely isolated from any existing Desktop or global DSH installation.
 
 Windows (PowerShell):
 
