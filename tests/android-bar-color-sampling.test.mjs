@@ -153,3 +153,145 @@ test('dsh-dream-skin toRgba converts oklch and color-mix tokens to standard rgba
     assert.match(row.sidebar95, rgbaRe, `${row.id} sidebar95 should be rgba(): ${row.sidebar95}`)
   }
 })
+
+test('MainActivity SAMPLE_JS ignores opaque html fallback from dsh-web-mobile 3.4+ and resolves dark skin base', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+
+  await page.setContent(`<!doctype html><html><head><style>
+    html, body { margin: 0; height: 100%; background: var(--dsw-alias-bg-base, #fff) !important; }
+    header { height: 64px; background: var(--dsw-alias-bg-base, #151517); }
+  </style></head><body data-ds-dark-theme=""><header id="hdr"></header></body></html>`)
+
+  const sample = async (bgBase, composerBase) => page.evaluate(({ js, bgBase, composerBase }) => {
+    document.body.style.setProperty('--dsw-alias-bg-base', bgBase)
+    if (composerBase) document.body.style.setProperty('--dsh-dream-skin-composer-base', composerBase)
+    else document.body.style.removeProperty('--dsh-dream-skin-composer-base')
+    return {
+      htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+      sampled: eval(js),
+    }
+  }, { js: SAMPLE_JS, bgBase, composerBase })
+
+  // 即使 <html> 退化成了不透明纯白 rgb(255, 255, 255)，也必须优先采到深色皮肤的 composer-base，绝不能返回 255,255,255
+  const sage = await sample('rgba(22, 23, 13, 0.45)', 'oklch(20% 0.019 113)')
+  assert.equal(sage.htmlBg, 'rgb(255, 255, 255)')
+  assert.equal(sage.sampled, '22,23,13')
+
+  const midnight = await sample('rgba(0, 0, 0, 0.45)', '#000000')
+  assert.equal(midnight.htmlBg, 'rgb(255, 255, 255)')
+  assert.equal(midnight.sampled, '0,0,0')
+})
+
+test('dsh-dream-skin material stylesheet clears html white wash and syncs mobile header over dsh-web-mobile 3.4+', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  t.after(() => context.close())
+  const page = await context.newPage()
+
+  const htmlDoc = `<!doctype html><html><head><style id="dwm-34">
+    @media (max-width: 1023px) and (pointer: coarse) {
+      html, body { margin: 0; height: 100% !important; background: var(--dsw-alias-bg-base, #fff) !important; }
+      body[data-ds-dark-theme] [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) {
+        background-color: var(--dsw-alias-bg-base, #151517) !important;
+      }
+      [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) {
+        background: var(--dsw-alias-bg-layer-1, #fff) !important;
+      }
+      #hdr { height: 64px; }
+    }
+  </style></head><body data-ds-dark-theme="">
+    <div data-mobile-nav="frame">
+      <div data-phase="active">
+        <header id="hdr"><div class="wSkVaW_headerLeading"></div></header>
+      </div>
+    </div>
+  </body></html>`
+  await page.route('http://127.0.0.1:9999/**', route => {
+    if (route.request().url() === 'http://127.0.0.1:9999/') {
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: htmlDoc })
+    }
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, value: null }) })
+  })
+  await page.goto('http://127.0.0.1:9999/')
+
+  await page.evaluate(src => {
+    const noop = () => () => {}
+    window.__ModuleLoader__ = {
+      load(def) {
+        const mod = def.factory(name => {
+          if (name === 'react') return { createElement: () => null, Fragment: Symbol.for('react.fragment') }
+          if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: Symbol.for('react.fragment') }
+          if (name === '@deepseek-ai/dsh-client-store') {
+            return {
+              defineStore(spec) {
+                const state = spec.init()
+                const store = { getSnapshot: () => state, getState: () => state, subscribe: noop }
+                for (const [k, fn] of Object.entries(spec.actions || {})) store[k] = (...args) => fn(state, ...args)
+                return store
+              },
+            }
+          }
+          throw new Error(`unexpected require: ${name}`)
+        })
+        window.__dreamSkin = mod
+      },
+    }
+    new Function(src)()
+    window.__dreamSkin.apply({
+      effect: cb => { const d = cb(); return typeof d === 'function' ? d : () => {} },
+      on: noop,
+      locale: { bind: noop, register: noop },
+      slots: { inject: noop, register: noop },
+      theme: { getTheme: () => ({ preference: 'system', themes: [] }), register: noop, overrideTokens: noop, setTheme() {} },
+    })
+  }, dreamClientSrc)
+
+  const check = async ({ dark, bgBase, layer1, composerBase, interfaceSkinCss = '' }) => page.evaluate(({ js, dark, bgBase, layer1, composerBase, interfaceSkinCss }) => {
+    document.body.toggleAttribute('data-ds-dark-theme', dark)
+    document.body.style.setProperty('--dsw-alias-bg-base', bgBase)
+    document.body.style.setProperty('--dsw-alias-bg-layer-1', layer1)
+    if (composerBase) document.body.style.setProperty('--dsh-dream-skin-composer-base', composerBase)
+    else document.body.style.removeProperty('--dsh-dream-skin-composer-base')
+    const prev = document.querySelector('style[data-plugin-css="dsh-dream-skin/interface-skin"]')
+    if (prev) prev.remove()
+    if (interfaceSkinCss) {
+      const st = document.createElement('style')
+      st.dataset.plugin = 'dsh-dream-skin'
+      st.dataset.pluginCss = 'dsh-dream-skin/interface-skin'
+      st.textContent = interfaceSkinCss
+      document.head.appendChild(st)
+    }
+    return {
+      htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+      headerBg: getComputedStyle(document.getElementById('hdr')).backgroundColor,
+      sampled: eval(js),
+    }
+  }, { js: SAMPLE_JS, dark, bgBase, layer1, composerBase, interfaceSkinCss })
+
+  // 1) 深色皮肤 + 半透明壁纸洗色：html 必须恢复透明，header 必须为不透明深色底，状态栏采样为纯黑
+  const darkRes = await check({ dark: true, bgBase: 'rgba(0, 0, 0, 0.45)', layer1: '#111111', composerBase: '#000000' })
+  assert.equal(darkRes.htmlBg, 'rgba(0, 0, 0, 0)')
+  assert.equal(darkRes.headerBg, 'rgb(0, 0, 0)')
+  assert.equal(darkRes.sampled, '0,0,0')
+
+  // 2) 浅色皮肤（如蔷薇 rose，layer-1 为纯白 #fff，base 为 #f7f0f3）：header 与状态栏均匹配皮肤底色
+  const roseRes = await check({ dark: false, bgBase: 'rgba(247, 240, 243, 0.45)', layer1: '#ffffff', composerBase: '#f7f0f3' })
+  assert.equal(roseRes.htmlBg, 'rgba(0, 0, 0, 0)')
+  assert.equal(roseRes.headerBg, 'rgb(247, 240, 243)')
+  assert.equal(roseRes.sampled, '247,240,243')
+
+  // 3) 自定义 CSS 界面皮肤启用时，header 读取自定义皮肤自己的 --dsw-alias-bg-base，不被残留的 composer-base 覆盖
+  const cssSkinRes = await check({
+    dark: false,
+    bgBase: 'rgba(250, 249, 245, 0.45)',
+    layer1: '#ffffff',
+    composerBase: '#faf9f5',
+    interfaceSkinCss: 'body { --dsw-alias-bg-base: #1a2b3c !important; }',
+  })
+  assert.equal(cssSkinRes.htmlBg, 'rgba(0, 0, 0, 0)')
+  assert.equal(cssSkinRes.headerBg, 'rgb(26, 43, 60)')
+  assert.equal(cssSkinRes.sampled, '26,43,60')
+})

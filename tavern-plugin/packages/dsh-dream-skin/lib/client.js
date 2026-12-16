@@ -3592,6 +3592,22 @@ window.__ModuleLoader__.load({
 				// nothing carries .dshDesktopSidebarSurface there.
 				DESKTOP_SIDEBAR_SELECTOR + " {",
 				"  --dsw-specific-sidebar-fill: inherit !important;",
+				"}",
+				// dsh-web-mobile 3.4+ sets `html, body { background: var(--dsw-alias-bg-base, #fff) !important; }`.
+				// Because DSH declares `--dsw-alias-bg-base` on <body> rather than <html>, <html> always falls back
+				// to opaque #fff — washing out translucent wallpapers and hijacking Android status/nav bar sampling.
+				"html:root {",
+				"  background: transparent !important;",
+				"}",
+				"@media (max-width: 1023px) and (pointer: coarse) {",
+				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-ds-dark-theme] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root[data-ds-dark-theme]:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
+				"    background-color: var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff))) !important;",
+				"  }",
+				"  html:root:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"]) body [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
+				"    background-color: var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff)) !important;",
+				"  }",
 				"}"
 			];
             parts.push('html[data-dsh-material="none"], html[data-dsh-material="none"] *, html[data-dsh-material="none"] *::before, html[data-dsh-material="none"] *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }');

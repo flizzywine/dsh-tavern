@@ -749,11 +749,13 @@ public final class MainActivity extends Activity {
             + "x.clearRect(0,0,1,1);x.fillStyle='rgba(0,0,0,0)';x.fillStyle=c;x.fillRect(0,0,1,1);"
             + "return x.getImageData(0,0,1,1).data;}"
             + "var e=document.elementFromPoint(innerWidth/2,2);"
-            + "while(e){var d=p(getComputedStyle(e).backgroundColor);if(d&&d[3]>128)return d[0]+','+d[1]+','+d[2];e=e.parentElement}"
+            + "while(e&&e!==document.documentElement){var d=p(getComputedStyle(e).backgroundColor);if(d&&d[3]>128)return d[0]+','+d[1]+','+d[2];e=e.parentElement}"
             + "var bs=document.body?getComputedStyle(document.body):null;"
             + "var bd=bs?p(bs.backgroundColor):null;if(bd&&bd[3]>128)return bd[0]+','+bd[1]+','+bd[2];"
             + "var cb=bs?p(bs.getPropertyValue('--dsh-dream-skin-composer-base').trim()):null;if(cb&&cb[3]>0)return cb[0]+','+cb[1]+','+cb[2];"
-            + "return bd&&bd[3]>0?bd[0]+','+bd[1]+','+bd[2]:''}catch(x){return ''}})()";
+            + "if(bd&&bd[3]>0)return bd[0]+','+bd[1]+','+bd[2];"
+            + "var hd=document.documentElement?p(getComputedStyle(document.documentElement).backgroundColor):null;"
+            + "return hd&&hd[3]>0?hd[0]+','+hd[1]+','+hd[2]:''}catch(x){return ''}})()";
 
     static Integer parseSampledRgb(String value) {
         if (value == null) return null;
