@@ -21,6 +21,7 @@ function createTavernOptimisticStoryTransitions(options) {
 		};
 	const leaveMsDefault = Number.isFinite(Number(opts.leaveMs)) ? Math.max(0, Number(opts.leaveMs)) : 200;
 	const restoreMsDefault = Number.isFinite(Number(opts.restoreMs)) ? Math.max(0, Number(opts.restoreMs)) : 220;
+	const updatedFlashMsDefault = Number.isFinite(Number(opts.updatedFlashMs)) ? Math.max(0, Number(opts.updatedFlashMs)) : 460;
 	const awaitingRevisionTimeoutMs = Number.isFinite(Number(opts.awaitingRevisionTimeoutMs)) ? Math.max(200, Number(opts.awaitingRevisionTimeoutMs)) : 2500;
 	const maxStaleMs = Number.isFinite(Number(opts.maxStaleMs)) ? Math.max(5000, Number(opts.maxStaleMs)) : 180000;
 
@@ -29,6 +30,11 @@ function createTavernOptimisticStoryTransitions(options) {
 		restoreUids: Object.freeze([]),
 		restoreKeys: Object.freeze([]),
 		restoreIndices: Object.freeze([]),
+		updatedUids: Object.freeze([]),
+		updatedKeys: Object.freeze([]),
+		updatedIndices: Object.freeze([]),
+		hiddenOverrides: Object.freeze([]),
+		textOverrides: Object.freeze([]),
 		regenPhase: null,
 		regenDraft: false
 	});
@@ -81,7 +87,14 @@ function createTavernOptimisticStoryTransitions(options) {
 		const restoreUids = Array.from(record.restoreUids.keys());
 		const restoreKeys = Array.from(record.restoreKeys.keys());
 		const restoreIndices = Array.from(record.restoreIndices.keys());
-		if (!entries.length && !restoreUids.length && !restoreKeys.length && !restoreIndices.length) {
+		const updatedUids = Array.from(record.updatedUids.keys());
+		const updatedKeys = Array.from(record.updatedKeys.keys());
+		const updatedIndices = Array.from(record.updatedIndices.keys());
+		const hiddenOverrides = record.hiddenOverrides.slice();
+		const textOverrides = record.textOverrides.slice();
+		if (!entries.length && !restoreUids.length && !restoreKeys.length && !restoreIndices.length
+			&& !updatedUids.length && !updatedKeys.length && !updatedIndices.length
+			&& !hiddenOverrides.length && !textOverrides.length && !record.undoWatches.length) {
 			return EMPTY_SNAPSHOT;
 		}
 		let regenPhase = null;
@@ -99,6 +112,11 @@ function createTavernOptimisticStoryTransitions(options) {
 			restoreUids: Object.freeze(restoreUids),
 			restoreKeys: Object.freeze(restoreKeys),
 			restoreIndices: Object.freeze(restoreIndices),
+			updatedUids: Object.freeze(updatedUids),
+			updatedKeys: Object.freeze(updatedKeys),
+			updatedIndices: Object.freeze(updatedIndices),
+			hiddenOverrides: Object.freeze(hiddenOverrides),
+			textOverrides: Object.freeze(textOverrides),
 			regenPhase: regenPhase,
 			regenDraft: regenDraft
 		});
@@ -114,6 +132,12 @@ function createTavernOptimisticStoryTransitions(options) {
 				restoreUids: new Map(),
 				restoreKeys: new Map(),
 				restoreIndices: new Map(),
+				updatedUids: new Map(),
+				updatedKeys: new Map(),
+				updatedIndices: new Map(),
+				hiddenOverrides: [],
+				textOverrides: [],
+				undoWatches: [],
 				snapshot: EMPTY_SNAPSHOT
 			};
 			sessions.set(id, record);
@@ -138,15 +162,12 @@ function createTavernOptimisticStoryTransitions(options) {
 		if (entry.staleTimer !== null) { cancel(entry.staleTimer); entry.staleTimer = null; }
 	}
 
-	function addRestoreMarkers(record, id, entry) {
-		const duration = isReducedMotion() ? 0 : restoreMsDefault;
+	function addTimedMarkers(record, id, targetMaps, targets, duration) {
 		if (duration <= 0) return;
-		const targets = {
-			uids: entry.targetUids || [],
-			keys: entry.targetKeys || [],
-			indices: entry.targetIndices || []
-		};
-		if (!targets.uids.length && !targets.keys.length && !targets.indices.length) return;
+		const uids = uniqueStrings(targets.uids);
+		const keys = uniqueStrings(targets.keys);
+		const indices = uniqueIntegers(targets.indices);
+		if (!uids.length && !keys.length && !indices.length) return;
 		const mark = function (map, values) {
 			for (let i = 0; i < values.length; i++) {
 				const value = values[i];
@@ -163,9 +184,23 @@ function createTavernOptimisticStoryTransitions(options) {
 				map.set(value, timer);
 			}
 		};
-		mark(record.restoreUids, targets.uids);
-		mark(record.restoreKeys, targets.keys);
-		mark(record.restoreIndices, targets.indices);
+		mark(targetMaps.uids, uids);
+		mark(targetMaps.keys, keys);
+		mark(targetMaps.indices, indices);
+	}
+
+	function addRestoreMarkers(record, id, entry) {
+		const duration = isReducedMotion() ? 0 : restoreMsDefault;
+		addTimedMarkers(record, id, { uids: record.restoreUids, keys: record.restoreKeys, indices: record.restoreIndices }, {
+			uids: entry.targetUids || [],
+			keys: entry.targetKeys || [],
+			indices: entry.targetIndices || []
+		}, duration);
+	}
+
+	function addUpdatedMarkers(record, id, targets) {
+		const duration = isReducedMotion() ? 0 : updatedFlashMsDefault;
+		addTimedMarkers(record, id, { uids: record.updatedUids, keys: record.updatedKeys, indices: record.updatedIndices }, targets, duration);
 	}
 
 	function removeEntry(sessionId, token, restore) {
@@ -520,20 +555,266 @@ function createTavernOptimisticStoryTransitions(options) {
 		for (let i = 0; i < tokens.length; i++) removeEntry(id, tokens[i], restore === true);
 	}
 
-	function reconcileRevision(sessionId, revision) {
+	function removeOverride(listName, sessionId, token) {
 		const id = normalizeId(sessionId);
-		const rev = nonNegInt(revision);
-		if (!id || rev === null) return;
 		const record = sessions.get(id);
-		if (!record || !record.entries.length) return;
-		const toRemove = [];
-		for (let i = 0; i < record.entries.length; i++) {
-			const entry = record.entries[i];
-			if (entry.awaitingRevision && (entry.baseRevision === null || rev > entry.baseRevision)) {
-				toRemove.push(entry.token);
+		if (!record) return false;
+		const list = record[listName];
+		const at = list.findIndex(function (item) { return item.token === token; });
+		if (at < 0) return false;
+		const removed = list.splice(at, 1)[0];
+		clearEntryTimers(removed);
+		emit(record, id);
+		return true;
+	}
+
+	function startToggleHidden(sessionId, info) {
+		const id = normalizeId(sessionId);
+		if (!id) return 0;
+		const optsInfo = info || {};
+		const record = recordFor(id, true);
+		const token = nextToken++;
+		const uid = typeof optsInfo.uid === "string" ? optsInfo.uid : (typeof optsInfo.messageUid === "string" ? optsInfo.messageUid : "");
+		const key = typeof optsInfo.key === "string" ? optsInfo.key : "";
+		const absoluteIndex = nonNegInt(optsInfo.absoluteIndex !== undefined ? optsInfo.absoluteIndex : optsInfo.messageIndex);
+		const baseRevision = nonNegInt(optsInfo.baseRevision !== undefined ? optsInfo.baseRevision : optsInfo.revision);
+		// 同一行的旧隐藏覆写直接被新操作取代
+		for (let i = record.hiddenOverrides.length - 1; i >= 0; i--) {
+			const item = record.hiddenOverrides[i];
+			if ((uid && item.uid === uid) || (key && item.key === key) || (absoluteIndex !== null && item.absoluteIndex === absoluteIndex)) {
+				clearEntryTimers(item);
+				record.hiddenOverrides.splice(i, 1);
 			}
 		}
-		for (let i = 0; i < toRemove.length; i++) removeEntry(id, toRemove[i], false);
+		const item = {
+			token: token,
+			uid: uid,
+			key: key,
+			absoluteIndex: absoluteIndex,
+			hidden: optsInfo.hidden === true,
+			baseRevision: baseRevision,
+			awaitingRevision: false,
+			leaveTimer: null,
+			reconcileTimer: null,
+			staleTimer: schedule(function () { removeOverride("hiddenOverrides", id, token); }, maxStaleMs)
+		};
+		record.hiddenOverrides.push(item);
+		emit(record, id);
+		return token;
+	}
+
+	function commitHidden(sessionId, token) {
+		const id = normalizeId(sessionId);
+		const record = sessions.get(id);
+		if (!record) return false;
+		const at = record.hiddenOverrides.findIndex(function (item) { return item.token === token; });
+		if (at < 0) return false;
+		const updated = Object.assign({}, record.hiddenOverrides[at], { awaitingRevision: true });
+		if (updated.reconcileTimer !== null) cancel(updated.reconcileTimer);
+		updated.reconcileTimer = schedule(function () { removeOverride("hiddenOverrides", id, token); }, awaitingRevisionTimeoutMs);
+		record.hiddenOverrides[at] = updated;
+		emit(record, id);
+		return true;
+	}
+
+	function revertHidden(sessionId, token) {
+		return removeOverride("hiddenOverrides", sessionId, token);
+	}
+
+	function startBodyEdit(sessionId, info) {
+		const id = normalizeId(sessionId);
+		if (!id) return 0;
+		const optsInfo = info || {};
+		const record = recordFor(id, true);
+		const token = nextToken++;
+		const uid = typeof optsInfo.uid === "string" ? optsInfo.uid : (typeof optsInfo.messageUid === "string" ? optsInfo.messageUid : "");
+		const key = typeof optsInfo.key === "string" ? optsInfo.key : "";
+		const absoluteIndex = nonNegInt(optsInfo.absoluteIndex !== undefined ? optsInfo.absoluteIndex : optsInfo.messageIndex);
+		const turn = posInt(optsInfo.turn);
+		const role = typeof optsInfo.role === "string" ? optsInfo.role : "";
+		const baseRevision = nonNegInt(optsInfo.baseRevision !== undefined ? optsInfo.baseRevision : optsInfo.revision);
+		for (let i = record.textOverrides.length - 1; i >= 0; i--) {
+			const item = record.textOverrides[i];
+			if ((uid && item.uid === uid) || (key && item.key === key) || (absoluteIndex !== null && item.absoluteIndex === absoluteIndex)) {
+				clearEntryTimers(item);
+				record.textOverrides.splice(i, 1);
+			}
+		}
+		const item = {
+			token: token,
+			uid: uid,
+			key: key,
+			absoluteIndex: absoluteIndex,
+			role: role,
+			turn: turn,
+			text: String(optsInfo.text === undefined || optsInfo.text === null ? "" : optsInfo.text),
+			baseRevision: baseRevision,
+			awaitingRevision: false,
+			leaveTimer: null,
+			reconcileTimer: null,
+			staleTimer: schedule(function () { removeOverride("textOverrides", id, token); }, maxStaleMs)
+		};
+		record.textOverrides.push(item);
+		addUpdatedMarkers(record, id, {
+			uids: uid ? [uid] : [],
+			keys: key ? [key] : [],
+			indices: absoluteIndex !== null ? [absoluteIndex] : []
+		});
+		emit(record, id);
+		return token;
+	}
+
+	function commitBodyEdit(sessionId, token) {
+		const id = normalizeId(sessionId);
+		const record = sessions.get(id);
+		if (!record) return false;
+		const at = record.textOverrides.findIndex(function (item) { return item.token === token; });
+		if (at < 0) return false;
+		const updated = Object.assign({}, record.textOverrides[at], { awaitingRevision: true });
+		if (updated.reconcileTimer !== null) cancel(updated.reconcileTimer);
+		updated.reconcileTimer = schedule(function () { removeOverride("textOverrides", id, token); }, awaitingRevisionTimeoutMs);
+		record.textOverrides[at] = updated;
+		emit(record, id);
+		return true;
+	}
+
+	function revertBodyEdit(sessionId, token) {
+		return removeOverride("textOverrides", sessionId, token);
+	}
+
+	function flashRowUpdated(sessionId, info) {
+		const id = normalizeId(sessionId);
+		if (!id) return;
+		const optsInfo = info || {};
+		const record = recordFor(id, true);
+		const uid = typeof optsInfo.uid === "string" ? optsInfo.uid : (typeof optsInfo.messageUid === "string" ? optsInfo.messageUid : "");
+		const key = typeof optsInfo.key === "string" ? optsInfo.key : "";
+		const absoluteIndex = nonNegInt(optsInfo.absoluteIndex !== undefined ? optsInfo.absoluteIndex : optsInfo.messageIndex);
+		addUpdatedMarkers(record, id, {
+			uids: uid ? [uid] : [],
+			keys: key ? [key] : [],
+			indices: absoluteIndex !== null ? [absoluteIndex] : []
+		});
+		emit(record, id);
+	}
+
+	function startUndoRollback(sessionId, info) {
+		const id = normalizeId(sessionId);
+		if (!id) return 0;
+		const optsInfo = info || {};
+		const tail = inspectTranscriptTail(optsInfo.transcript || null);
+		const record = recordFor(id, true);
+		const token = nextToken++;
+		const existingUids = new Set();
+		const existingKeys = new Set();
+		if (tail.visible) {
+			for (let i = 0; i < tail.visible.length; i++) {
+				if (tail.visible[i].uid) existingUids.add(tail.visible[i].uid);
+				if (tail.visible[i].key) existingKeys.add(tail.visible[i].key);
+			}
+		}
+		const watch = {
+			token: token,
+			baseRevision: nonNegInt(optsInfo.baseRevision !== undefined ? optsInfo.baseRevision : tail.revision),
+			existingUids: existingUids,
+			existingKeys: existingKeys,
+			existingCount: tail.visible ? tail.visible.length : 0,
+			committed: false,
+			leaveTimer: null,
+			reconcileTimer: null,
+			staleTimer: schedule(function () { removeOverride("undoWatches", id, token); }, maxStaleMs)
+		};
+		record.undoWatches.push(watch);
+		emit(record, id);
+		return token;
+	}
+
+	function commitUndoRollback(sessionId, token) {
+		const id = normalizeId(sessionId);
+		const record = sessions.get(id);
+		if (!record) return false;
+		const at = record.undoWatches.findIndex(function (item) { return item.token === token; });
+		if (at < 0) return false;
+		const updated = Object.assign({}, record.undoWatches[at], { committed: true });
+		if (updated.reconcileTimer !== null) cancel(updated.reconcileTimer);
+		updated.reconcileTimer = schedule(function () { removeOverride("undoWatches", id, token); }, awaitingRevisionTimeoutMs);
+		record.undoWatches[at] = updated;
+		emit(record, id);
+		return true;
+	}
+
+	function revertUndoRollback(sessionId, token) {
+		return removeOverride("undoWatches", sessionId, token);
+	}
+
+	function reconcileTranscript(sessionId, transcript) {
+		const id = normalizeId(sessionId);
+		const rev = nonNegInt(transcript && transcript.revision);
+		if (!id || rev === null) return;
+		const record = sessions.get(id);
+		if (!record) return;
+		let changed = false;
+
+		for (let i = record.entries.length - 1; i >= 0; i--) {
+			const entry = record.entries[i];
+			if (entry.awaitingRevision && (entry.baseRevision === null || rev > entry.baseRevision)) {
+				clearEntryTimers(entry);
+				record.entries.splice(i, 1);
+				changed = true;
+			}
+		}
+		for (let i = record.hiddenOverrides.length - 1; i >= 0; i--) {
+			const item = record.hiddenOverrides[i];
+			if (item.awaitingRevision && (item.baseRevision === null || rev > item.baseRevision)) {
+				clearEntryTimers(item);
+				record.hiddenOverrides.splice(i, 1);
+				changed = true;
+			}
+		}
+		for (let i = record.textOverrides.length - 1; i >= 0; i--) {
+			const item = record.textOverrides[i];
+			if (item.awaitingRevision && (item.baseRevision === null || rev > item.baseRevision)) {
+				clearEntryTimers(item);
+				record.textOverrides.splice(i, 1);
+				changed = true;
+			}
+		}
+		if (record.undoWatches.length) {
+			const tail = inspectTranscriptTail(transcript);
+			const duration = isReducedMotion() ? 0 : restoreMsDefault;
+			for (let i = record.undoWatches.length - 1; i >= 0; i--) {
+				const watch = record.undoWatches[i];
+				if (!watch.committed) continue;
+				if (watch.baseRevision !== null && rev <= watch.baseRevision) continue;
+				clearEntryTimers(watch);
+				record.undoWatches.splice(i, 1);
+				changed = true;
+				if (duration > 0 && tail.visible && tail.visible.length) {
+					const restoredUids = [];
+					const restoredKeys = [];
+					const restoredIndices = [];
+					for (let j = 0; j < tail.visible.length; j++) {
+						const row = tail.visible[j];
+						const isKnown = (row.uid && watch.existingUids.has(row.uid)) || (row.key && watch.existingKeys.has(row.key));
+						if (!isKnown || j >= watch.existingCount) {
+							if (row.uid) restoredUids.push(row.uid);
+							if (row.key) restoredKeys.push(row.key);
+							if (row.absoluteIndex !== null) restoredIndices.push(row.absoluteIndex);
+						}
+					}
+					addTimedMarkers(record, id, { uids: record.restoreUids, keys: record.restoreKeys, indices: record.restoreIndices }, {
+						uids: restoredUids, keys: restoredKeys, indices: restoredIndices
+					}, duration);
+				}
+			}
+		}
+		if (changed) emit(record, id);
+	}
+
+	function reconcileRevision(sessionId, revision) {
+		const rev = nonNegInt(revision);
+		if (rev === null) return;
+		reconcileTranscript(sessionId, { revision: rev, messages: [] });
 	}
 
 	function getSnapshot(sessionId) {
@@ -547,24 +828,31 @@ function createTavernOptimisticStoryTransitions(options) {
 		return function () { listeners.delete(listener); };
 	}
 
+	function clearRecordTimers(record) {
+		record.entries.forEach(clearEntryTimers);
+		record.hiddenOverrides.forEach(clearEntryTimers);
+		record.textOverrides.forEach(clearEntryTimers);
+		record.undoWatches.forEach(clearEntryTimers);
+		record.restoreUids.forEach(function (t) { cancel(t); });
+		record.restoreKeys.forEach(function (t) { cancel(t); });
+		record.restoreIndices.forEach(function (t) { cancel(t); });
+		record.updatedUids.forEach(function (t) { cancel(t); });
+		record.updatedKeys.forEach(function (t) { cancel(t); });
+		record.updatedIndices.forEach(function (t) { cancel(t); });
+	}
+
 	function clear(sessionId) {
 		if (sessionId !== undefined && sessionId !== null) {
 			const id = normalizeId(sessionId);
 			const record = sessions.get(id);
 			if (!record) return;
-			record.entries.forEach(clearEntryTimers);
-			record.restoreUids.forEach(function (t) { cancel(t); });
-			record.restoreKeys.forEach(function (t) { cancel(t); });
-			record.restoreIndices.forEach(function (t) { cancel(t); });
+			clearRecordTimers(record);
 			sessions.delete(id);
 			emit(null, id);
 			return;
 		}
 		for (const [id, record] of Array.from(sessions.entries())) {
-			record.entries.forEach(clearEntryTimers);
-			record.restoreUids.forEach(function (t) { cancel(t); });
-			record.restoreKeys.forEach(function (t) { cancel(t); });
-			record.restoreIndices.forEach(function (t) { cancel(t); });
+			clearRecordTimers(record);
 			sessions.delete(id);
 		}
 		listeners.forEach(function (listener) { try { listener(""); } catch (_) {} });
@@ -576,10 +864,21 @@ function createTavernOptimisticStoryTransitions(options) {
 		startRollbackTo: startRollbackTo,
 		startWithdraw: startWithdraw,
 		startDelete: startDelete,
+		startToggleHidden: startToggleHidden,
+		commitHidden: commitHidden,
+		revertHidden: revertHidden,
+		startBodyEdit: startBodyEdit,
+		commitBodyEdit: commitBodyEdit,
+		revertBodyEdit: revertBodyEdit,
+		flashRowUpdated: flashRowUpdated,
+		startUndoRollback: startUndoRollback,
+		commitUndoRollback: commitUndoRollback,
+		revertUndoRollback: revertUndoRollback,
 		commit: commit,
 		revert: revert,
 		cancelByKind: cancelByKind,
 		reconcileRevision: reconcileRevision,
+		reconcileTranscript: reconcileTranscript,
 		getSnapshot: getSnapshot,
 		subscribe: subscribe,
 		clear: clear
@@ -589,7 +888,11 @@ function createTavernOptimisticStoryTransitions(options) {
 // 纯函数：计算渲染行数组中每一行的乐观过渡状态（供 StoryTranscriptList 与单元测试复用）。
 function resolveTavernStoryRowTransitions(rows, snapshot, options) {
 	const list = Array.isArray(rows) ? rows : [];
-	if (!snapshot || (!snapshot.entries.length && !snapshot.restoreUids.length && !snapshot.restoreKeys.length && !snapshot.restoreIndices.length)) {
+	if (!snapshot || (!snapshot.entries.length
+		&& !snapshot.restoreUids.length && !snapshot.restoreKeys.length && !snapshot.restoreIndices.length
+		&& !(snapshot.updatedUids && snapshot.updatedUids.length)
+		&& !(snapshot.updatedKeys && snapshot.updatedKeys.length)
+		&& !(snapshot.updatedIndices && snapshot.updatedIndices.length))) {
 		return null;
 	}
 	const opts = options || {};
@@ -753,7 +1056,71 @@ function resolveTavernStoryRowTransitions(rows, snapshot, options) {
 		}
 	}
 
+	if ((snapshot.updatedUids && snapshot.updatedUids.length) || (snapshot.updatedKeys && snapshot.updatedKeys.length) || (snapshot.updatedIndices && snapshot.updatedIndices.length)) {
+		for (let i = 0; i < list.length; i++) {
+			if (states.has(i)) continue;
+			const row = list[i];
+			if (!row) continue;
+			const hit = (row.messageUid && snapshot.updatedUids.includes(row.messageUid))
+				|| (row.key && snapshot.updatedKeys.includes(row.key))
+				|| (row.absoluteIndex !== null && row.absoluteIndex !== undefined && snapshot.updatedIndices.includes(row.absoluteIndex));
+			if (hit) states.set(i, { kind: "updated", phase: "updated", delayMs: 0 });
+		}
+	}
+
 	return states.size ? states : null;
+}
+
+// 纯函数：将客户端乐观的隐藏态与纯文本编辑覆写应用到展示行数组上，仅复制被命中的行。
+function applyTavernStoryRowOptimisticOverrides(rows, snapshot) {
+	const list = Array.isArray(rows) ? rows : [];
+	if (!snapshot) return list;
+	const hiddenList = Array.isArray(snapshot.hiddenOverrides) ? snapshot.hiddenOverrides : [];
+	const textList = Array.isArray(snapshot.textOverrides) ? snapshot.textOverrides : [];
+	if (!hiddenList.length && !textList.length) return list;
+
+	function matchOverride(item, row) {
+		if (!item || !row) return false;
+		if (item.uid && row.messageUid && item.uid === row.messageUid) return true;
+		if (item.key && row.key && item.key === row.key) return true;
+		if (item.absoluteIndex !== null && item.absoluteIndex !== undefined && row.absoluteIndex === item.absoluteIndex) return true;
+		if (item.role && item.turn && row.role === item.role && Number(row.legacyTurn) === Number(item.turn)) return true;
+		return false;
+	}
+
+	let next = list;
+	for (let i = 0; i < list.length; i++) {
+		const row = list[i];
+		if (!row) continue;
+		let patch = null;
+		for (let h = hiddenList.length - 1; h >= 0; h--) {
+			if (matchOverride(hiddenList[h], row)) {
+				if (Boolean(row.hidden) !== Boolean(hiddenList[h].hidden)) {
+					patch = patch || {};
+					patch.hidden = hiddenList[h].hidden === true;
+				}
+				break;
+			}
+		}
+		for (let t = textList.length - 1; t >= 0; t--) {
+			if (matchOverride(textList[t], row)) {
+				const newText = textList[t].text;
+				if (row.text !== newText) {
+					patch = patch || {};
+					patch.text = newText;
+					if (row.projection) {
+						patch.projection = Object.assign({}, row.projection, { text: newText, mode: "markdown", parts: undefined });
+					}
+				}
+				break;
+			}
+		}
+		if (patch) {
+			if (next === list) next = list.slice();
+			next[i] = Object.assign({}, row, patch);
+		}
+	}
+	return next;
 }
 
 const tavernOptimisticStoryTransitions = createTavernOptimisticStoryTransitions();

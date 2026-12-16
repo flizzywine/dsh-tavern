@@ -225,9 +225,19 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: 2200; dis
   animation: dsh-story-regen-out 200ms var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
   will-change: opacity, transform;
 }
-.dsh-tavern-story-transcript-row[data-story-transition="regen-waiting"] {
+.dsh-tavern-story-transcript-row[data-story-transition="regen-waiting"],
+.dsh-tavern-story-transcript-row[data-story-transition="gen-waiting"] {
   pointer-events: none;
   gap: 10px;
+}
+.dsh-tavern-story-transcript-row[data-story-transition="updated"] > .dsh-tavern-story-body,
+.dsh-tavern-story-transcript-row[data-story-transition="updated"] > .dsh-tavern-user-bubble {
+  animation: dsh-story-updated-flash 460ms var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+@keyframes dsh-story-updated-flash {
+  0% { opacity: .62; }
+  35% { opacity: 1; }
+  100% { opacity: 1; }
 }
 .dsh-tavern-story-transcript-row[data-story-regen-enter="true"] > .dsh-tavern-story-body {
   animation: dsh-story-regen-in 180ms var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
@@ -289,7 +299,9 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: 2200; dis
 :root[data-dsh-motion="reduced"] .dsh-tavern-story-regen-placeholder,
 :root[data-dsh-motion="reduced"] .dsh-tavern-story-regen-bar::after,
 :root[data-dsh-motion="reduced"] .dsh-tavern-story-transcript-row[data-story-transition="remove-leaving"],
-:root[data-dsh-motion="reduced"] .dsh-tavern-story-transcript-row[data-story-transition="restore"] {
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-transcript-row[data-story-transition="restore"],
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-transcript-row[data-story-transition="updated"] > .dsh-tavern-story-body,
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-transcript-row[data-story-transition="updated"] > .dsh-tavern-user-bubble {
   animation: none !important;
 }
 :root[data-dsh-motion="reduced"] .dsh-tavern-story-transcript-row[data-story-transition="remove-leaving"] {

@@ -2022,6 +2022,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.createTavernStoryTranscriptFeature = createTavernStoryTranscriptFeature;
 		exports.createTavernOptimisticStoryTransitions = createTavernOptimisticStoryTransitions;
 		exports.resolveTavernStoryRowTransitions = resolveTavernStoryRowTransitions;
+		exports.applyTavernStoryRowOptimisticOverrides = applyTavernStoryRowOptimisticOverrides;
 		exports.installTavernStoryExternalHistory = installTavernStoryExternalHistory;
 		exports.createTavernShellFeatureModule = createTavernShellFeatureModule;
 		exports.createTavernRuntimeGenerationMonitor = createTavernRuntimeGenerationMonitor;

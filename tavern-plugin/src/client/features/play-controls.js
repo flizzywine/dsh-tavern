@@ -946,13 +946,21 @@
             async function undo() {
                 if (busy || running) return;
                 setBusy(true);
+                const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
+                const peek = typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript : null;
+                const undoToken = transitions && typeof transitions.startUndoRollback === "function"
+                    ? transitions.startUndoRollback(props.sessionId, { transcript: peek ? peek(props.sessionId) : null }) : 0;
                 try {
                     const result = await rpc("undoRollbackTurn", {}, props.sessionId);
+                    if (undoToken && transitions && typeof transitions.commitUndoRollback === "function") transitions.commitUndoRollback(props.sessionId, undoToken);
                     liveTavernView.setView(props.sessionId, result?.view);
                     historyProjection.restored(props.sessionId, result && result.view);
                     setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null);
                     notifyTavernDataChanged(["sessions"], "play-controls");
-                } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.08fd7662") ?? "撤销回退"), error); }
+                } catch (error) {
+                    if (undoToken && transitions && typeof transitions.revertUndoRollback === "function") transitions.revertUndoRollback(props.sessionId, undoToken);
+                    tavernErrorHub.report((globalThis.__dshTavernT?.("common.08fd7662") ?? "撤销回退"), error);
+                }
                 finally { setBusy(false); liveTavernView.invalidate(props.sessionId); tavernCoordination.invalidate(props.sessionId); }
             }
             return React.createElement("button", { role: "menuitem", disabled: busy || running, onClick: undo,
@@ -1050,6 +1058,19 @@
 			const failed = panel.edit.failed === true;
 			async function save() {
 				setBodyEditPanel(Object.assign({}, panel, { busy: true, error: "" }));
+				const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
+				const parts = Array.isArray(panel.edit.parts) ? panel.edit.parts : [];
+				const pureTextEdit = !running && !failed && parts.length > 0 && parts.every(function (part) { return part && part.kind === "text"; });
+				const optimisticText = pureTextEdit ? panel.texts.join("\n") : "";
+				const editToken = pureTextEdit && transitions && typeof transitions.startBodyEdit === "function"
+					? transitions.startBodyEdit(props.sessionId, {
+						uid: panel.edit.messageUid,
+						absoluteIndex: panel.edit.messageIndex,
+						role: panel.edit.role,
+						turn: panel.edit.turn,
+						text: optimisticText,
+						baseRevision: panel.edit.revision
+					}) : 0;
 				try {
 					let edit = panel.edit, result;
 					// Re-read once after a conflict. Story rows must retain their UID;
@@ -1078,6 +1099,7 @@
 						}
 					}
 					if (result && result.queued === true) {
+						if (editToken && transitions && typeof transitions.revertBodyEdit === "function") transitions.revertBodyEdit(props.sessionId, editToken);
 						// The round this row belongs to is still running: the save is held and
 						// lands when it ends, so nothing is written and the panel says so.
 						setBodyEditPanel(Object.assign({}, panel, { busy: false, queued: true, error: "" }));
@@ -1086,6 +1108,7 @@
 						return;
 					}
 					if (result && typeof result.composerText === "string") {
+						if (editToken && transitions && typeof transitions.revertBodyEdit === "function") transitions.revertBodyEdit(props.sessionId, editToken);
 						// A failed turn was withdrawn; hand the edited text back to the composer.
 						if (result.view) liveTavernView.setView(props.sessionId, result.view);
 						notifyTavernDataChanged(["sessions"], "play-controls");
@@ -1095,6 +1118,10 @@
 					if (result.composerText.trim() !== "" && props.inputActions && typeof props.inputActions.setDraft === "function") props.inputActions.setDraft(result.composerText);
 						return;
 					}
+					if (editToken && transitions && typeof transitions.commitBodyEdit === "function") transitions.commitBodyEdit(props.sessionId, editToken);
+					else if (!editToken && transitions && typeof transitions.flashRowUpdated === "function") {
+						transitions.flashRowUpdated(props.sessionId, { uid: edit.messageUid, absoluteIndex: edit.messageIndex });
+					}
 					const before = panel.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }).join("\n");
 					const editChars = tavernPlayEvents.editChars(before, panel.texts.join("\n"));
 					if (editChars) tavernPlayEvents.emit(panel.edit.role === "user" ? "input_rewrite" : "ai_edit", props.sessionId, { editChars: editChars });
@@ -1103,7 +1130,10 @@
 					tavernCoordination.invalidate(props.sessionId);
 					window.dispatchEvent(new CustomEvent("dsh-tavern-story-mutated", { detail: { sessionId: props.sessionId } }));
 					setBodyEditPanel(null);
-				} catch (error) { setBodyEditPanel(Object.assign({}, panel, { busy: false, error: String(error.message || error) })); }
+				} catch (error) {
+					if (editToken && transitions && typeof transitions.revertBodyEdit === "function") transitions.revertBodyEdit(props.sessionId, editToken);
+					setBodyEditPanel(Object.assign({}, panel, { busy: false, error: String(error.message || error) }));
+				}
 			}
 			let textIndex = 0;
 			return h("div", { className: "dsh-tavern-question fork-body-edit", role: "region", "aria-label": label },

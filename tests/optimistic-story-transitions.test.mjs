@@ -348,4 +348,125 @@ test('GAL 舞台控制器支持 optimisticRegen 即时淡出与 awaiting 切换�
 	assert.match(themesCss, /\.fork-gal-box\.is-regen-leaving/)
 	assert.match(themesCss, /\.fork-gal-box\.is-regen-restoring/)
 	assert.match(themesCss, /\[data-reduced-motion\] \.fork-gal-box\.is-regen-leaving/)
+	assert.match(controllerSource, /const sendLeaving = !leasing && Boolean\(waiting && waiting\.leaving === true/)
+	assert.match(controllerSource, /const boxLeaving = regenLeaving \|\| sendLeaving;/)
+	assert.match(controllerSource, /leaving: reading\.reducedMotion !== true/)
+})
+
+test('普通发送消息：0ms 在玩家气泡下方淡入骨架占位，首字到达无缝接管', async t => {
+	const { createTavernOptimisticStoryTransitions } = loadTransitionsModule()
+	const clock = createClock()
+	const transitions = createTavernOptimisticStoryTransitions({ schedule: clock.schedule, cancel: clock.cancel })
+	const page = createDomPage(t, transitions)
+	const transcript = buildTranscript([
+		{ role: 'assistant', turn: 1, greeting: true, text: '开场白', messageUid: 'u0' },
+		{ role: 'user', text: '我推开了酒馆大门', messageUid: 'u1' }
+	], 5)
+
+	// 刚发送完（running=true，尚未收到 partial，也没有 placeholder 行）→ 立刻显示骨架占位楼层
+	await act(async () => {
+		page.root.render(React.createElement(page.feature.StoryTranscriptList, {
+			transcript, partial: null, running: true, view: { mode: 'story', storageRevision: 5 }, sessionId: 's-send'
+		}))
+	})
+	const draftRow = page.doc.querySelector('[data-row-key="turn:2"]')
+	assert.ok(draftRow, '发送后应立刻显示第 2 楼骨架占位')
+	assert.equal(draftRow.getAttribute('data-story-transition'), 'gen-waiting')
+	assert.ok(draftRow.querySelector('.dsh-tavern-story-regen-skeleton'))
+
+	// 服务端落盘空 placeholder 行 → 复用同一 key 且继续展示骨架不断档
+	const withEmptyPlaceholder = buildTranscript([
+		{ role: 'assistant', turn: 1, greeting: true, text: '开场白', messageUid: 'u0' },
+		{ role: 'user', text: '我推开了酒馆大门', messageUid: 'u1' },
+		{ role: 'assistant', turn: 2, text: '', placeholder: true, messageUid: 'u2' }
+	], 6)
+	await act(async () => {
+		page.root.render(React.createElement(page.feature.StoryTranscriptList, {
+			transcript: withEmptyPlaceholder, partial: null, running: true, view: { mode: 'story', storageRevision: 6, streamingMessageUid: 'u2', streamingStoryTurn: 2 }, sessionId: 's-send'
+		}))
+	})
+	assert.ok(page.doc.querySelector('[data-row-key="turn:2"] .dsh-tavern-story-regen-skeleton'))
+
+	// 首字到达 → 原地展开为流式正文，骨架消失
+	await act(async () => {
+		page.root.render(React.createElement(page.feature.StoryTranscriptList, {
+			transcript: withEmptyPlaceholder,
+			partial: { turn: 2, step: 0, blocks: [{ kind: 'text', text: '门铃清脆地响了一声。' }] },
+			running: true,
+			view: { mode: 'story', storageRevision: 6, streamingMessageUid: 'u2', streamingStoryTurn: 2 },
+			sessionId: 's-send'
+		}))
+	})
+	const streamingRow = page.doc.querySelector('[data-row-key="turn:2"]')
+	assert.equal(streamingRow.querySelector('.dsh-tavern-story-regen-skeleton'), null)
+	assert.match(streamingRow.textContent, /门铃清脆地响了一声/)
+})
+
+test('乐观隐藏、乐观纯文本编辑与撤销回退对称淡入（DOM 完整生命周期）', async t => {
+	const { createTavernOptimisticStoryTransitions } = loadTransitionsModule()
+	const clock = createClock()
+	const transitions = createTavernOptimisticStoryTransitions({ schedule: clock.schedule, cancel: clock.cancel, leaveMs: 200, restoreMs: 220, updatedFlashMs: 460 })
+	const page = createDomPage(t, transitions)
+	const baseTranscript = buildTranscript([
+		{ role: 'assistant', turn: 1, greeting: true, text: '开场白', messageUid: 'u0' },
+		{ role: 'user', text: '第一句输入', messageUid: 'u1' },
+		{ role: 'assistant', turn: 2, text: '原始回复正文', messageUid: 'u2' }
+	], 10)
+
+	await act(async () => {
+		page.root.render(React.createElement(page.feature.StoryTranscriptList, {
+			transcript: baseTranscript, partial: null, running: false, view: { mode: 'story', storageRevision: 10 }, sessionId: 's-opt'
+		}))
+	})
+
+	// 1. 乐观隐藏 0ms 生效，失败立即回弹，成功在新 revision 释放
+	let hideToken = 0
+	await act(async () => {
+		hideToken = transitions.startToggleHidden('s-opt', { uid: 'u2', key: 'turn:2', absoluteIndex: 2, hidden: true, baseRevision: 10 })
+	})
+	assert.equal(page.doc.querySelector('[data-row-key="turn:2"]').classList.contains('dsh-tavern-story-hidden'), true)
+	await act(async () => { transitions.revertHidden('s-opt', hideToken) })
+	assert.equal(page.doc.querySelector('[data-row-key="turn:2"]').classList.contains('dsh-tavern-story-hidden'), false)
+
+	// 2. 乐观纯文本编辑 0ms 落屏并带 updated 高亮，失败自动还原旧文
+	let editToken = 0
+	await act(async () => {
+		editToken = transitions.startBodyEdit('s-opt', { uid: 'u2', absoluteIndex: 2, role: 'assistant', turn: 2, text: '改写后的即时正文', baseRevision: 10 })
+	})
+	let replyRow = page.doc.querySelector('[data-row-key="turn:2"]')
+	assert.match(replyRow.textContent, /改写后的即时正文/)
+	assert.equal(replyRow.getAttribute('data-story-transition'), 'updated')
+	await act(async () => { transitions.revertBodyEdit('s-opt', editToken) })
+	assert.match(page.doc.querySelector('[data-row-key="turn:2"]').textContent, /原始回复正文/)
+	await act(async () => { clock.advance(460) })
+
+	// 3. 撤销回退：仅对恢复出来的新楼层触发 restore 淡入，不误触发已有更早楼层
+	const rolledBackTranscript = buildTranscript([
+		{ role: 'assistant', turn: 1, greeting: true, text: '开场白', messageUid: 'u0' }
+	], 11)
+	await act(async () => {
+		page.root.render(React.createElement(page.feature.StoryTranscriptList, {
+			transcript: rolledBackTranscript, partial: null, running: false, view: { mode: 'story', storageRevision: 11 }, sessionId: 's-opt'
+		}))
+	})
+	let undoToken = 0
+	await act(async () => {
+		undoToken = transitions.startUndoRollback('s-opt', { transcript: rolledBackTranscript })
+		transitions.commitUndoRollback('s-opt', undoToken)
+	})
+	const restoredTranscript = buildTranscript([
+		{ role: 'assistant', turn: 1, greeting: true, text: '开场白', messageUid: 'u0' },
+		{ role: 'user', text: '第一句输入', messageUid: 'u1' },
+		{ role: 'assistant', turn: 2, text: '原始回复正文', messageUid: 'u2' }
+	], 12)
+	await act(async () => {
+		page.root.render(React.createElement(page.feature.StoryTranscriptList, {
+			transcript: restoredTranscript, partial: null, running: false, view: { mode: 'story', storageRevision: 12 }, sessionId: 's-opt'
+		}))
+	})
+	assert.equal(page.doc.querySelector('[data-row-key="turn:1"]').getAttribute('data-story-transition'), null, '既有开场楼层不应重复淡入')
+	assert.equal(page.doc.querySelector('[data-row-key="index:1"]').getAttribute('data-story-transition'), 'restore')
+	assert.equal(page.doc.querySelector('[data-row-key="turn:2"]').getAttribute('data-story-transition'), 'restore')
+	await act(async () => { clock.advance(220) })
+	assert.equal(page.doc.querySelector('[data-row-key="turn:2"]').getAttribute('data-story-transition'), null)
 })

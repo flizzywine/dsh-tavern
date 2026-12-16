@@ -494,9 +494,12 @@ function createTavernStoryTranscriptFeature(deps) {
 		async function toggleHidden() {
 			if (busy || typeof rpc !== 'function') return
 			const nextHidden = !row.hidden
+			const id = String(props.sessionId || '')
+			const hiddenToken = transitions && typeof transitions.startToggleHidden === 'function'
+				? transitions.startToggleHidden(id, { uid: row.messageUid, key: row.key, absoluteIndex: messageIndex, hidden: nextHidden, baseRevision: Number(revision) })
+				: 0
 			setBusy('hide')
 			try {
-				const id = String(props.sessionId || '')
 				const payload = Object.assign({}, target, { hidden: nextHidden })
 				let result
 				try { result = await rpc('setMessageHidden', payload, id) }
@@ -507,11 +510,15 @@ function createTavernStoryTranscriptFeature(deps) {
 					if (!Number.isSafeInteger(latestRevision) || latestRevision < 0) throw error
 					result = await rpc('setMessageHidden', Object.assign({}, payload, { revision: latestRevision }), id)
 				}
+				if (hiddenToken && transitions && typeof transitions.commitHidden === 'function') transitions.commitHidden(id, hiddenToken)
 				if (result && result.view && typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.setView === 'function') {
 					liveTavernView.setView(id, result.view)
 				}
 				if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsh-tavern-story-mutated', { detail: { sessionId: id } }))
-			} catch (error) { report(nextHidden ? (globalThis.__dshTavernT?.("storyTranscriptList.0426a4fe") ?? "隐藏消息") : (globalThis.__dshTavernT?.("storyTranscriptList.0524a6a6") ?? "取消隐藏消息"), error) }
+			} catch (error) {
+				if (hiddenToken && transitions && typeof transitions.revertHidden === 'function') transitions.revertHidden(id, hiddenToken)
+				report(nextHidden ? (globalThis.__dshTavernT?.("storyTranscriptList.0426a4fe") ?? "隐藏消息") : (globalThis.__dshTavernT?.("storyTranscriptList.0524a6a6") ?? "取消隐藏消息"), error)
+			}
 			finally { setBusy('') }
 		}
 		async function copy() {
@@ -590,14 +597,18 @@ function createTavernStoryTranscriptFeature(deps) {
 			? { kind: 'regen', phase: 'settled', delayMs: 0, floorNo: row.floorNo } : null)
 		const isRegenLeaving = Boolean(transition && transition.kind === 'regen' && transition.phase === 'leaving')
 		const isRegenWaiting = Boolean(transition && transition.kind === 'regen' && transition.phase === 'settled')
+		const isGenWaiting = !isRegenLeaving && !isRegenWaiting && row.optimisticGeneratingDraft === true
 		const isRemoveLeaving = Boolean(transition && transition.kind === 'remove' && transition.phase === 'leaving')
 		const isRemoveSettled = Boolean(transition && transition.kind === 'remove' && transition.phase === 'settled')
 		const isRestoring = Boolean(transition && transition.kind === 'restore')
+		const isUpdated = Boolean(transition && transition.kind === 'updated')
 		const transitionAttr = isRegenLeaving ? 'regen-leaving'
 			: isRegenWaiting ? 'regen-waiting'
+			: isGenWaiting ? 'gen-waiting'
 			: isRemoveLeaving ? 'remove-leaving'
 			: isRemoveSettled ? 'remove-settled'
 			: isRestoring ? 'restore'
+			: isUpdated ? 'updated'
 			: undefined
 		const articleElRef = React.useRef(null)
 		const setArticleRef = React.useCallback(function (node) {
@@ -605,20 +616,22 @@ function createTavernStoryTranscriptFeature(deps) {
 			if (typeof props.windowRef === 'function') props.windowRef(node)
 			else if (props.windowRef && typeof props.windowRef === 'object') props.windowRef.current = node
 		}, [props.windowRef])
-		const prevRegenStateRef = React.useRef(false)
+		const prevWaitingRef = React.useRef(false)
 		const [regenEnter, setRegenEnter] = React.useState(false)
+		const emptyStreamSkeleton = Boolean(row.role === 'assistant' && row.streaming === true && !isRegenLeaving && !isRegenWaiting
+			&& !isGenWaiting && String(row.text || '').trim() === '' && !row.reasoningText && !row.tool)
 		React.useEffect(function () {
-			const wasRegen = prevRegenStateRef.current
-			const nowRegen = isRegenLeaving || isRegenWaiting
-			prevRegenStateRef.current = nowRegen
-			if (wasRegen && !nowRegen && row.role === 'assistant' && row.streaming === true) {
+			const wasWaiting = prevWaitingRef.current
+			const nowWaiting = isRegenLeaving || isRegenWaiting || isGenWaiting || emptyStreamSkeleton
+			prevWaitingRef.current = nowWaiting
+			if (wasWaiting && !nowWaiting && row.role === 'assistant' && row.streaming === true) {
 				setRegenEnter(true)
 				const timer = window.setTimeout(function () { setRegenEnter(false) }, 220)
 				return function () { window.clearTimeout(timer) }
 			}
-			if (nowRegen) setRegenEnter(false)
+			if (nowWaiting) setRegenEnter(false)
 			return undefined
-		}, [isRegenLeaving, isRegenWaiting, row.role, row.streaming])
+		}, [isRegenLeaving, isRegenWaiting, isGenWaiting, emptyStreamSkeleton, row.role, row.streaming])
 		React.useLayoutEffect(function () {
 			const el = articleElRef.current
 			if (!el) return undefined
@@ -737,24 +750,27 @@ function createTavernStoryTranscriptFeature(deps) {
 						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)),
 				h(StoryTranscriptActions, { row: row, transcript: props.transcript, sessionId: props.sessionId, running: props.running }))
 		}
-		if (isRegenWaiting) {
+		if (isRegenWaiting || isGenWaiting) {
 			const waitingFloorNo = row.floorNo !== null && row.floorNo !== undefined ? row.floorNo : (transition && transition.floorNo ? transition.floorNo : null)
+			const waitingLabel = isRegenWaiting
+				? (globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…")
+				: (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成")
 			return h('article', Object.assign({}, attributes, {
 				ref: setArticleRef,
 				className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor dsh-tavern-story-streaming',
-				'data-story-transition': 'regen-waiting',
+				'data-story-transition': isRegenWaiting ? 'regen-waiting' : 'gen-waiting',
 				'aria-busy': 'true',
 				'aria-live': 'polite'
 			}),
 				waitingFloorNo === null ? null : h('div', { className: 'dsh-tavern-story-floor-head' },
 					h('span', { className: 'dsh-tavern-story-floor-no' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: String(waitingFloorNo) }) : ('第 ' + String(waitingFloorNo) + ' 楼'))),
-					h('span', { className: 'dsh-tavern-story-floor-tag dsh-tavern-story-regen-tag' }, (globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…"))),
+					h('span', { className: 'dsh-tavern-story-floor-tag dsh-tavern-story-regen-tag' }, waitingLabel)),
 				h('div', { className: 'dsh-tavern-story-body dsh-tavern-story-regen-placeholder', role: 'status' },
 					h('div', { className: 'dsh-tavern-story-regen-skeleton', 'aria-hidden': 'true' },
 						h('span', { className: 'dsh-tavern-story-regen-bar' }),
 						h('span', { className: 'dsh-tavern-story-regen-bar' }),
 						h('span', { className: 'dsh-tavern-story-regen-bar' })),
-					waitingFloorNo === null ? h('span', { className: 'dsh-tavern-story-regen-caption' }, (globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…")) : null))
+					waitingFloorNo === null ? h('span', { className: 'dsh-tavern-story-regen-caption' }, waitingLabel) : null))
 		}
 		const helper = props.helperView && props.helperView.tavernHelper
 		const helperMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0
@@ -911,7 +927,13 @@ function createTavernStoryTranscriptFeature(deps) {
 							className: 'dsh-tavern-stream-handoff-stage'
 						}, turnBody)
 					])
-					: h('div', { className: 'dsh-tavern-story-body' }, turnBody),
+					: emptyStreamSkeleton
+						? h('div', { className: 'dsh-tavern-story-body dsh-tavern-story-regen-placeholder', role: 'status' },
+							h('div', { className: 'dsh-tavern-story-regen-skeleton', 'aria-hidden': 'true' },
+								h('span', { className: 'dsh-tavern-story-regen-bar' }),
+								h('span', { className: 'dsh-tavern-story-regen-bar' }),
+								h('span', { className: 'dsh-tavern-story-regen-bar' })))
+						: h('div', { className: 'dsh-tavern-story-body' }, turnBody),
 			row.greeting && !props.running && props.helperView?.tavernHelper?.openingHost
 				? h(TavernOpeningNav, { sessionId: props.sessionId, opening: props.helperView.tavernHelper.openingHost,
 					lifecycleRevision: Number(props.helperView.tavernHelper.lifecycleRevision) || 0 }) : null,
@@ -1032,7 +1054,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		)
 		React.useEffect(function () {
 			if (!transitions || !sessionId || !transcript || !Number.isSafeInteger(Number(transcript.revision))) return
-			transitions.reconcileRevision(sessionId, Number(transcript.revision))
+			if (typeof transitions.reconcileTranscript === 'function') transitions.reconcileTranscript(sessionId, transcript)
+			else transitions.reconcileRevision(sessionId, Number(transcript.revision))
 		}, [sessionId, transcript && transcript.revision])
 		const liveView = live && live.view ? live.view : null
 		const storyBusy = props.running === true || Boolean(liveView && liveView.activity && liveView.activity.busy)
@@ -1194,10 +1217,15 @@ function createTavernStoryTranscriptFeature(deps) {
 					live: activeLiveDamper
 				})
 				: streamed
-			// 失败尾乐观重生成：服务端尚未返回 streamingStoryTurn 前，在末尾补一个轻量等待占位行。
+			// 失败尾乐观重生成 / 普通发送等待首字：服务端尚未落盘 placeholder 行前，在末尾补一个轻量骨架占位行。
 			let arranged = overlaid
-			if (transitionSnapshot && transitionSnapshot.regenDraft === true && arranged.length > 0 && arranged[arranged.length - 1]?.role === 'user'
-				&& transcript && Number.isSafeInteger(Number(transcript.messageCount)) && Number(transcript.to) === Number(transcript.messageCount) - 1) {
+			const atTranscriptTail = Boolean(transcript && Number.isSafeInteger(Number(transcript.messageCount)) && Number(transcript.to) === Number(transcript.messageCount) - 1)
+			const hasRemovingEntry = Boolean(transitionSnapshot && transitionSnapshot.entries && transitionSnapshot.entries.some(function (entry) {
+				return entry.kind === 'rollback' || entry.kind === 'rollback-to' || entry.kind === 'withdraw' || entry.kind === 'delete'
+			}))
+			const needRegenDraft = Boolean(transitionSnapshot && transitionSnapshot.regenDraft === true)
+			const needNormalGenDraft = Boolean(!needRegenDraft && !hasRemovingEntry && !isRegenerating && props.running === true && !props.partial)
+			if ((needRegenDraft || needNormalGenDraft) && arranged.length > 0 && arranged[arranged.length - 1]?.role === 'user' && atTranscriptTail) {
 				const maxTurn = arranged.reduce(function (acc, item) { return Math.max(acc, Number(item && (item.legacyTurn || (item.message && item.message.turn))) || 0) }, 0)
 				const nextTurn = maxTurn + 1
 				arranged = arranged.concat({
@@ -1211,11 +1239,16 @@ function createTavernStoryTranscriptFeature(deps) {
 					messageUid: null,
 					text: '',
 					streaming: true,
-					optimisticRegenDraft: true,
+					optimisticRegenDraft: needRegenDraft,
+					optimisticGeneratingDraft: needNormalGenDraft,
 					tool: null,
 					projection: { version: 1, turn: nextTurn, text: '', mode: 'markdown', warnings: [] },
 					message: { role: 'assistant', turn: nextTurn, text: '', placeholder: true }
 				})
+			}
+			// 客户端乐观的隐藏态与纯文本编辑覆写（0ms 生效，新 revision 到达自动对齐）。
+			if (transitionSnapshot && typeof applyTavernStoryRowOptimisticOverrides === 'function') {
+				arranged = applyTavernStoryRowOptimisticOverrides(arranged, transitionSnapshot)
 			}
 			// 生成期间只处理当前流式目标；除此之外故事存档怎么返回就怎么渲染。
 			if (regeneratingTarget === null) return arranged
@@ -1225,7 +1258,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				if (!(row.role === 'assistant' && row.messageUid === regeneratingTarget)) return row
 				return Object.assign({}, row, { serverRegenWaiting: true })
 			})
-		}, [transcript, partial, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome, transitionSnapshot && transitionSnapshot.regenDraft])
+		}, [transcript, partial, props.running, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome, transitionSnapshot])
 		const hasLivePartialContent = Boolean(partial && (tavernStoryTranscriptStreamText(partial) !== '' || summarizedReasoning.text !== ''))
 		const rowTransitions = React.useMemo(function () {
 			if (!transitionSnapshot || typeof resolveTavernStoryRowTransitions !== 'function') return null
