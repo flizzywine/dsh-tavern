@@ -7384,6 +7384,15 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [da
     padding: 0; margin: 0 -6px 0 -2px; opacity: 1; pointer-events: auto; transform: none;
   }
 }
+@media (max-width: 767px) {
+  /* 手机宽度进一步紧凑化单标签上限与关闭按钮占位，确保一屏可见多个标签。 */
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="false"] { max-width: 96px !important; }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="true"] { max-width: min(156px, 100%) !important; }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="true"] [data-dockkit-tab-close] {
+    position: relative; flex: 0 0 24px; width: 24px; height: 24px; min-width: 24px; min-height: 24px;
+    margin: 0 -4px 0 -2px;
+  }
+}
 /* An unavailable optional status icon must not leave an empty title prefix. */
 body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title] [aria-hidden="true"]:has(> .fork-status-tab-icon:empty) { display: none; }
 
