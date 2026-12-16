@@ -2,7 +2,8 @@ import { promptSection } from './prompt-section.js'
 import { sessionStablePrefixSections, stableCardName, stableSectionBody } from './session-stable-prefix.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { projectPlayerContent } from './player-input-content.js'
-import { lastUserMessageOf, resolveRuntimePresetMacros } from './runtime-presets.js'
+import { presetMacroContext, resolveRuntimePresetMacros } from './runtime-presets.js'
+import { deriveMessageContext } from './tavern-macro-engine.js'
 import { projectRuntimePresetRequest } from './runtime-preset-lifecycle.js'
 import { BODY_GENERATION_PROMPT } from './plugin-body-generation.js'
 import {
@@ -651,9 +652,9 @@ export function createNativePlayOrchestrationStrategy(options) {
   const enteredSeriesPrompts = new Map()
   // Front texts of the step being prepared, only to label the request evidence.
   const frontTexts = new Map()
-  // Per-session dice seed: drawn on a turn's first step, so every step of one turn rolls
-  // the same and a new turn or regeneration rolls again.
-  const presetSeeds = new Map()
+  // System assembly normally precedes pre-step. Cache the front AND its local
+  // writes, so the following phases use the same projection without replay.
+  const presetFronts = new Map()
   // 单轮内跨 step 的权威 Chat 投影前缀缓存：
   // step 1 完成时 completeRequest 会清理 stagedRequests，但同一轮 step > 1 工具循环必须逐字节复用 step 1 的前缀，
   // 确保 Prompt Cache 命中与 Anthropic 当轮思考签名不被破坏；仅在轮次结束/报错（clearRequestState）或新轮首步覆盖时释放。
@@ -671,12 +672,27 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (!key || typeof systemText !== 'string' || !systemText) return []
     return buildSystemSectionSpans(systemText, assembledSystemSections.get(key))
   }
-  function presetTurnClock(sessionId, turn, step) {
-    const current = presetSeeds.get(sessionId)
-    if (step > 1 && current && current.turn === turn) return current
-    const clock = { turn, seed: randomBytes(16).toString('hex'), now: Date.now() }
-    presetSeeds.set(sessionId, clock)
-    return clock
+  function resolveFront(sessionId, raw, chat, context) {
+    if (!raw) return null
+    const card = context.card
+    const key = createHash('sha256').update(JSON.stringify([
+      chat?.id, chat?.timeline?.branchId, raw.front?.entries ?? (raw.middle || raw.back ? [] : raw.text),
+      context.charName, context.persona, context.macroState, card?.description, card?.personality,
+      card?.scenario, card?.mes_example, card?.system_prompt, card?.post_history_instructions
+    ])).digest('hex')
+    const previous = presetFronts.get(sessionId)
+    if (previous?.key === key) return previous.result
+    const { snapshot, macroState, diagnostics } = resolveRuntimePresetMacros(raw, { ...context, phases: ['front'] })
+    const result = { snapshot: { front: snapshot.front }, macroState, diagnostics }
+    presetFronts.set(sessionId, { key, result })
+    if (presetFronts.size > 128) presetFronts.delete(presetFronts.keys().next().value)
+    return result
+  }
+
+  async function assembleFront(input) {
+    const raw = await options.resolvePreset?.(input.chat)
+    const context = presetMacroContext(input.chat)
+    return presetFrontSections(resolveFront(input.sessionId, raw, input.chat, context)?.snapshot)
   }
 
   async function prepareStep(input) {
@@ -695,22 +711,16 @@ export function createNativePlayOrchestrationStrategy(options) {
       session: payload.agent?.session, disabledWritingSkills: input.chat?.disabledWritingSkills
     })
     const rawUserText = userTextOf(payload.messages)
-    const rawSnapshot = play ? await options.resolvePreset(input.chat) : null
-    // Render the three phases together; the persisted preset and prior messages stay authoritative.
-    const turnClock = rawSnapshot ? presetTurnClock(sessionId, Math.max(0, Number(payload.turn) || 0), Math.max(1, Number(payload.step) || 1)) : null
-    const snapshot = resolveRuntimePresetMacros(rawSnapshot, {
-      charName: input.chat?.cardName,
-      card: input.chat?.cardDefinitionSnapshot,
-      messages: input.chat?.messages,
-      macroState: input.chat?.macroState,
-      lastUserMessage: lastUserMessageOf(input.chat, rawUserText),
-      randomSeed: turnClock?.seed,
-      now: turnClock?.now
-    }).snapshot
-    const resolveAuthoritativeChat = async () => {
+    const turn = Math.max(0, Number(payload.turn) || 0)
+    const branchId = input.chat?.timeline?.branchId
+    const previousTurn = frozenTurnContexts.get(sessionId)
+    const sameTurn = play && !firstStep && previousTurn?.turn === turn && previousTurn.branchId === branchId && previousTurn.chat?.id === input.chat?.id
+    let historyStartIndex = 0
+    const loadHistory = async () => {
       const current = input.chat
       if (!current || !Array.isArray(current.messages)) return current
       const boundary = resolveHistoryCompactionBoundary({ chat: current, session: payload.agent?.session })
+      historyStartIndex = boundary.startIndex
       const needsFullAnchorScan = boundary.cutIndex < 0 && Boolean(boundary.summaryMessage)
       const startIndex = needsFullAnchorScan
         ? 0
@@ -720,20 +730,40 @@ export function createNativePlayOrchestrationStrategy(options) {
       }
       try {
         const loaded = await options.readRequestHistoryChat(sessionId, current, payload.agent?.session, startIndex)
+        if (loaded && needsFullAnchorScan) historyStartIndex = resolveHistoryCompactionBoundary({ chat: loaded, session: payload.agent?.session }).startIndex
         return loaded || current
       } catch {
         return current
       }
     }
+    const authoritativeChat = !play ? input.chat : sameTurn ? previousTurn.chat : await loadHistory()
+    let snapshot = sameTurn ? previousTurn.snapshot : null
+    let turnMacros = sameTurn ? previousTurn.turnMacros : null
+    if (play && !sameTurn) {
+      const raw = await options.resolvePreset(input.chat)
+      const regenerate = payload.messages?.some(message => inputKind(message) === 'regenerate') || input.chat?.regenInProgress === true
+      const messageContext = deriveMessageContext({ messages: authoritativeChat?.messages, historyStartIndex,
+        regenerationTarget: regenerate ? input.chat?.regenRecovery?.targetMessageUid : undefined,
+        currentInput: { text: rawUserText, requestId: input.requestId, regenerate } })
+      turnMacros = { messageContext, now: Date.now(), lastGenerationType: regenerate ? 'regenerate' : 'normal',
+        ...await options.resolveMacroModel?.(raw, input) }
+      if (raw) {
+        const context = presetMacroContext(input.chat)
+        snapshot = resolveRuntimePresetMacros(raw, {
+          ...context, ...turnMacros, resolvedFront: resolveFront(sessionId, raw, input.chat, context),
+          randomSeed: randomBytes(16).toString('hex')
+        }).snapshot
+      }
+    }
     const prepareTurn = () => options.prepareTurn({ sessionId, turn: payload.turn, requestId: input.requestId,
-      userText: rawUserText, userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, signal: payload.signal })
+      userText: rawUserText, userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, turnMacros, signal: payload.signal })
     if (pureWriter) {
       enteredSeriesPrompts.delete(sessionId)
       if (firstStep && typeof options.synchronizeTail === 'function') {
         await options.synchronizeTail({ sessionId, chat: input.chat, payload })
       }
       if (typeof options.ensureSessionPrefix === 'function') await options.ensureSessionPrefix(input)
-      const [prepared, authoritativeChat] = await Promise.all([prepareTurn(), resolveAuthoritativeChat()])
+      const prepared = await prepareTurn()
       if (prepared?.duplicate) throw new Error('该消息已由酒馆处理，请勿重复发送')
       const frame = prepared.frame
       agentMessages = replaceTurnInput(agentMessages, frameUserInput(frame).projectedText)
@@ -814,7 +844,6 @@ export function createNativePlayOrchestrationStrategy(options) {
       })
     }
     if (firstStep) {
-      const authoritativeChat = play ? await resolveAuthoritativeChat() : input.chat
       const prepared = await prepareTurn()
       if (prepared && prepared.duplicate) throw new Error('该消息已由酒馆处理，请勿重复发送')
       if (play) {
@@ -834,7 +863,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         if (!keepOffSurface) agentMessages = adapted.messages
         options.recordFrame(sessionId, prepared.frame, adapted.receipt)
         frozenTurnContexts.set(sessionId, {
-          turn: Math.max(0, Number(payload.turn) || 0),
+          turn, branchId, snapshot, turnMacros,
           chat: authoritativeChat,
           session: payload.agent?.session,
           frame: prepared.frame,
@@ -846,23 +875,12 @@ export function createNativePlayOrchestrationStrategy(options) {
       } else if (str(prepared.text).trim() !== '') {
         agentMessages = agentMessages.concat([snapshotMessage(prepared.text)])
       }
-    } else if (play) {
-      const currentTurn = Math.max(0, Number(payload.turn) || 0)
-      const existingTurnContext = frozenTurnContexts.get(sessionId)
-      if (!existingTurnContext || existingTurnContext.turn !== currentTurn) {
-        const authoritativeChat = await resolveAuthoritativeChat()
-        const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
-        frozenTurnContexts.set(sessionId, {
-          turn: currentTurn,
-          chat: authoritativeChat,
-          session: payload.agent?.session,
-          frame: null,
-          rawUserText,
-          keepOffSurface,
-          stagedTurnContext: [],
-          projectedTurn: null
-        })
-      }
+    } else if (play && !sameTurn) {
+      const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
+      frozenTurnContexts.set(sessionId, {
+        turn, branchId, snapshot, turnMacros, chat: authoritativeChat, session: payload.agent?.session,
+        frame: null, rawUserText, keepOffSurface, stagedTurnContext: [], projectedTurn: null
+      })
     }
     if (!play) return { kind: 'enter', messages: agentMessages }
     // Models that update the system prompt in history would otherwise append the
@@ -1141,6 +1159,7 @@ export function createNativePlayOrchestrationStrategy(options) {
   function clearRequestState(sessionId) {
     stagedRequests.delete(str(sessionId))
     frozenTurnContexts.delete(str(sessionId))
+    presetFronts.delete(str(sessionId))
     frontTexts.delete(str(sessionId))
     assembledSystemSections.delete(str(sessionId))
   }
@@ -1149,8 +1168,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (input.pureWriter) {
       const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall(input.chat)) === true : false
       const allowSubmitStory = storyOutputToolCall || input.pureWriter.keepSubmitStory === true
-      const raw = typeof options.resolvePreset === 'function' ? await options.resolvePreset(input.chat) : null
-      const front = presetFrontSections(resolveRuntimePresetMacros(raw, { charName: input.chat?.cardName, macroState: input.chat?.macroState, phases: ['front'] }).snapshot)
+      const front = await assembleFront(input)
       frontTexts.set(input.sessionId, front.map(section => section.text))
       return markTavernSectionsLiteral({
         ...assembly,
@@ -1192,8 +1210,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       }
     }
     if (playMode) {
-      const raw = await options.resolvePreset(input.chat)
-      const front = presetFrontSections(resolveRuntimePresetMacros(raw, { charName: input.chat?.cardName, macroState: input.chat?.macroState, phases: ['front'] }).snapshot)
+      const front = await assembleFront(input)
       sections.unshift(...front)
       frontTexts.set(input.sessionId, front.map(section => section.text))
     }

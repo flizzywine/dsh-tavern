@@ -15,7 +15,7 @@ import { QUERY_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
 
 export function installWorldbookHost(ctx, {
   directory, worldBooks, readChat, readHeader = readChat, readChatCard, getAgent, flushSession, getBackground,
-  projectCapabilities, templates, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, pluginScanTexts, readRegexScripts = () => [], logger = console
+  projectCapabilities, templates, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, pluginScanTexts, readRegexScripts = () => [], resolveWorldbookBudget, logger = console
 }) {
   const { playWorldBook, worldBookScanDepth, mvuUpdateRules } = createPlayWorldBook({
     worldBooks, readChatCard, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, readOnlyTemplateRuntime: templates.readOnlyRuntime,
@@ -33,7 +33,7 @@ export function installWorldbookHost(ctx, {
       const extras = await pluginScanTexts({ gameId: chat.sessionId }).catch(() => [])
       return [scriptPromptScanText(chat), ...extras].filter(Boolean).join('\n')
     },
-    readRegexScripts
+    readRegexScripts, resolveWorldbookBudget
   })
   ctx.effect(() => () => project.dispose())
   const strategies = createWorldbookStrategies({ nativeSkills: project })

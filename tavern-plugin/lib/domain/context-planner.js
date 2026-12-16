@@ -42,6 +42,7 @@ function playProjector(input, warnings) {
       lastUserMessage,
       volatileMode,
       now: input.now,
+      ...input.turnMacros,
       macroState
     })
     macroState = result.macroState

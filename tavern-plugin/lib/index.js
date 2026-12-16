@@ -140,7 +140,8 @@ import { acquireHostSession, readHostSessionEvents, withHostAgent } from './host
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createBackgroundAgentRunner, executeBackgroundCompaction } from './background-agent-runner.js'
-import { lastUserMessageOf, resolveRuntimePresetMacros } from './domain/runtime-presets.js'
+import { modelMacroValues, presetMacroContext, presetModelContext, resolveRuntimePresetMacros } from './domain/runtime-presets.js'
+import { deriveMessageContext } from './domain/tavern-macro-engine.js'
 import { readUpdateDiagnostics } from '../../bin/update-diagnostics.mjs'
 import { CANDIDATE_SUBMIT_TOOL, FOREGROUND_CHOICES_OPEN_TAG, SCRIPT_POINT_TOOL, SCRIPT_READ_TOOL, createCandidateGenerator, extractForegroundStoryChoices, foregroundCandidatePrompt } from './domain/candidate-generation.js'
 import { createPluginMedia } from './domain/plugin-media.js'
@@ -732,9 +733,11 @@ export async function apply(ctx, config) {
     const m = mode || 'story'
     return m === 'story' || m === 'script' ? 'play' : 'card'
   }
-  function renderCardText(text, card, macroState = {}) {
+  function renderCardText(text, card, macroState = {}, chat, turnMacros) {
     const result = projectAgentContent(text, {
-      charName: str(card && card.name),
+      ...presetMacroContext(chat, card),
+      messages: chat?.messages,
+      ...turnMacros,
       macroState
     })
     macroState.userName = result.macroState.userName
@@ -1281,9 +1284,14 @@ export async function apply(ctx, config) {
       load: digest => presetLibrary.snapshotDocuments.load(digest), readPreset, readDocument: readPresetDocument
     })
   }
+  async function resolveHelperModel(sessionId, maxTokens, needsBudget, signal) {
+    const selection = backgroundModelSelection(await backgroundConfigForSession(sessionId))
+    const macros = await modelMacroValues({ ...selection, maxTokens }, needsBudget, llm, signal)
+    return { selection, ...macros }
+  }
   const { openingPreparation, getCardOpenings, beginOpeningPreparation } = createCardOpeningRuntime({
     readCard, worldBooks, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
-    helperGenerationPreset, callModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime,
+    helperGenerationPreset, callModel, resolveHelperModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime,
     writeGate: cardWriteGate, readCardImageProjection: castAssets.cardImageProjection
   })
   ctx.effect(() => () => openingPreparation.dispose())
@@ -1766,10 +1774,15 @@ export async function apply(ctx, config) {
     return damperSettingsService
   }
   const worldbookFileHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow, pageSize: 1 })
+  function foregroundMacroSelection(sessionId, session = agentRegistry.get(sessionId)?.session) {
+    const state = session && ctx.get('sessionProjections')?.stateOf?.(session, 'modelSelection')
+    return state?.pending ?? session?.requestHeader?.()?.config ?? state?.lastUsed ?? modelSelection(sessionId)
+  }
   const playWorldbooks = installWorldbookHost(ctx, {
     directory: path.join(dataRoot, 'worldbook-files'),
     worldBooks, readChatCard,
     readRegexScripts: replyRegexScripts,
+    resolveWorldbookBudget: (chat, signal) => modelMacroValues(foregroundMacroSelection(chat.sessionId), true, llm, signal),
     readHeader: sessionId => chatHeaderForSession(sessionId, ['mode']),
     async readChat(sessionId) {
       const selected = await worldbookFileHistory.forSession(sessionId, {
@@ -1829,7 +1842,6 @@ export async function apply(ctx, config) {
     ownsChat: async id => Boolean(await chatHeaderForSession(id, []))
   })
   const runtimePresetSnapshots = new Map()
-  const backgroundPresetSeeds = new Map()
   // The stage director runs beside the game's background work: a game-wide stop or progress read leaves it alone.
   const parallelBackgroundTasks = ['stage-director']
   // Reuse a fixed catalog of background registrations. Assembly selects the tools for each task.
@@ -1932,17 +1944,14 @@ export async function apply(ctx, config) {
     },
     resolveRuntimePresetSnapshot: async function (input) {
       const parentSessionId = str(input && input.sessionId)
-      const agentSessionId = str(input && input.agentSessionId) || parentSessionId
       if (!parentSessionId) return null
       const presetOpt = input && input.preset
       if (presetOpt === 'off' || presetOpt === false) {
-        backgroundPresetSeeds.delete(agentSessionId)
         return null
       }
       if (presetOpt === undefined) {
         const config = await backgroundConfigForSession(parentSessionId)
         if (config?.backgroundTasks?.preset !== true) {
-          backgroundPresetSeeds.delete(agentSessionId)
           return null
         }
       }
@@ -1959,23 +1968,11 @@ export async function apply(ctx, config) {
         rawSnapshot = await resolveChatRuntimePreset(chat)
       }
       if (!rawSnapshot) return null
-      const turn = Math.max(0, Number(input && input.turn) || 0)
-      const step = Math.max(1, Number(input && input.step) || 1)
-      const currentSeed = backgroundPresetSeeds.get(agentSessionId)
-      const turnClock = step > 1 && currentSeed && currentSeed.turn === turn
-        ? currentSeed
-        : { turn, seed: randomUUID(), now: Date.now() }
-      if (step === 1 || !currentSeed || currentSeed.turn !== turn) {
-        backgroundPresetSeeds.set(agentSessionId, turnClock)
-      }
       return resolveRuntimePresetMacros(rawSnapshot, {
-        charName: chat.cardName,
-        card: chat.cardDefinitionSnapshot,
-        messages: chat.messages,
-        macroState: chat.macroState,
-        lastUserMessage: lastUserMessageOf(chat),
-        randomSeed: turnClock.seed,
-        now: turnClock.now
+        ...presetMacroContext(chat),
+        ...await presetModelContext(rawSnapshot, input.selection || backgroundModelSelection(chat), llm, input.signal),
+        messageContext: deriveMessageContext({ messages: chat.messages }),
+        lastGenerationType: input.operation, randomSeed: randomUUID(), now: Date.now()
       }).snapshot
     },
     stageRuntimePresetSnapshot: function (input) {
@@ -2473,8 +2470,8 @@ export async function apply(ctx, config) {
       prepare: prepareWorkspace,
       commit: commitWorkspace
     },
-    renderMacros: function (text, chat) {
-      return renderCardText(text, { name: chat.cardName }, chat.macroState)
+    renderMacros: function (text, chat, turnMacros) {
+      return renderCardText(text, chat.cardDefinitionSnapshot || { name: chat.cardName }, chat.macroState, chat, turnMacros)
     },
     pluginTurnContext: (...args) => prepStage('prep.pluginContext', () => projectPluginTurnContext(...args)),
     projectUserTemplate: input => prepStage('prep.userTemplate', async () => {
@@ -2981,7 +2978,7 @@ export async function apply(ctx, config) {
     }),
     createTemplateHandlers({
       agentRegistry, autoChoices, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
-      fullTemplateRuntime, helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
+      fullTemplateRuntime, helperGenerationPreset, resolveHelperModel, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
       pagesInFront, pageInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,
       sessionViews, str, tavernScriptDispatch, tavernScriptHostAdapter, updateChat, worldBooks,
       serverScriptsNeeded: serverScriptSessionBusy,
@@ -3401,6 +3398,10 @@ export async function apply(ctx, config) {
       historyLayout: resolveActiveHistoryLayout,
       systemAppend: sessionId => resolveSystemAppend(sessionId),
       stagedRequests: runtimePresetSnapshots,
+      resolveMacroModel(snapshot, { sessionId, payload }) {
+        const target = foregroundMacroSelection(sessionId, payload.agent?.session)
+        return presetModelContext(snapshot, target, llm, payload.signal)
+      },
       modeFor: async function (sessionId) { return await turnOrchestrator.modeFor(sessionId) },
       readRequestHistoryChat: async function (sessionId, currentChat, _session, startIndex = 0) {
         const chatId = currentChat?.id || (await readSessionMap())[str(sessionId)]

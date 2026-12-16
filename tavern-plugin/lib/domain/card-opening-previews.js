@@ -2,6 +2,7 @@ import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { projectTavernHostHtml } from './tavern-host-script-projection.js'
 import { cardOpeningChoices, cardOpeningSwipes } from './card-openings.js'
 import { projectOpeningPreview } from './runtime-content-projection.js'
+import { openingMacroContext } from './opening-greeting.js'
 import { projectDisplayParts, resolveDisplayIdentityMacros } from './reply-presentation.js'
 import { compileOpeningTemplate, openingThemeVariables } from './opening-setup.js'
 
@@ -40,6 +41,7 @@ export async function projectCardOpeningPreviews(input = {}) {
   const extensions = input.extensions && typeof input.extensions === 'object' ? input.extensions : {}
   const openings = cardOpeningChoices(card)
   const userName = str(input.userName).trim() || '你'
+  const context = openingMacroContext(card, { userName, local: {}, global: {} }, input.playerPersona)
   const presetRegexScripts = Array.isArray(input.presetRegexScripts) ? input.presetRegexScripts : []
   const regexScripts = composeTavernRegexScripts(extensions, presetRegexScripts)
   const { swipes, openingIds } = cardOpeningSwipes(card)
@@ -51,8 +53,7 @@ export async function projectCardOpeningPreviews(input = {}) {
   return {
     openings: openings.map(function (opening, index) {
       const projection = projectOpeningPreview(opening.text, {
-        charName: str(card.name),
-        macroState: { userName, local: {}, global: {} },
+        ...context,
         regexScripts,
         regexPlacement: 2,
         isEdit: false,

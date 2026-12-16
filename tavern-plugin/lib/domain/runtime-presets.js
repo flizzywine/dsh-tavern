@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
+import { playerPersonaDescription } from './player-personas.js'
 import { snapshotDocuments, thinPresetSnapshot } from './preset-snapshot-pool.js'
 
 function normalizeState(value) {
@@ -88,11 +89,49 @@ export function lastUserMessageOf(chat, currentUserText = '') {
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const row = messages[index]
-    if (!row || row.role !== 'user' || row.hidden === true || row.regenerationDiscarded === true) continue
-    const text = String(row.sourceText ?? row.text ?? '').trim()
+    if (!row || row.role !== 'user' || row.stub || row.hidden || row.tavernHidden || row.is_hidden || row.regenerationDiscarded) continue
+    const text = String(row.text ?? row.sourceText ?? '').trim()
     if (text !== '') return text
   }
   return ''
+}
+
+/** Shared by assembly (which can precede pre-step) and all turn projections. */
+export function presetMacroContext(chat, card = chat?.cardDefinitionSnapshot) {
+  const charName = card?.name || chat?.cardName || ''
+  return { charName, card, persona: playerPersonaDescription(chat, charName), macroState: chat?.macroState, chatId: chat?.id }
+}
+
+export function needsPromptBudget(text) {
+  return /\{\{\s*[!?~#/>]*\s*maxPrompt\b/i.test(text)
+}
+
+export function presetModelContext(snapshot, selection, llm, signal, warn) {
+  const needsBudget = ['middle', 'back'].some(phase => snapshot?.[phase]?.entries?.some(entry => needsPromptBudget(entry?.content)))
+  return modelMacroValues(selection, needsBudget, llm, signal, warn)
+}
+
+/** Only resolve capacity for templates that actually ask for it. Model lookup
+ * failure must not turn a formatting omission into a failed generation. */
+export async function modelMacroValues(selection, needsBudget, llm, signal, warn = console.warn) {
+  const model = selection?.model || ''
+  const explicit = selection?.maxPrompt
+  if (Number.isFinite(explicit) && explicit >= 0) return { model, maxPrompt: explicit }
+  if (!needsBudget) return { model }
+  try {
+    if (model && selection.provider && llm) {
+      const info = await llm.resolveModelInfo(selection.provider, model, signal)
+      const capacity = info?.context?.contextWindow
+      const reserve = selection.maxTokens ?? info?.defaultMaxTokens
+      if (Number.isFinite(capacity) && capacity > 0 && Number.isFinite(reserve) && reserve >= 0) {
+        return { model, maxPrompt: Math.max(0, capacity - reserve) }
+      }
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error
+  }
+  warn('dsh-tavern: 无法确定本轮提示预算，{{maxPrompt}} 已留空')
+  return { model }
 }
 
 export function resolveRuntimePresetMacros(snapshot, options = {}) {
@@ -117,6 +156,12 @@ export function resolveRuntimePresetMacros(snapshot, options = {}) {
   const targetPhases = Array.isArray(options.phases) && options.phases.length > 0 ? options.phases : ['front', 'middle', 'back']
   const allPhases = targetPhases.length === 3 && targetPhases[0] === 'front' && targetPhases[1] === 'middle' && targetPhases[2] === 'back'
   for (const phase of ['front', 'middle', 'back']) {
+    if (phase === 'front' && options.resolvedFront && targetPhases.includes(phase)) {
+      resolvedPhases.front = options.resolvedFront.snapshot.front
+      state = options.resolvedFront.macroState
+      diagnostics.push(...options.resolvedFront.diagnostics)
+      continue
+    }
     if (!targetPhases.includes(phase)) {
       resolvedPhases[phase] = rawPhases[phase]
       continue
@@ -129,6 +174,12 @@ export function resolveRuntimePresetMacros(snapshot, options = {}) {
         volatileMode: phase === 'front' ? 'preserve' : (options.volatileMode || 'evaluate'),
         now: options.now,
         messages: options.messages,
+        messageContext: options.messageContext,
+        chatId: options.chatId,
+        model: options.model,
+        maxPrompt: options.maxPrompt,
+        lastGenerationType: options.lastGenerationType,
+        isMobile: options.isMobile,
         card: options.card,
         persona: options.persona,
         randomSeed: phase !== 'front' && typeof options.randomSeed === 'string' && options.randomSeed !== ''

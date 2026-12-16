@@ -167,9 +167,10 @@ test('开启后台预设开关后，全部后台 Agent 任务（共享上下文�
 
 test('后台多步工具循环中，middle 与 back 在第 1 步与第 2 步之间保持前缀一致；关闭开关时不注入预设', async () => {
   const snapshot = presetSnapshotFixture()
+  const selections = []
   const multiStep = mockRunner({
     stepsByRun: 2,
-    resolveRuntimePresetSnapshot: async () => snapshot
+    resolveRuntimePresetSnapshot: async input => { selections.push(input.selection?.model); return snapshot }
   })
   try {
     await multiStep.runner.run({
@@ -177,6 +178,7 @@ test('后台多步工具循环中，middle 与 back 在第 1 步与第 2 步之�
       selection: { provider: 'p', model: 'm' }, turnContext: '<turn>2</turn>'
     })
     assert.equal(multiStep.stepLogs.length, 2)
+    assert.deepEqual(selections, ['m'], '同一后台任务的工具循环仅按当前模型解析预设一次')
     const p1 = projectRuntimePresetRequest(
       { system: '结算指令', messages: multiStep.stepLogs[0].decisionMessages },
       snapshot,

@@ -205,6 +205,23 @@ test('P2-2: replaceDisplayAvatarMacros resets AVATAR_MACRO_RE.lastIndex before .
   assert.equal(replaced, '<img src="/avatars/u.png">')
 })
 
+test('只读 Helper 以真实消息 ID、可见角色和已选候选为准，不执行候选内的宏', () => {
+  const win = { getLastMessageId: () => 45 }
+  const state = { messages: [
+    { role: 'assistant', message_id: 0, stub: true },
+    { role: 'tavern-helper', tavernRole: 'user', message_id: 41, text: '玩家' },
+    { role: 'assistant', message_id: 42, message: 'A', swipe_id: 1, swipes: ['A', 'B{{roll::1d6}}{{setvar::x::1}}', 'C'] },
+    { role: 'assistant', message_id: 43, placeholder: true, text: '' },
+    { role: 'user', message_id: 44, text: '不可见', is_hidden: true },
+    { role: 'assistant', message_id: 45, text: '废稿', regenerationDiscarded: true }
+  ] }
+  loadInstallHelperMacroApi()({ window: win, context: () => state })
+  const template = '{{lastMessage}}:{{lastMessageId}}|{{lastUserMessage}}:{{lastUserMessageId}}|{{lastCharMessageId}}|{{firstIncludedMessageId}}|{{currentSwipeId}}/{{lastSwipeId}}'
+  assert.equal(win.substituteMacros(template), 'B{{roll::1d6}}{{setvar::x::1}}:42|玩家:41|42|41|2/3')
+  state.messages[2].swipes[1] = 'B'
+  assert.equal(win.substituteMacros(template), renderTavernMacros(template, { messages: state.messages }).text)
+})
+
 test('client installTavernHelperMacroApi resolves read-only identity/time/history/trim macros without running writes or dice', () => {
   const installMacros = loadInstallHelperMacroApi()
   let state = {

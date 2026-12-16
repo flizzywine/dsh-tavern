@@ -1,6 +1,52 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { renderTavernMacros } from '../tavern-plugin/lib/domain/tavern-macro-engine.js'
+import { deriveMessageContext, renderTavernMacros } from '../tavern-plugin/lib/domain/tavern-macro-engine.js'
+import { resolveRuntimeMacroText } from '../tavern-plugin/lib/domain/runtime-content-projection.js'
+import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
+
+const summary = '{{lastMessage}}:{{lastMessageId}}|{{lastUserMessage}}:{{lastUserMessageId}}|{{lastCharMessage}}:{{lastCharMessageId}}|{{firstIncludedMessageId}}:{{firstDisplayedMessageId}}|{{currentSwipeId}}/{{lastSwipeId}}'
+
+test('消息宏使用物理楼层、已选候选和本次输入，冻结后不再读取历史', () => {
+  const messages = createScopedMessages(10000, [
+    [1, { role: 'user', text: '未加载', stub: true }],
+    [42, { role: 'tavern-helper', tavernRole: 'user', text: '昨天' }],
+    [9996, { role: 'tavern-helper', tavernRole: 'assistant', text: '旧回答', swipeId: 1, swipes: ['A', 'B', 'C'] }],
+    [9997, { role: 'assistant', text: '隐藏', is_hidden: true }],
+    [9998, { role: 'assistant', text: '已丢弃', regenerationDiscarded: true }],
+    [9999, { role: 'assistant', placeholder: true, text: '' }]
+  ])
+  assert.equal(renderTavernMacros(summary, { messages }).text, 'B:9996|昨天:42|B:9996|42:42|2/3')
+  const messageContext = deriveMessageContext({ messages, currentInput: { text: '今天', requestId: 'q1' } })
+  assert.ok(Object.isFrozen(messageContext))
+  messages[9996].swipes[1] = '已改变'
+  const guarded = new Proxy([{}], { get() { throw new Error('不应二次读取历史') } })
+  assert.equal(resolveRuntimeMacroText(summary, { messages: guarded, messageContext }).text, '今天:10000|今天:10000|B:9996|42:42|2/3')
+})
+
+test('同一请求及重生成复用玩家楼层；不同请求的相同文本不误去重', () => {
+  const messages = [
+    { role: 'assistant', message_id: 50, message: '开场' },
+    { role: 'user', message_id: 51, text: '继续', source: { kind: 'user', rpcId: 'q1' }, placeholder: true },
+    { role: 'assistant', message_id: 52, text: '', placeholder: true }
+  ]
+  const run = currentInput => renderTavernMacros(summary, { messages, currentInput }).text
+  assert.equal(run({ text: '继续', requestId: 'q1' }), '继续:51|继续:51|开场:50|50:50|1/1')
+  assert.equal(run({ text: '继续', requestId: 'q2' }), '继续:53|继续:53|开场:50|50:50|1/1')
+  messages[1].placeholder = false
+  messages[2] = { role: 'assistant', message_id: 52, text: '旧生成', regenerationDiscarded: true }
+  assert.equal(run({ text: '继续', requestId: 'q3', regenerate: true }), '继续:51|继续:51|开场:50|50:50|1/1')
+  assert.equal(renderTavernMacros(summary, { messages: [], currentInput: { text: '你好' } }).text, '你好:0|你好:0|:-1|0:0|1/1')
+})
+
+test('摘要不把系统楼层计入用户或角色，尊重受限历史的显式楼层号和已编辑的玩家输入', () => {
+  const messages = [
+    { role: 'user', message_id: 40, text: '编辑后', sourceText: '之前', bodyEdit: { role: 'user' } },
+    { role: 'assistant', message_id: 42, swipe_id: 9, swipes: ['备选', '最终'] },
+    { role: 'tavern-helper', tavernRole: 'system', message_id: 43, text: '系统' },
+    { role: 'user', message_id: 44, text: 'hidden', tavernHidden: true }
+  ]
+  assert.equal(renderTavernMacros(summary, { messages, firstIncludedMessageId: 42 }).text, '系统:43|编辑后:40|最终:42|42:40|2/2')
+})
 
 test('legacy identity tags (<USER>, <BOT>, <CHAR>, <GROUP>, <CHARIFNOTGROUP>) resolve cleanly', () => {
   const fastBot = renderTavernMacros('hi <USER> and <BOT> / <CHAR>', { userName: 'Alice', charName: 'Seraphina' })

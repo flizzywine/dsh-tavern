@@ -1,4 +1,5 @@
 import { inputAttachments } from './player-input-content.js'
+import { deriveMessageContext } from './tavern-macro-engine.js'
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
@@ -7,13 +8,16 @@ function role(value) {
   return value === 'user' || value === 'assistant' ? value : 'system'
 }
 
-function macro(text, resolveMacros, state, card, extra = {}) {
+function macro(text, resolveMacros, state, card, extra, original) {
   const result = resolveMacros(str(text), {
     charName: str(card.name),
     card,
     persona: str(extra.persona),
-    messages: extra.messages,
-    lastUserMessage: str(extra.lastUserMessage),
+    model: extra.model,
+    maxPrompt: extra.maxPrompt,
+    messageContext: extra.messageContext,
+    lastUserMessage: extra.messageContext.lastUserMessage,
+    original,
     now: extra.now,
     macroState: state
   })
@@ -93,10 +97,11 @@ function markerMessages(identifier, input) {
   }
 }
 
-function overrideContent(entry, card) {
-  if (entry.forbidOverrides !== true && entry.identifier === 'main' && str(card.system_prompt).trim() !== '') return card.system_prompt
-  if (entry.forbidOverrides !== true && entry.identifier === 'jailbreak' && str(card.post_history_instructions).trim() !== '') return card.post_history_instructions
-  return entry.content
+function promptContent(entry, card) {
+  const override = entry.identifier === 'main' ? card.system_prompt
+    : entry.identifier === 'jailbreak' ? card.post_history_instructions : undefined
+  if (entry.forbidOverrides !== true && str(override).trim()) return { content: override, original: entry.content }
+  return { content: entry.content }
 }
 
 /**
@@ -169,14 +174,10 @@ export function compileSillyTavernRequest(options = {}) {
   if (inputText !== '' || options.inputAttachments?.length) {
     history.push({ role: 'user', content: inputText, ...(options.inputAttachments?.length ? { inputAttachments: inputAttachments(options.inputAttachments) } : {}), source: { kind: 'current-input' } })
   }
-  const now = options.now ?? Date.now()
-  let lastUserMessage = inputText
-  if (lastUserMessage === '') {
-    for (let i = history.length - 1; i >= 0; i -= 1) {
-      if (history[i].role === 'user' && str(history[i].content).trim() !== '') { lastUserMessage = str(history[i].content).trim(); break }
-    }
-  }
-  const macroExtra = { persona: str(options.persona), messages: history, lastUserMessage, now }
+  // Use the caller's original floors, not the prompt array that we project
+  // in place and later splice depth entries into.
+  const messageContext = deriveMessageContext({ messages: options.history, currentInput: { text: inputText } })
+  const macroExtra = { persona: str(options.persona), model: options.model, maxPrompt: options.maxPrompt, messageContext, now: options.now ?? Date.now() }
   for (const [index, item] of history.entries()) {
     const rendered = macro(item.content, resolveMacros, state, card, macroExtra)
     const messageRole = role(item.role)
@@ -203,9 +204,9 @@ export function compileSillyTavernRequest(options = {}) {
     return (Number(right.injectionDepth) || 0) - (Number(left.injectionDepth) || 0) || (Number(left.injectionOrder) || 0) - (Number(right.injectionOrder) || 0)
   })
   for (const entry of absolute) {
-    const content = overrideContent(entry, card)
+    const { content, original } = promptContent(entry, card)
     validatePromptText?.(content, entry)
-    const rendered = macro(content, resolveMacros, state, card, macroExtra)
+    const rendered = macro(content, resolveMacros, state, card, macroExtra, original)
     diagnostics.push(...rendered.diagnostics)
     if (rendered.text.trim() === '') continue
     history.splice(Math.max(0, history.length - (Number(entry.injectionDepth) || 0)), 0, {
@@ -223,11 +224,11 @@ export function compileSillyTavernRequest(options = {}) {
       worldInfoBefore: str(options.worldInfoBefore),
       worldInfoAfter: str(options.worldInfoAfter)
     })
-    const values = marker === null ? [{ role: entry.role, content: overrideContent(entry, card) }] : marker
+    const values = marker === null ? [{ role: entry.role, ...promptContent(entry, card) }] : marker
     for (const value of values) {
       const alreadyProjected = value.source && (value.source.kind === 'chat-history' || value.source.kind === 'current-input' || value.source.kind === 'preset-depth')
       if (!alreadyProjected) validatePromptText?.(value.content, entry, marker !== null)
-      const rendered = alreadyProjected ? { text: value.content, diagnostics: [] } : macro(value.content, resolveMacros, state, card, macroExtra)
+      const rendered = alreadyProjected ? { text: value.content, diagnostics: [] } : macro(value.content, resolveMacros, state, card, macroExtra, value.original)
       diagnostics.push(...rendered.diagnostics)
       if (rendered.text.trim() === '' && !value.inputAttachments?.length) continue
       messages.push({

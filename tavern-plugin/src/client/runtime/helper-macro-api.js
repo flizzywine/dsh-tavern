@@ -76,22 +76,34 @@ function installTavernHelperMacroApi({window, context}) {
             const raw = Array.isArray(state.messages) ? state.messages : (typeof window.getChatMessages === 'function' ? window.getChatMessages() : null);
             const list = Array.isArray(raw) ? raw : [];
             let lastMessage = '', lastUserMessage = '', lastCharMessage = '';
-            let lastMessageId = window.getLastMessageId?.() ?? -1;
+            let lastMessageId = list.length ? -1 : (window.getLastMessageId?.() ?? -1);
+            let currentSwipeId = 1, lastSwipeId = 1;
             let lastUserMessageId = -1, lastCharMessageId = -1, firstIncludedMessageId = -1, firstDisplayedMessageId = -1;
             for (let i = 0; i < list.length; i += 1) {
                 const row = list[i];
-                if (!row || row.hidden === true || row.tavernHidden === true || row.is_hidden === true || row.regenerationDiscarded === true) continue;
-                const msgId = Number.isInteger(row.message_id) ? row.message_id : i;
+                if (!row || row.stub === true || row.hidden === true || row.tavernHidden === true || row.is_hidden === true || row.regenerationDiscarded === true) continue;
+                const msgId = Number.isSafeInteger(row.message_id) && row.message_id >= 0 ? row.message_id : i;
+                const count = Array.isArray(row.swipes) && row.swipes.length ? row.swipes.length : 1;
+                const selected = Number(row.swipeId ?? row.swipe_id);
+                const swipe = Number.isSafeInteger(selected) ? Math.max(0, Math.min(count - 1, selected)) : 0;
+                const choice = Array.isArray(row.swipes) && typeof row.swipes[swipe] === 'string' ? row.swipes[swipe] : undefined;
+                const body = Array.isArray(row.content) ? row.content.filter(item => item?.type === 'text').map(item => item.text).join('\n') : row.content;
+                const text = row.bodyEdit?.role === 'user' && typeof row.text === 'string' ? row.text
+                    : String(choice ?? row.sourceText ?? row.text ?? row.message ?? row.mes ?? body ?? '');
+                if (row.placeholder === true && !text.trim()) continue;
                 if (firstDisplayedMessageId < 0) firstDisplayedMessageId = msgId;
                 if (firstIncludedMessageId < 0) firstIncludedMessageId = msgId;
-                const text = String(row.sourceText ?? row.text ?? row.message ?? '');
-                const role = row.role || (row.is_user === true ? 'user' : (row.is_system === true ? 'system' : 'assistant'));
+                const role = row.role === 'tavern-helper' ? row.tavernRole || 'assistant'
+                    : row.role || (row.is_system === true ? 'system' : row.is_user === true ? 'user' : row.is_user === false ? 'assistant' : undefined);
                 lastMessage = text;
                 lastMessageId = msgId;
                 if (role === 'user') { lastUserMessage = text; lastUserMessageId = msgId; }
-                else if (role === 'assistant' || role === 'char') { lastCharMessage = text; lastCharMessageId = msgId; }
+                else if (role === 'assistant' || role === 'char') {
+                    lastCharMessage = text; lastCharMessageId = msgId;
+                    currentSwipeId = swipe + 1; lastSwipeId = count;
+                }
             }
-            return { lastMessage, lastUserMessage, lastCharMessage, lastMessageId, lastUserMessageId, lastCharMessageId, firstIncludedMessageId, firstDisplayedMessageId };
+            return { lastMessage, lastUserMessage, lastCharMessage, lastMessageId, lastUserMessageId, lastCharMessageId, firstIncludedMessageId, firstDisplayedMessageId, currentSwipeId, lastSwipeId };
         }
         let msgs = null;
         const getMsgs = () => msgs || (msgs = messageContext());
@@ -109,7 +121,7 @@ function installTavernHelperMacroApi({window, context}) {
         }).replace(/{{\s*noop(?:\s*::[^{}]*)?\s*}}/gi, '')
             .replace(/{{\s*time(?:_|\s*::?\s*)(UTC[+-]\d+(?::\d+)?)\s*}}/gi, function (_m, offset) {
                 return formatUtcOffsetTime(offset);
-            }).replace(/{{\s*(user|char|group|groupNotMuted|charIfNotGroup|notChar|description|personality|scenario|persona|mesExamples|mesExamplesRaw|lastMessage|lastUserMessage|lastCharMessage|lastMessageId|lastUserMessageId|lastCharMessageId|firstIncludedMessageId|firstDisplayedMessageId|messageId|userAvatarPath|charAvatarPath|user_avatar|char_avatar|newline|time|date|weekday|isotime|isodate)\s*}}|<(user|char|bot|group|charIfNotGroup)>/gi, function (_match, name, legacy) {
+            }).replace(/{{\s*(user|char|group|groupNotMuted|charIfNotGroup|notChar|description|personality|scenario|persona|mesExamples|mesExamplesRaw|lastMessage|lastUserMessage|lastCharMessage|lastMessageId|lastUserMessageId|lastCharMessageId|firstIncludedMessageId|firstDisplayedMessageId|currentSwipeId|lastSwipeId|messageId|userAvatarPath|charAvatarPath|user_avatar|char_avatar|newline|time|date|weekday|isotime|isodate)\s*}}|<(user|char|bot|group|charIfNotGroup)>/gi, function (_match, name, legacy) {
             switch ((name || legacy).toLowerCase()) {
                 case 'user':
                 case 'notchar': return userName;
@@ -136,6 +148,8 @@ function installTavernHelperMacroApi({window, context}) {
                 case 'lastcharmessageid': return String(getMsgs().lastCharMessageId ?? -1);
                 case 'firstincludedmessageid': return String(getMsgs().firstIncludedMessageId ?? -1);
                 case 'firstdisplayedmessageid': return String(getMsgs().firstDisplayedMessageId ?? -1);
+                case 'currentswipeid': return String(getMsgs().currentSwipeId);
+                case 'lastswipeid': return String(getMsgs().lastSwipeId);
                 case 'newline': return '\n';
                 case 'time':
                 case 'isotime': return `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;

@@ -2,7 +2,7 @@ import { applyOpeningCommand } from './opening-command.js'
 import { ensureOpeningTurn, releaseOpeningTurn, sessionEvents, appendSessionEvent, withSurfaceEditTurn } from './session-events.js'
 import { nativeOpeningMessageId } from './native-opening.js'
 import { cardOpeningChoices } from './card-openings.js'
-import { isDisplayOnlyGreeting, projectOpeningGreeting } from './opening-greeting.js'
+import { isDisplayOnlyGreeting, openingMacroContext, projectOpeningGreeting } from './opening-greeting.js'
 import { projectOpeningCommit } from './runtime-content-projection.js'
 import { OFFICIAL_MVU_VERSION } from './official-mvu-assets.js'
 import { createScriptContinuity } from './script-continuity.js'
@@ -149,7 +149,7 @@ export function createConversationInitialization(options) {
       }
     }
     const greeting = projectOpeningGreeting({ card, choices: openingChoices, openingId: chatMode === 'card' ? '' : str(openingId),
-      macroState, extensions: openingExtensions, preset: runtimePresetSnapshot, usesMvu,
+      macroState, playerPersona, extensions: openingExtensions, preset: runtimePresetSnapshot, usesMvu,
       keepGreeting: preparation?.startCommand?.keepGreeting, timestamp: now() })
     // connectWorkspace 返回时，Agent 注册偶尔仍在异步完成。先等到原生会话可写，
     // 再落盘 Tavern 对话，避免失败时留下只有映射、没有原生开场白的半初始化记录。
@@ -305,7 +305,7 @@ export function createConversationInitialization(options) {
     if (typeof chat.openingText === 'string') return chat.openingText
     const greeting = Array.isArray(chat.messages) ? chat.messages.find(message => message && message.greeting === true && typeof message.text === 'string') : undefined
     if (greeting !== undefined) return greeting.text
-    const projection = projectOpeningCommit(card.first_mes, { charName: str(card && card.name), macroState: chat.macroState || {} })
+    const projection = projectOpeningCommit(card.first_mes, openingMacroContext(card, chat.macroState || {}, chat.playerPersona))
     Object.assign(chat.macroState || (chat.macroState = {}), projection.macroState)
     return projection.renderedText
   }
@@ -422,7 +422,7 @@ export function createConversationInitialization(options) {
       // Its empty save is indistinguishable from a discarded chooser.
       if (choices.length && choices.every(choice => choice.text.trim() !== '')) {
         const extensions = await cards.extensions(chat.cardPath, chat)
-        const greeting = projectOpeningGreeting({ card, choices, macroState: chat.macroState, extensions,
+        const greeting = projectOpeningGreeting({ card, choices, macroState: chat.macroState, playerPersona: chat.playerPersona, extensions,
           preset: chat.runtimePresetSnapshot, presetOverrides: chat.regexOverrides?.preset,
           usesMvu: chat.mvu?.enabled === true, timestamp: chat.createdAt || now() })
         if (isDisplayOnlyGreeting(greeting.row, greeting.nativeText)) {

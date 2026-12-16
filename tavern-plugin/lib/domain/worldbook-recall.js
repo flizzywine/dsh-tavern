@@ -4,6 +4,8 @@ import { staticWorldbookContent } from './worldbook-entry-classification.js'
 import { hasWorldbookStateReads, worldbookPlacement } from './worldbook-placement.js'
 import { entryRandom, hasWorldbookRandom } from './worldbook-random.js'
 import { projectAgentContent } from './runtime-content-projection.js'
+import { deriveMessageContext } from './tavern-macro-engine.js'
+import { playerPersonaDescription } from './player-personas.js'
 import { hasTavernHelperVariableMacro, renderTavernHelperVariableMacros } from './tavern-helper-variable-macros.js'
 import { tavernPromptMessageVariables } from './tavern-helper-context.js'
 import { activateWorldBook, promptOrder, worldBookSettings } from './worldbook-activation.js'
@@ -244,7 +246,7 @@ export async function prepareTemplateWorldbook(worldBook, runtime, chat, globals
 
 /** Resolve one request's activation passes with stable randomness and one cache
  * for controller outputs. Callers choose which recalled entries need rendering. */
-export async function projectWorldBookRequest({ worldBook, recall, chat = recall.chat, runtime, globalVariables, randomSeed, now, signal,
+export async function projectWorldBookRequest({ worldBook, recall, chat = recall.chat, runtime, globalVariables, randomSeed, now, signal, turnMacros,
   preparedActivations = worldBook?.templateActivationRequests || [],
   select = entries => ({ selectedEntries: entries, toRender: entries.filter(isWorldBookTemplateEntry) }),
   includeConstants, renderCache = new Map(), cacheReaders, regexScripts, regexOptions }) {
@@ -254,6 +256,9 @@ export async function projectWorldBookRequest({ worldBook, recall, chat = recall
   }
   const randomValues = []
   const nextRandom = entryRandom(randomSeed, 'activation')
+  const messageContext = turnMacros?.messageContext ?? (includeConstants && deriveMessageContext({
+    messages: chat?.messages, currentInput: recall.userTextInHistory ? undefined : { text: recall.userText, regenerate: chat?.regenInProgress }
+  }))
   let activationRequests = preparedActivations
   for (let pass = 0; pass < 16; pass++) {
     signal?.throwIfAborted()
@@ -262,7 +267,7 @@ export async function projectWorldBookRequest({ worldBook, recall, chat = recall
     const { entries = [], diagnostics = [], scanSources = [] } = prepareWorldBookRecall({ ...recall, activationRequests, random })
     const { selectedEntries, toRender } = select(entries)
     const projection = await projectWorldBookTemplates({ worldBook, selectedEntries: toRender, runtime, chat, card: recall.card,
-      globalVariables, activationRequests, randomSeed, now, includeConstants, renderCache, cacheReaders, regexScripts, regexOptions })
+      globalVariables, activationRequests, randomSeed, now, turnMacros, messageContext, includeConstants, renderCache, cacheReaders, regexScripts, regexOptions })
     const next = [...preparedActivations, ...projection.activationRequests]
     if (activationKey(next) === activationKey(activationRequests)) return { selectedEntries, toRender, projection, activationRequests, diagnostics, scanSources }
     activationRequests = next
@@ -292,6 +297,8 @@ export async function projectWorldBookTemplates(input = {}) {
     message: messageVariables
   }
   let macroState = clone(input.chat?.macroState || {})
+  const persona = playerPersonaDescription(input.chat, input.card?.name)
+  const messageContext = input.messageContext ?? (input.includeConstants && deriveMessageContext({ messages: input.chat?.messages }))
   const regexOptions = input.regexOptions ?? { regexScripts: input.regexScripts,
     charName: input.card?.name || input.chat?.cardName || '', userName: macroState.userName || '你' }
   function renderHelperMacros(text) {
@@ -390,7 +397,7 @@ export async function projectWorldBookTemplates(input = {}) {
       ? projectAgentContent(result.text, {
         charName: str(input.card?.name),
         card: input.card,
-        messages: input.chat?.messages,
+        persona, ...input.turnMacros, messageContext,
         macroState,
         random,
         randomSeed: input.randomSeed ? `${input.randomSeed}:${entry.ref}` : undefined,

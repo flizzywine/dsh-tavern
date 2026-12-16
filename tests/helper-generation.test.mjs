@@ -79,6 +79,33 @@ test('generateRaw scans temporary injections without sending scan-only text, and
   assert.deepEqual(chat.tavernScriptPrompts, [], 'temporary injections never mutate the chat')
 })
 
+for (const raw of [false, true]) test(`Helper 实际请求使用后台选路、预算、候选和本次输入，世界书正则只处理一次（显式顺序=${raw}）`, async () => {
+  const fixture = generationContext()
+  const chat = { ...fixture.chat, sessionId: 'story', cardPath: 'cards/hero.json', playerPersona: { description: 'doctor' },
+    messages: [{ role: 'assistant', swipeId: 1, swipes: ['a', 'b', 'c'] }] }
+  const card = { ...fixture.card, description: 'ctx={{model}}/{{maxPrompt}}/{{persona}}/{{lastMessage}}/{{lastMessageId}}/{{currentSwipeId}}/{{lastSwipeId}}' }
+  const selection = { provider: 'p', model: 'background' }
+  const requests = [], budgets = []
+  const invoke = generationRpc({ helperGenerationTasks: createHelperGenerationTasks(), chatForSession: async () => chat,
+    readChatCard: async () => card, worldBooks: { bound: async () => fixture.worldBook },
+    readCardExtensions: async () => ({ regexScripts: [{ placement: [5], findRegex: 'Constant', replaceString: 'Constant!' }] }),
+    helperGenerationPreset: async () => fixture.presetSnapshot,
+    resolveHelperModel: async (id, maxTokens) => { budgets.push([id, maxTokens]); return { selection, model: selection.model, maxPrompt: 8192 - maxTokens } },
+    callModel: async request => { requests.push(request); return 'done' } })
+  await invoke(raw ? 'generateTavernHelperRaw' : 'generateTavernHelper', { sessionId: 'story', config: {
+    ...(raw ? { ordered_prompts: ['world_info_before', 'char_description', 'chat_history'] } : {}),
+    custom_api: { max_tokens: 512, model: 'ignored' }, user_input: 'now',
+    injects: [{ position: 'in_chat', depth: 0, role: 'system', content: 'NOTE' }]
+  } })
+  assert.equal(requests.length, 1)
+  const texts = requests[0].messages.map(message => message.content[0].text)
+  assert.ok(texts.includes('ctx=background/7680/doctor/now/1/2/3'), JSON.stringify(texts))
+  assert.ok(texts.includes('Constant! lore'))
+  assert.deepEqual(budgets, [['story', 512]])
+  assert.deepEqual(requests[0].selection, selection)
+  assert.equal(requests[0].maxTokens, 512)
+})
+
 test('generate rejects unsupported or malformed inputs before calling the model', async () => {
   for (const config of [null, [], { image: 'image.png' }, { tools: [{}] }, { json_schema: {} }, { user_input: 3 }, { max_chat_history: -1 },
     { overrides: { chat_history: { prompts: [{ role: 'tool', content: 'wrong' }] } } },

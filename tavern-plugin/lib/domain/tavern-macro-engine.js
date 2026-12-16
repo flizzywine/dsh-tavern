@@ -8,6 +8,7 @@ import { ELSE_MARKER } from '../vendor/sillytavern-macros/constants.js'
 import { isFalseBoolean } from '../vendor/sillytavern-macros/runtime.js'
 import { resolveUserAvatarUrl, resolveCharAvatarUrl } from './avatar-macros.js'
 import { entryRandom } from './worldbook-random-sequence.js'
+import { presentMessages } from './scoped-messages.js'
 
 let registered = false
 
@@ -125,67 +126,107 @@ function randomChoicesOf(args) {
   return splitEscapedChoices(single)
 }
 
-function rowTextOf(row) {
-  if (typeof row?.sourceText === 'string') return row.sourceText
-  if (typeof row?.text === 'string') return row.text
-  if (typeof row?.message === 'string') return row.message
-  if (typeof row?.content === 'string') return row.content
-  if (Array.isArray(row?.content)) {
+function rowTextOf(row, swipe) {
+  if (row.bodyEdit?.role === 'user' && typeof row.text === 'string') return row.text
+  if (Array.isArray(row.swipes) && typeof row.swipes[swipe] === 'string') return row.swipes[swipe]
+  if (typeof row.sourceText === 'string') return row.sourceText
+  if (typeof row.text === 'string') return row.text
+  if (typeof row.message === 'string') return row.message
+  if (typeof row.mes === 'string') return row.mes
+  if (typeof row.content === 'string') return row.content
+  if (Array.isArray(row.content)) {
     return row.content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n')
   }
   return ''
 }
 
-function isVisibleMessageRow(row) {
-  if (!row || typeof row !== 'object') return false
-  if (row.hidden === true || row.tavernHidden === true || row.is_hidden === true || row.regenerationDiscarded === true) return false
-  if (row.role === 'assistant' && row.placeholder === true && rowTextOf(row).trim() === '') return false
-  return true
+function messageRole(row) {
+  if (row.role === 'tavern-helper') return row.tavernRole || 'assistant'
+  if (row.role) return row.role
+  if (row.is_system === true) return 'system'
+  if (row.is_user === true) return 'user'
+  if (row.is_user === false) return 'assistant'
 }
 
-function deriveMessageContext(context) {
+/** Freeze only scalar values: later template projection or depth insertion must
+ * not mutate history macros. Sparse Chat windows retain their physical ids. */
+export function deriveMessageContext(context = {}) {
   const rows = Array.isArray(context.messages) ? context.messages : []
+  const input = context.currentInput
+  const inputText = str(input?.text).trim()
+  const requestId = str(input?.requestId).trim()
+  let nextId = rows.length
+  let existingInputId = -1
   let lastMessage = ''
   let lastUserMessage = ''
   let lastCharMessage = ''
   let lastMessageId = -1
   let lastUserMessageId = -1
   let lastCharMessageId = -1
-  let firstIncludedMessageId = -1
-  let firstDisplayedMessageId = -1
+  let firstId = -1, firstIncluded = -1
+  const start = context.historyStartIndex ?? 0
+  let currentSwipeId = 1, lastSwipeId = 1
   let lastMessageAt = NaN
-  for (let i = 0; i < rows.length; i += 1) {
-    const row = rows[i]
-    if (!isVisibleMessageRow(row)) continue
-    if (firstDisplayedMessageId < 0) firstDisplayedMessageId = i
-    if (firstIncludedMessageId < 0) firstIncludedMessageId = i
-    const text = rowTextOf(row)
+  // presentMessages returns the original list for dense and lazy histories.
+  // For sparse windows enumerate only the loaded keys, not every missing floor.
+  const loaded = presentMessages(rows)
+  const indices = loaded === rows ? null : Object.keys(rows).map(Number).sort((a, b) => a - b)
+  for (let i = 0; i < loaded.length; i += 1) {
+    const row = loaded[i]
+    if (!row || typeof row !== 'object') continue
+    const id = Number.isSafeInteger(row.message_id) && row.message_id >= 0 ? row.message_id : (indices?.[i] ?? i)
+    nextId = Math.max(nextId, id + 1)
+    if (row.stub === true || row.hidden === true || row.tavernHidden === true || row.is_hidden === true || row.regenerationDiscarded === true) continue
+    const role = messageRole(row)
+    const count = Array.isArray(row.swipes) && row.swipes.length ? row.swipes.length : 1
+    const selected = Number(row.swipeId ?? row.swipe_id)
+    const swipe = Number.isSafeInteger(selected) ? Math.max(0, Math.min(count - 1, selected)) : 0
+    const text = rowTextOf(row, swipe)
+    if (role === 'user' && inputText) {
+      const savedId = str(row.source?.rpcId ?? row.requestId).trim()
+      if ((requestId && requestId === savedId) || (row.placeholder && (!requestId || !savedId) && text.trim() === inputText)) existingInputId = id
+    }
+    if (row.placeholder === true && !text.trim()) continue
+    if (firstId < 0) firstId = id
+    if (id < start || (context.regenerationTarget && row.messageUid === context.regenerationTarget)) continue
+    if (firstIncluded < 0) firstIncluded = id
     lastMessage = text
-    lastMessageId = i
+    lastMessageId = id
     const ts = resolveTimestampMs(row.createdAt ?? row.updatedAt ?? row.ts ?? row.send_date ?? row.timestamp)
     if (Number.isFinite(ts)) lastMessageAt = ts
-    if (row.role === 'user') {
+    if (role === 'user') {
       lastUserMessage = text
-      lastUserMessageId = i
-    } else if (row.role === 'assistant' || row.role === 'char' || (row.is_user === false && row.is_system !== true)) {
+      lastUserMessageId = id
+    } else if (role === 'assistant' || role === 'char') {
       lastCharMessage = text
-      lastCharMessageId = i
+      lastCharMessageId = id
+      currentSwipeId = swipe + 1
+      lastSwipeId = count
     }
   }
-  const explicitAt = resolveTimestampMs(context.lastMessageAt)
-  return {
-    lastMessage: context.lastMessage !== undefined && context.lastMessage !== null ? str(context.lastMessage) : lastMessage,
-    lastUserMessage: str(context.lastUserMessage) !== '' ? str(context.lastUserMessage) : lastUserMessage,
-    lastCharMessage: context.lastCharMessage !== undefined && context.lastCharMessage !== null ? str(context.lastCharMessage) : lastCharMessage,
-    lastMessageId: context.lastMessageId !== undefined && context.lastMessageId !== null ? str(context.lastMessageId) : String(lastMessageId),
-    lastUserMessageId: context.lastUserMessageId !== undefined && context.lastUserMessageId !== null ? str(context.lastUserMessageId) : String(lastUserMessageId),
-    lastCharMessageId: context.lastCharMessageId !== undefined && context.lastCharMessageId !== null ? str(context.lastCharMessageId) : String(lastCharMessageId),
-    firstIncludedMessageId: context.firstIncludedMessageId !== undefined && context.firstIncludedMessageId !== null ? str(context.firstIncludedMessageId) : String(firstIncludedMessageId),
-    firstDisplayedMessageId: context.firstDisplayedMessageId !== undefined && context.firstDisplayedMessageId !== null ? str(context.firstDisplayedMessageId) : String(firstDisplayedMessageId),
-    lastMessageAt: Number.isFinite(explicitAt) ? explicitAt : lastMessageAt,
-    currentSwipeId: context.currentSwipeId !== undefined && context.currentSwipeId !== null ? str(context.currentSwipeId) : '1',
-    lastSwipeId: context.lastSwipeId !== undefined && context.lastSwipeId !== null ? str(context.lastSwipeId) : '1'
+  // A regeneration reuses the original player floor. Identical text alone is
+  // not evidence that a separate player request has already been recorded.
+  if (inputText && input.regenerate !== true) {
+    const id = existingInputId >= 0 ? existingInputId : nextId
+    if (firstId < 0 || id < firstId) firstId = id
+    if (firstIncluded < 0 || id < firstIncluded) firstIncluded = id
+    if (id >= lastUserMessageId) { lastUserMessage = inputText; lastUserMessageId = id }
+    if (id >= lastMessageId) { lastMessage = inputText; lastMessageId = id }
   }
+  const explicitAt = resolveTimestampMs(context.lastMessageAt)
+  return Object.freeze({
+    lastMessage: str(context.lastMessage ?? lastMessage),
+    lastUserMessage: str(context.lastUserMessage) || lastUserMessage,
+    lastCharMessage: str(context.lastCharMessage ?? lastCharMessage),
+    lastMessageId: str(context.lastMessageId ?? lastMessageId),
+    lastUserMessageId: str(context.lastUserMessageId ?? lastUserMessageId),
+    lastCharMessageId: str(context.lastCharMessageId ?? lastCharMessageId),
+    firstIncludedMessageId: str(context.firstIncludedMessageId ?? firstIncluded),
+    firstDisplayedMessageId: str(context.firstDisplayedMessageId ?? firstId),
+    lastMessageAt: Number.isFinite(explicitAt) ? explicitAt : lastMessageAt,
+    currentSwipeId: str(context.currentSwipeId ?? currentSwipeId),
+    lastSwipeId: str(context.lastSwipeId ?? lastSwipeId)
+  })
 }
 
 function variableStore(initial = {}) {
@@ -316,10 +357,12 @@ function registerMacros() {
     })
   }
 
-  MacroRegistry.registerMacro('model', { category: MacroCategory.STATE, handler: ({ env }) => str(env.system?.model) })
-  MacroRegistry.registerMacro('maxPrompt', { category: MacroCategory.STATE, handler: ({ env }) => str(env.system?.maxPrompt) })
-  MacroRegistry.registerMacro('lastGenerationType', { category: MacroCategory.STATE, handler: ({ env }) => str(env.system?.lastGenerationType) })
-  MacroRegistry.registerMacro('isMobile', { category: MacroCategory.STATE, handler: ({ env }) => (env.system?.isMobile ? 'true' : 'false') })
+  for (const name of ['model', 'maxPrompt', 'lastGenerationType', 'isMobile']) {
+    MacroRegistry.registerMacro(name, {
+      category: MacroCategory.STATE,
+      handler: ({ env, rawOriginal }) => isPreserveVolatile(env) ? rawOriginal : str(env.system?.[name])
+    })
+  }
 
   MacroRegistry.registerMacro('newline', { category: MacroCategory.UTILITY, handler: () => '\n' })
   MacroRegistry.registerMacro('space', {
@@ -604,7 +647,7 @@ export function renderTavernMacros(text, context = {}) {
     content: source,
     names: { user: userName, char: charName, group: str(context.group) || charName },
     avatars: { user: resolveUserAvatarUrl(context), char: resolveCharAvatarUrl(context) },
-    messages: deriveMessageContext(context),
+    messages: context.messageContext ?? deriveMessageContext(context),
     character: {
       description: str(context.description ?? context.card?.description),
       personality: str(context.personality ?? context.card?.personality),
@@ -641,6 +684,9 @@ export function renderTavernMacros(text, context = {}) {
   for (let pass = 0; pass < 3; pass += 1) {
     env.content = rendered
     const evaluated = collectMacroDiagnostics(() => MacroEngine.evaluate(rendered, env))
+    // Only the overriding prompt can refer back to the original. Its contents
+    // may contain ordinary macros but cannot recursively include themselves.
+    env.extra.original = ''
     diagnostics.push(...evaluated.diagnostics)
     if (evaluated.value === rendered) break
     rendered = evaluated.value

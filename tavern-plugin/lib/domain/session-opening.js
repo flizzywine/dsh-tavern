@@ -228,7 +228,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
       const previousRow = current.messages[0]
       const greeting = projectOpeningGreeting({
         card, choices: cardOpeningChoices(card), openingId: selected.id, extensions,
-        macroState: { userName: current.macroState.userName, local: {}, global: {} },
+        macroState: { userName: current.macroState.userName, local: {}, global: {} }, playerPersona: current.playerPersona,
         preset: current.runtimePresetSnapshot, presetOverrides: current.regexOverrides?.preset,
         usesMvu: current.mvu?.enabled, previousRow, selectionRevision: lifecycle + 1
       })

@@ -31,6 +31,8 @@ function macroProjection(value, options = {}) {
     randomSeed: options.randomSeed,
     random: options.random,
     messages: options.messages,
+    messageContext: options.messageContext,
+    currentInput: options.currentInput,
     card: options.card,
     persona: options.persona,
     group: options.group,

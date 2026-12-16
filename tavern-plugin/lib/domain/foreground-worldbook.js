@@ -7,6 +7,7 @@ import { worldbookRandomState, hasWorldbookRandom, entryRandom } from './worldbo
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
 import { fingerprint, isMvuCodeEntry, isMvuUpdateEntry, isWorldBookTemplateEntry, prepareTemplateWorldbook, projectWorldBookRequest, worldbookTemplatesEnabled } from './worldbook-recall.js'
 import { applyWorldbookRegex } from './tavern-regex-display.js'
+import { needsPromptBudget } from './runtime-presets.js'
 
 /** Persist only preprocessing differences. Original bodies stay authoritative in
  * the bound worldbook, never copied wholesale into a Chat header cache. */
@@ -47,17 +48,17 @@ function unreadCharacterDesigns(worldBook, chat) {
 }
 
 /** One request uses one bound-book snapshot for both selection and rendering. */
-export function createForegroundWorldbook({ bound, runtime, globalVariables, templateSettings = () => undefined, scanText = () => '', readRegexScripts = () => [] }) {
+export function createForegroundWorldbook({ bound, runtime, globalVariables, templateSettings = () => undefined, scanText = () => '', readRegexScripts = () => [], resolveWorldbookBudget }) {
   const requests = new Map()
   const projectAutoInjection = createWorldbookAutoInjection()
   // `preparationKey` 只影响上游整书预处理的复用：历史迁移一轮一个 requestKey，
   // 但一本书在同一段迁移里并不变，预处理没必要每轮重跑一遍。
-  const project = async function project({ requestKey, preparationKey, chat, card, turn: nativeTurn, userText, userTextInHistory = false, worldBook: snapshot, purpose = 'generation', signal, staticStrategy, recentlyReadRefs = [], recentLookupTurns = null, worldbookEpoch = '' }) {
+  const project = async function project({ requestKey, preparationKey, chat, card, turn: nativeTurn, turnMacros, userText, userTextInHistory = false, worldBook: snapshot, purpose = 'generation', signal, staticStrategy, recentlyReadRefs = [], recentLookupTurns = null, worldbookEpoch = '' }) {
     try {
       // No bound book is an empty projection, including its request preparation cache.
       let worldBook = snapshot || await bound(chat.cardPath, card, chat, {purpose,userText}) || { view: { entries: [] } }
       const turn = Number([...(chat.messages || [])].reverse().find(message => message?.role === 'assistant')?.turn) || 0
-      const randomState = worldbookRandomState(chat, turn)
+      const randomState = worldbookRandomState(chat, turn, turnMacros?.now)
       const [templateRuntime, globals, settings, regexScripts] = await Promise.all([
         runtime(chat.sessionId),
         globalVariables(),
@@ -121,7 +122,14 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
         const preparedActivations = [...(worldBook?.templateActivationRequests || []), ...unreadCharacterDesigns(worldBook, chat), ...(worldBook?.pluginActivationRequests || [])]
         const previousState = previous?.requestKey === executionKey ? (await previous.result).virtualState : undefined
         const executionChat = previousState ? { ...chat, worldBookVirtualState: previousState } : chat
-        const projected = await projectNativeWorldbook({ worldBook, sourceEntries, chat: executionChat, card, templateRuntime, globals, preparedActivations, randomState, turn,
+        // A book may be the only source of {{maxPrompt}}. Do not query the
+        // model catalog during import, static reads or a cache hit.
+        if (purpose === 'generation' && resolveWorldbookBudget && turnMacros?.maxPrompt === undefined &&
+          worldBook.view?.entries?.some(entry => entry.enabled !== false && needsPromptBudget(entry.content))) {
+          const budget = await resolveWorldbookBudget(chat, signal)
+          if (!turnMacros?.model || turnMacros.model === budget?.model) turnMacros = { ...turnMacros, ...budget }
+        }
+        const projected = await projectNativeWorldbook({ worldBook, sourceEntries, chat: executionChat, card, templateRuntime, globals, preparedActivations, randomState, turn, turnMacros,
           requestKey: executionKey, userText, userTextInHistory, scanText: resolvedScanText, recentlyReadRefs, recentLookupTurns, signal, regexOptions,
           autoInjection: purpose !== 'generation' ? null : { project: projectAutoInjection, currentTurn, completedTurns, epoch: worldbookEpoch, strategy: staticStrategy, historyActiveEntries } })
         if (useTemplates && initial.sources.some(entry => entry.decorated)) projected.virtualState.preprocessing = {
@@ -147,7 +155,7 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
 /** Native strategy: static optional content is selectively injected and always searchable;
  * dynamic optional entries retain native conditions. Each controller executes at
  * most once per request, including activation convergence and empty outputs. */
-async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, templateRuntime, globals, preparedActivations, randomState, turn, requestKey, userText, userTextInHistory, scanText, recentlyReadRefs, recentLookupTurns, signal, regexOptions, autoInjection }) {
+async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, templateRuntime, globals, preparedActivations, randomState, turn, turnMacros, requestKey, userText, userTextInHistory, scanText, recentlyReadRefs, recentLookupTurns, signal, regexOptions, autoInjection }) {
   const original = new Map(sourceEntries.map(entry => [entry.ref, entry]))
   const classifyCache = new Map()
   const classify = entry => {
@@ -210,7 +218,7 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   const recalled = { worldBook: dynamicBook, chat: { ...chat, worldBookReads: {} }, card, turn, userText, userTextInHistory, scanText }
   const { selectedEntries, toRender, projection: projected, activationRequests, diagnostics: activationDiagnostics = [], scanSources = [] } = await projectWorldBookRequest({
     worldBook, recall: recalled, chat, runtime: templateRuntime, globalVariables: globals, preparedActivations, includeConstants: true,
-    randomSeed: virtualHash([executionSeed, requestKey]), now: randomState.now, renderCache, cacheReaders, regexOptions,
+    randomSeed: virtualHash([executionSeed, requestKey]), now: randomState.now, turnMacros, renderCache, cacheReaders, regexOptions,
     select: entries => {
       const activated = new Set(entries.map(entry => entry.ref))
       const selectedEntries = activePoolEntries.filter(entry => activated.has(entry.ref))
