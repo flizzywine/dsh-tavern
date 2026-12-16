@@ -508,7 +508,7 @@ export function createMediaFilesHandler({
 
       case 'folders/create': {
         const id = String(body.id || randomUUID())
-        const folder = { id, name: String(body.name || 'New Folder'), thumbnails: [], images: [], ...body, id }
+        const folder = { name: String(body.name || 'New Folder'), thumbnails: [], images: [], ...body, id }
         await storage.updateJson(METADATA_FILE, defaultMetadata, meta => {
           meta.folders[id] = folder
           return meta
