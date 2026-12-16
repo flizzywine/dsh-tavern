@@ -97,7 +97,7 @@ test('插件排序仍受预算、5 条上限和跨策略冷却约束', async () 
   const refs = first.log.entries.filter(row => row.reason === 'plugin-strategy').map(row => row.ref)
   assert.deepEqual(refs, ['short-0', 'short-1', 'short-2', 'short-3', 'short-4'])
   h.chat.worldBookVirtualState = first.virtualState
-  h.chat.messages.push({ role: 'assistant', turn: 3, text: '向前走。' })
+  h.chat.messages.push({ role: 'assistant', turn: 3, text: '向前走。', worldbookEntries: first.automaticEntries })
   const next = await h.host.projectForeground({ ...h.input, turn: 4, requestKey: 'request-4' })
   assert.deepEqual(asked, refs)
   assert.deepEqual(next.log.entries.filter(row => row.reason === 'plugin-strategy').map(row => row.ref), ['short-5'])

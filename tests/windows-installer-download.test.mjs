@@ -60,9 +60,10 @@ for (const transport of ['curl', 'node', 'curl-failed']) {
     const archive = source.slice(archiveStart, source.indexOf('  Write-UpdateLog \'installer.started\' \'bootstrap\'', archiveStart))
     assert.ok(archiveStart >= 0 && archive.includes('Invoke-SourceDownload $ArchiveUrl'), 'archive download block must be exercised')
     const manifestStart = source.indexOf("  $PublishedManifest = Join-Path $TempDir 'published-runtime.json'")
-    const manifest = source.slice(manifestStart, source.indexOf('  $UsedGit = $false', manifestStart))
+    const incrementalStart = source.indexOf('  if (-not $UsedCdn -and -not $env:DSH_TAVERN_ARCHIVE_URL', manifestStart)
+    assert.ok(manifestStart >= 0 && incrementalStart > manifestStart)
+    const manifest = source.slice(manifestStart, incrementalStart)
     assert.match(manifest, /source\.manifest/)
-    const incrementalStart = source.indexOf('  $UsedGit = $false', manifestStart)
     const incremental = source.slice(incrementalStart, source.indexOf('  $PreferArchive = $false', incrementalStart))
     assert.match(incremental, /source\.incremental/)
     await writeFile(path.join(directory, 'bad-curl.cmd'), '@exit /b 7\r\n')
@@ -87,6 +88,7 @@ function Invoke-InstallCommand([string]$Step, [string]$Command, [string[]]$Comma
 }
 ${transport === 'node' ? 'function Resolve-Command { return $null }' : transport === 'curl-failed' ? "function Resolve-Command { return (Join-Path $PSScriptRoot 'bad-curl.cmd') }" : ''}
 $env:DSH_TAVERN_ARCHIVE_URL = '${url}/archive'
+Remove-Item Env:DSH_TAVERN_OFFLINE_ARCHIVE -ErrorAction SilentlyContinue
 ${manifest}
 ${cdn}
 $ArchivePath = Join-Path $PSScriptRoot 'archive.zip'
