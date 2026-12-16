@@ -178,7 +178,7 @@ ctx.tavern.worldbookStrategy({
 
 `select` 在准备游玩正文时执行，可异步，等待上限为 5 秒。输入是独立副本，含 `gameId`、`purpose: 'generation'`、`userText`、`history`、`scanText`、`entries`。历史按时间正序提供最多 20 条近期可用的玩家或助手消息，跳过开场白和占位消息。每条消息含 `role`、`text`，有保存编号时还含 `turn`。脚本或插件显式提供的扫描文本在 `scanText` 中。
 
-`entries` 包含本局可见、启用、使用自动通道的静态非常驻条目。字段为 `ref`、`sourceUid`、`sourcePath`、`title`、`content`、`constant`、`primaryKeys`、`secondaryKeys`、`order`、`position`、`depth`、`role`、`coolingDown`。返回其中的 `ref` 数组，按想要的顺序排列。空数组表示本轮跳过自动注入。Tavern 负责原文注入、去重、每轮 5 条上限、Token 预算和 10 回合冷却，成功压缩后重置。常驻、固定通道、动态模板、MVU 和 Agent 主动读取继续各自运行。
+`entries` 包含本局可见、启用、使用自动通道的静态非常驻条目。字段为 `ref`、`sourceUid`、`sourcePath`、`title`、`content`、`constant`、`primaryKeys`、`secondaryKeys`、`order`、`position`、`depth`、`role`、`coolingDown`。返回其中的 `ref` 数组，按想要的顺序排列。空数组表示本轮跳过自动注入。Tavern 负责原文注入、去重、每轮 5 条上限、Token 预算，以及基于未压缩权威历史的冷却与持久化：本轮选中的条目随助手消息写入 `worldbookEntries` 并在历史前缀中只读保留，同版本条目在未压缩历史中视为冷却中，所在楼层被压缩/隐藏/删除/回退重生成或条目停用/改写/世界书 epoch 变化后解除冷却。常驻、固定通道、动态模板、MVU 和 Agent 主动读取继续各自运行。
 
 卡内插件只参与所属人物卡的游戏。只有一个策略启用时才调用它的 `select`。无人启用、多个策略同时启用，或选择回调异常、超时、返回非法引用时，Tavern 当轮采用内置策略。插件卸载后，服务会移除其策略。旧版对局设置中的策略值会被忽略。
 
