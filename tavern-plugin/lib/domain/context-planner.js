@@ -31,10 +31,17 @@ function playProjector(input, warnings) {
     global: Object.assign({}, input.chat && input.chat.macroState && input.chat.macroState.global || {})
   }
   const lastUserMessage = lastUserMessageOf(input.chat, input.rawUserText || input.userText)
+  const persona = input.chat ? playerPersonaDescription(input.chat, input.card?.name) : ''
+  const volatileMode = input.purpose === 'play-card-snapshot' ? 'preserve' : undefined
   return function (text) {
     const result = projectAgentContent(text, {
       charName: str(input.card && input.card.name),
+      card: input.card,
+      messages: input.chat?.messages,
+      persona,
       lastUserMessage,
+      volatileMode,
+      now: input.now,
       macroState
     })
     macroState = result.macroState

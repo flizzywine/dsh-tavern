@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
-import { entryRandom, renderWorldbookRandom } from './worldbook-random.js'
 import { snapshotDocuments, thinPresetSnapshot } from './preset-snapshot-pool.js'
 
 function normalizeState(value) {
@@ -127,14 +126,18 @@ export function resolveRuntimePresetMacros(snapshot, options = {}) {
       const rendered = resolveRuntimeMacroText(entry.content, {
         charName: typeof options.charName === 'string' ? options.charName : '',
         lastUserMessage: typeof options.lastUserMessage === 'string' ? options.lastUserMessage : '',
+        volatileMode: phase === 'front' ? 'preserve' : (options.volatileMode || 'evaluate'),
+        now: options.now,
+        messages: options.messages,
+        card: options.card,
+        persona: options.persona,
+        randomSeed: phase !== 'front' && typeof options.randomSeed === 'string' && options.randomSeed !== ''
+          ? `${options.randomSeed}:${phase}:${entries.length}:${entry.id || entry.entryKey || ''}`
+          : undefined,
         macroState: state
       })
       state = rendered.macroState
-      // The front is the fixed system prefix and keeps its macros literal; the middle and
-      // back are rebuilt every turn, so dice/random roll there from the turn's seed.
-      const text = phase !== 'front' && typeof options.randomSeed === 'string' && options.randomSeed !== ''
-        ? renderWorldbookRandom(rendered.text, entryRandom(options.randomSeed, phase + ':' + entries.length + ':' + (entry.id || entry.entryKey || '')))
-        : rendered.text
+      const text = rendered.text
       diagnostics.push.apply(diagnostics, rendered.diagnostics.map(function (item) {
         return Object.assign({ phase, entryId: entry.id || entry.entryKey || '' }, item)
       }))

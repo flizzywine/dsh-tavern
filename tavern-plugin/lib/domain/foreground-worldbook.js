@@ -210,7 +210,7 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   const recalled = { worldBook: dynamicBook, chat: { ...chat, worldBookReads: {} }, card, turn, userText, userTextInHistory, scanText }
   const { selectedEntries, toRender, projection: projected, activationRequests, diagnostics: activationDiagnostics = [], scanSources = [] } = await projectWorldBookRequest({
     worldBook, recall: recalled, chat, runtime: templateRuntime, globalVariables: globals, preparedActivations, includeConstants: true,
-    randomSeed: virtualHash([executionSeed, requestKey]), renderCache, cacheReaders, regexScripts,
+    randomSeed: virtualHash([executionSeed, requestKey]), now: randomState.now, renderCache, cacheReaders, regexScripts,
     select: entries => {
       const activated = new Set(entries.map(entry => entry.ref))
       const selectedEntries = activePoolEntries.filter(entry => activated.has(entry.ref))

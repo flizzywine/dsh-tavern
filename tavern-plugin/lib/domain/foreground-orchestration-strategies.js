@@ -671,12 +671,12 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (!key || typeof systemText !== 'string' || !systemText) return []
     return buildSystemSectionSpans(systemText, assembledSystemSections.get(key))
   }
-  function presetSeed(sessionId, turn, step) {
+  function presetTurnClock(sessionId, turn, step) {
     const current = presetSeeds.get(sessionId)
-    if (step > 1 && current && current.turn === turn) return current.seed
-    const seed = randomBytes(16).toString('hex')
-    presetSeeds.set(sessionId, { turn, seed })
-    return seed
+    if (step > 1 && current && current.turn === turn) return current
+    const clock = { turn, seed: randomBytes(16).toString('hex'), now: Date.now() }
+    presetSeeds.set(sessionId, clock)
+    return clock
   }
 
   async function prepareStep(input) {
@@ -697,12 +697,15 @@ export function createNativePlayOrchestrationStrategy(options) {
     const rawUserText = userTextOf(payload.messages)
     const rawSnapshot = play ? await options.resolvePreset(input.chat) : null
     // Render the three phases together; the persisted preset and prior messages stay authoritative.
-    const randomSeed = rawSnapshot ? presetSeed(sessionId, Math.max(0, Number(payload.turn) || 0), Math.max(1, Number(payload.step) || 1)) : undefined
+    const turnClock = rawSnapshot ? presetTurnClock(sessionId, Math.max(0, Number(payload.turn) || 0), Math.max(1, Number(payload.step) || 1)) : null
     const snapshot = resolveRuntimePresetMacros(rawSnapshot, {
       charName: input.chat?.cardName,
+      card: input.chat?.cardDefinitionSnapshot,
+      messages: input.chat?.messages,
       macroState: input.chat?.macroState,
       lastUserMessage: lastUserMessageOf(input.chat, rawUserText),
-      randomSeed
+      randomSeed: turnClock?.seed,
+      now: turnClock?.now
     }).snapshot
     const resolveAuthoritativeChat = async () => {
       const current = input.chat

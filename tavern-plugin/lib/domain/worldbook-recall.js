@@ -2,7 +2,7 @@ import { isScopedMessages } from './scoped-messages.js'
 import { worldBookChannel } from './worldbook-channel.js'
 import { staticWorldbookContent } from './worldbook-entry-classification.js'
 import { hasWorldbookStateReads, worldbookPlacement } from './worldbook-placement.js'
-import { entryRandom, hasWorldbookRandom, renderWorldbookRandom } from './worldbook-random.js'
+import { entryRandom, hasWorldbookRandom } from './worldbook-random.js'
 import { projectAgentContent } from './runtime-content-projection.js'
 import { hasTavernHelperVariableMacro, renderTavernHelperVariableMacros } from './tavern-helper-variable-macros.js'
 import { tavernPromptMessageVariables } from './tavern-helper-context.js'
@@ -244,7 +244,7 @@ export async function prepareTemplateWorldbook(worldBook, runtime, chat, globals
 
 /** Resolve one request's activation passes with stable randomness and one cache
  * for controller outputs. Callers choose which recalled entries need rendering. */
-export async function projectWorldBookRequest({ worldBook, recall, chat = recall.chat, runtime, globalVariables, randomSeed, signal,
+export async function projectWorldBookRequest({ worldBook, recall, chat = recall.chat, runtime, globalVariables, randomSeed, now, signal,
   preparedActivations = worldBook?.templateActivationRequests || [],
   select = entries => ({ selectedEntries: entries, toRender: entries.filter(isWorldBookTemplateEntry) }),
   includeConstants, renderCache = new Map(), cacheReaders, regexScripts }) {
@@ -262,7 +262,7 @@ export async function projectWorldBookRequest({ worldBook, recall, chat = recall
     const { entries = [], diagnostics = [], scanSources = [] } = prepareWorldBookRecall({ ...recall, activationRequests, random })
     const { selectedEntries, toRender } = select(entries)
     const projection = await projectWorldBookTemplates({ worldBook, selectedEntries: toRender, runtime, chat, card: recall.card,
-      globalVariables, activationRequests, randomSeed, includeConstants, renderCache, cacheReaders, regexScripts })
+      globalVariables, activationRequests, randomSeed, now, includeConstants, renderCache, cacheReaders, regexScripts })
     const next = [...preparedActivations, ...projection.activationRequests]
     if (activationKey(next) === activationKey(activationRequests)) return { selectedEntries, toRender, projection, activationRequests, diagnostics, scanSources }
     activationRequests = next
@@ -381,7 +381,15 @@ export async function projectWorldBookTemplates(input = {}) {
     if (!scopesUnchanged) scopes = batched ? applyTemplateStateChanges(scopes, result.scopeChanges) : clone(result.scopes)
     // Foreground capability entries (foreground-capabilities.js) are already final text: never projected or cached.
     const projected = input.includeConstants === true && entry.foregroundCapability !== true
-      ? projectAgentContent(renderWorldbookRandom(result.text, random), { charName: str(input.card?.name), macroState }) : null
+      ? projectAgentContent(result.text, {
+        charName: str(input.card?.name),
+        card: input.card,
+        messages: input.chat?.messages,
+        macroState,
+        random,
+        randomSeed: input.randomSeed ? `${input.randomSeed}:${entry.ref}` : undefined,
+        now: input.now
+      }) : null
     if (projected) macroState = projected.macroState
     const rawBody = str(entry.foregroundCapability === true ? entry.content : input.randomOutputs?.[entry.ref] ?? (projected ? projected.agentText : result.text))
     const helperVariableMacros = entry.foregroundCapability !== true && hasTavernHelperVariableMacro(rawBody)

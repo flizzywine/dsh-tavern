@@ -1962,17 +1962,20 @@ export async function apply(ctx, config) {
       const turn = Math.max(0, Number(input && input.turn) || 0)
       const step = Math.max(1, Number(input && input.step) || 1)
       const currentSeed = backgroundPresetSeeds.get(agentSessionId)
-      const randomSeed = step > 1 && currentSeed && currentSeed.turn === turn
-        ? currentSeed.seed
-        : randomUUID()
+      const turnClock = step > 1 && currentSeed && currentSeed.turn === turn
+        ? currentSeed
+        : { turn, seed: randomUUID(), now: Date.now() }
       if (step === 1 || !currentSeed || currentSeed.turn !== turn) {
-        backgroundPresetSeeds.set(agentSessionId, { turn, seed: randomSeed })
+        backgroundPresetSeeds.set(agentSessionId, turnClock)
       }
       return resolveRuntimePresetMacros(rawSnapshot, {
         charName: chat.cardName,
+        card: chat.cardDefinitionSnapshot,
+        messages: chat.messages,
         macroState: chat.macroState,
         lastUserMessage: lastUserMessageOf(chat),
-        randomSeed
+        randomSeed: turnClock.seed,
+        now: turnClock.now
       }).snapshot
     },
     stageRuntimePresetSnapshot: function (input) {

@@ -622,3 +622,63 @@ test('submit_story 默认不携带，由输出走工具调用（单局或全局�
   )
   assert.deepEqual(pureOverrideOff.tools, [])
 })
+
+test('play-card-snapshot 保留易变宏且单轮多步工具循环冻结时钟与骰子种子', async () => {
+  const { createContextPlanner } = await import('../tavern-plugin/lib/domain/context-planner.js')
+  const planner = createContextPlanner({ prompt: () => 'story-prompt' })
+  const planned = await planner.plan({
+    purpose: 'play-card-snapshot',
+    card: { name: '卡名', description: '简介={{char}}/{{time}}/{{roll::1d6}}', personality: '温和', scenario: '书店', mes_example: '' },
+    chat: { mode: 'story', macroState: { userName: '旅人' }, messages: [{ role: 'user', text: ' hi ' }] },
+    worldBookContext: '常驻：{{isodate}} {{lastMessage}}'
+  })
+  assert.match(planned.text, /简介=卡名\/\{\{time\}\}\/\{\{roll::1d6\}\}/)
+  assert.match(planned.text, /常驻：\{\{isodate\}\} \{\{lastMessage\}\}/)
+
+  const preset = {
+    front: { entries: [{ id: 'f1', role: 'system', content: '前段={{char}} {{time}} {{roll::1d6}}' }], text: '前段={{char}} {{time}} {{roll::1d6}}' },
+    middle: { entries: [{ id: 'm1', role: 'system', content: '中段={{datetimeformat::YYYY-MM-DD HH:mm:ss}} {{roll::1d1000000}} {{pick::A,B,C,D}}' }], text: '' },
+    back: { entries: [{ id: 'b1', role: 'user', content: '后段={{isotime}} {{roll::1d1000000}}' }], text: '' }
+  }
+  const stagedRequests = new Map()
+  const strategy = createNativePlayOrchestrationStrategy({
+    stagedRequests,
+    modeFor: async () => 'story',
+    filterMessages: value => value,
+    resolvePreset: async () => preset,
+    prepareTurn: async () => ({ frame: { userInput: { sourceText: '测试', projectedText: '测试' } } }),
+    appendFrame: ({ messages }) => ({ messages, receipt: {} }),
+    recordFrame() {}
+  })
+  const messages = [userMessage('测试')]
+  await strategy.prepareStep({
+    sessionId: 'clock-lock',
+    chat: { cardName: '角色', macroState: { userName: '玩家' } },
+    payload: { turn: 5, step: 1, messages },
+    decision: { kind: 'enter', messages }
+  })
+  const step1Snapshot = structuredClone(stagedRequests.get('clock-lock').snapshot)
+  const step1Proj = strategy.projectRequest({ sessionId: 'clock-lock', system: 'sys', messages })
+  await new Promise(resolve => setTimeout(resolve, 1100))
+  await strategy.prepareStep({
+    sessionId: 'clock-lock',
+    chat: { cardName: '角色', macroState: { userName: '玩家' } },
+    payload: { turn: 5, step: 2, messages },
+    decision: { kind: 'enter', messages }
+  })
+  const step2Snapshot = structuredClone(stagedRequests.get('clock-lock').snapshot)
+  const step2Proj = strategy.projectRequest({ sessionId: 'clock-lock', system: 'sys', messages })
+  assert.equal(step1Snapshot.front.text, '前段=角色 {{time}} {{roll::1d6}}')
+  assert.equal(step1Snapshot.middle.text, step2Snapshot.middle.text, '同轮 step 2 必须与 step 1 的 middle 逐字节一致')
+  assert.equal(step1Snapshot.back.text, step2Snapshot.back.text, '同轮 step 2 必须与 step 1 的 back 逐字节一致')
+  assert.ok(step1Proj && step2Proj)
+  assert.deepEqual(step1Proj.messages, step2Proj.messages, '同轮多步投影后的请求消息须逐字节一致')
+  await strategy.prepareStep({
+    sessionId: 'clock-lock',
+    chat: { cardName: '角色', macroState: { userName: '玩家' } },
+    payload: { turn: 6, step: 1, messages },
+    decision: { kind: 'enter', messages }
+  })
+  const nextTurnSnapshot = stagedRequests.get('clock-lock').snapshot
+  assert.notEqual(step1Snapshot.middle.text, nextTurnSnapshot.middle.text, '新轮次须重新滚动时钟与随机种子')
+})

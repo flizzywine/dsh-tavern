@@ -697,7 +697,7 @@ export function createTurnOrchestrator(options) {
       chatId: state.id, branchId: foregroundOperation.basedOn.branchId, basedOnRevision: foregroundOperation.basedOn.revision,
       operationId: foregroundOperation.operationId, turn,
       inputs: foregroundFrameInputs(contextPlan, userText, runtimeUserText,
-        Object.hasOwn(input, 'runtimePresetSnapshot') ? input.runtimePresetSnapshot : resolveRuntimePresetMacros(state.runtimePresetSnapshot, { charName: card.name, macroState: state.macroState, lastUserMessage: lastUserMessageOf(state, userText) }).snapshot, state, pluginSections),
+        Object.hasOwn(input, 'runtimePresetSnapshot') ? input.runtimePresetSnapshot : resolveRuntimePresetMacros(state.runtimePresetSnapshot, { charName: card.name, card, messages: state.messages, macroState: state.macroState, lastUserMessage: lastUserMessageOf(state, userText) }).snapshot, state, pluginSections),
       source: { ...source, card: { ...source.card, systemPromptText: contextPlan.systemPromptText }, ...regenerationState }
     })
     let frame = buildFrame(chat, plan, preparedState)

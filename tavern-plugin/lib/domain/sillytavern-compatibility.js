@@ -7,8 +7,16 @@ function role(value) {
   return value === 'user' || value === 'assistant' ? value : 'system'
 }
 
-function macro(text, resolveMacros, state, card) {
-  const result = resolveMacros(str(text), { charName: str(card.name), macroState: state })
+function macro(text, resolveMacros, state, card, extra = {}) {
+  const result = resolveMacros(str(text), {
+    charName: str(card.name),
+    card,
+    persona: str(extra.persona),
+    messages: extra.messages,
+    lastUserMessage: str(extra.lastUserMessage),
+    now: extra.now,
+    macroState: state
+  })
   state.userName = result.macroState.userName
   state.local = result.macroState.local
   state.global = result.macroState.global
@@ -161,8 +169,16 @@ export function compileSillyTavernRequest(options = {}) {
   if (inputText !== '' || options.inputAttachments?.length) {
     history.push({ role: 'user', content: inputText, ...(options.inputAttachments?.length ? { inputAttachments: inputAttachments(options.inputAttachments) } : {}), source: { kind: 'current-input' } })
   }
+  const now = options.now ?? Date.now()
+  let lastUserMessage = inputText
+  if (lastUserMessage === '') {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      if (history[i].role === 'user' && str(history[i].content).trim() !== '') { lastUserMessage = str(history[i].content).trim(); break }
+    }
+  }
+  const macroExtra = { persona: str(options.persona), messages: history, lastUserMessage, now }
   for (const [index, item] of history.entries()) {
-    const rendered = macro(item.content, resolveMacros, state, card)
+    const rendered = macro(item.content, resolveMacros, state, card, macroExtra)
     const messageRole = role(item.role)
     const depth = history.length - index - 1
     const placement = messageRole === 'user' ? 1 : (messageRole === 'assistant' ? 2 : null)
@@ -189,7 +205,7 @@ export function compileSillyTavernRequest(options = {}) {
   for (const entry of absolute) {
     const content = overrideContent(entry, card)
     validatePromptText?.(content, entry)
-    const rendered = macro(content, resolveMacros, state, card)
+    const rendered = macro(content, resolveMacros, state, card, macroExtra)
     diagnostics.push(...rendered.diagnostics)
     if (rendered.text.trim() === '') continue
     history.splice(Math.max(0, history.length - (Number(entry.injectionDepth) || 0)), 0, {
@@ -211,7 +227,7 @@ export function compileSillyTavernRequest(options = {}) {
     for (const value of values) {
       const alreadyProjected = value.source && (value.source.kind === 'chat-history' || value.source.kind === 'current-input' || value.source.kind === 'preset-depth')
       if (!alreadyProjected) validatePromptText?.(value.content, entry, marker !== null)
-      const rendered = alreadyProjected ? { text: value.content, diagnostics: [] } : macro(value.content, resolveMacros, state, card)
+      const rendered = alreadyProjected ? { text: value.content, diagnostics: [] } : macro(value.content, resolveMacros, state, card, macroExtra)
       diagnostics.push(...rendered.diagnostics)
       if (rendered.text.trim() === '' && !value.inputAttachments?.length) continue
       messages.push({

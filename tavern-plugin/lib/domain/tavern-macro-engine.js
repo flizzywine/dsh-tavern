@@ -7,6 +7,7 @@ import { collectMacroDiagnostics } from '../vendor/sillytavern-macros/MacroDiagn
 import { ELSE_MARKER } from '../vendor/sillytavern-macros/constants.js'
 import { isFalseBoolean } from '../vendor/sillytavern-macros/runtime.js'
 import { resolveUserAvatarUrl, resolveCharAvatarUrl } from './avatar-macros.js'
+import { entryRandom } from './worldbook-random-sequence.js'
 
 let registered = false
 
@@ -15,12 +16,176 @@ const LEGACY_VARIABLE_EXPRESSION_PATTERN = new RegExp(
   'g'
 )
 const VARIABLE_SHORTHAND_CONDITION_RE = new RegExp(`^([.$])(${MACRO_VARIABLE_SHORTHAND_PATTERN.source})$`)
-const LEGACY_IDENTITY_TAG_RE = /<(user|char)>/gi
-const HAS_LEGACY_IDENTITY_TAG_RE = /<(?:user|char)>/i
-const SIMPLE_IDENTITY_TOKEN_RE = /\{\{(user|char)\}\}|<(user|char)>/gi
+const HAS_LEGACY_IDENTITY_TAG_RE = /<(?:user|char|bot|group|charifnotgroup)>/i
+const HAS_GROUP_IDENTITY_TAG_RE = /<(?:group|charifnotgroup)>/i
+const SIMPLE_IDENTITY_TOKEN_RE = /\{\{(user|char)\}\}|<(user|char|bot)>/gi
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 function str(value) {
   return value === undefined || value === null ? '' : String(value)
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0')
+}
+
+function resolveTimestampMs(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (value && typeof value.getTime === 'function') {
+    const ms = value.getTime()
+    if (Number.isFinite(ms)) return ms
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const num = Number(value)
+    if (Number.isFinite(num)) return num
+    const parsed = Date.parse(value)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return NaN
+}
+
+function formatDurationMs(diffMs, { allowSeconds = false } = {}) {
+  const abs = Math.abs(diffMs)
+  if (abs < 1000 || (!allowSeconds && abs < 60_000)) return 'just now'
+  if (allowSeconds && abs < 60_000) {
+    const s = Math.floor(abs / 1000)
+    return `${s} second${s === 1 ? '' : 's'}`
+  }
+  if (abs < 3_600_000) {
+    const m = Math.floor(abs / 60_000)
+    return `${m} minute${m === 1 ? '' : 's'}`
+  }
+  if (abs < 86_400_000) {
+    const h = Math.floor(abs / 3_600_000)
+    return `${h} hour${h === 1 ? '' : 's'}`
+  }
+  const d = Math.floor(abs / 86_400_000)
+  return `${d} day${d === 1 ? '' : 's'}`
+}
+
+function formatDateWithTokens(date, format) {
+  return str(format).replace(/YYYY|YY|MMMM|MMM|MM|M|dddd|ddd|DD|D|HH|H|hh|h|mm|m|ss|s|A|a/g, token => {
+    switch (token) {
+      case 'YYYY': return String(date.getFullYear()).padStart(4, '0')
+      case 'YY': return pad2(date.getFullYear() % 100)
+      case 'MMMM': return MONTH_NAMES[date.getMonth()]
+      case 'MMM': return MONTH_SHORT[date.getMonth()]
+      case 'MM': return pad2(date.getMonth() + 1)
+      case 'M': return String(date.getMonth() + 1)
+      case 'dddd': return WEEKDAY_NAMES[date.getDay()]
+      case 'ddd': return WEEKDAY_SHORT[date.getDay()]
+      case 'DD': return pad2(date.getDate())
+      case 'D': return String(date.getDate())
+      case 'HH': return pad2(date.getHours())
+      case 'H': return String(date.getHours())
+      case 'hh': return pad2((date.getHours() % 12) || 12)
+      case 'h': return String((date.getHours() % 12) || 12)
+      case 'mm': return pad2(date.getMinutes())
+      case 'm': return String(date.getMinutes())
+      case 'ss': return pad2(date.getSeconds())
+      case 's': return String(date.getSeconds())
+      case 'A': return date.getHours() >= 12 ? 'PM' : 'AM'
+      case 'a': return date.getHours() >= 12 ? 'pm' : 'am'
+      default: return token
+    }
+  })
+}
+
+function splitEscapedChoices(value) {
+  const result = []
+  let current = ''
+  let escaping = false
+  for (const ch of str(value)) {
+    if (escaping) {
+      current += ch
+      escaping = false
+    } else if (ch === '\\') {
+      escaping = true
+    } else if (ch === ',') {
+      result.push(current.trim())
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  if (escaping) current += '\\'
+  result.push(current.trim())
+  return result
+}
+
+function randomChoicesOf(args) {
+  if (!Array.isArray(args) || args.length === 0) return []
+  if (args.length > 1) return args.map(item => str(item).trim())
+  const single = str(args[0])
+  if (single === '') return []
+  return splitEscapedChoices(single)
+}
+
+function rowTextOf(row) {
+  if (typeof row?.sourceText === 'string') return row.sourceText
+  if (typeof row?.text === 'string') return row.text
+  if (typeof row?.message === 'string') return row.message
+  if (typeof row?.content === 'string') return row.content
+  if (Array.isArray(row?.content)) {
+    return row.content.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n')
+  }
+  return ''
+}
+
+function isVisibleMessageRow(row) {
+  if (!row || typeof row !== 'object') return false
+  if (row.hidden === true || row.tavernHidden === true || row.is_hidden === true || row.regenerationDiscarded === true) return false
+  if (row.role === 'assistant' && row.placeholder === true && rowTextOf(row).trim() === '') return false
+  return true
+}
+
+function deriveMessageContext(context) {
+  const rows = Array.isArray(context.messages) ? context.messages : []
+  let lastMessage = ''
+  let lastUserMessage = ''
+  let lastCharMessage = ''
+  let lastMessageId = -1
+  let lastUserMessageId = -1
+  let lastCharMessageId = -1
+  let firstIncludedMessageId = -1
+  let firstDisplayedMessageId = -1
+  let lastMessageAt = NaN
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    if (!isVisibleMessageRow(row)) continue
+    if (firstDisplayedMessageId < 0) firstDisplayedMessageId = i
+    if (firstIncludedMessageId < 0) firstIncludedMessageId = i
+    const text = rowTextOf(row)
+    lastMessage = text
+    lastMessageId = i
+    const ts = resolveTimestampMs(row.createdAt ?? row.updatedAt ?? row.ts ?? row.send_date ?? row.timestamp)
+    if (Number.isFinite(ts)) lastMessageAt = ts
+    if (row.role === 'user') {
+      lastUserMessage = text
+      lastUserMessageId = i
+    } else if (row.role === 'assistant' || row.role === 'char' || (row.is_user === false && row.is_system !== true)) {
+      lastCharMessage = text
+      lastCharMessageId = i
+    }
+  }
+  const explicitAt = resolveTimestampMs(context.lastMessageAt)
+  return {
+    lastMessage: context.lastMessage !== undefined && context.lastMessage !== null ? str(context.lastMessage) : lastMessage,
+    lastUserMessage: str(context.lastUserMessage) !== '' ? str(context.lastUserMessage) : lastUserMessage,
+    lastCharMessage: context.lastCharMessage !== undefined && context.lastCharMessage !== null ? str(context.lastCharMessage) : lastCharMessage,
+    lastMessageId: context.lastMessageId !== undefined && context.lastMessageId !== null ? str(context.lastMessageId) : String(lastMessageId),
+    lastUserMessageId: context.lastUserMessageId !== undefined && context.lastUserMessageId !== null ? str(context.lastUserMessageId) : String(lastUserMessageId),
+    lastCharMessageId: context.lastCharMessageId !== undefined && context.lastCharMessageId !== null ? str(context.lastCharMessageId) : String(lastCharMessageId),
+    firstIncludedMessageId: context.firstIncludedMessageId !== undefined && context.firstIncludedMessageId !== null ? str(context.firstIncludedMessageId) : String(firstIncludedMessageId),
+    firstDisplayedMessageId: context.firstDisplayedMessageId !== undefined && context.firstDisplayedMessageId !== null ? str(context.firstDisplayedMessageId) : String(firstDisplayedMessageId),
+    lastMessageAt: Number.isFinite(explicitAt) ? explicitAt : lastMessageAt,
+    currentSwipeId: context.currentSwipeId !== undefined && context.currentSwipeId !== null ? str(context.currentSwipeId) : '1',
+    lastSwipeId: context.lastSwipeId !== undefined && context.lastSwipeId !== null ? str(context.lastSwipeId) : '1'
+  }
 }
 
 function variableStore(initial = {}) {
@@ -90,23 +255,230 @@ function registerAccessor(name, scope, action) {
   })
 }
 
+function isPreserveVolatile(env) {
+  return env.extra?.volatileMode === 'preserve'
+}
+
+function isSkipRandom(env) {
+  return env.extra?.volatileMode === 'preserve' || env.extra?.volatileMode === 'no-random'
+}
+
 function registerMacros() {
   if (registered) return
   registered = true
 
   MacroRegistry.registerMacro('user', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.user })
   MacroRegistry.registerMacro('char', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.char })
+  MacroRegistry.registerMacro('group', {
+    category: MacroCategory.NAMES,
+    aliases: [{ alias: 'groupNotMuted' }],
+    handler: ({ env }) => str(env.names.group || env.names.char)
+  })
+  MacroRegistry.registerMacro('charIfNotGroup', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.char })
+  MacroRegistry.registerMacro('notChar', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.user })
   MacroRegistry.registerMacro('userAvatarPath', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.user })
   MacroRegistry.registerMacro('charAvatarPath', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.char })
   MacroRegistry.registerMacro('user_avatar', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.user })
   MacroRegistry.registerMacro('char_avatar', { category: MacroCategory.NAMES, handler: ({ env }) => env.avatars.char })
-  MacroRegistry.registerMacro('lastUserMessage', { category: MacroCategory.CHAT, handler: ({ env }) => str(env.messages?.lastUserMessage) })
+
+  MacroRegistry.registerMacro('description', { category: MacroCategory.CHARACTER, handler: ({ env }) => str(env.character?.description) })
+  MacroRegistry.registerMacro('personality', { category: MacroCategory.CHARACTER, handler: ({ env }) => str(env.character?.personality) })
+  MacroRegistry.registerMacro('scenario', { category: MacroCategory.CHARACTER, handler: ({ env }) => str(env.character?.scenario) })
+  MacroRegistry.registerMacro('persona', { category: MacroCategory.CHARACTER, handler: ({ env }) => str(env.character?.persona) })
+  MacroRegistry.registerMacro('mesExamples', { category: MacroCategory.CHARACTER, handler: ({ env }) => str(env.character?.mesExamples) })
+  MacroRegistry.registerMacro('mesExamplesRaw', { category: MacroCategory.CHARACTER, handler: ({ env }) => str(env.character?.mesExamplesRaw) })
+  MacroRegistry.registerMacro('charPrompt', {
+    category: MacroCategory.CHARACTER,
+    aliases: [{ alias: 'systemPrompt' }],
+    handler: ({ env }) => str(env.character?.charPrompt)
+  })
+  MacroRegistry.registerMacro('charJailbreak', {
+    category: MacroCategory.CHARACTER,
+    aliases: [{ alias: 'jailbreakPrompt' }],
+    handler: ({ env }) => str(env.character?.charJailbreak)
+  })
+
+  for (const [macroName, prop] of [
+    ['lastMessage', 'lastMessage'],
+    ['lastUserMessage', 'lastUserMessage'],
+    ['lastCharMessage', 'lastCharMessage'],
+    ['lastMessageId', 'lastMessageId'],
+    ['lastUserMessageId', 'lastUserMessageId'],
+    ['lastCharMessageId', 'lastCharMessageId'],
+    ['firstIncludedMessageId', 'firstIncludedMessageId'],
+    ['firstDisplayedMessageId', 'firstDisplayedMessageId'],
+    ['currentSwipeId', 'currentSwipeId'],
+    ['lastSwipeId', 'lastSwipeId']
+  ]) {
+    MacroRegistry.registerMacro(macroName, {
+      category: MacroCategory.CHAT,
+      handler: ({ env, rawOriginal }) => (isPreserveVolatile(env) ? rawOriginal : str(env.messages?.[prop]))
+    })
+  }
+
+  MacroRegistry.registerMacro('model', { category: MacroCategory.STATE, handler: ({ env }) => str(env.system?.model) })
+  MacroRegistry.registerMacro('maxPrompt', { category: MacroCategory.STATE, handler: ({ env }) => str(env.system?.maxPrompt) })
+  MacroRegistry.registerMacro('lastGenerationType', { category: MacroCategory.STATE, handler: ({ env }) => str(env.system?.lastGenerationType) })
+  MacroRegistry.registerMacro('isMobile', { category: MacroCategory.STATE, handler: ({ env }) => (env.system?.isMobile ? 'true' : 'false') })
+
+  MacroRegistry.registerMacro('newline', { category: MacroCategory.UTILITY, handler: () => '\n' })
+  MacroRegistry.registerMacro('space', {
+    category: MacroCategory.UTILITY,
+    unnamedArgs: [{ name: 'count', optional: true, defaultValue: '1' }],
+    strictArgs: false,
+    handler: ({ unnamedArgs }) => {
+      const raw = unnamedArgs[0]
+      const count = raw === undefined || raw === '' ? 1 : Number(raw)
+      const bounded = Number.isFinite(count) ? Math.max(0, Math.min(100, Math.trunc(count))) : 1
+      return ' '.repeat(bounded)
+    }
+  })
+  MacroRegistry.registerMacro('noop', {
+    category: MacroCategory.UTILITY,
+    unnamedArgs: [{ name: 'ignored', optional: true, defaultValue: '' }],
+    list: true,
+    strictArgs: false,
+    handler: () => ''
+  })
+  MacroRegistry.registerMacro('reverse', {
+    category: MacroCategory.UTILITY,
+    unnamedArgs: [{ name: 'text', optional: true, defaultValue: '' }],
+    strictArgs: false,
+    handler: ({ unnamedArgs }) => [...str(unnamedArgs[0])].reverse().join('')
+  })
+  MacroRegistry.registerMacro('original', { category: MacroCategory.PROMPTS, handler: ({ env }) => str(env.extra?.original) })
   MacroRegistry.registerMacro('//', {
     category: MacroCategory.UTILITY,
     unnamedArgs: [{ name: 'comment', optional: true, defaultValue: '' }],
     list: true,
     strictArgs: false,
     handler: () => ''
+  })
+
+  MacroRegistry.registerMacro('time', {
+    category: MacroCategory.TIME,
+    unnamedArgs: [{ name: 'utcOffset', optional: true, defaultValue: '' }],
+    strictArgs: false,
+    handler: ({ unnamedArgs, env, rawOriginal }) => {
+      if (isPreserveVolatile(env)) return rawOriginal
+      const nowMs = env.extra?.nowMs ?? Date.now()
+      const spec = str(unnamedArgs[0]).trim()
+      if (spec) {
+        const match = spec.match(/^(?:utc)?\s*([+-])\s*(\d+(?:\.\d+)?)(?::(\d{2}))?$/i)
+        if (match) {
+          const minutes = (match[1] === '-' ? -1 : 1) * (Math.round(Number(match[2]) * 60) + (match[3] ? Number(match[3]) : 0))
+          const shifted = new Date(nowMs + minutes * 60_000)
+          return `${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())}`
+        }
+      }
+      const date = new Date(nowMs)
+      return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+    }
+  })
+  MacroRegistry.registerMacro('date', {
+    category: MacroCategory.TIME,
+    handler: ({ env, rawOriginal }) => {
+      if (isPreserveVolatile(env)) return rawOriginal
+      const date = new Date(env.extra?.nowMs ?? Date.now())
+      return `${MONTH_NAMES[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
+    }
+  })
+  MacroRegistry.registerMacro('weekday', {
+    category: MacroCategory.TIME,
+    handler: ({ env, rawOriginal }) => (isPreserveVolatile(env) ? rawOriginal : WEEKDAY_NAMES[new Date(env.extra?.nowMs ?? Date.now()).getDay()])
+  })
+  MacroRegistry.registerMacro('isotime', {
+    category: MacroCategory.TIME,
+    handler: ({ env, rawOriginal }) => {
+      if (isPreserveVolatile(env)) return rawOriginal
+      const date = new Date(env.extra?.nowMs ?? Date.now())
+      return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+    }
+  })
+  MacroRegistry.registerMacro('isodate', {
+    category: MacroCategory.TIME,
+    handler: ({ env, rawOriginal }) => {
+      if (isPreserveVolatile(env)) return rawOriginal
+      const date = new Date(env.extra?.nowMs ?? Date.now())
+      return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+    }
+  })
+  MacroRegistry.registerMacro('datetimeformat', {
+    category: MacroCategory.TIME,
+    unnamedArgs: [{ name: 'format', optional: true, defaultValue: '' }],
+    strictArgs: false,
+    handler: ({ unnamedArgs, env, rawOriginal }) => {
+      if (isPreserveVolatile(env)) return rawOriginal
+      const format = str(unnamedArgs[0])
+      if (!format) return ''
+      return formatDateWithTokens(new Date(env.extra?.nowMs ?? Date.now()), format)
+    }
+  })
+  MacroRegistry.registerMacro('idle_duration', {
+    category: MacroCategory.TIME,
+    handler: ({ env, rawOriginal }) => {
+      if (isPreserveVolatile(env)) return rawOriginal
+      const at = env.messages?.lastMessageAt
+      if (!Number.isFinite(at)) return 'just now'
+      const diff = Math.max(0, (env.extra?.nowMs ?? Date.now()) - at)
+      return formatDurationMs(diff)
+    }
+  })
+  MacroRegistry.registerMacro('timeDiff', {
+    category: MacroCategory.TIME,
+    unnamedArgs: [{ name: 'first', optional: true, defaultValue: '' }, { name: 'second', optional: true, defaultValue: '' }],
+    strictArgs: false,
+    handler: ({ unnamedArgs, env, rawOriginal }) => {
+      if (isPreserveVolatile(env)) return rawOriginal
+      const a = resolveTimestampMs(unnamedArgs[0])
+      const b = resolveTimestampMs(unnamedArgs[1])
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return ''
+      return formatDurationMs(Math.abs(b - a), { allowSeconds: true })
+    }
+  })
+
+  MacroRegistry.registerMacro('roll', {
+    category: MacroCategory.RANDOM,
+    unnamedArgs: [{ name: 'formula', optional: true, defaultValue: '' }],
+    strictArgs: false,
+    handler: ({ unnamedArgs, env, rawOriginal }) => {
+      if (isSkipRandom(env)) return rawOriginal
+      const formula = str(unnamedArgs[0])
+      const match = formula.match(/^\s*(?:(\d*)d(\d+)|(\d+))(?:\s*([+-])\s*(\d+))?\s*$/i)
+      if (!match) return rawOriginal
+      const count = Number(match[1] || 1)
+      const faces = Number(match[2] || match[3])
+      if (count < 1 || count > 1000 || faces < 1 || !Number.isSafeInteger(faces)) return rawOriginal
+      const nextRandom = env.extra?.nextRandom || Math.random
+      let total = 0
+      for (let i = 0; i < count; i += 1) total += 1 + Math.floor(nextRandom() * faces)
+      const modifier = match[5] ? (match[4] === '-' ? -1 : 1) * Number(match[5]) : 0
+      return String(total + modifier)
+    }
+  })
+  MacroRegistry.registerMacro('random', {
+    category: MacroCategory.RANDOM,
+    list: true,
+    strictArgs: false,
+    handler: ({ args, env, rawOriginal }) => {
+      if (isSkipRandom(env)) return rawOriginal
+      const choices = randomChoicesOf(args)
+      if (choices.length === 0) return ''
+      const nextRandom = env.extra?.nextRandom || Math.random
+      return choices[Math.min(choices.length - 1, Math.floor(nextRandom() * choices.length))]
+    }
+  })
+  MacroRegistry.registerMacro('pick', {
+    category: MacroCategory.RANDOM,
+    list: true,
+    strictArgs: false,
+    handler: ({ args, env, rawOriginal, globalOffset }) => {
+      if (isSkipRandom(env)) return rawOriginal
+      const choices = randomChoicesOf(args)
+      if (choices.length === 0) return ''
+      const pickFn = entryRandom(str(env.extra?.pickSeed), `${globalOffset}:${choices.join('\0')}`)
+      return choices[Math.min(choices.length - 1, Math.floor(pickFn() * choices.length))]
+    }
   })
 
   registerAccessor('getvar', 'local', 'get')
@@ -191,7 +563,7 @@ export function renderTavernMacros(text, context = {}) {
     }
   }
   const userName = str(context.userName) || '你'
-  const charName = str(context.charName)
+  const charName = str(context.charName || context.card?.name)
   const customMacros = context.customMacros && typeof context.customMacros === 'object' ? context.customMacros : {}
   const dynamicMacros = Object.create(null)
   for (const [rawKey, rawValue] of Object.entries(customMacros)) {
@@ -201,9 +573,10 @@ export function renderTavernMacros(text, context = {}) {
     dynamicMacros[key] = str(rawValue)
   }
   const hasCustomMacros = Object.keys(dynamicMacros).length > 0
-  // Fast path: text only contains plain {{user}}/{{char}}/<user>/<char> without escapes or other macros,
+  // Fast path: text only contains plain {{user}}/{{char}}/<user>/<char>/<bot> without escapes or other macros,
   // and replacement names themselves do not introduce macro syntax.
-  if (!hasCustomMacros && isSimpleIdentityOnly(source) && !userName.includes('{{') && !charName.includes('{{')
+  if (!hasCustomMacros && !HAS_GROUP_IDENTITY_TAG_RE.test(source) && isSimpleIdentityOnly(source)
+    && !userName.includes('{{') && !charName.includes('{{')
     && !userName.includes('\\{') && !charName.includes('\\{')
     && !HAS_LEGACY_IDENTITY_TAG_RE.test(userName) && !HAS_LEGACY_IDENTITY_TAG_RE.test(charName)) {
     const fastText = source.replace(SIMPLE_IDENTITY_TOKEN_RE, (_, braceName, tagName) => {
@@ -220,20 +593,47 @@ export function renderTavernMacros(text, context = {}) {
   registerMacros()
   const local = variableStore(context.localVariables)
   const global = variableStore(context.globalVariables)
+  const volatileMode = context.volatileMode === 'preserve' ? 'preserve' : (context.volatileMode === 'no-random' ? 'no-random' : 'evaluate')
+  const resolvedNow = resolveTimestampMs(context.now)
+  const nowMs = Number.isFinite(resolvedNow) ? resolvedNow : Date.now()
+  const seed = str(context.randomSeed)
+  const nextRandom = typeof context.random === 'function' ? context.random : (seed !== '' ? entryRandom(seed, 'macro') : Math.random)
+  const pickSeed = seed || str(context.chatId) || charName || 'pick'
+  const mesExamplesRaw = str(context.mesExamplesRaw ?? context.card?.mes_example)
   const env = {
     content: source,
-    names: { user: userName, char: charName },
+    names: { user: userName, char: charName, group: str(context.group) || charName },
     avatars: { user: resolveUserAvatarUrl(context), char: resolveCharAvatarUrl(context) },
-    messages: { lastUserMessage: str(context.lastUserMessage) },
-    character: {},
-    system: { model: '' },
+    messages: deriveMessageContext(context),
+    character: {
+      description: str(context.description ?? context.card?.description),
+      personality: str(context.personality ?? context.card?.personality),
+      scenario: str(context.scenario ?? context.card?.scenario),
+      persona: str(context.persona ?? context.personaDescription),
+      mesExamples: str(context.mesExamples ?? mesExamplesRaw),
+      mesExamplesRaw,
+      charPrompt: str(context.charPrompt ?? context.systemPrompt ?? context.card?.system_prompt),
+      charJailbreak: str(context.charJailbreak ?? context.jailbreakPrompt ?? context.card?.post_history_instructions)
+    },
+    system: {
+      model: str(context.model),
+      maxPrompt: context.maxPrompt !== undefined && context.maxPrompt !== null ? str(context.maxPrompt) : '',
+      lastGenerationType: str(context.lastGenerationType),
+      isMobile: Boolean(context.isMobile)
+    },
     functions: { postProcess: value => value },
     variables: { local, global },
     dynamicMacros,
-    extra: {}
+    extra: {
+      original: str(context.original),
+      volatileMode,
+      nowMs,
+      nextRandom,
+      pickSeed
+    }
   }
-  // Legacy identity tokens are macros too, not HTML elements.
-  let rendered = normalizeLegacyVariableExpressions(hasLegacyTag ? source.replace(LEGACY_IDENTITY_TAG_RE, (_, name) => '{{' + name.toLowerCase() + '}}') : source)
+  // Core pre-processors rewrite legacy tags (<USER>/<BOT>/<GROUP>/...) and {{time_UTC±N}}.
+  let rendered = normalizeLegacyVariableExpressions(source)
   const diagnostics = []
   // Some ecosystem cards deliberately escape a macro once so that an outer
   // macro pass exposes it for the next pass. Resolve those delayed macros, but
