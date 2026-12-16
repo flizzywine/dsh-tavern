@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -317,7 +317,8 @@ public class Probe {
 }
 `)
   const appSrc = path.join(REPO, 'android', 'native', 'app', 'src', 'io', 'github', 'flizzywine', 'dshtavern', 'bionic')
-  const javaFiles = ['DataRepair.java', 'LanProxy.java', 'MainActivity.java', 'TarExtractor.java', 'TavernService.java', 'UpdatedReceiver.java', 'WebDownloads.java']
+  const javaFiles = readdirSync(appSrc)
+    .filter(f => f.endsWith('.java'))
     .map(f => path.join(appSrc, f))
   execFileSync(javac, ['-nowarn', '-encoding', 'UTF-8', '-source', '11', '-target', '11', '-classpath', jars, '-d', tmp, ...javaFiles, probeSrc], { encoding: 'utf8' })
   const out = execFileSync(java, ['-cp', `${tmp}:${jars}`, 'io.github.flizzywine.dshtavern.bionic.Probe'], { encoding: 'utf8' })

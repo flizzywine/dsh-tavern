@@ -634,6 +634,18 @@ public final class MainActivity extends Activity {
         versionText.setPadding(0, dp(24), 0, 0);
         footerText = versionText;
 
+        Button aboutButton = baseButton("关于 · About", v -> showAboutDialog());
+        aboutButton.setTextSize(12);
+        aboutButton.setTextColor(MUTED);
+        aboutButton.setBackground(pressable(CARD, HAIRLINE, 17));
+        aboutButton.setPadding(dp(16), 0, dp(16), 0);
+        aboutButton.setContentDescription("关于与项目引用、免责声明");
+        LinearLayout.LayoutParams aboutLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+        aboutLp.gravity = Gravity.CENTER_HORIZONTAL;
+        aboutLp.topMargin = dp(10);
+        c.addView(aboutButton, aboutLp);
+
         launcher = new ScrollView(this);
         launcher.setBackgroundColor(BG);
         launcher.setClipToPadding(false);
@@ -994,12 +1006,27 @@ public final class MainActivity extends Activity {
         set(footerText, appVersion() + (TavernService.sourceInfo.isEmpty() ? "" : " · " + TavernService.sourceInfo));
     }
 
-    private String appVersion() {
+    private String rawAppVersionName() {
         try {
-            return "安装包 " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v != null ? v : "";
         } catch (Exception e) {
             return "";
         }
+    }
+
+    private String appVersion() {
+        String v = rawAppVersionName();
+        return v.isEmpty() ? "" : "安装包 " + v;
+    }
+
+    private void showAboutDialog() {
+        AboutDialog.Palette palette = new AboutDialog.Palette(
+                darkMode, BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE, INK, MUTED, ACCENT);
+        AboutDialog.show(
+                this, dialogBuilder(), palette,
+                rawAppVersionName(), TavernService.sourceInfo,
+                this::openExternalUrl, this::copyText);
     }
 
     /** 本应用所有 libnode.so 进程的常驻内存之和（DSH 主进程 + 模板/脚本 worker）。 */
