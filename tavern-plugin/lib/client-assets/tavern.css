@@ -3850,7 +3850,13 @@ html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind
 .dsh-tavern-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .dsh-tavern-update-row > .dsh-tavern-update-identity { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); }
 .dsh-tavern-update-row > .dsh-tavern-update-actions { flex: none; margin-top: 0; }
+.dsh-tavern-update-row > .dsh-tavern-update-actions:has(> .dsh-tavern-update-source) { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; align-items: center; }
 .dsh-tavern-update-row .dsh-tavern-update-button { width: auto; height: 26px; padding: 0 9px; }
+.dsh-tavern-update-source {
+  flex: 1 1 11em; min-width: 0; box-sizing: border-box; height: 26px; padding: 0 8px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsh-tavern-radius-md);
+  background-color: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); font: inherit; font-size: 11px;
+}
 
 /* Status panel: no nested frame around the card's own status bar. */
 .dsh-tavern-status-dashboard .dsh-tavern-status-runtime { border: 0; border-radius: 0; background: transparent; }
@@ -4097,18 +4103,23 @@ details.dsh-tavern-image-section[open] > summary { margin-bottom: 12px; }
 
 /* Custom select chevron: native arrows sit flush against the border. */
 :is(.dsh-tavern-global-settings, .dsh-local-settings, .dsh-tavern-status) select:not([multiple]),
-select.dsh-tavern-settings-select {
+select.dsh-tavern-settings-select,
+select.dsh-tavern-update-source {
   -webkit-appearance: none; appearance: none; padding-right: 32px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238a8880' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 12px center; background-size: 12px;
   cursor: pointer; text-overflow: ellipsis;
 }
 :is(.dsh-tavern-global-settings, .dsh-local-settings, .dsh-tavern-status) select:not([multiple]):hover:not(:disabled),
-select.dsh-tavern-settings-select:hover:not(:disabled) { border-color: var(--dsw-alias-border-l1, var(--dsw-alias-label-tertiary)); }
+select.dsh-tavern-settings-select:hover:not(:disabled),
+select.dsh-tavern-update-source:hover:not(:disabled) { border-color: var(--dsw-alias-border-l1, var(--dsw-alias-label-tertiary)); }
 :is(.dsh-tavern-global-settings, .dsh-local-settings, .dsh-tavern-status) select:focus-visible,
-select.dsh-tavern-settings-select:focus-visible { outline: none; border-color: var(--dsh-tavern-accent-border); box-shadow: 0 0 0 3px var(--dsh-tavern-accent-soft); }
+select.dsh-tavern-settings-select:focus-visible,
+select.dsh-tavern-update-source:focus-visible { outline: none; border-color: var(--dsh-tavern-accent-border); box-shadow: 0 0 0 3px var(--dsh-tavern-accent-soft); }
 :is(.dsh-tavern-global-settings, .dsh-local-settings, .dsh-tavern-status) select:disabled,
-select.dsh-tavern-settings-select:disabled { cursor: default; opacity: .55; }
+select.dsh-tavern-settings-select:disabled,
+select.dsh-tavern-update-source:disabled { cursor: default; opacity: .55; }
+select.dsh-tavern-update-source { padding-right: 24px; background-position: right 6px center; }
 
 /* ===== Right-panel pages: shared header, buttons, controls ===== */
 :is(.dsh-tavern-library, .dsh-tavern-presets, .dsh-tavern-resources, .dsh-tavern-user-profile, .dsh-tavern-card-memory, .dsh-tavern-status:not(.dsh-tavern-status-dashboard)) {
@@ -4804,9 +4815,13 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-identity {
     text-align: right;
   }
-  body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-button {
-    min-height: 28px; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 7px;
+  body.dsh-tavern-shell-active .dsh-tavern-update-row :is(.dsh-tavern-update-button, .dsh-tavern-update-source) {
+    min-height: 28px; height: 28px; font-size: 11px; border-radius: 7px;
   }
+  body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-button {
+    padding: 0 8px;
+  }
+  body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-source { flex-basis: 8em; }
   @media (max-width: 375px) {
     body.dsh-tavern-shell-active .dsh-tavern-update-row { gap: 4px; }
     body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-identity { font-size: 10px; }
