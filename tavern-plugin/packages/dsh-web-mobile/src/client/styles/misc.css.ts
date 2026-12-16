@@ -622,6 +622,18 @@ html[data-dsh-thermal="light"] *::after {
   scroll-behavior: auto !important;
 }
 
+/* 原生 APK WebView 默认关闭高耗 GPU 模糊（覆盖 DSH 0.3 primitives/dockkit 等新增 blur 层），
+   避免常温下弹层/抽屉/遮罩逐帧重采样背景导致掉帧；同时为抽屉菜单提供不透明底色兜底。 */
+html[data-dsh-native-webview="1"] *,
+html[data-dsh-native-webview="1"] *::before,
+html[data-dsh-native-webview="1"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
+  background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
+}
+
 /* 横向滚动条动态边缘渐隐：只在有内容被遮挡的一侧柔和淡出，避免硬裁切。 */
 [data-dsh-edge-fade="right"] {
   -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);

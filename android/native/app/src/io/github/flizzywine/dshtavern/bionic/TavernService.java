@@ -1347,8 +1347,14 @@ public final class TavernService extends Service {
         env.put("DSH_TAVERN_UPDATE_CHANNEL", "apk");
         env.put("DSH_TAVERN_ANDROID_EVENTS", "1");
         ThermalMonitor.DeviceSpec spec = ThermalMonitor.probeDevice(this);
-        int uvThreads = ThermalMonitor.chooseUvThreadpoolSize(spec.tier, spec.cpuCores, ThermalMonitor.get(this).isThrottled());
+        int uvThreads = ThermalMonitor.chooseUvThreadpoolSize(
+                spec.tier,
+                spec.cpuCores,
+                ThermalMonitor.get(this).isSustainedThrottled(ThermalMonitor.SUSTAINED_THROTTLE_MS));
         env.put("UV_THREADPOOL_SIZE", String.valueOf(uvThreads));
+        // 按运行时槽位隔离 Node 字节码编译缓存，避免每次冷启动全量重编 0.3 运行时树，删除槽位时自动随目录清理。
+        File compileCacheDir = resolveCompileCacheDir();
+        env.put("NODE_COMPILE_CACHE", compileCacheDir.getPath());
         if (hasAgyBinary(this)) {
             boolean agyEnabled = prefs().getBoolean("agyEnabled", false);
             env.put("DSH_AGY_ENABLED", agyEnabled ? "true" : "false");
@@ -1379,6 +1385,25 @@ public final class TavernService extends Service {
         }
         // 调试钩子：files/t/extra-env 里的 KEY=VALUE 追加进环境（验收用的固定输出模型、测试用的更新源）。
         env.putAll(extraEnv());
+    }
+
+    /** 为当前激活的 DSH 运行时槽位解析独立的 Node 编译缓存目录（位于程序区 runtimes/<id>/cache/，删槽位时随目录清理）。 */
+    static File compileCacheDirFor(File root, String activeRuntimeId) {
+        String id = activeRuntimeId == null ? "" : activeRuntimeId.trim();
+        if (!id.isEmpty() && id.matches("[A-Za-z0-9._-]+")) {
+            File slotDir = new File(new File(root, "runtimes"), id);
+            if (slotDir.isDirectory()) {
+                return new File(new File(slotDir, "cache"), "node-compile-cache");
+            }
+        }
+        return new File(new File(root, "tmp"), "node-compile-cache");
+    }
+
+    private File resolveCompileCacheDir() {
+        refreshActiveRuntimeInfo();
+        File dir = compileCacheDirFor(root, activeRuntime);
+        dir.mkdirs();
+        return dir;
     }
 
     private Map<String, String> extraEnv() {

@@ -105,6 +105,10 @@ export function installNativeBridge(ctx: ClientContext): void {
     const bridge = getNativeBridge()
 
     if (bridge !== undefined) {
+      document.documentElement.dataset.dshNativeWebview = '1'
+      cleanups.push(() => {
+        delete document.documentElement.dataset.dshNativeWebview
+      })
       // 1) 初始化硬件能力、温控状态与全面屏安全区
       try {
         const raw = bridge.getCapabilities?.()
@@ -183,10 +187,16 @@ export function installNativeBridge(ctx: ClientContext): void {
           triggerNativeHaptic('toggle')
         }
       }
+      const RANGE_HAPTIC_MIN_INTERVAL_MS = 65
+      let lastRangeHapticAt = 0
       const onInput = (event: Event): void => {
         const target = event.target instanceof HTMLInputElement ? event.target : null
         if (target !== null && target.type === 'range') {
-          triggerNativeHaptic('detent')
+          const now = Date.now()
+          if (now - lastRangeHapticAt >= RANGE_HAPTIC_MIN_INTERVAL_MS) {
+            lastRangeHapticAt = now
+            triggerNativeHaptic('detent')
+          }
         }
       }
       document.addEventListener('click', onClick, true)
@@ -214,7 +224,7 @@ export function installNativeBridge(ctx: ClientContext): void {
     }
 
     // 5) 横向滚动条动态边缘渐隐（原生 APK 与普通移动浏览器均可受益）
-    const watched = new WeakSet<HTMLElement>()
+    const observedStrips = new Set<HTMLElement>()
     const resizeObs = typeof ResizeObserver === 'function'
       ? new ResizeObserver((entries) => {
         for (const entry of entries) {
@@ -223,28 +233,89 @@ export function installNativeBridge(ctx: ClientContext): void {
       })
       : null
 
-    const bindStrips = (): void => {
-      for (const el of document.querySelectorAll<HTMLElement>(HORIZONTAL_STRIP_SELECTOR)) {
-        updateStripFade(el)
-        if (watched.has(el)) continue
-        watched.add(el)
-        const onScroll = (): void => updateStripFade(el)
-        el.addEventListener('scroll', onScroll, { passive: true })
-        resizeObs?.observe(el)
-        cleanups.push(() => {
-          el.removeEventListener('scroll', onScroll)
-          resizeObs?.unobserve(el)
-        })
+    const onStripScroll = (event: Event): void => {
+      const target = event.target
+      if (target instanceof HTMLElement && target.matches(HORIZONTAL_STRIP_SELECTOR)) {
+        updateStripFade(target)
       }
     }
-    bindStrips()
+    document.addEventListener('scroll', onStripScroll, { capture: true, passive: true })
+    cleanups.push(() => document.removeEventListener('scroll', onStripScroll, true))
+
+    const bindStrip = (el: HTMLElement): void => {
+      if (!el.isConnected) return
+      updateStripFade(el)
+      if (observedStrips.has(el)) return
+      observedStrips.add(el)
+      resizeObs?.observe(el)
+    }
+
+    const pruneStrips = (): void => {
+      for (const el of observedStrips) {
+        if (!el.isConnected) {
+          observedStrips.delete(el)
+          resizeObs?.unobserve(el)
+        }
+      }
+    }
+
+    const bindAllStrips = (): void => {
+      pruneStrips()
+      for (const el of document.querySelectorAll<HTMLElement>(HORIZONTAL_STRIP_SELECTOR)) {
+        bindStrip(el)
+      }
+    }
+    bindAllStrips()
+
+    const pendingStrips = new Set<HTMLElement>()
     let scanTimer: number | null = null
-    const domObs = new MutationObserver(() => {
+    const scheduleStripFlush = (): void => {
       if (scanTimer !== null) return
       scanTimer = window.setTimeout(() => {
         scanTimer = null
-        bindStrips()
+        pruneStrips()
+        if (pendingStrips.size > 0) {
+          const batch = Array.from(pendingStrips)
+          pendingStrips.clear()
+          for (const el of batch) bindStrip(el)
+        }
       }, 250)
+    }
+    const collectStripCandidates = (node: Node): boolean => {
+      if (!(node instanceof HTMLElement)) return false
+      let found = false
+      if (node.matches(HORIZONTAL_STRIP_SELECTOR)) {
+        pendingStrips.add(node)
+        found = true
+      }
+      if (node.childElementCount > 0) {
+        for (const child of node.querySelectorAll<HTMLElement>(HORIZONTAL_STRIP_SELECTOR)) {
+          pendingStrips.add(child)
+          found = true
+        }
+      }
+      return found
+    }
+    const domObs = new MutationObserver((records) => {
+      let shouldFlush = false
+      for (let i = 0; i < records.length; i += 1) {
+        const rec = records[i]
+        const target = rec.target
+        // 流式正文吐字全部发生在 [data-chat-flow] 内，不可能新增横向滚动条，直接跳过。
+        if (target instanceof Element && target.closest('[data-chat-flow]') !== null) continue
+        for (let j = 0; j < rec.addedNodes.length; j += 1) {
+          if (collectStripCandidates(rec.addedNodes[j])) shouldFlush = true
+        }
+        if (!shouldFlush && rec.removedNodes.length > 0 && observedStrips.size > 0) {
+          for (const el of observedStrips) {
+            if (!el.isConnected) {
+              shouldFlush = true
+              break
+            }
+          }
+        }
+      }
+      if (shouldFlush) scheduleStripFlush()
     })
     if (document.body) {
       domObs.observe(document.body, { childList: true, subtree: true })
@@ -252,6 +323,8 @@ export function installNativeBridge(ctx: ClientContext): void {
     cleanups.push(() => {
       domObs.disconnect()
       resizeObs?.disconnect()
+      observedStrips.clear()
+      pendingStrips.clear()
       if (scanTimer !== null) clearTimeout(scanTimer)
     })
 

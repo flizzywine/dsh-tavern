@@ -81,6 +81,35 @@ if [ -f "$NM/sharp/package.json" ]; then
   NPM_REGISTRY="$REGISTRY" python3 "$HERE/fetch-npm-packages.py" "$NM" "@img/sharp-wasm32@$SHARP_VERSION"
 fi
 
+# 3.5) 执行与 CLI 相同的运行时启动优化与 esbuild 压缩（放在 bionic 替身之前，避免压缩改写替身脚本）
+if [ "${PACK_SKIP_RUNTIME_OPT:-0}" != 1 ] && [ -f "$REPO/bin/runtime-startup-optimization.mjs" ]; then
+  ESBUILD_PATH="$REPO/node_modules/esbuild/lib/main.js"
+  node --input-type=module - "$REPO/bin/runtime-startup-optimization.mjs" "$NM" "$ESBUILD_PATH" "${PACK_SKIP_MINIFY:-0}" <<'JS'
+import { existsSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+const [modPath, runtimeNodeModules, esbuildModulePath, skipMinify] = process.argv.slice(2)
+const opt = await import(pathToFileURL(modPath).href)
+opt.deduplicateRuntimePackages({ runtimeNodeModules })
+opt.patchAppBootResolutionCache({ runtimeNodeModules })
+opt.patchClientModulesOnDemand({ runtimeNodeModules })
+opt.patchZodLazyLocales({ runtimeNodeModules })
+opt.patchToolWebLazyTurndown({ runtimeNodeModules })
+opt.patchSessionProjectionCacheLazy({ runtimeNodeModules })
+opt.patchToolCordisLazyCatalog({ runtimeNodeModules })
+if (skipMinify !== '1' && existsSync(esbuildModulePath)) {
+  const summary = await opt.minifyRuntimePackages({
+    runtimeNodeModules,
+    extraDirs: [],
+    esbuildModulePath,
+  })
+  if (summary && typeof summary.savedBytes === 'number') {
+    const mb = (summary.savedBytes / (1024 * 1024)).toFixed(1)
+    console.log(`运行时压缩完成：minified=${summary.minified || 0}，节省 ${mb} MB`)
+  }
+}
+JS
+fi
+
 # 4) 替换 bionic 替身
 for target in $(find "$STAGE/runtime" -type d -path '*node_modules/node-addon-require-builtin' -not -path '*/.pnpm/*/node_modules/*/node_modules/*'); do
   cp -f "$HERE/shims/node-addon-require-builtin/lib/index.js" "$target/lib/index.js"

@@ -21,6 +21,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 final class ThermalMonitor {
     static final int THERMAL_MODERATE = PowerManager.THERMAL_STATUS_MODERATE;
     static final long COOL_DOWN_MS = 30_000L;
+    /** 启动 Node 时仅在持续处于温热以上达到该时长才收紧 libuv 线程池，避免切运行时解压瞬时发热锁死整个进程周期。 */
+    static final long SUSTAINED_THROTTLE_MS = 60_000L;
     private static final long LOW_RAM_BYTES = 5L * 1024L * 1024L * 1024L;
 
     enum DeviceTier {
@@ -51,6 +53,7 @@ final class ThermalMonitor {
         private int lastStatus = PowerManager.THERMAL_STATUS_NONE;
         private boolean throttled = false;
         private long coolStartedAtMs = -1L;
+        private long throttledSinceMs = -1L;
 
         HysteresisState() {
             this(COOL_DOWN_MS);
@@ -65,6 +68,7 @@ final class ThermalMonitor {
             boolean before = throttled;
             lastStatus = status;
             if (status >= THERMAL_MODERATE) {
+                if (!throttled) throttledSinceMs = uptimeMs;
                 throttled = true;
                 coolStartedAtMs = -1L;
             } else if (throttled && coolStartedAtMs < 0L) {
@@ -83,6 +87,7 @@ final class ThermalMonitor {
             if (uptimeMs >= coolStartedAtMs && (uptimeMs - coolStartedAtMs) >= coolDownMs) {
                 throttled = false;
                 coolStartedAtMs = -1L;
+                throttledSinceMs = -1L;
                 return true;
             }
             return false;
@@ -92,6 +97,14 @@ final class ThermalMonitor {
             if (!throttled || coolStartedAtMs < 0L || lastStatus >= THERMAL_MODERATE) return -1L;
             long elapsed = Math.max(0L, uptimeMs - coolStartedAtMs);
             return Math.max(0L, coolDownMs - elapsed);
+        }
+
+        /** 仅当当前仍处于温热以上且已持续至少 minDurationMs 时返回 true；瞬时发热或已回落进冷却期时返回 false。 */
+        synchronized boolean isSustainedThrottled(long uptimeMs, long minDurationMs) {
+            if (!throttled || lastStatus < THERMAL_MODERATE || throttledSinceMs < 0L) return false;
+            long threshold = Math.max(0L, minDurationMs);
+            if (uptimeMs < throttledSinceMs) return false;
+            return (uptimeMs - throttledSinceMs) >= threshold;
         }
 
         synchronized boolean isThrottled() {
@@ -224,6 +237,10 @@ final class ThermalMonitor {
 
     boolean isThrottled() {
         return state.isThrottled();
+    }
+
+    boolean isSustainedThrottled(long minDurationMs) {
+        return state.isSustainedThrottled(SystemClock.uptimeMillis(), minDurationMs);
     }
 
     int currentStatus() {

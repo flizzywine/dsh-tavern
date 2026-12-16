@@ -2170,6 +2170,12 @@ test('0.3.0-rc.1: cordis.patch.yml disables default recommendations, action card
     'preset-chat',
     'cli-account',
     'ui-connector-account',
+    'script-realm',
+    'script-realm-iframe',
+    'ui-responsive',
+    'ui-device-info',
+    'shared-texture',
+    'tool-session-control',
   ]) {
     assert.match(
       patchYml,

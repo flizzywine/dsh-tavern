@@ -4810,6 +4810,18 @@ html[data-dsh-thermal="light"] *::after {
   scroll-behavior: auto !important;
 }
 
+/* 原生 APK WebView 默认关闭高耗 GPU 模糊（覆盖 DSH 0.3 primitives/dockkit 等新增 blur 层），
+   避免常温下弹层/抽屉/遮罩逐帧重采样背景导致掉帧；同时为抽屉菜单提供不透明底色兜底。 */
+html[data-dsh-native-webview="1"] *,
+html[data-dsh-native-webview="1"] *::before,
+html[data-dsh-native-webview="1"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
+  background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
+}
+
 /* 横向滚动条动态边缘渐隐：只在有内容被遮挡的一侧柔和淡出，避免硬裁切。 */
 [data-dsh-edge-fade="right"] {
   -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
@@ -9465,6 +9477,10 @@ function installNativeBridge(ctx) {
     const cleanups = [];
     const bridge = getNativeBridge();
     if (bridge !== void 0) {
+      document.documentElement.dataset.dshNativeWebview = "1";
+      cleanups.push(() => {
+        delete document.documentElement.dataset.dshNativeWebview;
+      });
       try {
         const raw = bridge.getCapabilities?.();
         if (raw) {
@@ -9533,10 +9549,16 @@ function installNativeBridge(ctx) {
           triggerNativeHaptic("toggle");
         }
       };
+      const RANGE_HAPTIC_MIN_INTERVAL_MS = 65;
+      let lastRangeHapticAt = 0;
       const onInput = (event) => {
         const target = event.target instanceof HTMLInputElement ? event.target : null;
         if (target !== null && target.type === "range") {
-          triggerNativeHaptic("detent");
+          const now = Date.now();
+          if (now - lastRangeHapticAt >= RANGE_HAPTIC_MIN_INTERVAL_MS) {
+            lastRangeHapticAt = now;
+            triggerNativeHaptic("detent");
+          }
         }
       };
       document.addEventListener("click", onClick, true);
@@ -9560,34 +9582,90 @@ function installNativeBridge(ctx) {
         cleanups.push(() => drawerObserver.disconnect());
       }
     }
-    const watched = /* @__PURE__ */ new WeakSet();
+    const observedStrips = /* @__PURE__ */ new Set();
     const resizeObs = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.target instanceof HTMLElement) updateStripFade(entry.target);
       }
     }) : null;
-    const bindStrips = () => {
-      for (const el of document.querySelectorAll(HORIZONTAL_STRIP_SELECTOR)) {
-        updateStripFade(el);
-        if (watched.has(el)) continue;
-        watched.add(el);
-        const onScroll = () => updateStripFade(el);
-        el.addEventListener("scroll", onScroll, { passive: true });
-        resizeObs?.observe(el);
-        cleanups.push(() => {
-          el.removeEventListener("scroll", onScroll);
-          resizeObs?.unobserve(el);
-        });
+    const onStripScroll = (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.matches(HORIZONTAL_STRIP_SELECTOR)) {
+        updateStripFade(target);
       }
     };
-    bindStrips();
+    document.addEventListener("scroll", onStripScroll, { capture: true, passive: true });
+    cleanups.push(() => document.removeEventListener("scroll", onStripScroll, true));
+    const bindStrip = (el) => {
+      if (!el.isConnected) return;
+      updateStripFade(el);
+      if (observedStrips.has(el)) return;
+      observedStrips.add(el);
+      resizeObs?.observe(el);
+    };
+    const pruneStrips = () => {
+      for (const el of observedStrips) {
+        if (!el.isConnected) {
+          observedStrips.delete(el);
+          resizeObs?.unobserve(el);
+        }
+      }
+    };
+    const bindAllStrips = () => {
+      pruneStrips();
+      for (const el of document.querySelectorAll(HORIZONTAL_STRIP_SELECTOR)) {
+        bindStrip(el);
+      }
+    };
+    bindAllStrips();
+    const pendingStrips = /* @__PURE__ */ new Set();
     let scanTimer = null;
-    const domObs = new MutationObserver(() => {
+    const scheduleStripFlush = () => {
       if (scanTimer !== null) return;
       scanTimer = window.setTimeout(() => {
         scanTimer = null;
-        bindStrips();
+        pruneStrips();
+        if (pendingStrips.size > 0) {
+          const batch = Array.from(pendingStrips);
+          pendingStrips.clear();
+          for (const el of batch) bindStrip(el);
+        }
       }, 250);
+    };
+    const collectStripCandidates = (node) => {
+      if (!(node instanceof HTMLElement)) return false;
+      let found = false;
+      if (node.matches(HORIZONTAL_STRIP_SELECTOR)) {
+        pendingStrips.add(node);
+        found = true;
+      }
+      if (node.childElementCount > 0) {
+        for (const child of node.querySelectorAll(HORIZONTAL_STRIP_SELECTOR)) {
+          pendingStrips.add(child);
+          found = true;
+        }
+      }
+      return found;
+    };
+    const domObs = new MutationObserver((records) => {
+      let shouldFlush = false;
+      for (let i = 0; i < records.length; i += 1) {
+        const rec = records[i];
+        const target = rec.target;
+        if (target instanceof Element && target.closest("[data-chat-flow]") !== null) continue;
+        for (let j = 0; j < rec.addedNodes.length; j += 1) {
+          if (collectStripCandidates(rec.addedNodes[j])) shouldFlush = true;
+        }
+        if (!shouldFlush && rec.removedNodes.length > 0 && observedStrips.size > 0) {
+          for (const el of observedStrips) {
+            if (!el.isConnected) {
+              shouldFlush = true;
+              break;
+            }
+          }
+        }
+      }
+      if (shouldFlush) scheduleStripFlush();
     });
     if (document.body) {
       domObs.observe(document.body, { childList: true, subtree: true });
@@ -9595,6 +9673,8 @@ function installNativeBridge(ctx) {
     cleanups.push(() => {
       domObs.disconnect();
       resizeObs?.disconnect();
+      observedStrips.clear();
+      pendingStrips.clear();
       if (scanTimer !== null) clearTimeout(scanTimer);
     });
     return () => {

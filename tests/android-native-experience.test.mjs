@@ -77,10 +77,19 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   const serviceSrc = readFileSync(path.join(BIONIC_DIR, 'TavernService.java'), 'utf8')
   assert.match(serviceSrc, /WakeLockArbiter/)
   assert.match(serviceSrc, /UV_THREADPOOL_SIZE/)
+  assert.match(serviceSrc, /NODE_COMPILE_CACHE/)
+  assert.match(serviceSrc, /isSustainedThrottled\(/)
   assert.match(serviceSrc, /DSH_NATIVE_EVENT /)
   assert.match(serviceSrc, /handleNativeServerEvent/)
   assert.match(serviceSrc, /SessionNotifier\.get\(this\)/)
   assert.match(serviceSrc, /LiveStatusController\.get\(this\)/)
+
+  const packSrc = readFileSync(path.join(REPO, 'android/native/pack-runtime.sh'), 'utf8')
+  const optIdx = packSrc.indexOf('runtime-startup-optimization.mjs')
+  const shimIdx = packSrc.indexOf('node-addon-require-builtin')
+  assert.ok(optIdx > 0 && shimIdx > optIdx, 'pack-runtime.sh 必须在覆盖 bionic 替身之前执行 runtime-startup-optimization.mjs')
+  assert.match(packSrc, /patchClientModulesOnDemand/)
+  assert.match(packSrc, /minifyRuntimePackages/)
 })
 
 test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) => {
@@ -210,6 +219,23 @@ public final class ExperienceLogicDriver {
         hs.onStatus(1, 45_000L);
         hs.onStatus(2, 60_000L);
         check(!hs.tick(80_000L) && hs.isThrottled(), "冷却中途回温重置冷却计时");
+        check(!hs.isSustainedThrottled(99_999L, 60_000L), "持续温热未满 60s 不收紧启动线程池");
+        check(hs.isSustainedThrottled(100_000L, 60_000L), "持续温热满 60s 才收紧启动线程池");
+        hs.onStatus(1, 105_000L);
+        check(!hs.isSustainedThrottled(110_000L, 60_000L), "已回落进冷却期时不再锁死启动线程池");
+
+        java.io.File cacheRoot = new java.io.File(System.getProperty("java.io.tmpdir"), "dsh-cc-test-" + System.nanoTime());
+        java.io.File slotDir = new java.io.File(new java.io.File(cacheRoot, "runtimes"), "0.3.0-rc.2");
+        slotDir.mkdirs();
+        java.io.File slotCache = TavernService.compileCacheDirFor(cacheRoot, "0.3.0-rc.2");
+        check(slotCache.getPath().endsWith("runtimes" + java.io.File.separator + "0.3.0-rc.2" + java.io.File.separator + "cache" + java.io.File.separator + "node-compile-cache"),
+                "已存在槽位使用按槽位隔离的 NODE_COMPILE_CACHE 目录");
+        java.io.File fallbackCache = TavernService.compileCacheDirFor(cacheRoot, "../bad");
+        check(fallbackCache.getPath().endsWith("tmp" + java.io.File.separator + "node-compile-cache"),
+                "非法或缺失槽位安全回落到 tmp/node-compile-cache");
+        slotDir.delete();
+        new java.io.File(cacheRoot, "runtimes").delete();
+        cacheRoot.delete();
 
         // 3. HapticSoundEngine 马达分级、去重与 WAV 合成
         check(HapticSoundEngine.classifyMotor(false, 35, true, true, true) == HapticSoundEngine.MotorTier.NONE, "无马达归为 NONE");
@@ -382,5 +408,8 @@ test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', asyn
   assert.match(clientJs, /dsh-tavern:safe-area/)
   assert.match(clientJs, /--dsha-safe-area-inset-bottom/)
   assert.match(clientJs, /data-dsh-thermal="light"/)
+  assert.match(clientJs, /data-dsh-native-webview="1"/)
+  assert.match(clientJs, /dshNativeWebview/)
+  assert.match(clientJs, /\[data-chat-flow\]/)
   assert.match(clientJs, /data-dsh-edge-fade="both"/)
 })

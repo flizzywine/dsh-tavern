@@ -577,7 +577,11 @@ function installVisualViewportPin(doc) {
     const TAVERN_SHELL_ANCHORS = '[data-composer-seat], [data-composer-card], header';
     function anchorsIntroduced(records) {
         for (let index = 0; index < records.length; index += 1) {
-            const added = records[index].addedNodes;
+            const record = records[index];
+            // 流式正文吐字发生在 [data-chat-flow] 内部，不可能引入输入座或顶栏锚点，整条记录跳过。
+            const target = record && record.target;
+            if (target && target.nodeType === 1 && typeof target.closest === "function" && target.closest("[data-chat-flow]")) continue;
+            const added = record.addedNodes;
             for (let node = 0; node < added.length; node += 1) {
                 const item = added[node];
                 // 文本/注释节点不可能是锚点，流式正文的绝大多数新增都属于这一类。
