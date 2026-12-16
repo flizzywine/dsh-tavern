@@ -1,6 +1,7 @@
 // 音乐生成 (music.js): the 'musicGeneration' service other plugins ask for a track.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { providerConfig, providerKind } from '../src/providers/params.js'
 import { createMusicGeneration } from '../src/music.js'
 
 const lyria = {id:'music', kind:'lyria', label:'Lyria', config:{url:'https://gateway.example/gemini', model:'lyria-3.5'}}
@@ -46,4 +47,17 @@ test('the spend guard is asked first; a refusal stops the request, an HTTP 4xx g
   status = 503
   await assert.rejects(music(false).generate({prompt:'x'}), error => error.status === 503)
   assert.deepEqual(calls.map(([name]) => name), ['check'], 'a server failure may have been billed: kept')
+})
+
+test('new music services use Lyria 4 at its own rate without replacing a saved selection', async () => {
+  assert.equal(providerKind('lyria').fields.find(f => f.key === 'model').default, 'lyria-4')
+  assert.deepEqual(providerConfig('lyria', lyria.config), lyria.config)
+  const music = createMusicGeneration({providers:() => [{...lyria, config:providerConfig('lyria')}], key:async () => 'test',
+    loadSpend:async () => ({check:async request => assert.equal(request.estimatedUsd, 0.10)}),
+    fetch:async (url, init) => {
+      assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/lyria-4:generateContent')
+      assert.equal(JSON.parse(init.body).contents[0].parts[0].text, '5 minute instrumental')
+      return track.clone()
+    }})
+  assert.equal((await music.generate({prompt:'5 minute instrumental'})).model, 'lyria-4')
 })
