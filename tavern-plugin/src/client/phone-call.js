@@ -47,6 +47,66 @@ function callResampler(sampleRate) {
         return out;
     };
 }
+// Independent Web Audio sources at a fractional rate can both render the same boundary frame.
+// Carry the last sample and integer phase across packets, so each output frame belongs to just one source.
+function callOutputResampler(rate, outputRate) {
+    let phase = 0, previous;
+    return samples => {
+        if (rate === outputRate) return samples;
+        previous ??= samples[0];
+        const end = samples.length * outputRate, result = new Float32Array(Math.ceil((end - phase) / rate));
+        for (let i = 0; i < result.length; i++, phase += rate) {
+            const n = Math.floor(phase / outputRate), left = n ? samples[n - 1] : previous;
+            result[i] = left + (samples[n] - left) * ((phase % outputRate) / outputRate);
+        }
+        phase -= end; previous = samples[samples.length - 1];
+        return result;
+    };
+}
+// A voice estimate (or the session's rolling level) cannot predict the peak in the next packet.
+function callPeakGain(samples, rate, requested) {
+    const {truePeak} = measurePcmLoudness([samples], rate);
+    return truePeak === null ? requested : Math.min(requested, 10 ** ((-1.5 - truePeak) / 20));
+}
+// One continuously connected source per call. Starting and retiring a Web Audio node per packet can leave
+// stale render blocks at the joins even with sample-aligned start times. Only the audio thread consumes PCM.
+const callPcmContexts = new WeakSet();
+async function callPcmSource(context) {
+    if (!callPcmContexts.has(context)) {
+        const code = `class PhonePcm extends AudioWorkletProcessor {
+            constructor() {
+                super();
+                this.queue = [];
+                this.port.onmessage = ({data}) => {
+                    if (data === 'close') this.closed = true;
+                    else if (data === 'cut') this.queue.length = 0;
+                    else this.queue.push(data);
+                };
+            }
+            process(inputs, outputs) {
+                if (this.closed) return false;
+                const channel = outputs[0][0];
+                let cursor = 0;
+                while (this.queue.length && cursor < channel.length) {
+                    const packet = this.queue[0];
+                    cursor = Math.max(cursor, packet.frame - currentFrame);
+                    if (cursor >= channel.length) break;
+                    const count = Math.min(channel.length - cursor, packet.samples.length - packet.offset);
+                    channel.set(packet.samples.subarray(packet.offset, packet.offset + count), cursor);
+                    cursor += count;
+                    packet.offset += count;
+                    if (packet.offset === packet.samples.length) this.queue.shift();
+                }
+                return true;
+            }
+        }
+        registerProcessor('phone-pcm', PhonePcm);`;
+        const url = URL.createObjectURL(new Blob([code], {type:'text/javascript'}));
+        try { await context.audioWorklet.addModule(url); callPcmContexts.add(context); }
+        finally { URL.revokeObjectURL(url); }
+    }
+    return new AudioWorkletNode(context, 'phone-pcm', {numberOfInputs:0, outputChannelCount:[1]});
+}
 // What a transcript says in the player's own words (`words`): the transcript without punctuation, without the reactive
 // tokens a listener makes at its head - continuers, agreements, news receipts, laughter: 嗯、对对对、这样啊、原来如此、真的吗、
 // 哈哈、嗯其实… - and without the particles at its tail (啊吧呢吗…). Tokens are taken off the edges only: 是 and 对 inside
@@ -572,7 +632,7 @@ const phoneModCall = (function () {
     async function stream(c, turn, piece, url, signal) {
         const response = await fetch(url, {credentials:'same-origin', signal});
         if (!response.ok) throw Object.assign(new Error('AUDIO_GONE'), {code:'AUDIO_GONE'});
-        const reader = response.body.getReader(), context = output(c).context;
+        const reader = response.body.getReader(), context = output(c).context, chunks = [];
         let carry = new Uint8Array(0), format = null;
         for (;;) {
             const {value, done} = await reader.read();
@@ -588,13 +648,19 @@ const phoneModCall = (function () {
             carry = bytes.slice(usable);
             if (!usable) continue;
             const raw = bytes.slice(0, usable).buffer, samples = format.float ? new Float32Array(raw) : Float32Array.from(new Int16Array(raw), value => value / 32768);
-            const buffer = context.createBuffer(1, samples.length, format.rate);
-            buffer.copyToChannel(samples, 0);
+            chunks.push(samples);
             turn.timing.firstChunk ??= performance.now();
-            piece.arrivals.push([performance.now(), piece.seconds]); piece.seconds += buffer.duration;
+            piece.arrivals.push([performance.now(), piece.seconds]); piece.seconds += samples.length / format.rate;
             learn(c, piece, performance.now());
-            piece.buffers.push(buffer); schedule(c, turn);
+            schedule(c, turn);
         }
+        // Playback already waits for the whole clause. Resample it as one source, not one per network read.
+        if (turn.over || !chunks.length) return;
+        const buffer = context.createBuffer(1, chunks.reduce((n, chunk) => n + chunk.length, 0), format.rate);
+        let offset = 0;
+        for (const chunk of chunks) { buffer.getChannelData(0).set(chunk, offset); offset += chunk.length; }
+        piece.loudness = {gain:callPeakGain(buffer.getChannelData(0), format.rate, piece.loudness?.gain ?? 1)};
+        piece.buffers.push(buffer);
     }
     function learn(c, piece, now) {
         piece.firstSeconds ??= piece.seconds;
@@ -841,46 +907,54 @@ const phoneModCall = (function () {
             if (c.connected) sync(c, {status:'thinking'});
         }
         else if (e.type === 'player') { const line = c.lines.find(row => row.item === e.item && !row.text); if (line) line.text = e.text; else c.lines.push({role:'player', text:e.text}); sync(c); }
-        else if (e.type === 'reply') { liveCut(c, true); l.reply = {id:e.id, phrases:[], lines:[], spans:[], sources:new Set(), done:false, over:false}; }
+        else if (e.type === 'reply') { liveCut(c, true); l.reply = {id:e.id, phrases:[], lines:[], spans:[], done:false, over:false}; }
         else if (e.type === 'text' && reply) { reply.phrases.push(e.text); liveTick(c); }
         else if (e.type === 'audio' && reply && !reply.over) livePlay(c, reply, e.audio);
         else if (e.type === 'done' && reply) { reply.done = true; reply.status = e.status; liveTick(c); }
         else if (e.type === 'end') liveFail(c, e.code);
         else if (e.type === 'notice') note('live-notice', {code:e.code});
-        else if (e.type === 'loudness') liveGain(c, e.gain);
+        else if (e.type === 'loudness') l.gain = e.gain;
     }
-    // Her session audio plays through one gain, which the host's measure of her level holds to the voice target (as every
-    // synthesized clause's own gain does); a new measure glides in rather than steps.
-    function liveInput(c) {
-        const l = c.live, out = output(c);
-        if (!l.input) { l.input = out.context.createGain(); l.input.gain.value = l.gain ?? 1; l.input.connect(out.input); }
-        return l.input;
-    }
-    function liveGain(c, gain) {
-        const l = c.live;
-        l.gain = gain;
-        if (l.input) l.input.gain.setTargetAtTime(gain, l.input.context.currentTime, 0.1);
+    // Use the jitter reserve for lookahead: finish a reduction before the peak arrives, recover inside the quieter packet.
+    function liveLevel(l, reply, samples, rate, at) {
+        const gain = l.input.gain, target = callPeakGain(samples, rate, l.gain ?? 1), duration = samples.length / rate;
+        if (reply.level === undefined) gain.setValueAtTime(target, at);
+        else if (target < reply.level) {
+            gain.setValueAtTime(reply.level, Math.max(at - 0.005, reply.holdAt));
+            gain.linearRampToValueAtTime(target, at);
+        } else if (target > reply.level) {
+            gain.setValueAtTime(reply.level, at);
+            gain.linearRampToValueAtTime(target, at + duration / 2);
+        }
+        reply.level = target; reply.holdAt = at + duration / 2;
     }
     function livePlay(c, reply, audio) {
         const out = output(c), context = out.context, bytes = Uint8Array.from(atob(audio), ch => ch.charCodeAt(0));
         const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
         if (!pcm.length) return;
-        const buffer = context.createBuffer(1, pcm.length, LIVE_RATE);
-        buffer.copyToChannel(Float32Array.from(pcm, value => value / 32768), 0);
-        const at = Math.max(c.playhead || 0, context.currentTime + LIVE_JITTER), source = context.createBufferSource();
-        source.buffer = buffer; source.connect(liveInput(c)); source.start(at);
-        reply.sources.add(source);
-        source.onended = () => { source.disconnect(); reply.sources.delete(source); liveTick(c); };
+        const rate = context.sampleRate;
+        reply.resample ??= callOutputResampler(LIVE_RATE, rate);
+        const samples = reply.resample(Float32Array.from(pcm, value => value / 32768));
+        if (!samples.length) return;
+        // Fish can open a reply mid-wave. Ease in once, even when the first packet is shorter than 3 ms.
+        const fade = Math.round(0.003 * rate);
+        reply.fadeFrame ??= 0;
+        for (let i = 0; i < samples.length && reply.fadeFrame < fade; i++) samples[i] *= reply.fadeFrame++ / fade;
+        const duration = samples.length / rate;
+        // Prime only on start or underrun. Reapplying the full reserve on every packet inserts gaps on late arrivals.
+        const now = context.currentTime, at = c.playhead > now ? c.playhead : Math.ceil((now + LIVE_JITTER) * rate) / rate;
+        liveLevel(c.live, reply, samples, rate, at);
         if (reply.audibleAt === undefined) {
-            const first = buffer.getChannelData(0).findIndex(value => Math.abs(value) > 0.01);
+            const first = samples.findIndex(value => Math.abs(value) > 0.01);
             if (first >= 0) {
                 const latency = (context.baseLatency || 0) + (context.outputLatency || 0);
-                reply.audibleAt = at + first / LIVE_RATE; reply.silent = reply.spans.reduce((sum, [, seconds]) => sum + seconds, 0) + first / LIVE_RATE;
-                reply.audiblePerf = performance.now() + (at - context.currentTime + first / LIVE_RATE + latency) * 1000; reply.outputLatencyMs = latency * 1000;
+                reply.audibleAt = at + first / rate; reply.silent = reply.spans.reduce((sum, [, seconds]) => sum + seconds, 0) + first / rate;
+                reply.audiblePerf = performance.now() + (at - context.currentTime + first / rate + latency) * 1000; reply.outputLatencyMs = latency * 1000;
             }
         }
-        reply.spans.push([at, buffer.duration]);
-        c.playhead = at + buffer.duration;
+        c.live.source.port.postMessage({frame:Math.round(at * rate), samples, offset:0}, [samples.buffer]);
+        reply.spans.push([at, duration]);
+        c.playhead = at + duration;
         liveTick(c);
     }
     // What she has said of this reply so far, her status and lips; the reply's end sends its receipt.
@@ -935,8 +1009,9 @@ const phoneModCall = (function () {
         if (!reply || reply.over) return;
         liveTick(c);
         if (reply.over) return;
-        for (const source of reply.sources) { try { source.stop(); } catch { /* not started */ } }
-        reply.sources.clear(); c.playhead = 0;
+        c.live.source.port.postMessage('cut');
+        c.playhead = 0;
+        if (c.live.input) c.live.input.gain.cancelScheduledValues(c.out.context.currentTime);
         if (c.out) { c.out.paused = true; forkStageAudio.voice(false); }
         note('barge-in', {heard:reply.lines.length});
         liveDone(c, reply, interrupted);
@@ -993,9 +1068,14 @@ const phoneModCall = (function () {
             set({mode:opened.realtime ? 'cloud' : 'local'});
             if (video) startVideo(c);
             // 云端通话: her session is opening on the host while she rings; its events start now.
-            if (opened.realtime) { c.live = {after:0, frames:[], ready:false, failed:null, reply:null, rate:LIVE_CHAR_SECONDS[c.language] || 0.15}; void livePoll(c); }
-            else void descriptorOf(c);
-            output(c);
+            if (opened.realtime) {
+                c.live = {after:0, frames:[], ready:false, failed:null, reply:null, rate:LIVE_CHAR_SECONDS[c.language] || 0.15};
+                const out = output(c), source = await callPcmSource(out.context);
+                if (call !== c) { source.port.postMessage('close'); return; }
+                c.live.source = source;
+                c.live.input = out.context.createGain(); source.connect(c.live.input); c.live.input.connect(out.input);
+                void livePoll(c);
+            } else { void descriptorOf(c); output(c); }
             // Her greeting from the voice cache (phoneCallStart): it plays the moment she picks up, whatever synthesis is doing.
             c.greeting = opened.greeting ? await greetingClip(c, opened.greeting) : null;
             if (call !== c) return;
@@ -1040,7 +1120,11 @@ const phoneModCall = (function () {
         partialClose(c, false);
         if (c.turn && !c.turn.over) { c.turn.over = true; c.turn.measure.outcome = 'aborted'; c.turn.measure.finishedAt = performance.now(); silence(c, c.turn); }
         // 云端通话: her reply stops where the hang-up found it (what was shown is what she said).
-        if (c.live) liveCut(c, true);
+        if (c.live) {
+            liveCut(c, true);
+            c.live.source?.port.postMessage('close');
+            c.live.source?.disconnect(); c.live.source?.port.close(); c.live.input?.disconnect();
+        }
         clearTimeout(c.greetingTimer);
         if (c.greetingClip && !c.greetingClip.over) { try { c.greetingClip.source.stop(); } catch { /* not started */ } }
         c.ring?.(); c.ring = null;
