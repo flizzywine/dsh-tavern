@@ -4,6 +4,9 @@ const {useLiveView,storyTurn,useCoordination:useTavernCoordination,rpc,phoneCall
     dialogue:{color:bubbleColor,displayName:bubbleDisplayName,moodBadge:bubbleMoodBadge,moods:bubbleMoodList,actor:stageActorCharacter},
     figures:{layers:createPackSceneLayers,performance:packPerformanceScene,render:packFigureRenderInputs,reactions:packFigureReactions},
     modClients,narration:stageNarrationPresentation,offstage:stageOffstage,skinFigures:stageSkinFigures,phoneBeat:phoneModBeat,ClipStatus,playEvents}=services;
+const optimisticRegen=services.optimisticRegen && typeof services.optimisticRegen.subscribe==='function' && typeof services.optimisticRegen.get==='function'
+    ? services.optimisticRegen
+    : {subscribe:()=>()=>{},get:()=>null};
 const packStillMedia=services.figures.still;
 // galVisitCount: navigation.visit, read here because GalStage's own `navigation` (its paging ref) shadows the parameter.
 const {galActive,galMenuRequest,visit:galVisitCount,getEntryPage:galEntryPage}=navigation;
@@ -753,7 +756,28 @@ function GalStage(props) {
     }, [waiting, running, turn, Boolean(readingPage)]);
     // The completed previous page must not hide the submit acknowledgement.
     // Once the new source has text it always wins, even without any direction.
-    const awaiting = !leasing && (sending && (!streaming || !readingPage) || !readingPage && runtime.indicators.writing);
+    const optimisticRegenPhase = React.useSyncExternalStore(
+        optimisticRegen.subscribe,
+        () => optimisticRegen.get(sessionId),
+        () => optimisticRegen.get(sessionId)
+    );
+    const optimisticRegenActive = !leasing && turn === latestTurn && !(streaming && readingPage);
+    const regenLeaving = optimisticRegenActive && optimisticRegenPhase === "leaving";
+    const regenWaiting = optimisticRegenActive && optimisticRegenPhase === "settled";
+    const prevRegenPhaseRef = React.useRef(null);
+    const [regenRestoring, setRegenRestoring] = React.useState(false);
+    React.useEffect(function () {
+        const previous = prevRegenPhaseRef.current;
+        prevRegenPhaseRef.current = optimisticRegenPhase;
+        if (previous && !optimisticRegenPhase && !streaming && !leasing) {
+            setRegenRestoring(true);
+            const timer = setTimeout(() => setRegenRestoring(false), 220);
+            return () => clearTimeout(timer);
+        }
+        if (optimisticRegenPhase) setRegenRestoring(false);
+        return undefined;
+    }, [optimisticRegenPhase, streaming, leasing]);
+    const awaiting = !leasing && (regenWaiting || (!regenLeaving && (sending && (!streaming || !readingPage) || !readingPage && runtime.indicators.writing)));
     // while the body is written the text box rotates the wait lines shared with
     // the choice panel (wait-lines.js); each wait opens on its own line and keeps its cycle across re-renders.
     const writingWaitRef = React.useRef(null);
@@ -2149,7 +2173,7 @@ function GalStage(props) {
             h("div", { className: "fork-gal-progress", "aria-hidden": true })) :
         // is-speaking = the page's line is still being delivered -
         // its words typing, or its voice playing (a skin's art.portrait.frame.speaking frame shows then).
-        h("div", { className: "fork-gal-box" + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (boxYields ? " is-yielding" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { visibility: colorPending ? 'hidden' : undefined, "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": (globalThis.__dshTavernT?.("stageController.8c8c519c") ?? "舞台文本"), "aria-hidden": sourceWidget.claim || undefined },
+        h("div", { className: "fork-gal-box" + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (regenLeaving ? " is-regen-leaving" : "") + (regenRestoring ? " is-regen-restoring" : "") + (boxYields ? " is-yielding" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { visibility: colorPending ? 'hidden' : undefined, "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": (globalThis.__dshTavernT?.("stageController.8c8c519c") ?? "舞台文本"), "aria-hidden": sourceWidget.claim || undefined },
             // textbox.motion (§18 E4): the frame remounts on each page, so its motion plays once per page.
             // (art.shape.thought, §18 N25: an inner thought drawn in the narration box - Persona 5's thought cloud)
             activeSkin ? h(StageSkinFrame,{key:activeSkin.textbox.motion ? 'frame:' + boxPageKey : 'frame',skin:activeSkin,page:boxPageKey,narration:boxLine?.kind === 'narration' || Boolean(boxLine?.thought && activeSkin.art?.shape?.thought)}) : h(GalBoxFrame),
@@ -2218,7 +2242,7 @@ function GalStage(props) {
         // Reading done: the next move sits in the middle of the screen.
         // a latest turn with nothing to read (an HTML introduction / opening chooser) is done too: the
         // panel offers 生成选项 and 自由输入 (no 重新生成); leaving is the existing 返回主页面 (R13).
-        !leasing && atEnd && (typed || openingOnly) && !hidden && props.Choices ? h(props.Choices, Object.assign({}, props.choiceProps, { key: sessionId + ":" + turn, sessionId, atEnd, hidden: awaiting || Boolean(sourceWidget.openKey), waitSlot: choiceWaitSlot, waitLines,
+        !leasing && atEnd && (typed || openingOnly) && !hidden && props.Choices ? h(props.Choices, Object.assign({}, props.choiceProps, { key: sessionId + ":" + turn, sessionId, atEnd, hidden: awaiting || regenLeaving || Boolean(sourceWidget.openKey), waitSlot: choiceWaitSlot, waitLines,
             // 重新生成 — the same busy rule as the system menu's 重新生成 item.
             onRegenerate: props.Regenerate && !openingOnly ? openRegenerate : undefined, regenerateDisabled: regenerateBlocked,
             withdrawnText: withdrawal && withdrawal.landed ? withdrawal.text : "",

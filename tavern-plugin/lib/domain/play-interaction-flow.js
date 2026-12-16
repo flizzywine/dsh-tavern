@@ -178,16 +178,20 @@ function createPlayInteractionFlow({ rpc, coordinationView, coordination, applyB
             // replacement started, so it can take the old reply down right away.
             notifyRegenerating(panel.sessionId, true);
             let sessionRunning = false;
+            let aborted = false;
+            let failed = false;
             try {
                 const result = await rpc("regenBody", { guidance: text }, panel.sessionId);
                 sessionRunning = Boolean(result?.sessionRunning);
+                aborted = Boolean(result?.view?.aborted);
                 applyBodyResult(panel.sessionId, result.view, panel.tail);
                 if (!result?.view?.aborted && candidates.getSnapshot() === candidate) candidates.set(null);
                 if (regeneration.getSnapshot() === loading) regeneration.set(null);
             } catch (error) {
+                failed = true;
                 reportError("正文重新生成", error);
                 if (regeneration.getSnapshot() === loading) regeneration.set({ ...panel, phase: "error", error: bodyErrorText(error) });
-            } finally { notifyRegenerating(panel.sessionId, false, { sessionRunning }); }
+            } finally { notifyRegenerating(panel.sessionId, false, { sessionRunning, aborted, failed }); }
         });
     }
     // A body regeneration asked for without the guidance panel (the send key's long press,
@@ -208,18 +212,22 @@ function createPlayInteractionFlow({ rpc, coordinationView, coordination, applyB
             const candidate = candidates.getSnapshot();
             notifyRegenerating(sessionId, true);
             let sessionRunning = false;
+            let aborted = false;
+            let failed = false;
             try {
                 const payload = { guidance: text };
                 if (fresh) payload.fresh = true;
                 const result = await rpc("regenBody", payload, sessionId);
                 sessionRunning = Boolean(result?.sessionRunning);
+                aborted = Boolean(result?.view?.aborted);
                 applyBodyResult(sessionId, result.view, tail);
                 if (!result?.view?.aborted && candidates.getSnapshot() === candidate) candidates.set(null);
                 return result;
             } catch (error) {
+                failed = true;
                 reportError("正文重新生成", error);
                 throw error;
-            } finally { notifyRegenerating(sessionId, false, { sessionRunning }); }
+            } finally { notifyRegenerating(sessionId, false, { sessionRunning, aborted, failed }); }
         });
     }
     return Object.freeze({ candidates, guide, regeneration, syncCandidateRound, generateCandidates, submitCandidateTask,

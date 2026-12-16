@@ -21,6 +21,7 @@
 		function createTavernRegenerationViewRefresher(options) {
 			const liveView = options.liveTavernView;
 			const storyChanged = options.storyChanged || function () {};
+			const onOptimisticRegen = typeof options.onOptimisticRegen === "function" ? options.onOptimisticRegen : null;
 			const getSessions = typeof options.getSessions === "function" ? options.getSessions : function () { return options.sessions || null; };
 			const schedule = options.schedule || function (run, delay) { return window.setTimeout(run, delay); };
 			const cancel = options.cancel || function (timer) { window.clearTimeout(timer); };
@@ -44,13 +45,15 @@
 				if (meta && meta.foreground === false) return;
 				const sessions = currentSessions();
 				if (active === true) {
-					if (!sessions) return;
 					let entry = optimistic.get(id);
 					if (!entry) {
 						// 先记住提交前宿主是否已在运行：已有前台生成时不能在结束/拒绝时把停止键按灭。
-						entry = { depth: 0, owned: !readHostRunning(sessions, id), keepRunning: false };
+						entry = { depth: 0, owned: Boolean(sessions && !readHostRunning(sessions, id)), keepRunning: false, aborted: false, failed: false };
 						optimistic.set(id, entry);
-						if (entry.owned) setHostRunning(sessions, id, true);
+						if (entry.owned && sessions) setHostRunning(sessions, id, true);
+						if (onOptimisticRegen) {
+							try { onOptimisticRegen(id, true, meta || null); } catch (_) {}
+						}
 					}
 					entry.depth += 1;
 					return;
@@ -58,10 +61,15 @@
 				const entry = optimistic.get(id);
 				if (!entry) return;
 				if (meta && meta.sessionRunning === true) entry.keepRunning = true;
+				if (meta && meta.aborted === true) entry.aborted = true;
+				if (meta && meta.failed === true) entry.failed = true;
 				entry.depth -= 1;
 				if (entry.depth <= 0) {
 					optimistic.delete(id);
 					if (entry.owned && !entry.keepRunning && sessions) setHostRunning(sessions, id, false);
+					if (onOptimisticRegen) {
+						try { onOptimisticRegen(id, false, { aborted: entry.aborted, failed: entry.failed, sessionRunning: entry.keepRunning }); } catch (_) {}
+					}
 				}
 			}
 			function stop(id) {
@@ -107,6 +115,9 @@
 				const sessions = currentSessions();
 				for (const [id, entry] of optimistic.entries()) {
 					if (entry.owned && !entry.keepRunning && sessions) setHostRunning(sessions, id, false);
+					if (onOptimisticRegen) {
+						try { onOptimisticRegen(id, false, { aborted: true, failed: false }); } catch (_) {}
+					}
 				}
 				optimistic.clear();
 			};
@@ -538,9 +549,37 @@
 		}
 
         let regenHostSessions = null;
+        const regenTransitionTokens = new Map();
+        function beginStoryTransition(method, sessionId, payload) {
+            if (typeof tavernOptimisticStoryTransitions === "undefined" || !tavernOptimisticStoryTransitions || typeof tavernOptimisticStoryTransitions[method] !== "function") return 0;
+            const transcript = typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript(sessionId) : null;
+            return tavernOptimisticStoryTransitions[method](sessionId, Object.assign({ transcript: transcript }, payload || {}));
+        }
+        function commitStoryTransition(sessionId, token) {
+            if (token && typeof tavernOptimisticStoryTransitions !== "undefined" && tavernOptimisticStoryTransitions) {
+                tavernOptimisticStoryTransitions.commit(sessionId, token);
+            }
+        }
+        function revertStoryTransition(sessionId, token) {
+            if (token && typeof tavernOptimisticStoryTransitions !== "undefined" && tavernOptimisticStoryTransitions) {
+                tavernOptimisticStoryTransitions.revert(sessionId, token);
+            }
+        }
         const notifyRegenerating = createTavernRegenerationViewRefresher({
             liveTavernView,
             getSessions: () => regenHostSessions,
+            onOptimisticRegen: (id, active, meta) => {
+                if (active === true) {
+                    const token = beginStoryTransition("startRegenerate", id);
+                    if (token) regenTransitionTokens.set(id, token);
+                    return;
+                }
+                const token = regenTransitionTokens.get(id) || 0;
+                regenTransitionTokens.delete(id);
+                if (!token) return;
+                if (meta && (meta.aborted === true || meta.failed === true)) revertStoryTransition(id, token);
+                else commitStoryTransition(id, token);
+            },
             storyChanged: id => {
                 if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsh-tavern-story-mutated", { detail: { sessionId: id } }));
             }
@@ -592,7 +631,18 @@
 		// Clear the failed or stopped latest round back to before it began (story, variables
 		// and progress stay as they were) and hand its input back to the box.
 		async function withdrawFailedTavernTurn(sessionId, inputActions, currentDraft) {
-			const result = await rpc("rollbackTurn", { expectedTurn: null }, sessionId) || {};
+			const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
+			const peek = typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript : null;
+			const transitionToken = transitions && typeof transitions.startWithdraw === "function"
+				? transitions.startWithdraw(sessionId, { transcript: peek ? peek(sessionId) : null }) : 0;
+			let result;
+			try {
+				result = await rpc("rollbackTurn", { expectedTurn: null }, sessionId) || {};
+				if (transitionToken && transitions) transitions.commit(sessionId, transitionToken);
+			} catch (err) {
+				if (transitionToken && transitions) transitions.revert(sessionId, transitionToken);
+				throw err;
+			}
 			historyProjection.rolledBack(sessionId, result.view);
 			// The story transcript reads Chat.messages, not the native rows hidden above.
 			// Re-read it now so the withdrawn persisted bubble leaves before a page reload.
@@ -845,6 +895,10 @@
 			async function rollback() {
 				if (!canRollback || blocked) return;
 				setRolling(true);
+				const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
+				const peek = typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript : null;
+				const transitionToken = transitions && typeof transitions.startRollback === "function"
+					? transitions.startRollback(props.sessionId, { transcript: peek ? peek(props.sessionId) : null, clearIncomplete: clearIncomplete, targetTurn: targetTurn }) : 0;
 				try {
 					const result = clearIncomplete
 						? await rpc("clearLatestReply", {
@@ -852,6 +906,10 @@
 							expectedTarget: rollbackViewState.view.clearIncompleteReplyTarget ?? undefined
 						}, props.sessionId)
 						: await rpc("rollbackTurn", { expectedTurn: targetTurn }, props.sessionId);
+					if (transitionToken && transitions) {
+						if (clearIncomplete && !result?.cleared) transitions.revert(props.sessionId, transitionToken);
+						else transitions.commit(props.sessionId, transitionToken);
+					}
 					liveTavernView.setView(props.sessionId, result?.view);
 					if (!clearIncomplete || result?.cleared) historyProjection.rolledBack(props.sessionId, result && result.view);
 					setCandidatePanel(null);
@@ -860,6 +918,7 @@
 					notifyTavernDataChanged(["sessions"], "play-controls");
 					if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.6dab96c6") ?? "回退提示"), new Error(result.view.rollbackWarning));
 				} catch (err) {
+					if (transitionToken && transitions) transitions.revert(props.sessionId, transitionToken);
 					tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.372f8d76") ?? "回退本轮"), err);
 				} finally { setRolling(false); liveTavernView.invalidate(props.sessionId); tavernCoordination.invalidate(props.sessionId); }
 			}
@@ -917,14 +976,22 @@
                 if (busy || running) return;
                 if (!await confirmRollback((globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.6b8c2904", { p0: target, p1: target }) : ("回退到" + target + "？\n\n" + target + "之后的所有输入和正文都会删除，剧情状态回到这轮结束时。之后可在菜单里「撤销回退」一次全部恢复。")), { confirmText: (globalThis.__dshTavernT?.("common.dedece75") ?? "回退"), cancelText: (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消") })) return;
                 setBusy(true);
+                const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
+                const peek = typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript : null;
+                const transitionToken = transitions && typeof transitions.startRollbackTo === "function"
+                    ? transitions.startRollbackTo(sessionId, { transcript: peek ? peek(sessionId) : null, turn: turn, messageUid: messageUid }) : 0;
                 try {
                     const result = await rpc("rollbackToTurn", messageUid ? { turn, messageUid } : { turn }, sessionId);
+                    if (transitionToken && transitions) {
+                        if (result?.view?.rolledBackTo && Number(result.view.rolledBackTo.removed) === 0) transitions.revert(sessionId, transitionToken);
+                        else transitions.commit(sessionId, transitionToken);
+                    }
                     liveTavernView.setView(sessionId, result?.view);
                     historyProjection.rolledBack(sessionId, result && result.view);
                     setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null);
                     notifyTavernDataChanged(["sessions"], "play-controls");
                     if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.6dab96c6") ?? "回退提示"), new Error(result.view.rollbackWarning));
-                } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.d1b8a450") ?? "回退到这一轮"), error); }
+                } catch (error) { if (transitionToken && transitions) transitions.revert(sessionId, transitionToken); tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.d1b8a450") ?? "回退到这一轮"), error); }
                 finally { setBusy(false); liveTavernView.invalidate(sessionId); tavernCoordination.invalidate(sessionId); }
             }
             const label = busy ? (globalThis.__dshTavernT?.("playControls.fc006e6f") ?? "正在回退…") : (globalThis.__dshTavernT?.("playControls.d1b8a450") ?? "回退到这一轮");
@@ -1409,10 +1476,17 @@
 				+ ":" + staleTurns.join(",") + ":" + filteredStreak + ":" + canRewind;
 			// Clearing a failed tail is the first half of both recovery actions.
 			async function clearFailedTail() {
-				const result = await rpc("rollbackTurn", { expectedTurn: null }, props.sessionId);
-				historyProjection.rolledBack(props.sessionId, result && result.view);
-				setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null);
-				return result || {};
+				const transitionToken = beginStoryTransition("startWithdraw", props.sessionId);
+				try {
+					const result = await rpc("rollbackTurn", { expectedTurn: null }, props.sessionId);
+					commitStoryTransition(props.sessionId, transitionToken);
+					historyProjection.rolledBack(props.sessionId, result && result.view);
+					setCandidatePanel(null); setRegenPanel(null); setCandidateGuidePanel(null);
+					return result || {};
+				} catch (error) {
+					revertStoryTransition(props.sessionId, transitionToken);
+					throw error;
+				}
 			}
 			function refreshAfterRecovery() {
 				notifyTavernDataChanged(["sessions"], "play-controls");
@@ -1446,13 +1520,15 @@
                         finally { refreshAfterRecovery(); }
                     },
                     onRewind: failedTailTurn === null || !canRewind ? undefined : async function () {
+                        const rollbackToken = beginStoryTransition("startRollback", props.sessionId, { clearIncomplete: false });
                         try {
                             const cleared = await clearFailedTail();
                             const target = Number(cleared.view && cleared.view.rollbackTargetTurn) || null;
                             const result = await rpc("rollbackTurn", { expectedTurn: target }, props.sessionId);
+                            commitStoryTransition(props.sessionId, rollbackToken);
                             historyProjection.rolledBack(props.sessionId, result && result.view);
                             if (result && result.view && result.view.rollbackWarning) tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.6dab96c6") ?? "回退提示"), new Error(result.view.rollbackWarning));
-                        } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.4088b50c") ?? "回退上一轮"), error); }
+                        } catch (error) { revertStoryTransition(props.sessionId, rollbackToken); tavernErrorHub.report((globalThis.__dshTavernT?.("common.4088b50c") ?? "回退上一轮"), error); }
                         finally { refreshAfterRecovery(); }
                     },
                     onError: function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.56be5072") ?? "保存错误提示状态失败"), error); }

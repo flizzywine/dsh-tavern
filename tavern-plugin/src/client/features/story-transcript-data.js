@@ -39,8 +39,12 @@ function tavernStoryTranscriptHistoryFrom(value) {
 // 自己的 prefetch 挂在这里，侧栏点击会话时调用它，切换瞬间就把正文读起来。
 // 未注册、模块未包含或预取失败时一律静默返回 null，侧栏行为不受影响。
 let TAVERN_STORY_TRANSCRIPT_PREFETCH = null
+let TAVERN_STORY_TRANSCRIPT_PEEK = null
 function registerTavernStoryTranscriptPrefetch(fn) {
 	TAVERN_STORY_TRANSCRIPT_PREFETCH = typeof fn === 'function' ? fn : null
+}
+function registerTavernStoryTranscriptPeek(fn) {
+	TAVERN_STORY_TRANSCRIPT_PEEK = typeof fn === 'function' ? fn : null
 }
 function prefetchTavernStoryTranscript(sessionId, options) {
 	if (typeof TAVERN_STORY_TRANSCRIPT_PREFETCH !== 'function') return null
@@ -48,6 +52,11 @@ function prefetchTavernStoryTranscript(sessionId, options) {
 		const result = TAVERN_STORY_TRANSCRIPT_PREFETCH(String(sessionId || ''), options)
 		return result && typeof result.then === 'function' ? result.catch(function () { return null }) : result
 	} catch (_) { return null }
+}
+function peekTavernStoryTranscript(sessionId) {
+	if (typeof TAVERN_STORY_TRANSCRIPT_PEEK !== 'function') return null
+	try { return TAVERN_STORY_TRANSCRIPT_PEEK(String(sessionId || '')) || null }
+	catch (_) { return null }
 }
 
 const TAVERN_HIDDEN_PROTOCOL_TAGS = new Set([
@@ -1064,6 +1073,15 @@ function createTavernStoryTranscriptDataModule(deps) {
 		// 侧栏点会话时用它预热：只写缓存，不改可见槽位，失败静默。
 		if (!TAVERN_STORY_TRANSCRIPT_PREFETCH) {
 			registerTavernStoryTranscriptPrefetch(function (sessionId) { return prefetch(sessionId) })
+		}
+		if (!TAVERN_STORY_TRANSCRIPT_PEEK) {
+			registerTavernStoryTranscriptPeek(function (sessionId) {
+				const id = String(sessionId || '')
+				if (!id) return null
+				if (state.sessionId === id && state.transcript) return state.transcript
+				const hit = peek(id)
+				return hit && hit.transcript ? hit.transcript : null
+			})
 		}
 
 		return Object.freeze({ subscribe: subscribe, getSnapshot: getSnapshot, snapshotFor: snapshotFor, peek: peek, read: read,

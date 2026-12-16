@@ -177,6 +177,10 @@ function bindStageViews(createViews) {
         skinReadableInk:forkSurfaces.readableInk,
         useBubbles, Icon,
         controller:{useLiveView:useLiveTavernView,storyTurn:tavernStoryTurnForDshTurn,useCoordination:useTavernCoordination,rpc,phoneCall:()=>typeof phoneModCall==='object'?phoneModCall:null,
+            optimisticRegen:{
+                subscribe:listener=>typeof tavernOptimisticStoryTransitions!=='undefined'&&tavernOptimisticStoryTransitions?tavernOptimisticStoryTransitions.subscribe(listener):()=>{},
+                get:id=>typeof tavernOptimisticStoryTransitions!=='undefined'&&tavernOptimisticStoryTransitions?tavernOptimisticStoryTransitions.getSnapshot(id).regenPhase:null
+            },
             dialogue:{color:bubbleColor,displayName:bubbleDisplayName,moodBadge:bubbleMoodBadge,moods:bubbleMoodList,actor:stageActorCharacter},figures:{layers:createPackSceneLayers,performance:packPerformanceScene,render:packFigureRenderInputs,reactions:packFigureReactions,still:packStillMedia},
             modClients:tavernModClients,narration:stageNarrationPresentation,offstage:stageOffstage,skinFigures:stageSkinFigures,phoneBeat:stageSourceBeat,playEvents:tavernPlayEvents,
             // 场景生图 pictures of the round on screen (stage-scene-images.js): the CG insert pages and the 「正在生成 CG…」 notice.

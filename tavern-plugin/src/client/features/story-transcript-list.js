@@ -318,6 +318,8 @@ function createTavernStoryTranscriptFeature(deps) {
 	}
 	const options = deps || {}
 	const replyActions = options.replyActions
+	const transitions = options.transitions || (typeof tavernOptimisticStoryTransitions !== 'undefined' ? tavernOptimisticStoryTransitions : null)
+	const noopTransitionSubscribe = function () { return function () {} }
 	const compactionPaths = [['contextCompaction']]
 	const useCompaction = typeof options.useCompactionState === 'function'
 		? options.useCompactionState
@@ -584,6 +586,55 @@ function createTavernStoryTranscriptFeature(deps) {
 	const memoComponent = typeof React.memo === 'function' ? React.memo : function (component) { return component }
 	const StoryTranscriptRow = memoComponent(function StoryTranscriptRow(props) {
 		const row = props.row
+		const transition = props.transition || (row.optimisticRegenDraft === true || row.serverRegenWaiting === true
+			? { kind: 'regen', phase: 'settled', delayMs: 0, floorNo: row.floorNo } : null)
+		const isRegenLeaving = Boolean(transition && transition.kind === 'regen' && transition.phase === 'leaving')
+		const isRegenWaiting = Boolean(transition && transition.kind === 'regen' && transition.phase === 'settled')
+		const isRemoveLeaving = Boolean(transition && transition.kind === 'remove' && transition.phase === 'leaving')
+		const isRemoveSettled = Boolean(transition && transition.kind === 'remove' && transition.phase === 'settled')
+		const isRestoring = Boolean(transition && transition.kind === 'restore')
+		const transitionAttr = isRegenLeaving ? 'regen-leaving'
+			: isRegenWaiting ? 'regen-waiting'
+			: isRemoveLeaving ? 'remove-leaving'
+			: isRemoveSettled ? 'remove-settled'
+			: isRestoring ? 'restore'
+			: undefined
+		const articleElRef = React.useRef(null)
+		const setArticleRef = React.useCallback(function (node) {
+			articleElRef.current = node
+			if (typeof props.windowRef === 'function') props.windowRef(node)
+			else if (props.windowRef && typeof props.windowRef === 'object') props.windowRef.current = node
+		}, [props.windowRef])
+		const prevRegenStateRef = React.useRef(false)
+		const [regenEnter, setRegenEnter] = React.useState(false)
+		React.useEffect(function () {
+			const wasRegen = prevRegenStateRef.current
+			const nowRegen = isRegenLeaving || isRegenWaiting
+			prevRegenStateRef.current = nowRegen
+			if (wasRegen && !nowRegen && row.role === 'assistant' && row.streaming === true) {
+				setRegenEnter(true)
+				const timer = window.setTimeout(function () { setRegenEnter(false) }, 220)
+				return function () { window.clearTimeout(timer) }
+			}
+			if (nowRegen) setRegenEnter(false)
+			return undefined
+		}, [isRegenLeaving, isRegenWaiting, row.role, row.streaming])
+		React.useLayoutEffect(function () {
+			const el = articleElRef.current
+			if (!el) return undefined
+			if (isRemoveLeaving) {
+				const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null
+				const height = rect && Number.isFinite(rect.height) ? Math.ceil(rect.height) : 0
+				if (height > 0) el.style.setProperty('--dsh-leave-h', String(Math.min(height, 560)) + 'px')
+				else el.style.removeProperty('--dsh-leave-h')
+			} else if (!isRemoveSettled) {
+				el.style.removeProperty('--dsh-leave-h')
+			}
+			return undefined
+		}, [isRemoveLeaving, isRemoveSettled])
+		const transitionStyle = transition && Number(transition.delayMs) > 0
+			? { '--dsh-leave-delay': String(Number(transition.delayMs)) + 'ms' }
+			: undefined
 		const [renderRound, setRenderRound] = React.useState(false)
 		const [damperExpanded, setDamperExpanded] = React.useState(false)
 		const [, setHandoffTick] = React.useState(0)
@@ -672,7 +723,11 @@ function createTavernStoryTranscriptFeature(deps) {
 			const templateDisplay = row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey])
 			const userMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0 ? row.absoluteIndex : null
 			return h('article', Object.assign({}, attributes, {
+				ref: setArticleRef,
 				className: 'dsh-tavern-story-transcript-row dsh-tavern-user-row dsh-tavern-story-input' + (userMessageId !== null ? ' mes' : '') + (row.hidden ? ' dsh-tavern-story-hidden' : ''),
+				'data-story-transition': transitionAttr,
+				'aria-hidden': (isRemoveLeaving || isRemoveSettled) ? 'true' : undefined,
+				style: transitionStyle,
 				mesid: userMessageId !== null ? String(userMessageId) : undefined,
 				is_user: userMessageId !== null ? 'true' : undefined
 			}),
@@ -681,6 +736,25 @@ function createTavernStoryTranscriptFeature(deps) {
 						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, trustedCardMode: trustedCardMode, eager: true })
 						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)),
 				h(StoryTranscriptActions, { row: row, transcript: props.transcript, sessionId: props.sessionId, running: props.running }))
+		}
+		if (isRegenWaiting) {
+			const waitingFloorNo = row.floorNo !== null && row.floorNo !== undefined ? row.floorNo : (transition && transition.floorNo ? transition.floorNo : null)
+			return h('article', Object.assign({}, attributes, {
+				ref: setArticleRef,
+				className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor dsh-tavern-story-streaming',
+				'data-story-transition': 'regen-waiting',
+				'aria-busy': 'true',
+				'aria-live': 'polite'
+			}),
+				waitingFloorNo === null ? null : h('div', { className: 'dsh-tavern-story-floor-head' },
+					h('span', { className: 'dsh-tavern-story-floor-no' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: String(waitingFloorNo) }) : ('第 ' + String(waitingFloorNo) + ' 楼'))),
+					h('span', { className: 'dsh-tavern-story-floor-tag dsh-tavern-story-regen-tag' }, (globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…"))),
+				h('div', { className: 'dsh-tavern-story-body dsh-tavern-story-regen-placeholder', role: 'status' },
+					h('div', { className: 'dsh-tavern-story-regen-skeleton', 'aria-hidden': 'true' },
+						h('span', { className: 'dsh-tavern-story-regen-bar' }),
+						h('span', { className: 'dsh-tavern-story-regen-bar' }),
+						h('span', { className: 'dsh-tavern-story-regen-bar' })),
+					waitingFloorNo === null ? h('span', { className: 'dsh-tavern-story-regen-caption' }, (globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…")) : null))
 		}
 		const helper = props.helperView && props.helperView.tavernHelper
 		const helperMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0
@@ -754,11 +828,16 @@ function createTavernStoryTranscriptFeature(deps) {
 			: null
 		const attachMesAttrs = !legacyGreeting && Number.isSafeInteger(helperMessageId) && helperMessageId >= 0
 		return h('article', Object.assign({}, attributes, {
-			ref: props.windowRef,
+			ref: setArticleRef,
 			className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor'
 				+ (attachMesAttrs ? ' mes' + (props.latest === true ? ' last_mes' : '') : '')
 				+ (row.streaming ? ' dsh-tavern-story-streaming' : '')
 				+ (row.hidden ? ' dsh-tavern-story-hidden' : ''),
+			'data-story-transition': transitionAttr,
+			'data-story-regen-enter': regenEnter ? 'true' : undefined,
+			'aria-busy': isRegenLeaving ? 'true' : undefined,
+			'aria-hidden': (isRemoveLeaving || isRemoveSettled) ? 'true' : undefined,
+			style: transitionStyle,
 			mesid: attachMesAttrs ? String(helperMessageId) : undefined,
 			is_user: attachMesAttrs ? 'false' : undefined,
 			'aria-live': row.streaming ? 'polite' : undefined
@@ -767,7 +846,8 @@ function createTavernStoryTranscriptFeature(deps) {
 				h('span', { className: 'dsh-tavern-story-floor-no' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: String(row.floorNo) }) : ('第 ' + String(row.floorNo) + ' 楼'))),
 				row.greeting ? h('span', { className: 'dsh-tavern-story-floor-tag' }, (globalThis.__dshTavernT?.("common.413be2b2") ?? "开场")) : null,
 				row.hidden ? h('span', { className: 'dsh-tavern-story-floor-tag dsh-tavern-story-hidden-tag' }, (globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏")) : null,
-				row.streaming ? h('span', { className: 'dsh-tavern-story-floor-tag' }, row.tool ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.485769b8", { p0: row.tool }) : ('正在调用 ' + row.tool)) : (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成")) : null,
+				isRegenLeaving ? h('span', { className: 'dsh-tavern-story-floor-tag dsh-tavern-story-regen-tag' }, (globalThis.__dshTavernT?.("playControls.ce456c34") ?? "正在重新生成正文…"))
+					: (row.streaming ? h('span', { className: 'dsh-tavern-story-floor-tag' }, row.tool ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.485769b8", { p0: row.tool }) : ('正在调用 ' + row.tool)) : (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成")) : null),
 				damperOutcome && typeof StoryFloorDamperPill === 'function' ? h(StoryFloorDamperPill, {
 					outcome: damperOutcome,
 					sessionId: mediaSessionId,
@@ -945,6 +1025,15 @@ function createTavernStoryTranscriptFeature(deps) {
 		// iframe Helper variables/runtime policy fresh after background settlement.
 		const live = typeof useLiveTavernView === 'function' ? useLiveTavernView(sessionId, 'story-transcript-frame') : null
 		const liveDamper = typeof useTavernStoryLiveDamper === 'function' ? useTavernStoryLiveDamper(sessionId) : null
+		const transitionSnapshot = React.useSyncExternalStore(
+			transitions ? transitions.subscribe : noopTransitionSubscribe,
+			function () { return transitions ? transitions.getSnapshot(sessionId) : null },
+			function () { return transitions ? transitions.getSnapshot(sessionId) : null }
+		)
+		React.useEffect(function () {
+			if (!transitions || !sessionId || !transcript || !Number.isSafeInteger(Number(transcript.revision))) return
+			transitions.reconcileRevision(sessionId, Number(transcript.revision))
+		}, [sessionId, transcript && transcript.revision])
 		const liveView = live && live.view ? live.view : null
 		const storyBusy = props.running === true || Boolean(liveView && liveView.activity && liveView.activity.busy)
 		const liveRevision = Number(liveView && (liveView.storageRevision ?? (liveView.tavernHelper && liveView.tavernHelper.stateRevision)))
@@ -1105,13 +1194,59 @@ function createTavernStoryTranscriptFeature(deps) {
 					live: activeLiveDamper
 				})
 				: streamed
+			// 失败尾乐观重生成：服务端尚未返回 streamingStoryTurn 前，在末尾补一个轻量等待占位行。
+			let arranged = overlaid
+			if (transitionSnapshot && transitionSnapshot.regenDraft === true && arranged.length > 0 && arranged[arranged.length - 1]?.role === 'user'
+				&& transcript && Number.isSafeInteger(Number(transcript.messageCount)) && Number(transcript.to) === Number(transcript.messageCount) - 1) {
+				const maxTurn = arranged.reduce(function (acc, item) { return Math.max(acc, Number(item && (item.legacyTurn || (item.message && item.message.turn))) || 0) }, 0)
+				const nextTurn = maxTurn + 1
+				arranged = arranged.concat({
+					key: 'turn:' + String(nextTurn),
+					position: arranged.length,
+					role: 'assistant',
+					floorNo: Math.max(0, Number(transcript.floorCount) || 0) + 1,
+					greeting: false,
+					legacyTurn: nextTurn,
+					absoluteIndex: Number(transcript.messageCount),
+					messageUid: null,
+					text: '',
+					streaming: true,
+					optimisticRegenDraft: true,
+					tool: null,
+					projection: { version: 1, turn: nextTurn, text: '', mode: 'markdown', warnings: [] },
+					message: { role: 'assistant', turn: nextTurn, text: '', placeholder: true }
+				})
+			}
 			// 生成期间只处理当前流式目标；除此之外故事存档怎么返回就怎么渲染。
-			if (regeneratingTarget === null) return overlaid
-			const streaming = overlaid.some(function (row) { return row.streaming === true && row.messageUid === regeneratingTarget })
-			return streaming ? overlaid : overlaid.filter(function (row) { return !(row.role === 'assistant' && row.messageUid === regeneratingTarget) })
-		}, [transcript, partial, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome])
+			if (regeneratingTarget === null) return arranged
+			const streaming = arranged.some(function (row) { return row.streaming === true && row.messageUid === regeneratingTarget })
+			if (streaming) return arranged
+			return arranged.map(function (row) {
+				if (!(row.role === 'assistant' && row.messageUid === regeneratingTarget)) return row
+				return Object.assign({}, row, { serverRegenWaiting: true })
+			})
+		}, [transcript, partial, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome, transitionSnapshot && transitionSnapshot.regenDraft])
+		const hasLivePartialContent = Boolean(partial && (tavernStoryTranscriptStreamText(partial) !== '' || summarizedReasoning.text !== ''))
+		const rowTransitions = React.useMemo(function () {
+			if (!transitionSnapshot || typeof resolveTavernStoryRowTransitions !== 'function') return null
+			let liveStreamingRowKey = ''
+			let liveStreamingRowUid = ''
+			if (hasLivePartialContent) {
+				for (let i = rows.length - 1; i >= 0; i--) {
+					if (rows[i] && rows[i].role === 'assistant' && rows[i].streaming === true) {
+						liveStreamingRowKey = rows[i].key || ''
+						liveStreamingRowUid = rows[i].messageUid || ''
+						break
+					}
+				}
+			}
+			return resolveTavernStoryRowTransitions(rows, transitionSnapshot, {
+				liveStreamingRowKey: liveStreamingRowKey,
+				liveStreamingRowUid: liveStreamingRowUid
+			})
+		}, [rows, transitionSnapshot, hasLivePartialContent])
 		const latest = rows.findLast(row => row.role === 'assistant')
-		const generating = Boolean(props.partial || streamView?.regenInProgress || (props.running && rows.at(-1)?.role === 'user'))
+		const generating = Boolean(props.partial || streamView?.regenInProgress || (transitionSnapshot && transitionSnapshot.regenPhase !== null) || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)
 		const placedNative = React.useMemo(function () {
 			return placeStoryNativeNodes(rows, props.nativeFlowNodes, props.nativeTurns, transcript && transcript.from)
@@ -1138,7 +1273,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		const failure = !generating && rows.at(-1)?.role === 'user' && props.view?.foregroundError?.message
 		// Only floors near the reader stay mounted (createTavernStoryRowWindow); the latest two floors and a streaming one always do.
 		const floorCount = Number(transcript && transcript.floorCount) || 0
-		const windowed = function (row) {
+		const windowed = function (row, index) {
+			if (rowTransitions && rowTransitions.has(index)) return false
 			return rowWindow.window.supported && row.role === 'assistant' && !row.streaming && row !== latest
 				&& Number(row.floorNo) > 0 && floorCount - Number(row.floorNo) >= 2
 		}
@@ -1146,8 +1282,9 @@ function createTavernStoryTranscriptFeature(deps) {
 		for (const node of placedNative.before) items.push(renderNativeNode(node))
 		for (let index = 0; index < rows.length; index++) {
 			const row = rows[index]
+			const rowTransition = rowTransitions ? (rowTransitions.get(index) || null) : null
 			const renderKey = row.requestId ? 'request:' + row.requestId : row.key
-			const deferred = windowed(row)
+			const deferred = windowed(row, index)
 			let textLength = 0
 			if (deferred) {
 				const projection = storyRowProjection(row, storyRowProjectionTurn(row), projectionView, props.view)
@@ -1162,7 +1299,7 @@ function createTavernStoryTranscriptFeature(deps) {
 					h('span', { className: 'dsh-tavern-story-floor-no' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: String(row.floorNo) }) : ('第 ' + String(row.floorNo) + ' 楼'))))))
 			} else {
 				if (deferred) rowWindow.window.remember(row.key, textLength)
-				items.push(h(StoryTranscriptRow, { windowRef: deferred ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transcript: transcript, markdown: renderText, running: storyBusy,
+				items.push(h(StoryTranscriptRow, { windowRef: deferred ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
 					sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 					showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
 					latest: row === latest, latestTurn: latest?.legacyTurn,

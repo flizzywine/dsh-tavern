@@ -1285,6 +1285,7 @@ window.__ModuleLoader__.load({
 
 // @include ui/message-frame.js
 
+// @include modules/optimistic-story-transitions.js
 // @include features/message-deletion.js
 // @include features/debug-prefix-commands.js
 // @include features/assistant-renderer.js
@@ -2019,6 +2020,8 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.createTavernAssistantRendererFeatureModule = createTavernAssistantRendererFeatureModule;
 		exports.createTavernStoryTranscriptDataModule = createTavernStoryTranscriptDataModule;
 		exports.createTavernStoryTranscriptFeature = createTavernStoryTranscriptFeature;
+		exports.createTavernOptimisticStoryTransitions = createTavernOptimisticStoryTransitions;
+		exports.resolveTavernStoryRowTransitions = resolveTavernStoryRowTransitions;
 		exports.installTavernStoryExternalHistory = installTavernStoryExternalHistory;
 		exports.createTavernShellFeatureModule = createTavernShellFeatureModule;
 		exports.createTavernRuntimeGenerationMonitor = createTavernRuntimeGenerationMonitor;

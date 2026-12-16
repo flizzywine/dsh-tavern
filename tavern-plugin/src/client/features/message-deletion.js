@@ -101,13 +101,20 @@
 					if (!state.active || state.deleting || !state.items.length) return null;
 					const items = state.items.map(function (item) { return Object.assign({}, item); });
 					const keys = new Set(state.keys);
+					const transitions = deps.transitions || (typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null);
+					const peekTranscript = deps.peekTranscript || (typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript : null);
+					const transitionToken = transitions && typeof transitions.startDelete === "function"
+						? transitions.startDelete(sessionId, { items: items, transcript: peekTranscript ? peekTranscript(sessionId) : null })
+						: 0;
 					publish(sessionId, selectedState(state, { deleting: true, error: "" }));
 					try {
 						const result = await call("deleteMessages", { items: items }, sessionId);
+						if (transitionToken && transitions && typeof transitions.commit === "function") transitions.commit(sessionId, transitionToken);
 						if (result && result.view) await applyView(sessionId, result.view);
 						publish(sessionId, idle());
 						return result;
 					} catch (error) {
+						if (transitionToken && transitions && typeof transitions.revert === "function") transitions.revert(sessionId, transitionToken);
 						const message = String(error && error.message || error);
 						// A legacy position-derived UID can become stale when earlier rows
 						// move. Never leave a hidden dock selection that no checkbox represents.

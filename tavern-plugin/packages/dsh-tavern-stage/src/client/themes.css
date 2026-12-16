@@ -1887,6 +1887,41 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    The reply's line stands out of the column's flow onto the box itself; the column keeps no box of its own meanwhile. */
 .fork-gal-stage:not(.is-film) .fork-gal-box.is-awaiting > .fork-gal-writing { position: static; }
 .fork-gal-stage:not(.is-film) .fork-gal-box.is-awaiting > .fork-gal-writing > .stage-wait { position: absolute; inset: 0; width: fit-content; height: fit-content; margin: auto; }
+@keyframes fork-gal-regen-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(0, -6px, 0); }
+}
+@keyframes fork-gal-regen-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes fork-gal-awaiting-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fork-gal-box.is-regen-leaving { pointer-events: none; }
+.fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label) {
+  animation: fork-gal-regen-out 180ms var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
+  will-change: opacity, transform;
+}
+.fork-gal-box.is-regen-restoring > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label) {
+  animation: fork-gal-regen-in 200ms var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.fork-gal-box.is-awaiting > .fork-gal-writing {
+  animation: fork-gal-awaiting-in 160ms var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+.fork-gal-stage[data-reduced-motion] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
+.fork-gal-stage[data-reduced-motion] .fork-gal-box.is-regen-restoring > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
+.fork-gal-stage[data-reduced-motion] .fork-gal-box.is-awaiting > .fork-gal-writing,
+:root[data-dsh-motion="reduced"] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
+:root[data-dsh-motion="reduced"] .fork-gal-box.is-regen-restoring > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
+:root[data-dsh-motion="reduced"] .fork-gal-box.is-awaiting > .fork-gal-writing {
+  animation: none !important;
+}
+.fork-gal-stage[data-reduced-motion] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
+:root[data-dsh-motion="reduced"] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label) {
+  opacity: 0;
+}
 /* the choices' wait in the text box (gal-choices.js portals it into the box's
    .fork-gal-box-wait). It takes the page's place, like the reply's wait (.fork-gal-box.is-awaiting): the box keeps its
    normal size, the page (name, face, text, page count) is hidden meanwhile - kept in layout, so its measured cards do not
