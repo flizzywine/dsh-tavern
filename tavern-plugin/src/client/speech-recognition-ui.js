@@ -40,7 +40,8 @@ function RecognitionSection({Section, Field, Line, Confirm, Button, Menu, AddRow
         ];
     }
     const toggle = row => { setConfirm(''); if (open === row.id) { setOpen(''); return; } setOpen(row.id); setDraft(null); void describe(strip(row)).catch(() => {}); };
-    const startAdd = kind => { setOpen(''); const base = kinds[kind]; setDraft({kind, label: kind === 'openai' ? 'OpenAI' : '', url: '', model: base.model, language: 'zh', key: ''}); };
+    // 名称 follows the chosen 协议类型 until the owner types one of their own; a typed address and key stay.
+    const startAdd = kind => { setOpen(''); const base = kinds[kind]; setDraft(d => ({kind, label: d?.label && d.label !== d.autoLabel ? d.label : base.label, autoLabel: base.label, url: d?.url || '', model: base.model, language: d?.language || 'zh', key: d?.key || ''})); };
     const freeId = base => { let id = base, n = 2; while (data.services.some(row => row.id === id) || data.external.some(row => row.id === id)) id = base + '-' + n++; return id; };
     const draftRow = draft && {id: freeId(recognitionSlug(draft.label || draft.kind)), label: draft.label, kind: draft.kind, ...(kinds[draft.kind].url ? {} : {url: draft.url}), model: draft.model, language: draft.language, ...(draft.final ? {final: draft.final} : {})};
     const editDraft = (patch, key) => {
@@ -67,9 +68,10 @@ function RecognitionSection({Section, Field, Line, Confirm, Button, Menu, AddRow
                     fields(row, (patch, key) => save({...strip(row), ...patch}, key))))),
             data.external.map(row => h('li', {key: row.id}, h(Line, {title: row.label, warn: StateWord(states[row.id] === false ? ['warn', (globalThis.__dshTavernT?.("common.80d8dea3") ?? "连不上")] : ['ready', (globalThis.__dshTavernT?.("speechRecognitionUi.e91365cf") ?? "可用")])})))),
         draft ? h('div', {className: 'dtts-adding'},
-            h('div', {className: 'dtts-adding-head'}, h('span', {className: 'dtts-label'}, (globalThis.__dshTavernT?.("speechRecognitionUi.e206897e") ?? "选择协议类型")), h(Button, {link: true, onClick: () => setDraft(null)}, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))),
-            h('div', {className: 'dtts-kinds', role: 'radiogroup', 'aria-label': (globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型")}, data.kinds.map(row => h('button', {key: row.kind, type: 'button', role: 'radio', className: 'dtts-kind', 'aria-checked': draft.kind === row.kind, onClick: () => startAdd(row.kind)}, row.label))),
-            h('div', {className: 'dtts-form', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("speechRecognitionUi.da7e9531") ?? "添加识别服务")}, fields({...draftRow, key: {configured: false}}, editDraft, draft.key),
+            // 协议类型 is the form's first row, the same dropdown as 语音合成's.
+            h('div', {className: 'dtts-form', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("speechRecognitionUi.da7e9531") ?? "添加识别服务")},
+                h(Field, {key: 'kind', label: (globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型")}, h(InlineField, {kind: 'menu', label: (globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型"), hideLabel: true, value: draft.kind, options: data.kinds.map(row => ({value: row.kind, label: row.label})), onCommit: startAdd})),
+                fields({...draftRow, key: {configured: false}}, editDraft, draft.key),
                 h('div', {className: 'dtts-actions'}, h('span', {className: 'dtts-actions-start'}), h(Button, {onClick: () => setDraft(null)}, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")), h(Button, {primary: true, disabled: busy, onClick: add}, (globalThis.__dshTavernT?.("common.94191ce2") ?? "添加")))))
             : h(AddRow, {label: (globalThis.__dshTavernT?.("speechRecognitionUi.da7e9531") ?? "添加识别服务"), disabled: busy, onClick: () => startAdd('openai-compatible')}),
         h(Status, {label: (globalThis.__dshTavernT?.("speechRecognitionUi.4156cc14") ?? "识别服务状态")}, message));

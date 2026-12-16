@@ -104,7 +104,8 @@ export function validateVoiceSpec(v, path = '$.voice') {
 // {source:null} alone: a figure without a voice of its own that is still not voiced (配音 off while it would use 通用声音).
 export function validateVoiceBinding(v, library, path = '$.voice') {
   if (v?.source === null && !own(v,'voice')) { shape(v,['source'],['source'],path); return v }
-  shape(v,['voice','source','variant','language','emotionVariants'],['voice'],path); id(v.voice,path+'.voice')
+  shape(v,['voice','source','variant','language','emotionVariants','selectionReason'],['voice'],path); id(v.voice,path+'.voice')
+  if (v.selectionReason !== undefined) text(v.selectionReason,path+'.selectionReason')
   if (v.source !== undefined && v.source !== null) id(v.source,path+'.source')
   if (v.variant !== undefined) id(v.variant,path+'.variant')
   if (v.language !== undefined) language(v.language,path+'.language')

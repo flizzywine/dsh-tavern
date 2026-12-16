@@ -1,10 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {chooseService} from '../tavern-plugin/packages/dsh-tavern-tts/src/voice-resolver.js'
-import {migrateServiceSourceModels} from '../tavern-plugin/packages/dsh-tavern-stage/lib/service-model-migration.js'
+import {migrateServiceSourceModels, migrateAgentPlanSources} from '../tavern-plugin/packages/dsh-tavern-stage/lib/service-model-migration.js'
+import {agentPlanParams} from '../tavern-plugin/packages/dsh-tavern-tts/lib/settings.js'
 
 // The Fish / MiniMax model moves once from 语音后端 to the figures: a source with no model of its own, spoken by a service of
 // its kind whose saved config still names one, takes it; the service then loses the field; with no field left nothing is written.
+// 方舟 Agent Plan moves once from a 自定义协议 preset to 火山引擎: every figure source speaking through such a service becomes a
+// volcengine source of the same speaker and service (no model; its speed tuning as speech rate); other services' sources
+// stay; the services move after the sources, and with none left nothing is written.
+test('Agent Plan migration moves the figure sources of the old preset services to volcengine, then the services', async () => {
+  const custom = (extra = {}) => ({kind:'preset',provider:'openai-compatible',voiceName:'zh_female_vv_uranus_bigtts',...extra})
+  const voices = {
+    a:{name:'甲',defaultSource:'plan',sources:{plan:custom({serviceId:'custom',model:'m'})},variants:{normal:{tuning:{plan:{speed:0.8,instructions:'温柔'}}}},emotions:{joy:{tuning:{plan:{speed:1.2}}}}},
+    b:{name:'乙',defaultSource:'other',sources:{other:custom({serviceId:'openai'})}},
+  }
+  let packs = [{manifest:{id:'p1',voiceLibrary:{version:1,voices}},revision:'r1'}]
+  const patches = []
+  const library = {listPacks:async () => packs, patchPack:async input => { patches.push(input); packs = packs.map(p => p.manifest.id === input.packId ? {...p, manifest:{...p.manifest, voiceLibrary:input.patch.voiceLibrary}, revision:'next'} : p) }}
+  let config = [{id:'custom',kind:'openai-compatible',plan:true},{id:'openai',kind:'openai-compatible'}]
+  const tts = {chooseService, agentPlanParams, listServices:async () => config.map(({id,kind}) => ({id,kind})),
+    agentPlanServices:() => config.filter(p => p.plan).map(p => ({serviceId:p.id})),
+    moveAgentPlanServices:async () => { const moved = config.filter(p => p.plan).length; config = config.map(p => p.plan ? {id:p.id,kind:'volcengine'} : p); return {moved} }}
+  assert.deepEqual(await migrateAgentPlanSources({library,tts}), {packs:1, sources:1, services:1})
+  const moved = patches[0].patch.voiceLibrary.voices
+  assert.deepEqual(moved.a.sources.plan, {kind:'preset',provider:'volcengine',voiceName:'zh_female_vv_uranus_bigtts',serviceId:'custom'})
+  assert.deepEqual(moved.a.variants.normal.tuning.plan, {speechRate:-20}); assert.deepEqual(moved.a.emotions.joy.tuning.plan, {speechRate:20})
+  assert.equal(moved.b.sources.other.provider, 'openai-compatible', 'another 自定义协议 service keeps its sources')
+  assert.equal(await migrateAgentPlanSources({library,tts}), null, 'nothing left to move')
+  assert.equal(patches.length, 1)
+})
 test('service model migration writes the service model into the sources it speaks for, then drops it once', async () => {
   const fish = (extra = {}) => ({kind:'reference-list',provider:'fish-audio',references:[],...extra})
   const voices = {

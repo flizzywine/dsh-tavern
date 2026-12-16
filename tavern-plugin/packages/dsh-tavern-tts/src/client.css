@@ -296,13 +296,10 @@ input:has(+ .dtts-endpoints) { padding-right: 36px; }
 
 /* Custom choices (no native select): chips in a radiogroup. */
 .dtts-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.dtts-chip, .dtts-kind { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: .5px solid var(--dtts-line-strong); border-radius: 15px; background: transparent; color: var(--dtts-ink); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
-.dtts-chip:hover:not(:disabled), .dtts-kind:hover { background: var(--dtts-hover); }
-.dtts-chip[aria-checked=true], .dtts-kind[aria-checked=true] { border-color: var(--dtts-accent); background: color-mix(in srgb, var(--dtts-accent) 14%, var(--fk-current-bgSolid, Canvas)); color: var(--dtts-accent); font-weight: 600; }
+.dtts-chip { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: .5px solid var(--dtts-line-strong); border-radius: 15px; background: transparent; color: var(--dtts-ink); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.dtts-chip:hover:not(:disabled) { background: var(--dtts-hover); }
+.dtts-chip[aria-checked=true] { border-color: var(--dtts-accent); background: color-mix(in srgb, var(--dtts-accent) 14%, var(--fk-current-bgSolid, Canvas)); color: var(--dtts-accent); font-weight: 600; }
 .dtts-adding { margin-top: 8px; padding-top: 6px; }
-.dtts-adding-head { display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
-.dtts-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
-.dtts-kind { height: 34px; padding: 0 16px; border-radius: 17px; font-size: 13px; }
 .dtts-adding .dtts-form { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--dtts-line); }
 
 /* Voice picker: search · ↻, the fetched list, then a manual ID. */
@@ -330,7 +327,6 @@ input:has(+ .dtts-endpoints) { padding-right: 36px; }
   .dtts-actions-start { width: 100%; }
   .dtts-tag { max-width: 34%; }
   .dtts-warn { max-width: 46%; }
-  .dtts-kind { height: 36px; }
   .dtts-icon-button { width: 36px; height: 36px; }
 }
 @container (max-width: 360px) { .dtts-result { margin-left: 90px; } }

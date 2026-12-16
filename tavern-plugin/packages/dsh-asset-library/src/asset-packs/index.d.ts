@@ -40,7 +40,7 @@ export type VoiceSource = {kind:'voice-id'; provider:'fish-audio'; voiceId:strin
   | {kind:'reference-list'; provider:'fish-audio'; references:VoiceReference[]};
 export interface VoiceSpec {name:string; /** 使用情景, ≤ 60 字 */ guidance?:string; /** 通用声音（是否通用）: the casting assistant may pick it (absent: has a guidance); voice-auto-cast.cjs */ autoCast?:boolean; language:string; defaultSource:string; sources:Record<string,VoiceSource>; emotions?:Record<string,{label:string;referenceEmotion?:string;tuning?:Record<string,Record<string,Json>>}>; fallbackSources?:string[]; variants?:Record<string,{name?:string; tuning?:Record<string,Record<string,string|number|boolean|null>>}>}
 export interface VoiceLibrary {version:1; voices:Record<string,VoiceSpec>}
-export interface Voice {voice:string; source?:string|null; variant?:string; language?:string; emotionVariants?:Record<string,string>}
+export interface Voice {voice:string; selectionReason?:string; source?:string|null; variant?:string; language?:string; emotionVariants?:Record<string,string>}
 export type OutfitRecall = Recall;
 /** Pack coordinates: x / canvas width, y / canvas height; cheek diameter / canvas height. */
 export interface Anatomy { cheeks?: { left: [number, number]; right: [number, number]; size: number }; faceRect?: [number, number, number, number]; visibleFraction?: number; headsPerBody?: number; figureTop: number; headTop: number; chin: number; feet: number; visibleBottom: number; supportX: number; poseHeightRatio: number; headRatio: number; assetScale?: number; posture: 'standing' | 'seated'; crop: 'full' | 'thigh' | 'waist' | 'chest' | 'custom'; source: 'calibrated' | 'measured' | 'estimated' }

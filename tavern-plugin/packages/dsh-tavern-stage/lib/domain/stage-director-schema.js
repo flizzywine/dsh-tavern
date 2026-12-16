@@ -1,17 +1,19 @@
 import directorCommands from '../../../dsh-presentation-protocol/src/director-commands.cjs'
 import {codepointCompare} from '../../../../lib/domain/asset-pack-lexical.js'
 
-// Managed grammar describes installed capabilities; core performance is present only with recalled assets.
+// Managed grammar describes the capabilities this card offers (context.offered, stage-asset-pack-director.js
+// offeredDimensions: installed entries, 自动素材, carried state), never this turn's recall, so it stays the same across turns.
 export function directorSchemaContext(context) {
+  const offered = context.offered
   return {
-    dimensions:Object.fromEntries([...Object.keys(directorCommands.dimensions),'actors','lighting','sound','events','performance','position'].map(key => [key,true])),
-    actors:{}, items:{enabled:true}, catalogue:{candidates:{},rows:[]},
+    dimensions:{...Object.fromEntries([...Object.keys(directorCommands.dimensions),'actors','lighting','sound','events','performance','position'].map(key => [key,true])), ...offered},
+    actors:{}, items:{enabled:offered.items}, catalogue:{candidates:{},rows:[]},
     modCommands:[...(context.schemaModCommands || [])].sort((a,b) => codepointCompare(a.op,b.op))
   }
 }
 export function directorSchemaDefinitions(context) {
   const stable = directorSchemaContext(context)
-  return [...directorCommands.definitions.filter(def => def.toggle !== 'performance' || def.enabled(context)),
+  return [...directorCommands.definitions.filter(def => def.configured(stable)),
     ...directorCommands.selected(stable).filter(def => def.mod)]
 }
 export function frozenDirectorTool(canonical, context) {

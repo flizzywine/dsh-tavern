@@ -7,6 +7,7 @@ import { fishMessagePack } from './fish-messagepack.js'
 import { createFishDiscovery } from './fish-discovery.js'
 import recommended from '../shared/fish-recommended.json' with {type:'json'}
 import voiceCues from '../shared/voice-cues.cjs'
+import { openFishRealtime } from './fish-realtime.js'
 
 export function fishSpeechText(text, params, voiceDirections, spoken) {
   const mood = params.emotionTags !== false && !voiceCues.hasLeadingVoiceCue(text) ? params.emotionTag : undefined
@@ -30,7 +31,9 @@ function failure(status) {
   throw error
 }
 const HOLD_TTL_MS = 120000
-export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, signal) => delay(ms, undefined, {signal}), networkTimeoutMs = 120000, loadSpend = fishSpend} = {}) {
+// A temporary voice is usable once the cloud says `trained` (a fast clone usually is at once); asked again this often.
+const VOICE_READY_POLL_MS = 500, VOICE_READY_MS = 15000
+export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, signal) => delay(ms, undefined, {signal}), networkTimeoutMs = 120000, loadSpend = fishSpend, Socket = globalThis.WebSocket} = {}) {
   const lanes = new Map(), infos = new Map(), libraries = new Map(), discovery = createFishDiscovery({fetch})
   // a server's own /v1/info, cached per URL and key until a refresh; a failed ask is not kept.
   function served(p, secret, refresh = false) {
@@ -100,8 +103,84 @@ export function createFishAudioAdapter({fetch = globalThis.fetch, sleep = (ms, s
     if (!references.length) fail('MISSING_REFERENCE')
     return references.map(reference => ({audio:reference.bytes,text:reference.promptText}))
   }
+  // The cloud's voice model API (/model) for 云端通话's temporary private voices; the official cloud only.
+  async function cloudRequest(provider, secret, method, route, {body, headers = {}, ok = [], signal} = {}) {
+    const p = {...provider,config:providerConfig('fish-audio',provider.config)}
+    if (!isFishCloud(p.config)) fail('INVALID_PROVIDER')
+    if (!secret.key) fail('CREDENTIALS_REQUIRED')
+    let response
+    try { response = await fetch(p.config.url + route, {method, redirect:'error', signal:AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]), headers:{Authorization:'Bearer ' + secret.key, ...headers}, ...(body ? {body} : {})}) }
+    catch { fail(signal?.aborted ? 'ABORTED' : 'SERVICE_OFFLINE') }
+    if (!response.ok && !ok.includes(response.status)) { await response.body?.cancel(); failure(response.status) }
+    return response
+  }
+  async function createVoice(provider, secret, {title, references, signal}) {
+    if (!references?.length) fail('MISSING_REFERENCE')
+    const form = new FormData()
+    for (const [name, value] of Object.entries({type:'tts', title, description:'DSH Tavern 云端通话的临时声音，通话结束即删除', visibility:'private', train_mode:'fast'})) form.append(name, value)
+    references.forEach((reference, index) => { form.append('voices', new Blob([reference.bytes]), 'reference-' + index); form.append('texts', reference.promptText || '') })
+    const model = await (await cloudRequest(provider, secret, 'POST', '/model', {body:form, signal})).json()
+    const id = model?._id
+    if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) fail('FISH_REQUEST_FAILED')
+    for (let state = model.state, waited = 0; state !== 'trained'; waited += VOICE_READY_POLL_MS) {
+      if (state === 'failed' || waited >= VOICE_READY_MS) { await deleteVoice(provider, secret, id).catch(() => {}); fail('FISH_REQUEST_FAILED') }
+      await sleep(VOICE_READY_POLL_MS, signal)
+      state = (await (await cloudRequest(provider, secret, 'GET', '/model/' + id, {signal})).json())?.state
+    }
+    return {id}
+  }
+  // A voice already gone counts as deleted.
+  async function deleteVoice(provider, secret, id) {
+    await (await cloudRequest(provider, secret, 'DELETE', '/model/' + id, {ok:[404]})).body?.cancel()
+  }
+  // This account's own voices whose title starts with `prefix` (a crashed call's temporary voice), deleted.
+  async function sweepVoices(provider, secret, prefix) {
+    const found = []
+    for (let page = 1; page <= 20; page++) {
+      const list = await (await cloudRequest(provider, secret, 'GET', '/model?self=true&page_size=50&page_number=' + page + '&title=' + encodeURIComponent(prefix))).json()
+      found.push(...(list?.items || []).filter(item => typeof item?.title === 'string' && item.title.startsWith(prefix) && typeof item._id === 'string'))
+      if (!list?.has_more) break
+    }
+    for (const item of found) await deleteVoice(provider, secret, item._id)
+    return found.length
+  }
+  // The account's API credit in USD, or null when the wallet does not say (its own outages answer 503 while speech works).
+  async function credit(provider, secret) {
+    const response = await cloudRequest(provider, secret, 'GET', '/wallet/self/api-credit', {ok:[503]})
+    if (!response.ok) { await response.body?.cancel(); return null }
+    const value = Number((await response.json())?.credit)
+    return Number.isFinite(value) ? value : null
+  }
   return {
     async catalog() { return {items:[]} },
+    createVoice,
+    deleteVoice,
+    sweepVoices,
+    credit,
+    // 云端通话: a Fish Realtime session speaking with `voice` - a Fish voice ID as is, or reference audio made into a
+    // temporary private voice titled `title` (deleted when the session ends, or fails to start). An account with no credit
+    // left is refused before anything is billed (the gateway's own 402 comes back without a status we can read).
+    // `journal` (createRealtimeVoiceJournal) remembers the title while the voice exists.
+    async realtime(provider, secret, {voice, title, journal, session, items, onEvent, signal}) {
+      if (!secret.key) fail('CREDENTIALS_REQUIRED')
+      if (voice.references) await journal?.add(title)
+      const made = voice.references ? createVoice(provider, secret, {title, references:voice.references, signal}) : Promise.resolve({id:voice.id})
+      const forget = async id => { if (!voice.references) return; if (id) await deleteVoice(provider, secret, id).catch(() => {}); else await sweepVoices(provider, secret, title).catch(() => {}); await journal?.remove([title]) }
+      let id = null
+      try {
+        const [left, created] = await Promise.all([credit(provider, secret).catch(() => null), made])
+        id = created.id
+        if (left !== null && left <= 0) failure(402)
+        signal?.throwIfAborted()
+        const handle = await openFishRealtime({key:secret.key, voice:id, session, items, onEvent, spend:await loadSpend(), Socket})
+        void handle.closed.then(() => forget(id))
+        return handle
+      } catch (error) {
+        void forget(id)
+        if (error instanceof TtsError || (typeof error?.code === 'string' && error.code.startsWith('API_SPEND_'))) throw error
+        fail(signal?.aborted ? 'ABORTED' : 'SERVICE_OFFLINE')
+      }
+    },
     // the curated picks are the starting list; the picker searches Fish's own
     // (free) model listing by name and keeps manual ID entry.
     info,

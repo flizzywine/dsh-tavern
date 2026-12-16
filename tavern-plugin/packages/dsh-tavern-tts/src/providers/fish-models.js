@@ -11,7 +11,8 @@ export const FISH_MODELS = Object.freeze([
 // Lines the Fish cloud synthesizes at once for one service: its free tier takes up to five; three keep a margin for a
 // shared key and still let the stage's lookahead outpace reading.
 export const FISH_CLOUD_CONCURRENCY = 3
-export const isFishCloud = config => (config?.url || 'https://api.fish.audio').replace(/\/+$/, '') === 'https://api.fish.audio'
+export const FISH_CLOUD_URL = 'https://api.fish.audio'
+export const isFishCloud = config => (config?.url || FISH_CLOUD_URL).replace(/\/+$/, '') === FISH_CLOUD_URL
 // The saved Fish service that stands for the local Drama 3 worker (语音后端「本地 Drama3」). Its Base URL can be switched to the
 // cloud and back (ops tts drama3), so a copy that has its own worker finds it by this id, not by the address it holds now.
 export const DRAMA3_LOCAL_SERVICE_ID = 'fish-local'

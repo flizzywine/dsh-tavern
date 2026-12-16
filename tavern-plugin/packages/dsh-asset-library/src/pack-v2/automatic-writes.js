@@ -4,6 +4,7 @@ import {validatePackIdentities, spriteResourcePaths, sha256} from '../asset-pack
 import {normalizeFigureAliases} from '../asset-packs/figure-names.js'
 import {STANDARD_FIGURE_EMOTIONS, matchBubbleMood} from '../asset-packs/figure-emotions.js'
 import {voiceReferences} from '../shared/voice-schema.js'
+import figureScale from '../shared/figure-scale.cjs'
 import {sealPack, jsonBytes, readDocument, budget, storedCopyHashes} from './validation.js'
 import {imageKind, imageDimensions} from './media.js'
 import {copyFigureAssets} from './copy-figure.js'
@@ -164,7 +165,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
     }
     const catalogued = packId => check(request.catalogueRevisions.some(row => row.packId === packId), '$.changes[]', 'Source catalogue missing', 'REVISION_CONFLICT')
     async function bindVoice(figure, voice, added) {
-      shape(voice, ['from','spec','language'], [], '$.changes[].voice')
+      shape(voice, ['from','spec','language','selectionReason'], [], '$.changes[].voice')
       check(!voice.from !== !voice.spec, '$.changes[].voice', 'Choose from or spec')
       let spec, stem = 'auto-voice'
       if (voice.from) {
@@ -187,7 +188,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
         for (let n = 2; Object.hasOwn(library.voices, id); n++) id = stem.slice(0,60) + '-' + n
         library.voices[id] = clone(spec); added[id] = clone(spec)
       }
-      figure.voice = {voice:id, ...(voice.language === undefined ? {} : {language:voice.language})}
+      figure.voice = {voice:id, ...(voice.selectionReason ? {selectionReason:voice.selectionReason} : {}), ...(voice.language === undefined ? {} : {language:voice.language})}
     }
     function setSettei(figure, settei) {
       shape(settei, ['image','palette'], ['image'], '$.changes[].settei')
@@ -257,7 +258,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
       let figureId, before = null
       const voices = {}, spriteDeltas = new Map()
       if (change.op === 'create') {
-        shape(change.value, writer.texts, ['name','aliases'], '$.changes[].value')
+        shape(change.value, writerId === 'auto-cast' ? [...writer.texts, 'heightCm'] : writer.texts, ['name','aliases'], '$.changes[].value')
         figureId = createFigure(manifest, files, {usedColors, figure:{schemaVersion:manifest.schemaVersion ?? 1, ...clone(change.value), enabled:true, recall:{mode:'keyword'}, appearance:'avatar',
           emotions:clone(STANDARD_FIGURE_EMOTIONS), outfits:[], extensions:{'dsh.automatic-write':mark}}}).figureId
       } else if (change.op === 'copy') {
@@ -288,14 +289,21 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
       }
       // a speaker created before figures came with the standard 差分 gets them with its next automatic change
       if (!figure.emotions?.length) figure.emotions = clone(STANDARD_FIGURE_EMOTIONS)
-      // looks: the 外貌 the casting assistant wrote ({face, bodySFW}). Like a copied figure's, it is in transit to the figure's
-      // 配图 人物库 record, its one home: the host moves it there as the figure is written (image-character-records.js), so 场景配图 draws the
-      // same person as the 立绘.
+      // looks: the 外貌 the casting assistant wrote: the body ({face, bodySFW, lowerSFW}) and the default outfit's clothes
+      // ({outfit: {upper, lower, shoes, accessory}}, clothes never in a body field). Like a copied figure's, it
+      // is in transit to the figure's 配图 人物库 record, its one home: the host moves it there as the figure is written
+      // (image-character-records.js), so 场景配图 draws the same person as the 立绘. The outfit is the figure's default one
+      // (its first; the first 立绘 of a new figure makes it, key 'default').
       if (change.looks !== undefined) {
-        shape(change.looks, ['face','bodySFW'], [], '$.changes[].looks')
-        const traits = Object.fromEntries(Object.entries(change.looks).map(([key, text]) => [key, String(text ?? '').trim()]).filter(([, text]) => text))
-        check(Object.keys(traits).length && Object.values(traits).every(text => text.length <= 400), '$.changes[].looks', '外貌每项不超过 400 字')
-        figure.extensions = {...figure.extensions, [FIGURE_IMAGE_EXTENSION]:{...figure.extensions?.[FIGURE_IMAGE_EXTENSION], traits}}
+        shape(change.looks, ['face','bodySFW','lowerSFW','outfit'], [], '$.changes[].looks')
+        const said = row => Object.fromEntries(Object.entries(row).map(([key, text]) => [key, String(text ?? '').trim()]).filter(([, text]) => text))
+        const {outfit: wear = {}, ...body} = change.looks
+        shape(wear, ['upper','lower','shoes','accessory'], [], '$.changes[].looks.outfit')
+        const traits = said(body), clothes = said(wear)
+        check(Object.keys(traits).length && [...Object.values(traits), ...Object.values(clothes)].every(text => text.length <= 400), '$.changes[].looks', '外貌每项不超过 400 字')
+        const outfit = figure.outfits[0]
+        figure.extensions = {...figure.extensions, [FIGURE_IMAGE_EXTENSION]:{...figure.extensions?.[FIGURE_IMAGE_EXTENSION], traits,
+          ...(Object.keys(clothes).length ? {outfits:[{id:outfit?.key || 'default', name:outfit?.label || '默认', ...clothes}]} : {})}}
       }
       if (change.voice !== undefined) await bindVoice(figure, change.voice, voices)
       if (change.settei !== undefined) setSettei(figure, change.settei)

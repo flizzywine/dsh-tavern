@@ -68,6 +68,15 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     return { ...data, readers:new Set(), refs: 1,
       readReference(hash) { const reader = [...this.readers].at(-1); if (!reader?.read) fail('MISSING_REFERENCE'); return reader.read(hash) } }
   }
+  // Where a voice's realtime session would run (its own service when that offers sessions, else the one that does) and
+  // how the voice comes along: its Fish voice ID, or its reference list.
+  const sessionHost = () => [...providers.values()].map(entry => entry.provider).find(provider => provider.realtime)
+  async function realtimeRoute(ref, language, options) {
+    const {source, voice, p, readings, params} = await resolveUtterance({voice:ref, language, text:'realtime'}, options, true)
+    const host = p.realtime ? p : sessionHost()
+    const id = voice.kind === 'fish-audio' && /^[0-9a-f]{32}$/.test(params.referenceId || '') ? params.referenceId : null
+    return {host, id, usable:Boolean(host && (id || voice.references?.length)), source, voice, p, readings}
+  }
   const sourceDefinition = s => canonical({ owner: s.owner, sourceId: s.sourceId, revision: s.revision, voices: s.voices, bindings: s.bindings })
   function voiceFor(ref) {
     alive(); const source = sources.get(ref?.source), voice = source?.voices.find(v => v.id === ref.id)
@@ -463,6 +472,22 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
     async hold(input, options) {
       const {p} = await resolveUtterance({...input, text:'hold'}, options, true)
       return p.hold?.() || (() => {})
+    },
+    // 云端通话: whether this voice's calls are a realtime session (realtime below runs one for it): a registered provider
+    // offers sessions (Provider.realtime: a Fish service set to 手机通话 = Fish 云端通话) and the voice can come along to one
+    // (a Fish voice ID or a reference list).
+    async realtimeCall({voice:ref, language}, options) { return (await realtimeRoute(ref, language, options)).usable },
+    // Whether any service runs realtime sessions (calls can work without speech recognition).
+    realtimeOffered() { alive(); return Boolean(sessionHost()) },
+    // A full-duplex voice session (Fish Realtime) speaking with this voice. It runs on her own service when that offers
+    // sessions (a Fish service, whichever address it points at now), else on the one that does, whichever service the voice
+    // speaks with on the stage; the voice comes along as its Fish voice ID, or as its own reference list (read as a line of it reads it).
+    async realtime({voice:ref, language, session, items, onEvent, signal}, options) {
+      const {host, id, usable, source, voice, p, readings} = await realtimeRoute(ref, language, options)
+      if (!host) fail('SERVICE_REQUIRED')
+      if (!usable) fail('REFERENCE_UNSUPPORTED')
+      const pool = id ? null : await voiceReferences({source, voice, p, readings})
+      return host.realtime({voice:id ? {id} : {references:pool.references || [pool.reference]}, session, items, onEvent, signal})
     },
     async prewarm(input, options) {
       const {g, source, voice, p, readings, params} = await resolveUtterance({...input, text:'prewarm'}, options, true)

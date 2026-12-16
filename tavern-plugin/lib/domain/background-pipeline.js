@@ -4,7 +4,17 @@
 // items come first, then the plugins' tools and notes. Each settlement uses the same list
 // of available plugin tools for registration and task text.
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { promptSection } from './prompt-section.js'
+
+// Private stage access, not part of a plugin's {gameId, turn} contract. A retry can reuse both fields.
+const toolRun = new AsyncLocalStorage()
+export const settlementToolContext = () => toolRun.getStore()?.current
+export async function withSettlementTools(snapshot, signal, run) {
+  const scope = { current: { snapshot, signal } }
+  try { return await toolRun.run(scope, run) }
+  finally { scope.current = null }
+}
 
 function isPluginToolResultOk(raw) {
   if (typeof raw !== 'string') return Boolean(raw && typeof raw === 'object' ? raw.ok !== false : raw !== false)
@@ -45,18 +55,20 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
     /** Whether a standalone item needs the settlement to run. */
     async wanted(context = {}) {
       for (const item of own()) if (typeof item.wanted === 'function' && await item.wanted(context)) return true
-      return false
+      return Boolean(await plugins()?.wanted?.(context))
     },
     /** One settlement run's dispatcher; plugin tools are refused once the run has submitted. */
     calls(context, { stopped = () => false, onResult } = {}) {
       const group = plugins()
       const pluginCall = group ? group.calls(context) : null
+      // Native tool execution can enter through a different async chain. Keep the registering run, even after cancellation.
+      const scope = toolRun.getStore()
       return async function call(name, args) {
         const item = own().find(entry => entry.has(name))
         if (item) return item.call(name, args, context)
         if (!pluginCall) return undefined
         if (stopped()) return JSON.stringify({ ok: false, retryable: false, message: '当前任务已经提交完成，请结束本轮。插件工具请在提交结算之前调用。' })
-        const result = await pluginCall(name, args)
+        const result = await toolRun.run(scope, pluginCall, name, args)
         onResult?.(name, result, isPluginToolResultOk(result))
         return result
       }
@@ -67,10 +79,10 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
       const pluginTools = await group?.tools(context) ?? []
       const notes = await group?.sections(context) ?? []
       const parts = []
+      const required = pluginTools.filter(tool => tool.required === true).map(tool => tool.name)
       for (const item of items) parts.push(await item.section(context).catch(() => ''))
-      const required = pluginTools.filter(tool => tool.required).map(tool => tool.name)
       parts.push(pluginText({ available: pluginTools.map(tool => tool.name), required }, notes))
-      return { required, tools: [...items.flatMap(item => item.tools()), ...pluginTools], text: parts.filter(Boolean).join('\n\n') }
+      return { tools: [...items.flatMap(item => item.tools()), ...pluginTools], required, text: parts.filter(Boolean).join('\n\n') }
     }
   })
 }

@@ -226,6 +226,24 @@ export function createAssetPackSpeech({presentation, getEngine, getTts, getBindi
       if (!selected.available || !entry) return null
       return tts().hold({voice:entry.voice,language:selected.language}, {scope,grant:entry.grant.grant})
     },
+    // 云端通话: whether her calls are a realtime voice session (Tts.realtimeCall: a Fish service set to 手机通话 = Fish 云端通话
+    // and a voice that can come along); false when she has no voice a session could take.
+    async realtimeCall(alias) {
+      const selected = await api.open(alias, {readOnly:true})
+      const entry = entries.get(alias)
+      if (!selected.available || !entry) return false
+      return tts().realtimeCall({voice:entry.voice, language:selected.language}, {scope, grant:entry.grant.grant})
+    },
+    // Whether any service runs realtime sessions (Tts.realtimeOffered); none without a voice plugin.
+    realtimeOffered() { const service = getTts(); return !disposed && service?.apiVersion === 1 && service.realtimeOffered() },
+    // A realtime voice session speaking with her voice (Tts.realtime); rejects with her voice's diagnostic when
+    // she has none here.
+    async realtime(alias, spec) {
+      const selected = await api.open(alias, {readOnly:true})
+      const entry = entries.get(alias)
+      if (!selected.available || !entry) throw failure(selected.browser ? 'REFERENCE_UNSUPPORTED' : selected.diagnostics?.[0] || 'voice-unbound')
+      return tts().realtime({voice:entry.voice, language:selected.language, ...spec}, {scope, grant:entry.grant.grant})
+    },
     async cacheIdentity(alias, {text,mood = 'default',selectionKey}) {
       const selected = await api.open(alias,{readOnly:true})
       if (!selected.available) throw failure(selected.diagnostics[0])

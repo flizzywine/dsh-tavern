@@ -1,4 +1,4 @@
-// 自动素材 › 自动立绘 / 自动配音: each part on or off, the card layer over the global one, only while 自动素材 is on.
+// 自动素材 › 自动立绘 / 自动配音 / 自动 BGM / 自动背景: each part on or off, the card layer over the global one, only while 自动素材 is on.
 // The global layer's save is in auto-cast-global-settings.test.mjs. Synthetic data only.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,7 +8,7 @@ import {createStageRequests} from '../tavern-plugin/packages/dsh-tavern-stage/li
 const card = stage => ({schemaVersion:1, assetBindings:{boundPackIds:[]}, stage})
 
 test('each part is on or off, the card layer over the global one, and only while 自动素材 is', () => {
-  assert.deepEqual(AUTO_CAST_DEFAULTS, {enabled:false, level:'balanced', sprites:true, voices:true, music:false})
+  assert.deepEqual(AUTO_CAST_DEFAULTS, {enabled:false, level:'balanced', voiceScope:'prefer-local', sprites:true, voices:true, music:false, backgrounds:false})
   const parts = (stage, global, dialogue = true) => {const {sprites, voices} = effectiveAutoCast(card(stage), global, dialogue); return {sprites, voices}}
   assert.deepEqual(parts({}, {enabled:true}), {sprites:true, voices:true}, 'the defaults: both on')
   assert.deepEqual(parts({}, {enabled:true, sprites:false, voices:false}), {sprites:false, voices:false}, 'the global layer')
@@ -20,12 +20,15 @@ test('each part is on or off, the card layer over the global one, and only while
 })
 
 test('the card layer of the parts is validated where the stage is written', () => {
-  validateCardStage({autoCast:{level:'balanced', sprites:false, voices:true}})
+  validateCardStage({autoCast:{level:'balanced', voiceScope:'prefer-local', sprites:false, voices:true, music:true, backgrounds:false}})
   assert.throws(() => validateCardStage({autoCast:{sprites:'on'}}))
+  assert.throws(() => validateCardStage({autoCast:{voiceScope:'on'}}))
   validateCardStage({autoCast:{music:true}})
   assert.throws(() => validateCardStage({autoCast:{music:'on'}}))
   assert.deepEqual(validateCardStage({autoCast:{backgrounds:true}}).autoCast, {backgrounds:true})
   assert.throws(() => validateCardStage({autoCast:{backgrounds:'on'}}))
+  assert.deepEqual(validateCardStage({autoCast:{items:true}}).autoCast, {items:true})
+  assert.throws(() => validateCardStage({autoCast:{items:'on'}}))
   assert.throws(() => validateCardStage({autoCast:{enabled:true}}))
 })
 
@@ -41,6 +44,6 @@ test('automatic music defaults off and a card can override the global setting', 
 
 test('the 自动素材 status names the latest problem; the host adds whether each service is set up', async () => {
   const autoCastSettings = {read:() => ({values:{...AUTO_CAST_DEFAULTS}, revision:'r1', writable:true}), save:() => null}
-  const status = createStageRequests({}, {autoCastSettings, autoCastStatus:async () => ({problem:null, services:{sprites:true, voices:false}})})
+  const status = createStageRequests({assetRuntime:{}}, {autoCastSettings, autoCastStatus:async () => ({problem:null, services:{sprites:true, voices:false}})})
   assert.deepEqual(await status.call('getAutoCastStatus', {path:'cards/c.json'}), {problem:null, services:{sprites:true, voices:false}})
 })

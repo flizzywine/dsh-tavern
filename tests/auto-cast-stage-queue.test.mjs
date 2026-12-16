@@ -4,6 +4,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {deflateSync} from 'node:zlib'
 import {checkAssetImage} from '../tavern-plugin/lib/domain/asset-image-processing.js'
+import {createAssetGeneration} from '../tavern-plugin/lib/domain/asset-generation.js'
+import {generateImage} from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-providers.js'
+import {stageImageProvider} from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/model-provider.js'
 import {emptyAutoCastRecord, noteRound, planAutoCast, jobReady, jobFailed, jobsLanded, noteDrawn, noteWriteFailure, autoCastProblem, AUTO_CAST_EMOTIONS, wantSettei, setteiGivenUp, pauseEnds} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/auto-cast-queue.js'
 import {createAutoCast, roundRequests} from '../tavern-plugin/packages/dsh-tavern-stage/lib/auto-cast.js'
 
@@ -25,7 +28,7 @@ test('a round counts lines, rounds (once per turn), emotions and the misses of e
   assert.equal(noteRound(record, [{ref:A, emotionId:'calm'}], cast, 4).rounds[key], 2)
 })
 
-test('平衡: a person judged core gets 人设图 then a first 立绘; a one-scene extra keeps the stand-in until they come back', () => {
+test('平衡: a person judged core gets 人设图 then a first 立绘; a one-scene extra stays off the stage until they come back', () => {
   const cast = [figure(A, {settei:true, sprites:['calm']}), figure(B)]
   let record = {...emptyAutoCastRecord(), tier:{[PACK + '/' + A.figureId]:'core', [PACK + '/' + B.figureId]:'extra'}}
   record = noteRound(record, [...Array(30)].map(() => ({ref:A, emotionId:'joy'})).concat([{ref:A, emotionId:'sad'}, {ref:B, emotionId:'anxious'}]), cast, 1)
@@ -36,7 +39,7 @@ test('平衡: a person judged core gets 人设图 then a first 立绘; a one-sce
   const back = noteRound(record, [{ref:B, emotionId:'calm'}, {ref:B, emotionId:'calm'}, {ref:B, emotionId:'anxious'}], cast, 2)
   assert.ok(summary(planAutoCast(back, cast, 'balanced')).includes('B:settei'))
   const withSettei = [cast[0], figure(B, {settei:true})]
-  assert.ok(summary(planAutoCast(back, withSettei, 'balanced')).some(row => row.startsWith('B:') && row !== 'B:settei'), 'its first 立绘 waits for the 人设图')
+  assert.deepEqual(summary(planAutoCast(back, withSettei, 'balanced')).filter(row => row.startsWith('B:')), ['B:calm'], 'its first 立绘 is calm even if other expressions were requested')
   // the same picture is never planned twice: ready, in flight or failed twice recently.
   const busy = new Set([JSON.stringify(['sprite', PACK, A.figureId, 'joy'])])
   assert.deepEqual(summary(planAutoCast(record, cast, 'aggressive', {busy})), aggressive.filter(row => row !== 'A:joy'))
@@ -101,6 +104,19 @@ test('a reply still streaming: its finished lines count for the queue already', 
   assert.deepEqual(summary(planAutoCast(streaming, cast, 'balanced')), ['A:settei'])
 })
 
+test('an older figure with only an anxious sprite retries calm before drawing any other expression', () => {
+  const cast = [figure(A, {settei:true, sprites:['anxious']})]
+  const record = noteRound(emptyAutoCastRecord(), Array.from({length:30}, () => ({ref:A, emotionId:'joy'})), cast, 1)
+  const calm = {kind:'sprite', ref:A, emotionId:'calm'}
+  const failed = jobFailed(jobFailed(record, calm, 10, 'BUSY', 'old'), calm, 20, 'BUSY', 'old')
+  assert.deepEqual(planAutoCast(failed, cast, 'balanced', {now:21, channel:'old'}), [])
+  assert.deepEqual(planAutoCast(failed, cast, 'balanced', {now:pauseEnds(failed, 'old'), channel:'old'}), [calm])
+  assert.deepEqual(autoCastProblem(noteDrawn(failed, {kind:'sprite', ref:B, at:22})), {at:20, kind:'draw', error:'BUSY'})
+  const ready = jobReady(failed, calm, 'calm.png', 23)
+  assert.deepEqual(planAutoCast(ready, cast, 'balanced', {now:24, channel:'old'}), [], 'must land before expressions are planned')
+  assert.deepEqual(summary(planAutoCast(jobsLanded(ready, [calm]), [figure(A, {settei:true, sprites:['anxious','calm']})], 'balanced')), ['A:joy'])
+})
+
 // ---------- runtime ----------
 function crc32(bytes) {
   let crc = ~0
@@ -119,29 +135,41 @@ const settei = () => png(768, 512, (x, y) => [x % 255, y % 255, 90, 255])
 const sprite = ({edge = false, opaque = false} = {}) => png(512, 768, (x, y) => opaque || (edge ? x < 300 : x > 100 && x < 400 && y > 40 && y < 700) ? [200, 100, 50, 255] : [0, 0, 0, 0])
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 async function settle(predicate) { for (let i = 0; i < 200 && !predicate(); i++) await tick() }
-async function settleAsync(predicate) { for (let i = 0; i < 200 && !await predicate(); i++) await tick() }
 
-function harness({replies, transparent, cost, refuse, failDraw, assistant = null, lend = null} = {}) {
+function harness({replies, transparent, cost, refuse, refuseFigure, failDraw, bodies = {}, imageProvider} = {}) {
   const files = new Map(), writes = [], prompts = [], generated = []
   const store = {readJson:async key => files.has(key) ? structuredClone(files.get(key)) : null, writeJson:async (key, value) => files.set(key, structuredClone(value)),
     updateJson:async (key, fn) => files.set(key, fn(files.get(key) ?? null)), readBytes:async key => files.get(key) ?? null, writeBytes:async (key, data) => files.set(key, Buffer.from(data)), remove:async key => files.delete(key)}
-  const state = {figures:[{ref:A, name:'甲', aliases:[], emotions:[{id:'calm', label:'平和'}, {id:'joy', label:'喜悦'}], settei:false, setteiHash:null, sprites:[], identityAppearance:'黑发'}]}
+  const state = {figures:[{ref:A, name:'甲', aliases:[], enabled:true, emotions:[{id:'calm', label:'平和'}, {id:'joy', label:'喜悦'}], settei:false, setteiHash:null, sprites:[], identityAppearance:'黑发'}]}
   let held = null
   const library = {writable:() => true,
     readCast:async () => ({cardId:'card-1', missingPackIds:[], packId:PACK, revision:'r1', cardPath:'cards/triangle.json', raw:{}, rows:[{actorKey:'own', ref:{packId:OWN, figureId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'}, name:'主角', aliases:[], enabled:true},
       ...state.figures.map(row => ({actorKey:'auto-' + row.ref.figureId, ref:row.ref, name:row.name, aliases:row.aliases, enabled:true}))], figures:structuredClone(state.figures)}),
     readMedia:async () => settei(),
-    write:async input => { if (held) await held; if (refuse && input.changes.some(change => change.op === 'create')) throw Object.assign(new Error('Pack unavailable'), {code:refuse}); writes.push(input)
-      for (const change of input.changes) { const row = state.figures.find(f => f.ref.figureId === change.ref?.figureId); if (!row) continue; for (const s of change.sprites || []) row.sprites.push(s.emotion); if (change.settei) { row.settei = true; row.setteiHash = 'h' } }
-      return {status:'committed', refs:[]} }}
+    write:async input => { if (held) await held; if (refuse && input.changes.some(change => change.op === 'create')) throw Object.assign(new Error('Pack unavailable'), {code:refuse})
+      if (refuseFigure && input.changes.some(change => change.ref?.figureId === refuseFigure)) throw Object.assign(new Error('已经有立绘'), {code:'DUPLICATE_ID'}); writes.push(input)
+      const refs = []
+      for (const change of input.changes) {
+        // a created or copied figure joins the automatic pack under the speaker's name
+        if (change.op === 'create' || change.op === 'copy') {
+          const ref = {packId:PACK, figureId:'0000000' + state.figures.length + '-0000-4000-8000-000000000000'}, named = change.value || change.patch
+          state.figures.push({ref, name:named.name, aliases:named.aliases, enabled:true, emotions:[{id:'calm', label:'平和'}, {id:'joy', label:'喜悦'}], defaultEmotion:'calm', settei:false, setteiHash:null, sprites:[]}); refs.push(ref); continue
+        }
+        const row = state.figures.find(f => f.ref.figureId === change.ref?.figureId); if (!row) continue; for (const s of change.sprites || []) row.sprites.push(s.emotion); if (change.settei) { row.settei = true; row.setteiHash = 'h' }
+      }
+      return {status:'committed', refs} }}
   const queue = [...(replies || [])]
-  const images = {prompt:async input => { prompts.push(input); return {prompt:'p:' + input.kind, output:input.kind === 'sprite' ? {size:'1024x1536', background:'transparent'} : {size:'1536x1024', background:'opaque'}} },
+  const images = {prompt:async input => { prompts.push(input); return {prompt:'p:' + input.kind, promptPreset:input.cardPath === 'cards/triangle.json' ? 'triangle-agency' : 'not-the-card', output:input.kind === 'sprite' ? {size:'1024x1536', background:'transparent'} : {size:'1536x1024', background:'opaque'}} },
     check:(data, kind) => checkAssetImage(data, kind),
     generate:async input => { generated.push(input); if (failDraw) throw Object.assign(new Error('渠道拒绝'), {code:'GENERATION_FAILED'}); const next = queue.shift() || (input.background === 'transparent' ? sprite() : settei()); return {data:new Uint8Array(next), mediaType:'image/png', ...(cost ? {cost} : {})} },
     status:async () => ({ready:true, model:'m', ...(transparent === undefined ? {} : {transparent})})}
   // 激进: whatever the story asks for is drawn (the runtime's tests; the levels' choices are tested above)
-  const settings = {enabled:true, level:'aggressive', sprites:true, voices:true}
-  const cast = createAutoCast({store, settings:async () => settings, library, images, cast:assistant, lend, now:() => 1000})
+  if (imageProvider) {
+    const generation = createAssetGeneration({store, getLibrary:() => null, imageProvider:() => imageProvider})
+    Object.assign(images, {prompt:generation.autoPrompt, generate:generation.image, status:imageProvider.status})
+  }
+  const settings = {enabled:true, level:'aggressive', sprites:true, voices:true, music:false}
+  const cast = createAutoCast({store, settings:async () => settings, library, images, bodyOf:async (chat, turn) => bodies[turn] ?? null, now:() => 1000})
   // holdWrites(): pack writes wait (never released) — the pictures stay drawn and not landed, as a restart finds them.
   return {cast, files, writes, prompts, generated, state, settings, holdWrites() { held = new Promise(() => {}) }}
 }
@@ -149,18 +177,12 @@ const chat = {id:'chat-1', sessionId:'s-1', timeline:{branchId:'b1', revision:3}
 const kinds = writes => writes.flatMap(w => w.changes.flatMap(c => [...(c.settei ? ['identity-settei'] : []), ...(c.sprites || []).map(() => 'sprite')])).sort()
 const body = lines => ({paragraphs:lines.map(([name, mood], i) => ({paragraphId:'p' + i, kind:'line', segment:{name, mood, text:'……'}}))})
 
-test('a cancelled reply does not write its unfinished cast and saves with the same turn count separately', async () => {
-  let finish, started
-  const inFlight = new Promise(resolve => { finish = resolve })
-  const waiting = new Promise(resolve => { started = resolve })
-  const h = harness({assistant:async () => { started(); await inFlight; return null }})
-  let current = true
-  const casting = h.cast.streamed('cards/c.json', body([['乙', '']]), chat, 2, () => current)
-  await waiting
-  current = false
-  finish()
-  await casting
+test('a streaming reply writes nothing for a new speaker (no 借用形象), and two chats count their rounds separately', async () => {
+  const h = harness()
+  await h.cast.streamed('cards/c.json', body([['乙', '']]), chat, 2)
+  await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(h.writes.length, 0)
+  assert.ok(![...h.files.values()].some(value => value?.looks), 'the record keeps no lent looks')
   h.settings.level = 'saving'
   await h.cast.round('cards/c.json', body([['甲', '喜悦']]), chat)
   await h.cast.round('cards/c.json', body([['甲', '喜悦']]), {...chat, id:'chat-2'})
@@ -177,46 +199,75 @@ test('round requests resolve over the whole cast with the shared resolver; only 
 test('a new figure: 人设图 then its first 立绘 from it, each landed at once (a running director keeps its own assets)', async () => {
   const h = harness()
   await h.cast.round('cards/c.json', body([['甲', '喜悦']]), chat)
-  await settle(() => kinds(h.writes).length >= 2)
-  assert.deepEqual(h.prompts.map(p => p.kind), ['identity-settei', 'sprite'])
-  assert.equal(h.prompts[1].emotionId, 'joy')
-  assert.ok(h.prompts.every(p => p.cardPath === 'cards/triangle.json'), 'each drawing resolves its 画风 from the card (and its pack)')
+  await settle(() => kinds(h.writes).length >= 3)
+  assert.deepEqual(h.prompts.map(p => [p.kind, p.emotionId ?? null]), [['identity-settei',null], ['sprite','calm'], ['sprite','joy']])
+  assert.ok(h.generated.every(input => input.promptPreset === 'triangle-agency'), 'all automatic drawings resolve their style from the card (and its pack)')
+  const record = [...h.files.values()].find(value => value?.drawn?.length)
+  assert.deepEqual(record.drawn.map(entry => entry.promptPreset), h.generated.map(input => input.promptPreset))
   assert.equal(h.generated[1].references.length, 1, 'the 立绘 is drawn from the 人设图')
-  assert.deepEqual(kinds(h.writes), ['identity-settei', 'sprite'])
+  assert.deepEqual(kinds(h.writes), ['identity-settei', 'sprite', 'sprite'])
   assert.deepEqual(h.writes[0].source, {chatId:'chat-1', branchId:'b1', revision:3, turn:2, messageId:'m2', paragraphIds:['p0']}, 'the write serves the round')
   await settle(() => ![...h.files.keys()].some(key => key.endsWith('.png')))
   assert.deepEqual([...h.files.keys()].filter(key => key.endsWith('.png')), [], 'landed pictures leave the disk')
 })
 
-test('借用形象: a new speaker is lent a 通用人物 立绘 the moment their line is written, apart from their casting, kept by name card by card', async () => {
-  const LOOK = {packId:OWN, figureId:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}, asked = []
-  let castDone
-  const casting = new Promise(resolve => { castDone = resolve })
-  const h = harness({assistant:async () => { await casting; return {same:{}, copy:{}, appearance:{}, about:{}, importance:{}, voice:{}, finished:true} },
-    lend:async ({speakers}) => { asked.push(speakers.map(row => row.name)); return Object.fromEntries(speakers.map(row => [row.name, LOOK])) }})
-  assert.deepEqual(await h.cast.standInLooks('cards/c.json'), {}, 'nobody lent anything yet')
-  const early = h.cast.streamed('cards/c.json', body([['乙', '喜悦']]), chat, 2)
-  await settleAsync(async () => Object.keys(await h.cast.standInLooks('cards/c.json')).length === 1)
-  assert.deepEqual(await h.cast.standInLooks('cards/c.json'), {乙:LOOK}, 'lent while the casting of 乙 still runs')
-  // a second speaker's line while the first is still being cast: lent at once too (the casting waits its turn)
-  void h.cast.streamed('cards/c.json', body([['乙', '喜悦'], ['丙', '']]), chat, 2)
-  await settleAsync(async () => Object.keys(await h.cast.standInLooks('cards/c.json')).length === 2)
-  assert.deepEqual(asked, [['乙'], ['丙']], 'each speaker asked once')
-  castDone(); await early
-  await h.cast.round('cards/c.json', body([['乙', '喜悦'], ['丙', '']]), chat)
-  assert.deepEqual(asked, [['乙'], ['丙']], 'the commit asks nobody lent already')
-  assert.deepEqual(await h.cast.standInLooks('cards/c.json'), {乙:LOOK, 丙:LOOK})
-  assert.deepEqual(await h.cast.standInLooks('cards/other.json'), {}, 'another card lends its own')
+test('automatic sprites send quality only when the OpenAI-compatible channel sets it', async t => {
+  const picture = png(560, 840, (x, y) => x > 100 && x < 400 && y > 40 && y < 760 ? [200, 100, 50, 255] : [0, 0, 0, 0]).toString('base64')
+  for (const quality of [undefined, 'medium', 'high']) await t.test(quality ?? 'server default', async () => {
+    const channel = {id:'fixture', provider:'openai', baseUrl:'https://image.example/v1', model:'fixture-image', apiKey:'test', options:quality ? {quality} : {}}
+    const requests = []
+    const imageProvider = stageImageProvider(() => ({imageBackend:'openai', activeImageChannel:channel.id, imageChannels:[channel]}),
+      (selected, request, options) => generateImage(selected, request, {...options, fetchImpl:async (_url, {body}) => {
+        const payload = body instanceof FormData ? Object.fromEntries(body) : JSON.parse(body)
+        requests.push(payload)
+        if (payload.quality !== quality) return Response.json({error:{message:'Unexpected quality'}}, {status:400})
+        return Response.json({data:[{b64_json:picture}]})
+      }}))
+    const h = harness({imageProvider})
+    Object.assign(h.state.figures[0], {settei:true, setteiHash:'fixture', defaultEmotion:'calm'})
+    await h.cast.round('cards/c.json', body([['甲', '平和']]), chat)
+    await settle(() => kinds(h.writes).includes('sprite') || requests.some(payload => payload.quality !== quality))
+    assert.equal(requests.length, 1)
+    assert.ok(requests[0]['image[]'], 'the sprite edit carries the settei reference')
+    assert.equal(Object.hasOwn(requests[0], 'quality'), quality !== undefined)
+    assert.equal(requests[0].quality, quality)
+    assert.deepEqual(kinds(h.writes), ['sprite'])
+  })
 })
-test('a CG of the image plugin waits for the round’s casting, then for the 人设图 of the figures in it; a 人设图 that fails twice is unavailable', async () => {
+
+// every ready picture of the card went in one write, so one the library refused (a second 平和 for a
+// figure switched off) kept every other picture from landing for two days; nobody saw why.
+test('one figure\'s refused landing holds back only its own pictures, which fail with the reason; a figure switched off is not drawn', async () => {
+  const h = harness({refuseFigure:B.figureId})
+  const C = {packId:PACK, figureId:'cccccccc-0000-4000-8000-000000000003'}
+  h.state.figures.push({ref:B, name:'乙', aliases:[], enabled:true, emotions:[{id:'calm', label:'平和'}, {id:'joy', label:'喜悦'}], settei:false, setteiHash:null, sprites:[]},
+    {ref:C, name:'丙', aliases:[], enabled:false, emotions:[{id:'calm', label:'平和'}, {id:'joy', label:'喜悦'}], settei:false, setteiHash:null, sprites:[]})
+  await h.cast.round('cards/c.json', body([['甲', '喜悦'], ['乙', '喜悦'], ['丙', '喜悦']]), chat)
+  const record = () => [...h.files.values()].find(value => value?.jobs)
+  await settle(() => h.state.figures[0].sprites.includes('calm') && Object.values(record().jobs).some(job => job.status === 'failed'))
+  assert.equal(h.state.figures[0].settei, true); assert.deepEqual(h.state.figures[0].sprites.slice(0, 1), ['calm'], '甲 landed though 乙 was refused')
+  const failed = Object.values(record().jobs).filter(job => job.status === 'failed')
+  assert.ok(failed.length && failed.every(job => job.ref.figureId === B.figureId && /DUPLICATE_ID/.test(job.error)), 'the refusal fails 乙\'s pictures, with why')
+  assert.ok(failed.every(job => job.channel === 'm'), 'counted on the channel they were drawn on')
+  assert.equal(failed.find(job => job.kind === 'identity-settei').failures, 2, 'counted in a row on the channel they were drawn on: drawn again once, refused again, then paused')
+  assert.equal(h.prompts.filter(input => input.figure.ref.figureId === B.figureId && input.kind === 'identity-settei').length, 2, 'not drawn and refused over and over')
+  assert.ok(!h.prompts.some(input => input.figure.ref.figureId === C.figureId), 'nothing drawn for a figure switched off')
+})
+
+test('a CG of the image plugin waits for the round’s casting in its settlement, then for the 人设图 of the figures in it; a 人设图 that fails twice is unavailable', async () => {
   const h = harness()
   let cast = false
   const waiting = h.cast.awaitCast('cards/c.json', 's-1', 2).then(() => { cast = true })
   await tick()
   assert.equal(cast, false, 'the turn is not cast yet')
   await h.cast.round('cards/c.json', body([['路人', '']]), chat)
+  await tick(); await tick()
+  assert.equal(cast, false, '路人 waits for the settlement')
+  await h.cast.settled('cards/c.json', chat, 2)
   await waiting
   assert.equal(cast, true)
+  assert.deepEqual(h.writes[0].changes, [{op:'create', kind:'figures', value:{name:'路人', aliases:[]}}], 'left by the settlement: created by name')
+  h.writes.length = 0
   const ready = await h.cast.awaitSettei('cards/c.json', [A, {packId:OWN, figureId:'x'}])
   assert.deepEqual(ready, {unavailable:[]})
   assert.deepEqual(kinds(h.writes), ['identity-settei'], 'A never spoke: only its 人设图 is drawn, for the CG')
@@ -226,19 +277,68 @@ test('a CG of the image plugin waits for the round’s casting, then for the 人
   assert.equal(failing.generated.length, 2, 'tried twice, then given up')
 })
 
+// casting is the background settlement's work. A round notes its new speakers; the settlement decides each one
+// (written at once); the turn settled, whoever is left is created by name.
+test('new speakers wait for the settlement: each decision is written at once and counts the rounds they spoke in; the rest are created when the turn is settled', async () => {
+  const opening = body([['村长', '']]), first = body([['村长', '喜悦'], ['牛童', ''], ['旅人', '']])
+  const h = harness({bodies:{1:opening, 2:first}})
+  const greeting = {...chat, messages:[{role:'assistant', turn:1, greeting:true, id:'m1'}]}
+  await h.cast.round('cards/c.json', opening, greeting)
+  assert.deepEqual(h.writes, [], 'the opening casts nobody: no settlement yet')
+  await h.cast.round('cards/c.json', first, chat)
+  const waiting = await h.cast.waiting('cards/c.json', chat, 2)
+  assert.deepEqual(waiting.speakers.map(row => [row.name, row.turns, row.source.messageId]), [['村长', [1, 2], 'm1'], ['牛童', [2], 'm2'], ['旅人', [2], 'm2']],
+    'the opening\'s speaker still waits, with both rounds; the write serves the round they came on in')
+  assert.equal(await h.cast.decide('cards/c.json', chat, '村长', {same:{}, copy:{}, appearance:{村长:{face:'白须', bodySFW:'粗布衣'}}, about:{村长:'村子的长老'}, importance:{村长:'core'}, voice:{}}), null)
+  assert.deepEqual(h.writes.at(-1).changes, [{op:'create', kind:'figures', value:{name:'村长', aliases:[], description:'村子的长老'}, looks:{face:'白须', bodySFW:'粗布衣'}}])
+  assert.equal(h.writes.at(-1).source.messageId, 'm1')
+  assert.equal(await h.cast.decide('cards/c.json', chat, '牛童', {same:{牛童:A}, copy:{}, appearance:{}, about:{}, importance:{}, voice:{}}), null, 'another naming of 甲')
+  assert.match(await h.cast.decide('cards/c.json', chat, '村长', null), /不在待选角/, 'decided once')
+  const file = [...h.files.keys()].find(key => key.startsWith('auto-cast/') && key !== 'auto-cast/index.json')
+  const elder = h.state.figures.find(row => row.name === '村长').ref, key = PACK + '/' + elder.figureId
+  assert.equal(h.files.get(file).lines[key], 2, 'its line of the opening and of round 2')
+  assert.equal(h.files.get(file).rounds[key], 2)
+  assert.equal(h.files.get(file).tier[key], 'core')
+  assert.deepEqual(h.files.get(file).same, {牛童:A})
+  const created = h.writes.length
+  await h.cast.settled('cards/c.json', chat, 2)
+  assert.deepEqual(h.writes.slice(created).flatMap(write => write.changes).filter(change => change.op === 'create').map(change => change.value.name), ['旅人'], 'left by the settlement: created by name')
+  assert.match(h.files.get(file).castFailures.at(-1).error, /旅人/, 'and said, so a casting that does not work is not hidden')
+  assert.deepEqual((await h.cast.waiting('cards/c.json', chat, 2)).speakers, [])
+  const next = {...chat, messages:[{role:'assistant', turn:3, id:'m3'}]}
+  await h.cast.round('cards/c.json', body([['旅人', ''], ['牛童', '']]), next)
+  assert.equal(await h.cast.waiting('cards/c.json', chat, 3), null, 'the previous snapshot cannot stand for turn 3')
+  assert.deepEqual((await h.cast.waiting('cards/c.json', next, 3)).speakers, [], 'nobody new: 牛童 is 甲')
+})
+test('speakers waiting on another branch or a round taken back are not cast', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const h = harness()
+  const withoutRound = async result => {
+    await new Promise(resolve => setImmediate(resolve))
+    t.mock.timers.tick(10000)
+    return result
+  }
+  await h.cast.round('cards/c.json', body([['路人', '']]), chat)
+  const other = {...chat, timeline:{branchId:'b2', revision:4}, messages:[{role:'assistant', turn:2, id:'m2b'}]}
+  assert.deepEqual((await withoutRound(h.cast.waiting('cards/c.json', other, 2))).speakers, [])
+  await withoutRound(h.cast.settled('cards/c.json', other, 2))
+  assert.deepEqual(h.writes, [])
+  assert.deepEqual((await withoutRound(h.cast.waiting('cards/c.json', chat, 2))).speakers, [], 'dropped')
+})
+
 test('a failed cheap check redraws once, then the second picture is used; every call is kept with its cost', async () => {
   const h = harness({replies:[settei(), sprite({edge:true}), sprite({edge:true})], cost:{usd:0.04, estimated:true}})
-  await h.cast.round('cards/c.json', body([['甲', '喜悦']]), chat)
+  await h.cast.round('cards/c.json', body([['甲', '平和']]), chat)
   await settle(() => kinds(h.writes).length >= 2)
   assert.equal(h.generated.length, 3, '人设图 + 立绘 + one redraw')
   const record = [...h.files].find(([key]) => key.endsWith('.json') && !key.endsWith('index.json'))[1]
   assert.deepEqual(record.drawn.map(row => [row.kind, row.emotionId, row.channel, row.cost?.usd, typeof row.ms]),
-    [['identity-settei', null, 'm', 0.04, 'number'], ['sprite', 'joy', 'm', 0.04, 'number'], ['sprite', 'joy', 'm', 0.04, 'number']], 'kept after landing, the redraw too')
+    [['identity-settei', null, 'm', 0.04, 'number'], ['sprite', 'calm', 'm', 0.04, 'number'], ['sprite', 'calm', 'm', 0.04, 'number']], 'kept after landing, the redraw too')
 })
 
 test('an opaque 立绘 is not used: its job fails like any other and is tried again (the image entry keys that channel next)', async () => {
   const h = harness({replies:[settei(), sprite({opaque:true})]})
-  await h.cast.round('cards/c.json', body([['甲', '喜悦']]), chat)
+  await h.cast.round('cards/c.json', body([['甲', '平和']]), chat)
   await settle(() => kinds(h.writes).length >= 2)
   assert.deepEqual(kinds(h.writes), ['identity-settei', 'sprite'], 'only the transparent one lands')
   const record = [...h.files].find(([key]) => key.endsWith('.json') && !key.endsWith('index.json'))[1]
@@ -247,19 +347,20 @@ test('an opaque 立绘 is not used: its job fails like any other and is tried ag
 
 test('a channel without transparency still draws 立绘: they are asked for transparent, the image entry keys them', async () => {
   const h = harness({transparent:false})
-  await h.cast.round('cards/c.json', body([['甲', '喜悦']]), chat)
+  await h.cast.round('cards/c.json', body([['甲', '平和']]), chat)
   await settle(() => kinds(h.writes).length >= 2)
   assert.deepEqual(kinds(h.writes), ['identity-settei', 'sprite'])
   assert.equal(h.generated[1].background, 'transparent')
 })
-// 自动素材 › 自动立绘 / 自动配音: each part read from the one setting in effect (effectiveAutoCast).
+// 自动素材 › 自动立绘 / 自动配音 / 自动 BGM: each part read from the one setting in effect (effectiveAutoCast).
 test('自动立绘 off: the new person is still cast, nothing is drawn, and a CG of them is told at once they have no 人设图', async () => {
-  const asked = [], h = harness({assistant:async input => { asked.push(input.voices); return {same:{}, copy:{}, appearance:{}, about:{}, importance:{}, voice:{}, finished:true} }})
+  const h = harness()
   h.settings.sprites = false
   await h.cast.round('cards/c.json', body([['甲', '喜悦'], ['乙', '']]), chat)
+  assert.equal(await h.cast.decide('cards/c.json', chat, '乙', {same:{}, copy:{}, appearance:{乙:{face:'短发', bodySFW:'制服'}}, about:{}, importance:{乙:'recurring'}, voice:{}}), null)
   await tick(); await tick()
   assert.equal(h.generated.length, 0, 'no picture')
-  assert.deepEqual(asked, [true], 'the casting ran, with voices')
+  assert.deepEqual(h.writes.map(write => write.changes[0].value?.name), ['乙'], 'the casting wrote 乙')
   assert.deepEqual(await h.cast.awaitSettei('cards/c.json', [A]), {unavailable:[A]}, 'no wait for a picture that will not come')
   h.settings.sprites = true
   await h.cast.round('cards/c.json', body([['甲', '喜悦']]), {...chat, messages:[{role:'assistant', turn:3, id:'m3'}]})
@@ -267,11 +368,14 @@ test('自动立绘 off: the new person is still cast, nothing is drawn, and a CG
   assert.deepEqual([...new Set(kinds(h.writes))], ['identity-settei', 'sprite'], 'on again: drawn')
 })
 
-test('自动配音 off: the casting assistant is asked without voices', async () => {
-  const asked = [], h = harness({assistant:async input => { asked.push(input.voices); return {same:{}, copy:{}, appearance:{}, about:{}, importance:{}, voice:{}, finished:true} }})
-  h.settings.voices = false
-  await h.cast.round('cards/c.json', body([['乙', '']]), chat)
-  assert.deepEqual(asked, [false])
+test('自动 BGM and 自动背景 follow their own switches', async () => {
+  const h = harness()
+  assert.equal(await h.cast.music('cards/c.json'), false, 'BGM off')
+  h.settings.music = true
+  assert.equal(await h.cast.music('cards/c.json'), true)
+  assert.equal(await h.cast.backgrounds('cards/c.json'), false, '自动背景 off')
+  h.settings.backgrounds = true
+  assert.equal(await h.cast.backgrounds('cards/c.json'), true)
 })
 
 test('switched off, nothing is counted or drawn; after a restart the record lands and continues', async () => {
@@ -287,7 +391,7 @@ test('switched off, nothing is counted or drawn; after a restart the record land
   // a new runtime over the same files (a restart) lands what was drawn.
   const again = createAutoCast({store:{readJson:async k => h.files.get(k) ?? null, writeJson:async (k, v) => h.files.set(k, v), updateJson:async (k, fn) => h.files.set(k, fn(h.files.get(k) ?? null)),
     readBytes:async k => h.files.get(k) ?? null, writeBytes:async (k, d) => h.files.set(k, d), remove:async k => h.files.delete(k)},
-    settings:async () => ({enabled:true, level:'aggressive', sprites:true, voices:true}), library:{...h, writable:() => true, readCast:async () => ({cardId:'card-1', packId:PACK, revision:'r', rows:[], figures:structuredClone(h.state.figures)}),
+    settings:async () => ({enabled:true, level:'aggressive', sprites:true, voices:true, music:false}), library:{...h, writable:() => true, readCast:async () => ({cardId:'card-1', packId:PACK, revision:'r', rows:[], figures:structuredClone(h.state.figures)}),
       write:async input => { h.writes.push(input); return {refs:[]} }}, images:{status:async () => ({ready:false})}})
   await again.resume()
   await settle(() => h.writes.length > 0)
@@ -295,7 +399,6 @@ test('switched off, nothing is counted or drawn; after a restart the record land
 })
 
 test('automatic prompts come from the same templates as the asset pictures', async () => {
-  const {createAssetGeneration} = await import('../tavern-plugin/lib/domain/asset-generation.js')
   const generation = createAssetGeneration({store:{readJson:async () => undefined}, getLibrary:() => null, linkedAppearance:async ref => ref.figureId === 'f' ? {identityAppearance:'黑色短发'} : null})
   const figure = {ref:{packId:'p', figureId:'f'}, name:'甲', emotions:[{id:'joy', label:'喜悦'}]}
   const sprite = await generation.autoPrompt({kind:'sprite', figure, emotionId:'joy', fromSettei:true})
@@ -306,7 +409,6 @@ test('automatic prompts come from the same templates as the asset pictures', asy
 })
 
 test('automatic prompts dress the figure in its default outfit\'s record text', async () => {
-  const {createAssetGeneration} = await import('../tavern-plugin/lib/domain/asset-generation.js')
   let enabled = true
   const library = {getPackSnapshot:async () => ({figures:{f:{outfits:[{key:'swim', label:'泳装', enabled:false}, {key:'magic', label:'魔法少女服', enabled}]}}})}
   const asked = []
@@ -336,8 +438,10 @@ test('automatic prompts dress the figure in its default outfit\'s record text', 
 test('a refused write is kept for the player and the round stops there; the status names it until a picture lands after it', async () => {
   const h = harness({refuse:'ASSET_UNAVAILABLE'})
   await h.cast.round('cards/c.json', body([['路人', '']]), chat)
+  assert.equal(await h.cast.decide('cards/c.json', chat, '路人', null), 'ASSET_UNAVAILABLE', 'the settlement is told')
   assert.deepEqual(await h.cast.status('cards/c.json'), {problem:{at:1000, kind:'write', error:'ASSET_UNAVAILABLE'}})
   assert.deepEqual(h.writes, [])
+  assert.deepEqual((await h.cast.waiting('cards/c.json', chat, 2)).speakers.map(row => row.name), ['路人'], 'still waiting: asked again at the next settlement')
   const failed = noteWriteFailure(emptyAutoCastRecord(), {at:5, error:'REVISION_CONFLICT'})
   assert.deepEqual(autoCastProblem(noteDrawn(failed, {kind:'sprite', at:4})), autoCastProblem(failed), 'a picture before it does not clear it')
   assert.equal(autoCastProblem(noteDrawn(failed, {kind:'sprite', at:6})), null, 'a picture after it does')
@@ -358,7 +462,7 @@ test('the 外貌 waiting in the record reaches the 人物库 record: with the pi
   h.writes.length = 0
   const again = createAutoCast({store:{readJson:async k => structuredClone(h.files.get(k) ?? null), writeJson:async (k, v) => h.files.set(k, v), updateJson:async (k, fn) => h.files.set(k, fn(h.files.get(k) ?? null)),
     readBytes:async k => h.files.get(k) ?? null, writeBytes:async (k, d) => h.files.set(k, d), remove:async k => h.files.delete(k)},
-    settings:async () => ({enabled:true, level:'aggressive', sprites:true, voices:true}), library:{writable:() => true, readCast:async () => ({cardId:key, missingPackIds:[], packId:PACK, revision:'r', rows:[], figures:structuredClone(h.state.figures)}),
+    settings:async () => ({enabled:true, level:'aggressive', sprites:true, voices:true, music:false}), library:{writable:() => true, readCast:async () => ({cardId:key, missingPackIds:[], packId:PACK, revision:'r', rows:[], figures:structuredClone(h.state.figures)}),
       write:async input => { h.writes.push(input); return {refs:[]} }}, images:{status:async () => ({ready:false})}})
   await again.resume()
   await settle(() => h.writes.length > 0)

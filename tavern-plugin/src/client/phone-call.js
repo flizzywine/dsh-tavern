@@ -165,7 +165,7 @@ const phoneModCall = (function () {
         return out;
     }
     function report(c, method, args) {
-        if (c.turn?.id === args.turnId && !args.timing) args = {...args, timing:timingReceipt(c.turn)};
+        if (c.turn && c.turn.id === args.turnId && !args.timing) args = {...args, timing:timingReceipt(c.turn)};
         c.reporting = (c.reporting || Promise.resolve()).then(() => rpc(method, {callId:c.id, ...args}, c.sessionId)).catch(() => {
             if (call === c) sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.0cb1dc38") ?? "通话内容没能保存")});
         });
@@ -204,6 +204,8 @@ const phoneModCall = (function () {
     // 20 ms frames. A frame is voiced above the tracked noise floor; 100 ms of a 160 ms window starts speech (with
     // 300 ms of pre-roll). While she speaks the bar is higher (echo guard). The end of the utterance: see `pause`.
     function vad(c, frame) {
+        // 云端通话: the session hears the microphone itself.
+        if (c.live) { liveFrame(c, frame); return; }
         // Nothing is heard until she picks up.
         if (!c.connected) return;
         let sum = 0; for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
@@ -785,6 +787,174 @@ const phoneModCall = (function () {
     // The greeting still sounding (or its last moments): what the player hears may be its echo, and her voice waits after it.
     const greetingUntil = c => c.greetingClip && !c.greetingClip.over ? c.greetingClip.until : 0;
 
+    // ---- 云端通话 (the 语音后端's Fish service set to 手机通话 = Fish 云端通话): a voice session on the host hears, thinks and speaks --------
+    // The page only carries sound: the microphone goes to the host in 100 ms pieces (16 kHz PCM, the frames above), her audio
+    // comes back as 24 kHz PCM and plays edge to edge through a small jitter buffer, and the player taking the floor (the
+    // session's `speech`) drops whatever of hers is still buffered. Her words arrive ahead of her voice; a phrase shows once
+    // her audio has played about as far as it (her speaking rate per character, learned over the call), all of it when she
+    // has finished. The host keeps the record from the page's receipt of what was shown.
+    const LIVE_SEND_FRAMES = 5, LIVE_JITTER = 0.08, LIVE_RATE = 24000, LIVE_WAIT_MS = 5000;
+    const LIVE_CHAR_SECONDS = {ja:0.13, zh:0.2, yue:0.2, ko:0.13, en:0.06};
+    function liveMessage(code) {
+        if (/^API_SPEND_/.test(code || '')) return (globalThis.__dshTavernT?.("phoneCall.dfb67cf8") ?? "今天的付费额度用完了，云端通话打不了");
+        return {FISH_BILLING_REQUIRED:(globalThis.__dshTavernT?.("phoneCall.c527c2d2") ?? "Fish 余额不足，云端通话已停止"), REFERENCE_UNSUPPORTED:(globalThis.__dshTavernT?.("phoneCall.d67e6eed") ?? "她的声音不能用于云端通话"), SERVICE_REQUIRED:(globalThis.__dshTavernT?.("phoneCall.4e5eab49") ?? "语音后端里还没有 Fish 云端服务"),
+            CREDENTIALS_REQUIRED:(globalThis.__dshTavernT?.("phoneCall.81b3974d") ?? "Fish 的 API Key 还没有设置"), FISH_AUTH_FAILED:(globalThis.__dshTavernT?.("phoneCall.051a18fd") ?? "Fish 的 API Key 不对"), FISH_RATE_LIMITED:(globalThis.__dshTavernT?.("phoneCall.1f4801a7") ?? "Fish 云端正忙，请稍后再拨")}[code] || (globalThis.__dshTavernT?.("phoneCall.d6265b88") ?? "云端通话断开了");
+    }
+    function liveFrame(c, frame) {
+        const l = c.live, v = c.vad;
+        if (!c.connected) return;
+        let sum = 0; for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+        const db = 10 * Math.log10(sum / frame.length + 1e-12);
+        if (db < v.noise + 6) v.noise = v.noise * 0.97 + db * 0.03;
+        // The last moment the player was heard: the start of her reply's delay.
+        if (!state.muted && db > Math.max(v.noise + 14, -50)) l.voicedAt = performance.now();
+        // 静音 still sends (silence): the session listens to a continuous line.
+        l.frames.push(state.muted ? new Float32Array(FRAME) : frame);
+        if (l.frames.length >= LIVE_SEND_FRAMES) liveSend(c);
+    }
+    // One piece at a time, in order; frames that pile up while one is on its way go together in the next.
+    function liveSend(c) {
+        const l = c.live;
+        if (l.sending || !l.frames.length || call !== c) return;
+        const frames = l.frames.splice(0);
+        l.sending = true;
+        rpc('phoneCallLive', {callId:c.id, action:'audio', audio:pcmBase64(frames)}, c.sessionId).catch(() => {}).finally(() => { l.sending = false; if (l.frames.length >= LIVE_SEND_FRAMES) liveSend(c); });
+    }
+    async function livePoll(c) {
+        const l = c.live;
+        while (call === c && !c.closed && !l.failed) {
+            let result;
+            try { result = await rpc('phoneCallLive', {callId:c.id, action:'events', after:l.after, waitMs:LIVE_WAIT_MS}, c.sessionId); }
+            catch { if (call === c && !c.closed) liveFail(c, 'FAILED'); return; }
+            if (call !== c || c.closed) return;
+            for (const event of result.events) { l.after = event.seq; liveEvent(c, event); }
+        }
+    }
+    function liveEvent(c, e) {
+        const l = c.live, reply = l.reply && l.reply.id === e.id ? l.reply : null;
+        if (e.type === 'ready') l.ready = true;
+        else if (e.type === 'speech') { note('speech-start'); liveCut(c, true); if (c.connected) sync(c, {status:'hearing'}); }
+        else if (e.type === 'stopped') {
+            l.stoppedAt = l.voicedAt ?? performance.now();
+            // The player's line takes its place now; its words come with the session's transcript.
+            c.lines.push({role:'player', text:'', item:e.item});
+            if (c.connected) sync(c, {status:'thinking'});
+        }
+        else if (e.type === 'player') { const line = c.lines.find(row => row.item === e.item && !row.text); if (line) line.text = e.text; else c.lines.push({role:'player', text:e.text}); sync(c); }
+        else if (e.type === 'reply') { liveCut(c, true); l.reply = {id:e.id, phrases:[], lines:[], spans:[], sources:new Set(), done:false, over:false}; }
+        else if (e.type === 'text' && reply) { reply.phrases.push(e.text); liveTick(c); }
+        else if (e.type === 'audio' && reply && !reply.over) livePlay(c, reply, e.audio);
+        else if (e.type === 'done' && reply) { reply.done = true; reply.status = e.status; liveTick(c); }
+        else if (e.type === 'end') liveFail(c, e.code);
+        else if (e.type === 'notice') note('live-notice', {code:e.code});
+        else if (e.type === 'loudness') liveGain(c, e.gain);
+    }
+    // Her session audio plays through one gain, which the host's measure of her level holds to the voice target (as every
+    // synthesized clause's own gain does); a new measure glides in rather than steps.
+    function liveInput(c) {
+        const l = c.live, out = output(c);
+        if (!l.input) { l.input = out.context.createGain(); l.input.gain.value = l.gain ?? 1; l.input.connect(out.input); }
+        return l.input;
+    }
+    function liveGain(c, gain) {
+        const l = c.live;
+        l.gain = gain;
+        if (l.input) l.input.gain.setTargetAtTime(gain, l.input.context.currentTime, 0.1);
+    }
+    function livePlay(c, reply, audio) {
+        const out = output(c), context = out.context, bytes = Uint8Array.from(atob(audio), ch => ch.charCodeAt(0));
+        const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+        if (!pcm.length) return;
+        const buffer = context.createBuffer(1, pcm.length, LIVE_RATE);
+        buffer.copyToChannel(Float32Array.from(pcm, value => value / 32768), 0);
+        const at = Math.max(c.playhead || 0, context.currentTime + LIVE_JITTER), source = context.createBufferSource();
+        source.buffer = buffer; source.connect(liveInput(c)); source.start(at);
+        reply.sources.add(source);
+        source.onended = () => { source.disconnect(); reply.sources.delete(source); liveTick(c); };
+        if (reply.audibleAt === undefined) {
+            const first = buffer.getChannelData(0).findIndex(value => Math.abs(value) > 0.01);
+            if (first >= 0) {
+                const latency = (context.baseLatency || 0) + (context.outputLatency || 0);
+                reply.audibleAt = at + first / LIVE_RATE; reply.silent = reply.spans.reduce((sum, [, seconds]) => sum + seconds, 0) + first / LIVE_RATE;
+                reply.audiblePerf = performance.now() + (at - context.currentTime + first / LIVE_RATE + latency) * 1000; reply.outputLatencyMs = latency * 1000;
+            }
+        }
+        reply.spans.push([at, buffer.duration]);
+        c.playhead = at + buffer.duration;
+        liveTick(c);
+    }
+    // What she has said of this reply so far, her status and lips; the reply's end sends its receipt.
+    function liveTick(c) {
+        const l = c.live, reply = l && l.reply, out = c.out;
+        if (!reply || reply.over || !out || call !== c) return;
+        const context = out.context, now = context.currentTime - (context.baseLatency || 0) - (context.outputLatency || 0);
+        const heardYet = reply.audibleAt !== undefined && reply.audibleAt <= now, sounding = c.playhead > now;
+        if (heardYet && reply.heardAt === undefined) {
+            reply.heardAt = performance.now();
+            if (l.stoppedAt !== undefined) reply.stopToAudibleMs = reply.audiblePerf - l.stoppedAt;
+            l.stoppedAt = undefined;
+            note('audio-start', {latencyMs:reply.stopToAudibleMs ?? null});
+            probe.turns.push({live:true, stopToAudibleMs:reply.stopToAudibleMs ?? null});
+        }
+        const finished = reply.done && !sounding;
+        if (heardYet) {
+            const played = reply.spans.reduce((sum, [at, seconds]) => sum + Math.min(seconds, Math.max(0, now - at)), 0) - (reply.silent || 0);
+            let chars = 0, shown = 0;
+            for (const phrase of reply.phrases) { if (!finished && chars * l.rate > played) break; shown++; chars += phrase.length; }
+            while (reply.lines.length < shown) {
+                const phrase = reply.phrases[reply.lines.length], line = {role:'contact', turn:reply.id, say:phrase, sub:phrase, started:true, part:true, played:0, seconds:0};
+                reply.lines.push(line); c.lines.push(line);
+            }
+        }
+        const playing = heardYet && sounding;
+        out.paused = !playing; out.currentTime = now;
+        forkStageAudio.voice(playing);
+        if (finished) {
+            // Her speaking rate, for the next reply's phrases.
+            const chars = reply.phrases.join('').length, seconds = reply.spans.reduce((sum, [, s]) => sum + s, 0) - (reply.silent || 0);
+            if (heardYet && chars && seconds > 0.3) l.rate = l.rate * 0.5 + seconds / chars * 0.5;
+            liveDone(c, reply, false);
+            sync(c, {status:'listening'});
+            return;
+        }
+        const status = playing ? 'speaking' : 'thinking';
+        if (state.status !== status && state.status !== 'hearing' || JSON.stringify(shownLines(c)) !== c.shown) sync(c, state.status !== status && state.status !== 'hearing' ? {status} : {});
+        c.ticker ||= setTimeout(() => { c.ticker = null; liveTick(c); }, 40);
+    }
+    // The reply is over (said, cut or hung up): what was shown is what she said; the host records it from this receipt.
+    function liveDone(c, reply, interrupted) {
+        reply.over = true;
+        const last = reply.lines.at(-1);
+        if (last) last.part = false;
+        const timing = {...(reply.stopToAudibleMs !== undefined ? {stopToAudibleMs:reply.stopToAudibleMs} : {}), ...(reply.outputLatencyMs !== undefined ? {outputLatencyMs:reply.outputLatencyMs} : {})};
+        void report(c, 'phoneCallLive', {action:'heard', reply:reply.id, count:reply.lines.length, interrupted, timing});
+    }
+    // The player took the floor (or a new reply began, or the call ends): whatever of hers is buffered goes at once.
+    function liveCut(c, interrupted) {
+        const reply = c.live && c.live.reply;
+        if (!reply || reply.over) return;
+        liveTick(c);
+        if (reply.over) return;
+        for (const source of reply.sources) { try { source.stop(); } catch { /* not started */ } }
+        reply.sources.clear(); c.playhead = 0;
+        if (c.out) { c.out.paused = true; forkStageAudio.voice(false); }
+        note('barge-in', {heard:reply.lines.length});
+        liveDone(c, reply, interrupted);
+    }
+    function liveFail(c, code) {
+        const l = c.live;
+        if (l.failed) return;
+        l.failed = code || 'FAILED';
+        note('live-end', {code:l.failed});
+        if (c.connected && call === c) { sync(c, {notice:liveMessage(l.failed)}); void end(); }
+    }
+    // She picks up once her session is ready (and has rung at least the shortest ring); by the longest ring, or a failed
+    // session, the call cannot go through.
+    function liveAnswered(c, since) {
+        const waited = performance.now() - since;
+        return Boolean(c.live.failed) || waited >= probe.ring.maxMs || c.live.ready && waited >= probe.ring.minMs;
+    }
+
     // ---- the call ----------------------------------------------------------------------------------------------------
     // `voices`: the phone's 电话 app is open and also needs which contacts have a voice (`voices:{id:boolean}`); a failed read
     // is only shown there (`logFailed`), the rest of the phone works without its call log.
@@ -811,7 +981,7 @@ const phoneModCall = (function () {
         // A live call keeps its line in the background; every other sound still pauses (foreground.js).
         const keep = forkForeground.keepAudio();
         c.keepAudio = () => { keep(); c.keepAudio = () => {}; };
-        set({status:'connecting', contactId, name:name || '', sessionId, startedAt:null, connected:false, elapsed:0, muted:false, video:false, camera:false, lines:[], partial:'', error:null, notice:null, voice:null});
+        set({status:'connecting', contactId, name:name || '', sessionId, startedAt:null, connected:false, elapsed:0, muted:false, video:false, camera:false, lines:[], partial:'', error:null, notice:null, voice:null, mode:null});
         try {
             const opened = await rpc('phoneCallStart', {contactId, ...(at ? {at} : {})}, sessionId);
             if (call !== c) return;
@@ -819,8 +989,12 @@ const phoneModCall = (function () {
             // The host ends a call its page stopped answering for (a reload): this heartbeat says the line is still open.
             c.alive = setInterval(() => void rpc('phoneCallAlive', {callId:c.id}, c.sessionId).catch(() => {}), CALL_ALIVE_MS);
             if (opened.contact?.name) set({name:opened.contact.name});
+            // How this call runs, shown on the call screen: 'cloud' = 云端通话 (the 语音后端's Fish service), 'local' = recognition and her voice.
+            set({mode:opened.realtime ? 'cloud' : 'local'});
             if (video) startVideo(c);
-            void descriptorOf(c);
+            // 云端通话: her session is opening on the host while she rings; its events start now.
+            if (opened.realtime) { c.live = {after:0, frames:[], ready:false, failed:null, reply:null, rate:LIVE_CHAR_SECONDS[c.language] || 0.15}; void livePoll(c); }
+            else void descriptorOf(c);
             output(c);
             // Her greeting from the voice cache (phoneCallStart): it plays the moment she picks up, whatever synthesis is doing.
             c.greeting = opened.greeting ? await greetingClip(c, opened.greeting) : null;
@@ -833,12 +1007,13 @@ const phoneModCall = (function () {
             // The shortest ring counts from the ringback itself: opening its audio output can take a while on a busy machine.
             c.ring = ringback();
             const since = performance.now();
-            void say(c, c.greeting ? GREETED_CUE(c.greeting.sub) : CUE, {ringAt:since}, true, true);
+            if (!c.live) void say(c, c.greeting ? GREETED_CUE(c.greeting.sub) : CUE, {ringAt:since}, true, true);
             const greeting = c.turn;
             try { await openMic(c); } catch { throw new Error((globalThis.__dshTavernT?.("phoneCall.4320fb23") ?? "无法使用麦克风")); }
             if (call !== c) { closeMic(c); return; }
-            await new Promise(resolve => { const check = () => { if (call !== c || answered(c, greeting, since)) resolve(); else c.waiting = setTimeout(check, 50); }; check(); });
+            await new Promise(resolve => { const check = () => { if (call !== c || (c.live ? liveAnswered(c, since) : answered(c, greeting, since))) resolve(); else c.waiting = setTimeout(check, 50); }; check(); });
             if (call !== c) return;
+            if (c.live && !c.live.ready) throw Object.assign(new Error('live'), {message:c.live.failed ? liveMessage(c.live.failed) : (globalThis.__dshTavernT?.("phoneCall.cbc9c230") ?? "暂时无法接通，请稍后再试"), live:true});
             c.ring(); c.ring = null;
             c.connected = true;
             const startedAt = Date.now();
@@ -848,13 +1023,15 @@ const phoneModCall = (function () {
             c.clock = setInterval(() => { if (call === c) set({elapsed:Math.floor((Date.now() - startedAt) / 1000)}); }, 1000);
             const pickedUpAt = performance.now();
             note('connected', {rangMs:Math.round(pickedUpAt - since)});
+            // 云端通话: she answers in her session (the hidden dial cue, then her reply); her delay counts from the pick-up.
+            if (c.live) { c.live.stoppedAt = pickedUpAt; void report(c, 'phoneCallLive', {action:'answer', cue:CUE}); return; }
             if (c.greeting) greet(c, greeting, pickedUpAt);
             if (greeting.held && !greeting.over) release(c, greeting, pickedUpAt, null);
         } catch (error) {
             if (call !== c) return; // ended meanwhile: end() let it go
             call = null; hangUp(c);
             if (c.id) void rpc('phoneCallEnd', {callId:c.id}, c.sessionId).catch(() => {});
-            set({status:'error', error:(globalThis.__dshTavernT?.("phoneCall.cbc9c230") ?? "暂时无法接通，请稍后再试"), connected:false});
+            set({status:'error', error:error?.live ? error.message : (globalThis.__dshTavernT?.("phoneCall.cbc9c230") ?? "暂时无法接通，请稍后再试"), connected:false});
         }
     }
     // Everything a call holds: her reply, the ring, the clock, the microphone, the line's audio.
@@ -862,6 +1039,8 @@ const phoneModCall = (function () {
         c.closed = true; forkStageAudio.call(false);
         partialClose(c, false);
         if (c.turn && !c.turn.over) { c.turn.over = true; c.turn.measure.outcome = 'aborted'; c.turn.measure.finishedAt = performance.now(); silence(c, c.turn); }
+        // 云端通话: her reply stops where the hang-up found it (what was shown is what she said).
+        if (c.live) liveCut(c, true);
         clearTimeout(c.greetingTimer);
         if (c.greetingClip && !c.greetingClip.over) { try { c.greetingClip.source.stop(); } catch { /* not started */ } }
         c.ring?.(); c.ring = null;

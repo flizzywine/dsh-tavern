@@ -232,7 +232,7 @@ export function createMvuSettlementEngine(deps) {
     if (mvuResult.receipt?.status === 'pending') {
       const runtimeState = tavernScriptDispatch.status(snapshot.sessionId)
       if (runtimeState.initializationError) throw new Error(runtimeState.initializationError)
-      await taskRun.defer({
+      const saved = await taskRun.defer({
         participant: taskRun.participant({ sessionId: trace.sessionId, boundary: trace.boundary }),
         apply(draft) {
           const target = draft.messages[mvuTarget.messageId]
@@ -242,6 +242,8 @@ export function createMvuSettlementEngine(deps) {
           draft.settleError = null
         }
       })
+      // The model has finished its tools; only variable delivery is deferred.
+      if (saved?.status === 'deferred') deps.settlementParticipants?.toolsFinished(snapshot, signal)
       return { deferred: true }
     }
     if (['error', 'partial'].includes(mvuResult.receipt?.status)) {

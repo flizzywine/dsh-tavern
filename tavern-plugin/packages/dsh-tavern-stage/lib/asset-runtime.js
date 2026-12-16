@@ -6,7 +6,7 @@ import { cardEngineSettings, effectiveCardStage } from '../../../lib/domain/card
 import { assetRefKey, resolveAssetSnapshot } from '../../dsh-presentation-protocol/src/asset-packs.js'
 
 import { assetVoiceBinding } from '../../../lib/domain/figure-voice.js'
-import { migrateServiceSourceModels } from './service-model-migration.js'
+import { migrateServiceSourceModels, migrateAgentPlanSources } from './service-model-migration.js'
 import { migrateReadingVoices } from './reading-voice-migration.js'
 import { cgPlaybackAvailable } from './scene-cg.js'
 import { cardFigureRows } from './card-stage.js'
@@ -43,6 +43,8 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
     // Both may write the system pack. Finish moving the old service models before setting up its default figures.
     void migrateServiceSourceModels(services)
       .then(done => done && ctx.logger.info('service model migration %s', JSON.stringify(done)), error => ctx.logger.warn('service model migration failed: %s', error?.code || error?.message))
+      .then(() => migrateAgentPlanSources(services))
+      .then(done => done && ctx.logger.info('agent plan migration %s', JSON.stringify(done)), error => ctx.logger.warn('agent plan migration failed: %s', error?.code || error?.message))
       .then(() => migrateReadingVoices(services))
       .then(done => done && ctx.logger.info('reading voice migration %s', JSON.stringify(done)), error => ctx.logger.warn('reading voice migration failed: %s', error?.code || error?.message))
   })

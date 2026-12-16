@@ -62,6 +62,9 @@ export interface Provider {
   info?(): Promise<{state?: string}>
   /** A residency lease: keeps a provider that can idle-unload resident until the returned release is called. */
   hold?(): () => void
+  /** 云端通话: opens a full-duplex voice session (Fish Realtime) speaking with `voice` (a voice ID, or reference audio the
+   *  provider makes into a temporary voice for the session). Offered by the Fish cloud service. */
+  realtime?(spec: RealtimeSpec & {voice: {id: string} | {references: NonNullable<ResolvedSynthesis['reference']>[]}}): Promise<RealtimeSession>
   /** Prepare references only when advertised; false means unsupported, with no warm request. */
   prewarm?(spec: {references: NonNullable<ResolvedSynthesis['reference']>[]}, options: {signal: AbortSignal}): Promise<boolean | void>
   /** Cached lifecycle state; never probes or starts a worker. */
@@ -70,6 +73,11 @@ export interface Provider {
   catalog(options: {signal?: AbortSignal}): Promise<unknown[]>
   synthesize(input: ResolvedSynthesis, options: {signal: AbortSignal}): Promise<Uint8Array>
 }
+/** A realtime voice session's setup: `session` is the session.update body (Fish Realtime / OpenAI Realtime GA), `items`
+ *  conversation items sent once it is set up, `onEvent` every server event. */
+export interface RealtimeSpec { session: Record<string, unknown>; items?: Record<string, unknown>[]; onEvent?(event: {type: string; [key: string]: unknown}): void; signal?: AbortSignal }
+/** An open session: `send` a client event; `closed` resolves with the billed seconds however it ends. */
+export interface RealtimeSession { send(event: Record<string, unknown>): void; close(): void; seconds(): number; closed: Promise<{code: string | null; closeCode: number; seconds: number; usd: number}> }
 export interface FishVoice {
   voiceId:string; name:string; languages:string[]; gender?:string|null; toneTags?:string[]; visibility?:string; licensed?:boolean|null; licenseNote?:string
   likeCount?:number; taskCount?:number; sampleUrl?:string|null; coverImage?:string|null
@@ -139,6 +147,14 @@ export interface Tts {
   readCached(input: {voice: VoiceRef; mood?: string; text: string; language: string; selectionKey?: string}, options: {grant: ConsumerGrant; scope: string; signal?: AbortSignal}): Promise<{key: string; audio: Uint8Array; mime: 'audio/wav'; durationMs: number; loudness: VoiceLoudness} | null>
   /** Dev diagnostics: the voice's provider and its fresh state ('unsupported' without an info call). */
   serviceState(input: {voice: VoiceRef; language: string}, options: {grant: ConsumerGrant; scope: string}): Promise<{serviceId: string; state: string}>
+  /** 云端通话: whether this voice's calls are a realtime session - a provider offers sessions (a Fish service set to
+   *  手机通话 = Fish 云端通话) and the voice is a Fish voice ID or reference audio. */
+  realtimeCall(input: {voice: VoiceRef; language: string}, options: {grant: ConsumerGrant; scope: string}): Promise<boolean>
+  /** 云端通话: whether any service runs realtime sessions. */
+  realtimeOffered(): boolean
+  /** 云端通话: a realtime voice session speaking with this voice, on the provider that offers sessions (SERVICE_REQUIRED
+   *  without one; REFERENCE_UNSUPPORTED for a voice that is neither a Fish voice ID nor reference audio). */
+  realtime(input: {voice: VoiceRef; language: string} & RealtimeSpec, options: {grant: ConsumerGrant; scope: string}): Promise<RealtimeSession>
   /** Holds the voice's provider resident (an open call); resolves to the release, a no-op when it has nothing to hold. */
   hold(input: {voice: VoiceRef; language: string}, options: {grant: ConsumerGrant; scope: string}): Promise<() => void>
   /** Prepares a reference-list voice on an opted-in server; no audio is played or cached. */

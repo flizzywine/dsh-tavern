@@ -1,4 +1,4 @@
-// 自定义语音服务 (kind openai-compatible): any HTTP TTS API described by its connection, with no code. The presets are only
+// 自定义协议 (kind openai-compatible): any HTTP TTS API described by its connection, with no code. The presets are only
 // starting values for the form; a saved service is its expanded fields, and nothing at run time reads which preset it was.
 // Headers and the body template are kept as the text the owner typed and validated once, when the service is saved.
 export const HTTP_PLACEHOLDERS = ['text', 'voice', 'model', 'speed', 'format', 'language', 'instructions', 'requestId']
@@ -12,8 +12,8 @@ export const HTTP_PRESETS = {
   openai: { ...BLANK, preset: 'openai', speechPath: '/v1/audio/speech', headers: 'Authorization: Bearer {{key}}',
     body: '{"model":"{{model}}","voice":"{{voice}}","input":"{{text}}","response_format":"wav","speed":"{{speed}}","instructions":"{{instructions}}"}',
     testPath: '/v1/models', testVoice: 'alloy' },
-  // docs.volcengine.com/docs/ark/agent-plan-personal-voice-model (HTTP Chunked: one JSON object per line, base64 `data`,
-  // code 0 while speaking, 20000000 at the end). Its voices are the 豆包语音 2.0 speakers; there is no list API.
+  // Not offered any more: 方舟 Agent Plan is 火山引擎's 接入方式 now. Kept so a service saved from it still loads until
+  // its one-time move (settings.js moveAgentPlanServices); nothing new is made from it.
   'volc-agent-plan': { ...BLANK, preset: 'volc-agent-plan', url: 'https://openspeech.bytedance.com', speechPath: '/api/v3/plan/tts/unidirectional',
     headers: 'X-Api-Key: {{key}}\nX-Api-Resource-Id: seed-tts-2.0\nX-Api-Request-Id: {{requestId}}',
     body: '{"req_params":{"text":"{{text}}","speaker":"{{voice}}","audio_params":{"format":"pcm","sample_rate":24000}}}',

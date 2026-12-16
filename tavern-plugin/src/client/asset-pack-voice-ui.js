@@ -4,7 +4,7 @@
 // Missing service / key / voice → ⚠ and why, with the way to 语音后端; nothing silently switches service.
 // @include-protocol tts-messages.cjs
 // @include-protocol voice-auto-cast.cjs
-const VOICE_PROVIDERS={'fish-audio':'Fish Audio',qwen:(globalThis.__dshTavernT?.("assetPackVoiceUi.b1663a13") ?? "通义千问"),azure:'Azure',volcengine:(globalThis.__dshTavernT?.("assetPackVoiceUi.45549b51") ?? "火山引擎"),minimax:'MiniMax','openai-compatible':(globalThis.__dshTavernT?.("assetPackVoiceUi.1a35103a") ?? "自定义语音服务"),browser:(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读")};
+const VOICE_PROVIDERS={'fish-audio':'Fish Audio',qwen:(globalThis.__dshTavernT?.("assetPackVoiceUi.b1663a13") ?? "通义千问"),azure:'Azure',volcengine:(globalThis.__dshTavernT?.("assetPackVoiceUi.45549b51") ?? "火山引擎"),minimax:'MiniMax','openai-compatible':(globalThis.__dshTavernT?.("assetPackVoiceUi.8a2804b8") ?? "自定义协议"),browser:(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读")};
 const FIGURE_VOICE_LANGUAGES=[['ja',(globalThis.__dshTavernT?.("common.cb145f80") ?? "日语")],['zh',(globalThis.__dshTavernT?.("common.7be2d2d2") ?? "中文")],['en',(globalThis.__dshTavernT?.("common.e2c72f15") ?? "英语")],['ko',(globalThis.__dshTavernT?.("assetPackVoiceUi.ed5ea6fe") ?? "韩语")],['yue',(globalThis.__dshTavernT?.("assetPackVoiceUi.1706ed45") ?? "粤语")]];
 const VOICE_SAMPLES={ja:'こんにちは。今日もよろしくお願いします。',zh:'你好，今天也请多关照。',en:'Hello. It is good to see you today.',ko:'안녕하세요. 오늘도 잘 부탁해요.',yue:'你好，今日都請多多指教。'};
 const VOICE_GENDERS={female:(globalThis.__dshTavernT?.("assetPackVoiceUi.0df73027") ?? "女声"),male:(globalThis.__dshTavernT?.("assetPackVoiceUi.3c689400") ?? "男声"),neutral:(globalThis.__dshTavernT?.("assetPackVoiceUi.3896eb7e") ?? "中性")};
@@ -539,6 +539,7 @@ function VoiceTab({binding,pack,figure,rows,status,preview,speech,commitVoice,na
       onAdd:()=>guard(open),onDelete:id=>guard(()=>hiddenConfirms.has('asset-voice')?Promise.resolve(remove(id)).catch(e=>setError(errorText(e))):setRemoving(id)),setError}),
     h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackVoiceUi.3afcaf8e") ?? "新建声音"),className:'ap-vx-new',onClick:()=>guard(open)}));
   return h('div',{className:'ap-voice-page ap-vx-tab',role:'region','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.7daaa44b", { p0: figure.name }) : (figure.name+'的声音'))},
+    !creating&&!muted&&voice?.selectionReason&&h('p',{className:'ap-notice'},'选择理由：'+voice.selectionReason,' ',h(Button,{disabled:writer.busy>0,onClick:async()=>{if(await writer.pick({kind:'general'})){reset();setNotice('已换回通用声音');}}},'换回通用声音')),
     !creating&&!spec&&error&&h('div',{role:'alert',className:'ap-alert ap-hint-chip ap-voice-error'},'\u26a0 ',error),
     creating||spec?h(VoiceEditor,{key:creating?'new':voice.voice+':'+version,inline:true,binding,pack,figure,language,readiness,preview:player,candidate,writer,openSettings,rows,clips,error,muted,
       edit:creating?null:{spec,sourceId},status:creating?null:status,tools:creating?null:tools,onClose:close,
@@ -710,7 +711,7 @@ function VoiceEditor({binding,pack,figure,language,readiness,preview,candidate,w
   // 模型: a Fish service's own list; any other service's comes with its voices (VoiceAddVoices → listed).
   const [listed,setListed]=React.useState({}),custom=service.voiceList==='provider',models=(kind==='fish-audio'?service.models:listed[service.id])||[];
   // '' = the service's default model (语音后端 › 默认模型, `service.defaultModel`): the source names none. A service without one
-  // (自定义语音服务) takes its first listed model by name.
+  // (自定义协议) takes its first listed model by name.
   const fallback=service.defaultModel,model=draft.model??kept?.[1].model??(custom&&!fallback?models[0]?.id||'':'');
   const [named,setNamed]=React.useState(null),[naming,setNaming]=React.useState(false),[lang,setLang]=React.useState(language),[busy,setBusy]=React.useState(false);
   const [text,setText]=React.useState(null),[mood,setMood]=React.useState('calm'),[problem,setProblem]=React.useState('');

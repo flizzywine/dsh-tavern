@@ -1,7 +1,7 @@
 // 自动素材's generation priority: one value function, three levels (节省 / 平衡 / 激进) as its parameters. Pure.
 //
-// A picture is worth the story lines it will show right. A person's first 立绘 turns every later line of theirs from a stand-in
-// (借用形象: a 通用角色's 立绘) into them; another emotion's 立绘 only changes the face of that emotion's lines (the first 立绘 already shows the
+// A picture is worth the story lines it will show right. A person's first 立绘 puts them on stage for every later line of
+// theirs (until then they speak with nobody standing for them: no 借用形象); another emotion's 立绘 only changes the face of that emotion's lines (the first 立绘 already shows the
 // person), so it is worth `face` of a line. Lines already asked for count in full; lines to come count by how likely the
 // person is to come back and how much they say then (their importance). A picture is drawn when its value per picture reaches
 // the level's bar; the best goes first. The numbers were fitted on replays of real games (fitted on 9 games, checked on 5
@@ -27,22 +27,32 @@ export const EMOTION_SHARE = Object.freeze({calm:0.47, joy:0.17, anxious:0.15, s
 // looks ahead (the queue is planned again every round, so lines further on count when they come). A debut judged extra came
 // back in 24–40% of the replays, recurring 72–76%, core always.
 const OUTLOOK = Object.freeze({comeBack:{extra:0.1, recurring:0.6, core:1}, rounds:{extra:1, recurring:4, core:4}})
-// The three levels: from = the least importance whose pictures are drawn at all (below it a person keeps the 通用角色 立绘 they
-// were lent, however much they say: owner 11-20, 「普通 NPC 一直用借来的通用立绘，重要角色优先做新素材」); bar = the lines a
+// The three levels: from = the least importance whose pictures are drawn at all (below it a person stays off the stage until
+// their lines raise them to it, tierOf: 「等以后自动素材觉得这个角色足够重要了再补上」); bar = the lines a
 // picture must be worth; face = what a right face is worth against a line shown at all.
 // 节省 draws the story's own people (their default 立绘, an emotion once it is asked for often); 平衡 also those who come back;
 // 激进 everyone who spoke and every emotion the story uses.
+// The same level is 生成策略 for every part of 自动素材 (one strategy, no separate one for a part), each reading its
+// own field here: voiceFrom = the least importance a new person is cast a voice of their own for (自动配音; below it the
+// language's shared 默认通用声音); music = 自动 BGM: stale, the starts of one track in the recent rounds that make it played too
+// much (null: never, only a missing track is made), and when, the background settlement's bar for asking; backgrounds =
+// 自动背景's bar for asking.
 export const AUTO_CAST_LEVELS = Object.freeze({
-  saving:Object.freeze({from:'core', bar:10, face:0.15,
-    music:Object.freeze({stale:null, signatureTarget:0, when:'需要配乐且没有合适的曲子时才申请 missing；播得多不算理由。'})}),
-  balanced:Object.freeze({from:'recurring', bar:4, face:0.15,
-    music:Object.freeze({stale:3, signatureTarget:2, when:'需要配乐时，没有合适曲就申请 missing；合适曲都在近期播得太多的名单里就申请 overused。'})}),
-  aggressive:Object.freeze({from:'extra', bar:0.4, face:1,
-    music:Object.freeze({stale:2, signatureTarget:3, when:'需要配乐时，曲库只有勉强凑合的曲或无合适曲就申请 missing；合适曲全都过用就申请 overused。'})}),
+  saving:Object.freeze({from:'core', bar:10, face:0.15, voiceFrom:'recurring',
+    music:Object.freeze({stale:null, signatureTarget:0, when:'需要配乐且没有合适的曲子时才申请 missing；播得多不算理由。'}),
+    backgrounds:Object.freeze({when:'只为故事反复回到或长时间停留的主要地点申请：这样的地点、而下面本卡已有的背景里没有能表现它的，调用 request_stage_background 申请一张；只出现一场的地点、路过、时段天气变化都不申请。'})}),
+  balanced:Object.freeze({from:'recurring', bar:4, face:0.15, voiceFrom:'extra',
+    music:Object.freeze({stale:3, signatureTarget:2, when:'需要配乐时，没有合适曲就申请 missing；合适曲都在近期播得太多的名单里就申请 overused。'}),
+    backgrounds:Object.freeze({when:'故事来到并停留在一个地点、而下面本卡已有的背景里没有能表现这个地点的，调用 request_stage_background 申请一张；有合适的、或只是时段天气变化、或只是路过，就不申请。'})}),
+  aggressive:Object.freeze({from:'extra', bar:0.4, face:1, voiceFrom:'extra',
+    music:Object.freeze({stale:2, signatureTarget:3, when:'需要配乐时，曲库只有勉强凑合的曲或无合适曲就申请 missing；合适曲全都过用就申请 overused。'}),
+    backgrounds:Object.freeze({when:'故事来到一个地点、而下面本卡已有的背景表现不了它或只是勉强凑合，就调用 request_stage_background 申请一张；只是路过或时段天气变化不申请。'})}),
 })
 // The levels stored before (用到才生成 / 常用预备 / 整卡补全) read as the new ones.
 const OLD_LEVELS = {late:'balanced', eager:'balanced', all:'aggressive'}
 export const autoCastLevel = stored => AUTO_CAST_LEVELS[stored] ? stored : OLD_LEVELS[stored] || 'balanced'
+// A stored level's parameters, for any part.
+export const autoCastLevelParams = stored => AUTO_CAST_LEVELS[autoCastLevel(stored)]
 // A level by name, or parameters of its own (the replay's fitting tries others): {from, bar, face, comeBack?, rounds?}.
 const paramsOf = level => ({...OUTLOOK, ...(typeof level === 'object' ? level : AUTO_CAST_LEVELS[autoCastLevel(level)])})
 
@@ -67,12 +77,11 @@ export function pictureValues(person, level) {
   const emotions = person.emotions?.length ? person.emotions : Object.keys(EMOTION_SHARE)
   const open = emotions.filter(id => !person.sprites.includes(id))
   if (!open.length || AUTO_CAST_TIERS.indexOf(tier) < AUTO_CAST_TIERS.indexOf(from)) return []
-  if (!person.sprites.length) {
-    // the first 立绘: the emotion the story asked most, else the commonest; it shows every line until the others come
-    const first = [...open].sort((a, b) => (misses[b] || 0) - (misses[a] || 0) || share(b) - share(a))[0]
+  if (open.includes('calm')) {
+    // Until calm is installed, no other expression is eligible, even while calm is paused or awaiting publication.
     const asked = Object.values(misses).reduce((sum, n) => sum + n, 0)
     const value = (asked + lines) / (person.settei ? 1 : 2)
-    return [...(person.settei ? [] : [{kind:'identity-settei', emotionId:null, value, tier}]), {kind:'sprite', emotionId:first, value, tier}]
+    return [...(person.settei ? [] : [{kind:'identity-settei', emotionId:null, value, tier}]), {kind:'sprite', emotionId:'calm', value, tier}]
   }
   return open.map(id => ({kind:'sprite', emotionId:id, value:face * ((misses[id] || 0) + lines * share(id)), tier})).sort(picturePriority)
 }

@@ -719,7 +719,7 @@ test('卡内插件的结算工具只出现在它那张卡的局里，全局插�
   })
   const tool = name => ({ name, description: name, parameters: { type: 'object' }, execute: async () => ({ ok: true }) })
   await h.root.plugin({ name: 'card-a', inject: ['tavern'], apply(ctx) {
-    ctx.tavern.settlementTool({ ...tool('alpha_trust'), required: true })
+    ctx.tavern.settlementTool({ ...tool('alpha_trust'), wanted: () => true, required: true })
     ctx.tavern.settlementSection({ name: 'trust', text: '记录信任' })
   } })
   await h.root.plugin({ name: 'card-b', inject: ['tavern'], apply(ctx) { ctx.tavern.settlementTool(tool('beta_trust')) } })
@@ -736,6 +736,9 @@ test('卡内插件的结算工具只出现在它那张卡的局里，全局插�
     assert.deepEqual(await required('game-c'), [])
     assert.deepEqual(await names('game-b'), ['beta_trust', 'memory_submit'])
     assert.deepEqual(await names('game-c'), ['memory_submit'])
+    assert.deepEqual([await required('game-a'), await required('game-c')], [enabled ? ['alpha_trust'] : [], []], 'the task text marks the required tools among those offered')
+    assert.equal(await h.api.settlement.wanted(context('game-a')), enabled)
+    assert.equal(await h.api.settlement.wanted(context('game-b')), false)
     assert.deepEqual((await h.api.settlement.sections(context('game-a'))).map(note => note.text), enabled ? ['记录信任'] : [])
     assert.match(JSON.parse(await call('beta_trust', {})).error, /不在本局生效.*以结算任务里列出的可用插件工具为准/)
     if (enabled) assert.deepEqual(JSON.parse(await call('alpha_trust', {})), { ok: true })

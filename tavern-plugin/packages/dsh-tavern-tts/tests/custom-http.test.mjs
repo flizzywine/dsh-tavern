@@ -1,4 +1,4 @@
-// 自定义语音服务: one adapter driven by the saved connection; the presets are plain values. All HTTP is mocked; no keys.
+// 自定义协议: one adapter driven by the saved connection; the presets are plain values. All HTTP is mocked; no keys.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createOpenAICompatibleAdapter } from '../src/providers/openai-compatible.js'
@@ -6,6 +6,7 @@ import { providerConfig } from '../src/providers/params.js'
 import { HTTP_PRESETS } from '../src/providers/http-config.js'
 import { createServiceSettings, validateSettings } from '../src/settings.js'
 import { createTts } from '../src/service.js'
+import { createVolcengineAdapter } from '../lib/providers/volcengine.js'
 import { describeTtsError } from '../src/core.js'
 import { handleControl } from '../src/routes.js'
 
@@ -13,7 +14,7 @@ const pcm = [Buffer.from([1,0,2,0]),Buffer.from([3,0,4,0])]
 const adapterWith = respond => { const calls = []; return {calls, adapter:createOpenAICompatibleAdapter({fetch:async (url,options) => { calls.push({url,options}); return respond(url,options) }})} }
 
 // docs.volcengine.com/docs/ark/agent-plan-personal-voice-model: HTTP Chunked, X-Api-Key + X-Api-Resource-Id, base64 lines.
-test('火山方舟 Agent Plan preset posts the documented request to the plan endpoint and joins the streamed audio', async () => {
+test('a service saved from the old 火山方舟 Agent Plan preset still posts the documented request to the plan endpoint and joins the streamed audio', async () => {
   const provider = {config:providerConfig('openai-compatible',{preset:'volc-agent-plan'})}
   assert.equal(provider.config.url,'https://openspeech.bytedance.com')
   const lines = [...pcm.map(b => JSON.stringify({code:0,message:'',data:b.toString('base64')})),JSON.stringify({code:20000000,message:'OK',data:null,usage:{text_words:2}})]
@@ -128,4 +129,39 @@ test('saving a service says which step refused it; what happens after the write 
   const body = await response.json()
   assert.equal(body.error,'SERVICE_CONFIG_INVALID'); assert.match(body.message,/^没有保存：请求头「bad line」无效/)
   assert.equal(lines.join().includes('sk-secret'),false); assert.equal(lines.join().includes('bad line'),false)
+})
+
+// 方舟 Agent Plan is 火山引擎's 接入方式 (the same V3 request on the plan path, 2.0 speakers only). A service saved from the
+// old 自定义协议 preset moves once to volcengine: same id, label and stored key; its saved voice presets speak the same
+// speaker; one edited to another address stays the owner's own protocol.
+test('Agent Plan: 火山引擎 接入方式 speaks on the plan path; old preset services move once with their id and key', async t => {
+  const plan = {config:providerConfig('volcengine',{access:'agent-plan',resourceId:'seed-tts-1.0'})}
+  assert.deepEqual(plan.config,{access:'agent-plan',resourceId:'seed-tts-2.0'})
+  assert.deepEqual(providerConfig('volcengine',{access:'speech',resourceId:'seed-tts-1.0'}),{resourceId:'seed-tts-1.0'},'豆包语音 is saved as it always was')
+  assert.throws(() => providerConfig('volcengine',{access:'other'}),/接入方式/)
+  const calls = [], lines = [...pcm.map(b => JSON.stringify({code:0,data:b.toString('base64')})),JSON.stringify({code:20000000})]
+  const volc = createVolcengineAdapter({fetch:async (url,options) => { calls.push({url,options}); return new Response(lines.join('\n')) }})
+  await volc.synthesize(plan,{key:'plan-key'},{text:'你好',language:'zh',params:{speaker:'zh_male_M392_conversation_wvae_bigtts'}})
+  assert.equal(calls[0].url,'https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional')
+  assert.equal(calls[0].options.headers['X-Api-Key'],'plan-key'); assert.equal(calls[0].options.headers['X-Api-Resource-Id'],'seed-tts-2.0','a 1.0 speaker does not switch the plan to 1.0')
+  const items = (await volc.catalog(plan)).items
+  assert.ok(items.length > 0 && items.every(s => s.resourceId === 'seed-tts-2.0'))
+  assert.ok((await volc.catalog({config:{resourceId:'seed-tts-2.0'}})).items.length > items.length,'豆包语音 lists every speaker')
+
+  const preset = providerConfig('openai-compatible',{preset:'volc-agent-plan'})
+  const edited = providerConfig('openai-compatible',{preset:'volc-agent-plan',url:'https://proxy.example'})
+  let settings = validateSettings({enabled:true,providers:[{id:'custom',kind:'openai-compatible',label:'我的方舟',config:preset},{id:'custom-2',kind:'openai-compatible',label:'代理',config:edited}],
+    voices:[{schemaVersion:1,id:'custom/a',label:'甲',enabled:true,kind:'openai-compatible',languages:['zh'],params:{voice:'zh_female_vv_uranus_bigtts',speed:1.5,model:'m'},providerId:'custom'}],cacheMaxGB:1,cacheMaxAgeDays:30}), writes = 0
+  const store = new Map([['DSH_TAVERN_TTS_CUSTOM_KEY','mock-plan-key']]), tts = createTts()
+  const credentials = {resolve:async ref => ({value:store.get(ref)}),describe:async ref => ({configured:store.has(ref),writable:true}),set:async (ref,value) => store.set(ref,value),unset:async ref => store.delete(ref)}
+  const services = createServiceSettings({tts,get:() => settings,replace:async next => { writes++; settings = validateSettings(next) },credentials:() => credentials,fetch:async () => new Response(null,{status:500})})
+  t.after(async () => { services.dispose(); await tts.dispose() })
+  assert.deepEqual(services.agentPlanServices(),[{serviceId:'custom'}])
+  assert.deepEqual(await services.moveAgentPlanServices(),{moved:1})
+  assert.deepEqual(settings.providers[0],{id:'custom',kind:'volcengine',label:'我的方舟',config:{access:'agent-plan',resourceId:'seed-tts-2.0'}})
+  assert.equal(settings.providers[1].kind,'openai-compatible','an edited connection stays')
+  assert.deepEqual(settings.voices[0].kind,'volcengine'); assert.deepEqual(settings.voices[0].params,{speaker:'zh_female_vv_uranus_bigtts',speechRate:50})
+  const listed = (await services.list()).find(p => p.id === 'custom')
+  assert.equal(listed.kind,'volcengine'); assert.equal(listed.secrets.key.configured,true,'the stored key is the same ref')
+  assert.deepEqual(await services.moveAgentPlanServices(),{moved:0}); assert.equal(writes,1)
 })

@@ -34,7 +34,7 @@ export interface AutomaticReadContext {
 export interface AutomaticFigureTexts {name?: string; aliases?: string[]; description?: string | null; guidance?: string | null}
 /** auto-cast only: what a figure change may add besides its texts. Images name keys of AutomaticWriteInput.images. */
 export interface AutomaticFigureExtras {
-  voice?: {from: {packId: string; voiceId: string}; language?: string} | {spec: VoiceSpec; language?: string};
+  voice?: ({from: {packId: string; voiceId: string}} | {spec: VoiceSpec}) & {language?: string; selectionReason?: string};
   settei?: {image: string; palette?: Array<{role: string; hex: string; zone: string}>};
   /** emotion: a 差分 id or label (matchBubbleMood); outfit: an existing outfit key, absent = the first enabled one, else a new 默认. */
   sprites?: Array<{emotion: string; image: string; outfit?: string}>;

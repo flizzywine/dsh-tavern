@@ -293,11 +293,14 @@ test('auto-cast creates and renames figures through their records, its 外貌 go
       catalogueRevisions:(Array.isArray(rows) ? rows : rows.packs).map(row => ({packId:row.packId, revision:row.revision})), changes}
     return service.writeAutomaticItems(input, caster.authorize(input, {chatId:'c', branchId:'b', revision:1, turn:1, messageId:'m', paragraphIds:['p']}, {changes}))
   }
-  const made = await write([{op:'create', kind:'figures', value:{name:'猫耳少女', aliases:['猫耳']}, looks:{face:'金发绿瞳'}}])
+  const made = await write([{op:'create', kind:'figures', value:{name:'猫耳少女', aliases:['猫耳']}, looks:{face:'金发绿瞳', bodySFW:'娇小', outfit:{upper:'黑白女仆装', shoes:'黑色圆头鞋'}}}])
   const ref = made.refs[0], stored = async () => JSON.parse(await readFile(path.join(f.assetRoot, 'packs', ref.packId, 'figures', ref.figureId + '.json'), 'utf8'))
   const record = () => f.library.records.find(item => item.figureId === ref.figureId)
   assert.equal(record().name, '猫耳少女')
   assert.equal(record().traits.face, '金发绿瞳')
+  // the usual clothes go to the default outfit's own fields, never into a body field
+  assert.equal(record().traits.bodySFW, '娇小')
+  assert.deepEqual(record().outfits.map(o => [o.id, o.name, o.upper, o.shoes]), [['default', '默认', '黑白女仆装', '黑色圆头鞋']])
   assert.equal((await stored()).name, undefined)
   assert.equal((await stored()).identityAppearance, undefined, 'the 外貌 lives in the record only')
   const renamed = await write([{op:'patch', kind:'figures', ref:{packId:ref.packId, kind:'figures', figureId:ref.figureId}, patch:{name:'猫耳店员'}}])

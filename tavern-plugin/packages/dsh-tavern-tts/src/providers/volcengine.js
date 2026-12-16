@@ -4,7 +4,10 @@ import speakers from '../shared/volcengine-speakers.json' with { type: 'json' }
 import { pcmWav } from './audio.js'
 import { presetMood } from './params.js'
 // Official V3 HTTP Chunked: docs.volcengine.com/docs/DoubaoVoice/unidirectional-streaming-text-to-speech-http
-const ENDPOINT = 'https://openspeech.bytedance.com/api/v3/tts/unidirectional'
+// 方舟 Agent Plan (docs.volcengine.com/docs/ark/agent-plan-personal-voice-model) is the same request and stream on its own
+// path, with the plan's own API Key, serving only the 2.0 model (seed-tts-2.0) and its speakers.
+const ENDPOINTS = {speech:'https://openspeech.bytedance.com/api/v3/tts/unidirectional', 'agent-plan':'https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional'}
+const planOf = provider => provider?.config?.access || 'speech'
 export const VOLCENGINE_MOODS = Object.freeze({})
 export const volcengineMood = spec => Object.hasOwn(spec.params,'emotion') ? spec.params.emotion : presetMood(VOLCENGINE_MOODS,spec)
 // 45000000 and 55000000 each cover several documented reasons; the message disambiguates them.
@@ -55,7 +58,9 @@ export function parseVolcengine(text, secret) {
   return pcmWav(Buffer.concat(chunks))
 }
 const speakerResources = new Map(speakers.map(({id,resourceId}) => [id,resourceId]))
-function voiceResource(configured, speaker) {
+function voiceResource(provider, speaker) {
+  const configured = provider.config.resourceId
+  if (planOf(provider) === 'agent-plan') return configured
   const resource = speakerResources.get(speaker)
   // Retain the service's billing variant when it belongs to the same model.
   return !resource || configured === `${resource}-concurr` ? configured : resource
@@ -63,7 +68,7 @@ function voiceResource(configured, speaker) {
 const headers = (resourceId, secret) => ({'Content-Type':'application/json',...(secret.key ? {'X-Api-Key':secret.key} : {}),'X-Api-Resource-Id':resourceId,'X-Api-Request-Id':randomUUID()})
 export function createVolcengineAdapter({ fetch: fetchImpl = globalThis.fetch } = {}) {
   const adapter = {
-    async catalog() { return { items: structuredClone(speakers), manual: true } },
+    async catalog(provider) { return { items: structuredClone(planOf(provider) === 'agent-plan' ? speakers.filter(s => s.resourceId === 'seed-tts-2.0') : speakers), manual: true } },
     // Explicit paid check only. A refused speaker is an actionable failure, not a successful synthesis.
     async verify(provider, secret, speaker = 'zh_female_vv_uranus_bigtts') {
       await adapter.synthesize(provider, secret, {text:'嗯',language:'zh',params:{speaker}})
@@ -72,7 +77,7 @@ export function createVolcengineAdapter({ fetch: fetchImpl = globalThis.fetch } 
     async probe(provider, secret) {
       // Connectivity only; a HEAD rejection does not establish API key or speaker authorization.
       let response
-      try { response = await fetchImpl(ENDPOINT, {method:'HEAD',headers:headers(provider.config.resourceId,secret),redirect:'error',signal:AbortSignal.timeout(10000)}) }
+      try { response = await fetchImpl(ENDPOINTS[planOf(provider)], {method:'HEAD',headers:headers(provider.config.resourceId,secret),redirect:'error',signal:AbortSignal.timeout(10000)}) }
       catch { throw safeFailure('VOLCENGINE_CONNECTION_FAILED') }
       if (!response.ok && ![400,404,405].includes(response.status)) throw providerFailure(response.status,'',response.status)
     },
@@ -81,7 +86,7 @@ export function createVolcengineAdapter({ fetch: fetchImpl = globalThis.fetch } 
       // Keep Chinese/English mixing; V3 requires a JSON string, not an object, for additions.
       const additions = ['zh','en'].includes(spec.language) ? {} : {explicit_language:spec.language === 'es' ? 'es-mx' : spec.language}
       let response
-      try { response = await fetchImpl(ENDPOINT, {method:'POST',headers:headers(voiceResource(provider.config.resourceId,spec.params.speaker),secret),body:JSON.stringify({req_params:{text:spec.text,speaker:spec.params.speaker,audio_params:{format:'pcm',sample_rate:24000,speech_rate:spec.params.speechRate ?? 0,loudness_rate:0,...(emotion ? {emotion,emotion_scale:1} : {})},additions:JSON.stringify(additions)}}),redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(45000),...(spec.signal ? [spec.signal] : [])])}) }
+      try { response = await fetchImpl(ENDPOINTS[planOf(provider)], {method:'POST',headers:headers(voiceResource(provider,spec.params.speaker),secret),body:JSON.stringify({req_params:{text:spec.text,speaker:spec.params.speaker,audio_params:{format:'pcm',sample_rate:24000,speech_rate:spec.params.speechRate ?? 0,loudness_rate:0,...(emotion ? {emotion,emotion_scale:1} : {})},additions:JSON.stringify(additions)}}),redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(45000),...(spec.signal ? [spec.signal] : [])])}) }
       catch { throw safeFailure(spec.signal?.aborted ? 'ABORTED' : 'VOLCENGINE_CONNECTION_FAILED') }
       if (!response.ok) { const detail = await response.json().catch(() => ({})); throw providerFailure(detail.code || response.status,detail.message || detail.msg,response.status,secret) }
       let text

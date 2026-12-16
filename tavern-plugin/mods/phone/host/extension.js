@@ -55,6 +55,14 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
       const consumer = whole?.cardPath && await assetRuntime.consumer(whole, origin)
       return consumer ? consumer.speech.hold(contact.id) : null
     },
+    // 云端通话: her voice's realtime session, through the card's asset consumer as her lines go (the voice plugin owns the
+    // service, its key and the temporary voice).
+    realtime:async ({sessionId, contact, origin, ...spec}) => {
+      const whole = await chatForSession(sessionId)
+      const consumer = whole?.cardPath && await assetRuntime.consumer(whole, origin)
+      if (!consumer) throw Object.assign(new Error('voice-unbound'), {code:'voice-unbound'})
+      return consumer.speech.realtime(contact.id, spec)
+    },
     store:{read:chatId => profileData.readJson('phone-calls/' + chatId + '.json'), update:(chatId, fn) => profileData.updateJson('phone-calls/' + chatId + '.json', fn)},
     model:async ({sessionId, anchor, contactId, selection, system, messages, signal, onText, onChunk}) => {
       // Relay on: the same request, with the read-only source tools bound to this contact and the call's page.
@@ -122,8 +130,15 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
     async startByContact({sessionId, contactId, origin, at}) {
       const chat = await readStageChat.view(sessionId)
       if (!chat) throw new Error('会话不存在')
-      const contact = await phoneCallHost.contact(sessionId, chat, contactId, origin)
+      // 云端通话: the session hears the player itself - no recognition, no cached greeting (she answers in the session);
+      // her voice is only read (its references), not warmed on her own service.
+      const cloud = await phoneCallHost.cloudCall(sessionId, contactId, origin)
+      const contact = await phoneCallHost.contact(sessionId, chat, contactId, origin, {readOnly:cloud})
       if (!contact.voiceAvailable) throw new Error(contact.voiceProblem === 'voice-unbound' ? '这位联系人还没有配音，打不了电话' : '她的声音暂时打不开，请再拨一次')
+      if (cloud) {
+        const {voiceProblem, consumer, ...callee} = contact
+        return {...await phoneCalls.start({sessionId, chat, ...callee, at, origin, live:true}), voiceAvailable:true}
+      }
       const recognition = await phoneCallHost.listening()
       const {voiceProblem, consumer, ...callee} = contact
       const greeting = await phoneCallHost.greeting({sessionId, contactId, origin, consumer, language:callee.language, mood:callee.contact.defaultEmotion})
@@ -219,6 +234,17 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
         : await presentation.character(alias, {emotion, live2d, spine, figureRows})
       return ['live2d','spine','sprite'].includes(character.form) ? {character, presentation} : null
     },
+    // 云端通话 (Fish Realtime): the 语音后端 decides, not the phone - a Fish service set to 手机通话 = Fish 云端通话 takes the
+    // calls of every contact whose voice it can speak with (a Fish voice ID or reference audio); the others call as before.
+    async cloudCall(sessionId, contactId, origin) {
+      const {consumer} = await phoneCallHost.read(sessionId, origin)
+      return Boolean(consumer) && consumer.speech.realtimeCall(contactId)
+    },
+    // Whether calls can be 云端通话 at all here (they then work without speech recognition).
+    async cloudOffered(sessionId, origin) {
+      const {consumer} = await phoneCallHost.read(sessionId, origin)
+      return Boolean(consumer) && consumer.speech.realtimeOffered()
+    },
     // The phone hears with the 语音后端's recognition (its first service); it has no recognition setting of its own.
     async readiness() {
       const recognition = speechRecognition.current()
@@ -293,6 +319,14 @@ export function createPhoneExtension(core) {
     async phoneCallAlive(args) {
       return deps.phoneCallHost.calls.alive({sessionId:args.sessionId, callId:args.callId})
     },
+    // 云端通话: the page's line to the call's voice session (answer / audio / events / heard, call-realtime.js).
+    async phoneCallLive(args) {
+      const action = String(args.action || '')
+      if (action === 'audio' && (typeof args.audio !== 'string' || !args.audio || args.audio.length > 65536)) throw Object.assign(new Error('Invalid audio'), {code:'INVALID_INPUT'})
+      return deps.phoneCallHost.calls.live({sessionId:args.sessionId, callId:args.callId, action, cue:typeof args.cue === 'string' ? args.cue.slice(0, 200) : '',
+        audio:args.audio, after:Number(args.after) || 0, waitMs:Number(args.waitMs) || 0, reply:String(args.reply || ''), count:args.count, interrupted:args.interrupted === true,
+        timing:args.timing && typeof args.timing === 'object' ? args.timing : {}})
+    },
     // her cached greeting sounded as she picked up: it enters the call's record
     async phoneCallGreeted(args) {
       return deps.phoneCallHost.calls.greeted({sessionId:args.sessionId, callId:args.callId})
@@ -320,7 +354,8 @@ export function createPhoneExtension(core) {
       // The call button shows only where calls can work: local speech recognition answering (started here when it is set
       // up but not running; `starting` asks the page to look again). `voices`: the phone's 电话 app also asks which
       // contacts have a voice to call with.
-      const readiness = chat ? await timed('readinessMs', phoneCallHost.readiness()) : {available:false}
+      // 云端通话 hears with its own session: calls can work without recognition.
+      const readiness = !chat ? {available:false} : await phoneCallHost.cloudOffered(args.sessionId, authority?.origin) ? {available:true} : await timed('readinessMs', phoneCallHost.readiness())
       if (!chat) return {threads:{}, ...readiness}
       const [calls, facts] = await Promise.all([timed('callsMs', phoneCallHost.calls.threads({chat})),
         args.voices === true ? timed('contactsMs', phoneCallHost.directoryFacts(args.sessionId, authority?.origin)) : null])

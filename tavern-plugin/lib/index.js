@@ -200,7 +200,7 @@ import { tmpdir } from 'node:os'
 import { createCardFiles } from './domain/card-files.js'
 import { createCardStoryGraphs } from './domain/card-story-graph.js'
 import { createStoryGraphRuntime } from './domain/story-graph-runtime.js'
-import { createSettlementItems } from './domain/background-pipeline.js'
+import { createSettlementItems, settlementToolContext } from './domain/background-pipeline.js'
 import { createTavernCompatibilityDiagnosticStore } from './domain/tavern-compatibility-diagnostics.js'
 import { createMvuDiagnosticStore } from './domain/mvu-diagnostics.js'
 import { createSaveMaintenance } from './domain/save-maintenance.js'
@@ -2032,7 +2032,7 @@ export async function apply(ctx, config) {
   await stageRuntime.start({hostLibrary, contextHost, dataRoot, uploads, activeStageSkin, workbenchAuthority,
     // the one reader of variable conditions (an asset's recall.when, revealWhen), for the stage's recall.
     variableConditionHolds: mvuConditionHolds,
-    presentationObservers, settlementParticipants, workflow, modelSlots, chatHeaderForSession, dialogueBubbles, activeRoundBodies, voiceBackfillLines, voiceBackfillKept,
+    presentationObservers, settlementParticipants, settlementToolContext, workflow, modelSlots, chatHeaderForSession, dialogueBubbles, activeRoundBodies, voiceBackfillLines, voiceBackfillKept,
     // No background task starts while the game is compacted (ADR 0003); the coordinator's own guard.
     backgroundBlocked: chat => Boolean(compaction?.autoCompaction?.blocked(chat)),
     readReplyPrefix,
@@ -2372,7 +2372,8 @@ export async function apply(ctx, config) {
   const settlementRun = createSettlementRun({
     backgroundAgentRunner,
     backgroundTasks, chatPersistence, readChat, writeChat, readChatCard, taskStateReader, worldBookScanDepth: playWorldbooks.scanDepth,
-    mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants, readTavernSettings
+    mvuSettlementEngine, pluginApi, pluginSettlementProgress, agentRegistry, storyEvents, settlementParticipants, readTavernSettings,
+    requestAnchor: contextHost.requestAnchor, settlementItems, backgroundModelSelection
   })
   const { startPluginTask } = settlementRun
   function queueSettlement(chatId, options) {

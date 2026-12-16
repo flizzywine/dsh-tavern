@@ -57,7 +57,7 @@ test('the port casts through the library\'s auto-cast writer: a new figure with 
   const voice = found.voices.find(row => row.voiceId === 'tsundere'), template = found.figures.find(row => row.ref.figureId === TEMPLATE)
   assert.ok(voice && template)
   const plan = castChanges([{name:'值班老师', aliases:[]}, {name:'冰川理沙', aliases:['理沙']}],
-    {same:{}, copy:{冰川理沙:{source:{packId:templatePack, figureId:TEMPLATE}, revision:template.revision}}, appearance:{}, voice:{值班老师:{from:{packId:templatePack, voiceId:'tsundere'}, revision:voice.revision, reason:'讲话尖锐，适合带点锋芒的女声'}}})
+    {same:{}, copy:{冰川理沙:{source:{packId:templatePack, figureId:TEMPLATE}, revision:template.revision}}, appearance:{}, about:{值班老师:'负责夜间巡查的老师'}, heights:{值班老师:166}, voice:{值班老师:{from:{packId:templatePack, voiceId:'tsundere'}, revision:voice.revision, reason:'讲话尖锐，适合带点锋芒的女声'}}})
   const written = await port.write({cardPath:'card', changes:plan.changes, sources:plan.sources, source, requestId:'cast-1'})
   assert.equal(written.status, 'committed'); assert.equal(written.refs.length, 2)
   cast = await port.readCast('card')
@@ -70,7 +70,10 @@ test('the port casts through the library\'s auto-cast writer: a new figure with 
   assert.ok(cast.rows.some(row => row.name === '冰川理沙'), 'the whole cast resolves the new names')
   assert.deepEqual([...cast.voiceKeys], [voice.sound], 'a copied voice still occupies the original sound')
   assert.equal((await port.libraryVoices()).voices.filter(row => row.sound === voice.sound).length, 1, 'the catalogue lists the same sound and language once')
-  assert.equal((await service.getPackSnapshot({packId:cast.packId})).figures[teacher.ref.figureId].description, '配音选择：讲话尖锐，适合带点锋芒的女声')
+  const stored = (await service.getPackSnapshot({packId:cast.packId})).figures
+  assert.equal(stored[teacher.ref.figureId].description, '负责夜间巡查的老师')
+  assert.equal(stored[teacher.ref.figureId].heightCm, 166, 'the estimate is editable figure metadata')
+  assert.equal(stored[copy.ref.figureId].heightCm, 160, 'copied figures keep their own height')
   // On the stage: before its first 立绘 the figure has no outfit (voice only): it speaks in bubbles (name and initial) and is not placed.
   const shown = async emotion => { const pack = await service.getPackSnapshot({packId:cast.packId}); return selectPackFigure(pack.figures[teacher.ref.figureId], pack.sprites || {}, {emotion}) }
   assert.deepEqual([(await shown('joy')).form, (await shown('joy')).diagnostics], [null, ['voice-only']], 'no picture yet: a voice-only figure, not on the stage')  // landing: one write with the 人设图 and a 立绘
@@ -102,7 +105,23 @@ test('automatic casting can copy the figure and its artwork without copying its 
   assert.equal(Object.keys(pack.manifest.voiceLibrary?.voices ?? {}).length, 0)
 })
 
-// 主人 11-15: only 通用声音 (the voice page's switch, else a voice written a 使用情景 before the switch) are offered to the assistant.
+// a figure the owner switched off read as having no 立绘; its 平和 was drawn again and refused as a
+// duplicate at every landing. Its pictures are its own whatever the lamp says; the lamp only stops the queue drawing for it.
+test('a figure switched off keeps its own 立绘 in the cast as the queue reads it, and says it is off', async t => {
+  const {service, port, templatePack} = await fixture(t)
+  const template = (await port.search('傲娇')).figures.find(row => row.ref.figureId === TEMPLATE)
+  const plan = castChanges([{name:'像素分身', aliases:[]}], {same:{}, copy:{像素分身:{source:{packId:templatePack, figureId:TEMPLATE}, revision:template.revision}}, appearance:{}, voice:{}})
+  const written = await port.write({cardPath:'card', changes:plan.changes, sources:plan.sources, source, requestId:'cast-off'})
+  const pack = await service.getPackSnapshot({packId:written.packId}), id = written.refs[0].figureId
+  await service.patchPack({packId:written.packId, expectedRevision:pack.revision, patch:{}, fileUpdates:new Map([[`figures/${id}.json`, json({...pack.figures[id], enabled:false})]])})
+  const off = (await port.readCast('card')).figures.find(row => row.ref.figureId === id)
+  assert.equal(off.enabled, false)
+  assert.deepEqual(off.sprites, ['calm'], 'its 平和 is still its own')
+  await assert.rejects(port.write({cardPath:'card', source, requestId:'land-again', images:{i0:png([1, 2, 3])}, changes:[{op:'patch', kind:'figures', ref:{packId:written.packId, kind:'figures', figureId:id}, sprites:[{emotion:'calm', image:'i0'}]}]}),
+    {code:'DUPLICATE_ID'}, 'what the library says to a second 平和: the queue must not ask for one')
+})
+
+// only 通用声音 (the voice page's switch, else a voice written a 使用情景 before the switch) are offered to the assistant.
 test('the assistant\'s voice candidates are 可选声音 「默认」: a 使用情景, or a voice of the pack 通用声音 / 旁白 point at; never by name; the old switch is not read', async t => {
   const {service, port, world, templatePack} = await fixture(t)
   const pack = await service.getPackSnapshot({packId:templatePack}), base = pack.manifest.voiceLibrary.voices.tsundere
@@ -128,7 +147,7 @@ test('the assistant\'s voice candidates are 可选声音 「默认」: a 使用�
   assert.deepEqual(await of('ko'), [], 'a language without a voice lists none: nothing of another language fills it')
   await assert.rejects(service.patchPack({packId:templatePack, expectedRevision:(await service.getPackSnapshot({packId:templatePack})).revision, patch:{voiceLibrary:{version:1, voices:{bad:{...base, autoCast:'yes'}}}}}), {code:'INVALID_INPUT'})
 })
-test('a committed round through the asset library plugin\'s own service: new speakers are written, counted and drawn', async t => {
+test('a committed round through the asset library plugin\'s own service: new speakers wait for the settlement, then are written, counted and drawn', async t => {
   const root = await mkdtemp(join(tmpdir(), 'auto-cast-plugin-')), preparation = createCardPreparation()
   let workspace = preparation.create({kind:'import', payload:{name:'青鸟'}}), tail = Promise.resolve()
   const bindings = createCardAssetBoundary({ctx:{get:() => undefined}, listCards:async () => [{path:'cards/cafe.json'}], readWorkspace:async () => workspace})
@@ -140,13 +159,17 @@ test('a committed round through the asset library plugin\'s own service: new spe
   const store = {readJson:async k => files.get(k) ?? null, writeJson:async (k, v) => files.set(k, v), updateJson:async (k, fn) => files.set(k, fn(files.get(k) ?? null)),
     readBytes:async k => files.get(k), writeBytes:async (k, v) => files.set(k, v), remove:async k => files.delete(k)}
   const port = createAutoCastLibrary({getLibrary:() => services.get('assetLibrary')})
-  const cast = createAutoCast({store, settings:async () => ({enabled:true, level:'aggressive', sprites:true, voices:true}), library:port, onError:error => errors.push(error),
+  const cast = createAutoCast({store, settings:async () => ({enabled:true, level:'aggressive', sprites:true, voices:true, music:false}), library:port, onError:error => errors.push(error), bodyOf:async () => body,
     images:{status:async () => ({ready:true, model:'m'}), prompt:async input => ({prompt:input.kind, output:{size:'1536x1024', background:'opaque', quality:'high'}}), check:() => ({warnings:[], hasTransparency:false}),
       generate:async input => { drawn.push(input); return {data:new Uint8Array(png([1, 2, 3])), mediaType:'image/png'} }}})
   t.after(async () => { cast.dispose(); for (const dispose of cleanup.reverse()) await dispose?.(); await rm(root, {recursive:true, force:true}) })
   const text = '@bubble:xiaolin|小林|喜悦|[欢迎光临！]\n@bubble:lao_chen|老陈||[拿铁。]'
   const chat = {id:'chat-a', sessionId:'chat-a', cardPath:'cards/cafe.json', macroState:{userName:'玩家'}, timeline:{branchId:'branch-a', revision:2}, messages:[{id:'m2', role:'assistant', turn:2, sourceText:text}]}
-  await cast.round('cards/cafe.json', roundBody([{kind:'markdown', text}], {chatId:chat.id, branchId:'branch-a', turn:2}), chat)
+  const body = roundBody([{kind:'markdown', text}], {chatId:chat.id, branchId:'branch-a', turn:2})
+  await cast.round('cards/cafe.json', body, chat)
+  assert.deepEqual((await cast.waiting('cards/cafe.json', chat, 2)).speakers.map(row => row.name).sort(), ['小林', '老陈'], 'the round leaves its new speakers to the settlement')
+  // the settlement casts nobody here: when it ends they are created by name
+  await cast.settled('cards/cafe.json', chat, 2)
   assert.deepEqual(errors, [])
   const read = await port.readCast('cards/cafe.json')
   assert.deepEqual(read.figures.map(row => row.name).sort(), ['小林', '老陈'])

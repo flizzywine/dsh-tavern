@@ -7,6 +7,7 @@
 //
 // The core helpers (bubble parsing and voice cues, prompt sections and files, the bubble prompt prose) come in `library`, the
 // core's mod library (lib/mod-library.js) the stage service gets as bindings.hostLibrary; this file imports no core path.
+import {createRealtimeLine, realtimeSession} from './call-realtime.js'
 
 const LANGUAGE_NAMES = {ja:'Japanese',zh:'Chinese',en:'English',ko:'Korean',yue:'Cantonese'}
 const CALL_EXAMPLES = {
@@ -97,8 +98,10 @@ function spokenLines(segments, contact, language, {voiceTranslates, projectVoice
 const utf8 = value => Buffer.byteLength(String(value || ''), 'utf8')
 
 /** The model request of one call turn: the system prompt and this call's lines as messages. `bytes` measures each part
- * (UTF-8), so a slow first token can be told apart from a large or uncached prompt. */
-export function callRequest({library, contact, persona, language, playerName, chat, earlier, lines, context = {}}) {
+ * (UTF-8), so a slow first token can be told apart from a large or uncached prompt. `speech`: the model speaks its reply
+ * itself (云端通话): its format is only what she says aloud, in her voice language - no variants, subtitles or brackets.
+ * `sections`: the system prompt's parts in order ({name, text}). */
+export function callRequest({library, contact, persona, language, playerName, chat, earlier, lines, context = {}, speech = false}) {
   const {dialogueBubbleProse:PROMPT_PROSE, bubbleVoiceSwitches, promptSection, prompt} = library
   const player = playerName || '你'
   // The one 配音语言 rule (bubble-line.cjs): display text is Chinese; a voice language other than 中文 adds voice text.
@@ -121,8 +124,9 @@ export function callRequest({library, contact, persona, language, playerName, ch
   const examples = ['嗯。','怎么了？','谢谢你。'].map((display, index) =>
     (index === 2 ? moods.find(row => row.label !== defaultMood)?.label || defaultMood : defaultMood) + '|[' + (!foreign && voiceDirection && index === 2 ? '{small laugh}' : '') + display + ']'
     + (foreign ? '|[' + (voiceDirection && index === 2 ? '{small laugh}' : '') + (CALL_EXAMPLES[language]?.[index] || 'Same clause in ' + voiceLanguage) + ']' : '')).join('\n')
+  const spoken = ['- Say only what ' + contact.name + ' says aloud on the phone, in ' + voiceLanguage + ', even when the player speaks another language. No narration, stage directions, brackets or translations.'].join('\n')
   const parts = [
-    ['phone-call', [promptSection('phone_call_role', prompt('phone-call').replace(/\{\{(\w+)\}\}/g, (_, key) => variables[key])), promptSection('call_dialogue_format', format), promptSection('examples', examples)].join('\n\n')],
+    ['phone-call', [promptSection('phone_call_role', prompt('phone-call').replace(/\{\{(\w+)\}\}/g, (_, key) => variables[key])), ...(speech ? [promptSection('call_dialogue_format', spoken)] : [promptSection('call_dialogue_format', format), promptSection('examples', examples)])].join('\n\n')],
     ...(context.promptSections || []).map(row => [row.name, row.text]),
   ].filter(([, text]) => text)
   const system = parts.map(([, text]) => text).join('\n\n')
@@ -141,7 +145,7 @@ export function callRequest({library, contact, persona, language, playerName, ch
     ...sections.filter(row => row.position === 'last').map(row => row.text),
   ].join('\n\n')
   const bytes = {system:utf8(system), sections:Object.fromEntries(parts.map(([name, text]) => [name, utf8(text)])), messages:messages.reduce((sum, row) => sum + utf8(row.content[0].text), 0), turns:messages.length}
-  return {system, messages, bytes}
+  return {system, messages, bytes, sections:parts.map(([name, text]) => ({name, text}))}
 }
 
 /**
@@ -150,8 +154,10 @@ export function callRequest({library, contact, persona, language, playerName, ch
  * `hold` takes the contact's voice residency lease for the whole call (ringing to hang-up) and resolves to its release.
  * A call its page stopped answering for (`aliveMs` without any request: a reload, a closed window) ends by itself, so
  * neither the lease nor the deployment busy signal outlive it.
+ * `realtime` opens a 云端通话 call's voice session (call-realtime.js) for a call started `live`: it has no model turns;
+ * the session hears, thinks and speaks, and the call keeps its record.
  */
-export function createPhoneCalls({library, store, model, ended = async () => {}, serviceState = async () => ({state:'unsupported'}), hold = async () => null, context = async () => ({}), now = Date.now, clock = () => performance.now(), id = () => Math.random().toString(36).slice(2),
+export function createPhoneCalls({library, store, model, ended = async () => {}, serviceState = async () => ({state:'unsupported'}), hold = async () => null, realtime = async () => { throw Object.assign(new Error('REALTIME_UNSUPPORTED'), {code:'REALTIME_UNSUPPORTED'}) }, context = async () => ({}), now = Date.now, clock = () => performance.now(), id = () => Math.random().toString(36).slice(2),
   aliveMs = 75000, timer = {set:(fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t }, clear:t => clearTimeout(t)}}) {
   const calls = new Map(), {projectVoiceCues, promptSection} = library
   function touch(call) { timer.clear(call.expiry); call.expiry = timer.set(() => { if (calls.get(call.id) === call) void hangUp(call).catch(() => {}) }, aliveMs) }
@@ -159,9 +165,11 @@ export function createPhoneCalls({library, store, model, ended = async () => {},
   function close(call) {
     stopTurn(call); timer.clear(call.expiry); calls.delete(call.id)
     void call.lease.then(release => release?.())
+    // A 云端通话's session ends with it (its seconds are what the call cost); a hang-up waits for them.
+    call.closing = call.live?.close().catch(() => {})
   }
   // ended: told once the record is stored (the summary relay's event), never awaited by the caller.
-  async function hangUp(call) { close(call); call.endedAt = now(); await persist(call); void ended({sessionId:call.sessionId, call}).catch(() => {}) }
+  async function hangUp(call) { close(call); call.endedAt = now(); await call.closing; await persist(call); void ended({sessionId:call.sessionId, call}).catch(() => {}) }
   const clientFields = ['origin','speechEndMs','endpointMs','endpoint','asrFinalMs','rpcSentMs','hostStartMs','clockErrorMs','ttsRequestMs','ringToFirstPcmMs','firstPcmMs','scheduledMs','audibleMs','outputLatencyMs','interruptions','stalls','backchannels','outcome']
   function readTiming(value) {
     if (value === undefined) return {}
@@ -182,8 +190,12 @@ export function createPhoneCalls({library, store, model, ended = async () => {},
     await store.update(call.chatId, document => {
       const next = document && document.version === 1 ? document : {version:1, threads:{}}
       const thread = next.threads[call.contact.id] ||= {calls:[]}
-      const record = {id:call.id, startedAt:call.startedAt, endedAt:call.endedAt || null, anchor:call.anchor, ...(call.video ? {video:true} : {}), timingModel:{slot:'dsh.phone/call', model:call.selection?.model || null, provider:call.selection?.provider || null, reasoningEffort:call.selection?.reasoningEffort || null}, timings:structuredClone(call.timings),
-        lines:call.lines.map(line => line.role === 'player' ? {role:'player', text:line.text, at:line.at, ...(line.cue ? {cue:true} : {})}
+      // A 云端通话's model is its session's (`realtime`: its seconds, cost and each reply's delay); a player turn not yet
+      // transcribed, or a reply of hers nothing of which was heard, is not in the record.
+      const record = {id:call.id, startedAt:call.startedAt, endedAt:call.endedAt || null, anchor:call.anchor, ...(call.video ? {video:true} : {}),
+        timingModel:call.live ? {slot:null, model:'realtime-1-mini', provider:'fish-audio', reasoningEffort:null} : {slot:'dsh.phone/call', model:call.selection?.model || null, provider:call.selection?.provider || null, reasoningEffort:call.selection?.reasoningEffort || null}, timings:structuredClone(call.timings),
+        ...(call.live ? {realtime:call.live.record()} : {}),
+        lines:call.lines.filter(line => line.role === 'player' ? line.text : line.segments.length).map(line => line.role === 'player' ? {role:'player', text:line.text, at:line.at, ...(line.cue ? {cue:true} : {})}
           : {role:'contact', text:line.segments.map(row => projectVoiceCues(row.say)).join(''), sub:line.segments.map(row => row.sub || '').join(''), segments:line.segments, at:line.at, ...(line.interrupted ? {interrupted:true} : {})})}
       const at = thread.calls.findIndex(row => row.id === call.id)
       if (at >= 0) thread.calls[at] = record; else thread.calls.push(record)
@@ -222,20 +234,39 @@ export function createPhoneCalls({library, store, model, ended = async () => {},
     /** The page's heartbeat while a call is open (ringing included). */
     alive({sessionId, callId}) { owned(sessionId, callId); return {alive:true} },
     /** `greeting`: her pick-up line ({say, sub, mood}), already voiced, that the page plays the moment she picks up. */
-    async start({sessionId, chat, contact, persona, language, playerName, at, origin, greeting = null}) {
+    // `live`: a 云端通话 - its voice session opens while she rings (the page is told `ready`); `hearing` is the language
+    // the player's words are transcribed in.
+    async start({sessionId, chat, contact, persona, language, playerName, at, origin, greeting = null, live = false, hearing}) {
       for (const row of [...calls.values()]) if (row.sessionId === sessionId) close(row)
       const document = await store.read(chat.id), anchor = storyAnchor(chat, at)
       const call = {id:id(), sessionId, chatId:chat.id, contact:structuredClone(contact), persona, language, playerName, anchor, startedAt:now(), endedAt:null, lines:[], turn:null, timings:{}, messages:[], greeting}
       calls.set(call.id, call)
       // Taken as she starts ringing, never awaited by the dial; a voice without a provider to hold resolves to null.
-      call.lease = hold({sessionId, contact:call.contact, origin}).catch(() => null)
+      // A 云端通话 does not speak with her provider: nothing to hold.
+      call.lease = live ? Promise.resolve(null) : hold({sessionId, contact:call.contact, origin}).catch(() => null)
       touch(call)
       try {
         const extra = await context({sessionId, chat, contact, anchor, phase:'start', calls:storyCalls(document, anchor), playerName:playerName || '你'})
-        call.fixed = callRequest({library, contact:call.contact, language, playerName, lines:[], context:extra})
+        call.fixed = callRequest({library, contact:call.contact, language, playerName, lines:[], context:extra, speech:live})
         call.selection = extra.selection
       } catch (error) { close(call); throw error }
-      return {callId:call.id, contact, language, anchor}
+      if (live) {
+        call.live = createRealtimeLine({call, now, compact, mood:call.contact.defaultEmotion, persist:() => persist(call).catch(() => {}),
+          open:spec => realtime({sessionId, contact:call.contact, origin, ...spec})})
+        void call.live.connect(realtimeSession(call.fixed, language, hearing))
+      }
+      return {callId:call.id, contact, language, anchor, ...(live ? {realtime:true} : {})}
+    },
+    /** A 云端通话's line (call-realtime.js): `answer` she picked up (`cue`: the hidden dial cue), `audio` the player's
+     * microphone, `events` what the page plays and shows, `heard` its receipt for one reply. */
+    async live({sessionId, callId, action, cue, audio, after, waitMs, reply, count, interrupted, timing}) {
+      const call = owned(sessionId, callId)
+      if (!call.live) throw Object.assign(new Error('Not a realtime call'), {code:'INVALID_INPUT'})
+      if (action === 'audio') { call.live.audio(audio); return {accepted:true} }
+      if (action === 'events') return call.live.events({after, waitMs})
+      if (action === 'answer') { const answered = call.live.answer(cue); if (answered) await persist(call); return {answered} }
+      if (action === 'heard') { const result = call.live.heard({id:reply, count, interrupted, timing}); await persist(call); return result }
+      throw Object.assign(new Error('Unknown action'), {code:'INVALID_INPUT'})
     },
     /** She picked up and her greeting sounded: it stands in the record after the hidden dial cue, before her reply. */
     async greeted({sessionId, callId}) {

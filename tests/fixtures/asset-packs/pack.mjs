@@ -1,10 +1,12 @@
 // current reading dictionary fixtures.
+import { normalizeReadingEntries } from '../../../tavern-plugin/packages/dsh-tavern-tts/lib/reading-dictionary.js'
 // widgets declare content rectangles; the host owns presentation state.
 // Synthetic, in-memory pack: no real media, models, profiles or network inputs.
 import { deflateSync } from 'node:zlib'
 import {migratePackVoices} from '../../../tavern-plugin/packages/dsh-asset-library/src/asset-packs/voice-migration.js'
 import {importFigureVariants} from '../../../tavern-plugin/packages/dsh-asset-library/src/pack-v2/import-figure-variants.js'
 import {sealPack} from '../../../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import {upgradePackImages} from '../../../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/image-schema-upgrade.js'
 import { createHash } from 'node:crypto'
 import { canonicalJson, computeContentHash, computeBundleHash } from '../../../tavern-plugin/packages/dsh-asset-library/src/asset-packs/index.js'
 export const PACK_ID = '11111111-1111-4111-8111-111111111111'
