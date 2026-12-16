@@ -149,6 +149,22 @@ First install official [DeepSeek Harness](https://deepseek.com/harness/), open i
 
 Fully quit DeepSeek Harness first (exit from the system tray on Windows, press `⌘Q` on macOS), then run the command for your OS. **The first run installs both Tavern and the Launcher; re-run the same command to update later.** If using a custom DSH directory, set `DSH_HOME` to that directory first.
 
+- **GitHub Direct (Recommended, real-time latest `main`)**
+
+Windows (PowerShell):
+
+```powershell
+$env:DSH_TAVERN_HOST='desktop'; $tavernInstaller=[Text.Encoding]::UTF8.GetString((New-Object Net.WebClient).DownloadData('https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-main/install.ps1')); Invoke-Expression $tavernInstaller
+```
+
+macOS (Terminal):
+
+```sh
+curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-main/install.sh' -o /tmp/dsh-tavern-install.sh && DSH_TAVERN_HOST=desktop sh /tmp/dsh-tavern-install.sh
+```
+
+- **CDN Mirror (if GitHub is unreachable)**
+
 Windows (PowerShell):
 
 ```powershell
@@ -160,6 +176,8 @@ macOS (Terminal):
 ```sh
 curl -fsSL 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-main/install.sh' -o /tmp/dsh-tavern-install.sh && DSH_TAVERN_HOST=desktop sh /tmp/dsh-tavern-install.sh
 ```
+
+> To force GitHub direct and skip CDN completely, set `DSH_TAVERN_UPDATE_SOURCE=github` (or pass `--source github` / `-Source github`).
 
 Once the command finishes, reopen DeepSeek Harness and switch to Tavern from **Settings → Tavern Launcher**.
 
@@ -242,6 +260,22 @@ Always pulls the latest version from `main`; runs directly on Termux's `nodejs-l
 
 Requires [Node.js 24.9+](https://nodejs.org/) and pnpm. Bundles a standalone DSH instance installed to `~/.dsh-tavern` by default, completely isolated from any existing Desktop or global DSH installation.
 
+- **GitHub Direct (Recommended, real-time latest `main`)**
+
+Windows (PowerShell):
+
+```powershell
+$env:DSH_TAVERN_HOST='cli'; $tavernInstaller=[Text.Encoding]::UTF8.GetString((New-Object Net.WebClient).DownloadData('https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-main/install.ps1')); Invoke-Expression $tavernInstaller
+```
+
+macOS / Linux:
+
+```sh
+curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-main/install.sh' -o /tmp/dsh-tavern-install.sh && DSH_TAVERN_HOST=cli sh /tmp/dsh-tavern-install.sh
+```
+
+- **CDN Mirror (if GitHub is unreachable)**
+
 Windows (PowerShell):
 
 ```powershell
@@ -254,7 +288,7 @@ macOS / Linux:
 curl -fsSL 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-main/install.sh' -o /tmp/dsh-tavern-install.sh && DSH_TAVERN_HOST=cli sh /tmp/dsh-tavern-install.sh
 ```
 
-After installation, run `dsh-tavern start` and open the displayed URL in your browser. To update, open **Settings → Tavern Launcher → Tavern Version & Updates**, click **Check for Updates**, then **Update Tavern** — the service restarts automatically when done and you can simply refresh the page. You can also run `dsh-tavern update` from the terminal.
+After installation, run `dsh-tavern start` and open the displayed URL in your browser. To update, open **Settings → Tavern Launcher → Tavern Version & Updates** (where you can also choose between Auto, GitHub direct only, and CDN mirror), click **Check for Updates**, then **Update Tavern** — the service restarts automatically when done and you can simply refresh the page. You can also run `dsh-tavern update` (or `dsh-tavern update --source github` to force GitHub direct) from the terminal.
 
 Use `dsh-tavern stop` / `status` to stop or inspect the service, `dsh-tavern --help` for all commands, and `dsh-tavern help install` for host options.
 

@@ -660,3 +660,48 @@ test('checked-manifest.json is persisted across updater instances and forwards D
   assert.equal(pinnedManifest?.releaseSequence, 777)
   assert.equal(spawnedEnv?.DSH_TAVERN_MIN_RELEASE_SEQUENCE, '777')
 })
+
+test('setUpdateSource persists preference, github mode skips CDN and forwards --source github', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-update-source-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'data')
+  const latestCommit = 'e'.repeat(40)
+  const manifest = { ...publication(latestCommit), releaseSequence: 888 }
+  let cdnCalls = 0
+  const updater = createApplicationUpdater({
+    dataRoot, sourceRoot: root, dshHome: root, runtimeHost: 'cli',
+    ...verifiedUpdate,
+    fetchGithubManifest: async () => { throw new Error('network timeout') },
+    fetchCdnMetadata: async () => { cdnCalls += 1; return manifest },
+  })
+  const switched = await updater.setUpdateSource('github')
+  assert.equal(switched.updateSource, 'github')
+  const failed = await updater.check()
+  assert.equal(failed.phase, 'check-failed')
+  assert.equal(cdnCalls, 0)
+  assert.match(failed.error, /GitHub 直连核实失败/)
+
+  let spawnedArgs = null
+  let spawnedEnv = null
+  const reloaded = createApplicationUpdater({
+    dataRoot, sourceRoot: root, dshHome: root, runtimeHost: 'cli',
+    ...verifiedUpdate,
+    fetchGithubManifest: async () => manifest,
+    fetchCdnMetadata: async () => { assert.fail('github mode must not call CDN') },
+    spawnProcess(_cmd, args, options) {
+      spawnedArgs = args
+      spawnedEnv = options.env
+      const child = new EventEmitter()
+      child.unref = () => {}
+      queueMicrotask(() => child.emit('spawn'))
+      return child
+    },
+  })
+  assert.equal((await reloaded.status()).updateSource, 'github')
+  const checked = await reloaded.check()
+  assert.equal(checked.phase, 'update-available')
+  await reloaded.start()
+  assert.ok(spawnedArgs.includes('--source'))
+  assert.equal(spawnedArgs[spawnedArgs.indexOf('--source') + 1], 'github')
+  assert.equal(spawnedEnv.DSH_TAVERN_UPDATE_SOURCE, 'github')
+})

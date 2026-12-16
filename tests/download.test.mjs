@@ -513,3 +513,68 @@ test('proxyEnvironment detects macOS and Linux system proxies with loopback NO_P
   assert.equal(linux.added.HTTPS_PROXY, 'http://127.0.0.1:8080')
   assert.equal(linux.added.NODE_USE_ENV_PROXY, '1')
 })
+
+test('updateSource=github skips all CDN nodes and dist pointer uses immutable @<distCommit>', async () => {
+  const { manifestCandidates, distPointerUrl, pinnedManifestUrls } = require('../bin/download.cjs')
+  const url = 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-main/dsh-tavern-runtime.json'
+  const distCommit = 'e'.repeat(40)
+  assert.equal(distPointerUrl(url), 'https://flizzywine.github.io/dsh-tavern/dist-latest.json')
+  assert.equal(distPointerUrl(url, 'none'), '')
+  assert.deepEqual(manifestCandidates(url, false, { updateSource: 'github', distCommit }), [
+    'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-main/dsh-tavern-runtime.json',
+  ])
+  const cdnList = manifestCandidates(url, false, { updateSource: 'cdn', distCommit })
+  assert.equal(cdnList[0], `https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@${distCommit}/dsh-tavern-runtime.json`)
+  assert.equal(cdnList.some(u => u.includes('raw.githubusercontent.com')), false)
+  assert.equal(pinnedManifestUrls(url, distCommit).length, 3)
+
+  const seenGithub = []
+  await assert.rejects(readManifest({
+    metadataUrl: url,
+    updateSource: 'github',
+    attempts: 1,
+    stallMs: 500,
+    fetch: async target => { seenGithub.push(String(target)); return new Response('', { status: 503 }) },
+  }), /GitHub 直连获取运行清单失败/)
+  assert.equal(seenGithub.every(u => u.includes('raw.githubusercontent.com')), true)
+
+  const freshManifest = {
+    schemaVersion: 2,
+    version: '3.7.0',
+    revision: 'f'.repeat(40),
+    releaseSequence: 999,
+    files: [{ path: 'package.json', size: 2, sha256: sha(Buffer.from('{}')) }],
+  }
+  const staleManifest = { ...freshManifest, revision: 'a'.repeat(40), releaseSequence: 100 }
+  const resolved = await readManifest({
+    metadataUrl: url,
+    updateSource: 'cdn',
+    attempts: 1,
+    stallMs: 1000,
+    fetch: async target => {
+      const href = String(target)
+      if (href.endsWith('/dist-latest.json')) return Response.json({ distCommit })
+      if (href.includes(`@${distCommit}/`)) return Response.json(freshManifest)
+      return Response.json(staleManifest)
+    },
+  })
+  assert.equal(resolved.revision, freshManifest.revision)
+  assert.equal(resolved.releaseSequence, 999)
+
+  const probed = []
+  const probeResult = await probeArchives(
+    { archive: { commit: '1'.repeat(40), path: 'runtime.zip', size: 10, sha256: '2'.repeat(64) } },
+    'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern',
+    'https://codeload.github.com/flizzywine/dsh-tavern/zip/' + 'f'.repeat(40),
+    {
+      updateSource: 'github',
+      timeoutMs: 1000,
+      fetch: async target => {
+        probed.push(String(target))
+        return new Response(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]), { status: 200 })
+      },
+    },
+  )
+  assert.equal(probeResult, 'github')
+  assert.equal(probed.some(u => u.includes('jsdelivr')), false)
+})

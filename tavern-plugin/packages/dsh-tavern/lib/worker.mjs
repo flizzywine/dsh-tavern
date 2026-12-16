@@ -110,12 +110,13 @@ async function installTavern(request, { log, waitForDesktop }) {
     content = readZipTextEntry(request.offlineArchive, name)
   } else {
     writeFileSync(gate + '.progress', '正在下载安装脚本…')
-    ;({ content, proxyEnv } = await downloadInstaller(name, { log, preparingUpdate: Boolean(waitForDesktop), next, replacesNext }))
+    ;({ content, proxyEnv } = await downloadInstaller(name, { log, preparingUpdate: Boolean(waitForDesktop), next, replacesNext, updateSource: request.updateSource }))
   }
   const normalizedContent = content.replace(/^\uFEFF/, '')
   writeFileSync(script, windows ? '\uFEFF' + normalizedContent : normalizedContent, { flag: 'wx', mode: 0o600 })
   const env = { ...process.env, ...proxyEnv, DSH_HOME: request.home, DSH_TAVERN_HOST: next ? 'next' : 'desktop',
     DSH_DESKTOP_APP_EXECUTABLE: request.relaunch, DSH_TAVERN_LAUNCHER_INSTALL: '1', DSH_TAVERN_PUBLISH_GATE: gate,
+    ...(request.updateSource ? { DSH_TAVERN_UPDATE_SOURCE: request.updateSource } : {}),
     ...(request.offlineArchive ? { DSH_TAVERN_OFFLINE_ARCHIVE: request.offlineArchive } : {}) }
   if (next) {
     env.DSH_TAVERN_NEXT_EXECUTABLE = request.relaunch

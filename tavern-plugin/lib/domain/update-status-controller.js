@@ -242,10 +242,27 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
     }
   }
 
+  async function setUpdateSource(source) {
+    if (!active) return;
+    if (action.pending || isUpdateBusy(statusValue)) return;
+    action.pending = true;
+    action.generation += 1;
+    try {
+      const result = await callUpdate("setUpdateSource", { source });
+      if (active && result && result.status) publishUpdateStatus(result.status);
+    } catch (err) {
+      if (!active) return;
+      errors.report("切换更新源", err);
+    } finally {
+      action.pending = false;
+      action.generation += 1;
+    }
+  }
+
   return Object.freeze({
     getSnapshot: () => statusValue,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    isBusy: isUpdateBusy, check: checkUpdate, perform: performUpdate, inspectOffline: inspectOfflineUpdate, performOffline: performOfflineUpdate, cancel: cancelUpdate, restart: restartUpdate,
+    isBusy: isUpdateBusy, check: checkUpdate, perform: performUpdate, setSource: setUpdateSource, inspectOffline: inspectOfflineUpdate, performOffline: performOfflineUpdate, cancel: cancelUpdate, restart: restartUpdate,
     start() {
       if (active || disposed) return;
       active = true;
