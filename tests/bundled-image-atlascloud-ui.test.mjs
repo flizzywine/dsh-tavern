@@ -288,6 +288,23 @@ test('an existing atlascloud channel is reused without resetting its custom para
   assertNoSecret(h, oldKey)
 })
 
+test('Gemini presets share the current model; editing a saved model keeps suggestions until credentials change', async () => {
+  for (const id of ['gemini', 'gemini-interactions']) {
+    const h = harness()
+    await h.addProvider(id)
+    assert.equal(h.control('input', '模型').props.value, 'gemini-nano-banana-3')
+  }
+  const existing = channel('gemini', { model: 'gemini-3.1-flash-image' })
+  const h = harness({ config: { imageBackend: 'gemini', activeImageChannel: existing.id, imageChannels: [existing] } })
+  await h.click('保存并测试连接')
+  assert.equal(h.control('input', '模型').props.value, existing.model)
+  await h.change('input', '模型', '')
+  const discovered = () => walk(h.tree, node => node.type === 'option' && node.props.value === 'ui-test/discovered-model').length
+  assert.equal(discovered(), 1)
+  await h.change('input', '渠道 API Key', 'changed')
+  assert.equal(discovered(), 0)
+})
+
 // The identical driver runs an existing provider as a positive harness control.
 // Atlas must use these same generic inputs/actions, not an Atlas-only mock UI.
 for (const provider of ['openai', 'custom']) {

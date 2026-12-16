@@ -1,7 +1,7 @@
 const defaults = {
   novelai: ['NovelAI / 同协议第三方', 'https://image.novelai.net', 'nai-diffusion-4-5-full'],
   openai: ['OpenAI / Images 兼容中转', 'https://api.openai.com/v1', 'gpt-image-2.5-flare'],
-  gemini: ['Google Gemini 原生', 'https://generativelanguage.googleapis.com/v1', 'gemini-3.1-flash-image'],
+  gemini: ['Google Gemini 原生', 'https://generativelanguage.googleapis.com/v1', 'gemini-nano-banana-3'],
   'dsh-agy': ['DSH AGY / Antigravity', '', ''],
   'gemini-chat': ['Banana / Gemini 聊天兼容中转', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.5-flash-image'],
   grok: ['Grok Images', 'https://api.x.ai/v1', 'grok-imagine-image-2.0'],

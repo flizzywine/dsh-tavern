@@ -1,3 +1,4 @@
+import { geminiCatalogue } from './gemini-catalogue.js'
 import { readLimited } from './http/read-limited.js'
 import { inflateRawSync } from 'node:zlib'
 import { existsSync, readFileSync } from 'node:fs'
@@ -514,7 +515,7 @@ async function generateGemini(channel, request, ctx) {
   }
   const parts = [...refs.map(ref => ({ inlineData: { mimeType: ref.mediaType, data: ref.bytes.toString('base64') } })), { text }]
   const data = await postJson(ctx, 'gemini', `/models/${encodeURIComponent(model)}:generateContent`, {
-    contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'], responseFormat: { image: { aspectRatio: ratio, imageSize } } },
+    contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: ratio, imageSize } },
   })
   for (const part of data.candidates?.flatMap(candidate => candidate.content?.parts || []) || []) {
     const blob = part.inlineData || part.inline_data
@@ -1138,6 +1139,13 @@ export async function testImageChannel(channel, { signal, fetchImpl = globalThis
     const bytes = await readLimited(response, 2 * 1024 * 1024)
     let parsed = null; try { parsed = JSON.parse(bytes.toString('utf8')) } catch {}
     if (!parsed) return { ok: false, status: 'reachable', message: '服务已响应，但返回内容不是有效 JSON。' }
+    if (provider === 'gemini' && Array.isArray(parsed.models)) {
+      const endpoint = joinUrl(base, path)
+      const catalogue = await geminiCatalogue(endpoint, url =>
+        fetchJson(fetchImpl, url, { method: 'GET', headers }, 2 * 1024 * 1024, scope.signal, channel),
+        id => /(?:^|-)(?:image|nano-banana)(?:-|$)/i.test(id), parsed)
+      return { ok: true, status: 'reachable', message: '连接正常。', models: catalogue.map(row => row.id) }
+    }
     if (provider === 'atlascloud') {
       if ((parsed.code !== undefined && ![0, 200].includes(Number(parsed.code))) || !Array.isArray(parsed.data?.items)) {
         return { ok: false, status: 'reachable', message: redact(parsed.message || parsed.msg || '任务查询未返回有效结果；请检查 API 根地址、密钥及查询权限。', channel) }

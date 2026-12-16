@@ -41,7 +41,8 @@ test('Gemini Interactions sends named image parts, using a single authenticated 
     requests++
     assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions')
     assert.equal(init.headers['x-goog-api-key'], channel.apiKey)
-    const { input, response_format: responseFormat } = JSON.parse(init.body)
+    const { model, input, response_format: responseFormat } = JSON.parse(init.body)
+    assert.equal(model, 'gemini-nano-banana-3')
     assert.deepEqual(input, [
       { type: 'text', text: '图 1 (Image 1):' }, image,
       { type: 'text', text: '图 2 (Image 2):' }, image,
@@ -129,13 +130,14 @@ test('ModelScope submits exactly once and can resume the same provider task with
 
 test('custom Gemini inlineData, Gemini Chat image parts, Seedream and Grok use documented input shapes', async t => {
   await t.test('Gemini', async () => {
-    await generateImage(custom('gemini'), { positive: 'edit this', references: [ref()] }, { fetchImpl: async (url, init) => {
+    await generateImage(custom('gemini'), { positive: 'edit this', width: 1024, height: 1024, references: [ref()] }, { fetchImpl: async (url, init) => {
       assert.equal(url, 'https://relay.example.test/api/v1/models/user-model:generateContent')
       assert.equal(init.headers['x-goog-api-key'], 'user-secret-key')
       assert.equal(init.headers.authorization, undefined)
       const body = JSON.parse(init.body)
       assert.deepEqual(body.contents[0].parts[0], { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } })
       assert.equal(body.contents[0].parts.at(-1).text, 'edit this')
+      assert.deepEqual(body.generationConfig, { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '1:1', imageSize: '1K' } })
       return json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }] } }] })
     } })
   })
@@ -268,4 +270,21 @@ test('custom provider errors redact entered keys and endpoint URLs', async () =>
     assert.match(error.message, /redacted/)
     return true
   })
+})
+
+test('Gemini image discovery follows pages, keeps generation models and strips resource prefixes', async () => {
+  const row = (name, method = 'generateContent') => ({ name: 'models/' + name, supportedGenerationMethods: [method] })
+  const channel = { provider: 'gemini', apiKey: 'test', baseUrl: 'https://example.org/api/v1beta' }
+  const urls = []
+  const result = await testImageChannel(channel, { fetchImpl: async (url, init) => {
+    urls.push(url)
+    assert.equal(init.headers['x-goog-api-key'], 'test')
+    return json(url.includes('?') ? { models: [row('gemini-nano-banana-3'), row('gemini-5-image'), row('gemini-3.1-flash-image')] }
+      : { models: [row('gemini-3.1-flash-image'), row('gemini-4'), row('lyria-4'), row('other-image', 'predict')], nextPageToken: 'a+b' })
+  } })
+  assert.deepEqual(urls, ['https://example.org/api/v1beta/models', 'https://example.org/api/v1beta/models?pageToken=a%2Bb'])
+  assert.deepEqual(result.models, ['gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-5-image'])
+  const loop = await testImageChannel(channel, { fetchImpl: async () => json({ models: [], nextPageToken: 'loop' }) })
+  assert.equal(loop.ok, false)
+  assert.match(loop.message, /分页/)
 })
