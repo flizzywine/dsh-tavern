@@ -380,3 +380,223 @@ test('edge-to-edge 透明状态栏下壁纸铺满顶部且原生安全区变量�
   })
   assert.equal(withKeyboard, 0, '软键盘弹出时底部安全区必须归零，不留双重空白')
 })
+
+test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔和半透明且滚动正文不穿过顶栏', { timeout: 60000 }, async t => {
+  const [tavernCss, webMobileClient] = await Promise.all([
+    readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8'),
+  ])
+  const layoutMatch = webMobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
+  assert.ok(layoutMatch, '应从本地 dsh-web-mobile/lib/client.js 提取到 LAYOUT_CSS')
+  const mobileLayoutCss = layoutMatch[1]
+
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  t.after(() => context.close())
+  const page = await context.newPage()
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'pointer', value: 'coarse' }] }).catch(() => {})
+
+  const htmlDoc = `<!doctype html>
+  <html class="dsh-tavern-viewport-pinned dsh-tavern-coarse-play" data-dsh-material="none">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <style>
+      html, body { margin: 0; height: 100%; }
+      body {
+        --dsw-alias-bg-base: rgba(16, 22, 22, 0.45);
+        --dsw-alias-bg-layer-1: #141c1c;
+        --dsw-specific-sidebar-fill: #101616;
+        --dsw-specific-input-major: #101616;
+        --dsw-alias-border-l2: rgba(255, 255, 255, 0.14);
+        --dsw-alias-label-primary: #eef4f4;
+        --dsw-alias-label-secondary: #9fb2b2;
+        --dsh-dream-skin-composer-base: #101616;
+        --dsh-dream-skin-composer-fill: 100%;
+        --mobile-nav-header-h: 72px;
+      }
+      .pI_x6G_frame { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+      .pI_x6G_centerCol { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+      .wSkVaW_root { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; }
+      .wSkVaW_header { flex: none; height: 72px; }
+      .wSkVaW_scrollBody { flex: 1 1 0%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+      .wSkVaW_composerSeat { position: sticky; bottom: 0; display: flex; flex-direction: column; margin-top: auto; padding: 0 8px 16px; }
+      .wSkVaW_composerStack { display: flex; flex-direction: column; gap: 6px; }
+      #regen-btn { transition: none !important; }
+    </style>
+  </head>
+  <body class="dsh-tavern-shell-active" data-ds-dark-theme="">
+    <div id="root">
+      <div data-slot="root">
+        <div class="pI_x6G_frame" data-mobile-nav="frame" data-sidebar-collapsed="true">
+          <div class="pI_x6G_centerCol">
+            <div class="wSkVaW_root" data-phase="active">
+              <header id="hdr" class="wSkVaW_header"><div class="wSkVaW_headerLeading"></div><span>Cos 网吧</span></header>
+              <div id="scroll" class="wSkVaW_scrollBody" data-conversation-scroll="true">
+                <div style="min-height: 1200px; padding: 12px;">第 1 楼 开场正文</div>
+                <div id="seat" class="wSkVaW_composerSeat" data-composer-seat="">
+                  <div class="wSkVaW_composerStack">
+                    <div class="dsh-tavern-dock-actions">
+                      <button id="regen-btn" type="button" class="dsh-tavern-choice-trigger" data-fork-action="regen">重新生成正文</button>
+                    </div>
+                    <div class="dsh-tavern-mobile-dock-toggle-row">
+                      <button type="button" class="dsh-tavern-mobile-dock-toggle" aria-expanded="false">
+                        <span id="dock-tab" class="dsh-tavern-mobile-dock-toggle-tab">^</span>
+                      </button>
+                    </div>
+                    <div id="card" class="uV2eYG_card" data-composer-card="true">
+                      <div class="uV2eYG_scroll" data-input-scroll="true"><div data-composer-input="true" contenteditable="true"></div></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body></html>`
+
+  await page.route('http://127.0.0.1:9998/**', route => {
+    if (route.request().url() === 'http://127.0.0.1:9998/') {
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: htmlDoc })
+    }
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, value: null }) })
+  })
+  await page.goto('http://127.0.0.1:9998/')
+
+  // 预置一张图片壁纸 + 默认自动弱化（wash = 0.45 < 1），驱动 dsh-dream-skin 真实 applyWallpaper2 链路
+  await page.evaluate(() => {
+    localStorage.setItem('dsh-dream-skin:factory-applied', '1')
+    localStorage.setItem('dsh-dream-skin:wallpaper-kind', 'image')
+    localStorage.setItem('dsh-dream-skin:wallpaper', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+    localStorage.setItem('dsh-dream-skin:wallpaper-autodim', '1')
+    localStorage.setItem('dsh-dream-skin:wallpaper-opacity', '1')
+    localStorage.setItem('dsh-dream-skin:composer-opacity', '1')
+  })
+
+  await page.addStyleTag({ content: mobileLayoutCss })
+  await page.addStyleTag({ content: tavernCss })
+
+  await page.evaluate(src => {
+    const noop = () => () => {}
+    window.__ModuleLoader__ = {
+      load(def) {
+        window.__dreamSkin = def.factory(name => {
+          if (name === 'react') return { createElement: () => null, Fragment: Symbol.for('react.fragment') }
+          if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: Symbol.for('react.fragment') }
+          if (name === '@deepseek-ai/dsh-client-store') {
+            return {
+              defineStore(spec) {
+                const state = spec.init()
+                const store = { getSnapshot: () => state, getState: () => state, subscribe: noop }
+                for (const [k, fn] of Object.entries(spec.actions || {})) store[k] = (...args) => fn(state, ...args)
+                return store
+              },
+            }
+          }
+          throw new Error(`unexpected require: ${name}`)
+        })
+      },
+    }
+    new Function(src)()
+    window.__dreamSkin.apply({
+      effect: cb => { const d = cb(); return typeof d === 'function' ? d : () => {} },
+      on: noop,
+      locale: { bind: noop, register: noop },
+      slots: { inject: noop, register: noop },
+      theme: {
+        getTheme: () => ({ preference: 'dark', active: { id: 'dark', colorScheme: 'dark', tokens: { '--dsw-alias-bg-base': '#101616' } }, themes: [] }),
+        register: noop,
+        overrideTokens: noop,
+        setTheme() {},
+      },
+    })
+  }, dreamClientSrc)
+
+  // 模拟宿主会话组件在 dsh-dream-skin 之后挂载 .uV2eYG_card 样式（验证特异性不会被后挂载样式反超）
+  await page.addStyleTag({ content: '.uV2eYG_card { background: var(--dsw-specific-input-major); border-radius: 14px; }' })
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+
+  const alphaOf = bg => {
+    const rgba = /^rgba?\(\s*[\d.]+,\s*[\d.]+,\s*[\d.]+(?:,\s*([\d.]+))?\s*\)$/.exec(bg)
+    if (rgba) return rgba[1] === undefined ? 1 : Number(rgba[1])
+    const modern = /^(?:color\(srgb|oklab|oklch)\s+[^/]+(?:\/\s*([\d.]+))?\s*\)$/.exec(bg)
+    if (modern) return modern[1] === undefined ? 1 : Number(modern[1])
+    return NaN
+  }
+
+  // 1) 壁纸激活态：上下栏全透明、输入卡柔和半透明、正文紧贴顶栏下沿不穿帮
+  const active = await page.evaluate(js => {
+    const hdr = document.getElementById('hdr')
+    const scroll = document.getElementById('scroll')
+    const seat = document.getElementById('seat')
+    const card = document.getElementById('card')
+    const dockTab = document.getElementById('dock-tab')
+    const regenBtn = document.getElementById('regen-btn')
+    scroll.scrollTop = 240
+    return {
+      hasWallpaperAttr: document.body.hasAttribute('data-dsh-wallpaper-active'),
+      hasWallpaperEl: document.querySelector('[data-dsh-dream-skin-wallpaper="1"]') !== null,
+      headerBg: getComputedStyle(hdr).backgroundColor,
+      scrollMarginTop: getComputedStyle(scroll).marginTop,
+      scrollPaddingTop: getComputedStyle(scroll).paddingTop,
+      hdrBottom: hdr.getBoundingClientRect().bottom,
+      scrollTopEdge: scroll.getBoundingClientRect().top,
+      seatBg: getComputedStyle(seat).backgroundColor,
+      cardBg: getComputedStyle(card).backgroundColor,
+      cardBeforeBg: getComputedStyle(card, '::before').backgroundColor,
+      dockTabBg: getComputedStyle(dockTab).backgroundColor,
+      regenBtnBg: getComputedStyle(regenBtn).backgroundColor,
+      sampled: eval(js),
+    }
+  }, SAMPLE_JS)
+
+  assert.equal(active.hasWallpaperAttr, true, '启用半透明壁纸时 body 应挂载 data-dsh-wallpaper-active')
+  assert.equal(active.hasWallpaperEl, true, '应创建壁纸层元素')
+  assert.equal(active.headerBg, 'rgba(0, 0, 0, 0)', '壁纸启用时移动端顶栏应透明融入壁纸，不出现黑色横带')
+  assert.equal(active.scrollMarginTop, '0px', '壁纸启用时滚动容器应取消负 margin-top 上钻')
+  assert.equal(active.scrollPaddingTop, '0px', '壁纸启用时滚动容器应取消对应 padding-top')
+  assert.ok(active.scrollTopEdge >= active.hdrBottom - 0.5, `滚动容器顶缘(${active.scrollTopEdge})应不高于顶栏下沿(${active.hdrBottom})，防止滚动正文向透明顶栏背后透字`)
+  assert.equal(active.seatBg, 'rgba(0, 0, 0, 0)', '壁纸启用时底部输入座应透明，不出现底部黑色横带')
+  assert.equal(active.cardBg, 'rgba(0, 0, 0, 0)', '输入卡本体背景在后挂载 .uV2eYG_card 后仍应保持透明')
+  const cardBeforeAlpha = alphaOf(active.cardBeforeBg)
+  assert.ok(cardBeforeAlpha > 0.35 && cardBeforeAlpha < 0.75, `输入卡 ::before 应为柔和半透明（实测 ${active.cardBeforeBg}）`)
+  const dockTabAlpha = alphaOf(active.dockTabBg)
+  assert.ok(dockTabAlpha > 0.35 && dockTabAlpha < 0.75, `收起拉手应为柔和半透明（实测 ${active.dockTabBg}）`)
+  const regenAlpha = alphaOf(active.regenBtnBg)
+  assert.ok(regenAlpha > 0.35 && regenAlpha < 0.75, `展开后的快捷动作按钮应具备柔和半透明底色（实测 ${active.regenBtnBg}）`)
+  assert.equal(active.sampled, '16,22,22', '壁纸透明顶栏下原生状态栏采样仍应读到深色皮肤基色')
+
+  // 2) 移除壁纸标记（无壁纸模式）：顶栏与底栏恢复不透明皮肤底色，避免普通模式底栏透字
+  const inactive = await page.evaluate(() => {
+    document.body.removeAttribute('data-dsh-wallpaper-active')
+    return {
+      headerBg: getComputedStyle(document.getElementById('hdr')).backgroundColor,
+      seatBg: getComputedStyle(document.getElementById('seat')).backgroundColor,
+      scrollMarginTop: getComputedStyle(document.getElementById('scroll')).marginTop,
+    }
+  })
+  assert.equal(inactive.headerBg, 'rgb(16, 22, 22)', '无壁纸时顶栏应恢复不透明皮肤底色')
+  assert.notEqual(inactive.seatBg, 'rgba(0, 0, 0, 0)', '无壁纸时底栏输入座应恢复不透明底色')
+  assert.equal(inactive.scrollMarginTop, '-72px', '无壁纸时滚动容器应恢复选区拖选上提')
+
+  // 3) 启用自定义实色 CSS 界面皮肤时，即使挂了 data-dsh-wallpaper-active 也不强行变透明
+  const withInterfaceSkin = await page.evaluate(() => {
+    document.body.setAttribute('data-dsh-wallpaper-active', '')
+    const st = document.createElement('style')
+    st.dataset.plugin = 'dsh-dream-skin'
+    st.dataset.pluginCss = 'dsh-dream-skin/interface-skin'
+    st.textContent = 'body { --dsw-alias-bg-base: #1a2b3c !important; }'
+    document.head.appendChild(st)
+    return {
+      headerBg: getComputedStyle(document.getElementById('hdr')).backgroundColor,
+      seatBg: getComputedStyle(document.getElementById('seat')).backgroundColor,
+    }
+  })
+  assert.equal(withInterfaceSkin.headerBg, 'rgb(26, 43, 60)', '自定义界面皮肤启用时顶栏应服从界面皮肤实色')
+  assert.notEqual(withInterfaceSkin.seatBg, 'rgba(0, 0, 0, 0)', '自定义界面皮肤启用时底栏应保持不透明')
+})

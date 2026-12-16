@@ -4817,6 +4817,17 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     background: linear-gradient(var(--dsw-alias-bg-base, transparent) 0 0) Canvas !important;
     padding-bottom: calc(var(--dsh-safe-bottom) + var(--dsh-keyboard-inset, 0px));
   }
+  /* 壁纸可见时，取消输入座整块不透明实底，消除底部与壁纸割裂的黑/白横带；
+     输入卡、收起拉手与展开后的快捷按钮各自承载柔和半透明底色，壁纸直通底部安全区。 */
+  html.dsh-tavern-coarse-play:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-composer-seat] {
+    background: transparent !important;
+  }
+  html.dsh-tavern-coarse-play:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-mobile-dock-toggle-tab {
+    background: color-mix(in srgb, var(--dsh-dream-skin-composer-base, var(--dsw-specific-sidebar-fill)) 56%, transparent);
+  }
+  html.dsh-tavern-coarse-play:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:not([data-fork-action="choices"]):not([data-fork-action="choices-again"]):not([data-fork-action="open-choices"]) {
+    background: color-mix(in srgb, var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base)) 58%, transparent);
+  }
   html.dsh-tavern-coarse-play [data-composer-card] {
     padding-top: 6px !important; padding-bottom: 6px; gap: 6px !important;
     border-radius: 14px !important;

@@ -647,6 +647,12 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     margin-top: calc(-1 * var(--mobile-nav-header-h, 0px)) !important;
     padding-top: var(--mobile-nav-header-h, 0px) !important;
   }
+  /* 壁纸可见时（dsh-dream-skin 挂 body[data-dsh-wallpaper-active]），移动端顶栏透明融入壁纸；
+     取消 _scrollBody 的负 margin-top 上钻，使滚动正文在顶栏下沿被自然裁切，避免滚过透明顶栏背后透字。 */
+  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-mobile-nav="frame"] [data-phase] [class*="_scrollBody"] {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+  }
   /* DSH 0.3.x 在会话根容器（_root）内放了桌面列宽拖拽手柄（_widthHandle，left≈559px），
      会把 _root 的 scrollWidth 撑到 565px；而 _root 使用 overflow:hidden 允许浏览器在焦点/弹层
      触发时编程式改写 scrollLeft，导致整个顶栏、正文与输入栏向左偏出半屏且无法滚回。
