@@ -1,8 +1,8 @@
 {
   "name": "dsh-tavern-cli-runtime",
   "private": true,
-  "version": "0.3.0-rc.2",
+  "version": "0.2.2-rc.5",
   "dependencies": {
-    "@deepseek-ai/dsh": "0.3.0-rc.2"
+    "@deepseek-ai/dsh": "0.2.2-rc.5"
   }
 }
