@@ -888,6 +888,8 @@ function createTavernStoryTranscriptFeature(deps) {
 			props.showStreamReasoning && !row.greeting ? (function () {
 				const chatUseHook = (props.host && typeof props.host.useChat === 'function' ? props.host.useChat : null)
 					|| (props.turnFooter && typeof props.turnFooter.useChat === 'function' ? props.turnFooter.useChat : null)
+				const reasoningView = props.helperView || props.view
+				const reasoningDepth = floorNo > 0 && floorCount > 0 ? Math.max(0, floorCount - floorNo) : 0
 				const reasoningTurn = row.streaming
 					? (Number.isInteger(row.streamingNativeTurn) && row.streamingNativeTurn > 0 ? row.streamingNativeTurn : row.nativeTurn)
 					: row.nativeTurn
@@ -898,14 +900,18 @@ function createTavernStoryTranscriptFeature(deps) {
 						nativeTurn: reasoningTurn,
 						fallbackText: row.reasoningText || '',
 						fallbackLive: row.reasoningLive === true,
-						streaming: row.streaming === true
+						streaming: row.streaming === true,
+						reasoningView,
+						depth: reasoningDepth
 					})
 				}
 				return row.reasoningText
 					? h(StoryTurnReasoningBox, {
 						key: 'reasoning-static',
 						text: row.reasoningText,
-						live: row.streaming === true && row.reasoningLive === true
+						live: row.streaming === true && row.reasoningLive === true,
+						reasoningView,
+						depth: reasoningDepth
 					})
 					: null
 			})() : null,
@@ -946,8 +952,11 @@ function createTavernStoryTranscriptFeature(deps) {
 				view: props.helperView, latest: props.latest, latestTurn: props.latestTurn, host: props.host, turnFooter: props.turnFooter }))
 	})
 
-	function StoryTurnReasoningBox({ text, live }) {
+	function StoryTurnReasoningBox({ text, live, reasoningView, depth }) {
 		const active = live === true
+		const displayText = typeof formatTavernReasoningText === 'function'
+			? formatTavernReasoningText(text, { view: reasoningView, depth })
+			: String(text || '')
 		const detailsRef = React.useRef(null)
 		const preRef = React.useRef(null)
 		const scrollStateRef = React.useRef({
@@ -976,9 +985,9 @@ function createTavernStoryTranscriptFeature(deps) {
 			const state = scrollStateRef.current
 			if (active && !state.prevActive) state.pinned = true
 			state.prevActive = active
-			if (!text) return
+			if (!displayText) return
 			syncToBottom()
-		}, [active, text, syncToBottom])
+		}, [active, displayText, syncToBottom])
 		const onScroll = React.useCallback(function (event) {
 			const el = event && event.currentTarget
 			if (!el) return
@@ -1000,7 +1009,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				syncToBottom()
 			}
 		}, [active, syncToBottom])
-		if (!text) return null
+		if (!displayText) return null
 		return h('details', {
 			ref: detailsRef,
 			className: 'dsh-tavern-assistant-reasoning dsh-tavern-stream-reasoning',
@@ -1008,10 +1017,10 @@ function createTavernStoryTranscriptFeature(deps) {
 			onToggle: onToggle
 		},
 			h('summary', null, active ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")),
-			h('pre', { ref: preRef, onScroll: onScroll }, text))
+			h('pre', { ref: preRef, onScroll: onScroll }, displayText))
 	}
 
-	function StoryTurnReasoningLive({ useChat, nativeTurn, fallbackText, fallbackLive, streaming }) {
+	function StoryTurnReasoningLive({ useChat, nativeTurn, fallbackText, fallbackLive, streaming, reasoningView, depth }) {
 		const turn = useChat(function (snapshot) {
 			return snapshot && snapshot.timeline && snapshot.timeline.turns
 				? snapshot.timeline.turns.get(nativeTurn)
@@ -1020,7 +1029,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const resolved = tavernStoryTranscriptTurnReasoning(turn)
 		const text = resolved.text !== '' ? resolved.text : fallbackText
 		const live = (resolved.text !== '' ? resolved.live : fallbackLive) && streaming === true
-		return h(StoryTurnReasoningBox, { text: text, live: live })
+		return h(StoryTurnReasoningBox, { text: text, live: live, reasoningView, depth })
 	}
 
 	function StoryToolCalls({ calls, visibility }) {

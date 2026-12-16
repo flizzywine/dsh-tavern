@@ -52,8 +52,8 @@ export function createCardPagesService({ readWorkspace, chatForSession, index, p
     async opening({ sessionId, page, userName } = {}) {
       const value = await context(sessionId)
       if (!value) return null
-      const personaName = value.chat.openingPrepared === true ? undefined : value.chat.playerPersona?.name
-      return cardPageOpening(value.card, { page, userName: personaName || String(userName ?? '').trim().slice(0, 80) || value.chat.macroState?.userName || '你' })
+      const playerPersona = value.chat.openingPrepared === true ? undefined : value.chat.playerPersona
+      return cardPageOpening(value.card, { page, playerPersona, userName: playerPersona?.name || String(userName ?? '').trim().slice(0, 80) || value.chat.macroState?.userName || '你' })
     },
     async locate({ sessionId, page, ref } = {}) {
       const value = await context(sessionId)

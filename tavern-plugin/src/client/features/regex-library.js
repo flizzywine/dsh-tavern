@@ -34,9 +34,17 @@
 
         function regexCompile(value) {
             const source = String(value === null || value === undefined ? "" : value);
-            const match = source.match(/(\/?)(.+)\1([a-z]*)/i);
-            if (match === null) return new RegExp(source);
-            try { return new RegExp(match[2], match[3]); } catch (_error) { return new RegExp(source); }
+            if (source.startsWith("/")) {
+                const closingSlash = source.lastIndexOf("/");
+                if (closingSlash > 0) {
+                    const pattern = source.slice(1, closingSlash);
+                    const flags = source.slice(closingSlash + 1);
+                    if (/^[a-z]*$/i.test(flags)) {
+                        try { return new RegExp(pattern, flags); } catch (_error) { return new RegExp(source); }
+                    }
+                }
+            }
+            return new RegExp(source);
         }
 
         function regexValidationError(value) {
@@ -56,6 +64,7 @@
                 markdownOnly: entry.markdownOnly === true,
                 promptOnly: entry.promptOnly === true,
                 runOnEdit: entry.runOnEdit === true,
+                substituteRegex: entry.substituteRegex === undefined ? null : entry.substituteRegex,
                 minDepth: entry.minDepth === undefined ? null : entry.minDepth,
                 maxDepth: entry.maxDepth === undefined ? null : entry.maxDepth,
                 enabled: entry.enabled !== false
@@ -73,6 +82,7 @@
                 markdownOnly: entry.markdownOnly === true,
                 promptOnly: entry.promptOnly === true,
                 runOnEdit: entry.runOnEdit === true,
+                substituteRegex: entry.substituteRegex === undefined ? null : entry.substituteRegex,
                 trimText: (Array.isArray(entry.trimStrings) ? entry.trimStrings : []).join(", "),
                 minText: entry.minDepth === null || entry.minDepth === undefined ? "" : String(entry.minDepth),
                 maxText: entry.maxDepth === null || entry.maxDepth === undefined ? "" : String(entry.maxDepth),
@@ -83,7 +93,7 @@
         function regexNewDraft() {
             return {
                 key: "__new__", id: "", name: "", findRegex: "", replaceString: "",
-                placement: [2], markdownOnly: false, promptOnly: false, runOnEdit: false,
+                placement: [2], markdownOnly: false, promptOnly: false, runOnEdit: false, substituteRegex: 0,
                 trimText: "", minText: "", maxText: "", enabled: true
             };
         }
@@ -105,6 +115,7 @@
                 markdownOnly: draft.markdownOnly === true,
                 promptOnly: draft.promptOnly === true,
                 runOnEdit: draft.runOnEdit === true,
+                substituteRegex: draft.substituteRegex === undefined ? null : draft.substituteRegex,
                 minDepth: regexNumberOrNull(draft.minText),
                 maxDepth: regexNumberOrNull(draft.maxText),
                 enabled: draft.enabled !== false
@@ -137,6 +148,19 @@
             return source === "preset" ? (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设") : source === "card" ? (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") : (globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局");
         }
 
+        function regexPreviewOptions(state, script) {
+            const placement = state.placement ?? (script?.placement.includes(2) ? 2 : script?.placement[0] ?? 2);
+            const context = placement === 5 || (placement !== 6 && script?.promptOnly && !script.markdownOnly);
+            return {
+                placement,
+                depth: state.depth ?? script?.minDepth ?? 0,
+                isMarkdown: state.isMarkdown ?? !context,
+                isEdit: false,
+                ...(state.charName ? { charName: state.charName } : {}),
+                ...(state.userName ? { userName: state.userName } : {})
+            };
+        }
+
         function RegexLibraryTab(props) {
             const h = React.createElement;
             const sessionId = props.scope?.sessionId;
@@ -155,8 +179,7 @@
             const [formError, setFormError] = React.useState("");
             const [tests, setTests] = React.useState({});
             const [chainOpen, setChainOpen] = React.useState(false);
-            const [chainInput, setChainInput] = React.useState(REGEX_SAMPLE);
-            const [chainLayer, setChainLayer] = React.useState("display");
+            const [chainTest, setChainTest] = React.useState({});
             const [chainResult, setChainResult] = React.useState(null);
             const importInput = React.useRef(null);
 
@@ -165,6 +188,7 @@
                 try {
                     const result = await rpc("getRegexManager", {}, sessionId);
                     setData(result);
+                    setTests({});
                     setChainResult(null);
                     if (result.migrated > 0) setNotice((globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.2492faaf", { p0: result.migrated }) : ("已将 " + result.migrated + " 条旧正则迁入全局，默认停用。")));
                     else if (result.warning) setNotice(result.warning);
@@ -178,6 +202,7 @@
                 setDrafts({});
                 setNewDraft(null);
                 setTests({});
+                setChainTest({});
                 setChainResult(null);
                 setStateFilter("all");
                 setSelected(new Set());
@@ -317,6 +342,7 @@
                     id: script.id, scriptName: script.name, findRegex: script.findRegex, replaceString: script.replaceString,
                     trimStrings: script.trimStrings, placement: script.placement, disabled: script.enabled === false,
                     markdownOnly: script.markdownOnly, promptOnly: script.promptOnly, runOnEdit: script.runOnEdit,
+                    substituteRegex: script.substituteRegex === null || script.substituteRegex === undefined ? 0 : script.substituteRegex,
                     minDepth: script.minDepth === null ? undefined : script.minDepth,
                     maxDepth: script.maxDepth === null ? undefined : script.maxDepth
                 };
@@ -415,6 +441,7 @@
 
             function patchDraft(entry, patch) {
                 const key = entry ? entry.key : "__new__";
+                patchTest(selectionId("global", key), {});
                 if (entry) {
                     setDrafts(function (current) {
                         const draft = current[key] || regexDraftFromEntry(entry);
@@ -428,31 +455,24 @@
 
             function startNew() {
                 setNewDraft(regexNewDraft());
+                setTests(function (current) { const next = { ...current }; delete next[selectionId("global", "__new__")]; return next; });
                 setFormError("");
                 setFilter("all");
                 setStateFilter("all");
                 setQuery("");
             }
 
-            function setTestInput(key, value) {
+            function patchTest(key, patch) {
                 setTests(function (current) {
-                    const previous = current[key] || {};
-                    return { ...current, [key]: { ...previous, input: value } };
+                    return { ...current, [key]: { ...current[key], ...patch, result: null } };
                 });
             }
 
-            async function runTest(key, script, layer, input) {
+            async function runPreview(scripts, state, options, done) {
                 setBusy(true); setError("");
                 try {
-                    const result = await rpc("previewRegexScripts", {
-                        text: input,
-                        scripts: [script],
-                        placement: 2,
-                        depth: 0,
-                        isMarkdown: layer !== "context",
-                        isEdit: false
-                    }, sessionId);
-                    setTests(function (current) { return { ...current, [key]: { input: input, layer: layer, result: result } }; });
+                    const result = await rpc("previewRegexScripts", { text: state.input ?? REGEX_SAMPLE, scripts, ...options }, sessionId);
+                    done(result);
                 } catch (err) { setError(String(err && err.message || err)); }
                 finally { setBusy(false); }
             }
@@ -463,24 +483,6 @@
                     .concat((data?.preset?.scripts || []).filter(function (entry) { return entry.enabled; }).map(function (entry) { return { source: "preset", entry: entry }; }))
                     .concat((data?.card?.scripts || []).filter(function (entry) { return entry.enabled; }).map(function (entry) { return { source: "card", entry: entry }; }));
                 return list.filter(function (item) { return !item.entry.invalid; });
-            }
-
-            async function runChain() {
-                const items = enabledScripts();
-                const scripts = items.map(function (item) { return regexEntryScript(item.entry); });
-                setBusy(true); setError("");
-                try {
-                    const result = await rpc("previewRegexScripts", {
-                        text: chainInput,
-                        scripts: scripts,
-                        placement: 2,
-                        depth: 0,
-                        isMarkdown: chainLayer !== "context",
-                        isEdit: false
-                    }, sessionId);
-                    setChainResult({ result: result, items: items, layer: chainLayer, text: chainInput });
-                } catch (err) { setError(String(err && err.message || err)); }
-                finally { setBusy(false); }
             }
 
             const matches = React.useCallback(function (entry) {
@@ -645,28 +647,63 @@
                 );
             }
 
+            function previewControls(state, options, patch) {
+                const identity = data?.previewIdentity || {};
+                const empty = globalThis.__dshTavernT?.("common.55a04b58") ?? "未设置";
+                return h(React.Fragment, null,
+                    h("div", { className: "dsh-tavern-rx-grid" },
+                        h(InlineField, { kind: "menu", label: globalThis.__dshTavernT?.("regexLibrary.previewPlacement") ?? "试运行位置",
+                            options: REGEX_PLACEMENTS.map(item => ({ value: item.id, label: item.label })), value: options.placement, disabled: busy,
+                            onCommit: placement => patch({ placement, isMarkdown: undefined }) }),
+                        h(InlineField, { kind: "number", label: globalThis.__dshTavernT?.("regexLibrary.previewDepth") ?? "试运行深度",
+                            integer: true, min: 0, value: options.depth, disabled: busy, onCommit: depth => patch({ depth }) }),
+                        h(InlineField, { kind: "menu", label: globalThis.__dshTavernT?.("regexLibrary.5bfbe824") ?? "作用层",
+                            options: [{ value: "display", label: globalThis.__dshTavernT?.("regexLibrary.f33b7f1f") ?? "显示层" }, { value: "context", label: globalThis.__dshTavernT?.("regexLibrary.1a044a3f") ?? "上下文层" }],
+                            value: options.isMarkdown ? "display" : "context", disabled: busy, onCommit: value => patch({ isMarkdown: value === "display" }) })),
+                    h("div", { className: "dsh-tavern-rx-grid" },
+                        h(InlineField, { kind: "text", label: globalThis.__dshTavernT?.("regexLibrary.previewChar") ?? "角色名", value: state.charName || "", placeholder: identity.charName || empty, disabled: busy, onCommit: charName => patch({ charName }) }),
+                        h(InlineField, { kind: "text", label: globalThis.__dshTavernT?.("regexLibrary.previewUser") ?? "玩家名", value: state.userName || "", placeholder: identity.userName || empty, disabled: busy, onCommit: userName => patch({ userName }) })),
+                    h("span", { className: "dsh-tavern-rx-hint" }, globalThis.__dshTavernT?.("regexLibrary.previewHint") ?? "名字留空时使用本局设定。临时输入仅用于试运行，不会保存。"));
+            }
+
+            function previewDiagnostics(result) {
+                if (!result) return null;
+                const labels = {
+                    disabled: globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用",
+                    placement: globalThis.__dshTavernT?.("regexLibrary.skipPosition") ?? "位置不符",
+                    layer: globalThis.__dshTavernT?.("regexLibrary.skipLayer") ?? "作用层不符",
+                    depth: globalThis.__dshTavernT?.("regexLibrary.skipDepth") ?? "深度不符",
+                    identity: globalThis.__dshTavernT?.("regexLibrary.skipIdentity") ?? "请补充规则所需的角色名或玩家名",
+                    edit: globalThis.__dshTavernT?.("regexLibrary.skipEdit") ?? "未开启编辑时执行",
+                    empty: globalThis.__dshTavernT?.("regexLibrary.dfb43b8a") ?? "查找正则不能为空"
+                };
+                const reasons = Object.entries(result.skipped || {}).map(([reason, count]) => labels[reason] + " × " + count);
+                return reasons.length ? h("span", { className: "dsh-tavern-rx-hint", role: "status" },
+                    (globalThis.__dshTavernT?.("regexLibrary.skipped") ?? "已跳过：") + reasons.join(" · ")) : null;
+            }
+
             function testPanel(source, entry, draft) {
-                const key = entry ? entry.key : "__new__";
-                const state = tests[key] || null;
+                const key = selectionId(source, entry ? entry.key : "__new__");
+                const state = tests[key] || {};
                 const script = draft ? regexDraftScript(draft) : regexEntryScript(entry);
-                const sourceEntry = draft || entry || {};
-                const layer = sourceEntry.promptOnly === true && sourceEntry.markdownOnly !== true ? "context" : "display";
-                const input = state && typeof state.input === "string" ? state.input : REGEX_SAMPLE;
-                const result = state && state.result;
+                const options = regexPreviewOptions(state, script);
+                const result = state.result;
                 return h("details", { className: "dsh-tavern-rx-test" },
-                    h("summary", null, (globalThis.__dshTavernT?.("regexLibrary.2d0d3fe9") ?? "试运行"), h("span", { className: "dsh-tavern-rx-hint" }, (globalThis.__dshTavernT?.("regexLibrary.7eb8b781") ?? "只跑当前这一条，按") + (layer === "context" ? (globalThis.__dshTavernT?.("regexLibrary.1a044a3f") ?? "上下文层") : (globalThis.__dshTavernT?.("regexLibrary.f33b7f1f") ?? "显示层")))),
+                    h("summary", null, (globalThis.__dshTavernT?.("regexLibrary.2d0d3fe9") ?? "试运行"), h("span", { className: "dsh-tavern-rx-hint" }, (globalThis.__dshTavernT?.("regexLibrary.7eb8b781") ?? "只跑当前这一条，按") + (!options.isMarkdown ? (globalThis.__dshTavernT?.("regexLibrary.1a044a3f") ?? "上下文层") : (globalThis.__dshTavernT?.("regexLibrary.f33b7f1f") ?? "显示层")))),
                     h("div", { className: "dsh-tavern-rx-test-body" },
+                        previewControls(state, options, patch => patchTest(key, patch)),
                         h(TextArea, {
-                            className: "dsh-tavern-rx-code", rows: 4, value: input, spellCheck: false, disabled: busy, label: (globalThis.__dshTavernT?.("regexLibrary.54dcc3b7") ?? "试运行文本"),
-                            onChange: function (text) { setTestInput(key, text); }
+                            className: "dsh-tavern-rx-code", rows: 4, value: state.input ?? REGEX_SAMPLE, spellCheck: false, disabled: busy, label: (globalThis.__dshTavernT?.("regexLibrary.54dcc3b7") ?? "试运行文本"),
+                            onChange: input => patchTest(key, { input })
                         }),
                         h("div", { className: "dsh-tavern-rx-test-actions" },
                             h("button", {
                                 className: "dsh-tavern-btn", type: "button", disabled: busy,
-                                onClick: function () { void runTest(key, script, layer, input); }
+                                onClick: () => runPreview([script], state, options, result => setTests(current => ({ ...current, [key]: { ...state, result } })))
                             }, (globalThis.__dshTavernT?.("common.0c3acd44") ?? "运行")),
                             result ? h("span", { className: "dsh-tavern-rx-test-meta" }, (result.applied && result.applied.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.87307ee4", { p0: result.applied.reduce(function (total, item) { return total + item.matches; }, 0) }) : ("匹配 " + result.applied.reduce(function (total, item) { return total + item.matches; }, 0) + " 处")) : (globalThis.__dshTavernT?.("regexLibrary.50a8c24a") ?? "没有命中")) + (result.warnings && result.warnings.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.0930c9be", { p0: result.warnings.length }) : (" · " + result.warnings.length + " 个警告")) : "")) : null
                         ),
+                        previewDiagnostics(result),
                         result ? h("pre", { className: "dsh-tavern-rx-test-out" }, result.text || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")) : null,
                         result && result.warnings && result.warnings.length ? h("p", { className: "dsh-tavern-rx-error" }, result.warnings.join("\n")) : null
                     )
@@ -816,23 +853,31 @@
 
             function chainPanel() {
                 const result = chainResult;
+                const options = regexPreviewOptions(chainTest);
+                function patchChain(patch) {
+                    setChainTest(current => ({ ...current, ...patch }));
+                    setChainResult(null);
+                }
+                function runChain() {
+                    const items = enabledScripts();
+                    return runPreview(items.map(item => regexEntryScript(item.entry)), chainTest, options, result => setChainResult({ result, items }));
+                }
                 return h("details", {
                     className: "dsh-tavern-rx-chain", open: chainOpen,
                     onToggle: function (event) { setChainOpen(event.currentTarget.open); }
                 },
                     h("summary", null, (globalThis.__dshTavernT?.("regexLibrary.5d2ba240") ?? "全链路试运行"), h("span", { className: "dsh-tavern-rx-hint" }, (globalThis.__dshTavernT?.("regexLibrary.4849fff7") ?? "全局 → 预设 → 人物卡"))),
                     h("div", { className: "dsh-tavern-rx-chain-body" },
+                        previewControls(chainTest, options, patchChain),
                         h(TextArea, {
-                            className: "dsh-tavern-rx-code", rows: 5, value: chainInput, spellCheck: false, disabled: busy, label: (globalThis.__dshTavernT?.("regexLibrary.789960fa") ?? "全链路试运行文本"),
-                            onChange: function (text) { setChainInput(text); }
+                            className: "dsh-tavern-rx-code", rows: 5, value: chainTest.input ?? REGEX_SAMPLE, spellCheck: false, disabled: busy, label: (globalThis.__dshTavernT?.("regexLibrary.789960fa") ?? "全链路试运行文本"),
+                            onChange: input => patchChain({ input })
                         }),
                         h("div", { className: "dsh-tavern-rx-chain-tools" },
-                            h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("regexLibrary.5bfbe824") ?? "作用层"), hideLabel: true, value: chainLayer, disabled: busy,
-                                options: [{ value: "display", label: (globalThis.__dshTavernT?.("regexLibrary.f33b7f1f") ?? "显示层") }, { value: "context", label: (globalThis.__dshTavernT?.("regexLibrary.1a044a3f") ?? "上下文层") }],
-                                onCommit: function (value) { setChainLayer(value); } }),
                             h("button", { className: "dsh-tavern-btn", type: "button", disabled: busy, onClick: function () { void runChain(); } }, (globalThis.__dshTavernT?.("common.0c3acd44") ?? "运行")),
                             result ? h("span", { className: "dsh-tavern-rx-test-meta" }, result.result.applied.length + (globalThis.__dshTavernT?.("regexLibrary.6ed75c34") ?? " 条命中") + (result.result.warnings.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.0930c9be", { p0: result.result.warnings.length }) : (" · " + result.result.warnings.length + " 个警告")) : "")) : null
                         ),
+                        previewDiagnostics(result?.result),
                         result ? h("div", { className: "dsh-tavern-rx-steps" },
                             result.result.applied.map(function (applied) {
                                 const item = result.items[applied.index];

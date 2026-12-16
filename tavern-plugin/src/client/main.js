@@ -288,6 +288,54 @@ window.__ModuleLoader__.load({
 		// The import checks the format and says what it accepts.
 		const TAVERN_CARD_FILE_ACCEPT = undefined;
 
+		async function inflatePngDeflate(compressed, maxBytes = 32 * 1024 * 1024) {
+			if (typeof DecompressionStream !== "function") return null;
+			const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate"));
+			const reader = stream.getReader();
+			const chunks = [];
+			let total = 0;
+			try {
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					total += value.byteLength;
+					if (total > maxBytes) {
+						await reader.cancel().catch(() => {});
+						return null;
+					}
+					chunks.push(value);
+				}
+			} catch (_) {
+				return null;
+			} finally {
+				try { reader.releaseLock(); } catch (_) {}
+			}
+			const out = new Uint8Array(total);
+			let offset = 0;
+			for (const chunk of chunks) {
+				out.set(chunk, offset);
+				offset += chunk.byteLength;
+			}
+			return out;
+		}
+
+		function normalizeBrowserCardChunkBase64(bytes) {
+			try {
+				const decoder = new TextDecoder("utf-8");
+				let text = decoder.decode(bytes);
+				if (!text.trimStart().startsWith("{")) {
+					const compact = text.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+					const raw = atob(compact.padEnd(Math.ceil(compact.length / 4) * 4, "="));
+					const bin = new Uint8Array(raw.length);
+					for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
+					text = decoder.decode(bin);
+				}
+				const parsed = JSON.parse(text);
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return bytesToBase64(new TextEncoder().encode(text));
+			} catch (_) {}
+			return null;
+		}
+
 		function parseCardFile(file) {
 			const name = String(file.name || "");
 			if (name.toLowerCase().endsWith(".json")) {
@@ -296,31 +344,63 @@ window.__ModuleLoader__.load({
 			// a card bundle ZIP picked here gets pointed at its own importer.
 			const ZIP_CARD_HINT = (globalThis.__dshTavernT?.("main.85e4af42") ?? "这是卡 ZIP，请用「导入卡 ZIP」打开");
 			if (name.toLowerCase().endsWith(".zip")) return Promise.reject(new Error(ZIP_CARD_HINT));
-			return file.arrayBuffer().then(function (buf) {
+			return file.arrayBuffer().then(async function (buf) {
 				const bytes = new Uint8Array(buf);
 				if (bytes.length > 4 && ascii(bytes, 0, 4) === "PK\x03\x04") throw new Error(ZIP_CARD_HINT);
 				if (bytes.length <= 8 || ascii(bytes, 0, 8) !== "\x89PNG\r\n\x1a\n") {
 					throw new Error((globalThis.__dshTavernT?.("main.ca68c1fa") ?? "无法识别的人物卡文件（需要 PNG、JSON、CHARX 或 DSH 人物卡 .dshcard）"));
 				}
+				let b64 = null, hasV3 = false;
 				let off = 8;
-				while (off + 8 <= bytes.length) {
+				while (off + 12 <= bytes.length) {
 					const len = (((bytes[off] << 24) | (bytes[off + 1] << 16) | (bytes[off + 2] << 8) | bytes[off + 3])) >>> 0;
 					const type = ascii(bytes, off + 4, 4);
-					if (type === "tEXt" && off + 8 + len <= bytes.length) {
-						const dataOff = off + 8;
+					const dataOff = off + 8;
+					const dataEnd = dataOff + len;
+					if (dataEnd + 4 > bytes.length) throw new Error((globalThis.__dshTavernT?.("main.92fa855f") ?? "无法读取人物卡，请确认文件类型正确，或重新获取完整文件后再试。"));
+					if (type === "tEXt" || type === "zTXt" || type === "iTXt") {
 						let nul = -1;
-						for (let i = 0; i < len; i++) {
-							if (bytes[dataOff + i] === 0) { nul = i; break; }
+						const kwLimit = Math.min(dataEnd, dataOff + 80);
+						for (let i = dataOff; i < kwLimit; i++) {
+							if (bytes[i] === 0) { nul = i - dataOff; break; }
 						}
-						if (nul >= 0) {
-							const keyword = ascii(bytes, dataOff, nul);
-							const value = ascii(bytes, dataOff + nul + 1, len - nul - 1);
-							if (keyword === "chara" || keyword === "ccv3") return { kind: "png", name: name, b64: value };
+						if (nul > 0) {
+							const lower = ascii(bytes, dataOff, nul).toLowerCase();
+							if (lower === "ccv3" || (!hasV3 && lower === "chara")) {
+								let chunkBytes = null;
+								const pos = dataOff + nul + 1;
+								if (type === "tEXt") {
+									chunkBytes = bytes.subarray(pos, dataEnd);
+								} else if (type === "zTXt") {
+									if (pos < dataEnd && bytes[pos] === 0) chunkBytes = await inflatePngDeflate(bytes.subarray(pos + 1, dataEnd));
+								} else if (type === "iTXt") {
+									if (pos + 2 <= dataEnd) {
+										const compFlag = bytes[pos], compMethod = bytes[pos + 1];
+										let langSep = -1;
+										for (let i = pos + 2; i < dataEnd; i++) if (bytes[i] === 0) { langSep = i; break; }
+										if (langSep >= 0) {
+											let transSep = -1;
+											for (let i = langSep + 1; i < dataEnd; i++) if (bytes[i] === 0) { transSep = i; break; }
+											if (transSep >= 0) {
+												const textSlice = bytes.subarray(transSep + 1, dataEnd);
+												if (compFlag === 0) chunkBytes = textSlice;
+												else if (compFlag === 1 && compMethod === 0) chunkBytes = await inflatePngDeflate(textSlice);
+											}
+										}
+									}
+								}
+								const candidate = chunkBytes && normalizeBrowserCardChunkBase64(chunkBytes);
+								if (candidate) {
+									b64 = candidate;
+									hasV3 = lower === "ccv3";
+								}
+							}
 						}
 					}
 					if (type === "IEND") break;
-					off += 12 + len;
+					off = dataEnd + 4;
 				}
+				if (b64) return { kind: "png", name: name, b64: b64 };
 				throw new Error((globalThis.__dshTavernT?.("main.9e6ae9ab") ?? "PNG 中未找到角色卡数据（chara/ccv3 文本块）"));
 			});
 		}
@@ -1234,6 +1314,24 @@ window.__ModuleLoader__.load({
 // @include runtime/helper-generation-api.js
 // @include runtime/helper-event-api.js
 // @include-domain tavern-regex-engine.js
+const tavernReasoningRegexEngine = createTavernRegexEngine();
+function formatTavernReasoningText(text, options = {}) {
+    const source = String(text ?? "");
+    const view = options && options.view;
+    const scripts = Array.isArray(options?.scripts) ? options.scripts : (Array.isArray(view?.reasoningRegexScripts) ? view.reasoningRegexScripts : null);
+    if (!source || !scripts || scripts.length === 0) return source;
+    const charName = options.charName ?? view?.tavernHelper?.characterName ?? view?.card?.name ?? "";
+    const userName = options.userName ?? view?.playerName ?? view?.tavernHelper?.playerName ?? "";
+    const rawDepth = Number(options.depth);
+    return tavernReasoningRegexEngine.applyTavernRegexText(source, scripts, {
+        placement: 6,
+        isMarkdown: true,
+        isEdit: false,
+        depth: Number.isFinite(rawDepth) && rawDepth >= 0 ? rawDepth : 0,
+        charName: String(charName || ""),
+        userName: String(userName || "")
+    }).text;
+}
 // @include-domain tavern-helper-regex-api.js
 // @include-domain response-classification.js
 // @include-domain chat-import-batch.js

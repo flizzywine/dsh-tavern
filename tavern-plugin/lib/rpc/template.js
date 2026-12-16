@@ -65,7 +65,7 @@ export function createTemplateHandlers(deps) {
         signal.throwIfAborted()
         const backgroundCall = opts => callModel({ ...opts, background: true, signal })
         if (method === 'generateTavernHelperRaw' && args.completion) return { text: await generateHelperCompletion(args.completion, { callModel: backgroundCall, sessionId: chat.sessionId }) }
-        const context = { callModel: backgroundCall, sessionId: chat.sessionId, history: helperGenerationHistory(chat), signal,
+        const context = { callModel: backgroundCall, resolveHelperModel: deps.resolveHelperModel, sessionId: chat.sessionId, history: helperGenerationHistory(chat), signal,
           loadWorldbookTemplates: async () => {
             const [globalVariables, { settings }] = await Promise.all([
               readPromptTemplateGlobalVariables(), tavernScriptHostAdapter.readGlobalPromptTemplateSettings()
@@ -77,8 +77,9 @@ export function createTemplateHandlers(deps) {
         if (method === 'generateTavernHelperRaw' && !defaultOrder) {
           const card = rawCardContextNeeded(args.config) ? await readChatCard(chat) : undefined
           const worldBook = rawWorldContextNeeded(args.config) ? await worldBooks.bound(chat.cardPath, card, chat) : undefined
+          const extensions = worldBook ? await readCardExtensions?.(chat.cardPath, chat) : undefined
           signal.throwIfAborted()
-          return { text: await generateHelperRaw(args.config, { ...context, chat, card, worldBook }) }
+          return { text: await generateHelperRaw(args.config, { ...context, chat, card, worldBook, extensions, presetRegexScripts: chat.runtimePresetSnapshot?.regexScripts }) }
         }
         const config = defaultOrder || args.config
         validateHelperGenerateConfig(config)

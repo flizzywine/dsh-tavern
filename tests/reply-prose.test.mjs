@@ -32,3 +32,16 @@ test('Helper 切换或改写 swipe 时，正文按保存时的提示词正则重
   assert.deepEqual(row.swipes, ['甲<status>hp=7</status>', '丙<status>hp=1</status>'])
   assert.deepEqual(replyProseProblems(row, { regexScripts }), [])
 })
+
+test('Helper 改写插件回复也遵循宿主开关、身份与通道，跳过写入宏', () => {
+  for (const active of [true, false]) {
+    const row = { ...savedRound('旧'), bodyRegenerationProcessed: true, bodyHostRegexApplied: active }
+    const chat = { cardName: 'A+B', macroState: { userName: 'P' }, messages: [row] }
+    replaceTavernHelperMessages(chat, [{ message_id: 0, message: 'A+B {{setvar::x::1}}' }], {
+      regexScripts: [{ findRegex: '/{{char}}/g', replaceString: 'N', placement: [2], substituteRegex: 2, promptOnly: true }]
+    })
+    assert.equal(row.text, (active ? 'N' : 'A+B') + ' {{setvar::x::1}}')
+    assert.equal(row.sourceText, 'A+B {{setvar::x::1}}')
+    assert.deepEqual(chat.macroState, { userName: 'P' })
+  }
+})

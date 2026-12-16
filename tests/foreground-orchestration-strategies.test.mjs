@@ -622,3 +622,113 @@ test('submit_story 默认不携带，由输出走工具调用（单局或全局�
   )
   assert.deepEqual(pureOverrideOff.tools, [])
 })
+
+test('play-card-snapshot 保留易变宏且单轮多步工具循环冻结时钟与骰子种子', async () => {
+  const { createContextPlanner } = await import('../tavern-plugin/lib/domain/context-planner.js')
+  const planner = createContextPlanner({ prompt: () => 'story-prompt' })
+  const planned = await planner.plan({
+    purpose: 'play-card-snapshot',
+    card: { name: '卡名', description: '简介={{char}}/{{time}}/{{roll::1d6}}', personality: '温和', scenario: '书店', mes_example: '' },
+    chat: { mode: 'story', macroState: { userName: '旅人' }, messages: [{ role: 'user', text: ' hi ' }] },
+    worldBookContext: '常驻：{{isodate}} {{lastMessage}}'
+  })
+  assert.match(planned.text, /简介=卡名\/\{\{time\}\}\/\{\{roll::1d6\}\}/)
+  assert.match(planned.text, /常驻：\{\{isodate\}\} \{\{lastMessage\}\}/)
+
+  const preset = {
+    front: { entries: [{ id: 'f1', role: 'system', content: '前段={{char}} {{time}} {{roll::1d6}}' }], text: '前段={{char}} {{time}} {{roll::1d6}}' },
+    middle: { entries: [{ id: 'm1', role: 'system', content: '中段={{datetimeformat::YYYY-MM-DD HH:mm:ss}} {{roll::1d1000000}} {{pick::A,B,C,D}}' }], text: '' },
+    back: { entries: [{ id: 'b1', role: 'user', content: '后段={{isotime}} {{roll::1d1000000}}' }], text: '' }
+  }
+  const stagedRequests = new Map()
+  const strategy = createNativePlayOrchestrationStrategy({
+    stagedRequests,
+    modeFor: async () => 'story',
+    filterMessages: value => value,
+    resolvePreset: async () => preset,
+    prepareTurn: async () => ({ frame: { userInput: { sourceText: '测试', projectedText: '测试' } } }),
+    appendFrame: ({ messages }) => ({ messages, receipt: {} }),
+    recordFrame() {}
+  })
+  const messages = [userMessage('测试')]
+  await strategy.prepareStep({
+    sessionId: 'clock-lock',
+    chat: { cardName: '角色', macroState: { userName: '玩家' } },
+    payload: { turn: 5, step: 1, messages },
+    decision: { kind: 'enter', messages }
+  })
+  const step1Snapshot = structuredClone(stagedRequests.get('clock-lock').snapshot)
+  const step1Proj = strategy.projectRequest({ sessionId: 'clock-lock', system: 'sys', messages })
+  await new Promise(resolve => setTimeout(resolve, 1100))
+  await strategy.prepareStep({
+    sessionId: 'clock-lock',
+    chat: { cardName: '角色', macroState: { userName: '玩家' } },
+    payload: { turn: 5, step: 2, messages },
+    decision: { kind: 'enter', messages }
+  })
+  const step2Snapshot = structuredClone(stagedRequests.get('clock-lock').snapshot)
+  const step2Proj = strategy.projectRequest({ sessionId: 'clock-lock', system: 'sys', messages })
+  assert.equal(step1Snapshot.front.text, '前段=角色 {{time}} {{roll::1d6}}')
+  assert.equal(step1Snapshot.middle.text, step2Snapshot.middle.text, '同轮 step 2 必须与 step 1 的 middle 逐字节一致')
+  assert.equal(step1Snapshot.back.text, step2Snapshot.back.text, '同轮 step 2 必须与 step 1 的 back 逐字节一致')
+  assert.ok(step1Proj && step2Proj)
+  assert.deepEqual(step1Proj.messages, step2Proj.messages, '同轮多步投影后的请求消息须逐字节一致')
+  await strategy.prepareStep({
+    sessionId: 'clock-lock',
+    chat: { cardName: '角色', macroState: { userName: '玩家' } },
+    payload: { turn: 6, step: 1, messages },
+    decision: { kind: 'enter', messages }
+  })
+  const nextTurnSnapshot = stagedRequests.get('clock-lock').snapshot
+  assert.notEqual(step1Snapshot.middle.text, nextTurnSnapshot.middle.text, '新轮次须重新滚动时钟与随机种子')
+})
+
+test('预设从系统装配到请求沿用角色和玩家信息，本轮聊天摘要不受工具步骤影响', async () => {
+  const preset = {
+    front: { entries: [{ id: 'front', role: 'system', content: '职业={{description}}/{{persona}} {{setvar::tag::abc}}{{time}}' }] },
+    middle: { entries: [{ id: 'middle', role: 'system', content: '模型={{model}} 预算={{maxPrompt}} {{getvar::tag}}' }] },
+    back: { entries: [{ id: 'back', role: 'user', content: '玩家={{persona}} 最新={{lastMessage}}/{{lastUserMessage}} 楼层={{lastMessageId}}/{{lastUserMessageId}} 角色={{lastCharMessage}}' }] }
+  }
+  const chat = { id: 'game', mode: 'story', cardName: 'Al', cardDefinitionSnapshot: { name: 'Al', description: 'novelist' },
+    macroState: { userName: 'Ann' }, playerPersona: { description: '{{user}}: doctor' },
+    messages: [{ stub: true }], timeline: { branchId: 'b' } }
+  const stagedRequests = new Map()
+  let reads = 0
+  const strategy = createNativePlayOrchestrationStrategy({
+    stagedRequests, modeFor: async () => 'story', filterMessages: v => v, resolvePreset: async () => preset,
+    visibleTools: async () => [], controlledToolNames: new Set(),
+    readRequestHistoryChat: async () => { reads++; return { ...chat, messages: [{ role: 'assistant', text: 'B' }] } },
+    resolveMacroModel: async () => ({ model: 'model-a', maxPrompt: 16384 }),
+    prepareTurn: async ({ userText }) => ({ frame: { userInput: { projectedText: userText } } }),
+    appendFrame: ({ messages }) => ({ messages, receipt: {} }), recordFrame() {}
+  })
+  const sessionId = 'game'
+  const assemble = async (pureWriter) => (await strategy.assembleSystemPrompt({ tools: [] }, { sessionId, chat, pureWriter }))
+    .sections.find(s => s.name === 'tavern:runtime-preset-front')?.text
+  const normal = await assemble(null)
+  const pure = await assemble({})
+  const prepare = async (step, text) => {
+    const messages = text ? [userMessage(text)] : []
+    await strategy.prepareStep({ sessionId, chat, requestId: 'req', payload: { turn: 2, step, messages }, decision: { messages } })
+    return stagedRequests.get(sessionId).snapshot
+  }
+  const first = await prepare(1, 'hey')
+  assert.equal(first.front.text, '职业=novelist/Ann: doctor {{time}}')
+  assert.equal(normal, first.front.text)
+  assert.equal(pure, normal)
+  assert.equal(first.middle.text, '模型=model-a 预算=16384 abc')
+  assert.equal(first.back.text, '玩家=Ann: doctor 最新=hey/hey 楼层=1/1 角色=B')
+  chat.messages = [{ role: 'assistant', text: 'late edit' }]
+  const again = await prepare(2, '')
+  assert.deepEqual(again, first)
+  assert.equal(reads, 1)
+  assert.deepEqual(chat.macroState, { userName: 'Ann' })
+  strategy.clearRequestState(sessionId)
+  const fresh = await prepare(1, 'new')
+  assert.match(fresh.back.text, /最新=new\/new .*角色=late edit/)
+  chat.messages = [{ role: 'assistant', messageUid: 'cut', turn: 1, text: '已压缩' },
+    { role: 'user', text: '隐藏', tavernHidden: true }, { role: 'assistant', text: '保留', turn: 2 }]
+  chat.compaction = { version: 1, throughMessageUid: 'cut', throughTurn: 1, volumes: [{ throughTurn: 1, summary: '摘要' }] }
+  preset.back.entries[0].content = '首条={{firstIncludedMessageId}} 当前={{lastMessageId}}'
+  assert.equal((await prepare(1, '再来')).back.text, '首条=2 当前=3')
+})

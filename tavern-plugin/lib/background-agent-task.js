@@ -348,6 +348,8 @@ export function createBackgroundAgentTask(options) {
         if (!decision.messages.some(omitCatalog)) return decision
         return { ...decision, messages: decision.messages.filter(message => !omitCatalog(message)) }
       }, { prepend: true })
+      // A background agent can serve several tasks. Reuse a resolved snapshot
+      // only during this particular task's tool loop; never retain chat rows.
       childCtx.on('agent/pre-step', async function ({ agent, turn, step }, next) {
         let decision = await next()
         if (!descriptorAppended && decision.kind === 'enter') {
@@ -381,16 +383,19 @@ export function createBackgroundAgentTask(options) {
           messages.splice(taskIndex, 0, hints)
           return { ...decision, messages }
         }
-        const snapshot = typeof options.resolveRuntimePresetSnapshot === 'function'
-          ? await options.resolveRuntimePresetSnapshot({
+        if (step === 1 || state.presetTurn?.turn !== turn || state.presetTurn?.input !== input) {
+          const snapshot = typeof options.resolveRuntimePresetSnapshot === 'function' ? await options.resolveRuntimePresetSnapshot({
             sessionId: input.sessionId,
             agentSessionId: agent.session.id,
+            selection: state.modelSelection.current, signal: input.signal,
             turn,
             step,
             operation: input.task || 'background',
             ...(input.preset !== undefined ? { preset: input.preset } : {})
-          })
-          : null
+          }) : null
+          state.presetTurn = { turn, input, snapshot }
+        }
+        const snapshot = state.presetTurn.snapshot
         const messageOptions = { scope: 'background', turn, step }
         if (typeof options.stageRuntimePresetSnapshot === 'function') {
           options.stageRuntimePresetSnapshot({ sessionId: agent.session.id, turn, step, snapshot, scope: 'background' })
@@ -866,6 +871,7 @@ export function createBackgroundAgentTask(options) {
       state.pendingRequiredTools = null
       state.taskToolNames = undefined
       state.pendingTurnContext = ''
+      state.presetTurn = null
       try {
         for (const dispose of settlementToolDisposers.reverse()) await dispose()
       } finally { await removeTaskTools() }

@@ -34,12 +34,15 @@ export function createRegexHandlers({ regexManager, str }) {
     },
     async previewRegexScripts(args) {
       return await regexManager.preview({
+        sessionId: args?.sessionId,
         text: args && args.text,
         scripts: args && args.scripts,
         placement: args && args.placement,
         depth: args && args.depth,
         isMarkdown: args && args.isMarkdown,
-        isEdit: args && args.isEdit
+        isEdit: args && args.isEdit,
+        charName: args && args.charName,
+        userName: args && args.userName
       })
     }
   }

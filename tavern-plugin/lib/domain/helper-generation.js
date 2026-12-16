@@ -1,8 +1,11 @@
-import { assertHelperWorldPrompt, compileHelperGenerate, helperCardPromptFields, helperGenerationInjects, helperGenerationWorld, helperWorldDepthPrompt, helperWorldPromptPosition } from './helper-generation-prompts.js'
+import { assertHelperWorldPrompt, compileHelperGenerate, helperCardPromptFields, helperGenerationInjects, helperGenerationWorld, helperWorldContent, helperWorldDepthPrompt, helperWorldPromptPosition, validateHelperGenerateConfig } from './helper-generation-prompts.js'
 import { promptOrder } from './worldbook-activation.js'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
 import { randomUUID } from 'node:crypto'
 import { playerPersonaDescription } from './player-personas.js'
+import { deriveMessageContext } from './tavern-macro-engine.js'
+import { needsPromptBudget } from './runtime-presets.js'
+import { composeTavernRegexScripts } from './card-extension-reading.js'
 
 /** DSH Message requires identity and attribution even for independent requests. */
 export function identifyHelperModelMessages(messages) {
@@ -10,9 +13,23 @@ export function identifyHelperModelMessages(messages) {
     source: message.source || { kind: 'plugin:dsh-tavern' } }))
 }
 
+// Select the route once, after sampling defaults are known. Only host code may
+// supply this resolver; custom_api cannot change the actual model selection.
+async function helperRoute(context, sampling, config) {
+  if (!context.resolveHelperModel) return {}
+  const { card, presetSnapshot: preset, worldBook, chat } = context
+  const needsBudget = [card?.description, card?.personality, card?.scenario, card?.mes_example,
+    card?.system_prompt, card?.post_history_instructions, chat?.playerPersona?.description,
+    preset?.text, config.user_input, ...Object.values(config.overrides || {})].some(needsPromptBudget)
+    || [preset?.compatibilityPreset, preset?.front, preset?.middle, preset?.back, worldBook?.view]
+      .some(group => group?.entries?.some(entry => needsPromptBudget(entry?.content)))
+    || [chat?.tavernScriptPrompts, config.injects].some(list => list?.some(entry => needsPromptBudget(entry?.content)))
+  return context.resolveHelperModel(context.sessionId, sampling.maxTokens, needsBudget, context.signal)
+}
+
 /** Compile actual DSH card/preset/worldbook context without Session writes. */
 export async function generateHelper(config, context) {
-  const ordered_prompts = await compileHelperGenerate(config, context)
+  validateHelperGenerateConfig(config)
   const document = context.presetSnapshot?.compatibilityPresetDocument || {}
   const sampling = { ...config.custom_api }
   for (const [key, fallback] of [['temperature', document.temperature], ['max_tokens', document.openai_max_tokens ?? document.max_completion_tokens ?? document.max_tokens]]) {
@@ -24,7 +41,9 @@ export async function generateHelper(config, context) {
     } else sampling[key] = value
   }
   delete sampling.max_completion_tokens
-  return generateHelperRaw({ ordered_prompts, custom_api: sampling }, context)
+  const route = await helperRoute(context, helperSampling(sampling), config)
+  const ordered_prompts = await compileHelperGenerate(config, { ...context, ...route })
+  return generateHelperRaw({ ordered_prompts, custom_api: sampling }, { ...context, route })
 }
 
 /**
@@ -49,7 +68,8 @@ export function rawCardContextNeeded(config) {
 }
 
 /** Compile the explicitly ordered, text-only generateRaw contract without Session writes. */
-export async function generateHelperRaw(config, { callModel, sessionId = '', history = [], chat = {}, card = {}, worldBook, loadWorldbookTemplates, signal }) {
+export async function generateHelperRaw(config, context) {
+  const { callModel, sessionId = '', history = [], chat = {}, card = {}, worldBook, loadWorldbookTemplates, signal } = context
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('generateRaw 参数必须是对象')
   // 此处一次性返回全文；客户端根据 should_stream 补发兼容流式事件。
   const allowed = new Set(['ordered_prompts', 'user_input', 'max_chat_history', 'should_stream', 'should_silence', 'overrides', 'generation_id', 'custom_api', 'injects'])
@@ -77,14 +97,24 @@ export async function generateHelperRaw(config, { callModel, sessionId = '', his
   const explicitUser = config.ordered_prompts.includes('user_input')
   const withHistory = config.ordered_prompts.includes('chat_history')
   const selected = limit === 'all' ? history : limit === 0 ? [] : history.slice(-limit)
+  const sampling = helperSampling(config.custom_api)
+  const route = context.route ?? await helperRoute(context, sampling, config)
   const world = worldBook && rawWorldContextNeeded(config) ? await helperGenerationWorld({ worldBook, chat, card, history: selected, userInput: config.user_input || '', injects, loadWorldbookTemplates, signal }) : null
   signal?.throwIfAborted()
   const worldPrompts = promptOrder(world?.entries || [])
-  const worldAt = position => worldPrompts.filter(entry => helperWorldPromptPosition(entry) === position).filter(entry => {
+  const regexScripts = composeTavernRegexScripts(context.extensions, context.presetRegexScripts ?? context.presetSnapshot?.regexScripts, chat.regexOverrides?.preset)
+  const worldAt = position => worldPrompts.filter(entry => helperWorldPromptPosition(entry) === position).flatMap(entry => {
     assertHelperWorldPrompt(world, entry, 'generateRaw')
-    return entry.content
+    const content = helperWorldContent(entry, regexScripts, chat, card)
+    return content ? [{ ...entry, content }] : []
   })
-  const render = value => resolveRuntimeMacroText(value, { charName: card?.name, macroState: chat.macroState }).text
+  let macros
+  const render = value => {
+    macros ??= { charName: card?.name, card, macroState: chat.macroState, chatId: chat.id || chat.sessionId, persona: playerPersonaDescription(chat, card?.name),
+      messageContext: deriveMessageContext({ messages: selected, currentInput: { text: config.user_input } }),
+      model: route.model, maxPrompt: route.maxPrompt, now: Date.now() }
+    return resolveRuntimeMacroText(value, macros).text
+  }
   const depthPrompts = [...(!withHistory || overrides.chat_history?.with_depth_entries === false ? [] : worldAt(4).map(helperWorldDepthPrompt)),
     ...injects.filter(entry => entry.position === 'in_chat')]
   for (const prompt of config.ordered_prompts) {
@@ -116,7 +146,7 @@ export async function generateHelperRaw(config, { callModel, sessionId = '', his
   }
   if (!explicitUser && !withHistory) append('user', config.user_input || '')
   if (!messages.length) throw new Error('generateRaw 提示词不能为空')
-  return await callModel({ sessionId, messages, system: '', ...helperSampling(config.custom_api) })
+  return await callModel({ sessionId, messages, system: '', ...sampling, ...(route.selection ? { selection: route.selection } : {}) })
 }
 
 // Connection/model fields are intentionally ignored: selection belongs to the host.

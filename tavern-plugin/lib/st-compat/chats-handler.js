@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { dshChatToStJsonl } from '../domain/conversation-st-export.js'
 import {
   parseRequestBody,
   sanitizeFilename,
@@ -6,51 +7,25 @@ import {
   sendText,
 } from './storage.js'
 
-export function dshChatToStJsonl(chat, userName = 'User') {
-  if (!chat || typeof chat !== 'object') return []
-  const charName = String(chat.cardName || chat.cardDefinitionSnapshot?.name || 'Character')
-  const header = {
-    user_name: userName,
-    character_name: charName,
-    create_date: chat.createdAt ? new Date(chat.createdAt).toISOString() : new Date().toISOString(),
-    chat_metadata: {
-      dsh_session_id: chat.sessionId || chat.id || '',
-      note_prompt: '',
-      ...(chat.chatMetadata && typeof chat.chatMetadata === 'object' ? chat.chatMetadata : {}),
-    },
-  }
-  const messages = Array.isArray(chat.messages) ? chat.messages : []
-  const rows = [header]
-  for (const msg of messages) {
-    const isUser = msg.role === 'user'
-    const isSystem = msg.role === 'system'
-    const text = typeof msg.content === 'string'
-      ? msg.content
-      : (typeof msg.text === 'string' ? msg.text : '')
-    rows.push({
-      name: isUser ? userName : (msg.name || charName),
-      is_user: isUser,
-      is_system: isSystem,
-      send_date: msg.createdAt ? new Date(msg.createdAt).toISOString() : '',
-      mes: text,
-      swipes: Array.isArray(msg.swipes) ? msg.swipes : [text],
-      swipe_id: Number.isInteger(msg.swipe_id) ? msg.swipe_id : 0,
-      extra: msg.extra && typeof msg.extra === 'object' ? msg.extra : {},
-    })
-  }
-  return rows
-}
+export { dshChatToStJsonl }
 
 export function serializeJsonl(rows) {
   return (Array.isArray(rows) ? rows : []).map(row => JSON.stringify(row)).join('\n') + '\n'
 }
 
 export function parseJsonl(text) {
-  const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
   const out = []
   for (const line of lines) {
     try {
-      out.push(JSON.parse(line))
+      const parsed = JSON.parse(line)
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === 'object' && !Array.isArray(item)) out.push(item)
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        out.push(parsed)
+      }
     } catch {
       // Skip malformed line
     }
@@ -63,7 +38,7 @@ export function createChatsHandler({
   chatForSession,
   listSessions,
   saveSessionChat,
-  userName = 'User',
+  userName,
 }) {
   const GROUPS_FILE = 'groups.json'
 
@@ -263,10 +238,16 @@ export function createChatsHandler({
         if (isGroup) {
           rows = await readGroupChat(body.file || body.id)
         } else {
-          rows = await readCompatChat(body.avatar_url || body.ch_name, body.file || body.file_name)
+          const charKey = body.avatar_url || body.ch_name || ''
+          const fileName = String(body.file || body.file_name || '').trim()
+          if (charKey && fileName) {
+            rows = await readCompatChat(charKey, fileName)
+          }
           if (!rows && sessionId && typeof chatForSession === 'function') {
             const chat = await chatForSession(sessionId).catch(() => null)
-            if (chat) rows = dshChatToStJsonl(chat, userName)
+            if (chat && (!fileName || matchesActiveSession(chat, fileName, false))) {
+              rows = dshChatToStJsonl(chat, userName)
+            }
           }
         }
         if (!rows) {
@@ -274,9 +255,10 @@ export function createChatsHandler({
           return true
         }
         if (format === 'txt') {
+          const fallbackUser = userName || 'User'
           const text = rows
             .filter(r => typeof r.mes === 'string')
-            .map(r => `${r.name || (r.is_user ? userName : 'Character')}: ${r.mes}`)
+            .map(r => `${r.name || (r.is_user ? fallbackUser : 'Character')}: ${r.mes}`)
             .join('\n\n')
           sendText(res, 200, text)
           return true

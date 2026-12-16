@@ -496,7 +496,8 @@
 			}
 			function tavernAssistantViewPaths(turn, eager = true) {
 				return ["mode", eager ? "tavernHelper" : "$helperAvailable",
-					"cardSave", "tavernRuntimePolicy", "tavernMvuRuntime", "statusBarPlacement", "regenInProgress", "replacingDshTurns", "suppressedDshTurns", "displayRoundOrder"].map(field => [field]).concat([["$projectionTurn", String(turn)], ["$projectionLatestTurn", String(turn)]]);
+					"reasoningRegexScripts", "playerName",
+					"cardSave", "tavernRuntimePolicy", "tavernMvuRuntime", "statusBarPlacement", "regenInProgress", "replacingDshTurns", "suppressedDshTurns", "displayRoundOrder"].map(field => [field]).concat([["card", "name"], ["$projectionTurn", String(turn)], ["$projectionLatestTurn", String(turn)]]);
 			}
 			function tavernReceiptViewPaths(turn, receipt, latest) {
 				const paths = [["$mvuReceiptTurn", String(turn)], ["$settlementOwner", String(turn)], ["polishedTurns"], ["autoPolishedTurns"]];
@@ -881,9 +882,12 @@
 					});
 				}
 				const live = blocks.length > 0 && tavernTurnReasoningIsLive(props.turn, props.fallbackBlocks, props.streaming === true);
-				const text = blocks.map(function (block) { return String(block.text || ""); }).join("\n\n");
+				const rawText = blocks.map(function (block) { return String(block.text || ""); }).join("\n\n");
+				const text = typeof formatTavernReasoningText === "function"
+					? formatTavernReasoningText(rawText, { view: props.reasoningView, depth: props.depth })
+					: rawText;
 				const scroll = tavernReasoningAutoScroll(live, text);
-				if (!blocks.length) return null;
+				if (!blocks.length || !text) return null;
 				return React.createElement("details", {
 					ref: scroll ? scroll.detailsRef : undefined,
 					className: "dsh-tavern-assistant-reasoning dsh-tavern-stream-reasoning",
@@ -919,10 +923,12 @@
 				const streamReasoning = typeof useTavernReasoningStreamEnabled === "function"
 					? useTavernReasoningStreamEnabled()
 					: (typeof tavernReasoningStreamEnabled === "function" && tavernReasoningStreamEnabled());
+				const reasoningView = typeof liveTavernView !== "undefined" && props.sessionId ? liveTavernView.getSnapshot(props.sessionId).view : null;
 				if (!streamReasoning) {
 					return React.createElement(TavernReasoningSeat, {
 						blocks: props.node.data.blocks,
-						streaming: props.node.data.status === "running"
+						streaming: props.node.data.status === "running",
+						...(reasoningView ? { reasoningView: reasoningView, depth: 0 } : {})
 					});
 				}
 				const turnRef = props.node && props.node.location && (props.node.location.kind === "turn" || props.node.location.kind === "step")
@@ -935,14 +941,19 @@
 				return React.createElement(TavernTurnReasoning, {
 					turn: turnRef,
 					fallbackBlocks: props.node.data.blocks,
-					streaming: streaming
+					streaming: streaming,
+					...(reasoningView ? { reasoningView: reasoningView, depth: 0 } : {})
 				});
 			}
 
 			function TavernReasoningBlock(props) {
 				const live = Boolean(props && props.live);
-				const text = String(props && props.text || "");
+				const rawText = String(props && props.text || "");
+				const text = typeof formatTavernReasoningText === "function"
+					? formatTavernReasoningText(rawText, { view: props && props.reasoningView, depth: props && props.depth })
+					: rawText;
 				const scroll = tavernReasoningAutoScroll(live, text);
+				if (!text) return null;
 				return React.createElement("details", {
 					ref: scroll ? scroll.detailsRef : undefined,
 					className: "dsh-tavern-assistant-reasoning",
@@ -962,7 +973,8 @@
 				if (!blocks.length) return null;
 				return React.createElement("div", { className: "dsh-tavern-assistant" }, blocks.map(function (block, index) {
 					const live = props.streaming && index === blocks.length - 1;
-					return React.createElement(TavernReasoningBlock, { key: index, live: live, text: String(block.text || "") });
+					return React.createElement(TavernReasoningBlock, { key: index, live: live, text: String(block.text || ""),
+						...(props.reasoningView ? { reasoningView: props.reasoningView, depth: props.depth } : {}) });
 				}));
 			}
 			// Card-workbench replies a plugin asked to fold (tavernUi.registerReplyPresenter):
@@ -1129,6 +1141,8 @@
 					renderMessageImages: function (images) { return renderTavernMessageImages(props, images && images.images, images && images.align); },
 					plugin: pluginText,
 					mentions: mentions,
+					reasoningView: liveState.view || currentView,
+					depth: Math.max(0, roundDistance),
 					t: props.t
 				});
 				const distantHeight = useTavernDistantFloor(historyNode, !deferredFloor && settled && !sessionTransitioning && storyTurn > 0 && roundDistance >= TAVERN_LIVE_FLOORS);
@@ -1202,7 +1216,8 @@
 				const gameSurface = playView && settled && storyTurn === latestProjectionTurn ? React.createElement(tavernReplyObserverFeature.GameModeSurface, { key: props.sessionId, sessionId: props.sessionId }) : null;
 				// 思考只在收尾行画一次（工具步会有好几行，逐行画会重复）；开关关掉时交还宿主。
 				const turnReasoningNode = ownsTurn && streamReasoningEnabled
-					? React.createElement(TavernTurnReasoning, { key: "turn-reasoning", turn: turnRef, fallbackBlocks: data.blocks, streaming: data.status === "running" || Boolean(turnRef && turnRef.status !== "closed") })
+					? React.createElement(TavernTurnReasoning, { key: "turn-reasoning", turn: turnRef, fallbackBlocks: data.blocks, streaming: data.status === "running" || Boolean(turnRef && turnRef.status !== "closed"),
+						reasoningView: liveState.view || currentView, depth: Math.max(0, roundDistance) })
 					: null;
 				return React.createElement("div", { ref:historyNode, className: "dsh-tavern-assistant", "data-streaming": data.status === "running" || undefined }, deletionNode, foldBack, modFloorNodes, turnReasoningNode, body, openingNav, stageEntry, gameSurface, refusalNode, pendingMessage, pluginMediaNode, illustrationDraft, pluginActions, mvuReceiptNode, inlineStatus);
 			}
@@ -1376,7 +1391,7 @@
 						// The process panel's copy of the answer step holds only its thinking; the story,
 						// pictures and receipts belong to the reply seat. Otherwise the body shows twice.
 						// 「流式显示思维链」开启时，已有正文后交给回复座位统一渲染；尚未出现正文前借宿步骤区先流式展示，不重不漏。
-						if (props.groupPart === "reasoning") return React.createElement(TavernAssistantReasoningSlot, { node: props.node });
+						if (props.groupPart === "reasoning") return React.createElement(TavernAssistantReasoningSlot, { node: props.node, sessionId: props.sessionId });
 						if (String(props.node.data.finalNode?.messageId || '').startsWith('tavern-game-mode:')) {
 							return React.createElement('section', { className: 'dsh-tavern-game-foreground', 'aria-label': (globalThis.__dshTavernT?.("assistantRenderer.07bb069c") ?? "DM 前台记录") },
 								React.createElement('div', { style: { whiteSpace: 'pre-wrap', lineHeight: 1.8 } }, (props.node.data.blocks || []).filter(block => block.kind === 'text').map(block => block.text).join('\n')),

@@ -51,6 +51,21 @@ test('generate inserts worldbook and script depths locally and scans none-positi
   assert.ok(!(await compileHelperGenerate({ ...config, overrides: { chat_history: { with_depth_entries: false } } }, context)).some(message => message.content === 'Depth lore'))
 })
 
+test('generateRaw 透传 chatId，使 pick 按会话稳定', async () => {
+  const choices = Array.from({ length: 40 }, (_, index) => 'v' + index).join(',')
+  const run = chatId => generateHelperRaw({ ordered_prompts: ['char_description'] }, {
+    chat: { id: chatId, macroState: { userName: 'Player' }, messages: [] },
+    card: { name: 'Hero', description: 'pick={{pick::' + choices + '}}' },
+    callModel: async request => request.messages[0].content[0].text
+  })
+  const first = await run('chat-a')
+  const repeat = await run('chat-a')
+  const other = await run('chat-b')
+  assert.match(first, /^pick=v\d+$/)
+  assert.equal(first, repeat)
+  assert.notEqual(first, other)
+})
+
 test('generateRaw scans temporary injections without sending scan-only text, and respects explicit order and depth', async () => {
   const fixture = generationContext(), requests = [], tasks = createHelperGenerationTasks()
   const chat = { ...fixture.chat, id: 'game', sessionId: 'story', cardPath: 'cards/hero.json',
@@ -77,6 +92,33 @@ test('generateRaw scans temporary injections without sending scan-only text, and
   await assert.rejects(raw({ ...config, injects: [{ role: 'system', position: 'in_chat', depth: -1, content: 'Invalid' }] }), /depth/)
   assert.equal(requests.length, 2)
   assert.deepEqual(chat.tavernScriptPrompts, [], 'temporary injections never mutate the chat')
+})
+
+for (const raw of [false, true]) test(`Helper 实际请求使用后台选路、预算、候选和本次输入，世界书正则只处理一次（显式顺序=${raw}）`, async () => {
+  const fixture = generationContext()
+  const chat = { ...fixture.chat, sessionId: 'story', cardPath: 'cards/hero.json', playerPersona: { description: 'doctor' },
+    messages: [{ role: 'assistant', swipeId: 1, swipes: ['a', 'b', 'c'] }] }
+  const card = { ...fixture.card, description: 'ctx={{model}}/{{maxPrompt}}/{{persona}}/{{lastMessage}}/{{lastMessageId}}/{{currentSwipeId}}/{{lastSwipeId}}' }
+  const selection = { provider: 'p', model: 'background' }
+  const requests = [], budgets = []
+  const invoke = generationRpc({ helperGenerationTasks: createHelperGenerationTasks(), chatForSession: async () => chat,
+    readChatCard: async () => card, worldBooks: { bound: async () => fixture.worldBook },
+    readCardExtensions: async () => ({ regexScripts: [{ placement: [5], findRegex: 'Constant', replaceString: 'Constant!' }] }),
+    helperGenerationPreset: async () => fixture.presetSnapshot,
+    resolveHelperModel: async (id, maxTokens) => { budgets.push([id, maxTokens]); return { selection, model: selection.model, maxPrompt: 8192 - maxTokens } },
+    callModel: async request => { requests.push(request); return 'done' } })
+  await invoke(raw ? 'generateTavernHelperRaw' : 'generateTavernHelper', { sessionId: 'story', config: {
+    ...(raw ? { ordered_prompts: ['world_info_before', 'char_description', 'chat_history'] } : {}),
+    custom_api: { max_tokens: 512, model: 'ignored' }, user_input: 'now',
+    injects: [{ position: 'in_chat', depth: 0, role: 'system', content: 'NOTE' }]
+  } })
+  assert.equal(requests.length, 1)
+  const texts = requests[0].messages.map(message => message.content[0].text)
+  assert.ok(texts.includes('ctx=background/7680/doctor/now/1/2/3'), JSON.stringify(texts))
+  assert.ok(texts.includes('Constant! lore'))
+  assert.deepEqual(budgets, [['story', 512]])
+  assert.deepEqual(requests[0].selection, selection)
+  assert.equal(requests[0].maxTokens, 512)
 })
 
 test('generate rejects unsupported or malformed inputs before calling the model', async () => {

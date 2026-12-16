@@ -19,7 +19,8 @@ function installTavernHelperRegexApi(options) {
         source: { user_input: places.includes(1), ai_output: places.includes(2), slash_command: places.includes(3), world_info: places.includes(5), reasoning: places.includes(6), ...source },
         destination: { display: script.markdownOnly === true, prompt: script.promptOnly === true, ...destination },
         run_on_edit: script.run_on_edit === true || script.runOnEdit === true,
-        min_depth: script.min_depth ?? script.minDepth ?? null, max_depth: script.max_depth ?? script.maxDepth ?? null
+        min_depth: script.min_depth ?? script.minDepth ?? null, max_depth: script.max_depth ?? script.maxDepth ?? null,
+        substitute_regex: script.substitute_regex ?? script.substituteRegex ?? 0
       }
     })).filter(script => !option.enable_state || option.enable_state === 'all' || (option.enable_state === 'enabled' ? script.enabled : !script.enabled))
   }
@@ -29,18 +30,6 @@ function installTavernHelperRegexApi(options) {
     // avatar opt-in. This reports the same permission as the Helper facade's
     // character_allowed_regex projection, even when all individual rules are off.
     return state.character !== null && typeof state.character === 'object' && !Array.isArray(state.character)
-  }
-
-  function substituteIdentity(value, state, characterName, escape = false) {
-    function replacement(value) {
-      const text = String(value)
-      return escape ? text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : text
-    }
-    return String(value ?? '').replace(/{{\s*(user|char)\s*}}/gi, function (_match, name) {
-      return replacement(name.toLowerCase() === 'user'
-        ? state.playerName || '你'
-        : characterName ?? (state.characterName || state.character?.name || state.character?.data?.name || '角色'))
-    })
   }
 
   target.isCharacterTavernRegexesEnabled = function () {
@@ -61,23 +50,19 @@ function installTavernHelperRegexApi(options) {
     // when the host supplies that group. No state or stored message is modified.
     const scripts = list(groups.global).concat(list(groups.preset), boundCharacter(state) ? list(groups.character) : [])
       .filter(script => script && typeof script === 'object')
-      .map(function (script) {
-        const mode = Number(script.substituteRegex)
-        return {
-          ...script,
-          findRegex: mode === 1 || mode === 2
-            ? substituteIdentity(script.findRegex, state, settings.character_name, mode === 2) : script.findRegex,
-          trimStrings: list(script.trimStrings).map(value => substituteIdentity(value, state, settings.character_name))
-        }
-      })
+    const identity = {
+      charName: settings.character_name ?? (state.characterName || state.character?.name || state.character?.data?.name || '角色'),
+      userName: (typeof state.chatVariables?.playerName === 'string' && state.chatVariables.playerName.trim()) || state.playerName || '你'
+    }
     const result = engine.applyTavernRegexText(value, scripts, {
       placement: placements[source], isMarkdown: destination === 'display', isEdit: false,
-      depth: settings.depth, ignoreDepth: settings.depth === undefined
+      depth: settings.depth, ignoreDepth: settings.depth === undefined,
+      ...identity
     })
     for (const warning of result.warnings) target.console?.warn?.('[TavernHelper regex] ' + warning)
     // Apply identity macros first, then the shared read-only macro adapter.
     // Unknown or side-effecting macros remain literal during formatting.
-    const formatted = substituteIdentity(result.text, state, settings.character_name)
+    const formatted = engine.substituteIdentity(result.text, identity)
     return typeof target.substitudeMacros === 'function' ? target.substitudeMacros(formatted, {
       character_name: settings.character_name,
       message_id: settings.depth === undefined ? undefined : (state.messages || []).length - settings.depth - 1

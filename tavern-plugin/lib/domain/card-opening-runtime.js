@@ -15,13 +15,13 @@ function str(value) {
 
 export function createCardOpeningRuntime({
   readCard, worldBooks, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
-  helperGenerationPreset, callModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime, writeGate, readCardImageProjection
+  helperGenerationPreset, callModel, resolveHelperModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime, writeGate, readCardImageProjection
 }) {
   const openingPreparation = createOpeningPreparation({ readCard, worldBooks, extensionSettings: tavernExtensionSettings, trace: requestPerformance, writeGate, readCardImageProjection,
     // the card's extensions with its remote script assets pinned, as getCardOpenings reads them (openingSetup included)
     readRuntimeExtensions: async cardPath => { const extensions = await readCardExtensions(cardPath); return { ...extensions, ...await tavernRemoteAssets.pinExtensions(extensions) } },
     generateRaw: (config, context) => defaultOrderedRawConfig(config) ? openingGenerate(defaultOrderedRawConfig(config), context)
-      : generateHelperRaw(config, { ...context, callModel: opts => callModel({ ...opts, background: true, signal: context.signal }) }),
+      : generateHelperRaw(config, { ...context, resolveHelperModel, callModel: opts => callModel({ ...opts, background: true, signal: context.signal }) }),
     generate: (config, context) => openingGenerate(config, context)
   })
   async function openingGenerate(config, context) {
@@ -30,7 +30,7 @@ export function createCardOpeningRuntime({
     const activeSnapshot = config.preset_name && config.preset_name !== 'in_use'
       ? await helperGenerationPreset('in_use', context.presetSnapshot) : presetSnapshot
     context.signal?.throwIfAborted()
-    return generateHelper(config, { ...context, presetSnapshot, presetRegexScripts: activeSnapshot?.regexScripts || [],
+    return generateHelper(config, { ...context, resolveHelperModel, presetSnapshot, presetRegexScripts: activeSnapshot?.regexScripts || [],
       loadWorldbookTemplates: async () => ({ runtime: fullTemplateRuntime.forReadOnlyProjection(context.chat.sessionId),
         globalVariables: context.chat.macroState?.global, settings: context.templateSettings }),
       callModel: opts => callModel({ ...opts, background: true, signal: context.signal }) })
@@ -66,6 +66,7 @@ export function createCardOpeningRuntime({
           card,
           extensions,
           userName: playerName,
+          playerPersona,
           personaName: playerPersona?.name,
           presetRegexScripts: []
         })),

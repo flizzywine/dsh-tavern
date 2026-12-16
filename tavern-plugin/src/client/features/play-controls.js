@@ -172,18 +172,19 @@
 					for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
 					return bytes;
 				}
-				async function exportText() {
+				async function exportConversationFile(format) {
 					setBusy(true);
 					try {
 						const snapshot = props.sessions.list.getSnapshot();
 						const summary = snapshot.byId && snapshot.byId[props.sessionId];
-						const result = await rpc("exportConversation", { title: summary && summary.displayTitle || "" }, props.sessionId);
+						const isJsonl = format === "jsonl";
+						const result = await rpc("exportConversation", { title: summary && summary.displayTitle || "", ...(isJsonl ? { format: "jsonl" } : {}) }, props.sessionId);
 						// With illustrations the Markdown and its pictures arrive together as a zip.
 						const blob = result.base64
 							? new Blob([decodeBase64Bytes(result.base64)], { type: "application/zip" })
-							: new Blob([result.text], { type: "text/markdown;charset=utf-8" });
-						downloadTavernBlob(blob, result.filename || (globalThis.__dshTavernT?.("playControls.febe7256") ?? "对话记录.md"));
-					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.4ca8d248") ?? "导出故事正文"), err); }
+							: new Blob([result.text], { type: isJsonl ? "application/x-ndjson;charset=utf-8" : "text/markdown;charset=utf-8" });
+						downloadTavernBlob(blob, result.filename || (isJsonl ? (globalThis.__dshTavernT?.("playControls.aa1bebc8") ?? "对话记录.jsonl") : (globalThis.__dshTavernT?.("playControls.febe7256") ?? "对话记录.md")));
+					} catch (err) { tavernErrorHub.report(format === "jsonl" ? (globalThis.__dshTavernT?.("playControls.347b03d0") ?? "导出 SillyTavern 记录") : (globalThis.__dshTavernT?.("playControls.4ca8d248") ?? "导出故事正文"), err); }
 					finally { setBusy(false); }
 				}
 				async function exportSave() {
@@ -215,7 +216,8 @@
 				const exportItems = [
                         React.createElement("button", { key: "save", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.a8e0686b") ?? "导出这一局的存档，可在其他电脑的酒馆里导入继续玩"), onClick: exportSave }, (globalThis.__dshTavernT?.("playControls.40e191bd") ?? "存档")),
                         React.createElement("button", { key: "logs", type: "button", role: "menuitem", "data-tavern-log-export": "", disabled: busy, "aria-label": (globalThis.__dshTavernT?.("playControls.4de50894") ?? "日志"), title: (globalThis.__dshTavernT?.("playControls.c55b250b") ?? "下载 Session、MVU、生图与更新日志；含私人剧情，分享前请检查隐私"), onClick: exportLogs }, (globalThis.__dshTavernT?.("playControls.318a8833") ?? "日志（用于排查错误）")),
-                        React.createElement("button", { key: "text", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.28ecca37") ?? "导出玩家与角色正文的 Markdown；有配图时连同图片打包为 zip"), onClick: exportText }, (globalThis.__dshTavernT?.("playControls.87f2f841") ?? "故事正文"))];
+                        React.createElement("button", { key: "text", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.28ecca37") ?? "导出玩家与角色正文的 Markdown；有配图时连同图片打包为 zip"), onClick: () => exportConversationFile("markdown") }, (globalThis.__dshTavernT?.("playControls.87f2f841") ?? "故事正文")),
+                        React.createElement("button", { key: "jsonl", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.140ec3fc") ?? "导出为 SillyTavern 兼容的 .jsonl 聊天记录（含时间戳与 MVU 变量）"), onClick: () => exportConversationFile("jsonl") }, (globalThis.__dshTavernT?.("playControls.965735dd") ?? "SillyTavern 聊天记录（.jsonl）"))];
                 const bottomItem = bottom ? React.createElement("button", { key: "bottom", type: "button", role: "menuitemcheckbox", "aria-checked": bottom === "open", title: (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板"), onClick: function () { tavernBottomPanel.toggle(); } }, bottom === "open" ? (globalThis.__dshTavernT?.("playControls.10db7c31") ?? "收起底部面板") : (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板")) : null;
 				return React.createElement("div", { className: "dsh-tavern-more-actions dsh-tavern-export-menu", ref: root },
                     React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), title: phone ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("playControls.134b8ab0") ?? "更多：导出存档、日志、纯对话 TXT"), "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯

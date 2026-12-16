@@ -444,6 +444,35 @@ for (const mode of ['story', 'script']) test(mode + ' 缺少人物卡绑定时�
 })
 
 
+for (const plugin of [false, true]) test(`${plugin ? '插件' : '普通'}正文保存时按本局身份执行正则，保留可编辑原文`, async () => {
+  const h = harness('story', {
+    cardData: { name: 'A+B' }, chatFields: { macroState: { userName: 'U.1', local: {}, global: {} } },
+    bodyGeneration: plugin ? { mode: 'plugin-tool-call', provider: 'p:body', hostRegex: true } : undefined,
+    extensions: { regexScripts: [
+      { findRegex: '/{{char}}/g', replaceString: 'N', placement: [2], substituteRegex: 2 },
+      { findRegex: '/{{user}}/g', replaceString: 'P', placement: [2], substituteRegex: 2, promptOnly: true }
+    ] }
+  })
+  const input = { sessionId: 'session', turn: 2, userText: '继续', requestId: 'request' }
+  const assistantText = 'A+B / U.1 / Ux1'
+  const prepared = await h.orchestrator.prepare(input)
+  if (plugin) {
+    const ready = h.chat()
+    ready.timeline.operations[prepared.frame.operationId].bodyGeneration = {
+      status: 'ready', receipt: { text: assistantText },
+      regexScripts: [{ findRegex: '/{{user}}/g', replaceString: 'player', placement: [2], substituteRegex: 2, markdownOnly: true }]
+    }
+    h.replaceChat(ready)
+  }
+  const saved = await h.orchestrator.finalize({ ...input, assistantText, pluginBodyGeneration: plugin })
+  const row = h.chat().messages.at(-1)
+  assert.equal(row.sourceText, assistantText)
+  assert.equal(row.text, 'N / P / Ux1')
+  assert.equal(row.displayText, plugin ? 'N / player / Ux1' : 'N / U.1 / Ux1')
+  assert.equal(saved.reply.sessionText, row.text)
+  assert.equal(saved.reply.displayText, row.displayText)
+})
+
 test('plugin projection uses durable rules and freezes distinct prompt/display channels', async () => {
   const h = harness('story', { autoSettle: false,
     bodyGeneration: { mode: 'plugin-tool-call', provider: 'p:body' },

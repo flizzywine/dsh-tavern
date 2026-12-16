@@ -15,6 +15,7 @@ import { hasInitialVariablesEntry } from './worldbook-entry-classification.js'
 import { patchTavernHelperWorldbookEntries, projectTavernHelperWorldbook, replaceTavernHelperWorldbookOperations, tavernHelperWorldbookChanges, tavernHelperWorldbookVersion } from './tavern-helper-worldbook.js'
 import { createHelperGenerationTasks } from './helper-generation-tasks.js'
 import { helperGenerationHistory } from './helper-generation-prompts.js'
+import { playerPersonaDescription } from './player-personas.js'
 
 const copy = value => structuredClone(value)
 const templateWorldName = draft => draft.card.name || 'opening'
@@ -59,6 +60,7 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
       : (draft.document ? projectTavernHelperWorldbook(inspectWorldBookDocument(draft.document)) : null)
     return { ...projectTavernHelperContext(draft.chat), worldbook,
       characterName: draft.card.name, playerName: draft.userName, character,
+      personaDescription: playerPersonaDescription(draft.chat, draft.card.name),
       globalVariables: copy(draft.globalVariables || {}), characterVariables: copy(draft.characterVariables || {}),
       extensionSettings: copy(draft.extensionSettings), regexScripts: copy(draft.regexScripts || { global: [], character: [] }) }
   }

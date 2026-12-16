@@ -302,7 +302,10 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
     return parts.map(part => part.kind === 'text' ? keepEdges(part.text, texts[index++]) : part.text).join('')
   }
   async function editPatch(chat, message, text, kind, polished, target) {
-    const reply = message.bodyRegenerationProcessed === true ? projectProcessedReply(text) : await project(text, chat)
+    // Never opt a provider into host rules on edit. An already opted-in floor
+    // still needs its prompt and display rebuilt from the newly edited source.
+    const providerOnly = message.bodyRegenerationProcessed === true && message.bodyHostRegexApplied !== true
+    const reply = providerOnly ? projectProcessedReply(text) : await project(text, chat)
     const patch = {
       ...replyProse(text, { ...reply, projectionText: text }),
       // The scene stays the original reply's (scene-illustration.js), however often it is reworded.

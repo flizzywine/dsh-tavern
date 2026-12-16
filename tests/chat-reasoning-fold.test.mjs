@@ -276,3 +276,49 @@ test('原生视图流式思维链自动跟随底部并允许上翻暂停', async
   await act(async () => root.render(React.createElement(TavernTurnReasoning, { turn: makeTurn('第一步思考\n增量内容\n更多内容'), streaming: true })))
   assert.equal(scrollTop, 40, '手动上翻后应保持在阅读位置')
 })
+
+test('placement 6 (reasoning) 只影响思维链展示且保留 VM 隔离兜底', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const { createTavernRegexEngine } = await import('../tavern-plugin/lib/domain/tavern-regex-engine.js')
+  const mainSource = readFileSync(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
+  const assistantSource = readFileSync(new URL('../tavern-plugin/src/client/features/assistant-renderer.js', import.meta.url), 'utf8')
+  const engine = createTavernRegexEngine()
+  const fnStart = mainSource.indexOf('function formatTavernReasoningText(')
+  const fnEnd = mainSource.indexOf('// @include-domain tavern-helper-regex-api.js', fnStart)
+  const formatFnSource = mainSource.slice(fnStart, fnEnd)
+  const formatCtx = vm.createContext({ tavernReasoningRegexEngine: engine })
+  vm.runInContext(formatFnSource, formatCtx)
+  const { formatTavernReasoningText } = formatCtx
+
+  const view = {
+    card: { name: 'Aria' },
+    playerName: 'Bob',
+    reasoningRegexScripts: [
+      { findRegex: '/<secret>[\\s\\S]*?<\\/secret>/g', replaceString: '', placement: [6], markdownOnly: true, enabled: true },
+      { findRegex: '/{{char}}/g', replaceString: 'TARGET', placement: [6], substituteRegex: 2, enabled: true }
+    ]
+  }
+  assert.equal(formatTavernReasoningText('<secret>hide</secret>Think about Aria', { view, depth: 0 }), 'Think about TARGET')
+  assert.equal(formatTavernReasoningText('<secret>only</secret>', { view, depth: 0 }), '')
+
+  const start = assistantSource.indexOf('function tavernAssistantStepNode(')
+  const end = assistantSource.indexOf('// Third-party plugins:', start)
+  const React = { createElement: (type, props, ...children) => (typeof type === 'function' ? type(Object.assign({}, props, children.length ? { children } : {})) : { type, props: props || {}, children }) }
+  const ctx = vm.createContext({ React, formatTavernReasoningText, useTavernReasoningStreamEnabled: () => true, tavernReasoningStreamEnabled: () => true })
+  vm.runInContext(assistantSource.slice(start, end), ctx)
+  const rendered = ctx.TavernTurnReasoning({
+    turn: { status: 'closed', steps: [{ data: { status: 'settled', blocks: [{ kind: 'reasoning', text: '<secret>x</secret>Aria plan' }] } }] },
+    reasoningView: view,
+    depth: 0,
+    streaming: false
+  })
+  assert.equal(rendered.children[1].children[0], 'TARGET plan')
+  const emptied = ctx.TavernTurnReasoning({
+    turn: { status: 'closed', steps: [{ data: { status: 'settled', blocks: [{ kind: 'reasoning', text: '<secret>all</secret>' }] } }] },
+    reasoningView: view,
+    depth: 0,
+    streaming: false
+  })
+  assert.equal(emptied, null)
+})

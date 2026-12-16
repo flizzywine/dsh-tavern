@@ -48,10 +48,14 @@ function textInput(text) {
 }
 
 export const tavernStContract = Object.freeze({
-  async applyRegex({ text, regexScripts, placement = 2, depth = 0, channel, isEdit = false } = {}) {
+  async applyRegex({ text, regexScripts, placement = 2, depth = 0, channel, isEdit = false, charName, userName } = {}) {
     if (!['prompt', 'display'].includes(channel)) throw new TypeError('channel 必须为 prompt 或 display')
     if (!Number.isInteger(placement) || !Number.isFinite(depth) || depth < 0 || typeof isEdit !== 'boolean') throw new TypeError('placement、depth 或 isEdit 无效')
-    return run('regex', { text: textInput(text), regexScripts: copyPluginRegexScripts(regexScripts), placement, depth, channel, isEdit })
+    return run('regex', {
+      text: textInput(text), regexScripts: copyPluginRegexScripts(regexScripts), placement, depth, channel, isEdit,
+      ...(charName !== undefined ? { charName: String(charName) } : {}),
+      ...(userName !== undefined ? { userName: String(userName) } : {}),
+    })
   },
   async renderMacros({ text, env = {}, allowScript = false } = {}) {
     if (allowScript !== false) throw new TypeError('字符串服务不执行脚本，allowScript 必须为 false')
@@ -64,11 +68,16 @@ export const tavernStContract = Object.freeze({
 
 /** Optional projection failure must never discard an already generated body. */
 export async function projectPluginBody(text, options = {}) {
-  if (options.pluginRegexScripts === undefined && !options.projectionWarning) return projectPluginReply(text, options)
+  // Regeneration supplies the authoritative chat, not the rolled-back draft.
+  const charName = options.charName ?? options.regexChat?.cardName
+  const macroState = options.macroState ?? options.regexChat?.macroState
+  if (options.pluginRegexScripts === undefined && !options.projectionWarning) return projectPluginReply(text, { ...options, charName, macroState })
   try {
     if (options.projectionWarning) throw new Error(options.projectionWarning)
     const result = await run('projection', { text: textInput(text), hostRegex: options.hostRegex === true,
-      regexScripts: options.regexScripts || [], pluginRegexScripts: copyPluginRegexScripts(options.pluginRegexScripts) })
+      regexScripts: options.regexScripts || [], pluginRegexScripts: copyPluginRegexScripts(options.pluginRegexScripts),
+      ...(charName !== undefined ? { charName: String(charName) } : {}),
+      ...(macroState !== undefined ? { macroState: { userName: macroState?.userName } } : {}) })
     if (!result.sessionText.trim()) throw new Error('插件投影后的模型上下文为空')
     return result
   } catch {
