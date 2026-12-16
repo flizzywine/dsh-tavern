@@ -6301,6 +6301,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   /* The player's words read in the lines' face and size; the turn divider in their face. */
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) :is(.fork-gal-backlog-text, .fork-gal-backlog-input p) { font: var(--gal-skin-weight, 500) var(--bl-body-fs) / var(--bl-body-lh) var(--gal-skin-font-body, var(--gal-ui-font));
     letter-spacing: var(--gal-skin-spacing, 0); text-shadow: var(--art-text-halo, none); }
+  /* halo false (nohalo): a light log card under dark words - the box's halo (made for words over the scene) stays off its words and names */
+  .fork-gal-stage[data-fk-skin-art-backlog~="nohalo"]:not(.is-film) :is(.fork-gal-backlog-text, .fork-gal-backlog-input p, .fork-gal-backlog-name b) { text-shadow: none; }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-turn { font-family: var(--gal-skin-font-body, var(--gal-ui-font)); }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog.is-quoted .fork-gal-backlog-row.is-line .fork-gal-backlog-text { padding-left: 0; text-indent: 0; }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-row.is-thought .fork-gal-backlog-text { padding-left: 0; border-left: 0 none; }
