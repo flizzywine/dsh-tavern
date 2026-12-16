@@ -311,6 +311,7 @@ test('buildTavernServerBundle produces pure ASCII cached bundle and reuses cache
 
 test('RUNTIME_MINIFY_PROTECTED_PACKAGES protects 0.2.3+/0.3.0+ split session and anchor-patched packages', () => {
   for (const pkg of [
+    'dsh-attachment-local',
     'dsh-session-store',
     'dsh-session-data',
     'dsh-session-data-persisted',

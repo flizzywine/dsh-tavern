@@ -5101,6 +5101,10 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: auto !important;
     display: inline-flex;
   }
+  /* dsh-web-mobile 3.4+ 在底栏右侧追加了一键设置齿轮，会与共享同行的 .dsh-tavern-update-row 重叠；左下已有「设置」入口，此处隐藏避免遮挡。 */
+  body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [data-mobile-nav="quick-settings-wrap"] {
+    display: none !important;
+  }
   body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] button:not([role="menuitem"]):not([class*="_close"]):not([class*="_action"]) {
     position: relative;
     z-index: 1;
@@ -5400,6 +5404,9 @@ body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed])
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [class*="_anchor"] {
   width: auto !important;
   display: inline-flex;
+}
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [data-mobile-nav="quick-settings-wrap"] {
+  display: none !important;
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] button:not([role="menuitem"]):not([class*="_close"]):not([class*="_action"]) {
   position: relative;
@@ -7317,5 +7324,4 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
   color: var(--dsh-tavern-accent-active, var(--dsh-tavern-accent));
   font-weight: 500;
 }
-
 

@@ -29,7 +29,9 @@ mkdir -p "$OUT"
 rm -rf "$OUT/jniLibs"
 for pair in $APK_ABIS; do
   arch=${pair%%:*}; abi=${pair#*:}
-  [ -x "$TERMUX/termux-$arch/usr/bin/node" ] || python3 "$HERE/fetch-termux-node.py" --arch "$arch" --out "$TERMUX/termux-$arch"
+  if [ "${REFRESH_TERMUX_NODE:-0}" = 1 ] || ! python3 "$HERE/fetch-termux-node.py" --verify-dir "$TERMUX/termux-$arch" >/dev/null 2>&1; then
+    python3 "$HERE/fetch-termux-node.py" --arch "$arch" --out "$TERMUX/termux-$arch"
+  fi
   python3 "$HERE/pack-jnilibs.py" "$TERMUX/termux-$arch/usr" "$OUT/jniLibs/$abi" >/dev/null
   if [ "$WITH_AGY" = 1 ]; then
     LOCAL_AGY_ARG=()
@@ -46,7 +48,14 @@ done
 # 2) 载荷：DSH 运行时 + profile + 源码，路径改写到应用数据目录
 # REUSE_PAYLOAD=1：只改了 Java/清单时跳过最慢的这一步。
 if [ "${REUSE_PAYLOAD:-0}" = 1 ] && [ -f "$OUT/payload/payload.tar.gz" ]; then echo "复用已有载荷"; else
-WITH_AGY="$WITH_AGY" PAYLOAD_SKIP_NATIVE=1 PAYLOAD_MOBILE_LAYOUT=${PAYLOAD_MOBILE_LAYOUT:-$REPO/node_modules/dsh-web-mobile} bash "$HERE/stage-payload.sh" "$TERMUX/termux-x86_64/usr" "$SRC" "$DSH_HOME" "$OUT/payload" "$DEVICE_ROOT"
+FIRST_PAIR=${APK_ABIS%% *}
+FIRST_ARCH=${FIRST_PAIR%%:*}
+MOBILE_FALLBACK=${PAYLOAD_MOBILE_LAYOUT:-}
+if [ -z "$MOBILE_FALLBACK" ] && ! grep -q "dsh-web-mobile" "$DSH_HOME/profiles/tavern/pnpm-lock.yaml" 2>/dev/null; then
+  MOBILE_FALLBACK="$REPO/node_modules/dsh-web-mobile"
+fi
+WITH_AGY="$WITH_AGY" PAYLOAD_SKIP_NATIVE=1 PAYLOAD_MOBILE_LAYOUT="$MOBILE_FALLBACK" \
+  bash "$HERE/stage-payload.sh" "$TERMUX/termux-$FIRST_ARCH/usr" "$SRC" "$DSH_HOME" "$OUT/payload" "$DEVICE_ROOT"
 fi
 
 # 3) Java → dex

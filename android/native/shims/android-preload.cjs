@@ -193,14 +193,14 @@ if (path.isAbsolute(process.env.HOME || '') && typeof registerHooks === 'functio
   const homeLiteral = JSON.stringify(privateHome);
   const homePrefix = JSON.stringify(privateHome + path.sep);
   const attachmentEntry = '/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js';
-  const syncToRoot = 'await ensureDurableDirectory(home, parse(home).root);';
+  const syncToRoot = /await\s+ensureDurableDirectory\(\s*home\s*,\s*parse\(home\)\.root\s*\)/;
   registerHooks({
     load(url, context, nextLoad) {
       const loaded = nextLoad(url, context);
       if (!url.startsWith('file:') || !url.endsWith(attachmentEntry) || loaded.format !== 'module') return loaded;
       const source = loaded.source.toString();
       const boundary = `home === ${homeLiteral} || home.startsWith(${homePrefix}) ? ${homeLiteral} : parse(home).root`;
-      return { ...loaded, source: source.replace(syncToRoot, `await ensureDurableDirectory(home, ${boundary});`) };
+      return { ...loaded, source: source.replace(syncToRoot, `await ensureDurableDirectory(home, ${boundary})`) };
     },
   });
 }

@@ -45,7 +45,8 @@ find "$NM" "$H/profiles" -mindepth 1 -maxdepth 6 -type d \
   ! -name 'dsh-win32-process' \
   -path '*node_modules*' -prune -exec rm -rf {} +
 # node-pty 的各平台 prebuild（酒馆关了终端，不会加载）。
-rm -rf "$NM/node-pty/prebuilds"
+# libreoffice-kit 的 darwin/win32 frame-forwarding prebuild（目录名不含前导 -，需单独清理）。
+rm -rf "$NM/node-pty/prebuilds" "$NM/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds"
 # Termux 包里与运行无关的部分。
 rm -rf "$STAGE/usr/include" "$STAGE/usr/share/doc" "$STAGE/usr/share/man" "$STAGE/usr/lib/node_modules/npm" "$STAGE/usr/lib/node_modules/corepack" "$STAGE/usr/lib/cmake" "$STAGE/usr/lib/pkgconfig"
 

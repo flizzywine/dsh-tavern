@@ -64,7 +64,7 @@ async function connect() {
 async function storyVisible(text) {
   const deadline = Date.now() + 60000
   while (Date.now() < deadline) {
-    for (const frame of page.frames()) if (await frame.getByText(text).first().isVisible().catch(() => false)) return
+    for (const frame of page.frames()) if (await frame.getByText(text).filter({ visible: true }).count().catch(() => 0)) return
     await page.waitForTimeout(250)
   }
   throw new Error('正文未出现：' + text)
@@ -79,8 +79,9 @@ async function dismissNotice() {
     await page.waitForTimeout(300)
   }
 }
+const PICKER_BTN_RE = /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/
 async function openDrawer() {
-  const picker = page.getByRole('button', { name: /选择人物卡.*新开游玩/ }).filter({ visible: true })
+  const picker = page.getByRole('button', { name: PICKER_BTN_RE }).filter({ visible: true })
   if (await picker.count()) return
   await dismissNotice()
   await page.locator('[data-mobile-nav="fab"], [data-mobile-nav="toggle"]').filter({ visible: true }).first().click()
@@ -106,9 +107,10 @@ try {
     before.indexSize = runAs(`wc -c < ${DATA}/index.json`).trim()
     // 新版安装包里有、旧版用户数据里还没有的内置插件：升级后应被播种并注册。
     const oldPlugins = runAs(`ls ${DATA}/plugins`).trim().split(/\s+/)
-    const newPlugins = execFileSync('tar', ['-tzf', join(dirname(TO), 'payload/payload.tar.gz'), '--wildcards', './home/.dsh-tavern/profile-data/tavern/data/plugins/*/package.json'], { windowsHide: true, encoding: 'utf8' })
-      .split('\n').map(l => l.split('/')[7]).filter(Boolean)
-    before.newPlugins = [...new Set(newPlugins)].filter(name => !oldPlugins.includes(name))
+    const payloadEntries = execFileSync('tar', ['-tzf', join(dirname(TO), 'payload/payload.tar.gz'), '--wildcards', './home/.dsh-tavern/profile-data/tavern/data/plugins/*'], { windowsHide: true, encoding: 'utf8' }).split('\n')
+    const disabledPlugins = new Set(payloadEntries.filter(l => l.endsWith('/.tavern-disabled')).map(l => l.split('/')[7]).filter(Boolean))
+    const newPlugins = payloadEntries.filter(l => l.endsWith('/package.json')).map(l => l.split('/')[7]).filter(Boolean)
+    before.newPlugins = [...new Set(newPlugins)].filter(name => !oldPlugins.includes(name) && !disabledPlugins.has(name))
     // 旧版程序里放一个新版不该保留的文件，用来确认程序目录确实整体替换了。
     runAs(`echo stale > ${T}/src/stale-from-v1.txt`)
     if (!before.chats.length) throw new Error('旧版没有留下对局')
@@ -182,10 +184,13 @@ try {
     if (await toggle.isVisible().catch(() => false) && !await page.locator('.dsh-tavern-side-row-name').filter({ visible: true }).count()) await toggle.click()
     await page.locator('.dsh-tavern-side-row-name').filter({ visible: true }).first().click()
     await storyVisible('你获得了十枚金币。')
-    const floors = async () => (await page.locator('body').innerText()).match(/第 \d+ 楼/g)?.length || 0
+    const floors = async () => (await page.locator('body').innerText()).match(/(?:第 \d+ 楼|Message \d+)/g)?.length || 0
     const before = await floors()
     const composer = page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ }).filter({ visible: true }).first()
-    await composer.fill('领取任务奖励'); await composer.press('Enter')
+    await composer.fill('领取任务奖励')
+    const sendBtn = page.getByRole('button', { name: /^(发送|发送消息|Send|Send message)$/i }).filter({ visible: true }).first()
+    if (await sendBtn.count()) await sendBtn.click()
+    else await composer.press('Enter')
     // 固定输出模型的正文随变量状态变化，这里只认「多出一层且有正文」。
     const deadline = Date.now() + 60000
     while (await floors() < before + 1 && Date.now() < deadline) await page.waitForTimeout(300)

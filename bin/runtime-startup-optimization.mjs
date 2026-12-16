@@ -575,6 +575,7 @@ export function escapeNonAsciiToLatin1(code) {
 
 export const RUNTIME_MINIFY_PROTECTED_PACKAGES = new Set([
   'dsh-app-boot',
+  'dsh-attachment-local',
   'dsh-client-modules',
   'dsh-tool-web',
   'dsh-storage-domain',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,6 +65,52 @@ test('Android attachment storage syncs private directories and preserves their p
       assert.ifError(result.error)
       assert.equal(result.status, 0, `${mode}: ${result.stderr}`)
     }
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test('android-preload rewrites ensureDurableHome even when dsh-attachment-local is minified', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'android-attachment-min-'))
+  const home = join(parent, 'home')
+  const fakeMod = join(parent, 'node_modules', '@deepseek-ai', 'dsh-attachment-local', 'lib', 'index.js')
+  try {
+    mkdirSync(home)
+    mkdirSync(join(parent, 'node_modules', '@deepseek-ai', 'dsh-attachment-local', 'lib'), { recursive: true })
+    writeFileSync(
+      fakeMod,
+      [
+        'import { parse, resolve } from "node:path";',
+        'const durableHomes = new Set();',
+        'export const seen = [];',
+        'async function ensureDurableDirectory(p, boundary) { seen.push([p, boundary]); }',
+        'export async function ensureDurableHome(p){const home=resolve(p);return durableHomes.has(home)||(await ensureDurableDirectory(home,parse(home).root),durableHomes.add(home)),home}',
+        '',
+      ].join('\n'),
+      'utf8',
+    )
+    const probe = `
+      import assert from 'node:assert/strict'
+      import { join } from 'node:path'
+      import { pathToFileURL } from 'node:url'
+      const [modPath, home] = process.argv.slice(1)
+      const { ensureDurableHome, seen } = await import(pathToFileURL(modPath).href)
+      const inside = join(home, '.dsh-tavern')
+      const outside = join(home + '-other', '.dsh-tavern')
+      await ensureDurableHome(inside)
+      await ensureDurableHome(outside)
+      assert.equal(seen[0][0], inside)
+      assert.equal(seen[0][1], home)
+      assert.equal(seen[1][0], outside)
+      assert.notEqual(seen[1][1], home)
+    `
+    const result = spawnSync(process.execPath, ['--require', preload, '--input-type=module', '-e', probe, fakeMod, home], {
+      env: { ...process.env, HOME: home },
+      encoding: 'utf8',
+      timeout: 10000,
+    })
+    assert.ifError(result.error)
+    assert.equal(result.status, 0, result.stderr)
   } finally {
     rmSync(parent, { recursive: true, force: true })
   }

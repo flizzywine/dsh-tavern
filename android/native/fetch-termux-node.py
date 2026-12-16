@@ -175,10 +175,27 @@ def extract_deb(blob, dest):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--arch', default='aarch64', choices=['aarch64', 'x86_64', 'arm', 'i686'])
-    ap.add_argument('--out', required=True)
+    ap.add_argument('--out', default=None)
     ap.add_argument('--package', default='nodejs-lts')
     ap.add_argument('--dsh-version', default=None, help='校验 Node 版本所针对的 DSH 版本（默认读取 config/dsh-compatibility.json 的 adaptedDshVersion）')
+    ap.add_argument('--verify-dir', default=None, help='校验已下载的 Termux Node 目录（含 usr/bin/node 与 lock.json）是否满足当前 DSH 版本要求')
     args = ap.parse_args()
+    if args.verify_dir:
+        d = pathlib.Path(args.verify_dir)
+        node_bin = d / 'usr' / 'bin' / 'node'
+        lock_file = d / 'lock.json'
+        if not (node_bin.is_file() and os.access(node_bin, os.X_OK) and lock_file.is_file()):
+            raise SystemExit(f'缓存目录不完整：{d}')
+        lock_data = json.loads(lock_file.read_text(encoding='utf-8'))
+        pkgs = {item.get('package'): item.get('version') for item in (lock_data.get('packages') or []) if isinstance(item, dict)}
+        ver = pkgs.get(args.package)
+        if not ver:
+            raise SystemExit(f'lock.json 中缺少 {args.package}：{lock_file}')
+        verify_node_version(ver, dsh_version=args.dsh_version)
+        print(f'缓存 Termux {args.package} {ver} 满足要求：{d}')
+        return
+    if not args.out:
+        ap.error('需要指定 --out 或 --verify-dir')
     out = pathlib.Path(args.out)
     usr = out / 'usr'
     if usr.exists():

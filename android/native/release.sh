@@ -29,7 +29,9 @@ CODE=$1; NAME=$2; TAG=$3
 GH_REPO=${GH_REPO:-flizzywine/dsh-tavern}
 P=$REPO/output/native-proto
 OUT=${OUT:-$P/release-$NAME}
-FAKEHOME=${FAKEHOME:-$OUT/fakehome}
+BUILD_WORK=""
+cleanup_build_work() { [ -n "$BUILD_WORK" ] && [ "${KEEP_BUILD_WORK:-0}" != 1 ] && rm -rf "$BUILD_WORK"; }
+trap cleanup_build_work EXIT
 SIGNING_DIR=${SIGNING_DIR:-$HOME/.config/dsh-tavern-android}
 SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
 BT=${BUILD_TOOLS:-$SDK/build-tools/36.0.0}
@@ -94,15 +96,28 @@ else
   fi
   ln -sf "$HOST_NODE" "$SHIM/node"
 
-  SRC=$OUT/src
+  # 隔离安装目录必须位于仓库树之外：DSH 0.3 的 loadProfileDirectory 会先沿 runtime 向上解析，
+  # 若 FAKEHOME 落在 $REPO/output 下，会误拾取仓库根 node_modules 里的旧版开发依赖。
+  BUILD_WORK=$(mktemp -d "${TMPDIR:-/tmp}/dsh-tavern-apk-stage.XXXXXX")
+  SRC=$BUILD_WORK/src
+  FAKEHOME=${FAKEHOME:-$BUILD_WORK/fakehome}
   echo "== 导出源码 → $SRC"
   rm -rf "$SRC"; mkdir -p "$SRC"; git -C "$REPO" archive HEAD | tar -x -C "$SRC"
 
   echo "== 隔离安装（HOME=$FAKEHOME）"
   mkdir -p "$FAKEHOME/.dsh-tavern"
   if [ ! -d "$FAKEHOME/.dsh-tavern/runtime" ] && [ -d "$P/fakehome/.dsh-tavern/runtime" ]; then
-    echo "== 复用已安装的 DSH 运行时 → $FAKEHOME/.dsh-tavern/runtime"
-    cp -a "$P/fakehome/.dsh-tavern/runtime" "$FAKEHOME/.dsh-tavern/runtime"
+    ADAPTED_DSH=$(json_get "$SRC/config/dsh-compatibility.json" adaptedDshVersion)
+    CACHED_DSH=""
+    if [ -f "$P/fakehome/.dsh-tavern/runtime/lib/node_modules/@deepseek-ai/dsh/package.json" ]; then
+      CACHED_DSH=$(json_get "$P/fakehome/.dsh-tavern/runtime/lib/node_modules/@deepseek-ai/dsh/package.json" version)
+    fi
+    if [ -n "$ADAPTED_DSH" ] && [ "$CACHED_DSH" = "$ADAPTED_DSH" ]; then
+      echo "== 复用已安装的 DSH $CACHED_DSH 运行时 → $FAKEHOME/.dsh-tavern/runtime"
+      cp -a "$P/fakehome/.dsh-tavern/runtime" "$FAKEHOME/.dsh-tavern/runtime"
+    else
+      echo "== 跳过缓存的旧版 DSH 运行时（${CACHED_DSH:-未知} != ${ADAPTED_DSH:-未知}），将全新安装"
+    fi
   fi
   (
     cd "$SRC"
