@@ -157,20 +157,6 @@
   disabled: true
 - id: ui-connector-account
   disabled: true
-# DSH 0.3.x extra host/client modules unused by Tavern (verified zero required consumers
-# in Tavern/Web/Mobile): disable them to cut WebView parse cost and startup memory.
-- id: script-realm
-  disabled: true
-- id: script-realm-iframe
-  disabled: true
-- id: ui-responsive
-  disabled: true
-- id: ui-device-info
-  disabled: true
-- id: shared-texture
-  disabled: true
-- id: tool-session-control
-  disabled: true
 - insert:
     - id: dsh-tavern
       name: dsh-tavern-plugin
