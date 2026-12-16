@@ -43,6 +43,7 @@ function playProjector(input, warnings) {
       volatileMode,
       now: input.now,
       ...input.turnMacros,
+      chatId: str(input.chat?.id || input.chat?.sessionId),
       macroState
     })
     macroState = result.macroState

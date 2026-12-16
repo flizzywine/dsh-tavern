@@ -211,7 +211,7 @@ export async function compileHelperGenerate(config, { chat = {}, card = {}, hist
   }
   const compiled = compileSillyTavernRequest({ card: projectedCard, preset, presetDocument: presetSnapshot?.compatibilityPresetDocument || {},
     history: selectedHistory, input: config.user_input || '', userName: chat.macroState?.userName,
-    macroState: structuredClone(chat.macroState || {}), persona, model, maxPrompt,
+    macroState: structuredClone(chat.macroState || {}), chatId: chat.id || chat.sessionId, persona, model, maxPrompt,
     worldInfoBefore: overrides.world_info_before ?? before.join('\n\n'), worldInfoAfter: overrides.world_info_after ?? after.join('\n\n'),
     resolveMacros: resolveRuntimeMacroText,
     validatePromptText: (value, entry, isMarker) => {

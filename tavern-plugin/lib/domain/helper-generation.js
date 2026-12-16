@@ -110,7 +110,7 @@ export async function generateHelperRaw(config, context) {
   })
   let macros
   const render = value => {
-    macros ??= { charName: card?.name, card, macroState: chat.macroState, persona: playerPersonaDescription(chat, card?.name),
+    macros ??= { charName: card?.name, card, macroState: chat.macroState, chatId: chat.id || chat.sessionId, persona: playerPersonaDescription(chat, card?.name),
       messageContext: deriveMessageContext({ messages: selected, currentInput: { text: config.user_input } }),
       model: route.model, maxPrompt: route.maxPrompt, now: Date.now() }
     return resolveRuntimeMacroText(value, macros).text

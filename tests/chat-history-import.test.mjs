@@ -82,6 +82,7 @@ test('raw ST jsonl import sanitizes narrator/attachments/empty swipes, object va
   // parseSillyTavernDate coverage
   assert.equal(parseSillyTavernDate('November 9, 2026 12:00pm'), Date.parse('November 9, 2026 12:00 pm'))
   assert.equal(parseSillyTavernDate('2026-11-09@12h00m05s'), Date.parse('2026-11-09T12:00:05'))
+  assert.equal(parseSillyTavernDate('2025-1-5 @1h2m3s'), Date.parse('2025-01-05T01:02:03'))
   assert.equal(parseSillyTavernDate(1762689600), 1762689600 * 1000)
   assert.equal(parseSillyTavernDate(1762689600123), 1762689600123)
   assert.equal(parseSillyTavernDate('not-a-date'), null)

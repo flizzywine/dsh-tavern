@@ -58,3 +58,17 @@ test('time/date/pick/variable 宏均被排除出常驻稳定前缀，且嵌套 r
   assert.match(first.virtualState.entries.nested.text, /^结果=[1-6]$/)
   assert.ok(first.randomState.now > 0)
 })
+
+test('世界书普通条目透传 chatId，使 {{pick}} 在相同会话跨轮稳定', async () => {
+  const choices = Array.from({ length: 40 }, (_, index) => 'v' + index).join(',')
+  const worldBook = { view: { entries: [
+    { ref: 'picked', constant: true, enabled: true, content: '事件：{{pick::' + choices + '}}', order: 1 }
+  ] } }
+  const chat = { id: 'chat-pick', messages: [] }
+  const project = randomSeed => projectWorldBookTemplates({ worldBook, runtime, includeConstants: true, chat, card: {}, randomSeed })
+  const textOf = result => result.renderedEntries.find(entry => entry.ref === 'picked').text
+  const first = await project('turn-seed-1')
+  const second = await project('turn-seed-2')
+  assert.equal(textOf(first), textOf(second))
+  assert.match(textOf(first), /^事件：v\d+$/)
+})

@@ -304,6 +304,13 @@ function isSkipRandom(env) {
   return env.extra?.volatileMode === 'preserve' || env.extra?.volatileMode === 'no-random'
 }
 
+// Volatile macros delay argument resolution so preserve/no-random can keep the
+// whole call literal without running side-effect macros in its arguments.
+function resolveDelayedArg(value, resolve) {
+  const raw = str(value)
+  return typeof resolve === 'function' && raw.includes('{{') ? resolve(raw) : raw
+}
+
 function registerMacros() {
   if (registered) return
   registered = true
@@ -353,6 +360,7 @@ function registerMacros() {
   ]) {
     MacroRegistry.registerMacro(macroName, {
       category: MacroCategory.CHAT,
+      delayArgResolution: true,
       handler: ({ env, rawOriginal }) => (isPreserveVolatile(env) ? rawOriginal : str(env.messages?.[prop]))
     })
   }
@@ -360,6 +368,7 @@ function registerMacros() {
   for (const name of ['model', 'maxPrompt', 'lastGenerationType', 'isMobile']) {
     MacroRegistry.registerMacro(name, {
       category: MacroCategory.STATE,
+      delayArgResolution: true,
       handler: ({ env, rawOriginal }) => isPreserveVolatile(env) ? rawOriginal : str(env.system?.[name])
     })
   }
@@ -402,10 +411,11 @@ function registerMacros() {
     category: MacroCategory.TIME,
     unnamedArgs: [{ name: 'utcOffset', optional: true, defaultValue: '' }],
     strictArgs: false,
-    handler: ({ unnamedArgs, env, rawOriginal }) => {
+    delayArgResolution: true,
+    handler: ({ unnamedArgs, env, rawOriginal, resolve }) => {
       if (isPreserveVolatile(env)) return rawOriginal
       const nowMs = env.extra?.nowMs ?? Date.now()
-      const spec = str(unnamedArgs[0]).trim()
+      const spec = str(resolveDelayedArg(unnamedArgs[0], resolve)).trim()
       if (spec) {
         const match = spec.match(/^(?:utc)?\s*([+-])\s*(\d+(?:\.\d+)?)(?::(\d{2}))?$/i)
         if (match) {
@@ -450,9 +460,10 @@ function registerMacros() {
     category: MacroCategory.TIME,
     unnamedArgs: [{ name: 'format', optional: true, defaultValue: '' }],
     strictArgs: false,
-    handler: ({ unnamedArgs, env, rawOriginal }) => {
+    delayArgResolution: true,
+    handler: ({ unnamedArgs, env, rawOriginal, resolve }) => {
       if (isPreserveVolatile(env)) return rawOriginal
-      const format = str(unnamedArgs[0])
+      const format = str(resolveDelayedArg(unnamedArgs[0], resolve))
       if (!format) return ''
       return formatDateWithTokens(new Date(env.extra?.nowMs ?? Date.now()), format)
     }
@@ -471,10 +482,11 @@ function registerMacros() {
     category: MacroCategory.TIME,
     unnamedArgs: [{ name: 'first', optional: true, defaultValue: '' }, { name: 'second', optional: true, defaultValue: '' }],
     strictArgs: false,
-    handler: ({ unnamedArgs, env, rawOriginal }) => {
+    delayArgResolution: true,
+    handler: ({ unnamedArgs, env, rawOriginal, resolve }) => {
       if (isPreserveVolatile(env)) return rawOriginal
-      const a = resolveTimestampMs(unnamedArgs[0])
-      const b = resolveTimestampMs(unnamedArgs[1])
+      const a = resolveTimestampMs(resolveDelayedArg(unnamedArgs[0], resolve))
+      const b = resolveTimestampMs(resolveDelayedArg(unnamedArgs[1], resolve))
       if (!Number.isFinite(a) || !Number.isFinite(b)) return ''
       return formatDurationMs(Math.abs(b - a), { allowSeconds: true })
     }
@@ -484,9 +496,10 @@ function registerMacros() {
     category: MacroCategory.RANDOM,
     unnamedArgs: [{ name: 'formula', optional: true, defaultValue: '' }],
     strictArgs: false,
-    handler: ({ unnamedArgs, env, rawOriginal }) => {
+    delayArgResolution: true,
+    handler: ({ unnamedArgs, env, rawOriginal, resolve }) => {
       if (isSkipRandom(env)) return rawOriginal
-      const formula = str(unnamedArgs[0])
+      const formula = str(resolveDelayedArg(unnamedArgs[0], resolve))
       const match = formula.match(/^\s*(?:(\d*)d(\d+)|(\d+))(?:\s*([+-])\s*(\d+))?\s*$/i)
       if (!match) return rawOriginal
       const count = Number(match[1] || 1)
@@ -503,9 +516,10 @@ function registerMacros() {
     category: MacroCategory.RANDOM,
     list: true,
     strictArgs: false,
-    handler: ({ args, env, rawOriginal }) => {
+    delayArgResolution: true,
+    handler: ({ args, env, rawOriginal, resolve }) => {
       if (isSkipRandom(env)) return rawOriginal
-      const choices = randomChoicesOf(args)
+      const choices = randomChoicesOf(Array.isArray(args) ? args.map(arg => resolveDelayedArg(arg, resolve)) : [])
       if (choices.length === 0) return ''
       const nextRandom = env.extra?.nextRandom || Math.random
       return choices[Math.min(choices.length - 1, Math.floor(nextRandom() * choices.length))]
@@ -515,9 +529,10 @@ function registerMacros() {
     category: MacroCategory.RANDOM,
     list: true,
     strictArgs: false,
-    handler: ({ args, env, rawOriginal, globalOffset }) => {
+    delayArgResolution: true,
+    handler: ({ args, env, rawOriginal, globalOffset, resolve }) => {
       if (isSkipRandom(env)) return rawOriginal
-      const choices = randomChoicesOf(args)
+      const choices = randomChoicesOf(Array.isArray(args) ? args.map(arg => resolveDelayedArg(arg, resolve)) : [])
       if (choices.length === 0) return ''
       const pickFn = entryRandom(str(env.extra?.pickSeed), `${globalOffset}:${choices.join('\0')}`)
       return choices[Math.min(choices.length - 1, Math.floor(pickFn() * choices.length))]
@@ -641,7 +656,8 @@ export function renderTavernMacros(text, context = {}) {
   const nowMs = Number.isFinite(resolvedNow) ? resolvedNow : Date.now()
   const seed = str(context.randomSeed)
   const nextRandom = typeof context.random === 'function' ? context.random : (seed !== '' ? entryRandom(seed, 'macro') : Math.random)
-  const pickSeed = seed || str(context.chatId) || charName || 'pick'
+  // {{pick}} is stable for a chat, unlike per-turn roll/random draws.
+  const pickSeed = str(context.chatId) || seed || charName || 'pick'
   const mesExamplesRaw = str(context.mesExamplesRaw ?? context.card?.mes_example)
   const env = {
     content: source,

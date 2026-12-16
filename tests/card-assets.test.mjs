@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { deflateSync, crc32 as zlibCrc32 } from 'node:zlib'
 import vm from 'node:vm'
-import { buildEmbeddedCardContents, cardAssetSource, cardImport, cardImportFromCard, pngCardPayload, pngWithCard, pngWithTextChunks } from '../tavern-plugin/lib/domain/card-assets.js'
+import { buildEmbeddedCardContents, cardAssetSource, cardImport, cardImportFromCard, pngCardPayload, pngWithCard, pngWithTextChunks, readPngTextChunks } from '../tavern-plugin/lib/domain/card-assets.js'
 import { readCardArchive } from '../tavern-plugin/lib/domain/card-archive.js'
 import { createCastAssets } from '../tavern-plugin/lib/domain/cast-assets.js'
 import { writeDshCard } from '../tavern-plugin/lib/domain/dsh-card-export.js'
@@ -176,6 +176,24 @@ test('PNG 解析优先选择 ccv3、支持 zTXt/iTXt、跳过无关损坏块并�
   assert.equal(JSON.parse(Buffer.from(browserItxt.b64, 'base64').toString('utf8')).data.name, 'V3新名')
   const browserItxtRaw = await parseCardFile(asBrowserFile(itxtRawJsonPng, 'itxt-raw.png'))
   assert.equal(JSON.parse(Buffer.from(browserItxtRaw.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+})
+
+test('PNG 文本块跨块累计解压字节受总预算限制', () => {
+  const bytes = pngWithRawChunks([
+    ztxtChunk('chara', JSON.stringify({ name: '第一章' })),
+    itxtChunk('ccv3', JSON.stringify({ name: '第二章' }), { compressed: true })
+  ])
+  const chunks = [...readPngTextChunks(bytes, { maxInflatedBytes: 1024, maxTotalInflatedBytes: 1024 })]
+  assert.deepEqual(chunks.map(chunk => chunk.keyword), ['chara', 'ccv3'])
+  const total = chunks.reduce((sum, chunk) => sum + chunk.bytes.length, 0)
+  assert.ok(total > 0)
+  assert.throws(() => [...readPngTextChunks(bytes, { maxInflatedBytes: 1024, maxTotalInflatedBytes: total - 1 })], /PNG 文本块解压数据超过上限/)
+  assert.deepEqual([...readPngTextChunks(bytes, { maxInflatedBytes: 2, maxTotalInflatedBytes: 1024 })], [], '单块上限未触及总预算时仍跳过超限块')
+  assert.throws(() => [...readPngTextChunks(pngWithRawChunks([ztxtChunk('chara', JSON.stringify({ name: '超长块' }))]),
+    { maxInflatedBytes: 4, maxTotalInflatedBytes: 4 })], /PNG 文本块解压数据超过上限/)
+
+  const plain = pngWithRawChunks([textChunk('chara', JSON.stringify({ name: '明文块' }))])
+  assert.throws(() => [...readPngTextChunks(plain, { maxTotalInflatedBytes: 4 })], /PNG 文本块解压数据超过上限/)
 })
 
 test('损坏的 CCV3 不遮蔽有效 chara，正文和素材都读取最后一个有效的旧版块', async () => {

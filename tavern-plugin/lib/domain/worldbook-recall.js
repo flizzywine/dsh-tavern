@@ -195,7 +195,7 @@ function readRecorder(entries, turn) {
 /** 截取应进入稳定前缀的静态条目正文；含模板、宏或标为 tail 的条目不进稳定前缀。 */
 export function constantWorldBookContext(input = {}) {
   const hasRegex = hasWorldbookRegexScripts(input.regexScripts)
-  const regexOptions = { regexScripts: input.regexScripts, depth: 0, charName: input.charName, macroState: input.macroState }
+  const regexOptions = { regexScripts: input.regexScripts, depth: 0, charName: input.charName, userName: input.userName, macroState: input.macroState }
   const textOf = entry => {
     const raw = staticWorldbookContent(entry.content)
     return (hasRegex ? applyWorldbookRegex(raw, regexOptions) : raw).trim()
@@ -398,6 +398,7 @@ export async function projectWorldBookTemplates(input = {}) {
         charName: str(input.card?.name),
         card: input.card,
         persona, ...input.turnMacros, messageContext,
+        chatId: str(input.chat?.id || input.chat?.sessionId),
         macroState,
         random,
         randomSeed: input.randomSeed ? `${input.randomSeed}:${entry.ref}` : undefined,

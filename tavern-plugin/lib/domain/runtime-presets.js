@@ -99,7 +99,7 @@ export function lastUserMessageOf(chat, currentUserText = '') {
 /** Shared by assembly (which can precede pre-step) and all turn projections. */
 export function presetMacroContext(chat, card = chat?.cardDefinitionSnapshot) {
   const charName = card?.name || chat?.cardName || ''
-  return { charName, card, persona: playerPersonaDescription(chat, charName), macroState: chat?.macroState, chatId: chat?.id }
+  return { charName, card, persona: playerPersonaDescription(chat, charName), macroState: chat?.macroState, chatId: chat?.id || chat?.sessionId }
 }
 
 export function needsPromptBudget(text) {

@@ -170,3 +170,40 @@ test('volatileMode preserve and no-random protect stable prefixes while keeping 
   })
   assert.equal(noRandom.text, 'C 2026-09-16 {{roll::1d6}} {{pick::x,y}}')
 })
+
+test('preserve and no-random volatile macros keep nested side-effect arguments unexecuted', () => {
+  const template = '{{char}} {{roll:1d6+{{incvar::x}}}} {{random::a,{{incvar::x}}}} {{pick::a,{{incvar::x}}}} {{time::{{incvar::x}}}} {{datetimeformat::{{incvar::x}}}} {{timeDiff::{{incvar::x}}::{{incvar::x}}}}'
+  const preserved = renderTavernMacros(template, {
+    charName: 'Alice',
+    volatileMode: 'preserve',
+    localVariables: { x: 0 },
+    now: Date.UTC(2026, 8, 16, 12, 0, 0)
+  })
+  assert.equal(preserved.text, 'Alice {{roll:1d6+{{incvar::x}}}} {{random::a,{{incvar::x}}}} {{pick::a,{{incvar::x}}}} {{time::{{incvar::x}}}} {{datetimeformat::{{incvar::x}}}} {{timeDiff::{{incvar::x}}::{{incvar::x}}}}')
+  assert.deepEqual(preserved.localVariables, { x: 0 })
+  assert.deepEqual(preserved.diagnostics, [])
+
+  const noRandom = renderTavernMacros('{{char}} {{roll:1d6+{{incvar::x}}}} {{random::a,{{incvar::x}}}} {{pick::a,{{incvar::x}}}}', {
+    charName: 'Alice',
+    volatileMode: 'no-random',
+    localVariables: { x: 0 }
+  })
+  assert.equal(noRandom.text, 'Alice {{roll:1d6+{{incvar::x}}}} {{random::a,{{incvar::x}}}} {{pick::a,{{incvar::x}}}}')
+  assert.deepEqual(noRandom.localVariables, { x: 0 })
+
+  const evaluated = renderTavernMacros('{{setvar::bonus::1}}{{roll::1d1+{{getvar::bonus}}}} {{setvar::fmt::YYYY-MM}}{{datetimeformat::{{getvar::fmt}}}}', {
+    now: Date.UTC(2026, 8, 16, 12, 0, 0)
+  })
+  assert.equal(evaluated.text, '2 2026-09')
+  assert.deepEqual(evaluated.diagnostics, [])
+})
+
+test('pick uses the stable chatId seed before the per-turn randomSeed', () => {
+  const template = '{{pick::' + Array.from({ length: 40 }, (_, index) => 'v' + index).join(',') + '}}'
+  const first = renderTavernMacros(template, { chatId: 'chat-a', randomSeed: 'turn-1' }).text
+  const repeat = renderTavernMacros(template, { chatId: 'chat-a', randomSeed: 'turn-2' }).text
+  const other = renderTavernMacros(template, { chatId: 'chat-b', randomSeed: 'turn-1' }).text
+  assert.equal(first, repeat)
+  assert.notEqual(first, other)
+  assert.match(first, /^v\d+$/)
+})

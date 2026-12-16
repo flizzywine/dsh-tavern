@@ -17,6 +17,19 @@ test('Helper 生成裁剪历史后仍读取真实楼层和候选，忽略已隐�
   assert.ok(!messages.some(row => row.content.includes('hidden')))
 })
 
+test('Helper generate 透传 chatId，使 pick 按会话稳定而非按字符名回退', async () => {
+  const choices = Array.from({ length: 40 }, (_, index) => 'v' + index).join(',')
+  const run = id => compileHelperGenerate({}, { chat: { id, cardName: 'Bob', messages: [], macroState: { userName: 'Player' } },
+    history: [], card: { name: 'Bob', description: 'pick={{pick::' + choices + '}}' } })
+  const textOf = messages => messages.find(row => row.content.startsWith('pick='))?.content
+  const first = await run('chat-a')
+  const repeat = await run('chat-a')
+  const other = await run('chat-b')
+  assert.match(textOf(first), /^pick=v\d+$/)
+  assert.equal(textOf(first), textOf(repeat))
+  assert.notEqual(textOf(first), textOf(other))
+})
+
 test('模型预算优先显式值，按路由扣留输出；未知时诊断而不伪造容量', async () => {
   const preset = { middle: { entries: [{ content: '{{maxPrompt}}' }] } }
   const selection = { provider: 'p', model: 'A' }

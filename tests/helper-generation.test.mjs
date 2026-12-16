@@ -51,6 +51,21 @@ test('generate inserts worldbook and script depths locally and scans none-positi
   assert.ok(!(await compileHelperGenerate({ ...config, overrides: { chat_history: { with_depth_entries: false } } }, context)).some(message => message.content === 'Depth lore'))
 })
 
+test('generateRaw 透传 chatId，使 pick 按会话稳定', async () => {
+  const choices = Array.from({ length: 40 }, (_, index) => 'v' + index).join(',')
+  const run = chatId => generateHelperRaw({ ordered_prompts: ['char_description'] }, {
+    chat: { id: chatId, macroState: { userName: 'Player' }, messages: [] },
+    card: { name: 'Hero', description: 'pick={{pick::' + choices + '}}' },
+    callModel: async request => request.messages[0].content[0].text
+  })
+  const first = await run('chat-a')
+  const repeat = await run('chat-a')
+  const other = await run('chat-b')
+  assert.match(first, /^pick=v\d+$/)
+  assert.equal(first, repeat)
+  assert.notEqual(first, other)
+})
+
 test('generateRaw scans temporary injections without sending scan-only text, and respects explicit order and depth', async () => {
   const fixture = generationContext(), requests = [], tasks = createHelperGenerationTasks()
   const chat = { ...fixture.chat, id: 'game', sessionId: 'story', cardPath: 'cards/hero.json',

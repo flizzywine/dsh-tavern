@@ -75,7 +75,24 @@ function extOf(value, fallback = 'bin') {
   return /^[a-z0-9]{1,10}$/.test(ext) && ext !== 'unknown' ? ext : fallback
 }
 
-function parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBytes) {
+const PNG_TEXT_LIMIT_ERROR = 'PNG 文本块解压数据超过上限'
+
+function isInflateLimitError(error) {
+  return Boolean(error && (error.code === 'ERR_BUFFER_TOO_LARGE' || /larger than/i.test(String(error.message || ''))))
+}
+
+function inflatePngText(compressed, maxInflatedBytes, remainingBytes) {
+  if (remainingBytes <= 0) throw new Error(PNG_TEXT_LIMIT_ERROR)
+  const limit = Math.min(maxInflatedBytes, remainingBytes)
+  try {
+    return zlib.inflateSync(compressed, { maxOutputLength: limit })
+  } catch (error) {
+    if (isInflateLimitError(error) && remainingBytes <= maxInflatedBytes) throw new Error(PNG_TEXT_LIMIT_ERROR)
+    return null
+  }
+}
+
+function parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBytes, remainingBytes) {
   const separator = buffer.subarray(start, Math.min(start + 80, end)).indexOf(0)
   if (separator <= 0) return null
   const keyword = buffer.toString('latin1', start, start + separator)
@@ -84,8 +101,8 @@ function parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBy
   if (type === 'tEXt') return { keyword, bytes: buffer.subarray(pos, end) }
   if (type === 'zTXt') {
     if (pos >= end || buffer[pos] !== 0) return null
-    try { return { keyword, bytes: zlib.inflateSync(buffer.subarray(pos + 1, end), { maxOutputLength: maxInflatedBytes }) } }
-    catch { return null }
+    const bytes = inflatePngText(buffer.subarray(pos + 1, end), maxInflatedBytes, remainingBytes)
+    return bytes === null ? null : { keyword, bytes }
   }
   if (type === 'iTXt') {
     if (pos + 2 > end) return null
@@ -98,19 +115,21 @@ function parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBy
     const textRaw = buffer.subarray(transStart + transSep + 1, end)
     if (compressionFlag === 0) return { keyword, bytes: textRaw }
     if (compressionFlag === 1 && compressionMethod === 0) {
-      try { return { keyword, bytes: zlib.inflateSync(textRaw, { maxOutputLength: maxInflatedBytes }) } }
-      catch { return null }
+      const bytes = inflatePngText(textRaw, maxInflatedBytes, remainingBytes)
+      return bytes === null ? null : { keyword, bytes }
     }
   }
   return null
 }
 
-function* readPngTextChunks(buffer, { matchKeyword, maxInflatedBytes = MAX_CARD_JSON_BYTES, strict = false, errors = {} } = {}) {
+export function* readPngTextChunks(buffer, { matchKeyword, maxInflatedBytes = MAX_CARD_JSON_BYTES,
+  maxTotalInflatedBytes = MAX_CARD_ASSETS_BYTES, strict = false, errors = {} } = {}) {
   if (!isPng(buffer)) {
     if (strict) throw new Error(errors.invalid ?? '无法识别的角色卡 PNG')
     return
   }
   let offset = 8
+  let totalBytes = 0
   while (offset + 12 <= buffer.length) {
     const length = buffer.readUInt32BE(offset), type = buffer.toString('ascii', offset + 4, offset + 8)
     const start = offset + 8, end = start + length
@@ -119,8 +138,13 @@ function* readPngTextChunks(buffer, { matchKeyword, maxInflatedBytes = MAX_CARD_
       break
     }
     if (PNG_TEXT_TYPES.includes(type)) {
-      const chunk = parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBytes)
-      if (chunk) yield chunk
+      const remainingBytes = maxTotalInflatedBytes - totalBytes
+      const chunk = parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBytes, remainingBytes)
+      if (chunk) {
+        if (chunk.bytes.length > remainingBytes) throw new Error(PNG_TEXT_LIMIT_ERROR)
+        totalBytes += chunk.bytes.length
+        yield chunk
+      }
     }
     if (type === 'IEND') break
     offset = end + 4

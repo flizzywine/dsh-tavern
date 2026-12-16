@@ -19,6 +19,7 @@ function macro(text, resolveMacros, state, card, extra, original) {
     lastUserMessage: extra.messageContext.lastUserMessage,
     original,
     now: extra.now,
+    chatId: extra.chatId,
     macroState: state
   })
   state.userName = result.macroState.userName
@@ -177,7 +178,7 @@ export function compileSillyTavernRequest(options = {}) {
   // Use the caller's original floors, not the prompt array that we project
   // in place and later splice depth entries into.
   const messageContext = deriveMessageContext({ messages: options.history, currentInput: { text: inputText } })
-  const macroExtra = { persona: str(options.persona), model: options.model, maxPrompt: options.maxPrompt, messageContext, now: options.now ?? Date.now() }
+  const macroExtra = { persona: str(options.persona), model: options.model, maxPrompt: options.maxPrompt, messageContext, now: options.now ?? Date.now(), chatId: str(options.chatId) }
   for (const [index, item] of history.entries()) {
     const rendered = macro(item.content, resolveMacros, state, card, macroExtra)
     const messageRole = role(item.role)

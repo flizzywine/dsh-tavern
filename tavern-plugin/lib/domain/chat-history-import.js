@@ -59,9 +59,10 @@ export function parseSillyTavernDate(value) {
     const num = Number(raw)
     if (Number.isFinite(num) && num > 0) return raw.length <= 10 ? num * 1000 : num
   }
-  const stAtMatch = raw.match(/^(\d{4}-\d{1,2}-\d{1,2})\s*@\s*(\d{1,2})h(\d{1,2})m(\d{1,2})s$/i)
+  const stAtMatch = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s*@\s*(\d{1,2})h(\d{1,2})m(\d{1,2})s$/i)
   if (stAtMatch) {
-    const iso = `${stAtMatch[1]}T${stAtMatch[2].padStart(2, '0')}:${stAtMatch[3].padStart(2, '0')}:${stAtMatch[4].padStart(2, '0')}`
+    const [, year, month, day, hour, minute, second] = stAtMatch
+    const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T${hour.padStart(2, '0')}:${minute.padStart(2, '0')}:${second.padStart(2, '0')}`
     const ms = Date.parse(iso)
     if (Number.isFinite(ms)) return ms
   }

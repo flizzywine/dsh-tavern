@@ -519,3 +519,13 @@ test('placement 5 (world_info) 正则统一作用于常驻前缀、动态条目�
   const second = await project({ chat, card, requestKey: 'r2', turn: 3, userText: '继续' })
   assert.equal(second.virtualState.entries['动态设定'].text, '新动态Y')
 })
+
+test('constantWorldBookContext 将 userName 透传给 placement 5 正则', async () => {
+  const { constantWorldBookContext } = await import('../tavern-plugin/lib/domain/worldbook-recall.js')
+  const worldBook = { view: { entries: [entry('常驻称呼', '你好 Bob', { constant: true, primaryKeys: [] })] } }
+  const rules = [
+    { id: 'wi-user', findRegex: '/{{user}}/g', replaceString: '主角', placement: [5], substituteRegex: 2, enabled: true }
+  ]
+  const constant = constantWorldBookContext({ worldBook, regexScripts: rules, charName: 'Alice', userName: 'Bob' })
+  assert.equal(constant.context, '你好 主角')
+})
