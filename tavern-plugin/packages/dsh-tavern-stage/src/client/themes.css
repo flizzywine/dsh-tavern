@@ -1920,7 +1920,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 }
 .fork-gal-stage[data-reduced-motion] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
 :root[data-dsh-motion="reduced"] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label) {
-  opacity: 0;
+  visibility: hidden;
 }
 /* the choices' wait in the text box (gal-choices.js portals it into the box's
    .fork-gal-box-wait). It takes the page's place, like the reply's wait (.fork-gal-box.is-awaiting): the box keeps its

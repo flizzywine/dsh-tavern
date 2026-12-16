@@ -2424,7 +2424,7 @@ animation: none !important;
 }
 .fork-gal-stage[data-reduced-motion] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
 :root[data-dsh-motion="reduced"] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label) {
-opacity: 0;
+visibility: hidden;
 }
 .fork-gal-box-wait:empty { display: none; }
 .fork-gal-box-wait { position: absolute; inset: 0; z-index: 2; box-sizing: border-box; padding: 0; display: flex; align-items: center; justify-content: center; text-indent: 0; pointer-events: none; }
