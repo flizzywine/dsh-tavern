@@ -4680,9 +4680,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_headerUtilities"] {
     display: flex !important; flex: none; margin-left: 0; gap: 0;
   }
-  /* 有快捷入口时留出固定的一份宽度，量出来的可用空间才不会随收起数量变化。 */
-  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_headerUtilities"]:has(.dsh-tavern-header-items) {
-    flex: 0 1 auto; min-width: 0;
+  /* 手机端 utilities 内均为固定尺寸图标按钮，禁止收缩小于内容宽度（避免 justify-content: flex-end 向左溢出与动作组重叠）。 */
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_headerUtilities"]:has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
+    flex: 0 0 auto; min-width: 0;
   }
   /* 兜底：dsh-web-mobile 在 `header:has(_headerLeading)` 下把整个 utilities 设成
      display:none !important（手机上 header 带侧栏开关时命中）。上面那条覆盖依赖
@@ -4690,17 +4690,18 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      顶栏会整块消失，只剩宿主角落的文件按钮。这条只认「里面装着酒馆按钮」，
      与 body 类无关；重复 :has 是为了把特异性压过宿主那条 (0,4,1)。
      注意用后代 :has（宿主在 utilities 里还套了一层 slot 包装 div）。 */
-  header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has(.dsh-tavern-header-items):has(.dsh-tavern-header-items):has(.dsh-tavern-header-items) {
-    display: flex !important; flex: 0 1 auto !important; min-width: 0 !important;
+  header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
+    display: flex !important; flex: 0 0 auto !important; min-width: 0 !important;
   }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) .dsh-tavern-header-action-label { display: none; }
-  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) :is(.dsh-tavern-header-settings, .dsh-tavern-export-action, .fork-gal-toggle) {
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) :is(.dsh-tavern-header-settings, .dsh-tavern-export-action, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
     width: 40px; height: 40px; min-width: 40px; padding: 0; border: 0;
     border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary);
   }
-  /* touch has no F12, so the stage entry stays in the phone header as an icon button. */
-  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) .fork-gal-toggle { justify-content: center; color: var(--dsw-alias-label-primary); }
-  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) .fork-gal-toggle > span { display: none; }
+  /* touch has no F12, so the stage entry stays in the phone header as an icon button; BGM/card-stage follow the same compact icon style. */
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) :is(.fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) { justify-content: center; color: var(--dsw-alias-label-primary); }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) .fork-bgm-chip.is-paused { color: var(--dsw-alias-label-secondary); }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) :is(.fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) > span { display: none; }
   .dsh-tavern-header-items { --dsh-tavern-header-button: 40px; }
   /* 收起宿主的 utilities 是为了让位给酒馆自己的按钮，前提是酒馆真的画了「导出」。
      顶栏设置里把导出关掉后这里不能再收：宿主的「下载 Session 日志」是这一页最后的
@@ -6001,14 +6002,29 @@ html[data-dsh-tavern-prose-indent] .dsh-tavern-assistant :is(.dsh-tavern-colored
   html.dsh-fork-phone-play body.dsh-tavern-shell-active [data-dsh-fork-session="play"] header:has([class*="_headerUtilities"]) [class*="_titleRow"] {
     --dsh-tavern-header-fixed: 58px;
   }
-  /* 动作组里是固定尺寸的图标按钮（侧栏开关、文件、全屏）：容器可以被 flex 压窄，
-     但按钮不会跟着缩，压到 40px 就会互相覆盖。保持自然宽度，让标题区收缩；
-     标题栏本身有最小宽度和省略号，不会因此把页面撑开。 */
+  /* 动作组在空间够用时按自然宽度靠右排布；窄屏（如同时开启舞台与多项宿主 chip）下允许收缩并横滑，
+     避免按钮从 _titleCluster 溢出直接覆盖右侧的 _headerUtilities（⋯ / BGM / 舞台）。 */
   body.dsh-tavern-shell-active header:has([class*="_headerUtilities"]) [class*="_headerActions"] {
-    flex: none; min-width: 0; gap: 0;
+    flex: 0 1 auto; min-width: 0; gap: 0; justify-content: safe flex-end; overflow-x: auto;
   }
   body.dsh-tavern-shell-active header:has([class*="_headerUtilities"]) [class*="_crumbs"] {
-    flex: 1 1 auto; min-width: 0; overflow: hidden;
+    flex: 1 1 0%; min-width: 40px; overflow: hidden;
+  }
+}
+@media (max-width: 767px) {
+  /* 手机竖屏顶栏横向紧张：图标按钮统一收紧至 36px（全屏 32px、角落按钮 34px），
+     让开启舞台功能后新增的舞台/BGM 按钮在 360px 窄屏上也能与既有入口并排放下、不拥挤重叠。 */
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) .dsh-tavern-header-items {
+    --dsh-tavern-header-button: 36px;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) :is(.dsh-tavern-header-settings, .dsh-tavern-export-action, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
+    width: 36px; height: 36px; min-width: 36px;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) .dsh-tavern-play-fullscreen {
+    width: 32px; height: 36px; min-width: 32px;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [data-conversation-header-corner] {
+    width: 34px; height: 36px;
   }
 }
 /* 0.2.x 把 headerActions 渲染成一个 display:contents 的插槽，宿主的侧栏开关、文件入口

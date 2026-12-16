@@ -1655,20 +1655,21 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   /* 托盘回到流里，坐在标题簇与 files 之间（比上一条多一个 :has，特异性 (0,5,1) 压过它）。
      右侧 46px 就是 files 的座位预留，从标题簇搬过来（下一条把它归零），两处不许叠加；
      手机档同步收到 34px。左侧 8px 是 44px 热区的缝：热区向左扩 8px 正好吃掉它，不压标题簇尾格。 */
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items) {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
     display: flex !important;
     margin-left: 8px !important;
     margin-right: 46px !important;
   }
-  /* DSH Tavern 自定义顶栏：保留 flex 收缩以供顶栏宽度测算；当 [data-conversation-header-corner] 按钮在场时，
-     tavern.css 已隐藏浮动的 [data-mobile-nav="files"]（角落按钮回到 flex 流，极简游玩态两颗均隐藏），
-     此时 utilities 不再为 files 预留右侧 34/46px 空洞。 */
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has(.dsh-tavern-header-items):has(.dsh-tavern-header-items) {
-    flex: 0 1 auto !important;
+  /* DSH Tavern 自定义顶栏：手机端由脚本按标题行宽折算槽位，utilities 内都是固定尺寸图标按钮，
+     必须保持 flex: 0 0 auto（不得被压窄后借助 justify-content: flex-end 向左溢出与 _headerActions 重叠）；
+     当 [data-conversation-header-corner] 按钮在场时，tavern.css 已隐藏浮动的 [data-mobile-nav="files"]
+     （角落按钮回到 flex 流，极简游玩态两颗均隐藏），此时 utilities 不再为 files 预留右侧 34/46px 空洞。 */
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
+    flex: 0 0 auto !important;
     min-width: 0 !important;
     margin-left: 0 !important;
   }
-  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-conversation-header-corner] button) [class*="_headerUtilities"]:has(.dsh-tavern-header-items) {
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-conversation-header-corner] button) [class*="_headerUtilities"]:has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
     margin-right: 0 !important;
   }
   /* 托盘里放行 Session panel 入口与酒馆自定义顶栏入口。宿主 ⋯ 会话菜单是 headerUtilities 的直接孩子
@@ -1696,7 +1697,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   /* 尾巴预留改记在托盘上（pedigree 同 pitfalls「header 座位归属」：补偿挂在会被布局约束的那一侧），
      托盘在场时标题簇的 46px 归零，两处不许叠加。托盘缺席＝0.2.2 及更早宿主、或没装 session-panel
      包，簇维持原值。本条 (0,5,1) 压过簇共用档与手机档同形规则（手机档的对偶见该块）。 */
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-session-panel-toggle], .dsh-tavern-header-items) [class*="_titleCluster"] {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-session-panel-toggle], .dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] {
     margin-right: 0 !important;
   }
   /* 两角按钮：toggle 左上、files 右上，同一个包含块（header），随 frame 的安全区一起移动。
@@ -2004,6 +2005,27 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerActions"] {
       gap: 6px !important;
     }
+    /* DSH Tavern 手机顶栏：开启舞台 / BGM 或存在自定义入口时，收紧行内间隙、允许标题在拥挤时退让至 40px，
+       并让 _headerActions 在空间不足时按 safe flex-end 收缩横滑，防止右端按钮（如全屏按钮）从
+       overflow:visible 的 _titleCluster 溢出并与 _headerUtilities（⋯ / BGM / 舞台）重叠。 */
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleRow"] {
+      gap: 2px !important;
+    }
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] {
+      gap: 0 4px !important;
+    }
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] > [class*="_crumbs"] {
+      flex: 1 1 0% !important;
+      min-width: 40px !important;
+    }
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] > [class*="_headerActions"] {
+      flex: 0 1 auto !important;
+      min-width: 0 !important;
+      gap: 2px !important;
+      justify-content: safe flex-end !important;
+      overflow-x: auto !important;
+      touch-action: pan-x !important;
+    }
     /* files：座位 36 → 30、右缘 8 → 4（2026-10-12 用户规格）；纵向随动作行居中（见共用档）。 */
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-mobile-nav="files"] {
       right: 4px !important;
@@ -2013,7 +2035,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
     /* Session panel 托盘的 files 预留跟着座位一起缩：46 → 34（与上面簇的 34/30 配对），
        右缘 8 → 4 的位移由 files 自己的右缘吸收。托盘缺席时本表不生效（见共用档那块）。 */
-    [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items) {
+    [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
       margin-right: 34px !important;
     }
     /* 预设 chip 的不可见胶囊 + 长名字防护（2026-10-12 用户规格）。 */
