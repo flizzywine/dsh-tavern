@@ -65,6 +65,15 @@ test('a cloud call speaks her session\'s audio as it comes, shows her words as i
         later(80, () => push({type:'loudness', gain:0.5}));
         const done = spoken('r1', ['もしもし、', '月ちゃん？'], 1.2, 100);
         later(done + 20, () => push({type:'done', id:'r1', status:'completed'}));
+        later(done + 900, () => {
+          Object.defineProperty(document, 'hidden', {value:true, configurable:true});
+          document.dispatchEvent(new Event('visibilitychange'));
+          push({type:'reply', id:'old'});
+          push({type:'text', id:'old', text:'旧话'});
+          push({type:'audio', id:'old', audio:window.piece(true)});
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
         later(done + 2500, () => { push({type:'speech', item:'u1'}); });
         later(done + 3300, () => push({type:'stopped', item:'u1'}));
         const cut = done + 3500;
@@ -168,7 +177,9 @@ test('a cloud call speaks her session\'s audio as it comes, shows her words as i
   const heard = result.events.find(event => event.name === 'audio-start').at
   assert.ok(shown('もしもし、') >= heard - 50, 'first phrase with her voice')
   assert.ok(shown('月ちゃん？') > shown('もしもし、') + 150, 'the second phrase follows her audio, not the text arriving')
-  const [greeting, cut] = live('heard')
+  const [greeting, stale, cut] = live('heard')
+  assert.deepEqual([stale.args.reply, stale.args.count, stale.args.interrupted], ['old', 0, true])
+  assert.equal(shown('旧话'), undefined)
   assert.deepEqual([greeting.args.reply, greeting.args.count, greeting.args.interrupted], ['r1', 2, false])
   assert.ok(greeting.args.timing.stopToAudibleMs > 0 && greeting.args.timing.stopToAudibleMs < 1500, JSON.stringify(greeting.args.timing))
   // Taking the floor 650 ms into her 3 s reply drops it at once: she goes quiet and the receipt keeps only what was shown.

@@ -888,12 +888,36 @@ const phoneModCall = (function () {
     }
     async function livePoll(c) {
         const l = c.live;
+        // A frozen page may have both a completed poll and more events waiting on the host.
+        let snapshot, staleThrough = 0;
+        const events = waitMs => rpc('phoneCallLive', {callId:c.id, action:'events', after:l.after, waitMs}, c.sessionId);
+        const visibility = () => {
+            // Snapshot now, not when the outstanding long poll returns: it may contain the first fresh reply.
+            if (!document.hidden) snapshot = events(0).catch(() => null);
+            liveCut(c, true);
+            if (c.connected) sync(c, {status:'listening'});
+        };
+        document.addEventListener('visibilitychange', visibility);
+        l.stopWatching = () => document.removeEventListener('visibilitychange', visibility);
         while (call === c && !c.closed && !l.failed) {
             let result;
-            try { result = await rpc('phoneCallLive', {callId:c.id, action:'events', after:l.after, waitMs:LIVE_WAIT_MS}, c.sessionId); }
+            try {
+                result = await events(LIVE_WAIT_MS);
+                while (snapshot) {
+                    const pending = snapshot;
+                    snapshot = null;
+                    const backlog = await pending;
+                    if (!backlog) throw new Error('Missing call events');
+                    staleThrough = backlog.events.at(-1)?.seq ?? l.after;
+                }
+            }
             catch { if (call === c && !c.closed) liveFail(c, 'FAILED'); return; }
             if (call !== c || c.closed) return;
-            for (const event of result.events) { l.after = event.seq; liveEvent(c, event); }
+            for (const event of result.events) {
+                l.after = event.seq;
+                liveEvent(c, event);
+                if (event.type === 'reply' && (document.hidden || event.seq <= staleThrough)) liveCut(c, true);
+            }
         }
     }
     function liveEvent(c, e) {
@@ -923,9 +947,16 @@ const phoneModCall = (function () {
             gain.setValueAtTime(reply.level, Math.max(at - 0.005, reply.holdAt));
             gain.linearRampToValueAtTime(target, at);
         } else if (target > reply.level) {
+            // Hold across short syllable gaps, then recover over time rather than per packet.
+            const recovery = Math.max(0, at + duration - Math.max(at, reply.releaseAt));
+            if (!recovery) return;
+            const level = target + (reply.level - target) * Math.exp(-recovery / 0.35);
             gain.setValueAtTime(reply.level, at);
-            gain.linearRampToValueAtTime(target, at + duration / 2);
+            gain.linearRampToValueAtTime(level, at + duration / 2);
+            reply.level = level; reply.holdAt = at + duration / 2;
+            return;
         }
+        reply.releaseAt = at + duration + 0.12;
         reply.level = target; reply.holdAt = at + duration / 2;
     }
     function livePlay(c, reply, audio) {
@@ -933,16 +964,19 @@ const phoneModCall = (function () {
         const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
         if (!pcm.length) return;
         const rate = context.sampleRate;
-        reply.resample ??= callOutputResampler(LIVE_RATE, rate);
+        const now = context.currentTime, continuous = c.playhead > now;
+        if (!continuous || !reply.resample) {
+            reply.resample = callOutputResampler(LIVE_RATE, rate);
+            reply.fadeFrame = 0;
+        }
         const samples = reply.resample(Float32Array.from(pcm, value => value / 32768));
         if (!samples.length) return;
-        // Fish can open a reply mid-wave. Ease in once, even when the first packet is shorter than 3 ms.
+        // Ease in at each new run, even when its first packet is shorter than 3 ms.
         const fade = Math.round(0.003 * rate);
-        reply.fadeFrame ??= 0;
         for (let i = 0; i < samples.length && reply.fadeFrame < fade; i++) samples[i] *= reply.fadeFrame++ / fade;
         const duration = samples.length / rate;
         // Prime only on start or underrun. Reapplying the full reserve on every packet inserts gaps on late arrivals.
-        const now = context.currentTime, at = c.playhead > now ? c.playhead : Math.ceil((now + LIVE_JITTER) * rate) / rate;
+        const at = continuous ? c.playhead : Math.ceil((now + LIVE_JITTER) * rate) / rate;
         liveLevel(c.live, reply, samples, rate, at);
         if (reply.audibleAt === undefined) {
             const first = samples.findIndex(value => Math.abs(value) > 0.01);
@@ -1122,6 +1156,7 @@ const phoneModCall = (function () {
         // 云端通话: her reply stops where the hang-up found it (what was shown is what she said).
         if (c.live) {
             liveCut(c, true);
+            c.live.stopWatching?.();
             c.live.source?.port.postMessage('close');
             c.live.source?.disconnect(); c.live.source?.port.close(); c.live.input?.disconnect();
         }
