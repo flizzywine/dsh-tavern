@@ -232,6 +232,13 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         return await update(sessionId, state, card, form, source);
     }
     function fetch(input, init) {
+        if (typeof input === 'string' && (
+            input.startsWith('/api/dsh-tavern/')
+            || input === '/api/dsh-tavern'
+            || input.startsWith('/api/dsh-asset-library/')
+            || input.startsWith('blob:')
+            || input.startsWith('data:')
+        )) return original.call(w, input, init);
         const sessionId = String(w.__dshTavernSelectedSessionId || '');
         const url = typeof input === 'string' || input instanceof w.URL ? new w.URL(String(input), w.location.href) : null;
         // Compared by scheme and host: the desktop page's own scheme has no web origin everywhere.

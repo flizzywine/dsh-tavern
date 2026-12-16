@@ -128,6 +128,18 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
     }
 
     function stCompatFetch(input, init) {
+        // 零分配快路径：DSH 原生高频接口与 blob/data URL 直接透传，跳过 URL 构造与路由表扫描。
+        if (typeof input === 'string') {
+            if (
+                input.startsWith('/api/dsh-tavern/')
+                || input === '/api/dsh-tavern'
+                || input.startsWith('/api/dsh-asset-library/')
+                || input.startsWith('blob:')
+                || input.startsWith('data:')
+            ) {
+                return original.call(w, input, init);
+            }
+        }
         const url = parseTargetUrl(input);
         if (!url || url.protocol + url.host !== w.location.protocol + w.location.host) {
             return original.call(w, input, init);

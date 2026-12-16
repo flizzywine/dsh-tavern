@@ -430,6 +430,9 @@
 			}
 			function createRecord(sessionId, scripts, context, trustedCardMode = true, viewer) {
 				trustedCardMode = trustedCardMode !== false;
+				if (hostWindow && hostWindow.__dshStCompat && hostWindow.__dshStCompat.lwb && typeof hostWindow.__dshStCompat.lwb.ensureHostInstalled === "function") {
+					try { hostWindow.__dshStCompat.lwb.ensureHostInstalled(hostWindow); } catch (_) {}
+				}
 				const container = ensureRoot();
 				const frame = hostDocument.createElement("iframe");
 				const fingerprint = scripts.map(function (script) { return script.id + "\n" + script.content; }).join("\n---\n") + "\ntrusted=" + String(trustedCardMode) + "\nviewer=" + String(viewer) + "\ncard=" + String(context.frameStorageScope && context.frameStorageScope.cardPath || ""); // card changes revoke the sandbox capability

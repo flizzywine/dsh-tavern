@@ -1205,13 +1205,8 @@ window.__ModuleLoader__.load({
         } = stVirtualDomClient;
 // @include st-compat/index.js
         const stCompatHostBridge = registerStCompatHostBridge({ window: typeof window !== "undefined" ? window : null, virtualDom: stVirtualDomClient });
-        if (typeof window !== "undefined" && stCompatHostBridge && stCompatHostBridge.lwb && typeof stCompatHostBridge.lwb.install === "function") {
-            stCompatHostBridge.lwb.install({
-                window: window,
-                streaming: false,
-                tasks: false,
-            });
-        }
+        // 宿主侧 LWB 兼容桥改为按需惰性激活（仅在打开含 ST/LWB 特征的卡片、启动脚本沙箱
+        // 或渲染使用 LWB 接口的消息 iframe 时由 ensureHostInstalled() 挂载），避免纯 DSH 原生卡空转。
 
 // @include features/reasoning-stream.js
 

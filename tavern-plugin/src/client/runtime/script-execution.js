@@ -467,6 +467,13 @@
 						retire(record);
 						return;
 					}
+					if (
+						(view.tavernRuntimePolicy?.stCompat === true || view.tavernHelper?.stCompat === true)
+						&& hostWindow && hostWindow.__dshStCompat && hostWindow.__dshStCompat.lwb
+						&& typeof hostWindow.__dshStCompat.lwb.ensureHostInstalled === "function"
+					) {
+						try { hostWindow.__dshStCompat.lwb.ensureHostInstalled(hostWindow); } catch (_) {}
+					}
 					record.execution.sync(record.sessionId, view);
 					record.templatePanel.sync(record.sessionId, view);
 					if (current === record) syncVirtualDom(record);

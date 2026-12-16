@@ -660,6 +660,32 @@ function createVirtualDomHostInstance(doc, win, options) {
 	}
 
 	// Keep layout anchors synchronized on resize/scroll.
+	const hasMountedAnchorChildren = () => {
+		for (const spec of ST_VIRTUAL_DOM_SPECS) {
+			if (spec.category !== ST_VIRTUAL_DOM_CATEGORIES.LAYOUT_ANCHOR) continue;
+			const node = ownedNodes.get(spec.id);
+			if (node && ((node.childElementCount || 0) > 0 || (node.childNodes && node.childNodes.length > 0))) {
+				return true;
+			}
+		}
+		return false;
+	};
+	const isInnerChatScrollTarget = target => {
+		if (!target || target === win || target === doc || target === doc.documentElement || target === doc.body) {
+			return false;
+		}
+		try {
+			if (typeof target.matches === "function" && target.matches("[data-conversation-scroll]")) {
+				return true;
+			}
+			if (typeof target.closest === "function" && target.closest("[data-conversation-scroll]")) {
+				return true;
+			}
+		} catch (_) {
+			// 忽略极简测试 DOM 中不支持的选择器错误。
+		}
+		return false;
+	};
 	const scheduleLayoutRefresh = () => {
 		if (layoutRaf !== null) return;
 		if (win && typeof win.requestAnimationFrame === "function") {
@@ -670,6 +696,13 @@ function createVirtualDomHostInstance(doc, win, options) {
 		} else {
 			host.refreshLayout();
 		}
+	};
+	// 滚动热路径短路：若无脚本向布局锚点挂载子元素，或仅为聊天列表内部滚动，
+	// 无需每帧触发 querySelector + getBoundingClientRect() 重算。
+	const onScroll = event => {
+		if (!hasMountedAnchorChildren()) return;
+		if (event && isInnerChatScrollTarget(event.target)) return;
+		scheduleLayoutRefresh();
 	};
 	const ResizeCtor = (options && options.ResizeObserver) || (win && win.ResizeObserver);
 	if (typeof ResizeCtor === "function") {
@@ -689,10 +722,10 @@ function createVirtualDomHostInstance(doc, win, options) {
 	if (win) {
 		const scrollListenerOptions = { capture: true, passive: true };
 		safeAddEventListener(win, "resize", scheduleLayoutRefresh);
-		safeAddEventListener(win, "scroll", scheduleLayoutRefresh, scrollListenerOptions);
+		safeAddEventListener(win, "scroll", onScroll, scrollListenerOptions);
 		cleanups.push(() => {
 			safeRemoveEventListener(win, "resize", scheduleLayoutRefresh);
-			safeRemoveEventListener(win, "scroll", scheduleLayoutRefresh, scrollListenerOptions);
+			safeRemoveEventListener(win, "scroll", onScroll, scrollListenerOptions);
 		});
 	}
 

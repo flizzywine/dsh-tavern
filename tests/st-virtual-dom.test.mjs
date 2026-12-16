@@ -507,3 +507,53 @@ test('P1-4: notifyStVirtualDomNewChat resets host LWB session state and supports
   host.uninstall()
 })
 
+test('scroll hot-path short-circuits when anchors have no children or scroll originates inside conversation scroll pane', () => {
+  const { window, document } = createDom()
+  const scrollPane = document.createElement('div')
+  scrollPane.setAttribute('data-conversation-scroll', '')
+  const innerRow = document.createElement('div')
+  scrollPane.appendChild(innerRow)
+  document.body.appendChild(scrollPane)
+
+  let resolveCount = 0
+  let rafCount = 0
+  window.requestAnimationFrame = (cb) => {
+    rafCount += 1
+    cb()
+    return rafCount
+  }
+  const host = installStVirtualDomHost({
+    document,
+    window,
+    ownerId: 'scroll-short-circuit',
+    resolveAnchorRect: () => {
+      resolveCount += 1
+      return { left: 0, top: 0, width: 320, height: 240 }
+    },
+  })
+
+  const initialResolves = resolveCount
+  const initialRafs = rafCount
+
+  // 1. 锚点为空时，滚动不触发 rAF 或布局重算
+  window.dispatchEvent(new window.Event('scroll'))
+  assert.equal(rafCount, initialRafs, 'empty anchors should skip rAF on window scroll')
+  assert.equal(resolveCount, initialResolves, 'empty anchors should skip resolveAnchorRect on scroll')
+
+  // 2. 向锚点挂载子元素后，聊天滚动区内部滚动仍应短路
+  const widget = document.createElement('div')
+  host.getNode('sheld').appendChild(widget)
+  const innerScrollEvent = new window.Event('scroll', { bubbles: false })
+  scrollPane.dispatchEvent(innerScrollEvent)
+  innerRow.dispatchEvent(new window.Event('scroll', { bubbles: false }))
+  assert.equal(rafCount, initialRafs, 'inner conversation scroll should skip anchor layout refresh')
+  assert.equal(resolveCount, initialResolves, 'inner conversation scroll should not re-query anchor rects')
+
+  // 3. 有子元素且发生外层滚动时，正常触发刷新
+  window.dispatchEvent(new window.Event('scroll'))
+  assert.equal(rafCount, initialRafs + 1, 'outer scroll with mounted anchor children should schedule rAF')
+  assert.ok(resolveCount > initialResolves, 'outer scroll with mounted anchor children should refresh layout')
+
+  host.uninstall()
+})
+

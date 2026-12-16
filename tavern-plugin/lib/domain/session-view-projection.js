@@ -230,6 +230,11 @@ export function createSessionViewProjection({
     const forkTurnsByMessageId = storyTranscriptRead ? {} : forkTurnsForChat(chat)
     const {inputSources,inputTemplateDisplays}=inputFieldsProjection.project(persistedProjection ? chat : {...chat,_storageRevision:undefined}, options.inputChanges)
     const openingHost = sessionOpeningDescriptor(chat, card)
+    const hasCharacterRegex = Array.isArray(cardExtensions.characterRegexScripts)
+      && cardExtensions.characterRegexScripts.some(item => item && item.enabled !== false)
+    const stCompatNeeded = chat.requestMode === 'sillytavern'
+      || hasTavernScriptRuntime(chat, cardExtensions.helperScripts, cardExtensions)
+      || hasCharacterRegex
     const helperEnabled = openingHost !== null || hasTavernScriptRuntime(chat, cardExtensions.helperScripts) || (cardStage !== null && cardStage.html !== '')
     const cardResourceAccess = (deferResources || helperEnabled) && card && Number.isSafeInteger(resourceRevision)
       ? sessionResources?.issue(chat.id, resourceRevision, 'card') : undefined
@@ -336,7 +341,7 @@ export function createSessionViewProjection({
       // automatic ones (body.polish, they keep polishedFrom) are told apart in its title.
       polishedTurns,
       autoPolishedTurns,
-      tavernHelper: helperContext ? { ...helperContext, chatCompletionModel: str(typeof readChatModel === 'function' ? readChatModel(chat.sessionId) : ((sessionStore?.get?.(chat.sessionId) || agentRegistry?.get?.(chat.sessionId)?.session)?.requestHeader?.()?.config?.model || chat.model?.model || (typeof chat.model === 'string' ? chat.model : ''))), mvuVisibility: cardExtensions.mvuVisibility || null, frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId }, playerName: str(chat.macroState?.userName).trim() || '你', userAvatar: sessionAvatars.userAvatar, characterAvatar: sessionAvatars.characterAvatar, characterName: str(card?.name || chat.cardName), character: {name:str(card?.name || chat.cardName), path:str(chat.cardPath), ...(sessionAvatars.characterAvatar ? { avatarUrl: sessionAvatars.characterAvatar } : {})}, characterResourceAccess: cardResourceAccess, openingHost, worldbook: helperWorldbook, globalVariables, characterVariables: cardExtensions.variables || {}, compatibilityCapabilities: TAVERN_COMPATIBILITY_CAPABILITIES, extensionSettings, regexScripts: { global: cardExtensions.globalRegexScripts || [], preset: applyRegexOverrides(activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'), character: cardExtensions.characterRegexScripts || [] } } : null,
+      tavernHelper: helperContext ? { ...helperContext, stCompat: stCompatNeeded, chatCompletionModel: str(typeof readChatModel === 'function' ? readChatModel(chat.sessionId) : ((sessionStore?.get?.(chat.sessionId) || agentRegistry?.get?.(chat.sessionId)?.session)?.requestHeader?.()?.config?.model || chat.model?.model || (typeof chat.model === 'string' ? chat.model : ''))), mvuVisibility: cardExtensions.mvuVisibility || null, frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId }, playerName: str(chat.macroState?.userName).trim() || '你', userAvatar: sessionAvatars.userAvatar, characterAvatar: sessionAvatars.characterAvatar, characterName: str(card?.name || chat.cardName), character: {name:str(card?.name || chat.cardName), path:str(chat.cardPath), ...(sessionAvatars.characterAvatar ? { avatarUrl: sessionAvatars.characterAvatar } : {})}, characterResourceAccess: cardResourceAccess, openingHost, worldbook: helperWorldbook, globalVariables, characterVariables: cardExtensions.variables || {}, compatibilityCapabilities: TAVERN_COMPATIBILITY_CAPABILITIES, extensionSettings, regexScripts: { global: cardExtensions.globalRegexScripts || [], preset: applyRegexOverrides(activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'), character: cardExtensions.characterRegexScripts || [] } } : null,
       tavernMvuRuntime: chat.mvu && chat.mvu.enabled === true ? {
         owner: chat.mvu.owner === 'official' ? 'official' : 'legacy',
         commit: OFFICIAL_MVU_VERSION.commit,
@@ -346,7 +351,7 @@ export function createSessionViewProjection({
       tavernHelperScriptDiagnostics: helperRuntime.diagnostics,
       tavernRemoteAssetPins: Array.isArray(cardExtensions.remoteAssetPins) ? cardExtensions.remoteAssetPins : [],
       tavernHelperWorldbook: helperWorldbook,
-      tavernRuntimePolicy: { trustedCardMode: runtimeSettings.trustedCardMode !== false, frameSizing: cardExtensions.frameSizing },
+      tavernRuntimePolicy: { trustedCardMode: runtimeSettings.trustedCardMode !== false, frameSizing: cardExtensions.frameSizing, stCompat: stCompatNeeded },
       presentationWarnings: (Array.isArray(chat.presentationWarnings) ? chat.presentationWarnings : []).concat(
         chat.importHistory?.rescue ? [rescueHistoryNotice(chat.importHistory.rescue)] : [],
         chat.importHistory?.contextPreparation?.status === 'trimmed'
@@ -745,6 +750,11 @@ export function createSessionViewProjection({
         ? requestPerformance.stage('cardStage', () => readLiveCardStage(chat.cardPath)) : null
     ])
     const openingHost = sessionOpeningDescriptor(chat, card)
+    const hasCharacterRegex = Array.isArray(cardExtensions.characterRegexScripts)
+      && cardExtensions.characterRegexScripts.some(item => item && item.enabled !== false)
+    const stCompatNeeded = chat.requestMode === 'sillytavern'
+      || hasTavernScriptRuntime(chat, cardExtensions.helperScripts, cardExtensions)
+      || hasCharacterRegex
     const helperEnabled = openingHost !== null || hasTavernScriptRuntime(chat, cardExtensions.helperScripts) || (cardStage !== null && cardStage.html !== '')
     const historyWindow = { onDemand: true, from: window.from, to: window.to, messageCount: window.messageCount, revision: window.revision }
     if (!helperEnabled) return { historyWindow, tavernHelper: null }
@@ -767,6 +777,7 @@ export function createSessionViewProjection({
       ? chat.runtimePresetSnapshot : null
     const helper = {
       ...helperCore,
+      stCompat: stCompatNeeded,
       chatCompletionModel: str(typeof readChatModel === 'function' ? readChatModel(chat.sessionId) : ((sessionStore?.get?.(chat.sessionId) || agentRegistry?.get?.(chat.sessionId)?.session)?.requestHeader?.()?.config?.model || chat.model?.model || (typeof chat.model === 'string' ? chat.model : ''))),
       mvuVisibility: cardExtensions.mvuVisibility || null,
       frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId },
