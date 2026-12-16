@@ -6473,6 +6473,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     min-height: calc(var(--art-bl-name-h) * var(--mu)); align-items: center;
     margin: calc(var(--art-bl-name-y) * var(--mu)) 0 max(0px, calc((var(--art-bl-head) - var(--art-bl-name-y) - var(--art-bl-name-h)) * var(--mu))) calc(var(--art-bl-name-x) * var(--mu)); }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-name > .fork-voice-button { align-self: center; margin-top: 0; margin-bottom: 0; }
+  /* the drawn name keeps the same floor as the words it heads (a design name smaller than the body would shrink under it) */
+  .fork-gal-stage[data-fk-skin-art-backlog-parts~="name"]:not(.is-film) .fork-gal-backlog-name { font-size: max(var(--fk-min-text), calc(var(--art-bl-name-font) * var(--mu))); }
 }
 /* art backlog: phone. art.backlog.narrow: the wide screen's own
    parts on a phone - the sheet (cover), the title and close images in the head row, every entry's drawn head (voice
