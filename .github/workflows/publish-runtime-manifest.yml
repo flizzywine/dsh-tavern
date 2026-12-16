@@ -27,6 +27,9 @@ concurrency:
 
 jobs:
   publish:
+    outputs:
+      published: ${{ steps.distribution.outputs.published }}
+      dist_commit: ${{ steps.distribution.outputs.dist_commit }}
     # Playwright 1.58 can install Chromium dependencies on Ubuntu 24.04.
     runs-on: ubuntu-24.04
     steps:
@@ -121,7 +124,8 @@ jobs:
                 remote_head=$(git rev-parse FETCH_HEAD)
                 remote_seq=0
                 if git cat-file -e "FETCH_HEAD:dsh-tavern-runtime.json" 2>/dev/null; then
-                  remote_seq=$(git show "FETCH_HEAD:dsh-tavern-runtime.json" | sequence)
+                  git show "FETCH_HEAD:dsh-tavern-runtime.json" > "$RUNNER_TEMP/prev-runtime-manifest.json"
+                  remote_seq=$(sequence < "$RUNNER_TEMP/prev-runtime-manifest.json")
                 fi
                 if [ "$remote_seq" -ge "$local_seq" ]; then
                   echo "Distribution already has release sequence $remote_seq"
@@ -130,6 +134,7 @@ jobs:
               fi
               if git push -q --force-with-lease="$ref:$remote_head" origin "HEAD:$ref"; then
                 echo "published=true" >> "$GITHUB_OUTPUT"
+                echo "dist_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             done
@@ -146,4 +151,41 @@ jobs:
         if: steps.distribution.outputs.published == 'true'
         shell: bash
         run: |
-          node .github/scripts/refresh-cdn.mjs --best-effort
+          node .github/scripts/refresh-cdn.mjs --best-effort --previous-manifest "$RUNNER_TEMP/prev-runtime-manifest.json"
+
+  publish-dist-pointer:
+    needs: publish
+    if: needs.publish.outputs.published == 'true' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/configure-pages@v5
+      - name: Build website and attach short-TTL dist pointer
+        shell: bash
+        run: |
+          node bin/build-website.mjs
+          git fetch -q --depth 1 origin refs/heads/runtime-archive-main
+          dist_commit=$(git rev-parse FETCH_HEAD)
+          git show "FETCH_HEAD:dsh-tavern-runtime.json" > "$RUNNER_TEMP/dist-manifest.json"
+          node .github/scripts/write-dist-pointer.mjs "$dist_commit" "$RUNNER_TEMP/dist-manifest.json" website/dist/dist-latest.json main
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/dist
+      - name: Deploy website with dist pointer
+        id: deployment
+        uses: actions/deploy-pages@v4

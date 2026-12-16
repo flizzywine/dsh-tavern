@@ -179,6 +179,12 @@ function runtimeFiles(metadata) {
 const JSDELIVR_NODES = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net']
 const RAW_HOST = 'raw.githubusercontent.com'
 const RAW_ORIGIN = `https://${RAW_HOST}`
+const UPDATE_SOURCES = new Set(['auto', 'github', 'cdn'])
+
+function normalizeUpdateSource(value = process.env.DSH_TAVERN_UPDATE_SOURCE) {
+  const normalized = String(value || '').trim().toLowerCase()
+  return UPDATE_SOURCES.has(normalized) ? normalized : 'auto'
+}
 
 // <cdn.jsdelivr.net/gh/OWNER/REPO@ref/PATH> -> <raw.githubusercontent.com/OWNER/REPO/ref/PATH>.
 // Keep `runtime-archive-<branch>` intact so raw reads the distribution branch manifest published atomically with runtime.zip.
@@ -198,12 +204,63 @@ function rawMirror(url) {
   return `${RAW_ORIGIN}/${owner}/${repo}/${ref}/${rest}`
 }
 
-function manifestCandidates(metadataUrl, exact) {
+function distPointerUrl(metadataUrl, override = process.env.DSH_TAVERN_DIST_POINTER_URL) {
+  if (override !== undefined && String(override).trim() !== '') {
+    const val = String(override).trim()
+    return /^(0|false|off|none)$/i.test(val) ? '' : val
+  }
+  let parsed
+  try { parsed = new URL(metadataUrl) } catch { return '' }
+  if (parsed.hostname !== JSDELIVR_NODES[0]) return ''
+  const match = /^\/gh\/([^/]+)\/([^/@]+)@runtime-archive-main\/dsh-tavern-runtime\.json$/.exec(parsed.pathname)
+  if (!match) return ''
+  return `https://${match[1]}.github.io/${match[2]}/dist-latest.json`
+}
+
+async function fetchDistPointer(pointerUrl, { fetch: request = fetch, signal, timeoutMs = 2500 } = {}) {
+  if (!pointerUrl) return null
+  try {
+    const timeout = AbortSignal.timeout(timeoutMs)
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+    const response = await request(pointerUrl, { cache: 'no-store', signal: combined, headers: { Accept: 'application/json' } })
+    if (!response.ok) return null
+    const data = await response.json()
+    const distCommit = String(data?.distCommit || '').trim()
+    if (!/^[0-9a-f]{40}$/i.test(distCommit)) return null
+    const releaseSequence = Number(data?.releaseSequence)
+    return {
+      distCommit,
+      revision: /^[0-9a-f]{40}$/i.test(String(data?.revision || '')) ? String(data.revision) : '',
+      releaseSequence: Number.isSafeInteger(releaseSequence) && releaseSequence > 0 ? releaseSequence : 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+function pinnedManifestUrls(metadataUrl, distCommit) {
+  if (!/^[0-9a-f]{40}$/i.test(String(distCommit || ''))) return []
+  let parsed
+  try { parsed = new URL(metadataUrl) } catch { return [] }
+  const replaced = parsed.pathname.replace(/@[^/]+(\/dsh-tavern-runtime\.json)$/, `@${distCommit}$1`)
+  if (replaced === parsed.pathname) return []
+  return JSDELIVR_NODES.map(host => {
+    const each = new URL(parsed)
+    each.hostname = host
+    each.pathname = replaced
+    return each.href
+  })
+}
+
+function manifestCandidates(metadataUrl, exact, { updateSource = normalizeUpdateSource(), distCommit = '' } = {}) {
   const url = new URL(metadataUrl)
   if (exact || url.hostname !== JSDELIVR_NODES[0] || !/@[^/]+\/dsh-tavern-runtime\.json$/.test(url.pathname)) return [metadataUrl]
   const raw = rawMirror(metadataUrl)
+  if (updateSource === 'github') return raw ? [raw] : [metadataUrl]
+  const pinned = pinnedManifestUrls(metadataUrl, distCommit)
   const nodes = JSDELIVR_NODES.map(host => { const each = new URL(url); each.hostname = host; return each.href })
-  return raw ? [raw, ...nodes] : nodes
+  if (updateSource === 'cdn') return [...pinned, ...nodes]
+  return raw ? [raw, ...pinned, ...nodes] : [...pinned, ...nodes]
 }
 function compareVersions(left, right) {
   const parts = value => String(value || '').split(/[-+]/)[0].split('.').map(part => Number(part) || 0)
@@ -211,14 +268,25 @@ function compareVersions(left, right) {
   for (let index = 0; index < 3; index++) if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) - (b[index] || 0)
   return 0
 }
-async function readManifest({ metadataUrl, exact, minVersion, targetCommit = '', minSequence = 0, stallMs = 30000, attempts = 2, fetch: request, status = () => {} }) {
-  const urls = manifestCandidates(metadataUrl, exact)
+async function readManifest({ metadataUrl, exact, minVersion, targetCommit = '', minSequence = 0, stallMs = 30000, attempts = 2, fetch: request, status = () => {}, updateSource = normalizeUpdateSource(), pointerUrl } = {}) {
+  const source = normalizeUpdateSource(updateSource)
+  let distCommit = ''
+  if (!exact && source !== 'github') {
+    const resolvedPointerUrl = pointerUrl !== undefined ? pointerUrl : distPointerUrl(metadataUrl)
+    if (resolvedPointerUrl) {
+      const pointer = await fetchDistPointer(resolvedPointerUrl, { fetch: request || fetch })
+      if (pointer?.distCommit) distCommit = pointer.distCommit
+    }
+  }
+  const urls = manifestCandidates(metadataUrl, exact, { updateSource: source, distCommit })
   const controller = new AbortController()
   const requests = urls.map(async url => {
-    // raw 在受限网络里可能完全不通：给它更短的等待，别让主源拖慢整次安装。
+    // raw 在受限网络里可能完全不通：auto 模式下给它更短的等待，别让主源拖慢整次安装；
+    // github 模式下只走 raw，给足超时和重试，失败时给出明确提示。
     const rawHost = hostOf(url) === RAW_HOST
-    const { bytes } = await download([url], { label: '运行清单', stallMs: Math.min(stallMs, rawHost ? 4000 : 15000),
-      attempts: rawHost ? 1 : attempts, signal: controller.signal, fetch: request,
+    const { bytes } = await download([url], { label: '运行清单',
+      stallMs: Math.min(stallMs, rawHost && source !== 'github' ? 4000 : 15000),
+      attempts: rawHost && source !== 'github' ? 1 : attempts, signal: controller.signal, fetch: request,
       headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } })
     const metadata = JSON.parse(bytes.toString('utf8'))
     runtimeFiles(metadata)
@@ -243,7 +311,12 @@ async function readManifest({ metadataUrl, exact, minVersion, targetCommit = '',
   }
   const results = await Promise.allSettled(requests)
   const found = results.filter(result => result.status === 'fulfilled').map(result => result.value)
-  if (!found.length) throw results[0].reason
+  if (!found.length) {
+    if (source === 'github') {
+      throw new Error(`GitHub 直连获取运行清单失败（${describeFailure(results[0].reason)}）。请检查网络或代理设置，或在更新源中切换为「自动」或「CDN 加速」。`, { cause: results[0].reason })
+    }
+    throw results[0].reason
+  }
   const sequence = item => Number(item.metadata.releaseSequence) || 0
   const best = found.reduce((newest, item) => sequence(item) > sequence(newest) ? item : newest)
   const minSeq = Number(minSequence) || 0
@@ -317,9 +390,10 @@ function runtimeArchive(metadata) {
 }
 
 // Every jsDelivr node, starting with the one the installer named, for the immutable archive URL.
-function archiveUrls(rootUrl, archive) {
+function archiveUrls(rootUrl, archive, { updateSource = normalizeUpdateSource() } = {}) {
   const first = new URL(`${rootUrl}@${archive.commit}/${archive.path}`)
   const raw = rawMirror(first.href)
+  if (updateSource === 'github') return raw ? [raw] : []
   if (!JSDELIVR_NODES.includes(first.hostname)) return raw ? [first.href, raw] : [first.href]
   const urls = [first.hostname, ...JSDELIVR_NODES.filter(host => host !== first.hostname)].map(host => { const each = new URL(first); each.hostname = host; return each.href })
   // 孤儿归档提交可能还没被 CDN 抓到；raw 按提交直读，放在最后兜底。
@@ -327,7 +401,8 @@ function archiveUrls(rootUrl, archive) {
   return urls
 }
 
-async function probeArchives(metadata, rootUrl, githubUrl, { fetch: request = fetch, timeoutMs = 5000 } = {}) {
+async function probeArchives(metadata, rootUrl, githubUrl, { fetch: request = fetch, timeoutMs = 5000, updateSource = normalizeUpdateSource() } = {}) {
+  const source = normalizeUpdateSource(updateSource)
   const controller = new AbortController()
   const zipMagic = Buffer.from([0x50, 0x4b, 0x03, 0x04])
   async function transfersBytes(url, magic) {
@@ -351,12 +426,14 @@ async function probeArchives(metadata, rootUrl, githubUrl, { fetch: request = fe
   const githubMagic = /\/zip\/|\.zip$/i.test(new URL(githubUrl).pathname) ? zipMagic : Buffer.from([0x1f, 0x8b])
   let fallback = 'git'
   const github = transfersBytes(githubUrl, githubMagic).then(() => { fallback = 'github' }, () => {})
-  const archive = runtimeArchive(metadata)
-  const cdn = archive && Promise.any(archiveUrls(rootUrl, archive).map(url => transfersBytes(url, zipMagic))).catch(() => undefined)
+  const archive = source === 'github' ? null : runtimeArchive(metadata)
+  const cdn = archive && Promise.any(archiveUrls(rootUrl, archive, { updateSource: source }).map(url => transfersBytes(url, zipMagic))).catch(() => undefined)
   let timer
   const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(fallback), timeoutMs) })
   try {
-    const selected = Promise.resolve(cdn).then(url => url || github.then(() => fallback))
+    const selected = source === 'github'
+      ? github.then(() => fallback)
+      : Promise.resolve(cdn).then(url => url || github.then(() => fallback))
     return await Promise.race([selected, deadline])
   } finally {
     clearTimeout(timer)
@@ -402,9 +479,10 @@ async function runGit(command, args, timeoutMs) {
 // Other installers can use auto to let this module also handle those fallbacks.
 async function downloadRuntime({ manifest: preloadedManifest, metadataUrl, rootUrl, destination, installed, concurrency = 16, stallMs = 30000,
   budgetMs = 300000, attempts = 2, status = () => {}, fetch: request, targetCommit = '', minVersion = '', exactManifest = false,
-  mode = 'full', archiveUrl } = {}) {
+  mode = 'full', archiveUrl, updateSource = normalizeUpdateSource() } = {}) {
   if (!['full', 'incremental', 'auto', 'archive'].includes(mode)) throw new Error(`未知的运行文件下载模式：${mode}`)
-  const metadata = preloadedManifest || await readManifest({ metadataUrl, exact: exactManifest, minVersion, targetCommit, stallMs, attempts, fetch: request, status })
+  const source = normalizeUpdateSource(updateSource)
+  const metadata = preloadedManifest || await readManifest({ metadataUrl, exact: exactManifest, minVersion, targetCommit, stallMs, attempts, fetch: request, status, updateSource: source })
   const files = runtimeFiles(metadata)
   // The @main manifest can lag (CDN cache, or CI not yet published). When the app
   // asked for a specific commit, refuse a different one rather than silently
@@ -417,11 +495,11 @@ async function downloadRuntime({ manifest: preloadedManifest, metadataUrl, rootU
   }
   const budget = AbortSignal.timeout(budgetMs)
   const write = runtimeWriter(destination, metadata.executables)
-  const options = { files, revision: metadata.revision, rootUrl, installed, concurrency, stallMs, attempts, status, fetch: request, write }
+  const options = { files, revision: metadata.revision, rootUrl, installed, concurrency, stallMs, attempts, status, fetch: request, write, updateSource: source }
   try {
     if (mode === 'archive') {
       const archive = runtimeArchive(metadata)
-      if (!archive || !archiveUrls(rootUrl, archive).includes(archiveUrl)) throw new Error('缺少可用的发布压缩包地址。')
+      if (!archive || !archiveUrls(rootUrl, archive, { updateSource: source }).includes(archiveUrl)) throw new Error('缺少可用的发布压缩包地址。')
       await extractRuntimeArchive({ ...options, archive, archiveUrl, signal: budget })
     } else {
       await retrieveRuntimeFiles(options, { metadata, mode, budget })
@@ -493,20 +571,22 @@ async function retrieveRuntimeFiles(options, { metadata, mode, budget }) {
   await downloadRuntimeFiles({ ...options, signal: budget })
 }
 
-function fileMirrors(url, incremental) {
+function fileMirrors(url, incremental, { updateSource = normalizeUpdateSource() } = {}) {
   let parsed
   try { parsed = new URL(url) } catch { return [url] }
   const raw = rawMirror(url)
-  if (!JSDELIVR_NODES.includes(parsed.hostname)) return raw ? (incremental ? [raw, url] : [url, raw]) : [url]
+  if (updateSource === 'github') return raw ? [raw] : [url]
+  if (!JSDELIVR_NODES.includes(parsed.hostname)) return raw ? (updateSource === 'cdn' ? [url, raw] : [raw, url]) : [url]
   const cdnNodes = [parsed.hostname, ...JSDELIVR_NODES.filter(host => host !== parsed.hostname)].map(host => {
     const each = new URL(parsed)
     each.hostname = host
     return each.href
   })
-  return (incremental ? [raw, ...cdnNodes] : [...cdnNodes, raw]).filter(Boolean)
+  if (updateSource === 'cdn') return [...cdnNodes, raw].filter(Boolean)
+  return (incremental ? [raw, ...cdnNodes] : [raw, ...cdnNodes]).filter(Boolean)
 }
 
-async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concurrency, stallMs, attempts, status, fetch: request, write, signal: budget, incremental = false }) {
+async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concurrency, stallMs, attempts, status, fetch: request, write, signal: budget, incremental = false, updateSource = normalizeUpdateSource() }) {
   const source = hostOf(rootUrl)
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, budget])
@@ -553,7 +633,7 @@ async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concu
           assertIncrementalSize(requestedFiles, requestedBytes)
         }
         const url = `${rootUrl}@${revision}/${parts.map(encodeURIComponent).join('/')}`
-        const mirrors = rankMirrors(fileMirrors(url, incremental))
+        const mirrors = rankMirrors(fileMirrors(url, incremental, { updateSource }))
         const result = await download(mirrors, { label: file.path, sha256: file.sha256, size: incremental ? file.size : undefined,
           stallMs, attempts: Math.max(attempts, mirrors.length), signal, fetch: request,
           onRetry: ({ host, attempt, attempts: total, reason, willRetry }) => {
@@ -584,8 +664,9 @@ async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concu
 }
 
 // One zip, verified as a whole and then file by file against the manifest, before anything is written.
-async function extractRuntimeArchive({ archive, files, rootUrl, archiveUrl, stallMs, signal, fetch: request, status, write }) {
-  const allUrls = archiveUrls(rootUrl, archive)
+async function extractRuntimeArchive({ archive, files, rootUrl, archiveUrl, stallMs, signal, fetch: request, status, write, updateSource = normalizeUpdateSource() }) {
+  const allUrls = archiveUrls(rootUrl, archive, { updateSource })
+  if (!allUrls.length) throw failure('ARCHIVE', '当前更新源模式没有可用的压缩包地址')
   const urls = archiveUrl ? [archiveUrl, ...allUrls.filter(candidate => candidate !== archiveUrl)] : allUrls
   let reportedAt = 0
   const megabytes = bytes => (bytes / 1048576).toFixed(1)
@@ -868,9 +949,10 @@ async function main(argv) {
     if (!metadataUrl || !destination) throw new Error('用法：download.cjs manifest <清单 URL> <目标文件>')
     const targetCommit = process.env.DSH_TAVERN_TARGET_COMMIT || ''
     const minSequence = Number(options['min-sequence'] || process.env.DSH_TAVERN_MIN_RELEASE_SEQUENCE || 0) || 0
+    const updateSource = normalizeUpdateSource(options.source)
     const checkedFile = targetCommit && process.env.DSH_TAVERN_INSTALL_MANIFEST
     const manifest = checkedFile ? JSON.parse(await fs.readFile(checkedFile, 'utf8')) : await readManifest({ metadataUrl, targetCommit,
-      minSequence, minVersion: options['min-version'], exact: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL), status })
+      minSequence, minVersion: options['min-version'], exact: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL), status, updateSource })
     if (checkedFile) {
       runtimeFiles(manifest)
       if (manifest.revision.toLowerCase() !== targetCommit.toLowerCase()) throw new Error('已检查的运行清单与目标提交不符，请重新检查更新。')
@@ -900,7 +982,7 @@ async function main(argv) {
   if (command === 'probe-archives') {
     const [manifestFile, rootUrl, githubUrl] = rest
     const metadata = JSON.parse(await fs.readFile(manifestFile, 'utf8'))
-    console.log(await probeArchives(metadata, rootUrl.replace(/\/+$/, ''), githubUrl))
+    console.log(await probeArchives(metadata, rootUrl.replace(/\/+$/, ''), githubUrl, { updateSource: normalizeUpdateSource(options.source) }))
     return
   }
   if (command === 'runtime') {
@@ -910,7 +992,8 @@ async function main(argv) {
     const metadata = await downloadRuntime({ manifest, metadataUrl, rootUrl: rootUrl.replace(/\/+$/, ''), destination, installed,
       stallMs: seconds(options.stall, 30000), budgetMs: seconds(options.budget, 300000), status,
       targetCommit: process.env.DSH_TAVERN_TARGET_COMMIT, minVersion: options['min-version'] || '',
-      exactManifest: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL), mode: options.mode, archiveUrl: options['archive-url'] })
+      exactManifest: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL), mode: options.mode, archiveUrl: options['archive-url'],
+      updateSource: normalizeUpdateSource(options.source) })
     status(`下载代码完成：${metadata.revision.slice(0, 12)}`)
     return
   }
@@ -942,7 +1025,7 @@ async function main(argv) {
   throw new Error(`未知命令：${command || '(空)'}`)
 }
 
-module.exports = { download, downloadFile, downloadRuntime, unzipEntries, readManifest, manifestCandidates, archiveUrls, probeArchives, rawMirror, compareVersions, describeFailure, runtimeFiles, proxyEnvironment, applyProxyEnvironment, DownloadError, RUNTIME_PATH, inspectOfflineArchive, extractOfflineArchive }
+module.exports = { download, downloadFile, downloadRuntime, unzipEntries, readManifest, manifestCandidates, archiveUrls, probeArchives, rawMirror, compareVersions, describeFailure, runtimeFiles, proxyEnvironment, applyProxyEnvironment, DownloadError, RUNTIME_PATH, inspectOfflineArchive, extractOfflineArchive, normalizeUpdateSource, distPointerUrl, fetchDistPointer, pinnedManifestUrls }
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1 }).then(async () => {

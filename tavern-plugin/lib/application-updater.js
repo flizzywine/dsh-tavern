@@ -19,11 +19,13 @@ import { appDependencyFingerprint, appDependencyFingerprintFromEntries } from '.
 import { applySystemProxy, describeProxy, refreshSystemProxy, withoutAppliedSystemProxy } from '../../bin/system-proxy.mjs'
 import { classifyDshVersion, compareDshVersions, dshRangeLabel, readHostCompatibility } from './domain/host-compatibility.js'
 
-const { inspectOfflineArchive, compareVersions } = downloadModule
+const { inspectOfflineArchive, compareVersions, normalizeUpdateSource, distPointerUrl, fetchDistPointer, pinnedManifestUrls } = downloadModule
 
 const STATUS_FILE = 'update-status.json'
+const UPDATE_CONFIG_FILE = 'update-config.json'
 const CHECKED_MANIFEST_FILE = 'checked-manifest.json'
 const RELEASE_FILE = '.dsh-tavern-release.json'
+const UPDATE_SOURCES = new Set(['auto', 'github', 'cdn'])
 const RUNNING_TIMEOUT_MS = 15 * 60 * 1000
 // Matches the installation lock's stale-idle limit.
 const ORPHAN_RECORD_MS = 60 * 60 * 1000
@@ -244,6 +246,31 @@ export function createApplicationUpdater(options) {
       throw error
     }
   }
+  const updateConfigPath = path.join(dataRoot, UPDATE_CONFIG_FILE)
+  function readConfiguredUpdateSource() {
+    try {
+      const saved = JSON.parse(readFileSync(updateConfigPath, 'utf8'))
+      const value = String(saved?.updateSource || '').trim().toLowerCase()
+      if (UPDATE_SOURCES.has(value)) return value
+    } catch {}
+    return ''
+  }
+  function resolveUpdateSource(override) {
+    const explicit = String(override || '').trim().toLowerCase()
+    if (UPDATE_SOURCES.has(explicit)) return explicit
+    const configured = readConfiguredUpdateSource()
+    if (configured) return configured
+    return normalizeUpdateSource(options.updateSource ?? process.env.DSH_TAVERN_UPDATE_SOURCE)
+  }
+  function persistUpdateSource(source) {
+    const normalized = String(source || '').trim().toLowerCase()
+    if (!UPDATE_SOURCES.has(normalized)) throw new Error(`不支持的更新源：${source}（可选：auto、github、cdn）`)
+    mkdirSync(dataRoot, { recursive: true })
+    const temporary = `${updateConfigPath}.${process.pid}.${randomUUID()}.tmp`
+    writeFileSync(temporary, `${JSON.stringify({ updateSource: normalized }, null, 2)}\n`, { mode: 0o600 })
+    renameSync(temporary, updateConfigPath)
+    return normalized
+  }
   const customManifestFetchers = Boolean(options.fetchGithubManifest || options.fetchCdnMetadata || options.githubMetadataUrl || options.cdnMetadataUrl || process.env.DSH_TAVERN_GITHUB_METADATA_URL || process.env.DSH_TAVERN_CDN_METADATA_URL)
   const fetchGithubManifest = options.fetchGithubManifest || async function (signal) {
     const timeout = AbortSignal.timeout(8000)
@@ -256,10 +283,16 @@ export function createApplicationUpdater(options) {
   const fetchCdnMetadata = options.fetchCdnMetadata || async function (signal) {
     const primary = options.cdnMetadataUrl || process.env.DSH_TAVERN_CDN_METADATA_URL || CDN_METADATA_URL
     let urls = [primary]
+    let usedPointer = false
     try {
       const parsed = new URL(primary)
       if (!options.cdnMetadataUrl && !process.env.DSH_TAVERN_CDN_METADATA_URL && parsed.hostname === JSDELIVR_HOSTS[0]) {
-        urls = JSDELIVR_HOSTS.map(host => { const each = new URL(parsed); each.hostname = host; return each.href })
+        const pointerEndpoint = options.distPointerUrl !== undefined ? options.distPointerUrl : distPointerUrl(primary)
+        const pointer = pointerEndpoint ? await fetchDistPointer(pointerEndpoint, { fetch: (u, init) => diagnosticFetch(u, init, 2500), signal, timeoutMs: 2500 }) : null
+        const pinned = pointer?.distCommit ? pinnedManifestUrls(primary, pointer.distCommit) : []
+        if (pinned.length) usedPointer = true
+        const branchNodes = JSDELIVR_HOSTS.map(host => { const each = new URL(parsed); each.hostname = host; return each.href })
+        urls = [...pinned, ...branchNodes]
       }
     } catch {}
     const results = await Promise.allSettled(urls.map(async url => {
@@ -270,11 +303,12 @@ export function createApplicationUpdater(options) {
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const json = await response.json()
       if (!/^[0-9a-f]{40}$/i.test(String(json?.revision || ''))) throw new Error('jsDelivr 运行清单缺少有效提交号')
-      return json
+      return { json, pinned: usedPointer && !url.includes('@runtime-archive-') }
     }))
     const valid = results.filter(item => item.status === 'fulfilled').map(item => item.value)
     if (!valid.length) throw results[0]?.reason || new Error('jsDelivr 请求失败')
-    return valid.reduce((newest, item) => (Number(item?.releaseSequence) || 0) > (Number(newest?.releaseSequence) || 0) ? item : newest)
+    const best = valid.reduce((newest, item) => (Number(item.json?.releaseSequence) || 0) > (Number(newest.json?.releaseSequence) || 0) ? item : newest)
+    return Object.assign(best.json, best.pinned ? { __pinnedPointer: true } : {})
   }
   const compareCommits = options.compareCommits || async function (current, latest) {
     for (const root of [sourceRoot, path.join(dshHome, 'source-cache', 'dsh-tavern.git')]) {
@@ -377,7 +411,7 @@ export function createApplicationUpdater(options) {
     } catch {}
     return null
   }
-  async function versions(identity) {
+  async function versions(identity, updateSource = resolveUpdateSource()) {
     const { currentVersion, currentCommit } = identity
     if (currentVersion === 'unknown') throw new Error('无法确认当前构建，请手动重新安装')
     if (currentVersion === '') throw new Error('版本信息不完整')
@@ -398,9 +432,10 @@ export function createApplicationUpdater(options) {
           }
         : await compareCdnRuntime(sourceRoot, manifest)
       record('manifest.comparison', { ...identity, latestVersion: compared.version, latestCommit: compared.revision,
-        latestReleaseSequence: compared.releaseSequence, matches: compared.matches, checkSource })
+        latestReleaseSequence: compared.releaseSequence, matches: compared.matches, checkSource, updateSource })
       const updateAvailable = !compared.matches && await relationTo(identity, compared)
-      persistCheckedManifest(manifest)
+      const cleanManifest = manifest?.__pinnedPointer ? (({ __pinnedPointer, ...rest }) => rest)(manifest) : manifest
+      persistCheckedManifest(cleanManifest)
       return {
         currentVersion, latestVersion: compared.version || 'unknown', currentCommit, latestCommit: compared.revision,
         ...(compared.releaseSequence ? { latestReleaseSequence: compared.releaseSequence } : {}),
@@ -409,6 +444,24 @@ export function createApplicationUpdater(options) {
     }
     async function publishedVersion(checkSource, fetchManifest) {
       return evaluateManifest(checkSource, await fetchManifest())
+    }
+    if (updateSource === 'github') {
+      try {
+        return await publishedVersion('github-manifest', () => stage('github.manifest', fetchGithubManifest))
+      } catch (githubError) {
+        throw new Error(`GitHub 直连核实失败（${sanitizeUpdateError(githubError?.message || githubError)}）。请检查网络或代理设置，或在更新源中切换为「自动」或「CDN 加速」。`)
+      }
+    }
+    if (updateSource === 'cdn') {
+      try {
+        const cdnManifest = await stage('cdn.manifest', fetchCdnMetadata)
+        const published = await evaluateManifest(cdnManifest?.__pinnedPointer ? 'jsdelivr-pinned' : 'jsdelivr', cdnManifest)
+        return cdnManifest?.__pinnedPointer
+          ? published
+          : { ...published, checkWarning: '已使用 jsDelivr 发布清单，可能有缓存延迟。' }
+      } catch (cdnError) {
+        throw new Error(`jsDelivr 运行清单检查失败（${sanitizeUpdateError(cdnError?.message || cdnError)}）。请检查网络或切换更新源。`)
+      }
     }
     if (!customManifestFetchers) {
       // Query GitHub raw (short timeout) and all jsDelivr nodes concurrently so blocked
@@ -432,8 +485,10 @@ export function createApplicationUpdater(options) {
       }
       try {
         const cdnManifest = await cdnPromise
-        const published = await evaluateManifest('jsdelivr', cdnManifest)
-        return { ...published, checkWarning: '已使用 jsDelivr 发布清单，可能有缓存延迟。' }
+        const published = await evaluateManifest(cdnManifest?.__pinnedPointer ? 'jsdelivr-pinned' : 'jsdelivr', cdnManifest)
+        return cdnManifest?.__pinnedPointer
+          ? published
+          : { ...published, checkWarning: '已使用 jsDelivr 发布清单，可能有缓存延迟。' }
       } catch (cdnError) {
         throw new Error('暂时无法确认已发布版本：GitHub 运行清单（' + sanitizeUpdateError(githubError?.message || githubError) + '）；jsDelivr 运行清单（' + sanitizeUpdateError(cdnError?.message || cdnError) + '）')
       }
@@ -442,8 +497,11 @@ export function createApplicationUpdater(options) {
     try { return await publishedVersion('github-manifest', () => stage('github.manifest', fetchGithubManifest)) }
     catch (error) { githubError = error }
     try {
-      const published = await publishedVersion('jsdelivr', () => stage('cdn.manifest', fetchCdnMetadata))
-      return { ...published, checkWarning: '已使用 jsDelivr 发布清单，可能有缓存延迟。' }
+      const cdnManifest = await stage('cdn.manifest', fetchCdnMetadata)
+      const published = await evaluateManifest(cdnManifest?.__pinnedPointer ? 'jsdelivr-pinned' : 'jsdelivr', cdnManifest)
+      return cdnManifest?.__pinnedPointer
+        ? published
+        : { ...published, checkWarning: '已使用 jsDelivr 发布清单，可能有缓存延迟。' }
     } catch (cdnError) {
       throw new Error('暂时无法确认已发布版本：GitHub 运行清单（' + sanitizeUpdateError(githubError?.message || githubError) + '）；jsDelivr 运行清单（' + sanitizeUpdateError(cdnError?.message || cdnError) + '）')
     }
@@ -600,32 +658,40 @@ export function createApplicationUpdater(options) {
 
   async function status() {
     const result = await statusWithIdentity(await localIdentity())
+    const withSource = { ...result, updateSource: resolveUpdateSource() }
     if (await isGitCheckout(result.host)) {
-      return { ...result, gitCheckout: true, inAppUpdateBlockedReason: gitCheckoutReason() }
+      return { ...withSource, gitCheckout: true, inAppUpdateBlockedReason: gitCheckoutReason() }
     }
-    return result
+    return withSource
   }
 
-  async function check() {
+  async function setUpdateSource(source) {
+    persistUpdateSource(source)
+    return await status()
+  }
+
+  async function check(checkOptions = {}) {
     const refreshedProxy = refreshSystemProxy()
     if (refreshedProxy?.source) record('proxy', { source: refreshedProxy.source, summary: refreshedProxy.summary ? refreshedProxy.summary.replace(/\/\/.*@/, '//') : undefined, note: describeProxy(refreshedProxy) })
     const identity = await localIdentity(true)
     record('identity', identity)
     const current = await statusWithIdentity(identity)
-    if (identity.pluginManaged) return current
+    const updateSource = resolveUpdateSource(checkOptions?.source)
+    if (identity.pluginManaged) return { ...current, updateSource }
     if (BUSY_PHASES.has(current.phase)) {
       throw new Error('更新正在进行，暂时无法重新检查')
     }
     const installHost = await host()
     let version
     try {
-      version = await versions(identity)
+      version = await versions(identity, updateSource)
     } catch (error) {
       const failed = {
         phase: 'check-failed', host: installHost, checkedAt: now(),
         ...(current.repairRequired ? { repairRequired: true, repairSince: current.repairSince || current.failedAt, attemptId: current.attemptId } : {}),
         currentVersion: current.currentVersion, currentCommit: current.currentCommit,
         error: `无法检查更新：${sanitizeUpdateError(error?.message || error)}`,
+        updateSource,
       }
       return await writeStatus(failed, { expectedAttemptId: current.attemptId })
     }
@@ -639,11 +705,12 @@ export function createApplicationUpdater(options) {
       currentCommit: version.currentCommit, latestCommit: version.latestCommit,
       ...(version.latestReleaseSequence ? { latestReleaseSequence: version.latestReleaseSequence } : {}),
       checkSource: version.checkSource, checkWarning: version.checkWarning,
+      updateSource,
     }
     return await writeStatus(checked, { expectedAttemptId: current.attemptId })
   }
 
-  async function start() {
+  async function start(startOptions = {}) {
     const refreshedProxy = refreshSystemProxy()
     if (refreshedProxy?.source) record('proxy', { source: refreshedProxy.source, summary: refreshedProxy.summary ? refreshedProxy.summary.replace(/\/\/.*@/, '//') : undefined, note: describeProxy(refreshedProxy) })
     const currentIdentity = await localIdentity()
@@ -674,6 +741,7 @@ export function createApplicationUpdater(options) {
       && current.checkPolicy === UPDATE_CHECK_POLICY
       && current.checkedForCommit === identity.currentCommit
       && /^[0-9a-f]{40}$/i.test(String(current.latestCommit || ''))
+    const updateSource = resolveUpdateSource(startOptions?.source)
     if (reuseCheck) {
       // Install the exact build shown beside the confirmation. Its age does not
       // weaken the identity check; a changed local commit still revalidates.
@@ -690,9 +758,9 @@ export function createApplicationUpdater(options) {
       record('check.reused', { checkedAt: current.checkedAt, latestCommit: current.latestCommit })
     } else {
       try {
-        version = await versions(identity)
+        version = await versions(identity, updateSource)
       } catch (error) {
-        const failed = { phase: 'failed', ...(current.repairRequired ? { repairRequired: true, repairSince: current.repairSince || current.failedAt, attemptId: current.attemptId } : {}), host: installHost, failedAt: now(), error: `无法检查最新版，尚未开始下载：${sanitizeUpdateError(error?.message || error)}` }
+        const failed = { phase: 'failed', ...(current.repairRequired ? { repairRequired: true, repairSince: current.repairSince || current.failedAt, attemptId: current.attemptId } : {}), host: installHost, failedAt: now(), error: `无法检查最新版，尚未开始下载：${sanitizeUpdateError(error?.message || error)}`, updateSource }
         await writeStatus(failed, { expectedAttemptId: current.attemptId })
         throw new Error(failed.error)
       }
@@ -754,6 +822,7 @@ export function createApplicationUpdater(options) {
       '--delay=800',
       ...(desktopPids.length === 2 ? ['--desktop-pids', desktopPids.join(',')] : []),
       ...(version.latestCommit ? ['--target-commit', version.latestCommit] : []),
+      ...(updateSource !== 'auto' ? ['--source', updateSource] : []),
     ]
     const args = platform === 'win32'
       ? [path.join(sourceRoot, 'bin', 'dsh-tavern-update-helper.mjs'), execPath, ...updaterArgs]
@@ -779,12 +848,14 @@ export function createApplicationUpdater(options) {
               ...launchEnvironment, DSH_HOME: dshHome, ...(installHost === 'cli' ? { DSH_TAVERN_CLI_HOME: dshHome } : {}),
               ...(hostDependencyAnchor ? { DSH_TAVERN_HOST_DEPENDENCY_ANCHOR: hostDependencyAnchor } : {}),
               ...(version.latestReleaseSequence ? { DSH_TAVERN_MIN_RELEASE_SEQUENCE: String(version.latestReleaseSequence) } : {}),
+              DSH_TAVERN_UPDATE_SOURCE: updateSource,
               ELECTRON_RUN_AS_NODE: '1',
             }
           : {
               ...launchEnvironment, DSH_HOME: dshHome, ...(installHost === 'cli' ? { DSH_TAVERN_CLI_HOME: dshHome } : {}),
               ...(hostDependencyAnchor ? { DSH_TAVERN_HOST_DEPENDENCY_ANCHOR: hostDependencyAnchor } : {}),
               ...(version.latestReleaseSequence ? { DSH_TAVERN_MIN_RELEASE_SEQUENCE: String(version.latestReleaseSequence) } : {}),
+              DSH_TAVERN_UPDATE_SOURCE: updateSource,
             },
       })
       let launcherPid = Number(child.pid)
@@ -1060,6 +1131,7 @@ export function createApplicationUpdater(options) {
   return {
     check: traced('check', check),
     start: traced('start', start),
+    setUpdateSource,
     inspectOffline,
     startOffline: traced('startOffline', startOffline),
     cancel: traced('cancel', cancel),

@@ -730,7 +730,11 @@ export function createRoundHistory({
             ? { kind: 'append-round', storyTurn, native: appendAnchor, operationId }
             : placeRegeneration(session, oldSeq, eventStart, replyData, operationId, { allowStreamedAttempt: keptStreamed })
       if (extractedForegroundChoices.choices) {
-        const regenMessageId = appending && !rewriteFailedTail ? (str(assistantResultForTurn(session, syntheticTurn)?.event?.data?.message?.id) || ('tavern-regen:' + operationId)) : 'tavern-regen:' + operationId
+        // chatBackedPlay（chatOnlyPlay）下不往原生 session.surface 写入 tavern-regen 替换事件，
+        // 宿主视图与最新消息 ID 仍指向本次生成轮（syntheticTurn）的真实消息。
+        const regenMessageId = (chatOnlyPlay || (appending && !rewriteFailedTail))
+          ? (str(assistantResultForTurn(session, syntheticTurn)?.event?.data?.message?.id) || ('tavern-regen:' + operationId))
+          : 'tavern-regen:' + operationId
         if (regenMessageId !== '') {
           next.candidates = {
             messageId: regenMessageId, choices: extractedForegroundChoices.choices, generatedAt: Date.now(), script: undefined,
@@ -739,6 +743,8 @@ export function createRoundHistory({
             traceMode: 'one-shot', basedOn: { branchId: next.timeline.branchId, revision: next.timeline.revision }
           }
         }
+      } else if (next.candidates) {
+        delete next.candidates
       }
 
       committedChat = await stage('regen.commit', () => attempt.commit({

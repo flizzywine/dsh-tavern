@@ -195,9 +195,10 @@ function validateAgyManifest(manifest) {
   return manifest
 }
 
-export async function readLatestManifest(urls, { fetch: request = fetch, readCdnManifest, status: report = status, githubTimeoutMs = 8000 } = {}) {
+export async function readLatestManifest(urls, { fetch: request = fetch, readCdnManifest, status: report = status, githubTimeoutMs = 8000, updateSource } = {}) {
+  const source = downloader().normalizeUpdateSource?.(updateSource) || 'auto'
   let githubError = null
-  if (urls.githubMetadataUrl) {
+  if (source !== 'cdn' && urls.githubMetadataUrl) {
     try {
       const response = await request(urls.githubMetadataUrl, {
         cache: 'no-store',
@@ -208,10 +209,13 @@ export async function readLatestManifest(urls, { fetch: request = fetch, readCdn
       return { manifest, checkSource: 'github-manifest' }
     } catch (error) {
       githubError = String(error?.message || error)
+      if (source === 'github') {
+        throw new Error(`GitHub 直连核实失败（${githubError}）。请检查网络或代理设置，或在更新源中切换为「自动」或「CDN 加速」。`)
+      }
     }
   }
   const readCdn = readCdnManifest || (() => downloader().readManifest({
-    metadataUrl: urls.metadataUrl, exact: urls.exact, stallMs: 15000, attempts: 2, status: report,
+    metadataUrl: urls.metadataUrl, exact: urls.exact, stallMs: 15000, attempts: 2, status: report, updateSource: source === 'cdn' ? 'cdn' : 'auto',
   }))
   try {
     const manifest = validateManifest(await readCdn())
@@ -463,7 +467,8 @@ async function check(root, opts) {
   const urls = endpoints(current)
   const out = { current, source: 'up-to-date' }
   try {
-    const { manifest, checkSource } = await readLatestManifest(urls, { status })
+    const updateSource = downloader().normalizeUpdateSource?.(opts.source) || 'auto'
+    const { manifest, checkSource } = await readLatestManifest(urls, { status, updateSource })
     out.checkSource = checkSource
     out.latest = { revision: manifest.revision, sequence: Number(manifest.releaseSequence) || 0, version: manifest.version }
     if (out.latest.sequence > (Number(current.sequence) || 0) && manifest.revision !== current.revision) {
@@ -569,7 +574,8 @@ async function stage(root, opts = {}) {
   let sourceError = null
 
   try {
-    const { manifest: latest } = await readLatestManifest(urls, { status })
+    const updateSource = downloader().normalizeUpdateSource?.(opts.source) || 'auto'
+    const { manifest: latest } = await readLatestManifest(urls, { status, updateSource })
     const sequence = Number(latest.releaseSequence) || 0
     sourceLatest = { revision: latest.revision, sequence, version: latest.version }
     if (sequence > (Number(current.sequence) || 0) && latest.revision !== current.revision) {
@@ -577,7 +583,7 @@ async function stage(root, opts = {}) {
       await mkdir(next, { recursive: true })
       const manifest = await downloader().downloadRuntime({
         manifest: latest, metadataUrl: urls.metadataUrl, rootUrl: urls.rootUrl, destination: next, installed: src,
-        exactManifest: urls.exact, mode: 'auto', stallMs: 30000, budgetMs: 600000, status,
+        exactManifest: urls.exact, mode: 'auto', stallMs: 30000, budgetMs: 600000, status, updateSource,
       })
       const runtimePrint = await runtimeFingerprint(next)
       let runtimeAlreadyMatches = false

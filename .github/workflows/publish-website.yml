@@ -33,7 +33,13 @@ jobs:
           node-version: '24.12.0'
       - uses: actions/configure-pages@v5
       - name: Build website
-        run: node bin/build-website.mjs
+        run: |
+          node bin/build-website.mjs
+          if git fetch -q --depth 1 origin refs/heads/runtime-archive-main 2>/dev/null && git cat-file -e "FETCH_HEAD:dsh-tavern-runtime.json" 2>/dev/null; then
+            dist_commit=$(git rev-parse FETCH_HEAD)
+            git show "FETCH_HEAD:dsh-tavern-runtime.json" > "$RUNNER_TEMP/dist-manifest.json"
+            node .github/scripts/write-dist-pointer.mjs "$dist_commit" "$RUNNER_TEMP/dist-manifest.json" website/dist/dist-latest.json main
+          fi
       - uses: actions/upload-pages-artifact@v4
         with:
           path: website/dist

@@ -13,7 +13,14 @@ TARBALL_URL="${DSH_TAVERN_TARBALL_URL:-${DEFAULT_TARBALL_URL}}"
 # 运行清单与 CDN 源：优先使用校验过的整包，清单支持时也可按文件增量下载。
 CDN_METADATA_URL="${DSH_TAVERN_CDN_METADATA_URL:-https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-main/dsh-tavern-runtime.json}"
 CDN_ROOT_URL="${DSH_TAVERN_CDN_ROOT_URL:-https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern}"
+UPDATE_SOURCE="$(printf '%s' "${DSH_TAVERN_UPDATE_SOURCE:-auto}" | tr '[:upper:]' '[:lower:]')"
+case "${UPDATE_SOURCE}" in
+  auto|github|cdn) ;;
+  *) UPDATE_SOURCE="auto" ;;
+esac
+export DSH_TAVERN_UPDATE_SOURCE="${UPDATE_SOURCE}"
 SOURCE_CDN="${DSH_TAVERN_SOURCE_CDN:-1}"
+if [ "${UPDATE_SOURCE}" = "github" ]; then SOURCE_CDN=0; fi
 SOURCE_MARKER=".dsh-tavern-tarball-source"
 OFFLINE_TARBALL="/root/tavern-offline.tar"
 OFFLINE_DIR="${DSH_ROOT}/tavern-offline"
@@ -430,13 +437,16 @@ update_source() {
       TARBALL_URL="$(sed -n '1p' "${APP_DIR}/${SOURCE_MARKER}")"
       [ -n "${TARBALL_URL}" ] || TARBALL_URL="${DEFAULT_TARBALL_URL}"
     fi
-    # Keep custom sources opt-in to CDN; the official APK snapshot uses the default tarball marker.
-    if [ "${TARBALL_URL}" = "${DEFAULT_TARBALL_URL}" ] || [ -n "${DSH_TAVERN_CDN_METADATA_URL:-}" ]; then
+    # 仅在显式要求 cdn 模式或覆盖了自定义 CDN 清单时优先走 CDN；默认 auto 优先 GitHub 压缩包，失败再回退 CDN。
+    if [ "${UPDATE_SOURCE}" = "cdn" ] || [ -n "${DSH_TAVERN_CDN_METADATA_URL:-}" ]; then
       if install_from_cdn; then return; fi
       if install_from_tarball; then return; fi
     else
       if install_from_tarball; then return; fi
-      if install_from_cdn; then return; fi
+      if [ "${UPDATE_SOURCE}" != "github" ] && install_from_cdn; then return; fi
+    fi
+    if [ "${UPDATE_SOURCE}" = "github" ]; then
+      fail "GitHub 直连下载源码失败（已跳过 CDN）。请检查网络或代理设置，或切换更新源为 auto/cdn 后重试。"
     fi
     fail "GitHub 压缩包与 jsDelivr 均未能取到源码，请检查网络后重试。"
     return

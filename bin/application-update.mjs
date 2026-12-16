@@ -102,6 +102,7 @@ export function parseUpdateOptions(args) {
   let desktopPids
   let offlineArchive = ''
   let cleanupOfflineArchive = false
+  let source = ''
   for (let index = 0; index < options.length; index += 1) {
     const value = options[index]
     if (value === '--host') host = options[++index]
@@ -120,9 +121,12 @@ export function parseUpdateOptions(args) {
     else if (value === '--offline-archive') offlineArchive = options[++index] || ''
     else if (value.startsWith('--offline-archive=')) offlineArchive = value.slice('--offline-archive='.length)
     else if (value === '--cleanup-offline-archive') cleanupOfflineArchive = true
+    else if (value === '--source') source = String(options[++index] || '').trim().toLowerCase()
+    else if (value.startsWith('--source=')) source = value.slice('--source='.length).trim().toLowerCase()
     else throw new Error(`无法识别的更新参数：${value}`)
   }
   if (!INSTALL_HOSTS.has(host)) throw new Error(`不支持的安装宿主：${host}`)
+  if (source !== '' && !['auto', 'github', 'cdn'].includes(source)) throw new Error(`不支持的更新源：${source}（可选：auto、github、cdn）`)
   if (statusFile !== '' && !path.isAbsolute(statusFile)) throw new Error('更新状态文件必须使用绝对路径')
   if (offlineArchive !== '' && !path.isAbsolute(offlineArchive)) throw new Error('离线安装包路径必须使用绝对路径')
   if (!Number.isInteger(delay) || delay < 0 || delay > 5000) throw new Error('更新延迟必须是 0 到 5000 毫秒的整数')
@@ -131,7 +135,7 @@ export function parseUpdateOptions(args) {
   if (desktopPids && (host !== 'desktop' || desktopPids.length !== 2 || !desktopPids.every(pid => Number.isSafeInteger(pid) && pid > 1) || desktopPids[0] === desktopPids[1])) {
     throw new Error('桌面更新进程编号无效')
   }
-  return { host, statusFile, delay, targetCommit, ...(attemptId ? { attemptId } : {}), ...(desktopPids ? { desktopPids } : {}), ...(offlineArchive ? { offlineArchive } : {}), ...(cleanupOfflineArchive ? { cleanupOfflineArchive } : {}) }
+  return { host, statusFile, delay, targetCommit, ...(attemptId ? { attemptId } : {}), ...(desktopPids ? { desktopPids } : {}), ...(offlineArchive ? { offlineArchive } : {}), ...(cleanupOfflineArchive ? { cleanupOfflineArchive } : {}), ...(source ? { source } : {}) }
 }
 
 
@@ -299,6 +303,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
           DSH_TAVERN_INSTALL_MANIFEST: targetCommit && existsSync(checkedManifest) ? checkedManifest : '',
           ...(captureOutput ? { DSH_TAVERN_UPDATE_LOG_ROOT: outputLogRoot } : {}),
           ...(options.targetCommit ? { DSH_TAVERN_TARGET_COMMIT: options.targetCommit } : {}),
+          ...(options.source ? { DSH_TAVERN_UPDATE_SOURCE: options.source } : {}),
           ...(options.offlineArchive ? { DSH_TAVERN_OFFLINE_ARCHIVE: options.offlineArchive } : {}),
           ...(reportToUi ? { DSH_TAVERN_NO_OPEN: '1' } : {}),
         },

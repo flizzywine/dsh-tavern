@@ -513,3 +513,29 @@ test('dsh-agy-link 安装链接在 DSH_AGY_ENABLED=false 时不启用 profile bu
   assert.equal(pkg.dependencies['dsh-agy-link'], 'link:../../../../agy-link')
   assert.equal(pkg.dsh.profile.bundles.includes('dsh-agy-link'), false, 'DSH_AGY_ENABLED=false 时应从 bundles 移除 dsh-agy-link')
 })
+
+test('readLatestManifest 支持 updateSource=github（不回退 CDN）与 updateSource=cdn（跳过 GitHub raw）', async () => {
+  const rev = '7'.repeat(40)
+  const manifest = { schemaVersion: 2, version: '3.7.0', revision: rev, releaseSequence: 12, files: [{ path: 'package.json', sha256: 'a'.repeat(64) }] }
+  const urls = {
+    githubMetadataUrl: 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-main/dsh-tavern-runtime.json',
+    metadataUrl: 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-main/dsh-tavern-runtime.json',
+    exact: false,
+  }
+  let cdnCalled = false
+  await assert.rejects(readLatestManifest(urls, {
+    updateSource: 'github',
+    fetch: async () => { throw new Error('blocked') },
+    readCdnManifest: async () => { cdnCalled = true; return manifest },
+  }), /GitHub 直连核实失败/)
+  assert.equal(cdnCalled, false)
+
+  let githubCalled = false
+  const cdnOnly = await readLatestManifest(urls, {
+    updateSource: 'cdn',
+    fetch: async () => { githubCalled = true; return Response.json(manifest) },
+    readCdnManifest: async () => manifest,
+  })
+  assert.equal(githubCalled, false)
+  assert.equal(cdnOnly.checkSource, 'jsdelivr')
+})

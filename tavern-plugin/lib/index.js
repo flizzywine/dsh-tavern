@@ -350,8 +350,9 @@ export function createLazyApplicationUpdater({ dataRoot, options, load = () => i
   let applicationUpdaterPromise = null
   const loadApplicationUpdater = () => (applicationUpdaterPromise ??= Promise.resolve().then(load).then(({ createApplicationUpdater }) => createApplicationUpdater(options)))
   return {
-    check: async () => (await loadApplicationUpdater()).check(),
-    start: async () => (await loadApplicationUpdater()).start(),
+    check: async (...args) => (await loadApplicationUpdater()).check(...args),
+    start: async (...args) => (await loadApplicationUpdater()).start(...args),
+    setUpdateSource: async (...args) => (await loadApplicationUpdater()).setUpdateSource(...args),
     inspectOffline: async (...args) => (await loadApplicationUpdater()).inspectOffline(...args),
     startOffline: async (...args) => (await loadApplicationUpdater()).startOffline(...args),
     cancel: async () => (await loadApplicationUpdater()).cancel(),

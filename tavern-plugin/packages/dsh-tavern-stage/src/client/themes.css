@@ -1920,7 +1920,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 }
 .fork-gal-stage[data-reduced-motion] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label),
 :root[data-dsh-motion="reduced"] .fork-gal-box.is-regen-leaving > :is(.fork-gal-text, .fork-gal-name, .fork-gal-side, .fork-gal-meta, .fork-gal-transition-label) {
-  opacity: 0;
+  visibility: hidden;
 }
 /* the choices' wait in the text box (gal-choices.js portals it into the box's
    .fork-gal-box-wait). It takes the page's place, like the reply's wait (.fork-gal-box.is-awaiting): the box keeps its
@@ -6475,6 +6475,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     min-height: calc(var(--art-bl-name-h) * var(--mu)); align-items: center;
     margin: calc(var(--art-bl-name-y) * var(--mu)) 0 max(0px, calc((var(--art-bl-head) - var(--art-bl-name-y) - var(--art-bl-name-h)) * var(--mu))) calc(var(--art-bl-name-x) * var(--mu)); }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-name > .fork-voice-button { align-self: center; margin-top: 0; margin-bottom: 0; }
+  /* the drawn name keeps the same floor as the words it heads (a design name smaller than the body would shrink under it) */
+  .fork-gal-stage[data-fk-skin-art-backlog-parts~="name"]:not(.is-film) .fork-gal-backlog-name { font-size: max(var(--fk-min-text), calc(var(--art-bl-name-font) * var(--mu))); }
 }
 /* art backlog: phone. art.backlog.narrow: the wide screen's own
    parts on a phone - the sheet (cover), the title and close images in the head row, every entry's drawn head (voice
@@ -6809,6 +6811,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    in the plate's ink; the help mark in the same ink. */
 .fork-gal-stage[data-fk-cs-art~="label"] > .fork-gal-config .fork-gal-config-label { box-sizing: border-box; align-self: center; justify-self: start; width: min(100%, 20em); min-height: calc(var(--gal-cfg-hit) * .72); padding: 0 var(--gal-cfg-gap);
   border: 0 solid; border-image: var(--cs-art-label) var(--cs-art-label-slice) / var(--cs-art-label-edge) / var(--cs-art-label-outset, 0) var(--cs-art-label-repeat, stretch); }
+/* labelSpan row: a label above its control draws its plate across the whole row */
+.fork-gal-stage[data-fk-cs-label-span="row"][data-fk-cs-art~="label"] > .fork-gal-config .fork-gal-config-label { justify-self: stretch; width: 100%; }
 .fork-gal-stage[data-fk-cs-label-paint] > .fork-gal-config .fork-gal-config-label { --gal-ui-ink: var(--cs-label-fg); --gal-ui-ink-2: var(--cs-label-fg); --gal-ui-muted: var(--cs-label-fg); color: var(--cs-label-fg); }
 /* segmented radio (controls.segmented.look radio + mark): each option a round mark beside its word, the chosen one's mark lit;
    no plate, the words in the page's ink; the whole option is the hit area. */
@@ -6820,6 +6824,12 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-cs] > .fork-gal-config .fork-gal-config-seg.is-radio button:is(:hover, :focus-visible):not([aria-checked="true"])::before { background-image: var(--cs-art-radio-focus, var(--cs-art-radio)); }
 .fork-gal-stage[data-fk-cs] > .fork-gal-config .fork-gal-config-seg.is-radio button[aria-checked="true"] { background: none; color: var(--gal-ui-ink); }
 .fork-gal-stage[data-fk-cs] > .fork-gal-config .fork-gal-config-seg.is-radio button[aria-checked="true"]::before { background-image: var(--cs-art-radio-on); }
+/* radio cells (controls.segmented.cell): the options in even shares of the control, each at most cell em, its mark and word at
+   the share's start (a mobile options sheet); a row too narrow for them wraps as before. controls.paint: the unchosen options'
+   words in its fgMuted, the chosen one's in its fg (the original greys the options not picked). */
+.fork-gal-stage[data-fk-cs-radio-cell] > .fork-gal-config .fork-gal-config-seg.is-radio { box-sizing: border-box; width: 100%; column-gap: 0; }
+.fork-gal-stage[data-fk-cs-radio-cell] > .fork-gal-config .fork-gal-config-seg.is-radio button { flex: 1 1 0; max-width: var(--cs-radio-cell); min-width: max-content; justify-content: flex-start; }
+.fork-gal-stage[data-fk-cs-value-paint] > .fork-gal-config .fork-gal-config-seg.is-radio button:not([aria-checked="true"]) { color: var(--cs-value-muted); }
 .fork-gal-stage[data-fk-cs-art~="mark"] > .fork-gal-config[data-layout="compact"] { --gal-cfg-mark: calc(var(--gal-cfg-b) * 1.5); }
 .fork-gal-stage[data-fk-cs-art~="mark"] > .fork-gal-config[data-layout="compact"] .fork-gal-config-tab { justify-content: center; column-gap: calc(var(--gal-cfg-gap) / 3); }
 .fork-gal-stage[data-fk-cs-art~="mark"] > .fork-gal-config[data-layout="compact"] .fork-gal-config-tab b { letter-spacing: .04em; padding-left: 0; white-space: nowrap; }
@@ -7033,6 +7043,33 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* the stamp is the control's face: the engine's ✕ glyph only while the stamp is not drawn (its name stays the button's label) */
 .fork-gal-stage[data-fk-cs-art~="close"][data-fk-cs-foot-close][data-fk-cs] > .fork-gal-config .fork-gal-config-sheet .fork-gal-config-close > * { display: none; }
 .fork-gal-stage[data-fk-cs-foot-close][data-fk-cs] > .fork-gal-config .fork-gal-config-sheet .fork-gal-config-close:is(:hover, :focus-visible) { background-color: transparent; background-image: var(--cs-art-close-focus, var(--cs-art-close, none)); color: var(--gal-ui-ink); }
+/* section hidden: the heads stay for screen readers only (an options sheet without them); the groups just follow on. */
+.fork-gal-stage[data-fk-cs-section="hidden"] > .fork-gal-config .fork-gal-config-caption { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; white-space: nowrap; }
+.fork-gal-stage[data-fk-cs-section="hidden"] > .fork-gal-config .fork-gal-config-group + .fork-gal-config-group { margin-top: 0; }
+/* words.spacing / nav.weight: the CONFIG words' letter spacing, the tabs' own weight */
+.fork-gal-stage[data-fk-cs-words-spacing] > .fork-gal-config :is(.fork-gal-config-label, .fork-gal-config-label > b, .fork-gal-config-tab b, .fork-gal-config-caption, .fork-gal-config-seg button) { letter-spacing: var(--cs-words-spacing); }
+.fork-gal-stage[data-fk-cs-nav-weight][data-fk-cs] > .fork-gal-config .fork-gal-config-tab b { font-weight: var(--cs-nav-weight); }
+/* config metrics: a drawn original's measured rhythm on wide frames (art units, with the type); phones keep the compact layout. */
+/* metrics.screen: the surface's art unit follows the stage's height like the original's popup (never above the ladder's) */
+.fork-gal-stage[data-fk-cs-unit="screen"] { --gal-cfg-u: min(calc(var(--gal-cfg-b) / 20), calc(var(--fk-area-h) / var(--cs-m-screen))); }
+@media (min-height: 600px) { .fork-gal-stage[data-fk-cs-metrics~="h"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet { height: min(var(--cs-m-h), 86vh); } }
+/* below 600px tall (a landscape phone) the type stays at the ladder while the art unit follows the short stage: the sheet takes the stage (88vw x 86vh) for its rows */
+@media (max-height: 599.98px) { .fork-gal-stage[data-fk-cs-unit="screen"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet { width: 88vw; } }
+.fork-gal-stage[data-fk-cs-metrics~="inset"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet { padding: 0 var(--cs-m-inset) var(--cs-m-inset); row-gap: var(--cs-m-inset); }
+.fork-gal-stage[data-fk-cs-metrics~="head"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-head { box-sizing: border-box; height: var(--cs-m-head); min-height: 0; padding-block: 0; border-bottom: 0; }
+.fork-gal-stage[data-fk-cs-metrics~="tab"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tabs { gap: 0; padding: 0; }
+.fork-gal-stage[data-fk-cs-metrics~="tab"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { height: auto; min-height: max(var(--cs-m-tab), var(--gal-cfg-hit)); }
+.fork-gal-stage[data-fk-cs-metrics~="gap"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-page { padding: var(--cs-m-gap); }
+.fork-gal-stage[data-fk-cs-metrics~="gap"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-row { margin: 0; }
+.fork-gal-stage[data-fk-cs-metrics~="gap"] > .fork-gal-config:not([data-layout="compact"]) :is(.fork-gal-config-row, .fork-gal-config-group) + :is(.fork-gal-config-row, .fork-gal-config-group) { margin-top: var(--cs-m-gap); }
+.fork-gal-stage[data-fk-cs-metrics~="pad"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-row { min-height: 0; padding: 0 var(--cs-m-pad-inline) var(--cs-m-pad-block); row-gap: var(--cs-m-pad-block); }
+.fork-gal-stage[data-fk-cs-metrics~="band"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-row > .fork-gal-config-label { display: flex; align-items: center; box-sizing: border-box; min-height: var(--cs-m-band); }
+/* close: the title row's ✕ drawn by the skin's image at its own size (natural x scale), its press area never under hit; the
+   engine's glyph only while the image is not drawn (its name stays the button's label). */
+.fork-gal-stage[data-fk-cs-close][data-fk-cs-art~="close"][data-fk-cs] > .fork-gal-config .fork-gal-config-sheet .fork-gal-config-close { width: max(var(--gal-cfg-hit), var(--cs-art-close-w)); height: max(var(--gal-cfg-hit), var(--cs-art-close-h));
+  border-radius: 0; background: var(--cs-art-close) center / var(--cs-art-close-w) var(--cs-art-close-h) no-repeat; color: var(--gal-ui-ink); }
+.fork-gal-stage[data-fk-cs-close][data-fk-cs-art~="close"][data-fk-cs] > .fork-gal-config .fork-gal-config-sheet .fork-gal-config-close > * { display: none; }
+.fork-gal-stage[data-fk-cs-close][data-fk-cs-art~="close"][data-fk-cs] > .fork-gal-config .fork-gal-config-sheet .fork-gal-config-close:is(:hover, :focus-visible) { background-color: transparent; background-image: var(--cs-art-close-focus, var(--cs-art-close)); }
 /* §18 N32 (P5 CONFIG): the lead line and the key stickers are drawn only by a surface that asks for them. */
 .fork-gal-stage[data-fk-cs-art~="value"] > .fork-gal-config .fork-gal-config-cycler:focus-visible { outline: none; }
 /* a cycler row (config-fields.cjs draws it from the mark) fills its control column, the value in the middle */
@@ -8355,3 +8392,6 @@ button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px so
   .fork-stage-toast { max-width: 100%; font-size: min(var(--fk-toast-size, 14px), 16px); }
 }
 /* ==== end stage toasts ==== */
+/* art confirm: head - the dialog's title at its own size (head.font design px, in the dialog's own unit: a share of its words'
+   size, so the phone card keeps the proportion) and weight. */
+.fork-gal-stage[data-fk-skin-art-confirm-head][data-fk-skin-art-confirm]:not(.is-film) .fork-gal-confirm h2 { font-size: calc(var(--art-cd-head-font) / var(--art-cd-font) * 1em); font-weight: var(--art-cd-head-weight); }
