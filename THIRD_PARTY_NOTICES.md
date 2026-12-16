@@ -29,6 +29,7 @@ Individual bundled modules, plugins, and third-party libraries retain their resp
 - **zip.js** — BSD-3-Clause (`tavern-plugin/lib/vendor/zipjs/LICENSE`, © 2023 Gildas Lormeau)
 - **OpenCC** — Apache-2.0 (`tavern-plugin/shared/OpenCC-LICENSE.txt`)
 - **mathjs** — Apache-2.0 (`package.json`)
+- **Flexoki** — MIT. The light appearance preset adapts the [Flexoki](https://stephango.com/flexoki) palette. / 浅色外观预设采用 Flexoki 配色。 [Bundled license and attribution / 随附许可与署名](tavern-plugin/packages/dsh-dream-skin/lib/FLEXOKI-LICENSE.txt)
 - **Obsidian Minimal / Nord** — MIT. The Nord appearance presets adapt the palette roles from [Obsidian Minimal](https://github.com/kepano/obsidian-minimal) and [Nord](https://github.com/nordtheme/nord). / Nord 外观预设采用 Minimal 与 Nord 的配色语义。 [Bundled license and attribution / 随附许可与署名](tavern-plugin/packages/dsh-dream-skin/lib/NORD-LICENSE.txt)
 - **Frontend Vendor Assets** (`tavern-plugin/lib/vendor/runtime-assets/SOURCES.md`):
   - Font Awesome Free (MIT / CC-BY 4.0 fonts)
