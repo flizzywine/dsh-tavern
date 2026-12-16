@@ -1,11 +1,11 @@
 {
-  "versionCode": 17,
-  "versionName": "v3.7-rc1",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc1.apk",
-  "sha256": "1a3eb62e4884c6b0949fd9cfcfb1d94f198094eee2b86a2915cbaec6e775513c",
-  "size": 559078850,
+  "versionCode": 18,
+  "versionName": "v3.7-rc2",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc2.apk",
+  "sha256": "738edadf0150f0c646923c328a4147ed86dbdad087884794165964dd3e5fd727",
+  "size": 559128002,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "基于 v3.7 最新版本：内置 DSH 0.2.2-rc.5 与多槽位运行时切换（支持离线切回）、Termux Node 24.24.0-1、dsh-agy-link、全版本 edge-to-edge 透明状态栏与原生安全区注入、续航温控、灵动岛/会话通知、马达分档触感与中英双语关于页",
+  "notes": "基于 v3.7 最新版本：优化 DSH 0.3 运行时在 APK 下的启动缓存、冗余插件与 WebView 渲染热路径；为 DSH 原生卡按需隔离 ST 兼容层并优化虚拟 DOM 滚动；修复移动端顶栏标签裁切、+ 按钮右飘与非激活图标隐藏问题，新增右栏多标签下拉总览；兼容 OPPO/ColorOS 线性马达探测并支持流式微震手动覆写",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
