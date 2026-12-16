@@ -291,6 +291,10 @@ export function createSessionViewProjection({
     const transcriptPlan = (storyTranscript || playChat)
       ? { transcriptTurns: null, transcriptFrom: null }
       : await requestPerformance.stage('transcriptRowPlan', async () => transcriptPlanFields(chat, rollbackEvidence, rollbackFields.replacingDshTurns, rollbackFields.keptInputTurns))
+    const reasoningRegexScripts = isStoryOrScript
+      ? composeTavernRegexScripts(cardExtensions, activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset)
+        .filter(script => script && script.enabled !== false && script.disabled !== true && Array.isArray(script.placement) && script.placement.map(Number).includes(6))
+      : []
     return {
       chatId: chat.id,
       
@@ -351,6 +355,7 @@ export function createSessionViewProjection({
       tavernHelperScriptDiagnostics: helperRuntime.diagnostics,
       tavernRemoteAssetPins: Array.isArray(cardExtensions.remoteAssetPins) ? cardExtensions.remoteAssetPins : [],
       tavernHelperWorldbook: helperWorldbook,
+      reasoningRegexScripts,
       tavernRuntimePolicy: { trustedCardMode: runtimeSettings.trustedCardMode !== false, frameSizing: cardExtensions.frameSizing, stCompat: stCompatNeeded },
       presentationWarnings: (Array.isArray(chat.presentationWarnings) ? chat.presentationWarnings : []).concat(
         chat.importHistory?.rescue ? [rescueHistoryNotice(chat.importHistory.rescue)] : [],
@@ -671,6 +676,8 @@ export function createSessionViewProjection({
         ? chat.runtimePresetSnapshot : null
       next.runtimePreset = activePresetSnapshot === null ? null : { id: activePresetSnapshot.presetPath, name: activePresetSnapshot.presetName }
       const presetRegexScripts = Array.isArray(activePresetSnapshot && activePresetSnapshot.regexScripts) ? activePresetSnapshot.regexScripts : []
+      const activeRegexScripts = composeTavernRegexScripts(cardExtensions, presetRegexScripts, chat.regexOverrides && chat.regexOverrides.preset)
+      next.reasoningRegexScripts = activeRegexScripts.filter(script => script && script.enabled !== false && script.disabled !== true && Array.isArray(script.placement) && script.placement.map(Number).includes(6))
       // Rebuild the helper-visible regex list from fresh sources so resetting a
       // conversation override cannot leave the previous (overridden) copy behind.
       if (next.tavernHelper) next.tavernHelper.regexScripts = {
@@ -682,7 +689,7 @@ export function createSessionViewProjection({
       let replyDisplay = await requestPerformance.stage('historyProjection', () => incrementalReplyView.project(chat, {
         charName: chat.cardName, macroState: chat.macroState,
         userAvatar: dirtyAvatars.userAvatar, charAvatar: dirtyAvatars.characterAvatar,
-        regexScripts: composeTavernRegexScripts(cardExtensions, presetRegexScripts, chat.regexOverrides && chat.regexOverrides.preset),
+        regexScripts: activeRegexScripts,
         placement: 2, isMarkdown: true, isEdit: false, depth: 0
       }, { charName: chat.cardName, macroState: chat.macroState, userAvatar: dirtyAvatars.userAvatar, charAvatar: dirtyAvatars.characterAvatar, regexScripts: cardExtensions.regexScripts }, {shared:true}))
       const helperMessages = next.tavernHelper?.messages || []
@@ -692,6 +699,8 @@ export function createSessionViewProjection({
       const projected = await projectReplyImages(chat.cardPath, replyDisplay)
       next.replyProjections = projected.projections
       next.tavernStatusViews = projected.statusViews || []
+    } else {
+      next.reasoningRegexScripts = []
     }
     return next
   }

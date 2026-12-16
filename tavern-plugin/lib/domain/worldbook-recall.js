@@ -9,6 +9,7 @@ import { tavernPromptMessageVariables } from './tavern-helper-context.js'
 import { activateWorldBook, promptOrder, worldBookSettings } from './worldbook-activation.js'
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 import { applyTemplateStateChanges } from './template-state-patch.js'
+import { applyWorldbookRegex, hasWorldbookRegexScripts } from './tavern-regex-display.js'
 
 const READ_COOLDOWN_TURNS = 10
 
@@ -191,18 +192,26 @@ function readRecorder(entries, turn) {
 
 /** 截取应进入稳定前缀的静态条目正文；含模板、宏或标为 tail 的条目不进稳定前缀。 */
 export function constantWorldBookContext(input = {}) {
+  const hasRegex = hasWorldbookRegexScripts(input.regexScripts)
+  const regexOptions = { regexScripts: input.regexScripts, depth: 0, charName: input.charName, macroState: input.macroState }
+  const textOf = entry => {
+    const raw = staticWorldbookContent(entry.content)
+    return (hasRegex ? applyWorldbookRegex(raw, regexOptions) : raw).trim()
+  }
   const entries = promptOrder(enabledEntries(input.worldBook).filter(function (entry) {
     const content = staticWorldbookContent(entry.content)
     if (!content.trim() || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(content) || hasWorldbookRandom(content) || hasWorldbookStateReads(content)) return false
     const channel = worldBookChannel(entry)
     if (channel === 'tail') return false
-    return channel === 'prefix' || entry.constant === true
+    if (!(channel === 'prefix' || entry.constant === true)) return false
+    return !hasRegex || textOf(entry) !== ''
   }))
+  const texts = entries.map(textOf).filter(Boolean)
   return {
-    context: entries.map(function (entry) { return staticWorldbookContent(entry.content).trim() }).filter(Boolean).join('\n\n'),
+    context: texts.join('\n\n'),
     refs: entries.map(function (entry) { return str(entry.ref) }),
     count: entries.length,
-    totalChars: entries.reduce(function (total, entry) { return total + charCount(staticWorldbookContent(entry.content)) }, 0)
+    totalChars: texts.reduce(function (total, text) { return total + charCount(text) }, 0)
   }
 }
 
@@ -238,7 +247,7 @@ export async function prepareTemplateWorldbook(worldBook, runtime, chat, globals
 export async function projectWorldBookRequest({ worldBook, recall, chat = recall.chat, runtime, globalVariables, randomSeed, signal,
   preparedActivations = worldBook?.templateActivationRequests || [],
   select = entries => ({ selectedEntries: entries, toRender: entries.filter(isWorldBookTemplateEntry) }),
-  includeConstants, renderCache = new Map(), cacheReaders }) {
+  includeConstants, renderCache = new Map(), cacheReaders, regexScripts }) {
   const activationKey = requests => {
     const keys = requests.map(({ sourceRef, ref, force }) => JSON.stringify([sourceRef, ref, Boolean(force)]))
     return [...new Set(keys)].sort().join('\n')
@@ -253,7 +262,7 @@ export async function projectWorldBookRequest({ worldBook, recall, chat = recall
     const { entries = [], diagnostics = [], scanSources = [] } = prepareWorldBookRecall({ ...recall, activationRequests, random })
     const { selectedEntries, toRender } = select(entries)
     const projection = await projectWorldBookTemplates({ worldBook, selectedEntries: toRender, runtime, chat, card: recall.card,
-      globalVariables, activationRequests, randomSeed, includeConstants, renderCache, cacheReaders })
+      globalVariables, activationRequests, randomSeed, includeConstants, renderCache, cacheReaders, regexScripts })
     const next = [...preparedActivations, ...projection.activationRequests]
     if (activationKey(next) === activationKey(activationRequests)) return { selectedEntries, toRender, projection, activationRequests, diagnostics, scanSources }
     activationRequests = next
@@ -374,9 +383,13 @@ export async function projectWorldBookTemplates(input = {}) {
     const projected = input.includeConstants === true && entry.foregroundCapability !== true
       ? projectAgentContent(renderWorldbookRandom(result.text, random), { charName: str(input.card?.name), macroState }) : null
     if (projected) macroState = projected.macroState
-    const body = str(entry.foregroundCapability === true ? entry.content : input.randomOutputs?.[entry.ref] ?? (projected ? projected.agentText : result.text))
-    const helperVariableMacros = entry.foregroundCapability !== true && hasTavernHelperVariableMacro(body)
-    const text = (helperVariableMacros ? renderHelperMacros(body) : body).trim()
+    const rawBody = str(entry.foregroundCapability === true ? entry.content : input.randomOutputs?.[entry.ref] ?? (projected ? projected.agentText : result.text))
+    const helperVariableMacros = entry.foregroundCapability !== true && hasTavernHelperVariableMacro(rawBody)
+    const afterHelper = helperVariableMacros ? renderHelperMacros(rawBody) : rawBody
+    const shouldApplyRegex = entry.foregroundCapability !== true && input.randomOutputs?.[entry.ref] === undefined
+    const text = (shouldApplyRegex
+      ? applyWorldbookRegex(afterHelper, { regexScripts: input.regexScripts, depth: 0, charName: str(input.card?.name), macroState })
+      : afterHelper).trim()
     if (entry.foregroundCapability !== true) input.renderCache?.set(entry.ref, { text, ...(helperVariableMacros ? { helperVariableMacros } : {}), ...(scopesUnchanged ? {} : { beforeScopes: cachedBeforeScopes, scopes: clone(scopes) }), beforeMacroState, macroState: clone(macroState), activationRequests: entryActivations, readerState, effectful: !dependencies || /\{\{|<%/.test(JSON.stringify(readerState)) })
     if (text === '') continue
     context.push(text)

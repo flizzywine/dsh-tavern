@@ -19,7 +19,8 @@ function installTavernHelperRegexApi(options) {
         source: { user_input: places.includes(1), ai_output: places.includes(2), slash_command: places.includes(3), world_info: places.includes(5), reasoning: places.includes(6), ...source },
         destination: { display: script.markdownOnly === true, prompt: script.promptOnly === true, ...destination },
         run_on_edit: script.run_on_edit === true || script.runOnEdit === true,
-        min_depth: script.min_depth ?? script.minDepth ?? null, max_depth: script.max_depth ?? script.maxDepth ?? null
+        min_depth: script.min_depth ?? script.minDepth ?? null, max_depth: script.max_depth ?? script.maxDepth ?? null,
+        substitute_regex: script.substitute_regex ?? script.substituteRegex ?? 0
       }
     })).filter(script => !option.enable_state || option.enable_state === 'all' || (option.enable_state === 'enabled' ? script.enabled : !script.enabled))
   }
@@ -61,18 +62,10 @@ function installTavernHelperRegexApi(options) {
     // when the host supplies that group. No state or stored message is modified.
     const scripts = list(groups.global).concat(list(groups.preset), boundCharacter(state) ? list(groups.character) : [])
       .filter(script => script && typeof script === 'object')
-      .map(function (script) {
-        const mode = Number(script.substituteRegex)
-        return {
-          ...script,
-          findRegex: mode === 1 || mode === 2
-            ? substituteIdentity(script.findRegex, state, settings.character_name, mode === 2) : script.findRegex,
-          trimStrings: list(script.trimStrings).map(value => substituteIdentity(value, state, settings.character_name))
-        }
-      })
     const result = engine.applyTavernRegexText(value, scripts, {
       placement: placements[source], isMarkdown: destination === 'display', isEdit: false,
-      depth: settings.depth, ignoreDepth: settings.depth === undefined
+      depth: settings.depth, ignoreDepth: settings.depth === undefined,
+      substituteMacro: (rawText, escape) => substituteIdentity(rawText, state, settings.character_name, escape)
     })
     for (const warning of result.warnings) target.console?.warn?.('[TavernHelper regex] ' + warning)
     // Apply identity macros first, then the shared read-only macro adapter.

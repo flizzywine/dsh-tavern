@@ -152,3 +152,28 @@ test('长标题按提示预算取舍，给放得下的后续短标题留机会',
   assert.match(hints, /、短标题\n/)
   assert.equal(hints.split(entries[0].title).length, 2)
 })
+
+test('createWorldbookFiles 对静态条目应用 placement 5 正则且跳过动态快照二次改写', async t => {
+  const { virtualEntryVersion } = await import('../tavern-plugin/lib/domain/worldbook-virtual-state.js')
+  const { lookup, state, provider } = await fixture(t)
+  state.card = { name: 'Hero*1' }
+  state.worldBook.view.entries[0].content = '港口规则 [HIDE]Hero*1[/HIDE] 开放'
+  const dynamicEntry = { ref: 'h', title: '动态条', content: '<%= "val" %>' }
+  state.worldBook.view.entries.push({ ref: 'g', title: '空条目', content: '[HIDE]全删[/HIDE]' }, dynamicEntry)
+  state.chat.worldBookVirtualState = {
+    schemaVersion: 1,
+    scope: JSON.stringify([state.chat.sessionId, state.chat.cardPath]),
+    entries: { h: { text: '[HIDE]已渲染动态[/HIDE]', version: virtualEntryVersion(dynamicEntry), renderHash: 'dyn-1' } }
+  }
+  state.regexScripts = [
+    { id: 'wi-1', findRegex: '/\\[HIDE\\]{{char}}\\[\\/HIDE\\]/g', replaceString: '公开', placement: [5], substituteRegex: 2, enabled: true },
+    { id: 'wi-2', findRegex: '/\\[HIDE\\]全删\\[\\/HIDE\\]/g', replaceString: '', placement: [5], enabled: true }
+  ]
+  const { files } = await provider.listFiles({}, lookup)
+  assert.equal(files.some(f => f.title === '空条目'), false)
+  const inspected = await provider.inspect(lookup)
+  const rowA = inspected.files.find(f => f.ref === 'a')
+  const rowH = inspected.files.find(f => f.ref === 'h')
+  assert.equal((await provider.readByKeyword({ keyword: rowA.lookupId }, lookup)).text, '港口规则 公开 开放')
+  assert.equal((await provider.readByKeyword({ keyword: rowH.lookupId }, lookup)).text, '[HIDE]已渲染动态[/HIDE]')
+})

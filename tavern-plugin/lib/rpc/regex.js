@@ -39,7 +39,9 @@ export function createRegexHandlers({ regexManager, str }) {
         placement: args && args.placement,
         depth: args && args.depth,
         isMarkdown: args && args.isMarkdown,
-        isEdit: args && args.isEdit
+        isEdit: args && args.isEdit,
+        charName: args && args.charName,
+        userName: args && args.userName
       })
     }
   }

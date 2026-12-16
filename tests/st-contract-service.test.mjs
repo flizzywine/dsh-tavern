@@ -51,3 +51,20 @@ test('invalid, empty and runaway projections retain the original body with a war
   }
   assert.equal((await st.applyRegex({ text: 'body', regexScripts: [], channel: 'prompt' })).text, 'body', 'worker capacity is released after failure')
 })
+
+test('st.applyRegex defers regex compilation on substituteRegex 1/2 rules until substitution', async () => {
+  const valid = await st.applyRegex({
+    text: 'meet Alice (v1)',
+    regexScripts: [{ findRegex: '/{{user}}/u', replaceString: 'HERO', placement: [2], substituteRegex: 2 }],
+    channel: 'prompt',
+    userName: 'Alice (v1)'
+  })
+  assert.equal(valid.text, 'meet HERO')
+
+  await assert.rejects(st.applyRegex({
+    text: 'meet [unclosed',
+    regexScripts: [{ findRegex: '/{{user}}/g', replaceString: 'HERO', placement: [2], substituteRegex: 1 }],
+    channel: 'prompt',
+    userName: '[unclosed'
+  }), /字符串处理失败/)
+})

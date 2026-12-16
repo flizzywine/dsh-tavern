@@ -15,7 +15,7 @@ import { QUERY_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
 
 export function installWorldbookHost(ctx, {
   directory, worldBooks, readChat, readHeader = readChat, readChatCard, getAgent, flushSession, getBackground,
-  projectCapabilities, templates, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, pluginScanTexts, logger = console
+  projectCapabilities, templates, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, pluginScanTexts, readRegexScripts = () => [], logger = console
 }) {
   const { playWorldBook, worldBookScanDepth, mvuUpdateRules } = createPlayWorldBook({
     worldBooks, readChatCard, poolEntries, worldbookGates, onWorldbookGateError, cardBubbles, readOnlyTemplateRuntime: templates.readOnlyRuntime,
@@ -32,7 +32,8 @@ export function installWorldbookHost(ctx, {
     async scanText(chat) {
       const extras = await pluginScanTexts({ gameId: chat.sessionId }).catch(() => [])
       return [scriptPromptScanText(chat), ...extras].filter(Boolean).join('\n')
-    }
+    },
+    readRegexScripts
   })
   ctx.effect(() => () => project.dispose())
   const strategies = createWorldbookStrategies({ nativeSkills: project })
@@ -54,7 +55,8 @@ export function installWorldbookHost(ctx, {
       const { chat } = binding
       try {
         const card = await readChatCard(chat)
-        return { ...binding, card, worldBook: await playWorldBook(chat, card) }
+        const regexScripts = await Promise.resolve(readRegexScripts(chat)).catch(() => [])
+        return { ...binding, card, worldBook: await playWorldBook(chat, card), regexScripts }
       } catch (error) {
         logger.warn('dsh-tavern: 本局世界书文件不可用:', String(error?.message ?? error ?? ''))
         return null
@@ -117,7 +119,9 @@ export function installWorldbookHost(ctx, {
       return { context: '', refs: [], diagnostics: [{ kind: 'worldbook-template', code: 'worldbook-read-failed' }] }
     }
     if (!book?.view) return { context: '', refs: [], diagnostics: [] }
-    return projectVirtualWorldbookPrefix(book, chat, options)
+    const regexScripts = await Promise.resolve(readRegexScripts(chat)).catch(() => [])
+    const charName = typeof card?.name === 'string' ? card.name : (chat?.cardName || '')
+    return projectVirtualWorldbookPrefix(book, chat, { ...options, regexScripts, charName })
   }
 
   return {

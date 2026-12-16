@@ -31,6 +31,14 @@ function basename(path) {
   return str(path).split(/[\\/]/).filter(Boolean).pop() || ''
 }
 
+function substituteModeOf(value) {
+  if (value === undefined || value === null || value === '') return null
+  if (value === 'RAW' || value === 'raw') return 1
+  if (value === 'ESCAPED' || value === 'escaped') return 2
+  const num = Number(value)
+  return num === 1 || num === 2 ? num : 0
+}
+
 export function normalizeRegexScript(value, index = 0) {
   const script = object(value) ? value : {}
   const fallback = 'regex-' + (index + 1)
@@ -48,7 +56,7 @@ export function normalizeRegexScript(value, index = 0) {
     markdownOnly: script.markdownOnly === true,
     promptOnly: script.promptOnly === true,
     runOnEdit: script.runOnEdit === true,
-    substituteRegex: script.substituteRegex === undefined ? null : script.substituteRegex,
+    substituteRegex: substituteModeOf(script.substituteRegex ?? script.substitute_regex),
     minDepth: numberOrNull(script.minDepth),
     maxDepth: numberOrNull(script.maxDepth)
   }
@@ -108,6 +116,7 @@ export function regexEntry(source, script, index, overrides) {
     markdownOnly: normalized.markdownOnly,
     promptOnly: normalized.promptOnly,
     runOnEdit: normalized.runOnEdit,
+    substituteRegex: normalized.substituteRegex,
     minDepth: normalized.minDepth,
     maxDepth: normalized.maxDepth,
     sourceEnabled: normalized.enabled,
@@ -131,6 +140,7 @@ export function storedRegexScript(value, existing, nowId = randomUUID) {
   const minDepth = numberOrNull(script.minDepth)
   const maxDepth = numberOrNull(script.maxDepth)
   const enabled = script.disabled !== true && script.enabled !== false
+  const substituteRegex = substituteModeOf(script.substituteRegex ?? script.substitute_regex ?? base.substituteRegex ?? base.substitute_regex)
   const id = str(base.id || script.id).trim() || nowId()
   const next = {
     ...base,
@@ -143,7 +153,8 @@ export function storedRegexScript(value, existing, nowId = randomUUID) {
     disabled: !enabled,
     markdownOnly: script.markdownOnly === true,
     promptOnly: script.promptOnly === true,
-    runOnEdit: script.runOnEdit === true
+    runOnEdit: script.runOnEdit === true,
+    substituteRegex: substituteRegex === null ? 0 : substituteRegex
   }
   delete next.enabled
   delete next.minDepth
@@ -345,7 +356,7 @@ export function createRegexManager({ regexSettings, legacyLibrary, chatForSessio
     return await setOverrides({ sessionId, changes: [{ source, key, enabled }] })
   }
 
-  async function preview({ text, scripts, placement, depth, isMarkdown, isEdit }) {
+  async function preview({ text, scripts, placement, depth, isMarkdown, isEdit, charName, userName }) {
     const list = (Array.isArray(scripts) ? scripts : [])
       .map(function (script, index) { return normalizeRegexScript(script, index) })
       .filter(function (script) { return script.findRegex.trim() !== '' })
@@ -353,7 +364,9 @@ export function createRegexManager({ regexSettings, legacyLibrary, chatForSessio
       placement: Number(placement) || 2,
       depth: Number(depth) || 0,
       isMarkdown: isMarkdown !== false,
-      isEdit: isEdit === true
+      isEdit: isEdit === true,
+      ...(charName !== undefined ? { charName: str(charName) } : {}),
+      ...(userName !== undefined ? { userName: str(userName) } : {})
     })
     return {
       text: result.text,

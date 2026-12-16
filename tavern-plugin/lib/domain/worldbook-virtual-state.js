@@ -3,6 +3,7 @@ import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isWorldbookRun
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { promptOrder } from './worldbook-activation.js'
 import { promptSection } from './prompt-section.js'
+import { applyWorldbookRegex, hasWorldbookRegexScripts } from './tavern-regex-display.js'
 
 export const virtualHash = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex')
 // A view entry is immutable for as long as its book snapshot lives: readers copy it, nobody
@@ -72,12 +73,17 @@ export function eligibleVirtualSourceEntries(worldBook, chat) {
  * restored. Dynamic data stays in searchable files, even after compaction.
  * A prefix is outside the compressible message history and is rebuilt on retry.
  */
-export function projectVirtualWorldbookPrefix(worldBook, chat, { restore = true, restoreRefs } = {}) {
+export function projectVirtualWorldbookPrefix(worldBook, chat, { restore = true, restoreRefs, regexScripts, charName } = {}) {
   const visible = visibleVirtualSourceEntries(worldBook, chat)
   const entries = promptOrder((visible ?? []).filter(entry => !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry)))
   const state = currentVirtualState(chat, entries)
+  const hasRegex = hasWorldbookRegexScripts(regexScripts)
+  const regexOptions = { regexScripts, depth: 0, charName: charName ?? chat?.cardName, macroState: chat?.macroState }
   const staticPrefix = entries.filter(entry => classifyWorldbookEntry(entry).kind === 'static-constant')
-    .map(entry => staticWorldbookContent(entry.content))
+    .map(entry => {
+      const content = staticWorldbookContent(entry.content)
+      return hasRegex ? applyWorldbookRegex(content, regexOptions).trim() : content
+    })
     .filter(text => text.trim() !== '')
     .join('\n\n')
   const allowed = restoreRefs === undefined ? null : new Set(restoreRefs)

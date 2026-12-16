@@ -461,3 +461,61 @@ test('extractTurnWorldbookReadEntries：tool/result 早于 tool/call 的乱序�
   assert.equal(extracted[0].ref, '密室笔记')
   assert.equal(extracted[0].source, 'lookup')
 })
+
+test('placement 5 (world_info) 正则统一作用于常驻前缀、动态条目、自动注入，并跳过前台能力条目及使动态缓存失效', async () => {
+  const { constantWorldBookContext, projectWorldBookTemplates } = await import('../tavern-plugin/lib/domain/worldbook-recall.js')
+  const { projectVirtualWorldbookPrefix } = await import('../tavern-plugin/lib/domain/worldbook-virtual-state.js')
+  let activeRules = [
+    { id: 'wi-strip', findRegex: '/<!--secret:[\\s\\S]*?-->/g', replaceString: '', placement: [5], enabled: true },
+    { id: 'wi-name', findRegex: '/{{char}}/g', replaceString: '主角', placement: [5], substituteRegex: 2, enabled: true }
+  ]
+  const entries = [
+    entry('常驻设定', '城市规则<!--secret:内部备注-->：认识Alice+1。', { constant: true, order: 1 }),
+    entry('清空常驻', '<!--secret:整条清空-->', { constant: true, order: 2 }),
+    entry('动态设定', '动态消息<%= "X" %> <!--secret:隐藏-->', { constant: true, order: 3 }),
+    entry('钟楼秘辛', '钟楼细节<!--secret:作者注-->：寻找Alice+1。', { order: 4 }),
+    entry('将被清空', '<!--secret:不应注入-->', { order: 5 }),
+    entry('前台能力', '<!--secret:能力保留-->', { constant: true, order: 6, foregroundCapability: true })
+  ]
+  const worldBook = { view: { entries } }
+  const chat = { sessionId: 'wi-regex', cardPath: 'cards/x.json', cardName: 'Alice+1', macroState: { userName: 'U' }, messages: [] }
+  const card = { name: 'Alice+1' }
+
+  const constant = constantWorldBookContext({ worldBook, regexScripts: activeRules, charName: 'Alice+1', macroState: chat.macroState })
+  const virtualPrefix = projectVirtualWorldbookPrefix(worldBook, chat, { regexScripts: activeRules, charName: 'Alice+1' })
+  assert.equal(constant.context, virtualPrefix.staticPrefix)
+  assert.equal(constant.context, '城市规则：认识主角。')
+
+  const project = createForegroundWorldbook({
+    bound: async () => worldBook,
+    runtime: async () => ({ render: async text => ({ ok: true, text: text.replace('<%= "X" %>', 'Y'), scopes: {} }) }),
+    globalVariables: async () => ({}),
+    readRegexScripts: () => activeRules
+  })
+  const first = await project({ chat, card, requestKey: 'r1', turn: 2, userText: '在钟楼寻找线索' })
+  assert.equal(first.staticPrefix, constant.context, 'foreground staticPrefix 应与 constantWorldBookContext 逐字节一致')
+  assert.match(first.virtualState.entries['动态设定'].text, /^动态消息Y$/)
+  assert.equal(first.automaticEntries.some(e => e.ref === '将被清空'), false)
+  const auto = first.automaticEntries.find(e => e.ref === '钟楼秘辛')
+  assert.ok(auto && auto.text.includes('钟楼细节：寻找主角。') && !auto.text.includes('作者注'))
+
+  const tpl = await projectWorldBookTemplates({
+    worldBook,
+    includeConstants: true,
+    chat,
+    card,
+    regexScripts: activeRules,
+    runtime: { render: async text => ({ ok: true, text, scopes: {} }) }
+  })
+  const cap = tpl.renderedEntries.find(e => e.ref === '前台能力')
+  assert.equal(cap.text, '<!--secret:能力保留-->', 'foregroundCapability 条目不得被 placement 5 正则改写')
+
+  // Modifying placement-5 rule must invalidate cached dynamic entry on next run
+  chat.worldBookVirtualState = structuredClone(first.virtualState)
+  activeRules = [
+    ...activeRules,
+    { id: 'wi-v2', findRegex: '/动态消息Y/', replaceString: '新动态Y', placement: [5], enabled: true }
+  ]
+  const second = await project({ chat, card, requestKey: 'r2', turn: 3, userText: '继续' })
+  assert.equal(second.virtualState.entries['动态设定'].text, '新动态Y')
+})

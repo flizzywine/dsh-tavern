@@ -15,11 +15,58 @@ function createTavernRegexEngine() {
   // Mirrors SillyTavern's slash-delimited regex parsing while still accepting a
   // plain pattern such as "校园".
   function compileRegex(source) {
-    const match = source.match(/(\/?)(.+)\1([a-z]*)/i)
-    if (match === null) return new RegExp(source)
-    try { return new RegExp(match[2], match[3]) } catch (error) {
-      return new RegExp(source)
+    if (source.startsWith('/')) {
+      const closingSlash = source.lastIndexOf('/')
+      if (closingSlash > 0) {
+        const pattern = source.slice(1, closingSlash)
+        const flags = source.slice(closingSlash + 1)
+        if (/^[a-z]*$/i.test(flags)) {
+          try { return new RegExp(pattern, flags) } catch (error) {
+            return new RegExp(source)
+          }
+        }
+      }
     }
+    return new RegExp(source)
+  }
+
+  function substituteModeOf(script) {
+    const raw = script && (script.substituteRegex ?? script.substitute_regex)
+    if (raw === 'RAW' || raw === 'raw') return 1
+    if (raw === 'ESCAPED' || raw === 'escaped') return 2
+    const mode = Number(raw)
+    return mode === 1 || mode === 2 ? mode : 0
+  }
+
+  function escapeRegexValue(value) {
+    return str(value).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+  }
+
+  function defaultSubstituteMacro(text, options = {}, escape = false) {
+    const input = str(text)
+    if (!input) return input
+    const charName = options.charName ?? options.macroState?.charName
+    const userName = options.userName ?? options.macroState?.userName
+    const format = value => escape ? escapeRegexValue(value) : str(value)
+    let result = input
+    if (charName !== undefined && charName !== null) {
+      const replacement = format(charName)
+      result = result.replace(/\{\{char\}\}|<char>/gi, () => replacement)
+    }
+    if (userName !== undefined && userName !== null) {
+      const replacement = format(userName)
+      result = result.replace(/\{\{user\}\}|<user>/gi, () => replacement)
+    }
+    return result
+  }
+
+  function substituteText(text, options = {}, escape = false) {
+    const input = str(text)
+    if (!input) return input
+    if (typeof options.substituteMacro === 'function') {
+      return str(options.substituteMacro(input, Boolean(escape)))
+    }
+    return defaultSubstituteMacro(input, options, Boolean(escape))
   }
 
   function regexFromString(value) {
@@ -120,7 +167,14 @@ function createTavernRegexEngine() {
       if (!enabledFor(script, options)) continue
       const label = str(script.name || script.id) || '正则 ' + (index + 1)
       try {
-        const replaced = replaceAndCount(text, cachedRegexFromString(script.findRegex), replacementFor(script))
+        const mode = substituteModeOf(script)
+        const findRegexSource = mode === 1 || mode === 2
+          ? substituteText(script.findRegex, options, mode === 2)
+          : str(script.findRegex)
+        const trimStrings = Array.isArray(script.trimStrings)
+          ? script.trimStrings.map(item => substituteText(item, options, false))
+          : []
+        const replaced = replaceAndCount(text, cachedRegexFromString(findRegexSource), replacementFor({ ...script, trimStrings }))
         if (replaced.count === 0) continue
         text = replaced.text
         applied.push({ index, id: str(script.id), name: label, matches: replaced.count })

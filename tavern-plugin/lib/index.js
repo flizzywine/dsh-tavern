@@ -1658,7 +1658,7 @@ export async function apply(ctx, config) {
     }, {source:'foreground.capabilities',touchUpdatedAt:false,assertCurrent:options?.assertCurrent})
   })
   ctx.effect(() => () => foregroundCapabilities.dispose(), 'dsh-tavern: foreground capabilities')
-  const playCardSnapshots = createPlayCardSnapshots({ worldBooks, planner: contextPlanner, readCard: readChatCard, readLatestCard, writeChat, updateChat })
+  const playCardSnapshots = createPlayCardSnapshots({ worldBooks, planner: contextPlanner, readCard: readChatCard, readLatestCard, writeChat, updateChat, readRegexScripts: replyRegexScripts })
   const ensurePlayCardSnapshot = playCardSnapshots.ensure
   async function mvuForegroundPolicyFor(chat, sessionId = chat?.sessionId) {
     if (!chat || !['story', 'script'].includes(chat.mode || 'story')) return null
@@ -1769,11 +1769,12 @@ export async function apply(ctx, config) {
   const playWorldbooks = installWorldbookHost(ctx, {
     directory: path.join(dataRoot, 'worldbook-files'),
     worldBooks, readChatCard,
+    readRegexScripts: replyRegexScripts,
     readHeader: sessionId => chatHeaderForSession(sessionId, ['mode']),
     async readChat(sessionId) {
       const selected = await worldbookFileHistory.forSession(sessionId, {
         lastAssistant: true, messageFields: ['role', 'turn'],
-        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState']
+        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState', 'runtimePresetSnapshot', 'regexOverrides']
       })
       return selected ? normalizeChat(selected.chat) : chatForSession(sessionId)
     },

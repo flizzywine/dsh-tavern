@@ -32,3 +32,22 @@ test('character permission follows the live bound card, rather than individual r
   assert.equal(run.window.isCharacterTavernRegexesEnabled(), true)
   assert.equal(run.window.formatAsTavernRegexedString('X', 'ai_output', 'display'), '角色')
 })
+
+test('serialized regex API exposes substitute_regex and avoids double-substituting {{char}}/{{user}}', () => {
+  for (const serialized of [false, true]) {
+    const run = harness({
+      character: { path: 'card.json', name: 'A.B(v1)' },
+      playerName: 'P+1',
+      regexScripts: {
+        character: [
+          rule('/{{char}}/g', '[{{match}}]', { trimStrings: ['A.B'], substituteRegex: 2, markdownOnly: true }),
+          rule('/P\\+1/g', 'HERO', { trimStrings: ['{{user}}'], substituteRegex: 1 })
+        ]
+      }
+    }, serialized)
+    const exported = run.window.getTavernRegexes()
+    assert.equal(exported[0].substitute_regex, 2)
+    assert.equal(exported[1].substitute_regex, 1)
+    assert.equal(run.window.formatAsTavernRegexedString('A.B(v1) AxB(v1) -> P+1', 'ai_output', 'display'), '[(v1)] AxB(v1) -> HERO')
+  }
+})

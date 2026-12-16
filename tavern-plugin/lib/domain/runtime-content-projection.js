@@ -150,6 +150,14 @@ export function projectRuntimeReply(value, options = {}) {
 }
 
 /** Apply compatibility regexes to ephemeral background input. */
-export function projectBackgroundInput(value, scripts, placement = 1) {
-  return applyTavernRegexText(value, scripts, { placement, isMarkdown: false, isEdit: false, depth: 0 })
+export function projectBackgroundInput(value, scripts, placement = 1, options = {}) {
+  return applyTavernRegexText(value, scripts, {
+    placement,
+    isMarkdown: false,
+    isEdit: false,
+    depth: options.depth ?? 0,
+    ...(options.charName !== undefined ? { charName: options.charName } : {}),
+    ...(options.userName !== undefined ? { userName: options.userName } : {}),
+    ...(options.macroState !== undefined ? { macroState: options.macroState } : {})
+  })
 }

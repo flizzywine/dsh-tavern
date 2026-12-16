@@ -1332,6 +1332,24 @@ window.__ModuleLoader__.load({
 // @include runtime/helper-generation-api.js
 // @include runtime/helper-event-api.js
 // @include-domain tavern-regex-engine.js
+const tavernReasoningRegexEngine = createTavernRegexEngine();
+function formatTavernReasoningText(text, options = {}) {
+    const source = String(text ?? "");
+    const view = options && options.view;
+    const scripts = Array.isArray(options?.scripts) ? options.scripts : (Array.isArray(view?.reasoningRegexScripts) ? view.reasoningRegexScripts : null);
+    if (!source || !scripts || scripts.length === 0) return source;
+    const charName = options.charName ?? view?.tavernHelper?.characterName ?? view?.card?.name ?? "";
+    const userName = options.userName ?? view?.playerName ?? view?.tavernHelper?.playerName ?? "";
+    const rawDepth = Number(options.depth);
+    return tavernReasoningRegexEngine.applyTavernRegexText(source, scripts, {
+        placement: 6,
+        isMarkdown: true,
+        isEdit: false,
+        depth: Number.isFinite(rawDepth) && rawDepth >= 0 ? rawDepth : 0,
+        charName: String(charName || ""),
+        userName: String(userName || "")
+    }).text;
+}
 // @include-domain tavern-helper-regex-api.js
 // @include-domain response-classification.js
 // @include-domain chat-import-batch.js

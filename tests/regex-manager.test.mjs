@@ -94,3 +94,31 @@ test('RPC handlers expose the manager without leaking storage details', async ()
   assert.equal(previewed.text, 'b')
   await assert.rejects(handlers.setRegexOverride({ sessionId: 'session-1', source: 'preset', key: 'p1#1' }), /启用状态无效/)
 })
+
+test('preserves substituteRegex and placements 3/5/6 across import, write, read and preview', async () => {
+  const h = harness({ global: [], chat: null })
+  const initial = await h.manager.read('')
+  const imported = await h.manager.importGlobal({
+    text: JSON.stringify([
+      { scriptName: 'WI', findRegex: '/{{user}} \\+ 1/g', replaceString: 'HERO', placement: [5, 6], substituteRegex: 2 }
+    ]),
+    fileName: 'wi.json',
+    revision: initial.revision
+  })
+  assert.equal(imported.global[0].substituteRegex, 2)
+  assert.deepEqual(imported.global[0].placement, [5, 6])
+  const written = await h.manager.writeGlobal({
+    revision: imported.revision,
+    scripts: [{ ...imported.global[0], substituteRegex: 1, placement: [2, 3, 5, 6] }]
+  })
+  assert.equal(written.global[0].substituteRegex, 1)
+  assert.deepEqual(written.global[0].placement, [2, 3, 5, 6])
+  const preview = await h.manager.preview({
+    text: 'hi {{char}} Alice+1',
+    scripts: [{ findRegex: '/{{user}}/g', replaceString: 'U', placement: [2], substituteRegex: 2 }],
+    placement: 2,
+    isMarkdown: false,
+    userName: 'Alice+1'
+  })
+  assert.equal(preview.text, 'hi {{char}} U')
+})

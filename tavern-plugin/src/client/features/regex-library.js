@@ -34,9 +34,17 @@
 
         function regexCompile(value) {
             const source = String(value === null || value === undefined ? "" : value);
-            const match = source.match(/(\/?)(.+)\1([a-z]*)/i);
-            if (match === null) return new RegExp(source);
-            try { return new RegExp(match[2], match[3]); } catch (_error) { return new RegExp(source); }
+            if (source.startsWith("/")) {
+                const closingSlash = source.lastIndexOf("/");
+                if (closingSlash > 0) {
+                    const pattern = source.slice(1, closingSlash);
+                    const flags = source.slice(closingSlash + 1);
+                    if (/^[a-z]*$/i.test(flags)) {
+                        try { return new RegExp(pattern, flags); } catch (_error) { return new RegExp(source); }
+                    }
+                }
+            }
+            return new RegExp(source);
         }
 
         function regexValidationError(value) {
@@ -56,6 +64,7 @@
                 markdownOnly: entry.markdownOnly === true,
                 promptOnly: entry.promptOnly === true,
                 runOnEdit: entry.runOnEdit === true,
+                substituteRegex: entry.substituteRegex === undefined ? null : entry.substituteRegex,
                 minDepth: entry.minDepth === undefined ? null : entry.minDepth,
                 maxDepth: entry.maxDepth === undefined ? null : entry.maxDepth,
                 enabled: entry.enabled !== false
@@ -73,6 +82,7 @@
                 markdownOnly: entry.markdownOnly === true,
                 promptOnly: entry.promptOnly === true,
                 runOnEdit: entry.runOnEdit === true,
+                substituteRegex: entry.substituteRegex === undefined ? null : entry.substituteRegex,
                 trimText: (Array.isArray(entry.trimStrings) ? entry.trimStrings : []).join(", "),
                 minText: entry.minDepth === null || entry.minDepth === undefined ? "" : String(entry.minDepth),
                 maxText: entry.maxDepth === null || entry.maxDepth === undefined ? "" : String(entry.maxDepth),
@@ -83,7 +93,7 @@
         function regexNewDraft() {
             return {
                 key: "__new__", id: "", name: "", findRegex: "", replaceString: "",
-                placement: [2], markdownOnly: false, promptOnly: false, runOnEdit: false,
+                placement: [2], markdownOnly: false, promptOnly: false, runOnEdit: false, substituteRegex: 0,
                 trimText: "", minText: "", maxText: "", enabled: true
             };
         }
@@ -105,6 +115,7 @@
                 markdownOnly: draft.markdownOnly === true,
                 promptOnly: draft.promptOnly === true,
                 runOnEdit: draft.runOnEdit === true,
+                substituteRegex: draft.substituteRegex === undefined ? null : draft.substituteRegex,
                 minDepth: regexNumberOrNull(draft.minText),
                 maxDepth: regexNumberOrNull(draft.maxText),
                 enabled: draft.enabled !== false
@@ -317,6 +328,7 @@
                     id: script.id, scriptName: script.name, findRegex: script.findRegex, replaceString: script.replaceString,
                     trimStrings: script.trimStrings, placement: script.placement, disabled: script.enabled === false,
                     markdownOnly: script.markdownOnly, promptOnly: script.promptOnly, runOnEdit: script.runOnEdit,
+                    substituteRegex: script.substituteRegex === null || script.substituteRegex === undefined ? 0 : script.substituteRegex,
                     minDepth: script.minDepth === null ? undefined : script.minDepth,
                     maxDepth: script.maxDepth === null ? undefined : script.maxDepth
                 };

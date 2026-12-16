@@ -10,6 +10,7 @@ import { lorebookQueryAction } from './foreground-tools.js'
 import { readLorebookReceipt } from './worldbook-files.js'
 import { sessionScanState } from './session-events.js'
 import { toolResultsOf } from './tool-result-message.js'
+import { applyWorldbookRegex, hasWorldbookRegexScripts } from './tavern-regex-display.js'
 
 const MAX_ENTRIES = 5
 const COOLDOWN_HISTORY_MIN_ROUNDS = 5
@@ -51,11 +52,15 @@ export function formatStaticWorldbookEntryText(title, body) {
   return '【世界书 · ' + safeTitle + '】\n' + trimmedBody
 }
 
-function formatAutomaticEntry(entry) {
+function formatAutomaticEntry(entry, regexOptions) {
   const title = worldbookEntryTitle(entry).slice(0, 120).replaceAll('】', '］')
-  const body = staticWorldbookContent(entry.content)
+  const rawBody = staticWorldbookContent(entry.content)
+  const body = regexOptions && hasWorldbookRegexScripts(regexOptions.regexScripts)
+    ? applyWorldbookRegex(rawBody, regexOptions)
+    : rawBody
   if (!body.trim()) return null
   const text = formatStaticWorldbookEntryText(title, body)
+  if (!text) return null
   return { title, text, cost: estimateWorldBookTokens(text) + 2 }
 }
 
@@ -322,13 +327,21 @@ export function createWorldbookAutoInjection() {
     }
 
     const isCoolingDown = entry => historyActive.has(entry.ref)
+    const regexOptions = hasWorldbookRegexScripts(input.regexScripts)
+      ? { regexScripts: input.regexScripts, depth: 0, charName: input.charName ?? input.chat?.cardName, macroState: input.macroState ?? input.chat?.macroState }
+      : null
     let pluginRefs = null
     if (strategy) {
       const history = worldbookScanMessages({ ...input, userTextInHistory: true })
         .slice(0, STRATEGY_HISTORY_LIMIT).reverse().map(({ role, text, turn }) => ({ role, text, turn }))
-      pluginRefs = await strategy.select({ history, scanText: input.scanText, entries: entries.map((entry, index) => ({
-        ...entry, content: staticWorldbookContent(docs[index].content), coolingDown: isCoolingDown(entry)
-      })) })
+      pluginRefs = await strategy.select({ history, scanText: input.scanText, entries: entries.map((entry, index) => {
+        const raw = staticWorldbookContent(docs[index].content)
+        return {
+          ...entry,
+          content: regexOptions ? applyWorldbookRegex(raw, regexOptions) : raw,
+          coolingDown: isCoolingDown(entry)
+        }
+      }) })
     }
     let ranked, diagnostics = [], scanSources = []
     if (pluginRefs === null) {
@@ -343,7 +356,7 @@ export function createWorldbookAutoInjection() {
     let remainingBudget = tokenBudget
     for (const { entry, score } of ranked) {
       if (selected.length >= MAX_ENTRIES) break
-      const formatted = formatAutomaticEntry(entry)
+      const formatted = formatAutomaticEntry(entry, regexOptions)
       if (!formatted || formatted.cost > remainingBudget) continue
       remainingBudget -= formatted.cost
       selectedRefs.add(entry.ref)

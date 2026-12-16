@@ -20,9 +20,11 @@ function displayDependencies(options) {
 // bound any enabled rule names all behave alike: they share one projection and cache key,
 // and only the floors within that bound are re-projected when a new message arrives.
 function depthBound(options) {
+  const placement = options.placement === undefined ? 2 : Number(options.placement)
   let bound = null
   for (const rule of options.regexScripts || []) {
     if (!rule || rule.disabled === true || rule.enabled === false) continue
+    if (!Array.isArray(rule.placement) || !rule.placement.map(Number).includes(placement)) continue
     for (const value of [rule.minDepth, rule.maxDepth]) {
       const number = Number(value)
       if (value !== null && value !== undefined && value !== '' && Number.isFinite(number) && number >= 0) bound = Math.max(bound ?? 0, number)

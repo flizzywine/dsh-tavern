@@ -4,12 +4,21 @@ import { createTavernRegexEngine } from './tavern-regex-engine.js'
 const { regexFromString, applyTavernRegexText } = createTavernRegexEngine()
 try {
   const { op, input } = workerData
-  for (const rule of input.pluginRegexScripts || input.regexScripts || []) regexFromString(rule.findRegex)
+  for (const rule of input.pluginRegexScripts || input.regexScripts || []) {
+    const mode = Number(rule.substituteRegex ?? rule.substitute_regex ?? 0)
+    if (mode !== 1 && mode !== 2) regexFromString(rule.findRegex)
+  }
   let result
   if (op === 'regex') {
     result = applyTavernRegexText(input.text, input.regexScripts, {
-      placement: input.placement, depth: input.depth, isEdit: input.isEdit, isMarkdown: input.channel === 'display',
+      placement: input.placement,
+      depth: input.depth,
+      isEdit: input.isEdit,
+      isMarkdown: input.channel === 'display',
+      ...(input.charName !== undefined ? { charName: input.charName } : {}),
+      ...(input.userName !== undefined ? { userName: input.userName } : {}),
     })
+    if (result.warnings.length) throw new Error(result.warnings[0])
   } else if (op === 'macros') {
     const { renderTavernMacros } = await import('./tavern-macro-engine.js')
     result = renderTavernMacros(input.text, input.env)

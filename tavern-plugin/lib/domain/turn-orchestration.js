@@ -536,14 +536,15 @@ export function createTurnOrchestrator(options) {
       const extensions = Object.hasOwn(input, 'cardExtensions') ? clone(input.cardExtensions) : (typeof store.readCardExtensions === 'function' ? await store.readCardExtensions(cardPath, chat) : null)
       const regexScripts = composeTavernRegexScripts(extensions, await resolvePresetRegexScripts(chat), chat.regexOverrides?.preset)
       const promptOnly = regexScripts.filter(s => s?.promptOnly === true)
-      runtimeUserText = projectBackgroundInput(runtimeUserText, regexScripts.filter(s => s?.promptOnly !== true), 1).text
+      const identity = { charName: card?.name || chat.cardName || '', macroState: chat.macroState }
+      runtimeUserText = projectBackgroundInput(runtimeUserText, regexScripts.filter(s => s?.promptOnly !== true), 1, identity).text
       if (typeof options.projectUserTemplate === 'function' && runtimeUserText !== '') {
         const baselineDigest = inputVariablesDigest(chat.messages[requestUserIndex(chat.messages, requestId)])
         const projected = await options.projectUserTemplate({ chat, card, turn, text: runtimeUserText, preview })
         runtimeUserText = projected.message.text
         stageTemplateInput(chat, turn, userText, projected, baselineDigest)
       }
-      const prompted = projectBackgroundInput(runtimeUserText, promptOnly, 1)
+      const prompted = projectBackgroundInput(runtimeUserText, promptOnly, 1, identity)
       if (prompted.changed) runtimeUserText = renderMacros !== null && prompted.text.includes('{{') ? renderMacros(prompted.text, chat) : prompted.text
       rememberRuntimeInput(chat, turn, userText, runtimeUserText)
       chatChanged = true
