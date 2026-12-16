@@ -10,6 +10,10 @@ import {
   sendNoContent,
   sendText,
 } from './storage.js'
+import {
+  OutboundUrlError,
+  fetchWithSafeRedirects,
+} from './outbound-url.js'
 
 const BLANK_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
@@ -203,7 +207,7 @@ function stripLeadingPrefix(rawPath, prefixes) {
   return clean.replace(/^\/+/, '')
 }
 
-function serveBuffer(req, res, buffer, filename) {
+function serveBuffer(req, res, buffer, filename, { sandbox = true } = {}) {
   const mime = getMimeType(filename)
   const headers = {
     'Content-Type': mime,
@@ -212,6 +216,7 @@ function serveBuffer(req, res, buffer, filename) {
     'X-Content-Type-Options': 'nosniff',
     'Access-Control-Allow-Origin': '*',
     'Cross-Origin-Resource-Policy': 'cross-origin',
+    ...(sandbox ? { 'Content-Security-Policy': 'sandbox' } : {}),
   }
   res.writeHead(200, headers)
   res.end(req.method === 'HEAD' ? undefined : buffer)
@@ -240,6 +245,9 @@ export function createMediaFilesHandler({
   fetchImpl = globalThis.fetch,
   assetDownloadTimeoutMs = ASSET_DOWNLOAD_TIMEOUT_MS,
   assetDownloadMaxBytes = ASSET_DOWNLOAD_MAX_BYTES,
+  allowCdnFakeIp,
+  dnsLookup,
+  resolvePublicDns,
 }) {
   const METADATA_FILE = 'image-metadata.json'
   const defaultMetadata = () => ({ images: {}, folders: {} })
@@ -250,7 +258,7 @@ export function createMediaFilesHandler({
     if (pathname === '/lib/jquery-3.5.1.min.js' || pathname === '/lib/jquery.min.js') {
       const buf = await readBundledJquery()
       if (!buf) { sendJson(res, 404, { ok: false, error: 'jQuery asset not found' }); return true }
-      serveBuffer(req, res, buf, 'jquery-3.5.1.min.js')
+      serveBuffer(req, res, buf, 'jquery-3.5.1.min.js', { sandbox: false })
       return true
     }
 
@@ -875,26 +883,35 @@ export function createMediaFilesHandler({
         const url = String(parsed.data?.url || '').trim()
         const category = sanitizeFilename(parsed.data?.category || 'misc')
         const filename = sanitizeFilename(parsed.data?.filename || path.basename(url.split('?')[0]) || `asset_${Date.now()}`)
-        if (!/^https?:\/\//i.test(url)) {
-          sendJson(res, 400, { ok: false, error: 'Invalid asset URL' })
-          return true
-        }
         const controller = new AbortController()
-        let timedOut = false
-        const timer = setTimeout(() => {
-          timedOut = true
-          controller.abort()
-        }, assetDownloadTimeoutMs)
-        timer.unref?.()
+        const onClose = () => {
+          if (!res.writableEnded) controller.abort()
+        }
+        res.on?.('close', onClose)
+        let fetched = null
         try {
-          const resp = await fetchImpl(url, { signal: controller.signal })
+          fetched = await fetchWithSafeRedirects(url, {
+            method: 'GET',
+            signal: controller.signal,
+            timeoutMs: assetDownloadTimeoutMs,
+            clearTimeoutOnResponse: false,
+            fetchImpl,
+            policy: {
+              allowLoopback: false,
+              allowPrivate: false,
+              allowCdnFakeIp,
+              dnsLookup,
+              resolvePublicDns,
+            },
+          })
+          const resp = fetched.response
           if (!resp.ok) {
             sendJson(res, 502, { ok: false, error: `Upstream returned ${resp.status}` })
             return true
           }
           const contentLength = Number(resp.headers?.get?.('content-length'))
           if (Number.isFinite(contentLength) && contentLength > assetDownloadMaxBytes) {
-            controller.abort()
+            fetched.controller.abort()
             await resp.body?.cancel?.().catch(() => {})
             sendJson(res, 413, { ok: false, error: `Asset exceeds maximum size of ${assetDownloadMaxBytes} bytes` })
             return true
@@ -911,7 +928,7 @@ export function createMediaFilesHandler({
                 const chunk = Buffer.from(value)
                 total += chunk.length
                 if (total > assetDownloadMaxBytes) {
-                  controller.abort()
+                  fetched.controller.abort()
                   await reader.cancel().catch(() => {})
                   sendJson(res, 413, { ok: false, error: `Asset exceeds maximum size of ${assetDownloadMaxBytes} bytes` })
                   return true
@@ -933,14 +950,24 @@ export function createMediaFilesHandler({
           sendJson(res, 200, { ok: true, path: `/st-assets/${category}/${filename}` })
           return true
         } catch (err) {
-          if (timedOut || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+          if (res.headersSent || res.writableEnded) {
+            if (!res.writableEnded) res.end()
+            return true
+          }
+          if (err instanceof OutboundUrlError) {
+            sendJson(res, err.status, { ok: false, error: err.message, code: err.code })
+            return true
+          }
+          if (fetched?.isTimedOut?.() || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
             sendJson(res, 504, { ok: false, error: 'Asset download timed out' })
             return true
           }
           sendJson(res, 502, { ok: false, error: `Asset download failed: ${err?.message || err}` })
           return true
         } finally {
-          clearTimeout(timer)
+          fetched?.cleanup?.()
+          if (typeof res.off === 'function') res.off('close', onClose)
+          else res.removeListener?.('close', onClose)
         }
       }
 

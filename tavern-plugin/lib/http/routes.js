@@ -232,7 +232,7 @@ export function registerTavernHttpRoutes({
       handler: (req, res, peer) => handleTavernRequest(req, res, true, peer)
     }), 'dsh-tavern: web route')
     if (stCompatGateway) {
-      ctx.effect(() => registerStCompatGatewayRoutes(webServer, stCompatGateway), 'dsh-tavern: st-compat virtual backend')
+      ctx.effect(() => registerStCompatGatewayRoutes(webServer, stCompatGateway, { ctx }), 'dsh-tavern: st-compat virtual backend')
     }
     if (typeof webServer.registerUpgrade === 'function') {
       const wsRpcServer = createTavernWsRpcServer({

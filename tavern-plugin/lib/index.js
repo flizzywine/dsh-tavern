@@ -3298,6 +3298,10 @@ export async function apply(ctx, config) {
       return await dispatch('generateTavernHelper', { sessionId, prompt, model })
     },
     saveExtensionSettings: async (extSettings, sessionId) => dispatch('saveTavernExtensionSettings', { sessionId, settings: extSettings }),
+    allowCdnFakeIp: () => tavernSettings.snapshot()?.allowCdnFakeIp,
+    allowLocalProxy: () => tavernSettings.snapshot()?.stCompatAllowLocalProxy || undefined,
+    allowPrivateCompletions: () => tavernSettings.snapshot()?.stCompatAllowPrivateCompletions || undefined,
+    allowKeysExposure: () => tavernSettings.snapshot()?.stCompatAllowKeysExposure || undefined,
   })
 
   registerTavernHttpRoutes({

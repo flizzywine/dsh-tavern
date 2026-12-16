@@ -215,8 +215,11 @@ function createFixtureHost(dataRoot) {
     })
   }
 
+  const mockPublicDnsLookup = async () => [{ address: '93.184.216.34', family: 4 }]
+
   const gateway = createStCompatGateway({
     dataRoot,
+    dnsLookup: mockPublicDnsLookup,
     listCards: async () => Array.from(cards.entries()).map(([p, v]) => ({ path: p, name: v.raw.data.name, createdAt: 1000, updatedAt: 2000 })),
     readCardWorkspace: async p => cards.get(p),
     presentCardText: async p => (cards.has(p) ? { document: structuredClone(cards.get(p).raw) } : null),
@@ -728,12 +731,16 @@ test('proxy, chat-completions (custom + SSE + DSH fallback), tokenizers, users, 
     const gotSettings = (await dispatchHttp(gateway, { url: '/api/settings/get', body: {} })).res.getJson()
     assert.equal(JSON.parse(gotSettings.settings).power_user.theme, 'Night')
 
+    const secSettings = (await dispatchHttp(gateway, { url: '/api/secrets/settings', body: {} })).res.getJson()
+    assert.equal(secSettings.allowKeysExposure, false)
     const secWrite = await dispatchHttp(gateway, { url: '/api/secrets/write', body: { key: 'api_key_custom', label: 'MyKey', value: 'sk-secret-123456' } })
     assert.equal(secWrite.status, 200)
     const secRead = (await dispatchHttp(gateway, { url: '/api/secrets/read', body: {} })).res.getJson()
     assert.match(secRead.api_key_custom[0].value, /\*\*\*/)
-    const secFind = (await dispatchHttp(gateway, { url: '/api/secrets/find', body: { key: 'api_key_custom' } })).res.getJson()
-    assert.equal(secFind.value, 'sk-secret-123456')
+    const secFind = await dispatchHttp(gateway, { url: '/api/secrets/find', body: { key: 'api_key_custom' } })
+    assert.equal(secFind.status, 403)
+    const secView = await dispatchHttp(gateway, { url: '/api/secrets/view', body: {} })
+    assert.equal(secView.status, 403)
 
     // Extensions & Core
     const extDiscover = await dispatchHttp(gateway, { method: 'GET', url: '/api/extensions/discover' })
@@ -898,6 +905,7 @@ test('routes.js single-point mount and client http-interceptor coexist with scri
 
 test('P0-4: streaming proxy and chat-completions abort upstream on client disconnect and avoid ERR_HTTP_HEADERS_SENT', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-p0-4-'))
+  const dnsLookup = async () => [{ address: '93.184.216.34', family: 4 }]
   try {
     // 1. /proxy/* client disconnect aborts upstream signal and cancels reader
     {
@@ -906,6 +914,7 @@ test('P0-4: streaming proxy and chat-completions abort upstream on client discon
       let pullCount = 0
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         fetchImpl: async (_url, init) => {
           capturedSignal = init?.signal || null
           const body = new ReadableStream({
@@ -952,6 +961,7 @@ test('P0-4: streaming proxy and chat-completions abort upstream on client discon
       let aborted = false
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
             aborted = true
@@ -977,6 +987,7 @@ test('P0-4: streaming proxy and chat-completions abort upstream on client discon
     {
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         fetchImpl: async () => {
           let step = 0
           const body = new ReadableStream({
@@ -1006,6 +1017,7 @@ test('P0-4: streaming proxy and chat-completions abort upstream on client discon
       let pullCount = 0
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         fetchImpl: async (_url, init) => {
           capturedSignal = init?.signal || null
           const body = new ReadableStream({
@@ -1053,6 +1065,7 @@ test('P0-4: streaming proxy and chat-completions abort upstream on client discon
     {
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         fetchImpl: async () => {
           let step = 0
           const body = new ReadableStream({
@@ -1107,12 +1120,14 @@ test('P0-4: streaming proxy and chat-completions abort upstream on client discon
 
 test('P1-5: asset download timeout/size limit, dataMaidTokens TTL/cap eviction, and binary file locks', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-p1-5-'))
+  const dnsLookup = async () => [{ address: '93.184.216.34', family: 4 }]
   try {
     // 1. /api/assets/download timeout -> 504
     {
       let signalAborted = false
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         assetDownloadTimeoutMs: 40,
         fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
@@ -1135,6 +1150,7 @@ test('P1-5: asset download timeout/size limit, dataMaidTokens TTL/cap eviction, 
       let cancelled = false
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         assetDownloadMaxBytes: 16,
         fetchImpl: async () => {
           const body = new ReadableStream({
@@ -1167,6 +1183,7 @@ test('P1-5: asset download timeout/size limit, dataMaidTokens TTL/cap eviction, 
     {
       const gateway = createStCompatGateway({
         dataRoot: dir,
+        dnsLookup,
         assetDownloadMaxBytes: 16,
         fetchImpl: async () => new Response(new Uint8Array(4), {
           status: 200,

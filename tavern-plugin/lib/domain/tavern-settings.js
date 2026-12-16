@@ -471,6 +471,19 @@ export function applyTavernSettingsPatch(current, patch) {
     if (typeof input.allowCdnFakeIp !== 'boolean') throw new Error('CDN Fake-IP 兼容设置必须是布尔值')
     next.allowCdnFakeIp = input.allowCdnFakeIp
   }
+  // ST 兼容层安全开关：默认关闭；按需在设置或环境变量中放行本地代理、私网模型端点或明文密钥读取。
+  if (Object.hasOwn(input, 'stCompatAllowLocalProxy')) {
+    if (typeof input.stCompatAllowLocalProxy !== 'boolean') throw new Error('ST 兼容层本地代理开关必须是布尔值')
+    next.stCompatAllowLocalProxy = input.stCompatAllowLocalProxy
+  }
+  if (Object.hasOwn(input, 'stCompatAllowPrivateCompletions')) {
+    if (typeof input.stCompatAllowPrivateCompletions !== 'boolean') throw new Error('ST 兼容层私网模型端点开关必须是布尔值')
+    next.stCompatAllowPrivateCompletions = input.stCompatAllowPrivateCompletions
+  }
+  if (Object.hasOwn(input, 'stCompatAllowKeysExposure')) {
+    if (typeof input.stCompatAllowKeysExposure !== 'boolean') throw new Error('ST 兼容层明文密钥读取开关必须是布尔值')
+    next.stCompatAllowKeysExposure = input.stCompatAllowKeysExposure
+  }
   // 长按发送键 2 秒直接重新生成本轮正文；默认关闭，避免误触改写正文。
   if (Object.hasOwn(input, 'longPressSendRegenerate')) {
     if (typeof input.longPressSendRegenerate !== 'boolean') throw new Error('长按发送键重新生成设置必须是布尔值')
@@ -655,6 +668,9 @@ export function presentTavernSettings(document, defaults) {
     // the turn ends right there and the reply is only remade when the player asks.
     retryOnFailure: object(document).retryOnFailure !== false,
     allowCdnFakeIp: object(document).allowCdnFakeIp !== false,
+    stCompatAllowLocalProxy: object(document).stCompatAllowLocalProxy === true,
+    stCompatAllowPrivateCompletions: object(document).stCompatAllowPrivateCompletions === true,
+    stCompatAllowKeysExposure: object(document).stCompatAllowKeysExposure === true,
     // 长按 1 秒发送键直接重新生成正文；默认关闭。
     longPressSendRegenerate: object(document).longPressSendRegenerate === true,
     // 设置 › 高级 › 关闭回车键发送消息：默认关闭。

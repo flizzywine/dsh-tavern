@@ -7,6 +7,43 @@ import {
   sendNoContent,
   sendText,
 } from './storage.js'
+import {
+  OutboundUrlError,
+  fetchWithSafeRedirects,
+  resolveBooleanToggle,
+} from './outbound-url.js'
+
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function isForbiddenObjectKey(key) {
+  return FORBIDDEN_OBJECT_KEYS.has(String(key))
+}
+
+const VALID_HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9a-zA-Z]+$/
+
+const BLOCKED_CUSTOM_HEADERS = new Set([
+  'host', 'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+  'te', 'trailers', 'transfer-encoding', 'upgrade', 'content-length',
+  'cookie', 'set-cookie', 'origin', 'x-csrf-token',
+  'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded',
+])
+
+function sanitizeCustomHeaders(rawHeaders) {
+  const out = Object.create(null)
+  if (!rawHeaders || typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) return out
+  for (const [key, rawValue] of Object.entries(rawHeaders)) {
+    if (!Object.prototype.hasOwnProperty.call(rawHeaders, key)) continue
+    if (isForbiddenObjectKey(key)) continue
+    if (!VALID_HEADER_NAME_RE.test(key)) continue
+    const lower = key.toLowerCase()
+    if (BLOCKED_CUSTOM_HEADERS.has(lower) || lower.startsWith('x-dsh-')) continue
+    if (rawValue === undefined || rawValue === null) continue
+    const value = String(rawValue)
+    if (/[\r\n]/.test(value)) continue
+    out[key] = value
+  }
+  return out
+}
 
 const LOCAL_TOKENIZER_NAMES = new Set([
   'llama', 'nerdstash', 'nerdstash_v2', 'mistral', 'yi', 'gemma', 'jamba',
@@ -81,17 +118,26 @@ function stripHopByHopHeaders(headers) {
   const skip = new Set([
     'host', 'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
     'te', 'trailers', 'transfer-encoding', 'upgrade', 'content-length', 'origin', 'referer',
-    'x-dsh-tavern-session-id', 'cookie',
+    'x-dsh-tavern-session-id', 'x-dsh-session-id', 'x-csrf-token', 'cookie',
+    'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-user',
   ])
   const out = {}
   for (const [k, v] of Object.entries(headers || {})) {
     if (!v) continue
     const lower = k.toLowerCase()
-    if (skip.has(lower)) continue
+    if (skip.has(lower) || lower.startsWith('x-dsh-')) continue
     out[k] = Array.isArray(v) ? v.join(', ') : String(v)
   }
   return out
 }
+
+const STRIPPED_PROXY_RESPONSE_HEADERS = new Set([
+  'transfer-encoding', 'content-encoding', 'connection', 'keep-alive', 'content-length',
+  'set-cookie', 'set-cookie2',
+  'access-control-allow-origin', 'access-control-allow-credentials',
+  'content-security-policy', 'content-security-policy-report-only',
+  'x-content-type-options', 'cache-control',
+])
 
 export function createProxyCompletionsHandler({
   storage,
@@ -104,6 +150,15 @@ export function createProxyCompletionsHandler({
   saveExtensionSettings,
   dataMaidTokenTtlMs = 10 * 60 * 1000,
   dataMaidTokenMaxEntries = 100,
+  allowLocalProxy,
+  allowPrivateCompletions,
+  allowKeysExposure,
+  allowCdnFakeIp,
+  dnsLookup,
+  resolvePublicDns,
+  proxyTimeoutMs = 30_000,
+  completionsStatusTimeoutMs = 30_000,
+  completionsGenerateTimeoutMs = 60_000,
 }) {
   const SETTINGS_FILE = 'settings.json'
   const SECRETS_FILE = 'secrets.json'
@@ -134,9 +189,22 @@ export function createProxyCompletionsHandler({
     })
   }
 
+  function isLocalProxyAllowed() {
+    return resolveBooleanToggle(allowLocalProxy, 'DSH_TAVERN_ST_COMPAT_ALLOW_LOCAL_PROXY', false)
+  }
+
+  function isPrivateCompletionsAllowed() {
+    return resolveBooleanToggle(allowPrivateCompletions, 'DSH_TAVERN_ST_COMPAT_ALLOW_PRIVATE_COMPLETIONS', false)
+  }
+
+  function isKeysExposureAllowed() {
+    return resolveBooleanToggle(allowKeysExposure, 'DSH_TAVERN_ST_COMPAT_ALLOW_KEYS_EXPOSURE', false)
+  }
+
   async function resolveSecretKey(keyName) {
-    if (!keyName) return ''
+    if (!keyName || isForbiddenObjectKey(keyName)) return ''
     const secrets = await storage.readJson(SECRETS_FILE, {})
+    if (!secrets || typeof secrets !== 'object' || !Object.prototype.hasOwnProperty.call(secrets, keyName)) return ''
     const entry = secrets[keyName]
     if (typeof entry === 'string') return entry
     if (Array.isArray(entry)) {
@@ -144,6 +212,46 @@ export function createProxyCompletionsHandler({
       return active?.value || ''
     }
     return ''
+  }
+
+  async function isSameOriginAsSavedEndpoint(rawTargetUrl) {
+    let targetOrigin
+    try {
+      const parsed = new URL(rawTargetUrl)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+      targetOrigin = parsed.origin
+    } catch {
+      return false
+    }
+    const settings = await storage.readJson(SETTINGS_FILE, {})
+    if (!settings || typeof settings !== 'object') return false
+    const candidates = [
+      settings.oai_settings?.custom_url,
+      settings.oai_settings?.reverse_proxy,
+      settings.oai_settings?.api_url,
+      settings.custom_url,
+      settings.reverse_proxy,
+      settings.api_url,
+      settings.api_server,
+    ]
+    if (Array.isArray(settings.oai_settings?.proxies)) {
+      for (const item of settings.oai_settings.proxies) candidates.push(item?.url)
+    }
+    if (Array.isArray(settings.proxies)) {
+      for (const item of settings.proxies) candidates.push(item?.url)
+    }
+    for (const candidate of candidates) {
+      if (typeof candidate !== 'string' || !candidate.trim()) continue
+      try {
+        const parsed = new URL(candidate.trim())
+        if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === targetOrigin) {
+          return true
+        }
+      } catch {
+        // ignore invalid saved endpoint
+      }
+    }
+    return false
   }
 
   async function handleCore(req, res, pathname, urlObj) {
@@ -190,10 +298,6 @@ export function createProxyCompletionsHandler({
     if (urlObj.search) {
       targetRaw += (targetRaw.includes('?') ? '&' : '?') + urlObj.search.slice(1)
     }
-    if (!/^https?:\/\//i.test(targetRaw)) {
-      sendJson(res, 400, { ok: false, error: 'Invalid proxy target URL: must start with http:// or https://' })
-      return true
-    }
     const headers = stripHopByHopHeaders(req.headers)
     const hasBody = !['GET', 'HEAD'].includes(req.method)
     const body = hasBody ? await readRawBody(req) : undefined
@@ -202,22 +306,35 @@ export function createProxyCompletionsHandler({
       if (!res.writableEnded) controller.abort()
     }
     res.on?.('close', onClose)
+    let fetched = null
     try {
-      const upstream = await fetchImpl(targetRaw, {
+      const allowLocal = isLocalProxyAllowed()
+      fetched = await fetchWithSafeRedirects(targetRaw, {
         method: req.method,
         headers,
         body: hasBody && body && body.length ? body : undefined,
         signal: controller.signal,
+        timeoutMs: proxyTimeoutMs,
+        clearTimeoutOnResponse: true,
+        fetchImpl,
+        policy: {
+          allowLoopback: allowLocal,
+          allowPrivate: allowLocal,
+          allowCdnFakeIp,
+          dnsLookup,
+          resolvePublicDns,
+        },
       })
-      const respHeaders = {
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'no-store',
-      }
+      const upstream = fetched.response
+      const respHeaders = {}
       upstream.headers.forEach((value, key) => {
         const lower = key.toLowerCase()
-        if (['transfer-encoding', 'content-encoding', 'connection', 'keep-alive', 'content-length'].includes(lower)) return
+        if (STRIPPED_PROXY_RESPONSE_HEADERS.has(lower)) return
         respHeaders[key] = value
       })
+      respHeaders['Cache-Control'] = 'no-store'
+      respHeaders['X-Content-Type-Options'] = 'nosniff'
+      respHeaders['Content-Security-Policy'] = 'sandbox'
       res.writeHead(upstream.status, respHeaders)
       if (upstream.body && typeof upstream.body.getReader === 'function') {
         const reader = upstream.body.getReader()
@@ -250,8 +367,13 @@ export function createProxyCompletionsHandler({
         if (!res.writableEnded) res.end()
         return true
       }
+      if (err instanceof OutboundUrlError) {
+        sendJson(res, err.status, { ok: false, error: err.message, code: err.code })
+        return true
+      }
       sendJson(res, 502, { ok: false, error: `Proxy fetch failed: ${err?.message || err}` })
     } finally {
+      fetched?.cleanup?.()
       if (typeof res.off === 'function') res.off('close', onClose)
       else res.removeListener?.('close', onClose)
     }
@@ -271,11 +393,35 @@ export function createProxyCompletionsHandler({
       const body = parsed.data || {}
       const customUrl = normalizeOpenAiBaseUrl(body.custom_url || body.reverse_proxy || body.api_url)
       if (customUrl) {
-        const apiKey = String(body.api_key || body.custom_api_key || await resolveSecretKey('api_key_custom') || '').trim()
+        let apiKey = String(body.api_key || body.custom_api_key || '').trim()
+        if (!apiKey && await isSameOriginAsSavedEndpoint(customUrl)) {
+          apiKey = String(await resolveSecretKey('api_key_custom') || '').trim()
+        }
         const headers = { Accept: 'application/json' }
         if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+        const controller = new AbortController()
+        const onClose = () => {
+          if (!res.writableEnded) controller.abort()
+        }
+        res.on?.('close', onClose)
+        let fetched = null
         try {
-          const upstream = await fetchImpl(`${customUrl}/models`, { method: 'GET', headers })
+          fetched = await fetchWithSafeRedirects(`${customUrl}/models`, {
+            method: 'GET',
+            headers,
+            signal: controller.signal,
+            timeoutMs: completionsStatusTimeoutMs,
+            clearTimeoutOnResponse: false,
+            fetchImpl,
+            policy: {
+              allowLoopback: true,
+              allowPrivate: isPrivateCompletionsAllowed(),
+              allowCdnFakeIp,
+              dnsLookup,
+              resolvePublicDns,
+            },
+          })
+          const upstream = fetched.response
           const text = await upstream.text()
           let data
           try { data = JSON.parse(text) } catch { data = { raw: text } }
@@ -285,7 +431,15 @@ export function createProxyCompletionsHandler({
             if (!res.writableEnded) res.end()
             return true
           }
+          if (err instanceof OutboundUrlError) {
+            sendJson(res, err.status, { ok: false, error: err.message, code: err.code })
+            return true
+          }
           sendJson(res, 502, { ok: false, error: `Upstream status failed: ${err?.message || err}` })
+        } finally {
+          fetched?.cleanup?.()
+          if (typeof res.off === 'function') res.off('close', onClose)
+          else res.removeListener?.('close', onClose)
         }
         return true
       }
@@ -305,14 +459,19 @@ export function createProxyCompletionsHandler({
       const wantStream = Boolean(body.stream)
 
       if (customUrl) {
-        const apiKey = String(
+        let apiKey = String(
           body.api_key ||
           body.custom_api_key ||
           (String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '')) ||
-          await resolveSecretKey('api_key_custom') ||
-          await resolveSecretKey('api_key_openai') ||
           '',
         ).trim()
+        if (!apiKey && await isSameOriginAsSavedEndpoint(customUrl)) {
+          apiKey = String(
+            await resolveSecretKey('api_key_custom') ||
+            await resolveSecretKey('api_key_openai') ||
+            '',
+          ).trim()
+        }
 
         const forwardBody = {
           model: body.model || 'gpt-4o-mini',
@@ -329,7 +488,10 @@ export function createProxyCompletionsHandler({
         }
         if (apiKey) headers.Authorization = `Bearer ${apiKey}`
         if (body.custom_headers && typeof body.custom_headers === 'object') {
-          Object.assign(headers, body.custom_headers)
+          const safeHeaders = sanitizeCustomHeaders(body.custom_headers)
+          for (const [k, v] of Object.entries(safeHeaders)) {
+            headers[k] = v
+          }
         }
 
         const controller = new AbortController()
@@ -337,13 +499,25 @@ export function createProxyCompletionsHandler({
           if (!res.writableEnded) controller.abort()
         }
         res.on?.('close', onClose)
+        let fetched = null
         try {
-          const upstream = await fetchImpl(`${customUrl}/chat/completions`, {
+          fetched = await fetchWithSafeRedirects(`${customUrl}/chat/completions`, {
             method: 'POST',
             headers,
             body: JSON.stringify(forwardBody),
             signal: controller.signal,
+            timeoutMs: completionsGenerateTimeoutMs,
+            clearTimeoutOnResponse: true,
+            fetchImpl,
+            policy: {
+              allowLoopback: true,
+              allowPrivate: isPrivateCompletionsAllowed(),
+              allowCdnFakeIp,
+              dnsLookup,
+              resolvePublicDns,
+            },
           })
+          const upstream = fetched.response
           const upstreamCt = String(upstream.headers.get('content-type') || '')
           if (wantStream || upstreamCt.includes('text/event-stream')) {
             res.writeHead(upstream.status, {
@@ -392,9 +566,14 @@ export function createProxyCompletionsHandler({
             if (!res.writableEnded) res.end()
             return true
           }
+          if (err instanceof OutboundUrlError) {
+            sendJson(res, err.status, { error: { message: err.message, code: err.code } })
+            return true
+          }
           sendJson(res, 502, { error: { message: `Upstream chat-completions failed: ${err?.message || err}` } })
           return true
         } finally {
+          fetched?.cleanup?.()
           if (typeof res.off === 'function') res.off('close', onClose)
           else res.removeListener?.('close', onClose)
         }
@@ -810,17 +989,18 @@ export function createProxyCompletionsHandler({
 
     switch (action) {
       case 'settings': {
-        sendJson(res, 200, { allowKeysExposure: true })
+        sendJson(res, 200, { allowKeysExposure: isKeysExposureAllowed() })
         return true
       }
       case 'write': {
         const key = String(body.key || '').trim()
         const value = String(body.value ?? '')
         if (!key) { sendJson(res, 400, { ok: false, error: 'Missing secret key' }); return true }
+        if (isForbiddenObjectKey(key)) { sendJson(res, 400, { ok: false, error: 'Invalid secret key' }); return true }
         const id = String(body.id || randomUUID())
         const label = String(body.label || 'Default')
         await storage.updateJson(SECRETS_FILE, {}, secrets => {
-          const list = Array.isArray(secrets[key]) ? secrets[key] : []
+          const list = Object.prototype.hasOwnProperty.call(secrets, key) && Array.isArray(secrets[key]) ? secrets[key] : []
           for (const item of list) item.active = false
           list.push({ id, label, value, active: true })
           secrets[key] = list
@@ -832,7 +1012,8 @@ export function createProxyCompletionsHandler({
       case 'read': {
         const secrets = await storage.readJson(SECRETS_FILE, {})
         const state = {}
-        for (const [key, entries] of Object.entries(secrets)) {
+        for (const [key, entries] of Object.entries(secrets || {})) {
+          if (isForbiddenObjectKey(key)) continue
           const list = Array.isArray(entries) ? entries : [{ id: key, label: 'Default', value: String(entries), active: true }]
           state[key] = list.map(e => ({
             id: e.id,
@@ -845,24 +1026,39 @@ export function createProxyCompletionsHandler({
         return true
       }
       case 'view': {
+        if (!isKeysExposureAllowed()) {
+          sendJson(res, 403, { ok: false, error: 'Secret key exposure is disabled' })
+          return true
+        }
         const secrets = await storage.readJson(SECRETS_FILE, {})
-        sendJson(res, 200, secrets)
+        const safe = {}
+        for (const [key, entries] of Object.entries(secrets || {})) {
+          if (isForbiddenObjectKey(key)) continue
+          safe[key] = entries
+        }
+        sendJson(res, 200, safe)
         return true
       }
       case 'find': {
+        if (!isKeysExposureAllowed()) {
+          sendJson(res, 403, { ok: false, error: 'Secret key exposure is disabled' })
+          return true
+        }
         const key = String(body.key || '').trim()
+        if (isForbiddenObjectKey(key)) { sendJson(res, 400, { ok: false, error: 'Invalid secret key' }); return true }
         const id = body.id ? String(body.id) : ''
         const secrets = await storage.readJson(SECRETS_FILE, {})
-        const entries = Array.isArray(secrets[key]) ? secrets[key] : []
+        const entries = Object.prototype.hasOwnProperty.call(secrets, key) && Array.isArray(secrets[key]) ? secrets[key] : []
         const found = id ? entries.find(e => e.id === id) : (entries.find(e => e.active) || entries[0])
         sendJson(res, 200, { value: found?.value ?? '' })
         return true
       }
       case 'delete': {
         const key = String(body.key || '').trim()
+        if (key && isForbiddenObjectKey(key)) { sendJson(res, 400, { ok: false, error: 'Invalid secret key' }); return true }
         const id = body.id ? String(body.id) : ''
         await storage.updateJson(SECRETS_FILE, {}, secrets => {
-          if (!key) return secrets
+          if (!key || !Object.prototype.hasOwnProperty.call(secrets, key)) return secrets
           if (!id) {
             delete secrets[key]
           } else if (Array.isArray(secrets[key])) {
@@ -876,9 +1072,10 @@ export function createProxyCompletionsHandler({
       }
       case 'rotate': {
         const key = String(body.key || '').trim()
+        if (key && isForbiddenObjectKey(key)) { sendJson(res, 400, { ok: false, error: 'Invalid secret key' }); return true }
         const id = String(body.id || '')
         await storage.updateJson(SECRETS_FILE, {}, secrets => {
-          if (Array.isArray(secrets[key])) {
+          if (Object.prototype.hasOwnProperty.call(secrets, key) && Array.isArray(secrets[key])) {
             for (const item of secrets[key]) item.active = (item.id === id)
           }
           return secrets
@@ -888,10 +1085,11 @@ export function createProxyCompletionsHandler({
       }
       case 'rename': {
         const key = String(body.key || '').trim()
+        if (key && isForbiddenObjectKey(key)) { sendJson(res, 400, { ok: false, error: 'Invalid secret key' }); return true }
         const id = String(body.id || '')
         const label = String(body.label || '')
         await storage.updateJson(SECRETS_FILE, {}, secrets => {
-          if (Array.isArray(secrets[key])) {
+          if (Object.prototype.hasOwnProperty.call(secrets, key) && Array.isArray(secrets[key])) {
             const item = secrets[key].find(e => e.id === id)
             if (item) item.label = label
           }

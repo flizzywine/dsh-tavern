@@ -25,6 +25,7 @@ DSH Tavern 的运行时逻辑分为三个明确层次：
      - `chats-handler.js`：`/api/chats/*` 与 `/api/groups/*`
      - `media-files-handler.js`：静态读取与 `/api/{images,image-metadata,files,backgrounds,avatars,sprites,assets}/*`
      - `proxy-completions-handler.js`：`/proxy/*`、`/api/backends/chat-completions/*`、`/api/tokenizers/*`、`/api/users/*`、`/api/settings/*`、`/api/presets/*`、`/api/secrets/*`、`/api/extensions/*` 等
+     - `outbound-url.js`：外发请求安全校验与手动重定向控制（协议/凭据校验、云元数据 `169.254.0.0/16` 与 IPv6 链路本地强制拦截、Clash/TUN Fake-IP 兼容、分层回环/私网策略与逐跳重定向校验）
      - `storage.js`：`st-compat` 独立持久化目录与请求解析/路径安全工具
    - **客户端兼容模块**（`tavern-plugin/src/client/st-compat/*`）：
      - `index.js`：客户端统一装配门面（暴露 `window.__dshStCompat`、`window.__dshStVirtualDomBridge` 与 `installStCompatClientHttpLayer`）
@@ -95,3 +96,16 @@ st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
 | 新增 ST 虚拟 ESM 模块路径（`/scripts/*.js`） | `tavern-plugin/src/client/st-compat/esm-shim.js` |
 | 新增宿主虚拟 ST DOM 节点或锚点映射 | `tavern-plugin/src/client/st-compat/virtual-dom-specs.js` & `virtual-dom-host.js` |
 | 调整客户端 `st-compat` 统一装配与桥接 | `tavern-plugin/src/client/st-compat/index.js` & `tavern-plugin/src/client/main.js` |
+
+---
+
+## 四、安全边界与可配置开关
+
+`st-compat` 虚拟后端默认启用以下安全边界，并支持按需通过 `tavern-settings` 或环境变量放行特定高风险能力（云元数据 `169.254.0.0/16` 与 IPv6 链路本地 `fe80::/10` 始终拦截，不可绕过）：
+
+| 能力 | 默认行为 | 设置项（`tavern-settings`） | 环境变量 |
+| --- | --- | --- | --- |
+| `/proxy/*` 本地/私网目标 | 仅允许公网地址 | `stCompatAllowLocalProxy`（默认 `false`） | `DSH_TAVERN_ST_COMPAT_ALLOW_LOCAL_PROXY=1` |
+| `/api/backends/chat-completions/{status,generate}` 私网目标 | 允许公网与本机回环（`localhost` / `127.0.0.1` / `::1`），拦截局域网私网 | `stCompatAllowPrivateCompletions`（默认 `false`） | `DSH_TAVERN_ST_COMPAT_ALLOW_PRIVATE_COMPLETIONS=1` |
+| `/api/assets/download` | 仅允许公网地址 | — | — |
+| `/api/secrets/{view,find}` 明文读取 | 默认关闭（返回 `403`，`/api/secrets/settings` 返回 `allowKeysExposure: false`） | `stCompatAllowKeysExposure`（默认 `false`） | `DSH_TAVERN_ST_COMPAT_ALLOW_KEYS_EXPOSURE=1` |

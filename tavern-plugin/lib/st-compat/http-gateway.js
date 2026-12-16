@@ -4,6 +4,8 @@ import { createWorldInfoHandler } from './worldinfo-handler.js'
 import { createChatsHandler } from './chats-handler.js'
 import { createMediaFilesHandler } from './media-files-handler.js'
 import { createProxyCompletionsHandler } from './proxy-completions-handler.js'
+import { connectionRequestRejection, isTrustedHostRequest } from '../http/host-fence.js'
+import { isSameOriginRequest } from '../http/request-origin.js'
 
 /**
  * All 50 historical SillyTavern deprecated endpoints (src/server-startup.js redirectDeprecatedEndpoints).
@@ -223,6 +225,9 @@ export function createStCompatGateway(deps = {}) {
     fetchImpl: deps.fetchImpl,
     assetDownloadTimeoutMs: deps.assetDownloadTimeoutMs,
     assetDownloadMaxBytes: deps.assetDownloadMaxBytes,
+    allowCdnFakeIp: deps.allowCdnFakeIp,
+    dnsLookup: deps.dnsLookup,
+    resolvePublicDns: deps.resolvePublicDns,
   })
 
   const proxyCompletions = createProxyCompletionsHandler({
@@ -236,6 +241,15 @@ export function createStCompatGateway(deps = {}) {
     saveExtensionSettings: deps.saveExtensionSettings,
     dataMaidTokenTtlMs: deps.dataMaidTokenTtlMs,
     dataMaidTokenMaxEntries: deps.dataMaidTokenMaxEntries,
+    allowLocalProxy: deps.allowLocalProxy,
+    allowPrivateCompletions: deps.allowPrivateCompletions,
+    allowKeysExposure: deps.allowKeysExposure,
+    allowCdnFakeIp: deps.allowCdnFakeIp,
+    dnsLookup: deps.dnsLookup,
+    resolvePublicDns: deps.resolvePublicDns,
+    proxyTimeoutMs: deps.proxyTimeoutMs,
+    completionsStatusTimeoutMs: deps.completionsStatusTimeoutMs,
+    completionsGenerateTimeoutMs: deps.completionsGenerateTimeoutMs,
   })
 
   async function handleRequest(req, res) {
@@ -337,9 +351,10 @@ export function createStCompatGateway(deps = {}) {
 }
 
 /**
- * Mount the ST Virtual Backend gateway onto DSH's webServer with minimal footprint.
+ * Mount the ST Virtual Backend gateway onto DSH's webServer with minimal footprint
+ * and defense-in-depth host authentication & same-origin checks.
  */
-export function registerStCompatGatewayRoutes(webServer, gateway, { auth = 'required' } = {}) {
+export function registerStCompatGatewayRoutes(webServer, gateway, { auth = 'required', ctx } = {}) {
   if (!webServer || !gateway) return () => {}
   const staticReadPrefixes = new Set([
     '/backgrounds',
@@ -359,27 +374,58 @@ export function registerStCompatGatewayRoutes(webServer, gateway, { auth = 'requ
     '/lib/jquery.min.js',
   ])
   const disposers = []
-  const makeHandler = () => async (req, res) => {
+  const makeHandler = ({ isAnonymous = false } = {}) => async (req, res, peer) => {
+    if (ctx) {
+      const connection = ctx.get?.('connection')
+      if (isAnonymous) {
+        if (!isTrustedHostRequest(req, connection?.trustedHosts, webServer?.host)) {
+          res.writeHead(403)
+          res.end('forbidden')
+          return
+        }
+      } else {
+        const rejection = connectionRequestRejection(connection, req, { peer, ctx })
+        if (rejection) {
+          res.writeHead(rejection)
+          res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')
+          return
+        }
+      }
+    }
+    const origin = req.headers?.origin
+    const fetchSite = req.headers?.['sec-fetch-site']
+    const sameOrigin = isSameOriginRequest({
+      host: req.headers?.host,
+      origin,
+      fetchSite: isAnonymous ? undefined : fetchSite,
+    })
+    if (!sameOrigin && !(isAnonymous && origin === 'null')) {
+      res.writeHead(403)
+      res.end('forbidden')
+      return
+    }
     const handled = await gateway.handleRequest(req, res)
     if (!handled && !res.writableEnded) {
       sendJson(res, 404, { ok: false, error: 'Not found' })
     }
   }
   for (const exactPath of (gateway.mountExact || ST_COMPAT_MOUNT_EXACT)) {
+    const isAnonymous = staticReadExact.has(exactPath)
     const dispose = webServer.register({
       kind: 'exact',
       path: exactPath,
-      auth: staticReadExact.has(exactPath) ? 'anonymous' : auth,
-      handler: makeHandler(),
+      auth: isAnonymous ? 'anonymous' : auth,
+      handler: makeHandler({ isAnonymous }),
     })
     if (typeof dispose === 'function') disposers.push(dispose)
   }
   for (const prefix of gateway.mountPrefixes) {
+    const isAnonymous = staticReadPrefixes.has(prefix)
     const dispose = webServer.register({
       kind: 'prefix',
       path: prefix,
-      auth: staticReadPrefixes.has(prefix) ? 'anonymous' : auth,
-      handler: makeHandler(),
+      auth: isAnonymous ? 'anonymous' : auth,
+      handler: makeHandler({ isAnonymous }),
     })
     if (typeof dispose === 'function') disposers.push(dispose)
   }
