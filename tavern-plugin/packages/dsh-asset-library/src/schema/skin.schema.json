@@ -4555,6 +4555,10 @@
        "enum": ["shown", "hidden"],
        "description": "§18 N32: hidden = the stage's top bar (mixer, 电影模式, ✕) stays put away while the drawn menu is open (its icons would sit on the art; the menu has 返回主页面)."
       },
+      "tray": {
+       "const": true,
+       "description": "The menu opens as the original's tray under its MENU tab: the scene stays as it is (the text box shown, inert) and the drawn buttons (art.buttons) stay over it, MENU lit with its on image; pressing MENU again closes the tray. Wide stages (over 640px) only."
+      },
       "glyphTiles": {
        "type": "object",
        "additionalProperties": false,

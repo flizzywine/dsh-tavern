@@ -2169,7 +2169,7 @@ function GalStage(props) {
         // A skin mode's own buttons (modes.<id>.buttons: the debate's fast-forward) while the mode is on and no title holds the box.
         leaseFull ? (leaseSkinMenu.length ? h(stageViews.SkinButtons, { buttons: leaseSkinMenu, menuColor: leaseMenuColor, keyCaps: stageViews.controls.keyCaps, menuOpen, onMenu: () => openMenu(false) }) : null) :
         (skinButtons.length || activeSkin?.resolvedArt?.decor?.length) ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen,
-            onBacklog: openBacklog, onAuto: () => { setSkipping(false); setAuto(!auto); }, onSkip: toggleSkip, onMenu: () => openMenu(false), onKeys: firstRun.toggleKeys }) : null,
+            onBacklog: openBacklog, onAuto: () => { setSkipping(false); setAuto(!auto); }, onSkip: toggleSkip, onMenu: () => menuOpen ? closeMenu() : openMenu(false), onKeys: firstRun.toggleKeys }) : null,
 
         // a whole-stage lease screen (textbox: false) has no text box at all; admission counts its HUD as drawn
         leaseFull ? null : awaiting ? h("div", { className: "fork-gal-box is-awaiting", role: "status", "aria-label": awaitingText },
