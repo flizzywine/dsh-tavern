@@ -364,7 +364,7 @@ export function createStageDirector(deps) {
     const record = predecessor(chat, index), greeting = !record && chat.messages.slice(0, index).findLast(m => m.role === 'assistant' && m.greeting === true)
     const engine = structuredClone(assets.engine)
     engine.directorModel = hostOnly ? null : await directorSelection(engine.directorModel, chat)
-    if (!hostOnly && deps.judgeConfig) engine.judge = await deps.judgeConfig(chat)
+    if (!hostOnly && deps.judgeConfig) engine.judge = await deps.judgeConfig(engine.judge)
     if (!hostOnly && !engine.directorModel) throw new Error('No director model selected')
     const info = hostOnly ? null : await deps.modelInfo?.(engine.directorModel)
     const judgeConfigured = !hostOnly && judgeEnabled(engine.judge)
@@ -385,7 +385,7 @@ export function createStageDirector(deps) {
       if (saved?.inputKey === inputKey) hit = saved
       if (reused?.judgeResult) hit = {...reused.judgeResult,inputKey}
       else if (!preview) {
-        const probabilities = await deps.judge.judge({...request,sessionId:chat.sessionId})
+        const probabilities = await deps.judge.judge({...request,sessionId:chat.sessionId},engine.judge)
         hit = {inputKey,probabilities:probabilities ? [...probabilities] : null}
         judgeResults.set(chat.id,hit)
       }
@@ -429,7 +429,7 @@ export function createStageDirector(deps) {
       if (!assets) return null
       const engine = structuredClone(assets.engine)
       engine.directorModel = await directorSelection(engine.directorModel, chat)
-      if (deps.judgeConfig) engine.judge = await deps.judgeConfig(chat)
+      if (deps.judgeConfig) engine.judge = await deps.judgeConfig(engine.judge)
       if (!engine.directorModel) return null
       // the host stream hook supplies the same immutable persisted read as observers.
       const history = isImmutableJson(chat) ? await historyCache.read(chat) : undefined
@@ -466,7 +466,7 @@ export function createStageDirector(deps) {
             if (deps.judge && judgeEnabled(engine.judge)) {
               const prepared = prepareAssetPackDirector({...source,mods:windowMods,modPrompts:windowMods?.fragments || []})
               const questions = prepared.judgeQuestions
-              const probabilities = await deps.judge.judge({sessionId:chat.sessionId,material:judgeMaterial(engine.judge.preamble,source.units),questions:questions.map(({id,text}) => ({id,text}))})
+              const probabilities = await deps.judge.judge({sessionId:chat.sessionId,material:judgeMaterial(engine.judge.preamble,source.units),questions:questions.map(({id,text}) => ({id,text}))},engine.judge)
               judgeRecall = selectJudgeRecall(questions,probabilities,engine.judge)
             }
             if (!current() || signal.aborted) throw expired()
@@ -929,7 +929,7 @@ export function createStageDirector(deps) {
     const engine = structuredClone(assets.engine)
     engine.directorModel = await directorSelection(engine.directorModel, chat)
     if (!engine.directorModel || signal.aborted) return null
-    if (deps.judgeConfig) engine.judge = await deps.judgeConfig(chat)
+    if (deps.judgeConfig) engine.judge = await deps.judgeConfig(engine.judge)
     const record = previous ? readAssetPackRecord(previous) : null
     const greeting = !record && chat.messages.findLast(m => m.role === 'assistant' && m.greeting === true)
     const target = {chatId:chat.id, sessionId:chat.sessionId, game:{key:gameKey, frameId}, branchId:chat.timeline?.branchId || 'game', revision:0,
@@ -942,7 +942,7 @@ export function createStageDirector(deps) {
     if (!prepared || signal.aborted) return null
     if (deps.judge && judgeEnabled(engine.judge)) {
       const questions = prepared.judgeQuestions
-      const probabilities = await deps.judge.judge({sessionId:chat.sessionId,material:judgeMaterial(engine.judge.preamble,units),questions:questions.map(({id,text}) => ({id,text}))})
+      const probabilities = await deps.judge.judge({sessionId:chat.sessionId,material:judgeMaterial(engine.judge.preamble,units),questions:questions.map(({id,text}) => ({id,text}))},engine.judge)
       prepared = prepareAssetPackDirector({...input, judgeRecall:selectJudgeRecall(questions,probabilities,engine.judge)})
     }
     const controller = new AbortController(), stopId = 'director:' + (++revision)

@@ -1404,6 +1404,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/view-tabs.js
 // @include features/settings.js
 // @include features/vertex-region.js
+// @include features/decision-models.js
 // @include features/provider-routing.js
 
 // @include features/prose-layout.js

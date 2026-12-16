@@ -1,6 +1,6 @@
 // one workbench, one slot registration, one transport lifetime.
 let packTransport;
-const packUi = createAssetPackUI(React,{VoicePicker:BubbleLibraryPicker,AvatarImage:PackImage,HelpTip:typeof HelpTip==='function'?HelpTip:undefined,
+const packUi = createAssetPackUI(React,{DecisionModelField,VoicePicker:BubbleLibraryPicker,AvatarImage:PackImage,HelpTip:typeof HelpTip==='function'?HelpTip:undefined,
     live2d:typeof LIVE2D_PREVIEW_KIT==='object'?LIVE2D_PREVIEW_KIT:undefined,
     // the Spine importer's reader and live preview (spine-preview.js).
     spine:typeof forkSpineKit==='function'?forkSpineKit():undefined,

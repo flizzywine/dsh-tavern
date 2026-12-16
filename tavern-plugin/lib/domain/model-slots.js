@@ -1,5 +1,23 @@
-// Built-in model slots are registered by their owning plugins.
-export const CORE_MODEL_MANIFESTS = []
+import {normalizeNarrativeDamperConfig} from './narrative-damper.js'
+
+import {DECISION_SLOTS} from './decision-slots.js'
+export {DECISION_SLOTS}
+export const CORE_MODEL_MANIFESTS = [{id:'dsh.core',name:'酒馆',modelSlots:DECISION_SLOTS}]
+
+// Older profiles kept the single connection in the damper. Project it until first edit.
+export function decisionConnections(settings) {
+  if (settings.decisionConnections) return settings.decisionConnections
+  const {provider,model,keyName,baseUrl} = normalizeNarrativeDamperConfig({...settings.narrativeDamper,...settings.modModels?.['dsh.core']?.decision})
+  return {[provider]:{provider,model,keyName,baseUrl}}
+}
+
+export function decisionConfig(settings, slotId = 'decision') {
+  const routes = decisionConnections(settings)
+  const slots = settings.modModels?.['dsh.core']
+  const selected = slots?.[slotId] || slots?.decision
+  const route = selected ? routes[selected.provider] : Object.values(routes)[0]
+  return normalizeNarrativeDamperConfig({...settings.narrativeDamper,...route})
+}
 
 // Model choices are configuration, never capability or prompt-cache switches.
 export function modelSlotRows(manifests, enabledIds) {
@@ -9,6 +27,7 @@ export function modelSlotRows(manifests, enabledIds) {
 }
 
 export function resolveModelSlot({ slot, modId, chat = {}, settings = {}, foreground = null, defaultModel = null, scoringConfig = null }) {
+  if (slot.kind === 'decision') return decisionConfig(settings,slot.id)
   const local = chat.modModels?.[modId]?.[slot.id]
   const global = settings.modModels?.[modId]?.[slot.id]
   if (slot.kind === 'scoring') return { ...structuredClone(scoringConfig), ...structuredClone(local || global || defaultModel || {}) }

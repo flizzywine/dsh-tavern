@@ -138,7 +138,22 @@ try {
   }
   assert.deepEqual(await stageSlots(), [])
   await setCardStage(true)
-  assert.deepEqual(await stageSlots(), ['director', 'judge'])
+  assert.deepEqual(await stageSlots(), ['director'])
+  const decisions = (await host.rpc('getTavernSettings', {})).modModelSlots.filter(slot => slot.kind === 'decision')
+  assert.deepEqual(decisions.map(slot => slot.id), ['decision','damperDecision','diceDecision','stageDecision'])
+  const catalog = await modRpc('getNarrativeDamperSettings',{catalog:true})
+  assert.equal(catalog.connections[0].model, 'gemini-decision-2')
+  const jev = {provider:'jev',model:'jev-1.13.0'}
+  await modRpc('updateTavernSettings',{patch:{decisionConnection:jev}})
+  const saved = await modRpc('getJudgeConfig',{})
+  await modRpc('saveJudgeConfig',{expectedRevision:saved.revision,config:{enabled:true,threshold:.64}})
+  for (const selection of [jev,null]) {
+    await modRpc('updateTavernSettings',{patch:{modModelSelection:{modId:'dsh.core',slotId:'stageDecision',selection}}})
+    const {config} = await modRpc('getJudgeConfig',{})
+    assert.equal(config.model,selection?.model || 'gemini-decision-2')
+    assert.equal(config.threshold,.64)
+    assert.equal((await modRpc('getNarrativeDamperSettings',{})).config.model,'gemini-decision-2')
+  }
   await setCardStage(false)
   assert.deepEqual(await stageSlots(), [])
   const mods = await modRpc('managedModsList', {})

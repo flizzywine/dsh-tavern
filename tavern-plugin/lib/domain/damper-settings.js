@@ -1,11 +1,9 @@
-import { DAMPER_KEY_REFS, damperEndpointUrl, validateNarrativeDamperConfig } from './narrative-damper.js'
+import {decisionConnections} from './model-slots.js'
+import { DAMPER_PROVIDERS, DAMPER_KEY_REFS, judgeCapabilitiesForProtocol, damperEndpointUrl, validateNarrativeDamperConfig } from './narrative-damper.js'
 
 /**
- * 叙事阻尼器的全局设置：读取、保存、密钥与连接测试的唯一实现。
- *
- * 设置界面已经搬到内置插件 dsh-tavern-narrative-damper 的面板里，插件通过
- * tavern.damperSettings 走这里；宿主旧 RPC 名保留给仍在用它们的调用方。两条入口共用
- * 同一份代码，键的存取与校验只有一处，不会分叉出互相矛盾的规则。
+ * 宿主的决策模型设置管理连接和默认值，各插件独立选用。兼容旧 RPC 与插件接口，
+ * 读写密钥和测试连接都走同一个宿主服务。
  *
  * 密钥只回 `{ configured, source, keyName }`：明文在宿主安全存储里，设置文件与
  * 任何返回给浏览器的结构都不含它。
@@ -21,15 +19,30 @@ export function createDamperSettings({ readTavernSettings, updateTavernSettings,
       : { configured: false, source: null, keyName }
     return {
       config,
+      providers: DAMPER_PROVIDERS,
       credential,
       endpointUrl: damperEndpointUrl(config)
     }
   }
 
   return Object.freeze({
-    async read() {
+    async read({catalog,usage} = {}) {
       const settings = await readTavernSettings()
-      return settingsView(settings.narrativeDamper)
+      if (!catalog && !usage) return settingsView(settings.narrativeDamper)
+      const selections = settings.modModels?.['dsh.core'] || {}
+      if (usage) {
+        const {provider,model} = settings.narrativeDamper
+        const connections = Object.values(decisionConnections(settings)).filter(damperEndpointUrl).map(({provider,model}) => ({provider,model}))
+        return {config:{provider,model},connections,providers:DAMPER_PROVIDERS,selections}
+      }
+      const view = await settingsView(settings.narrativeDamper)
+      const connections = await Promise.all(Object.values(decisionConnections(settings)).map(async route => {
+        const {credential,endpointUrl} = await settingsView(route)
+        return {...route,credential,endpointUrl}
+      }))
+      const providers = Object.fromEntries(Object.entries(DAMPER_PROVIDERS).map(([id,preset]) =>
+        [id,{...preset,capabilities:judgeCapabilitiesForProtocol(preset.protocol)}]))
+      return {...view,providers,connections}
     },
 
     async update(patch) {
@@ -49,13 +62,13 @@ export function createDamperSettings({ readTavernSettings, updateTavernSettings,
       // 环境变量引用是一种「键名」设置：保存键名、清掉同 provider 下已存的明文，两者不会互相盖住。
       let settings = await readTavernSettings()
       if (next !== null && await damper.isReference(next)) {
-        settings = await updateTavernSettings({ narrativeDamper: { ...settings.narrativeDamper, provider: id, keyName: next } })
+        settings = await updateTavernSettings({decisionConnection:{provider:id,keyName:next}})
         await damper.setKey(id, null)
       } else {
         await damper.setKey(id, next)
       }
       const config = settings.narrativeDamper
-      return settingsView(config, id, id === config.provider ? config.keyName : '')
+      return settingsView(config,id,decisionConnections(settings)[id]?.keyName || '')
     },
 
     async test(config) {

@@ -1,4 +1,4 @@
-// global stage command groups, limits and judge credentials.
+// global stage command groups, limits and relevance policy.
 const ENGINE_DIMENSION_GROUPS=[...directorCommands.dimensionGroups.slice(0,4),['CG',[['cg','CG']]]];
 const ENGINE_CAPS=[['beat',(globalThis.__dshTavernT?.("stageAssetPackEngineUi.d8baeba2") ?? "画面效果"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.5e5b8169") ?? "次")],['act',(globalThis.__dshTavernT?.("stageAssetPackEngineUi.caacf3f4") ?? "人物动作"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.5a805d93") ?? "次 / 人")]];
 // The engine page's folds sit in the stage panel's fold store under their own keys (kept from the old page name, so
@@ -38,7 +38,7 @@ function EngineSkinSection({binding,value,themes,disabled,onChange}) {
     h(ErrorBox,{error:packs.error,reload:packs.reload}));
 }
 
-// `focus:'judge'` (提示词 › 智能判断 ✎) opens the page at 智能判断, unfolded, with the focus on its heading; `focus:'commands'`
+// `focus:'judge'` (提示词 › 决策模型 ✎) opens the page at 素材与模组初筛, unfolded, with the focus on its heading; `focus:'commands'`
 // (提示词 › 导演指令 / 演出指引 ✎) at 可用演出 the same way.
 function EnginePage({binding,onBack,focus}) {
   const state=useLoad(binding,()=>binding.rpc('getAssetEngineSettings'),[]),[draft,setDraft]=React.useState(null);
@@ -53,24 +53,13 @@ function EnginePage({binding,onBack,focus}) {
   const dirtyOf=value=>{if(!state.value)return false;const {dimensions:_a,semanticRecall:_b,...saved}=state.value.values,{dimensions:_c,semanticRecall:_d,...mine}=value;return JSON.stringify(saved)!==JSON.stringify(mine);};
   if(!draft)return h('div',{className:'ap-engine',ref:page,onKeyDown:keys},head,state.error?h(ErrorBox,{error:state.error,reload:state.reload}):h(Loading,{shape:'fields'}));
   function patch(value){setDraft({...draft,...value});}
-  // 智能判断 is part of the draft (engine settings `judge`); a draft problem (a compatible endpoint without its URL …) blocks 保存.
-  const judgeProblem=draft.judge?judgeDraftProblem(draft.judge):'';
   // the removed vector recall's stored semanticRecall (until the backend drops it) is neither
   // shown, compared nor sent.
   const dirty=dirtyOf(draft);
   // An immediate write (the model, a 可用演出 chip) keeps the rest of the unsaved draft.
   const keep=(result,key)=>{preserved.current={...draft,[key]:result.values[key]};state.setValue(result);};
   // `dimensions` saves at once (its chips) and the unused dialogue themes are never sent back.
-  async function save(){if(judgeProblem||!validDraft())return;const {schemaVersion,semanticRecall:_retired,dimensions:_chips,dialogueThemes:_themes,...values}=draft;const result=await state.task(()=>binding.rpc('saveAssetEngineSettings',{expectedRevision:state.value.revision,patch:values}));if(result)state.setValue(result);}
-  // 模型 saves at once.
-  // 判断模型 › API Key saves at once through the host, never through the draft. A
-  // variable-name reference also saved the judge's keyName: the page takes it and keeps the rest of the unsaved draft.
-  async function saveKey(value){
-    const result=await (binding.engineRpc||binding.rpc)('setJudgeKey',{provider:draft.judge.provider,value,expectedRevision:state.value.revision});
-    if(result.settings){preserved.current={...draft,judge:{...draft.judge,keyName:result.settings.values.judge.keyName}};state.setValue(result.settings);}
-    return result.status;
-  }
-
+  async function save(){if(!validDraft())return;const {schemaVersion,semanticRecall:_retired,dimensions:_chips,dialogueThemes:_themes,...values}=draft;const result=await state.task(()=>binding.rpc('saveAssetEngineSettings',{expectedRevision:state.value.revision,patch:values}));if(result)state.setValue(result);}
   async function saveSkin(value){const result=await state.task(()=>binding.rpc('saveAssetEngineSettings',{expectedRevision:state.value.revision,patch:{dialogueTheme:value}}));if(result)keep(result,'dialogueTheme');}
   async function toggleDimension(key,value){const result=await state.task(()=>binding.rpc('saveAssetEngineSettings',{expectedRevision:state.value.revision,patch:{dimensions:{[key]:value}}}));if(result)keep(result,'dimensions');}
   // Every command shows (a missing key reads as on, like the backend default).
@@ -79,10 +68,10 @@ function EnginePage({binding,onBack,focus}) {
   return h('div',{className:'ap-engine',ref:page,onKeyDown:keys},head,
     // 皮肤 first (moved here from 基础设置: a skin is a stage concept); it saves at once like 可用演出's chips.
     state.value.writable!==false&&h(EngineSkinSection,{binding,value:draft.dialogueTheme,themes:draft.dialogueThemes,disabled:state.busy,onChange:saveSkin}),
-    // 「判断模型」 (was 智能判断; the fold key keeps the old name), no provider badge.
-    draft.judge&&h(StageSection,{foldKey:engineFold((globalThis.__dshTavernT?.("stageAssetPackEngineUi.455d5fbf") ?? "智能判断")),title:(globalThis.__dshTavernT?.("assetCatalogue.40d96917") ?? "判断模型"),className:'ap-engine-judge',reveal:focus==='judge',
-        help:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.27dab9d2") ?? "可选：配置后可减轻导演负担、更精准地挑选素材；未设置时蓝灯与触发词照常生效，可用模组直接交给导演。")},
-      h(EngineJudgeFields,{binding,config:draft.judge,busy:state.busy,onSaveKey:saveKey,onPatch:value=>patch({judge:{...draft.judge,...value}})})),
+    // Keep the original fold key so the renamed section stays collapsed for existing users.
+    draft.judge&&h(StageSection,{foldKey:engineFold('智能判断'),title:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.screening") ?? "素材与模组初筛"),className:'ap-engine-judge',reveal:focus==='judge',
+        help:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.27dab9d2") ?? "决策模型根据本轮剧情，补选触发词没命中的绿灯素材，筛出相关模组，再交给导演选择。蓝灯素材和触发词命中的素材始终保留。关闭初筛时，不再补选绿灯素材，可用模组直接交给导演。决策模型的连接在「设置 → DSH Tavern → 决策模型」中管理。")},
+      h(EngineJudgeFields,{config:draft.judge,busy:state.busy,onPatch:value=>patch({judge:{...draft.judge,...value}})})),
     h(StageSection,{foldKey:engineFold((globalThis.__dshTavernT?.("stageAssetPackEngineUi.1a799ca5") ?? "可用演出")),title:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.1a799ca5") ?? "可用演出"),meta:onCount+' / '+shown.length,className:'ap-engine-commands',reveal:focus==='commands',
         help:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.24a92a40") ?? "导演可以用哪些演出，所有卡通用，点选立即保存。")},
       h('div',{className:'ap-engine-groups'},groups.map(([group,items])=>h(EngineCommandGroup,{key:group,group,items,isOn:key=>dims[key]!==false,disabled:state.busy||!state.value.writable,onToggle:toggleDimension})))),
@@ -92,104 +81,27 @@ function EnginePage({binding,onBack,focus}) {
     h(ErrorBox,{error:state.error,reload:state.reload}),
     // Sticky while there is something to save, so 「保存」 is reachable from any section.
     h('div',{className:'ap-engine-foot','data-dirty':dirty||undefined},
-      h('span',{className:'ap-save-state',role:'status','data-state':dirty&&judgeProblem?'problem':dirty?'dirty':'idle'},dirty&&judgeProblem?h(React.Fragment,null,h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),judgeProblem):dirty?(globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改"):''),
-      h(Button,{primary:true,disabled:state.busy||!state.value.writable||!dirty||!!judgeProblem,onClick:save},(globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))));
+      h('span',{className:'ap-save-state',role:'status','data-state':dirty?'dirty':'idle'},dirty?(globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改"):''),
+      h(Button,{primary:true,disabled:state.busy||!state.value.writable||!dirty,onClick:save},(globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))));
 }
 
-// ---------- 判断模型 (智能判断) ----------
-// kept in this file (every test bundle includes it). The engine's judge config
-//. no sub-page or 基础设置 row of its own any more — it is the
-// 「智能判断」 section of 舞台模式 (EngineJudgeFields), part of that page's draft (engine settings `judge`, saved
-// by its one 「保存」; a compatible endpoint needs its URL before the config is valid). Switching the provider fills in its model
-// and default credential name. 测试连接 (testJudgeConnection) sends the unsaved draft.
-// 「API Key」 (JudgeKeyField) replaces 密钥名称 — the key itself or a variable name,
-// saved at once by the host (setJudgeKey) and never read back.
-const JUDGE_UI_PROVIDERS={jev:{label:'Jev',model:'jev-1.13.0',keyName:'TYPESAFE_API_KEY'},openai:{label:'OpenAI',model:'gpt-6-luna',keyName:'OPENAI_API_KEY'},
-  'openai-compatible':{label:(globalThis.__dshTavernT?.("imageSettings.83a19c76") ?? "OpenAI 兼容"),model:'gpt-6-luna',keyName:'OPENAI_API_KEY'}};
-// The host RPC rejects a failed test with the code as its message: map either form, never show the raw code.
-const JUDGE_ERRORS={JUDGE_INACTIVE:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.9f3932e1") ?? "未设置提供方"),JUDGE_NO_KEY:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.843e5026") ?? "没有 API Key"),JUDGE_TIMEOUT:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.ff06c243") ?? "超时"),JUDGE_HTTP_ERROR:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.0d197be4") ?? "服务返回错误"),JUDGE_INVALID_RESPONSE:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.00963669") ?? "返回内容不对"),JUDGE_ERROR:(globalThis.__dshTavernT?.("ttsClient.2c056f18") ?? "连接失败")};
-// Picking a provider fills in its model and credential name; only a compatible endpoint keeps a URL. Picking one turns
-// the judge on (the stored `enabled` is kept for 未设置).
-function judgeWithProvider(config,provider) {
-  const preset=JUDGE_UI_PROVIDERS[provider];
-  return {...config,provider,enabled:preset?true:config.enabled,model:preset?.model||'',keyName:preset?.keyName||'',baseUrl:provider==='openai-compatible'?config.baseUrl:''};
-}
-function judgeUrlProblem(text) {
-  if(!text)return (globalThis.__dshTavernT?.("stageAssetPackEngineUi.459e5abc") ?? "请填写接口地址");
-  let url=null;try{url=new URL(text);}catch(_){}
-  if(!url||!['http:','https:'].includes(url.protocol))return (globalThis.__dshTavernT?.("stageAssetPackEngineUi.cfbc22bc") ?? "请填写 http(s) 地址");
-  return url.username||url.password||url.search||url.hash?(globalThis.__dshTavernT?.("stageAssetPackEngineUi.c59af2de") ?? "地址里不能带账号、参数或 #"):'';
-}
-// What keeps the draft from being saved or tested (a field never committed has no inline error yet).
-function judgeDraftProblem(config) {
-  if(config.provider==='unset')return '';
-  if(config.provider==='openai-compatible'&&judgeUrlProblem(config.baseUrl))return judgeUrlProblem(config.baseUrl);
-  return config.model.trim()?'':(globalThis.__dshTavernT?.("stageAssetPackEngineUi.08ea6b1d") ?? "请填写模型");
-}
-const JUDGE_KEY_HELP=(globalThis.__dshTavernT?.("stageAssetPackEngineUi.997ec912") ?? "这里支持两种填法：1. 直接粘贴 API Key，最直观；2. 填环境变量的准确名称，从这个环境变量读取。");
-const judgeKeyProblem=value=>/^[\x21-\x7e]{1,4096}$/.test(value)?'':(globalThis.__dshTavernT?.("stageAssetPackEngineUi.f3e484ac") ?? "API Key 不能含空格或中文");
-// 「API Key」: one masked box for either form; the host tells them apart. Configured: 「已配置」 (a stored key: 更换 / 清除) or
-// 「已配置 · 环境变量 NAME」 (更换). The key never comes back; a failed save keeps the typed draft with its reason. `trail` is
-// the row's 测试连接.
-function JudgeKeyField({binding,judgeRpc,provider,keyName,disabled,onSave,trail}) {
-  const status=useLoad(binding,()=>judgeRpc('getJudgeCredentialStatus',{provider,keyName}),[provider,keyName]);
-  const [editing,setEditing]=React.useState(false),[saving,setSaving]=React.useState(false),[error,setError]=React.useState('');
-  React.useEffect(()=>{setEditing(false);setError('');},[provider]);
-  async function save(value){
-    setSaving(true);setError('');
-    try{status.setValue(await onSave(value));setEditing(false);}catch(e){setError(JUDGE_ERRORS[e?.code]||(globalThis.__dshTavernT?.("imageSettingsFields.40525a73") ?? "保存失败"));}finally{setSaving(false);}
-  }
-  const value=status.value,help=h(Help,{label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.5394e9b2") ?? "API Key 说明"),text:JUDGE_KEY_HELP});
-  const problem=(status.error||error)&&h(HintLine,{compact:true,text:error||(globalThis.__dshTavernT?.("stageAssetPackEngineUi.e090e721") ?? "读取 API Key 状态失败")});
-  if(!value&&!status.error)return h(InlineRow,{label:'API Key',help},h(Spinner),trail);
-  if(value?.configured&&!editing)return h(InlineRow,{label:'API Key',help,className:'ap-judge-key-row'},
-    h('span',{className:'ap-judge-key'},value.source==='stored'?(globalThis.__dshTavernT?.("stageAssetPackEngineUi.dc7cd22f") ?? "已配置"):(globalThis.__dshTavernT ? globalThis.__dshTavernT("narrativeDamperShared.2548f6fa", { p0: value.keyName||'' }) : ('已配置 · 环境变量 '+(value.keyName||'')))),
-    h(Button,{className:'ap-inline-link',disabled:disabled||saving,onClick:()=>setEditing(true)},(globalThis.__dshTavernT?.("common.b1a3fede") ?? "更换")),
-    value.source==='stored'&&h(Button,{className:'ap-inline-link',disabled:disabled||saving,onClick:()=>save(null)},(globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除")),problem,trail);
-  return h(InlineField,{kind:'text',secret:true,label:'API Key',help,value:'',placeholder:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.de6d2eb5") ?? "粘贴 API Key 或环境变量名"),maxLength:4096,disabled:disabled||saving,
-    validate:judgeKeyProblem,onCommit:v=>save(v),trail:h(React.Fragment,null,saving&&h(Spinner),problem,
-      editing&&h(Button,{className:'ap-inline-link',onClick:()=>{setEditing(false);setError('');}},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),trail)});
-}
-function JudgeTestResult({result}) {
-  if(!result)return null;
-  if(result.running)return h('span',{className:'ap-judge-test-result',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.ad162337") ?? "正在测试…"));
-  const ms=Number.isFinite(result.latencyMs)?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackEngineUi.03ce59e0", { p0: Math.round(result.latencyMs) }) : (' · '+Math.round(result.latencyMs)+' 毫秒')):'';
-  if(result.ok)return h('span',{className:'ap-judge-test-result is-ok',role:'status'},h(Glyph,{name:'check'}),(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackEngineUi.c94494f0", { p0: ms }) : ('连接成功'+ms)));
-  const text=JUDGE_ERRORS[result.failure]||result.failure||JUDGE_ERRORS[result.error?.code]||(globalThis.__dshTavernT?.("ttsClient.2c056f18") ?? "连接失败");
-  return h('span',{className:'ap-judge-test-result is-error',role:'alert'},h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),text+ms);
-}
-// 舞台模式 › 判断模型: the fields of the page draft's `judge` — 提供方 → (接口地址) → 模型 → API Key with 测试连接 and its
-// result at the end of that row, then 门槛 / 每类上限 / 超时 / 附加说明. `onPatch(value)` merges into the draft's judge; a
-// change clears the last test result. `onSaveKey(value)` saves the API Key at once (EnginePage).
-function EngineJudgeFields({binding,config,busy,onPatch,onSaveKey}) {
-  // Machine-wide RPCs: sent without the session (binding.engineRpc) where the host provides it.
-  const judgeRpc=(method,args)=>(binding.engineRpc||binding.rpc)(method,args);
-  const [test,setTest]=React.useState(null),testRun=React.useRef(0);
-  const provider=config.provider,set=provider!=='unset',problem=judgeDraftProblem(config);
-  const patch=value=>{testRun.current++;setTest(null);onPatch(value);};
-  async function runTest(){
-    if(problem||!validDraft())return;
-    const run=++testRun.current;setTest({running:true});
-    let result;try{result=await judgeRpc('testJudgeConnection',{config});}catch(e){result={ok:false,failure:JUDGE_ERRORS[e?.code]||JUDGE_ERRORS[e?.message]||errorText(e)};}
-    if(run===testRun.current)setTest(result);
-  }
+// The model selection saves independently of the engine policy draft.
+function EngineJudgeFields({config,busy,onPatch:patch}) {
+  const enabled=config.enabled && config.provider!=='unset';
   const help=(label,text)=>h(Help,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明')),text});
   return h(React.Fragment,null,
-    h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetCatalogue.40d96917") ?? "判断模型"),columns:1},
-      // 测试连接 sits at the end of the row it tests (like 导演模型's), not on a line of its own.
-      set&&h(JudgeKeyField,{key:provider,binding,judgeRpc,provider,keyName:config.keyName,disabled:busy,onSave:onSaveKey,
-        trail:h('span',{className:'ap-judge-test'},
-          h(Button,{className:'ap-engine-test',disabled:busy||test?.running||!!problem,onClick:runTest},(globalThis.__dshTavernT?.("narrativeDamperPanel.10b7d8ec") ?? "测试连接")),
-          h(JudgeTestResult,{result:test}))})),
-    // no 「更多」 fold — 门槛 / 每类上限 / 超时 / 附加说明 are always shown.
-    h(InlineGrid,{label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.c1e06dc1") ?? "判断模型 细节"),columns:1,className:'ap-judge-details'},
-      h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.ebad961e") ?? "门槛"),value:config.threshold,min:0,max:1,step:0.05,disabled:busy,help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.ebad961e") ?? "门槛"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.a63eafc1") ?? "判断的把握达到这个值才补进，越高补得越少。")),onCommit:v=>patch({threshold:v})}),
-      h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.157c650d") ?? "每类上限"),unit:(globalThis.__dshTavernT?.("assetPackCatalogueUi.bce2ef61") ?? "条"),integer:true,min:0,max:300,value:config.capPerKind,disabled:busy,help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.157c650d") ?? "每类上限"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.874379c5") ?? "每类最多补进几条；蓝灯和触发词命中的不算。")),onCommit:v=>patch({capPerKind:v})}),
-      h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.ff06c243") ?? "超时"),unit:(globalThis.__dshTavernT?.("narrativeDamperPanel.f3c3d569") ?? "毫秒"),integer:true,min:1,max:120000,step:100,value:config.timeoutMs,disabled:busy,help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.ff06c243") ?? "超时"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.9bd6080e") ?? "等这么久还没结果，这一轮就只按触发词。")),onCommit:v=>patch({timeoutMs:v})}),
-      h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.b2fe5104") ?? "附加说明"),multiline:true,lines:true,wide:true,maxLength:4000,placeholder:(globalThis.__dshTavernT?.("common.72077749") ?? "无"),value:config.preamble,disabled:busy,
-        help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.b2fe5104") ?? "附加说明"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.5f1a7562") ?? "随剧情一起发给判断模型的说明；一般留空效果更好。")),onCommit:v=>patch({preamble:v})})));
+    h(InlineRow,{label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.455d5fbf") ?? "启用初筛")},
+      h(Switch,{bare:true,label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.455d5fbf") ?? "启用初筛"),checked:enabled,disabled:busy,
+        onChange:value=>patch({enabled:value,provider:'decision',model:'',baseUrl:'',keyName:''})})),
+    DecisionModelField && h(DecisionModelField,{slotId:'stageDecision'}),
+    h(InlineGrid,{label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.c1e06dc1") ?? "初筛参数"),columns:1,className:'ap-judge-details'},
+      h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.ebad961e") ?? "入选阈值"),unit:'0-1',value:config.threshold,min:0,max:1,step:0.05,disabled:busy,help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.ebad961e") ?? "入选阈值"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.a63eafc1") ?? "素材与剧情相关的概率达到阈值，才参与补选。默认 0.6，即至少 60%。例如设为 0.6，相关概率为 0.60 的素材可以参与，0.59 的不行。")),onCommit:v=>patch({threshold:v})}),
+      h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.157c650d") ?? "每类补选"),unit:(globalThis.__dshTavernT?.("assetPackCatalogueUi.bce2ef61") ?? "条"),integer:true,min:0,max:300,value:config.capPerKind,disabled:busy,help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.157c650d") ?? "每类补选"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.874379c5") ?? "每类按相关概率从高到低补选，最多 0–300 条。默认 8 条，即最多补 8 张背景、8 首音乐，以此类推。蓝灯和触发词命中的素材不占名额。此上限不限制模组。")),onCommit:v=>patch({capPerKind:v})}),
+      h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.ff06c243") ?? "初筛时限"),unit:(globalThis.__dshTavernT?.("narrativeDamperPanel.f3c3d569") ?? "毫秒"),integer:true,min:1,max:120000,step:100,value:config.timeoutMs,disabled:busy,help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.ff06c243") ?? "初筛时限"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.9bd6080e") ?? "一次初筛最多等待 1–120000 毫秒，默认 1500 毫秒（1.5 秒）。读取密钥、所有并行请求和接收回复共用这段时间。任一批失败或超时，整次初筛结果作废，不重试。蓝灯和触发词仍然生效。")),onCommit:v=>patch({timeoutMs:v})}),
+      h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.b2fe5104") ?? "附加说明"),multiline:true,lines:true,wide:true,maxLength:4000,placeholder:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.preambleExample") ?? "选填，如回忆时优先选旧教室"),value:config.preamble,disabled:busy,
+        help:help((globalThis.__dshTavernT?.("stageAssetPackEngineUi.b2fe5104") ?? "附加说明"),(globalThis.__dshTavernT?.("stageAssetPackEngineUi.5f1a7562") ?? "这段话会随剧情一起发给决策模型。留空则不添加额外要求。")),onCommit:v=>patch({preamble:v})})));
 }
-// 提示词 › 判断模型: previewStageDirectorPrompt `judge` → rows.
+// 提示词 › 决策模型: previewStageDirectorPrompt `judge` → rows.
 // each request body is cut into what it carries — 剧情 (the story text the
 // judge reads: the body's longest string), 待判断素材 (the questions: its largest list or map) and 拼接与封装 (the rest:
 // the model name, the keys and brackets around them) — one row each, every batch in the same three rows; a batch's

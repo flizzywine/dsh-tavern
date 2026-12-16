@@ -197,7 +197,7 @@ async function loadPanelModule(t) {
   })
 }
 
-test('面板真的会把改动写给宿主：开关、提供方、阈值各走一次调用', async t => {
+test('面板真的会把改动写给宿主：开关、阈值各走一次调用，模型连接归设置页', async t => {
   // react-dom 的浏览器入口在 import 时就看 window/document：必须先立好 DOM 再动态导入，
   // 否则它会以为跑在无 DOM 的环境里，走 IE 事件补丁那条路（attachEvent）。
   const { JSDOM } = await import('jsdom')
@@ -232,6 +232,7 @@ test('面板真的会把改动写给宿主：开关、提供方、阈值各走�
   const ui = {
     apiVersion: 10,
     components: {
+      DecisionModelField: ({slotId}) => React.createElement('span', {'data-slot':slotId}),
       Switch: ({ label, checked, disabled, onChange }) => React.createElement('input', {
         type: 'checkbox', role: 'switch', 'aria-label': label, checked: Boolean(checked), disabled: Boolean(disabled),
         onChange: event => onChange(event.target.checked)
@@ -258,9 +259,10 @@ test('面板真的会把改动写给宿主：开关、提供方、阈值各走�
 
   await act(async () => { root.render(React.createElement(TndPanel, { ui })) })
   assert.match(host.textContent, /叙事阻尼器/)
-  assert.match(host.textContent, /已配置（安全存储）/)
+  assert.match(host.textContent, /设置 → DSH Tavern → 决策模型/)
+  assert.doesNotMatch(host.textContent,/API Key|测试连接|决策服务提供方/)
   assert.equal(calls[0][0], 'narrative-damper:read')
-  assert.equal(host.querySelectorAll('select option').length, 6)
+  assert.equal(host.querySelectorAll('select option').length, 0)
 
   const enabled = host.querySelector('button[role="switch"][aria-label="启用叙事阻尼器"]')
   assert.ok(enabled, '顶栏应当有总开关')
@@ -269,74 +271,7 @@ test('面板真的会把改动写给宿主：开关、提供方、阈值各走�
   assert.deepEqual(plain(calls.at(-1)), ['narrative-damper:update', { values: { enabled: true } }])
   assert.equal(enabled.getAttribute('aria-checked'), 'true')
 
-  const provider = host.querySelector('select')
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
-    setter.call(provider, 'openai-compatible')
-    provider.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    provider.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-  })
-  assert.deepEqual(plain(calls.at(-1)), ['narrative-damper:update', { values: { provider: 'openai-compatible', model: 'gpt-6-luna', keyName: 'OPENAI_API_KEY', baseUrl: '' } }])
-
-  // 已开启状态下切换到兼容接口，尚未填写自定义接口地址时不能被校验拦截，且应立刻展示输入框
-  assert.ok([...host.querySelectorAll('.tnd-field-label')].some(node => node.textContent.includes('自定义接口地址')))
-  assert.match(host.textContent, /请填写自定义接口地址/)
-
-  // 切换到 Gemini 兼容接口同样立即展示自定义接口地址，且非空非法地址仍会被拦截、合法地址可保存
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
-    setter.call(provider, 'gemini-compatible')
-    provider.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    provider.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-  })
-  const baseUrlInput = host.querySelector('input[aria-label="自定义接口地址"]')
-  assert.ok(baseUrlInput, 'Gemini 兼容接口下应当出现自定义接口地址输入框')
-  assert.equal(host.querySelector('.tnd-endpoint'), null)
-
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
-    setter.call(baseUrlInput, 'http://example.com')
-    baseUrlInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  })
-  await act(async () => {
-    baseUrlInput.dispatchEvent(new dom.window.FocusEvent('blur', { bubbles: false }))
-    baseUrlInput.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }))
-  })
-  assert.match(host.textContent, /HTTP 仅支持本地回环地址/)
-
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
-    setter.call(baseUrlInput, 'proxy.example.com/gateway/v1/chat/completions')
-    baseUrlInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  })
-  await act(async () => {
-    baseUrlInput.dispatchEvent(new dom.window.FocusEvent('blur', { bubbles: false }))
-    baseUrlInput.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }))
-  })
-  assert.equal(currentConfig().baseUrl, 'https://proxy.example.com/gateway/v1/chat/completions')
-  assert.match(host.querySelector('.tnd-endpoint').textContent, /POST https:\/\/proxy\.example\.com\/gateway\/v1beta\/decisions$/)
-
-  // 切换到 JEV 兼容接口：保留自定义接口地址并映射为 /v1/systemone
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
-    setter.call(provider, 'jev-compatible')
-    provider.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    provider.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-  })
-  assert.deepEqual(plain(calls.at(-1)), ['narrative-damper:update', { values: { provider: 'jev-compatible', model: 'jev-1.13.0', keyName: 'TYPESAFE_API_KEY', baseUrl: 'https://proxy.example.com/gateway/v1/chat/completions' } }])
-  assert.match(host.querySelector('.tnd-endpoint').textContent, /POST https:\/\/proxy\.example\.com\/gateway\/v1\/systemone$/)
-
-  // 切回 OpenAI 兼容接口供后续断言使用
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
-    setter.call(provider, 'openai-compatible')
-    provider.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    provider.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-  })
-  assert.match(host.querySelector('.tnd-endpoint').textContent, /POST https:\/\/proxy\.example\.com\/gateway\/v1\/decisions$/)
-
   // 阈值：填 0.9 后失焦提交，面板先按 0.50–0.95 收紧。
-  // 换提供方会让「自定义接口地址」那一行插进来，行的位置全变，必须重新取节点。
   const threshold = [...host.querySelectorAll('input[type="number"]')][0]
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
@@ -349,17 +284,6 @@ test('面板真的会把改动写给宿主：开关、提供方、阈值各走�
   })
   const thresholdCall = calls.filter(([name, args]) => name === 'narrative-damper:update' && args.values.godmodeThreshold !== undefined).at(-1)
   assert.deepEqual(plain(thresholdCall[1]), { values: { godmodeThreshold: 0.9 } })
-
-  // 测试连接：真发一次宿主调用并把结果显示出来
-  const testButton = [...host.querySelectorAll('button')].find(button => button.textContent === '测试连接')
-  await act(async () => { testButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  const probeCall = plain(calls.at(-1))
-  assert.equal(probeCall[0], 'narrative-damper:test')
-  // 送来的是面板当前这一份配置：前两次保存的改动都在里面
-  assert.equal(probeCall[1].config.godmodeThreshold, 0.9)
-  assert.equal(probeCall[1].config.provider, 'openai-compatible')
-  assert.equal(probeCall[1].config.model, 'gpt-6-luna')
-  assert.match(host.textContent, /连接正常/)
 
   // 命运之骰同款 ? / × 说明气泡：点开变 ×，出现标题栏 + 多段正文 + 右上角「收起」按钮。
   assert.equal(host.querySelectorAll('.tnd-help-pop').length, 0)
@@ -382,9 +306,10 @@ test('面板真的会把改动写给宿主：开关、提供方、阈值各走�
   assert.equal(topHelp.textContent, '?')
   assert.equal(topHelp.getAttribute('aria-expanded'), 'false')
 
-  // 所有主要配置项（含决策服务提供方、决策模型名称、判定阈值）都有独立问号且不触发保存。
+  assert.ok(host.querySelector('[data-slot="damperDecision"]'))
+  // 所有主要配置项（含判定阈值）都有独立问号且不触发保存。
   const callsBeforeHelp = calls.length
-  for (const label of ['查看说明：决策服务提供方', '查看说明：决策模型名称', '查看说明：判定阈值']) {
+  for (const label of ['查看说明：判定阈值']) {
     const btn = [...host.querySelectorAll('button.tnd-help-btn')].find(button => button.getAttribute('aria-label') === label)
     assert.ok(btn, `应当存在 ${label}`)
   }

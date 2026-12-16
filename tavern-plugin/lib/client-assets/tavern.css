@@ -3899,6 +3899,14 @@ html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind
 .dsh-tavern-global-settings .dsh-tavern-settings-copy > strong { display: block; font-size: 13px; font-weight: 500; }
 .dsh-tavern-global-settings .dsh-tavern-settings-desc { display: block; margin: 3px 0 0; font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
 
+/* Decision models: the default decision model, then the connection editor. */
+.dsh-decision-models { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 0; }
+.dsh-decision-models strong { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 12px; font-size: 13px; font-weight: 600; }
+.dsh-decision-models small { overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }
+.dsh-decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dsh-decision-actions button:disabled { opacity: .5; cursor: default; }
+.dsh-decision-actions [role=alert] { color: var(--dsw-alias-label-danger, #b04432); }
+
 /* Workbench search reuses the global cards, rows and switches. */
 .dsh-tavern-web-settings { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .dsh-tavern-global-settings .dsh-tavern-web-source { display: flex; flex: 1; flex-wrap: nowrap; justify-content: flex-start; gap: 10px; min-height: 0; padding: 0; }

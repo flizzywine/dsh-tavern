@@ -633,7 +633,7 @@ const status = await ctx.tavern.decisionJudgeStatus()
 // {
 //   available: true,
 //   provider: 'gemini',
-//   model: 'gemini-decision-1',
+//   model: 'gemini-decision-2',
 //   capabilities: { noul: true, choice: true, score: true },
 //   // 不可用时附带 reason: 'NOT_CONFIGURED' | 'INVALID_CONFIG' | 'UNAVAILABLE'
 // }
