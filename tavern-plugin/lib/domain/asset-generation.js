@@ -544,25 +544,36 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
           cost:await charge(reply, status.model, {prompt, width, height, quality, references:images})}
       } finally { controllers.delete(key) }
     },
-    // 自动选角 (auto cast): the prompt and output of one automatic picture, from the same templates as the asset pictures. figure {ref, name, emotions}: its 外貌 is its 配图 人物库 record's (方案甲), else `appearance`
-    // Before the record exists, appearance comes from the assistant. 画风 is the card's chain (我的画风, the card, its packs).
-    async autoPrompt({kind, figure, emotionId, userPrompt = '', fromSettei = false, appearance = '', cardPath}) {
-      assert(['identity-settei','sprite'].includes(kind), 'INVALID_ARGUMENT', '未知素材类型')
-      const chain = await genStyle.links({cardPath})
+    // Automatic pictures use the same templates as asset pictures. Before the character record exists, appearance and
+    // clothing come from the casting assistant. 画风 is the card's chain (我的画风, the card, its packs).
+    async autoPrompt({kind, figure, emotionId, userPrompt = '', fromSettei = false, appearance = '', wear = '', cardPath}) {
+      assert(['identity-settei','sprite','background'].includes(kind), 'INVALID_ARGUMENT', '未知素材类型')
       const drawn = kind === 'identity-settei' ? 'settei' : kind
-      const use = assetStyleUse(drawn), style = genStyle.resolve(chain, genStyleUse(use)).id
+      const use = assetStyleUse(drawn), styled = genStyle.resolve(await genStyle.links({cardPath}), genStyleUse(use))
+      const promptPreset = styled.backgroundStyle ? NO_STYLE : styled.id
+      if (kind === 'background') {
+        assert(typeof userPrompt === 'string' && userPrompt.trim(), 'INVALID_ARGUMENT', '请描述需要的背景')
+        const backgroundStyle = styled.backgroundStyle
+        return {prompt:composeAssetPrompt(await readTemplate(kind), assetPromptValues({kind, userPrompt, backgroundStyle})), output:assetOutput(kind), promptPreset, usage:use}
+      }
       // A figure with no enabled outfit uses the character record's default.
       const stored = (await getLibrary()?.getPackSnapshot({packId:figure.ref.packId}))?.figures?.[figure.ref.figureId]
       const enabled = stored?.outfits.find(row => row.enabled)
       const linked = await linkedAppearance({packId:figure.ref.packId, figureId:figure.ref.figureId, outfitKey:enabled?.key ?? null})
       const emotion = emotionId === undefined ? undefined : matchBubbleMood(emotionId, figure.emotions || []) || figure.emotions?.find(row => row.id === emotionId)
       const values = assetPromptValues({kind:drawn, figure:{name:figure.name, emotions:figure.emotions, identityAppearance:linked?.identityAppearance || appearance, identityBack:linked?.identityBack || ''},
-        outfit:{label:enabled?.label || linked?.outfitName, outfitAppearance:linked?.outfitAppearance || '', outfitBack:linked?.outfitBack || '', base:true},
+        outfit:{label:enabled?.label || linked?.outfitName, outfitAppearance:linked?.outfitAppearance || wear, outfitBack:linked?.outfitBack || '', base:true},
         emotion, userPrompt, references:fromSettei ? [{role:roles.identityOutfit}] : []})
-      return {prompt:composeAssetPrompt(await readTemplate(drawn), values), output:assetOutput(drawn), promptPreset:style === PACK_BACKGROUND_STYLE ? NO_STYLE : style, usage:use}
+      return {prompt:composeAssetPrompt(await readTemplate(drawn), values), output:assetOutput(drawn), promptPreset, usage:use}
     },
     // 自动选角's cheap checks of one picture (decode, size, transparency, edge contact): the same as a drawn candidate's.
     autoCheck: (data, kind) => pictureChecks(data, kind),
+    // 自动背景's picture as a background is stored: PNG, cropped to 16:9 from the centre (the same as an accepted background).
+    async autoBackground(data) {
+      const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+      assert(coverImageType(bytes), 'GENERATION_FAILED', '生图渠道返回的不是 PNG、JPEG 或 WebP 图片')
+      return cropAssetBackground(await coverImageAsPng(bytes))
+    },
     // The 画风 menu of a pack (packId) or a card (cardPath): the styles it may choose (the card's and the pack's own, the image
     // plugin's that add a painting style), its stored values and what each use resolves to now, with where it comes from.
     // `kind` (an asset kind) adds `current`: the generation dialog's default for it, and its use.

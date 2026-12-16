@@ -144,7 +144,7 @@ exports.apply = function(ctx) {
   // with the form opening right under its row; actions are a quiet trash icon or ⋯; a dashed ＋ adds. No grey subtitles:
   // a row shows its name and, only when something is wrong, a ⚠ chip. Explanations live behind a 「?」.
   // services are named by what they are (never by mechanism): the kind's label from providerKinds (params.js PROVIDER_KINDS).
-  const KIND_NOTES = {qwen:(globalThis.__dshTavernT?.("ttsClient.cd135ecb") ?? "阿里云百炼，按字数计费"),'fish-audio':(globalThis.__dshTavernT?.("ttsClient.451be981") ?? "模型在人物「声音」里选"),'openai-compatible':(globalThis.__dshTavernT?.("ttsClient.1416c31a") ?? "任何语音接口：OpenAI 兼容、火山方舟 Agent Plan，或自己填请求和返回格式"),azure:(globalThis.__dshTavernT?.("ttsClient.f4225a3e") ?? "微软 Azure 语音，按字符计费"),volcengine:(globalThis.__dshTavernT?.("ttsClient.2ebb2cec") ?? "豆包语音，按字数计费"),minimax:(globalThis.__dshTavernT?.("ttsClient.c6aa9ece") ?? "MiniMax 语音，按字符计费；模型在人物「声音」里选")}
+  const KIND_NOTES = {qwen:(globalThis.__dshTavernT?.("ttsClient.cd135ecb") ?? "阿里云百炼，按字数计费"),'fish-audio':(globalThis.__dshTavernT?.("ttsClient.27fa79d2") ?? "官方云端或自托管"),'openai-compatible':(globalThis.__dshTavernT?.("ttsClient.dd178617") ?? "任意 HTTP 语音接口"),azure:(globalThis.__dshTavernT?.("ttsClient.f4225a3e") ?? "微软 Azure 语音，按字符计费"),volcengine:(globalThis.__dshTavernT?.("ttsClient.8886b43b") ?? "豆包语音或方舟 Agent Plan"),minimax:(globalThis.__dshTavernT?.("ttsClient.7e8b5e84") ?? "MiniMax 语音，按字符计费")}
   const COMMON_KINDS = ['fish-audio','qwen','azure']
   // async synthesis jobs expose safe codes, never upstream response bodies.
   const FISH_ERRORS = {FISH_AUTH_FAILED:(globalThis.__dshTavernT?.("ttsClient.a6c4aa3c") ?? "服务要求鉴权，请填写或检查 API Key 与访问权限"),FISH_BILLING_REQUIRED:(globalThis.__dshTavernT?.("ttsClient.9f98143b") ?? "Fish Audio 额度或余额不足（402），未切换付费模型"),FISH_RATE_LIMITED:(globalThis.__dshTavernT?.("ttsClient.0757ba60") ?? "Fish Audio 请求受限（429），请稍后重试"),FISH_REQUEST_FAILED:(globalThis.__dshTavernT?.("ttsClient.17c255b6") ?? "Fish Audio 请求失败，请检查声音模型 ID 与服务状态")}
@@ -231,7 +231,7 @@ exports.apply = function(ctx) {
       h('span',{className:'dtts-confirm-actions'},h(Button,{onClick:onNo},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h('button',{ref,type:'button',className:'dtts-button is-danger',onClick:onYes},yes)))
   }
   // 最近用过的网址 (settings.js useEndpoint): a ⌄ at the end of a saved service's Base URL lists the pairs of 网址 + API Key it
-  // worked with, the latest first (owner 11-19 review: A's drop-down, the triangle alone, no names). Picking a row switches both
+  // worked with, the latest first. Picking a row switches both
   // at once; ✕ forgets one; 清空记录… forgets them all after one confirmation. Keys show as their last 4 characters only.
   // `act(op, args)` runs one op on the owner's own service ('use' {entry} · 'forget' {entry} · 'clear'): the owner
   // (ServicesSection recentAct, ModelEndpoints) maps them onto its own control methods.
@@ -391,8 +391,8 @@ exports.apply = function(ctx) {
     const textField = ({label,value,onCommit,secret=false,placeholder='',lines=false}) => InlineField
       ? h(InlineField,{label,hideLabel:true,value,onCommit,secret,placeholder,trim:!secret,...(lines ? {multiline:true,lines:true} : {})})
       : h(lines ? 'textarea' : 'input',{'aria-label':label,value,placeholder,...(lines ? {rows:4} : {type:secret ? 'password' : 'text',autoComplete:secret ? 'new-password' : 'off'}),spellCheck:false,onChange:e => onCommit(e.target.value)})
-    const menu = props => InlineField ? h(InlineField,{kind:'menu',hideLabel:true,...props,options:props.options.map(([value,label]) => ({value,label})),onCommit:props.onChange}) : h(Choices,props)
-    const cloudFish = config => (config?.url || '').replace(/\/+$/, '') === 'https://api.fish.audio'
+    const menu = props => InlineField ? h(InlineField,{kind:'menu',hideLabel:true,...props,options:props.options.map(([value,label,note]) => ({value,label,...(note ? {note} : {})})),onCommit:props.onChange}) : h(Choices,props)
+    // 自定义协议 alone may run without a key (its own headers say whether a request carries one).
     const customKind = kind => kind === 'openai-compatible'
     const [state,loadError] = data
     const [kinds,setKinds] = React.useState([]), [editor,setEditor] = React.useState(null), [message,setMessage] = React.useState(''), [busy,setBusy] = React.useState(false),
@@ -403,7 +403,7 @@ exports.apply = function(ctx) {
     const patch = values => setEditor(e => ({...e,...values}))
     const descriptor = kind => kinds.find(k => k.kind === kind)
     const kindLabel = kind => descriptor(kind)?.label || kind
-    // a new service starts from its fields' defaults; 自定义语音服务 from its default preset's whole connection.
+    // a new service starts from its fields' defaults; 自定义协议 from its default preset's whole connection.
     const defaults = kind => { const d = descriptor(kind), fields = Object.fromEntries((d?.fields || []).filter(f => !f.secret && f.default !== undefined).map(f => [f.key,f.default]))
       return d?.presets ? {...d.presets[fields.preset]} : fields }
     function uniqueId(kind) {
@@ -416,15 +416,14 @@ exports.apply = function(ctx) {
       if (!taken.has(base)) return base
       for (let n = 2; ; n++) if (!taken.has(base + ' ' + n)) return base + ' ' + n
     }
-    function chooseKind(kind, custom = false) {
-      const config = defaults(kind)
-      if (custom && kind === 'fish-audio') config.url = ''
-      patch({kind,id:uniqueId(kind),label:custom ? (globalThis.__dshTavernT?.("assetPackVoiceUi.1a35103a") ?? "自定义语音服务") : uniqueLabel(kind),config,secrets:{},probe:null,custom:custom || customKind(kind)})
+    // 显示名称 follows the chosen 协议类型 until the owner types a name of their own.
+    function chooseKind(kind) {
+      setEditor(e => ({...e,kind,id:uniqueId(kind),label:e.label && e.label !== e.autoLabel ? e.label : uniqueLabel(kind),autoLabel:uniqueLabel(kind),config:defaults(kind),secrets:{},probe:null,custom:customKind(kind)}))
     }
     const close = () => { setEditor(null); setTesting(false) }
     const startAdd = () => { setMessage(''); setConfirm(null); setEditor({mode:'add',kind:'',id:'',label:'',config:{},secrets:{},probe:null}) }
     const toggleEdit = p => { setMessage(''); setConfirm(null); if (editor?.mode === 'edit' && editor.id === p.id) return close()
-      setEditor({mode:'edit',kind:p.kind,id:p.id,label:p.label,config:{...defaults(p.kind),...p.config},originalUrl:p.config.url,secrets:{},stored:p.secrets || {},expectedRevision:p.revision,probe:null,custom:p.category === 'custom' || customKind(p.kind) || p.kind === 'fish-audio' && !cloudFish(p.config)}) }
+      setEditor({mode:'edit',kind:p.kind,id:p.id,label:p.label,config:{...defaults(p.kind),...p.config},originalUrl:p.config.url,secrets:{},stored:p.secrets || {},expectedRevision:p.revision,probe:null,custom:customKind(p.kind)}) }
     const typedSecrets = () => ({...(editor.originalUrl !== undefined && editor.originalUrl !== editor.config.url ? {key:''} : {}),...editor.secrets})
     // 测试 (the API Key row): one real minimal request (see settings.js check()); the saved row picks up the result.
     const probe = async () => {
@@ -452,7 +451,7 @@ exports.apply = function(ctx) {
         ...(editor.expectedRevision ? {expectedRevision:editor.expectedRevision} : {}),...(Object.keys(secrets).length ? {secrets} : {})})
       close(); setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.38857f6c", { p0: saved.label }) : ('已保存「' + saved.label + '」')))
     })
-    // A saved service saves each field when it is left, like every other setting (owner 11-08: no 取消 / 保存 row); the
+    // A saved service saves each field when it is left, like every other setting (no 取消 / 保存 row); the
     // row's state then checks the new connection by itself (a free check) or says 未测试.
     const commit = values => {
       const next = {...editor,...values,probe:music && values.config?.url === editor.config.url && !values.secrets ? editor.probe : null}
@@ -471,7 +470,7 @@ exports.apply = function(ctx) {
     const recentAct = p => (op,args) => call(RECENT_METHODS[op],{id:p.id,...(op === 'use' ? {expectedRevision:p.revision} : {}),...args})
     // a pair picked from 最近用过的网址 was saved by the server: the open form takes the saved row as it is now.
     const recentDone = (done, saved) => {
-      if (saved) setEditor(e => e?.mode === 'edit' && e.id === saved.id ? {...e,label:saved.label,config:{...defaults(saved.kind),...saved.config},originalUrl:saved.config.url,secrets:{},stored:saved.secrets || {},expectedRevision:saved.revision,probe:null,custom:saved.kind === 'fish-audio' ? !cloudFish(saved.config) : e.custom} : e)
+      if (saved) setEditor(e => e?.mode === 'edit' && e.id === saved.id ? {...e,label:saved.label,config:{...defaults(saved.kind),...saved.config},originalUrl:saved.config.url,secrets:{},stored:saved.secrets || {},expectedRevision:saved.revision,probe:null} : e)
       setMessage(done)
     }
     // The state word of a saved service is its 测试: pressing it checks the connection again.
@@ -487,8 +486,7 @@ exports.apply = function(ctx) {
       setConfirm(null); if (editor?.id === p.id) close(); setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.e6cdeb59", { p0: p.label }) : ('已删除「' + p.label + '」')))
     })
     const fieldView = f => {
-      const value = editor.config[f.key] ?? '', set = v => commit({config:{...editor.config,[f.key]:v},
-        ...(f.key === 'url' ? {custom:editor.kind === 'fish-audio' ? !cloudFish({url:v}) : editor.custom} : {})})
+      const value = editor.config[f.key] ?? '', set = v => commit({config:{...editor.config,[f.key]:v}})
       // a preset is a starting point: picking one fills the whole connection (the typed address stays when it has none).
       if (f.type === 'preset') { const presets = descriptor(editor.kind).presets
         return h(Field,{key:f.key,label:f.label},menu({label:f.label,value,options:f.options,onChange:v => commit({config:{...presets[v],url:presets[v].url || editor.config.url || ''}})})) }
@@ -500,7 +498,7 @@ exports.apply = function(ctx) {
         h(RecentEndpoints,{service:saved,act:recentAct(saved),disabled:busy,onDone:recentDone})))
       return h(Field,{key:f.key,label:f.label,help:f.help,top:f.type === 'lines'},textField({label:f.label,value:String(value),placeholder:f.placeholder || (f.required ? '' : (globalThis.__dshTavernT?.("speechRecognitionUi.924b8c1d") ?? "选填")),lines:f.type === 'lines',onCommit:set}))
     }
-    // The API Key field: a stored key shows as dots; × at the field's end clears it (owner 11-08). A new service tests
+    // The API Key field: a stored key shows as dots; × at the field's end clears it. A new service tests
     // from the field's end before it is added; a saved one tests from its state word.
     const costly = editor ? costlyCheck(editor.kind,editor.config) : false
     const secretField = (f,last) => { const stored = editor.stored?.[f.key]?.configured && !Object.hasOwn(editor.secrets,f.key)
@@ -520,18 +518,31 @@ exports.apply = function(ctx) {
       return h(Field,{label:(globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型"),help,warning},menu({label:(globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型"),value:saved.defaultModelMissing ? editor.config.defaultModel : saved.defaultModel,
         options:[...(saved.defaultModelMissing ? [[editor.config.defaultModel,editor.config.defaultModel]] : []),...models.map(m => [m.id,m.label])],onChange:id => commit({config:{...editor.config,defaultModel:id}})}))
     }
+    // 协议类型 is the form's first row: a dropdown while adding from ＋ (each kind with its one-line note), fixed text once
+    // the service exists or its row was picked from the list.
+    const kindRow = kind => {
+      const label = (globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型")
+      if (editor.mode !== 'add' || editor.fixed) return h(Field,{label},h('span',{className:'dtts-value'},kind.protocolLabel || kind.label))
+      return h(Field,{label},menu({label,value:editor.kind,placeholder:(globalThis.__dshTavernT?.("speechRecognitionUi.e206897e") ?? "选择协议类型"),
+        options:kinds.map(k => [k.kind,music ? k.label + ' · ' + k.protocolLabel : k.label,KIND_NOTES[k.kind]]),onChange:chooseKind}))
+    }
     function Form() {
       const kind = descriptor(editor.kind)
-      if (!kind) return null
-      return h('div',{className:'dtts-form',role:'group','aria-label':editor.mode === 'add' ? (music ? (globalThis.__dshTavernT?.("ttsClient.cd344db5") ?? "添加音乐生成服务") : (globalThis.__dshTavernT?.("ttsClient.7fb56288") ?? "添加语音服务")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: editor.label }) : ('编辑 ' + editor.label))},
-        h(Field,{label:(globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型")},kind.protocolLabel || (editor.custom && editor.kind === 'fish-audio' ? (globalThis.__dshTavernT?.("ttsClient.f087a588") ?? "自定义 Fish 协议") : kind.label)),
+      const title = editor.mode === 'add' ? (music ? (globalThis.__dshTavernT?.("ttsClient.cd344db5") ?? "添加音乐生成服务") : (globalThis.__dshTavernT?.("ttsClient.7fb56288") ?? "添加语音服务")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: editor.label }) : ('编辑 ' + editor.label))
+      // ＋ opens the form on its 协议类型 alone; the rest follows the kind picked.
+      if (!kind) return h('div',{className:'dtts-form',role:'group','aria-label':title},kindRow(null),
+        h('div',{className:'dtts-actions'},h('span',{className:'dtts-actions-start'}),h(Button,{onClick:close},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))
+      // a field with `shownWith` (params.js) is asked only while the connection has those values.
+      const shown = f => !f.shownWith || Object.entries(f.shownWith).every(([key,value]) => editor.config[key] === value)
+      return h('div',{className:'dtts-form',role:'group','aria-label':title},
+        kindRow(kind),
         h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称")},textField({label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称"),value:editor.label,onCommit:label => commit({label})})),
-        kind.fields.filter(f => !f.secret && !f.more && (!music || f.key !== 'model')).map(fieldView),
+        kind.fields.filter(f => !f.secret && !f.more && shown(f) && (!music || f.key !== 'model')).map(fieldView),
         kind.fields.filter(f => f.secret).map((f,i,all) => secretField(f,i === all.length - 1)),
         music && (editor.probe?.models?.length > 0 ? fieldView({...kind.fields.find(f => f.key === 'model'), search:(globalThis.__dshTavernT?.("ttsClient.2ff212d6") ?? "按模型名称或 ID 筛选"), options:editor.probe.models.map(m => [m.id,m.label])}) : h(Field,{label:(globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型")},h('span',{className:'dtts-muted'},testing ? (globalThis.__dshTavernT?.("ttsClient.8323dbe9") ?? "正在获取模型…") : editor.probe ? (globalThis.__dshTavernT?.("ttsClient.bdebe951") ?? "未获取到可选模型，可手填 ID") : (globalThis.__dshTavernT?.("ttsClient.1b08fbe3") ?? "填写 Base URL 和 API Key 后，点击获取模型")))),
         music && editor.probe && h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.a1349707") ?? "手填模型 ID")},textField({label:(globalThis.__dshTavernT?.("ttsClient.a1349707") ?? "手填模型 ID"),value:editor.config.model || '',onCommit:model => commit({config:{...editor.config,model}})})),
         modelField(),
-        // 自定义语音服务: the preset fills the request and response; they sit under 高级.
+        // 自定义协议: the preset fills the request and response; they sit under 高级.
         kind.fields.some(f => f.more) && h('details',{className:'dtts-details'},h('summary',null,(globalThis.__dshTavernT?.("ttsClient.54e90333") ?? "高级：请求与返回格式")),kind.fields.filter(f => f.more).map(fieldView)),
         // a new service with no key field (a local server) tests from its own row before it is added.
         editor.mode !== 'edit' && !kind.fields.some(f => f.secret) && h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.7328deeb") ?? "连接")},h('span',{className:'dtts-key-row'},h('span',{className:'dtts-value'}),h(Button,{link:true,disabled:testing || busy,onClick:probe},(globalThis.__dshTavernT?.("ttsClient.0b5d7ed5") ?? "测试")))),
@@ -581,11 +592,7 @@ exports.apply = function(ctx) {
         unset.map(kind => { const open = editor?.mode === 'add' && editor.fixed && editor.kind === kind; return h('li',{key:'+' + kind,'data-open':open || undefined},
           h(Line,{title:kindLabel(kind),open,onOpen:() => startKind(kind),warn:StateWord(['idle',(globalThis.__dshTavernT?.("common.55a04b58") ?? "未设置")])}),open && h('div',{className:'dtts-adding-fixed'},Form())) }),
         external.map(p => h('li',{key:p.id},h(Line,{title:p.label || kindLabel(p.kind),warn:StateWord(runningState(p))})))),
-      editor?.mode === 'add' && !editor.fixed ? h('div',{className:'dtts-adding'},
-          h('div',{className:'dtts-adding-head'},h('span',{className:'dtts-label'},(globalThis.__dshTavernT?.("speechRecognitionUi.e206897e") ?? "选择协议类型")),!editor.kind && h(Button,{link:true,onClick:close},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))),
-          h('div',{className:'dtts-kinds',role:'radiogroup','aria-label':(globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型")},!music && h('button',{type:'button',role:'radio',className:'dtts-kind','aria-checked':!!editor.custom && editor.kind === 'fish-audio',onClick:() => chooseKind('fish-audio',true)},(globalThis.__dshTavernT?.("ttsClient.f087a588") ?? "自定义 Fish 协议")),kinds.map(k => h('button',{key:k.kind,type:'button',role:'radio',className:'dtts-kind','aria-checked':editor.kind === k.kind && !(editor.custom && k.kind === 'fish-audio'),
-            title:KIND_NOTES[k.kind] || undefined,onClick:() => chooseKind(k.kind)},music ? k.label + ' · ' + k.protocolLabel : k.label))),
-          editor.kind && Form())
+      editor?.mode === 'add' && !editor.fixed ? h('div',{className:'dtts-adding'},Form())
         : state && h(AddRow,{label:music ? (globalThis.__dshTavernT?.("ttsClient.cd344db5") ?? "添加音乐生成服务") : (globalThis.__dshTavernT?.("ttsClient.dad2c788") ?? "添加其他语音服务"),disabled:busy,onClick:startAdd}),
       h(Status,{label:(globalThis.__dshTavernT?.("ttsClient.d42da9e2") ?? "服务状态")},message))
   }

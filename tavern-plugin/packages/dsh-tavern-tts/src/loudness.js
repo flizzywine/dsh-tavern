@@ -32,6 +32,34 @@ export function measureVoiceLoudness(bytes) {
   return voiceLoudnessGain(lufs, truePeak)
 }
 
+// A voice heard as it streams (a realtime session) is held to the same target as every synthesized line. Its level is
+// measured over the last STREAM_WINDOW_SECONDS of what it has said, at 0.5, 1, 2, 4 and 8 s of speech and every 8 s after;
+// until the first measure it plays as sent. add() takes 16-bit little-endian mono PCM and returns the new gain when it has
+// moved by STREAM_STEP_DB or more (else null).
+const STREAM_WINDOW_SECONDS = 10, STREAM_REFRESH_SECONDS = 8, STREAM_STEP_DB = 0.5
+export function createStreamLoudness(rate, measure = measurePcmLoudness) {
+  const chunks = []
+  let held = 0, heard = 0, next = rate / 2, last = null
+  return {
+    add(bytes) {
+      const pcm = new Float32Array(bytes.length >> 1)
+      for (let i = 0; i < pcm.length; i++) pcm[i] = bytes.readInt16LE(i * 2) / 32768
+      chunks.push(pcm); held += pcm.length; heard += pcm.length
+      while (held - chunks[0].length >= rate * STREAM_WINDOW_SECONDS) held -= chunks.shift().length
+      if (heard < next) return null
+      next = heard < rate * STREAM_REFRESH_SECONDS ? heard * 2 : heard + rate * STREAM_REFRESH_SECONDS
+      const all = new Float32Array(held)
+      let at = 0
+      for (const chunk of chunks) { all.set(chunk, at); at += chunk.length }
+      const {lufs, truePeak} = measure([all], rate)
+      if (lufs === null || truePeak === null) return null
+      const loudness = voiceLoudnessGain(lufs, truePeak)
+      if (last && Math.abs(loudness.gainDb - last.gainDb) < STREAM_STEP_DB) return null
+      return last = loudness
+    },
+  }
+}
+
 // Loudness is optional metadata: an analyzer failure must not discard paid audio.
 export async function measureVoiceLoudnessSafely(bytes, measure = measureVoiceLoudness) {
   try { return await measure(bytes) } catch { return voiceLoudnessGain(null, null) }

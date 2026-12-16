@@ -225,12 +225,15 @@ test('without optional sidebar only the settings fallback is registered',async (
   f.dispose();assert.equal(f.slots.size,0)
 })
 
-test('add service: dashed ＋ → type → name / region / key; explicit test shows the result; save never tests; two instances of one type',async () => {
+test('add service: dashed ＋ → 协议类型 dropdown first → name / region / key; explicit test shows the result; save never tests; two instances of one type',async () => {
   const f = fixture({configured:[],external:false})
   await withDom(async root => {
     await act(async () => root.render(React.createElement(f.tabs.get('dsh-tts:voice').component))); await settle()
     await click(byLabel('添加其他语音服务'))
-    assert.deepEqual([...document.querySelectorAll('.dtts-kind')].map(b => b.textContent),['自定义 Fish 协议','通义千问','Azure','Fish Audio','火山引擎','MiniMax','自定义语音服务'])
+    // one 协议类型 choice (one Fish), the form's first row; nothing else is asked before a kind is picked.
+    assert.deepEqual([...document.querySelectorAll('[role=radiogroup][aria-label="协议类型"] [role=radio]')].map(b => b.textContent),['通义千问','Azure','Fish Audio','火山引擎','MiniMax','自定义协议'])
+    assert.equal(document.querySelector('.dtts-adding .dtts-form .dtts-field')?.contains(document.querySelector('[role=radiogroup][aria-label="协议类型"]')),true)
+    assert.equal(byLabel('显示名称'),null)
     await click(radio('协议类型','通义千问'))
     assert.equal(byLabel('显示名称').value,'通义千问'); assert.equal(checked('区域'),'中国内地')
     assert.ok(byLabel('服务 ID') === null) // ids are never shown
@@ -251,7 +254,7 @@ test('add service: dashed ＋ → type → name / region / key; explicit test sh
     await click(row('我的千问'))
     assert.ok(row('我的千问').closest('li').querySelector('[aria-label="API Key"]') === byLabel('API Key'))
     // a saved service: × at the key field's end clears a stored key; no 测试 / 取消 / 保存 — each field saves when it is
-    // left, and the row's state word is its 测试 (owner 11-08).
+    // left, and the row's state word is its 测试.
     assert.deepEqual([...byLabel('API Key').closest('.dtts-key-row').querySelectorAll('button')].map(b => b.getAttribute('aria-label')),['清除 API Key'])
     assert.equal(byLabel('API Key').value,''); assert.match(byLabel('API Key').placeholder,/已保存$/)
     const form = row('我的千问').closest('li').querySelector('.dtts-form')
@@ -405,21 +408,20 @@ test('add Fish Audio end to end: no key refused by 测试 and 添加 alike, a re
 })
 
 // pick a preset; only 服务地址 and API Key show, the request and response sit under 高级.
-test('自定义语音服务 starts from a preset, keeps the request and response under 高级 and saves the whole connection',async () => {
+test('自定义协议 starts from a preset, keeps the request and response under 高级 and saves the whole connection',async () => {
   const f = fixture({configured:[],external:false})
   await withDom(async root => {
     await act(async () => root.render(React.createElement(f.tabs.get('dsh-tts:voice').component))); await settle()
-    await click(byLabel('添加其他语音服务')); await click(radio('协议类型','自定义语音服务'))
+    await click(byLabel('添加其他语音服务')); await click(radio('协议类型','自定义协议'))
     assert.equal(radio('预设','OpenAI 兼容').getAttribute('aria-checked'),'true')
     const more = document.querySelector('.dtts-form details')
     assert.equal(more.open,false); assert.ok(more.contains(byLabel('请求体模板'))); assert.equal(more.contains(byLabel('Base URL')),false)
-    await click(radio('预设','火山方舟 Agent Plan'))
-    assert.equal(byLabel('Base URL').value,'https://openspeech.bytedance.com')
-    await change('API Key','mock-plan-key'); await click('添加'); await settle()
+    // 方舟 Agent Plan is 火山引擎's 接入方式 now, not a preset here.
+    assert.deepEqual([...document.querySelectorAll('[role=radiogroup][aria-label="预设"] [role=radio]')].map(b => b.textContent),['OpenAI 兼容','从空白开始'])
+    await change('Base URL','https://tts.example'); await change('API Key','mock-key'); await click('添加'); await settle()
     const saved = f.calls.find(c=>c.method==='saveService').args
-    assert.equal(saved.kind,'openai-compatible'); assert.equal(saved.config.preset,'volc-agent-plan')
-    assert.equal(saved.config.speechPath,'/api/v3/plan/tts/unidirectional'); assert.match(saved.config.headers,/X-Api-Key: \{\{key\}\}/)
-    assert.deepEqual(saved.secrets,{key:'mock-plan-key'}); assert.equal(JSON.stringify(saved.config).includes('mock-plan-key'),false)
+    assert.equal(saved.kind,'openai-compatible'); assert.equal(saved.label,'自定义协议'); assert.equal(saved.config.preset,'openai'); assert.equal(saved.config.url,'https://tts.example')
+    assert.deepEqual(saved.secrets,{key:'mock-key'}); assert.equal(JSON.stringify(saved.config).includes('mock-key'),false)
   })
   f.dispose()
 })
@@ -433,19 +435,37 @@ test('Volcengine service form uses one new-console API Key and no App ID',async 
     assert.equal(byLabel('Access Key'),null)
     assert.equal(byLabel('API Key').type,'password')
     await change('API Key','mock-new-console-key'); await click('添加'); await settle()
-    assert.deepEqual(f.calls.find(c=>c.method==='saveService').args,{id:'volc',kind:'volcengine',label:'火山引擎',config:{resourceId:'seed-tts-2.0'},secrets:{key:'mock-new-console-key'}})
+    assert.deepEqual(f.calls.find(c=>c.method==='saveService').args,{id:'volc',kind:'volcengine',label:'火山引擎',config:{access:'speech',resourceId:'seed-tts-2.0'},secrets:{key:'mock-new-console-key'}})
     assert.equal(f.calls.some(c=>c.method==='probeService' || c.method==='testService'),false)
     assert.equal(document.body.innerHTML.includes('mock-new-console-key'),false)
   })
   f.dispose()
 })
 
+// 方舟 Agent Plan is a 接入方式 of 火山引擎: picking it hides 资源 ID (the plan serves only 2.0). 显示名称 follows the
+// 协议类型 picked until the owner types a name of their own.
+test('火山引擎 › 接入方式 方舟 Agent Plan; 显示名称 follows the 协议类型 until typed',async () => {
+  const f = fixture({configured:[],external:false})
+  await withDom(async root => {
+    await act(async () => root.render(React.createElement(f.tabs.get('dsh-tts:voice').component))); await settle()
+    await click(byLabel('添加其他语音服务')); await click(radio('协议类型','通义千问')); await click(radio('协议类型','火山引擎'))
+    assert.equal(byLabel('显示名称').value,'火山引擎')
+    assert.equal(checked('接入方式'),'豆包语音'); assert.ok(byLabel('资源 ID'))
+    await click(radio('接入方式','方舟 Agent Plan')); assert.equal(byLabel('资源 ID'),null)
+    await change('显示名称','我的套餐'); await click(radio('协议类型','MiniMax')); await click(radio('协议类型','火山引擎'))
+    assert.equal(byLabel('显示名称').value,'我的套餐')
+    await click(radio('接入方式','方舟 Agent Plan'))
+    await change('API Key','mock-plan-key'); await click('添加'); await settle()
+    assert.deepEqual(f.calls.find(c=>c.method==='saveService').args,{id:'volc',kind:'volcengine',label:'我的套餐',config:{access:'agent-plan',resourceId:'seed-tts-2.0'},secrets:{key:'mock-plan-key'}})
+  })
+  f.dispose()
+})
 // the figure voice page's 在线 TTS list hands over once — its dashed ＋ opens
-// 添加语音服务 with 自定义语音服务 chosen; a custom row's 去设置 opens that very service, not the first of its type.
+// 添加语音服务 with 自定义协议 chosen; a custom row's 去设置 opens that very service, not the first of its type.
 test('focus hand-over: add opens 添加语音服务 with the type chosen; an id opens that saved service',async () => {
   const configured = [{id:'openai',kind:'openai-compatible',label:'服务 A',config:{url:'https://a.example',speechPath:'/v1/audio/speech'}},{id:'openai-2',kind:'openai-compatible',label:'服务 B',config:{url:'https://b.example',speechPath:'/v1/audio/speech'}}]
   for (const [focus,check] of [
-    [{kind:'openai-compatible',add:true},() => { assert.equal(checked('协议类型'),'自定义语音服务'); assert.equal(byLabel('显示名称').value,'自定义语音服务') }],
+    [{kind:'openai-compatible',add:true},() => { assert.equal(checked('协议类型'),'自定义协议'); assert.equal(byLabel('显示名称').value,'自定义协议') }],
     [{kind:'openai-compatible',id:'openai-2'},() => { assert.equal(byLabel('显示名称').value,'服务 B'); assert.ok(row('服务 B').closest('li').contains(byLabel('显示名称'))) }]]) {
     const f = fixture({configured,external:false,focus})
     await withDom(async root => {

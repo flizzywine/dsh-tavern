@@ -500,7 +500,8 @@ test('the voice services catalog lists saved services and 浏览器朗读 withou
   const {services:rows} = await services.voiceServices()
   assert.deepEqual(rows.map(s => [s.id,s.kind,s.label,s.state,s.voiceList,s.sources.join('+')]),[
     ['mm-a','minimax','我的 MiniMax','needs-key','preset','preset'],
-    ['local-fish','fish-audio','local-fish','configured','provider','reference-list'],
+    // a Fish server asks for its API Key wherever it runs (one Fish protocol, the key always required).
+    ['local-fish','fish-audio','local-fish','needs-key','provider','reference-list'],
     ['browser','browser','浏览器朗读','ready','browser','preset']])
   assert.doesNotMatch(JSON.stringify(rows),/group-private|fixture\.invalid|"config"/)
 })
@@ -567,9 +568,10 @@ test('another plugin\'s provider is listed with the 配音来源 it declares; on
     ['speaker-box','reference','speaker-box','paid','provider','preset+voice-id']])
   assert.equal(discovered,1)
 })
-// A self-hosted Fish service distinguishes readiness from connectivity and token rejection.
+// A self-hosted Fish service distinguishes readiness from connectivity and token rejection. It has its saved key (the
+// server's access token), as every Fish service must.
 const KEY_WORDS = /Key|密钥|API/i
-async function localRow(t, answer, key) {
+async function localRow(t, answer, key = 'drama-token') {
   let settings = {enabled:true,providers:[],voices:[],cacheMaxGB:1,cacheMaxAgeDays:30}
   const tts = createTts(), services = createServiceSettings({tts,fetch:async (input, init) => answer(new URL(String(input)), init),get:() => settings,replace:async v => {settings=v},credentials:() => key ? {resolve:async ref => ref.endsWith('_KEY') ? {value:key} : undefined,describe:async () => ({configured:true}),set:async () => {}} : null})
   t.after(async () => {services.dispose();await tts.dispose()})

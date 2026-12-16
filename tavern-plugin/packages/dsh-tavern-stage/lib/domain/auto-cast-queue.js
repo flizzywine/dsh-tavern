@@ -4,7 +4,7 @@
 // Record: {version:1, lines:{[figure]:n}, rounds:{[figure]:n}, turns:{[figure]:last turn counted}, moods:{[figure]:{[emotionId]:n}},
 // misses:{[figure]:{[emotionId]:n}}, tier:{[figure]:importance the 选角助理 judged}, streaming:{turn, requests} (the finished lines of a
 // reply still streaming), wanted:{[figure]:true} (a CG waits for its
-// 人设图), jobs:{[jobKey]:{…}}, drawn:[…]}. `figure` is packId/figureId. A job is only kept while it is ready (drawn, not yet
+// 人设图), pending:[…] (new speakers waiting for their casting, notePending), jobs:{[jobKey]:{…}}, drawn:[…]}. `figure` is packId/figureId. A job is only kept while it is ready (drawn, not yet
 // landed) or has failed; what is done is read from the cast, never stored twice. `drawn` keeps every call to the channel
 // (redraws and failures too): what it drew, when, how long it took and, when the channel tells, what it cost.
 import {pictureValues, worthDrawing, autoCastLevel, picturePriority} from './auto-cast-priority.js'
@@ -13,7 +13,7 @@ import {pictureValues, worthDrawing, autoCastLevel, picturePriority} from './aut
 export const AUTO_CAST_EMOTIONS = Object.freeze(['calm', 'joy', 'anxious', 'sad', 'shy', 'disgust', 'crying', 'anger', 'love'])
 const MAX_FAILURES = 2, FAILURE_PAUSE_MS = 30 * 60_000
 
-export const emptyAutoCastRecord = () => ({version:1, misses:{}, lines:{}, rounds:{}, turns:{}, moods:{}, tier:{}, wanted:{}, jobs:{}, cast:{}, same:{}, appearance:{}, looks:{}, drawn:[]})
+export const emptyAutoCastRecord = () => ({version:1, misses:{}, lines:{}, rounds:{}, turns:{}, moods:{}, tier:{}, wanted:{}, jobs:{}, cast:{}, same:{}, appearance:{}, drawn:[]})
 export const figureKey = ref => ref.packId + '/' + ref.figureId
 // One picture: a figure's 人设图, or one emotion's 立绘 (in the outfit it lands in; null = the figure's first outfit).
 export const jobKey = job => JSON.stringify([job.kind, job.ref.packId, job.ref.figureId, job.kind === 'sprite' ? job.emotionId : null])
@@ -84,13 +84,16 @@ export function setteiGivenUp(record, ref, now) {
 
 // Bookkeeping of one job: drawn (bytes kept by the runtime until landed), failed, or landed (forgotten; a landed 立绘 also
 // clears its misses).
+// A picture drawn again after failures keeps their count until it lands: a landing the library refuses is one more failure in a
+// row, so the pause after failures stops a picture that is drawn and refused over and over.
 export function jobReady(record, job, file, at) {
-  return {...record, jobs:{...record.jobs, [jobKey(job)]:{...job, status:'ready', file, at}}}
+  const before = record.jobs[jobKey(job)]
+  return {...record, jobs:{...record.jobs, [jobKey(job)]:{...job, status:'ready', file, at, ...(before?.failures && before.channel === job.channel ? {failures:before.failures} : {})}}}
 }
 // error: why it failed (its code, else its message), kept with the job for whoever reads the record; failures count on one channel.
 export function jobFailed(record, job, at, error = null, channel = null) {
   const key = jobKey(job), before = record.jobs[key], reason = error && String(error.code || error.message || error).slice(0, 200)
-  return {...record, jobs:{...record.jobs, [key]:{...job, status:'failed', failures:(before?.status === 'failed' && before.channel === channel ? before.failures : 0) + 1, at, channel, ...(reason ? {error:reason} : {})}}}
+  return {...record, jobs:{...record.jobs, [key]:{...job, status:'failed', failures:(before?.failures && before.channel === channel ? before.failures : 0) + 1, at, channel, ...(reason ? {error:reason} : {})}}}
 }
 // One call to the channel: {kind, ref, emotionId, channel, at, ms, failed?, cost?} (cost as the image entry returns it).
 export const noteDrawn = (record, entry) => ({...record, drawn:[...(record.drawn || []), entry]})
@@ -113,13 +116,14 @@ export function looksDelivered(record, keys) {
 // A round whose speakers the asset library would not write ({at, error}: its code, else its message); the last ones kept.
 export const noteWriteFailure = (record, failure) => ({...record, writeFailures:[...(record.writeFailures || []), failure].slice(-10)})
 
-// What the player sees on 自动素材's page: the latest thing that did not work (the 选角助理, the write to the pack, a
-// picture), unless a picture landed after it (it works again). → {at, kind:'cast'|'write'|'draw', error} | null
+// Show the most recent failure. A draw failure remains visible while its job is failed;
+// success on another picture only supersedes earlier casting and write failures.
 export function autoCastProblem(record) {
   const rows = [...(record.castFailures || []).map(row => ({...row, kind:'cast'})), ...(record.writeFailures || []).map(row => ({...row, kind:'write'})),
     ...Object.values(record.jobs || {}).filter(job => job.status === 'failed').map(job => ({at:job.at, kind:'draw', error:job.error || ''}))]
-  const latest = rows.reduce((last, row) => !last || row.at > last.at ? row : last, null)
-  return latest && !(record.drawn || []).some(entry => !entry.failed && entry.at > latest.at) ? {at:latest.at, kind:latest.kind, error:latest.error} : null
+  const latest = rows.filter(row => row.kind === 'draw' || !(record.drawn || []).some(entry => !entry.failed && entry.at > row.at))
+    .reduce((last, row) => !last || row.at > last.at ? row : last, null)
+  return latest && {at:latest.at, kind:latest.kind, error:latest.error}
 }
 
 // Casting (选角助理): the importance it judged a new figure (	ier); a speaker it found to be an existing figure under another name is never created (`same`, by name); a
@@ -128,11 +132,21 @@ export function autoCastProblem(record) {
 export const castDrawn = (record, figure) => record.cast?.[figureKey(figure.ref)] !== 'copied'
 // failure: why the 选角助理 did not decide this round ({at, error}); its speakers were then all created new. The last ones are
 // kept for whoever reads the record (the fallback alone would hide a broken assistant).
-// 借用形象: the 通用角色 each person (by the name they speak under) stands in with until they have a 立绘 of their own; the
-// 选角助理's look: {[name]: {figure:{packId, figureId}}}. A later lending replaces an earlier one.
-export function lendLooks(record, look) {
-  return {...record, looks:{...record.looks, ...Object.fromEntries(Object.entries(look).map(([name, row]) => [name, {packId:row.packId, figureId:row.figureId}]))}}
+
+// New speakers waiting for their casting in the background settlement: [{name, aliases, source (the round they came on in,
+// the write serves it), turns (every round they spoke in meanwhile, counted once they exist)}]. One speaking again before their
+// casting adds that round. A card's games keep their own (by the chat).
+export function notePending(record, speakers, source) {
+  const pending = (record.pending || []).map(row => ({...row, turns:[...row.turns]}))
+  for (const {name, aliases} of speakers) {
+    const row = pending.find(entry => entry.name === name && entry.source.chatId === source.chatId)
+    if (!row) pending.push({name, aliases:aliases || [], source, turns:[source.turn]})
+    else if (!row.turns.includes(source.turn)) row.turns.push(source.turn)
+  }
+  return {...record, pending}
 }
+// Cast (or no longer this branch's): they leave the waiting list.
+export const dropPending = (record, chatId, names) => ({...record, pending:(record.pending || []).filter(row => row.source.chatId !== chatId || !names.includes(row.name))})
 
 export function noteCasting(record, entries, same = {}, failure = null) {
   const next = {...record, same:{...record.same, ...same}, cast:{...record.cast}, appearance:{...record.appearance},

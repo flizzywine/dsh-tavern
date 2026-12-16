@@ -11,7 +11,7 @@ const read = path => readFile(new URL('../tavern-plugin/' + path, import.meta.ur
 test('automatic BGM shares the global and card settings page and opens music setup', async t => {
   const browser = await chromium.launch({headless:true})
   t.after(() => browser.close())
-  const page = await browser.newPage({viewport:{width:375,height:780}})
+  const page = await browser.newPage({locale:'zh-CN',viewport:{width:375,height:780}})
   page.setDefaultTimeout(4000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -20,11 +20,11 @@ test('automatic BGM shares the global and card settings page and opens music set
   await page.addScriptTag({content:await browserReactScript() + ';window.__ModuleLoader__={load(d){d.factory(name=>modules[name]??{});}};window.__dshTavernHeadless=true;'})
   await page.addScriptTag({content:(await readClientSource()).replace('function createAssetPackUI(', 'window.createTestAssetPackUI=createAssetPackUI;\nfunction createAssetPackUI(').replace('return {names, get views()', 'window.stageTestNames=names;return {names, get views()')})
   const stage = await read('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs')
-  await page.addScriptTag({content:stage.replace(/export \{createStageAssetPackViews\};\s*$/, '').replace('function createStageAssetPackViews(core) {', 'window.createTestStageViews=createStageAssetPackViews;\nfunction createStageAssetPackViews(core) {window.TestAutoCastPage=StageAutoCastPage;')})
+  await page.addScriptTag({content:stage.replace(/export\s*\{createStageAssetPackViews\};\s*$/, '').replace(/function createStageAssetPackViews\(core\)\s*\{/, 'window.createTestStageViews=createStageAssetPackViews;\nfunction createStageAssetPackViews(core) {window.TestAutoCastPage=StageAutoCastPage;')})
   await page.evaluate(() => {
     const React = modules.react
-    window.createTestAssetPackUI(React)
-    window.createTestStageViews(window.stageTestNames)
+    const pack = window.createTestAssetPackUI(React)
+    window.createTestStageViews(pack.stageScope.names)
     const binding = {rpc:async () => ({services:{sprites:true,voices:true,music:false}}),service:{listVoiceCatalogue:async () => ({voices:[]}),listPackSummaries:async () => []}}
     const nav = {openTab:tab => {window.musicTab=tab}}
     function Fixture() {

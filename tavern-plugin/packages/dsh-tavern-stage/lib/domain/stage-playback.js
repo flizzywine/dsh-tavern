@@ -33,13 +33,21 @@ export function stagePlaybackKey(checked, at, direction, page) {
   const state = foldAssetPackEntries(checked,at)
   return assetPackDigest({state,...(state.performance && page ? {page,phase:state.performance.phase} : {}),ops:entry?.at === at ? entry.ops : [],timeTransitionMs:entry?.timeTransitionMs || 0,emotions:stagePlaybackEmotions(direction,at)})
 }
-export function stagePlaybackRuler(checked, at = Infinity) {
-  let before = clone(checked.baseline), event = null
+// absent: cast aliases the projection shows no figure for (unavailable: an unbound or revoked pack, an old record's 借用形象).
+// They take no place, so they set no ruler either: a state that had them on stage is measured again without them (the stored
+// ruler counted them, a 178 cm stand-in nobody saw left the two shown girls small, under empty sky).
+export function stagePlaybackRuler(checked, at = Infinity, absent = new Set()) {
+  const shown = state => {
+    if (!state.cast?.some(alias => absent.has(alias))) return state
+    const {figureScale, ...rest} = state
+    return {...rest, cast:state.cast.filter(alias => !absent.has(alias))}
+  }
+  let before = shown(clone(checked.baseline)), event = null
   // A baseline is a real carried scene, not a page or a renderer mount.
   before.figureScale ||= deriveAssetPackFigureScale(before,before,0)
   for (const entry of checked.entries) {
     if (entry.at > at) break
-    const next = clone(entry.state)
+    const next = shown(clone(entry.state))
     const cut = entry.ops.map(op => directorCommands.recordOperation(op,checked.binding)).filter(Boolean).some(op => op.op === 'scene.clear' || op.op === 'event' && op.value.op === 'trans' ||
       op.op === 'scene.set' && !same(before.scene?.background || null,op.value.background))
     // Verified snapshot rulers are authority too; filtered historical commands cannot rebuild their scene cuts.

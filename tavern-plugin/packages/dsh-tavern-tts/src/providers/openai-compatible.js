@@ -1,5 +1,5 @@
-// 自定义语音服务: one adapter for any HTTP TTS API, driven only by the saved connection (http-config.js); the presets
-// (OpenAI 兼容, 火山方舟 Agent Plan) are values of the same fields. Discovery never synthesizes; a response body, URL or
+// 自定义协议: one adapter for any HTTP TTS API, driven only by the saved connection (http-config.js); the presets
+// (OpenAI 兼容; the old 火山方舟 Agent Plan one only as saved) are values of the same fields. Discovery never synthesizes; a response body, URL or
 // key never reaches an error message (they may carry credentials). Responses are bounded by boundedFetch (32 MB).
 import { randomUUID } from 'node:crypto'
 import { presetParams } from './params.js'

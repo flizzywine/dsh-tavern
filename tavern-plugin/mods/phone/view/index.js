@@ -1027,7 +1027,9 @@
         setImage($('call-avatar'),url);$('call-initial').hidden=Boolean(url);
         if($('call-initial').textContent!==initial)$('call-initial').textContent=initial;
         const seconds=call.connected ? Number(call.elapsed) || 0 : 0;
-        const text=look==='ended' ? '\u901a\u8bdd\u7ed3\u675f' : look==='error' ? call.error || '\u901a\u8bdd\u5931\u8d25' : look==='ringing' ? '\u547c\u53eb\u4e2d\u2026' : callClock(seconds);
+        // While it rings the screen says how the call runs (the 语音后端's Fish service 手机通话 decides), once the line knows.
+        const mode=call.mode==='cloud' ? ' · Fish 云端通话' : call.mode==='local' ? ' · 语音识别与配音' : '';
+        const text=look==='ended' ? '\u901a\u8bdd\u7ed3\u675f' : look==='error' ? call.error || '\u901a\u8bdd\u5931\u8d25' : look==='ringing' ? '\u547c\u53eb\u4e2d\u2026'+mode : callClock(seconds);
         if($('call-status').textContent!==text)$('call-status').textContent=text;
         box.dataset.speaking=status==='speaking' && look==='connected' ? 'true' : 'false';
         // The player's words while still talking (recognized so far, revised as they go) follow the call's lines: only

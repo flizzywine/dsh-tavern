@@ -18,7 +18,7 @@ import {createModConfigHost,createModConfigStageReader} from './mod-config-host.
 import {createModConfigFiles} from './mod-config.js'
 import {createModStagePort} from './mod-stage.js'
 import {managedConfigStore} from './mod-system-execution.js'
-import {createStageDirector, createRoundProjections, gameNodeStage} from './domain/stage-director.js'
+import {createStageDirector, createRoundProjections, settledStage, openingStateOf, gameNodeStage} from './domain/stage-director.js'
 import {finalizeStageItems, invalidateStageItems} from './domain/stage-items.js'
 import {normalizeResourcePath} from '../../../lib/domain/file-resources.js'
 import directorCommands from '../../dsh-presentation-protocol/src/director-commands.cjs'
@@ -28,13 +28,19 @@ import {createJudgeRpc} from './engine-judge.js'
 import {createDirectorProbeStore, createDirectorProbeRpc} from '../../../lib/director-probe.js'
 import {createFigureVoiceAuthoring, countServiceUsers} from './figure-voice-authoring.js'
 import {createAssetRuntime} from './asset-runtime.js'
-import {foldAssetPackEntries} from './domain/stage-asset-pack-director.js'
+import {foldAssetPackEntries, usableRows, assetPackDirectorCatalogue} from './domain/stage-asset-pack-director.js'
 import {stageImageOutfits} from './domain/stage-image-outfits.js'
 import {createStageExtensions} from './stage-extensions.js'
 import {createWidgetVariableService} from './domain/widget-variable-service.js'
 import {createCardPagesService} from './domain/status-panel-service.js'
 import {createCgGallery} from './cg-gallery.js'
 import {createSceneCg} from './scene-cg.js'
+import {createAutomaticMusic} from './auto-music-library.js'
+import {createAutomaticBackground} from './auto-background-library.js'
+import {registerSettlementPart} from './auto-asset-settlement.js'
+import {createBackgroundSettlement} from './auto-background-settlement.js'
+import {createMusicSettlement} from './auto-music-settlement.js'
+import {autoCastLevelParams} from './domain/auto-cast-priority.js'
 import {readStageProjection, stageProjectionPage} from './domain/stage-projection.js'
 import {readWidgetWindowProjection} from './domain/widget-window-projection.js'
 import {frozenStageBackground} from '../../../lib/domain/stage-shared-context.js'
@@ -44,9 +50,7 @@ import {hasCardAssetBindings} from '../../../lib/card-asset-bindings.js'
 import {createStageClipExport} from './clip/clip-export-stage.js'
 import {createAutoCast} from './auto-cast.js'
 import {createAutoCastLibrary} from './auto-cast-library.js'
-import {createAutomaticMusic} from './auto-music-library.js'
-import {createMusicSettlement} from './auto-music-settlement.js'
-import {runCastingAssistant, runLookLender, roundStory} from './auto-cast-assistant.js'
+import {createCastingSettlement, roundStory} from './auto-cast-assistant.js'
 
 // cardsActive(): false once the plugin is disposed; card writes are refused from then on.
 export async function createStageModule(core) {
@@ -147,20 +151,24 @@ export async function createStageModule(core) {
     child.effect(() => {modConfigHost.register(owner);return () => modConfigHost.unregister(owner)})
     void modService.installBuiltinAssets(owner).catch(error=>ctx.logger.warn('MOD_BUILTIN_ASSETS %s',error.message))
   })
+  const musicGeneration = () => ctx.get('musicGeneration')
+  // What each kind of 自动素材 may make for a card, one key a kind:
+  // music = 自动 BGM (自动素材 › 自动 BGM, off by default; generating a missing BGM is billed) with a music service to make it;
+  // backgrounds = 自动背景 (自动素材 › 自动背景, off by default; each picture is billed) with 配图's image channel ready.
+  const automaticKinds = async cardPath => ({
+    music:!!core.profileData && !!await musicGeneration()?.available() && !!await autoCast?.music(cardPath),
+    backgrounds:!!autoBackground && !!await autoCast?.backgrounds(cardPath) && await autoBackground.ready(),
+  })
   // galgame stage director
   const stageDirector = createStageDirector({activeStageSkin:core.activeStageSkin,conditionHolds:core.variableConditionHolds,
     readChat:readStageChat,
+    // What 自动素材 may make for this card (automaticKinds); what 自动背景 makes, the background settlement asks for
+    // (auto-background-settlement.js), not the director.
+    automaticAssets:async chat => ({actors:!!await autoCast?.handles(chat.cardPath), ...await automaticKinds(chat.cardPath)}),
     trace: requestPerformance,
     judge:engineJudge,mods:modService,
     itemsEnabled:chat=>core.cardStageSwitch(chat.cardPath,'items'),
     stateSource:(chat,raw)=>modConfigHost.stateSource(chat,raw),
-    // 借用形象: the 通用角色 立绘 自动素材 lent each new person until their own is drawn, by name, with the snapshots of the packs
-    // lent from (bound to the card or not)
-    standInLooks:async chat => {
-      const standInLooks = await autoCast?.standInLooks(chat.cardPath) || {}, library = ctx.get('assetLibrary')
-      const packIds = [...new Set(Object.values(standInLooks).map(look => look.packId))]
-      return {standInLooks, standInPacks:library && packIds.length ? (await Promise.all(packIds.map(packId => library.getPackSnapshot({packId})))).filter(Boolean) : []}
-    },
     log:event => console.info('dsh-tavern:',JSON.stringify(event)),
     publish:event => {
       sessionSignals.publish(event.sessionId,event)
@@ -234,6 +242,11 @@ export async function createStageModule(core) {
   const finalizeItems = (chat, messageId) => {if (chat.messages[messageId]?.stageDirectionAssetPacks?.binding?.items) finalizeStageItems(chat, messageId)}
   ctx.effect(() => core.settlementParticipants.register('dsh-tavern-stage', {
     capture:(snapshot, target) => draft => {if (target) finalizeItems(draft, target.messageId)},
+    // Parallel image planning waits for these writes, so turn-settled would be too late.
+    toolsFinished(snapshot, signal, options) {
+      const turn = Number(snapshot.messages.findLast(row => row?.role === 'assistant')?.turn)
+      if (turn && snapshot.cardPath) return autoCast?.settled(snapshot.cardPath, snapshot, turn, signal, options)
+    },
     closed:finalizeItems,
     retrying:message => {if (message.stageItems) invalidateStageItems(message)}
   }), 'dsh-tavern: stage settlement participant')
@@ -245,6 +258,8 @@ export async function createStageModule(core) {
   // plugin's channel, so it is built with the requests (below); a round counts once its automatic figures are written.
   const autoCastSettings = createAutoCastSettings(ctx, core.settingsOwner, {section:AUTO_CAST_SECTION, defaults:AUTO_CAST_DEFAULTS, validateLayer:validateAutoCastLayer})
   let autoCast = null
+  // 自动背景 (auto-background-library.js): {request, ready}, made with the request deps like 自动选角.
+  let autoBackground = null
   const roundBody = async (chat,turn) => (await roundProjection(chat, turn, true))?.body
   ctx.effect(() => registerAutoFigureObserver({storyEvents, chatHeaderForSession:core.chatHeaderForSession,
     dialogueBubbles:core.dialogueBubbles, readStageChat, getLibrary:() => ctx.get('assetLibrary'),
@@ -271,10 +286,11 @@ export async function createStageModule(core) {
       const latest = chat.messages?.findLast(message => message.role === 'assistant')
       if (!latest?.greeting || !['story','script'].includes(chat.mode)) return
       await stageDirector.get(chat, Number(latest.turn || 1), await core.dialogueBubbles.read(chat.cardPath))
-      // 自动选角: the opening's speakers are cast and drawn at once (every level), apart from the opening's director.
+      // 自动选角: the opening counts at once (every level), apart from the opening's director; its new speakers are lent a look
+      // and cast at the first settlement.
       if (autoCast) void (async () => {
         const body = await roundBody(chat, Number(latest.turn || 1))
-        if (body?.paragraphs) await autoCast.round(chat.cardPath, body, chat, {opening:true})
+        if (body?.paragraphs) await autoCast.round(chat.cardPath, body, chat)
       })().catch(error => ctx.logger.warn('AUTO_CAST_FAILED %s', error.message))
     }
   }), 'dsh-tavern: stage opening observations')
@@ -308,14 +324,41 @@ export async function createStageModule(core) {
         const raw = (await deps.readCardWorkspace(cardPath))?.raw, extension = raw && hasCardAssetBindings(raw) ? readCardAssetExtension(raw) : null
         return effectiveAutoCast(extension, autoCastSettings.read().values, effectiveCardStage(extension, core.assetEngineSettings.read().values).dialogue)
       }
-      const musicGeneration = () => ctx.get('musicGeneration')
-      // Report service readiness independently of the card's switches.
+      // Whether each part's service is set up, for 自动素材's page (「还没配置」 beside its switch): 配图's image channel, a voice
+      // service other than the browser's own (a key filled in).
       const autoCastServices = async () => {
-        const [image, voices, music] = await Promise.all([
-          deps.pluginApi.imageProviders()[0]?.status(), ctx.get('tts')?.listVoiceServices(), musicGeneration()?.available(),
-        ])
-        return {sprites:image?.ready === true, voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key'), music:music === true}
+        const [image, voices] = await Promise.all([deps.pluginApi.imageProviders()[0]?.status(), getTts()?.listVoiceServices()])
+        const music = await musicGeneration()?.available()
+        return {
+          sprites:image?.ready === true,
+          voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key'),
+          music:music === true,
+          backgrounds:image?.ready === true,
+        }
       }
+      // 自动背景 draws on 配图's channel through the asset pictures' entry, like 自动选角.
+      const imageReady = async () => (await deps.pluginApi.imageProviders()[0]?.status())?.ready === true
+      autoBackground = {ready:imageReady, request:createAutomaticBackground({library:() => ctx.get('assetLibrary'), store:deps.profileData,
+        images:{prompt:input => deps.assetGeneration.autoPrompt(input), generate:input => deps.assetGeneration.image(input), finish:data => deps.assetGeneration.autoBackground(data)},
+        warn:message => ctx.logger.warn('AUTO_BACKGROUND_FAILED %s', message)})}
+      ctx.effect(() => () => {autoBackground = null}, 'dsh-tavern: auto background')
+      // 自动素材 in the background settlement, a part a kind (auto-asset-settlement.js registers them one by one): what the card
+      // already has comes from its stage catalogue and records.
+      const settlementCard = async gameId => (await core.chatHeaderForSession(gameId, ['cardPath']))?.cardPath
+      const settlementKind = kind => async gameId => { const cardPath = await settlementCard(gameId); return cardPath ? (await automaticKinds(cardPath))[kind] : false }
+      const settlementStage = async gameId => {
+        const chat = await chatForSession(gameId), assets = await assetRuntime.snapshot(chat.cardPath)
+        const {state, records} = settledStage(chat, openingStateOf(assets))
+        return {chat, records, state, level:(await castSettings(chat.cardPath)).level, catalogue:assets && assetPackDirectorCatalogue({...assets, units:[], baseline:state, activeStageSkin:core.activeStageSkin})}
+      }
+      ctx.effect(() => registerSettlementPart(ctx.get('tavern'), {name:'auto-background', ...createBackgroundSettlement({
+        on:settlementKind('backgrounds'),
+        async view(gameId) {
+          const {chat, state, level, catalogue} = await settlementStage(gameId)
+          return {cardPath:chat.cardPath, level, backgrounds:catalogue ? usableRows(catalogue, 'backgrounds') : [], scene:state?.scene?.background ?? null}
+        },
+        background:input => autoBackground.request(input),
+      })}), 'dsh-tavern: auto background in the background settlement')
       const assetLibrary = () => ctx.get('assetLibrary')
       ctx.effect(() => ctx.get('tavern').settlementTask(createMusicSettlement({
         request:createAutomaticMusic({library:assetLibrary, generation:musicGeneration, store:deps.profileData,
@@ -342,17 +385,39 @@ export async function createStageModule(core) {
 
         images:{prompt:input => deps.assetGeneration.autoPrompt(input), generate:input => deps.assetGeneration.image(input), check:(data, kind) => deps.assetGeneration.autoCheck(data, kind),
           status:async () => (await deps.pluginApi.imageProviders()[0]?.status()) || null},
-        // 选角助理: the game's background model, its own short prompt and tools (auto-cast-assistant.js).
-        cast:async ({chat, body, speakers, cast, voices}) => runCastingAssistant({runAgent:input => backgroundAgentRunner.run(input), voices,
-          selection:await modelSelection(chat.sessionId), sessionId:chat.sessionId, turn:Number(chat.messages.findLast(row => row.role === 'assistant')?.turn),
-          speakers, rows:cast.rows, voiceKeys:cast.voiceKeys, pieces:cardLorePieces(cast.raw, chat), story:roundStory(chat, body), search:query => autoCastLibrary.search(query), libraryVoices:language => autoCastLibrary.libraryVoices(language)}),
-        // 借用形象: one short call of the same model, the moment a new speaker's line is written
-        lend:async ({chat, body, speakers, turn}) => {
-          const figures = await autoCastLibrary.lendable()
-          return figures.length ? runLookLender({runAgent:input => backgroundAgentRunner.run(input), selection:await modelSelection(chat.sessionId), sessionId:chat.sessionId, turn, speakers, story:roundStory(chat, body), figures}) : {}
-        },
+        // a speaker cast in a later settlement counts the rounds they spoke in while waiting
+        bodyOf:roundBody, readCurrent:readStageChat,
         onError:error => ctx.logger.warn('AUTO_CAST_FAILED %s', error.message)})
       ctx.effect(() => () => {autoCast?.dispose(); autoCast = null}, 'dsh-tavern: auto cast')
+      // 自动选角's casting is the background settlement's (auto-cast-assistant.js), beside 自动背景: a turn with new
+      // speakers settles for them; once it is settled, whoever it left is created by name (auto-cast.js settled).
+      ctx.effect(() => {
+        const settlement = createCastingSettlement({
+          async on(gameId) {
+            const cardPath = autoCast && (await core.chatHeaderForSession(gameId, ['cardPath']))?.cardPath
+            if (!cardPath || !await autoCast.handles(cardPath)) return null
+            const settings = await castSettings(cardPath), voices = settings?.voices === true
+            if (voices) void getTts()?.warmCastVoices?.(settings.voiceScope).catch(() => {})
+            return {voices}
+          },
+          async context(gameId, turn) {
+            const run = core.settlementToolContext()
+            if (!run || run.snapshot.sessionId !== gameId || !run.snapshot.cardPath || run.signal?.aborted) return null
+            const {snapshot, signal} = run
+            const waiting = await autoCast?.waiting(snapshot.cardPath, snapshot, turn, signal)
+            if (!waiting || core.settlementToolContext() !== run) return null
+            const {chat} = waiting, settings = await castSettings(chat.cardPath)
+            return {chat, signal, voices:settings?.voices === true, voiceScope:settings?.voiceScope, voiceFrom:autoCastLevelParams(settings?.level).voiceFrom, speakers:waiting.speakers, rows:waiting.cast.rows, voiceKeys:waiting.cast.voiceKeys,
+              async quotable() { const body = await roundBody(chat, turn); return [...cardLorePieces(waiting.cast.raw, chat).map(piece => piece.text), ...(body?.paragraphs ? [roundStory(chat, body)] : [])] }}
+          },
+          decide:(_gameId, _turn, name, decided, {chat, signal}) => autoCast && core.settlementToolContext()
+            ? autoCast.decide(chat.cardPath, chat, name, decided, signal) : '本次选角已停止',
+          searchVoices:profile => getTts()?.searchCastVoices?.(profile),
+          search:query => autoCastLibrary.search(query),
+          libraryVoices:language => autoCastLibrary.libraryVoices(language),
+        })
+        return registerSettlementPart(ctx.get('tavern'), {name:'auto-cast', ...settlement})
+      }, 'dsh-tavern: auto cast in the background settlement')
       // After a restart the queue continues once the asset library is there: at setup it may not be yet (it is its own plugin),
       // and a queue started without it stops at once and waits for the next round.
       ctx.inject(['assetLibrary'], child => child.effect(() => { void autoCast?.resume().catch(error => ctx.logger.warn('AUTO_CAST_FAILED %s', error.message)); return () => {} }, 'dsh-tavern: auto cast resume'))

@@ -29,7 +29,7 @@ import directorCommands from '../../../dsh-presentation-protocol/src/director-co
 import packAvatar from '../../../../lib/domain/pack-avatar.cjs' // shared cast appearance projection
 import { cgPromptRow } from './stage-cg.js'
 import { createDirectorHandles } from './stage-director-handles.js'
-import { standInActors, rekeyStandIns } from './stage-stand-in.js'
+import { withoutStandIns } from './stage-stand-in.js'
 import {coreItemCatalogue} from '../../../../lib/domain/item-catalogue.js'
 import { assembleModPrompt } from '../../../../lib/domain/mods/prompts.js'
 import {assembleModPrompts} from '../../../../lib/domain/mod-system-prompts.js'
@@ -173,10 +173,32 @@ function carryProjection(state, context) {
   return { state: validateAssetPackStage(next), diagnostics }
 }
 
+// The stage kinds the director's tool offers (stage-director-schema.js directorSchemaContext), decided here once. A kind is
+// offered while this card has an entry of it installed and usable (recalled this turn or not: recall only picks this turn's
+// choices), while 自动素材 may make one this turn (`automatic`: {music: 自动 BGM, backgrounds: 自动背景, actors: 自动素材 casting
+// new people}), or
+// while its carried state holds something to keep or clear (a combination whose entry is gone cannot be ended by the director,
+// so it is not offered for that). It changes only when entries are installed, removed or switched,
+// or 自动素材 is, so the tool and the system prompt stay the same from turn to turn (the provider's cache). A kind switched
+// off (可用演出, or 舞台模式 for the stage kinds) is never offered.
+const RECALL_EXCLUSIONS = ['no-trigger', 'card-category', 'condition-unmet']
+// The card's installed and usable entries of a kind, recalled this turn or not.
+export const usableRows = (catalogue, kind) => catalogue.rows.filter(row => row.ref.kind === kind && (!row.excluded || RECALL_EXCLUSIONS.includes(row.excluded)))
+export function offeredDimensions({catalogue, dimensions, state, automatic = {}, actors = {}}) {
+  const installed = kind => usableRows(catalogue, kind).length > 0
+  const offered = {}
+  for (const [kind, dimension, held, made] of [
+    ['backgrounds','scene',state.scene,automatic.backgrounds], ['music','music',state.music,automatic.music], ['sfx','sfx'],
+    ['ambience','soundscape',Object.keys(state.soundscape).length], ['cg','cg',state.cg],
+    ['performances','performance'], ['looks','lighting.mood',state.lighting.mood], ['props','items']
+  ]) offered[dimension] = dimensions[dimension] !== false && (installed(kind) || !!held || made === true)
+  offered.actors = dimensions.actors !== false && (Object.keys(actors).length > 0 || state.cast.length > 0 || automatic.actors === true)
+  return offered
+}
+
 function directorDimensions(engine) {
   const dimensions = assetPackDimensions(engine.dimensions)
   dimensions.widgets &&= engine.widgetsEnabled !== false
-  dimensions.performance = engine.stageToggles?.performance !== false && dimensions.performance !== false
   return dimensions
 }
 
@@ -194,12 +216,7 @@ export function assetPackDirectorCatalogue({ raw, snapshots = [], globalEnabledP
 /** Only a new Card Preparation binding extension opts in. An absent extension returns null;
  * a malformed extension rejects, and a missing asset service never selects the old catalogue.
  */
-// A figure's first outfit with something to show on stage (not only an avatar), or null: a stand-in turns into it.
-export function stageOutfitKey(figure) {
-  return (figure?.outfits || []).find(outfit => outfit.enabled && packAvatar.packAppearance(outfit, figure.appearance).form !== 'avatar')?.key ?? null
-}
-
-export function prepareAssetPackDirector({ raw, cardRevision, snapshots = [], globalEnabledPackIds = [], engine, target, units, imageUnits = units, pageIndex, assetStatus = {}, record, predecessor = [], generation = 0, baseline, opening, modelInfo, recallUnits = units, continuation = false, items, condition, judgeRecall, modPrompts = [], modPromptContext, mods, stateSource, playerInput = '', playerName, modTurn = {}, activeStageSkin, standInLooks = {}, standInPacks = [] }) {
+export function prepareAssetPackDirector({ raw, cardRevision, snapshots = [], globalEnabledPackIds = [], engine, target, units, imageUnits = units, pageIndex, assetStatus = {}, record, predecessor = [], generation = 0, baseline, opening, modelInfo, recallUnits = units, continuation = false, items, condition, judgeRecall, modPrompts = [], modPromptContext, mods, stateSource, playerInput = '', playerName, modTurn = {}, activeStageSkin, automatic = {} }) {
   if(modPromptContext && modPrompts.length)throw modError('MOD_CODE_CONFLICT','Use one director mod contribution source')
   const promptContext=modPromptContext && captureModPromptContext(modPromptContext)
   const extension = readCardAssetExtension(raw)
@@ -212,32 +229,22 @@ export function prepareAssetPackDirector({ raw, cardRevision, snapshots = [], gl
   const eligibleActors = dimensions.actors ? frozenActors(extension, snapshots, carried, globalEnabledPackIds, figureRows) : {}
   const figureRecall = recallFigures({rows:figureRows.filter(row => Object.hasOwn(eligibleActors,row.actorKey)),units:recallUnits,roster:carried?.actors,judgeRecall})
   const actors = Object.fromEntries(figureRecall.rows.map(row => [row.actorKey,eligibleActors[row.actorKey]]))
-  // A stand-in whose person now has a figure to show becomes that figure's actor, in its place on stage.
-  let previous = rekeyStandIns(projectAssetPackSnapshot(carried || initialAssetPackStage({})), figureRows, eligibleActors)
+  // Only people with a picture of their own stand on stage: a 借用形象 a record from before 11-29 still carries leaves.
+  let previous = withoutStandIns(projectAssetPackSnapshot(carried || initialAssetPackStage({})))
   // A mod's measured progress since its last record (a timer's balance) folds into the carried draft first.
   if(!continuation)for(const [modId,turn] of Object.entries(modTurn))if(turn.progress)previous=modStageContribution(modId)?.applyProgress?.(previous,turn.progress) || previous
   if(!continuation)previous=releaseStageControls(previous,control=>
     modTurn[control.provider]?.progress?.releasedControlEpoch===control.epoch || previous.performance?.phase==='exit' ||
-    control.consumer==='core.performance' && engine.stageToggles?.performance===false ||
+    control.consumer==='core.performance' && dimensions.performance===false ||
     mods?.capabilities && !mods.capabilities[control.consumer]?.some(edge=>edge.available && edge.provider===control.provider))
   if (!continuation && previous.performance?.phase === 'exit') previous.performance = null
   validateAssetPackStage(previous)
-  // New speakers with nothing of their own to show yet (and stand-ins still on the carried stage) are actors too, in the
-  // 通用角色 立绘 自动素材 lent them (借用形象; standInLooks: its record's looks, read for every window). A lent figure need not be
-  // bound to the card: 自动素材 lends from the whole library (standInPacks: the lent packs' snapshots).
-  const lentPackIds = [...new Set(Object.values(standInLooks).map(look => look.packId))]
-  const lentRows = lentPackIds.length ? figureCatalogue({snapshots:standInPacks, bindings:{boundPackIds:lentPackIds}}) : []
-  const standIns = dimensions.actors ? standInActors({units, carried:previous, castRows:figureRows, lentRows, actors:eligibleActors, player:playerName, looks:standInLooks,
-    actorOf:row => Object.values(frozenActors(extension, snapshots, null, globalEnabledPackIds, [row]))[0]}) : {actors:{}, speakers:{}}
-  Object.assign(actors, standIns.actors)
-  const castActors = {...eligibleActors, ...standIns.actors}
   const catalogue = recallDirectorCatalogue({extension, snapshots, globalEnabledPackIds, mods, recallUnits, dimensions, assetStatus, judgeRecall, engine, activeStageSkin, condition, state:previous})
   items = dimensions.items !== false && catalogue.candidates.props?.length ? {...items,version:2,enabled:true,catalogue:coreItemCatalogue(catalogue,snapshots)} : undefined
   // retain motion/photosensitivity safety, not presentation quotas.
   const actionCaps = { act: engine.actionCaps?.act ?? 4, beat: engine.actionCaps?.beat ?? 6 }
   for (const [key, cap] of Object.entries(actionCaps)) check(Number.isSafeInteger(cap) && cap >= 0 && cap <= 256, '$.actionCaps.' + key)
   const speakerActors = Object.fromEntries(units.filter(unit => typeof unit !== 'string' && unit.kind === 'line').flatMap(unit => {
-    if (standIns.speakers[unit.alias]) return [[unit.alias,standIns.speakers[unit.alias]]]
     const resolved = resolution.resolveFigureName(figureRows, unit, carried?.actors)
     return resolved.status === 'resolved' && unit.alias !== resolved.actorKey ? [[unit.alias,resolved.actorKey]] : []
   }))
@@ -263,12 +270,13 @@ export function prepareAssetPackDirector({ raw, cardRevision, snapshots = [], gl
     for (const [assetId,document] of Object.entries(pack.skins || {})) performanceDocuments[assetRefKey({packId:pack.manifest.id,kind:'skins',assetId})] = document
     for (const asset of pack.manifest.assets.filter(asset => asset.kind === 'widgets')) performanceDocuments[assetRefKey({packId:pack.manifest.id,kind:'widgets',assetId:asset.id})] = asset
   }
-  const context = { catalogue, actors, dimensions, actionCaps, phone, speakerActors, figureRows:figureRecall.all, performanceEnabled:engine.stageToggles?.performance !== false, performanceDocuments, ...(items?.enabled ? {items} : {}), ...(mods ? {modCommands:mods.commands,schemaModCommands:mods.schemaCommands || mods.commands,capabilities:mods.capabilities} : {}) }
+  const context = { catalogue, actors, dimensions, actionCaps, phone, speakerActors, figureRows:figureRecall.all, performanceEnabled:dimensions.performance !== false, performanceDocuments, ...(items?.enabled ? {items} : {}), ...(mods ? {modCommands:mods.commands,schemaModCommands:mods.schemaCommands || mods.commands,capabilities:mods.capabilities} : {}) }
   // carry recorded actors independently of this turn's trigger-only choices.
-  const projected = carryProjection(previous, {...context, actors:castActors})
+  const projected = carryProjection(previous, {...context, actors:eligibleActors})
   // Recall hides choices, not persistent state. Keep only stop/clear when a kind is empty.
   const state = projected.state
   const judgeQuestions = judgeEnabled(engine.judge) ? greenJudgeQuestions({catalogue,actors:eligibleActors,figures:figureRecall,units:recallUnits,state,dimensions}) : undefined
+  context.offered = offeredDimensions({catalogue, dimensions, state, automatic, actors:eligibleActors})
   for (const [kind, dimension, active] of [
     ['backgrounds','scene',state.scene], ['music','music',state.music], ['sfx','sfx',false],
     ['ambience','soundscape',Object.keys(state.soundscape).length], ['cg','cg',state.cg],
@@ -361,7 +369,7 @@ export function buildAssetPackRequest(prepared, incremental = true, progress, gu
   const replacementTargets = new Set((context.schemaModCommands || context.modCommands || []).map(command=>command.replaces).filter(Boolean))
   const commandGuidance = promptSection('director_guidance', [PROMPT_PROSE.p017, ...new Set(schemaDefinitions.filter(def=>!replacementTargets.has(def.name) && def.toggle !== 'items').map(def => def.promptLine).filter(Boolean)),
     ...(d.actors && d.outfit ? [PROMPT_PROSE.p007] : [])].join('\n'))
-  const performanceGuidance = promptSection('performance_combinations', d.performance ? [
+  const performanceGuidance = promptSection('performance_combinations', context.offered.performance ? [
     'Use a recalled performance combination when the scene matches its label and directorNote. Start it with performance.set at that scene\'s own first beat, not at narration or a transition line that only leads into it; keep it across the exchange, and use performance.off when that scene ends. Prefer its bundled presentation over recreating it with atomic effects; its timeline owns the declared channels. Set again only to change its declared level or topic; omission keeps it active.',
     ...(context.catalogue.candidates.performances.some(row=>row.performanceTopicBudget) ? ['For topic:true, name the discussion topic. A new topic uses the timer entry duration (optional sec); the same topic resumes its remaining time after off. Do not command the timer while the combination holds it.'] : [])
   ].join('\n') : '')
@@ -381,7 +389,7 @@ export function buildAssetPackRequest(prepared, incremental = true, progress, gu
   const actors = actorChoices(true), turnActors = actorChoices(false)
   const outfits = d.actors && d.outfit ? Object.fromEntries(Object.entries(context.outfits).map(([alias, rows]) => [handles.actor(alias), choices(rows.filter(row => !row.constant),alias)]).filter(([, rows]) => rows.length)) : {}
   const contactsAvailable = context.modCommands?.some(command => command.admission?.source === 'phone.message') || d.widgets && context.catalogue.candidates.widgets.some(row => row.widget.commands.some(command => command.effect === 'source.mark' || command.bindings))
-  const fixedData = { catalogue: wireCatalogue(constantCatalogue), ...(d.actors ? { actors } : {}) }
+  const fixedData = { catalogue: wireCatalogue(constantCatalogue), ...(context.offered.actors ? { actors } : {}) }
   const styleSections = directionStyleSections(prepared.styles)
   const fixedText = [promptSection('direction_styles', styleSections.map(row => row.text).join('\n')), promptSection('stage_assets', PROMPT_PROSE.p011 + '\n' + stableJson(fixedData))].filter(Boolean).join('\n')
   const framework = prepared.modPrompts?.filter(row => row.placement.section === 'director.rules.presentation' && row.source !== 'stage.modState') || []

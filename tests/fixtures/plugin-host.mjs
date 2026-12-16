@@ -124,7 +124,17 @@ export async function createPluginHost({ withTools = false, composition, config,
       if(config?.stage !== false) {
         const stage=await import('../../tavern-plugin/packages/dsh-tavern-stage/lib/index.js')
         // Like Cordis: the stage applies on its own fiber.
-        await stage.apply(Object.assign(Object.create(ctx), { fiber: { name: stage.name } }))
+        const stageCtx = Object.assign(Object.create(ctx), { fiber: { name: stage.name } })
+        // Preserve the stage entry's own runtime loader when a fixture supplies controlled service bindings.
+        if (config?.stageFactories) {
+          const control = ctx.get('tavernStageControl')
+          stageCtx.get = name => name !== 'tavernStageControl' ? ctx.get.call(stageCtx, name) : { ...control,
+            install: load => control.install(async () => {
+              const runtime = await load()
+              return { createStageRuntime: core => runtime.createStageRuntime(core, config.stageFactories) }
+            }) }
+        }
+        await stage.apply(stageCtx)
       }
       await new Promise(resolve => setImmediate(resolve))
     }

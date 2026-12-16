@@ -18,19 +18,31 @@ export const PROVIDER_KINDS = [
   { kind: 'qwen', label: '通义千问', paid: true, voiceSources: ['preset'], voice: ['model', 'voice'], fields: [{ key: 'region', label: '区域', type: 'select', required: true, options: [['cn', '中国内地'], ['intl', '国际']], default: 'cn' }, { key: 'key', label: 'API Key', secret: true }] },
   { kind: 'azure', label: 'Azure', paid: true, voiceSources: ['preset'], voice: ['voice'], fields: [{ key: 'region', label: '区域', required: true, placeholder: 'eastasia' }, { key: 'key', label: 'API Key', secret: true }] },
   // A service is its connection and its 默认模型 (config.defaultModel); a figure's voice source may name its own `model`.
+  // One Fish protocol: the official cloud and a self-hosted Fish server differ only by the Base URL the owner types.
   { kind: 'fish-audio', label: 'Fish Audio', paid: true, voiceSources: ['reference-list'], voice: ['model'], fields: [
-    { key: 'url', label: 'Base URL', required: true, default: 'https://api.fish.audio', advanced: true },
+    { key: 'url', label: 'Base URL', required: true, default: 'https://api.fish.audio' },
     { key: 'key', label: 'API Key', secret: true },
+    // 手机通话 (`calls`): 'realtime' = Fish 云端通话 (fish-realtime.js), a phone call heard, thought and spoken by one Fish
+    // Realtime session on the cloud (this service's key; a local address uses its recent cloud pair). Unset = the phone's
+    // own recognition and voices.
+    { key: 'calls', label: '手机通话', type: 'select', options: [['', '语音识别与配音'], ['realtime', 'Fish 云端通话']],
+      help: 'Fish 云端通话由 Fish 听、想、说，开口更快；她的声音按配音临时复刻、挂断即删，按通话时长计费（约 1.2 美元/小时）。' },
   ] },
-  { kind: 'volcengine', label: '火山引擎', paid: true, voiceSources: ['preset'], voice: ['voice'], fields: [{ key: 'key', label: 'API Key', secret: true }, { key: 'resourceId', label: '资源 ID', required: true, default: 'seed-tts-2.0', advanced: true }] },
+  // `access` (接入方式): Volcengine's two ways in (volcengine.js ENDPOINTS): pay-as-you-go 豆包语音, or the 方舟 Agent Plan
+  // subscription's own path and key. A field with `shownWith` is asked only while the config has those values.
+  { kind: 'volcengine', label: '火山引擎', paid: true, voiceSources: ['preset'], voice: ['voice'], fields: [
+    { key: 'access', label: '接入方式', type: 'select', required: true, options: [['speech', '豆包语音'], ['agent-plan', '方舟 Agent Plan']], default: 'speech' },
+    { key: 'key', label: 'API Key', secret: true },
+    { key: 'resourceId', label: '资源 ID', required: true, default: 'seed-tts-2.0', advanced: true, shownWith: { access: 'speech' } },
+  ] },
   { kind: 'minimax', label: 'MiniMax', paid: true, voiceSources: ['preset'], voice: ['model', 'voice'], fields: [
     { key: 'url', label: 'Base URL', required: true, default: 'https://api.minimaxi.com', advanced: true },
     { key: 'groupId', label: 'Group ID', advanced: true },
     { key: 'key', label: 'API Key', secret: true },
   ] },
-  // 自定义语音服务 (http-config.js): `preset` fills the form; the fields marked `more` sit under the form's 「高级」.
-  { kind: 'openai-compatible', label: '自定义语音服务', paid: true, voiceSources: ['preset'], voice: ['model', 'voice'], presets: HTTP_PRESETS, fields: [
-    { key: 'preset', label: '预设', type: 'preset', required: true, options: [['openai', 'OpenAI 兼容'], ['volc-agent-plan', '火山方舟 Agent Plan'], ['blank', '从空白开始']], default: 'openai' },
+  // 自定义协议 (http-config.js): `preset` fills the form; the fields marked `more` sit under the form's 「高级」.
+  { kind: 'openai-compatible', label: '自定义协议', paid: true, voiceSources: ['preset'], voice: ['model', 'voice'], presets: HTTP_PRESETS, fields: [
+    { key: 'preset', label: '预设', type: 'preset', required: true, options: [['openai', 'OpenAI 兼容'], ['blank', '从空白开始']], default: 'openai' },
     { key: 'url', label: 'Base URL', required: true, placeholder: 'https://api.example.com' },
     { key: 'key', label: 'API Key', secret: true },
     { key: 'speechPath', label: '合成路径', required: true, more: true },
@@ -78,7 +90,8 @@ export function providerConfig(kind, input = {}) {
     let url
     try { url = new URL(input.url || 'https://api.fish.audio') } catch { throw new Error('Fish Audio Base URL 无效') }
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('Fish Audio Base URL 无效')
-    return {url:url.href.replace(/\/+$/, ''), ...defaultModel(kind, input.defaultModel)}
+    if (![undefined, '', 'realtime'].includes(input.calls)) throw new Error('手机通话方式无效')
+    return {url:url.href.replace(/\/+$/, ''), ...defaultModel(kind, input.defaultModel), ...(input.calls === 'realtime' ? {calls:'realtime'} : {})}
   }
   if (kind === 'minimax') {
     let url
@@ -90,6 +103,10 @@ export function providerConfig(kind, input = {}) {
   }
   if (kind === 'azure') { if (!/^[a-z][a-z0-9-]{0,50}$/.test(input.region || '')) throw new Error('Azure 区域无效'); return { region: input.region } }
   if (kind === 'qwen') { const region = input.region ?? 'cn'; if (!['cn', 'intl'].includes(region)) throw new Error('通义千问区域无效'); return { region, ...defaultModel(kind, input.defaultModel) } }
+  // 豆包语音 stays {resourceId} as it always was; Agent Plan serves only the 2.0 model (its resource ID is fixed).
+  const access = input.access ?? 'speech'
+  if (access === 'agent-plan') return { access, resourceId: 'seed-tts-2.0' }
+  if (access !== 'speech') throw new Error('火山引擎接入方式无效')
   const resourceId = String(input.resourceId || 'seed-tts-2.0').trim()
   if (!/^[\w.-]{1,100}$/.test(resourceId)) throw new Error('火山引擎资源 ID 无效')
   return { resourceId }

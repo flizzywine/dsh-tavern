@@ -29,6 +29,12 @@ export function createSettlementParticipants({warn = () => {}} = {}) {
       for (const [owner, hooks] of entries) if (typeof hooks.settled === 'function')
         void Promise.resolve().then(() => hooks.settled(snapshot, chat, target, result)).catch(error => report(owner, 'settled', error))
     },
+    // No more tool calls for this reply. Not a successful MVU commit or a turn completion.
+    toolsFinished(snapshot, signal, options) {
+      each('toolsFinished', (hook, owner) => {
+        void Promise.resolve().then(() => hook(snapshot, signal, options)).catch(error => report(owner, 'toolsFinished', error))
+      })
+    },
     // Inside the core's own write: a failed settlement closed this reply's variables.
     closed(chat, messageId) {each('closed', hook => hook(chat, messageId))},
     // Inside the core's own write: this reply's variables restart from their baseline.

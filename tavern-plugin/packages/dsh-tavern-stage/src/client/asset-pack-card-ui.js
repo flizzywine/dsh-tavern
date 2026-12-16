@@ -640,9 +640,13 @@ function StageModeJump({ctx}) {
 // effectiveAutoCast. It casts for the bubbles, so it is greyed while 对话气泡 is off. The 「›」 opens its page (生成策略).
 const AUTO_CAST_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.05c8eda8") ?? "正文出现未准备素材的人物时，后台自动搜库或实时生成人设、立绘与声音，放进这张卡的「自动素材」包；会用到生图和后台模型。");
 const AUTO_CAST_NEED=(globalThis.__dshTavernT?.("stageAssetPackCardUi.2717c379") ?? "自动素材给对话气泡里的人物配图和声音，要先打开对话气泡。");
-const AUTO_CAST_LEVELS=[['saving',(globalThis.__dshTavernT?.("stageAssetPackCardUi.a28efd69") ?? "节省")],['balanced',(globalThis.__dshTavernT?.("stageAssetPackCardUi.d86368ea") ?? "平衡")],['aggressive',(globalThis.__dshTavernT?.("stageAssetPackCardUi.5a628f65") ?? "激进")]];
-const AUTO_CAST_LEVEL_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.dd9e5918") ?? "没有素材的新人物先借素材库里通用角色的立绘登场，后台再按这里的策略给他画自己的立绘和表情，重要的人先画。节省：只画故事的主要人物，表情多用一张平和顶替，最省额度。平衡：也画会再出场的人物，常用的表情补齐，一次性的路人一直借着通用角色。激进：说过话的人都画，用到的表情都补齐。");
-const AUTO_CAST_DEFAULT={enabled:false,level:'balanced',sprites:true,voices:true,music:false};
+// The slider shares its three levels across every part (auto-cast-priority.js AUTO_CAST_LEVELS).
+const AUTO_CAST_LEVELS=[
+  ['saving',(globalThis.__dshTavernT?.("stageAssetPackCardUi.a28efd69") ?? "节省"),'立绘只画故事的主要人物，表情多用平和顶替；路人用默认通用声音；BGM 只在曲库完全没有能用的曲子时才现写；背景只给反复回到的主要地点画。'],
+  ['balanced',(globalThis.__dshTavernT?.("stageAssetPackCardUi.d86368ea") ?? "平衡"),'立绘也画会再出场的人物，常用表情补齐，路人一直借着通用角色；每个新人物挑一个贴合的声音；曲库没有合适的，或合适的一首近 12 轮里放了 3 次，就现写一首；故事停留的新地点没有合适的背景就画一张。'],
+  ['aggressive',(globalThis.__dshTavernT?.("stageAssetPackCardUi.5a628f65") ?? "激进"),'说过话的人都画，用到的表情都补齐；声音同平衡；曲库里的曲子只是勉强凑合，或一首近 12 轮里放了 2 次，就现写一首贴合的；到一个新地点、已有背景只是凑合也画一张。']];
+const AUTO_CAST_LEVEL_HELP='自动立绘、自动配音、自动 BGM、自动背景都按这一个策略决定多积极地出手，越往右生成得越多、花得越多。'+AUTO_CAST_LEVELS.map(([,label,words])=>label+'：'+words).join('');
+const AUTO_CAST_DEFAULT={enabled:false,level:'balanced',voiceScope:'prefer-local',sprites:true,voices:true,music:false,backgrounds:false};
 // The levels before (用到才生成 / 常用预备 / 整卡补全) show as the ones they now read as.
 const autoCastLevel=level=>({late:'balanced',eager:'balanced',all:'aggressive'})[level]||level;
 function autoCastLayers(ctx) { const global={...AUTO_CAST_DEFAULT,...ctx.writer.autoCast?.values}; return {global:{...global,level:autoCastLevel(global.level)},card:ctx.ext?.stage||{}}; }
@@ -655,20 +659,23 @@ function StageAutoCastRow({ctx}) {
     status:h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),disabled:blocked,onClick:()=>ctx.onAutoCast()},h(Glyph,{name:'chevRight'}))});
 }
 // 自动素材's page: 「全局 | 本卡」 (ScopeSwitch) picks the layer a change goes to, like a mod's settings (ui-design §三.25–26);
-// 生成策略 is one menu row, 自动立绘 / 自动配音 one switch row each, every row with its override dot and reset. 本卡
+// 生成策略 is one slider row, 自动立绘 / 自动配音 / 自动 BGM / 自动背景 one switch row each, every row with its override dot and reset. 本卡
 // writes stage.autoCast.<key>, 全局 the section's <key>; the host reads them through effectiveAutoCast.
-// Each part's row ends in the way to its service's settings: 「›」, or 「⚠ 未配置」 (itself the way there) while the service is
-// not set up (getAutoCastStatus services). 配图 is a section of the 设置 window, 语音合成 is on the 语音后端 page.
+// Each part's row ends in the way to its service's settings: 「›」, or 「⚠ 去设置」 while the service is not set up
+// (getAutoCastStatus services). 配图 is a section of the 设置 window, 语音合成 and 音乐生成 are on the 语音后端 page.
 const AUTO_CAST_PARTS=[
   {key:'sprites',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f7e1d413") ?? "自动立绘"),service:(globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"),
     help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.54f6bc66") ?? "新人物没有立绘时，后台按生成策略给他画人设图和各表情的立绘；走配图的生图渠道，按渠道计费。关掉后新人物一直借着通用角色的立绘。"),
     open:ctx=>ctx.nav?.openSettings?()=>ctx.nav.openSettings((globalThis.__dshTavernT?.("common.27848450") ?? "配图")):null},
   {key:'voices',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8cc0c172") ?? "自动配音"),service:(globalThis.__dshTavernT?.("ttsClient.049c7172") ?? "语音后端"),
-    help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.935a524e") ?? "新人物登场时，从下面的可选声音里挑一个贴合的配给他；只是挑声音，不另外花钱，合成时按这个声音的语音服务计费。关掉后新人物没有声音。"),
+    help:'给没有声音的新人物配音：按人设和语言搜音色库，默认优先用本机服务。搜不到时用同语言的通用声音；选了「仅本机」就不回落到在线声音。选声不收费。范围在下面的「新人物声音」里改。',
     open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,null):null},
   {key:'music',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.0b7aed28") ?? "自动 BGM"),service:(globalThis.__dshTavernT?.("stageAssetPackCardUi.7c1787d4") ?? "音乐生成设置"),
-    help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.d8d88fc6") ?? "后台按剧情为缺少合适配乐的段落申请新曲，按音乐服务计费，完成后写入本卡曲库供后续回合选用。默认关闭。"),
-    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,'music'):null}];
+    help:'曲库里没有合适的 BGM 时，后台按剧情现写一首，用音乐生成服务（如 Lyria）生成，每首计费，放进这张卡的「自动素材」包，下一轮起用上。多积极地现写看生成策略。默认关闭。',
+    open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,'music'):null},
+  {key:'backgrounds',label:'自动背景',service:(globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"),
+    help:'正文来到一个没有合适背景的地点时（哪些地点值得画看生成策略），后台申请画一张无人物的背景，走配图的生图渠道，按张计费，放进这张卡的「自动素材」包，以后到同一地点直接复用。每轮最多一张，生成约一分钟，下一轮起用上。默认关闭。',
+    open:ctx=>ctx.nav?.openSettings?()=>ctx.nav.openSettings((globalThis.__dshTavernT?.("common.27848450") ?? "配图")):null}];
 function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
   const own=scope==='card'?card.autoCast?.[part.key]!==undefined:global[part.key]!==AUTO_CAST_DEFAULT[part.key];
   const checked=(scope==='card'?card.autoCast?.[part.key]??global[part.key]:global[part.key])===true;
@@ -689,7 +696,7 @@ function autoCastCardLayer(ext,key,value) {
   return Object.keys(next).length?next:undefined;
 }
 // What 自动素材 tells the player on its page (getAutoCastStatus): the latest thing that did not work, in words (11-12: a
-// refused write showed only in the host log). Bound packs not installed are not listed (主人 11-22: 删除).
+// refused write showed only in the host log). Bound packs not installed are not listed (删除).
 const AUTO_CAST_PROBLEM={cast:(globalThis.__dshTavernT?.("stageAssetPackCardUi.5c3a2ea7") ?? "选角助理没跑成，这一轮的新人物都按新建处理"),write:(globalThis.__dshTavernT?.("stageAssetPackCardUi.b3dbf4bd") ?? "没能写进自动素材包"),draw:(globalThis.__dshTavernT?.("stageAssetPackCardUi.c3cf5220") ?? "有一张图没画成")};
 const AUTO_CAST_REASON={REVISION_CONFLICT:(globalThis.__dshTavernT?.("stageAssetPackCardUi.698ee51b") ?? "素材在别处改动过，下一轮会重新写"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("stageAssetPackCardUi.1e960789") ?? "要用的素材包读不到"),LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("stageAssetPackCardUi.53db02ab") ?? "自动素材包超过了大小上限"),NOT_AUTHORIZED_WRITER:(globalThis.__dshTavernT?.("stageAssetPackCardUi.ecba71af") ?? "素材库没有开放自动写入")};
 function autoCastNotes(status) {
@@ -697,6 +704,16 @@ function autoCastNotes(status) {
   if(p){const when=new Date(p.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
     notes.push(when+' '+AUTO_CAST_PROBLEM[p.kind]+(p.error?'：'+(AUTO_CAST_REASON[p.error.split(/[:：]/)[0].trim()]||p.error):''));}
   return notes;
+}
+// 生成策略's row: the shared Slider over the three stops (节省 · 平衡 · 激进), the stop's name beside it and its words as the
+// slider's spoken value; (?) lists every stop.
+function AutoCastLevel({value,dot,set,reset,scope}) {
+  const at=Math.max(0,AUTO_CAST_LEVELS.findIndex(([v])=>v===value)),words=i=>AUTO_CAST_LEVELS[i][1]+'：'+AUTO_CAST_LEVELS[i][2];
+  const label=globalThis.__dshTavernT?.("stageAssetPackCardUi.3b1f7cc4") ?? "生成策略";
+  return h(InlineRow,{label,className:'fork-cfg-field ap-auto-cast-level',help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_LEVEL_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.34892ec7") ?? "生成策略 说明")}),dot)},
+    h(Slider,{label,value:at,min:0,max:AUTO_CAST_LEVELS.length-1,step:1,className:'fork-cfg-slider is-three-stops',
+      valueText:words,output:i=>AUTO_CAST_LEVELS[i][1],onCommit:i=>set(AUTO_CAST_LEVELS[i][0])}),
+    reset?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null);
 }
 function StageAutoCastPage({ctx,onBack}) {
   const root=React.useRef(null),[selectedScope,setScope]=React.useState(ctx.ext?.stage?.autoCast&&Object.keys(ctx.ext.stage.autoCast).length?'card':'global'),[status,setStatus]=React.useState(null);
@@ -714,21 +731,18 @@ function StageAutoCastPage({ctx,onBack}) {
     h(SubpageHead,{parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8c0ec588") ?? "自动素材"),help:h(Help,{text:AUTO_CAST_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.cf10f06a") ?? "自动素材 说明")}),onBack}),
     !ctx.cardMissing&&h('div',{className:'fork-cfg-scope-row'},h(ScopeSwitch,{value:scope,onChange:setScope,cardName:ctx.cardName})),
     loading?h(Loading,{shape:'fields'}):h(InlineGrid,{columns:1,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),className:'fork-cfg-list'},
-      h(InlineField,{kind:'menu',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.3b1f7cc4") ?? "生成策略"),className:'fork-cfg-field',value,options:AUTO_CAST_LEVELS.map(([v,label])=>({value:v,label})),
-        help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_LEVEL_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.34892ec7") ?? "生成策略 说明")}),dot),onCommit:set,
-        trail:own?[h(ResetButton,{key:'reset',label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset})]:[]}),
+      h(AutoCastLevel,{value,dot,set,reset:own?reset:null,scope}),
       AUTO_CAST_PARTS.map(part=>h(AutoCastPart,{key:part.key,ctx,part,scope,global,card,services:status?.services,loading}))),
     // 自动素材画风: the card detail's section (我的画风, per card on this machine, so outside 全局 | 本卡), here a group beside the
     // parts it paints.
     h(CardGenStyleSection,{level:2,foldKey:'stage:auto-cast-gen-style',cardPath:ctx.path,cardMissing:ctx.cardMissing,rpc:ctx.binding.rpc,openSettings:ctx.nav?.openSettings?()=>ctx.nav.openSettings((globalThis.__dshTavernT?.("common.27848450") ?? "配图")):undefined}),
-    loading?null:h(AutoCastVoices,{ctx}),
     notes.map((text,index)=>h('p',{key:index,className:'ap-reading-note',role:'status'},h('span',null,text))));
 }
 // 可选声音: the voices the casting assistant may give a new figure. Preset 「默认」: every installed
 // voice with a 使用情景 and every voice of the packs 通用声音 / 旁白 point at (defaultCastVoices → voiceAutoCast, the one rule
 // library-search.js also reads). A row: ▶ · name +
 // 语言 · its 使用情景 on a second line, edited in place (R23; one not written is a grey placeholder). The 使用情景 is the voice's
-// own `guidance` (≤ 60 字), saved in its pack. With none, the head shows 「⚠ 未配置」 (主人 11-22).
+// own `guidance` (≤ 60 字), saved in its pack. With none, the head shows 「⚠ 未配置」.
 const AUTO_CAST_VOICES_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.384cade9") ?? "素材助手给新人物配声音时，只从这里的声音里挑。「默认」自动包含写了使用情景的声音，以及通用声音、旁白声音所在素材包里的声音，不能逐个开关；想自己增减，先复制成新预设再改。");
 function AutoCastVoices({ctx}) {
   const {binding}=ctx,[error,setError]=React.useState('');
@@ -838,7 +852,7 @@ function StagePackSection({ctx,ready,state}) {
 // list scrolls inside the group): 素材包 — the card's bound packs with sizes, all checked; an unchecked pack stays home and also leaves
 // the exported card's bindings (packIds); figures go with their pack. 世界书 — the books bound to the card (主书 first),
 // all checked; only the checked ones are merged into the exported card (worldBooks). No cover or card name on top: the
-// sheet is the settings and the lists, compact (主人 11-24).
+// sheet is the settings and the lists, compact.
 // 导出 first asks where to save (binding.pickSave, the native save-as dialog; none on phones), then the host packs (and
 // encrypts) the card into a transfer file as a job (binding.exportCard: its progress is bytes done of the total and the
 // pack being written; the host is the one place it is counted), then the file is saved through binding.download with
@@ -851,7 +865,7 @@ function StagePackSection({ctx,ready,state}) {
 // 压缩素材, a menu like 导出格式 (压缩 by default, 主人 11-26; ⚠ on 不压缩 when the ticked packs are over the import
 // limit): the host converts their media as it exports (export-compress.js; media already compressed goes as it is), the
 // bar says 正在压缩 first, and when done the sheet says the packs' size before and after and how many it left as they were.
-// Rows: 导出格式 → 导出方式 → 版本 → 设置密码 → 压缩素材 (主人 11-26).
+// Rows: 导出格式 → 导出方式 → 版本 → 设置密码 → 压缩素材.
 // 素材包 go with a DSH card only; 世界书 with every format (JSON / PNG go through the card-export route with the chosen books,
 // saved with their bytes counted). `hasImage` false: the card has no cover, so no PNG.
 const DSHCARD_FORMATS={dshcard:{label:(globalThis.__dshTavernT?.("cardLibrary.3540fc1e") ?? "DSH 人物卡"),note:(globalThis.__dshTavernT?.("stageAssetPackCardUi.bffddbb9") ?? "带素材包、插件和世界书，可以加密、压缩素材"),extension:'.dshcard',description:(globalThis.__dshTavernT?.("cardLibrary.3540fc1e") ?? "DSH 人物卡"),type:'application/zip'},
@@ -862,7 +876,7 @@ const DSHCARD_IMPORT_LIMIT=8*1024**3;
 // the rates are export-compress.js EXPORT_AUDIO_KBPS (the same test keeps them equal).
 const DSHCARD_COMPRESS_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.9a0d3f24") ?? "导出时把随卡素材包里的素材压小，本机的原文件不变。图片转成 WebP（质量 80），音乐转成 Opus 96 kbps、环境音 80 kbps；口型和眨眼贴片保持无损，音效和配音参考不压。已经压缩过的素材原样带走，不会再压一次。");
 const DSHCARD_COMPRESS_OPTIONS=[{value:'on',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.4b8163f5") ?? "压缩")},{value:'off',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a8bc90c8") ?? "不压缩")}];
-// A card's 自动素材 pack (the library marks it `automatic`: its autoWrite names the card) starts unticked (主人 11-26):
+// A card's 自动素材 pack (the library marks it `automatic`: its autoWrite names the card) starts unticked:
 // what the stage wrote while playing is the player's own, not the card's; ticking it sends it along.
 const dshCardPackStartsLeft=pack=>pack.automatic===true;
 // A pack the card binds that this machine does not have (the host's `available` false): greyed and left home, its tick
@@ -945,12 +959,12 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   const [format,setFormat]=React.useState('dshcard'),[password,setPassword]=React.useState(''),[compress,setCompress]=React.useState(true);
   const [base,setBase]=React.useState(''),[typedVersion,setVersion]=React.useState(null),[adding,setAdding]=React.useState(false),[estimate,setEstimate]=React.useState(null),[asking,setAsking]=React.useState(false);
   const baseFile=React.useRef(null);
-  // a password typed is the encryption (主人 11-24): none, no encryption.
+  // a password typed is the encryption: none, no encryption.
   const dsh=format==='dshcard',encrypt=dsh&&password.length>0,file=DSHCARD_FORMATS[format];
   // closing a finished export forgets it; one still running goes on (the top of DshCardExportSheet).
   const close=()=>{const current=dshCardJobs.get(path);if(current&&!current.view.work)dshCardJobs.delete(path);onClose();};
   const value=state.value,packs=value?.packs||[],books=value?.books||[];
-  // every pack the card binds goes along unless unticked (主人 11-24); a widget-only one is chosen in the 模组 section and goes, without a switch.
+  // every pack the card binds goes along unless unticked; a widget-only one is chosen in the 模组 section and goes, without a switch.
   // A missing one always stays home.
   const missing=packs.filter(dshCardPackMissing).map(p=>p.manifest.id);
   const switchable=packs.filter(p=>!dshCardPackMissing(p)&&!stageWidgetOnlyPack(p)).map(p=>p.manifest.id);

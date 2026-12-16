@@ -25,7 +25,8 @@ const parts = {
 // Tavern's InlineField: a text box committing on blur, or a menu of options.
 function InlineField({kind, label, value, options, onCommit}) {
   if (kind === 'menu') return h('select', {'aria-label': label, value, onChange: e => onCommit(e.target.value)}, options.map(o => h('option', {key: o.value, value: o.value}, o.label)))
-  return h('input', {'aria-label': label, defaultValue: value, onBlur: e => onCommit(e.target.value)})
+  // shows the value it is given when that changes (as the real field does while not being edited)
+  return h('input', {key: value, 'aria-label': label, defaultValue: value, onBlur: e => onCommit(e.target.value)})
 }
 
 function backend() {
@@ -60,6 +61,12 @@ test('语音识别: a service by its address, its reported models, 定稿用 fro
     assert.match(document.body.textContent, /SenseVoice可用/)
     // Add FireRed by its address: its model comes from what the server reports.
     await act(async () => q('[aria-label="添加识别服务"]').click())
+    // 协议类型 is a dropdown (no tiles); 名称 follows it until typed.
+    assert.equal(q('[role=radiogroup]'), null)
+    assert.deepEqual([...q('[aria-label="协议类型"]').options].map(o => o.textContent), ['OpenAI', 'OpenAI 兼容'])
+    assert.equal(q('[aria-label="协议类型"]').value, 'openai-compatible'); assert.equal(q('[aria-label="名称"]').value, 'OpenAI 兼容')
+    await pick('协议类型', 'openai'); assert.equal(q('[aria-label="名称"]').value, 'OpenAI'); assert.equal(q('[aria-label="接口地址"]'), null)
+    await pick('协议类型', 'openai-compatible')
     await blur('名称', 'FireRed'); await blur('接口地址', 'http://127.0.0.1:9888/v1')
     assert.equal(q('[aria-label="模型"]').value, 'firered')
     await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === '添加').click()); await settle()

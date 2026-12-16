@@ -1,13 +1,16 @@
-import {FISH_CLOUD_CONCURRENCY, FISH_DEFAULT_MODEL, FISH_MODELS, fishModel, isFishCloud} from './providers/fish-models.js'
+import {FISH_CLOUD_CONCURRENCY, FISH_CLOUD_URL, FISH_DEFAULT_MODEL, FISH_MODELS, fishModel, isFishCloud} from './providers/fish-models.js'
 import z from '@deepseek-ai/schemastery'
 import { providerConfig, providerKind, credentialRef, PROVIDER_ID, PROVIDER_KINDS } from './providers/params.js'
 import { MUSIC_ADAPTERS, isMusicKind } from './music.js'
 import { createOpenAICompatibleAdapter } from './providers/openai-compatible.js'
 import { createFishDiscovery } from './providers/fish-discovery.js'
+import {rankCastVoices} from './voice-search.js'
 import recommendedFishVoices from './shared/fish-recommended.json' with {type:'json'}
 import { createAzureAdapter, azureVoices } from './providers/azure.js'
 import { createQwenAdapter, qwenModelInstructions, qwenVoices, QWEN_MODELS } from './providers/qwen.js'
 import { createFishAudioAdapter } from './providers/fish-audio.js'
+import { createRealtimeVoiceJournal } from './providers/fish-realtime.js'
+import { join } from 'node:path'
 import { createVoicePilot, maxAudioBytes } from './providers/fish-voice-design.js'
 import { createVolcengineAdapter } from './providers/volcengine.js'
 import { createMinimaxAdapter, MINIMAX_MODELS } from './providers/minimax.js'
@@ -27,6 +30,15 @@ export const Settings = z.object({ enabled: z.boolean().default(true), providers
 })
 // The service kinds whose model is each figure's choice (its voice source's `model`) since 语音后端 keeps only the connection.
 const MODEL_MOVED = ['fish-audio', 'minimax']
+// A 自定义协议 service made from the old 方舟 Agent Plan preset and still aimed at it (moveAgentPlanServices). One edited
+// to another address or path is the owner's own protocol now and stays.
+const agentPlanPreset = p => p.kind === 'openai-compatible' && p.config.preset === 'volc-agent-plan' && p.config.url === 'https://openspeech.bytedance.com' && p.config.speechPath === '/api/v3/plan/tts/unidirectional'
+// Its voice params as volcengine's: the voice is the speaker; the OpenAI speed multiplier (1 = normal) becomes the speech
+// rate (0 = normal, 100 = twice as fast, -50 = half). Model and style instructions have no volcengine counterpart.
+export function agentPlanParams(params = {}) {
+  return {...(params.voice !== undefined ? {speaker:params.voice} : {}),
+    ...(params.speed !== undefined ? {speechRate:Math.min(100, Math.max(-50, Math.round((Number(params.speed) - 1) * 100)))} : {})}
+}
 // The one place a service's default model is chosen: a figure's source that names no model speaks with it. The service's
 // 默认模型 (config.defaultModel) while the service lists it, else the first listed (`models` lists the adapter's own
 // fallback first: the Fish cloud's free model, a server's first, Qwen's and MiniMax's default). An empty list (a server not
@@ -120,6 +132,30 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
   const adapters = { 'fish-audio':fish, 'openai-compatible':createOpenAICompatibleAdapter({fetch}), qwen:createQwenAdapter({fetch,warn}), azure:createAzureAdapter({fetch}), volcengine:createVolcengineAdapter({fetch}), minimax:createMinimaxAdapter({fetch}) }
   const musicAdapters = Object.fromEntries(Object.entries(MUSIC_ADAPTERS).map(([kind, create]) => [kind, create({fetch})]))
   const registrations = new Map(), validation = createModelValidation(), credentialEpochs = new Map()
+  // 云端通话's temporary voices (fish-realtime.js): titled with this installation's tag, remembered until deleted; a start
+  // that finds some left over (a crash mid-call) removes them once the Fish cloud service is registered.
+  const realtimeTag = 'dsh-call-' + hash([pilotBudgetRoot || '']).slice(0, 8) + '-'
+  const realtimeVoices = pilotBudgetRoot ? createRealtimeVoiceJournal(join(pilotBudgetRoot, 'realtime-voices.json')) : null
+  let realtimeSwept = false
+  const sweepRealtimeVoices = p => {
+    if (realtimeSwept || !realtimeVoices) return
+    realtimeSwept = true
+    void realtimeVoices.pending().then(async titles => {
+      if (!titles.length) return
+      const cloud = await fishCloud(p)
+      if (!cloud.secret.key) return
+      await fish.sweepVoices(cloud.provider, cloud.secret, realtimeTag)
+      await realtimeVoices.remove(titles)
+    }).catch(error => warn?.('dsh-tavern-tts: leftover call voices not removed (' + (error?.code || 'error') + ')'))
+  }
+  // 云端通话 runs on the Fish cloud whatever a Fish service points at now: a service switched to a local Drama 3 worker
+  // (最近用过的连接, ops tts drama3) uses the cloud pair it last worked with; none leaves the key unset.
+  async function fishCloud(p) {
+    const provider = {...p, config:{...p.config, url:FISH_CLOUD_URL}}
+    if (isFishCloud(p.config)) return {provider, secret:await secrets(p)}
+    const entry = (await recent(p).list()).find(row => isFishCloud({url:row.url}))
+    return {provider, secret:entry ? {key:(await recent(p).take(entry.id)).key} : {}}
+  }
   const modelIdentity = (p, model, voiceName) => ({serviceId:p.id,revision:hash([p,credentialEpochs.get(p.id) || 0]),model:model || (p.kind === 'qwen' ? 'qwen3-tts-flash' : ''),voiceName})
   let chain = Promise.resolve(), voiceSource, voiceRevision
   const serial = fn => { const p = chain.then(fn); chain = p.catch(() => {}); return p }
@@ -136,9 +172,10 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
     const state = await credentials()?.describe(credentialRef(p.id,f.key)) || {configured:false,writable:false}
     return !state.configured && envKey(p) ? {...state,configured:true,source:'env'} : state
   }
-  // A cloud service with an unset secret cannot speak; a self-hosted Fish or OpenAI-compatible server may run keyless.
+  // A service with an unset secret cannot speak (a Fish server too, wherever it runs); only 自定义协议 says itself
+  // whether its requests carry the key.
   async function missingKey(p) {
-    if (p.kind === 'openai-compatible' || p.kind === 'fish-audio' && !isFishCloud(p.config)) return false
+    if (p.kind === 'openai-compatible') return false
     return (await Promise.all(providerKind(p.kind).fields.filter(f => f.secret).map(f => describeSecret(p,f)))).some(s => !s.configured)
   }
   const record = id => { const p = get().providers.find(p => p.id === id); if (!p) fail('SERVICE_OFFLINE'); return p }
@@ -371,6 +408,30 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       } catch { fail('CREDENTIALS_UNAVAILABLE') }
     },
     kinds() { return structuredClone(PROVIDER_KINDS) },
+    async warmCastVoices(scope) {
+      if (!get().enabled) return
+      await Promise.all(get().providers.filter(p => p.kind === 'fish-audio').map(async p => {
+        if (scope === 'local-only' && registrations.get(p.id)?.capabilities.localSynthesis !== true || await missingKey(p)) return
+        for (const language of ['zh','en']) fishCatalogue({serviceId:p.id,language})
+      }))
+    },
+    async searchCastVoices(profile) {
+      if (!get().enabled) return {services:[], candidates:[]}
+      const catalogs = await Promise.all(get().providers.map(async p => {
+        const local = registrations.get(p.id)?.capabilities.localSynthesis === true
+        if (!['fish-audio','volcengine','qwen','azure','minimax'].includes(p.kind) || profile.scope === 'local-only' && !local) return null
+        try {
+          const check = checkOf(p,hash(p))
+          if (await missingKey(p) || check && !['connected','reachable'].includes(check.status)) return null
+          // These pickers return their local snapshot; any refresh runs outside settlement.
+          const items = p.kind === 'fish-audio' ? fishCatalogue({serviceId:p.id,language:profile.language}).voices
+            : (await api.listOnlinePresetVoices({provider:p.kind,serviceId:p.id})).voices
+          return {id:p.id, rows:items.map(item => ({item,local,service:p.id,provider:p.kind}))}
+        } catch { return null }
+      }))
+      const usable = catalogs.filter(Boolean)
+      return {services:usable.map(c => c.id), candidates:rankCastVoices(usable.flatMap(c => c.rows),profile)}
+    },
     listRecommendedFishVoices:fishCatalogue,
     async validateFishVoice(input) {
       const p = record(input.serviceId); if (p.kind !== 'fish-audio') fail('INVALID_INPUT')
@@ -418,7 +479,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       if (!serviceId && configured.length > 1) fail('SERVICE_REQUIRED')
       const p = serviceId ? record(serviceId) : configured[0]
       if (p && p.kind !== provider) fail('INVALID_INPUT')
-      if (provider === 'volcengine') return {provider,status:'ok',voices:(await adapters[provider].catalog()).items,models:[],source:'builtin'}
+      if (provider === 'volcengine') return {provider,status:'ok',voices:(await adapters[provider].catalog(p)).items,models:[],source:'builtin'}
       return onlineList(provider,p)
     },
     async probe(input = {}) {
@@ -478,6 +539,19 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       await replace(validateSettings({...value, providers})); api.sync()
       return {dropped:providers.filter((p, i) => p !== value.providers[i]).length}
     }) },
+    // One-time move of 方舟 Agent Plan from a 自定义协议 preset to 火山引擎's own 接入方式: the services saved from that preset
+    // and still pointing at its address, read once by the stage's migration (it moves the figure sources speaking through them
+    // to volcengine), then rewritten as volcengine with the same id, label and stored key (the credential ref is the id's).
+    agentPlanServices() { return get().providers.filter(agentPlanPreset).map(p => ({serviceId:p.id})) },
+    moveAgentPlanServices() { return serial(async () => {
+      const value = get(), moving = new Set(value.providers.filter(agentPlanPreset).map(p => p.id))
+      if (!moving.size) return {moved:0}
+      const providers = value.providers.map(p => moving.has(p.id) ? {id:p.id, kind:'volcengine', label:p.label, config:providerConfig('volcengine',{access:'agent-plan'})} : p)
+      // a saved voice preset of such a service speaks the same speaker through volcengine (its speed as speech rate).
+      const voices = (value.voices || []).map(v => v.kind === 'openai-compatible' && moving.has(v.providerId) ? {...v, kind:'volcengine', params:agentPlanParams(v.params)} : v)
+      await replace(validateSettings({...value, providers, voices})); for (const id of moving) checks.delete(id); api.sync(); changed()
+      return {moved:moving.size}
+    }) },
     // One-time: services saved before 自定义语音服务 are written out as their full connection (the OpenAI preset's values
     // with their own address and paths); nothing else changes.
     upgradeHttpServices() { return serial(async () => {
@@ -513,7 +587,9 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
         if (registrations.has(p.id) || !adapters[p.kind]) continue
         const adapter = adapters[p.kind]
         // Official speakers now select their model resource at synthesis time.
-        const audioRevision = p.kind === 'volcengine' ? hash([revision, 'v3-official-speaker-resource']) : revision
+        // A Fish service's 手机通话 (config.calls) says where calls run, not how a line sounds: a line's identity leaves it out.
+        const {calls, ...voiced} = p.config
+        const audioRevision = p.kind === 'volcengine' ? hash([revision, 'v3-official-speaker-resource']) : calls === undefined ? revision : hash({...p, config:voiced})
         const customFish = p.kind === 'fish-audio' && !isFishCloud(p.config)
         // A Fish service's models (the cloud's known list, a server's discovered one): each figure picks its own (its
         // source's `model`); `speaking` is what one of them costs and can do, the first listed when none is picked.
@@ -535,6 +611,9 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
           defaultModel: () => serviceDefaultModel(p, p.kind === 'fish-audio' ? fishModels : listedModels(p)),
           ...(p.kind === 'fish-audio' ? {portable: () => portableFishId(get().providers) === p.id} : {}),
           validateModel: (model, voiceName) => api.validateVoiceModel({serviceId:p.id,model,voiceName}),
+          // 云端通话: a Fish service set to 手机通话 = Fish 云端通话 runs Fish Realtime sessions (Tts.realtime) on the cloud; the key
+          // stays in this provider.
+          ...(p.kind === 'fish-audio' && calls === 'realtime' ? {realtime:async spec => { const cloud = await fishCloud(p); return adapter.realtime(cloud.provider, cloud.secret, {...spec, title:realtimeTag + Date.now().toString(36), journal:realtimeVoices}) }} : {}),
           // A custom Fish server takes the server's own `/v1/hold` lease when it advertises one.
           ...(customFish ? {hold:async () => adapter.hold(p, await secrets(p))} : {}),
           ...(customFish ? {info:async () => adapter.info(p, await secrets(p), true)} : {}),
@@ -574,6 +653,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
         const dispose = tts.registerProvider('dsh-tavern-tts', port)
         registrations.set(p.id, {revision,dispose,capabilities:port.capabilities})
         if (customFish) void secrets(p).then(secret => readDeclaration(p, secret, port.capabilities)).catch(() => {})
+        if (p.kind === 'fish-audio') sweepRealtimeVoices(p)
       }
     },
     // The configured voice services catalog (ttsControl `voiceServices`, Tts.listVoiceServices): every saved service,

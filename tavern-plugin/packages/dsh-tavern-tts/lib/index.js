@@ -8,7 +8,7 @@ import { createReadingPresetStore } from './reading-presets.js'
 import { createTts } from './service.js'
 import { createCache } from './cache.js'
 import { createSampleCache } from './sample-cache.js'
-import { Settings, validateSettings, createServiceSettings, readingOf, patchReading } from './settings.js'
+import { Settings, validateSettings, createServiceSettings, readingOf, patchReading, agentPlanParams } from './settings.js'
 import { registerRoutes, registerEnabledRoute } from './routes.js'
 import { fail, hash, id, canonical } from './core.js'
 export const name = 'dsh-tavern-tts'
@@ -48,8 +48,9 @@ export function apply(ctx, config = {}) {
     await settings.replace('tts',validateSettings({...source(),reading:next}),settings.describe().find(row => row.ns === 'tts')?.revision); syncReading()
     return readingOf(source())
   }
-  Object.assign(tts, { listVoiceServices:services.voiceServices, listRecommendedFishVoices:services.listRecommendedFishVoices, saveService:services.save, deleteService:services.delete, testService:services.test, importVoicePresets:services.importVoicePresets,
-    legacyServiceModels:services.legacyServiceModels, dropLegacyServiceModels:services.dropLegacyServiceModels })
+  Object.assign(tts, { listVoiceServices:services.voiceServices, warmCastVoices:services.warmCastVoices, searchCastVoices:services.searchCastVoices, listRecommendedFishVoices:services.listRecommendedFishVoices, saveService:services.save, deleteService:services.delete, testService:services.test, importVoicePresets:services.importVoicePresets,
+    legacyServiceModels:services.legacyServiceModels, dropLegacyServiceModels:services.dropLegacyServiceModels,
+    agentPlanServices:services.agentPlanServices, moveAgentPlanServices:services.moveAgentPlanServices, agentPlanParams })
   // Status is stale-while-revalidate: concurrent panels share one bounded probe per provider.
   const statuses = new Map()
   tts.subscribe(event => {

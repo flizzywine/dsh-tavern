@@ -1,6 +1,11 @@
-import { runPipelineStages } from './background-pipeline.js'
+import { runPipelineStages, withSettlementTools } from './background-pipeline.js'
+import { settlementTurn } from './chat-session-state.js'
+import { producerSource } from './message-source.js'
+import { promptSection } from './prompt-section.js'
+import { projectAgentMessageText } from './runtime-content-projection.js'
 import { createSettlementProgressGuard } from './settlement-progress-guard.js'
 import { readSettlementInput } from './settlement-input.js'
+import { openingSettlementContext } from './settlement-turn.js'
 import { checkBackgroundTaskMinChars, latestAssistantReply } from './background-task-min-chars.js'
 
 function str(value) {
@@ -13,7 +18,7 @@ const SETTLEMENT_HEADER_FIELDS = Object.freeze(['settleStatus', 'settleError', '
 
 // One turn's background work (Wiki「设计：background-task-pipeline」): plugin tasks before,
 // the main settlement with plugin tasks alongside, plugin tasks after, then "turn settled".
-// The main settlement reads its input, lets the MVU or the plain engine settle, and commits;
+// The main settlement runs MVU or standalone plugin tools, then commits;
 // a stale commit runs again, a failure is recorded. Manual plugin tasks run here too.
 // `deps` is read on each call, so a test may swap a service after creation.
 export function createSettlementRun(deps) {
@@ -97,7 +102,7 @@ export function createSettlementRun(deps) {
         }
         const card = await readChatCard(snapshot)
         signal?.throwIfAborted()
-        const engine = await runSettlementEngine({ snapshot, taskRun, card, signal, trace })
+        const engine = await withSettlementTools(snapshot, signal, () => runSettlementEngine({ snapshot, taskRun, card, signal, trace }))
         if (engine.deferred) return
         const { text, mvuResult, mvuTarget } = engine
         signal?.throwIfAborted()
@@ -126,6 +131,7 @@ export function createSettlementRun(deps) {
           return
         }
         if (mvuTarget) deps.settlementParticipants?.settled(snapshot, completed.chat, mvuTarget, mvuResult)
+        deps.settlementParticipants?.toolsFinished(snapshot, signal, { committed: true })
         console.log('dsh-tavern: 结算完成', chatId)
         return
       } catch (err) {
@@ -157,6 +163,7 @@ export function createSettlementRun(deps) {
           if (await retryStale(failed.chat, err)) continue
           return
         }
+        deps.settlementParticipants?.toolsFinished(snapshot, signal)
         console.error('dsh-tavern: 结算失败', chatId, str(err && err.message || err))
         return
       } finally { setOperation?.(null) }
@@ -172,8 +179,49 @@ export function createSettlementRun(deps) {
       if (settled.deferred) return settled
       return { text: settled.text, mvuResult: settled.mvuResult, mvuTarget }
     }
-    return { text: '', mvuResult: null, mvuTarget }
+    const text = await runStandaloneSettlementItems({ snapshot, taskRun, signal, trace })
+    return { text, mvuResult: null, mvuTarget }
   }
+
+  // Without an MVU run, plugin tools such as automatic backgrounds may still need this turn.
+  async function runStandaloneSettlementItems({ snapshot, taskRun, signal, trace }) {
+    const { settlementItems, backgroundModelSelection, backgroundAgentRunner, pluginApi } = deps
+    const turn = settlementTurn(snapshot)
+    if (!await settlementItems?.wanted({ gameId: snapshot.sessionId, turn })) return ''
+    const selection = backgroundModelSelection(snapshot)
+    if (selection === null) throw new Error('没有可用的模型配置，请先在当前会话的模型选择器中选择模型')
+    const messages = snapshot.messages || []
+    const latest = messages.filter(message => message?.role === 'user' || message?.role === 'assistant').slice(-2)
+    const exchange = promptSection('settlement_context', [
+      openingSettlementContext(messages, messages.lastIndexOf(latest.at(-1))),
+      'Latest exchange:',
+      ...latest.flatMap(message => {
+        const text = projectAgentMessageText(message, { charName: snapshot.cardName, macroState: snapshot.macroState })
+        return text.trim() ? [(message.role === 'assistant' ? 'Story: ' : 'Player: ') + text] : []
+      })
+    ].filter(Boolean).join('\n'))
+    const guides = await pluginApi.guideSections?.(snapshot.sessionId) || []
+    const guideText = guides.length ? promptSection('user_guide', [
+      'Creative direction for this game. Settle only what actually happened in the story.',
+      ...guides.map(guide => guide.text)
+    ].join('\n')) : ''
+    const run = await backgroundAgentRunner.run({
+      ...deps.requestAnchor?.(snapshot, taskRun),
+      onPersistentSessionReady: id => taskRun.bindSession(id, { stateOnly: true }),
+      task: 'settlement', operationId: taskRun.operationId, turn,
+      persistent: true, persistentSessionId: trace.sessionId, rewindTo: taskRun.participantRequest.rewindTo,
+      selection,
+      messages: [{ id: 'settle-' + Date.now().toString(36), role: 'user', regexPlacement: 2,
+        content: [{ type: 'text', text: [exchange, guideText].filter(Boolean).join('\n\n') }], source: producerSource('dsh-tavern') }],
+      system: '完成启用的后台任务后简短回复完成。', tools: [], maxToolCalls: 12,
+      sessionId: snapshot.sessionId, webSearchEnabled: snapshot.webSearchEnabled === true, signal,
+      acceptWithoutText: () => true
+    })
+    trace.sessionId = str(run.traceSessionId) || trace.sessionId
+    trace.boundary = Number.isSafeInteger(run.traceBoundary) ? run.traceBoundary : null
+    return str(run.text)
+  }
+
   async function runSettlementCycle(chatId, signal, setOperation, { afterOnly = false } = {}) {
     skippedMinCharsChats.delete(chatId)
     const { backgroundTasks, pluginApi, pluginSettlementProgress, taskStateReader, storyEvents } = deps
@@ -195,7 +243,7 @@ export function createSettlementRun(deps) {
         if (latestReply && latestReply.greeting !== true && latestReply.mvu?.variableRetry !== true) {
           const gate = checkBackgroundTaskMinChars(settings, latestReply)
           if (!gate.allowed) {
-            await runSettlement(chatId, signal, setOperation)
+            if (!afterOnly) await runSettlement(chatId, signal, setOperation)
             return
           }
         }
@@ -210,6 +258,11 @@ export function createSettlementRun(deps) {
       { id: 'before', when: () => !afterOnly && turnPending(),
         run: () => pluginApi.runSettlementTasks({ gameId, phase: 'before', signal, onStart }) },
       { id: 'settle', when: () => !afterOnly || Boolean(gameId), run: async () => {
+        // Reply-only tasks have no main tools. Close only the tool window, never the MVU or turn.
+        if (afterOnly && deps.settlementParticipants && !signal?.aborted) {
+          const reply = await readLatestAssistant(chatId)
+          if (reply) deps.settlementParticipants.toolsFinished({ ...state, messages: [reply] }, signal)
+        }
         const alongside = gameId && !signal?.aborted
           ? pluginApi.runSettlementTasks({ gameId, phase: 'parallel', replyOnly: !turnPending(), signal, onStart })
             .catch(error => console.warn('dsh-tavern: 插件并行任务失败:', str(error?.message || error))) : null

@@ -5,14 +5,13 @@ import { effectiveBubbleMoods } from '../../../../lib/domain/dialogue-bubbles.js
 import { matchBubbleMood } from '../../../../src/client/bubble-line.cjs'
 import { stageAssetRefs } from './stage-asset-pack-catalogue.js'
 import { cgPlaybackAvailable } from '../scene-cg.js'
-import { foldAssetPackEntries, stageOutfitKey } from './stage-asset-pack-director.js'
+import { foldAssetPackEntries } from './stage-asset-pack-director.js'
 import {foldPerformanceAt, performanceWidgetDefaults} from './performance-projection.js'
 import { reuseStagePlayback, stagePlaybackKey, stagePlaybackRuler, stagePlaybackEmotions, stagePlaybackWriter } from './stage-playback.js'
 
 import {isImmutableJson} from '../../../../lib/domain/freeze-json.js'
 import {stageNarrationLayout} from '../../../../lib/domain/stage-narration.cjs'
 import {stagePageAtAnchor} from '../../../../src/client/stage-page-index.cjs'
-import {standInShown, standInFor} from './stage-stand-in.js'
 
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b)
 // Only completed sidecar checks are cached, never current media or authority.
@@ -182,8 +181,8 @@ async function readCurrentProjection({trace, expectedDirectionToken, readDirecti
     }
     const version = revision(), extension = presentation.extension
     const figureRows = await measure('projection.figureRows', () => presentation.figureRows(state.actors))
-    // a stand-in shows its person's own figure as soon as that has a 立绘 (it landed while the round is read)
-    for (const [alias,actor] of Object.entries(state.actors)) state.actors[alias] = standInShown(actor,figureRows,stageOutfitKey)
+    // a 借用形象 of a record from before 11-29 is not shown: only people with a picture of their own stand on stage
+    for (const actor of Object.values(state.actors)) if (actor.standIn) actor.figure = null
     await measure('projection.resolveFigures', () => presentation.prepareFigures([
       ...figureRows.filter(row => row.enabled).map(row => row.ref),
       ...referenced.filter(ref => ref.figureId && consumer.allowedPackIds.includes(ref.packId))
@@ -201,6 +200,9 @@ async function readCurrentProjection({trace, expectedDirectionToken, readDirecti
       !available(actor.figure)) {
       missing.push(actor.figure); actor.figure = null
     }
+    // Only people with a picture stand on stage: one shown with no figure takes no place and sets no ruler (stagePlaybackRuler).
+    const absent = new Set(state.cast.filter(alias => !state.actors[alias]?.figure))
+    state.cast = state.cast.filter(alias => !absent.has(alias))
     if (state.scene?.background && !available(state.scene.background)) {
       const sceneEntries = checked.entries.filter(entry => entry.ops.some(op => op.op === 'scene.set' || op.op === 'scene.clear'))
       const start = sceneEntries.filter(entry => entry.at <= at).at(-1)?.at || 1
@@ -215,7 +217,7 @@ async function readCurrentProjection({trace, expectedDirectionToken, readDirecti
     state.widgets = Object.fromEntries(Object.entries(state.widgets || {}).filter(([,widget]) => available(widget.ref)))
     ops = ops.filter(op => op.op !== 'event' || op.value.op !== 'sfx' || available(op.value.value))
     // The sidecar deliberately excludes rulers; only today's displayed projection needs one.
-    if (!snapshotOnly) state.figureScale = stagePlaybackRuler(checked,at)
+    if (!snapshotOnly) state.figureScale = stagePlaybackRuler(checked,at,absent)
     const materialize = async (character,view) => {
       if (!snapshotCache || !Object.isFrozen(character)) return presentation.materialize(character,{...view,descriptors:true})
       // Character identity is frozen and revision-bound by presentation.character.
@@ -229,7 +231,7 @@ async function readCurrentProjection({trace, expectedDirectionToken, readDirecti
     // derive speaker -> actor without rewriting units, historical ops or playback keys.
     const emotions = {...direction.opening?.emotions, ...stagePlaybackEmotions(direction,at,segment => {
       const result = resolution.resolveFigureName(figureRows,segment,state.actors)
-      return result.status === 'resolved' && (state.actors[result.actorKey] || !standInFor(state.actors,segment.name)) ? result.actorKey : standInFor(state.actors,segment.name)
+      return result.status === 'resolved' ? result.actorKey : undefined
     })}
     const refs = new Map(figureRows.filter(row => row.enabled).map(row => [row.actorKey,row.ref]))
     for (const [alias,actor] of Object.entries(state.actors)) refs.set(alias,actor.figure)
@@ -269,6 +271,7 @@ async function readCurrentProjection({trace, expectedDirectionToken, readDirecti
     if(!snapshotOnly && performance && !performance.unavailable && state.stageControls?.['timer/main'] && readCountdown)
       performance.countdown={...await readCountdown({direction,at}),at,turn:direction.target?.turn ?? checked.binding.target.turn,token:direction.token}
     if (state.dof && !state.cast.includes(state.dof)) state.dof = null
+    if (state.camera?.mode === 'close' && !state.cast.includes(state.camera.actor)) state.camera = {mode:'reset',actor:null}
     for (const actor of Object.values(state.actors)) if (!['viewer','away'].includes(actor.gaze) && !state.cast.includes(actor.gaze)) actor.gaze = 'viewer'
     const value = {...(coordinate ? {page:coordinate} : {}),state, characters, avatars, widgets, performance, ...(missing.length ? {notice:'部分素材已移除，已跳过'} : {}), audio:await measure('projection.audio', () => presentation.audio(state,ops,{descriptors:true})),
       scene:await measure('projection.sceneSkin', () => presentation.scene(state,{timeTransitionMs:entry?.timeTransitionMs || 0,snap,descriptors:true,skinAllowed:!state.skin?.ref || consumer.allowedPackIds.includes(state.skin.ref.packId),performanceAllowed:performanceEnabled && (!state.performance?.ref || consumer.allowedPackIds.includes(state.performance.ref.packId))}))}

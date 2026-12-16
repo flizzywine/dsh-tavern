@@ -1,7 +1,15 @@
 import { createMvuSettlementEngine } from '../tavern-plugin/lib/domain/mvu-settlement-engine.js'
 import { createSettlementRun } from '../tavern-plugin/lib/domain/settlement-run.js'
+import { createSettlementParticipants } from '../tavern-plugin/lib/domain/settlement-participants.js'
 import { createSettlementControls, installSettlementSubagentStop } from '../tavern-plugin/lib/domain/settlement-controls.js'
-import { deferred } from './fixtures/sync-clock.mjs'
+import { deferred, flush } from './fixtures/sync-clock.mjs'
+import { registerBackgroundTasks } from '../tavern-plugin/lib/domain/background-tasks.js'
+import { createPluginTurnReader } from '../tavern-plugin/lib/domain/plugin-turns.js'
+import { createAutoCast } from '../tavern-plugin/packages/dsh-tavern-stage/lib/auto-cast.js'
+import { createCastingSettlement } from '../tavern-plugin/packages/dsh-tavern-stage/lib/auto-cast-assistant.js'
+import { registerSettlementPart } from '../tavern-plugin/packages/dsh-tavern-stage/lib/auto-asset-settlement.js'
+import { registerAutoFigureObserver } from '../tavern-plugin/packages/dsh-tavern-stage/lib/story-observer.js'
+import { installTavernBridge } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/tavern-bridge.js'
 import { createMvuSettlementResume } from '../tavern-plugin/lib/domain/mvu-settlement-resume.js'
 import {applyJsonChanges} from '../tavern-plugin/lib/domain/json-mutation.js'
 import { createSettlementJobs } from '../tavern-plugin/lib/domain/settlement-jobs.js'
@@ -16,7 +24,8 @@ import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.
 import { createBackgroundTaskCoordinator } from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { createMvuSettlementEffect } from '../tavern-plugin/lib/domain/mvu-settlement-effect.js'
-import { runPipelineStages } from '../tavern-plugin/lib/domain/background-pipeline.js'
+import { createSettlementItems, runPipelineStages, settlementToolContext } from '../tavern-plugin/lib/domain/background-pipeline.js'
+import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 
 async function harness({ beginRunning = true, mvu = true, beforeUpdate } = {}) {
   let current = { backgroundTasks: { posture: true, characterDesign: true, variables: true }, id: 'chat', sessionId: 'session', mode: 'story', messages: [], mvu: { enabled: mvu, owner: mvu ? 'official' : null } }
@@ -89,6 +98,480 @@ async function harness({ beginRunning = true, mvu = true, beforeUpdate } = {}) {
     sessions: { get: () => undefined }, scripts: {}, timeline, queueSettlement: async () => {}, present() {} })
   return { tasks, timeline, store, running, body, sandbox, history, onReady, reconciler, get: () => structuredClone(current) }
 }
+
+// Exercise the actual cycle, including the image bridge's pending-turn read and the next turn's waiter.
+async function castingCycle(t, { mvu = false, bundled = true, enabled = true, who = 'Bob', model, write, plan, note, afterOnly = false, observeSettlement, skipNote = false, stageRead } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 })
+  const h = await harness({ beginRunning: false, mvu }), deps = h.sandbox, events = deps.storyEvents
+  const files = new Map(), figures = [], trace = [], warnings = [], path = 'cards/test.json'
+  const log = event => trace.push(`${Date.now() - 1000000}:${event}`)
+  const read = h.store.readChat, chat = h.get(), message = chat.messages.at(-1)
+  chat.cardPath = path
+  if (!mvu) delete message.mvu
+  Object.assign(message, { id: 'm2', text: `${who}: Test.` })
+  await h.store.writeChat(chat)
+  if (afterOnly) await (await h.tasks.begin(chat, 'settlement')).commit({
+    status: afterOnly === 'failed' ? 'failed' : 'success', apply: draft => {
+      draft.settleStatus = afterOnly === 'failed' ? 'failed' : 'done'
+      if (afterOnly === 'failed') draft.settleError = 'previous failure'
+    }
+  })
+  const turns = createPluginTurnReader({ sessionState: read, sceneState: read, header: read, slice: async () => null, fullChat: read })
+  const api = createTavernPluginApi({ ...turns, storyEvents: events, logger: { warn: text => warnings.push(text) },
+    runningUserPlugins: new Map(['image', 'stage'].map(runtimeName => [runtimeName, { runtimeName, origin: 'global' }])),
+    data: { turnsUpTo: async () => [] }, media: { issue: async () => {}, list: async () => [] } })
+  const plugin = name => Object.assign(Object.create(api.service), { ctx: { fiber: { name }, effect: setup => setup() } })
+  const library = {
+    writable: () => true,
+    readCast: async () => ({ cardId: 'id', packId: 'pack', raw: {}, figures,
+      rows: [{ actorKey: 'known', ref: { packId: 'other', figureId: 'a' }, name: 'Alice', aliases: [], enabled: true },
+        ...figures.map(row => ({ ...row, actorKey: row.name }))] }),
+    async write(input) {
+      const name = input.changes[0].value.name
+      log(`writing:${name}`)
+      await write?.(input)
+      if (!await input.isCurrent()) return { cancelled: true }
+      const ref = { packId: 'pack', figureId: name }
+      figures.push({ ref, name, aliases: [], enabled: true, sprites: [], emotions: [] })
+      log(`wrote:${name}`)
+      return { refs: [ref] }
+    }
+  }
+  const store = { readJson: async k => files.get(k), writeJson: async (k, v) => files.set(k, structuredClone(v)),
+    updateJson: async (k, fn) => files.set(k, fn(files.get(k))) }
+  const body = name => ({ paragraphs: [{ paragraphId: 'p', kind: 'line', segment: { name, text: 'Test.' } }] })
+  const make = () => createAutoCast({ store, library, readCurrent: stageRead ? async () => stageRead(await read()) : read,
+    onError: error => warnings.push(error.message),
+    bodyOf: async chat => body(chat.messages.at(-1).text.split(':')[0]),
+    settings: async () => ({ enabled, level: 'saving', sprites: false, voices: false }) })
+  let cast = make()
+  t.after(() => cast.dispose())
+  const observe = registerAutoFigureObserver({ storyEvents: events, chatHeaderForSession: read, readStageChat: read,
+    dialogueBubbles: { read: async () => ({ enabled }) }, deferred: c => cast.handles(c.cardPath),
+    async afterRound(c) { await note?.(); await cast.round(path, body(who), c); log('noted') } })
+  t.after(observe)
+  deps.settlementParticipants = createSettlementParticipants({ warn: ({ error }) => warnings.push(error.message) })
+  deps.settlementParticipants.register('stage', {
+    toolsFinished: (snapshot, signal, options) => cast.settled(path, snapshot, snapshot.messages.at(-1).turn, signal, options)
+  })
+  if (observeSettlement) deps.settlementParticipants.register('observer', observeSettlement)
+  const jobs = deps.settlementJobs = createSettlementJobs({ run: deps.runSettlementCycle, onSettled: deps.onSettlementSettled })
+  t.after(() => jobs.dispose())
+  const part = createCastingSettlement({ on: async () => enabled && { voices: false },
+    async context(_id, turn) {
+      const run = settlementToolContext()
+      if (!run || run.signal.aborted) return null
+      const { snapshot, signal } = run, pending = await cast.waiting(path, snapshot, turn, signal)
+      return pending && { chat: pending.chat, signal, speakers: pending.speakers, rows: pending.cast.rows, voices: false }
+    },
+    decide: (_id, _turn, name, decision, { chat, signal }) => cast.decide(path, chat, name, decision, signal) })
+  registerSettlementPart(plugin('stage'), { name: 'auto-cast', ...part })
+  deps.settlementItems = createSettlementItems({ plugins: () => api.settlement })
+  const decisions = () => {
+    const call = deps.settlementItems.calls({ gameId: 'session', turn: 2 })
+    return async () => {
+      const answer = await call('cast_figure', { figure: who, body: 'average', face: 'oval', heightCm: 170, importance: 'extra' })
+      log(`tool:${JSON.parse(answer).ok}`)
+      return JSON.parse(answer).ok
+    }
+  }
+  deps.backgroundAgentRunner.run = async () => { log('model'); await model?.(decisions()); return { text: '' } }
+  deps.backgroundAgentRunner.cancel = () => {}
+  deps.mvuSettlement.resumeVariables = async () => { log('resume'); return { receipt: { version: 1, status: 'unchanged', changes: [] } } }
+  deps.mvuSettlement.settleVariables = async () => {
+    const result = await model?.(decisions())
+    return { receipt: { version: 1, status: result || 'unchanged', changes: [] }, submission: { operations: [] } }
+  }
+  api.imageGates({ async beforePlan({ gameId, turn, signal }) {
+    log('gate'); await cast.awaitCast(path, gameId, turn, signal); log(signal.aborted ? 'aborted' : 'open')
+  } })
+  const bridge = installTavernBridge({ tavern: plugin('image'), logger: { warn: text => warnings.push(text) },
+    getConfig: () => ({ storyImageInBackground: bundled, imageEnabled: true, plannerEnabled: true, characterAutoUpdate: false }),
+    engine: { imageReady: () => true, async planMessage({ signal }) {
+      log(`plan:${figures.length}`); await plan?.(signal); return { plans: [], skipped: true }
+    } } })
+  t.after(() => bridge.dispose())
+  deps.pluginApi = api
+  deps.taskStateReader.read = read
+  deps.pluginSettlementProgress = { begin: () => () => log('joined') }
+  deps.chatPersistence.readSlice = async (_id, indices) => {
+    const c = await read()
+    return { messageCount: c.messages.length, chat: { ...c, messages: indices.map(i => c.messages[i]) } }
+  }
+  let wait
+  events.on('turn-settled', 'test', () => log('event'))
+  events.on('settlement-committed', 'test', () => log('committed'))
+  registerBackgroundTasks({ job(entry) {
+    if (entry.id === 'plugin-turn') events.on('turn-settled', 'notify', () => entry.run({ gameId: 'session' }))
+  }, waiter(key, fn) { if (key === 'settlement') wait = fn } }, deps)
+  const advance = async ms => { t.mock.timers.tick(ms); await flush() }
+  if (!skipNote) events.emit('reply-committed', { sessionId: 'session' })
+  const job = jobs.start('chat', { afterOnly: Boolean(afterOnly) })
+  void wait(h.get()).then(() => log('next'))
+  await flush()
+  return { ...h, api, jobs, job, trace, warnings, figures, advance, path, body, get cast() { return cast },
+    restart() { cast.dispose(); cast = make() } }
+}
+
+for (const [mode, options, count] of [
+  ['工具即时写入', { model: decide => decide() }, 1], ['漏选补建', {}, 1], ['只有并行任务', { afterOnly: true }, 1],
+  ['MVU 提交', { mvu: true }, 1], ['MVU 暂缓投递', { mvu: true, model: () => 'pending' }, 1],
+  ['已有说话人', { who: 'Alice' }, 0], ['关闭自动选角', { enabled: false }, 0], ['独立配图', { bundled: false }, 1]
+]) test(`选角与配图：${mode}无需推进时钟`, async t => {
+  const { trace, warnings, get } = await castingCycle(t, options)
+  assert.deepEqual(warnings, [])
+  assert.equal(get().settleStatus, 'done')
+  if (mode === 'MVU 暂缓投递') assert.ok(trace.includes('0:resume'))
+  assert.ok(trace.includes(`0:plan:${count}`), trace.join(' '))
+  assert.equal(trace.filter(row => row.startsWith('0:wrote:')).length, count)
+  if (count) assert.ok(trace.indexOf('0:wrote:Bob') < trace.indexOf('0:plan:1'))
+  else assert.ok(!trace.includes('0:model'))
+  if (mode === '工具即时写入') assert.ok(trace.includes('0:tool:true'))
+  if (options.bundled === false) assert.ok(trace.indexOf('0:event') < trace.indexOf('0:gate'))
+  else assert.ok(trace.indexOf('0:joined') < trace.indexOf('0:event'))
+  assert.ok(trace.includes('0:next'), trace.join(' '))
+})
+
+for (const [mode, options, expected] of [
+  ['无变量', {}, ['capture']],
+  ['无主任务', { afterOnly: true }, []],
+  ['判断失败', { model: () => { throw Error('model failed') } }, []],
+  ['变量失败', { mvu: true, model: () => 'error' }, ['closed']],
+  ['变量成功', { mvu: true }, ['capture', 'settled:unchanged']],
+  ['变量暂缓再投递', { mvu: true, model: () => 'pending' }, ['capture', 'settled:unchanged']]
+]) test(`旁观者只收到原有 MVU 成功通知：${mode}`, async t => {
+  const heard = [], plan = deferred()
+  const h = await castingCycle(t, { ...options, plan: () => plan.promise, observeSettlement: {
+    capture() { heard.push('capture') }, closed() { heard.push('closed') },
+    settled(...args) { heard.push(`settled:${args[3]?.receipt.status}`); assert.equal(args.length, 4) }
+  } })
+  if (mode === '变量暂缓再投递') {
+    assert.deepEqual(heard, [])
+    assert.equal(h.get().settleStatus, 'pending')
+  }
+  assert.ok(h.trace.includes('0:plan:1') && !h.trace.includes('0:event'))
+  plan.resolve()
+  await flush()
+  assert.deepEqual(heard, expected)
+  assert.deepEqual(h.warnings, [])
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
+  assert.equal(h.trace.filter(row => row.includes('writing')).length, 1)
+})
+
+test('仅后置保留已保存的失败；重复启动不重报主提交、不重复补人', async t => {
+  const heard = []
+  const h = await castingCycle(t, { afterOnly: 'failed', observeSettlement: { settled: () => heard.push('success') } })
+  await h.jobs.start('chat', { afterOnly: true })
+  await flush()
+  assert.deepEqual(heard, [])
+  assert.equal(h.get().settleStatus, 'failed')
+  assert.equal(h.get().settleError, 'previous failure')
+  assert.ok(!h.trace.some(row => /committed|model/.test(row)))
+  assert.equal(h.trace.filter(row => /writing/.test(row)).length, 1)
+  assert.equal(h.trace.filter(row => /plan/.test(row)).length, 1)
+})
+
+test('仅后置不会顺手重试上轮库拒写的待选人', async t => {
+  const h = await castingCycle(t, { model: decide => decide(), write: () => { throw Error('write failed') } })
+  const next = h.get()
+  next.messages.push({ role: 'assistant', id: 'm3', turn: 3, text: 'Alice: Known.' })
+  await h.store.writeChat(next)
+  await h.cast.round(h.path, h.body('Alice'), next)
+  await h.jobs.start('chat', { afterOnly: true })
+  await flush()
+  assert.equal(h.trace.filter(row => /writing/.test(row)).length, 1)
+  assert.deepEqual(h.warnings, ['write failed'])
+  assert.deepEqual((await h.cast.waiting(h.path, next, 3)).speakers.map(row => row.name), ['Bob'])
+})
+
+test('模型写人后才失败：不回滚、不重复补人，也不发 MVU 成功', async t => {
+  const heard = []
+  const h = await castingCycle(t, { mvu: true, model: async decide => { await decide(); return 'error' },
+    observeSettlement: { settled: () => heard.push('success'), closed: () => heard.push('closed') } })
+  assert.deepEqual(heard, ['closed'])
+  assert.equal(h.get().settleStatus, 'failed')
+  assert.equal(h.trace.filter(row => /writing/.test(row)).length, 1)
+  assert.ok(h.trace.includes('0:tool:true') && h.trace.includes('0:plan:1'))
+})
+
+for (const [mode, options] of [
+  ['无主任务', { afterOnly: true }], ['变量失败', { mvu: true, model: () => 'error' }],
+  ['暂缓投递', { mvu: true, model: () => 'pending' }]
+]) test(`没有登记的正文不能因${mode}被补建`, async t => {
+  const plan = deferred(), h = await castingCycle(t, { ...options, skipNote: true, plan: () => plan.promise })
+  await h.advance(10000)
+  assert.ok(h.trace.includes('10000:plan:0'), h.trace.join(' '))
+  assert.deepEqual(h.figures, [])
+  assert.ok(!h.trace.some(row => /writing|event/.test(row)))
+  plan.resolve()
+  await flush()
+  assert.deepEqual(h.figures, [])
+})
+
+for (const rewrite of [false, true]) test(`旧模型未退场就${rewrite ? '同轮改写' : '原地重试'}：从新模型调用旧工具仍不能借用新信号`, async t => {
+  const old = deferred(), next = deferred()
+  let late, fresh
+  const h = await castingCycle(t, { model: decide => { late = decide; return old.promise } })
+  const operation = h.tasks.activity(h.get()).operationId
+  await h.sandbox.stopBackground('session', operation)
+  if (rewrite) {
+    const chat = h.get()
+    chat.messages.at(-1).text = 'Bob: Same name, new reply.'
+    await h.store.writeChat(chat)
+    await h.cast.round(h.path, h.body('Bob'), chat)
+  }
+  h.sandbox.backgroundAgentRunner.run = async () => {
+    fresh = settlementToolContext().signal
+    assert.equal(await late(), false)
+    await next.promise
+    return { text: '' }
+  }
+  await h.sandbox.retrySettlement('session', 2)
+  await flush()
+  assert.equal(fresh.aborted, false)
+  assert.ok(h.trace.includes('0:tool:false'), h.trace.join(' '))
+  assert.deepEqual(h.figures, [])
+  let opened = false
+  void h.cast.awaitCast(h.path, 'session', 2).then(() => { opened = true })
+  old.resolve()
+  await flush()
+  assert.ok(h.jobs.pending('chat'))
+  assert.equal(opened, false)
+  assert.ok(!h.trace.some(row => /writing|plan|event/.test(row)))
+  next.resolve()
+  await flush()
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
+  assert.equal(opened, true)
+  // Plugin phases run once per text version: same-version retry must not restart a stopped picture.
+  assert.equal(h.trace.filter(row => /:plan:1$/.test(row)).length, Number(rewrite))
+  assert.equal(h.trace.filter(row => /:event$/.test(row)).length, 1)
+})
+
+test('旧收尾读到快照后挂起，新版已登记并在等写入，旧读返回不能替换新版或开门', async t => {
+  const read = deferred(), release = deferred()
+  let hold = false
+  const h = await castingCycle(t, { stageRead: async chat => {
+    if (hold) { hold = false; read.resolve(); await release.promise }
+    return chat
+  } })
+  hold = true
+  const stale = h.cast.settled(h.path, h.get(), 2)
+  await read.promise
+  const next = h.get()
+  next.messages.at(-1).text = 'Carl: Changed.'
+  await h.store.writeChat(next)
+  await h.cast.round(h.path, h.body('Carl'), next)
+  let planned = false
+  const gate = h.cast.awaitCast(h.path, 'session', 2).then(() => { planned = true })
+  await flush()
+  release.resolve()
+  await flush()
+  assert.equal(planned, false)
+  await stale
+  await h.cast.settled(h.path, next, 2)
+  await gate
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob', 'Carl'])
+})
+
+test('先进入配图门，再登记新人；漏交时等补建写完才规划，规划完成才通知本轮和下一轮', async t => {
+  const write = deferred(), plan = deferred()
+  const h = await castingCycle(t, { note: () => new Promise(resolve => setTimeout(resolve, 1500)),
+    write: () => write.promise, plan: () => plan.promise })
+  assert.deepEqual(h.trace, ['0:gate'])
+  await h.advance(1500)
+  assert.ok(h.trace.includes('1500:writing:Bob'))
+  assert.equal(h.get().settleStatus, 'done')
+  assert.ok(!h.trace.some(row => /open|plan|event|next/.test(row)))
+  await h.advance(500)
+  write.resolve()
+  await flush()
+  assert.deepEqual(h.trace.slice(-3), ['2000:wrote:Bob', '2000:open', '2000:plan:1'])
+  plan.resolve()
+  await h.job
+  await flush()
+  assert.deepEqual(h.trace.slice(-3), ['2000:joined', '2000:event', '2000:next'])
+})
+
+test('登记中断，结算按已提交的正文恢复待选；迟到的原通知不会重复建人', async t => {
+  const note = deferred()
+  const h = await castingCycle(t, { note: () => note.promise })
+  await h.advance(9999)
+  assert.deepEqual(h.trace, ['0:gate'])
+  await h.advance(1)
+  assert.ok(h.trace.includes('10000:plan:1'), h.trace.join(' '))
+  note.resolve()
+  await flush()
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
+  assert.deepEqual((await h.cast.waiting(h.path, h.get(), 2)).speakers, [])
+})
+
+test('工具已开始写入但调用方先返回：收尾等同一笔，不重复建人', async t => {
+  const release = deferred()
+  const h = await castingCycle(t, { model: async decide => { void decide(); await flush() }, write: () => release.promise })
+  await flush()
+  assert.equal(h.get().settleStatus, 'done')
+  assert.ok(!h.trace.includes('0:open'))
+  release.resolve()
+  await flush()
+  assert.equal(h.trace.filter(row => row.includes('writing')).length, 1)
+  assert.ok(h.trace.includes('0:plan:1'))
+})
+
+for (const rejected of [false, true]) test(`选角失败不困住本轮：${rejected ? '素材库拒写' : '后台判断失败'}`, async t => {
+  const h = await castingCycle(t, { model: async decide => {
+    if (rejected) await decide()
+    else throw new Error('model failed')
+  }, write: () => { if (rejected) throw new Error('write failed') } })
+  assert.equal(h.get().settleStatus, rejected ? 'done' : 'failed')
+  assert.deepEqual(h.warnings, rejected ? ['write failed'] : [])
+  assert.equal(h.trace.filter(row => row.includes('writing')).length, 1)
+  assert.ok(h.trace.includes(rejected ? '0:plan:0' : '0:plan:1'))
+  assert.ok(h.trace.includes('0:next'))
+  assert.equal((await h.cast.waiting(h.path, h.get(), 2)).speakers.length, Number(rejected))
+})
+
+for (const restart of [false, true]) test(`玩家停止主操作：旧工具不得落库，${restart ? '重启后' : '原地'}恢复同版只补一次`, async t => {
+  const release = deferred()
+  const h = await castingCycle(t, { model: decide => decide(), write: () => release.promise })
+  const op = h.tasks.activity(h.get()).operationId
+  assert.ok(h.trace.includes('0:writing:Bob'))
+  await h.sandbox.stopBackground('session', op)
+  release.resolve()
+  await flush()
+  assert.equal(h.tasks.activity(h.get()).reason, 'interrupted')
+  assert.ok(h.trace.includes('0:aborted'))
+  assert.ok(!h.trace.some(row => /event|plan|wrote/.test(row)))
+  if (restart) h.restart()
+  h.sandbox.backgroundAgentRunner.run = async () => ({ text: '' })
+  await h.sandbox.retrySettlement('session', 2)
+  await flush()
+  assert.equal(h.get().settleStatus, 'done')
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
+  await h.cast.settled(h.path, h.get(), 2)
+  assert.equal(h.figures.length, 1)
+})
+
+test('主操作中止不回滚已写入的新人，也不补建或规划', async t => {
+  const release = deferred()
+  const h = await castingCycle(t, { model: async decide => { await decide(); await release.promise } })
+  assert.ok(h.trace.includes('0:tool:true'))
+  await h.jobs.cancel('chat', { wait: false })
+  release.resolve()
+  await flush()
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
+  assert.ok(!h.trace.some(row => /plan|event/.test(row)))
+  assert.ok(h.trace.includes('0:aborted') && h.trace.includes('0:next'))
+})
+
+test('停止插件只取消配图；已完成的主操作号不能取消本次补建', async t => {
+  const release = deferred(), h = await castingCycle(t, { write: () => release.promise })
+  const activity = h.tasks.activity(h.get())
+  assert.equal(activity.busy, false)
+  await h.sandbox.stopBackground('session', activity.operationId)
+  assert.ok(h.api.stopTasks('session'))
+  await h.job
+  release.resolve()
+  await flush()
+  assert.ok(h.trace.includes('0:event') && h.trace.includes('0:aborted'))
+  assert.ok(!h.trace.some(row => row.includes('plan')))
+  assert.equal(h.figures.length, 1)
+})
+
+for (const change of ['改写', '换分支', '换消息']) test(`取消补建并${change}：旧结果不写回，同轮新版只等自己的写入`, async t => {
+  const release = deferred(), h = await castingCycle(t, { write: () => release.promise })
+  const old = h.get(), next = h.get()
+  assert.ok(h.trace.includes('0:writing:Bob'))
+  assert.ok(await h.jobs.cancel('chat'))
+  if (change === '改写') next.messages.at(-1).text = 'Another line.'
+  if (change === '换分支') next.timeline.branchId = 'other'
+  if (change === '换消息') next.messages.at(-1).id = 'new'
+  await h.store.writeChat(next)
+  let open = false
+  const gate = h.cast.awaitCast(h.path, 'session', 2).then(() => { open = true })
+  await h.cast.round(h.path, h.body('Carl'), next)
+  release.resolve()
+  await h.cast.settled(h.path, old, 2)
+  await flush()
+  assert.equal(open, false)
+  assert.equal(h.figures.length, 0)
+  assert.ok(!h.trace.some(row => /plan|event/.test(row)))
+  assert.deepEqual((await h.cast.waiting(h.path, next, 2)).speakers.map(row => row.name), ['Carl'])
+  await h.cast.settled(h.path, next, 2)
+  await gate
+  assert.deepEqual(h.figures.map(row => row.name), ['Carl'])
+})
+
+test('改写触发插件版本作废，迟到的同名补建不占新版名额', async t => {
+  const release = deferred(), h = await castingCycle(t, { write: () => release.promise })
+  const next = h.get()
+  next.messages.at(-1).text = 'Bob: New line.'
+  await h.store.writeChat(next)
+  await h.api.checkVersions('session')
+  await h.cast.round(h.path, h.body('Bob'), next)
+  release.resolve()
+  await flush()
+  assert.ok(h.trace.includes('0:aborted'))
+  assert.ok(!h.trace.some(row => /plan|wrote/.test(row)))
+  assert.deepEqual((await h.cast.waiting(h.path, next, 2)).speakers.map(row => row.name), ['Bob'])
+  await h.cast.settled(h.path, next, 2)
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
+})
+
+test('上一版已经放行，恢复同轮另一版仍等选角；预先取消的等待立即退出', async t => {
+  const h = await castingCycle(t)
+  const next = h.get()
+  next.messages.at(-1).swipeId = 1
+  await h.store.writeChat(next)
+  await h.cast.awaitCast(h.path, 'session', 2, AbortSignal.abort())
+  let open = false
+  void h.cast.awaitCast(h.path, 'session', 2).then(() => { open = true })
+  await h.cast.round(h.path, h.body('Carl'), next)
+  await flush()
+  assert.equal(open, false)
+  await h.cast.settled(h.path, next, 2)
+  await flush()
+  assert.equal(open, true)
+  assert.deepEqual(h.figures.map(row => row.name), ['Bob', 'Carl'])
+})
+
+test('真实慢判断仍等满 90 秒，配图阶段总限仍为 300 秒', async t => {
+  const model = deferred(), stopped = deferred()
+  const h = await castingCycle(t, { model: () => model.promise,
+    plan: signal => new Promise(resolve => signal.addEventListener('abort', () => { stopped.resolve(); resolve() }, { once: true })) })
+  await h.advance(89999)
+  assert.ok(!h.trace.some(row => row.includes('plan')))
+  await h.advance(1)
+  assert.ok(h.trace.includes('90000:plan:0'))
+  model.resolve()
+  await flush()
+  assert.equal(h.figures.length, 1)
+  await h.advance(209999)
+  assert.ok(!h.trace.some(row => /next|event/.test(row)))
+  await h.advance(1)
+  await stopped.promise
+  assert.ok(h.trace.includes('300000:next'))
+  assert.match(h.warnings[0], /300 秒/)
+})
+
+test('模组回执捕获失败不改变正式结算结果或追加正文 checkpoint', async () => {
+  for (const phase of ['capture', 'apply', 'notify']) {
+    const run = await harness({ beginRunning: false })
+    const warning = deferred()
+    const participants = createSettlementParticipants({ warn: warning.resolve })
+    const unavailable = () => { throw Object.assign(new Error('Mod service unavailable'), {code:'MOD_RESOURCE_UNAVAILABLE'}) }
+    participants.register('mod', phase === 'notify' ? { settled: unavailable }
+      : { capture: phase === 'capture' ? unavailable : () => unavailable })
+    run.sandbox.settlementParticipants = participants
+    await run.sandbox.queueSettlement('chat')
+    assert.equal((await warning.promise).error.code, 'MOD_RESOURCE_UNAVAILABLE', phase)
+    const saved = run.get()
+    assert.equal(saved.settleStatus, 'done', phase)
+    assert.equal(saved.messages[1].mvu.receipt.status, 'unchanged', phase)
+    assert.equal(saved.messages[1].variables[0].stat_data.hp, 10, phase)
+    assert.equal(saved.timeline.revision, 1, phase)
+    assert.equal(saved.timeline.checkpoints.length, 1, phase)
+  }
+})
 
 for (const mvu of [false, true]) test(`移除姿势总结后忽略旧开关，MVU=${mvu}`, async () => {
   const run = await harness({ beginRunning: false, mvu })
@@ -397,3 +880,30 @@ function settlementRequest(input) {
     messages: (input.messages || []).map(message => message.content.map(block => block.text).join('')), maxToolCalls: input.maxToolCalls, temperature: input.temperature,
     turn: input.turn, backgroundTasks: input.backgroundTasks }))
 }
+
+for (const [wanted, enabled] of [[false, true], [true, false], [true, true]]) test(`无 MVU 时只为需要本轮的插件调用后台模型，wanted=${wanted}, enabled=${enabled}`, async () => {
+  const run = await harness({ beginRunning: false, mvu: false })
+  const requests = [], queries = []
+  const api = createTavernPluginApi({ resolveGame: async sessionId => ({ sessionId, chatId: 'chat' }) })
+  const tavern = Object.assign(Object.create(api.service), { ctx: { fiber: { name: 'turn-plugin' }, effect: setup => setup() } })
+  tavern.settlementTool({ name: 'turn_note', description: '记录本轮', parameters: { type: 'object' },
+    wanted: async context => { queries.push(context); return wanted }, enabledFor: () => enabled, execute: async () => ({ ok: true }) })
+  run.sandbox.settlementItems = createSettlementItems({ plugins: () => api.settlement })
+  run.sandbox.pluginApi.guideSections = async () => [{ text: '把下一幕留给访客' }]
+  run.sandbox.backgroundAgentRunner.run = async input => { requests.push(input); return { text: '' } }
+  await run.sandbox.queueSettlement('chat')
+  assert.deepEqual(queries, [{ gameId: 'session', turn: 2 }])
+  assert.equal(requests.length, wanted && enabled ? 1 : 0)
+  assert.equal(run.get().settleStatus, 'done')
+  if (wanted && enabled) {
+    const [request] = requests
+    assert.equal(request.task, 'settlement')
+    assert.equal(request.persistent, true)
+    assert.deepEqual(request.tools, [])
+    assert.equal(request.acceptWithoutText(), true)
+    const snapshot = settlementRequest(request)
+    assert.equal(snapshot.turn, 2)
+    assert.deepEqual(snapshot.messages, [request.messages[0].content[0].text])
+    assert.match(request.messages[0].content[0].text, /门开了[\s\S]*<user_guide>[\s\S]*把下一幕留给访客/)
+  }
+})
