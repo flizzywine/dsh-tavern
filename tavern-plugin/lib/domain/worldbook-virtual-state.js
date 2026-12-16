@@ -3,7 +3,7 @@ import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isWorldbookRun
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { promptOrder } from './worldbook-activation.js'
 import { promptSection } from './prompt-section.js'
-import { applyWorldbookRegex, hasWorldbookRegexScripts } from './tavern-regex-display.js'
+import { applyWorldbookRegex, isWorldbookRegexScript, replayWorldbookRegex } from './tavern-regex-display.js'
 
 export const virtualHash = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex')
 // A view entry is immutable for as long as its book snapshot lives: readers copy it, nobody
@@ -25,6 +25,31 @@ export const virtualEntriesVersion = entries => virtualHash(entries.map(virtualE
 export const withdrawnEntryText = ref => promptSection('lorebook_entry_withdrawn', `世界书条目 ${ref} 已更新为空；先前该条目的内容已撤回，不再作为当前设定。`)
 export const isWithdrawnEntryText = value => /^(?:<lorebook_entry_withdrawn>\n世界书条目 .+ 已更新为空；先前该条目的内容已撤回，不再作为当前设定。\n<\/lorebook_entry_withdrawn>|【世界书条目 .+ 已更新为空；先前该条目的内容已撤回，不再作为当前设定。】)$/.test(value)
 export const virtualScope = chat => JSON.stringify([chat.sessionId || chat.id || '', chat.cardPath || ''])
+
+/** The version names the effective rules and identities used for this projection. */
+export function worldbookRegexOptions(scripts, chat, name) {
+  const regexScripts = Array.isArray(scripts) ? scripts.filter(isWorldbookRegexScript) : []
+  const charName = name || chat?.cardName || ''
+  const userName = chat?.macroState?.userName || '你'
+  const regexVersion = regexScripts.length ? virtualHash([regexScripts, charName, userName]) : ''
+  return { regexScripts, charName, userName, regexVersion }
+}
+
+/** Read the latest projection without executing a template or changing its receipt. */
+export function virtualWorldbookText(snapshot, options) {
+  if (!snapshot) return ''
+  const receipt = snapshot.projection
+  if ((snapshot.regexVersion || '') === options.regexVersion) return receipt?.text === '' ? '' : (snapshot.text ?? '')
+  return replayWorldbookRegex(receipt || snapshot, options, receipt?.regexVersion || snapshot.regexVersion)
+}
+
+// Static history and manual reads must agree on which version has already
+// reached the model. An unrelated regex edit should not lift the cooldown.
+export function staticWorldbookVersion(entry, projected) {
+  const version = virtualEntryVersion(entry)
+  return projected === staticWorldbookContent(entry.content) ? version : virtualHash([version, projected])
+}
+
 function dependencyValues(classification, chat, card, globals) {
   return classification.dependencies.map(({ scope, key }) => {
     if (scope === 'identity') return [scope, key, key === 'char' ? card?.name : chat.macroState?.userName || '你']
@@ -77,8 +102,8 @@ export function projectVirtualWorldbookPrefix(worldBook, chat, { restore = true,
   const visible = visibleVirtualSourceEntries(worldBook, chat)
   const entries = promptOrder((visible ?? []).filter(entry => !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry)))
   const state = currentVirtualState(chat, entries)
-  const hasRegex = hasWorldbookRegexScripts(regexScripts)
-  const regexOptions = { regexScripts, depth: 0, charName: charName ?? chat?.cardName, macroState: chat?.macroState }
+  const regexOptions = worldbookRegexOptions(regexScripts, chat, charName)
+  const hasRegex = Boolean(regexOptions.regexVersion)
   const staticPrefix = entries.filter(entry => classifyWorldbookEntry(entry).kind === 'static-constant')
     .map(entry => {
       const content = staticWorldbookContent(entry.content)
@@ -89,8 +114,12 @@ export function projectVirtualWorldbookPrefix(worldBook, chat, { restore = true,
   const allowed = restoreRefs === undefined ? null : new Set(restoreRefs)
   const snapshots = restore ? entries.flatMap(entry => {
     if (!classifyWorldbookEntry(entry).dynamic || (allowed && !allowed.has(entry.ref))) return []
-    const snapshot = state.entries[entry.ref], body = snapshot?.contextText ?? snapshot?.text
-    return body && (isWorldbookRuntimeEntry(entry) || snapshot.projection?.helperVariableMacros === true) ? [body] : []
+    const snapshot = state.entries[entry.ref]
+    if (!snapshot || !(isWorldbookRuntimeEntry(entry) || snapshot.projection?.helperVariableMacros === true)) return []
+    const body = virtualWorldbookText(snapshot, regexOptions)
+    if (body) return [body]
+    if (snapshot.withdrawn) return [snapshot.contextText || withdrawnEntryText(entry.ref)]
+    return snapshot.text ? [withdrawnEntryText(entry.ref)] : []
   }).join('\n\n') : ''
   return { staticPrefix, snapshots, prefixContext: [staticPrefix, snapshots].filter(Boolean).join('\n\n'),
     ...(visible === null ? { visibilityPending: true } : {}) }

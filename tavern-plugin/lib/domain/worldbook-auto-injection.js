@@ -3,7 +3,7 @@ import { activateWorldBook, estimateWorldBookTokens, historyScanDepth, worldbook
 import { staticWorldbookContent } from './worldbook-entry-classification.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
 import { formatWorldbookTitleHints } from './worldbook-title-hints.js'
-import { virtualEntriesVersion, virtualEntryVersion } from './worldbook-virtual-state.js'
+import { staticWorldbookVersion, virtualEntriesVersion } from './worldbook-virtual-state.js'
 import { promptSection } from './prompt-section.js'
 import { isUnloadedMessage } from './scoped-messages.js'
 import { lorebookQueryAction } from './foreground-tools.js'
@@ -52,12 +52,8 @@ export function formatStaticWorldbookEntryText(title, body) {
   return '【世界书 · ' + safeTitle + '】\n' + trimmedBody
 }
 
-function formatAutomaticEntry(entry, regexOptions) {
+function formatAutomaticEntry(entry, body) {
   const title = worldbookEntryTitle(entry).slice(0, 120).replaceAll('】', '］')
-  const rawBody = staticWorldbookContent(entry.content)
-  const body = regexOptions && hasWorldbookRegexScripts(regexOptions.regexScripts)
-    ? applyWorldbookRegex(rawBody, regexOptions)
-    : rawBody
   if (!body.trim()) return null
   const text = formatStaticWorldbookEntryText(title, body)
   if (!text) return null
@@ -289,10 +285,20 @@ export function createWorldbookAutoInjection() {
   return async function project(input, { entries, original, currentTurn, epoch = '', strategy, historyActiveEntries = null }) {
     const docs = entries.map(entry => original.get(entry.ref) || entry)
     const byRef = new Map()
-    const versions = new Map()
-    for (const doc of docs) {
-      byRef.set(doc.ref, doc)
-      versions.set(doc.ref, virtualEntryVersion(doc))
+    const bodies = new Map()
+    const regexOptions = hasWorldbookRegexScripts(input.regexScripts)
+      ? { regexScripts: input.regexScripts, depth: 0, charName: input.charName ?? input.chat?.cardName,
+        userName: input.userName, macroState: input.macroState ?? input.chat?.macroState }
+      : null
+    for (const doc of docs) byRef.set(doc.ref, doc)
+    // Large books normally match a handful of entries. Only filter bodies
+    // considered for delivery, or whose previously delivered version matters.
+    function bodyOf(doc) {
+      if (bodies.has(doc.ref)) return bodies.get(doc.ref)
+      const raw = staticWorldbookContent(doc.content)
+      const body = regexOptions ? applyWorldbookRegex(raw, regexOptions) : raw
+      bodies.set(doc.ref, body)
+      return body
     }
     const tokenBudget = worldBookSettings(input.worldBook).tokenBudget
     const currentEpoch = str(epoch).trim()
@@ -304,8 +310,9 @@ export function createWorldbookAutoInjection() {
       ? historyActiveEntries
       : activeHistoryWorldbookEntries(input.chat, { epoch: currentEpoch })
     for (const [ref, item] of fromHistory) {
-      if (!byRef.has(ref)) continue
-      if (item.version && item.version !== versions.get(ref)) continue
+      const doc = byRef.get(ref)
+      if (!doc) continue
+      if (item.version && item.version !== staticWorldbookVersion(doc, bodyOf(doc))) continue
       historyActive.add(ref)
     }
 
@@ -327,21 +334,13 @@ export function createWorldbookAutoInjection() {
     }
 
     const isCoolingDown = entry => historyActive.has(entry.ref)
-    const regexOptions = hasWorldbookRegexScripts(input.regexScripts)
-      ? { regexScripts: input.regexScripts, depth: 0, charName: input.charName ?? input.chat?.cardName, macroState: input.macroState ?? input.chat?.macroState }
-      : null
     let pluginRefs = null
     if (strategy) {
       const history = worldbookScanMessages({ ...input, userTextInHistory: true })
         .slice(0, STRATEGY_HISTORY_LIMIT).reverse().map(({ role, text, turn }) => ({ role, text, turn }))
-      pluginRefs = await strategy.select({ history, scanText: input.scanText, entries: entries.map((entry, index) => {
-        const raw = staticWorldbookContent(docs[index].content)
-        return {
-          ...entry,
-          content: regexOptions ? applyWorldbookRegex(raw, regexOptions) : raw,
-          coolingDown: isCoolingDown(entry)
-        }
-      }) })
+      pluginRefs = await strategy.select({ history, scanText: input.scanText, entries: entries.map(entry => ({
+        ...entry, content: bodyOf(byRef.get(entry.ref)), coolingDown: isCoolingDown(entry)
+      })) })
     }
     let ranked, diagnostics = [], scanSources = []
     if (pluginRefs === null) {
@@ -356,7 +355,8 @@ export function createWorldbookAutoInjection() {
     let remainingBudget = tokenBudget
     for (const { entry, score } of ranked) {
       if (selected.length >= MAX_ENTRIES) break
-      const formatted = formatAutomaticEntry(entry, regexOptions)
+      const body = bodyOf(entry)
+      const formatted = formatAutomaticEntry(entry, body)
       if (!formatted || formatted.cost > remainingBudget) continue
       remainingBudget -= formatted.cost
       selectedRefs.add(entry.ref)
@@ -364,7 +364,7 @@ export function createWorldbookAutoInjection() {
         ref: entry.ref,
         title: formatted.title,
         text: formatted.text,
-        version: versions.get(entry.ref),
+        version: staticWorldbookVersion(entry, body),
         score,
         location: 'foreground',
         source: 'auto',
@@ -375,7 +375,7 @@ export function createWorldbookAutoInjection() {
     // 3. 标题提示仅隐藏本轮新送达或已在未压缩消息流中的条目。
     const visibleRefs = new Set([...selectedRefs, ...historyActive])
     const titleHints = formatWorldbookTitleHints(ranked.map(item => item.entry)
-      .filter(entry => !visibleRefs.has(entry.ref)))
+      .filter(entry => !visibleRefs.has(entry.ref) && bodyOf(entry).trim()))
     return {
       selected,
       retained: [],
