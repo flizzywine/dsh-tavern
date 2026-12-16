@@ -47,6 +47,29 @@ export function chatHistoryScriptText(text) {
   return passages.join('\n\n')
 }
 
+/** Parse common SillyTavern `send_date` strings or epoch timestamps into epoch ms, or null. */
+export function parseSillyTavernDate(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value < 1e12 ? Math.trunc(value * 1000) : Math.trunc(value)
+  }
+  if (typeof value !== 'string') return null
+  const raw = value.trim()
+  if (!raw) return null
+  if (/^\d{10,13}$/.test(raw)) {
+    const num = Number(raw)
+    if (Number.isFinite(num) && num > 0) return raw.length <= 10 ? num * 1000 : num
+  }
+  const stAtMatch = raw.match(/^(\d{4}-\d{1,2}-\d{1,2})\s*@\s*(\d{1,2})h(\d{1,2})m(\d{1,2})s$/i)
+  if (stAtMatch) {
+    const iso = `${stAtMatch[1]}T${stAtMatch[2].padStart(2, '0')}:${stAtMatch[3].padStart(2, '0')}:${stAtMatch[4].padStart(2, '0')}`
+    const ms = Date.parse(iso)
+    if (Number.isFinite(ms)) return ms
+  }
+  const normalized = raw.replace(/(\d)(am|pm)\b/gi, '$1 $2')
+  const ms = Date.parse(normalized)
+  return Number.isFinite(ms) ? ms : null
+}
+
 /** Parse untrusted ST exports as data; never retain unselected swipes or reasoning. */
 export function parseChatHistory(text) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > CHAT_IMPORT_MAX_BYTES) throw new Error('聊天文件最大支持 ' + CHAT_IMPORT_MAX_BYTES / 1024 ** 2 + ' MiB')
@@ -56,40 +79,77 @@ export function parseChatHistory(text) {
   if (!isChatHeader(header)) throw new Error('缺少 SillyTavern 聊天文件头部')
   const warnings = []
   const messages = []
-  let previous, previousLine = null, missing = 0, excluded = 0
+  let previous, previousLine = null, missing = 0, excluded = 0, skippedEmpty = 0, strippedAttachments = 0, invalidVarSlots = 0
+  const assistantAvatars = new Set()
   for (const { value: row, line } of rows) {
     const fail = reason => { throw new Error(`第 ${line} 行：${reason}`) }
-    if (row.is_system === true) { excluded++; continue }
-    if (row.extra?.type === 'narrator' || row.extra?.tool_invocations?.length) fail('暂不支持旁白或工具消息')
-    if (row.extra?.media?.length || row.extra?.image || row.extra?.file) fail('暂不支持依赖附件的消息')
-    if (typeof row.is_user !== 'boolean' || typeof row.mes !== 'string') fail('缺少有效的 is_user 或 mes')
-    if (!row.mes.trim()) fail('消息正文为空')
-    const swipe = row.swipe_id === undefined ? 0 : row.swipe_id
-    if (!Number.isSafeInteger(swipe) || swipe < 0) fail('候选回复编号无效')
-    if (Array.isArray(row.swipes) && swipe >= row.swipes.length) fail('候选回复编号越界')
-    if (row.variables !== undefined && !Array.isArray(row.variables)) fail('变量快照必须为数组')
-    const raw = row.variables?.[swipe]
-    const valid = object(raw) && object(raw.stat_data)
-    if (raw != null && !object(raw)) fail('变量快照格式无效')
-    if (object(raw) && Object.hasOwn(raw, 'stat_data') && !valid) fail('stat_data 必须为对象')
-    if (valid) { previous = copy(raw); previousLine = line } else missing++
-    messages.push({ role: row.is_user ? 'user' : 'assistant', text: row.mes,
+    if (row.is_system === true || row.extra?.type === 'narrator') { excluded++; continue }
+    const hasMessageShape = typeof row.is_user === 'boolean' || typeof row.mes === 'string' || Array.isArray(row.swipes)
+    if (!hasMessageShape) fail('缺少有效的 is_user 或 mes')
+    const rawSwipe = row.swipe_id === undefined || row.swipe_id === null ? 0 : row.swipe_id
+    if (!Number.isSafeInteger(rawSwipe) || rawSwipe < 0) fail('候选回复编号无效')
+    const hasSwipes = Array.isArray(row.swipes) && row.swipes.length > 0
+    const swipe = hasSwipes && rawSwipe >= row.swipes.length ? row.swipes.length - 1 : rawSwipe
+    let mes = typeof row.mes === 'string' ? row.mes : ''
+    if (!mes.trim() && hasSwipes) {
+      const candidate = row.swipes[swipe] ?? row.swipes[0]
+      if (typeof candidate === 'string' && candidate.trim()) mes = candidate
+    }
+    if (!mes.trim()) { skippedEmpty++; continue }
+    if (row.extra?.media?.length || row.extra?.image || row.extra?.file || row.extra?.tool_invocations?.length) strippedAttachments++
+
+    let rawVar
+    if (row.variables === undefined || row.variables === null) {
+      rawVar = undefined
+    } else if (Array.isArray(row.variables)) {
+      rawVar = row.variables[rawSwipe]
+    } else if (object(row.variables)) {
+      rawVar = row.variables[rawSwipe] ?? row.variables[String(rawSwipe)] ?? (object(row.variables.stat_data) ? row.variables : undefined)
+    } else {
+      invalidVarSlots++
+      rawVar = undefined
+    }
+    const valid = object(rawVar) && object(rawVar.stat_data)
+    if (rawVar !== undefined && rawVar !== null && !valid) invalidVarSlots++
+    if (valid) { previous = copy(rawVar); previousLine = line } else missing++
+
+    const isUser = Boolean(row.is_user)
+    if (!isUser && typeof row.original_avatar === 'string' && row.original_avatar.trim()) {
+      assistantAvatars.add(row.original_avatar.trim())
+    }
+    const timestamp = typeof row.send_date === 'string'
+      ? row.send_date
+      : (typeof row.send_date === 'number' && Number.isFinite(row.send_date) ? row.send_date : '')
+    messages.push({ role: isUser ? 'user' : 'assistant', text: mes,
       name: typeof row.name === 'string' ? row.name : '',
-      timestamp: typeof row.send_date === 'string' ? row.send_date : '',
+      timestamp,
       sourceLine: line, sourceSwipe: swipe,
       ...(previous === undefined ? {} : { variables: copy(previous) }),
       stateSourceLine: previousLine, stateInherited: !valid })
     if (messages.length > CHAT_IMPORT_MAX_MESSAGES) fail('最多支持 ' + CHAT_IMPORT_MAX_MESSAGES + ' 条消息')
   }
   if (!messages.length) throw new Error('文件中没有可导入的聊天消息')
-  if (excluded) warnings.push(`已跳过 ${excluded} 条系统提示消息`)
+  const headerMeta = object(header.chat_metadata) ? header.chat_metadata : null
+  if (headerMeta?.is_group === true || Boolean(headerMeta?.group_id) || assistantAvatars.size > 1) {
+    throw new Error('暂不支持多角色群聊记录')
+  }
+  if (!messages.some(m => m.variables !== undefined) && object(headerMeta?.variables) && object(headerMeta.variables.stat_data)) {
+    messages[messages.length - 1].variables = copy(headerMeta.variables)
+    messages[messages.length - 1].stateSourceLine = 1
+    messages[messages.length - 1].stateInherited = false
+  }
+  if (excluded) warnings.push(`已跳过 ${excluded} 条系统提示或旁白消息`)
+  if (skippedEmpty) warnings.push(`已跳过 ${skippedEmpty} 条空消息`)
+  if (strippedAttachments) warnings.push(`已剥离 ${strippedAttachments} 条消息中的附件或工具调用字段`)
+  if (invalidVarSlots) warnings.push(`已忽略 ${invalidVarSlots} 条非 MVU 或无效的变量快照`)
   if (messages.some((message, index) => index > 0 && messages[index - 1].role === message.role)) warnings.push('连续同角色消息将按原顺序合并为一条，使用合并末尾的状态，以保持原生轮次结构')
   const names = new Set(messages.filter(m => m.role === 'assistant' && m.name).map(m => m.name))
-  if (names.size > 1) throw new Error('暂不支持多角色群聊记录')
+  if (names.size > 1) warnings.push('检测到多个角色名称，已按单角色记录导入')
   const hasMvu = messages.some(m => m.variables !== undefined)
   if (hasMvu && missing) warnings.push(`${missing} 条消息缺少 MVU 快照，将沿用此前状态；尚无快照时使用人物卡初值，状态可能滞后`)
+  const headerUser = speakerName(header.user_name)
   const normalized = { messages, warnings, hasMvu,
-    userName: messages.find(m => m.role === 'user' && m.name)?.name || '你' }
+    userName: messages.find(m => m.role === 'user' && m.name)?.name || (headerUser && headerUser !== 'unused' ? headerUser : '') || '你' }
   // Identity describes the imported content, excluding discarded variants and reasoning.
   return { ...normalized, digest: createHash('sha256').update(JSON.stringify(messages)).digest('hex') }
 }

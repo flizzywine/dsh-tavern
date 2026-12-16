@@ -518,9 +518,10 @@ export function registerTavernHttpRoutes({
             const requested = pathname.slice('/api/dsh-tavern/transfer-export/'.length)
             const name = String(found.filename || requested || 'DSH酒馆备份.dshtransfer').replace(/[\/:*?"<>|\r\n]/g, '_')
             const extMatch = /\.([a-zA-Z0-9]{1,16})$/.exec(name)
-            const asciiFallback = 'tavern-export.' + (extMatch ? extMatch[1].toLowerCase() : 'bin')
+            const ext = extMatch ? extMatch[1].toLowerCase() : 'bin'
+            const asciiFallback = 'tavern-export.' + ext
             res.writeHead(200, {
-              'Content-Type': 'application/zip',
+              'Content-Type': ext === 'jsonl' ? 'application/x-ndjson; charset=utf-8' : 'application/zip',
               'Content-Length': found.bytes,
               'Cache-Control': 'no-store',
               'X-Content-Type-Options': 'nosniff',

@@ -3,6 +3,7 @@ import { createForegroundFrameBuilder } from './agent-input-frame.js'
 import { createForegroundFrameSessionAdapter } from './foreground-frame-session-adapter.js'
 import { foregroundFrameInputs } from './turn-orchestration.js'
 import { plainReplyProse } from './reply-prose.js'
+import { parseSillyTavernDate } from './chat-history-import.js'
 
 const clone = value => structuredClone(value)
 
@@ -38,7 +39,7 @@ export async function buildImportedConversation(chat, parsed, { operationId, fil
   for (const [index, row] of nativeMessages(parsed.messages).entries()) {
     const messageId = `tavern-import:${operationId}:${row.sourceLine}`
     const variables = textOnly ? initialVariables : row.variables || initialVariables
-    const message = { role: row.role, ...plainReplyProse(row.text), ts: Date.parse(row.timestamp) || now,
+    const message = { role: row.role, ...plainReplyProse(row.text), ts: parseSillyTavernDate(row.timestamp) ?? now,
       native: true, name: row.name, swipeId: 0, swipes: [row.text],
       ...(variables === undefined ? {} : { variables: [clone(variables)] }),
       importSource: { operationId, line: row.sourceLine, lines: row.sourceLines, swipe: row.sourceSwipe, stateSourceLine: textOnly ? null : row.stateSourceLine, stateInherited: textOnly || row.stateInherited } }

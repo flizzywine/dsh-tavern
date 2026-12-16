@@ -138,3 +138,20 @@ test('rescue carries the selected last valid MVU snapshot, reenables settlement 
  assert.equal(chat.timeline.checkpoints.length,0)
  assert.deepEqual(h.records.get(source.id),source)
 })
+
+test('动态 <initvar> 人物卡在首楼缺 MVU 但后续楼层含有效快照时自动回填首楼并成功导入', async () => {
+  const h = fixture()
+  h.options.cards = { read: async () => ({ name: 'card', first_mes: '<initvar><% if (true) { %>hp: 10<% } %></initvar>' }) }
+  h.options.worldBooks = { bound: async () => ({ view: { entries: [] } }) }
+  const partialMvuText = [
+    { chat_metadata: {}, character_name: 'card', user_name: 'Hero' },
+    { is_user: false, mes: '开场缺少变量' },
+    { is_user: true, mes: '推进一轮' },
+    { is_user: false, mes: '带变量的回复', variables: [{ stat_data: { hp: 8 }, schema: {} }] },
+  ].map(JSON.stringify).join('\n')
+  const service = createChatHistoryImportService(h.options)
+  await service.import({ cardPath: 'card.json', text: partialMvuText, operationId: 'op-dynamic-initvar-1', sessionId: 'session' })
+  const imported = await h.chats.resolve('session')
+  assert.equal(imported.messages[0].variables[0].stat_data.hp, 8)
+  assert.equal(imported.messages[2].variables[0].stat_data.hp, 8)
+})

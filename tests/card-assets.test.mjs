@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildEmbeddedCardContents, cardImportFromCard, pngWithCard } from '../tavern-plugin/lib/domain/card-assets.js'
+import { deflateSync, crc32 as zlibCrc32 } from 'node:zlib'
+import vm from 'node:vm'
+import { buildEmbeddedCardContents, cardAssetSource, cardImport, cardImportFromCard, pngCardPayload, pngWithCard, pngWithTextChunks } from '../tavern-plugin/lib/domain/card-assets.js'
 import { readCardArchive } from '../tavern-plugin/lib/domain/card-archive.js'
 import { createCastAssets } from '../tavern-plugin/lib/domain/cast-assets.js'
 import { writeDshCard } from '../tavern-plugin/lib/domain/dsh-card-export.js'
@@ -71,4 +73,102 @@ test('导入角色素材再导出 DSHCARD：主角立绘、其他人物和未知
   assert.equal(restored.backgrounds.length, 1)
   assert.deepEqual(restored.extras.map(item => [item.type, item.name]), manifest.extras.map(item => [item.type, item.name]))
   assert.ok(pngWithCard(png('c'), '{}').includes(Buffer.from('IEND')))
+})
+
+function buildChunk(type, body) {
+  const payload = Buffer.concat([Buffer.from(type, 'ascii'), body])
+  const out = Buffer.alloc(payload.length + 8)
+  out.writeUInt32BE(body.length, 0)
+  payload.copy(out, 4)
+  out.writeUInt32BE(zlibCrc32(payload), payload.length + 4)
+  return out
+}
+
+function pngWithRawChunks(chunks) {
+  return Buffer.concat([PNG.subarray(0, 33), ...chunks, PNG.subarray(33)])
+}
+
+function ztxtChunk(keyword, value) {
+  return buildChunk('zTXt', Buffer.concat([Buffer.from(keyword + '\0', 'latin1'), Buffer.from([0]), deflateSync(Buffer.from(value, 'latin1'))]))
+}
+
+function itxtChunk(keyword, text, { compressed = false } = {}) {
+  const raw = Buffer.from(text, 'utf8')
+  const payload = compressed ? deflateSync(raw) : raw
+  return buildChunk('iTXt', Buffer.concat([
+    Buffer.from(keyword + '\0', 'latin1'),
+    Buffer.from([compressed ? 1 : 0, 0]),
+    Buffer.from('en\0\0', 'utf8'),
+    payload,
+  ]))
+}
+
+test('PNG 解析优先选择 ccv3、支持 zTXt/iTXt、跳过无关损坏块并补全 cardImport b64', async () => {
+  const v2 = { spec: 'chara_card_v2', data: { name: 'V2旧名', description: 'old' } }
+  const v3 = { spec: 'chara_card_v3', data: { name: 'V3新名', description: 'new', character_version: '3.2.0' } }
+  const b64 = obj => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64')
+
+  // 1. 双块 PNG 且 chara(V2) 在 ccv3(V3) 之前 -> 必须选 ccv3
+  const dualPng = pngWithRawChunks([
+    textChunk('chara', b64(v2)),
+    textChunk('ccv3', b64(v3)),
+  ])
+  const dualPayload = pngCardPayload(dualPng, 'dual.png', {}, { rawBytes: true })
+  assert.equal(JSON.parse(Buffer.from(dualPayload.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+  assert.equal(cardAssetSource(dualPayload).card.data.name, 'V3新名')
+
+  // 2. zTXt (含大写关键词、空白换行与无关损坏 Exif 块)
+  const ztxtPng = pngWithRawChunks([
+    buildChunk('zTXt', Buffer.concat([Buffer.from('RawProfileTypeExif\0\0', 'latin1'), Buffer.from('not-valid-zlib')])),
+    ztxtChunk('Chara', b64(v2)),
+    ztxtChunk('CCV3', b64(v3).replace(/(.{16})/g, '$1\n')),
+  ])
+  const ztxtPayload = pngCardPayload(ztxtPng, 'ztxt.png', {}, { rawBytes: true })
+  assert.equal(JSON.parse(Buffer.from(ztxtPayload.b64, 'base64').toString('utf8')).data.character_version, '3.2.0')
+  assert.equal(cardAssetSource(ztxtPayload).card.data.name, 'V3新名')
+
+  // 3. iTXt 未压缩原始 UTF-8 JSON + 压缩 iTXt base64
+  const itxtRawJsonPng = pngWithRawChunks([
+    textChunk('chara', b64(v2)),
+    itxtChunk('ccv3', JSON.stringify(v3), { compressed: false }),
+  ])
+  const itxtRawPayload = pngCardPayload(itxtRawJsonPng, 'itxt-raw.png', {}, { rawBytes: true })
+  assert.equal(JSON.parse(Buffer.from(itxtRawPayload.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+  assert.equal(cardAssetSource(itxtRawPayload).card.data.name, 'V3新名')
+
+  const itxtCompressedPng = pngWithRawChunks([
+    itxtChunk('ccv3', b64(v3), { compressed: true }),
+  ])
+  const itxtCompressedPayload = pngCardPayload(itxtCompressedPng, 'itxt-z.png', {}, { rawBytes: true })
+  assert.equal(JSON.parse(Buffer.from(itxtCompressedPayload.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+
+  // 4. cardImport 收到缺 b64 的 png payload 时自动提取 b64（修复 /api/characters/import PNG 崩溃）
+  const autoImported = cardImport({ kind: 'png', name: 'auto.png', fileB64: itxtCompressedPng.toString('base64') })
+  assert.equal(JSON.parse(Buffer.from(autoImported.payload.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+
+  // 5. 客户端 parseCardFile VM 验证：同样支持 ccv3 优先与 zTXt/iTXt
+  const mainSource = await readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
+  const sliceFn = (startMarker, endMarker) => {
+    const start = mainSource.indexOf(startMarker)
+    const end = mainSource.indexOf(endMarker, start)
+    assert.ok(start >= 0 && end > start, startMarker)
+    return mainSource.slice(start, end)
+  }
+  const snippet = [
+    sliceFn('function ascii(', '\n\t\t// A card\'s cover.'),
+    sliceFn('function bytesToBase64(', '\n\t\t// @include interaction-diagnostics.js'),
+    sliceFn('async function inflatePngDeflate(', '\n\t\tconst MOBILE_IMPORT_SORTS'),
+  ].join('\n')
+  const parseCardFile = vm.runInNewContext(snippet + ';parseCardFile', {
+    Uint8Array, Blob, DecompressionStream, TextDecoder, TextEncoder, atob, btoa, Promise, Error,
+  })
+  const asBrowserFile = (bytes, name) => Object.assign(new Blob([bytes]), { name })
+  const browserDual = await parseCardFile(asBrowserFile(dualPng, 'dual.png'))
+  assert.equal(JSON.parse(Buffer.from(browserDual.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+  const browserZtxt = await parseCardFile(asBrowserFile(ztxtPng, 'ztxt.png'))
+  assert.equal(JSON.parse(Buffer.from(browserZtxt.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+  const browserItxt = await parseCardFile(asBrowserFile(itxtCompressedPng, 'itxt.png'))
+  assert.equal(JSON.parse(Buffer.from(browserItxt.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+  const browserItxtRaw = await parseCardFile(asBrowserFile(itxtRawJsonPng, 'itxt-raw.png'))
+  assert.equal(JSON.parse(Buffer.from(browserItxtRaw.b64, 'base64').toString('utf8')).data.name, 'V3新名')
 })

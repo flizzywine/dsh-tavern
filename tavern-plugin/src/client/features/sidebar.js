@@ -1185,7 +1185,8 @@
 				let text;
 				try { text = await readChatImportFile(file); } catch (error) { setError(String(error.message || error)); return; }
 				let characterName = "";
-				try { characterName = String(JSON.parse(text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length)).character_name || "").trim(); } catch (error) {}
+				const firstLine = text.replace(/^\uFEFF/, "").slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length);
+				try { characterName = String(JSON.parse(firstLine).character_name || "").trim(); } catch (error) {}
 				setPendingChatImport({ text: text, fileName: file.name, characterName: characterName });
 				const matches = characterName ? cards.filter(function (card) { return !card.readError && String(card.name || "").trim() === characterName; }) : [];
 				if (matches.length === 1) setOpeningPicker({ card: matches[0], openings: [], importOnly: true });

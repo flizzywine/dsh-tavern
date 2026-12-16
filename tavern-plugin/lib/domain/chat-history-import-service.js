@@ -93,8 +93,12 @@ export function createChatHistoryImportService({ initialization, cards, worldBoo
         chat.scriptState = null
         chat.backgroundTasks = { ...chat.backgroundTasks, variables: Boolean(input.rescue.mvuSnapshot) }
       }
-      if (!input.rescue && chat.mvu?.enabled && (input.textOnly || parsed.messages.some(m => !m.variables)) && !initialVariables) throw new Error(initialError || '无法读取这张 MVU 卡的初始变量，请补充有效快照后重试')
-      const plan = await buildImportedConversation(chat, parsed, {
+      const fallbackMvu = !input.textOnly && parsed.hasMvu ? parsed.messages.find(m => m.variables)?.variables : undefined
+      const effectiveParsed = fallbackMvu && parsed.messages.some(m => !m.variables)
+        ? { ...parsed, messages: parsed.messages.map(m => (m.variables ? m : { ...m, variables: structuredClone(fallbackMvu), stateInherited: true })) }
+        : parsed
+      if (!input.rescue && chat.mvu?.enabled && (input.textOnly || effectiveParsed.messages.some(m => !m.variables)) && !initialVariables) throw new Error(initialError || '无法读取这张 MVU 卡的初始变量，请补充有效快照后重试')
+      const plan = await buildImportedConversation(chat, effectiveParsed, {
         operationId: input.operationId, fileName: input.fileName, initialVariables, textOnly: input.textOnly === true,
         prepareFrame: async ({ chat, turn, userText }) => {
           if (input.rescue) return { text: '以下是从损坏存档迁入的剧情文字，仅作为历史参考。' + rescueHistoryNotice(input.rescue) }

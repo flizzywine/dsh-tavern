@@ -81,10 +81,16 @@ export function createSaveTransferLoaders({
   const exportSettingsBundle = async (...args) => (await loadSettingsTransfer()).exportSettingsBundle(...args)
   const importSettingsBundle = async (...args) => (await loadSettingsTransfer()).importSettingsBundle(...args)
 
-  async function exportConversation(chatId, sessionId, title) {
+  async function exportConversation(chatId, sessionId, title, format = 'markdown') {
     const chat = str(chatId) === '' ? await chatForSession(str(sessionId)) : await readChat(str(chatId))
     if (chat === undefined) throw new Error('当前 Session 没有绑定 Tavern 对话')
     const full = (await readChat(chat.id)) || chat
+    if (format === 'jsonl') {
+      const { createConversationStJsonlExport } = await import('./conversation-st-export.js')
+      const exported = createConversationStJsonlExport(full, { title: str(title) })
+      if (exported.messageCount === 0) throw new Error('暂无可导出的对话')
+      return { filename: exported.filename, text: exported.text }
+    }
     const { createConversationMarkdownExport } = await import('./conversation-text-export.js')
     const exported = createConversationMarkdownExport(full, { title: str(title), images: new Map() })
     if (exported.messageCount === 0) throw new Error('暂无可导出的对话')
