@@ -1895,6 +1895,7 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
   let turnSectionHandler = null
   let settleHandler = null
   let damperQuestionsHandler = null
+  let timelineChangedHandler = null
   const damperShifts = []
   let latestTurnText = ''
 
@@ -1904,6 +1905,7 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
     turnSection: ({ text }) => { turnSectionHandler = text },
     damperTurnQuestions: ({ questions }) => { damperQuestionsHandler = questions },
     onTurnSettled: fn => { settleHandler = fn },
+    onTimelineChanged: fn => { timelineChangedHandler = fn },
     settlementSection() {},
     settlementTool() {},
     toolModes(entry) { toolModeEntries.set(entry.name, entry); return () => toolModeEntries.delete(entry.name) },
@@ -1994,6 +1996,8 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
   lockedGame.settledRolls['1'].rolls[1].tier = 'failure'
   lockedGame.settledRolls['1'].rolls[1].tierLabel = '失败'
   kv.set(gameId, lockedGame)
+  // Reload the edited fixture instead of rerolling the cached random outcome.
+  timelineChangedHandler({ gameId, kind: 'edit' })
   const rerollRes = await rerollTurn({ gameId, turn: 1, mode: 'fate', rollIndex: 1 })
   assert.equal(rerollRes.ok, true)
   assert.equal(rerollRes.rollIndex, 1)
