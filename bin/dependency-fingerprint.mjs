@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { missingRuntimeDependencies } from './runtime-dependencies.mjs'
@@ -180,16 +180,45 @@ export function writePluginHostDependencyStamp(pluginDirectory, fingerprint) {
   writeFileSync(path.join(nodeModules, HOST_DEPS_STAMP), JSON.stringify({ version: FINGERPRINT_VERSION, fingerprint, updatedAt: new Date().toISOString() }) + '\n')
 }
 
+function normalizeProfileLinkSpecs(manifest, profileDir) {
+  if (!profileDir || !manifest || typeof manifest !== 'object') return manifest
+  const normalizeMap = (table) => {
+    if (!table || typeof table !== 'object') return table
+    const out = {}
+    for (const [key, value] of Object.entries(table)) {
+      if (typeof value === 'string' && value.startsWith('link:')) {
+        const resolved = path.resolve(profileDir, value.slice('link:'.length))
+        try {
+          out[key] = `link:${realpathSync(resolved).replaceAll('\\', '/')}`
+        } catch {
+          out[key] = value
+        }
+      } else {
+        out[key] = value
+      }
+    }
+    return out
+  }
+  return {
+    ...manifest,
+    ...(manifest.dependencies ? { dependencies: normalizeMap(manifest.dependencies) } : {}),
+    ...(manifest.devDependencies ? { devDependencies: normalizeMap(manifest.devDependencies) } : {}),
+    ...(manifest.optionalDependencies ? { optionalDependencies: normalizeMap(manifest.optionalDependencies) } : {}),
+    ...(manifest.overrides ? { overrides: normalizeMap(manifest.overrides) } : {}),
+  }
+}
+
 export function profileDependencyFingerprint({ manifest, workspaceText = '', profileDir, platform = process.platform, arch = process.arch }) {
   if (!manifest || typeof manifest !== 'object') return null
+  const normalizedManifest = normalizeProfileLinkSpecs(manifest, profileDir)
   const hash = createHash('sha256')
   hash.update(`profile-deps:v${FINGERPRINT_VERSION}:${platform}:${arch}\0`)
-  hash.update(JSON.stringify(dependencyFields(manifest)))
+  hash.update(JSON.stringify(dependencyFields(normalizedManifest)))
   hash.update('\0workspace:')
   hash.update(String(workspaceText || ''))
   if (profileDir) {
     hashDirectoryFiles(hash, path.join(path.resolve(profileDir), 'patches'), 'patches')
-    for (const [name, spec] of Object.entries(manifest.dependencies || {}).sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [name, spec] of Object.entries(normalizedManifest.dependencies || {}).sort(([a], [b]) => a.localeCompare(b))) {
       if (typeof spec !== 'string' || !spec.startsWith('link:')) continue
       const linkedRoot = path.resolve(profileDir, spec.slice('link:'.length))
       const linkedManifest = readJson(path.join(linkedRoot, 'package.json'))

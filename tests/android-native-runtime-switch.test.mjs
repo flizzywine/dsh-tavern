@@ -230,6 +230,45 @@ test('多槽位切换与离线切回：保留用户 cordis.patch.yml，二次互
   assert.equal(runTool(root, 'runtime-commit').active, '0.3.0-rc.2')
 })
 
+test('归档槽位前按本机真实平台与路径刷新 .dsh-profile-deps.json，避免打包机跨平台指纹失效', async (t) => {
+  const root = await makeApkRoot(t, { bundledVersion: '0.2.2-rc.5' })
+  await makeFakeDshRuntime(path.join(root, 'runtimes', '0.3.0-rc.2', 'runtime'), '0.3.0-rc.2')
+  // 复制真实的 dependency-fingerprint.mjs 与 runtime-dependencies.mjs 到隔离测试根目录的 src/bin/
+  for (const name of ['dependency-fingerprint.mjs', 'runtime-dependencies.mjs']) {
+    await put(path.join(root, 'src', 'bin', name), await readFile(path.join(REPO, 'bin', name), 'utf8'))
+  }
+  const profileDir = path.join(root, 'home', '.dsh-tavern', 'profiles', 'tavern')
+  await put(path.join(profileDir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
+  await put(path.join(profileDir, 'node_modules', '.modules.yaml'), 'storeDir: /tmp/host-store\n')
+  // 模拟打包机（另一平台/路径）写入的旧指纹戳
+  await put(path.join(profileDir, 'node_modules', '.dsh-profile-deps.json'), JSON.stringify({
+    version: 1, fingerprint: 'stale-linux-build-host-fingerprint',
+  }))
+
+  runTool(root, 'runtime-switch-prepare', '--id', '0.3.0-rc.2', '--node-version', '24.24.0')
+  const archivedStamp = JSON.parse(await readFile(
+    path.join(root, 'runtimes', '0.2.2-rc.5', 'profile-slot', 'node_modules', '.dsh-profile-deps.json'), 'utf8',
+  ))
+  assert.notEqual(archivedStamp.fingerprint, 'stale-linux-build-host-fingerprint', '归档时应已按本机平台与路径刷新指纹')
+  assert.match(archivedStamp.fingerprint, /^[0-9a-f]{64}$/)
+
+  // 模拟 Android /data/user/0 与 /data/data 路径别名：通过目录软链接引用同一目标时，profile 指纹必须一致
+  const { profileDependencyFingerprint } = await import('../bin/dependency-fingerprint.mjs')
+  const aliasDir = path.join(root, 'alias-root')
+  await symlink(path.join(root, 'src'), aliasDir)
+  const fpReal = profileDependencyFingerprint({
+    profileDir,
+    workspaceText: 'packages:\n  - .\n',
+    manifest: { dependencies: { 'dsh-tavern-plugin': `link:${path.join(root, 'src')}` } },
+  })
+  const fpAlias = profileDependencyFingerprint({
+    profileDir,
+    workspaceText: 'packages:\n  - .\n',
+    manifest: { dependencies: { 'dsh-tavern-plugin': `link:${aliasDir}` } },
+  })
+  assert.equal(fpAlias, fpReal, '同一物理目录的不同路径别名应算出相同的 profile 依赖指纹')
+})
+
 test('切换失败自动回滚：完整还原原软链接、profile 依赖、用户设置与宿主依赖戳', async (t) => {
   const root = await makeApkRoot(t, { bundledVersion: '0.2.2-rc.5' })
   await makeFakeDshRuntime(path.join(root, 'runtimes', '0.3.0-rc.2', 'runtime'), '0.3.0-rc.2')

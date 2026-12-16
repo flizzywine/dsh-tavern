@@ -25,7 +25,7 @@ import { createWriteStream } from 'node:fs'
 import { chmod, cp, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { patchAgyLinkDir } from './agy-link-patch.mjs'
 
@@ -1170,8 +1170,32 @@ async function currentSourceFingerprintSafe(root) {
   }
 }
 
+async function refreshProfileDepsStampForHost(root) {
+  const profileDir = path.join(root, PROFILE)
+  const nodeModules = path.join(profileDir, 'node_modules')
+  const pkgPath = path.join(profileDir, 'package.json')
+  if (!await exists(path.join(nodeModules, '.modules.yaml')) || !await exists(pkgPath)) return false
+  try {
+    const modPath = path.join(root, 'src', 'bin', 'dependency-fingerprint.mjs')
+    if (!await exists(modPath)) return false
+    const { profileDependencyFingerprint, writeProfileDependencyStamp } = await import(pathToFileURL(modPath).href)
+    const manifest = await readJson(pkgPath)
+    const wsPath = path.join(profileDir, 'pnpm-workspace.yaml')
+    const workspaceText = await exists(wsPath) ? await readFile(wsPath, 'utf8') : ''
+    const fp = profileDependencyFingerprint({ manifest, workspaceText, profileDir })
+    if (!fp) return false
+    writeProfileDependencyStamp(profileDir, fp)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function saveProfileSlot(root, slotId, srcFp, { copy = false } = {}) {
   const profileDir = path.join(root, PROFILE)
+  // 打包机（linux）生成的 .dsh-profile-deps.json 与设备平台（android）和改写后的设备路径不一致；
+  // 归档已在本机运行正常的槽位前按本机真实平台与路径刷新指纹，确保后续离线切回直接命中复用、跳过 pnpm install。
+  await refreshProfileDepsStampForHost(root)
   const slotProfile = path.join(root, RUNTIMES_DIR, slotId, 'profile-slot')
   const tmpSlot = `${slotProfile}.tmp`
   await rm(tmpSlot, { recursive: true, force: true })
