@@ -2,7 +2,7 @@
 // fake capture device, muted). A pause the words say is mid-sentence keeps listening; a finished sentence is answered
 // after a short pause; each clause starts only once its whole audio has arrived.
 // Speaking over her stops her voice at once and keeps only the audio-clock caption prefixes.
-import {stageHelpersSource} from './helpers/stage-helpers-source.mjs'
+import {phoneHelpersSource} from './helpers/phone-call-harness.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -62,7 +62,7 @@ async function openCall(t, parts, handlers, ring = {minMs:0, maxMs:15000}, {fake
   // The clause cut of the speech stream and the stage pager's voice share, which her captions use.
   const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to))
   const helpers = between(await readFile(new URL('../tavern-plugin/src/client/bubble-line.cjs', import.meta.url), 'utf8'), 'function bubbleSpeechCut', 'function createBubbleStream')
-    + stageHelpersSource
+    + phoneHelpersSource
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x')
     if (url.pathname === '/tts') return serveLine(res, url.searchParams.get('text'))

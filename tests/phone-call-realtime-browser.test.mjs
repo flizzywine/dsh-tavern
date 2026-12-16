@@ -9,8 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {readFile, writeFile} from 'node:fs/promises'
 import {chromium} from 'playwright'
-import {micWav} from './helpers/phone-call-harness.mjs'
-import {stageHelpersSource} from './helpers/stage-helpers-source.mjs'
+import {micWav, phoneHelpersSource} from './helpers/phone-call-harness.mjs'
 import {mkdtemp} from './helpers/temp-directory.mjs'
 
 // 24 kHz 16-bit PCM of a 220 Hz tone, base64: `seconds` long after 20 ms of silence.
@@ -25,7 +24,7 @@ test('a cloud call speaks her session\'s audio as it comes, shows her words as i
   await writeFile(mic, micWav([[12, 0.001]]))
   const code = await readFile(new URL('../tavern-plugin/src/client/phone-call.js', import.meta.url), 'utf8')
   const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to))
-  const helpers = between(await readFile(new URL('../tavern-plugin/src/client/bubble-line.cjs', import.meta.url), 'utf8'), 'function bubbleSpeechCut', 'function createBubbleStream') + stageHelpersSource
+  const helpers = between(await readFile(new URL('../tavern-plugin/src/client/bubble-line.cjs', import.meta.url), 'utf8'), 'function bubbleSpeechCut', 'function createBubbleStream') + phoneHelpersSource
   const server = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>call</title>') })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close())
   const browser = await chromium.launch({headless:true, args:['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
@@ -101,6 +100,48 @@ test('a cloud call speaks her session\'s audio as it comes, shows her words as i
     window.feeds = []
     AudioNode.prototype.connect = function (to, ...rest) { if (to === window.voiceInput) feeds.push(this); return connect.call(this, to, ...rest) }
   }, [tone(0.1), tone(0.1, 0)])
+  // Fish packets end at fractional device frames. Rendering separate packets must give exactly the same
+  // samples as one continuous resample, even at 44.1 kHz, with no double frame at a join.
+  for (const rate of [44100, 48000]) {
+    const rendered = await page.evaluate(async rate => {
+      const lengths = [381, 685, 684, 2114, 176, 685, 2115, 1, 684];
+      const pcm = Float32Array.from({length:lengths.reduce((a, b) => a + b)}, (_, i) => 0.95 * Math.cos(i * 0.14));
+      const whole = callOutputResampler(24000, rate)(pcm), resample = callOutputResampler(24000, rate);
+      const ctx = new AudioContext({sampleRate:rate}), source = await callPcmSource(ctx);
+      const recorder = `class Capture extends AudioWorkletProcessor {
+        process(inputs) { this.port.postMessage([currentFrame, inputs[0][0]]); return true; }
+      } registerProcessor('capture', Capture)`;
+      const url = URL.createObjectURL(new Blob([recorder], {type:'text/javascript'}));
+      await ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      const tap = new AudioWorkletNode(ctx, 'capture'); source.connect(tap); tap.connect(ctx.destination);
+      const start = Math.ceil((ctx.currentTime + 0.15) * rate), actual = new Float32Array(whole.length);
+      const done = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('No realtime PCM from phone output')), 5000);
+        tap.port.onmessage = ({data:[index, samples]}) => {
+          for (let i = 0; i < samples.length; i++) {
+            const at = index + i - start;
+            if (at >= 0 && at < actual.length) actual[at] = samples[i];
+          }
+          if (index >= start + actual.length) { clearTimeout(timeout); resolve(); }
+        };
+      });
+      source.port.postMessage({frame:start, samples:new Float32Array(500).fill(-1), offset:0});
+      source.port.postMessage('cut');
+      let cursor = 0, frame = 0;
+      for (const n of lengths) {
+        const block = resample(pcm.subarray(cursor, cursor + n));
+        source.port.postMessage({frame:frame + start, samples:block, offset:0});
+        frame += block.length; cursor += n;
+      }
+      await done; await ctx.close();
+      const gain = callPeakGain(actual, rate, 4);
+      return {continuous:frame === whole.length && actual.every((v, i) => v === whole[i]),
+        peak:measurePcmLoudness([actual.map(x => x * gain)], rate).truePeak, quiet:callPeakGain(actual, rate, 0.5)};
+    }, rate)
+    assert.equal(rendered.continuous, true)
+    assert.ok(Math.abs(rendered.peak + 1.5) < 0.001)
+    assert.equal(rendered.quiet, 0.5)
+  }
   await page.evaluate(() => phoneModCall.command({sessionId:'s', action:'start', contactId:'aolan'}))
   await page.waitForTimeout(9500)
   const result = await page.evaluate(() => ({calls, phases, captions, voiceOn, events:phoneModCallProbe.events, turns:phoneModCallProbe.turns, state:phoneModCall.get(),

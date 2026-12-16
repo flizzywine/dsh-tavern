@@ -10,6 +10,8 @@ import {readFile, writeFile} from 'node:fs/promises'
 import {chromium} from 'playwright'
 import {mkdtemp} from './temp-directory.mjs'
 
+export const phoneHelpersSource = stageHelpersSource + await readFile(new URL('../../tavern-plugin/shared/pcm-loudness.cjs', import.meta.url), 'utf8')
+
 const RATE = 16000
 // `parts`: [seconds, amplitude] bursts; amplitude 0.3 is speech-like noise with a 4 Hz syllable envelope.
 export function micWav(parts) {
@@ -74,7 +76,7 @@ export async function runCall(t, scenario, {source} = {}) {
   const code = await readFile(source || new URL('../../tavern-plugin/src/client/phone-call.js', import.meta.url), 'utf8')
   const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to))
   const helpers = between(await readFile(new URL('../../tavern-plugin/src/client/bubble-line.cjs', import.meta.url), 'utf8'), 'function bubbleSpeechCut', 'function createBubbleStream')
-    + stageHelpersSource
+    + phoneHelpersSource
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x')
     if (url.pathname === '/tts') return serveLine(res, Number(url.searchParams.get('seconds')) || 1, Number(url.searchParams.get('rtf')) || undefined)
