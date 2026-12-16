@@ -52,3 +52,17 @@ test('a press inside the sheet keeps it open', () => {
   assert.ok(view.doc.querySelector('.dsh-tavern-frame-sheet'))
   view.win.close()
 })
+
+test('opening the expanded frame sheet on Windows Desktop does not enter system fullscreen', () => {
+  const dom = new JSDOM('<!doctype html><html data-windows-titlebar><body><button id="trigger">⤢</button><div id="home"><iframe style="height:180px"></iframe></div></body></html>', {runScripts: 'outside-only'})
+  const win = dom.window
+  let fullscreenCalls = 0
+  win.document.documentElement.requestFullscreen = async () => { fullscreenCalls += 1 }
+  win.eval(source('inline-field.js') + '\n' + source('ui/frame-sheet.js') + '\nwindow.openTavernFrameSheet = openTavernFrameSheet;')
+  const frame = win.document.querySelector('iframe')
+  const close = win.openTavernFrameSheet(frame, {title: 'MVU 状态'})
+  assert.equal(fullscreenCalls, 0)
+  close()
+  assert.equal(fullscreenCalls, 0)
+  win.close()
+})

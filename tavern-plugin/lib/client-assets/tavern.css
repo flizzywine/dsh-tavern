@@ -74,9 +74,9 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-btn:disabled { opacity: .45; cursor: default; }
 .dsh-tavern-btn.danger { border-color: transparent; color: var(--dsh-tavern-accent-error); background: color-mix(in srgb, var(--dsh-tavern-accent-error) 12%, transparent); }
 .dsh-tavern-btn.danger:hover { background: color-mix(in srgb, var(--dsh-tavern-accent-error) 20%, transparent); }
-.dsh-tavern-mobile-import { position: fixed; inset: 0; z-index: 2300; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 18px; background: rgba(0,0,0,.52); }
+.dsh-tavern-mobile-import { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: 2300; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 18px; background: rgba(0,0,0,.52); }
 .dsh-tavern-mobile-import-shell { display: contents; }
-.dsh-tavern-mobile-import-panel { box-sizing: border-box; width: min(520px, 100%); max-width: 100%; min-width: 0; max-height: min(86vh, 760px); display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; background: var(--dsw-specific-sidebar-fill); color: var(--dsw-alias-label-primary); box-shadow: 0 18px 54px rgba(0,0,0,.35); }
+.dsh-tavern-mobile-import-panel { box-sizing: border-box; width: min(520px, 100%); max-width: 100%; min-width: 0; max-height: min(86vh, 760px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; background: var(--dsw-specific-sidebar-fill); color: var(--dsw-alias-label-primary); box-shadow: 0 18px 54px rgba(0,0,0,.35); }
 .dsh-tavern-mobile-import-title { font-size: 15px; font-weight: 750; }
 .dsh-tavern-mobile-import-panel > * { flex: none; }
 .dsh-tavern-mobile-import-panel > .dsh-tavern-mobile-import-list { flex: 1 1 auto; min-height: min(140px, 20vh); }
@@ -693,9 +693,9 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-export-action { min-height: 36px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; padding: 7px 14px; background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; font-size: 13px; white-space: nowrap; }
 .dsh-tavern-export-action:hover { border-color: var(--dsh-tavern-accent); color: var(--dsh-tavern-accent); background: color-mix(in srgb, var(--dsh-tavern-accent) 8%, transparent); }
 .dsh-tavern-export-action:disabled { opacity: .55; cursor: default; }
-.dsh-tavern-picker-overlay { position: fixed; z-index: 1450; inset: 0; isolation: isolate; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 24px; background: transparent; }
+.dsh-tavern-picker-overlay { position: fixed; z-index: 1450; inset: 0; top: var(--fork-safe-top, 0px); isolation: isolate; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 24px; background: transparent; }
 .dsh-tavern-picker-overlay::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(20,18,24,.42); backdrop-filter: blur(2px); pointer-events: none; animation: dsh-tavern-overlay-in var(--dsh-motion-dur-fast) ease-out; }
-.dsh-tavern-card-picker { width: min(860px, calc(100vw - 48px)); max-height: min(80vh, 760px); overflow: auto; box-sizing: border-box; padding: 20px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 16px; background: var(--dsw-specific-sidebar-fill); box-shadow: 0 22px 64px rgba(0,0,0,.30); animation: dsh-tavern-dialog-in 180ms var(--dsh-motion-ease-out); }
+.dsh-tavern-card-picker { width: min(860px, calc(100vw - 48px)); max-height: min(80vh, 760px, 100%); overflow: auto; box-sizing: border-box; padding: 20px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 16px; background: var(--dsw-specific-sidebar-fill); box-shadow: 0 22px 64px rgba(0,0,0,.30); animation: dsh-tavern-dialog-in 180ms var(--dsh-motion-ease-out); }
 @keyframes dsh-tavern-overlay-in { from { opacity: 0; } }
 @keyframes dsh-tavern-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
 @keyframes dsh-tavern-dialog-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
@@ -1533,7 +1533,7 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 .dsh-tavern-history-group-items .dsh-tavern-side-row-meta > span:first-child { display: none; }
 
 /* ---------- 宽屏会话管理器 ---------- */
-.dsh-tavern-history-manager { display: flex; flex-direction: column; width: min(820px, calc(100vw - 48px)); height: min(86dvh, 800px); box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2); border-radius: 16px; background: var(--dsw-specific-sidebar-fill); color: var(--dsw-alias-label-primary); box-shadow: 0 22px 64px rgba(0,0,0,.30); overflow: hidden; }
+.dsh-tavern-history-manager { display: flex; flex-direction: column; width: min(820px, calc(100vw - 48px)); height: min(86dvh, 800px); max-height: 100%; box-sizing: border-box; border: 1px solid var(--dsw-alias-border-l2); border-radius: 16px; background: var(--dsw-specific-sidebar-fill); color: var(--dsw-alias-label-primary); box-shadow: 0 22px 64px rgba(0,0,0,.30); overflow: hidden; }
 .dsh-tavern-history-manager-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 8px; }
 .dsh-tavern-history-manager-head > h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .dsh-tavern-history-manager-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
@@ -4452,9 +4452,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
 .dsh-tavern-header-popup button { display: flex; align-items: center; gap: 8px; }
 .dsh-tavern-header-popup button svg { flex: none; }
 .dsh-tavern-header-menu-sep { height: 1px; margin: 4px 2px; background: var(--dsw-alias-border-l2); }
-.dsh-tavern-header-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.32); }
+.dsh-tavern-header-dialog-backdrop { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.32); }
 .dsh-tavern-header-dialog {
-  box-sizing: border-box; width: min(560px, 100%); max-height: min(86vh, calc(var(--dsh-vv-height, 100dvh) - 32px)); overflow: auto;
+  box-sizing: border-box; width: min(560px, 100%); max-height: min(86vh, calc(var(--dsh-vv-height, 100dvh) - 32px - var(--fork-safe-top, 0px))); overflow: auto;
   padding: 4px 20px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px;
   background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill)); color: var(--dsw-alias-label-primary);
   box-shadow: 0 18px 48px rgba(0,0,0,.25);
@@ -4997,7 +4997,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   /* fixed 弹层也限制在键盘上方；内部滚动保留关闭、取消和保存入口。 */
   .dsh-tavern-picker-overlay, .dsh-tavern-mobile-import {
     top: var(--dsh-vv-top, 0px); bottom: auto; height: var(--dsh-vv-height, 100dvh);
-    padding: max(8px, var(--dsh-safe-top)) max(8px, var(--dsh-safe-right)) max(8px, var(--dsh-safe-bottom)) max(8px, var(--dsh-safe-left));
+    padding: max(8px, var(--fork-safe-top, var(--dsh-safe-top))) max(8px, var(--dsh-safe-right)) max(8px, var(--dsh-safe-bottom)) max(8px, var(--dsh-safe-left));
     box-sizing: border-box; align-items: stretch;
   }
   .dsh-tavern-card-picker, .dsh-tavern-mobile-import-panel, .dsh-tavern-history-manager { width: 100%; max-height: 100%; min-height: 0; padding: 12px; border-radius: 12px; }
@@ -5013,12 +5013,12 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-mobile-import { place-items: stretch; grid-template-columns: minmax(0, 1fr); }
   .dsh-tavern-mobile-import-panel { justify-self: center; max-width: min(520px, 100%); }
   .dsh-tavern-prompt, .dsh-tavern-group-manager, .dsh-ejs-editor {
-    position: fixed; top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--dsh-safe-top)));
-    bottom: auto; margin: 0 auto; max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, var(--dsh-safe-top)) - max(8px, var(--dsh-safe-bottom)));
+    position: fixed; top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--fork-safe-top, var(--dsh-safe-top))));
+    bottom: auto; margin: 0 auto; max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, var(--fork-safe-top, var(--dsh-safe-top))) - max(8px, var(--dsh-safe-bottom)));
     overflow-y: auto; overscroll-behavior: contain;
   }
   .dsh-ejs-editor { height: calc(var(--dsh-vv-height, 100dvh) - 16px); width: calc(100% - 16px); }
-  .dsh-tavern-error-center { top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--dsh-safe-top))); right: 8px; width: calc(100% - 16px); max-height: calc(var(--dsh-vv-height, 100dvh) - 16px); }
+  .dsh-tavern-error-center { top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--fork-safe-top, var(--dsh-safe-top)))); right: 8px; width: calc(100% - 16px); max-height: calc(var(--dsh-vv-height, 100dvh) - 16px); }
   .dsh-tavern-greeting-preview { height: min(42dvh, 360px); max-height: calc(var(--dsh-vv-height, 100dvh) * .45); }
   .dsh-tavern-picker-foot { bottom: -12px; flex-wrap: wrap; gap: 8px; }
   .dsh-tavern-more-menu { box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(var(--dsh-vv-height, 100dvh) * .65); overflow-y: auto; }
@@ -5632,12 +5632,12 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 [data-dsh-better-sidebar-settings-nav] { display: none !important; }
 .dsh-tavern-plugin-overlay {
   box-sizing: border-box; position: fixed; inset: 0; z-index: 2000; overflow: auto;
-  top: env(titlebar-area-height, 0px);
+  top: var(--fork-safe-top, env(titlebar-area-height, 0px));
   background: var(--dsw-specific-sidebar-fill); color: var(--dsw-alias-label-primary);
 }
 .dsh-tavern-game-page {
   box-sizing: border-box; position: fixed; inset: 0; z-index: 10000; overflow: auto;
-  top: env(titlebar-area-height, 0px);
+  top: var(--fork-safe-top, env(titlebar-area-height, 0px));
   background: var(--fork-surface); color: var(--fork-ink);
 }
 /* Full-screen plugins live below the host caption row, including its native window controls. */

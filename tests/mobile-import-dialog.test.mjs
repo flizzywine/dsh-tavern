@@ -60,7 +60,7 @@ function createComponent(options = {}) {
   const imported = []
   const rpcCalls = []
   const failures = new Set(options.failures || [])
-  const factory = new Function('React', 'rpcWithTimeout', 'rpc', 'useWindowFullscreen', 'importTavernPasswordCard', 'Spinner', 'EmptyState', componentSource() + '\nreturn { MobileCardImportButton, MOBILE_IMPORT_SORTS };')
+  const factory = new Function('React', 'rpcWithTimeout', 'rpc', 'importTavernPasswordCard', 'Spinner', 'EmptyState', componentSource() + '\nreturn { MobileCardImportButton, MOBILE_IMPORT_SORTS };')
   const { MobileCardImportButton, MOBILE_IMPORT_SORTS } = factory(
     React,
     async function () { return options.catalog === undefined ? CATALOG : options.catalog },
@@ -69,7 +69,6 @@ function createComponent(options = {}) {
       if (failures.has(args.id)) throw new Error('手机文件不存在、过大或不允许读取')
       return options.results && options.results[args.id] || { card: { path: args.id + '.json' } }
     },
-    function () {},
     function (run) { return run() },
     function () { return null },
     function () { return null }

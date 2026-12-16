@@ -1138,8 +1138,8 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-turn-menu > span[role="status"] { padding: 6px 10px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 
 /* Receipt dialog */
-.fork-dialog-backdrop { position: fixed; inset: 0; z-index: var(--fk-z-host-dialog); display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fk-s-modal-veil); }
-.fork-dialog { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(86vh, 860px); overflow: hidden; border-radius: 16px; background: linear-gradient(var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill)), var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill))), Canvas; color: var(--fork-ink); box-shadow: 0 18px 54px rgb(0 0 0 / .35); font: 13px/1.6 var(--fork-font-ui); outline: none; }
+.fork-dialog-backdrop { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: var(--fk-z-host-dialog); display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fk-s-modal-veil); }
+.fork-dialog { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(86vh, 860px, 100%); overflow: hidden; border-radius: 16px; background: linear-gradient(var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill)), var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill))), Canvas; color: var(--fork-ink); box-shadow: 0 18px 54px rgb(0 0 0 / .35); font: 13px/1.6 var(--fork-font-ui); outline: none; }
 .fork-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--fork-hairline); }
 .fork-dialog-head strong { font-size: 14px; }
 .fork-dialog-close { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--fork-ink-3); font-size: var(--fork-fs-title); cursor: pointer; }
@@ -1743,7 +1743,7 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-bubble-settings .fork-bubble-link > .fork-icon { margin-right: 3px; }
 
 /* ---------- The settings modal (modal.js) ---------- */
-.fork-modal-backdrop { position: fixed; inset: 0; z-index: 2140; isolation: isolate; display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; background: transparent; }
+.fork-modal-backdrop { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: 2140; isolation: isolate; display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; background: transparent; }
 /* Backdrops fade their veil in on an isolated layer (opacity only): GPU composited without fading the dialog inside it. */
 .fork-modal-backdrop::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fk-s-modal-veil); pointer-events: none; animation: fork-modal-fade var(--dsh-motion-dur-fast, 160ms) ease-out; }
 .fork-modal-backdrop[data-leaving="true"] { pointer-events: none; }
@@ -1751,7 +1751,7 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 @keyframes fork-modal-fade { from { opacity: 0; } }
 @keyframes fork-modal-fade-out { to { opacity: 0; } }
 /* Opaque on every skin: the surface tint is painted over an opaque base (see the card picker fix). */
-.fork-modal { display: flex; flex-direction: column; box-sizing: border-box; width: min(80vw, 1200px); height: 80vh; min-height: min(420px, 96vh); max-width: 96vw; max-height: 96vh; overflow: hidden; border: 1px solid var(--fork-hairline); border-radius: 18px;
+.fork-modal { display: flex; flex-direction: column; box-sizing: border-box; width: min(80vw, 1200px); height: 80vh; min-height: min(420px, 100%); max-width: 96vw; max-height: 100%; overflow: hidden; border: 1px solid var(--fork-hairline); border-radius: 18px;
   background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)), linear-gradient(Canvas, Canvas);
   color: var(--fork-ink); box-shadow: 0 24px 70px rgb(0 0 0 / .38), 0 2px 8px rgb(0 0 0 / .12); font: 13px/1.5 var(--fork-font-ui); outline: none; animation: fork-modal-in 200ms var(--fork-ease); }
 body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
@@ -2555,13 +2555,14 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-ui details > summary { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
 
 /* Dialogs: the only second-level container; dividers inside. */
-.ap-modal-scrim { position: fixed; inset: 0; z-index: 10000; isolation: isolate; display: grid; place-items: center; background: transparent; padding: 16px; }
+/* starts below the window's own top band (--fork-safe-top): a dialog that fills a narrow window keeps its ⋯ and ✕ clear of the native window buttons */
+.ap-modal-scrim { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: 10000; isolation: isolate; display: grid; place-items: center; background: transparent; padding: 16px; }
 .ap-modal-scrim::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fk-s-modal-veil); pointer-events: none; animation: fork-modal-fade var(--dsh-motion-dur-fast, 160ms) ease-out; }
 .ap-modal-scrim[data-leaving="true"] { pointer-events: none; }
 .ap-modal-scrim[data-leaving="true"]::before { animation: fork-modal-fade-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 /* a dialog that takes focus itself never shows a ring for it. */
 .ap-modal:focus, .ap-modal:focus-visible { outline: none; }
-.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px 24px; border: .5px solid var(--ap-border-strong); border-radius: 14px; background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; box-shadow: 0 18px 60px #0000003d; animation: fork-modal-in 180ms var(--fork-ease); }
+.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px - var(--fork-safe-top, 0px)); overflow: auto; padding: 22px 24px; border: .5px solid var(--ap-border-strong); border-radius: 14px; background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; box-shadow: 0 18px 60px #0000003d; animation: fork-modal-in 180ms var(--fork-ease); }
 .ap-modal-scrim[data-leaving="true"] > .ap-modal { animation: fork-modal-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 :root[data-dsh-motion="reduced"] .ap-modal-scrim::before,
 :root[data-dsh-motion="reduced"] .ap-modal { animation: none; }
@@ -2573,9 +2574,8 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-modal > header h2 { font-size: 16px; }
 /* 展开大屏 / 放大面板 (ui/frame-sheet.js): the card frame is laid over .dsh-tavern-frame-sheet-body. The scrim is a
    top-layer popover (undo the UA popover box) and starts below the Windows title bar's native window buttons. */
-.dsh-tavern-frame-sheet-scrim[popover] { inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; overflow: hidden; color: inherit; }
+.dsh-tavern-frame-sheet-scrim[popover] { inset: 0; top: var(--fork-safe-top, 0px); width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; overflow: hidden; color: inherit; }
 .dsh-tavern-frame-sheet-scrim { display: flex; align-items: center; justify-content: center; padding: 24px; }
-[data-windows-titlebar]:not(:fullscreen) .dsh-tavern-frame-sheet-scrim { padding-top: calc(var(--dsh-windows-titlebar-height, 40px) + 16px); }
 .dsh-tavern-frame-sheet { display: flex; flex-direction: column; box-sizing: border-box; width: min(760px, 100%); max-height: 100%; overflow: hidden; padding: 16px 20px 20px; }
 .dsh-tavern-frame-sheet.is-wide { width: 100%; height: 100%; }
 .dsh-tavern-frame-sheet > header { flex: none; margin: 0 0 12px; }
@@ -2583,8 +2583,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-frame-sheet.is-wide .dsh-tavern-frame-sheet-body { height: auto; }
 @media (max-width: 480px) {
   .dsh-tavern-frame-sheet-scrim { padding: 0; }
-  [data-windows-titlebar]:not(:fullscreen) .dsh-tavern-frame-sheet-scrim { padding-top: var(--dsh-windows-titlebar-height, 40px); }
-  .dsh-tavern-frame-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
+  .dsh-tavern-frame-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
 }
 @container (max-width: 560px) {
   .ap-cast-editor { padding-left: 0; }
@@ -3754,7 +3753,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 /* the pack modal grows with wide screens — 92% of the window up to
    1440 × 960 (90% of the height); short windows (≤ 800px) keep the old 16px margins so 1280 × 720 stays roomy. */
 .ap-modal.ap-pack-modal { display: flex; flex-direction: column; width: min(1440px, 92vw, 100%); height: min(960px, 90dvh); padding: 0; overflow: hidden; }
-@media (max-height: 800px) { .ap-modal.ap-pack-modal { height: calc(100dvh - 32px); } }
+@media (max-height: 800px) { .ap-modal.ap-pack-modal { height: calc(100dvh - 32px - var(--fork-safe-top, 0px)); } }
 .ap-pack-modal > .ap-modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .ap-pack-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 14px 16px 12px 20px; border-bottom: 1px solid var(--ap-border); }
 .ap-pack-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 17px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
@@ -4676,7 +4675,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 
 /* The sheet. Desktop: the picture on the left (a checkerboard when it must be transparent), the rest in a 288px column,
    the decision at the foot. Phone: a full-screen sheet — picture, then the rest, the actions pinned to the bottom. */
-.ap-modal.ap-gen-sheet { display: flex; flex-direction: column; width: min(920px, 100%); height: min(660px, calc(100dvh - 32px)); padding: 0; overflow: hidden; }
+.ap-modal.ap-gen-sheet { display: flex; flex-direction: column; width: min(920px, 100%); height: min(660px, calc(100dvh - 32px - var(--fork-safe-top, 0px))); padding: 0; overflow: hidden; }
 .ap-gen-sheet-head { display: flex; flex: none; align-items: center; gap: 10px; min-height: 56px; box-sizing: border-box; padding: 10px 14px 10px 20px; border-bottom: 1px solid var(--ap-border); }
 .ap-gen-sheet-head > h2 { margin: 0; font-size: 16px; font-weight: 700; }
 .ap-gen-sheet-meta { color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
@@ -4794,7 +4793,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-gen-pip img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ap-gen-pip > small { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); line-height: 16px; }
 /* ---------- The ONE generation dialog (gen-ui b5): one column, no preview, no divider lines ---------- */
-.ap-modal.ap-gen-dialog { display: flex; flex-direction: column; width: min(640px, 100%); max-height: min(760px, calc(100dvh - 32px)); padding: 0; overflow: hidden; }
+.ap-modal.ap-gen-dialog { display: flex; flex-direction: column; width: min(640px, 100%); max-height: min(760px, calc(100dvh - 32px - var(--fork-safe-top, 0px))); padding: 0; overflow: hidden; }
 .ap-gen-dialog > .ap-modal-body { display: block; min-height: 0; padding: 0; overflow: auto; }
 .ap-gen-dialog .ap-gen-sheet-head { border-bottom: 0; padding-bottom: 4px; }
 .ap-gen-dialog .ap-gen-sheet-head > .ap-gen-sheet-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5701,7 +5700,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui button.ap-cat-add.ap-vx-add { width: 100%; height: 36px; }
 
 /* 新建声音 / 编辑声音: the services | the voice's name over what the chosen service needs; the footer is 试听 and the one button. */
-.ap-ui .ap-modal.ap-vx-add-modal { display: flex; flex-direction: column; width: min(880px, 100%); height: min(620px, calc(100dvh - 32px)); padding: 0; overflow: hidden; }
+.ap-ui .ap-modal.ap-vx-add-modal { display: flex; flex-direction: column; width: min(880px, 100%); height: min(620px, calc(100dvh - 32px - var(--fork-safe-top, 0px))); padding: 0; overflow: hidden; }
 .ap-ui .ap-modal.ap-vx-add-modal > header { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 14px 16px 12px 24px; }
 .ap-vx-add-tools { display: inline-flex; align-items: center; gap: 4px; }
 .ap-vx-add-modal > .ap-modal-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
@@ -5766,7 +5765,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-vx-pick { flex: 1; width: auto; max-width: none; }
   .ap-vx-row { min-height: 44px; }
   .ap-modal-scrim:has(> .ap-vx-add-modal) { padding: 0; }
-  .ap-ui .ap-modal.ap-vx-add-modal { width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .ap-ui .ap-modal.ap-vx-add-modal { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-vx-add-cols { display: flex; flex-direction: column; overflow-y: auto; }
   .ap-vx-ident { order: 1; padding: 10px 12px 0 4px; }
   .ap-vx-nav { order: 2; display: block; padding: 8px 4px 0; border-right: 0; }
@@ -5829,7 +5828,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-cat-chip[data-tone=warn] { background: color-mix(in srgb, var(--fork-warn) 15%, var(--fk-current-bgSolid, Canvas)); color: color-mix(in srgb, var(--fork-warn) 78%, var(--fork-ink)); }
 
 /* Sheets: a quiet header (title · ×), the scrolling body, the foot with the actions. */
-.ap-modal.ap-cat-sheet { display: flex; flex-direction: column; width: min(480px, 100%); max-height: min(780px, calc(100dvh - 32px)); padding: 0; overflow: hidden; }
+.ap-modal.ap-cat-sheet { display: flex; flex-direction: column; width: min(480px, 100%); max-height: min(780px, calc(100dvh - 32px - var(--fork-safe-top, 0px))); padding: 0; overflow: hidden; }
 .ap-modal.ap-cat-sheet.ap-cat-sources-sheet { width: min(560px, 100%); }
 .ap-cat-sheet > .ap-modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 28px 22px; }
 .ap-modal > header.ap-cat-head { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex: none; margin: 0; padding: 14px 14px 4px 28px; }
@@ -5939,7 +5938,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
    content (≈560 px; a full-width bottom sheet on phones). The link row on top (the field reads as text on a faint underline),
    the catalogue rows below on hairlines; no tabs, no foot, nothing boxed. A link's 确认下载, every download and every error
    sit right under what started them; a dragged ZIP lights the whole dialog quietly. */
-.ap-modal.ap-cat-sheet.ap-get-sheet { position: relative; width: min(560px, 100%); max-height: min(760px, calc(100dvh - 32px)); }
+.ap-modal.ap-cat-sheet.ap-get-sheet { position: relative; width: min(560px, 100%); max-height: min(760px, calc(100dvh - 32px - var(--fork-safe-top, 0px))); }
 .ap-modal.ap-get-sheet > header.ap-cat-head { padding: 14px 12px 4px 24px; }
 .ap-get-sheet > .ap-modal-body { padding: 6px 24px 18px; }
 .ap-get-bar { display: flex; align-items: center; gap: 8px; }
@@ -7155,7 +7154,7 @@ button.fork-mod-manager-open { display: inline-flex; align-items: center; gap: 4
 button.fork-mod-manager-open:hover { background: var(--fork-hover); }
 button.fork-mod-manager-open:focus-visible { outline: var(--fork-focus); }
 .fork-mod-manager-open > .ap-glyph { color: var(--fork-ink-3); }
-.ap-modal.fork-mod-manager { width: min(640px, 100%); min-height: min(560px, calc(100dvh - 32px)); }
+.ap-modal.fork-mod-manager { width: min(640px, 100%); min-height: min(560px, calc(100dvh - 32px - var(--fork-safe-top, 0px))); }
 .fork-mod-manager-head { margin-left: 0; }
 .ap-ui .fork-mod-manager-head > .ap-subhead-title { flex: 1; }
 .fork-mod-list { display: grid; margin: 0; padding: 0; list-style: none; }
