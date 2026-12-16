@@ -1977,6 +1977,7 @@ button[aria-label*="子智能体"]::before {
     gap: 4px !important;
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-strip-tabs] {
+    flex: 0 1 auto !important;
     gap: 4px !important;
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-tab] {

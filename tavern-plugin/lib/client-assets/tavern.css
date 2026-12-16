@@ -5670,7 +5670,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
     min-height: 40px; height: auto; gap: 4px; padding: 4px 8px;
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-strip-tabs] {
-    order: 1; flex: 1 1 auto; min-width: 0; gap: 3px;
+    order: 1; flex: 0 1 auto !important; min-width: 0; gap: 3px;
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-strip-tabs] > [class*="_slot"] {
     width: 1px !important; min-width: 0 !important; height: 24px !important; flex: none;
@@ -5715,7 +5715,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
     order: 4; display: none !important;
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] :is([data-dockkit-strip-chrome], [class*="_stripChrome"]) {
-    order: 5; flex: none; gap: 4px; margin-left: 0;
+    order: 5; flex: none; gap: 4px; margin-left: auto !important;
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"] {
     flex: none; height: 32px !important; min-height: 32px !important;
@@ -5734,8 +5734,10 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"] [data-dockkit-tab-title] > :not([aria-hidden="true"]) {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  /* 非激活标签仅保留有意义的状态图标（更新中/报错），隐藏纯装饰图标以腾出横宽。 */
-  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="false"] [data-dockkit-tab-title] > [aria-hidden="true"]:not(:has(.fork-status-tab-icon[data-state="running"], .fork-status-tab-icon[data-state="error"])) {
+  /* 非激活标签仅保留有意义的状态图标（更新中/报错），隐藏纯装饰图标以腾出横宽。
+     DSH 0.3 会在 [data-dockkit-tab-title] 内再包一层 [data-sidebar-right-tab]，两层均需覆盖。 */
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="false"] [data-dockkit-tab-title] > [aria-hidden="true"]:not(:has(.fork-status-tab-icon[data-state="running"], .fork-status-tab-icon[data-state="error"])),
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="false"] [data-dockkit-tab-title] [data-sidebar-right-tab] > [aria-hidden="true"]:not(:has(.fork-status-tab-icon[data-state="running"], .fork-status-tab-icon[data-state="error"])) {
     display: none !important;
   }
   body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [role="tab"][aria-selected="true"] [data-dockkit-tab-close] {

@@ -614,16 +614,20 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
       <div class="host_stripTabs" role="presentation" data-dockkit-strip-tabs="pane1">
         <div role="tab" aria-selected="false" class="host_tab" data-dockkit-tab="t0">
           <span class="host_tabTitle" data-dockkit-tab-title="true">
-            <span aria-hidden="true"><span class="fork-status-tab-icon" data-state="error">!</span></span>
-            <span>酒馆状态</span>
+            <span data-sidebar-right-tab="t0" style="display:contents">
+              <span aria-hidden="true"><span class="fork-status-tab-icon" data-state="error">!</span></span>
+              <span>酒馆状态</span>
+            </span>
           </span>
           <button type="button" class="host_tabClose" data-dockkit-tab-close="t0">×</button>
         </div>
         <div class="host_slot"></div>
         <div role="tab" aria-selected="false" class="host_tab" data-dockkit-tab="t1">
           <span class="host_tabTitle" data-dockkit-tab-title="true">
-            <span aria-hidden="true">★</span>
-            <span>世界书库</span>
+            <span data-sidebar-right-tab="t1" style="display:contents">
+              <svg aria-hidden="true" width="14" height="14"></svg>
+              <span>世界书库</span>
+            </span>
           </span>
           <button type="button" class="host_tabClose" data-dockkit-tab-close="t1">×</button>
         </div>
@@ -707,8 +711,10 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
         return r.right > stripRect.left + 8 && r.left < stripRect.right - 8
       }).length
       const activeCs = getComputedStyle(tabs[2])
-      const errorIconDisplay = getComputedStyle(tabs[0].querySelector('[data-dockkit-tab-title] > [aria-hidden="true"]')).display
-      const decorativeIconDisplay = getComputedStyle(tabs[1].querySelector('[data-dockkit-tab-title] > [aria-hidden="true"]')).display
+      const activeFontSize = activeCs.fontSize
+      const activeHeight = Math.round(tabs[2].getBoundingClientRect().height)
+      const errorIconDisplay = getComputedStyle(tabs[0].querySelector('[data-sidebar-right-tab] > [aria-hidden="true"]')).display
+      const decorativeIconDisplay = getComputedStyle(tabs[1].querySelector('[data-sidebar-right-tab] > [aria-hidden="true"]')).display
       const fadeRightBefore = stripTabs.hasAttribute('data-tv-fade-right')
 
       const switcher = document.querySelector('[data-dsh-mobile-tab-switcher]')
@@ -743,12 +749,21 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
       document.querySelector('[data-dsh-mobile-tab-popover] .dsh-tavern-mobile-tab-popover-add').click()
       const closedByAdd = !document.querySelector('[data-dsh-mobile-tab-popover]')
 
+      // 只剩 1 个短标签时，+ 按钮应紧贴标签右侧（不被拉到最右边贴着「‹ 返回」）
+      for (const el of Array.from(stripTabs.querySelectorAll('[role="tab"]')).slice(1)) el.remove()
+      for (const el of Array.from(stripTabs.querySelectorAll('.host_slot'))) el.remove()
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const singleTabRect = stripTabs.querySelector('[role="tab"]').getBoundingClientRect()
+      const addRectSingle = addBtn.getBoundingClientRect()
+      const toggleRectSingle = document.querySelector('[data-sidebar-right-toggle]').getBoundingClientRect()
+      const addNextToTab = (addRectSingle.left - singleTabRect.right) <= 16 && (toggleRectSingle.left - addRectSingle.right) >= 80
+
       stop()
       return {
         fullyVisibleCount,
         partiallyVisibleCount,
-        fontSize: activeCs.fontSize,
-        height: Math.round(tabs[2].getBoundingClientRect().height),
+        fontSize: activeFontSize,
+        height: activeHeight,
         errorIconDisplay,
         decorativeIconDisplay,
         fadeRightBefore,
@@ -765,6 +780,7 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
         closedByEscape,
         addCount,
         closedByAdd,
+        addNextToTab,
       }
     })
 
@@ -787,6 +803,7 @@ test('移动端紧凑标签条增加一屏可视数，并支持多标签下拉�
     assert.equal(res.closedByEscape, true, `${skin}: 按 Escape 应收起总览`)
     assert.equal(res.addCount, 1, `${skin}: 点击总览里的「+ 新建」应触发宿主新建标签`)
     assert.equal(res.closedByAdd, true)
+    assert.equal(res.addNextToTab, true, `${skin}: 标签未满时 + 按钮应紧跟标签右侧，返回胶囊靠最右`)
     await ctx.close()
   }
 })

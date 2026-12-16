@@ -727,25 +727,25 @@ function registerTavernPhoneLeftDrawer(ctx) {
  }, "dsh-tavern: phone left drawer back");
 }
 const TAVERN_TAB_OVERFLOW_THRESHOLD_PX = 2, TAVERN_TAB_SWITCHER_MIN_COUNT = 3;
+function collectVisibleTabText(node, parts) {
+ if (!node) return;
+ if (node.nodeType === 3) {
+  const t = String(node.textContent || "").trim();
+  if (t) parts.push(t);
+  return;
+ }
+ if (node.nodeType !== 1) return;
+ if (typeof node.getAttribute === "function" && node.getAttribute("aria-hidden") === "true") return;
+ const children = node.childNodes || [];
+ for (let i = 0; i < children.length; i++) collectVisibleTabText(children[i], parts);
+}
 function readTavernDockTabInfo(tab) {
  if (!tab || typeof tab.querySelector !== "function") return null;
  const titleHost = tab.querySelector("[data-dockkit-tab-title]");
  let title = "";
  if (titleHost) {
   const parts = [];
-  const children = titleHost.childNodes || [];
-  for (let i = 0; i < children.length; i++) {
-   const child = children[i];
-   if (!child) continue;
-   if (child.nodeType === 3) {
-    const t = String(child.textContent || "").trim();
-    if (t) parts.push(t);
-   } else if (child.nodeType === 1) {
-    if (typeof child.getAttribute === "function" && child.getAttribute("aria-hidden") === "true") continue;
-    const t = String(child.textContent || "").trim();
-    if (t) parts.push(t);
-   }
-  }
+  collectVisibleTabText(titleHost, parts);
   title = parts.join(" ").trim() || String(titleHost.textContent || "").trim();
  }
  if (!title) title = String((typeof tab.getAttribute === "function" && tab.getAttribute("aria-label")) || tab.textContent || "").trim() || (globalThis.__dshTavernT?.("sidebarStart.mobileTabsTitle") ?? "标签页");
