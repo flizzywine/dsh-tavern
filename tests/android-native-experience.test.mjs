@@ -54,12 +54,20 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(mainSrc, /applyWebInsets\(/)
   assert.match(mainSrc, /web\.dispatchApplyWindowInsets\(webInsets\)/)
   assert.match(mainSrc, /nativeBridge\.repushSafeAreaInsets\(\)/)
+  assert.match(mainSrc, /feelStreamHaptics\.setEnabled\(hapticsOn && hasMotor\)/)
+  assert.match(mainSrc, /feel\.probeSummary\(\)/)
 
   const bridgeSrc = readFileSync(path.join(BIONIC_DIR, 'NativeAppBridge.java'), 'utf8')
   assert.match(bridgeSrc, /public String getSafeAreaInsets\(\)/)
   assert.match(bridgeSrc, /computeWebSafeAreaCssPx\(/)
   assert.match(bridgeSrc, /--dsha-safe-area-inset-top/)
   assert.match(bridgeSrc, /--dsha-safe-area-inset-bottom/)
+  assert.match(bridgeSrc, /\.put\("motorProbe", feel\.probeSummary\(\)\)/)
+
+  const hapticSrc = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
+  assert.match(hapticSrc, /probeOplusLinearMotor\(/)
+  assert.match(hapticSrc, /getResonantFrequency\(\)/)
+  assert.match(hapticSrc, /LINEAR_AMPLITUDE/)
 
   const iconsPy = readFileSync(path.join(REPO, 'android/native/make-icons.py'), 'utf8')
   assert.match(iconsPy, /android:windowLayoutInDisplayCutoutMode">always</)
@@ -207,11 +215,27 @@ public final class ExperienceLogicDriver {
         check(HapticSoundEngine.classifyMotor(false, 35, true, true, true) == HapticSoundEngine.MotorTier.NONE, "无马达归为 NONE");
         check(HapticSoundEngine.classifyMotor(true, 31, true, true, true) == HapticSoundEngine.MotorTier.LINEAR_PRIMITIVE, "API31+原语归为 LINEAR_PRIMITIVE");
         check(HapticSoundEngine.classifyMotor(true, 30, true, true, true) == HapticSoundEngine.MotorTier.LINEAR_TUNED, "API30 不走原语，归为 LINEAR_TUNED");
+        check(HapticSoundEngine.classifyMotor(true, 35, false, false, true, true, Float.NaN, false) == HapticSoundEngine.MotorTier.LINEAR_TUNED, "TICK+CLICK 支持即可归为 LINEAR_TUNED");
+        check(HapticSoundEngine.classifyMotor(true, 35, false, false, false, true, Float.NaN, true) == HapticSoundEngine.MotorTier.LINEAR_AMPLITUDE, "OPlus 线性马达+振幅控制归为 LINEAR_AMPLITUDE");
+        check(HapticSoundEngine.classifyMotor(true, 35, false, false, false, false, Float.NaN, true) == HapticSoundEngine.MotorTier.LINEAR_TUNED, "OPlus 线性马达无独立振幅时归为 LINEAR_TUNED");
+        check(HapticSoundEngine.classifyMotor(true, 34, false, false, false, true, 170f, false) == HapticSoundEngine.MotorTier.LINEAR_AMPLITUDE, "LRA 谐振频率 170Hz+振幅归为 LINEAR_AMPLITUDE");
+        check(!HapticSoundEngine.isLinearResonantFrequency(Float.NaN) && !HapticSoundEngine.isLinearResonantFrequency(40f) && HapticSoundEngine.isLinearResonantFrequency(235f), "LRA 谐振频率区间判定准确");
         check(HapticSoundEngine.classifyMotor(true, 34, false, false, true) == HapticSoundEngine.MotorTier.AMPLITUDE_WAVE, "仅支持振幅归为 AMPLITUDE_WAVE");
         check(HapticSoundEngine.classifyMotor(true, 34, false, false, false) == HapticSoundEngine.MotorTier.BASIC_MOTOR, "转子马达归为 BASIC_MOTOR");
-        check(HapticSoundEngine.MotorTier.LINEAR_PRIMITIVE.fineCapable && HapticSoundEngine.MotorTier.LINEAR_TUNED.fineCapable, "前两档支持细震");
+        check(HapticSoundEngine.MotorTier.LINEAR_PRIMITIVE.fineCapable
+                && HapticSoundEngine.MotorTier.LINEAR_TUNED.fineCapable
+                && HapticSoundEngine.MotorTier.LINEAR_AMPLITUDE.fineCapable, "前三档线性马达支持细震");
         check(!HapticSoundEngine.MotorTier.AMPLITUDE_WAVE.fineCapable && !HapticSoundEngine.MotorTier.BASIC_MOTOR.fineCapable, "后两档屏蔽细震");
         check(HapticSoundEngine.isFineOnlyKind("detent") && HapticSoundEngine.isFineOnlyKind("stream") && !HapticSoundEngine.isFineOnlyKind("tap"), "细震语义分类正确");
+        check(HapticSoundEngine.shouldAllowHaptic(HapticSoundEngine.MotorTier.AMPLITUDE_WAVE, "stream", true, true, false), "未识别线性马达时允许用户手动开启流式微震");
+        check(!HapticSoundEngine.shouldAllowHaptic(HapticSoundEngine.MotorTier.AMPLITUDE_WAVE, "stream", true, true, true), "热降载时仍抑制流式微震");
+        check(!HapticSoundEngine.shouldAllowHaptic(HapticSoundEngine.MotorTier.AMPLITUDE_WAVE, "detent", true, false, false), "未手动覆写时普通振幅马达默认跳过细碎刻度");
+        check(HapticSoundEngine.shouldAllowHaptic(HapticSoundEngine.MotorTier.AMPLITUDE_WAVE, "detent", true, true, false), "手动开启微震覆写后放行细碎刻度");
+        check(!HapticSoundEngine.shouldAllowHaptic(HapticSoundEngine.MotorTier.NONE, "stream", true, true, false), "无振动马达永不放行");
+        String probe = HapticSoundEngine.formatProbeSummary(35, true, true, "0/0/0/0", "0/0/0", 235f, 18.2f, "svc", "");
+        check(probe.contains("sdk=35") && probe.contains("amp=1") && probe.contains("freq=235Hz") && probe.contains("oplus=svc"), "探测摘要格式准确");
+        String probeErr = HapticSoundEngine.formatProbeSummary(35, true, false, "-", "-", Float.NaN, Float.NaN, "none", "freq:SecurityException");
+        check(probeErr.contains("freq=na") && probeErr.contains("err=freq:SecurityException"), "探测异常会写入摘要");
 
         Map<String, Long> ledger = new HashMap<>();
         check(HapticSoundEngine.shouldTriggerOnce(ledger, "k1", 1000L, 5000L), "首次完成触发");

@@ -644,8 +644,7 @@ public final class MainActivity extends Activity {
         divider(nf);
         feelSounds = toggle(nf, "操作完成柔和音效（遵循系统静音与勿扰）", HapticSoundEngine.PREF_SOUNDS, true, null);
         divider(nf);
-        HapticSoundEngine feel = HapticSoundEngine.get(this);
-        feelStreamHaptics = toggle(nf, "流式输出微震（仅线性马达可用）", HapticSoundEngine.PREF_STREAM_HAPTICS, false, null);
+        feelStreamHaptics = toggle(nf, "流式输出微震（建议线性马达）", HapticSoundEngine.PREF_STREAM_HAPTICS, false, this::syncFeelControls);
         motorTierText = label(nf, 12, MUTED, false);
         motorTierText.setPadding(0, dp(4), 0, 0);
         syncFeelControls();
@@ -963,13 +962,20 @@ public final class MainActivity extends Activity {
         if (feelStreamHaptics == null || motorTierText == null) return;
         HapticSoundEngine feel = HapticSoundEngine.get(this);
         boolean hapticsOn = feelHaptics == null || feelHaptics.isChecked();
+        boolean hasMotor = feel.hasVibrator();
         boolean linear = feel.supportsFineHaptics();
-        feelStreamHaptics.setEnabled(hapticsOn && linear);
-        if (!linear) {
-            feelStreamHaptics.setChecked(false);
-            motorTierText.setText("马达探测：" + feel.motorTier().label + "（已自动关闭高频细震，仅保留干脆单下反馈，避免嗡嗡声）");
+        feelStreamHaptics.setEnabled(hapticsOn && hasMotor);
+        if (!hasMotor) {
+            if (feelStreamHaptics.isChecked()) feelStreamHaptics.setChecked(false);
+            motorTierText.setText("马达探测：" + feel.motorTier().label + "（设备未报告振动马达）\n探测详情：" + feel.probeSummary());
+        } else if (!linear) {
+            boolean manualOn = feelStreamHaptics.isChecked();
+            String hint = manualOn
+                    ? "已手动开启微震；若无振感请检查系统「触摸振动/触感反馈」设置"
+                    : "未识别为线性马达，默认关闭高频细震；若本机确为线性马达可手动开启";
+            motorTierText.setText("马达探测：" + feel.motorTier().label + "（" + hint + "）\n探测详情：" + feel.probeSummary());
         } else {
-            motorTierText.setText("马达探测：" + feel.motorTier().label + "（支持精细刻度、拖拽越线与柔和双拍触感）");
+            motorTierText.setText("马达探测：" + feel.motorTier().label + "（支持精细刻度、拖拽越线与柔和双拍触感）\n探测详情：" + feel.probeSummary());
         }
     }
 

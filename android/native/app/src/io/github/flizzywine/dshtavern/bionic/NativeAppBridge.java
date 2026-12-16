@@ -141,6 +141,7 @@ final class NativeAppBridge {
                 return new JSONObject()
                         .put("motorTier", feel.motorTier().wire)
                         .put("fineHaptics", feel.supportsFineHaptics())
+                        .put("motorProbe", feel.probeSummary())
                         .put("hapticsEnabled", feel.isHapticsEnabled())
                         .put("soundsEnabled", feel.isSoundsEnabled())
                         .put("streamHaptics", feel.isStreamHapticsEnabled())
