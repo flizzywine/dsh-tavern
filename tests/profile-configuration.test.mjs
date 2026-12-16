@@ -96,7 +96,11 @@ for (const host of ['desktop', 'next', 'android', 'cli']) {
       // CLI ships no layout: only what Tavern managed before goes; user-installed layouts stay.
       const kept = selected ? [selected] : recorded ? ['@dsh-external/dsh-mobile-nav', 'dsh-pocket'] : ['dsh-pocket']
       if (selected) {
-        assert.equal(next.dependencies[selected], (source.dependencies[selected] ?? source.devDependencies[selected]))
+        const expectedSpec = source.dependencies[selected] ?? source.devDependencies[selected]
+        const resolvedSpec = typeof expectedSpec === 'string' && expectedSpec.startsWith('link:./tavern-plugin')
+          ? 'link:' + path.resolve('/app', expectedSpec.slice('link:'.length)).replaceAll(path.sep, '/')
+          : expectedSpec
+        assert.equal(next.dependencies[selected], resolvedSpec)
         assert.ok(next.dshTavern.managedBundles.includes(selected))
         assert.ok(next.dshTavern.managedDependencies.includes(selected))
       }
@@ -112,7 +116,7 @@ for (const host of ['desktop', 'next', 'android', 'cli']) {
       assert.deepEqual(fresh.dsh.profile.bundles.filter(name => names.includes(name)), selected ? [selected] : [])
       // Every bundle the repository links from tavern-plugin is installed with it (a bundle without its
       // dependency is skipped at startup, e.g. the asset library).
-      const linked = Object.entries(source.devDependencies).filter(([name, spec]) => spec.startsWith('link:./tavern-plugin') && source.dsh.profile.bundles.includes(name))
+      const linked = Object.entries(source.devDependencies).filter(([name, spec]) => spec.startsWith('link:./tavern-plugin') && fresh.dsh.profile.bundles.includes(name))
       assert.ok(linked.some(([name]) => name === 'dsh-asset-library'))
       for (const [name, spec] of linked) assert.equal(fresh.dependencies[name], 'link:' + path.resolve('/app', spec.slice('link:'.length)).replaceAll(path.sep, '/'), name)
       for (const manifest of [next, fresh]) {

@@ -200,32 +200,16 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
         minDshVersion: '0.2.3-alpha.3',
         patch: 'patches/dsh-better-sidebar@0.34.0-alpha.3.patch',
       },
-      'dsh-web-mobile': {
-        version: '3.4.0-alpha.1',
-        minDshVersion: '0.2.3-alpha.3',
-        patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
-      },
     }, dsh)
   }
   assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})
-  assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), {
-    'dsh-web-mobile': {
-      version: '3.4.0-alpha.1',
-      minDshVersion: '0.3.0-alpha.1',
-      patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
-    },
-  })
+  assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), {})
   for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), {
       'dsh-better-sidebar': {
         version: '0.35.1',
         minDshVersion: '0.3.0-rc.1',
         patch: 'patches/dsh-better-sidebar@0.35.1.patch',
-      },
-      'dsh-web-mobile': {
-        version: '3.4.0-alpha.1',
-        minDshVersion: '0.3.0-alpha.1',
-        patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
       },
     }, dsh)
   }
@@ -254,12 +238,13 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
   assert.ok(sidebar0351Patch.includes('keepMounted: false'))
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.34.0.patch', import.meta.url)), false)
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url)), false)
-  const mobile34Patch = await readFile(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url), 'utf8')
-  assert.equal(mobile34Patch.includes('\r\n'), false, '3.4.0-alpha.1.patch must use LF line endings')
-  assert.match(mobile34Patch, /^diff --git a\/package\.json b\/package\.json$/m)
-  assert.ok(mobile34Patch.includes('// (0, session_menu_ts_1.installSessionMenuDelete)(ctx);'))
-  assert.ok(mobile34Patch.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
-  assert.ok(mobile34Patch.includes('exports.openDrawerAnimated = openDrawerAnimated;'))
+  assert.equal(existsSync(new URL('../patches/dsh-web-mobile@3.1.0.patch', import.meta.url)), false)
+  assert.equal(existsSync(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url)), false)
+  assert.equal(existsSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url)), true)
+  const localMobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
+  assert.ok(localMobileClient.includes('// (0, session_menu_ts_1.installSessionMenuDelete)(ctx);'))
+  assert.ok(localMobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
+  assert.ok(localMobileClient.includes('exports.openDrawerAnimated = openDrawerAnimated;'))
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url)), false)
 })
 
@@ -280,6 +265,11 @@ test('子包 peerDependencies 兼容 DSH 0.2.3-alpha.4（cordis 4.2 / schemaster
     },
     'tavern-plugin/packages/dsh-tavern-remote/package.json': {
       '@deepseek-ai/cordis': '>=4.0.1 <5',
+    },
+    'tavern-plugin/packages/dsh-web-mobile/package.json': {
+      '@deepseek-ai/cordis': '^4.1.0',
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.2-rc.1 <0.4.0-0',
+      react: '>=18.2.0',
     },
   }
   for (const [relPath, peers] of Object.entries(expected)) {

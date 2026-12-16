@@ -213,7 +213,7 @@ try {
       'dsh-tavern-plugin': process.env.TAVERN_E2E_PLUGIN_SOURCE || join(applicationSource, 'tavern-plugin'),
       'dsh-tavern-stage': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-stage'),
       'dsh-tavern-remote': join(applicationSource, 'tavern-plugin/packages/dsh-tavern-remote'),
-      'dsh-web-mobile': process.env.TAVERN_E2E_MOBILE || join(source, 'node_modules/dsh-web-mobile')
+      'dsh-web-mobile': process.env.TAVERN_E2E_MOBILE || join(applicationSource, 'tavern-plugin/packages/dsh-web-mobile')
     })) if (!(stageIsolation === 'absent' && name === 'dsh-tavern-stage')) await symlink(target, join(profile, 'node_modules', name), directoryLink)
     const sidebar = process.env.TAVERN_E2E_SIDEBAR || join(source, 'node_modules/dsh-better-sidebar')
     const sidebarVersion = JSON.parse(await readFile(join(sidebar, 'package.json'), 'utf8')).version

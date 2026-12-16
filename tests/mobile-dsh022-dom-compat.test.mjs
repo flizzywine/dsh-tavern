@@ -4,38 +4,34 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { JSDOM } from 'jsdom'
 
-const webMobileUrl = new URL('../node_modules/dsh-web-mobile/lib/client.js', import.meta.url)
+const webMobileUrl = new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url)
 
-test('dsh-web-mobile 补丁：DSH 0.2.2 侧栏 data-shortcut-modal="sidebar" 不触发 modalOpen 与 drawer-close 误拦截', { skip: !existsSync(webMobileUrl) }, async () => {
+test('本地 dsh-web-mobile：DSH 0.2.2+ 侧栏 data-shortcut-modal="sidebar" 不触发 foreignModalOpen 与 drawer-close 误拦截', async () => {
   const src = await readFile(webMobileUrl, 'utf8')
-  const modalMatch = src.match(/function modalOpen\(\)\s*\{\s*return document\.querySelector\('([^']+)'\) !== null;\s*\}/)
-  assert.ok(modalMatch, '未找到 modalOpen()')
-  const modalSel = modalMatch[1]
-  assert.match(modalSel, /:not\(\[data-shortcut-modal="sidebar"\]\)/, 'modalOpen 应排除侧栏抽屉')
+  const foreignStart = src.indexOf('function foreignModalOpen()')
+  assert.ok(foreignStart !== -1, '未找到 foreignModalOpen()')
+  const foreignEnd = src.indexOf('\n}\n', foreignStart)
+  const foreignFnSrc = src.slice(foreignStart, foreignEnd + 3)
+  assert.match(foreignFnSrc, /!drawer\.contains\(modal\)/, 'foreignModalOpen 应跳过侧栏抽屉内部的 aria-modal')
+  assert.match(src, /function modalOpen\(\)\s*\{\s*return \(0, frame_ts_1\.foreignModalOpen\)\(\);\s*\}/, 'modalOpen 应委托 foreignModalOpen')
 
-  // drawer-close 内两处 [aria-modal="true"] 均应排除侧栏抽屉
-  const drawerCloseIdx = src.indexOf('dsh-web-mobile: drawer close')
-  assert.ok(drawerCloseIdx !== -1, '未找到 drawer-close 块')
-  const drawerCloseSlice = src.slice(drawerCloseIdx, drawerCloseIdx + 2500)
-  const bareChecks = [...drawerCloseSlice.matchAll(/querySelector\('([^']*aria-modal[^']*)'\)/g)].map(m => m[1])
-  assert.ok(bareChecks.length >= 2, 'drawer-close 应保留模态拦截检查')
-  for (const sel of bareChecks) {
-    assert.match(sel, /:not\(\[data-shortcut-modal="sidebar"\]\)/, `drawer-close 选择器漏排侧栏抽屉：${sel}`)
-  }
-
-  // 用 JSDOM 实测选择器：仅侧栏展开时为 false，真正弹窗打开时为 true
+  // 用 JSDOM 实测 foreignModalOpen：仅侧栏展开时为 false，真正弹窗打开时为 true
   const dom = new JSDOM(`<!doctype html><body>
-    <div class="pI_x6G_sidebarCol">
-      <div class="hHd-Xa_root" role="dialog" data-shortcut-modal="sidebar" aria-modal="true"></div>
+    <div data-mobile-nav="frame">
+      <div class="pI_x6G_sidebarCol">
+        <div class="hHd-Xa_root" role="dialog" data-shortcut-modal="sidebar" aria-modal="true"></div>
+      </div>
     </div>
   </body>`)
-  assert.equal(dom.window.document.querySelector(modalSel), null, '只有侧栏展开时不应视为模态弹窗')
+  const drawer = dom.window.document.querySelector('.pI_x6G_sidebarCol')
+  const foreignModalOpen = new Function('document', 'getDrawer', `${foreignFnSrc}\nreturn foreignModalOpen`)(dom.window.document, () => drawer)
+  assert.equal(foreignModalOpen(), false, '只有侧栏展开时不应视为模态弹窗')
   const settings = dom.window.document.createElement('div')
   settings.setAttribute('role', 'dialog')
   settings.setAttribute('aria-modal', 'true')
   settings.setAttribute('data-shortcut-modal', 'settings')
   dom.window.document.body.appendChild(settings)
-  assert.equal(dom.window.document.querySelector(modalSel), settings, '打开设置弹窗时应命中 modalOpen')
+  assert.equal(foreignModalOpen(), true, '打开设置弹窗时应命中 foreignModalOpen')
 })
 
 test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏更多/Open in App 隐藏、标签栏与 ⋯ 单行并排、模型页换行与推理等级菜单 208px 限宽', { timeout: 60000 }, async t => {
@@ -161,8 +157,12 @@ test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏�
   assert.equal(p.rowHeadWrap, 'wrap', '0.2.2 设置→模型页提供商卡片头应允许换行')
   assert.equal(p.effortWidth, 208, `0.2.2 推理等级菜单手机端应限宽 208px：${p.effortWidth}`)
   assert.equal(p.catalogWidth, 260, `模型目录面板不应被误限宽：${p.catalogWidth}`)
-  // 插件侧接管 ⋯（dsh-tavern_viewsMoreAnchor）后，默认的 5 个标签在 390px 手机上完整单行展示且不溢出
+  // 插件侧接管 ⋯（dsh-tavern_viewsMoreAnchor）后，收起抽屉状态下默认的 5 个标签在 390px 手机上完整单行展示且不溢出
   const fiveTabs = await phone.evaluate(() => {
+    const frame = document.querySelector('[data-mobile-nav="frame"]')
+    const center = frame.querySelector('.pI_x6G_centerCol')
+    center.style.transition = 'none'
+    frame.setAttribute('data-sidebar-collapsed', '')
     const tl = document.getElementById('view-tablist')
     const anchor = document.getElementById('views-more-anchor')
     anchor.className = 'dsh-tavern_viewsMoreAnchor'

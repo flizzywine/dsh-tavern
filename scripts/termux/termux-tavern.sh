@@ -405,23 +405,16 @@ mobile_layout() {
   PNPM="$(pnpm_bin)" || return 0
   (
     cd "$P"
-    node -e '
-const fs=require("fs");
+    APP="$APP" node -e '
+const fs=require("fs"), path=require("path");
 const f="package.json"; const p=JSON.parse(fs.readFileSync(f,"utf8"));
-p.dependencies=p.dependencies||{}; p.dependencies["dsh-web-mobile"]="3.1.0";
+const target=path.join(process.env.APP,"tavern-plugin","packages","dsh-web-mobile").replaceAll(path.sep,"/");
+p.dependencies=p.dependencies||{}; p.dependencies["dsh-web-mobile"]="link:"+target;
 const dsh=p.dsh||(p.dsh={}); const prof=dsh.profile||(dsh.profile={});
 const b=Array.isArray(prof.bundles)?prof.bundles:[];
 if(!b.includes("dsh-web-mobile")) b.push("dsh-web-mobile");
 prof.bundles=b; fs.writeFileSync(f, JSON.stringify(p,null,2)+"\n");
 '
-    [ -f patches/dsh-web-mobile@3.1.0.patch ] \
-      || cp "$APP/patches/dsh-web-mobile@3.1.0.patch" patches/ 2>/dev/null || true
-    if ! grep -q "dsh-web-mobile@3.1.0" pnpm-workspace.yaml; then
-      sed -i.tavern-mobile '/^patchedDependencies:/a\
-  dsh-web-mobile@3.1.0: patches/dsh-web-mobile@3.1.0.patch
-' pnpm-workspace.yaml
-      rm pnpm-workspace.yaml.tavern-mobile
-    fi
     "$PNPM" install --reporter=append-only
   )
 }

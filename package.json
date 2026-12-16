@@ -71,7 +71,7 @@
     "dsh-tavern-plugin": "link:./tavern-plugin",
     "dsh-tavern-remote": "link:./tavern-plugin/packages/dsh-tavern-remote",
     "dsh-pocket": "2.13.3",
-    "dsh-web-mobile": "3.1.0",
+    "dsh-web-mobile": "link:./tavern-plugin/packages/dsh-web-mobile",
     "dsh-better-sidebar": "0.28.0",
     "dsh-dream-skin": "link:./tavern-plugin/packages/dsh-dream-skin",
     "dsh-asset-library": "link:./tavern-plugin/packages/dsh-asset-library",

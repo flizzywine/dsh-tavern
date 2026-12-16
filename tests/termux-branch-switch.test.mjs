@@ -32,11 +32,11 @@ async function createLayout(directory) {
   for (const [target, version] of [[app, '3.1.0'], [branchSource, '3.2.0']]) {
     await mkdir(path.join(target, 'bin'), { recursive: true })
     await mkdir(path.join(target, 'patches'), { recursive: true })
+    await mkdir(path.join(target, 'tavern-plugin/packages/dsh-web-mobile'), { recursive: true })
     await writeFile(path.join(target, 'package.json'), JSON.stringify({ name: 'dsh-profile-tavern', version }))
     await writeFile(path.join(target, 'bin/dsh-tavern.mjs'), SCRIPT_SOURCE)
     await writeFile(path.join(target, 'pnpm-lock.yaml'), 'lockfile-identical\n')
     await writeFile(path.join(target, 'pnpm-workspace.yaml'), 'patchedDependencies:\n')
-    await writeFile(path.join(target, 'patches/dsh-web-mobile@3.1.0.patch'), '')
   }
   await mkdir(path.join(app, 'data'), { recursive: true })
   await writeFile(path.join(app, 'data/session.json'), '{"keep":true}')
@@ -111,11 +111,10 @@ test('分支切换：保留 data 与 node_modules、写标记与备份记录', a
   assert.match(latest, /backups\/branch-\d{8}-\d{6}$/)
   assert.ok(existsSync(path.join(latest, 'previous-source/package.json')))
 
-  // 移动版布局补丁要补回来
-  const profileManifest = await readFile(path.join(layout.profile, 'package.json'), 'utf8')
-  assert.match(profileManifest, /dsh-web-mobile/)
-  const workspace = await readFile(path.join(layout.profile, 'pnpm-workspace.yaml'), 'utf8')
-  assert.match(workspace, /^patchedDependencies:\n  dsh-web-mobile@3\.1\.0: patches\/dsh-web-mobile@3\.1\.0\.patch$/m)
+  // 移动版布局链接到本地内置包
+  const profileManifest = JSON.parse(await readFile(path.join(layout.profile, 'package.json'), 'utf8'))
+  assert.match(profileManifest.dependencies?.['dsh-web-mobile'] || '', /^link:.*\/tavern-plugin\/packages\/dsh-web-mobile$/)
+  assert.ok((profileManifest.dsh?.profile?.bundles || []).includes('dsh-web-mobile'))
 })
 
 test('分支回退：恢复旧版本并清掉记录', async (t) => {
@@ -151,7 +150,6 @@ test('已在目标分支时增量更新：不新建备份，只快进到分支�
   await writeFile(path.join(work, 'package.json'), JSON.stringify({ name: 'dsh-profile-tavern', version: '3.2.0' }))
   await writeFile(path.join(work, 'bin/dsh-tavern.mjs'), SCRIPT_SOURCE)
   await writeFile(path.join(work, 'pnpm-lock.yaml'), 'lockfile-identical\n')
-  await writeFile(path.join(work, 'patches/dsh-web-mobile@3.1.0.patch'), '')
   const commit = message => {
     assert.equal(git(['-C', work, 'add', '-A']).status, 0)
     const result = spawnSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qm', message], { encoding: 'utf8' })

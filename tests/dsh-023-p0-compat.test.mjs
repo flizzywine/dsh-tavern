@@ -1665,22 +1665,16 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   const { hostLinePackages } = await import('../bin/dsh-compatibility.mjs')
   const compat = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
   assert.equal(compat.belowDshVersion, '0.4.0')
-  const mobile03 = {
-    version: '3.4.0-alpha.1',
-    minDshVersion: '0.3.0-alpha.1',
-    patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
-  }
   const expected03 = {
     'dsh-better-sidebar': {
       version: '0.35.1',
       minDshVersion: '0.3.0-rc.1',
       patch: 'patches/dsh-better-sidebar@0.35.1.patch',
     },
-    'dsh-web-mobile': mobile03,
   }
   assert.deepEqual(compat.hostLinePackages['0.3'], expected03)
   assert.equal(compat.hostLinePackages['0.3.0'], undefined)
-  assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), { 'dsh-web-mobile': mobile03 })
+  assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), {})
   for (const dsh of ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), expected03, dsh)
   }
@@ -1693,16 +1687,16 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   assert.ok(sidebarPatch.includes('keepMounted: descriptor.keepMounted !== false'))
   assert.ok(sidebarPatch.includes('keepMounted: false'))
 
-  const mobilePatch = readFileSync(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url), 'utf8')
-  assert.equal(mobilePatch.includes('\r'), false, 'dsh-web-mobile 3.4.0-alpha.1 patch must use LF')
-  assert.ok(mobilePatch.includes('diff --git a/package.json b/package.json'))
-  assert.ok(mobilePatch.includes('"@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.1 <0.4.0-0"'))
-  assert.ok(mobilePatch.includes('installSessionMenuDelete(ctx)'))
-  assert.ok(mobilePatch.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
-  assert.ok(mobilePatch.includes('openDrawerAnimated'))
-  assert.ok(mobilePatch.includes('-    width: 28px !important;'), 'dsh-web-mobile 3.4.0-alpha.1 patch must remove 28px primary send button shrink')
-  assert.ok(mobilePatch.includes('-      width: 30px !important;'), 'dsh-web-mobile 3.4.0-alpha.1 patch must remove 30px primary send button shrink')
-  assert.ok(mobilePatch.includes('-    border-radius: 50% !important;'), 'dsh-web-mobile 3.4.0-alpha.1 patch must not force circle radius over skins')
+  const rootPkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(rootPkg.devDependencies['dsh-web-mobile'], 'link:./tavern-plugin/packages/dsh-web-mobile')
+  const mobilePkg = JSON.parse(readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/package.json', import.meta.url), 'utf8'))
+  assert.equal(mobilePkg.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.2.2-rc.1 <0.4.0-0')
+  const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
+  assert.ok(mobileClient.includes('// (0, session_menu_ts_1.installSessionMenuDelete)(ctx);'))
+  assert.ok(mobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
+  assert.ok(mobileClient.includes('exports.openDrawerAnimated = openDrawerAnimated;'))
+  assert.equal(/\[class\*="_trailing"\] > \[class\*="_primary"\][^{]*\{[^}]*width:\s*(?:28|30)px !important/.test(mobileClient), false, 'bundled dsh-web-mobile must not shrink primary send button to 28/30px')
+  assert.equal(/\[class\*="_trailing"\] > \[class\*="_primary"\][^{]*\{[^}]*border-radius:\s*50% !important/.test(mobileClient), false, 'bundled dsh-web-mobile must not force circle radius over skins')
 
   const tavernCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
   assert.match(tavernCss, /body\.dsh-tavern-shell-active \[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\] \[class\*="_trailing"\] > \[class\*="_primary"\][\s\S]*width: 40px !important;/)

@@ -11,8 +11,7 @@ import { existsSync } from 'node:fs'
 // 左划永远打不开右侧栏（#296）。修法：先读宿主自己写的状态标记
 // `data-sidebar-right-open`，没有标记时读宿主关闭态真正隐藏的 dock 内容
 // （`visibility: hidden`），几何启发式只留作老宿主的兜底。
-const patchUrl = new URL('../patches/dsh-web-mobile@3.1.0.patch', import.meta.url)
-const installedUrl = new URL('../node_modules/dsh-web-mobile/lib/client.js', import.meta.url)
+const installedUrl = new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url)
 
 const functionSource = (source, name) => {
   const start = source.indexOf(`function ${name}(`)

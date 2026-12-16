@@ -10,7 +10,7 @@ const paperCss = await readFile(new URL('../tavern-plugin/packages/dsh-dream-ski
 const stageThemesCss = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css', import.meta.url), 'utf8')
 const mobileLayoutSource = await readFile(new URL('../tavern-plugin/src/client/modules/mobile-layout.js', import.meta.url), 'utf8')
 const frameTouchSource = await readFile(new URL('../tavern-plugin/src/client/modules/frame-touch-scroll.js', import.meta.url), 'utf8')
-const webMobileUrl = new URL('../node_modules/dsh-web-mobile/lib/client.js', import.meta.url)
+const webMobileUrl = new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url)
 
 test('移动端左侧栏抽屉在收起与展开态保持恒定 100vw 宽度且列表项启用视口外跳过', async t => {
   const browser = await chromium.launch({ headless: true })

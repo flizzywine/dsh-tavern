@@ -7,7 +7,6 @@ settings:
 patchedDependencies:
   dsh-better-sidebar@0.28.0: 6955c1594d254dc98512e96fb84a4e6b3395913225c9fd4d201a106861e1fcbf
   dsh-pocket@2.13.3: cd3010f0126bceb775d2b543611261c1740b1a4937e4235dc4f4adc0655f1b09
-  dsh-web-mobile@3.1.0: fa8ba5881bdfd1eee1dabfd72e5886a0e4be01b547bb0dd3c6327d6ca0825f13
 
 importers:
 
@@ -93,8 +92,8 @@ importers:
         specifier: link:./tavern-plugin/packages/dsh-tavern-tts
         version: link:tavern-plugin/packages/dsh-tavern-tts
       dsh-web-mobile:
-        specifier: 3.1.0
-        version: 3.1.0(patch_hash=fa8ba5881bdfd1eee1dabfd72e5886a0e4be01b547bb0dd3c6327d6ca0825f13)(react@19.2.0)
+        specifier: link:./tavern-plugin/packages/dsh-web-mobile
+        version: link:tavern-plugin/packages/dsh-web-mobile
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
@@ -1180,26 +1179,6 @@ packages:
     hasBin: true
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
-
-  dsh-web-mobile@3.1.0:
-    resolution: {integrity: sha512-dvRn0p0Y54RQErNRmW8z6K7JQJpo2euuMcgTvfJtgEMUJecs9Mcg4jqUNbmHWeMyijmZMUes/IRbzopDxKIdXA==}
-    engines: {node: '>=24.0.0'}
-    peerDependencies:
-      '@deepseek-ai/cordis': ^4.0.1
-      '@deepseek-ai/dsh-client-locale': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      '@deepseek-ai/dsh-client-ui-conversation': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      '@deepseek-ai/dsh-client-ui-layout': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      '@deepseek-ai/dsh-client-ui-primitives': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      '@deepseek-ai/dsh-client-ui-settings': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      '@deepseek-ai/dsh-client-ui-sidebar': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      '@deepseek-ai/dsh-client-ui-slots': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      '@deepseek-ai/dsh-session-log-export': ^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.2.0-rc.1 <0.3.0-0
-      react: ^18.2.0
-    peerDependenciesMeta:
-      '@deepseek-ai/dsh-client-ui-primitives':
-        optional: true
-      '@deepseek-ai/dsh-client-ui-slots':
-        optional: true
 
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
@@ -2675,10 +2654,6 @@ snapshots:
   dsh-pocket@2.13.3(patch_hash=cd3010f0126bceb775d2b543611261c1740b1a4937e4235dc4f4adc0655f1b09):
     dependencies:
       qrcode: 1.5.4
-
-  dsh-web-mobile@3.1.0(patch_hash=fa8ba5881bdfd1eee1dabfd72e5886a0e4be01b547bb0dd3c6327d6ca0825f13)(react@19.2.0):
-    dependencies:
-      react: 19.2.0
 
   emoji-regex@8.0.0: {}
 

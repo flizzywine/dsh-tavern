@@ -29,6 +29,7 @@ const developmentOnly = [
   { prefix: 'tavern-plugin/packages/dsh-tavern-audiobook/src/' },
   { prefix: 'tavern-plugin/packages/dsh-tavern-narrative-damper/src/' },
   { prefix: 'tavern-plugin/packages/dsh-tavern-remote/src/' },
+  { prefix: 'tavern-plugin/packages/dsh-web-mobile/src/' },
   // These pure contracts are also imported by the server and must survive CDN packaging.
   { prefix: 'tavern-plugin/src/', keep: ['client/bubble-line.cjs', 'client/widget-contracts.cjs', 'client/stage-page-index.cjs', 'client/mod-projection.cjs', 'client/stage-performance-kinds.cjs', 'client/stage-auto-timing.cjs', 'client/stage-widgets.cjs', 'client/widget-definitions.cjs', 'client/widgets/countdown.cjs', 'client/widgets/notification.cjs', 'client/widgets/note.cjs', 'client/widgets/chat-thread.cjs'] },
   // Locales are inlined into tavern-plugin/lib/client.js at build time and unused on disk at runtime.
