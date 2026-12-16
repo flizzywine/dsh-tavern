@@ -23,19 +23,24 @@ const openaiImageModeration = new Set(['auto', 'low'])
 const secretValues = channel => [channel?.apiKey, channel?.password,
   channel?.authMode === 'basic' && (channel.username || channel.password) ? `${channel.username || ''}:${channel.password || ''}` : '',
 ].filter(Boolean).map(String)
+const apiPath = /\/(?:v\d+(?:beta)?\/)?(?:images\/(?:generations|edits)|chat\/completions|responses|interactions|models)/i
+const apiSuffix = new RegExp(apiPath.source + '$', 'i')
+const absolutePath = new RegExp(String.raw`(^|[\s("'])(?:(${apiPath.source})(?:[?#][^\s"'<>]*)?(?=$|[\s"'<>，。)])|/(?!/)[^\r\n"'<>]+)`, 'gi')
+const imageProtocolHint = '建议在自定义渠道的「API 协议」选择「OpenAI 图片 API」。'
+const imageAdvice = /(?:请使用|请改用|\bplease use|\bmust use|^use)\s*[:：]?\s*[`"']?(?:POST\s+)?\/(?:v1\/)?images\/(generations|edits)(?=$|[\s`"'，。,!！)]|\.$)/i
+
 function redact(text, channel) {
   let out = String(text ?? '').replace(/\r\n?|\n|\t/g, ' ')
   const secrets = secretValues(channel).flatMap(secret => [secret, encodeURIComponent(secret), Buffer.from(secret).toString('base64')])
   for (const secret of secrets) if (secret) out = out.split(secret).join('[redacted]')
-  // Provider/network errors can echo signed URLs, URL userinfo or local file
-  // names. None are needed to explain an API failure, and they must not reach
-  // the job log/UI. Decode JSON slash escaping before removing entire URLs.
+  // Keep public API suffixes, never the relay host, signed query or private path prefix.
   out = out.replace(/\\\//g, '/')
     .replace(/data:[^\s,]+,[a-z\d+/=_\s-]+/gi, '[redacted-image]')
-    .replace(/\b(?:https?|file)(?::\/\/|%3a%2f%2f)[^\s"'<>]+/gi, '[redacted-url]')
+    .replace(/\b(?:https?|file)(?::\/\/|%3a%2f%2f)[^\s"'<>]+/gi, url =>
+      '[redacted-url]' + (/^https?:\/\//i.test(url) ? url.split(/[?#]/)[0].match(apiSuffix)?.[0] || '' : ''))
     .replace(/\b[a-z]:[\\/][^\r\n"'<>]*/gi, '[redacted-path]')
     .replace(/\\\\[^\r\n"'<>]+/g, '[redacted-path]')
-    .replace(/(^|[\s("'])\/(?!\/)[^\r\n"'<>]+/g, '$1[redacted-path]')
+    .replace(absolutePath, (_, prefix, api) => prefix + (api || '[redacted-path]'))
   return out.slice(0, 500)
 }
 function validateBase(channel) {
@@ -104,7 +109,9 @@ function abortScope(signal, timeoutMs = DEFAULT_TIMEOUT) {
 function parseHttpError(bytes, status, channel, parseJson = true) {
   let message = bytes.toString('utf8')
   if (parseJson) { try { const j = JSON.parse(message); message = j.error?.message || j.message || j.detail || message } catch {} }
-  return new Error(`生图服务 HTTP ${status}${message ? `：${redact(message, channel)}` : ''}`)
+  const advised = status === 400 && String(message).match(imageAdvice)?.[1]?.toLowerCase()
+  const hint = advised ? imageProtocolHint : ''
+  return Object.assign(new Error(`生图服务 HTTP ${status}：${hint}${redact(message, channel)}`), { advised })
 }
 async function fetchBytes(fetchImpl, url, init, max, signal, channel) {
   const response = await fetchImpl(url, { ...init, redirect: 'error', signal })
@@ -572,12 +579,31 @@ function requestedDims(channel, request) {
   }
   return { width, height }
 }
+// Learn only after a successful Images request; never follow a provider-supplied URL.
+const imageRelays = new Set()
 async function generateGeminiChat(channel, request, ctx) {
   const { fetchImpl, signal, max, channel: ch } = ctx
   const prompt = combinedPrompt(request, ch)
   const content = [...referenceFiles(request.references, max).map(ref => ({ type: 'image_url', image_url: { url: imageDataUrl(ref) } })), { type: 'text', text: prompt }]
   const payload = { model: ch.model || PROVIDERS['gemini-chat'][2], messages: [{ role: 'user', content: request.references?.length ? content : prompt }], n: 1 }
-  const data = await postJson(ctx, 'gemini-chat', endpointFromOption(ch, 'generatePath', '/chat/completions'), payload)
+  const path = endpointFromOption(ch, 'generatePath', '/chat/completions')
+  const key = JSON.stringify([ch.id, ctx.base, path, payload.model])
+  const images = () => {
+    const relay = { ...ch, provider: 'openai', model: payload.model, options: { editFormat: 'multipart' } }
+    return generateOpenai(relay, request, { ...ctx, channel: relay }, 'openai')
+  }
+  if (imageRelays.has(key)) return images()
+  let data
+  try {
+    data = await postJson(ctx, 'gemini-chat', path, payload)
+  } catch (error) {
+    if (error.advised !== (request.references?.length ? 'edits' : 'generations')) throw error
+    const result = await images().catch(failure => {
+      throw new Error(`按服务提示改用 /images/${error.advised} 后仍失败。${imageProtocolHint}${failure.message}`, { cause: failure })
+    })
+    imageRelays.add(key)
+    return result
+  }
   const message = data.choices?.[0]?.message || data
   const contents = [message.content, ...(Array.isArray(message.images) ? message.images.map(x => x.image_url?.url || x.url || x) : [])]
   for (const item of contents) {
@@ -1085,7 +1111,7 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
         generationSubmitNotified = true
         scope.signal.throwIfAborted()
       }
-      if (generation) sentGeneration = true
+      if (generation) { sentGeneration = true; generationStatus = null }
       const response = await fetchImpl(url, init)
       if (generation) generationStatus = response.status
       return response
