@@ -679,6 +679,16 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     margin-top: calc(-1 * var(--mobile-nav-header-h, 0px)) !important;
     padding-top: var(--mobile-nav-header-h, 0px) !important;
   }
+  /* DSH 0.3.x 在会话根容器（_root）内放了桌面列宽拖拽手柄（_widthHandle，left≈559px），
+     会把 _root 的 scrollWidth 撑到 565px；而 _root 使用 overflow:hidden 允许浏览器在焦点/弹层
+     触发时编程式改写 scrollLeft，导致整个顶栏、正文与输入栏向左偏出半屏且无法滚回。
+     移动端隐藏桌面拖拽手柄，并把 _root 横向裁切改为 clip，彻底杜绝整屏横向跑偏。 */
+  [data-mobile-nav="frame"] [class*="_widthHandle"] {
+    display: none !important;
+  }
+  [data-mobile-nav="frame"] [class*="_centerCol"] [class*="_root"]:has([data-conversation-scroll]) {
+    overflow: clip !important;
+  }
   /* ---------- selection handle drag: keep the extent local (2026-10-07) ----------
      The phone selection handle drag is a native (Android WebView
      TouchSelectionController) gesture: each move hit-tests the handle position to

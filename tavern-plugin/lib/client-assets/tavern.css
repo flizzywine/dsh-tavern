@@ -3242,7 +3242,8 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
 }
 
 @media (max-width: 640px) {
-  .dsh-ctx-card.is-full { padding: 12px; }
+  /* 移动端底部输入座为 sticky 悬浮，预留底部空间避免「完整上下文」末尾条目被挡住。 */
+  .dsh-ctx-card.is-full { padding: 12px 12px 128px; }
   .dsh-ctx-row-meter { display: none; }
 }
 
@@ -4763,15 +4764,23 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-button {
     min-height: 28px; height: 28px; padding: 0 8px; font-size: 11px; border-radius: 7px;
   }
+  @media (max-width: 375px) {
+    body.dsh-tavern-shell-active .dsh-tavern-update-row { gap: 4px; }
+    body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-identity { font-size: 10px; }
+    body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-button { padding: 0 6px; font-size: 10.5px; }
+  }
   body.dsh-tavern-shell-active .dsh-tavern-update-status {
     margin-top: 0; margin-bottom: 4px; font-size: 10px; line-height: 1.35;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   body.dsh-tavern-shell-active .dsh-tavern-update-status[data-mobile-update-detail="hidden"] { display: none; }
 
-  /* 输入区保持宿主的滚动与草稿生命周期，不再用 bottom 额外上推一个键盘高度。 */
+  /* 输入区保持宿主的滚动与草稿生命周期，不再用 bottom 额外上推一个键盘高度；
+     将当前页面底色叠在 Canvas 上形成不透明底（兼容玻璃皮肤的半透明 --dsw-alias-bg-base），
+     彻底防止滚动中的正文或「完整上下文」列表透过操作栏缝隙透字（不加 backdrop-filter/transform 以免制造包含块）。 */
   html.dsh-tavern-coarse-play [data-composer-seat] {
     bottom: 0 !important; z-index: var(--dsh-play-z-seat);
+    background: linear-gradient(var(--dsw-alias-bg-base, transparent) 0 0) Canvas !important;
     padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--dsh-keyboard-inset, 0px));
   }
   html.dsh-tavern-coarse-play [data-composer-card] {
@@ -4809,8 +4818,11 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   html.dsh-tavern-coarse-play [data-composer-card] > [class*="_row"] > [class*="_trailing"] > :not([class*="_primary"], [class*="_activity"]) { min-width: 0; }
   html.dsh-tavern-coarse-play [data-composer-card] :is([class*="_primary"], [class*="_add"]) { transform: none; }
   /* 权限入口整块移除（手机上不展示）：槽位连同宿主那层包装一起收起，宽度全给输入框。 */
-  /* 单行卡里「回到最新」原本落在卡片右上角，正好压住发送键：挪到输入框右端、模型图标左侧。 */
+  /* 单行卡里「回到最新」原本落在卡片右上角，正好压住发送键：挪到输入框右端、右侧工具组左侧；
+     若右侧还挂载了剧情罗盘等插件工具按钮，再按工具数向左让位，避免与图标重合。 */
   html.dsh-tavern-coarse-play [data-composer-card] .fork-chat-jump-latest { top: 8px; right: 100px; }
+  html.dsh-tavern-coarse-play [data-composer-card]:has(.dsh-tavern-composer-tool) .fork-chat-jump-latest { right: 142px; }
+  html.dsh-tavern-coarse-play [data-composer-card]:has(.dsh-tavern-composer-tool ~ .dsh-tavern-composer-tool) .fork-chat-jump-latest { right: 184px; }
 
   html.dsh-tavern-coarse-play [data-composer-card] [class*="_modes"] { display: none !important; }
   /* 模型只留图标（上游 conversation 的 compact 契约，_7KE1Ra 消费这两个变量），名字让给输入框。 */
@@ -4880,6 +4892,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-dock-actions > * { flex-shrink: 0; }
   .dsh-tavern-dock-actions-primary {
     display: flex; align-items: center; flex: 1 1 0; min-width: 0; gap: 5px;
+    padding-right: 4px;
     overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
   }
   .dsh-tavern-dock-actions-primary::-webkit-scrollbar { display: none; }
@@ -4890,7 +4903,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     padding: 5px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; white-space: nowrap;
   }
   .dsh-tavern-dock-actions .dsh-tavern-choice-trigger:is([data-fork-action="choices"], [data-fork-action="choices-again"], [data-fork-action="open-choices"]) {
-    background: color-mix(in srgb, var(--dsh-tavern-accent) 10%, transparent); color: var(--dsh-tavern-accent);
+    background: color-mix(in srgb, var(--dsh-tavern-accent) 12%, var(--dsw-specific-input-major, var(--dsw-alias-bg-base, Canvas))); color: var(--dsh-tavern-accent);
   }
   .dsh-tavern-dock-actions[data-mobile-collapsed="true"] { display: none !important; }
   .dsh-tavern-mobile-dock-toggle-row {
@@ -5175,7 +5188,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     top: calc(var(--dsh-vv-top, 0px) + max(8px, env(safe-area-inset-top, 0px))) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
-    height: auto !important;
+    /* 移动端固定为稳定弹层高度，避免切到「模型」等短内容页签时骤缩成半屏挂卡并大面积露底。 */
+    height: calc(var(--dsh-vv-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px)) - max(8px, env(safe-area-inset-bottom, 0px)) - 8px) !important;
     max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px)) - max(8px, env(safe-area-inset-bottom, 0px))) !important;
     display: flex !important;
     flex-direction: column !important;
@@ -6028,6 +6042,19 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
    还能「加载并跳转」尚未载入的轮次）。宿主按会话列宽度用容器查询（<=900px）把整列藏起来，
    酒馆的会话列一直这么窄，卡片会话里给它挂上标记后放回来（modules/turn-rail.js 的 adoptHostTurnRail）。 */
 [data-dsh-tavern-host-turn-rail] { display: block !important; }
+/* 窄屏下宿主轮次导航的父槽位（_slot）收起在左缘（x=0, w=0），原 left:12px 会把刻度钉在屏幕最左侧压住正文；
+   改为贴右侧视口居中固定（离边 10px 避开系统返回手势区），与故事楼层跳转条保持同一落点。 */
+@media (max-width: 900px) {
+  [data-dsh-tavern-host-turn-rail] {
+    position: fixed !important;
+    left: auto !important;
+    right: 10px !important;
+    top: 50% !important;
+    bottom: auto !important;
+    transform: translateY(-50%) !important;
+    z-index: 6 !important;
+  }
+}
 /* right / top 是脚本还没定位时的落脚点：贴右边居中，绝不停在页面末尾（手机上就是左下角）。 */
 .dsh-tavern-turn-rail { position: fixed; z-index: 6; right: 12px; top: 50%; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; margin: 0; padding: 0; max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; transform: translateY(-50%); }
 /* 收起时只设了 hidden：上面那条 display:flex 压掉了 UA 的 [hidden] 规则，这里补回来。 */

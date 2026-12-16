@@ -1042,6 +1042,12 @@ exports.LAYOUT_CSS = `
     margin-top: calc(-1 * var(--mobile-nav-header-h, 0px)) !important;
     padding-top: var(--mobile-nav-header-h, 0px) !important;
   }
+  [data-mobile-nav="frame"] [class*="_widthHandle"] {
+    display: none !important;
+  }
+  [data-mobile-nav="frame"] [class*="_centerCol"] [class*="_root"]:has([data-conversation-scroll]) {
+    overflow: clip !important;
+  }
   html[data-mobile-nav-selecting] [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) {
     pointer-events: none !important;
   }
