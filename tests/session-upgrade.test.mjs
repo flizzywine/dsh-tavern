@@ -17,7 +17,31 @@ const patch = await prepareExpandedPatch(runtime)
 const migration = patch.migration
 const catalog = migration.sessionFormatCatalog
 const require = createRequire(path.join(runtime, 'package.json'))
-const { Session } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')).href)
+const sessionModule = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')).href)
+const openSession = await (async () => {
+  if (sessionModule.Session) {
+    return artifact => sessionModule.Session.fromRestore(artifact.header.id, artifact.events, artifact.header, artifact.inheritedEventCount, 'detached')
+  }
+  const { Session } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session-store')).href)
+  const { ArraySessionData, ReadonlyArraySessionData, SessionDataService } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session-data')).href)
+  const requiresService = Boolean(SessionDataService) && (
+    ArraySessionData.length >= 2
+    || Object.getPrototypeOf(ArraySessionData)?.length >= 2
+    || ReadonlyArraySessionData?.length >= 2
+    || typeof SessionDataService?.prototype?.getState === 'function'
+  )
+  let fallbackService
+  if (requiresService) {
+    const cordis = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href)
+    const Context = cordis.Context ?? cordis.default
+    fallbackService = new SessionDataService(new Context())
+  }
+  return artifact => {
+    const log = sessionModule.checkSessionLog(artifact.header.id, artifact.header, artifact.events, artifact.inheritedEventCount ?? 0, 'detached')
+    const data = requiresService ? new ArraySessionData(log, fallbackService) : new ArraySessionData(log)
+    return Session.fromData(data, { mode: 'restore' })
+  }
+})()
 const header = id => ({ type: 'session', version: 3, id, createdAt: 1, cwd: '/tmp', isSeeded: false, delegationDepth: 0, agentPreset: 'tavern' })
 const message = (role, text) => ({ id: role + '-' + text, role, content: [{ type: 'text', text }], source: role === 'system' ? { kind: 'plugin', plugin: '@deepseek-ai/dsh-system-prompt', form: 'instructions' } : role === 'assistant' ? { kind: 'model', provider: 'fixture', model: 'fixture' } : { kind: 'user' } })
 function fixture(id = 'save') {
@@ -34,7 +58,6 @@ function fixture(id = 'save') {
   ].map((row, seq) => ({ seq, time: 1, ...row })) }
 }
 const buffer = parsed => encodeMigratedSessionLog(JSON.stringify(parsed.header), parsed.events)
-const openSession = artifact => Session.fromRestore(artifact.header.id, artifact.events, artifact.header, artifact.inheritedEventCount, 'detached')
 const texts = session => session.deriveMessages().flatMap(message => message.content).map(block => block.text || '').filter(Boolean)
 async function root(t) { const directory = await mkdtemp(path.join(tmpdir(), 'tavern-021-upgrade-')); t.after(() => rm(directory, { recursive: true, force: true })); return directory }
 async function save(root, parsed, compressed = true) {
