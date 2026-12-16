@@ -1,5 +1,5 @@
 diff --git a/lib/client.js b/lib/client.js
-index ccf7278..10c0e86 100644
+index ccf7278..96b79eb 100755
 --- a/lib/client.js
 +++ b/lib/client.js
 @@ -886,6 +886,7 @@ exports.LAYOUT_CSS = `
@@ -20,7 +20,47 @@ index ccf7278..10c0e86 100644
        width: min(208px, calc(100vw - 32px)) !important;
        min-width: 0 !important;
        max-width: calc(100vw - 32px) !important;
-@@ -7137,6 +7139,7 @@ exports.filesPanelOpen = filesPanelOpen;
+@@ -1294,19 +1296,6 @@ exports.LAYOUT_CSS = `
+   [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]):has([class*="_primary"] ~ [class*="_primary"]) > [class*="_trailing"] > [class*="_primary"] {
+     margin-left: 0;
+   }
+-  [class*="_trailing"] > [class*="_primary"] {
+-    box-sizing: border-box !important;
+-    width: 28px !important;
+-    min-width: 28px !important;
+-    height: 28px !important;
+-    min-height: 28px !important;
+-    padding: 0 !important;
+-    border-radius: 50% !important;
+-  }
+-  [class*="_trailing"] > [class*="_primary"] svg {
+-    width: 16px !important;
+-    height: 16px !important;
+-  }
+   [data-phase] [class*="_dock"] [class*="_trigger"][aria-haspopup="dialog"] {
+     position: relative;
+   }
+@@ -2328,10 +2317,6 @@ exports.LAYOUT_CSS = `
+     }
+     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_primary"],
+     [class*="_trailing"] > [class*="_primary"] {
+-      width: 30px !important;
+-      min-width: 30px !important;
+-      height: 30px !important;
+-      min-height: 30px !important;
+       transform: none !important;
+     }
+     [data-mobile-nav="frame"] [data-phase] [data-composer-card] [data-mobile-nav="file-upload"] {
+@@ -2343,8 +2328,6 @@ exports.LAYOUT_CSS = `
+       margin-left: -9px !important;
+     }
+     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) [class*="_add"] svg,
+-    [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_primary"] svg,
+-    [class*="_trailing"] > [class*="_primary"] svg,
+     [data-mobile-nav="frame"] [data-phase] [data-composer-card] [data-mobile-nav="file-upload"] svg {
+       width: 18px !important;
+       height: 18px !important;
+@@ -7137,6 +7120,7 @@ exports.filesPanelOpen = filesPanelOpen;
  exports.selectionOwnsStroke = selectionOwnsStroke;
  exports.findFloatingWidget = findFloatingWidget;
  exports.closeDrawerAnimated = closeDrawerAnimated;
@@ -28,7 +68,7 @@ index ccf7278..10c0e86 100644
  exports.installSidebarSwipe = installSidebarSwipe;
  const frame_ts_1 = require("./platform/frame.js");
  const breakpoints_ts_1 = require("./platform/breakpoints.js");
-@@ -8120,6 +8123,79 @@ function closeDrawerAnimated(ctx) {
+@@ -8120,6 +8104,79 @@ function closeDrawerAnimated(ctx) {
      commitWithAnimation(ctx, drawer, target);
      return true;
  }
@@ -108,7 +148,7 @@ index ccf7278..10c0e86 100644
  /** Cancel paths: styles back to the host, pointer state to idle. An armed
   * open follow has already flipped the host state, so a cancel must also
   * toggle it back — release the inline pair first so the host transition
-@@ -8710,6 +8786,8 @@ function toggleDrawer(ctx) {
+@@ -8710,6 +8767,8 @@ function toggleDrawer(ctx) {
      if (frame !== null && frame.hasAttribute('data-sidebar-collapsed')) {
          (0, drawer_open_ts_1.openDrawerAfterKeyboard)(() => {
              (0, drawer_open_ts_1.drawerOpening)(); // backdrop lands in the same task as the host commit (R3)
@@ -117,7 +157,7 @@ index ccf7278..10c0e86 100644
              ctx.layout.toggleSidebar();
          });
          return;
-@@ -16086,7 +16164,9 @@ function apply(ctx) {
+@@ -16086,7 +16145,9 @@ function apply(ctx) {
      (0, panel_exit_ts_1.installPanelRowExit)(ctx, panelExit.exit);
      // Session deletion, injected into each session row's ⋯ menu (beside
      // rename / fork / archive) with a confirm dialog. Mobile-only.
@@ -129,7 +169,7 @@ index ccf7278..10c0e86 100644
      // closes it (release-classified, zero inline transforms — A 档). Since
      // 2026-09-13 the layer also owns the right-edge files gesture (leftward
 diff --git a/lib/types/client/effects/sidebar-swipe.d.ts b/lib/types/client/effects/sidebar-swipe.d.ts
-index f2f05bb..90a151a 100644
+index f2f05bb..90a151a 100755
 --- a/lib/types/client/effects/sidebar-swipe.d.ts
 +++ b/lib/types/client/effects/sidebar-swipe.d.ts
 @@ -238,6 +238,7 @@ export declare function findFloatingWidget(target: Element): Element | null;
@@ -142,7 +182,7 @@ index f2f05bb..90a151a 100644
  //# sourceMappingURL=sidebar-swipe.d.ts.map
 \ No newline at end of file
 diff --git a/package.json b/package.json
-index 2a8dc5c..8821fa2 100644
+index 2a8dc5c..8821fa2 100755
 --- a/package.json
 +++ b/package.json
 @@ -73,14 +73,14 @@
@@ -169,7 +209,7 @@ index 2a8dc5c..8821fa2 100644
    },
    "devDependencies": {
 diff --git a/src/client/effects/drawer-close.ts b/src/client/effects/drawer-close.ts
-index e5ccc92..87754d3 100644
+index e5ccc92..87754d3 100755
 --- a/src/client/effects/drawer-close.ts
 +++ b/src/client/effects/drawer-close.ts
 @@ -8,7 +8,7 @@ import { foreignModalOpen, getDrawer, getFrame, getRightDrawer } from '../platfo
@@ -190,7 +230,7 @@ index e5ccc92..87754d3 100644
      })
      return
 diff --git a/src/client/effects/sidebar-swipe.ts b/src/client/effects/sidebar-swipe.ts
-index c98cfb3..6b9dfc6 100644
+index c98cfb3..6b9dfc6 100755
 --- a/src/client/effects/sidebar-swipe.ts
 +++ b/src/client/effects/sidebar-swipe.ts
 @@ -1037,6 +1037,62 @@ export function closeDrawerAnimated(ctx: ClientContext): boolean {
@@ -257,7 +297,7 @@ index c98cfb3..6b9dfc6 100644
   * open follow has already flipped the host state, so a cancel must also
   * toggle it back — release the inline pair first so the host transition
 diff --git a/src/client/index.tsx b/src/client/index.tsx
-index 39c0526..ceece7c 100644
+index 39c0526..ceece7c 100755
 --- a/src/client/index.tsx
 +++ b/src/client/index.tsx
 @@ -229,7 +229,9 @@ export function apply(ctx: ClientContext): void {
@@ -272,7 +312,7 @@ index 39c0526..ceece7c 100644
    // Sidebar swipe gestures: edge swipe-in opens the drawer, content swipe-out
    // closes it (release-classified, zero inline transforms — A 档). Since
 diff --git a/src/client/styles/layout.css.ts b/src/client/styles/layout.css.ts
-index 390bb62..17c952e 100644
+index 390bb62..4de1516 100755
 --- a/src/client/styles/layout.css.ts
 +++ b/src/client/styles/layout.css.ts
 @@ -322,6 +322,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
@@ -293,3 +333,61 @@ index 390bb62..17c952e 100644
        width: min(208px, calc(100vw - 32px)) !important;
        min-width: 0 !important;
        max-width: calc(100vw - 32px) !important;
+@@ -1249,30 +1251,6 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
+   [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]):has([class*="_primary"] ~ [class*="_primary"]) > [class*="_trailing"] > [class*="_primary"] {
+     margin-left: 0;
+   }
+-  /* 2026-10-20（店主）：「暂停键和发送键……大小缩小，和其他功能键保持一样的大小」。
+-     同行三个功能键（+ / 权限 / 📎）的官方标称是 28×28，主键（发送、停止生成）官方
+-     是 34×34 —— 手机档把主键压到同一档：盒 28×28、内边距清零、圆角保持正圆，
+-     图标仍是 16px，因此圆心与同行按钮落在同一条线上。双主键形态（停止 + 发送）
+-     同样命中，两者都收小，8px 的防误触间距规则不受影响。
+-     2026-10-20 二轮：App 会往页面注入一张读不到 cssRules 的样式表（见上方页签条
+-     注释），第一版没加 !important，真机上尺寸没变。这里按「抗覆盖」写：三项尺寸
+-     全部 important，并补一条不依赖 [data-phase] / _card / _row 祖先链的兜底选择器
+-     （车道直系子元素即主键），祖先链任一新代断层都不至于整条规则死掉。
+-     后续：2026-10-20 四/五轮把**手机档**再改到 30px + 18px 图标并统一颜色，
+-     覆盖在文件末尾「输入区功能键尺寸」段；本段仍是 768–1023 平板档的值，别删。 */
+-  [class*="_trailing"] > [class*="_primary"] {
+-    box-sizing: border-box !important;
+-    width: 28px !important;
+-    min-width: 28px !important;
+-    height: 28px !important;
+-    min-height: 28px !important;
+-    padding: 0 !important;
+-    border-radius: 50% !important;
+-  }
+-  [class*="_trailing"] > [class*="_primary"] svg {
+-    width: 16px !important;
+-    height: 16px !important;
+-  }
+ 
+   /* --- ContextMeter hit area on 0.1.7-rc.2+ (issue #140) ---
+      The stats-line overlay parks the ring in the composer card's trailing
+@@ -3346,13 +3324,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
+     }
+     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_primary"],
+     [class*="_trailing"] > [class*="_primary"] {
+-      width: 30px !important;
+-      min-width: 30px !important;
+-      height: 30px !important;
+-      min-height: 30px !important;
+       /* 宿主 .uV2eYG_primary 自带 transform: translateY(-2px)（给 34px 主键做光学对齐）。
+-         现在整排键同高 30px、盒中心对齐，保留 -2px 会让发送/停止键比旁边高 2px
+-         （真机实测：蓝键中心 2817、其余图标 2825）。这里归零。 */
++         这里归零，尺寸与圆角交由酒馆样式与皮肤控制。 */
+       transform: none !important;
+     }
+     [data-mobile-nav="frame"] [data-phase] [data-composer-card] [data-mobile-nav="file-upload"] {
+@@ -3363,10 +3336,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
+       min-height: 30px !important;
+       margin-left: -9px !important;
+     }
+-    /* 图标统一 18px（宿主：加号 14、主键 16；📎 是我们自己的控件，也是 16）。 */
++    /* 图标统一 18px（加号与 📎）；发送主键图标保持宿主 16px。 */
+     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) [class*="_add"] svg,
+-    [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_primary"] svg,
+-    [class*="_trailing"] > [class*="_primary"] svg,
+     [data-mobile-nav="frame"] [data-phase] [data-composer-card] [data-mobile-nav="file-upload"] svg {
+       width: 18px !important;
+       height: 18px !important;

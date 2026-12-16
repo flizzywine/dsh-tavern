@@ -1700,6 +1700,16 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   assert.ok(mobilePatch.includes('installSessionMenuDelete(ctx)'))
   assert.ok(mobilePatch.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
   assert.ok(mobilePatch.includes('openDrawerAnimated'))
+  assert.ok(mobilePatch.includes('-    width: 28px !important;'), 'dsh-web-mobile 3.4.0-alpha.1 patch must remove 28px primary send button shrink')
+  assert.ok(mobilePatch.includes('-      width: 30px !important;'), 'dsh-web-mobile 3.4.0-alpha.1 patch must remove 30px primary send button shrink')
+  assert.ok(mobilePatch.includes('-    border-radius: 50% !important;'), 'dsh-web-mobile 3.4.0-alpha.1 patch must not force circle radius over skins')
+
+  const tavernCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+  assert.match(tavernCss, /body\.dsh-tavern-shell-active \[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\] \[class\*="_trailing"\] > \[class\*="_primary"\][\s\S]*width: 40px !important;/)
+  const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  assert.match(themeCss, /html\.dsh-fork-phone-play \[data-dsh-fork-session="play"\] \[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\] :is\(\[class\*="_trailing"\] > \[class\*="_primary"\]\) \{ width: 36px !important;/)
+  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
+  assert.match(paperCss, /body \[data-composer-card\] \[class\*="_primary"\] \{[\s\S]*width: 34px !important;[\s\S]*border-radius: var\(--r-md\) !important;/)
 })
 
 test('dsh-session-boot.mjs: places dsh-session-data-persisted before dsh-session-store and binds ArraySessionData(log, service) on 0.3.0+', async t => {

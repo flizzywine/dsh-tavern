@@ -7236,7 +7236,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_accessory"] { grid-column: 1 / -1; grid-row: 1; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [data-slot="conversation.input.attachments"] > * { grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]) { height: auto; min-height: 36px; align-items: center; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] :is([class*="_trailing"] > [class*="_primary"]) { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-composer-card][data-composer-card][data-composer-card][data-composer-card] :is([class*="_trailing"] > [class*="_primary"]) { width: 36px !important; min-width: 36px !important; height: 36px !important; min-height: 36px !important; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > :is([data-input-scroll], [class*="_scroll"]) { grid-column: 2; grid-row: 3; margin: 0; align-self: center; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] [data-composer-input] { padding: 6px 6px 6px 4px; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] { display: contents; }

@@ -4456,6 +4456,15 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      仅切换酒馆的沉浸布局时仍保留安全区，避免未全屏的手机被状态栏遮挡。 */
   html:is(:fullscreen, :-webkit-full-screen) { --dsh-play-top-inset: 0px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_primary"] { transform: none; }
+  /* dsh-web-mobile 3.4 将触屏发送键强压到 28/30px；兜底恢复旧版 40px 触控热区与 16px 图标尺寸，
+     同时压过未更新补丁的 dsh-web-mobile 规则。 */
+  body.dsh-tavern-shell-active [data-composer-card][data-composer-card][data-composer-card][data-composer-card][data-composer-card] [class*="_trailing"] > [class*="_primary"] {
+    width: 40px !important; min-width: 40px !important; height: 40px !important; min-height: 40px !important;
+    transform: none !important;
+  }
+  body.dsh-tavern-shell-active [data-composer-card][data-composer-card][data-composer-card][data-composer-card][data-composer-card] [class*="_trailing"] > [class*="_primary"] svg {
+    width: 16px !important; height: 16px !important;
+  }
   /* 模型菜单以聊天列为中心，避免窄屏伸出边界、平板横跨相邻侧栏。 */
   body.dsh-tavern-shell-active [data-composer-card] [class*="_menu"][role="menu"] {
     /* 以输入框为中心，但左侧有侧栏轨道时不能伸出屏幕：中心夹在半个菜单宽度加边距之内。 */
