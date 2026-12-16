@@ -2,6 +2,7 @@
   "name": "dsh-tavern-runtime-smoke-sidebar",
   "private": true,
   "dependencies": {
-    "dsh-better-sidebar": "0.35.1"
+    "dsh-better-sidebar": "0.35.1",
+    "dsh-web-mobile": "3.4.0-alpha.1"
   }
 }
