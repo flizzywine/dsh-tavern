@@ -168,7 +168,7 @@ test('a committed round through the asset library plugin\'s own service: new spe
   const body = roundBody([{kind:'markdown', text}], {chatId:chat.id, branchId:'branch-a', turn:2})
   await cast.round('cards/cafe.json', body, chat)
   assert.deepEqual((await cast.waiting('cards/cafe.json', chat, 2)).speakers.map(row => row.name).sort(), ['小林', '老陈'], 'the round leaves its new speakers to the settlement')
-  // the settlement casts nobody here: when it ends they are created by name
+  for (const name of ['小林', '老陈']) assert.equal(await cast.decide('cards/cafe.json', chat, name, {same:{}, copy:{}, appearance:{[name]:{face:'黑发', bodySFW:'白衣'}}, voice:{}}), null)
   await cast.settled('cards/cafe.json', chat, 2)
   assert.deepEqual(errors, [])
   const read = await port.readCast('cards/cafe.json')

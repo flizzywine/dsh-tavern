@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises'
 import resolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
 import figureScale from '../../dsh-presentation-protocol/src/figure-scale.cjs'
+import {needsCasting} from './domain/auto-cast-queue.js'
 import {AUTO_CAST_TIERS} from './domain/auto-cast-priority.js'
 import voiceAutoCastRule from '../../dsh-asset-library/lib/shared/voice-auto-cast.cjs'
 
@@ -239,7 +240,7 @@ export function createCastingSettlement({on, context, decide, search, libraryVoi
     },
     tools:CASTING_TOOLS.map(tool => ({...tool,
       enabledFor:['cast_list_voices','cast_search_voices'].includes(tool.name) ? async ({gameId}) => (await on(gameId))?.voices === true : ({gameId}) => turned(gameId),
-      ...(tool.name === 'cast_figure' ? {wanted:async ({gameId, turn}) => !!(await context(gameId, turn))?.speakers.length} : {}),
+      ...(tool.name === 'cast_figure' ? {wanted:async ({gameId, turn}) => needsCasting((await context(gameId, turn))?.speakers || [], turn)} : {}),
       execute:calls[tool.name]})),
   }
 }
