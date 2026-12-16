@@ -180,3 +180,180 @@ test('DSH 0.3.x 移动端核心布局回归：禁止整屏左移、回到最新�
   // 5. 宿主设置弹层短内容页签仍保持稳定高度，不骤缩成半屏
   assert.ok(m.settingsHeight >= 780, `设置弹层短内容页签高度(${m.settingsHeight}px)应保持稳定占满主体高度`)
 })
+
+test('APK / DSH 0.3.x 移动端自定义顶栏回归：dsh-web-mobile 样式后置时顶栏按钮必须完整显示且无异常留白', { timeout: 60000 }, async t => {
+  const [tavernCss, themeCss, webMobileClient] = await Promise.all([
+    readAsset('../tavern-plugin/lib/client-assets/tavern.css'),
+    readAsset('../tavern-plugin/lib/client-assets/theme.css'),
+    readAsset('../tavern-plugin/packages/dsh-web-mobile/lib/client.js'),
+  ])
+
+  const layoutMatch = webMobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
+  assert.ok(layoutMatch, '应从本地 dsh-web-mobile/lib/client.js 提取到 LAYOUT_CSS')
+  const mobileLayoutCss = layoutMatch[1]
+
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+
+  const hostCss = `
+    :root { --dsw-alias-bg-base: #faf9f5; --dsw-alias-label-primary: #262421; --dsw-alias-label-secondary: #746e65; }
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    .pI_x6G_frame { position: fixed; inset: 0; display: grid; grid-template-columns: 0 minmax(0, 1fr) 0; }
+    .pI_x6G_centerCol { display: flex; flex-direction: column; min-width: 0; width: 100%; }
+    .wSkVaW_header { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); }
+    .wSkVaW_headerLeading { grid-area: 1 / 1; width: 0; }
+    .wSkVaW_titleRow { grid-column: 2; display: flex; align-items: center; min-height: 40px; }
+    .wSkVaW_titleCluster { flex: 1; min-width: 0; display: flex; align-items: center; }
+    .wSkVaW_crumbs { flex: 1; min-width: 0; }
+    .wSkVaW_headerActions { display: flex; align-items: center; flex: none; }
+    .wSkVaW_headerUtilities { display: flex; align-items: center; flex: none; }
+    .wSkVaW_headerCorner { display: flex; align-items: center; flex: none; width: 40px; height: 40px; }
+  `
+
+  async function measureScenario({ htmlClass = '', hasExport = true, hasCornerButton = true, hasTavernItems = true, hasSessionPanel = true }) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    const page = await context.newPage()
+    try {
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'pointer', value: 'coarse' }] }).catch(() => {})
+
+      const tavernSlotHtml = hasTavernItems ? `
+        <div data-slot-item="dsh-tavern-header-items" id="tavern-slot-item">
+          <div class="dsh-tavern-header-items is-icon" id="tavern-header-items">
+            <span class="dsh-tavern-header-item" data-header-item="dsh-tavern:worldbooks">
+              <button type="button" class="dsh-tavern-btn dsh-tavern-header-page" id="btn-worldbooks">书</button>
+            </span>
+            <span class="dsh-tavern-header-item" data-header-item="dsh-tavern:cards">
+              <button type="button" class="dsh-tavern-btn dsh-tavern-header-page" id="btn-cards">卡</button>
+            </span>
+            ${hasExport ? `
+            <span class="dsh-tavern-header-item" data-header-item="header:export">
+              <div class="dsh-tavern-more-actions dsh-tavern-export-menu">
+                <button type="button" class="dsh-tavern-btn dsh-tavern-export-action" data-fork-more="1" id="btn-export">⋯</button>
+              </div>
+            </span>` : ''}
+            <div class="dsh-tavern-more-actions dsh-tavern-header-more">
+              <button type="button" class="dsh-tavern-btn dsh-tavern-header-more-button" id="btn-more">⋮</button>
+            </div>
+          </div>
+        </div>` : ''
+
+      const sessionPanelHtml = hasSessionPanel ? `
+        <div data-slot-item="session-panel" id="session-panel-slot-item">
+          <button type="button" data-session-panel-toggle="true" id="btn-session-panel">S</button>
+        </div>` : ''
+
+      const html = `<!doctype html>
+      <html class="${htmlClass}">
+      <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${hostCss}</style></head>
+      <body class="dsh-tavern-shell-active">
+        <div class="pI_x6G_frame" data-mobile-nav="frame" data-sidebar-collapsed="true">
+          <div class="pI_x6G_sidebarCol"></div>
+          <div class="pI_x6G_centerCol">
+            <div class="wSkVaW_root" data-phase="active" data-dsh-fork-session="play">
+              <header class="wSkVaW_header">
+                <div class="wSkVaW_headerLeading" data-conversation-header-leading=""></div>
+                <div class="wSkVaW_titleRow">
+                  <div class="wSkVaW_titleCluster" id="title-cluster">
+                    <nav class="wSkVaW_crumbs"><span class="wSkVaW_crumbCurrent">测试对话标题</span></nav>
+                    <div class="wSkVaW_headerActions">
+                      <button type="button" data-mobile-nav="toggle">☰</button>
+                      <button type="button" data-mobile-nav="files" id="btn-mobile-files">📁</button>
+                    </div>
+                  </div>
+                  <div class="wSkVaW_headerUtilities" id="header-utilities">
+                    <div class="OMoRSG_split" id="host-open-in-app">在应用中打开</div>
+                    <button type="button" data-context-menu-trigger="true" id="host-more">⋯</button>
+                    <div data-slot="conversation.session.header.utilities" id="utilities-slot">
+                      ${sessionPanelHtml}
+                      ${tavernSlotHtml}
+                    </div>
+                  </div>
+                  <div class="wSkVaW_headerCorner" data-conversation-header-corner="" id="header-corner">
+                    ${hasCornerButton ? '<button type="button" id="btn-corner">▤</button>' : ''}
+                  </div>
+                </div>
+              </header>
+            </div>
+          </div>
+        </div>
+      </body></html>`
+
+      await page.setContent(html)
+      // 模拟真实 APK 运行时：dsh-web-mobile 通过 setTimeout(..., 0) 把自己的 <style> 移到 <head> 最末尾（晚于 tavern.css / theme.css）
+      await page.addStyleTag({ content: tavernCss })
+      await page.addStyleTag({ content: themeCss })
+      await page.addStyleTag({ content: mobileLayoutCss })
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+
+      return await page.evaluate(() => {
+        const read = id => {
+          const el = document.getElementById(id)
+          if (!el) return null
+          const cs = getComputedStyle(el)
+          const r = el.getBoundingClientRect()
+          return { display: cs.display, marginLeft: cs.marginLeft, marginRight: cs.marginRight, width: Math.round(r.width), height: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right) }
+        }
+        return {
+          titleCluster: read('title-cluster'),
+          utilities: read('header-utilities'),
+          tavernSlotItem: read('tavern-slot-item'),
+          tavernItems: read('tavern-header-items'),
+          worldbooks: read('btn-worldbooks'),
+          cards: read('btn-cards'),
+          exportBtn: read('btn-export'),
+          moreBtn: read('btn-more'),
+          hostOpenInApp: read('host-open-in-app'),
+          hostMore: read('host-more'),
+          sessionPanel: read('btn-session-panel'),
+          mobileFiles: read('btn-mobile-files'),
+          corner: read('header-corner'),
+        }
+      })
+    } finally {
+      await context.close()
+    }
+  }
+
+  // 场景 A：DSH 0.3.x APK（含 session-panel-toggle + 自定义顶栏 + 导出 + 角落按钮）
+  const a = await measureScenario({ hasExport: true, hasCornerButton: true, hasTavernItems: true, hasSessionPanel: true })
+  assert.equal(a.utilities.display, 'flex', '场景A：_headerUtilities 必须显示')
+  assert.equal(a.utilities.marginRight, '0px', '场景A：角落按钮在场（files 隐藏）时 _headerUtilities 不得留 34px 空洞')
+  assert.equal(a.titleCluster.marginRight, '0px', '场景A：_titleCluster 不得额外留 34px 空洞')
+  assert.equal(a.tavernSlotItem.display, 'contents', '场景A：包裹自定义顶栏的 [data-slot-item] 不得被隐藏')
+  assert.equal(a.tavernItems.display, 'flex', '场景A：.dsh-tavern-header-items 必须显示')
+  assert.ok(a.worldbooks.width >= 36 && a.worldbooks.height >= 36, `场景A：世界书按钮应可见（实际 ${a.worldbooks.width}x${a.worldbooks.height}）`)
+  assert.ok(a.cards.width >= 36 && a.cards.height >= 36, `场景A：人物卡按钮应可见（实际 ${a.cards.width}x${a.cards.height}）`)
+  assert.ok(a.exportBtn.width >= 36 && a.exportBtn.height >= 36, `场景A：导出/⋯ 按钮应可见（实际 ${a.exportBtn.width}x${a.exportBtn.height}）`)
+  assert.ok(a.moreBtn.width >= 36 && a.moreBtn.height >= 36 && a.moreBtn.right <= 390, `场景A：⋮ 更多按钮应可见且不越界（right=${a.moreBtn.right}）`)
+  assert.equal(a.hostOpenInApp.display, 'none', '场景A：宿主「在应用中打开」应保持隐藏')
+  assert.equal(a.hostMore.display, 'none', '场景A：宿主原 ⋯ 按钮应保持隐藏')
+
+  // 场景 B：手机极简游玩态（html.dsh-fork-phone-play）下自定义顶栏完整显示且贴右无空洞
+  const b = await measureScenario({ htmlClass: 'dsh-fork-phone-play', hasExport: true, hasCornerButton: true, hasTavernItems: true, hasSessionPanel: true })
+  assert.equal(b.tavernItems.display, 'flex', '场景B：极简游玩态自定义顶栏必须显示')
+  assert.ok(b.worldbooks.width >= 36 && b.exportBtn.width >= 36, '场景B：极简游玩态世界书与 ⋯ 按钮应可见')
+  assert.equal(b.utilities.marginRight, '0px', '场景B：极简游玩态无右侧 files 按钮时不得留 34px 空白')
+  assert.equal(b.corner.display, 'none', '场景B：极简游玩态应保持隐藏角落按钮')
+  assert.equal(b.mobileFiles.display, 'none', '场景B：极简游玩态应保持隐藏浮动 files 按钮')
+
+  // 场景 C：用户从自定义顶栏移除「导出」（无 .dsh-tavern-export-menu）时，其余自定义按钮仍完整显示
+  const c = await measureScenario({ hasExport: false, hasCornerButton: true, hasTavernItems: true, hasSessionPanel: true })
+  assert.equal(c.tavernSlotItem.display, 'contents', '场景C：无导出按钮时 [data-slot-item] 仍应 display:contents')
+  assert.equal(c.tavernItems.display, 'flex', '场景C：无导出按钮时自定义顶栏容器仍应显示')
+  assert.ok(c.worldbooks.width >= 36 && c.cards.width >= 36, '场景C：无导出按钮时世界书与人物卡按钮应可见')
+
+  // 场景 D：无角落按钮（右侧栏展开，浮动 files 按钮可见）时，自定义顶栏为 files 预留 34px 避免重叠
+  const d = await measureScenario({ hasExport: true, hasCornerButton: false, hasTavernItems: true, hasSessionPanel: false })
+  assert.equal(d.tavernItems.display, 'flex', '场景D：无 session-panel-toggle 时自定义顶栏仍应显示')
+  assert.equal(d.utilities.marginRight, '34px', '场景D：浮动 files 按钮在场时应为其预留 34px 右边距')
+  assert.equal(d.titleCluster.marginRight, '0px', '场景D：边距已记在 utilities 上，_titleCluster 不得重复留空')
+
+  // 场景 E：非酒馆普通会话（仅有宿主 session-panel-toggle）维持 dsh-web-mobile 原行为
+  const e = await measureScenario({ hasExport: false, hasCornerButton: false, hasTavernItems: false, hasSessionPanel: true })
+  assert.equal(e.utilities.display, 'flex', '场景E：非酒馆会话有 session-panel-toggle 时 utilities 应显示')
+  assert.equal(e.utilities.marginRight, '34px', '场景E：非酒馆会话应保留 34px files 预留')
+  assert.ok(e.sessionPanel.width > 0 && e.sessionPanel.height > 0, '场景E：非酒馆会话 session-panel-toggle 应可见')
+  assert.equal(e.hostMore.display, 'none', '场景E：非酒馆会话宿主 ⋯ 仍应隐藏')
+})
