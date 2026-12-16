@@ -23,6 +23,14 @@
 
 声明一组可按会话锚点授权的只读数据源：`name` 遵循段落命名规则，`sources` 为 `[{ name, readRaw }]`（同源内 `name` 唯一），`authorize(binding)` 返回是否授权。返回 `{ revoke(), update({ sources, authorize }) }`；每次 `update` 或注销会递增代际并使旧读取句柄失效（报 `TAVERN_PLUGIN_READ_REVOKED`），插件卸载自动撤销。
 
+## 普通剧情中的玩家行动 `registerPlayerAction({ name, prepare })`
+
+检查 `ctx.tavern.capabilities?.playerAction === 1` 后注册。名称以小写字母开头，最多 64 个小写字母、数字、点、下划线或连字符。同一插件内名称唯一，插件卸载时注销。
+
+`prepare({ gameId, requestId, payload, state })` 在服务端读取本局已完成轮次的 `state.turn`、`state.textVersion` 和 `state.variables`。按服务端规则校验选择，自己计算金额、时间等结果。校验失败抛出错误。成功返回 `{ text, data, prompt }`，分别是玩家输入、供结算使用的 JSON 和交给本轮正文模型的只读结果。此处只计算，禁止扣款、发货或写入外部状态，重试可能再次调用。
+
+行动与正文一起提交。官方 MVU 结算时，同插件控制器的 `tick(ctx)` 可读 `ctx.playerAction?.name`、`requestId` 和 `data`。用程序独占字段保存结果，一轮由一个控制器处理同一行动。重生成和重试结算沿用行动，从该轮基线重新计算。普通文本没有行动数据。旧局封闭 schema 缺少顶层键时，控制器可用 `tick` 的 `add` 初始化自己明确声明为 `codeOnly` 的该键。宿主只在本次结算副本补充对应类型。
+
 ## 自定义玩法 `gameMode`
 
 检查 `ctx.tavern.capabilities?.gameMode === 1`，再注册

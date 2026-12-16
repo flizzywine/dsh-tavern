@@ -474,7 +474,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   } })
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
-  assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
+  assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1,
     bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1, streamingMedia: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
@@ -2487,4 +2487,28 @@ test('玩法配音共享普通气泡正文规则，仅日语追加按角色全�
     {path:own, speaker:'Ren', figure:undefined},
     {path:own, speaker:'Mira', figure:null},
   ])
+})
+
+test('玩家行动只调用本卡注册项，拒绝旧版本，卸载后失效', { skip: !cordis }, async t => {
+  let card = '/cards/a.json'
+  const h = await harness(t, {
+    cardScope: async () => new Map([['shop', { cards: ['/cards/a.json'] }]]),
+    cardPathOf: async () => card, readPendingTurn: async () => turnMaterial(),
+    readVariables: async () => ({ stat_data: { balance: 12 } })
+  })
+  const fiber = await h.root.plugin({ name: 'shop', inject: ['tavern'], apply(ctx) {
+    ctx.tavern.registerPlayerAction({ name: 'buy', prepare({ state }) {
+      return { text: '买茶', prompt: '已付款', data: { balance: state.variables.stat_data.balance - 1 } }
+    } })
+  } })
+  await tick()
+  const input = { gameId: 'game-1', owner: 'shop', name: 'buy', payload: { turn: 3, textVersion: 'key-3', balance: 999 } }
+  const prepared = await h.api.preparePlayerAction(input)
+  assert.equal(prepared.result.data.balance, 11)
+  await assert.rejects(h.api.preparePlayerAction({ ...input, payload: { turn: 3, textVersion: 'stale' } }), /版本/)
+  card = '/cards/b.json'
+  await assert.rejects(h.api.preparePlayerAction(input), /只能用于|关闭/)
+  await fiber.dispose()
+  assert.equal(prepared.current(), false)
+  await assert.rejects(h.api.preparePlayerAction(input), /未注册/)
 })

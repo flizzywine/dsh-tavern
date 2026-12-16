@@ -1060,6 +1060,11 @@
 					composer.input.setDraft(composer.text);
 				},
 				// Send text as the player's input; queued behind a reply already being written.
+				async submitAction(input) {
+					const { gameId, name, payload, requestId } = input || {};
+					composerFor({ gameId, text: "" }, "submitAction");
+					return rpc("submitPlayerAction", { plugin: ownerOf(this), name, payload, requestId }, gameId);
+				},
 				submitInput(input) {
 					let composer;
 					try { composer = composerFor(input, "submitInput"); } catch (error) { return Promise.reject(error); }

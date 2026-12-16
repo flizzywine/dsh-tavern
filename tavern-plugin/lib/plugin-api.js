@@ -170,6 +170,7 @@ export function createTavernPluginApi(deps) {
   const workbenchTaskEntries = new Map(), guideSources = new Map(), cardImporters = new Map()
   const cardImportTransforms = new Map()
   const gameSettingDefs = new Map(), speechProviders = new Map(), imageProviders = new Map()
+  const playerActions = new Map()
   const pricingProviders = new Map(), mvuSettlementProviders = new Map(), mvuControllers = new Map()
   const galleryProviders = new Map()
   const damperQuestionProviders = new Map(), loaderOrigins = new Map()
@@ -200,7 +201,7 @@ export function createTavernPluginApi(deps) {
 
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
-    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
+    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
@@ -798,6 +799,11 @@ export function createTavernPluginApi(deps) {
     },
 
     hostBehavior(input) { const owner = ownerOf(this); return owned(this, () => hostBehavior.register(owner, input), 'tavern.hostBehavior()') },
+    registerPlayerAction({ name, prepare } = {}) {
+      const owner = ownerOf(this)
+      if (typeof name !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(name) || typeof prepare !== 'function') throw new TypeError('行动需要有效的 name 和 prepare')
+      return register.call(this, playerActions, owner + '\u0000' + name, { owner, prepare }, 'tavern.registerPlayerAction()', '行动已注册')
+    },
     gameMode(input) { const owner = ownerOf(this); return owned(this, () => gameModes.register(owner, input), 'tavern.gameMode()') },
 
     get gameModeHandoff() {
@@ -2805,6 +2811,22 @@ export function createTavernPluginApi(deps) {
 
   const mvuProviderRegistered = owner => typeof owner === 'string' && Array.from(mvuSettlementProviders.values()).some(e => e.owner === owner)
 
+  async function preparePlayerAction({ gameId, owner, name, payload, requestId }) {
+    const key = owner + '\u0000' + name
+    const entry = playerActions.get(key)
+    if (!entry) throw new Error('行动未注册或已卸载')
+    await requireEnabledGame(owner, gameId)
+    const { turn, textVersion, busy, settled } = await turnState(gameId)
+    if (busy || (turn && !settled)) throw new Error('请等待正文和结算完成')
+    if (payload?.turn !== turn || (payload.textVersion || null) !== (textVersion || null)) throw new Error('行动版本已变化，请刷新后重新确认')
+    const material = turn ? await requireTurn(gameId, turn) : null
+    if (material && material.key !== textVersion) throw new Error('行动版本已变化')
+    const variables = material ? await deps.readVariables(material) : null
+    const state = { turn, textVersion, variables: structuredClone(variables) }
+    const result = await bounded(entry.prepare({ gameId, requestId, payload: structuredClone(payload), state }), '玩家行动 ' + name)
+    return { result, variables, current: () => playerActions.get(key) === entry }
+  }
+
   async function mvuControllersFor(gameId) {
     if (!mvuControllers.size) return []
     const choices = await choicesFor(gameId)
@@ -2962,7 +2984,7 @@ export function createTavernPluginApi(deps) {
 
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
-    mvuProvider, mvuProviderActive, mvuProviderRegistered, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
+    mvuProvider, mvuProviderActive, mvuProviderRegistered, preparePlayerAction, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
     toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,

@@ -99,7 +99,10 @@ export function createMvuSettlementEngine(deps) {
       ?? snapshot.mvuVisibility
       ?? snapshot.mvu?.visibility
       ?? null
+    const playerAction = mvuTarget.message.playerAction
+    if (playerAction && !mvuControllers.some(c => c.owner === playerAction.owner && c.tick)) throw new Error('行动插件未启用，请恢复插件后重新结算')
     const settlementInput = {
+      ...(playerAction ? { playerAction } : {}),
       onSubmission: submission => saveDelivery(submission),
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),
       guidance: mvuTarget.message.mvu.guidance || '',

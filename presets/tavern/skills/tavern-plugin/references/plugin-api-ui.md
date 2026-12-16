@@ -420,6 +420,12 @@ ctx.tavernUi.registerComposerTool({
 - 活动面板展开时宿主要把这一行收起来（`hidden`），所以承载的功能要能在别处完整操作；点击后用 `openPanel()` 打开完整界面。
 - 宿主版本低于第 10 版时这个方法是 `undefined`：插件应退回 `registerComposerSlot`，不要直接调用。
 
+## `submitAction({ gameId, name, payload, requestId })`
+
+配合同一插件在服务端注册的 `registerPlayerAction` 使用。旧版没有此方法时禁用确认按钮。展示预览时记录本局的 `turn` 和 `textVersion`，确认时随选择一起放入 `payload`。每次确认生成唯一 `requestId`，等待期间禁用重复提交。取消预览不调用此接口。
+
+Promise 在玩家输入、正文与行动一起保存后返回 `{ ok: true, requestId, text, data }`。后台结算另行完成，用 `watchTurnState` 观察。断线或超时用相同请求号和原参数重试，已提交的行动直接返回原结果。版本过期时刷新预览并重新确认。正文已保存但后台失败时只重试结算。已提交的行动输入不能改写，要更换行动请先回退。
+
 ## `setInput({ gameId, text })`、`submitInput({ gameId, text })`（第 2 版）
 
 `setInput` 把文字填进这一局的输入框，不发送，玩家可以改了再发。`submitInput` 直接作为玩家输入发送并生成正文，返回 Promise（提交后完成，不等正文写完；要等结果用 `watchTurnState`）。正在生成时会排在当前这轮之后。这一局没有在当前页面打开时报错。

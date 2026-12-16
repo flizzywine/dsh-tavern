@@ -1298,3 +1298,24 @@ test('读取 checkpoint 历史版本遇到存储损坏等非缺失错误时拒�
     { code: 'CHAT_STORAGE_DAMAGED' }
   )
 })
+
+test('重生成沿用已确认行动与付款前变量，回退删除该行动', async () => {
+  const h = harness({ checkpoint: true, journal: true })
+  h.chat.mvu = { enabled: true, owner: 'official' }
+  const action = { owner: 'shop', name: 'buy', requestId: 'receipt', data: { price: 3 }, prompt: '已付三元' }
+  Object.assign(h.chat.messages[1], { playerActionId: 'receipt', variables: [{ stat_data: { balance: 10 } }] })
+  Object.assign(h.chat.messages[2], { playerAction: action, variables: [{ stat_data: { balance: 7 } }] })
+  const prepare = h.options.prepareRegenerationFrame
+  h.options.prepareRegenerationFrame = input => {
+    assert.deepEqual(input.replayAction, action)
+    return prepare(input)
+  }
+  const result = await h.create().regenerate('chat', '', 'session')
+  assert.equal(result.messages.length, 3)
+  assert.deepEqual(result.messages.at(-1).playerAction, action)
+  assert.equal(result.messages.at(-1).variables[0].stat_data.balance, 10)
+  const rolled = await h.create().rollback('session', 'chat')
+  assert.equal(rolled.messages.some(row => row.playerAction || row.playerActionId), false)
+  await h.create().undoRollback("session", "chat")
+  assert.deepEqual(h.chat.messages.at(-1).playerAction, action)
+})

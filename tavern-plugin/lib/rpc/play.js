@@ -58,6 +58,9 @@ export function createPlayHandlers(deps) {
     return work
   }
   return {
+    async submitPlayerAction(args) {
+      return deps.playerActions.submit(args)
+    },
     async appendPlayerInput(args) {
       return await turnOrchestrator.appendUser({ sessionId: str(args?.sessionId), requestId: str(args?.requestId),
         userText: str(args?.text ?? args?.userText), userContent: args?.userContent })

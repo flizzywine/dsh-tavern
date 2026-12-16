@@ -76,11 +76,12 @@ export function regenerationInputText(userText, guidance, rewriteBody) {
   return input + (guide !== '' ? '\n\n' + promptSection('turn_extra_request', guide) : '')
 }
 
-async function candidateRegenerationFrame(chat, operationId, nativeTurn, storyTurn, inputText, prepareFrame, reuse = null, priorScriptReference = null, scriptUserText = '') {
+async function candidateRegenerationFrame(chat, operationId, nativeTurn, storyTurn, inputText, prepareFrame, reuse = null, priorScriptReference = null, scriptUserText = '', replayAction = null) {
   if (typeof prepareFrame !== 'function') throw new Error('当前宿主未提供正文重新生成准备接口')
   const prepared = reuse?.frame
     ? { frame: reuse.frame, userText: str(frameUserInput(reuse.frame).projectedText) }
     : await prepareFrame({
+      ...(replayAction ? { replayAction } : {}),
       ...(isObj(reuse?.arguments) ? reuse.arguments : {}),
       sessionId: chat.sessionId, turn: nativeTurn, storyTurn, requestId: 'regeneration:' + operationId,
       userText: inputText, userContent: { role: 'user', content: [{ type: 'text', text: inputText }] },
@@ -532,7 +533,7 @@ export function createRoundHistory({
     const candidateFrame = await stage('regen.prepare-frame', () => candidateRegenerationFrame(
       originalChat, operationId, candidateTurn, storyTurn, syntheticText, prepareRegenerationFrame,
       cached?.key === cacheKey ? cached : (cacheProbe?.arguments ? { arguments: cacheProbe.arguments } : null),
-      priorScriptReference, originalUserText
+      priorScriptReference, originalUserText, msgs0[oldAssistantIndex]?.playerAction
     ))
     const previewScriptState = candidateFrame?.source?.regenerationState?.scriptState
     const previewPrepared = previewScriptState?.prepared
