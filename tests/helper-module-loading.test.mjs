@@ -30,7 +30,7 @@ function harness(scripts, onAppend, ready = Promise.resolve()) {
     waitGlobalInitialized: async name => { events.push(['global', name]) },
     addEventListener(name, handler) {
       if (name === 'error') listeners.add(handler)
-      else { assert.equal(name, 'pagehide'); lifecycleListeners.set(name, handler) }
+      else { assert.ok(['pagehide', 'unload'].includes(name), name); lifecycleListeners.set(name, handler) }
     },
     removeEventListener(name, handler) {
       if (name === 'error') listeners.delete(handler)
