@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync, appendFileSync, rmSync, rmdirS
 import { join, dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { once } from 'node:events'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { inflateRawSync } from 'node:zlib'
@@ -11,6 +12,35 @@ import { waitForOwnedExit } from './processes.mjs'
 import { hasInstalledBridge, hasNextTavern, readManifest } from './state.mjs'
 import { downloadInstaller } from './installer-download.mjs'
 import { recordProfileContinuation } from './startup-profile.mjs'
+import { tavernScript } from './shortcut.mjs'
+
+const execFileAsync = promisify(execFile)
+
+export async function stopStandaloneTavernService(request, { log = () => {}, run = execFileAsync, resolveScript = tavernScript } = {}) {
+  if (request.host === 'next' || request.mode !== 'link') return false
+  const home = request.home || dirname(resolve(request.stateDir))
+  const pidFile = join(home, 'logs', 'tavern.pid.json')
+  if (!existsSync(pidFile)) return false
+  try {
+    const tavernDir = join(request.profilesRoot, 'tavern')
+    if (!existsSync(tavernDir) || realpathSync(request.targetDir) !== realpathSync(tavernDir)) return false
+  } catch {
+    return false
+  }
+  const script = resolveScript(request.profilesRoot)
+  const env = {
+    ...process.env,
+    DSH_HOME: home,
+    DSH_TAVERN_RUNTIME_HOST: 'desktop',
+    ...(request.relaunch ? { DSH_DESKTOP_APP_EXECUTABLE: request.relaunch } : {}),
+    ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+  }
+  for (const key of ['DSH_PROFILE', 'DSH_PROFILE_DIR']) delete env[key]
+  const args = [...(process.versions.electron ? ['--expose-internals'] : []), script, 'stop', '--recorded-only']
+  await run(process.execPath, args, { env, windowsHide: true, timeout: 15000 })
+  log('已停止残留的独立酒馆服务。')
+  return true
+}
 
 function summarizeTranscriptError(transcriptPath) {
   try {
@@ -208,7 +238,7 @@ async function performJob(request, options) {
 /** Run outside the profiles tree; never relaunch an app after failed recovery. */
 export async function runSwitchJob(job, {
   wait = waitForExit, waitOwned = waitForOwnedExit, perform = performJob,
-  relaunch = relaunchApp,
+  relaunch = relaunchApp, stopStandalone = stopStandaloneTavernService,
 } = {}) {
   const lock = dirname(job)
   try { writeFileSync(join(lock, 'worker.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }), { flag: 'wx', mode: 0o600 }) } catch {}
@@ -248,6 +278,11 @@ export async function runSwitchJob(job, {
       } } })
       log(JSON.stringify(result))
       if (request.host !== 'next' && ['link', 'unlink'].includes(request.mode)) {
+        if (request.mode === 'link') {
+          try { await stopStandalone(request, { log }) } catch (error) {
+            log(`清理残留独立酒馆服务失败（继续重启桌面）：${error?.message || error}`)
+          }
+        }
         try { recordProfileContinuation(request.home || dirname(resolve(request.stateDir)), request.mode === 'link' ? 'tavern' : 'desktop') } catch {}
       }
       const message = stagedUpdate ? '酒馆更新完成。' : request.mode === 'install' ? '酒馆安装完成。' : '切换完成。'

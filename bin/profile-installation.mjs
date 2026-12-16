@@ -326,7 +326,14 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
   if (host === 'cli') assertCompatibleDshVersion(adaptedDshVersion, host)
   requireCommand('pnpm', '请运行 npm install -g pnpm')
   verifySource()
-  if (host === 'cli' && existsSync(path.join(LOG_DIR, 'tavern.pid.json'))) await stopService()
+  if (existsSync(path.join(LOG_DIR, 'tavern.pid.json'))) {
+    if (host === 'cli') await stopService()
+    else if (host === 'desktop' || host === 'next') {
+      try { await stopService({ onlyRecorded: true }) } catch (error) {
+        console.warn(`停止已有独立酒馆服务失败（继续安装）：${error?.message || error}`)
+      }
+    }
+  }
   if (host === 'cli' && migrateCliHome({ source: LEGACY_DSH_ROOT, target: DSH_ROOT })) {
     console.log(`已复制旧 CLI 配置与游戏数据到 ${DSH_ROOT}；原数据保持不变。`)
   }

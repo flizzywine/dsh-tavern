@@ -274,15 +274,32 @@ function stopPermissionMessage(pid) {
   return `无法停止 DSH Tavern：PID ${pid} 权限不足。该 PID 可能已被其他进程复用（例如在沙箱的临时 PID 命名空间里启动后留下的记录），请手动确认；确认不是酒馆服务时可删除 ${PID_FILE} 后重试。`
 }
 
-export async function stopService() {
-  verifyProfile()
-  const state = await serviceState()
-  if (!state.record) {
-    if (state.portOpen) {
-      throw new Error(`端口 ${state.port} 已被未识别的进程占用，拒绝停止。`)
+export async function stopService({ onlyRecorded = false } = {}) {
+  if (!onlyRecorded) verifyProfile()
+  let state
+  if (onlyRecorded) {
+    const record = readPidRecord()
+    if (!record) return false
+    const identity = inspectRecordedProcess(record)
+    if (identity !== 'owned') {
+      if (identity !== 'unknown') {
+        removePidRecord()
+        console.log(`已清理不可用的服务记录：PID ${record.pid}（该 PID 不再指向本酒馆服务）。`)
+      }
+      return false
     }
-    console.log('DSH Tavern 已停止。')
-    return
+    const port = Number.isSafeInteger(record.port) ? record.port : CLI_PORT
+    const bindHost = resolveBindHost(record.bindHost ?? DEFAULT_BIND_HOST)
+    state = { port, bindHost, record }
+  } else {
+    state = await serviceState()
+    if (!state.record) {
+      if (state.portOpen) {
+        throw new Error(`端口 ${state.port} 已被未识别的进程占用，拒绝停止。`)
+      }
+      console.log('DSH Tavern 已停止。')
+      return false
+    }
   }
 
   if (process.platform === 'win32') {
@@ -314,7 +331,7 @@ export async function stopService() {
     if (!(await isPortOpen(state.port, state.bindHost)) && inspectRecordedProcess(state.record) !== 'owned') {
       removePidRecord()
       console.log('DSH Tavern 已停止。')
-      return
+      return true
     }
     await sleep(100)
   }

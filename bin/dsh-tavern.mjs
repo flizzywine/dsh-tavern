@@ -126,7 +126,7 @@ async function main() {
       }
       break
     case 'stop':
-      await (await import('./service-lifecycle.mjs')).stopService()
+      await (await import('./service-lifecycle.mjs')).stopService({ onlyRecorded: args.includes('--recorded-only') })
       break
     case 'restart':
       {
