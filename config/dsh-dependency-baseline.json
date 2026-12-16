@@ -3,6 +3,9 @@
     "@deepseek-ai/dsh-client-locale",
     "@deepseek-ai/dsh-client-ui-slots"
   ],
+  "android/native/shims/source-update.mjs": [
+    "@deepseek-ai/dsh"
+  ],
   "android/native/shims/termux-preload.cjs": [
     "@deepseek-ai/node-addon-system/flock"
   ],
