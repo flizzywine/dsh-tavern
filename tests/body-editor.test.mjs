@@ -26,6 +26,27 @@ function fixture(text = '原正文', seeded = false) {
     change(fn) { fn(chat) } }
 }
 
+test('编辑普通或已启用宿主正则的插件正文时使用当前身份，未启用的插件正文维持原样', async () => {
+  for (const flags of [{}, { bodyRegenerationProcessed: true, bodyHostRegexApplied: true }, { bodyRegenerationProcessed: true }]) {
+    const h = fixture()
+    h.change(chat => {
+      chat.cardName = 'A+B'
+      chat.macroState = { userName: 'U.1' }
+      Object.assign(chat.messages.at(-1), flags)
+    })
+    const editor = createBodyEditor({ ...h.options, project: (text, chat) => projectReplyLayers(text, {
+      charName: chat.cardName, macroState: chat.macroState,
+      regexScripts: [{ findRegex: '/{{char}} {{user}}/', replaceString: 'matched', placement: [2], substituteRegex: 2 }]
+    }) })
+    const edit = await editor.read(h.session.id)
+    await editor.save(h.session.id, { token: edit.token, texts: ['A+B U.1'] })
+    const row = h.chat.messages.at(-1)
+    assert.equal(row.sourceText, 'A+B U.1')
+    assert.equal(row.text, flags.bodyRegenerationProcessed && !flags.bodyHostRegexApplied ? 'A+B U.1' : 'matched')
+    assert.equal(row.displayText, row.text)
+  }
+})
+
 test('stale tabs, blank text and new HTML reject without writes; a running turn queues instead', async () => {
   const h = fixture(), edit = await h.editor.read(h.session.id), original = structuredClone(h.chat)
   for (const input of [{ token: 'stale', texts: ['新'] }, { token: edit.token, texts: [''] }, { token: edit.token, texts: ['<div>注入</div>'] }, { token: edit.token, texts: [] }]) await assert.rejects(h.editor.save(h.session.id, input))

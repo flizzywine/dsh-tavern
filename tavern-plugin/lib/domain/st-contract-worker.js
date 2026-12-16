@@ -1,12 +1,11 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { createTavernRegexEngine } from './tavern-regex-engine.js'
 
-const { regexFromString, applyTavernRegexText } = createTavernRegexEngine()
+const { regexFromString, applyTavernRegexText, substituteModeOf } = createTavernRegexEngine()
 try {
   const { op, input } = workerData
   for (const rule of input.pluginRegexScripts || input.regexScripts || []) {
-    const mode = Number(rule.substituteRegex ?? rule.substitute_regex ?? 0)
-    if (mode !== 1 && mode !== 2) regexFromString(rule.findRegex)
+    if (substituteModeOf(rule) === 0) regexFromString(rule.findRegex)
   }
   let result
   if (op === 'regex') {

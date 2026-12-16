@@ -122,3 +122,47 @@ test('preserves substituteRegex and placements 3/5/6 across import, write, read 
   })
   assert.equal(preview.text, 'hi {{char}} U')
 })
+
+test('试运行从当前会话解析身份，临时名字按字段覆盖，不写入规则或存档', async () => {
+  const chat = { ...sampleChat(), cardName: 'A+B', macroState: { userName: 'P.1' } }
+  const h = harness({ chat })
+  const before = h.store.current()
+  const handlers = createRegexHandlers({ regexManager: h.manager, str: String })
+  const request = {
+    sessionId: 'session-1', placement: 5, depth: 2, isMarkdown: false, text: 'A+B: P.1',
+    scripts: [{ placement: [5], findRegex: '/{{char}}: (.*)/g', substituteRegex: 2, trimStrings: ['{{user}}'],
+      minDepth: 2, maxDepth: 2, promptOnly: true, replaceString: '[$1]' }]
+  }
+  assert.equal((await handlers.previewRegexScripts(request)).text, '[]')
+  const data = await handlers.getRegexManager({ sessionId: 'session-1' })
+  assert.deepEqual(data.previewIdentity, { charName: 'A+B', userName: 'P.1' })
+  assert.equal((await handlers.previewRegexScripts({ ...request, charName: 'Z+', text: 'Z+: P.1' })).text, '[]')
+  assert.equal((await handlers.previewRegexScripts({ ...request, sessionId: '', charName: 'Z+', userName: 'U', text: 'Z+: U' })).text, '[]')
+  assert.equal((await handlers.previewRegexScripts(request)).text, '[]')
+  assert.deepEqual(h.updates, [])
+  assert.deepEqual(h.store.current(), before)
+})
+
+test('试运行能区分位置、层、深度筛掉的规则与实际未命中，不丢失编译警告', async () => {
+  const h = harness({ chat: null })
+  const script = { placement: [6], findRegex: 'X', replaceString: 'Y' }
+  const result = await h.manager.preview({ placement: 6, depth: 1, isMarkdown: true, text: 'X', scripts: [
+    { ...script, placement: [5] }, { ...script, promptOnly: true }, { ...script, minDepth: 2 },
+    { ...script, enabled: false }, { ...script, findRegex: 'Z' }, { ...script, findRegex: '[' }, script
+  ] })
+  assert.equal(result.text, 'Y')
+  assert.equal(result.warnings.length, 1)
+  assert.equal(result.applied[0].index, 6)
+  assert.deepEqual(result.skipped, { placement: 1, layer: 1, depth: 1, disabled: 1 })
+})
+
+test('试运行只对确实需要姓名的规则提示缺少身份，跳过转义字面量与组名', async () => {
+  const h = harness({ chat: null })
+  const rule = { placement: [2], substituteRegex: 2, replaceString: 'ok' }
+  const { text, skipped } = await h.manager.preview({ text: 'a <user>', scripts: [
+    { ...rule, findRegex: '/{{char}}/g' }, { ...rule, findRegex: 'ok', trimStrings: ['<user>'] },
+    { ...rule, findRegex: '/(?<char>a)/g' }, { ...rule, findRegex: '/\\<user>/g' }
+  ] })
+  assert.deepEqual(skipped, { identity: 2 })
+  assert.equal(text, 'ok ok')
+})

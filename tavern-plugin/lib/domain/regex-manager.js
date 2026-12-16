@@ -173,6 +173,24 @@ function presetScriptsOf(chat) {
   return Array.isArray(snapshot?.regexScripts) ? snapshot.regexScripts : []
 }
 
+// Names only: do not expose chat variables or the character definition to the tester.
+function previewIdentity(chat) {
+  const charName = str(chat?.cardName || chat?.cardDefinitionSnapshot?.name)
+  const userName = str(chat?.macroState?.userName || chat?.playerPersona?.name)
+  return { ...(charName ? { charName } : {}), ...(userName ? { userName } : {}) }
+}
+
+// Explain the engine's filters without modifying the rule or forcing it to run.
+function previewSkipReason(script, options) {
+  if (!script.enabled) return 'disabled'
+  if (!script.placement.includes(options.placement)) return 'placement'
+  if (script.markdownOnly !== script.promptOnly && script.markdownOnly !== options.isMarkdown) return 'layer'
+  if (options.isEdit && !script.runOnEdit) return 'edit'
+  if ((script.minDepth !== null && options.depth < script.minDepth) || (script.maxDepth !== null && options.depth > script.maxDepth)) return 'depth'
+  if (!script.findRegex.trim()) return 'empty'
+  return null
+}
+
 /**
  * `regexSettings` owns global persistence, `legacyLibrary` is only used once to
  * move old inert imports into global rules, `readCardSources` returns raw card
@@ -238,6 +256,11 @@ export function createRegexManager({ regexSettings, legacyLibrary, chatForSessio
     return { mode: str(chat.mode), preset, card }
   }
 
+  async function sessionChat(sessionId) {
+    if (!str(sessionId)) return null
+    try { return await chatForSession(sessionId) } catch { return null }
+  }
+
   async function read(sessionId) {
     let regexes = await regexSettings.read()
     let migrated = 0
@@ -248,15 +271,13 @@ export function createRegexManager({ regexSettings, legacyLibrary, chatForSessio
     } catch (error) {
       warning = str(error && error.message || error)
     }
-    let chat = null
-    if (str(sessionId) !== '') {
-      try { chat = await chatForSession(sessionId) } catch { chat = null }
-    }
+    const chat = await sessionChat(sessionId)
     const overrides = normalizeRegexOverrides(chat && chat.regexOverrides)
     const session = await projectSession(chat, overrides)
     return {
       sessionId: str(sessionId),
       mode: session.mode,
+      previewIdentity: previewIdentity(chat),
       revision: regexRevision(regexes),
       global: regexes.map(function (script, index) { return regexEntry('global', script, index, null) }),
       preset: session.preset,
@@ -356,22 +377,30 @@ export function createRegexManager({ regexSettings, legacyLibrary, chatForSessio
     return await setOverrides({ sessionId, changes: [{ source, key, enabled }] })
   }
 
-  async function preview({ text, scripts, placement, depth, isMarkdown, isEdit, charName, userName }) {
-    const list = (Array.isArray(scripts) ? scripts : [])
-      .map(function (script, index) { return normalizeRegexScript(script, index) })
-      .filter(function (script) { return script.findRegex.trim() !== '' })
+  async function preview({ sessionId, text, scripts, placement, depth, isMarkdown, isEdit, charName, userName }) {
+    // A preview must never run a legacy migration or save temporary identities.
+    const identity = !charName || !userName ? previewIdentity(await sessionChat(sessionId)) : {}
+    if (charName) identity.charName = str(charName)
+    if (userName) identity.userName = str(userName)
+    const options = { ...identity, placement: Number(placement) || 2, depth: numberOrNull(depth) ?? 0,
+      isMarkdown: isMarkdown !== false, isEdit: isEdit === true }
+    const skipped = {}
+    const list = (Array.isArray(scripts) ? scripts : []).map((raw, index) => {
+      const script = normalizeRegexScript(raw, index)
+      const reason = previewSkipReason(script, options)
+      if (reason) skipped[reason] = (skipped[reason] || 0) + 1
+      // Keep the original indexes for the full-chain source labels.
+      if (!script.findRegex.trim()) script.enabled = false
+      return script
+    })
     const result = applyTavernRegexText(str(text), list, {
-      placement: Number(placement) || 2,
-      depth: Number(depth) || 0,
-      isMarkdown: isMarkdown !== false,
-      isEdit: isEdit === true,
-      ...(charName !== undefined ? { charName: str(charName) } : {}),
-      ...(userName !== undefined ? { userName: str(userName) } : {})
+      ...options, onMissingIdentity() { skipped.identity = (skipped.identity || 0) + 1 }
     })
     return {
       text: result.text,
       changed: result.changed,
       applied: result.applied,
+      skipped,
       warnings: result.warnings
     }
   }

@@ -34,6 +34,7 @@ export function createRegexHandlers({ regexManager, str }) {
     },
     async previewRegexScripts(args) {
       return await regexManager.preview({
+        sessionId: args?.sessionId,
         text: args && args.text,
         scripts: args && args.scripts,
         placement: args && args.placement,

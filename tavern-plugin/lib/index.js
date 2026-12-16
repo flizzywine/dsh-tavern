@@ -2629,7 +2629,7 @@ export async function apply(ctx, config) {
       projectPluginTurnContext, pluginApi, readPromptTemplateGlobalVariables, readCardExtensions, runtimePrompt
     }),
     prepareRegenerationReply: async ({ text, hostRegex, regexChat, pluginRegexScripts, projectionWarning }) =>
-      projectPluginBody(text, { hostRegex, pluginRegexScripts, projectionWarning, regexScripts: hostRegex ? await replyRegexScripts(regexChat) : undefined }),
+      projectPluginBody(text, { hostRegex, regexChat, pluginRegexScripts, projectionWarning, regexScripts: hostRegex ? await replyRegexScripts(regexChat) : undefined }),
     notifyRegeneration: (sessionId, { turn }) => { clearLiveDamperState(sessionId); notifyPluginTimeline(sessionId, 'regenerate', { turn }) },
     present: presentStory,
     trace: requestPerformance,

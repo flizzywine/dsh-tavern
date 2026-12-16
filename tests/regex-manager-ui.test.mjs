@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
+import { createRegexManager } from '../tavern-plugin/lib/domain/regex-manager.js'
+import { createRegexHandlers } from '../tavern-plugin/lib/rpc/regex.js'
 
 const source = await readFile(new URL('../tavern-plugin/src/client/features/regex-library.js', import.meta.url), 'utf8')
 const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
@@ -34,7 +36,7 @@ const DATA = {
   }
 }
 
-test('正则库页面：三来源、开关、本局覆盖、新建与试运行', { timeout: 60000 }, async t => {
+async function openLibrary(t, data = DATA, preview) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 520, height: 1100 }, acceptDownloads: true })
@@ -45,11 +47,12 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   await page.goto('http://tavern.test/')
   await page.addStyleTag({ content: ':root{--dsw-alias-label-primary:#2b2520;--dsw-alias-label-secondary:#6d645a;--dsw-alias-label-tertiary:#9a9085;--dsw-alias-border-l2:#e7dfd3;--dsw-alias-bg-base:#fffdfa;--dsw-specific-input-major:#fffefc;--dsw-specific-input-minor:#faf5ee;--dsw-specific-sidebar-fill:#fbf8f2;--dsw-alias-interactive-bg-hover:#f6f0e8;--dsw-alias-label-primary-foreground:#fff;--dsh-tavern-accent:#c96442;--dsh-tavern-accent-soft:#f8eae2;--dsh-tavern-accent-border:#e9c5b6;--dsh-tavern-font-sans:system-ui;}\n' + css })
   await page.addScriptTag({ content: await browserReactScript() })
+  if (preview) await page.exposeFunction('previewViaHost', preview)
   await page.addScriptTag({ content: `
     var React = modules.react;
     window.__calls = [];
-    window.__data = ${JSON.stringify(DATA)};
-    window.rpc = async function (method, args) {
+    window.__data = ${JSON.stringify(data)};
+    window.rpc = async function (method, args, sessionId) {
       window.__calls.push({ method: method, args: JSON.parse(JSON.stringify(args || {})) });
       if (method === 'getRegexManager') return JSON.parse(JSON.stringify(window.__data));
       if (method === 'writeGlobalRegexes') {
@@ -80,6 +83,7 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
         }
         return { overrides: JSON.parse(JSON.stringify(window.__data.overrides)) };
       }
+      if (method === 'previewRegexScripts' && window.previewViaHost) return window.previewViaHost({ ...args, sessionId });
       if (method === 'previewRegexScripts') return { text: 'PREVIEW', changed: true, applied: [{ index: 0, id: 'x', name: 'x', matches: 2 }], warnings: [] };
       if (method === 'importRegexes') return { imported: 0, revision: window.__data.revision, global: window.__data.global };
       throw new Error('unexpected RPC: ' + method);
@@ -102,6 +106,11 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
       React.createElement(RegexLibraryTab, { scope: { sessionId: 's1' }, visible: true }))
   })
   await page.waitForSelector('text=全局正则')
+  return { page, errors }
+}
+
+test('正则库页面：三来源、开关、本局覆盖、新建与试运行', { timeout: 60000 }, async t => {
+  const { page, errors } = await openLibrary(t)
   const text = () => page.locator('#root').innerText()
   assert.match(await text(), /全局正则/)
   assert.match(await text(), /预设 · P/)
@@ -150,7 +159,7 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   await page.locator('.dsh-tavern-rx-row.src-global').first().locator('.dsh-tavern-rx-row-head').evaluate(element => element.click())
   await page.waitForTimeout(100)
   await page.locator('.dsh-tavern-rx-row.src-global').first().locator('.dsh-tavern-rx-test > summary').evaluate(element => element.click())
-  await page.locator('.dsh-tavern-rx-row.src-global').first().locator('.dsh-tavern-rx-test button').evaluate(element => element.click())
+  await page.locator('.dsh-tavern-rx-row.src-global').first().locator('.dsh-tavern-rx-test').getByRole('button', { name: '运行', exact: true }).click()
   await page.waitForFunction(() => window.__calls.some(call => call.method === 'previewRegexScripts'))
   const previewed = await page.evaluate(() => window.__calls.find(call => call.method === 'previewRegexScripts').args)
   assert.equal(previewed.scripts.length, 1)
@@ -167,9 +176,9 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   // chain preview runs through the host RPC
   await page.locator('.dsh-tavern-rx-chain > summary').evaluate(element => element.click())
   assert.equal(await page.locator('.dsh-tavern-rx-chain').getAttribute('open'), '')
-  await page.locator('.dsh-tavern-rx-chain').getByRole('button', { name: '运行' }).evaluate(element => element.click())
-  await page.waitForFunction(() => window.__calls.some(call => call.method === 'previewRegexScripts'))
-  await page.waitForSelector('text=PREVIEW')
+  await page.locator('.dsh-tavern-rx-chain').getByRole('button', { name: '运行', exact: true }).click()
+  await page.waitForFunction(() => window.__calls.filter(call => call.method === 'previewRegexScripts').length === 2)
+  assert.equal(await page.locator('.dsh-tavern-rx-chain .dsh-tavern-rx-test-out').innerText(), 'PREVIEW')
 
   // multi-select: a row checkbox selects without expanding the row, select-all follows the current filters
   const presetRow = page.locator('.dsh-tavern-rx-row.src-preset')
@@ -213,5 +222,54 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   await page.locator('.dsh-tavern-rx-bulk').getByRole('button', { name: '删除' }).evaluate(element => element.click())
   await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-notice')?.textContent.includes('不能在这里删除'))
   assert.equal(await page.locator('.dsh-tavern-rx-row.src-preset').count(), 1)
+  assert.deepEqual(errors, [])
+})
+
+test('试运行：世界书单条使用本局身份，推理全链可更换位置、深度和临时名字', { timeout: 30000 }, async t => {
+  const data = structuredClone(DATA)
+  data.previewIdentity = { charName: 'A+B', userName: 'P.1' }
+  Object.assign(data.global[0], { placement: [5], markdownOnly: false, findRegex: '/{{char}}/g', substituteRegex: 2, replaceString: 'WI' })
+  Object.assign(data.preset.scripts[0], { placement: [6], promptOnly: false, markdownOnly: true, minDepth: 2, findRegex: '/{{user}}/g', substituteRegex: 2, replaceString: 'STEP' })
+  Object.assign(data.card.scripts[0], { placement: [6], findRegex: 'STEP', replaceString: 'DONE' })
+  const regexManager = createRegexManager({ chatForSession: async id => id === 's1' ? { mode: 'story', cardName: 'A+B', macroState: { userName: 'P.1' } } : null, groupOfMode: () => 'play' })
+  const { page, errors } = await openLibrary(t, data, createRegexHandlers({ regexManager, str: String }).previewRegexScripts)
+  const run = async panel => {
+    await panel.getByRole('button', { name: '运行', exact: true }).click()
+    return panel.locator('.dsh-tavern-rx-test-out').innerText()
+  }
+  const single = page.locator('.src-global .dsh-tavern-rx-test')
+  await page.locator('.src-global .dsh-tavern-rx-row-head').click()
+  await single.locator('summary').click()
+  await single.locator('textarea').fill('A+B vs AAAB')
+  assert.equal(await run(single), 'WI vs AAAB')
+  const request = await page.evaluate(() => window.__calls.at(-1).args)
+  assert.equal(request.placement, 5)
+  assert.equal(request.isMarkdown, false)
+  await single.getByRole('textbox', { name: '角色名' }).fill('Temp')
+  await single.locator('textarea').fill('Temp vs A+B')
+  assert.equal(await run(single), 'WI vs A+B')
+  await single.getByRole('button', { name: /试运行位置/ }).click()
+  await page.getByRole('menuitemradio', { name: '用户输入' }).click()
+  await single.getByRole('textbox', { name: '试运行深度' }).fill('3')
+  assert.equal(await run(single), 'Temp vs A+B')
+  assert.match(await single.innerText(), /位置不符/)
+  assert.equal(await page.evaluate(() => window.__calls.at(-1).args.depth), 3)
+
+  const chain = page.locator('.dsh-tavern-rx-chain')
+  await chain.locator('summary').click()
+  await chain.getByRole('button', { name: /试运行位置/ }).click()
+  await page.getByRole('menuitemradio', { name: '推理' }).click()
+  await chain.locator('textarea').fill('Q+2')
+  await chain.getByRole('textbox', { name: '玩家名' }).fill('Q+2')
+  assert.equal(await run(chain), 'Q+2')
+  assert.match(await chain.innerText(), /深度不符/)
+  await chain.getByRole('textbox', { name: '试运行深度' }).fill('2')
+  assert.equal(await run(chain), 'DONE')
+  assert.deepEqual(await chain.locator('.dsh-tavern-rx-step-name').allTextContents(), ['预设 · 预设A', '人物卡 · 卡A'])
+  await chain.getByRole('button', { name: /作用层/ }).click()
+  await page.getByRole('menuitemradio', { name: '上下文层' }).click()
+  assert.equal(await run(chain), 'Q+2')
+  assert.match(await chain.innerText(), /作用层不符/)
+  assert.equal(await page.evaluate(() => window.__calls.every(call => ['getRegexManager', 'previewRegexScripts'].includes(call.method))), true)
   assert.deepEqual(errors, [])
 })

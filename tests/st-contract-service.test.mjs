@@ -37,6 +37,17 @@ test('plugin projection composes plugin then opt-in host rules independently per
   assert.equal(disabled.sessionText, 'body')
 })
 
+test('重生成投影按当前会话身份处理宿主和插件规则，工作线程与直接投影一致', async () => {
+  const regexScripts = [{ placement: [2], findRegex: '/(?<char><char>) {{ user }}/u', replaceString: 'hi $<char>', substituteRegex: 'ESCAPED' }]
+  const identity = { cardName: 'A+B', macroState: { userName: 'P.1' } }
+  for (const options of [{ regexScripts, hostRegex: true }, { pluginRegexScripts: regexScripts, hostRegex: false }]) {
+    const result = await projectPluginBody('A+B P.1', { ...options, regexChat: identity })
+    assert.deepEqual(result.warnings, [])
+    assert.equal(result.sessionText, 'hi A+B')
+    assert.equal(result.displayText, result.sessionText)
+  }
+})
+
 test('invalid, empty and runaway projections retain the original body with a warning', async () => {
   for (const [text, options] of [
     ['body', { projectionWarning: 'invalid rules' }],

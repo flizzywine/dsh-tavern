@@ -32,18 +32,6 @@ function installTavernHelperRegexApi(options) {
     return state.character !== null && typeof state.character === 'object' && !Array.isArray(state.character)
   }
 
-  function substituteIdentity(value, state, characterName, escape = false) {
-    function replacement(value) {
-      const text = String(value)
-      return escape ? text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : text
-    }
-    return String(value ?? '').replace(/{{\s*(user|char)\s*}}/gi, function (_match, name) {
-      return replacement(name.toLowerCase() === 'user'
-        ? state.playerName || '你'
-        : characterName ?? (state.characterName || state.character?.name || state.character?.data?.name || '角色'))
-    })
-  }
-
   target.isCharacterTavernRegexesEnabled = function () {
     return boundCharacter(options.context() || {})
   }
@@ -62,15 +50,19 @@ function installTavernHelperRegexApi(options) {
     // when the host supplies that group. No state or stored message is modified.
     const scripts = list(groups.global).concat(list(groups.preset), boundCharacter(state) ? list(groups.character) : [])
       .filter(script => script && typeof script === 'object')
+    const identity = {
+      charName: settings.character_name ?? (state.characterName || state.character?.name || state.character?.data?.name || '角色'),
+      userName: (typeof state.chatVariables?.playerName === 'string' && state.chatVariables.playerName.trim()) || state.playerName || '你'
+    }
     const result = engine.applyTavernRegexText(value, scripts, {
       placement: placements[source], isMarkdown: destination === 'display', isEdit: false,
       depth: settings.depth, ignoreDepth: settings.depth === undefined,
-      substituteMacro: (rawText, escape) => substituteIdentity(rawText, state, settings.character_name, escape)
+      ...identity
     })
     for (const warning of result.warnings) target.console?.warn?.('[TavernHelper regex] ' + warning)
     // Apply identity macros first, then the shared read-only macro adapter.
     // Unknown or side-effecting macros remain literal during formatting.
-    const formatted = substituteIdentity(result.text, state, settings.character_name)
+    const formatted = engine.substituteIdentity(result.text, identity)
     return typeof target.substitudeMacros === 'function' ? target.substitudeMacros(formatted, {
       character_name: settings.character_name,
       message_id: settings.depth === undefined ? undefined : (state.messages || []).length - settings.depth - 1

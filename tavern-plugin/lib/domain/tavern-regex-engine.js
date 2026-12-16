@@ -42,31 +42,28 @@ function createTavernRegexEngine() {
     return str(value).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
   }
 
-  function defaultSubstituteMacro(text, options = {}, escape = false) {
+  function substituteIdentity(text, options = {}, { pattern = false, escape = false } = {}) {
     const input = str(text)
     if (!input) return input
+    if (typeof options.substituteMacro === 'function') return str(options.substituteMacro(input, escape))
     const charName = options.charName ?? options.macroState?.charName
     const userName = options.userName ?? options.macroState?.userName
-    const format = value => escape ? escapeRegexValue(value) : str(value)
-    let result = input
-    if (charName !== undefined && charName !== null) {
-      const replacement = format(charName)
-      result = result.replace(/\{\{char\}\}|<char>/gi, () => replacement)
-    }
-    if (userName !== undefined && userName !== null) {
-      const replacement = format(userName)
-      result = result.replace(/\{\{user\}\}|<user>/gi, () => replacement)
-    }
-    return result
-  }
-
-  function substituteText(text, options = {}, escape = false) {
-    const input = str(text)
-    if (!input) return input
-    if (typeof options.substituteMacro === 'function') {
-      return str(options.substituteMacro(input, Boolean(escape)))
-    }
-    return defaultSubstituteMacro(input, options, Boolean(escape))
+    // A single pass keeps identity tokens inside names literal. In a pattern,
+    // (?<char>...) and \k<user> are group syntax, not legacy identity tags.
+    return input.replace(/\{\{\s*(char|user)\s*\}\}|<(char|user)>/gi, (token, brace, tag, offset) => {
+      if (pattern && input[offset - 1] === '\\') {
+        let before = offset - 1
+        while (before > 0 && input[before - 1] === '\\') before--
+        if ((offset - before) % 2) return token
+      }
+      if (pattern && tag && offset >= 2) {
+        const prefix = input.slice(offset - 2, offset)
+        if (prefix === '(?' || prefix === '\\k') return token
+      }
+      const value = (brace || tag).toLowerCase() === 'char' ? charName : userName
+      if (value == null) { options.onMissingIdentity?.(); return token }
+      return escape ? escapeRegexValue(value) : str(value)
+    })
   }
 
   function regexFromString(value) {
@@ -168,12 +165,15 @@ function createTavernRegexEngine() {
       const label = str(script.name || script.id) || '正则 ' + (index + 1)
       try {
         const mode = substituteModeOf(script)
+        let missing = false
+        const identity = options.onMissingIdentity ? { ...options, onMissingIdentity: () => { missing = true } } : options
         const findRegexSource = mode === 1 || mode === 2
-          ? substituteText(script.findRegex, options, mode === 2)
+          ? substituteIdentity(script.findRegex, identity, { pattern: true, escape: mode === 2 })
           : str(script.findRegex)
         const trimStrings = Array.isArray(script.trimStrings)
-          ? script.trimStrings.map(item => substituteText(item, options, false))
+          ? script.trimStrings.map(item => substituteIdentity(item, identity))
           : []
+        if (missing) { options.onMissingIdentity(index); continue }
         const replaced = replaceAndCount(text, cachedRegexFromString(findRegexSource), replacementFor({ ...script, trimStrings }))
         if (replaced.count === 0) continue
         text = replaced.text
@@ -185,7 +185,7 @@ function createTavernRegexEngine() {
     return { sourceText, text, changed: applied.length > 0, applied, warnings }
   }
 
-  return { applyTavernRegexText, regexFromString }
+  return { applyTavernRegexText, regexFromString, substituteIdentity, substituteModeOf }
 }
 
 export { createTavernRegexEngine }

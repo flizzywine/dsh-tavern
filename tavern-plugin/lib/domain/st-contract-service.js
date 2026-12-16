@@ -68,13 +68,16 @@ export const tavernStContract = Object.freeze({
 
 /** Optional projection failure must never discard an already generated body. */
 export async function projectPluginBody(text, options = {}) {
-  if (options.pluginRegexScripts === undefined && !options.projectionWarning) return projectPluginReply(text, options)
+  // Regeneration supplies the authoritative chat, not the rolled-back draft.
+  const charName = options.charName ?? options.regexChat?.cardName
+  const macroState = options.macroState ?? options.regexChat?.macroState
+  if (options.pluginRegexScripts === undefined && !options.projectionWarning) return projectPluginReply(text, { ...options, charName, macroState })
   try {
     if (options.projectionWarning) throw new Error(options.projectionWarning)
     const result = await run('projection', { text: textInput(text), hostRegex: options.hostRegex === true,
       regexScripts: options.regexScripts || [], pluginRegexScripts: copyPluginRegexScripts(options.pluginRegexScripts),
-      ...(options.charName !== undefined ? { charName: String(options.charName) } : {}),
-      ...(options.macroState !== undefined ? { macroState: { userName: options.macroState?.userName } } : {}) })
+      ...(charName !== undefined ? { charName: String(charName) } : {}),
+      ...(macroState !== undefined ? { macroState: { userName: macroState?.userName } } : {}) })
     if (!result.sessionText.trim()) throw new Error('插件投影后的模型上下文为空')
     return result
   } catch {

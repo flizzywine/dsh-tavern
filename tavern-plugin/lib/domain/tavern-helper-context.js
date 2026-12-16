@@ -5,7 +5,7 @@ const helperTurns = createImmutableTurnFields()
 const helperIndex = createIndexedArrayApi({valid: row => Boolean(row && !row.stub)})
 import { assertPluginJson } from './tavern-chat-plugin-data.js'
 import { projectAgentContent, projectOpeningCommit } from './runtime-content-projection.js'
-import { projectProcessedReply } from './reply-presentation.js'
+import { projectPluginReply } from './reply-presentation.js'
 import { plainReplyProse, writeReplyProse } from './reply-prose.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
 import { ensureMessageUid } from './message-uid.js'
@@ -431,8 +431,10 @@ export function replaceTavernHelperMessages(chat, patches, { regexScripts = [] }
     if ((writesText || swipeId !== previousSwipeId) && Array.isArray(message.swipes) && message.swipes[swipeId] !== undefined) {
       const sourceText = message.swipes[swipeId]
       const project = message.greeting ? projectOpeningCommit : projectAgentContent
-      const projection = message.bodyRegenerationProcessed === true ? projectProcessedReply(sourceText) : project(sourceText, { charName: chat.cardName, macroState: chat.macroState,
-        regexScripts, regexPlacement: 2, isEdit: false, depth: 0 })
+      const identity = { charName: chat.cardName, macroState: chat.macroState, regexScripts }
+      const projection = message.bodyRegenerationProcessed === true
+        ? projectPluginReply(sourceText, { ...identity, hostRegex: message.bodyHostRegexApplied === true })
+        : project(sourceText, { ...identity, regexPlacement: 2, isEdit: false, depth: 0 })
       writeReplyProse(message, sourceText, projection)
       delete message.displayRuntime
       if (message.bodyRegenerationProcessed !== true) chat.macroState = projection.macroState

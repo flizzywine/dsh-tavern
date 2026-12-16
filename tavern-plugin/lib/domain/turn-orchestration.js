@@ -912,9 +912,10 @@ export function createTurnOrchestrator(options) {
         : history ? await history.previousVariables() ?? lastTavernHelperVariables([], chat.variables) : lastTavernHelperVariables(chat.messages, chat.variables)
       const extensions = typeof store.readCardExtensions === 'function' ? await store.readCardExtensions(cardPathOf(chat), chat) : null
       const regexScripts = composeTavernRegexScripts(extensions, await resolvePresetRegexScripts(chat), chat.regexOverrides?.preset)
+      const identity = { charName: chat.cardName, macroState: chat.macroState }
       reply = pluginBody
-        ? await projectPluginBody(sourceText, { hostRegex, regexScripts, pluginRegexScripts: generated?.regexScripts, projectionWarning: generated?.projectionWarning })
-        : projectReply(sourceText, { projectionText: assistantText, regexScripts, placement: 2, isEdit: false, depth: 0 })
+        ? await projectPluginBody(sourceText, { ...identity, hostRegex, regexScripts, pluginRegexScripts: generated?.regexScripts, projectionWarning: generated?.projectionWarning })
+        : projectReply(sourceText, { ...identity, projectionText: assistantText, regexScripts, placement: 2, isEdit: false, depth: 0 })
       assistantText = str(reply.sessionText).trim()
     }
     if (assistantText === '') throw new Error('本轮最终回复为空，无法保存酒馆状态')
