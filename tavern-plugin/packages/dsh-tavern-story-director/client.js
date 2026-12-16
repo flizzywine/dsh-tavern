@@ -432,7 +432,7 @@ window.__ModuleLoader__.load({
         }
         try {
           retained = sessions.retain({ parentSessionId: gameId, childSessionId: traceId, mode: 'unknown' },
-            { source: 'sidebarChat', signal: controller.signal })
+            { source: 'sidebarChat', facets: { conversation: true }, signal: controller.signal })
           retained.ready.then(() => {
             if (!controller.signal.aborted) setReference(retained)
           }, release)

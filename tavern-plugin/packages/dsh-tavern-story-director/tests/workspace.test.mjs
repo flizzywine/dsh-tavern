@@ -384,7 +384,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
         registerFactory() { assert.fail('导演应复用宿主的会话工厂') }
       },
       sidebarRightTabs: { register(tab) { tabs.set(tab.kind, tab); return () => tabs.delete(tab.kind) } },
-      sessions: { retain(target, options) { retained = { ...target, source: options.source }; return reference } }
+      sessions: { retain(target, options) { retained = { ...target, source: options.source, facets: options.facets && { ...options.facets } }; return reference } }
     }
     module.apply({ tavernUi: ui, effect: create => t.after(create()), get: name => services[name] })
     const kind = 'tavern-plugin:' + director + ':director'
@@ -412,7 +412,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     const renderNativeTab = visible => h(slots.get('sidebar.right.pane.tab'),
       { sessionId: 'game', useTabInfo: () => ({ tab: { visible } }), SessionProvider, renderSlot })
     await act(async () => { root.render(renderNativeTab(true)) })
-    assert.deepEqual(retained, { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown', source: 'sidebarChat' })
+    assert.deepEqual(retained, { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown', source: 'sidebarChat', facets: { conversation: true } })
     assert.ok(host.querySelector('[data-native-conversation="chat"]'))
     await click('轨迹')
     assert.ok(host.querySelector('[data-native-conversation="trajectory"]'))
