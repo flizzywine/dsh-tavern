@@ -339,6 +339,8 @@ test('thumbnail route lazily encodes, caches, lists identities and rejects trave
   const large = await f.fetch(request(url+'&size=1024'))
   assert.equal(large.status,200); assert.equal(encodes,2)
   assert.equal((await f.fetch(request(url+'&size=1024'))).status,200); assert.equal(encodes,2)
+  // The 2048 tier serves a large box on a high-density screen (a portrait seen big, e.g. in a card's mirror).
+  assert.equal((await f.fetch(request(url+'&size=2048'))).status,200); assert.equal(encodes,3)
   assert.deepEqual((await manifest()).hashes,[hash])
   for (const size of ['300','abc','']) assert.equal((await f.fetch(request(url+'&size='+size))).status,400)
   for (const [packId,id] of [[PACK_ID,'../outside'],['../outside',hash],[PACK_ID,hash+'%2f..']]) {

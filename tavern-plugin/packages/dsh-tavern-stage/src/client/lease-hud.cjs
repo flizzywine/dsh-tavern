@@ -316,23 +316,28 @@ function Button({onClick, sound = 'confirm', disabled, className, children, ...r
     return h('button', {...rest, type: 'button', className: 'fork-gal-lease-button' + (className ? ' ' + className : ''), disabled,
         'aria-busy': pending || undefined, 'aria-disabled': pending || undefined, onClick: activate}, children);
 }
-// A name's figure as a picture, not a face: its whole static 差分 (the library thumbnail of the still, 1024 px) laid in a box
-// the card sizes and clips (a tarot card, a dossier): the head's top at `top` of the box (fraction, default .14), the head
-// `head` of the box's height tall (default .2), centred on the head. Pure CSS from the head box, no measuring. A name with
+// A name's figure as a picture, not a face: its whole static 差分 (the library thumbnail of the still: 1024 px, or 2048 px when
+// the picture as laid - the box's height over the head's share, in device pixels - is taller than that, the box measured once
+// as it mounts) laid in a box the card sizes and clips (a tarot card, a dossier): the head's top at `top` of the box (fraction,
+// default .14), the head `head` of the box's height tall (default .2), centred on the head. Laid by CSS from the head box. A name with
 // no picture, or one that fails to load, draws `fallback` (the card's own stand-in), or nothing. While the picture loads
 // `standIn` (default: fallback) covers it and the two cross-fade as it arrives - give it apart from fallback when the card
 // tells "no figure" by its fallback being drawn.
 function FigurePortrait({name, className, top = .14, head = .2, fallback = null, standIn = fallback}) {
     const h = React.createElement;
     const still = React.useContext(faces())?.get(name)?.still;
-    const src = still?.hash ? '/api/dsh-asset-library/v2/thumbnail?v=2&size=1024&packId=' + encodeURIComponent(still.packId) + '&hash=' + encodeURIComponent(still.hash) : '';
-    const box = React.useRef(null), phase = usePictureArrival(box, src);
-    if (!src || phase === 'failed') return fallback;
-    const tall = Math.max(.02, still.head.chin - still.head.top);
-    const height = head / tall;
+    const height = still?.hash ? head / Math.max(.02, still.head.chin - still.head.top) : 0;
+    const box = React.useRef(null), [size, setSize] = React.useState(0);
+    (React.useLayoutEffect || React.useEffect)(() => {
+        if (!still?.hash || size) return;
+        setSize((box.current?.offsetHeight || 0) * height * (window.devicePixelRatio || 1) > 1024 ? 2048 : 1024);
+    }, [still?.hash, size]);
+    const src = still?.hash && size ? '/api/dsh-asset-library/v2/thumbnail?v=2&size=' + size + '&packId=' + encodeURIComponent(still.packId) + '&hash=' + encodeURIComponent(still.hash) : '';
+    const phase = usePictureArrival(box, src);
+    if (!still?.hash || phase === 'failed') return fallback;
     return h('span', {ref: box, className: 'fork-gal-lease-portrait' + (className ? ' ' + className : '') + (phase === 'waiting' || phase === 'arrived' ? ' is-' + phase : ''), 'aria-hidden': true},
-        h('img', {src, alt: '', draggable: false, decoding: 'async',
-            style: {height: height * 100 + '%', top: (top - still.head.top * height) * 100 + '%', transform: 'translateX(' + (-still.head.x * 100) + '%)'}}),
+        src ? h('img', {src, alt: '', draggable: false, decoding: 'async',
+            style: {height: height * 100 + '%', top: (top - still.head.top * height) * 100 + '%', transform: 'translateX(' + (-still.head.x * 100) + '%)'}}) : null,
         standInLayer(h, phase, standIn));
 }// A searched figure's face (searchFigures face {src, crop}), as Avatar draws one; without a face, the name's silhouette.
 function FigureFace({face, name, size, fallback}) {
