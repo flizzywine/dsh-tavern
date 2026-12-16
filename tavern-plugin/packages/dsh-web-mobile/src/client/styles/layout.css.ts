@@ -1649,16 +1649,27 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   /* 托盘回到流里，坐在标题簇与 files 之间（比上一条多一个 :has，特异性 (0,5,1) 压过它）。
      右侧 46px 就是 files 的座位预留，从标题簇搬过来（下一条把它归零），两处不许叠加；
      手机档同步收到 34px。左侧 8px 是 44px 热区的缝：热区向左扩 8px 正好吃掉它，不压标题簇尾格。 */
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle]) {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items) {
     display: flex !important;
     margin-left: 8px !important;
     margin-right: 46px !important;
   }
-  /* 托盘里只放行 Session panel 入口。宿主 ⋯ 会话菜单是 headerUtilities 的直接孩子（没有 data-slot
-     包装），第三方工具条在孩子是槽容器；槽容器按槽名锚（不写裸 [data-slot]，否则会连入口内部
-     的 indicator 槽一起匹配、把小圆点也藏掉）。:has 兜住将来给条目再套一层的宿主。 */
+  /* DSH Tavern 自定义顶栏：保留 flex 收缩以供顶栏宽度测算；当 [data-conversation-header-corner] 按钮在场时，
+     tavern.css 已隐藏浮动的 [data-mobile-nav="files"]（角落按钮回到 flex 流，极简游玩态两颗均隐藏），
+     此时 utilities 不再为 files 预留右侧 34/46px 空洞。 */
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has(.dsh-tavern-header-items):has(.dsh-tavern-header-items) {
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    margin-left: 0 !important;
+  }
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-conversation-header-corner] button) [class*="_headerUtilities"]:has(.dsh-tavern-header-items) {
+    margin-right: 0 !important;
+  }
+  /* 托盘里放行 Session panel 入口与酒馆自定义顶栏入口。宿主 ⋯ 会话菜单是 headerUtilities 的直接孩子
+     （没有 data-slot 包装），第三方工具条在孩子是槽容器；槽容器按槽名锚（不写裸 [data-slot]，否则会连
+     入口内部的小圆点槽一起匹配）。:has 兜住给条目套 [data-slot-item] 的 0.2.3+/0.3.x 宿主。 */
   [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"] > :not([data-slot]):not([data-session-panel-toggle]),
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-slot="conversation.session.header.utilities"] > :not([data-session-panel-toggle]):not(:has([data-session-panel-toggle])) {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-slot="conversation.session.header.utilities"] > :not([data-session-panel-toggle], .dsh-tavern-header-items, .dsh-tavern-header-settings, .dsh-tavern-export-menu, .fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip):not(:has([data-session-panel-toggle], .dsh-tavern-header-items, .dsh-tavern-header-settings, .dsh-tavern-export-menu, .fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip)) {
     display: none !important;
   }
   /* 44px 触控热区（2026-10-25 owner 指定）：宿主的 Session panel 入口只有 28×28，按本插件
@@ -1679,7 +1690,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   /* 尾巴预留改记在托盘上（pedigree 同 pitfalls「header 座位归属」：补偿挂在会被布局约束的那一侧），
      托盘在场时标题簇的 46px 归零，两处不许叠加。托盘缺席＝0.2.2 及更早宿主、或没装 session-panel
      包，簇维持原值。本条 (0,5,1) 压过簇共用档与手机档同形规则（手机档的对偶见该块）。 */
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-session-panel-toggle]) [class*="_titleCluster"] {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-session-panel-toggle], .dsh-tavern-header-items) [class*="_titleCluster"] {
     margin-right: 0 !important;
   }
   /* 两角按钮：toggle 左上、files 右上，同一个包含块（header），随 frame 的安全区一起移动。
@@ -1886,9 +1897,18 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     flex-shrink: 0;
     white-space: nowrap;
     scroll-snap-align: start;
+    --dsh-tab-hit-inline: 0px;
+    margin-top: 0 !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    padding: 6px 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tablist"] > button::after,
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tab"]::after {
+    bottom: 0 !important;
   }
   /* 行高地板（2026-09-14 / 09-23）：宿主手机版 rows 被空座位与 tab 地板顶成 44/44。
-     标题行地板 36（文字中心要与 top:6 的圆形按钮对齐），页签行 32（手机档 26、横屏矮带 24）。
+     标题行地板 36（文字中心要与 top:6 的圆形按钮对齐），页签行 32（手机档 28、横屏矮带 24）。
      :has(> *) 不带会话顶栏锚：它同时命中提问卡的 header，保持原状。 */
   [data-mobile-nav="frame"] [data-phase] header:has(> *) {
     min-height: 0 !important;
@@ -1987,7 +2007,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
     /* Session panel 托盘的 files 预留跟着座位一起缩：46 → 34（与上面簇的 34/30 配对），
        右缘 8 → 4 的位移由 files 自己的右缘吸收。托盘缺席时本表不生效（见共用档那块）。 */
-    [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle]) {
+    [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items) {
       margin-right: 34px !important;
     }
     /* 预设 chip 的不可见胶囊 + 长名字防护（2026-10-12 用户规格）。 */
@@ -2052,14 +2072,10 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       margin-top: 0 !important;
       margin-bottom: 0 !important;
     }
-    /* 页签行恒单行：宿主在窄屏按宽度折页签（visibleViewLimit），放不下的第三方 conversation.view
-       只出现在「更多视图」⋯ 菜单里（misc 的手机档隐藏规则 2026-11-07 已删）——一旦换行（宿主
-       tabs 是 wrap 容器，tablist 满宽 + ⋯ 22px 必然超宽），⋯ 掉到第二行（行高 16 → 51）。
-       两处都关换行；tablist 保持满宽吃掉剩余（收成内容宽会让 ⋯ 悬在页签右侧、右边空一大片，
-       真机 2026-11-07 报「位置非常奇怪」），⋯ 因此落在页签行右缘，与桌面同一位置。
-       **不许给 tablist 加 overflow 裁剪**：宿主 tab 靠 margin-top:-10px 把热区撑出 16px 高的
-       tablist 盒（按钮 23..49 / 文字 30..46 / tablist 33..49），任何非 visible 的 overflow 都会
-       把标签顶部裁掉（真机 2026-11-07 实测截字）。 */
+    /* 页签行恒单行：tablist 开启 overflow-x: auto 支持多标签横向滑动（按 CSS 规范会同步把
+       overflow-y 推导为 auto）。宿主 .wSkVaW_tab 默认带 margin-top: -10px 且 ::after 为 bottom: -1px，
+       在纵向裁剪盒里会把 tablist 压成 16px 并从顶部削掉「对话/轨迹/画廊」字头。此处必须同时清零
+       margin-top 并将下划线收进 bottom: 0，让按钮与文字完整落在 tablist 盒内且贴齐底边线。 */
     html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tabs"] {
       overflow: visible !important;
       flex-wrap: nowrap !important;
@@ -2080,19 +2096,21 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs][role="tablist"] > button[role="tab"],
     html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs] > button[class*="_tab"]:not([class*="_tabs"]) {
       --dsh-tab-hit-inline: 0px;
+      margin-top: 0 !important;
       margin-left: 0 !important;
       margin-right: 0 !important;
-      padding: 6px 0 3px !important;
-    }
-    html [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tab"]:not([class*="_tabs"]) {
-      padding-top: 0 !important;
+      padding: 4px 0 6px !important;
       align-self: flex-end !important;
     }
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs][role="tablist"] > button[role="tab"]::after,
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs] > button[class*="_tab"]:not([class*="_tabs"])::after {
+      bottom: 0 !important;
+    }
     [data-mobile-nav="frame"] [data-phase] header:has(> *) {
-      grid-template-rows: minmax(36px, auto) minmax(26px, auto) !important;
+      grid-template-rows: minmax(36px, auto) minmax(28px, auto) !important;
     }
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tab"] {
-      min-height: 26px !important;
+      min-height: 28px !important;
     }
   }
   /* 横屏短高度（旋转后的手机 / 横置的小平板，2026-10-29 812×375 实测 header 87 → 80）：只按形状
@@ -2103,6 +2121,10 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tab"] {
       min-height: 24px !important;
+    }
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs][role="tablist"] > button[role="tab"],
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs] > button[class*="_tab"]:not([class*="_tabs"]) {
+      padding: 3px 0 5px !important;
     }
   }
   /* 320px 级屏幕的最后手段：标题与两颗状态 chip 放不下模式文字，模式 chip 整颗让出。 */
