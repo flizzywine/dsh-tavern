@@ -227,6 +227,63 @@ window.__ModuleLoader__.load({
 				}
 			};
 		}
+		function useTavernCardDrop(importFiles, enabled = true) {
+			const [dragging, setDragging] = React.useState(false);
+			const depthRef = React.useRef(0);
+			const reset = React.useCallback(function () {
+				depthRef.current = 0;
+				setDragging(false);
+			}, []);
+			React.useEffect(function () {
+				if (!enabled) reset();
+			}, [enabled, reset]);
+			React.useEffect(function () {
+				if (!dragging || typeof window === 'undefined') return;
+				window.addEventListener('blur', reset);
+				window.addEventListener('dragend', reset);
+				return function () {
+					window.removeEventListener('blur', reset);
+					window.removeEventListener('dragend', reset);
+				};
+			}, [dragging, reset]);
+			function hasFiles(event) {
+				const types = event && event.dataTransfer && event.dataTransfer.types;
+				return Boolean(types && typeof types.includes === 'function' ? types.includes('Files') : types && Array.prototype.indexOf.call(types, 'Files') >= 0);
+			}
+			const handlers = enabled ? {
+				onDragEnter(event) {
+					if (!hasFiles(event)) return;
+					event.preventDefault();
+					depthRef.current += 1;
+					if (depthRef.current === 1) setDragging(true);
+				},
+				onDragOver(event) {
+					if (!hasFiles(event)) return;
+					event.preventDefault();
+					if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+					if (!dragging) { depthRef.current = Math.max(1, depthRef.current); setDragging(true); }
+				},
+				onDragLeave(event) {
+					if (!hasFiles(event)) return;
+					depthRef.current = Math.max(0, depthRef.current - 1);
+					if (depthRef.current === 0) setDragging(false);
+				},
+				onDrop(event) {
+					if (!hasFiles(event)) return;
+					event.preventDefault();
+					reset();
+					const files = Array.from(event.dataTransfer.files || []);
+					if (files.length) void importFiles(files);
+				}
+			} : {};
+			const h = React.createElement;
+			const overlay = dragging && enabled ? h('div', { className: 'dsh-tavern-drop-overlay', 'aria-hidden': true },
+				h('div', { className: 'dsh-tavern-drop-card' },
+					h('span', { className: 'dsh-tavern-drop-icon' }, typeof dshCardIcon === 'function' ? dshCardIcon('download', 26) : null),
+					h('span', { className: 'dsh-tavern-drop-title' }, '松开导入人物卡'),
+					h('span', { className: 'dsh-tavern-drop-sub' }, '支持 PNG、JSON、CHARX、DSHCARD 与卡片 ZIP，可一次拖入多个文件'))) : null;
+			return { dragging: dragging && enabled, handlers, overlay };
+		}
 		function tavernCardImportError(error) {
 			const message = String(error?.message || error);
 			if (error?.code === 'TAVERN_ZIP_INVALID' || /\p{Script=Han}/u.test(message)) return message;
@@ -523,7 +580,7 @@ window.__ModuleLoader__.load({
 			// activateRef: a caller with its own entry (人物卡库's 「导入」 menu) starts it there and the button is not drawn.
 			if (props.activateRef) props.activateRef.current = activate;
 			return h(React.Fragment, null,
-				props.activateRef ? null : h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: props.disabled || busy, onClick: activate }, props.batch ? (globalThis.__dshTavernT?.("main.14b1962e") ?? "批量导入") : (globalThis.__dshTavernT?.("common.0d4948c9") ?? "导入人物卡")),
+				props.activateRef ? null : dshCardButton({ variant: "primary", size: "sm", icon: dshCardIcon("download", 14), disabled: props.disabled || busy, onClick: activate }, props.batch ? (globalThis.__dshTavernT?.("main.14b1962e") ?? "批量导入") : (globalThis.__dshTavernT?.("common.0d4948c9") ?? "导入人物卡")),
 				open ? h("div", { className: "dsh-tavern-mobile-import", role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("main.d8ad3ae6") ?? "从手机下载目录导入人物卡") }, h("div", { className: "dsh-tavern-mobile-import-shell" }, h("div", { className: "dsh-tavern-mobile-import-panel" },
 					h("div", { className: "dsh-tavern-mobile-import-title" }, (globalThis.__dshTavernT?.("main.4a4b088c") ?? "从手机下载目录导入")),
 					h("div", { className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("main.32a8a112") ?? "把人物卡（PNG、JSON、卡包）或素材包 ZIP 放进手机 Download，回到这里点选；大文件也能直接导入。")),
