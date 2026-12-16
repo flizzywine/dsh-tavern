@@ -509,6 +509,24 @@ test('stage-director isolates native tools/persona and preserves correction hist
   }
 })
 
+test('host pressure compaction bypasses director but still configures candidate', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const source = await readFile(new URL('../tavern-plugin/lib/host/compaction.js', import.meta.url), 'utf8')
+  const start = source.indexOf("  ctx.on('agent/pre-step', async (payload, next) => {\n    const id = payload.agent.session.id\n    const background = backgroundAgentRunner.requestContext(id)")
+  const end = source.indexOf("  }, { prepend: true })", start)
+  assert.ok(start > 0 && end > start)
+  let configured = 0, compactions = 0
+  for (const task of ['stage-director', 'candidate']) {
+    const host = { on(_event, callback) { this.callback = callback } }
+    const engine = { async compactIfNeeded() { compactions++ } }
+    new Function('ctx', 'backgroundAgentRunner', 'configureAgentCompaction', 'pendingCompactionMessages', 'checkedCompactionPressure', source.slice(start, end) + '  })')(host,
+      { requestContext: () => ({ task }) }, async () => { configured++; return engine }, new Map(), new Set())
+    assert.equal(await host.callback({ agent: { session: { id: task } }, messages: [], signal: new AbortController().signal }, () => 'entered'), 'entered')
+    assert.equal(configured, task === 'stage-director' ? 0 : 1)
+    assert.equal(compactions, task === 'stage-director' ? 0 : 1)
+  }
+})
+
 test('插件结算工具只在当前结算任务注册，说明附在本轮任务后', async () => {
   const registered = new Map(), texts = [], results = []
   const pluginCalls = [], toolGames = []
