@@ -69,18 +69,8 @@ export function createAssetGenerationLoader({
   }
 
   async function assetGenerationResult(action) {
-    try { return { ok: true, data: await action() } }
-    catch (error) {
-      return {
-        ok: false,
-        error: {
-          code: error.code || 'INVALID_ARGUMENT',
-          message: error.code ? error.message : '素材操作失败，请检查输入与存储权限',
-          retryable: error.code === 'SAVE_FAILED',
-          mayHaveCharged: error.mayHaveCharged === true,
-        },
-      }
-    }
+    const service = await import('./asset-generation.js')
+    return service.assetGenerationResult(action)
   }
 
   return { assetGeneration, assetGenerationResult }
