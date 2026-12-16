@@ -13,7 +13,7 @@ test('DSH 0.3.x 移动端核心布局回归：禁止整屏左移、回到最新�
     readAsset('../tavern-plugin/packages/dsh-web-mobile/lib/client.js'),
   ])
 
-  const layoutMatch = webMobileClient.match(/exports\.LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
+  const layoutMatch = webMobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
   assert.ok(layoutMatch, '应从本地 dsh-web-mobile/lib/client.js 提取到 LAYOUT_CSS')
   const mobileLayoutCss = layoutMatch[1]
 

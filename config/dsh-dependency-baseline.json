@@ -385,12 +385,6 @@
   "tavern-plugin/packages/dsh-web-mobile/src/client/core/icon-compat.ts": [
     "@deepseek-ai/dsh-client-ui-primitives"
   ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/debug.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/aionui-compat.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/attachment-mention.ts": [
     "@deepseek-ai/dsh-client-runtime/client",
     "@deepseek-ai/dsh-client-ui-slots"
@@ -408,9 +402,6 @@
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/composer-keyboard-guard.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/composer-keyboard-lift.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/composer-paste-guard.ts": [
@@ -431,28 +422,11 @@
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-open-marker.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-prewarm.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-quick-settings.ts": [
-    "@deepseek-ai/dsh-client-runtime/client",
-    "@deepseek-ai/dsh-client-ui-settings-account"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-session-log.ts": [
-    "@deepseek-ai/dsh-client-runtime/client",
-    "@deepseek-ai/dsh-session-log-export/client"
-  ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/file-share.ts": [
     "@deepseek-ai/dsh-client-locale/client",
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/focus-gesture-guard.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/gesture-toggle.ts": [
-    "@deepseek-ai/dsh-client-ui-slots"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/installed-list.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/model-menu-anchor.ts": [
@@ -465,9 +439,6 @@
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/phone-chrome.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/plugin-card-tap.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/preview-fullscreen.ts": [
@@ -485,22 +456,10 @@
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/selection-chrome.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/session-menu.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/shortcut-modal-keyboard-guard.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/sidebar-swipe.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/tablet-quick-settings.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/team-chip-toggle.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/workspace-chip-toggle.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/index.tsx": [
@@ -512,9 +471,6 @@
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/platform/breakpoints.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/platform/composer-anchor.ts": [
-    "@deepseek-ai/dsh-client-ui-conversation"
   ],
   "tavern-plugin/src/client/features/story-external-client.js": [
     "@deepseek-ai/dsh-client-ui-conversation/client"

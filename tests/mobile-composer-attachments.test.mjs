@@ -125,7 +125,7 @@ test('手机端输入框挂载附件后不遮挡、不挤窄输入框，且不�
 
   // 加载内置本地 dsh-web-mobile 的真实 LAYOUT_CSS，确认发送按钮不被缩窄，保持 40px / 36px 与 16px 图标
   const mobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
-  const mobileLayoutCss = mobileClient.match(/exports\.LAYOUT_CSS = `([\s\S]*?)`;/)?.[1] || ''
+  const mobileLayoutCss = mobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
   assert.ok(mobileLayoutCss.length > 0, '应能从本地 dsh-web-mobile 提取 LAYOUT_CSS')
   const measureWithMobile = async htmlClass => {
     await page.setContent(buildMarkup({ htmlClass, withAccessory: false, fileCount: 0 }).replace('<div data-dsh-fork-session="play">', '<div data-dsh-fork-session="play" data-phase="active">').replace('>↑</button>', '><svg viewBox="0 0 16 16" width="16" height="16"></svg></button>'))

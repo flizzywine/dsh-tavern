@@ -569,38 +569,6 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       touch-action: pan-y pinch-zoom;
     }
 
-    /* Idle prewarm (effects/drawer-prewarm.ts) opens and closes each drawer once
-       so the host mounts its subtree ahead of the first real open. The marker is
-       set only for that window, and the whole point is that nobody sees it.
-       Pinning to the CLOSED geometry (not transform:none) is what makes that
-       true: the prewarm really commits an open, so the boxes would otherwise be
-       moved to their on-screen positions for the whole window and slide back out
-       when the marker drops. Real-page frame sampling (390x844, touch) caught
-       exactly that — transform:none put the closed drawer at x=0 (visible) and
-       the uncloak then animated it back to -280 over .28s. Closed geometry is
-       off-screen for both sides, so the commits land with nothing painted while
-       the host still does the same mount work a real open would. The veil is
-       muted for the same reason: the host temporarily marks the drawer open. */
-    html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"] {
-      --mobile-drawer-duration: 0s;
-    }
-    html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"]::after {
-      opacity: 0 !important;
-    }
-    html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"] > [class*="_centerCol"] {
-      transition: none !important;
-      transform: none !important;
-    }
-    html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
-      transition: none !important;
-      transform: translateX(calc(-100% * var(--mobile-drawer-side))) !important;
-      box-shadow: none !important;
-      border-radius: 0 !important;
-    }
-    html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-      transition: none !important;
-      transform: translateX(calc(100% * var(--mobile-drawer-side))) !important;
-    }
     @media (prefers-reduced-motion: reduce) {
       [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
     }

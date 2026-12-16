@@ -242,9 +242,9 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
   assert.equal(existsSync(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url)), false)
   assert.equal(existsSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url)), true)
   const localMobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
-  assert.ok(localMobileClient.includes('// (0, session_menu_ts_1.installSessionMenuDelete)(ctx);'))
+  assert.equal(localMobileClient.includes('installSessionMenuDelete'), false)
   assert.ok(localMobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
-  assert.ok(localMobileClient.includes('exports.openDrawerAnimated = openDrawerAnimated;'))
+  assert.ok(localMobileClient.includes('function openDrawerAnimated(ctx)'))
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url)), false)
 })
 

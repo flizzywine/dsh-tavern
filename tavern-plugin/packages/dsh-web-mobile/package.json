@@ -43,12 +43,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.client.json && node scripts/build-client.mjs",
-    "verify": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
-    "smoke:cdp": "node scripts/cdp-probe.mjs",
-    "test:core": "node --test tests/*.test.ts",
-    "test:smoke": "node scripts/client-bundle-smoke.mjs",
-    "prepack": "npm run build"
+    "build": "node ../../../bin/build-web-mobile.mjs",
+    "check": "node ../../../bin/build-web-mobile.mjs --check"
   },
   "dsh": {
     "bundle": {
@@ -63,8 +59,7 @@
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-session-log-export"
+        "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
   },
@@ -77,7 +72,6 @@
     "@deepseek-ai/dsh-client-ui-settings": ">=0.2.2-rc.1 <0.4.0-0",
     "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.2-rc.1 <0.4.0-0",
     "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.1 <0.4.0-0",
-    "@deepseek-ai/dsh-session-log-export": ">=0.2.2-rc.1 <0.4.0-0",
     "react": ">=18.2.0"
   },
   "devDependencies": {

@@ -439,8 +439,8 @@ test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且�
   // 确认本地 dsh-web-mobile 直接保留全屏右侧栏（width: 100%, z-index: 40, 无 hit 遮罩拦截），
   // 点 + 与关闭按钮都能直接命中且不被裁出 stripTabs。
   const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
-  const mobileBaseCss = mobileClient.match(/exports\.BASE_CSS = `([\s\S]*?)`;/)?.[1] || ''
-  const mobileLayoutCss = mobileClient.match(/exports\.LAYOUT_CSS = `([\s\S]*?)`;/)?.[1] || ''
+  const mobileBaseCss = mobileClient.match(/(?:var|const|exports\.)\s*BASE_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
+  const mobileLayoutCss = mobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
   assert.ok(mobileBaseCss.length > 0 && mobileLayoutCss.length > 0, '应能从本地 dsh-web-mobile 提取 BASE_CSS 与 LAYOUT_CSS')
   const hostCss = `
     body { margin: 0; font-family: sans-serif; }

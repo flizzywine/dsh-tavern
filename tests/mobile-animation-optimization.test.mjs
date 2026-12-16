@@ -75,9 +75,9 @@ test('移动端左侧栏抽屉在收起与展开态保持恒定 100vw 宽度且�
 
 test('dsh-web-mobile 点击展开抽屉改为两拍：先在屏外成帧，再放行位移', { skip: !existsSync(webMobileUrl) }, async () => {
   const source = await readFile(webMobileUrl, 'utf8')
-  assert.match(source, /exports\.openDrawerAnimated = openDrawerAnimated;/, '导出 openDrawerAnimated')
-  assert.match(source, /if \(\(0, sidebar_swipe_ts_1\.openDrawerAnimated\)\(ctx\)\)\s*return;/, 'toggleDrawer 点击展开走分帧揭示路径')
-  assert.match(source, /id:\s*'mobile-nav-toggle'[\s\S]*?toggleSidebar:\s*\(\)\s*=>\s*\(0,\s*drawer_close_ts_1\.toggleDrawer\)\(ctx\)/, '顶栏左上角左侧栏按钮走 toggleDrawer（复用两拍展开动画）')
+  assert.match(source, /function openDrawerAnimated\(ctx\)/, '定义 openDrawerAnimated')
+  assert.match(source, /if \(openDrawerAnimated\(ctx\)\)\s*return;/, 'toggleDrawer 点击展开走分帧揭示路径')
+  assert.match(source, /id:\s*["']mobile-nav-toggle["'][\s\S]*?toggleSidebar:\s*\(\)\s*=>\s*toggleDrawer\(ctx\)/, '顶栏左上角左侧栏按钮走 toggleDrawer（复用两拍展开动画）')
 
   const openStart = source.indexOf('function openDrawerAnimated(ctx)')
   const openEnd = source.indexOf('\nfunction abortStroke(', openStart)

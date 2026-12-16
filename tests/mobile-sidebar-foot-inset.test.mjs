@@ -341,10 +341,10 @@ html,body{margin:0;height:100%}
   // 4) 本地 dsh-web-mobile 已停用底栏一键设置齿轮并移除隐藏账户菜单首项「设置」的规则：
   //    注入真实的本地 dsh-web-mobile BASE_CSS，确认账户菜单首项「设置」正常可见、不依赖额外覆写。
   const mobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
-  const mobileBaseCss = mobileClient.match(/exports\.BASE_CSS = `([\s\S]*?)`;/)?.[1] || ''
+  const mobileBaseCss = mobileClient.match(/(?:var|const|exports\.)\s*BASE_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''
   assert.ok(mobileBaseCss.length > 0, '应能从本地 dsh-web-mobile 提取 BASE_CSS')
-  assert.ok(mobileClient.includes('// addReconcilerTask((0, drawer_quick_settings_ts_1.createDrawerQuickSettingsTask)(ctx)),'), '本地 dsh-web-mobile 不再挂载底栏一键设置齿轮')
-  assert.ok(mobileClient.includes('// (0, tablet_quick_settings_ts_1.installTabletQuickSettings)(ctx);'), '本地 dsh-web-mobile 不再挂载平板一键设置齿轮')
+  assert.equal(mobileClient.includes('createDrawerQuickSettingsTask'), false, '本地 dsh-web-mobile 已移除底栏一键设置齿轮')
+  assert.equal(mobileClient.includes('installTabletQuickSettings'), false, '本地 dsh-web-mobile 已移除平板一键设置齿轮')
   await page.addStyleTag({ content: mobileBaseCss })
   const quickSettingsCheck = await page.evaluate(() => {
     const menu = document.createElement('div')

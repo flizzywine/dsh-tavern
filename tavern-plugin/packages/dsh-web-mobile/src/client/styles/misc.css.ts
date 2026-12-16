@@ -63,91 +63,6 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     gap: 0 !important;
   }
 
-  /* ---------- composer dock: swap git branch chip with the todo card ----------
-     The git-graph branch chip (conversation.input.dock, order 100) floats
-     alone at the bottom-left above the input card, with a dead zone to its
-     right; the full-width todo card (order 0) sits above it. Swap them so
-     the chip reads as the stack's top row and the todo card fills the row
-     above the composer. The dock container itself is display:contents
-     (inline style) — its children are direct flex items of the composer
-     stack, so order on the children is what reorders them. Only the chip
-     needs an order change: -1 puts it before the todo card (order 0) and
-     before the input card (order 0, later in DOM). The todo card must KEEP
-     its order 0 — raising it past the input card's order 0 would drop it
-     below the composer entirely (2026-08-16 regression, fixed). The queue
-     strip (order 20) keeps hugging the input card. Desktop untouched (this
-     block lives inside the max-width: 1023px media query). */
-  [data-slot="conversation.input.dock"] [data-gitgraph-chip-anchor] {
-    order: -1 !important;
-  }
-  /* Mobile tap target + feedback for the branch chip (git-graph, 24px
-     desktop spec). Two real-world problems: ① the chip is tiny and sits
-     right above the expandable todo card — mis-taps land on the todo card;
-     ② opening the popover waits for the host's /git/branches round-trip
-     (~700ms on device) with zero feedback, so users tap again and toggle
-     the popover closed. Enlarge the target, kill double-tap zoom delay,
-     and give an instant pressed state so a tap reads as registered. */
-  [data-slot="conversation.input.dock"] [data-gitgraph-chip-anchor] [data-gitgraph-chip] {
-    touch-action: manipulation !important;
-    min-height: 34px !important;
-    padding: 0 12px !important;
-    font-size: 13px !important;
-  }
-  [data-slot="conversation.input.dock"] [data-gitgraph-chip-anchor] [data-gitgraph-chip]:active {
-    transform: scale(.96) !important;
-    transition: transform .12s !important;
-  }
-
-  /* ---------- mattskills status capsule: keep its tail (skills button / fold
-      chevron) inside the pill on portrait ----------
-      dsh-mattpocock-skills-deck renders a capsule status bar in
-      conversation.input.dock (order 40, the row above the composer card). Its
-      own sheet deliberately never shrinks icons or counters ("图标与普通计数
-      永不收缩"), so as soon as the capsule's content is wider than the pill the
-      host wrapper's overflow:hidden cuts the right edge and the two segments
-      that sit last — the skills-list button (2×2 grid) and the fold chevron
-      that collapses the whole deck strip — are not painted at all.
-      Measured 2026-10-10 on a 393px portrait viewport, session bound to a
-      ticket with two-digit counters (可接 21 / 诊断 20): capsule content
-      ≈ 415px against a ~360px pill, i.e. ~55px short — exactly those two
-      segments; the same session on landscape shows both, so this is width
-      pressure, not a missing feature (and not a deck version difference:
-      1.7.51 / 1.8.0-rc.1 / 1.8.0-rc.2 all render both unconditionally).
-      Reclaim the width from the capsule's desktop-sized spacing (6px column
-      gap plus 7px padding on each of ~11 children) rather than hiding any
-      segment, and keep a horizontal scroll as the fallback for the narrowest
-      phones so the tail can still be swiped into view. The scrollbar stays
-      hidden, so the pill still reads as one pill. Desktop untouched: this
-      block lives inside the max-width: 1023px media query. */
-  [data-slot="conversation.input.dock"] .dsws-capsule {
-    gap: 1px 3px !important;
-    padding: 3px 4px !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
-    scrollbar-width: none !important;
-  }
-  [data-slot="conversation.input.dock"] .dsws-capsule::-webkit-scrollbar {
-    display: none !important;
-  }
-  [data-slot="conversation.input.dock"] .dsws-capsule .dsws-capsule-word {
-    padding: 2px 4px !important;
-    column-gap: 3px !important;
-  }
-  [data-slot="conversation.input.dock"] .dsws-capsule .dsws-seg {
-    padding: 2px 4px !important;
-    gap: 3px !important;
-  }
-  [data-slot="conversation.input.dock"] .dsws-capsule .dsws-split .dsws-split-part {
-    padding: 2px 4px !important;
-  }
-  [data-slot="conversation.input.dock"] .dsws-capsule .dsws-timebtn {
-    padding: 2px 4px !important;
-  }
-  [data-slot="conversation.input.dock"] .dsws-capsule .dsws-skillbtn,
-  [data-slot="conversation.input.dock"] .dsws-capsule .dsws-fold-toggle {
-    padding: 1px 2px !important;
-  }
-
   /* ---------- ask question composer (ask_user_question): kill iOS Safari
       input-focus auto-zoom ----------
       Safari on iPhone enlarges the whole viewport when a focused <input> /
@@ -169,20 +84,6 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
       CSS-module convention (verified against the live app: generated names
       end with the original local name, e.g. uV2eYG_input / bhn1Oq_searchInput). */
   html[data-mobile-nav-ios] [data-question-key] [class*="Mbwy4a_fieldInput"] {
-    font-size: 16px !important;
-  }
-
-  /* ---------- dsh-file-viewer inputs: kill iOS Safari auto-zoom ----------
-     Same rule as the ask composer above: the file viewer's search / jump-to-
-     line / pdf-page fields ship at 13-14px, which Safari auto-magnifies on
-     focus inside a panel that does not blur on tap-away. Raise them to 16px
-     on iOS only for the same reason as the ask composer above (2026-09-16,
-     audit D-1 option A). Scoped to the frame marker; the
-     viewer itself is scoped by its stable dsfv prefix.
-     (Port of community fork fix 2ff7976.) */
-  html[data-mobile-nav-ios] [data-mobile-nav="frame"] [class*="dsfv-search-input"],
-  html[data-mobile-nav-ios] [data-mobile-nav="frame"] [class*="dsfv-jump-input"],
-  html[data-mobile-nav-ios] [data-mobile-nav="frame"] [class*="dsfv-page-input"] {
     font-size: 16px !important;
   }
 
@@ -376,27 +277,9 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [data-mobile-nav="file-upload"],
   [data-mobile-nav="fab"],
   [data-mobile-nav="hit"],
-  [data-mobile-nav="session-log"],
-  [data-mobile-nav="session-log-wrap"],
-  [data-mobile-nav="gesture-toggle"],
-  [data-mobile-nav="gesture-toggle-wrap"],
-  [data-mobile-nav="quick-settings"],
-  [data-mobile-nav="quick-settings-wrap"],
   [data-mobile-nav="preview-full-toggle"],
   [data-mobile-nav="question-expand"],
   [data-mobile-nav="chat-jump"] {
-    display: none !important;
-  }
-}
-
-/* Session-delete trio: hide on mouse-driven or pointer-less windows at ANY
-   width. No width term — the injection is armed on touch at every width, so
-   a width arm here would hide the item on wide touch (the device class the
-   injection exists for). */
-@media (pointer: fine), (pointer: none) {
-  [data-mobile-nav="session-delete"],
-  [data-mobile-nav="delete-dialog-backdrop"],
-  [data-mobile-nav="delete-dialog"] {
     display: none !important;
   }
 }

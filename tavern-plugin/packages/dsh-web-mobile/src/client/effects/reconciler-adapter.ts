@@ -7,14 +7,8 @@ import { installMobileEffect } from '../platform/breakpoints.ts'
 import { createReconcilerCore, mutationDirtyKey } from '../core/reconciler-core.ts'
 import type { ReconcilerTask } from '../core/reconciler-core.ts'
 import { NS } from '../i18n/locales.ts'
-import { createPreviewCloseTask, createSheetRiseTask } from './aionui-compat.ts'
-import { createStatsLineTask } from './stats-line.ts'
 import { createPreviewFullscreenTask } from './preview-fullscreen.ts'
 import { createDrawerLayerTask } from './drawer-layer.ts'
-import { createFileViewerMarkerTask } from './file-viewer-compat.ts'
-import { createDrawerSessionLogTask } from './drawer-session-log.ts'
-import { createDrawerQuickSettingsTask } from './drawer-quick-settings.ts'
-import { createGestureToggleTask } from './gesture-toggle.ts'
 import { createImageLightboxZoomTask } from './image-lightbox-zoom.ts'
 import type { PanelExit } from './panel-exit.ts'
 import { toggleDrawer } from './drawer-close.ts'
@@ -80,19 +74,11 @@ export function installReconciler(ctx: ClientContext): () => void {
       childList: true,
       subtree: true,
       attributes: true,
-      // In-place text rewrites (React updates a text node's value instead of
-      // rebuilding the node) only surface as characterData records. Without
-      // this flag they never reach note() at all, so a text-only update used to
-      // wake nothing; with it they map to TEXT_MUTATION_SCOPE and wake exactly
-      // the tasks that declare that key (stats-line reads the TPS text).
-      characterData: true,
       attributeFilter: [
         'style',
         'class',
         'data-phase',
         'data-sidebar-collapsed',
-        'data-aionui-explorer-open',
-        'data-aionui-preview-open',
         'data-mobile-preview-full',
       ],
     })
@@ -126,16 +112,8 @@ export function registerReconcileTasks(ctx: ClientContext, panelExit: PanelExit)
   const t = ctx.locale.bind(NS)
   const removeTasks = [
     addReconcilerTask(createPreviewFullscreenTask(t)),
-    addReconcilerTask(createPreviewCloseTask()),
-    addReconcilerTask(createSheetRiseTask()),
-    addReconcilerTask(createStatsLineTask()),
     addReconcilerTask(createDrawerLayerTask(t, () => toggleDrawer(ctx), panelExit)),
     addReconcilerTask(panelExit.task),
-    addReconcilerTask(createFileViewerMarkerTask()),
-    addReconcilerTask(createDrawerSessionLogTask(ctx)),
-    // DSH Tavern: 底栏左下已有「设置」入口且同行展示版本/更新栏，不追加会重叠的一键设置齿轮。
-    // addReconcilerTask(createDrawerQuickSettingsTask(ctx)),
-    addReconcilerTask(createGestureToggleTask(t)),
     addReconcilerTask(createImageLightboxZoomTask()),
   ]
   return () => {

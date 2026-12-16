@@ -13,7 +13,7 @@ test('本地 dsh-web-mobile：DSH 0.2.2+ 侧栏 data-shortcut-modal="sidebar" �
   const foreignEnd = src.indexOf('\n}\n', foreignStart)
   const foreignFnSrc = src.slice(foreignStart, foreignEnd + 3)
   assert.match(foreignFnSrc, /!drawer\.contains\(modal\)/, 'foreignModalOpen 应跳过侧栏抽屉内部的 aria-modal')
-  assert.match(src, /function modalOpen\(\)\s*\{\s*return \(0, frame_ts_1\.foreignModalOpen\)\(\);\s*\}/, 'modalOpen 应委托 foreignModalOpen')
+  assert.match(src, /function modalOpen\(\)\s*\{\s*return foreignModalOpen\(\);\s*\}/, 'modalOpen 应委托 foreignModalOpen')
 
   // 用 JSDOM 实测 foreignModalOpen：仅侧栏展开时为 false，真正弹窗打开时为 true
   const dom = new JSDOM(`<!doctype html><body>
@@ -40,8 +40,8 @@ test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏�
   const wmCss = existsSync(webMobileUrl)
     ? (() => {
         return readFile(webMobileUrl, 'utf8').then(s =>
-          (s.match(/exports\.LAYOUT_CSS = `([\s\S]*?)`;/)?.[1] || '') + '\n' +
-          (s.match(/exports\.MISC_CSS = `([\s\S]*?)`;/)?.[1] || ''))
+          (s.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || '') + '\n' +
+          (s.match(/(?:var|const|exports\.)\s*MISC_CSS\s*=\s*`([\s\S]*?)`;/)?.[1] || ''))
       })()
     : ''
   const webMobileCss = await wmCss

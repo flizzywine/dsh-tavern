@@ -7,8 +7,11 @@ import { installMobileEffect, PHONE_DRAWER_QUERY } from '../platform/breakpoints
 import { foreignModalOpen, getDrawer, getFrame, getRightDrawer } from '../platform/frame.ts'
 import { drawerOpening, openDrawerAfterKeyboard } from '../platform/drawer-open.ts'
 import { consumeIfGestured, isStrokeLocked } from './gesture-guard.ts'
-import { isTapWithinSlop } from './session-row-fiber.ts'
 import { closeDrawerAnimated, openDrawerAnimated } from './sidebar-swipe.ts'
+
+function isTapWithinSlop(from: { x: number; y: number }, to: { x: number; y: number }, slopPx: number): boolean {
+  return Math.abs(to.x - from.x) <= slopPx && Math.abs(to.y - from.y) <= slopPx
+}
 
 /** Finger-down to finger-up travel that still counts as a tap on a session row
  *  (the DSHA click replacement below). Per-axis (`isTapWithinSlop` is max-norm, not Euclidean): the drawer

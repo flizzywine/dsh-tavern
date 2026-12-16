@@ -5,7 +5,6 @@ import { drawerOpening, releaseTextFocus } from '../platform/drawer-open.ts'
 import { markGestureConsumed, consumeIfGestured, markStrokeLocked, clearStrokeLocked } from './gesture-guard.ts'
 import { beginPhoneDrawerFollow, drawerProgress, finishPhoneDrawerClose, holdPhoneDrawerClosed } from './drawer-motion.ts'
 import { fadeDimOut } from './drawer-layer.ts'
-import { gesturesEnabled } from './gesture-toggle.ts'
 
 /**
  * Sidebar drawer swipe gestures (B 档 hybrid follow, per the 2026-08-29
@@ -1130,11 +1129,6 @@ function abortStroke(ctx: ClientContext | null, immediate = false): void {
 
 /** Start a stroke; returns true when it may be tracked. */
 function beginStroke(event: PointerEvent): boolean {
-  // The user-facing switch (effects/gesture-toggle.ts) is read on EVERY
-  // pointerdown, so turning gestures off takes effect without a reload.
-  // Clicking the FAB / header toggle still opens the drawer: those paths do
-  // not go through beginStroke (issue #297).
-  if (!gesturesEnabled()) return false
   if (pendingCommit !== null || onCooldown()) return false
   if (modalOpen()) return false
   if (takeoverActive()) return false
