@@ -337,4 +337,49 @@ html,body{margin:0;height:100%}
   assert.equal(paperMeasured.settingsHit, 'settings', '纸感皮肤下设置按钮仍可点')
   assert.equal(paperMeasured.checkHit, 'check-update', '纸感皮肤下检查更新按钮仍可点')
   assert.equal(paperMeasured.scrollFadeDisplay, 'none', '纸感皮肤下同样隐藏宿主 _scrollFade 渐隐遮罩')
+
+  // 4) dsh-web-mobile 3.4+ 在右侧追加一键设置齿轮并试图隐藏账户菜单首项「设置」时：
+  //    酒馆隐藏与版本行重叠的齿轮，同时恢复账户菜单第一项「设置」（即便移动端插件样式加载在 tavern.css 之后）。
+  await page.addStyleTag({
+    content: `
+      [data-mobile-nav="quick-settings-wrap"] { display: inline-flex; }
+      html[data-mobile-nav-quick-pending] [role="menu"] > [role="presentation"] > :first-child > [role="menuitem"],
+      [data-mobile-nav-quick-menu] > [role="presentation"] > :first-child > [role="menuitem"] {
+        display: none !important;
+      }
+    `,
+  })
+  const quickSettingsCheck = await page.evaluate(() => {
+    const row = document.querySelector('.VOzbGW_triggerRow')
+    const wrap = document.createElement('span')
+    wrap.setAttribute('data-mobile-nav', 'quick-settings-wrap')
+    wrap.innerHTML = '<button type="button" data-mobile-nav="quick-settings">⚙</button>'
+    row.appendChild(wrap)
+
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    menu.innerHTML = '<div role="presentation"><div><button type="button" role="menuitem">设置</button></div><div><button type="button" role="menuitem">登录</button></div></div>'
+    document.body.appendChild(menu)
+    const firstItem = menu.querySelector('[role="menuitem"]')
+
+    document.documentElement.setAttribute('data-mobile-nav-quick-pending', '')
+    const pendingDisplay = getComputedStyle(firstItem).display
+
+    document.documentElement.removeAttribute('data-mobile-nav-quick-pending')
+    menu.setAttribute('data-mobile-nav-quick-menu', '')
+    const markedDisplay = getComputedStyle(firstItem).display
+
+    firstItem.hidden = true
+    const hiddenDisplay = getComputedStyle(firstItem).display
+    firstItem.hidden = false
+
+    const gearDisplay = getComputedStyle(wrap).display
+    menu.remove()
+    wrap.remove()
+    return { gearDisplay, pendingDisplay, markedDisplay, hiddenDisplay }
+  })
+  assert.equal(quickSettingsCheck.gearDisplay, 'none', '移动端隐藏会与版本行重叠的右侧齿轮')
+  assert.equal(quickSettingsCheck.pendingDisplay, 'flex', 'pointerdown 预标记阶段仍保留账户菜单首项「设置」')
+  assert.equal(quickSettingsCheck.markedDisplay, 'flex', '菜单挂上 data-mobile-nav-quick-menu 后仍保留首项「设置」')
+  assert.equal(quickSettingsCheck.hiddenDisplay, 'none', '带 hidden 属性的菜单项不被误显')
 })

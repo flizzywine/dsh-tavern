@@ -499,6 +499,12 @@ body.dsh-tavern-shell-active nav[aria-label="Global panels"] { display: none !im
 /* Preserve the native menu and avatar; only replace its expanded label. */
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-out] > [class$="_label"] { display: none; }
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-out][data-collapsed="false"]::after { content: "设置"; }
+/* dsh-web-mobile 3.4+ 在底栏右侧追加一键设置齿轮时会收起账户菜单里的第一项「设置」；
+   酒馆移动端为了避免齿轮与同行版本/更新行重叠已隐藏该齿轮，且左下入口本身即展示为「设置」，因此恢复菜单第一项。 */
+html[data-mobile-nav-quick-pending] body.dsh-tavern-shell-active [role="menu"] > [role="presentation"] > :first-child > [role="menuitem"]:not([hidden]),
+html body.dsh-tavern-shell-active [data-mobile-nav-quick-menu][role="menu"] > [role="presentation"] > :first-child > [role="menuitem"]:not([hidden]) {
+  display: flex !important;
+}
 .dsh-tavern-lockup { background: var(--dsh-tavern-lockup) left center / contain no-repeat; }
 [data-ds-dark-theme] .dsh-tavern-lockup, .dsh-tavern-lockup[data-ds-dark-theme] { background-image: var(--dsh-tavern-lockup-dark); }
 .dsh-tavern-side-brand { flex: 1; min-width: 0; height: 56px; margin-right: 40px; }
