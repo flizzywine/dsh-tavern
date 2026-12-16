@@ -209,23 +209,24 @@ async function castingCycle(t, { mvu = false, bundled = true, enabled = true, wh
   const job = jobs.start('chat', { afterOnly: Boolean(afterOnly) })
   void wait(h.get()).then(() => log('next'))
   await flush()
-  return { ...h, api, jobs, job, trace, warnings, figures, advance, path, body, get cast() { return cast },
+  return { ...h, decisions, api, jobs, job, trace, warnings, figures, advance, path, body, get cast() { return cast },
     restart() { cast.dispose(); cast = make() } }
 }
 
 for (const [mode, options, count] of [
-  ['工具即时写入', { model: decide => decide() }, 1], ['漏选补建', {}, 1], ['只有并行任务', { afterOnly: true }, 1],
-  ['MVU 提交', { mvu: true }, 1], ['MVU 暂缓投递', { mvu: true, model: () => 'pending' }, 1],
-  ['已有说话人', { who: 'Alice' }, 0], ['关闭自动选角', { enabled: false }, 0], ['独立配图', { bundled: false }, 1]
+  ['工具即时写入', { model: decide => decide() }, 1], ['漏选待补外貌', {}, 0], ['只有并行任务', { afterOnly: true }, 0],
+  ['MVU 提交', { mvu: true }, 0], ['MVU 暂缓投递', { mvu: true, model: () => 'pending' }, 0],
+  ['已有说话人', { who: 'Alice' }, 0], ['关闭自动选角', { enabled: false }, 0], ['独立配图', { bundled: false }, 0]
 ]) test(`选角与配图：${mode}无需推进时钟`, async t => {
-  const { trace, warnings, get } = await castingCycle(t, options)
+  const { trace, warnings, get, cast, path } = await castingCycle(t, options)
   assert.deepEqual(warnings, [])
   assert.equal(get().settleStatus, 'done')
   if (mode === 'MVU 暂缓投递') assert.ok(trace.includes('0:resume'))
   assert.ok(trace.includes(`0:plan:${count}`), trace.join(' '))
   assert.equal(trace.filter(row => row.startsWith('0:wrote:')).length, count)
   if (count) assert.ok(trace.indexOf('0:wrote:Bob') < trace.indexOf('0:plan:1'))
-  else assert.ok(!trace.includes('0:model'))
+  else if (options.who || options.enabled === false) assert.ok(!trace.includes('0:model'))
+  else assert.deepEqual((await cast.waiting(path, get(), 2)).speakers.map(row => row.name), ['Bob'])
   if (mode === '工具即时写入') assert.ok(trace.includes('0:tool:true'))
   if (options.bundled === false) assert.ok(trace.indexOf('0:event') < trace.indexOf('0:gate'))
   else assert.ok(trace.indexOf('0:joined') < trace.indexOf('0:event'))
@@ -249,13 +250,14 @@ for (const [mode, options, expected] of [
     assert.deepEqual(heard, [])
     assert.equal(h.get().settleStatus, 'pending')
   }
-  assert.ok(h.trace.includes('0:plan:1') && !h.trace.includes('0:event'))
+  assert.ok(h.trace.includes('0:plan:0') && !h.trace.includes('0:event'))
   plan.resolve()
   await flush()
   assert.deepEqual(heard, expected)
   assert.deepEqual(h.warnings, [])
-  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
-  assert.equal(h.trace.filter(row => row.includes('writing')).length, 1)
+  assert.deepEqual(h.figures, [])
+  assert.deepEqual((await h.cast.waiting(h.path, h.get(), 2)).speakers.map(row => row.name), ['Bob'])
+  assert.equal(h.trace.filter(row => row.includes('writing')).length, 0)
 })
 
 test('仅后置保留已保存的失败；重复启动不重报主提交、不重复补人', async t => {
@@ -267,8 +269,28 @@ test('仅后置保留已保存的失败；重复启动不重报主提交、不�
   assert.equal(h.get().settleStatus, 'failed')
   assert.equal(h.get().settleError, 'previous failure')
   assert.ok(!h.trace.some(row => /committed|model/.test(row)))
-  assert.equal(h.trace.filter(row => /writing/.test(row)).length, 1)
+  assert.equal(h.trace.filter(row => /writing/.test(row)).length, 0)
   assert.equal(h.trace.filter(row => /plan/.test(row)).length, 1)
+})
+
+test('待补外貌不单独触发后续五轮结算，新人或待选人再开口各请求一次', async t => {
+  const h = await castingCycle(t)
+  const requests = () => h.trace.filter(row => row.endsWith(':model')).length
+  assert.equal(requests(), 1)
+  async function speak(turn, name) {
+    const next = h.get()
+    next.messages.push({ role: 'assistant', id: `m${turn}`, turn, text: `${name}: Test.` })
+    await h.store.writeChat(next)
+    await h.cast.round(h.path, h.body(name), next)
+    await h.jobs.start('chat', { afterOnly: false })
+    await flush()
+  }
+  for (let turn = 3; turn <= 7; turn++) await speak(turn, 'Alice')
+  assert.equal(requests(), 1)
+  await speak(8, 'Carl')
+  assert.equal(requests(), 2)
+  await speak(9, 'Bob')
+  assert.equal(requests(), 3)
 })
 
 test('仅后置不会顺手重试上轮库拒写的待选人', async t => {
@@ -324,6 +346,7 @@ for (const rewrite of [false, true]) test(`旧模型未退场就${rewrite ? '同
     fresh = settlementToolContext().signal
     assert.equal(await late(), false)
     await next.promise
+    await h.decisions()()
     return { text: '' }
   }
   await h.sandbox.retrySettlement('session', 2)
@@ -347,10 +370,16 @@ for (const rewrite of [false, true]) test(`旧模型未退场就${rewrite ? '同
   assert.equal(h.trace.filter(row => /:event$/.test(row)).length, 1)
 })
 
+// Simulate a tool call still writing at settlement close, or an explicit decision for a replacement reply.
+async function startWrite(decide) { void decide(); await flush() }
+async function decideNew(h, chat, name) {
+  assert.equal(await h.cast.decide(h.path, chat, name, {same:{}, copy:{}, appearance:{[name]:{face:'oval', bodySFW:'average'}}, voice:{}}), null)
+}
+
 test('旧收尾读到快照后挂起，新版已登记并在等写入，旧读返回不能替换新版或开门', async t => {
   const read = deferred(), release = deferred()
   let hold = false
-  const h = await castingCycle(t, { stageRead: async chat => {
+  const h = await castingCycle(t, { model: decide => decide(), stageRead: async chat => {
     if (hold) { hold = false; read.resolve(); await release.promise }
     return chat
   } })
@@ -368,24 +397,26 @@ test('旧收尾读到快照后挂起，新版已登记并在等写入，旧读�
   await flush()
   assert.equal(planned, false)
   await stale
+  await decideNew(h, next, 'Carl')
   await h.cast.settled(h.path, next, 2)
   await gate
   assert.deepEqual(h.figures.map(row => row.name), ['Bob', 'Carl'])
 })
 
-test('先进入配图门，再登记新人；漏交时等补建写完才规划，规划完成才通知本轮和下一轮', async t => {
+test('先进入配图门，再登记新人；等工具写完才规划，规划完成才通知本轮和下一轮', async t => {
   const write = deferred(), plan = deferred()
-  const h = await castingCycle(t, { note: () => new Promise(resolve => setTimeout(resolve, 1500)),
+  const h = await castingCycle(t, { model: startWrite, note: () => new Promise(resolve => setTimeout(resolve, 1500)),
     write: () => write.promise, plan: () => plan.promise })
   assert.deepEqual(h.trace, ['0:gate'])
   await h.advance(1500)
+  await flush()
   assert.ok(h.trace.includes('1500:writing:Bob'))
   assert.equal(h.get().settleStatus, 'done')
   assert.ok(!h.trace.some(row => /open|plan|event|next/.test(row)))
   await h.advance(500)
   write.resolve()
   await flush()
-  assert.deepEqual(h.trace.slice(-3), ['2000:wrote:Bob', '2000:open', '2000:plan:1'])
+  assert.deepEqual(h.trace.slice(-4), ['2000:wrote:Bob', '2000:open', '2000:tool:true', '2000:plan:1'])
   plan.resolve()
   await h.job
   await flush()
@@ -398,11 +429,11 @@ test('登记中断，结算按已提交的正文恢复待选；迟到的原通�
   await h.advance(9999)
   assert.deepEqual(h.trace, ['0:gate'])
   await h.advance(1)
-  assert.ok(h.trace.includes('10000:plan:1'), h.trace.join(' '))
+  assert.ok(h.trace.includes('10000:plan:0'), h.trace.join(' '))
   note.resolve()
   await flush()
-  assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
-  assert.deepEqual((await h.cast.waiting(h.path, h.get(), 2)).speakers, [])
+  assert.deepEqual(h.figures, [])
+  assert.deepEqual((await h.cast.waiting(h.path, h.get(), 2)).speakers.map(row => row.name), ['Bob'])
 })
 
 test('工具已开始写入但调用方先返回：收尾等同一笔，不重复建人', async t => {
@@ -424,10 +455,10 @@ for (const rejected of [false, true]) test(`选角失败不困住本轮：${reje
   }, write: () => { if (rejected) throw new Error('write failed') } })
   assert.equal(h.get().settleStatus, rejected ? 'done' : 'failed')
   assert.deepEqual(h.warnings, rejected ? ['write failed'] : [])
-  assert.equal(h.trace.filter(row => row.includes('writing')).length, 1)
-  assert.ok(h.trace.includes(rejected ? '0:plan:0' : '0:plan:1'))
+  assert.equal(h.trace.filter(row => row.includes('writing')).length, Number(rejected))
+  assert.ok(h.trace.includes('0:plan:0'))
   assert.ok(h.trace.includes('0:next'))
-  assert.equal((await h.cast.waiting(h.path, h.get(), 2)).speakers.length, Number(rejected))
+  assert.equal((await h.cast.waiting(h.path, h.get(), 2)).speakers.length, 1)
 })
 
 for (const restart of [false, true]) test(`玩家停止主操作：旧工具不得落库，${restart ? '重启后' : '原地'}恢复同版只补一次`, async t => {
@@ -442,7 +473,6 @@ for (const restart of [false, true]) test(`玩家停止主操作：旧工具不�
   assert.ok(h.trace.includes('0:aborted'))
   assert.ok(!h.trace.some(row => /event|plan|wrote/.test(row)))
   if (restart) h.restart()
-  h.sandbox.backgroundAgentRunner.run = async () => ({ text: '' })
   await h.sandbox.retrySettlement('session', 2)
   await flush()
   assert.equal(h.get().settleStatus, 'done')
@@ -451,7 +481,7 @@ for (const restart of [false, true]) test(`玩家停止主操作：旧工具不�
   assert.equal(h.figures.length, 1)
 })
 
-test('主操作中止不回滚已写入的新人，也不补建或规划', async t => {
+test('主操作中止不回滚已写入的新人，也不重复写入或规划', async t => {
   const release = deferred()
   const h = await castingCycle(t, { model: async decide => { await decide(); await release.promise } })
   assert.ok(h.trace.includes('0:tool:true'))
@@ -463,8 +493,9 @@ test('主操作中止不回滚已写入的新人，也不补建或规划', async
   assert.ok(h.trace.includes('0:aborted') && h.trace.includes('0:next'))
 })
 
-test('停止插件只取消配图；已完成的主操作号不能取消本次补建', async t => {
-  const release = deferred(), h = await castingCycle(t, { write: () => release.promise })
+test('停止插件只取消配图；已完成的主操作号不能取消本次选角写入', async t => {
+  const release = deferred(), h = await castingCycle(t, { model: startWrite, write: () => release.promise })
+  await flush()
   const activity = h.tasks.activity(h.get())
   assert.equal(activity.busy, false)
   await h.sandbox.stopBackground('session', activity.operationId)
@@ -477,8 +508,8 @@ test('停止插件只取消配图；已完成的主操作号不能取消本次�
   assert.equal(h.figures.length, 1)
 })
 
-for (const change of ['改写', '换分支', '换消息']) test(`取消补建并${change}：旧结果不写回，同轮新版只等自己的写入`, async t => {
-  const release = deferred(), h = await castingCycle(t, { write: () => release.promise })
+for (const change of ['改写', '换分支', '换消息']) test(`取消选角写入并${change}：旧结果不写回，同轮新版只等自己的写入`, async t => {
+  const release = deferred(), h = await castingCycle(t, { model: startWrite, write: () => release.promise })
   const old = h.get(), next = h.get()
   assert.ok(h.trace.includes('0:writing:Bob'))
   assert.ok(await h.jobs.cancel('chat'))
@@ -496,13 +527,14 @@ for (const change of ['改写', '换分支', '换消息']) test(`取消补建并
   assert.equal(h.figures.length, 0)
   assert.ok(!h.trace.some(row => /plan|event/.test(row)))
   assert.deepEqual((await h.cast.waiting(h.path, next, 2)).speakers.map(row => row.name), ['Carl'])
+  await decideNew(h, next, 'Carl')
   await h.cast.settled(h.path, next, 2)
   await gate
   assert.deepEqual(h.figures.map(row => row.name), ['Carl'])
 })
 
-test('改写触发插件版本作废，迟到的同名补建不占新版名额', async t => {
-  const release = deferred(), h = await castingCycle(t, { write: () => release.promise })
+test('改写触发插件版本作废，迟到的同名选角写入不占新版名额', async t => {
+  const release = deferred(), h = await castingCycle(t, { model: startWrite, write: () => release.promise })
   const next = h.get()
   next.messages.at(-1).text = 'Bob: New line.'
   await h.store.writeChat(next)
@@ -513,12 +545,13 @@ test('改写触发插件版本作废，迟到的同名补建不占新版名额',
   assert.ok(h.trace.includes('0:aborted'))
   assert.ok(!h.trace.some(row => /plan|wrote/.test(row)))
   assert.deepEqual((await h.cast.waiting(h.path, next, 2)).speakers.map(row => row.name), ['Bob'])
+  await decideNew(h, next, 'Bob')
   await h.cast.settled(h.path, next, 2)
   assert.deepEqual(h.figures.map(row => row.name), ['Bob'])
 })
 
 test('上一版已经放行，恢复同轮另一版仍等选角；预先取消的等待立即退出', async t => {
-  const h = await castingCycle(t)
+  const h = await castingCycle(t, { model: decide => decide() })
   const next = h.get()
   next.messages.at(-1).swipeId = 1
   await h.store.writeChat(next)
@@ -528,6 +561,7 @@ test('上一版已经放行，恢复同轮另一版仍等选角；预先取消�
   await h.cast.round(h.path, h.body('Carl'), next)
   await flush()
   assert.equal(open, false)
+  await decideNew(h, next, 'Carl')
   await h.cast.settled(h.path, next, 2)
   await flush()
   assert.equal(open, true)
@@ -536,7 +570,7 @@ test('上一版已经放行，恢复同轮另一版仍等选角；预先取消�
 
 test('真实慢判断仍等满 90 秒，配图阶段总限仍为 300 秒', async t => {
   const model = deferred(), stopped = deferred()
-  const h = await castingCycle(t, { model: () => model.promise,
+  const h = await castingCycle(t, { model: async decide => { await model.promise; await decide() },
     plan: signal => new Promise(resolve => signal.addEventListener('abort', () => { stopped.resolve(); resolve() }, { once: true })) })
   await h.advance(89999)
   assert.ok(!h.trace.some(row => row.includes('plan')))

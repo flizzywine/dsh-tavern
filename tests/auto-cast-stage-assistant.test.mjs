@@ -21,7 +21,7 @@ const library = {figures:[{packId:LIB, packName:'春物', revision:'lr1', ref:{p
 // A settlement's casting over a game: who waits, the card's people, the sounds in use; decide() records each decision (and
 // takes a written voice's sound, as the cast read after a write does).
 function casting({waiting = speakers, voices = true, search = async () => library, searchVoices, libraryVoices = async () => ({voices:[], more:0}), quotable = [], voiceKeys = ['homura'], on = true, voiceFrom = 'extra'} = {}) {
-  const state = {waiting:[...waiting], voiceKeys:new Set(voiceKeys), decided:[]}
+  const state = {waiting:waiting.map(row => ({...row, turns:[3]})), voiceKeys:new Set(voiceKeys), decided:[]}
   const settlement = createCastingSettlement({
     on:async () => on ? {voices} : null,
     context:async () => on ? {voices, voiceFrom, speakers:state.waiting, rows, voiceKeys:state.voiceKeys, quotable:async () => quotable} : null,

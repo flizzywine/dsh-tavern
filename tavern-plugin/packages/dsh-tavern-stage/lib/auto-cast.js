@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import resolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
 import {matchBubbleMood} from '../../dsh-asset-library/lib/asset-packs/figure-emotions.js'
 import {planAutoFigures} from './domain/auto-figure.js'
-import {emptyAutoCastRecord, noteRound, planAutoCast, jobKey, figureKey, jobReady, jobFailed, jobsLanded, noteCasting, castDrawn, noteDrawn, noteWriteFailure, autoCastProblem, looksDelivered, wantSettei, setteiGivenUp, pauseEnds, notePending, dropPending} from './domain/auto-cast-queue.js'
+import {emptyAutoCastRecord, noteRound, planAutoCast, jobKey, figureKey, jobReady, jobFailed, jobsLanded, noteCasting, castDrawn, noteDrawn, noteWriteFailure, autoCastProblem, looksDelivered, wantSettei, setteiGivenUp, pauseEnds, notePending, needsCasting, dropPending} from './domain/auto-cast-queue.js'
 
 const {resolveFigureName} = resolution
 const ROOT = 'auto-cast/', INDEX = ROOT + 'index.json', PER_CARD = 2
@@ -174,7 +174,6 @@ export function createAutoCast({store, settings, library, images, bodyOf = async
         if (attempt === 0 && checks.warnings.some(row => REDRAW.has(row.code))) continue
         const file = ROOT + sha(cast.cardId).slice(0, 32) + '/' + sha(jobKey(job)) + '.png'
         await store.writeBytes(file, data)
-        // the channel it was drawn on: a landing the library refuses counts as a failure there (land)
         await update(cast.cardId, current => jobReady(current, {...job, channel}, file, now()))
         return
       }
@@ -222,8 +221,7 @@ export function createAutoCast({store, settings, library, images, bodyOf = async
 
   // Every ready picture of the card, at once (a running director finishes on the assets it started with): one write per figure,
   // so a picture the library refuses holds back only its own figure's. A picture whose place was filled meanwhile (the owner,
-  // another write) or whose figure is gone is dropped. A refused write fails its pictures like a failed draw (the job keeps the
-  // reason, the 自动素材 page shows it, the usual pause applies before they are drawn again).
+  // another write) or whose figure is gone is dropped. A refused write leaves checked bytes ready for the next landing.
   function land(cardPath) {
     if (!active) return
     const previous = landing.get(cardPath) || Promise.resolve()
@@ -252,9 +250,11 @@ export function createAutoCast({store, settings, library, images, bodyOf = async
             .then(() => null, error => error)
         }
         if (refused) onError(refused)
-        await update(cast.cardId, current => refused ? pictures.reduce((next, {status, file, at, ...job}) => jobFailed(next, job, now(), refused, job.channel ?? null), jobsLanded(current, dropped))
-          : looksDelivered(jobsLanded(current, jobs), pictures.length ? [key] : []))
-        for (const job of jobs) await store.remove(job.file)
+        const finished = refused ? dropped : jobs
+        await update(cast.cardId, current => refused
+          ? noteWriteFailure(jobsLanded(current, finished), {at:now(), error:String(refused.code || refused.message || refused).slice(0, 200)})
+          : looksDelivered(jobsLanded(current, finished), pictures.length ? [key] : []))
+        for (const job of finished) await store.remove(job.file)
       }
       void pump(cardPath)
     }).catch(onError)
@@ -334,13 +334,13 @@ export function createAutoCast({store, settings, library, images, bodyOf = async
     void pump(cardPath)
   }
 
-  // round()'s work: the round's requests count and its new speakers wait for the settlement. → whether this chat has speakers
+  // round()'s work: the round's requests count and its new speakers wait for the settlement. → whether this round has speakers
   // waiting (awaitCast then waits for the settlement too).
   async function noteRoundOf(cardPath, body, chat, reply) {
     const cast = await library.readCast(cardPath)
     if (!cast) return false
     const source = {...reply.source, paragraphIds:body.paragraphs.map(row => row.paragraphId)}, last = (await read(cast.cardId)).source
-    if (sameReply(last, source)) return (await waitingIn(cast, reply)).length > 0
+    if (sameReply(last, source)) return needsCasting(await waitingIn(cast, reply), source.turn)
     await remember(cast.cardId, cardPath)
     const speakers = newSpeakers(body, cast, await read(cast.cardId), {actorKey:'player', name:chat.macroState?.userName?.trim() || '你', aliases:[]})
     if (!await current(chat, source) || replies.get(chat.sessionId) !== reply) return false
@@ -348,11 +348,15 @@ export function createAutoCast({store, settings, library, images, bodyOf = async
     const noted = await update(cast.cardId, record => {
       if (replies.get(chat.sessionId) !== reply) return record
       const {streaming: discarded, ...kept} = prune(record, source)
+      // A replacement reply may no longer include a returning speaker.
+      kept.pending = kept.pending.map(row => row.source.chatId === source.chatId
+        ? {...row, turns:row.turns.filter(turn => turn < source.turn)} : row)
       const counted = noteRound(kept, roundRequests(body, cast), cast.figures, roundKey(source))
       return {...notePending(counted, speakers, source), source}
     })
+    if (Object.values(noted.jobs).some(job => job.status === 'ready')) void land(cardPath)
     void pump(cardPath)
-    return noted.pending?.some(row => here(row, source))
+    return needsCasting((noted.pending || []).filter(row => here(row, source)), source.turn)
   }
 
   const handles = async cardPath => active && library.writable() && (await settings(cardPath))?.enabled === true
@@ -434,8 +438,7 @@ export function createAutoCast({store, settings, library, images, bodyOf = async
       void pump(cardPath)
       return error
     },
-    // The turn's settlement is done: whoever it did not cast is created by name, as 自动建人物 would (the reason is kept: the
-    // fallback alone would hide a casting that does not work); then the turn's new people are written for awaitCast.
+    // Reconcile missed names against this settlement's writes. Only the settlement sees card, lore and story together.
     async settled(cardPath, chat, turn, signal, options) {
       const source = sourceOf(chat)
       const reply = source?.turn === turn && await bindReply(cardPath, chat, source, signal)
@@ -446,16 +449,22 @@ export function createAutoCast({store, settings, library, images, bodyOf = async
         if (!pending || replies.get(chat.sessionId) !== reply || reply.done || signal?.aborted) return
         // A previous round's refused write belongs to the next real settlement, not to a reply-only task.
         const left = pending.speakers.filter(row => !reply.writes.has(row.name) && (options?.committed || sameReply(row.source, source)))
+        await Promise.all(reply.writes.values())
         if (left.length) {
-          await update(pending.cast.cardId, record => signal?.aborted || replies.get(chat.sessionId) !== reply ? record
-            : noteCasting(record, [], {}, {at:now(), error:'后台结算没有给「' + left.map(row => row.name).join('、') + '」选角，按名字新建'}))
+          const cast = await library.readCast(cardPath), missing = []
+          if (!cast) return
           for (const speaker of left) {
             if (signal?.aborted || replies.get(chat.sessionId) !== reply) return
-            await writeSpeaker(cardPath, pending.chat, reply, speaker, null, signal)
+            const matches = [speaker.name, ...speaker.aliases].map(name => resolveFigureName(cast.rows, {name}))
+              .filter(match => match.status !== 'unknown')
+            const ref = matches[0]?.ref
+            if (ref && matches.every(match => match.status === 'resolved' && figureKey(match.ref) === figureKey(ref))) {
+              await writeSpeaker(cardPath, pending.chat, reply, speaker, {same:{[speaker.name]:ref}}, signal)
+            } else missing.push(speaker.name)
           }
-          void pump(cardPath)
+          if (missing.length) await update(cast.cardId, record => signal?.aborted || replies.get(chat.sessionId) !== reply ? record
+            : noteCasting(record, [], {}, {at:now(), error:'后台结算没有给「' + missing.join('、') + '」选角，待补外貌'}))
         }
-        await Promise.all(reply.writes.values())
       } finally {
         if (!signal?.aborted && replies.get(chat.sessionId) === reply) { reply.done = true; wake() }
       }

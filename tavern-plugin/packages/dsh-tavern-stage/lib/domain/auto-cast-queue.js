@@ -84,8 +84,6 @@ export function setteiGivenUp(record, ref, now) {
 
 // Bookkeeping of one job: drawn (bytes kept by the runtime until landed), failed, or landed (forgotten; a landed 立绘 also
 // clears its misses).
-// A picture drawn again after failures keeps their count until it lands: a landing the library refuses is one more failure in a
-// row, so the pause after failures stops a picture that is drawn and refused over and over.
 export function jobReady(record, job, file, at) {
   const before = record.jobs[jobKey(job)]
   return {...record, jobs:{...record.jobs, [jobKey(job)]:{...job, status:'ready', file, at, ...(before?.failures && before.channel === job.channel ? {failures:before.failures} : {})}}}
@@ -145,6 +143,9 @@ export function notePending(record, speakers, source) {
   }
   return {...record, pending}
 }
+// Older unresolved speakers stay available to a real settlement, but cannot start one.
+export const needsCasting = (speakers, turn) => speakers.some(row => row.turns.includes(turn))
+
 // Cast (or no longer this branch's): they leave the waiting list.
 export const dropPending = (record, chatId, names) => ({...record, pending:(record.pending || []).filter(row => row.source.chatId !== chatId || !names.includes(row.name))})
 
