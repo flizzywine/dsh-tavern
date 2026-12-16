@@ -2570,6 +2570,10 @@
        "description": "false = no panel ground round the sheet: a log card over the scene, the stage showing round it (at dim) as through the sheet's clear parts when the window is wider or taller than the game area. Omitted = the panel ground fills the window round the sheet.",
        "const": false
       },
+      "halo": {
+       "description": "false = the log's words and names without the text box's halo (a light log card under dark words; the halo was made for words over the scene). Omitted = they take it.",
+       "const": false
+      },
       "close": {
        "type": "object",
        "description": "A placed image: its top-left at x, y on the design screen at scale design px per image px; focus = the image under the pointer and keyboard focus.",
