@@ -11,6 +11,8 @@ import { prependSystemInstruction } from './domain/system-append.js'
 import { backgroundSystemPrompt, backgroundTaskPrompt, backgroundWorldbookUpdate, usesSharedBackgroundContext, directorTaskTools, assertDirectorToolSurface } from './domain/background-task-prompt.js'
 import { markTavernSectionsLiteral } from './domain/literal-sections.js'
 import { rewindBackgroundSurface } from './domain/background-surface.js'
+import { restoreSurface, sharedSurfacePrefix } from './domain/surface-restoration.js'
+import { upgradeReferences } from './domain/session-upgrade-references.js'
 import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEventAt, sessionEvents } from './domain/session-events.js'
 // expose provider-reported director usage before the temporary agent is disposed.
 import { lastDirectorProviderUsage } from './domain/stage-director-tokens.js'
@@ -146,7 +148,7 @@ function finalMessage(events, startAt) {
   for (let index = (events || []).length - 1; index >= Math.max(0, Number(startAt) || 0); index--) {
     const event = events[index]
     const text = assistantText(event)
-    if (text !== '') return { text, event, index: Number.isSafeInteger(event.seq) ? event.seq : index }
+    if (text.trim() !== '') return { text, event, index: Number.isSafeInteger(event.seq) ? event.seq : index }
   }
   return null
 }
@@ -312,8 +314,19 @@ export function createBackgroundAgentTask(options) {
       installModelSelection(childCtx, state.modelSelection)
       // DSH frames wrap native chunks; argumentsDelta is a fragment,
       // not a snapshot. Attempt + block index isolates retries and parallel calls.
-      const directionCalls = new Map()
+      const directionCalls = new Map(), actorText = new Map()
       childCtx.on('agent/assistant-stream', ({frame}) => {
+        if (state.input.onText && !state.input.signal?.aborted) {
+          if (frame.type === 'start') actorText.clear()
+          const chunk = frame.type === 'chunk' ? frame.chunk : null
+          if (chunk?.type === 'text-delta' || chunk?.type === 'block-end' && chunk.block.type === 'text') {
+            const text = chunk.type === 'text-delta' ? (actorText.get(chunk.index) || '') + chunk.text : chunk.block.text
+            if (actorText.get(chunk.index) !== text) {
+              actorText.set(chunk.index, text)
+              state.input.onText([...actorText.keys()].sort((a, b) => a - b).map(index => actorText.get(index)).join(''))
+            }
+          }
+        }
         state.progress?.frame(frame)
         if (state.progress) state.input.onProgress?.({ type: 'frame', frame })
         if (!director || typeof state.input.onToolCallDelta !== 'function') return
@@ -657,7 +670,23 @@ export function createBackgroundAgentTask(options) {
     const runtimeInput = state.input
     state.sharedAnchor = persistent && !ownsPrefix(input) && typeof options.resolveSharedTaskAnchor === 'function'
       ? await options.resolveSharedTaskAnchor(input) : null
-    try { rewindBackgroundSurface(agent.session, input.rewindTo, agent, input.rewindFormatVersion || 3) }
+    try {
+      if (input.actor && input.checkpoint?.traceSessionId === traceSessionId) {
+        const session = agent.session
+        const events = sessionEvents(session)
+        const boundary = upgradeReferences(events).sequence(input.checkpoint.traceBoundary, 4)
+        if (!events.some(event => event.seq === boundary && event.type === 'turn/end')) throw new Error('玩法会话边界不存在')
+        if (session.surface.nodes.some(seq => seq > boundary)) {
+          // A later summary can replace older messages as well as contain future
+          // secrets. Restore the surface as it was at the accepted node.
+          const past = session.constructor.fromRestore(session.id, structuredClone(events.filter(event => event.seq <= boundary)),
+            structuredClone(session.header), session.inheritedEventCount, 'detached')
+          const nodes = [...past.surface.nodes]
+          if (sharedSurfacePrefix(events, session.surface.nodes, nodes) === nodes.length) rewindBackgroundSurface(session, boundary, agent)
+          else restoreSurface(session, nodes)
+        }
+      } else rewindBackgroundSurface(agent.session, input.actor ? -1 : input.rewindTo, agent, input.rewindFormatVersion || 3)
+    }
     catch (error) {
       const failure = new Error('后台历史回退失败，本次任务已停止，未基于旧上下文继续执行。原因：' + str(error?.message || error), { cause: error })
       failure.code = 'BACKGROUND_REWIND_FAILED'
@@ -806,7 +835,8 @@ export function createBackgroundAgentTask(options) {
               : input.task === 'character-design' ? '人物设计任务没有返回结果' : '后台 Agent 没有返回候选文本')
         }
       }
-      const text = rawResult === null ? '' : rawResult.text.trim()
+      const text = rawResult === null ? '' : input.actor ? rawResult.text : rawResult.text.trim()
+      const usage = input.actor ? rawResult?.event.data?.usage : undefined
       const events = sessionEvents(agent.session)
       const intermediateText = input.includeIntermediateText === true ? events.slice(eventStart).map(assistantText).filter(Boolean) : undefined
       let traceBoundary = completedBoundary(events)

@@ -524,6 +524,56 @@ function CheckThrow(props) {
     }, [key, props.sessionId, placeKey, props.live]);
     React.useEffect(() => { if (!props.live || props.calm) player.current?.skip(); }, [props.live, props.calm]);
     React.useEffect(() => { if (!props.veiled) player.current?.resume(); }, [props.veiled]);
+    // A leased game's checks (props.lease, the stage's controller.cjs leaseChecks: the card's own rulings, no round of the
+    // story). Each plays once by the stage's ledger (lease.spend): a re-render, a rollback, a replay and a reload perform none
+    // again, and one seen under SKIP is spent unperformed. A live one is thrown on this timeline; one with a stage show
+    // (outcomes[].show) is the show (show.js, checkShowStage) - not again on the record that settles it (of) when the awaiting
+    // one carried it. A settled record (of) is not thrown again: its dice rest, the turned ones turn, it stamps. An awaiting
+    // record opens its result page (after its throw or show; at once when spent before, as after a reload) until it is answered
+    // - a record of the scene's says of its id - and its buttons answer through the scene (lease.choose), not the input box.
+    // 减少动态: no throw (a show plays its still), a page still opens. The checks wait while the reader is not on the stage itself.
+    const lease = props.lease || null, leaseSeen = React.useRef(null);
+    const leaseKey = lease ? lease.key + "|" + lease.checks.map(record => record.callId).join(",") : "";
+    React.useLayoutEffect(() => {
+        const l = latest.current.lease, p = player.current;
+        if (!l || !p) { leaseSeen.current = null; return; }
+        if (!leaseSeen.current || leaseSeen.current.key !== l.key) leaseSeen.current = { key: l.key, done: new Set(), ask: null };
+        const s = leaseSeen.current, calm = latest.current.calm === true;
+        const answered = record => Boolean(record.id) && l.checks.some(other => other.of === record.id);
+        const asks = record => checkAsks(record) && !answered(record);
+        // a ruling without dice a solid shows (spending time, a reward) throws nothing
+        const thrown = record => Boolean(record.dice) && checkDiceFaces(record).some(die => diceForSides(die.sides, die.face).length);
+        if (s.ask && !l.checks.some(record => record.callId === s.ask.callId && asks(record))) s.ask = null;
+        const play = [];
+        for (const record of l.checks) {
+            if (s.done.has(record.callId) || !l.live && !l.skipping) continue;
+            s.done.add(record.callId);
+            const first = l.spend(record.callId);
+            if (first && l.live) play.push(record);
+            else if (asks(record)) s.ask = record;
+        }
+        for (const record of play) {
+            const asked = record.of ? l.checks.find(other => other.id === record.of) : null;
+            if (record.show && !(asked && asked.show)) {
+                checkPerforming.hold([record.callId]);
+                void checkShowStage.play(record, record.show.effect, record.show.label || "", calm).then(() => {
+                    checkPerforming.release([record.callId]);
+                    const now = latest.current.lease;
+                    if (now && now.key === l.key && now.checks.some(other => other.callId === record.callId && asks(other))) player.current?.askAfter(record);
+                });
+            } else if (calm || !thrown(record)) { if (asks(record)) s.ask = record; }
+            else p.enqueue([{ record, resolving: Boolean(record.of) }]);
+        }
+        if (s.ask && l.live) { const record = s.ask; s.ask = null; checkPerforming.hold([record.callId]); p.askAfter(record); }
+    }, [leaseKey, lease && lease.live, lease && lease.skipping]);
+    React.useEffect(() => { if (lease && !lease.live) player.current?.skip(); }, [lease && lease.live]);
+    // A leased page is done with once its record is answered or gone, or the lease ends.
+    const leasedPage = Boolean(page && leaseSeen.current && leaseSeen.current.done.has(page.record.callId));
+    React.useEffect(() => {
+        if (!leasedPage) return;
+        const l = props.lease;
+        if (!l || l.key !== leaseSeen.current?.key || !l.checks.some(record => record.callId === page.record.callId) || l.checks.some(record => record.of && record.of === page.record.id)) close();
+    }, [leaseKey, leasedPage]);
     // The page is done with once a newer round begins (the player answered or wrote something else).
     React.useEffect(() => { if (page && latestTurn && page.turn !== undefined && latestTurn !== page.turn) close(); }, [latestTurn]);
     React.useEffect(() => { if (page && page.turn === undefined) setPage(Object.assign({}, page, { turn: latestTurn })); }, [page]);
@@ -547,8 +597,10 @@ function CheckThrow(props) {
                 h("div", { className: "fork-check-read-now", "data-part": "now" }),
                 h("div", { className: "fork-check-read-seal", "data-part": "seal" }),
                 h("div", { className: "fork-check-read-changes", "data-part": "changes" }))),
-        page ? h(CheckResultPage, { key: page.record.callId, record: page.record, input: props.input, answerable, look: options && options.values || null,
+        page ? h(CheckResultPage, { key: page.record.callId, record: page.record, input: leasedPage ? undefined : props.input, look: options && options.values || null,
+            answerable: leasedPage ? Boolean(props.lease && props.lease.choose) : answerable,
+            choose: leasedPage && props.lease && props.lease.choose ? values => props.lease.choose(page.record, values) : undefined,
             style: Object.assign(box ? { left: box.left + "px", bottom: box.bottom + "px", width: box.w + "px", maxHeight: Math.max(box.h, box.top + box.h - 8) + "px" } : {}, checkSkinPage(options)),
             onSend: values => { checkCues.emit("choose", { record: page.record, choice: values }); close(); },
-            onFold: close }) : null);
+            onFold: leasedPage ? null : close }) : null);
 }

@@ -2242,19 +2242,19 @@
      "additionalProperties": false,
      "properties": {
       "backlog": {
-       "$ref": "#/$defs/artButton"
+       "$ref": "#/$defs/artButtonWideMask"
       },
       "auto": {
-       "$ref": "#/$defs/artButton"
+       "$ref": "#/$defs/artButtonWideMask"
       },
       "skip": {
-       "$ref": "#/$defs/artButton"
+       "$ref": "#/$defs/artButtonWideMask"
       },
       "menu": {
        "$ref": "#/$defs/artButton"
       },
       "keys": {
-       "$ref": "#/$defs/artButton"
+       "$ref": "#/$defs/artButtonWideMask"
       }
      }
     },
@@ -3676,6 +3676,7 @@
          "type": "object",
          "additionalProperties": false,
          "minProperties": 1,
+         "patternProperties": { "^(page|game):[A-Za-z0-9_-]{1,40}$": { "type": "object", "additionalProperties": false, "required": ["image"], "properties": { "image": { "$ref": "#/$defs/image" }, "focus": { "$ref": "#/$defs/image" }, "label": { "type": "object", "additionalProperties": false, "required": ["y"], "properties": { "y": { "type": "number", "minimum": -4096, "maximum": 4096 } } } } } },
          "properties": {
           "resume": {
            "type": "object",
@@ -4109,6 +4110,35 @@
           }
          }
         },
+        "groups": {
+         "type": "object",
+         "description": "The rows in three groups - story (resume backlog auto skip gallery latest regenerate), tools (the card's page: / game: rows) and system (config keys leave) - each group headed by a band across the grid: the rule image stretched over its width, the caption words (captions.<group>; none = a bare rule) on the plate image (natural size, centred), the group's tiles below at font px in ink (ground: the plate's colour, 4.5:1); gap = extra design px between groups. A grouped grid keeps its size (no fit, no at).",
+         "additionalProperties": false,
+         "required": ["captions", "font"],
+         "properties": {
+          "captions": { "type": "object", "additionalProperties": false, "properties": { "story": { "type": "string", "minLength": 1, "maxLength": 8 }, "tools": { "type": "string", "minLength": 1, "maxLength": 8 }, "system": { "type": "string", "minLength": 1, "maxLength": 8 } } },
+          "rule": { "$ref": "#/$defs/image" },
+          "align": { "enum": ["center", "start"], "description": "start: the caption words at the group's top-left (inside its card) instead of centred." },
+          "card": { "type": "object", "description": "Each group on its own card: the image nine-sliced behind the group's caption and tiles (slice image px [top, right, bottom, left], out = how far past them, design px).", "additionalProperties": false, "required": ["image", "slice", "out"],
+           "properties": { "image": { "$ref": "#/$defs/image" }, "slice": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 4096 } }, "out": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1024 } } } },
+          "plate": { "$ref": "#/$defs/image" },
+          "font": { "type": "number", "minimum": 8, "maximum": 256 },
+          "ink": { "$ref": "#/$defs/color" },
+          "ground": { "$ref": "#/$defs/color" },
+          "gap": { "type": "number", "minimum": 0, "maximum": 512 }
+         }
+        },
+        "panel": {
+         "type": "object",
+         "description": "An image nine-sliced behind the grid as large as its rows (slice = image px [top, right, bottom, left], out = how far it reaches past the grid [top, right, bottom, left] design px): the sheet sized to the menu.",
+         "additionalProperties": false,
+         "required": ["image", "slice", "out"],
+         "properties": {
+          "image": { "$ref": "#/$defs/image" },
+          "slice": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 4096 } },
+          "out": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1024 } }
+         }
+        },
         "plain": {
          "$ref": "#/$defs/image"
         },
@@ -4163,6 +4193,7 @@
           "focusInk": {
            "$ref": "#/$defs/color"
           },
+          "whole": { "const": true, "description": "focusInk takes the whole label under focus, not only its first glyph (words on a dark focus tile)." },
           "lead": {
            "type": "number",
            "minimum": 1,
@@ -4590,6 +4621,7 @@
            "description": "Each action's own icon on its bar (the original's menu buttons carry one), keyed by the menu's action ids; needs icon.",
            "additionalProperties": false,
            "minProperties": 1,
+           "patternProperties": { "^(page|game):[A-Za-z0-9_-]{1,40}$": { "$ref": "#/$defs/image" } },
            "properties": { "resume": { "$ref": "#/$defs/image" }, "backlog": { "$ref": "#/$defs/image" }, "auto": { "$ref": "#/$defs/image" }, "skip": { "$ref": "#/$defs/image" },
             "gallery": { "$ref": "#/$defs/image" }, "latest": { "$ref": "#/$defs/image" }, "regenerate": { "$ref": "#/$defs/image" }, "config": { "$ref": "#/$defs/image" },
             "keys": { "$ref": "#/$defs/image" }, "leave": { "$ref": "#/$defs/image" } }
@@ -4599,7 +4631,7 @@
            "description": "The icons drawn size design px square, the left edge x design px from the bar's start, centred on the bar; needs icons. place top: centred above the words instead, x design px between them.",
            "additionalProperties": false,
            "required": ["x", "size"],
-           "properties": { "x": { "type": "number", "minimum": 0, "maximum": 1024 }, "size": { "type": "number", "minimum": 8, "maximum": 512 }, "place": { "enum": ["start", "top"] } }
+           "properties": { "x": { "type": "number", "minimum": 0, "maximum": 1024 }, "size": { "type": "number", "minimum": 8, "maximum": 512 }, "place": { "enum": ["start", "top"] }, "focus": { "enum": ["light"], "description": "The icon drawn white on the focused bar (a dark icon on a dark focus bar)." } }
           },
           "cols": { "enum": [2, 3], "description": "The bars as a grid of tiles, cols to a row sharing the width (the wide tiles' grid on a phone), gap apart both ways; the menu's separators are not drawn." }
          }
@@ -5229,6 +5261,24 @@
       "mark": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 1, "maximum": 512 } }
      },
      "dependentRequired": { "marks": ["mark"], "mark": ["marks"] }
+    },
+    "parts": {
+     "type": "object",
+     "description": "Named frames a leased game's own panel draws in this skin's art (a command card, a tab, a confirm button, a plate): image 9-sliced by slice [top, right, bottom, left] image px; body [x0, y0, x1, y1] = the rectangle (image px) the element's own box stands for, the rest (flourishes, glow) overhanging it; middle [x0, x1] = a fixed centre a plate is stretched on both sides of. The stage sets each one's numbers as --gal-part-<name>-* on the stage and names them to the game's HUD (props.parts); the names mean what the game says.",
+     "minProperties": 1,
+     "maxProperties": 64,
+     "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,39}$" },
+     "additionalProperties": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "slice", "body"],
+      "properties": {
+       "image": { "$ref": "#/$defs/image" },
+       "slice": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 4096 } },
+       "body": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 8192 } },
+       "middle": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 8192 } }
+      }
+     }
     },
     "item": {
      "type": "object",
@@ -7653,19 +7703,19 @@
       "additionalProperties": false,
       "properties": {
        "backlog": {
-        "$ref": "#/$defs/artButton"
+        "$ref": "#/$defs/artButtonWideMask"
        },
        "auto": {
-        "$ref": "#/$defs/artButton"
+        "$ref": "#/$defs/artButtonWideMask"
        },
        "skip": {
-        "$ref": "#/$defs/artButton"
+        "$ref": "#/$defs/artButtonWideMask"
        },
        "menu": {
-        "$ref": "#/$defs/artButton"
+        "$ref": "#/$defs/artButtonWideMask"
        },
        "keys": {
-        "$ref": "#/$defs/artButton"
+        "$ref": "#/$defs/artButtonWideMask"
        }
       }
      },
@@ -9889,6 +9939,16 @@
     }
    ]
   },
+  "artButtonWideMask": {
+   "$ref": "#/$defs/artButton",
+   "properties": {
+    "narrow": {
+     "properties": {
+      "tint": false
+     }
+    }
+   }
+  },
   "artButton": {
    "type": "object",
    "description": "At exactly one of `top` / `bottom` and one of `left` / `right` (px of the design screen, from the stage's edges); `on` = the lit image (AUTO on); `disabled` = the image while it cannot act (skip at the round's end; omitted = the image dimmed).",
@@ -9945,6 +10005,10 @@
        "type": "number",
        "minimum": -4096,
        "maximum": 4096
+      },
+      "tint": {
+       "description": "Only art.buttons.menu with tint: an alpha mask for the alternate image. Without it, the narrow MENU retains its original colours.",
+       "$ref": "#/$defs/image"
       }
      },
      "oneOf": [
@@ -10039,7 +10103,24 @@
       }
      ]
     }
-   ]
+   ],
+   "if": {
+    "required": [
+     "narrow"
+    ],
+    "properties": {
+     "narrow": {
+      "required": [
+       "tint"
+      ]
+     }
+    }
+   },
+   "then": {
+    "required": [
+     "tint"
+    ]
+   }
   },
   "band": {
    "type": "object",

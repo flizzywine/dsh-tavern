@@ -10,13 +10,15 @@
 - **导演事务钩子**（`stage.js`）：`admitParams` 把本卡默认样式写进没写 `kind` 的标记，记录里就是显示的样式；`hostExtension` 是揭示记录（下文）。
 - **提示词**：`commandPrompts` 两段，`redact-rule`（规则）和 `redact-guidance`（遮挡指引；`runtime.js` 的 `prepare` 用本卡设置替换）。只进导演的提示词，正文模型的提示词不变。
 - **舞台画面**（`client/stage.cjs`）：舞台功能的新字段 `textMark`（`features.cjs`），给出指令名、引用参数和画遮挡的部件 `RedactionMark`（`client/marks.cjs`）。舞台在文本框（打字机、逐行旁白）和履历里按 `text-marks.cjs` 找到标记，一处遮挡是打字的一步，由本部件画。
+- **舞台借用的台词**：玩法卡借舞台时的台词自己带标记（`StageScene` `lines[].marks: [{quote, kind?}]`，见 `plugin-api-ui.md`「舞台借用」）。`textMark` 的 `lease` 把这样一处标记换成指令参数，舞台用同一个 `RedactionMark` 画、同一套配音遮挡；位置是 `{sessionId, line}`（行 id），没写 `kind` 时读本卡的默认样式（`getStageModOptions`）。引用由舞台的借用投影检查（`STAGE_BORROW_INVALID`）。
 - **本体客户端**：`src/client/mod-clients.js` 的 `TavernRedacted` 和 `lib/client-assets/mod-config.css` 的 `.dsh-redact`：只给模型看的值（如检定规则里的隐藏数值）的黑条占位，点不开。检定模组接入时用它。
 
 ## 持久状态
 
 - 标记本身就是导演写在这一轮消息上的演出记录（`stageDirectionAssetPacks` 的 `mod.command`），跟着分支走，重新生成的那一轮重新标。
 - 揭示记录在宿主侧：`profile-data/tavern/data/redaction/<session id>.json`，`{version:1, turns:{<原生轮次>:{source, marks:{"<段>:<第几处>": 点击次数}}}}`。`source` 是那一轮导演记录的 sourceKey，重新生成后不同，那一轮的点击作废、重新盖上。每次点击都记下（最多 3），黑条的擦痕按点击次数和种子重画。删除聊天时这个小文件不删（几百字节）。
-- RPC：`getStageRedactions {sessionId}`、`tapStageRedaction {sessionId, turn, source, para, index}`。
+- 借用台词的揭示记在同一个文件的 `lines: {<行 id>: {"<第几处>": 点击次数}}`（没有这一项的旧文件照读）。
+- RPC：`getStageRedactions {sessionId}`（返回 `turns` 和 `lines`）、`tapStageRedaction {sessionId, turn, source, para, index}` 或 `{sessionId, line, index}`（借用的一句）。
 
 ## 提示词与工具 schema 字节（UTF-8 实测，2026-11-12；规则 2026-11-23 改写后重测）
 
@@ -39,5 +41,6 @@
 ## 测试
 
 - `tests/redaction-marks.test.mjs`：标记查找与切分、清单声明、默认样式与遮挡指引、导演提交工具的逐字核对（离线导演夹具）、揭示记录、打字机里的遮挡、乱码与橡皮擦。
+- `tests/stage-lease-marks.test.mjs`、`tests/stage-lease-marks-browser.test.mjs`：借用台词的标记（投影检查、按行记揭开、文本框和履历里的遮挡与默认样式）。
 - `tests/redaction-voice.test.mjs`：遮挡在句中的时间、混音器在遮挡时段压低人声并放杂音（暂停、结束、首字遮挡）、杂音按种子生成。
 - `tests/redaction-auto-voice-browser.test.mjs`：真实舞台上自动播放读到带遮挡的句子（中文配音和日语译文配音各一遍），等配音放完才翻页，播的那条配音带着遮挡。

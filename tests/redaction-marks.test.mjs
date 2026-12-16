@@ -45,8 +45,8 @@ test('the manifest declares a text-mark command whose quote is a required string
   const unknown = structuredClone(manifest)
   unknown.commands[0].textMark = {quote:'quote', speech:'omit'}
   assert.throws(() => validateDistributionManifest(unknown))
-  const {open, noise, ...named} = feature.textMark({redaction:{RedactionMark:'Mark', open:'open'}})
-  assert.equal(open, 'open'); assert.equal(typeof noise, 'function')
+  const {open, noise, lease, ...named} = feature.textMark({redaction:{RedactionMark:'Mark', open:'open'}})
+  assert.equal(open, 'open'); assert.equal(typeof noise, 'function'); assert.equal(typeof lease, 'function')
   assert.deepEqual(named, {modId:manifest.id, command:manifest.commands[0].id, quote:manifest.commands[0].textMark.quote, Mark:'Mark'},
     'the stage feature names the command and parameter the manifest declares')
 })

@@ -5,8 +5,11 @@ import assert from 'node:assert/strict'
 import vm from './fixtures/client-vm.mjs'
 import React, { act } from 'react'
 import ReactDOM from 'react-dom'
+import { createRequire } from 'node:module'
+const {createStageStatusPanel} = createRequire(import.meta.url)('../tavern-plugin/packages/dsh-tavern-stage/src/client/status-panel.cjs')
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
+import { createPluginGameModes } from '../tavern-plugin/lib/domain/plugin-game-mode.js'
 
 const source = await readClientSource()
 const fragment = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
@@ -23,8 +26,11 @@ test('stage view lends a lease while a consumer is attached and falls back to th
     for (const [key, descriptor] of Object.entries(previous)) descriptor ? Object.defineProperty(globalThis, key, descriptor) : delete globalThis[key]
   })
 
+  let progress, refresh
+  const ballot = Promise.withResolvers()
+  const mode = { key: 'card:mode', revision: 3, cursor: 1, length: 2, data: { day: 1 } }
   let version = 0, scene = { actors: [{ name: '凛', emotion: '微笑' }], lines: [{ id: 'l1', speaker: '凛', text: '早。' }] }
-  const extensionWatchers = new Set(), views = new Map(), rpcCalls = []
+  const extensionWatchers = new Set(), views = new Map(), rpcCalls = [], advances = []
   const changed = () => { version += 1; for (const fn of extensionWatchers) fn() }
   const Hud = () => null
   const view = { owner: 'card-plugin', page: true, stage: { scene: () => scene, hud: Hud }, render: () => React.createElement('span', { id: 'page-view' }, 'page view'), lobby: null }
@@ -32,10 +38,24 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   const context = vm.createContext({
     React, ReactDOM, Object, Array, Map, Set, Error, window: dom.window, document: dom.window.document, crypto: globalThis.crypto,
     useTavernUiExtensions: () => React.useSyncExternalStore(fn => { extensionWatchers.add(fn); return () => extensionWatchers.delete(fn) }, () => version),
-    tavernSessionSignals: { subscribe: () => () => {} },
+    tavernSessionSignals: { subscribe: (_session, _kind, fn) => { refresh = fn; return () => {} } },
     tavernPluginBoundary: () => props => props.children,
-    tavernUiExtensions: { gameModeView: key => views.get(key) },
-    rpc: async (_, args) => { rpcCalls.push(args.op); return args.op === 'view' ? { mode: { key: 'card:mode', revision: 3, cursor: 1, length: 2, busy: false, data: { day: 1 } } } : {} }
+    tavernUiExtensions: { gameModeView: key => views.get(key) }, randomId: () => 'action-' + advances.length,
+    rpc: async (_, args) => {
+      if (args.op === 'advance') {
+        advances.push(args.input)
+        if (args.input.refuse) throw new Error('申领单需要主管签字')
+        if (args.input.target) {
+          await ballot.promise
+          mode.revision++
+          mode.data = { votes: [...(mode.data.votes || []), args.input.target] }
+          return { mode: { ...mode, busy: false } }
+        }
+        return {}
+      }
+      rpcCalls.push(args.op)
+      return args.op === 'view' ? { mode: { ...mode, busy: Boolean(progress), progress } } : {}
+    }
   })
   const leases = vm.runInContext(fragment('function createTavernStageLeases()', 'const tavernStageLeases') + '; createTavernStageLeases()', context)
   context.tavernStageLeases = leases
@@ -59,6 +79,36 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   assert.deepEqual(lease.props.data, { day: 1 })
   assert.equal(lease.props.revision, 3)
   assert.equal(typeof lease.props.advance, 'function')
+  // the card's own pages read and drive the game through the lease (DshCardPage.game / advance): the HUD's own values and
+  // advance, a refusal rejecting with the plugin's reason
+  const game = lease.game
+  assert.deepEqual({ key: game.key, revision: game.revision, busy: game.busy, data: game.data }, { key: 'card:mode', revision: 3, busy: false, data: { day: 1 } })
+  assert.equal(game.data, lease.props.data, 'the very data the HUD gets')
+  await act(async () => { assert.equal(await game.advance({ claim: '咖啡机' }), true) })
+  await act(async () => { await assert.rejects(game.advance({ refuse: true }), /申领单需要主管签字/) })
+  assert.deepEqual(advances, [{ claim: '咖啡机' }, { refuse: true }])
+  assert.equal(leases.get('s').props.error, '申领单需要主管签字', 'the HUD shows the same refusal')
+  await act(() => leases.get('s').props.resume())
+  await act(() => { progress = { text: '还没说完' }; void refresh() })
+  assert.deepEqual(leases.get('s').props.progress, progress)
+  assert.equal(leases.get('s').props.revision, 3)
+  await act(() => { progress = undefined; void refresh() })
+  assert.equal(leases.get('s').props.progress, undefined)
+
+  // The ballot waits for the other seats. Until it lands, a repeat via either legacy surface cannot cast it again.
+  let firstVote
+  await act(() => { firstVote = leases.get('s').props.advance({ target: 2 }) })
+  const voting = leases.get('s')
+  assert.equal(voting.game.busy, true)
+  assert.equal(await voting.props.advance({ target: 2 }), false)
+  await assert.rejects(voting.game.advance({ target: 2 }), /玩法正在推进/)
+  await act(async () => { ballot.resolve(); assert.equal(await firstVote, true) })
+  assert.deepEqual(advances.filter(input => input.target), [{ target: 2 }])
+  for (const surface of [leases.get('s').props, leases.get('s').game]) {
+    assert.equal(surface.busy, false)
+    assert.equal(surface.revision, 4)
+    assert.deepEqual(surface.data.votes, [2])
+  }
   // the card's own state (a pick) changed: invalidate() evaluates the scene again - same lease owner, no release between, no
   // second read of the game, no re-registration of the view
   const reads = rpcCalls.length, releasesBefore = notices.filter(owner => owner === null).length, versionBefore = version
@@ -74,6 +124,30 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   await act(() => hudRoot.render(React.createElement(lease.props.GameControls)))
   assert.deepEqual([...document.querySelectorAll('#hud button')].map(button => button.textContent), ['停止', '回退一步', '撤销回退'])
   assert.equal(document.querySelector('#hud button:nth-child(2)').disabled, false, 'step back available at cursor 1')
+
+  // Losing the registration unmounts only the admitted renderer: the stage window and its live game both remain.
+  let kept, noticesAfterRemoval = 0
+  let registered = {owner: 'card-plugin', render: ({capabilities}) => { kept = capabilities.game; return null }}
+  context.tavernUiExtensions.stagePanel = () => registered
+  context.useTavernCardPluginScopes = () => {}
+  const PluginPanel = vm.runInContext(fragment('function TavernStagePluginPanel(', '// The plugins\' pages of the stage') + '; TavernStagePluginPanel', context)
+  const panels = createStageStatusPanel({React, window: dom.window, document, leases, PluginPanel})
+  await act(() => hudRoot.render(React.createElement(panels.PluginPanel, {sessionId: 's', plugin: 'card-plugin', id: 'rules'})))
+  assert.deepEqual(kept.read().data, {votes: [2]})
+  const revoked = kept
+  revoked.subscribe(() => { noticesAfterRemoval++ })
+  await act(() => { registered = null; changed() })
+  assert.match(document.getElementById('hud').textContent, /面板已不可用/)
+  assert.ok(leases.get('s').game)
+  assert.equal(revoked.read(), null)
+  await assert.rejects(revoked.advance({target: 3}), /没有在舞台上进行的玩法/)
+  const beforePublish = noticesAfterRemoval
+  await act(() => { progress = {text: '等待其他座位'}; void refresh() })
+  assert.equal(leases.get('s').game.busy, true)
+  assert.equal(noticesAfterRemoval, beforePublish)
+  await act(() => { progress = undefined; void refresh() })
+  assert.deepEqual(advances.filter(input => input.target), [{target: 2}])
+  panels.dispose()
 
   await act(() => { scene = null; changed() })
   assert.equal(leases.get('s'), null, 'scene null releases the lease')
@@ -98,6 +172,80 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   assert.equal(leases.get('s'), null, 'an invalidate after the page has gone publishes nothing')
   assert.ok(notices.includes(null) && notices.includes('card-plugin'))
   assert.deepEqual([...new Set(rpcCalls)], ['view'], 'leasing never writes game, chat or stage state')
+})
+
+test('an action publishes temporary player-visible progress; only success writes the log', async () => {
+  const saves = new Map()
+  let started, complete, changed
+  const modes = createPluginGameModes({ read: async id => saves.get(id), allowed: async () => {},
+    write: async (id, _, doc) => saves.set(id, doc), changed: () => changed?.() })
+  modes.register('card', {
+    name: 'mode', version: 1, create: () => ({state:{lines:[]}}), project: ({state}) => state,
+    async advance({ publishProgress }) {
+      publishProgress({text:'draft'})
+      started()
+      await new Promise(resolve => { complete = resolve })
+      publishProgress({text:'finished draft'})
+      return { state:{lines:['final']}, events:['final'] }
+    },
+  })
+  const create = async id => modes.execute(id, {op:'create',key:'card:mode'})
+  await create('a'); await create('b')
+  async function start(revision) {
+    const begin = new Promise(resolve => { started = resolve })
+    const run = modes.execute('a', {op:'advance',revision})
+    await begin
+    return {run}
+  }
+  let notified = new Promise(resolve => { changed = resolve })
+  const first = await start(1)
+  await notified
+  assert.equal((await modes.view('a')).progress.text, 'draft')
+  assert.equal((await modes.view('b')).progress, undefined)
+  assert.equal(saves.get('a').frames.length, 1)
+  complete()
+  const committed = await first.run
+  assert.deepEqual(committed.data.lines, ['final'])
+  assert.equal(committed.progress, undefined)
+  const second = await start(2)
+  modes.stop('a')
+  await assert.rejects(second.run, /玩家已停止/)
+  complete()
+  assert.equal((await modes.view('a')).progress, undefined)
+  assert.equal(saves.get('a').frames.length, 2)
+})
+
+test('preparing a private decision neither writes nor blocks the human action and is scoped to its revision', async () => {
+  let saved, makeDecision, calls = 0, signal
+  const modes = createPluginGameModes({ read: async () => saved, write: async (_, __, doc) => { saved = doc }, allowed: async () => {} })
+  modes.register('card', {
+    name:'vote', version:1, create:() => ({state:{result:null}}), project:({state}) => state,
+    prepare(ctx) { calls++; signal = ctx.signal; return new Promise(resolve => { makeDecision = resolve }) },
+    async advance({input, prepared}) { return {state:{result:[input, await prepared()]}} },
+  })
+  await modes.execute('g', {op:'create',key:'card:vote'})
+  await Promise.all([modes.prepare('g',1), modes.prepare('g',1)])
+  assert.equal(calls, 1, 'renders of the same revision only start one preparation')
+  const waiting = await modes.view('g')
+  assert.equal(waiting.busy, false)
+  assert.equal(waiting.preparing, true)
+  assert.deepEqual(waiting.data, {result:null})
+  assert.equal(saved.frames.length, 1)
+  const submit = modes.execute('g', {op:'advance',revision:1,input:'human'})
+  makeDecision('npc')
+  assert.deepEqual((await submit).data.result, ['human','npc'])
+  assert.equal(calls, 1, 'submitting while NPCs are thinking joins their existing work')
+  await modes.prepare('g',1)
+  assert.equal(calls, 1, 'a stale revision cannot start more model work')
+  await modes.prepare('g',2)
+  const stale = signal
+  makeDecision('ready but secret')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal((await modes.view('g')).preparing, true, 'the cancel control does not disclose secret readiness')
+  await modes.execute('g', {op:'seek',revision:2,cursor:0})
+  assert.equal(stale.aborted, true)
+  assert.equal((await modes.view('g')).preparing, false)
+  assert.equal(saved.frames.length, 2)
 })
 
 test('stage leases: release only by the owner; attach is counted and detach is idempotent', async () => {

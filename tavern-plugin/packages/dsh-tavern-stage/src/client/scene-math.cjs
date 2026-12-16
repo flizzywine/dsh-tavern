@@ -669,7 +669,11 @@ function galFigureLayout(input) {
     const c = GAL_FIGURE_FIT, W = input.W, H = input.H, cast = input.cast || [], framing = input.framing, ruler = framing?.ruler ?? null;
     const hMax = ruler ?? (input.hMax || FIGURE_DISPLAY.REF_MIN_CM), headLine = H * FIGURE_DISPLAY.HEAD_TOP;
     const head = figureDisplayCm(hMax, hMax) * figurePixelsPerCm(H, hMax) * c.headShare;
-    const zoom = framing?.scale ?? GAL_DEFAULT_FRAMING.scale, top = (framing?.top ?? GAL_DEFAULT_FRAMING.top) * H;
+    // framing.shrink (actorsArea.wideScale): the cast drawn that fraction of its size, its feet staying where the unshrunk cast's stand -
+    // or on the stage's bottom edge when the unshrunk cast's feet are cut off below it (the default framing is close), so a shrunk cast never hangs.
+    const baseZoom = framing?.scale ?? GAL_DEFAULT_FRAMING.scale, zoom = baseZoom * (framing?.shrink ?? 1);
+    const ground = figureGroundY(H, ruler ? 1 : input.groundRatio), baseTop = (framing?.top ?? GAL_DEFAULT_FRAMING.top) * H, baseFeet = baseTop + (ground - headLine) * baseZoom;
+    const top = baseTop + (ground - headLine) * (baseZoom - zoom) - (framing?.shrink != null ? Math.max(0, baseFeet - H) : 0);
     const floor = Math.min(1, c.minHeadPx / (head * zoom)), portrait = H > W, gapOf = n => { const slots = galSlots(n, input.slots); return Math.min(galSlotGap(n), ...slots.slice(1).map((x, i) => x - slots[i])); };
     // A lone figure (and, in portrait, everyone) still fits the stage's width (its nominal body, bodyHeads heads wide).
     const lone = zoom > 1 ? Math.min(1, W / (head * zoom * c.bodyHeads)) : 1;
@@ -716,7 +720,7 @@ function galFigureLayout(input) {
         if (count <= 1) fit = lone;
     }
     const visible = drawnOf(count), x = {};
-    const ground = figureGroundY(H, ruler ? 1 : input.groundRatio), framedGround = top + (ground - headLine) * zoom, fitGround = top + (ground - headLine) * zoom * fit;
+    const framedGround = top + (ground - headLine) * zoom, fitGround = top + (ground - headLine) * zoom * fit;
     // Over the whole cast, so a speaker swap never moves the figures that stay.
     const crop = Math.max(0, ...cast.map(id => input.crops && input.crops[id] || 0));
     const drop = Math.min(framedGround - fitGround, Math.max(0, input.boxTop + H * c.feetBelow + crop * (fitGround - top) - fitGround));
@@ -733,7 +737,7 @@ function galFigureLayout(input) {
             return { ...inner, drawn: inner.drawn ?? { hMax: tallest, groundRatio } };
         }
     }
-    const framed = framing?.scale != null || framing?.top != null || ruler != null;
+    const framed = framing?.scale != null || framing?.top != null || framing?.shrink != null || ruler != null;
     return { count: visible.length, fit: fit * zoom, drop, top, framed, ...(ruler != null ? { ruler, shrunk: fit < 1 } : null), ...(framing?.spread != null ? { spread: framing.spread } : null), head: head * zoom * fit, x, visible };
 }
 // a performance's speaker shot on a W x H

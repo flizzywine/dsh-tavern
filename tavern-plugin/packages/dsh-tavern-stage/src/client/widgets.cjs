@@ -219,10 +219,10 @@ function WidgetContextMenu({item,owner,request,layer,onClose}) {
 function WidgetMenu({owner}) {
     const h=React.createElement,[open,setOpen]=React.useState(false),[left,setLeft]=React.useState(null),trigger=React.useRef(null),list=React.useRef(null);
     const items=owner.paused?[]:owner.items,single=items.length===1?items[0]:null,shown=open && items.length>1;
-    const glyph=item=>isSourceDevice(item)?sourceDevice().glyph:item?.sourceOnly?'message':'widget';
+    const glyph=widgetGlyph;
     const sfx=name=>{if (typeof forkUiSfx==='object' && forkUiSfx) forkUiSfx.play(name);};
     const close=refocus=>{if(disposed)return;sfx('close');setOpen(false);if (refocus) trigger.current?.focus({preventScroll:true});};
-    const launch=item=>{if(disposed)return;trigger.current?.focus({preventScroll:true});owner.action(item.key,item.requestedState==='open' && item.presentation.state!=='open'?'sheet':'open');};
+    const launch=(item,toggle)=>{if(disposed)return;trigger.current?.focus({preventScroll:true});launchWidget(owner,item,toggle);};
     // Right-aligned under the button, kept inside the stage (a 375px top bar has the button left of four others).
     React.useLayoutEffect(()=>{
         if (!shown) {setLeft(null);return;}
@@ -277,7 +277,7 @@ function WidgetMenu({owner}) {
         const isOpen=single.presentation.state==='open',name=single.definition.title,note=status(single);
         return wrap(h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':glyph(single),'aria-pressed':isOpen,'data-warn':single.failed?true:undefined,
             title:single.failed?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f0e44861", { p0: name }) : (name+'（不可用）')):name,'aria-label':note?name+'，'+note:name,
-            onClick:()=>isOpen?owner.action(single.key,'collapse'):launch(single)},h(WidgetIcon,{name:glyph(single)}),dot));
+            onClick:()=>launch(single,true)},h(WidgetIcon,{name:glyph(single)}),dot));
     }
     return wrap(
         h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':'widget','aria-haspopup':'menu','aria-expanded':shown,title:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),'aria-label':unread?(globalThis.__dshTavernT?.("stageWidgets.20605d4a") ?? "模组，有更新"):(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),
@@ -291,6 +291,25 @@ function WidgetMenu({owner}) {
                 item.failed?h('span',{className:'fork-widget-menu-warn','aria-hidden':true},h(WidgetIcon,{name:'warning'}),(globalThis.__dshTavernT?.("common.beff4a1c") ?? "不可用"))
                     :count?h('span',{className:'fork-widget-attention','aria-hidden':true},count>99?'99+':String(count))
                     :item.presentation.attention.changed?h('span',{className:'fork-widget-attention is-dot','aria-hidden':true}):null);})):null);
+}
+function widgetGlyph(item) { return isSourceDevice(item)?sourceDevice().glyph:item?.sourceOnly?'message':'widget'; }
+// a mod's own launch: open it (its reading sheet when it asked to open and had no room), or collapse it when it is open (toggle)
+function launchWidget(owner,item,toggle){
+    if(disposed)return;
+    if(toggle && item.presentation.state==='open'){owner.action(item.key,'collapse');return;}
+    owner.action(item.key,item.requestedState==='open' && item.presentation.state!=='open'?'sheet':'open');
+}
+// The launcher's mods as stage controls (controller.cjs stageControls, a card that draws the stage's top bar itself): one
+// per mod, as the single-mod button does - pressed, it opens the mod or collapses it. id: mod:<mod>:source for a mod's
+// phone, mod:<pack>:<widget> for a pack's widget.
+function widgetControls(owner){
+    return (owner.paused?[]:owner.items).map(item=>{
+        const attention=item.presentation.attention,ref=item.ref;
+        return {id:'mod:'+(ref.modId ? ref.modId+':source' : ref.packId+':'+ref.assetId),label:item.definition.title,icon:widgetGlyph(item),
+            active:item.presentation.state==='open',disabled:item.failed?true:undefined,
+            badge:attention.count?(attention.count>99?'99+':String(attention.count)):attention.changed?'•':undefined,
+            onSelect:()=>launchWidget(owner,item,true)};
+    });
 }
 function GalWidgets({owner,onBacklog,onAdvance,onWheel}) {
     const h=React.createElement,[request,setRequest]=React.useState(null),layer=React.useRef(null);
@@ -310,7 +329,7 @@ function GalWidgets({owner,onBacklog,onAdvance,onWheel}) {
 // the mod launcher is one registered stage entry.
 const unregister=stageEntries?.register({id:'widgets',priority:90,group:'feature',icon:'widget',label:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),render:ctx=>React.createElement(WidgetMenu,{owner:ctx.widgets})});
 
-return {Widgets:GalWidgets, Card:WidgetCard, boundary:getWidgetBoundary, count:stageWidgetCount, menuEntries:stageWidgetMenuEntries, dispose(){
+return {Widgets:GalWidgets, Card:WidgetCard, boundary:getWidgetBoundary, count:stageWidgetCount, menuEntries:stageWidgetMenuEntries, controls:widgetControls, dispose(){
     if(disposed)return;disposed=true;
     const errors=[];
     for(const cleanup of [...cleanups,()=>unregister?.(),...[...timers.keys()].map(id=>()=>clearTimeout(id)),...[...frames.keys()].map(id=>()=>cancelAnimationFrame(id))]){

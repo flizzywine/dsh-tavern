@@ -286,6 +286,7 @@ export function createTavernPluginApi(deps) {
       if (!await allowedInGame(owner, gameId)) throw new Error('本局已停用玩法插件')
     },
     runAgent: createGameModeAgents({ data: deps.data, resolveGame: requireGame, runTask: input => deps.runTask(input) }),
+    modelText: deps.gameModeModelText,
     foreground: deps.projectGameForeground,
     cardGameModeOf: deps.cardGameModeOf,
     isCardScoped: async owner => Boolean(await accessScope(owner)),
@@ -1339,9 +1340,13 @@ export function createTavernPluginApi(deps) {
       if (!Array.isArray(names) || names.length > 24 || names.some(name => typeof name !== 'string' || !name.trim() || name.length > 40)) {
         throw new TypeError('最多可查找 24 个人物，每个名字须为 1–40 字')
       }
-      await requireGame(gameId)
-      return (await deps.resolveStageFigures?.(names.map(name => name.trim()))) ?? names.map(() => null)
+      const game = await requireGame(gameId)
+      const cardPath = await deps.cardPathOf?.(game.sessionId)
+      return (await deps.resolveStageFigures?.(names.map(name => name.trim()), cardPath)) ?? names.map(() => null)
     },
+
+    // The stage lease's own voice language, without a voice handle or the generic fallback.
+    async getStageVoiceLanguage(options) { return stageVoiceLanguage(options) },
 
     async getStageVoicePrompt(options) {
       const language = await stageVoiceLanguage(options)

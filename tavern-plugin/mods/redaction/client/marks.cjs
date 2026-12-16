@@ -54,13 +54,17 @@ function createRedactionMarks({React, window, rpc}) {
     let version = 0;
     const changed = () => { version++; subscribers.forEach(fn => fn()); };
     const subscribe = fn => { subscribers.add(fn); return () => subscribers.delete(fn); };
-    const keyOf = (place, index) => JSON.stringify([place.sessionId, place.turn, place.source, place.para, index]);
+    const keyOf = (place, index) => JSON.stringify([place.sessionId, place.turn, place.source, place.para, place.line, index]);
+    // A leased game's line (place.line, its id) keeps its taps by that id: {lines: {<line id>: {<index>: taps}}}.
+    const leased = place => typeof place.line === 'string';
+    const mostTaps = (a, b) => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map(key => [key, Math.max(a[key] || 0, b[key] || 0)]));
     function game(sessionId) {
         if (!games.has(sessionId)) {
-            const value = {turns:{}};
+            const value = {turns:{}, lines:{}, kind:undefined};
             games.set(sessionId, value);
             if (sessionId && rpc) rpc('getStageRedactions', {sessionId}, sessionId).then(result => {
                 if (result?.status !== 'ready') return;
+                for (const [line, marks] of Object.entries(result.lines || {})) value.lines[line] = mostTaps(marks, value.lines[line] || {});
                 // taps made while it loaded stay: they are in the host too, and at least as many
                 for (const [turn, row] of Object.entries(result.turns || {})) {
                     const mine = value.turns[turn];
@@ -73,13 +77,32 @@ function createRedactionMarks({React, window, rpc}) {
         }
         return games.get(sessionId);
     }
+    // The card's default kind (the mod's kind setting) for a leased mark that names none: read once per game.
+    function defaultKind(sessionId) {
+        const value = game(sessionId);
+        if (value.kind === undefined) {
+            value.kind = null;
+            if (sessionId && rpc) rpc('getStageModOptions', {modId:'dsh.redaction'}, sessionId).then(result => {
+                if (result?.values?.kind === 'glitch' || result?.values?.kind === 'bar') { value.kind = result.values.kind; changed(); }
+            }, () => {});
+        }
+        return value.kind;
+    }
     function tapsOf(place, index) {
+        if (leased(place)) return game(place.sessionId).lines[place.line]?.[index] || 0;
         const row = game(place.sessionId).turns[place.turn];
         return row && row.source === place.source ? row.marks[place.para + ':' + index] || 0 : 0;
     }
     function tap(place, index) {
         const value = game(place.sessionId), now = tapsOf(place, index);
         if (now >= REDACTION_TAPS) return;
+        if (leased(place)) {
+            value.lines[place.line] = {...value.lines[place.line], [index]:now + 1};
+            fresh.set(keyOf(place, index), Date.now());
+            changed();
+            if (rpc && place.sessionId) rpc('tapStageRedaction', {sessionId:place.sessionId, line:place.line, index}, place.sessionId).catch(() => {});
+            return;
+        }
         const row = value.turns[place.turn]?.source === place.source ? value.turns[place.turn] : {source:place.source, marks:{}};
         value.turns[place.turn] = {source:place.source, marks:{...row.marks, [place.para + ':' + index]:now + 1}};
         fresh.set(keyOf(place, index), Date.now());
@@ -171,10 +194,11 @@ function createRedactionMarks({React, window, rpc}) {
     }
     // ---- the mark ----
     // mark: {params: {quote, kind}, index}; text: the words of it shown here (a mark cut at a page edge shows part);
-    // place: {sessionId, turn, source, para}, where its taps are kept; still: no motion (reduced motion).
+    // place: {sessionId, turn, source, para} (a leased line's: {sessionId, line}), where its taps are kept; still: no motion
+    // (reduced motion). A leased mark without a kind shows the card's default kind.
     function RedactionMark({mark, text, place, still}) {
-        const kind = mark.params?.kind === 'glitch' ? 'glitch' : 'bar';
         const {count, at} = useTaps(place, mark.index);
+        const kind = (mark.params?.kind ?? (leased(place) ? defaultKind(place.sessionId) : null)) === 'glitch' ? 'glitch' : 'bar';
         const open = count >= REDACTION_TAPS, since = useElapsed(still ? 0 : at, SETTLE_MS);
         const stop = event => event.stopPropagation();
         const press = event => { stop(event); event.preventDefault?.(); tap(place, mark.index); };
@@ -191,7 +215,7 @@ function createRedactionMarks({React, window, rpc}) {
         }
         const words = h('span', {key:'w', className:'fork-redact-words', 'aria-hidden':open ? undefined : true}, text);
         if (open && (still || !count)) return h('span', props, words);
-        const seed = textSeed(mark.params?.quote + ':' + place.para + ':' + mark.index);
+        const seed = textSeed(mark.params?.quote + ':' + (leased(place) ? place.line : place.para) + ':' + mark.index);
         return h('span', props, words, h(EraserCanvas, {key:'e', seed, count:still ? 0 : count, since, still}),
             !still && count && since < 700 ? h(Crumbs, {key:'c', seed:seed + count, since}) : null);
     }

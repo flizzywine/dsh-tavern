@@ -10,6 +10,15 @@ function json(value) {
   return clone(value)
 }
 
+// The lines a committed node added for the stage director: the projection's `lines` (the stage lease's StageScene lines,
+// ids stable) whose id the node it left did not show. Each {speaker?, text, emotion?}; narration has no speaker.
+export function gameNodeLines(before, after) {
+  const known = new Set((Array.isArray(before?.lines) ? before.lines : []).map(line => line?.id))
+  const word = value => typeof value === 'string' && value.trim() ? value.trim() : ''
+  return (Array.isArray(after?.lines) ? after.lines : []).filter(line => line && word(line.text) && !known.has(line.id))
+    .map(line => ({ ...(word(line.speaker) ? { speaker: word(line.speaker) } : {}), text: line.text, ...(word(line.emotion) ? { emotion: word(line.emotion) } : {}) }))
+}
+
 // Undo points follow turns, the axis the rest of the host is built on. A game says where its turn ends:
 // advance returns turnEnd: false while the turn goes on (a member's line, a move inside a battle), and
 // that step replaces the turn's progress instead of adding an undo point. A turn without a model call is
@@ -175,11 +184,60 @@ function linkSignal(controller, externalSignal) {
 
 // One durable document is the transaction: cursor, snapshots and accepted actions.
 // Agents are disposable executors; only the state returned by advance is authoritative.
-export function createPluginGameModes({ read, write, allowed, runAgent, foreground, cardGameModeOf = null, isCardScoped = null, changed = () => {}, timeoutMs = 600000 }) {
-  const providers = new Map(), running = new Map(), autoStartHolds = new Map()
+// A game that declares `director: true` has its committed nodes directed by the stage director (the one the stage registers
+// with director({run, view})): the node's new lines are its round, the record (frame.stage) rides on the node, so rewinds,
+// branches, saves and copies take it with the game; the next node continues from the last node before it that has one.
+export function createPluginGameModes({ read, write, allowed, runAgent, modelText, foreground, cardGameModeOf = null, isCardScoped = null, changed = () => {}, timeoutMs = 600000 }) {
+  const providers = new Map(), running = new Map(), preparations = new Map(), autoStartHolds = new Map()
+  // director: {run({gameId, key, frameId, lines, previous, signal}) → record | null, view(record) → JSON}; directing: the
+  // director at work per game (one: a newer node, a seek or the game's plugin leaving stops it). commits: per game, the
+  // writes that must not interleave (a node commit and a director's record landing on an earlier node).
+  let director = null
+  const directing = new Map(), commits = new Map()
+  function stopDirecting(gameId, reason = '玩法节点已变化') {
+    directing.get(gameId)?.abort(new Error(reason))
+    directing.delete(gameId)
+  }
+  function serial(gameId, work) {
+    const next = (commits.get(gameId) || Promise.resolve()).catch(() => {}).then(work)
+    commits.set(gameId, next)
+    void next.finally(() => { if (commits.get(gameId) === next) commits.delete(gameId) }).catch(() => {})
+    return next
+  }
+  const shownStage = doc => doc.frames.slice(0, doc.cursor + 1).findLast(frame => frame.stage)?.stage ?? null
+  function direct(gameId, doc, frameId, lines) {
+    const at = doc.frames.findIndex(frame => frame.id === frameId)
+    // a node continuing an open turn already carries the record its earlier steps were shown with
+    const previous = doc.frames.slice(0, at + 1).findLast(frame => frame.stage)?.stage ?? null
+    const controller = new AbortController(), signal = controller.signal, own = director
+    directing.set(gameId, controller)
+    void Promise.resolve().then(() => own.run({ gameId, key: doc.key, frameId, lines: clone(lines), previous: previous && clone(previous), signal }))
+      .then(record => !record || signal.aborted || director !== own ? undefined : serial(gameId, async () => {
+        const current = await read(gameId)
+        const frame = current?.frames.find(row => row.id === frameId)
+        // finished before the game moved on: the record is still that node's (a node cut off by a newer commit is gone)
+        if (!frame) return
+        frame.stage = json(record)
+        if (Buffer.byteLength(JSON.stringify(current)) > 64 * 1024 * 1024) return
+        // The record is the node's presentation, not a move: the revision (the player's next action) stays.
+        await write(gameId, current.revision, current)
+        changed(gameId)
+      }))
+      // The director's own failure is the stage's to report; the committed node stays and shows the record before it.
+      .catch(() => {})
+      .finally(() => { if (directing.get(gameId) === controller) directing.delete(gameId) })
+  }
+  function cancelPreparation(gameId) {
+    const entry = preparations.get(gameId)
+    if (!entry) return
+    preparations.delete(gameId)
+    entry.controller.abort(new Error('玩法预计算已取消'))
+    changed(gameId)
+  }
   function register(owner, input) {
     if (!keyPattern.test(input?.name) || !Number.isSafeInteger(input?.version) || input.version < 1) throw new Error('玩法需要 name 和正整数 version')
     for (const name of ['create', 'advance', 'project']) if (typeof input[name] !== 'function') throw new Error('玩法需要 ' + name)
+    if (input.director !== undefined && typeof input.director !== 'boolean') throw new Error('玩法的 director 只能是 true 或 false')
     const handoff = normalizeHandoffConfig(input.handoff)
     const key = owner + ':' + input.name
     if (providers.has(key)) throw new Error('玩法已注册：' + key)
@@ -187,7 +245,9 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     providers.set(key, provider)
     return () => {
       providers.delete(key)
+      for (const [gameId, entry] of preparations) if (entry.key === key) cancelPreparation(gameId)
       for (const run of running.values()) if (run.key === key) run.controller.abort(new Error('玩法插件已卸载'))
+      for (const gameId of [...directing.keys()]) void read(gameId).then(doc => { if (doc?.key === key) stopDirecting(gameId, '玩法插件已卸载') }, () => {})
     }
   }
   async function providerFor(gameId, key, version) {
@@ -202,6 +262,84 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('玩法前台正文无效')
     return text
   }
+  function modelFor(gameId, key, signal) {
+    return request => {
+      signal.throwIfAborted()
+      return modelText({ ...request, gameId, key, signal })
+    }
+  }
+  const activeActors = new Map()
+  function actorDraft(gameId, provider, doc, signal) {
+    const pending = new WeakMap(), checkpoints = new Map()
+    const checkpointFor = id => checkpoints.get(id) ?? doc.frames.slice(0, doc.cursor + 1)
+      .findLast(frame => Object.hasOwn(frame.agentCheckpoints ?? {}, id))?.agentCheckpoints[id]
+    async function agent({ id, member, system, prompt, conversation, onText }) {
+      signal.throwIfAborted()
+      if (!keyPattern.test(id) || typeof system !== 'string' || !system.trim() || typeof prompt !== 'string') throw new Error('Agent 需要 id、system、prompt')
+      if (system.length + prompt.length > 200000) throw new Error('Agent 上下文超过限制')
+      if (member !== undefined && !keyPattern.test(member)) throw new Error('Agent 成员名称无效')
+      const task = { gameId, owner: provider.owner, id, member, system, prompt, signal }
+      if (conversation === undefined) return runAgent(task)
+      const { title, chapter, opening, compactionPrompt, selection } = conversation ?? {}
+      const validText = (value, max) => typeof value === 'string' && value.trim() && value.length <= max
+      if (member !== undefined || !validText(title, 120) || !validText(chapter, 120)
+        || (opening !== undefined && !validText(opening, 20000))
+        || (compactionPrompt !== undefined && !validText(compactionPrompt, 20000))
+        || (onText !== undefined && typeof onText !== 'function')
+        || (selection !== undefined && (!validText(selection?.provider, 256) || !validText(selection?.model, 256)
+          || selection.reasoningEffort !== undefined && !validText(selection.reasoningEffort, 256)))) {
+        throw new Error('玩法连续会话参数无效')
+      }
+      const actorKey = gameId + ':' + id
+      if (activeActors.has(actorKey)) throw new Error('同一玩法角色不能同时行动')
+      const base = checkpointFor(id)
+      const checkpoint = base?.gameId === gameId ? base : undefined
+      activeActors.set(actorKey, true)
+      try {
+        const { traceSessionId, traceBoundary, ...result } = await runAgent({ ...task, selection, compactionPrompt, onText,
+          actor: { key: provider.key + ':' + id, title }, checkpoint,
+          opening: checkpoint?.chapter === chapter ? undefined : opening })
+        signal.throwIfAborted()
+        if (!traceSessionId || !Number.isSafeInteger(traceBoundary)) throw new Error('玩法角色会话没有保存边界')
+        pending.set(result, { id, base, next: { gameId, chapter, traceSessionId, traceBoundary } })
+        return result
+      } finally { activeActors.delete(actorKey) }
+    }
+    function accept(result, prepared) {
+      signal.throwIfAborted()
+      const turn = pending.get(result) ?? prepared?.pending.get(result)
+      const base = turn && checkpointFor(turn.id)
+      if (!turn || base?.traceSessionId !== turn.base?.traceSessionId || base?.traceBoundary !== turn.base?.traceBoundary) {
+        throw new Error('玩法角色回复不属于当前历史')
+      }
+      checkpoints.set(turn.id, turn.next)
+      pending.delete(result)
+      prepared?.pending.delete(result)
+    }
+    return { agent, accept, pending, checkpoints }
+  }
+  async function prepare(gameId, revision) {
+    const doc = await read(gameId)
+    if (!doc || doc.revision !== revision) return
+    const provider = await providerFor(gameId, doc.key, doc.version)
+    if (!provider.prepare || running.has(gameId) || preparations.get(gameId)?.revision >= revision) return
+    // The permission check above can yield to a commit. Do not warm a node the game has left.
+    const current = await read(gameId)
+    if (current?.revision !== revision || providers.get(doc.key) !== provider || running.has(gameId) || preparations.get(gameId)?.revision >= revision) return
+    const state = clone(current.frames[current.cursor].state)
+    cancelPreparation(gameId)
+    const controller = new AbortController(), signal = controller.signal
+    const draft = actorDraft(gameId, provider, current, signal)
+    const entry = { key: doc.key, revision, controller, draft }
+    preparations.set(gameId, entry)
+    const timer = setTimeout(() => controller.abort(new Error('玩法预计算超时')), timeoutMs)
+    const cancelled = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+    entry.result = Promise.race([Promise.resolve().then(() => {
+      signal.throwIfAborted()
+      return provider.prepare({ gameId, state, signal, agent: draft.agent, modelText: modelFor(gameId, doc.key, signal) })
+    }), cancelled]).then(value => ({ value }), error => ({ error })).finally(() => clearTimeout(timer))
+    changed(gameId)
+  }
   async function view(gameId) {
     const doc = await read(gameId)
     if (!doc) return null
@@ -212,11 +350,18 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     if (hasForeground && !running.has(gameId)) {
       await foreground(gameId, { key: doc.key, revision: doc.revision, text })
     }
-    const frame = doc.frames[doc.cursor]
+    const run = running.get(gameId), preparation = preparations.get(gameId)
+    const progress = run?.revision === doc.revision && !run.controller.signal.aborted ? run.progress : null
+    // stage: what the director's record shown at this node says to the page (director.view), for a game that declares one.
+    const stage = provider.director === true && director ? shownStage(doc) : null
     return { key: doc.key, revision: doc.revision, cursor: doc.cursor, length: doc.frames.length,
-      turn: frame.turn ?? doc.cursor + 1, turnOpen: frame.open === true,
+      turn: doc.frames[doc.cursor].turn ?? doc.cursor + 1, turnOpen: doc.frames[doc.cursor].open === true,
+
       foreground: hasForeground, foregroundMessageId: hasForeground ? gameModeForegroundId(doc.key, text) : null,
-      busy: running.has(gameId), data: publicView }
+      ...(stage ? { stage: json(director.view(clone(stage))) } : {}),
+      // This flag makes the work cancellable without revealing if or when a secret decision arrived.
+      busy: Boolean(run), preparing: preparation?.revision === doc.revision,
+      data: publicView, ...(progress != null ? { progress: clone(progress) } : {}) }
   }
   async function execute(gameId, request) {
     if (running.has(gameId)) throw new Error('玩法正在运行')
@@ -225,7 +370,19 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     running.set(gameId, run)
     const timer = setTimeout(() => controller.abort(new Error('玩法操作超时')), timeoutMs)
     const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
-    let active = true
+    let active = true, progressTimer = null, candidate = null, adopted = null
+    const prepared = async () => {
+      signal.throwIfAborted()
+      if (!candidate) return undefined
+      if (!adopted) {
+        adopted = candidate
+        preparations.delete(gameId)
+      }
+      const result = await adopted.result
+      signal.throwIfAborted()
+      if (Object.hasOwn(result, 'error')) throw result.error
+      return result.value
+    }
     const work = async () => {
       const previous = await read(gameId)
       if (previous && request.actionId && previous.frames.some(frame => frame.actionId === request.actionId)) return
@@ -236,27 +393,46 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       run.key = provider.key
       const doc = previous ? clone(previous) : { key: provider.key, version: provider.version, revision: 0, cursor: -1, frames: [] }
       numberTurns(doc)
+      let replaced = null
+      const preparation = preparations.get(gameId)
+      if (request.op === 'advance' && preparation?.revision === doc.revision) candidate = preparation
       if (request.op === 'seek') {
         if (!Number.isSafeInteger(request.cursor) || !doc.frames[request.cursor]) throw new Error('无效的玩法节点')
         doc.cursor = request.cursor
       } else {
         if (!['create', 'advance'].includes(request.op)) throw new Error('未知玩法操作')
+        run.revision = doc.revision
+        // The node the action leaves, as the page saw it: the director takes only the lines the new node adds.
+        if (provider.director === true && director) run.before = previous ? json(await provider.project({ state: clone(previous.frames[previous.cursor].state) })) : null
+        const publishProgress = request.op === 'advance' ? value => {
+          if (!active || signal.aborted) return
+          run.progress = json(value)
+          if (progressTimer === null) progressTimer = setTimeout(() => {
+            progressTimer = null
+            if (active && !signal.aborted) changed(gameId)
+          }, 80)
+        } : undefined
+        const { agent, accept, checkpoints } = actorDraft(gameId, provider, doc, signal)
         run.conversations = { doc, checkpoints: new Map(), talking: new Set() }
-        const context = { gameId, signal, agent: async ({ id, member, system, prompt }) => {
-          if (!active) throw new Error('玩法操作已结束')
-          signal.throwIfAborted()
-          if (!keyPattern.test(id) || typeof system !== 'string' || !system.trim() || typeof prompt !== 'string') throw new Error('Agent 需要 id、system、prompt')
-          if (system.length + prompt.length > 200000) throw new Error('Agent 上下文超过限制')
-          if (member !== undefined && !keyPattern.test(member)) throw new Error('Agent 成员名称无效')
-          return runAgent({ gameId, owner: provider.owner, id, member, system, prompt, signal })
-        } }
+        const context = { gameId, signal, publishProgress, prepared, modelText: modelFor(gameId, run.key, signal),
+          agent: request => {
+            if (!active) throw new Error('玩法操作已结束')
+            return agent(request)
+          },
+          acceptAgent: result => {
+            if (!active) throw new Error('玩法操作已结束')
+            accept(result, adopted?.draft)
+          } }
         const result = await provider[request.op]({ ...context, state: previous ? clone(doc.frames[doc.cursor].state) : null,
           input: json(request.input ?? null) })
         signal.throwIfAborted()
         const state = json(result.state), events = json(result.events ?? [])
         if (!Array.isArray(events)) throw new Error('events 必须为数组')
         if (result.turnEnd !== undefined && typeof result.turnEnd !== 'boolean') throw new Error('turnEnd 只能是 true 或 false')
+        // a step inside an open turn replaces its node: a director record landing on the replaced node moves to the new one
+        if (doc.frames[doc.cursor]?.open) replaced = doc.frames[doc.cursor].id
         commitStep(doc, { id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
+          ...(checkpoints.size ? { agentCheckpoints: Object.fromEntries(checkpoints) } : {}),
           ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}) },
         result.turnEnd !== false)
         // only an action trims the window: a seek keeps the turns ahead of it to undo back to (an older, longer save too)
@@ -268,12 +444,30 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       await providerFor(gameId, doc.key, doc.version)
       signal.throwIfAborted()
       doc.revision++
-      if (Buffer.byteLength(JSON.stringify(doc)) > 64 * 1024 * 1024) throw new Error('玩法存档超过 64 MB')
-      await write(gameId, previous?.revision ?? null, doc)
+      const acted = request.op === 'create' || request.op === 'advance', moved = acted || request.op === 'seek'
+      const lines = acted && provider.director === true && director ? gameNodeLines(run.before, projected) : []
+      await serial(gameId, async () => {
+        // A director's record that landed on a node while this action ran stays on it.
+        const stored = previous && await read(gameId)
+        const records = new Map((stored?.frames || []).filter(frame => frame.stage).map(frame => [frame.id, frame.stage]))
+        for (const frame of doc.frames) if (!frame.stage && records.has(frame.id)) frame.stage = records.get(frame.id)
+        if (replaced && records.has(replaced)) doc.frames[doc.cursor].stage = records.get(replaced)
+        if (Buffer.byteLength(JSON.stringify(doc)) > 64 * 1024 * 1024) throw new Error('玩法存档超过 64 MB')
+        await write(gameId, previous?.revision ?? null, doc)
+      })
+      // A new node or a seek stops the director still at work on the node left (stage-state.md); a save stays on the node.
+      if (moved) stopDirecting(gameId)
+      if (lines.length) direct(gameId, doc, doc.frames[doc.cursor].id, lines)
+      cancelPreparation(gameId)
       changed(gameId)
     }
     try { await Promise.race([work(), aborted]) }
-    finally { active = false; run.conversations = null; clearTimeout(timer); if (running.get(gameId) === run) running.delete(gameId); changed(gameId) }
+    finally {
+      active = false; run.conversations = null; clearTimeout(timer); clearTimeout(progressTimer)
+      adopted?.controller.abort(new Error('玩法操作已结束'))
+      if (running.get(gameId) === run) running.delete(gameId)
+      changed(gameId)
+    }
     return view(gameId)
   }
   // A member conversation (tavern.runTask history 'conversation') held while an action is being
@@ -296,6 +490,22 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       },
       release() { own.talking.delete(member) }
     }
+  }
+  // The stage registers its director here (one at a time); the returned function takes it away and stops its work.
+  function useDirector(value) {
+    if (typeof value?.run !== 'function' || typeof value.view !== 'function') throw new Error('舞台导演需要 run 和 view')
+    director = value
+    return () => {
+      if (director !== value) return
+      director = null
+      for (const gameId of [...directing.keys()]) stopDirecting(gameId, '舞台导演已卸载')
+    }
+  }
+  // The director record the game shows now (its node's, else the last earlier node's), for the stage lease; null when the
+  // game does not declare a director or none has finished yet.
+  async function stageRecord(gameId) {
+    const doc = await read(gameId)
+    return doc && providers.get(doc.key)?.director === true ? clone(shownStage(doc)) : null
   }
   async function resolveTargetProvider(gameId, gameModeKey) {
     if (gameModeKey !== undefined && gameModeKey !== null && gameModeKey !== '') {
@@ -555,6 +765,9 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       if (Buffer.byteLength(JSON.stringify(doc)) > 64 * 1024 * 1024) throw new Error('玩法存档超过 64 MB')
       await write(gameId, null, doc)
       autoStartHolds.delete(gameId)
+      // The start node is directed like a created one.
+      const lines = provider.director === true && director ? gameNodeLines(null, projected) : []
+      if (lines.length) direct(gameId, doc, frameId, lines)
       changed(gameId)
       committedProof = handoffProofFromDoc(doc, stateDigest)
     }
@@ -607,11 +820,14 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
     return false
   }
 
-  return { register, view, execute, conversation,
+  return { register, view, prepare, execute, conversation, director: useDirector, stageRecord,
     resolveHandoff, initializeHandoff, readbackHandoff, reserveAutoStart, autoStartSuppressed,
     busy: gameId => running.has(gameId),
     active: async gameId => Boolean(await read(gameId)),
-    stop(gameId) { running.get(gameId)?.controller.abort(new Error('玩家已停止玩法')); },
+    stop(gameId) {
+      cancelPreparation(gameId)
+      running.get(gameId)?.controller.abort(new Error('玩家已停止玩法'))
+    },
     async list(gameId) {
       const result = []
       for (const p of providers.values()) {

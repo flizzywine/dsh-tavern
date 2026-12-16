@@ -43,43 +43,19 @@ async function bubbleCardFaceBlobs(sessionId, names) {
         return url ? {name, blob: await (await fetch(url)).blob()} : null;
     }));
     return faces.filter(Boolean);}
-// A game page's faces (the page host's Avatar for a gameMode view, reply-observer.js): a name of the card's cast by its
-// transcript face, as above; a name the cast does not know by the library figure a game lease lends it
-// (getStageLeasePresentation: the shared resolver, one figure only). The names asked for in one tick go as one request.
-// → the face's session Blob URL, or null (the page shows the initial).
-const GAME_FACE_PX = 96;
-const gameFaceBatches = new Map();
-async function gameFaceUrls(sessionId, names) {
-    const data = bubbleStore.get(sessionId) || await rpc("getDialogueBubbles", { sessionId: sessionId }, sessionId);
-    const faces = new Map(), unknown = [];
-    for (const name of names) {
-        const face = bubbleCardFace(data?.config, name, sessionId);
-        if (face) faces.set(name, face); else unknown.push(name);
-    }
-    if (unknown.length) {
-        const result = await rpc("getStageLeasePresentation", { sessionId: sessionId, actors: [], names: unknown }, sessionId);
-        const value = result?.status === "ready" ? result.value : null;
-        for (const row of value?.lent || []) {
-            const figure = value.avatars.find(item => item.alias === row.alias);
-            if (figure?.avatarUrl) faces.set(row.name, {...figure.avatarUrl, outfitKey: figure.avatarOutfitKey || figure.outfitKey, stateId: figure.avatarStateId || figure.state?.id, sessionId});
-        }
-    }
-    return new Map(await Promise.all([...faces].map(async ([name, face]) => [name, await bubbleFaceUrl(sessionId, face, GAME_FACE_PX)])));
-}
-function gameFaceUrl(sessionId, name) {
-    return new Promise(resolve => {
-        let batch = gameFaceBatches.get(sessionId);
-        if (!batch) {
-            batch = new Map();
-            gameFaceBatches.set(sessionId, batch);
-            setTimeout(() => {
-                gameFaceBatches.delete(sessionId);
-                const settle = urls => { for (const [name, waiting] of batch) for (const done of waiting) done(urls.get(name) || null); };
-                gameFaceUrls(sessionId, [...batch.keys()]).then(settle, () => settle(new Map()));
-            }, 0);
-        }
-        batch.set(name, [...(batch.get(name) || []), resolve]);
-    });
+// The page asks the lease projection for its selected seats, not for a card-wide name lookup.
+async function gameFigureRows(sessionId, figures, extraNames = []) {
+    const names = [...new Set([...Object.keys(figures), ...extraNames])];
+    if (!names.length) return [];
+    const result = await rpc('getStageLeasePresentation', {sessionId, actors:[], names, figures, scene:null}, sessionId);
+    if (result.status !== 'ready') return [];
+    const {avatars, lent} = result.value;
+    return Promise.all(lent.map(async row => {
+        const figure = avatars.find(item => item.alias === row.alias), descriptor = figure?.avatarUrl;
+        const src = descriptor && await bubbleFaceUrl(sessionId, {...descriptor, outfitKey:figure.avatarOutfitKey || figure.outfitKey, stateId:figure.avatarStateId || figure.state?.id, sessionId}, 96);
+        const still = packFigureStill(figure);
+        return {...row, face:src ? {src} : null, still:still && {...still, packId:row.ref.packId}};
+    }));
 }
 // A chat card frame's media (its window.DshCardAssets.asset, frame-document.js), as a stage card page's DshCardPage.asset:
 // {kind, id, variant?, file?, size?} → an image of the card's own bound packs, located by the shared lookup

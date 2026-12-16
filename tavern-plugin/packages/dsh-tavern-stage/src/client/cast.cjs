@@ -6,10 +6,12 @@ function createStageCast() {
         let closed=false;const current=new Map();
         function forget(entry){if(current.get(entry.key)===entry)current.delete(entry.key);}
         function cancel(entry){if(entry.replacement){const pending=entry.replacement;entry.replacement=null;pending.previous=null;release(pending);}}
-        function update(figures,now){
+        function update(figures,now,cut=false){
             if(closed)return [];
             const wanted=new Map(figures.map(figure=>[figure.key,figure]));
-            for(const entry of current.values())if(!wanted.has(entry.key)&&!entry.leaving){
+            for(const entry of current.values())if(!wanted.has(entry.key)){
+                if(cut){cancel(entry);forget(entry);release(entry);continue;}
+                if(entry.leaving)continue;
                 cancel(entry);const last=entry.figure;entry.leaving=true;entry.leavingSince=now;
                 entry.figure={...last,visible:false,exit:last.visible===false?last.exit:'soft',speaking:false,talking:false,audio:null,act:null};
             }

@@ -50,3 +50,18 @@ test('gallery cancels image preparation and releases a late lease after disposal
   cleanup();gallery.dispose()
   assert.equal(consumerDisposed,1)
 })
+test('gallery presence reads the first cell of 回想\'s own list, again on each refresh, and a failed read is no content', async () => {
+  const effects=[],writes=[],calls=[]
+  const React={useRef:value=>({current:value}),useState:value=>[value,next=>writes.push(next)],useEffect:fn=>effects.push(fn),useLayoutEffect(){},createElement(){}}
+  const answers=[{items:[{ref:{}}]},{items:[]},null]
+  const gallery=createStageGallery({React,window:{},document:{},revision:()=>7,
+    rpc:async(method,args,sessionId)=>{calls.push([method,args,sessionId]);const next=answers.shift();if(!next)throw new Error('offline');return next}})
+  const flush=async()=>{for(let i=0;i<4;i++)await Promise.resolve()}
+  assert.equal(gallery.usePresence('s',false),null,'not known before the first answer')
+  effects.shift()();await flush()
+  gallery.usePresence('s',true);effects.shift()();await flush()
+  gallery.usePresence('s',false);effects.shift()();await flush()
+  assert.deepEqual(calls,[['getCgGallery',{limit:1},'s'],['getCgGallery',{limit:1},'s'],['getCgGallery',{limit:1},'s']])
+  assert.deepEqual(writes,[true,false,false])
+  gallery.dispose()
+})

@@ -116,6 +116,9 @@
 .fork-gal-stage { position: absolute; inset: 0; overflow: clip; background: #120e1c; color: #f4f0fa; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; font-family: var(--fork-font-reading, var(--fork-font-ui)); }
 /* Scene: one pixi canvas (gal-scene.js) behind the DOM text box, top bar and choices */
 .fork-gal-scene { position: absolute; inset: 0; z-index: 0; background: #0b0812; }
+/* The speaker's bust (art.portrait source sprite / bust, scene.cjs paintBust): over a card's lease HUD (z 4, a game world drawn
+   in DOM over the scene), under the text box, the choices and the top bar (z 5 and up, later in the stage). */
+.fork-gal-bust { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; }
 .fork-gal-scene > canvas { display: block; }
 .fork-gal-entry-backdrop { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; transform: scale(1.0712); pointer-events: none; }
 /* a sprite outfit with no image at all stands in as its avatar,
@@ -394,6 +397,8 @@
 :root:not([data-fork-keynav]) :is(.fork-gal-mount, .fork-gal-stage):focus-visible { outline: none !important; }
 :where(:root[data-fork-keynav] .fork-gal-stage :focus-visible) { outline: var(--gal-ui-focus); }
 :root[data-fork-keynav] .fork-gal-stage:focus-visible { outline: var(--gal-ui-focus); outline-offset: -2px; }
+/* a leased game's hud follows the same rule: its own controls (whatever ring the card draws) show none until the keyboard moves */
+:root:not([data-fork-keynav]) .fork-gal-lease-hud :focus-visible { outline: none; }
 :root:not([data-fork-keynav]) .fork-gal-stage :focus-visible:not(input, textarea, [contenteditable]),
 :root:not([data-fork-keynav]) .fork-gal-stage :focus-visible:not(input, textarea, [contenteditable])::before,
 :root:not([data-fork-keynav]) .fork-gal-stage :focus-visible:not(input, textarea, [contenteditable]) > *,
@@ -448,12 +453,44 @@
    or frame reaches up to (a frame drawn tall above its box lifted the menu off the top). */
 .fork-gal-stage .fork-gal-choices.is-lease { top: auto !important; bottom: calc(25% + 18px) !important; max-height: 40%; }
 @supports (anchor-name: --a) {
-  .fork-gal-stage .fork-gal-choices.is-lease { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px))) !important; }
+  .fork-gal-stage .fork-gal-choices.is-lease { bottom: clamp(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px)), 60%) !important; }
+}
+/* The text box gives way to a menu (--gal-box-yield on the stage; the one place that decides it): it is not drawn, its place
+   kept, so the anchors still read it. Two cases:
+   - a skin's drawn menu on a desktop stands over the scene as in its original (art.choices; art.choices.anchor above-box keeps
+     the box - the line just read - in view under the stack);
+   - a game's input turn on the line it names as the turn's start or one before it (scene.input.since, controller.cjs
+     boxYields): the box would show a line the game has moved past.
+   A game's menu (is-lease) then takes the box's own place - its bottom on the lowest edge the box draws (its frame art can
+   reach below the text) - instead of standing over the middle of the stage, where a figure's face is. */
+@media (min-width: 641px) {
+  .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-anchor="above-box"], .is-film):has(> .fork-gal-choices:not([data-state="generating"], [data-hidden])) { --gal-box-yield: 1; }
+}
+.fork-gal-stage:has(> .fork-gal-box.is-yielding) { --gal-box-yield: 1; }
+@container style(--gal-box-yield: 1) {
+  .fork-gal-stage > .fork-gal-box { visibility: hidden; }
+  @supports (anchor-name: --a) {
+    .fork-gal-stage > .fork-gal-choices.is-lease { bottom: min(anchor(--fork-gal-box bottom), anchor(--fork-gal-box-frame bottom, anchor(--fork-gal-box bottom))) !important; }
+  }
+}
+/* A game's input turn that starts after a line (scene.input.since, the box given way) is a conversation opened afresh: its
+   menu stands where the stage's own menu stands in a story - on a desktop the skin's menu line (art.choices.center), else the
+   middle of the stage - not down in the box's place. */
+.fork-gal-stage:has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { top: 50% !important; bottom: auto !important; transform: translate(-50%, -50%); }
+@media (min-width: 641px) {
+  .fork-gal-stage[data-fk-skin-choices]:not(.is-film):has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) - 16);
+    top: round(var(--art-menu-y), var(--fk-step, 1px)) !important; max-height: var(--art-menu-room); transform: translate(-50%, -50%); }
 }
 /* A single continuation after a HUD announcement replaces the announcement, not the skin's story menu.
    Centre the bar itself (no menu header padding) and leave the outer columns for the game's seats. */
 .fork-gal-stage.is-hud-line:has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease:not(.has-field):has(> .fork-gal-choice:only-child) {
   top: 50% !important; bottom: auto !important; left: 50%; transform: translate(-50%, -50%); padding: 0; min-width: 0; max-width: 60%; }
+/* A game's turn for the player's own words (scene.input, lease-hud.cjs): the menu's last row is the 自由输入 field, already
+   open. The field grows to six lines and then scrolls inside;
+   a skin's bars stretch to hold it (galSnapChoices). A row the player has toggled on (a skill armed for the line) keeps the accent hairlines and ink. */
+.fork-gal-stage .fork-gal-choices.has-field .fork-gal-choice.is-editing > .fork-gal-choice-input { max-height: calc(var(--gal-ui-choice-size) * 1.5 * 6 + var(--gal-ui-choice-size) * 1.1); overflow-y: auto; }
+.fork-gal-stage .fork-gal-choice[data-pressed] { border-block-color: var(--gal-ui-accent); }
+.fork-gal-stage .fork-gal-choice[data-pressed] > .fork-gal-choice-main { color: var(--gal-ui-accent); }
 /* The list slides in; each row wipes in top-down. Nothing fades: a row is a text surface and is opaque on every frame.
    Once per reply: a remounted panel of the same reply ([data-settled], gal-choices.js) shows at once. The padding
    band above the rows (room for the wait chip's soft scrim, which the scrolling list would otherwise clip into a frame)
@@ -498,6 +535,10 @@
 /* Long options wrap to balanced centred lines. A scene jump (time skip / change of place) is drawn exactly like any
    other choice (no tag). */
 .fork-gal-choice-text { min-width: 0; text-wrap: balance; }
+/* A row's own picture (a game's act seal, BorrowChoices icon) before its words, in every skin: as tall as two lines of the
+   row's words without growing the row, its shadow the ink's. */
+.fork-gal-choice-icon { flex: none; width: auto; height: calc(var(--gal-ui-choice-size) * 2.2); margin-block: calc(var(--gal-ui-choice-size) * -.6); filter: drop-shadow(0 2px 4px rgb(0 0 0 / .55)); pointer-events: none; }
+.fork-gal-choice-main:disabled > .fork-gal-choice-icon { filter: grayscale(.7) brightness(.75); }
 .fork-gal-choice-badge { margin-right: .22em; color: var(--gal-ui-accent); font-weight: 600; }
 .fork-gal-choice-badge.is-route { color: #34a882; font-weight: 700; }
 /* The ✎ of a story choice: a round quiet icon at the ribbon's right, inside the solid part. With a mouse it shows while
@@ -536,9 +577,9 @@
 /* 重新生成 (every theme and skin): the trailing control of the 自由输入 row,
    never a line of its own. A bare arrow with no disc or ring at rest; quick-menu paint does not style this control.
    A skin with art.choices.tool draws its own image (「stage skin: art choices」). The label stays for assistive tech,
-   the title (with its key, G) for the pointer. At least 44 px; the row grows to hold it. In the open field it follows
+   the title (with its key, G) for the pointer. At least 44 px; a row lower than that grows to hold it (no more: 8 px of air made 自由输入 the one taller row). In the open field it follows
    the send control on the last line. Without 自由输入 (.is-compact) it keeps the same slot, with no ribbon. */
-.fork-gal-stage .fork-gal-choice.is-free:has(> .fork-gal-choice-tool) { min-height: calc(var(--gal-ui-choice-tool) + 8px); }
+.fork-gal-stage .fork-gal-choice.is-free:has(> .fork-gal-choice-tool) { min-height: var(--gal-ui-choice-tool); }
 .fork-gal-stage .fork-gal-choice.is-free:has(> .fork-gal-choice-tool) > .fork-gal-choice-main { padding-inline: calc(var(--gal-ui-choice-tool) + .9em); }
 .fork-gal-stage .fork-gal-choice.is-free.is-compact { justify-content: flex-end; border-block-color: transparent; background: none; -webkit-mask: none; mask: none; }
 .fork-gal-stage .fork-gal-choice-tool { position: absolute; top: 50%; right: calc(var(--gal-ui-ribbon-fade) + .3em); translate: 0 -50%; z-index: 1; display: grid; place-items: center; box-sizing: border-box; width: var(--gal-ui-choice-tool); height: var(--gal-ui-choice-tool); margin: 0; padding: 0; border: 0; border-radius: 999px;
@@ -548,10 +589,11 @@
 .fork-gal-stage .fork-gal-choice-tool:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--gal-ui-accent); }
 .fork-gal-stage .fork-gal-choice-tool:focus-visible { outline: var(--gal-ui-focus); outline-offset: 1px; }
 .fork-gal-stage .fork-gal-choice-tool:disabled { color: var(--gal-ui-ink-disabled); cursor: default; }
-.fork-gal-stage .fork-gal-choice.is-editing > .fork-gal-choice-tool { position: relative; top: auto; right: auto; translate: none; flex: none; margin: 0 .3em max(4px, calc((var(--gal-ui-choice-size) * 2.6 - var(--gal-ui-choice-tool)) / 2)) .3em; }
-/* An edited suggestion's 发送 is the same badge (gal-choices.js), centred on the field's last line: a ribbon has no
-   min-height for it, so opening the field keeps the ribbon's height. */
-.fork-gal-stage .fork-gal-choice.is-editing[data-index] > .fork-gal-choice-tool { margin-bottom: calc((var(--gal-ui-choice-size) * 2.6 - var(--gal-ui-choice-tool)) / 2); }
+/* An open field's 发送 (an edited suggestion's, 自由输入's, a game's) is the same badge (gal-choices.js), centred on the field's
+   last line: a ribbon has no min-height for it, so opening the field keeps the ribbon's height (a field whose
+   badge stood a few px taller read as a swollen row). Its whole height is given back above it, so it never sets the row's. */
+.fork-gal-stage .fork-gal-choice.is-editing > .fork-gal-choice-tool { position: relative; top: auto; right: auto; translate: none; flex: none;
+  margin: calc(-1 * (var(--gal-ui-choice-size) * 2.6 + var(--gal-ui-choice-tool)) / 2) .3em calc((var(--gal-ui-choice-size) * 2.6 - var(--gal-ui-choice-tool)) / 2) .3em; }
 /* One badge for send and 重新生成 on every skin (all skins; gal-choices.js):
    each switch between 重新生成 (empty 自由输入) and 发送 (text in it) turns the badge over in .22 s - data-swap alternates
    a / b so the turn restarts; the first look and CONFIG 「减少动态」 switch at once. */
@@ -658,12 +700,12 @@ button.stage-wait[data-busy] { cursor: default; }
    tracks keep the middle truly centred. Drawn-button skins already lay the bar out as one centred row (「stage skin: art」); phones
    centre every icon as one group («reading controls §2.4», galTopbarGroup in gal-stage.js). While the menu is open (also its 重新生成
    dialog) the drawn buttons step aside, so a drawn-button skin's feature buttons and ✕ go back to their right-edge home too; so
-   they do while a game's whole-stage screen (is-lease-full) draws no buttons: its top bar is the plain one, the folded menu
-   control in it, and on a phone the row is not narrowed for buttons that are not there. */
+   they do while a game's whole-stage screen draws no buttons (is-lease-bare: a skin without a menu button, a card's own overlay or
+   top bar): its top bar is the plain one, the folded menu control in it, and on a phone the row is not narrowed for buttons that are not there. */
 @media (min-width: 641px) {
-  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 12px; }
-  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar > .fork-gal-topleft { grid-column: 2; grid-row: 1; justify-content: center; }
-  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar > .fork-gal-topright { grid-column: 3; grid-row: 1; justify-self: end; }
+  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-bare) .fork-gal-topbar { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 12px; }
+  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-bare) .fork-gal-topbar > .fork-gal-topleft { grid-column: 2; grid-row: 1; justify-content: center; }
+  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-bare) .fork-gal-topbar > .fork-gal-topright { grid-column: 3; grid-row: 1; justify-self: end; }
 }
 /* Over a skin's open menu the chips need no scene halo (the menu's own ground carries them): no glow at rest. */
 .fork-gal-stage[data-fk-skin].is-menu:not(.is-film) .fork-gal-topbar :is(.fork-gal-mixer-toggle, .fork-gal-film, .fork-gal-scene-image, .fork-gal-page-entry, .fork-gal-quit):not(:hover, :focus-visible, [aria-expanded="true"]) { filter: none; }
@@ -1054,6 +1096,9 @@ body > div:has(> .bgm-host):is(:has(~ .fork-gal-mount), .fork-gal-mount ~ div) {
   --gal-ui-dim: var(--fk-s-stage-panel-veil);
   --gal-ui-ink-disabled: var(--fk-s-stage-panel-fgDisabled);
   --gal-ui-focus: 2px solid var(--gal-ui-accent);
+  /* One set of durations (ui-design.md §四「过渡时长统一」): hover and press, a panel's or card's state, a page or a picture
+     arriving, a backdrop cross-fade; and the one ease. A leased game's hud reads them too (its own controls move as the stage's). */
+  --gal-ui-t-fast: .15s; --gal-ui-t: .22s; --gal-ui-t-slow: .4s; --gal-ui-t-scene: .6s; --gal-ui-ease: cubic-bezier(.2, .8, .3, 1);
   --gal-ui-muted: var(--gal-ui-ink-2);
   --gal-ui-title-shadow: 0 0 18px color-mix(in srgb, var(--gal-base-accent) 25%, transparent);
   --gal-ui-text-shadow: 0 1px 2px color-mix(in srgb, var(--gal-base-bg) 55%, transparent);
@@ -1692,7 +1737,7 @@ body:has(.fork-clip-format [aria-expanded="true"]) > .fork-inline-layer .fork-in
 /* ---------- Stage looks (gal-looks.js): the UI follows the scene at partial strength ---------- */
 /* Colour grade, flash tints and blackout dimming: one SVG colour matrix (updated per frame by galUiApplier) on the reading surfaces. */
 .fork-gal-look-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
-/* The backlog is history: it never takes the current scene's grade (owner 10-30: avatars and voice buttons turned yellow). */
+/* The backlog is history: it never takes the current scene's grade (avatars and voice buttons turned yellow). */
 /* The choice list is graded row by row, never as a whole: a filtered ancestor becomes the backdrop root of every
    backdrop-filter inside it, so the rows' frosted glass would blur only the (empty) list instead of the scene and the
    figure would show through sharp. A filter on the row itself also grades its own glass and keeps the blur. */
@@ -2139,7 +2184,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    inset (a phone 1.25 b, wide 2 b). Every CONFIG / Esc size is one of these or a multiple of b; the skin's CONFIG plates are in
    art units (u = b / 20, 1 CSS px at the 1920 screen), so art follows the type. Set on the stage root because the adapter's art
    tokens (stageSkinConfigLength) resolve u there.
-   A control's press area and its drawn size are two things (owner 10-31 「手机的这个旋钮？一样的东西太大了吧」): hit is the
+   A control's press area and its drawn size are two things: hit is the
    press area of every control (never under 44 px), reached by an invisible box where the drawing is smaller; what is drawn is
    sized by its type - field (segmented, select / picker / font triggers, text fields, tabs) a row-height control; toggle a small
    switch; knob / track / thumb a thin slider; icon a glyph in its hit box. Skins keep their plates, fonts and inks: the ladder
@@ -2315,7 +2360,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-config-switch[aria-busy="true"] { cursor: progress; }
 /* The state word (开 / 关) lives in the track and shows only where a skin draws the track itself (a lamp plate, the art CONFIG's
    images below): there neither the knob nor the colour is readable alone. A switch plate draws its knob where it is, so it shows
-   no word; the other looks keep their own (the lamp, the two words, the groove). Each state is shown once (owner 12-15). */
+   no word; the other looks keep their own (the lamp, the two words, the groove). Each state is shown once. */
 .fork-gal-config-switch-word { display: none; }
 /* Skin previews: a miniature stage with a text box drawn by that skin's own tokens (a .fork-gal-theme-scope for the
    built-ins, the pack skin's palette inline). Sized by where it sits (the select's trigger or its list). */
@@ -2918,7 +2963,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-theme]:not([data-theme="classic"]):not(.is-film) .fork-gal-box.has-face.is-facing .fork-gal-meta { left: var(--text-left); }
 /* Phones: the compact control row starts at the text column, so the counter keeps its old place left of it. */
 @media (max-width: 640px) { .fork-gal-stage[data-theme]:not([data-theme="classic"]):not(.is-film) .fork-gal-box.has-face.is-facing .fork-gal-meta { left: calc(var(--face-w) + var(--face-gap)); } }
-/* The face window keeps about the desktop's share of the box on narrow portrait screens (owner 10-31: 「头像太大了」 - at
+/* The face window keeps about the desktop's share of the box on narrow portrait screens (「头像太大了」 - at
    375 px it took 45% of the width and the line ran 10 glyphs; desktop 1920 is 16% of the width, its column 21% of the box):
    a phone 28vw (105 px at 375, the line about 14 glyphs), a portrait tablet 24vw (184 px at 768, top level with the box).
    Landscape and desktop keep 1.5 box heights. Only where a theme already shows its face; a skin's presence is its own. */
@@ -3800,7 +3845,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   /* art.portrait on an art box (every layout but slash, which places its own): the face square on the design screen, set
      from the box - centred on the design screen, its body standing --art-face-y0 up - so it scales with the art; the
      text column keeps the art's own padding (the face is not a column here). */
-  .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"]:not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box {
+  /* the design origin is set for every portrait source: a box beside a sprite or bust portrait (portrait-beside) measures
+     its room from it too */
+  .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait]:not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box {
     --art-face-x0: calc((var(--art-screen-w) - var(--art-body-w)) / 2); --art-face-y0: calc(var(--art-bottom) + var(--art-img-h) - var(--art-body-y) - var(--art-body-h)); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"]:not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box .fork-gal-side {
     inset: auto; left: calc((var(--art-face-l) - var(--art-face-x0)) * var(--art-u)); bottom: calc((var(--art-face-b) - var(--art-face-y0)) * var(--art-u));
@@ -3847,7 +3894,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-fit]:not(.is-film) .fork-gal-box[data-speaker-side="right"] .fork-skin-frame::before { border-image-source: var(--art-cast-box, var(--art-right, var(--art-plain))); }
     /* a face on the body's upper half (portrait edge top) rides that edge; a face rising from the stage's bottom keeps its
        place at every width - riding a desktop box shorter than its design sank a skin's face and its plate (wide on)
-       under the window's bottom edge (owner 11-01「左下角是被截断的」), and lifted by a band box's floored lines it hung
+       under the window's bottom edge, and lifted by a band box's floored lines it hung
        over the band with its fading chest in mid-box (skin-fix r4, 「爱音的头像都漂浮」) */
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-fit][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-edge="top"]:not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box[data-fit-lines] .fork-gal-side {
       bottom: calc((var(--art-face-b) - var(--art-face-y0)) * var(--art-u) + var(--art-fit-dh)); transition: bottom var(--art-fit-ms) cubic-bezier(.2, 0, 0, 1); }
@@ -3860,8 +3907,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     -webkit-mask-composite: source-in; mask-composite: intersect; mask-size: 100% 100%; mask-repeat: no-repeat; }
   /* a face rising out of the box stands in front of it: its bottom fade stays in the lower half of the face's part inside the
      box, so the face crosses the box's top edge whole. A share of the face drawn for the design box ran above a fitted box's
-     top (one line), and the fading face showed the box's rule and fill through it (owner 11-01
-     「头像图层反而低于对话框了」). Phones keep the share: their side stands on the box. */
+     top (one line), and the fading face showed the box's rule and fill through it. Phones keep the share: their side stands on the box. */
   @media (min-width: 641px) {
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-feather][data-fk-skin-portrait="avatar"]:not([data-fk-skin-portrait-edge="top"]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box .fork-gal-side .fork-gal-side-img {
       --face-fade-b: min(var(--art-face-feather-b), max(0px, calc((var(--gal-box-normal-height) - (var(--art-face-b) - var(--art-face-y0)) * var(--art-u)) / 2)));
@@ -4279,12 +4325,16 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 @keyframes fork-stage-skin-pressed { from { filter: brightness(.92); } to { filter: brightness(.66); } }
 /* A button's tint mask (art.buttons.*.tint, e.g. a SKIP frame): while the stage carries a speaker
    colour (the root's data-speaker-tint / --speaker-tint, gal-stage.js) the masked part is drawn again over it in
-   luminosity blend, as the box trim (art.textbox.tint); narration and a speaker without a colour keep the image as drawn. */
+   luminosity blend, as the box trim (art.textbox.tint). An explicit selection colours only its own MENU, never the stage. */
+.fork-gal-stage:not(.is-film) .fork-stage-skin-button[data-menu-tint]::after,
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: var(--art-btn-img) 0 0 / 100% 100% no-repeat, linear-gradient(var(--speaker-tint), var(--speaker-tint)); background-blend-mode: luminosity, normal;
+  --art-btn-fill: var(--art-btn-color, var(--speaker-tint));
+  background: var(--art-btn-img) 0 0 / 100% 100% no-repeat, linear-gradient(var(--art-btn-fill), var(--art-btn-fill)); background-blend-mode: luminosity, normal;
   mask: var(--art-btn-tint) 0 0 / 100% 100% no-repeat; }
+.fork-gal-stage:not(.is-film) .fork-stage-skin-button[data-menu-tint]:hover::after,
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:hover::after { filter: brightness(1.06); }
+.fork-gal-stage:not(.is-film) .fork-stage-skin-button[data-menu-tint]:active::after,
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:active::after { filter: brightness(.9); }
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:disabled::after { filter: var(--fk-current-dim, grayscale(1)); }
 /* With drawn buttons in the corners the revealed top bar (stage top bar reveal) is one centred row between them; the folded menu
@@ -4292,7 +4342,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    menu control, and never above the bar's own bottom: a narrow phone wraps the centred row to a second line (its ✕ there),
    which the notices would otherwise cover. The box's AUTO label gives way to the lit AUTO button. */
 .fork-gal-stage[data-fk-skin-buttons] { --art-fold: max(44px, 9vh); }
-.fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar .fork-gal-menu-fold { --adv-orb: var(--art-fold); --adv-cap: var(--art-fold);
+.fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-bare) .fork-gal-topbar .fork-gal-menu-fold { --adv-orb: var(--art-fold); --adv-cap: var(--art-fold);
   position: absolute; top: calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px); right: calc(var(--art-hud-r) * var(--art-ub)); visibility: visible; }
 .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar > .fork-gal-notices { top: max(calc(100% + 4px), calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 16px + var(--art-fold))); }
 /* A drawn menu button (art.buttons.menu) is the menu control: the fold steps aside and the notices start under the lowest
@@ -4300,14 +4350,12 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-full) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
 .fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-full) .fork-gal-topbar > .fork-gal-notices { top: max(calc(100% + 4px), calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px)); }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-buttons]:not(.is-film) .fork-gal-box.is-auto:not(.is-skipping)::after { content: none; }
-/* A game's whole-stage screen (is-lease-full) draws none of the skin's corner buttons. On a phone its plain top bar carries the
-   folded menu control (the 44 px orb, controller menuFoldButton); on a desktop the orb is not shown (the menu is Esc), as before. */
+/* A game's whole-stage screen (is-lease-full) draws the skin's menu button alone (controller leaseSkinMenu), so it is laid out as
+   reading is: the fold steps aside for it. A skin without one leaves the screen bare (is-lease-bare): its plain top bar carries
+   the folded menu control (on a phone the 44 px orb, controller menuFoldButton). */
 @media (min-width: 641px) {
-  .fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""].is-lease-full:not(.is-film) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
-}
-@media (min-width: 641px) {
-  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar { justify-content: center; gap: 6px; }
-  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar > :is(.fork-gal-topleft, .fork-gal-topright) { flex: none; }
+  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-bare) .fork-gal-topbar { justify-content: center; gap: 6px; }
+  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-bare) .fork-gal-topbar > :is(.fork-gal-topleft, .fork-gal-topright) { flex: none; }
   /* art.textbox.tint.menu: while the speaker has a colour, the menu's accent and its accent-tinted
      paints are the speaker's (stageSkinMenuTint: the skin's accent in that hue, kept at 4.5:1; gal-stage.js puts them on
      the root); narration and a speaker without a colour keep the skin's own. */
@@ -4320,12 +4368,15 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 }
 @media (max-width: 640px) {
   .fork-gal-stage .fork-stage-skin-button { top: calc(var(--fk-area-t) + var(--art-ntop) * var(--art-ub)); bottom: auto; }
+  /* Only repaint a narrow MENU with the matching artwork and mask. */
+  .fork-gal-stage .fork-stage-skin-button[data-phone-tint]::after { --art-btn-img: var(--art-phone-img); --art-btn-tint: var(--art-phone-tint); }
+  .fork-gal-stage .fork-stage-skin-button[data-action="menu"][data-narrow][data-tint]:not([data-phone-tint])::after { display: none; }
   /* art.buttons.*.narrow (P5): the button's own phone art at its own phone place, in the same touch unit; no key cap */
   .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] { display: block; left: calc(var(--art-nleft) * var(--art-ub)); right: calc(var(--art-nright) * var(--art-ub)); width: calc(var(--art-nbw) * var(--art-ub)); height: calc(var(--art-nbh) * var(--art-ub)); }
   .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] > :not(.fork-stage-skin-phone) { display: none; }
   .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] > img.fork-stage-skin-phone { display: block; width: 100%; height: 100%; }
   /* the revealed top bar runs between the top row's buttons (--art-bar-l / -r: each side's reach), never over them */
-  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar { --bar-l: max(8px, calc(var(--art-bar-l) * var(--art-ub) + 6px)); --bar-r: max(8px, calc(var(--art-bar-r) * var(--art-ub) + 6px)); }
+  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-bare) .fork-gal-topbar { --bar-l: max(8px, calc(var(--art-bar-l) * var(--art-ub) + 6px)); --bar-r: max(8px, calc(var(--art-bar-r) * var(--art-ub) + 6px)); }
 }
 @media (hover: none) and (pointer: coarse) { .fork-gal-stage .fork-stage-skin-key { display: none; } }
 /* The cue bob is in the body em (art px over --art-font), so a narrow stage's drawn bubble bobs the same way. */
@@ -4417,7 +4468,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art]:not([data-fk-skin-art-span]):not(.is-film) .fork-gal-box.fork-gal-box[data-speaker-tint] .fork-skin-frame::after,
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art]:not([data-fk-skin-art-span]):not(.is-film) .fork-gal-box .fork-skin-frame::after { content: none; }
   /* a name on the box (not a hanging plate) at its floored size: the lines start under it and its band. The room is kept on
-     every page, narration too, with the face's room (owner 11-01: the box's height is fixed in every state) */
+     every page, narration too, with the face's room (the box's height is fixed in every state) */
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name]:not([data-fk-skin-art-name-vertical], [data-fk-skin-art-name-narrow="under"], [data-fk-skin-art-span], .is-film) .fork-gal-box {
     --art-name-room: max(var(--art-pad-t), calc((max(var(--art-np-y) + var(--art-np-h), var(--art-band-y, 0) + var(--art-band-h, 0)) - var(--art-body-y)) * var(--art-u-name) + 6px));
     padding-top: calc(var(--art-name-room) + var(--art-face-room, 0px));
@@ -4596,7 +4647,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     mask-image: linear-gradient(to top, Canvas var(--art-span-keep), transparent calc(var(--art-span-keep) + 28px)); }
 }
 /* box beside a face (stageSkinArt portrait beside: a face window left of the box's body, a handheld's face frame; skin-fix
-   r4, 「为什么会话框右侧空出来这么多」; owner 10-31: on every width, a 1194 x 834 landscape and the desktop too) the box takes the room its design
+   r4, 「为什么会话框右侧空出来这么多」; on every width, a 1194 x 834 landscape and the desktop too) the box takes the room its design
    leaves on its right for the face's balance - the box keeps its left edge and grows right by the face's room (--art-beside:
    from the group's left edge to the body's), so the face and the box stand as one group as far from the right edge as from
    the left, the lines no longer than 40 glyphs; a phone portrait shows no face here (faceMode, gal-stage.js) and the box
@@ -4639,7 +4690,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-beside]:not([data-fk-skin-art-span], [data-fk-skin-layout="slash"], .is-film) .fork-gal-box {
     --art-box-w: min(calc(var(--art-fit, .96) * 100%), calc(100% - 16px)); left: 50%; }
 }
-/* the classic stage and a skin without a layout of its own (大肥鱼's 海盐奶油) on a phone (skin-fix r4, owner 10-31: an engine
+/* the classic stage and a skin without a layout of its own (大肥鱼's 海盐奶油) on a phone (skin-fix r4, an engine
    default for every skin - 「名牌和各种按钮各自站一行，太浪费空间了」): the name plate, the page count and the control row
    share the box's first line - the controls at its right end, their glyph chips centred on the plate (--cl-row-mid), the
    count just left of them - and the lines follow right under it; the box keeps no strip of its own for the row (its bottom
@@ -4725,7 +4776,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     --art-u: calc(var(--art-face-nw) * 1px / var(--art-face-nsw)); inset: auto; left: calc(var(--art-face-nx) * 1px); top: calc(var(--art-face-ny) * 1px);
     width: calc(var(--art-face-nw) * 1px); height: calc(var(--art-face-nh) * 1px); }
   /* the box holds the side it shows: a fit box of one line was shorter than a skin's 124px side, which (with its name
-     tag on it) sank under the screen's bottom edge (owner 11-01「左下角是被截断的」, after r8's 88 -> 124px) */
+     tag on it) sank under the screen's bottom edge */
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-narrow]:not([data-fk-skin-art-span]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box:has(> .fork-gal-side.is-on) {
     --art-face-floor: calc((var(--art-face-ny) + var(--art-face-nh)) * 1px + 6px); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-narrow]:not([data-fk-skin-art-span]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box.fork-gal-box.fork-gal-box {
@@ -4833,7 +4884,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name][data-fk-skin-art-name-narrow="level"][data-fk-skin-controls-place][data-fk-skin-controls-narrow="top"]:not(.is-film) .fork-gal-box.fork-gal-box .fork-gal-name b {
     display: inline-block; vertical-align: bottom; max-width: 100%; overflow: hidden; white-space: nowrap; }
 }
-/* phone face chip: on a phone, an ADV layout with no face window of its own that opts in (art.faceChip; owner 10-29: a
+/* phone face chip: on a phone, an ADV layout with no face window of its own that opts in (art.faceChip; a
    portrait-less skin shows no face on any width unless it opts in - faceMode chip, gal-stage.js) - or only a wide-stage one (the slash bust) - shows the speaker's face as a round
    chip standing just above the box's top edge at its right end: clear of the name plates (left), the lines (some layouts start
    them at the very top) and the control row (bottom right), out of the lines' flow (no face column). Only while a face shows: narration and a speaker without an avatar show none. It
@@ -5439,20 +5490,28 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    the others fade out in .1 s, then the text is sent (--gal-choice-pick-ms, read by gal-choices.js). CONFIG
    「减少动态」: no motion, sent at once. Cheap: one border image per row, transforms and opacity only. */
 /* The bar controls (a suggestion's pencil, the free row's 重新生成) share one box and glyph size, right-aligned on the text
-   column's right edge and centred on the text block's line (owner 11-20, SIF: 「铅笔和旋转按钮应该向右对齐，size 也得 align」). */
+   column's right edge and centred on the text block's line. */
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices { --cu: calc(var(--gal-ui-choice-size) / var(--art-choice-font)); --art-cg: var(--art-choice-gap); --art-choice-edit: var(--gal-ui-choice-tool);
   --art-choice-cy: calc(50% + (var(--art-choice-y) - var(--art-choice-h) / 2) * var(--cu));
   display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense; gap: round(calc(max(0, var(--art-cg)) * var(--cu)), calc(2 * var(--fk-step, 1px)));
   /* A row is never shorter than its words or its field: Safari sizes an auto row of this height-capped, scrolling list to
      the bar's min-height alone, so wrapped suggestions and a growing 自由输入 spilt over the rows around them (iPhone 12-03). */
-  grid-auto-rows: minmax(min-content, auto); }
+  grid-auto-rows: minmax(min-content, auto);
+  /* The list's own snapped height (galSnapChoices: a whole double step) leaves its spare px under the rows: stretched into
+     them, each row snapped to its stretched height and kept it, so every keystroke in a game's field grew the bars by a step. */
+  align-content: start; }
 /* Default glyph controls follow the art text scale: the ✎ / ↻ glyph draws as large as the words' ink (its 24-unit icon
-   inks about 0.8 of its box, a CJK word about 0.9 of its em; owner 11-20: 「icon 应该大致和文字差不多大」), its box
+   inks about 0.8 of its box, a CJK word about 0.9 of its em; 「icon 应该大致和文字差不多大」), its box
    never under a 44 px target, the glyph never under 23 px (a phone's small words keep a thumb-sized mark, approved the
    same day); explicit tool artwork keeps its own declared dimensions. */
 .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices { --art-choice-glyph: max(23px, calc(var(--art-choice-font) * var(--cu) * 1.1));
   --gal-ui-choice-tool: max(44px, calc(var(--art-choice-font) * var(--cu) * 1.5)); }
 .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices .fork-gal-choice-tool > svg { width: var(--art-choice-glyph); height: var(--art-choice-glyph); }
+/* art.choices.dim: while the menu offers something (a story's choices, a game's choices or input), everything behind it - the scene
+   and its figures - darkens to 1 - dim, as in the original (「出对话框的时候除了对话框以外的画面都应该变暗啊」); the
+   menu stays lit. Every width. A menu over it (art.menu.dim) dims by its own amount while it is open. */
+.fork-gal-stage[data-fk-skin-choices-dim]:not(.is-film):not([data-reduced-motion]) :is(.fork-gal-scene, .fork-gal-standins) { transition: filter .2s ease-out; }
+.fork-gal-stage[data-fk-skin-choices-dim]:not(.is-film):has(> .fork-gal-choices:not([data-state="generating"], [data-hidden])):not(:has(> .fork-gal-menu)) :is(.fork-gal-scene, .fork-gal-standins) { filter: brightness(calc(1 - var(--art-choice-dim))); }
 /* Negative design gaps overlap adjacent art bars. */
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice:not(:first-child) { margin-top: round(calc(min(0, var(--art-cg)) * var(--cu)), calc(2 * var(--fk-step, 1px))); }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > * { grid-column: 1 / -1; }
@@ -5479,9 +5538,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     transform: translate(-50%, -50%); animation: none; }
   .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choice:nth-child(odd) { rotate: var(--art-choice-tilt-odd, 0deg); translate: calc(var(--art-choice-shift-odd, 0) * var(--cu)) 0; }
   .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choice:nth-child(even) { rotate: var(--art-choice-tilt-even, 0deg); translate: calc(var(--art-choice-shift-even, 0) * var(--cu)) 0; }
-  /* (art.choices.anchor above-box keeps the box - the line just read - in view under the stack) */
-  .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-anchor="above-box"], .is-film):has(> .fork-gal-choices:not([data-state="generating"], [data-hidden])) > .fork-gal-box { visibility: hidden; }
-  /* A game's menu (is-lease) keeps its place above the text box (bottom-anchored, the rule above): it is not centred on the
+  /* (the box gives way to this menu: --gal-box-yield, with the lease menu's place, above) */
+  /* A game's menu (is-lease) keeps its place by the text box (bottom-anchored, the rules above): it is not centred on the
      skin's menu line, so no vertical half-height shift, and its art scales to the 40% band it has there - a skin drawn at a
      large design scale (a few tall bars) rose off the top of a 1920 screen otherwise. */
   .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) * .4 - 16); max-height: 40%; transform: translateX(-50%); }
@@ -5494,7 +5552,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice {
   --fk-snap-h: 0px; /* A snapped list height must not become every row's inherited minimum. */
-  position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-height: max(44px, round(calc(var(--art-choice-h) * var(--cu)), calc(2 * var(--fk-step, 1px))), var(--fk-snap-h, 0px));
+  position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-height: max(44px, round(calc(var(--art-choice-h) * var(--cu)), calc(2 * var(--fk-step, 1px))), var(--fk-snap-h, 0px), var(--art-choice-lease-row-h, 0px));
   margin: 0; padding: 0; border: 0 none; border-radius: 0; background: none; box-shadow: none; -webkit-mask: none; mask: none;
   border-image: var(--art-choice) var(--art-choice-slice) fill / round(calc(var(--art-choice-st) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sr) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sb) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sl) * var(--cu)), var(--fk-step, 1px)) stretch;
   --art-choice-controls: var(--art-choice-ink, var(--gal-skin-accent));
@@ -5507,7 +5565,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    band's bottom stays as far from the row's bottom as in the image while the band's edges lie in the end slices), so no
    glyph ever stands on a bar's rim or beyond its edge (stage-action-homes checkChoices samples every glyph). */
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices { --art-choice-lead: max(0, (var(--art-choice-pitch) - var(--art-choice-font)) / 2);
-  --art-choice-d: calc(min(var(--art-choice-y) - var(--art-choice-top, 12 + var(--art-choice-lead)), var(--art-choice-bottom, var(--art-choice-h) - 12 - var(--art-choice-lead)) - var(--art-choice-y)) + var(--art-choice-lead)); }
+  --art-choice-d: calc(min(var(--art-choice-y) - var(--art-choice-top, 12 + var(--art-choice-lead)), var(--art-choice-bottom, var(--art-choice-h) - 12 - var(--art-choice-lead)) - var(--art-choice-y)) + var(--art-choice-lead));
+  --art-choice-field-line: calc(var(--art-choice-font) * var(--gal-skin-line-height));
+  --art-choice-field-lead: calc((var(--art-choice-field-line) - var(--art-choice-font)) / 2);
+  --art-choice-field-d: calc(min(var(--art-choice-y) - var(--art-choice-top, 12 + var(--art-choice-field-lead)), var(--art-choice-bottom, var(--art-choice-h) - 12 - var(--art-choice-field-lead)) - var(--art-choice-y)) + var(--art-choice-field-lead)); }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices :is(.fork-gal-choice-main, .fork-gal-choice.is-error > span, .fork-gal-choice-input) {
   font: var(--art-choice-weight, 700) calc(var(--art-choice-font) * var(--cu) * var(--fk-text-scale, 1)) / calc(var(--art-choice-pitch) / var(--art-choice-font)) var(--gal-skin-font-body); letter-spacing: var(--art-choice-spacing, 0); text-shadow: none; color: inherit; }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice-main {
@@ -6516,7 +6577,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   padding: clamp(10px, 2.4vh, 32px) clamp(16px, 5vw, 128px); grid-template-columns: clamp(220px, 18vw, 340px) minmax(0, 1fr); }
 /* full frame plates: a full frame's plate draws the screen's own layout (the tab column along its left edge, a band along its top);
    at every size the page keeps inside the plate's edges - it starts past the left one, ends before the right one, under the top one
-   (owner 12-15 和风live on a phone: the words stood on the wave border). */
+  . */
 .fork-gal-stage[data-fk-cs-frame="full"][data-fk-cs-art~="frame"]:not([data-fk-cs-nav-place="top"], [data-fk-cs-nav-place="end"], [data-fk-cs-title="vertical"]) > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet {
   --cs-full-x: clamp(16px, 5vw, 128px); --cs-full-y: clamp(10px, 2.4vh, 32px);
   padding: var(--cs-full-y) max(var(--cs-full-x), var(--cs-frame-edge-r, 0px)) var(--cs-full-y) var(--cs-full-x);
@@ -6676,8 +6737,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* index: a large numeral over each name (two-digit when the skin chose no numerals). */
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: var(--gal-cfg-gap) calc(var(--gal-cfg-gap) * 1.5); }
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab .fork-gal-config-gem { display: none; }
-/* index tabs on a plate: the number and the name keep inside the plate's top and bottom edges at every size (owner 12-15 和风live
-   on a phone: the names ran over the tab's drawn line). */
+/* index tabs on a plate: the number and the name keep inside the plate's top and bottom edges at every size. */
 .fork-gal-stage[data-fk-cs-nav="index"][data-fk-cs-art~="nav"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { flex-shrink: 0; padding-block: max(var(--gal-cfg-gap), var(--cs-nav-edge-t, 0px)) max(var(--gal-cfg-gap), var(--cs-nav-edge-b, 0px)); }
 /* a short wide stage (a phone on its side): the number stands beside the name, so four tabs fit the height whole. */
 @media (max-height: 560px) {
@@ -7127,7 +7187,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
     left: calc(-1 * var(--art-mt-hover-l) * var(--u)); right: calc(-1 * var(--art-mt-hover-r) * var(--u)); top: calc(-1 * var(--art-mt-hover-t) * var(--u)); bottom: calc(-1 * var(--art-mt-hover-b) * var(--u));
     width: auto; height: auto; border-radius: 0; background: var(--art-mt-hover-img) 0 0 / 100% 100% no-repeat; transform: none; transition: none; pointer-events: none; }
   /* Per action: its tile images (the menu's own ids); an action without its own art takes plain and plainFocus like any other
-     row (owner 11-15: 「回到舞台」 lit up under focus and 「履历」 did not). */
+     row (「回到舞台」 lit up under focus and 「履历」 did not). */
   .fork-gal-stage[data-fk-skin-art-menu-tiles]:not(.is-film) .fork-gal-menu-item[data-item="resume"] { --ti: var(--art-mt-resume, var(--art-mt-plain, none)); --tf: var(--art-mt-resume-focus, var(--art-mt-plain-focus, var(--ti))); --tw: var(--art-mt-resume-w, var(--art-mt-plain-w, 0)); --th: var(--art-mt-resume-h, var(--art-mt-plain-h, 0)); }
   .fork-gal-stage[data-fk-skin-art-menu-tiles]:not(.is-film) .fork-gal-menu-item[data-item="backlog"] { --ti: var(--art-mt-backlog, var(--art-mt-plain, none)); --tf: var(--art-mt-backlog-focus, var(--art-mt-plain-focus, var(--ti))); --tw: var(--art-mt-backlog-w, var(--art-mt-plain-w, 0)); --th: var(--art-mt-backlog-h, var(--art-mt-plain-h, 0)); }
   .fork-gal-stage[data-fk-skin-art-menu-tiles]:not(.is-film) .fork-gal-menu-item[data-item="auto"] { --ti: var(--art-mt-auto, var(--art-mt-plain, none)); --tf: var(--art-mt-auto-focus, var(--art-mt-plain-focus, var(--ti))); --tw: var(--art-mt-auto-w, var(--art-mt-plain-w, 0)); --th: var(--art-mt-auto-h, var(--art-mt-plain-h, 0)); }
@@ -7232,7 +7292,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
     .fork-gal-stage[data-fk-skin-art-backlog-parts~="hover"]:not(.is-film) .fork-gal-backlog:has(> :is(.fork-gal-backlog-list, .fork-gal-backlog-bar):hover) .fork-gal-backlog-row.is-here:not(:hover, :focus-visible)::before { opacity: 0; transition: none; }
   }
   /* The stain already says the row can be pressed (its tooltip names it): no 「↺ 回到这里」 words in its corner, where a skin's own
-     replay control often stands (owner 11-15「跳转按钮和声音重叠了」). */
+     replay control often stands. */
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="hover"]:not(.is-film) .fork-gal-backlog-row.is-jump:is(:hover, :focus-visible)::after { content: none; }
 
   /* Match the full InlineField path so its hover background reset cannot erase the skin's bar. */
@@ -7248,6 +7308,84 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
   /* The font picker's own size rule (below, same weight) must not stretch the trigger past the drawn bar: the bar's width is the image's, its chevron is drawn in it (one frame, one chevron), and the bar starts at the control column like the 文字大小 value. */
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger { width: calc(var(--art-cf-sel-w) * var(--mu)); height: auto; min-height: calc(var(--art-cf-sel-h) * var(--mu)); }
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger > svg, .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-gal-skin-trigger > svg { display: none; }
+}
+/* art.menu.tiles.groups / panel / a card's rows in the icon grid (stage-skin-adv.md): the rows in
+   story / tools / system, each group under its caption band (the rule across the grid, the plate centred on it; menu.cjs places
+   every cell by --gc / --gr and puts an empty row, the groups' gap, between groups); the panel image nine-sliced behind the grid
+   as large as its rows; a card's page: / game: row in the skin's art for its id (menu.cjs sets --ti / --tf / --tw / --th and
+   --art-mn-ic from the tokens by name). Marks data-fk-skin-art-menu-groups / -panel / -narrow-icon-focus, tokens --art-mg-* /
+   --art-mp-*. Without a skin's grid the captions and gaps are not drawn. */
+.fork-gal-menu-group, .fork-gal-menu-gap, .fork-gal-menu-card { display: none; }
+@media (min-width: 641px) {
+  /* (no fit with groups: rows past the panel's height scroll inside the list, a card's many tools never pushing the system group
+     off the screen; the list grows by the group cards' outset as padding - its place and the panel's outset taken back by as
+     much - so the cards and their captions are not clipped by the scroll box) */
+  .fork-gal-stage[data-fk-skin-art-menu-groups]:not(.is-film) .fork-gal-menu-list { --k: 1; --u: var(--mu); grid-auto-rows: auto;
+    grid-template-columns: repeat(var(--art-mt-cols), calc(var(--art-mt-w) * var(--u)));
+    left: calc(var(--ox) + (var(--art-mt-x) - var(--art-mgc-ol, 0)) * var(--mu)); top: calc(var(--oy) + (var(--art-mt-y) - var(--art-mgc-ot, 0)) * var(--mu));
+    width: calc(((var(--art-mt-cols) - 1) * var(--art-mt-px) + var(--art-mt-w) + var(--art-mgc-ol, 0) + var(--art-mgc-or, 0)) * var(--mu));
+    padding: calc(var(--art-mgc-ot, 0) * var(--mu)) calc(var(--art-mgc-or, 0) * var(--mu)) calc(var(--art-mgc-ob, 0) * var(--mu)) calc(var(--art-mgc-ol, 0) * var(--mu));
+    max-height: calc(100% - var(--oy) - (var(--art-mt-y) - var(--art-mgc-ot, 0)) * var(--mu) - max(0px, (var(--art-mp-ob, 0) - var(--art-mgc-ob, 0)) * var(--mu)) - 16px);
+    overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .fork-gal-stage[data-fk-skin-art-menu-groups]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-item { grid-column: var(--gc); grid-row: var(--gr); height: calc(var(--art-mt-h) * var(--u)); }
+  .fork-gal-stage[data-fk-skin-art-menu-groups]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group { display: grid; place-items: center; grid-column: 1 / -1; grid-row: var(--gr);
+    min-height: calc(var(--art-mg-plate-h, var(--art-mg-font)) * var(--u)); background: var(--art-mg-rule, none) center / 100% auto no-repeat; pointer-events: none; }
+  .fork-gal-stage[data-fk-skin-art-menu-groups]:not(.is-film) .fork-gal-menu-group > b { display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+    min-width: calc(var(--art-mg-plate-w, 0) * var(--u)); height: calc(var(--art-mg-plate-h, 0) * var(--u)); background: var(--art-mg-plate, none) 0 0 / 100% 100% no-repeat;
+    color: var(--art-mg-ink, var(--gal-ui-ink)); font: 700 calc(var(--art-mg-font) * var(--u)) / 1 var(--gal-skin-font-name, var(--gal-ui-title-font)); letter-spacing: .12em; white-space: nowrap; }
+  /* the gap row: the groups' gap less the one row gap it adds */
+  .fork-gal-stage[data-fk-skin-art-menu-groups]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-gap { display: block; grid-column: 1 / -1; grid-row: var(--gr);
+    height: calc(max(0, var(--art-mg-gap) - var(--art-mt-py) + var(--art-mt-h)) * var(--u)); }
+  /* groups.card: the group's caption cell spans its tiles too, its card nine-sliced behind them, the caption a tab on its top edge */
+  .fork-gal-stage[data-fk-skin-art-menu-group-card]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group { grid-row: var(--gr) / span var(--gs); place-items: start center; align-self: stretch;
+    border: 0 solid transparent; border-image-source: var(--art-mgc); border-image-slice: var(--art-mgc-st) var(--art-mgc-sr) var(--art-mgc-sb) var(--art-mgc-sl) fill;
+    border-image-width: calc(var(--art-mgc-st) * var(--mu)) calc(var(--art-mgc-sr) * var(--mu)) calc(var(--art-mgc-sb) * var(--mu)) calc(var(--art-mgc-sl) * var(--mu));
+    border-image-outset: calc(var(--art-mgc-ot) * var(--mu)) calc(var(--art-mgc-or) * var(--mu)) calc(var(--art-mgc-ob) * var(--mu)) calc(var(--art-mgc-ol) * var(--mu)); }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card]:not(.is-film) .fork-gal-menu-group > b { translate: 0 calc(-1 * var(--art-mgc-ot) * var(--mu) - 50%); }
+  /* groups.align start: the caption words at the group's top-left, inside its card (not on its edge) */
+  .fork-gal-stage[data-fk-skin-art-menu-group-start]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group { place-items: start start; }
+  .fork-gal-stage[data-fk-skin-art-menu-group-start]:not(.is-film) .fork-gal-menu-group > b { translate: none; justify-content: flex-start; min-width: 0; padding-left: calc(var(--art-mg-font) * .3 * var(--u)); translate: 0 calc(-.35 * var(--art-mg-font) * var(--u)); }
+  /* label.whole: the focused tile's words all in focusInk */
+  .fork-gal-stage[data-fk-skin-art-menu-focus-whole]:not(.is-film) .fork-gal-menu-item:is(.is-active, :active) { color: var(--art-mt-focus-ink, var(--gal-ui-accent)); }
+  .fork-gal-stage[data-fk-skin-art-menu-panel]:not(.is-film) .fork-gal-menu-list { border: 0 solid transparent;
+    border-image-source: var(--art-mp); border-image-slice: var(--art-mp-st) var(--art-mp-sr) var(--art-mp-sb) var(--art-mp-sl) fill;
+    border-image-width: calc(var(--art-mp-st) * var(--mu)) calc(var(--art-mp-sr) * var(--mu)) calc(var(--art-mp-sb) * var(--mu)) calc(var(--art-mp-sl) * var(--mu));
+    border-image-outset: max(0px, (var(--art-mp-ot) - var(--art-mgc-ot, 0)) * var(--mu)) max(0px, (var(--art-mp-or) - var(--art-mgc-or, 0)) * var(--mu))
+      max(0px, (var(--art-mp-ob) - var(--art-mgc-ob, 0)) * var(--mu)) max(0px, (var(--art-mp-ol) - var(--art-mgc-ol, 0)) * var(--mu)); }
+}
+@media (max-width: 640px) {
+  /* phones: the caption a band across the bars' grid (its plate stretched round the words), each group from a row of its own */
+  .fork-gal-stage[data-fk-skin-art-menu-groups][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group[data-caption] { display: flex; justify-content: center; grid-column: 1 / -1;
+    background: var(--art-mg-rule, none) center / 100% auto no-repeat; }
+  .fork-gal-stage[data-fk-skin-art-menu-groups][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-item[data-group-start] { grid-column-start: 1; }
+  .fork-gal-stage[data-fk-skin-art-menu-groups][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-group > b { padding: .3em 1.6em; background: var(--art-mg-plate, none) 0 0 / 100% 100% no-repeat;
+    color: var(--art-mg-ink, var(--gal-ui-ink)); font: 700 max(13px, calc(var(--art-mn-r-font) * var(--mu) * .8)) / 1 var(--gal-skin-font-name, var(--gal-ui-title-font)); letter-spacing: .12em; white-space: nowrap; }
+  /* (a phone has no cards: the quiet words take the card's colour, ground, over the veil, a little room above each group) */
+  .fork-gal-stage[data-fk-skin-art-menu-group-start][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group[data-caption] { justify-content: flex-start; padding: .6em 0 0 4px; }
+  .fork-gal-stage[data-fk-skin-art-menu-group-start][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-group > b { padding: 0; background: none; color: var(--art-mg-ground, var(--gal-ui-ink)); }
+  /* groups.card / panel on a phone: every cell placed by --ngc / --ngr
+     (menu.cjs, the phone's cols), each group's card spanning its rows, the panel the list's own padded box - both at the wide design's px scaled as a 1080-high design at half (--mgu), the panel's outset taken as padding so it stays on screen */
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list { --mgu: calc(540px / var(--art-screen)); grid-auto-rows: auto; }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-item { grid-column: var(--ngc); grid-row: var(--ngr); }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-gap { display: block; grid-column: 1 / -1; grid-row: var(--ngr); height: calc(var(--art-mg-gap) * var(--mgu)); }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group[data-caption] { grid-row: var(--ngr); padding: calc(var(--art-mgc-ot) * var(--mgu)) 0 4px calc(var(--art-mgc-ol) * var(--mgu) + 6px); }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-card { display: block; grid-column: 1 / -1; grid-row: var(--ngr) / span var(--ngs); pointer-events: none;
+    border: 0 solid transparent; border-image-source: var(--art-mgc); border-image-slice: var(--art-mgc-st) var(--art-mgc-sr) var(--art-mgc-sb) var(--art-mgc-sl) fill;
+    border-image-width: calc(var(--art-mgc-st) * var(--mgu)) calc(var(--art-mgc-sr) * var(--mgu)) calc(var(--art-mgc-sb) * var(--mgu)) calc(var(--art-mgc-sl) * var(--mgu));
+    border-image-outset: 0 calc(var(--art-mgc-or) * var(--mgu)) calc(var(--art-mgc-ob) * var(--mgu)) calc(var(--art-mgc-ol) * var(--mgu)); }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-group > b { color: var(--art-mg-ink, var(--gal-ui-ink)); }
+  /* */
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-panel][data-fk-skin-art-menu-narrow-cols]:not(.is-film) > .fork-gal-menu > .fork-gal-menu-panel:not(.fork-gal-confirm):not([hidden]) {
+    --mgu: calc(540px / var(--art-screen)); inset: 72px 4px max(4px, env(safe-area-inset-bottom)) 4px; justify-content: flex-start; overflow: visible;
+    padding: 0 calc(var(--art-mp-or) * var(--mgu) - 10px) calc(var(--art-mp-ob) * var(--mgu) - 8px) calc(var(--art-mp-ol) * var(--mgu) - 10px);
+    border: 0 solid transparent; border-image-source: var(--art-mp); border-image-slice: var(--art-mp-st) var(--art-mp-sr) var(--art-mp-sb) var(--art-mp-sl) fill;
+    border-image-width: calc(var(--art-mp-st) * var(--mgu)) calc(var(--art-mp-sr) * var(--mgu)) calc(var(--art-mp-sb) * var(--mgu)) calc(var(--art-mp-sl) * var(--mgu)); }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-panel][data-fk-skin-art-menu-narrow-cols][data-fk-skin-art-menu-strips~="title"]:not(.is-film) .fork-gal-menu-strip[data-show="title"] { translate: calc(var(--art-mn-t-x) * var(--mu)) -50%; margin-bottom: -4px; }
+  .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-panel][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list { margin-top: 0; padding: 0 calc(var(--art-mgc-or) * var(--mgu)) calc(var(--art-mgc-ob) * var(--mgu)) calc(var(--art-mgc-ol) * var(--mgu)); flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+  /* a card's row with the skin's icon for it (data-icon; the actions' own are above) */
+  .fork-gal-stage[data-fk-skin-art-menu-narrow-icons]:not(.is-film) .fork-gal-menu-item[data-icon]::before { content: ""; }
+  /* icon.focus light: the focused bar's icon white */
+  .fork-gal-stage[data-fk-skin-art-menu-narrow-icon-focus="light"]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-item:is(.is-active, :active)::before { filter: brightness(0) invert(1); }
 }
 /* ==== end stage skin: art tiles, confirm, highlights ==== */
 
@@ -7308,7 +7446,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 /* ==== art backlog inline name ==== */
 @media (min-width: 641px) {
 /* Wide stages (a phone sets its log on the shared sheet). art.backlog.name.head 0: the name stands on the text's first line, in the column before the text (from name.x to text[0]).
-   A long name never runs into the text (owner 11-15「log里人名长了会有问题啊」): it shrinks to fit that column (its width in em
+   A long name never runs into the text: it shrinks to fit that column (its width in em
    from backlog-view nameEm, a gap of .3 em kept), down to .6 of its size, and past that is cut with an ellipsis. */
   .fork-gal-stage[data-fk-skin-art-backlog-name-inline][data-fk-skin-art-backlog-parts~="name"]:not([data-fk-skin-art-backlog-letter], .is-film) .fork-gal-backlog-name:not(.is-narrator) {
     --bl-name-col: calc((var(--art-bl-text-l) - var(--art-bl-name-x) - var(--art-bl-name-font) * .3) * var(--mu)); max-width: var(--bl-name-col); }
@@ -7766,6 +7904,10 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 .fork-gal-stage > :is(.fork-tc-layer, .fork-widget-layer, .fork-gal-title) { z-index: 4; }
 .fork-gal-stage > .fork-gal-box { z-index: 6; }
 .fork-gal-stage > :is(.fork-gal-choices, .fork-gal-topbar, .fork-gal-notices, .fork-widget-source-controls) { z-index: 7; }
+/* A leased game's popover open (lease-hud.cjs useLayer: a seat's mark menu, the rule book, a picker) is what the player is
+   working in: its HUD lifts over the text box, the choices and the game's own input until it closes. The backlog, CONFIG
+   and the menu, drawn later, still cover it. */
+.fork-gal-stage > .fork-gal-lease-hud[data-layer-open] { z-index: 8; }
 .fork-gal-stage > .fork-gal-backlog { z-index: 8; }
 .fork-gal-stage > .fork-gal-config { z-index: 9; }
 /* A phone reading sheet owns input; stage text and shortcuts must not cover its settings or saves. */
@@ -7850,7 +7992,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 .fork-gal-status-head::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 0; border-top: var(--gal-ui-divider-width) var(--gal-ui-divider) var(--gal-ui-thumb); }
 .fork-gal-status-title { overflow: hidden; min-width: 0; color: var(--gal-ui-accent); font-family: var(--gal-ui-title-font); font-size: clamp(18px, 1.5vw, 24px); font-weight: 600; letter-spacing: .2em; text-overflow: ellipsis; white-space: nowrap; text-shadow: var(--gal-ui-title-shadow); }
 /* The title as a switch (a page's title(text, {menu})): the same title line with a small arrow, one button; its views open
-   under it as a short menu on the sheet's own surface (owner 11-28: one line with the ×, not a second row). No native
+   under it as a short menu on the sheet's own surface (one line with the ×, not a second row). No native
    button look: under the stage's dark color-scheme a native button paints dark over the sheet's light surface. */
 .fork-gal-status-switch { position: relative; display: flex; justify-content: center; min-width: 0; max-width: 100%; }
 .fork-gal-stage .fork-gal-status-switch > .fork-gal-status-title { appearance: none; display: inline-flex; align-items: center; gap: .45em; max-width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 2px 8px;
@@ -7884,7 +8026,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 .fork-gal-page-perform .fork-gal-status-frame { pointer-events: none; }
 /* size "full" (a card that draws a full-screen scene): the sheet fills the stage at every width, as at phone widths.
    Its safe-area padding is the stage's dark ground, not the sheet's light surface: an iPhone whose browser bar collapses
-   (34px of home-indicator inset) showed that band as a white strip under the card (owner 12-07, self-check run A). */
+   (34px of home-indicator inset) showed that band as a white strip under the card. */
 .fork-gal-status[data-size="full"] { padding: 0; place-items: stretch; background: #000; }
 .fork-gal-status[data-size="full"] > .fork-gal-status-sheet { background-clip: content-box; }
 .fork-gal-status[data-size="full"] > .fork-gal-status-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none;
@@ -7935,19 +8077,71 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
   .fork-gal-lease-hud { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), min(anchor(--fork-gal-box-frame top, 0px), anchor(--fork-gal-box top, 0px) + 15%)) + clamp(10px, 2vh, 22px))); }
 }
 @media (max-width: 640px) { .fork-gal-lease-hud { padding: 0 8px; } }
+/* A line presented by the HUD uses the space below the toolbar, including the box's place. */
+.fork-gal-stage.is-hud-line > .fork-gal-lease-hud { bottom: 0; }
 /* A scene with textbox: false (lease-scene.cjs, a game's setup screen) takes the whole stage: the controller draws no text
    box, skin box buttons or choices, and the HUD runs from under the title strip to the bottom (the card keeps the top bar's
    corner clear). */
 .fork-gal-stage.is-lease-full > .fork-gal-lease-hud { top: var(--fk-area-t, 0px); bottom: 0; padding: 0; }
+/* A card's own overlay (scene overlay: true, lease-scene.cjs: an identity sheet, a rule book) covers the stage alone: the top
+   bar with its ✕ and menu, the notices, the mods' chips and widgets step aside (the controller already draws no text box or
+   skin buttons), so the overlay's own close is the only one on screen. */
+.fork-gal-stage.is-lease-overlay > :is(.fork-gal-topbar, .fork-gal-notices, .fork-widget-source-controls, .fork-widget-layer) { display: none; }
+/* card chrome: a whole-stage screen whose scene says chrome: 'card' (controller.cjs leaseChromeCard) draws the stage's top-bar
+   controls itself (the hud's stageControls). On a desktop (is-lease-chrome-tools, the hud's stageToolsShown) the card draws its
+   menu in its top-right corner and its own plates at the top left; the stage keeps its tools (the scene entries and the
+   feature buttons, as drawn everywhere, no menu control or ✕) as one row at the top centre, hidden and revealed as ever (stage
+   top bar reveal), each popover under its own button. On a phone (is-lease-chrome-card) the bar's place and track, its
+   entries, the menu control and ✕ draw nothing and take no pointer, yet stay mounted: a card's control presses the entry's
+   own button, and the popover that opens (the BGM list, the background grid, the scene-image request) is the one part of the bar on screen, at the card's anchor (stageChromeAnchor:
+   --fk-chrome-anchor-*; the stage's top right without one), over the card's screen. The bar's runtime notices stay. */
+.fork-gal-stage.is-lease-chrome-card:not(.is-lease-overlay) > .fork-gal-topbar :is(.fork-gal-topleft, .fork-gal-topright, .fork-gal-topleft *, .fork-gal-topright *):not([data-level="popover"], [data-level="popover"] *) {
+  position: static; visibility: hidden; clip-path: none; transform: none; translate: none; filter: none; }
+.fork-gal-stage.is-lease-chrome-card:not(.is-lease-overlay) > .fork-gal-topbar :is(.fork-gal-topleft, .fork-gal-topright) [data-level="popover"] {
+  position: absolute; top: var(--fk-chrome-anchor-top, 12px); bottom: var(--fk-chrome-anchor-bottom, auto); left: var(--fk-chrome-anchor-left, auto); right: var(--fk-chrome-anchor-right, 12px);
+  visibility: visible; clip-path: none; pointer-events: auto; }
+.fork-gal-stage.is-lease-chrome-tools > .fork-gal-topbar { display: flex; justify-content: center; gap: 4px; padding-inline: 12px; }
+.fork-gal-stage.is-lease-chrome-tools > .fork-gal-topbar > :is(.fork-gal-topleft, .fork-gal-topright) { flex: none; }
 .fork-gal-lease-hud-error { margin: 0; padding: 6px 12px; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-muted); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
 .fork-gal-lease-avatar { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; overflow: hidden; border-radius: 50%; background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--gal-ui-line); font-weight: 700; line-height: 1; }
 .fork-gal-lease-avatar-img { width: 100%; height: 100%; object-fit: cover; }
+/* lease button: the stage's button a card's panel takes (lease-hud.cjs Button). Without a skin the accent; in a skin its name
+   plate palette and name type; a skin with a drawn confirm button (art.confirm.button, skin-adapter --art-cd-btn*) draws it -
+   plain, focus on hover and keyboard focus, its inks - 44 px tall (a touch target on a phone too) in the art's
+   proportions. A skin without that art keeps the palette look (no slot, no art: the stage's look, never an empty button).
+   Scoped to the HUD so a card's own reset of its buttons (.card button { background: none }) never strips it. */
+.fork-gal-lease-hud .fork-gal-lease-button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 22px; border: 0; border-radius: var(--gal-ui-radius);
+  background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); box-shadow: 0 2px 10px color-mix(in srgb, var(--gal-ui-accent) 35%, transparent);
+  font: 700 15px/1 var(--gal-ui-font); letter-spacing: .12em; white-space: nowrap; cursor: pointer; pointer-events: auto; transition: filter .15s; }
+.fork-gal-lease-hud .fork-gal-lease-button:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }
+.fork-gal-lease-hud .fork-gal-lease-button:not(:disabled, [aria-disabled="true"]):hover { filter: brightness(1.18); }
+.fork-gal-lease-hud .fork-gal-lease-button:is(:disabled, [aria-disabled="true"]) { filter: grayscale(1) brightness(.7); cursor: default; }
+.fork-gal-stage[data-fk-skin] .fork-gal-lease-button { background: linear-gradient(180deg, color-mix(in srgb, var(--gal-skin-name-fg) 14%, var(--gal-skin-name-bg)), var(--gal-skin-name-bg));
+  color: var(--gal-skin-name-fg); font-family: var(--gal-skin-font-name, var(--gal-ui-font));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gal-skin-name-fg) 45%, transparent), 0 2px 10px color-mix(in srgb, var(--gal-skin-name-bg) 45%, transparent); }
+.fork-gal-stage[data-fk-skin-art-confirm]:not(.is-film) .fork-gal-lease-button { --lb-h: 44px; height: var(--lb-h); min-height: 0; min-width: calc(var(--lb-h) * var(--art-cd-btn-w) / var(--art-cd-btn-h)); padding: 0 calc(var(--lb-h) * .5);
+  border-radius: 0; background: var(--art-cd-btn) 0 0 / 100% 100% no-repeat; box-shadow: none; color: var(--art-cd-btn-ink, var(--gal-ui-ink));
+  font: 600 17px/1 var(--gal-skin-font-name, var(--gal-ui-font)); letter-spacing: .06em; }
+.fork-gal-stage[data-fk-skin-art-confirm]:not(.is-film) .fork-gal-lease-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { filter: none;
+  background-image: var(--art-cd-btn-focus); color: var(--art-cd-btn-focus-ink, var(--art-cd-btn-ink, var(--gal-ui-ink))); }
+:is(.fork-gal-stage[data-reduced-motion], :root[data-dsh-motion="reduced"]) .fork-gal-lease-button { transition: none; }
 /* FigurePortrait: the figure's whole picture in the card's box, placed by its head (lease-hud.cjs) */
 .fork-gal-lease-portrait { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .fork-gal-lease-portrait > img { position: absolute; left: 50%; width: auto; max-width: none; user-select: none; }
 /* a name without a figure: a stand-in silhouette on the name's own colour (leaseNameColor) */
 .fork-gal-lease-avatar.is-placeholder { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--face-color) 72%, white), var(--face-color) 58%, color-mix(in srgb, var(--face-color) 62%, black)); }
 .fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 22%, black); }
+/* a picture over its stand-in (lease-hud.cjs usePictureArrival): the card's fallback or the silhouette covers the face or
+   figure while it loads, then the two cross-fade; a picture decoded when first seen shows at once */
+.fork-gal-lease-avatar { position: relative; }
+.fork-gal-lease-standin { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.fork-gal-lease-avatar > .fork-gal-lease-standin { background: var(--face-color); }
+.fork-gal-lease-avatar.is-waiting > img, .fork-gal-lease-avatar.is-waiting > .fork-pack-crop > img, .fork-gal-lease-portrait.is-waiting > img { opacity: 0; }
+.fork-gal-lease-avatar.is-arrived > img, .fork-gal-lease-avatar.is-arrived > .fork-pack-crop > img, .fork-gal-lease-portrait.is-arrived > img { animation: fork-gal-picture-in var(--gal-ui-t-slow) ease; }
+.fork-gal-lease-avatar.is-arrived > [data-fk-layer], .fork-gal-lease-portrait.is-arrived > [data-fk-layer] { opacity: 0; animation: fork-gal-standin-out var(--gal-ui-t-slow) ease; }
+@keyframes fork-gal-picture-in { from { opacity: 0; } }
+@keyframes fork-gal-standin-out { from { opacity: 1; } }
+.fork-gal-stage[data-reduced-motion] :is(.fork-gal-lease-avatar, .fork-gal-lease-portrait).is-arrived > *, .fork-gal-stage[data-reduced-motion] .fork-gal-lease-avatar.is-arrived > .fork-pack-crop > img { animation: none; }
 /* 人物联想 (lease-hud.cjs FigureInput): the library figures matching a name box, in the HUD layer under (or over) the box */
 .fork-gal-figure-list { position: absolute; z-index: 50; margin: 0; padding: 4px; list-style: none; box-sizing: border-box; max-height: min(320px, 50vh); overflow-y: auto; pointer-events: auto; border-radius: var(--gal-ui-radius, 6px); background: var(--gal-ui-surface); color: var(--gal-ui-ink); border: 1px solid var(--gal-ui-line); box-shadow: 0 8px 24px rgb(0 0 0 / .45); font-family: var(--gal-ui-font); font-size: 14px; line-height: 1.35; }
 .fork-gal-figure-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: calc(var(--gal-ui-radius, 6px) - 2px); cursor: pointer; }
@@ -7957,24 +8151,30 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 .fork-gal-figure-text b small { font-weight: 400; color: var(--gal-ui-muted); }
 .fork-gal-figure-text > span { font-size: 12px; color: var(--gal-ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Seats (lease-hud.cjs Seats): medallions on an arc across the top of the HUD (--seat-u 0..1 along it, --seat-lift the
-   parabola's drop toward the ends), or two rows on a phone. Each ring is the figure's image colour (--seat-color); a card's
-   ring art (frame.tint) is that shape filled with the colour, its grey shading multiplied in, frame.base drawn over it. */
+   parabola's drop toward the ends), two rows on a phone, or two columns down the HUD's edges (is-sides: --seat-side 0 left /
+   1 right, --seat-slot its row from the top of --seat-slots, --seat-bow 0..1 how far the column's middle bows in). A seat
+   never moves or changes size: speaking, next, picked and out are light and colour on the medallion. Each ring is the
+   figure's image colour (--seat-color); a card's ring art (frame.tint) is that shape filled with the colour, its grey
+   shading multiplied in, frame.base drawn over it. */
 .fork-gal-seats { position: relative; width: 100%; margin: 0; padding: 0; list-style: none; pointer-events: none; --seat-drop: clamp(70px, 18vh, 190px);
   height: calc(var(--seat-px) * 1.9 + var(--seat-drop)); }
 .fork-gal-seats.is-rows { height: calc((var(--seat-px) * 1.25 + 34px) * 2); }
+/* sides: a column of many seats (six of a twelve-player table) in a short HUD would overlap frame on frame, so a seat is
+   never larger than its column fits: rows of frames (--seat-frame-h) with a sixth of a ring between them, within the
+   card's size (--seat-px-max). The avatar follows the fitted size. */
+.fork-gal-seats.is-sides { height: 100%; container-type: size; }
+.fork-gal-seats.is-sides > .fork-gal-seat { --seat-px: min(var(--seat-px-max), 100cqh / ((var(--seat-slots) + 1) * var(--seat-frame-h) + var(--seat-slots) * .16)); }
+.fork-gal-seats.is-sides .fork-gal-seat-medal > .fork-gal-lease-avatar { width: var(--seat-px) !important; height: var(--seat-px) !important; }
 .fork-gal-seat { position: absolute; left: calc(6% + var(--seat-u) * 88%); top: calc(var(--seat-lift) * var(--seat-drop)); translate: -50% 0; width: calc(var(--seat-px) * 1.7); display: flex; justify-content: center; }
-.fork-gal-seat { transition: left .45s ease, top .45s ease; }
-.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-arc .fork-gal-seat { left: calc(6% + var(--seat-wing-u) * 88%); top: calc(var(--seat-wing-lift) * clamp(150px, 34vh, 360px)); }
-.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows .fork-gal-seat { left: calc(22px + var(--seat-side) * (100% - 44px)); top: calc(var(--seat-j) * 46px); width: 44px; }
-.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows .fork-gal-seat-button { zoom: .55; }
-.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows :is(.fork-gal-seat-name, .fork-gal-seat-flag) { display: none; }
-:root[data-dsh-motion="reduced"] .fork-gal-seat { transition: none; }
 .fork-gal-seats.is-rows .fork-gal-seat { left: calc((var(--seat-u) * (var(--seat-per-row) - 1) + .5) / var(--seat-per-row) * 100%); top: calc(var(--seat-row) * (var(--seat-px) * 1.25 + 34px)); width: calc(100% / var(--seat-per-row)); }
+.fork-gal-seats.is-sides .fork-gal-seat { --seat-x: calc(var(--seat-px) * var(--seat-frame-w) / 2 + var(--seat-bow) * var(--seat-px) * .42);
+  left: calc(var(--seat-side) * 100% + (1 - 2 * var(--seat-side)) * var(--seat-x)); top: calc(var(--seat-slot) / var(--seat-slots) * (100% - var(--seat-px) * var(--seat-frame-h)));
+  width: calc(var(--seat-px) * var(--seat-frame-w)); }
 .fork-gal-seat-button { all: unset; box-sizing: border-box; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; pointer-events: auto; color: var(--gal-ui-ink); font-family: var(--gal-ui-font); }
 button.fork-gal-seat-button { cursor: pointer; }
 button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px solid var(--gal-ui-focus, var(--gal-ui-accent)); outline-offset: 4px; }
 .fork-gal-seat-medal { position: relative; display: grid; place-items: center; width: var(--seat-px); height: var(--seat-px); border-radius: 50%;
-  box-shadow: 0 0 0 3px var(--seat-color), 0 0 0 5px color-mix(in srgb, var(--seat-color) 35%, transparent), 0 4px 14px rgb(0 0 0 / .45); transition: box-shadow .2s, filter .2s, scale .2s; }
+  box-shadow: 0 0 0 3px var(--seat-color), 0 0 0 5px color-mix(in srgb, var(--seat-color) 35%, transparent), 0 4px 14px rgb(0 0 0 / .45); transition: box-shadow .25s, filter .25s; }
 .fork-gal-seat-medal > .fork-gal-lease-avatar { position: relative; z-index: 1; box-shadow: none; }
 .fork-gal-seat-tint, .fork-gal-seat-base { position: absolute; left: 50%; top: 50%; width: calc(var(--seat-frame-w) * 100%); height: calc(var(--seat-frame-h) * 100%); translate: -50% -50%; pointer-events: none; }
 .fork-gal-seat-tint { z-index: 2; background: var(--seat-color); -webkit-mask: var(--seat-tint) center / 100% 100% no-repeat; mask: var(--seat-tint) center / 100% 100% no-repeat; }
@@ -7982,21 +8182,49 @@ button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px so
 .fork-gal-seat-medal:has(.fork-gal-seat-tint, .fork-gal-seat-base) { box-shadow: 0 4px 14px rgb(0 0 0 / .45); margin-block: calc((var(--seat-frame-h) - 1) * var(--seat-px) / 2 - 4px); }
 .fork-gal-seat-base { z-index: 2; object-fit: fill; }
 .fork-gal-seat-no { position: absolute; z-index: 3; left: -6%; top: -6%; min-width: 1.6em; height: 1.6em; display: grid; place-items: center; border-radius: 50%; background: var(--gal-ui-surface); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); font: 700 clamp(10px, calc(var(--seat-px) * .19), 14px)/1 var(--gal-ui-font); }
-.fork-gal-seat-name { position: relative; z-index: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .55em; border-radius: 999px; background: var(--gal-ui-surface); box-shadow: inset 0 -2px 0 var(--seat-color); font: 700 clamp(11px, calc(var(--seat-px) * .19), 15px)/1.5 var(--gal-ui-font); text-shadow: 0 1px 2px rgb(0 0 0 / .8); }
+/* seat.fx (lease-hud.cjs SeatFx): the card's one-shot layer over one medallion, gone when it has played; what is in it and
+   how it moves is the card's (its data-fx kind in its own stylesheet). With to it runs from this medallion's centre to the
+   other's: --fx-len along --fx-angle, the far end at --fx-dx / --fx-dy. Under 减少动态 the layer only fades in and out and
+   the card's animations in it are stilled. */
+.fork-gal-seat-fx[data-fk-layer] { position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.fork-gal-seat-fx[data-fk-layer].is-run { inset: auto; left: 50%; top: 50%; width: var(--fx-len); height: var(--seat-px); translate: 0 -50%; rotate: var(--fx-angle); transform-origin: 0 50%; }
+.fork-gal-seat:has(.fork-gal-seat-fx.is-run) { z-index: 5; }
+@keyframes fork-gal-seat-fx-fade { 0%, 100% { opacity: 0; } 25%, 75% { opacity: 1; } }
+:root[data-dsh-motion="reduced"] .fork-gal-seat-fx[data-fk-layer], .fork-gal-stage[data-reduced-motion] .fork-gal-seat-fx[data-fk-layer] { animation: fork-gal-seat-fx-fade var(--seat-fx-ms) linear both; }
+:root[data-dsh-motion="reduced"] .fork-gal-seat-fx[data-fk-layer] *, .fork-gal-stage[data-reduced-motion] .fork-gal-seat-fx[data-fk-layer] * { animation: none !important; transition: none !important; }
+.fork-gal-seat-name { position: relative; z-index: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .55em; border-radius: 999px; background: var(--gal-ui-surface); box-shadow: inset 0 -2px 0 var(--seat-color); font: 700 clamp(11px, calc(var(--seat-px) * .19), 15px)/1.5 var(--gal-ui-font); text-shadow: 0 1px 2px rgb(0 0 0 / .8); transition: color var(--gal-ui-t); }
+/* sides, wide: the name beside the medallion toward the middle, on a hairline in the seat's colour that fades inward */
+.fork-gal-lease-hud:not([data-device^="mobile"]) .fork-gal-seats.is-sides .fork-gal-seat-name { position: absolute; top: 50%; left: calc(50% + var(--seat-px) * .8); translate: 0 -50%; max-width: 9em; padding: 0 .15em .2em; border-radius: 0;
+  background: linear-gradient(90deg, var(--seat-color), transparent) left bottom / 100% 1px no-repeat; box-shadow: none; font-size: clamp(12px, calc(var(--seat-px) * .25), 18px); letter-spacing: .06em; text-shadow: 0 1px 3px rgb(0 0 0 / .95), 0 0 10px rgb(0 0 0 / .7); }
+.fork-gal-lease-hud:not([data-device^="mobile"]) .fork-gal-seats.is-sides .fork-gal-seat[data-side="right"] .fork-gal-seat-name { left: auto; right: calc(50% + var(--seat-px) * .8); text-align: right;
+  background: linear-gradient(270deg, var(--seat-color), transparent) right bottom / 100% 1px no-repeat; }
+.fork-gal-lease-hud[data-device^="mobile"] .fork-gal-seats.is-sides .fork-gal-seat-name { max-width: calc(var(--seat-px) * 1.9); margin-top: -2px; padding: 0 .3em; background: none; box-shadow: none; font-size: 10px; text-overflow: clip; text-shadow: 0 1px 2px rgb(0 0 0 / .95), 0 0 6px rgb(0 0 0 / .8); }
 .fork-gal-seat[data-self] .fork-gal-seat-name { color: var(--gal-ui-accent); }
-.fork-gal-seat-flag { padding: 0 .6em; border-radius: 999px; background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); font: 600 11px/1.6 var(--gal-ui-font); letter-spacing: .08em; white-space: nowrap; }
-.fork-gal-seat[data-state="next"] .fork-gal-seat-flag { background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); }
-.fork-gal-seat-tally { display: flex; gap: 3px; }
-.fork-gal-seat-tally i { width: 9px; height: 9px; border-radius: 50%; background: var(--gal-ui-accent); box-shadow: 0 0 4px rgb(0 0 0 / .8); }
-.fork-gal-seat[data-state="speaking"] .fork-gal-seat-medal { scale: 1.12; box-shadow: 0 0 0 3px var(--seat-color), 0 0 26px 8px color-mix(in srgb, var(--seat-color) 70%, transparent); }
-.fork-gal-seat[data-state="next"] .fork-gal-seat-medal { box-shadow: 0 0 0 3px var(--seat-color), 0 0 0 6px color-mix(in srgb, var(--gal-ui-ink) 45%, transparent); }
+/* speaking: a halo in the seat's colour behind the ring and a spark running round it; the name lights */
+.fork-gal-seat[data-state="speaking"] .fork-gal-seat-medal { box-shadow: 0 0 0 2px var(--seat-color), 0 0 30px 12px color-mix(in srgb, var(--seat-color) 70%, transparent); }
+.fork-gal-seat[data-state="speaking"] .fork-gal-seat-medal::after { content: ""; position: absolute; z-index: 3; inset: -16%; border-radius: 50%; pointer-events: none;
+  border: 2px solid transparent; border-top-color: var(--gal-ui-ink); border-right-color: color-mix(in srgb, var(--seat-color) 60%, transparent); box-sizing: border-box; animation: fork-gal-seat-spark 2.4s linear infinite; }
+.fork-gal-seat[data-state="speaking"] .fork-gal-seat-name { color: var(--gal-ui-ink); text-shadow: 0 0 8px var(--seat-color), 0 1px 3px rgb(0 0 0 / .95); }
 .fork-gal-seat[data-pickable] .fork-gal-seat-medal { animation: fork-gal-seat-pick 1.6s ease-in-out infinite; }
-.fork-gal-seat[data-picked] .fork-gal-seat-medal { scale: 1.12; box-shadow: 0 0 0 3px var(--gal-ui-accent), 0 0 30px 10px color-mix(in srgb, var(--gal-ui-accent) 60%, transparent); animation: none; }
+.fork-gal-seat[data-picked] .fork-gal-seat-medal { box-shadow: 0 0 0 3px var(--gal-ui-accent), 0 0 30px 10px color-mix(in srgb, var(--gal-ui-accent) 60%, transparent); animation: none; }
 .fork-gal-seat[data-state="out"] .fork-gal-seat-medal { filter: grayscale(1) brightness(.5); }
 .fork-gal-seat[data-state="out"] .fork-gal-seat-name { color: var(--gal-ui-muted); }
 .fork-gal-seat[data-dim] { filter: grayscale(1) brightness(.45); }
 @keyframes fork-gal-seat-pick { 50% { filter: brightness(1.25); } }
-:root[data-dsh-motion="reduced"] .fork-gal-seat-medal { transition: none; } :root[data-dsh-motion="reduced"] .fork-gal-seat[data-pickable] .fork-gal-seat-medal { animation: none; }
+@keyframes fork-gal-seat-spark { to { rotate: 360deg; } }
+:root[data-dsh-motion="reduced"] .fork-gal-seat-medal { transition: none; } :root[data-dsh-motion="reduced"] :is(.fork-gal-seat[data-pickable] .fork-gal-seat-medal, .fork-gal-seat-medal::after) { animation: none; }
+/* the speaking seat's voice (SeatVoice): a small speaker right of its name in the figure's image colour, its three sound
+   waves swelling outward in turn while the box speaks the line (voice playing or text typing), still once the line is done;
+   the other seats show nothing (lease-hud.cjs) */
+.fork-gal-seat-voice { display: inline-block; flex: none; width: 1.15em; height: 1.15em; margin-left: .3em; vertical-align: -.2em; color: var(--seat-color); filter: drop-shadow(0 1px 2px rgb(0 0 0 / .95)); }
+.fork-gal-seat-voice svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.fork-gal-seat-voice-body { fill: currentColor; }
+.fork-gal-seat-voice-wave { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.fork-gal-stage:has(.fork-gal-box.is-speaking) .fork-gal-seat-voice-wave { animation: fork-gal-seat-wave 1.05s ease-in-out infinite; }
+.fork-gal-seat-voice-wave.is-2 { animation-delay: .18s !important; }
+.fork-gal-seat-voice-wave.is-3 { animation-delay: .36s !important; }
+@keyframes fork-gal-seat-wave { 0%, 100% { stroke: color-mix(in srgb, currentColor 25%, transparent); } 40% { stroke: currentColor; } }
+:root[data-dsh-motion="reduced"] .fork-gal-seat-voice-wave { animation: none !important; }
 /* ==== end stage lease HUD ==== */
 
 /* ==== stage scrollbars ==== */

@@ -283,10 +283,10 @@ function GalTypewriter(props) {
         // leave the text's width and font as they were (its first call, the box growing a line taller) measure nothing.
         let laidFor = null;
         const measure = force => {
-            const style = getComputedStyle(host), key = [host.clientWidth, style.font, style.letterSpacing, style.padding].join('|');
+            const style = getComputedStyle(host), key = [style.width, style.font, style.letterSpacing, style.padding].join('|');
             if (force !== true && key === laidFor) return;
             laidFor = key;
-            const starts = galTypeLineStarts(type, whole, glyphs);
+            const starts = galTypeLineStarts(type, whole, glyphs, style);
             setLineStarts(old => old && old.join() === starts.join() ? old : starts);
         };
         const fontLoaded = () => measure(true);
@@ -324,12 +324,12 @@ function GalTypewriter(props) {
             : runs(0, glyphs.length));
 }
 // The glyph indexes that start a new line when the page's text is laid out as one run in its text element (a hidden
-// copy of the element, its width and styles, the cue and indicator included, as the pager's measuring clone).
-function galTypeLineStarts(type, text, steps = stageGlyphs(text)) {
+// copy of the element, its width and styles, including the next-page cue if present).
+function galTypeLineStarts(type, text, steps, layout) {
     const host = type.parentElement, probe = host.cloneNode(true), copy = probe.querySelector(".fork-gal-type");
     copy.textContent = text;
     probe.removeAttribute("id"); probe.removeAttribute("aria-live"); probe.setAttribute("aria-hidden", "true");
-    Object.assign(probe.style, { position: "fixed", left: "-100000px", top: "0", width: host.clientWidth + "px", height: "auto", maxHeight: "none", minHeight: "0", boxSizing: "border-box", visibility: "hidden", overflow: "visible", pointerEvents: "none" });
+    Object.assign(probe.style, { position: "fixed", left: "-100000px", top: "0", width: layout.width, height: "auto", maxHeight: "none", minHeight: "0", boxSizing: layout.boxSizing, visibility: "hidden", overflow: "visible", pointerEvents: "none" });
     host.parentNode.appendChild(probe);
     const node = copy.firstChild, range = document.createRange(), starts = [], style = getComputedStyle(copy);
     const half = (parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2) / 2;

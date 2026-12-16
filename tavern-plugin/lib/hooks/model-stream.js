@@ -4,7 +4,7 @@ import { promptSection } from '../domain/prompt-section.js'
 import { createModelStreamProgress } from '../domain/model-stream-progress.js'
 import { assertFrozenStageRequest } from '../domain/stage-shared-context.js'
 import { createImportContextPreparation, needsImportContextPreparation } from '../domain/import-context-preparation.js'
-import { createStoryCompactionRequest, nativelyRetainedRounds, retainRecentStoryRounds, storyVolumeMerge, storyVolumePlan, usesStoryCompaction } from '../domain/story-compaction.js'
+import { createStoryCompactionRequest, nativelyRetainedRounds, replaceCompactionDirective, retainRecentStoryRounds, storyVolumeMerge, storyVolumePlan, usesStoryCompaction } from '../domain/story-compaction.js'
 import { installCompactionRequestProjection } from '../domain/compaction-request.js'
 import { installPrefixBoundReasoningProjection } from '../domain/prefix-bound-reasoning.js'
 import { omitEmptyProviderContent, sanitizeProviderSurrogates } from '../domain/provider-message-content.js'
@@ -157,6 +157,12 @@ export function registerModelStreamHooks({
     readHeader: id => (sessionStore.get(id) || agentRegistry.get(id)?.session)?.header
   }))
   installCompactionRequestProjection(ctx, ownsSession, async request => {
+    const prompt = backgroundAgentRunner.requestContext(request.sessionId)?.compactionPrompt
+    if (prompt) {
+      const projected = replaceCompactionDirective(request, prompt)
+      delete projected.system
+      return { request: projected }
+    }
     // 前台对话压缩优先使用全局设置的专用压缩模型；后台 Agent 保持各自任务模型。
     const foreground = !backgroundAgentRunner.owns(request.sessionId)
     let routed = foreground && typeof compactionModel === 'function'

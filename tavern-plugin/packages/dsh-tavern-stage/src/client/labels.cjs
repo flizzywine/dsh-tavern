@@ -91,6 +91,8 @@ function GalNamePlate(props) {
                 const end = parseFloat(getComputedStyle(plate).translate) < 0;
                 let left = end ? Math.max(gap, edge.left) : gap, right = Math.min(document.defaultView.innerWidth - gap, edge.right), start = r.left;
                 for (const face of box.querySelectorAll(":scope > .fork-gal-side.is-on")) {
+                    // a face square stepped aside for a bust portrait (data-fk-portrait-bust: kept, unseen) leaves the name its room
+                    if (getComputedStyle(face).visibility === "hidden") continue;
                     const f = face.getBoundingClientRect();
                     if (f.width <= 0 || f.bottom <= p.top || f.top >= p.bottom) continue;
                     if (end) { if (f.right <= r.right) left = Math.max(left, f.right + gap); }

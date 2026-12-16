@@ -10,7 +10,7 @@ import { migrateServiceSourceModels } from './service-model-migration.js'
 import { migrateReadingVoices } from './reading-voice-migration.js'
 import { cgPlaybackAvailable } from './scene-cg.js'
 import { cardFigureRows } from './card-stage.js'
-import { leaseBoundVoiceLanguage, leaseCastVoiceLanguage, leasePickedFigure, leaseLibraryRows, leaseNamedFigure } from './domain/stage-lease-projection.js'
+import { leaseBoundVoiceLanguage, leaseCastVoiceLanguage, leaseLibraryRows, leaseNameResolver, leasePickedFigure } from './domain/stage-lease-projection.js'
 export { assetVoiceBinding } from '../../../lib/domain/figure-voice.js'
 
 // A session's speech warms its cast again when the chat is used after this long without (the player is back).
@@ -63,12 +63,34 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
       else if (['providerChanged','providerRemoved','disposed','cacheInvalidated','readingChanged','voiceRoutingChanged'].includes(event.type)) {
         for (const entry of consumers.values()) {entry.speech?.dispose(); entry.speech = null}
         clear()
+        if (event.type !== 'disposed') rewarmForeground()
       }
     })
     child.effect(() => () => { off?.(); lifecycle('service-unloaded') })
   })
   const pointsAt = packId => { const reading = getTts()?.reading?.(); return !!packId && [reading?.general.figure, reading?.narrator.figure].some(ref => ref?.packId === packId) }
   const offEngine = engineSettings.subscribe(() => clear())
+  // A session's speech; a new one warms its cast by itself (asset-pack-speech.js prewarmCast).
+  function speechOf(entry) {
+    entry.speech ||= createAssetPackSpeech({getLibrary:service, presentation:entry.presentation, getEngine:() => engineSettings.read().values, getTts, getBinding,
+      scope:'dsh-browser', recentText:() => entry.recentText || '', leaseCast:() => entry.leaseCast || []})
+    return entry.speech
+  }
+  // After a voice service change (a local worker back in place of the cloud, a new route, another 旁白) the session the
+  // player is on - the one used last, within CAST_REWARM_MS - gets its speech again at once, so its cast is warmed before
+  // its next line asks; the others wait for their next request. One run for the events of one change.
+  let rewarming = false
+  function rewarmForeground() {
+    if (rewarming) return
+    rewarming = true
+    queueMicrotask(() => {
+      rewarming = false
+      if (disposed) return
+      let foreground = null
+      for (const entry of consumers.values()) if (!foreground || entry.seenAt >= foreground.seenAt) foreground = entry
+      if (foreground && Date.now() - foreground.seenAt < CAST_REWARM_MS) speechOf(foreground)
+    })
+  }
   // extraPackIds: packs a caller adds on top of the card's own (an enabled mod's built-in pack); the caller decides their state.
   async function snapshot(cardPath, {extraPackIds = []} = {}) {
     if (disposed) throw new Error('Asset runtime disposed')
@@ -125,17 +147,16 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
         }
         onInvalidate(chat.cardPath,event)
       }})
-      const speech = createAssetPackSpeech({getLibrary:service,presentation, getEngine:() => engineSettings.read().values, getTts, getBinding, scope:'dsh-browser', recentText:() => entry?.recentText || ''})
-      entry = {cardPath:chat.cardPath, revision, origin, presentation, speech}
+      entry = {cardPath:chat.cardPath, revision, origin, presentation, speech:null}
       consumers.set(id, entry)
-    } else if (Date.now() - entry.seenAt >= CAST_REWARM_MS) {
+    } else if (entry.speech && Date.now() - entry.seenAt >= CAST_REWARM_MS) {
       // Back after a pause (the stage or chat opened again): the cast is warmed once more, in its new likely order, and a
       // local worker takes it as the moment to recover its speed before the first line.
       queueMicrotask(() => void entry.speech?.prewarmCast({again:true}))
     }
     entry.seenAt = Date.now()
     entry.recentText = recentStoryText(chat.messages)
-    if (!entry.speech) { const current = entry; entry.speech = createAssetPackSpeech({getLibrary:service,presentation:entry.presentation,getEngine:() => engineSettings.read().values,getTts,getBinding,scope:'dsh-browser',recentText:() => current.recentText || ''}) }
+    speechOf(entry)
     entry.allowedPackIds = [...new Set([...entry.presentation.extension.assetBindings.boundPackIds,
       ...(ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || [])])]
     return entry
@@ -163,9 +184,22 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
     const assets = await snapshot(cardPath)
     return assets ? leaseCastVoiceLanguage(cardFigureRows(assets), assets.snapshots, speaker) : null
   }
-  return {snapshot, consumer, leaseVoiceLanguage, leaseLibraryRowsNow, async resolveLeaseFigures(names) {
-      const rows = await leaseLibraryRowsNow()
-      return names.map(name => leaseNamedFigure(rows, name)?.ref ?? null)
+  // 本局参演名单: the figures a game lease picks for its seats (rpc.js getStageLeasePresentation, figures checked there), kept on
+  // the session so a new speech (a service change) warms them too. A changed roster (a seat settled or recast) is warmed
+  // at once, before any of them speaks; the speech skips the voices it already warmed.
+  function castLease(entry, figures) {
+    const refs = [...new Map(Object.values(figures).map(({packId, figureId}) => [JSON.stringify([packId, figureId]), {packId, figureId}])).values()]
+    const key = JSON.stringify(refs.map(ref => [ref.packId, ref.figureId]).sort())
+    if (key === entry.leaseCastKey) return
+    entry.leaseCast = refs
+    entry.leaseCastKey = key
+    void entry.speech?.prewarmCast()
+  }
+  return {snapshot, consumer, castLease, leaseVoiceLanguage, leaseLibraryRowsNow, async resolveLeaseFigures(names, cardPath) {
+      const raw = cardPath && (await readWorkspace(cardPath))?.raw
+      const bound = raw ? cardAssetExtensionView(raw)?.assetBindings?.boundPackIds : undefined
+      const resolveName = leaseNameResolver(await leaseLibraryRowsNow(), bound)
+      return names.map(name => resolveName(name)?.ref ?? null)
     }, invalidate:clear, get revision() {return generation},
     async hasBindings(cardPath) {const raw = (await readWorkspace(cardPath))?.raw; return !!raw && hasCardAssetBindings(raw) && effectiveCardStage(cardAssetExtensionView(raw), engineSettings.read().values).stage},
     subscribe(fn) {listeners.add(fn); return () => listeners.delete(fn)},

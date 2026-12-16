@@ -86,27 +86,38 @@
 				const [paused, setPaused] = React.useState(false);
                 const [pageOpen, setPageOpen] = React.useState(true);
 				const actionLocks = TavernGameModeSurface.actionLocks || (TavernGameModeSurface.actionLocks = new Set());
+				const appliedAction = React.useRef(0);
 				React.useEffect(function () {
-					let disposed = false;
+					let disposed = false, reading = false, dirty = false;
 					async function refresh() {
-						try {
-							const result = await rpc('gameMode', { op: 'view' }, sessionId);
-							if (!disposed) setSnapshot(result.mode);
-							if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed) { setModes(list.modes); setStart(list.start); setListBusy(list.busy === true); } }
-							else if (!disposed) setListBusy(false);
-						} catch (e) { if (!disposed) setError(e.message); }
+						dirty = true;
+						if (reading) return;
+						reading = true;
+						while (!disposed && dirty) {
+							dirty = false;
+							const action = appliedAction.current;
+							try {
+								const result = await rpc('gameMode', { op: 'view' }, sessionId);
+								if (disposed || action !== appliedAction.current) continue;
+								setSnapshot(result.mode);
+								if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed && action === appliedAction.current) { setModes(list.modes); setStart(list.start); setListBusy(list.busy === true); } }
+								else setListBusy(false);
+							} catch (e) { if (!disposed && action === appliedAction.current) setError(e.message); }
+						}
+						reading = false;
 					}
-					refresh();
 					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', refresh);
+					refresh();
 					return function () { disposed = true; stop(); };
 				}, [sessionId, extensionsVersion]);
-				async function act(input) {
+				// strict: a refusal rejects with its reason instead of answering false (the card's own pages, DshCardPage.advance).
+				async function act(input, strict) {
 					if (input.op === 'stop' || input.op === 'seek') setPaused(true);
-					if (actionLocks.has(sessionId) && input.op !== 'stop') return false;
+					if (actionLocks.has(sessionId) && input.op !== 'stop') { if (strict) throw new Error("玩法正在推进，稍后再试"); return false; }
 					if (input.op !== 'stop') actionLocks.add(sessionId);
 					setPending(true); setError('');
-					try { const result = await rpc('gameMode', Object.assign({ revision: snapshot && snapshot.revision, actionId: randomId() }, input), sessionId); if (result.mode) setSnapshot(result.mode); return true; }
-					catch (e) { setError(e.message); setPaused(true); return false; }
+					try { const result = await rpc('gameMode', Object.assign({ revision: snapshot && snapshot.revision, actionId: randomId() }, input), sessionId); if (result.mode) { appliedAction.current++; setSnapshot(result.mode); } return true; }
+					catch (e) { setError(e.message); setPaused(true); if (strict) throw e; return false; }
 					finally { if (input.op !== 'stop') actionLocks.delete(sessionId); setPending(false); }
 				}
 				// Stop / step back / undo step back, as a component the stage HUD can place too.
@@ -144,7 +155,7 @@
 				// this game's page has gone (another chat, closed) changes nothing.
 				const [, setOwnState] = React.useState(0);
 				const invalidate = React.useCallback(function () { setOwnState(function (n) { return n + 1; }); }, []);
-				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, advance: function (input) { return act({ op: 'advance', input: input }); }, invalidate: invalidate } : null;
+				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, progress: snapshot.progress, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, prepare: function () { return rpc('gameMode', { op: 'prepare', revision: snapshot.revision }, sessionId); }, advance: function (input) { return act({ op: 'advance', input: input }); }, invalidate: invalidate } : null;
 				// presentation 'stage': while a stage consumer is attached, the page host lends the game the
 				// stage as one in-memory lease and renders no page; scene null releases it (story returns).
 				const stageView = props.pageHost && snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : null;
@@ -157,8 +168,12 @@
 				React.useEffect(function () { if (autoStart) act({ op: 'create', key: autoStart }); }, [autoStart]);
 				let leasing = stageCapable && stageAttached, lease = null, sceneError = '';
 				if (leasing) {
-					const leaseProps = Object.assign({}, renderProps, { GameControls: GameControls });
-					try { const scene = stageView.stage.scene(leaseProps); if (scene) lease = { owner: stageView.owner, scene: scene, hud: stageView.stage.hud, props: leaseProps }; }
+					const leaseProps = Object.assign({}, renderProps, { GameControls: GameControls, capabilities: stageView.capabilities });
+					// game: what the card's own pages on this stage read and drive (DshCardPage.game / advance), the HUD's own values
+					// director: the game's own stage director's record shown now (a game declaring director: true; its view's stage), which the
+					// stage follows where the scene gives no background, cast, music, weather or look (stage-lease.md §10)
+					const game = Object.assign({ key: snapshot.key, revision: renderProps.revision, busy: renderProps.busy, data: renderProps.data, advance: function (input) { return act({ op: 'advance', input: input }, true); } }, snapshot.stage ? { director: snapshot.stage } : {});
+					try { const scene = stageView.stage.scene(leaseProps); if (scene) lease = { owner: stageView.owner, scene: scene, hud: stageView.stage.hud, props: leaseProps, game: game }; }
 					catch (e) { leasing = false; sceneError = e.message; }
 				}
 				const publishedRef = React.useRef(null);
@@ -207,7 +222,7 @@
 							h(renderer.render, renderProps)) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
                 if (!props.pageHost) return surface;
                 if (!pageOpen) return h('button', { type: 'button', ref: focusReturn, className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
-                return ReactDOM.createPortal(h('div', { ref: focusPage, tabIndex: -1, className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', inset: 0, zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+                return ReactDOM.createPortal(h('div', { ref: focusPage, tabIndex: -1, className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
                     h('style', null, '.dsh-tavern-game-page:focus{outline:none}.dsh-tavern-game-page>.page-nav{display:flex;align-items:center;justify-content:space-between;padding:6px 14px;border-bottom:1px solid var(--fork-hairline);font-family:inherit;font-size:var(--fork-fs-meta);flex-shrink:0}.dsh-tavern-game-page button{cursor:pointer}.dsh-tavern-game-page>.dsh-tavern-game-mode{flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:0;display:flex;flex-direction:column;overflow:hidden}.dsh-tavern-game-page>.dsh-tavern-game-mode>.dsh-tavern-game-page-content{flex:1;min-height:0;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}'),
                     h('nav', { className: 'page-nav' }, h('strong', null, (globalThis.__dshTavernT?.("replyObserver.33cfcef0") ?? "DSH Tavern · 游戏")), h('button', { type: 'button', className: 'dsh-tavern-btn', onClick: function () { setPageOpen(false); } }, (globalThis.__dshTavernT?.("replyObserver.9d166867") ?? "返回酒馆"))), surface), document.body);
 

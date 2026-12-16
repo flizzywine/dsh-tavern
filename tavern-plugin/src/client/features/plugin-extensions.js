@@ -73,6 +73,13 @@
 				const ctx = service && service.ctx;
 				return ctx && typeof ctx.effect === "function" ? ctx.effect(register, label) : register();
 			}
+			// Bind only the advertised methods, using the registering plugin's Cordis scope.
+			function pluginCapabilities(ui) {
+				return Object.freeze({
+					assets: Object.freeze({pluginUrl: service.assetUrl.bind(ui), packUrl: service.packAssetUrl.bind(ui)}),
+					store: Object.freeze({readPlugin: service.readPluginData.bind(ui), savePlugin: service.savePluginData.bind(ui)})
+				});
+			}
 			function addTo(list, entry) {
 				list.push(entry);
 				changed();
@@ -511,10 +518,10 @@
 					if (!input || !/^[a-z][a-z0-9._-]{0,63}$/.test(input.name) || typeof input.render !== 'function') throw new Error((globalThis.__dshTavernT?.("pluginExtensions.5950da22") ?? "玩法界面需要 name 和 render"));
 					const stage = input.presentation === 'stage' ? input.stage : null;
 					if (input.presentation === 'stage' && (!stage || typeof stage.scene !== 'function' || (stage.hud !== undefined && typeof stage.hud !== 'function'))) throw new Error((globalThis.__dshTavernT?.("pluginExtensions.0e67edba") ?? "舞台玩法界面需要 stage.scene 函数（stage.hud 可选，须为函数）"));
-					const owner = ownerOf(this), key = owner + ':' + input.name;
+					const owner = ownerOf(this), key = owner + ':' + input.name, capabilities = pluginCapabilities(this);
 					return owned(this, function () {
 						if (gameModeViews.has(key)) throw new Error((globalThis.__dshTavernT?.("pluginExtensions.19910c0e") ?? "玩法界面已注册"));
-						gameModeViews.set(key, { owner: owner, render: input.render, page: input.presentation === 'page' || !!stage, stage: stage ? { scene: stage.scene, hud: stage.hud || null } : null, lobby: typeof input.lobby === 'function' ? input.lobby : null }); changed();
+						gameModeViews.set(key, { owner: owner, capabilities, render: input.render, page: input.presentation === 'page' || !!stage, stage: stage ? { scene: stage.scene, hud: stage.hud || null } : null, lobby: typeof input.lobby === 'function' ? input.lobby : null }); changed();
 						return function () { gameModeViews.delete(key); changed(); };
 					}, 'tavernUi.registerGameModeView()');
 				},
@@ -585,7 +592,7 @@
 					}
 					const owner = ownerOf(this);
 					const tabId = "tavern-plugin:" + owner + ":" + input.id;
-					const render = input.render, title = input.title.trim();
+					const render = input.render, title = input.title.trim(), capabilities = pluginCapabilities(this);
 					const isWhiteGlovePanel = input.id === "white-glove" && (owner === "dsh-tavern-pure-writer" || owner === "dsh-tavern-white-glove");
 					function WhiteGloveGlobalDefaultPanel({ visible }) {
 						const [enabled, setEnabled] = React.useState(null);
@@ -632,7 +639,7 @@
 									})),
 								error ? React.createElement("p", { role: "alert", className: "dsh-local-warning" }, error) : null));
 					}
-					const sidebar = input.stageOnly !== true;
+					const sidebar = input.stageOnly !== true, openPanel = service.openPanel.bind(this);
 					const stageSize = input.stageSize ?? "window", roundAction = input.roundAction || null;
 					const customIcon = input.icon;
 					function resolvePanelIcon() {
@@ -662,6 +669,9 @@
 							...(panelIcon ? { icon: panelIcon } : {}),
 							component: function (props) {
 								const gameId = props.scope && props.scope.sessionId || "";
+								const available = React.useMemo(() => Object.freeze({...capabilities, navigation: Object.freeze({
+									openSidebarPanel: (id, meta) => openPanel(id, gameId, meta)
+								})}), [gameId]);
 								const scopes = typeof useTavernCardPluginScopes === "function" ? useTavernCardPluginScopes() : undefined;
 								if (typeof React.useSyncExternalStore === "function" && typeof React.useCallback === "function" && typeof liveTavernView !== "undefined" && liveTavernView && typeof liveTavernView.subscribe === "function") {
 									const subscribeCard = React.useCallback(function (notify) {
@@ -678,14 +688,14 @@
 								if (gameId && scopes === null) return null;
 								if (gameId && !tavernPluginAllowed(owner, gameId)) return React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.9fe7f492") ?? "这是另一张人物卡的插件面板。"));
 								const panelBody = gameId
-									? React.createElement(render, { gameId: gameId, visible: props.visible !== false })
+									? React.createElement(render, { gameId: gameId, visible: props.visible !== false, capabilities: available })
 									: React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.fa049e77") ?? "请先打开一局游戏。"));
 								return React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4f5758e1", { p0: owner }) : ("插件 " + owner + " 的面板出错了"))) },
 									isWhiteGlovePanel
 										? React.createElement("div", { className: "dsh-white-glove-panel-shell" }, React.createElement(WhiteGloveGlobalDefaultPanel, { visible: props.visible !== false }), panelBody)
 										: panelBody);
 							} }) : null;
-						panels.set(tabId, { owner, title, render, stage, stageSize, stageReader, roundAction });
+						panels.set(tabId, { owner, title, render, capabilities, stage, stageSize, stageReader, roundAction });
 						changed();
 						return function () { if (typeof dispose === "function") dispose(); panels.delete(tabId); changed(); };
 					}, "tavernUi.registerPanel()");
@@ -1298,7 +1308,7 @@
 			const leases = new Map(), consumers = new Map(), watchers = new Map();
 			function notify(sessionId) { for (const fn of Array.from(watchers.get(sessionId) || [])) fn(leases.get(sessionId) || null); }
 			return Object.freeze({
-				publish(sessionId, lease) { leases.set(sessionId, Object.freeze({ owner: lease.owner, scene: lease.scene, hud: lease.hud || null, props: lease.props })); notify(sessionId); },
+				publish(sessionId, lease) { leases.set(sessionId, Object.freeze({ owner: lease.owner, scene: lease.scene, hud: lease.hud || null, props: lease.props, game: lease.game || null })); notify(sessionId); },
 				release(sessionId, owner) { const lease = leases.get(sessionId); if (!lease || lease.owner !== owner) return; leases.delete(sessionId); notify(sessionId); },
 				get(sessionId) { return leases.get(sessionId) || null; },
 				subscribe(sessionId, fn) {
@@ -1418,14 +1428,16 @@
 		}
 
 		// stage: what the stage lends the panel it opened (stage.borrow, the stage's plugin docs); absent in the sidebar.
-		function TavernStagePluginPanel({ sessionId, plugin, id, stagePageId, reader, entryAnchor, stage }) {
+		function TavernStagePluginPanel({ sessionId, plugin, id, stagePageId, reader, entryAnchor, stage, capabilities, GameSurface }) {
 			useTavernUiExtensions();
 			useTavernCardPluginScopes();
 			const panel = tavernUiExtensions.stagePanel(sessionId, plugin, id), h = React.createElement;
+			const available = React.useMemo(() => Object.freeze({...panel?.capabilities, ...capabilities}), [panel, capabilities]);
 			if (!panel) return h("p", { role: "status" }, (globalThis.__dshTavernT?.("pluginExtensions.00a8858e") ?? "这局游戏的插件面板已不可用。"));
+			const input = { gameId: sessionId, visible: true, stagePageId, stage, capabilities: available, ...(panel.stageReader && reader ? {reader, entryAnchor} : {}) };
 			return h(tavernPluginBoundary(), {
 				owner: panel.owner, fallback: h("p", { role: "alert" }, (globalThis.__dshTavernT?.("pluginExtensions.e9f6e3ad") ?? "插件面板加载失败。"))
-			}, h(panel.render, { gameId: sessionId, visible: true, stagePageId, stage, ...(panel.stageReader && reader ? {reader, entryAnchor} : {}) }));
+			}, GameSurface ? h(GameSurface, {panel, input}) : h(panel.render, input));
 		}
 		// The plugins' pages of the stage's 设置 for this game (registerStageSettings), in registration order: [{ key, title }].
 		function useTavernStagePluginSettings(sessionId) {
@@ -1967,9 +1979,9 @@
 				h("div", { className: "dsh-tavern-card-grid-band" },
 					h(TavernCardGridTags, { tags: card.shownTags })),
 				// Selecting: the whole tile toggles (aria-pressed); the stage library's round tick in the bottom-right corner only
-				// shows it (ui-design §三.15), and the tiles not picked turn grey (owner 11-24: no switch, tick bottom right).
+				// shows it (ui-design §三.15), and the tiles not picked turn grey (no switch, tick bottom right).
 				input.selecting ? h("span", { className: "ap-check-mark dsh-tavern-card-grid-check", "aria-hidden": "true" }, selected ? h(packUi.Glyph, { name: "check" }) : null) : null,
-				// @ and ⋯ sit in the bottom-right corner, faint until the card is hovered or focused (owner 11-24).
+				// @ and ⋯ sit in the bottom-right corner, faint until the card is hovered or focused.
 				mention || (menu && content) ? h("span", { className: "dsh-tavern-card-grid-corner" }, mention,
 					menu && content ? h("button", { type: "button", className: "dsh-tavern-card-grid-more", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: card.name }) : (card.name + " 操作")), title: (globalThis.__dshTavernT?.("common.f3ea6d34") ?? "操作"), "aria-haspopup": "menu",
 						onClick: function (event) { event.stopPropagation(); menu.show(event.currentTarget); } }, "⋯") : null) : null,

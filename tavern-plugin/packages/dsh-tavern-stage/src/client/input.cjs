@@ -6,7 +6,7 @@ function attach(read,send){
     if(disposed)throw new Error('Stage input disposed');
     let active=true,pressedSpace=false,interrupted=false,timer=null,arm=0;
     const cleanups=[];
-    const blocked=()=>{const state=read();return state.modal||state.backlog||state.page||state.hidden;};
+    const blocked=()=>{const state=read();return state.modal||state.backlog||state.page||state.hidden||state.layerOpen();};
     function cancel(){const old=timer;timer=null;arm++;try{if(old!==null)clock.clearTimeout(old);}finally{send({type:'held',value:false});}}
     function listen(target,type,handler,capture=false){
         const guarded=event=>{if(active&&!disposed)handler(event);};
@@ -20,9 +20,12 @@ function attach(read,send){
         if(errors.length)throw new AggregateError(errors,'Stage input cleanup failed');
     }
     function onKey(event) {
-        const {modal,backlog,page,pages,hidden,auto,root,widgetOpen}=read();
+        const {modal,backlog,page,pages,hidden,auto,root,widgetOpen,layerOpen}=read();
             // The Config screen and the system menu keep the keyboard (each closes itself on Esc).
             if (modal) return;
+            // So does a card's popover (lease-hud.cjs useLayer, focus already in it): Enter / Space press its control, the
+            // popup stack takes Esc; no page turns under it.
+            if (layerOpen()) return;
             // no stage key while an input method is composing.
             if (event.isComposing || event.keyCode === 229) return;
             // A held Esc (auto-repeat) is not a new press: it would toggle the menu on every repeat while the browser

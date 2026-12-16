@@ -21,6 +21,7 @@ export function createPluginHandlers(deps) {
       if (args?.op === 'stop') { pluginApi.gameModes.stop(id); return { stopped: true } }
       if (!args?.op || args.op === 'view') return { mode: await pluginApi.gameModes.view(id) }
       if ((await pluginApi.turnState(id)).busy) throw new Error('请先停止或等待正文与后台任务结束')
+      if (args?.op === 'prepare') { await pluginApi.gameModes.prepare(id, args.revision); return {} }
       return { mode: await pluginApi.gameModes.execute(id, args) }
     },
     // The page side of a plugin reads and writes the same data as its host side (tavernUi.savePluginData).

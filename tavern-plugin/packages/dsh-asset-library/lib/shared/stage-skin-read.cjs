@@ -44,7 +44,7 @@ function stageSkinAppearance(value, level = value.levels?.default) {
 function stageSkinScreenFiles(art) {
     const placed=item => item ? [item.image,item.focus] : [], b=art?.backlog, c=art?.config, m=art?.menu, k=art?.confirm, g=art?.gallery;
     return [...new Set([...(m ? [m.sheet,m.frame?.image,...Object.values(m.rows?.images || {}),m.rows?.cursor?.image,...['title','info','keys'].flatMap(key => [m[key]?.image,m[key]?.rule?.image]),
-            ...Object.values(m.tiles?.art || {}).flatMap(tile => [tile.image,tile.focus]),m.tiles?.plain,m.tiles?.plainFocus,m.tiles?.hover?.image,m.signal?.image,m.signal?.alert,
+            ...Object.values(m.tiles?.art || {}).flatMap(tile => [tile.image,tile.focus]),m.tiles?.plain,m.tiles?.plainFocus,m.tiles?.hover?.image,m.tiles?.groups?.plate,m.tiles?.groups?.rule,m.tiles?.groups?.card?.image,m.tiles?.panel?.image,m.signal?.image,m.signal?.alert,
             m.narrow?.sheet,...Object.values(m.narrow?.rows?.images || {}),...Object.values(m.narrow?.rows?.icons || {})] : []),
         ...(k ? [k.band,k.top,k.bottom,k.button.plain,k.button.focus,k.button.primary?.plain,k.button.primary?.focus,k.button.cancel?.plain,k.button.cancel?.focus,k.label?.image] : []),
         ...(g ? [g.ground,g.panel?.image,g.head?.image,g.cell?.plain,g.cell?.focus,g.close?.plain,g.close?.focus] : []),

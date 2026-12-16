@@ -7,12 +7,17 @@
 
 // player(): the soundscape player (createSoundscapePlayer), made on first use. session(id): the session's runtime
 // store. owner(): the stage resource owner. authority(source): the resource owner's authority key.
-function createAmbience({player, session, owner, authority}) {
+// leases: the host's in-memory stageLeases ({get(id), subscribe(id, fn)}), or none. While a game leases the session's stage (not a
+// story's borrow, props.borrow) the story's soundscape is not kept under it: its loops fade out, and come back once the lease is
+// released - as the story's weather and held screen look (controller.cjs gameWorld).
+function createAmbience({player, session, owner, authority, leases = null}) {
     let active = null, store = null, selector = null, input = null, performance = null, instance = null;
     // pins: the loops the plan sounds, and the ones still fading out. leasing: descriptors whose lease is in flight.
     // epoch: bumped when the pins are dropped, so a lease that lands late is released instead of kept.
     const pins = new Map(), leasing = new Set();
-    let epoch = 0, disposed = false, held = false;
+    let epoch = 0, disposed = false, held = false, gameLeased = false, unwatchLease = null;
+    const gameLease = id => { const lease = id && leases ? leases.get(id) : null; return Boolean(lease) && !lease.props?.borrow; };
+    function leaseChanged() { const next = gameLease(active); if (next !== gameLeased) { gameLeased = next; void apply(false); } }
     const sound = () => instance ||= player();
     function inputs(state) {
         return {plan:state?.accepted?.ambience || null,
@@ -46,8 +51,8 @@ function createAmbience({player, session, owner, authority}) {
         }, () => { if (mine === epoch) leasing.delete(layer.identity); });
     }
     function apply(snap) {
-        const layers = [...(input?.plan?.layers || [])];
-        if (performance) layers.push({...performance, slot:'performance', id:performance.identity, lowpassHz:null});
+        const layers = gameLeased ? [] : [...(input?.plan?.layers || [])];
+        if (performance && !gameLeased) layers.push({...performance, slot:'performance', id:performance.identity, lowpassHz:null});
         // While the loops are paused (hold) the plan is still pinned and tracked but sounds as empty, so resuming is instant.
         const sourcedLayers = layers.map(layer => sourced(layer, snap)).filter(Boolean);
         const plan = {version:1, layers:held ? [] : sourcedLayers, warnings:input?.plan?.warnings || []};
@@ -85,6 +90,7 @@ function createAmbience({player, session, owner, authority}) {
             if (id === active && next === store) return;
             if (id !== active) { performance = null; stop(); }
             active = id; store = next;
+            unwatchLease?.(); unwatchLease = id && leases ? leases.subscribe(id, leaseChanged) : null; gameLeased = gameLease(id);
             selector?.dispose();
             selector = store ? store.select(inputs, same) : null;
             selector?.subscribe(changed);
@@ -109,6 +115,7 @@ function createAmbience({player, session, owner, authority}) {
         dispose() {
             if (disposed) return;
             disposed = true;
+            unwatchLease?.(); unwatchLease = null;
             const subscription = selector, player = instance;
             selector = null; store = null; active = null; input = null; performance = null;
             try {cleanupAll([() => subscription?.dispose(), stop, () => player?.dispose()]);}

@@ -491,7 +491,8 @@ test('resolution keeps full refs, missing/disabled diagnostics and change events
   assert.ok(figures[0].value); assert.deepEqual(figures[1].diagnostics,['figure-missing'])
   const figureRefs = figures.map(row => row.ref)
   assert.deepEqual(await service.figureProfiles({refs:figureRefs}), [{name:figures[0].value.name, work:initial.manifest.name,
-    description:figures[0].value.description, guidance:figures[0].value.guidance}, null])
+    description:figures[0].value.description, guidance:figures[0].value.guidance,
+    emotions:figures[0].value.emotions.map(row => ({label:row.label, note:''}))}, null], 'the labelled 差分 a model may name; the stock migration sentence is no guidance')
   await service.patchFigure({packId:PACK_ID,figureId:FIGURE_ID,expectedRevision:initial.revision,patch:{enabled:false}})
   assert.deepEqual((await service.resolveFigures({refs:[figureRefs[0]]}))[0].diagnostics,['figure-disabled'])
   assert.deepEqual(await service.figureProfiles({refs:figureRefs}), [null,null])

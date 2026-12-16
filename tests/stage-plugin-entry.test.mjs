@@ -144,7 +144,7 @@ test('card pages: a card without pages adds no frames, keys or menu rows; an ope
   const target = {addEventListener:(type,fn) => handlers.set(type,[...(handlers.get(type) || []),fn]),removeEventListener(){}}
   const fire = (type,init) => { const event = {key:'',repeat:false,preventDefault(){},target:null,...init,type}; for (const fn of handlers.get(type) || []) fn(event) }
   const input = createStageInput({React:{},window:target,document:target,clock:{setTimeout:fn => timers.push(fn),clearTimeout(){}},controls,navigation:{galKeyboardFocus:() => false}})
-  let state = {page:'status',pages,auto:false,skipping:false,atEnd:false}
+  let state = {page:'status',pages,auto:false,skipping:false,atEnd:false,layerOpen:() => false}
   const reader = input.attach(() => state,action => sent.push(action))
   fire('keydown',{key:'a'}); fire('keydown',{key:'Control'})
   assert.equal(timers.length,0,'a held Ctrl starts no skip while a page is open')

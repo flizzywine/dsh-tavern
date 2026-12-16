@@ -178,6 +178,7 @@ export function createBackgroundAgentSessions(options, task) {
   // names, else its built-in one, else 书记.
   function memberFor(input) {
     if (input.writingPreparation) return 'writing-preparation'
+    if (input.actor) return 'game-mode:' + input.actor.key
     return (pluginMember(input.member) && input.member) || memberOf(input.task) || 'background'
   }
 
@@ -200,6 +201,7 @@ export function createBackgroundAgentSessions(options, task) {
 
   function descriptorFor(input, persistent) {
     if (input.writingPreparation) return WRITING_PREPARATION_DESCRIPTOR
+    if (input.actor) return subagentDescriptor({ mode: 'continuable', provider: 'dsh-tavern-plugin-member-v1', label: input.actor.title })
     const member = persistent ? pluginMember(input.member) : null
     if (member) return subagentDescriptor({ mode: 'continuable', provider: 'dsh-tavern-plugin-member-v1', label: '插件成员：' + member.name })
     if (input.task === 'polish') return subagentDescriptor({ mode: 'continuable', provider: 'dsh-tavern-polish', label: '正文精修', agentProvider: input.selection.provider, agentModel: input.selection.model, persona: '只审读正文，通过精修工具逐处提交修改。' })
@@ -464,6 +466,7 @@ export function createBackgroundAgentSessions(options, task) {
       parentSessionId: str(input.sessionId),
       selection: { ...input.selection },
       maxTokens,
+      ...(input.actor ? { gameModeActor: true, compactionPrompt: input.compactionPrompt } : {}),
       operationId: str(input.operationId),
       ...(input.contextPolicy ? { contextPolicy: input.contextPolicy } : {}),
       ...(input.writingPreparation ? { writingPreparation: input.writingPreparation } : {}),

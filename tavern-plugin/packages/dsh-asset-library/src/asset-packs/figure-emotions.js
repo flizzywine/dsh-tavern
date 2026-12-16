@@ -34,6 +34,14 @@ export function validateFigureEmotions(value, path = '$.emotions') {
 }
 export function figureSingleImage(figure) {const rows=figure?.emotions;return rows?.length===1 && rows[0].label===undefined ? rows[0].id : null;}
 export function figureEmotionRows(figure) {return (figure?.emotions||[]).filter(row=>row.label!==undefined).map(row=>({...row}));}
+// The 差分 a model may name, as every prompt offers them (the story's bubble roster, a game NPC's own list): each labelled
+// row's label and its 使用情景 (guidance, or a card emotion's note). The migration's exact stock sentence is not authored guidance.
+export function emotionPromptOptions(rows) {
+ return (rows||[]).filter(row=>row.label!==undefined).map(row=>{
+  const note=row.guidance?.trim()||row.note?.trim()||'';
+  return {label:row.label,note:['用于'+row.label+'的表情或动作。','用于'+row.label+'的动作。'].includes(note)?'':note};
+ });
+}
 export function figureOutfitEmotionRows(figure,outfit) {
  return figureEmotionRows(figure);
 }

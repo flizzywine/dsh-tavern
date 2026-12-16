@@ -80,7 +80,8 @@ function checkOutcomeNow(record) {
 // as it stands, and the choices as buttons (CheckButtons, check.js: what each does, its cost and outcome). It stays until
 // the player picks (onSend) or folds it into the card on the text box (Esc: the card keeps the same buttons). Skipping
 // the animation never skips it. props: { record, input, answerable, onSend(values), onFold(), style, look (the dsh.dice
-// option values) }. With the skin's ledger look (result.card) the page is the ledger card - head cells, the row read as a
+// option values), choose(values) (a leased game's answer, in place of filling the input; its onFold is null: Esc folds the
+// page to its strip) }. With the skin's ledger look (result.card) the page is the ledger card - head cells, the row read as a
 // sum whose outcome follows the player's marks - over the choices as tiles and steppers and a confirm bar that says what
 // it does; the ledger and the choices are the page, with no panel of their own around them. 收起 shrinks the page to one
 // strip (what the check is and its outcome so far) over the scene; a click on the strip opens it again, the marks kept.
@@ -95,7 +96,8 @@ function CheckResultPage(props) {
     const turned = React.useRef(false);
     React.useEffect(() => { if (turned.current) box.current?.querySelector(".fork-check-page-strip, .fork-check-page-fold")?.focus({ preventScroll: true }); turned.current = true; }, [folded]);
     const onKeyDown = event => {
-        if (event.key === "Escape") { event.preventDefault(); props.onFold(); }
+        // Esc folds the page into its card; a leased game's page (no card on the text box: onFold null) folds to its strip.
+        if (event.key === "Escape") { event.preventDefault(); if (props.onFold) props.onFold(); else setFolded(true); }
         event.stopPropagation();
     };
     const head = record.title && record.title !== record.label ? record.title + " · " + record.label : record.label || "检定";
@@ -122,7 +124,7 @@ function CheckResultPage(props) {
         !folded && checkRollText(record) ? h("div", { className: "fork-check-line" }, checkRollText(record)) : null,
         // Folded, the choices stay mounted (hidden) so the player's marks are kept.
         h("div", { className: "fork-check-page-body", hidden: folded },
-            h(CheckButtons, { record, input: props.input, disabled: !props.answerable, onSend: props.onSend, ledger: Boolean(ledger), onPick: setPicked }))));
+            h(CheckButtons, { record, input: props.input, choose: props.choose, disabled: !props.answerable, onSend: props.onSend, ledger: Boolean(ledger), onPick: setPicked }))));
 }
 
 // The skin's cues (the dsh.dice option cues, in order; toneSounds is their shorthand: a sound at resolve per tone): at

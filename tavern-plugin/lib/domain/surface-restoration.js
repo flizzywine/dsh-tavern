@@ -7,14 +7,26 @@ export function restoredSurfaceSeqs(events) {
   return new Set(events.flatMap(event => Array.isArray(event.data?.tavernRestoredSurfaceSeqs) ? event.data.tavernRestoredSurfaceSeqs : []))
 }
 
+/**
+ * Number of leading surface nodes a restore keeps. A system head is the fixed
+ * background, not story history: DSH rewrites it in place when the prompt
+ * changes (a card update) and allows no other edit of node 0, so the current
+ * head stands in for whichever head the saved surface had.
+ */
+export function sharedSurfacePrefix(events, nodes, targetNodes) {
+  const systemHead = list => events[list[0]]?.type === 'system/message'
+  let prefix = nodes.length > 0 && systemHead(nodes) && systemHead(targetNodes) ? 1 : 0
+  while (prefix < nodes.length && prefix < targetNodes.length && nodes[prefix] === targetNodes[prefix]) prefix++
+  return prefix
+}
+
 /** Restore a saved surface through new events; never mutate the append-only log. */
 export function restoreSurface(session, targetNodes, formatVersion = 4) {
   const events = sessionEvents(session)
   const references = upgradeReferences(events)
   targetNodes = targetNodes.map(seq => references.sequence(seq, formatVersion))
   const nodes = [...session.surface.nodes]
-  let prefix = 0
-  while (prefix < nodes.length && prefix < targetNodes.length && nodes[prefix] === targetNodes[prefix]) prefix++
+  let prefix = sharedSurfacePrefix(events, nodes, targetNodes)
   // Tool-result replacements must target a tool result. Start at an earlier
   // user/assistant node when a checkpoint splits a tool interaction.
   while (prefix > 0 && events[targetNodes[prefix]]?.type === 'tool/result') prefix--

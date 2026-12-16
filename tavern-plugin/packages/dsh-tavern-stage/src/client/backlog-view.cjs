@@ -83,7 +83,9 @@ function GalBacklog(props) {
     // its page rows joined, as the stage finds them. -> index -> {ranges, place}
     const textMarkRows = React.useMemo(() => {
         const kinds = stageViews.textMarks;
-        if (!kinds?.length || props.lease) return null;
+        if (!kinds?.length) return null;
+        // a lease's lines carry their own marks (lines[].marks, controller.cjs stageLeaseTextMarks): one row per line
+        if (props.lease) return new Map(entries.flatMap((entry, index) => entry.type === 'page' && entry.textMarks?.length ? [[index, {ranges:entry.textMarks, place:entry.textMarkPlace}]] : []));
         const directions = new Map(markDirections); directions.set(props.turn, props.direction);
         const groups = new Map(), out = new Map();
         entries.forEach((entry, index) => {

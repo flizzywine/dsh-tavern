@@ -287,6 +287,7 @@ export function installTavernCompaction(ctx, {
       const manualPolicy = async () => (await readTavernSettings()).contextCompaction.mode === 'manual'
       const background = backgroundAgentRunner.requestContext(target.session.id)
       if (background) {
+        if (background.gameModeActor && !background.compactionPrompt) return null
         return compactBackgroundIfNeeded({
           trigger,
           forced,
@@ -321,7 +322,7 @@ export function installTavernCompaction(ctx, {
 
     async function compactionRegionGuard(target) {
       const background = backgroundAgentRunner.requestContext(target.session.id)
-      if (!background) return
+      if (!background || background.gameModeActor) return
       const chat = await chatHeaderForSession(background.parentSessionId, [])
       if (!chat) throw new Error('后台压缩找不到所属对话')
       // The Session belongs to its task's member (书记 for a task without a timeline member).

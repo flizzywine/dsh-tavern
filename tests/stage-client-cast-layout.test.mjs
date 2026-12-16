@@ -1,7 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
-const {createStageCastLayout}=createRequire(import.meta.url)('../tavern-plugin/packages/dsh-tavern-stage/src/client/cast-layout.cjs')
+const require=createRequire(import.meta.url)
+const {createStageCastLayout}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/cast-layout.cjs')
+const {createStageCast}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/cast.cjs')
+
+test('a speaker-only cut removes even an already fading figure before the next one enters',()=>{
+ const owner=createStageCast(),released=[]
+ const cast=owner.create({build:figure=>({key:figure.key,figure}),release:entry=>released.push(entry.key)})
+ cast.update([{key:'speaker-a',visible:true}],0)
+ cast.update([],10)
+ assert.equal(cast.entries.get('speaker-a').leaving,true)
+ cast.update([{key:'speaker-b',visible:true}],20,true)
+ assert.deepEqual([...cast.entries].map(([key])=>key),['speaker-b'])
+ assert.deepEqual(released,['speaker-a'])
+ owner.dispose()
+})
 function setup(){
  let calls=0,fail=false
  const owner=createStageCastLayout({mix:(a,b,elapsed)=>Math.min(1,Math.max(0,elapsed/700)),calculate({boxTop,framing}){calls++;if(fail)throw Error('layout failed');return {fit:boxTop/100,drop:0,top:boxTop,ruler:framing?.ruler,spread:1,head:20,count:1,x:{a:.5},visible:['a']}}})

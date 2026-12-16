@@ -16,7 +16,8 @@ for (const source of sources) if (source.stage) registerModStageContribution(sou
 export async function createFirstPartyMods({host}={}) {
   if(!host) {
     host=createManagedModHost({authorized:sources.map(row=>row.id)})
-    for(const source of sources)source.module.apply({tavern:{registerMod:(manifest,implementation)=>host.register(manifest.packageName,manifest,implementation)}})
+    // a catalogue host only: the services a mod provides (provide) are the Cordis tree's, absent here
+    for(const source of sources)source.module.apply({tavern:{registerMod:(manifest,implementation)=>host.register(manifest.packageName,manifest,implementation)},provide(){}})
   }
   // The director rules and core assets a mod's mod.json names are the files the director and its renders read.
   const entries=new Map(await Promise.all(sources.map(async ({manifest,directory})=>[manifest.id,{manifest,

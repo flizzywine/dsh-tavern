@@ -63,13 +63,10 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
     assert.equal(seats[0].style.getPropertyValue('--seat-color'),'#d04060','the ring is the figure colour')
     assert.equal(seats[1].style.getPropertyValue('--seat-color'),views.leaseNameColor('Emma'),'no figure: the colour of its name')
     assert.equal(seats[0].dataset.state,'speaking')
-    assert.equal(document.querySelector('.fork-gal-lease-hud').hasAttribute('data-standing'),false,'nobody stands: the arc keeps its middle')
-    assert.deepEqual(seats.map(seat=>[Number(seat.style.getPropertyValue('--seat-wing-u')).toFixed(2),seat.style.getPropertyValue('--seat-wing-lift')]),
-      [['0.00','1'],['0.27','0'],['0.86','0.5']],'the wings: the first half on the left from the outer foot to the inner top, the rest on the right')
-    assert.deepEqual(seats.map(seat=>[seat.style.getPropertyValue('--seat-side'),seat.style.getPropertyValue('--seat-j')]),
-      [['0','0'],['0','1'],['1','0']],'a phone folds the same halves into two edge columns, top down')
-    assert.equal(seats[0].querySelectorAll('.fork-gal-seat-tally i').length,2)
-    assert.match(seats[0].querySelector('.fork-gal-seat-flag').textContent,/发言中/)
+    assert.equal(seats[0].querySelector('.fork-gal-seat-flag, .fork-gal-seat-tally'),null,'state shows on the medallion, no badge beside it')
+    assert.match(seats[0].querySelector('[role=img]').getAttribute('aria-label'),/1号 小夜，发言中/)
+    assert.ok(seats[0].querySelector('.fork-gal-seat-name .fork-gal-seat-voice svg'),'the speaking seat has its voice right of its name')
+    assert.equal(document.querySelectorAll('.fork-gal-seat-voice').length,1,'the quiet seats show none')
     assert.equal(seats[2].dataset.state,'out')
     assert.ok(seats[1].querySelector('.card-mark'),'the card decorates its seat')
     assert.equal(seats[0].querySelector('.fork-gal-seat-tint').style.getPropertyValue('--seat-tint'),'url("tint.png")')
@@ -79,11 +76,14 @@ test('lease Seats draws a medallion per seat in the figure colour, with the card
     await act(async()=>button.click())
     assert.deepEqual(picked,[2])
   })
-  await mount(stage(React.createElement(views.StageLeaseHud,{lease:{owner:'werewolf',hud,props:{}},rows,device:'desktop',standing:1})),async document=>{
-    assert.equal(document.querySelector('.fork-gal-lease-hud').hasAttribute('data-standing'),true,'a figure stands: the seats go to the wings')
+  const sidesHud=props=>React.createElement(props.Seats,{layout:'sides',size:60,seats:[1,2,3,4,5].map(key=>({key,name:'座'+key,number:key}))})
+  await mount(stage(React.createElement(views.StageLeaseHud,{lease:{owner:'werewolf',hud:sidesHud,props:{}},rows,device:'desktop'})),async document=>{
+    const seats=[...document.querySelectorAll('.fork-gal-seats.is-sides .fork-gal-seat')]
+    assert.deepEqual(seats.map(seat=>[seat.dataset.side,seat.style.getPropertyValue('--seat-slot'),seat.style.getPropertyValue('--seat-bow')]),
+      [['left','0','0.000'],['left','1','1.000'],['left','2','0.000'],['right','0.5','0.707'],['right','1.5','0.707']],
+      'sides: reading order - the first half down the left from the top, the rest down the right between its rows, the middles bowed in')
   })
 })
-
 test('lease input is the stage choice menu: the card actions are its rows, the draft its open field; Enter or the send control sends it',async()=>{
   const sent=[],acted=[]
   const input={key:'vote:1',value:'本轮我投票给 3号 Emma',placeholder:'写点什么',submitLabel:'投出',tag:'投票',onSubmit:text=>{sent.push(text)},
@@ -169,7 +169,7 @@ test('a wheel over a card panel that scrolls stays with the panel; elsewhere in 
     React.createElement('button',{className:'seat'},'1'))
   const stageWheels=[]
   const host=React.createElement('div',{onWheel:event=>stageWheels.push(event.target.className)},
-    React.createElement(views.StageLeaseHud,{lease:{owner:'game',hud,props:{}},rows:[],device:'desktop'}))
+    React.createElement(views.StageLeaseHud,{lease:{owner:'werewolf',hud,props:{}},rows:[],device:'desktop'}))
   await mount(stage(host),async document=>{
     const sheet=document.querySelector('.sheet')
     Object.defineProperty(sheet,'scrollHeight',{value:900});Object.defineProperty(sheet,'clientHeight',{value:400})
@@ -178,5 +178,17 @@ test('a wheel over a card panel that scrolls stays with the panel; elsewhere in 
     assert.deepEqual(stageWheels,[],'up at the top of a scrolling sheet does not open the log')
     await wheel(document.querySelector('.seat'))
     assert.deepEqual(stageWheels,['seat'],'a wheel over a control that does not scroll still turns pages or opens the log')
+  })
+})
+test('Seats renderVoice override and StageLeaseInput className let cards customize indicators without editing stage CSS',async()=>{
+  const hud=props=>React.createElement(props.Seats,{
+    renderVoice:seat=>React.createElement('em',{className:'custom-voice'},seat.name),
+    seats:[{key:1,name:'小夜',speaking:true},{key:2,name:'Emma',speaking:false}]})
+  await mount(stage(React.createElement(views.StageLeaseHud,{lease:{owner:'werewolf',hud,props:{}},rows:[],device:'desktop'})),async document=>{
+    assert.equal(document.querySelectorAll('.fork-gal-seat-voice').length,0)
+    assert.equal(document.querySelector('.custom-voice')?.textContent,'小夜')
+  })
+  await mount(React.createElement(views.StageLeaseInput,{input:{key:'k1',value:'hi',className:'card-custom-input',onSubmit:()=>{}}}),async document=>{
+    assert.ok(document.querySelector('.fork-gal-choices.card-custom-input'))
   })
 })

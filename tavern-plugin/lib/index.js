@@ -2083,7 +2083,7 @@ export async function apply(ctx, config) {
   })
   // ---------- 插件接口：读人物卡与历史、改变量、后台任务（docs/plugin-api.md） ----------
   const pluginApiBridge = createPluginApiBridge({
-    ctx, dataRoot, tavernVersion: TAVERN_PACKAGE_VERSION, profileData, fileResources,
+    ctx, llm, dataRoot, tavernVersion: TAVERN_PACKAGE_VERSION, profileData, fileResources,
     agentRegistry, sessionStore, foregroundSessionHost, withForegroundTaskAgent, sessionPatch, sessionSignals,
     storyEvents, workflow, scriptLibrary, scriptContinuity, readScript, replyStreamRewriters,
     stageRuntime, cardStageExtension, cardPreparation, cardPlugins, cardProjectionRevision,

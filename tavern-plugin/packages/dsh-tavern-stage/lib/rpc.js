@@ -1,21 +1,23 @@
 import { stageEntranceChoices } from './domain/stage-entrance.js'
 import { widgetSourceRounds } from './domain/widget-window-projection.js'
 import { transcriptOutfitSpans } from './domain/transcript-outfits.js'
-import {projectStageLease, resolveLeaseBackgrounds, searchLeaseFigures} from './domain/stage-lease-projection.js'
+import {projectStageLease, leaseExtras, leaseDirector, resolveLeaseBackgrounds, searchLeaseFigures} from './domain/stage-lease-projection.js'
 import {cardGreetings, messageOpeningId, resolveOpeningScene} from './domain/stage-opening-scene.js'
 import { NARRATOR_VOICE, GENERAL_VOICE, lentVoiceAlias } from '../../../lib/domain/asset-pack-speech.js'
 import figureResolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
+import {validateShortId} from '../../dsh-presentation-protocol/src/asset-packs.js'
 // The stage's requests: director, asset packs, figures and voices, widgets, mods, phone, CG gallery.
 // They run on the same authenticated dispatcher as every other area; core requests live in the other rpc/ files.
 // A source mod's mark (modService.sources, mod-source-views.js): the phone reads in full only the earlier rounds whose record
 // binds its view and marks one.
-// A lease scene's picked figures ({[name]: {packId, figureId}}), checked where they enter; anything else is no pick.
+// A lease scene's picked figures ({[name]: {packId, figureId, outfitKey?}}), checked where they enter; anything else is no pick.
 function leaseFigures(value) {
-  if (value === undefined) return {}
+  if (value === undefined) return undefined
   const entries = value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : null
   if (!entries || entries.length > 24 || entries.some(([name, ref]) => !name || name.length > 40 || !ref || typeof ref.packId !== 'string' || typeof ref.figureId !== 'string'))
     throw new Error('Invalid stage lease figures')
-  return Object.fromEntries(entries.map(([name, ref]) => [name, {packId:ref.packId, figureId:ref.figureId}]))
+  return Object.fromEntries(entries.map(([name, ref]) => [name, {packId:ref.packId, figureId:ref.figureId,
+    ...(ref.outfitKey === undefined ? {} : {outfitKey:validateShortId(ref.outfitKey, 'figures.' + name + '.outfitKey')})}]))
 }
 export function createStageHandlers(deps) {
   const { ctx } = deps
@@ -30,28 +32,48 @@ return widgetVariables.read({...args,origin:authority?.origin})
       if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
       const {readRoundView, assetRuntime, figureRuntimes} = deps
       const chat = await readRoundView(args.sessionId, 1)
-      if (!chat || !await assetRuntime.hasBindings(chat.cardPath)) return {status:'unavailable'}
+      if (!chat || (args.figures === undefined && !await assetRuntime.hasBindings(chat.cardPath))) return {status:'unavailable'}
       const consumer = await assetRuntime.consumer(chat, authority.origin)
       if (!consumer?.presentation.available()) return {status:'unavailable'}
       let openingScene = null
-      if (args.scene === undefined) {
-        const assets = await assetRuntime.snapshot(chat.cardPath)
+      const assets = args.scene === undefined || args.look != null || args.sfx != null ? await assetRuntime.snapshot(chat.cardPath) : null
+      const extras = leaseExtras(assets || {boundPackIds:[], snapshots:[]}, {scene:args.scene, look:args.look, sfx:args.sfx, actorsArea:args.actorsArea, marks:args.marks})
+      // A game declaring director: true (args.director: {cast} - the page follows this game's director): what the card leaves
+      // out comes from the record its game shows now, read here (the game's own store), never from the page.
+      const record = args.director ? await deps.pluginApi.gameModes.stageRecord(args.sessionId) : null
+      const director = record ? leaseDirector(record, args.director.cast === true) : null
+      if (args.scene === undefined && director) openingScene = director.scene
+      else if (args.scene === undefined) {
         if (assets) {
           const greeting = chat.messages.find(row => row.role === 'assistant' && row.greeting)
           const opening = resolveOpeningScene(assets, messageOpeningId(greeting || {}, cardGreetings(assets.raw)))
           openingScene = opening.state.scene
         }
       }
-      const revision = assetRuntime.revision
-      const value = await projectStageLease({consumer, actors:args.actors, names:Array.isArray(args.names) ? args.names : [], figures:leaseFigures(args.figures), libraryRows:leaseLibraryRowsNow, scene:args.scene, openingScene,
-        live2d:await figureRuntimes.available('live2d'), spine:await figureRuntimes.available('spine')})
-      return revision === assetRuntime.revision ? {status:'ready', value} : {status:'stale'}
+      const figures = leaseFigures(args.figures), live2d = await figureRuntimes.available('live2d'), spine = await figureRuntimes.available('spine')
+      // the seats' picks are this game's cast: their voices warm now, not with their first lines
+      if (figures) assetRuntime.castLease(consumer, figures)
+      // A pack published while the lease was read (the library's own start-up writes land just as a game opens) makes the read
+      // mixed: it is read again against the new publication, as the asset runtime's snapshot does, so the card's first lease
+      // never comes back empty. Only a read the library did not move under ends it, with its value or its own error.
+      for (;;) {
+        const revision = assetRuntime.revision
+        try {
+          const value = await projectStageLease({consumer, actors:args.actors, names:Array.isArray(args.names) ? args.names : [], figures, libraryRows:leaseLibraryRowsNow, scene:extras.scene, blur:extras.blur, look:extras.look ?? director?.look ?? null, sfx:extras.sfx, area:extras.area, openingScene, director, live2d, spine})
+          if (revision === assetRuntime.revision) return {status:'ready', value}
+        } catch (error) {
+          if (error?.code !== 'ASSET_STALE' || revision === assetRuntime.revision) throw error
+        }
+      }
     },
-    // 人物联想 (a lease HUD's FigureInput): the library figures a lease can lend whose name or alias contains the query.
+    // 人物联想 (a lease HUD's FigureInput): the library figures a lease can lend whose name or alias contains the query;
+    // prefer: the refs listed first within a match tier (the card's seated figures, the player's recent picks).
     async searchStageFigures(args, method, serverTemplate, authority) {
       if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
       if (typeof args.query !== 'string' || args.query.length > 40) throw new Error('搜索文字必须是 40 字以内的文字')
-      return {figures:searchLeaseFigures(await leaseLibraryRowsNow(), args.query)}
+      const prefer = args.prefer ?? []
+      if (!Array.isArray(prefer) || prefer.length > 64 || !prefer.every(ref => typeof ref?.packId === 'string' && typeof ref.figureId === 'string')) throw new Error('Invalid preferred figures')
+      return {figures:searchLeaseFigures(await leaseLibraryRowsNow(), args.query, {prefer})}
     },
     async resolveStageBorrowBackgrounds(args) {
       if (!Array.isArray(args.backgrounds) || args.backgrounds.length > 201) throw new Error('Invalid stage borrow backgrounds')

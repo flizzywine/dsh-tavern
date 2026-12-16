@@ -73,7 +73,7 @@ function galChoiceBadges(choice, tabKind, hasTabs) {
 }
 // A skin's bar menu (data-fk-skin-choices): the rows' entrance waits until its bar images have decoded, and the bars sit on the
 // pixel step and fit the screen (galSnapChoices / galFitChoices) after layout, on a resize and a change of pixel ratio; a row
-// that changes size (an open field growing a line) re-snaps before that frame is painted. resnapRef.current(closed, opened)
+// that changes size (an open field growing a line) re-snaps before that frame is painted. resnapRef.current(closed, opened, retyped)
 // re-snaps for a field opened or closed in place. waitKey / snapKey: what starts the wait / the fit over.
 function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
     // The rows' entrance waits (data-fk-wait, set before the first paint) until the skin's bar images have decoded.
@@ -113,8 +113,8 @@ function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
         el.style.removeProperty("--art-choice-fit");
         // The settled snaps are a fixed point (the list's snapped height stretches its grid rows): the rows keep theirs, the
         // list starts over, and the passes run here until they settle, before the frame is painted.
-        const rest = new WeakMap();
-        resnapRef.current = (closed, opened) => {
+        const rest = new WeakMap(), fieldHeights = new WeakMap();
+        resnapRef.current = (closed, opened, retyped) => {
             if(stopped||disposed)return;
             if (frame) { cancelAnimationFrame(frame); frame = 0; }
             if (closed && closed !== opened && closed.parentNode === el && rest.has(closed)) {
@@ -122,8 +122,28 @@ function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
             }
             if (opened && opened !== closed) rest.set(opened, opened.style.getPropertyValue("--fk-snap-h"));
             el.style.removeProperty("--fk-snap-h");
-            for (let pass = 0; pass < 8; pass++) if (!(layout.galSnapChoices(el, window.devicePixelRatio || 1) || layout.galFitChoices(el))) return;
-            later();
+            // retyped: the open field's text changed (a game's input field, BorrowChoices) - its bar is laid out from the text as it
+            // is now. Its snapped height is its min-height and the menu's fit scale only ever steps down, so a field that held five
+            // lines kept its tallest bar and the whole menu its smallest scale once they were deleted. The bar and the scale start
+            // over; the other bars keep theirs.
+            // Only a field that lost height starts over: typing within its lines keeps every bar and the scale as they are (a fit
+            // started over on each keystroke measured the field at its old scale and stepped the menu's width back and forth).
+            const field = el.querySelector?.(":scope > .is-editing"), input = field?.querySelector?.(".fork-gal-choice-input");
+            if (retyped && input && input.offsetHeight < (fieldHeights.get(input) ?? 0) - 0.5) { el.style.removeProperty("--art-choice-fit"); field.style.removeProperty("--fk-snap-h"); }
+            // TextArea fits its text in px at the scale it was typed at: a scale step re-fits it at the new size before measuring.
+            const refit = () => { if (!input) return; input.style.height = "auto"; input.style.height = input.scrollHeight + Math.max(0, input.offsetHeight - input.clientHeight) + "px"; };
+            const settle = () => {
+                for (let pass = 0; pass < 8; pass++) {
+                    if (layout.galSnapChoices(el, window.devicePixelRatio || 1)) continue;
+                    if (!layout.galFitChoices(el)) return true;
+                    refit();
+                }
+                return false;
+            };
+            if (input && !fieldHeights.has(input)) refit();
+            const settled = settle();
+            if (input) fieldHeights.set(input, input.offsetHeight);
+            if (!settled) later();
         };
         // Fit before the first paint: one pass per frame painted the menu at every in-between size (it jumped on each tab switch).
         resnapRef.current(null, null);
@@ -462,10 +482,10 @@ function choiceMenuKeys(event, root) {
     const rowsKey = choices.map(choice => choice.id).join("|") + (field ? "|field" : "");
     useChoiceArt(rootRef, resnapRef, true, rowsKey, rowsKey);
     // The field grows a line as the player types (TextArea fits its text): its bar re-snaps to hold it before the frame is painted.
-    // A game's field on a drawn bar holds one line and scrolls (themes.css has-field, unless art.choices.field grow): with the caret at the end -
-    // typing on, or a line the card wrote - its latest line is the one in view.
+    // A drawn bar holds one line and scrolls (theme.css 「art choices」): with the caret at the end - typing on, or a line the
+    // card wrote - its latest line is the one in view.
     (React.useLayoutEffect || React.useEffect)(function () {
-        resnapRef.current?.(null, null);
+        resnapRef.current?.(null, null, true);
         const input = inputRef.current;
         if (input && input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight;
     }, [field ? field.text : null]);
@@ -475,6 +495,20 @@ function choiceMenuKeys(event, root) {
         if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); input.scrollTop = input.scrollHeight; }
         else rootRef.current?.querySelector('.fork-gal-choice-main')?.focus?.();
     }, []);
+    // A seat picked that writes the line (a vote: 「本轮我投票给 3号…」): the keyboard goes back to the field, the caret at the
+    // end, so the player edits and sends without reaching for it. Only when the pick changed the text: a seat that opens the
+    // card's own menu keeps its focus there.
+    const shownText = React.useRef(field ? field.text : null);
+    React.useEffect(function () {
+        const text = field ? field.text : null, before = shownText.current;
+        shownText.current = text;
+        const input = inputRef.current, active = input?.ownerDocument.activeElement;
+        if (!input || input.disabled || text === before || !active?.closest?.('[data-part=seats]')) return;
+        if (active.closest('.fork-gal-stage') !== input.closest('.fork-gal-stage')) return;
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.scrollTop = input.scrollHeight;
+    }, [field ? field.text : null]);
     // the card's answer done: the keyboard back in the field (it was disabled while waiting, and lost focus)
     const wasPending = React.useRef(pending);
     React.useEffect(function () {

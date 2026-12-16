@@ -295,8 +295,24 @@ function renderer(scene) {
         const record = { model, releaseTextures, url: entry.url };
         if (closed || state.destroyed || !entry.url) drop(record); else keep(record);
     }
+    // Models built ahead (desc.figurePreload: [{key, url, figureSizing}], the figures the stage may stand - a lease's whole
+    // table): each built once into kept, so its first line stands it the same frame as any return. Once per list, at most
+    // FIGURE_MODEL_KEEP of it (more would push each other out of kept), never a model a figure stands or is building. A model
+    // that fails here is not reported: the figure standing it loads it again and reports its own failure.
+    let preloaded = '';
+    function preload(list) {
+        const key = list.map(item => item.url).join('\n');
+        if (!live.ready || closed || key === preloaded) return;
+        preloaded = key;
+        const standing = new Set([...entries].map(entry => entry.url));
+        for (const item of list.slice(0, FIGURE_MODEL_KEEP)) {
+            if (!item.url || kept.has(item.url) || building.has(item.url) || standing.has(item.url)) continue;
+            fetchModel(item.url, item.figureSizing, item.key).catch(() => {});
+        }
+    }
     // The Core comes with the scene (desc.core) or from the user's import (runtime.core()); the runtime loads once.
     function set(desc) {
+        preload(desc.figurePreload || []);
         const core = desc.core || runtimeCore();
         if (!core || core === live.core) return;
         live.core = core;
@@ -316,7 +332,8 @@ function renderer(scene) {
         try { app.renderer.off('prerender', useContext); live2dDropContext(gl); } catch (error) { errors.push(error); }
         if (errors.length) throw new AggregateError(errors, 'Live2D figure cleanup failed');
     }
-    const instance = { load, tick, head, hit, react, release, set, reload, dispose };
+    const instance = { load, tick, head, hit, react, release, set, reload, dispose,
+        get unavailable() { return !live.ready && !live.core; } };
     scenes.add(instance);
     return instance;
 }

@@ -56,7 +56,7 @@ async function open(browser,document,surface){
       stage.classList.add('is-menu');
       const store={select:()=>({subscribe:()=>()=>{},getSnapshot:()=>false,dispose(){}})};
       const menu=createStageMenu({React,window,document,sounds:{play(){}},getSession:()=>store});
-      ReactDOM.createRoot(stage).render(React.createElement(menu.Menu,{sessionId:'s',latestTurn:1,controls:[],pages,
+      ReactDOM.createRoot(stage).render(React.createElement(menu.Menu,{sessionId:'s',latestTurn:1,controls:[],pages,gallery:true,
         onClose(){},onPage(){},onBacklog(){},onGallery(){},onConfig(){},onKeys(){},onLatest(){},onLeave(){}}));
       requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,50)));
     });

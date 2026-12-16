@@ -94,7 +94,7 @@ function WidgetSandbox({ widget, seconds }) {
             let bytes;
             try { bytes = stageWidgetBytes(data); } catch { fail('floods'); return; }
             if (++count > 20 || bytes > 16384) { fail('floods'); return; }
-            const fields = ['channel','version','token','type'].concat(({action:['action'],'audio.play':['asset','eventToken'],'audio.stop':['asset'],'voice.replay':['handle'],'stage.advance':[],'stage.wheel':['deltaY','deltaMode'],'transcript.toggle':['id'],'phone.view':['threadId','phoneId'],'phone.read':['threadId','phoneId'],'phone.earlier':[],'phone.call':['action','contactId','muted','voices','on','video'],'phone.video':['video'],'phone.settings':['requestId','op','key','layer','value','choice'],'variables.propose':['requestId','contextKey','revision','label','operations'],'variables.status':['requestId','operationId']})[data.type] || []);
+            const fields = ['channel','version','token','type'].concat(({action:['action'],'audio.play':['asset','eventToken'],'audio.stop':['asset'],'voice.replay':['handle'],'stage.advance':[],'stage.wheel':['deltaY','deltaMode'],'transcript.toggle':['id'],'phone.view':['threadId','phoneId'],'phone.read':['threadId','phoneId'],'phone.earlier':[],'phone.game':['kind','to','text','gameKey'],'phone.call':['action','contactId','muted','voices','on','video'],'phone.video':['video'],'phone.settings':['requestId','op','key','layer','value','choice'],'variables.propose':['requestId','contextKey','revision','label','operations'],'variables.status':['requestId','operationId']})[data.type] || []);
             if (Object.keys(data).some(key => !fields.includes(key))) return;
             if (data.type === 'ready') {
                 state.ready = true; clearTimeout(state.timer);
@@ -140,6 +140,14 @@ function WidgetSandbox({ widget, seconds }) {
                     error => send('phone.settings.result', { requestId, ok: false, error: playerErrorText(error) }));
             }
             else if (!state.ready || current.current.widget.presentation?.suspended) return;
+            else if (data.type === 'phone.game') {
+                const w = current.current.widget;
+                if (!w.onPhoneGame || w.source.gameKey !== data.gameKey || w.presentation.state !== 'open' || w.source.threadId !== data.to || w.source.busy || document.hidden || state.gamePending) {
+                    send('phone.game.result',{ok:false,to:data.to}); return;
+                }
+                state.gamePending=true;
+                Promise.resolve().then(()=>w.onPhoneGame(data)).then(result=>send('phone.game.result',{ok:result!==false,to:data.to}),()=>send('phone.game.result',{ok:false,to:data.to})).finally(()=>{state.gamePending=false;});
+            }
             else if (data.type === 'action' && ['open','collapse','hide'].includes(data.action)) current.current.widget.onAction?.(data.action);
             else if (data.type === 'audio.play' && typeof data.asset === 'string') media.current.play(data.asset,data.eventToken);
             else if (data.type === 'audio.stop' && typeof data.asset === 'string') media.current.stop(data.asset);

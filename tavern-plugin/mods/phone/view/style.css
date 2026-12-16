@@ -482,6 +482,9 @@ article.typing:not(.end) .bubble::before, article.typing:not(.end) .bubble::afte
 #field { flex: 1; min-width: 0; min-height: 32px; max-height: calc(74px + 22 * var(--pt)); display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding: 7px 12px; border-radius: 16px;
   box-shadow: inset 0 0 0 1px var(--app-line); background: color-mix(in srgb, var(--surface) 70%, transparent); font: calc(17 * var(--pt))/calc(22 * var(--pt)) var(--font); }
 #draft { white-space: pre-wrap; overflow-wrap: anywhere; }
+#game-composer[hidden],footer.composer[hidden]{display:none}
+#game-composer label{flex:1;min-width:0} #game-text{box-sizing:border-box;width:100%;resize:vertical;border:1px solid var(--app-line);border-radius:calc(16 * var(--pt));padding:calc(7 * var(--pt)) calc(12 * var(--pt));background:var(--gal-ui-surface);color:var(--gal-ui-ink);font:inherit}
+#game-send,.game-delivery{min-height:calc(36 * var(--pt));color:var(--accent);background:transparent;border:0;font:inherit} .game-delivery,#game-error{font-size:calc(13 * var(--pt))} .game-delivery:disabled{color:var(--gal-ui-ink-2)} .thread-row:disabled{opacity:.6;filter:grayscale(1)}
 #field .caret { display: none; width: 1.5px; height: calc(20 * var(--pt)); margin-top: calc(-21 * var(--pt)); align-self: flex-end; background: var(--accent); }
 #field.typing #draft { display: inline; }
 #field.typing .caret { display: block; animation: caret 1s steps(1) infinite; }

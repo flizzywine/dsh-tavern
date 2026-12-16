@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
-import { createStoryCompactionRequest } from '../tavern-plugin/lib/domain/story-compaction.js'
+import { createStoryCompactionRequest, replaceCompactionDirective } from '../tavern-plugin/lib/domain/story-compaction.js'
 import { completedCompactionEpoch, sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { installCompactionPolicy } from '../tavern-plugin/lib/domain/auto-compaction.js'
 import { compactForegroundIfNeeded } from '../tavern-plugin/lib/domain/foreground-compaction.js'
@@ -14,7 +14,7 @@ const instruction = await readFile(new URL('../tavern-plugin/prompts/story-compa
 // Real DSH session/meter/compaction transactions, synthetic provider limits.
 // Pricing intentionally uses the host's 4-characters/token heuristic, not a claim
 // about any provider's tokenizer. The 2k window keeps fixtures and tests small.
-async function fixture(t, { rounds = 8, text = '旧剧情与人物关系。'.repeat(40), system = '', thresholdOffset = 0, auto = false, summaryMaxTokens = 128 } = {}) {
+async function fixture(t, { rounds = 8, text = '旧剧情与人物关系。'.repeat(40), system = '', thresholdOffset = 0, auto = false, summaryMaxTokens = 128, compactionPrompt } = {}) {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
   if (system) h.ctx.systemPrompt.section({ name: 'fixture-fixed-system', text: system, complete: true, order: 999 })
   t.after(() => h.dispose())
@@ -22,12 +22,13 @@ async function fixture(t, { rounds = 8, text = '旧剧情与人物关系。'.rep
   const state = { limit: Infinity, output: '人物关系和重要事件已归纳。', summaries: [], rejectOrdinary: false, ordinary: 0 }
   h.ctx.on('llm/stream', (raw, next) => {
     if (raw.purpose !== 'compaction' && !state.rejectOrdinary) return next()
-    const request = createStoryCompactionRequest(raw, instruction)
+    const request = compactionPrompt ? replaceCompactionDirective(raw, compactionPrompt) : createStoryCompactionRequest(raw, instruction)
     const input = request.messages.reduce((n, message) => n + h.ctx.tokenMeter.estimateMessage(message), 0)
       + (request.system === undefined ? 0 : Math.ceil(request.system.length / 4) + 4)
       + (request.tools?.length ? Math.ceil(JSON.stringify(request.tools).length / 4) + 4 : 0)
     const total = input + (request.maxTokens || 0)
-    if (raw.purpose === 'compaction') state.summaries.push({ input, output: request.maxTokens, total })
+    if (raw.purpose === 'compaction') state.summaries.push({ input, output: request.maxTokens, total,
+      ...(compactionPrompt ? { directive: request.messages.at(-1).content[0].text } : {}) })
     else state.ordinary++
     return (async function* () {
       if (total > state.limit) {
@@ -71,6 +72,21 @@ for (const offset of [-1, 0, 1]) {
     const result = await f.compact('pressure')
     assert.equal(Boolean(result), offset >= 0)
     t.diagnostic(JSON.stringify({ usage: f.before, threshold, compacted: Boolean(result), after: f.h.ctx.tokenMeter.measure(f.session).totalTokens }))
+  })
+}
+
+for (const thresholdOffset of [-1, 0]) {
+  test(`actor prompt: ${thresholdOffset ? 'below' : 'at'} the native threshold`, native, async t => {
+    const compactionPrompt = '<狼人杀私人记忆>保留本局查验和旧局交情，区分局次。</狼人杀私人记忆>'
+    const f = await fixture(t, { thresholdOffset, compactionPrompt })
+    const result = await f.compact('pressure')
+    if (thresholdOffset < 0) {
+      assert.equal(Boolean(result), false)
+      assert.equal(f.state.summaries.length, 0)
+    } else {
+      assert.ok(result)
+      assert.equal(f.state.summaries[0].directive, compactionPrompt)
+    }
   })
 }
 
