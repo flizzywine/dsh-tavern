@@ -76,6 +76,9 @@ jobs:
           export TAVERN_E2E_SIDEBAR="$TAVERN_E2E_RUNTIME/lib/node_modules/dsh-better-sidebar"
           ln -s "$sidebar_root/node_modules/dsh-better-sidebar" "$TAVERN_E2E_SIDEBAR"
           git -C "$TAVERN_E2E_SIDEBAR" apply "$GITHUB_WORKSPACE/patches/dsh-better-sidebar@0.35.1.patch"
+          export TAVERN_E2E_MOBILE="$TAVERN_E2E_RUNTIME/lib/node_modules/dsh-web-mobile"
+          ln -s "$sidebar_root/node_modules/dsh-web-mobile" "$TAVERN_E2E_MOBILE"
+          git -C "$TAVERN_E2E_MOBILE" apply "$GITHUB_WORKSPACE/patches/dsh-web-mobile@3.4.0-alpha.1.patch"
           node tests/e2e/runtime-archive.mjs "$RUNNER_TEMP/runtime.zip" dsh-tavern-runtime.json
       - uses: actions/upload-artifact@v4
         if: failure()
