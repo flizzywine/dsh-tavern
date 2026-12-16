@@ -78,6 +78,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
     function TavernSettingsSection({ renderSlot }) {
         const askConfirm = useTavernConfirm();
         const [state, setState] = React.useState({ loading: true, busy: false, notice: "", settings: null, antigravityDiagnostics: null, modelCatalog: [], modModelSlots: [], error: "" });
+        const [aboutOpen, setAboutOpen] = React.useState(false);
         const [disableEnterSend, setDisableEnterSendState] = React.useState(() =>
             typeof getTavernDisableEnterSend === "function" ? getTavernDisableEnterSend() : false
         );
@@ -272,7 +273,27 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                         note: state.antigravityDiagnostics.warnings.map(item => item.message).join("；"),
                         noteTone: "warn"
                     },
-                        h("button", { type: "button", className: "dsh-tavern-btn", disabled, onClick: applyAntigravityFix }, "一键同步推荐配置")) : null))
+                        h("button", { type: "button", className: "dsh-tavern-btn", disabled, onClick: applyAntigravityFix }, "一键同步推荐配置")) : null)),
+            group(globalThis.__dshTavernI18n?.isZh?.() === false ? "About" : "关于", "",
+                card(h(TavernSettingRow, {
+                    key: "tavernAbout",
+                    title: globalThis.__dshTavernI18n?.isZh?.() === false ? "About DSH Tavern" : "关于 DSH Tavern",
+                    help: globalThis.__dshTavernI18n?.isZh?.() === false
+                        ? "View open-source license (GNU AGPL-3.0), upstream project attributions (dsh-web-mobile, dsh-agy-link, SillyTavern, etc.), and legal disclaimer (Chinese / English)."
+                        : "查看本项目开源协议（GNU AGPL-3.0）、上游项目引用说明（含 dsh-web-mobile、dsh-agy-link、SillyTavern 等）以及免责与法律义务声明（支持中/英文切换）。",
+                    note: "GNU AGPL-3.0"
+                },
+                    h("button", {
+                        type: "button",
+                        className: "dsh-tavern-btn",
+                        "aria-haspopup": "dialog",
+                        onClick: () => setAboutOpen(true)
+                    }, globalThis.__dshTavernI18n?.isZh?.() === false ? "References & Legal Notice" : "项目引用与免责声明")))),
+            typeof TavernAboutModal === "function" ? h(TavernAboutModal, {
+                open: aboutOpen,
+                onClose: () => setAboutOpen(false),
+                rpc
+            }) : null
         );
     }
 

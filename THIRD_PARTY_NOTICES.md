@@ -3,6 +3,7 @@
 ## Project License / 项目开源协议
 
 **DSH Tavern** as a whole is licensed under the **GNU Affero General Public License v3.0 (GNU AGPL-3.0)** — see [LICENSE](./LICENSE).
+Complete Corresponding Source is hosted at <https://github.com/flizzywine/dsh-tavern>.
 Individual bundled modules, plugins, and third-party libraries retain their respective original open-source licenses listed below.
 
 本项目整体遵循 **GNU AGPL-3.0** 开源协议（见根目录 [LICENSE](./LICENSE)），所含各独立子模块、插件与第三方库均保留其各自原有许可证。任何二次分发、修改或面向网络用户部署本项目的衍生方，须遵守 GNU AGPL-3.0（含第 4–6 条与第 13 条）的署名、许可证保留与对应源码公开义务。

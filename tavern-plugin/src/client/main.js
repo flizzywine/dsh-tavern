@@ -1304,6 +1304,7 @@ window.__ModuleLoader__.load({
 // @include features/opening-setup-template.js
 // @include modules/card-update-dialog.js
 // @include modules/script-card-update.js
+// @include modules/about-dialog.js
 // @include features/sidebar.js
 
 // @include-image-source masonry-grid.js

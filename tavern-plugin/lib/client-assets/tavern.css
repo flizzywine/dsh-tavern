@@ -621,6 +621,11 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-loading-line > .fork-spinner { --fork-spinner-size: 16px; flex: none; }
 .dsh-tavern-update { flex: none; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l2); }
 .dsh-tavern-update-identity { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.45; }
+.dsh-tavern-sidebar-about-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.45; }
+.dsh-tavern-sidebar-about-identity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-tavern-sidebar-about-link { flex: none; border: 0; border-radius: 6px; padding: 2px 6px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 1.4; cursor: pointer; transition: color .15s ease, background .15s ease; }
+.dsh-tavern-sidebar-about-link:hover { color: var(--dsh-tavern-accent); background: color-mix(in srgb, var(--dsh-tavern-accent) 10%, transparent); }
+.dsh-tavern-sidebar-about-link:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: 1px; }
 /* 手机侧栏窄：版本行只留「v3.3.0 · 构建 → 目标构建」，放得下目标构建才不用单开一行状态。 */
 .dsh-tavern-update-identity-compact { display: none; }
 .dsh-tavern-update-actions { display: flex; gap: 6px; margin-top: 7px; }
@@ -5141,6 +5146,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   }
   body.dsh-tavern-shell-active .dsh-tavern-update-identity-wide { display: none; }
   body.dsh-tavern-shell-active .dsh-tavern-update-identity-compact { display: inline; }
+  body.dsh-tavern-shell-active .dsh-tavern-sidebar-about-bar,
+  body.dsh-tavern-shell-active .dsh-tavern-sidebar-about-link { display: none !important; }
   body.dsh-tavern-shell-active .dsh-tavern-side-collapse {
     grid-column: 3; grid-row: 1; position: static; display: inline-flex; align-items: center; gap: 2px;
     box-sizing: border-box; height: 34px; padding: 0 11px 0 8px;
@@ -5452,6 +5459,8 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-identity-wide { display: none; }
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-identity-compact { display: inline; }
+body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-sidebar-about-bar,
+body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-sidebar-about-link { display: none !important; }
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-update-status[data-mobile-update-detail="hidden"] { display: none; }
 body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*="_collapsed"]) > [class*="_logoRow"]:has(~ :is([class*="_regionArea"], [class*="_scrollRegion"]) [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) { display: none !important; }
 @media (max-width: 640px) {
@@ -7358,3 +7367,169 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
   font-weight: 500;
 }
 
+/* 桌面/Web 端「关于 · About」弹窗（与 APK 启动页关于弹窗同口径） */
+.ap-modal.dsh-tavern-about-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(84dvh, 780px);
+  padding: 20px 22px 16px;
+  overflow: hidden;
+}
+.dsh-tavern-about-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 12px;
+  margin-top: 8px;
+}
+.dsh-tavern-about-lang {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent));
+  flex: none;
+}
+.dsh-tavern-about-lang-btn {
+  appearance: none;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.dsh-tavern-about-lang-btn:hover { color: var(--dsw-alias-label-primary); }
+.dsh-tavern-about-lang-btn.is-active {
+  background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base, Canvas));
+  color: var(--dsh-tavern-accent);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.dsh-tavern-about-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dsh-tavern-about-card {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  padding: 13px 15px;
+  background: var(--dsw-specific-sidebar-fill, color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent));
+}
+.dsh-tavern-about-brand-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.dsh-tavern-about-brand-line strong { font-size: 15px; color: var(--dsw-alias-label-primary); }
+.dsh-tavern-about-version { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-about-summary {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-tavern-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.dsh-tavern-about-link-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  color: var(--dsh-tavern-accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  background: transparent;
+  transition: border-color .15s ease, background .15s ease;
+}
+.dsh-tavern-about-link-pill:hover {
+  border-color: var(--dsh-tavern-accent);
+  background: color-mix(in srgb, var(--dsh-tavern-accent) 9%, transparent);
+}
+.dsh-tavern-about-heading {
+  margin: 6px 2px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-tavern-about-list {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 15px;
+}
+.dsh-tavern-about-item {
+  padding: 11px 0;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.dsh-tavern-about-item:first-child { border-top: 0; }
+.dsh-tavern-about-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+.dsh-tavern-about-item-name,
+.dsh-tavern-about-clause-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-tavern-about-item-license {
+  font-size: 11.5px;
+  color: var(--dsh-tavern-accent);
+}
+.dsh-tavern-about-item-desc {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.58;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-tavern-about-item-url {
+  display: inline-block;
+  margin-top: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--dsh-tavern-accent);
+  text-decoration: none;
+  word-break: break-all;
+}
+.dsh-tavern-about-item-url:hover { text-decoration: underline; }
+.dsh-tavern-about-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  flex: none;
+}
+@media (max-width: 640px) {
+  .ap-modal.dsh-tavern-about-modal {
+    width: 100%;
+    max-height: calc(100dvh - 16px);
+    padding: 16px 16px 14px;
+  }
+}

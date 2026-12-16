@@ -625,6 +625,7 @@
             const offlineUpdateInputRef = React.useRef(null);
             const [offlineUpdateBusy, setOfflineUpdateBusy] = React.useState(false);
             const [offlineUpdateReview, setOfflineUpdateReview] = React.useState(null);
+            const [aboutOpen, setAboutOpen] = React.useState(false);
             async function handleOfflineUpdateFile(file) {
                 if (!file || offlineUpdateBusy || !updater.current || updater.current.isBusy(updateStatus)) return;
                 setOfflineUpdateBusy(true);
@@ -2318,6 +2319,15 @@
 			const dshVersionLabel = hostCompatibility?.version ? " · DSH " + hostCompatibility.version : "";
 			const updateIdentityText = updateStatusLoading ? "DSH Tavern" : "DSH Tavern " + currentVersionLabel + dshVersionLabel + " · " + currentCommitLabel + updateTargetLabel;
 			const updateIdentityCompactText = updateStatusLoading ? "DSH Tavern" : currentVersionLabel + " · " + currentCommitLabel + updateTargetCompactLabel;
+			const aboutModalVersionLabel = updateStatusLoading ? "" : (currentVersionLabel + dshVersionLabel + " · " + currentCommitLabel);
+			const aboutButtonLabel = globalThis.__dshTavernI18n?.isZh?.() === false ? "About" : "关于";
+			const aboutDialog = typeof TavernAboutModal === "function" ? h(TavernAboutModal, {
+				open: aboutOpen,
+				onClose: function () { setAboutOpen(false); },
+				versionLabel: aboutModalVersionLabel,
+				hostLabel: updateHostLabel,
+				rpc: call
+			}) : null;
 			const checkingOrRunning = updater.current?.isBusy(updateStatus) ?? false;
 			const awaitingDesktopRestart = updateStatus.phase === "completed" && updateStatus.host === "desktop" && updateStatus.requiresRestart;
 			const cancelSupported = ["running", "cancelling"].includes(updateStatus.phase) && updateStatus.cancellable === true;
@@ -2394,7 +2404,7 @@
 					})
 				)
 			) : null;
-			return h(React.Fragment, null, statusBridge, h(TavernErrorCenter), debugTargetDialog, offlineUpdateDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
+			return h(React.Fragment, null, statusBridge, h(TavernErrorCenter), debugTargetDialog, offlineUpdateDialog, aboutDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
 				h("div", { className: "dsh-tavern-side-top" },
 					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角留酒馆自己的收回按钮（桌面端由 CSS 隐藏）。
 					collapsed ? null : h("button", { className: "dsh-tavern-side-collapse", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), "aria-label": (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: function () { props.toggleSidebar(); } }, h("span", { "aria-hidden": "true" }, sidebarIcon("IconChevronLeftOutlineRegular", 14, "‹")), h("span", null, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
@@ -2452,7 +2462,26 @@
 					event.target.value = "";
 					if (file) void handleOfflineUpdateFile(file);
 				} }),
-				(updateStatus.host === "desktop" || updateStatus.host === "next") ? h(TavernHostCompatibility, { info: hostCompatibility }) : updateStatus.pluginManaged ? null : h("div", {
+				(updateStatus.host === "desktop" || updateStatus.host === "next") ? h(React.Fragment, null,
+					h(TavernHostCompatibility, { info: hostCompatibility }),
+					h("div", { className: "dsh-tavern-sidebar-about-bar" },
+						h("span", { className: "dsh-tavern-sidebar-about-identity", title: updateStatusLoading ? "DSH Tavern · " + updateHostLabel : "DSH Tavern " + currentVersionLabel + dshVersionLabel + " · " + updateHostLabel },
+							updateStatusLoading ? "DSH Tavern" : "DSH Tavern " + currentVersionLabel),
+						h("button", {
+							type: "button",
+							className: "dsh-tavern-sidebar-about-link",
+							"aria-haspopup": "dialog",
+							onClick: function () { setAboutOpen(true); }
+						}, aboutButtonLabel)))
+				: updateStatus.pluginManaged ? h("div", { className: "dsh-tavern-sidebar-about-bar" },
+					h("span", { className: "dsh-tavern-sidebar-about-identity" }, updateStatusLoading ? "DSH Tavern" : "DSH Tavern " + currentVersionLabel),
+					h("button", {
+						type: "button",
+						className: "dsh-tavern-sidebar-about-link",
+						"aria-haspopup": "dialog",
+						onClick: function () { setAboutOpen(true); }
+					}, aboutButtonLabel))
+				: h("div", {
 					className: "dsh-tavern-update",
 					onDragOver: function (event) { if (offlineImportAllowed) event.preventDefault(); },
 					onDrop: function (event) {
@@ -2466,6 +2495,12 @@
 						h("div", { className: "dsh-tavern-update-identity", title: updateStatusLoading ? "DSH Tavern · " + updateHostLabel : "DSH Tavern " + currentVersionLabel + " · " + updateHostLabel },
 							h("span", { className: "dsh-tavern-update-identity-wide" }, updateIdentityText),
 							h("span", { className: "dsh-tavern-update-identity-compact" }, updateIdentityCompactText)),
+						h("button", {
+							type: "button",
+							className: "dsh-tavern-sidebar-about-link",
+							"aria-haspopup": "dialog",
+							onClick: function () { setAboutOpen(true); }
+						}, aboutButtonLabel),
 						updateActions),
                     h(TavernHostCompatibility, { info: hostCompatibility }),
 					!updateMessage || updateStatus.phase === "idle" || updateStatus.phase === "loading" || upToDateQuiet || updateAvailableQuiet ? null : h("div", { className: "dsh-tavern-update-status" + (updateStatus.phase === "failed" || updateStatus.phase === "check-failed" || updateStatus.phase === "blocked" || updateStatus.stalled || Boolean(updateStatus.error) ? " error" : ""), role: "status", "data-mobile-update-detail": mobileUpdateDetailVisible ? "visible" : "hidden" }, updateMessage)
