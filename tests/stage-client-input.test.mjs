@@ -7,12 +7,13 @@ const {createStageInput}=require('../tavern-plugin/packages/dsh-tavern-stage/src
 function fixture(){
  const dom=new JSDOM('<!doctype html><div id="stage" tabindex="0"><input><button>control</button><button data-action="skip">skip</button></div><input id="chat">')
  const {window}=dom,document=window.document,root=document.getElementById('stage'),calls=[],jobs=new Map();let next=0,keyboard=false
- const frame={root,modal:false,backlog:false,hidden:false,auto:false,skipping:false,atEnd:false,widgetOpen:false}
+ let layer=false
+ const frame={root,modal:false,backlog:false,hidden:false,auto:false,skipping:false,atEnd:false,widgetOpen:false,layerOpen:()=>layer}
  const clock={setTimeout:(fn,ms)=>{const id=++next;jobs.set(id,{fn,ms});return id},clearTimeout:id=>jobs.delete(id)}
  const scope=createStageInput({window,document,clock,controls:{skipSelector:'[data-action="skip"]',pressRegenerate:()=>false},navigation:{galKeyboardFocus:()=>keyboard}})
  const input=scope.attach(()=>frame,action=>{calls.push(action);if(action.type==='skip')frame.skipping=action.value})
  function key(value,options={},target=window,type='keydown'){const event=new window.KeyboardEvent(type,{key:value,bubbles:true,cancelable:true,...options});target.dispatchEvent(event);return event}
- return {window,document,root,calls,jobs,frame,scope,input,clock,key,setKeyboard:value=>keyboard=value,cleanup(){scope.dispose();dom.window.close()}}
+ return {window,document,root,calls,jobs,frame,scope,input,clock,key,setKeyboard:value=>keyboard=value,setLayer:value=>layer=value,cleanup(){scope.dispose();dom.window.close()}}
 }
 test('keyboard respects stage editors, modal UI, IME and keyboard focused controls while chat focus cannot trap stage keys',()=>{
  const f=fixture();try{
@@ -33,5 +34,15 @@ test('Ctrl hold arms once, shortcuts cancel it, and the interrupting press is co
  f.key('Control');const job=[...f.jobs.values()][0];job.fn();assert.deepEqual(f.calls.slice(-2),[{type:'auto',value:false},{type:'held',value:true}])
  f.frame.skipping=true;f.key('ArrowRight');assert.equal(f.input.wasInterrupted(),true);assert.equal(f.input.consumeInterrupted(),true);assert.equal(f.input.consumeInterrupted(),false)
  f.frame.skipping=true;f.root.querySelector('[data-action="skip"]').dispatchEvent(new f.window.Event('pointerdown',{bubbles:true}));assert.equal(f.input.wasInterrupted(),false);assert.equal(f.frame.skipping,true)
+ }finally{f.cleanup()}
+})
+test('a card popover (useLayer) keeps the keyboard: Enter and Space press its focused control though Tab was never pressed, and no key, Ctrl hold or press turns a page under it',()=>{
+ const f=fixture();try{
+ const control=f.root.querySelector('button')
+ f.setLayer(true)
+ for(const name of ['Enter',' ','ArrowRight','PageDown','ArrowLeft','Backspace','l','h','a']){const event=f.key(name,{},control);assert.equal(event.defaultPrevented,false,name+' is left to the focused control')}
+ assert.deepEqual(f.calls.filter(x=>x.type!=='held'),[])
+ f.key('Control');assert.equal(f.jobs.size,0,'no fast-forward arms under a popover')
+ f.setLayer(false);f.key('Enter',{},control);assert.deepEqual(f.calls.at(-1),{type:'page',delta:1},'closed: Enter on a pointer-focused control turns the page again')
  }finally{f.cleanup()}
 })

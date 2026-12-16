@@ -12,7 +12,9 @@
 // that marks words of its paragraph, and Mark({mark, text, place, still}), drawn in place of those words wherever the stage
 // shows them (the text box, the 履历; text-marks.cjs finds them); mount lists them in views.textMarks. Optional open(place,
 // index): whether a mark is open (its voice heard as words again); noise(sampleRate, seed) -> Float32Array: what the
-// voice sounds like over a shut mark (speech.cjs covered, stage-audio.js mask).
+// voice sounds like over a shut mark (speech.cjs covered, stage-audio.js mask). Optional lease({quote, kind?}) -> params: this
+// kind draws a leased game's own marks (StageScene lines[].marks, controller.cjs stageLeaseTextMarks), its place
+// {sessionId, line} keyed by the line's id; the first kind that declares it draws them.
 function createStageFeatures() {
     const features=new Map();
     return {

@@ -116,7 +116,7 @@
         if(next==='thread')messages.scrollTop=messages.scrollHeight;
         requestAnimationFrame(()=>(next==='list' ? $('threads').querySelector(`[data-thread-id="${CSS.escape(threadId || shownThread()?.id || '')}"]`) || $('threads').querySelector('button') : $('toggle'))?.focus({preventScroll:true}));
     }
-    const followingLive=()=>app==='messages' && route==='thread' && !groupInfo && (!viewing || viewing===source?.liveThreadId);
+    const followingLive=()=>!source?.game && app==='messages' && route==='thread' && !groupInfo && (!viewing || viewing===source?.liveThreadId);
     // ---- a real phone's apps: home screen (电话 · 信息 · 设置, the iOS dock
     // order), apps open from their icon with the iOS zoom and close back into it; the home indicator (tap or swipe up) goes
     // home, and on the home screen puts the phone away. Messages is the app the phone opens on; switching phones lives in
@@ -245,6 +245,17 @@
         row.addEventListener('animationend',()=>row.classList.remove('enter','sent'));
         return row;
     }
+    const gameText=$('game-text'),gameSend=$('game-send');
+    let gamePending=null,draftFor=null;
+    function gameAction(kind) {
+        const thread=shownThread();
+        if(!source?.game || !thread || thread.disabledReason || source.busy || gamePending)return;
+        const text=gameText.value.trim();
+        if(kind==='send' && !text)return;
+        gamePending={kind,to:thread.id};$('game-error').textContent='';
+        send('phone.game',{...gamePending,gameKey:source.gameKey,...(kind==='send'?{text}:{})});render();
+    }
+    gameSend.onclick=()=>gameAction('send');gameText.oninput=()=>{gameSend.disabled=!gameText.value.trim() || !!gamePending || source?.busy;};
     function render() {
         const state=presentation.state,lines=source?.messages || [],last=lines.at(-1),contact=last?.contact;
         // Putting the phone away forgets the reader's choices: it comes back out as the reader's own phone, in Messages.
@@ -272,6 +283,11 @@
         const pending=Boolean(current && live() && source.current.revealed===false);
         const typingIn=pending && current.side==='in',composing=pending && current.side==='out' && state==='open';
         const thread=shownThread(),group=isGroup();
+        const gameEditor=Boolean(source?.game && !list && thread && !thread.disabledReason);
+        $('game-composer').hidden=!gameEditor;document.querySelector('footer.composer').hidden=gameEditor;
+        const recipient=gameEditor ? thread.id : null;
+        if(draftFor!==recipient){draftFor=recipient;gameText.value='';$('game-error').textContent='';}
+        gameText.disabled=Boolean(gamePending || source?.busy);gameText.oninput();
         // The details belong to the group on screen: another conversation, the list or a one-to-one closes them.
         if(groupInfo && (list || !group || thread.id!==groupInfo))groupInfo=null;
         // No conversation at all yet (its directory still loading): the app's own name, not a made-up contact.
@@ -735,7 +751,8 @@
         threads.forEach((thread,index)=>{
             const item=existing.get(thread.id) || makeThreadRow(),button=item.firstChild,[dot,pic,main]=button.children,[top,line,typing]=main.children,[name,count]=top.children;
             button.dataset.threadId=thread.id;button.dataset.kind=thread.kind;
-            const group=thread.kind==='group',title=threadTitle(thread),text=preview(thread),unread=unreadOf(thread);
+            const group=thread.kind==='group',title=threadTitle(thread),text=thread.disabledReason || preview(thread),unread=unreadOf(thread);
+            button.disabled=Boolean(thread.disabledReason);
             if(name.textContent!==title)name.textContent=title;
             const members=group ? '('+thread.participants.length+')' : '';
             if(count.textContent!==members)count.textContent=members;
@@ -808,6 +825,12 @@
             text.classList.toggle('transcript',voice);text.classList.toggle('is-expanded',Boolean(message.transcript));
             text.setAttribute('aria-hidden',String(voice && !message.transcript));
             note.hidden=!message.truncated;
+            if(source?.game && message.status){
+                let status=column.querySelector('.game-delivery');
+                if(!status){status=document.createElement('button');status.type='button';status.className='game-delivery';status.onclick=()=>gameAction('requestReply');column.append(status);}
+                status.textContent={queued:'待送达 · 对方忙',delivered:'已送达 · 让对方回复',replied:'已回复'}[message.status];
+                status.disabled=message.status!=='delivered' || source.busy || !!gamePending;
+            }
             // Preserve focused controls, text selection and scroll while an unrelated message reveals.
             if(messages.children[index]!==row)messages.insertBefore(row,messages.children[index] || null);
             index++;
@@ -1139,6 +1162,10 @@
         else if(value.type==='update')render();
         else if(value.type==='settings'){settings=value.settings || {};settingAssets=value.settingAssets || {};appearance();if(source)render();if(call)renderCall();}
         else if(value.type==='phone.config'){config=value.config || null;configSerial++;photos.update(config);if(config?.status==='idle' && (app==='settings' || app==='photos'))ask('load').catch(()=>{});renderPrefs();if(detail)renderDetail();appearance();}
+        else if(value.type==='phone.game.result' && gamePending && gamePending.to===value.to){
+            if(value.to===draftFor){if(value.ok && gamePending.kind==='send')gameText.value='';if(!value.ok)$('game-error').textContent='操作未完成，请再试一次';}
+            gamePending=null;render();
+        }
         else if(value.type==='phone.settings.result'){const wait=waiting.get(value.requestId);if(wait){waiting.delete(value.requestId);if(value.ok)wait.resolve();else wait.reject(new Error(value.error || '没能保存'));}}
         else if(value.type==='source'){
             const changed=source?.threadKey!==value.source?.threadKey,before=source?.current?.id,beforePhone=shownPhoneId;source=value.source;shownPhoneId=owner();

@@ -18,7 +18,7 @@ import {createModConfigHost,createModConfigStageReader} from './mod-config-host.
 import {createModConfigFiles} from './mod-config.js'
 import {createModStagePort} from './mod-stage.js'
 import {managedConfigStore} from './mod-system-execution.js'
-import {createStageDirector, createRoundProjections} from './domain/stage-director.js'
+import {createStageDirector, createRoundProjections, gameNodeStage} from './domain/stage-director.js'
 import {finalizeStageItems, invalidateStageItems} from './domain/stage-items.js'
 import {normalizeResourcePath} from '../../../lib/domain/file-resources.js'
 import directorCommands from '../../dsh-presentation-protocol/src/director-commands.cjs'
@@ -299,6 +299,8 @@ export async function createStageModule(core) {
       const sceneCg = createSceneCg({library:() => ctx.get('assetLibrary'), attachments:() => ctx.get('attachments'), chatForSession:deps.chatForSession,
         cardAssetBindings:deps.cardAssetBindings, resolveCard:cardStorage.resolve, cgGallery:deps.cgGallery, removePicture:deps.removePluginPicture})
       ctx.effect(() => deps.pluginApi.onPictureReady(event => sceneCg.sync(event)), 'dsh-tavern: scene CG sync')
+      // A game declaring director: true has its nodes directed by this director (plugin-game-mode.js).
+      ctx.effect(() => deps.pluginApi.gameModes.director({run:stageWorkflow.directGameNode, view:gameNodeStage}), 'dsh-tavern: game node director')
       // 自动选角 (auto-cast.js): draws on the image plugin's channel through the asset pictures' entry (four in flight at most)
       // and lands while no director runs. In effect per card: effectiveAutoCast (needs 对话气泡). It never holds a deployment: its
       // record survives a restart and resume() continues it.

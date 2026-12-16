@@ -68,7 +68,7 @@ const stageClientPlugin = (() => {
         // 舞台借用 (lease-scene.cjs over the core's figureResolution, lease-hud.cjs): a gameMode view lending a session's stage.
         function createStageLeaseScene(figureResolution) {
             __STAGE_LEASE_SCENE__
-            return {leaseScene,leaseCursor,leaseLightAt};
+            return {leaseScene,leaseCursor,leaseStands,leaseTable,leaseLineFigure,leaseLightAt};
         }
         __STAGE_LEASE_HUD__
         __STAGE_LEASE_BORROW__
@@ -248,7 +248,7 @@ const stageClientPlugin = (() => {
                     const clipExport=options.clipExport?createStageClipExport({React:options.React,...options.clipExport,stageWidgetSourcePlace:(...args)=>views.sourceWidgets.place(...args)}):null;
                     // The name plate's ransom picker (labels.cjs) also cuts the 履历's ransom words (art.backlog glyph tiles).
                     const labels=createStageLabels({React:options.React, Icon:options.Icon, document, ...options.labels});
-                    const backlogView=own(createStageBacklogView({React:options.React,window,document,...options.backlogView,ransom:labels,...(clipExport?{useClipBacklog:clipExport.useClipBacklog}:{}),stageSkinBacklogPlate:skin.stageSkinBacklogPlate,stageSkinBacklogPlateStyle:skin.stageSkinBacklogPlateStyle,stageViews:{backlogPaging,backlogHistory,backlogVoice,backlogRows}}));
+                    const backlogView=own(createStageBacklogView({React:options.React,window,document,...options.backlogView,ransom:labels,...(clipExport?{useClipBacklog:clipExport.useClipBacklog}:{}),stageSkinBacklogPlate:skin.stageSkinBacklogPlate,stageSkinBacklogPlateStyle:skin.stageSkinBacklogPlateStyle,stageViews:{backlogPaging,backlogHistory,backlogVoice,backlogRows,get textMarks(){return views.textMarks;}}}));
                     const choiceLayout=createStageChoiceLayout({React:options.React,...options.choiceLayout});
                     const choices=own(createStageChoices({React:options.React,window,document,...options.choices,layout:choiceLayout}));
                     const sceneMath=createStageSceneMath({colorMath:options.sceneColorMath,figureScale:options.figureScale,reading:options.entrance?.reading,motion:()=>figureMotion,idle:()=>figureIdle,document,getComputedStyle:window.getComputedStyle});
@@ -283,7 +283,7 @@ const stageClientPlugin = (() => {
                     const runtimeKernel=createStageRuntimeKernel(options.runtimeProtocol || {});
                     const displays=own(createStageDisplays());
                     const sfx=own(createStageSfx({...options.sfx,matches:stageResources.stageResourceMatches}));
-                    const ambience=own(createAmbience({...options.ambience, session:getSession,owner:getResourceOwner,player:() => createSoundscapePlayer(options.soundscape)}));
+                    const ambience=own(createAmbience({...options.ambience, session:getSession,owner:getResourceOwner,leases:host.stageLeases||null,player:() => createSoundscapePlayer(options.soundscape)}));
                     const speech=own(createStageSpeech({...options.speech,allowed:options.runtimeProtocol?.phoneBeatKernel?.phoneModAutoVoiceAllowed}));
                     const displayConsumers=own(createStageDisplayConsumers({React:options.React,displays,sfx,ambience,voice:speech}));
                     const views = {resources:stageResources,speech,sceneMath,runtimeKernel,displays,displayConsumers,sessionRuntime:own(createStageSessionRuntime({kernel:runtimeKernel,displays,createObservation:inputs=>createStageSessionObservation({...inputs,voice:speech,media:{...inputs.media,music:views.bgm,ambience}}),createResourceModule:createStageResourceRunnerModule,resourceDependencies:{...options.resourceDependencies,stageResourceMatches:stageResources.stageResourceMatches,stageRuntimeErrorText:runtimeKernel.stageRuntimeErrorText,lookahead:()=>quality.get()==="high"?Infinity:3},createDirectorModule:createStageDirectorModule,directorCommands:options.directorCommands,createStoreModule:createStageRuntimeStoreModule,createSessionModule:createStageSessionModule})),figurePose:own(createStageFigurePose({resolve:options.figureMetrics?.resolve,flatLayout:sceneMath.galFlatLayout,actionAt:sceneMath.galFlatActAt,ease:visualMath.ease})),castLayout:own(createStageCastLayout({calculate:sceneMath.galFigureLayout,mix:sceneMath.galFrameMix})),cast:own(createStageCast()),figureAppearance:own(createStageFigureAppearance({graphics:sceneGraphics,spring:sceneMath.galSpring,springValue:sceneMath.galSpringValue,light:figureLight})),figureLight,figureBlink:own(createStageFigureBlink({...options.figureBlink,clockwork:{blinkUrls,blinkPlacement,blinkTimingFor,createBlinkScheduler}})),callViews:own(createStageCallViews({...options.callViews,cover:sceneMath.galCover,canvasTexture:sceneGraphics.canvasTexture})),bust:own(createStageBust({...visualMath,framedHead:sceneMath.galFramedHead})),monologue:own(createStageMonologue({canvasTexture:sceneGraphics.canvasTexture})),backgrounds,sceneCamera:createStageSceneCamera(visualMath),sceneTextures:own(createStageSceneTextures({Image:window.Image,now:()=>window.performance.now()})),figureVideos,spineFigures,figureAssets,sceneGraphics,entrance,skinPresentation:own(createStageSkinPresentation({React:options.React,Event:window.Event,...options.skinPresentation,files:stageResources.getStageBundleFiles,skin})),skinResources,skin,effects,lookUi:own(createStageLookUi({React:options.React})),looks,effectColors,weather,emotes,figureMotion,figureGeometry,figureIdle,figureWarp,figureTap,choices,choiceLayout,regenerate:own(createStageRegenerate({React:options.React,window,document,...options.regenerate})),backlogView,backlogPaging,backlogHistory,backlogVoice, transcriptOutfits:own(createStageTranscriptOutfits(options.transcriptOutfits)), skinFrame, skinCursor:own(createStageSkinCursor({React:options.React, ...options.skinCursor})), backlogRows, configAppearance, configText, configScreen:own(createStageConfigScreen({React:options.React, window, document, Sound:mixer.Sound, Text:configText.Text, Appearance:configAppearance.Appearance, Looks:configFields.Looks, Items:configFields.Items, ...options.configScreen})), configFields, widgets:own(createStageWidgets({React:options.React, window, document, device:()=>views.sourceDevice, adjust:(...args)=>views.sourceDevice?.useAdjust(...args) ?? null, ...options.widgets})), cg:own(createStageCg({React:options.React, window, ...options.cg})), gallery:own(createStageGallery({React:options.React, window, document, ...options.gallery,owner:getResourceOwner})), pictures:createStagePictures({React:options.React}), device, quality, mixer, sfx, transitions:own(createStageTransitions({React:options.React, window, ...options.transitions,ease:skin.stageSkinTxEase})), speaker:createStageSpeaker(options.speaker || {}), chatEntry:own(createStageChatEntry({React:options.React, ...options.chatEntry})), menu:own(createStageMenu({React:options.React, window, document, ...options.menu,getSession,ransom:labels})), position:own(createStagePosition({React:options.React, window, ...options.position,sameAnchor:runtimeKernel.sameAnchor,navigate:(...args)=>sessions?.owner?.navigate(...args)})), subtitles:createStageSubtitles({React:options.React, document, window, ...options.subtitles}), controls, loader, admission, progress, notices:own(createStageNotices({React:options.React, document, ...options.notices, shortcuts:controls.shortcuts, live2d:live2d?{Entry:live2d.Entry,runtime:live2d.store}:null})), hints:own(createStageHints({React:options.React, window, document, music, voice:options.speech?.player, ...options.hints})), music, bgm:own(createBgmPlayer({...options.bgm, music,session:getSession,owner:getResourceOwner,leases:host.stageLeases||null})), ambience, video,
@@ -296,7 +296,6 @@ const stageClientPlugin = (() => {
                     views.input=own(createStageInput({React:options.React,window,document,clock:options.sceneServices?.foreground,controls,navigation:options.navigation}));
                     views.playback=own(createStagePlayback({React:options.React,clock:options.sceneServices?.foreground,player:options.speech?.player,subtitles:views.subtitles,timing:options.playbackTiming,handoffDelay:views.handoffAutoDelay}));
                     views.runtimeUi=own(createStageRuntimeUi({React:options.React,sessions:views.sessionRuntime,kernel:runtimeKernel,performances:options.performances,skipShows:stageFeatures.skipShows}));
-                    views.figureVideos=figureVideos;
                     views.scene=own(createStageScene({React:options.React,window,document,math:sceneMath,modules:views,services:options.sceneServices,figureScale:options.sceneFigureProtocol,lighting:options.sceneLighting,lookMath:options.looks?.math,reading:options.entrance?.reading,quality}));
                     // Live2D figures draw through the scene's figure renderer seam; the module itself loads with the first Cubism Core a scene names.
                     if(live2d){const live2dFigures=own(createStageLive2dFigures({window,math:sceneMath,idle:figureIdle,tap:figureTap,lipSync:options.sceneServices?.lipSync,runtime:live2d.runtime,measure:options.live2d.measure}));own({dispose:views.scene.figureRenderers.register('live2d',live2dFigures.renderer)});}
@@ -304,32 +303,31 @@ const stageClientPlugin = (() => {
                     views.sourceWidgets=own(createStageSourceWidgets({React:options.React,window,document,...options.sourceWidgets,views,sessions:()=>sessions}));
                     views.modSurface=own(createStageModSurface({React:options.React,window,document,...options.modSurface,sessions:()=>sessions,scene:()=>views.scene,runtime:views.sessionRuntime,core:options.performances?.core}));
                     views.toasts=own(createStageToasts({React:options.React,window}));
+                    views.surfaceSounds=Object.freeze({
+                        ui:cue=>options.widgets.sounds.play(cue)===true,
+                        playUrl:(url,sound)=>sfx.play(url,undefined,undefined,undefined,1,{...(sound?.loudness?{loudness:sound.loudness}:{}),...(Number.isFinite(sound?.gainDb)?{gainDb:sound.gainDb}:{}),...(Number.isFinite(sound?.volume)?{volume:sound.volume}:{}),layer:sound?.layer==='ui'?'ui':'sfx',trace:{reason:'lease'}})
+                    });
                     // 故事里借舞台 (lease-borrow.cjs): a card plugin's stage panel plays a written scene as a lease on this stage.
                     const borrows=host.stageLeases?own(createStageBorrows({leases:host.stageLeases,shown:{is:sessionId=>options.navigation.galActive.get()===sessionId,subscribe:changed=>options.navigation.galActive.subscribe(changed)},resolve:async(sessionId,backgrounds)=>(await options.sourceWidgets.rpc('resolveStageBorrowBackgrounds',{sessionId,backgrounds})).backgrounds})):null;
-                    if(options.statusPanel)views.statusPanel=own(createStageStatusPanel({React:options.React,window,document,...options.statusPanel,sfx,fillInput:choices.fill,toast:views.toasts.push,stageEnterPage:controls.stageEnterPage,useFaces:views.sourceWidgets.useFaces,borrows}));
+                    if(options.statusPanel)views.statusPanel=own(createStageStatusPanel({React:options.React,window,document,...options.statusPanel,sfx,fillInput:choices.fill,toast:views.toasts.push,stageEnterPage:controls.stageEnterPage,useFaces:views.sourceWidgets.useFaces,borrows,leases:host.stageLeases||null}));
                     // 舞台借用: the host's in-memory stageLeases (a gameMode view with presentation 'stage'); the controller reads a
                     // session's lease and mounts its HUD. The clip export host lends none.
                     if(host.stageLeases){
                         const leases=host.stageLeases,characters=options.sourceWidgets.characters;
-                        const {leaseScene,leaseCursor,leaseLightAt}=createStageLeaseScene(options.sourceWidgets.figureResolution);
+                        const {stageAvatarResources}=createStageResourceRunnerModule(options.resourceDependencies || {});
+                        const {leaseScene,leaseCursor,leaseStands,leaseTable,leaseLineFigure,leaseLightAt}=createStageLeaseScene(options.sourceWidgets.figureResolution);
                         // a game's own sound effect plays as the stage's SE (its volume, mute and the one-shot cap: sfx.cjs)
-                        const hud=createStageLeaseHud({React:options.React,ReactDOM:options.ReactDOM,Choices:choices.BorrowChoices,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,
-                            playSound:(url,sound)=>sfx.play(url,undefined,undefined,undefined,1,{...(sound?.loudness?{loudness:sound.loudness}:{}),...(Number.isFinite(sound?.gainDb)?{gainDb:sound.gainDb}:{}),...(Number.isFinite(sound?.volume)?{volume:sound.volume}:{}),layer:sound?.layer==='ui'?'ui':'sfx',trace:{reason:'lease'}}),
-                            searchFigures:async query=>(await options.sourceWidgets.rpc('searchStageFigures',{query})).figures});
-                        views.lease={subscribe:(sessionId,changed)=>leases.subscribe(sessionId,changed),get:sessionId=>leases.get(sessionId),
-                            // emotions through the stage's one mood resolver (bubbleMood over the card's mood list); unknown: none
-                            scene:(scene,{rows,config})=>leaseScene(scene,{rows,normalizeEmotion:raw=>characters.mood(raw,characters.moods(config))?.id}),
-                            async prepare(request, authority, signal) {
-                                const result=await options.sourceWidgets.rpc('getStageLeasePresentation',request);
-                                if(result.status!=='ready' || signal.aborted)return null;
-                                if(result.value.characters.some(figure=>figure.form==='live2d')) {
-                                    const runtime=await options.sourceWidgets.rpc('getLive2dRuntime',{sessionId:request.sessionId});
-                                    result.value.scene.core=runtime?.installed!==false && runtime?.core || '';
-                                }
-                                if(signal.aborted)return null;
-                                return getResourceOwner().prepare(result.value,authority,{signal});
+                        const hud=createStageLeaseHud({React:options.React,ReactDOM:options.ReactDOM,ResizeObserver:options.presentation.ResizeObserver,MutationObserver:options.presentation.MutationObserver,foreground:options.presentation.foreground,Choices:choices.BorrowChoices,Boundary:createStageLeaseBoundary(options.React,host.report),PackImage:options.backlogView.PackImage,
+                            surfaceSounds:views.surfaceSounds,
+                            searchFigures:async (query,prefer)=>(await options.sourceWidgets.rpc('searchStageFigures',{query,prefer})).figures,sounds:options.widgets.sounds,useOverlay:options.leaseHud.useOverlay});
+                        views.lease={pageCast:hud.pageCast,subscribe:(sessionId,changed)=>leases.subscribe(sessionId,changed),get:sessionId=>leases.get(sessionId),
+                            // emotions through the stage's one mood resolver (bubbleMood over the speaker's own mood list); unknown: none
+                            scene:(scene,{rows,config})=>leaseScene(scene,{rows,normalizeEmotion:(raw,alias)=>characters.mood(raw,characters.moods(config,alias))?.id,effects:options.effects.policy}),
+                            async project(request) {
+                                const result=await sessions.readPresentation(request,args=>options.sourceWidgets.rpc('getStageLeasePresentation',args));
+                                return result.status==='ready' ? {...result.value,avatars:stageAvatarResources(result.value.avatars)} : null;
                             },
-                            cursor:leaseCursor,lightAt:leaseLightAt,Hud:hud.StageLeaseHud,Input:hud.StageLeaseInput,inputKey:hud.leaseInputKey,borrows};
+                            cursor:leaseCursor,stands:leaseStands,table:leaseTable,lineFigure:leaseLineFigure,lightAt:leaseLightAt,Hud:hud.StageLeaseHud,layerOpen:hud.layerOpen,Input:hud.StageLeaseInput,inputKey:hud.leaseInputKey,settleDraft:hud.settleDraft,borrows};
                     }
                     views.sessions=sessions=own(createStageSessions({views,navigation:options.navigation,clock:options.sceneServices?.foreground,window,document,startLifetime:startStageClientLifetime,textIndex}));
                     views.controller=own(createStageController({React:options.React,window,document,views,navigation:options.navigation,services:{...(options.controller || {dialogue:{},figures:{}}),ClipStatus:clipExport?.ClipStatus},legacy:options.controllerLegacy || {},options}));

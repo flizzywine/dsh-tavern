@@ -17,7 +17,7 @@ import { cleanDirectorUnits } from './stage-director-text.js'
 import { projectAgentMessageText } from '../../../../lib/domain/runtime-content-projection.js'
 import { stagePageIndex } from '../../../../src/client/stage-page-index.cjs'
 import { prepareStageItems, settledStatData, finalizeStageItems, coreItemIntents } from './stage-items.js'
-import { prepareAssetPackDirector, assetPackDirectorCatalogue, buildAssetPackRequest, nameModSections, nameModCommands, runAssetPackDirector, readAssetPackRecord, readAssetPackPreview, ASSET_PACK_RECORD_FIELD as RECORD, ASSET_PACK_DRAFT_FIELD as DRAFT } from './stage-asset-pack-director.js'
+import { prepareAssetPackDirector, assetPackDirectorCatalogue, buildAssetPackRequest, nameModSections, nameModCommands, runAssetPackDirector, readAssetPackRecord, readAssetPackPreview, foldAssetPackEntries, ASSET_PACK_RECORD_FIELD as RECORD, ASSET_PACK_DRAFT_FIELD as DRAFT } from './stage-asset-pack-director.js'
 import { createStreamingPackDirector } from './stage-streaming-pack.js'
 import { readPluginScene, pluginSceneRefs, pluginSceneCast, pluginSceneRecall, pluginSceneOps, applyPluginScene, rebindPluginScene } from './stage-plugin-scene.js'
 const sceneRefused = (message, code = 'STAGE_SCENE_INVALID') => Object.assign(new Error(message), {code})
@@ -91,11 +91,29 @@ function playerInputBefore(chat, index, raw) {
 }
 
 // Directors write their round into the save beside the game's other work (writer below).
+// A game node's new lines (plugin-game-mode.js gameNodeLines: {speaker?, text, emotion?}) as the round's prose the director
+// reads: a speaker's line in the stage's bubble format, narration as its own paragraph.
+export function gameNodeProse(lines) {
+  const field = value => String(value).replace(/[|｜\r\n]+/g, ' ').trim()
+  return lines.map(line => {
+    const text = String(line.text).replace(/\s*\r?\n\s*/g, ' ').trim()
+    return line.speaker ? '@bubble:' + field(line.speaker) + '|' + field(line.speaker) + '|' + field(line.emotion || '') + '|[' + text + ']' : text
+  }).join('\n\n')
+}
+// The end of a game node's record as the page reads it beside the lease (plugin-game-mode.js view().stage): its digest
+// (the lease projection's key), and the music, weather and held screen look the lease follows where the card gives none.
+export function gameNodeStage(record) {
+  const state = foldAssetPackEntries(readAssetPackRecord(record))
+  return {digest:record.digest, music:state.music || null, weather:state.weather || 'none', screen:state.screen || null}
+}
+
 export function createStageDirector(deps) {
   // an asset's 出现条件 (recall.when) on the card's variables as last settled before the round (core's one reader).
   const settledCondition = (chat,index) => {const variables = settledStatData(chat,index);return when => deps.conditionHolds?.(when,variables) === true}
   const jobs = new Map(), failures = new Map(), tasks = new Set(), versions = new Map(), listeners = new Set(), openingAssets = new Map()
   const streams = new Map(), streamStarts = new Map(), judgeResults = new Map(), retryPreparations = new Map(), openingCommits = new Map()
+  // directors at work on game nodes (directGameNode): the game owns their record, so they are only stopped and drained here
+  const games = new Set()
   const historyCache = createStageHistoryCache({readChanges:deps.readChanges,readRecords:deps.readRecords})
   // A sealed round's read-only observation by the frozen chat view it was read from (stage-chat-cache shares one view per
   // revision): one page's requests (presentation, phone, timer, their authority checks) read the round once. The key holds
@@ -120,6 +138,7 @@ export function createStageDirector(deps) {
     return options.sinceRevision === version.revision ? {unchanged:true,revision:version.revision} : {...body,revision:version.revision}
   }
   function stopAll() {
+    for (const job of games) job.controller.abort(new Error('舞台导演已卸载'))
     for (const job of [...jobs.values(), ...streams.values()]) {
       stop(job)
       if (!job.finishing && streams.get(key({id:job.chatId},job.turn)) === job) dropStream(job)
@@ -133,6 +152,7 @@ export function createStageDirector(deps) {
   function activity(chat) {
     const job = [...jobs.values(), ...streams.values()].find(job => job.chatId === chat.id && job.sessionId === chat.sessionId
       && (job.controller ? !job.controller.signal.aborted : job.pack && !['cancelled','failed','settled'].includes(job.pack.kernel.snapshot().phase)))
+      || [...games].find(job => job.chatId === chat.id && !job.controller.signal.aborted)
     return job ? {operationId:job.stopId, busy:true, phase:'running', role:'stage-director'} : null
   }
   // A stopped director is silent (as upstream): the round keeps what was saved, records no
@@ -852,8 +872,65 @@ export function createStageDirector(deps) {
     const music = catalogue.rows.filter(row => row.ref.kind === 'music' && (!row.excluded || row.excluded === 'no-trigger'))
     return {music, current:baseline?.music ?? null, usage:recentMusicStarts(records)}
   }
+  // A game node (plugin-game-mode.js, a game declaring director: true): the same director over the node's new lines as
+  // its round. It reads the card's assets, model and recall as a story round does; the record is returned, not written:
+  // the game keeps it on its node. previous: the record of the last earlier node that has one (the chain it continues).
+  // No mods, items or 自动素材 here: those follow a story round's settlement, which a game node does not have.
+  // signal: the game stops it when a newer node is committed or the game seeks (stage-state.md); null when stopped.
+  async function directGameNode(chat, {key:gameKey, frameId, lines, previous, signal}) {
+    if (disposed || !chat?.cardPath || !lines?.length || !await deps.assets.hasBindings(chat.cardPath)) return null
+    const assets = await deps.assets.snapshot(chat.cardPath)
+    if (!assets || signal.aborted) return null
+    const round = roundBody([{kind:'markdown',text:gameNodeProse(lines)}],{chatId:chat.id,branchId:chat.timeline?.branchId,turn:0})
+    const {units, pageIndex} = roundUnits(round)
+    const engine = structuredClone(assets.engine)
+    engine.directorModel = await directorSelection(engine.directorModel, chat)
+    if (!engine.directorModel || signal.aborted) return null
+    if (deps.judgeConfig) engine.judge = await deps.judgeConfig(chat)
+    const record = previous ? readAssetPackRecord(previous) : null
+    const greeting = !record && chat.messages.findLast(m => m.role === 'assistant' && m.greeting === true)
+    const target = {chatId:chat.id, sessionId:chat.sessionId, game:{key:gameKey, frameId}, branchId:chat.timeline?.branchId || 'game', revision:0,
+      sourceKey:assetPackDigest(['game', chat.id, gameKey, frameId]), sourceDigest:assetPackDigest(units), predecessorDigest:record?.digest || null}
+    const input = {...assets, automatic:{}, activeStageSkin:deps.activeStageSkin, playerName:chat.macroState?.userName, stateSource:await deps.stateSource?.(chat,assets.raw),
+      condition:settledCondition(chat,chat.messages.length), engine, target, units, imageUnits:round.displayUnits, pageIndex,
+      predecessor:record ? [record] : [], modelInfo:await deps.modelInfo?.(engine.directorModel), record:record || undefined,
+      opening:greeting ? openingOf(assets, greeting).state : undefined}
+    let prepared = prepareAssetPackDirector(input)
+    if (!prepared || signal.aborted) return null
+    if (deps.judge && judgeEnabled(engine.judge)) {
+      const questions = prepared.judgeQuestions
+      const probabilities = await deps.judge.judge({sessionId:chat.sessionId,material:judgeMaterial(engine.judge.preamble,units),questions:questions.map(({id,text}) => ({id,text}))})
+      prepared = prepareAssetPackDirector({...input, judgeRecall:selectJudgeRecall(questions,probabilities,engine.judge)})
+    }
+    const controller = new AbortController(), stopId = 'director:' + (++revision)
+    const job = {chatId:chat.id, sessionId:chat.sessionId, game:frameId, stopId, controller}
+    const stopped = () => controller.abort(signal.reason)
+    signal.addEventListener('abort', stopped, {once:true})
+    games.add(job)
+    const promise = (async () => {
+      try {
+        if (signal.aborted) return null
+        const generate = trace => runAssetPackDirector({prepared, signal:controller.signal, trace, generation:0,
+          getCurrentBinding:() => !disposed && !controller.signal.aborted ? prepared.binding : null,
+          runAgent:request => deps.runAgent({...request, sessionId:chat.sessionId, turn:latestTurn(chat)})})
+        const generated = deps.trace ? await deps.trace.run('stage-director', stopId, generate) : await generate()
+        generated.isCurrent()
+        deps.log?.({kind:'game-director', sessionId:chat.sessionId, game:gameKey, frameId, calls:generated.effect.stats?.calls || 0})
+        return generated.effect
+      } catch (error) {
+        deps.log?.({kind:controller.signal.aborted ? 'director-stopped' : 'director-failure', sessionId:chat.sessionId, game:gameKey, frameId, error:String(error?.message || error)})
+        return null
+      } finally {
+        signal.removeEventListener('abort', stopped)
+        games.delete(job)
+      }
+    })()
+    tasks.add(promise)
+    promise.finally(() => tasks.delete(promise))
+    return promise
+  }
   async function drain() {await Promise.all([...streamStarts.values()]); await Promise.all([...streams.values()].map(job => job.pack?.kernel.drain())); await Promise.all([...tasks])}
-  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel, musicView, placePluginScene,
+  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel, musicView, placePluginScene, directGameNode,
     pendingCount: () => tasks.size + streamStarts.size + retryPreparations.size,
     // Offline migrations use the same input assembler; never run an agent.
     async prepareSnapshot(chat,turn,{authorityOnly = false} = {}) { return (await prepare(chat,turn,{authorityOnly}))?.prepared },

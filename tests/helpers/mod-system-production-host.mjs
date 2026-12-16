@@ -50,7 +50,7 @@ export async function installedFixture(t,{enabled=[]}={}) {
   const api=createTavernPluginApi({modHost:f.production.modHost}),disposers=new Map()
   for(const folder of (await fs.readdir(path.join(f.root,'plugins'))).filter(name=>!name.startsWith('.'))) {
     const plugin=await import(pathToFileURL(path.join(f.root,'plugins',folder,'plugin.mjs')).href)
-    const ctx={fiber:{name:plugin.name},effect(fn){const dispose=fn();disposers.set(plugin.name,dispose);return dispose}}
+    const ctx={fiber:{name:plugin.name},effect(fn){const dispose=fn();disposers.set(plugin.name,dispose);return dispose},provide(){}}
     ctx.tavern=Object.assign(Object.create(api.service),{ctx});plugin.apply(ctx)
   }
   t.after(()=>[...disposers.values()].reverse().forEach(dispose=>dispose()))

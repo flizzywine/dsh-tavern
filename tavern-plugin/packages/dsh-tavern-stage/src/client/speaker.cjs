@@ -3,7 +3,9 @@ function createStageSpeaker({character:findCharacter, resolve, render}) {
 function stageSpeakerRows(characters) {
     return characters.map(figure => ({...figure,actorKey:figure.alias}));
 }
-function stageSpeakerKey(config, rows, row) {
+function stageSpeakerKey(config, rows, row, leaseLine = false) {
+    // A lease carries the actor key already resolved against its borrowed cast.
+    if (leaseLine) return row?.alias || '';
     const figure = row?.kind === 'line' ? findCharacter(config,row) : null;
     return figure ? (figure.ref && resolve(rows,figure.ref).actorKey) || figure.alias : '';
 }

@@ -954,6 +954,10 @@ function useWidgetStage(props) {
     for (const widget of [...available,...historical]) {if (!byRef.has(stageWidgetRefKey(widget.ref))) byRef.set(stageWidgetRefKey(widget.ref),widget);}
     const rows=[...(history?.scope===scope ? history.rows.filter(row=>row.turn<props.turn) : []),currentRow];
     const hasPhone=[...byRef.values()].some(value=>isPhoneRef(value.ref) && value.sourceOnly);
+    const gameInput=props.gameLease?.scene.phone;
+    const game=React.useMemo(()=>gameInput && phoneDevice?.gameSource(gameInput),[gameInput]);
+    const gameKey=game && JSON.stringify([props.sessionId,props.gameLease.owner,props.gameLease.props.revision]);
+    const [gameThread,setGameThread]=React.useState(null);
     const directoryKey=JSON.stringify([scope,props.turn,props.record?.phase,hasPhone]);
     React.useEffect(()=>{
         if (!hasPhone || !props.sessionId) return;
@@ -970,14 +974,15 @@ function useWidgetStage(props) {
     let carriesPage=false;
     const items=[...byRef].slice(0,64).map(([key,value])=>{
         const phone=isPhoneRef(value.ref);
-        const source=value.sourceOnly ? stageWidgetThread({rows,ref:value.ref,cursor,characters:props.config?.characters,visibleText:text,revealed:props.revealed,limited:history?.limited,unavailable:history?.unavailable,
+        const gamePhone=game && phone && available.includes(value);
+        const source=gamePhone ? {...game.project(gameThread),gameKey,busy:props.gameLease.props.busy || props.gameLease.props.paused} : value.sourceOnly ? stageWidgetThread({rows,ref:value.ref,cursor,characters:props.config?.characters,visibleText:text,revealed:props.revealed,limited:history?.limited,unavailable:history?.unavailable,
             ...(phone ? {phoneView:{...phoneView,follow:phoneFollow.current},directory,reads,limits:phoneLimits.scope===readScope ? phoneLimits.values : null} : {})}) : null;
         if (phone && source?.current && source.livePhoneId) phoneFollow.current=source.livePhoneId;
         if (source?.current?.turn===props.turn && source.current.para===cursor.para) carriesPage=true;
         // The player's phone contacts in the directory's (manifest) order, for the phone's 电话 app.
         // Every contact is listed: the phone's 通讯录 has no cap (the prompt's contacts are not read from here).
         if (phone && source && directory) source.contacts=directory.contacts.map(({id,name})=>({id,name}));
-        if (source && context.state?.entries.get(key)?.requestedState==='open' && history?.key!==historyKeyOf(key,phone)) source.historyStatus='loading';
+        if (!gamePhone && source && context.state?.entries.get(key)?.requestedState==='open' && history?.key!==historyKeyOf(key,phone)) source.historyStatus='loading';
         const voiceHandles=new Map();
         if (source) source.messages=source.messages.map(row=>{
             const line=(row.turn===props.turn ? props.pages : rows.find(value=>value.turn===row.turn)?.pages)?.find(line=>line.para===row.para);
@@ -992,7 +997,7 @@ function useWidgetStage(props) {
         const token=mark ? JSON.stringify([currentRow.sourceKey,props.record.token.generation,props.turn,cursor.para]) : value.eventToken;
         // phone.view {threadId|null, phoneId?}: a phone id switches phones (null: back to the reader's own phone, every choice
         // dropped, as when the phone is put away); without one the thread choice is for the phone on screen.
-        const phoneHandlers=phone && source ? {onPhoneView:(threadId,phoneId)=>{
+        const phoneHandlers=gamePhone ? {onPhoneView:setGameThread,onPhoneGame:game.act} : phone && source ? {onPhoneView:(threadId,phoneId)=>{
                 const after=source.current?.id || null;
                 setPhoneView(old=>{
                     if (phoneId===null) return {choice:null,threads:{}};
@@ -1047,7 +1052,14 @@ function useWidgetStage(props) {
     const facePx=phoneOpenWidth ? stageWidgetFacePx(Math.max(phoneOpenWidth,phoneFaceWidth),dpr) : 64;
     const cardUrls=useCardFaces({config:props.config,sessionId:props.sessionId,source:props.source,names:personAliases,px:facePx/dpr});
     const hasCardFace=alias=>Boolean(bubbleCardFace(props.config,alias,props.sessionId));
-    const avatarInputsResolved=avatarInputs.map(([id,alias])=>{const card=cardUrls.get(alias);return [id,card ? JSON.stringify([card,null,facePx]) : null,alias];});
+    // Game contact IDs belong to the card, not the story cast. Use the same named figure and crop as its HUD,
+    // including the off-stage figures. Contact availability only controls the action, never the face.
+    const castFaces=new Map((props.leaseCast || []).map(row=>[row.name,row.face]));
+    const gameFaces=new Map((items.find(item=>item.source?.game)?.source.threads || []).map(row=>['p:'+row.id,castFaces.get(row.name)]));
+    const avatarInputsResolved=avatarInputs.map(([id,alias])=>{
+        const face=gameFaces.get(id),url=gameFaces.has(id) ? face?.src : cardUrls.get(alias);
+        return [id,url ? JSON.stringify([url,face?.crop || null,facePx]) : null,alias];
+    });
     // Independent image budget (stageWidgetAvatarBudget): every listed person's face (lossy WebP at the shown size);
     // missing decoration never delays reading. Thumbnails are kept per image (stageWidgetThumbs),
     // so a new message, page or history read never drops the faces already shown while the new set is prepared.
@@ -1090,7 +1102,7 @@ function useWidgetStage(props) {
     // A person's face already shown stays while a sharper one of the same person is prepared (a wider phone, the card face
     // arriving at the phone's size).
     const shownFaces=React.useRef(new Map()).current;
-    const pendingPerson=new Set(avatarInputsResolved.filter(([,url,alias])=>url ? !stageWidgetThumbs.has(url) && !failedUrls.has(url) : hasCardFace(alias)).map(([id])=>id));
+    const pendingPerson=new Set(avatarInputsResolved.filter(([id,url,alias])=>url ? !stageWidgetThumbs.has(url) && !failedUrls.has(url) : !gameFaces.has(id) && hasCardFace(alias)).map(([id])=>id));
     for (const item of items) if (item.source) {
         item.source.avatars={};
         const face=(id,row)=>{
@@ -1134,6 +1146,7 @@ function useWidgetStage(props) {
     const handheld=Boolean(geometry && phoneModHandheld(geometry.viewport));
     const action=(key,type)=>{
         if(closed)return;
+        if (game && key===PHONE_KEY && ['open','sheet','collapse','hide'].includes(type)) setGameThread(null);
         if (key===PHONE_KEY) phoneClosed.current=['collapse','hide'].includes(type) && phoneRun ? phoneRun.key : null;
         if (type==='open' && portrait && (key!==PHONE_KEY || handheld)) type='sheet';
         if (['open','sheet'].includes(type)) {focusReturn.current=document.activeElement;props.onPause?.();}
@@ -1374,7 +1387,7 @@ function useWidgetStage(props) {
         }
         if (changed) redraw(n=>n+1);
     });
-    return {items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneVoice,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
+    return {openPhone:game && projected.some(item=>isPhoneRef(item.ref) && item.onPhoneGame && !item.checking && !item.failed) ? ()=>action(PHONE_KEY,'open') : undefined,items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneVoice,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
         scroll:event=>{if (scrollOwner && !closed) sandbox.scroll(scrollOwner.identity,event.deltaY,event.deltaMode);},viewport:geometry?.viewport,narrow:geometry?.viewport.width<700,portrait,action,place,clampPlace,adjust,resize,openKey:projected.find(item=>item.requestedState==='open')?.key,
         // The typed text reaches the widgets only while one of them shows this page's line: every typing step re-renders
         // the whole stage, which on other pages only cost a phone's main thread.

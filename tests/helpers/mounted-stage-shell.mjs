@@ -5,14 +5,21 @@ import {stageParagraphs} from '../../tavern-plugin/lib/domain/stage-paragraphs.j
 import {stageDisplayUnits} from '../../tavern-plugin/lib/domain/stage-display-units.js'
 import {stageClientPage} from './stage-client-page.mjs'
 import {withSpriteEmotionSource} from './sprite-emotion-source.mjs'
-// a core client source by its file name
-const read=name=>fs.readFileSync(new URL('../../tavern-plugin/src/client/'+name,import.meta.url),'utf8')
+import {clientSourceUrl} from './client-source.mjs'
+// a client source by its body name (client-source.mjs: the few that moved verbatim into the stage package)
+export const read=name=>fs.readFileSync(clientSourceUrl(name),'utf8')
+export const between=(s,a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)))
+// The face records' still (packFigureStill) and the avatar crop head it reads, as main.js includes them.
+const packAvatarSource=read('../../lib/domain/pack-avatar.cjs')
+export const figureStillSource=between(packAvatarSource,'const PACK_AVATAR_DEFAULT_CROP','// card appearance is intent')+'\n'+between(read('pack-playback.cjs'),'function packFigureStill','// a sprite figure whose outfit')
+// The stage's auto timing (stage-auto-timing.cjs, shared with clip exports); var, since a page may also load the reading block.
+export const autoTimingSource=read('stage-auto-timing.cjs').replace(/^const /gm,'var ')
 // One mounted GalStage from the built stage client (stage-client-page.mjs): the plugin is applied through the
 // same cordis ctx / tavernStageFrontend seam production uses, its sessions read the page's offline host
 // (hostProjection / hostDirection / hostLease, exposed by each test) and a native fixture session. The scene
 // renderer is an instrumented DOM handoff seam (views.scene.Scene); GPU drawing is the perf gate's job.
 // String seams select the source assembly; without seams the shell runs the built client. Page hooks set before it:
-// window.stageLeasesFixture (frontend leases), stageShellOptions (option groups over the offline host's, or host => groups), stageShellScene (the scene
+// window.stageLeasesFixture (frontend leases), stageShellIO (session IO overrides), stageShellOptions (option groups over the offline host's, or host => groups), stageShellScene (the scene
 // renderer instead of the DOM handoff stub), stageShellConfig (the card config the Stage reads) and stageShellStageProps
 // (more Stage props: Choices, Regenerate, choiceProps) and stageShellAssets (session asset inputs over the offline host's:
 // createOwner, service, decode); stageShellDeferMount: the Stage mounts only on window.enterStage() (a stage entered later).
@@ -38,10 +45,13 @@ export const mountedStageShell=({seams=[],stageBuild}={})=>`
     return {version:2,turn,body:roundBody([{kind:'markdown',text}],{chatId:'session',turn,streaming:node.data.status==='running'})};})}});
   const host=window.stageShellNative=stageHost.nativeSession({sessionId:'session',view});
   const wakes=new Set();
-  let mounts=0,unmounts=0;
+  let mounts=0,unmounts=0,presentedScene;
   function GalScene(props){
     React.useEffect(()=>{mounts++;return()=>{unmounts++}},[]);
-    React.useLayoutEffect(()=>props.onPresented?.(props.scene.presentationRevision));
+    React.useLayoutEffect(()=>{
+      presentedScene=props.scene;
+      props.onPresented?.(props.scene.presentationRevision);
+    });
     // The one-shot effects (screen beats, emotes) the stage hands the scene for the page on screen.
     window.stageSceneEffects=(props.scene.effects || []).map(effect => effect.op + ':' + effect.value);
     return React.createElement('div',{className:'fork-gal-scene','data-scene':props.scene.background?.url || '', 'data-ruler':JSON.stringify(props.scene.figureScale)});
@@ -51,7 +61,7 @@ export const mountedStageShell=({seams=[],stageBuild}={})=>`
     created:views=>{views.scene.Scene=window.stageShellScene||GalScene;},
     // the session's settings are the card config the Stage reads (production: the bubble store's card config)
     sessionInputs:()=>stageHost.sessionInputs({native:{...host.native,settings:{get:()=>({config:window.stageShellConfig||{characters:[],voice:{enabled:false},stage:{}}}),load(){},subscribe:()=>()=>{}}},
-      io:{presentation:args=>hostProjection(args),direction:args=>hostDirection(args),watch:(_source,wake)=>{wakes.add(wake);return()=>wakes.delete(wake)}},
+      io:{presentation:args=>hostProjection(args),direction:args=>hostDirection(args),watch:(_source,wake)=>{wakes.add(wake);return()=>wakes.delete(wake)},...window.stageShellIO},
       assets:{service:()=>({leaseMedia:args=>hostLease(args),releaseLease(){}}),...window.stageShellAssets}})});
   if(!client.views)throw new Error('stage client did not mount: '+client.errors.map(args=>String(args[1]?.stack||args[1])).join('\\n'));
   window.wakeDirection=()=>wakes.forEach(wake=>wake());
@@ -65,7 +75,7 @@ export const mountedStageShell=({seams=[],stageBuild}={})=>`
   const target=document.createElement('main');document.body.appendChild(target);const stageRoot=ReactDOM.createRoot(target);
   const enter=()=>ReactDOM.flushSync(()=>stageRoot.render(React.createElement(client.views.controller.Stage,{sessionId:'session',choiceProps:{},data:{config:window.stageShellConfig||{characters:[],voice:{enabled:false},stage:{face:'off',music:false}}},onExit(){},...window.stageShellStageProps})));
   if(window.stageShellDeferMount)window.enterStage=enter;else enter();
-  window.stageProbe={native,state:()=>runtime().getSnapshot(),stats:()=>({mounts,unmounts}),
+  window.stageProbe={native,state:()=>runtime().getSnapshot(),scene:()=>presentedScene,stats:()=>({mounts,unmounts}),
     // the session owner (navigate, replay), as the core's history jumps and the clip export reach it
     owner:()=>client.views.sessions.owner,runtime,
     nodes:(list,run)=>ReactDOM.flushSync(()=>setNodes(list,run)),
@@ -76,3 +86,4 @@ export const mountedStageShell=({seams=[],stageBuild}={})=>`
     dispose(){ReactDOM.flushSync(()=>stageRoot.unmount());client.stop();}};
   })();
 `
+export const shell=mountedStageShell()

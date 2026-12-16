@@ -20,9 +20,10 @@ function bgmSearch(tracks, query) {
 }
 
 // A gameMode lease's scene music (StageScene.music, plugin-api-ui.md 舞台借用): a bound-pack music ref is the session's
-// 导演选曲 while the lease holds, null is silence, anything else (left out) leaves the director's cue in charge.
-function bgmLeaseKey(scene) {
-    const music = scene?.music;
+// 导演选曲 while the lease holds, null is silence, anything else (left out) leaves the director's cue in charge. A game following
+// its own director (director: the lease's game.director, the game view's stage) takes that director's music where the card gives none.
+function bgmLeaseKey(scene, director) {
+    const music = scene?.music === undefined && director ? director.music : scene?.music;
     if (music === null) return null;
     return music && music.kind === 'music' && typeof music.packId === 'string' && typeof music.assetId === 'string' ? bgmKey(music) : undefined;
 }
@@ -199,7 +200,7 @@ function createBgmPlayer({music, session, owner, read, storage, authority, lease
     function set(next) { if (disposed) return; mine = {...mine, ...next}; remember(); void apply(); }
     function leaseChanged() {
         if (disposed) return;
-        const next = active && leases ? bgmLeaseKey(leases.get(active)?.scene) : undefined;
+        const next = active && leases ? bgmLeaseKey(leases.get(active)?.scene, leases.get(active)?.game?.director) : undefined;
         if (next === leaseKey) return;
         leaseKey = next;
         void apply();
@@ -266,7 +267,7 @@ function createBgmPlayer({music, session, owner, read, storage, authority, lease
             }
             if (id !== active || !unwatchLease) {
                 unwatchLease?.(); unwatchLease = null; leaseKey = undefined;
-                if (id && leases) { unwatchLease = leases.subscribe(id, leaseChanged); leaseKey = bgmLeaseKey(leases.get(id)?.scene); }
+                if (id && leases) { unwatchLease = leases.subscribe(id, leaseChanged); leaseKey = bgmLeaseKey(leases.get(id)?.scene, leases.get(id)?.game?.director); }
             }
             active = id; store = next;
             selector?.dispose();

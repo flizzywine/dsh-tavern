@@ -1793,13 +1793,74 @@ test('beforeImagePlan / beforeImageGenerate: the host’s 自动素材 releases 
   await tavern.beforeImagePlan({ gameId: 'g', turn: 4 })
   assert.equal(asked.length, 3)
 })
+test('玩法借用配音：卡内插件只查询本卡局，人物选择不变', { skip: !cordis }, async t => {
+  const own = '/cards/werewolf', other = '/cards/other', requests = []
+  const h = await harness(t, {
+    cardScope: async () => new Map([['werewolf-voice', {cards:[own]}]]),
+    cardPathOf: async id => id === 'werewolf' ? own : other,
+    resolveGame: async id => ({sessionId:id}),
+    stageVoiceLanguage: async (path, args) => { requests.push({path,...args}); return args.figure === null ? null : 'ja' },
+  })
+  let tavern
+  await h.root.plugin({name:'werewolf-voice', inject:['tavern'], apply(ctx) { tavern = ctx.tavern }})
+  const figure = {packId:'11111111-1111-4111-8111-111111111111', figureId:'22222222-2222-4222-8222-222222222222'}
+  const line = {gameId:'werewolf', speaker:' 小夜 '}
+  assert.equal(await tavern.getStageVoiceLanguage({...line, figure}), 'ja')
+  assert.equal(await tavern.getStageVoiceLanguage(line), 'ja')
+  assert.equal(await tavern.getStageVoiceLanguage({...line, figure:null}), null)
+  await assert.rejects(tavern.getStageVoiceLanguage({...line, figure:{packId:figure.packId}}), /人物引用/)
+  await assert.rejects(tavern.getStageVoiceLanguage({...line, gameId:'other'}), {code:'TAVERN_PLUGIN_SCOPE'})
+  assert.deepEqual(requests, [figure, undefined, null].map(figure => ({path:own, speaker:'小夜', figure})))
+})
+
+test('玩法配音共享普通气泡正文规则，仅日语追加按同桌全名确认称呼读音的指令', { skip: !cordis }, async t => {
+  const own = '/cards/own', requests = []
+  const h = await harness(t, {
+    cardScope: async () => new Map([['voice-prompt', {cards:[own]}]]),
+    cardPathOf: async id => id === 'own' ? own : '/cards/other',
+    resolveGame: async id => ({sessionId:id}),
+    stageVoiceLanguage: async (path, {speaker, figure}) => {
+      requests.push({path, speaker, figure})
+      return figure === null ? null : speaker === 'Mira' ? 'ja' : 'en'
+    },
+  })
+  let tavern
+  await h.root.plugin({name:'voice-prompt', inject:['tavern'], apply(ctx) { tavern = ctx.tavern }})
+  const figure = {packId:'pack', figureId:'mira'}, line = {gameId:'own', speaker:' Mira '}
+  const {language, instructions} = await tavern.getStageVoicePrompt({...line, figure})
+  assert.equal(language, 'ja')
+  assert.match(instructions, /personal names.*hiragana or katakana/)
+  assert.doesNotMatch(instructions, /@bubble|\[Voice language:|\{sighs\}/)
+  const bubble = bubbleInstructionPreview({enabled:true, voice:{enabled:true}, characters:[
+    {alias:'mira', name:'Mira', ref:figure, voice:'sample', voiceLang:'ja'},
+  ]}).sections.find(section => section.key === 'voice').text
+  assert.ok(bubble.endsWith('\n' + VOICE_TEXT_INSTRUCTIONS + '\n</voiced_bubbles>'))
+  assert.equal(instructions, [
+    VOICE_TEXT_INSTRUCTIONS,
+    '- For Japanese voiceText, identify the original character by their full name in the cast. First silently confirm how the full name is pronounced in the original work. For a given name or nickname, write only that form in kana, keeping any honorific. Do not guess the reading of an isolated kanji.',
+  ].join('\n'))
+
+  assert.deepEqual(await tavern.getStageVoicePrompt({...line, speaker:'Ren'}), {language:'en', instructions:VOICE_TEXT_INSTRUCTIONS})
+  assert.equal(await tavern.getStageVoicePrompt({...line, figure:null}), null)
+  await assert.rejects(tavern.getStageVoicePrompt({...line, figure:{packId:'pack'}}), /人物引用/)
+  await assert.rejects(tavern.getStageVoicePrompt({...line, gameId:'other'}), {code:'TAVERN_PLUGIN_SCOPE'})
+  assert.deepEqual(requests, [
+    {path:own, speaker:'Mira', figure},
+    {path:own, speaker:'Ren', figure:undefined},
+    {path:own, speaker:'Mira', figure:null},
+  ])
+})
+
 test('玩法借用按名字找人：同一张卡的局可查询，保留找不到人的空位', { skip: !cordis }, async t => {
   const own = '/cards/own', ref = {packId:'pack', figureId:'figure'}
   const h = await harness(t, {
     cardScope: async () => new Map([['lease-cast', {cards:[own]}]]),
     cardPathOf: async id => id === 'own' ? own : '/cards/other',
     resolveGame: async id => ({sessionId:id}),
-    resolveStageFigures: async names => names.map(name => name === '小夜' ? ref : null),
+    resolveStageFigures: async (names, cardPath) => {
+      assert.equal(cardPath, own)
+      return names.map(name => name === '小夜' ? ref : null)
+    },
   })
   let tavern
   await h.root.plugin({name:'lease-cast', inject:['tavern'], apply(ctx) { tavern = ctx.tavern }})

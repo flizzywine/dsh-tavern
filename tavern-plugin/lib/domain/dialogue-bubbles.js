@@ -5,7 +5,7 @@ const { createSpeakerHandleResolver } = figureResolution
 // optional height fields never infer a height for legacy characters.
 import { figureCharacter } from './figure-scale.js'
 import { matchBubbleMood, figureBubbleMoods, bubbleCharacter, effectiveVoiceLanguage, voiceTranslates } from '../../src/client/bubble-line.cjs'
-import { validateFigureEmotions } from '../../packages/dsh-asset-library/lib/asset-packs/figure-emotions.js'
+import { validateFigureEmotions, emotionPromptOptions } from '../../packages/dsh-asset-library/lib/asset-packs/figure-emotions.js'
 import { normalizeStageWidgetTuning } from '../../src/client/widget-contracts.cjs'
 import { updateWorldBookDocument } from './worldbook-resource.js'
 import { BUBBLE_FORMAT_TITLE, LEGACY_BUBBLE_FORMAT_TITLES } from './worldbook-entry-title.js'
@@ -306,11 +306,7 @@ function rosterGroups(current, speakerRows, characters) {
     const rows = figureBubbleMoods([], character.emotions)
       .filter(row => !character.promptEmotionIds || character.promptEmotionIds.includes(row.id))
 
-    // the migration's exact stock sentence is not authored guidance.
-    const variants = rows.map(row => {
-      const note = row.guidance?.trim() || row.note?.trim() || ''
-      return {label:row.label, note:['用于' + row.label + '的表情或动作。', '用于' + row.label + '的动作。'].includes(note) ? '' : note}
-    })
+    const variants = emotionPromptOptions(rows)
     const key = JSON.stringify(variants.map(row => row.label))
     if (!groups.has(key)) groups.set(key, {names:[], lines:[], variants, guidance:new Map()})
     const group = groups.get(key)

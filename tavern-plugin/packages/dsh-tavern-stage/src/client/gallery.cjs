@@ -413,7 +413,21 @@ function CgGallery({sessionId,store,onClose,onExit}) {
         error?h('p',{className:'fork-cg-gallery-error',role:'alert'},icon('warn'),error,h('button',{type:'button',onClick:()=>load()},(globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))):null);
 }
 
-return {Gallery:CgGallery, Image:CgGalleryImage, dispose() {
+// Whether this chat's 回想 has anything to show (a CG of the card's packs, locked or not, or an unlock): the gallery's own list
+// (getCgGallery), its first cell only. Read on a pack revision and again whenever `refresh` changes (the stage menu opening);
+// the last answer stands while a read runs. null until the first answer; a failed read is false (the gallery would show nothing).
+function useGalleryPresence(sessionId,refresh) {
+    const revision=usePackRevision(),[present,setPresent]=React.useState(null),generation=React.useRef(0);
+    useEffect(()=>{
+        const token=++generation.current;
+        rpc('getCgGallery',{limit:1},sessionId).then(result=>result.items.length>0,()=>false)
+            .then(next=>{if(!disposed&&token===generation.current)setPresent(next);});
+        return ()=>{generation.current++;};
+    },[sessionId,revision,refresh]);
+    return present;
+}
+
+return {Gallery:CgGallery, Image:CgGalleryImage, usePresence:useGalleryPresence, dispose() {
     if (disposed) return;
     disposed = true;
     clean([...cleanups]);

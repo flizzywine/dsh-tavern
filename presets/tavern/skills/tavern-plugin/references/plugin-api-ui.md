@@ -56,6 +56,7 @@ ctx.tavernUi.registerGameModeView({
 ```js
 {
   actors: [{ name, emotion?, focus? }],          // 从左到右，最多 4 个
+  tint?: name,                                   // 无台词的整屏选角：仅 MENU 取此 HUD 人物的形象色
   hudNames?: [name],                             // HUD 要显示的座位名单，按顺序
   textbox?: false,                               // 读完台词后整屏显示 HUD
   chrome?: 'card',                               // 和 textbox: false 一起：整屏时菜单和退出由卡画（窄屏布局下全部入口都由卡画），见 hud 的 stageToolsShown
@@ -90,6 +91,8 @@ ctx.tavernUi.registerGameModeView({
 - 玩法后端在生成台词前可调用 `await ctx.tavern.getStageVoicePrompt({ gameId, speaker, figure })`。`speaker` 是发言者名字；手选人物传与舞台一致的 `{ packId, figureId }`，明确未选传 `null`，省略 `figure` 则按本卡人物查询。只查人物绑定，不查询通用声音，也不合成音频。
 - 返回 `{ language, instructions }`。只需语言时读 `language` 即可；需要外语配音时，在同一请求中说明目标语言和输出字段，附上 `instructions`。它与普通气泡共用配音文本规则，日语另提示先确认全名读音，不含气泡格式。舞台不可用、明确未选、引用失效或人物无配音时返回 `null`，继续生成 `text`，不要求 `voiceText`，不要按同名另选声音。
 - 不传 `figures` 时，名字由 `resolveFigureName` 在本卡可用人物里按精确名字或别名解析；多个候选或认不出时不猜。传 `figures` 时，只按该名字明确选择的人物引用借用立绘、头像和包绑定的声音，不按同名人物回退。引用通常来自 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。
+- 后端可用 `ctx.tavern.getStageVoiceLanguage({ gameId, speaker, figure })` 查询这句人物绑定的配音语言（如 `ja`），只返回语言，不返回声音资料。未传 `figure` 时按本卡人物解析；用 `figures` 名单时传入该名字的引用，未选人物就传 `null`。没有自带声音、设为「不配音」或认不出时返回 `null`；不查询通用声音。
+- 若由插件提示模型生成配音文本，改用 `ctx.tavern.getStageVoicePrompt({ gameId, speaker, figure })`。沿用同一人物与配音语言查询，无匹配时返回 `null`，否则返回 `{ language, instructions }`。`instructions` 是与普通气泡同源的配音文本规则，可直接拼入提示，不包含气泡格式或语气标记；输出字段、格式和何时需要配音文本仍由插件决定。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
 - `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲（玩法声明了 `director: true` 时是这一局自己导演选的曲，见下文「跟这一局的导演」）。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。
 - `emotion` 经舞台已有的情绪归一化（本卡情绪表），认不出就不带情绪。

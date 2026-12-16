@@ -1,7 +1,7 @@
 import path from 'node:path'
 import {allocateFigureColor} from '../asset-packs/figure.js'
 import {authorAudioLoudness} from './audio-loudness.js'
-import {migrateCharacterEmotions, matchBubbleMood, figureDefaultEmotion} from '../asset-packs/figure-emotions.js'
+import {migrateCharacterEmotions, matchBubbleMood, figureDefaultEmotion, emotionPromptOptions} from '../asset-packs/figure-emotions.js'
 import {assetContent,assetContentMedia,assetContents,assetDocument} from '../shared/asset-variant-content.js'
 import {assetEntryEnabled,resolveAssetSnapshot,resolveFigureSnapshot} from '../shared/asset-pack-refs.js'
 import {importFigureVariants} from './import-figure-variants.js'
@@ -1656,7 +1656,7 @@ export function createAssetPackService(options) {
         const figure = pack?.figures[ref.figureId]
         if (!figure?.enabled || isModConfigPack(pack)) return null
         const {name, description, guidance} = figure
-        return {name, work:pack.manifest.name, description, guidance}
+        return {name, work:pack.manifest.name, description, guidance, emotions:emotionPromptOptions(figure.emotions)}
       })
     },
     async inspectImportFile({file, copy}) {

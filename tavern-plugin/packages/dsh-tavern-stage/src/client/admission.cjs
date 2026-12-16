@@ -72,14 +72,30 @@ function galEntryBackdropAccepted(state) {
 
 // One entry gate, not a new persistent stage state. Later turns keep the existing
 // incremental group presentation and one-shot ledger; only the first reveal waits.
-function useGalEntry(store, rootRef, heldRef = null) {
+function useGalEntry(store, rootRef, heldRef = null, leaseFrame = null) {
     const [gate, setGate] = React.useState({phase:'pending', failure:null});
-    const presented = React.useRef(-1), backdrop = React.useRef(-1);
+    const presented = React.useRef(-1), backdrop = React.useRef(-1), presentedLease = React.useRef(null);
     React.useEffect(() => {
         if (disposed) return;
         const start = performance.now();
         window.__dshRoundLoadTrace?.mark('stage.mount');
         let timer, shown = false, revealedAt = null, stopped = false, previous, failure = null;
+        // Decode the mounted image, not another copy of its URL. A crop is hidden until PackImage has measured it.
+        const faces = new WeakMap();
+        function faceReady(node) {
+            if (!node.getClientRects().length) return true;
+            const image = node.querySelector('img');
+            if (!image || !image.complete || image.style.visibility === 'hidden' || node.classList.contains('is-waiting')) return false;
+            const src = image.currentSrc;
+            let record = faces.get(image);
+            if (record?.src !== src) {
+                record = {src, done:false};
+                faces.set(image, record);
+                const settled = () => { record.done = true; };
+                image.decode().then(settled, settled);
+            }
+            return record.done && !image.getAnimations().some(animation => animation.animationName === 'fork-gal-picture-in' && animation.playState === 'running');
+        }
         function poll() {
             if (stopped) return;
             const state = store.getSnapshot(), root = rootRef.current, elapsed = performance.now() - start;
@@ -90,7 +106,12 @@ function useGalEntry(store, rootRef, heldRef = null) {
             const drawn = !!root?.querySelector('.fork-gal-box, .fork-gal-stage.is-lease-full > .fork-gal-lease-hud') && document.fonts.status !== 'loading' && images.every(image => image.complete);
             const accepted = !!state.source && galEntryBackdropAccepted(state);
             const base = accepted && galEntryBackdropSettled(state) && drawn;
-            const ready = base && (presented.current === revision || backdrop.current === revision) || galEntryNothingToShow(state) && drawn;
+            const lease = leaseFrame?.current;
+            const frameReady = presented.current === revision && presentedLease.current === lease?.value;
+            const seats = lease && drawn ? [...root.querySelectorAll('[data-lease-face]')] : [];
+            const ready = lease ? drawn && (state.source || state.empty) && (revealedAt !== null || lease.openingReady(seats)) && (frameReady || lease.failed) &&
+                seats.filter(node => !node.classList.contains('is-placeholder')).map(faceReady).every(Boolean)
+                : base && (presented.current === revision || backdrop.current === revision) || galEntryNothingToShow(state) && drawn;
             // A reported error is terminal for this read only when no core work remains and no backdrop could be accepted.
             // An undirected round with usable text and an optional asset warning can still reveal normally.
             const pending = state.pending;
@@ -116,7 +137,7 @@ function useGalEntry(store, rootRef, heldRef = null) {
         poll();
         return stop;
     }, [store]);
-    const onPresented = React.useCallback(revision => { presented.current = revision; }, []);
+    const onPresented = React.useCallback((revision, value) => { presented.current = revision; presentedLease.current = value; }, []);
     const onBackdrop = React.useCallback(revision => { backdrop.current = revision; }, []);
     return {...gate, onPresented, onBackdrop, visible:gate.phase === 'ready'};
 }

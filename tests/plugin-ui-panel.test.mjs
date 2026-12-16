@@ -1,6 +1,10 @@
 import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createPluginHandlers } from '../tavern-plugin/lib/rpc/plugins.js'
+import { createPluginDataStore } from '../tavern-plugin/lib/domain/plugin-data-store.js'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
@@ -11,7 +15,7 @@ const factory = extensions.slice(start, extensions.indexOf('const tavernUiExtens
 
 function load(extra = {}) {
   const context = {
-    React: { createElement: (type, props, ...children) => ({ type, props, children }) },
+    React: { useMemo: fn => fn(), createElement: (type, props, ...children) => ({ type, props, children }) },
     tavernPluginBoundary: () => 'Boundary', tavernPluginAllowed: () => true, DshUi: { IconPuzzleOutlineRegular: 'PluginIcon' }, ...extra
   }
   return vm.runInNewContext(factory + '; createTavernUiExtensions()', context)
@@ -51,7 +55,7 @@ test('插件面板：订阅卡插件作用域与当前卡路径，作用域未�
   const ui = load({
     React: {
       createElement: (type, props, ...children) => ({ type, props, children }),
-      useCallback: fn => fn,
+      useMemo: fn => fn(), useCallback: fn => fn,
       useSyncExternalStore: (subscribe, getSnapshot) => {
         const stop = subscribe(() => {})
         subscribed.push({ stop, value: getSnapshot() })
@@ -110,6 +114,71 @@ test('舞台专用面板无需侧栏，保留全屏尺寸并在卸载时移除',
     assert.equal(panel.render, render)
     dispose()
     assert.equal(ui.stagePanel('game-1', 'table-plugin', 'table'), null)
+  }
+})
+
+test('plugin assets on a panel and a game view use the registering plugin, with the original sync and async results', async () => {
+  const ui = load({tavernPluginAssetUrl: (owner, file) => owner + '/' + file,
+    tavernCardPluginScopes: {get: () => ({travel: ['card']})},
+    rpc: async (method, args) => { assert.equal(method, 'pluginPackAsset'); return {url: args.plugin + '/' + args.ref.path} }})
+  let tab
+  ui.attachHost({betterSidebar: {registerTab(value) { tab = value; return () => {} }}})
+  const plugin = Object.assign(Object.create(ui.service), {ctx: {fiber: {name: 'travel'}}})
+  plugin.registerPanel({id: 'map', title: '地图', stage: true, render() {}})
+  plugin.registerGameModeView({name: 'walk', render() {}})
+  const sidebar = tab.component({scope: {sessionId: 'g'}}).children[0].props.capabilities
+  assert.equal(sidebar.toast, undefined)
+  const ref = {packId: 'p', assetId: 'other', path: 'map/file.png'}
+  for (const {assets} of [sidebar, ui.stagePanel('g', 'travel', 'map').capabilities, ui.gameModeView('travel:walk').capabilities]) {
+    assert.equal(assets.pluginUrl('map.png'), plugin.assetUrl('map.png'))
+    assert.equal(await assets.packUrl(ref), await plugin.packAssetUrl(ref))
+    assert.equal(assets.get, undefined, 'not the document blob resolver')
+  }
+})
+
+test('HUD 与面板的小设置跟注册插件走：跨局共享，与旧插件数据及宿主读写互通', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-panel-data-'))
+  t.after(() => rm(root, {recursive: true, force: true}))
+  const backend = createPluginDataStore({dataRoot: root})
+  const handlers = createPluginHandlers({pluginDataStore: backend, str: String})
+  const ui = load({tavernCardPluginScopes: {get: () => ({travel: ['card']})}, rpc: (method, args) => handlers[method](args)})
+  let tab
+  ui.attachHost({betterSidebar: {registerTab(value) { tab = value }}})
+  const plugin = name => Object.assign(Object.create(ui.service), {ctx: {fiber: {name}}})
+  const travel = plugin('travel'), neighbor = plugin('neighbor')
+  travel.registerPanel({id: 'map', title: '地图', stage: true, render() {}})
+  travel.registerGameModeView({name: 'walk', render() {}})
+  const sidebar = tab.component({scope: {sessionId: 'one'}}).children[0].props.capabilities.store
+  const panel = ui.stagePanel('two', 'travel', 'map').capabilities.store
+  const hud = ui.gameModeView('travel:walk').capabilities.store
+  assert.equal(sidebar.get, undefined, '不是卡页按局存储')
+  await neighbor.savePluginData({scale: 2})
+  assert.equal(await hud.readPlugin(), null)
+  assert.equal(await travel.savePluginData({scale: 1}), undefined)
+  assert.deepEqual(await panel.readPlugin(), {scale: 1})
+  assert.equal(await sidebar.savePlugin({scale: 3}), undefined)
+  assert.deepEqual(await backend.read('travel'), {scale: 3})
+  assert.deepEqual(await hud.readPlugin(), await travel.readPluginData())
+  await assert.rejects(hud.savePlugin(), /savePluginData 需要 data/)
+  await assert.rejects(travel.savePluginData(), /savePluginData 需要 data/)
+  await panel.savePlugin(null)
+  assert.equal(await travel.readPluginData(), null)
+  assert.deepEqual(await neighbor.readPluginData(), {scale: 2})
+})
+
+test('侧栏导航沿用旧 openPanel 的插件归属、返回值和错误，只用当前局', async () => {
+  const ui = load(), opened = []
+  let tab
+  ui.attachHost({betterSidebar: {registerTab(value) { tab = value }}})
+  ui.attachPanelOpener((id, gameId, meta) => { opened.push([id, gameId, meta.page]); return true })
+  const plugin = Object.assign(Object.create(ui.service), {ctx: {fiber: {name: 'travel'}}})
+  plugin.registerPanel({id: 'map', title: '地图', render() {}})
+  for (const gameId of ['one', 'two']) {
+    const {navigation} = tab.component({scope: {sessionId: gameId}}).children[0].props.capabilities
+    assert.equal(navigation.openStagePanel, undefined)
+    assert.equal(await navigation.openSidebarPanel('map', {page: 2}), await plugin.openPanel('map', gameId, {page: 2}))
+    assert.deepEqual(opened.splice(0), Array(2).fill(['tavern-plugin:travel:map', gameId, 2]))
+    await assert.rejects(navigation.openSidebarPanel('map', 'bad'), /meta/)
   }
 })
 

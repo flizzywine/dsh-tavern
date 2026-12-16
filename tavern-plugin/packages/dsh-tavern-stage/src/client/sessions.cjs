@@ -21,9 +21,9 @@ const sessions = {
             }
             return live2dRead.value;
         };
-        const readPresentation = async args => {
+        const readPresentation = async (args, read = io.presentation) => {
             const runtime = live2dRuntime(args.sessionId);
-            const result = await io.presentation(args);
+            const result = await read(args);
             if (result.status === 'ready' && result.value.characters.some(figure => figure.form === 'live2d')) {
                 result.value.scene = {...result.value.scene,core:live2dReady(await runtime)};
             }
@@ -31,6 +31,7 @@ const sessions = {
         };
         stop=startLifetime(({own}) => {
         const resourceOwner = assets.createOwner({service:assets.service,decode:assets.decode});
+        this.readPresentation = readPresentation;
         this.resourceOwner = resourceOwner;
         own(() => { if (this.resourceOwner === resourceOwner) this.resourceOwner = null; });
         own(() => resourceOwner.dispose());

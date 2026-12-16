@@ -26,14 +26,17 @@
 ## 自定义玩法 `gameMode`
 
 检查 `ctx.tavern.capabilities?.gameMode === 1`，再注册
-`ctx.tavern.gameMode({ name, title, version, create, advance, project, foreground? })`。
+`ctx.tavern.gameMode({ name, title, version, create, advance, project, foreground?, prepare?, director? })`。
 `name` 使用小写字母开头的 1–64 位字母、数字、点、下划线或连字符；`version` 是存档协议的正整数版本，不是插件包的版本字符串。注册随插件卸载撤销。
 
 - `create({ gameId, input, signal, agent })` 创建本局；`advance({ gameId, state, input, signal, agent })` 推进行动。返回 `{ state, events?, turnEnd? }`，`events` 为数组。参数为独立副本，成功后状态与事件一起保存。`turnEnd: false` 表示这一轮还没结束（见下文「轮次与回退」）。
 - `project({ state })` 返回玩家可见的 JSON。秘密只留在服务端 `state`，页面只接收投影。此回调应为快速确定性的纯计算。
 - 可选 `foreground({ data })` 把投影转换为非空文本，呈现在原生聊天中。只使用传入的可见数据；正文上限 2 MiB。重启后读取玩法会恢复并同步尚未加载的原生会话。
+- 可选 `director: true`：这一局每推进一个节点都跑一次舞台导演，和故事卡同一个导演、同一套素材和同一个开关（本卡对话气泡和舞台导演都开着时才跑，用舞台导演的模型，按次计费）。适合可以自由探索、场景跟着剧情变的卡；狼人杀这类固定舞台、由卡自己摆场景的卡不要声明。导演读的是**这个节点新增的台词**：`create` 或 `advance` 提交后，宿主比较新旧两个节点的投影 `project()` 里的 `lines`（就是舞台借用的 `StageScene.lines`：`{ id, speaker?, text, emotion? }`，`id` 稳定），上一个节点没有的 `id` 就是新台词，有 `speaker` 的当作这个人说的话，没有的当作旁白。所以声明了 `director` 的卡，投影里要带 `lines`，每句的 `id` 一旦给出就不再变；没有新台词的节点不跑导演。导演的记录存在这个节点上，回退、分支、导入导出和复制都跟着玩法走，下一个节点从上一条记录接着导；提交新节点或回退时还没导完的那一次会停下，导演失败不影响已提交的节点。借用舞台时卡没给的背景、在场人物、音乐、天气和滤镜跟这个导演，见 plugin-api-ui.md「舞台借用」。
 - `agent({ id, member?, system, prompt })` 返回 `{ text, ... }`，使用本局后台模型。`id` 标识本次逻辑角色；上下文由插件显式提供，不继承普通故事、世界书或工具。DSH 自身可能附带工作目录等运行信息。
-- 需要持久角色时，先用已有的 `ctx.tavern.member({ name, title })` 注册，再将该名称传入 `agent` 的 `member`。同一局、同一插件成员复用持久子会话。每次调用会重建上下文，插件必须从当前 `state` 提供角色记忆，避免回退后的未来知识残留。省略 `member` 时不保证复用会话。
+- 需要复用会话但不保留旧消息时，用 `ctx.tavern.member({ name, title })` 注册，再将该名称传入 `agent` 的 `member`。每次调用会重建上下文，插件必须从当前 `state` 提供角色记忆。省略 `member` 和 `conversation` 时不保证复用会话。
+- 检测 `ctx.tavern.capabilities?.gameModeAgentConversation === 1` 后，`create`、`advance` 和 `prepare` 可调用 `agent({ id, system, prompt, onText?, conversation: { title, chapter, opening?, compactionPrompt?, selection? } })`，不同时传 `member`。同一 `id` 只用于同一个角色，且不能并发行动。需要重开后不继承时，换一个含新局编号的 `id`；需要跨局续接时保留角色键，只换 `chapter`。每次传固定的 `system` 前缀，把动态视角放入 `prompt`。`title` 用于子会话列表；`chapter` 是阶段标识，两者均最多 120 字。第一次行动或阶段变化时可用 `opening`（最多 20000 字）补充开场。省略 `compactionPrompt` 时不自动压缩；传入时替换压缩指令但保留宿主默认阈值及保留策略。`selection` 形如 `{ provider, model, reasoningEffort? }`，默认使用后台模型。连续会话和 `modelText` 共用模型提供商队列；`onText` 收到累计文本。
+- 只有通过卡端校验且实际采用回复后，才在 `create` 或 `advance` 调用 `acceptAgent(result)`。传入 `agent` 返回的原对象（含 `text`、可选 `usage`）；预生成时将原对象连同解析结果一起从 `prepare` 返回，经 `await prepared()` 取得，不要复制。逐个采用并行候选；未通过校验或未采用的候选不调用 `acceptAgent`。即使调用了 `acceptAgent`，会话边界也仅随成功提交的玩法节点保存。回退读取所选节点的历史；复制或导入的新存档从空历史开始。卡仍负责只提交当前角色获准看到的信息。
 
 前端通过 [registerGameModeView](plugin-api-ui.md#registergamemodeview-name-render-presentation-lobby) 注册行动界面。玩法激活后，普通故事生成输入被拒绝，玩家通过玩法界面提交结构化行动。
 

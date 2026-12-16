@@ -77,9 +77,9 @@ export async function createOptionalStage(core,{enabled=true,load,onStatus=()=>{
     if (state !== 'ready') await core.ensureStage?.()
     return runtime ? runtime.assets.assetRuntime.leaseVoiceLanguage(cardPath, speaker) : null
   }
-  const resolveLeaseFigures = async names => {
+  const resolveLeaseFigures = async (names, cardPath) => {
     if (state !== 'ready') await core.ensureStage?.()
-    return runtime ? runtime.assets.assetRuntime.resolveLeaseFigures(names) : names.map(() => null)
+    return runtime ? runtime.assets.assetRuntime.resolveLeaseFigures(names, cardPath) : names.map(() => null)
   }
   const api = Object.freeze({assets:{cardStageMode,cardSpeech,leaseVoiceLanguage,resolveLeaseFigures},foregroundMods,enable,disable,
     cards(bindings) {

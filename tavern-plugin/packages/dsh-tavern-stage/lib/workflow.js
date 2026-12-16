@@ -25,6 +25,15 @@ export function createStageWorkflow({workflow, chatHeaderForSession, dialogueBub
     condition:'开启对话气泡与舞台模式时',enabled:({gameId})=>enabled(gameId),run:({gameId})=>directRound(gameId),
     cancelOn:'turn-discarded',cancel:({gameId,turn})=>{if(active)stageDirector.cancel({sessionId:String(gameId)},turn)}})
   return {
+    // A game node (plugin-game-mode.js, a game declaring director: true) directed like a round, under the same switch: 对话气泡
+    // and 舞台导演 on for the card. Returns the node's record, or null (off, stopped or failed).
+    async directGameNode({gameId, key, frameId, lines, previous, signal}) {
+      if (!await enabled(gameId) || signal.aborted) return null
+      const chat = await chatForSession(String(gameId))
+      const config = chat && await dialogueBubbles.read(chat.cardPath)
+      if (!active || signal.aborted || config?.enabled !== true || config.stage?.director !== true) return null
+      return stageDirector.directGameNode(chat, {key, frameId, lines, previous, signal})
+    },
     async settlementQueued(chatId,signal) {
       if (!active || signal?.aborted) return
       const header = (await chatPersistence.readSlice(chatId,[],['sessionId']))?.chat

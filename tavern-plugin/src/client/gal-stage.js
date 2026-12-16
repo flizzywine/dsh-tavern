@@ -183,6 +183,8 @@ function bindStageViews(createViews) {
             pictures:{use:useStagePictures}},
         // Clip export (clip-export.cjs) lives in the stage package; these are the core names it uses.
         clipExport:{rpc,Icon,Spinner,EmptyState,overlayEscape,useOverlay,InlineField},
+        // 舞台借用 (lease-hud.cjs): a card's popovers (useLayer) and the figure suggestion list join the one popup stack.
+        leaseHud:{useOverlay},
         controllerLegacy:{film:stageFilm,background:useBgManualScene,widgetTheme:useWidgetTheme,entryContext:stageEntryContextType,entryStore:createStageEntryStore},
         // 设置 › 舞台 (stage global-settings.js): the page's core rows and controls (modules/global-settings.js).
         globalSettings:stageGlobalSettingsOptions,

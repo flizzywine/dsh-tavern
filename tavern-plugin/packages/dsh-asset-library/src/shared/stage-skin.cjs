@@ -174,14 +174,16 @@ const skinArtHint = skinObject({action:skinEnum(['backlog','auto','skip','menu']
 // narrow = the button's own phone art (640px
 // and less) - image / on at scale, its top and its left or right edge in the phones' touch unit (design px), instead of the
 // design image hung from the top edge; no key cap there.
-const skinArtButtonNarrow = value => skinObject({image:skinImage,on:skinImage,scale:skinScale,left:skinPx,right:skinPx,top:skinPx},['image','top'])(value)
+const skinArtButtonNarrow = value => skinObject({image:skinImage,on:skinImage,tint:skinImage,scale:skinScale,left:skinPx,right:skinPx,top:skinPx},['image','top'])(value)
     && Object.hasOwn(value,'left') !== Object.hasOwn(value,'right');
 const skinArtButton = value => skinObject({image:skinImage,on:skinImage,disabled:skinImage,tint:skinImage,scale:skinScale,hint:skinArtHint,narrow:skinArtButtonNarrow,left:skinPx,right:skinPx,top:skinPx,bottom:skinPx},['image'])(value)
     && Object.hasOwn(value,'left') !== Object.hasOwn(value,'right') && Object.hasOwn(value,'top') !== Object.hasOwn(value,'bottom');
 // the quick actions a skin may draw on the stage (art.buttons, modes.<id>.buttons, hud hide lists); keys = the stage's
 // shortcut list (the menu's 快捷键), e.g. a game's HELP print.
 const SKIN_BUTTON_ACTIONS = ['backlog','auto','skip','menu','keys'];
-const skinArtButtons = skinObject(Object.fromEntries(SKIN_BUTTON_ACTIONS.map(action => [action,skinArtButton])));
+// Only the stage MENU has a separate portrait mask. Mode controls are wide-only.
+const skinArtButtons = (stageMenu = false) => skinObject(Object.fromEntries(SKIN_BUTTON_ACTIONS.map(action => [action,
+    button => skinArtButton(button) && (!button.narrow?.tint || (stageMenu && action === 'menu' && Boolean(button.tint)))])));
 // a still image placed like a button (the original's HUD print that
 // has no action here, e.g. the Vita HELP label); never focusable; scale as a button's.
 const skinArtDecor = value => skinObject({image:skinImage,scale:skinScale,left:skinPx,right:skinPx,top:skinPx,bottom:skinPx},['image'])(value)
@@ -319,6 +321,15 @@ const skinItem = value => skinObject({frame:skinImage,box:skinArray(skinPx,4,4),
 // type's mark image, all four or none, drawn mark [centre x, height] CSS px from the plate's left edge, vertically centred
 // (on the tab the left slice draws); without marks the engine's inline marks stay.
 const TOAST_TYPES = ['info','success','warning','error'];
+// parts: named frames a leased game's own panel draws in this skin's art (a command card, a tab, a confirm button, a plate):
+// each its image, 9-sliced by slice [top, right, bottom, left] image px; body [x0, y0, x1, y1] = the rectangle (image px) the
+// element's own box stands for, the rest (flourishes, glow) overhanging it; middle [x0, x1] = a fixed centre a plate is
+// stretched on both sides of (a gem). The stage sets their numbers as --gal-part-<name>-* on the stage and names them to the
+// game's HUD (props.parts); what the name means is the game's (plugin-stage.md). Up to 64.
+const skinPartName = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(value);
+const skinParts = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length >= 1 && Object.keys(value).length <= 64
+    && Object.entries(value).every(([name,part]) => skinPartName(name) && skinObject({image:skinImage,slice:skinSliceEdges,body:skinArray(skinNumber(0,8192),4,4),middle:skinArray(skinNumber(0,8192),2,2)},['image','slice','body'])(part)
+        && part.body[0] < part.body[2] && part.body[1] < part.body[3] && (!part.middle || part.middle[0] < part.middle[1]));
 const skinToastArt = value => skinObject({plates:skinObject({info:skinImage,success:skinImage,warning:skinImage,error:skinImage},['info']),slice:skinSliceEdges,
     marks:skinObject(Object.fromEntries(TOAST_TYPES.map(type => [type,skinImage])),TOAST_TYPES),mark:skinArray(skinNumber(1,512),2,2)},['plates','slice'])(value)
     && !value.marks === !value.mark;
@@ -334,7 +345,8 @@ const skinStatement = skinObject({font:skinNumber(8,512),pitch:skinNumber(8,1024
     halo:skinHalo,weight:skinEnum([400,500,600,700,800,900]),places:skinObject({plain:skinPlace,left:skinPlace,center:skinPlace,right:skinPlace},['plain'])},['font','pitch','width','lines','places']);
 // quick actions the original draws only in this mode (the debate's fast-forward
 // next to its clock), as art.buttons and placed the same way; shown while the mode is on.
-const skinModeButtons = value => skinArtButtons(value) && Object.keys(value).length >= 1;
+const skinModeButtonSet = skinArtButtons();
+const skinModeButtons = value => skinModeButtonSet(value) && Object.keys(value).length >= 1;
 // the HUD while the mode is on - hide: art.buttons put away;
 // beside: the mode's buttons stand in one row just left of the stage timer while one shows (their own places otherwise),
 // gap design px between the row and the timer (negative: the images' transparent margins overlap), centred on it.
@@ -387,16 +399,39 @@ const SKIN_MENU_ACTIONS = ['resume','backlog','auto','skip','gallery','latest','
 const SKIN_MENU_ALWAYS = ['resume','backlog','gallery','config','keys','leave'];
 // label: this tile's own label y (a placed lens slot's caption under its image).
 const skinMenuTile = skinObject({image:skinImage,focus:skinImage,at:skinArray(skinPx,2,2),bare:value => value === true,label:skinObject({y:skinPx},['y'])},['image']);
+// A row of the card's (page:<id>, a page with menu: true; game:<id>, a leasing game's scene menu row) by its own id: a skin made
+// for one card draws that card's rows too.
+const skinMenuItemId = key => SKIN_MENU_ACTIONS.includes(key) || /^(page|game):[A-Za-z0-9_-]{1,40}$/.test(key);
 const skinMenuTileArt = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length >= 1
-    && Object.entries(value).every(([key,tile]) => SKIN_MENU_ACTIONS.includes(key) && skinMenuTile(tile) && (!tile.at || SKIN_MENU_ALWAYS.includes(key)) && (!tile.bare || !!tile.at));
-const skinMenuTiles = skinObject({x:skinPx,y:skinPx,w:skinNumber(16,2048),h:skinNumber(16,2048),pitch:skinArray(skinNumber(0,2048),2,2),cols:skinNumber(1,6,true),fit:skinNumber(16,4096),
+    && Object.entries(value).every(([key,tile]) => skinMenuItemId(key) && skinMenuTile(tile) && (!tile.at || SKIN_MENU_ALWAYS.includes(key)) && (!tile.bare || !!tile.at));
+// groups: the rows in three groups - story (resume backlog auto skip gallery latest
+// regenerate), tools (the card's page: / game: rows) and system (config keys leave) - each group headed by a band across the
+// grid: the rule image stretched over the band's width, the caption words
+// (captions.<group>; a group without words has a bare rule) on the plate image (its natural size, centred) at font px in ink
+// (ground: the plate's colour, checked for 4.5:1), the group's tiles below it; gap = the extra design px between groups. A grouped grid keeps its size
+// (no fit / minScale) and places every row (no at).
+const STAGE_SKIN_MENU_GROUPS = Object.freeze(['story','tools','system']);
+const skinMenuGroups = skinObject({captions:skinObject(Object.fromEntries(STAGE_SKIN_MENU_GROUPS.map(group => [group,value => skinText(value) && value.length <= 8]))),
+    // card: each group on its own card - the image nine-sliced behind the group's caption
+    // and tiles (slice image px, out [top, right, bottom, left] design px past them), the caption a tab on its top edge.
+    rule:skinImage,card:value => skinObject({image:skinImage,slice:skinSliceEdges,out:skinArray(skinNumber(0,1024),4,4)},['image','slice','out'])(value),
+    // align start: the caption quiet words at the
+    // group's top-left - inside its card, past its rounded corner - instead of centred.
+    align:skinEnum(['center','start']),
+    plate:skinImage,font:skinNumber(8,256),ink:skinColor,ground:skinColor,gap:skinNumber(0,512)},['captions','font']);
+// panel: an image nine-sliced behind the grid as large as its rows (slice image px, out = how far it reaches past the grid
+// [top, right, bottom, left] design px) - the sheet sized to the menu instead of a fixed one.
+const skinMenuPanel = skinObject({image:skinImage,slice:skinSliceEdges,out:skinArray(skinNumber(0,1024),4,4)},['image','slice','out']);
+const skinMenuTiles = value => skinMenuTilesFields(value) && (!value.groups || value.fit === undefined && !Object.values(value.art).some(tile => tile.at));
+const skinMenuTilesFields = skinObject({x:skinPx,y:skinPx,w:skinNumber(16,2048),h:skinNumber(16,2048),pitch:skinArray(skinNumber(0,2048),2,2),cols:skinNumber(1,6,true),fit:skinNumber(16,4096),groups:skinMenuGroups,panel:skinMenuPanel,
     // number: the tiles numbered 01, 02, ... in the menu's order at x, y (cell px), font px, ink / focusInk, an
     // outline stroke; tilt: each tile's own small angle, cycled by its place in the menu; lift: the focused tile's scale and rise.
     // plainFocus: the plain tile under focus; minScale: the capacity floor - past it the grid scrolls inside fit.
     offset:skinArray(skinPx,2,2),art:skinMenuTileArt,plain:skinImage,plainFocus:skinImage,minScale:skinNumber(.3,1),hover:skinHighlight,
     number:skinObject({x:skinPx,y:skinPx,font:skinNumber(8,512),ink:skinColor,focusInk:skinColor,stroke:skinObject({color:skinColor,width:skinNumber(0,16)},['color','width'])},['x','y','font']),
     tilt:skinArray(skinNumber(-10,10),1,8),lift:skinObject({scale:skinNumber(.8,1.3),dy:skinNumber(-64,64)}),
-    label:skinObject({y:skinPx,font:skinNumber(8,256),ink:skinColor,focusInk:skinColor,lead:skinNumber(1,3),weight:skinEnum([400,500,700]),halo:skinHalo,align:skinEnum(['start','center']),x:skinPx,
+    // label.whole: focusInk takes the whole label under focus (words on a dark focus tile), not only its first glyph.
+    label:skinObject({y:skinPx,font:skinNumber(8,256),ink:skinColor,focusInk:skinColor,lead:skinNumber(1,3),whole:value => value === true,weight:skinEnum([400,500,700]),halo:skinHalo,align:skinEnum(['start','center']),x:skinPx,
         stroke:skinObject({color:skinColor,width:skinNumber(0,16)},['color','width'])},['y','font'])},
     ['x','y','w','h','pitch','cols','art','label']);
 const skinMenuFrame = skinObject({image:skinImage,x:skinPx,y:skinPx,scale:skinScale,rotate:skinNumber(-45,45)},['image','x','y']);
@@ -426,12 +461,13 @@ const skinMenuPoses = skinArray(skinObject({x:skinNumber(-256,256),rot:skinNumbe
 // rows.icons (邦邦, owner 11-20 「补充上 icon」): each action's own icon on its bar (the original's menu buttons carry one), keyed
 // by the menu's action ids, drawn size design px square with its left edge icon.x from the bar's start, centred on the bar.
 const skinMenuIcons = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length >= 1
-    && Object.entries(value).every(([key,image]) => SKIN_MENU_ACTIONS.includes(key) && skinImage(image));
+    && Object.entries(value).every(([key,image]) => skinMenuItemId(key) && skinImage(image));
 const skinMenuNarrowRows = value => skinObject({images:skinObject({plain:skinImage,focus:skinImage,off:skinImage},['plain','focus']),slice:skinSlice,text:skinArray(skinNumber(0,4096),3,3),font:skinNumber(8,256),x:skinNumber(0,4096),y:skinPx,gap:skinNumber(0,512),slant:skinNumber(-256,256),poses:skinMenuPoses,
     // cols: the bars as a grid of tiles, that many to a row (the wide tiles' grid on a phone); icon.place top: each icon centred
     // above its words, x then the space between them.
     cols:skinEnum([2,3]),
-    icons:skinMenuIcons,icon:skinObject({x:skinNumber(0,1024),size:skinNumber(8,512),place:skinEnum(['start','top'])},['x','size'])})(value) && !value.icons === !value.icon;
+    // icon.focus light: the icon drawn white on the focused bar (a dark icon on a dark focus bar)
+    icons:skinMenuIcons,icon:skinObject({x:skinNumber(0,1024),size:skinNumber(8,512),place:skinEnum(['start','top']),focus:skinEnum(['light'])},['x','size'])})(value) && !value.icons === !value.icon;
 const skinMenuNarrow = skinObject({unit:skinNumber(0.05,0.5),sheet:skinImage,anchor:skinEnum(['middle']),
     rows:skinMenuNarrowRows,
     title:skinObject({x:skinPx,y:skinPx,scale:skinNumber(.25,4)}),signal:skinObject({x:skinPx,y:skinPx},['x','y'])},['unit']);
@@ -759,8 +795,10 @@ const skinArtShape = skinObject({
     // (one colour, or [at rest, under the pointer / focus] for a body that lights up). field: the 自由输入 row past one line -
     // line (unset) keeps the bar one line high, the text scrolling with its latest line in view; grow = the bar grows to five
     // lines and then scrolls, for a bar whose end slices stretch cleanly (plain rims, no medallion or flourish drawn there).
+    // dim: the original darkens everything but the menu while it offers something - the scene and its figures at 1 - dim
+    // brightness, every layout (unset: the scene stays as it is).
     choices:value => skinObject({images:skinObject({plain:skinImage,off:skinImage,alt:skinImage},['plain']),slice:skinSlice,text:skinArray(skinNumber(0,4096),3,3),band:skinArray(skinNumber(0,4096),2,2),
-        font:skinNumber(8,256),pitch:skinNumber(8,512),gap:skinNumber(-512,512),center:skinNumber(0,4096),anchor:skinEnum(['stage','above-box']),field:skinEnum(['line','grow']),x:skinNumber(0,8192),align:skinEnum(['left','center','right']),tilt:skinArray(skinNumber(-15,15),2,2),stagger:skinArray(skinNumber(-512,512),2,2),tint:skinImage,
+        font:skinNumber(8,256),pitch:skinNumber(8,512),gap:skinNumber(-512,512),center:skinNumber(0,4096),anchor:skinEnum(['stage','above-box']),field:skinEnum(['line','grow']),dim:skinNumber(0,.9),x:skinNumber(0,8192),align:skinEnum(['left','center','right']),tilt:skinArray(skinNumber(-15,15),2,2),stagger:skinArray(skinNumber(-512,512),2,2),tint:skinImage,
         tool:tool => skinObject({image:skinImage,x:skinNumber(0,4096),h:skinNumber(8,1024),tint:skinImage,send:skinImage,button:skinButtonArt,ink:ink => skinColor(ink) || skinArray(skinColor,2,2)(ink)},['x','h'])(tool)
             && (tool.button ? !tool.image && !tool.send && !tool.tint : Boolean(tool.image && tool.send) && !tool.ink),
         // number: each suggestion row numbered 01, 02, ... centred at x on the bar (its cell drawn in the bar images).
@@ -772,7 +810,7 @@ const skinArtShape = skinObject({
     // The existing quick actions drawn on the stage: backlog (LOG), auto and skip; menu = the stage menu (Esc), the one entry
     // to everything the original lacks (it replaces quickMenu's fold control on wide stages; narrow ones keep the fold);
     // keys = the stage's shortcut list (the menu's 快捷键).
-    buttons:skinArtButtons,
+    buttons:skinArtButtons(true),
     // the stage menu drawn as the original's own menu screen (skinMenu above).
     menu:skinMenu,
     // the backlog, CONFIG and voice controls drawn as the original's (skinBacklog above).
@@ -789,6 +827,8 @@ const skinArtShape = skinObject({
     item:skinItem,
     // The card pages' toasts drawn as the skin's own plates and marks (skinToastArt above).
     toast:skinToastArt,
+    // A leased game's panel pieces drawn in this skin's frames (skinParts above).
+    parts:skinParts,
     // A static image or equal-cell sheet replaces the entry wheel once the skin bundle arrives.
     // Frame timing and placement are declarative; bundled SVG remains inert.
     // `parts`: 2-4 marks drawn as one unit, each with its own image and motion,
@@ -1165,7 +1205,9 @@ function validateStageSkin(value, at = 'art') {
         // toast.paint: the words on the toast's ground; the mark (non-text) at 3:1.
         ...(value.toast?.paint ? [[value.toast.paint.fg,value.toast.paint.bg,4.5],[value.toast.paint.accent,value.toast.paint.bg,3]] : []),
         // art.menu.glyphTiles: each tile's glyph on its own ground.
-        ...(value.art?.menu?.glyphTiles?.tiles || []).map(tile => [tile.ink,tile.ground,4.5])];
+        ...(value.art?.menu?.glyphTiles?.tiles || []).map(tile => [tile.ink,tile.ground,4.5]),
+        // art.menu.tiles.groups: the caption words on their plate.
+        ...(value.art?.menu?.tiles?.groups?.ink ? [[value.art.menu.tiles.groups.ink,value.art.menu.tiles.groups.ground,4.5]] : [])];
     if (pairs.some(([a,b,min]) => a && (!b || skinContrast(a,b)+1e-6 < min))) throw Object.assign(new Error('Skin text contrast is unsafe'),{code:'SKIN_CONTRAST'});
     // art.backlog.plates: every plate image's ink on its own ground.
     for (const [role,plate] of Object.entries(value.art?.backlog?.plates || {})) plate.images.forEach(({ink,ground},index) => {
@@ -1224,10 +1266,10 @@ function validateStageSkin(value, at = 'art') {
     if (value.devices) for (const side of Object.keys(value.devices)) validateStageSkin(stageSkinForDevice(value,side),'devices.' + side + '.art');
     return value;
 }
-function stageSkinArtFiles(art) {return [...(art?.spinner ? art.spinner.parts ? art.spinner.parts.map(part => part.image) : [art.spinner.image] : []),...Object.values(art?.textbox?.images || {}),...Object.values(art?.textbox?.tint?.masks || {}),...Object.values(art?.choices?.images || {}),...[art?.choices?.tint,art?.choices?.tool?.image,art?.choices?.tool?.tint,art?.choices?.tool?.send,art?.choices?.focus?.image,art?.choices?.focus?.alt,art?.choices?.hover?.image,art?.choices?.hover?.alt].filter(Boolean),...stageSkinButtonFiles(art?.choices?.tool?.button),...(art?.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImageOf(art?.textbox?.next),art?.nameplate?.image].filter(Boolean),...Object.values(art?.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on].filter(Boolean)),
+function stageSkinArtFiles(art) {return [...(art?.spinner ? art.spinner.parts ? art.spinner.parts.map(part => part.image) : [art.spinner.image] : []),...Object.values(art?.textbox?.images || {}),...Object.values(art?.textbox?.tint?.masks || {}),...Object.values(art?.choices?.images || {}),...[art?.choices?.tint,art?.choices?.tool?.image,art?.choices?.tool?.tint,art?.choices?.tool?.send,art?.choices?.focus?.image,art?.choices?.focus?.alt,art?.choices?.hover?.image,art?.choices?.hover?.alt].filter(Boolean),...stageSkinButtonFiles(art?.choices?.tool?.button),...(art?.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImageOf(art?.textbox?.next),art?.nameplate?.image].filter(Boolean),...Object.values(art?.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
     ...(art?.nameplate?.band ? [art.nameplate.band.image] : []),...Object.values(art?.cast || {}).flatMap(entry => [entry.box,entry.plate,entry.band?.image].filter(Boolean)),...(art?.decor || []).map(item => item.image),
     ...stageSkinScreenFiles(art),...(art?.portrait?.frame ? [art.portrait.frame.image,art.portrait.frame.glass,art.portrait.frame.back,art.portrait.frame.speaking,art.portrait.frame.tint].filter(Boolean) : []),...(art?.portrait?.placeholder?.image ? [art.portrait.placeholder.image] : []),...(art?.item ? [art.item.frame,art.item.gain?.toast?.image].filter(Boolean) : []),
-    ...(art?.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : [])];}
+    ...(art?.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : []),...Object.values(art?.parts || {}).map(part => part.image)];}
 function stageSkinFontFiles(font) {return Object.values(font?.faces || {}).map(face => face.file);}
 function stageSkinQuickFiles(menu) {return [...Object.values(menu?.icons || {}).flatMap(icon => [icon.image,icon.on].filter(Boolean)),...stageSkinButtonFiles(menu?.button),...stageSkinButtonFiles(menu?.button?.narrow)];}
 // A buttonArt's state images (skinButtonArt).

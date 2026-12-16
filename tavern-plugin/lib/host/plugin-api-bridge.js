@@ -13,6 +13,7 @@ import {
 import { normalizeResourcePath } from '../domain/file-resources.js'
 import { QUERY_LOREBOOK_TOOL, USE_SKILL_TOOL, WORLDBOOK_ACCESS_TOOLS, WORKBENCH_LOREBOOK_TOOL } from '../domain/foreground-tools.js'
 import { restoreGameModeForeground } from '../domain/game-mode-foreground.js'
+import { createGameModeModelText } from '../domain/game-mode-model-text.js'
 import { HISTORY_RECALL_TOOL } from '../domain/history-recall.js'
 import {
   figurePackPictures,
@@ -49,6 +50,7 @@ const pluginSource = message => str(message?.projectionText ?? message?.sourceTe
 
 export function createPluginApiBridge({
   ctx,
+  llm,
   dataRoot,
   tavernVersion,
   profileData,
@@ -211,6 +213,7 @@ export function createPluginApiBridge({
     includeIntermediateText, inheritWebSearch, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion,
     resolvePersistentSessionId, onPersistentSessionReady, writingPreparation,
     continueOwnConversation, ephemeralTurn, conversationOpening, preset, idleTimeoutMs,
+    actor, checkpoint, opening, compactionPrompt, onText,
   }) {
     const selection = customSelection || (writingPreparation ? modelSelection(gameId) : backgroundModelSelection(await backgroundConfigForSession(gameId)))
     if (!selection) throw new Error(writingPreparation ? '这局没有可用的前台模型' : '这局没有可用的后台模型')
@@ -220,7 +223,7 @@ export function createPluginApiBridge({
     const recent = ownSystem !== undefined ? [] : (chat?.messages || []).filter(message => message && !message.greeting && ['user', 'assistant'].includes(message.role)).slice(-2)
       .map(message => ({ role: message.role, content: [{ type: 'text', text: pluginSource(message).slice(-2400) }] }))
     const own = ownSystem !== undefined
-      ? { ownPrefix: true, system: ownSystem, taskText: prompt, ...(taskContext ? { taskContext } : {}), ...(fromUser ? { fromUser: true } : {}), messages: [] }
+      ? { ownPrefix: true, system: ownSystem, taskText: prompt, ...((opening || taskContext) ? { taskContext: opening || taskContext } : {}), ...(fromUser ? { fromUser: true } : {}), messages: [] }
       : { system: prompt, messages: recent }
     if (writingPreparation) {
       const file = writingPreparationBindingPath(gameId)
@@ -241,7 +244,11 @@ export function createPluginApiBridge({
       ...(inheritWebSearch === true ? { inheritWebSearch: true } : {}),
       writingPreparation,
       member,
-      persistent: Boolean(member || writingPreparation),
+      persistent: Boolean(member || writingPreparation || actor),
+      actor,
+      checkpoint,
+      compactionPrompt,
+      onText,
       sessionId: gameId,
       selection,
       ownModel: Boolean(customSelection),
@@ -279,6 +286,7 @@ export function createPluginApiBridge({
   const figurePictures = createFigurePictures(() => ctx.get('assetLibrary'))
 
   const pluginApi = createTavernPluginApi({
+    gameModeModelText: createGameModeModelText({ llm }),
     ctx,
     get modHost() { return ctx.get('tavernManagedModules') },
     scriptLibrary,
@@ -304,7 +312,7 @@ export function createPluginApiBridge({
     replyStreamRewriters,
     logger: console,
     stageVoiceLanguage: (cardPath, speaker) => stageRuntime.assets.leaseVoiceLanguage(cardPath, speaker),
-    resolveStageFigures: names => stageRuntime.assets.resolveLeaseFigures(names),
+    resolveStageFigures: (names, cardPath) => stageRuntime.assets.resolveLeaseFigures(names, cardPath),
     // The asset packs a card plays with: its own and the ones every card uses.
     async cardAssetPacks(cardPath) {
       const own = (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || []

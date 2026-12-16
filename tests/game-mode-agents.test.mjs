@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createPluginGameModes } from '../tavern-plugin/lib/domain/plugin-game-mode.js'
 import { createGameModeAgents } from '../tavern-plugin/lib/domain/game-mode-agents.js'
 import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
@@ -36,4 +37,120 @@ test('fixed game actors reuse native children across restart and never read disc
   assert.equal((last.tools || []).length, 0)
   assert.equal((await native.backgroundChildren()).length, 2)
   assert.equal(await data.readModeAgent('test-chat', 'different-parent', 'plugin:actor-test:npc-a'), '', 'fork/import cannot borrow a child from another parent')
+})
+
+test('continuous gameplay actors remember their own last match and restore the selected node', async t => {
+  const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE)
+  t.after(() => native.dispose())
+  let doc
+  const selection = { provider: 'scene-fixture', model: 'fixture-text' }
+  const streamed = []
+  const runAgent = createGameModeAgents({ resolveGame: async gameId => ({ sessionId: gameId }), runTask: input => native.runBackground({
+    ...input, sessionId: input.gameId, task: 'plugin', persistent: Boolean(input.actor), selection: input.selection,
+    ownPrefix: true, taskText: input.prompt, taskContext: input.opening, messages: [],
+  }) })
+  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next }, allowed: async () => {}, runAgent })
+  modes.register('test', { name: 'table', version: 1, create: () => ({ state: {} }), project: () => ({}),
+    async advance({ agent, acceptAgent, input }) {
+      const result = await agent({ id: input.id, system: 'Use only facts for the current match.', prompt: input.text,
+        onText: text => streamed.push(text),
+        conversation: { title: input.id, chapter: input.chapter, opening: input.opening,
+          compactionPrompt: 'Summarize only this player’s history.', selection } })
+      assert.equal(streamed.at(-1), result.text)
+      acceptAgent(result)
+      if (input.fail) throw new Error('unaccepted action')
+      return { state: {} }
+    }
+  })
+  const game = 'scene-parent'
+  await modes.execute(game, { op: 'create', key: 'test:table' })
+  const act = (id, chapter, opening, text, fail) => modes.execute(game, { op: 'advance', revision: doc.revision,
+    input: { id, chapter, opening, text, ...(fail ? { fail } : {}) } })
+  const history = () => JSON.stringify(native.requests.at(-1).messages)
+  await act('alice', 'first', 'Alice seat 2, seer', 'ALICE_FIRST_SECRET')
+  const checkpoint = doc.frames[1].agentCheckpoints.alice
+  await act('bob', 'first', 'Bob seat 5, wolf', 'BOB_FIRST_SECRET')
+  assert.doesNotMatch(history(), /ALICE_FIRST_SECRET/)
+  await native.restart()
+  await act('alice', 'second', 'Alice seat 5, villager', 'ALICE_FUTURE_SECRET')
+  assert.match(history(), /ALICE_FIRST_SECRET/)
+  assert.match(history(), /Alice seat 5, villager/)
+  assert.doesNotMatch(history(), /BOB_FIRST_SECRET/)
+  assert.equal(doc.frames[3].agentCheckpoints.alice.traceSessionId, checkpoint.traceSessionId)
+  await assert.rejects(act('alice', 'second', 'DO_NOT_REPEAT_OPENING', 'UNACCEPTED_SECRET', true), /unaccepted action/)
+  await act('alice', 'second', 'DO_NOT_REPEAT_OPENING', 'SECOND_MATCH_ANOTHER_TURN')
+  assert.doesNotMatch(history(), /UNACCEPTED_SECRET|DO_NOT_REPEAT_OPENING/)
+  await modes.execute(game, { op: 'seek', revision: doc.revision, cursor: 1 })
+  await act('alice', 'first', 'DO_NOT_REPEAT_OPENING', 'FIRST_MATCH_NEW_BRANCH')
+  assert.match(history(), /ALICE_FIRST_SECRET/)
+  assert.doesNotMatch(history(), /ALICE_FUTURE_SECRET|BOB_FIRST_SECRET|DO_NOT_REPEAT_OPENING|Alice seat 5/)
+})
+
+test('an actor whose system prompt changed after its checkpoint restores the story and keeps the current system prompt', async t => {
+  const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE)
+  t.after(() => native.dispose())
+  let doc
+  const selection = { provider: 'scene-fixture', model: 'fixture-text' }
+  const runAgent = createGameModeAgents({ resolveGame: async gameId => ({ sessionId: gameId }), runTask: input => native.runBackground({
+    ...input, sessionId: input.gameId, task: 'plugin', persistent: Boolean(input.actor), selection: input.selection,
+    ownPrefix: true, taskText: input.prompt, taskContext: input.opening, messages: [],
+  }) })
+  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next }, allowed: async () => {}, runAgent })
+  modes.register('test', { name: 'table', version: 1, create: () => ({ state: {} }), project: () => ({}),
+    async advance({ agent, acceptAgent, input }) {
+      const result = await agent({ id: 'alice', system: input.system, prompt: input.text,
+        conversation: { title: 'alice', chapter: input.chapter, opening: 'Alice seat 2', selection } })
+      acceptAgent(result)
+      if (input.fail) throw new Error('unaccepted action')
+      return { state: {} }
+    }
+  })
+  const game = 'scene-parent'
+  await modes.execute(game, { op: 'create', key: 'test:table' })
+  const act = (system, chapter, text, fail) => modes.execute(game, { op: 'advance', revision: doc.revision,
+    input: { system, chapter, text, ...(fail ? { fail } : {}) } })
+  const history = () => JSON.stringify(native.requests.at(-1))
+  await act('Rules before the card update.', 'first', 'ALICE_FIRST_SECRET')
+  // The card updates while the game is closed: the resumed actor rewrites its
+  // system head after the accepted checkpoint, in a turn nobody accepts.
+  await native.restart()
+  await assert.rejects(act('Rules after the card update.', 'second', 'UNACCEPTED_SECRET', true), /unaccepted action/)
+  await act('Rules after the card update.', 'second', 'NEXT_MATCH')
+  assert.match(history(), /ALICE_FIRST_SECRET/)
+  assert.match(history(), /NEXT_MATCH/)
+  assert.match(history(), /Rules after the card update\./)
+  assert.doesNotMatch(history(), /UNACCEPTED_SECRET|Rules before the card update\./)
+})
+
+test('prepared actor turns only advance the checkpoints explicitly accepted by a committed action', async () => {
+  let doc, boundary = 0
+  const calls = [], streamed = []
+  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next },
+    allowed: async () => {}, runAgent: async request => {
+      calls.push(request)
+      request.onText?.(request.prompt)
+      return { text: request.prompt, traceSessionId: request.id, traceBoundary: ++boundary }
+    } })
+  const call = (agent, id) => agent({ id, system: 'fixed', prompt: `<vote>${id}</vote>`, onText: text => streamed.push(text),
+    conversation: { title: id, chapter: 'match' } })
+  modes.register('test', { name: 'table', version: 1, create: () => ({ state: {} }), project: () => ({}),
+    prepare: ({ agent }) => Promise.all(['alice', 'bob'].map(id => call(agent, id))),
+    async advance({ agent, prepared, acceptAgent, input }) {
+      if (input === 'prepare') {
+        const [alice] = await prepared()
+        acceptAgent(alice)
+        assert.throws(() => acceptAgent(alice), /不属于当前历史/)
+      } else await Promise.all(['alice', 'bob'].map(id => call(agent, id)))
+      return { state: {} }
+    } })
+  await modes.execute('game', { op: 'create', key: 'test:table' })
+  await modes.prepare('game', doc.revision)
+  await modes.execute('game', { op: 'advance', revision: doc.revision, input: 'prepare' })
+  const accepted = doc.frames[1].agentCheckpoints.alice
+  assert.deepEqual(Object.keys(doc.frames[1].agentCheckpoints), ['alice'])
+  assert.deepEqual(streamed, ['<vote>alice</vote>', '<vote>bob</vote>'])
+  await modes.execute('game', { op: 'advance', revision: doc.revision })
+  assert.deepEqual(calls.at(-2).checkpoint, accepted)
+  assert.equal(calls.at(-1).checkpoint, undefined)
+  assert.equal(doc.frames[2].agentCheckpoints, undefined)
 })

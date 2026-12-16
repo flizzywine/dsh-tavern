@@ -64,10 +64,20 @@ function galCreateEffects(env) {
     // ---- stage looks (world passes and overlays; gal-looks.js)
     looks = looksModule.create({ PIXI, app, filters, overlay: lookLayer, tune: env.tune });
 
-    // ---- depth of field and the look's background softness: one blur on the backdrop.
-    function tickBackdrop(desc, now, dof, high) {
+    // blur 1 is a Kawase strength of 12 on a 720 px high stage (the looks' backBlur runs 0..20)
+    const LEASE_BLUR_UNITS = 12, LEASE_BLUR_HEIGHT = 720;
+    // ---- depth of field, the look's background softness and the lease's own 背景虚化 (desc.backdropBlur, 0..1): one blur on the backdrop.
+    // The lease's blur is the author's and holds on every quality tier; it eases in and out (at once for a snap or 减少动态), and
+    // scales with the stage's height so a phone shows the same softness as a desktop.
+    function tickBackdrop(desc, now, dof, high, H) {
         const plan = looks.plan();
-        const strength = high ? Math.max(4 * dof, plan ? plan.backBlur : 0) : 0;
+        const wanted = Math.max(0, Math.min(1, desc.backdropBlur || 0)) * LEASE_BLUR_UNITS * H / LEASE_BLUR_HEIGHT;
+        const idle = now - (state.leaseBlurAt ?? now);
+        state.leaseBlurAt = now;
+        state.leaseBlur = desc.snap || (desc.safety && desc.safety.reducedMotion) || state.leaseBlur === undefined ? wanted
+            : wanted + (state.leaseBlur - wanted) * Math.exp(-Math.max(0, Math.min(250, idle)) / 150);
+        if (Math.abs(state.leaseBlur - wanted) < 0.02) state.leaseBlur = wanted;
+        const strength = Math.max(high ? Math.max(4 * dof, plan ? plan.backBlur : 0) : 0, state.leaseBlur);
         const blur = use("backdrop", "blur", () => lowRes(new PIXI.filters.KawaseBlurFilter(0, 4, true)), strength > 0.05, now);
         if (blur) blur.blur = strength;
     }
@@ -241,7 +251,7 @@ function galCreateEffects(env) {
             state.policy = desc.safety || stageSafety(null, false);
             const screen = screenLook(desc.screen, desc.effectTables);
             looks.tick(screen ? Object.assign({}, desc, { screenLook: screen }) : desc, now, W, H, quality);
-            tickBackdrop(desc, now, dof, high);
+            tickBackdrop(desc, now, dof, high, H);
             const strike = tickWeather(desc, now, dt, W, H, quality);
             tickBeats(now, W, H, strike);
             tickEmotes(now, W);

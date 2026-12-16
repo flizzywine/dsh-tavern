@@ -53,7 +53,7 @@ async function open(browser,skin,viewport,pageCount){
       const store={select:()=>({subscribe:()=>()=>{},getSnapshot:()=>false,dispose(){}})};
       const menu=createStageMenu({React,window,document,sounds:{play(){}},getSession:()=>store});
       window.opened=[];
-      ReactDOM.createRoot(stage).render(React.createElement(menu.Menu,{sessionId:'s',latestTurn:1,controls:[],pages,
+      ReactDOM.createRoot(stage).render(React.createElement(menu.Menu,{sessionId:'s',latestTurn:1,controls:[],pages,gallery:true,
         onClose(){},onPage:id=>window.opened.push(id),onBacklog(){},onGallery(){},onConfig(){},onKeys(){},onLatest(){},onLeave(){}}));
       requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,50)));
     });

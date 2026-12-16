@@ -57,3 +57,12 @@ test('menu letters draw glyph tiles from art.menu.glyphTiles and keep the word f
  const still=find(menu.Menu({sessionId:'s',latestTurn:1,onClose(){},letter:'ransom',glyphTiles:{shape:'circle',tiles}}),node=>node.props.className==='fork-gal-ransom')
  assert.deepEqual([still[0].props['data-shape'],still[0].props.style],['circle',{'--gt-rot':'0deg','--gt-scale':0}])
 })
+
+test('回想 is a menu row only while the chat\'s gallery has something to show, and the rows after it move up',()=>{
+ const React={createElement(){},useState:value=>[value,()=>{}],useRef:value=>({current:value}),useMemo:fn=>fn(),useEffect(){},useLayoutEffect(){},useSyncExternalStore:(_,get)=>get()}
+ const menu=createStageMenu({React,window:{},document:{},sounds:{play(){}},getSession:()=>null})
+ const ids=options=>menu.items(options).map(item=>item.id)
+ assert.deepEqual(ids({gallery:true}),['resume','backlog','gallery','regenerate','config','keys','leave'])
+ assert.deepEqual(ids({gallery:false}),['resume','backlog','regenerate','config','keys','leave'])
+ assert.deepEqual(ids({}),['resume','backlog','regenerate','config','keys','leave'],'not known yet: no row')
+})

@@ -286,7 +286,8 @@ function CheckButtons(props) {
     const stop = event => event.stopPropagation();
     function send(values) {
         setError("");
-        Promise.resolve(props.input.fill(checkAnswerText(record, values))).then(() => { if (props.onSend) props.onSend(values); }, failed => setError(String(failed && failed.message || failed)));
+        // A leased game answers through its own scene (props.choose: onCheckChoose); the story fills the input box.
+        Promise.resolve(props.choose ? props.choose(values) : props.input.fill(checkAnswerText(record, values))).then(() => { if (props.onSend) props.onSend(values); }, failed => setError(String(failed && failed.message || failed)));
     }
     // A pick may name a value more than once (the rules add it up once per naming): a click adds one, − takes one back.
     function choose(choice, value, less) {
@@ -339,9 +340,9 @@ function CheckButtons(props) {
                     })) : checkChoiceText(choice, record));
         }),
         // What a click does, said where it is done: the answer goes into the input box.
-        direct ? h("div", { className: "fork-check-hint fork-check-how" }, "点一项就填进输入栏") : null,
+        direct ? h("div", { className: "fork-check-hint fork-check-how" }, props.choose ? "点一项就确定" : "点一项就填进输入栏") : null,
         direct || !choices.length ? null : h("button", { type: "button", className: "fork-check-confirm", disabled: off || !ready, onClick: () => send(picked) },
-            ledger ? [h("b", { key: "c" }, "填入输入栏"), effect ? h("span", { key: "e", className: "fork-check-confirm-effect" }, effect) : null] : "填入输入栏"),
+            ledger ? [h("b", { key: "c" }, props.choose ? "确定" : "填入输入栏"), effect ? h("span", { key: "e", className: "fork-check-confirm-effect" }, effect) : null] : props.choose ? "确定" : "填入输入栏"),
         error ? h("div", { className: "fork-check-hint", role: "alert" }, "⚠ " + error) : null);
 }
 
@@ -381,7 +382,7 @@ function useCheckPageFallback(callId) {
     return React.useSyncExternalStore(checkPageFallback.subscribe, () => checkPageFallback.get().has(callId), () => false);
 }
 
-// The stage's own notice of what changed, where neither the card nor the skin performs it (owner 11-25): a classic galgame
+// The stage's own notice of what changed, where neither the card nor the skin performs it: a classic galgame
 // system notice - one band per change slides in at the stage's top left and fades, in the stage's own tokens. A number
 // tells who, what and by how much (「彩叶 好感 ▲ +3」), anything else what it is now (「剧情阶段 夏末花火」).
 function checkNotice(row) {

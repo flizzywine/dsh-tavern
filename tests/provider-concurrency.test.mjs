@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
 import test from 'node:test'
 import { createProviderConcurrency, createProviderSlots } from '../tavern-plugin/lib/domain/provider-concurrency.js'
+import { createGameModeModelText } from '../tavern-plugin/lib/domain/game-mode-model-text.js'
 
 function clock() {
   let now = 0
@@ -160,3 +161,32 @@ test('only a pre-content HTTP 429 cools the provider; the failure still reaches 
   assert.deepEqual(started, ['partial', 'inferred', 'refused', 'after'])
 })
 
+test('game text resubmits only an explicit 429 with no generated content', async () => {
+  const calls = [], visible = []
+  const modelText = createGameModeModelText({ llm: {
+    async *stream(request) {
+      calls.push(request)
+      const first = calls.filter(call => call.model === request.model).length === 1
+      if (request.model !== 'ok' || first) {
+        if (request.model === 'partial') yield { type: 'reasoning-delta', index: 0, text: 'private' }
+        const failure = refusal(20)
+        if (request.model === 'unverified') delete failure.status
+        yield { type: 'finish', reason: { kind: 'error', failure } }
+        return
+      }
+      yield { type: 'text-delta', index: 0, text: '发言' }
+      yield { type: 'usage', usage: { inputTokens: 12 } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    },
+  } })
+  const request = model => modelText({ id: 'seat-1', gameId: 'game-a', key: 'card:vote',
+    selection: { provider: 'official', model }, signal: new AbortController().signal, system: 'roles', prompt: 'vote',
+    onText: text => visible.push(text), maxTokens: 200 })
+  assert.deepEqual(await request('ok'), { text: '发言', usage: { inputTokens: 12 } })
+  assert.equal(calls[0].sessionId, calls[1].sessionId)
+  assert.notEqual(calls[0].messages[0].id, calls[1].messages[0].id)
+  await assert.rejects(request('partial'), { failure: { ...refusal(20) } })
+  await assert.rejects(request('unverified'), error => error.failure.code === 'RATE_LIMIT' && error.failure.status === undefined)
+  assert.deepEqual(calls.map(call => call.model), ['ok', 'ok', 'partial', 'unverified'])
+  assert.deepEqual(visible, ['发言'])
+})

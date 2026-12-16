@@ -382,10 +382,10 @@ function stageSkinArt(document, files, entry = '') {
     if (!art || !files) return null;
     const dir=entry.includes('/') ? entry.replace(/[^/]*$/,'') : '', file=name => files[dir + name];
     const url=name => 'url("' + file(name).url + '")';
-    const names=[...Object.values(art.textbox?.images || {}),...Object.values(art.textbox?.tint?.masks || {}),...Object.values(art.choices?.images || {}),...[art.choices?.tint,art.choices?.tool?.image,art.choices?.tool?.tint,art.choices?.tool?.send,art.choices?.focus?.image,art.choices?.focus?.alt,art.choices?.hover?.image,art.choices?.hover?.alt,...(art.choices?.tool?.button ? [art.choices.tool.button.normal,art.choices.tool.button.hover,art.choices.tool.button.disabled] : [])].filter(Boolean),...(art.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImage(art.textbox?.next),art.nameplate?.image].filter(Boolean),...Object.values(art.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on].filter(Boolean)),
+    const names=[...Object.values(art.textbox?.images || {}),...Object.values(art.textbox?.tint?.masks || {}),...Object.values(art.choices?.images || {}),...[art.choices?.tint,art.choices?.tool?.image,art.choices?.tool?.tint,art.choices?.tool?.send,art.choices?.focus?.image,art.choices?.focus?.alt,art.choices?.hover?.image,art.choices?.hover?.alt,...(art.choices?.tool?.button ? [art.choices.tool.button.normal,art.choices.tool.button.hover,art.choices.tool.button.disabled] : [])].filter(Boolean),...(art.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImage(art.textbox?.next),art.nameplate?.image].filter(Boolean),...Object.values(art.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
         ...(art.nameplate?.band ? [art.nameplate.band.image] : []),...Object.values(art.cast || {}).flatMap(entry => [entry.box,entry.plate,entry.band?.image].filter(Boolean)),...(art.decor || []).map(item => item.image),
         ...stageSkinContract.stageSkinScreenFiles(art),...(art.portrait?.frame ? [art.portrait.frame.image,art.portrait.frame.glass,art.portrait.frame.back,art.portrait.frame.speaking,art.portrait.frame.tint].filter(Boolean) : []),...(art.portrait?.placeholder?.image ? [art.portrait.placeholder.image] : []),...(art.item ? [art.item.frame,art.item.gain?.toast?.image].filter(Boolean) : []),
-        ...(art.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : []),
+        ...(art.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : []),...Object.values(art.parts || {}).map(part => part.image),
         ...Object.values(document.modes || {}).flatMap(mode => Object.values(mode.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint].filter(Boolean)))];
     if (!names.length && !art.portrait && !art.faceChip && !art.narration && !art.shape || names.some(name => !file(name)?.url || !file(name).image)) return null;
     // An element's `scale` (design px per image px, or [x, y]; the original's sprite scale) sizes its images; 1 = natural size.
@@ -404,6 +404,16 @@ function stageSkinArt(document, files, entry = '') {
             if (art.toast.marks) tokens['--fk-toast-mark-' + type]=url(art.toast.marks[type]);
         }
         if (art.toast.mark) Object.assign(tokens,{'--fk-toast-mark-x':art.toast.mark[0] + 'px','--fk-toast-mark-h':art.toast.mark[1] + 'px'});
+    }
+    // parts (art.parts): a leased game's panel frames. Each one's picture, cuts and body as numbers (image px) the game's CSS
+    // scales: --gal-part-<name> the picture, -slice its border-image-slice, -t -r -b -l the cuts, -w -h its size, -bw -bh the
+    // body's size, -ot -or -ob -ol the overhang round the body; with a middle -m0 -m1 its ends, -ml the run after it, -mw its width.
+    const parts=Object.keys(art.parts || {});
+    for (const name of parts) {
+        const {image,slice:[t,r,b,l],body:[x0,y0,x1,y1],middle}=art.parts[name], [w,h]=size(image), v='--gal-part-' + name;
+        Object.assign(tokens,{[v]:url(image),[v + '-slice']:[t,r,b,l].join(' '),[v + '-t']:String(t),[v + '-r']:String(r),[v + '-b']:String(b),[v + '-l']:String(l),
+            [v + '-w']:String(w),[v + '-h']:String(h),[v + '-bw']:String(x1 - x0),[v + '-bh']:String(y1 - y0),[v + '-ot']:String(y0),[v + '-or']:String(w - x1),[v + '-ob']:String(h - y1),[v + '-ol']:String(x0),
+            ...(middle ? {[v + '-m0']:String(middle[0]),[v + '-m1']:String(middle[1]),[v + '-ml']:String(w - middle[0]),[v + '-mw']:String(middle[1] - middle[0])} : null)});
     }
     if (box) {
         const [w,h]=size(box.images.plain,box.scale), [x,y,bw,bh]=box.body, [left,right,middle]=box.text, cue=Array.isArray(box.cue) ? box.cue : [0,0,0];
@@ -599,6 +609,8 @@ function stageSkinArt(document, files, entry = '') {
         if (c.anchor === 'above-box') marks['data-fk-skin-choices-anchor']='above-box';
         // field grow: the free-input bar grows with its lines (its end slices stretch cleanly); unset it keeps one line (theme.css).
         if (c.field === 'grow') marks['data-fk-skin-choices-field']='grow';
+        // dim: the scene darkened behind the menu while it offers something (theme.css「art choices」)
+        if (c.dim !== undefined) { marks['data-fk-skin-choices-dim']=''; tokens['--art-choice-dim']=String(c.dim); }
         // Optional design-space placement and alternating row poses; omitted fields preserve the centred stack.
         if (c.band) Object.assign(tokens,{'--art-choice-top':String(c.band[0]),'--art-choice-bottom':String(c.band[1])});
         if (c.x != null) tokens['--art-choice-x']=String(c.x);
@@ -709,7 +721,10 @@ function stageSkinArt(document, files, entry = '') {
         if (n.rows?.icons) {
             marks['data-fk-skin-art-menu-narrow-icons']=Object.keys(n.rows.icons).join(' ');
             Object.assign(tokens,{'--art-mn-ic-x':String(n.rows.icon.x),'--art-mn-ic-size':String(n.rows.icon.size)});
-            for (const [id,image] of Object.entries(n.rows.icons)) tokens['--art-mn-ic-' + id]=url(image);
+            // a card's row (page:<id> / game:<id>) by its id with the colon a dash (menu.cjs reads it by name)
+            for (const [id,image] of Object.entries(n.rows.icons)) tokens['--art-mn-ic-' + id.replace(':','-')]=url(image);
+            // icon.focus light: the focused bar's icon drawn white
+            if (n.rows.icon.focus === 'light') marks['data-fk-skin-art-menu-narrow-icon-focus']='light';
             if (n.rows.icon.place === 'top') marks['data-fk-skin-art-menu-narrow-icon']='top';
         }
         // rows.cols: the bars as a grid of tiles, cols to a row (theme.css «art menu: narrow grid»)
@@ -726,6 +741,8 @@ function stageSkinArt(document, files, entry = '') {
             [p + '-placed']:String(Object.values(t.art).filter(tile => tile.at).length)});
         if (l.ink) tokens[p + '-ink']=l.ink;
         if (l.focusInk) tokens[p + '-focus-ink']=l.focusInk;
+        // whole: the focused label all in focusInk (themes.css «art.menu.tiles.groups»)
+        if (l.whole) marks['data-fk-skin-art-menu-focus-whole']='';
         // align start: the words from label.x in the cell (a list row), not centred
         if (l.align === 'start') {marks['data-fk-skin-art-menu-label']='start'; tokens[p + '-label-x']=String(l.x || 0);}
         if (l.halo) tokens[p + '-halo']=stageSkinHalo(l.halo);
@@ -744,8 +761,31 @@ function stageSkinArt(document, files, entry = '') {
         if (t.plainFocus) tokens[p + '-plain-focus']=url(t.plainFocus);
         // minScale: the capacity floor (rows close their gaps, then scale down to it, then the grid scrolls inside fit)
         if (t.minScale !== undefined) {marks['data-fk-skin-art-menu-scroll']=''; tokens[p + '-min-scale']=String(t.minScale);}
+        // groups: the rows in story / tools / system, each group a grid row of its own after its caption (menu.cjs places them)
+        if (t.groups) {
+            const g=t.groups; marks['data-fk-skin-art-menu-groups']='';
+            Object.assign(tokens,{'--art-mg-font':String(g.font),'--art-mg-gap':String(g.gap || 0)});
+            if (g.ink) tokens['--art-mg-ink']=g.ink;
+            if (g.ground) tokens['--art-mg-ground']=g.ground;
+            if (g.rule) tokens['--art-mg-rule']=url(g.rule);
+            if (g.align === 'start') marks['data-fk-skin-art-menu-group-start']='';
+            if (g.card) {
+                const [st,sr,sb,sl]=stageSkinSlice(g.card.slice), [ot,or,ob,ol]=g.card.out; marks['data-fk-skin-art-menu-group-card']='';
+                Object.assign(tokens,{'--art-mgc':url(g.card.image),'--art-mgc-st':String(st),'--art-mgc-sr':String(sr),'--art-mgc-sb':String(sb),'--art-mgc-sl':String(sl),
+                    '--art-mgc-ot':String(ot),'--art-mgc-or':String(or),'--art-mgc-ob':String(ob),'--art-mgc-ol':String(ol)});
+            }
+            if (g.plate) {const [w,h]=size(g.plate); Object.assign(tokens,{'--art-mg-plate':url(g.plate),'--art-mg-plate-w':String(w),'--art-mg-plate-h':String(h)});}
+        }
+        // panel: the sheet nine-sliced behind the grid as large as its rows
+        if (t.panel) {
+            const [st,sr,sb,sl]=stageSkinSlice(t.panel.slice), [ot,or,ob,ol]=t.panel.out;
+            marks['data-fk-skin-art-menu-panel']='';
+            Object.assign(tokens,{'--art-mp':url(t.panel.image),'--art-mp-st':String(st),'--art-mp-sr':String(sr),'--art-mp-sb':String(sb),'--art-mp-sl':String(sl),
+                '--art-mp-ot':String(ot),'--art-mp-or':String(or),'--art-mp-ob':String(ob),'--art-mp-ol':String(ol)});
+        }
+        // a card's row (page:<id> / game:<id>): its tokens by the id with the colon a dash (menu.cjs reads them by name)
         for (const [id,tile] of Object.entries(t.art)) {
-            const [w,h]=size(tile.image), q=p + '-' + id;
+            const [w,h]=size(tile.image), q=p + '-' + id.replace(':','-');
             Object.assign(tokens,{[q]:url(tile.image),[q + '-focus']:url(tile.focus || tile.image),[q + '-w']:String(w),[q + '-h']:String(h)});
             if (tile.at) {marks['data-fk-skin-art-menu-at']=[marks['data-fk-skin-art-menu-at'],id].filter(Boolean).join(' '); Object.assign(tokens,{[q + '-at-x']:String(tile.at[0]),[q + '-at-y']:String(tile.at[1])});}
             if (tile.label) tokens[q + '-label-y']=String(tile.label.y);
@@ -1032,6 +1072,7 @@ function stageSkinArt(document, files, entry = '') {
             hint:button.hint ? {action:button.hint.action || action,w:button.hint.w,h:button.hint.h} : null,...(Object.hasOwn(button,'top') ? {top:button.top} : {bottom:button.bottom}),...(Object.hasOwn(button,'left') ? {left:button.left} : {right:button.right}),
             // narrow: its own phone art and place (P5), in the phones' touch unit
             ...(button.narrow ? {narrow:(([nw,nh]) => ({url:file(button.narrow.image).url,on:button.narrow.on ? file(button.narrow.on).url : null,width:nw,height:nh,ntop:button.narrow.top,
+                ...(button.narrow.tint ? {tint:file(button.narrow.tint).url} : null),
                 ...(Object.hasOwn(button.narrow,'left') ? {left:button.narrow.left} : {right:button.narrow.right})}))(size(button.narrow.image,button.narrow.scale))} : null)};
     };
     const buttons=Object.entries(art.buttons || {}).map(placeButton);
@@ -1260,7 +1301,7 @@ function stageSkinArt(document, files, entry = '') {
     // (a first-use SVG left the box, plate and frame blank for two frames on a narration -> speaker change).
     const warm=[...new Set([...Object.values(box?.images || {}),art.portrait?.frame?.speaking].filter(Boolean))];
     if (warm.length > 1) tokens['--art-warm']=warm.map(url).join(',');
-    return {marks,tokens,buttons,modeButtons,decor,cast,tintCue:Boolean(box?.tint?.cue),bust,item,timerHide,faceName,placeholder};
+    return {marks,tokens,buttons,modeButtons,decor,cast,tintCue:Boolean(box?.tint?.cue),bust,item,timerHide,faceName,placeholder,parts};
 }
 // the skin's loader art (art.spinner) belongs to the entry veil, not to the skin bundle: the
 // veil leases its images itself (gal-entry.js) and mounts them on its first frame, before the background or any skin

@@ -14,6 +14,19 @@ test('stage-only figure placement and missing-image notices respect visibility a
  assert.deepEqual(speaker.fallbacks([{...missing,views:{stage:false}}]),[])
  assert.deepEqual(speaker.fallbacks([{...missing,spriteResolution:{...missing.spriteResolution,intentionalFallback:true}}]),[])
 })
+test('a game lease routes the shared audio to its borrowed actor, not the story cast',()=>{
+ const audio={paused:false}
+ const speaker=createStageSpeaker({character:()=>null,render:(_figure,options)=>options})
+ const figures=[{alias:'lent-akari'},{alias:'lent-mikoto'}], line={kind:'line',name:'高松灯',alias:'lent-akari'}
+ assert.equal(speaker.key({},figures,line),'','ordinary lookups only know the story card')
+ const key=speaker.key({},figures,line,true)
+ assert.equal(key,'lent-akari')
+ const rendered=speaker.voiceInputs(figures,{audio,speaker:key,turn:1,page:2,sessionId:'game'})
+ assert.equal(rendered.get('lent-akari').audio,audio)
+ assert.equal(rendered.get('lent-akari').speaking,true)
+ assert.equal(rendered.get('lent-mikoto').speaking,false)
+})
+
 test('speaker framing follows deterministic history and suppresses covered or off-screen anchors',()=>{
  const speaker=createStageSpeaker({})
  assert.deepEqual(speaker.shotSubject(['a','','a','b','a'],'alternate'),{alias:'a',side:'left'})

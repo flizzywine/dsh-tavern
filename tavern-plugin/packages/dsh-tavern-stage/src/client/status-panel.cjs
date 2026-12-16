@@ -22,19 +22,24 @@
 //   names it in the title, not in a heading of its own under it); '' gives the declared label back; at most 60 characters;
 //   title(text, {menu, selected}) makes that line a switch among a few views (a sheet with one figure per view): menu is
 //   1-12 short texts, selected the index shown; with two or more the title gets a small arrow and opens the menu (mouse,
-//   touch, keys), one line with the × (owner 11-28); a pick reaches onTitleMenu(fn) as fn({index, text}) and the page
+//   touch, keys), one line with the ×; a pick reaches onTitleMenu(fn) as fn({index, text}) and the page
 //   calls title again with what it shows now; onTitleMenu(fn) → its unsubscribe;
 //   sound(name) the move / confirm / open / close cue: the shown skin's own, else the engine's (ui-sfx.js); sound({kind:'sfx', id})
 //   one of the card's own SE (its bound packs), played by the stage's SE player under the player's SE volume; a skin's
 //   performance page sounds its skin's own instead: sound({skin: name}), one of the assets the skin lets it read;
 //   toast(text, {type, tag}) a short line floating up over the stage (toasts.cjs push; it outlives the page).
+//   In a game a card plugin plays on this stage (gameMode, the lease's game: reply-observer.js) the card's own pages also read
+//   and drive it, as the game's HUD does: game() → {key, revision, busy, data} (data: the HUD's own data, the plugin's public
+//   project()) or null; onGame(fn) → its unsubscribe, fn(game()) when the revision or busy changes or the game comes or goes;
+//   advance(input) → the HUD's advance, rejected while busy and with the plugin's own reason when its rules refuse. A skin's
+//   performance page (sandboxed, not the card's) has none of the three.
 //   store.get(scope, key) / store.set(scope, key, value) the page's own small memory (pageStore below): scope 'save'
 //   follows this chat (a game), 'card' this card across its games; set with null forgets the key.
 //   Every action's Promise settles, so a page that disables its buttons while one
 //   runs can enable them again. An element with data-dsh-sound sounds move on hover / focus and confirm on click.
 // The data is the page's ledger sections (readCardPage), the declared figures' faces as data: URLs (useFaces) and the
 // stage skin tokens (--gal-ui-*). It is read once on open and again, coalesced, after each session state signal.
-function createStageStatusPanel({React, window, document, rpc, signals, themeTokens, colorScheme, sounds, sfx, confirm, newGame, startOpening, useFaces, useLiveView, createCardFrame, packService, fillInput, toast, findPluginPanel, PluginPanel, borrows, roundActions, storage = () => window.localStorage}) {
+function createStageStatusPanel({React, window, document, rpc, signals, themeTokens, colorScheme, sounds, sfx, confirm, newGame, startOpening, useFaces, useLiveView, createCardFrame, packService, fillInput, toast, findPluginPanel, PluginPanel, borrows, roundActions, leases = null, storage = () => window.localStorage}) {
 const FACE_PX = 96;
 let disposed = false;
 const open = new Set(), faceData = new Map(), readers = new Map();
@@ -110,16 +115,27 @@ function cardPageScrollbars(style) {
 }
 // owned (closeControl 'page'): Esc and the shortcut inside the page go to the host as 'escape' (a page over it closes
 // first), and the host's close request reaches the page's onCloseRequest listeners.
-function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
+// game: the game's snapshot (null: no game now) for a card's page; undefined for a skin's page, which gets no game methods.
+function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned, game) {
     const json = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     // On a touch screen a text field in the page is 16px: iOS zooms the whole page in when the player taps a smaller one and
     // never zooms back (the phone access page holds the host's own fields at 16px; its rule does not reach a card page's frame).
     const touchFields = '@media (pointer: coarse){input,textarea,select,[contenteditable]:not([contenteditable="false"]){font-size:16px!important}}';
-    return '<style data-dsh-card-page>' + scrollbars + touchFields + '</style><script data-dsh-card-page>(function(){var token=' + json(token) + ',page=' + json(page) + ',data=' + json(snapshot) + ',next=1,pending=Object.create(null),listeners=new Set(),closers=new Set(),pickers=new Set(),assets=new Map();'
+    return '<style data-dsh-card-page>' + scrollbars + touchFields + '</style><script data-dsh-card-page>(function(){var token=' + json(token) + ',page=' + json(page) + ',data=' + json(snapshot) + ',game=' + json(game ?? null) + ',next=1,pending=Object.create(null),listeners=new Set(),gameListeners=new Set(),closers=new Set(),pickers=new Set(),assets=new Map();'
         + 'function copy(v){return JSON.parse(JSON.stringify(v));}'
+        + 'function asset(ref){var key=JSON.stringify(ref||{});if(!assets.has(key)){var task=call("asset",ref||{}).then(function(blob){return URL.createObjectURL(blob);});task.catch(function(){assets.delete(key);});assets.set(key,task);}return assets.get(key);}'
+        + (game === undefined ? '' : 'var gameplay=Object.freeze({read:function(){return game?copy(game):null;},subscribe:function(fn){if(typeof fn!=="function")throw new TypeError("onGame 需要一个函数");gameListeners.add(fn);return function(){gameListeners.delete(fn);};},advance:function(input){return call("advance",{input:input===undefined?null:input});}});')
+        + 'function listAssets(kind){return call("assets",{kind:String(kind||"")});}'
+        + 'var store=Object.freeze({get:function(scope,key){return call("storeGet",{scope:scope,key:key});},set:function(scope,key,value){return call("storeSet",{scope:scope,key:key,value:value===undefined?null:value});}});'
+        + 'function setScene(scene){return call("setScene",{scene:scene});}'
+        + 'function openPage(id){return call("open",{id:String(id==null?"":id)});}function openStagePanel(ref){return call("openPluginPanel",ref||{});}function closePage(){return call("close");}'
+        + 'function cueSound(name){return call("sound",{name:String(name||"")});}function assetSound(ref){return call("sound",{ref:{kind:ref.kind,id:ref.id,variant:ref.variant,skin:ref.skin}});}'
+        + 'function sound(name){return name&&typeof name==="object"?assetSound(name):cueSound(name);}'
+        + 'function toast(text,options){var o=options||{};return call("toast",{text:String(text==null?"":text),type:o.type,tag:o.tag});}'
         + 'function call(method,args){return new Promise(function(resolve,reject){var id="p"+(next++);pending[id]={resolve:resolve,reject:reject};parent.postMessage({type:"dsh-card-page-call",token:token,requestId:id,method:method,args:args||{}},"*");});}'
         + 'addEventListener("message",function(event){var d=event.data;if(event.source!==parent||!d||d.token!==token)return;'
         + 'if(d.type==="dsh-card-page-data"){data=d.data;listeners.forEach(function(fn){try{fn(copy(data));}catch(error){console.error(error);}});return;}'
+        + 'if(d.type==="dsh-card-page-game"){game=d.game;gameListeners.forEach(function(fn){try{fn(game?copy(game):null);}catch(error){console.error(error);}});return;}'
         + 'if(d.type==="dsh-card-page-title-menu"){pickers.forEach(function(fn){try{fn({index:d.index,text:d.text});}catch(error){console.error(error);}});return;}'
         + 'if(d.type==="dsh-card-page-close-request"){if(!closers.size){call("close");return;}closers.forEach(function(fn){try{fn();}catch(error){console.error(error);}});return;}'
         + (globalThis.__dshTavernT?.("stageStatusPanel.4ba959e5") ?? "if(d.type!==\"dsh-card-page-response\")return;var task=pending[d.requestId];if(!task)return;delete pending[d.requestId];if(d.ok)task.resolve(d.result);else task.reject(new Error(String(d.error||\"页面请求失败\")));});")
@@ -132,14 +148,17 @@ function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
         + (globalThis.__dshTavernT?.("stageStatusPanel.97ea2728") ?? "window.DshCardPage=Object.freeze({page:page,data:function(){return copy(data);},onData:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onData 需要一个函数\");listeners.add(fn);return function(){listeners.delete(fn);};},")
         + (globalThis.__dshTavernT?.("stageStatusPanel.4dee9683") ?? "onCloseRequest:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onCloseRequest 需要一个函数\");closers.add(fn);return function(){closers.delete(fn);};},")
         + (globalThis.__dshTavernT?.("stageStatusPanel.2811f10f") ?? "onTitleMenu:function(fn){if(typeof fn!==\"function\")throw new TypeError(\"onTitleMenu 需要一个函数\");pickers.add(fn);return function(){pickers.delete(fn);};},")
-        + 'close:function(){return call("close");},open:function(id){return call("open",{id:String(id==null?"":id)});},openSettings:function(){return call("settings");},'
-        + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:function(kind){return call("assets",{kind:String(kind||"")});},'
-        + 'openPluginPanel:function(ref){return call("openPluginPanel",ref||{});},setScene:function(scene){return call("setScene",{scene:scene});},'
+        + (game === undefined ? '' : 'game:gameplay.read,onGame:gameplay.subscribe,advance:gameplay.advance,')
+        + 'close:closePage,open:openPage,openSettings:function(){return call("settings");},'
+        + 'fillInput:function(text,options){return call("fillInput",{text:String(text==null?"":text),key:String((options&&options.key)||"")});},assets:listAssets,'
+        + 'openPluginPanel:openStagePanel,setScene:setScene,'
         + 'opening:function(userName){return call("opening",{userName:String(userName==null?"":userName)});},startGame:function(choice){return call("startGame",choice||{});},'
         + 'newGame:function(){return call("newGame");},continueGame:function(){return call("continue");},openGallery:function(){return call("gallery");},openBacklog:function(){return call("backlog");},exit:function(){return call("exit");},'
-        + 'store:Object.freeze({get:function(scope,key){return call("storeGet",{scope:scope,key:key});},set:function(scope,key,value){return call("storeSet",{scope:scope,key:key,value:value===undefined?null:value});}}),'
-        + 'sound:function(name){return call("sound",name&&typeof name==="object"?{ref:{kind:name.kind,id:name.id,variant:name.variant,skin:name.skin}}:{name:String(name||"")});},toast:function(text,options){var o=options||{};return call("toast",{text:String(text==null?"":text),type:o.type,tag:o.tag});},title:function(text,options){var o=options||{};return call("title",{text:String(text==null?"":text),menu:o.menu,selected:o.selected});},'
-        + 'asset:function(ref){var key=JSON.stringify(ref||{});if(!assets.has(key)){var task=call("asset",ref||{}).then(function(blob){return URL.createObjectURL(blob);});task.catch(function(){assets.delete(key);});assets.set(key,task);}return assets.get(key);}});})();<\/script>';
+        + 'store:store,sound:sound,capabilities:Object.freeze({' + (snapshot.perform === undefined ? 'store:store,scene:Object.freeze({setScene:setScene}),' : '')
+        + (game === undefined ? '' : snapshot.perform === undefined ? 'game:gameplay,' : 'game:Object.freeze({read:gameplay.read,subscribe:gameplay.subscribe}),')
+        + 'toast:toast,navigation:Object.freeze({'  + (snapshot.perform === undefined ? 'openPage:openPage,openStagePanel:openStagePanel,' : '') + 'close:closePage}),'
+        + 'theme:Object.freeze({snapshot:function(){return copy(data.theme);}}),sounds:Object.freeze({ui:function(name){return cueSound(name).then(function(result){return result.played;});},playAsset:assetSound}),assets:Object.freeze({get:asset,list:listAssets})}),toast:toast,title:function(text,options){var o=options||{};return call("title",{text:String(text==null?"":text),menu:o.menu,selected:o.selected});},'
+        + 'asset:asset});})();<\/script>';
 }
 
 // A media file of the card's own packs by asset id: {kind, id, variant?} for an image (a background's variant, default
@@ -240,11 +259,71 @@ function titleMenuOf(menu, selected) {
     if (items.some(item => !item || item.length > 60) || !Number.isInteger(selected) || selected < 0 || selected >= items.length) throw new Error(TITLE_MENU_TEXT);
     return {items, selected};
 }
+// Only the public game projection crosses a surface boundary. The live lease owns the action and its rules.
+function gameProjection(game) { return game ? {key:game.key, revision:game.revision, busy:game.busy === true, data:game.data} : null; }
+const gameMark = game => game ? JSON.stringify([game.key, game.revision, game.busy]) : '';
+async function advanceGame(game, input) {
+    if (!game) throw new Error('这一局没有在舞台上进行的玩法');
+    if (game.busy) throw new Error('玩法正在推进，稍后再试');
+    await game.advance(input ?? null);
+    return true;
+}
+// The host PluginPanel admits only a stage panel registered for this card. Both its window and the full-stage reader
+// get a view of the same session lease, not the lease or its private host methods. A closed panel drops its listeners.
+function SessionPanel(props) {
+    return React.createElement(PluginPanel, {...props, GameSurface:PanelGameSurface});
+}
+function PanelGameSurface({panel, input}) {
+    const {gameId:sessionId, capabilities} = input;
+    const scope = React.useMemo(() => ({open: true, stops: new Set()}), [sessionId, panel]);
+    React.useLayoutEffect(() => {
+        scope.open = true;
+        return () => { scope.open = false; for (const stop of scope.stops) stop(); };
+    }, [scope]);
+    const game = React.useMemo(() => {
+        const current = () => scope.open ? leases?.get(sessionId)?.game : null;
+        const read = () => copy(gameProjection(current()));
+        return Object.freeze({read, advance: input => advanceGame(current(), input), subscribe(fn) {
+            if (typeof fn !== 'function') throw new TypeError('onGame 需要一个函数');
+            if (!scope.open || !leases) return () => {};
+            let mark = gameMark(gameProjection(current()));
+            const off = leases.subscribe(sessionId, () => {
+                const next = gameProjection(current()), key = gameMark(next);
+                if (mark === key) return;
+                mark = key;
+                try { fn(copy(next)); } catch (error) { window.console.error(error); }
+            });
+            const stop = () => { if (scope.stops.delete(stop)) off(); };
+            scope.stops.add(stop);
+            return stop;
+        }});
+    }, [scope, sessionId]);
+    const available = React.useMemo(() => Object.freeze({...capabilities, game}), [capabilities, game]);
+    return React.createElement(panel.render, {...input, capabilities:available});
+}
 function openCardPage({sessionId, page, label, size, shortcut, closeControl, saved, entry, openingPage, opening, perform, skinPage, trustedCardMode, helperContext, host, onClose, onEscape, onState, onAction, onPluginPanel, pluginPanelShowing}) {
     let closed = false, raw = null, shown = false, avatars = new Map(), theme = {}, helper = skinPage ? null : helperContext || null, phaseNow = 'loading', title = '', titleMenu = null;
     let inFlight = false, again = false, faceJob = 0, token = '', content = '', readAsset = null, heldFaces = null;
-    let lifecycle = null, stopLifecycle = null, stopSignals = null, stopMessages = null;
+    let lifecycle = null, stopLifecycle = null, stopSignals = null, stopMessages = null, stopGame = null, gameSent = '', gameRevision = '';
     const frames = new Map(); // document token → {node, descriptor}
+    // The game a card plugin plays on this session's stage (gameMode: its lease carries game; a written scene borrowed on the
+    // stage carries none): what game() reads, the HUD's own values. A skin's page reads no game.
+    const leasedGame = () => skinPage ? null : leases?.get(sessionId)?.game || null;
+    const gameNow = () => gameProjection(leasedGame());
+    const revisionMark = game => game ? JSON.stringify([game.key, game.revision]) : '';
+    const postGame = (target, game) => { try { target.postMessage({type: 'dsh-card-page-game', token, game}, '*'); } catch (_) {} };
+    // onGame: told when the revision or busy changes, or the game comes or goes; the lease is published on every render of the game's surface.
+    // A new revision (or the game coming or going) is a data push too (onData, data() as it was): a page written for a story's
+    // variables refreshes on onData and follows the game without a change of its own.
+    function pushGame() {
+        if (closed) return;
+        const game = gameNow(), mark = gameMark(game);
+        if (mark === gameSent) return;
+        const moved = revisionMark(game) !== gameRevision;
+        gameSent = mark; gameRevision = revisionMark(game);
+        for (const target of windows()) postGame(target, game);
+        if (moved) push();
+    }
     // the page's own SE as object URLs of the host, made once per sound and revoked when the page closes
     const soundUrls = new Map();
     const soundUrl = ref => { const key = refKey(ref); if (!soundUrls.has(key)) soundUrls.set(key, readAsset(ref).then(blob => window.URL.createObjectURL(blob))); soundUrls.get(key).catch(() => soundUrls.delete(key)); return soundUrls.get(key); };
@@ -268,6 +347,8 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
     async function answer(method, args) {
         if (perform !== undefined && !PERFORM_METHODS.has(method)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.2bb60495", { p0: String(method || '') }) : ('演出中的页面只能读取、播放声音和结束（close），不能 ' + String(method || ''))));
         if (pluginPanelShowing?.() && !['asset', 'assets', 'title', 'sound', 'toast', 'opening', 'storeGet', 'storeSet'].includes(method)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.cdddaf18") ?? "请先关闭插件面板"));
+        // advance(input): the HUD's own advance (the game's one check of input is the plugin's); refused while the game is busy
+        if (method === 'advance') return advanceGame(leasedGame(), args?.input);
         if (method === 'storeGet') return store.get(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'storeSet') return store.set(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'title') {
@@ -292,7 +373,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         }
         // setScene({background?, time?, music?, cast?}): moves the game there as stage state of the latest round (插件换场景,
         // stage-plugin-scene.js); the player's own background and music switches stay as they are.
-        if (method === 'setScene') return await rpc('setStagePluginScene', {sessionId, scene: args?.scene}, sessionId);
+        if (method === 'setScene') return setScene(sessionId, args?.scene);
         if (method === 'fillInput') {
             if (typeof fillInput !== 'function') throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.92426ddb") ?? "舞台输入框不可用"));
             fillInput(sessionId, String(args?.text ?? ''), String(args?.key ?? ''));
@@ -393,7 +474,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
                 // the loaded page gets the data as it is now (faces prepared meanwhile, a later read).
                 node.addEventListener('load', () => {
                     if (closed) return;
-                    if (node.contentWindow) post(node.contentWindow, snapshot());
+                    if (node.contentWindow) { post(node.contentWindow, snapshot()); if (!skinPage) postGame(node.contentWindow, gameNow()); }
                     item.loaded = true;
                     reveal(item);
                 });
@@ -420,7 +501,9 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         if (!target) return;
         token = pageToken();
         theme = themeTokens ? themeTokens(target) || {} : {};
-        content = cardPagePrelude(token, page, snapshot(), shortcut, cardPageScrollbars(window.getComputedStyle(target)), closeControl === 'page') + html;
+        const game = skinPage ? undefined : gameNow();
+        gameSent = gameMark(game); gameRevision = revisionMark(game);
+        content = cardPagePrelude(token, page, snapshot(), shortcut, cardPageScrollbars(window.getComputedStyle(target)), closeControl === 'page', game) + html;
         window.addEventListener('message', receive);
         stopMessages = () => window.removeEventListener('message', receive);
         lifecycle = createCardFrame(frameProps());
@@ -462,6 +545,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             // faces handed over before the read finished
             if (heldFaces) current.setFaces(heldFaces);
             stopSignals = signals.subscribe(sessionId, refresh);
+            stopGame = leases ? leases.subscribe(sessionId, pushGame) : null;
         } catch (error) {
             if (!closed) state('error', {error: String(error?.message || error || (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败"))});
         }
@@ -506,7 +590,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
             closed = true;
             open.delete(current);
             const errors = [];
-            for (const action of [() => stopSignals?.(), () => stopMessages?.(), () => stopLifecycle?.(),
+            for (const action of [() => stopSignals?.(), () => stopGame?.(), () => stopMessages?.(), () => stopLifecycle?.(),
                 () => { for (const item of frames.values()) { item.descriptor.ref(null); item.node.remove(); } frames.clear(); },
                 // a sound still ringing keeps its URL until the SE cap (sfx.cjs, 10.5 s) has ended it
                 () => { const urls = [...soundUrls.values()]; soundUrls.clear(); if (urls.length) setTimeout(() => urls.forEach(task => task.then(url => window.URL.revokeObjectURL(url), () => {})), 11000); }]) {
@@ -554,10 +638,11 @@ function usePages(sessionId) {
 // The `stage` a card plugin gets from the stage (its panel's render({stage}), its round action's run({stage})):
 // borrow plays a written scene on this stage (故事里借舞台, lease-borrow.cjs), onStart closing what opened it;
 // setScene moves the game there (插件换场景), as a card page's DshCardPage.setScene does.
+function setScene(sessionId, scene) { return rpc('setStagePluginScene', {sessionId, scene}, sessionId); }
 function pluginStage(sessionId, owner, onStart) {
     return Object.freeze({
         borrow: input => borrows ? borrows.borrow(sessionId, owner, input, {onStart}) : Promise.reject(new Error((globalThis.__dshTavernT?.("common.be428349") ?? "舞台没有打开"))),
-        setScene: scene => rpc('setStagePluginScene', {sessionId, scene}, sessionId)
+        setScene: scene => setScene(sessionId, scene)
     });
 }
 // The title as a switch (title(text, {menu, selected}) with two or more views): the title and a small arrow are one button
@@ -593,7 +678,7 @@ function TitleMenu({title, menu, onChoose, escape}) {
             ...menu.items.map((text, index) => h('button', {key: index, type: 'button', role: 'menuitemradio', tabIndex: -1, 'aria-checked': String(index === menu.selected),
                 onClick: () => { shut(true); if (index !== menu.selected) onChoose(index); }}, text))) : null);
 }
-function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, closeControl, covered, saved, entry, openingPage, opening, config, source, onClose, onAction, onStageReader}) {
+function Overlay({sessionId, capabilities, pageId, label: declaredLabel, shortcut, size, closeControl, covered, saved, entry, openingPage, opening, config, source, onClose, onAction, onStageReader}) {
     const h = React.createElement, root = React.useRef(null), body = React.useRef(null), panel = React.useRef(null);
     const close = React.useRef(onClose), act = React.useRef(onAction), coveredNow = React.useRef(covered), menuEscape = React.useRef(null);
     close.current = onClose; act.current = onAction; coveredNow.current = covered === true;
@@ -656,6 +741,7 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
     // The plugin panel's `stage` (render({stage})): borrow plays a written scene on this stage (lease-borrow.cjs); the page
     // and its panel close once it starts, and the story page shows again when it ends.
     const panelStage = React.useMemo(() => pluginPanel ? pluginStage(sessionId, pluginPanel.plugin, () => close.current?.()) : undefined, [pluginPanel, sessionId]);
+    const panelCaps = React.useMemo(() => Object.freeze({...capabilities, scene:panelStage}), [capabilities, panelStage]);
     const label = state.label || (globalThis.__dshTavernT?.("stageStatusPanel.06dfb846") ?? "页面");
     const title = pluginPanel?.title || state.title || label;
     const closeLabel = pluginPanel ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7329a389", { p0: label }) : ('返回' + label)) : entry ? (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.a1f5fed3", { p0: label }) : ('关闭' + label));
@@ -674,7 +760,7 @@ function Overlay({sessionId, pageId, label: declaredLabel, shortcut, size, close
                 h('button', {type: 'button', className: 'fork-gal-status-close', title: closeLabel, 'aria-label': closeLabel, onClick: request},
                     h('svg', {viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', 'aria-hidden': true, focusable: 'false'}, h('path', {d: 'M7 7l10 10M17 7L7 17'})))),
             pluginPanel ? h('div', {className: 'fork-gal-status-plugin', onContextMenu: event => event.stopPropagation()},
-                h(PluginPanel, {sessionId, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId, stage:panelStage})) : null,
+                h(SessionPanel, {sessionId, capabilities:panelCaps, plugin:pluginPanel.plugin, id:pluginPanel.id, stagePageId:pageId, stage:panelStage})) : null,
             h('div', {ref: body, className: 'fork-gal-status-body', style:pluginPanel ? {display:'none'} : undefined},
                 state.phase === 'loading' && !entry ? h('p', {className: 'fork-gal-status-note', role: 'status'}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.e9de4928", { p0: label }) : ('正在读取' + label + '…'))) : null,
                 state.phase === 'empty' ? h('p', {className: 'fork-gal-status-note'}, (globalThis.__dshTavernT?.("stageStatusPanel.925f633e") ?? "本卡没有这个页面")) : null,
@@ -776,7 +862,7 @@ function useRoundAction(sessionId, turn, version, ready) {
             .catch(error => { console.warn('插件 ' + found.owner + ' 的按钮出错了', error); toast?.(sessionId, {text: String(error?.message || error).slice(0, 120), type: 'error'}); })}, [found, key, ready]);
 }
 
-return {usePages, Overlay, TitleMenu, Performance, PluginPanel, useRoundAction, open: openCardPage, dispose() {
+return {usePages, Overlay, TitleMenu, Performance, PluginPanel:PluginPanel && SessionPanel, useRoundAction, open: openCardPage, dispose() {
     if (disposed) return;
     disposed = true;
     const errors = [];

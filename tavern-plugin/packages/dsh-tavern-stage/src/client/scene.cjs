@@ -64,7 +64,7 @@ const GAL_COVER_SETTLE_MS = 600, GAL_COVERED_FPS = 10, GAL_SETTLE_MS = 4000;
 // Parts of the description that change no picture: media handles and tables, and per page the presentation revision (a
 // receipt, onPresented) and each figure's voice key (the mouth follows the voice itself, "voice" in unsettled()). A page
 // turn that changes nobody's look therefore does not wake a settled scene.
-const GAL_SIGNATURE_SKIP = new Set(["audio", "effectTables", "safety", "tapMedia", "tapGate", "preload", "presentationRevision", "spriteVoiceKey"]);
+const GAL_SIGNATURE_SKIP = new Set(["audio", "effectTables", "safety", "tapMedia", "tapGate", "preload", "figurePreload", "presentationRevision", "spriteVoiceKey"]);
 // Every figure kind beyond static pictures (Spine, Live2D) draws through a registered renderer. Register before creating
 // scenes; a scene snapshots the factories and owns their instances. Per scene factory(scene) returns
 //   load(entry)                         start loading entry.figure; once ready set entry.model (or entry.sprite) and call scene.commit(entry)
@@ -172,10 +172,20 @@ function galCreateScene(host, options, own) {
     overlay.addChild(phoneShade, cover, lids);
     // the speaker's bust - their own figure (the same Live2D
     // model or picture, in its current outfit, mood and mouth) drawn once more into a texture the size of the skin's crop,
-    // framed by its rest head box (tickBust). No second model and no camera; above the world and under the overlay (phone
-    // shade, cover), so the DOM text box covers it as the original's box covers its bust.
+    // framed by its rest head box (tickBust). No second model and no camera. It stands on its own layer, the canvas
+    // .fork-gal-bust (themes.css): over a card's lease HUD (a game world the card draws in DOM over the scene, such as a
+    // walking map) and under the text box, the choices and the top bar, so every card's bust stands in that one place. Each
+    // stage frame first draws the bust alone into the scene's frame on a clear ground and copies it to that layer (one GPU
+    // copy, paintBust), then draws the stage without it.
     const bust = stageViews.bust.create({PIXI,renderer:app.renderer,Image});
     own(bust,value=>value.dispose());
+    const bustLayer = document.createElement("canvas"), bustPaint = bustLayer.getContext("2d");
+    bustLayer.className = "fork-gal-bust";
+    bustLayer.setAttribute("aria-hidden", "true");
+    // it joins the page with the first bust it draws (paintBust), so a stage that never shows one keeps its one canvas
+    own(bustLayer,value=>value.remove());
+    let bustPainted = false;
+    function clearBust() { if (bustPainted) { bustPaint.clearRect(0, 0, bustLayer.width, bustLayer.height); bustPainted = false; } }
     // the call view - each party framed by its rest head into a
     // texture the size of the phone page's box, over everything (the phone shade, transitions), under the page's own glass.
     // Figures loaded for it alone stay off stage: their containers live in a holder the stage never draws (`offstageBox`).
@@ -184,7 +194,12 @@ function galCreateScene(host, options, own) {
     const offstageBox = node(new PIXI.Container());
     const call=stageViews.callViews.create({PIXI,renderer:app.renderer,screen:app.screen,canvas:app.view,tune});
     own(call,value=>value.dispose());
-    app.stage.addChild(world, bust.sprite, overlay, call.container);
+    // 不受滤镜的人物 (figure.unfiltered, e.g. the one who keeps their colour in a time stop): drawn after the world's post passes
+    // (grade, soften, film, lens ...) so none of them reaches these figures. It mirrors the world's camera (see syncExempt) and the
+    // figure layer's alpha and visibility; the cost is that these figures always stand in front of the others.
+    const exemptBox = node(new PIXI.Container());
+    exemptBox.sortableChildren = true;
+    app.stage.addChild(world, exemptBox, overlay, call.container);
     // Filter attachment points (render order within each chain). Everything under the world (backgrounds, figures,
     // particles) takes its edges from texture alpha, so those chains draw single-sampled: MSAA there changed no pixel but
     // made every full-screen pass four times the memory plus a resolve. Only the overlay draws polygons (blink lids, slash
@@ -218,7 +233,7 @@ function galCreateScene(host, options, own) {
         dof: galSpringValue(0),
 
         // videoBlend: 动态立绘 frame blending, the share of each video frame spent crossfading into the next
-        // (owner 11-26: always on over the whole frame, no setting; 0 off through forkGalDebug.videoBlend).
+        // (always on over the whole frame, no setting; 0 off through forkGalDebug.videoBlend).
         frames: [], lastPrune: 0, clock: performance.now(), timeScale: 1, preview: null, previewCount: 0, videoBlend: 1,
         offstage: new Map()            // call view figures not on stage: key → entry
     };
@@ -317,6 +332,7 @@ function galCreateScene(host, options, own) {
         entry.breath = entry.idle.jitter.phase * Math.PI * 2; entry.breathMs = 4500 * entry.idle.jitter.period;
         entry.pose=stageViews.figurePose.create({kind:entry.kind,phase:entry.breath,period:entry.breathMs});
         figuresBox.addChild(container);
+        entry.stand = figuresBox;
         if (!attach) entry.swap = true;
         return entry;
     }
@@ -331,7 +347,7 @@ function galCreateScene(host, options, own) {
         const on=Boolean(lit&&lit[11]>0&&rest?.mode==="physical"&&sprite&&rest.feet<=sprite.texture.height&&rest.support.y<H&&entry.container.visible);
         if(!on){if(entry.contact)entry.contact.visible=false;return;}
         if(!entry.contact){
-            entry.contact=new PIXI.Sprite(generated.contact);entry.contact.anchor.set(.5);entry.contact.zIndex=-1;figuresBox.addChild(entry.contact);
+            entry.contact=new PIXI.Sprite(generated.contact);entry.contact.anchor.set(.5);entry.contact.zIndex=-1;entry.stand.addChild(entry.contact);
         }
         const span=rest.poseSpan,c=entry.contact;
         c.visible=true;c.width=span*.36;c.height=span*.06;c.position.set(rest.support.x-lit[9]*span*.05,rest.support.y-span*.004);
@@ -419,7 +435,10 @@ function galCreateScene(host, options, own) {
             }catch(error){asset.destroy();throw error;}
         }).catch(function(error){
             if(String(error&&error.message)!=='cancelled')console.warn('[fork-gal-scene] portrait failed',src,error);
-            if(entry.pictureRequest===request)entry.pendingSrc='';
+            if (entry.pictureRequest === request) {
+                entry.pendingSrc = '';
+                if (!entry.dead && state.desc.leaseEntry && !entry.sprite) onError(String(error?.message || error));
+            }
         });
     }
     // authored blink overlay. Steady state is two comparisons per frame; the
@@ -551,12 +570,24 @@ function galCreateScene(host, options, own) {
     }
     function syncFigures(desc, now, W, H) {
         // replay owns scene timing; previews without a director get one fixed scene.
-        const snapshot = desc.figureScale || state.figureSnapshot || (() => {
-            const cast = (desc.figures || []).map(f => resolveFigureSizing({ ...f.figureSizing, canvas: f.figureSizing?.metrics?.canvas, W: 1, H: 1 })).filter(r => r.mode === "physical");
+        const rulerOf = figures => {
+            const cast = figures.map(f => resolveFigureSizing({ ...f.figureSizing, canvas: f.figureSizing?.metrics?.canvas, W: 1, H: 1 })).filter(r => r.mode === "physical");
             const hMax = Math.max(0, ...cast.map(r => r.heightCm)) || FIGURE_DISPLAY.REF_MIN_CM;
             const groundRatio = Math.max(0, ...cast.filter(r => r.heightCm === hMax).map(r => r.restHead ? (r.support.y - r.restHead.top) / r.displayPx : 1)) || 1;
             return { version: FIGURE_DISPLAY.version, scene: 0, hMax, groundRatio, rescales: 0 };
-        })();
+        };
+        // A cast the director did not place (a game borrowing the stage) stands on the ruler of everyone who may stand in
+        // it (desc.rulerFigures, its whole table), so whoever speaks keeps under the head line; else the first cast drawn.
+        // The table's heights are known before any picture is measured (a pack figure without one counts as the default
+        // adult, as resolveFigureSizing does); its tallest seat's head ratio joins once measured.
+        const tableRuler = figures => {
+            const heights = figures.map(f => f.figureSizing?.heightCm ?? (f.figureSizing?.pack ? FIGURE_DISPLAY.DEFAULT_HEIGHT_CM : 0));
+            const hMax = Math.max(0, ...heights) || FIGURE_DISPLAY.REF_MIN_CM;
+            const tallest = rulerOf(figures.filter((f, i) => heights[i] === hMax));
+            return { ...tallest, hMax, groundRatio: tallest.hMax === hMax ? tallest.groundRatio : 1 };
+        };
+        if (desc.rulerFigures && state.rulerFigures !== desc.rulerFigures) { state.rulerFigures = desc.rulerFigures; state.rulerSnapshot = tableRuler(desc.rulerFigures); }
+        const snapshot = desc.figureScale || (desc.rulerFigures ? state.rulerSnapshot : null) || state.figureSnapshot || rulerOf(desc.figures || []);
         state.figureSnapshot = snapshot;
         const previousScale = state.figureScale;
         if (previousScale && previousScale.scene !== snapshot.scene && (previousScale.to !== snapshot.hMax || previousScale.groundTo !== (snapshot.groundRatio ?? 1)) && !desc.snap && !desc.skipping) {
@@ -569,7 +600,7 @@ function galCreateScene(host, options, own) {
         }
         const layout = figureLayout(desc, W, H, now);
         const figures = sceneLayout.project(desc.figures || GAL_NO_FIGURES, layout);
-        cast.update(figures,now).forEach(function({entry,replacement}) {
+        cast.update(figures,now,desc.cutCast).forEach(function({entry,replacement}) {
             const figure=entry.figure;
             if(replacement){
                 if(renderers.has(figure.kind))renderers.get(figure.kind).load(entry);else showStatic(entry,figure.src);
@@ -725,7 +756,7 @@ function galCreateScene(host, options, own) {
         if (!rect.width || !rect.height) return null;
         const point = new PIXI.Point((clientX - rect.left) * app.screen.width / rect.width, (clientY - rect.top) * app.screen.height / rect.height);
         const entries = Array.from(state.figures.values()).filter(entry => !entry.leaving && entry.started && entry.container.visible && entry.alpha.v > 0.5)
-            .sort((a, b) => b.container.zIndex - a.container.zIndex || figuresBox.getChildIndex(b.container) - figuresBox.getChildIndex(a.container));
+            .sort((a, b) => (b.stand === exemptBox) - (a.stand === exemptBox) || b.container.zIndex - a.container.zIndex || b.stand.getChildIndex(b.container) - a.stand.getChildIndex(a.container));
         for (const entry of entries) {
             let hit = null;
             try {
@@ -1060,6 +1091,19 @@ function galCreateScene(host, options, own) {
         world.rotation = safe.rotation;
     }
 
+    // Each figure stands in the figure layer, or in exemptBox while its descriptor says unfiltered; the box follows the world's camera.
+    function syncExempt(desc) {
+        for (const entry of state.figures.values()) {
+            const stand = entry.figure.unfiltered === true ? exemptBox : figuresBox;
+            if (entry.stand === stand) continue;
+            entry.stand = stand;
+            stand.addChild(entry.container);
+            if (entry.contact) stand.addChild(entry.contact);
+        }
+        exemptBox.pivot.copyFrom(world.pivot); exemptBox.position.copyFrom(world.position); exemptBox.scale.copyFrom(world.scale); exemptBox.rotation = world.rotation;
+        exemptBox.alpha = figuresBox.alpha; exemptBox.visible = world.visible && figuresBox.visible;
+    }
+
     function applyQuality(next) {
         tier = galTier(next); quality = tier === "saver" ? "low" : "high";
         handheld = isHandheld();
@@ -1137,12 +1181,16 @@ function galCreateScene(host, options, own) {
         // accepted groups reveal independently, including historical entry.
         // The resource runner already gates each element; a slow model must not hide the backdrop.
         world.visible = overlay.visible = !state.callCovers;
+        syncExempt(desc);
         if (options.onUi) options.onUi(effects.ui(backgrounds.grade.ui || backgrounds.grade.current));
-        // the entry gate may reveal the backdrop and text box before slow figures are built.
+        // A story may reveal the backdrop before slow figures. A lease restores its first cast under the veil.
         if (options.onBackdrop && !backgrounds.pending && backgrounds.layers.length <= 1) options.onBackdrop(desc.presentationRevision);
         if (options.onPresented && !backgrounds.pending && backgrounds.layers.length <= 1 &&
-            Array.from(state.figures.values()).every(entry => !entry.leaving && !entry.replacement && !entry.pendingSrc &&
-                !entry.fading.length && (entry.model || entry.sprite))) options.onPresented(desc.presentationRevision);
+            Array.from(state.figures.values()).every(entry => {
+                if (desc.leaseEntry && (!figuresBox.visible || entry.figure.visible === false || renderers.get(entry.kind)?.unavailable)) return true;
+                return !entry.leaving && !entry.replacement && !entry.pendingSrc && !entry.fading.length && (entry.model || entry.sprite)
+                    && (!desc.leaseEntry || entry.started && entry.alpha.v >= 0.99);
+            })) options.onPresented(desc.presentationRevision);
         cover.width = W; cover.height = H;
         if (now - state.lastPrune > 1500) { state.lastPrune = now; pruneTextures(); }
         const preload = desc.preload || [];
@@ -1219,7 +1267,29 @@ function galCreateScene(host, options, own) {
     // display's frame loop: a plain timer ticks its clock and state at GAL_COVERED_FPS and nothing is drawn (the canvas keeps
     // its last frame, unseen). The cover going away puts it straight back on the frame loop.
     const renderUncovered = app.renderer.render;
-    app.renderer.render = function (...args) { if (!state.coverOn) return renderUncovered.apply(this, args); };
+    // The bust layer is painted from the same frame as the stage, just before it (the frame's buffer is still current
+    // when the copy runs, so no preserved drawing buffer is needed).
+    function paintBust() {
+        const view = app.view, renderer = app.renderer;
+        if (bustLayer.width !== view.width || bustLayer.height !== view.height) { bustLayer.width = view.width; bustLayer.height = view.height; bustPainted = false; }
+        if (!bust.sprite.visible) { clearBust(); return; }
+        const r = renderer.resolution, b = bust.sprite.getBounds();
+        const x = Math.max(0, Math.floor(b.x * r)), y = Math.max(0, Math.floor(b.y * r));
+        const w = Math.min(view.width, Math.ceil((b.x + b.width) * r)) - x, h = Math.min(view.height, Math.ceil((b.y + b.height) * r)) - y;
+        if (w < 1 || h < 1) { clearBust(); return; }
+        renderer.renderTexture.bind(null);
+        renderer.renderTexture.clear([0, 0, 0, 0]);
+        renderUncovered.call(renderer, bust.sprite, { clear: false });
+        bustPaint.clearRect(0, 0, bustLayer.width, bustLayer.height);
+        bustPaint.drawImage(view, x, y, w, h, x, y, w, h);
+        if (!bustLayer.isConnected) host.insertAdjacentElement("afterend", bustLayer);
+        bustPainted = true;
+    }
+    app.renderer.render = function (object, ...rest) {
+        if (state.coverOn) return;
+        if (object === app.stage) paintBust();
+        return renderUncovered.call(this, object, ...rest);
+    };
     function restart() { app.ticker.lastTime = performance.now(); app.start(); }
     // Settled (frameRate), the scene leaves the display's frame loop for a plain timer at the settled rate:
     // no wake-up every vsync for frames it would skip. A change (set, a tap) puts it straight back on the frame loop.
@@ -1238,7 +1308,7 @@ function galCreateScene(host, options, own) {
     function setCovered(on) {
         if (on === Boolean(state.coverOn)) return;
         state.coverOn = on;
-        if (on) { forkForeground.clearInterval(state.settledTimer); state.settledTimer = null; app.stop(); state.coverTimer = forkForeground.setInterval(() => app.ticker.update(performance.now()), 1000 / GAL_COVERED_FPS); return; }
+        if (on) { clearBust(); forkForeground.clearInterval(state.settledTimer); state.settledTimer = null; app.stop(); state.coverTimer = forkForeground.setInterval(() => app.ticker.update(performance.now()), 1000 / GAL_COVERED_FPS); return; }
         forkForeground.clearInterval(state.coverTimer); state.coverTimer = null;
         // Hidden now: the foreground starts it again on return (it only restarts a ticker that was running when it left).
         if (forkForeground.isForeground()) restart(); else state.coverRestart = true;
@@ -1431,7 +1501,7 @@ function galCreateScene(host, options, own) {
 // The stage's scene layer (behind the DOM text box, top bar and choices). props.scene is the description
 // built by GalStage: { core, quality, background: { url, name, time, transition }, grade (time of day),
 // light (a stage look id), looks (the look registry), weather, camera: { shot, target }, dof, figures (…
-// light, color), effects, skipping, preload }.
+// light, color), effects, skipping, preload, figurePreload ([{key, url, figureSizing}]: models a figure renderer builds ahead) }.
 // props.onDebug receives debug-hook effects the stage renders itself (title cards, face-window emotes);
 // props.onUi receives the UI-follow frame every scene frame (galLookUi).
 function GalScene(props) {
@@ -1467,7 +1537,8 @@ function GalScene(props) {
     backdropHandler.current = props.onBackdrop;
     layoutHandler.current = props.onLayout;
     if (scene.current) scene.current.set(latest.current);
-    const startRenderer = props.start !== false;
+    // A lease needs the drawn cast's receipt before reveal. Stories can still start with just the poster.
+    const startRenderer = props.start !== false || props.scene?.leaseEntry === true;
     // props.reload counts the player's reload presses. A live renderer retries its
     // failed models; a renderer that never started is created again.
     const [attempt, setAttempt] = React.useState(0);

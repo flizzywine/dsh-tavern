@@ -86,3 +86,27 @@ test('touch retries blocked ambience without waking an empty or already playing 
   player.resume()
   assert.equal(wakes, 1)
 })
+
+test('a game lease keeps none of the story\'s soundscape; a story borrow keeps it; releasing the lease brings it back', async () => {
+  const plans = [], watchers = new Map(), leases = new Map()
+  const registry = {get:id => leases.get(id) || null, subscribe:(id, fn) => { watchers.set(id, fn); return () => watchers.delete(id) }}
+  const publish = (id, lease) => { lease ? leases.set(id, lease) : leases.delete(id); watchers.get(id)?.() }
+  const state = {accepted:{ambience:{version:1,layers:[{identity:'rain',slot:'layer2',url:'blob:rain'}]}},source:{turn:1},cursor:{}}
+  const ambience = createAmbience({
+    player:() => ({apply:plan => plans.push(plan.layers.map(layer => layer.identity)),whenSettled:() => Promise.resolve(),stop(){},dispose(){}}),
+    session:() => ({select:select => ({getSnapshot:() => select(state),subscribe(){},dispose(){}})}),
+    owner:() => null, authority:source => source, leases:registry,
+  })
+  ambience.activate('s')
+  assert.deepEqual(plans.at(-1), ['rain'])
+  publish('s', {owner:'werewolf', scene:{}, props:{}})
+  assert.deepEqual(plans.at(-1), [], 'the game\'s screen: the story\'s rain fades out')
+  ambience.performance({identity:'storm'})
+  assert.deepEqual(plans.at(-1), [], 'nor the story\'s performance layer')
+  publish('s', null)
+  assert.deepEqual(plans.at(-1), ['rain', 'storm'], 'released: the story\'s loops again')
+  publish('s', {owner:'story', scene:{}, props:{borrow:{id:'b1'}}})
+  assert.deepEqual(plans.at(-1), ['rain', 'storm'], 'a story\'s borrow is the story: its soundscape stays')
+  ambience.dispose()
+  assert.equal(watchers.size, 0, 'disposal stops watching the leases')
+})

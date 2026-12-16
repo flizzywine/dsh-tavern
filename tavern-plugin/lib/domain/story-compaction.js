@@ -38,10 +38,9 @@ function projectStoryCompactionMessage(message) {
   return null
 }
 
-export function createStoryCompactionRequest(options, instruction) {
-  if (options === null || typeof options !== 'object' || options.purpose !== 'compaction') return options
-  if (!Array.isArray(options.messages) || options.messages.length === 0) return options
-  if (typeof instruction !== 'string' || instruction.trim() === '') throw new TypeError('剧情压缩提示词不能为空')
+export function replaceCompactionDirective(options, instruction) {
+  if (options?.purpose !== 'compaction' || !options.messages?.length) return options
+  if (typeof instruction !== 'string' || instruction.trim() === '') throw new TypeError('压缩提示词不能为空')
 
   const lastIndex = options.messages.length - 1
   const message = options.messages[lastIndex]
@@ -52,11 +51,17 @@ export function createStoryCompactionRequest(options, instruction) {
   if (message === null || typeof message !== 'object' || message.role !== 'user' ||
     (source !== undefined && source !== null && !isProducerSource(source, 'dsh-compaction-basic'))) return options
 
-  const history = options.messages.slice(0, lastIndex).map(projectStoryCompactionMessage).filter(Boolean)
   const directive = Object.freeze(Object.assign({}, message, {
     content: Object.freeze([Object.freeze({ type: 'text', text: instruction })])
   }))
-  const next = Object.assign({}, options, { messages: Object.freeze([...history, directive]) })
+  return { ...options, messages: Object.freeze([...options.messages.slice(0, lastIndex), directive]) }
+}
+
+export function createStoryCompactionRequest(options, instruction) {
+  const next = replaceCompactionDirective(options, instruction)
+  if (next === options) return options
+  const history = next.messages.slice(0, -1).map(projectStoryCompactionMessage).filter(Boolean)
+  next.messages = Object.freeze([...history, next.messages.at(-1)])
   delete next.system
   delete next.tools
   delete next.toolHistory

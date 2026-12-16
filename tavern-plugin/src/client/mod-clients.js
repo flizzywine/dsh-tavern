@@ -10,7 +10,9 @@
 //            replay, live, input, screen}) over the stage, after the text box (input as for page parts: a result page answers by a click;
 //            screen(name) plays a core stage effect by its director name, stage-effects.cjs STAGE_EFFECT_BEATS;
 //            cardPage.perform(pageId, cue) plays one of the card's pages over the scene with data().perform.cue = cue and
-//            resolves when it is over, status-panel.cjs Performance; absent without card pages)
+//            resolves when it is over, status-panel.cjs Performance; absent without card pages; lease: a leased game's rule
+//            checks, null without a game lease - {key, checks: the records due, live, skipping, spend(callId): true the first
+//            time only (the stage's ledger), choose(record, choice): the scene's onCheckChoose or null}, controller.cjs leaseChecks)
 //   backlog: {kind, use(useChat), entries(rows, value, nativeTurnOf, rowOf), line(h, record)}: 履历 rows of the
 //            performance kind `kind`, merged into the rows by entries(); line() writes one row's words
 //   source:  {beat(direction, para), protocol}: a mod whose director mark shows a page on its own surface (source-beat.cjs; the

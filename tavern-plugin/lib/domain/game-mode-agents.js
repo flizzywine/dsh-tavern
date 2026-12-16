@@ -6,6 +6,11 @@ export function createGameModeAgents({ data, resolveGame, runTask }) {
   return async input => {
     const { member: name, ...task } = input
     const isolated = { tools: [], call: () => { throw new Error('玩法 Agent 没有工具') } }
+    if (input.actor) {
+      const { sessionId } = await resolveGame(input.gameId)
+      return runTask({ ...task, ...isolated, gameId: sessionId, continueOwnConversation: true,
+        resolvePersistentSessionId: () => input.checkpoint?.traceSessionId || '', rewindFormatVersion: 4 })
+    }
     if (name === undefined) return runTask({ ...task, ...isolated })
     const member = pluginMemberId(input.owner, name)
     if (!pluginMember(member)) throw new Error('玩法成员尚未注册：' + name)
