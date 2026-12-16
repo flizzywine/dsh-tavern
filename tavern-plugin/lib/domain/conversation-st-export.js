@@ -1,3 +1,5 @@
+import { isMessageHidden } from './message-visibility.js'
+
 function str(value) {
   return value === undefined || value === null ? '' : String(value)
 }
@@ -83,10 +85,8 @@ export function dshChatToStJsonl(chat, optionsOrUserName = undefined) {
     if (msg.placeholder === true || msg.stub === true || msg.regenerationDiscarded === true) continue
 
     let effectiveRole = msg.role
-    let isSystem = msg.role === 'system'
     if (msg.role === 'tavern-helper') {
       effectiveRole = msg.tavernRole === 'user' || msg.tavernRole === 'system' ? msg.tavernRole : 'assistant'
-      isSystem = effectiveRole === 'system' || msg.tavernHidden === true
     }
     const isUser = effectiveRole === 'user'
 
@@ -107,25 +107,27 @@ export function dshChatToStJsonl(chat, optionsOrUserName = undefined) {
         : (typeof msg.content === 'string' ? msg.content : (typeof msg.sourceText === 'string' ? msg.sourceText : ''))
     } else {
       const swipeText = rawSwipes.length > 0 ? rawSwipes[clampedSwipeId] : ''
-      if (typeof msg.sourceText === 'string' && msg.sourceText !== '') text = msg.sourceText
-      else if (typeof msg.projectionText === 'string' && msg.projectionText !== '') text = msg.projectionText
-      else if (typeof swipeText === 'string' && swipeText !== '') text = swipeText
+      // The saved projection freezes macro results, including an intentionally empty result.
+      if (typeof msg.projectionText === 'string') text = msg.projectionText
+      // Legacy edits updated sourceText but not necessarily the cached swipe.
+      else if (!msg.bodyEdit && swipeText && /\{\{|<(?:user|char|bot)>/i.test(msg.sourceText) && !/\{\{|<(?:user|char|bot)>/i.test(swipeText)) text = swipeText
+      else if (typeof msg.sourceText === 'string' && msg.sourceText !== '') text = msg.sourceText
+      else if (swipeText) text = swipeText
       else if (typeof msg.content === 'string' && msg.content !== '') text = msg.content
       else if (typeof msg.text === 'string') text = msg.text
     }
 
     const swipes = rawSwipes.length > 0 ? rawSwipes : [text]
-    const swipeId = Math.max(0, Math.min(clampedSwipeId, swipes.length - 1))
-    if (text !== '' && swipes[swipeId] !== text) swipes[swipeId] = text
+    swipes[clampedSwipeId] = text
 
     const row = {
       name: isUser ? (explicitUser || str(msg.name).trim() || userName) : (str(msg.name).trim() || charName),
       is_user: isUser,
-      is_system: isSystem,
+      is_system: effectiveRole === 'system' || isMessageHidden(msg),
       send_date: safeIsoTimestamp(msg.ts ?? msg.createdAt, ''),
       mes: text,
       swipes,
-      swipe_id: swipeId,
+      swipe_id: clampedSwipeId,
       extra: isPlainObject(msg.extra) ? safeClone(msg.extra, {}) : {},
     }
     if (Array.isArray(msg.variables) && msg.variables.length > 0) {

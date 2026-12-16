@@ -319,27 +319,19 @@ window.__ModuleLoader__.load({
 			return out;
 		}
 
-		function normalizeBrowserCardChunkBase64(bytes, utf8) {
-			const utf8Text = (typeof TextDecoder === "function" ? new TextDecoder("utf-8").decode(bytes) : ascii(bytes, 0, bytes.length)).replace(/^\uFEFF/, "").trim();
-			if (utf8Text.startsWith("{")) {
-				try {
-					const parsed = JSON.parse(utf8Text);
-					if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-						return bytesToBase64(typeof TextEncoder === "function" ? new TextEncoder().encode(utf8Text) : bytes);
-					}
-				} catch (_) {}
-			}
-			const rawCompact = (utf8 ? utf8Text : ascii(bytes, 0, bytes.length)).replace(/\s+/g, "");
-			if (!rawCompact) return null;
-			const normalized = rawCompact.replace(/-/g, "+").replace(/_/g, "/");
-			const padded = normalized.length % 4 === 0 ? normalized : normalized + "=".repeat((4 - normalized.length % 4) % 4);
+		function normalizeBrowserCardChunkBase64(bytes) {
 			try {
-				const raw = atob(padded);
-				const bin = new Uint8Array(raw.length);
-				for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
-				const json = (typeof TextDecoder === "function" ? new TextDecoder("utf-8").decode(bin) : raw).replace(/^\uFEFF/, "");
-				const parsed = JSON.parse(json);
-				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return padded;
+				const decoder = new TextDecoder("utf-8");
+				let text = decoder.decode(bytes);
+				if (!text.trimStart().startsWith("{")) {
+					const compact = text.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+					const raw = atob(compact.padEnd(Math.ceil(compact.length / 4) * 4, "="));
+					const bin = new Uint8Array(raw.length);
+					for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
+					text = decoder.decode(bin);
+				}
+				const parsed = JSON.parse(text);
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return bytesToBase64(new TextEncoder().encode(text));
 			} catch (_) {}
 			return null;
 		}
@@ -358,14 +350,14 @@ window.__ModuleLoader__.load({
 				if (bytes.length <= 8 || ascii(bytes, 0, 8) !== "\x89PNG\r\n\x1a\n") {
 					throw new Error((globalThis.__dshTavernT?.("main.ca68c1fa") ?? "无法识别的人物卡文件（需要 PNG、JSON、CHARX 或 DSH 人物卡 .dshcard）"));
 				}
-				let validCcv3 = null, validChara = null, fallbackCcv3 = null, fallbackChara = null;
+				let b64 = null, hasV3 = false;
 				let off = 8;
 				while (off + 12 <= bytes.length) {
 					const len = (((bytes[off] << 24) | (bytes[off + 1] << 16) | (bytes[off + 2] << 8) | bytes[off + 3])) >>> 0;
 					const type = ascii(bytes, off + 4, 4);
 					const dataOff = off + 8;
 					const dataEnd = dataOff + len;
-					if (dataEnd + 4 > bytes.length) break;
+					if (dataEnd + 4 > bytes.length) throw new Error((globalThis.__dshTavernT?.("main.92fa855f") ?? "无法读取人物卡，请确认文件类型正确，或重新获取完整文件后再试。"));
 					if (type === "tEXt" || type === "zTXt" || type === "iTXt") {
 						let nul = -1;
 						const kwLimit = Math.min(dataEnd, dataOff + 80);
@@ -374,8 +366,8 @@ window.__ModuleLoader__.load({
 						}
 						if (nul > 0) {
 							const lower = ascii(bytes, dataOff, nul).toLowerCase();
-							if (lower === "ccv3" || lower === "chara") {
-								let chunkBytes = null, utf8 = false;
+							if (lower === "ccv3" || (!hasV3 && lower === "chara")) {
+								let chunkBytes = null;
 								const pos = dataOff + nul + 1;
 								if (type === "tEXt") {
 									chunkBytes = bytes.subarray(pos, dataEnd);
@@ -391,25 +383,16 @@ window.__ModuleLoader__.load({
 											for (let i = langSep + 1; i < dataEnd; i++) if (bytes[i] === 0) { transSep = i; break; }
 											if (transSep >= 0) {
 												const textSlice = bytes.subarray(transSep + 1, dataEnd);
-												utf8 = true;
 												if (compFlag === 0) chunkBytes = textSlice;
 												else if (compFlag === 1 && compMethod === 0) chunkBytes = await inflatePngDeflate(textSlice);
 											}
 										}
 									}
 								}
-								if (chunkBytes) {
-									const norm = normalizeBrowserCardChunkBase64(chunkBytes, utf8);
-									const raw = norm || ascii(chunkBytes, 0, chunkBytes.length).replace(/\s+/g, "");
-									if (raw) {
-										if (lower === "ccv3") {
-											if (norm) validCcv3 = norm;
-											else if (!fallbackCcv3) fallbackCcv3 = raw;
-										} else {
-											if (norm) validChara = norm;
-											else if (!fallbackChara) fallbackChara = raw;
-										}
-									}
+								const candidate = chunkBytes && normalizeBrowserCardChunkBase64(chunkBytes);
+								if (candidate) {
+									b64 = candidate;
+									hasV3 = lower === "ccv3";
 								}
 							}
 						}
@@ -417,7 +400,6 @@ window.__ModuleLoader__.load({
 					if (type === "IEND") break;
 					off = dataEnd + 4;
 				}
-				const b64 = validCcv3 || validChara || fallbackCcv3 || fallbackChara;
 				if (b64) return { kind: "png", name: name, b64: b64 };
 				throw new Error((globalThis.__dshTavernT?.("main.9e6ae9ab") ?? "PNG 中未找到角色卡数据（chara/ccv3 文本块）"));
 			});

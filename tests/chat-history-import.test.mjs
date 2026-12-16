@@ -13,6 +13,19 @@ test('format failures have line numbers and do not select a different variable s
   assert.throws(() => parseChatHistory('x'.repeat(CHAT_IMPORT_MAX_BYTES + 1)), /24 MiB/)
 })
 
+test('越界候选和缺失候选回退后，正文、来源和 MVU 使用同一编号', () => {
+  const parsed = parseChatHistory(encode(
+    { is_user: true, mes: '开始', variables: [state(8)] },
+    { is_user: false, mes: '', swipe_id: 5, swipes: ['甲', '乙'], variables: [state(1), state(2)] },
+    { is_user: true, mes: '编辑后的输入', swipe_id: 5, swipes: ['丙', '丁'], variables: { 1: state(3), 5: state(99) } },
+    { is_user: false, mes: '', swipe_id: 1, swipes: ['戊', null], variables: [state(4), state(5)] },
+    { is_user: true, mes: '无候选正文', swipe_id: 1, swipes: [], variables: [state(6), state(7)] }
+  ))
+  assert.deepEqual(parsed.messages.map(m => [m.text, m.sourceSwipe, m.variables.stat_data.world.day, m.stateSourceLine]), [
+    ['开始', 0, 8, 2], ['乙', 1, 2, 3], ['编辑后的输入', 1, 3, 4], ['戊', 0, 4, 5], ['无候选正文', 1, 7, 6]
+  ])
+})
+
 test('raw ST jsonl import sanitizes narrator/attachments/empty swipes, object variables, rename and ST dates', () => {
   const header = {
     user_name: '旅行者',
@@ -38,6 +51,7 @@ test('raw ST jsonl import sanitizes narrator/attachments/empty swipes, object va
   assert.equal(parsed.messages[1].text, '带着附件和工具记录')
   assert.equal(parsed.messages[2].text, '换装后的台词')
   assert.equal(parsed.messages[2].sourceSwipe, 1)
+  assert.ok(parsed.warnings.some(w => w.includes('候选回复编号 5') && w.includes('编号 1')))
   assert.equal(parsed.messages[2].variables.stat_data.world.day, 5)
   assert.equal(parsed.messages[3].variables.stat_data.world.day, 5)
   assert.ok(parsed.warnings.some(w => /系统提示或旁白/.test(w)))

@@ -71,7 +71,7 @@ export function parseSillyTavernDate(value) {
 }
 
 /** Parse untrusted ST exports as data; never retain unselected swipes or reasoning. */
-export function parseChatHistory(text) {
+export function parseChatHistory(text, { legacyJournal = false } = {}) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > CHAT_IMPORT_MAX_BYTES) throw new Error('聊天文件最大支持 ' + CHAT_IMPORT_MAX_BYTES / 1024 ** 2 + ' MiB')
   if (text.startsWith('PK\u0003\u0004')) throw new Error('这是压缩包（.dshtransfer / .dshsave），请在侧栏「导出与导入 → 导入」或「导入存档 → DSH Tavern 存档」中导入')
   const rows = [...chatJsonlRows(text)]
@@ -79,7 +79,7 @@ export function parseChatHistory(text) {
   if (!isChatHeader(header)) throw new Error('缺少 SillyTavern 聊天文件头部')
   const warnings = []
   const messages = []
-  let previous, previousLine = null, missing = 0, excluded = 0, skippedEmpty = 0, strippedAttachments = 0, invalidVarSlots = 0
+  let previous, previousLine = null, excluded = 0, skippedEmpty = 0, strippedAttachments = 0, invalidVarSlots = 0
   const assistantAvatars = new Set()
   for (const { value: row, line } of rows) {
     const fail = reason => { throw new Error(`第 ${line} 行：${reason}`) }
@@ -89,29 +89,34 @@ export function parseChatHistory(text) {
     const rawSwipe = row.swipe_id === undefined || row.swipe_id === null ? 0 : row.swipe_id
     if (!Number.isSafeInteger(rawSwipe) || rawSwipe < 0) fail('候选回复编号无效')
     const hasSwipes = Array.isArray(row.swipes) && row.swipes.length > 0
-    const swipe = hasSwipes && rawSwipe >= row.swipes.length ? row.swipes.length - 1 : rawSwipe
+    let swipe = hasSwipes ? Math.min(rawSwipe, row.swipes.length - 1) : rawSwipe
     let mes = typeof row.mes === 'string' ? row.mes : ''
     if (!mes.trim() && hasSwipes) {
-      const candidate = row.swipes[swipe] ?? row.swipes[0]
+      const selected = row.swipes[swipe]
+      const candidate = selected ?? row.swipes[0]
+      if (selected == null && !legacyJournal) swipe = 0
       if (typeof candidate === 'string' && candidate.trim()) mes = candidate
     }
     if (!mes.trim()) { skippedEmpty++; continue }
+    if (swipe !== rawSwipe && !legacyJournal) warnings.push(`第 ${line} 行：候选回复编号 ${rawSwipe} 不可用，已按编号 ${swipe} 读取正文和变量`)
     if (row.extra?.media?.length || row.extra?.image || row.extra?.file || row.extra?.tool_invocations?.length) strippedAttachments++
 
+    // A v1 journal already holds a frozen plan. Reproduce its original digest only when resuming it.
+    const slot = legacyJournal ? rawSwipe : swipe
     let rawVar
     if (row.variables === undefined || row.variables === null) {
       rawVar = undefined
     } else if (Array.isArray(row.variables)) {
-      rawVar = row.variables[rawSwipe]
+      rawVar = row.variables[slot]
     } else if (object(row.variables)) {
-      rawVar = row.variables[rawSwipe] ?? row.variables[String(rawSwipe)] ?? (object(row.variables.stat_data) ? row.variables : undefined)
+      rawVar = row.variables[slot] ?? (object(row.variables.stat_data) ? row.variables : undefined)
     } else {
       invalidVarSlots++
       rawVar = undefined
     }
     const valid = object(rawVar) && object(rawVar.stat_data)
     if (rawVar !== undefined && rawVar !== null && !valid) invalidVarSlots++
-    if (valid) { previous = copy(rawVar); previousLine = line } else missing++
+    if (valid) { previous = copy(rawVar); previousLine = line }
 
     const isUser = Boolean(row.is_user)
     if (!isUser && typeof row.original_avatar === 'string' && row.original_avatar.trim()) {
@@ -146,7 +151,8 @@ export function parseChatHistory(text) {
   const names = new Set(messages.filter(m => m.role === 'assistant' && m.name).map(m => m.name))
   if (names.size > 1) warnings.push('检测到多个角色名称，已按单角色记录导入')
   const hasMvu = messages.some(m => m.variables !== undefined)
-  if (hasMvu && missing) warnings.push(`${missing} 条消息缺少 MVU 快照，将沿用此前状态；尚无快照时使用人物卡初值，状态可能滞后`)
+  const inherited = messages.filter(m => m.stateInherited && m.variables).length
+  if (inherited) warnings.push(`${inherited} 条消息缺少 MVU 快照，将沿用此前状态，状态可能滞后`)
   const headerUser = speakerName(header.user_name)
   const normalized = { messages, warnings, hasMvu,
     userName: messages.find(m => m.role === 'user' && m.name)?.name || (headerUser && headerUser !== 'unused' ? headerUser : '') || '你' }

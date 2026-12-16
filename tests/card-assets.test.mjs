@@ -103,10 +103,30 @@ function itxtChunk(keyword, text, { compressed = false } = {}) {
   ]))
 }
 
+async function browserCardParser() {
+  const mainSource = await readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
+  const sliceFn = (startMarker, endMarker) => {
+    const start = mainSource.indexOf(startMarker)
+    const end = mainSource.indexOf(endMarker, start)
+    assert.ok(start >= 0 && end > start, startMarker)
+    return mainSource.slice(start, end)
+  }
+  const snippet = [
+    sliceFn('function ascii(', '\n\t\t// A card\'s cover.'),
+    sliceFn('function bytesToBase64(', '\n\t\t// @include interaction-diagnostics.js'),
+    sliceFn('async function inflatePngDeflate(', '\n\t\tconst MOBILE_IMPORT_SORTS'),
+  ].join('\n')
+  return vm.runInNewContext(snippet + ';parseCardFile', {
+    Uint8Array, Blob, DecompressionStream, TextDecoder, TextEncoder, atob, btoa, Promise, Error,
+  })
+}
+
+const asBrowserFile = (bytes, name) => Object.assign(new Blob([bytes]), { name })
+const b64 = obj => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64')
+
 test('PNG 解析优先选择 ccv3、支持 zTXt/iTXt、跳过无关损坏块并补全 cardImport b64', async () => {
   const v2 = { spec: 'chara_card_v2', data: { name: 'V2旧名', description: 'old' } }
   const v3 = { spec: 'chara_card_v3', data: { name: 'V3新名', description: 'new', character_version: '3.2.0' } }
-  const b64 = obj => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64')
 
   // 1. 双块 PNG 且 chara(V2) 在 ccv3(V3) 之前 -> 必须选 ccv3
   const dualPng = pngWithRawChunks([
@@ -147,22 +167,7 @@ test('PNG 解析优先选择 ccv3、支持 zTXt/iTXt、跳过无关损坏块并�
   assert.equal(JSON.parse(Buffer.from(autoImported.payload.b64, 'base64').toString('utf8')).data.name, 'V3新名')
 
   // 5. 客户端 parseCardFile VM 验证：同样支持 ccv3 优先与 zTXt/iTXt
-  const mainSource = await readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
-  const sliceFn = (startMarker, endMarker) => {
-    const start = mainSource.indexOf(startMarker)
-    const end = mainSource.indexOf(endMarker, start)
-    assert.ok(start >= 0 && end > start, startMarker)
-    return mainSource.slice(start, end)
-  }
-  const snippet = [
-    sliceFn('function ascii(', '\n\t\t// A card\'s cover.'),
-    sliceFn('function bytesToBase64(', '\n\t\t// @include interaction-diagnostics.js'),
-    sliceFn('async function inflatePngDeflate(', '\n\t\tconst MOBILE_IMPORT_SORTS'),
-  ].join('\n')
-  const parseCardFile = vm.runInNewContext(snippet + ';parseCardFile', {
-    Uint8Array, Blob, DecompressionStream, TextDecoder, TextEncoder, atob, btoa, Promise, Error,
-  })
-  const asBrowserFile = (bytes, name) => Object.assign(new Blob([bytes]), { name })
+  const parseCardFile = await browserCardParser()
   const browserDual = await parseCardFile(asBrowserFile(dualPng, 'dual.png'))
   assert.equal(JSON.parse(Buffer.from(browserDual.b64, 'base64').toString('utf8')).data.name, 'V3新名')
   const browserZtxt = await parseCardFile(asBrowserFile(ztxtPng, 'ztxt.png'))
@@ -171,4 +176,85 @@ test('PNG 解析优先选择 ccv3、支持 zTXt/iTXt、跳过无关损坏块并�
   assert.equal(JSON.parse(Buffer.from(browserItxt.b64, 'base64').toString('utf8')).data.name, 'V3新名')
   const browserItxtRaw = await parseCardFile(asBrowserFile(itxtRawJsonPng, 'itxt-raw.png'))
   assert.equal(JSON.parse(Buffer.from(browserItxtRaw.b64, 'base64').toString('utf8')).data.name, 'V3新名')
+})
+
+test('损坏的 CCV3 不遮蔽有效 chara，正文和素材都读取最后一个有效的旧版块', async () => {
+  const parseCardFile = await browserCardParser()
+  const legacy = { name: '旧版角色', extensions: { risuai: { emotions: [['微笑', '__asset:1']] } } }
+  const asset = png('smile')
+  const bytes = pngWithRawChunks([
+    textChunk('chara', b64({ name: '最早的版本' })),
+    ztxtChunk('ChArA', b64(legacy)),
+    textChunk('CCV3', Buffer.from('broken JSON').toString('base64')),
+    itxtChunk('ccv3', '{', { compressed: true }),
+    textChunk('chara', b64([])),
+    ztxtChunk('chara-ext-asset_:1', asset.toString('base64')),
+  ])
+  const payload = pngCardPayload(bytes, 'fallback.png', {}, { rawBytes: true })
+  assert.equal(payload.b64, b64(legacy))
+  assert.equal((await parseCardFile(asBrowserFile(bytes, payload.name))).b64, payload.b64)
+  assert.deepEqual(cardAssetSource({ kind: 'png', fileBytes: bytes }).card, legacy)
+  for (const input of [payload, { kind: 'png', fileB64: bytes.toString('base64') }]) {
+    const imported = cardImport(input)
+    assert.equal(imported.payload.b64, payload.b64)
+    assert.deepEqual(imported.collected.emotions, [{ name: '微笑', ext: 'png', bytes: asset }])
+  }
+})
+
+test('同类块以后一个有效块为准，后续的坏块和低优先级块不覆盖它', async () => {
+  const parseCardFile = await browserCardParser()
+  const latest = { spec: 'chara_card_v3', data: { name: '最终稿' } }
+  const bytes = pngWithRawChunks([
+    textChunk('ccv3', b64({ name: '首稿' })),
+    itxtChunk('Ccv3', JSON.stringify(latest), { compressed: true }),
+    ztxtChunk('CCV3', b64(null)),
+    textChunk('chara', b64({ name: '旧版' })),
+  ])
+  const payload = pngCardPayload(bytes, 'latest.png')
+  assert.equal(payload.b64, b64(latest))
+  assert.equal((await parseCardFile(asBrowserFile(bytes, payload.name))).b64, payload.b64)
+  assert.deepEqual(cardAssetSource(payload).card, latest)
+  assert.deepEqual(cardAssetSource({ kind: 'png', b64: payload.b64, fileBytes: PNG }).card, latest)
+  assert.equal(cardImport({ ...payload, b64: 'broken' }).payload.b64, payload.b64)
+})
+
+test('脚本更新单独提供新卡正文时，旧封面的卡数据不覆盖新正文，素材仍可读取', () => {
+  const card = { name: '更新的正文', extensions: { risuai: { emotions: [['笑', '__asset:2']] } } }
+  const fileBytes = pngWithRawChunks([
+    textChunk('ccv3', b64({ name: '原封面' })),
+    textChunk('chara-ext-asset_2', PNG.toString('base64')),
+  ])
+  const payload = { kind: 'png', b64: b64(card), fileBytes }
+  assert.deepEqual(cardAssetSource(payload).card, card)
+  const imported = cardImport(payload)
+  assert.equal(imported.payload.b64, payload.b64)
+  assert.deepEqual(imported.collected.emotions[0].bytes, PNG)
+})
+
+test('宿主与浏览器都跳过破损的 Base64，去掉卡片 JSON 的 BOM 但保留换行', async () => {
+  const parseCardFile = await browserCardParser()
+  const text = '{"name":"新角色"}\n'
+  const bytes = pngWithRawChunks([
+    itxtChunk('chara', Buffer.from('\uFEFF' + text).toString('base64url')),
+    textChunk('ccv3', '!' + b64({ name: '坏块' })),
+  ])
+  const payload = pngCardPayload(bytes, 'bom.png')
+  assert.equal(Buffer.from(payload.b64, 'base64').toString(), text)
+  assert.equal((await parseCardFile(asBrowserFile(bytes, payload.name))).b64, payload.b64)
+  assert.deepEqual(cardAssetSource(payload).card, JSON.parse(text))
+})
+
+const invalidPngCard = pngWithRawChunks([
+  textChunk('chara', 'not a card'), ztxtChunk('CCV3', b64([])), itxtChunk('cHaRa', '{broken'),
+])
+
+test('宿主拒绝全部候选无效的 PNG，保留调用方指定的报错', () => {
+  assert.throws(() => pngCardPayload(invalidPngCard, 'bad.png', { missing: '缺少可读取的卡' }), /缺少可读取的卡/)
+  assert.throws(() => cardImport({ kind: 'png', fileBytes: invalidPngCard }), /chara\/ccv3/)
+  assert.throws(() => cardAssetSource({ kind: 'png', fileBytes: invalidPngCard }), /chara\/ccv3/)
+})
+
+test('浏览器拒绝全部候选无效的 PNG', async () => {
+  const parseCardFile = await browserCardParser()
+  await assert.rejects(parseCardFile(asBrowserFile(invalidPngCard, 'bad.png')), /chara\/ccv3/)
 })

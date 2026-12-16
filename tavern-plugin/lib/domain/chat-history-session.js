@@ -23,7 +23,7 @@ function nativeMessages(messages) {
 }
 
 /** Build replayable native events and compact checkpoints without running any Agent. */
-export async function buildImportedConversation(chat, parsed, { operationId, fileName = '', initialVariables, textOnly = false, framePlan, prepareFrame, now = Date.now() }) {
+export async function buildImportedConversation(chat, parsed, { operationId, fileName = '', initialVariables, fallback, textOnly = false, framePlan, prepareFrame, now = Date.now() }) {
   if (!prepareFrame && !framePlan?.text?.trim()) throw new Error('导入缺少原生正文任务指令')
   const frameBuilder = createForegroundFrameBuilder()
   const events = []
@@ -38,11 +38,12 @@ export async function buildImportedConversation(chat, parsed, { operationId, fil
   const beforeParticipants = clone(chat.timeline.participants)
   for (const [index, row] of nativeMessages(parsed.messages).entries()) {
     const messageId = `tavern-import:${operationId}:${row.sourceLine}`
-    const variables = textOnly ? initialVariables : row.variables || initialVariables
+    const variables = textOnly ? initialVariables : row.variables ?? initialVariables ?? fallback?.variables
+    const stateSourceLine = textOnly ? null : row.stateSourceLine ?? fallback?.stateSourceLine ?? null
     const message = { role: row.role, ...plainReplyProse(row.text), ts: parseSillyTavernDate(row.timestamp) ?? now,
       native: true, name: row.name, swipeId: 0, swipes: [row.text],
       ...(variables === undefined ? {} : { variables: [clone(variables)] }),
-      importSource: { operationId, line: row.sourceLine, lines: row.sourceLines, swipe: row.sourceSwipe, stateSourceLine: textOnly ? null : row.stateSourceLine, stateInherited: textOnly || row.stateInherited } }
+      importSource: { operationId, line: row.sourceLine, lines: row.sourceLines, swipe: row.sourceSwipe, stateSourceLine, stateInherited: textOnly || row.stateInherited } }
     if (row.role === 'user') {
       if (!pendingUsers.length) roundStart = chat.messages.length
       pendingUsers.push(row.text)

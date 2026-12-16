@@ -130,8 +130,9 @@ test('rescue carries the selected last valid MVU snapshot, reenables settlement 
  const chat=await h.chats.resolve('session')
  assert.equal(chat.mvu.enabled,true);assert.equal(chat.mvu.owner,'official')
  assert.equal(chat.mvu.openingInitialization.status,'complete')
- assert.equal(chat.backgroundTasks.variables,true)
- assert.deepEqual(chat.messages.findLast(m=>m.role==='assistant').variables[0],snapshot)
+  assert.equal(chat.backgroundTasks.variables,true)
+  assert.equal(chat.messages[0].variables,undefined,'救援只携带末次有效状态，不把它倒填进开场')
+  assert.deepEqual(chat.messages.findLast(m=>m.role==='assistant').variables[0],snapshot)
  assert.equal(chat.importHistory.rescue.mvuSnapshot.sourceTurn,2)
  assert.equal(chat.importHistory.rescue.mvuSnapshot.laterAssistantMessages,1)
  assert.match(chat.importHistory.warnings.join(''),/数值可能滞后/)
@@ -139,19 +140,84 @@ test('rescue carries the selected last valid MVU snapshot, reenables settlement 
  assert.deepEqual(h.records.get(source.id),source)
 })
 
+const partialMvuText = [
+  { chat_metadata: {}, character_name: 'card', user_name: 'Hero' },
+  { is_user: false, mes: '开场缺少变量' },
+  { is_user: true, mes: '推进一轮' },
+  { is_user: false, mes: '带变量的回复', variables: [{ stat_data: { hp: 8 }, schema: {} }] },
+].map(JSON.stringify).join('\n')
+
+for (const textOnly of [false, true]) test(`可读取初值时不倒填后续快照，回退保留开场状态（textOnly=${textOnly}）`, async () => {
+  const h = fixture()
+  const request = { ...input, text: partialMvuText, textOnly }
+  const service = createChatHistoryImportService(h.options)
+  const preview = await service.preview(request)
+  assert.doesNotMatch(preview.warnings.join(''), /回填/)
+  await service.import(request)
+  const chat = await h.chats.resolve('session')
+  assert.deepEqual(chat.messages.map(m => m.variables[0].stat_data.hp), [10, 10, textOnly ? 10 : 8])
+  assert.deepEqual(chat.messages.map(m => m.importSource.stateSourceLine), [null, null, textOnly ? null : 4])
+  assert.equal(chat.importHistory.digest, preview.digest)
+  const before = await h.chats.readRevision(chat.id, chat.timeline.checkpoints[0].beforeRevision)
+  assert.equal(before.messages[0].variables[0].stat_data.hp, 10)
+})
+
 test('动态 <initvar> 人物卡在首楼缺 MVU 但后续楼层含有效快照时自动回填首楼并成功导入', async () => {
   const h = fixture()
   h.options.cards = { read: async () => ({ name: 'card', first_mes: '<initvar><% if (true) { %>hp: 10<% } %></initvar>' }) }
   h.options.worldBooks = { bound: async () => ({ view: { entries: [] } }) }
-  const partialMvuText = [
-    { chat_metadata: {}, character_name: 'card', user_name: 'Hero' },
-    { is_user: false, mes: '开场缺少变量' },
-    { is_user: true, mes: '推进一轮' },
-    { is_user: false, mes: '带变量的回复', variables: [{ stat_data: { hp: 8 }, schema: {} }] },
-  ].map(JSON.stringify).join('\n')
   const service = createChatHistoryImportService(h.options)
+  const preview = await service.preview({ ...input, text: partialMvuText })
+  assert.match(preview.warnings.join(''), /回填/)
+  assert.doesNotMatch(preview.warnings.join(''), /使用人物卡初值/)
   await service.import({ cardPath: 'card.json', text: partialMvuText, operationId: 'op-dynamic-initvar-1', sessionId: 'session' })
   const imported = await h.chats.resolve('session')
+  assert.match(imported.importHistory.warnings.join(''), /回填/)
+  assert.deepEqual(imported.messages.map(m => m.importSource.stateSourceLine), [4, 4, 4])
+  assert.deepEqual(imported.messages.map(m => m.importSource.stateInherited), [true, true, false])
   assert.equal(imported.messages[0].variables[0].stat_data.hp, 8)
   assert.equal(imported.messages[2].variables[0].stat_data.hp, 8)
+})
+
+test('仅正文不采用后续快照，缺少必要的初始值时拒绝导入并释放草稿', async () => {
+  const h = fixture(), drafts = new Map()
+  h.options.worldBooks.bound = async () => null
+  h.options.drafts = { hold: (id, chat) => drafts.set(id, chat), clear: id => drafts.delete(id) }
+  const service = createChatHistoryImportService(h.options)
+  const request = { ...input, text: partialMvuText, textOnly: true }
+  assert.doesNotMatch((await service.preview(request)).warnings.join(''), /回填/)
+  await assert.rejects(service.import(request), /初始变量/)
+  assert.equal(drafts.size, 0)
+  assert.equal(h.publishes, 0)
+})
+
+test('旧日志按既有候选规则校验原计划并续写；新日志只接受修正后的有效候选', async () => {
+  const request = (selected, raw) => ({ ...input, text: [
+    { chat_metadata: {} }, { is_user: false, mes: 'opening', swipe_id: 5, swipes: ['a', 'opening'],
+      variables: { 1: { stat_data: { hp: selected } }, 5: { stat_data: { hp: raw } } } },
+    { is_user: true, mes: 'walk' }, { is_user: false, mes: 'walked' },
+    { is_user: true, mes: 'rest' }, { is_user: false, mes: 'rested' }
+  ].map(JSON.stringify).join('\n') })
+  const h = fixture(), path = 'chat-imports/' + input.operationId + '.json'
+  const write = h.chats.write
+  let writes = 0
+  h.chats.write = async chat => {
+    if (++writes === 2) throw Error('interrupted')
+    return write(chat)
+  }
+  // Generate the exact normalized plan the old reader produced for request(8, 9).
+  await assert.rejects(createChatHistoryImportService(h.options).import(request(9, 9)), /interrupted/)
+  const journal = await h.options.store.readJson(path)
+  await h.options.store.writeJson(path, { ...journal, version: 1 })
+  const resume = createChatHistoryImportService(h.options)
+  await assert.rejects(resume.import(request(8, 7)), /不能更换/)
+  await resume.import(request(8, 9))
+  await resume.import(request(8, 9))
+  assert.equal(h.publishes, 1)
+  assert.equal((await h.chats.resolve('session')).messages[0].variables[0].stat_data.hp, 9)
+
+  const fresh = fixture(), service = createChatHistoryImportService(fresh.options)
+  await service.import(request(8, 9))
+  assert.equal((await fresh.chats.resolve('session')).messages[0].variables[0].stat_data.hp, 8)
+  await assert.rejects(service.import(request(7, 8)), /不能更换/)
 })
