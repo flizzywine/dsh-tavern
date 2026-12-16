@@ -1,31 +1,28 @@
 import {check, shape} from '../../dsh-presentation-protocol/src/asset-pack-json.js'
-import {validateJudgeConfig, JUDGE_KEY_REFS} from '../../../lib/domain/engine-judge.js'
+import {validateJudgeConfig} from '../../../lib/domain/engine-judge.js'
 
 // RPC admission is the sole config write boundary; the settings owner keeps CAS.
-export function createJudgeRpc(settings,judge) {
-  const result = value => ({config:value.values.judge,revision:value.revision,writable:value.writable})
+export function createJudgeRpc(settings,judge,decisionSettings) {
+  const result = async value => ({config:await judge.config(value.values.judge),revision:value.revision,writable:value.writable})
   return {
     getJudgeConfig(args = {}) {shape(args,[],[]);return result(settings.read())},
     async saveJudgeConfig(args) {
       shape(args,['config','expectedRevision'],['config','expectedRevision'])
-      shape(args.config,Object.keys(settings.read().values.judge),[],'$.config')
-      return result(await settings.save({patch:{judge:args.config},expectedRevision:args.expectedRevision}))
+      shape(args.config,['enabled','threshold','capPerKind','timeoutMs','preamble'],[],'$.config')
+      const current = settings.read().values.judge
+      const policy = {...current,...args.config}
+      if (args.config.enabled === true) Object.assign(policy,{provider:'decision',model:'',keyName:'',baseUrl:''})
+      return result(await settings.save({patch:{judge:policy},expectedRevision:args.expectedRevision}))
     },
     getJudgeCredentialStatus(args) {shape(args,['provider','keyName'],['provider','keyName']);return judge.credentialStatus(args.provider,args.keyName)},
-    // 「API Key」 — validated once here (printable ASCII without spaces, ≤ 4096; null
-    // clears the stored key). A resolving variable name becomes the judge's keyName (CAS) and drops a stored key; any other
-    // value is stored as the key. Only the status (and, for a reference, the saved settings) comes back — never the key.
+    // Compatibility alias: the stage never writes a separate credential or key name.
     async setJudgeKey(args) {
       shape(args,['provider','value','expectedRevision'],['provider','value','expectedRevision'])
-      check(Object.hasOwn(JUDGE_KEY_REFS,args.provider),'$.provider')
-      check(args.value === null || typeof args.value === 'string' && /^[\x21-\x7e]{1,4096}$/.test(args.value),'$.value')
-      let saved
-      if (args.value !== null && await judge.isReference(args.value)) {
-        const current = settings.read().values.judge
-        saved = await settings.save({patch:{judge:{...current,keyName:args.value}},expectedRevision:args.expectedRevision})
-        await judge.setKey(args.provider,null)
-      } else await judge.setKey(args.provider,args.value)
-      return {status:await judge.credentialStatus(args.provider,settings.read().values.judge.keyName),...(saved ? {settings:saved} : {})}
+      check(args.expectedRevision === settings.read().revision,'$.expectedRevision')
+      const shared = decisionSettings()
+      check(args.provider === (await judge.config()).provider,'$.provider')
+      const {credential} = await shared.setKey(args)
+      return {status:credential}
     },
     evaluateJudge(args) {
       shape(args,['sessionId','material','questions'],['material','questions'])

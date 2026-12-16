@@ -462,7 +462,7 @@
 				apiVersion: 13,
 				// Tavern's own controls (apiVersion 9), so a plugin's UI looks and behaves like Tavern's: Slider, Segmented,
 				// Switch, SearchBox, Icon (Tavern's icon names), Spinner, EmptyState. Same props as Tavern uses (inline-field.js).
-				get components() { return Object.freeze({ Slider: Slider, Segmented: Segmented, Switch: Switch, SearchBox: SearchBox, Icon: Icon, Spinner: Spinner, EmptyState: EmptyState }); },
+				get components() { return Object.freeze({ Slider: Slider, Segmented: Segmented, Switch: Switch, SearchBox: SearchBox, Icon: Icon, Spinner: Spinner, EmptyState: EmptyState, DecisionModelField: DecisionModelField }); },
 				// A small tool in a game's header (apiVersion 9), beside the music player: render({ gameId, menu }) returns
 				// React; on a phone the header folds into the ⋯ menu, where render runs with menu: true and draws a menu row.
 				registerHeaderTool(input) {

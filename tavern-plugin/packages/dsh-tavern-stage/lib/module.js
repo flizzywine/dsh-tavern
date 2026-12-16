@@ -23,7 +23,7 @@ import {finalizeStageItems, invalidateStageItems} from './domain/stage-items.js'
 import {normalizeResourcePath} from '../../../lib/domain/file-resources.js'
 import directorCommands from '../../dsh-presentation-protocol/src/director-commands.cjs'
 import {createAutoCastSettings} from './asset-engine.js'
-import {createEngineJudge} from '../../../lib/domain/engine-judge.js'
+import {createEngineJudge,stageJudgeConfig} from '../../../lib/domain/engine-judge.js'
 import {createJudgeRpc} from './engine-judge.js'
 import {createDirectorProbeStore, createDirectorProbeRpc} from '../../../lib/director-probe.js'
 import {createFigureVoiceAuthoring, countServiceUsers} from './figure-voice-authoring.js'
@@ -197,7 +197,7 @@ export async function createStageModule(core) {
     // 舞台模式 › 导演模型 「跟随前台」 (the default) — the conversation's chat model.
     foreground: chat => modelSelection(chat && chat.sessionId),
     selection: chat => resolveSlot('dsh.stage','director',chat?.sessionId),
-    judgeConfig: chat => resolveSlot('dsh.stage','judge',chat?.sessionId),
+    judgeConfig: engineJudge.config,
     modelInfo: async selection => {
       const info = await ctx.llm.resolveModelInfo(selection.provider, selection.model)
       const output = info.defaultMaxTokens
@@ -445,10 +445,9 @@ export async function createStageModule(core) {
 
 // 舞台的素材与判断：素材引擎设置、概率判断、导演探针、人物语音、素材运行时。核心在很早就要用到它们
 // （写卡时让素材运行时失效、模型槽读判断模型），所以单独先建；只通过 `core` 里的几项读卡与解析模型槽。
-// The stage's model slots (the director and the relevance judge), registered with the host's model-slot registry.
+// Relevance uses the global decision slot, not a second stage model selection.
 export const STAGE_MODEL_MANIFESTS = [{id:'dsh.stage',name:'舞台',modelSlots:[
-  {id:'director',label:'导演模型',purpose:'安排舞台演出',fallback:'foreground'},
-  {id:'judge',label:'智能判断',purpose:'判断素材与剧情的相关概率',fallback:'background',kind:'scoring'}]}]
+  {id:'director',label:'导演模型',purpose:'安排舞台演出',fallback:'foreground'}]}]
 
 export function createStageAssets(core) {
   const {ctx, resolveSlot, readCardWorkspace, coordinationEvents, sessionSignals, assetEngineSettings} = core
@@ -480,10 +479,13 @@ export function createStageAssets(core) {
     async rows(context) {
       if (context?.sessionId && (!context.cardPath || !await cardStageSwitch(context.cardPath, 'stage'))) return []
       return modelSlotRows(STAGE_MODEL_MANIFESTS, ['dsh.stage'])
-    }, scoring:() => assetEngineSettings.read().values.judge
+    }
   }), 'dsh-tavern: stage model slots')
-  const engineJudge = createEngineJudge({resolveConfig:input => resolveSlot('dsh.stage','judge',input?.sessionId),getConfig:() => assetEngineSettings.read().values.judge,credentials:() => ctx.get('credentials'),log:event => console.info('dsh-tavern:',JSON.stringify(event))})
-  const judgeRpc = createJudgeRpc(assetEngineSettings,engineJudge)
+  const getConfig = () => assetEngineSettings.read().values.judge
+  const engineJudge = createEngineJudge({getConfig,
+    resolveConfig:async (stage = getConfig()) => stageJudgeConfig(stage,await resolveSlot('dsh.core','stageDecision')),
+    credentials:() => ctx.get('credentials'),log:event => console.info('dsh-tavern:',JSON.stringify(event))})
+  const judgeRpc = createJudgeRpc(assetEngineSettings,engineJudge,core.decisionSettings)
   const directorProbeRpc = createDirectorProbeRpc({store:createDirectorProbeStore(ctx, core.settingsOwner),
     stream:request => ctx.llm.stream(request),
     resolveSelection:async args => {

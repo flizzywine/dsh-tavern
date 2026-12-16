@@ -15,8 +15,12 @@ test('the 素材库 tab hands its pages a nav that opens the 配音 tab', async 
   const h = (type, props, ...children) => ({type, props:props || {}, children:children.flat()})
   const packUi = {App:'App', StagePanel:'StagePanel', stageScope:{use:() => true}}
   const context = {React:{createElement:h, useMemo:fn => fn(), useEffect() {}, useSyncExternalStore:(subscribe, get) => get()},
-    BubbleLibraryPicker() {}, PackImage() {}, BUBBLE_MOODS:[], CUSTOM_MOOD_MAX:8, emotionUpsert() {}, customMoodColors:() => [],
-    createAssetPackUI:() => packUi, useBubbles:() => ({cardPath:'cards/a.png'}), rpc() {}, createAssetPackBinding:() => ({}),
+    DecisionModelField() {}, BubbleLibraryPicker() {}, PackImage() {}, BUBBLE_MOODS:[], CUSTOM_MOOD_MAX:8, emotionUpsert() {}, customMoodColors:() => [],
+    createAssetPackUI:(_, controls) => {
+      assert.equal(controls.DecisionModelField, context.DecisionModelField)
+      return packUi
+    },
+    useBubbles:() => ({cardPath:'cards/a.png'}), rpc() {}, createAssetPackBinding:() => ({}),
     createPackTransport:() => ({start() {}, dispose() {}, service:{subscribe:() => () => {}}})}
   vm.runInNewContext('let forkTtsScope;' + source + ';this.library=AssetLibraryTab;this.workbench=PackWorkbench;', context)
   context.installTavernAssetLaunchers({betterSidebar:{openTab:(tab, scope) => opened.push([tab, scope])}, inject() {}, provide() {}, effect() {}})

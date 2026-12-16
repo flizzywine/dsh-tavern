@@ -114,7 +114,8 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             let active=true;
             const refresh=()=>rpc('getTavernSettings').then(result=>{if(active)setState(current=>({...current,modModelSlots:result.modModelSlots || [],settings:result.settings,antigravityDiagnostics:result.antigravityDiagnostics ?? current.antigravityDiagnostics}));},error=>{if(active)setState(current=>({...current,error:String(error.message || error)}));});
             window.addEventListener('dsh-tavern-mods-changed',refresh);
-            return ()=>{active=false;window.removeEventListener('dsh-tavern-mods-changed',refresh);};
+            window.addEventListener('dsh-tavern-settings-changed',refresh);
+            return ()=>{active=false;window.removeEventListener('dsh-tavern-mods-changed',refresh);window.removeEventListener('dsh-tavern-settings-changed',refresh);};
         },[]);
         async function saveDefault(name, selection, noticeGroup = (globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型")) {
             if (state.loading || state.busy) return;
@@ -183,7 +184,10 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             React.createElement(TavernDefaultModelSetting, { label: (globalThis.__dshTavernT?.("globalSettings.417f0519") ?? "前台对话压缩模型"), title: (globalThis.__dshTavernT?.("globalSettings.b8573336") ?? "压缩模型"), description: (globalThis.__dshTavernT?.("globalSettings.8fe14fa4") ?? "用于整理较早的前台对话内容（手动 /compact 与自动压缩）；设为「跟随前台」时使用当前对话的前台模型"), fallback: (globalThis.__dshTavernT?.("common.a06f8d4c") ?? "跟随前台"), selection: state.settings?.defaultCompactionModel || null, catalog: state.modelCatalog, disabled: state.loading || state.busy, onChange: selection => saveDefault("defaultCompactionModel", selection) }),
             null),
                 // the core's own slots; the stage's and its mods' (手机 · 通话模型) are on the 舞台引擎 tab.
-                h(TavernModelSlotGroups,{slots:state.modModelSlots.filter(slot=>slot.owner === 'core'),values:state.settings?.modModels,catalog:state.modelCatalog,scoringCatalog:state.scoringCatalog,disabled:state.loading || state.busy,onChange:saveSlot})),
+                h(TavernModelSlotGroups,{slots:state.modModelSlots.filter(slot=>slot.owner === 'core' && slot.kind !== 'decision'),values:state.settings?.modModels,catalog:state.modelCatalog,scoringCatalog:state.scoringCatalog,disabled:state.loading || state.busy,onChange:saveSlot})),
+            // decision connections and the default decision model; each plugin picks its own use in its settings.
+            group("决策模型", "叙事阻尼、命运之骰和舞台的素材与模组初筛共用这里保存的连接。各插件可在自己的设置里单独选一个，不选就跟随默认决策模型。",
+                card(h(DecisionEditor, { askConfirm }))),
             group((globalThis.__dshTavernT?.("globalSettings.f400268c") ?? "开局默认"), (globalThis.__dshTavernT?.("globalSettings.7c1fae02") ?? "新对局继承开局设置。精修适用于所有对局。"),
                 state.settings ? h(GlobalPlayDefaults, { settings: state.settings },
                     sw("polishEnabled", (globalThis.__dshTavernT?.("globalSettings.f8baa355") ?? "启用精修"), (globalThis.__dshTavernT?.("globalSettings.50c1012b") ?? "开启后可在重新生成面板中手动精修，并在顶部「精修」页查看对比、撤销或开启自动精修。"), false)) : null),

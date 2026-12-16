@@ -124,12 +124,12 @@ function DecisionModelGuideBanner(props) {
 
   const invalidConfig = judge.reason === 'INVALID_CONFIG'
   const title = invalidConfig
-    ? (globalThis.__dshTavernT?.("fateDiceWorkbench.309546ce") ?? "⚠️ 决策模型配置地址无效：需在「叙事阻尼器」中修正后才能使用 AI 检定")
-    : (globalThis.__dshTavernT?.("fateDiceWorkbench.5ba08d27") ?? "⚠️ 需先在「叙事阻尼器」中设置决策模型才能使用 AI 检定")
+    ? (globalThis.__dshTavernT?.("fateDiceWorkbench.309546ce") ?? "⚠️ 决策模型配置地址无效：需在「设置 → DSH Tavern → 决策模型」中修正后才能使用 AI 检定")
+    : (globalThis.__dshTavernT?.("fateDiceWorkbench.5ba08d27") ?? "⚠️ 需先在「设置 → DSH Tavern → 决策模型」中设置决策模型才能使用 AI 检定")
   const steps = [
-    (globalThis.__dshTavernT?.("fateDiceWorkbench.2156f315") ?? "1. 打开酒馆左侧/顶栏「设置 › 叙事阻尼器」；"),
+    (globalThis.__dshTavernT?.("fateDiceWorkbench.2156f315") ?? "1. 打开酒馆左侧/顶栏「设置 › DSH Tavern › 决策模型」；"),
     (globalThis.__dshTavernT?.("fateDiceWorkbench.0b8fa762") ?? "2. 选择决策模型提供方（如 gemini / jev / openai-compatible），填入模型与 API Key 并点击「测试连接」；"),
-    (globalThis.__dshTavernT?.("fateDiceWorkbench.c977a81e") ?? "3. 配好密钥后命运之骰即可直接复用该模型自动判难与选技能（无需强行打开「启用叙事阻尼器」拦截开关也能独立使用；若开启阻尼器则自动合并为单趟请求并双向联动配额）；"),
+    (globalThis.__dshTavernT?.("fateDiceWorkbench.c977a81e") ?? "3. 配好密钥后命运之骰即可直接复用该模型自动判难与选技能（无需强行打开「启用叙事阻尼器」拦截开关也能独立使用；若启用阻尼器联动且使用同一决策模型则自动合并为单趟请求并双向联动配额）；"),
     (globalThis.__dshTavernT?.("fateDiceWorkbench.137f0804") ?? "4. 若暂不想配置决策模型，也可前往「检定设置」开启「宿命序列真骰带」实现零小模型开销的多检定。")
   ]
 
@@ -207,11 +207,11 @@ function WorkbenchPanel(props) {
   const recheckModel = () => {
     if (checking) return
     setChecking(true)
-    const failMsg = (globalThis.__dshTavernT?.("fateDiceWorkbench.1f7405e7") ?? "请确认已在「设置 › 叙事阻尼器」保存 API Key")
+    const failMsg = (globalThis.__dshTavernT?.("fateDiceWorkbench.1f7405e7") ?? "请确认已在「设置 › DSH Tavern › 决策模型」保存 API Key")
     fdLoadWorkbench(ui, gameId)
       .then(data => {
         const next = data || fdEmptyWorkbench()
-        setView(next)
+        setView(prev => ({ ...prev, judgeStatus: next.judgeStatus }))
         notify(next.judgeStatus && next.judgeStatus.available ? (globalThis.__dshTavernT?.("fateDiceWorkbench.f3e897d1") ?? "⚡ 已连接决策模型") : failMsg)
       })
       .catch(() => notify(failMsg))
@@ -303,7 +303,7 @@ function WorkbenchPanel(props) {
   ]
   const enabled = Boolean(view && view.settings && view.settings.enabled)
   const body = tab === 'settings'
-    ? h(SettingsTab, { ui, gameId, hasGame, view, actions, notify })
+    ? h(SettingsTab, { ui, gameId, hasGame, view, actions, notify, recheckModel })
     : h(ChecksTab, { ui, gameId, hasGame, view, actions, notify, checking, onRecheck: recheckModel })
 
   return h('div', { className: 'fd-root fd-workbench' },

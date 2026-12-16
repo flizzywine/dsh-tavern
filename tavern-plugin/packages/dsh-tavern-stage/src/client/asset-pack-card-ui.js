@@ -94,7 +94,7 @@ function StagePanel({binding,sessionId,cardPath,cardName,loading,nav,prompts}) {
   // 引擎设置 is a sub-page with the shared header (‹ 「返回舞台设置」 beside its
   // title, Esc too); coming back puts the focus on the 「舞台模式 ›」 it was opened from (stage mode entry).
   const engineReturn=React.useRef(false),takeEngineFocus=()=>{const value=engineReturn.current;engineReturn.current=false;return value;};
-  // 智能判断 is a section of the 舞台模式 page; 提示词's ✎ opens that page at it
+  // 素材与模组初筛 is a section of the 舞台模式 page; 提示词's ✎ opens that page at it
   // (engineFocus 'judge'; back just shows the page).
   const [engineFocus,setEngineFocus]=React.useState(null);
   if(view==='engine')return h('div',{className:'ap-ui ap-stage'},
@@ -628,7 +628,7 @@ function StageItemsRow({ctx}) {
     status:ctx.onItems?h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT?.("modConfigPages.64942b59") ?? "物品设置"),title:(globalThis.__dshTavernT?.("modConfigPages.64942b59") ?? "物品设置"),onClick:()=>ctx.onItems()},h(Glyph,{name:'chevRight'})):null});
 }
 // 「舞台模式 ›」 like 「配音 ›」 — the switch on the right, the name and the quiet
-// 「›」 open the 舞台模式 page (导演模型 → 智能判断 → 可用演出 …; the director model is chosen there, default 跟随前台). Coming back
+// 「›」 open the 舞台模式 page (导演模型 → 素材与模组初筛 → 可用演出 …; the director model is chosen there, default 跟随前台). Coming back
 // from the page focuses the 「›」.
 function StageModeJump({ctx}) {
   const jump=React.useRef(null);
@@ -2220,12 +2220,12 @@ function PromptStage({title,help,tokens,action,children}) {
     children);
 }
 const promptIcon=(icon,label,onClick)=>h(IconButton,{icon,label,onClick});
-// A block this page only shows, kept by a setting elsewhere (对话气泡, 舞台模式 › 可用演出, 判断模型): read-only here, with one
+// A block this page only shows, kept by a setting elsewhere (对话气泡, 舞台模式 › 可用演出, 决策模型): read-only here, with one
 // 「去…设置 ›」 link to where it is changed. The only way a 提示词 block points at its setting; a pencil edits in place.
 const promptSettingsLink=(name,onClick)=>h(Button,{className:'ap-link ap-prompt-settings-link','aria-label':'去'+name+'设置',onClick},'去'+name+'设置 ›');
 // the 说话人名单 snapshot lists the figures foregroundCapabilityEntries recalls
 // (recallFigures over the latest reply or opening and the player's message, plus the last judge's picks).
-const FIGURE_RECALL_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.db83644a") ?? "只列蓝灯人物，和名字或触发词出现在最近一条回复或玩家消息里（或被判断模型选中）的绿灯人物。");
+const FIGURE_RECALL_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.db83644a") ?? "只列蓝灯人物，和名字或触发词出现在最近一条回复或玩家消息里（或被决策模型选中）的绿灯人物。");
 function StagePrompts({ctx,prompts}) {
   // the Tavern 舞台 tab always supplies the host adapter (stagePrompts); a host
   // without one (offline harnesses, other embeddings) has nothing to show, so the section is left out instead of saying 不可用.
@@ -2248,7 +2248,7 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
   const directorShown=promptWithStyles(directorRows).map(row=>({...row,
     ...(row.id==='styles'?promptSources(ctx,row.pieces.filter(piece=>piece.kind==='pack')):row.id==='commands'?{owners:(globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")}:promptSources(ctx,row.pieces))}));
   const storyTokens=story?promptSum(storyRows):null,directorTokens=directorRows.length?promptSum(directorRows):ctx.active.stage?null:0;
-  // 智能判断 — its own stage after 导演, only while the preview carries `judge` (a provider
+  // 素材与模组初筛 — its own stage after 导演, only while the preview carries `judge` (a provider
   // is set and the judge is on); one row per batch with the body exactly as sent.
   const judge=ctx.active.stage&&director.result?.judge?director.result.judge:null,judgeRows=judgePromptRows(judge),judgeTokens=judge?promptSum(judgeRows)??0:0;
   const storyActions=row=>row.leftover||row.figure==='common-roster'||(!row.figure&&row.id!=='format')?null:row.figure?promptIcon('edit',(globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: row.name }) : ('编辑 '+row.name)),()=>{const [packId,figureId]=row.figure.split('/');ctx.openPack(packId,'figures',figureId);}):
@@ -2281,9 +2281,9 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
     h(PromptStage,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.c155f01d") ?? "导演模型"),tokens:ctx.active.stage?directorTokens:null,help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.0ae27688") ?? "正文写完后发给导演的全部内容，导演按它安排背景、人物、BGM 和演出。")},body),
     // the judge request in three rows (剧情 / 待判断素材 / 拼接与封装), its
     // pencil on the stage head.
-    judge&&h(PromptStage,{title:(globalThis.__dshTavernT?.("assetCatalogue.40d96917") ?? "判断模型"),tokens:judgeTokens,help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.fe9e87bf") ?? "导演之前，这些请求体原样发给判断模型，问哪些未命中的绿灯素材适合本轮。"),
+    judge&&h(PromptStage,{title:(globalThis.__dshTavernT?.("assetCatalogue.40d96917") ?? "决策模型"),tokens:judgeTokens,help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.fe9e87bf") ?? "导演选用素材前，决策模型会根据本轮剧情，从触发词未命中的绿灯素材中补选候选项。以下是实际发送的请求。"),
         action:ctx.onJudge&&promptIcon('edit',(globalThis.__dshTavernT?.("stageAssetPackCardUi.20c0f957") ?? "编辑判断模型"),()=>ctx.onJudge())},
-      judgeRows.length?h('ul',{className:'ap-prompt-rows','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.94a071ea") ?? "判断模型请求")},judgeRows.map(row=>h(PromptRow,{key:row.id,row,note:row.note,
+      judgeRows.length?h('ul',{className:'ap-prompt-rows','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.94a071ea") ?? "决策模型请求")},judgeRows.map(row=>h(PromptRow,{key:row.id,row,note:row.note,
         extra:row.pieces.length&&row.pieces[0].key!=='judge-body'?rawToggle(row):null,body:h(JudgePromptBody,{row,rows:judgeRows,raw:rawOf(row)})}))):
       h(EmptyState,{compact:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.025fb2c2") ?? "本轮没有要判断的素材")})),
     error&&h('p',{className:'ap-alert',role:'alert'},error));

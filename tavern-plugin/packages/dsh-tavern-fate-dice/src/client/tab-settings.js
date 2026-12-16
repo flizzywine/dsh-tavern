@@ -37,6 +37,7 @@ function SettingsTab(props) {
         (globalThis.__dshTavernT?.("fateDiceTabSettings.aefa7c49") ?? "每项标题右侧的 ? 可展开详细说明，收起后界面保持清爽单列布局。")
       ].join('\n')
     },
+      props.ui?.components?.DecisionModelField && h(props.ui.components.DecisionModelField,{slotId:'diceDecision',onSaved:props.recheckModel}),
       selectField('sensitivity', (globalThis.__dshTavernT?.("fateDiceTabSettings.dbf3cd19") ?? "触发灵敏度"), FD_SENSITIVITY_OPTIONS, [
         (globalThis.__dshTavernT?.("fateDiceTabSettings.bc131bf3") ?? "决定「什么时候该自动发起一次检定」的门槛，越高越少打扰、越低越积极。"),
         (globalThis.__dshTavernT?.("fateDiceTabSettings.b9035803") ?? "积极：只要尝试本身有不确定性就可能触发，主动尝试、探查、交涉几乎都会进检定，检定密度最高，适合想用骰子驱动细节的硬核跑团。"),
@@ -106,7 +107,7 @@ function SettingsTab(props) {
       switchRow('damperLinkage',
         (globalThis.__dshTavernT?.("fateDiceTabSettings.fdfa8e0a") ?? "叙事阻尼器双向联动"),
         (globalThis.__dshTavernT?.("fateDiceTabSettings.0a7c047b") ?? "检定与阻尼配额互通，双向反馈"), [
-          (globalThis.__dshTavernT?.("fateDiceTabSettings.96fb5ce3") ?? "开启后本面板与酒馆「叙事阻尼器」的判定合并成单趟请求：一次调用同时拿到检定结果与阻尼器档位，省掉第二次往返的等待（关掉则各走各的）。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.96fb5ce3") ?? "开启后，若使用同一决策模型，本面板与「叙事阻尼器」的判定合并成单趟请求：一次调用同时拿到检定结果与阻尼器档位，省掉第二次往返的等待（关掉则各走各的）。"),
           (globalThis.__dshTavernT?.("fateDiceTabSettings.9b659bda") ?? "读取方向（改难度）：阻尼器的铺陈分（leverage）折算成额外边缘加值；心理防线 ≥75 时社交/洞察难度 +1 档，亲密信任 ≥70 时社交/洞察难度 −1 档，张力高压 ≥75 时体能与对抗类 +1 档。这些档位会直接进入本次检定的修正。"),
           (globalThis.__dshTavernT?.("fateDiceTabSettings.146e2eaf") ?? "回写方向（改后续容量）：真骰出点后把结果回传给阻尼器，成功则放宽推进档位、增加 MVU 变量配额，失败则收紧档位、压低配额——让骰子结果真的改变后续能推进的剧情量。"),
           (globalThis.__dshTavernT?.("fateDiceTabSettings.b80fe267") ?? "阻尼器未安装或未配置时，读取与回写都自动跳过，检定本身照常进行。")
@@ -114,7 +115,7 @@ function SettingsTab(props) {
       switchRow('allowHeuristicFallback',
         (globalThis.__dshTavernT?.("fateDiceTabSettings.45ebe49b") ?? "无决策模型时使用本地关键词兜底"),
         (globalThis.__dshTavernT?.("fateDiceTabSettings.d604e0c2") ?? "默认关闭：未配决策模型时不自动检定"), [
-          (globalThis.__dshTavernT?.("fateDiceTabSettings.c886eed8") ?? "默认关闭。关闭时，AI 自动检定必须先在酒馆「设置 › 叙事阻尼器」里配好决策模型与 API Key 才会执行——没有模型就安静地不掷骰，正文干净、也不会出现瞎判。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.c886eed8") ?? "默认关闭。关闭时，AI 自动检定必须先在酒馆「设置 › DSH Tavern › 决策模型」里配好决策模型与 API Key 才会执行——没有模型就安静地不掷骰，正文干净、也不会出现瞎判。"),
           (globalThis.__dshTavernT?.("fateDiceTabSettings.ae929334") ?? "开启后，在纯离线环境、或暂时不想消耗 API Key 时，改用内置的本地动词规则做粗略检定：从玩家输入里提取动作动词与技能名做关键词匹配，命中即按该技能加值掷骰；匹配不上或语义模糊时直接跳过，绝不硬编结果。"),
           (globalThis.__dshTavernT?.("fateDiceTabSettings.ed21a628") ?? "本地兜底的判定明显不如决策模型精细（不懂上下文、不辨语气、容易把「假装要打」当成「打」），只适合试玩、离线演示或临时救急；一旦配好 API Key 建议关回默认。")
         ]),

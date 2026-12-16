@@ -776,7 +776,7 @@ export async function apply(ctx, config) {
     getGlobalEnabledPackIds:() => ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || []})
   const dialogueBubbles = cardStage.bubbles
   const stageRuntime = await createOptionalStage({ctx, cardStorage, cardStage, measure:(name,run)=>requestPerformance.stage(name,run), modelSlots, presentationObservers, resolveSlot, readCardWorkspace:readSharedCardWorkspace, coordinationEvents, sessionSignals,
-    assetEngineSettings, ensureStage:() => stageSwitch.ensure(),
+    assetEngineSettings, decisionSettings:() => requireDamperSettings(), ensureStage:() => stageSwitch.ensure(),
     // The mods' stage contributions (their host extensions) and the stage reads a mod's stage service scopes its chat with.
     modStageContributions, stageReads:Object.freeze({readCarries:stageReadCarries, readScope:stageReadScope, markRead:markStageRead})}, {enabled:false,onStatus:status=>sessionSignals.publish('plugin:dsh-tavern-stage',{kind:'plugin-lifecycle',version:status+':'+Date.now()+':'+Math.random()})})
 
@@ -2330,7 +2330,8 @@ export async function apply(ctx, config) {
     return chatId === undefined ? chatForSession(sessionId) : readChat(chatId)
   }
   const narrativeDamper = createNarrativeDamper({
-    getConfig: async () => (await readTavernSettings()).narrativeDamper,
+    getConfig: (slot = 'damperDecision') => resolveSlot('dsh.core',slot),
+    getConnection: async provider => (await readTavernSettings()).decisionConnections[provider],
     credentials: () => ctx.get('credentials')
   })
   damperSettingsService = createDamperSettings({ readTavernSettings, updateTavernSettings, damper: narrativeDamper })

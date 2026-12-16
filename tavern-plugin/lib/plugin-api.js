@@ -1971,9 +1971,9 @@ export function createTavernPluginApi(deps) {
     async getPlayMaterial({ gameId } = {}) { return structuredClone((await deps.readPlayMaterial?.((await requireGame(gameId)).sessionId)) ?? null) },
 
     async decisionJudgeStatus() {
-      ownerOf(this)
+      const owner = ownerOf(this)
       if (!deps.decisionJudge?.status) return { available: false, provider: '', model: '', capabilities: { noul: false, choice: false, score: false }, reason: 'UNAVAILABLE' }
-      const s = await deps.decisionJudge.status()
+      const s = await deps.decisionJudge.status(owner)
       return {
         available: Boolean(s?.available), provider: String(s?.provider || ''), model: String(s?.model || ''),
         capabilities: { noul: Boolean(s?.capabilities?.noul), choice: Boolean(s?.capabilities?.choice), score: Boolean(s?.capabilities?.score) },
@@ -2001,7 +2001,7 @@ export function createTavernPluginApi(deps) {
           ...(desensitize !== undefined ? { desensitize: Boolean(desensitize) } : {}),
           ...(signal ? { signal } : {}),
           ...(boundedTimeoutMs !== undefined ? { timeoutMs: boundedTimeoutMs } : {})
-        })
+        },owner)
       } catch (cause) {
         throw fail(String(cause?.message || '决策判定请求失败'), DECISION_CODE_MAP[cause?.code] || 'TAVERN_PLUGIN_DECISION_FAILED')
       }

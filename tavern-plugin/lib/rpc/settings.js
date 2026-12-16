@@ -270,8 +270,8 @@ export function createSettingsHandlers(deps) {
       await deps.pluginApi?.resetGamePluginSettings?.(sessionId, settings.defaultPluginGameSettings || {})
       return { restored: true, warnings }
     },
-    async getNarrativeDamperSettings() {
-      return damperSettingsOf().read()
+    async getNarrativeDamperSettings(args) {
+      return damperSettingsOf().read({catalog:args?.catalog === true,usage:args?.usage === true})
     },
     async updateNarrativeDamperSettings(args) {
       return damperSettingsOf().update(args?.patch)
