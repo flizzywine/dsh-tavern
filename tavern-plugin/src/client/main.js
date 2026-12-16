@@ -1858,6 +1858,14 @@ function clipReplayCore() {
             ctx.effect(function () {
                 return slots.inject("settings.section", function () { return slots.register({ name:"settings.section", id:"dsh-tavern-plugins", order:113, label:() => (globalThis.__dshTavernT?.("common.18b29b1e") ?? "酒馆插件") }, TavernPluginsSettingsSection); });
             }, "dsh-tavern: plugins settings section");
+            ctx.effect(function () {
+                return slots.inject("settings.section", function () { return slots.register({
+                    name: "settings.section",
+                    id: "dsh-tavern-about",
+                    order: 115,
+                    label: function () { return globalThis.__dshTavernI18n?.isZh?.() === false ? "About" : "关于"; }
+                }, TavernAboutSection); });
+            }, "dsh-tavern: about settings section");
 			// 系统提示词与卡片工作台性格在「预设」标签页（preset-hub.js）。
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });

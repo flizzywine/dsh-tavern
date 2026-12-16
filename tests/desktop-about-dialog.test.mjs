@@ -4,10 +4,12 @@ import vm from 'node:vm'
 import test from 'node:test'
 
 const repoRoot = new URL('..', import.meta.url)
-const [aboutSrc, sidebarSrc, globalSettingsSrc, cssSrc, builtClientSrc, noticesMd] = await Promise.all([
+const [aboutSrc, sidebarSrc, globalSettingsSrc, mainSrc, navIconsSrc, cssSrc, builtClientSrc, noticesMd] = await Promise.all([
   readFile(new URL('tavern-plugin/src/client/modules/about-dialog.js', repoRoot), 'utf8'),
   readFile(new URL('tavern-plugin/src/client/features/sidebar.js', repoRoot), 'utf8'),
   readFile(new URL('tavern-plugin/src/client/modules/global-settings.js', repoRoot), 'utf8'),
+  readFile(new URL('tavern-plugin/src/client/main.js', repoRoot), 'utf8'),
+  readFile(new URL('tavern-plugin/src/client/settings-nav-icons.js', repoRoot), 'utf8'),
   readFile(new URL('tavern-plugin/lib/client-assets/tavern.css', repoRoot), 'utf8'),
   readFile(new URL('tavern-plugin/lib/client.js', repoRoot), 'utf8'),
   readFile(new URL('THIRD_PARTY_NOTICES.md', repoRoot), 'utf8'),
@@ -41,7 +43,7 @@ function loadAboutModule(env = {}) {
     rpc: env.rpc,
   })
   vm.runInContext(
-    aboutSrc + '\n;this.__exports = { TAVERN_ABOUT_REPO_URL, TAVERN_ABOUT_LICENSE_URL, TAVERN_ABOUT_NOTICES_URL, TAVERN_ABOUT_CREDITS, TAVERN_ABOUT_CLAUSES, formatTavernAboutPlainText, defaultTavernAboutLang, TavernAboutModal };',
+    aboutSrc + '\n;this.__exports = { TAVERN_ABOUT_REPO_URL, TAVERN_ABOUT_LICENSE_URL, TAVERN_ABOUT_NOTICES_URL, TAVERN_ABOUT_CREDITS, TAVERN_ABOUT_CLAUSES, formatTavernAboutPlainText, defaultTavernAboutLang, TavernAboutModal, TavernAboutSection };',
     ctx,
     { filename: 'about-dialog.js' },
   )
@@ -51,6 +53,10 @@ function loadAboutModule(env = {}) {
     render(props) {
       stateIndex = 0
       return ctx.__exports.TavernAboutModal(props)
+    },
+    renderSection() {
+      stateIndex = 0
+      return ctx.__exports.TavernAboutSection()
     },
   }
 }
@@ -163,6 +169,15 @@ test('desktop sidebar and settings page both wire TavernAboutModal while mobile 
   const aboutGroupIdx = globalSettingsSrc.indexOf('key: "tavernAbout"')
   assert.ok(advancedIdx > 0 && aboutGroupIdx > advancedIdx, 'Settings About group should appear after Advanced group')
   assert.ok(globalSettingsSrc.includes('TavernAboutModal'), 'Settings page should mount TavernAboutModal')
+  assert.ok(mainSrc.includes('id: "dsh-tavern-about"'), 'main.js should register dedicated About settings section')
+  assert.ok(navIconsSrc.includes('"dsh-tavern-about"'), 'settings-nav-icons.js should provide glyph for About section')
+  assert.match(cssSrc, /\[data-sidebar-scrollport\] \[data-slot="sidebar\.workspaces"\] > \.dsh-tavern-sidebar:not\(\.collapsed\) \{\s*\n\s*flex: 1 1 0%;\s*\n\s*height: auto;\s*\n\s*min-height: 0;/)
+
+  const mod = loadAboutModule({ globalThis: { __dshTavernI18n: { isZh: () => true } } })
+  const sectionText = collectTreeText(mod.renderSection()).join('\n')
+  assert.ok(sectionText.includes('项目引用与开源致谢'))
+  assert.ok(sectionText.includes('dsh-web-mobile'))
+  assert.ok(sectionText.includes('免责声明与法律义务'))
 
   assert.match(cssSrc, /\.dsh-tavern-sidebar-about-bar,\s*\n\s*body\.dsh-tavern-shell-active \.dsh-tavern-sidebar-about-link \{ display: none !important; \}/)
   assert.ok(builtClientSrc.includes('TAVERN_ABOUT_CREDITS'), 'rebuilt tavern-plugin/lib/client.js should include about-dialog module')

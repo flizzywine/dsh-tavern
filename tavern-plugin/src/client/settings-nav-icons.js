@@ -19,7 +19,9 @@ const SETTINGS_NAV_ICONS = {
     // STcontext（旧版仍挂载在设置导航时复用上下文层叠栈图标）.
     "dsh-tavern-stcontext": "M8 2.33L2 5.47l6 3.13 6-3.13-6-3.14zM2 8.13l6 3.14 6-3.14M2 10.8l6 3.13 6-3.13",
     // 酒馆插件: a puzzle piece.
-    "dsh-tavern-plugins": "M3.1 4.4h2.75a1.6 1.6 0 1 1 3.2 0h2.8v2.8a1.6 1.6 0 1 1 0 3.2v2.75h-2.8a1.6 1.6 0 1 0-3.2 0H3.1v-2.75a1.6 1.6 0 1 0 0-3.2z"
+    "dsh-tavern-plugins": "M3.1 4.4h2.75a1.6 1.6 0 1 1 3.2 0h2.8v2.8a1.6 1.6 0 1 1 0 3.2v2.75h-2.8a1.6 1.6 0 1 0-3.2 0H3.1v-2.75a1.6 1.6 0 1 0 0-3.2z",
+    // 关于: info circle.
+    "dsh-tavern-about": "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 7.2v3.6M8 5.1h.01"
 };
 const SETTINGS_NAV_ROW = '[data-shortcut-modal="settings"] nav [class*="_navList"] > button';
 function settingsNavIconCss(entries) {
