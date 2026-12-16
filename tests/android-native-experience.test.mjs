@@ -42,6 +42,29 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(mainSrc, /web\.onResume\(\)/)
   assert.match(mainSrc, /new NativeAppBridge\(this, web\)/)
   assert.match(mainSrc, /deferredApkCheck/)
+  assert.match(mainSrc, /setDecorFitsSystemWindows\(false\)/)
+  assert.match(mainSrc, /LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS/)
+  assert.match(mainSrc, /setStatusBarColor\(Color\.TRANSPARENT\)/)
+  assert.match(mainSrc, /setNavigationBarColor\(Color\.TRANSPARENT\)/)
+  assert.match(mainSrc, /setStatusBarContrastEnforced\(false\)/)
+  assert.match(mainSrc, /setNavigationBarContrastEnforced\(false\)/)
+  assert.doesNotMatch(mainSrc, /w\.setStatusBarColor\(color\)/, 'edge-to-edge 模式下不得把状态栏涂回不透明纯色')
+  assert.doesNotMatch(mainSrc, /w\.setNavigationBarColor\(color\)/, 'edge-to-edge 模式下不得把导航栏涂回不透明纯色')
+  assert.match(mainSrc, /applyLauncherInsets\(\)/)
+  assert.match(mainSrc, /applyWebInsets\(/)
+  assert.match(mainSrc, /web\.dispatchApplyWindowInsets\(webInsets\)/)
+  assert.match(mainSrc, /nativeBridge\.repushSafeAreaInsets\(\)/)
+
+  const bridgeSrc = readFileSync(path.join(BIONIC_DIR, 'NativeAppBridge.java'), 'utf8')
+  assert.match(bridgeSrc, /public String getSafeAreaInsets\(\)/)
+  assert.match(bridgeSrc, /computeWebSafeAreaCssPx\(/)
+  assert.match(bridgeSrc, /--dsha-safe-area-inset-top/)
+  assert.match(bridgeSrc, /--dsha-safe-area-inset-bottom/)
+
+  const iconsPy = readFileSync(path.join(REPO, 'android/native/make-icons.py'), 'utf8')
+  assert.match(iconsPy, /android:windowLayoutInDisplayCutoutMode">always</)
+  assert.match(iconsPy, /android:enforceStatusBarContrast">false</)
+  assert.match(iconsPy, /android:enforceNavigationBarContrast">false</)
 
   const serviceSrc = readFileSync(path.join(BIONIC_DIR, 'TavernService.java'), 'utf8')
   assert.match(serviceSrc, /WakeLockArbiter/)
@@ -226,6 +249,27 @@ public final class ExperienceLogicDriver {
         check(LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, false, false), "RUNNING 转空态短暂缓冲防闪烁");
         check(!LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.DONE, false, false), "DONE 转空态直接撤销");
         check(!LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, true, false), "显式清理直接撤销");
+
+        // 6. NativeAppBridge edge-to-edge 安全区像素换算、格式化与键盘避让归零
+        float[] portrait = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 0, 2.75f);
+        check(Math.abs(portrait[0] - 39.27f) < 0.001f && portrait[1] == 0f
+                && Math.abs(portrait[2] - 24f) < 0.001f && portrait[3] == 0f, "2.75x 竖屏安全区换算精确");
+        float[] withIme = NativeAppBridge.computeWebSafeAreaCssPx(108, 0, 66, 0, 840, 2.75f);
+        check(Math.abs(withIme[0] - 39.27f) < 0.001f && withIme[2] == 0f, "软键盘弹出时底部安全区必须归零");
+        float[] landscape = NativeAppBridge.computeWebSafeAreaCssPx(72, 120, 48, 96, 0, 3.0f);
+        check(landscape[0] == 24f && landscape[1] == 40f && landscape[2] == 16f && landscape[3] == 32f, "横屏四边挖孔/导航栏换算正确");
+        float[] badDensity = NativeAppBridge.computeWebSafeAreaCssPx(36, 0, 24, 0, 0, 0f);
+        check(badDensity[0] == 36f && badDensity[2] == 24f, "异常 density 安全回退 1.0");
+        check("0px".equals(NativeAppBridge.formatCssPx(0f)), "0px 格式化");
+        check("0px".equals(NativeAppBridge.formatCssPx(-5f)), "负值归零");
+        check("36px".equals(NativeAppBridge.formatCssPx(36f)), "整数不带小数尾");
+        check("24.5px".equals(NativeAppBridge.formatCssPx(24.50f)), "一位小数去尾零");
+        check("39.27px".equals(NativeAppBridge.formatCssPx(39.27f)), "两位小数保留");
+        String pushJs = NativeAppBridge.buildSafeAreaPushJs(39.27f, 0f, 24f, 0f);
+        check(pushJs.contains("--dsha-safe-area-inset-top','39.27px'")
+                && pushJs.contains("--dsha-safe-area-inset-bottom','24px'")
+                && pushJs.contains("dshNativeEdgeToEdge='1'")
+                && pushJs.contains("dsh-tavern:safe-area"), "推送脚本包含四边 CSS 变量与事件");
         System.out.println("ALL_JAVA_LOGIC_OK");
     }
 }
@@ -310,6 +354,9 @@ test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', asyn
   assert.ok(result.clientBytes > 0)
   const clientJs = readFileSync(path.join(REPO, 'tavern-plugin/packages/dsh-web-mobile/lib/client.js'), 'utf8')
   assert.match(clientJs, /DshTavernNative/)
+  assert.match(clientJs, /getSafeAreaInsets/)
+  assert.match(clientJs, /dsh-tavern:safe-area/)
+  assert.match(clientJs, /--dsha-safe-area-inset-bottom/)
   assert.match(clientJs, /data-dsh-thermal="light"/)
   assert.match(clientJs, /data-dsh-edge-fade="both"/)
 })

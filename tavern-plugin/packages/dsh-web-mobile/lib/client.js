@@ -470,7 +470,7 @@ var BASE_CSS = `
    the safe-area inset moves it below the notch too. */
 [data-mobile-nav="fab"] {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px);
   left: 10px;
   z-index: 21;
   display: inline-flex;
@@ -507,7 +507,7 @@ var BASE_CSS = `
    hit boxes. Keep the reveal slide shorter than the right gutter. */
 [data-mobile-nav="chat-jump"] {
   position: absolute;
-  right: calc(3px + env(safe-area-inset-right, 0px));
+  right: calc(3px + var(--dsha-safe-area-inset-right, env(safe-area-inset-right, 0px)));
   z-index: 21;
   display: flex;
   flex-direction: column;
@@ -791,7 +791,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        in the system-bar band (issue #193). In the <=768px band that sheet's
        declaration and this one are the same property with the same value, so
        they do not stack. */
-    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
   }
 
   /* @patch
@@ -873,7 +873,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        frame's padding box, so the frame's own safe-area padding does NOT
        reach it). The drawer background paints the status-bar strip, which
        the client's theme-color meta matches, so the strip reads seamless. */
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
     /* Kill the official sidebarCol right border: with the backdrop the edge
        reads cleanly, and the settings dialog (width:100% of this box) stays
        pixel-flush with the drawer. */
@@ -1046,7 +1046,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      instead of silently double-padding. The rule lives in the mobile branch,
      so desktop keeps the host layout. */
   [data-sidebar-right-panel="fullscreen"] {
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
   }
 
   /* 0.2.0 dockkit 重构删掉了面板本体自带的 z-index 与底色（0.1.5 是
@@ -3002,7 +3002,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
          panel overflowing the max-content drawer shifts the fixed overlay's
          coordinate frame, dragging the whole sidebar content off-screen. The
          safe-area inset keeps the sheet below the status bar / notch. */
-      top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+      top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
       width: calc(100vw - 16px);
       max-width: calc(100vw - 16px);
       /* Height follows the content (no dead space under a short page); it
@@ -3015,8 +3015,8 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
          「又闪一下」. The variable never moves for the keyboard, so the sheet
          keeps its size and the keyboard covers its lower half instead. */
       height: auto;
-      max-height: min(800px, calc(100vh - 24px - env(safe-area-inset-top, 0px)));
-      max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - env(safe-area-inset-top, 0px)));
+      max-height: min(800px, calc(100vh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
+      max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
       /* Only a real viewport change (rotation / window resize) reaches this now,
          so the short transition reads as a slide instead of a jump. */
       transition: max-height .2s var(--ds-ease-out, ease-in-out);
@@ -3045,7 +3045,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     [aria-modal="true"][data-shortcut-modal="settings"] {
       max-width: none !important;
       box-sizing: border-box !important;
-      padding-top: env(safe-area-inset-top, 0px) !important;
+      padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
     }
     [aria-modal="true"][data-shortcut-modal="settings"] [class*="_navList"] {
       scrollbar-width: thin !important;
@@ -3271,12 +3271,12 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   [aria-modal="true"][data-shortcut-modal="shortcuts"] {
     position: absolute !important;
     left: 8px !important;
-    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     /* 同上：键盘不进这层的高度。这一层下面就是键盘，卡片缩一次就一定被看见，
        所以用「不含键盘的视口高度」定高 → 点搜索框时卡片纹丝不动，键盘盖住下半截。 */
-    max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - env(safe-area-inset-top, 0px))) !important;
+    max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)))) !important;
     transition: max-height .2s var(--ds-ease-out, ease-in-out);
     transform: none !important;
     border-radius: 14px !important;
@@ -4121,7 +4121,7 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [data-mobile-nav="file-share-toast"] {
     position: fixed;
     left: 50%;
-    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(24px + var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
     z-index: 1500;
     max-width: min(90vw, 420px);
     padding: 8px 14px;
@@ -4516,11 +4516,11 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]) {
     position: absolute !important;
     left: 8px !important;
-    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     height: auto;
-    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px));
+    max-height: calc(100dvh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)));
     flex-direction: column !important;
     border-radius: 14px !important;
   }
@@ -4656,7 +4656,7 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     z-index: 56 !important;
   }
   html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] {
-    top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 8px) !important;
   }
   html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] .dsh-web-mobile-full-in {
     display: none !important;
@@ -9387,6 +9387,22 @@ function installFileShare(ctx) {
 }
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/native-bridge.ts
+function formatInsetPx(value) {
+  const n = typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : 0;
+  return n === 0 ? "0px" : `${n}px`;
+}
+function applyNativeSafeAreaInsets(insets) {
+  if (!insets || typeof document === "undefined" || !document.documentElement) return;
+  const el = document.documentElement;
+  if (insets.edgeToEdge !== false) {
+    el.dataset.dshNativeEdgeToEdge = "1";
+  }
+  const s = el.style;
+  s.setProperty("--dsha-safe-area-inset-top", formatInsetPx(insets.top));
+  s.setProperty("--dsha-safe-area-inset-right", formatInsetPx(insets.right));
+  s.setProperty("--dsha-safe-area-inset-bottom", formatInsetPx(insets.bottom));
+  s.setProperty("--dsha-safe-area-inset-left", formatInsetPx(insets.left));
+}
 function getNativeBridge() {
   return window.DshTavernNative;
 }
@@ -9440,6 +9456,19 @@ function installNativeBridge(ctx) {
         }
       } catch {
       }
+      try {
+        const rawInsets = bridge.getSafeAreaInsets?.();
+        if (rawInsets) {
+          applyNativeSafeAreaInsets(JSON.parse(rawInsets));
+        }
+      } catch {
+      }
+      const onSafeArea = (event) => {
+        const detail = event.detail;
+        if (detail) applyNativeSafeAreaInsets(detail);
+      };
+      window.addEventListener("dsh-tavern:safe-area", onSafeArea);
+      cleanups.push(() => window.removeEventListener("dsh-tavern:safe-area", onSafeArea));
       const onThermal = (event) => {
         const detail = event.detail;
         if (detail && typeof detail.throttled === "boolean") {

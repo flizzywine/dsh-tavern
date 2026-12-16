@@ -1,6 +1,14 @@
 /* Tavern components share the active DSH theme, including accent overrides. These are the public skin tokens; the
    visual layer (theme.css --fork-*) reads them. A card stage scheme re-points the host tokens on its root, so they
    are declared there again to re-resolve. */
+/* 原生 APK 全面屏会通过 --dsha-safe-area-inset-* 写入精确安全区（CSS px），
+   非原生浏览器 / PWA 回退到 env(safe-area-inset-*, 0px)，兼容全版本 WebView 且不叠加。 */
+:root {
+  --dsh-safe-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --dsh-safe-right: var(--dsha-safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --dsh-safe-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --dsh-safe-left: var(--dsha-safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
 :root, body, [data-dsh-card-stage-scheme] {
   --dsh-tavern-accent: var(--dsw-alias-brand-primary);
   --dsh-tavern-accent-active: var(--dsw-alias-brand-primary);
@@ -343,7 +351,7 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: 2200; dis
 .dsh-tavern-image-adjust textarea { box-sizing: border-box; display: block; width: 100%; min-height: 80px; margin: 8px 0; }
 .dsh-tavern-image-reference { overflow-wrap: anywhere; }
 /* 重画：一个输入框加右下角的取消/提交，没有标题和外框。 */
-.dsh-tavern-image-plan { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92vw, 720px); max-height: 40vh; overflow: auto; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; background: rgba(20,20,20,.82); color: #eee; font-size: 12px; line-height: 1.6; }
+.dsh-tavern-image-plan { position: absolute; left: 50%; bottom: max(16px, var(--dsh-safe-bottom)); transform: translateX(-50%); width: min(92vw, 720px); max-height: 40vh; overflow: auto; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; background: rgba(20,20,20,.82); color: #eee; font-size: 12px; line-height: 1.6; }
 .dsh-tavern-image-plan summary { cursor: pointer; font-weight: 600; }
 .dsh-tavern-image-plan dt { margin-top: 8px; color: #aaa; }
 .dsh-tavern-image-plan dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
@@ -3170,7 +3178,7 @@ body[data-ds-dark-theme] .dsh-ctx-tile.is-selected,
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
   box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.18);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--dsh-safe-bottom);
 }
 .dsh-ctx-sheet-handle {
   display: flex;
@@ -3294,7 +3302,7 @@ header.dsh-tavern-immersive-header {
 }
 header.dsh-tavern-immersive-header button.dsh-tavern-play-fullscreen {
   visibility: visible; position: fixed; z-index: 100;
-  top: max(6px, env(safe-area-inset-top, 0px)); right: max(6px, env(safe-area-inset-right, 0px));
+  top: max(6px, var(--dsh-safe-top)); right: max(6px, var(--dsh-safe-right));
   background: var(--dsw-alias-bg-base); box-shadow: 0 1px 6px #0002;
 }
 
@@ -4456,7 +4464,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
 
 /* 布局按宽度，触控命中区按输入设备：宽屏平板保留多栏，同时适应软键盘。 */
 @media (max-width: 1023px), (pointer: coarse) {
-  html { --dsh-play-top-inset: env(safe-area-inset-top, 0px); }
+  html { --dsh-play-top-inset: var(--dsh-safe-top); }
   /* 原生全屏已隐藏浏览器顶部栏；聊天、抽屉和面板统一释放预留行。
      仅切换酒馆的沉浸布局时仍保留安全区，避免未全屏的手机被状态栏遮挡。 */
   html:is(:fullscreen, :-webkit-full-screen) { --dsh-play-top-inset: 0px; }
@@ -4483,8 +4491,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-dock-actions .dsh-tavern-candidate-entry { display: inline-flex; align-items: center; gap: 3px; }
   html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed) {
     position: fixed; z-index: var(--dsh-play-z-sheet, 7);
-    left: max(8px, env(safe-area-inset-left, 0px), var(--dsh-sheet-left, 0px));
-    right: max(8px, env(safe-area-inset-right, 0px), var(--dsh-sheet-right, 0px));
+    left: max(8px, var(--dsh-safe-left), var(--dsh-sheet-left, 0px));
+    right: max(8px, var(--dsh-safe-right), var(--dsh-sheet-right, 0px));
     bottom: var(--dsh-composer-offset, 8rem); width: auto; max-width: none; margin: 0;
     max-height: var(--dsh-sheet-max, min(60dvh, 480px));
     display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
@@ -4522,8 +4530,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
 
   /* 宿主全局设置也会输入文字，不能只限制酒馆自己的对话框；nav 锚点排除普通确认弹窗。 */
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) {
-    position: fixed !important; top: calc(var(--dsh-vv-top, 0px) + max(8px, env(safe-area-inset-top, 0px))) !important;
-    max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px)) - max(8px, env(safe-area-inset-bottom, 0px)));
+    position: fixed !important; top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--dsh-safe-top))) !important;
+    max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, var(--dsh-safe-top)) - max(8px, var(--dsh-safe-bottom)));
   }
   /* 宿主设置关闭按钮与字号步进器：移动端保持紧凑对称，避免 40px 方形箭头撑爆胶囊并压扁左侧说明。 */
   body.dsh-tavern-shell-active:not(:has([data-mobile-nav="frame"])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_close"] { min-width: 36px; min-height: 36px; }
@@ -4552,16 +4560,16 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) { z-index: 30; }
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"] {
     padding-top: var(--dsh-play-top-inset) !important;
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
+    padding-left: var(--dsh-safe-left);
+    padding-right: var(--dsh-safe-right);
   }
   /* 新宿主的侧栏在 frame 内排版；仅全屏面板脱离外壳时单独补安全区。
      底部工作台已有键盘补偿，不能再次把它的 portal 缩成 visualViewport。 */
   body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] {
     padding-top: var(--dsh-play-top-inset);
-    padding-left: env(safe-area-inset-left, 0px);
-    padding-right: env(safe-area-inset-right, 0px);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: var(--dsh-safe-left);
+    padding-right: var(--dsh-safe-right);
+    padding-bottom: var(--dsh-safe-bottom);
   }
   /* DSH 0.2.x 的全屏右栏不再带层级（0.1.7 曾是 dock 层 40），与会话顶栏（30）、输入区（7）
      同处 frame 的层叠上下文，顶栏和输入区反而盖在右栏上。恢复 40：高于中间栏，
@@ -4575,7 +4583,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
        border-box 让这 4px 计入可用高度，极短窗口也不能把发送栏挤到键盘下面。 */
     box-sizing: border-box; padding-top: 4px; scroll-padding-top: 4px;
     /* 输入法压住的那一截直接垫在输入条下面：外壳不必再缩，工具栏和正文也不会跟着抖。 */
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--dsh-keyboard-inset, 0px));
+    padding-bottom: calc(var(--dsh-safe-bottom) + var(--dsh-keyboard-inset, 0px));
     --dsh-composer-text-max-height: clamp(24px, calc(var(--dsh-vv-height, 100dvh) * .24), 160px);
     --dsh-composer-expanded-max-height: clamp(92px, calc(var(--dsh-vv-height, 100dvh) * .30), 220px);
     max-height: max(0px, calc(var(--dsh-vv-height, 100dvh) - var(--dsh-header-bottom, 80px)));
@@ -4709,7 +4717,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [role="tab"] { flex: none; min-height: 36px; padding-bottom: 6px; }
   html.dsh-tavern-play-fullscreen body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_label"]:has(> svg) { display: none !important; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) svg { display: block; flex-shrink: 0; }
-  .dsh-tavern-sidebar { margin-top: 0; padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px)); }
+  .dsh-tavern-sidebar { margin-top: 0; padding: 8px 10px max(10px, var(--dsh-safe-bottom)); }
   .dsh-tavern-side-top {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
     gap: 6px 8px; flex: none;
@@ -4791,7 +4799,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   html.dsh-tavern-coarse-play [data-composer-seat] {
     bottom: 0 !important; z-index: var(--dsh-play-z-seat);
     background: linear-gradient(var(--dsw-alias-bg-base, transparent) 0 0) Canvas !important;
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--dsh-keyboard-inset, 0px));
+    padding-bottom: calc(var(--dsh-safe-bottom) + var(--dsh-keyboard-inset, 0px));
   }
   html.dsh-tavern-coarse-play [data-composer-card] {
     padding-top: 6px !important; padding-bottom: 6px; gap: 6px !important;
@@ -4989,7 +4997,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   /* fixed 弹层也限制在键盘上方；内部滚动保留关闭、取消和保存入口。 */
   .dsh-tavern-picker-overlay, .dsh-tavern-mobile-import {
     top: var(--dsh-vv-top, 0px); bottom: auto; height: var(--dsh-vv-height, 100dvh);
-    padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+    padding: max(8px, var(--dsh-safe-top)) max(8px, var(--dsh-safe-right)) max(8px, var(--dsh-safe-bottom)) max(8px, var(--dsh-safe-left));
     box-sizing: border-box; align-items: stretch;
   }
   .dsh-tavern-card-picker, .dsh-tavern-mobile-import-panel, .dsh-tavern-history-manager { width: 100%; max-height: 100%; min-height: 0; padding: 12px; border-radius: 12px; }
@@ -5000,17 +5008,17 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-history-manager-row { gap: 8px; }
   button.dsh-tavern-history-manager-select-all { min-height: 36px; border-radius: 18px; }
   .dsh-tavern-history-manager-icon { width: 36px; height: 36px; }
-  .dsh-tavern-history-manager-foot { gap: 6px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .dsh-tavern-history-manager-foot { gap: 6px; padding: 10px 12px calc(10px + var(--dsh-safe-bottom)); }
   .dsh-tavern-history-manager-notice { padding: 0 12px 10px; }
   .dsh-tavern-mobile-import { place-items: stretch; grid-template-columns: minmax(0, 1fr); }
   .dsh-tavern-mobile-import-panel { justify-self: center; max-width: min(520px, 100%); }
   .dsh-tavern-prompt, .dsh-tavern-group-manager, .dsh-ejs-editor {
-    position: fixed; top: calc(var(--dsh-vv-top, 0px) + max(8px, env(safe-area-inset-top, 0px)));
-    bottom: auto; margin: 0 auto; max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px)) - max(8px, env(safe-area-inset-bottom, 0px)));
+    position: fixed; top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--dsh-safe-top)));
+    bottom: auto; margin: 0 auto; max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, var(--dsh-safe-top)) - max(8px, var(--dsh-safe-bottom)));
     overflow-y: auto; overscroll-behavior: contain;
   }
   .dsh-ejs-editor { height: calc(var(--dsh-vv-height, 100dvh) - 16px); width: calc(100% - 16px); }
-  .dsh-tavern-error-center { top: calc(var(--dsh-vv-top, 0px) + max(8px, env(safe-area-inset-top, 0px))); right: 8px; width: calc(100% - 16px); max-height: calc(var(--dsh-vv-height, 100dvh) - 16px); }
+  .dsh-tavern-error-center { top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--dsh-safe-top))); right: 8px; width: calc(100% - 16px); max-height: calc(var(--dsh-vv-height, 100dvh) - 16px); }
   .dsh-tavern-greeting-preview { height: min(42dvh, 360px); max-height: calc(var(--dsh-vv-height, 100dvh) * .45); }
   .dsh-tavern-picker-foot { bottom: -12px; flex-wrap: wrap; gap: 8px; }
   .dsh-tavern-more-menu { box-sizing: border-box; max-width: calc(100vw - 24px); max-height: calc(var(--dsh-vv-height, 100dvh) * .65); overflow-y: auto; }
@@ -5053,7 +5061,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-card-picker:has(.dsh-tavern-greeting-preview) { max-height: 100%; }
   /* 桌面为开场预览去掉了上下留白；手机上要留出状态栏与手势条，顶部按钮不贴屏幕边。 */
   .dsh-tavern-picker-overlay:has(.dsh-tavern-greeting-preview) {
-    padding-top: max(8px, env(safe-area-inset-top, 0px)); padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+    padding-top: max(8px, var(--dsh-safe-top)); padding-bottom: max(8px, var(--dsh-safe-bottom));
   }
   .dsh-tavern-card-picker:has(.dsh-tavern-greeting-preview) { padding-block: 12px; }
   .dsh-tavern-card-picker > .dsh-tavern-greeting-preview { max-height: calc(var(--dsh-vv-height, 100dvh) * .45); }
@@ -5100,9 +5108,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      跟着 inset:0 会变成一整屏空白盖住正文。 */
   body.dsh-tavern-shell-active .dsh-tavern-sidebar:not(.collapsed) {
     position: fixed !important; inset: 0 !important; width: auto !important; max-width: none !important;
-    padding-top: max(8px, env(safe-area-inset-top, 0px));
-    padding-left: calc(10px + env(safe-area-inset-left, 0px));
-    padding-right: calc(10px + env(safe-area-inset-right, 0px));
+    padding-top: max(8px, var(--dsh-safe-top));
+    padding-left: calc(10px + var(--dsh-safe-left));
+    padding-right: calc(10px + var(--dsh-safe-right));
     /* 抽屉底部还有宿主自己的一行「设置」（宿主侧栏 footArea 排在 regionArea 之后）。
        整屏侧栏铺开后，版本行和更新状态会压到那行上面；这里让出「侧栏盒子压住宿主「设置」
        那一行的那一截」（sidebar.js 写入 --dsh-tavern-host-foot-inset，宿主版本、账号状态
@@ -5197,12 +5205,12 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     position: fixed !important;
     left: 8px !important;
     right: 8px !important;
-    top: calc(var(--dsh-vv-top, 0px) + max(8px, env(safe-area-inset-top, 0px))) !important;
+    top: calc(var(--dsh-vv-top, 0px) + max(8px, var(--dsh-safe-top))) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     /* 移动端固定为稳定弹层高度，避免切到「模型」等短内容页签时骤缩成半屏挂卡并大面积露底。 */
-    height: calc(var(--dsh-vv-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px)) - max(8px, env(safe-area-inset-bottom, 0px)) - 8px) !important;
-    max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px)) - max(8px, env(safe-area-inset-bottom, 0px))) !important;
+    height: calc(var(--dsh-vv-height, 100dvh) - max(8px, var(--dsh-safe-top)) - max(8px, var(--dsh-safe-bottom)) - 8px) !important;
+    max-height: calc(var(--dsh-vv-height, 100dvh) - max(8px, var(--dsh-safe-top)) - max(8px, var(--dsh-safe-bottom))) !important;
     display: flex !important;
     flex-direction: column !important;
     border-radius: 14px !important;
@@ -5290,7 +5298,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     flex: 1 1 auto !important;
     min-width: 0 !important;
     min-height: 0 !important;
-    padding: 0 16px max(24px, env(safe-area-inset-bottom, 0px)) !important;
+    padding: 0 16px max(24px, var(--dsh-safe-bottom)) !important;
     overflow-y: auto !important;
     overscroll-behavior: contain;
   }
@@ -5397,9 +5405,9 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed) {
   position: fixed !important; inset: 0 !important; width: auto !important; max-width: none !important; margin-top: 0;
-  padding-top: max(8px, env(safe-area-inset-top, 0px));
-  padding-left: calc(10px + env(safe-area-inset-left, 0px));
-  padding-right: calc(10px + env(safe-area-inset-right, 0px));
+  padding-top: max(8px, var(--dsh-safe-top));
+  padding-left: calc(10px + var(--dsh-safe-left));
+  padding-right: calc(10px + var(--dsh-safe-right));
   padding-bottom: calc(var(--dsh-tavern-host-foot-inset, 0px) + 10px);
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed):has(> .dsh-tavern-update) {
@@ -5547,7 +5555,7 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_header"] > [class*="_actions"] button,
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > [class*="_content"] > [class*="_header"] > [class*="_actions"] button { width: auto; white-space: nowrap; }
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_options"] {
-    flex: 1 1 auto; min-height: 0; padding: 0 16px max(24px, env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain;
+    flex: 1 1 auto; min-height: 0; padding: 0 16px max(24px, var(--dsh-safe-bottom)); overscroll-behavior: contain;
   }
   /* 设置行：说明在左、控件在右；放不下时控件换到下一行，而不是把说明压成竖条。 */
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_row"]:has(> [class*="_rowText"]) { flex-wrap: wrap; }

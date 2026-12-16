@@ -350,11 +350,11 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]) {
     position: absolute !important;
     left: 8px !important;
-    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     height: auto;
-    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px));
+    max-height: calc(100dvh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)));
     flex-direction: column !important;
     border-radius: 14px !important;
   }
@@ -490,7 +490,7 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     z-index: 56 !important;
   }
   html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] {
-    top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 8px) !important;
   }
   html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] .dsh-web-mobile-full-in {
     display: none !important;

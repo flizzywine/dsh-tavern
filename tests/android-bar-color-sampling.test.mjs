@@ -62,7 +62,9 @@ test('MainActivity SAMPLE_JS resolves oklch, color-mix, modal scrims, and all 32
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
 
   // 1) Regression checks for the exact reported skins (轻黄 & 竹青·深色), both opaque and color-mix washed, under a modal scrim.
-  await page.setContent(`<!doctype html><html><head><style>
+  await page.setContent(`<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <style>
     html, body { margin: 0; height: 100%; }
     #scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); }
   </style></head><body><div id="scrim"></div></body></html>`)
@@ -159,7 +161,9 @@ test('MainActivity SAMPLE_JS ignores opaque html fallback from dsh-web-mobile 3.
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
 
-  await page.setContent(`<!doctype html><html><head><style>
+  await page.setContent(`<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <style>
     html, body { margin: 0; height: 100%; background: var(--dsw-alias-bg-base, #fff) !important; }
     header { height: 64px; background: var(--dsw-alias-bg-base, #151517); }
   </style></head><body data-ds-dark-theme=""><header id="hdr"></header></body></html>`)
@@ -294,4 +298,85 @@ test('dsh-dream-skin material stylesheet clears html white wash and syncs mobile
   assert.equal(cssSkinRes.htmlBg, 'rgba(0, 0, 0, 0)')
   assert.equal(cssSkinRes.headerBg, 'rgb(26, 43, 60)')
   assert.equal(cssSkinRes.sampled, '26,43,60')
+})
+
+test('edge-to-edge 透明状态栏下壁纸铺满顶部且原生安全区变量精准避让而不叠加', async t => {
+  const tavernCss = await readFile(
+    new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url),
+    'utf8',
+  )
+  const webMobileClient = await readFile(
+    new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url),
+    'utf8',
+  )
+
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  t.after(() => context.close())
+  const page = await context.newPage()
+
+  await page.setContent(`<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <style>
+    html, body { margin: 0; height: 100%; background: transparent; }
+    body { --dsw-alias-bg-base: rgba(24, 23, 21, 0.45); --dsh-dream-skin-composer-base: #181715; }
+    ${tavernCss}
+  </style></head><body class="dsh-tavern-shell-active" data-ds-dark-theme="">
+    <div id="wallpaper" style="position:fixed;inset:0;z-index:-1;pointer-events:none;background-size:cover;background-position:center;background-repeat:no-repeat;background-image:linear-gradient(180deg,#234,#567);"></div>
+    <div data-slot="root" style="height:100%;">
+      <div class="AppFrame_frame" data-mobile-nav="frame" style="height:100%;box-sizing:border-box;">
+        <div class="AppFrame_centerCol">
+          <div data-phase="active">
+            <header id="hdr" style="height:52px;"><div class="wSkVaW_headerLeading"></div></header>
+          </div>
+        </div>
+        <div id="right-panel" data-sidebar-right-panel="fullscreen" style="position:fixed;inset:0;box-sizing:border-box;"></div>
+      </div>
+    </div>
+  </body></html>`)
+
+  // 验证移动端样式表内所有核心安全区规则都优先消费 --dsha-safe-area-inset-*
+  assert.match(webMobileClient, /padding-top:\s*var\(--dsha-safe-area-inset-top,\s*env\(safe-area-inset-top,\s*0px\)\)/)
+  assert.match(webMobileClient, /padding-bottom:\s*var\(--dsha-safe-area-inset-bottom,\s*env\(safe-area-inset-bottom,\s*0px\)\)/)
+
+  // 1) 模拟原生 APK 推送安全区（顶部状态栏 39.27px、底部手势条 24px）
+  const portrait = await page.evaluate(({ sampleJs }) => {
+    const s = document.documentElement.style
+    document.documentElement.dataset.dshNativeEdgeToEdge = '1'
+    s.setProperty('--dsha-safe-area-inset-top', '39.27px')
+    s.setProperty('--dsha-safe-area-inset-right', '0px')
+    s.setProperty('--dsha-safe-area-inset-bottom', '24px')
+    s.setProperty('--dsha-safe-area-inset-left', '0px')
+    const wp = document.getElementById('wallpaper').getBoundingClientRect()
+    const frame = document.querySelector('[data-mobile-nav="frame"]')
+    const hdr = document.getElementById('hdr').getBoundingClientRect()
+    const rightPanel = document.getElementById('right-panel')
+    return {
+      wpTop: wp.top,
+      wpHeight: wp.height,
+      playTopInset: getComputedStyle(document.documentElement).getPropertyValue('--dsh-play-top-inset').trim(),
+      framePaddingTop: parseFloat(getComputedStyle(frame).paddingTop),
+      hdrTop: hdr.top,
+      rightPaddingTop: parseFloat(getComputedStyle(rightPanel).paddingTop),
+      rightPaddingBottom: parseFloat(getComputedStyle(rightPanel).paddingBottom),
+      sampled: eval(sampleJs),
+    }
+  }, { sampleJs: SAMPLE_JS })
+
+  assert.equal(portrait.wpTop, 0, '壁纸层必须从屏幕最顶端 y=0 开始铺满状态栏背后')
+  assert.equal(portrait.wpHeight, 844, '壁纸层必须铺满整屏高度')
+  assert.ok(Math.abs(portrait.framePaddingTop - 39.27) < 0.1, `frame 顶部让位应等于 39.27px，实测 ${portrait.framePaddingTop}`)
+  assert.ok(Math.abs(portrait.hdrTop - 39.27) < 0.1, `顶栏应从状态栏正下方 39.27px 起排布，实测 ${portrait.hdrTop}`)
+  assert.ok(Math.abs(portrait.rightPaddingTop - 39.27) < 0.1, `全屏右侧面板顶部让位应为 39.27px，实测 ${portrait.rightPaddingTop}`)
+  assert.ok(Math.abs(portrait.rightPaddingBottom - 24) < 0.1, `全屏右侧面板底部让位应为 24px，实测 ${portrait.rightPaddingBottom}`)
+  assert.equal(portrait.sampled, '24,23,21', '壁纸透明状态栏下应能从 composer-base 准确采样深色图标明暗基色')
+
+  // 2) 模拟软键盘弹出：原生将 bottom 安全区归零
+  const withKeyboard = await page.evaluate(() => {
+    document.documentElement.style.setProperty('--dsha-safe-area-inset-bottom', '0px')
+    const rightPanel = document.getElementById('right-panel')
+    return parseFloat(getComputedStyle(rightPanel).paddingBottom)
+  })
+  assert.equal(withKeyboard, 0, '软键盘弹出时底部安全区必须归零，不留双重空白')
 })

@@ -135,7 +135,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
        in the system-bar band (issue #193). In the <=768px band that sheet's
        declaration and this one are the same property with the same value, so
        they do not stack. */
-    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
   }
 
   /* @patch
@@ -217,7 +217,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
        frame's padding box, so the frame's own safe-area padding does NOT
        reach it). The drawer background paints the status-bar strip, which
        the client's theme-color meta matches, so the strip reads seamless. */
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
     /* Kill the official sidebarCol right border: with the backdrop the edge
        reads cleanly, and the settings dialog (width:100% of this box) stays
        pixel-flush with the drawer. */
@@ -390,7 +390,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      instead of silently double-padding. The rule lives in the mobile branch,
      so desktop keeps the host layout. */
   [data-sidebar-right-panel="fullscreen"] {
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
   }
 
   /* 0.2.0 dockkit 重构删掉了面板本体自带的 z-index 与底色（0.1.5 是
@@ -2346,7 +2346,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
          panel overflowing the max-content drawer shifts the fixed overlay's
          coordinate frame, dragging the whole sidebar content off-screen. The
          safe-area inset keeps the sheet below the status bar / notch. */
-      top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+      top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
       width: calc(100vw - 16px);
       max-width: calc(100vw - 16px);
       /* Height follows the content (no dead space under a short page); it
@@ -2359,8 +2359,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
          「又闪一下」. The variable never moves for the keyboard, so the sheet
          keeps its size and the keyboard covers its lower half instead. */
       height: auto;
-      max-height: min(800px, calc(100vh - 24px - env(safe-area-inset-top, 0px)));
-      max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - env(safe-area-inset-top, 0px)));
+      max-height: min(800px, calc(100vh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
+      max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
       /* Only a real viewport change (rotation / window resize) reaches this now,
          so the short transition reads as a slide instead of a jump. */
       transition: max-height .2s var(--ds-ease-out, ease-in-out);
@@ -2389,7 +2389,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     [aria-modal="true"][data-shortcut-modal="settings"] {
       max-width: none !important;
       box-sizing: border-box !important;
-      padding-top: env(safe-area-inset-top, 0px) !important;
+      padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
     }
     [aria-modal="true"][data-shortcut-modal="settings"] [class*="_navList"] {
       scrollbar-width: thin !important;
@@ -2615,12 +2615,12 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   [aria-modal="true"][data-shortcut-modal="shortcuts"] {
     position: absolute !important;
     left: 8px !important;
-    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     /* 同上：键盘不进这层的高度。这一层下面就是键盘，卡片缩一次就一定被看见，
        所以用「不含键盘的视口高度」定高 → 点搜索框时卡片纹丝不动，键盘盖住下半截。 */
-    max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - env(safe-area-inset-top, 0px))) !important;
+    max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)))) !important;
     transition: max-height .2s var(--ds-ease-out, ease-in-out);
     transform: none !important;
     border-radius: 14px !important;

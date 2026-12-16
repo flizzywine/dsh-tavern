@@ -3,9 +3,37 @@ import { currentSessionIdOf } from '../core/sessions-compat.ts'
 
 export interface DshTavernNativeApi {
   getCapabilities?: () => string
+  getSafeAreaInsets?: () => string
   haptic?: (kind: string) => void
   finished?: (dedupeKey: string) => void
   setActiveSession?: (sessionId: string) => void
+}
+
+export interface NativeSafeAreaInsets {
+  top?: number
+  right?: number
+  bottom?: number
+  left?: number
+  edgeToEdge?: boolean
+}
+
+function formatInsetPx(value: unknown): string {
+  const n = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : 0
+  return n === 0 ? '0px' : `${n}px`
+}
+
+/** 将原生 APK 上报的安全区写入根 CSS 变量，确保新旧 Android WebView 一致避让状态栏、挖孔与导航栏且不与 env() 叠加。 */
+export function applyNativeSafeAreaInsets(insets: NativeSafeAreaInsets | null | undefined): void {
+  if (!insets || typeof document === 'undefined' || !document.documentElement) return
+  const el = document.documentElement
+  if (insets.edgeToEdge !== false) {
+    el.dataset.dshNativeEdgeToEdge = '1'
+  }
+  const s = el.style
+  s.setProperty('--dsha-safe-area-inset-top', formatInsetPx(insets.top))
+  s.setProperty('--dsha-safe-area-inset-right', formatInsetPx(insets.right))
+  s.setProperty('--dsha-safe-area-inset-bottom', formatInsetPx(insets.bottom))
+  s.setProperty('--dsha-safe-area-inset-left', formatInsetPx(insets.left))
 }
 
 type NativeWindow = Window & {
@@ -77,7 +105,7 @@ export function installNativeBridge(ctx: ClientContext): void {
     const bridge = getNativeBridge()
 
     if (bridge !== undefined) {
-      // 1) 初始化硬件能力与温控状态
+      // 1) 初始化硬件能力、温控状态与全面屏安全区
       try {
         const raw = bridge.getCapabilities?.()
         if (raw) {
@@ -92,6 +120,21 @@ export function installNativeBridge(ctx: ClientContext): void {
       } catch {
         // 忽略 JSON 解析异常
       }
+      try {
+        const rawInsets = bridge.getSafeAreaInsets?.()
+        if (rawInsets) {
+          applyNativeSafeAreaInsets(JSON.parse(rawInsets) as NativeSafeAreaInsets)
+        }
+      } catch {
+        // 忽略安全区 JSON 解析异常
+      }
+
+      const onSafeArea = (event: Event): void => {
+        const detail = (event as CustomEvent<NativeSafeAreaInsets>).detail
+        if (detail) applyNativeSafeAreaInsets(detail)
+      }
+      window.addEventListener('dsh-tavern:safe-area', onSafeArea)
+      cleanups.push(() => window.removeEventListener('dsh-tavern:safe-area', onSafeArea))
 
       const onThermal = (event: Event): void => {
         const detail = (event as CustomEvent<{ throttled?: boolean }>).detail

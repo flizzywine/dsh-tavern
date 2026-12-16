@@ -34,6 +34,7 @@ import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -108,6 +109,7 @@ public final class MainActivity extends Activity {
     private boolean activityStarted;
     private boolean activityResumed;
     private boolean webPaused;
+    private Insets lastLauncherPadding = Insets.NONE;
     private volatile SessionNotifier.Diagnostics notifyDiagCache;
     private final Runnable deferredApkCheck = () -> send(TavernService.ACTION_APK_CHECK);
     private final ThermalMonitor.Listener thermalListener = (throttled, status) -> {
@@ -128,19 +130,30 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        configureEdgeToEdge();
         applyPalette(resolveDarkMode(getResources().getConfiguration()));
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
-        // targetSdk 35 强制全面屏：按系统栏和输入法让出边距，输入框不被键盘挡住；让出的区域显示 root 的底色。
+        // 全版本（Android 11–15）真正全面屏：
+        // - root 铺满整个窗口（不吃系统栏 padding），让壁纸与背景延展到透明状态栏/导航栏下方；
+        // - 原生启动页 launcher 按系统栏、挖孔与软键盘留出内边距；
+        // - WebView 铺满顶部/左右（无键盘时底部也铺满），仅在软键盘弹出时用底边距避让输入法，
+        //   同时将系统栏/挖孔安全区以 CSS 变量（--dsha-safe-area-inset-*）和 WindowInsets 双通道传给网页。
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets s = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-            v.setPadding(s.left, s.top, s.right, s.bottom);
+            Insets sysBars = insets.getInsets(WindowInsets.Type.systemBars());
+            Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
+            Insets bars = Insets.max(sysBars, cutout);
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            lastLauncherPadding = Insets.of(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            applyLauncherInsets();
+            applyWebInsets(insets, cutout, bars, ime);
             return WindowInsets.CONSUMED;
         });
         root.addView(buildLauncher());
         root.addView(buildWebView());
         setContentView(root);
         applyBarColor(BG);
+        root.requestApplyInsets();
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
@@ -262,6 +275,7 @@ public final class MainActivity extends Activity {
             int idx = oldLauncher != null ? root.indexOfChild(oldLauncher) : 0;
             if (oldLauncher != null) root.removeView(oldLauncher);
             root.addView(nextLauncher, Math.max(0, idx));
+            applyLauncherInsets();
             show(nextLauncher, launcherVisible);
         }
         if (web != null) web.setBackgroundColor(BG);
@@ -737,6 +751,11 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                if (nativeBridge != null) nativeBridge.repushSafeAreaInsets();
+            }
+
+            @Override
             public void onPageFinished(WebView view, String loaded) {
                 // 服务重启后地址（含访问令牌）会变：旧地址已失效，不留在返回历史里。
                 if (clearHistoryOnLoad) {
@@ -744,7 +763,10 @@ public final class MainActivity extends Activity {
                     view.clearHistory();
                 }
                 ThermalMonitor tm = ThermalMonitor.get(MainActivity.this);
-                if (nativeBridge != null) nativeBridge.pushThermalState(tm.isThrottled(), tm.currentStatus());
+                if (nativeBridge != null) {
+                    nativeBridge.repushSafeAreaInsets();
+                    nativeBridge.pushThermalState(tm.isThrottled(), tm.currentStatus());
+                }
                 sampleWebColor();
             }
 
@@ -800,21 +822,68 @@ public final class MainActivity extends Activity {
         return web;
     }
 
-    // ---------------------------------------------------------------- 状态栏
+    // ---------------------------------------------------------------- 状态栏与全面屏
 
-    /** 状态栏区域的底色与图标深浅：浅底配深色图标，深底配浅色图标（酒馆切到深色主题时也看得清）。 */
+    /** 在 Android 11–15 全版本开启真正的 edge-to-edge：内容延展到挖孔与透明系统栏后方，且不叠加半透明遮罩。 */
     @SuppressWarnings("deprecation")
+    private void configureEdgeToEdge() {
+        Window w = getWindow();
+        w.setDecorFitsSystemWindows(false);
+        WindowManager.LayoutParams lp = w.getAttributes();
+        lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        w.setAttributes(lp);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        w.setStatusBarContrastEnforced(false);
+        w.setNavigationBarContrastEnforced(false);
+    }
+
+    private void applyLauncherInsets() {
+        if (launcher == null || lastLauncherPadding == null) return;
+        Insets p = lastLauncherPadding;
+        if (launcher.getPaddingLeft() != p.left || launcher.getPaddingTop() != p.top
+                || launcher.getPaddingRight() != p.right || launcher.getPaddingBottom() != p.bottom) {
+            launcher.setPadding(p.left, p.top, p.right, p.bottom);
+        }
+    }
+
+    private void applyWebInsets(WindowInsets insets, Insets cutout, Insets bars, Insets ime) {
+        if (web == null) return;
+        int bottomMargin = Math.max(0, ime.bottom);
+        ViewGroup.LayoutParams rawLp = web.getLayoutParams();
+        if (rawLp instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) rawLp;
+            if (lp.leftMargin != 0 || lp.topMargin != 0 || lp.rightMargin != 0 || lp.bottomMargin != bottomMargin) {
+                lp.setMargins(0, 0, 0, bottomMargin);
+                web.setLayoutParams(lp);
+            }
+        }
+        float density = getResources().getDisplayMetrics().density;
+        float[] css = NativeAppBridge.computeWebSafeAreaCssPx(
+                bars.top, bars.right, bars.bottom, bars.left, bottomMargin, density);
+        if (nativeBridge != null) {
+            nativeBridge.updateSafeAreaInsets(css[0], css[1], css[2], css[3], false);
+        }
+        // 将系统栏与挖孔 insets 透传给 WebView（供支持 env(safe-area-inset-*) 的新版 WebView 与第三方插件使用）；
+        // 软键盘已由 bottomMargin 消费，键盘弹起时同步剥离底部导航栏/挖孔 inset，避免页面再留一次底边空白。
+        Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
+        Insets webNav = bottomMargin > 0 ? Insets.of(nav.left, nav.top, nav.right, 0) : nav;
+        Insets webCutout = bottomMargin > 0 ? Insets.of(cutout.left, cutout.top, cutout.right, 0) : cutout;
+        WindowInsets webInsets = new WindowInsets.Builder(insets)
+                .setInsets(WindowInsets.Type.ime(), Insets.NONE)
+                .setInsets(WindowInsets.Type.navigationBars(), webNav)
+                .setInsets(WindowInsets.Type.displayCutout(), webCutout)
+                .build();
+        web.dispatchApplyWindowInsets(webInsets);
+    }
+
+    /** 兜底底色与系统栏图标深浅：系统栏始终保持透明，仅按页面亮度切换浅色/深色图标。 */
     private void applyBarColor(int color) {
         if (color == barColor && root.getTag() != null) return;
         barColor = color;
         root.setTag(Boolean.TRUE);
         root.setBackgroundColor(color);
         Window w = getWindow();
-        if (Build.VERSION.SDK_INT < 35) {
-            // Android 15 起才强制全面屏；更低版本上状态栏与导航栏透出 windowBackground，需同步窗口栏底色。
-            w.setStatusBarColor(color);
-            w.setNavigationBarColor(color);
-        }
         boolean light = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) > 150;
         WindowInsetsController c = w.getInsetsController();
         if (c == null) return;
