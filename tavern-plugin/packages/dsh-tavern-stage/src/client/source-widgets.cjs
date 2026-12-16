@@ -775,7 +775,7 @@ function safeAreaInsets(root) {
     if (!safeAreaProbe) {
         safeAreaProbe=document.createElement('div');
         safeAreaProbe.setAttribute('aria-hidden','true');
-        safeAreaProbe.style.cssText='position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)';
+        safeAreaProbe.style.cssText='position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) 0 var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))';
         document.body.append(safeAreaProbe);
     }
     const style=getComputedStyle(safeAreaProbe),frame=root.getBoundingClientRect();
