@@ -499,12 +499,6 @@ body.dsh-tavern-shell-active nav[aria-label="Global panels"] { display: none !im
 /* Preserve the native menu and avatar; only replace its expanded label. */
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-out] > [class$="_label"] { display: none; }
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button[data-signed-out][data-collapsed="false"]::after { content: "设置"; }
-/* dsh-web-mobile 3.4+ 在底栏右侧追加一键设置齿轮时会收起账户菜单里的第一项「设置」；
-   酒馆移动端为了避免齿轮与同行版本/更新行重叠已隐藏该齿轮，且左下入口本身即展示为「设置」，因此恢复菜单第一项。 */
-html[data-mobile-nav-quick-pending] body.dsh-tavern-shell-active [role="menu"] > [role="presentation"] > :first-child > [role="menuitem"]:not([hidden]),
-html body.dsh-tavern-shell-active [data-mobile-nav-quick-menu][role="menu"] > [role="presentation"] > :first-child > [role="menuitem"]:not([hidden]) {
-  display: flex !important;
-}
 .dsh-tavern-lockup { background: var(--dsh-tavern-lockup) left center / contain no-repeat; }
 [data-ds-dark-theme] .dsh-tavern-lockup, .dsh-tavern-lockup[data-ds-dark-theme] { background-image: var(--dsh-tavern-lockup-dark); }
 .dsh-tavern-side-brand { flex: 1; min-width: 0; height: 56px; margin-right: 40px; }
@@ -4456,15 +4450,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      仅切换酒馆的沉浸布局时仍保留安全区，避免未全屏的手机被状态栏遮挡。 */
   html:is(:fullscreen, :-webkit-full-screen) { --dsh-play-top-inset: 0px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_primary"] { transform: none; }
-  /* dsh-web-mobile 3.4 将触屏发送键强压到 28/30px；兜底恢复旧版 40px 触控热区与 16px 图标尺寸，
-     同时压过未更新补丁的 dsh-web-mobile 规则。 */
-  body.dsh-tavern-shell-active [data-composer-card][data-composer-card][data-composer-card][data-composer-card][data-composer-card] [class*="_trailing"] > [class*="_primary"] {
-    width: 40px !important; min-width: 40px !important; height: 40px !important; min-height: 40px !important;
-    transform: none !important;
-  }
-  body.dsh-tavern-shell-active [data-composer-card][data-composer-card][data-composer-card][data-composer-card][data-composer-card] [class*="_trailing"] > [class*="_primary"] svg {
-    width: 16px !important; height: 16px !important;
-  }
   /* 模型菜单以聊天列为中心，避免窄屏伸出边界、平板横跨相邻侧栏。 */
   body.dsh-tavern-shell-active [data-composer-card] [class*="_menu"][role="menu"] {
     /* 以输入框为中心，但左侧有侧栏轨道时不能伸出屏幕：中心夹在半个菜单宽度加边距之内。 */
@@ -4571,31 +4556,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      同处 frame 的层叠上下文，顶栏和输入区反而盖在右栏上。恢复 40：高于中间栏，
      低于手机布局的抽屉、悬浮按钮（55）和弹层。 */
   body.dsh-tavern-shell-active [data-sidebar-right-open][data-sidebar-right-panel="fullscreen"] { z-index: 40; }
-  /* dsh-web-mobile 3.4+ 在 <768px 触屏下把右侧全屏面板压成 80vw 靠右抽屉（z-index: auto !important），
-     并把铺满全屏的 [data-mobile-nav="hit"] 设为 z-index: 10 / pointer-events: auto !important。
-     但上方 viewport-pinned 对全屏右栏设了 position: fixed !important，Chromium 会为 fixed 元素
-     强制建立 z=0 层叠上下文，导致 dock（z=11）反被 hit（z=10）盖住：点 + 或栏内按钮直接命中 hit 退出右侧栏，
-     同时 80vw 窄抽屉还会把激活标签的 × 关闭按钮挤出 stripTabs 裁切区。
-     Tavern 手机右侧栏本身是带「‹ 回到故事」返回胶囊的全屏工作区（与全屏左栏一致），
-     在此锁定全宽与 z-index: 40，并禁用右侧全屏展开时的 hit 遮罩。 */
-  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] {
-    width: 100% !important;
-    inset-inline: 0 !important;
-    --dsh-dockkit-dock-layer: 40;
-  }
-  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"][data-sidebar-right-open] {
-    z-index: 40 !important;
-  }
-  body.dsh-tavern-shell-active [data-mobile-nav="frame"]:not([data-mobile-drawer-drag]) [data-sidebar-right-panel="fullscreen"]:not([data-sidebar-right-open]) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-    transform: translateX(calc(100% * var(--mobile-drawer-side, 1))) !important;
-  }
-  body.dsh-tavern-shell-active [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open]:not([data-mobile-drawer-drag]):not([data-mobile-drawer-closing]) > [class*="_centerCol"] {
-    transform: none !important;
-    border-radius: 0 !important;
-  }
-  body.dsh-tavern-shell-active [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open] > [data-mobile-nav="hit"] {
-    pointer-events: none !important;
-  }
   html.dsh-tavern-viewport-pinned [data-composer-seat] {
     /* DSH 0.2.2 给激活态 .composerSeat 加了 will-change: transform，会将其变成 fixed 后代的包含块，
        导致候选抽屉的视口坐标叠加左侧栏与底部偏移后甩出列外；移动端固定抽屉期间解除该包含块。 */
@@ -5154,10 +5114,6 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     width: auto !important;
     display: inline-flex;
   }
-  /* dsh-web-mobile 3.4+ 在底栏右侧追加了一键设置齿轮，会与共享同行的 .dsh-tavern-update-row 重叠；左下已有「设置」入口，此处隐藏避免遮挡。 */
-  body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [data-mobile-nav="quick-settings-wrap"] {
-    display: none !important;
-  }
   body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] button:not([role="menuitem"]):not([class*="_close"]):not([class*="_action"]) {
     position: relative;
     z-index: 1;
@@ -5457,9 +5413,6 @@ body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed])
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [class*="_anchor"] {
   width: auto !important;
   display: inline-flex;
-}
-body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] [data-mobile-nav="quick-settings-wrap"] {
-  display: none !important;
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) [data-slot="sidebar.settings"] button:not([role="menuitem"]):not([class*="_close"]):not([class*="_action"]) {
   position: relative;

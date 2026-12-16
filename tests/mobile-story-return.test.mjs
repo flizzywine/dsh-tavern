@@ -430,16 +430,19 @@ test('Android APK MainActivity 在历史为空时通过兜底脚本关闭展开�
   assert.match(mainActivitySrc, /evaluateJavascript\(BACK_FALLBACK_JS/, 'canGoBack() 为 false 时应先询问页面是否消费返回键')
 })
 
-test('dsh-web-mobile 3.4+ 下手机全屏右侧栏不被 hit 遮罩拦截且激活标签关闭按钮完整可见', { timeout: 60000 }, async t => {
+test('本地 dsh-web-mobile 下手机全屏右侧栏不被 hit 遮罩拦截且激活标签关闭按钮完整可见', { timeout: 60000 }, async t => {
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
-  // 复现 DSH 0.3 dockkit + sidebar-right + dsh-web-mobile 3.4.0-alpha.1 的真实样式组合：
-  // dsh-web-mobile 3.4+ 把右侧全屏面板压成 80vw（z-index: auto !important）并启用 z-index: 10 的全屏 hit 层；
-  // 配合 Tavern 的 position: fixed !important 会在 Chromium 建立 z=0 层叠上下文，未修复时整栏被 hit 盖住、点 + 直接关闭右栏，
-  // 且 80vw 窄抽屉 + min-width: 40px/margin: 0 冲突会把激活标签的 × 关闭按钮挤出 stripTabs 裁切区。
-  const hostAndMobile34Css = `
+  // 使用 DSH 0.3 dockkit + sidebar-right 宿主样式与本地内置 dsh-web-mobile 真实 BASE_CSS + LAYOUT_CSS：
+  // 确认本地 dsh-web-mobile 直接保留全屏右侧栏（width: 100%, z-index: 40, 无 hit 遮罩拦截），
+  // 点 + 与关闭按钮都能直接命中且不被裁出 stripTabs。
+  const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
+  const mobileBaseCss = mobileClient.match(/exports\.BASE_CSS = `([\s\S]*?)`;/)?.[1] || ''
+  const mobileLayoutCss = mobileClient.match(/exports\.LAYOUT_CSS = `([\s\S]*?)`;/)?.[1] || ''
+  assert.ok(mobileBaseCss.length > 0 && mobileLayoutCss.length > 0, '应能从本地 dsh-web-mobile 提取 BASE_CSS 与 LAYOUT_CSS')
+  const hostCss = `
     body { margin: 0; font-family: sans-serif; }
     .host_frame { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 0 0; height: 100%; overflow: hidden; }
     .host_centerCol { grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column; }
@@ -460,32 +463,8 @@ test('dsh-web-mobile 3.4+ 下手机全屏右侧栏不被 hit 遮罩拦截且激�
     .host_tabClose { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; opacity: 0; pointer-events: none; }
     .host_tabActive .host_tabClose { opacity: 1; pointer-events: auto; }
     .host_addTab { display: flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; }
-    [data-mobile-nav="hit"] { position: absolute; inset: 0; z-index: 1250; background: transparent; }
-    @media (width < 768px) and (pointer: coarse) {
-      [data-mobile-nav="frame"] { --mobile-drawer-width: 80vw; --mobile-drawer-side: 1; }
-      [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open]:not([data-mobile-drawer-closing]) > [class*="_centerCol"] {
-        transform: translateX(calc(-1 * var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
-        border-radius: 20px;
-      }
-      [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] {
-        width: var(--mobile-drawer-width) !important;
-        inset-inline: auto 0 !important;
-        z-index: auto !important;
-        background-color: transparent !important;
-        --dsh-dockkit-dock-layer: 11;
-      }
-      [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-        transform: translateX(calc(var(--mobile-drawer-width) * var(--mobile-drawer-side))) !important;
-      }
-      [data-mobile-nav="frame"]:where([data-sidebar-collapsed]:not([data-mobile-drawer-closing])) [data-sidebar-right-panel="fullscreen"]:where([data-sidebar-right-open]:not([hidden], [hidden] *)) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-        transform: translateX(0px) !important;
-      }
-      [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open] > [data-mobile-nav="hit"] {
-        z-index: 10;
-        pointer-events: auto !important;
-      }
-    }
   `
+  const hostAndMobile34Css = `${hostCss}\n${mobileBaseCss}\n${mobileLayoutCss}`
 
   const cases = [
     { vw: 360, skin: 'default', tabs: ['本局对话设置', '酒馆状态'] },
@@ -517,6 +496,7 @@ test('dsh-web-mobile 3.4+ 下手机全屏右侧栏不被 hit 遮罩拦截且激�
 <body class="dsh-tavern-shell-active"${cfg.skin === 'paper' ? ' data-dream-skin="paper"' : ''}>
   <div data-slot="root" style="height:100vh;">
     <div class="host_frame" data-mobile-nav="frame" data-sidebar-drawer="true" data-sidebar-collapsed="true" data-rightbar-fullscreen="true" data-mobile-nav-right-open="">
+      <div class="host_sidebarCol"></div>
       <div class="host_centerCol">chat</div>
       <div class="host_rightbarCol" data-rightbar-col="true">
         <div class="host_panel" data-sidebar-right-panel="fullscreen" data-sidebar-right-open="true">

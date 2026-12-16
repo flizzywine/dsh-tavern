@@ -272,12 +272,11 @@ body ::-webkit-scrollbar-track { background: transparent; }
 [data-composer-card] button[class*="_trigger"]:hover { background: var(--bg-sunken) !important; color: var(--text-primary) !important; }
 [data-composer-card] button[class*="_trigger"] { font-size: 13px !important; color: var(--text-secondary) !important; }
 
-/* 发送键：陶土色 34px 圆角方形（禁止圆形/渐变）；加 body 前缀压过未打补丁的 dsh-web-mobile 3.4 圆形覆写 */
-body [data-composer-card] [class*="_primary"] {
+/* 发送键：陶土色 34px 圆角方形（禁止圆形/渐变） */
+[data-composer-card] [class*="_primary"] {
   width: 34px !important;
   height: 34px !important;
   min-width: 34px !important;
-  min-height: 34px !important;
   border-radius: var(--r-md) !important;
   background: var(--accent) !important;
   background-image: none !important;

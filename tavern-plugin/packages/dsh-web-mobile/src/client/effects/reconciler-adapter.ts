@@ -133,7 +133,8 @@ export function registerReconcileTasks(ctx: ClientContext, panelExit: PanelExit)
     addReconcilerTask(panelExit.task),
     addReconcilerTask(createFileViewerMarkerTask()),
     addReconcilerTask(createDrawerSessionLogTask(ctx)),
-    addReconcilerTask(createDrawerQuickSettingsTask(ctx)),
+    // DSH Tavern: 底栏左下已有「设置」入口且同行展示版本/更新栏，不追加会重叠的一键设置齿轮。
+    // addReconcilerTask(createDrawerQuickSettingsTask(ctx)),
     addReconcilerTask(createGestureToggleTask(t)),
     addReconcilerTask(createImageLightboxZoomTask()),
   ]

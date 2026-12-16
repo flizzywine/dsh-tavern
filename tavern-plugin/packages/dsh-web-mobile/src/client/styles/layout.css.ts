@@ -406,10 +406,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      test: tests/fullscreen-panel-sheet.test.ts
   */
   [data-sidebar-right-open][data-sidebar-right-panel="fullscreen"] {
-    /* 11：高过会话顶栏（10）——两者都从视口顶边起画，顶栏不透明且此前是 30，
-       把面板顶部的标签条整条盖掉了；仍低于宿主 AppFrame 的 overlayLayer（20），
-       设置等弹层照旧盖在面板之上。 */
-    z-index: 11 !important;
+    /* 40：高过会话顶栏（30）与输入区，与 DSH 0.1.7 dock 层一致，低于抽屉与弹层。 */
+    z-index: 40 !important;
   }
   /* @patch
      id: wallpaper-panel-fill
@@ -496,10 +494,6 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       transform: translateX(0px) scaleY(1);
       border-radius: 0;
     }
-    [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open]:not([data-mobile-drawer-closing]) > [class*="_centerCol"] {
-      transform: translateX(calc(-1 * var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
-      border-radius: 20px;
-    }
     [data-mobile-nav="frame"]:not([data-sidebar-collapsed], [data-mobile-drawer-closing]) > [class*="_centerCol"] {
       transform: translateX(calc(var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
       border-radius: 20px;
@@ -547,17 +541,15 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       transform: translateX(0%) !important;
     }
 
-    /* Docked grid items move inside their clipped shell. The shell and the
-       independent floating hosts keep their native containing blocks. */
+    /* DSH Tavern: 右侧全屏面板自带「‹ 回到故事」返回胶囊与右滑退出，保持全宽铺满、不挤压中心列、不挂 hit 遮罩。 */
     [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] {
-      width: var(--mobile-drawer-width) !important;
-      inset-inline: auto 0 !important;
-      z-index: auto !important;
+      width: 100% !important;
+      inset-inline: 0 !important;
       background-color: transparent !important;
-      --dsh-dockkit-dock-layer: 11;
+      --dsh-dockkit-dock-layer: 40;
     }
     [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-      transform: translateX(calc(var(--mobile-drawer-width) * var(--mobile-drawer-side))) !important;
+      transform: translateX(calc(100% * var(--mobile-drawer-side))) !important;
       transition: transform var(--mobile-drawer-motion), visibility 0s linear var(--mobile-drawer-duration) !important;
     }
     [data-mobile-nav="frame"]:is([data-sidebar-collapsed], [data-mobile-drawer-drag]) [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty]) {
@@ -577,11 +569,6 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       touch-action: pan-y pinch-zoom;
     }
 
-    [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open] > [data-mobile-nav="hit"] {
-      z-index: 10;
-      pointer-events: auto !important;
-      touch-action: pan-y pinch-zoom;
-    }
     /* Idle prewarm (effects/drawer-prewarm.ts) opens and closes each drawer once
        so the host mounts its subtree ahead of the first real open. The marker is
        set only for that window, and the whole point is that nobody sees it.
@@ -612,7 +599,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
     html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
       transition: none !important;
-      transform: translateX(calc(var(--mobile-drawer-width) * var(--mobile-drawer-side))) !important;
+      transform: translateX(calc(100% * var(--mobile-drawer-side))) !important;
     }
     @media (prefers-reduced-motion: reduce) {
       [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }

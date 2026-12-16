@@ -1693,17 +1693,15 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   assert.equal(mobilePkg.peerDependencies['@deepseek-ai/dsh-client-ui-conversation'], '>=0.2.2-rc.1 <0.4.0-0')
   const mobileClient = readFileSync(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
   assert.ok(mobileClient.includes('// (0, session_menu_ts_1.installSessionMenuDelete)(ctx);'))
+  assert.ok(mobileClient.includes('// addReconcilerTask((0, drawer_quick_settings_ts_1.createDrawerQuickSettingsTask)(ctx)),'))
+  assert.ok(mobileClient.includes('// (0, tablet_quick_settings_ts_1.installTabletQuickSettings)(ctx);'))
   assert.ok(mobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
   assert.ok(mobileClient.includes('exports.openDrawerAnimated = openDrawerAnimated;'))
   assert.equal(/\[class\*="_trailing"\] > \[class\*="_primary"\][^{]*\{[^}]*width:\s*(?:28|30)px !important/.test(mobileClient), false, 'bundled dsh-web-mobile must not shrink primary send button to 28/30px')
   assert.equal(/\[class\*="_trailing"\] > \[class\*="_primary"\][^{]*\{[^}]*border-radius:\s*50% !important/.test(mobileClient), false, 'bundled dsh-web-mobile must not force circle radius over skins')
-
-  const tavernCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
-  assert.match(tavernCss, /body\.dsh-tavern-shell-active \[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\] \[class\*="_trailing"\] > \[class\*="_primary"\][\s\S]*width: 40px !important;/)
-  const themeCss = readFileSync(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
-  assert.match(themeCss, /html\.dsh-fork-phone-play \[data-dsh-fork-session="play"\] \[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\]\[data-composer-card\] :is\(\[class\*="_trailing"\] > \[class\*="_primary"\]\) \{ width: 36px !important;/)
-  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
-  assert.match(paperCss, /body \[data-composer-card\] \[class\*="_primary"\] \{[\s\S]*width: 34px !important;[\s\S]*border-radius: var\(--r-md\) !important;/)
+  assert.equal(mobileClient.includes('html[data-mobile-nav-quick-pending] [role="menu"] > [role="presentation"]'), false, 'bundled dsh-web-mobile must not hide account menu first item')
+  assert.equal(/\[data-mobile-nav-right-open\] > \[data-mobile-nav="hit"\]/.test(mobileClient), false, 'bundled dsh-web-mobile must not enable hit overlay over fullscreen right panel')
+  assert.match(mobileClient, /\[data-mobile-nav="frame"\] \[data-sidebar-right-panel="fullscreen"\] \{\s*width: 100% !important;\s*inset-inline: 0 !important;/)
 })
 
 test('dsh-session-boot.mjs: places dsh-session-data-persisted before dsh-session-store and binds ArraySessionData(log, service) on 0.3.0+', async t => {

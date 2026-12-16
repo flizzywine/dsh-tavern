@@ -123,31 +123,16 @@ test('手机端输入框挂载附件后不遮挡、不挤窄输入框，且不�
   assert.ok(phonePlay.input.width >= 200, `phone-play 模式下输入框应保留充足宽度(${phonePlay.input.width})`)
   assert.ok(Math.abs(phonePlay.send.width - 36) <= 0.5 && Math.abs(phonePlay.send.height - 36) <= 0.5, `phone-play 模式下发送按钮保持 36px(${phonePlay.send.width}x${phonePlay.send.height})`)
 
-  // 即使未更新补丁的 dsh-web-mobile@3.4.0-alpha.1 规则注入在酒馆样式之后，发送按钮也不应被压回 28/30px
-  const mobile34ShrinkCss = `
-    @media (max-width: 1023px) and (pointer: coarse) {
-      [class*="_trailing"] > [class*="_primary"] {
-        width: 28px !important; min-width: 28px !important; height: 28px !important; min-height: 28px !important;
-        border-radius: 50% !important;
-      }
-    }
-    @media (max-width: 767px) and (pointer: coarse) {
-      [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_primary"],
-      [class*="_trailing"] > [class*="_primary"] {
-        width: 30px !important; min-width: 30px !important; height: 30px !important; min-height: 30px !important;
-      }
-      [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_primary"] svg,
-      [class*="_trailing"] > [class*="_primary"] svg {
-        width: 18px !important; height: 18px !important;
-      }
-    }
-  `
-  const measureWithMobile34 = async htmlClass => {
+  // 加载内置本地 dsh-web-mobile 的真实 LAYOUT_CSS，确认发送按钮不被缩窄，保持 40px / 36px 与 16px 图标
+  const mobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
+  const mobileLayoutCss = mobileClient.match(/exports\.LAYOUT_CSS = `([\s\S]*?)`;/)?.[1] || ''
+  assert.ok(mobileLayoutCss.length > 0, '应能从本地 dsh-web-mobile 提取 LAYOUT_CSS')
+  const measureWithMobile = async htmlClass => {
     await page.setContent(buildMarkup({ htmlClass, withAccessory: false, fileCount: 0 }).replace('<div data-dsh-fork-session="play">', '<div data-dsh-fork-session="play" data-phase="active">').replace('>↑</button>', '><svg viewBox="0 0 16 16" width="16" height="16"></svg></button>'))
     await page.addStyleTag({ content: hostCss })
+    await page.addStyleTag({ content: mobileLayoutCss })
     await page.addStyleTag({ content: tavernCss })
     await page.addStyleTag({ content: themeCss })
-    await page.addStyleTag({ content: mobile34ShrinkCss })
     return page.evaluate(() => {
       const btn = document.querySelector('.uV2eYG_primary')
       const svg = btn.querySelector('svg')
@@ -156,9 +141,9 @@ test('手机端输入框挂载附件后不遮挡、不挤窄输入框，且不�
       return { width: br.width, height: br.height, svgWidth: sr.width, svgHeight: sr.height }
     })
   }
-  const coarseAfterMobile34 = await measureWithMobile34('dsh-tavern-viewport-pinned dsh-tavern-coarse-play')
-  assert.ok(Math.abs(coarseAfterMobile34.width - 40) <= 0.5 && Math.abs(coarseAfterMobile34.height - 40) <= 0.5, `dsh-web-mobile 3.4 注入后 coarse-play 发送键仍应保持 40px(${coarseAfterMobile34.width}x${coarseAfterMobile34.height})`)
-  assert.ok(Math.abs(coarseAfterMobile34.svgWidth - 16) <= 0.5 && Math.abs(coarseAfterMobile34.svgHeight - 16) <= 0.5, `dsh-web-mobile 3.4 注入后发送键图标仍应保持 16px(${coarseAfterMobile34.svgWidth}x${coarseAfterMobile34.svgHeight})`)
-  const phoneAfterMobile34 = await measureWithMobile34('dsh-tavern-viewport-pinned dsh-tavern-coarse-play dsh-fork-phone-play')
-  assert.ok(Math.abs(phoneAfterMobile34.width - 36) <= 0.5 && Math.abs(phoneAfterMobile34.height - 36) <= 0.5, `dsh-web-mobile 3.4 注入后 phone-play 发送键仍应保持 36px(${phoneAfterMobile34.width}x${phoneAfterMobile34.height})`)
+  const coarseAfterMobile = await measureWithMobile('dsh-tavern-viewport-pinned dsh-tavern-coarse-play')
+  assert.ok(Math.abs(coarseAfterMobile.width - 40) <= 0.5 && Math.abs(coarseAfterMobile.height - 40) <= 0.5, `加载本地 dsh-web-mobile 后 coarse-play 发送键应保持 40px(${coarseAfterMobile.width}x${coarseAfterMobile.height})`)
+  assert.ok(Math.abs(coarseAfterMobile.svgWidth - 16) <= 0.5 && Math.abs(coarseAfterMobile.svgHeight - 16) <= 0.5, `加载本地 dsh-web-mobile 后发送键图标应保持 16px(${coarseAfterMobile.svgWidth}x${coarseAfterMobile.svgHeight})`)
+  const phoneAfterMobile = await measureWithMobile('dsh-tavern-viewport-pinned dsh-tavern-coarse-play dsh-fork-phone-play')
+  assert.ok(Math.abs(phoneAfterMobile.width - 36) <= 0.5 && Math.abs(phoneAfterMobile.height - 36) <= 0.5, `加载本地 dsh-web-mobile 后 phone-play 发送键应保持 36px(${phoneAfterMobile.width}x${phoneAfterMobile.height})`)
 })

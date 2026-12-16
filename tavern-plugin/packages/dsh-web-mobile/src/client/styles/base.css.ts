@@ -263,10 +263,7 @@ export const BASE_CSS = `
    html 标记挂上（drawer-quick-settings.ts 的 pointerdown 捕获），菜单从出生就没有
    那一项：没有任何一帧画过它，也就没有跳动。标记在菜单被打上正式标记后摘掉，
    另有超时兜底。 */
-html[data-mobile-nav-quick-pending] [role="menu"] > [role="presentation"] > :first-child > [role="menuitem"],
-[data-mobile-nav-quick-menu] > [role="presentation"] > :first-child > [role="menuitem"] {
-  display: none !important;
-}
+/* DSH Tavern: 不启用一键设置齿轮，因此保留账户菜单首项「设置」。 */
 
 /* Same click chain, flash guard: the gear opens the host account menu and picks
    its first item in the following frame. While the marker sits on <html> that

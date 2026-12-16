@@ -473,10 +473,6 @@ exports.BASE_CSS = `
 [data-mobile-nav="frame"] [class*="sidebarCol"] [class*="triggerRow"]:has(> button[data-phase], > [role="status"]) [data-mobile-nav="quick-settings-wrap"] {
   display: none !important;
 }
-html[data-mobile-nav-quick-pending] [role="menu"] > [role="presentation"] > :first-child > [role="menuitem"],
-[data-mobile-nav-quick-menu] > [role="presentation"] > :first-child > [role="menuitem"] {
-  display: none !important;
-}
 [data-mobile-nav-quick] [role="menu"] {
   visibility: hidden !important;
 }
@@ -902,7 +898,7 @@ exports.LAYOUT_CSS = `
     padding-top: env(safe-area-inset-top, 0px) !important;
   }
   [data-sidebar-right-open][data-sidebar-right-panel="fullscreen"] {
-    z-index: 11 !important;
+    z-index: 40 !important;
   }
   body[data-dsh-bg] [data-sidebar-right-open][data-sidebar-right-panel="fullscreen"] {
     background-color: var(--dsw-static-neutral-bluish-00, #fff);
@@ -948,10 +944,6 @@ exports.LAYOUT_CSS = `
       transform: translateX(0px) scaleY(1);
       border-radius: 0;
     }
-    [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open]:not([data-mobile-drawer-closing]) > [class*="_centerCol"] {
-      transform: translateX(calc(-1 * var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
-      border-radius: 20px;
-    }
     [data-mobile-nav="frame"]:not([data-sidebar-collapsed], [data-mobile-drawer-closing]) > [class*="_centerCol"] {
       transform: translateX(calc(var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
       border-radius: 20px;
@@ -979,14 +971,13 @@ exports.LAYOUT_CSS = `
       transform: translateX(0%) !important;
     }
     [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] {
-      width: var(--mobile-drawer-width) !important;
-      inset-inline: auto 0 !important;
-      z-index: auto !important;
+      width: 100% !important;
+      inset-inline: 0 !important;
       background-color: transparent !important;
-      --dsh-dockkit-dock-layer: 11;
+      --dsh-dockkit-dock-layer: 40;
     }
     [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-      transform: translateX(calc(var(--mobile-drawer-width) * var(--mobile-drawer-side))) !important;
+      transform: translateX(calc(100% * var(--mobile-drawer-side))) !important;
       transition: transform var(--mobile-drawer-motion), visibility 0s linear var(--mobile-drawer-duration) !important;
     }
     [data-mobile-nav="frame"]:is([data-sidebar-collapsed], [data-mobile-drawer-drag]) [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty]) {
@@ -1003,11 +994,6 @@ exports.LAYOUT_CSS = `
       transition: transform var(--mobile-drawer-motion) !important;
     }
     [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty]) {
-      touch-action: pan-y pinch-zoom;
-    }
-    [data-mobile-nav="frame"][data-sidebar-collapsed][data-mobile-nav-right-open] > [data-mobile-nav="hit"] {
-      z-index: 10;
-      pointer-events: auto !important;
       touch-action: pan-y pinch-zoom;
     }
     html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"] {
@@ -1028,7 +1014,7 @@ exports.LAYOUT_CSS = `
     }
     html[data-mobile-drawer-prewarm] [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
       transition: none !important;
-      transform: translateX(calc(var(--mobile-drawer-width) * var(--mobile-drawer-side))) !important;
+      transform: translateX(calc(100% * var(--mobile-drawer-side))) !important;
     }
     @media (prefers-reduced-motion: reduce) {
       [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
@@ -9175,7 +9161,8 @@ function registerReconcileTasks(ctx, panelExit) {
         addReconcilerTask(panelExit.task),
         addReconcilerTask((0, file_viewer_compat_ts_1.createFileViewerMarkerTask)()),
         addReconcilerTask((0, drawer_session_log_ts_1.createDrawerSessionLogTask)(ctx)),
-        addReconcilerTask((0, drawer_quick_settings_ts_1.createDrawerQuickSettingsTask)(ctx)),
+        // DSH Tavern: 底栏左下已有「设置」入口且同行展示版本/更新栏，不追加会重叠的一键设置齿轮。
+        // addReconcilerTask((0, drawer_quick_settings_ts_1.createDrawerQuickSettingsTask)(ctx)),
         addReconcilerTask((0, gesture_toggle_ts_1.createGestureToggleTask)(t)),
         addReconcilerTask((0, image_lightbox_zoom_ts_1.createImageLightboxZoomTask)()),
     ];
@@ -16101,8 +16088,8 @@ function apply(ctx) {
     }, 'dsh-web-mobile: styles');
     // Market「installed」列表行的内联样式：实现与全部注释见 effects/installed-list.ts。
     (0, installed_list_ts_1.installInstalledListRows)(ctx);
-    // 宽屏触屏（平板 ≥1024）：只补一颗一键设置齿轮，布局仍交给宿主原生。
-    (0, tablet_quick_settings_ts_1.installTabletQuickSettings)(ctx);
+    // DSH Tavern: 不在底栏追加一键设置齿轮，避免与同行版本/更新栏重叠并藏掉账户菜单首项。
+    // (0, tablet_quick_settings_ts_1.installTabletQuickSettings)(ctx);
     // Leaving a sidebar panel. The host's panels replace the main area and ship
     // no way back, so every exit route (system back, re-tapping the selected
     // panel row, the FAB) shares this one action.

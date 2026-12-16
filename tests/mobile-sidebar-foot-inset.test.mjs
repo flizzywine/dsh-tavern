@@ -338,24 +338,15 @@ html,body{margin:0;height:100%}
   assert.equal(paperMeasured.checkHit, 'check-update', '纸感皮肤下检查更新按钮仍可点')
   assert.equal(paperMeasured.scrollFadeDisplay, 'none', '纸感皮肤下同样隐藏宿主 _scrollFade 渐隐遮罩')
 
-  // 4) dsh-web-mobile 3.4+ 在右侧追加一键设置齿轮并试图隐藏账户菜单首项「设置」时：
-  //    酒馆隐藏与版本行重叠的齿轮，同时恢复账户菜单第一项「设置」（即便移动端插件样式加载在 tavern.css 之后）。
-  await page.addStyleTag({
-    content: `
-      [data-mobile-nav="quick-settings-wrap"] { display: inline-flex; }
-      html[data-mobile-nav-quick-pending] [role="menu"] > [role="presentation"] > :first-child > [role="menuitem"],
-      [data-mobile-nav-quick-menu] > [role="presentation"] > :first-child > [role="menuitem"] {
-        display: none !important;
-      }
-    `,
-  })
+  // 4) 本地 dsh-web-mobile 已停用底栏一键设置齿轮并移除隐藏账户菜单首项「设置」的规则：
+  //    注入真实的本地 dsh-web-mobile BASE_CSS，确认账户菜单首项「设置」正常可见、不依赖额外覆写。
+  const mobileClient = await readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8')
+  const mobileBaseCss = mobileClient.match(/exports\.BASE_CSS = `([\s\S]*?)`;/)?.[1] || ''
+  assert.ok(mobileBaseCss.length > 0, '应能从本地 dsh-web-mobile 提取 BASE_CSS')
+  assert.ok(mobileClient.includes('// addReconcilerTask((0, drawer_quick_settings_ts_1.createDrawerQuickSettingsTask)(ctx)),'), '本地 dsh-web-mobile 不再挂载底栏一键设置齿轮')
+  assert.ok(mobileClient.includes('// (0, tablet_quick_settings_ts_1.installTabletQuickSettings)(ctx);'), '本地 dsh-web-mobile 不再挂载平板一键设置齿轮')
+  await page.addStyleTag({ content: mobileBaseCss })
   const quickSettingsCheck = await page.evaluate(() => {
-    const row = document.querySelector('.VOzbGW_triggerRow')
-    const wrap = document.createElement('span')
-    wrap.setAttribute('data-mobile-nav', 'quick-settings-wrap')
-    wrap.innerHTML = '<button type="button" data-mobile-nav="quick-settings">⚙</button>'
-    row.appendChild(wrap)
-
     const menu = document.createElement('div')
     menu.setAttribute('role', 'menu')
     menu.innerHTML = '<div role="presentation"><div><button type="button" role="menuitem">设置</button></div><div><button type="button" role="menuitem">登录</button></div></div>'
@@ -373,13 +364,10 @@ html,body{margin:0;height:100%}
     const hiddenDisplay = getComputedStyle(firstItem).display
     firstItem.hidden = false
 
-    const gearDisplay = getComputedStyle(wrap).display
     menu.remove()
-    wrap.remove()
-    return { gearDisplay, pendingDisplay, markedDisplay, hiddenDisplay }
+    return { pendingDisplay, markedDisplay, hiddenDisplay }
   })
-  assert.equal(quickSettingsCheck.gearDisplay, 'none', '移动端隐藏会与版本行重叠的右侧齿轮')
-  assert.equal(quickSettingsCheck.pendingDisplay, 'flex', 'pointerdown 预标记阶段仍保留账户菜单首项「设置」')
-  assert.equal(quickSettingsCheck.markedDisplay, 'flex', '菜单挂上 data-mobile-nav-quick-menu 后仍保留首项「设置」')
+  assert.notEqual(quickSettingsCheck.pendingDisplay, 'none', 'pointerdown 预标记阶段不应隐藏账户菜单首项「设置」')
+  assert.notEqual(quickSettingsCheck.markedDisplay, 'none', '菜单挂上 data-mobile-nav-quick-menu 后不应隐藏首项「设置」')
   assert.equal(quickSettingsCheck.hiddenDisplay, 'none', '带 hidden 属性的菜单项不被误显')
 })
