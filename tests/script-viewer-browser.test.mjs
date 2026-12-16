@@ -50,8 +50,7 @@ test('second HTTP touch browser opens local panels, mirrors variables and leaves
     window.view=${JSON.stringify(view(10))};
     client.mountTavernScriptLayer({native:document.querySelector('#native-msg'),layer:document.querySelector('#script-layer'),sessionId:'session',messageId:0});
     window.owner=client.createTavernScriptExecutionModule({window,rpc:serverRpc,signals:{subscribe(){return ()=>{}}},invalidate(){}});
-    document.querySelector('#status').srcdoc=client.buildTavernFrameDocument({token:'status',helperContext:view.tavernHelper,trustedCardMode:true,persistent:true,content:${JSON.stringify(status)}});
-    setTimeout(()=>owner.sync('session',view),150);`
+    document.querySelector('#status').srcdoc=client.buildTavernFrameDocument({token:'status',helperContext:view.tavernHelper,trustedCardMode:true,persistent:true,content:${JSON.stringify(status)}});`
   const server = createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url, 'http://fixture').pathname
@@ -67,11 +66,12 @@ test('second HTTP touch browser opens local panels, mirrors variables and leaves
       res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="native-msg"><p>raw</p></div><div id="script-layer" data-dsh-script-layer data-session="session" data-mesid="0"></div><iframe id="status" style="width:100%;height:150px"></iframe><script src="/runner.js"></script>')
     } catch (error) { res.statusCode = 500; res.end(String(error)) }
   })
+  // Keep the phone on an insecure LAN origin without proxying requests through Playwright.
+  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP tavern-lan.test 127.0.0.1', '--no-proxy-server'] })
+  t.after(() => browser.close())
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
-  const browser = await chromium.launch()
-  t.after(() => browser.close())
-  const url = 'http://127.0.0.1:' + server.address().port
+  const { port } = server.address()
   async function open(mobile) {
     const page = await browser.newPage({ viewport: { width: mobile ? 412 : 1280, height: 900 }, isMobile: mobile, hasTouch: mobile })
     page.setDefaultTimeout(5000)
@@ -83,14 +83,10 @@ test('second HTTP touch browser opens local panels, mirrors variables and leaves
       if (method === 'releaseTavernHelperRuntime') return dispatch.dispose(sessionId, args.runtimeId)
       return { updated: true }
     })
-    // A plain HTTP LAN origin has neither secure-context guarantees nor shared
-    // window globals with the desktop browser.
-    await page.route('http://tavern-lan.test/**', async route => {
-      const target = new URL(route.request().url())
-      const response = await route.fetch({ url: url + target.pathname })
-      await route.fulfill({ response })
-    })
-    await page.goto(mobile ? 'http://tavern-lan.test/' : url)
+    const host = mobile ? 'tavern-lan.test' : '127.0.0.1'
+    await page.goto(`http://${host}:${port}/`, { waitUntil: 'domcontentloaded' })
+    await page.frameLocator('#status').locator('[data-tab="equipment"]').waitFor()
+    await page.evaluate(() => owner.sync('session', view))
     await page.locator('#card-panel').waitFor({ state: 'attached' })
     return page
   }
