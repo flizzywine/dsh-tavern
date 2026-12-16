@@ -10,6 +10,13 @@
 //   install  --root <t> [--source] [--agy] [--agy-deps] （服务已停）补装变化的依赖并刷新配置
 //   commit   --root <t>                       更新成功：删掉备份和 pnpm 临时 store
 //   rollback --root <t>                       更新失败：换回 *.prev 与备份的 profile
+//   runtime-list           --root <t>                          列出本地已安装的 DSH 运行时槽位与兼容性
+//   runtime-check-compat   --root <t> --version <ver>          检查指定 DSH 版本是否与当前源码和 Node 兼容
+//   runtime-switch-prepare --root <t> --id <id>                （服务已停）备份并切换软链接与 profile-slot
+//   runtime-commit         --root <t>                          运行时切换成功：清理备份并刷新槽位状态
+//   runtime-rollback       --root <t>                          运行时切换失败：原样恢复上一运行时与 profile
+//   runtime-remove         --root <t> --id <id>                删除未激活的本地 DSH 运行时槽位
+//   runtime-reconcile      --root <t> --bundled <id>           覆盖安装新版 APK 后校对并保留兼容的用户运行时
 // 只有 DSH 运行时（config/cli-runtime）变了才需要换 APK；其余依赖变化由 APK 自带的 pnpm 在手机上补装，
 // 已装好的包直接复用，只下载新增或变化的包。
 import { spawn, spawnSync } from 'node:child_process'
@@ -45,6 +52,12 @@ const DEFAULT_AGY_BRANCH = 'main'
 const PROFILE = 'home/.dsh-tavern/profiles/tavern'
 const LEGACY_AGY_DIR = `${PROFILE}/node_modules/dsh-agy-link`
 const AGY_SYMLINK_TARGET = '../../../../../agy-link'
+const RUNTIMES_DIR = 'runtimes'
+const ACTIVE_RUNTIME_FILE = 'active-runtime.json'
+const RUNTIME_META_FILE = '.runtime-meta.json'
+const RUNTIME_LINK_REL = 'home/.dsh-tavern/runtime'
+const RUNTIME_SWITCH_BACKUP = 'runtime-switch-backup'
+const PROFILE_SLOT_ITEMS = ['node_modules', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches']
 const CONFIG_BACKUPS = ['home/.dsh-tavern/settings.yaml', `${PROFILE}/cordis.patch.yml`, `${PROFILE}/package.json`,
   `${PROFILE}/pnpm-lock.yaml`, `${PROFILE}/pnpm-workspace.yaml`, `${PROFILE}/patches`]
 
@@ -567,10 +580,19 @@ async function stage(root, opts = {}) {
         exactManifest: urls.exact, mode: 'auto', stallMs: 30000, budgetMs: 600000, status,
       })
       const runtimePrint = await runtimeFingerprint(next)
+      let runtimeAlreadyMatches = false
       if (runtimePrint !== current.runtimeFingerprint) {
+        try {
+          const nextCliPkg = await readJson(path.join(next, 'config', 'cli-runtime', 'package.json'))
+          const wantVer = String(nextCliPkg?.dependencies?.['@deepseek-ai/dsh'] || '').trim()
+          const activeVer = await readRuntimeVersionFromDir(path.join(root, RUNTIME_LINK_REL))
+          if (wantVer && activeVer && wantVer === activeVer) runtimeAlreadyMatches = true
+        } catch {}
+      }
+      if (runtimePrint !== current.runtimeFingerprint && !runtimeAlreadyMatches) {
         await rm(next, { recursive: true, force: true })
         sourceNeedsApk = true
-        sourceNeedsApkReason = '新版本更换了 DSH 运行时，需要安装新版安装包'
+        sourceNeedsApkReason = '新版本更换了 DSH 运行时，需要安装新版安装包（或在「高级 → DSH 运行环境」先切换到对应运行时）'
       } else {
         const print = await fingerprint(next)
         sourceDeps = print !== current.fingerprint
@@ -809,6 +831,24 @@ async function install(root, opts = {}) {
       if (doc.storeDir !== path.join(store, 'v11')) await writeFile(file, JSON.stringify({ ...doc, storeDir: path.join(store, 'v11') }, null, 2))
     } catch {}
   }
+  // 2) 若激活运行时或指定了 --keep-runtime，则保留当前槽位，不让安装器用 npm ci 覆盖重装。
+  const keepRuntime = Boolean(opts['keep-runtime']) || await exists(path.join(root, ACTIVE_RUNTIME_FILE))
+  const skipRootDeps = Boolean(opts['skip-root-deps'])
+  const offlineRuntimeId = typeof opts['offline-runtime-id'] === 'string' ? opts['offline-runtime-id'] : ''
+  if (offlineRuntimeId) {
+    const slotRoot = path.join(root, RUNTIMES_DIR, offlineRuntimeId)
+    const offStore = path.join(slotRoot, 'offline-store')
+    const offCache = path.join(slotRoot, 'offline-cache')
+    if (await exists(offStore)) {
+      await mkdir(store, { recursive: true })
+      await cp(offStore, store, { recursive: true, force: true, verbatimSymlinks: true })
+    }
+    if (await exists(offCache)) {
+      const cacheTarget = path.join(root, 'pnpm-cache')
+      await mkdir(cacheTarget, { recursive: true })
+      await cp(offCache, cacheTarget, { recursive: true, force: true, verbatimSymlinks: true })
+    }
+  }
   const log = createWriteStream(path.join(logs, 'update.log'))
   // 与命令行版的 pnpm 设置一致；Android 不能建硬链接，改成复制；不运行第三方安装脚本。
   // 预加载（APK 里与本文件同目录）经 NODE_OPTIONS 传给安装器、pnpm、DSH 版本探测等所有 node 子进程。
@@ -822,7 +862,8 @@ async function install(root, opts = {}) {
   const env = { ...process.env,
     ...Object.fromEntries(Object.entries(pnpmConfig).flatMap(([key, value]) => [[`pnpm_config_${key}`, value], [`npm_config_${key}`, value]])),
     DSH_ANDROID_PNPM_CLI: pnpm, NODE_OPTIONS: nodeOptions,
-    DSH_TAVERN_CLI_HOME: home, DSH_HOME: home, DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_TAVERN_NO_OPEN: '1', DSH_TAVERN_MOBILE_LAYOUT: '1' }
+    DSH_TAVERN_CLI_HOME: home, DSH_HOME: home, DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_TAVERN_NO_OPEN: '1', DSH_TAVERN_MOBILE_LAYOUT: '1',
+    ...(keepRuntime ? { DSH_TAVERN_KEEP_CLI_RUNTIME: '1' } : {}) }
   const started = Date.now()
   try {
     if (runAgy) {
@@ -834,10 +875,12 @@ async function install(root, opts = {}) {
         '--os=android', '--cpu=arm64', '--cpu=x64', '--cpu=wasm32', '--config.minimum-release-age=0', '--reporter=append-only'], { cwd: agy, env, log })
     }
     if (runSource) {
-      status('正在更新根依赖')
-      // 平台参数与打包时一致（stage-payload.sh）：sharp 只装 wasm 版，其余平台预编译一律跳过。
-      await runLogged('根依赖', process.execPath, [pnpm, '--dir', src, 'install', '--prod', '--frozen-lockfile', '--ignore-scripts',
-        '--os=android', '--cpu=arm64', '--cpu=x64', '--cpu=wasm32', '--config.minimum-release-age=0', '--reporter=append-only'], { cwd: src, env, log })
+      if (!skipRootDeps) {
+        status('正在更新根依赖')
+        // 平台参数与打包时一致（stage-payload.sh）：sharp 只装 wasm 版，其余平台预编译一律跳过。
+        await runLogged('根依赖', process.execPath, [pnpm, '--dir', src, 'install', '--prod', '--frozen-lockfile', '--ignore-scripts',
+          '--os=android', '--cpu=arm64', '--cpu=x64', '--cpu=wasm32', '--config.minimum-release-age=0', '--reporter=append-only'], { cwd: src, env, log })
+      }
       status('正在运行酒馆安装器')
       await runLogged('安装器', process.execPath, [path.join(src, 'bin', 'dsh-tavern.mjs'), 'install', '--host', 'cli'], { cwd: src, env, log })
       // 酒馆安装器完成后再确保 agy-link 链接与 bundle 声明完整。
@@ -915,6 +958,559 @@ async function rollback(root) {
   result(out)
 }
 
+// ---------------------------------------------------------------- 多槽位 DSH 运行时切换
+
+function parseSemver(version) {
+  const m = String(version || '').trim().replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/)
+  if (!m) return null
+  return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split('.') : [] }
+}
+
+export function compareSemver(a, b) {
+  const x = parseSemver(a), y = parseSemver(b)
+  if (!x || !y) return String(a || '').localeCompare(String(b || ''))
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i]
+  if (!x.pre.length || !y.pre.length) return y.pre.length - x.pre.length
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i], q = y.pre[i]
+    if (p === undefined || q === undefined) return p === undefined ? -1 : 1
+    if (p === q) continue
+    const pn = /^\d+$/.test(p), qn = /^\d+$/.test(q)
+    if (pn && qn) return Number(p) - Number(q)
+    if (pn !== qn) return pn ? -1 : 1
+    return p < q ? -1 : 1
+  }
+  return 0
+}
+
+function activeNodeRule(dshVersion, policy) {
+  let active = { minNodeVersion: policy?.minNodeVersion || '24.9.0' }
+  for (const rule of policy?.nodeRequirements || []) {
+    if (parseSemver(dshVersion) && parseSemver(rule.fromDshVersion) && compareSemver(dshVersion, rule.fromDshVersion) >= 0) {
+      active = rule
+    }
+  }
+  return active
+}
+
+function isNodeCompatibleWithRule(nodeVersion, rule) {
+  const parsed = parseSemver(nodeVersion)
+  if (!parsed) return false
+  const core = `${parsed.core[0]}.${parsed.core[1]}.${parsed.core[2]}`
+  const ranges = Array.isArray(rule?.allowedRanges) && rule.allowedRanges.length > 0 ? rule.allowedRanges : null
+  if (ranges) {
+    return ranges.some(r => compareSemver(core, r.min) >= 0 && (!r.below || compareSemver(core, r.below) < 0))
+  }
+  return compareSemver(core, rule?.minNodeVersion || '24.9.0') >= 0
+}
+
+function formatNodeRequirement(rule) {
+  const ranges = Array.isArray(rule?.allowedRanges) && rule.allowedRanges.length > 0 ? rule.allowedRanges : null
+  if (ranges) {
+    const parts = ranges.map(r => r.below ? `${r.min} ≤ 版本 < ${r.below}` : `≥ ${r.min}`)
+    return parts.join(' 或 ') + (rule.requirementLabel ? `（${rule.requirementLabel}）` : '')
+  }
+  return `≥ ${rule?.minNodeVersion || '24.9.0'}`
+}
+
+export async function readCompatibilityPolicy(root) {
+  const file = path.join(root, 'src', 'config', 'dsh-compatibility.json')
+  try {
+    return await readJson(file)
+  } catch {
+    return { minDshVersion: '0.2.0-rc.2', belowDshVersion: '0.4.0', blockedDshVersions: [], minNodeVersion: '24.9.0', nodeRequirements: [] }
+  }
+}
+
+export async function evaluateRuntimeCompatibility(root, dshVersion, { nodeVersion = process.versions.node, policy = null } = {}) {
+  const compat = policy || await readCompatibilityPolicy(root)
+  const ver = String(dshVersion || '').trim()
+  const rule = activeNodeRule(ver, compat)
+  const base = {
+    version: ver,
+    nodeVersion: String(nodeVersion || '').replace(/^v/, ''),
+    minNodeVersion: rule.minNodeVersion || compat.minNodeVersion || '24.9.0',
+    nodeRequirementLabel: formatNodeRequirement(rule),
+    allowedRange: `${compat.minDshVersion || '0.2.0-rc.2'} ≤ 版本 < ${compat.belowDshVersion || '0.4.0'}`,
+  }
+  if (!parseSemver(ver)) {
+    return { ...base, compatible: false, reason: `无法识别 DSH 版本号：${ver || '未知'}` }
+  }
+  if ((compat.blockedDshVersions || []).includes(ver)) {
+    return { ...base, compatible: false, reason: `DSH ${ver} 在不兼容黑名单中` }
+  }
+  const coreOnly = ver.replace(/-.*/, '')
+  if ((compat.minDshVersion && compareSemver(ver, compat.minDshVersion) < 0)
+    || (compat.belowDshVersion && compareSemver(coreOnly, compat.belowDshVersion) >= 0)) {
+    return { ...base, compatible: false, reason: `DSH ${ver} 不在当前酒馆支持范围内（${base.allowedRange}）` }
+  }
+  if (!isNodeCompatibleWithRule(nodeVersion, rule)) {
+    return {
+      ...base,
+      compatible: false,
+      needsApkForNode: true,
+      reason: `DSH ${ver} 需要 Node.js ${base.nodeRequirementLabel}，当前 APK 内置 Node.js ${base.nodeVersion}，需升级新版 APK`,
+    }
+  }
+  return { ...base, compatible: true, reason: '' }
+}
+
+function validateRuntimeId(id) {
+  const clean = String(id || '').trim()
+  if (!clean || clean === '.' || clean === '..' || !/^[0-9A-Za-z._-]+$/.test(clean)) {
+    throw new Error(`无效的运行时标识：${id}`)
+  }
+  return clean
+}
+
+async function readRuntimeVersionFromDir(runtimeDir) {
+  try {
+    const pkg = await readJson(path.join(runtimeDir, 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'))
+    return String(pkg?.version || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+async function setRuntimeSymlink(root, slotId) {
+  const linkPath = path.join(root, RUNTIME_LINK_REL)
+  const target = `../../${RUNTIMES_DIR}/${slotId}/runtime`
+  await mkdir(path.dirname(linkPath), { recursive: true })
+  if (await lexists(linkPath)) {
+    const info = await lstat(linkPath)
+    if (info.isSymbolicLink()) {
+      const current = await readlink(linkPath).catch(() => '')
+      if (current === target) return
+      await rm(linkPath, { force: true })
+    } else {
+      await rm(linkPath, { recursive: true, force: true })
+    }
+  }
+  await symlink(target, linkPath)
+}
+
+/** 兼容旧版单目录布局：若 home/.dsh-tavern/runtime 是真实目录，平滑迁入 runtimes/<ver>/runtime 并改为软链接。 */
+export async function ensureRuntimeSlots(root) {
+  const runtimesRoot = path.join(root, RUNTIMES_DIR)
+  const activeFile = path.join(root, ACTIVE_RUNTIME_FILE)
+  const linkPath = path.join(root, RUNTIME_LINK_REL)
+  await mkdir(runtimesRoot, { recursive: true })
+
+  let state = null
+  if (await exists(activeFile)) {
+    try { state = await readJson(activeFile) } catch {}
+  }
+
+  if (await lexists(linkPath)) {
+    const info = await lstat(linkPath)
+    if (!info.isSymbolicLink() && info.isDirectory()) {
+      const ver = await readRuntimeVersionFromDir(linkPath)
+      if (ver) {
+        const slotDir = path.join(runtimesRoot, ver)
+        const slotRuntime = path.join(slotDir, 'runtime')
+        await mkdir(slotDir, { recursive: true })
+        if (!await exists(slotRuntime)) {
+          await rename(linkPath, slotRuntime)
+        } else {
+          await rm(linkPath, { recursive: true, force: true })
+        }
+        const metaPath = path.join(slotDir, RUNTIME_META_FILE)
+        if (!await exists(metaPath)) {
+          await writeFile(metaPath, `${JSON.stringify({
+            id: ver, version: ver, label: `DSH ${ver}`, channel: ver.includes('-') ? 'preview' : 'stable', from: 'apk',
+          }, null, 2)}\n`)
+        }
+        await setRuntimeSymlink(root, ver)
+        state = { active: state?.active || ver, bundled: state?.bundled || ver }
+        await writeFile(activeFile, `${JSON.stringify(state, null, 2)}\n`)
+      }
+    }
+  }
+
+  const entries = (await listDir(runtimesRoot)).filter(e => e.isDirectory())
+  const validIds = []
+  for (const entry of entries) {
+    const rtDir = path.join(runtimesRoot, entry.name, 'runtime')
+    const ver = await readRuntimeVersionFromDir(rtDir)
+    if (ver) validIds.push(entry.name)
+  }
+
+  let active = state?.active && validIds.includes(state.active) ? state.active : ''
+  let bundled = state?.bundled && validIds.includes(state.bundled) ? state.bundled : ''
+  if (!active && await lexists(linkPath)) {
+    const info = await lstat(linkPath)
+    if (info.isSymbolicLink()) {
+      const resolved = await readlink(linkPath).catch(() => '')
+      const m = resolved.match(/runtimes\/([^/]+)\/runtime\/?$/)
+      if (m && validIds.includes(m[1])) active = m[1]
+    }
+  }
+  if (!active && validIds.length > 0) active = bundled || validIds[0]
+  if (!bundled && active) bundled = active
+
+  if (active) {
+    await setRuntimeSymlink(root, active)
+    if (!state || state.active !== active || state.bundled !== bundled) {
+      state = { active, bundled }
+      await writeFile(activeFile, `${JSON.stringify(state, null, 2)}\n`)
+    }
+  }
+  return { active, bundled, validIds }
+}
+
+async function currentSourceFingerprintSafe(root) {
+  try {
+    const marker = await readJson(path.join(root, 'src', MARKER))
+    if (marker?.fingerprint) return String(marker.fingerprint)
+  } catch {}
+  try {
+    return await fingerprint(path.join(root, 'src'))
+  } catch {
+    return ''
+  }
+}
+
+async function saveProfileSlot(root, slotId, srcFp, { copy = false } = {}) {
+  const profileDir = path.join(root, PROFILE)
+  const slotProfile = path.join(root, RUNTIMES_DIR, slotId, 'profile-slot')
+  const tmpSlot = `${slotProfile}.tmp`
+  await rm(tmpSlot, { recursive: true, force: true })
+  await mkdir(tmpSlot, { recursive: true })
+  const saved = []
+  for (const item of PROFILE_SLOT_ITEMS) {
+    const from = path.join(profileDir, item)
+    if (!await lexists(from)) continue
+    const to = path.join(tmpSlot, item)
+    if (copy) {
+      if (item === 'node_modules') await copyTree(from, to)
+      else await cp(from, to, { recursive: true, verbatimSymlinks: true })
+    } else {
+      await rename(from, to)
+    }
+    saved.push(item)
+  }
+  await writeFile(path.join(tmpSlot, '.slot-meta.json'), `${JSON.stringify({
+    runtimeId: slotId, sourceFingerprint: srcFp, saved, savedAt: new Date().toISOString(),
+  }, null, 2)}\n`)
+  await rm(slotProfile, { recursive: true, force: true })
+  await rename(tmpSlot, slotProfile)
+  return saved
+}
+
+async function restoreProfileSlot(root, slotId, expectedSrcFp) {
+  const slotProfile = path.join(root, RUNTIMES_DIR, slotId, 'profile-slot')
+  const metaFile = path.join(slotProfile, '.slot-meta.json')
+  if (!await exists(metaFile)) return { reused: false, reason: 'absent' }
+  const meta = await readJson(metaFile)
+  if (expectedSrcFp && meta.sourceFingerprint && meta.sourceFingerprint !== expectedSrcFp) {
+    return { reused: false, reason: 'source-fingerprint-changed' }
+  }
+  if (!await exists(path.join(slotProfile, 'node_modules')) || !await exists(path.join(slotProfile, 'package.json'))) {
+    return { reused: false, reason: 'incomplete' }
+  }
+  const profileDir = path.join(root, PROFILE)
+  await mkdir(profileDir, { recursive: true })
+  for (const item of PROFILE_SLOT_ITEMS) {
+    const target = path.join(profileDir, item)
+    await rm(target, { recursive: true, force: true })
+    const from = path.join(slotProfile, item)
+    if (await lexists(from)) {
+      await rename(from, target)
+    }
+  }
+  await rm(slotProfile, { recursive: true, force: true })
+  return { reused: true }
+}
+
+async function runtimeList(root, opts = {}) {
+  const { active, bundled, validIds } = await ensureRuntimeSlots(root)
+  const policy = await readCompatibilityPolicy(root)
+  const nodeVersion = String(opts['node-version'] || process.versions.node).replace(/^v/, '')
+  const srcFp = await currentSourceFingerprintSafe(root)
+  const installed = []
+  for (const id of validIds.sort((a, b) => compareSemver(b, a))) {
+    const slotDir = path.join(root, RUNTIMES_DIR, id)
+    const rtDir = path.join(slotDir, 'runtime')
+    const version = await readRuntimeVersionFromDir(rtDir) || id
+    let meta = {}
+    try { meta = await readJson(path.join(slotDir, RUNTIME_META_FILE)) } catch {}
+    const compat = await evaluateRuntimeCompatibility(root, version, { nodeVersion, policy })
+    let hasProfileSlot = id === active
+    if (!hasProfileSlot) {
+      try {
+        const slotMeta = await readJson(path.join(slotDir, 'profile-slot', '.slot-meta.json'))
+        hasProfileSlot = Boolean(slotMeta && (!srcFp || !slotMeta.sourceFingerprint || slotMeta.sourceFingerprint === srcFp))
+          && await exists(path.join(slotDir, 'profile-slot', 'node_modules'))
+      } catch {}
+    }
+    const hasOfflineDeps = await exists(path.join(slotDir, 'offline-store'))
+    installed.push({
+      id,
+      version,
+      label: meta.label || `DSH ${version}`,
+      channel: meta.channel || (version.includes('-') ? 'preview' : 'stable'),
+      from: meta.from || (id === bundled ? 'apk' : 'download'),
+      unpackedSize: Number(meta.unpackedSize) || 0,
+      active: id === active,
+      bundled: id === bundled,
+      hasProfileSlot,
+      offlineReady: hasProfileSlot || hasOfflineDeps,
+      compatible: compat.compatible,
+      reason: compat.reason,
+      minNodeVersion: compat.minNodeVersion,
+      nodeRequirementLabel: compat.nodeRequirementLabel,
+    })
+  }
+  result({
+    kind: 'runtime-list',
+    active,
+    bundled,
+    nodeVersion,
+    allowedRange: `${policy.minDshVersion || '0.2.0-rc.2'} ≤ 版本 < ${policy.belowDshVersion || '0.4.0'}`,
+    installed,
+  })
+}
+
+async function runtimeCheckCompat(root, opts = {}) {
+  const version = String(opts.version || '').trim()
+  const nodeVersion = String(opts['node-version'] || process.versions.node).replace(/^v/, '')
+  const compat = await evaluateRuntimeCompatibility(root, version, { nodeVersion })
+  result({ kind: 'runtime-compat', ...compat })
+}
+
+async function runtimeSwitchPrepare(root, opts = {}) {
+  const targetId = validateRuntimeId(opts.id)
+  const { active: prevId, bundled } = await ensureRuntimeSlots(root)
+  if (!prevId) throw new Error('当前没有可切换的基准 DSH 运行时')
+  const targetSlot = path.join(root, RUNTIMES_DIR, targetId)
+  const targetRt = path.join(targetSlot, 'runtime')
+  const targetVer = await readRuntimeVersionFromDir(targetRt)
+  if (!targetVer) throw new Error(`目标运行时 ${targetId} 不完整或不存在`)
+
+  const nodeVersion = String(opts['node-version'] || process.versions.node).replace(/^v/, '')
+  const compat = await evaluateRuntimeCompatibility(root, targetVer, { nodeVersion })
+  if (!compat.compatible) throw new Error(compat.reason)
+
+  if (prevId === targetId) {
+    result({
+      kind: 'runtime-switch-prepared',
+      noop: true,
+      previous: prevId,
+      target: targetId,
+      targetVersion: targetVer,
+      reusedProfileSlot: true,
+      hasOfflineStore: await exists(path.join(targetSlot, 'offline-store')),
+    })
+    return
+  }
+
+  const backupDir = path.join(root, RUNTIME_SWITCH_BACKUP)
+  await rm(backupDir, { recursive: true, force: true })
+  await mkdir(backupDir, { recursive: true })
+
+  // 备份当前完整 profile、settings 与 tavern-plugin 的宿主链接，确保任何失败都能原子回退。
+  const saved = []
+  for (const rel of [...CONFIG_BACKUPS, `${PROFILE}/node_modules`]) {
+    const source = path.join(root, rel)
+    if (!await lexists(source)) continue
+    const dest = path.join(backupDir, rel)
+    await mkdir(path.dirname(dest), { recursive: true })
+    if (rel.endsWith('node_modules')) await copyTree(source, dest)
+    else await cp(source, dest, { recursive: true, verbatimSymlinks: true })
+    saved.push(rel)
+  }
+  const hostDepsDir = path.join(root, 'src', 'tavern-plugin', 'node_modules', '@deepseek-ai')
+  const hostStamp = path.join(root, 'src', 'tavern-plugin', 'node_modules', '.dsh-host-deps.json')
+  if (await exists(hostDepsDir)) {
+    const dest = path.join(backupDir, 'src/tavern-plugin/node_modules/@deepseek-ai')
+    await mkdir(path.dirname(dest), { recursive: true })
+    await cp(hostDepsDir, dest, { recursive: true, verbatimSymlinks: true })
+    saved.push('src/tavern-plugin/node_modules/@deepseek-ai')
+  }
+  if (await exists(hostStamp)) {
+    const dest = path.join(backupDir, 'src/tavern-plugin/node_modules/.dsh-host-deps.json')
+    await mkdir(path.dirname(dest), { recursive: true })
+    await cp(hostStamp, dest)
+    saved.push('src/tavern-plugin/node_modules/.dsh-host-deps.json')
+  }
+  // 同时备份目标槽位原本的 profile-slot（若存在），避免切换失败时丢失。
+  const targetProfileSlot = path.join(targetSlot, 'profile-slot')
+  const targetHadProfileSlot = await exists(targetProfileSlot)
+  if (targetHadProfileSlot) {
+    await copyTree(targetProfileSlot, path.join(backupDir, 'target-profile-slot'))
+  }
+  await writeFile(path.join(backupDir, 'meta.json'), `${JSON.stringify({
+    previous: prevId,
+    target: targetId,
+    bundled,
+    saved,
+    targetHadProfileSlot,
+    createdAt: new Date().toISOString(),
+  }, null, 2)}\n`)
+
+  const srcFp = await currentSourceFingerprintSafe(root)
+  // 把当前旧运行时的 profile 依赖树归档到旧槽位，供之后离线秒切回来。
+  status(`正在保存当前运行环境（${prevId}）的离线快照`)
+  await saveProfileSlot(root, prevId, srcFp, { copy: false })
+
+  // 若目标槽位已有匹配的 profile-slot，直接原子换入；否则拷贝回旧 node_modules 供 pnpm 增量复用。
+  const restored = await restoreProfileSlot(root, targetId, srcFp)
+  if (!restored.reused) {
+    const prevNodeModules = path.join(root, RUNTIMES_DIR, prevId, 'profile-slot', 'node_modules')
+    if (await exists(prevNodeModules)) {
+      await copyTree(prevNodeModules, path.join(root, PROFILE, 'node_modules'))
+    }
+    const prevPkg = path.join(root, RUNTIMES_DIR, prevId, 'profile-slot', 'package.json')
+    if (await exists(prevPkg)) {
+      await cp(prevPkg, path.join(root, PROFILE, 'package.json'))
+    }
+  }
+
+  await setRuntimeSymlink(root, targetId)
+  await writeFile(path.join(root, ACTIVE_RUNTIME_FILE), `${JSON.stringify({ active: targetId, bundled }, null, 2)}\n`)
+
+  result({
+    kind: 'runtime-switch-prepared',
+    noop: false,
+    previous: prevId,
+    target: targetId,
+    targetVersion: targetVer,
+    reusedProfileSlot: restored.reused,
+    hasOfflineStore: await exists(path.join(targetSlot, 'offline-store')),
+  })
+}
+
+async function runtimeCommit(root) {
+  await rm(path.join(root, RUNTIME_SWITCH_BACKUP), { recursive: true, force: true })
+  await rm(path.join(root, 'pnpm-store'), { recursive: true, force: true })
+  const state = await ensureRuntimeSlots(root)
+  result({ kind: 'runtime-committed', active: state.active, bundled: state.bundled })
+}
+
+async function runtimeRollback(root) {
+  const backupDir = path.join(root, RUNTIME_SWITCH_BACKUP)
+  const metaFile = path.join(backupDir, 'meta.json')
+  if (!await exists(metaFile)) throw new Error('没有可回退的运行时切换备份')
+  const meta = await readJson(metaFile)
+  const prevId = meta.previous
+  const targetId = meta.target
+
+  // 恢复原运行时软链接与激活记录
+  await setRuntimeSymlink(root, prevId)
+  await writeFile(path.join(root, ACTIVE_RUNTIME_FILE), `${JSON.stringify({
+    active: prevId, bundled: meta.bundled || prevId,
+  }, null, 2)}\n`)
+
+  // 恢复目标槽位原本的 profile-slot（如果有）
+  const targetSlotProfile = path.join(root, RUNTIMES_DIR, targetId, 'profile-slot')
+  const savedTargetSlot = path.join(backupDir, 'target-profile-slot')
+  if (meta.targetHadProfileSlot && await exists(savedTargetSlot)) {
+    await rm(targetSlotProfile, { recursive: true, force: true })
+    await rename(savedTargetSlot, targetSlotProfile)
+  }
+
+  // 恢复切换前的 profile、settings、node_modules 与宿主依赖软链接
+  const restored = []
+  for (const rel of meta.saved || []) {
+    const from = path.join(backupDir, rel)
+    if (!await lexists(from)) continue
+    const target = path.join(root, rel)
+    await rm(target, { recursive: true, force: true })
+    await mkdir(path.dirname(target), { recursive: true })
+    await rename(from, target)
+    restored.push(rel)
+  }
+  // 旧槽位的 profile-slot 刚在 prepare 时移走，现已通过备份还原到 profiles/tavern，清掉重复副本
+  await rm(path.join(root, RUNTIMES_DIR, prevId, 'profile-slot'), { recursive: true, force: true })
+  await rm(backupDir, { recursive: true, force: true })
+  await rm(path.join(root, 'pnpm-store'), { recursive: true, force: true })
+
+  result({ kind: 'runtime-rolled-back', active: prevId, target: targetId, restored })
+}
+
+async function runtimeRemove(root, opts = {}) {
+  const id = validateRuntimeId(opts.id)
+  const { active } = await ensureRuntimeSlots(root)
+  if (id === active) throw new Error('不能删除当前正在使用的 DSH 运行时，请先切换到其他版本')
+  const slotDir = path.join(root, RUNTIMES_DIR, id)
+  if (!await exists(slotDir)) throw new Error(`找不到运行时槽位：${id}`)
+  await rm(slotDir, { recursive: true, force: true })
+  result({ kind: 'runtime-removed', id })
+}
+
+/**
+ * 覆盖安装新版 APK 后调用：检查用户此前选中的运行时是否仍兼容新源码与新 Node。
+ * - 若兼容：保持用户选中的运行时并更新 bundled 标记，返回 needsAlign 告知是否需重跑一次安装器对齐 profile。
+ * - 若不兼容或缺失：自动切回新 APK 内置默认运行时并说明原因。
+ */
+async function runtimeReconcile(root, opts = {}) {
+  const bundledId = validateRuntimeId(opts.bundled)
+  const nodeVersion = String(opts['node-version'] || process.versions.node).replace(/^v/, '')
+  const activeFile = path.join(root, ACTIVE_RUNTIME_FILE)
+  const prevState = await exists(activeFile) ? await readJson(activeFile).catch(() => null) : null
+  const preferred = typeof opts.preferred === 'string' && opts.preferred.trim()
+    ? opts.preferred.trim()
+    : (prevState?.active || bundledId)
+
+  if (preferred === bundledId) {
+    await setRuntimeSymlink(root, bundledId)
+    await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
+    result({ kind: 'runtime-reconciled', action: 'bundled', active: bundledId, bundled: bundledId, needsAlign: false })
+    return
+  }
+
+  const preferredRt = path.join(root, RUNTIMES_DIR, preferred, 'runtime')
+  const preferredVer = await readRuntimeVersionFromDir(preferredRt)
+  if (!preferredVer) {
+    await setRuntimeSymlink(root, bundledId)
+    await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
+    result({
+      kind: 'runtime-reconciled',
+      action: 'fallback',
+      previous: preferred,
+      active: bundledId,
+      bundled: bundledId,
+      needsAlign: false,
+      reason: `此前选择的运行时 ${preferred} 已不存在，已自动切回内置版本 ${bundledId}`,
+    })
+    return
+  }
+
+  const compat = await evaluateRuntimeCompatibility(root, preferredVer, { nodeVersion })
+  if (!compat.compatible) {
+    await setRuntimeSymlink(root, bundledId)
+    await writeFile(activeFile, `${JSON.stringify({ active: bundledId, bundled: bundledId }, null, 2)}\n`)
+    result({
+      kind: 'runtime-reconciled',
+      action: 'fallback',
+      previous: preferred,
+      active: bundledId,
+      bundled: bundledId,
+      needsAlign: false,
+      reason: `此前选择的 DSH ${preferredVer} 与新版不兼容（${compat.reason}），已自动切回内置版本 ${bundledId}`,
+    })
+    return
+  }
+
+  // 用户选的运行时仍然兼容：先将新版 APK 解出的 bundled profile 归档到 bundled 槽位（供后续离线切回），
+  // 再把软链接指回用户选择的运行时，并交由安装器对齐 profile 与宿主链接。
+  const srcFp = await currentSourceFingerprintSafe(root)
+  await saveProfileSlot(root, bundledId, srcFp, { copy: true })
+  const restored = await restoreProfileSlot(root, preferred, srcFp)
+  await setRuntimeSymlink(root, preferred)
+  await writeFile(activeFile, `${JSON.stringify({ active: preferred, bundled: bundledId }, null, 2)}\n`)
+  result({
+    kind: 'runtime-reconciled',
+    action: 'kept',
+    active: preferred,
+    activeVersion: preferredVer,
+    bundled: bundledId,
+    reusedProfileSlot: restored.reused,
+    hasOfflineStore: await exists(path.join(root, RUNTIMES_DIR, preferred, 'offline-store')),
+    needsAlign: true,
+  })
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2)
   const opts = options(rest)
@@ -930,6 +1526,13 @@ async function main() {
   if (command === 'install') return install(root, opts)
   if (command === 'commit') return commit(root)
   if (command === 'rollback') return rollback(root)
+  if (command === 'runtime-list') return runtimeList(root, opts)
+  if (command === 'runtime-check-compat') return runtimeCheckCompat(root, opts)
+  if (command === 'runtime-switch-prepare') return runtimeSwitchPrepare(root, opts)
+  if (command === 'runtime-commit') return runtimeCommit(root)
+  if (command === 'runtime-rollback') return runtimeRollback(root)
+  if (command === 'runtime-remove') return runtimeRemove(root, opts)
+  if (command === 'runtime-reconcile') return runtimeReconcile(root, opts)
   throw new Error('未知命令：' + command)
 }
 

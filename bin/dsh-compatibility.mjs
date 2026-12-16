@@ -37,12 +37,25 @@ function hostGuidance(host) {
     : `推荐官方 DeepSeek Harness ${recommendedDesktopVersion}：${desktopReleasesUrl}`
 }
 
-// Host versions must be in the supported range and not blocked. CLI owns its private runtime, so it stays exact.
-export function dshCompatibilityNotice(currentVersion = '', host = 'desktop') {
-  if (host === 'cli') return `命令行版独立安装并使用 DSH ${adaptedDshVersion}，不复用或修改全局 DSH。`
+export function isKeepCliRuntime(env = process.env) {
+  return env?.DSH_TAVERN_KEEP_CLI_RUNTIME === '1'
+}
+
+export function classifySupportedDshVersion(version) {
+  return classifyDshVersion(version, compatibility)
+}
+
+// Host versions must be in the supported range and not blocked. CLI owns its private runtime, so it stays exact
+// unless DSH_TAVERN_KEEP_CLI_RUNTIME=1 selects a pre-staged runtime within the supported range.
+export function dshCompatibilityNotice(currentVersion = '', host = 'desktop', { keepCliRuntime = isKeepCliRuntime() } = {}) {
+  if (host === 'cli' && !keepCliRuntime) return `命令行版独立安装并使用 DSH ${adaptedDshVersion}，不复用或修改全局 DSH。`
   const allowed = dshRangeLabel(compatibility)
   if (!currentVersion) return `支持的 DSH 版本：${allowed}；${hostGuidance(host)}`
-  if (classifyDshVersion(currentVersion, compatibility).status === 'allowed') return `当前 DSH ${currentVersion} 在支持范围内。`
+  if (classifyDshVersion(currentVersion, compatibility).status === 'allowed') {
+    return host === 'cli'
+      ? `当前 DSH ${currentVersion} 在支持范围内（保留当前独立运行时）。`
+      : `当前 DSH ${currentVersion} 在支持范围内。`
+  }
   // DSH 0.1.x hosts (DSHA 0.1.5 and older desktop hosts): say first how to
   // get this release, then that the stable branch keeps serving the current host.
   if (/^0\.1\./.test(currentVersion)) {
@@ -99,8 +112,8 @@ export function assertCompatibleNodeVersion(dshVersion, nodeVersion) {
   }
 }
 
-export function assertCompatibleDshVersion(currentVersion, host = 'cli', nodeVersion) {
-  if (host === 'cli') {
+export function assertCompatibleDshVersion(currentVersion, host = 'cli', nodeVersion, { keepCliRuntime = isKeepCliRuntime() } = {}) {
+  if (host === 'cli' && !keepCliRuntime) {
     if (currentVersion === adaptedDshVersion) {
       assertCompatibleNodeVersion(currentVersion, nodeVersion ?? hostNodeVersion(host))
       return
@@ -111,7 +124,7 @@ export function assertCompatibleDshVersion(currentVersion, host = 'cli', nodeVer
     assertCompatibleNodeVersion(currentVersion, nodeVersion ?? hostNodeVersion(host))
     return
   }
-  throw new Error(dshCompatibilityNotice(currentVersion, host))
+  throw new Error(dshCompatibilityNotice(currentVersion, host, { keepCliRuntime }))
 }
 
 // Installers run this from a temp directory whose path may be a symlink (macOS

@@ -73,10 +73,14 @@ public final class TavernService extends Service {
             ACTION_DOWNLOAD_APK = "download-apk", ACTION_PREFS = "prefs", ACTION_APK_CHECK = "apk-check",
             ACTION_LAN_SYNC = "lan-sync", ACTION_FACTORY_RESET = "factory-reset", ACTION_REPAIR = "repair",
             ACTION_RESCUE_LIST = "rescue-list", ACTION_RESCUE_EXPORT = "rescue-export",
-            ACTION_RESCUE_CLEANUP = "rescue-cleanup";
+            ACTION_RESCUE_CLEANUP = "rescue-cleanup",
+            ACTION_RUNTIME_LIST = "runtime-list", ACTION_RUNTIME_SWITCH = "runtime-switch",
+            ACTION_RUNTIME_REMOVE = "runtime-remove";
     static final String EXTRA_RESCUE_SELECTION = "rescueSelection",
             EXTRA_RESCUE_INCLUDE_IMAGES = "rescueIncludeImages",
-            EXTRA_RESCUE_RAW_ONLY = "rescueRawOnly";
+            EXTRA_RESCUE_RAW_ONLY = "rescueRawOnly",
+            EXTRA_RUNTIME_ID = "runtimeId",
+            EXTRA_RUNTIME_JSON = "runtimeJson";
     static final String PREFS = "launcher";
     // 新版安装包的发布信息：先读 GitHub raw（不滞后），失败再读 jsDelivr。与酒馆 Release 解耦，发新酒馆版本不影响它。
     static final String[] APK_FEEDS = {
@@ -84,6 +88,10 @@ public final class TavernService extends Service {
             "https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@main/android/native/latest.json",
             // 1.0.0-beta.1 读的旧地址：新地址还没发布时兜底。
             "https://github.com/flizzywine/dsh-tavern/releases/latest/download/dsh-tavern-native.json"};
+    // 可选 DSH 运行时扩展包目录清单：先读 GitHub raw，失败再读 jsDelivr；测试源可用 extra-env 的 DSH_NATIVE_RUNTIME_FEED 覆盖。
+    static final String[] RUNTIME_FEEDS = {
+            "https://raw.githubusercontent.com/flizzywine/dsh-tavern/main/android/native/runtimes.json",
+            "https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@main/android/native/runtimes.json"};
     private static final long APK_CHECK_INTERVAL_MS = 6 * 3600_000L;
     private static final String CHANNEL = "tavern";
     // 参数名拆开写：避免被日志脱敏误伤。
@@ -101,6 +109,8 @@ public final class TavernService extends Service {
     static volatile String lastExit;
     static volatile int autoRestarts;
     static volatile String sourceInfo = "";
+    static volatile String activeRuntime = "";
+    static volatile String bundledRuntime = "";
     // 局域网访问
     static volatile List<String> lanIps = Collections.emptyList();
     static volatile String lanError;
@@ -126,6 +136,13 @@ public final class TavernService extends Service {
     static volatile String rescueFile;
     static volatile String rescueFileName;
     static volatile boolean rescueIsRaw;
+    // DSH 运行环境切换：runtimeCatalogAt 变化时弹出列表；runtimeReportAt 变化时弹一次切换/删除结果
+    static volatile JSONObject runtimeCatalog;
+    static volatile String runtimeCatalogError;
+    static volatile long runtimeCatalogAt;
+    static volatile String runtimeReport;
+    static volatile long runtimeReportAt;
+    static volatile boolean runtimeOk;
     private static final ArrayDeque<String> tail = new ArrayDeque<>();
 
     private final ExecutorService ops = Executors.newSingleThreadExecutor();
@@ -138,6 +155,7 @@ public final class TavernService extends Service {
     private volatile boolean rescueExporting;
     private final java.util.concurrent.atomic.AtomicBoolean apkChecking = new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean rescueListing = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean runtimeListing = new java.util.concurrent.atomic.AtomicBoolean();
     private final ArrayDeque<Long> crashes = new ArrayDeque<>();
     private PowerManager.WakeLock wakeLock;
     private File root;
@@ -229,15 +247,22 @@ public final class TavernService extends Service {
             new Thread(this::cleanupRescueCache, "rescue-cleanup").start();
             return START_STICKY;
         }
+        if (ACTION_RUNTIME_LIST.equals(action)) {
+            new Thread(this::loadRuntimeCatalog, "runtime-list").start();
+            return START_STICKY;
+        }
         final String rescueSelection = intent != null ? intent.getStringExtra(EXTRA_RESCUE_SELECTION) : null;
         final boolean rescueIncludeImages = intent != null && intent.getBooleanExtra(EXTRA_RESCUE_INCLUDE_IMAGES, false);
         final boolean rescueRawOnly = intent != null && intent.getBooleanExtra(EXTRA_RESCUE_RAW_ONLY, false);
+        final String runtimeId = intent != null ? intent.getStringExtra(EXTRA_RUNTIME_ID) : null;
+        final String runtimeJson = intent != null ? intent.getStringExtra(EXTRA_RUNTIME_JSON) : null;
         // 被系统杀掉后重建（START_STICKY 送来 null intent）：用户之前想让它运行，就接着运行。
-        ops.execute(() -> handle(action, rescueSelection, rescueIncludeImages, rescueRawOnly));
+        ops.execute(() -> handle(action, rescueSelection, rescueIncludeImages, rescueRawOnly, runtimeId, runtimeJson));
         return START_STICKY;
     }
 
-    private void handle(String action, String rescueSelection, boolean rescueIncludeImages, boolean rescueRawOnly) {
+    private void handle(String action, String rescueSelection, boolean rescueIncludeImages, boolean rescueRawOnly,
+                        String runtimeId, String runtimeJson) {
         try {
             switch (action) {
                 case ACTION_START:
@@ -318,6 +343,12 @@ public final class TavernService extends Service {
                 case ACTION_LAN_SYNC:
                     syncLan();
                     break;
+                case ACTION_RUNTIME_SWITCH:
+                    switchRuntime(runtimeId, runtimeJson);
+                    break;
+                case ACTION_RUNTIME_REMOVE:
+                    removeRuntime(runtimeId);
+                    break;
                 default:
                     break;
             }
@@ -379,9 +410,19 @@ public final class TavernService extends Service {
     static final String[] PROGRAM_DIRS = {"src/", "agy-link/", "usr/", "home/.dsh-tavern/runtime/", "pnpm-cache/"};
 
     static boolean isProgram(String path) {
-        if (path.startsWith(".payload-")) return true;
+        if (path.startsWith(".payload-") || path.equals("active-runtime.json")
+                || path.equals("home/.dsh-tavern/runtime") || path.startsWith("runtimes/")
+                || path.startsWith("runtime-switch-backup/")) return true;
         for (String dir : PROGRAM_DIRS) if (path.startsWith(dir)) return true;
         return path.startsWith(PROFILE) && !path.equals(USER_CONFIG);
+    }
+
+    private JSONObject payloadRuntime() {
+        try (InputStream in = getAssets().open("payload-runtime.json")) {
+            return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private JSONObject readJson(File file) {
@@ -444,6 +485,10 @@ public final class TavernService extends Service {
         boolean upgrade = new File(root, "home").isDirectory();
         boolean keepSource = upgrade && !force && keepHotUpdatedSource();
         boolean keepAgyLink = upgrade && !force && keepHotUpdatedAgyLink();
+        JSONObject bundledRtMeta = payloadRuntime();
+        String newBundledRuntime = bundledRtMeta != null ? bundledRtMeta.optString("id", "").trim() : "";
+        JSONObject prevActiveObj = upgrade ? readJson(new File(root, "active-runtime.json")) : null;
+        String prevActiveRuntime = prevActiveObj != null ? prevActiveObj.optString("active", "").trim() : "";
         long started = System.currentTimeMillis();
         root.mkdirs();
         if (upgrade) {
@@ -453,6 +498,13 @@ public final class TavernService extends Service {
                 if (keepAgyLink && dir.equals("agy-link/")) continue;
                 deleteTree(new File(root, dir));
             }
+            // 删除旧的 home/.dsh-tavern/runtime（软链接或旧版真实目录）；只替换新 APK 自带槽位，保留用户另行下载的其他槽位。
+            deleteTree(new File(root, "home/.dsh-tavern/runtime"));
+            if (!newBundledRuntime.isEmpty()) {
+                deleteTree(new File(root, "runtimes/" + newBundledRuntime));
+            }
+            cleanupRuntimeTempFiles();
+            deleteTree(new File(root, "runtime-switch-backup"));
             deleteTree(new File(root, "src.next"));
             deleteTree(new File(root, "agy-link.next"));
             deleteTree(new File(root, "pnpm-store"));
@@ -487,6 +539,13 @@ public final class TavernService extends Service {
             }
         }
         rewriteRoot(root);
+        // 覆盖安装新版 APK 后：若用户此前手动切到了其他运行时槽位，校验其仍兼容新源码与新 Node 时继续保持。
+        if (upgrade && !force && !newBundledRuntime.isEmpty() && !prevActiveRuntime.isEmpty()
+                && !prevActiveRuntime.equals(newBundledRuntime)
+                && new File(root, "runtimes/" + prevActiveRuntime + "/runtime").isDirectory()) {
+            reconcileRuntimeAfterUpgrade(newBundledRuntime, prevActiveRuntime);
+        }
+        refreshActiveRuntimeInfo();
         File[] old = getFilesDir().listFiles((dir, name) -> name.startsWith("payload-") && name.endsWith(".done"));
         if (old != null) for (File f : old) f.delete();
         marker.createNewFile();
@@ -1444,13 +1503,38 @@ public final class TavernService extends Service {
         return "dsh-agy-link v" + ver + revPart + ("hot-update".equals(a.optString("from")) ? "（已热更新）" : "");
     }
 
+    private void refreshActiveRuntimeInfo() {
+        String active = "";
+        String bundled = "";
+        JSONObject state = readJson(new File(root, "active-runtime.json"));
+        if (state != null) {
+            active = state.optString("active", "").trim();
+            bundled = state.optString("bundled", "").trim();
+        }
+        if (active.isEmpty()) {
+            JSONObject pkg = readJson(new File(root, "home/.dsh-tavern/runtime/lib/node_modules/@deepseek-ai/dsh/package.json"));
+            if (pkg != null) active = pkg.optString("version", "").trim();
+        }
+        if (bundled.isEmpty()) {
+            JSONObject pr = payloadRuntime();
+            if (pr != null) bundled = pr.optString("id", "").trim();
+            if (bundled.isEmpty()) bundled = active;
+        }
+        activeRuntime = active;
+        bundledRuntime = bundled;
+    }
+
     private String describeSource() {
+        refreshActiveRuntimeInfo();
         JSONObject s = readJson(new File(root, "src/.native-source.json"));
         String base = "";
         if (s != null) {
             String rev = s.optString("revision");
             base = "酒馆 v" + s.optString("version") + " · " + (rev.length() > 7 ? rev.substring(0, 7) : rev)
                     + ("hot-update".equals(s.optString("from")) ? "（已热更新）" : "");
+        }
+        if (!activeRuntime.isEmpty()) {
+            base = base.isEmpty() ? ("DSH " + activeRuntime) : (base + " · DSH " + activeRuntime);
         }
         String agy = describeAgyLink();
         if (agy.isEmpty()) return base;
@@ -1851,5 +1935,466 @@ public final class TavernService extends Service {
             return;
         }
         throw new IOException("下载安装包失败：重定向次数过多");
+    }
+
+    // ---------------------------------------------------------------- 高级：DSH 运行环境切换
+
+    private void cleanupRuntimeTempFiles() {
+        File dir = new File(root, "runtimes");
+        File[] children = dir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            String name = child.getName();
+            if (name.endsWith(".next") || name.endsWith(".download.part") || name.endsWith(".tmp")) {
+                try {
+                    deleteTree(child);
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    private void reconcileRuntimeAfterUpgrade(String bundledId, String prevActive) {
+        try {
+            status = "正在核对已选择的 DSH 运行环境（" + prevActive + "）";
+            JSONObject rec = tool("runtime-reconcile", "--bundled", bundledId, "--preferred", prevActive);
+            String action = rec.optString("action");
+            if ("kept".equals(action)) {
+                boolean needsAlign = rec.optBoolean("needsAlign", true);
+                if (needsAlign) {
+                    try {
+                        status = "正在为 DSH " + prevActive + " 对齐新版配置";
+                        tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", prevActive);
+                        log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
+                    } catch (Throwable alignErr) {
+                        log("覆盖安装后对齐 DSH " + prevActive + " 失败，自动切回内置版本 " + bundledId + "：" + alignErr.getMessage());
+                        tool("runtime-reconcile", "--bundled", bundledId, "--preferred", bundledId);
+                    }
+                } else {
+                    log("覆盖安装后已保留用户选择的 DSH 运行时：" + prevActive);
+                }
+            } else if ("fallback".equals(action)) {
+                log("覆盖安装后运行环境回退：" + rec.optString("reason", "已切回内置版本 " + bundledId));
+            }
+        } catch (Throwable t) {
+            log("覆盖安装后核对 DSH 运行环境失败（继续使用内置版本 " + bundledId + "）：" + t.getMessage());
+        }
+    }
+
+    /** 只读拉取本地已安装槽位 + 远程可下载清单（不停服）；离线时降级为纯本地列表。 */
+    private void loadRuntimeCatalog() {
+        if (!runtimeListing.compareAndSet(false, true)) return;
+        try {
+            if (!new File(root, "home/.dsh-tavern").isDirectory()) {
+                runtimeCatalog = null;
+                runtimeCatalogError = "酒馆尚未初始化，请等待首次准备完成后重试";
+                runtimeCatalogAt = System.currentTimeMillis();
+                return;
+            }
+            JSONObject local = tool("runtime-list");
+            String active = local.optString("active", "");
+            String bundled = local.optString("bundled", "");
+            String nodeVersion = local.optString("nodeVersion", "");
+            String allowedRange = local.optString("allowedRange", "");
+            activeRuntime = active;
+            bundledRuntime = bundled;
+
+            JSONArray installed = local.optJSONArray("installed");
+            java.util.LinkedHashMap<String, JSONObject> merged = new java.util.LinkedHashMap<>();
+            if (installed != null) {
+                for (int i = 0; i < installed.length(); i++) {
+                    JSONObject item = installed.optJSONObject(i);
+                    if (item == null) continue;
+                    String id = item.optString("id");
+                    if (id.isEmpty()) continue;
+                    JSONObject copy = new JSONObject(item.toString());
+                    copy.put("installed", true);
+                    merged.put(id, copy);
+                }
+            }
+
+            String remoteWarning = "";
+            try {
+                JSONObject feed = fetchRuntimeFeed();
+                JSONArray remoteList = feed.optJSONArray("runtimes");
+                if (remoteList != null) {
+                    for (int i = 0; i < remoteList.length(); i++) {
+                        JSONObject r = remoteList.optJSONObject(i);
+                        if (r == null) continue;
+                        String id = r.optString("id", "").trim();
+                        String ver = r.optString("version", id).trim();
+                        if (id.isEmpty() || ver.isEmpty()) continue;
+                        JSONObject existing = merged.get(id);
+                        if (existing != null) {
+                            if (existing.optString("notes").isEmpty() && !r.optString("notes").isEmpty()) {
+                                existing.put("notes", r.optString("notes"));
+                            }
+                            if (!r.optString("label").isEmpty()) existing.put("label", r.optString("label"));
+                            if (!r.optString("channel").isEmpty()) existing.put("channel", r.optString("channel"));
+                            if (r.optLong("size") > 0) existing.put("downloadSize", r.optLong("size"));
+                            continue;
+                        }
+                        JSONObject compat = tool("runtime-check-compat", "--version", ver);
+                        JSONObject entry = new JSONObject();
+                        entry.put("id", id);
+                        entry.put("version", ver);
+                        entry.put("label", r.optString("label", "DSH " + ver));
+                        entry.put("channel", r.optString("channel", ver.contains("-") ? "preview" : "stable"));
+                        entry.put("notes", r.optString("notes", ""));
+                        entry.put("url", r.optString("url", ""));
+                        entry.put("sha256", r.optString("sha256", ""));
+                        entry.put("size", r.optLong("size", 0));
+                        entry.put("unpackedSize", r.optLong("unpackedSize", 0));
+                        entry.put("installed", false);
+                        entry.put("active", false);
+                        entry.put("bundled", false);
+                        entry.put("offlineReady", false);
+                        entry.put("compatible", compat.optBoolean("compatible", false));
+                        entry.put("reason", compat.optString("reason", ""));
+                        entry.put("minNodeVersion", compat.optString("minNodeVersion", r.optString("minNodeVersion", "")));
+                        entry.put("nodeRequirementLabel", compat.optString("nodeRequirementLabel", ""));
+                        merged.put(id, entry);
+                    }
+                }
+            } catch (Throwable t) {
+                remoteWarning = "当前离线或无法连接更新源，仅显示本机已下载的运行环境（可在已下载版本间离线切换）";
+                log("拉取 DSH 运行环境清单失败（降级为本地列表）：" + t.getMessage());
+            }
+
+            JSONArray items = new JSONArray();
+            for (JSONObject entry : merged.values()) items.put(entry);
+            JSONObject out = new JSONObject();
+            out.put("active", active);
+            out.put("bundled", bundled);
+            out.put("nodeVersion", nodeVersion);
+            out.put("allowedRange", allowedRange);
+            out.put("remoteWarning", remoteWarning);
+            out.put("items", items);
+            runtimeCatalog = out;
+            runtimeCatalogError = null;
+            runtimeCatalogAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            runtimeCatalog = null;
+            runtimeCatalogError = t.getMessage() != null ? t.getMessage() : String.valueOf(t);
+            runtimeCatalogAt = System.currentTimeMillis();
+            log("读取 DSH 运行环境列表失败：" + runtimeCatalogError);
+        } finally {
+            runtimeListing.set(false);
+        }
+    }
+
+    private JSONObject fetchRuntimeFeed() throws Exception {
+        String custom = extraEnv().get("DSH_NATIVE_RUNTIME_FEED");
+        String[] feeds = custom != null && !custom.isEmpty() ? new String[]{custom} : RUNTIME_FEEDS;
+        StringBuilder errors = new StringBuilder();
+        for (String feed : feeds) {
+            try {
+                return readRuntimeFeed(feed);
+            } catch (Exception e) {
+                errors.append("\n").append(feed).append("：").append(e.getMessage());
+            }
+        }
+        throw new IOException("读不到运行环境清单" + errors);
+    }
+
+    private static JSONObject readRuntimeFeed(String feed) throws Exception {
+        java.net.URL link = new java.net.URL(feed);
+        for (int hop = 0; hop < 5; hop++) {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) link.openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(5_000);
+            c.setReadTimeout(8_000);
+            c.setUseCaches(false);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("Cache-Control", "no-cache");
+            try {
+                int code = c.getResponseCode();
+                String location = c.getHeaderField("Location");
+                if (code >= 300 && code < 400 && location != null) {
+                    link = new java.net.URL(link, location);
+                    continue;
+                }
+                if (code != 200) throw new IOException("HTTP " + code);
+                ByteArrayOutputStream body = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        body.write(buf, 0, n);
+                        if (body.size() > 512 * 1024) throw new IOException("运行环境清单过大");
+                    }
+                }
+                JSONObject info = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
+                JSONArray runtimes = info.optJSONArray("runtimes");
+                if (runtimes == null) throw new IOException("运行环境清单缺少 runtimes 列表");
+                for (int i = 0; i < runtimes.length(); i++) {
+                    JSONObject item = runtimes.optJSONObject(i);
+                    if (item == null) continue;
+                    String rawUrl = item.optString("url", "");
+                    if (!rawUrl.isEmpty()) {
+                        item.put("url", new java.net.URL(link, rawUrl).toString());
+                    }
+                }
+                info.put("feed", feed);
+                return info;
+            } finally {
+                c.disconnect();
+            }
+        }
+        throw new IOException("重定向次数过多");
+    }
+
+    /** 流式下载并边算 SHA-256，随后使用 Java GZIPInputStream + TarExtractor 解压到 runtimes/<id>/。 */
+    private void downloadAndExtractRuntime(String id, JSONObject remote) throws Exception {
+        String urlStr = remote.optString("url", "").trim();
+        String expectedSha = remote.optString("sha256", "").trim();
+        long expectedSize = remote.optLong("size", 0);
+        long unpackedSize = remote.optLong("unpackedSize", 550L << 20);
+        if (urlStr.isEmpty() || !expectedSha.matches("(?i)[0-9a-f]{64}")) {
+            throw new IOException("运行环境包缺少有效的下载地址或 SHA-256 校验值");
+        }
+        File runtimesDir = new File(root, "runtimes");
+        runtimesDir.mkdirs();
+        long requiredBytes = Math.max(expectedSize, 150L << 20) + Math.max(unpackedSize, 500L << 20) + (300L << 20);
+        long usable = runtimesDir.getUsableSpace();
+        if (usable > 0 && usable < requiredBytes) {
+            throw new IOException("手机剩余存储空间不足（需要约 " + formatBytes(requiredBytes) + "，当前可用 " + formatBytes(usable) + "）");
+        }
+
+        File part = new File(runtimesDir, id + ".download.part");
+        File staging = new File(runtimesDir, id + ".next");
+        File target = new File(runtimesDir, id);
+        deleteTree(part);
+        deleteTree(staging);
+
+        setPhase(process != null ? phase : "preparing", "正在下载 DSH " + id + " 运行环境");
+        progress = 0;
+        java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+        java.net.URL link = new java.net.URL(urlStr);
+        boolean downloaded = false;
+        for (int hop = 0; hop < 6; hop++) {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) link.openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20_000);
+            c.setReadTimeout(60_000);
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) {
+                link = new java.net.URL(link, c.getHeaderField("Location"));
+                c.disconnect();
+                continue;
+            }
+            if (code != 200) {
+                c.disconnect();
+                throw new IOException("下载运行环境失败：HTTP " + code);
+            }
+            long total = expectedSize > 0 ? expectedSize : c.getContentLengthLong();
+            long done = 0, reported = 0;
+            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    sha.update(buf, 0, n);
+                    done += n;
+                    if (done - reported > (1 << 20)) {
+                        reported = done;
+                        progress = total > 0 ? (int) Math.min(99, done * 100 / total) : -1;
+                        status = "正在下载 DSH " + id + "（" + done / 1048576
+                                + (total > 0 ? " / " + total / 1048576 : "") + " MB）";
+                    }
+                }
+            } finally {
+                c.disconnect();
+            }
+            if (expectedSize > 0 && done != expectedSize) {
+                part.delete();
+                throw new IOException("下载大小不符（期望 " + formatBytes(expectedSize) + "，实际 " + formatBytes(done) + "）");
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte b : sha.digest()) hex.append(String.format("%02x", b));
+            if (!hex.toString().equalsIgnoreCase(expectedSha)) {
+                part.delete();
+                throw new IOException("运行环境包 SHA-256 校验失败，已删除，请重试");
+            }
+            downloaded = true;
+            break;
+        }
+        if (!downloaded) {
+            part.delete();
+            throw new IOException("下载运行环境失败：重定向次数过多");
+        }
+
+        try {
+            status = "正在解压 DSH " + id + " 运行环境";
+            progress = 0;
+            staging.mkdirs();
+            final long archiveTotal = Math.max(1L, part.length());
+            TarExtractor extractor = new TarExtractor(staging, path -> false, path -> false);
+            try (InputStream raw = new FilterInputStream(new FileInputStream(part)) {
+                long readBytes;
+
+                @Override
+                public int read(byte[] b, int off, int len) throws IOException {
+                    int n = super.read(b, off, len);
+                    if (n > 0) {
+                        readBytes += n;
+                        progress = (int) Math.min(99, readBytes * 100 / archiveTotal);
+                    }
+                    return n;
+                }
+            }; InputStream gz = new GZIPInputStream(new BufferedInputStream(raw, 1 << 20), 1 << 16)) {
+                extractor.extract(gz);
+            }
+            File dshPkg = new File(staging, "runtime/lib/node_modules/@deepseek-ai/dsh/package.json");
+            if (!dshPkg.isFile()) {
+                throw new IOException("解压后的运行环境包不完整（缺少 @deepseek-ai/dsh）");
+            }
+            deleteTree(target);
+            if (!staging.renameTo(target)) {
+                throw new IOException("无法落盘运行环境目录：" + target.getName());
+            }
+            log("DSH " + id + " 运行环境下载并解压完成（写入 " + extractor.written + " 个文件）");
+        } catch (Throwable t) {
+            try {
+                deleteTree(staging);
+            } catch (IOException ignored) {
+            }
+            throw t;
+        } finally {
+            part.delete();
+            progress = -1;
+        }
+    }
+
+    private void switchRuntime(String targetId, String remoteJson) {
+        long started = System.currentTimeMillis();
+        List<String> notes = new ArrayList<>();
+        if (targetId == null || targetId.trim().isEmpty()) {
+            finishRuntimeReport(false, "未指定要切换的 DSH 运行环境。", notes, started);
+            return;
+        }
+        String id = targetId.trim();
+        boolean resume = process != null;
+        boolean prepared = false;
+        String prevStatus = status;
+        try {
+            File slotRt = new File(root, "runtimes/" + id + "/runtime/lib/node_modules/@deepseek-ai/dsh/package.json");
+            if (!slotRt.isFile()) {
+                if (remoteJson == null || remoteJson.trim().isEmpty()) {
+                    throw new IOException("本地未找到 DSH " + id + " 运行环境，且缺少下载信息");
+                }
+                JSONObject remote = new JSONObject(remoteJson);
+                notes.add("开始下载 DSH " + id + " 运行环境");
+                downloadAndExtractRuntime(id, remote);
+                notes.add("下载并校验解压完成");
+            } else {
+                notes.add("命中本地已安装的 DSH " + id + " 槽位（离线可用）");
+            }
+
+            // 校验通过后再停服执行原子切换
+            wantRunning = true;
+            stopServer();
+            setPhase("updating", "正在切换 DSH 运行环境至 " + id);
+            progress = -1;
+
+            JSONObject prep = tool("runtime-switch-prepare", "--id", id);
+            if (prep.optBoolean("noop", false)) {
+                startServer();
+                waitRunning(180_000);
+                sourceInfo = describeSource();
+                finishRuntimeReport(true, "当前已在运行 DSH " + id + "。", notes, started);
+                return;
+            }
+            prepared = true;
+            String prevId = prep.optString("previous", "");
+            boolean reusedSlot = prep.optBoolean("reusedProfileSlot", false);
+            notes.add("已从 " + prevId + " 切换软链接至 " + id + (reusedSlot ? "（复用离线依赖快照）" : "（首次初始化槽位依赖）"));
+
+            setPhase("updating", reusedSlot ? "正在离线校验并对齐 DSH " + id + " 配置" : "正在为 DSH " + id + " 对齐依赖与配置");
+            tool("install", "--source", "--keep-runtime", "--skip-root-deps", "--offline-runtime-id", id);
+            notes.add("安装器对齐配置与补丁完成");
+
+            setPhase("updating", "正在使用 DSH " + id + " 启动酒馆");
+            startServer();
+            boolean ok = waitRunning(180_000);
+            if (!ok) {
+                throw new IOException("DSH " + id + " 启动失败（" + (lastExit != null ? lastExit : "启动超时") + "）");
+            }
+            tool("runtime-commit");
+            sourceInfo = describeSource();
+            notes.add("启动成功并已提交切换");
+            finishRuntimeReport(true,
+                    "已切换到 DSH " + id + "，酒馆已重新启动并就绪。\n\n"
+                            + (reusedSlot ? "本次使用本地快照完成离线切换。" : "原运行环境 " + prevId + " 已保留在本地，后续可随时离线切回。"),
+                    notes, started);
+        } catch (Throwable t) {
+            progress = -1;
+            String failure = t.getMessage() != null ? t.getMessage() : String.valueOf(t);
+            notes.add("失败：" + failure);
+            log("切换 DSH 运行环境失败：" + failure);
+            if (prepared) {
+                try {
+                    stopServer();
+                    setPhase("updating", "切换失败，正在回退到原运行环境");
+                    JSONObject back = tool("runtime-rollback");
+                    String backId = back.optString("active", "");
+                    notes.add("已回退到原运行环境：" + backId);
+                    startServer();
+                    waitRunning(180_000);
+                    sourceInfo = describeSource();
+                    finishRuntimeReport(false,
+                            "切换到 DSH " + id + " 失败，已自动回退到原运行环境（DSH " + backId + "）：\n" + failure
+                                    + "\n\n详情见日志 runtime-switch.log。",
+                            notes, started);
+                    return;
+                } catch (Throwable rbErr) {
+                    notes.add("回退异常：" + rbErr.getMessage());
+                    log("回退 DSH 运行环境异常：" + android.util.Log.getStackTraceString(rbErr));
+                }
+            } else if (resume && process == null) {
+                try {
+                    wantRunning = true;
+                    startServer();
+                } catch (Throwable ignored) {
+                }
+            } else if (!resume) {
+                setPhase("stopped", prevStatus != null ? prevStatus : "已停止");
+            }
+            finishRuntimeReport(false, "切换到 DSH " + id + " 失败：" + failure, notes, started);
+        }
+    }
+
+    private void removeRuntime(String targetId) {
+        long started = System.currentTimeMillis();
+        List<String> notes = new ArrayList<>();
+        try {
+            if (targetId == null || targetId.trim().isEmpty()) throw new IOException("未指定要删除的运行环境");
+            String id = targetId.trim();
+            tool("runtime-remove", "--id", id);
+            notes.add("已删除本地运行环境槽位：" + id);
+            finishRuntimeReport(true, "已删除本地 DSH " + id + " 运行环境并释放存储空间。", notes, started);
+        } catch (Throwable t) {
+            String msg = t.getMessage() != null ? t.getMessage() : String.valueOf(t);
+            notes.add("删除失败：" + msg);
+            finishRuntimeReport(false, "删除运行环境失败：" + msg, notes, started);
+        }
+    }
+
+    private void finishRuntimeReport(boolean ok, String summary, List<String> notes, long started) {
+        runtimeOk = ok;
+        runtimeReport = summary;
+        runtimeReportAt = System.currentTimeMillis();
+        try {
+            File logs = new File(getFilesDir(), "logs");
+            logs.mkdirs();
+            StringBuilder full = new StringBuilder("DSH 运行环境操作于 ")
+                    .append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new java.util.Date(started)))
+                    .append("，用时 ").append((System.currentTimeMillis() - started) / 1000).append(" 秒，")
+                    .append(ok ? "成功" : "失败").append('\n');
+            for (String line : notes) full.append("- ").append(line).append('\n');
+            Files.write(new File(logs, "runtime-switch.log").toPath(), full.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) {
+        }
+        log("DSH 运行环境：" + (ok ? "操作成功" : "操作失败") + "（" + summary.replace('\n', ' ') + "）");
     }
 }

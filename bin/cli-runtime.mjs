@@ -1,7 +1,7 @@
 import { copyFileSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { adaptedDshVersion } from './dsh-compatibility.mjs'
+import { adaptedDshVersion, classifySupportedDshVersion, isKeepCliRuntime } from './dsh-compatibility.mjs'
 import { copyTreeSync, removeTreeSync } from './portable-fs.mjs'
 
 export function cliRuntimeCommand(root, platform = process.platform) {
@@ -9,20 +9,35 @@ export function cliRuntimeCommand(root, platform = process.platform) {
 }
 
 // Validate the private CLI before reuse; never search PATH for a global DSH.
-export function healthyCliRuntime(root, platform = process.platform) {
+export function healthyCliRuntime(root, platform = process.platform, { acceptSupportedRange = false } = {}) {
   try {
     const packageFile = path.join(root, platform === 'win32' ? 'node_modules/@deepseek-ai/dsh/package.json' : 'lib/node_modules/@deepseek-ai/dsh/package.json')
     const pkg = JSON.parse(readFileSync(packageFile, 'utf8'))
     const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.dsh
-    if (pkg.version !== adaptedDshVersion || !bin || !existsSync(cliRuntimeCommand(root, platform))) return false
+    const versionOk = acceptSupportedRange
+      ? classifySupportedDshVersion(pkg.version).status === 'allowed'
+      : pkg.version === adaptedDshVersion
+    if (!versionOk || !bin || !existsSync(cliRuntimeCommand(root, platform))) return false
     const result = spawnSync(process.execPath, [path.resolve(path.dirname(packageFile), bin), '--version'], {
       encoding: 'utf8', timeout: 15000, windowsHide: true,
     })
-    return !result.error && result.status === 0 && result.stdout.trim() === adaptedDshVersion
+    return !result.error && result.status === 0 && result.stdout.trim() === pkg.version
   } catch { return false }
 }
 
-export async function installCliRuntime({ root, run, platform = process.platform, force = process.env.DSH_TAVERN_REINSTALL_RUNTIME === '1' }) {
+export async function installCliRuntime({
+  root,
+  run,
+  platform = process.platform,
+  force = process.env.DSH_TAVERN_REINSTALL_RUNTIME === '1',
+  keepExisting = isKeepCliRuntime(),
+}) {
+  if (keepExisting && !force) {
+    if (healthyCliRuntime(root, platform, { acceptSupportedRange: true })) {
+      return { command: cliRuntimeCommand(root, platform), reused: true, commit() {}, rollback() {} }
+    }
+    throw new Error('当前选定的独立 DSH 运行时缺失或不在支持范围内，请切换或重新下载运行时。')
+  }
   if (!force && healthyCliRuntime(root, platform)) {
     return { command: cliRuntimeCommand(root, platform), reused: true, commit() {}, rollback() {} }
   }

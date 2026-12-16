@@ -1,9 +1,9 @@
 import { desktopElectronExecutable, desktopHostAnchors, desktopResourcesRoot, isAsarPath } from './desktop-host-paths.mjs'
 import { desktopResourceHostAnchors } from '../tavern-plugin/lib/domain/host-package-resolution.js'
-import { canReusePluginHostDependencies, writePluginHostDependencyStamp } from './dependency-fingerprint.mjs'
+import { canReusePluginHostDependencies, HOST_DEPS_STAMP, writePluginHostDependencyStamp } from './dependency-fingerprint.mjs'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -336,6 +336,37 @@ function retireLegacyPluginDependencies(pluginDirectory) {
   console.log(`已隔离旧版插件依赖，改用酒馆根目录和官方宿主依赖；旧缓存保存在 ${backup}`)
 }
 
+function tryRelinkHostDependenciesInPlace({ pluginDirectory, dependencies, fingerprint, env = process.env, platform = process.platform }) {
+  if (env?.DSH_TAVERN_FORCE_INSTALL_DEPS === '1') return false
+  const resolvedPlugin = path.resolve(pluginDirectory)
+  const nodeModules = path.join(resolvedPlugin, 'node_modules')
+  if (!existsSync(path.join(nodeModules, '.modules.yaml')) && !existsSync(path.join(nodeModules, HOST_DEPS_STAMP))) {
+    return false
+  }
+  const manifestPath = path.join(resolvedPlugin, 'package.json')
+  let manifest
+  try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) } catch { return false }
+  const require = createRequire(manifestPath)
+  for (const name of Object.keys(manifest?.dependencies || {}).filter(item => !item.startsWith('@deepseek-ai/'))) {
+    try { require.resolve(name) } catch (error) {
+      if (error && (error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED' || error.code === 'ERR_REQUIRE_ESM')) continue
+      return false
+    }
+  }
+  for (const { name, directory } of dependencies) {
+    const linkPath = path.join(nodeModules, ...name.split('/'))
+    mkdirSync(path.dirname(linkPath), { recursive: true })
+    rmSync(linkPath, { recursive: true, force: true })
+    const target = platform === 'win32'
+      ? path.resolve(directory)
+      : path.relative(path.dirname(linkPath), path.resolve(directory))
+    symlinkSync(target, linkPath, platform === 'win32' ? 'junction' : 'dir')
+    if (!existsSync(path.join(linkPath, 'package.json'))) return false
+  }
+  writePluginHostDependencyStamp(resolvedPlugin, fingerprint)
+  return true
+}
+
 export async function installPluginDependencies({ pluginDirectory, run, ...hostOptions }) {
   // Validate everything before changing the plugin's existing installation.
   const dependencies = resolveHostDependencies(hostOptions)
@@ -354,6 +385,16 @@ export async function installPluginDependencies({ pluginDirectory, run, ...hostO
   const reuse = canReusePluginHostDependencies({ pluginDirectory, overrides, env: hostOptions.env })
   if (reuse.ok) {
     console.log('已复用本地插件宿主依赖，无需重新安装。')
+    return dependencies
+  }
+  if (tryRelinkHostDependenciesInPlace({
+    pluginDirectory,
+    dependencies,
+    fingerprint: reuse.fingerprint,
+    env: hostOptions.env,
+    platform: hostOptions.platform,
+  })) {
+    console.log('已原地更新本地插件宿主依赖链接，无需联网重新安装。')
     return dependencies
   }
   const directory = mkdtempSync(path.join(os.tmpdir(), 'tavern-pnpm-'))

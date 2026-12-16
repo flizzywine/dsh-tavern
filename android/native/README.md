@@ -72,6 +72,13 @@ node android/native/apk-smoke.mjs            # 卸载 → 安装 → 验收；�
     跳过 `quarantine`、`tmp` 和静态缓存）流式打成原始数据 `.zip`（含本机配置，弹窗提示妥善保管）。完成后通过系统
     `ACTION_CREATE_DOCUMENT` 让用户选位置流式保存，保存完成、关闭或丢弃后自动清理 `cache/rescue/` 释放空间；
     完整日志写进 `files/logs/rescue.log`（随「分享日志」一并带出），服务自动恢复导出前状态。
+  - 「DSH 运行环境」：按多槽位（`files/t/runtimes/<version>/`，通过 `home/.dsh-tavern/runtime` 软链接激活）管理内置与按需下载的
+    DSH 运行时。列表读取 `android/native/runtimes.json`（GitHub raw → jsDelivr，测试源可用 `extra-env` 的 `DSH_NATIVE_RUNTIME_FEED`
+    覆盖），离线时仅显示本机已下载槽位。下载包采用 `.tar.gz`（由 `pack-runtime.sh` 预裁剪并打好 bionic 替身、同版本 `@img/sharp-wasm32`
+    与对应版本线的 `hostLinePackages` 离线缓存），由 Java 边下边算 SHA-256 并通过 `GZIPInputStream` + `TarExtractor` 流式解压。
+    切换时按槽位原子换入/换出 `profiles/tavern` 依赖（保留 `cordis.patch.yml`）并原地离线重连 5 个 `@deepseek-ai/*` 宿主软链接，
+    已下载版本之间可完全离线切回；启动失败（3 分钟超时或退出）自动回滚到原运行时，完整日志记入 `files/logs/runtime-switch.log`。
+    覆盖安装新版 APK 时只更新新版自带槽位，若用户此前选择的非默认运行时仍兼容新源码与新 Node 则继续保持，否则自动切回内置版本。
   - 「修复酒馆」（取代原来的「重置程序文件」）：停服 → 清掉 `src.next`、`update-backup`、`pnpm-store` →
     数据体检（`DataRepair.java`，跳过程序文件、`node_modules`、`backups`）→ 重新解出程序文件 → 启动并等就绪（最多 3 分钟）。
     体检只移动不删除，原文件按原路径放进 `files/t/quarantine/<时间>/`：JSON/YAML 为空、含空字节、非 UTF-8 或 JSON 解析失败时，

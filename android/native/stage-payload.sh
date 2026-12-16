@@ -271,6 +271,40 @@ printf '{"revision":"%s","sequence":%s,"version":"%s","fingerprint":"%s","branch
   "$REV" "$SEQ" "$VER" "$FP" "${PAYLOAD_SOURCE_BRANCH:-main}" > "$STAGE/src/.native-source.json"
 cp "$STAGE/src/.native-source.json" "$OUT/payload-source.json"
 
+# 3c) 多槽位 DSH 运行时布局：内置运行时落盘到 runtimes/<version>/runtime，
+#     home/.dsh-tavern/runtime 通过相对软链接指向当前激活槽位，方便 APK 内按需下载与离线切换其他 DSH 版本。
+DSH_VER=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$H/runtime/lib/node_modules/@deepseek-ai/dsh/package.json")
+DSH_MIN_NODE=$(python3 - "$HERE/fetch-termux-node.py" "$DSH_VER" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('ftn', sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+print(mod.active_node_requirement(sys.argv[2]).get('minNodeVersion', '24.9.0'))
+PY
+)
+mkdir -p "$STAGE/runtimes/$DSH_VER"
+mv "$H/runtime" "$STAGE/runtimes/$DSH_VER/runtime"
+ln -s "../../runtimes/$DSH_VER/runtime" "$H/runtime"
+RT_UNPACKED=$(du -sb "$STAGE/runtimes/$DSH_VER/runtime" | awk '{print $1}')
+python3 - "$STAGE/runtimes/$DSH_VER/.runtime-meta.json" "$STAGE/active-runtime.json" "$OUT/payload-runtime.json" "$DSH_VER" "$DSH_MIN_NODE" "$RT_UNPACKED" <<'PY'
+import datetime, json, sys
+meta_path, active_path, out_path, ver, min_node, unpacked = sys.argv[1:7]
+meta = {
+    'id': ver,
+    'version': ver,
+    'label': f'DSH {ver}',
+    'channel': 'stable',
+    'minNodeVersion': min_node,
+    'unpackedSize': int(unpacked),
+    'from': 'apk',
+    'builtAt': datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00', 'Z'),
+}
+text = json.dumps(meta, indent=2, ensure_ascii=False) + '\n'
+open(meta_path, 'w', encoding='utf-8').write(text)
+open(out_path, 'w', encoding='utf-8').write(text)
+active = {'active': ver, 'bundled': ver}
+open(active_path, 'w', encoding='utf-8').write(json.dumps(active, indent=2, ensure_ascii=False) + '\n')
+PY
+
 # 4) 设备侧启动脚本。
 cat > "$STAGE/run.sh" <<EOF
 #!/system/bin/sh

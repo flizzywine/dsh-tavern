@@ -97,7 +97,7 @@ public final class MainActivity extends Activity {
     private boolean logsVisible;
     private boolean advancedVisible;
     private LinearLayout advanced;
-    private TextView advancedToggle, advancedChevron;
+    private TextView advancedToggle, advancedChevron, runtimeHint;
     private boolean clearHistoryOnLoad;
     private ValueCallback<Uri[]> fileCallback;
 
@@ -613,6 +613,11 @@ public final class MainActivity extends Activity {
         rescueHint.setText("不用启动酒馆也能按板块或具体条目导出存档、人物卡、世界书和设置（.dshtransfer，不含 API key），流式写盘防内存溢出；程序损坏时支持原始数据兜底。");
         rescueHint.setPadding(dp(4), 0, dp(4), dp(10));
         divider(advanced);
+        listRow(advanced, "DSH 运行环境", INK, v -> startRuntimeList());
+        runtimeHint = label(advanced, 12, MUTED, false);
+        runtimeHint.setText("切换不同版本的内置 DSH 运行时（按需下载，已下载版本支持离线切回，覆盖安装新版安装包时自动保留兼容的已选版本）。");
+        runtimeHint.setPadding(dp(4), 0, dp(4), dp(10));
+        divider(advanced);
         listRow(advanced, "修复酒馆", INK, v -> confirmRepair());
         TextView repairHint = label(advanced, 12, MUTED, false);
         repairHint.setText("进不去酒馆、反复退出或更新出错时先试这个：清理更新残留，检查并修好写坏的存档和设置，重新解出程序文件。存档、人物卡和设置都保留。");
@@ -840,6 +845,8 @@ public final class MainActivity extends Activity {
         maybeShowRepairReport();
         maybeShowRescueListResult();
         maybeShowRescueReport();
+        maybeShowRuntimeCatalogResult();
+        maybeShowRuntimeReport();
 
         String err = TavernService.error;
         int p = TavernService.progress;
@@ -977,6 +984,13 @@ public final class MainActivity extends Activity {
         String logs = logsVisible || err != null ? TavernService.tail() : "";
         set(logText, logs);
         show(logText, !logs.isEmpty());
+        if (runtimeHint != null) {
+            String rt = TavernService.activeRuntime;
+            String rtPrefix = (rt != null && !rt.isEmpty())
+                    ? "当前：DSH " + rt + (rt.equals(TavernService.bundledRuntime) ? "（内置）" : "（已切换）") + " · "
+                    : "";
+            set(runtimeHint, rtPrefix + "可按需下载其他版本，已在本地下载的版本支持完全离线切回；启动失败会自动回退。");
+        }
         set(footerText, appVersion() + (TavernService.sourceInfo.isEmpty() ? "" : " · " + TavernService.sourceInfo));
     }
 
@@ -1026,7 +1040,7 @@ public final class MainActivity extends Activity {
         StringBuilder text = new StringBuilder(appVersion()).append('\n').append(TavernService.sourceInfo).append("\nAndroid ")
                 .append(Build.VERSION.RELEASE).append(" · ").append(Build.MODEL).append(" · ").append(Build.SUPPORTED_ABIS[0]).append("\n\n");
         File dir = new File(getFilesDir(), "logs");
-        for (String name : new String[]{"update.log", "repair.log", "rescue.log", "node.prev.log", "node.log"}) {
+        for (String name : new String[]{"update.log", "runtime-switch.log", "repair.log", "rescue.log", "node.prev.log", "node.log"}) {
             File f = new File(dir, name);
             if (!f.exists()) continue;
             text.append("==== ").append(name).append(" ====\n").append(lastBytes(f, 48 * 1024)).append('\n');
@@ -1750,6 +1764,289 @@ public final class MainActivity extends Activity {
         }, "save-rescue").start();
     }
 
+    // ---------------------------------------------------------------- 高级：DSH 运行环境切换
+
+    private long runtimeCatalogShownAt;
+    private long runtimeReportShownAt;
+    private AlertDialog runtimeScanDialog;
+    private AlertDialog runtimeDialog;
+
+    private void startRuntimeList() {
+        runtimeCatalogShownAt = TavernService.runtimeCatalogAt;
+        if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) runtimeScanDialog.dismiss();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(20), dp(18), dp(20), dp(18));
+        ProgressBar spin = new ProgressBar(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        sp.rightMargin = dp(14);
+        box.addView(spin, sp);
+        TextView tv = label(box, 14, INK, false);
+        tv.setText("正在读取本地与可用的 DSH 运行环境…");
+        runtimeScanDialog = dialogBuilder()
+                .setTitle("DSH 运行环境")
+                .setView(box)
+                .setNegativeButton("取消", (d, w) -> runtimeCatalogShownAt = Long.MAX_VALUE)
+                .show();
+        send(TavernService.ACTION_RUNTIME_LIST);
+    }
+
+    private void maybeShowRuntimeCatalogResult() {
+        long at = TavernService.runtimeCatalogAt;
+        if (at == 0 || at <= runtimeCatalogShownAt) return;
+        runtimeCatalogShownAt = at;
+        if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) {
+            runtimeScanDialog.dismiss();
+            runtimeScanDialog = null;
+        }
+        JSONObject catalog = TavernService.runtimeCatalog;
+        if (catalog == null) {
+            String err = TavernService.runtimeCatalogError;
+            dialogBuilder()
+                    .setTitle("无法读取运行环境列表")
+                    .setMessage(err != null && !err.isEmpty() ? err : "请稍后重试。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        showRuntimeManagerDialog(catalog);
+    }
+
+    static int compareSemverSimple(String a, String b) {
+        if (a == null) a = "";
+        if (b == null) b = "";
+        String[] pa = a.split("-", 2);
+        String[] pb = b.split("-", 2);
+        String[] ca = pa[0].split("\\.");
+        String[] cb = pb[0].split("\\.");
+        for (int i = 0; i < 3; i++) {
+            int va = i < ca.length ? parseIntSafe(ca[i]) : 0;
+            int vb = i < cb.length ? parseIntSafe(cb[i]) : 0;
+            if (va != vb) return Integer.compare(va, vb);
+        }
+        boolean hasPreA = pa.length > 1 && !pa[1].isEmpty();
+        boolean hasPreB = pb.length > 1 && !pb[1].isEmpty();
+        if (!hasPreA && !hasPreB) return 0;
+        if (!hasPreA) return 1;
+        if (!hasPreB) return -1;
+        String[] preA = pa[1].split("\\.");
+        String[] preB = pb[1].split("\\.");
+        int n = Math.max(preA.length, preB.length);
+        for (int i = 0; i < n; i++) {
+            if (i >= preA.length) return -1;
+            if (i >= preB.length) return 1;
+            String sa = preA[i], sb = preB[i];
+            if (sa.equals(sb)) continue;
+            boolean numA = sa.matches("\\d+");
+            boolean numB = sb.matches("\\d+");
+            if (numA && numB) return Integer.compare(parseIntSafe(sa), parseIntSafe(sb));
+            if (numA != numB) return numA ? -1 : 1;
+            return sa.compareTo(sb);
+        }
+        return 0;
+    }
+
+    private static int parseIntSafe(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void showRuntimeManagerDialog(JSONObject catalog) {
+        if (runtimeDialog != null && runtimeDialog.isShowing()) runtimeDialog.dismiss();
+        String activeId = catalog.optString("active", "");
+        String nodeVer = catalog.optString("nodeVersion", "");
+        String allowedRange = catalog.optString("allowedRange", "");
+        String remoteWarning = catalog.optString("remoteWarning", "");
+        JSONArray items = catalog.optJSONArray("items");
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(18), dp(12), dp(18), dp(8));
+
+        TextView meta = label(container, 12, MUTED, false);
+        StringBuilder metaText = new StringBuilder();
+        if (!activeId.isEmpty()) metaText.append("当前运行：DSH ").append(activeId);
+        if (!nodeVer.isEmpty()) {
+            if (metaText.length() > 0) metaText.append(" · ");
+            metaText.append("Node ").append(nodeVer);
+        }
+        if (!allowedRange.isEmpty()) {
+            if (metaText.length() > 0) metaText.append("\n");
+            metaText.append("当前酒馆支持范围：").append(allowedRange);
+        }
+        meta.setText(metaText.toString());
+
+        if (!remoteWarning.isEmpty()) {
+            TextView warn = label(container, 12, WARN, false);
+            warn.setText("⚠ " + remoteWarning);
+            warn.setPadding(0, dp(6), 0, dp(4));
+        }
+
+        if (items == null || items.length() == 0) {
+            TextView empty = label(container, 14, MUTED, false);
+            empty.setText("未找到可用的 DSH 运行环境。");
+            empty.setPadding(0, dp(14), 0, dp(8));
+        } else {
+            for (int i = 0; i < items.length(); i++) {
+                final JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                final String id = item.optString("id");
+                final String ver = item.optString("version", id);
+                final String title = item.optString("label", "DSH " + ver);
+                final boolean isActive = item.optBoolean("active", false);
+                final boolean isBundled = item.optBoolean("bundled", false);
+                final boolean installed = item.optBoolean("installed", false);
+                final boolean offlineReady = item.optBoolean("offlineReady", false);
+                final boolean compatible = item.optBoolean("compatible", true);
+                final String reason = item.optString("reason", "");
+                final String notes = item.optString("notes", "");
+                final long size = item.optLong("size", 0);
+                final long unpacked = item.optLong("unpackedSize", 0);
+
+                LinearLayout cardBox = new LinearLayout(this);
+                cardBox.setOrientation(LinearLayout.VERTICAL);
+                cardBox.setBackground(shape(isActive ? TRACK : CARD, isActive ? ACCENT : HAIRLINE, 12));
+                cardBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+                container.addView(cardBox, lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 10));
+
+                TextView nameView = label(cardBox, 15, compatible ? INK : MUTED, true);
+                StringBuilder badge = new StringBuilder(title);
+                if (isActive) badge.append("  [当前使用]");
+                if (isBundled) badge.append("  [内置]");
+                else if (installed) badge.append(offlineReady ? "  [已下载 · 可离线切回]" : "  [已下载]");
+                nameView.setText(badge.toString());
+
+                StringBuilder desc = new StringBuilder();
+                if (!compatible && !reason.isEmpty()) {
+                    desc.append("不兼容：").append(reason);
+                } else {
+                    if (!installed && size > 0) {
+                        desc.append("需下载 ").append(TavernService.formatBytes(size));
+                        if (unpacked > 0) desc.append("（解压约 ").append(TavernService.formatBytes(unpacked)).append("）");
+                    } else if (installed && unpacked > 0) {
+                        desc.append("本地占用约 ").append(TavernService.formatBytes(unpacked));
+                    }
+                    if (!notes.isEmpty()) {
+                        if (desc.length() > 0) desc.append("\n");
+                        desc.append(notes);
+                    }
+                }
+                if (desc.length() > 0) {
+                    TextView descView = label(cardBox, 12, compatible ? MUTED : DANGER, false);
+                    descView.setText(desc.toString());
+                    descView.setPadding(0, dp(4), 0, 0);
+                }
+
+                LinearLayout actions = row(cardBox, 8);
+                if (isActive) {
+                    Button curBtn = secondary(actions, "当前使用中", false, v -> {});
+                    curBtn.setEnabled(false);
+                } else if (compatible) {
+                    String actionLabel = installed ? (offlineReady ? "离线切换" : "切换到此版本") : "下载并切换";
+                    secondary(actions, actionLabel, true, v -> {
+                        if (runtimeDialog != null) runtimeDialog.dismiss();
+                        confirmSwitchRuntime(item, activeId);
+                    });
+                }
+                if (installed && !isActive) {
+                    Button delBtn = secondary(actions, "删除释放空间", false, v -> {
+                        if (runtimeDialog != null) runtimeDialog.dismiss();
+                        confirmRemoveRuntime(item);
+                    });
+                    delBtn.setTextColor(DANGER);
+                }
+            }
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(container);
+        runtimeDialog = dialogBuilder()
+                .setTitle("DSH 运行环境")
+                .setView(scroll)
+                .setNeutralButton("刷新列表", (d, w) -> startRuntimeList())
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void confirmSwitchRuntime(JSONObject item, String activeId) {
+        final String id = item.optString("id");
+        final String ver = item.optString("version", id);
+        final boolean installed = item.optBoolean("installed", false);
+        final long size = item.optLong("size", 0);
+        boolean downgrade = activeId != null && !activeId.isEmpty() && compareSemverSimple(ver, activeId) < 0;
+
+        StringBuilder msg = new StringBuilder();
+        if (installed) {
+            msg.append("将切换 DSH 运行环境至 ").append(ver).append("。\n\n");
+            msg.append("· 本地已缓存此版本，无需重新下载；切换时酒馆会重启一次。\n");
+            msg.append("· 存档、人物卡与模型设置都会保留；若新环境无法启动，会自动回退到当前版本。");
+        } else {
+            msg.append("将下载并切换到 DSH ").append(ver);
+            if (size > 0) msg.append("（约 ").append(TavernService.formatBytes(size)).append("）");
+            msg.append("。\n\n· 下载与解压期间酒馆照常运行，完成后会自动重启切换。\n");
+            msg.append("· 原运行环境会保留在本地，之后可随时离线切回；启动失败会自动回退。");
+        }
+        if (downgrade) {
+            msg.append("\n\n⚠ 提示：正在切换到更低版本的 DSH 运行时（").append(activeId).append(" → ").append(ver)
+                    .append("）。建议先点「先救援存档」导出一份备份，以防高版本写入的新配置或实验特性不兼容旧版。");
+        }
+
+        AlertDialog.Builder b = dialogBuilder()
+                .setTitle(downgrade ? "确认降级 DSH 运行环境？" : (installed ? "切换 DSH 运行环境" : "下载并切换 DSH 运行环境"))
+                .setMessage(msg.toString())
+                .setPositiveButton(installed ? "开始切换" : "下载并切换", (d, w) -> {
+                    runtimeReportShownAt = TavernService.runtimeReportAt;
+                    showLauncher = true;
+                    Intent intent = TavernService.intent(this, TavernService.ACTION_RUNTIME_SWITCH);
+                    intent.putExtra(TavernService.EXTRA_RUNTIME_ID, id);
+                    if (!installed) intent.putExtra(TavernService.EXTRA_RUNTIME_JSON, item.toString());
+                    startForegroundService(intent);
+                    render();
+                })
+                .setNegativeButton("取消", null);
+        if (downgrade) {
+            b.setNeutralButton("先救援存档", (d, w) -> startRescueList());
+        }
+        b.show();
+    }
+
+    private void confirmRemoveRuntime(JSONObject item) {
+        final String id = item.optString("id");
+        final boolean isBundled = item.optBoolean("bundled", false);
+        dialogBuilder()
+                .setTitle("删除本地运行环境？")
+                .setMessage("将删除本机缓存的 DSH " + id + " 运行环境以释放存储空间，不影响存档、人物卡和当前正在使用的版本。"
+                        + (isBundled ? "\n\n注意：这是安装包内置的默认版本，删除后如要再切回需重新下载或使用「修复酒馆」恢复。" : ""))
+                .setPositiveButton("删除", (d, w) -> {
+                    runtimeReportShownAt = TavernService.runtimeReportAt;
+                    Intent intent = TavernService.intent(this, TavernService.ACTION_RUNTIME_REMOVE);
+                    intent.putExtra(TavernService.EXTRA_RUNTIME_ID, id);
+                    startForegroundService(intent);
+                    render();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void maybeShowRuntimeReport() {
+        long at = TavernService.runtimeReportAt;
+        String report = TavernService.runtimeReport;
+        if (at == 0 || at <= runtimeReportShownAt || report == null) return;
+        runtimeReportShownAt = at;
+        AlertDialog.Builder b = dialogBuilder()
+                .setTitle(TavernService.runtimeOk ? "DSH 运行环境已更新" : "DSH 运行环境操作未完成")
+                .setMessage(report)
+                .setPositiveButton("知道了", null);
+        if (!TavernService.runtimeOk) {
+            b.setNeutralButton("分享日志", (d, w) -> shareLogs());
+        }
+        b.show();
+    }
+
     // ---------------------------------------------------------------- 高级：完全重置（两次警告）
 
     private void confirmFactoryReset() {
@@ -1976,6 +2273,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (rescueScanDialog != null && rescueScanDialog.isShowing()) rescueScanDialog.dismiss();
+        if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) runtimeScanDialog.dismiss();
+        if (runtimeDialog != null && runtimeDialog.isShowing()) runtimeDialog.dismiss();
         cancelBackFallback();
         handler.removeCallbacks(poll);
         unregisterReceiver(installReceiver);

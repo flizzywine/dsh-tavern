@@ -64,7 +64,8 @@ final class DataRepair {
                 String rel = rel(base, dir);
                 if (rel.isEmpty()) return FileVisitResult.CONTINUE;
                 String name = dir.getFileName().toString();
-                if (rel.equals("quarantine") || rel.equals("tmp") || SKIP_DIRS.contains(name)) return FileVisitResult.SKIP_SUBTREE;
+                if (rel.equals("quarantine") || rel.equals("tmp") || rel.equals("runtimes")
+                        || rel.equals("runtime-switch-backup") || SKIP_DIRS.contains(name)) return FileVisitResult.SKIP_SUBTREE;
                 for (String program : TavernService.PROGRAM_DIRS) if ((rel + "/").startsWith(program)) return FileVisitResult.SKIP_SUBTREE;
                 if (name.equals("tmp-exports")) {
                     TavernService.deleteTree(dir.toFile());
