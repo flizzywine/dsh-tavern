@@ -497,7 +497,7 @@
           ['custom', (globalThis.__dshTavernT?.("imageSettings.ed2da8c7") ?? "自定义 API")], ['sdwebui', 'Stable Diffusion WebUI'],
         ].map(([id, label, baseUrl, model]) => ({ id, label, baseUrl, model }))).filter(item => item.id !== 'atlascloud')
         const channelPresets = [
-          { id: 'gemini-interactions', provider: 'gemini', label: 'Google Gemini · Interactions', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.1-flash-image', options: { googleApiMode: 'interactions' } },
+          { id: 'gemini-interactions', provider: 'gemini', label: 'Google Gemini · Interactions', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: providerOptions.find(item => item.id === 'gemini')?.model, options: { googleApiMode: 'interactions' } },
           { id: 'siliconflow', provider: 'custom', label: (globalThis.__dshTavernT?.("imageSettings.1d3bf5a1") ?? "硅基流动 SiliconFlow"), baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen-Image', options: { apiProtocol: 'openai', editFormat: 'siliconflowJson', editModel: 'Qwen/Qwen-Image-Edit-2509' } },
           { id: 'modelscope', provider: 'custom', label: (globalThis.__dshTavernT?.("imageSettings.24480a2d") ?? "魔搭 ModelScope"), baseUrl: 'https://api-inference.modelscope.cn/v1', model: 'MiniMax/MiniMax-H3-Image', options: { apiProtocol: 'openai', editFormat: 'modelscopeAsync' } },
         ]
@@ -512,7 +512,12 @@
         const clearStatus = id => setChannelTestStatuses(cur => { const s = { ...cur }; delete s[id]; return s })
         const markSecretEdited = id => { channelDraftRevisions.current[id] = (channelDraftRevisions.current[id] || 0) + 1; clearStatus(id) }
         const patchChannelDraft = (id, patch) => setChannelSecretDrafts(cur => ({ ...cur, [id]: { ...cur[id], ...patch } }))
-        const editChannel = patch => { if (!channel) return; patchChannelDraft(channel.id, { fields: { ...localFields, ...patch } }); markSecretEdited(channel.id) }
+        const editChannel = patch => {
+          if (!channel) return
+          patchChannelDraft(channel.id, { fields: { ...localFields, ...patch } })
+          // The catalogue belongs to the connection. Keep it while filtering the model input.
+          if (Object.keys(patch).some(key => key !== 'model')) markSecretEdited(channel.id)
+        }
         const updateOption = (key, value) => editChannel({ options: { ...(localFields.options || {}), [key]: value } })
         const field = (fieldName, caption, placeholder, type = 'text') => h('div', { style: { marginBottom: '10px' } },
           label(caption), h('input', { 'aria-label': caption, type, value: String(localFields[fieldName] ?? ''), placeholder: placeholder || '', style: full(), onChange: e => editChannel({ [fieldName]: e.target.value }) }))
