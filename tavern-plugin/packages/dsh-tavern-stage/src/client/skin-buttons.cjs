@@ -59,7 +59,8 @@ function useTimerDock(docked) {
 function StageSkinButtons({buttons, menuColor, decor = [], keyCaps, auto, skipping, atEnd, menuOpen, keysOpen, onBacklog, onAuto, onSkip, onMenu, onKeys}) {
     const h = React.createElement;
     const dock = useTimerDock(buttons.some(button => "dock" in button));
-    const on = {auto: Boolean(auto), skip: Boolean(skipping), keys: Boolean(keysOpen)};
+    // menu: lit while its menu is open (seen only where the buttons stay over it: art.menu.tray)
+    const on = {auto: Boolean(auto), skip: Boolean(skipping), keys: Boolean(keysOpen), menu: Boolean(menuOpen)};
     const run = {backlog: onBacklog, auto: onAuto, skip: onSkip, menu: onMenu, keys: onKeys};
     const place = item => ({ "--art-bw": item.width, "--art-bh": item.height, ...("top" in item ? { "--art-top": item.top } : { "--art-by": item.bottom }), ...("ntop" in item ? { "--art-ntop": item.ntop } : null), ...("left" in item ? { "--art-left": item.left } : { "--art-right": item.right }) });
     return h("div", { ref: dock, className: "fork-stage-skin-buttons", role: buttons.length ? "toolbar" : undefined, "aria-label": buttons.length ? (globalThis.__dshTavernT?.("stageSkinButtons.e4a6bc8f") ?? "舞台快捷按钮") : undefined, onClick: event => event.stopPropagation() },
@@ -75,7 +76,7 @@ function StageSkinButtons({buttons, menuColor, decor = [], keyCaps, auto, skippi
             // disabled (skip at the round's end): the button's own disabled image when it has one (P5's greyed key), else the dim filter.
             const off = button.action === "skip" && atEnd && !lit, src = off && button.disabled ? button.disabled : lit && button.on ? button.on : button.url;
             return h("button", { key: (button.mode ? button.mode + ":" : "") + button.action, type: "button", className: "fork-stage-skin-button", "data-action": button.action, "data-fk-mode-button": button.mode || undefined, "data-dock": "dock" in button ? "" : undefined, "data-narrow": phone ? "" : undefined, "data-on-art": button.on ? "" : undefined, "data-off-art": button.disabled ? "" : undefined, "data-phone-tint": phone?.tint ? "" : undefined, "data-menu-tint": tint ? "" : undefined, "data-tint": button.tint ? "" : undefined, "data-hint": cap ? "" : undefined, "data-col": cap && !("left" in button) ? "" : undefined, title: label, "aria-label": label,
-                "aria-pressed": button.action in on && !keys ? lit : undefined, "aria-haspopup": menu ? "menu" : undefined, "aria-expanded": menu ? Boolean(menuOpen) : keys ? lit : undefined,
+                "aria-pressed": button.action in on && !keys && !menu ? lit : undefined, "aria-haspopup": menu ? "menu" : undefined, "aria-expanded": menu ? Boolean(menuOpen) : keys ? lit : undefined,
                 disabled: off,
                 style: { ...(tint ? { "--art-btn-color": tint } : null), "--art-bw": button.width, "--art-bh": button.height, ...(button.tint ? { "--art-btn-img": 'url("' + src + '")', "--art-btn-tint": 'url("' + button.tint + '")' } : null), ...("top" in button ? { "--art-top": button.top } : { "--art-by": button.bottom }), ...("ntop" in button ? { "--art-ntop": button.ntop } : null), ...("left" in button ? { "--art-left": cap ? button.col : button.left } : cap ? { "--art-col": button.col } : { "--art-right": button.right }), ...(cap ? { "--art-hint-w": button.hint.w, "--art-hint-h": button.hint.h } : null), ...("dock" in button ? { "--art-dock": button.dock } : null),
                     ...(phone?.tint ? { "--art-phone-img": 'url("' + phone.url + '")', "--art-phone-tint": 'url("' + phone.tint + '")' } : null),

@@ -4353,6 +4353,12 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-button:active > .fork-stage-skin-key { filter: brightness(.9); }
 .fork-gal-stage .fork-stage-skin-button:disabled:not([data-off-art]) > .fork-stage-skin-key { filter: var(--fk-current-dim, grayscale(1)); }
 .fork-gal-stage:is(.is-menu, .is-backlog, .is-config, .is-ui-hidden) .fork-stage-skin-buttons { visibility: hidden; }
+/* art menu tray (art.menu.tray): the menu is a tray under the MENU tab over the scene as it was - the box and choices stay
+   drawn (inert under the menu), the drawn buttons stay above the menu layer (MENU lit, a second press closes it). Wide only. */
+@media (min-width: 641px) {
+  .fork-gal-stage[data-fk-skin-art-menu-tray].is-menu:not(.is-film) :is(.fork-gal-box, .fork-gal-choices) { visibility: visible; }
+  .fork-gal-stage[data-fk-skin-art-menu-tray].is-menu:not(.is-film) > .fork-stage-skin-buttons { z-index: 10; visibility: visible; }
+}
 /* A pressed toggle without a lit image of its own (no art.buttons.*.on) pulses darker while on, as the
    box's 「SKIP」 label blinks, so the running state reads on the button itself; still under 减少动态. */
 .fork-gal-stage .fork-stage-skin-button[aria-pressed="true"]:not([data-on-art]) { animation: fork-stage-skin-pressed .9s ease-in-out infinite alternate; }

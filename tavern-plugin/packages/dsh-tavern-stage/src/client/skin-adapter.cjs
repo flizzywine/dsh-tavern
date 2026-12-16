@@ -692,6 +692,8 @@ function stageSkinArt(document, files, entry = '') {
     // art.menu: the stage menu as the original's menu screen on wide stages (theme.css
     // 「stage skin: art menu」): the sheet, the item bars and the title / info / keys strips, in design px.
     if (art.menu) marks['data-fk-skin-art-menu']='';
+    // tray: the menu as a tray under the MENU tab, the scene and the drawn buttons kept (theme.css «art menu tray»)
+    if (art.menu?.tray) marks['data-fk-skin-art-menu-tray']='';
     // poses (§18 N32): each label's own offset and turn, cycled over twelve places (wide --art-mr-p*, phone --art-mn-p*)
     const poses=(p,list) => {for (let i=0; i < 12; i++) {const pose=list[i % list.length]; Object.assign(tokens,{[p + 'x-' + (i + 1)]:String(pose.x || 0),[p + 'r-' + (i + 1)]:(pose.rot || 0) + 'deg'});}};
     if (art.menu?.rows) {

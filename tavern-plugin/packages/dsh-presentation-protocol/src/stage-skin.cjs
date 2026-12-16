@@ -478,6 +478,9 @@ const skinMenu = value => skinObject({sheet:skinImage,frame:skinMenuFrame,tiles:
     // topbar hidden (§18 N32): the stage's top bar (mixer, 电影模式, ✕) stays put away while the drawn menu is open - its
     // icons would sit on the art; the menu itself has 返回主页面.
     topbar:skinEnum(['shown','hidden']),
+    // tray: the menu opens as the original's tray under its MENU tab - the scene stays as it is (the box shown, inert) and the
+    // drawn buttons stay over it, MENU lit (its on image) and closing the tray when pressed again. Wide stages only.
+    tray:value => value === true,
     // glyphTiles (§18 N34): how the words cut glyph by glyph (rows.letter / title.letter) are drawn - every glyph on its own
     // tile of `shape`, its ground and ink one of `tiles` by relative whole weight, turned and sized within `jitter`; the picks
     // come from the glyph and its place in the word (labels.cjs galRansomGlyphs), so a word always reads the same.
