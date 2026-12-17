@@ -186,9 +186,11 @@ context = { gameId, turn, busy }
 
 读写插件自己的数据，和宿主侧 `tavern.readPluginData()`、`tavern.savePluginData({ data })` 是同一份（见[媒体与数据](plugin-api-data.md)）。都返回 Promise；`savePluginData` 传 `null` 清除。
 
-## `registerIllustrator({ kinds, draw?, redraw?, editPrompt?, add?, cancel?, action? })`（第 5 版）
+## `registerIllustrator({ kinds, automatic?, setAutomatic?, draw?, redraw?, editPrompt?, add?, cancel?, action? })`（第 5 版）
 
 生图插件接管 Tavern 自己的配图界面：每轮的「为这一轮配图」按钮，以及正文里包住插件图片的插图卡。插图卡负责显示、版本切换、删除、进度和取消按钮，插件只负责出图。`kinds` 是插件自己的媒体类型；这些类型的媒体项由插图卡显示，不再走 `registerMediaRenderer`。
+
+`automatic: true` 表示插件每轮正文写完后会自己配图（不必玩家按按钮）；设置变化时重新登记一次。舞台设置 › 自动素材的「自动 CG」行按它显示开关状态。`setAutomatic(on)` 可选：由那一行的开关打开或关掉自动配图（关掉为仅手动），保存完成后 resolve、失败时 reject；不提供时该行只用文字显示「自动配图 / 仅手动」。
 
 每个处理函数收到 `{ gameId, turn, textVersion, item }`，可以返回 Promise，抛错会显示在卡片上。只提供了哪个函数，卡片上就出现对应的按钮：
 
