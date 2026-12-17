@@ -438,7 +438,7 @@ test('单局达到 2000 项上限时，已挂载插图的重画与独立画廊�
   assert.equal(host.state.items.length, 2000)
 })
 
-test('浏览器侧通过 registerTurnView(placement: after) 与 watchState 在对应楼层正文展示并清理上限提示', async () => {
+async function loadImageClient() {
   const clientSource = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
   let loadedModule = null
   const effects = []
@@ -464,7 +464,10 @@ test('浏览器侧通过 registerTurnView(placement: after) 与 watchState 在�
   }
   sandbox.window = sandbox
   sandbox.globalThis = sandbox
-  sandbox.addEventListener = () => {}
+  const events = new EventTarget()
+  sandbox.CustomEvent = CustomEvent
+  sandbox.dispatchEvent = event => events.dispatchEvent(event)
+  sandbox.addEventListener = (...args) => events.addEventListener(...args)
   sandbox.removeEventListener = () => {}
   sandbox.__ModuleLoader__ = {
     load(def) { loadedModule = def.factory(name => (name === 'react' ? fakeReact : null)) },
@@ -477,7 +480,7 @@ test('浏览器侧通过 registerTurnView(placement: after) 与 watchState 在�
   const ownerCleanups = []
   const tavernUi = {
     apiVersion: 11,
-    registerIllustrator: () => () => {},
+    registerIllustrator(input) { this.illustrator = input; return () => {} },
     registerTextMarker: () => () => {},
     registerMediaRenderer: () => () => {},
     registerTurnView(view) {
@@ -497,6 +500,29 @@ test('浏览器侧通过 registerTurnView(placement: after) 与 watchState 在�
     inject: (_names, cb) => cb({ tavernUi, effect: fn => { ownerCleanups.push(fn()) } }),
   }
   loadedModule.apply(ctx)
+  return { sandbox, tavernUi, effects, watchers, turnViews, ownerCleanups }
+}
+
+test('自动配图开关同步配置，关掉自动后仍能手动配图', async t => {
+  const { sandbox, tavernUi, ownerCleanups } = await loadImageClient()
+  t.after(() => { for (const cleanup of ownerCleanups) cleanup?.() })
+  const config = { imageEnabled: false, plannerEnabled: false }
+  sandbox.fetch = async (url, init) => {
+    assert.match(String(url), /\/config$/)
+    assert.equal(init.method, 'POST')
+    Object.assign(config, JSON.parse(init.body).config)
+    return Response.json({ ok: true, state: { config } })
+  }
+  assert.equal(tavernUi.illustrator.automatic, false)
+  await tavernUi.illustrator.setAutomatic(true)
+  assert.equal(tavernUi.illustrator.automatic, true)
+  await tavernUi.illustrator.setAutomatic(false)
+  assert.equal(tavernUi.illustrator.automatic, false)
+  assert.equal(typeof tavernUi.illustrator.draw, 'function')
+})
+
+test('浏览器侧通过 registerTurnView(placement: after) 与 watchState 在对应楼层正文展示并清理上限提示', async () => {
+  const { effects, watchers, turnViews, ownerCleanups } = await loadImageClient()
 
   const noticeView = turnViews.find(view => view.id === 'turn-notice')
   assert.ok(noticeView, '应注册 turn-notice 正文附加视图')
