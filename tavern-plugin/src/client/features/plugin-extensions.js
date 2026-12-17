@@ -2026,10 +2026,9 @@
 		function TavernCardGridCover(props) {
 			const h = React.createElement;
 			const card = props.card;
-			const [failed, setFailed] = React.useState(false);
 			const cachedRatio = tavernCardAspectCache.get(card.imageUrl);
-			if (card.imageUrl && !failed) {
-				return h("span", { className: "dsh-tavern-card-media", style: cachedRatio ? { aspectRatio: String(cachedRatio) } : undefined },
+			if (card.imageUrl && !props.failed) {
+				return h("span", { className: "dsh-tavern-card-media" + (cachedRatio ? " has-aspect" : ""), style: cachedRatio ? { aspectRatio: String(cachedRatio) } : undefined },
 					h("img", {
 						className: "dsh-tavern-card-grid-cover", src: card.imageUrl, alt: "", loading: "lazy", decoding: "async",
 						onLoad: function (event) {
@@ -2040,7 +2039,7 @@
 								}
 							}
 						},
-						onError: function () { setFailed(true); }
+						onError: function () { if (props.onFailed) props.onFailed(); }
 					}));
 			}
 			const initial = String(card.name || "?").trim().slice(0, 1) || "?";
@@ -2048,10 +2047,12 @@
 				h("span", { className: "dsh-tavern-card-grid-cover placeholder" },
 					h("span", { className: "dsh-tavern-card-placeholder-glyph" }, initial)));
 		}
-		// One gallery card: full cover on top, clean DSH-native metadata body below (name, script badge, tags).
+		// One gallery card: full cover on top, clean DSH-native metadata overlay at bottom.
 		// Hover reveals quiet native corner actions (star, @ mention, ⋯ menu); right-click / long-press opens the menu.
 		function TavernCardGridItem(props) {
 			const h = React.createElement, input = props.input, card = props.card;
+			const [imageFailed, setImageFailed] = React.useState(false);
+			React.useEffect(function () { setImageFailed(false); }, [card.imageUrl]);
 			const content = input.menu(card.path);
 			const menu = typeof packUi === "object" && packUi && packUi.useContextMenu ? packUi.useContextMenu({ label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: card.name }) : (card.name + " 操作")), content: content }) : null;
 			const selected = input.isSelected(card.path);
@@ -2060,7 +2061,7 @@
 			const hasMeta = Boolean(script) || Boolean(card.shownTags && card.shownTags.length);
 			const canStar = typeof input.toggleStar === "function" && !input.selecting;
 			const hasCorner = Boolean(mention || (menu && content) || canStar);
-			const placeholder = !card.imageUrl;
+			const placeholder = !card.imageUrl || imageFailed;
 			return h("div", Object.assign({ className: "dsh-tavern-card-grid-item" + (hasCorner ? " has-corner" : "") + (input.selecting ? " picking" : "") + (selected ? " selected" : "") + (card.starred ? " starred" : "") + (card.error ? " broken" : "") }, menu && menu.target),
 				h("button", Object.assign({
 					type: "button", className: "dsh-tavern-card-grid-open" + (placeholder ? " is-placeholder" : ""),
@@ -2069,7 +2070,7 @@
 					disabled: input.busy || (!input.selecting && input.place === "play" && Boolean(card.error)),
 					onClick: function (event) { input.open(card.path, event); }
 				}, menu && menu.trigger),
-					h(TavernCardGridCover, { key: card.imageUrl, card: card, onAspect: props.onAspect }),
+					h(TavernCardGridCover, { key: card.imageUrl, card: card, failed: imageFailed, onFailed: function () { setImageFailed(true); }, onAspect: props.onAspect }),
 					h("span", { className: "dsh-tavern-card-overlay" },
 						h("span", { className: "dsh-tavern-card-grid-name" }, card.name),
 						hasMeta ? h("span", { className: "dsh-tavern-card-meta" },

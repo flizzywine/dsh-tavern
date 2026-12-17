@@ -190,3 +190,31 @@ test('快捷筛选胶囊条支持一键切换收藏、标签与全部', async ()
   pill(ui.toolbar(), '全部').props.onClick(); ui = render()
   assert.deepEqual(ui.visible.map(card => card.path), ['a.json', 'b.png', 'c.json'])
 })
+
+test('支持 React.forwardRef 形态的 DshUi 组件，且 Tooltip 启用 portal 并避免原生 title 重复', () => {
+  const forwardRef = name => ({ $$typeof: Symbol.for('react.forward_ref'), render: () => name })
+  const FakeButton = forwardRef('Button')
+  const FakeInput = forwardRef('Input')
+  const FakeTooltip = forwardRef('Tooltip')
+  const FakeModal = forwardRef('Modal')
+  const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat() })
+  const context = {
+    React: { createElement: h, Fragment: 'Fragment' },
+    DshUi: { Button: FakeButton, Input: FakeInput, Tooltip: FakeTooltip, Modal: FakeModal }
+  }
+  const { dshCardIsComponent, dshCardButton, dshCardIconButton, dshCardInput } = vm.runInNewContext(
+    source + '; ({ dshCardIsComponent, dshCardButton, dshCardIconButton, dshCardInput })', context
+  )
+  assert.equal(dshCardIsComponent(FakeButton), true)
+  assert.equal(dshCardIsComponent(FakeModal), true)
+  assert.equal(dshCardIsComponent({}), false)
+  assert.equal(dshCardButton({ variant: 'primary' }, '保存').type, FakeButton)
+  const inputNode = dshCardInput({ className: 'dsh-tavern-card-search-input', type: 'search' })
+  assert.equal(inputNode.type, FakeInput)
+  assert.ok(inputNode.props.className.includes('dsh-card-ui-input-host'))
+  const tipNode = dshCardIconButton({ icon: 'x', label: '排序', onClick() {} })
+  assert.equal(tipNode.type, FakeTooltip)
+  assert.equal(tipNode.props.portal, true)
+  assert.equal(tipNode.children[0].type, FakeButton)
+  assert.equal(tipNode.children[0].props.title, undefined)
+})

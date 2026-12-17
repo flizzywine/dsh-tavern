@@ -239,11 +239,19 @@ window.__ModuleLoader__.load({
 			}, [enabled, reset]);
 			React.useEffect(function () {
 				if (!dragging || typeof window === 'undefined') return;
+				function onKeyDown(event) { if (event.key === 'Escape') reset(); }
+				function onWindowDragLeave(event) { if (!event.relatedTarget) reset(); }
 				window.addEventListener('blur', reset);
 				window.addEventListener('dragend', reset);
+				window.addEventListener('drop', reset);
+				window.addEventListener('dragleave', onWindowDragLeave);
+				window.addEventListener('keydown', onKeyDown);
 				return function () {
 					window.removeEventListener('blur', reset);
 					window.removeEventListener('dragend', reset);
+					window.removeEventListener('drop', reset);
+					window.removeEventListener('dragleave', onWindowDragLeave);
+					window.removeEventListener('keydown', onKeyDown);
 				};
 			}, [dragging, reset]);
 			function hasFiles(event) {
@@ -265,6 +273,7 @@ window.__ModuleLoader__.load({
 				},
 				onDragLeave(event) {
 					if (!hasFiles(event)) return;
+					if (!event.relatedTarget) { reset(); return; }
 					depthRef.current = Math.max(0, depthRef.current - 1);
 					if (depthRef.current === 0) setDragging(false);
 				},
@@ -280,8 +289,8 @@ window.__ModuleLoader__.load({
 			const overlay = dragging && enabled ? h('div', { className: 'dsh-tavern-drop-overlay', 'aria-hidden': true },
 				h('div', { className: 'dsh-tavern-drop-card' },
 					h('span', { className: 'dsh-tavern-drop-icon' }, typeof dshCardIcon === 'function' ? dshCardIcon('download', 26) : null),
-					h('span', { className: 'dsh-tavern-drop-title' }, '松开导入人物卡'),
-					h('span', { className: 'dsh-tavern-drop-sub' }, '支持 PNG、JSON、CHARX、DSHCARD 与卡片 ZIP，可一次拖入多个文件'))) : null;
+					h('span', { className: 'dsh-tavern-drop-title' }, (globalThis.__dshTavernT?.("cardDrop.title") ?? "松开导入人物卡")),
+					h('span', { className: 'dsh-tavern-drop-sub' }, (globalThis.__dshTavernT?.("cardDrop.sub") ?? "支持 PNG、JSON、CHARX、DSHCARD 与卡片 ZIP，可一次拖入多个文件")))) : null;
 			return { dragging: dragging && enabled, handlers, overlay };
 		}
 		function tavernCardImportError(error) {

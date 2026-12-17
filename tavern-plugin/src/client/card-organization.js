@@ -4,6 +4,16 @@ function dshCardUi() {
   return typeof DshUi !== 'undefined' && DshUi ? DshUi : null;
 }
 
+// React.forwardRef / React.memo components are objects with $$typeof or render(), not plain functions.
+function dshCardIsComponent(value) {
+  return typeof value === 'function' || (value !== null && typeof value === 'object' && ('$$typeof' in value || typeof value.render === 'function'));
+}
+
+function dshCardHasTooltip() {
+  const ui = dshCardUi();
+  return Boolean(ui && dshCardIsComponent(ui.Tooltip));
+}
+
 const DSH_CARD_ICON_PATHS = {
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.35-4.35',
   filter: 'M3.5 5h17l-6.6 7.4v5.2l-3.8 1.9v-7.1L3.5 5z',
@@ -52,7 +62,7 @@ function dshCardIcon(name, size = 15, extraClass = '') {
   const candidates = DSH_CARD_ICON_MAP[name];
   if (ui && candidates) {
     for (const key of candidates) {
-      if (typeof ui[key] === 'function') {
+      if (dshCardIsComponent(ui[key])) {
         return h(ui[key], { size, width: size, height: size, className: extraClass ? ('dsh-card-ui-icon ' + extraClass) : 'dsh-card-ui-icon', 'aria-hidden': true });
       }
     }
@@ -70,8 +80,8 @@ function dshCardIcon(name, size = 15, extraClass = '') {
 
 function dshCardTooltip(label, child, side = 'bottom') {
   const ui = dshCardUi();
-  if (!label || !ui || typeof ui.Tooltip !== 'function') return child;
-  return React.createElement(ui.Tooltip, { label, side }, child);
+  if (!label || !ui || !dshCardIsComponent(ui.Tooltip)) return child;
+  return React.createElement(ui.Tooltip, { label, side, portal: true }, child);
 }
 
 function dshCardButton(props, ...children) {
@@ -80,7 +90,7 @@ function dshCardButton(props, ...children) {
   const { variant = 'outline', size = 'sm', icon, danger, className = '', ...rest } = props || {};
   const toneClass = danger ? ' is-danger' : '';
   const fullClass = ('dsh-card-ui-btn is-' + variant + ' is-' + size + toneClass + (className ? ' ' + className : '')).trim();
-  if (ui && typeof ui.Button === 'function') {
+  if (ui && dshCardIsComponent(ui.Button)) {
     const mappedVariant = variant === 'primary' ? 'primary' : variant === 'ghost' ? 'ghost' : 'outline';
     return h(ui.Button, Object.assign({ variant: mappedVariant, size, icon, className: fullClass }, rest), ...children);
   }
@@ -92,22 +102,26 @@ function dshCardButton(props, ...children) {
 function dshCardIconButton(props) {
   const { icon, label, title, active, danger, className = '', tooltipSide = 'bottom', ...rest } = props || {};
   const cls = ('dsh-card-ui-icon-btn' + (active ? ' is-active' : '') + (danger ? ' is-danger' : '') + (className ? ' ' + className : '')).trim();
+  const tipText = title || label;
+  const hasNativeTip = Boolean(tipText && dshCardHasTooltip());
   const btn = dshCardButton(Object.assign({
     variant: 'ghost', size: 'sm', className: cls,
-    'aria-label': label, title: title || label,
+    'aria-label': label,
+    title: hasNativeTip ? undefined : tipText,
     'data-on': active ? true : undefined
   }, rest), icon);
-  return dshCardTooltip(title || label, btn, tooltipSide);
+  return dshCardTooltip(tipText, btn, tooltipSide);
 }
 
 function dshCardInput(props) {
   const h = React.createElement;
   const ui = dshCardUi();
   const { className = '', ...rest } = props || {};
-  const fullClass = ('dsh-card-ui-input' + (className ? ' ' + className : '')).trim();
-  if (ui && typeof ui.Input === 'function') {
-    return h(ui.Input, Object.assign({ className: fullClass }, rest));
+  if (ui && dshCardIsComponent(ui.Input)) {
+    const hostClass = ('dsh-card-ui-input-host' + (className ? ' ' + className : '')).trim();
+    return h(ui.Input, Object.assign({ className: hostClass }, rest));
   }
+  const fullClass = ('dsh-card-ui-input' + (className ? ' ' + className : '')).trim();
   return h('input', Object.assign({ className: fullClass }, rest));
 }
 
@@ -116,7 +130,7 @@ function dshCardPill(props, ...children) {
   const ui = dshCardUi();
   const { active, className = '', ...rest } = props || {};
   const fullClass = ('dsh-card-ui-pill' + (active ? ' is-active' : '') + (className ? ' ' + className : '')).trim();
-  if (ui && typeof ui.Pill === 'function') {
+  if (ui && dshCardIsComponent(ui.Pill)) {
     return h(ui.Pill, Object.assign({ active: Boolean(active), className: fullClass }, rest), ...children);
   }
   return h('button', Object.assign({ type: 'button', className: fullClass, 'aria-pressed': Boolean(active) }, rest), ...children);
@@ -127,7 +141,7 @@ function dshCardTag(props, ...children) {
   const ui = dshCardUi();
   const { tone = 'quiet', className = '', ...rest } = props || {};
   const fullClass = ('dsh-card-ui-tag' + (className ? ' ' + className : '')).trim();
-  if (ui && typeof ui.Tag === 'function') {
+  if (ui && dshCardIsComponent(ui.Tag)) {
     return h(ui.Tag, Object.assign({ tone, className: fullClass }, rest), ...children);
   }
   return h('span', Object.assign({ className: fullClass }, rest), ...children);
@@ -374,13 +388,15 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))))) : h(EmptyState, { compact: true, noun: tagLabel });
     const tagManagerFooter = dshCardButton({ variant: 'outline', size: 'sm', icon: dshCardIcon('plus', 14), disabled, onClick: () => nameTag() },
       (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)));
+    const filterTip = filterByLabel + '：' + filterLabel;
+    const filterUsesTooltip = !active && dshCardHasTooltip();
     const filterTrigger = dshCardButton({
       ref: filterPop.trigger, variant: 'ghost', size: 'sm',
       className: 'dsh-tavern-card-filter-btn' + (active ? ' is-active' : ''),
       'data-on': active ? true : undefined,
       'aria-haspopup': 'menu', 'aria-expanded': filterPop.open,
-      'aria-label': filterByLabel + '：' + filterLabel,
-      title: filterByLabel + '：' + filterLabel,
+      'aria-label': filterTip,
+      title: filterUsesTooltip ? undefined : filterTip,
       icon: dshCardIcon('filter', 15),
       onClick: () => filterPop.setOpen(!filterPop.open),
       onKeyDown: event => { if (event.key === 'ArrowDown' && !filterPop.open) { event.preventDefault(); filterPop.setOpen(true); } }
@@ -437,10 +453,11 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
           tags.map(tag => dshCardPill({ key: tag, active: filter.tags.includes(tag), onClick: () => toggle('tag', tag) }, tag)),
           tags.length > 0 ? dshCardPill({ active: filter.untagged, onClick: () => toggle('untagged') }, untaggedLabel) : null
         ) : null),
-      managing ? (ui && typeof ui.Modal === 'function'
+      managing ? (ui && dshCardIsComponent(ui.Modal)
         ? h(ui.Modal, {
           open: true, onClose: () => { if (!disabled) setManaging(false); },
           title: manageLabel, closeLabel: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),
+          className: 'dsh-tavern-tag-manager-modal',
           footer: tagManagerFooter
         }, tagManagerBody)
         : h('dialog', { className: 'dsh-tavern-group-manager', 'aria-label': manageLabel,
