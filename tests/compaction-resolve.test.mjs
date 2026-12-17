@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { inject, resolveAgentCompaction } from '../tavern-plugin/lib/agent-compaction.js'
+import { createPlayHandlers } from '../tavern-plugin/lib/rpc/play.js'
 
 test('relay does not hard-inject the isolated compaction service', () => {
   assert.deepEqual(inject, ['tokenMeter', 'llm', 'sessions'])

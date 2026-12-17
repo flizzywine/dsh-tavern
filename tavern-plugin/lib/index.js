@@ -2199,7 +2199,7 @@ export async function apply(ctx, config) {
     taskStateReader, chatPersistence, updateChat, updateChatHeader, sessionSignals, storyEvents,
     backgroundTasks, backgroundAgentRunner, getPluginApi: () => pluginApi, queueSettlement,
   })
-  const { autoCompaction, compactionAbort, agentCompaction, withCompactionSession, storyRetention, compactChatForeground } = compaction
+  const { autoCompaction, compactionAbort, agentCompaction, configureAgentCompaction, withCompactionSession, storyRetention, compactChatForeground } = compaction
   const candidateContextReader = createCandidateContextReader({ headerForSession: chatHeaderForSession, readWindow: chatPersistence.readWindow, readChat })
   candidateWorldbookPreparation = createCandidateWorldbookPreparation({
     readHeader: chatHeaderForSession, readCandidateChat: candidateContextReader.worldbookForSession, readCard: readChatCard,
@@ -3112,7 +3112,7 @@ export async function apply(ctx, config) {
       get conversationRegistry() { return conversationRegistry }, uploads, transferExports,
     }),
     createPlayHandlers({
-      agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow,
+      agentCompaction: configureAgentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow,
       pluginApi, bodyEditor, branchOrigin, polishPrereview, polishRecords, polishReviewer, cardUpdates,
       candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings,
       conversationGuides, ctx, messageDeletion, messageVisibility,
