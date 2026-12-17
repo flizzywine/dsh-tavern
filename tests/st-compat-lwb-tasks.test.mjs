@@ -121,6 +121,14 @@ async function loadEsmShimIntoWindow(win) {
   globalThis.__DSH_ST_ESM_SHIM__ = win.__DSH_ST_ESM_SHIM__
 }
 
+async function waitForCondition(predicate, message, timeoutMs = 1000) {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${message}`)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
 test('external full plugin yield sentinel: silently yields when __XB_TASKS_FACADE__ is already occupied by non-mock', () => {
   const { win } = createMockEnv()
   const externalFacade = { list: () => ['external'], exec: () => 'ext' }
@@ -197,7 +205,10 @@ test('XBTasks facade CRUD, scopes (global/character/preset), globals & window.to
     assert.equal(dumped.character[0].name, 'CharTask')
     assert.equal(dumped.preset[0].name, 'PresetTask')
 
-    assert.equal(childWin.XBTasks.find('CharTask').id, 'c1')
+    const foundCharTask = childWin.XBTasks.find('CharTask')
+    assert.equal(foundCharTask.id, 'c1')
+    assert.equal(foundCharTask.task, foundCharTask, 'find exposes the native .task reference without breaking direct-field reads')
+    assert.doesNotThrow(() => JSON.stringify(foundCharTask), 'the self reference is non-enumerable')
     assert.equal(childWin.XBTasks.find('Missing'), null)
 
     // setCommands, setJS, setProps, setScheduledTaskInterval
@@ -417,6 +428,136 @@ test('ST_TAVERN_EVENTS floor counting (all/user/llm), interval, triggerTiming, a
   } finally {
     rt.dispose()
     delete globalThis.__testFloorEvents
+  }
+})
+
+for (const timing of ['chat_changed', 'chat_id_changed']) {
+  test(`${timing} tasks ignore install/floor triggers and restart on CHAT_CHANGED without losing floor callbacks`, async () => {
+    const lifecycle = { seq: 0, runs: [], cleanups: [], listeners: [] }
+    globalThis.__lwbChatLifecycleTest = lifecycle
+    const env = createMockEnv({
+      chat: [{ is_user: true, mes: 'seed' }],
+      characterTasks: [
+        {
+          id: `lifecycle-${timing}`,
+          name: `Lifecycle-${timing}`,
+          triggerTiming: timing,
+          interval: 1,
+          buttonActivated: false,
+          commands: `<<taskjs>>
+            const state = globalThis.__lwbChatLifecycleTest;
+            const runId = ++state.seq;
+            state.runs.push(runId);
+            onCleanup(() => state.cleanups.push(runId));
+            addFloorListener((info) => {
+              state.listeners.push({
+                runId,
+                currentFloor: info.currentFloor,
+                timing: info.timing,
+              });
+            }, { interval: 1, timing: 'after_ai', floorType: 'all' });
+          <</taskjs>>`,
+        },
+      ],
+    })
+    const rt = installLwbTasksRuntime(env.win)
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      assert.deepEqual(lifecycle.runs, [], 'install must not run chat lifecycle tasks')
+
+      env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
+      await waitForCondition(() => lifecycle.runs.length === 1, `${timing} task on CHAT_CHANGED`)
+      assert.deepEqual(lifecycle.runs, [1])
+
+      env.ctx.chat.push({ is_user: false, mes: 'first reply' })
+      env.eventSource.emit(ST_EVENTS.MESSAGE_RECEIVED)
+      await waitForCondition(() => lifecycle.listeners.length === 1, `${timing} floor listener`)
+      assert.deepEqual(lifecycle.listeners[0], { runId: 1, currentFloor: 2, timing: 'after_ai' })
+      assert.deepEqual(lifecycle.runs, [1], 'floor event must not rerun the task body')
+
+      env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
+      await waitForCondition(() => lifecycle.runs.length === 2, `${timing} task restart on CHAT_CHANGED`)
+      assert.deepEqual(lifecycle.cleanups, [1], 'old instance must be cleaned before restarting')
+      assert.deepEqual(lifecycle.runs, [1, 2])
+
+      env.ctx.chat.push({ is_user: false, mes: 'second reply' })
+      env.eventSource.emit(ST_EVENTS.MESSAGE_RECEIVED)
+      await waitForCondition(() => lifecycle.listeners.length === 2, `${timing} restarted floor listener`)
+      assert.deepEqual(lifecycle.listeners[1], { runId: 2, currentFloor: 3, timing: 'after_ai' })
+      assert.equal(lifecycle.listeners.some((entry) => entry.runId === 1 && entry.currentFloor === 3), false)
+      assert.deepEqual(lifecycle.runs, [1, 2], 'floor event must still not rerun the restarted task body')
+    } finally {
+      rt.dispose()
+      delete globalThis.__lwbChatLifecycleTest
+    }
+  })
+}
+
+test('chat_created tasks run only on CHAT_CREATED while chat_changed tasks also start with a new chat', async () => {
+  const lifecycle = { logs: [] }
+  globalThis.__lwbChatCreatedTest = lifecycle
+  const pushLog = (label) => `globalThis.__lwbChatCreatedTest.logs.push('${label}');`
+  const env = createMockEnv({
+    chat: [{ is_user: false, mes: 'seed' }],
+    characterTasks: [
+      {
+        id: 'initialization',
+        name: 'InitializationTask',
+        triggerTiming: 'initialization',
+        interval: 1,
+        commands: `<<taskjs>>${pushLog('initialization')}<</taskjs>>`,
+      },
+      {
+        id: 'chat-changed',
+        name: 'ChatChangedTask',
+        triggerTiming: 'chat_changed',
+        interval: 1,
+        commands: `<<taskjs>>${pushLog('chat_changed')}<</taskjs>>`,
+      },
+      {
+        id: 'chat-created',
+        name: 'ChatCreatedTask',
+        triggerTiming: 'chat_created',
+        interval: 1,
+        commands: `<<taskjs>>${pushLog('chat_created')}<</taskjs>>`,
+      },
+      {
+        id: 'after-ai',
+        name: 'AfterAiTask',
+        triggerTiming: 'after_ai',
+        interval: 1,
+        commands: `<<taskjs>>${pushLog('after_ai')}<</taskjs>>`,
+      },
+    ],
+  })
+  const rt = installLwbTasksRuntime(env.win)
+  try {
+    await waitForCondition(() => lifecycle.logs.length === 1, 'initialization task on install')
+    assert.deepEqual(lifecycle.logs, ['initialization'])
+
+    await rt.runInitializationTasks()
+    assert.deepEqual(lifecycle.logs, ['initialization', 'initialization'])
+    lifecycle.logs.length = 0
+
+    env.eventSource.emit(ST_EVENTS.CHAT_CREATED)
+    await waitForCondition(() => lifecycle.logs.includes('chat_created'), 'CHAT_CREATED tasks')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.deepEqual(lifecycle.logs, ['initialization', 'chat_changed', 'chat_created'])
+    lifecycle.logs.length = 0
+
+    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
+    await waitForCondition(() => lifecycle.logs.includes('chat_changed'), 'CHAT_CHANGED tasks')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.deepEqual(lifecycle.logs, ['initialization', 'chat_changed'])
+    lifecycle.logs.length = 0
+
+    env.eventSource.emit(ST_EVENTS.MESSAGE_RECEIVED)
+    await waitForCondition(() => lifecycle.logs.includes('after_ai'), 'after_ai task on MESSAGE_RECEIVED')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.deepEqual(lifecycle.logs, ['after_ai'])
+  } finally {
+    rt.dispose()
+    delete globalThis.__lwbChatCreatedTest
   }
 })
 

@@ -138,6 +138,26 @@ function normalizeTiming(timing) {
 	return String(timing || "after_ai").trim().toLowerCase();
 }
 
+function isChatLifecycleTiming(timing) {
+	const t = normalizeTiming(timing);
+	return t === "initialization" || t === "init" || t === "chat_changed" || t === "chat_id_changed" || t === "chat_created";
+}
+
+function matchesChatLifecycleTrigger(timing, trigger) {
+	const t = normalizeTiming(timing);
+	const lifecycleTrigger = normalizeTiming(trigger);
+	if (t === "initialization" || t === "init") {
+		return lifecycleTrigger === "initialization" || lifecycleTrigger === "chat_changed" || lifecycleTrigger === "chat_created";
+	}
+	if (t === "chat_changed" || t === "chat_id_changed") {
+		return lifecycleTrigger === "chat_changed" || lifecycleTrigger === "chat_created";
+	}
+	if (t === "chat_created") {
+		return lifecycleTrigger === "chat_created";
+	}
+	return false;
+}
+
 function timingMatchesEvent(configuredTiming, eventKind) {
 	const t = normalizeTiming(configuredTiming);
 	if (t === "any" || t === "any_message" || t === "all") {
@@ -834,7 +854,7 @@ export function installLwbTasksRuntime(win, options) {
 				const task = list[i];
 				if (!task || task.disabled === true) continue;
 				const timing = normalizeTiming(task.triggerTiming || "after_ai");
-				if (timing === "initialization" || timing === "init" || timing === "manual") continue;
+				if (isChatLifecycleTiming(timing) || timing === "manual") continue;
 				const interval = Number(task.interval) || 0;
 				if (interval <= 0) continue;
 				if (!timingMatchesEvent(timing, eventKind)) continue;
@@ -853,7 +873,7 @@ export function installLwbTasksRuntime(win, options) {
 		}
 	}
 
-	async function runInitializationTasks() {
+	async function runInitializationTasks(trigger = "initialization") {
 		if (disposed) return;
 		const ctx = getCtx();
 		for (let s = 0; s < SCOPES.length; s++) {
@@ -863,7 +883,7 @@ export function installLwbTasksRuntime(win, options) {
 				const task = list[i];
 				if (!task || task.disabled === true) continue;
 				const timing = normalizeTiming(task.triggerTiming || "after_ai");
-				if (timing !== "initialization" && timing !== "init") continue;
+				if (!matchesChatLifecycleTrigger(timing, trigger)) continue;
 				try {
 					await executeTaskRecord({ task: task, scope: scope, index: i, list: list });
 				} catch (_) {}
@@ -871,11 +891,11 @@ export function installLwbTasksRuntime(win, options) {
 		}
 	}
 
-	function handleChatSwitch() {
+	function handleChatSwitch(trigger) {
 		if (disposed) return;
 		resetAllTasks();
 		notifyButtonsChanged();
-		runInitializationTasks().catch(function () {});
+		runInitializationTasks(trigger).catch(function () {});
 	}
 
 	function hasEnabledTask() {
@@ -901,8 +921,8 @@ export function installLwbTasksRuntime(win, options) {
 			[events.MESSAGE_RECEIVED, function () { return handleFloorEvent("message_received"); }],
 			[events.CHARACTER_MESSAGE_RENDERED, function () { return handleFloorEvent("character_message_rendered"); }],
 			[events.USER_MESSAGE_RENDERED, function () { return handleFloorEvent("user_message_rendered"); }],
-			[events.CHAT_CHANGED, handleChatSwitch],
-			[events.CHAT_CREATED, handleChatSwitch],
+			[events.CHAT_CHANGED, function () { return handleChatSwitch("chat_changed"); }],
+			[events.CHAT_CREATED, function () { return handleChatSwitch("chat_created"); }],
 		];
 		runWithOwner(function () {
 			for (let i = 0; i < bindings.length; i++) {
@@ -972,7 +992,20 @@ export function installLwbTasksRuntime(win, options) {
 
 		find: function (name, scope) {
 			const record = findTaskRecord(name, scope);
-			return record ? record.task : null;
+			if (!record) return null;
+			const task = record.task;
+			// Native XBTasks.find returns an envelope whose .task points at the live record.
+			// Keep the legacy direct-field reads while exposing the same .task reference.
+			if (task && typeof task === "object" && !Object.prototype.hasOwnProperty.call(task, "task")) {
+				try {
+					Object.defineProperty(task, "task", {
+						value: task,
+						enumerable: false,
+						configurable: true,
+					});
+				} catch (_) {}
+			}
+			return task;
 		},
 
 		setCommands: function (name, cmds, setOpts) {
