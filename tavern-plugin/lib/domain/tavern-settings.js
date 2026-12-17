@@ -1,6 +1,7 @@
 import { compactionPolicy } from './auto-compaction.js'
 import { normalizeBackgroundModel } from './background-model-selection.js'
 import { applyCardPersonaChange, presentCardPersonas } from './card-personas.js'
+import { applyModelPresetChange, applyModelPresetToDefaults, findModelPreset, readModelPresets } from './model-presets.js'
 import { applyPlayerPersonaChange, playerPersonas } from './player-personas.js'
 import { patchCandidateGuidanceShortcuts, readCandidateGuidanceShortcuts } from './candidate-guidance.js'
 import { normalizeDisabledForegroundTools } from './foreground-tools.js'
@@ -340,6 +341,9 @@ export function applyTavernSettingsPatch(current, patch) {
     if(model && selection.reasoningEffort===null)model.reasoningEffort=null
     next.modModels={...object(next.modModels),[modId]:{...object(next.modModels?.[modId]),[slotId]:model}}
   }
+  if (Object.hasOwn(input, 'modelPreset')) applyModelPresetChange(next, object(input.modelPreset))
+  // Applying a preset writes its uses into the defaults new games copy; the caller writes the open game.
+  if (Object.hasOwn(input, 'applyModelPreset')) applyModelPresetToDefaults(next, findModelPreset(next, input.applyModelPreset))
   // opt-in global automatic candidates, stored beside dismissal preferences.
   
   if (Object.hasOwn(input, 'candidateAutoGenerate')) {
@@ -666,6 +670,7 @@ export function presentTavernSettings(document, defaults) {
     defaultDisabledForegroundTools: normalizeDisabledForegroundTools(object(document).defaultDisabledForegroundTools),
     defaultPluginGameSettings: normalizeDefaultPluginGameSettings(object(document).defaultPluginGameSettings),
     modModels: structuredClone(object(document).modModels || {}),
+    modelPresets: readModelPresets(document),
     defaultForegroundModel: normalizeBackgroundModel(object(document).defaultForegroundModel),
     defaultBackgroundModel: normalizeBackgroundModel(object(document).defaultBackgroundModel),
     polishModel: normalizeBackgroundModel(object(document).polishModel),

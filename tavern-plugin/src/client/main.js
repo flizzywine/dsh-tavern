@@ -2005,7 +2005,7 @@ function clipReplayCore() {
 					order: 110,
 					label: function () { return "DSH Tavern"; },
                     children: { "settings.tavern.appearance": { kind: "list", scope: "root" } }
-				}, TavernSettingsSection); });
+				}, function (props) { return React.createElement(TavernSettingsSection, Object.assign({}, props, { sessions: ctx.sessions })); }); });
 			}, "dsh-tavern: settings section");
 			if (typeof document !== "undefined") ctx.effect(() => installSettingsNavIcons(slots, document), "dsh-tavern: settings navigation icons");
 			createVertexRegionFeature({ React: React, rpc: rpc, SearchBox: SearchBox, InlineField: InlineField }).register(ctx);

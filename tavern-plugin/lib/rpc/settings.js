@@ -4,6 +4,7 @@ import { normalizeDisabledForegroundTools } from '../domain/foreground-tools.js'
 import { canonicalTavernSkillName } from '../domain/tavern-skills.js'
 import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, conversationUsesWhiteGlove, normalizeConfiguredBackgroundTasks } from '../domain/tavern-settings.js'
 import { createDamperSettings } from '../domain/damper-settings.js'
+import { applyModelPresetToConversation, findModelPreset, modelPresetSelections, normalizeModelPresetModels } from '../domain/model-presets.js'
 import {
   discoverVertexProject,
   normalizeVertexProject,
@@ -25,6 +26,17 @@ export function createSettingsHandlers(deps) {
     readTavernSettings, updateTavernSettings, damper: deps.narrativeDamper, str
   }))
   let tavernSettingsPending = null
+  // A saved preset names only models that resolve now; on apply, a slot whose module is off is still
+  // written (it is only a stored choice) and the rest are checked again.
+  async function checkPresetModels(models, requireSlots) {
+    const rows = requireSlots ? [] : await deps.slotDeclarations()
+    for (const { use, selection } of modelPresetSelections({ models })) {
+      if (use.field) await llm.resolveCallConfig(selection)
+      else if (requireSlots || rows.some(row => row.modId === use.modId && row.id === use.slotId)) {
+        await deps.checkSlotSelection({ modId: use.modId, slotId: use.slotId, selection })
+      }
+    }
+  }
   const handlers = {
     async getPlayerPersonas() {
       return { playerPersonas: (await readTavernSettings()).playerPersonas }
@@ -87,6 +99,8 @@ export function createSettingsHandlers(deps) {
             settings,
             modModelSlots: await slotDeclarations(),
             scoringCatalog: scoringCatalog(),
+            // decision models are picked among the saved decision connections
+            decisionCatalog: Object.values(settings.decisionConnections || {}).map(({ provider, model }) => ({ provider, model })),
             modelCatalog: await tavernModelCatalog(),
             ...(typeof deps.providerBaseUrls === 'function'
               ? { providerBaseUrls: deps.providerBaseUrls() }
@@ -127,6 +141,37 @@ export function createSettingsHandlers(deps) {
             : {})
         }
 
+    },
+    async saveModelPreset(args) {
+      const models = normalizeModelPresetModels(args?.models)
+      await checkPresetModels(models, true)
+      const id = args?.id === undefined ? {} : { id: str(args.id) }
+      return { settings: await updateTavernSettings({ modelPreset: { action: 'save', ...id, name: args?.name, models } }) }
+    },
+    async deleteModelPreset(args) {
+      return { settings: await updateTavernSettings({ modelPreset: { action: 'delete', id: str(args?.id) } }) }
+    },
+    // Applying is the only moment a preset matters: its uses go into the open game's own models and into
+    // the defaults new games copy. Other games keep theirs (conversation-models.js). `sessionId` is whatever
+    // the window shows behind 设置; only a play game takes the models, and `game` names it (null: defaults only).
+    async applyModelPreset(args) {
+      const preset = findModelPreset(await readTavernSettings(), str(args?.id))
+      await checkPresetModels(preset.models, false)
+      const sessionId = str(args?.sessionId)
+      const chat = sessionId === '' ? null : await chatForSession(sessionId)
+      const game = chat && groupOfMode(chat.mode) === 'play' ? { name: str(chat.cardName) || str(chat.title) } : null
+      if (game) {
+        let foreground = null
+        await updateChat(chat.id, current => {
+          const applied = applyModelPresetToConversation(current, preset)
+          foreground = applied.foreground
+          return applied.chat
+        }, { source: 'settings.apply-model-preset' })
+        if (foreground) await deps.selectStoryModel(sessionId, foreground)
+      }
+      const settings = await updateTavernSettings({ applyModelPreset: preset.id })
+      deps.modelSelectionChanged()
+      return { settings, game }
     },
     async applyAntigravityConfig(args) {
       const settings = await deps.readTavernSettings()

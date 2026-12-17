@@ -47,6 +47,7 @@ function askTavernConfirm(message, options) {
             window.removeEventListener('pagehide', abort);
             window.removeEventListener('popstate', abort);
             window.removeEventListener('hashchange', abort);
+            window.removeEventListener('keydown', keepEscape, true);
             if (dialog.open) dialog.close();
             dialog.remove();
             if (activeTavernConfirmation === dialog) activeTavernConfirmation = null;
@@ -70,6 +71,8 @@ function askTavernConfirm(message, options) {
             closeTimer = window.setTimeout(() => commitClose(value, restoreFocus), 120);
         }
         function abort() { finish(false, false); }
+        // Esc answers this box alone (its native cancel): a window under it (设置) that closes on Esc must not see it.
+        function keepEscape(event) { if (event.key === 'Escape' && dialog.contains(event.target)) event.stopImmediatePropagation(); }
         cancel.addEventListener('click', () => finish(false));
         confirm.addEventListener('click', () => { if (hide?.getAttribute('aria-checked') === 'true') hiddenConfirms.hide(opts.hide); finish(true); });
         dialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
@@ -83,6 +86,7 @@ function askTavernConfirm(message, options) {
         window.addEventListener('pagehide', abort);
         window.addEventListener('popstate', abort);
         window.addEventListener('hashchange', abort);
+        window.addEventListener('keydown', keepEscape, true);
         activeTavernConfirmation = dialog;
         try { document.body.append(dialog); dialog.showModal(); cancel.focus(); }
         catch (_) { finish(false); }

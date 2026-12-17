@@ -6,7 +6,7 @@ import { isDisplayOnlyGreeting, openingMacroContext, projectOpeningGreeting } fr
 import { projectOpeningCommit } from './runtime-content-projection.js'
 import { OFFICIAL_MVU_VERSION } from './official-mvu-assets.js'
 import { createScriptContinuity } from './script-continuity.js'
-import { normalizeBackgroundModel } from './background-model-selection.js'
+import { conversationModelDefaults } from './conversation-models.js'
 import { normalizeDisabledForegroundTools } from './foreground-tools.js'
 import { normalizeConfiguredBackgroundTasks, normalizeDefaultPluginGameSettings, normalizePlayDefaults } from './tavern-settings.js'
 import { createSessionOpeningChanges, openingIsIdle } from './session-opening.js'
@@ -179,7 +179,8 @@ export function createConversationInitialization(options) {
       chat.candidateTabs = defaults.candidateTabs
     }
     chat.conversationFeaturesVersion = 1
-    chat.backgroundModelSelection = groupOfMode(chat.mode) === 'play' ? normalizeBackgroundModel(currentSettings.defaultBackgroundModel) : null
+    if (groupOfMode(chat.mode) === 'play') Object.assign(chat, conversationModelDefaults(currentSettings))
+    else chat.backgroundModelSelection = null
     chat.disabledWritingSkills = groupOfMode(chat.mode) === 'play' ? [...(currentSettings.defaultDisabledWritingSkills || [])] : []
     chat.disabledForegroundTools = groupOfMode(chat.mode) === 'play' ? normalizeDisabledForegroundTools(currentSettings.defaultDisabledForegroundTools) : []
     chat.backgroundConfigVersion = 1

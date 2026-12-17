@@ -112,6 +112,7 @@ import { createServerTemplateSync, serverTemplateSyncState } from './domain/serv
 import { createServerTemplateRuntime } from './domain/server-template-runtime.js'
 import { createStyleReferenceRecall } from './domain/style-reference-recall.js'
 import { adoptConversationFeatures, adoptConversationBackground } from './domain/conversation-background.js'
+import { adoptConversationModels } from './domain/conversation-models.js'
 import { clearLegacyTavernDefault } from './domain/legacy-agent-default.js'
 import { createGameplayApi } from './gameplay-api.js'
 import { projectCardPageOpening } from './domain/card-page-opening.js'
@@ -1089,12 +1090,12 @@ export async function apply(ctx, config) {
   // A play conversation takes this install's background and feature configuration once (reader adoption, save import).
   function adoptConversationConfiguration(chat) {
     const settings = tavernSettings.snapshot()
-    return adoptConversationFeatures(adoptConversationBackground(chat, settings), settings)
+    return adoptConversationModels(adoptConversationFeatures(adoptConversationBackground(chat, settings), settings), settings)
   }
   const sessionChats = createSessionChatReader({
     registry: conversationRegistry,
     needsAdoption: chat => groupOfMode(chat.mode) === 'play'
-      && (chat.backgroundConfigVersion !== 1 || chat.conversationFeaturesVersion !== 1),
+      && (chat.backgroundConfigVersion !== 1 || chat.conversationFeaturesVersion !== 1 || chat.modelSetVersion !== 1),
     adopt: async function (chat) {
       return updateChat(chat.id, adoptConversationConfiguration, { source: 'background-config.adopt' })
     }
