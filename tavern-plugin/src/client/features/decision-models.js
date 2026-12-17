@@ -99,7 +99,7 @@ function DecisionModelMenu({view,slotId,busy,onCommit}) {
 			? row.model + " · " + decisionProviderName(providers,row.provider) : row.model
 	}));
 	if (!primary) options.unshift({value:"",label:"跟随默认",title:config.model});
-	return React.createElement(InlineField,{label:primary ? "默认决策模型" : "决策模型",kind:"menu",options,disabled:busy,
+	return React.createElement(InlineField,{label:"决策模型",kind:"menu",options,disabled:busy,
 		value:primary ? config.provider : selections[slotId]?.provider || "",
 		onCommit:value=>{
 			const row = connections.find(item => item.provider === value);
