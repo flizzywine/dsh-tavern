@@ -257,21 +257,21 @@ export async function createInitializationNative(bootPath, { preset, contextWind
       return { projected, afterPreparation, firstPressure, summaryCallsBeforeGrowth, result, afterCompaction: ctx.tokenMeter.measure(session).totalTokens,
         chat: await persistence.read(chatId), events: sessionEvents(session) }
     },
-    async continueWithAgent() {
+    async continueWithAgent(source = { kind: 'human' }) {
       const seed = JSON.parse(await readFile(eventsPath, 'utf8')).events
       for (const handle of handles) await handle.dispose()
       handles.clear()
       await createAgent(seed)
       // Promote any legacy prefix before first request, as the host opening boundary does.
       await ensureSessionStablePrefix(target.session, '', storage)
-      target.agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: '继续。' }], source: { kind: 'human' } })
+      target.agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: '继续。' }], source })
       await target.agent.whenIdle()
     },
     // Continue on the SAME live Agent, as an open workbench does: rebuilding the
     // Agent from disk would re-read the turn boundary and hide a turn number the
     // live Agent never learned.
-    async continueInPlace() {
-      target.agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: '继续。' }], source: { kind: 'human' } })
+    async continueInPlace(source = { kind: 'human' }) {
+      target.agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: '继续。' }], source })
       await target.agent.whenIdle()
     },
     async dispose() { for (const handle of handles) await handle.dispose(); await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) }

@@ -4354,6 +4354,14 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-buttons[data-timer-dock] > .fork-stage-skin-button[data-dock] { right: auto; bottom: auto;
   left: calc(var(--dock-x) - (var(--art-dock) + var(--art-bw)) * var(--art-ub)); top: calc(var(--dock-y) - var(--art-bh) * var(--art-ub) / 2); }
 .fork-gal-stage .fork-stage-skin-button:hover > img { filter: brightness(1.06); }
+/* A button's own hover image (art.buttons.*.hover, data-hover-art: e.g. a glow drawn round a transparent icon) fades in over
+   its image under the pointer (pointer devices only) or keyboard focus, instead of the brightness step; a lit (on image) or
+   disabled button keeps its own image. */
+.fork-gal-stage .fork-stage-skin-button > img.fork-stage-skin-hover { position: absolute; inset: 0; opacity: 0; transition: opacity var(--gal-ui-t-fast) var(--gal-ui-ease); }
+.fork-gal-stage .fork-stage-skin-button[data-hover-art]:hover > img { filter: none; }
+@media (hover: hover) { .fork-gal-stage .fork-stage-skin-button[data-hover-art]:hover:not(:disabled):not([data-on-art][aria-pressed="true"]) > img.fork-stage-skin-hover { opacity: 1; } }
+.fork-gal-stage .fork-stage-skin-button[data-hover-art]:focus-visible:not(:disabled):not([data-on-art][aria-pressed="true"]) > img.fork-stage-skin-hover { opacity: 1; }
+.fork-gal-stage[data-reduced-motion] .fork-stage-skin-button > img.fork-stage-skin-hover { transition: none; }
 .fork-gal-stage .fork-stage-skin-button:active > img { filter: brightness(.9); }
 .fork-gal-stage .fork-stage-skin-button:disabled { cursor: default; }
 /* a button that cannot act (skip at the round's end) shows its own disabled image (art.buttons.*.disabled, data-off-art:
@@ -4371,6 +4379,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-button[data-hint] { display: flex; align-items: center; width: auto; }
 .fork-gal-stage .fork-stage-skin-button[data-hint][data-col] { left: calc(100% - var(--art-col) * var(--art-ub)); right: auto; }
 .fork-gal-stage .fork-stage-skin-button[data-hint] > img { flex: none; width: calc((var(--art-bw) - var(--art-hint-w)) * var(--art-ub)); object-fit: cover; object-position: 100% 50%; }
+.fork-gal-stage .fork-stage-skin-button[data-hint] > img.fork-stage-skin-hover { inset: 0 0 0 auto; height: 100%; }
 .fork-gal-stage .fork-stage-skin-key { display: flex; flex: none; pointer-events: none; }
 .fork-gal-stage .fork-stage-skin-key > kbd { box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   height: calc(var(--art-hint-h) * var(--art-ub)); min-width: calc(var(--art-hint-h) * 1.15 * var(--art-ub)); margin-right: calc(var(--art-hint-h) * .04 * var(--art-ub));
@@ -4412,7 +4421,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-buttons] { --art-fold: max(44px, 9vh); }
 .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-bare) .fork-gal-topbar .fork-gal-menu-fold { --adv-orb: var(--art-fold); --adv-cap: var(--art-fold);
   position: absolute; top: calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px); right: calc(var(--art-hud-r) * var(--art-ub)); visibility: visible; }
-.fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar > .fork-gal-notices { top: max(calc(100% + 4px), calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 16px + var(--art-fold))); }
+.fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-bare) .fork-gal-topbar > .fork-gal-notices { top: max(calc(100% + 4px), calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 16px + var(--art-fold))); }
 /* A drawn menu button (art.buttons.menu) is the menu control: the fold steps aside and the notices start under the lowest
    top right-hand button (the menu when it hangs there; under SKIP when it stands in the left column, as a PAUSE button). */
 .fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-full) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
@@ -6655,7 +6664,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   padding: clamp(10px, 2.4vh, 32px) clamp(16px, 5vw, 128px); grid-template-columns: clamp(220px, 18vw, 340px) minmax(0, 1fr); }
 /* full frame plates: a full frame's plate draws the screen's own layout (the tab column along its left edge, a band along its top);
    at every size the page keeps inside the plate's edges - it starts past the left one, ends before the right one, under the top one
-  . */
+   (owner 12-15 和风live on a phone: the words stood on the wave border). */
 .fork-gal-stage[data-fk-cs-frame="full"][data-fk-cs-art~="frame"]:not([data-fk-cs-nav-place="top"], [data-fk-cs-nav-place="end"], [data-fk-cs-title="vertical"]) > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet {
   --cs-full-x: clamp(16px, 5vw, 128px); --cs-full-y: clamp(10px, 2.4vh, 32px);
   padding: var(--cs-full-y) max(var(--cs-full-x), var(--cs-frame-edge-r, 0px)) var(--cs-full-y) var(--cs-full-x);
@@ -6815,7 +6824,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* index: a large numeral over each name (two-digit when the skin chose no numerals). */
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: var(--gal-cfg-gap) calc(var(--gal-cfg-gap) * 1.5); }
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab .fork-gal-config-gem { display: none; }
-/* index tabs on a plate: the number and the name keep inside the plate's top and bottom edges at every size. */
+/* index tabs on a plate: the number and the name keep inside the plate's top and bottom edges at every size (owner 12-15 和风live
+   on a phone: the names ran over the tab's drawn line). */
 .fork-gal-stage[data-fk-cs-nav="index"][data-fk-cs-art~="nav"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { flex-shrink: 0; padding-block: max(var(--gal-cfg-gap), var(--cs-nav-edge-t, 0px)) max(var(--gal-cfg-gap), var(--cs-nav-edge-b, 0px)); }
 /* a short wide stage (a phone on its side): the number stands beside the name, so four tabs fit the height whole. */
 @media (max-height: 560px) {
@@ -7476,7 +7486,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
   /* (a phone has no cards: the quiet words take the card's colour, ground, over the veil, a little room above each group) */
   .fork-gal-stage[data-fk-skin-art-menu-group-start][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group[data-caption] { justify-content: flex-start; padding: .6em 0 0 4px; }
   .fork-gal-stage[data-fk-skin-art-menu-group-start][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-group > b { padding: 0; background: none; color: var(--art-mg-ground, var(--gal-ui-ink)); }
-  /* groups.card / panel on a phone: every cell placed by --ngc / --ngr
+  /* groups.card / panel on a phone (owner 12-09 「似乎是缺一个总的背景？pc不是挺好的吗」): every cell placed by --ngc / --ngr
      (menu.cjs, the phone's cols), each group's card spanning its rows, the panel the list's own padded box - both at the wide design's px scaled as a 1080-high design at half (--mgu), the panel's outset taken as padding so it stays on screen */
   .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list { --mgu: calc(540px / var(--art-screen)); grid-auto-rows: auto; }
   .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-item { grid-column: var(--ngc); grid-row: var(--ngr); }

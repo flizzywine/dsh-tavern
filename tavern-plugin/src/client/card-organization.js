@@ -17,7 +17,9 @@ function dshCardHasTooltip() {
 const DSH_CARD_ICON_PATHS = {
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.35-4.35',
   filter: 'M3.5 5h17l-6.6 7.4v5.2l-3.8 1.9v-7.1L3.5 5z',
-  sort: 'M7 15l5 5 5-5M7 9l5-5 5 5',
+  // A sort's own order: bars shortening downwards with a down arrow; reversed: bars growing with an up arrow.
+  sortForward: 'M4 6h9M4 12h6M4 18h3M17 5v14m0 0l-3-3m3 3l3-3',
+  sortReverse: 'M4 6h3M4 12h6M4 18h9M17 19V5m0 0l-3 3m3-3l3 3',
   minus: 'M5 12h14',
   plus: 'M12 5v14M5 12h14',
   select: 'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2',
@@ -40,7 +42,6 @@ const DSH_CARD_ICON_PATHS = {
 
 const DSH_CARD_ICON_MAP = {
   search: ['IconSearchOutlineRegular'],
-  sort: ['IconChevronsUpDownOutlineRegular'],
   plus: ['IconPlusOutlineRegular'],
   select: ['IconChecklistOutlineRegular'],
   close: ['IconCloseOutlineRegular'],
@@ -122,7 +123,8 @@ function dshCardInput(props) {
     return h(ui.Input, Object.assign({ className: hostClass }, rest));
   }
   const fullClass = ('dsh-card-ui-input' + (className ? ' ' + className : '')).trim();
-  return h('input', Object.assign({ className: fullClass }, rest));
+  const { icon, ...plain } = rest;
+  return h('input', Object.assign({ className: fullClass }, plain));
 }
 
 function dshCardPill(props, ...children) {
@@ -160,13 +162,14 @@ function tavernCardSortName(card) { return String(card.displayName || card.name 
 function tavernCardFilterActive(filter) { return filter.starred || filter.untagged || filter.tags.length > 0; }
 
 // Every ticked condition (收藏, 未打标签, each tag) counts the same; 或 keeps a card that meets any of them, 且 one that
-// meets them all (owner 12-09 picked this over 收藏 always narrowing). 未打标签 and the tags exclude each other.
+// meets them all (owner 12-09 picked this over 收藏 always narrowing), 非 one that meets none (owner 12-17: 非 NSFW hides
+// every NSFW card; 收藏 非 is the cards not starred, 未打标签 非 the tagged ones). 未打标签 and the tags exclude each other.
 function tavernCardMatchesFilter(card, filter) {
   const tags = card.tags || [], tests = [];
   if (filter.starred) tests.push(Boolean(card.starred));
   if (filter.untagged) tests.push(!tags.length);
   for (const tag of filter.tags) tests.push(tags.includes(tag));
-  return !tests.length || (filter.match === 'all' ? tests.every(Boolean) : tests.some(Boolean));
+  return !tests.length || (filter.match === 'all' ? tests.every(Boolean) : filter.match === 'none' ? !tests.some(Boolean) : tests.some(Boolean));
 }
 
 // A card's tags in the order of the tag list (a tag the list lacks goes last), and the ones its tile shows: a tag every
@@ -184,20 +187,26 @@ function tavernCardTagView(visible, order) {
 }
 
 // The visible cards: search, then the filter, then the order. 自动 keeps the host's order (收藏 first, then recent
-// imports and the most played, orderCardsForLibrary).
-function filterOrganizedCards(cards, filter, query, sort = 'auto') {
+// imports and the most played, orderCardsForLibrary). Each order reads forward as 最近游玩 / 导入时间 newest first and
+// 名字 A→Z; reversed turns the whole list round.
+function filterOrganizedCards(cards, filter, query, sort = 'auto', reversed = false) {
   const needle = query.trim().toLocaleLowerCase();
   const list = cards.filter(card => (!needle || [card.displayName, card.name, card.title, card.path].join(' ').toLocaleLowerCase().includes(needle))
     && tavernCardMatchesFilter(card, filter));
-  if (sort === 'played') return list.slice().sort((a, b) => (Number(b.lastPlayedAt) || 0) - (Number(a.lastPlayedAt) || 0));
-  if (sort === 'name') return list.slice().sort((a, b) => TAVERN_CARD_COLLATOR ? TAVERN_CARD_COLLATOR.compare(tavernCardSortName(a), tavernCardSortName(b)) : tavernCardSortName(a).localeCompare(tavernCardSortName(b), 'zh-CN'));
-  if (sort === 'imported') return list.slice().sort((a, b) => (Number(b.importedAt) || 0) - (Number(a.importedAt) || 0));
-  return list;
+  if (sort === 'played') list.sort((a, b) => (Number(b.lastPlayedAt) || 0) - (Number(a.lastPlayedAt) || 0));
+  else if (sort === 'name') list.sort((a, b) => TAVERN_CARD_COLLATOR ? TAVERN_CARD_COLLATOR.compare(tavernCardSortName(a), tavernCardSortName(b)) : tavernCardSortName(a).localeCompare(tavernCardSortName(b), 'zh-CN'));
+  else if (sort === 'imported') list.sort((a, b) => (Number(b.importedAt) || 0) - (Number(a.importedAt) || 0));
+  return reversed ? list.reverse() : list;
 }
 
+// The order and its direction, remembered per place like the columns.
 function readTavernCardSort(place) {
   try { const value = window.localStorage.getItem('dsh-tavern-card-sort-' + place); return TAVERN_CARD_SORTS.some(sort => sort.value === value) ? value : 'auto'; }
   catch (_) { return 'auto'; }
+}
+function readTavernCardSortReversed(place) {
+  try { return window.localStorage.getItem('dsh-tavern-card-sort-reverse-' + place) === '1'; }
+  catch (_) { return false; }
 }
 
 // The filter is remembered per place like the sort and the columns, so reopening a library keeps it. Remembered tags
@@ -208,7 +217,7 @@ function readTavernCardFilter(place) {
     if (!value || typeof value !== 'object') return TAVERN_CARD_FILTER_NONE;
     const tags = Array.isArray(value.tags) ? value.tags.filter(tag => typeof tag === 'string' && tag) : [];
     const untagged = value.untagged === true && !tags.length;
-    return { starred: value.starred === true && place !== 'scripts', untagged, tags, match: value.match === 'all' ? 'all' : 'any' };
+    return { starred: value.starred === true && place !== 'scripts', untagged, tags, match: ['all', 'none'].includes(value.match) ? value.match : 'any' };
   } catch (_) { return TAVERN_CARD_FILTER_NONE; }
 }
 
@@ -257,6 +266,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
     });
   }
   const [sort, setSortState] = React.useState(() => readTavernCardSort(place));
+  const [reversed, setReversedState] = React.useState(() => readTavernCardSortReversed(place));
   const [wanted, setColumns] = useTavernCardGridColumns(place);
   // A narrow panel fits fewer columns than the one asked for: the stepper shows and steps the count the grid draws.
   const [width, setWidth] = React.useState(0);
@@ -300,9 +310,14 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
     } finally { running.current = false; setSaving(false); }
   }
   function submit(input) { void change(input).catch(error => onError(String(error.message || error))); }
+  // Picking another order starts it forward; picking the current one again turns its direction.
   function setSort(value) {
-    setSortState(value);
-    try { window.localStorage.setItem('dsh-tavern-card-sort-' + place, value); } catch (_) {}
+    const nextReversed = value === sort ? !reversed : false;
+    setSortState(value); setReversedState(nextReversed);
+    try {
+      window.localStorage.setItem('dsh-tavern-card-sort-' + place, value);
+      window.localStorage.setItem('dsh-tavern-card-sort-reverse-' + place, nextReversed ? '1' : '0');
+    } catch (_) {}
   }
   async function nameTag(tag) {
     await askTavernText({ title: (tag !== undefined ? (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名") : (globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建")) + tagLabel, maxLength: 40, initialValue: tag || '',
@@ -320,12 +335,13 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
     })().catch(error => onError(String(error.message || error)));
   }
   const disabled = busy || saving;
-  const visible = React.useMemo(() => filterOrganizedCards(cards, filter, deferredQuery, scripts ? 'auto' : sort), [cards, filter, deferredQuery, scripts, sort]);
+  const visible = React.useMemo(() => filterOrganizedCards(cards, filter, deferredQuery, scripts ? 'auto' : sort, !scripts && reversed), [cards, filter, deferredQuery, scripts, sort, reversed]);
   const active = tavernCardFilterActive(filter);
   const allLabel = (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"), starLabel = (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏");
-  const anyLabel = "或", everyLabel = "且";
-  const filterLabel = !active ? allLabel
-    : [filter.starred ? starLabel : '', filter.untagged ? untaggedLabel : '', ...tavernSortTags(filter.tags, tags)].filter(Boolean).join(' ' + (filter.match === 'all' ? everyLabel : anyLabel) + ' ');
+  const anyLabel = "或", everyLabel = "且", noneLabel = "非";
+  const excluding = active && filter.match === 'none';
+  const ticks = [filter.starred ? starLabel : '', filter.untagged ? untaggedLabel : '', ...tavernSortTags(filter.tags, tags)].filter(Boolean);
+  const filterLabel = !active ? allLabel : excluding ? noneLabel + ' ' + ticks.join('、') : ticks.join(' ' + (filter.match === 'all' ? everyLabel : anyLabel) + ' ');
   const ticked = (filter.starred ? 1 : 0) + (filter.untagged ? 1 : 0) + filter.tags.length;
   // 未打标签 and the tags exclude each other: ticking one side clears the other. A tick keeps the menu open.
   function toggle(key, tag) {
@@ -342,12 +358,12 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, on ? '✓' : ''), h('span', null, label));
   }
   function divider(key) { return h('div', { key, className: 'dsh-tavern-card-menu-divider', role: 'separator' }); }
-  // 或 / 且 are two more menu rows, worded so they read without help; they only matter once two conditions are ticked,
-  // so until then they are greyed (the menu keeps its size). Then the two tag tools, quieter, as before.
+  // 或 / 且 / 非 are three more menu rows, worded so they read without help; 或 and 且 only matter once two conditions are
+  // ticked, 非 once one is, so until then they are greyed (the menu keeps its size). Then the two tag tools, quieter.
   function matchOption(value, label) {
-    const on = filter.match === value;
-    return h('button', { key: 'match-' + value, type: 'button', role: 'menuitemradio', className: 'fork-inline-option', 'aria-checked': on, disabled: ticked < 2,
-      title: ticked < 2 ? "勾选两个以上条件后生效" : undefined, onClick: () => setFilter(previous => Object.assign({}, previous, { match: value })) },
+    const on = filter.match === value, needs = value === 'none' ? 1 : 2;
+    return h('button', { key: 'match-' + value, type: 'button', role: 'menuitemradio', className: 'fork-inline-option', 'aria-checked': on, disabled: ticked < needs,
+      title: ticked < needs ? (needs > 1 ? "勾选两个以上条件后生效" : "勾选一个条件后生效") : undefined, onClick: () => setFilter(previous => Object.assign({}, previous, { match: value })) },
       h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, on ? '✓' : ''), h('span', null, label));
   }
   function toolRow(key, mark, label, onClick, rowDisabled) {
@@ -362,7 +378,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       tags.length ? divider('tags') : null,
       ...tags.map(tag => filterOption('tag:' + tag, tag, filter.tags.includes(tag), () => toggle('tag', tag))),
       divider('match'),
-      matchOption('any', "满足任一条件（或）"), matchOption('all', "满足全部条件（且）"),
+      matchOption('any', "满足任一条件（或）"), matchOption('all', "满足全部条件（且）"), matchOption('none', "不满足所选条件（非）"),
       divider('tools'),
       toolRow('new', '＋', (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)), () => { filterPop.close(false); void nameTag(); }, disabled),
       tags.length ? toolRow('manage', '', manageLabel, () => { filterPop.close(false); setManaging(true); }, false) : null];
@@ -371,14 +387,18 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       onClick: () => popup.setOpen(!popup.open),
       onKeyDown: event => { if (event.key === 'ArrowDown' && !popup.open) { event.preventDefault(); popup.setOpen(true); } } }, props), ...children);
   }
-  // Native DSH toolbar: search input · filter · sort · columns stepper · multi-select · extra,
-  // plus a quick-filter pill strip below for one-click All / Starred / Tag switching.
+  // One toolbar row, grouped input → view density → data actions → page actions: the search, the columns stepper
+  // (− n ＋), then filter · sort · multi-select, then the caller's tools (人物卡库's 导入); a quick-filter pill strip below
+  // switches All / Starred / a tag in one click. Only the search keeps a frame.
   function toolbar(extra) {
     const sortLabel = TAVERN_CARD_SORTS.find(item => item.value === sort).label;
+    const forwardLabel = (globalThis.__dshTavernT?.("cardOrganization.sortForward") ?? "正序"), reverseLabel = (globalThis.__dshTavernT?.("cardOrganization.sortReverse") ?? "倒序");
+    const directionLabel = reversed ? reverseLabel : forwardLabel;
     const searchLabel = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c32673a2", { p0: itemLabel }) : ('搜索' + itemLabel));
     const hasStarred = !scripts && cards.some(card => card.starred);
     const showPills = !scripts && (tags.length > 0 || hasStarred || active);
     const ui = dshCardUi();
+    const nativeInput = Boolean(ui && dshCardIsComponent(ui.Input));
     const tagManagerBody = tags.length ? h('div', { className: 'dsh-tavern-group-manager-list' }, tags.map(tag => h('div', { key: tag, className: 'dsh-tavern-group-manager-row' },
       h('span', null, tag),
       dshCardButton({ variant: 'ghost', size: 'sm', disabled, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faa99d6d", { p0: tagLabel, p1: tag }) : ('重命名' + tagLabel + '：' + tag)), onClick: () => nameTag(tag) }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")),
@@ -402,10 +422,10 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       onKeyDown: event => { if (event.key === 'ArrowDown' && !filterPop.open) { event.preventDefault(); filterPop.setOpen(true); } }
     }, active ? h('span', { className: 'dsh-tavern-card-filter-label' }, filterLabel) : null);
     const sortTrigger = dshCardIconButton({
-      ref: sortPop.trigger, icon: dshCardIcon('sort', 15),
-      active: sort !== 'auto',
+      ref: sortPop.trigger, icon: dshCardIcon(reversed ? 'sortReverse' : 'sortForward', 15),
+      active: sort !== 'auto' || reversed,
       'aria-haspopup': 'menu', 'aria-expanded': sortPop.open,
-      label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: sortLabel }) : ('排序：' + sortLabel)),
+      label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: sortLabel }) : ('排序：' + sortLabel)) + '，' + directionLabel,
       onClick: () => sortPop.setOpen(!sortPop.open),
       onKeyDown: event => { if (event.key === 'ArrowDown' && !sortPop.open) { event.preventDefault(); sortPop.setOpen(true); } }
     });
@@ -413,9 +433,11 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       h('div', { className: 'dsh-tavern-card-org-wrap', ref: scripts ? undefined : measure },
         h('div', { className: 'dsh-tavern-card-organization' },
           h('div', { className: 'dsh-tavern-card-search' },
-            h('span', { className: 'dsh-tavern-card-search-icon', 'aria-hidden': true }, dshCardIcon('search', 15)),
+            // DshUi.Input draws its own icon inside its one frame; the plain fallback places the icon over its input.
+            nativeInput ? null : h('span', { className: 'dsh-tavern-card-search-icon', 'aria-hidden': true }, dshCardIcon('search', 15)),
             dshCardInput({
               type: 'search', role: 'searchbox', className: 'dsh-tavern-card-search-input',
+              icon: nativeInput ? dshCardIcon('search', 15) : undefined,
               'aria-label': searchLabel, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),
               value: query, onChange: event => setQuery(event.target.value)
             }),
@@ -424,6 +446,10 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
               label: (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空"),
               onClick: () => setQuery('')
             }) : null),
+          !scripts && fit > 2 ? h('span', { className: 'dsh-tavern-card-columns', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.8055bbff") ?? "每行张数") },
+            dshCardIconButton({ icon: dshCardIcon('minus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.a82f3b62") ?? "每行少一张"), disabled: columns <= 2, onClick: () => setColumns(columns - 1) }),
+            h('output', { 'aria-live': 'polite', title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.180d0b01", { p0: columns }) : ('每行 ' + columns + ' 张')) }, String(columns)),
+            dshCardIconButton({ icon: dshCardIcon('plus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.b7695d26") ?? "每行多一张"), disabled: columns >= fit, onClick: () => setColumns(columns + 1) })) : null,
           h('div', { className: 'dsh-tavern-card-org-controls' },
             h('span', { className: 'fork-inline-anchor dsh-tavern-card-filter', ref: filterPop.root, onKeyDown: filterPop.keys },
               active ? filterTrigger : dshCardTooltip(filterByLabel + '：' + filterLabel, filterTrigger),
@@ -432,13 +458,15 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
             scripts ? null : h('span', { className: 'fork-inline-anchor', ref: sortPop.root, onKeyDown: sortPop.keys },
               sortTrigger,
               sortPop.open ? sortPop.layer({ className: 'fork-inline-pop dsh-card-native-menu', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"), onKeyDown: inlineMenuKeys },
-                TAVERN_CARD_SORTS.map(item => h('button', { key: item.value, type: 'button', role: 'menuitemradio', className: 'fork-inline-option', 'aria-checked': sort === item.value,
-                  onClick: () => { setSort(item.value); sortPop.close(true); } },
-                  h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, sort === item.value ? '✓' : ''), h('span', null, item.label)))) : null),
-            !scripts && fit > 2 ? h('span', { className: 'dsh-tavern-card-columns', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.8055bbff") ?? "每行张数") },
-              dshCardIconButton({ icon: dshCardIcon('minus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.a82f3b62") ?? "每行少一张"), disabled: columns <= 2, onClick: () => setColumns(columns - 1) }),
-              h('output', { 'aria-live': 'polite', title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.180d0b01", { p0: columns }) : ('每行 ' + columns + ' 张')) }, String(columns)),
-              dshCardIconButton({ icon: dshCardIcon('plus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.b7695d26") ?? "每行多一张"), disabled: columns >= fit, onClick: () => setColumns(columns + 1) })) : null,
+                // The current order shows its direction; picking it again turns the direction (the menu stays open).
+                TAVERN_CARD_SORTS.map(item => {
+                  const current = sort === item.value;
+                  return h('button', { key: item.value, type: 'button', role: 'menuitemradio', className: 'fork-inline-option dsh-tavern-card-sort-option', 'aria-checked': current,
+                    'aria-label': current ? item.label + '，' + directionLabel : item.label,
+                    onClick: () => { setSort(item.value); if (!current) sortPop.close(true); } },
+                    h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, current ? '✓' : ''), h('span', null, item.label),
+                    current ? h('span', { className: 'dsh-tavern-card-sort-direction', 'aria-hidden': true }, dshCardIcon(reversed ? 'sortReverse' : 'sortForward', 13), directionLabel) : null);
+                })) : null),
             typeof batch.begin === 'function' ? dshCardIconButton({
               icon: dshCardIcon('select', 15), active: Boolean(batch.managing), 'aria-pressed': Boolean(batch.managing), disabled: busy,
               label: (globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),
@@ -448,10 +476,10 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
             extra || null)),
         showPills ? h('div', { className: 'dsh-tavern-card-pills', role: 'group', 'aria-label': filterByLabel },
           dshCardPill({ active: !active, onClick: () => setFilter(previous => Object.assign({}, TAVERN_CARD_FILTER_NONE, { match: previous.match })) }, allLabel),
-          hasStarred || filter.starred ? dshCardPill({ active: filter.starred, onClick: () => toggle('starred') },
+          hasStarred || filter.starred ? dshCardPill({ active: filter.starred, className: excluding && filter.starred ? 'is-excluded' : '', onClick: () => toggle('starred') },
             dshCardIcon(filter.starred ? 'starFilled' : 'star', 12, 'dsh-card-pill-star'), starLabel) : null,
-          tags.map(tag => dshCardPill({ key: tag, active: filter.tags.includes(tag), onClick: () => toggle('tag', tag) }, tag)),
-          tags.length > 0 ? dshCardPill({ active: filter.untagged, onClick: () => toggle('untagged') }, untaggedLabel) : null
+          tags.map(tag => dshCardPill({ key: tag, active: filter.tags.includes(tag), className: excluding && filter.tags.includes(tag) ? 'is-excluded' : '', onClick: () => toggle('tag', tag) }, tag)),
+          tags.length > 0 ? dshCardPill({ active: filter.untagged, className: excluding && filter.untagged ? 'is-excluded' : '', onClick: () => toggle('untagged') }, untaggedLabel) : null
         ) : null),
       managing ? (ui && dshCardIsComponent(ui.Modal)
         ? h(ui.Modal, {

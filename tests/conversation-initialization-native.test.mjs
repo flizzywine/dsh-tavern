@@ -402,6 +402,76 @@ test('first native reply uses the prepared static worldbook in the actual system
   assert.doesNotMatch(h.requests[2].system, /<lorebook_constant>|已准备的常驻规则|预处理隐藏的规则/)
 })
 
+for (const initialAppend of ['', '第一版']) test(`native play puts the live system append before the preset (initially ${initialAppend ? 'set' : 'empty'})`, native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false })
+  t.after(() => h.dispose())
+  const chat = await h.open().start(h.input)
+  assert.equal(chat.requestMode, 'dsh')
+  let append = initialAppend
+  const resolveAppend = () => append
+  const foregroundStrategies = createForegroundOrchestrationStrategies({ nativePlay: {
+    modeFor: async () => 'story', filterMessages: messages => messages, systemAppend: resolveAppend,
+    resolvePreset: async () => ({ front: { entries: [{ role: 'system', content: '酒馆预设前段' }] } }),
+    visibleTools: async () => [], controlledToolNames: new Set(),
+    prepareTurn: async ({ userText }) => ({ frame: { userInput: { projectedText: userText }, source: {} } }),
+    appendFrame: ({ messages }) => ({ messages }), recordFrame() {}, keepTransientFramesOffSurface: true
+  } })
+  const ctx = { on(name, listener, options) {
+    if (name === 'system-prompt/assemble' || name === 'agent/pre-step') return h.ctx.on(name, listener, options)
+  } }
+  const backgroundAgentRunner = { owns: () => false }, readChat = async () => chat
+  registerTurnLifecycleHooks({ ctx, foregroundStrategies, backgroundAgentRunner, hookChatForSession: readChat,
+    foregroundHandoff: { awaitOpening: async () => {} }, readChatCard: async () => ({}),
+    turnOrchestrator: { modeFor: async () => 'story' }, ensureNativeSystemPrefix: async () => {},
+    publishResourceWorkspace: async () => null, runtimePrompt: () => '', systemAppend: resolveAppend, sessionStore: h.ctx.sessions,
+    nativeWorldBookTemplateContext: async () => null,
+    pluginPromptSections: async () => [{ name: 'tavern-plugin:fixture:format', text: '插件格式' }] })
+  registerRequestHooks({ ctx, foregroundStrategies, backgroundAgentRunner, chatForSession: readChat, sessionStore: h.ctx.sessions,
+    cardMemory: { appendRecall: ({ decision }) => decision }, requestIdForMessages: () => '', tavernRetryLimiter: { handle() {} } })
+  h.ctx.on('llm/stream', (request, next) => {
+    const projected = foregroundStrategies.projectRequest(request)
+    return projected ? h.ctx.llm.stream(projected) : next()
+  })
+
+  const turns = [initialAppend, '第一版', '第一版', '第二版', '  ', '恢复版', '恢复版']
+  const committed = []
+  for (const [index, value] of turns.entries()) {
+    append = value
+    if (index === turns.length - 1) {
+      await h.checkpoint()
+      await h.continueWithAgent({ kind: 'user' })
+    } else {
+      await h.continueInPlace({ kind: 'user' })
+    }
+    committed.push(sessionEvents(h.target.session).filter(event =>
+      event.type === 'system/message' && event.data.message.source?.sections?.some(section => section.name === 'tavern:system-append')
+    ).length)
+  }
+  assert.equal(h.requests.length, turns.length)
+  const systems = h.requests.map(request => request.messages.filter(message => message.role === 'system'))
+  const initialText = systems[0][0].content.map(block => block.text).join('\n\n')
+  const untouched = initialText.replace(/^<system_append>\n[\s\S]*?\n<\/system_append>\n\n/, '')
+  assert.ok(untouched.startsWith('酒馆预设前段\n\n'))
+  assert.match(untouched, /插件格式$/)
+  const indexed = systems[0][0].source.sections.some(section => Number.isInteger(section.contentIndex))
+  for (const [index, messages] of systems.entries()) {
+    const value = turns[index].trim()
+    assert.equal(messages.length, 1)
+    const [{ content, source }] = messages
+    const instruction = value ? '<system_append>\n' + value + '\n</system_append>' : ''
+    assert.equal(content.map(block => block.text).join('\n\n'), [instruction, untouched].filter(Boolean).join('\n\n'))
+    if (indexed) {
+      const preset = source.sections.find(section => section.name === 'tavern:runtime-preset-front')
+      assert.equal(preset.contentIndex, value ? 1 : 0)
+      assert.equal(content[preset.contentIndex].text, '酒馆预设前段')
+      assert.equal(source.sections.find(section => section.name === 'tavern:system-append')?.contentIndex, value ? 0 : undefined)
+    }
+  }
+  if (indexed) assert.deepEqual(committed, [initialAppend ? 1 : 0, 1, 1, 2, 3, 4, 4])
+  assert.equal(committed[1], committed[2], 'stable settings commit no further append section')
+  assert.equal(committed[5], committed[6], 'restoring the session commits no further append section')
+})
+
 // Released V4 rejects a surface event written before a turn opened. Every
 // Tavern-written archive must satisfy that contract, or the play history stops
 // loading with "system/message does not match an open turn and step".

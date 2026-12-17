@@ -127,6 +127,9 @@ export interface Tts {
   /** Current tts.reading (a copy); subscribe for {type:'readingChanged'}. */
   reading(): TtsReading
   setReading(patch: TtsReadingPatch): Promise<TtsReading>
+  /** The active reading preset's entries of `language` whose written form appears in one of `names`, e.g. 若叶睦 →
+   * [{form:'若叶睦',reading:'わかばむつみ'},{form:'睦',reading:'むつみ'}], for a prompt whose model writes voice text itself. */
+  nameReadings(input: {names: string[]; language: string}): Promise<{form: string; reading: string}[]>
   registerProvider(owner: string, provider: Provider): () => void
   registerVoiceSource(input: VoiceSourceInput): {source: string; replace(next: VoiceSourceInput, expectedRevision: string): void; dispose(): void}
   grantConsumer(input: {principal: string; source: string; scope: string; authorize?: (input: unknown, provider: {serviceId:string;serviceRevision:string}) => void}): {grant: ConsumerGrant; dispose(): void}
