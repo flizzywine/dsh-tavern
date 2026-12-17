@@ -495,7 +495,7 @@
 }
 /* A game's input turn that starts after a line (scene.input.since, the box given way) is a conversation opened afresh: its
    menu stands where the stage's own menu stands in a story - on a desktop the skin's menu line (art.choices.center), else the
-   middle of the stage - not down in the box's place. */
+   middle of the stage - not down in the box's place (owner 12-10, a walk map's talk: 「应该居中啊」, 「和普通舞台一样」). */
 .fork-gal-stage:has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { top: 50% !important; bottom: auto !important; transform: translate(-50%, -50%); }
 @media (min-width: 641px) {
   .fork-gal-stage[data-fk-skin-choices]:not(.is-film):has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) - 16);
