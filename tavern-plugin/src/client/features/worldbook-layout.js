@@ -304,7 +304,6 @@
 						notifyTavernDataChanged(["worldbooks", "cards"], "worldbooks");
 						return true;
 					} catch (err) {
-						setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLayout.3ef8a697", { p0: String(err && err.message || err) }) : ("保存排布失败：" + String(err && err.message || err))));
 						await fetchLayout(true);
 						setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLayout.3ef8a697", { p0: String(err && err.message || err) }) : ("保存排布失败：" + String(err && err.message || err))));
 						return false;
