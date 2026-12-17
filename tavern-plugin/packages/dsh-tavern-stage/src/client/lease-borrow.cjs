@@ -63,7 +63,8 @@ async function leaseSceneOf(sessionId, scene, segment) {
     const [background, ...lineBackgrounds] = wanted.some(value => value !== null && value !== '')
         ? await resolve(sessionId, wanted) : [];
     const lines = scene.lines.map((line, index) => ({id:segment + ':' + line.id, ...(line.speaker ? {speaker:line.speaker} : {}), text:line.text,
-        ...(line.voiceText !== undefined ? {voiceText:line.voiceText} : {}), ...(line.emotion ? {emotion:line.emotion} : {}), ...(lineBackgrounds[index] ? {background:lineBackgrounds[index]} : {})}));
+        ...(line.voiceText !== undefined ? {voiceText:line.voiceText} : {}), ...(line.emotion ? {emotion:line.emotion} : {}),
+        ...(lineBackgrounds[index] ? {background:lineBackgrounds[index]} : {})}));
     return {actors:scene.actors, lines, ...(background ? {background} : {})};
 }
 // sessionId: the game; owner: the plugin borrowing; input {scene, onChoice?}. Resolves when the stage is given back
