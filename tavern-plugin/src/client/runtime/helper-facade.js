@@ -511,10 +511,10 @@
         applyTavernVariableReceipt.turnFields = createTurnFieldIndex();
 
 		function installTavernHelperFacade(options) {
-			const nativeWorldInfoSnapshots = new WeakMap();
-			const nativeWorldInfoByName = new Map();
-			const compatWorldInfoSnapshots = new WeakMap();
-			const compatWorldInfoByName = new Map();
+			// A worldbook document keeps its own read receipt by object identity.
+			// A later read (or a deep-copied document) must never lend a baseline
+			// to an old object just because it shares a name.
+			const worldInfoSnapshots = new WeakMap();
 			const functionTools = new Map();
 			const { window, copy, context, request: call, Popup: HelperPopup } = options;
 			const chatData = options.createChatData({ copy: copy, context: context, request: call, readMessage:options.readMessage, messageEntries:options.messageEntries, decorateMessage:options.decorateMessage });
@@ -554,6 +554,40 @@
 				const currentIds = new Set(current.map(entry => entry && entry.uid));
 				if (currentIds.size !== ids.size || [...ids].some(uid => !currentIds.has(uid))) throw new Error("聊天世界书的新增或删除请使用 TavernHelper 世界书 API");
 				await window.setLorebookEntries(name, list);
+			}
+			const worldInfoOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+			const sameWorldInfoValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+			function reconcileWorldInfo(target, submitted, remote) {
+				if (!target || !submitted || !remote || typeof target !== "object" || typeof submitted !== "object" || typeof remote !== "object") return;
+				for (const key of new Set([...Object.keys(submitted), ...Object.keys(remote)])) {
+					const inSubmitted = worldInfoOwn(submitted, key), inRemote = worldInfoOwn(remote, key);
+					const currentHas = worldInfoOwn(target, key);
+					const locallyUnchanged = inSubmitted ? currentHas && sameWorldInfoValue(target[key], submitted[key]) : !currentHas;
+					// Edits made while this save was in flight are newer than the
+					// acknowledgement and stay local until the next save.
+					if (!locallyUnchanged) continue;
+					if (!inRemote) {
+						if (currentHas) delete target[key];
+						continue;
+					}
+					if (currentHas && inSubmitted && target[key] && submitted[key] && remote[key]
+						&& typeof target[key] === "object" && typeof submitted[key] === "object" && typeof remote[key] === "object"
+						&& !Array.isArray(target[key]) && !Array.isArray(submitted[key]) && !Array.isArray(remote[key])) {
+						reconcileWorldInfo(target[key], submitted[key], remote[key]);
+					} else {
+						target[key] = copy(remote[key]);
+					}
+				}
+			}
+			function assertWorldInfoRecordCurrent(record) {
+				const chatId = String(context().chatId || "");
+				if (chatId && record.chatId !== chatId) {
+					throw new Error("聊天已切换或世界书绑定已变化，请重新读取世界书后重试");
+				}
+				if (context().lifecycleRevision !== undefined
+					&& Math.max(0, Number(context().lifecycleRevision) || 0) !== record.lifecycleRevision) {
+					throw new Error("聊天历史版本已变化，请重新读取世界书后重试");
+				}
 			}
 			async function saveChatData() {
                 const chatId = context().chatId, revision = context().lifecycleRevision;
@@ -676,32 +710,67 @@
 						if (!isCompatWorldInfoCandidate(name)) throw error;
 						const document = await readCompatWorldInfo(name).catch(() => null);
 						if (!document) throw error;
-						compatWorldInfoSnapshots.set(document, copy(document));
-						compatWorldInfoByName.set(String(name || "current"), copy(document));
+						worldInfoSnapshots.set(document, {
+							kind: "local",
+							chatId: String(context().chatId || ""),
+							lifecycleRevision: Math.max(0, Number(context().lifecycleRevision) || 0),
+							expected: copy(document),
+							snapshot: null,
+							name: String(name || "current"),
+						});
 						return document;
 					}
 					const document = copy(result.worldInfo);
-					nativeWorldInfoSnapshots.set(document, copy(document));
-					nativeWorldInfoByName.set(String(name || "current"), copy(document));
+					const snapshot = result.snapshot && typeof result.snapshot === "object" ? copy(result.snapshot) : null;
+					const contextChatId = String(context().chatId || "");
+					if (snapshot && contextChatId && String(snapshot.chatId || "") !== contextChatId) {
+						throw new Error("世界书读取回执不属于当前聊天，请重新读取");
+					}
+					if (snapshot && context().lifecycleRevision !== undefined
+						&& Math.max(0, Number(snapshot.lifecycleRevision) || 0) !== Math.max(0, Number(context().lifecycleRevision) || 0)) {
+						throw new Error("世界书读取回执已过期，请重新读取");
+					}
+					worldInfoSnapshots.set(document, {
+						kind: "host",
+						chatId: snapshot && snapshot.chatId ? String(snapshot.chatId) : contextChatId,
+						lifecycleRevision: snapshot && snapshot.lifecycleRevision !== undefined
+							? Math.max(0, Number(snapshot.lifecycleRevision) || 0)
+							: Math.max(0, Number(context().lifecycleRevision) || 0),
+						expected: copy(document),
+						snapshot: snapshot,
+						name: String(name || "current"),
+					});
 					return document;
 				},
 				saveWorldInfo: async function (name, document) {
 					const key = String(name || "current");
-					const expected = nativeWorldInfoSnapshots.get(document) || nativeWorldInfoByName.get(key);
-					if (expected) {
-						const result = await call("saveTavernWorldInfo", { name: name, worldInfo: copy(document), expectedWorldInfo: copy(expected) });
+					const record = worldInfoSnapshots.get(document);
+					if (!record) throw new Error((globalThis.__dshTavernT?.("helperFacade.0a1163d1") ?? "保存前请先读取世界书"));
+					assertWorldInfoRecordCurrent(record);
+					const submitted = copy(document);
+					if (record.kind === "host") {
+						const request = { name: name, worldInfo: submitted, expectedWorldInfo: copy(record.expected) };
+						if (record.snapshot) request.expectedSnapshot = copy(record.snapshot);
+						const result = await call("saveTavernWorldInfo", request);
 						if (!result || result.updated === false) throw new Error((globalThis.__dshTavernT?.("helperFacade.ac7f3b3c") ?? "世界书未保存"));
-						nativeWorldInfoSnapshots.set(document, copy(result.worldInfo));
-						nativeWorldInfoByName.set(key, copy(result.worldInfo));
-						context().worldbook = copy(result.worldbook);
+						if (!result.worldInfo || typeof result.worldInfo !== "object") throw new Error("世界书保存回执缺少最新文档");
+						const remote = copy(result.worldInfo);
+						reconcileWorldInfo(document, submitted, remote);
+						worldInfoSnapshots.set(document, {
+							...record,
+							expected: copy(remote),
+							snapshot: result.snapshot && typeof result.snapshot === "object" ? copy(result.snapshot) : null,
+						});
+						if (String(context().chatId || "") === record.chatId && result.worldbook !== undefined) {
+							context().worldbook = copy(result.worldbook);
+						}
 						return;
 					}
-					const compatExpected = compatWorldInfoSnapshots.get(document) || compatWorldInfoByName.get(key);
-					if (!compatExpected) throw new Error((globalThis.__dshTavernT?.("helperFacade.0a1163d1") ?? "保存前请先读取世界书"));
 					await writeCompatWorldInfo(key, document);
-					const saved = copy(document);
-					compatWorldInfoSnapshots.set(document, saved);
-					compatWorldInfoByName.set(key, saved);
+					const latest = await readCompatWorldInfo(key).catch(() => null);
+					const remote = latest || submitted;
+					reconcileWorldInfo(document, submitted, remote);
+					worldInfoSnapshots.set(document, { ...record, expected: copy(remote) });
 				},
 				callGenericPopup: function (content, type, title, options) {
 					// MVU's legacy JSONL compaction is not a DSH history operation. Decline only

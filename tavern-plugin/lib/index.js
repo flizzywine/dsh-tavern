@@ -3310,7 +3310,13 @@ export async function apply(ctx, config) {
       const loaded = await dispatch('loadTavernWorldInfo', { name, sessionId }).catch(() => null)
       const expectedWorldInfo = loaded?.worldInfo
       if (!expectedWorldInfo) return false
-      const result = await dispatch('saveTavernWorldInfo', { name, worldInfo: data, expectedWorldInfo, sessionId })
+      const result = await dispatch('saveTavernWorldInfo', {
+        name,
+        worldInfo: data,
+        expectedWorldInfo,
+        expectedSnapshot: loaded?.snapshot,
+        sessionId,
+      })
       return Boolean(result && result.updated !== false)
     },
     getModelCatalog: async sessionId => (await dispatch('getTavernModelCatalog', { sessionId }).catch(() => ({}))).models || [],

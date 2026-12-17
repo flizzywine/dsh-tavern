@@ -92,7 +92,9 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         return copy(library().books[bookKey(name)] || []);
     }, 'hybrid', true);
     const hasHostWorldbookBridge = () => Boolean(typeof request === 'function' && (state().hostWorldbookBridge === true || state().sessionId));
-    const canPersistWorldbook = () => hasHostWorldbookBridge() || Boolean(typeof request === 'function' && state().chatId);
+    // A chatId is not proof that the host has a worldbook persistence bridge;
+    // pages without the explicit bridge capability stay in the local library.
+    const canPersistWorldbook = () => hasHostWorldbookBridge();
     const syncedHostBooks = new Set();
     const isHostSyncedBook = bookName => syncedHostBooks.has(bookName)
         || Boolean(library().hostBooks && library().hostBooks[bookName])
@@ -212,22 +214,34 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         const selected = name || 'Chat ' + uuid(); await w.createWorldbook(selected); await w.rebindChatWorldbook('current', selected); return selected;
     });
 
-    const legacy = e => ({ uid: e.uid, comment: e.name, content: e.content, enabled: e.enabled,
+    const FORMAL_WORLDBOOK_ENTRY_FIELDS = new Set(['uid', 'comment', 'content', 'enabled', 'type', 'keys', 'filters', 'logic', 'scan_depth',
+        'position', 'depth', 'order', 'probability', 'exclude_recursion', 'prevent_recursion', 'sticky', 'cooldown', 'delay',
+        'strategy', 'recursion', 'effect', 'extra']);
+    // Legacy fields must win over stale look-alikes kept in `extra`. The
+    // previous spread order let an unknown old key overwrite the mapped value.
+    const legacy = e => ({ ...copy(e.extra || {}), uid: e.uid, comment: e.name, content: e.content, enabled: e.enabled,
         type: e.strategy?.type || 'selective', keys: copy(e.strategy?.keys || []), filters: copy(e.strategy?.keys_secondary?.keys || []),
         logic: e.strategy?.keys_secondary?.logic || 'and_any', scan_depth: e.strategy?.scan_depth ?? 'same_as_global',
         position: e.position?.type === 'at_depth' ? 'at_depth_as_' + (e.position.role || 'system') : e.position?.type || 'after_character_definition',
         depth: e.position?.depth ?? null, order: e.position?.order ?? 100, probability: e.probability ?? 100,
         exclude_recursion: e.recursion?.prevent_incoming || false, prevent_recursion: e.recursion?.prevent_outgoing || false,
-        sticky: e.effect?.sticky ?? null, cooldown: e.effect?.cooldown ?? null, delay: e.effect?.delay ?? null, ...copy(e.extra) });
+        sticky: e.effect?.sticky ?? null, cooldown: e.effect?.cooldown ?? null, delay: e.effect?.delay ?? null });
     function modern(e, previous = {}) {
         const atDepth = /^at_depth_as_(system|assistant|user)$/.exec(e.position || '');
+        const extra = {};
+        for (const [key, value] of Object.entries({ ...copy(previous.extra || {}), ...copy(e.extra || {}) })) {
+            if (!FORMAL_WORLDBOOK_ENTRY_FIELDS.has(key)) extra[key] = copy(value);
+        }
+        for (const [key, value] of Object.entries(copy(e || {}))) {
+            if (!FORMAL_WORLDBOOK_ENTRY_FIELDS.has(key)) extra[key] = value;
+        }
         return { ...previous, uid: e.uid ?? previous.uid, name: e.comment ?? previous.name ?? '', content: e.content ?? previous.content ?? '', enabled: e.enabled ?? previous.enabled ?? true,
             probability: e.probability ?? previous.probability ?? 100,
             strategy: { ...previous.strategy, type: e.type ?? previous.strategy?.type ?? 'selective', keys: e.keys ?? previous.strategy?.keys ?? [],
                 keys_secondary: { logic: e.logic ?? previous.strategy?.keys_secondary?.logic ?? 'and_any', keys: e.filters ?? previous.strategy?.keys_secondary?.keys ?? [] }, scan_depth: e.scan_depth ?? previous.strategy?.scan_depth ?? 'same_as_global' },
             position: { ...previous.position, type: atDepth ? 'at_depth' : e.position ?? previous.position?.type ?? 'after_character_definition', role: atDepth?.[1] || previous.position?.role || 'system', depth: e.depth ?? previous.position?.depth ?? 0, order: e.order ?? previous.position?.order ?? 100 },
             recursion: { ...previous.recursion, prevent_incoming: e.exclude_recursion ?? previous.recursion?.prevent_incoming ?? false, prevent_outgoing: e.prevent_recursion ?? previous.recursion?.prevent_outgoing ?? false },
-            effect: { sticky: e.sticky ?? previous.effect?.sticky ?? null, cooldown: e.cooldown ?? previous.effect?.cooldown ?? null, delay: e.delay ?? previous.effect?.delay ?? null }, extra: { ...previous.extra, ...copy(e) } };
+            effect: { sticky: e.sticky ?? previous.effect?.sticky ?? null, cooldown: e.cooldown ?? previous.effect?.cooldown ?? null, delay: e.delay ?? previous.effect?.delay ?? null }, extra };
     }
     expose('getLorebooks', () => w.getWorldbookNames(), 'hybrid', true);
     expose('createLorebook', name => w.createWorldbook(name));

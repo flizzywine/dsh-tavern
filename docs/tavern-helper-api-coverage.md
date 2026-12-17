@@ -15,9 +15,18 @@
 
 - 延迟资源模式仍向消息 iframe 传递当前世界书的轻量 `name/resourceAccess` 描述符；读取书名无需下载全部条目
 - `getWorldbookNames`、`getCharWorldbookNames` 读取实时上下文，不再固定为 iframe 初始化时的值
-- `getGlobalWorldbookNames` 返回 `[]`、`getChatWorldbookName` 返回 `null`（2026-10-24 补）：人物卡绑定的多本书和全局书合并成一本交给脚本，脚本不能按单本书名读写，因此不单独列出；DSH 没有单独的聊天世界书。`createWorldbook` 不提供：新建的书脚本无法按名读写，提供它只会让卡片界面亮起用不了的「新建世界书」
+- `getGlobalWorldbookNames`、`getChatWorldbookName`、`getCharWorldbookNames` 和创建/重绑 API 已接入兼容层；兼容世界书可区分原生人物卡世界书、宿主持久化的命名兼容世界书及 Helper 本地兼容库。多书绑定仍向提示词运行时合并为一本，但脚本可以通过单本书名访问宿主持久化的命名世界书。
+- `createWorldbook`、`replaceWorldbook`、`updateWorldbookWith`、`getLorebookEntries`、`setLorebookEntries` 及条目的创建/删除 API 保持可用；`/getchatbook` 默认创建并绑定聊天世界书，显式名称和 `create=false` 的行为见[命令兼容范围](./slash-command-compatibility.md)。
 - 世界书变更、名称、全局/角色变量通过上下文增量传播；部分 RPC 回包不会误删已有世界书描述符
 - 验证覆盖实际 `getSession` 的完整、延迟和缓存投影，以及消息 iframe RPC/上下文更新
+
+### 兼容世界书读取、保存与合并
+
+- `SillyTavern.getContext().loadWorldInfo()` / `saveWorldInfo()` 对宿主持久化的兼容世界书使用宿主读取回执：聊天身份、`lifecycleRevision`、逻辑名称、资源来源、聊天绑定身份、内容版本和基线都与返回文档绑定。回执保存在客户端 WeakMap，不写进世界书文件或 Chat schema；旧对象、深拷贝文档或不能证明所属基线的文档拒绝保存，必须重新读取。
+- 宿主自行按 `sessionId`、当前聊天与绑定解析目标资源，不接受客户端任意路径；同名无法唯一识别、聊天切换、历史版本变化、重绑或解绑时拒绝过期保存。客户端缓存只接受原所属聊天和未分叉基线的回执，保存期间的新本地修改不会被成功回执清除。
+- 保存在世界书资源队列内重读宿主最新文档并做三路合并：不同 UID 的修改并行保留，其他写入者的新增、删除与未知字段保留，同一条目/字段的不同并发修改整体拒绝，相同修改幂等成功，无实际变化的重复保存不写盘。宿主通信、stale 或写盘失败直接报错且不刷新成功基线。
+- 旧式 `saveWorldInfo()` 不能直接增删 UID，新增/删除条目仍通过 TavernHelper 条目 API 完成。`modern()` / `legacy()` 转换中正式字段优先于 `extra` 里的旧同名字段；`extra` 中未映射的宿主扩展继续保留。明确的本地兼容库（无宿主持久化能力）读取路径保留，不做自动破坏性迁移。
+- 现代 Helper 的世界书入口继续使用版本化变更；`loadWorldInfo` 返回的是 SillyTavern 文档形状，字段删除、`caseSensitive: null`、未知顶层字段和条目扩展均按原语义保存。
 
 ### 命令桥接
 
@@ -109,7 +118,7 @@
 - 消息的非末尾插入、删除/旋转历史；完整写入 name/role/is_hidden/extra/swipes 等字段，需要协调 DSH 剧情与存档
 - preset/extension 变量表；当前明确拒绝这些作用域，避免误写消息数据
 - 角色/预设正则写入；脚本树 CRUD、消息 iframe 的全脚本按钮查询
-- 完整世界书库 CRUD/绑定、人物/预设/persona CRUD、模型列表、音频/扩展管理
+- 世界书库面板的全部视觉配置、人物/预设/persona 的完整 CRUD、模型列表、音频/扩展管理（世界书的命名读写、绑定与条目 API 已见上）
 - V31 等脚本直接扫描顶层 `#chat` 的私有 DOM 假设，仍需真实卡验证适配
 
 ### 已实现模拟的行为差异（不计作 API 缺失）

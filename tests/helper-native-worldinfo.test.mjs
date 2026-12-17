@@ -34,9 +34,21 @@ for (const embedded of [false, true]) test(`原生世界书保存/恢复及字�
   delete book.entries[7].extensions.vendor
   book.extraRoot = '新增书字段'
   delete book.unknownBook
-  book.entries[11] = { uid: 11, content: '新增条目', key: [], position: 1, disable: false, caseSensitive: null, customPluginField: '新值' }
   await api.saveWorldInfo('审计书', book, true)
-  const restored = await connect(host).loadWorldInfo('审计书')
+  const added = await api.TavernHelper.createLorebookEntries('审计书', [{
+    comment: '新增条目',
+    content: '新增条目',
+    type: 'selective',
+    keys: [],
+    position: 'after_character_definition',
+    depth: 0,
+    order: 100,
+    probability: 100,
+  }])
+  assert.equal(added.new_uids.length, 1)
+  const addedUid = added.new_uids[0]
+  const restoredApi = connect(host)
+  const restored = await restoredApi.loadWorldInfo('审计书')
   assert.equal(restored.entries[7].position, 4)
   assert.equal(restored.entries[7].depth, 0)
   assert.equal(restored.entries[7].caseSensitive, true)
@@ -45,14 +57,13 @@ for (const embedded of [false, true]) test(`原生世界书保存/恢复及字�
   assert.equal(restored.entries[7].extensions.vendor, undefined)
   assert.equal(restored.extraRoot, '新增书字段')
   assert.equal(restored.unknownBook, undefined)
-  assert.equal(restored.entries[11].customPluginField, '新值')
-  assert.equal(restored.entries[11].caseSensitive, null)
-  delete restored.entries[11]
+  assert.equal(restored.entries[addedUid].content, '新增条目')
+  await restoredApi.TavernHelper.deleteLorebookEntries('审计书', [addedUid])
   delete restored.entries[7].depth
   delete restored.entries[7].caseSensitive
-  await api.saveWorldInfo('审计书', restored)
+  await restoredApi.saveWorldInfo('审计书', restored)
   const final = await connect(host).loadWorldInfo('审计书')
-  assert.equal(final.entries[11], undefined)
+  assert.equal(final.entries[addedUid], undefined)
   assert.equal(final.entries[7].depth, undefined)
   assert.notEqual(final.entries[7].caseSensitive, true)
   const stored = await host.read()
@@ -79,6 +90,12 @@ test('原生和 Helper 写入共享冲突检测，过期对象和非绑定世界
   const duplicate = await api.loadWorldInfo('审计书')
   duplicate.entries[8] = { uid: 7 }
   await assert.rejects(api.saveWorldInfo('审计书', duplicate), /编号无效或重复/)
+  const added = await api.loadWorldInfo('审计书')
+  added.entries[11] = { uid: 11, content: '新增条目', key: [], position: 1, disable: false }
+  await assert.rejects(api.saveWorldInfo('审计书', added), /新增或删除条目 UID/)
+  const deleted = await api.loadWorldInfo('审计书')
+  delete deleted.entries[7]
+  await assert.rejects(api.saveWorldInfo('审计书', deleted), /新增或删除条目 UID/)
   await assert.rejects(connect(host).saveWorldInfo('审计书', {}), /先读取/)
   assert.equal((await host.read()).entries[7].content, '更新胜出')
 })
@@ -102,4 +119,265 @@ test('SillyTavern 世界书读写兼容 Helper 兼容库中的聊天世界书', 
   const reloaded = await api.loadWorldInfo('聊天世界书')
   assert.equal(reloaded.entries[0].content, '新分析')
   assert.equal((await win.getWorldbook('聊天世界书'))[0].content, '新分析')
+})
+
+function connectWith(host, context = {}, intercept = null) {
+  let run
+  run = helperHostHarness({ mvuEnabled: false, ...context }, { onCall(message) {
+    if (message.type !== 'dsh-tavern-helper-call') return
+    if (intercept && intercept(message, run)) return
+    host.invoke(message.method, message.args).then(result => run.reply(message, result), error => run.reply(message, error.message, false))
+  } })
+  return run
+}
+
+async function addNamedEntry(api, comment, content) {
+  const created = await api.TavernHelper.createLorebookEntries('审计书', [{
+    comment,
+    content,
+    type: 'selective',
+    keys: [comment],
+    position: 'after_character_definition',
+    depth: 4,
+    order: 100,
+    probability: 100,
+  }])
+  assert.equal(created.new_uids.length, 1)
+  return created.new_uids[0]
+}
+
+test('host snapshots merge concurrent worldbook edits to different UIDs', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const setup = connectWith(host).window.SillyTavern.getContext()
+  const secondUid = await addNamedEntry(setup, '第二', '第二条旧正文')
+  const apiA = connectWith(host).window.SillyTavern.getContext()
+  const apiB = connectWith(host).window.SillyTavern.getContext()
+  const [a, b] = await Promise.all([apiA.loadWorldInfo('审计书'), apiB.loadWorldInfo('审计书')])
+  a.entries[7].content = 'A 改写第七条'
+  b.entries[secondUid].content = 'B 改写第二条'
+  await Promise.all([apiA.saveWorldInfo('审计书', a), apiB.saveWorldInfo('审计书', b)])
+  const final = await connect(host).loadWorldInfo('审计书')
+  assert.equal(final.entries[7].content, 'A 改写第七条')
+  assert.equal(final.entries[secondUid].content, 'B 改写第二条')
+  const stored = await host.read()
+  assert.equal(stored.entries[7].content, 'A 改写第七条')
+  assert.equal(stored.entries[secondUid].content, 'B 改写第二条')
+  assert.equal(stored.unknownBook, 'keep')
+  assert.equal(stored.entries[7].unknownEntry, 'keep')
+})
+
+test('host worldbook merge rejects same-UID conflicts atomically and accepts identical edits', async t => {
+  await t.test('different content conflicts without partial writes', async t => {
+    const host = await createHelperWorldbookHost()
+    t.after(host.cleanup)
+    const apiA = connectWith(host).window.SillyTavern.getContext()
+    const apiB = connectWith(host).window.SillyTavern.getContext()
+    const [a, b] = await Promise.all([apiA.loadWorldInfo('审计书'), apiB.loadWorldInfo('审计书')])
+    a.entries[7].content = 'A 冲突版本'
+    b.entries[7].content = 'B 冲突版本'
+    const results = await Promise.allSettled([apiA.saveWorldInfo('审计书', a), apiB.saveWorldInfo('审计书', b)])
+    assert.equal(results.filter(result => result.status === 'fulfilled').length, 1)
+    const rejected = results.find(result => result.status === 'rejected')
+    assert.match(rejected.reason.message, /其他操作修改/)
+    assert.match((await host.read()).entries[7].content, /^(A|B) 冲突版本$/)
+  })
+
+  await t.test('same content is idempotent and writes once', async t => {
+    const host = await createHelperWorldbookHost()
+    t.after(host.cleanup)
+    const apiA = connectWith(host).window.SillyTavern.getContext()
+    const apiB = connectWith(host).window.SillyTavern.getContext()
+    const [a, b] = await Promise.all([apiA.loadWorldInfo('审计书'), apiB.loadWorldInfo('审计书')])
+    a.entries[7].content = '相同结果'
+    b.entries[7].content = '相同结果'
+    const before = host.resourceWrites.length
+    await Promise.all([apiA.saveWorldInfo('审计书', a), apiB.saveWorldInfo('审计书', b)])
+    assert.equal((await host.read()).entries[7].content, '相同结果')
+    assert.equal(host.resourceWrites.length - before, 1)
+  })
+})
+
+test('host merge keeps other-writer additions, deletions and unknown fields', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const setup = connectWith(host).window.SillyTavern.getContext()
+  const addedUid = await addNamedEntry(setup, '别处新增', '别处旧正文')
+  const doomedUid = await addNamedEntry(setup, '别处删除', '别处旧正文')
+  const api = connectWith(host).window.SillyTavern.getContext()
+  const snapshot = await api.loadWorldInfo('审计书')
+  const lateUid = await addNamedEntry(setup, '读取后新增', '读取后新增正文')
+  await setup.TavernHelper.deleteLorebookEntries('审计书', [doomedUid])
+  const helper = setup.TavernHelper
+  await helper.updateWorldbookWith('审计书', entries => {
+    const row = entries.find(entry => entry.uid === addedUid)
+    row.content = '别处更新完整'
+    return entries
+  })
+  const raw = await host.read()
+  raw.unknownBook = '别处改过的书级未知字段'
+  raw.hostOnly = { retained: true }
+  raw.entries[7].unknownEntry = '别处改过的条目字段'
+  await host.library.replaceNative({ kind: 'standalone', path: 'book.json' }, raw)
+  snapshot.entries[7].content = '本调用修改第七条'
+  await api.saveWorldInfo('审计书', snapshot)
+  const final = await host.read()
+  assert.equal(final.entries[7].content, '本调用修改第七条')
+  assert.equal(final.entries[7].unknownEntry, '别处改过的条目字段')
+  assert.equal(final.entries[addedUid].content, '别处更新完整')
+  assert.equal(final.entries[lateUid].content, '读取后新增正文')
+  assert.equal(final.entries[doomedUid], undefined)
+  assert.equal(final.unknownBook, '别处改过的书级未知字段')
+  assert.deepEqual(final.hostOnly, { retained: true })
+  assert.deepEqual(final.entries[7].extensions, { vendor: 'keep' })
+})
+
+test('host merge rejects an edit to a UID another writer deleted', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const setup = connectWith(host).window.SillyTavern.getContext()
+  const uid = await addNamedEntry(setup, '将被删除', '旧正文')
+  const api = connectWith(host).window.SillyTavern.getContext()
+  const snapshot = await api.loadWorldInfo('审计书')
+  await setup.TavernHelper.deleteLorebookEntries('审计书', [uid])
+  snapshot.entries[uid].content = '本调用迟到修改'
+  await assert.rejects(api.saveWorldInfo('审计书', snapshot), /其他操作修改/)
+  assert.equal((await host.read()).entries[uid], undefined)
+})
+
+test('host rejects stale worldbook snapshots after chat, lifecycle or binding changes', async t => {
+  await t.test('chat id changes', async t => {
+    const host = await createHelperWorldbookHost()
+    t.after(host.cleanup)
+    const api = connectWith(host, { chatId: 'audit' }).window.SillyTavern.getContext()
+    const snapshot = await api.loadWorldInfo('审计书')
+    host.chat.id = 'another-chat'
+    snapshot.entries[7].content = '不能写入另一聊天'
+    await assert.rejects(api.saveWorldInfo('审计书', snapshot), /快照|聊天|切换/)
+    assert.equal((await host.read()).entries[7].content, '旧正文')
+  })
+
+  await t.test('lifecycle revision changes', async t => {
+    const host = await createHelperWorldbookHost()
+    t.after(host.cleanup)
+    const api = connectWith(host).window.SillyTavern.getContext()
+    const snapshot = await api.loadWorldInfo('审计书')
+    host.chat.tavernHelperLifecycleRevision = 7
+    snapshot.entries[7].content = '旧版本写入'
+    await assert.rejects(api.saveWorldInfo('审计书', snapshot), /历史版本|快照|重新读取/)
+    assert.equal((await host.read()).entries[7].content, '旧正文')
+  })
+
+  await t.test('binding changes or is removed', async t => {
+    const host = await createHelperWorldbookHost()
+    t.after(host.cleanup)
+    const api = connectWith(host).window.SillyTavern.getContext()
+    const snapshot = await api.loadWorldInfo('审计书')
+    await host.library.setBindings('card.json', [{ kind: 'standalone', path: 'extra.json' }])
+    snapshot.entries[7].content = '旧绑定写入'
+    await assert.rejects(api.saveWorldInfo('审计书', snapshot), /绑定|快照|只能访问|重新读取/)
+    assert.equal((await host.read()).entries[7].content, '旧正文')
+  })
+})
+
+test('a copied old worldbook document cannot borrow a newer read baseline', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const api = connect(host)
+  const old = await api.loadWorldInfo('审计书')
+  const copyOfOld = structuredClone(old)
+  await api.loadWorldInfo('审计书')
+  copyOfOld.entries[7].content = '副本修改'
+  await assert.rejects(api.saveWorldInfo('审计书', copyOfOld), /先读取|重新读取/)
+  assert.equal((await host.read()).entries[7].content, '旧正文')
+})
+
+test('host failures keep the prior baseline and do not pretend a write succeeded', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  let mode = ''
+  const run = connectWith(host, {}, message => {
+    if (message.method === 'saveTavernWorldInfo' && mode === 'stale') {
+      run.reply(message, { updated: false, stale: true })
+      return true
+    }
+    if (message.method === 'saveTavernWorldInfo' && mode === 'network') {
+      run.reply(message, '宿主通信失败', false)
+      return true
+    }
+    return false
+  })
+  const api = run.window.SillyTavern.getContext()
+  const book = await api.loadWorldInfo('审计书')
+  book.entries[7].content = '第一次失败的修改'
+  mode = 'stale'
+  await assert.rejects(api.saveWorldInfo('审计书', book), /世界书未保存/)
+  assert.equal((await host.read()).entries[7].content, '旧正文')
+  mode = 'network'
+  await assert.rejects(api.saveWorldInfo('审计书', book), /宿主通信失败/)
+  assert.equal((await host.read()).entries[7].content, '旧正文')
+  mode = ''
+  await api.saveWorldInfo('审计书', book)
+  assert.equal((await host.read()).entries[7].content, '第一次失败的修改')
+})
+
+test('an unchanged worldbook save succeeds without another disk write', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const api = connect(host)
+  const book = await api.loadWorldInfo('审计书')
+  book.entries[7].content = '只写一次'
+  await api.saveWorldInfo('审计书', book)
+  const writes = host.resourceWrites.length
+  await api.saveWorldInfo('审计书', book)
+  assert.equal(host.resourceWrites.length, writes)
+  assert.equal((await host.read()).entries[7].content, '只写一次')
+})
+
+test('a worldbook acknowledgement does not discard edits made while the save is in flight', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  let release
+  const released = new Promise(resolve => { release = resolve })
+  let started
+  const waiting = new Promise(resolve => { started = resolve })
+  let delayed = false
+  const run = connectWith(host, {}, (message, client) => {
+    if (message.method !== 'saveTavernWorldInfo' || delayed) return false
+    delayed = true
+    started()
+    released.then(() => host.invoke(message.method, message.args)).then(
+      result => client.reply(message, result),
+      error => client.reply(message, error.message, false),
+    )
+    return true
+  })
+  const api = run.window.SillyTavern.getContext()
+  const book = await api.loadWorldInfo('审计书')
+  book.entries[7].content = '第一次提交'
+  const first = api.saveWorldInfo('审计书', book)
+  await waiting
+  book.entries[7].content = '保存期间的新修改'
+  release()
+  await first
+  assert.equal(book.entries[7].content, '保存期间的新修改')
+  assert.equal((await host.read()).entries[7].content, '第一次提交')
+  await api.saveWorldInfo('审计书', book)
+  assert.equal((await host.read()).entries[7].content, '保存期间的新修改')
+})
+
+test('named bound books in a multi-book binding resolve to their own host resource', async t => {
+  const host = await createHelperWorldbookHost(false, true)
+  t.after(host.cleanup)
+  const api = connect(host)
+  const primary = await api.loadWorldInfo('审计书')
+  const extra = await api.loadWorldInfo('附加书')
+  primary.entries[7].content = '主书改名'
+  extra.entries[7].content = '附加书改名'
+  await Promise.all([
+    api.saveWorldInfo('审计书', primary),
+    api.saveWorldInfo('附加书', extra),
+  ])
+  assert.equal((await host.read()).entries[7].content, '主书改名')
+  assert.equal((await host.readExtra()).entries[7].content, '附加书改名')
 })

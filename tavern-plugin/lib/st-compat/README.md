@@ -119,3 +119,14 @@ st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
 - **扩展设置最小补丁**：`SillyTavern.getContext().saveCharacter()` / `saveCharacterDebounced()` 仍提交完整人物卡；`writeExtensionField()` / `writeExtensionFieldBulk()` 只提交实际改动的 `data.extensions` 字段，不重发缓存中的旧正文。待提交字段按卡与聊天身份隔离，并在 250 ms 防抖期间合并；请求成功不会清掉保存期间产生的新修改，失败不刷新成功基线。
 - **服务端合并语义**：扩展字段仍经 `/api/characters/merge-attributes` 深度合并；普通对象递归合并、数组整体替换、`__@@UNSET@@__` 删除、原型污染键过滤，以及 `dsh_tavern` 保护均保持不变。会话快照同步继续遵守聊天自身的修订号并发检查，并跳过已经分叉的快照。
 - **验证入口**：`tests/st-card-edit-lock.test.mjs` 使用真实临时目录、`createCardStorage`、`createCardEditor`、HTTP 网关与 Helper 门面，覆盖两个临界区先后顺序、重复并发、失败恢复、身份变化、`REVISION_CONFLICT`、正文与设置同时保存及分叉快照；`tests/st-compat-integration.test.mjs` 覆盖保存期间的新扩展修改和跨卡/跨聊天隔离。
+
+---
+
+## 六、兼容世界书宿主快照与合并
+
+- **读取回执**：`SillyTavern.getContext().loadWorldInfo()` 由宿主返回最新兼容文档及一次性读取快照，包含 `chatId`、`lifecycleRevision`、逻辑名称、`resourceKey`/`source`、当前聊天绑定身份 `binding`、内容摘要 `version` 与基线条目。快照只作为 RPC/WeakMap 回执存在于运行期，不写入世界书文件或 Chat schema；同名索引不能给旧文档借用新基线。
+- **目标解析**：宿主从 `sessionId`、当前聊天和人物卡绑定自行解析世界书资源；多书绑定时用单本书名定位实际来源，不接收客户端路径。同名无法唯一确定、绑定/重绑/解绑、聊天切换或 `lifecycleRevision` 变化时拒绝旧快照。
+- **资源级三路合并**：`saveWorldInfo()` 在对应世界书资源的现有串行队列内重读宿主最新原始文档，再按字段与 UID 合并基线、最新值和提交值：只应用调用者确实修改的字段；其他写入者的新增、删除和修改会保留；同一字段不同值的并发修改返回明确冲突；任何冲突都会在写盘前整体拒绝。无实际变化时成功返回但不重复写盘。
+- **未知字段与格式**：以宿主最新文档为底稿，递归合并对象并保留未识别的顶层字段、条目字段与 `extensions`；数组仍按整体替换处理。`modern()`/`legacy()` 条目投影中正式字段优先于 `extra` 中的旧别名，避免位置、正文等被反向覆盖。
+- **UID 边界**：旧式 `saveWorldInfo()` 不允许增删条目 UID；新增、删除及批量改写继续通过 TavernHelper 的条目 API完成。只有宿主明确没有兼容持久化能力时才回退到 Helper 本地兼容库；宿主 stale/拒绝、通信或写盘失败均抛错且不刷新成功基线，成功回执也不会覆盖保存期间产生的较新本地修改。
+- **验证入口**：`tests/helper-native-worldinfo.test.mjs`、`tests/helper-worldbook-api.test.mjs` 与 `tests/fixtures/helper-worldbook-host.mjs` 使用真实临时文件、真实 `createWorldBookLibrary`/`createTavernScriptHostAdapter` 与两个独立 Helper 实例，覆盖不同 UID 并行合并、同 UID 冲突/幂等、其他写入者增删、聊天/生命周期/绑定变化、未知字段、重复保存无额外写盘、失败恢复和异步保存期间继续编辑。

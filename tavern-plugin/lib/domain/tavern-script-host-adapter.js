@@ -120,23 +120,41 @@ function layOpeningStartValues(chat, updated) {
   return true
 }
 
-// Entry-by-entry three-way merge for whole-document worldbook writes.
+const WORLDBOOK_MISSING = Symbol('worldbook missing')
+const WORLDBOOK_UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function mergeJsonField(base, current, desired) {
+  if (isDeepStrictEqual(base, desired)) return { ok: true, value: current }
+  if (isDeepStrictEqual(base, current)) return { ok: true, value: desired }
+  if (isDeepStrictEqual(current, desired)) return { ok: true, value: desired }
+  if (base !== WORLDBOOK_MISSING && current !== WORLDBOOK_MISSING && desired !== WORLDBOOK_MISSING
+    && isPlainObj(base) && isPlainObj(current) && isPlainObj(desired)) {
+    const merged = {}
+    for (const key of new Set([...Object.keys(base), ...Object.keys(current), ...Object.keys(desired)])) {
+      if (WORLDBOOK_UNSAFE_KEYS.has(key)) continue
+      const value = mergeJsonField(
+        Object.hasOwn(base, key) ? base[key] : WORLDBOOK_MISSING,
+        Object.hasOwn(current, key) ? current[key] : WORLDBOOK_MISSING,
+        Object.hasOwn(desired, key) ? desired[key] : WORLDBOOK_MISSING,
+      )
+      if (!value.ok) return value
+      if (value.value !== WORLDBOOK_MISSING) merged[key] = structuredClone(value.value)
+    }
+    return { ok: true, value: merged }
+  }
+  return { ok: false }
+}
+
+// Field-by-field three-way merge for a whole ST worldbook document. The host
+// document is always the save base, so unknown top-level fields and entry
+// extensions from another writer survive changes made by the caller. Arrays
+// remain atomic, while objects recurse so disjoint entry edits can coexist.
 function mergeWorldbookWrite(expected, current, desired) {
   const base = worldbookEntries(expected), latest = worldbookEntries(current), wanted = worldbookEntries(desired)
   if (!base || !latest || !wanted) return null
-  const merged = { ...structuredClone(desired), entries: {} }
-  for (const [id, entry] of Object.entries(latest)) merged.entries[id] = structuredClone(entry)
-  for (const id of new Set([...Object.keys(base), ...Object.keys(latest), ...Object.keys(wanted)])) {
-    const before = base[id], now = latest[id], want = wanted[id]
-    if (isDeepStrictEqual(before, want)) continue
-    if (isDeepStrictEqual(before, now)) {
-      if (want === undefined) delete merged.entries[id]
-      else merged.entries[id] = structuredClone(want)
-      continue
-    }
-    if (!isDeepStrictEqual(now, want)) return null
-  }
-  return merged
+  const merged = mergeJsonField(expected, current, desired)
+  if (!merged.ok || !worldbookEntries(merged.value)) return null
+  return merged.value
 }
 
 /**
@@ -153,6 +171,10 @@ export function createTavernScriptHostAdapter(options = {}) {
   const mutationTails = new Map()
   const messageCreations = new Map()
   const writtenWorldbooks = new Map()
+  // Named compatibility books imported/created in this host runtime are
+  // addressable through SillyTavern's loadWorldInfo/saveWorldInfo without
+  // treating every arbitrary library path as a compatible target.
+  const compatNamedWorldbooks = new Map()
 
   const settlement = createMvuSettlementTransactions({
     resolveChat, resolveSettlementBase: options.resolveSettlementBase,
@@ -777,9 +799,184 @@ export function createTavernScriptHostAdapter(options = {}) {
   const exportBoundWorldbook = async record =>
     record.document ? exportSillyTavernWorldBook(record.document) : (await options.worldBooks.export(record.source)).document
 
+  function worldbookBindingBooks(binding) {
+    if (!binding || binding.available === false) return []
+    if (binding.kind === 'multiple') return Array.isArray(binding.books)
+      ? binding.books.filter(book => book && book.available !== false && book.source)
+      : []
+    return binding.source ? [binding] : []
+  }
+
+  function worldbookSourceKey(source) {
+    if (!source) return ''
+    return source.kind === 'card' ? 'card:' + str(source.cardPath) : 'standalone:' + str(source.path)
+  }
+
+  function worldbookBindingIdentity(chat, binding) {
+    return JSON.stringify({
+      chatWorldbook: str(chat?.chatWorldbook).trim() || null,
+      sources: worldbookBindingBooks(binding).map(book => worldbookSourceKey(book.source)).sort(),
+    })
+  }
+
+  async function currentWorldbookBinding(chat) {
+    const card = await options.readCard(chat)
+    const binding = typeof options.worldBooks.binding === 'function'
+      ? await options.worldBooks.binding(chat.cardPath, { card }).catch(() => null)
+      : null
+    return { card, binding, identity: worldbookBindingIdentity(chat, binding) }
+  }
+
+  function worldInfoLogicalName(requestedName, document, record) {
+    const name = str(requestedName).trim()
+    if (name && name !== 'current') return name
+    return str(document?.name || record?.view?.displayName || '').trim()
+  }
+
+  function stWorldbookSnapshot(chat, record, document, bindingIdentity, logicalName) {
+    return {
+      chatId: str(chat.id),
+      lifecycleRevision: Math.max(0, Number(chat.tavernHelperLifecycleRevision) || 0),
+      name: logicalName,
+      worldbookName: str(document?.name || record?.view?.displayName || logicalName),
+      resourceKey: worldbookKey(record),
+      source: structuredClone(record.source),
+      binding: bindingIdentity,
+      version: worldbookContentDigest({ source: record.source, document }),
+      baseline: structuredClone(document?.entries || {}),
+    }
+  }
+
+  async function resolveStWorldInfoRecord(sessionId, name) {
+    const key = str(name).trim()
+    let originalError = new Error('当前兼容层只能访问人物卡绑定的世界书: ' + key)
+    let directNamed = false
+    if (key && key !== 'current') {
+      const peekChat = await resolveChat(sessionId)
+      if (peekChat.openingWorldbookSnapshot?.version !== 1) {
+        const peekCard = await options.readCard(peekChat)
+        const peekBinding = typeof options.worldBooks.binding === 'function'
+          ? await options.worldBooks.binding(peekChat.cardPath, { card: peekCard }).catch(() => null)
+          : null
+        if (peekBinding?.kind === 'multiple') {
+          directNamed = worldbookBindingBooks(peekBinding).some(book => str(book.name).trim() === key)
+        }
+      }
+    }
+    if (!directNamed) {
+      try {
+        const resolved = await worldbookRecord(sessionId, name, false, undefined, true)
+        const binding = await currentWorldbookBinding(resolved.chat)
+        const document = await exportBoundWorldbook(resolved.record)
+        return {
+          ...resolved,
+          bindingIdentity: binding.identity,
+          logicalName: worldInfoLogicalName(name, document, resolved.record),
+          exported: document,
+          full: true,
+        }
+      } catch (error) {
+        originalError = error
+        if (!key || key === 'current' || !/只能访问人物卡绑定的世界书/.test(str(error?.message))) throw error
+      }
+    }
+
+    // A multi-book binding has a joined displayName, so a named book still has
+    // to resolve to its own source. The same path serves a host-created
+    // compatibility book while never accepting a path from the client.
+    const chat = await resolveChat(sessionId)
+    await assertScriptEnabled(chat)
+    const { binding } = await currentWorldbookBinding(chat)
+    const sameNamed = (await listAllWorldbooks()).filter(book =>
+      str(book?.name || book?.displayName).trim() === key)
+    if (sameNamed.length > 1) throw new Error('世界书名称不唯一，请重新绑定或重新读取后再保存: ' + key)
+    const candidates = []
+    const seen = new Set()
+    const addCandidate = source => {
+      const identity = worldbookSourceKey(source)
+      if (!identity || seen.has(identity)) return
+      seen.add(identity)
+      candidates.push(source)
+    }
+    for (const book of worldbookBindingBooks(binding)) {
+      if (str(book.name).trim() === key) addCandidate(book.source)
+    }
+    const tracked = compatNamedWorldbooks.get(key)
+    if (tracked) addCandidate(tracked)
+    if (candidates.length === 0) throw originalError
+    if (candidates.length > 1) throw new Error('世界书名称不唯一，请重新绑定或重新读取后再保存: ' + key)
+    const loaded = typeof options.worldBooks.get === 'function'
+      ? await options.worldBooks.get(candidates[0]).catch(() => null)
+      : null
+    if (!loaded?.source || !loaded?.view) throw originalError
+    const record = { source: loaded.source, view: loaded.view, revision: loaded.revision }
+    const document = await exportBoundWorldbook(record)
+    return {
+      chat,
+      record,
+      transaction: undefined,
+      sessionId,
+      bindingIdentity: worldbookBindingIdentity(chat, binding),
+      logicalName: worldInfoLogicalName(name, document, record),
+      exported: document,
+      full: false,
+    }
+  }
+
+  function assertStWorldInfoSnapshot(expectedSnapshot, resolved, expectedWorldInfo) {
+    if (expectedSnapshot === undefined) return
+    if (!isPlainObj(expectedSnapshot)) throw new Error('世界书读取快照无效，请重新读取后重试')
+    if (str(expectedSnapshot.chatId) !== str(resolved.chat.id)) {
+      throw new Error('聊天已切换，世界书快照已过期，请重新读取后重试')
+    }
+    if (Number(expectedSnapshot.lifecycleRevision || 0) !== Math.max(0, Number(resolved.chat.tavernHelperLifecycleRevision) || 0)) {
+      throw new Error('聊天历史版本已变化，世界书快照已过期，请重新读取后重试')
+    }
+    if (str(expectedSnapshot.name) !== resolved.logicalName) {
+      throw new Error('世界书名称已变化，请重新读取后重试')
+    }
+    if (str(expectedSnapshot.resourceKey) !== worldbookKey(resolved.record)
+      || (expectedSnapshot.source !== undefined && worldbookSourceKey(expectedSnapshot.source) !== worldbookSourceKey(resolved.record.source))
+      || str(expectedSnapshot.binding) !== resolved.bindingIdentity) {
+      throw new Error('世界书绑定或存储资源已变化，请重新读取后重试')
+    }
+    if (expectedSnapshot.baseline !== undefined
+      && !isDeepStrictEqual(expectedSnapshot.baseline, expectedWorldInfo?.entries)) {
+      throw new Error('世界书读取快照与基线不一致，请重新读取后重试')
+    }
+    if (expectedSnapshot.version !== undefined
+      && str(expectedSnapshot.version) !== worldbookContentDigest({ source: resolved.record.source, document: expectedWorldInfo })) {
+      throw new Error('世界书读取版本与基线不一致，请重新读取后重试')
+    }
+  }
+
+  function worldbookHasCallerUidChanges(base, desired) {
+    const before = worldbookEntries(base), wanted = worldbookEntries(desired)
+    if (!before || !wanted) return false
+    for (const key of Object.keys(before)) if (!Object.hasOwn(wanted, key)) return true
+    for (const key of Object.keys(wanted)) if (!Object.hasOwn(before, key)) return true
+    return false
+  }
+
+  function assertStWorldInfoDocument(document) {
+    const entries = worldbookEntries(document)
+    if (!entries) throw new Error('世界书 entries 对象无效')
+    const ids = new Set()
+    for (const [key, entry] of Object.entries(entries)) {
+      if (!isPlainObj(entry) || !Number.isSafeInteger(entry.uid) || entry.uid < 0
+        || String(entry.uid) !== key || ids.has(entry.uid)) {
+        throw new Error('世界书条目编号无效或重复')
+      }
+      ids.add(entry.uid)
+    }
+  }
+
   async function loadWorldInfo(sessionId, name) {
-    const resolved = await worldbookRecord(sessionId, name, false, undefined, true)
-    return { worldInfo: await exportBoundWorldbook(resolved.record) }
+    const resolved = await resolveStWorldInfoRecord(sessionId, name)
+    return {
+      worldInfo: resolved.exported,
+      snapshot: stWorldbookSnapshot(resolved.chat, resolved.record, resolved.exported, resolved.bindingIdentity, resolved.logicalName),
+    }
   }
 
   const ST_POSITION_CODE = Object.freeze({
@@ -891,6 +1088,7 @@ export function createTavernScriptHostAdapter(options = {}) {
         const locator = locatorOfBook(existing)
         if (locator && typeof options.worldBooks.replaceNative === 'function') {
           await options.worldBooks.replaceNative(locator, stDoc)
+          compatNamedWorldbooks.set(bookName, locator)
           writtenWorldbooks.delete(str(sessionId))
           return { created: true, updated: true, name: str(existing.name || existing.displayName || bookName).trim(), path: existing.path || null }
         }
@@ -899,6 +1097,7 @@ export function createTavernScriptHostAdapter(options = {}) {
         name: bookName.endsWith('.json') ? bookName : `${bookName}.json`,
         text: JSON.stringify(stDoc, null, 2),
       })
+      if (imported?.path) compatNamedWorldbooks.set(bookName, { kind: 'standalone', path: imported.path })
       writtenWorldbooks.delete(str(sessionId))
       return {
         created: true,
@@ -1033,15 +1232,49 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
   }
 
-  async function saveWorldInfo(sessionId, name, worldInfo, expectedWorldInfo) {
+  async function saveWorldInfo(sessionId, name, worldInfo, expectedWorldInfo, expectedSnapshot) {
     if (!expectedWorldInfo) throw new Error('保存前请先读取世界书')
-    return withLockedWorldbook(sessionId, name, false, async (resolved, transaction) => {
+    const initial = await resolveStWorldInfoRecord(sessionId, name)
+    return await serializeMutation(worldbookKey(initial.record), async () => {
+      const resolved = await resolveStWorldInfoRecord(sessionId, name)
+      if (worldbookKey(resolved.record) !== worldbookKey(initial.record)) {
+        throw new Error('世界书绑定已变化，请重新读取后重试')
+      }
+      assertStWorldInfoSnapshot(expectedSnapshot, resolved, expectedWorldInfo)
       const current = await exportBoundWorldbook(resolved.record)
+      assertStWorldInfoDocument(worldInfo)
+      if (worldbookHasCallerUidChanges(expectedWorldInfo, worldInfo)) {
+        throw new Error('世界书保存不能新增或删除条目 UID，请使用 TavernHelper 世界书 API')
+      }
       const merged = isDeepStrictEqual(current, expectedWorldInfo) ? worldInfo : mergeWorldbookWrite(expectedWorldInfo, current, worldInfo)
       if (!merged) throw new Error('世界书已被其他操作修改，请重新读取后重试')
-      if (transaction && !resolved.record.localChatId) throw new Error('MVU 结算事务不能修改跨存储的世界书')
-      const updated = await recordSave(sessionId, resourceSaveSummary('worldbook', worldbookScope(resolved.record), current.entries, merged.entries, true), () => updateBoundWorldbook(resolved, {}, merged))
-      return { updated: true, worldbook: projectTavernHelperWorldbook(updated.view), worldInfo: await exportBoundWorldbook(updated) }
+      if (resolved.transaction && !resolved.record.localChatId) throw new Error('MVU 结算事务不能修改跨存储的世界书')
+      const changed = !isDeepStrictEqual(current, merged)
+      const updated = !changed
+        ? resolved.record
+        : await recordSave(sessionId, resourceSaveSummary('worldbook', worldbookScope(resolved.record), current.entries, merged.entries, true),
+          () => updateBoundWorldbook(resolved, {}, merged))
+      if (changed) writtenWorldbooks.delete(str(sessionId))
+      const finalDocument = changed ? await exportBoundWorldbook(updated) : current
+      const { binding } = await currentWorldbookBinding(resolved.chat)
+      const bindingIdentity = worldbookBindingIdentity(resolved.chat, binding)
+      const result = {
+        updated: true,
+        changed,
+        worldInfo: finalDocument,
+        snapshot: stWorldbookSnapshot(
+          resolved.chat,
+          updated,
+          finalDocument,
+          bindingIdentity,
+          worldInfoLogicalName(name, finalDocument, updated),
+        ),
+      }
+      // Named books in a multi-book binding are not the game's merged
+      // projection; returning one as `worldbook` would replace the helper
+      // context's bound-book descriptor.
+      if (resolved.full) result.worldbook = projectTavernHelperWorldbook(updated.view)
+      return result
     })
   }
 
