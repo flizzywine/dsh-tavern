@@ -141,4 +141,4 @@ const prompt = role.turn({events: [], current: '第一轮', task: '说一句提�
 
 `selfId` 要与某个席位的 `id` 值和类型一致。`cast` 的 `profile` 放素材人物资料，`persona` 放玩家补充，都是全桌可见的人设。只传该席位能知道的事件和秘密；发言长度、合法行动与输出格式由玩法指定。不要把 `system`、私密结果或模型原文直接传给界面。
 
-角色需要单独的配音文本时，在宿主端调用 `await ctx.tavern.getStageVoicePrompt({gameId, speaker, figure})`，`figure` 用选定的 `{packId, figureId}`，按名字匹配时省略。返回 `null` 不追加配音要求；否则把 `language` 和 `instructions` 交给写台词的模型。把显示正文放在 `lines[].text`，朗读文本放在 `lines[].voiceText`，不把两段拼到字幕里。这个调用不是合成或试听。
+角色需要单独的配音文本时，在宿主端调用 `await ctx.tavern.getStageVoicePrompt({gameId, speaker, figure, names})`，`figure` 用选定的 `{packId, figureId}`，按名字匹配时省略；`names` 可传同桌全部名字（最多 24 个），读音词典里这些名字的读法会写进 `instructions`。返回 `null` 不追加配音要求；否则把 `language` 和 `instructions` 交给写台词的模型。把显示正文放在 `lines[].text`，朗读文本放在 `lines[].voiceText`，不把两段拼到字幕里。这个调用不是合成或试听。

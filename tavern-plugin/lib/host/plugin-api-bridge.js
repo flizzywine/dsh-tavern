@@ -87,6 +87,7 @@ export function createPluginApiBridge({
   assetPacks,
   speakLine,
   speechBridge,
+  voiceService,
   assetGeneration,
   tavernSkills,
   addPluginSkillRoot,
@@ -312,6 +313,8 @@ export function createPluginApiBridge({
     replyStreamRewriters,
     logger: console,
     stageVoiceLanguage: (cardPath, speaker) => stageRuntime.assets.leaseVoiceLanguage(cardPath, speaker),
+    // With voices off nothing is spoken, so there is nothing to read.
+    voiceNameReadings: async (names, language) => (await voiceService()?.nameReadings({names, language})) ?? [],
     resolveStageFigures: (names, cardPath) => stageRuntime.assets.resolveLeaseFigures(names, cardPath),
     // The asset packs a card plays with: its own and the ones every card uses.
     async cardAssetPacks(cardPath) {

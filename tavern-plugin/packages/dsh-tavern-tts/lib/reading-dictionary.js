@@ -63,6 +63,17 @@ export function validateReadingEntries(entries) {
   return entries
 }
 
+// The same preset, for a model that writes a line's voice text itself: the entries of the voice language whose written
+// form appears in one of the given names (若叶睦 → 若叶睦 and 睦), so kana the model writes follow the dictionary too.
+export function readingsWithin(list = [], names = [], language) {
+  const wanted = readingLanguage(language), rows = new Map()
+  for (const entry of list) {
+    if (entry.language !== wanted) continue
+    for (const form of entry.forms) if (!rows.has(form) && names.some(name => name.includes(form))) rows.set(form, entry.reading)
+  }
+  return [...rows].map(([form, reading]) => ({form, reading}))
+}
+
 // one list — the active global preset (there is no per-card dictionary any more).
 export function compileReadingDictionary(list = []) {
   const byLanguage = new Map()
