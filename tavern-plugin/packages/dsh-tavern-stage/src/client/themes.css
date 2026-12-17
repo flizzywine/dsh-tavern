@@ -5780,6 +5780,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* (a game's field: its words in the bar's own band, so 发送 stands on y over the band's bottom) */
 .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices.has-field > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
   margin-block-end: calc(var(--art-choice-d) * var(--cu) - var(--gal-ui-choice-tool) / 2); }
+.fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-tool]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
+  top: auto; bottom: calc((var(--art-choice-h) - var(--art-choice-y)) * var(--cu) - var(--gal-ui-choice-tool) / 2); translate: none; }
 /* A bar that grows with its lines (art.choices.field grow) keeps 发送 at its middle, beside the + on its other end (owner 12-10:
    「最右边的发送按钮也得竖向居中吧」). */
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-field=grow]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool { align-self: center; margin-block: 0; }
