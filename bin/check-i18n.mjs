@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { missingClientKeys } from './extract-client-i18n.mjs'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -91,6 +92,11 @@ async function main() {
   console.log(`i18n summary: ${translated}/${zhKeys.length} translated (${pct}%), ${untranslated.length} pending`)
 
   let failed = false
+  const missingInZh = await missingClientKeys(zh)
+  if (missingInZh.length) {
+    console.error('Missing client translations in zh.json:', missingInZh.join(', '))
+    failed = true
+  }
   if (missingInEn.length) {
     console.error(`Missing in en.json (${missingInEn.length}): ${missingInEn.slice(0, 10).join(', ')}`)
     failed = true
