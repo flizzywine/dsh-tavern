@@ -582,6 +582,12 @@ function stageSkinArt(document, files, entry = '') {
                 Object.assign(tokens,{'--art-np-latin-x':String(l.x),'--art-np-latin-y':String(l.y),'--art-np-latin-size':String(l.size),'--art-np-latin-spacing':(l.spacing || 0) + 'em'});
                 if (l.color) tokens['--art-np-latin-color']=l.color;
             }
+            // mood: the line's 差分 label after the name on the plate's line (theme.css «art name mood»)
+            if (plate.mood) {
+                const m=plate.mood; marks['data-fk-skin-art-name-mood']='';
+                Object.assign(tokens,{'--art-np-mood-gap':String(m.gap || 0),'--art-np-mood-size':String(m.size),'--art-np-mood-color':m.color,
+                    '--art-np-mood-weight':String(m.weight || 500),'--art-np-mood-spacing':(m.spacing || 0) + 'em','--art-np-mood-dy':String(m.dy || 0)});
+            }
             if (plate.initials) {
                 const i=plate.initials;
                 marks['data-fk-skin-art-initials']='';

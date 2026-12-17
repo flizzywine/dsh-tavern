@@ -4264,6 +4264,12 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     /* the layer lies outside its plate, over the face window: the plate stands above a front frame (.fork-gal-side z 1) and does
        not clip it (an image plate's overflow; its name still clips itself across) */
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name-latin]:not(.is-film) :is(.fork-gal-box.fork-gal-box, .fork-gal-box.fork-gal-box[data-speaker-side]) .fork-gal-name { z-index: 2; overflow: visible; }
+    /* art name mood (art.nameplate.mood): the line's 差分 label after the name on the plate's line, --art-np-mood-gap past it and
+       --art-np-mood-dy off the plate's centre line, in its own size, ink and weight (the layouts' mood pill stays hidden otherwise). */
+    .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name-mood][data-fk-skin-layout]:not(.is-film) .fork-gal-box .fork-gal-name > .fork-gal-name-mood {
+      position: relative; top: calc(var(--art-np-mood-dy) * var(--art-u)); display: block; flex: none; margin: 0 0 0 calc(var(--art-np-mood-gap) * var(--art-u)); padding: 0;
+      border: 0; border-radius: 0; background: none; color: var(--art-np-mood-color); -webkit-text-stroke: 0;
+      font-size: calc(var(--art-np-mood-size) * var(--art-u)); font-weight: var(--art-np-mood-weight); line-height: 1; letter-spacing: var(--art-np-mood-spacing); white-space: nowrap; }
   }
   /* the lamp's motion (art.textbox.lamp.motion over --art-lamp-t): blink = an ▶AUTO lamp on for 16 of every 31 frames
      (51.6% of the period, a hard toggle); spin = an auto ring, one counter-clockwise turn eased in and out (its Unity curve 3t²-2t³). */
