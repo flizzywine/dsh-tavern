@@ -47,9 +47,7 @@ function createIndexedArrayApi(options = {}) {
             },
             has(target, key) { return index(key) ? Boolean(lookup(root, Number(key))) : Reflect.has(target, key); },
             ownKeys() {
-                const keys = [];
-                for (let id = 0; id < length; id++) if (lookup(root, id)) keys.push(String(id));
-                return [...keys, 'length'];
+                return [...walk(root, 6, 0)].map(([id]) => String(id)).concat('length');
             },
             getOwnPropertyDescriptor(target, key) {
                 if (index(key)) {
@@ -67,6 +65,23 @@ function createIndexedArrayApi(options = {}) {
         return array;
     }
     function leaf(value) { return { value, count: 1, validCount: valid(value) ? 1 : 0, eligible: eligible(value) ? 1 : 0, bytes: 48 + measure(value), max: maximum(value) }; }
+    function* walk(node, depth, prefix) {
+        if (!node) return;
+        if (depth < 0) { yield [prefix, node.value]; return; }
+        for (let digit = 0; digit < node.slots.length; digit++) {
+            if (node.slots[digit]) yield* walk(node.slots[digit], depth - 1, prefix + digit * width(depth));
+        }
+    }
+    function entries(source) { return walk(states.get(source)?.root, 6, 0); }
+    function fromEntries(entries, length) {
+        checkLength(length);
+        let root;
+        for (const [id, value] of entries) {
+            if (!Number.isInteger(id) || id < 0 || id >= length) throw new Error('Invalid indexed array position');
+            root = put(root, 6, id, leaf(value), true);
+        }
+        return view(root, length);
+    }
     function from(source) {
         if (states.has(source)) return source;
         checkLength(source.length);
@@ -151,6 +166,6 @@ function createIndexedArrayApi(options = {}) {
         return state && { length: state.length, complete: (state.root?.validCount || 0) === state.length, eligible: state.root?.eligible || 0,
             count: state.root?.count || 0, bytes: state.root?.bytes || 0 };
     }
-    return { from, update, previous, rank, select, info, changed, maximum: source => states.get(source)?.root?.max ?? -Infinity };
+    return { from, fromEntries, entries, update, previous, rank, select, info, changed, maximum: source => states.get(source)?.root?.max ?? -Infinity };
 }
 export { createIndexedArrayApi };

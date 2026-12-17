@@ -1384,9 +1384,9 @@ export async function apply(ctx, config) {
     },
     resolveTemplateWindow: createTemplateWindowReader({ links: readSessionMap, readWindow: chatPersistence.readWindow, access: { issue: input => helperHistoryAccess.issue(input) }, historyFrom: sessionId => templateHistoryFrom.get(sessionId) }),
     resolveChatSlice: chatSliceForSession,
-    resolveChatSliceAt: async (sessionId,revision,indices) => {
+    resolveChatSliceAt: async (sessionId,revision,indices,fields) => {
       const chatId=(await readSessionMap())[sessionId]
-      const selected=chatId && await readRowsAt(chatPersistence.readWindow,chatId,revision,indices)
+      const selected=chatId && await readRowsAt(chatPersistence.readWindow,chatId,revision,indices,fields && [...fields,'backgroundConfigVersion','conversationFeaturesVersion'])
       if(!selected || selected.chat.sessionId!==sessionId || selected.chat.backgroundConfigVersion!==1 || selected.chat.conversationFeaturesVersion!==1)return undefined
       return {...selected,chat:normalizeChat(selected.chat)}
     },

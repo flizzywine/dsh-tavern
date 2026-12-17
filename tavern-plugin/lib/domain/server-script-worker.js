@@ -323,7 +323,7 @@ async function start(sessionId) {
     const view = result.view
     if (view && !view.historyWindow?.onDemand && !view.tavernHelper?.historyAccess
       && (view.historyWindow || view.tavernHelper?.messagesPending)) return load({ fullView: true })
-    return result.view && result.view.historyWindow ? { ...result, view: exports.expandTavernOpeningWindow(result.view) } : result
+    return result
   }
   const liveView = exports.createLiveTavernViewModule({ deduplicateViews: true, loadTimeoutMs: 30000, cacheRetentionMs: 600000, timeoutRetryDelayMs: 5000, load: readView, shouldPoll: () => false, pollWhileBusy: false })
   const signals = {
