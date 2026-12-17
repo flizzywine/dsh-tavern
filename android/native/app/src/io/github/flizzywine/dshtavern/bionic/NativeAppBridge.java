@@ -16,7 +16,8 @@ import java.util.Locale;
  *   <li>触感与音效：转发至 {@link HapticSoundEngine}，按马达档位自动分级；</li>
  *   <li>当前会话同步：前端切会话时上报 {@code sessionId}，供 {@link SessionNotifier} 精准抑制前台正在阅读的同会话弹窗；</li>
  *   <li>温控同步：系统进入轻量降载态时，原生主动向页面同步 {@code data-dsh-thermal="light"} 与自定义事件；</li>
- *   <li>全面屏安全区同步：向页面注入 {@code --dsha-safe-area-inset-*}（CSS 像素）并提供同步查询接口，兼容所有 Android 11–15 WebView。</li>
+ *   <li>全面屏安全区同步：向页面注入 {@code --dsha-safe-area-inset-*}（CSS 像素）并提供同步查询接口，兼容所有 Android 11–15 WebView；</li>
+ *   <li>软键盘逐帧跟随同步：配合 {@code WindowInsetsAnimation.Callback} 按帧向页面推送 IME 高度与安全区基准，避免 WebView 整框重排导致的延迟跳动。</li>
  * </ul>
  */
 final class NativeAppBridge {
@@ -30,6 +31,20 @@ final class NativeAppBridge {
     private volatile float safeBottom;
     private volatile float safeLeft;
     private volatile boolean safeAreaInitialized;
+    private volatile boolean imeSyncEnabled;
+    private volatile float imeHeightCss;
+    private volatile float imeTargetCss;
+    private volatile boolean imeAnimating;
+    private volatile float restSafeBottomCss;
+    private volatile boolean imeStateInitialized;
+    private volatile Runnable onImeSyncChanged;
+    private boolean imeJsInFlight;
+    private boolean imeJsPending;
+    private float pendingImeHeight;
+    private float pendingImeTarget;
+    private boolean pendingImeAnimating;
+    private float pendingRestSafeBottom;
+    private boolean pendingFromNativeAnim;
 
     NativeAppBridge(Context context, WebView web) {
         this.appContext = context.getApplicationContext();
@@ -38,6 +53,134 @@ final class NativeAppBridge {
 
     void attach() {
         web.addJavascriptInterface(new Api(), JS_BRIDGE_NAME);
+    }
+
+    void setOnImeSyncChanged(Runnable listener) {
+        this.onImeSyncChanged = listener;
+    }
+
+    boolean isImeSyncEnabled() {
+        return imeSyncEnabled;
+    }
+
+    /** 页面重新导航时重置逐帧同步协商位，等待新文档脚本重新认领（兼容旧运行时或降级页面）。 */
+    void resetImeSyncForNavigation() {
+        imeSyncEnabled = false;
+        main.post(() -> {
+            imeJsInFlight = false;
+            imeJsPending = false;
+        });
+    }
+
+    static float computeImeCssPx(int imeBottomPx, float density) {
+        if (imeBottomPx <= 0) return 0f;
+        float d = (Float.isFinite(density) && density > 0f) ? density : 1f;
+        return round2(imeBottomPx / d);
+    }
+
+    static String formatJsNumber(float value) {
+        float v = round2(value);
+        if (v == 0f) return "0";
+        int whole = Math.round(v);
+        if (Math.abs(v - whole) < 0.005f) return Integer.toString(whole);
+        String s = String.format(Locale.US, "%.2f", v);
+        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    /**
+     * 构造向页面推送单帧 IME 高度的轻量脚本。
+     * 动画热路径直接调用 {@code window.__dshNativeImeFrame}，避免每帧分配 CustomEvent；
+     * 停稳态（{@code !animating}）或页面尚未注册直连回调时再派发 {@code dsh-tavern:ime} 事件。
+     */
+    static String buildImePushJs(
+            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
+        String h = formatJsNumber(heightCss);
+        String t = formatJsNumber(targetCss);
+        String sb = formatJsNumber(restSafeBottomCss);
+        String anim = animating ? "true" : "false";
+        String nativeAnim = fromNativeAnim ? "true" : "false";
+        return "(function(){try{"
+                + "var st={height:" + h + ",target:" + t + ",animating:" + anim
+                + ",restSafeBottom:" + sb + ",fromNativeAnim:" + nativeAnim + "};"
+                + "window.__dshNativeImeState=st;"
+                + "if(typeof window.__dshNativeImeFrame==='function'){"
+                + "window.__dshNativeImeFrame(" + h + "," + t + "," + anim + "," + sb + "," + nativeAnim + ");"
+                + "}"
+                + (animating
+                ? ""
+                : "window.dispatchEvent(new CustomEvent('dsh-tavern:ime',{detail:st}));")
+                + "}catch(e){}})()";
+    }
+
+    /**
+     * 向 WebView 推送当前软键盘帧（主线程同步直发 + 在途合并，避免渲染进程繁忙时积压陈旧帧）。
+     */
+    void pushImeFrame(
+            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
+        float h = round2(heightCss);
+        float t = round2(targetCss);
+        float sb = round2(restSafeBottomCss);
+        boolean changed = !imeStateInitialized
+                || h != imeHeightCss
+                || t != imeTargetCss
+                || animating != imeAnimating
+                || sb != restSafeBottomCss;
+        imeHeightCss = h;
+        imeTargetCss = t;
+        imeAnimating = animating;
+        this.restSafeBottomCss = sb;
+        imeStateInitialized = true;
+        if (!changed && animating) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            enqueueImeJsOnMain(h, t, animating, sb, fromNativeAnim);
+        } else {
+            main.post(() -> enqueueImeJsOnMain(h, t, animating, sb, fromNativeAnim));
+        }
+    }
+
+    private void enqueueImeJsOnMain(
+            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
+        if (imeJsInFlight) {
+            pendingImeHeight = heightCss;
+            pendingImeTarget = targetCss;
+            pendingImeAnimating = animating;
+            pendingRestSafeBottom = restSafeBottomCss;
+            pendingFromNativeAnim = fromNativeAnim;
+            imeJsPending = true;
+            return;
+        }
+        dispatchImeJsOnMain(heightCss, targetCss, animating, restSafeBottomCss, fromNativeAnim);
+    }
+
+    private void dispatchImeJsOnMain(
+            float heightCss, float targetCss, boolean animating, float restSafeBottomCss, boolean fromNativeAnim) {
+        String js = buildImePushJs(heightCss, targetCss, animating, restSafeBottomCss, fromNativeAnim);
+        imeJsInFlight = true;
+        try {
+            web.evaluateJavascript(js, value -> {
+                imeJsInFlight = false;
+                if (imeJsPending) {
+                    imeJsPending = false;
+                    dispatchImeJsOnMain(
+                            pendingImeHeight,
+                            pendingImeTarget,
+                            pendingImeAnimating,
+                            pendingRestSafeBottom,
+                            pendingFromNativeAnim);
+                }
+            });
+        } catch (Exception ignored) {
+            imeJsInFlight = false;
+            imeJsPending = false;
+        }
+    }
+
+    /** 页面加载完成后补推一次最新停稳 IME 状态。 */
+    void repushImeState() {
+        if (!imeStateInitialized || !imeSyncEnabled) return;
+        pushImeFrame(imeHeightCss, imeTargetCss, imeAnimating, restSafeBottomCss, false);
     }
 
     private static float round2(float value) {
@@ -148,6 +291,7 @@ final class NativeAppBridge {
                         .put("thermalThrottled", thermal.isThrottled())
                         .put("thermalStatus", thermal.currentStatus())
                         .put("edgeToEdge", true)
+                        .put("imeAnimationSync", true)
                         .toString();
             } catch (Exception e) {
                 return "{}";
@@ -167,6 +311,29 @@ final class NativeAppBridge {
             } catch (Exception e) {
                 return "{}";
             }
+        }
+
+        @JavascriptInterface
+        public String getImeState() {
+            try {
+                return new JSONObject()
+                        .put("height", imeHeightCss)
+                        .put("target", imeTargetCss)
+                        .put("animating", imeAnimating)
+                        .put("restSafeBottom", restSafeBottomCss)
+                        .put("imeSyncEnabled", imeSyncEnabled)
+                        .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void setImeSyncEnabled(boolean enabled) {
+            if (imeSyncEnabled == enabled) return;
+            imeSyncEnabled = enabled;
+            Runnable cb = onImeSyncChanged;
+            if (cb != null) main.post(cb);
         }
 
         @JavascriptInterface

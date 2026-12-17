@@ -235,7 +235,8 @@
 			const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 			const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 			const reserved = new Set(["message_id", "message", "mes", "role", "is_user", "is_system", "name", "send_date", "swipe_id", "swipes", "swipes_data", "variables", "pluginData", "original_avatar", "force_avatar"]);
-			let chat = [], metadata = {}, rows = [], metadataBase = {}, metadataRevision = 0;
+			let rows = new Map(), count = 0, metadata = {}, metadataBase = {}, metadataRevision = 0;
+            let exposed, descriptors, replacements;
 			let binding = "", chatId = "", lifecycleRevision = 0, lastRevision = -1;
 			let tail = Promise.resolve(), saving = false, deferred = null;
 			function keyOf(value) { return String(value.chatId || "") + ":" + Number(value.lifecycleRevision || 0); }
@@ -273,60 +274,96 @@
 				return core;
 			}
 			function identity(core) { return [core.message_id, core.role, core.message, core.swipe_id, core.swipes]; }
-			function layoutMatches() { return exposedLayoutMatches() && chat.length === rows.length && rows.every((row, index) => chat[index] === row.view); }
-			function dirty() { return !layoutMatches() || !same(metadata, metadataBase) || rows.some(row => !row.core.stub && (!same(pluginData(row.view), row.base) || !same(row.view.variables, row.variablesBase))); }
+            function rowLayoutMatches(id) {
+                const actual = Object.getOwnPropertyDescriptor(exposed, String(id));
+                const expected = descriptors?.[id];
+                return actual && (expected
+                    ? actual.get === expected.get && actual.set === expected.set && !replacements.has(id)
+                    : actual.value === rows.get(id)?.view);
+            }
+            function layoutMatches() {
+                if (!exposed) return true;
+                if (exposed.length !== count) return false;
+                for (let id = 0; id < count; id++) if (!rowLayoutMatches(id)) return false;
+                return true;
+            }
+            function rowDirty(row) {
+                return !row.core.stub && (!same(pluginData(row.view), row.base) || !same(row.view.variables, row.variablesBase));
+            }
+            function dirty() {
+                return !layoutMatches() || !same(metadata, metadataBase) || [...rows.values()].some(rowDirty);
+            }
+            function mergeRow(message, revision, acknowledged) {
+                const core = coreOf(message), remote = copy(message.pluginData || {});
+                const row = rows.get(core.message_id);
+                if (!row || !same(identity(row.core), identity(core))) {
+                    const view = copy(remote);
+                    for (const key of Object.keys(core)) set(view, key, core[key]);
+                    return { view, core, base: remote, revision, variablesBase: core.variables,
+                        variablesRevision: revision, observedRevision: revision, exposed: row?.exposed };
+                }
+                const ack = acknowledged?.messages.find(item => item.message_id === core.message_id);
+                mergeView(row.view, ack ? ack.data : row.base, remote, key => !reserved.has(key));
+                const variableAck = acknowledged?.variableUpdates?.find(item => item.message_id === core.message_id);
+                const priorCore = {...row.core, variables: variableAck ? copy(row.variablesBase) : row.variablesBase};
+                if (variableAck) priorCore.variables[variableAck.swipe_id] = copy(variableAck.data);
+                mergeView(row.view, priorCore, core, key => reserved.has(key));
+                if (variableAck || same(row.view.variables, core.variables)) {
+                    row.variablesBase = core.variables;
+                    row.variablesRevision = revision;
+                }
+                row.core = core;
+                row.observedRevision = revision;
+                if (ack || same(pluginData(row.view), remote)) { row.base = remote; row.revision = revision; }
+                return row;
+            }
 			function sync(value, acknowledged, variableDelta) {
-				if (!value) return;
-				if (saving && !acknowledged) {
-					if (!deferred || keyOf(value) !== keyOf(deferred) || Number(value.stateRevision || 0) >= Number(deferred.stateRevision || 0)) deferred = copy(value);
-					return;
-				}
-				const nextBinding = keyOf(value), revision = Number(value.stateRevision || 0);
-				if (binding !== nextBinding) {
-					if (binding && dirty()) console.warn("聊天或历史版本已切换，未保存的插件编辑已隔离，请在当前聊天重新操作");
-					chat = []; rows = []; metadata = {}; metadataBase = {}; metadataRevision = revision; lastRevision = -1;
-					binding = nextBinding;
-				}
-				if (revision < lastRevision && !acknowledged) return;
-				chatId = String(value.chatId || ""); lifecycleRevision = Number(value.lifecycleRevision || 0);
+                if (!value) return;
+                if (saving && !acknowledged) {
+                    if (!deferred || keyOf(value) !== keyOf(deferred.value) || Number(value.stateRevision || 0) >= Number(deferred.value.stateRevision || 0)) deferred = {value, variableDelta};
+                    return;
+                }
+                const nextBinding = keyOf(value), revision = Number(value.stateRevision || 0);
+                if (binding !== nextBinding) {
+                    if (binding && dirty()) console.warn("聊天或历史版本已切换，未保存的插件编辑已隔离，请在当前聊天重新操作");
+                    rows = new Map(); count = 0; exposed = descriptors = replacements = undefined;
+                    metadata = {}; metadataBase = {}; metadataRevision = revision; lastRevision = -1;
+                    binding = nextBinding;
+                }
+                if (revision < lastRevision && !acknowledged) return;
+                chatId = String(value.chatId || ""); lifecycleRevision = Number(value.lifecycleRevision || 0);
+                const messages = value.messages || [];
                 const variablesOnly = variableDelta && !acknowledged && revision === variableDelta.stateRevision
                     && lastRevision === (variableDelta.kind === 'transaction' ? variableDelta.stateRevision : variableDelta.baseRevision)
-                    && rows.length === (value.messages || []).length;
-                const changedRows = variableDelta?.version === 2 ? new Set((variableDelta.messages || []).map(m=>m.message_id)) : new Set([variableDelta?.messageId]);
-                function mergeRow(message, index) {
-                    if(message?.stub && rows[index] && !rows[index].core.stub && options.readMessage
-                        && !same(pluginData(rows[index].view),rows[index].base)) message=options.readMessage(index);
-					const core = coreOf(message), remote = copy(message.pluginData || {});
-					let row = rows[index];
-					if (!row || !same(identity(row.core), identity(core))) {
-						const view = copy(remote); for (const key of Object.keys(core)) set(view, key, core[key]);
-						return { view: view, core: core, base: remote, revision: revision, variablesBase: core.variables, variablesRevision: revision };
-					}
-					const ack = acknowledged && acknowledged.messages.find(item => item.message_id === core.message_id);
-					mergeView(row.view, ack ? ack.data : row.base, remote, key => !reserved.has(key));
-					const variableAck = acknowledged && (acknowledged.variableUpdates || []).find(item => item.message_id === core.message_id);
-                    const priorCore = Object.assign({}, row.core, { variables: variableAck ? copy(row.variablesBase) : row.variablesBase });
-                    if (variableAck) priorCore.variables[variableAck.swipe_id] = copy(variableAck.data);
-                    mergeView(row.view, priorCore, core, key => reserved.has(key));
-                    if (variableAck || same(row.view.variables, core.variables)) { row.variablesBase = core.variables; row.variablesRevision = revision; }
-					row.core = core;
-					if (ack || same(pluginData(row.view), remote)) { row.base = remote; row.revision = revision; }
-					return row;
-                }
+                    && count === messages.length;
                 if (variablesOnly) {
-                    // Preserve arbitrary unsaved plugin edits, including an invalid
-                    // layout elsewhere. Full save still checks every row; a receipt
-                    // must neither scan nor silently repair untouched plugin data.
-                    if (chat.length !== rows.length || [...changedRows].some(id => !rows[id] || chat[id] !== rows[id].view)) return;
-                    for (const id of changedRows) {
-                        rows[id] = mergeRow(value.messages[id], id);
-                        chat[id] = rows[id].view;
+                    const changed = variableDelta.version === 2 ? (variableDelta.messages || []) : variableDelta.message ? [variableDelta.message] : [];
+                    if (exposed && exposed.length !== count) return;
+                    for (const row of changed) {
+                        const id = row.message_id, source = messages[id];
+                        if (exposed && !rowLayoutMatches(id)) continue;
+                        if (source) rows.set(id, mergeRow(source, revision));
+                        else if (rows.has(id)) {
+                            const oldFloor = options.decorateMessage ? options.decorateMessage(copy(row)) : row;
+                            rows.set(id, mergeRow(oldFloor, revision));
+                        }
+                        if (exposed && !descriptors) exposed[id] = rows.get(id)?.view;
                     }
                 } else {
-                    if (!layoutMatches()) return;
-                    rows = (value.messages || []).map(mergeRow);
-                    chat.splice(0, chat.length, ...rows.map(row => row.view));
-                    refreshExposed();
+                    const validLayout = layoutMatches();
+                    if (!validLayout && !acknowledged) return;
+                    const present = new Set();
+                    const entries = options.messageEntries ? options.messageEntries(messages) : Object.entries(messages);
+                    for (const [, message] of entries) {
+                        if (!message || (message.stub && value.historyAccess)) continue;
+                        present.add(message.message_id);
+                        rows.set(message.message_id, mergeRow(message, revision, acknowledged));
+                    }
+                    for (const [id, row] of rows) {
+                        if (id >= messages.length || (!present.has(id) && !row.exposed && !rowDirty(row))) rows.delete(id);
+                    }
+                    count = messages.length;
+                    if (validLayout) refreshExposed();
                 }
 				const remoteMetadata = copy(value.chatMetadata || {}), ackMetadata = acknowledged && acknowledged.metadata;
 				mergeView(metadata, ackMetadata ? ackMetadata.data : metadataBase, remoteMetadata);
@@ -336,7 +373,7 @@
 			function snapshot() {
 				if (!layoutMatches()) throw new Error((globalThis.__dshTavernT?.("helperFacade.952fc140") ?? "saveChat 不支持新增、删除、替换或重排历史消息"));
 				const messages = [], variableUpdates = [];
-				for (const row of rows) {
+				for (const row of rows.values()) {
                     if (row.core.stub) continue;
 					for (const key of reserved) if (key !== "variables" && (own(row.view, key) !== own(row.core, key) || !same(row.view[key], row.core[key]))) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperFacade.e0893fc7", { p0: key }) : ("saveChat 不支持修改正文、身份或消息版本: " + key)));
                     if (!same(row.view.variables, row.variablesBase)) {
@@ -362,11 +399,17 @@
 					saving = true;
 					try {
 						const result = await request("saveTavernChatData", { request: submitted });
-						if (!result || result.updated !== true || !result.context) throw new Error((globalThis.__dshTavernT?.("helperFacade.cb13ec9e") ?? "插件聊天数据未保存"));
-						sync(result.context, submitted);
+                        const delta = result?.chatDataDelta || result?.contextDelta;
+						if (result?.updated !== true || (!delta && !result.context)) throw new Error((globalThis.__dshTavernT?.("helperFacade.cb13ec9e") ?? "插件聊天数据未保存"));
+                        if (delta) {
+                            const message = options.decorateMessage(copy(delta.message));
+                            const row = rows.get(message.message_id);
+                            if (row) rows.set(message.message_id, mergeRow(message, delta.stateRevision, submitted));
+                            sync(options.context(), undefined, result.contextDelta);
+                        } else sync(result.context, submitted);
 					} finally {
 						saving = false;
-						const pending = deferred; deferred = null; if (pending) sync(pending);
+						const pending = deferred; deferred = null; if (pending) sync(pending.value, undefined, pending.variableDelta);
 					}
 				});
 				tail = task;
@@ -378,43 +421,55 @@
 				if (reset) reconcile(metadata, values);
 				else for (const key of Object.keys(values)) set(metadata, key, values[key]);
 			}
-            let exposed, exposedFor, accessors=[];
-            function exposedLayoutMatches() {
-                if(exposedFor!==chat)return true;
-                if(exposed.length!==chat.length)return false;
-                return accessors.slice(0,chat.length).every((pair,id)=>{
-                    const descriptor=Object.getOwnPropertyDescriptor(exposed,String(id));
-                    return descriptor?.get===pair.get && descriptor?.set===pair.set;
-                });
-            }
             function refreshExposed() {
-                if(exposedFor!==chat)return;
-                const target=chat;
-                exposed.length=chat.length;
-                for(let id=0;id<chat.length;id++) {
-                    if(Object.hasOwn(exposed,id))continue;
-                    const pair={
+                if (!exposed) return;
+                const targetRows = rows, targetReplacements = replacements;
+                const previousLength = exposed.length;
+                exposed.length = count;
+                if (!descriptors) {
+                    for (const [id, row] of rows) exposed[id] = row.view;
+                    return;
+                }
+                descriptors.length = count;
+                for (let id = previousLength; id < count; id++) {
+                    const pair = {
                         get() {
-                            if(target===chat && rows[id]?.core.stub && chat[id]===rows[id].view && options.readMessage) {
-                                const source=options.readMessage(id), core=coreOf(source), remote=copy(source.pluginData || {});
-                                const view=copy(remote);for(const field of Object.keys(core))set(view,field,core[field]);
-                                rows[id]={view,core,base:remote,revision:lastRevision,variablesBase:core.variables,variablesRevision:lastRevision};chat[id]=view;
+                            if (targetReplacements.has(id)) return targetReplacements.get(id);
+                            let row = targetRows.get(id);
+                            if (targetRows === rows && (!row || row.core.stub || (!saving && row.observedRevision !== lastRevision))) {
+                                const source = options.readMessage(id);
+                                if (source) {
+                                    row = mergeRow(source, lastRevision);
+                                    targetRows.set(id, row);
+                                }
                             }
-                            return target[id];
+                            if (row) { row.exposed = true; return row.view; }
+                            // A retained array from a previous conversation cannot load into the new one.
+                            const stub = {message_id:id, stub:true};
+                            row = {view: coreOf(stub), core: stub};
+                            targetRows.set(id, row);
+                            return row.view;
                         },
-                        set(value) {target[id]=value;}
+                        set(value) {
+                            const row = targetRows.get(id);
+                            if (row && value === row.view) targetReplacements.delete(id);
+                            else targetReplacements.set(id, value);
+                        }
                     };
-                    accessors[id]=pair;
-                    Object.defineProperty(exposed,String(id),{...pair,enumerable:true,configurable:true});
+                    descriptors[id] = pair;
+                    Object.defineProperty(exposed, String(id), {...pair, enumerable:true, configurable:true});
                 }
             }
             function exposedChat() {
-                if(exposedFor===chat)return exposed;
-                exposedFor=chat;exposed=[];accessors=[];refreshExposed();
+                if (!exposed) {
+                    exposed = [];
+                    if (options.readMessage) { descriptors = []; replacements = new Map(); }
+                    refreshExposed();
+                }
                 return exposed;
             }
             sync(options.context());
-            return { sync: sync, save: save, updateMetadata: updateMetadata, chat: () => options.readMessage ? exposedChat() : chat, metadata: () => metadata };
+            return { sync, save, updateMetadata, chat: exposedChat, metadata: () => metadata };
 		}
 
 		function installTavernCompatibilityDiagnostics(options) {
@@ -462,7 +517,7 @@
 			const compatWorldInfoByName = new Map();
 			const functionTools = new Map();
 			const { window, copy, context, request: call, Popup: HelperPopup } = options;
-			const chatData = options.createChatData({ copy: copy, context: context, request: call, readMessage:options.readMessage });
+			const chatData = options.createChatData({ copy: copy, context: context, request: call, readMessage:options.readMessage, messageEntries:options.messageEntries, decorateMessage:options.decorateMessage });
             const localVariables = options.createLocalVariables({ context, request: call, copy, currentScript: options.currentScript, reportError: error => console.error(error) });
 			const isCompatWorldInfoCandidate = name => {
 				const key = String(name || "").trim();

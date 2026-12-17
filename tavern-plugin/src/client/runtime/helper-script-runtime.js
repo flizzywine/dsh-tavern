@@ -154,6 +154,8 @@
 				return root;
 			}
 			function decorateHelperContext(value, fallback, alreadyCloned) {
+                const api = applyTavernVariableReceipt.indexApi;
+                if (api.info(value?.messages)) value = packHelperContext(value);
 				const context = alreadyCloned && value && typeof value === "object"
 					? value
 					: clone(value && typeof value === "object" ? value : {});
@@ -165,16 +167,16 @@
 				context.playerName = String(context.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你"));
 				context.characterName = String(context.characterName || context.character && context.character.name || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
 				for (const message of Array.isArray(context.messages) ? context.messages : []) {
+                    if (!message) continue;
 					message.is_user = message.role === "user";
 					message.is_system = message.role === "system";
 					if (!message.name) message.name = message.is_user ? context.playerName : context.characterName;
 					message.mes = String(message.message || "");
 				}
-                context.messages = applyTavernVariableReceipt.indexApi.from(context.messages || []);
-				return context;
+                return indexTavernHelperMessages(context, api);
 			}
 			function helperContext(view, scripts) {
-				const context = clone(view && view.tavernHelper || {});
+				const context = clone(view?.historyWindow?.onDemand ? tavernHelperWindowContext(view) : view?.tavernHelper || {});
 				if (!context.scriptVariables || typeof context.scriptVariables !== "object") context.scriptVariables = {};
 				for (const script of scripts) if (!Object.prototype.hasOwnProperty.call(context.scriptVariables, script.id)) context.scriptVariables[script.id] = clone(script.data || {});
 				const character = clone(view && view.card || null);
@@ -187,10 +189,16 @@
 				if (!Object.prototype.hasOwnProperty.call(context, "worldbook")) context.worldbook = clone(view && view.tavernHelperWorldbook || null);
 				return decorateHelperContext(context, undefined, true);
 			}
+            function packHelperContext(context) {
+                const api = applyTavernVariableReceipt.indexApi;
+                if (!context.historyAccess) return {...context, messages: Array.from(context.messages)};
+                return {...context, messageWindowLength: context.messages.length,
+                    messages: Array.from(api.entries(context.messages), ([, row]) => row)};
+            }
 			function post(record, message) {
 				if (records.get(record.id) !== record || !record.loaded || record.reloading || !record.frame.contentWindow) return;
 				if (message.context && applyTavernVariableReceipt.indexApi.info(message.context.messages)) {
-                    message = {...message, context:{...message.context, messages:Array.from(message.context.messages)}};
+                    message = {...message, context:packHelperContext(message.context)};
                 }
                 record.frame.contentWindow.postMessage(Object.assign({ token: record.token }, message), "*");
 			}
@@ -326,7 +334,7 @@
 				if (!record.loaded || record.reloading || !record.subscriptionsReady || record.initializationFailed) return Promise.resolve(args);
 				const documentToken = record.token;
 				if (context && typeof context === "object" && context.contextWindow) {
-                    context = expandTavernOpeningWindow(context.contextWindow).tavernHelper;
+                    context = tavernHelperWindowContext(context.contextWindow);
                 }
 				if (context && typeof context === "object") {
                     if (context.contextDelta) {
@@ -596,7 +604,7 @@
 			}
             function refreshContext(record, context) {
                 const api = applyTavernVariableReceipt.indexApi, before = record.context;
-                const changed = before && before.chatId === context.chatId
+                const changed = !context.historyAccess && before && before.chatId === context.chatId
                     && before.lifecycleRevision === context.lifecycleRevision
                     && before.messages.length <= context.messages.length
                     ? api.changed(before.messages,context.messages) : null;
@@ -624,7 +632,7 @@
 				if (scripts.length === 0) { clear(); activeSessionId = nextSessionId; return; }
                 let record = records.get("shared");
                 const sourceIndex = createSessionViewReader.indexApi;
-                const sourceChanges = record && source && record.sourceHelper
+                const sourceChanges = !view?.historyWindow?.onDemand && record && source && record.sourceHelper
                     && view.chatId === record.context.chatId
                     && String(view.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) === record.committedContext?.playerName
                     && String(view.card?.name || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) === record.committedContext?.characterName
@@ -1049,7 +1057,7 @@
 						return Promise.resolve(invoke(data.method, mutationArgs, record.sessionId)).then(async function (result) {
                             if (!result || !currentDocument()) return result;
                             if (result.contextWindow) {
-                                const context = expandTavernOpeningWindow(result.contextWindow).tavernHelper;
+                                const context = tavernHelperWindowContext(result.contextWindow);
                                 if (isCurrentTavernHelperContext(record.context, context)) {
                                     record.context = decorateHelperContext(context, record.context);
                                     syncMvuDataReadiness(record);
@@ -1059,9 +1067,10 @@
                             const next = applyTavernVariableReceipt(record.context, result.contextDelta);
                             if (next === null) {
                                 const snapshot = await invoke("getTavernHelperContext", result.contextDelta.version === 2 ? {eventId:result.contextDelta.eventId} : {openingWindow: 1}, record.sessionId);
-                                const context = snapshot.contextWindow ? expandTavernOpeningWindow(snapshot.contextWindow).tavernHelper : snapshot.context;
+                                const context = snapshot.contextWindow ? tavernHelperWindowContext(snapshot.contextWindow) : snapshot.context;
                                 if (currentDocument() && context && isCurrentTavernHelperContext(record.context, context)) record.context = decorateHelperContext(context, record.context);
-                                return Object.assign({}, result, { contextDelta: undefined, context: snapshot.context, contextWindow: snapshot.contextWindow });
+                                return Object.assign({}, result, { contextDelta: undefined, context: snapshot.context, contextWindow: snapshot.contextWindow },
+                                    data.method === "saveTavernChatData" ? {chatDataDelta: result.contextDelta} : {});
                             }
                             record.context = next;
                             syncMvuDataReadiness(record);

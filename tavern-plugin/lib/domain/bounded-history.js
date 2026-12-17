@@ -105,7 +105,7 @@ export function createBoundedHistory({ links, readWindow, pageSize = 48, maxRows
 
 /** Header and named floors exactly as they were at `revision`; undefined when that
  * revision is no longer readable. Rows come back in ascending floor order. */
-export async function readRowsAt(readWindow, chatId, revision, indices) {
+export async function readRowsAt(readWindow, chatId, revision, indices, fields) {
   const sorted = [...new Set(indices)].sort((a, b) => a - b)
   if (sorted.some(index => !Number.isSafeInteger(index) || index < 0)) return undefined
   const rows = new Map()
@@ -118,7 +118,7 @@ export async function readRowsAt(readWindow, chatId, revision, indices) {
   }
   for (const [start, end] of groups.length ? groups : [[null, null]]) {
     const range = start === null ? { limit: 1 } : { limit: end - start + 1, before: end + 1 }
-    const headerFields = first ? { fields: ['_storageRevision'] } : { includeCheckpoints: true }
+    const headerFields = first ? { fields: ['_storageRevision'] } : fields ? { fields } : { includeCheckpoints: true }
     const window = await readPinnedWindow(readWindow, chatId, snapshot, { ...range, ...headerFields })
     if (!window || (start !== null && window.from !== start)) return undefined
     if (!first) { first = window; snapshot = windowSnapshot(first) }

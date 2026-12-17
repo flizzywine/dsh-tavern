@@ -1,6 +1,7 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { detectIosWebKit } from '../platform/device.ts'
 import { installMobileEffect } from '../platform/breakpoints.ts'
+import { effectiveVisibleHeight } from '../platform/visible-band.ts'
 
 /**
  * iOS keyboard guard for the composer's fixed control cluster.
@@ -79,7 +80,7 @@ const KEYBOARD_MIN_PX = 120
 function keyboardUp(): boolean {
   const stable = Number.parseFloat(document.documentElement.style.getPropertyValue('--dsh-web-mobile-vh'))
   const base = Number.isFinite(stable) && stable > 0 ? stable : window.innerHeight
-  const visible = window.visualViewport?.height ?? window.innerHeight
+  const visible = effectiveVisibleHeight()
   return base - visible > KEYBOARD_MIN_PX
 }
 

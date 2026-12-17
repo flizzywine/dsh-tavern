@@ -1045,13 +1045,49 @@ export function createTavernScriptHostAdapter(options = {}) {
     })
   }
 
-  async function saveChatData(sessionId, request) {
+  async function saveChatData(sessionId, request, historyWindowVersion) {
     const revisions = validateChatPluginRequest(request)
+    const assertNotSettling = () => { if (settlement.has(str(sessionId))) throw new Error('临时 MVU 结算期间不能保存聊天插件数据，请稍后重试') }
+    if (historyWindowVersion === 1 && request.messages.length === 1 && !request.metadata && !request.variableUpdates?.length
+      && options.resolveChatSlice && options.resolveChatSliceAt && options.patchChat && options.issueHelperHistoryAccess) {
+      const [target] = request.messages
+      const { message_id: id, stateRevision } = target
+      const fields = variableMutationFields('message').concat(windowedVariableMutationFields)
+      assertNotSettling()
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const selected = await options.resolveChatSlice(str(sessionId), [id], fields)
+        if (!selected?.denseMessages) break
+        const { chat: latest, messageCount } = selected
+        await assertScriptEnabled(latest)
+        if (latest.id !== request.chatId || latest.sessionId !== str(sessionId)
+          || (latest.tavernHelperLifecycleRevision || 0) !== request.lifecycleRevision) throw new Error('聊天已切换或历史版本已变化，插件数据未保存')
+        const revision = latest._storageRevision
+        assertNotSettling()
+        const baseline = revision === stateRevision ? selected : await options.resolveChatSliceAt(str(sessionId), stateRevision, [id],
+          ['id', 'sessionId', '_storageRevision', 'tavernHelperLifecycleRevision'])
+        // The same merge as full saves, with just the target row at compact index 0.
+        const next = applyChatPluginData(latest, new Map([[stateRevision, baseline?.chat]]),
+          {...request, messages: [{...target, message_id: 0}]})
+        const changes = diffJson(latest.messages[0].tavernPluginData, next.messages[0].tavernPluginData)
+          .map(change => ({...change, path: ['messages', id, 'tavernPluginData', ...change.path]}))
+        const saved = await options.patchChat(latest.id, revision, changes, {
+          source: 'tavern-helper.chat-plugin-data',
+          returnProjection: ['id', '_storageRevision'],
+          assertCurrent: assertNotSettling
+        })
+        if (!saved) continue
+        return { updated: true, contextDelta: {
+          version: 1, chatId: latest.id, lifecycleRevision: request.lifecycleRevision,
+          baseRevision: revision, stateRevision: saved._storageRevision, messageId: id,
+          historyAccess: options.issueHelperHistoryAccess({chatId: latest.id, revision: saved._storageRevision, messageCount}),
+          message: projectTavernHelperMessage(next.messages[0], id)
+        } }
+      }
+    }
     const chat = await resolveChat(sessionId)
     await assertScriptEnabled(chat)
     if (chat.id !== request.chatId) throw new Error('聊天已切换，插件数据未保存')
     if (!options.readChatRevision || !options.updateChat) throw new Error('插件聊天存储未连接')
-    const assertNotSettling = () => { if (settlement.has(str(sessionId))) throw new Error('临时 MVU 结算期间不能保存聊天插件数据，请稍后重试') }
     assertNotSettling()
     const baselines = new Map(await Promise.all(revisions.map(async rev => [rev, await options.readChatRevision(chat.id, rev)])))
     const saved = await options.updateChat(chat.id, async latest => {

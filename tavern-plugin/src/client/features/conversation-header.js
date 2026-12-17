@@ -106,6 +106,9 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 return map;
             }, [catalog]);
             const visible = items.filter(id => id === "dsh-tavern:status" || id === "header:export" || entries.has(id) || !catalog.length);
+            // 手机端只要顶栏存在「导出/⋯」入口且其支持合并，就把折叠的快捷入口与「顶栏设置…」统一并入 ⋯，
+            // 彻底消除顶栏同时出现 ⋯ 和 ⋮ 两个“更多”按钮的问题；移除导出时再回退显示 ⋮ 兜底。
+            const mergeMoreInExport = Boolean(mobile && visible.includes("header:export") && ExportAction && ExportAction.supportsMobileHeaderMerge === true);
             const titleOf = id => (entries.get(id) || {}).label || id.replace(/^[^:]+:/, "");
             function saveHeader(next) {
                 Promise.resolve(displayPreferences.save({ headerItems: next }))
@@ -178,7 +181,10 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                         const width = row
                             ? row.clientWidth - tavernHeaderMobileChrome(row) - tavernHeaderMobileExtraWidth(row, node)
                             : node.clientWidth;
-                        const capacity = tavernHeaderMobileCapacity(visible.length, width, { limit: TAVERN_HEADER_MOBILE_LIMIT });
+                        const capacity = tavernHeaderMobileCapacity(visible.length, width, {
+                            limit: TAVERN_HEADER_MOBILE_LIMIT,
+                            reserveMore: !mergeMoreInExport
+                        });
                         if (capacity !== mobileLimit) setMobileLimit(capacity);
                     });
                 }
@@ -198,7 +204,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                     window.cancelAnimationFrame(frame);
                     if (observer) observer.disconnect();
                 };
-            }, [mobile, mobileLimit, folded.join("|"), visible.join("|")]);
+            }, [mobile, mobileLimit, folded.join("|"), visible.join("|"), mergeMoreInExport]);
             React.useEffect(function () {
                 if (!mobile) return undefined;
                 let timer = 0;
@@ -241,19 +247,39 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 if (id === "dsh-tavern:worldbooks" && node) { openWorldbooks(node, owner); return; }
                 openPage(props.ctx, id, owner);
             }
-            return { host, display, mobile, mobileLimit, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate };
+            return { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate };
         }
 
         function TavernHeaderItems(props) {
         const h = React.createElement;
-        const { host, display, mobile, mobileLimit, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate } = useHeaderInteraction(props);
+        const { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate } = useHeaderInteraction(props);
+        const visibleHeaderIds = visible.filter(id => !folded.includes(id));
+        const foldedEntries = folded.map(id => ({ id: id, label: titleOf(id) })).filter(entry => entry.id !== "header:export");
+        const mergedShortcuts = mergeMoreInExport
+            ? foldedEntries.map(entry => ({ id: entry.id, label: entry.label, entry: entries.get(entry.id) || null }))
+            : null;
+        // 手机合并模式下把唯一 ⋯ 固定排在自定义快捷图标最右侧，符合“常用图标 + 末尾更多”的直觉。
+        const orderedVisible = mergeMoreInExport
+            ? visible.filter(id => id !== "header:export").concat("header:export")
+            : visible;
         function item(id) {
             const entry = entries.get(id) || { id: id, label: titleOf(id) };
             const label = entry.label || titleOf(id);
             const content = id === "dsh-tavern:status"
             ? h(StatusAction, { sessionId: props.sessionId, sessions: props.sessions, open: props.openStatus })
             : id === "header:export"
-            ? h(ExportAction, { sessionId: props.sessionId, sessions: props.sessions, sidebar: props.ctx.betterSidebar, openStatus: props.openStatus, renderSlot: props.renderSlot })
+            ? h(ExportAction, {
+                sessionId: props.sessionId,
+                sessions: props.sessions,
+                sidebar: props.ctx.betterSidebar,
+                openStatus: props.openStatus,
+                renderSlot: props.renderSlot,
+                mobileHeader: mobile,
+                mergedShortcuts: mergedShortcuts,
+                visibleHeaderIds: visibleHeaderIds,
+                onActivateShortcut: mergeMoreInExport ? function (targetId, anchorNode) { activate(targetId, anchorNode || host.current); } : null,
+                onOpenHeaderSettings: mergeMoreInExport ? function () { setContext(null); setMore(null); setDialog(true); } : null
+            })
             : h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-page", title: label, "aria-label": label, onClick: function (event) { activate(id, event.currentTarget); } },
                 tavernStartIcon(id, entry, 18),
                 h("span", { className: "dsh-tavern-header-action-label" }, label));
@@ -286,8 +312,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             }
             return undefined;
         }
-        const foldedEntries = folded.map(id => ({ id: id, label: titleOf(id) })).filter(entry => entry.id !== "header:export");
-        const morePopup = more ? renderHeaderPopup(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup", role: "menu", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), style: moreMenuStyle(more) },
+        const morePopup = !mergeMoreInExport && more ? renderHeaderPopup(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup", role: "menu", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), style: moreMenuStyle(more) },
             foldedEntries.map(entry => h("button", { key: entry.id, type: "button", role: "menuitem", onClick: function () { setMore(null); activate(entry.id, host.current); } }, tavernStartIcon(entry.id, entries.get(entry.id), 15), entry.label)),
             h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
             tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"), TAVERN_HEADER_GEAR_PATH, false, function () { setMore(null); setDialog(true); }))) : null;
@@ -301,10 +326,11 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 ref: host,
                 className: "dsh-tavern-header-items" + (display === "icon" ? " is-icon" : ""),
                 // 手机上实测的保留上限；夹具与线上排查都读它。
-                "data-tavern-header-limit": mobile ? mobileLimit : ""
+                "data-tavern-header-limit": mobile ? mobileLimit : "",
+                "data-tavern-header-merged": mergeMoreInExport ? "export" : ""
             },
-            visible.map(item),
-            foldedEntries.length ? h("div", { className: "dsh-tavern-more-actions dsh-tavern-header-more" },
+            orderedVisible.map(item),
+            !mergeMoreInExport && foldedEntries.length ? h("div", { className: "dsh-tavern-more-actions dsh-tavern-header-more" },
                 h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-more-button", "data-tavern-header-trigger": "more", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), "aria-haspopup": "menu", "aria-expanded": Boolean(more), title: (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), onClick: function (event) {
                     setContext(null);
                     if (more) { setMore(null); return; }

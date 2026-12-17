@@ -35,7 +35,7 @@ export function stagePlaybackKey(checked, at, direction, page) {
 }
 // absent: cast aliases the projection shows no figure for (unavailable: an unbound or revoked pack, an old record's 借用形象).
 // They take no place, so they set no ruler either: a state that had them on stage is measured again without them (the stored
-// ruler counted them, a 178 cm stand-in nobody saw left the two shown girls small, under empty sky).
+// ruler counted them, bug:autocast-npc-no-sprite: a 178 cm stand-in nobody saw left the two shown girls small, under empty sky).
 export function stagePlaybackRuler(checked, at = Infinity, absent = new Set()) {
   const shown = state => {
     if (!state.cast?.some(alias => absent.has(alias))) return state

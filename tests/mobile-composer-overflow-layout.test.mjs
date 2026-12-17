@@ -74,7 +74,7 @@ function buildMarkup({ htmlClass = '', withAccessory = false, withAttachment = f
           <div class="uV2eYG_tools">
             <button class="uV2eYG_add" type="button">+</button>
             <div class="uV2eYG_modes"></div>
-            <div data-slot="conversation.input.left" style="display:contents"><button data-mobile-nav="file-upload" type="button" style="border:0;background:transparent">📎</button></div>
+            <div data-slot="conversation.input.left" style="display:contents"></div>
           </div>
           <div class="uV2eYG_trailing">
             <button class="dsh-tavern-compass-tool-btn" type="button" style="border:0;background:transparent">🧭</button>
@@ -180,7 +180,7 @@ test('移动端输入框文字超出时自动展开为全宽编辑区与底部�
   assert.equal(expanded.scrollDisplay, 'block', '展开态滚动容器取消 flex center，避免上下裁切')
   assert.equal(expanded.inputOverflowY, 'visible', '展开态由单一滚动容器滚动，不叠加双滚动条')
   assert.ok(expanded.scroll.width >= expanded.card.width - 24, `展开态输入区应铺满卡片全宽(${expanded.scroll.width} vs card ${expanded.card.width})`)
-  assert.ok(expanded.scroll.width >= compactWidth * 1.7, `展开态输入宽度应远大于窄列(${expanded.scroll.width} vs ${compactWidth})`)
+  assert.ok(expanded.scroll.width >= compactWidth * 1.5, `展开态输入宽度应远大于窄列(${expanded.scroll.width} vs ${compactWidth})`)
   assert.ok(expanded.row.top >= expanded.scroll.bottom - 1, `工具栏应完整位于输入区下方(${expanded.row.top} vs ${expanded.scroll.bottom})`)
   assert.ok(expanded.tools.right < expanded.trailing.left, '底栏工具在左、发送在右，互不重叠')
   assert.ok(expanded.send.right <= expanded.card.right + 1, '发送按钮不溢出卡片右边缘')

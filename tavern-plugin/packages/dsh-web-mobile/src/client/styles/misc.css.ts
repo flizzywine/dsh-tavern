@@ -263,7 +263,6 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
 @media (min-width: 1024px), (pointer: fine), (pointer: none) {
   [data-mobile-nav="toggle"],
   [data-mobile-nav="files"],
-  [data-mobile-nav="file-upload"],
   [data-mobile-nav="fab"],
   [data-mobile-nav="hit"],
   [data-mobile-nav="preview-full-toggle"],
@@ -403,44 +402,6 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   }
   [class*="titleCluster"] [class*="headerActions"] > div > :last-child {
     margin-right: auto !important;
-  }
-
-  /* ③′ 输入框回形针放回来（#259 ②）：触屏平板同样没有拖放与 hover，回形针是顺手的文件入口；
-     弹层逻辑见 effects/composer-file-picker.ts（按 TOUCH_QUERY 武装）。手机档的盒子样式
-     （28px 圆、-8px 左移、::after 外扩命中区）在 layout.css 的移动块里，平板不命中，这里补
-     同尺寸的盒子，不带手机那条按宿主 modes 留白量出来的 -8px 左移（平板工具行是宿主原生排布）。
-     宿主没有 hidden input 的旧代（rc）照手机档同样藏掉：点了是永久的空操作。 */
-  [data-composer-card] [data-mobile-nav="file-upload"] {
-    flex: 0 0 auto !important;
-    position: relative !important;
-    width: 28px !important;
-    min-width: 28px !important;
-    height: 28px !important;
-    padding: 0 !important;
-    display: inline-grid !important;
-    place-items: center;
-    border: 0 !important;
-    border-radius: 999px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  [data-composer-card] [data-mobile-nav="file-upload"]:active {
-    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
-  }
-  [data-composer-card] [data-mobile-nav="file-upload"]::after {
-    content: '';
-    position: absolute;
-    inset: -7px;
-    border-radius: 999px;
-  }
-  [data-composer-card] [data-mobile-nav="file-upload"]:disabled {
-    opacity: 0.38;
-    cursor: default;
-  }
-  [data-composer-card]:not(:has(input[type=file])) [data-mobile-nav="file-upload"] {
-    display: none !important;
   }
 
   /* （2026-11-06 审计 D4）这里原本是两条 0.1.x 的设置工具栏规则，锚在
