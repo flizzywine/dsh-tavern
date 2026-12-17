@@ -35,6 +35,46 @@ async function openCardDetail(page, cardPath) {
   }, cardPath)
 }
 
+test('人物卡编辑遇到工作台修改：重新载入展示新值，明确重新应用才写入草稿', async t => {
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  page.setDefaultTimeout(5000)
+  const card = { path: 'cards/test.json', name: '示例', description: '原值', fileRevision: 1, tags: [] }
+  const writes = []
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    if (method === 'updateCard') {
+      const args = route.request().postDataJSON()
+      writes.push(args.expectedFileRevision)
+      if (args.expectedFileRevision !== card.fileRevision) return route.fulfill({ json: { ok: false, errorCode: 'REVISION_CONFLICT', error: '内容已被修改' } })
+      Object.assign(card, args.patch)
+      card.fileRevision++
+    }
+    return route.fulfill({ json: { ok: true, card, cards: [card] } })
+  })
+  await openCardDetail(page, card.path)
+  const fold = page.locator('.dsh-card-fold').first()
+  await fold.locator('.dsh-card-fold-head').click()
+  await fold.locator('.dsh-card-fold-text').dblclick()
+  await fold.locator('textarea').fill('草稿')
+  card.description = '工作台'
+  card.fileRevision++
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('dsh-tavern-data-changed', { detail: { kinds: ['cards'], source: 'coordination' } })))
+  await page.getByText('这张人物卡在别处改过了').waitFor()
+  assert.equal(await fold.locator('textarea').inputValue(), '草稿')
+  await fold.locator('textarea').blur()
+  await page.getByText('内容已被修改', { exact: false }).waitFor()
+  await page.getByText('重新载入', { exact: true }).click()
+  await fold.getByText('工作台', { exact: true }).waitFor()
+  assert.equal(card.description, '工作台')
+  await page.getByText('重新应用', { exact: true }).click()
+  await fold.getByText('草稿', { exact: true }).waitFor()
+  assert.deepEqual(writes, [1, 2])
+  assert.equal(card.description, '草稿')
+})
+
 test('重命名人物卡修改详情和列表里的展示名，保留文件路径和角色名称', async t => {
   const fileName = '示例卡文件.json'
   const cardPath = 'cards/' + fileName

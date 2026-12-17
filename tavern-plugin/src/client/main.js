@@ -1222,15 +1222,17 @@ window.__ModuleLoader__.load({
 
 		// @include modules/tavern-coordination.js
 
-		const coordinatedCardPaths = new Map();
+		const coordinatedCards = new Map();
 		const tavernCoordination = createTavernCoordinationEventModule({
 			onView: function (sessionId, view) {
 				liveTavernView.invalidate(sessionId);
 				const cardPath = String(view && view.cardPath || "");
-				const observed = coordinatedCardPaths.has(sessionId);
-				const previous = observed ? coordinatedCardPaths.get(sessionId) : cardPath;
-				coordinatedCardPaths.set(sessionId, cardPath);
-				if (observed && previous === "" && cardPath !== "") notifyTavernDataChanged(["cards", "sessions"], "coordination");
+				const previous = coordinatedCards.get(sessionId);
+				const revision = view?.projectionRevision;
+				coordinatedCards.set(sessionId, { cardPath, revision });
+				if (previous && cardPath && (previous.cardPath !== cardPath || previous.revision !== revision)) {
+					notifyTavernDataChanged(["cards", "worldbooks", "sessions"], "coordination");
+				}
 			},
 			connect: function (sessionId, handlers) {
 				return createTavernCoordinationConnection({
