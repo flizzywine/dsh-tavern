@@ -2055,11 +2055,14 @@
 			const selected = input.isSelected(card.path);
 			const mention = input.mention(card.path);
 			const script = card.script && card.script.title ? card.script.title : "";
-			const hasMeta = Boolean(script) || Boolean(card.shownTags && card.shownTags.length);
+			const tags = card.shownTags && card.shownTags.length ? card.shownTags : null;
+			const star = card.starred && !input.selecting;
 			const canStar = typeof input.toggleStar === "function" && !input.selecting;
-			const hasCorner = Boolean(mention || (menu && content) || canStar);
+			const cornerCount = (canStar ? 1 : 0) + (mention ? 1 : 0) + (menu && content ? 1 : 0);
+			const hasCorner = cornerCount > 0;
 			const placeholder = !card.imageUrl || imageFailed;
-			return h("div", Object.assign({ className: "dsh-tavern-card-grid-item" + (hasCorner ? " has-corner" : "") + (input.selecting ? " picking" : "") + (selected ? " selected" : "") + (card.starred ? " starred" : "") + (card.error ? " broken" : "") }, menu && menu.target),
+			return h("div", Object.assign({ className: "dsh-tavern-card-grid-item" + (hasCorner ? " has-corner" : "") + (input.selecting ? " picking" : "") + (selected ? " selected" : "") + (card.starred ? " starred" : "") + (card.error ? " broken" : ""),
+				style: hasCorner ? { "--dsh-tavern-card-corner-n": String(cornerCount) } : undefined }, menu && menu.target),
 				h("button", Object.assign({
 					type: "button", className: "dsh-tavern-card-grid-open" + (placeholder ? " is-placeholder" : ""),
 					title: card.error || [card.name, card.fileName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.fc8d22fd", { p0: card.fileName }) : ("文件：" + card.fileName)) : "", script ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.743d310c", { p0: script }) : ("剧本：" + script)) : (globalThis.__dshTavernT?.("pluginExtensions.ba286961") ?? "自由故事"), card.tags.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: card.tags.join("、") }) : ("标签：" + card.tags.join("、"))) : "", card.starred ? (globalThis.__dshTavernT?.("pluginExtensions.2d2cdabf") ?? "已收藏") : ""].filter(Boolean).join("\n"),
@@ -2070,10 +2073,11 @@
 					h(TavernCardGridCover, { key: card.imageUrl, card: card, failed: imageFailed, onFailed: function () { setImageFailed(true); }, onAspect: props.onAspect }),
 					h("span", { className: "dsh-tavern-card-overlay" },
 						h("span", { className: "dsh-tavern-card-grid-name" }, card.name),
-						hasMeta ? h("span", { className: "dsh-tavern-card-meta" },
-							script ? h("span", { className: "dsh-tavern-card-script-tag" }, dshCardIcon("script", 11), h("span", null, script)) : null,
-							card.shownTags && card.shownTags.length ? h(TavernCardGridTags, { tags: card.shownTags }) : null) : null)),
-				card.starred && !input.selecting ? h("span", { className: "dsh-tavern-card-star-badge", "aria-hidden": "true" }, dshCardIcon("starFilled", 12)) : null,
+						script ? h("span", { className: "dsh-tavern-card-script-tag" }, dshCardIcon("script", 11), h("span", null, script)) : null)),
+				// The band over the cover's top-left edge: the star, then the tags in one line (the rest folded into +N).
+				star || tags ? h("div", { className: "dsh-tavern-card-grid-band" },
+					star ? h("span", { className: "dsh-tavern-card-star-badge", "aria-hidden": "true" }, dshCardIcon("starFilled", 12)) : null,
+					tags ? h(TavernCardGridTags, { tags: tags }) : null) : null,
 				input.selecting ? h("span", { className: "dsh-tavern-card-grid-check", "aria-hidden": "true" }, selected ? dshCardIcon("check", 13) : null) : null,
 				hasCorner ? h("span", { className: "dsh-tavern-card-grid-corner" },
 					canStar ? dshCardIconButton({

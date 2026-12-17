@@ -9886,5 +9886,7 @@
   "worldbookSwitcher.6e6e5811": "完整",
   "worldbookSwitcher.8029c35e": "启用条目",
   "worldbookSwitcher.afdcaa5d": "搜索条目…",
-  "worldbookSwitcher.daa56966": "其他世界书"
+  "worldbookSwitcher.daa56966": "其他世界书",
+  "cardOrganization.sortForward": "正序",
+  "cardOrganization.sortReverse": "倒序"
 }
