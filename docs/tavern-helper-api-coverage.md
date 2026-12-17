@@ -81,8 +81,8 @@
 | `before_user` | — | — | — | 用户回复 |
 | `any_message` | — | — | — | 用户/AI 回复 |
 
-- 每个脚本激活/聊天访问代次中，每个任务最多运行一次；同聊天重复 `CHAT_CHANGED` 不清空实例或已注册监听器。真正切换聊天会取消旧计时器/实例，切换回原聊天可重新运行切换任务；旧异步回调恢复后不能继续启动后续任务。模块安装与 companion-ready 不再自动执行初始化任务。
-- `addFloorListener` 回执的 `currentFloor` 是原生 0-based 计数，`floors` 另给计数统计；`interval` 仍按计数触发。刷新后 `chat_changed` 任务重新运行并重新注册楼层监听器，但不会重跑创建任务。RUBY 的第 3/5 条回复分析和流式完成由真实任务体 + `addFloorListener` 驱动。
+- 每个脚本激活/聊天访问代次中，每个任务最多运行一次；同聊天普通重复 `CHAT_CHANGED` 不清空实例或已注册监听器。真正切换聊天会取消旧计时器/实例；切回保留期内的已有聊天时，执行器重新宣布带内部 reactivation 标记的 `CHAT_CHANGED`，重新运行一次切换任务并恢复监听器，但不重跑创建/初始化任务。旧异步回调恢复后不能继续启动后续任务。模块安装与 companion-ready 不再自动执行初始化任务。
+- `addFloorListener` 回执的 `currentFloor` 是原生 0-based 计数，`floors` 另给计数统计；`interval` 仍按计数触发。刷新后或切回仍保留的已有聊天时，`chat_changed` 任务重新运行并重新注册楼层监听器，但不会重跑创建任务。RUBY 的第 3/5 条回复分析和流式完成由真实任务体 + `addFloorListener` 驱动。
 - `/xbgen` 与 `/xbgenraw` 保留流式回调，结束（含取消/清理）发出 `xiaobaix_streaming_completed` 窗口消息，携带 `sessionId`、`status`、`finalText` 和可选 `error`；非流式返回全文，流式立即返回 sessionId。`custom_api` 支持温度、top_p/top_k、max_tokens、stop、presence/frequency penalty、reasoning_effort 与模型字段；`api`（非 `st`）、`apiurl`、`apipassword`、`net` 等连接覆盖参数会明确报错，连接仍由 DSH 选择。
 
 ## 第二批：可用模拟实现

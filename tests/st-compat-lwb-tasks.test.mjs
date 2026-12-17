@@ -960,3 +960,44 @@ test('a real chat switch aborts remaining lifecycle tasks from the old activatio
     delete globalThis.__lwbCancelLifecycle
   }
 })
+
+test('an explicit retained-session reactivation reruns chat_changed for the same chat id', async () => {
+  globalThis.__lwbChatReactivation = { runs: 0, cleanups: 0 }
+  const env = createMockEnv({
+    chat: [{ is_user: false, mes: 'seed' }],
+    characterTasks: [
+      {
+        id: 'reactivate-chat',
+        name: 'ReactivateChat',
+        triggerTiming: 'chat_changed',
+        interval: 1,
+        commands: `<<taskjs>>
+          const state = globalThis.__lwbChatReactivation;
+          const run = ++state.runs;
+          onCleanup(() => state.cleanups += 1);
+        <</taskjs>>`,
+      },
+    ],
+  })
+  const rt = installLwbTasksRuntime(env.win)
+  try {
+    env.ctx.chatId = 'chat-a'
+    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
+    await waitForCondition(() => globalThis.__lwbChatReactivation.runs === 1, 'initial chat_changed')
+
+    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.equal(globalThis.__lwbChatReactivation.runs, 1, 'a plain duplicate CHAT_CHANGED must stay deduplicated')
+
+    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED, 'chat-a', { __dshTavernChatReactivation: true })
+    await waitForCondition(() => globalThis.__lwbChatReactivation.runs === 2, 'explicit reactivation')
+    assert.equal(globalThis.__lwbChatReactivation.cleanups, 1, 'reactivation must dispose the old instance')
+
+    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.equal(globalThis.__lwbChatReactivation.runs, 2, 'the reannouncement is once per reactivation')
+  } finally {
+    rt.dispose()
+    delete globalThis.__lwbChatReactivation
+  }
+})

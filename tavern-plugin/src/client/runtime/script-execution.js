@@ -95,7 +95,7 @@
 					void announceChat(state, true).catch(function () {});
 				}, delay);
 			}
-			function announceChat(state, force = false) {
+			function announceChat(state, force = false, reactivated = false) {
 				if (currentChatInitialization() !== state || delivery) return Promise.resolve();
 				if (state.work) return state.work;
 				const currentRuntime = runtime, context = input.view.tavernHelper;
@@ -105,7 +105,11 @@
 					// MVU ignores a repeat of the same chat ID. Reset it with an empty
 					// ID first so the retry applies the current chat's initial variables.
 					if (force) await currentRuntime.emit("CHAT_CHANGED", [""], context);
-					if (currentChatInitialization() === state) await currentRuntime.emit("CHAT_CHANGED", [state.chatId], context);
+					if (currentChatInitialization() === state) {
+						const args = [state.chatId];
+						if (reactivated) args.push({ __dshTavernChatReactivation: true });
+						await currentRuntime.emit("CHAT_CHANGED", args, context);
+					}
 				}).then(function () {
 					if (currentChatInitialization() === state) state.phase = "ready";
 				}, function (error) {
@@ -354,6 +358,15 @@
 				}
 				void claimWork();
 			}
+			function reactivateChat() {
+				if (!runtime || !active || !input) return Promise.resolve();
+				const state = chatInitialization;
+				if (!state || currentChatInitialization() !== state) return Promise.resolve();
+				// The runtime may stay alive while its session is in the background.
+				// Re-announce CHAT_CHANGED when that retained chat becomes current
+				// again so its chat_changed tasks rebuild listeners and instances.
+				return announceChat(state, false, true);
+			}
 			return Object.freeze({
 				sync: sync, dispose: dispose,
 				parseMvuMessage: function (message, baseline, lifecycleRevision) {
@@ -361,6 +374,7 @@
 					return runtime.parseMvuMessage(message, baseline, lifecycleRevision);
 				},
                 setForeground: function (value) { const changed = foreground !== value; foreground = value; if (runtime && runtime.setForeground) runtime.setForeground(value); if (changed && lease) void claimWork(); },
+				reactivate: reactivateChat,
 				retryMvuLoad: function () { return Boolean(runtime && active && runtime.retryMvuLoad()); },
 				triggerButton: function (scriptId, name) {
 					if (!runtime || !ownershipKnown) return Promise.reject(new Error((globalThis.__dshTavernT?.("scriptExecution.e218d796") ?? "人物卡脚本尚未加载完成")));
@@ -546,6 +560,7 @@
 				hostWindow.__dshTavernSelectedSessionId = sessionId;
 				current = sessionId ? records.get(sessionId) || createRecord(sessionId) : null;
                 if (current && current.execution.setForeground) current.execution.setForeground(tavernMainSessionId(sessions) === sessionId);
+				if (current && typeof current.execution.reactivate === "function") void current.execution.reactivate();
 				if (previous) {
 					// Do not retire from a cached idle view: the settlement-start
 					// notification may still be in flight when navigation happens.

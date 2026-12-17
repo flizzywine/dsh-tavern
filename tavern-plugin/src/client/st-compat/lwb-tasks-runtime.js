@@ -11,6 +11,8 @@ const DEFAULT_ST_EVENTS = Object.freeze({
 	CHAT_CREATED: "CHAT_CREATED",
 });
 
+const CHAT_REACTIVATION_FLAG = "__dshTavernChatReactivation";
+
 const SCOPES = Object.freeze(["global", "character", "preset"]);
 const TASKJS_BLOCK_RE = /<<taskjs>>([\s\S]*?)<<\/taskjs>>/gi;
 const JSON_NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -937,15 +939,15 @@ export function installLwbTasksRuntime(win, options) {
 		return await runLifecycleTasks(trigger, lifecycleEpoch, false);
 	}
 
-	function handleChatSwitch(trigger) {
+	function handleChatSwitch(trigger, reactivated = false) {
 		if (disposed) return Promise.resolve();
 		const ctx = getCtx();
 		const chatId = String(ctx && ctx.chatId !== undefined && ctx.chatId !== null ? ctx.chatId : "");
-		if (lifecycleChat !== chatId) {
+		if (reactivated || lifecycleChat !== chatId) {
 			lifecycleChat = chatId;
-			// Only a real chat change or first activation clears old timers,
-			// listeners and instances. Repeated CHAT_CHANGED/MVU retry signals
-			// for the same chat must not restart a task that is already active.
+			// A real chat change, first activation, or explicit executor
+			// reactivation clears old timers, listeners and instances. Repeated
+			// CHAT_CHANGED/MVU retry signals stay deduplicated.
 			resetAllTasks();
 			notifyButtonsChanged();
 		}
@@ -981,7 +983,9 @@ export function installLwbTasksRuntime(win, options) {
 			[events.MESSAGE_RECEIVED, function () { return handleFloorEvent("message_received"); }],
 			[events.CHARACTER_MESSAGE_RENDERED, function () { return handleFloorEvent("character_message_rendered"); }],
 			[events.USER_MESSAGE_RENDERED, function () { return handleFloorEvent("user_message_rendered"); }],
-			[events.CHAT_CHANGED, function () { return handleChatSwitch("chat_changed"); }],
+			[events.CHAT_CHANGED, function (_chatId, marker) {
+				return handleChatSwitch("chat_changed", Boolean(marker && marker[CHAT_REACTIVATION_FLAG] === true));
+			}],
 			[events.CHAT_CREATED, function () { return handleChatSwitch("chat_created"); }],
 		];
 		runWithOwner(function () {
