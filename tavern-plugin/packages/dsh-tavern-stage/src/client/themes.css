@@ -2239,7 +2239,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    inset (a phone 1.25 b, wide 2 b). Every CONFIG / Esc size is one of these or a multiple of b; the skin's CONFIG plates are in
    art units (u = b / 20, 1 CSS px at the 1920 screen), so art follows the type. Set on the stage root because the adapter's art
    tokens (stageSkinConfigLength) resolve u there.
-   A control's press area and its drawn size are two things: hit is the
+   A control's press area and its drawn size are two things (owner 10-31 「手机的这个旋钮？一样的东西太大了吧」): hit is the
    press area of every control (never under 44 px), reached by an invisible box where the drawing is smaller; what is drawn is
    sized by its type - field (segmented, select / picker / font triggers, text fields, tabs) a row-height control; toggle a small
    switch; knob / track / thumb a thin slider; icon a glyph in its hit box. Skins keep their plates, fonts and inks: the ladder
@@ -3949,7 +3949,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-fit]:not(.is-film) .fork-gal-box[data-speaker-side="right"] .fork-skin-frame::before { border-image-source: var(--art-cast-box, var(--art-right, var(--art-plain))); }
     /* a face on the body's upper half (portrait edge top) rides that edge; a face rising from the stage's bottom keeps its
        place at every width - riding a desktop box shorter than its design sank a skin's face and its plate (wide on)
-       under the window's bottom edge, and lifted by a band box's floored lines it hung
+       under the window's bottom edge (owner 11-01「左下角是被截断的」), and lifted by a band box's floored lines it hung
        over the band with its fading chest in mid-box (skin-fix r4, 「爱音的头像都漂浮」) */
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-fit][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-edge="top"]:not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box[data-fit-lines] .fork-gal-side {
       bottom: calc((var(--art-face-b) - var(--art-face-y0)) * var(--art-u) + var(--art-fit-dh)); transition: bottom var(--art-fit-ms) cubic-bezier(.2, 0, 0, 1); }
@@ -3962,7 +3962,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     -webkit-mask-composite: source-in; mask-composite: intersect; mask-size: 100% 100%; mask-repeat: no-repeat; }
   /* a face rising out of the box stands in front of it: its bottom fade stays in the lower half of the face's part inside the
      box, so the face crosses the box's top edge whole. A share of the face drawn for the design box ran above a fitted box's
-     top (one line), and the fading face showed the box's rule and fill through it. Phones keep the share: their side stands on the box. */
+     top (one line), and the fading face showed the box's rule and fill through it (owner 11-01
+     「头像图层反而低于对话框了」). Phones keep the share: their side stands on the box. */
   @media (min-width: 641px) {
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-feather][data-fk-skin-portrait="avatar"]:not([data-fk-skin-portrait-edge="top"]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box .fork-gal-side .fork-gal-side-img {
       --face-fade-b: min(var(--art-face-feather-b), max(0px, calc((var(--gal-box-normal-height) - (var(--art-face-b) - var(--art-face-y0)) * var(--art-u)) / 2)));
@@ -4843,7 +4844,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     --art-u: calc(var(--art-face-nw) * 1px / var(--art-face-nsw)); inset: auto; left: calc(var(--art-face-nx) * 1px); top: calc(var(--art-face-ny) * 1px);
     width: calc(var(--art-face-nw) * 1px); height: calc(var(--art-face-nh) * 1px); }
   /* the box holds the side it shows: a fit box of one line was shorter than a skin's 124px side, which (with its name
-     tag on it) sank under the screen's bottom edge */
+     tag on it) sank under the screen's bottom edge (owner 11-01「左下角是被截断的」, after r8's 88 -> 124px) */
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-narrow]:not([data-fk-skin-art-span]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box:has(> .fork-gal-side.is-on) {
     --art-face-floor: calc((var(--art-face-ny) + var(--art-face-nh)) * 1px + 6px); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-narrow]:not([data-fk-skin-art-span]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box.fork-gal-box.fork-gal-box {
