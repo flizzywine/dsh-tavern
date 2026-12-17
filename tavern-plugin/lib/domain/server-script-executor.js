@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { finished } from 'node:stream/promises'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isMobileRuntime } from './mobile-runtime.js'
 import { buildSandboxedWorkerSpawnOptions } from './sandbox-worker-exec.js'
 import { serveTemplateHistoryPipe } from './template-history-pipe.js'
@@ -231,6 +231,7 @@ export function createServerScriptExecutor({
   }
   function startChild(id, demandedAt) {
     const modules = dirname(dirname(require.resolve('jsdom/package.json')))
+    const jsdomEntry = pathToFileURL(require.resolve('jsdom')).href
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
     const { env, execArgv } = buildSandboxedWorkerSpawnOptions({
       baseDirs: [plugin],
@@ -238,7 +239,7 @@ export function createServerScriptExecutor({
       heapMb,
       extraExecArgv: ['--experimental-vm-modules', '--no-warnings'],
     })
-    const child = spawn(worker, [], {
+    const child = spawn(worker, [jsdomEntry], {
       env,
       execArgv,
       stdio: ['ignore', 'ignore', 'pipe', 'ipc', readHistory ? 'pipe' : 'ignore'], serialization: 'advanced', windowsHide: true

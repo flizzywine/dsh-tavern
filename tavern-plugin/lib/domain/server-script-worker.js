@@ -7,8 +7,10 @@
 // run in its VM context and module scripts through vm.SourceTextModule.
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
-import { JSDOM, VirtualConsole } from 'jsdom'
 import { createTemplateHistoryPipeClient } from './template-history-pipe.js'
+
+// The service resolves jsdom and passes its entry URL: this process has no NODE_OPTIONS, so it cannot rely on its own resolution.
+const { JSDOM, VirtualConsole } = await import(process.argv[2])
 
 const ORIGIN = 'http://tavern.invalid'
 const clientUrl = new URL('../client.js', import.meta.url)
