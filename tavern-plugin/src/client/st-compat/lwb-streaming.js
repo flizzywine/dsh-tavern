@@ -607,14 +607,24 @@ export function installLwbStreaming(win, options = {}) {
 		if (record.error) payload.error = record.error;
 		const message = { type: "xiaobaix_streaming_completed", payload: payload };
 		const deliver = function () {
+			const targets = [win];
 			try {
-				if (typeof win.dispatchEvent === "function") {
-					const EventCtor = win.MessageEvent || (typeof MessageEvent === "function" ? MessageEvent : null);
-					win.dispatchEvent(EventCtor ? new EventCtor("message", { data: message }) : { type: "message", data: message });
-					return;
-				}
-				if (typeof win.postMessage === "function") win.postMessage(message, "*");
+				if (win.parent && win.parent !== win) targets.push(win.parent);
 			} catch (_) {}
+			try {
+				if (win.top && !targets.includes(win.top)) targets.push(win.top);
+			} catch (_) {}
+			for (let i = 0; i < targets.length; i++) {
+				const target = targets[i];
+				try {
+					if (typeof target.dispatchEvent === "function") {
+						const EventCtor = target.MessageEvent || win.MessageEvent || (typeof MessageEvent === "function" ? MessageEvent : null);
+						target.dispatchEvent(EventCtor ? new EventCtor("message", { data: message }) : { type: "message", data: message });
+					} else if (typeof target.postMessage === "function") {
+						target.postMessage(message, "*");
+					}
+				} catch (_) {}
+			}
 		};
 		const schedule = typeof win.setTimeout === "function" ? win.setTimeout.bind(win) : setTimeout;
 		try { schedule(deliver, 0); } catch (_) { deliver(); }

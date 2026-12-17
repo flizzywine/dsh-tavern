@@ -340,6 +340,44 @@ test('streaming emits the xiaobaix completion message after listeners for immedi
   })
 })
 
+test('streaming completion message also reaches the top window used by card task globals', async () => {
+  const topEnv = createMockWindow({
+    winProps: {
+      TavernHelper: {
+        async generateRaw() { return '顶层窗口可收到' },
+      },
+    },
+  })
+  const { win } = createMockWindow({
+    winProps: {
+      parent: topEnv.win,
+      top: topEnv.win,
+      TavernHelper: {
+        async generateRaw() { return '顶层窗口可收到' },
+      },
+    },
+  })
+  installLwbStreaming(win)
+  const topMessages = []
+  const frameMessages = []
+  topEnv.win.addEventListener('message', (event) => topMessages.push(event.data))
+  win.addEventListener('message', (event) => frameMessages.push(event.data))
+
+  const id = await win.xiaobaixStreamingGeneration.xbgenrawCommand({ id: 'sess-top-window' }, '跨窗口通知')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(id, 'sess-top-window')
+  assert.equal(topMessages.length, 1)
+  assert.equal(frameMessages.length, 1)
+  assert.deepEqual(topMessages[0], {
+    type: 'xiaobaix_streaming_completed',
+    payload: {
+      sessionId: 'sess-top-window',
+      finalText: '顶层窗口可收到',
+      status: 'completed',
+    },
+  })
+})
+
 test('xbgen rejects per-call API connection overrides instead of silently using the host route', async () => {
   const calls = []
   const { win } = createMockWindow({
