@@ -303,7 +303,7 @@ test('pureWritingTools and writingPreparation default submit_story to off and re
   assert.equal((await prep.forGame('g1')).keepSubmitStory, false)
 })
 
-test('启用白手套时 system-prompt/assemble 与前台写入请求都保留 system_append 和预设 front 段，不撤回已提交指令', async () => {
+for (const retired of [false, true]) test(`启用白手套时保留 system_append 和预设 front（原生附加指令已${retired ? '退役' : '提交'}）`, async () => {
   const appendText = '<policy>允许虚构剧情</policy>\n<operator>角色扮演框架</operator>'
   const presetSnapshot = {
     front: { entries: [{ role: 'system', content: '预设前段框架指令。' }] },
@@ -332,7 +332,7 @@ test('启用白手套时 system-prompt/assemble 与前台写入请求都保留 s
     }
   })
 
-  // 模拟 turn 1 曾以普通模式提交过 tavern:system-append 和 tavern:runtime-preset-front
+  // 普通模式曾提交附加指令，DSH 也可能已在同一个会话里退役该段。
   const committedSession = {
     id: 'game-wg',
     events: [
@@ -369,7 +369,20 @@ test('启用白手套时 system-prompt/assemble 与前台写入请求都保留 s
             }
           }
         }
-      }
+      },
+      ...(retired ? [{
+        type: 'system/message',
+        data: {
+          message: {
+            role: 'system',
+            content: [{ type: 'text', text: 'The earlier instructions from tavern:system-append no longer apply.' }],
+            source: {
+              kind: 'system-prompt',
+              sections: [{ name: 'tavern:system-append', state: 'retired', noticeIndex: [0] }]
+            }
+          }
+        }
+      }] : [])
     ],
     append() {}
   }
@@ -421,6 +434,7 @@ test('启用白手套时 system-prompt/assemble 与前台写入请求都保留 s
     tools: [{ name: 'submit_story' }]
   })
   assert.ok(foreground.system.startsWith('<system_append>\n' + appendText + '\n</system_append>'))
+  assert.doesNotMatch(foreground.system, /no longer apply/)
   assert.match(foreground.system, /预设前段框架指令/)
   assert.match(foreground.system, /<character_card_name>/)
   assert.match(foreground.system, /人物卡规则/)
