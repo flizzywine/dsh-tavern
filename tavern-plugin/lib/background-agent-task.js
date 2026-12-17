@@ -853,7 +853,7 @@ export function createBackgroundAgentTask(options) {
         await options.flushSession?.(agent.session)
       }
       const missingRequiredTools = pendingRequiredTools()
-      return { text, traceSessionId, persistent, traceBoundary,
+      return { text, traceSessionId, persistent, traceBoundary, ...(usage ? { usage } : {}),
         ...(missingRequiredTools.length ? { missingRequiredTools } : {}),
         ...(intermediateText !== undefined ? { intermediateText } : {}) }
     } catch (error) {
