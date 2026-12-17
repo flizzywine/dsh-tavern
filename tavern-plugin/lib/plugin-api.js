@@ -33,6 +33,10 @@ const JAPANESE_STAGE_VOICE_INSTRUCTIONS = [
   '- For Japanese voiceText, identify the original character by their full name in the cast. First silently confirm how the full name is pronounced in the original work. For a given name or nickname, write only that form in kana, keeping any honorific. Do not guess the reading of an isolated kanji.',
 ].join('\n')
 
+// The reading dictionary's own readings for names a voiced line may say; a model writing kana copies them instead of guessing.
+const nameReadingInstruction = rows => '- Names as the reading dictionary reads them: ' + rows.map(row => row.form + ' = ' + row.reading).join('; ') +
+  '. In voice text, write these names with exactly these readings; a given name or nickname takes its own part of the reading, keeping any honorific.'
+
 const TRACKER = Symbol.for('cordis.tracker')
 const SECTION_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/
 const TOOL_NAME = /^[a-z][a-z0-9_]{2,47}$/
@@ -1348,10 +1352,16 @@ export function createTavernPluginApi(deps) {
     // The stage lease's own voice language, without a voice handle or the generic fallback.
     async getStageVoiceLanguage(options) { return stageVoiceLanguage(options) },
 
-    async getStageVoicePrompt(options) {
+    // `names`: the people the line may name (a game's whole table); the reading dictionary's entries for them join the rules.
+    async getStageVoicePrompt({ names, ...options } = {}) {
+      if (names !== undefined && (!Array.isArray(names) || names.length > 24 || names.some(name => typeof name !== 'string' || !name.trim() || name.length > 40))) {
+        throw new TypeError('names 最多 24 个名字，每个须为 1–40 字')
+      }
       const language = await stageVoiceLanguage(options)
       if (language === null) return null
-      return { language, instructions: language === 'ja' ? JAPANESE_STAGE_VOICE_INSTRUCTIONS : VOICE_TEXT_INSTRUCTIONS }
+      const rules = language === 'ja' ? JAPANESE_STAGE_VOICE_INSTRUCTIONS : VOICE_TEXT_INSTRUCTIONS
+      const readings = names?.length ? await deps.voiceNameReadings(names.map(name => name.trim()), language) : []
+      return { language, instructions: readings.length ? rules + '\n' + nameReadingInstruction(readings) : rules }
     },
 
     async getCard({ gameId } = {}) {

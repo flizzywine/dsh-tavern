@@ -91,6 +91,13 @@ test('a reading dictionary edit re-keys only the lines whose spoken or reference
   assert.notEqual(await key([['abc','w']],'abc'),await key(before,'abc'))
   assert.notEqual(await key([...before,['ref','r']],'abc'),await key(before,'abc'))
 })
+test('nameReadings reads the active preset for the names a model will voice', async () => {
+  const tts = createTts({profileId:'p',globalReadings:async () => normalizeReadingEntries([{forms:'睦',reading:'むつみ'},{forms:'祥子',reading:'さきこ'}])})
+  try {
+    assert.deepEqual(await tts.nameReadings({names:['若叶睦','丰川祥子'],language:'ja'}), [{form:'睦',reading:'むつみ'},{form:'祥子',reading:'さきこ'}])
+    assert.deepEqual(await tts.nameReadings({names:['若叶睦'],language:'en'}), [])
+  } finally { await tts.dispose() }
+})
 test('registry supports source before provider; duplicate rejected and removal goes offline',async () => {
   const f = fixture(); f.source(); assert.equal(f.tts.listVoices({source:'card'})[0].state,'offline')
   const off = f.register(); assert.throws(() => f.register(),{code:'REVISION_CONFLICT'})

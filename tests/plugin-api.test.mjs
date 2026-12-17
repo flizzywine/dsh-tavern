@@ -1854,6 +1854,30 @@ test('玩法配音共享普通气泡正文规则，仅日语追加按同桌全�
   ])
 })
 
+test('玩法配音的同桌名字按读音词典附上读法：睦是むつみ、祥子是さきこ，不靠模型自己猜', { skip: !cordis }, async t => {
+  const own = '/cards/own', asked = []
+  const dictionary = {ja:[{form:'若叶睦', reading:'わかばむつみ'}, {form:'睦', reading:'むつみ'}, {form:'祥子', reading:'さきこ'}], en:[]}
+  const h = await harness(t, {
+    cardScope: async () => new Map([['voice-names', {cards:[own]}]]),
+    cardPathOf: async () => own,
+    resolveGame: async id => ({sessionId:id}),
+    stageVoiceLanguage: async (path, {speaker}) => speaker === 'Ren' ? 'en' : 'ja',
+    voiceNameReadings: async (names, language) => { asked.push({names, language}); return dictionary[language] },
+  })
+  let tavern
+  await h.root.plugin({name:'voice-names', inject:['tavern'], apply(ctx) { tavern = ctx.tavern }})
+  const line = {gameId:'own', speaker:'丰川祥子', names:[' 若叶睦 ', '丰川祥子', '长崎素世']}
+  const {language, instructions} = await tavern.getStageVoicePrompt(line)
+  assert.equal(language, 'ja')
+  assert.ok(instructions.endsWith('\n- Names as the reading dictionary reads them: 若叶睦 = わかばむつみ; 睦 = むつみ; 祥子 = さきこ. In voice text, write these names with exactly these readings; a given name or nickname takes its own part of the reading, keeping any honorific.'))
+  assert.deepEqual(asked, [{names:['若叶睦', '丰川祥子', '长崎素世'], language:'ja'}])
+  // nothing in the dictionary, or no names: the rules alone.
+  assert.deepEqual(await tavern.getStageVoicePrompt({...line, speaker:'Ren'}), {language:'en', instructions:VOICE_TEXT_INSTRUCTIONS})
+  assert.doesNotMatch((await tavern.getStageVoicePrompt({gameId:'own', speaker:'丰川祥子'})).instructions, /reading dictionary/)
+  assert.equal(asked.length, 2)
+  for (const names of ['若叶睦', [''], Array(25).fill('睦'), ['x'.repeat(41)]]) await assert.rejects(tavern.getStageVoicePrompt({...line, names}), /names/)
+})
+
 test('玩法借用按名字找人：同一张卡的局可查询，保留找不到人的空位', { skip: !cordis }, async t => {
   const own = '/cards/own', ref = {packId:'pack', figureId:'figure'}
   const h = await harness(t, {
