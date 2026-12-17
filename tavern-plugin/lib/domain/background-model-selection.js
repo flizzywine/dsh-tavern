@@ -19,9 +19,9 @@ export function normalizeBackgroundModel(value) {
 export function configuredChatBackgroundModel(chat, settings) {
   const game = object(chat)
   const config = object(settings)
-  // A global change supersedes every older game selection. A later per-game
-  // choice remains in effect until the next global model/effort change.
-  if (config.backgroundModelRevision && game.backgroundModelRevision !== config.backgroundModelRevision) {
+  // Before games owned their model set, a global change superseded every older game selection; a later
+  // per-game choice remained in effect until the next global model/effort change.
+  if (game.modelSetVersion !== 1 && config.backgroundModelRevision && game.backgroundModelRevision !== config.backgroundModelRevision) {
     return normalizeBackgroundModel(config.backgroundModel)
   }
   return normalizeBackgroundModel(game.backgroundModelSelection)

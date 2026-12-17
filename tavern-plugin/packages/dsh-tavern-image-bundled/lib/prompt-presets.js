@@ -151,7 +151,17 @@ export const BUILTIN_PROMPT_PRESETS = [
     mixedPositive: 'A strong landscape silhouette with clear foreground, middle ground and distance; atmospheric perspective, natural light direction, varied terrain and material texture, balanced negative space, coherent weather and color.',
     negative: 'flat depth, featureless terrain, competing focal points, incoherent weather, oversaturated color, text, watermark',
   },
-  ...GALGAME_STYLE_PRESETS,
+  // 场景美术: the backgrounds of a visual novel (a pack or card that writes none of its own falls back to it, gen-style).
+  {
+    id: 'scene-art', name: '场景美术',
+    structuredPositive: '采用美少女游戏背景美术的视觉风格，融合新海诚式的光影：画面只有环境，不出现人物。透视准确，前景、中景、远景层次分明；光线通透，有清楚的方向和时间感，天空与云层细腻，带柔和的大气透视与微光；色彩明亮协调，材质干净可读，细节丰富但不杂乱，留出可放置人物的空间。',
+    structuredNegative: '避免出现人物、人影或人群，避免透视错误、空间平板、光线浑浊、过度饱和、杂乱堆砌、写实照片质感，以及非剧情要求的文字和水印。',
+    positive: 'visual novel background art blended with Makoto Shinkai style lighting, environment only with no people, accurate perspective, clear foreground middle ground and distance, luminous directional light that tells the time of day, detailed sky and clouds, soft atmospheric perspective and glow, bright harmonious colors, clean readable materials, rich but uncluttered detail, open space for characters',
+    tagPositive: 'visual novel background, Makoto Shinkai style lighting, scenery, no humans, accurate perspective, foreground, middle ground, distance, luminous directional light, detailed sky, detailed clouds, atmospheric perspective, soft glow, bright harmonious colors, clean materials, uncluttered detail',
+    naturalPositive: 'Paint this as visual novel background art with Makoto Shinkai style lighting. Show only the environment and no people, with accurate perspective and a clear foreground, middle ground and distance. Let luminous directional light tell the time of day, render the sky and clouds in detail with soft atmospheric glow, and keep colors bright and harmonious, materials clean and detail rich but uncluttered, leaving open space where characters can stand.',
+    mixedPositive: 'Visual novel background art with Makoto Shinkai style lighting, environment only, no people; accurate perspective, clear foreground, middle ground and distance, luminous directional light, detailed sky and clouds, soft atmospheric glow, bright harmonious colors, clean uncluttered detail.',
+    negative: 'people, person, silhouette, crowd, wrong perspective, flat depth, muddy lighting, oversaturated color, clutter, photorealistic photo, text, watermark',
+  },  ...GALGAME_STYLE_PRESETS,
 ]
 
 /** Read-only presets supplied by server-side plugins at runtime; never persisted with user settings. */

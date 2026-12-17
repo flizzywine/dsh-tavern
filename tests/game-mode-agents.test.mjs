@@ -154,3 +154,58 @@ test('prepared actor turns only advance the checkpoints explicitly accepted by a
   assert.equal(calls.at(-1).checkpoint, undefined)
   assert.equal(doc.frames[2].agentCheckpoints, undefined)
 })
+
+test('an actor keeps its checkpoint through the later steps of its turn and after its node leaves the undo window', async () => {
+  let doc, boundary = 0
+  const calls = []
+  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next },
+    allowed: async () => {}, runAgent: async request => {
+      calls.push(request)
+      return { text: request.prompt, traceSessionId: request.id, traceBoundary: ++boundary }
+    } })
+  modes.register('test', { name: 'table', version: 1, create: () => ({ state: {} }), project: () => ({}),
+    async advance({ agent, acceptAgent, input }) {
+      if (input?.id) acceptAgent(await agent({ id: input.id, system: 'fixed', prompt: 'speak', conversation: { title: input.id, chapter: 'match' } }))
+      return { state: {}, ...(input?.turnEnd === false ? { turnEnd: false } : {}) }
+    } })
+  const act = input => modes.execute('game', { op: 'advance', revision: doc.revision, input })
+  await modes.execute('game', { op: 'create', key: 'test:table' })
+  await act({ id: 'alice', turnEnd: false })
+  const alice = doc.frames[1].agentCheckpoints.alice
+  await act({ id: 'bob' })
+  assert.equal(doc.frames.length, 2, 'both steps are one turn')
+  assert.deepEqual(Object.keys(doc.frames[1].agentCheckpoints).sort(), ['alice', 'bob'], 'the later step keeps the earlier step\'s checkpoint')
+  for (let i = 0; i < 35; i++) await act({})
+  assert.equal(doc.frames.length, 31)
+  await act({ id: 'alice' })
+  assert.deepEqual(calls.at(-1).checkpoint, alice, 'a quiet actor resumes from its last checkpoint')
+})
+
+test('an actor reply reports the provider usage of its request', async t => {
+  const usage = { inputTokens: 120, outputTokens: 7 }
+  const native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, { modelResponse: () => (async function* () {
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'ok' } }
+    yield { type: 'usage', usage }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })() })
+  t.after(() => native.dispose())
+  let doc, reported
+  const runAgent = createGameModeAgents({ resolveGame: async gameId => ({ sessionId: gameId }), runTask: input => native.runBackground({
+    ...input, sessionId: input.gameId, task: 'plugin', persistent: Boolean(input.actor), selection: input.selection,
+    ownPrefix: true, taskText: input.prompt, taskContext: input.opening, messages: [],
+  }) })
+  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next }, allowed: async () => {}, runAgent })
+  modes.register('test', { name: 'table', version: 1, create: () => ({ state: {} }), project: () => ({}),
+    async advance({ agent, acceptAgent }) {
+      const result = await agent({ id: 'alice', system: 'fixed', prompt: 'speak',
+        conversation: { title: 'alice', chapter: 'match', selection: { provider: 'scene-fixture', model: 'fixture-text' } } })
+      reported = result.usage
+      acceptAgent(result)
+      return { state: {} }
+    } })
+  await modes.execute('scene-parent', { op: 'create', key: 'test:table' })
+  await modes.execute('scene-parent', { op: 'advance', revision: doc.revision })
+  assert.equal(reported?.inputTokens, usage.inputTokens)
+  assert.equal(reported?.outputTokens, usage.outputTokens)
+})

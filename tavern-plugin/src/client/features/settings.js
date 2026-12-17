@@ -103,7 +103,7 @@
             const [reasoning, setReasoning] = React.useState({ key: "", value: null, error: "" });
             React.useEffect(() => {
                 let active = true;
-                if (modelKey && props.kind !== "scoring") rpc("getBackgroundModelReasoning", JSON.parse(modelKey)).then(result => {
+                if (modelKey && props.kind !== "scoring" && props.kind !== "decision") rpc("getBackgroundModelReasoning", JSON.parse(modelKey)).then(result => {
                     if (active) setReasoning({ key: modelKey, value: result.reasoning, error: "" });
                 }, err => { if (active) setReasoning({ key: modelKey, value: null, error: String(err.message || err) }); });
                 return () => { active = false; };
@@ -129,7 +129,7 @@
                         if (modeOptions && modeOptions.some(item => item.value === value)) return props.onChange(value);
                         return props.onChange(value ? JSON.parse(value) : null);
                     } }),
-                props.kind === "scoring" ? null : h(InlineField, { key: "effort", kind: "menu", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f357bfa7", { p0: props.label }) : (props.label + "推理强度")), hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
+                props.kind === "scoring" || props.kind === "decision" ? null : h(InlineField, { key: "effort", kind: "menu", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f357bfa7", { p0: props.label }) : (props.label + "推理强度")), hideLabel: true, value: effort, disabled: props.disabled || !modelKey || !efforts.length, className: "dsh-tavern-effort-pick",
                     options: [{ value: "", label: isModelObject ? (globalThis.__dshTavernT?.("common.1562044f") ?? "模型默认") : idleEffortLabel }].concat(effort && !efforts.some(item => item.id === effort) ? [{ value: effort, label: effort }] : [], efforts.map(item => ({ value: item.id, label: item.name || item.id }))),
                     onCommit: value => props.onChange({ ...selection, reasoningEffort: value || null }) })];
             // `inline`: the stage panel's row (舞台引擎) — name and 「?」 left, model · effort on the right edge (InlineRow).

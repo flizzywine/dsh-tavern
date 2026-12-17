@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { removeTreeSync } from './portable-fs.mjs'
 
 // Deduplicate exact same-version nested dependencies (such as 60+ copies of zod@4.6.6
 // under @deepseek-ai/*/node_modules/zod) into symlinks/junctions to a single canonical copy.
@@ -70,7 +71,9 @@ function replaceDirWithLink(targetDir, canonicalDir, platform) {
   const backup = `${targetDir}.dedupe-bak-${process.pid}`
   const linkType = platform === 'win32' ? 'junction' : 'dir'
   const linkTarget = platform === 'win32' ? canonicalDir : path.relative(parent, canonicalDir)
-  if (existsSync(backup)) rmSync(backup, { recursive: true, force: true })
+  // Never use recursive rmSync on backup: Electron's Node 24.21 follows Windows junctions
+  // inside recursive rmSync, which could empty nested deduplicated/runtime targets.
+  removeTreeSync(backup)
   renameSync(targetDir, backup)
   try {
     symlinkSync(linkTarget, targetDir, linkType)
@@ -79,7 +82,7 @@ function replaceDirWithLink(targetDir, canonicalDir, platform) {
     throw error
   }
   try {
-    rmSync(backup, { recursive: true, force: true })
+    removeTreeSync(backup)
   } catch {
     // Non-fatal: symlink is already active.
   }

@@ -9,6 +9,7 @@
 // static picture ({packId, hash, head: {x, top, chin}} in fractions of the picture) when it has one, and color
 // the figure's image colour (imageColor, else autoColor: the one every consumer reads), absent without a figure.
 // playSound(url): a sound effect of the card's own (an assetUrl), played as the stage's SE: its volume and mute.
+// preloadSounds(urls) → Promise: fetches and decodes those sounds now, so a playSound tied to an animation starts with it.
 // searchFigures(query, prefer) → [{figure, name, alias, pack, face}]: the library figures a lease can lend whose name or alias
 // contains the query, the refs in prefer first within each match tier (RPC searchStageFigures); FigureInput suggests them as
 // the player types a name.
@@ -203,7 +204,7 @@ function holdPageTurn() {
 // keeps it shown, CONFIG 顶栏按钮 / hud.reveal 'always': otherwise it is a passing reveal over the screen, as over a story's
 // scene, not a row to keep free): --lease-corner-w / --lease-corner-h, the block they take in the top-right corner (from the
 // region's right and top edges), --lease-left-h, how far down they reach on the left half (0px when nothing is drawn there).
-// A card sets its own top pieces by them rather than keeping free a whole row a skin leaves empty (「ui左上角怎么
+// A card sets its own top pieces by them rather than keeping free a whole row a skin leaves empty (owner 12-10: 「ui左上角怎么
 // 空格？」). Measured when the stage resizes or its top entries change, never per frame.
 const TOP_DRAWN = ':scope > .fork-gal-topbar :is(button, .fork-gal-hud-line, .fork-gal-history-direction):not(.fork-gal-notices *, [data-level="popover"] *), :scope > .fork-stage-skin-buttons > :not(.fork-stage-skin-decor)';
 // (themes.css «stage top bar reveal»: what the bar hides until it is revealed)
@@ -262,7 +263,7 @@ function StageLeaseHud({lease, capabilities, rows, device, read, displayed, open
         onWheel: event => { if (leaseScrollOwner(event.target, event.currentTarget)) event.stopPropagation(); }},
         h(faces().Provider, {value: map},
             h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, (globalThis.__dshTavernT?.("stageLeaseHud.d28d2b0d") ?? "玩法面板出错了，舞台仍可继续"))},
-                h(lease.hud, {...lease.props, capabilities: available, read, displayed, device, openHistory, openPhone, performPage, openPage, stageControls: controls, stageToolsShown: toolsShown, parts, Avatar, Seats, Button, uiSound: surfaceSounds?.ui, useUiSounds, playSound: surfaceSounds?.playUrl, useLayer, preloadImages, useImagesReady, FigureInput, FigureFace, FigurePortrait, FigureSource}))));
+                h(lease.hud, {...lease.props, capabilities: available, read, displayed, device, openHistory, openPhone, performPage, openPage, stageControls: controls, stageToolsShown: toolsShown, parts, Avatar, Seats, Button, uiSound: surfaceSounds?.ui, useUiSounds, playSound: surfaceSounds?.playUrl, preloadSounds: surfaceSounds?.preloadUrls, useLayer, preloadImages, useImagesReady, FigureInput, FigureFace, FigurePortrait, FigureSource}))));
 }
 // uiSound(cue): one of the stage's interface cues (open, close, move - a hover or a focus step, confirm, cancel, toggle, choice)
 // for a card's own control, through the same sounds: the skin's palette, the 界面音效 level and mute, the foreground gate and its
@@ -326,15 +327,34 @@ function Button({onClick, sound = 'confirm', disabled, className, children, ...r
 function FigurePortrait({name, className, top = .14, head = .2, fallback = null, standIn = fallback}) {
     const h = React.createElement;
     const still = React.useContext(faces())?.get(name)?.still;
-    const height = still?.hash ? head / Math.max(.02, still.head.chin - still.head.top) : 0;
+    if (!still?.hash) return fallback;
+    return h(PortraitPicture, {key: JSON.stringify([name, still.packId, still.hash]), still, className, top, head, fallback, standIn});
+}
+function PortraitPicture({still, className, top, head, fallback, standIn}) {
+    const h = React.createElement;
+    const height = head / Math.max(.02, still.head.chin - still.head.top);
     const box = React.useRef(null), [size, setSize] = React.useState(0);
+    // Only upgrade the current picture. A new figure mounts with its own measurement.
     (React.useLayoutEffect || React.useEffect)(() => {
-        if (!still?.hash || size) return;
-        setSize((box.current?.offsetHeight || 0) * height * (window.devicePixelRatio || 1) > 1024 ? 2048 : 1024);
-    }, [still?.hash, size]);
-    const src = still?.hash && size ? '/api/dsh-asset-library/v2/thumbnail?v=2&size=' + size + '&packId=' + encodeURIComponent(still.packId) + '&hash=' + encodeURIComponent(still.hash) : '';
-    const phase = usePictureArrival(box, src);
-    if (!still?.hash || phase === 'failed') return fallback;
+        const node = box.current;
+        if (!node || size === 2048) return;
+        let media;
+        const measure = () => {
+            media?.removeEventListener('change', measure);
+            const ratio = window.devicePixelRatio || 1;
+            if (node.offsetHeight * height * ratio > 1024) return setSize(2048);
+            if (!size) setSize(1024);
+            media = window.matchMedia(`(resolution: ${ratio}dppx)`);
+            media.addEventListener('change', measure);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(node);
+        return () => { observer.disconnect(); media?.removeEventListener('change', measure); };
+    }, [height, size]);
+    const src = size ? '/api/dsh-asset-library/v2/thumbnail?v=2&size=' + size + '&packId=' + encodeURIComponent(still.packId) + '&hash=' + encodeURIComponent(still.hash) : '';
+    const phase = usePictureArrival(box, src && still.hash);
+    if (phase === 'failed') return fallback;
     return h('span', {ref: box, className: 'fork-gal-lease-portrait' + (className ? ' ' + className : '') + (phase === 'waiting' || phase === 'arrived' ? ' is-' + phase : ''), 'aria-hidden': true},
         src ? h('img', {src, alt: '', draggable: false, decoding: 'async',
             style: {height: height * 100 + '%', top: (top - still.head.top * height) * 100 + '%', transform: 'translateX(' + (-still.head.x * 100) + '%)'}}) : null,

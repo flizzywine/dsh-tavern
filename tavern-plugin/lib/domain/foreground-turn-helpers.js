@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { normalizeResourcePath } from './file-resources.js'
 import { readDamperStateSnapshot } from './narrative-damper.js'
-import { promptSection } from './prompt-section.js'
+import { foregroundCandidateReminder } from './candidate-generation.js'
 import { regenerationFrameKey } from './regeneration-frame-cache.js'
 import { clearFailedTurnSurface, interruptedSurfaceTurns, pruneSupersededTailPlayerInputs, rollbackAvailability, supersededTailPlayerInputIndices } from './rollback-surface.js'
 import { sessionEvents } from './session-events.js'
@@ -135,6 +135,7 @@ export function createCardWorkbenchWorkspace({ readSource, cardPreparation, file
 
 export function createPluginTurnContextProjector({
   chatHeaderForSession,
+  readExpandedCandidates,
   narrativeDamper,
   storyContext,
   readChatCard,
@@ -160,7 +161,7 @@ export function createPluginTurnContextProjector({
   }
 
   async function projectPluginTurnContext(input) {
-    const header = await chatHeaderForSession(str(input.gameId), ['mode', 'backgroundTasks', 'disabledForegroundTools']).catch(() => null)
+    const header = await chatHeaderForSession(str(input.gameId), ['mode', 'backgroundTasks', 'disabledForegroundTools', 'candidateTabs']).catch(() => null)
     const mode = header?.mode || 'story'
     const excludeAssistantIndex = Number.isInteger(input.excludeAssistantIndex) ? input.excludeAssistantIndex : -1
     let damperRan = false
@@ -244,7 +245,7 @@ export function createPluginTurnContextProjector({
         owner: 'dsh-tavern',
         name: 'foreground-candidates',
         position: 'after',
-        text: promptSection('story_choices_reminder', '正文全部写完后，在最末尾另起一行附上 `<story_choices>{"actors":[{"name":"...","actions":["..."]}],"event":"...","scene":"..."}</story_choices>`（按焦点角色优先排列的在场角色行动分组 + 1 条当前场景突发互动/事件 + 1 条场景切换，每条约 40 字）。'),
+        text: foregroundCandidateReminder(await readExpandedCandidates(header)),
       })
     }
     return sections

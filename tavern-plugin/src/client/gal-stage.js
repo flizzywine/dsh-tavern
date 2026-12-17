@@ -259,7 +259,7 @@ function bindStageViews(createViews) {
             createCardFrame:props=>createTavernMessageFrameLifecycle(props,{executeSlash:stageCardPageSlash()})},
         device:{matchMedia},
         mixer:{Icon, Slider, audio:forkStageAudio, sounds:forkUiSfx, entries:stageEntries, report:useStageEntryState, icons:ICON_PATHS},
-        sfx:{Audio, audio:forkStageAudio, foreground:forkForeground},
+        sfx:{fetch, audio:forkStageAudio, foreground:forkForeground},
         music:{audio:forkStageAudio,foreground:forkForeground,fetch,AbortController},
         bgm:{
             read:id => rpc("getStageMusicTracks",{},id), storage:(() => {try {return localStorage;} catch (_) {return null;}})(), authority:source => stageResourceAuthority(source)},

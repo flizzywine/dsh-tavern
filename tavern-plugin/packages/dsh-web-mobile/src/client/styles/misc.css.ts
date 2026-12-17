@@ -216,7 +216,7 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    On wider but still sub-desktop viewports (foldables, tablet portrait,
    desktop-mode tall windows) the same full-bleed sheet leaves content
    clustered at the left edge with a large dead zone on the right. Cap and
-   center the modal sheets and the aionui bottom sheets instead. */
+   center the modal sheets instead. */
 @media (min-width: 768px) and (max-width: 1023px) and (pointer: coarse) {
   /* Centered, never edge-to-edge — for the modal shapes below, not for every
      modal dialog. Covered: modals that are not sheet-shaped, plus sheet-shaped
@@ -234,17 +234,6 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     margin-right: auto !important;
     width: min(calc(100vw - 32px), 720px) !important;
     max-width: min(calc(100vw - 32px), 720px) !important;
-  }
-
-  /* The dsh-web-ui explorer / preview bottom sheets: same treatment — keep
-     the mobile bottom-sheet behavior, but stop them spanning the full width. */
-  [data-aionui-explorer-col],
-  [data-aionui-preview-col] {
-    left: 0 !important;
-    right: 0 !important;
-    width: min(calc(100vw - 32px), 720px) !important;
-    margin-left: auto !important;
-    margin-right: auto !important;
   }
 
   /* Settings sections (e.g. Agent presets) often carry a desktop max-width
@@ -414,92 +403,6 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   }
   [class*="titleCluster"] [class*="headerActions"] > div > :last-child {
     margin-right: auto !important;
-  }
-
-  /* ③ 一键设置齿轮放回来（owner 2026-10-29：「手机上是分开的，平板还是原生」——
-     手机档把设置从账户菜单里拆出来、给了独立齿轮，平板这一档协调器不跑，齿轮又被
-     上面的桌面隐藏块一起藏掉。这里按粗指针放回，注入逻辑见 effects/tablet-quick-settings.ts；
-     账户菜单里那份设置项的收起由 base.css 的 data-mobile-nav-quick-menu 规则负责，那条是全局的。 */
-  [data-mobile-nav="quick-settings-wrap"],
-  [data-mobile-nav="quick-settings"] {
-    display: inline-flex !important;
-  }
-
-  /* ③″ 预览全屏按钮放回来（2026-11-08）：宽屏触屏没有手机壳，宿主原生预览列
-     只给「收起」，而手机档的全屏按钮被上面的桌面隐藏块藏掉。按钮与标记由
-     effects/aionui-compat.ts 按 TABLET_TOUCH_QUERY 补挂；这里复用
-     手机档的尺寸/热区/图标语言，并把全屏列铺满视口。标记落在 <html> 而不是
-     frame —— 这一档根本没有 frame。 */
-  [data-aionui-preview-col] {
-    position: relative !important;
-  }
-  [data-mobile-nav="preview-full-toggle"] {
-    position: absolute !important;
-    right: 36px !important;
-    top: 8px !important;
-    z-index: 57 !important;
-    display: inline-flex !important;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--aion-text-secondary, var(--dsw-alias-label-secondary, inherit));
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    transition: background-color .15s, top .24s var(--ds-ease-out, ease-in-out);
-  }
-  [data-mobile-nav="preview-full-toggle"]::after {
-    content: '';
-    position: absolute;
-    inset: -12px -4px;
-  }
-  [data-mobile-nav="preview-full-toggle"]:active {
-    background: var(--aion-bg-active, rgba(0, 0, 0, .28));
-  }
-  [data-mobile-nav="preview-full-toggle"]:focus-visible {
-    outline: 2px solid var(--dsw-alias-state-business-primary, #4f6ef7);
-    outline-offset: 2px;
-  }
-  [data-mobile-nav="preview-full-toggle"] svg {
-    width: 14px;
-    height: 14px;
-  }
-  [data-mobile-nav="preview-full-toggle"] .dsh-web-mobile-full-out {
-    display: none !important;
-  }
-  html[data-mobile-preview-full] [data-aionui-preview-col] {
-    position: fixed !important;
-    inset: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    top: 0 !important;
-    bottom: 0 !important;
-    box-sizing: border-box !important;
-    width: 100vw !important;
-    height: 100dvh !important;
-    max-width: none !important;
-    max-height: none !important;
-    margin: 0 !important;
-    border: 0 !important;
-    border-radius: 0 !important;
-    overflow: hidden !important;
-    z-index: 56 !important;
-  }
-  html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] {
-    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 8px) !important;
-  }
-  html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] .dsh-web-mobile-full-in {
-    display: none !important;
-  }
-  html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] .dsh-web-mobile-full-out {
-    display: inline !important;
-  }
-  html[data-mobile-preview-full] body {
-    overflow: hidden !important;
   }
 
   /* ③′ 输入框回形针放回来（#259 ②）：触屏平板同样没有拖放与 hover，回形针是顺手的文件入口；

@@ -43,23 +43,26 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
   // calls with one phone contact. Each contact's calls are
   // its own context window, stored beside the chat (phone-calls/<chatId>.json), anchored to the story position; the
   // story is read, never written. Recognition comes from the shared speech service, local by default.
+  const readHeader = (sessionId, fields) => chatHeaderForSession ? chatHeaderForSession(sessionId, fields) : chatForSession(sessionId)
+  const consumerFor = async (sessionId, origin, messages = []) => {
+    const head = await readHeader(sessionId, ['sessionId', 'cardPath'])
+    if (!head?.cardPath) return null
+    return assetRuntime.consumer({ ...head, sessionId: head.sessionId || sessionId, messages: Array.isArray(messages) ? messages : [] }, origin)
+  }
   const phoneCalls = createPhoneCalls({library:hostLibrary,
     serviceState:async ({sessionId, contact, origin}) => {
-      const whole = await chatForSession(sessionId)
-      const consumer = whole?.cardPath && await assetRuntime.consumer(whole, origin)
+      const consumer = await consumerFor(sessionId, origin)
       return consumer ? consumer.speech.serviceState(contact.id) : {state:'unavailable'}
     },
     // An open call keeps her voice's provider resident (the generic residency lease), so it cannot go cold mid-call.
     hold:async ({sessionId, contact, origin}) => {
-      const whole = await chatForSession(sessionId)
-      const consumer = whole?.cardPath && await assetRuntime.consumer(whole, origin)
+      const consumer = await consumerFor(sessionId, origin)
       return consumer ? consumer.speech.hold(contact.id) : null
     },
     // 云端通话: her voice's realtime session, through the card's asset consumer as her lines go (the voice plugin owns the
     // service, its key and the temporary voice).
     realtime:async ({sessionId, contact, origin, ...spec}) => {
-      const whole = await chatForSession(sessionId)
-      const consumer = whole?.cardPath && await assetRuntime.consumer(whole, origin)
+      const consumer = await consumerFor(sessionId, origin)
       if (!consumer) throw Object.assign(new Error('voice-unbound'), {code:'voice-unbound'})
       return consumer.speech.realtime(contact.id, spec)
     },
@@ -158,14 +161,14 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
     wantGreetings({sessionId, origin, contactIds}) { for (const contactId of contactIds) callGreetings.want({sessionId, contactId, origin}) },
     // The phone directory comes from the stage view; persona and voice from the whole chat, as the stage's own voices.
     async contact(sessionId, chat, contactId, origin, {readOnly = false} = {}) {
-      const directory = await stagePhoneDirectory(chat), whole = await chatForSession(sessionId)
+      const directory = await stagePhoneDirectory(chat), whole = await readHeader(sessionId, ['sessionId', 'cardPath', 'characterDesignDocument'])
       if (!directory.enabled) throw new Error('手机模组没有为这张卡开启')
       const row = directory.contacts.find(item => item.id === contactId)
       if (!row) throw new Error('联系人不存在')
       const figure = directory[PHONE_FIGURES].find(item => item.actorKey === contactId)
       const design = (whole?.characterDesignDocument?.characters || []).find(item => figureResolution.resolveFigureName(directory[PHONE_FIGURES],item.name).actorKey === contactId)?.design || {}
       const persona = callDesignPersona(design)
-      const consumer = whole?.cardPath && await assetRuntime.consumer(whole, origin)
+      const consumer = whole?.cardPath && await assetRuntime.consumer({ ...whole, sessionId: whole.sessionId || sessionId, messages: Array.isArray(chat?.messages) ? chat.messages : [] }, origin)
       const opening = readOnly ? {readOnly:true} : {}
       let voice = consumer ? await consumer.speech.open(contactId, opening) : {available:false, diagnostics:['voice-unbound']}
       // The first open on a fresh runtime can race its own revision check; it asks to be opened again (as the stage player does).
@@ -195,7 +198,7 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
       if (!chat) throw new Error('会话不存在')
       const directory = await stagePhoneDirectory(chat)
       if (!directory.enabled) return {chat, directory, consumer:null}
-      const whole = await chatForSession(sessionId), consumer = whole?.cardPath && await assetRuntime.consumer(whole, origin)
+      const consumer = await consumerFor(sessionId, origin, chat.messages)
       return {chat, directory, consumer}
     },
     // a call party's figure as the stage projects it - the same

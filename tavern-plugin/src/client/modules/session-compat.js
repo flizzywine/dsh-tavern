@@ -120,7 +120,7 @@ function createTavernRecentSessionRetention(sessions, options) {
 			return
 		}
 		let reference
-		try { reference = sessions.retain(id, { source: 'tavern:recent' }) } catch (_) { return }
+		try { reference = sessions.retain(id, { source: 'tavern:recent', facets: { conversation: true } }) } catch (_) { return }
 		const record = { id: id, reference: reference, timer: null }
 		records.set(id, record)
 		schedule(record, durationMs)
@@ -242,7 +242,7 @@ function createSessionCompat(sessions, uiWorkspace) {
 		// 兜底：至少 retain 一次，让 summary+binding 两个就绪条件成立。
 		// 未知会话的 sessions.retain 错误冒泡给 recovery 的 isUnknownSession 判定。
 		if (typeof compat.retain === "function") {
-			compat.retain(target, { source: "tavern" });
+			compat.retain(target, { source: "tavern", facets: { conversation: true } });
 		}
 		return Promise.resolve();
 	}

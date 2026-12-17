@@ -142,11 +142,12 @@ function createRetainedTavernFrames(options) {
                 if (retirements.has(record.key)) frame.addEventListener("load", function () { successorLoaded(record); }, { once: true });
                 if (!hidden) frame.addEventListener("load", function () {
                     if (record.ready || record.loadReadyTimer !== null) return;
-                    // 正常帧会主动发 dsh-tavern-frame-ready；极端无脚本或被拦截的帧在 load 后兜底就绪。
+                    // 正常帧会主动发 dsh-tavern-frame-ready（等待 __dshTavernHelperReady + 240ms 静默，上限 1s）；
+                    // 兜底窗口必须长于 readyReporter，避免脚本尚未渲染完就提前撤掉流式原文。
                     record.loadReadyTimer = host.setTimeout(function () {
                         record.loadReadyTimer = null;
                         notifyReady(record);
-                    }, 300);
+                    }, 1500);
                 }, { once: true });
                 item = { node: frame, descriptor: descriptor };
                 record.frames.set(descriptor.token, item);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { dshChatToStJsonl } from '../domain/conversation-st-export.js'
 import {
   parseRequestBody,
+  requireSafeFilename,
   sanitizeFilename,
   sendJson,
   sendText,
@@ -37,7 +38,6 @@ export function createChatsHandler({
   storage,
   chatForSession,
   listSessions,
-  saveSessionChat,
   userName,
 }) {
   const GROUPS_FILE = 'groups.json'
@@ -139,9 +139,6 @@ export function createChatsHandler({
         const fileName = body.file_name || 'chat'
         const rows = Array.isArray(body.chat) ? body.chat : []
         await writeCompatChat(charKey, fileName, rows)
-        if (sessionId && typeof saveSessionChat === 'function') {
-          await saveSessionChat(sessionId, rows, body).catch(() => {})
-        }
         sendJson(res, 200, { result: 'ok' })
         return true
       }
@@ -157,8 +154,15 @@ export function createChatsHandler({
           return true
         }
         if (isGroup) {
-          const exists = await storage.exists('groupChats', chatFilename(orig))
-          if (exists) await storage.renameBinary('groupChats', chatFilename(orig), chatFilename(next))
+          const from = `${requireSafeFilename(orig.replace(/\.jsonl$/i, ''), 'original_file')}.jsonl`
+          const to = `${requireSafeFilename(next.replace(/\.jsonl$/i, ''), 'renamed_file')}.jsonl`
+          if (!await storage.exists('groupChats', from)) {
+            sendJson(res, 404, { ok: false, error: 'Chat not found' })
+            return true
+          }
+          await storage.renameBinary('groupChats', from, to)
+          sendJson(res, 200, { ok: true, sanitizedFileName: to })
+          return true
         } else {
           const folder = charFolder(body.avatar_url || body.ch_name, '')
           const from = chatFilename(orig, '')
@@ -375,8 +379,8 @@ export function createChatsHandler({
 
       case 'group/delete': {
         const parsed = await parseRequestBody(req)
-        const id = String(parsed.data?.id || '').trim()
-        if (id) await storage.deleteBinary('groupChats', chatFilename(id))
+        const id = requireSafeFilename(String(parsed.data?.id || '').replace(/\.jsonl$/i, ''), 'group chat id')
+        await storage.deleteBinary('groupChats', `${id}.jsonl`)
         sendJson(res, 200, { ok: true })
         return true
       }

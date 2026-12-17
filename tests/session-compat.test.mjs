@@ -21,12 +21,14 @@ function host2020() {
   }
   const bindings = new Map()
   const retained = []
+  const retainedOptions = []
   const opened = []
   let cleared = 0
   return {
     opened,
     rows,
     retained,
+    retainedOptions,
     get cleared() { return cleared },
     sessions: {
       list: {
@@ -40,6 +42,7 @@ function host2020() {
       fork() { return Promise.resolve({ ok: true, value: { sessionId: 'session-forked' } }) },
       retain(target, options) {
         retained.push([target, options && options.source])
+        retainedOptions.push(options ? { source: options.source, facets: options.facets ? { ...options.facets } : undefined } : options)
         if (rows[target] === undefined) throw new Error('sessions.retain: unknown session ' + target)
         bindings.set(target, { sessionId: target, session: {} })
         return { sessionId: target, release() { bindings.delete(target) } }
@@ -58,6 +61,7 @@ test('uiWorkspace 缺失时 open() 退化为 retain，未知会话错误冒泡�
   const compat = client.createSessionCompat(host.sessions, null)
   await compat.open('session-blank')
   assert.deepEqual(host.retained, [['session-blank', 'tavern']])
+  assert.deepEqual(host.retainedOptions[0]?.facets, { conversation: true })
   assert.equal(compat.binding('session-blank').sessionId, 'session-blank')
   // 0.2.0 的 sessions.retain 对未列清单 id 抛错；recovery 的 isUnknownSession 据此走 wait 重试。
   // open() 现在会先尝试刷新基线再打开，所以错误以 rejection 形式出现。
@@ -71,6 +75,7 @@ test('切换前先 retain 上一个主会话，热返回窗口内不销毁事件
   t.after(function () { compat.disposeRecentRetention() })
   await compat.open('session-blank')
   assert.deepEqual(host.retained, [['session-main', 'tavern:recent']])
+  assert.deepEqual(host.retainedOptions[0]?.facets, { conversation: true })
   assert.deepEqual(host.opened, ['session-blank'])
   assert.equal(host.sessions.binding('session-main').sessionId, 'session-main')
   compat.disposeRecentRetention()
@@ -167,6 +172,7 @@ test('已移除或标记 removed 的会话不会被 tavern:recent 继续保活�
   // 先切换到 session-blank，session-main 进入 tavern:recent 保活。
   await compat.open('session-blank')
   assert.deepEqual(host.retained, [['session-main', 'tavern:recent']])
+  assert.deepEqual(host.retainedOptions[0]?.facets, { conversation: true })
 
   // 宿主广播 api-session/removed：session-main 从列表移出并标记 removed = true。
   sessionSnapshots['session-main'] = { running: false, removed: true }

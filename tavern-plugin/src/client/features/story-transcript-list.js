@@ -42,6 +42,13 @@ function storyRowProjection(row, turn, view, storyView) {
 	return row.projection
 }
 
+function storyVisibleStreamText(partial) {
+	const raw = typeof tavernStoryTranscriptStreamText === 'function' ? tavernStoryTranscriptStreamText(partial) : ''
+	if (!raw) return ''
+	const stripped = typeof tavernStripHiddenProtocolBlocks === 'function' ? tavernStripHiddenProtocolBlocks(raw) : raw
+	return String(stripped || '').trim()
+}
+
 function storyRowAsyncHtmlFrameKeys(projection, options) {
 	if (!projection || typeof projectionPartsOf !== 'function' || typeof options.deferHtml === 'function') return []
 	const parts = projectionPartsOf(projection)
@@ -728,7 +735,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				current.wasStreaming = false
 				current.pending.clear()
 				setHandoffTick(function (v) { return v + 1 })
-			}, 1600)
+			}, 4000)
 			return function () { window.clearTimeout(timer) }
 		}, [handoffActive])
 		if (row.role === 'user') {
@@ -1061,11 +1068,6 @@ function createTavernStoryTranscriptFeature(deps) {
 			function () { return transitions ? transitions.getSnapshot(sessionId) : null },
 			function () { return transitions ? transitions.getSnapshot(sessionId) : null }
 		)
-		React.useEffect(function () {
-			if (!transitions || !sessionId || !transcript || !Number.isSafeInteger(Number(transcript.revision))) return
-			if (typeof transitions.reconcileTranscript === 'function') transitions.reconcileTranscript(sessionId, transcript)
-			else transitions.reconcileRevision(sessionId, Number(transcript.revision))
-		}, [sessionId, transcript && transcript.revision])
 		const liveView = live && live.view ? live.view : null
 		const storyBusy = props.running === true || Boolean(liveView && liveView.activity && liveView.activity.busy)
 		const liveRevision = Number(liveView && (liveView.storageRevision ?? (liveView.tavernHelper && liveView.tavernHelper.stateRevision)))
@@ -1110,20 +1112,20 @@ function createTavernStoryTranscriptFeature(deps) {
 		) ? activeLiveDamper.outcome : regenDamperOutcome
 		const streamRef = React.useRef({
 			sessionId: sessionId, turn: null, nativeTurn: null, partial: null, textPartial: null,
-			targetUid: null, regenerating: false,
+			targetUid: null, regenerating: false, regenRevision: null, settledRegenUid: '', settledRegenKey: '',
 			stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: props.running === true
 		})
 		if (streamRef.current.sessionId !== sessionId) {
 			streamRef.current = {
 				sessionId: sessionId, turn: null, nativeTurn: null, partial: null, textPartial: null,
-				targetUid: null, regenerating: false,
+				targetUid: null, regenerating: false, regenRevision: null, settledRegenUid: '', settledRegenKey: '',
 				stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: props.running === true
 			}
 		}
 		if (props.running === true && !streamRef.current.running) {
 			streamRef.current = {
 				sessionId: sessionId, turn: null, nativeTurn: null, partial: null, textPartial: null,
-				targetUid: null, regenerating: false,
+				targetUid: null, regenerating: false, regenRevision: null, settledRegenUid: '', settledRegenKey: '',
 				stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: true
 			}
 		} else if (props.running !== true) streamRef.current.running = false
@@ -1141,24 +1143,28 @@ function createTavernStoryTranscriptFeature(deps) {
 			: (regeneratingStoryTurn !== null ? regeneratingStoryTurn : (normalStreamingTurn !== null ? normalStreamingTurn : fallbackStreamTurn))
 		if (liveTurn !== null) {
 			const previous = streamRef.current
-			const text = tavernStoryTranscriptStreamText(props.partial)
+			const visibleText = storyVisibleStreamText(props.partial)
 			const reasoningState = tavernStoryTranscriptReasoningState(props.partial && props.partial.blocks, Boolean(props.partial))
 			const partialNativeTurn = props.partial && Number.isInteger(props.partial.turn) && props.partial.turn > 0 ? props.partial.turn : null
 			const partialStep = props.partial && Number.isInteger(props.partial.step) ? props.partial.step : 0
 			if (previous.settledTurn !== liveTurn && previous.turn !== liveTurn) {
-				// 轮号从回退值切到权威值时，若本帧 props.partial 刚好清空，继承已缓存流式正文以免尾帧闪白。
-				const carrying = !props.partial && previous.turn !== null && previous.settledTurn === null
+				// 轮号从回退值切到权威值时，若本帧 props.partial 为空或不含可见正文，继承已缓存流式正文以免尾帧闪白。
+				const carrying = previous.turn !== null && previous.settledTurn === null && visibleText === ''
 				const steps = new Map()
+				if (carrying) previous.stepReasonings.forEach(function (value, key) { steps.set(key, value) })
 				if (reasoningState.text !== '') steps.set(partialStep, reasoningState)
-				else if (carrying) previous.stepReasonings.forEach(function (value, key) { steps.set(key, value) })
+				const nextRegenerating = isRegenerating || (carrying && previous.regenerating === true)
 				streamRef.current = {
 					sessionId: sessionId,
 					turn: liveTurn,
 					nativeTurn: partialNativeTurn !== null ? partialNativeTurn : (carrying ? previous.nativeTurn : null),
-					partial: carrying && previous.partial ? previous.partial : props.partial,
-					textPartial: text !== '' ? props.partial : (carrying ? previous.textPartial : null),
+					partial: visibleText !== '' || reasoningState.text !== '' ? props.partial : (carrying && previous.partial ? previous.partial : props.partial),
+					textPartial: visibleText !== '' ? props.partial : (carrying ? previous.textPartial : null),
 					targetUid: storyStreamUid || (carrying ? previous.targetUid : null),
-					regenerating: isRegenerating || (carrying && previous.regenerating === true),
+					regenerating: nextRegenerating,
+					regenRevision: isRegenerating ? (transcript && transcript.revision) : (carrying ? previous.regenRevision : null),
+					settledRegenUid: '',
+					settledRegenKey: '',
 					stepReasonings: steps,
 					activeStep: props.partial ? partialStep : (carrying ? previous.activeStep : null),
 					revision: transcript && transcript.revision,
@@ -1169,40 +1175,57 @@ function createTavernStoryTranscriptFeature(deps) {
 				if (partialNativeTurn !== null) previous.nativeTurn = partialNativeTurn
 				if (props.partial) previous.activeStep = partialStep
 				if (reasoningState.text !== '') previous.stepReasonings.set(partialStep, reasoningState)
-				if (text !== '') previous.textPartial = props.partial
-				if (text !== '' || reasoningState.text !== '') previous.partial = props.partial
+				if (visibleText !== '') previous.textPartial = props.partial
+				if (visibleText !== '' || reasoningState.text !== '') previous.partial = props.partial
 				if (storyStreamUid !== null) previous.targetUid = storyStreamUid
-				if (isRegenerating) previous.regenerating = true
+				if (isRegenerating) {
+					previous.regenerating = true
+					previous.regenRevision = transcript && transcript.revision
+				}
 			}
+		} else if (isRegenerating && streamRef.current.regenerating === true) {
+			streamRef.current.regenRevision = transcript && transcript.revision
 		}
 		const cached = streamRef.current
 		let partial = cached.turn === null ? null : (
-			tavernStoryTranscriptStreamText(cached.partial) !== '' ? cached.partial : (cached.textPartial || cached.partial)
+			storyVisibleStreamText(cached.partial) !== '' ? cached.partial : (cached.textPartial || cached.partial)
 		)
 		const effectiveStreamUid = storyStreamUid || (cached.turn !== null ? cached.targetUid : null)
 		const awaitingFreshTranscript = Number.isSafeInteger(liveRevision) && Number.isSafeInteger(storyRevision) && liveRevision > storyRevision
-		const allowCommitted = (liveTurn !== null && liveTurn === cached.turn)
-			|| (cached.regenerating === true && cached.turn !== null && awaitingFreshTranscript)
 		const finalRow = cached.turn === null || !transcript || !Array.isArray(transcript.messages) ? null : transcript.messages.findLast(function (entry) {
 			if (!entry || !entry.message || entry.message.role !== 'assistant' || entry.message.placeholder === true) return false
-			// 重生成提交的是同一行：只有目标 UID 落成正文才算这份流已经结束。
-			if (effectiveStreamUid !== null) return entry.messageUid === effectiveStreamUid
+			// 重生成提交的是同一行：只有目标 UID 落成正文才算这份流已经结束；普通回合占位行提交后允许按轮次对齐。
+			if (cached.regenerating === true && effectiveStreamUid !== null) return entry.messageUid === effectiveStreamUid
+			if (effectiveStreamUid !== null && entry.messageUid === effectiveStreamUid) return true
 			return Number(entry.message.turn) === Number(cached.turn)
 		})
 		const transcriptAdvanced = cached.revision !== (transcript && transcript.revision)
-		// 重生成覆盖已有正文时，在拉回新版本 transcript 前不能被旧版本 finalRow 提前清掉流式缓存。
-		const regeneratingStillAwaitingCommit = cached.regenerating === true && !transcriptAdvanced && (isRegenerating || awaitingFreshTranscript)
+		const transcriptAdvancedSinceRegen = cached.regenRevision !== null && cached.regenRevision !== undefined
+			? cached.regenRevision !== (transcript && transcript.revision)
+			: transcriptAdvanced
+		// 重生成覆盖已有正文时：服务端仍在重生成、liveView 领先于 transcript、或仍在生成且尚未收到新版本前，
+		// 都不能被旧版本（含重生成期间因 regenInProgress/阻尼器/世界书推高 revision 的旧正文）提前清掉流式缓存。
+		const regeneratingStillAwaitingCommit = cached.regenerating === true && (
+			isRegenerating
+			|| awaitingFreshTranscript
+			|| (!transcriptAdvancedSinceRegen && (props.running === true || props.partial !== null))
+		)
+		const allowCommitted = (liveTurn !== null && liveTurn === cached.turn)
+			|| (cached.regenerating === true && cached.turn !== null && regeneratingStillAwaitingCommit)
 		if (partial && finalRow && !regeneratingStillAwaitingCommit && (transcriptAdvanced || (!props.running && !props.partial))) {
+			const settledRegen = cached.regenerating === true
 			streamRef.current = {
 				sessionId: sessionId, turn: cached.turn, nativeTurn: null, partial: null, textPartial: null,
-				targetUid: null, regenerating: false,
+				targetUid: null, regenerating: false, regenRevision: null,
+				settledRegenUid: settledRegen && typeof finalRow.messageUid === 'string' ? finalRow.messageUid : '',
+				settledRegenKey: settledRegen && typeof finalRow.key === 'string' ? finalRow.key : '',
 				stepReasonings: new Map(), activeStep: null,
 				revision: transcript && transcript.revision, settledTurn: cached.turn, running: props.running === true
 			}
 			partial = null
 		}
 		const streamLive = Boolean(props.partial && (cached.partial === props.partial || partial === props.partial))
-		const retainCommittedOverlay = Boolean(cached.regenerating === true && partial !== null && (isRegenerating || awaitingFreshTranscript))
+		const retainCommittedOverlay = Boolean(cached.regenerating === true && partial !== null && regeneratingStillAwaitingCommit)
 		const summarizedReasoning = cached.turn !== null
 			? tavernStoryTranscriptSummarizeSteps(cached.stepReasonings, cached.activeStep, streamLive)
 			: { text: '', live: false }
@@ -1268,7 +1291,18 @@ function createTavernStoryTranscriptFeature(deps) {
 				return Object.assign({}, row, { serverRegenWaiting: true })
 			})
 		}, [transcript, partial, props.running, props.runningCalls, props.pendingInputs, cached.turn, cached.nativeTurn, allowCommitted, streamLive, retainCommittedOverlay, summarizedReasoning.text, summarizedReasoning.live, effectiveStreamUid, regeneratingTarget, regeneratingStoryTurn, regenDamperOutcome, activeLiveDamper, draftDamperOutcome, transitionSnapshot])
-		const hasLivePartialContent = Boolean(partial && (tavernStoryTranscriptStreamText(partial) !== '' || summarizedReasoning.text !== ''))
+		const hasLivePartialContent = Boolean(partial && (storyVisibleStreamText(partial) !== '' || summarizedReasoning.text !== ''))
+		const settledRegenUid = streamRef.current.settledRegenUid || ''
+		const settledRegenKey = streamRef.current.settledRegenKey || ''
+		React.useEffect(function () {
+			if (!transitions || !sessionId || !transcript || !Number.isSafeInteger(Number(transcript.revision))) return
+			if (typeof transitions.reconcileTranscript === 'function') {
+				transitions.reconcileTranscript(sessionId, transcript, {
+					serverRegenActive: isRegenerating,
+					liveStreamActive: hasLivePartialContent
+				})
+			} else transitions.reconcileRevision(sessionId, Number(transcript.revision))
+		}, [sessionId, transcript && transcript.revision, isRegenerating, hasLivePartialContent])
 		const rowTransitions = React.useMemo(function () {
 			if (!transitionSnapshot || typeof resolveTavernStoryRowTransitions !== 'function') return null
 			let liveStreamingRowKey = ''
@@ -1284,9 +1318,13 @@ function createTavernStoryTranscriptFeature(deps) {
 			}
 			return resolveTavernStoryRowTransitions(rows, transitionSnapshot, {
 				liveStreamingRowKey: liveStreamingRowKey,
-				liveStreamingRowUid: liveStreamingRowUid
+				liveStreamingRowUid: liveStreamingRowUid,
+				serverRegenActive: isRegenerating,
+				transcriptRevision: storyRevision,
+				regenCommittedUid: settledRegenUid,
+				regenCommittedKey: settledRegenKey
 			})
-		}, [rows, transitionSnapshot, hasLivePartialContent])
+		}, [rows, transitionSnapshot, hasLivePartialContent, isRegenerating, storyRevision, settledRegenUid, settledRegenKey])
 		const latest = rows.findLast(row => row.role === 'assistant')
 		const generating = Boolean(props.partial || streamView?.regenInProgress || (transitionSnapshot && transitionSnapshot.regenPhase !== null) || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)

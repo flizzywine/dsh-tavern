@@ -793,84 +793,19 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-body-edit .dsh-tavern-question-free { order: -1; margin: 0; padding: 5px 12px; border-radius: 999px; }
 .dsh-tavern-debug-open { border-style: dashed; }
 
-/* ---------- Card picker: cover grid ---------- */
+/* ---------- Card picker: native DSH masonry gallery ---------- */
 .dsh-tavern-picker-overlay { background: var(--fk-s-modal-veil); }
 .dsh-tavern-card-picker {
-  border-color: var(--fork-hairline);
+  border-color: var(--dsw-alias-border-l2, var(--fork-hairline));
   border-radius: 16px;
-  background: var(--fork-surface);
+  background: var(--dsw-alias-bg-base, var(--fork-surface));
   box-shadow: var(--dsw-shadow-lv3);
 }
-.dsh-tavern-card-picker-head { gap: 8px; margin-bottom: 12px; font-size: 15px; font-weight: 600; }
+.dsh-tavern-card-picker-head { gap: 8px; margin-bottom: 10px; font-size: 15px; font-weight: 600; }
 .dsh-tavern-card-pick { border-radius: 10px; }
 .dsh-tavern-card-pick:hover:not(:disabled) { border-color: transparent; background: var(--fork-hover); }
 .dsh-tavern-card-pick.selected { border-color: var(--fork-accent); background: var(--fork-accent-soft); }
 .dsh-tavern-card-pick b { color: var(--fork-ink); font-weight: 600; }
-
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] {
-  width: min(980px, calc(100vw - 48px));
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  align-content: start;
-  /* Tiles size to cover + copy; no row stretching into empty space. */
-  align-items: start;
-  gap: 14px;
-  padding: 22px;
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] > :not(.dsh-tavern-card-pick-wrap) { grid-column: 1 / -1; }
-/* Upstream grey helper sentence above the grid; the empty state uses .dsh-tavern-empty. */
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] > .dsh-tavern-side-empty { display: none; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick-wrap { min-width: 0; align-items: flex-start; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--fork-hairline);
-  border-radius: 12px;
-  background: var(--fork-surface-2);
-  transition: transform 180ms var(--fork-ease), box-shadow 180ms var(--fork-ease), border-color 180ms var(--fork-ease);
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick:hover:not(:disabled) {
-  transform: translateY(-2px);
-  border-color: var(--dsw-alias-border-l3);
-  background: var(--fork-surface-2);
-  box-shadow: var(--dsw-shadow-lv3);
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-thumb {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 4;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  object-fit: cover;
-  object-position: center top;
-  background: var(--fork-hover);
-}
-/* No-cover cards: the upstream initial placeholder fills the same 3:4 box, centred on a tint. */
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-thumb.placeholder {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  margin: 0;
-  border: 0;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--fork-accent) 22%, var(--fk-current-bgSolid, Canvas)), color-mix(in srgb, var(--fork-accent) 7%, var(--fk-current-bgSolid, Canvas)));
-  color: var(--fork-accent);
-  font-family: var(--fork-font-ui);
-  font-size: 44px;
-  font-weight: 600;
-  line-height: 1;
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy b { font-size: var(--fork-fs-body); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy > span { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy > span[title] { display: none; }
 
 /* ==========================================================================
    Card Stage
@@ -2851,7 +2786,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-opening-bg-group-head { padding: 10px 20px 4px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-weight: 600; }
 .ap-opening-bg-none { display: block; object-fit: cover; }
 @media (max-width: 720px) {
-  .ap-modal.ap-opening-bg-modal { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-opening-bg-modal { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-ui .ap-opening-bg-items { grid-template-columns: minmax(0, 1fr); }
   .ap-opening-bg-tools > .ap-search { flex: 1 1 0; min-width: 0; }
 }
@@ -2924,7 +2859,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-ui button.fork-card-update-quiet { border-color: transparent; background: none; color: var(--fork-accent); }
 @media (max-width: 720px) {
   .ap-modal-scrim:has(> .fork-card-update) { padding: 0; }
-  .ap-modal.fork-card-update { width: 100%; height: 100%; max-height: 100dvh; padding: 18px 18px 16px; border: 0; border-radius: 0; }
+  .ap-modal.fork-card-update { width: 100%; height: 100%; max-height: 100%; padding: 18px 18px 16px; border: 0; border-radius: 0; }
   .fork-card-update > .ap-modal-body { flex: 1; min-height: 0; }
   .ap-actions.fork-card-update-foot { flex-wrap: nowrap; margin-top: auto; padding-top: 16px; }
   .ap-actions.fork-card-update-foot > button { flex: 1; min-height: 40px; }
@@ -3098,6 +3033,25 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-text-btn { appearance: none; min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--fork-accent); font: inherit; cursor: pointer; }
 .dsh-tavern-text-btn:focus-visible { outline: var(--fork-focus); outline-offset: 2px; border-radius: 4px; }
 @media (max-width: 720px) { .dsh-tavern-global-settings .dsh-tavern-settings-control > .fork-inline-field { min-height: 36px; } }
+/* 模型方案 (global-settings.js): a profile row is 「名称 ›」 left and 应用 right, and the whole row opens its page with the
+   hover of every row that has a detail page (§三.7); the dashed ＋ under the rows adds one (R4). Its page is the ‹ head
+   (the name edits in place, R23) over one card: a row per use the profile names, the other uses as 「＋ 名称」 chips. */
+.dsh-tavern-global-settings .dsh-tavern-profile-row { margin: 0 -16px; padding: 6px 16px; cursor: pointer; transition: background-color 150ms; }
+.dsh-tavern-global-settings .dsh-tavern-profile-row:hover { background: var(--fork-hover); }
+.dsh-tavern-global-settings .dsh-tavern-profile-row:first-child { border-radius: var(--fork-radius-lg) var(--fork-radius-lg) 0 0; }
+.dsh-tavern-profile-open { appearance: none; display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 30px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dsh-tavern-profile-open > .dsh-tavern-settings-title { overflow-wrap: anywhere; }
+.dsh-tavern-profile-open > .fork-inline-glyph { flex: none; width: 12px; height: 12px; color: var(--fork-ink-3); }
+.dsh-tavern-profile-open:focus-visible { border-radius: 4px; outline: var(--fork-focus); outline-offset: 2px; }
+.dsh-tavern-global-settings :is(.dsh-tavern-profile-add-row, .dsh-tavern-profile-adds) { margin: 0; padding: 10px 0; }
+.dsh-tavern-global-settings :is(.dsh-tavern-profile-add-row, .dsh-tavern-profile-adds):not(:first-child) { border-top: 1px solid var(--fork-hairline); }
+button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
+.dsh-tavern-profile-page { display: flex; flex-direction: column; gap: 12px; }
+/* the head alone wears the panel look (.ap-ui: ‹, ⋯ and its menu); the page under it is the settings card. */
+.dsh-tavern-profile-host .dsh-tavern-profile-page > .ap-ui { padding: 0; background: none; }
+.dsh-tavern-profile-page .ap-subhead-title .fork-inline-field { min-width: 0; font-size: inherit; font-weight: inherit; }
+.dsh-tavern-profile-page .ap-subhead-tools { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 720px) { .dsh-tavern-profile-open { min-height: 36px; } }
 /* ==== end fork settings page ==== */
 /* (?) bodies that hold links (HelpTip interactive): they take the pointer; links read as links. */
 .fork-popover.fork-help-tip-body.is-interactive { pointer-events: auto; }
@@ -3421,7 +3375,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 
 @media (max-width: 600px) {
   .ap-modal-scrim:has(.ap-character-modal) { padding: 0; }
-  .ap-modal.ap-character-modal { width: 100%; height: 100%; max-height: 100dvh; border-radius: 0; border: 0; }
+  .ap-modal.ap-character-modal { width: 100%; height: 100%; max-height: 100%; border-radius: 0; border: 0; }
 }
 
 /* 头像裁切 (card-centric-ux.md §6.8): sprite with a square box on the left, live previews and scope on the right. */
@@ -5042,7 +4996,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 @media (max-width: 720px) {
   /* Phone: the dialog is a full-screen sheet — the fields, the actions pinned to the bottom. */
   .ap-modal-scrim:has(> .ap-gen-dialog) { padding: 0; }
-  .ap-modal.ap-gen-dialog { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-gen-dialog { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-gd-body { padding: 12px 16px; }
   .ap-gd-row.fork-inline-field { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   .ap-gd-row.fork-inline-field > .fork-inline-label { min-height: 30px; }
@@ -5084,7 +5038,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   .ap-gen-problem { width: auto; font-size: 14px; }
   .ap-gen-gate { font-size: 14px; }
   .ap-modal-scrim:has(> .ap-gen-sheet) { padding: 0; }
-  .ap-modal.ap-gen-sheet { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-gen-sheet { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-gen-sheet-head { min-height: 56px; padding: 6px 6px 6px 16px; }
   .ap-gen-sheet-head > h2 { font-size: 17px; }
   .ap-ui .ap-gen-sheet-head > .ap-icon-button { width: 36px; height: 36px; }
@@ -5139,7 +5093,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 
 @media (max-width: 720px) {
   .ap-modal-scrim:has(.ap-pack-modal) { padding: 0; }
-  .ap-modal.ap-pack-modal { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-pack-modal { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-pack-head { padding: 12px 12px 10px 16px; }
   .ap-pack-cols { grid-template-columns: minmax(0, 1fr); }
   .ap-pack-left { border-right: 0; }
@@ -6162,7 +6116,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 
 @media (max-width: 720px) {
   .ap-modal-scrim:has(> .ap-cat-sheet) { padding: 0; }
-  .ap-modal.ap-cat-sheet, .ap-modal.ap-cat-sheet.ap-cat-sources-sheet { width: 100%; max-width: none !important; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-cat-sheet, .ap-modal.ap-cat-sheet.ap-cat-sources-sheet { width: 100%; max-width: none !important; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-modal > header.ap-cat-head { padding: 12px 8px 4px 20px; }
   .ap-cat-sheet > .ap-modal-body { padding: 0 20px 20px; }
   .ap-cat-hero { padding: 36px 0 26px; }
@@ -6940,6 +6894,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
     .dsh-tavern-gallery-row,
     .dsh-tavern-panel-tabs,
     .dsh-tavern-question-tabs,
+    .dsh-tavern-card-pills,
     .dsh-tavern-illustration .dsh-tavern-image-actions,
     body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"],
     body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"]
@@ -7067,7 +7022,7 @@ textarea:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox
 .fork-roll.is-throwing { visibility: hidden; opacity: 0; }/* ==== image viewer ==== */
 /* the one large-picture view (image-viewer.js). The
    picture on a dark backdrop, nothing framed; only the round corner buttons. Above dialogs and their menus. */
-.fork-viewer { position: fixed; inset: 0; z-index: var(--fk-z-viewer); background: var(--fork-viewer-backdrop); outline: none; animation: fork-viewer-in 140ms ease-out; }
+.fork-viewer { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: var(--fk-z-viewer); background: var(--fork-viewer-backdrop); outline: none; animation: fork-viewer-in 140ms ease-out; }
 /* 进 top layer：正文列和卡片会带 transform / contain（楼层用 content-visibility，卡片 iframe 自带包含块），
    只看祖先的话 fixed 会被收进那一列，屏幕上就只剩右边一截「酒馆本体」露在大图外面。popover 提层后不受任何祖先的
    包含块和裁切影响；下面把 UA 的 popover 默认样式（居中、fit-content 宽高、Canvas 底色、1em 边框内距）全部重设，

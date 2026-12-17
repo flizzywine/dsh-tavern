@@ -559,7 +559,9 @@
         }
         function commitStoryTransition(sessionId, token) {
             if (token && typeof tavernOptimisticStoryTransitions !== "undefined" && tavernOptimisticStoryTransitions) {
-                tavernOptimisticStoryTransitions.commit(sessionId, token);
+                const transcript = typeof peekTavernStoryTranscript === "function" ? peekTavernStoryTranscript(sessionId) : null;
+                const currentRevision = transcript && Number.isSafeInteger(Number(transcript.revision)) ? Number(transcript.revision) : undefined;
+                tavernOptimisticStoryTransitions.commit(sessionId, token, currentRevision !== undefined ? { currentRevision: currentRevision } : undefined);
             }
         }
         function revertStoryTransition(sessionId, token) {

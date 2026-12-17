@@ -1346,3 +1346,74 @@ test('Workstream 2: multipart PNG import (ccv3/zTXt), omitted-arg chat export, J
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('st-compat delete/rename/download endpoints reject empty or dot-only filenames with 400 without touching default files', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-safe-filename-'))
+  try {
+    const { gateway } = createFixtureHost(dir)
+    const s = gateway.storage
+
+    // Seed sentinel files that previously would have been deleted by sanitizeFilename fallback ('file' / 'default' / 'chat' / 'worldinfo')
+    await s.writeBinary('backgrounds', 'file', Buffer.from('bg-sentinel'))
+    await s.writeBinary('avatars', 'file', Buffer.from('avatar-sentinel'))
+    await s.writeBinary('sprites', 'file/file.png', Buffer.from('sprite-sentinel'))
+    await s.writeBinary('assets', 'file/file', Buffer.from('asset-sentinel'))
+    await s.writeBinary('presets', 'openai/default.json', Buffer.from('{}'))
+    await s.writeBinary('quickReplies', 'default.json', Buffer.from('{}'))
+    await s.writeBinary('themes', 'default.json', Buffer.from('{}'))
+    await s.writeBinary('backups', 'file', Buffer.from('backup-sentinel'))
+    await s.writeBinary('settingsSnapshots', 'file', Buffer.from('{}'))
+    await s.writeBinary('groupChats', 'chat.jsonl', Buffer.from('{"mes":"keep"}\n'))
+    await s.writeBinary('worldinfo', 'worldinfo.json', Buffer.from('{"entries":{}}'))
+
+    const badRequests = [
+      ['/api/backgrounds/delete', {}],
+      ['/api/backgrounds/delete', { bg: '...' }],
+      ['/api/backgrounds/rename', { old_bg: '', new_bg: 'next.png' }],
+      ['/api/backgrounds/rename', { old_bg: 'file', new_bg: '..' }],
+      ['/api/avatars/delete', {}],
+      ['/api/avatars/delete', { avatar: '...' }],
+      ['/api/sprites/delete', { name: '', label: 'happy' }],
+      ['/api/sprites/delete', { name: 'file', label: '..' }],
+      ['/api/assets/delete', { category: '', filename: 'a.mp3' }],
+      ['/api/assets/delete', { category: 'bgm', filename: '...' }],
+      ['/api/presets/delete', { apiId: 'openai' }],
+      ['/api/presets/delete', { apiId: 'openai', name: '...' }],
+      ['/api/quick-replies/delete', {}],
+      ['/api/quick-replies/delete', { name: '..' }],
+      ['/api/themes/delete', {}],
+      ['/api/themes/delete', { name: '...' }],
+      ['/api/backups/chat/delete', {}],
+      ['/api/backups/chat/delete', { name: '..' }],
+      ['/api/backups/chat/download', {}],
+      ['/api/settings/load-snapshot', {}],
+      ['/api/settings/restore-snapshot', { name: '...' }],
+      ['/api/chats/rename', { is_group: true, original_file: '...', renamed_file: 'next.jsonl' }],
+      ['/api/chats/rename', { is_group: true, original_file: 'chat.jsonl', renamed_file: '...' }],
+      ['/api/chats/group/delete', {}],
+      ['/api/chats/group/delete', { id: '...' }],
+      ['/api/worldinfo/delete', { name: '' }],
+      ['/api/worldinfo/delete', { name: '...' }],
+    ]
+
+    for (const [url, body] of badRequests) {
+      const resp = await dispatchHttp(gateway, { url, body })
+      assert.equal(resp.status, 400, `${url} with ${JSON.stringify(body)} should return 400`)
+      assert.equal(resp.res.getJson().code, 'INVALID_FILENAME', `${url} should report INVALID_FILENAME`)
+    }
+
+    // Verify every sentinel file survived untouched
+    assert.equal(await s.exists('backgrounds', 'file'), true)
+    assert.equal(await s.exists('avatars', 'file'), true)
+    assert.equal(await s.exists('sprites', 'file/file.png'), true)
+    assert.equal(await s.exists('assets', 'file/file'), true)
+    assert.equal(await s.exists('presets', 'openai/default.json'), true)
+    assert.equal(await s.exists('quickReplies', 'default.json'), true)
+    assert.equal(await s.exists('themes', 'default.json'), true)
+    assert.equal(await s.exists('backups', 'file'), true)
+    assert.equal(await s.exists('groupChats', 'chat.jsonl'), true)
+    assert.equal(await s.exists('worldinfo', 'worldinfo.json'), true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

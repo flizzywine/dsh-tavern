@@ -603,6 +603,38 @@ test('前台生成候选项：提示词门控与正文尾部 <story_choices> 提
   })
 })
 
+test('少量候选只有前台旧分组可以提交三条行动和一条场景', async () => {
+  const actions = ['追踪足迹', '翻开账册', '询问掌柜']
+  const scene = '次日清晨的集市'
+  const grouped = { actors: [{ name: '掌柜', actions }], event: '窗外传来敲击声', scene }
+  const replies = []
+  const run = harness({ outputs: [async options => {
+    for (const args of [grouped, { actions, scene }, { actions: [...actions, '检查窗沿'], scene }]) {
+      replies.push(JSON.parse(await options.onToolCall({ name: 'candidate_submit_choices', arguments: args })))
+    }
+    return ''
+  }] })
+  const reply = await run.candidates.generate({ sessionId: 'session-1', messageId: 'compact-reply' })
+  assert.match(replies[0].error, /少量候选请提交 actions/)
+  assert.match(replies[1].error, /至少 4 个行动候选/)
+  assert.deepEqual(replies[2], { ok: true, accepted: 5 })
+  assert.equal(reply.choices.length, 5)
+
+  for (const [args, reason] of [
+    [{ actions, scene }, 'insufficient-actions'],
+    [{ ...grouped, actors: [{ name: '掌柜', actions: actions.slice(0, 2) }] }, 'insufficient-actions'],
+    [{ ...grouped, scene: undefined }, 'missing-scene']
+  ]) {
+    const warnings = []
+    const extracted = extractForegroundStoryChoices('正文。\n<story_choices>' + JSON.stringify(args) + '</story_choices>', {
+      expanded: false,
+      logger: { warn: message => warnings.push(message) }
+    })
+    assert.deepEqual(extracted, { proseText: '正文。', choices: null, hadTag: true })
+    assert.deepEqual(warnings, [`dsh-tavern: 前台候选项提取失败 (compact, ${reason})`])
+  }
+})
+
 test('自由故事支持按焦点角色优先的多主体分组 + 全局突发事件与场景切换 + AI 融合精选，并完整持久化', async () => {
   const errors = []
   const run = harness({

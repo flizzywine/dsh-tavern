@@ -194,7 +194,7 @@ export function createTavernPluginApi(deps) {
   }
 
   const capabilities = Object.freeze({
-    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
+    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
@@ -1970,10 +1970,11 @@ export function createTavernPluginApi(deps) {
     async foregroundModel({ gameId } = {}) { return formatModel(await deps.foregroundModel?.((await requireGame(gameId)).sessionId)) },
     async getPlayMaterial({ gameId } = {}) { return structuredClone((await deps.readPlayMaterial?.((await requireGame(gameId)).sessionId)) ?? null) },
 
-    async decisionJudgeStatus() {
+    async decisionJudgeStatus({ gameId } = {}) {
       const owner = ownerOf(this)
       if (!deps.decisionJudge?.status) return { available: false, provider: '', model: '', capabilities: { noul: false, choice: false, score: false }, reason: 'UNAVAILABLE' }
-      const s = await deps.decisionJudge.status(owner)
+      if (gameId !== undefined) await requireEnabledGame(owner, gameId)
+      const s = await deps.decisionJudge.status(owner, gameId === undefined ? undefined : gameIdOf(gameId))
       return {
         available: Boolean(s?.available), provider: String(s?.provider || ''), model: String(s?.model || ''),
         capabilities: { noul: Boolean(s?.capabilities?.noul), choice: Boolean(s?.capabilities?.choice), score: Boolean(s?.capabilities?.score) },
@@ -1997,7 +1998,7 @@ export function createTavernPluginApi(deps) {
       }
       try {
         return await deps.decisionJudge.judge({
-          input, questions,
+          ...(gameId !== undefined ? { gameId: gameIdOf(gameId) } : {}), input, questions,
           ...(desensitize !== undefined ? { desensitize: Boolean(desensitize) } : {}),
           ...(signal ? { signal } : {}),
           ...(boundedTimeoutMs !== undefined ? { timeoutMs: boundedTimeoutMs } : {})
@@ -2939,6 +2940,9 @@ export function createTavernPluginApi(deps) {
     toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
+    // A plugin is in use in a game while it runs (a guarded user plugin, or one the host loaded that has called in)
+    // and the game's card does not leave it out.
+    async pluginInGame(owner, gameId) { return Boolean(runtimeIdentity(owner) || loaderOrigins.has(owner)) && !(await choicesFor(gameId)).disabled.has(owner) },
     listGalleryProviderItems, readGalleryProviderImage, removeGalleryProviderItems,
     imageCharacters: (op, input) => imageCatalog.record(op, {}, input),
     imageCharacterLibraries: () => imageCatalog.recordLibraries({}),

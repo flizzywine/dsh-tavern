@@ -11,9 +11,10 @@ export function decisionConnections(settings) {
   return {[provider]:{provider,model,keyName,baseUrl}}
 }
 
-export function decisionConfig(settings, slotId = 'decision') {
+// A game with its own model set picks the connection by its own choice (conversation-models.js).
+export function decisionConfig(settings, slotId = 'decision', chat = {}) {
   const routes = decisionConnections(settings)
-  const slots = settings.modModels?.['dsh.core']
+  const slots = chat.modelSetVersion === 1 ? chat.modModels?.['dsh.core'] : settings.modModels?.['dsh.core']
   const selected = slots?.[slotId] || slots?.decision
   const route = selected ? routes[selected.provider] : Object.values(routes)[0]
   return normalizeNarrativeDamperConfig({...settings.narrativeDamper,...route})
@@ -32,13 +33,12 @@ export function resolveModelSlot({ slot, modId, chat = {}, settings = {}, foregr
   const global = settings.modModels?.[modId]?.[slot.id]
   if (slot.kind === 'scoring') return { ...structuredClone(scoringConfig), ...structuredClone(local || global || defaultModel || {}) }
   const background = slot.fallback === 'background'
-    ? chat.backgroundModelSelection || settings.defaultBackgroundModel : null
-  const selection = local || global || background || foreground || settings.defaultForegroundModel || defaultModel
+    ? chat.backgroundModelSelection || (owned ? null : settings.defaultBackgroundModel) : null
+  const selection = own || background || foreground || settings.defaultForegroundModel || defaultModel
   if (!selection) return null
   // A slot's declared `reasoning` is its initial effort (the phone call: off); only an effort chosen
   // for this slot itself overrides it - not the foreground or background model's effort it falls back to. A stored
   // `reasoningEffort: null` is an explicit 模型默认: no effort is sent.
-  const own = local || global
   const chosen = { ...structuredClone(selection), ...(slot.reasoning && !(own && Object.hasOwn(own, 'reasoningEffort')) ? { reasoningEffort: slot.reasoning } : {}) }
   if (chosen.reasoningEffort === null) delete chosen.reasoningEffort
   return chosen

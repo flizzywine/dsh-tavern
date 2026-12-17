@@ -87,40 +87,7 @@ const updateActions = new Map([
 ])
 let installedUpdater
 
-async function runUpdate(method, paths, payload) {
-  const installation = inspectInstallation(paths)
-  const next = paths.host === 'next'
-  const original = paths.activeDir === join(paths.profilesDir, 'desktop')
-  const desktopApp = isDesktopApp()
-  if (!next && !(original && desktopApp) && !isDesktopTavernWindow(paths, installation)) {
-    fail('not-desktop', '请在 DSH 桌面或 DSH 酒馆独立窗口中管理更新。')
-  }
-  if (!installation.available) fail('update-unavailable', installation.reason)
-  // Official updates run from Tavern and refresh the inactive original launcher.
-  // NEXT prepares the update from either managed Profile before asking to restart.
-  // The Windows publisher needs the native desktop's exit gate to replace the running install.
-  const standaloneWindows = !next && !desktopApp && process.platform === 'win32'
-  const canUpdate = !standaloneWindows && (isActiveTavern(paths, installation) || (next && original))
-  if (['start', 'startOffline', 'cancel', 'restart'].includes(method) && !canUpdate) {
-    if (standaloneWindows) fail('update-unavailable', '请打开官方 DeepSeek Harness，切换到酒馆并停止独立后台后，再在启动器中更新。')
-    fail('update-unavailable', next ? '请在 NEXT 的原版 DSH 或酒馆配置中更新。' : '请先切换到 DSH 酒馆，再在启动器中更新。')
-  }
-  const sourceRoot = installation.appDir
-  const dataRoot = join(installation.sharedHome, 'profile-data', 'tavern', 'data')
-  const runtimeHost = next ? 'next' : 'desktop'
-  const key = JSON.stringify([sourceRoot, dataRoot, runtimeHost])
-  if (installedUpdater?.key !== key) {
-    // Use the updater in the verified Tavern installation.
-    const runtime = join(sourceRoot, 'tavern-plugin', 'lib')
-    const entry = pathToFileURL(join(runtime, 'application-updater.js'))
-    const service = import(entry.href).then(({ createApplicationUpdater }) => createApplicationUpdater({
-      dataRoot, sourceRoot, dshHome: installation.sharedHome, runtimeHost,
-      hostDependencyAnchor: join(runtime, 'index.js'),
-    }))
-    installedUpdater = { key, service }
-    service.catch(() => { if (installedUpdater?.service === service) installedUpdater = undefined })
-  }
-  const updater = await installedUpdater.service
+async function dispatchUpdaterAction({ updater, method, paths, payload, canUpdate, next = false, installation = null }) {
   if (method === 'inspectOffline') {
     if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线安装包预检，请先升级到支持离线升级的版本。')
     const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
@@ -133,7 +100,7 @@ async function runUpdate(method, paths, payload) {
     }
   }
   if (method === 'startOffline') {
-    if (typeof updater.inspectOffline !== 'function' || typeof updater.startOffline !== 'function') {
+    if (typeof updater.startOffline !== 'function' || (next && typeof updater.inspectOffline !== 'function')) {
       fail('update-unavailable', '当前酒馆版本不支持离线安装包升级。')
     }
     const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
@@ -169,6 +136,43 @@ async function runUpdate(method, paths, payload) {
     return { ...current, canUpdate: false, scheduled }
   }
   return { ...await updater[method](), canUpdate }
+}
+
+async function runUpdate(method, paths, payload) {
+  const installation = inspectInstallation(paths)
+  const next = paths.host === 'next'
+  const original = paths.activeDir === join(paths.profilesDir, 'desktop')
+  const desktopApp = isDesktopApp()
+  if (!next && !(original && desktopApp) && !isDesktopTavernWindow(paths, installation)) {
+    fail('not-desktop', '请在 DSH 桌面或 DSH 酒馆独立窗口中管理更新。')
+  }
+  if (!installation.available) fail('update-unavailable', installation.reason)
+  // Official updates run from Tavern and refresh the inactive original launcher.
+  // NEXT prepares the update from either managed Profile before asking to restart.
+  // The Windows publisher needs the native desktop's exit gate to replace the running install.
+  const standaloneWindows = !next && !desktopApp && process.platform === 'win32'
+  const canUpdate = !standaloneWindows && (isActiveTavern(paths, installation) || (next && original))
+  if (['start', 'startOffline', 'cancel', 'restart'].includes(method) && !canUpdate) {
+    if (standaloneWindows) fail('update-unavailable', '请打开官方 DeepSeek Harness，切换到酒馆并停止独立后台后，再在启动器中更新。')
+    fail('update-unavailable', next ? '请在 NEXT 的原版 DSH 或酒馆配置中更新。' : '请先切换到 DSH 酒馆，再在启动器中更新。')
+  }
+  const sourceRoot = installation.appDir
+  const dataRoot = join(installation.sharedHome, 'profile-data', 'tavern', 'data')
+  const runtimeHost = next ? 'next' : 'desktop'
+  const key = JSON.stringify([sourceRoot, dataRoot, runtimeHost])
+  if (installedUpdater?.key !== key) {
+    // Use the updater in the verified Tavern installation.
+    const runtime = join(sourceRoot, 'tavern-plugin', 'lib')
+    const entry = pathToFileURL(join(runtime, 'application-updater.js'))
+    const service = import(entry.href).then(({ createApplicationUpdater }) => createApplicationUpdater({
+      dataRoot, sourceRoot, dshHome: installation.sharedHome, runtimeHost,
+      hostDependencyAnchor: join(runtime, 'index.js'),
+    }))
+    installedUpdater = { key, service }
+    service.catch(() => { if (installedUpdater?.service === service) installedUpdater = undefined })
+  }
+  const updater = await installedUpdater.service
+  return dispatchUpdaterAction({ updater, method, paths, payload, canUpdate, next, installation })
 }
 
 /** Host services this plugin needs. */
@@ -252,31 +256,7 @@ async function handleCall(ctx, endpoint, payload) {
       const method = updateActions.get(endpoint)
       if (!method || method === 'restart') fail('unsupported', '此操作仅适用于桌面宿主。')
       if (!updater) fail('update-unavailable', '酒馆更新服务尚未加载。')
-      if (method === 'inspectOffline') {
-        if (typeof updater.inspectOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线安装包预检。')
-        const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
-        try {
-          return { ok: true, value: { uploadId: payload.uploadId, inspection: await updater.inspectOffline(taken.file), canUpdate: true } }
-        } catch (error) {
-          await taken.remove()
-          throw error
-        }
-      }
-      if (method === 'startOffline') {
-        if (typeof updater.startOffline !== 'function') fail('update-unavailable', '当前酒馆版本不支持离线安装包升级。')
-        const taken = await resolveOfflineUpload(offlineUploadDir(paths), payload?.uploadId)
-        try {
-          return { ok: true, value: { ...await updater.startOffline(taken.file, { cleanupArchive: true }), canUpdate: true } }
-        } catch (error) {
-          await taken.remove()
-          throw error
-        }
-      }
-      if (method === 'setUpdateSource') {
-        if (typeof updater.setUpdateSource !== 'function') fail('update-unavailable', '当前酒馆版本不支持切换更新源，请先更新到最新版。')
-        return { ok: true, value: { ...await updater.setUpdateSource(payload?.source), canUpdate: true } }
-      }
-      return { ok: true, value: { ...await updater[method](), canUpdate: true } }
+      return { ok: true, value: await dispatchUpdaterAction({ updater, method, paths, payload, canUpdate: true }) }
     }
     if (endpoint === 'status') return { ok: true, value: statusPayload(paths) }
     if (endpoint === 'set-default') {

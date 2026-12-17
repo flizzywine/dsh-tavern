@@ -206,7 +206,7 @@ export async function judgeActionDifficulty({
 
   if (!tavern?.capabilities?.decisionJudge || typeof tavern.decisionJudgeStatus !== 'function' || typeof tavern.judgeDecision !== 'function') return fallback()
   let status
-  try { status = await tavern.decisionJudgeStatus() } catch { return fallback() }
+  try { status = await tavern.decisionJudgeStatus(gameId ? { gameId } : {}) } catch { return fallback() }
   if (!status?.available) return fallback()
 
   const buildResult = ({ response, prob, multiProb, check, checkType, resistanceFactors, skillId, effectiveCap, capabilityScore, domain, category, difficulty, edgeBonus, hidden }) => ({

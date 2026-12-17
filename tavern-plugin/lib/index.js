@@ -112,6 +112,7 @@ import { createServerTemplateSync, serverTemplateSyncState } from './domain/serv
 import { createServerTemplateRuntime } from './domain/server-template-runtime.js'
 import { createStyleReferenceRecall } from './domain/style-reference-recall.js'
 import { adoptConversationFeatures, adoptConversationBackground } from './domain/conversation-background.js'
+import { adoptConversationModels } from './domain/conversation-models.js'
 import { clearLegacyTavernDefault } from './domain/legacy-agent-default.js'
 import { createGameplayApi } from './gameplay-api.js'
 import { projectCardPageOpening } from './domain/card-page-opening.js'
@@ -347,19 +348,40 @@ async function createCardStageIfPresent(options) {
     return {bubbles:{read:async () => off(), snapshot:async () => ({config:off(), requireAvailable:off}), sync:async () => {}}}
   }
 }
+const LAZY_APPLICATION_UPDATER_METHODS = Object.freeze([
+  'check', 'start', 'setUpdateSource', 'inspectOffline', 'startOffline', 'cancel', 'status',
+])
 export function createLazyApplicationUpdater({ dataRoot, options, load = () => import('./application-updater.js') }) {
   let applicationUpdaterPromise = null
-  const loadApplicationUpdater = () => (applicationUpdaterPromise ??= Promise.resolve().then(load).then(({ createApplicationUpdater }) => createApplicationUpdater(options)))
-  return {
-    check: async (...args) => (await loadApplicationUpdater()).check(...args),
-    start: async (...args) => (await loadApplicationUpdater()).start(...args),
-    setUpdateSource: async (...args) => (await loadApplicationUpdater()).setUpdateSource(...args),
-    inspectOffline: async (...args) => (await loadApplicationUpdater()).inspectOffline(...args),
-    startOffline: async (...args) => (await loadApplicationUpdater()).startOffline(...args),
-    cancel: async () => (await loadApplicationUpdater()).cancel(),
-    status: async () => (await loadApplicationUpdater()).status(),
-    diagnostics: () => readUpdateDiagnostics(dataRoot),
+  const loadApplicationUpdater = () => {
+    if (!applicationUpdaterPromise) {
+      const pending = Promise.resolve()
+        .then(load)
+        .then(({ createApplicationUpdater }) => createApplicationUpdater(options))
+      applicationUpdaterPromise = pending
+      pending.catch(() => {
+        if (applicationUpdaterPromise === pending) applicationUpdaterPromise = null
+      })
+    }
+    return applicationUpdaterPromise
   }
+  const invoke = method => async (...args) => {
+    const updater = await loadApplicationUpdater()
+    if (typeof updater?.[method] !== 'function') {
+      throw new TypeError(`Application updater does not implement ${String(method)}`)
+    }
+    return updater[method](...args)
+  }
+  const target = { diagnostics: () => readUpdateDiagnostics(dataRoot) }
+  for (const method of LAZY_APPLICATION_UPDATER_METHODS) target[method] = invoke(method)
+  return new Proxy(target, {
+    get(obj, prop, receiver) {
+      if (typeof prop === 'symbol' || prop === 'then' || Object.prototype.hasOwnProperty.call(obj, prop)) {
+        return Reflect.get(obj, prop, receiver)
+      }
+      return invoke(prop)
+    },
+  })
 }
 
 export async function apply(ctx, config) {
@@ -637,7 +659,7 @@ export async function apply(ctx, config) {
   }
   async function extractConfiguredForegroundChoices(text, context) {
     const expanded = text.toLowerCase().includes(FOREGROUND_CHOICES_OPEN_TAG) && await readExpandedCandidates(context.chat)
-    return extractForegroundStoryChoices(text, { ...context, expanded })
+    return extractForegroundStoryChoices(text, { ...context, expanded, logger: console })
   }
   ctx.inject(['settings'], async sctx => { await clearRetiredSearchProvider(sctx.settings) })
   const promptDocuments = createSystemPromptDocuments()
@@ -760,6 +782,7 @@ export async function apply(ctx, config) {
   // 舞台的素材与判断（stage-module.js）。
   const { modelSlots, registerCore, scoringCatalog, slotDeclarations, resolveSlot, checkSlotSelection } = createModelSlotRuntime({
     readTavernSettings, backgroundConfigForSession, llm, modelSelection: (...args) => modelSelection(...args),
+    pluginInGame: (owner, sessionId) => pluginApi.pluginInGame(owner, sessionId),
     warn: error => console.warn('dsh-tavern: 模型槽读取失败', error?.message)
   })
   ctx.effect(registerCore)
@@ -775,7 +798,7 @@ export async function apply(ctx, config) {
     getEngine:() => assetEngineSettings.read().values, getAssetLibrary:() => ctx.get('assetLibrary'),
     getGlobalEnabledPackIds:() => ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || []})
   const dialogueBubbles = cardStage.bubbles
-  const stageRuntime = await createOptionalStage({ctx, cardStorage, cardStage, measure:(name,run)=>requestPerformance.stage(name,run), modelSlots, presentationObservers, resolveSlot, readCardWorkspace:readSharedCardWorkspace, coordinationEvents, sessionSignals,
+  const stageRuntime = await createOptionalStage({ctx, dataRoot, cardStorage, cardStage, measure:(name,run)=>requestPerformance.stage(name,run), modelSlots, presentationObservers, resolveSlot, readCardWorkspace:readSharedCardWorkspace, coordinationEvents, sessionSignals,
     assetEngineSettings, decisionSettings:() => requireDamperSettings(), ensureStage:() => stageSwitch.ensure(),
     // The mods' stage contributions (their host extensions) and the stage reads a mod's stage service scopes its chat with.
     modStageContributions, stageReads:Object.freeze({readCarries:stageReadCarries, readScope:stageReadScope, markRead:markStageRead})}, {enabled:false,onStatus:status=>sessionSignals.publish('plugin:dsh-tavern-stage',{kind:'plugin-lifecycle',version:status+':'+Date.now()+':'+Math.random()})})
@@ -1067,12 +1090,12 @@ export async function apply(ctx, config) {
   // A play conversation takes this install's background and feature configuration once (reader adoption, save import).
   function adoptConversationConfiguration(chat) {
     const settings = tavernSettings.snapshot()
-    return adoptConversationFeatures(adoptConversationBackground(chat, settings), settings)
+    return adoptConversationModels(adoptConversationFeatures(adoptConversationBackground(chat, settings), settings), settings)
   }
   const sessionChats = createSessionChatReader({
     registry: conversationRegistry,
     needsAdoption: chat => groupOfMode(chat.mode) === 'play'
-      && (chat.backgroundConfigVersion !== 1 || chat.conversationFeaturesVersion !== 1),
+      && (chat.backgroundConfigVersion !== 1 || chat.conversationFeaturesVersion !== 1 || chat.modelSetVersion !== 1),
     adopt: async function (chat) {
       return updateChat(chat.id, adoptConversationConfiguration, { source: 'background-config.adopt' })
     }
@@ -2330,7 +2353,7 @@ export async function apply(ctx, config) {
     return chatId === undefined ? chatForSession(sessionId) : readChat(chatId)
   }
   const narrativeDamper = createNarrativeDamper({
-    getConfig: (slot = 'damperDecision') => resolveSlot('dsh.core',slot),
+    getConfig: (slot = 'damperDecision', sessionId) => resolveSlot('dsh.core',slot,sessionId),
     getConnection: async provider => (await readTavernSettings()).decisionConnections[provider],
     credentials: () => ctx.get('credentials')
   })
@@ -2416,7 +2439,7 @@ export async function apply(ctx, config) {
     searchSource: args => scriptLibrary.searchSource(args)
   })
   const { clearLiveDamperState, projectPluginTurnContext } = createPluginTurnContextProjector({
-    chatHeaderForSession, narrativeDamper, storyContext, readChatCard, pluginApi, styleReferenceRecall, sessionSignals
+    chatHeaderForSession, readExpandedCandidates, narrativeDamper, storyContext, readChatCard, pluginApi, styleReferenceRecall, sessionSignals
   })
   const resolveActiveHistoryLayout = async () =>
     readHistoryLayoutOverrideFile(process.env.DSH_TAVERN_HISTORY_LAYOUT_FILE || historyLayoutFile())
@@ -2902,7 +2925,9 @@ export async function apply(ctx, config) {
         slotDeclarations({ sessionId: chat.sessionId, cardPath: header?.cardPath }),
         modelRequestLog.latestToolsByTask(chat.id, chat.sessionId)
       ])
-      return { modModelSlots, scoringCatalog: scoringCatalog(), requestTools }
+      // A game picks its decision models among the saved connections.
+      const decisionCatalog = Object.values((await readTavernSettings()).decisionConnections || {}).map(({ provider, model }) => ({ provider, model }))
+      return { modModelSlots, scoringCatalog: scoringCatalog(), decisionCatalog, requestTools }
     },
     validatePatch: async (args, chat) => {
       if (args.modModelSelection) await checkSlotSelection(args.modModelSelection, { sessionId: chat.sessionId, cardPath: chat.cardPath })
@@ -3610,6 +3635,7 @@ export async function apply(ctx, config) {
       markModToolUsed: (chat, name) => updateChatHeader(chat.id, ['usedModTools'], current => ({ ...current, usedModTools: [...new Set([...(current.usedModTools || []), name])] })),
       activeTurnOf,
       chatForSession,
+      chatHeaderForSession,
       isBackground: sessionId => backgroundAgentRunner.owns(sessionId),
       readChatCard,
       foregroundRecallScopes,

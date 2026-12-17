@@ -11,8 +11,8 @@ const clampRange = (value, min, max) => Number.isFinite(value) ? Math.min(max, M
 const judgeModeOf = mode => mode === 'author' ? 'author' : 'roleplay'
 
 export const DAMPER_PROVIDERS = Object.freeze({
-  gemini: Object.freeze({ model: 'gemini-decision-2', keyName: 'GEMINI_API_KEY', protocol: 'gemini' }),
-  'gemini-compatible': Object.freeze({ model: 'gemini-decision-2', keyName: 'GEMINI_API_KEY', protocol: 'gemini' }),
+  gemini: Object.freeze({ model: 'gemini-decision-2', keyName: 'GEMINI_API_KEY', protocol: 'gemini', stageTimeoutMs: 5000, maxQuestions: 1000, maxInputTokens: 262144 }),
+  'gemini-compatible': Object.freeze({ model: 'gemini-decision-2', keyName: 'GEMINI_API_KEY', protocol: 'gemini', stageTimeoutMs: 5000, maxQuestions: 1000, maxInputTokens: 262144 }),
   jev: Object.freeze({ model: 'jev-1.13.0', keyName: 'TYPESAFE_API_KEY', protocol: 'jev' }),
   'jev-compatible': Object.freeze({ model: 'jev-1.13.0', keyName: 'TYPESAFE_API_KEY', protocol: 'jev' }),
   openai: Object.freeze({ model: 'gpt-6-luna', keyName: 'OPENAI_API_KEY', protocol: 'openai' }),
@@ -924,14 +924,14 @@ const PLUGIN_CHOICE_KEY = /^[A-Za-z0-9_.-]{1,64}$/
 const PLUGIN_QUESTION_TYPES = new Set(['noul', 'choice', 'score'])
 
 const judgeProtocolFor = config => DAMPER_PROVIDERS[config?.provider]?.protocol || 'gemini'
-export const judgeCapabilitiesForProtocol = protocol => ({ noul: true, choice: protocol === 'gemini', score: protocol === 'gemini' })
+export const judgeCapabilitiesForProtocol = protocol => ({ noul: true, choice: protocol === 'gemini', score: protocol === 'gemini', media: protocol === 'gemini' })
 export const extractDecisionUsage = body => body?.usage && typeof body.usage === 'object' ? {
   inputTokens: Number(body.usage.total_input_tokens ?? body.usage.input_tokens ?? 0),
   outputTokens: Number(body.usage.total_output_tokens ?? body.usage.output_tokens ?? 0)
 } : undefined
 
 // 把插件附加题规范化并按 plg_<idx>_<id> 分配内部键名；单个插件不合法/协议不支持时只跳过该插件
-async function normalizeExtraQuestionBatches(extraQuestions, protocol, config, getConfig) {
+async function normalizeExtraQuestionBatches(extraQuestions, protocol, config, getConfig, sessionId) {
   const matching = new Map()
   const batches = []
   if (!Array.isArray(extraQuestions) || !extraQuestions.length) return batches
@@ -943,7 +943,7 @@ async function normalizeExtraQuestionBatches(extraQuestions, protocol, config, g
     // Only coalesce questions from plugins using the same saved connection.
     const slot = decisionSlotForPlugin(owner)
     if (!matching.has(slot)) {
-      const selected = normalizeNarrativeDamperConfig(await getConfig(slot))
+      const selected = normalizeNarrativeDamperConfig(await getConfig(slot, sessionId))
       matching.set(slot, ['provider','model','baseUrl','keyName'].every(key => selected[key] === config[key]))
     }
     if (!matching.get(slot)) continue
@@ -1318,12 +1318,12 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
     async evaluateTurn({ chat, card, turn, userText, excludeAssistantIndex = -1, extraQuestions = [] }) {
       const activeKey = chat?.id ? `${chat.id}:${Number(turn) || 0}` : ''
       if (activeKey) activeTurnRulings.delete(activeKey)
-      const config = normalizeNarrativeDamperConfig(await getConfig())
+      const config = normalizeNarrativeDamperConfig(await getConfig(undefined, chat?.sessionId))
       if (!config.enabled || !chat || !['story', 'script'].includes(chat.mode || 'story')) return null
       const trimmedInput = str(userText).trim()
       if (!trimmedInput) return null
       const protocol = judgeProtocolFor(config), posture = str(chat.posture)
-      const extraBatches = await normalizeExtraQuestionBatches(extraQuestions, protocol, config, getConfig)
+      const extraBatches = await normalizeExtraQuestionBatches(extraQuestions, protocol, config, getConfig, chat.sessionId)
       const effectiveThreshold = config.mode === 'strict' ? Math.max(0.5, roundTo(config.godmodeThreshold - 0.08, 100)) : config.godmodeThreshold
       const stateSnapshot = readDamperStateSnapshot(chat, { excludeAssistantIndex, fallbackForPlain: config.fallbackStateForPlainCards !== false })
       const rememberActive = payload => { if (activeKey) rememberCache(activeTurnRulings, activeKey, { ...payload, stateSnapshot, posture }) }
@@ -1479,8 +1479,8 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
       return { enabled: config.enabled === true, mode: config.mode, judgeMode: judgeModeOf(config.judgeMode), protocol, capabilities: judgeCapabilitiesForProtocol(protocol) }
     },
 
-    async judgeStatus(owner) {
-      const config = normalizeNarrativeDamperConfig(await getConfig(decisionSlotForPlugin(owner)))
+    async judgeStatus(owner, sessionId) {
+      const config = normalizeNarrativeDamperConfig(await getConfig(decisionSlotForPlugin(owner), sessionId))
       const capabilities = judgeCapabilitiesForProtocol(judgeProtocolFor(config))
       const base = { provider: config.provider, model: config.model, capabilities }
       if (!damperEndpointUrl(config)) return { available: false, ...base, reason: 'INVALID_CONFIG' }
@@ -1489,11 +1489,11 @@ export function createNarrativeDamper({ getConfig, getConnection, credentials, f
     },
 
     // 供开放插件复用的通用决策判定接口，沿用阻尼器的提供方配置、凭据、R18 分级脱敏与安全拒绝降级重试
-    async judge({ input, questions, desensitize, signal, timeoutMs } = {}, owner) {
+    async judge({ gameId, input, questions, desensitize, signal, timeoutMs } = {}, owner) {
       const rawInput = str(input).trim()
       if (!rawInput || rawInput.length > 24000) throw error('DAMPER_INVALID_INPUT', 'input 必须为 1 至 24000 字符的非空文本')
       if (signal?.aborted) throw error('DAMPER_ABORTED', '决策请求已取消')
-      const config = normalizeNarrativeDamperConfig(await getConfig(decisionSlotForPlugin(owner)))
+      const config = normalizeNarrativeDamperConfig(await getConfig(decisionSlotForPlugin(owner), gameId))
       const protocol = judgeProtocolFor(config)
       const normalizedQuestions = normalizePluginQuestions(questions, protocol)
       if (!damperEndpointUrl(config)) throw error('DAMPER_INVALID_CONFIG', '决策模型配置无效')

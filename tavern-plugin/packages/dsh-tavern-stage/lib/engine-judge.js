@@ -8,7 +8,7 @@ export function createJudgeRpc(settings,judge,decisionSettings) {
     getJudgeConfig(args = {}) {shape(args,[],[]);return result(settings.read())},
     async saveJudgeConfig(args) {
       shape(args,['config','expectedRevision'],['config','expectedRevision'])
-      shape(args.config,['enabled','threshold','capPerKind','timeoutMs','preamble'],[],'$.config')
+      shape(args.config,['enabled','threshold','capPerKind','mediaPerKind','timeoutMs','preamble'],[],'$.config')
       const current = settings.read().values.judge
       const policy = {...current,...args.config}
       if (args.config.enabled === true) Object.assign(policy,{provider:'decision',model:'',keyName:'',baseUrl:''})

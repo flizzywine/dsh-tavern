@@ -79,6 +79,16 @@ export function apply(ctx) {
       }
       // Truncation scenario: only the latest user input decides, so later turns answer normally.
       const latestUser = JSON.stringify(input.messages.slice(input.messages.findLastIndex(message => message.role === 'assistant') + 1))
+      const candidateRound = latestUser.match(/E2E_FG_CHOICES_(COMPACT|EXPANDED|INVALID)/)?.[1]
+      if (candidateRound && !tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')) {
+        const grouped = { actors: [{ name: '黎娜', actions: ['黎娜校准罗盘', '黎娜展开旧地图', '黎娜检查舱门'] }], event: '岸边传来钟声', scene: '天亮后来到码头' }
+        const payload = candidateRound === 'INVALID' ? '{"actions":["INVALID_CANDIDATE_FIXTURE"' : JSON.stringify(grouped)
+        const text = '黎娜合上航海日志。' + candidateRound + '\n<story_choices>' + payload + '</story_choices>'
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+        return
+      }
       if (process.env.E2E_TRUNCATE_LOG) await appendFile(process.env.E2E_TRUNCATE_LOG, JSON.stringify({ at: Date.now(), tools: [...tools], tail: input.messages.slice(-4).map(m => ({ role: m.role, content: JSON.stringify(m.content).slice(0, 160) })) }) + '\n')
       if (!tools.has('mvu_submit_update') && !tools.has('candidate_submit_choices')
         && /E2E_TRUNCATE_(TEXT|THINK|LOOP)/.test(latestUser)) {
