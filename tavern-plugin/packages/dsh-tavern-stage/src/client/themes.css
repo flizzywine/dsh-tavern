@@ -7404,7 +7404,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
     .fork-gal-stage[data-fk-skin-art-backlog-parts~="hover"]:not(.is-film) .fork-gal-backlog:has(> :is(.fork-gal-backlog-list, .fork-gal-backlog-bar):hover) .fork-gal-backlog-row.is-here:not(:hover, :focus-visible)::before { opacity: 0; transition: none; }
   }
   /* The stain already says the row can be pressed (its tooltip names it): no 「↺ 回到这里」 words in its corner, where a skin's own
-     replay control often stands. */
+     replay control often stands (owner 11-15「跳转按钮和声音重叠了」). */
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="hover"]:not(.is-film) .fork-gal-backlog-row.is-jump:is(:hover, :focus-visible)::after { content: none; }
 
   /* Match the full InlineField path so its hover background reset cannot erase the skin's bar. */
@@ -7558,7 +7558,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 /* ==== art backlog inline name ==== */
 @media (min-width: 641px) {
 /* Wide stages (a phone sets its log on the shared sheet). art.backlog.name.head 0: the name stands on the text's first line, in the column before the text (from name.x to text[0]).
-   A long name never runs into the text: it shrinks to fit that column (its width in em
+   A long name never runs into the text (owner 11-15「log里人名长了会有问题啊」): it shrinks to fit that column (its width in em
    from backlog-view nameEm, a gap of .3 em kept), down to .6 of its size, and past that is cut with an ellipsis. */
   .fork-gal-stage[data-fk-skin-art-backlog-name-inline][data-fk-skin-art-backlog-parts~="name"]:not([data-fk-skin-art-backlog-letter], .is-film) .fork-gal-backlog-name:not(.is-narrator) {
     --bl-name-col: calc((var(--art-bl-text-l) - var(--art-bl-name-x) - var(--art-bl-name-font) * .3) * var(--mu)); max-width: var(--bl-name-col); }
