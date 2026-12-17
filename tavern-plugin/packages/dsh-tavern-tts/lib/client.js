@@ -233,7 +233,7 @@ exports.apply = function(ctx) {
       h('span',{className:'dtts-confirm-actions'},h(Button,{onClick:onNo},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h('button',{ref,type:'button',className:'dtts-button is-danger',onClick:onYes},yes)))
   }
   // 最近用过的网址 (settings.js useEndpoint): a ⌄ at the end of a saved service's Base URL lists the pairs of 网址 + API Key it
-  // worked with, the latest first. Picking a row switches both
+  // worked with, the latest first (owner 11-19 review: A's drop-down, the triangle alone, no names). Picking a row switches both
   // at once; ✕ forgets one; 清空记录… forgets them all after one confirmation. Keys show as their last 4 characters only.
   // `act(op, args)` runs one op on the owner's own service ('use' {entry} · 'forget' {entry} · 'clear'): the owner
   // (ServicesSection recentAct, ModelEndpoints) maps them onto its own control methods.
