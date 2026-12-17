@@ -5766,7 +5766,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing { --art-choice-d: var(--art-choice-field-d); }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { line-height: var(--gal-skin-line-height); padding: calc(12 * var(--cu)) 0;
   max-height: calc(var(--art-choice-font) * var(--cu) * var(--fk-text-scale, 1) * var(--gal-skin-line-height) + 24 * var(--cu)); overflow-y: auto; color: var(--art-choice-ink, var(--gal-skin-fg)); -webkit-text-fill-color: var(--art-choice-ink, var(--gal-skin-fg)); caret-color: var(--art-choice-controls); }
-/* A bar whose end slices stretch cleanly (art.choices.field grow: plain rims) grows with its text as it did:
+/* A bar whose end slices stretch cleanly (art.choices.field grow: plain rims, the owner's 方法 3) grows with its text as it did:
    an open field up to five lines that then scroll inside the band, a suggestion being edited with its text. */
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-field=grow]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { max-height: none; }
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-field=grow]:not(.is-film) .fork-gal-choices.has-field > .fork-gal-choice.is-editing > .fork-gal-choice-input {
