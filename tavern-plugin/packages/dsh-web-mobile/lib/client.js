@@ -470,7 +470,7 @@ var BASE_CSS = `
    the safe-area inset moves it below the notch too. */
 [data-mobile-nav="fab"] {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px);
   left: 10px;
   z-index: 21;
   display: inline-flex;
@@ -507,7 +507,7 @@ var BASE_CSS = `
    hit boxes. Keep the reveal slide shorter than the right gutter. */
 [data-mobile-nav="chat-jump"] {
   position: absolute;
-  right: calc(3px + env(safe-area-inset-right, 0px));
+  right: calc(3px + var(--dsha-safe-area-inset-right, env(safe-area-inset-right, 0px)));
   z-index: 21;
   display: flex;
   flex-direction: column;
@@ -791,7 +791,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        in the system-bar band (issue #193). In the <=768px band that sheet's
        declaration and this one are the same property with the same value, so
        they do not stack. */
-    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
   }
 
   /* @patch
@@ -873,7 +873,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        frame's padding box, so the frame's own safe-area padding does NOT
        reach it). The drawer background paints the status-bar strip, which
        the client's theme-color meta matches, so the strip reads seamless. */
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
     /* Kill the official sidebarCol right border: with the backdrop the edge
        reads cleanly, and the settings dialog (width:100% of this box) stays
        pixel-flush with the drawer. */
@@ -1046,7 +1046,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      instead of silently double-padding. The rule lives in the mobile branch,
      so desktop keeps the host layout. */
   [data-sidebar-right-panel="fullscreen"] {
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
   }
 
   /* 0.2.0 dockkit 重构删掉了面板本体自带的 z-index 与底色（0.1.5 是
@@ -1302,6 +1302,12 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   [data-mobile-nav="frame"] [data-phase] [class*="_scrollBody"] {
     margin-top: calc(-1 * var(--mobile-nav-header-h, 0px)) !important;
     padding-top: var(--mobile-nav-header-h, 0px) !important;
+  }
+  /* 壁纸可见时（dsh-dream-skin 挂 body[data-dsh-wallpaper-active]），移动端顶栏透明融入壁纸；
+     取消 _scrollBody 的负 margin-top 上钻，使滚动正文在顶栏下沿被自然裁切，避免滚过透明顶栏背后透字。 */
+  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-mobile-nav="frame"] [data-phase] [class*="_scrollBody"] {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
   }
   /* DSH 0.3.x 在会话根容器（_root）内放了桌面列宽拖拽手柄（_widthHandle，left≈559px），
      会把 _root 的 scrollWidth 撑到 565px；而 _root 使用 overflow:hidden 允许浏览器在焦点/弹层
@@ -2305,16 +2311,28 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   /* 托盘回到流里，坐在标题簇与 files 之间（比上一条多一个 :has，特异性 (0,5,1) 压过它）。
      右侧 46px 就是 files 的座位预留，从标题簇搬过来（下一条把它归零），两处不许叠加；
      手机档同步收到 34px。左侧 8px 是 44px 热区的缝：热区向左扩 8px 正好吃掉它，不压标题簇尾格。 */
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle]) {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
     display: flex !important;
     margin-left: 8px !important;
     margin-right: 46px !important;
   }
-  /* 托盘里只放行 Session panel 入口。宿主 ⋯ 会话菜单是 headerUtilities 的直接孩子（没有 data-slot
-     包装），第三方工具条在孩子是槽容器；槽容器按槽名锚（不写裸 [data-slot]，否则会连入口内部
-     的 indicator 槽一起匹配、把小圆点也藏掉）。:has 兜住将来给条目再套一层的宿主。 */
+  /* DSH Tavern 自定义顶栏：手机端由脚本按标题行宽折算槽位，utilities 内都是固定尺寸图标按钮，
+     必须保持 flex: 0 0 auto（不得被压窄后借助 justify-content: flex-end 向左溢出与 _headerActions 重叠）；
+     当 [data-conversation-header-corner] 按钮在场时，tavern.css 已隐藏浮动的 [data-mobile-nav="files"]
+     （角落按钮回到 flex 流，极简游玩态两颗均隐藏），此时 utilities 不再为 files 预留右侧 34/46px 空洞。 */
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+    margin-left: 0 !important;
+  }
+  body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-conversation-header-corner] button) [class*="_headerUtilities"]:has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
+    margin-right: 0 !important;
+  }
+  /* 托盘里放行 Session panel 入口与酒馆自定义顶栏入口。宿主 ⋯ 会话菜单是 headerUtilities 的直接孩子
+     （没有 data-slot 包装），第三方工具条在孩子是槽容器；槽容器按槽名锚（不写裸 [data-slot]，否则会连
+     入口内部的小圆点槽一起匹配）。:has 兜住给条目套 [data-slot-item] 的 0.2.3+/0.3.x 宿主。 */
   [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"] > :not([data-slot]):not([data-session-panel-toggle]),
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-slot="conversation.session.header.utilities"] > :not([data-session-panel-toggle]):not(:has([data-session-panel-toggle])) {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-slot="conversation.session.header.utilities"] > :not([data-session-panel-toggle], .dsh-tavern-header-items, .dsh-tavern-header-settings, .dsh-tavern-export-menu, .fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip):not(:has([data-session-panel-toggle], .dsh-tavern-header-items, .dsh-tavern-header-settings, .dsh-tavern-export-menu, .fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip)) {
     display: none !important;
   }
   /* 44px 触控热区（2026-10-25 owner 指定）：宿主的 Session panel 入口只有 28×28，按本插件
@@ -2335,7 +2353,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   /* 尾巴预留改记在托盘上（pedigree 同 pitfalls「header 座位归属」：补偿挂在会被布局约束的那一侧），
      托盘在场时标题簇的 46px 归零，两处不许叠加。托盘缺席＝0.2.2 及更早宿主、或没装 session-panel
      包，簇维持原值。本条 (0,5,1) 压过簇共用档与手机档同形规则（手机档的对偶见该块）。 */
-  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-session-panel-toggle]) [class*="_titleCluster"] {
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has([data-session-panel-toggle], .dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] {
     margin-right: 0 !important;
   }
   /* 两角按钮：toggle 左上、files 右上，同一个包含块（header），随 frame 的安全区一起移动。
@@ -2542,9 +2560,18 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     flex-shrink: 0;
     white-space: nowrap;
     scroll-snap-align: start;
+    --dsh-tab-hit-inline: 0px;
+    margin-top: 0 !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    padding: 6px 0 !important;
+  }
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tablist"] > button::after,
+  [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tab"]::after {
+    bottom: 0 !important;
   }
   /* 行高地板（2026-09-14 / 09-23）：宿主手机版 rows 被空座位与 tab 地板顶成 44/44。
-     标题行地板 36（文字中心要与 top:6 的圆形按钮对齐），页签行 32（手机档 26、横屏矮带 24）。
+     标题行地板 36（文字中心要与 top:6 的圆形按钮对齐），页签行 32（手机档 28、横屏矮带 24）。
      :has(> *) 不带会话顶栏锚：它同时命中提问卡的 header，保持原状。 */
   [data-mobile-nav="frame"] [data-phase] header:has(> *) {
     min-height: 0 !important;
@@ -2634,6 +2661,27 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerActions"] {
       gap: 6px !important;
     }
+    /* DSH Tavern 手机顶栏：开启舞台 / BGM 或存在自定义入口时，收紧行内间隙、允许标题在拥挤时退让至 40px，
+       并让 _headerActions 在空间不足时按 safe flex-end 收缩横滑，防止右端按钮（如全屏按钮）从
+       overflow:visible 的 _titleCluster 溢出并与 _headerUtilities（⋯ / BGM / 舞台）重叠。 */
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleRow"] {
+      gap: 2px !important;
+    }
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] {
+      gap: 0 4px !important;
+    }
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] > [class*="_crumbs"] {
+      flex: 1 1 0% !important;
+      min-width: 40px !important;
+    }
+    body.dsh-tavern-shell-active [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]):has(.dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) [class*="_titleCluster"] > [class*="_headerActions"] {
+      flex: 0 1 auto !important;
+      min-width: 0 !important;
+      gap: 2px !important;
+      justify-content: safe flex-end !important;
+      overflow-x: auto !important;
+      touch-action: pan-x !important;
+    }
     /* files：座位 36 → 30、右缘 8 → 4（2026-10-12 用户规格）；纵向随动作行居中（见共用档）。 */
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-mobile-nav="files"] {
       right: 4px !important;
@@ -2643,7 +2691,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     }
     /* Session panel 托盘的 files 预留跟着座位一起缩：46 → 34（与上面簇的 34/30 配对），
        右缘 8 → 4 的位移由 files 自己的右缘吸收。托盘缺席时本表不生效（见共用档那块）。 */
-    [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle]) {
+    [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_headerUtilities"]:has([data-session-panel-toggle], .dsh-tavern-header-items, .fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle) {
       margin-right: 34px !important;
     }
     /* 预设 chip 的不可见胶囊 + 长名字防护（2026-10-12 用户规格）。 */
@@ -2708,14 +2756,10 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       margin-top: 0 !important;
       margin-bottom: 0 !important;
     }
-    /* 页签行恒单行：宿主在窄屏按宽度折页签（visibleViewLimit），放不下的第三方 conversation.view
-       只出现在「更多视图」⋯ 菜单里（misc 的手机档隐藏规则 2026-11-07 已删）——一旦换行（宿主
-       tabs 是 wrap 容器，tablist 满宽 + ⋯ 22px 必然超宽），⋯ 掉到第二行（行高 16 → 51）。
-       两处都关换行；tablist 保持满宽吃掉剩余（收成内容宽会让 ⋯ 悬在页签右侧、右边空一大片，
-       真机 2026-11-07 报「位置非常奇怪」），⋯ 因此落在页签行右缘，与桌面同一位置。
-       **不许给 tablist 加 overflow 裁剪**：宿主 tab 靠 margin-top:-10px 把热区撑出 16px 高的
-       tablist 盒（按钮 23..49 / 文字 30..46 / tablist 33..49），任何非 visible 的 overflow 都会
-       把标签顶部裁掉（真机 2026-11-07 实测截字）。 */
+    /* 页签行恒单行：tablist 开启 overflow-x: auto 支持多标签横向滑动（按 CSS 规范会同步把
+       overflow-y 推导为 auto）。宿主 .wSkVaW_tab 默认带 margin-top: -10px 且 ::after 为 bottom: -1px，
+       在纵向裁剪盒里会把 tablist 压成 16px 并从顶部削掉「对话/轨迹/画廊」字头。此处必须同时清零
+       margin-top 并将下划线收进 bottom: 0，让按钮与文字完整落在 tablist 盒内且贴齐底边线。 */
     html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tabs"] {
       overflow: visible !important;
       flex-wrap: nowrap !important;
@@ -2736,19 +2780,21 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs][role="tablist"] > button[role="tab"],
     html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs] > button[class*="_tab"]:not([class*="_tabs"]) {
       --dsh-tab-hit-inline: 0px;
+      margin-top: 0 !important;
       margin-left: 0 !important;
       margin-right: 0 !important;
-      padding: 6px 0 3px !important;
-    }
-    html [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [class*="_tab"]:not([class*="_tabs"]) {
-      padding-top: 0 !important;
+      padding: 4px 0 6px !important;
       align-self: flex-end !important;
     }
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs][role="tablist"] > button[role="tab"]::after,
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs] > button[class*="_tab"]:not([class*="_tabs"])::after {
+      bottom: 0 !important;
+    }
     [data-mobile-nav="frame"] [data-phase] header:has(> *) {
-      grid-template-rows: minmax(36px, auto) minmax(26px, auto) !important;
+      grid-template-rows: minmax(36px, auto) minmax(28px, auto) !important;
     }
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tab"] {
-      min-height: 26px !important;
+      min-height: 28px !important;
     }
   }
   /* 横屏短高度（旋转后的手机 / 横置的小平板，2026-10-29 812×375 实测 header 87 → 80）：只按形状
@@ -2759,6 +2805,10 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     }
     [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [role="tab"] {
       min-height: 24px !important;
+    }
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs][role="tablist"] > button[role="tab"],
+    html body [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-conversation-tabs] > button[class*="_tab"]:not([class*="_tabs"]) {
+      padding: 3px 0 5px !important;
     }
   }
   /* 320px 级屏幕的最后手段：标题与两颗状态 chip 放不下模式文字，模式 chip 整颗让出。 */
@@ -3002,7 +3052,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
          panel overflowing the max-content drawer shifts the fixed overlay's
          coordinate frame, dragging the whole sidebar content off-screen. The
          safe-area inset keeps the sheet below the status bar / notch. */
-      top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+      top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
       width: calc(100vw - 16px);
       max-width: calc(100vw - 16px);
       /* Height follows the content (no dead space under a short page); it
@@ -3015,8 +3065,8 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
          「又闪一下」. The variable never moves for the keyboard, so the sheet
          keeps its size and the keyboard covers its lower half instead. */
       height: auto;
-      max-height: min(800px, calc(100vh - 24px - env(safe-area-inset-top, 0px)));
-      max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - env(safe-area-inset-top, 0px)));
+      max-height: min(800px, calc(100vh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
+      max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
       /* Only a real viewport change (rotation / window resize) reaches this now,
          so the short transition reads as a slide instead of a jump. */
       transition: max-height .2s var(--ds-ease-out, ease-in-out);
@@ -3045,7 +3095,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     [aria-modal="true"][data-shortcut-modal="settings"] {
       max-width: none !important;
       box-sizing: border-box !important;
-      padding-top: env(safe-area-inset-top, 0px) !important;
+      padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
     }
     [aria-modal="true"][data-shortcut-modal="settings"] [class*="_navList"] {
       scrollbar-width: thin !important;
@@ -3271,12 +3321,12 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   [aria-modal="true"][data-shortcut-modal="shortcuts"] {
     position: absolute !important;
     left: 8px !important;
-    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     /* 同上：键盘不进这层的高度。这一层下面就是键盘，卡片缩一次就一定被看见，
        所以用「不含键盘的视口高度」定高 → 点搜索框时卡片纹丝不动，键盘盖住下半截。 */
-    max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - env(safe-area-inset-top, 0px))) !important;
+    max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)))) !important;
     transition: max-height .2s var(--ds-ease-out, ease-in-out);
     transform: none !important;
     border-radius: 14px !important;
@@ -4121,7 +4171,7 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [data-mobile-nav="file-share-toast"] {
     position: fixed;
     left: 50%;
-    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(24px + var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
     z-index: 1500;
     max-width: min(90vw, 420px);
     padding: 8px 14px;
@@ -4516,11 +4566,11 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [aria-modal="true"]:has(> :first-child > :last-child > button):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]) {
     position: absolute !important;
     left: 8px !important;
-    top: calc(env(safe-area-inset-top, 0px) + 12px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px) !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     height: auto;
-    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px));
+    max-height: calc(100dvh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)));
     flex-direction: column !important;
     border-radius: 14px !important;
   }
@@ -4656,7 +4706,7 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     z-index: 56 !important;
   }
   html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] {
-    top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
+    top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 8px) !important;
   }
   html[data-mobile-preview-full] [data-aionui-preview-col] [data-mobile-nav="preview-full-toggle"] .dsh-web-mobile-full-in {
     display: none !important;
@@ -4778,6 +4828,41 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    全屏 WebView、PWA、iOS Safari 由系统给出真实 inset，非全屏容器 inset 为 0、header 贴视口顶。
    以前按一台机器量出来的 -8 / -12 / -16 负上移（及 max(-12px, -inset) 夹取）全部撤掉：
    它在 inset 为 0 的容器里是 0，在 inset 真实的设备上却会把标题拉进状态栏。 */
+
+/* 原生温控轻量降载态：设备达到温热以上时关闭高耗 GPU 模糊并收紧过渡动画。 */
+html[data-dsh-thermal="light"] *,
+html[data-dsh-thermal="light"] *::before,
+html[data-dsh-thermal="light"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* 原生 APK WebView 默认关闭高耗 GPU 模糊（覆盖 DSH 0.3 primitives/dockkit 等新增 blur 层），
+   避免常温下弹层/抽屉/遮罩逐帧重采样背景导致掉帧；同时为抽屉菜单提供不透明底色兜底。 */
+html[data-dsh-native-webview="1"] *,
+html[data-dsh-native-webview="1"] *::before,
+html[data-dsh-native-webview="1"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
+  background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
+}
+
+/* 横向滚动条动态边缘渐隐：只在有内容被遮挡的一侧柔和淡出，避免硬裁切。 */
+[data-dsh-edge-fade="right"] {
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+[data-dsh-edge-fade="left"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+}
+[data-dsh-edge-fade="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+}
 
 `;
 
@@ -9363,6 +9448,269 @@ function installFileShare(ctx) {
   });
 }
 
+// tavern-plugin/packages/dsh-web-mobile/src/client/effects/native-bridge.ts
+function formatInsetPx(value) {
+  const n = typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : 0;
+  return n === 0 ? "0px" : `${n}px`;
+}
+function applyNativeSafeAreaInsets(insets) {
+  if (!insets || typeof document === "undefined" || !document.documentElement) return;
+  const el = document.documentElement;
+  if (insets.edgeToEdge !== false) {
+    el.dataset.dshNativeEdgeToEdge = "1";
+  }
+  const s = el.style;
+  s.setProperty("--dsha-safe-area-inset-top", formatInsetPx(insets.top));
+  s.setProperty("--dsha-safe-area-inset-right", formatInsetPx(insets.right));
+  s.setProperty("--dsha-safe-area-inset-bottom", formatInsetPx(insets.bottom));
+  s.setProperty("--dsha-safe-area-inset-left", formatInsetPx(insets.left));
+}
+function getNativeBridge() {
+  return window.DshTavernNative;
+}
+function triggerNativeHaptic(kind) {
+  try {
+    getNativeBridge()?.haptic?.(kind);
+  } catch {
+  }
+}
+function computeHorizontalEdgeFade(scrollLeft, clientWidth, scrollWidth) {
+  if (scrollWidth <= clientWidth + 2) return "";
+  const leftHidden = scrollLeft > 2;
+  const rightHidden = scrollLeft + clientWidth < scrollWidth - 2;
+  if (leftHidden && rightHidden) return "both";
+  if (leftHidden) return "left";
+  if (rightHidden) return "right";
+  return "";
+}
+function applyThermalDataset(throttled) {
+  document.documentElement.dataset.dshThermal = throttled ? "light" : "normal";
+}
+var HORIZONTAL_STRIP_SELECTOR = [
+  ".dsh-tavern-dock-actions",
+  ".dsh-tavern-script-buttons",
+  '[data-mobile-nav="edge-strip"]',
+  '[role="tablist"]'
+].join(",");
+function updateStripFade(el) {
+  const mode = computeHorizontalEdgeFade(el.scrollLeft, el.clientWidth, el.scrollWidth);
+  if (mode === "") {
+    if (el.hasAttribute("data-dsh-edge-fade")) el.removeAttribute("data-dsh-edge-fade");
+  } else if (el.getAttribute("data-dsh-edge-fade") !== mode) {
+    el.setAttribute("data-dsh-edge-fade", mode);
+  }
+}
+function installNativeBridge(ctx) {
+  ctx.effect(() => {
+    const cleanups = [];
+    const bridge = getNativeBridge();
+    if (bridge !== void 0) {
+      document.documentElement.dataset.dshNativeWebview = "1";
+      cleanups.push(() => {
+        delete document.documentElement.dataset.dshNativeWebview;
+      });
+      try {
+        const raw = bridge.getCapabilities?.();
+        if (raw) {
+          const caps = JSON.parse(raw);
+          if (typeof caps.motorTier === "string" && caps.motorTier !== "") {
+            document.documentElement.dataset.dshMotor = caps.motorTier;
+          }
+          if (typeof caps.thermalThrottled === "boolean") {
+            applyThermalDataset(caps.thermalThrottled);
+          }
+        }
+      } catch {
+      }
+      try {
+        const rawInsets = bridge.getSafeAreaInsets?.();
+        if (rawInsets) {
+          applyNativeSafeAreaInsets(JSON.parse(rawInsets));
+        }
+      } catch {
+      }
+      const onSafeArea = (event) => {
+        const detail = event.detail;
+        if (detail) applyNativeSafeAreaInsets(detail);
+      };
+      window.addEventListener("dsh-tavern:safe-area", onSafeArea);
+      cleanups.push(() => window.removeEventListener("dsh-tavern:safe-area", onSafeArea));
+      const onThermal = (event) => {
+        const detail = event.detail;
+        if (detail && typeof detail.throttled === "boolean") {
+          applyThermalDataset(detail.throttled);
+        }
+      };
+      window.addEventListener("dsh-tavern:thermal", onThermal);
+      cleanups.push(() => window.removeEventListener("dsh-tavern:thermal", onThermal));
+      let lastSessionId = "";
+      const syncSession = () => {
+        try {
+          const listState = ctx.sessions?.list?.getSnapshot?.();
+          const sid = currentSessionIdOf(listState) ?? "";
+          if (sid !== lastSessionId) {
+            lastSessionId = sid;
+            bridge.setActiveSession?.(sid);
+          }
+        } catch {
+        }
+      };
+      syncSession();
+      const sessionsList = ctx.sessions?.list;
+      if (typeof sessionsList?.subscribe === "function") {
+        const unsub = sessionsList.subscribe(syncSession);
+        if (typeof unsub === "function") cleanups.push(unsub);
+      }
+      const onClick = (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target === null) return;
+        if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
+        const interactive = target.closest('button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="tab"]');
+        if (interactive !== null) {
+          triggerNativeHaptic("tap");
+        }
+      };
+      const onChange = (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target === null) return;
+        if (target.matches('input[type="checkbox"], input[type="radio"], select') || target.closest('[role="switch"]')) {
+          triggerNativeHaptic("toggle");
+        }
+      };
+      const RANGE_HAPTIC_MIN_INTERVAL_MS = 65;
+      let lastRangeHapticAt = 0;
+      const onInput = (event) => {
+        const target = event.target instanceof HTMLInputElement ? event.target : null;
+        if (target !== null && target.type === "range") {
+          const now = Date.now();
+          if (now - lastRangeHapticAt >= RANGE_HAPTIC_MIN_INTERVAL_MS) {
+            lastRangeHapticAt = now;
+            triggerNativeHaptic("detent");
+          }
+        }
+      };
+      document.addEventListener("click", onClick, true);
+      document.addEventListener("change", onChange, true);
+      document.addEventListener("input", onInput, true);
+      cleanups.push(() => {
+        document.removeEventListener("click", onClick, true);
+        document.removeEventListener("change", onChange, true);
+        document.removeEventListener("input", onInput, true);
+      });
+      const drawerObserver = new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.type === "attributes" && r.attributeName === "data-mobile-nav-drawer-open") {
+            triggerNativeHaptic("threshold");
+            break;
+          }
+        }
+      });
+      if (document.body) {
+        drawerObserver.observe(document.body, { attributes: true, attributeFilter: ["data-mobile-nav-drawer-open"] });
+        cleanups.push(() => drawerObserver.disconnect());
+      }
+    }
+    const observedStrips = /* @__PURE__ */ new Set();
+    const resizeObs = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target instanceof HTMLElement) updateStripFade(entry.target);
+      }
+    }) : null;
+    const onStripScroll = (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.matches(HORIZONTAL_STRIP_SELECTOR)) {
+        updateStripFade(target);
+      }
+    };
+    document.addEventListener("scroll", onStripScroll, { capture: true, passive: true });
+    cleanups.push(() => document.removeEventListener("scroll", onStripScroll, true));
+    const bindStrip = (el) => {
+      if (!el.isConnected) return;
+      updateStripFade(el);
+      if (observedStrips.has(el)) return;
+      observedStrips.add(el);
+      resizeObs?.observe(el);
+    };
+    const pruneStrips = () => {
+      for (const el of observedStrips) {
+        if (!el.isConnected) {
+          observedStrips.delete(el);
+          resizeObs?.unobserve(el);
+        }
+      }
+    };
+    const bindAllStrips = () => {
+      pruneStrips();
+      for (const el of document.querySelectorAll(HORIZONTAL_STRIP_SELECTOR)) {
+        bindStrip(el);
+      }
+    };
+    bindAllStrips();
+    const pendingStrips = /* @__PURE__ */ new Set();
+    let scanTimer = null;
+    const scheduleStripFlush = () => {
+      if (scanTimer !== null) return;
+      scanTimer = window.setTimeout(() => {
+        scanTimer = null;
+        pruneStrips();
+        if (pendingStrips.size > 0) {
+          const batch = Array.from(pendingStrips);
+          pendingStrips.clear();
+          for (const el of batch) bindStrip(el);
+        }
+      }, 250);
+    };
+    const collectStripCandidates = (node) => {
+      if (!(node instanceof HTMLElement)) return false;
+      let found = false;
+      if (node.matches(HORIZONTAL_STRIP_SELECTOR)) {
+        pendingStrips.add(node);
+        found = true;
+      }
+      if (node.childElementCount > 0) {
+        for (const child of node.querySelectorAll(HORIZONTAL_STRIP_SELECTOR)) {
+          pendingStrips.add(child);
+          found = true;
+        }
+      }
+      return found;
+    };
+    const domObs = new MutationObserver((records) => {
+      let shouldFlush = false;
+      for (let i = 0; i < records.length; i += 1) {
+        const rec = records[i];
+        const target = rec.target;
+        if (target instanceof Element && target.closest("[data-chat-flow]") !== null) continue;
+        for (let j = 0; j < rec.addedNodes.length; j += 1) {
+          if (collectStripCandidates(rec.addedNodes[j])) shouldFlush = true;
+        }
+        if (!shouldFlush && rec.removedNodes.length > 0 && observedStrips.size > 0) {
+          for (const el of observedStrips) {
+            if (!el.isConnected) {
+              shouldFlush = true;
+              break;
+            }
+          }
+        }
+      }
+      if (shouldFlush) scheduleStripFlush();
+    });
+    if (document.body) {
+      domObs.observe(document.body, { childList: true, subtree: true });
+    }
+    cleanups.push(() => {
+      domObs.disconnect();
+      resizeObs?.disconnect();
+      observedStrips.clear();
+      pendingStrips.clear();
+      if (scanTimer !== null) clearTimeout(scanTimer);
+    });
+    return () => {
+      for (const stop of cleanups) stop();
+    };
+  }, "dsh-web-mobile: native bridge & edge fade");
+}
+
 // tavern-plugin/packages/dsh-web-mobile/src/client/core/layout-compat.ts
 function panelSelectorOf(layout) {
   if (typeof layout !== "object" || layout === null) return null;
@@ -9780,6 +10128,7 @@ function apply(ctx) {
   installAttachmentMention(ctx);
   installPhoneChrome(ctx);
   installFileShare(ctx);
+  installNativeBridge(ctx);
   ctx.slots.inject("conversation.session.header.actions", () => ctx.slots.register({
     name: "conversation.session.header.actions",
     id: "mobile-nav-toggle",

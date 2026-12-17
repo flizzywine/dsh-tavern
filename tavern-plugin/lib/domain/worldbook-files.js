@@ -3,7 +3,8 @@ import path from 'node:path'
 import { createWorldbookFileStore, worldbookFileDigest, worldbookFileLabel } from './worldbook-file-store.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
 import { classifyWorldbookEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
-import { currentVirtualState, eligibleVirtualSourceEntries, virtualEntryVersion } from './worldbook-virtual-state.js'
+import { currentVirtualState, eligibleVirtualSourceEntries, staticWorldbookVersion, virtualEntryVersion, virtualWorldbookText, worldbookRegexOptions } from './worldbook-virtual-state.js'
+import { applyWorldbookRegex } from './tavern-regex-display.js'
 
 const sourceIdentity = source => source?.kind === 'merged'
   ? ['merged', (source.sources || []).map(sourceIdentity)]
@@ -93,10 +94,13 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
     if (!state || (state.authorizedSessionId || state.chat?.sessionId) !== scope.session.id) return null
     const visible = eligibleVirtualSourceEntries(state.worldBook, state.chat)
     const snapshots = currentVirtualState(state.chat, visible)
+    const regexOptions = worldbookRegexOptions(state.regexScripts, state.chat, state.card?.name)
     const entries = visible.flatMap(entry => {
       const type = classifyWorldbookEntry(entry)
-      const content = type.dynamic ? snapshots.entries[entry.ref]?.text : staticWorldbookContent(entry.content)
-      return String(content || '').trim() ? [{ ...entry, content, sourceVersion: virtualEntryVersion(entry),
+      const content = type.dynamic
+        ? virtualWorldbookText(snapshots.entries[entry.ref], regexOptions)
+        : applyWorldbookRegex(staticWorldbookContent(entry.content), regexOptions)
+      return String(content || '').trim() ? [{ ...entry, content, sourceVersion: type.dynamic ? virtualEntryVersion(entry) : staticWorldbookVersion(entry, content),
         category: type.dynamic ? '动态快照' : type.kind === 'static-constant' ? '常驻资料' : '静态资料' }] : []
     }).sort((a, b) => String(a.ref).localeCompare(String(b.ref)))
     const used = new Set()

@@ -29,12 +29,4 @@ exports.inject = ['tavernUi']
 exports.apply = apply
 exports.TndPanel = TndPanel
 exports.TndField = TndField
-exports.__test = {
-  TND_PROVIDERS,
-  tndProviderMeta,
-  tndProviderPatch,
-  tndKeyError,
-  tndThreshold,
-  tndTimeout,
-  tndCredentialText
-}
+exports.__test = { tndThreshold, tndTimeout }

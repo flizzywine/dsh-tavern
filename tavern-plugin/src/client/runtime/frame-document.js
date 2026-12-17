@@ -359,7 +359,10 @@
 					? "(function(){const ST_ESM_MODULE_EXPORTS=" + JSON.stringify(ST_ESM_MODULE_EXPORTS) + ";" + normalizeStEsmPath.toString() + ";" + installStEsmShim.toString() + ";installStEsmShim(window);})()"
 					: "",
 				lwbIframeClientSnippet: typeof stLwbIframeBridgesClient === "object" && stLwbIframeBridgesClient && typeof stLwbIframeBridgesClient.buildLwbIframeInlineSnippet === "function"
-					? stLwbIframeBridgesClient.buildLwbIframeInlineSnippet({ wrapScriptTag: false }).replace(/<\/script/gi, "<\\/script")
+					? stLwbIframeBridgesClient.buildLwbIframeInlineSnippet({ wrapScriptTag: false, requestAvatars: true }).replace(/<\/script/gi, "<\\/script")
+					: "",
+				lwbIframeClientSnippetNoAvatars: typeof stLwbIframeBridgesClient === "object" && stLwbIframeBridgesClient && typeof stLwbIframeBridgesClient.buildLwbIframeInlineSnippet === "function"
+					? stLwbIframeBridgesClient.buildLwbIframeInlineSnippet({ wrapScriptTag: false, requestAvatars: false }).replace(/<\/script/gi, "<\\/script")
 					: ""
 			});
 			return tavernFrameStaticSourcesCache;
@@ -392,6 +395,23 @@
 			return tavernFrameUsesTailwindUtilities(source);
 		}
 
+		const TAVERN_FRAME_LWB_AVATAR_RE = /\bxb-(?:user-|char-)?avatar\b|--xb-(?:user-|char-)?avatar\b/i;
+		const TAVERN_FRAME_LWB_EXPLICIT_RE = /\bxb-(?:user-|char-)?avatar\b|--xb-(?:user-|char-)?avatar\b|data-xiaobaix-var|\b(?:xiaobaix|LittleWhiteBox|STscript|stscript|callGenerate|CallGenerate|updateTemplateVariables|loadExternalPage|worldbookRequest|generateRequest|runCommand|iframe-ready|request-context|st-context|st-event|VARIABLE_UPDATE)\b/i;
+		const TAVERN_FRAME_HOST_VDOM_RE = /\b(?:parent|top)\s*\.\s*(?:document|\$|jQuery)\b|#chat\b|\b(?:rm_ch_create_block|form_create|character_json_data|avatar_url_pole|extensionsMenu|extensions_settings|mes_stop|send_but|send_form|form_sheld|sheld|top-bar|top-settings-holder|WorldInfo|option_start_new_chat|user_avatar_image)\b/;
+
+		function tavernFrameNeedsLwbBridge(html, helperContext, hasRewrittenStEsm) {
+			const source = String(html || "");
+			if (TAVERN_FRAME_LWB_EXPLICIT_RE.test(source)) return true;
+			if (hasRewrittenStEsm) return true;
+			// DSH 原生卡（stCompat === false）不含 ST 脚本/正则/小白X 扩展，普通 <script> 不注入 8.4 KB 的 LWB 桥接代码。
+			if (helperContext && helperContext.stCompat === false) return false;
+			return /<script\b|\son[a-z]+\s*=/i.test(source);
+		}
+
+		function tavernFrameNeedsHostVirtualDom(html) {
+			return TAVERN_FRAME_HOST_VDOM_RE.test(String(html || ""));
+		}
+
 		function installTavernFrameCardData(createResourceReader, installHostFacade) {
 			const context = window.__dshTavernReadHelperContext;
 			const resources = createResourceReader();
@@ -420,7 +440,7 @@
 			// The visible floor can run before its shared script host has mounted.
 			// The shared host takes over this fallback once its APIs are ready.
 			if (window.parent.SillyTavern?.getCurrentChatId?.() !== String(context().chatId || '')) {
-				const release = installHostFacade(window.parent, window, -0.5, ['SillyTavern']);
+				const release = installHostFacade(window.parent, window, -0.5, ['SillyTavern'], { virtualDom: false });
 				window.addEventListener('pagehide', release, { once: true });
 				window.addEventListener('unload', release, { once: true });
 			}
@@ -495,6 +515,14 @@
 				const prefix = helperShim || preparationRuntime ? "await window.__dshTavernHelperReady;" : "";
 				return "<script" + attrs + ">" + prefix + rewritten + "<\/script>";
 			});
+			const needsLwbBridge = !(input && input.leanRuntime === true) && tavernFrameNeedsLwbBridge(html, input && input.helperContext, hasRewrittenStEsm);
+			const lwbSnippet = needsLwbBridge
+				? (TAVERN_FRAME_LWB_AVATAR_RE.test(html) ? sources.lwbIframeClientSnippet : (sources.lwbIframeClientSnippetNoAvatars || sources.lwbIframeClientSnippet))
+				: "";
+			if (lwbSnippet && typeof window !== "undefined" && window.__dshStCompat && window.__dshStCompat.lwb && typeof window.__dshStCompat.lwb.ensureHostInstalled === "function") {
+				try { window.__dshStCompat.lwb.ensureHostInstalled(window); } catch (_) {}
+			}
+			const frameNeedsVirtualDom = tavernFrameNeedsHostVirtualDom(html);
 			const cleanRuntimeReporter = runtimeReporter.replace('addEventListener("load",schedule);schedule();', 'addEventListener("load",schedule);addEventListener("resize",schedule);schedule();').replace("capturedAt:Date.now(),", "capturedAt:Date.now(),layout:window.__dshTavernFrameLayout?window.__dshTavernFrameLayout():null,").replace('dom=copy.innerHTML;', 'Array.from(copy.querySelectorAll("script[data-dsh-tavern-text-colors],script[data-dsh-tavern-touch]")).forEach(function(node){node.remove();});dom=copy.innerHTML;');
 			return '<!doctype html><html><head><meta charset="utf-8">'
                 + '<script data-dsh-tavern-crypto>(' + sources.cryptoSubtlePolyfill + ')(window);<\/script>'
@@ -514,7 +542,7 @@
 				+ (input && input.helperContext && input.helperContext.openingHost ? '<script data-dsh-tavern-session-opening>(' + sources.sessionOpeningBridge + ')(' + token + ',' + JSON.stringify(Object.assign({}, input.helperContext.openingHost, { extensionSettings: input.helperContext.extensionSettings || {}, lifecycleRevision: input.helperContext.lifecycleRevision })).replace(/</g, '\\u003c') + ');<\/script>' : '')
 				+ (helperShim ? '<script data-dsh-tavern-frame-chat-context>(' + sources.installHelperContext + ')({window:window,facade:window.SillyTavern,context:window.__dshTavernReadHelperContext});<\/script>' : '')
 				+ ((hasRewrittenStEsm || /\bimport\s*\(/.test(html)) && sources.stEsmShimBootstrap ? '<script data-dsh-tavern-st-esm-shim>' + sources.stEsmShimBootstrap + '<\/script>' : '')
-				+ (!(input && input.leanRuntime === true) && (/<script\b|\son[a-z]+\s*=/i.test(html) || /\bxb-(?:user-|char-)?avatar\b|data-xiaobaix-var/i.test(html) || /\b(?:STscript|stscript|callGenerate|CallGenerate|updateTemplateVariables|loadExternalPage)\b/.test(html)) && sources.lwbIframeClientSnippet ? '<script data-dsh-tavern-lwb-iframe-api>' + sources.lwbIframeClientSnippet + '<\/script>' : '') + characterShim
+				+ (lwbSnippet ? '<script data-dsh-tavern-lwb-iframe-api>' + lwbSnippet + '<\/script>' : '') + characterShim
 				+ (input && input.helperContext ? '<script data-dsh-tavern-frame-variable-aliases>(' + sources.frameVariableAliases + ')();<\/script>' : '')
 				+ (input && input.helperContext && input.persistent === true && input.preserveInstance !== true ? '<script data-dsh-tavern-status-refresh>(' + sources.statusRefresh + ')(' + token + ');<\/script>' : '')
 				+ (input && input.openingPreview ? '<script data-dsh-tavern-opening-preview>(function(){const install=()=>(' + sources.openingPreviewBridge + ')(' + token + ',' + JSON.stringify(input.openingPreview).replace(/</g, '\\u003c') + ');if(window.__dshTavernHelperReady)window.__dshTavernHelperReady.then(install);else install();})();<\/script>' : '')
@@ -522,7 +550,7 @@
 				// Viewers without the execution lease still receive live variables. Legacy
 				// message/status frames read parent.TavernHelper / parent.Mvu / parent.SillyTavern;
 				// expose their Helper API below the shared script executor (-0.5 < 0).
-				+ (!preparationRuntime && input && input.helperContext && (messageRuntime || input.persistent === true) && trustedCardMode ? '<script data-dsh-tavern-status-host>(function(){const release=(' + sources.trustedHostFacade + ')(window.parent,window,-0.5,["SillyTavern","TavernHelper","Mvu"]);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
+				+ (!preparationRuntime && input && input.helperContext && (messageRuntime || input.persistent === true) && trustedCardMode ? '<script data-dsh-tavern-status-host>(function(){const release=(' + sources.trustedHostFacade + ')(window.parent,window,-0.5,["SillyTavern","TavernHelper","Mvu"],{virtualDom:' + String(frameNeedsVirtualDom) + '});window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
 				+ fontRuntime + '<script data-dsh-fork-hscroll>(' + sources.hScroll + ')(window,"bubble");<\/script>' + '</head><body class="no-blur">' + (input && input.helperContext && frameHasScript ? '<script data-dsh-tavern-legacy-composer>const createTavernFrameLifecycle=' + sources.frameLifecycle + ';(' + sources.legacyComposer + ')();<\/script>' : '') + (preparationRuntime ? preparationRuntime.body : '') + frameHtml + sizingRuntime + layoutNormalizer + (input && input.persistent ? "" : textColorRuntime) + zoomFrameReporter(reporter) + '<script data-dsh-tavern-touch>(' + sources.frameTouch + ')(' + token + ',' + sources.scrollTouchChain + ');<\/script>' + readyReporter + '</body></html>';
 		}
 

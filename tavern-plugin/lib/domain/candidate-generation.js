@@ -1085,10 +1085,14 @@ export function createCandidateGenerator(options) {
     const asked = reply(askedId)
     if (!asked) return false
     const saved = reply(savedId)
-    // Foreground choices can be committed before the replacement reaches the host surface.
+    // Foreground choices can be committed before the replacement reaches the host surface,
+    // or under chatBackedPlay where regeneration keeps the synthetic host turn on session.surface.
     const operation = chat.timeline?.operations?.[chat.candidates.operationId]
     const savedTurn = saved ? storyEventTurn(saved) : operation?.kind === 'body' ? Number(operation.turn) : 0
-    return savedTurn > 0 && storyEventTurn(asked) === savedTurn
+    if (savedTurn <= 0) return false
+    const askedTurn = storyEventTurn(asked)
+    if (askedTurn === savedTurn) return true
+    return !saved && Number(chat.regeneratedDshTurns?.[String(savedTurn)]) === askedTurn
   }
 
   async function find(input) {

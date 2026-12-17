@@ -19,7 +19,9 @@ import android.net.Network;
 import android.net.ProxyInfo;
 import java.net.InetAddress;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.system.Os;
 import android.system.OsConstants;
@@ -98,6 +100,14 @@ public final class TavernService extends Service {
     private static final Pattern URL = Pattern.compile("dsh web: (http://127\\.0\\.0\\.1:\\d+/\\?" + "tok" + "en=\\S+)");
     private static final Pattern TOOL_STATUS = Pattern.compile("^DSH_STATUS (.*)$");
     private static final Pattern TOOL_PROGRESS = Pattern.compile("^DSH_PROGRESS (\\d+)$");
+    private static final String NATIVE_EVENT_PREFIX = "DSH_NATIVE_EVENT ";
+
+    // ---- 前台界面同步（用于抑制当前会话重复弹窗） ----
+    static volatile boolean uiForeground;
+    static volatile boolean uiWebVisible;
+    static volatile String activeUiSessionId = "";
+    static volatile int activeTurnsCount;
+    static volatile boolean wakeLockCurrentlyHeld;
 
     // ---- 给界面看的状态 ----
     static volatile String phase = "idle"; // idle preparing starting running stopping stopped updating failed
@@ -157,7 +167,10 @@ public final class TavernService extends Service {
     private final java.util.concurrent.atomic.AtomicBoolean rescueListing = new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean runtimeListing = new java.util.concurrent.atomic.AtomicBoolean();
     private final ArrayDeque<Long> crashes = new ArrayDeque<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
+    private WakeLockArbiter wakeArbiter;
+    private volatile boolean maintenanceBusy;
     private File root;
 
     static String tail() {
@@ -200,6 +213,42 @@ public final class TavernService extends Service {
         PowerManager pm = getSystemService(PowerManager.class);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dshtavern:server");
         wakeLock.setReferenceCounted(false);
+        wakeArbiter = new WakeLockArbiter(WakeLockArbiter.DEFAULT_GRACE_MS, new WakeLockArbiter.Ops() {
+            @Override
+            public boolean acquire() {
+                try {
+                    if (!wakeLock.isHeld()) wakeLock.acquire();
+                    wakeLockCurrentlyHeld = wakeLock.isHeld();
+                    return wakeLockCurrentlyHeld;
+                } catch (Exception ignored) {
+                    return false;
+                }
+            }
+
+            @Override
+            public void release() {
+                try {
+                    if (wakeLock.isHeld()) wakeLock.release();
+                } catch (Exception ignored) {
+                }
+                wakeLockCurrentlyHeld = false;
+            }
+
+            @Override
+            public void schedule(long delayMs, Runnable task) {
+                mainHandler.postDelayed(task, delayMs);
+            }
+
+            @Override
+            public void cancel(Runnable task) {
+                mainHandler.removeCallbacks(task);
+            }
+        });
+        ThermalMonitor.get(this).start();
+        SessionNotifier.get(this).ensureChannels();
+        LiveStatusController live = LiveStatusController.get(this);
+        live.ensureChannel();
+        live.setEnabled(prefs().getBoolean(SessionNotifier.PREF_LIVE_ENABLED, true));
     }
 
     private int statIcon() {
@@ -289,30 +338,51 @@ public final class TavernService extends Service {
                     break;
                 case ACTION_REPAIR:
                     wantRunning = true;
-                    stopServer();
-                    repair();
+                    maintenanceBusy = true;
+                    applyWakeLock();
+                    try {
+                        stopServer();
+                        repair();
+                    } finally {
+                        maintenanceBusy = false;
+                        applyWakeLock();
+                    }
                     break;
                 case ACTION_FACTORY_RESET:
                     wantRunning = true;
-                    stopServer();
-                    factoryReset();
-                    startServer();
+                    maintenanceBusy = true;
+                    applyWakeLock();
+                    try {
+                        stopServer();
+                        factoryReset();
+                        startServer();
+                    } finally {
+                        maintenanceBusy = false;
+                        applyWakeLock();
+                    }
                     break;
                 case ACTION_RESCUE_EXPORT: {
                     // 导出时不能有人在写存档：先停掉酒馆，导完恢复原来的状态（在运行就重新启动）。
                     boolean resume = process != null;
                     String prevPhase = phase, prevStatus = status, prevError = error;
-                    stopServer();
-                    error = null;
-                    rescueExport(rescueSelection, rescueIncludeImages, rescueRawOnly);
-                    if (resume) {
-                        wantRunning = true;
-                        startServer();
-                    } else {
-                        wantRunning = false;
-                        error = prevError;
-                        if ("failed".equals(prevPhase)) setPhase("failed", prevStatus);
-                        else setPhase("stopped", "已停止");
+                    maintenanceBusy = true;
+                    applyWakeLock();
+                    try {
+                        stopServer();
+                        error = null;
+                        rescueExport(rescueSelection, rescueIncludeImages, rescueRawOnly);
+                        if (resume) {
+                            wantRunning = true;
+                            startServer();
+                        } else {
+                            wantRunning = false;
+                            error = prevError;
+                            if ("failed".equals(prevPhase)) setPhase("failed", prevStatus);
+                            else setPhase("stopped", "已停止");
+                        }
+                    } finally {
+                        maintenanceBusy = false;
+                        applyWakeLock();
                     }
                     break;
                 }
@@ -321,6 +391,8 @@ public final class TavernService extends Service {
                     break;
                 case ACTION_SOURCE_UPDATE:
                 case ACTION_DOWNLOAD_APK:
+                    maintenanceBusy = true;
+                    applyWakeLock();
                     try {
                         if (ACTION_SOURCE_UPDATE.equals(action)) sourceUpdate();
                         else downloadApk();
@@ -331,9 +403,13 @@ public final class TavernService extends Service {
                         updateMessage = "更新失败：" + (t.getMessage() != null ? t.getMessage() : t);
                         log(android.util.Log.getStackTraceString(t));
                         if (wantRunning && process == null) startServer();
+                    } finally {
+                        maintenanceBusy = false;
+                        applyWakeLock();
                     }
                     break;
                 case ACTION_PREFS:
+                    LiveStatusController.get(this).setEnabled(prefs().getBoolean(SessionNotifier.PREF_LIVE_ENABLED, true));
                     applyWakeLock();
                     // 跳过某个安装包版本后，按上次读到的发布信息重算提示，通知栏的「有新版」随之去掉。
                     String cached = prefs().getString("apkLatest", null);
@@ -344,7 +420,14 @@ public final class TavernService extends Service {
                     syncLan();
                     break;
                 case ACTION_RUNTIME_SWITCH:
-                    switchRuntime(runtimeId, runtimeJson);
+                    maintenanceBusy = true;
+                    applyWakeLock();
+                    try {
+                        switchRuntime(runtimeId, runtimeJson);
+                    } finally {
+                        maintenanceBusy = false;
+                        applyWakeLock();
+                    }
                     break;
                 case ACTION_RUNTIME_REMOVE:
                     removeRuntime(runtimeId);
@@ -363,10 +446,15 @@ public final class TavernService extends Service {
     public void onDestroy() {
         wantRunning = false;
         exited = true;
+        activeTurnsCount = 0;
+        LiveStatusController.get(this).clearNow();
+        ThermalMonitor.get(this).stop();
         stopLanProxy();
         Process p = process;
         if (p != null) p.destroy();
-        if (wakeLock.isHeld()) wakeLock.release();
+        if (wakeArbiter != null) wakeArbiter.releaseImmediately();
+        else if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        wakeLockCurrentlyHeld = false;
         ops.shutdownNow();
         super.onDestroy();
     }
@@ -379,6 +467,7 @@ public final class TavernService extends Service {
     private void setPhase(String newPhase, String text) {
         phase = newPhase;
         status = text;
+        applyWakeLock();
         notify(text);
     }
 
@@ -387,10 +476,119 @@ public final class TavernService extends Service {
     }
 
     private void applyWakeLock() {
-        // 熄屏后 CPU 休眠会让 Node 的事件循环停住：生成到一半的回复、后台结算都会卡住。
-        boolean want = prefs().getBoolean("wakelock", true) && process != null;
-        if (want && !wakeLock.isHeld()) wakeLock.acquire();
-        if (!want && wakeLock.isHeld()) wakeLock.release();
+        if (wakeArbiter == null) return;
+        boolean enabled = prefs().getBoolean("wakelock", true);
+        boolean alwaysHold = prefs().getBoolean("wakelockAlways", false);
+        boolean startingOrPreparing = "preparing".equals(phase) || "starting".equals(phase) || "updating".equals(phase);
+        boolean lanActive = prefs().getBoolean("lanAccess", false) && !lanIps.isEmpty();
+        boolean need = WakeLockArbiter.shouldHold(
+                enabled,
+                alwaysHold,
+                process != null,
+                startingOrPreparing,
+                maintenanceBusy || rescueExporting,
+                activeTurnsCount,
+                lanActive
+        );
+        if (!enabled || (process == null && !startingOrPreparing && !maintenanceBusy && !rescueExporting)) {
+            wakeArbiter.releaseImmediately();
+        } else {
+            wakeArbiter.sync(need);
+        }
+    }
+
+    /** 处理 Node 服务端输出的 DSH_NATIVE_EVENT 单行事件，驱动按需唤醒锁、实时状态与会话提醒。 */
+    private void handleNativeServerEvent(String jsonPayload) {
+        try {
+            JSONObject ev = new JSONObject(jsonPayload);
+            String kind = ev.optString("kind", "");
+            String sid = ev.optString("sessionId", "");
+            String title = ev.optString("title", "");
+            int active = Math.max(0, ev.optInt("activeCount", activeTurnsCount));
+            activeTurnsCount = active;
+            applyWakeLock();
+
+            LiveStatusController live = LiveStatusController.get(this);
+            SessionNotifier notifier = SessionNotifier.get(this);
+            boolean suppressBanner = SessionNotifier.shouldSuppressForForeground(
+                    uiForeground, uiWebVisible, activeUiSessionId, sid
+            );
+
+            if ("turn_start".equals(kind)) {
+                live.update(new LiveStatusController.Snapshot(
+                        LiveStatusController.StateKind.RUNNING,
+                        sid, "写作中", title, "正在生成回复…", Math.max(1, active)
+                ), false);
+            } else if ("attention".equals(kind)) {
+                String detail = ev.optString("detail", "");
+                live.update(new LiveStatusController.Snapshot(
+                        LiveStatusController.StateKind.ATTENTION,
+                        sid, "等你选", title, detail.isEmpty() ? "等待你的选择或确认" : detail, Math.max(1, active)
+                ), true);
+                if (!suppressBanner) {
+                    notifier.postSessionAlert(
+                            SessionNotifier.AlertType.ATTENTION, sid,
+                            title.isEmpty() ? "DSH Tavern · 等待选择" : title,
+                            detail, true
+                    );
+                } else {
+                    HapticSoundEngine.get(this).haptic("threshold");
+                }
+            } else if ("turn_done".equals(kind)) {
+                if (active > 0) {
+                    live.update(new LiveStatusController.Snapshot(
+                            LiveStatusController.StateKind.RUNNING,
+                            sid, "写作中", title, "仍有 " + active + " 轮对话生成中…", active
+                    ), false);
+                } else {
+                    live.update(new LiveStatusController.Snapshot(
+                            LiveStatusController.StateKind.DONE,
+                            sid, "已完成", title, "本轮回复已完成", 0
+                    ), true);
+                }
+                if (!suppressBanner) {
+                    notifier.postSessionAlert(
+                            SessionNotifier.AlertType.DONE, sid,
+                            title.isEmpty() ? "DSH Tavern · 回复完成" : title,
+                            "本轮回复已完成，点按查看。", true
+                    );
+                } else {
+                    HapticSoundEngine.get(this).playFinished("turn:" + sid);
+                }
+            } else if ("turn_failed".equals(kind)) {
+                String err = ev.optString("error", "");
+                if (active > 0) {
+                    live.update(new LiveStatusController.Snapshot(
+                            LiveStatusController.StateKind.RUNNING,
+                            sid, "写作中", title, "另有对话出错，其余生成中…", active
+                    ), false);
+                } else {
+                    live.update(new LiveStatusController.Snapshot(
+                            LiveStatusController.StateKind.FAILED,
+                            sid, "出错了", title, err.isEmpty() ? "本轮生成失败" : err, 0
+                    ), true);
+                }
+                if (!suppressBanner) {
+                    notifier.postSessionAlert(
+                            SessionNotifier.AlertType.FAILED, sid,
+                            title.isEmpty() ? "DSH Tavern · 生成失败" : title,
+                            err.isEmpty() ? "本轮生成遇到问题，请打开查看详情。" : err, true
+                    );
+                } else {
+                    HapticSoundEngine.get(this).playErrorCue("turn:" + sid);
+                }
+            } else if ("turn_aborted".equals(kind)) {
+                if (active > 0) {
+                    live.update(new LiveStatusController.Snapshot(
+                            LiveStatusController.StateKind.RUNNING,
+                            sid, "写作中", title, "仍有 " + active + " 轮对话生成中…", active
+                    ), false);
+                } else {
+                    live.update(null, false);
+                }
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     // ---------------------------------------------------------------- 载荷
@@ -614,6 +812,8 @@ public final class TavernService extends Service {
         repairOk = ok;
         repairReport = summary.toString();
         repairReportAt = System.currentTimeMillis();
+        if (ok) HapticSoundEngine.get(this).playFinished("repair:" + repairReportAt);
+        else HapticSoundEngine.get(this).playErrorCue("repair:" + repairReportAt);
 
         File logs = new File(getFilesDir(), "logs");
         logs.mkdirs();
@@ -944,6 +1144,8 @@ public final class TavernService extends Service {
         rescueFileName = ok ? filename : null;
         rescueReport = summary;
         rescueReportAt = System.currentTimeMillis();
+        if (ok) HapticSoundEngine.get(this).playFinished("rescue:" + rescueReportAt);
+        else HapticSoundEngine.get(this).playErrorCue("rescue:" + rescueReportAt);
         try {
             File logs = new File(getFilesDir(), "logs");
             logs.mkdirs();
@@ -1143,6 +1345,16 @@ public final class TavernService extends Service {
         env.put("NODE_OPTIONS", "--use-bundled-ca");
         // 整体分发：更新由启动页负责，酒馆里的更新器只做检查。
         env.put("DSH_TAVERN_UPDATE_CHANNEL", "apk");
+        env.put("DSH_TAVERN_ANDROID_EVENTS", "1");
+        ThermalMonitor.DeviceSpec spec = ThermalMonitor.probeDevice(this);
+        int uvThreads = ThermalMonitor.chooseUvThreadpoolSize(
+                spec.tier,
+                spec.cpuCores,
+                ThermalMonitor.get(this).isSustainedThrottled(ThermalMonitor.SUSTAINED_THROTTLE_MS));
+        env.put("UV_THREADPOOL_SIZE", String.valueOf(uvThreads));
+        // 按运行时槽位隔离 Node 字节码编译缓存，避免每次冷启动全量重编 0.3 运行时树，删除槽位时自动随目录清理。
+        File compileCacheDir = resolveCompileCacheDir();
+        env.put("NODE_COMPILE_CACHE", compileCacheDir.getPath());
         if (hasAgyBinary(this)) {
             boolean agyEnabled = prefs().getBoolean("agyEnabled", false);
             env.put("DSH_AGY_ENABLED", agyEnabled ? "true" : "false");
@@ -1173,6 +1385,25 @@ public final class TavernService extends Service {
         }
         // 调试钩子：files/t/extra-env 里的 KEY=VALUE 追加进环境（验收用的固定输出模型、测试用的更新源）。
         env.putAll(extraEnv());
+    }
+
+    /** 为当前激活的 DSH 运行时槽位解析独立的 Node 编译缓存目录（位于程序区 runtimes/<id>/cache/，删槽位时随目录清理）。 */
+    static File compileCacheDirFor(File root, String activeRuntimeId) {
+        String id = activeRuntimeId == null ? "" : activeRuntimeId.trim();
+        if (!id.isEmpty() && id.matches("[A-Za-z0-9._-]+")) {
+            File slotDir = new File(new File(root, "runtimes"), id);
+            if (slotDir.isDirectory()) {
+                return new File(new File(slotDir, "cache"), "node-compile-cache");
+            }
+        }
+        return new File(new File(root, "tmp"), "node-compile-cache");
+    }
+
+    private File resolveCompileCacheDir() {
+        refreshActiveRuntimeInfo();
+        File dir = compileCacheDirFor(root, activeRuntime);
+        dir.mkdirs();
+        return dir;
     }
 
     private Map<String, String> extraEnv() {
@@ -1337,6 +1568,10 @@ public final class TavernService extends Service {
              BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
+                if (line.startsWith(NATIVE_EVENT_PREFIX)) {
+                    handleNativeServerEvent(line.substring(NATIVE_EVENT_PREFIX.length()));
+                    continue;
+                }
                 file.write((line + "\n").getBytes(StandardCharsets.UTF_8));
                 file.flush();
                 log(line);
@@ -1349,6 +1584,7 @@ public final class TavernService extends Service {
                         url = m.group(1);
                         runningSince = System.currentTimeMillis();
                         setPhase("running", "运行中（启动用时 " + (System.currentTimeMillis() - started) + " ms）");
+                        HapticSoundEngine.get(this).playFinished("server-ready:" + runningSince);
                         ops.execute(() -> activateLanForProcess(p));
                     }
                 }
@@ -1364,6 +1600,8 @@ public final class TavernService extends Service {
         if (process != p) return;
         process = null;
         url = null;
+        activeTurnsCount = 0;
+        LiveStatusController.get(this).clearNow();
         stopLanProxy();
         trustedLanIps = Collections.emptyList();
         applyWakeLock();
@@ -1479,6 +1717,8 @@ public final class TavernService extends Service {
         if (!p.waitFor(8, TimeUnit.SECONDS)) p.destroyForcibly().waitFor(3, TimeUnit.SECONDS);
         process = null;
         url = null;
+        activeTurnsCount = 0;
+        LiveStatusController.get(this).clearNow();
         killLingeringServerNodes();
         applyWakeLock();
     }
@@ -1932,6 +2172,7 @@ public final class TavernService extends Service {
             apkFile = target.getPath();
             updateState = "ready";
             updateMessage = "安装包已下载并校验，点「安装」覆盖安装（存档和设置保留）";
+            HapticSoundEngine.get(this).playFinished("apk-ready:" + apkFile);
             return;
         }
         throw new IOException("下载安装包失败：重定向次数过多");

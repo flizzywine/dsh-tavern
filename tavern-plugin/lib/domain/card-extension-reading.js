@@ -53,7 +53,7 @@ export function regexScriptsOf(extensions) {
       markdownOnly: script.markdownOnly === true,
       promptOnly: script.promptOnly === true,
       runOnEdit: script.runOnEdit === true,
-      substituteRegex: script.substituteRegex === undefined ? null : script.substituteRegex,
+      substituteRegex: (script.substituteRegex ?? script.substitute_regex) === undefined ? null : (script.substituteRegex ?? script.substitute_regex),
       minDepth: depth(script.minDepth),
       maxDepth: depth(script.maxDepth)
     }

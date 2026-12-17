@@ -1969,4 +1969,54 @@ button[aria-label*="子智能体"]::before {
   }
 }
 
+@media (max-width: 767px) {
+  /* 手机宽度紧凑化纸感皮肤右栏标签条：收窄外边距、字号与间距，避免非激活标签预留 22px 关闭位吃掉横宽。 */
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] {
+    margin: 8px 8px 0 !important;
+    padding: 6px 8px !important;
+    gap: 4px !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-strip-tabs] {
+    flex: 0 1 auto !important;
+    gap: 4px !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-tab] {
+    height: 32px !important;
+    padding: 0 6px !important;
+    font-size: 12.5px !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-tab][aria-selected="true"] {
+    padding: 0 4px 0 6px !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-tab] [class*="_tabTitle"],
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-tab] [class*="_tabTitle"] * {
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dockkit-tab][aria-selected="true"] [class*="_tabClose"] {
+    position: relative !important;
+    top: auto !important;
+    right: auto !important;
+    transform: none !important;
+    width: 24px !important;
+    height: 24px !important;
+    opacity: 1 !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dsh-mobile-tab-switcher] {
+    border-color: var(--border) !important;
+    background: var(--bg-sunken) !important;
+    color: var(--text-secondary) !important;
+  }
+  body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-strip] [data-dsh-mobile-tab-switcher][aria-expanded="true"] {
+    border-color: var(--accent-ring) !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent) !important;
+  }
+  body.dsh-tavern-shell-active .dsh-tavern-mobile-tab-popover {
+    background: var(--bg-raised) !important;
+    border-color: var(--border) !important;
+    color: var(--text-primary) !important;
+  }
+}
+
 

@@ -9,7 +9,7 @@ import { commitChatFields, rebaseChatChanges, sameChatMessageIdentity, sameChatM
 import { validAnchor } from './round-anchor.js'
 import { CARD_MEMORY_TOOLS } from '../../packages/dsh-tavern-card-memory/index.js'
 import { inputAttachments } from './player-input-content.js'
-import { lastUserMessageOf, resolveRuntimePresetMacros } from './runtime-presets.js'
+import { lastUserMessageOf, presetMacroContext, resolveRuntimePresetMacros } from './runtime-presets.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { scriptPromptFrameInputs, consumeScriptPrompts } from './tavern-script-prompts.js'
 import { projectBackgroundInput } from './runtime-content-projection.js'
@@ -524,7 +524,7 @@ export function createTurnOrchestrator(options) {
       chatChanged = true
       const cachedRuntimeInput = runtimeInputFor(chat, turn, userText)
       if (cachedRuntimeInput !== null) { runtimeUserText = cachedRuntimeInput; reusedRuntimeInput = true }
-      else if (renderMacros !== null && runtimeUserText.includes('{{')) runtimeUserText = renderMacros(runtimeUserText, chat)
+      else if (renderMacros !== null && runtimeUserText.includes('{{')) runtimeUserText = renderMacros(runtimeUserText, chat, input.turnMacros)
     }
 
     const cardPath = cardPathOf(chat)
@@ -536,15 +536,16 @@ export function createTurnOrchestrator(options) {
       const extensions = Object.hasOwn(input, 'cardExtensions') ? clone(input.cardExtensions) : (typeof store.readCardExtensions === 'function' ? await store.readCardExtensions(cardPath, chat) : null)
       const regexScripts = composeTavernRegexScripts(extensions, await resolvePresetRegexScripts(chat), chat.regexOverrides?.preset)
       const promptOnly = regexScripts.filter(s => s?.promptOnly === true)
-      runtimeUserText = projectBackgroundInput(runtimeUserText, regexScripts.filter(s => s?.promptOnly !== true), 1).text
+      const identity = { charName: card?.name || chat.cardName || '', macroState: chat.macroState }
+      runtimeUserText = projectBackgroundInput(runtimeUserText, regexScripts.filter(s => s?.promptOnly !== true), 1, identity).text
       if (typeof options.projectUserTemplate === 'function' && runtimeUserText !== '') {
         const baselineDigest = inputVariablesDigest(chat.messages[requestUserIndex(chat.messages, requestId)])
         const projected = await options.projectUserTemplate({ chat, card, turn, text: runtimeUserText, preview })
         runtimeUserText = projected.message.text
         stageTemplateInput(chat, turn, userText, projected, baselineDigest)
       }
-      const prompted = projectBackgroundInput(runtimeUserText, promptOnly, 1)
-      if (prompted.changed) runtimeUserText = renderMacros !== null && prompted.text.includes('{{') ? renderMacros(prompted.text, chat) : prompted.text
+      const prompted = projectBackgroundInput(runtimeUserText, promptOnly, 1, identity)
+      if (prompted.changed) runtimeUserText = renderMacros !== null && prompted.text.includes('{{') ? renderMacros(prompted.text, chat, input.turnMacros) : prompted.text
       rememberRuntimeInput(chat, turn, userText, runtimeUserText)
       chatChanged = true
       if (chat.promptTemplateInput?.turn === turn && typeof options.projectForegroundWorldbook !== 'function') await savePreparation({ source: 'prompt-template.input' })
@@ -618,7 +619,7 @@ export function createTurnOrchestrator(options) {
     let foregroundWorldBook = null
     if (typeof options.projectForegroundWorldbook === 'function') {
       await savePreparation({ source: 'foreground.prepare-worldbook' })
-      foregroundWorldBook = await options.projectForegroundWorldbook({ chat, card, turn, userText: runtimeUserText, requestKey: foregroundOperation.operationId, signal: input.signal })
+      foregroundWorldBook = await options.projectForegroundWorldbook({ chat, card, turn, userText: runtimeUserText, turnMacros: input.turnMacros, requestKey: foregroundOperation.operationId, signal: input.signal })
       const screenedFrom = Number(preparationBase?._storageRevision)
       if (!preview) { chat = await contextForSession(input.sessionId); if (chat) preparationBase = captureChatHeader(chat) }
       const current = chat && timeline.inspect({ chat })
@@ -646,7 +647,7 @@ export function createTurnOrchestrator(options) {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
       return planner.plan({
-        purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText, rawUserText: userText,
+        purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText, rawUserText: userText, turnMacros: input.turnMacros,
         sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
         guideRequest: buildGuideRequest({ stage: 'body', turn, storyTurn, beforeBody: !preview, waitForGuide, signal: input.signal }),
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints
@@ -696,7 +697,9 @@ export function createTurnOrchestrator(options) {
       chatId: state.id, branchId: foregroundOperation.basedOn.branchId, basedOnRevision: foregroundOperation.basedOn.revision,
       operationId: foregroundOperation.operationId, turn,
       inputs: foregroundFrameInputs(contextPlan, userText, runtimeUserText,
-        Object.hasOwn(input, 'runtimePresetSnapshot') ? input.runtimePresetSnapshot : resolveRuntimePresetMacros(state.runtimePresetSnapshot, { charName: card.name, macroState: state.macroState, lastUserMessage: lastUserMessageOf(state, userText) }).snapshot, state, pluginSections),
+        Object.hasOwn(input, 'runtimePresetSnapshot') ? input.runtimePresetSnapshot : resolveRuntimePresetMacros(state.runtimePresetSnapshot, {
+          ...presetMacroContext(state, card), messages: state.messages, lastUserMessage: lastUserMessageOf(state, userText), ...input.turnMacros
+        }).snapshot, state, pluginSections),
       source: { ...source, card: { ...source.card, systemPromptText: contextPlan.systemPromptText }, ...regenerationState }
     })
     let frame = buildFrame(chat, plan, preparedState)
@@ -911,9 +914,10 @@ export function createTurnOrchestrator(options) {
         : history ? await history.previousVariables() ?? lastTavernHelperVariables([], chat.variables) : lastTavernHelperVariables(chat.messages, chat.variables)
       const extensions = typeof store.readCardExtensions === 'function' ? await store.readCardExtensions(cardPathOf(chat), chat) : null
       const regexScripts = composeTavernRegexScripts(extensions, await resolvePresetRegexScripts(chat), chat.regexOverrides?.preset)
+      const identity = { charName: chat.cardName, macroState: chat.macroState }
       reply = pluginBody
-        ? await projectPluginBody(sourceText, { hostRegex, regexScripts, pluginRegexScripts: generated?.regexScripts, projectionWarning: generated?.projectionWarning })
-        : projectReply(sourceText, { projectionText: assistantText, regexScripts, placement: 2, isEdit: false, depth: 0 })
+        ? await projectPluginBody(sourceText, { ...identity, hostRegex, regexScripts, pluginRegexScripts: generated?.regexScripts, projectionWarning: generated?.projectionWarning })
+        : projectReply(sourceText, { ...identity, projectionText: assistantText, regexScripts, placement: 2, isEdit: false, depth: 0 })
       assistantText = str(reply.sessionText).trim()
     }
     if (assistantText === '') throw new Error('本轮最终回复为空，无法保存酒馆状态')

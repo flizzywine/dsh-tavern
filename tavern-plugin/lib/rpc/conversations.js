@@ -91,7 +91,7 @@ export function createConversationHandlers(deps) {
       return await sessionInventory.read()
     },
     async exportConversation(args) {
-      return await exportConversation(args && args.chatId, args && args.sessionId, args && args.title)
+      return await exportConversation(args && args.chatId, args && args.sessionId, args && args.title, args && args.format)
     },
     async importGameSave(args) {
       if (!args?.uploadId) return await importGameSave(args)

@@ -191,7 +191,10 @@ function createPlayInteractionFlow({ rpc, coordinationView, coordination, applyB
                 failed = true;
                 reportError("正文重新生成", error);
                 if (regeneration.getSnapshot() === loading) regeneration.set({ ...panel, phase: "error", error: bodyErrorText(error) });
-            } finally { notifyRegenerating(panel.sessionId, false, { sessionRunning, aborted, failed }); }
+            } finally {
+                notifyRegenerating(panel.sessionId, false, { sessionRunning, aborted, failed });
+                coordination.invalidate(panel.sessionId);
+            }
         });
     }
     // A body regeneration asked for without the guidance panel (the send key's long press,
@@ -227,7 +230,10 @@ function createPlayInteractionFlow({ rpc, coordinationView, coordination, applyB
                 failed = true;
                 reportError("正文重新生成", error);
                 throw error;
-            } finally { notifyRegenerating(sessionId, false, { sessionRunning, aborted, failed }); }
+            } finally {
+                notifyRegenerating(sessionId, false, { sessionRunning, aborted, failed });
+                coordination.invalidate(sessionId);
+            }
         });
     }
     return Object.freeze({ candidates, guide, regeneration, syncCandidateRound, generateCandidates, submitCandidateTask,

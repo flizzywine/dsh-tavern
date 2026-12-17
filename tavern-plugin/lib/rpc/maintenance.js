@@ -82,11 +82,14 @@ export function createMaintenanceHandlers(deps) {
     async getUpdateStatus(args) {
       return { status: await applicationUpdater.status() }
     },
+    async setUpdateSource(args) {
+      return { status: await applicationUpdater.setUpdateSource(args?.source) }
+    },
     async checkUpdate(args) {
-      return { status: await applicationUpdater.check() }
+      return { status: await applicationUpdater.check(args?.source ? { source: args.source } : undefined) }
     },
     async startUpdate(args) {
-      return { status: await applicationUpdater.start() }
+      return { status: await applicationUpdater.start(args?.source ? { source: args.source } : undefined) }
     },
     async inspectOfflineUpdate(args) {
       if (!offlineUpdateUploads) throw new Error('离线升级上传服务未就绪')

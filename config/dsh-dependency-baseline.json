@@ -438,6 +438,9 @@
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/model-menu-keyboard-guard.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
+  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/native-bridge.ts": [
+    "@deepseek-ai/dsh-client-runtime/client"
+  ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/panel-exit.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],

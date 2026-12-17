@@ -1241,3 +1241,108 @@ test('P1-5: asset download timeout/size limit, dataMaidTokens TTL/cap eviction, 
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('Workstream 2: multipart PNG import (ccv3/zTXt), omitted-arg chat export, JSON-array chat import & real DSH chat schema', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-ws2-'))
+  try {
+    const { deflateSync, crc32: zlibCrc32 } = await import('node:zlib')
+    const { cardImport, pngCardTextChunk, pngWithTextChunks } = await import('../tavern-plugin/lib/domain/card-assets.js')
+    const { createCardPreparation } = await import('../tavern-plugin/lib/domain/card-preparation.js')
+    const { dshChatToStJsonl } = await import('../tavern-plugin/lib/st-compat/chats-handler.js')
+
+    const prep = createCardPreparation({ id: () => 'c1', now: Date.now })
+    const importedDocs = []
+    const ts1 = Date.UTC(2026, 10, 9, 6, 0, 0)
+    const realChat = {
+      id: 'real-chat',
+      sessionId: 'sess-real',
+      cardName: '星野',
+      createdAt: ts1,
+      macroState: { userName: '小张' },
+      tavernPluginMetadata: { foo: 'bar' },
+      messages: [
+        { role: 'assistant', ts: ts1, sourceText: '真实开场', swipeId: 1, swipes: ['草稿', '真实开场'], variables: [{ stat_data: { hp: 1 } }, { stat_data: { hp: 9 } }] },
+        { role: 'assistant', placeholder: true, text: '跳过占位' },
+        { role: 'user', ts: ts1 + 1000, text: '用户正文' },
+      ],
+    }
+
+    const gateway = createStCompatGateway({
+      dataRoot: dir,
+      importCard: async payload => {
+        const processed = cardImport(payload)
+        const doc = prep.create({ kind: 'import', payload: processed.payload })
+        importedDocs.push(doc)
+        return { card: { path: 'cards/test.json', name: doc.raw.data.name } }
+      },
+      chatForSession: async sid => (sid === 'sess-real' ? realChat : null),
+    })
+
+    // 1. Multipart PNG import with chara(V2) before zTXt ccv3(V3) -> real cardImport + cardPreparation uses ccv3
+    const v2 = JSON.stringify({ spec: 'chara_card_v2', data: { name: 'V2Wrong' } })
+    const v3B64 = Buffer.from(JSON.stringify({ spec: 'chara_card_v3', data: { name: 'V3Winner', character_version: '2.0' } }), 'utf8').toString('base64')
+    const ztxtBody = Buffer.concat([Buffer.from('ccv3\0', 'latin1'), Buffer.from([0]), deflateSync(Buffer.from(v3B64, 'latin1'))])
+    const ztxtPayload = Buffer.concat([Buffer.from('zTXt', 'ascii'), ztxtBody])
+    const ztxtChunk = Buffer.alloc(ztxtPayload.length + 8)
+    ztxtChunk.writeUInt32BE(ztxtBody.length, 0)
+    ztxtPayload.copy(ztxtChunk, 4)
+    ztxtChunk.writeUInt32BE(zlibCrc32(ztxtPayload), ztxtPayload.length + 4)
+    const dualPng = pngWithTextChunks(TINY_PNG, [pngCardTextChunk('chara', v2), ztxtChunk])
+
+    const boundary = '----dsh-ws2-boundary'
+    const multipartBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="avatar"; filename="card.png"\r\nContent-Type: image/png\r\n\r\n`, 'utf8'),
+      dualPng,
+      Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+    ])
+    const impPngRes = await dispatchHttp(gateway, {
+      url: '/api/characters/import',
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      body: multipartBody,
+    })
+    assert.equal(impPngRes.status, 200)
+    assert.equal(impPngRes.res.getJson().file_name, 'V3Winner.png')
+    assert.equal(importedDocs[0].raw.data.character_version, '2.0')
+
+    // 2. /api/chats/export with omitted file/avatar falls back cleanly to active session & uses real DSH fields
+    const directRows = dshChatToStJsonl(realChat)
+    assert.equal(directRows[0].user_name, '小张')
+    assert.equal(directRows[0].chat_metadata.foo, 'bar')
+    assert.equal(directRows.length, 3)
+    assert.equal(directRows[1].send_date, new Date(ts1).toISOString())
+    assert.equal(directRows[1].swipe_id, 1)
+    assert.equal(directRows[1].variables[1].stat_data.hp, 9)
+
+    const expActive = await dispatchHttp(gateway, {
+      url: '/api/chats/export',
+      headers: { 'X-DSH-Tavern-Session-Id': 'sess-real' },
+      body: { format: 'jsonl' },
+    })
+    assert.equal(expActive.status, 200)
+    const exportedLines = expActive.res.getJson().result.trim().split('\n').map(JSON.parse)
+    assert.equal(exportedLines[0].user_name, '小张')
+    assert.equal(exportedLines[1].mes, '真实开场')
+
+    // 3. /api/chats/import multipart single-line JSON array unwraps properly (no [[...]])
+    const jsonArrayBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="avatar_url"\r\n\r\n星野.png\r\n--${boundary}\r\nContent-Disposition: form-data; name="avatar"; filename="arr.json"\r\nContent-Type: application/json\r\n\r\n`, 'utf8'),
+      Buffer.from(JSON.stringify([{ user_name: '小张', character_name: '星野' }, { name: '星野', is_user: false, mes: '数组导入' }]), 'utf8'),
+      Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+    ])
+    const impChatRes = await dispatchHttp(gateway, {
+      url: '/api/chats/import',
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      body: jsonArrayBody,
+    })
+    assert.equal(impChatRes.status, 200)
+    const gotArr = await dispatchHttp(gateway, {
+      url: '/api/chats/get',
+      body: { avatar_url: '星野.png', file_name: impChatRes.res.getJson().result },
+    })
+    assert.equal(gotArr.status, 200)
+    assert.equal(gotArr.res.getJson().length, 2)
+    assert.equal(gotArr.res.getJson()[1].mes, '数组导入')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

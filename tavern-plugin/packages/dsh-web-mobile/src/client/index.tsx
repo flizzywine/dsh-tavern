@@ -26,6 +26,7 @@ import { installFocusGestureGuard } from './effects/focus-gesture-guard.ts'
 import { installComposerFilePicker } from './effects/composer-file-picker.ts'
 import { installAttachmentMention } from './effects/attachment-mention.ts'
 import { installFileShare } from './effects/file-share.ts'
+import { installNativeBridge } from './effects/native-bridge.ts'
 import { createPanelExit, installPanelRowExit } from './effects/panel-exit.ts'
 import { NS, en, zh } from './i18n/locales.ts'
 import type { MobileNavKey } from './i18n/locales.ts'
@@ -282,6 +283,9 @@ export function apply(ctx: ClientContext): void {
   // Mobile file sharing: Files-tree row buttons + preview header button
   // (official 0.2.0 slots), share sheet with download fallback.
   installFileShare(ctx)
+
+  // 原生 APK 桥接（马达分档触感、温控轻量降载、会话前台同步）与横向标签边缘渐隐。
+  installNativeBridge(ctx)
 
   ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
     name: 'conversation.session.header.actions',

@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { cardContentDigest } from '../domain/play-card-snapshots.js'
+import { pngCardPayload } from '../domain/card-assets.js'
 import {
   parseRequestBody,
   sanitizeFilename,
@@ -755,7 +756,12 @@ export function createCharactersHandler({
           if (fileType === 'json' || name.endsWith('.json')) {
             payload = { kind: 'text', name, text: buf.toString('utf8') }
           } else {
-            payload = { kind: 'png', name, fileB64: buf.toString('base64') }
+            try {
+              payload = pngCardPayload(buf, name)
+            } catch (err) {
+              sendJson(res, 400, { ok: false, error: err?.message || 'Invalid PNG card' })
+              return true
+            }
           }
         } else {
           const data = parsed.data || {}

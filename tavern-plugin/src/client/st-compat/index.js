@@ -124,6 +124,8 @@ function createStCompatLwbBridge({
         const winLwbNamespace = {
             state: winState,
             install: install,
+            ensureHostInstalled: function (w) { return ensureHostInstalled(w || targetWindow); },
+            isHostInstalled: function (w) { return isHostInstalled(w || targetWindow); },
             installStreaming: streamingMod ? streamingMod.installLwbStreaming : null,
             installTasksRuntime: tasksMod ? tasksMod.installLwbTasksRuntime : null,
             installIframeHostBridge: iframeBridgesMod ? iframeBridgesMod.installLwbIframeHostBridge : null,
@@ -218,9 +220,28 @@ function createStCompatLwbBridge({
         return instance;
     }
 
+    function isHostInstalled(w) {
+        const win = w || defaultWindow || (typeof window !== "undefined" ? window : null);
+        return Boolean(win && __dshStCompatLwbInstances.get(win));
+    }
+
+    function ensureHostInstalled(w) {
+        const win = w || defaultWindow || (typeof window !== "undefined" ? window : null);
+        if (!win) return null;
+        const existing = __dshStCompatLwbInstances.get(win);
+        if (existing) return existing;
+        return install({
+            window: win,
+            streaming: false,
+            tasks: false,
+        });
+    }
+
     return {
         state: sharedState,
         install: install,
+        ensureHostInstalled: ensureHostInstalled,
+        isHostInstalled: isHostInstalled,
         installStreaming: streamingMod ? streamingMod.installLwbStreaming : null,
         installTasksRuntime: tasksMod ? tasksMod.installLwbTasksRuntime : null,
         installIframeHostBridge: iframeBridgesMod ? iframeBridgesMod.installLwbIframeHostBridge : null,

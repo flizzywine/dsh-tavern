@@ -36,11 +36,32 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             return Math.max(0, free);
         }
 
+        // 手机顶栏里除自定义快捷入口以外、动态出现的同行占用（如开启舞台后新增的舞台/BGM 按钮，
+        // 或宿主动作组里多出的模式/状态 chip）。两项都不随快捷入口的折叠数量变化，不会来回抖动。
+        function tavernHeaderMobileExtraWidth(row, node) {
+            if (!row || !node) return 0;
+            let extra = 0;
+            const utilities = node.closest("[class*=\"_headerUtilities\"]");
+            if (utilities) {
+                const siblings = utilities.querySelectorAll(".fork-gal-toggle, .fork-bgm-chip, .dsh-card-stage-toggle, [data-session-panel-toggle]");
+                for (const el of siblings) {
+                    if (node.contains(el)) continue;
+                    if (el.offsetWidth > 0) extra += el.offsetWidth;
+                }
+            }
+            const actions = row.querySelector("[class*=\"_headerActions\"]");
+            if (actions) {
+                const actionWidth = Math.max(actions.scrollWidth || 0, actions.offsetWidth || 0);
+                // 基础固定预算已覆盖全屏按钮（32–40px）；超过 44px 的部分来自额外宿主/插件 chip。
+                if (actionWidth > 44) extra += actionWidth - 44;
+            }
+            return extra;
+        }
+
         // The 顶栏设置 entry in the ⋯ and right-click menus: the settings page's own
         // editor in a dialog, so it works without a host route to the settings page.
         function TavernHeaderSettingsDialog(props) {
             const h = React.createElement;
-            useWindowFullscreen(true); // the backdrop covers the window (inline-field.js)
             React.useEffect(function () {
                 function key(event) { if (event.key === "Escape") props.onClose(); }
                 document.addEventListener("keydown", key);
@@ -143,19 +164,40 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 return function () { observer.disconnect(); cancelAnimationFrame(frame); };
             }, [visible.join("|"), display, catalog, mobile, mobileLimit]);
             // 手机上按标题行宽算槽位：行宽减掉宿主自己的固定开销（见
-            // tavernHeaderMobileChrome），剩下的按每格 42px 折算。行宽与当前保留
-            // 数量无关，所以不会「收一个 → 标题变宽 → 又想放回」来回跳。
+            // tavernHeaderMobileChrome）与同行动态按钮（舞台/BGM、额外宿主 chip），
+            // 剩下的按每格槽宽折算。这些读数与当前保留数量无关，不会来回跳。
             React.useLayoutEffect(function () {
                 if (!mobile) return undefined;
-                let frame = window.requestAnimationFrame(function () {
-                    const node = host.current;
-                    if (!node) return;
-                    const row = node.closest("[class*=\"_titleRow\"]");
-                    const width = row ? row.clientWidth - tavernHeaderMobileChrome(row) : node.clientWidth;
-                    const capacity = tavernHeaderMobileCapacity(visible.length, width, { limit: TAVERN_HEADER_MOBILE_LIMIT });
-                    if (capacity !== mobileLimit) setMobileLimit(capacity);
-                });
-                return function () { window.cancelAnimationFrame(frame); };
+                let frame = 0;
+                function syncCapacity() {
+                    window.cancelAnimationFrame(frame);
+                    frame = window.requestAnimationFrame(function () {
+                        const node = host.current;
+                        if (!node) return;
+                        const row = node.closest("[class*=\"_titleRow\"]");
+                        const width = row
+                            ? row.clientWidth - tavernHeaderMobileChrome(row) - tavernHeaderMobileExtraWidth(row, node)
+                            : node.clientWidth;
+                        const capacity = tavernHeaderMobileCapacity(visible.length, width, { limit: TAVERN_HEADER_MOBILE_LIMIT });
+                        if (capacity !== mobileLimit) setMobileLimit(capacity);
+                    });
+                }
+                syncCapacity();
+                const node = host.current;
+                const row = node && node.closest ? node.closest("[class*=\"_titleRow\"]") : null;
+                let observer = null;
+                if (row && typeof MutationObserver === "function") {
+                    observer = new MutationObserver(function (records) {
+                        for (const record of records) {
+                            if (!node.contains(record.target)) { syncCapacity(); return; }
+                        }
+                    });
+                    observer.observe(row, { childList: true, subtree: true });
+                }
+                return function () {
+                    window.cancelAnimationFrame(frame);
+                    if (observer) observer.disconnect();
+                };
             }, [mobile, mobileLimit, folded.join("|"), visible.join("|")]);
             React.useEffect(function () {
                 if (!mobile) return undefined;

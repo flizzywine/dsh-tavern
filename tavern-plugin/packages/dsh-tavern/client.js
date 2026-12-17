@@ -63,6 +63,10 @@ window.__ModuleLoader__.load({
       unchecked: '尚未检查',
       checkUpdate: '检查更新',
       checkingUpdate: '正在检查更新…',
+      updateSource: '更新源',
+      updateSourceAuto: '自动（优先 GitHub）',
+      updateSourceGithub: '仅 GitHub 直连（不走 CDN）',
+      updateSourceCdn: 'CDN 加速',
       offlineImport: '导入离线安装包',
       offlineUploading: '正在上传离线安装包…',
       offlineInspecting: '正在校验离线安装包…',
@@ -202,6 +206,10 @@ window.__ModuleLoader__.load({
       unchecked: 'Not checked yet',
       checkUpdate: 'Check for updates',
       checkingUpdate: 'Checking for updates…',
+      updateSource: 'Update source',
+      updateSourceAuto: 'Auto (GitHub first)',
+      updateSourceGithub: 'GitHub direct only (no CDN)',
+      updateSourceCdn: 'CDN mirror',
       offlineImport: 'Import offline package',
       offlineUploading: 'Uploading offline package…',
       offlineInspecting: 'Verifying offline package…',
@@ -656,6 +664,22 @@ window.__ModuleLoader__.load({
         else void refresh()
         return () => { alive = false; clearTimeout(timer) }
       }, [call, showUpdates, updateUnavailable, updating, updateAction])
+      async function changeUpdateSource(source) {
+        if (actionInFlight.current || busy || pending || managementAction || lastFailure?.recoveryRequired) return
+        actionInFlight.current = true
+        setUpdateAction('set-update-source')
+        setUpdateFailure('')
+        try {
+          const result = await call('set-update-source', { source })
+          if (result?.ok !== true) throw new Error(describeFailure(result?.error))
+          setUpdate(result.value)
+        } catch (error) {
+          setUpdateFailure(describeFailure(error))
+        } finally {
+          actionInFlight.current = false
+          setUpdateAction('')
+        }
+      }
       async function applyUpdate(endpoint) {
         if (actionInFlight.current || busy || pending || managementAction || lastFailure?.recoveryRequired) return
         actionInFlight.current = true
@@ -897,7 +921,17 @@ window.__ModuleLoader__.load({
             h('progress', { 'aria-label': status.installProgress || t('updating') })) : null,
           h('dl', { className: 'pb-builds' },
             h('dt', null, t('installedBuild')), h('dd', null, update ? renderBuild(t, update.currentVersion, update.currentCommit) : '—'),
-            h('dt', null, t('latestBuild')), h('dd', null, update?.latestVersion || update?.latestCommit ? renderBuild(t, update.latestVersion, update.latestCommit) : t('unchecked'))),
+            h('dt', null, t('latestBuild')), h('dd', null, update?.latestVersion || update?.latestCommit ? renderBuild(t, update.latestVersion, update.latestCommit) : t('unchecked')),
+            h('dt', null, t('updateSource')), h('dd', null, h('select', {
+              className: 'pb-btn pb-btn-quiet',
+              'aria-label': t('updateSource'),
+              value: ['auto', 'github', 'cdn'].includes(update?.updateSource) ? update.updateSource : 'auto',
+              disabled: updateButtonsBlocked || pending || updating || updateRestart,
+              onChange: (event) => void changeUpdateSource(event.target.value),
+            },
+              h('option', { value: 'auto' }, t('updateSourceAuto')),
+              h('option', { value: 'github' }, t('updateSourceGithub')),
+              h('option', { value: 'cdn' }, t('updateSourceCdn'))))),
           !checking && !updateAction && (updateAvailable || update?.phase === 'up-to-date') ? h('p', {
             className: 'pb-update-badge' + (updateAvailable ? ' pb-update-badge-available' : ''), role: 'status',
           }, t(updateAvailable ? 'updateAvailable' : 'upToDate')) : null,

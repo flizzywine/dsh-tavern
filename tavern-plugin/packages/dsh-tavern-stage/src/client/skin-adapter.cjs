@@ -225,6 +225,23 @@ function stageSkinConfigSurface(document) {
         Object.assign(tokens,{'--cs-block-label':stageSkinConfigLength(c.row.block.label),'--cs-block-control':stageSkinConfigLength(c.row.block.control)});
     }
     // controls.paint (§18 N30): the words on the value plate, kept on a focused row
+    // metrics: the measured rhythm (theme.css «config metrics»), each a length in art units
+    if (c.metrics) {
+        marks['data-fk-cs-metrics']=Object.keys(c.metrics).join(' ');
+        for (const [key,value] of Object.entries(c.metrics)) {
+            if (key === 'screen') {marks['data-fk-cs-unit']='screen'; tokens['--cs-m-screen']=String(value);}
+            else if (key === 'pad') {tokens['--cs-m-pad-block']=stageSkinConfigLength(value[0]); tokens['--cs-m-pad-inline']=stageSkinConfigLength(value[1]);}
+            else tokens['--cs-m-' + key]=stageSkinConfigLength(value);
+        }
+    }
+    if (c.words?.spacing !== undefined) {marks['data-fk-cs-words-spacing']=''; tokens['--cs-words-spacing']=c.words.spacing + 'em';}
+    if (c.nav?.weight) {marks['data-fk-cs-nav-weight']=''; tokens['--cs-nav-weight']=String(c.nav.weight);}
+    // row.labelSpan row: the label plate across the whole row (theme.css «config label plates»)
+    if (c.row?.labelSpan === 'row') marks['data-fk-cs-label-span']='row';
+    // controls.segmented.cell: the radio options in even shares of the control, each at most cell em (theme.css «radio cells»)
+    if (c.controls?.segmented?.cell) {marks['data-fk-cs-radio-cell']=''; tokens['--cs-radio-cell']=c.controls.segmented.cell + 'em';}
+    // close: the title row's ✕ drawn by the skin's image (its art part is 'close', as foot.close's)
+    if (c.close) marks['data-fk-cs-close']='';
     if (c.controls?.paint) {marks['data-fk-cs-value-paint']=''; Object.assign(tokens,{'--cs-value-bg':c.controls.paint.bg,'--cs-value-fg':c.controls.paint.fg,'--cs-value-muted':c.controls.paint.fgMuted});}
     // foot (§18 X15): the strip's height is layout (the page ends above it) whether or not its image is served; close moves the ✕ onto it.
     if (c.foot) {marks['data-fk-cs-foot']=''; tokens['--cs-foot-h']=stageSkinConfigLength(c.foot.h); if (c.foot.close) marks['data-fk-cs-foot-close']='';}
@@ -252,6 +269,9 @@ function stageSkinConfigSurface(document) {
     // it is not drawn (its edges would lie over the rows).
     if (c.frame?.plate?.outset !== undefined) marks['data-fk-cs-frame-outset']='';
     if (c.frame?.width) tokens['--cs-width']=Math.round(c.frame.width * 1000) / 10 + '%';
+    // frame.size: the sheet's width in the ladder's art units (with the type), never past 88vw - the frame keeps its
+    // proportion to its words on a phone's larger type (an options card on a landscape phone).
+    if (c.frame?.size) tokens['--cs-width']='min(' + stageSkinConfigLength(c.frame.size) + ', 88vw)';
     if (c.frame?.corner !== undefined) tokens['--cs-corner']=c.frame.corner + 'px';
     if (c.motion?.stagger !== undefined) tokens['--cs-stagger']=c.motion.stagger + 'ms';
     // scale: the size ladder's base (phone body px) and step; theme.css «stage CONFIG size ladder» derives every size from them.
@@ -278,7 +298,7 @@ const STAGE_CONFIG_ART_PARTS = Object.freeze([['frame',c => c.frame?.plate],['ba
     // toggle radio's own marks, the cycler's step buttons, the slider's reading field, the pickers' open list (ground, rows, chosen mark)
     ['tmark',c => c.controls?.toggle?.mark],['steps',c => c.controls?.segmented?.steps],['readout',c => c.controls?.slider?.readout?.plate],
     ['list',c => c.controls?.select?.list?.plate],['option',c => c.controls?.select?.list?.option],['lmark',c => c.controls?.select?.list?.mark],
-    ['foot',c => c.foot && {image:c.foot.image}],['close',c => c.foot?.close]]);
+    ['foot',c => c.foot && {image:c.foot.image}],['close',c => c.foot?.close || c.close]]);
 function stageSkinConfigArt(document, files, entry = '') {
     const c=document?.config;
     if (!c || !files) return null;
@@ -309,7 +329,7 @@ function stageSkinConfigArt(document, files, entry = '') {
         // A placed image (the slider thumb, a toggle) keeps its proportions; its height is its control type's size on the ladder.
         const image=file(plate.image || plate.plain).image;
         if (image) tokens[p + '-ratio']=String(Math.round((image.naturalWidth || image.width) / (image.naturalHeight || image.height) * 1000) / 1000);
-        // the foot's close stamp is drawn at its own size (natural x scale).
+        // the foot's close stamp and the title row's drawn ✕ (close) are drawn at their own size (natural x scale).
         if (part === 'close' && image) {tokens[p + '-w']=stageSkinConfigLength((image.naturalWidth || image.width) * scale); tokens[p + '-h']=stageSkinConfigLength((image.naturalHeight || image.height) * scale);}
         // the crest is drawn at its own size (natural x scale) on the frame's top edge, its centre y design px above it.
         // A crest standing taller than wide (a torii's plaque) sets a title on it top to bottom (title.look crest).
@@ -672,6 +692,8 @@ function stageSkinArt(document, files, entry = '') {
     // art.menu: the stage menu as the original's menu screen on wide stages (theme.css
     // 「stage skin: art menu」): the sheet, the item bars and the title / info / keys strips, in design px.
     if (art.menu) marks['data-fk-skin-art-menu']='';
+    // tray: the menu as a tray under the MENU tab, the scene and the drawn buttons kept (theme.css «art menu tray»)
+    if (art.menu?.tray) marks['data-fk-skin-art-menu-tray']='';
     // poses (§18 N32): each label's own offset and turn, cycled over twelve places (wide --art-mr-p*, phone --art-mn-p*)
     const poses=(p,list) => {for (let i=0; i < 12; i++) {const pose=list[i % list.length]; Object.assign(tokens,{[p + 'x-' + (i + 1)]:String(pose.x || 0),[p + 'r-' + (i + 1)]:(pose.rot || 0) + 'deg'});}};
     if (art.menu?.rows) {
@@ -863,9 +885,9 @@ function stageSkinArt(document, files, entry = '') {
         const p='--art-' + key;
         // untitled: title false (an original log screen with no title; theme.css 「art screens」 keeps only its accessible name);
         // noclip: clip false (no 导出片段 button beside the close); nolatest: latest false (no 跳到最新 control); noground:
-        // ground false (the stage, not the panel ground, round the sheet)
+        // ground false (the stage, not the panel ground, round the sheet); nohalo: halo false (the log's words without the box's halo)
         marks['data-fk-skin-art-' + key]=[...['sheet','title','close','clip','help','hidden','turn','latest'].filter(part => s[part]),...(s.title === false ? ['untitled'] : []),...(s.clip === false ? ['noclip'] : []),
-            ...(s.latest === false ? ['nolatest'] : []),...(s.ground === false ? ['noground'] : [])].join(' ');
+            ...(s.latest === false ? ['nolatest'] : []),...(s.ground === false ? ['noground'] : []),...(s.halo === false ? ['nohalo'] : [])].join(' ');
         if (s.sheet) {const [w,h]=size(s.sheet); Object.assign(tokens,{[p + '-sheet']:url(s.sheet),[p + '-sheet-w']:String(w),[p + '-sheet-h']:String(h)});}
         tokens[p + '-dim']=String(s.dim ?? 0);
         tokens[p + '-font']=String(s.font);
@@ -1021,6 +1043,8 @@ function stageSkinArt(document, files, entry = '') {
         // button.choices: the choices' size as a share of the actions' (default .62; 1 = the actions' own size, wrapping)
         if (b.choices !== undefined) {marks['data-fk-skin-art-confirm-choices']=''; tokens[p + '-choices']=String(b.choices);}
         if (b.lead) tokens[p + '-btn-lead']=b.lead;
+        // head: the title's own size and weight (theme.css «art confirm: head»)
+        if (k.head) {marks['data-fk-skin-art-confirm-head']=''; tokens[p + '-head-font']=String(k.head.font); tokens[p + '-head-weight']=String(k.head.weight || 500);}
         // card: the band as a centred dialog nine-sliced round the content column (theme.css «art confirm: card»), and on
         // phones at unit CSS px per design px; primary: the submit action's own images and inks.
         if (k.card) {

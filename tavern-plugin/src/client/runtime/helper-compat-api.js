@@ -396,7 +396,8 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         const groups = state().regexScripts || (state().regexScripts = {});
         groups[type] = list(regexes).map(r => ({ ...copy(r), name: r.script_name || '', findRegex: r.find_regex || '', replaceString: r.replace_string || '',
             trimStrings: r.trim_strings || [], placement: [r.source?.user_input && 1, r.source?.ai_output && 2, r.source?.slash_command && 3, r.source?.world_info && 5, r.source?.reasoning && 6].filter(Boolean),
-            markdownOnly: r.destination?.display === true, promptOnly: r.destination?.prompt === true, minDepth: r.min_depth, maxDepth: r.max_depth }));
+            markdownOnly: r.destination?.display === true, promptOnly: r.destination?.prompt === true, runOnEdit: r.run_on_edit === true || r.runOnEdit === true,
+            substituteRegex: (r.substitute_regex ?? r.substituteRegex) ?? 0, minDepth: r.min_depth, maxDepth: r.max_depth }));
         save();
     }, 'hybrid', true);
     expose('updateTavernRegexesWith', (updater, option) => update(w.getTavernRegexes(option), updater, async next => { await w.replaceTavernRegexes(next, option); return w.getTavernRegexes(option); }), 'hybrid', true);
@@ -404,8 +405,10 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         try {
             const raw = JSON.parse(String(content)); if (!raw?.findRegex) return false;
             const current = w.getTavernRegexes({ type: 'global' });
+            const placements = list(raw.placement).map(Number);
             current.push({ id: uuid(), script_name: String(filename), enabled: raw.disabled !== true, find_regex: raw.findRegex, replace_string: raw.replaceString || '', trim_strings: raw.trimStrings || [],
-                source: { user_input: list(raw.placement).includes(1), ai_output: list(raw.placement).includes(2) }, destination: { display: !!raw.markdownOnly, prompt: !!raw.promptOnly }, run_on_edit: !!raw.runOnEdit, min_depth: raw.minDepth ?? null, max_depth: raw.maxDepth ?? null });
+                source: { user_input: placements.includes(1), ai_output: placements.includes(2), slash_command: placements.includes(3), world_info: placements.includes(5), reasoning: placements.includes(6) },
+                destination: { display: !!raw.markdownOnly, prompt: !!raw.promptOnly }, run_on_edit: !!raw.runOnEdit, substitute_regex: (raw.substituteRegex ?? raw.substitute_regex) ?? 0, min_depth: raw.minDepth ?? null, max_depth: raw.maxDepth ?? null });
             // This legacy API is synchronous; changes are visible immediately and
             // the missing native writer falls back to the local registry.
             void w.replaceTavernRegexes(current, { type: 'global' }); return true;

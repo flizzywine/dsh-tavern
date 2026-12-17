@@ -2570,6 +2570,10 @@
        "description": "false = no panel ground round the sheet: a log card over the scene, the stage showing round it (at dim) as through the sheet's clear parts when the window is wider or taller than the game area. Omitted = the panel ground fills the window round the sheet.",
        "const": false
       },
+      "halo": {
+       "description": "false = the log's words and names without the text box's halo (a light log card under dark words; the halo was made for words over the scene). Omitted = they take it.",
+       "const": false
+      },
       "close": {
        "type": "object",
        "description": "A placed image: its top-left at x, y on the design screen at scale design px per image px; focus = the image under the pointer and keyboard focus.",
@@ -3424,6 +3428,8 @@
         "cancel": {"type":"object","description":"The dialog's 取消 drawn by its own images (natural size, as plain) and inks: the original's blue キャンセル beside the pink OK.","additionalProperties":false,"required":["plain","focus"],"properties":{"plain":{"$ref":"#/$defs/image"},"focus":{"$ref":"#/$defs/image"},"ink":{"$ref":"#/$defs/color"},"focusInk":{"$ref":"#/$defs/color"}}}
        }
       },
+      "head": { "type": "object", "description": "The dialog's title at its own size (design px) and weight (a large bold title over smaller words).", "additionalProperties": false, "required": ["font"],
+       "properties": { "font": { "type": "number", "minimum": 8, "maximum": 256 }, "weight": { "enum": [400, 500, 700] } } },
       "label": {
        "type": "object",
        "description": "Each field's label on its own plate (the original's dark grey label pill): the image nine-sliced (slice, image px) behind the words, which are in ink.",
@@ -4554,6 +4560,10 @@
       "topbar": {
        "enum": ["shown", "hidden"],
        "description": "§18 N32: hidden = the stage's top bar (mixer, 电影模式, ✕) stays put away while the drawn menu is open (its icons would sit on the art; the menu has 返回主页面)."
+      },
+      "tray": {
+       "const": true,
+       "description": "The menu opens as the original's tray under its MENU tab: the scene stays as it is (the text box shown, inert) and the drawn buttons (art.buttons) stay over it, MENU lit with its on image; pressing MENU again closes the tray. Wide stages (over 640px) only."
       },
       "glyphTiles": {
        "type": "object",
@@ -7971,6 +7981,7 @@
         "end"
        ]
       },
+      "size": { "type": "number", "minimum": 480, "maximum": 1600, "description": "The sheet's width in the size ladder's art units (CSS px on the 1920 screen, growing and shrinking with the type), at most 88% of the stage: the frame keeps its proportion to its words where a phone's type is larger. Not with width." },
       "width": {
        "type": "number",
        "minimum": 0.3,
@@ -8175,6 +8186,7 @@
      "description": "The tab list: tabs = the stacked list, index = large numerals over the names, pills = rounded chips. place start / end / top (top wraps onto more lines, never a sideways scroller); numerals = the number before each tab.",
      "additionalProperties": false,
      "properties": {
+      "weight": { "enum": [400, 500, 700], "description": "The tabs' own weight beside the labels' (words.weight)." },
       "look": {
        "enum": [
         "tabs",
@@ -8316,7 +8328,8 @@
         "rule",
         "band",
         "numbered",
-        "tag"
+        "tag",
+        "hidden"
        ],
        "description": "Closed look; the first word is the engine look of today (the default)."
       },
@@ -8432,6 +8445,7 @@
       "labelPlate": {"type":"object","description":"Each label on its own plate across its column (the original's dark grey label pill). One image stretched over the part by its nine-slice (image px); scale = CSS px per image px at the sliced edges (default 1).","additionalProperties":false,"required":["image"],"properties":{"image":{"$ref":"#/$defs/image"},"slice":{"$ref":"#/$defs/slice"},"scale":{"type":"number","minimum":0.25,"maximum":8},"outset":{"description":"How far the drawn plate reaches past its part, design px (0-400): one number or [top, right, bottom, left] (pillars or a glow round a panel).","oneOf":[{"type":"number","minimum":0,"maximum":400},{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":400}}]},"repeat":{"enum":["stretch","round","repeat","space"],"description":"How the sliced edges and centre fill their length: stretch (the default) or tiled."}}},
       "labelPaint": { "type": "object", "description": "The labels' words on their plates: fg on the plate's ground bg (>= 4.5).", "additionalProperties": false, "required": ["bg", "fg"],
        "properties": { "bg": { "$ref": "#/$defs/color" }, "fg": { "$ref": "#/$defs/color" } } },
+      "labelSpan": { "enum": ["label", "row"], "description": "row: a label above its control draws its plate (labelPlate) across the whole row (a cyan bar and dashed rule under each setting's name); label (the default) = the plate fits the words." },
       "density": {
        "enum": [
         "compact",
@@ -8552,6 +8566,7 @@
         "mark": { "type": "object", "description": "radio: the round mark before each option - plain, on = the chosen one, focus = under the pointer / keyboard focus; needed by and only with look radio.",
          "additionalProperties": false, "required": ["plain", "on"],
          "properties": { "plain": { "$ref": "#/$defs/image" }, "on": { "$ref": "#/$defs/image" }, "focus": { "$ref": "#/$defs/image" } } },
+        "cell": { "type": "number", "minimum": 3, "maximum": 20, "description": "radio only: each option (and the toggle's radio words) an equal share of the control's width, at most cell em, its mark and word at the share's start (even radio columns)." },
         "steps": { "type": "object", "description": "cycler only: the button either side of the value (square arrow buttons, say) - plain is the next button as drawn, the previous one is it mirrored; focus = under the pointer. Under look cycler, plate is the value's field between them.",
          "additionalProperties": false, "required": ["plain"],
          "properties": { "plain": { "$ref": "#/$defs/image" }, "focus": { "$ref": "#/$defs/image" } } },
@@ -9098,6 +9113,14 @@
       }
      }
     },
+    "close": { "type": "object", "description": "The title row's ✕ drawn by this image (natural size x scale; focus under the pointer and keyboard focus), its press area never under the ladder's hit (a heavy drawn X). Not with foot.close.",
+     "additionalProperties": false, "required": ["plain"],
+     "properties": { "plain": { "$ref": "#/$defs/image" }, "focus": { "$ref": "#/$defs/image" }, "scale": { "type": "number", "minimum": 0.25, "maximum": 8 } } },
+    "metrics": { "type": "object", "description": "A drawn original's measured rhythm on wide frames, in the size ladder's art units (CSS px on the 1920 screen, with the type): h = the sheet's height, head = the title row's, inset = the margin round the tab list and the page, tab = each tab's height, gap = between the rows and round them in the page, pad [block, inline] = each row's own padding, band = the label's band above its control (its words centred); screen = the screen height they were measured on. Phones keep the shared compact layout.",
+     "additionalProperties": false,
+     "properties": { "h": { "type": "number", "minimum": 240, "maximum": 1200 }, "head": { "type": "number", "minimum": 24, "maximum": 240 }, "inset": { "type": "number", "minimum": 0, "maximum": 80 }, "tab": { "type": "number", "minimum": 24, "maximum": 160 }, "gap": { "type": "number", "minimum": 0, "maximum": 80 },
+      "pad": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 80 } }, "band": { "type": "number", "minimum": 16, "maximum": 160 },
+     "screen": { "type": "number", "minimum": 480, "maximum": 2160, "description": "The design screen height the metrics were measured on: every art length of the surface then follows the stage's height (never above the ladder's unit); the type keeps the ladder; h only on stages 600px tall or more." } } },
     "foot": {
      "type": "object",
      "description": "§18 X15: a strip h design px tall along the frame's foot (a torn skyline), its image tiled across at its own aspect; the page ends above it, so no row runs under it (every width). close = the ✕ moves from the title row onto the strip's middle, drawn on this image (natural size x scale; focus under the pointer and keyboard focus), its press area never under the ladder's hit.",
@@ -9127,6 +9150,7 @@
      "properties": {
       "weight": { "enum": [400, 500, 700, 900] },
       "skew": { "type": "number", "minimum": -12, "maximum": 12 },
+      "spacing": { "type": "number", "minimum": -0.05, "maximum": 0.3, "description": "The CONFIG words' letter spacing in em (0 = set solid)." },
       "lift": { "type": "integer", "minimum": 0, "maximum": 1 }
      }
     },

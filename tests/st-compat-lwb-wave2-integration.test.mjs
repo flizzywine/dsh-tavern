@@ -437,3 +437,59 @@ test('P1-2 + P0-2 + P1-1 integration: static floor skips 17.5KB LWB/ESM scripts,
     'message-frame-lifecycle.js should call unregisterIframe when destroying/detaching message iframes'
   )
 })
+
+test('DSH native cards stay off host LWB bridge, LWB iframe snippet, getAvatars handshake, and host Virtual DOM', async () => {
+  const { assembleClientSource } = await import('../bin/build-tavern-client.mjs')
+  const vm = (await import('./fixtures/client-vm.mjs')).default
+  const assembled = await assembleClientSource()
+  let descriptor
+  const hostWin = {
+    forkForeground: { now: Date.now, setInterval, clearInterval },
+    __ModuleLoader__: { load(value) { descriptor = value } },
+  }
+  vm.runInNewContext(assembled, {
+    window: hostWin,
+    console,
+    TextEncoder,
+    TextDecoder,
+    structuredClone,
+  })
+  const client = descriptor.factory(() => ({}))
+
+  // 1. 客户端启动时不再无条件在宿主挂载 LWB 全局桥
+  assert.equal(hostWin.__dshStCompat.lwb.isHostInstalled(hostWin), false, 'host LWB bridge should stay lazy on boot')
+  assert.equal(hostWin.LittleWhiteBox, undefined, 'LittleWhiteBox should not be mounted until ST/LWB compat is needed')
+
+  // 2. 纯 DSH 原生卡（stCompat: false）含普通交互 <script> 时：不注入 LWB 桥、不挂载 ST Virtual DOM、不唤醒宿主 LWB
+  const nativeScriptHtml = client.buildTavernFrameDocument({
+    token: 'native-card-script',
+    content: '<button id="go">继续</button><script>document.getElementById("go").onclick = () => {};</script>',
+    helperContext: { messages: [], stCompat: false },
+    turn: 1,
+  })
+  assert.equal(nativeScriptHtml.includes('data-dsh-tavern-lwb-iframe-api'), false, 'native DSH card script floor must skip LWB iframe snippet')
+  assert.ok(nativeScriptHtml.includes('{virtualDom:false}'), 'ordinary message frame without host DOM probes must skip ST Virtual DOM')
+  assert.equal(hostWin.__dshStCompat.lwb.isHostInstalled(hostWin), false, 'native DSH card floor must not wake host LWB bridge')
+
+  // 3. 普通脚本楼层不含 xb-avatar 时，即使在 ST 卡里注入 LWB 桥也不发多余 getAvatars 握手
+  const stScriptNoAvatarHtml = client.buildTavernFrameDocument({
+    token: 'st-script-no-avatar',
+    content: '<script>window.__stCard = true;</script>',
+    helperContext: { messages: [], stCompat: true },
+    turn: 1,
+  })
+  assert.equal(stScriptNoAvatarHtml.includes('data-dsh-tavern-lwb-iframe-api'), true, 'ST card script floor should inject LWB iframe API')
+  assert.equal(stScriptNoAvatarHtml.includes('type: "getAvatars"'), false, 'floor without xb-avatar should omit getAvatars handshake')
+  assert.equal(hostWin.__dshStCompat.lwb.isHostInstalled(hostWin), true, 'injecting LWB iframe API should lazily install host LWB bridge')
+
+  // 4. DSH 原生卡中显式混用 ST/LWB 能力（xb-char-avatar / parent.document）仍自动按需开启
+  const mixedHtml = client.buildTavernFrameDocument({
+    token: 'native-card-explicit-st',
+    content: '<div class="xb-char-avatar"></div><script>parent.document.getElementById("extensionsMenu");</script>',
+    helperContext: { messages: [], stCompat: false },
+    turn: 1,
+  })
+  assert.equal(mixedHtml.includes('data-dsh-tavern-lwb-iframe-api'), true, 'explicit xb-char-avatar should inject LWB iframe API')
+  assert.equal(mixedHtml.includes('type: "getAvatars"'), true, 'floor with xb-char-avatar should include getAvatars handshake')
+  assert.ok(mixedHtml.includes('{virtualDom:true}'), 'frame probing parent.document/#extensionsMenu should enable ST Virtual DOM')
+})

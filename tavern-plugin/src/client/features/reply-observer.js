@@ -191,9 +191,6 @@
 				}, [sessionId]);
 				const pageRenderer = snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : modes.map(mode => tavernUiExtensions.gameModeView(mode.key)).find(view => view?.page);
 				const pageVisible = Boolean(props.pageHost && !leasing && !autoStart && (snapshot || modes.length || error) && pageRenderer?.page && pageOpen);
-				// The dedicated game page covers the whole window: full screen on the Windows Desktop while open (inline-field.js),
-				// so the native caption buttons do not cover the game's top-right controls.
-				if (typeof useWindowFullscreen === "function") useWindowFullscreen(pageVisible);
 				// Esc returns to the tavern (ui-design R6) unless something inside the game took it first; focus moves into the page
 				// when it opens and back to 「返回游戏页面」 when it closes. On window, so every document-level Esc (the popup stack,
 				// installed lazily with its first popup) runs first.

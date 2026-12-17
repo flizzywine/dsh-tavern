@@ -32,7 +32,7 @@ function normalizeRegexScripts(regexes) {
       markdownOnly: item.markdownOnly === true,
       promptOnly: item.promptOnly === true,
       runOnEdit: item.runOnEdit === true,
-      substituteRegex: item.substituteRegex === undefined ? null : item.substituteRegex,
+      substituteRegex: (item.substituteRegex ?? item.substitute_regex) === undefined ? null : (item.substituteRegex ?? item.substitute_regex),
       minDepth: depth(item.minDepth),
       maxDepth: depth(item.maxDepth)
     }

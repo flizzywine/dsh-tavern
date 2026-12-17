@@ -36,9 +36,9 @@ function createStoryFloorRail(root, options) {
 		const rect = node.getBoundingClientRect();
 		return rect.width > 0 && rect.height > 0 && isVisibleStyle(node);
 	}
-	function isRenderableScope(node) {
+	function isRenderableScope(node, knownRect) {
 		if (!node || typeof node.getBoundingClientRect !== "function") return false;
-		const rect = node.getBoundingClientRect();
+		const rect = knownRect || node.getBoundingClientRect();
 		return rect.width > 0 && rect.height > 96 && isVisibleStyle(node);
 	}
 	function sessionOwnerOf(node) {
@@ -444,12 +444,12 @@ function createStoryFloorRail(root, options) {
 			else tick.button.removeAttribute("data-active");
 		}
 	}
-	function place() {
+	function place(knownRect) {
 		if (!rail || !scope) return;
-		const rect = scope.getBoundingClientRect();
+		const rect = knownRect || scope.getBoundingClientRect();
 		// 窄屏不收起，换紧凑版（data-compact）：贴右边一行细线，热区按手指放大。
 		const roomy = rect.width > narrow;
-		const visible = isRenderableScope(scope);
+		const visible = isRenderableScope(scope, rect);
 		rail.hidden = !visible;
 		// `hidden` 只是 UA 的 display:none，class 上那条 display:flex 会把它压回去；
 		// 二者一起写，没被定位的刻度才不会停在 body 末尾 —— 手机上的左下角。
@@ -513,7 +513,8 @@ function createStoryFloorRail(root, options) {
 			releaseHostNavs();
 		}
 		// 宽/窄决定刻度怎么取样，所以也进 key：跨过 900px 时整列重画。
-		const width = scope.getBoundingClientRect().width;
+		const scopeRect = scope.getBoundingClientRect();
+		const width = scopeRect.width;
 		if (width > 0) compact = width <= narrow;
 		const key = (compact ? "c|" : "r|") + list.map(floorOf).join(",");
 		if (key !== floorsKey) {
@@ -531,7 +532,7 @@ function createStoryFloorRail(root, options) {
 				if (tick && tick.row !== row) tick.row = row;
 			}
 		}
-		if (rail) { mirror(list); place(); }
+		if (rail) { mirror(list); place(scopeRect); }
 		else { hideUndo(); disarm(); }
 	}
 	function isOwnNode(node) {
@@ -563,6 +564,10 @@ function createStoryFloorRail(root, options) {
 				const attr = m.attributeName;
 				if (attr === "data-conversation-session" || attr === "data-content-phase") return true;
 				if (scopeAlive && m.target !== scope && typeof scope.contains === "function" && scope.contains(m.target)) continue;
+				// 宿主保留的后台会话 [data-chat-flow] 内频繁改写 class/style 不影响当前 scope，跳过以免触发 lost() 强制排版。
+				if ((attr === "class" || attr === "style")
+					&& m.target && m.target !== doc.documentElement && m.target !== doc.body
+					&& typeof m.target.closest === "function" && m.target.closest("[data-chat-flow]")) continue;
 				if (railHidden || lost()) return true;
 				if (m.target === doc.documentElement || m.target === doc.body
 					|| (scopeAlive && m.target && typeof m.target.contains === "function" && m.target.contains(scope))) return true;
@@ -622,6 +627,11 @@ function createStoryFloorRail(root, options) {
 		});
 	}
 	const onScroll = function (event) {
+		if (event && event.type === "scroll" && scope && event.target
+			&& event.target !== host && event.target !== doc && event.target !== doc.documentElement
+			&& event.target !== scope) {
+			if (typeof event.target.contains !== "function" || !event.target.contains(scope)) return;
+		}
 		if (armedFloor !== null && scope && (!event || event.target === scope)) {
 			if (Math.abs((scope.scrollTop || 0) - armedScrollTop) > tapSlop) disarm();
 		}
@@ -642,7 +652,7 @@ function createStoryFloorRail(root, options) {
 	const onWake = function () { if (!doc || !doc.hidden) schedule(); };
 	const viewport = host && host.visualViewport ? host.visualViewport : null;
 	if (host) {
-		host.addEventListener("scroll", onScroll, true);
+		host.addEventListener("scroll", onScroll, { capture: true, passive: true });
 		host.addEventListener("resize", onScroll);
 		host.addEventListener("dsh-tavern-story-floors-rendered", onStoryRendered);
 	}

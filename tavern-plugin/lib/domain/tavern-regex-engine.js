@@ -15,11 +15,55 @@ function createTavernRegexEngine() {
   // Mirrors SillyTavern's slash-delimited regex parsing while still accepting a
   // plain pattern such as "校园".
   function compileRegex(source) {
-    const match = source.match(/(\/?)(.+)\1([a-z]*)/i)
-    if (match === null) return new RegExp(source)
-    try { return new RegExp(match[2], match[3]) } catch (error) {
-      return new RegExp(source)
+    if (source.startsWith('/')) {
+      const closingSlash = source.lastIndexOf('/')
+      if (closingSlash > 0) {
+        const pattern = source.slice(1, closingSlash)
+        const flags = source.slice(closingSlash + 1)
+        if (/^[a-z]*$/i.test(flags)) {
+          try { return new RegExp(pattern, flags) } catch (error) {
+            return new RegExp(source)
+          }
+        }
+      }
     }
+    return new RegExp(source)
+  }
+
+  function substituteModeOf(script) {
+    const raw = script && (script.substituteRegex ?? script.substitute_regex)
+    if (raw === 'RAW' || raw === 'raw') return 1
+    if (raw === 'ESCAPED' || raw === 'escaped') return 2
+    const mode = Number(raw)
+    return mode === 1 || mode === 2 ? mode : 0
+  }
+
+  function escapeRegexValue(value) {
+    return str(value).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+  }
+
+  function substituteIdentity(text, options = {}, { pattern = false, escape = false } = {}) {
+    const input = str(text)
+    if (!input) return input
+    if (typeof options.substituteMacro === 'function') return str(options.substituteMacro(input, escape))
+    const charName = options.charName ?? options.macroState?.charName
+    const userName = options.userName ?? options.macroState?.userName
+    // A single pass keeps identity tokens inside names literal. In a pattern,
+    // (?<char>...) and \k<user> are group syntax, not legacy identity tags.
+    return input.replace(/\{\{\s*(char|user)\s*\}\}|<(char|user)>/gi, (token, brace, tag, offset) => {
+      if (pattern && input[offset - 1] === '\\') {
+        let before = offset - 1
+        while (before > 0 && input[before - 1] === '\\') before--
+        if ((offset - before) % 2) return token
+      }
+      if (pattern && tag && offset >= 2) {
+        const prefix = input.slice(offset - 2, offset)
+        if (prefix === '(?' || prefix === '\\k') return token
+      }
+      const value = (brace || tag).toLowerCase() === 'char' ? charName : userName
+      if (value == null) { options.onMissingIdentity?.(); return token }
+      return escape ? escapeRegexValue(value) : str(value)
+    })
   }
 
   function regexFromString(value) {
@@ -120,7 +164,17 @@ function createTavernRegexEngine() {
       if (!enabledFor(script, options)) continue
       const label = str(script.name || script.id) || '正则 ' + (index + 1)
       try {
-        const replaced = replaceAndCount(text, cachedRegexFromString(script.findRegex), replacementFor(script))
+        const mode = substituteModeOf(script)
+        let missing = false
+        const identity = options.onMissingIdentity ? { ...options, onMissingIdentity: () => { missing = true } } : options
+        const findRegexSource = mode === 1 || mode === 2
+          ? substituteIdentity(script.findRegex, identity, { pattern: true, escape: mode === 2 })
+          : str(script.findRegex)
+        const trimStrings = Array.isArray(script.trimStrings)
+          ? script.trimStrings.map(item => substituteIdentity(item, identity))
+          : []
+        if (missing) { options.onMissingIdentity(index); continue }
+        const replaced = replaceAndCount(text, cachedRegexFromString(findRegexSource), replacementFor({ ...script, trimStrings }))
         if (replaced.count === 0) continue
         text = replaced.text
         applied.push({ index, id: str(script.id), name: label, matches: replaced.count })
@@ -131,7 +185,7 @@ function createTavernRegexEngine() {
     return { sourceText, text, changed: applied.length > 0, applied, warnings }
   }
 
-  return { applyTavernRegexText, regexFromString }
+  return { applyTavernRegexText, regexFromString, substituteIdentity, substituteModeOf }
 }
 
 export { createTavernRegexEngine }

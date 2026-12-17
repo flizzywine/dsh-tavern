@@ -5,9 +5,9 @@ import { hasEjsTemplateSyntax, isWorldBookTemplateEntry, prepareTemplateWorldboo
 import { promptOrder } from './worldbook-activation.js'
 import { hasWorldbookPreprocessingSyntax } from './worldbook-entry-classification.js'
 import { applyTavernHelperVariableMacros } from './tavern-helper-variable-macros.js'
-import { lastTavernHelperVariables, projectTavernHelperContext } from './tavern-helper-context.js'
+import { lastTavernHelperVariables, projectTavernHelperMessage, isHiddenMessageRow } from './tavern-helper-context.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
-import { applyTavernRegexText } from './tavern-regex-display.js'
+import { applyTavernRegexText, applyWorldbookRegex } from './tavern-regex-display.js'
 import { nativeRegexScriptsOf } from './preset-reading.js'
 import { playerPersonaDescription } from './player-personas.js'
 
@@ -74,6 +74,14 @@ export function assertHelperWorldPrompt(world, entry, method) {
 }
 
 export function helperWorldPromptPosition(entry) { return positions[entry.position] ?? Number(entry.position) }
+export function helperWorldContent(entry, regexScripts, chat, card) {
+  if (!entry.content || entry.foregroundCapability === true) return entry.content
+  return applyWorldbookRegex(entry.content, {
+    regexScripts, depth: helperWorldPromptPosition(entry) === 4 ? (Number(entry.depth) || 0) : 0,
+    charName: card?.name || chat.cardName || '', macroState: chat.macroState
+  }).trim()
+}
+
 export function helperWorldDepthPrompt(entry) {
   return { role: ['system', 'user', 'assistant'][Number(entry.role)] || entry.role || 'system', content: entry.content, depth: Number(entry.depth) || 0, position: 'in_chat' }
 }
@@ -118,10 +126,15 @@ export async function resolveHelperGenerationPreset(name, snapshot, { catalog, r
 }
 
 export function helperGenerationHistory(chat) {
-  return projectTavernHelperContext(chat).messages.filter(message => !message.is_hidden).map(message => ({
-    role: message.role, text: message.message, greeting: chat.messages?.[message.message_id]?.greeting === true,
-    turn: chat.messages?.[message.message_id]?.turn
-  }))
+  return (chat.messages || []).flatMap((row, id) => {
+    if (!row || isHiddenMessageRow(row) || row.regenerationDiscarded || row.stub) return []
+    // Keep the original floor number across filtering and max_chat_history.
+    // The generation history needs prose and choices, not MVU or plugin data.
+    const message = projectTavernHelperMessage({ ...row, variables: undefined, tavernPluginData: undefined }, id)
+    if (row.placeholder && !message.message.trim()) return []
+    return [{ message_id: id, swipe_id: message.swipe_id, swipes: message.swipes,
+      role: message.role, text: message.message, greeting: row.greeting === true, turn: row.turn, ts: row.ts }]
+  })
 }
 
 async function recallHelperWorldbook(input, templateChat, loadTemplates, signal) {
@@ -145,7 +158,7 @@ async function recallHelperWorldbook(input, templateChat, loadTemplates, signal)
 }
 
 /** Read-only DSH emulation: card + bound worldbook activation + preset + history. */
-export async function compileHelperGenerate(config, { chat = {}, card = {}, history = [], worldBook, presetSnapshot = null, characterVariables = {}, extensions = {}, presetRegexScripts = presetSnapshot?.regexScripts, loadWorldbookTemplates, signal } = {}) {
+export async function compileHelperGenerate(config, { chat = {}, card = {}, history = [], worldBook, presetSnapshot = null, characterVariables = {}, extensions = {}, presetRegexScripts = presetSnapshot?.regexScripts, loadWorldbookTemplates, signal, model, maxPrompt } = {}) {
   validateHelperGenerateConfig(config)
   const overrides = config.overrides || {}, historyOverride = overrides.chat_history || {}
   const projectedCard = { ...card }
@@ -156,6 +169,7 @@ export async function compileHelperGenerate(config, { chat = {}, card = {}, hist
   const injects = [...(chat.tavernScriptPrompts || []), ...(config.injects || [])]
   const world = await helperGenerationWorld({ worldBook, chat, card: projectedCard, history: selectedHistory, userInput: config.user_input || '', injects, loadWorldbookTemplates, signal })
   signal?.throwIfAborted()
+  const regexScripts = composeTavernRegexScripts(extensions, presetRegexScripts, chat.regexOverrides?.preset)
   const before = [], after = [], depths = [], examplesBefore = [], examplesAfter = [], beforeNote = [], afterNote = []
   for (const entry of promptOrder(world.entries)) {
     const position = helperWorldPromptPosition(entry)
@@ -163,15 +177,16 @@ export async function compileHelperGenerate(config, { chat = {}, card = {}, hist
       || (position === 4 && historyOverride.with_depth_entries === false)
       || (![0, 2, 3, 4, 5, 6].includes(position) && overrides.world_info_after !== undefined)) continue
     assertHelperWorldPrompt(world, entry, 'generate')
-    if (!entry.content) continue
-    if (position === 0) before.push(entry.content)
+    const content = helperWorldContent(entry, regexScripts, chat, projectedCard)
+    if (!content) continue
+    if (position === 0) before.push(content)
     else if (position === 4) {
-      depths.push(helperWorldDepthPrompt(entry))
-    } else if (position === 2) beforeNote.push(entry.content)
-    else if (position === 3) afterNote.push(entry.content)
-    else if (position === 5) examplesBefore.push(entry.content)
-    else if (position === 6) examplesAfter.push(entry.content)
-    else after.push(entry.content)
+      depths.push(helperWorldDepthPrompt({ ...entry, content }))
+    } else if (position === 2) beforeNote.push(content)
+    else if (position === 3) afterNote.push(content)
+    else if (position === 5) examplesBefore.push(content)
+    else if (position === 6) examplesAfter.push(content)
+    else after.push(content)
   }
   const persona = overrides.persona_description ?? playerPersonaDescription(chat, card?.name)
   const preset = selectedPreset(presetSnapshot)
@@ -188,7 +203,6 @@ export async function compileHelperGenerate(config, { chat = {}, card = {}, hist
   const authorNote = historyOverride.author_note
   const depthPrompts = [...depths, ...injects.filter(entry => entry.position === 'in_chat'),
     ...[...beforeNote, authorNote || '', ...afterNote].filter(Boolean).map(content => ({ role: 'system', content, depth: 0 }))]
-  const regexScripts = composeTavernRegexScripts(extensions, presetRegexScripts)
   for (const [index, entry] of depthPrompts.entries()) {
     const depthEntry = { entryKey: 'helper:depth:' + index, identifier: 'helper:depth:' + index, role: entry.role, content: entry.content,
       enabled: true, ordered: true, injectionPosition: 1, injectionDepth: entry.depth || 0, injectionOrder: index }
@@ -197,7 +211,7 @@ export async function compileHelperGenerate(config, { chat = {}, card = {}, hist
   }
   const compiled = compileSillyTavernRequest({ card: projectedCard, preset, presetDocument: presetSnapshot?.compatibilityPresetDocument || {},
     history: selectedHistory, input: config.user_input || '', userName: chat.macroState?.userName,
-    macroState: structuredClone(chat.macroState || {}), persona,
+    macroState: structuredClone(chat.macroState || {}), chatId: chat.id || chat.sessionId, persona, model, maxPrompt,
     worldInfoBefore: overrides.world_info_before ?? before.join('\n\n'), worldInfoAfter: overrides.world_info_after ?? after.join('\n\n'),
     resolveMacros: resolveRuntimeMacroText,
     validatePromptText: (value, entry, isMarker) => {
@@ -208,7 +222,8 @@ export async function compileHelperGenerate(config, { chat = {}, card = {}, hist
       }
     },
     projectPromptText: (value, context) => applyTavernRegexText(value, regexScripts, {
-      placement: context.placement, isMarkdown: false, isEdit: false, depth: context.depth
+      placement: context.placement, isMarkdown: false, isEdit: false, depth: context.depth,
+      charName: projectedCard?.name || card?.name || '', macroState: chat.macroState
     }) })
   const projected = applyTavernHelperVariableMacros(compiled.messages, {
     message: lastTavernHelperVariables(chat.messages, chat.variables), chat: chat.variables, character: characterVariables,

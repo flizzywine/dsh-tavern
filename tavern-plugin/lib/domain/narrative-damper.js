@@ -1,3 +1,4 @@
+import {decisionSlotForPlugin} from './decision-slots.js'
 import { createHash } from 'node:crypto'
 import { currentVariableSnapshot } from './read-variables.js'
 
@@ -10,8 +11,8 @@ const clampRange = (value, min, max) => Number.isFinite(value) ? Math.min(max, M
 const judgeModeOf = mode => mode === 'author' ? 'author' : 'roleplay'
 
 export const DAMPER_PROVIDERS = Object.freeze({
-  gemini: Object.freeze({ model: 'gemini-decision-1', keyName: 'GEMINI_API_KEY', protocol: 'gemini' }),
-  'gemini-compatible': Object.freeze({ model: 'gemini-decision-1', keyName: 'GEMINI_API_KEY', protocol: 'gemini' }),
+  gemini: Object.freeze({ model: 'gemini-decision-2', keyName: 'GEMINI_API_KEY', protocol: 'gemini' }),
+  'gemini-compatible': Object.freeze({ model: 'gemini-decision-2', keyName: 'GEMINI_API_KEY', protocol: 'gemini' }),
   jev: Object.freeze({ model: 'jev-1.13.0', keyName: 'TYPESAFE_API_KEY', protocol: 'jev' }),
   'jev-compatible': Object.freeze({ model: 'jev-1.13.0', keyName: 'TYPESAFE_API_KEY', protocol: 'jev' }),
   openai: Object.freeze({ model: 'gpt-6-luna', keyName: 'OPENAI_API_KEY', protocol: 'openai' }),
@@ -44,7 +45,7 @@ export const DEFAULT_PLAIN_DAMPER_STATE = Object.freeze({
 export function defaultNarrativeDamperConfig() {
   return {
     enabled: false, showTurnStatus: true, mode: 'balanced', judgeMode: 'roleplay',
-    provider: 'gemini', model: 'gemini-decision-1', baseUrl: '', keyName: 'GEMINI_API_KEY',
+    provider: 'gemini', model: DAMPER_PROVIDERS.gemini.model, baseUrl: '', keyName: DAMPER_PROVIDERS.gemini.keyName,
     godmodeThreshold: 0.72, desensitizeR18: true, clampMvuDelta: true,
     fallbackStateForPlainCards: true, timeoutMs: 2500, preamble: ''
   }
@@ -60,7 +61,7 @@ const FIXED_DAMPER_URLS = {
   jev: 'https://api.typesafe.ai/v1/systemone',
   openai: 'https://api.openai.com/v1/decisions'
 }
-const fixedDamperUrl = provider => FIXED_DAMPER_URLS[provider] || ''
+export const fixedDamperUrl = provider => FIXED_DAMPER_URLS[provider] || ''
 const isDamperLoopback = host => host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host)
 
 function parseCustomDamperUrl(rawUrl) {
@@ -923,14 +924,15 @@ const PLUGIN_CHOICE_KEY = /^[A-Za-z0-9_.-]{1,64}$/
 const PLUGIN_QUESTION_TYPES = new Set(['noul', 'choice', 'score'])
 
 const judgeProtocolFor = config => DAMPER_PROVIDERS[config?.provider]?.protocol || 'gemini'
-const judgeCapabilitiesForProtocol = protocol => ({ noul: true, choice: protocol === 'gemini', score: protocol === 'gemini' })
-const extractDecisionUsage = body => body?.usage && typeof body.usage === 'object' ? {
+export const judgeCapabilitiesForProtocol = protocol => ({ noul: true, choice: protocol === 'gemini', score: protocol === 'gemini' })
+export const extractDecisionUsage = body => body?.usage && typeof body.usage === 'object' ? {
   inputTokens: Number(body.usage.total_input_tokens ?? body.usage.input_tokens ?? 0),
   outputTokens: Number(body.usage.total_output_tokens ?? body.usage.output_tokens ?? 0)
 } : undefined
 
 // 把插件附加题规范化并按 plg_<idx>_<id> 分配内部键名；单个插件不合法/协议不支持时只跳过该插件
-function normalizeExtraQuestionBatches(extraQuestions, protocol) {
+async function normalizeExtraQuestionBatches(extraQuestions, protocol, config, getConfig) {
+  const matching = new Map()
   const batches = []
   if (!Array.isArray(extraQuestions) || !extraQuestions.length) return batches
   let total = 0
@@ -938,6 +940,13 @@ function normalizeExtraQuestionBatches(extraQuestions, protocol) {
     if (batches.length >= MAX_MERGED_PLUGIN_BATCHES || total >= MAX_MERGED_PLUGIN_QUESTIONS) break
     const item = object(raw), owner = str(item.owner).trim()
     if (!owner) continue
+    // Only coalesce questions from plugins using the same saved connection.
+    const slot = decisionSlotForPlugin(owner)
+    if (!matching.has(slot)) {
+      const selected = normalizeNarrativeDamperConfig(await getConfig(slot))
+      matching.set(slot, ['provider','model','baseUrl','keyName'].every(key => selected[key] === config[key]))
+    }
+    if (!matching.get(slot)) continue
     let normalized
     try { normalized = normalizePluginQuestions(item.questions, protocol) } catch { continue }
     const picked = normalized.slice(0, MAX_MERGED_PLUGIN_QUESTIONS - total)
@@ -979,14 +988,14 @@ function buildProviderRequest(config, material, customBinaryQuestions = null, ex
   return encodeDecisionRequest(config, material, { gemini, binary: [...baseBinary, ...extras] })
 }
 
-function buildPluginDecisionRequest(config, material, questions) {
+export function buildPluginDecisionRequest(config, material, questions) {
   return encodeDecisionRequest(config, material, {
     gemini: Object.fromEntries(questions.map(q => [q.id, toGeminiEntry(q)])),
     binary: questions
   })
 }
 
-function answerMapOf(protocol, data) {
+export function answerMapOf(protocol, data) {
   return protocol === 'openai'
     ? Object.fromEntries((Array.isArray(data?.answers) ? data.answers : []).map(item => [item?.name, item]))
     : object(data?.answers)
@@ -1133,7 +1142,63 @@ const DICE_BUDGET_MAP = {
   costly: { breakthrough: 'micro_step', frozen: 'micro_step', backfire: 'micro_step' }
 }
 
-export function createNarrativeDamper({ getConfig, credentials, fetch: send = globalThis.fetch, log = () => {} }) {
+export function createDecisionClient({credentials, fetch: send = globalThis.fetch}) {
+  async function resolveCredential(config) {
+    const store = credentials?.()
+    if (!store?.resolve) return null
+    const own = await store.resolve(DAMPER_KEY_REFS[config.provider])
+    if (own?.value) return own.value
+    return config.keyName ? (await store.resolve(config.keyName))?.value || null : null
+  }
+
+  async function sendOnce(request, apiKey, signal, onHeaders) {
+    const response = await send(request.url, {
+      method: 'POST', headers: request.authHeader(apiKey), body: request.body, signal, redirect: 'error'
+    })
+    onHeaders?.(response.headers)
+    let body = null
+    try { body = await response.json() } catch { body = null }
+    if (!response.ok) {
+      if (isSafetyRejection(response.status, body)) throw error('DAMPER_SAFETY_BLOCKED', '决策请求触发输入敏感词拦截')
+      if (response.status === 401 || response.status === 403) throw error('DAMPER_AUTH_ERROR', 'API Key 无效或无权访问该决策模型')
+      if (response.status === 404 || response.status === 405) throw error('DAMPER_ENDPOINT_ERROR', `决策服务返回 HTTP ${response.status}。请确认服务支持所选决策 API，并检查 POST 路径和模型名称`)
+      if (response.status === 429) throw error('DAMPER_RATE_LIMIT', '决策模型请求触发速率限制')
+      throw error('DAMPER_HTTP_ERROR', `决策模型服务返回 HTTP ${response.status}`)
+    }
+    if (!body || typeof body !== 'object') throw error('DAMPER_INVALID_RESPONSE', '决策模型未返回有效 JSON')
+    return body
+  }
+
+  return {
+    resolveCredential, sendOnce,
+    async credentialStatus(provider, keyName = '') {
+      if (!Object.hasOwn(DAMPER_KEY_REFS, provider)) throw error('DAMPER_INVALID_CONFIG', '未知提供方')
+      if (typeof keyName !== 'string' || (keyName !== '' && !DAMPER_KEY_NAME.test(keyName))) throw error('DAMPER_INVALID_CONFIG', '环境变量名称无效')
+      const store = credentials?.()
+      const own = await store?.describe?.(DAMPER_KEY_REFS[provider])
+      if (own?.configured) return { configured: true, source: own.source === 'file' ? 'stored' : own.source || 'stored' }
+      const effectiveKeyName = keyName || DAMPER_PROVIDERS[provider].keyName
+      const info = effectiveKeyName ? await store?.describe?.(effectiveKeyName) : null
+      return info?.configured === true
+        ? { configured: true, source: info.source || 'env', keyName: effectiveKeyName }
+        : { configured: false, source: null, keyName: effectiveKeyName }
+    },
+
+    async isReference(value) {
+      return typeof value === 'string' && DAMPER_KEY_NAME.test(value) && (await credentials?.()?.describe?.(value))?.configured === true
+    },
+
+    async setKey(provider, key) {
+      if (!Object.hasOwn(DAMPER_KEY_REFS, provider)) throw error('DAMPER_INVALID_CONFIG', '未知提供方')
+      const store = credentials?.()
+      if (!store?.set) throw error('DAMPER_KEY_STORE_UNAVAILABLE', '当前宿主环境未提供密钥安全存储')
+      await (key === null ? store.unset(DAMPER_KEY_REFS[provider]) : store.set(DAMPER_KEY_REFS[provider], key))
+    },
+
+  }
+}
+
+export function createNarrativeDamper({ getConfig, getConnection, credentials, fetch: send = globalThis.fetch, log = () => {} }) {
   const decisionCache = new Map()
   const activeTurnRulings = new Map()
   // 远端过滤的短时拦截记忆：同一提供方刚被拦过，下一轮风险内容直接降一层送审，避免重复浪费往返。
@@ -1150,30 +1215,7 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
     while (map.size > limit) map.delete(map.keys().next().value)
   }
 
-  async function resolveCredential(config) {
-    const store = credentials?.()
-    if (!store?.resolve) return null
-    const own = await store.resolve(DAMPER_KEY_REFS[config.provider])
-    if (own?.value) return own.value
-    return config.keyName ? (await store.resolve(config.keyName))?.value || null : null
-  }
-
-  async function sendOnce(request, apiKey, signal) {
-    const response = await send(request.url, {
-      method: 'POST', headers: request.authHeader(apiKey), body: request.body, signal, redirect: 'error'
-    })
-    let body = null
-    try { body = await response.json() } catch { body = null }
-    if (!response.ok) {
-      if (isSafetyRejection(response.status, body)) throw error('DAMPER_SAFETY_BLOCKED', '决策请求触发输入敏感词拦截')
-      if (response.status === 401 || response.status === 403) throw error('DAMPER_AUTH_ERROR', 'API Key 无效或无权访问该决策模型')
-      if (response.status === 404 || response.status === 405) throw error('DAMPER_ENDPOINT_ERROR', `决策服务返回 HTTP ${response.status}。请确认服务支持所选决策 API，并检查 POST 路径和模型名称`)
-      if (response.status === 429) throw error('DAMPER_RATE_LIMIT', '决策模型请求触发速率限制')
-      throw error('DAMPER_HTTP_ERROR', `决策模型服务返回 HTTP ${response.status}`)
-    }
-    if (!body || typeof body !== 'object') throw error('DAMPER_INVALID_RESPONSE', '决策模型未返回有效 JSON')
-    return body
-  }
+  const {resolveCredential,sendOnce,credentialStatus,isReference,setKey} = createDecisionClient({credentials,fetch:send})
 
   async function sendAttempt(request, apiKey, budgetMs, controller, timeoutMessage = '决策模型响应超时') {
     let timer
@@ -1189,25 +1231,20 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
 
   async function executeEscalatingAttempts({ attempts, buildRequest, apiKey, budgetForIndex, controller, invalidCode }) {
     const blockedTiers = []
-    let judgeTier = attempts[0].tier, body = null
-    try {
-      for (let index = 0; index < attempts.length; index++) {
-        const item = attempts[index]
-        judgeTier = item.tier
-        const request = buildRequest(item, index)
-        if (!request) throw error(invalidCode, '决策接口地址无效')
-        try {
-          body = await sendAttempt(request, apiKey, budgetForIndex(index), controller)
-          break
-        } catch (cause) {
-          if (cause?.code !== 'DAMPER_SAFETY_BLOCKED' || index >= attempts.length - 1 || controller.signal.aborted) throw cause
-          blockedTiers.push(item.tier)
+    // Each tier is a different material projection. Only an explicit safety rejection
+    // advances to the next projection; transport and parsing failures abort immediately.
+    for (const [index,item] of attempts.entries()) {
+      try {
+        const request = buildRequest(item,index)
+        if (!request) throw error(invalidCode,'决策接口地址无效')
+        const body = await sendAttempt(request,apiKey,budgetForIndex(index),controller)
+        return {body,judgeTier:item.tier,blockedTiers}
+      } catch (cause) {
+        if (cause?.code !== 'DAMPER_SAFETY_BLOCKED' || index === attempts.length - 1 || controller.signal.aborted) {
+          throw Object.assign(cause,{_judgeTier:item.tier,_blockedTiers:blockedTiers})
         }
+        blockedTiers.push(item.tier)
       }
-      if (!body) throw error('DAMPER_SAFETY_BLOCKED', '决策请求触发输入敏感词拦截')
-      return { body, judgeTier, blockedTiers }
-    } catch (cause) {
-      throw Object.assign(cause, { _judgeTier: judgeTier, _blockedTiers: blockedTiers })
     }
   }
 
@@ -1246,32 +1283,10 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
       return normalizeNarrativeDamperConfig(await getConfig()).enabled === true
     },
 
-    async credentialStatus(provider, keyName = '') {
-      if (!Object.hasOwn(DAMPER_KEY_REFS, provider)) throw error('DAMPER_INVALID_CONFIG', '未知提供方')
-      if (typeof keyName !== 'string' || (keyName !== '' && !DAMPER_KEY_NAME.test(keyName))) throw error('DAMPER_INVALID_CONFIG', '环境变量名称无效')
-      const store = credentials?.()
-      const own = await store?.describe?.(DAMPER_KEY_REFS[provider])
-      if (own?.configured) return { configured: true, source: own.source === 'file' ? 'stored' : own.source || 'stored' }
-      const effectiveKeyName = keyName || DAMPER_PROVIDERS[provider].keyName
-      const info = effectiveKeyName ? await store?.describe?.(effectiveKeyName) : null
-      return info?.configured === true
-        ? { configured: true, source: info.source || 'env', keyName: effectiveKeyName }
-        : { configured: false, source: null, keyName: effectiveKeyName }
-    },
-
-    async isReference(value) {
-      return typeof value === 'string' && DAMPER_KEY_NAME.test(value) && (await credentials?.()?.describe?.(value))?.configured === true
-    },
-
-    async setKey(provider, key) {
-      if (!Object.hasOwn(DAMPER_KEY_REFS, provider)) throw error('DAMPER_INVALID_CONFIG', '未知提供方')
-      const store = credentials?.()
-      if (!store?.set) throw error('DAMPER_KEY_STORE_UNAVAILABLE', '当前宿主环境未提供密钥安全存储')
-      await (key === null ? store.unset(DAMPER_KEY_REFS[provider]) : store.set(DAMPER_KEY_REFS[provider], key))
-    },
+    credentialStatus, isReference, setKey,
 
     async test(draftConfig) {
-      const saved = normalizeNarrativeDamperConfig(await getConfig())
+      const saved = normalizeNarrativeDamperConfig(draftConfig && getConnection ? await getConnection(draftConfig.provider) : await getConfig('decision'))
       const config = draftConfig === undefined ? saved : validateNarrativeDamperConfig(draftConfig)
       const url = damperEndpointUrl(config)
       if (!url) return { ok: false, latencyMs: 0, error: { code: 'DAMPER_INVALID_URL', message: '请先填写有效的自定义接口地址' } }
@@ -1308,7 +1323,7 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
       const trimmedInput = str(userText).trim()
       if (!trimmedInput) return null
       const protocol = judgeProtocolFor(config), posture = str(chat.posture)
-      const extraBatches = normalizeExtraQuestionBatches(extraQuestions, protocol)
+      const extraBatches = await normalizeExtraQuestionBatches(extraQuestions, protocol, config, getConfig)
       const effectiveThreshold = config.mode === 'strict' ? Math.max(0.5, roundTo(config.godmodeThreshold - 0.08, 100)) : config.godmodeThreshold
       const stateSnapshot = readDamperStateSnapshot(chat, { excludeAssistantIndex, fallbackForPlain: config.fallbackStateForPlainCards !== false })
       const rememberActive = payload => { if (activeKey) rememberCache(activeTurnRulings, activeKey, { ...payload, stateSnapshot, posture }) }
@@ -1464,8 +1479,8 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
       return { enabled: config.enabled === true, mode: config.mode, judgeMode: judgeModeOf(config.judgeMode), protocol, capabilities: judgeCapabilitiesForProtocol(protocol) }
     },
 
-    async judgeStatus() {
-      const config = normalizeNarrativeDamperConfig(await getConfig())
+    async judgeStatus(owner) {
+      const config = normalizeNarrativeDamperConfig(await getConfig(decisionSlotForPlugin(owner)))
       const capabilities = judgeCapabilitiesForProtocol(judgeProtocolFor(config))
       const base = { provider: config.provider, model: config.model, capabilities }
       if (!damperEndpointUrl(config)) return { available: false, ...base, reason: 'INVALID_CONFIG' }
@@ -1474,11 +1489,11 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
     },
 
     // 供开放插件复用的通用决策判定接口，沿用阻尼器的提供方配置、凭据、R18 分级脱敏与安全拒绝降级重试
-    async judge({ input, questions, desensitize, signal, timeoutMs } = {}) {
+    async judge({ input, questions, desensitize, signal, timeoutMs } = {}, owner) {
       const rawInput = str(input).trim()
       if (!rawInput || rawInput.length > 24000) throw error('DAMPER_INVALID_INPUT', 'input 必须为 1 至 24000 字符的非空文本')
       if (signal?.aborted) throw error('DAMPER_ABORTED', '决策请求已取消')
-      const config = normalizeNarrativeDamperConfig(await getConfig())
+      const config = normalizeNarrativeDamperConfig(await getConfig(decisionSlotForPlugin(owner)))
       const protocol = judgeProtocolFor(config)
       const normalizedQuestions = normalizePluginQuestions(questions, protocol)
       if (!damperEndpointUrl(config)) throw error('DAMPER_INVALID_CONFIG', '决策模型配置无效')

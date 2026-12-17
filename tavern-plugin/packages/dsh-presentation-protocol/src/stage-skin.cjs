@@ -478,6 +478,9 @@ const skinMenu = value => skinObject({sheet:skinImage,frame:skinMenuFrame,tiles:
     // topbar hidden (§18 N32): the stage's top bar (mixer, 电影模式, ✕) stays put away while the drawn menu is open - its
     // icons would sit on the art; the menu itself has 返回主页面.
     topbar:skinEnum(['shown','hidden']),
+    // tray: the menu opens as the original's tray under its MENU tab - the scene stays as it is (the box shown, inert) and the
+    // drawn buttons stay over it, MENU lit (its on image) and closing the tray when pressed again. Wide stages only.
+    tray:value => value === true,
     // glyphTiles (§18 N34): how the words cut glyph by glyph (rows.letter / title.letter) are drawn - every glyph on its own
     // tile of `shape`, its ground and ink one of `tiles` by relative whole weight, turned and sized within `jitter`; the picks
     // come from the glyph and its place in the word (labels.cjs galRansomGlyphs), so a word always reads the same.
@@ -600,7 +603,7 @@ const skinBacklogDecor = skinArray(skinObject({image:skinImage,scale:skinScale,x
     motion:skinObject({kind:skinEnum(['pulse','ping']),period:skinNumber(1,30),delay:skinNumber(0,30)},['kind','period']),
     // turn true: the seal behind the turn's number; a game's 履历 shows no turn number, so it leaves the seal out.
     turn:value => value === true},['image','x','y']),1,16);
-const skinBacklog = skinObject({...skinArtScreen,title:value => value === false || skinArtPlaced(value),clip:value => value === false || skinBacklogClip(value),help:skinBacklogHelp,hidden:skinBacklogHidden,turn:skinBacklogTurn,decor:skinBacklogDecor,latest:value => value === false || skinBacklogLatest(value),ground:value => value === false,list:skinRect,pitch:skinNumber(8,512),text:skinArray(skinNumber(0,8192),2,2),top:skinNumber(0,512),gap:skinNumber(0,512),
+const skinBacklog = skinObject({...skinArtScreen,title:value => value === false || skinArtPlaced(value),clip:value => value === false || skinBacklogClip(value),help:skinBacklogHelp,hidden:skinBacklogHidden,turn:skinBacklogTurn,decor:skinBacklogDecor,latest:value => value === false || skinBacklogLatest(value),ground:value => value === false,halo:value => value === false,list:skinRect,pitch:skinNumber(8,512),text:skinArray(skinNumber(0,8192),2,2),top:skinNumber(0,512),gap:skinNumber(0,512),
     // name.letter ransom (C2): the name as glyph tiles (glyphTiles below); name.align end: the name's right edge on the text
     // column's left edge, a long name growing to the left.
     voice:skinBacklogVoice,name:skinObject({x:skinPx,y:skinPx,h:skinNumber(1,1024),font:skinNumber(8,512),head:skinNumber(0,1024),frame:skinArtPlaced,rule:skinArtPlaced,ink:skinColor,
@@ -671,6 +674,8 @@ const skinConfirm = value => skinObject({band:skinImage,top:skinImage,bottom:ski
     // button.cancel: the dialog's 取消 on its own images and inks (the original's blue キャンセル beside the pink OK).
     // button.choices: the choices' size as a share of the actions' (default .62).
     label:skinObject({image:skinImage,slice:skinSlice,ink:skinColor},['image','slice','ink']),
+    // head: the dialog's title at its own size (design px) and weight - a large bold title over smaller words.
+    head:skinObject({font:skinNumber(8,256),weight:skinEnum([400,500,700])},['font']),
     button:skinObject({...skinConfirmButton,font:skinNumber(8,256),lead:skinColor,gap:skinNumber(0,1024),choices:skinNumber(0.3,1),primary:skinObject(skinConfirmButton,['plain','focus']),cancel:skinObject(skinConfirmButton,['plain','focus'])},['plain','focus','font'])},
     ['band','h','font','button'])(value) && !(value.card && (value.top || value.bottom));
 // the text box drawn as vector shapes
@@ -941,7 +946,7 @@ const skinMod = skinObject({enabled:value => typeof value === 'boolean',options:
 // rest on) step through the choices - a multi-way row of any length (a select's too) or 开 / 关. slider value (§18 N32): a slider
 // whose ends are only its min / max numbers shows its value in the box instead of the rail (drag and keys unchanged); a slider
 // with end words keeps the rail. section tag (§18 N32): the head a small tilted tag on section.paint at the label column's end.
-const STAGE_CONFIG_LOOKS = Object.freeze({frame:['sheet','drawer','full'],title:['word','vertical','hidden','crest'],nav:['tabs','index','pills'],section:['caption','rule','band','numbered','tag'],row:['plain','line','card'],
+const STAGE_CONFIG_LOOKS = Object.freeze({frame:['sheet','drawer','full'],title:['word','vertical','hidden','crest'],nav:['tabs','index','pills'],section:['caption','rule','band','numbered','tag','hidden'],row:['plain','line','card'],
     controls:Object.freeze({segmented:['groove','chips','stamps','cycler','radio'],toggle:['switch','lamp','word','cycler','radio'],slider:['track','ticks','bar','value'],select:['field','plate'],text:['inline','plate'],colour:['swatch','ring'],picker:['row','tile'],other:['row','block']})});
 const skinFlag = value => typeof value === 'boolean';
 // plate = one image stretched over the part by its nine-slice (image px; scale = CSS px per image px at the edges);
@@ -977,8 +982,10 @@ const skinConfigControls = skinObject({...Object.fromEntries(Object.entries(STAG
     // segmented mark (邦邦, look radio): each option a round mark beside its word - plain, on = the chosen one, focus.
     // steps (look cycler): the button image either side of the value (the next one as drawn, the previous one mirrored); plate
     // under look cycler is the value's field between them.
-    : type === 'segmented' ? value => skinObject({look:skinEnum(looks),plate:skinConfigStates,mark:skinConfigMark,steps:skinObject({plain:skinImage,focus:skinImage},['plain'])})(value)
-        && (value.look === 'radio') === Boolean(value.mark) && (!value.steps || value.look === 'cycler')
+    // cell (radio only): each option an equal share of the control's width, at most cell em, its mark and word at the share's
+    // start (a mobile options sheet: the radios stand in even columns, ON / OFF as far apart as three options).
+    : type === 'segmented' ? value => skinObject({look:skinEnum(looks),plate:skinConfigStates,mark:skinConfigMark,steps:skinObject({plain:skinImage,focus:skinImage},['plain']),cell:skinNumber(3,20)})(value)
+        && (value.look === 'radio') === Boolean(value.mark) && (!value.steps || value.look === 'cycler') && (value.cell === undefined || value.look === 'radio')
     // toggle radio: the two words as round marks of its own (mark required), each on toggle.plate when drawn - drawn apart from the
     // segmented look (a cycler for the multi-way rows, radio pills for 开 / 关). order: which word comes first (default 关 开).
     : type === 'toggle' ? value => skinObject({look:skinEnum(looks),plate:skinConfigStates,mark:skinConfigMark,order:skinEnum(['off-on','on-off'])})(value) && (value.look === 'radio') === Boolean(value.mark)
@@ -995,7 +1002,7 @@ const skinConfigSurfaceShape = skinObject({
     // whole stage; side = the drawer's side; width = the sheet's / drawer's share of
     // the stage width; paint = the panel's own seed colours (opaque, R15); backdrop = what is drawn behind the frame.
     // tilt = the frame turned in depth by x / y degrees (a card held in the air; wide frames only, still - not a motion).
-    frame:skinObject({look:skinEnum(STAGE_CONFIG_LOOKS.frame),side:skinEnum(['start','end']),width:skinNumber(.3,1),paint:skinPaint,plate:skinConfigPlate,corner:skinNumber(0,48),
+    frame:skinObject({look:skinEnum(STAGE_CONFIG_LOOKS.frame),side:skinEnum(['start','end']),width:skinNumber(.3,1),size:skinNumber(480,1600),paint:skinPaint,plate:skinConfigPlate,corner:skinNumber(0,48),
         texture:skinEnum(['halftone','hatch','ruled']),backdrop:skinObject({image:skinImage,veil:skinObject({color:skinColor,opacity:skinNumber(0,1)},['color','opacity'])}),
         tilt:value => skinObject({x:skinNumber(-12,12),y:skinNumber(-12,12)})(value) && Boolean(value.x || value.y),
         // crest: one image centred on the frame's top edge over its plate (a torii's gakuzuka between its beams, a plaque); y = its
@@ -1011,7 +1018,8 @@ const skinConfigSurfaceShape = skinObject({
     // nav.mark: a state image before each tab's name (a lens slot that holds a lens when open, a lamp), drawn at the ladder's
     // mark size in every layout - plain, on = the open tab, focus = pointer and keyboard focus.
     // align center: a tab's words centred on its plate (the original's tabs), else from its start.
-    nav:skinObject({look:skinEnum(STAGE_CONFIG_LOOKS.nav),place:skinEnum(['start','end','top']),numerals:skinEnum(['none','arabic','roman','kanji']),plate:skinConfigStates,align:skinEnum(['start','center']),
+    // nav.weight: the tabs' own weight beside the labels' (words.weight) - bold tabs over plain labels.
+    nav:skinObject({weight:skinEnum([400,500,700]),look:skinEnum(STAGE_CONFIG_LOOKS.nav),place:skinEnum(['start','end','top']),numerals:skinEnum(['none','arabic','roman','kanji']),plate:skinConfigStates,align:skinEnum(['start','center']),
         mark:skinObject({plain:skinImage,on:skinImage,focus:skinImage},['plain']),
         paint:skinObject({bg:skinColor,fg:skinColor,fgMuted:skinColor,accent:skinColor,onBg:skinColor},['bg','fg']),
         // nav.tilt / lead (§18 N32): each tab turned by its own angle (degrees, cycled by its place: paper tabs pinned at odd
@@ -1035,7 +1043,10 @@ const skinConfigSurfaceShape = skinObject({
         focusPaint:skinObject({bg:skinColor,fg:skinColor,fgMuted:skinColor},['bg','fg','fgMuted']),
         // row.labelPlate / labelPaint (邦邦): each label on its own plate (the original's dark grey label pill across the column),
         // its words in fg on the plate's ground bg (>= 4.5).
-        labelPlate:skinConfigPlate,labelPaint:skinObject({bg:skinColor,fg:skinColor},['bg','fg'])}),
+        labelPlate:skinConfigPlate,labelPaint:skinObject({bg:skinColor,fg:skinColor},['bg','fg']),
+        // row.labelSpan row: a label above its control draws its plate across the whole row (a cyan bar and the
+        // dashed rule under each setting's name); label (the default) = the plate fits the words (ガルパ's pill).
+        labelSpan:skinEnum(['label','row'])}),
     // foot (§18 X15): a strip h design px tall along the frame's foot (a torn skyline), its image tiled across; the page ends
     // above it. close = the ✕ moves onto the strip's middle, drawn on this image (natural size x scale; focus = pointer / keyboard).
     // foot.fit / place (§18 N31): how the image fills the strip - tile (the default: repeated across at its own aspect), stretch (one
@@ -1043,10 +1054,23 @@ const skinConfigSurfaceShape = skinObject({
     foot:skinObject({image:skinImage,h:skinNumber(24,400),fit:skinEnum(['tile','stretch','contain']),place:skinEnum(['start','center','end']),
         close:skinObject({plain:skinImage,focus:skinImage,scale:skinNumber(.25,8)},['plain'])},['image','h']),
     controls:skinConfigControls,
+    // close: the title row's ✕ drawn by this image (natural size x scale, its hit never smaller than the ladder's; focus =
+    // pointer / keyboard) - a heavy drawn X; not with foot.close (that one moves the ✕ onto the strip).
+    close:skinObject({plain:skinImage,focus:skinImage,scale:skinNumber(.25,8)},['plain']),
     // words (§18 N32): the labels', tabs', section tags' and lead line's weight (900 = the face's heaviest weight thickened by a
     // stroke of its own ink: no new font), a slant (skew, degrees; the hit areas stay upright) and lift 1 = every CONFIG word one
     // step up the size ladder (labels and values t1, tabs t2).
-    words:skinObject({weight:skinEnum([400,500,700,900]),skew:skinNumber(-12,12),lift:skinNumber(0,1,true)}),
+    // words.spacing: their letter spacing in em (the engine's spaced labels and tabs; 0 = set solid).
+    words:skinObject({weight:skinEnum([400,500,700,900]),skew:skinNumber(-12,12),lift:skinNumber(0,1,true),spacing:skinNumber(-0.05,0.3)}),
+    // metrics: a drawn original's measured rhythm on wide frames, in the ladder's art units (CSS px on the 1920 screen, with the
+    // type): h = the sheet's height, head = the title row's, inset = the margin round the tab list and the page, tab = each tab's
+    // height, gap = between the rows and round them in the page, pad [block, inline] = each row's own padding, band = the label's
+    // band above its control (its words centred in it). screen = the design screen height they were measured on: every art
+    // length of the surface (these, frame.size, the plates' edges, crest, close) then follows the stage's height like the
+    // original's popup (never above the ladder's unit) while the type keeps the ladder; h only on stages 600px tall or more
+    // (a landscape phone's sheet keeps 86% of its height for the rows). Phones keep the shared compact layout.
+    metrics:skinObject({h:skinNumber(240,1200),head:skinNumber(24,240),inset:skinNumber(0,80),tab:skinNumber(24,160),gap:skinNumber(0,80),
+        pad:skinArray(skinNumber(0,80),2,2),band:skinNumber(16,160),screen:skinNumber(480,2160)}),
     // hints (§18 N32): the key guide (Esc 返回 / Enter 决定) as stickers at the stage's bottom corner beside the frame, in paint's
     // inks (fg / bg >= 4.5); wide stages with a keyboard only.
     hints:skinObject({paint:skinObject({bg:skinColor,fg:skinColor},['bg','fg'])},['paint']),
@@ -1056,12 +1080,12 @@ const skinConfigSurfaceShape = skinObject({
     // scale: the one size ladder of CONFIG and the Esc menu (skin-config-surface.md §二.1). base = the body size on a phone in CSS
     // px (the wide screen grows it to 1.25x at 1920); ratio = the step between the four type sizes.
     scale:skinObject({base:skinNumber(14,20),ratio:skinNumber(1,1.5)})});
-const skinConfigSurface = value => skinConfigSurfaceShape(value) && (value.title?.look !== 'crest' || Boolean(value.frame?.crest));
+const skinConfigSurface = value => skinConfigSurfaceShape(value) && (value.title?.look !== 'crest' || Boolean(value.frame?.crest)) && !(value.close && value.foot?.close) && !(value.frame?.size && value.frame?.width);
 // The images of the CONFIG surface (skinConfigSurface).
 function stageSkinConfigFiles(config) {
     const plate=value => value ? [value.image,value.plain,value.on,value.focus].filter(Boolean) : [];
     return [config?.frame?.plate,config?.frame?.backdrop && {image:config.frame.backdrop.image},config?.frame?.crest,config?.title?.plate,config?.nav?.plate,config?.nav?.mark,config?.section?.plate,config?.row?.plate,config?.row?.labelPlate,
-        ...Object.values(config?.controls || {}).flatMap(control => [control.plate,control.track,control.fill,control.thumb,control.ends,control.mark,control.steps,control.readout?.plate,control.list?.plate,control.list?.option,control.list?.mark]),config?.controls?.plate,...(config?.ambient || []),config?.foot,config?.foot?.close].flatMap(plate);
+        ...Object.values(config?.controls || {}).flatMap(control => [control.plate,control.track,control.fill,control.thumb,control.ends,control.mark,control.steps,control.readout?.plate,control.list?.plate,control.list?.option,control.list?.mark]),config?.controls?.plate,...(config?.ambient || []),config?.foot,config?.foot?.close,config?.close].flatMap(plate);
 }
 // a devices side's patch: the keys it may override, each an object (merged) or null (removed); the merged skin is checked whole.
 // config (§18 N24): a phone may draw the CONFIG screen as the original's handheld layout does.

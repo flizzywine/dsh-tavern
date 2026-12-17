@@ -94,3 +94,75 @@ test('RPC handlers expose the manager without leaking storage details', async ()
   assert.equal(previewed.text, 'b')
   await assert.rejects(handlers.setRegexOverride({ sessionId: 'session-1', source: 'preset', key: 'p1#1' }), /启用状态无效/)
 })
+
+test('preserves substituteRegex and placements 3/5/6 across import, write, read and preview', async () => {
+  const h = harness({ global: [], chat: null })
+  const initial = await h.manager.read('')
+  const imported = await h.manager.importGlobal({
+    text: JSON.stringify([
+      { scriptName: 'WI', findRegex: '/{{user}} \\+ 1/g', replaceString: 'HERO', placement: [5, 6], substituteRegex: 2 }
+    ]),
+    fileName: 'wi.json',
+    revision: initial.revision
+  })
+  assert.equal(imported.global[0].substituteRegex, 2)
+  assert.deepEqual(imported.global[0].placement, [5, 6])
+  const written = await h.manager.writeGlobal({
+    revision: imported.revision,
+    scripts: [{ ...imported.global[0], substituteRegex: 1, placement: [2, 3, 5, 6] }]
+  })
+  assert.equal(written.global[0].substituteRegex, 1)
+  assert.deepEqual(written.global[0].placement, [2, 3, 5, 6])
+  const preview = await h.manager.preview({
+    text: 'hi {{char}} Alice+1',
+    scripts: [{ findRegex: '/{{user}}/g', replaceString: 'U', placement: [2], substituteRegex: 2 }],
+    placement: 2,
+    isMarkdown: false,
+    userName: 'Alice+1'
+  })
+  assert.equal(preview.text, 'hi {{char}} U')
+})
+
+test('试运行从当前会话解析身份，临时名字按字段覆盖，不写入规则或存档', async () => {
+  const chat = { ...sampleChat(), cardName: 'A+B', macroState: { userName: 'P.1' } }
+  const h = harness({ chat })
+  const before = h.store.current()
+  const handlers = createRegexHandlers({ regexManager: h.manager, str: String })
+  const request = {
+    sessionId: 'session-1', placement: 5, depth: 2, isMarkdown: false, text: 'A+B: P.1',
+    scripts: [{ placement: [5], findRegex: '/{{char}}: (.*)/g', substituteRegex: 2, trimStrings: ['{{user}}'],
+      minDepth: 2, maxDepth: 2, promptOnly: true, replaceString: '[$1]' }]
+  }
+  assert.equal((await handlers.previewRegexScripts(request)).text, '[]')
+  const data = await handlers.getRegexManager({ sessionId: 'session-1' })
+  assert.deepEqual(data.previewIdentity, { charName: 'A+B', userName: 'P.1' })
+  assert.equal((await handlers.previewRegexScripts({ ...request, charName: 'Z+', text: 'Z+: P.1' })).text, '[]')
+  assert.equal((await handlers.previewRegexScripts({ ...request, sessionId: '', charName: 'Z+', userName: 'U', text: 'Z+: U' })).text, '[]')
+  assert.equal((await handlers.previewRegexScripts(request)).text, '[]')
+  assert.deepEqual(h.updates, [])
+  assert.deepEqual(h.store.current(), before)
+})
+
+test('试运行能区分位置、层、深度筛掉的规则与实际未命中，不丢失编译警告', async () => {
+  const h = harness({ chat: null })
+  const script = { placement: [6], findRegex: 'X', replaceString: 'Y' }
+  const result = await h.manager.preview({ placement: 6, depth: 1, isMarkdown: true, text: 'X', scripts: [
+    { ...script, placement: [5] }, { ...script, promptOnly: true }, { ...script, minDepth: 2 },
+    { ...script, enabled: false }, { ...script, findRegex: 'Z' }, { ...script, findRegex: '[' }, script
+  ] })
+  assert.equal(result.text, 'Y')
+  assert.equal(result.warnings.length, 1)
+  assert.equal(result.applied[0].index, 6)
+  assert.deepEqual(result.skipped, { placement: 1, layer: 1, depth: 1, disabled: 1 })
+})
+
+test('试运行只对确实需要姓名的规则提示缺少身份，跳过转义字面量与组名', async () => {
+  const h = harness({ chat: null })
+  const rule = { placement: [2], substituteRegex: 2, replaceString: 'ok' }
+  const { text, skipped } = await h.manager.preview({ text: 'a <user>', scripts: [
+    { ...rule, findRegex: '/{{char}}/g' }, { ...rule, findRegex: 'ok', trimStrings: ['<user>'] },
+    { ...rule, findRegex: '/(?<char>a)/g' }, { ...rule, findRegex: '/\\<user>/g' }
+  ] })
+  assert.deepEqual(skipped, { identity: 2 })
+  assert.equal(text, 'ok ok')
+})

@@ -137,9 +137,11 @@ final class WebDownloads {
                 save.commit(context.getContentResolver());
                 String savedName = save.fileName;
                 save = null;
+                HapticSoundEngine.get(context).playFinished("dl:" + savedName);
                 toast("已保存到下载目录：" + savedName);
             } catch (Exception e) {
                 if (save != null) save.abort(context.getContentResolver());
+                HapticSoundEngine.get(context).haptic("error");
                 toast("保存失败：" + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
             } finally {
                 if (conn != null) conn.disconnect();
@@ -168,9 +170,11 @@ final class WebDownloads {
                 save.commit(context.getContentResolver());
                 String savedName = save.fileName;
                 save = null;
+                HapticSoundEngine.get(context).playFinished("dl:" + savedName);
                 toast("已保存到下载目录：" + savedName);
             } catch (Exception e) {
                 if (save != null) save.abort(context.getContentResolver());
+                HapticSoundEngine.get(context).haptic("error");
                 toast("保存失败：" + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
             }
         });
@@ -379,10 +383,12 @@ final class WebDownloads {
             if (save == null) return false;
             try {
                 save.commit(context.getContentResolver());
+                HapticSoundEngine.get(context).playFinished("dl:" + save.fileName);
                 toast("已保存到下载目录：" + save.fileName);
                 return true;
             } catch (Exception e) {
                 save.abort(context.getContentResolver());
+                HapticSoundEngine.get(context).haptic("error");
                 toast("保存失败：" + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                 return false;
             }

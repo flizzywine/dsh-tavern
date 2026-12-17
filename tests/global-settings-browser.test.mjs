@@ -6,6 +6,7 @@ import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
+import { createDamperSettings } from '../tavern-plugin/lib/domain/damper-settings.js'
 
 test('新存档默认使用新版格式，批量升级和转回需要手动确认', async t => {
   const { page, calls } = await openTavernSettings(t, { respond(method) {
@@ -442,4 +443,34 @@ test('候选项生成集中在独立分组，各项仍按原有范围保存', as
   await page.getByRole('menuitemradio', { name: '少量候选' }).click()
   await candidates.locator('button[aria-label="候选项数量：少量候选"]:enabled').waitFor()
   assert.deepEqual(calls.filter(call=>call.method==='updateTavernSettings').at(-1).args.patch, { defaultPlaySettings: { candidateTabs: false } })
+})
+
+test('决策模型在 DSH Tavern 设置里管理连接和默认决策模型，密钥只交给宿主保存', async t => {
+  let document = {}
+  const keys = []
+  const damper = createDamperSettings({ readTavernSettings: async () => presentTavernSettings(document, {}), updateTavernSettings() {},
+    damper: { credentialStatus: async (provider, keyName) => ({ configured: keys.some(row => row.provider === provider), source: keys.length ? 'stored' : null, keyName }) } })
+  const respond = (method, args) => {
+    if (method === 'getTavernSettings') return { settings: presentTavernSettings(document, {}) }
+    if (method === 'updateTavernSettings') {
+      document = applyTavernSettingsPatch(document, args.patch)
+      return { settings: presentTavernSettings(document, {}) }
+    }
+    if (method === 'getNarrativeDamperSettings') return damper.read(args)
+    if (method === 'setNarrativeDamperKey') { keys.push({ provider: args.provider, value: args.value }); return {} }
+  }
+  const { page, calls } = await openTavernSettings(t, { respond })
+  const group = page.getByRole('region', { name: '决策模型', exact: true })
+  await group.getByRole('button', { name: '默认决策模型：gemini-decision-2' }).waitFor()
+  await group.getByRole('button', { name: '服务提供方：Google Gemini' }).waitFor()
+  const key = group.getByRole('textbox', { name: 'API Key' })
+  await key.fill('test-key-123')
+  await key.press('Enter')
+  await group.getByRole('button', { name: '保存连接' }).click()
+  await group.getByRole('status').getByText('已保存').waitFor()
+  assert.deepEqual(calls.filter(call => call.method === 'updateTavernSettings').at(-1).args.patch,
+    { decisionConnection: { provider: 'gemini', model: 'gemini-decision-2', baseUrl: '' } })
+  assert.deepEqual(keys, [{ provider: 'gemini', value: 'test-key-123' }])
+  assert.equal(JSON.stringify(document).includes('test-key-123'), false)
+  assert.equal(await key.inputValue(), '')
 })

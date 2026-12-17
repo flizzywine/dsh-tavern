@@ -97,3 +97,29 @@ test('resolveRuntimePresetMacros 替换 {{lastUserMessage}} 且 lastUserMessageO
   assert.equal(resolved.snapshot.middle.text, '有输入：推开木门')
   assert.equal(resolved.snapshot.back.text, '<input>推开木门</input>')
 })
+
+test('KV-cache 隔离：preset front 保留易变宏原样，middle/back 使用本轮冻结时钟与种子确定性展开', () => {
+  const fixedNow = new Date(2026, 8, 16, 14, 30, 0).getTime()
+  const raw = {
+    front: { entries: [{ id: 'f1', role: 'system', content: '角色={{char}} 日期={{isodate}} 上句={{lastUserMessage}} 骰子={{roll::1d20}} 选项={{pick::甲,乙}}' }] },
+    middle: { entries: [{ id: 'm1', role: 'system', content: '时间={{isotime}} 骰={{setvar::k::{{roll::1d6}}}}{{getvar::k}} 选={{pick::A,B,C,D}}' }] },
+    back: { entries: [{ id: 'b1', role: 'user', content: '读取={{getvar::k}} 随机={{random::红,蓝}}' }] }
+  }
+  const first = resolveRuntimePresetMacros(raw, {
+    charName: '艾琳',
+    lastUserMessage: '问候',
+    now: fixedNow,
+    randomSeed: 'turn-seed-1'
+  })
+  const repeat = resolveRuntimePresetMacros(raw, {
+    charName: '艾琳',
+    lastUserMessage: '问候',
+    now: fixedNow,
+    randomSeed: 'turn-seed-1'
+  })
+  assert.equal(first.snapshot.front.text, '角色=艾琳 日期={{isodate}} 上句={{lastUserMessage}} 骰子={{roll::1d20}} 选项={{pick::甲,乙}}')
+  assert.equal(first.snapshot.middle.text, repeat.snapshot.middle.text)
+  assert.equal(first.snapshot.back.text, repeat.snapshot.back.text)
+  assert.match(first.snapshot.middle.text, /^时间=14:30 骰=[1-6] 选=[ABCD]$/)
+  assert.match(first.snapshot.back.text, /^读取=[1-6] 随机=[红蓝]$/)
+})

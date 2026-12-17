@@ -137,12 +137,15 @@ export function createTransferImport(deps) {
     .filter(function (entry) { return typeof entry[1] === 'string' && entry[1].trim() !== '' })
     .map(function (entry) { return [entry[0], entry[1].trim()] }))
 
+  const substituteMode = value => (value === 'RAW' || value === 'raw' ? 1 : (value === 'ESCAPED' || value === 'escaped' ? 2 : (Number(value) === 1 || Number(value) === 2 ? Number(value) : 0)))
+
   const regexBody = entry => ({
     findRegex: str(entry && entry.findRegex), replaceString: str(entry && entry.replaceString),
     trimStrings: Array.isArray(entry && entry.trimStrings) ? entry.trimStrings : [],
     placement: Array.isArray(entry && entry.placement) ? entry.placement : [],
     markdownOnly: entry && entry.markdownOnly === true, promptOnly: entry && entry.promptOnly === true,
     runOnEdit: entry && entry.runOnEdit === true,
+    substituteRegex: substituteMode(entry && (entry.substituteRegex ?? entry.substitute_regex)),
     minDepth: entry && entry.minDepth === undefined ? null : entry.minDepth,
     maxDepth: entry && entry.maxDepth === undefined ? null : entry.maxDepth
   })

@@ -75,22 +75,122 @@ function extOf(value, fallback = 'bin') {
   return /^[a-z0-9]{1,10}$/.test(ext) && ext !== 'unknown' ? ext : fallback
 }
 
-function pngTextChunks(buffer) {
-  const chunks = new Map()
-  if (!Buffer.isBuffer(buffer) || buffer.length < 8 || buffer.readUInt32BE(0) !== 0x89504e47) return chunks
+const PNG_TEXT_LIMIT_ERROR = 'PNG 文本块解压数据超过上限'
+
+function isInflateLimitError(error) {
+  return Boolean(error && (error.code === 'ERR_BUFFER_TOO_LARGE' || /larger than/i.test(String(error.message || ''))))
+}
+
+function inflatePngText(compressed, maxInflatedBytes, remainingBytes) {
+  if (remainingBytes <= 0) throw new Error(PNG_TEXT_LIMIT_ERROR)
+  const limit = Math.min(maxInflatedBytes, remainingBytes)
+  try {
+    return zlib.inflateSync(compressed, { maxOutputLength: limit })
+  } catch (error) {
+    if (isInflateLimitError(error) && remainingBytes <= maxInflatedBytes) throw new Error(PNG_TEXT_LIMIT_ERROR)
+    return null
+  }
+}
+
+function parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBytes, remainingBytes) {
+  const separator = buffer.subarray(start, Math.min(start + 80, end)).indexOf(0)
+  if (separator <= 0) return null
+  const keyword = buffer.toString('latin1', start, start + separator)
+  if (matchKeyword && !matchKeyword(keyword, type)) return null
+  const pos = start + separator + 1
+  if (type === 'tEXt') return { keyword, bytes: buffer.subarray(pos, end) }
+  if (type === 'zTXt') {
+    if (pos >= end || buffer[pos] !== 0) return null
+    const bytes = inflatePngText(buffer.subarray(pos + 1, end), maxInflatedBytes, remainingBytes)
+    return bytes === null ? null : { keyword, bytes }
+  }
+  if (type === 'iTXt') {
+    if (pos + 2 > end) return null
+    const compressionFlag = buffer[pos], compressionMethod = buffer[pos + 1]
+    const langSep = buffer.subarray(pos + 2, end).indexOf(0)
+    if (langSep < 0) return null
+    const transStart = pos + 2 + langSep + 1
+    const transSep = buffer.subarray(transStart, end).indexOf(0)
+    if (transSep < 0) return null
+    const textRaw = buffer.subarray(transStart + transSep + 1, end)
+    if (compressionFlag === 0) return { keyword, bytes: textRaw }
+    if (compressionFlag === 1 && compressionMethod === 0) {
+      const bytes = inflatePngText(textRaw, maxInflatedBytes, remainingBytes)
+      return bytes === null ? null : { keyword, bytes }
+    }
+  }
+  return null
+}
+
+export function* readPngTextChunks(buffer, { matchKeyword, maxInflatedBytes = MAX_CARD_JSON_BYTES,
+  maxTotalInflatedBytes = MAX_CARD_ASSETS_BYTES, strict = false, errors = {} } = {}) {
+  if (!isPng(buffer)) {
+    if (strict) throw new Error(errors.invalid ?? '无法识别的角色卡 PNG')
+    return
+  }
   let offset = 8
+  let totalBytes = 0
   while (offset + 12 <= buffer.length) {
     const length = buffer.readUInt32BE(offset), type = buffer.toString('ascii', offset + 4, offset + 8)
     const start = offset + 8, end = start + length
-    if (end + 4 > buffer.length) break
-    if (type === 'tEXt') {
-      const separator = buffer.subarray(start, Math.min(start + 80, end)).indexOf(0)
-      if (separator >= 0) chunks.set(buffer.toString('latin1', start, start + separator), buffer.subarray(start + separator + 1, end))
+    if (end + 4 > buffer.length) {
+      if (strict) throw new Error(errors.damaged ?? '人物卡 PNG 数据损坏')
+      break
+    }
+    if (PNG_TEXT_TYPES.includes(type)) {
+      const remainingBytes = maxTotalInflatedBytes - totalBytes
+      const chunk = parsePngTextChunk(buffer, start, end, type, matchKeyword, maxInflatedBytes, remainingBytes)
+      if (chunk) {
+        if (chunk.bytes.length > remainingBytes) throw new Error(PNG_TEXT_LIMIT_ERROR)
+        totalBytes += chunk.bytes.length
+        yield chunk
+      }
     }
     if (type === 'IEND') break
     offset = end + 4
   }
-  return chunks
+}
+
+function pngCardCandidate(bytes) {
+  let text = bytes.toString('utf8').replace(/^\uFEFF/, '')
+  if (!text.trimStart().startsWith('{')) {
+    const compact = text.replace(/\s+/g, '')
+    // Buffer.from accepts stray punctuation that the browser's atob rejects.
+    const padded = compact.padEnd(Math.ceil(compact.length / 4) * 4, '=')
+    if (!/^[a-zA-Z0-9+/_-]+={0,2}$/.test(padded)) return null
+    text = Buffer.from(compact, 'base64').toString('utf8').replace(/^\uFEFF/, '')
+  }
+  try {
+    const card = JSON.parse(text)
+    if (card && typeof card === 'object' && !Array.isArray(card)) return { card, b64: Buffer.from(text, 'utf8').toString('base64') }
+  } catch {}
+  return null
+}
+
+// Pick the last valid block at the highest priority. Assets never select a second card.
+function readPngCard(buffer, { assets, errors = {}, suppliedB64 } = {}) {
+  // Script updates supply the new card independently of the cover. Once validated,
+  // that document is authoritative; only embedded assets are needed from the image.
+  const supplied = suppliedB64 && pngCardCandidate(Buffer.from(suppliedB64, 'utf8'))
+  let selected = supplied, hasV3 = false
+  const matchKeyword = keyword => {
+    const lower = keyword.toLowerCase()
+    if (lower.startsWith('chara-ext-asset_')) return Boolean(assets)
+    return !supplied && (lower === 'ccv3' || (!hasV3 && lower === 'chara'))
+  }
+  for (const { keyword, bytes } of readPngTextChunks(buffer, { matchKeyword, strict: !supplied, errors })) {
+    const lower = keyword.toLowerCase()
+    if (lower.startsWith('chara-ext-asset_')) {
+      assets.set(keyword.slice('chara-ext-asset_'.length), bytes)
+      continue
+    }
+    const candidate = pngCardCandidate(bytes)
+    if (!candidate) continue
+    selected = candidate
+    hasV3 = lower === 'ccv3'
+  }
+  if (!selected) throw new Error(errors.missing ?? 'PNG 中未找到角色卡数据（chara/ccv3 文本块）')
+  return selected
 }
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => { let value = index; for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1; return value >>> 0 })
@@ -98,30 +198,10 @@ const crc32 = typeof zlib.crc32 === 'function' ? data => zlib.crc32(data) : data
 
 export function isPng(bytes) { return Buffer.isBuffer(bytes) && bytes.length > 8 && bytes.readUInt32BE(0) === 0x89504e47 && bytes.readUInt32BE(4) === 0x0d0a1a0a }
 
-/** Import payloads take the first card text chunk in file order. */
+/** Import payloads scan all PNG text chunks (tEXt/zTXt/iTXt) and prefer ccv3 over chara. */
 export function pngCardPayload(buffer, name, errors = {}, { rawBytes = false } = {}) {
-  if (!isPng(buffer)) throw new Error(errors.invalid ?? '无法识别的角色卡 PNG')
-  let offset = 8
-  while (offset + 12 <= buffer.length) {
-    const length = buffer.readUInt32BE(offset)
-    const type = buffer.toString('ascii', offset + 4, offset + 8)
-    const start = offset + 8
-    const end = start + length
-    if (end + 4 > buffer.length) throw new Error(errors.damaged ?? '人物卡 PNG 数据损坏')
-    if (type === 'tEXt') {
-      const separator = buffer.subarray(start, Math.min(start + 80, end)).indexOf(0)
-      if (separator >= 0) {
-        const keyword = buffer.toString('ascii', start, start + separator)
-        if (keyword === 'chara' || keyword === 'ccv3') {
-          const b64 = buffer.toString('latin1', start + separator + 1, end)
-          return { kind: 'png', name, b64, ...(rawBytes ? { fileBytes: buffer } : { fileB64: buffer.toString('base64') }) }
-        }
-      }
-    }
-    if (type === 'IEND') break
-    offset = end + 4
-  }
-  throw new Error(errors.missing ?? 'PNG 中未找到角色卡数据（chara/ccv3 文本块）')
+  const { b64 } = readPngCard(buffer, { errors })
+  return { kind: 'png', name, b64, ...(rawBytes ? { fileBytes: buffer } : { fileB64: buffer.toString('base64') }) }
 }
 
 export function cardPngBytes(payload) {
@@ -203,11 +283,10 @@ export function cardAssetSource(payload) {
     return { card: decodeCardText(json.toString('utf8')), resolve: uri => uri.startsWith('embeded://') ? entries.get(uri.slice('embeded://'.length)) : dataUri(uri), entries }
   }
   if (kind === 'png') {
-    const chunks = pngTextChunks(cardPngBytes(payload))
-    const cardText = chunks.get('ccv3')?.toString('latin1') || chunks.get('chara')?.toString('latin1') || payload.b64 || ''
-    const card = cardText ? decodeCardText(Buffer.from(cardText, 'base64').toString('utf8')) : null
-    return { card, resolve: uri => {
-      if (uri.startsWith('__asset:')) { const value = chunks.get('chara-ext-asset_:' + uri.slice(8)) ?? chunks.get('chara-ext-asset_' + uri.slice(8)); return value ? Buffer.from(value.toString('latin1'), 'base64') : undefined }
+    const assets = new Map()
+    const { card, b64 } = readPngCard(cardPngBytes(payload), { assets, suppliedB64: payload.b64 })
+    return { card, b64, resolve: uri => {
+      if (uri.startsWith('__asset:')) { const value = assets.get(':' + uri.slice(8)) ?? assets.get(uri.slice(8)); return value ? Buffer.from(value.toString('latin1'), 'base64') : undefined }
       return dataUri(uri)
     } }
   }
@@ -414,6 +493,7 @@ export function cardImportFromCard({ card, resolve, name }) {
 /** A card import with the material it carries; a CHARX sent whole is read like an archive. */
 export function cardImport(payload) {
   const source = cardAssetSource(payload)
+  if (payload?.kind === 'png' && payload.b64 !== source.b64) payload = { ...payload, b64: source.b64 }
   if (payload?.kind !== 'charx') return { payload, collected: source.card ? collectCardAssets(source.card, source.resolve) : null }
   return cardImportFromCard({ card: source.card, resolve: source.resolve, name: payload.name })
 }

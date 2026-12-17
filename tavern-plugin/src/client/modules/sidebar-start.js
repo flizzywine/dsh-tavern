@@ -261,8 +261,8 @@ function registerTavernStartPage(ctx, slots) {
 // panel, a restored tab): for a few seconds after a session's panel first mounts on this page load at phone width,
 // an expansion without a recent tap or key press is collapsed again. A window narrowed past that width without a reload
 // folds an open panel the same way, and widening it again reopens it. Opening it yourself works as usual. While a
-// full-screen panel is open, the top strip's [data-sidebar-right-toggle] renders as 「‹ 回到故事」 (tavern.css),
-// paired with system back-key (popstate) and fallback right-swipe collapse.
+// full-screen panel is open, the top strip's [data-sidebar-right-toggle] renders as 「‹ 返回」 (tavern.css),
+// paired with compact tabs, a multi-tab overview popover, system back-key (popstate) and fallback right-swipe collapse.
 const TAVERN_PHONE_PANEL_QUERY = "(max-width: 767px)", TAVERN_PHONE_DRAWER_QUERY = "(max-width: 1023px)", TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
 const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200, TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS = 380;
 const TAVERN_PHONE_SWIPE_LOCK_PX = 8, TAVERN_PHONE_SWIPE_DIST_RATIO = 0.16, TAVERN_PHONE_SWIPE_MIN_PX = 56;
@@ -726,6 +726,392 @@ function registerTavernPhoneLeftDrawer(ctx) {
   };
  }, "dsh-tavern: phone left drawer back");
 }
+const TAVERN_TAB_OVERFLOW_THRESHOLD_PX = 2, TAVERN_TAB_SWITCHER_MIN_COUNT = 3;
+function collectVisibleTabText(node, parts) {
+ if (!node) return;
+ if (node.nodeType === 3) {
+  const t = String(node.textContent || "").trim();
+  if (t) parts.push(t);
+  return;
+ }
+ if (node.nodeType !== 1) return;
+ if (typeof node.getAttribute === "function" && node.getAttribute("aria-hidden") === "true") return;
+ const children = node.childNodes || [];
+ for (let i = 0; i < children.length; i++) collectVisibleTabText(children[i], parts);
+}
+function readTavernDockTabInfo(tab) {
+ if (!tab || typeof tab.querySelector !== "function") return null;
+ const titleHost = tab.querySelector("[data-dockkit-tab-title]");
+ let title = "";
+ if (titleHost) {
+  const parts = [];
+  collectVisibleTabText(titleHost, parts);
+  title = parts.join(" ").trim() || String(titleHost.textContent || "").trim();
+ }
+ if (!title) title = String((typeof tab.getAttribute === "function" && tab.getAttribute("aria-label")) || tab.textContent || "").trim() || (globalThis.__dshTavernT?.("sidebarStart.mobileTabsTitle") ?? "标签页");
+ const statusIcon = tab.querySelector(".fork-status-tab-icon[data-state]");
+ const rawState = statusIcon && typeof statusIcon.getAttribute === "function" ? String(statusIcon.getAttribute("data-state") || "") : "";
+ const state = rawState === "error" || rawState === "running" ? rawState : "";
+ const closeBtn = tab.querySelector("[data-dockkit-tab-close]");
+ const closable = Boolean(closeBtn && !closeBtn.disabled);
+ return {
+  tab,
+  title,
+  active: typeof tab.getAttribute === "function" && tab.getAttribute("aria-selected") === "true",
+  state,
+  closable,
+  closeBtn: closable ? closeBtn : null,
+ };
+}
+function syncTavernStripFade(stripTabs) {
+ if (!stripTabs || typeof stripTabs.setAttribute !== "function" || typeof stripTabs.removeAttribute !== "function") return false;
+ const scrollW = Number(stripTabs.scrollWidth) || 0;
+ const clientW = Number(stripTabs.clientWidth) || 0;
+ const scrollL = Number(stripTabs.scrollLeft) || 0;
+ const overflow = scrollW - clientW > TAVERN_TAB_OVERFLOW_THRESHOLD_PX;
+ const fadeLeft = overflow && scrollL > TAVERN_TAB_OVERFLOW_THRESHOLD_PX;
+ const fadeRight = overflow && (scrollL + clientW) < (scrollW - TAVERN_TAB_OVERFLOW_THRESHOLD_PX);
+ const hasLeft = typeof stripTabs.hasAttribute === "function" && stripTabs.hasAttribute("data-tv-fade-left");
+ const hasRight = typeof stripTabs.hasAttribute === "function" && stripTabs.hasAttribute("data-tv-fade-right");
+ if (fadeLeft && !hasLeft) stripTabs.setAttribute("data-tv-fade-left", "");
+ else if (!fadeLeft && hasLeft) stripTabs.removeAttribute("data-tv-fade-left");
+ if (fadeRight && !hasRight) stripTabs.setAttribute("data-tv-fade-right", "");
+ else if (!fadeRight && hasRight) stripTabs.removeAttribute("data-tv-fade-right");
+ return overflow;
+}
+function installTavernPhoneTabStrip(options) {
+ const view = options.view, doc = options.doc, narrow = options.narrow;
+ if (!view || !doc || typeof doc.querySelectorAll !== "function") return () => {};
+ let disposed = false, rafId = 0, syncTimer = 0;
+ const stripStates = new Map(); // strip -> { tabsEl, switcherBtn, onScroll, resizeObserver }
+ let openPopover = null; // { strip, backdrop, popover, listEl, titleEl, addBtn }
+ const tTabsTitle = () => globalThis.__dshTavernT?.("sidebarStart.mobileTabsTitle") ?? "标签页";
+ const tTabsAria = count => globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebarStart.mobileTabsAria", { p0: count }) : `已打开 ${count} 个标签页`;
+ const tNewTab = () => globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建";
+ const tCloseTab = () => globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭";
+ const backGuard = createTavernPhonePanelBackGuard({
+  view,
+  doc,
+  stateKey: "dshTavernTabPopover",
+  isOpen: () => Boolean(openPopover),
+  collapse: () => { closePopover(false); },
+  shouldBlockArm: () => false,
+  shouldIgnorePop: () => false,
+ });
+ function isNarrow() {
+  return Boolean(narrow && narrow.matches);
+ }
+ function createChevronSvg() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS(ns, "path");
+  path.setAttribute("d", "M2.5 4.25L6 7.75L9.5 4.25");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.6");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.appendChild(path);
+  return svg;
+ }
+ function createCloseSvg() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+  const path = doc.createElementNS(ns, "path");
+  path.setAttribute("d", "M3 3L9 9M9 3L3 9");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.6");
+  path.setAttribute("stroke-linecap", "round");
+  svg.appendChild(path);
+  return svg;
+ }
+ function closePopover(restoreFocus = false) {
+  if (!openPopover) return;
+  const { strip, backdrop, popover } = openPopover;
+  openPopover = null;
+  try { backdrop.remove(); } catch (_) {}
+  try { popover.remove(); } catch (_) {}
+  const st = stripStates.get(strip);
+  if (st && st.switcherBtn) {
+   st.switcherBtn.setAttribute("aria-expanded", "false");
+   if (restoreFocus && typeof st.switcherBtn.focus === "function") {
+    try { st.switcherBtn.focus(); } catch (_) {}
+   }
+  }
+  backGuard.sync();
+ }
+ function positionPopover(strip, popover) {
+  try {
+   const rect = strip.getBoundingClientRect();
+   const vh = (view.visualViewport && view.visualViewport.height) || view.innerHeight || 640;
+   const top = Math.max(8, Math.min(Math.round(rect.bottom + 6), Math.max(8, vh - 160)));
+   popover.style.top = `${top}px`;
+   popover.style.maxHeight = `${Math.max(140, Math.min(380, Math.round(vh - top - 12)))}px`;
+  } catch (_) {
+   popover.style.top = "52px";
+  }
+ }
+ function renderPopoverList() {
+  if (!openPopover) return;
+  const { strip, popover, listEl, titleEl, addBtn } = openPopover;
+  if (!strip.isConnected || !isNarrow()) { closePopover(false); return; }
+  const rightPanel = typeof strip.closest === "function" ? strip.closest("[data-sidebar-right-panel]") : null;
+  if (rightPanel && (!rightPanel.hasAttribute("data-sidebar-right-open") || rightPanel.getAttribute("data-sidebar-right-open") === "false")) {
+   closePopover(false);
+   return;
+  }
+  const tabsEl = strip.querySelector("[data-dockkit-strip-tabs]");
+  const tabs = tabsEl ? Array.from(tabsEl.querySelectorAll('[role="tab"]')) : [];
+  if (tabs.length <= 1) { closePopover(false); return; }
+  positionPopover(strip, popover);
+  titleEl.textContent = `${tTabsTitle()} (${tabs.length})`;
+  const hostAdd = strip.querySelector("[data-dockkit-add-tab]");
+  addBtn.hidden = !hostAdd;
+  listEl.textContent = "";
+  for (const tab of tabs) {
+   const info = readTavernDockTabInfo(tab);
+   if (!info) continue;
+   const row = doc.createElement("div");
+   row.className = "dsh-tavern-mobile-tab-item";
+   row.setAttribute("role", "listitem");
+   if (info.active) row.setAttribute("data-active", "true");
+   const mainBtn = doc.createElement("button");
+   mainBtn.type = "button";
+   mainBtn.className = "dsh-tavern-mobile-tab-item-main";
+   mainBtn.setAttribute("aria-current", info.active ? "page" : "false");
+   if (info.state === "error" || info.state === "running") {
+    const stateEl = doc.createElement("span");
+    stateEl.className = "dsh-tavern-mobile-tab-item-state";
+    stateEl.setAttribute("data-state", info.state);
+    stateEl.setAttribute("aria-hidden", "true");
+    if (info.state === "error") stateEl.textContent = "!";
+    mainBtn.appendChild(stateEl);
+   } else {
+    const dot = doc.createElement("span");
+    dot.className = "dsh-tavern-mobile-tab-item-dot";
+    dot.setAttribute("aria-hidden", "true");
+    mainBtn.appendChild(dot);
+   }
+   const labelEl = doc.createElement("span");
+   labelEl.className = "dsh-tavern-mobile-tab-item-label";
+   labelEl.textContent = info.title;
+   mainBtn.appendChild(labelEl);
+   mainBtn.addEventListener("click", () => {
+    closePopover(false);
+    try { info.tab.click(); } catch (_) {}
+    try { info.tab.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }
+    catch (_) { try { info.tab.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) {} }
+    scheduleSync();
+   });
+   row.appendChild(mainBtn);
+   if (info.closable && info.closeBtn) {
+    const closeBtn = doc.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "dsh-tavern-mobile-tab-item-close";
+    closeBtn.setAttribute("aria-label", `${tCloseTab()} ${info.title}`);
+    closeBtn.appendChild(createCloseSvg());
+    closeBtn.addEventListener("click", event => {
+     event.stopPropagation();
+     try { info.closeBtn.click(); } catch (_) {}
+     scheduleSync(true);
+    });
+    row.appendChild(closeBtn);
+   }
+   listEl.appendChild(row);
+  }
+ }
+ function togglePopover(strip) {
+  if (openPopover && openPopover.strip === strip) { closePopover(true); return; }
+  closePopover(false);
+  if (!isNarrow() || !doc.body) return;
+  const backdrop = doc.createElement("div");
+  backdrop.className = "dsh-tavern-mobile-tab-backdrop";
+  backdrop.setAttribute("data-dsh-mobile-tab-backdrop", "true");
+  backdrop.setAttribute("data-swipe-ignore", "true");
+  backdrop.addEventListener("click", () => closePopover(false));
+  const popover = doc.createElement("div");
+  popover.className = "dsh-tavern-mobile-tab-popover";
+  popover.setAttribute("data-dsh-mobile-tab-popover", "true");
+  popover.setAttribute("data-swipe-ignore", "true");
+  popover.setAttribute("role", "dialog");
+  popover.setAttribute("aria-modal", "true");
+  popover.setAttribute("aria-label", tTabsTitle());
+  const head = doc.createElement("div");
+  head.className = "dsh-tavern-mobile-tab-popover-head";
+  const titleEl = doc.createElement("span");
+  titleEl.className = "dsh-tavern-mobile-tab-popover-title";
+  const addBtn = doc.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "dsh-tavern-mobile-tab-popover-add";
+  addBtn.textContent = `+ ${tNewTab()}`;
+  addBtn.addEventListener("click", () => {
+   const hostAdd = strip.querySelector("[data-dockkit-add-tab]");
+   closePopover(false);
+   if (hostAdd && typeof hostAdd.click === "function") {
+    try { hostAdd.click(); } catch (_) {}
+   }
+  });
+  head.appendChild(titleEl);
+  head.appendChild(addBtn);
+  const listEl = doc.createElement("div");
+  listEl.className = "dsh-tavern-mobile-tab-popover-list";
+  listEl.setAttribute("role", "list");
+  popover.appendChild(head);
+  popover.appendChild(listEl);
+  doc.body.appendChild(backdrop);
+  doc.body.appendChild(popover);
+  openPopover = { strip, backdrop, popover, listEl, titleEl, addBtn };
+  const st = stripStates.get(strip);
+  if (st && st.switcherBtn) st.switcherBtn.setAttribute("aria-expanded", "true");
+  renderPopoverList();
+  backGuard.sync();
+ }
+ function ensureSwitcherButton(strip, state) {
+  if (state.switcherBtn && state.switcherBtn.parentElement === strip) return state.switcherBtn;
+  const existing = strip.querySelector(":scope > [data-dsh-mobile-tab-switcher]");
+  if (existing) { state.switcherBtn = existing; return existing; }
+  const btn = doc.createElement("button");
+  btn.type = "button";
+  btn.setAttribute("data-dsh-mobile-tab-switcher", "true");
+  btn.setAttribute("data-swipe-ignore", "true");
+  btn.setAttribute("aria-haspopup", "dialog");
+  btn.setAttribute("aria-expanded", "false");
+  btn.hidden = true;
+  const countSpan = doc.createElement("span");
+  countSpan.className = "dsh-tavern-mobile-tab-count";
+  btn.appendChild(countSpan);
+  btn.appendChild(createChevronSvg());
+  btn.addEventListener("click", event => {
+   event.stopPropagation();
+   togglePopover(strip);
+  });
+  strip.appendChild(btn);
+  state.switcherBtn = btn;
+  return btn;
+ }
+ function cleanupStrip(strip, state) {
+  if (openPopover && openPopover.strip === strip) closePopover(false);
+  if (state.tabsEl && state.onScroll) state.tabsEl.removeEventListener("scroll", state.onScroll);
+  if (state.resizeObserver) { try { state.resizeObserver.disconnect(); } catch (_) {} }
+  if (state.switcherBtn) { try { state.switcherBtn.remove(); } catch (_) {} }
+  stripStates.delete(strip);
+ }
+ function syncOneStrip(strip) {
+  const tabsEl = strip.querySelector("[data-dockkit-strip-tabs]");
+  if (!tabsEl) return;
+  let state = stripStates.get(strip);
+  if (!state) {
+   state = { tabsEl: null, switcherBtn: null, onScroll: null, resizeObserver: null };
+   stripStates.set(strip, state);
+  }
+  if (state.tabsEl !== tabsEl) {
+   if (state.tabsEl && state.onScroll) state.tabsEl.removeEventListener("scroll", state.onScroll);
+   if (state.resizeObserver) { try { state.resizeObserver.disconnect(); } catch (_) {} state.resizeObserver = null; }
+   state.tabsEl = tabsEl;
+   state.onScroll = () => { syncTavernStripFade(tabsEl); };
+   tabsEl.addEventListener("scroll", state.onScroll, { passive: true });
+   if (typeof view.ResizeObserver === "function") {
+    state.resizeObserver = new view.ResizeObserver(() => { scheduleSync(); });
+    state.resizeObserver.observe(tabsEl);
+    state.resizeObserver.observe(strip);
+   }
+  }
+  const tabs = Array.from(tabsEl.querySelectorAll('[role="tab"]'));
+  const overflow = syncTavernStripFade(tabsEl);
+  const shouldShow = isNarrow() && (tabs.length >= TAVERN_TAB_SWITCHER_MIN_COUNT || (tabs.length >= 2 && overflow));
+  if (shouldShow) {
+   const btn = ensureSwitcherButton(strip, state);
+   const countEl = btn.querySelector(".dsh-tavern-mobile-tab-count");
+   const nextCount = String(tabs.length);
+   if (countEl && countEl.textContent !== nextCount) countEl.textContent = nextCount;
+   const nextAria = tTabsAria(tabs.length);
+   if (btn.getAttribute("aria-label") !== nextAria) btn.setAttribute("aria-label", nextAria);
+   if (btn.hidden) btn.hidden = false;
+   // 显示按钮后横宽可能略微收窄，复检一次边缘渐隐。
+   syncTavernStripFade(tabsEl);
+  } else {
+   if (state.switcherBtn && !state.switcherBtn.hidden) state.switcherBtn.hidden = true;
+   if (!isNarrow() && state.switcherBtn) {
+    try { state.switcherBtn.remove(); } catch (_) {}
+    state.switcherBtn = null;
+   }
+   if (openPopover && openPopover.strip === strip) closePopover(false);
+  }
+ }
+ function syncAll() {
+  rafId = 0;
+  if (disposed) return;
+  const connected = new Set(doc.querySelectorAll("[data-sidebar-right-panel] [data-dockkit-strip]"));
+  for (const [strip, state] of [...stripStates.entries()]) {
+   if (!connected.has(strip) || !strip.isConnected) cleanupStrip(strip, state);
+  }
+  for (const strip of connected) syncOneStrip(strip);
+  if (openPopover) renderPopoverList();
+ }
+ function scheduleSync(delayed = false) {
+  if (disposed) return;
+  if (delayed) {
+   if (syncTimer) view.clearTimeout(syncTimer);
+   syncTimer = view.setTimeout(() => { syncTimer = 0; syncAll(); }, 40);
+  }
+  if (rafId) return;
+  if (typeof view.requestAnimationFrame === "function") rafId = view.requestAnimationFrame(syncAll);
+  else rafId = view.setTimeout(syncAll, 0);
+ }
+ function isOwnMutation(records) {
+  for (let i = 0; i < records.length; i++) {
+   const target = records[i] && records[i].target;
+   if (!target || target.nodeType !== 1) return false;
+   if (target.closest && target.closest("[data-dsh-mobile-tab-popover], [data-dsh-mobile-tab-backdrop], [data-dsh-mobile-tab-switcher]")) continue;
+   return false;
+  }
+  return records.length > 0;
+ }
+ const observer = typeof view.MutationObserver === "function" && doc.body
+  ? new view.MutationObserver(records => { if (!isOwnMutation(records)) scheduleSync(); })
+  : null;
+ observer?.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "data-sidebar-right-open", "data-sidebar-right-panel", "data-state"] });
+ const onKeyDown = event => {
+  if (openPopover && event && event.key === "Escape") {
+   event.preventDefault();
+   event.stopPropagation();
+   closePopover(true);
+  }
+ };
+ const onResize = () => {
+  if (openPopover && !isNarrow()) closePopover(false);
+  scheduleSync();
+ };
+ view.addEventListener("keydown", onKeyDown, true);
+ view.addEventListener("resize", onResize, { passive: true });
+ if (narrow && narrow.addEventListener) narrow.addEventListener("change", onResize);
+ else if (narrow && narrow.addListener) narrow.addListener(onResize);
+ syncAll();
+ return () => {
+  disposed = true;
+  if (rafId) {
+   if (typeof view.cancelAnimationFrame === "function") view.cancelAnimationFrame(rafId);
+   else view.clearTimeout(rafId);
+   rafId = 0;
+  }
+  if (syncTimer) { view.clearTimeout(syncTimer); syncTimer = 0; }
+  closePopover(false);
+  backGuard.dispose();
+  observer?.disconnect();
+  for (const [strip, state] of [...stripStates.entries()]) cleanupStrip(strip, state);
+  view.removeEventListener("keydown", onKeyDown, true);
+  view.removeEventListener("resize", onResize);
+  if (narrow && narrow.removeEventListener) narrow.removeEventListener("change", onResize);
+  else if (narrow && narrow.removeListener) narrow.removeListener(onResize);
+ };
+}
 function registerTavernPhonePanel(ctx) {
  registerTavernPhoneLeftDrawer(ctx);
  ctx.inject(["sidebarRight"], injected => {
@@ -798,10 +1184,11 @@ function registerTavernPhonePanel(ctx) {
    else if (narrow.addListener) narrow.addListener(onNarrowChange);
    schedule();
    const stopSwipe = installTavernPhonePanelSwipe({ view, doc: document, narrow, isOpen: isFullscreenOpen, collapse });
+   const stopTabStrip = installTavernPhoneTabStrip({ view, doc: document, narrow });
    const stopBottom = tavernPhoneBottomGuard(ctx, view, () => gestureAt);
    return () => {
     disposed = true; if (timer) view.clearTimeout(timer);
-    stopList?.(); stopSwipe(); stopBottom(); backGuard.dispose();
+    stopList?.(); stopSwipe(); stopTabStrip(); stopBottom(); backGuard.dispose();
     panelObserver?.disconnect(); bodyObserver?.disconnect(); observedPanel = null;
     view.removeEventListener("pointerdown", gesture, true); view.removeEventListener("keydown", gesture, true);
     if (narrow.removeEventListener) narrow.removeEventListener("change", onNarrowChange);

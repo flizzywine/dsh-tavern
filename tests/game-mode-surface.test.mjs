@@ -192,7 +192,7 @@ test('a declared start that fails shows the lobby with the error, to try again',
   } finally { await close() }
 })
 
-test('dedicated game page holds Windows Desktop fullscreen while open and releases it on return', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
+test('dedicated game page stays out of Windows Desktop fullscreen and clears the titlebar', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
   const source = await readFile(new URL('../tavern-plugin/src/client/features/reply-observer.js', import.meta.url), 'utf8')
   const surface = source.slice(source.indexOf('function TavernGameModeSurface('), source.indexOf('function TavernComposerSlot('))
   const inlineField = await readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8')
@@ -239,20 +239,17 @@ test('dedicated game page holds Windows Desktop fullscreen while open and releas
       );
     ` })
     await page.getByRole('dialog', { name: '专属游玩页面' }).waitFor()
-    await page.waitForFunction(() => window.fsLog.length === 1)
-    assert.deepEqual(await page.evaluate(() => window.fsLog), ['enter'])
-    // Fallback offset when not in fullscreen: below the 40px Windows titlebar overlay.
+    assert.deepEqual(await page.evaluate(() => window.fsLog), [])
+    // Offset below the 40px Windows titlebar overlay instead of entering fullscreen.
     const topOutsideFullscreen = await page.evaluate(() => {
       const dialog = document.querySelector('.dsh-tavern-game-page')
       return getComputedStyle(dialog).top
     })
     assert.equal(topOutsideFullscreen, '40px')
     await page.getByRole('button', { name: '返回酒馆', exact: true }).click()
-    await page.waitForFunction(() => window.fsLog.length === 2)
-    assert.deepEqual(await page.evaluate(() => window.fsLog), ['enter', 'exit'])
     await page.getByRole('button', { name: '返回游戏页面', exact: true }).click()
-    await page.waitForFunction(() => window.fsLog.length === 3)
-    assert.deepEqual(await page.evaluate(() => window.fsLog), ['enter', 'exit', 'enter'])
+    await page.getByRole('dialog', { name: '专属游玩页面' }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.fsLog), [])
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })

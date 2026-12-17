@@ -1,11 +1,11 @@
 {
-  "versionCode": 16,
-  "versionName": "v3.5-rc10",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.5/dsh-tavern-beta-v3.5-rc10.apk",
-  "sha256": "a8e05425f0db2d8f3cb6c617b9f1486666e98da70ef0ce9cebb16d1be02c4f9b",
-  "size": 546733433,
+  "versionCode": 18,
+  "versionName": "v3.7-rc2",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc2.apk",
+  "sha256": "738edadf0150f0c646923c328a4147ed86dbdad087884794165964dd3e5fd727",
+  "size": 559128002,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "合并 dsh-agy-link 插件到 APK 主更新按钮，上游切换为 bigmalove/dsh-agy-link，后续支持 APK 内热更新与自动回滚",
-  "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.5"
+  "notes": "基于 v3.7 最新版本：优化 DSH 0.3 运行时在 APK 下的启动缓存、冗余插件与 WebView 渲染热路径；为 DSH 原生卡按需隔离 ST 兼容层并优化虚拟 DOM 滚动；修复移动端顶栏标签裁切、+ 按钮右飘与非激活图标隐藏问题，新增右栏多标签下拉总览；兼容 OPPO/ColorOS 线性马达探测并支持流式微震手动覆写",
+  "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }

@@ -462,7 +462,7 @@
 				apiVersion: 13,
 				// Tavern's own controls (apiVersion 9), so a plugin's UI looks and behaves like Tavern's: Slider, Segmented,
 				// Switch, SearchBox, Icon (Tavern's icon names), Spinner, EmptyState. Same props as Tavern uses (inline-field.js).
-				get components() { return Object.freeze({ Slider: Slider, Segmented: Segmented, Switch: Switch, SearchBox: SearchBox, Icon: Icon, Spinner: Spinner, EmptyState: EmptyState }); },
+				get components() { return Object.freeze({ Slider: Slider, Segmented: Segmented, Switch: Switch, SearchBox: SearchBox, Icon: Icon, Spinner: Spinner, EmptyState: EmptyState, DecisionModelField: DecisionModelField }); },
 				// A small tool in a game's header (apiVersion 9), beside the music player: render({ gameId, menu }) returns
 				// React; on a phone the header folds into the ⋯ menu, where render runs with menu: true and draws a menu row.
 				registerHeaderTool(input) {
@@ -1082,8 +1082,6 @@
 						container.setAttribute("role", "dialog");
 						container.setAttribute("aria-modal", "true");
 						document.body.append(container);
-						// it covers the window: full screen on the Windows Desktop while open (holdWindowFullscreen, inline-field.js)
-						const unhold = holdWindowFullscreen();
 						const root = require("react-dom/client").createRoot(container);
 						let closed = false;
 						function onKey(event) { if (event.key === "Escape" && input.dismissible !== false) { event.stopPropagation(); handle.close(); } }
@@ -1092,7 +1090,6 @@
 							if (closed) return;
 							closed = true;
 							document.removeEventListener("keydown", onKey, true);
-							unhold();
 							root.unmount();
 							container.remove();
 							if (input.onClose) try { input.onClose(); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }

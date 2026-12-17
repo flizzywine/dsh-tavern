@@ -88,3 +88,52 @@ test('写了意见才改写：正文（含编辑标记）随请求送出并带�
   assert.ok(sent.includes('<rewrite_request>'))
   assert.equal(h.chat.messages[2].text, '新正文')
 })
+
+test('chatBackedPlay 下重生成提取的前台候选项直接绑定本次生成轮的真实消息 ID', async () => {
+  const h = harness(rows({ text: '旧正文' }))
+  h.options.chatBackedPlay = true
+  const choicesBlock = '\n<story_choices>\n{"actions":["继续探查","转身离开","低声试探","原地不动"],"scene":"天色转暗"}\n</story_choices>'
+  h.agent.whenIdle = async () => {
+    const turn = ++h.agent.phase.lastTurn
+    h.agent.input = h.agent.input || { content: [{ type: 'text', text: '' }] }
+    h.session.append('turn/start', { turn })
+    h.session.append('user/message', { ...h.agent.input, turn }, { surfaceOp: 'append' })
+    h.session.append('assistant/message', {
+      turn, step: 1,
+      message: {
+        id: 'tavern-tool-reply:regen-turn-' + turn,
+        role: 'assistant',
+        source: { kind: 'model', provider: 'dsh-tavern', model: 'reply-projection' },
+        content: [{ type: 'text', text: '重生成的新正文' + choicesBlock }]
+      }
+    }, { surfaceOp: 'append' })
+    h.session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+
+  await h.create().regenerate('', '', 'session')
+  assert.equal(h.chat.messages[2].text, '重生成的新正文')
+  assert.equal(h.chat.candidates?.messageId, 'tavern-tool-reply:regen-turn-3')
+  assert.equal(h.chat.candidates?.choices?.length, 5)
+  assert.equal(h.chat.regeneratedDshTurns?.['2'], 3)
+
+  // 若下一次重生成没有带出 <story_choices>，不应残留上一版的候选项
+  h.agent.whenIdle = async () => {
+    const turn = ++h.agent.phase.lastTurn
+    h.agent.input = h.agent.input || { content: [{ type: 'text', text: '' }] }
+    h.session.append('turn/start', { turn })
+    h.session.append('user/message', { ...h.agent.input, turn }, { surfaceOp: 'append' })
+    h.session.append('assistant/message', {
+      turn, step: 1,
+      message: {
+        id: 'plain-regen-turn-' + turn,
+        role: 'assistant',
+        source: { kind: 'model', provider: 'fixture', model: 'fixture' },
+        content: [{ type: 'text', text: '不带候选的新正文' }]
+      }
+    }, { surfaceOp: 'append' })
+    h.session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+  await h.create().regenerate('', '', 'session')
+  assert.equal(h.chat.messages[2].text, '不带候选的新正文')
+  assert.equal(h.chat.candidates ?? null, null)
+})

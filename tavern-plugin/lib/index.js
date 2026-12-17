@@ -40,6 +40,8 @@ import { createPluginAssets } from './domain/plugin-assets.js'
 import { createPluginPackAssets } from './domain/plugin-pack-assets.js'
 import { registerModelStreamHooks } from './hooks/model-stream.js'
 import { registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
+import { registerAndroidNativeEventBridge } from './android-native-events.js'
+import { isSurfaceEditTurn } from './domain/session-events.js'
 import { createNarrativeDamper } from './domain/narrative-damper.js'
 import { createDamperSettings } from './domain/damper-settings.js'
 import { registerGameplayTools } from './tools/gameplay.js'
@@ -138,7 +140,8 @@ import { acquireHostSession, readHostSessionEvents, withHostAgent } from './host
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createBackgroundAgentRunner, executeBackgroundCompaction } from './background-agent-runner.js'
-import { lastUserMessageOf, resolveRuntimePresetMacros } from './domain/runtime-presets.js'
+import { modelMacroValues, presetMacroContext, presetModelContext, resolveRuntimePresetMacros } from './domain/runtime-presets.js'
+import { deriveMessageContext } from './domain/tavern-macro-engine.js'
 import { readUpdateDiagnostics } from '../../bin/update-diagnostics.mjs'
 import { CANDIDATE_SUBMIT_TOOL, FOREGROUND_CHOICES_OPEN_TAG, SCRIPT_POINT_TOOL, SCRIPT_READ_TOOL, createCandidateGenerator, extractForegroundStoryChoices, foregroundCandidatePrompt } from './domain/candidate-generation.js'
 import { createPluginMedia } from './domain/plugin-media.js'
@@ -348,8 +351,9 @@ export function createLazyApplicationUpdater({ dataRoot, options, load = () => i
   let applicationUpdaterPromise = null
   const loadApplicationUpdater = () => (applicationUpdaterPromise ??= Promise.resolve().then(load).then(({ createApplicationUpdater }) => createApplicationUpdater(options)))
   return {
-    check: async () => (await loadApplicationUpdater()).check(),
-    start: async () => (await loadApplicationUpdater()).start(),
+    check: async (...args) => (await loadApplicationUpdater()).check(...args),
+    start: async (...args) => (await loadApplicationUpdater()).start(...args),
+    setUpdateSource: async (...args) => (await loadApplicationUpdater()).setUpdateSource(...args),
     inspectOffline: async (...args) => (await loadApplicationUpdater()).inspectOffline(...args),
     startOffline: async (...args) => (await loadApplicationUpdater()).startOffline(...args),
     cancel: async () => (await loadApplicationUpdater()).cancel(),
@@ -729,9 +733,11 @@ export async function apply(ctx, config) {
     const m = mode || 'story'
     return m === 'story' || m === 'script' ? 'play' : 'card'
   }
-  function renderCardText(text, card, macroState = {}) {
+  function renderCardText(text, card, macroState = {}, chat, turnMacros) {
     const result = projectAgentContent(text, {
-      charName: str(card && card.name),
+      ...presetMacroContext(chat, card),
+      messages: chat?.messages,
+      ...turnMacros,
       macroState
     })
     macroState.userName = result.macroState.userName
@@ -770,7 +776,7 @@ export async function apply(ctx, config) {
     getGlobalEnabledPackIds:() => ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || []})
   const dialogueBubbles = cardStage.bubbles
   const stageRuntime = await createOptionalStage({ctx, cardStorage, cardStage, measure:(name,run)=>requestPerformance.stage(name,run), modelSlots, presentationObservers, resolveSlot, readCardWorkspace:readSharedCardWorkspace, coordinationEvents, sessionSignals,
-    assetEngineSettings, ensureStage:() => stageSwitch.ensure(),
+    assetEngineSettings, decisionSettings:() => requireDamperSettings(), ensureStage:() => stageSwitch.ensure(),
     // The mods' stage contributions (their host extensions) and the stage reads a mod's stage service scopes its chat with.
     modStageContributions, stageReads:Object.freeze({readCarries:stageReadCarries, readScope:stageReadScope, markRead:markStageRead})}, {enabled:false,onStatus:status=>sessionSignals.publish('plugin:dsh-tavern-stage',{kind:'plugin-lifecycle',version:status+':'+Date.now()+':'+Math.random()})})
 
@@ -1278,9 +1284,14 @@ export async function apply(ctx, config) {
       load: digest => presetLibrary.snapshotDocuments.load(digest), readPreset, readDocument: readPresetDocument
     })
   }
+  async function resolveHelperModel(sessionId, maxTokens, needsBudget, signal) {
+    const selection = backgroundModelSelection(await backgroundConfigForSession(sessionId))
+    const macros = await modelMacroValues({ ...selection, maxTokens }, needsBudget, llm, signal)
+    return { selection, ...macros }
+  }
   const { openingPreparation, getCardOpenings, beginOpeningPreparation } = createCardOpeningRuntime({
     readCard, worldBooks, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
-    helperGenerationPreset, callModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime,
+    helperGenerationPreset, callModel, resolveHelperModel, readTavernSettings, requestPerformance, performanceDiagnostics, fullTemplateRuntime,
     writeGate: cardWriteGate, readCardImageProjection: castAssets.cardImageProjection
   })
   ctx.effect(() => () => openingPreparation.dispose())
@@ -1655,7 +1666,7 @@ export async function apply(ctx, config) {
     }, {source:'foreground.capabilities',touchUpdatedAt:false,assertCurrent:options?.assertCurrent})
   })
   ctx.effect(() => () => foregroundCapabilities.dispose(), 'dsh-tavern: foreground capabilities')
-  const playCardSnapshots = createPlayCardSnapshots({ worldBooks, planner: contextPlanner, readCard: readChatCard, readLatestCard, writeChat, updateChat })
+  const playCardSnapshots = createPlayCardSnapshots({ worldBooks, planner: contextPlanner, readCard: readChatCard, readLatestCard, writeChat, updateChat, readRegexScripts: replyRegexScripts })
   const ensurePlayCardSnapshot = playCardSnapshots.ensure
   async function mvuForegroundPolicyFor(chat, sessionId = chat?.sessionId) {
     if (!chat || !['story', 'script'].includes(chat.mode || 'story')) return null
@@ -1763,14 +1774,20 @@ export async function apply(ctx, config) {
     return damperSettingsService
   }
   const worldbookFileHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow, pageSize: 1 })
+  function foregroundMacroSelection(sessionId, session = agentRegistry.get(sessionId)?.session) {
+    const state = session && ctx.get('sessionProjections')?.stateOf?.(session, 'modelSelection')
+    return state?.pending ?? session?.requestHeader?.()?.config ?? state?.lastUsed ?? modelSelection(sessionId)
+  }
   const playWorldbooks = installWorldbookHost(ctx, {
     directory: path.join(dataRoot, 'worldbook-files'),
     worldBooks, readChatCard,
+    readRegexScripts: replyRegexScripts,
+    resolveWorldbookBudget: (chat, signal) => modelMacroValues(foregroundMacroSelection(chat.sessionId), true, llm, signal),
     readHeader: sessionId => chatHeaderForSession(sessionId, ['mode']),
     async readChat(sessionId) {
       const selected = await worldbookFileHistory.forSession(sessionId, {
         lastAssistant: true, messageFields: ['role', 'turn'],
-        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState']
+        headerFields: ['mode', 'cardPath', 'cardName', 'cardDefinitionSnapshot', 'openingWorldbookSnapshot', 'worldBookVirtualState', 'macroState', 'storyGraphState', 'runtimePresetSnapshot', 'regexOverrides']
       })
       return selected ? normalizeChat(selected.chat) : chatForSession(sessionId)
     },
@@ -1825,7 +1842,6 @@ export async function apply(ctx, config) {
     ownsChat: async id => Boolean(await chatHeaderForSession(id, []))
   })
   const runtimePresetSnapshots = new Map()
-  const backgroundPresetSeeds = new Map()
   // The stage director runs beside the game's background work: a game-wide stop or progress read leaves it alone.
   const parallelBackgroundTasks = ['stage-director']
   // Reuse a fixed catalog of background registrations. Assembly selects the tools for each task.
@@ -1928,17 +1944,14 @@ export async function apply(ctx, config) {
     },
     resolveRuntimePresetSnapshot: async function (input) {
       const parentSessionId = str(input && input.sessionId)
-      const agentSessionId = str(input && input.agentSessionId) || parentSessionId
       if (!parentSessionId) return null
       const presetOpt = input && input.preset
       if (presetOpt === 'off' || presetOpt === false) {
-        backgroundPresetSeeds.delete(agentSessionId)
         return null
       }
       if (presetOpt === undefined) {
         const config = await backgroundConfigForSession(parentSessionId)
         if (config?.backgroundTasks?.preset !== true) {
-          backgroundPresetSeeds.delete(agentSessionId)
           return null
         }
       }
@@ -1955,20 +1968,11 @@ export async function apply(ctx, config) {
         rawSnapshot = await resolveChatRuntimePreset(chat)
       }
       if (!rawSnapshot) return null
-      const turn = Math.max(0, Number(input && input.turn) || 0)
-      const step = Math.max(1, Number(input && input.step) || 1)
-      const currentSeed = backgroundPresetSeeds.get(agentSessionId)
-      const randomSeed = step > 1 && currentSeed && currentSeed.turn === turn
-        ? currentSeed.seed
-        : randomUUID()
-      if (step === 1 || !currentSeed || currentSeed.turn !== turn) {
-        backgroundPresetSeeds.set(agentSessionId, { turn, seed: randomSeed })
-      }
       return resolveRuntimePresetMacros(rawSnapshot, {
-        charName: chat.cardName,
-        macroState: chat.macroState,
-        lastUserMessage: lastUserMessageOf(chat),
-        randomSeed
+        ...presetMacroContext(chat),
+        ...await presetModelContext(rawSnapshot, input.selection || backgroundModelSelection(chat), llm, input.signal),
+        messageContext: deriveMessageContext({ messages: chat.messages }),
+        lastGenerationType: input.operation, randomSeed: randomUUID(), now: Date.now()
       }).snapshot
     },
     stageRuntimePresetSnapshot: function (input) {
@@ -2326,7 +2330,8 @@ export async function apply(ctx, config) {
     return chatId === undefined ? chatForSession(sessionId) : readChat(chatId)
   }
   const narrativeDamper = createNarrativeDamper({
-    getConfig: async () => (await readTavernSettings()).narrativeDamper,
+    getConfig: (slot = 'damperDecision') => resolveSlot('dsh.core',slot),
+    getConnection: async provider => (await readTavernSettings()).decisionConnections[provider],
     credentials: () => ctx.get('credentials')
   })
   damperSettingsService = createDamperSettings({ readTavernSettings, updateTavernSettings, damper: narrativeDamper })
@@ -2466,8 +2471,8 @@ export async function apply(ctx, config) {
       prepare: prepareWorkspace,
       commit: commitWorkspace
     },
-    renderMacros: function (text, chat) {
-      return renderCardText(text, { name: chat.cardName }, chat.macroState)
+    renderMacros: function (text, chat, turnMacros) {
+      return renderCardText(text, chat.cardDefinitionSnapshot || { name: chat.cardName }, chat.macroState, chat, turnMacros)
     },
     pluginTurnContext: (...args) => prepStage('prep.pluginContext', () => projectPluginTurnContext(...args)),
     projectUserTemplate: input => prepStage('prep.userTemplate', async () => {
@@ -2622,7 +2627,7 @@ export async function apply(ctx, config) {
       projectPluginTurnContext, pluginApi, readPromptTemplateGlobalVariables, readCardExtensions, runtimePrompt
     }),
     prepareRegenerationReply: async ({ text, hostRegex, regexChat, pluginRegexScripts, projectionWarning }) =>
-      projectPluginBody(text, { hostRegex, pluginRegexScripts, projectionWarning, regexScripts: hostRegex ? await replyRegexScripts(regexChat) : undefined }),
+      projectPluginBody(text, { hostRegex, regexChat, pluginRegexScripts, projectionWarning, regexScripts: hostRegex ? await replyRegexScripts(regexChat) : undefined }),
     notifyRegeneration: (sessionId, { turn }) => { clearLiveDamperState(sessionId); notifyPluginTimeline(sessionId, 'regenerate', { turn }) },
     present: presentStory,
     trace: requestPerformance,
@@ -2974,7 +2979,7 @@ export async function apply(ctx, config) {
     }),
     createTemplateHandlers({
       agentRegistry, autoChoices, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
-      fullTemplateRuntime, helperGenerationPreset, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
+      fullTemplateRuntime, helperGenerationPreset, resolveHelperModel, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
       pagesInFront, pageInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,
       sessionViews, str, tavernScriptDispatch, tavernScriptHostAdapter, updateChat, worldBooks,
       serverScriptsNeeded: serverScriptSessionBusy,
@@ -3394,6 +3399,10 @@ export async function apply(ctx, config) {
       historyLayout: resolveActiveHistoryLayout,
       systemAppend: sessionId => resolveSystemAppend(sessionId),
       stagedRequests: runtimePresetSnapshots,
+      resolveMacroModel(snapshot, { sessionId, payload }) {
+        const target = foregroundMacroSelection(sessionId, payload.agent?.session)
+        return presetModelContext(snapshot, target, llm, payload.signal)
+      },
       modeFor: async function (sessionId) { return await turnOrchestrator.modeFor(sessionId) },
       readRequestHistoryChat: async function (sessionId, currentChat, _session, startIndex = 0) {
         const chatId = currentChat?.id || (await readSessionMap())[str(sessionId)]
@@ -3561,6 +3570,15 @@ export async function apply(ctx, config) {
     turnOrchestrator,
     userMessageForTurn,
     chatBackedPlay: true,
+  })
+  registerAndroidNativeEventBridge({
+    ctx,
+    backgroundAgentRunner,
+    isSurfaceEditTurn,
+    resolveSessionTitle: async sessionId => {
+      const chat = await hookChatForSession(sessionId)
+      return chat?.title || chat?.name || ''
+    },
   })
 
   // ---------- 模型可选工具 ----------

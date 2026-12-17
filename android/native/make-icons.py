@@ -79,6 +79,9 @@ open(os.path.join(res, 'values/styles.xml'), 'w').write(
     '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
     '        <item name="android:windowLightStatusBar">true</item>\n'
     '        <item name="android:windowLightNavigationBar">true</item>\n'
+    '        <item name="android:windowLayoutInDisplayCutoutMode">always</item>\n'
+    '        <item name="android:enforceStatusBarContrast">false</item>\n'
+    '        <item name="android:enforceNavigationBarContrast">false</item>\n'
     '    </style>\n</resources>\n')
 open(os.path.join(res, 'values-night/styles.xml'), 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
@@ -91,5 +94,8 @@ open(os.path.join(res, 'values-night/styles.xml'), 'w').write(
     '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
     '        <item name="android:windowLightStatusBar">false</item>\n'
     '        <item name="android:windowLightNavigationBar">false</item>\n'
+    '        <item name="android:windowLayoutInDisplayCutoutMode">always</item>\n'
+    '        <item name="android:enforceStatusBarContrast">false</item>\n'
+    '        <item name="android:enforceNavigationBarContrast">false</item>\n'
     '    </style>\n</resources>\n')
 print('icons ->', res)

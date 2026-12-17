@@ -1,7 +1,23 @@
 import { readFile, appendFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
-export async function refreshCdn({ repo, branch, manifest, request = fetch, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = console.log }) {
+const ENTRYPOINT_SCRIPTS = ['install.ps1', 'install.sh', 'android/setup.sh']
+
+export function selectPurgeFiles(manifest, previousManifest) {
+  if (!previousManifest || !Array.isArray(previousManifest.files) || !Array.isArray(manifest?.files)) {
+    return [...ENTRYPOINT_SCRIPTS, 'dsh-tavern-runtime.json']
+  }
+  const prevMap = new Map(previousManifest.files.map(file => [String(file?.path || ''), String(file?.sha256 || '').toLowerCase()]))
+  const currMap = new Map(manifest.files.map(file => [String(file?.path || ''), String(file?.sha256 || '').toLowerCase()]))
+  const changed = ENTRYPOINT_SCRIPTS.filter(file => {
+    const curr = currMap.get(file)
+    const prev = prevMap.get(file)
+    return !curr || !prev || curr !== prev
+  })
+  return [...changed, 'dsh-tavern-runtime.json']
+}
+
+export async function refreshCdn({ repo, branch, manifest, previousManifest = null, request = fetch, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = console.log }) {
   const dist = `runtime-archive-${branch}`
   let reset = 0
   const get = async url => {
@@ -9,7 +25,8 @@ export async function refreshCdn({ repo, branch, manifest, request = fetch, slee
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     return response
   }
-  for (const file of ['install.ps1', 'install.sh', 'android/setup.sh', 'dsh-tavern-runtime.json']) {
+  const purgeFiles = selectPurgeFiles(manifest, previousManifest)
+  for (const file of purgeFiles) {
     try {
       const result = await (await get(`https://purge.jsdelivr.net/gh/${repo}@${dist}/${file}`)).json()
       for (const value of Object.values(result.paths || {})) {
@@ -51,7 +68,16 @@ export async function refreshCdn({ repo, branch, manifest, request = fetch, slee
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    await refreshCdn({ repo: process.env.GITHUB_REPOSITORY, branch: process.env.GITHUB_REF_NAME, manifest: JSON.parse(await readFile('dsh-tavern-runtime.json', 'utf8')) })
+    const prevIdx = process.argv.indexOf('--previous-manifest')
+    let previousManifest = null
+    if (prevIdx !== -1 && process.argv[prevIdx + 1]) {
+      try {
+        previousManifest = JSON.parse(await readFile(process.argv[prevIdx + 1], 'utf8'))
+      } catch {
+        previousManifest = null
+      }
+    }
+    await refreshCdn({ repo: process.env.GITHUB_REPOSITORY, branch: process.env.GITHUB_REF_NAME, manifest: JSON.parse(await readFile('dsh-tavern-runtime.json', 'utf8')), previousManifest })
   } catch (error) {
     const advisory = process.argv.includes('--best-effort') && error.code === 'CDN_SYNC_UNVERIFIED'
     console.error(`::${advisory ? 'warning' : 'error'}::${error.message}`)

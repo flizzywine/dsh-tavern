@@ -226,14 +226,18 @@
             });
         }
 
-		function installTavernTrustedHostFacade(host, frameWindow, priority, names) {
+		function installTavernTrustedHostFacade(host, frameWindow, priority, names, options) {
 			// A visible mount root supports legacy host detection and panel mounting.
 			// Never fake send_textarea: scripts must reach the real composer.
-			const virtualDomBridge = (host && host.__dshStCompat && host.__dshStCompat.virtualDom && typeof host.__dshStCompat.virtualDom.install === 'function')
-				? host.__dshStCompat.virtualDom
-				: (host && host.__dshStVirtualDomBridge && typeof host.__dshStVirtualDomBridge.install === 'function')
-					? host.__dshStVirtualDomBridge
-					: (typeof installStVirtualDomHost === 'function' ? { install: installStVirtualDomHost } : null);
+			// DSH 原生卡的普通消息 iframe 不需要 ST 虚拟宿主 DOM，按 options.virtualDom 按需挂载。
+			const mountVirtualDom = !options || options.virtualDom !== false;
+			const virtualDomBridge = mountVirtualDom
+				? ((host && host.__dshStCompat && host.__dshStCompat.virtualDom && typeof host.__dshStCompat.virtualDom.install === 'function')
+					? host.__dshStCompat.virtualDom
+					: (host && host.__dshStVirtualDomBridge && typeof host.__dshStVirtualDomBridge.install === 'function')
+						? host.__dshStVirtualDomBridge
+						: (typeof installStVirtualDomHost === 'function' ? { install: installStVirtualDomHost } : null))
+				: null;
 			const virtualDomHandle = virtualDomBridge && host && host.document && host.document.createElement
 				? virtualDomBridge.install({ window: host, document: host.document })
 				: null;

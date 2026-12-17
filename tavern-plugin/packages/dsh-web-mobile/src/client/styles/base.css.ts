@@ -315,7 +315,7 @@ export const BASE_CSS = `
    the safe-area inset moves it below the notch too. */
 [data-mobile-nav="fab"] {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  top: calc(var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px);
   left: 10px;
   z-index: 21;
   display: inline-flex;
@@ -352,7 +352,7 @@ export const BASE_CSS = `
    hit boxes. Keep the reveal slide shorter than the right gutter. */
 [data-mobile-nav="chat-jump"] {
   position: absolute;
-  right: calc(3px + env(safe-area-inset-right, 0px));
+  right: calc(3px + var(--dsha-safe-area-inset-right, env(safe-area-inset-right, 0px)));
   z-index: 21;
   display: flex;
   flex-direction: column;

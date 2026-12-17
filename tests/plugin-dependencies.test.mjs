@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -60,6 +60,20 @@ test('pnpm uses the selected host and its peer graph without writing workspace p
   assert.equal(existsSync(hook), false)
   assert.equal(deps.find(dep => dep.name === '@deepseek-ai/dsh-agent').directory, realpathSync(f.packages['@deepseek-ai/dsh-agent']))
   assert.equal(readFileSync(path.join(f.pluginDirectory, 'pnpm-workspace.yaml'), 'utf8'), f.original)
+})
+
+test('原地重连宿主依赖只换链接，不删除链接指向的宿主包内容', async t => {
+  const f = fixture(t, { links: true })
+  const nodeModules = path.join(f.pluginDirectory, 'node_modules')
+  mkdirSync(path.join(nodeModules, '@deepseek-ai'), { recursive: true })
+  writeFileSync(path.join(nodeModules, '.modules.yaml'), 'storeDir: fixture\n')
+  // An earlier install left links into the same host: the desktop case after a fingerprint change.
+  for (const [name, directory] of Object.entries(f.packages)) symlinkSync(directory, path.join(nodeModules, ...name.split('/')), 'junction')
+  await installPluginDependencies({ ...f, host: 'desktop', env: { DSH_DESKTOP_DSH_BOOTSTRAP: f.bootstrap }, run() { assert.fail('原地重连不调用 pnpm') } })
+  for (const [name, directory] of Object.entries(f.packages)) {
+    assert.equal(existsSync(path.join(directory, 'package.json')), true, `${name} host package kept`)
+    assert.equal(realpathSync(path.join(nodeModules, ...name.split('/'))), realpathSync(directory))
+  }
 })
 
 test('pnpm fails once without touching workspace or leaving the hook behind', async t => {

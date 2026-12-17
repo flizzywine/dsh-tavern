@@ -31,7 +31,10 @@ function targetOptions(options, isMarkdown) {
     placement: options.placement,
     isMarkdown,
     isEdit: options.isEdit,
-    depth: options.depth
+    depth: options.depth,
+    ...(options.charName !== undefined ? { charName: options.charName } : {}),
+    ...(options.userName !== undefined ? { userName: options.userName } : {}),
+    ...(options.macroState !== undefined ? { macroState: options.macroState } : {})
   }
 }
 
@@ -45,10 +48,10 @@ export function projectProcessedReply(value) {
     displayParts: display.parts, warnings: display.warnings, applied: { session: [], display: [] } }
 }
 
-export function projectPluginReply(value, { hostRegex, regexScripts, pluginRegexScripts } = {}) {
+export function projectPluginReply(value, { hostRegex, regexScripts, pluginRegexScripts, charName, macroState } = {}) {
   if (hostRegex !== true && pluginRegexScripts === undefined) return projectProcessedReply(value)
   const scripts = [...(pluginRegexScripts || []), ...(hostRegex === true ? regexScripts || [] : [])]
-  return projectReplyLayers(value, { regexScripts: scripts, placement: 2, isEdit: false, depth: 0, resolveIdentity: false })
+  return projectReplyLayers(value, { regexScripts: scripts, placement: 2, isEdit: false, depth: 0, resolveIdentity: false, charName, macroState })
 }
 
 /**

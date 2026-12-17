@@ -1,6 +1,7 @@
 import { desktopElectronExecutable, desktopHostAnchors, desktopResourcesRoot, isAsarPath } from './desktop-host-paths.mjs'
 import { desktopResourceHostAnchors } from '../tavern-plugin/lib/domain/host-package-resolution.js'
 import { canReusePluginHostDependencies, HOST_DEPS_STAMP, writePluginHostDependencyStamp } from './dependency-fingerprint.mjs'
+import { removeTreeSync } from './portable-fs.mjs'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -356,7 +357,9 @@ function tryRelinkHostDependenciesInPlace({ pluginDirectory, dependencies, finge
   for (const { name, directory } of dependencies) {
     const linkPath = path.join(nodeModules, ...name.split('/'))
     mkdirSync(path.dirname(linkPath), { recursive: true })
-    rmSync(linkPath, { recursive: true, force: true })
+    // The old entry is a junction into the DSH runtime: recursive rmSync of Electron's Node 24.21 empties the
+    // runtime package through it on Windows; removeTreeSync unlinks a link without following it.
+    removeTreeSync(linkPath)
     const target = platform === 'win32'
       ? path.resolve(directory)
       : path.relative(path.dirname(linkPath), path.resolve(directory))

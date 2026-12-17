@@ -334,6 +334,7 @@ export function createTransferCatalog(deps) {
           return { id: entry.id, scriptName: entry.name, findRegex: entry.findRegex, replaceString: entry.replaceString,
             trimStrings: entry.trimStrings || [], placement: entry.placement || [], disabled: entry.enabled !== true,
             markdownOnly: entry.markdownOnly === true, promptOnly: entry.promptOnly === true, runOnEdit: entry.runOnEdit === true,
+            substituteRegex: entry.substituteRegex === null || entry.substituteRegex === undefined ? 0 : entry.substituteRegex,
             minDepth: entry.minDepth === undefined ? null : entry.minDepth, maxDepth: entry.maxDepth === undefined ? null : entry.maxDepth }
         })
       ensureWildcardTotal(regexKeys, scripts.length)

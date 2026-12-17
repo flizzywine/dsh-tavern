@@ -14,6 +14,17 @@ import { createStoryTranscriptReader, storyTranscriptMessageFields } from '../ta
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
 
+test('Gemini 官方和兼容接口默认使用 Decision 2，保留显式指定的模型与阈值', () => {
+  for (const provider of ['gemini', 'gemini-compatible']) {
+    const config = { provider, baseUrl: provider === 'gemini' ? '' : 'https://example.com' }
+    assert.equal(presentTavernSettings({ narrativeDamper: config }, {}).narrativeDamper.model, 'gemini-decision-2')
+    const saved = applyTavernSettingsPatch({}, { narrativeDamper: { ...config, model: 'custom-decision', godmodeThreshold: 0.81 } })
+    const { narrativeDamper } = presentTavernSettings(saved, {})
+    assert.equal(narrativeDamper.model, 'custom-decision')
+    assert.equal(narrativeDamper.godmodeThreshold, 0.81)
+  }
+})
+
 function createMemoryCredentials(initialEnv = {}) {
   const stored = new Map()
   const env = new Map(Object.entries(initialEnv))
@@ -242,7 +253,7 @@ test('决策接口返回 404 或 405 时，连接测试、回合和插件判定�
   assert.deepEqual(calls, Array.from({ length: 6 }, () => ['https://proxy.example.com/v1/decisions', 'POST']))
 })
 
-test('gemini-decision-1 前置裁定：R18 送审脱敏投影、400 敏感词二次骨架兜底、场景变化直通与缓存复用', async () => {
+test('gemini-decision-2 前置裁定：R18 送审脱敏投影、400 敏感词二次骨架兜底、场景变化直通与缓存复用', async () => {
   const creds = createMemoryCredentials({ GEMINI_API_KEY: 'key-abc' })
   let config = { ...defaultNarrativeDamperConfig(), enabled: true }
   const sentBodies = []
@@ -1193,7 +1204,8 @@ test('judge：Gemini 协议支持 noul/score/choice 混合题目、脱敏开关�
   ]
   const res = await damper.judge({ input: '我顶着她的肉棒尝试强行挣脱束缚。', questions })
   assert.equal(res.provider, 'gemini')
-  assert.equal(res.model, 'gemini-decision-1')
+  assert.equal(res.model, 'gemini-decision-2')
+  assert.equal(sentBodies[0].model, res.model)
   assert.equal(sentBodies[0].input.includes('肉棒'), false, '默认开启脱敏')
   assert.deepEqual(res.answers, {
     is_risky: { type: 'noul', probability: 0.78, confidence: 0.91 },
@@ -1203,9 +1215,14 @@ test('judge：Gemini 协议支持 noul/score/choice 混合题目、脱敏开关�
   assert.deepEqual(res.usage, { inputTokens: 120, outputTokens: 18 })
   assert.equal(logs[0].kind, 'decision-judge')
   assert.equal(logs[0].code, 'OK')
+  for (const noul of [0, 0.001, 0.999, 1]) {
+    mockResponse.answers.is_risky.noul = noul
+    const result = await damper.judge({ input: '行动', questions })
+    assert.equal(result.answers.is_risky.probability, noul)
+  }
 
   await damper.judge({ input: '我顶着她的肉棒尝试强行挣脱束缚。', questions, desensitize: false })
-  assert.equal(sentBodies[1].input.includes('肉棒'), true, '显式关闭脱敏保留原文')
+  assert.equal(sentBodies.at(-1).input.includes('肉棒'), true, '显式关闭脱敏保留原文')
 
   mockResponse = {
     answers: {

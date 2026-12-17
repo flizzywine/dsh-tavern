@@ -90,19 +90,6 @@ function tndHelpPop(title, help, onClose, ref) {
         : h('p', { className: 'tnd-help-line' }, (globalThis.__dshTavernT?.("common.6dd28f40") ?? "暂无说明"))))
 }
 
-function TndBtn(props) {
-  const { children, onClick, primary, danger, small, disabled, title, ariaLabel } = props || {}
-  const cls = 'tnd-btn' + (primary ? ' is-primary' : '') + (danger ? ' is-danger' : '') + (small ? ' is-sm' : '')
-  return h('button', {
-    type: 'button',
-    className: cls,
-    onClick: typeof onClick === 'function' ? onClick : undefined,
-    disabled: Boolean(disabled),
-    title: title || undefined,
-    'aria-label': ariaLabel || undefined
-  }, children)
-}
-
 function TndSwitch(props) {
   const { on, onChange, label, disabled } = props || {}
   return h('button', {
@@ -299,36 +286,6 @@ const TND_HELP = {
     (globalThis.__dshTavernT?.("narrativeDamperPanel.25d4a9ca") ?? "若同时开启了「命运之骰」的双向联动，这四维状态也会直接参与检定难度修正（如心理防线过高提高社交难度、亲密信任较高降低阻力）。关闭后，普通卡仅凭文本上下文裁定。")
   ].join('\n'),
 
-  modelSection: [
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.7cd644f8") ?? "叙事阻尼器依赖轻量决策模型在每轮正文前快速返回校准概率；推荐 Google Gemini Decisions（gemini-decision-1），采用单次 Prefill 零输出 Token 并发架构，响应快、成本极低。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.c1f449e3") ?? "API Key 保存在宿主本机的安全凭据库中，不会明文写进设置文件，也不会回传给浏览器；同时支持填写环境变量名作为引用。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.db2d380b") ?? "配好此处的决策模型后，即使顶栏「叙事阻尼器」总开关关闭，「命运之骰」插件也可直接复用该连接完成 AI 自动判难与选技能。")
-  ].join('\n'),
-
-  provider: [
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.26d9a210") ?? "选择决策模型的接口协议；切换服务提供方时，下方的模型名称与默认环境变量名会自动切换为该提供方的推荐默认值。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.7bb074f3") ?? "Google Gemini Decisions / OpenAI Decisions / Typesafe JEV：直连官方默认端点，只需配置对应 API Key 即可使用。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.09faf584") ?? "兼容接口：适用于支持对应决策 API 的反代、网关或本地服务。切换后可填写「自定义接口地址」。")
-  ].join('\n'),
-
-  baseUrl: [
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.bc5983ce") ?? "可填写网关根地址、带 /v1 或 /v1beta 的地址，也可粘贴含这些版本路径的 Decisions、SystemOne、Chat Completions 或 Responses 地址。省略协议时，回环地址使用 HTTP，其余地址使用 HTTPS。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.0fbc19d7") ?? "Gemini Decisions 兼容服务须支持 POST /v1beta/decisions，OpenAI Decisions 兼容服务须支持 POST /v1/decisions，Typesafe JEV 兼容服务须支持 POST /v1/systemone（或显式填写 /v1/decision）。保存后，地址栏下方会显示实际请求路径。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.53af3e5e") ?? "仅支持 Chat Completions 或 generateContent 的服务无法处理判定请求。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.0a4a22c2") ?? "输入完成后按回车或点击输入框外（失焦）自动保存；按 Esc 可撤销未提交的草稿。")
-  ].join('\n'),
-
-  model: [
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.f3ee3222") ?? "发往决策接口的模型名称，默认随服务提供方自动填入（如 gemini-decision-1、gpt-6-luna、jev-1.13.0）。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.0d69fd2d") ?? "若使用中转站或自定义映射名，可按服务商提供的实际模型 ID 修改；清空并失焦会自动恢复当前提供方的默认模型名称。")
-  ].join('\n'),
-
-  apiKey: [
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.c6b3a6a8") ?? "支持两种配置方式：① 直接粘贴 API Key 并按回车，系统会加密保存在本机安全凭据库；② 输入已生效的环境变量名（如 GEMINI_API_KEY / OPENAI_API_KEY），系统会自动识别为引用并清除同提供方下已存明文。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.10ed098c") ?? "API Key 须为不含空格或中文的可见 ASCII 字符；保存后界面只展示配置状态，绝不回显明文。"),
-    (globalThis.__dshTavernT?.("narrativeDamperPanel.b55e33bd") ?? "点击「测试连接」会使用当前面板上的提供方、接口地址、模型与密钥真实发一次探针请求，返回连通状态与往返耗时（ms）。")
-  ].join('\n'),
-
   godmodeThreshold: [
     (globalThis.__dshTavernT?.("narrativeDamperPanel.210d58f6") ?? "触发裁定干预的概率门槛，可调范围 0.50–0.95，默认 0.72；数值越低把关越严格，数值越高越宽松。"),
     (globalThis.__dshTavernT?.("narrativeDamperPanel.2a68e68e") ?? "角色扮演模式下，当越权代笔、无依据篡改或天眼任一维度概率达到此阈值（且铺陈筹码不足）时触发剥离；写作模式下，当设定吃书概率达到此阈值时判为设定冲突。"),
@@ -349,10 +306,9 @@ const TND_HELP = {
 }
 
 function TndPanel({ ui }) {
-  const [state, setState] = useState({ loading: true, busy: false, config: null, credential: null, endpointUrl: '', error: '', notice: '', test: null, editingKey: false })
+  const [state, setState] = useState({ loading: true, busy: false, config: null, error: '', notice: '' })
   const [overviewHelpOpen, setOverviewHelpOpen] = useState(false)
   const overviewHelpRef = React.useRef(null)
-  const testSeq = React.useRef(0)
   const mounted = React.useRef(true)
   const toastTimer = React.useRef(null)
 
@@ -371,8 +327,7 @@ function TndPanel({ ui }) {
       if (!mounted.current) return
       if (!result || !result.config) { setState(current => ({ ...current, loading: false, error: (globalThis.__dshTavernT?.("narrativeDamperPanel.75c214d2") ?? "读不到叙事阻尼器设置") })); return }
       setState(current => ({
-        ...current, loading: false, config: result.config, credential: result.credential,
-        endpointUrl: result.endpointUrl || '', error: ''
+        ...current, loading: false, config: result.config, error: ''
       }))
     }, error => {
       if (mounted.current) setState(current => ({ ...current, loading: false, error: String((error && error.message) || error) }))
@@ -385,13 +340,11 @@ function TndPanel({ ui }) {
 
   async function savePatch(patch) {
     if (state.loading || state.busy || !state.config || !patch || !Object.keys(patch).length) return
-    testSeq.current += 1
-    setState(current => ({ ...current, busy: true, error: '', notice: '', test: null }))
+    setState(current => ({ ...current, busy: true, error: '', notice: '' }))
     try {
       const result = await tndCall(ui, 'narrative-damper:update', { values: patch })
       setState(current => ({
-        ...current, busy: false, config: result?.config || current.config, credential: result?.credential || current.credential,
-        endpointUrl: result?.endpointUrl || '', editingKey: false, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")
+        ...current, busy: false, config: result?.config || current.config, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")
       }))
       flashNotice((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
       // 在对话楼层显示裁定结果 这一项就在这批开关里：让楼层的显示偏好立刻重读。
@@ -401,44 +354,9 @@ function TndPanel({ ui }) {
     }
   }
 
-  function changeProvider(provider) {
-    void savePatch(tndProviderPatch(state.config, provider))
-  }
-
-  async function saveKey(value) {
-    if (!state.config || state.busy) return
-    testSeq.current += 1
-    setState(current => ({ ...current, busy: true, error: '', notice: '', test: null }))
-    try {
-      const result = await tndCall(ui, 'narrative-damper:set-key', { provider: state.config.provider, value })
-      const msg = value === null ? (globalThis.__dshTavernT?.("narrativeDamperPanel.6f71c50f") ?? "已清除密钥") : (globalThis.__dshTavernT?.("narrativeDamperPanel.8216e0e2") ?? "密钥已保存")
-      setState(current => ({
-        ...current, busy: false, config: result?.config || current.config, credential: result?.credential || current.credential,
-        endpointUrl: result?.endpointUrl || '', editingKey: false, notice: msg
-      }))
-      flashNotice(msg)
-      tndNotifySettingsChanged()
-    } catch (error) {
-      setState(current => ({ ...current, busy: false, error: String((error && error.message) || error) }))
-    }
-  }
-
-  async function runTest() {
-    if (!state.config || state.busy || (state.test && state.test.running)) return
-    const seq = ++testSeq.current
-    setState(current => ({ ...current, test: { running: true }, error: '' }))
-    try {
-      const result = await tndCall(ui, 'narrative-damper:test', { config: state.config })
-      if (seq === testSeq.current) setState(current => ({ ...current, test: result || { ok: false, error: { message: (globalThis.__dshTavernT?.("narrativeDamperPanel.cbd4961a") ?? "没有返回结果") } } }))
-    } catch (error) {
-      if (seq === testSeq.current) setState(current => ({ ...current, test: { ok: false, latencyMs: 0, error: { message: String((error && error.message) || error) } } }))
-    }
-  }
-
   const config = state.config
   const disabled = state.loading || state.busy || !config
   const enabled = Boolean(config && config.enabled === true)
-  const providerMeta = tndProviderMeta(config && config.provider)
 
   const topHead = h('div', { className: 'tnd-wb-top' },
     h('div', { className: 'tnd-wb-head' },
@@ -463,43 +381,6 @@ function TndPanel({ ui }) {
           h('p', { className: state.error ? 'tnd-empty is-alert' : 'tnd-empty', role: state.error ? 'alert' : 'status' },
             state.error || (globalThis.__dshTavernT?.("narrativeDamperPanel.79fee0de") ?? "正在读取叙事阻尼器设置…")))))
   }
-
-  const testControls = h(Fragment, null,
-    h(TndBtn, {
-      small: true,
-      primary: true,
-      disabled: disabled || Boolean(state.test && state.test.running),
-      onClick: runTest
-    }, state.test && state.test.running ? (globalThis.__dshTavernT?.("imageSettings.49562bf1") ?? "测试中…") : (globalThis.__dshTavernT?.("narrativeDamperPanel.10b7d8ec") ?? "测试连接")),
-    state.test && !state.test.running
-      ? h(TndBadge, {
-        tone: state.test.ok ? 'ok' : 'bad',
-        role: state.test.ok ? 'status' : 'alert'
-      }, state.test.ok
-        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("narrativeDamperPanel.6d2647b0", { p0: Number.isFinite(state.test.latencyMs) ? ' · ' + Math.round(state.test.latencyMs) + ' ms' : '' }) : ('✓ 连接正常' + (Number.isFinite(state.test.latencyMs) ? ' · ' + Math.round(state.test.latencyMs) + ' ms' : '')))
-        : '✕ ' + ((state.test.error && state.test.error.message) || (globalThis.__dshTavernT?.("ttsClient.2c056f18") ?? "连接失败")))
-      : null)
-
-  const keyRow = state.credential && state.credential.configured === true && !state.editingKey
-    ? h('div', { className: 'tnd-btn-row' },
-      h(TndBadge, { tone: 'ok' }, tndCredentialText(state.credential)),
-      h(TndBtn, { small: true, disabled, onClick: () => setState(current => ({ ...current, editingKey: true })) }, (globalThis.__dshTavernT?.("common.b1a3fede") ?? "更换")),
-      state.credential.source === 'stored'
-        ? h(TndBtn, { small: true, danger: true, disabled, onClick: () => { void saveKey(null) } }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除"))
-        : null,
-      testControls)
-    : h('div', { className: 'tnd-field' },
-      h(TndField, {
-        kind: 'text', secret: true, inline: true, label: 'API Key', value: '', disabled, maxLength: 4096,
-        placeholder: (globalThis.__dshTavernT?.("narrativeDamperPanel.0249d22c") ?? "粘贴 API Key 或环境变量名（回车保存）"),
-        validate: tndKeyError,
-        onCommit: value => { void saveKey(value) }
-      }),
-      h('div', { className: 'tnd-btn-row' },
-        state.editingKey
-          ? h(TndBtn, { small: true, disabled, onClick: () => setState(current => ({ ...current, editingKey: false })) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))
-          : null,
-        testControls))
 
   const toast = state.error
     ? h('div', { className: 'tnd-toast is-alert', role: 'alert' }, '⚠ ' + state.error)
@@ -599,53 +480,10 @@ function TndPanel({ ui }) {
           }))),
 
       h(TndSection, {
-        title: (globalThis.__dshTavernT?.("narrativeDamperPanel.ba6e586a") ?? "🔌 决策模型与连接"),
-        helpTitle: (globalThis.__dshTavernT?.("narrativeDamperPanel.01405601") ?? "决策模型与连接"),
-        note: (globalThis.__dshTavernT?.("narrativeDamperPanel.aaf796ca") ?? "密钥仅存本机安全凭据库"),
-        help: TND_HELP.modelSection
+        title: (globalThis.__dshTavernT?.("narrativeDamperPanel.policy") ?? "判定参数"),
+        note: (globalThis.__dshTavernT?.("narrativeDamperPanel.location") ?? "在「设置 → DSH Tavern → 决策模型」中管理连接")
       },
-        h(TndFormField, {
-          label: (globalThis.__dshTavernT?.("narrativeDamperPanel.df76a402") ?? "决策服务提供方"),
-          help: TND_HELP.provider
-        },
-          h('select', {
-            className: 'tnd-select',
-            'aria-label': (globalThis.__dshTavernT?.("narrativeDamperPanel.df76a402") ?? "决策服务提供方"),
-            disabled,
-            value: config.provider || 'gemini',
-            onChange: event => changeProvider(event.target.value)
-          }, TND_PROVIDERS.map(item => h('option', { key: item.value, value: item.value }, item.label)))),
-
-        providerMeta.customUrl
-          ? h(TndFormField, {
-            label: (globalThis.__dshTavernT?.("narrativeDamperPanel.757f943c") ?? "自定义接口地址"),
-            help: TND_HELP.baseUrl,
-            hint: state.endpointUrl
-              ? h('span', { className: 'tnd-endpoint' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("narrativeDamperPanel.e1323b8d", { p0: state.endpointUrl }) : ('已保存的请求地址 · POST ' + state.endpointUrl)))
-              : !config.baseUrl && (globalThis.__dshTavernT?.("narrativeDamperPanel.800db439") ?? "请填写自定义接口地址")
-          },
-            h(TndField, {
-              kind: 'text', label: (globalThis.__dshTavernT?.("narrativeDamperPanel.757f943c") ?? "自定义接口地址"), disabled, maxLength: 512,
-              value: config.baseUrl || '', placeholder: 'https://example.com',
-              onCommit: value => { void savePatch({ baseUrl: value }) }
-            }))
-          : null,
-
-        h(TndFormField, {
-          label: (globalThis.__dshTavernT?.("narrativeDamperPanel.39ada8b9") ?? "决策模型名称"),
-          help: TND_HELP.model
-        },
-          h(TndField, {
-            kind: 'text', label: (globalThis.__dshTavernT?.("narrativeDamperPanel.39ada8b9") ?? "决策模型名称"), disabled, maxLength: 160,
-            value: config.model || providerMeta.defaultModel, placeholder: providerMeta.defaultModel,
-            onCommit: value => { void savePatch({ model: value || providerMeta.defaultModel }) }
-          })),
-
-        h(TndFormField, {
-          label: 'API Key',
-          help: TND_HELP.apiKey
-        }, keyRow),
-
+        ui.components?.DecisionModelField && h(ui.components.DecisionModelField, {slotId:'damperDecision'}),
         h(TndFormField, {
           label: (globalThis.__dshTavernT?.("narrativeDamperPanel.c5a702cb") ?? "判定阈值"),
           help: TND_HELP.godmodeThreshold,

@@ -7,7 +7,7 @@ import {createThumbnailEncoder} from './media-encoder.js'
 
 const image = descriptor => ['png','jpeg','webp'].includes(descriptor?.ext)
 // Longest-side tiers. The client asks for its measured box/crop times devicePixelRatio.
-export const THUMBNAIL_SIZES = [256,512,1024]
+export const THUMBNAIL_SIZES = [256,512,1024,2048]
 const absent = error => { if (error.code !== 'ENOENT') throw error }
 
 // Disposable derived data only. Identity comes from the catalogue, never a media rehash.
@@ -49,7 +49,7 @@ export function createThumbnailCache({assetRoot, service, encodeImage, maxBytes 
       for(const row of rows) {
         if(!row.isFile())continue
         if(/^[a-f0-9-]{36}\.tmp$/.test(row.name)){await unlink(await checkedPath(root,row.name)).catch(absent);continue}
-        const match=/^([a-f0-9]{64})(?:-(512|1024))?\.png$/.exec(row.name)
+        const match=/^([a-f0-9]{64})(?:-(512|1024|2048))?\.png$/.exec(row.name)
         if(!match)continue
         const hash=match[1],size=Number(match[2]||256),info=await stat(await file(hash,size)).catch(absent)
         if(info)found.push({hash,size,bytes:info.size,at:info.mtimeMs})

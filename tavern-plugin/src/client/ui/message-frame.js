@@ -570,7 +570,10 @@
 		function TavernAssistantReasoningBox(props) {
 			const h = React.createElement;
 			const live = Boolean(props && props.live);
-			const text = String(props && props.text || "");
+			const rawText = String(props && props.text || "");
+			const text = typeof formatTavernReasoningText === "function"
+				? formatTavernReasoningText(rawText, { view: props && props.reasoningView, depth: props && props.depth })
+				: rawText;
 			const canHook = typeof React.useRef === "function";
 			const detailsRef = canHook ? React.useRef(null) : null;
 			const preRef = canHook ? React.useRef(null) : null;
@@ -645,6 +648,7 @@
 					syncToBottom();
 				}
 			}, [live, syncToBottom]) : undefined;
+			if (!text) return null;
 			return h("details", {
 				ref: detailsRef || undefined,
 				className: "dsh-tavern-assistant-reasoning",
@@ -698,7 +702,7 @@
 					continue;
 				}
 				if (block.kind === "reasoning") {
-					rendered.push(h(TavernAssistantReasoningBox, { key: index, live: Boolean(input.streaming && index === blocks.length - 1), text: String(block.text || "") }));
+					rendered.push(h(TavernAssistantReasoningBox, { key: index, live: Boolean(input.streaming && index === blocks.length - 1), text: String(block.text || ""), reasoningView: input.reasoningView, depth: input.depth }));
 					continue;
 				}
 				if (block.kind === "image") {

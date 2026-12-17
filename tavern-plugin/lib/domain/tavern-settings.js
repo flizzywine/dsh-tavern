@@ -4,7 +4,8 @@ import { applyCardPersonaChange, presentCardPersonas } from './card-personas.js'
 import { applyPlayerPersonaChange, playerPersonas } from './player-personas.js'
 import { patchCandidateGuidanceShortcuts, readCandidateGuidanceShortcuts } from './candidate-guidance.js'
 import { normalizeDisabledForegroundTools } from './foreground-tools.js'
-import { normalizeNarrativeDamperConfig, validateNarrativeDamperConfig } from './narrative-damper.js'
+import { DAMPER_PROVIDERS, validateNarrativeDamperConfig } from './narrative-damper.js'
+import { decisionConfig, decisionConnections, DECISION_SLOTS } from './model-slots.js'
 import {
   MAX_BACKGROUND_TASK_MIN_CHARS,
   MIN_BACKGROUND_TASK_MIN_CHARS,
@@ -283,7 +284,8 @@ export function conversationUsesWhiteGlove(chat, defaultEnabled) {
 }
 
 export function applyTavernSettingsPatch(current, patch) {
-  const next = Object.assign({}, object(current))
+  const document = object(current)
+  const next = {...document}
   const input = object(patch)
   if (Object.hasOwn(input, 'scriptChunkSize')) {
     if (!Number.isSafeInteger(input.scriptChunkSize) || input.scriptChunkSize < 100 || input.scriptChunkSize > 10000) throw new Error('每轮推进字数须为 100–10000 的整数')
@@ -600,12 +602,42 @@ export function applyTavernSettingsPatch(current, patch) {
     if (Object.keys(overrides).length === 0) delete next.promptOverrides
     else next.promptOverrides = overrides
   } else if (input.resetSystemPrompts === true) delete next.promptOverrides
-  if (Object.hasOwn(input, 'narrativeDamper')) {
-    if (!input.narrativeDamper || typeof input.narrativeDamper !== 'object' || Array.isArray(input.narrativeDamper)) {
-      throw new Error('叙事阻尼器设置无效')
+  const slot = input.modModelSelection
+  const decision = slot?.modId === 'dsh.core' && DECISION_SLOTS.some(row => row.id === slot.slotId)
+  if (Object.hasOwn(input,'narrativeDamper') || Object.hasOwn(input,'decisionConnection') || decision) {
+    const patch = Object.hasOwn(input,'narrativeDamper') ? input.narrativeDamper : {}
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('叙事阻尼器设置无效')
+    const routes = {...decisionConnections(document)}
+    const base = decisionConfig(document)
+    const selections = {...next.modModels?.['dsh.core']}
+    const selection = ({provider,model}) => ({provider,model})
+    const saveConnection = value => {
+      const {provider,model,keyName,baseUrl} = value
+      routes[provider] = {provider,model,keyName,baseUrl}
+      for (const {id} of DECISION_SLOTS) if (selections[id]?.provider === provider) selections[id] = {provider,model}
     }
-    const base = normalizeNarrativeDamperConfig(next.narrativeDamper)
-    next.narrativeDamper = validateNarrativeDamperConfig({ ...base, ...input.narrativeDamper })
+    selections.decision ||= selection(base)
+    if (Object.hasOwn(input,'decisionConnection')) {
+      const connection = input.decisionConnection
+      if (!Object.hasOwn(DAMPER_PROVIDERS,connection?.provider)) throw new Error('决策模型提供方无效')
+      saveConnection(validateNarrativeDamperConfig({...routes[connection.provider],...connection}))
+    }
+    // The legacy connection editor changes the default, never an explicit use override.
+    const {provider,model,keyName,baseUrl,...options} = validateNarrativeDamperConfig({
+      ...base,...(patch.provider && patch.provider !== base.provider ? {model:DAMPER_PROVIDERS[patch.provider]?.model,keyName:'',baseUrl:''} : {}),...patch
+    })
+    if (['provider','model','keyName','baseUrl'].some(key=>Object.hasOwn(patch,key))) {
+      saveConnection({provider,model,keyName,baseUrl})
+      selections.decision = {provider,model}
+    }
+    if (decision && slot.selection) {
+      const chosen = routes[slot.selection.provider]
+      if (!chosen || chosen.model !== slot.selection.model) throw new Error('请先在「设置 → DSH Tavern → 决策模型」保存这条连接')
+      selections[slot.slotId] = selection(chosen)
+    }
+    next.narrativeDamper = options
+    next.decisionConnections = routes
+    next.modModels = {...next.modModels,'dsh.core':selections}
   }
   return next
 }
@@ -700,7 +732,8 @@ export function presentTavernSettings(document, defaults) {
     promptSets: presentPromptSets(object(document)),
     cardPersonas: presentCardPersonas(object(document)),
     playerPersonas: personas,
-    narrativeDamper: normalizeNarrativeDamperConfig(object(document).narrativeDamper),
+    narrativeDamper: decisionConfig(object(document)),
+    decisionConnections: decisionConnections(object(document)),
     storyPrompt: story.text,
     storyPromptCustomized: story.customized
   }

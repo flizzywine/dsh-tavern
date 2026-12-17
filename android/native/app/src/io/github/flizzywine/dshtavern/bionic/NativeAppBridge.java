@@ -1,0 +1,191 @@
+package io.github.flizzywine.dshtavern.bionic;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+
+import org.json.JSONObject;
+
+import java.util.Locale;
+
+/**
+ * 暴露给酒馆 WebView（{@code window.DshTavernNative}）的轻量原生桥：
+ * <ul>
+ *   <li>触感与音效：转发至 {@link HapticSoundEngine}，按马达档位自动分级；</li>
+ *   <li>当前会话同步：前端切会话时上报 {@code sessionId}，供 {@link SessionNotifier} 精准抑制前台正在阅读的同会话弹窗；</li>
+ *   <li>温控同步：系统进入轻量降载态时，原生主动向页面同步 {@code data-dsh-thermal="light"} 与自定义事件；</li>
+ *   <li>全面屏安全区同步：向页面注入 {@code --dsha-safe-area-inset-*}（CSS 像素）并提供同步查询接口，兼容所有 Android 11–15 WebView。</li>
+ * </ul>
+ */
+final class NativeAppBridge {
+    static final String JS_BRIDGE_NAME = "DshTavernNative";
+
+    private final Context appContext;
+    private final WebView web;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile float safeTop;
+    private volatile float safeRight;
+    private volatile float safeBottom;
+    private volatile float safeLeft;
+    private volatile boolean safeAreaInitialized;
+
+    NativeAppBridge(Context context, WebView web) {
+        this.appContext = context.getApplicationContext();
+        this.web = web;
+    }
+
+    void attach() {
+        web.addJavascriptInterface(new Api(), JS_BRIDGE_NAME);
+    }
+
+    private static float round2(float value) {
+        if (!Float.isFinite(value) || value <= 0f) return 0f;
+        return Math.round(value * 100f) / 100f;
+    }
+
+    /**
+     * 将原生像素安全区换算为 WebView 侧的 CSS 像素 [top, right, bottom, left]。
+     * 当软键盘（IME）弹出时，WebView 底部已通过底边距让给键盘，底部导航栏安全区必须归零以避免双重留白。
+     */
+    static float[] computeWebSafeAreaCssPx(
+            int topPx, int rightPx, int bottomPx, int leftPx, int imeBottomPx, float density) {
+        float d = (Float.isFinite(density) && density > 0f) ? density : 1f;
+        float top = topPx > 0 ? round2(topPx / d) : 0f;
+        float right = rightPx > 0 ? round2(rightPx / d) : 0f;
+        float bottom = (imeBottomPx > 0 || bottomPx <= 0) ? 0f : round2(bottomPx / d);
+        float left = leftPx > 0 ? round2(leftPx / d) : 0f;
+        return new float[]{top, right, bottom, left};
+    }
+
+    static String formatCssPx(float cssPx) {
+        float v = round2(cssPx);
+        if (v == 0f) return "0px";
+        int whole = Math.round(v);
+        if (Math.abs(v - whole) < 0.005f) return whole + "px";
+        String s = String.format(Locale.US, "%.2f", v);
+        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s + "px";
+    }
+
+    static String buildSafeAreaPushJs(float top, float right, float bottom, float left) {
+        float t = round2(top);
+        float r = round2(right);
+        float b = round2(bottom);
+        float l = round2(left);
+        return "(function(){try{"
+                + "var el=document.documentElement;if(!el)return;"
+                + "el.dataset.dshNativeEdgeToEdge='1';"
+                + "var s=el.style;"
+                + "s.setProperty('--dsha-safe-area-inset-top','" + formatCssPx(t) + "');"
+                + "s.setProperty('--dsha-safe-area-inset-right','" + formatCssPx(r) + "');"
+                + "s.setProperty('--dsha-safe-area-inset-bottom','" + formatCssPx(b) + "');"
+                + "s.setProperty('--dsha-safe-area-inset-left','" + formatCssPx(l) + "');"
+                + "window.dispatchEvent(new CustomEvent('dsh-tavern:safe-area',{detail:{top:"
+                + t + ",right:" + r + ",bottom:" + b + ",left:" + l + ",edgeToEdge:true}}));"
+                + "}catch(e){}})()";
+    }
+
+    /** 更新原生侧安全区缓存，并在数值变化或强制推送时同步到 WebView 页面。 */
+    void updateSafeAreaInsets(float top, float right, float bottom, float left, boolean forcePush) {
+        float t = round2(top);
+        float r = round2(right);
+        float b = round2(bottom);
+        float l = round2(left);
+        boolean changed = !safeAreaInitialized
+                || t != safeTop || r != safeRight || b != safeBottom || l != safeLeft;
+        safeTop = t;
+        safeRight = r;
+        safeBottom = b;
+        safeLeft = l;
+        safeAreaInitialized = true;
+        if (!changed && !forcePush) return;
+        String js = buildSafeAreaPushJs(t, r, b, l);
+        main.post(() -> {
+            try {
+                web.evaluateJavascript(js, null);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** 页面提交可见或加载完成后补推一次当前安全区，避免刷新后样式短暂丢失。 */
+    void repushSafeAreaInsets() {
+        if (!safeAreaInitialized) return;
+        updateSafeAreaInsets(safeTop, safeRight, safeBottom, safeLeft, true);
+    }
+
+    /** 将最新温控降载状态同步到 WebView 页面（供 CSS 与前端动效自动降载）。 */
+    void pushThermalState(boolean throttled, int status) {
+        String mode = throttled ? "light" : "normal";
+        String js = "(function(){try{"
+                + "document.documentElement.dataset.dshThermal='" + mode + "';"
+                + "window.dispatchEvent(new CustomEvent('dsh-tavern:thermal',{detail:{throttled:" + throttled + ",status:" + status + "}}));"
+                + "}catch(e){}})()";
+        main.post(() -> {
+            try {
+                web.evaluateJavascript(js, null);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    final class Api {
+        @JavascriptInterface
+        public String getCapabilities() {
+            HapticSoundEngine feel = HapticSoundEngine.get(appContext);
+            ThermalMonitor thermal = ThermalMonitor.get(appContext);
+            try {
+                return new JSONObject()
+                        .put("motorTier", feel.motorTier().wire)
+                        .put("fineHaptics", feel.supportsFineHaptics())
+                        .put("motorProbe", feel.probeSummary())
+                        .put("hapticsEnabled", feel.isHapticsEnabled())
+                        .put("soundsEnabled", feel.isSoundsEnabled())
+                        .put("streamHaptics", feel.isStreamHapticsEnabled())
+                        .put("thermalThrottled", thermal.isThrottled())
+                        .put("thermalStatus", thermal.currentStatus())
+                        .put("edgeToEdge", true)
+                        .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public String getSafeAreaInsets() {
+            try {
+                return new JSONObject()
+                        .put("top", safeTop)
+                        .put("right", safeRight)
+                        .put("bottom", safeBottom)
+                        .put("left", safeLeft)
+                        .put("edgeToEdge", true)
+                        .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void haptic(String kind) {
+            HapticSoundEngine.get(appContext).haptic(kind);
+        }
+
+        @JavascriptInterface
+        public void finished(String dedupeKey) {
+            HapticSoundEngine.get(appContext).playFinished(dedupeKey);
+        }
+
+        @JavascriptInterface
+        public void setActiveSession(String sessionId) {
+            String sid = sessionId == null ? "" : sessionId.trim();
+            TavernService.activeUiSessionId = sid;
+            if (!sid.isEmpty()) {
+                SessionNotifier.get(appContext).clearSessionAlert(sid);
+            }
+        }
+    }
+}

@@ -86,6 +86,7 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
   const enabledByGame = new Map()
   let globalSettings = { enabled: false, animation: 'atelier' }
   const ui = {
+    components: { DecisionModelField() {} },
     registerPanel: () => register('panel'),
     registerMediaRenderer: () => register('capsule'),
     registerTurnView: () => register('turn-view'),
@@ -135,7 +136,7 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
     const toggle = slider.type(slider.props).props
     assert.equal(toggle.role, 'switch')
     assert.equal(toggle['aria-label'], '启用命运之骰')
-    return { toggle, tabs: tabBar.children[0] }
+    return { toggle, tabs: tabBar.children[0], body:tree.children[1].children[0] }
   }
   assert.equal(renderPanel('g1').toggle.disabled, true)
   let unmountPanel = mountPanel()
@@ -144,6 +145,12 @@ test('命运之骰标题旁的滑块按会话独立开启关闭，在两个页�
   assert.equal(checks.tabs[0].props['aria-selected'], 'true')
   assert.equal(checks.toggle.disabled, false)
   assert.equal(checks.toggle['aria-checked'], 'false')
+  checks.tabs[1].props.onClick()
+  const {body} = renderPanel('g1')
+  const model = body.type(body.props).children[0].children[0]
+  assert.equal(model.type, ui.components.DecisionModelField)
+  assert.equal(model.props.slotId, 'diceDecision')
+  checks.tabs[0].props.onClick()
   await checks.toggle.onClick()
   assert.equal(enabledByGame.get('g1'), true)
   assert.equal(globalSettings.enabled, false, '开启 g1 不应污染全局 enabled')
@@ -1888,6 +1895,7 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
   let turnSectionHandler = null
   let settleHandler = null
   let damperQuestionsHandler = null
+  let timelineChangedHandler = null
   const damperShifts = []
   let latestTurnText = ''
 
@@ -1897,6 +1905,7 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
     turnSection: ({ text }) => { turnSectionHandler = text },
     damperTurnQuestions: ({ questions }) => { damperQuestionsHandler = questions },
     onTurnSettled: fn => { settleHandler = fn },
+    onTimelineChanged: fn => { timelineChangedHandler = fn },
     settlementSection() {},
     settlementTool() {},
     toolModes(entry) { toolModeEntries.set(entry.name, entry); return () => toolModeEntries.delete(entry.name) },
@@ -1987,6 +1996,8 @@ test('单回合多判定 1+2+3：发前条件拆解 / Agent 实时真骰工具 /
   lockedGame.settledRolls['1'].rolls[1].tier = 'failure'
   lockedGame.settledRolls['1'].rolls[1].tierLabel = '失败'
   kv.set(gameId, lockedGame)
+  // Reload the edited fixture instead of rerolling the cached random outcome.
+  timelineChangedHandler({ gameId, kind: 'edit' })
   const rerollRes = await rerollTurn({ gameId, turn: 1, mode: 'fate', rollIndex: 1 })
   assert.equal(rerollRes.ok, true)
   assert.equal(rerollRes.rollIndex, 1)

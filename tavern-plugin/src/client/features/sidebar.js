@@ -242,8 +242,6 @@
 			// 会盖住开场白预览和 letter 列表）；进入对局后由「人物卡应用」面板停靠显示。
 			const [expandedPreviews, setExpandedPreviews] = React.useState({});
 			const [historyManagerOpen, setHistoryManagerOpen] = React.useState(false);
-			// the card picker and the history manager cover the window: full screen on the Windows Desktop while shown (inline-field.js)
-			useWindowFullscreen((!collapsed && picking) || historyManagerOpen);
 			const [managerQuery, setManagerQuery] = React.useState("");
 			const [managerCardFilter, setManagerCardFilter] = React.useState("all");
 			const [managerStatusFilter, setManagerStatusFilter] = React.useState("all");
@@ -622,6 +620,7 @@
             const performUpdate = () => updater.current?.perform();
             const cancelUpdate = () => updater.current?.cancel();
             const restartUpdate = () => updater.current?.restart();
+            const changeUpdateSource = (source) => updater.current?.setSource?.(source);
             const offlineUpdateInputRef = React.useRef(null);
             const [offlineUpdateBusy, setOfflineUpdateBusy] = React.useState(false);
             const [offlineUpdateReview, setOfflineUpdateReview] = React.useState(null);
@@ -1186,7 +1185,8 @@
 				let text;
 				try { text = await readChatImportFile(file); } catch (error) { setError(String(error.message || error)); return; }
 				let characterName = "";
-				try { characterName = String(JSON.parse(text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length)).character_name || "").trim(); } catch (error) {}
+				const firstLine = text.replace(/^\uFEFF/, "").slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length);
+				try { characterName = String(JSON.parse(firstLine).character_name || "").trim(); } catch (error) {}
 				setPendingChatImport({ text: text, fileName: file.name, characterName: characterName });
 				const matches = characterName ? cards.filter(function (card) { return !card.readError && String(card.name || "").trim() === characterName; }) : [];
 				if (matches.length === 1) setOpeningPicker({ card: matches[0], openings: [], importOnly: true });
@@ -2347,8 +2347,22 @@
 			const offlineImportButton = (offlineImportAllowed || offlineGitBlocked)
 				? h("button", { className: "dsh-tavern-update-button", disabled: offlineGitBlocked, title: offlineGitBlocked ? (updateStatus.inAppUpdateBlockedReason || "当前从 Git 仓库运行，请使用 git pull 更新") : "导入离线安装包升级", onClick: function () { if (!offlineGitBlocked) offlineUpdateInputRef.current?.click(); } }, "离线安装包")
 				: null;
+			const updateSourceValue = ["auto", "github", "cdn"].includes(updateStatus.updateSource) ? updateStatus.updateSource : "auto";
+			const updateSourceSelect = h("select", {
+				className: "dsh-tavern-update-source",
+				"aria-label": (globalThis.__dshTavernT?.("sidebar.updateSource") ?? "更新源"),
+				title: (globalThis.__dshTavernT?.("sidebar.updateSource") ?? "更新源"),
+				value: updateSourceValue,
+				disabled: checkingOrRunning || offlineUpdateBusy || awaitingDesktopRestart || updateStatus.phase === "restart-required" || updateStatus.phase === "installed-restart-required",
+				onChange: function (event) { void changeUpdateSource(event.target.value); }
+			},
+				h("option", { value: "auto" }, (globalThis.__dshTavernT?.("sidebar.updateSourceAuto") ?? "自动（优先 GitHub）")),
+				h("option", { value: "github" }, (globalThis.__dshTavernT?.("sidebar.updateSourceGithub") ?? "仅 GitHub 直连（不走 CDN）")),
+				h("option", { value: "cdn" }, (globalThis.__dshTavernT?.("sidebar.updateSourceCdn") ?? "CDN 加速"))
+			);
 			const updateActions = updateStatus.phase === "update-available" || updateStatus.phase === "repair-required"
 				? h("div", { className: "dsh-tavern-update-actions" },
+					updateSourceSelect,
 					h("button", { className: "dsh-tavern-update-button", onClick: checkUpdate }, (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新")),
 					offlineImportButton,
 					h("button", { className: "dsh-tavern-update-button primary", onClick: performUpdate }, updateStatus.phase === "repair-required" ? (globalThis.__dshTavernT?.("sidebar.83e57eee") ?? "修复安装") : (globalThis.__dshTavernT?.("sidebar.08803ecc") ?? "进行更新")))
@@ -2357,6 +2371,7 @@
 						h("button", { className: "dsh-tavern-update-button primary", onClick: restartUpdate }, "重启并应用更新"),
 						cancelSupported ? h("button", { className: "dsh-tavern-update-button", disabled: updateStatus.phase === "cancelling", onClick: cancelUpdate }, updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (globalThis.__dshTavernT?.("sidebar.d00d1d7d") ?? "取消更新")) : null)
 				: h("div", { className: "dsh-tavern-update-actions" },
+					updateSourceSelect,
 					h("button", { className: "dsh-tavern-update-button", disabled: checkingOrRunning || offlineUpdateBusy || awaitingDesktopRestart || updateStatus.phase === "restart-required" || updateStatus.phase === "installed-restart-required", onClick: checkUpdate }, offlineUpdateBusy ? "校验离线安装包…" : awaitingDesktopRestart ? (globalThis.__dshTavernT?.("sidebar.363d6b9d") ?? "请重启 Desktop") : updateStatus.phase === "checking" ? (globalThis.__dshTavernT?.("common.481ee2d4") ?? "正在检查…") : (updateStatus.phase === "running" ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : (updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (updateStatus.phase === "blocked" ? (globalThis.__dshTavernT?.("sidebar.12950857") ?? "等待安全停止") : (updateStatus.phase === "installed-restart-required" ? (globalThis.__dshTavernT?.("sidebar.f6c8c46b") ?? "请手动重启") : (updateStatus.phase === "restart-required" ? (globalThis.__dshTavernT?.("sidebar.a29a2f7d") ?? "重启 Desktop 后可用") : (upToDateQuiet ? (globalThis.__dshTavernT?.("sidebar.97568d7a") ?? "✓ 已是最新") : (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新")))))))),
 					offlineImportButton,
 					cancelSupported ? h("button", { className: "dsh-tavern-update-button", disabled: updateStatus.phase === "cancelling", onClick: cancelUpdate }, updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (globalThis.__dshTavernT?.("sidebar.d00d1d7d") ?? "取消更新")) : null);

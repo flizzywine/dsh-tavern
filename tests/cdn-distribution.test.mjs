@@ -67,7 +67,7 @@ test('CDN 发布只更新分发分支，清单固定引用上一提交的 ZIP，
   const distribution = git('--git-dir', remote, 'rev-parse', 'runtime-archive-main')
   const manifest = JSON.parse(git('--git-dir', remote, 'show', distribution + ':dsh-tavern-runtime.json'))
   assert.equal(git('--git-dir', remote, 'rev-parse', 'main'), revision)
-  assert.equal(await readFile(output, 'utf8'), 'published=true\n')
+  assert.equal(await readFile(output, 'utf8'), `published=true\ndist_commit=${distribution}\n`)
   assert.equal(manifest.revision, revision)
   assert.equal(manifest.releaseSequence, 100)
   assert.equal(git('--git-dir', remote, 'rev-parse', distribution + '^'), manifest.archive.commit)
@@ -153,7 +153,7 @@ test('发布期间源码分支继续前进，较旧的任务不会覆盖已发�
   assert.equal(updatedManifest.releaseSequence, 201)
   assert.equal(updatedManifest.revision, sourceHead)
   assert.equal(git('--git-dir', remote, 'rev-parse', 'main'), sourceHead)
-  assert.equal(await readFile(path.join(temporary, 'checkout-fresh.output'), 'utf8'), 'published=true\n')
+  assert.equal(await readFile(path.join(temporary, 'checkout-fresh.output'), 'utf8'), `published=true\ndist_commit=${updatedDistribution}\n`)
 })
 
 test('发布前拒绝 ZIP 或安装入口与清单不一致', async t => {

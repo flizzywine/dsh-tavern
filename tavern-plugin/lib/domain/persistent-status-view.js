@@ -50,7 +50,7 @@ function projectStatusView(messages, projections, options, compile, summary) {
     const source = sourceIndex.get(legacySources,projection.turn)
     // Old captures have only an array index. Recover solely when the original
     // source names exactly one status declaration; never guess from MVU reads.
-    const candidates = enabled.filter(candidate => statusViewDeclaration(candidate) && applyTavernRegexText(source, [candidate], { placement: 2, isMarkdown: true, depth: 0 }).changed)
+    const candidates = enabled.filter(candidate => statusViewDeclaration(candidate) && applyTavernRegexText(source, [candidate], { placement: 2, isMarkdown: true, depth: 0, charName: options.charName, macroState: options.macroState }).changed)
     return candidates.length === 1 && candidates[0] === rule
   }
   for (const declaration of declarations) {
@@ -91,7 +91,7 @@ function projectStatusView(messages, projections, options, compile, summary) {
       function opening(message) {
         if (!staticTemplate || message?.role !== 'assistant' || message.greeting !== true) return null
         const source=String(message.sourceText ?? message.text ?? '')
-        return applyTavernRegexText(source,[rule],{placement:2,isMarkdown:true,isEdit:false,depth:0}).changed
+        return applyTavernRegexText(source,[rule],{placement:2,isMarkdown:true,isEdit:false,depth:0,charName:options.charName,macroState:options.macroState}).changed
           ? {sourceTurn:Number(message.turn)||1,sourcePartIndex:0} : null
       }
       function receipt(message) {
@@ -190,7 +190,7 @@ export function createPersistentStatusProjector({ maxCacheBytes = 4 * 1024 * 102
       return previous.value
     }
     misses++
-    const rendered = applyTavernRegexText(marker, [rule], { placement: 2, isMarkdown: true, isEdit: false, depth: 0 })
+    const rendered = applyTavernRegexText(marker, [rule], { placement: 2, isMarkdown: true, isEdit: false, depth: 0, charName: options.charName, macroState: options.macroState })
     const value = []
     if (rendered.changed) for (const part of projectDisplayParts(rendered.text).parts) {
       const content = resolveDisplayIdentityMacros(contentOf(part), options)
