@@ -219,15 +219,57 @@
                         React.createElement("button", { key: "text", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.28ecca37") ?? "导出玩家与角色正文的 Markdown；有配图时连同图片打包为 zip"), onClick: () => exportConversationFile("markdown") }, (globalThis.__dshTavernT?.("playControls.87f2f841") ?? "故事正文")),
                         React.createElement("button", { key: "jsonl", type: "button", role: "menuitem", disabled: busy, title: (globalThis.__dshTavernT?.("playControls.140ec3fc") ?? "导出为 SillyTavern 兼容的 .jsonl 聊天记录（含时间戳与 MVU 变量）"), onClick: () => exportConversationFile("jsonl") }, (globalThis.__dshTavernT?.("playControls.965735dd") ?? "SillyTavern 聊天记录（.jsonl）"))];
                 const bottomItem = bottom ? React.createElement("button", { key: "bottom", type: "button", role: "menuitemcheckbox", "aria-checked": bottom === "open", title: (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板"), onClick: function () { tavernBottomPanel.toggle(); } }, bottom === "open" ? (globalThis.__dshTavernT?.("playControls.10db7c31") ?? "收起底部面板") : (globalThis.__dshTavernT?.("playControls.605a5ab8") ?? "底部面板")) : null;
+                const isUnifiedMobileMore = Boolean(phone || props.mobileHeader);
+                const headerVisible = open ? phoneModInspectHeader(root.current) : null;
+                const nonPhoneStatusOnBar = Boolean((headerVisible && headerVisible.status) || (Array.isArray(props.visibleHeaderIds) && props.visibleHeaderIds.includes("dsh-tavern:status")));
+                const nonPhoneShortcuts = !phone && open
+                    ? phoneModFilterMergedShortcuts(props.mergedShortcuts, { visibleHeaderIds: props.visibleHeaderIds, excludeStatus: nonPhoneStatusOnBar })
+                    : [];
+                const nonPhoneShortcutItems = nonPhoneShortcuts.length
+                    ? React.createElement(React.Fragment, null,
+                        React.createElement("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
+                        nonPhoneShortcuts.map(function (entry) {
+                            return React.createElement("button", {
+                                key: "shortcut:" + entry.id,
+                                type: "button",
+                                role: "menuitem",
+                                "data-fork-phone-shortcut": entry.id,
+                                onClick: function () { if (typeof props.onActivateShortcut === "function") props.onActivateShortcut(entry.id, root.current); }
+                            }, typeof tavernStartIcon === "function" ? tavernStartIcon(entry.id, entry.entry, 15) : null, entry.label);
+                        }))
+                    : null;
+                const nonPhoneSettingsItem = !phone && typeof props.onOpenHeaderSettings === "function"
+                    ? React.createElement(React.Fragment, null,
+                        React.createElement("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
+                        React.createElement("button", {
+                            type: "button",
+                            role: "menuitem",
+                            "data-fork-phone-item": "header-settings",
+                            onClick: function () { props.onOpenHeaderSettings(); }
+                        }, phoneModIcon("settings", 15), (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…")))
+                    : null;
 				return React.createElement("div", { className: "dsh-tavern-more-actions dsh-tavern-export-menu", ref: root },
-                    React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), title: phone ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("playControls.134b8ab0") ?? "更多：导出存档、日志、纯对话 TXT"), "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯
+                    React.createElement("button", { type: "button", className: "dsh-tavern-export-action", "aria-haspopup": "menu", "aria-expanded": open, "aria-busy": busy, "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), title: isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("playControls.134b8ab0") ?? "更多：导出存档、日志、纯对话 TXT"), "data-fork-more": "", onClick: function () { setOpen(value => !value); } }, busy ? "…" : "⋯"), // low-frequency, folded behind ⋯
                     // Closed menus must not advertise role=menu: the host counts any [role=menu] as an open modal and lets sidebar shortcuts fall through to it.
-                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "aria-label": phone ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
+                    React.createElement("div", { className: "dsh-tavern-more-menu" + (phone ? " fork-phone-more-menu" : ""), role: open ? "menu" : undefined, "aria-label": isUnifiedMobileMore ? (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多") : (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), hidden: !open, onKeyDown: phone ? phoneModMenuKeys : undefined,
                         onClick: function (event) { if (event.target.closest("button:not(:disabled)") && !event.target.closest("[data-keep-open]")) setOpen(false); } },
-                        phone ? React.createElement(PhonePlayMoreItems, { open, sessionId: props.sessionId, exportItems, extraItems: bottomItem, renderSlot: open ? props.renderSlot : null, openStatus: function () { props.openStatus(owner); } })
-                            : React.createElement(React.Fragment, null, exportItems, bottomItem)
+                        phone ? React.createElement(PhonePlayMoreItems, {
+                                open,
+                                sessionId: props.sessionId,
+                                exportItems,
+                                extraItems: bottomItem,
+                                renderSlot: open ? props.renderSlot : null,
+                                openStatus: function () { props.openStatus(owner); },
+                                headerVisible: headerVisible,
+                                visibleHeaderIds: props.visibleHeaderIds,
+                                mergedShortcuts: props.mergedShortcuts,
+                                onActivateShortcut: props.onActivateShortcut ? function (targetId) { props.onActivateShortcut(targetId, root.current); } : null,
+                                onOpenHeaderSettings: props.onOpenHeaderSettings
+                            })
+                            : React.createElement(React.Fragment, null, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem)
                     ));
             }
+            TavernConversationExportAction.supportsMobileHeaderMerge = true;
 
 			function TavernCompactionAction(props) {
 				const [busy, setBusy] = React.useState(false);

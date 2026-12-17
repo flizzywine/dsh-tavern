@@ -7179,6 +7179,9 @@ body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .f
 .fork-phone-readout .fork-model-trigger { flex: 0 1 auto; max-width: 62%; }
 .fork-phone-readout .fork-model-trigger-effort { display: none; }
 .fork-phone-readout .fork-metrics { flex: none; }
+/* readout 槽位未注册任何控件时隐藏占位行及其上方分隔线，避免菜单底部悬空一条线。 */
+.dsh-tavern-header-menu-sep:has(+ .fork-phone-readout:not(:has(button, .fork-model-trigger, .fork-metrics, [role]))),
+.fork-phone-readout:not(:has(button, .fork-model-trigger, .fork-metrics, [role])) { display: none; }
 
 /* Composer: ＋ · input · send on one line. */
 /* Mock A: the card 10px from either edge (the host seat pads 16px), 50px tall: 7px around a 36px ＋ and send (its stroke

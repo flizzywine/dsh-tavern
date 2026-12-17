@@ -121,16 +121,19 @@ function tavernHeaderMobileFold(ids, limit) {
 // 手机上一行能留几个快捷入口。**只做一次预算，不看当前渲染结果**：
 //   槽位数 = 标题行内容宽 / 42
 //   全部放得下（且 ≤ 上限 3）→ 全显示，不出现 ⋮
-//   放不下                    → 留 slots-1 个图标，最后一个槽位给 ⋮
+//   放不下：
+//     - 需要独立 ⋮（reserveMore !== false）→ 留 slots-1 个图标，最后一个槽位给 ⋮
+//     - 合并进 ⋯（reserveMore === false）  → 直接留 fits 个图标，不再为 ⋮ 多扣一格
 // 「标题行内容宽」不随当前保留数量变化，所以不会收一个→标题变宽→又想放回。
 function tavernHeaderMobileCapacity(itemCount, rowWidth, options) {
 	const slot = Number(options && options.slot) > 0 ? Number(options.slot) : TAVERN_HEADER_MOBILE_SLOT;
 	const limit = Number(options && options.limit) > 0 ? Number(options.limit) : TAVERN_HEADER_MOBILE_LIMIT;
+	const reserveMore = !(options && options.reserveMore === false);
 	const count = Math.max(0, Number(itemCount) || 0);
 	const slots = Math.max(1, Math.floor(Math.max(0, Number(rowWidth) || 0) / slot));
 	// 读数是「这一行放得下几个」，不随当前条目数缩水，便于夹具与排查。
 	const fits = Math.min(limit, slots);
-	if (count <= fits) return fits;
+	if (count <= fits || !reserveMore) return fits;
 	// 需要 ⋮：最后一个格位留给它。极端窄屏（约 320px）只剩 1 个位置时，
 	// 优先给导出——它是独立下拉，折进 ⋮ 里点不到；其余条目都在 ⋮ 里可达。
 	return Math.max(1, Math.min(limit, slots - 1));
