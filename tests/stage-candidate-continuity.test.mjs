@@ -4,7 +4,9 @@ import {fixture, answer, deferred} from './helpers/stage-director-harness.mjs'
 import {modelCall} from './helpers/director-model-call.mjs'
 import {directorPromptData} from './fixtures/asset-packs/prompt.mjs'
 import {createCandidateGenerator} from '../tavern-plugin/lib/domain/candidate-generation.js'
-import {createStageDirector} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-director.js'
+import {createStageDirector, openingStateOf, settledStage} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-director.js'
+import {assetPackDirectorCatalogue, usableRows} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-asset-pack-director.js'
+import {recentMusicStarts} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/auto-music.js'
 import {createStoryTimeline} from '../tavern-plugin/lib/domain/story-timeline.js'
 import {phoneBeatKernel} from './helpers/phone-source-beat.mjs'
 const {phoneModAutoVoiceAllowed} = phoneBeatKernel
@@ -60,10 +62,13 @@ for (const skin of ['classic', 'aero']) test(`candidate commit preserves streame
   const next = await f.director.get(f.read(),3,null,{readOnly:true})
   assert.deepEqual(next.record.end.scene,scene)
   assert.deepEqual(next.record.end.music,music)
-  const view = await f.director.musicView(f.read())
-  assert.deepEqual(view.current,music)
-  assert.deepEqual(view.music.map(row => row.ref),[music])
-  assert.equal(view.usage(music).starts,1, 'carrying a track into another round is not another start')
+  // What the automatic music settlement reads after the round (module.js settlementStage): the settled stage, the card's
+  // music and the recent starts.
+  const chat = f.read(), assets = await f.assets.snapshot(chat.cardPath)
+  const settled = settledStage(chat, openingStateOf(assets))
+  assert.deepEqual(settled.state.music,music)
+  assert.deepEqual(usableRows(assetPackDirectorCatalogue({...assets, units:[], baseline:settled.state}), 'music').map(row => row.ref),[music])
+  assert.equal(recentMusicStarts(settled.records)(music).starts,1, 'carrying a track into another round is not another start')
   // A fresh owner reads only canonical records, with no retained streaming/UI state.
   const restored = createStageDirector({assets:f.assets,readChat:f.store.readChat})
   t.after(() => restored.dispose())

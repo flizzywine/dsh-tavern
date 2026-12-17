@@ -1,7 +1,7 @@
 // 发音字典 entries with several 写法 for one 读音, and 合并同读音 on the preset store.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseReadingForms, normalizeReadingEntries, compileReadingDictionary } from '../src/reading-dictionary.js'
+import { parseReadingForms, normalizeReadingEntries, compileReadingDictionary, readingsWithin } from '../src/reading-dictionary.js'
 import { createReadingPresetStore } from '../src/reading-presets.js'
 
 test('写法 splits on ASCII and full-width commas and 、, trimming and dropping empty parts', () => {
@@ -40,4 +40,19 @@ test('合并同读音 counts first, then folds same reading and language into on
   // nothing left to merge: no write.
   assert.deepEqual(await store.merge({id, expectedRevision:1}), {id, revision:1, groups:0, removed:0, count:3})
   assert.equal((await store.get({id})).revision, 1)
+})
+
+test('the names of a voiced line take every 写法 of the voice language found inside them: 睦 is むつみ, never a guess', () => {
+  const entries = normalizeReadingEntries([
+    {forms:'若叶睦', reading:'わかばむつみ'}, {forms:'睦，小睦', reading:'むつみ'}, {forms:'祥子', reading:'さきこ'},
+    {forms:'爱音', reading:'あのん'}, {forms:'素世', reading:'そよ'}, {forms:'灯花', reading:'とうか'}, {forms:'睦', reading:'mù', languageOverride:'zh'},
+  ])
+  assert.deepEqual(readingsWithin(entries, ['若叶睦', '丰川祥子', '千早爱音', '长崎素世', '高松灯'], 'ja'), [
+    {form:'若叶睦', reading:'わかばむつみ'}, {form:'睦', reading:'むつみ'}, {form:'祥子', reading:'さきこ'}, {form:'爱音', reading:'あのん'}, {form:'素世', reading:'そよ'},
+  ])
+  // all_ja reads the ja entries; other languages and names without an entry give nothing.
+  assert.deepEqual(readingsWithin(entries, ['睦'], 'all_ja'), [{form:'睦', reading:'むつみ'}])
+  assert.deepEqual(readingsWithin(entries, ['睦'], 'zh'), [{form:'睦', reading:'mù'}])
+  assert.deepEqual(readingsWithin(entries, ['Mira'], 'ja'), [])
+  assert.deepEqual(readingsWithin([], ['若叶睦'], 'ja'), [])
 })

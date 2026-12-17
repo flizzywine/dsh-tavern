@@ -14,6 +14,7 @@ import {voiceLoudnessGain} from './loudness.js'
 import { createVoiceLoudness } from './voice-loudness.js'
 import { serviceVoiceId, fail, hash, canonical, id, language, lexicon, portableVoice, voicePreset, wav, durationMs, TtsError } from './core.js'
 import { normalizeDashes } from './pronunciation.js'
+import { readingsWithin } from './reading-dictionary.js'
 import voiceCues from './shared/voice-cues.cjs'
 import { fishSpeechText } from './providers/fish-audio.js'
 
@@ -217,6 +218,8 @@ export function createTts({ profileId = '', dataDir, cache = createCache({ dataD
       return {effective:{serviceId:selected.id,serviceRevision:provider.revision,capabilities:capabilities()},issues:validation.issues}
     },
     reading: () => structuredClone(reading()),
+    // the reading dictionary for a model that writes voice text: the active preset's entries found in these names.
+    async nameReadings({names, language}) { return readingsWithin(await globalReadings(), names, language) },
     readingChanged() { emit({type:'readingChanged'}) },
     // a saved service was added, changed, removed or checked: the voice services catalog changed.
     servicesChanged() { emit({type:'servicesChanged'}) },

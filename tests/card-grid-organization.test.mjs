@@ -95,6 +95,74 @@ test('排序：自动保持宿主顺序，最近游玩、名字、导入时间�
   assert.equal(stored.get('dsh-tavern-card-sort-library'), 'name')
 })
 
+test('非：只留下一个所选条件都不满足的卡；收藏 非 即未收藏，未打标签 非 即已打标签；三种方式乘单选、多选，并记住', async () => {
+  const stored = new Map()
+  const { render, flush } = harness(cards, { stored })
+  await flush()
+  let ui = render()
+  const modeRow = (tree, mode) => nodes(tree.toolbar()).find(node => node.props?.role === 'menuitemradio' && text(node).endsWith({ any: '（或）', all: '（且）', none: '（非）' }[mode]))
+  const paths = tree => tree.visible.map(card => card.path)
+  assert.equal(modeRow(ui, 'none').props.disabled, true, '没勾条件时非是灰的')
+  pick(ui, '同人').props.onClick(); ui = render()
+  assert.equal(modeRow(ui, 'none').props.disabled, false, '勾一个就能非')
+  assert.equal(modeRow(ui, 'all').props.disabled, true)
+  // one tag: 或 and 且 keep the cards that have it, 非 the ones without it
+  const single = { any: ['a.json', 'b.png'], all: ['a.json', 'b.png'], none: ['c.json'] }
+  // two tags: 或 either, 且 both, 非 neither
+  const multi = { any: ['a.json', 'b.png'], all: ['b.png'], none: ['c.json'] }
+  for (const mode of ['any', 'all', 'none']) {
+    ui = render(); modeRow(ui, mode).props.onClick(); ui = render()
+    assert.deepEqual(paths(ui), single[mode], '单选 同人 ' + mode)
+  }
+  assert.equal(label(ui), '非 同人')
+  const pills = tree => nodes(tree.toolbar()).filter(node => typeof node.props?.className === 'string' && node.props.className.includes('dsh-card-ui-pill'))
+  assert.deepEqual(pills(ui).filter(node => node.props.className.includes('is-excluded')).map(text), ['同人'], '非时已选胶囊有排除样式')
+  pick(ui, '待玩').props.onClick(); ui = render()
+  for (const mode of ['any', 'all', 'none']) {
+    ui = render(); modeRow(ui, mode).props.onClick(); ui = render()
+    assert.deepEqual(paths(ui), multi[mode], '多选 同人、待玩 ' + mode)
+  }
+  assert.equal(label(ui), '非 同人、待玩')
+  const reopened = harness(cards, { stored })
+  await reopened.flush()
+  assert.deepEqual(paths(reopened.render()), ['c.json'], '重开后仍是 非 同人、待玩')
+  pick(ui, '同人').props.onClick(); pick(ui, '待玩').props.onClick()
+  pick(ui, '收藏').props.onClick(); ui = render()
+  assert.deepEqual(paths(ui), ['b.png', 'c.json'], '收藏 非：没收藏的卡')
+  pick(ui, '收藏').props.onClick(); pick(ui, '未打标签').props.onClick(); ui = render()
+  assert.deepEqual(paths(ui), ['a.json', 'b.png'], '未打标签 非：打了标签的卡')
+})
+
+// A sort row by its name: the current one ends with its direction.
+const pickSort = (ui, name) => nodes(ui.toolbar()).find(node => node.props?.role === 'menuitemradio' && node.children.some(child => child?.children?.[0] === name))
+
+test('排序的正序和倒序：再点一次当前排序就倒过来，换一种从正序开始；四种排序两个方向都记住', async () => {
+  const names = ['丙', '甲', '乙'].sort((x, y) => x.localeCompare(y, 'zh-CN'))
+  const forward = { '自动': ['a.json', 'b.png', 'c.json'], '最近游玩': ['a.json', 'b.png', 'c.json'], '名字': names.map(name => cards.find(card => card.name === name).path), '导入时间': ['b.png', 'c.json', 'a.json'] }
+  const values = { '自动': 'auto', '最近游玩': 'played', '名字': 'name', '导入时间': 'imported' }
+  const stored = new Map()
+  for (const [labelText, order] of Object.entries(forward)) {
+    const { render, flush } = harness(cards, { stored })
+    await flush()
+    let ui = render()
+    // Another order starts forward (自动 is already the current one when nothing is remembered: set it forward first).
+    if (labelText === '自动') { stored.set('dsh-tavern-card-sort-reverse-library', '0') }
+    else { pickSort(ui, labelText).props.onClick(); ui = render() }
+    assert.deepEqual(ui.visible.map(card => card.path), order, labelText + ' 正序')
+    assert.equal(stored.get('dsh-tavern-card-sort-reverse-library') ?? '0', '0')
+    pickSort(ui, labelText).props.onClick(); ui = render()
+    assert.deepEqual(ui.visible.map(card => card.path), order.slice().reverse(), labelText + ' 倒序')
+    assert.equal(stored.get('dsh-tavern-card-sort-library'), values[labelText])
+    assert.equal(stored.get('dsh-tavern-card-sort-reverse-library'), '1')
+    // Reopened: the same order and direction.
+    const reopened = harness(cards, { stored })
+    await reopened.flush()
+    assert.deepEqual(reopened.render().visible.map(card => card.path), order.slice().reverse(), labelText + ' 倒序重开后仍在')
+    pickSort(reopened.render(), labelText).props.onClick()
+    assert.deepEqual(reopened.render().visible.map(card => card.path), order, labelText + ' 再点回到正序')
+  }
+})
+
 test('筛选按位置记住：重开卡库仍是上次的勾选和或/且，记住的标签被删了就去掉', async () => {
   const stored = new Map()
   const first = harness(cards, { stored })

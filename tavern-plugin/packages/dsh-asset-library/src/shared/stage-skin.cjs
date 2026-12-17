@@ -176,7 +176,7 @@ const skinArtHint = skinObject({action:skinEnum(['backlog','auto','skip','menu']
 // design image hung from the top edge; no key cap there.
 const skinArtButtonNarrow = value => skinObject({image:skinImage,on:skinImage,tint:skinImage,scale:skinScale,left:skinPx,right:skinPx,top:skinPx},['image','top'])(value)
     && Object.hasOwn(value,'left') !== Object.hasOwn(value,'right');
-const skinArtButton = value => skinObject({image:skinImage,on:skinImage,disabled:skinImage,tint:skinImage,scale:skinScale,hint:skinArtHint,narrow:skinArtButtonNarrow,left:skinPx,right:skinPx,top:skinPx,bottom:skinPx},['image'])(value)
+const skinArtButton = value => skinObject({image:skinImage,hover:skinImage,on:skinImage,disabled:skinImage,tint:skinImage,scale:skinScale,hint:skinArtHint,narrow:skinArtButtonNarrow,left:skinPx,right:skinPx,top:skinPx,bottom:skinPx},['image'])(value)
     && Object.hasOwn(value,'left') !== Object.hasOwn(value,'right') && Object.hasOwn(value,'top') !== Object.hasOwn(value,'bottom');
 // the quick actions a skin may draw on the stage (art.buttons, modes.<id>.buttons, hud hide lists); keys = the stage's
 // shortcut list (the menu's 快捷键), e.g. a game's HELP print.
@@ -410,16 +410,16 @@ const skinMenuTileArt = value => value !== null && typeof value === 'object' && 
     && Object.entries(value).every(([key,tile]) => skinMenuItemId(key) && skinMenuTile(tile) && (!tile.at || SKIN_MENU_ALWAYS.includes(key)) && (!tile.bare || !!tile.at));
 // groups: the rows in three groups - story (resume backlog auto skip gallery latest
 // regenerate), tools (the card's page: / game: rows) and system (config keys leave) - each group headed by a band across the
-// grid: the rule image stretched over the band's width, the caption words
+// grid (owner 12-09 「红框部分不太喜欢」: no side column): the rule image stretched over the band's width, the caption words
 // (captions.<group>; a group without words has a bare rule) on the plate image (its natural size, centred) at font px in ink
 // (ground: the plate's colour, checked for 4.5:1), the group's tiles below it; gap = the extra design px between groups. A grouped grid keeps its size
 // (no fit / minScale) and places every row (no at).
 const STAGE_SKIN_MENU_GROUPS = Object.freeze(['story','tools','system']);
 const skinMenuGroups = skinObject({captions:skinObject(Object.fromEntries(STAGE_SKIN_MENU_GROUPS.map(group => [group,value => skinText(value) && value.length <= 8]))),
-    // card: each group on its own card - the image nine-sliced behind the group's caption
+    // card (owner 12-09 「不要分割线也能分得清」): each group on its own card - the image nine-sliced behind the group's caption
     // and tiles (slice image px, out [top, right, bottom, left] design px past them), the caption a tab on its top edge.
     rule:skinImage,card:value => skinObject({image:skinImage,slice:skinSliceEdges,out:skinArray(skinNumber(0,1024),4,4)},['image','slice','out'])(value),
-    // align start: the caption quiet words at the
+    // align start (owner 12-09 「你不觉得很重复吗？」: not a fourth ribbon under the title's): the caption quiet words at the
     // group's top-left - inside its card, past its rounded corner - instead of centred.
     align:skinEnum(['center','start']),
     plate:skinImage,font:skinNumber(8,256),ink:skinColor,ground:skinColor,gap:skinNumber(0,512)},['captions','font']);
@@ -1294,7 +1294,7 @@ function validateStageSkin(value, at = 'art') {
     if (value.devices) for (const side of Object.keys(value.devices)) validateStageSkin(stageSkinForDevice(value,side),'devices.' + side + '.art');
     return value;
 }
-function stageSkinArtFiles(art) {return [...(art?.spinner ? art.spinner.parts ? art.spinner.parts.map(part => part.image) : [art.spinner.image] : []),...Object.values(art?.textbox?.images || {}),...Object.values(art?.textbox?.tint?.masks || {}),...Object.values(art?.choices?.images || {}),...[art?.choices?.tint,art?.choices?.tool?.image,art?.choices?.tool?.tint,art?.choices?.tool?.send,art?.choices?.focus?.image,art?.choices?.focus?.alt,art?.choices?.hover?.image,art?.choices?.hover?.alt].filter(Boolean),...stageSkinButtonFiles(art?.choices?.tool?.button),...(art?.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImageOf(art?.textbox?.next),art?.nameplate?.image].filter(Boolean),...Object.values(art?.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
+function stageSkinArtFiles(art) {return [...(art?.spinner ? art.spinner.parts ? art.spinner.parts.map(part => part.image) : [art.spinner.image] : []),...Object.values(art?.textbox?.images || {}),...Object.values(art?.textbox?.tint?.masks || {}),...Object.values(art?.choices?.images || {}),...[art?.choices?.tint,art?.choices?.tool?.image,art?.choices?.tool?.tint,art?.choices?.tool?.send,art?.choices?.focus?.image,art?.choices?.focus?.alt,art?.choices?.hover?.image,art?.choices?.hover?.alt].filter(Boolean),...stageSkinButtonFiles(art?.choices?.tool?.button),...(art?.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImageOf(art?.textbox?.next),art?.nameplate?.image].filter(Boolean),...Object.values(art?.buttons || {}).flatMap(button => [button.image,button.hover,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
     ...(art?.nameplate?.band ? [art.nameplate.band.image] : []),...Object.values(art?.cast || {}).flatMap(entry => [entry.box,entry.plate,entry.band?.image].filter(Boolean)),...(art?.decor || []).map(item => item.image),
     ...stageSkinScreenFiles(art),...(art?.portrait?.frame ? [art.portrait.frame.image,art.portrait.frame.glass,art.portrait.frame.back,art.portrait.frame.speaking,art.portrait.frame.tint].filter(Boolean) : []),...(art?.portrait?.placeholder?.image ? [art.portrait.placeholder.image] : []),...(art?.item ? [art.item.frame,art.item.gain?.toast?.image].filter(Boolean) : []),
     ...(art?.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : []),...Object.values(art?.parts || {}).map(part => part.image)];}
@@ -1302,5 +1302,5 @@ function stageSkinFontFiles(font) {return Object.values(font?.faces || {}).map(f
 function stageSkinQuickFiles(menu) {return [...Object.values(menu?.icons || {}).flatMap(icon => [icon.image,icon.on].filter(Boolean)),...stageSkinButtonFiles(menu?.button),...stageSkinButtonFiles(menu?.button?.narrow)];}
 // A buttonArt's state images (skinButtonArt).
 function stageSkinButtonFiles(button) {return button ? [button.normal,button.hover,button.on,button.disabled].filter(Boolean) : [];}
-function stageSkinFiles(value) {return [...new Set([...Object.keys(value.devices || {}).flatMap(side => stageSkinFiles(stageSkinForDevice(value,side))),...Object.values(value.assets || {}),...stageSkinQuickFiles(value.quickMenu),...skinSfxFiles(value.sfx),...stageSkinArtFiles(value.art),...stageSkinConfigFiles(value.config),...Object.values(value.modes || {}).flatMap(mode => Object.values(mode.buttons || {}).flatMap(button => [button.image,button.on,button.disabled,button.tint].filter(Boolean))),...(value.effects?.thinking?.image ? [value.effects.thinking.image] : []),...stageSkinFontFiles(value.font),...Object.values(value.overlay?.sfx || {}),...Object.values(value.levels||{}).flatMap(level=>[...stageSkinQuickFiles(level?.quickMenu),...skinSfxFiles(level?.sfx),...stageSkinFontFiles(level?.font)])])];}
+function stageSkinFiles(value) {return [...new Set([...Object.keys(value.devices || {}).flatMap(side => stageSkinFiles(stageSkinForDevice(value,side))),...Object.values(value.assets || {}),...stageSkinQuickFiles(value.quickMenu),...skinSfxFiles(value.sfx),...stageSkinArtFiles(value.art),...stageSkinConfigFiles(value.config),...Object.values(value.modes || {}).flatMap(mode => Object.values(mode.buttons || {}).flatMap(button => [button.image,button.hover,button.on,button.disabled,button.tint].filter(Boolean))),...(value.effects?.thinking?.image ? [value.effects.thinking.image] : []),...stageSkinFontFiles(value.font),...Object.values(value.overlay?.sfx || {}),...Object.values(value.levels||{}).flatMap(level=>[...stageSkinQuickFiles(level?.quickMenu),...skinSfxFiles(level?.sfx),...stageSkinFontFiles(level?.font)])])];}
 if (typeof module !== 'undefined' && typeof window === 'undefined' && module.exports) module.exports = {STAGE_SKIN_SOURCE_KINDS,STAGE_SKIN_RETIRED_SOURCE_KINDS,stageSkinRetiredSourceKind,stageSkinForDevice,STAGE_PORTRAIT_SOURCES,stageSkinPortraitOrder,validateStageSkin,stageSkinFiles,stageSkinConfigFiles,STAGE_CONFIG_LOOKS,stageSkinScreenFiles,stageSkinImageOf,stageSkinSliceEdges,skinContrast,STAGE_SKIN_SFX_CUES,stageSkinAppearance,BUILTIN_STAGE_SKINS,STAGE_SKIN_PLATE_ALPHA,STAGE_BACKLOG_ROLES,STAGE_SKIN_TRANSITION_SURFACES,STAGE_SKIN_SCROLLBAR_SURFACES,STAGE_SKIN_SLIDE_SURFACES,STAGE_SKIN_WIPES,STAGE_SKIN_TX_EASES};

@@ -35,9 +35,6 @@ const pickIcon = (names: readonly string[]): HostIcon => {
   return missingIcon
 }
 
-/** 输入区文件入口（回形针）。 */
-export const IconPaperclip: HostIcon = pickIcon(['IconPaperclipOutlineRegular'])
-
 /** 会话头部的目录抽屉开关。 */
 export const IconPanelLeft: HostIcon = pickIcon(['IconPanelLeftOutlineRegular'])
 

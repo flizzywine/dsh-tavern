@@ -424,3 +424,87 @@ html,body{margin:0;height:100%}
   assert.notEqual(quickSettingsCheck.visibleDisplay, 'none', '账户菜单首项「设置」在移动端应默认可见')
   assert.equal(quickSettingsCheck.hiddenDisplay, 'none', '带 hidden 属性的菜单项不被误显')
 })
+
+test('Android 全面屏 edge-to-edge 存在底部虚拟导航栏时，左下角设置与右下角更新按钮均抬升至导航栏上方且可点', async t => {
+  const { page } = await mountMobileSidebar(t, {
+    status: { phase: 'idle', host: 'cli', currentVersion: '3.7.0', currentCommit: 'fd2d4ca'.padEnd(40, '0') },
+  })
+  await page.locator('.dsh-tavern-sidebar:not(.collapsed)').waitFor({ state: 'attached' })
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-update-identity')?.textContent?.includes('v3.7.0'))
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--dsh-tavern-host-settings-inset').trim() !== '')
+
+  // 模拟 Android 原生桥异步注入底部三键虚拟导航栏安全区（48px）并派发 safe-area 事件。
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--dsha-safe-area-inset-bottom', '48px')
+    window.dispatchEvent(new CustomEvent('dsh-tavern:safe-area', {
+      detail: { top: 32, right: 0, bottom: 48, left: 0, edgeToEdge: true },
+    }))
+  })
+  await page.waitForFunction(() => parseFloat(document.documentElement.style.getPropertyValue('--dsh-tavern-host-foot-bottom') || '0') >= 48)
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+
+  const measured48 = await page.evaluate(() => {
+    const col = document.querySelector('.host_sidebarCol')
+    const pill = document.querySelector('.hLauncher').getBoundingClientRect()
+    const updateRow = document.querySelector('.dsh-tavern-update-row').getBoundingClientRect()
+    const buttons = [...document.querySelectorAll('.dsh-tavern-update-row .dsh-tavern-update-button')].map(el => {
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+      return {
+        text: el.textContent.trim(),
+        top: Math.round(r.top),
+        bottom: Math.round(r.bottom),
+        left: Math.round(r.left),
+        hit: Boolean(hit && (hit === el || el.contains(hit))),
+      }
+    })
+    const pillHitEl = document.elementFromPoint(pill.left + 12, (pill.top + pill.bottom) / 2)
+    return {
+      innerHeight: window.innerHeight,
+      colPadBottom: parseFloat(getComputedStyle(col).paddingBottom),
+      pillTop: Math.round(pill.top),
+      pillBottom: Math.round(pill.bottom),
+      pillRight: Math.round(pill.right),
+      rowBottom: Math.round(updateRow.bottom),
+      footBottomVar: parseFloat(document.documentElement.style.getPropertyValue('--dsh-tavern-host-foot-bottom') || '0'),
+      pillHit: Boolean(pillHitEl && pillHitEl.closest('[data-slot="settings.launcher"]')),
+      buttons,
+    }
+  })
+
+  assert.equal(measured48.colPadBottom, 48, '侧栏抽屉外列应按底部安全区留出 48px 内边距：' + JSON.stringify(measured48))
+  assert.ok(measured48.pillBottom <= measured48.innerHeight - 48, '左下角设置按钮必须完全位于 48px 虚拟导航栏上方：' + JSON.stringify(measured48))
+  assert.ok(measured48.rowBottom <= measured48.innerHeight - 48, '右下角更新底栏必须完全位于 48px 虚拟导航栏上方：' + JSON.stringify(measured48))
+  assert.ok(Math.abs(measured48.rowBottom - measured48.pillBottom) <= 2, '右下角更新底栏与左下角设置按钮底边对齐：' + JSON.stringify(measured48))
+  assert.equal(measured48.pillHit, true, '抬升后的左下角设置按钮仍可点击：' + JSON.stringify(measured48))
+  assert.ok(measured48.buttons.length >= 1, '应存在右下角更新/离线安装包按钮：' + JSON.stringify(measured48))
+  for (const btn of measured48.buttons) {
+    assert.ok(btn.bottom <= measured48.innerHeight - 48, `${btn.text} 必须位于虚拟导航栏上方：` + JSON.stringify(measured48))
+    assert.ok(Math.abs(btn.bottom - measured48.pillBottom) <= 2, `${btn.text} 与设置按钮同行：` + JSON.stringify(measured48))
+    assert.ok(btn.left >= measured48.pillRight + 6, `${btn.text} 横向避开设置按钮：` + JSON.stringify(measured48))
+    assert.equal(btn.hit, true, `${btn.text} 可正常点击：` + JSON.stringify(measured48))
+  }
+
+  // 再模拟切回全面屏手势条（24px）时，底栏同步回落，不残余旧的 48px 空白。
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--dsha-safe-area-inset-bottom', '24px')
+    window.dispatchEvent(new CustomEvent('dsh-tavern:safe-area', {
+      detail: { top: 32, right: 0, bottom: 24, left: 0, edgeToEdge: true },
+    }))
+  })
+  await page.waitForFunction(() => {
+    const v = parseFloat(document.documentElement.style.getPropertyValue('--dsh-tavern-host-foot-bottom') || '0')
+    return v >= 24 && v < 48
+  })
+  const measured24 = await page.evaluate(() => {
+    const pill = document.querySelector('.hLauncher').getBoundingClientRect()
+    const updateRow = document.querySelector('.dsh-tavern-update-row').getBoundingClientRect()
+    return {
+      innerHeight: window.innerHeight,
+      pillBottom: Math.round(pill.bottom),
+      rowBottom: Math.round(updateRow.bottom),
+    }
+  })
+  assert.ok(measured24.pillBottom <= measured24.innerHeight - 24 && measured24.pillBottom > measured24.innerHeight - 48, '切到 24px 手势条后底栏回落至合适高度：' + JSON.stringify(measured24))
+  assert.ok(Math.abs(measured24.rowBottom - measured24.pillBottom) <= 2, '切到 24px 手势条后左右两侧仍同行对齐：' + JSON.stringify(measured24))
+})

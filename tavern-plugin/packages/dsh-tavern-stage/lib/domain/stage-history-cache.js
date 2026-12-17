@@ -104,16 +104,14 @@ export function createStageHistoryCache({ readChanges, readRecords, maxEntries =
       // The last accepted record through this index (the round's own record, or the predecessor whose end an
       // undirected round shows), or the whole bounded chain.
       const end = Math.min(rows.length, Math.max(0, index + 1)), row = rows[end - 1]
-      const wanted = !row || row.last < 0 ? [] : chain ? rows.slice(row.chain, end).flatMap((item, i) => item.accepted ? [row.chain + i] : []) : [row.last]
-      await loadRows(currentChat, wanted)
+      const wanted = !row || row.last < 0 ? [] : chain ? rows.slice(row.chain, end).flatMap((item, i) => item.accepted && item.thin ? [row.chain + i] : []) : rows[row.last].thin ? [row.last] : []
+      const wantedRows = wanted.map(i => rows[i])
+      if (wanted.length) {
+        const records = await readRecords(currentChat, wanted)
+        wanted.forEach((position, i) => { if (wantedRows[i].thin) { if (!records[i]) throw historyRecordChanged(); fill(value, position, records[i]) } })
+      }
       return value.at(index)
     }}
-    async function loadRows(currentChat, positions) {
-      const wanted = positions.filter(i => rows[i].thin)
-      if (!wanted.length) return
-      const records = await readRecords(currentChat, wanted)
-      wanted.forEach((position, i) => { if (rows[position].thin) { if (!records[i]) throw historyRecordChanged(); fill(value, position, records[i]) } })
-    }
     const latest = cache.get(chat.id)
     if (Number.isSafeInteger(revision) && value.size <= maxBytes && maxEntries > 0 && !(latest?.revision > revision || latest?.revision === revision && latest.rows.length > rows.length)) {
       if (cache.has(chat.id)) { bytes -= cache.get(chat.id).size; cache.delete(chat.id) }

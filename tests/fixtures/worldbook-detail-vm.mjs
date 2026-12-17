@@ -10,7 +10,8 @@ const code = slice('function worldBookEntryLamp(', 'function createWorldBookLibr
   slice('const WORLD_BOOK_CHANNEL_OPTIONS', 'function WorldBookLibraryTab(') +
   '\n({ WorldBookDetail, WorldBookEntryRow, WorldBookEntryEditor, WorldBookEntryText })'
 
-export function mountWorldBookDetail(view, { open = true, props: extra = {} } = {}) {
+// rpc / setError: replace the page's RPC and the 世界书编辑 error setter (usePersistentError) for failure tests.
+export function mountWorldBookDetail(view, { open = true, props: extra = {}, rpc, setError } = {}) {
   const state = [], calls = []
   let index = 0, tree = null
   const named = new Proxy({}, { get: (cache, name) => cache[name] ||= Object.defineProperty(function () {}, 'name', { value: String(name) }) })
@@ -34,8 +35,8 @@ export function mountWorldBookDetail(view, { open = true, props: extra = {} } = 
     React, Set, Promise, JSON, setTimeout,
     packUi: named, InlineGrid: named.InlineGrid, InlineRow: named.InlineRow, InlineField: named.InlineField, Switch: named.Switch,
     EmptyState: named.EmptyState, PanelLoading: named.PanelLoading, WorldBookAddMenu: named.WorldBookAddMenu, HelpTip: named.HelpTip,
-    useTavernConfirm: () => async () => true, usePersistentError: () => ['', () => {}], notifyTavernDataChanged() {},
-    rpc: async (method, args) => { calls.push([method, args]); return {} }
+    useTavernConfirm: () => async () => true, usePersistentError: () => ['', setError || (() => {})], notifyTavernDataChanged() {},
+    rpc: async (method, args) => { calls.push([method, args]); return rpc ? rpc(method, args) : {} }
   })
   const own = new Set([page.WorldBookEntryRow, page.WorldBookEntryEditor, page.WorldBookEntryText])
   const expand = node => {

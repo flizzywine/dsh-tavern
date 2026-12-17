@@ -5,7 +5,7 @@
 // plus a rim on its lit edge, no hard terminator (the outward normals are scaled by one constant and fade to zero inside).
 function createStageFigureLight({document}) {
 let disposed=false;const filters=new Set();
-const LUMA=[0.2126,0.7152,0.0722], GRID_W=64, SAMPLES=11, STRIDE=12, SPRITE_LUMA=0.45;
+const LUMA=[0.2126,0.7152,0.0722], GRID_W=64, SAMPLES=11, STRIDE=12, SPRITE_LUMA=0.45, HUE_FLOOR=0.55;
 const IDENTITY=[1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0];
 const lin=v=>v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4);
 const enc=v=>v<=0.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-0.055;
@@ -56,8 +56,11 @@ function lightAt(cells,lum,w,h,x) {
     for(let k=0;k<3;k++)key[k]=lin(key[k]/m);
     const keyL=luma(...key),ratio=clip(keyL/(ambL+1e-6),1,12);
     // a light's colour at unit brightness; a saturated scene (red lanterns) tints, it does not burn one channel out
-    // (a scene's colour reads stronger than its average: the colour is pushed out 1.3 times, up to a channel 1.7 times the light)
-    const hue=(c,l)=>{const h=c.map(v=>v/(l+1e-6)),top=Math.max(...h),k=Math.min(1.3,top>1?0.7/(top-1):1.3);return h.map(v=>Math.pow(1+(v-1)*k,0.9));};
+    // (a scene's colour reads stronger than its average: the colour is pushed out 1.3 times, up to a channel 1.7 times the
+    // light) nor take one away: no channel falls below HUE_FLOOR of the light, so a teal moonlit scene keeps skin apart from
+    // pale hair (without the floor its red went to zero and below, and skin and blond hair turned one teal: owner 12-17)
+    const hue=(c,l)=>{const h=c.map(v=>v/(l+1e-6)),top=Math.max(...h),low=Math.min(...h);
+        const k=Math.min(1.3,top>1?0.7/(top-1):1.3,low<1?(1-HUE_FLOOR)/(1-low):1.3);return h.map(v=>Math.pow(1+(v-1)*k,0.9));};
     // exposure: partly matched to the scene, the figure stays readable; a bright neutral scene leaves it as drawn
     const exposure=clip(Math.pow(ambL/SPRITE_LUMA,0.7)*1.5,0.25,1.05),strength=clip((0.45-ambL)/0.25,0.15,1);
     const ah=hue(ambient,ambL),kh=hue(key,keyL),kr=key.map(v=>v/(keyL+1e-6));

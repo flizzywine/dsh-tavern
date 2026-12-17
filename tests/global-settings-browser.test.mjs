@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {openInterfaceSkins} from './fixtures/interface-skin-browser.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DECISION_SLOTS } from '../tavern-plugin/lib/domain/decision-slots.js'
 import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
@@ -337,6 +338,20 @@ test('酒馆插件恢复为独立设置页，加载原有插件列表', async t 
   assert.ok(calls.some(call=>call.method==='listUserPlugins'))
 })
 
+test('默认模型区显示决策模型和设置位置说明', async t => {
+  const settings = {defaultPlaySettings:{playerName:'你',backgroundTasks:{}}, narrativeDamper:{model:'gemini-decision-2'}}
+  const {page} = await openTavernSettings(t, {respond: method => method === 'getTavernSettings'
+    ? {settings, modelCatalog:[], modModelSlots:DECISION_SLOTS} : undefined})
+  const group = page.getByRole('region', {name:'默认模型', exact:true})
+  await group.getByText(/^决策模型\?/).waitFor()
+  assert.match(await group.innerText(), /gemini-decision-2/)
+  const help = group.getByRole('button', {name:'决策模型说明', exact:true})
+  await help.press('Enter')
+  await page.locator('[role="tooltip"]').filter({hasText:/各用途默认共用的决策模型.*设置 → 模型 → 决策模型/}).waitFor()
+  await page.keyboard.press('Escape')
+})
+
+
 // Stage and mod model slots live in the 舞台引擎 tab. 设置 › DSH Tavern shows the core's own.
 test('舞台引擎与模组的模型只在舞台引擎页展示，保存沿用原有模型槽', async t => {
   let settings = {defaultPlaySettings:{playerName:'你',backgroundTasks:{}},modModels:{'dsh.stage':{director:{provider:'p',model:'saved'}}}}
@@ -461,7 +476,7 @@ test('决策模型在 DSH Tavern 设置里管理连接和默认决策模型，�
   }
   const { page, calls } = await openTavernSettings(t, { respond })
   const group = page.getByRole('region', { name: '决策模型', exact: true })
-  await group.getByRole('button', { name: '默认决策模型：gemini-decision-2' }).waitFor()
+  await group.getByRole('button', { name: '决策模型：gemini-decision-2' }).waitFor()
   await group.getByRole('button', { name: '服务提供方：Google Gemini' }).waitFor()
   const key = group.getByRole('textbox', { name: 'API Key' })
   await key.fill('test-key-123')

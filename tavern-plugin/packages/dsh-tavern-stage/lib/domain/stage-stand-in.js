@@ -1,7 +1,7 @@
 // Stand-ins: an actor keyed by a speaker's name (standInKey), shown in another figure's look, the name kept on the actor
 // (`standIn`). A stage lease (stage-lease-projection.js) shows a name the card does not know this way, from the library.
 //
-// The director's stage has none: only people with a picture of their own stand on it (
+// The director's stage has none: only people with a picture of their own stand on it (主人 11-29, bug:autocast-npc-no-sprite:
 // 自动素材 no longer lends a new person a 通用角色 立绘 until theirs is drawn). A record from before still carries the 借用形象
 // it put on stage; the next round's director starts without them (withoutStandIns) and the projection does not show them.
 import {createHash} from 'node:crypto'

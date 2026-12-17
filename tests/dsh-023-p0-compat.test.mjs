@@ -611,6 +611,33 @@ test('0.3.0-rc.1: generalized indexed system projection retires and deduplicates
   assert.equal(withReset[3], reset)
 })
 
+test('foreground request fixes a saved tail system append and preserves other blocks and their attribution', () => {
+  const head = {
+    role: 'system',
+    content: ['Reset notice', 'Preset', 'Card update notice', 'Card', 'Append'].map(text => ({ type: 'text', text })),
+    source: { kind: 'system-prompt', reset: true, sections: [
+      { name: 'tavern:runtime-preset-front', order: 20, state: 'active', contentIndex: 1 },
+      { name: 'tavern:character-card', order: 60, state: 'active', contentIndex: 3, noticeIndex: [2] },
+      { name: 'tavern:system-append', order: 10, state: 'active', contentIndex: 4 },
+    ] },
+  }
+  const input = { role: 'user', content: [{ type: 'text', text: 'Continue' }], source: { kind: 'user' } }
+  const request = { sessionId: 'play', messages: [head, input] }
+  const original = structuredClone(request)
+  const strategy = createNativePlayOrchestrationStrategy({
+    stagedRequests: new Map([['play', { scope: 'foreground', turn: 2, step: 1 }]])
+  })
+  const projected = strategy.projectRequest(request)
+  assert.deepEqual(projected.messages[0].content.map(block => block.text), ['Reset notice', 'Append', 'Preset', 'Card update notice', 'Card'])
+  assert.deepEqual(projected.messages[0].source, { ...head.source, sections: [
+    { ...head.source.sections[2], contentIndex: 1 },
+    { ...head.source.sections[0], contentIndex: 2 },
+    { ...head.source.sections[1], contentIndex: 4, noticeIndex: [3] },
+  ] })
+  assert.deepEqual(projected.messages[1], input)
+  assert.deepEqual(request, original)
+})
+
 test('foreground-orchestration-strategies & turn-lifecycle: 0.2.3 deduplicates front sections, assigns stable order, defers worldbook via session.append, and withdraws removed sections', async () => {
   const strategy = createNativePlayOrchestrationStrategy({
     modeFor: async () => 'story',
@@ -1696,6 +1723,8 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   assert.equal(mobileClient.includes('installSessionMenuDelete'), false, 'bundled dsh-web-mobile must not include deleted session-menu module')
   assert.equal(mobileClient.includes('createDrawerQuickSettingsTask'), false, 'bundled dsh-web-mobile must not include deleted drawer-quick-settings module')
   assert.equal(mobileClient.includes('installTabletQuickSettings'), false, 'bundled dsh-web-mobile must not include deleted tablet-quick-settings module')
+  assert.equal(mobileClient.includes('mobile-nav-file-upload'), false, 'bundled dsh-web-mobile must not inject duplicate paperclip file-upload button')
+  assert.equal(mobileClient.includes('installComposerFilePicker'), false, 'bundled dsh-web-mobile must not include deleted composer-file-picker module')
   assert.equal(mobileServer.includes('mobile-nav.session.delete'), false, 'bundled dsh-web-mobile server must not register deleted session delete route')
   assert.ok(mobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
   assert.ok(mobileClient.includes('function openDrawerAnimated(ctx)'))

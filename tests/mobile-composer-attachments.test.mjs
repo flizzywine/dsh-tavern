@@ -54,7 +54,7 @@ function buildMarkup({ htmlClass, withAccessory, fileCount }) {
           <div class="uV2eYG_tools">
             <button class="uV2eYG_add" type="button">+</button>
             <div class="uV2eYG_modes"></div>
-            <div data-slot="conversation.input.left" style="display:contents"><button data-mobile-nav="file-upload" type="button">📎</button></div>
+            <div data-slot="conversation.input.left" style="display:contents"></div>
           </div>
           <div class="uV2eYG_trailing">
             <button class="fork-model-trigger" type="button">M</button>

@@ -248,7 +248,7 @@ export function createTemplateHandlers(deps) {
       if (!serverTemplate) throw new Error('提示词模板已迁移到服务端，请刷新页面'); if (args.sessionId?.startsWith('opening:')) return openingPreparation.saveTemplateState(args.sessionId.slice(8), args.state); return await tavernScriptHostAdapter.saveFullPromptTemplateState(args && args.sessionId, args && args.state)
     },
     async saveTavernChatData(args) {
-      return await tavernScriptHostAdapter.saveChatData(args && args.sessionId, args && args.request)
+      return await tavernScriptHostAdapter.saveChatData(args && args.sessionId, args && args.request, args?.historyWindowVersion)
     },
     async syncTavernCustomMacros(args) {
       return await tavernScriptHostAdapter.syncCustomMacros(args && args.sessionId, args && args.macros)

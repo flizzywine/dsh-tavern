@@ -131,6 +131,17 @@ export function matteKey(data, w, h, channels, {key = 'auto'} = {}) {
     for (const i of frontier) neighbours(i, n => { if (band[n] && !hasF[n]) next.add(n) })
     frontier = [...next]
   }
+  // A thin pink accent can seed a pocket even deep inside clothing. Only borrow
+  // shade ratios within three pixels of a key-dominated background or gap.
+  const nearKey = i => {
+    const x = i % w, y = (i - x) / w
+    for (let row = Math.max(0, y - 3); row <= Math.min(h - 1, y + 3); row++) {
+      for (let col = Math.max(0, x - 3); col <= Math.min(w - 1, x + 3); col++) {
+        if (keyish(row * w + col)) return true
+      }
+    }
+    return false
+  }
   // 4. Alpha, unmixing and despill.
   const out = new Uint8Array(N * 4), stats = {transparent: 0, partial: 0, opaque: 0, despilled: 0, bandPixels: 0}
   for (let i = 0; i < N; i++) {
@@ -148,7 +159,12 @@ export function matteKey(data, w, h, channels, {key = 'auto'} = {}) {
     else rgb = c.map((v, k) => Math.min(255, Math.max(0, (v - (1 - a) * K[k]) / a)))
     // Spill: limit key dominance to the nearest foreground's own (keeps yellow-green hair; a skin or
     // outline edge returns to its own hue balance instead of a neutral olive).
-    const spill = dom(...rgb) - dF
+    // A dark stroke can borrow a much brighter pink/purple fill's absolute dominance.
+    // Scale its allowance by the unkeyed green channel: equal shade ratios keep their
+    // hue, and removing only the common R+B excess preserves the red-blue balance.
+    const limit = found.nominal === '#FF00FF' && f && dF > 0 && rgb[1] < f[1] && nearKey(i)
+      ? dF * rgb[1] / f[1] : dF
+    const spill = dom(...rgb) - limit
     if (spill > 0.5) {
       rgb = rgb.map((v, k) => K[k] >= 128 ? Math.max(0, v - spill) : v)
       stats.despilled++

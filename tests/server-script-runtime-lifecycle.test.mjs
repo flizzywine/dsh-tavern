@@ -14,6 +14,7 @@ import {createTavernScriptHostAdapter} from '../tavern-plugin/lib/domain/tavern-
 import {HELPER_MESSAGE_FIELDS, projectTavernHelperContext, projectTavernHelperWindow, STORY_OPENING_WINDOW} from '../tavern-plugin/lib/domain/tavern-helper-context.js'
 import {createChatJournalStore} from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import {createChatPersistence} from '../tavern-plugin/lib/domain/chat-persistence.js'
+import {readRowsAt} from '../tavern-plugin/lib/domain/bounded-history.js'
 
 class FakeChild extends EventEmitter {
   constructor(){ super(); this.connected = true; this.sent = []; this.killed = false; this.stderr = { setEncoding(){}, on(){} } }
@@ -255,6 +256,7 @@ test('restricted card scripts synchronize a long save with bounded receipts and 
     }))
   })
   const historyReads = [], receipts = [], baselines = []
+  const saves = []
   const readSlice = (id, indices, fields) => persistence.readSlice(id, indices, fields)
   const readWindow = (id, limit, fields) => persistence.readWindow(id, { limit, fields, messageFields: HELPER_MESSAGE_FIELDS })
   const access = createHelperHistoryAccess({
@@ -270,6 +272,7 @@ test('restricted card scripts synchronize a long save with bounded receipts and 
   const adapter = createTavernScriptHostAdapter({
     resolveChat() { assert.fail('a windowed variable write must not materialize the whole chat') },
     resolveChatSlice: readSlice, resolveVariableWindow: readWindow, issueHelperHistoryAccess: access.issue,
+    resolveChatSliceAt: (id, revision, indices, fields) => readRowsAt(persistence.readWindow, id, revision, indices, fields),
     patchChat: persistence.patch, writeChat() { assert.fail('a windowed write must use a patch') },
     hasScripts: async () => true, readCard: async () => ({}), worldBooks: {}, scriptDispatch: {}
   })
@@ -300,12 +303,38 @@ test('restricted card scripts synchronize a long save with bounded receipts and 
           await save({step:3});
           const recovered = getChatMessages(15)[0].message;
           const marker = getVariables({type:'message',message_id:15}).marker;
-          await save({step:4, tail, latest, duringMismatch, recovered, marker, old, other, invalid,
+          const api = SillyTavern.getContext(), chat = api.chat;
+          const row = chat[15];
+          const reflection = Array.isArray(chat) && Object.keys(chat).length === ${count}
+            && chat.at(15) === row && chat.slice(15, 16)[0] === row;
+          row.writer = {value: 1};
+          await api.saveChat();
+          const held = chat[15] === row && row.writer.value === 1;
+          await save({step:4, tail, latest, duringMismatch, recovered, marker, old, other, invalid, reflection, held,
             isolated: typeof process === 'undefined' && typeof require === 'undefined'});
         } catch (error) {
           await save({error:String(error)});
         }
       ` }] } }
+    }
+    if (method === 'saveTavernChatData') {
+      assert.equal(args.historyWindowVersion, 1)
+      // Advance the head after the script read floor 15 and before it saves.
+      // The write must merge against its pinned floor and recover a missed revision.
+      await persistence.patch('audit', initial._storageRevision + 4, [
+        {op: 'set', path: ['messages', 15, 'tavernPluginData'], value: {otherWriter: 9}}
+      ])
+      const result = await handlers.saveTavernChatData(args)
+      saves.push(result)
+      return result
+    }
+    if (method === 'getTavernHelperContext') {
+      assert.equal(args.openingWindow, 1)
+      const window = await readWindow('audit', STORY_OPENING_WINDOW)
+      return {contextWindow: {
+        historyWindow: {onDemand: true, from: window.from, to: window.to, revision: window.revision, messageCount: count},
+        tavernHelper: projectTavernHelperWindow(projectTavernHelperContext(window.chat), window, access.issue)
+      }}
     }
     if (method === 'updateTavernHelperVariables') {
       if (args.variables.error) {
@@ -356,7 +385,11 @@ test('restricted card scripts synchronize a long save with bounded receipts and 
   t.after(() => executor.dispose())
   executor.demand('audit')
   assert.deepEqual(await report.promise, { step: 4, tail: 'm2999', latest: 'projected', duringMismatch: 'm15',
-    recovered: 'changed', marker: 150, old: true, other: true, invalid: true, isolated: true })
+    recovered: 'changed', marker: 150, old: true, other: true, invalid: true, reflection: true, held: true, isolated: true })
+  assert.equal(saves.length, 1)
+  assert.equal(saves[0].context, undefined)
+  assert.deepEqual(saves[0].contextDelta.message.pluginData, {otherWriter: 9, writer: {value: 1}})
+  assert.ok(Buffer.byteLength(JSON.stringify(saves[0])) < 1024)
   assert.equal(worker.exitCode, null)
   assert.deepEqual(receipts.map(result => Boolean(result.contextDelta)), [true, true, false, true])
   assert.equal(receipts.every(result => !result.context), true)
@@ -366,9 +399,9 @@ test('restricted card scripts synchronize a long save with bounded receipts and 
   assert.equal(contextWindow.historyWindow.messageCount, count)
   assert.ok(Buffer.byteLength(JSON.stringify(receipts[2])) < 4096)
   assert.deepEqual(receipts.map(result => result.contextDelta?.historyAccess.revision ?? result.contextWindow.historyWindow.revision),
-    [initial._storageRevision + 1, initial._storageRevision + 2, initial._storageRevision + 4, initial._storageRevision + 5])
+    [initial._storageRevision + 1, initial._storageRevision + 2, initial._storageRevision + 4, initial._storageRevision + 7])
   assert.deepEqual(baselines.map(baseline => baseline.stateRevision),
-    [initial._storageRevision, initial._storageRevision + 1, initial._storageRevision + 2, initial._storageRevision + 4])
+    [initial._storageRevision, initial._storageRevision + 1, initial._storageRevision + 2, initial._storageRevision + 6])
   assert.deepEqual(historyReads, [14, 15, 15].map((id, index) => ({
     id: 'audit', from: id, to: id, revision: initial._storageRevision + [1, 2, 4][index]
   })))

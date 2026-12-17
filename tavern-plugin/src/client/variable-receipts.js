@@ -41,7 +41,7 @@ function applyTavernVariableReceipt(previous, delta) {
         context.messages = api.update(previous.messages || [], entries, length);
         const information=api.info(context.messages);
         if (!information.complete && !(context.historyAccess?.revision === context.stateRevision
-            && context.historyAccess.messageCount === length && information.count===length
+            && context.historyAccess.messageCount === length
             && entries.every(([,row])=>!row.stub))) return null;
         if (context.historyAccess?.revision !== context.stateRevision) delete context.historyAccess;
         if (delta.turnMessageIdChanges?.length) {
@@ -67,9 +67,14 @@ function applyTavernVariableReceipt(previous, delta) {
     const context = Object.assign({}, previous, { stateRevision: delta.stateRevision });
     if (delta.historyAccess) context.historyAccess = delta.historyAccess;
     if (delta.message) {
-        if (!Number.isInteger(delta.messageId) || !previous.messages || !previous.messages[delta.messageId]) return null;
+        if (!Number.isInteger(delta.messageId) || delta.messageId < 0 || delta.messageId >= (previous.messages?.length ?? 0)) return null;
+        const previousRow = previous.messages[delta.messageId];
+        // An edit to an old floor advances its read capability without adding
+        // that floor to the resident opening window.
+        if (!previousRow && previous.historyAccess) return context;
+        if (!previousRow) return null;
 
-        const message = Object.assign({}, previous.messages[delta.messageId], copy(delta.message));
+        const message = Object.assign({}, previousRow, copy(delta.message));
         // Retain the parent runtime's compatibility aliases without copying history.
         if (Object.prototype.hasOwnProperty.call(message, 'mes')) message.mes = message.message;
         context.messages = applyTavernVariableReceipt.indexApi.update(previous.messages, [[delta.messageId, message]]);
