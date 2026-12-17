@@ -659,7 +659,7 @@ export async function apply(ctx, config) {
   }
   async function extractConfiguredForegroundChoices(text, context) {
     const expanded = text.toLowerCase().includes(FOREGROUND_CHOICES_OPEN_TAG) && await readExpandedCandidates(context.chat)
-    return extractForegroundStoryChoices(text, { ...context, expanded })
+    return extractForegroundStoryChoices(text, { ...context, expanded, logger: console })
   }
   ctx.inject(['settings'], async sctx => { await clearRetiredSearchProvider(sctx.settings) })
   const promptDocuments = createSystemPromptDocuments()
@@ -2439,7 +2439,7 @@ export async function apply(ctx, config) {
     searchSource: args => scriptLibrary.searchSource(args)
   })
   const { clearLiveDamperState, projectPluginTurnContext } = createPluginTurnContextProjector({
-    chatHeaderForSession, narrativeDamper, storyContext, readChatCard, pluginApi, styleReferenceRecall, sessionSignals
+    chatHeaderForSession, readExpandedCandidates, narrativeDamper, storyContext, readChatCard, pluginApi, styleReferenceRecall, sessionSignals
   })
   const resolveActiveHistoryLayout = async () =>
     readHistoryLayoutOverrideFile(process.env.DSH_TAVERN_HISTORY_LAYOUT_FILE || historyLayoutFile())

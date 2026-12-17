@@ -6,6 +6,8 @@ import { sessionEvents } from './session-events.js'
 import { storyEventTurn } from './session-upgrade-references.js'
 import { isDeepStrictEqual } from 'node:util'
 import { buildGuideRequest } from './turn-guides.js'
+import { prompt } from '../prompt-catalog.js'
+import { promptSection } from './prompt-section.js'
 
 // Prompt prose source: task-specific additions.
 const TASK_PROMPT_PROSE = Object.freeze({
@@ -44,8 +46,8 @@ function messageText(message, card, chat) {
   })
 }
 
-function parseJsonLenient(text) {
-  if (text === undefined || text === null || text === '') return {}
+function parseJsonLenient(text, fallback = {}) {
+  if (text === undefined || text === null || text === '') return fallback
   let source = str(text).trim()
   if (source.startsWith('```')) {
     const newline = source.indexOf('\n')
@@ -65,7 +67,7 @@ function parseJsonLenient(text) {
       if (value !== null && typeof value === 'object') return value
     } catch (error) {}
   }
-  return {}
+  return fallback
 }
 
 function choiceType(value) {
@@ -102,6 +104,13 @@ const MAX_ACTIONS_PER_ACTOR = 3
 const MAX_FEATURED_CHOICES = 4
 const MAX_SAVED_STORY_CHOICES = 20
 
+class CandidateValidationError extends Error {
+  constructor(reason, message) {
+    super(message)
+    this.reason = reason
+  }
+}
+
 function cleanCandidateText(value, card, chat) {
   return decodeLiteralUnicodeEscapes(projectCandidateIdentityMacros(value, card, chat)).trim()
 }
@@ -110,7 +119,7 @@ function cleanRouteTag(value, card, chat) {
   return cleanCandidateText(value, card, chat).replace(/^[【〔\[]+|[】〕\]]+$/g, '').slice(0, 12).trim()
 }
 
-function validatedChoices(source, scriptMode, logger) {
+function validatedChoices(source, scriptMode, logger, minActions = 4) {
   const choices = []
   for (const item of Array.isArray(source) ? source : []) {
     if (item === null || typeof item !== 'object') continue
@@ -138,8 +147,11 @@ function validatedChoices(source, scriptMode, logger) {
   }
   const actions = choices.filter(function (choice) { return choice.type === 'action' })
   const scenes = choices.filter(function (choice) { return choice.type === 'scene' })
-  if (actions.length < 4 || scenes.length < 1) {
-    throw new Error('模型没有返回至少 4 个行动候选和 1 个场景候选')
+  if (actions.length < minActions || scenes.length < 1) {
+    throw new CandidateValidationError(
+      actions.length < minActions ? 'insufficient-actions' : 'missing-scene',
+      `模型没有返回至少 ${minActions} 个行动候选和 1 个场景候选`
+    )
   }
   if ((actions.length > 4 || scenes.length > 1) && logger && typeof logger.warn === 'function') {
     logger.warn(`dsh-tavern: 模型候选项返回 ${actions.length} 个行动候选和 ${scenes.length} 个场景候选，已裁剪为 4 + 1。`)
@@ -214,10 +226,10 @@ function parseSubmittedChoices(args, { card, chat, scriptMode = false, expanded,
     for (const [name, actions] of actorMap.entries()) {
       if (actions.length > 0) groups.push({ name, actions })
     }
-    // An in-flight or older foreground reply can still carry the grouped format.
+    // Older grouped foreground replies cap a lone actor at three actions.
     if (expanded === false) {
       const actions = groups.flatMap(group => group.actions.map(item => ({ type: 'action', ...item })))
-      return validatedChoices(actions.concat(scenes.map(item => ({ type: 'scene', ...item }))), false, logger)
+      return validatedChoices(actions.concat(scenes.map(item => ({ type: 'scene', ...item }))), false, logger, 3)
     }
     const featuredChoices = []
     const rawFeatured = Array.isArray(payload.featured) ? payload.featured : []
@@ -255,7 +267,7 @@ function parseSubmittedChoices(args, { card, chat, scriptMode = false, expanded,
     }
     const totalActorActions = groups.reduce(function (sum, group) { return sum + group.actions.length }, 0)
     if (groups.length === 0 || totalActorActions < 3) {
-      throw new Error('模型没有返回至少 3 条有效角色行动候选（actors）')
+      throw new CandidateValidationError('insufficient-actor-actions', '模型没有返回至少 3 条有效角色行动候选（actors）')
     }
     if (!lenientGlobal && groups.some(function (group) { return group.actions.length < 2 })) {
       throw new Error('每个在场角色分组（actors）至少需要提供 2 条行动候选')
@@ -267,7 +279,7 @@ function parseSubmittedChoices(args, { card, chat, scriptMode = false, expanded,
       throw new Error('多角色场景下 featured 至少需要提供 2 条结合多个角色或事件/场景的精选组合')
     }
     if (lenientGlobal && events.length < 1 && scenes.length < 1) {
-      throw new Error('模型没有返回有效的全局候选项（event 或 scene）')
+      throw new CandidateValidationError('missing-global-choice', '模型没有返回有效的全局候选项（event 或 scene）')
     }
     const choices = []
     for (const group of groups) {
@@ -388,13 +400,14 @@ export const FOREGROUND_CHOICES_OPEN_TAG = '<story_choices>'
 export const FOREGROUND_CHOICES_CLOSE_TAG = '</story_choices>'
 
 const FOREGROUND_CANDIDATE_GUIDE = 'Apply the current Guide to the directions and wording of the choices. Start from the state reached in the completed prose. An event proposed by the Guide that has yet to play out can be a next-turn possibility.'
+const EXPANDED_FOREGROUND_CHOICES = promptSection('story_choices',
+  '{"actors":[{"name":"...","actions":["...","...","..."]},{"name":"...","actions":["...","...","..."]}],"event":"...","scene":"...","featured":[{"actors":["...","..."],"event":false,"scene":false,"text":"..."}]}')
+const COMPACT_FOREGROUND_CHOICES = promptSection('story_choices', '{"actions":["...","...","...","..."],"scene":"..."}')
 
 export const FOREGROUND_CANDIDATES_PROMPT = [
   '<foreground_story_candidates>',
   'After finishing the story prose for this turn, append a `<story_choices>` block at the very end on a new line (inside `submit_story` `content` if using tool submission, or at the end of your text reply):',
-  '<story_choices>',
-  '{"actors":[{"name":"...","actions":["...","...","..."]},{"name":"...","actions":["...","...","..."]}],"event":"...","scene":"...","featured":[{"actors":["...","..."],"event":false,"scene":false,"text":"..."}]}',
-  '</story_choices>',
+  EXPANDED_FOREGROUND_CHOICES,
   FOREGROUND_CANDIDATE_GUIDE,
   'Requirements for the choices (~40 characters each for individual items, ~50–70 characters for featured combinations, in the story\'s language):',
   '- Advance the story meaningfully while staying strictly faithful to its genre and tone (never force artificial conflict or intrigue where it does not belong): every choice should bring a clear next beat, decision, discovery, relationship step, or fresh shift—avoid pure micro-expressions, posture tweaks, passive waiting, or circling on recent turns\' back-and-forth.',
@@ -413,9 +426,7 @@ export const FOREGROUND_CANDIDATES_PROMPT = [
 const COMPACT_FOREGROUND_CANDIDATES_PROMPT = [
   '<foreground_story_candidates>',
   'After finishing the story prose, append exactly four distinct, story-advancing actions and one substantive scene transition for the next turn, in the story\'s language. Use this flat JSON block at the end of the prose (inside submit_story content when using tool submission):',
-  '<story_choices>',
-  '{"actions":["...","...","...","..."],"scene":"..."}',
-  '</story_choices>',
+  COMPACT_FOREGROUND_CHOICES,
   FOREGROUND_CANDIDATE_GUIDE,
   'Stay strictly faithful to the story\'s genre and tone without forcing artificial conflict. Give each choice a clear step forward (decision, progress, fresh angle, new element, or another character\'s initiative) instead of circling with micro-reactions or repeated banter; make `scene` jump past a spent moment to a new time, place, or situation. Keep each choice short and concrete (~40 characters). End the reply at the closing tag.',
   '</foreground_story_candidates>'
@@ -424,6 +435,11 @@ const COMPACT_FOREGROUND_CANDIDATES_PROMPT = [
 export function foregroundCandidatePrompt(chat, expanded = false) {
   if ((chat?.mode || 'story') !== 'story' || chat?.backgroundTasks?.foregroundCandidates !== true) return ''
   return expanded ? FOREGROUND_CANDIDATES_PROMPT : COMPACT_FOREGROUND_CANDIDATES_PROMPT
+}
+
+export function foregroundCandidateReminder(expanded) {
+  const example = expanded ? EXPANDED_FOREGROUND_CHOICES : COMPACT_FOREGROUND_CHOICES
+  return promptSection('story_choices_reminder', prompt('foreground-candidate-reminder').replace('{{storyChoices}}', example))
 }
 
 // What may follow the real choices block: whitespace, comments, and the card
@@ -453,13 +469,19 @@ export function extractForegroundStoryChoices(rawText, { card, chat, expanded, l
   if (close >= 0 && !CHOICES_TAIL_RE.test(tail)) return { proseText: source, choices: null, hadTag: false }
   const proseText = source.slice(0, open).trimEnd()
   const payload = str(source.slice(afterOpen, close >= 0 ? close : source.length)).trim()
-  if (payload === '') return { proseText, choices: null, hadTag: true }
-  try {
-    const parsed = parseJsonLenient(payload)
-    const choices = parseSubmittedChoices(parsed, { card, chat, expanded, lenientGlobal: true, logger })
-    return { proseText, choices, hadTag: true }
-  } catch (_error) {
+  function rejected(reason) {
+    const tier = expanded ? 'expanded' : 'compact'
+    logger?.warn?.(`dsh-tavern: 前台候选项提取失败 (${tier}, ${reason})`)
     return { proseText, choices: null, hadTag: true }
+  }
+  if (payload === '') return rejected('empty-payload')
+  const parsed = parseJsonLenient(payload, null)
+  if (parsed === null) return rejected('invalid-json')
+  try {
+    const choices = parseSubmittedChoices(parsed, { card, chat, expanded, lenientGlobal: true })
+    return { proseText, choices, hadTag: true }
+  } catch (error) {
+    return rejected(error instanceof CandidateValidationError ? error.reason : 'invalid-choices')
   }
 }
 
