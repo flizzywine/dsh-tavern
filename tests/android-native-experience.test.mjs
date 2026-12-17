@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
 
 import {
   isAndroidNativeEventsEnabled,
@@ -410,6 +412,130 @@ test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', asyn
   assert.match(clientJs, /data-dsh-thermal="light"/)
   assert.match(clientJs, /data-dsh-native-webview="1"/)
   assert.match(clientJs, /dshNativeWebview/)
+  assert.match(clientJs, /dsh-tavern-update-actions/)
   assert.match(clientJs, /\[data-chat-flow\]/)
   assert.match(clientJs, /data-dsh-edge-fade="both"/)
+})
+
+test('APK WebView 挂载 dsh-web-mobile 后隐藏主界面检查更新、更新源与离线安装包控件，仅保留版本号与设置同行', async t => {
+  const tavernClient = readFileSync(path.join(REPO, 'tavern-plugin/lib/client.js'), 'utf8')
+  const tavernCss = readFileSync(path.join(REPO, 'tavern-plugin/lib/client-assets/tavern.css'), 'utf8')
+  const mobileClient = readFileSync(path.join(REPO, 'tavern-plugin/packages/dsh-web-mobile/lib/client.js'), 'utf8')
+
+  const shell = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/tavern.css">
+<style>
+:root{
+  --dsw-alias-label-primary:#231f18; --dsw-alias-label-secondary:#6b655c; --dsw-alias-label-tertiary:#8d877d;
+  --dsw-alias-border-l2:#e2dcd1; --dsw-alias-border-l3:#d8d1c5; --dsw-alias-bg-base:#faf9f5;
+  --dsw-specific-sidebar-fill:#f7f3ec; --dsw-specific-input-major:#fffdf9;
+  --dsw-alias-interactive-bg-hover:#efe8dc; --dsw-alias-button-elevated-fill:#fffdf9;
+  --dsw-alias-button-floating-hover:#f2ece2; --dsw-alias-brand-primary:#c8703c;
+}
+html,body{margin:0;height:100%}
+.hRoot{height:100%;display:flex;flex-direction:column;padding:6px 12px;box-sizing:border-box;background:var(--dsw-specific-sidebar-fill)}
+.hRegion{min-height:0;flex:1;display:flex;flex-direction:column;overflow:hidden}
+.hFootArea{flex:none;display:flex;flex-direction:column}
+.hSettingsArea{flex:none;width:100%;min-width:0;display:flex;padding:4px 0}
+.hLauncher{position:relative;display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 10px;border:0;border-radius:10px;background:#ece4d6;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;cursor:pointer}
+</style></head>
+<body class="dsh-tavern-shell-active">
+<div data-slot="root"><div class="host_frame" data-mobile-nav="frame" data-sidebar-drawer>
+  <div class="host_sidebarCol" style="position:fixed;inset:0;z-index:1300">
+    <div class="hRoot">
+      <div class="hRegion"><div data-slot="sidebar.workspaces"><main id="sidebar"></main></div></div>
+      <div class="hFootArea"><div class="hSettingsArea" data-slot="sidebar.settings"><div><div data-slot="settings.launcher"><button class="hLauncher" data-signed-out="true" data-collapsed="false"><span>···</span><span>设置</span></button></div></div></div></div>
+    </div>
+  </div>
+</div></div>
+</body></html>`
+
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })
+  const page = await context.newPage()
+  await page.route('http://tavern.test/**', async route => {
+    const url = route.request().url()
+    if (url.endsWith('/tavern.css')) return route.fulfill({ contentType: 'text/css', body: tavernCss })
+    if (!url.includes('/api/dsh-tavern/')) return route.fulfill({ contentType: 'text/html', body: shell })
+    const method = new URL(url).pathname.split('/').at(-1)
+    const responses = {
+      getUpdateStatus: { status: { phase: 'update-available', host: 'cli', currentVersion: '3.7.0', currentCommit: 'a390af1c0ffee5', latestCommit: '6e511e9d4f00d', checkWarning: '缓存延迟' } },
+      listCards: { cards: [] },
+      getCardOrganization: { organization: { groups: [], assignments: {} } },
+      listSessions: { sessions: [] },
+      getHostCompatibility: {},
+      confirmSessionPatch: {},
+      getActiveInterfaceSkin: { css: '' },
+    }
+    return route.fulfill({ json: { ok: true, ...(responses[method] || {}) } })
+  })
+  await page.goto('http://tavern.test/')
+  await page.evaluate(() => {
+    window.DshTavernNative = { getCapabilities: () => '{}', getSafeAreaInsets: () => '{}' }
+  })
+  await page.addScriptTag({ content: await browserReactScript() })
+  await page.addScriptTag({ content: `window.__ModuleLoader__={plugins:{},load(d){this.plugins[d.id]=d.factory(name=>name==='react'?modules.react:name==='react/jsx-runtime'?{jsx:modules.react.createElement,jsxs:modules.react.createElement,Fragment:modules.react.Fragment}:{});}};` })
+  await page.addScriptTag({ content: mobileClient })
+  await page.addScriptTag({ content: tavernClient })
+  await page.evaluate(() => {
+    const slots = {}, noop = () => () => {}
+    const sessionState = { current: '', byId: {} }
+    const mobileCtx = {
+      inject() { return { dispose() {} } },
+      effect(run) { return run() },
+      locale: { register: noop, bind: () => k => k, t: k => k },
+      slots: { inject(_n, run) { return run() }, register() { return noop } },
+      layout: { toggleSidebar() {}, subscribe: noop, getSnapshot: () => ({}) },
+      sessionLogDownload: {},
+      sessions: { list: { getSnapshot: () => sessionState, subscribe: noop } },
+    }
+    window.__ModuleLoader__.plugins['dsh-web-mobile'].apply(mobileCtx)
+
+    const tavernCtx = {
+      inject() { return { dispose() {} } },
+      get() {}, provide() {},
+      effect(run, label) { return ['dsh-tavern: Tavern workspace browser'].includes(label) ? run() : () => {} },
+      slots: { inject(_name, run) { return run() }, register(spec, component) { slots[spec.id || spec.name] = component; return () => {} } },
+      sessions: { subagentAddress: () => null, refresh: async () => {}, list: { getSnapshot: () => sessionState }, binding: () => null },
+      workspaces: {}, betterSidebar: { openTab() {} },
+      layout: { toggleSidebar() {} },
+      tavernSessionSignals: { subscribe: noop },
+    }
+    window.__ModuleLoader__.plugins['dsh-tavern-plugin'].apply(tavernCtx)
+    const React = modules.react
+    modules['react-dom/client'].createRoot(document.querySelector('#sidebar')).render(React.createElement(slots['sidebar.workspaces'], {
+      wide: true, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }), renderSlot: () => null,
+    }))
+  })
+
+  await page.locator('.dsh-tavern-sidebar:not(.collapsed)').waitFor({ state: 'attached' })
+  await page.waitForFunction(() => document.querySelector('.dsh-tavern-update-identity')?.textContent?.includes('v3.7.0'))
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--dsh-tavern-host-settings-inset').trim() !== '')
+
+  const metrics = await page.evaluate(() => {
+    const pill = document.querySelector('.hLauncher').getBoundingClientRect()
+    const identity = document.querySelector('.dsh-tavern-update-identity').getBoundingClientRect()
+    const update = document.querySelector('.dsh-tavern-update').getBoundingClientRect()
+    const hit = document.elementFromPoint(pill.left + 12, (pill.top + pill.bottom) / 2)
+    return {
+      nativeAttr: document.documentElement.dataset.dshNativeWebview,
+      checkVisible: Array.from(document.querySelectorAll('.dsh-tavern-update-button')).some(el => el.getClientRects().length > 0),
+      sourceVisible: Array.from(document.querySelectorAll('.dsh-tavern-update-source')).some(el => el.getClientRects().length > 0),
+      statusVisible: Array.from(document.querySelectorAll('.dsh-tavern-update-status[role="status"]')).some(el => el.getClientRects().length > 0),
+      pillTop: Math.round(pill.top), pillBottom: Math.round(pill.bottom), pillRight: Math.round(pill.right),
+      identityTop: Math.round(identity.top), identityBottom: Math.round(identity.bottom), identityLeft: Math.round(identity.left), identityWidth: Math.round(identity.width),
+      updateHeight: Math.round(update.height),
+      pillHit: hit?.closest('[data-slot="settings.launcher"]') ? 'settings' : (hit?.className || hit?.tagName || null),
+    }
+  })
+
+  assert.equal(metrics.nativeAttr, '1')
+  assert.equal(metrics.checkVisible, false, '检查更新、离线安装包、进行更新按钮应全部隐藏')
+  assert.equal(metrics.sourceVisible, false, '更新源下拉框应隐藏')
+  assert.equal(metrics.statusVisible, false, '更新状态行应隐藏')
+  assert.ok(metrics.identityWidth > 0 && metrics.identityLeft >= metrics.pillRight, '版本号应在设置按钮右侧可见：' + JSON.stringify(metrics))
+  assert.ok(Math.abs((metrics.identityTop + metrics.identityBottom) / 2 - (metrics.pillTop + metrics.pillBottom) / 2) <= 4, '版本号与设置按钮应在同一行垂直对齐：' + JSON.stringify(metrics))
+  assert.ok(metrics.updateHeight <= 44, '底栏应压缩为单行高度：' + JSON.stringify(metrics))
+  assert.equal(metrics.pillHit, 'settings', '宿主设置按钮仍可正常点击')
 })

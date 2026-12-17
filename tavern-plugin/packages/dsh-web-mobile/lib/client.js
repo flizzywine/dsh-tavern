@@ -4749,6 +4749,28 @@ html[data-dsh-native-webview="1"] *::after {
 html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
   background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
 }
+/* 原生 APK 的版本检查与热更新完全由启动页负责，隐藏主界面侧栏底部的检查更新、更新源与离线安装包控件，
+   仅保留版本号与宿主「设置」按钮同行展示。 */
+html[data-dsh-native-webview="1"] .dsh-tavern-update-actions,
+html[data-dsh-native-webview="1"] .dsh-tavern-update-source,
+html[data-dsh-native-webview="1"] .dsh-tavern-update-button,
+html[data-dsh-native-webview="1"] .dsh-tavern-update > .dsh-tavern-update-status[role="status"] {
+  display: none !important;
+}
+html[data-dsh-native-webview="1"] .dsh-tavern-update-row {
+  align-content: center !important;
+}
+html[data-dsh-native-webview="1"] .dsh-tavern-update-row > .dsh-tavern-update-identity {
+  flex: 1 1 0% !important;
+}
+html[data-dsh-native-webview="1"] [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row > .dsh-tavern-update-identity {
+  text-align: right !important;
+}
+@media (max-width: 1023px) and (pointer: coarse) {
+  html[data-dsh-native-webview="1"] .dsh-tavern-update-row > .dsh-tavern-update-identity {
+    text-align: right !important;
+  }
+}
 
 /* 横向滚动条动态边缘渐隐：只在有内容被遮挡的一侧柔和淡出，避免硬裁切。 */
 [data-dsh-edge-fade="right"] {
