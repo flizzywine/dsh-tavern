@@ -97,6 +97,20 @@ function playerPlain(text){
   const t=String(text||'').replace(/（HTTP\s*\d+）[\s\S]*$/,'').replace(/[：:]\s*[A-Za-z][\s\S]*$/,'').trim();
   return t&&/\p{Script=Han}/u.test(t)&&!/[A-Za-z]/.test(t.replace(PLAYER_TERMS,''))?t:'';
 }
+// A validator's rejection names the field (error.path, e.g. $.dsh_tavern.stage.switches) and the reason: the line says the
+// part of the card and the reason in words, so a save that fails on stored card data points at that data instead of the
+// field being edited; the path itself stays in the raw text (console, 最新错误's 详情).
+const PLAYER_FIELD_AREAS=[['$.dsh_tavern.stage','卡的舞台设置'],['$.stage','卡的舞台设置'],['$.dsh_tavern.assetBindings','卡绑定的素材包'],['$.dsh_tavern.openings','卡的开场设置'],['$.dsh_tavern','卡的舞台数据'],['$.extensions','卡的扩展数据']];
+const PLAYER_FIELD_PROBLEMS={'Expected object':'格式不对（应是一组设置）','Expected boolean':'格式不对（应是开或关）','Expected array':'格式不对（应是列表）','Unknown field':'这个版本不认识','Required field':'缺失','Invalid text':'文字格式不对','Invalid integer':'格式不对（应是整数）','Unexpected value':'取值不在允许范围内'};
+function playerFieldError(error){
+  const path=typeof error?.path==='string'?error.path:'';
+  if(!/^\$[\w.$[\]-]*$/.test(path))return '';
+  const area=PLAYER_FIELD_AREAS.find(([prefix])=>path===prefix||path.startsWith(prefix+'.'));
+  if(!area)return '';
+  // the reason is the message's last part (card-preparation.js prefixes the card field: 人物卡字段 … 不合格：Expected object)
+  const problem=PLAYER_FIELD_PROBLEMS[String(error.message||'').split('：').at(-1)]||'没有通过检查';
+  return area[1]+'里有一项'+problem+'，这次修改没有保存';
+}
 function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("assetPackUi.ff6c6eae") ?? "出错了，请稍后再试")}={}){
   if(!error)return '';
   if (error.failure && typeof error.failure.message === 'string') {
@@ -110,8 +124,8 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
   const code=typeof error==='string'?'':String(error.code||'')||(['AbortError','TimeoutError'].includes(name)?name:'');
   const key=code||(/^[A-Z][A-Z0-9_]+$/.test(message)?message:'');
   const named=key&&(codes?.[key]||PLAYER_ERRORS[key]);
-  const said=typeof error.reason==='string'&&error.reason?error.reason:named?(key==='PACK_UNAVAILABLE'&&error.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: error.packName }) : ('这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named):playerPlain(message)||fallback;
-  const raw=[code,message].filter(Boolean).join(': ');
+  const said=typeof error.reason==='string'&&error.reason?error.reason:typeof error!=='string'&&playerFieldError(error)?playerFieldError(error):named?(key==='PACK_UNAVAILABLE'&&error.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: error.packName }) : ('这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named):playerPlain(message)||fallback;
+  const raw=[code,message].filter(Boolean).join(': ')+(typeof error!=='string'&&typeof error.path==='string'&&error.path?' @ '+error.path:'');
   if(raw&&said!==raw&&!playerErrorSeen.has(raw)&&typeof console!=='undefined'){if(playerErrorSeen.size>200)playerErrorSeen.clear();playerErrorSeen.add(raw);console.warn('dsh-tavern:',raw);}
   return said;
 }
