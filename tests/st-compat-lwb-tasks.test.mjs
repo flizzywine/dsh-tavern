@@ -346,6 +346,7 @@ test('<<taskjs>> injects all 12 scope parameters, rewrites /script.js ESM import
 
 test('ST_TAVERN_EVENTS floor counting (all/user/llm), interval, triggerTiming, addFloorListener & dedup', async () => {
   const floorEvents = []
+  const firstLlmFloorEvents = []
   const scheduledRuns = []
 
   const env = createMockEnv({
@@ -379,6 +380,9 @@ test('ST_TAVERN_EVENTS floor counting (all/user/llm), interval, triggerTiming, a
           addFloorListener((info) => {
             globalThis.__testFloorEvents.push(info);
           }, { interval: 2, timing: 'after_ai', floorType: 'all' });
+          addFloorListener((info) => {
+            globalThis.__testFirstLlmFloorEvents.push(info);
+          }, { interval: 1, timing: 'after_ai', floorType: 'llm' });
         <</taskjs>>`,
         triggerTiming: 'initialization',
         interval: 0,
@@ -388,6 +392,7 @@ test('ST_TAVERN_EVENTS floor counting (all/user/llm), interval, triggerTiming, a
   })
 
   globalThis.__testFloorEvents = floorEvents
+  globalThis.__testFirstLlmFloorEvents = firstLlmFloorEvents
   const rt = installLwbTasksRuntime(env.win)
   try {
     // Allow initialization task to settle
@@ -410,10 +415,13 @@ test('ST_TAVERN_EVENTS floor counting (all/user/llm), interval, triggerTiming, a
     assert.deepEqual(floorEvents[0], {
       timing: 'after_ai',
       floors: { all: 2, user: 1, llm: 1 },
-      currentFloor: 2,
+      currentFloor: 1,
       interval: 2,
       floorType: 'all',
     })
+    assert.equal(firstLlmFloorEvents.length, 1)
+    assert.equal(firstLlmFloorEvents[0].currentFloor, 0, 'the first counted floor uses the native 0-based index')
+    assert.deepEqual(firstLlmFloorEvents[0].floors, { all: 2, user: 1, llm: 1 })
     assert.deepEqual(scheduledRuns, ['/echo user-hit'], 'Every2Llm should not fire at llm=1')
 
     // Floor 3: user message -> user=2, llm=1, all=3
@@ -429,10 +437,13 @@ test('ST_TAVERN_EVENTS floor counting (all/user/llm), interval, triggerTiming, a
     await new Promise((r) => setTimeout(r, 10))
     assert.deepEqual(scheduledRuns, ['/echo user-hit', '/echo user-hit', '/echo llm-hit'])
     assert.equal(floorEvents.length, 2)
-    assert.equal(floorEvents[1].currentFloor, 4)
+    assert.equal(floorEvents[1].currentFloor, 3)
+    assert.equal(firstLlmFloorEvents.length, 2)
+    assert.equal(firstLlmFloorEvents[1].currentFloor, 1)
   } finally {
     rt.dispose()
     delete globalThis.__testFloorEvents
+    delete globalThis.__testFirstLlmFloorEvents
   }
 })
 
@@ -477,7 +488,7 @@ for (const timing of ['chat_changed', 'chat_id_changed']) {
       env.ctx.chat.push({ is_user: false, mes: 'first reply' })
       env.eventSource.emit(ST_EVENTS.MESSAGE_RECEIVED)
       await waitForCondition(() => lifecycle.listeners.length === 1, `${timing} floor listener`)
-      assert.deepEqual(lifecycle.listeners[0], { runId: 1, currentFloor: 2, timing: 'after_ai' })
+      assert.deepEqual(lifecycle.listeners[0], { runId: 1, currentFloor: 1, timing: 'after_ai' })
       assert.deepEqual(lifecycle.runs, [1], 'floor event must not rerun the task body')
 
       env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
@@ -488,8 +499,8 @@ for (const timing of ['chat_changed', 'chat_id_changed']) {
       env.ctx.chat.push({ is_user: false, mes: 'second reply' })
       env.eventSource.emit(ST_EVENTS.MESSAGE_RECEIVED)
       await waitForCondition(() => lifecycle.listeners.length === 2, `${timing} restarted floor listener`)
-      assert.deepEqual(lifecycle.listeners[1], { runId: 2, currentFloor: 3, timing: 'after_ai' })
-      assert.equal(lifecycle.listeners.some((entry) => entry.runId === 1 && entry.currentFloor === 3), false)
+      assert.deepEqual(lifecycle.listeners[1], { runId: 2, currentFloor: 2, timing: 'after_ai' })
+      assert.equal(lifecycle.listeners.some((entry) => entry.runId === 1 && entry.currentFloor === 2), false)
       assert.deepEqual(lifecycle.runs, [1, 2], 'floor event must still not rerun the restarted task body')
     } finally {
       rt.dispose()

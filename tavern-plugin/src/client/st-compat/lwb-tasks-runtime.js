@@ -854,16 +854,17 @@ export function installLwbTasksRuntime(win, options) {
 			const entry = listeners[i];
 			if (!entry || entry.instance.disposed || entry.instance.abortSignal.aborted) continue;
 			if (!timingMatchesEvent(entry.timing, eventKind)) continue;
-			const currentFloor = floors[entry.floorType] !== undefined ? floors[entry.floorType] : floors.all;
-			if (entry.interval > 0 && (currentFloor <= 0 || currentFloor % entry.interval !== 0)) continue;
-			const dedupKey = canonicalTiming + ":" + entry.floorType + ":" + currentFloor;
+			// Internal scheduling stays count-based; the native callback index is zero-based.
+			const floorCount = floors[entry.floorType] !== undefined ? floors[entry.floorType] : floors.all;
+			if (entry.interval > 0 && (floorCount <= 0 || floorCount % entry.interval !== 0)) continue;
+			const dedupKey = canonicalTiming + ":" + entry.floorType + ":" + floorCount;
 			if (entry.lastFloorKey === dedupKey) continue;
 			entry.lastFloorKey = dedupKey;
 			try {
 				await entry.cb({
 					timing: canonicalTiming,
 					floors: { all: floors.all, user: floors.user, llm: floors.llm },
-					currentFloor: currentFloor,
+					currentFloor: Math.max(0, floorCount - 1),
 					interval: entry.interval,
 					floorType: entry.floorType,
 				});

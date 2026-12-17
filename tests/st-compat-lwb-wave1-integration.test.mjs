@@ -319,8 +319,8 @@ test('Wave 1 E2E: RUBY-style xiaobaix-tasks card orchestrates M1 (Slash+Worldboo
     eventSource.emit(compat.ST_TAVERN_EVENTS.CHARACTER_MESSAGE_RENDERED, 2)
     await new Promise(resolve => setTimeout(resolve, 40))
 
-    assert.equal(win.__rubyE2E.floorUpdated, 3)
-    assert.equal(worldbooks.RubyLore[0].content, '楼层3已记录：玩家在书店挑选了新书。')
+    assert.equal(win.__rubyE2E.floorUpdated, 2)
+    assert.equal(worldbooks.RubyLore[0].content, '楼层2已记录：玩家在书店挑选了新书。')
 
     // Step 3: Verify buttonActivated task is surfaced and executes M1 + M2 (/xbgenraw top64=...) + M3 end-to-end
     const btnTasks = win.__dshStCompat.lwb.getButtonActivatedTasks(win)
