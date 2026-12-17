@@ -8136,7 +8136,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 .fork-gal-page-perform .fork-gal-status-frame { pointer-events: none; }
 /* size "full" (a card that draws a full-screen scene): the sheet fills the stage at every width, as at phone widths.
    Its safe-area padding is the stage's dark ground, not the sheet's light surface: an iPhone whose browser bar collapses
-   (34px of home-indicator inset) showed that band as a white strip under the card. */
+   (34px of home-indicator inset) showed that band as a white strip under the card (owner 12-07, self-check run A). */
 .fork-gal-status[data-size="full"] { padding: 0; place-items: stretch; background: #000; }
 .fork-gal-status[data-size="full"] > .fork-gal-status-sheet { background-clip: content-box; }
 .fork-gal-status[data-size="full"] > .fork-gal-status-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none;
