@@ -9989,7 +9989,7 @@
   },
   "artButton": {
    "type": "object",
-   "description": "At exactly one of `top` / `bottom` and one of `left` / `right` (px of the design screen, from the stage's edges); `on` = the lit image (AUTO on); `disabled` = the image while it cannot act (skip at the round's end; omitted = the image dimmed).",
+   "description": "At exactly one of `top` / `bottom` and one of `left` / `right` (px of the design screen, from the stage's edges); `hover` = the image faded in over it under a pointer or keyboard focus (same size; omitted = the image a touch brighter); `on` = the lit image (AUTO on); `disabled` = the image while it cannot act (skip at the round's end; omitted = the image dimmed).",
    "additionalProperties": false,
    "required": [
     "image"
