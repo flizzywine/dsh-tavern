@@ -111,6 +111,8 @@ test('真实浏览器中可切换整本注入通道与条目注入通道，并�
 
   await page.locator('button.dsh-wbd-entry-main[title="Alice"]').click()
   const entry = page.locator('.dsh-wbd-entry[data-open]').filter({ has: page.locator('button[title="Alice"]') })
+  const editor = entry.locator(':scope > .dsh-wbd-editor')
+  assert.equal(await editor.evaluate(el => getComputedStyle(el).borderLeftWidth), '0px', '展开详情只靠缩进分层，不在面板分隔线旁再画竖线')
   const trigger = entry.locator('button.fork-inline-trigger[aria-label^="注入通道："]')
   assert.equal(await trigger.locator('.fork-inline-text').innerText(), '稳定前缀')
 
