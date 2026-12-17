@@ -144,3 +144,21 @@ test('steps inside an open turn share one node: the director continues from the 
   assert.deepEqual(calls[2].previous, record(2), 'from the record the turn\'s first step was shown with')
   assert.deepEqual(doc().frames[1].stage, record(3))
 })
+
+test('the record a node was shown with stays when a quiet step continues its turn or its node leaves the undo window', async () => {
+  const { modes, doc } = harness()
+  let n = 0
+  modes.director({ run: async () => record(++n), view: value => value })
+  const open = game(true)
+  modes.register('card', { ...open, advance: async args => ({ ...await open.advance(args), ...(args.input.turnEnd === false ? { turnEnd: false } : {}) }) })
+  await modes.execute('g', { op: 'create', key: 'card:game' })
+  await settle()
+  await modes.execute('g', { op: 'advance', revision: 1, input: { say: ['甲说。'], turnEnd: false } })
+  await settle()
+  await modes.execute('g', { op: 'advance', revision: 2, input: { say: [] } })
+  await settle()
+  assert.deepEqual(doc().frames[1].stage, record(2), 'a step without new lines keeps the record its turn was shown with')
+  for (let i = 0; i < 35; i++) await modes.execute('g', { op: 'advance', revision: doc().revision, input: { say: [] } })
+  assert.equal(doc().frames.length, 31)
+  assert.deepEqual(await modes.stageRecord('g'), record(2), 'the oldest kept node carries the record shown before it')
+})

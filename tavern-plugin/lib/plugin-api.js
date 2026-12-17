@@ -194,7 +194,7 @@ export function createTavernPluginApi(deps) {
   }
 
   const capabilities = Object.freeze({
-    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
+    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,

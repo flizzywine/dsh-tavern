@@ -29,11 +29,16 @@ export const UNDO_TURNS = 30, MAX_FRAMES = UNDO_TURNS + 1
 function numberTurns(doc) {
   doc.frames.forEach((frame, index) => { frame.turn ??= index + 1 })
 }
-// The oldest kept node carries what it read from the nodes dropped before it.
+// The oldest kept node carries what it read from the nodes dropped before it: the director record shown, each agent's
+// and member conversation's last checkpoint.
 function standaloneFrame(frames, index) {
-  const frame = { ...frames[index] }
-  const checkpoints = Object.assign({}, ...frames.slice(0, index + 1).map(row => row.conversationCheckpoints))
-  if (Object.keys(checkpoints).length) frame.conversationCheckpoints = checkpoints
+  const upTo = frames.slice(0, index + 1), frame = { ...frames[index] }
+  const stage = upTo.findLast(row => row.stage)?.stage
+  if (stage) frame.stage = stage
+  for (const field of ['agentCheckpoints', 'conversationCheckpoints']) {
+    const merged = Object.assign({}, ...upTo.map(row => row[field] ?? {}))
+    if (Object.keys(merged).length) frame[field] = merged
+  }
   return frame
 }
 function findHandoffStartFrame(doc) {
@@ -56,13 +61,18 @@ function fitWindow(doc) {
   doc.cursor -= first
   doc.frames.length = Math.min(doc.frames.length, MAX_FRAMES)
 }
-// A step either continues the open turn at the cursor or starts the next one; either way the future goes.
+// A step either continues the open turn at the cursor or starts the next one; either way the future goes. A continued
+// turn keeps what its earlier steps recorded (checkpoints, the director record shown) under the newer step's.
 function commitStep(doc, frame, turnEnd) {
   const current = doc.frames[doc.cursor]
   doc.frames.length = doc.cursor + 1
   if (current?.open) {
-    const checkpoints = { ...current.conversationCheckpoints, ...frame.conversationCheckpoints }
-    frame = { ...frame, turn: current.turn, ...(Object.keys(checkpoints).length ? { conversationCheckpoints: checkpoints } : {}) }
+    const carried = { turn: current.turn, ...(current.stage ? { stage: current.stage } : {}) }
+    for (const field of ['agentCheckpoints', 'conversationCheckpoints']) {
+      const merged = { ...current[field], ...frame[field] }
+      if (Object.keys(merged).length) carried[field] = merged
+    }
+    frame = { ...frame, ...carried }
     doc.frames[doc.cursor] = frame
   } else {
     frame = { ...frame, turn: (current?.turn ?? 0) + 1 }
