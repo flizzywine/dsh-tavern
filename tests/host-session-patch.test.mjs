@@ -276,6 +276,84 @@ test('issue #1635: 宿主持久化模块已导出 JsonlSessionPersistence 时不
   installed.dispose()
 })
 
+test('JSONL current-log readers share a decode, then see a concurrent append on a new revision', { skip: !runtimeReady }, async t => {
+  const hostRequire = createRequire(join(runtime, 'package.json'))
+  const load = name => import(pathToFileURL(hostRequire.resolve(name)).href)
+  const { Context } = await load('@deepseek-ai/cordis')
+  const Jsonl = jsonlPlugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'))
+  const { SessionQueryEngine } = await load('@deepseek-ai/dsh-session-query')
+  const root = await mkdtemp(join(tmpdir(), 'tavern-current-log-reads-'))
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  await ctx.plugin(Jsonl, { root, compression: 'zstd' }).await()
+  const exposed = ctx.sessionPersistence
+  const persistence = exposed[Symbol.for('cordis.original')] || exposed
+  const installed = await installHostSessionPatch({ hostRequire, persistence: exposed, query: new SessionQueryEngine(ctx) })
+  assert.equal(installed.status, 'ready', installed.reason)
+  if (!persistence.requireStoredLog?.toString().includes('dsh-tavern.share-current-log-read')) {
+    t.skip('host layout uses its original cold read implementation')
+    installed.dispose()
+    return
+  }
+
+  const { createSession } = await loadSessionApi(hostRequire)
+  const id = 'game'
+  const session = createSession(id, undefined, { id, version: 4, createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 })
+  const writer = await persistence.create(session.header)
+  const finishTurn = turn => {
+    session.append('turn/start', { turn })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+    return session.snapshotEvents().slice(-2)
+  }
+  const decode = persistence.decodeStoredLog
+  const beforeAppend = Promise.withResolvers()
+  const allowEarlierDecode = Promise.withResolvers()
+  let heldRead
+  let decodes = 0
+  let hold = false
+  try {
+    await writer.append(finishTurn(1))
+    await writer.flush()
+    const file = (await persistence.findLog(id)).sourcePath
+    persistence.decodeStoredLog = async function (...args) {
+      decodes++
+      if (hold) {
+        hold = false
+        beforeAppend.resolve()
+        await allowEarlierDecode.promise
+      }
+      return decode.apply(this, args)
+    }
+    persistence.coldLogMemo.clear()
+    const [openSnapshot, readSnapshot] = await Promise.all([
+      persistence.requireStoredLog(id),
+      persistence.readStoredLog(file, id)
+    ])
+    assert.equal(decodes, 1)
+    assert.equal(openSnapshot, readSnapshot)
+    assert.equal(openSnapshot.events.length, 2)
+
+    persistence.coldLogMemo.clear()
+    hold = true
+    heldRead = persistence.requireStoredLog(id)
+    await beforeAppend.promise
+    await writer.append(finishTurn(2))
+    await writer.flush()
+    const after = await persistence.readStoredLog(file, id, AbortSignal.timeout(5000))
+    assert.equal(after.events.length, 4)
+    assert.notEqual(after.revision, openSnapshot.revision)
+    allowEarlierDecode.resolve()
+    assert.equal((await heldRead).events.length, 2)
+    assert.deepEqual((await persistence.requireStoredLog(id)).events, after.events)
+  } finally {
+    allowEarlierDecode.resolve()
+    await heldRead?.catch(() => {})
+    persistence.decodeStoredLog = decode
+    await writer.close()
+    installed.dispose()
+  }
+})
+
 // Self-contained DSH 0.2.3-alpha.4 split-layout mock runtime:
 // - @deepseek-ai/dsh-session removes ./surface, Session, SessionStore, foldSurface
 // - @deepseek-ai/dsh-session-store owns Session.fromData, internal SurfaceManager, foldSurface, validateSessionLog
