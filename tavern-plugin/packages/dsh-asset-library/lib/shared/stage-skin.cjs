@@ -416,7 +416,7 @@ const skinMenuTileArt = value => value !== null && typeof value === 'object' && 
 // (no fit / minScale) and places every row (no at).
 const STAGE_SKIN_MENU_GROUPS = Object.freeze(['story','tools','system']);
 const skinMenuGroups = skinObject({captions:skinObject(Object.fromEntries(STAGE_SKIN_MENU_GROUPS.map(group => [group,value => skinText(value) && value.length <= 8]))),
-    // card: each group on its own card - the image nine-sliced behind the group's caption
+    // card (owner 12-09 「不要分割线也能分得清」): each group on its own card - the image nine-sliced behind the group's caption
     // and tiles (slice image px, out [top, right, bottom, left] design px past them), the caption a tab on its top edge.
     rule:skinImage,card:value => skinObject({image:skinImage,slice:skinSliceEdges,out:skinArray(skinNumber(0,1024),4,4)},['image','slice','out'])(value),
     // align start (owner 12-09 「你不觉得很重复吗？」: not a fourth ribbon under the title's): the caption quiet words at the
