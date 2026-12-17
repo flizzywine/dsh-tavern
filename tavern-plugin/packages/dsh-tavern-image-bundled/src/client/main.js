@@ -184,20 +184,21 @@ let openImageOverlay = null
         })
       } catch (error) { reportHost('apply-report-failed', { message: String(error && error.message) }) }
       try {
-        const settings = { smartImageSelection: true, imageEnabled: false }
-        // 配图总开关变化时重新登记 illustrator（关掉时不给 draw，Tavern 就不显示配图按钮）。
+        const settings = { smartImageSelection: true, imageEnabled: false, plannerEnabled: false }
+        // 配图总开关或配图时机变化时重新登记 illustrator（关掉时不给 draw，Tavern 就不显示配图按钮；automatic 告诉 Tavern 是否每轮自动配图）。
         let refreshIllustrator = null
         let receivedImageConfig = false
-        const applyImageEnabled = value => {
-          const next = value !== false
-          if (next === settings.imageEnabled) return
+        const applyImageEnabled = (value, planner) => {
+          const next = value !== false, automatic = planner !== false
+          if (next === settings.imageEnabled && automatic === settings.plannerEnabled) return
           settings.imageEnabled = next
+          settings.plannerEnabled = automatic
           refreshIllustrator?.()
         }
         const updateImageConfig = event => {
           if (!event.detail) return
           receivedImageConfig = true
-          applyImageEnabled(event.detail.imageEnabled)
+          applyImageEnabled(event.detail.imageEnabled, event.detail.plannerEnabled)
           applyImageWidth(event.detail.imageDisplayWidth)
           applyImagePlacement(event.detail)
         }
@@ -370,6 +371,15 @@ let openImageOverlay = null
                 try { offIllustrator?.() } catch {}
                 offIllustrator = ui.registerIllustrator({
                   kinds: ['dsh-tavern-image/image', 'dsh-tavern-comfy/image'],
+                  automatic: settings.imageEnabled && settings.plannerEnabled,
+                  // 舞台设置 › 自动素材 的「自动 CG」开关：开 = 打开配图并每轮自动配图；关 = 配图时机改为仅手动（配图按钮还在）。
+                  setAutomatic: on => jsonFetch(BASE + '/config', {
+                    method: 'POST', headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ view: 'display', config: on ? { imageEnabled: true, plannerEnabled: true } : { plannerEnabled: false } }),
+                  }).then(result => {
+                    if (!result || !result.ok) throw new Error(result && result.error || (globalThis.__dshTavernT?.("common.719a64cd") ?? "请求未确认"))
+                    window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: result.state?.config }))
+                  }),
                   ...(settings.imageEnabled ? { draw } : {}),
                   redraw: context => mediaAction('redraw', context),
                   revise: context => mediaAction('revise', context, { instruction: context.instruction || '' }),
