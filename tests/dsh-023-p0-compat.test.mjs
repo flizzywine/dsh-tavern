@@ -1696,6 +1696,8 @@ test('DSH 0.3.0 compatibility config and hostLinePackages[0.3] pins select 0.35.
   assert.equal(mobileClient.includes('installSessionMenuDelete'), false, 'bundled dsh-web-mobile must not include deleted session-menu module')
   assert.equal(mobileClient.includes('createDrawerQuickSettingsTask'), false, 'bundled dsh-web-mobile must not include deleted drawer-quick-settings module')
   assert.equal(mobileClient.includes('installTabletQuickSettings'), false, 'bundled dsh-web-mobile must not include deleted tablet-quick-settings module')
+  assert.equal(mobileClient.includes('mobile-nav-file-upload'), false, 'bundled dsh-web-mobile must not inject duplicate paperclip file-upload button')
+  assert.equal(mobileClient.includes('installComposerFilePicker'), false, 'bundled dsh-web-mobile must not include deleted composer-file-picker module')
   assert.equal(mobileServer.includes('mobile-nav.session.delete'), false, 'bundled dsh-web-mobile server must not register deleted session delete route')
   assert.ok(mobileClient.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
   assert.ok(mobileClient.includes('function openDrawerAnimated(ctx)'))

@@ -50,80 +50,6 @@ export const BASE_CSS = `
   outline-offset: 1px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-mobile-nav="file-picker"] {
-    animation: none !important;
-  }
-}
-
-/* ---------- composer file picker (effects/composer-file-picker.ts) ----------
-   手机档回形针入口的两选项浮层（上传图片 / 上传附件）。宿主在 0.1.6 删掉了自带的
-   附件按钮，只剩 composer 里一个隐藏 input，直接点它只会弹系统文件选择器 ——
-   形态不可控、也没有「只挑图片」这条路（2026-10-06 报障）。
-   形态（同日店主反馈「这个 UI 太丑了，缩小点，不要从底部弹出」）：**贴锚点的小浮层**，
-   不是整宽底部弹层 —— 宽度贴着内容（「width: max-content」，上限 min(78vw, 240px)），行高 34px、
-   行间距 0（2026-10-07 店主：「之间的距离更紧致一点」+「右边的留白有点多了，往左边缩点」），字号 14px。
-   定位用「position: fixed」，top/left 由 JS 按回形针 rect 算（上方优先，夹进视口 8px
-   内边距，且**视口一变就重算** —— 键盘收起把整体下移一个键盘高时浮层必须跟着锚点走，
-   否则会停在会话中部，2026-10-07 真机报障），所以这里只写盒子、不写定位与整宽。
-   没有「取消」行：点浮层外或按返回键关闭（外层透明遮罩只负责收点击）。
-   挂 document.body（与上面的 delete-dialog 同一取舍：挂在 frame 里会被第三方
-   dismiss shim 的捕获链吞点击），z 在移动档块里抬到 1400。 */
-[data-mobile-nav="file-picker-backdrop"] {
-  position: fixed;
-  inset: 0;
-  z-index: 55;
-  background: transparent;
-}
-[data-mobile-nav="file-picker"] {
-  position: fixed;
-  box-sizing: border-box;
-  /* 宽度贴着内容（2026-10-07 店主：「右边的留白有点多了，往左边缩点」）：
-     两行都是「图标 + 两字标签」，固定 168px 起步会在右侧留一大块空白。 */
-  width: max-content;
-  min-width: 0;
-  max-width: min(78vw, 240px);
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 5px;
-  border-radius: 12px;
-  background: var(--dsw-alias-bg-layer-2, #fff);
-  box-shadow: rgba(0, 0, 0, .16) 0 8px 28px, rgba(0, 0, 0, .06) 0 0 0 .5px;
-  animation: dsh-web-mobile-fade .12s var(--ds-ease-in-out, ease-in-out);
-}
-[data-mobile-nav="file-picker-option"] {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary, currentColor);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.3;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-[data-mobile-nav="file-picker-icon"] {
-  flex: none;
-  display: inline-flex;
-  color: var(--dsw-alias-label-secondary, currentColor);
-}
-[data-mobile-nav="file-picker-icon"] svg {
-  width: 18px;
-  height: 18px;
-}
-[data-mobile-nav="file-picker-option"]:active {
-  background: var(--dsw-alias-interactive-bg-active, rgba(127, 127, 127, .12));
-}
-
 /* ---------- popover band above the open drawer (mobile only) ----------
    The host portals its menus to <body> as position: fixed with z-index 1100,
    while the drawer column carries 1300 and our backdrop 1250. A menu opened
@@ -184,10 +110,6 @@ export const BASE_CSS = `
     z-index: 1400 !important;
   }
   [data-mobile-nav="delete-dialog-backdrop"] {
-    z-index: 1400 !important;
-  }
-  /* 同一个带里：回形针弹层也要压过抽屉（z 1300）与抽屉遮罩（1250）。 */
-  [data-mobile-nav="file-picker-backdrop"] {
     z-index: 1400 !important;
   }
   [data-mobile-nav="delete-dialog"] {
