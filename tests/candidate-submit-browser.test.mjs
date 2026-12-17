@@ -117,7 +117,8 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
     }
     const React = modules.react
     modules['react-dom/client'].createRoot(document.querySelector('#sidebar')).render(React.createElement(slots['sidebar.workspaces'], {
-      wide: true, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }), renderSlot: () => null,
+      renderSlot: () => null, // host sidebar extensions use the slot renderer.
+      wide: true, useSessions: select => select(sessionState), useWorkspaces: select => select({ items: [] }),
     }))
     // A top-level play session shows its round actions in the composer (input.left).
     let draft = ''

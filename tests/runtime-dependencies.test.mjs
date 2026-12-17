@@ -8,7 +8,7 @@ import { missingRuntimeDependencies, assertRuntimeDependencies } from '../bin/ru
 function fakeSource(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'runtime-deps-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { present: '1.0.0', 'esm-only': '1.0.0', jsdom: '26.1.0' } }))
+  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { present: '1.0.0', 'esm-only': '1.0.0', 'dsh-test-deliberately-missing': '0.0.0' } }))
   mkdirSync(path.join(root, 'tavern-plugin'))
   writeFileSync(path.join(root, 'tavern-plugin', 'package.json'), '{}')
   const pkg = (name, manifest, file) => {
