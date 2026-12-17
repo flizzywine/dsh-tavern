@@ -347,19 +347,40 @@ async function createCardStageIfPresent(options) {
     return {bubbles:{read:async () => off(), snapshot:async () => ({config:off(), requireAvailable:off}), sync:async () => {}}}
   }
 }
+const LAZY_APPLICATION_UPDATER_METHODS = Object.freeze([
+  'check', 'start', 'setUpdateSource', 'inspectOffline', 'startOffline', 'cancel', 'status',
+])
 export function createLazyApplicationUpdater({ dataRoot, options, load = () => import('./application-updater.js') }) {
   let applicationUpdaterPromise = null
-  const loadApplicationUpdater = () => (applicationUpdaterPromise ??= Promise.resolve().then(load).then(({ createApplicationUpdater }) => createApplicationUpdater(options)))
-  return {
-    check: async (...args) => (await loadApplicationUpdater()).check(...args),
-    start: async (...args) => (await loadApplicationUpdater()).start(...args),
-    setUpdateSource: async (...args) => (await loadApplicationUpdater()).setUpdateSource(...args),
-    inspectOffline: async (...args) => (await loadApplicationUpdater()).inspectOffline(...args),
-    startOffline: async (...args) => (await loadApplicationUpdater()).startOffline(...args),
-    cancel: async () => (await loadApplicationUpdater()).cancel(),
-    status: async () => (await loadApplicationUpdater()).status(),
-    diagnostics: () => readUpdateDiagnostics(dataRoot),
+  const loadApplicationUpdater = () => {
+    if (!applicationUpdaterPromise) {
+      const pending = Promise.resolve()
+        .then(load)
+        .then(({ createApplicationUpdater }) => createApplicationUpdater(options))
+      applicationUpdaterPromise = pending
+      pending.catch(() => {
+        if (applicationUpdaterPromise === pending) applicationUpdaterPromise = null
+      })
+    }
+    return applicationUpdaterPromise
   }
+  const invoke = method => async (...args) => {
+    const updater = await loadApplicationUpdater()
+    if (typeof updater?.[method] !== 'function') {
+      throw new TypeError(`Application updater does not implement ${String(method)}`)
+    }
+    return updater[method](...args)
+  }
+  const target = { diagnostics: () => readUpdateDiagnostics(dataRoot) }
+  for (const method of LAZY_APPLICATION_UPDATER_METHODS) target[method] = invoke(method)
+  return new Proxy(target, {
+    get(obj, prop, receiver) {
+      if (typeof prop === 'symbol' || prop === 'then' || Object.prototype.hasOwnProperty.call(obj, prop)) {
+        return Reflect.get(obj, prop, receiver)
+      }
+      return invoke(prop)
+    },
+  })
 }
 
 export async function apply(ctx, config) {

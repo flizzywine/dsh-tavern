@@ -395,3 +395,28 @@ test('applicationUpdater flags git checkout in status() and inspectOffline() bef
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('createLazyApplicationUpdater retries after transient load failure and forwards dynamic methods', async () => {
+  const { createLazyApplicationUpdater } = await import('../tavern-plugin/lib/index.js')
+  let attempts = 0
+  const facade = createLazyApplicationUpdater({
+    dataRoot: os.tmpdir(),
+    options: {},
+    load: async () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('transient-load-failure')
+      return {
+        createApplicationUpdater: () => ({
+          status: async () => ({ phase: 'idle', attempts }),
+          futureAction: async value => ({ ok: true, value }),
+        }),
+      }
+    },
+  })
+
+  await assert.rejects(() => facade.status(), /transient-load-failure/)
+  const recovered = await facade.status()
+  assert.deepEqual(recovered, { phase: 'idle', attempts: 2 })
+  assert.deepEqual(await facade.futureAction('x'), { ok: true, value: 'x' })
+  assert.equal(attempts, 2)
+})
