@@ -38,6 +38,24 @@ function setup(select, { origin = 'global', prepareWorldbook, enabled = true, ..
   return { host, worldBook, dispose, chat, input: { chat, turn: 3, card: {}, userText: '你走到钟楼。', requestKey: 'request-3' } }
 }
 
+test('native read scope uses only chat metadata when rejecting a path outside worldbook files', async t => {
+  const hooks = new Map(), dispose = []
+  const ctx = { effect: register => dispose.push(register()), get() {}, on: (name, handler) => hooks.set(name, handler) }
+  t.after(() => { for (const stop of dispose.reverse()) stop() })
+  const directory = tmpdir()
+  const metadataReads = []
+  let fullReads = 0
+  const agent = { session: { id: 'game-1' } }
+  installWorldbookHost(ctx, {
+    directory, worldBooks: {}, templates: {},
+    readChat: async () => { fullReads++; return { sessionId: 'game-1', mode: 'story' } },
+    readHeader: async id => { metadataReads.push(id); return { sessionId: id, mode: 'story' } },
+    getBackground: () => ({ owns: () => false, activeRequestContext: () => null })
+  })
+  await assert.rejects(hooks.get('tools/execute')({ name: 'read', arguments: { file_path: 'outside.txt' }, agent }, () => assert.fail('read escaped the worldbook scope')), /limited to its generated worldbook files/)
+  assert.deepEqual({ fullReads, metadataReads }, { fullReads: 0, metadataReads: ['game-1'] })
+})
+
 test('插件替换静态条目的匹配和排序，宿主保留固定通道、提供独立的可见条目及近期对话', async () => {
   const h = setup(({ gameId, purpose, entries, history, scanText, userText }) => {
     assert.equal(gameId, 'game-1')
