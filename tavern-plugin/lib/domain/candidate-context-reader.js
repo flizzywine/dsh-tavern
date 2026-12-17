@@ -6,7 +6,7 @@ import { latestCommittedAssistant } from './story-timeline.js'
 // Candidate preparation does not need card scripts, images, old message bodies
 // or checkpoint snapshots. Keep this projection separate from writable Chat.
 export const candidateContextFields = Object.freeze([...taskStateFields,
-  'macroState','playerPersona','guides','backgroundTasks','candidateTabs','backgroundModelSelection','backgroundModelRevision',
+  'macroState','playerPersona','guides','backgroundTasks','candidateTabs','backgroundModelSelection','backgroundModelRevision','modelSetVersion',
   'webSearchEnabled','scriptState','scriptOptOut','openingPrepared','settleStatus','settleError','cardContextRevision',
   'variables','promptTemplateInput','promptTemplateInitialVariables','worldBookRandomState','worldBookVirtualState',
   'openingWorldbookSnapshot','worldbookLibraryDigest','storyGraphState',

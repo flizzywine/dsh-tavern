@@ -33,13 +33,12 @@ export function resolveModelSlot({ slot, modId, chat = {}, settings = {}, foregr
   const global = settings.modModels?.[modId]?.[slot.id]
   if (slot.kind === 'scoring') return { ...structuredClone(scoringConfig), ...structuredClone(local || global || defaultModel || {}) }
   const background = slot.fallback === 'background'
-    ? chat.backgroundModelSelection || settings.defaultBackgroundModel : null
-  const selection = local || global || background || foreground || settings.defaultForegroundModel || defaultModel
+    ? chat.backgroundModelSelection || (owned ? null : settings.defaultBackgroundModel) : null
+  const selection = own || background || foreground || settings.defaultForegroundModel || defaultModel
   if (!selection) return null
   // A slot's declared `reasoning` is its initial effort (the phone call: off); only an effort chosen
   // for this slot itself overrides it - not the foreground or background model's effort it falls back to. A stored
   // `reasoningEffort: null` is an explicit 模型默认: no effort is sent.
-  const own = local || global
   const chosen = { ...structuredClone(selection), ...(slot.reasoning && !(own && Object.hasOwn(own, 'reasoningEffort')) ? { reasoningEffort: slot.reasoning } : {}) }
   if (chosen.reasoningEffort === null) delete chosen.reasoningEffort
   return chosen

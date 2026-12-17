@@ -3033,6 +3033,25 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .dsh-tavern-text-btn { appearance: none; min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--fork-accent); font: inherit; cursor: pointer; }
 .dsh-tavern-text-btn:focus-visible { outline: var(--fork-focus); outline-offset: 2px; border-radius: 4px; }
 @media (max-width: 720px) { .dsh-tavern-global-settings .dsh-tavern-settings-control > .fork-inline-field { min-height: 36px; } }
+/* 模型方案 (global-settings.js): a profile row is 「名称 ›」 left and 应用 right, and the whole row opens its page with the
+   hover of every row that has a detail page (§三.7); the dashed ＋ under the rows adds one (R4). Its page is the ‹ head
+   (the name edits in place, R23) over one card: a row per use the profile names, the other uses as 「＋ 名称」 chips. */
+.dsh-tavern-global-settings .dsh-tavern-profile-row { margin: 0 -16px; padding: 6px 16px; cursor: pointer; transition: background-color 150ms; }
+.dsh-tavern-global-settings .dsh-tavern-profile-row:hover { background: var(--fork-hover); }
+.dsh-tavern-global-settings .dsh-tavern-profile-row:first-child { border-radius: var(--fork-radius-lg) var(--fork-radius-lg) 0 0; }
+.dsh-tavern-profile-open { appearance: none; display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 30px; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dsh-tavern-profile-open > .dsh-tavern-settings-title { overflow-wrap: anywhere; }
+.dsh-tavern-profile-open > .fork-inline-glyph { flex: none; width: 12px; height: 12px; color: var(--fork-ink-3); }
+.dsh-tavern-profile-open:focus-visible { border-radius: 4px; outline: var(--fork-focus); outline-offset: 2px; }
+.dsh-tavern-global-settings :is(.dsh-tavern-profile-add-row, .dsh-tavern-profile-adds) { margin: 0; padding: 10px 0; }
+.dsh-tavern-global-settings :is(.dsh-tavern-profile-add-row, .dsh-tavern-profile-adds):not(:first-child) { border-top: 1px solid var(--fork-hairline); }
+button.fork-inline-add-field.dsh-tavern-profile-add { padding: 0 10px; }
+.dsh-tavern-profile-page { display: flex; flex-direction: column; gap: 12px; }
+/* the head alone wears the panel look (.ap-ui: ‹, ⋯ and its menu); the page under it is the settings card. */
+.dsh-tavern-profile-host .dsh-tavern-profile-page > .ap-ui { padding: 0; background: none; }
+.dsh-tavern-profile-page .ap-subhead-title .fork-inline-field { min-width: 0; font-size: inherit; font-weight: inherit; }
+.dsh-tavern-profile-page .ap-subhead-tools { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 720px) { .dsh-tavern-profile-open { min-height: 36px; } }
 /* ==== end fork settings page ==== */
 /* (?) bodies that hold links (HelpTip interactive): they take the pointer; links read as links. */
 .fork-popover.fork-help-tip-body.is-interactive { pointer-events: auto; }
