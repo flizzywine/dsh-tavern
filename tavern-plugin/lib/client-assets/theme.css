@@ -6894,6 +6894,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
     .dsh-tavern-gallery-row,
     .dsh-tavern-panel-tabs,
     .dsh-tavern-question-tabs,
+    .dsh-tavern-card-pills,
     .dsh-tavern-illustration .dsh-tavern-image-actions,
     body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"],
     body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"]
