@@ -55,7 +55,7 @@ export function validateVoiceSpec(v, path = '$.voice') {
   shape(v,['name','guidance','autoCast','language','defaultSource','sources','variants','emotions','fallbackSources'],['name','language','defaultSource','sources'],path)
   text(v.name,path+'.name'); language(v.language,path+'.language'); id(v.defaultSource,path+'.defaultSource')
   // 使用情景: one optional line saying whom the voice suits (「适合中年男性」); the casting assistant reads it and it puts the
-  // voice in 自动素材's 「默认」 可选声音 (voice-auto-cast.cjs). `autoCast`: the old per-voice switch, still accepted, no longer read.
+  // voice among the 通用声音 (voice-auto-cast.cjs). `autoCast`: the old per-voice switch, still accepted, no longer read.
   if (v.autoCast !== undefined) check(typeof v.autoCast === 'boolean',path+'.autoCast')
   if (v.guidance !== undefined) check(typeof v.guidance === 'string' && [...v.guidance].length <= 60 && !/[\u0000-\u001f\u007f]/.test(v.guidance),path+'.guidance')
   record(v.sources,path+'.sources',(s,p) => {

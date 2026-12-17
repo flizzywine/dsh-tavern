@@ -211,7 +211,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
           const secret = await draftSecrets(provider,p.id)
           if (secret.key) { entry.value = await baseVoices(p,secret); entry.message = undefined }
           else if (provider === 'minimax') { failed = true; entry.message = 'MiniMax 缺少 API Key，没有读到账号下的音色；请到语音后端填写后重试。' }
-        } catch (error) { failed = true; entry.message = plainError(error) + (entry.value.voices.length ? '；已保留可选声音，请在语音后端检查连接后重试。' : '；没有读到音色，请在语音后端检查连接后重试。') }
+        } catch (error) { failed = true; entry.message = plainError(error) + (entry.value.voices.length ? '；已保留上次读到的音色，请在语音后端检查连接后重试。' : '；没有读到音色，请在语音后端检查连接后重试。') }
         // a failed read is asked again a few seconds later (an open or 重试), not kept for five minutes
         finally { entry.at = Date.now() - (failed ? 300000 - FAILED_READ_RETRY_MS : 0); entry.refreshing = false }
       })()
