@@ -2786,7 +2786,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-opening-bg-group-head { padding: 10px 20px 4px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-weight: 600; }
 .ap-opening-bg-none { display: block; object-fit: cover; }
 @media (max-width: 720px) {
-  .ap-modal.ap-opening-bg-modal { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-opening-bg-modal { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-ui .ap-opening-bg-items { grid-template-columns: minmax(0, 1fr); }
   .ap-opening-bg-tools > .ap-search { flex: 1 1 0; min-width: 0; }
 }
@@ -2859,7 +2859,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-ui button.fork-card-update-quiet { border-color: transparent; background: none; color: var(--fork-accent); }
 @media (max-width: 720px) {
   .ap-modal-scrim:has(> .fork-card-update) { padding: 0; }
-  .ap-modal.fork-card-update { width: 100%; height: 100%; max-height: 100dvh; padding: 18px 18px 16px; border: 0; border-radius: 0; }
+  .ap-modal.fork-card-update { width: 100%; height: 100%; max-height: 100%; padding: 18px 18px 16px; border: 0; border-radius: 0; }
   .fork-card-update > .ap-modal-body { flex: 1; min-height: 0; }
   .ap-actions.fork-card-update-foot { flex-wrap: nowrap; margin-top: auto; padding-top: 16px; }
   .ap-actions.fork-card-update-foot > button { flex: 1; min-height: 40px; }
@@ -3356,7 +3356,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 
 @media (max-width: 600px) {
   .ap-modal-scrim:has(.ap-character-modal) { padding: 0; }
-  .ap-modal.ap-character-modal { width: 100%; height: 100%; max-height: 100dvh; border-radius: 0; border: 0; }
+  .ap-modal.ap-character-modal { width: 100%; height: 100%; max-height: 100%; border-radius: 0; border: 0; }
 }
 
 /* 头像裁切 (card-centric-ux.md §6.8): sprite with a square box on the left, live previews and scope on the right. */
@@ -4977,7 +4977,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 @media (max-width: 720px) {
   /* Phone: the dialog is a full-screen sheet — the fields, the actions pinned to the bottom. */
   .ap-modal-scrim:has(> .ap-gen-dialog) { padding: 0; }
-  .ap-modal.ap-gen-dialog { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-gen-dialog { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-gd-body { padding: 12px 16px; }
   .ap-gd-row.fork-inline-field { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   .ap-gd-row.fork-inline-field > .fork-inline-label { min-height: 30px; }
@@ -5019,7 +5019,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   .ap-gen-problem { width: auto; font-size: 14px; }
   .ap-gen-gate { font-size: 14px; }
   .ap-modal-scrim:has(> .ap-gen-sheet) { padding: 0; }
-  .ap-modal.ap-gen-sheet { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-gen-sheet { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-gen-sheet-head { min-height: 56px; padding: 6px 6px 6px 16px; }
   .ap-gen-sheet-head > h2 { font-size: 17px; }
   .ap-ui .ap-gen-sheet-head > .ap-icon-button { width: 36px; height: 36px; }
@@ -5074,7 +5074,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 
 @media (max-width: 720px) {
   .ap-modal-scrim:has(.ap-pack-modal) { padding: 0; }
-  .ap-modal.ap-pack-modal { width: 100%; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-pack-modal { width: 100%; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-pack-head { padding: 12px 12px 10px 16px; }
   .ap-pack-cols { grid-template-columns: minmax(0, 1fr); }
   .ap-pack-left { border-right: 0; }
@@ -6097,7 +6097,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 
 @media (max-width: 720px) {
   .ap-modal-scrim:has(> .ap-cat-sheet) { padding: 0; }
-  .ap-modal.ap-cat-sheet, .ap-modal.ap-cat-sheet.ap-cat-sources-sheet { width: 100%; max-width: none !important; height: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
+  .ap-modal.ap-cat-sheet, .ap-modal.ap-cat-sheet.ap-cat-sources-sheet { width: 100%; max-width: none !important; height: 100%; max-height: 100%; border: 0; border-radius: 0; }
   .ap-modal > header.ap-cat-head { padding: 12px 8px 4px 20px; }
   .ap-cat-sheet > .ap-modal-body { padding: 0 20px 20px; }
   .ap-cat-hero { padding: 36px 0 26px; }
@@ -7002,7 +7002,7 @@ textarea:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox
 .fork-roll.is-throwing { visibility: hidden; opacity: 0; }/* ==== image viewer ==== */
 /* the one large-picture view (image-viewer.js). The
    picture on a dark backdrop, nothing framed; only the round corner buttons. Above dialogs and their menus. */
-.fork-viewer { position: fixed; inset: 0; z-index: var(--fk-z-viewer); background: var(--fork-viewer-backdrop); outline: none; animation: fork-viewer-in 140ms ease-out; }
+.fork-viewer { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: var(--fk-z-viewer); background: var(--fork-viewer-backdrop); outline: none; animation: fork-viewer-in 140ms ease-out; }
 /* 进 top layer：正文列和卡片会带 transform / contain（楼层用 content-visibility，卡片 iframe 自带包含块），
    只看祖先的话 fixed 会被收进那一列，屏幕上就只剩右边一截「酒馆本体」露在大图外面。popover 提层后不受任何祖先的
    包含块和裁切影响；下面把 UA 的 popover 默认样式（居中、fit-content 宽高、Canvas 底色、1em 边框内距）全部重设，
