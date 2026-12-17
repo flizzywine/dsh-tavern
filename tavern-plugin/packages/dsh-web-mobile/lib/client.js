@@ -5035,6 +5035,33 @@ var en = {
   "chatJumpBottom": "Back to the latest reply"
 };
 
+// tavern-plugin/packages/dsh-web-mobile/src/client/platform/visible-band.ts
+var VISIBLE_BAND_EVENT = "dsh-mobile-visible-band";
+var NATIVE_IME_EVENT = "dsh-tavern:ime";
+function readNativeImeState() {
+  const raw = window.__dshNativeImeState;
+  if (!raw || typeof raw !== "object") return null;
+  const height = typeof raw.height === "number" && Number.isFinite(raw.height) && raw.height > 0 ? raw.height : 0;
+  const target = typeof raw.target === "number" && Number.isFinite(raw.target) && raw.target > 0 ? raw.target : 0;
+  const restSafeBottom = typeof raw.restSafeBottom === "number" && Number.isFinite(raw.restSafeBottom) && raw.restSafeBottom > 0 ? raw.restSafeBottom : 0;
+  return {
+    height,
+    target,
+    animating: Boolean(raw.animating),
+    restSafeBottom
+  };
+}
+function isNativeImeAnimating() {
+  return readNativeImeState()?.animating === true;
+}
+function effectiveVisibleHeight() {
+  const inner = window.innerHeight;
+  const vv = window.visualViewport?.height ?? inner;
+  const ime = readNativeImeState();
+  const nativeVisible = ime !== null && !ime.animating && ime.height > 0 ? Math.max(1, inner - ime.height) : inner;
+  return Math.max(1, Math.min(inner, vv, nativeVisible));
+}
+
 // tavern-plugin/packages/dsh-web-mobile/src/client/platform/drawer-open.ts
 var TEXT_ENTRY_SELECTOR = '[contenteditable]:not([contenteditable="false"]), textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"], input[type="password"], input[type="number"]';
 var KEYBOARD_MIN_PX = 120;
@@ -5056,7 +5083,7 @@ function drawerOpening() {
 function softKeyboardUp() {
   const stable = Number.parseFloat(document.documentElement.style.getPropertyValue("--dsh-web-mobile-vh"));
   const base = Number.isFinite(stable) && stable > 0 ? stable : window.innerHeight;
-  const visible = window.visualViewport?.height ?? window.innerHeight;
+  const visible = effectiveVisibleHeight();
   return base - visible > KEYBOARD_MIN_PX;
 }
 function releaseTextFocus() {
@@ -5085,6 +5112,7 @@ function openDrawerAfterKeyboard(open) {
     window.clearTimeout(capTimer);
     window.visualViewport?.removeEventListener("resize", onResize);
     window.removeEventListener("resize", onResize);
+    window.removeEventListener(NATIVE_IME_EVENT, onResize);
     state.cancelPending = null;
   };
   const finish = () => {
@@ -5095,6 +5123,7 @@ function openDrawerAfterKeyboard(open) {
   state.cancelPending = cancel;
   window.visualViewport?.addEventListener("resize", onResize);
   window.addEventListener("resize", onResize);
+  window.addEventListener(NATIVE_IME_EVENT, onResize);
 }
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-layer.ts
@@ -6622,9 +6651,6 @@ function registerReconcileTasks(ctx, panelExit) {
   };
 }
 
-// tavern-plugin/packages/dsh-web-mobile/src/client/platform/visible-band.ts
-var VISIBLE_BAND_EVENT = "dsh-mobile-visible-band";
-
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/viewport-meta.ts
 var IOS_MARKER = "data-mobile-nav-ios";
 var VIEWPORT_CONTENT = "width=device-width, initial-scale=1, viewport-fit=cover";
@@ -6682,10 +6708,11 @@ function syncStableViewportHeight() {
     document.dispatchEvent(new CustomEvent(VISIBLE_BAND_EVENT));
   };
   const syncStableViewport = () => {
+    if (isNativeImeAnimating()) return;
     const height = window.innerHeight;
     const width = window.innerWidth;
     const visible = window.visualViewport;
-    const available = Math.max(1, Math.min(height, visible?.height ?? height));
+    const available = effectiveVisibleHeight();
     const visibleValue = `${available}px`;
     const topValue = `${visible?.offsetTop ?? 0}px`;
     const atRest = pendingVisibleFrames >= 2;
@@ -6710,14 +6737,26 @@ function syncStableViewportHeight() {
       }
     }
   };
+  const onNativeImeSettled = () => {
+    if (isNativeImeAnimating()) return;
+    const available = effectiveVisibleHeight();
+    const visibleValue = `${available}px`;
+    pendingVisible = visibleValue;
+    pendingVisibleFrames = 2;
+    if (root.style.getPropertyValue("--dsha-mobile-visible-vh") !== visibleValue) {
+      publishVisible(visibleValue);
+    }
+  };
   syncStableViewport();
   window.addEventListener("resize", syncStableViewport);
   window.visualViewport?.addEventListener("resize", syncStableViewport);
   window.visualViewport?.addEventListener("scroll", syncStableViewport);
+  window.addEventListener(NATIVE_IME_EVENT, onNativeImeSettled);
   return () => {
     window.removeEventListener("resize", syncStableViewport);
     window.visualViewport?.removeEventListener("resize", syncStableViewport);
     window.visualViewport?.removeEventListener("scroll", syncStableViewport);
+    window.removeEventListener(NATIVE_IME_EVENT, onNativeImeSettled);
     if (pendingVisibleFrame !== 0) cancelAnimationFrame(pendingVisibleFrame);
     pendingVisibleFrame = 0;
     root.style.removeProperty("--dsha-mobile-visible-vh");
@@ -6954,7 +6993,7 @@ var KEYBOARD_MIN_PX2 = 120;
 function keyboardUp() {
   const stable = Number.parseFloat(document.documentElement.style.getPropertyValue("--dsh-web-mobile-vh"));
   const base = Number.isFinite(stable) && stable > 0 ? stable : window.innerHeight;
-  const visible = window.visualViewport?.height ?? window.innerHeight;
+  const visible = effectiveVisibleHeight();
   return base - visible > KEYBOARD_MIN_PX2;
 }
 function installComposerKeyboardGuard(ctx) {
@@ -7075,7 +7114,7 @@ function installComposerClearance(ctx) {
       if (!tight) fullHeight = rect.height;
       const viewport = window.visualViewport;
       const occluded = composerOccludedPx({
-        visibleHeight: Math.min(window.innerHeight, viewport?.height ?? window.innerHeight),
+        visibleHeight: effectiveVisibleHeight(),
         headerBottom: header.getBoundingClientRect().bottom,
         seatHeight: fullHeight > 0 ? fullHeight : rect.height,
         seatBottom: rect.bottom,
@@ -7096,6 +7135,7 @@ function installComposerClearance(ctx) {
     window.addEventListener("orientationchange", schedule);
     window.visualViewport?.addEventListener("resize", schedule);
     window.visualViewport?.addEventListener("scroll", schedule);
+    window.addEventListener(NATIVE_IME_EVENT, schedule);
     document.addEventListener("focusin", schedule, true);
     document.addEventListener("focusout", schedule, true);
     schedule();
@@ -7104,6 +7144,7 @@ function installComposerClearance(ctx) {
       window.removeEventListener("orientationchange", schedule);
       window.visualViewport?.removeEventListener("resize", schedule);
       window.visualViewport?.removeEventListener("scroll", schedule);
+      window.removeEventListener(NATIVE_IME_EVENT, schedule);
       document.removeEventListener("focusin", schedule, true);
       document.removeEventListener("focusout", schedule, true);
       if (frame !== 0) {

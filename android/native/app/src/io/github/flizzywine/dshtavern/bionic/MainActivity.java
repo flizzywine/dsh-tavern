@@ -14,6 +14,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
@@ -32,6 +33,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -110,6 +112,21 @@ public final class MainActivity extends Activity {
     private boolean activityResumed;
     private boolean webPaused;
     private Insets lastLauncherPadding = Insets.NONE;
+    private WindowInsets lastRootInsets;
+    private Insets lastCutout = Insets.NONE;
+    private Insets lastBars = Insets.NONE;
+    private int currentImePx;
+    private int targetImePx;
+    private boolean imeAnimating;
+    private final Set<WindowInsetsAnimation> activeImeAnimations = new LinkedHashSet<>();
+    private static final long IME_ANIM_WATCHDOG_MS = 650L;
+    private final Runnable imeAnimWatchdog = () -> {
+        if (!imeAnimating) return;
+        activeImeAnimations.clear();
+        imeAnimating = false;
+        currentImePx = targetImePx;
+        applySettledWebInsets(false);
+    };
     private volatile SessionNotifier.Diagnostics notifyDiagCache;
     private final Runnable deferredApkCheck = () -> send(TavernService.ACTION_APK_CHECK);
     private final ThermalMonitor.Listener thermalListener = (throttled, status) -> {
@@ -137,17 +154,89 @@ public final class MainActivity extends Activity {
         // 全版本（Android 11–15）真正全面屏：
         // - root 铺满整个窗口（不吃系统栏 padding），让壁纸与背景延展到透明状态栏/导航栏下方；
         // - 原生启动页 launcher 按系统栏、挖孔与软键盘留出内边距；
-        // - WebView 铺满顶部/左右（无键盘时底部也铺满），仅在软键盘弹出时用底边距避让输入法，
-        //   同时将系统栏/挖孔安全区以 CSS 变量（--dsha-safe-area-inset-*）和 WindowInsets 双通道传给网页。
+        // - WebView 在前端启用逐帧 IME 同步时始终铺满整屏（bottomMargin = 0），由 WindowInsetsAnimation.Callback
+        //   逐帧推送键盘高度给页面做 GPU 位移跟随，停稳后再收敛布局高度，避免软键盘开合时整页 WebView 尺寸跳变；
+        //   旧运行时或降级页面未认领同步时自动退回 bottomMargin 避让。
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets sysBars = insets.getInsets(WindowInsets.Type.systemBars());
             Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
             Insets bars = Insets.max(sysBars, cutout);
             Insets ime = insets.getInsets(WindowInsets.Type.ime());
-            lastLauncherPadding = Insets.of(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            lastRootInsets = insets;
+            lastCutout = cutout;
+            lastBars = bars;
+            targetImePx = Math.max(0, ime.bottom);
+            lastLauncherPadding = Insets.of(bars.left, bars.top, bars.right, Math.max(bars.bottom, targetImePx));
             applyLauncherInsets();
-            applyWebInsets(insets, cutout, bars, ime);
+            if (nativeBridge != null && nativeBridge.isImeSyncEnabled() && imeAnimating) {
+                return WindowInsets.CONSUMED;
+            }
+            currentImePx = targetImePx;
+            applyWebInsets(insets, cutout, bars, ime, false);
             return WindowInsets.CONSUMED;
+        });
+        root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+            @Override
+            public void onPrepare(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                activeImeAnimations.add(animation);
+                imeAnimating = true;
+                armImeAnimWatchdog();
+            }
+
+            @Override
+            public WindowInsetsAnimation.Bounds onStart(
+                    WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                    activeImeAnimations.add(animation);
+                    imeAnimating = true;
+                    armImeAnimWatchdog();
+                    int lower = Math.max(0, bounds.getLowerBound().bottom);
+                    int upper = Math.max(0, bounds.getUpperBound().bottom);
+                    if (targetImePx == currentImePx && upper > lower) {
+                        targetImePx = (currentImePx <= lower) ? upper : lower;
+                    }
+                    if (nativeBridge != null && nativeBridge.isImeSyncEnabled()) {
+                        setWebBottomMargin(0);
+                        pushNativeImeFrame(currentImePx, targetImePx, true, true);
+                    }
+                }
+                return bounds;
+            }
+
+            @Override
+            public WindowInsets onProgress(
+                    WindowInsets insets, List<WindowInsetsAnimation> runningAnimations) {
+                boolean hasIme = false;
+                for (int i = 0; i < runningAnimations.size(); i++) {
+                    if ((runningAnimations.get(i).getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                        hasIme = true;
+                        break;
+                    }
+                }
+                if (hasIme) {
+                    armImeAnimWatchdog();
+                    int imeBottom = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+                    currentImePx = imeBottom;
+                    if (nativeBridge != null && nativeBridge.isImeSyncEnabled()) {
+                        pushNativeImeFrame(imeBottom, targetImePx, true, true);
+                    }
+                }
+                return insets;
+            }
+
+            @Override
+            public void onEnd(WindowInsetsAnimation animation) {
+                if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) return;
+                activeImeAnimations.remove(animation);
+                if (activeImeAnimations.isEmpty()) {
+                    handler.removeCallbacks(imeAnimWatchdog);
+                    imeAnimating = false;
+                    currentImePx = targetImePx;
+                    applySettledWebInsets(true);
+                }
+            }
         });
         root.addView(buildLauncher());
         root.addView(buildWebView());
@@ -750,8 +839,16 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (nativeBridge != null) nativeBridge.resetImeSyncForNavigation();
+            }
+
+            @Override
             public void onPageCommitVisible(WebView view, String url) {
-                if (nativeBridge != null) nativeBridge.repushSafeAreaInsets();
+                if (nativeBridge != null) {
+                    nativeBridge.repushSafeAreaInsets();
+                    nativeBridge.repushImeState();
+                }
             }
 
             @Override
@@ -764,6 +861,7 @@ public final class MainActivity extends Activity {
                 ThermalMonitor tm = ThermalMonitor.get(MainActivity.this);
                 if (nativeBridge != null) {
                     nativeBridge.repushSafeAreaInsets();
+                    nativeBridge.repushImeState();
                     nativeBridge.pushThermalState(tm.isThrottled(), tm.currentStatus());
                 }
                 sampleWebColor();
@@ -816,6 +914,11 @@ public final class MainActivity extends Activity {
         downloads = new WebDownloads(this, web);
         downloads.attach();
         nativeBridge = new NativeAppBridge(this, web);
+        nativeBridge.setOnImeSyncChanged(() -> {
+            if (lastRootInsets != null && !imeAnimating) {
+                applySettledWebInsets(false);
+            }
+        });
         nativeBridge.attach();
         web.setVisibility(View.GONE);
         return web;
@@ -846,9 +949,13 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void applyWebInsets(WindowInsets insets, Insets cutout, Insets bars, Insets ime) {
+    private void armImeAnimWatchdog() {
+        handler.removeCallbacks(imeAnimWatchdog);
+        handler.postDelayed(imeAnimWatchdog, IME_ANIM_WATCHDOG_MS);
+    }
+
+    private void setWebBottomMargin(int bottomMargin) {
         if (web == null) return;
-        int bottomMargin = Math.max(0, ime.bottom);
         ViewGroup.LayoutParams rawLp = web.getLayoutParams();
         if (rawLp instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) rawLp;
@@ -857,17 +964,43 @@ public final class MainActivity extends Activity {
                 web.setLayoutParams(lp);
             }
         }
+    }
+
+    private void pushNativeImeFrame(int imeBottomPx, int imeTargetPx, boolean animating, boolean fromNativeAnim) {
+        if (nativeBridge == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        float imeCss = NativeAppBridge.computeImeCssPx(imeBottomPx, density);
+        float targetCss = NativeAppBridge.computeImeCssPx(imeTargetPx, density);
+        float restSafeBottomCss = NativeAppBridge.computeImeCssPx(lastBars != null ? lastBars.bottom : 0, density);
+        nativeBridge.pushImeFrame(imeCss, targetCss, animating, restSafeBottomCss, fromNativeAnim);
+    }
+
+    private void applySettledWebInsets(boolean fromNativeAnim) {
+        if (lastRootInsets == null) return;
+        Insets settledIme = Insets.of(0, 0, 0, Math.max(0, targetImePx));
+        applyWebInsets(lastRootInsets, lastCutout, lastBars, settledIme, fromNativeAnim);
+    }
+
+    private void applyWebInsets(
+            WindowInsets insets, Insets cutout, Insets bars, Insets ime, boolean fromNativeAnim) {
+        if (web == null) return;
+        boolean syncMode = nativeBridge != null && nativeBridge.isImeSyncEnabled();
+        int imeBottom = Math.max(0, ime.bottom);
+        setWebBottomMargin(syncMode ? 0 : imeBottom);
         float density = getResources().getDisplayMetrics().density;
         float[] css = NativeAppBridge.computeWebSafeAreaCssPx(
-                bars.top, bars.right, bars.bottom, bars.left, bottomMargin, density);
+                bars.top, bars.right, bars.bottom, bars.left, imeBottom, density);
         if (nativeBridge != null) {
             nativeBridge.updateSafeAreaInsets(css[0], css[1], css[2], css[3], false);
+            if (syncMode) {
+                pushNativeImeFrame(imeBottom, imeBottom, false, fromNativeAnim);
+            }
         }
         // 将系统栏与挖孔 insets 透传给 WebView（供支持 env(safe-area-inset-*) 的新版 WebView 与第三方插件使用）；
-        // 软键盘已由 bottomMargin 消费，键盘弹起时同步剥离底部导航栏/挖孔 inset，避免页面再留一次底边空白。
+        // 软键盘已由逐帧 IME 同步或 bottomMargin 消费，键盘弹起时同步剥离底部导航栏/挖孔 inset，避免页面再留一次底边空白。
         Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
-        Insets webNav = bottomMargin > 0 ? Insets.of(nav.left, nav.top, nav.right, 0) : nav;
-        Insets webCutout = bottomMargin > 0 ? Insets.of(cutout.left, cutout.top, cutout.right, 0) : cutout;
+        Insets webNav = imeBottom > 0 ? Insets.of(nav.left, nav.top, nav.right, 0) : nav;
+        Insets webCutout = imeBottom > 0 ? Insets.of(cutout.left, cutout.top, cutout.right, 0) : cutout;
         WindowInsets webInsets = new WindowInsets.Builder(insets)
                 .setInsets(WindowInsets.Type.ime(), Insets.NONE)
                 .setInsets(WindowInsets.Type.navigationBars(), webNav)
@@ -2559,6 +2692,7 @@ public final class MainActivity extends Activity {
         if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) runtimeScanDialog.dismiss();
         if (runtimeDialog != null && runtimeDialog.isShowing()) runtimeDialog.dismiss();
         cancelBackFallback();
+        handler.removeCallbacks(imeAnimWatchdog);
         handler.removeCallbacks(deferredApkCheck);
         handler.removeCallbacks(poll);
         ThermalMonitor.get(this).removeListener(thermalListener);
