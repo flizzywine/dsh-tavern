@@ -6655,7 +6655,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   padding: clamp(10px, 2.4vh, 32px) clamp(16px, 5vw, 128px); grid-template-columns: clamp(220px, 18vw, 340px) minmax(0, 1fr); }
 /* full frame plates: a full frame's plate draws the screen's own layout (the tab column along its left edge, a band along its top);
    at every size the page keeps inside the plate's edges - it starts past the left one, ends before the right one, under the top one
-  . */
+   (owner 12-15 和风live on a phone: the words stood on the wave border). */
 .fork-gal-stage[data-fk-cs-frame="full"][data-fk-cs-art~="frame"]:not([data-fk-cs-nav-place="top"], [data-fk-cs-nav-place="end"], [data-fk-cs-title="vertical"]) > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet {
   --cs-full-x: clamp(16px, 5vw, 128px); --cs-full-y: clamp(10px, 2.4vh, 32px);
   padding: var(--cs-full-y) max(var(--cs-full-x), var(--cs-frame-edge-r, 0px)) var(--cs-full-y) var(--cs-full-x);
@@ -6815,7 +6815,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* index: a large numeral over each name (two-digit when the skin chose no numerals). */
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: var(--gal-cfg-gap) calc(var(--gal-cfg-gap) * 1.5); }
 .fork-gal-stage[data-fk-cs-nav="index"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab .fork-gal-config-gem { display: none; }
-/* index tabs on a plate: the number and the name keep inside the plate's top and bottom edges at every size. */
+/* index tabs on a plate: the number and the name keep inside the plate's top and bottom edges at every size (owner 12-15 和风live
+   on a phone: the names ran over the tab's drawn line). */
 .fork-gal-stage[data-fk-cs-nav="index"][data-fk-cs-art~="nav"] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-tab { flex-shrink: 0; padding-block: max(var(--gal-cfg-gap), var(--cs-nav-edge-t, 0px)) max(var(--gal-cfg-gap), var(--cs-nav-edge-b, 0px)); }
 /* a short wide stage (a phone on its side): the number stands beside the name, so four tabs fit the height whole. */
 @media (max-height: 560px) {
