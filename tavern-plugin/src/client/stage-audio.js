@@ -304,14 +304,19 @@ const forkStageAudio = (function () {
             if (on) { awake.add(owner); if (context && context.state === "suspended") context.resume().catch(() => {}); } else awake.delete(owner);
             settle();
         },
-        // External buffer/oscillator players own their sources, never their output destination.
-        bufferInput(layer, { loudness, gainDb = 0, volume: trim = 1, trace: meta, url = "", duration } = {}) {
+        // External buffer/oscillator players own their sources, never their output destination. identity: the file's media
+        // identity (its measurement kept on this machine, as for a bound element); release(event) traces 'end' or 'stop'.
+        bufferInput(layer, { loudness, gainDb = 0, volume: trim = 1, trace: meta, url = "", duration, identity } = {}) {
             const ctx = ensure(); if (!ctx) return null;
             const input = ctx.createGain();
-            const record = { node: input, layer, url, envelope: 1, gain: input, gainDb, trim: trimOf(trim), loudness, released: false, trace: meta };
+            const record = { node: input, layer, url, content: audioContentKey(identity), envelope: 1, gain: input, gainDb, trim: trimOf(trim), loudness, released: false, trace: meta };
             input.gain.value = level(record);
             input.connect(buses[layer].gain); active.add(record); sounding(); trace('start', record, { duration });
-            return { context: ctx, input, release() { record.released = true; active.delete(record); input.disconnect(); sounding(); } };
+            return { context: ctx, input, release(event) {
+                if (record.released) return;
+                if (event) trace(event, record, { duration });
+                record.released = true; active.delete(record); input.disconnect(); sounding();
+            } };
         },
         // Buffer music uses the same normalization/duck/mute buses, with its own fade envelope.
         // identity: the track's media identity; its sha256 keys the measurement kept on this machine. loudness: the entry's
