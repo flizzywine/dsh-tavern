@@ -305,7 +305,9 @@ const stageClientPlugin = (() => {
                     views.toasts=own(createStageToasts({React:options.React,window}));
                     views.surfaceSounds=Object.freeze({
                         ui:cue=>options.widgets.sounds.play(cue)===true,
-                        playUrl:(url,sound)=>sfx.play(url,undefined,undefined,undefined,1,{...(sound?.loudness?{loudness:sound.loudness}:{}),...(Number.isFinite(sound?.gainDb)?{gainDb:sound.gainDb}:{}),...(Number.isFinite(sound?.volume)?{volume:sound.volume}:{}),layer:sound?.layer==='ui'?'ui':'sfx',trace:{reason:'lease'}})
+                        playUrl:(url,sound)=>sfx.play(url,undefined,undefined,undefined,1,{...(sound?.loudness?{loudness:sound.loudness}:{}),...(Number.isFinite(sound?.gainDb)?{gainDb:sound.gainDb}:{}),...(Number.isFinite(sound?.volume)?{volume:sound.volume}:{}),layer:sound?.layer==='ui'?'ui':'sfx',trace:{reason:'lease'}}),
+                        // decoded ahead, so a sound tied to a picture starts with it (sfx.cjs)
+                        preloadUrls:urls=>sfx.preload(urls)
                     });
                     // 故事里借舞台 (lease-borrow.cjs): a card plugin's stage panel plays a written scene as a lease on this stage.
                     const borrows=host.stageLeases?own(createStageBorrows({leases:host.stageLeases,shown:{is:sessionId=>options.navigation.galActive.get()===sessionId,subscribe:changed=>options.navigation.galActive.subscribe(changed)},resolve:async(sessionId,backgrounds)=>(await options.sourceWidgets.rpc('resolveStageBorrowBackgrounds',{sessionId,backgrounds})).backgrounds})):null;

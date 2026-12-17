@@ -105,7 +105,7 @@ export function stageHostScript() {
     music:{audio,foreground,fetch,AbortController},
     bgm:{read:async()=>({tracks:[]}),storage:null,authority},ambience:{authority},
     timer:{rpc,crypto,performance,setInterval,clearInterval,Icon,foreground,ResizeObserver,MutationObserver,resourceAuthority:authority,useModOptions:()=>null},
-    sfx:{Audio,audio,foreground,matches:()=>false},
+    sfx:{fetch,audio,foreground,matches:()=>false},
     soundscape:{Audio,mixer:audio},
     mixer:{Icon,Slider:Nothing,audio,sounds,entries,report:useStageEntryState,icons:{}},
     widgets:{sandbox:Nothing,sounds,report:useStageEntryState,entries,setTimeout,clearTimeout,requestAnimationFrame,cancelAnimationFrame},

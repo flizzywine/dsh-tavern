@@ -9,6 +9,7 @@
 // static picture ({packId, hash, head: {x, top, chin}} in fractions of the picture) when it has one, and color
 // the figure's image colour (imageColor, else autoColor: the one every consumer reads), absent without a figure.
 // playSound(url): a sound effect of the card's own (an assetUrl), played as the stage's SE: its volume and mute.
+// preloadSounds(urls) → Promise: fetches and decodes those sounds now, so a playSound tied to an animation starts with it.
 // searchFigures(query, prefer) → [{figure, name, alias, pack, face}]: the library figures a lease can lend whose name or alias
 // contains the query, the refs in prefer first within each match tier (RPC searchStageFigures); FigureInput suggests them as
 // the player types a name.
@@ -262,7 +263,7 @@ function StageLeaseHud({lease, capabilities, rows, device, read, displayed, open
         onWheel: event => { if (leaseScrollOwner(event.target, event.currentTarget)) event.stopPropagation(); }},
         h(faces().Provider, {value: map},
             h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, (globalThis.__dshTavernT?.("stageLeaseHud.d28d2b0d") ?? "玩法面板出错了，舞台仍可继续"))},
-                h(lease.hud, {...lease.props, capabilities: available, read, displayed, device, openHistory, openPhone, performPage, openPage, stageControls: controls, stageToolsShown: toolsShown, parts, Avatar, Seats, Button, uiSound: surfaceSounds?.ui, useUiSounds, playSound: surfaceSounds?.playUrl, useLayer, preloadImages, useImagesReady, FigureInput, FigureFace, FigurePortrait, FigureSource}))));
+                h(lease.hud, {...lease.props, capabilities: available, read, displayed, device, openHistory, openPhone, performPage, openPage, stageControls: controls, stageToolsShown: toolsShown, parts, Avatar, Seats, Button, uiSound: surfaceSounds?.ui, useUiSounds, playSound: surfaceSounds?.playUrl, preloadSounds: surfaceSounds?.preloadUrls, useLayer, preloadImages, useImagesReady, FigureInput, FigureFace, FigurePortrait, FigureSource}))));
 }
 // uiSound(cue): one of the stage's interface cues (open, close, move - a hover or a focus step, confirm, cancel, toggle, choice)
 // for a card's own control, through the same sounds: the skin's palette, the 界面音效 level and mute, the foreground gate and its
