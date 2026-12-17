@@ -2,6 +2,7 @@ import path from 'node:path'
 import { cardContentDigest } from '../domain/play-card-snapshots.js'
 import {
   parseRequestBody,
+  requireSafeFilename,
   sanitizeFilename,
   sendJson,
 } from './storage.js'
@@ -197,14 +198,11 @@ export function createWorldInfoHandler({
       case 'delete': {
         const parsed = await parseRequestBody(req)
         const name = String(parsed.data?.name || '').trim()
-        if (!name) {
-          sendJson(res, 400, { ok: false, error: 'Missing world info name' })
-          return true
-        }
+        const safeName = requireSafeFilename(name, 'world info name')
         if (typeof deleteWorldBook === 'function') {
           await deleteWorldBook(name, sessionId).catch(() => false)
         }
-        await storage.deleteBinary('worldinfo', compatFilename(name))
+        await storage.deleteBinary('worldinfo', `${safeName}.json`)
         sendJson(res, 200, { ok: true })
         return true
       }

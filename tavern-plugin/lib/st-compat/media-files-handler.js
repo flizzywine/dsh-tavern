@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import {
   getMimeType,
   parseRequestBody,
+  requireSafeFilename,
   sanitizeFilename,
   sendJson,
   sendNoContent,
@@ -705,8 +706,7 @@ export function createMediaFilesHandler({
 
       case 'delete': {
         const parsed = await parseRequestBody(req)
-        const bg = sanitizeFilename(parsed.data?.bg || '')
-        if (!bg) { sendJson(res, 400, { ok: false, error: 'Missing bg' }); return true }
+        const bg = requireSafeFilename(parsed.data?.bg, 'bg')
         await storage.deleteBinary('backgrounds', bg)
         sendNoContent(res)
         return true
@@ -714,9 +714,8 @@ export function createMediaFilesHandler({
 
       case 'rename': {
         const parsed = await parseRequestBody(req)
-        const oldBg = sanitizeFilename(parsed.data?.old_bg || '')
-        const newBg = sanitizeFilename(parsed.data?.new_bg || '')
-        if (!oldBg || !newBg) { sendJson(res, 400, { ok: false, error: 'Missing old_bg or new_bg' }); return true }
+        const oldBg = requireSafeFilename(parsed.data?.old_bg, 'old_bg')
+        const newBg = requireSafeFilename(parsed.data?.new_bg, 'new_bg')
         await storage.renameBinary('backgrounds', oldBg, newBg)
         sendNoContent(res)
         return true
@@ -765,8 +764,7 @@ export function createMediaFilesHandler({
 
       case 'delete': {
         const parsed = await parseRequestBody(req)
-        const avatar = sanitizeFilename(parsed.data?.avatar || '')
-        if (!avatar) { sendJson(res, 400, { ok: false, error: 'Missing avatar' }); return true }
+        const avatar = requireSafeFilename(parsed.data?.avatar, 'avatar')
         await storage.deleteBinary('avatars', avatar)
         sendNoContent(res)
         return true
@@ -834,9 +832,8 @@ export function createMediaFilesHandler({
 
       case 'delete': {
         const parsed = await parseRequestBody(req)
-        const charName = sanitizeFilename(parsed.data?.name || '')
-        const label = sanitizeFilename(parsed.data?.label || '')
-        if (!charName || !label) { sendJson(res, 400, { ok: false, error: 'Missing name or label' }); return true }
+        const charName = requireSafeFilename(parsed.data?.name, 'name')
+        const label = requireSafeFilename(parsed.data?.label, 'label')
         const files = await storage.listFiles('sprites', charName)
         for (const f of files) {
           if (path.basename(f, path.extname(f)) === label || f === label) {
@@ -973,9 +970,8 @@ export function createMediaFilesHandler({
 
       case 'delete': {
         const parsed = await parseRequestBody(req)
-        const category = sanitizeFilename(parsed.data?.category || '')
-        const filename = sanitizeFilename(parsed.data?.filename || '')
-        if (!category || !filename) { sendJson(res, 400, { ok: false, error: 'Missing category or filename' }); return true }
+        const category = requireSafeFilename(parsed.data?.category, 'category')
+        const filename = requireSafeFilename(parsed.data?.filename, 'filename')
         await storage.deleteBinary('assets', `${category}/${filename}`)
         sendJson(res, 200, { ok: true })
         return true

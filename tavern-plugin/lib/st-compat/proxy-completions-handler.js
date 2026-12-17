@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   parseRequestBody,
   readRawBody,
+  requireSafeFilename,
   sanitizeFilename,
   sendJson,
   sendNoContent,
@@ -885,16 +886,16 @@ export function createProxyCompletionsHandler({
         }
         case 'load-snapshot': {
           const parsed = await parseRequestBody(req)
-          const name = sanitizeFilename(parsed.data?.name || '')
-          const buf = name ? await storage.readBinary('settingsSnapshots', name) : null
+          const name = requireSafeFilename(parsed.data?.name, 'snapshot name')
+          const buf = await storage.readBinary('settingsSnapshots', name)
           if (!buf) { sendJson(res, 404, { ok: false, error: 'Snapshot not found' }); return true }
           sendJson(res, 200, JSON.parse(buf.toString('utf8')))
           return true
         }
         case 'restore-snapshot': {
           const parsed = await parseRequestBody(req)
-          const name = sanitizeFilename(parsed.data?.name || '')
-          const buf = name ? await storage.readBinary('settingsSnapshots', name) : null
+          const name = requireSafeFilename(parsed.data?.name, 'snapshot name')
+          const buf = await storage.readBinary('settingsSnapshots', name)
           if (!buf) { sendJson(res, 404, { ok: false, error: 'Snapshot not found' }); return true }
           await storage.writeJson(SETTINGS_FILE, JSON.parse(buf.toString('utf8')))
           sendJson(res, 200, { ok: true })
@@ -911,13 +912,14 @@ export function createProxyCompletionsHandler({
       const parsed = await parseRequestBody(req)
       const body = parsed.data || {}
       const apiId = sanitizeFilename(body.apiId || 'openai', 'openai')
-      const name = sanitizeFilename(body.name || 'default', 'default')
       if (action === 'save') {
+        const name = sanitizeFilename(body.name || 'default', 'default')
         await storage.writeBinary('presets', `${apiId}/${name}.json`, Buffer.from(JSON.stringify(body.preset ?? body, null, 2), 'utf8'))
         sendJson(res, 200, { name })
         return true
       }
       if (action === 'delete') {
+        const name = requireSafeFilename(body.name, 'preset name')
         await storage.deleteBinary('presets', `${apiId}/${name}.json`)
         sendJson(res, 200, { ok: true })
         return true
@@ -934,13 +936,14 @@ export function createProxyCompletionsHandler({
       const action = pathname.slice('/api/quick-replies/'.length)
       const parsed = await parseRequestBody(req)
       const body = parsed.data || {}
-      const name = sanitizeFilename(body.name || 'default', 'default')
       if (action === 'save') {
+        const name = sanitizeFilename(body.name || 'default', 'default')
         await storage.writeBinary('quickReplies', `${name}.json`, Buffer.from(JSON.stringify(body, null, 2), 'utf8'))
         sendJson(res, 200, { ok: true, name })
         return true
       }
       if (action === 'delete') {
+        const name = requireSafeFilename(body.name, 'quick-reply name')
         await storage.deleteBinary('quickReplies', `${name}.json`)
         sendJson(res, 200, { ok: true })
         return true
@@ -953,13 +956,14 @@ export function createProxyCompletionsHandler({
       const action = pathname.slice('/api/themes/'.length)
       const parsed = await parseRequestBody(req)
       const body = parsed.data || {}
-      const name = sanitizeFilename(body.name || 'default', 'default')
       if (action === 'save') {
+        const name = sanitizeFilename(body.name || 'default', 'default')
         await storage.writeBinary('themes', `${name}.json`, Buffer.from(JSON.stringify(body, null, 2), 'utf8'))
         sendJson(res, 200, { ok: true, name })
         return true
       }
       if (action === 'delete') {
+        const name = requireSafeFilename(body.name, 'theme name')
         await storage.deleteBinary('themes', `${name}.json`)
         sendJson(res, 200, { ok: true })
         return true
@@ -1120,14 +1124,14 @@ export function createProxyCompletionsHandler({
         return true
       }
       if (action === 'delete') {
-        const name = sanitizeFilename(body.name || body.file || '')
-        if (name) await storage.deleteBinary('backups', name)
+        const name = requireSafeFilename(body.name || body.file, 'backup name')
+        await storage.deleteBinary('backups', name)
         sendJson(res, 200, { ok: true })
         return true
       }
       if (action === 'download') {
-        const name = sanitizeFilename(body.name || body.file || '')
-        const buf = name ? await storage.readBinary('backups', name) : null
+        const name = requireSafeFilename(body.name || body.file, 'backup name')
+        const buf = await storage.readBinary('backups', name)
         if (!buf) { sendJson(res, 404, { ok: false, error: 'Backup not found' }); return true }
         sendText(res, 200, buf.toString('utf8'))
         return true

@@ -78,6 +78,17 @@ export function sanitizeFilename(raw, fallback = 'file') {
   return cleaned.slice(0, 200)
 }
 
+export function requireSafeFilename(raw, fieldName = 'filename') {
+  const safe = sanitizeFilename(raw, '')
+  if (!safe) {
+    throw Object.assign(new Error(`Missing or invalid ${fieldName}`), {
+      status: 400,
+      code: 'INVALID_FILENAME',
+    })
+  }
+  return safe
+}
+
 export function resolveSafePath(baseDir, ...segments) {
   const base = path.resolve(baseDir)
   const parts = []
@@ -406,6 +417,7 @@ export function createStCompatStorage({ dataRoot }) {
     resolveSafePath: (...segments) => resolveSafePath(rootDir, ...segments),
     resolveAreaPath,
     sanitizeFilename,
+    requireSafeFilename,
     readJson,
     writeJson,
     updateJson,
