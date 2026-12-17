@@ -4354,6 +4354,14 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-buttons[data-timer-dock] > .fork-stage-skin-button[data-dock] { right: auto; bottom: auto;
   left: calc(var(--dock-x) - (var(--art-dock) + var(--art-bw)) * var(--art-ub)); top: calc(var(--dock-y) - var(--art-bh) * var(--art-ub) / 2); }
 .fork-gal-stage .fork-stage-skin-button:hover > img { filter: brightness(1.06); }
+/* A button's own hover image (art.buttons.*.hover, data-hover-art: e.g. a glow drawn round a transparent icon) fades in over
+   its image under the pointer (pointer devices only) or keyboard focus, instead of the brightness step; a lit (on image) or
+   disabled button keeps its own image. */
+.fork-gal-stage .fork-stage-skin-button > img.fork-stage-skin-hover { position: absolute; inset: 0; opacity: 0; transition: opacity var(--gal-ui-t-fast) var(--gal-ui-ease); }
+.fork-gal-stage .fork-stage-skin-button[data-hover-art]:hover > img { filter: none; }
+@media (hover: hover) { .fork-gal-stage .fork-stage-skin-button[data-hover-art]:hover:not(:disabled):not([data-on-art][aria-pressed="true"]) > img.fork-stage-skin-hover { opacity: 1; } }
+.fork-gal-stage .fork-stage-skin-button[data-hover-art]:focus-visible:not(:disabled):not([data-on-art][aria-pressed="true"]) > img.fork-stage-skin-hover { opacity: 1; }
+.fork-gal-stage[data-reduced-motion] .fork-stage-skin-button > img.fork-stage-skin-hover { transition: none; }
 .fork-gal-stage .fork-stage-skin-button:active > img { filter: brightness(.9); }
 .fork-gal-stage .fork-stage-skin-button:disabled { cursor: default; }
 /* a button that cannot act (skip at the round's end) shows its own disabled image (art.buttons.*.disabled, data-off-art:
@@ -4371,6 +4379,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-button[data-hint] { display: flex; align-items: center; width: auto; }
 .fork-gal-stage .fork-stage-skin-button[data-hint][data-col] { left: calc(100% - var(--art-col) * var(--art-ub)); right: auto; }
 .fork-gal-stage .fork-stage-skin-button[data-hint] > img { flex: none; width: calc((var(--art-bw) - var(--art-hint-w)) * var(--art-ub)); object-fit: cover; object-position: 100% 50%; }
+.fork-gal-stage .fork-stage-skin-button[data-hint] > img.fork-stage-skin-hover { inset: 0 0 0 auto; height: 100%; }
 .fork-gal-stage .fork-stage-skin-key { display: flex; flex: none; pointer-events: none; }
 .fork-gal-stage .fork-stage-skin-key > kbd { box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   height: calc(var(--art-hint-h) * var(--art-ub)); min-width: calc(var(--art-hint-h) * 1.15 * var(--art-ub)); margin-right: calc(var(--art-hint-h) * .04 * var(--art-ub));
