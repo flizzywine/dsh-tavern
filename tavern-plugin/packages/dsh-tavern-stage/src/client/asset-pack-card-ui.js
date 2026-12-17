@@ -2103,7 +2103,7 @@ function PromptMods({ctx,row,raw}) {
     const bytes=group.pieces.reduce((sum,piece)=>sum+(piece.bytes??promptBytes(piece.text)),0);
     return h('div',{key:index,className:'ap-prompt-piece'},
       h('div',{className:'ap-prompt-piece-head'},place,
-        ctx.openMod&&group.modId?h('button',{type:'button',className:'ap-prompt-mod-link',title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: group.modName }) : (group.modName+' 设置')),onClick:()=>ctx.openMod(group.modId)},h('span',null,label),h(Glyph,{name:'chevRight'})):h('span',null,label),
+        ctx.openMod&&group.modId&&group.modId!=='core.items'?h('button',{type:'button',className:'ap-prompt-mod-link',title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: group.modName }) : (group.modName+' 设置')),onClick:()=>ctx.openMod(group.modId)},h('span',null,label),h(Glyph,{name:'chevRight'})):h('span',null,label),
         group.pieces.length>1&&h('span',{className:'ap-prompt-group-count'},group.pieces.length),
         tokens!==null&&h('span',{className:'ap-prompt-tokens',title:bytes.toLocaleString('en-US')+' B'},promptTokenText(tokens))),
       group.pieces.map((piece,i)=>h(PromptText,{key:i,text:piece.text,raw})));
