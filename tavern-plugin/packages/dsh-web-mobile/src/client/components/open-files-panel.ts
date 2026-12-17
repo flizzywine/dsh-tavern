@@ -37,7 +37,7 @@ interface FilesPanelFrame {
  */
 export function openFilesPanel(
   doc: FilesPanelDocument = document,
-  frame: FilesPanelFrame | null = getFrame(),
+  _frame: FilesPanelFrame | null = getFrame(),
 ): boolean {
   // Toggle semantics, because the host swaps controls with the panel state
   // (measured on 0.1.5): while the panel is CLOSED the only opener is
@@ -68,8 +68,5 @@ export function openFilesPanel(
     hostControl.click()
     return true
   }
-  if (frame === null) return false
-  frame.removeAttribute('data-aionui-preview-open')
-  frame.setAttribute('data-aionui-explorer-open', '')
   return false
 }

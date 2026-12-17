@@ -7,7 +7,6 @@ import { installMobileEffect } from '../platform/breakpoints.ts'
 import { createReconcilerCore, mutationDirtyKey } from '../core/reconciler-core.ts'
 import type { ReconcilerTask } from '../core/reconciler-core.ts'
 import { NS } from '../i18n/locales.ts'
-import { createPreviewFullscreenTask } from './preview-fullscreen.ts'
 import { createDrawerLayerTask } from './drawer-layer.ts'
 import { createImageLightboxZoomTask } from './image-lightbox-zoom.ts'
 import type { PanelExit } from './panel-exit.ts'
@@ -79,7 +78,6 @@ export function installReconciler(ctx: ClientContext): () => void {
         'class',
         'data-phase',
         'data-sidebar-collapsed',
-        'data-mobile-preview-full',
       ],
     })
     core.activate()
@@ -111,7 +109,6 @@ export function registerReconcileTasks(ctx: ClientContext, panelExit: PanelExit)
   reconcileTasksRegistered = true
   const t = ctx.locale.bind(NS)
   const removeTasks = [
-    addReconcilerTask(createPreviewFullscreenTask(t)),
     addReconcilerTask(createDrawerLayerTask(t, () => toggleDrawer(ctx), panelExit)),
     addReconcilerTask(panelExit.task),
     addReconcilerTask(createImageLightboxZoomTask()),

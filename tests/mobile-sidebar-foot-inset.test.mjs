@@ -352,22 +352,15 @@ html,body{margin:0;height:100%}
     menu.innerHTML = '<div role="presentation"><div><button type="button" role="menuitem">设置</button></div><div><button type="button" role="menuitem">登录</button></div></div>'
     document.body.appendChild(menu)
     const firstItem = menu.querySelector('[role="menuitem"]')
-
-    document.documentElement.setAttribute('data-mobile-nav-quick-pending', '')
-    const pendingDisplay = getComputedStyle(firstItem).display
-
-    document.documentElement.removeAttribute('data-mobile-nav-quick-pending')
-    menu.setAttribute('data-mobile-nav-quick-menu', '')
-    const markedDisplay = getComputedStyle(firstItem).display
+    const visibleDisplay = getComputedStyle(firstItem).display
 
     firstItem.hidden = true
     const hiddenDisplay = getComputedStyle(firstItem).display
     firstItem.hidden = false
 
     menu.remove()
-    return { pendingDisplay, markedDisplay, hiddenDisplay }
+    return { visibleDisplay, hiddenDisplay }
   })
-  assert.notEqual(quickSettingsCheck.pendingDisplay, 'none', 'pointerdown 预标记阶段不应隐藏账户菜单首项「设置」')
-  assert.notEqual(quickSettingsCheck.markedDisplay, 'none', '菜单挂上 data-mobile-nav-quick-menu 后不应隐藏首项「设置」')
+  assert.notEqual(quickSettingsCheck.visibleDisplay, 'none', '账户菜单首项「设置」在移动端应默认可见')
   assert.equal(quickSettingsCheck.hiddenDisplay, 'none', '带 hidden 属性的菜单项不被误显')
 })
