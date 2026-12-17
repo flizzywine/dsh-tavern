@@ -55,6 +55,7 @@ export function figureImageReferenceMedia(extension) {
   return [extension?.referenceImage, ...(extension?.outfits || []).map(outfit => outfit?.characterOutfitImage)].map(image => image?.media).filter(Boolean)
 }
 
+// no 优先级 — the lamp mode is the whole figure recall.
 const FIGURE_COLORS = ['#a3508d','#3e6daf','#a85b30','#267856','#8051b0','#aa4958','#26788a','#85702a','#806145','#47713e','#6066b0','#b04473']
 
 // Select the colour farthest from its closest neighbour (red-mean RGB distance).
