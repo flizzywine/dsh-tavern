@@ -1,6 +1,7 @@
 import { checkMvuCard, looksLikeMvuCard } from './mvu-card-check.js'
 import { cardMvuLimits } from './mvu-limits.js'
 import { parseJsonWithLocation } from './resource-validation.js'
+import { cardExtensionPointer, validateCardExtension } from './card-preparation.js'
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 // Static validation only: never execute card scripts or rewrite the document. cardChecks are the mods' tools' own card
@@ -38,6 +39,11 @@ export function validateCardText(text, { cardChecks = [] } = {}) {
     if (data[key] !== undefined && data[key] !== null && !object(data[key])) issue(prefix + '/' + key, '必须是对象')
   }
   const extensions = object(data.extensions) ? data.extensions : {}
+  // the DSH extension by the same check every card save runs: a card this passes is one a save accepts
+  try { validateCardExtension(raw) } catch (error) {
+    const pointer = cardExtensionPointer(raw, error?.path)
+    issue(pointer ? prefix.replace(/\/data$/, '') + pointer : prefix + '/extensions/dsh_tavern', String(error?.message || error))
+  }
   const helper = extensions.tavern_helper
   if (helper !== undefined && !object(helper)) issue(prefix + '/extensions/tavern_helper', '必须是对象')
   if (object(helper)) {

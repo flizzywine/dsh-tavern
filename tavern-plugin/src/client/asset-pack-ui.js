@@ -97,6 +97,20 @@ function playerPlain(text){
   const t=String(text||'').replace(/（HTTP\s*\d+）[\s\S]*$/,'').replace(/[：:]\s*[A-Za-z][\s\S]*$/,'').trim();
   return t&&/\p{Script=Han}/u.test(t)&&!/[A-Za-z]/.test(t.replace(PLAYER_TERMS,''))?t:'';
 }
+// A validator's rejection names the field (error.path, e.g. $.dsh_tavern.stage.switches) and the reason: the line says the
+// part of the card and the reason in words, so a save that fails on stored card data points at that data instead of the
+// field being edited; the path itself stays in the raw text (console, 最新错误's 详情).
+const PLAYER_FIELD_AREAS=[['$.dsh_tavern.stage','卡的舞台设置'],['$.stage','卡的舞台设置'],['$.dsh_tavern.assetBindings','卡绑定的素材包'],['$.dsh_tavern.openings','卡的开场设置'],['$.dsh_tavern','卡的舞台数据'],['$.extensions','卡的扩展数据']];
+const PLAYER_FIELD_PROBLEMS={'Expected object':'格式不对（应是一组设置）','Expected boolean':'格式不对（应是开或关）','Expected array':'格式不对（应是列表）','Unknown field':'这个版本不认识','Required field':'缺失','Invalid text':'文字格式不对','Invalid integer':'格式不对（应是整数）','Unexpected value':'取值不在允许范围内'};
+function playerFieldError(error){
+  const path=typeof error?.path==='string'?error.path:'';
+  if(!/^\$[\w.$[\]-]*$/.test(path))return '';
+  const area=PLAYER_FIELD_AREAS.find(([prefix])=>path===prefix||path.startsWith(prefix+'.'));
+  if(!area)return '';
+  // the reason is the message's last part (card-preparation.js prefixes the card field: 人物卡字段 … 不合格：Expected object)
+  const problem=PLAYER_FIELD_PROBLEMS[String(error.message||'').split('：').at(-1)]||'没有通过检查';
+  return area[1]+'里有一项'+problem+'，这次修改没有保存';
+}
 function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("assetPackUi.ff6c6eae") ?? "出错了，请稍后再试")}={}){
   if(!error)return '';
   if (error.failure && typeof error.failure.message === 'string') {
@@ -110,8 +124,8 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
   const code=typeof error==='string'?'':String(error.code||'')||(['AbortError','TimeoutError'].includes(name)?name:'');
   const key=code||(/^[A-Z][A-Z0-9_]+$/.test(message)?message:'');
   const named=key&&(codes?.[key]||PLAYER_ERRORS[key]);
-  const said=typeof error.reason==='string'&&error.reason?error.reason:named?(key==='PACK_UNAVAILABLE'&&error.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: error.packName }) : ('这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named):playerPlain(message)||fallback;
-  const raw=[code,message].filter(Boolean).join(': ');
+  const said=typeof error.reason==='string'&&error.reason?error.reason:typeof error!=='string'&&playerFieldError(error)?playerFieldError(error):named?(key==='PACK_UNAVAILABLE'&&error.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: error.packName }) : ('这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named):playerPlain(message)||fallback;
+  const raw=[code,message].filter(Boolean).join(': ')+(typeof error!=='string'&&typeof error.path==='string'&&error.path?' @ '+error.path:'');
   if(raw&&said!==raw&&!playerErrorSeen.has(raw)&&typeof console!=='undefined'){if(playerErrorSeen.size>200)playerErrorSeen.clear();playerErrorSeen.add(raw);console.warn('dsh-tavern:',raw);}
   return said;
 }
@@ -132,10 +146,13 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   // kind → owning mod id, e.g. the timer mod's 计时器) follow them — mod id order, then the order listed. KIND_ORDER is
   // the one order every kind list uses (library tabs + 更多, pack-row chips, pack window tabs, setup, add/copy menus).
   // 入场演出 (`entrances`, dsh.entrance/1) - what the stage plays as it opens; 蓝灯 or 关闭.
-  const BUILTIN_KINDS = {figures:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:'CG', props:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格"), other:"其他"};
+  const BUILTIN_KINDS = {figures:()=>(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:()=>(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:()=>'CG', props:()=>(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:()=>(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:()=>(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:()=>(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:()=>(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:()=>(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:()=>(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:()=>(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:()=>(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:()=>(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:()=>(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格"), other:()=>"其他"};
   const MOD_KINDS = modClients.slot('assetKind').map(part=>[part.value[0],part.modId,part.value[1]]);
   const KIND_ORDER = kindOrder(Object.keys(BUILTIN_KINDS), MOD_KINDS);
-  const kinds = Object.fromEntries(KIND_ORDER.map(key => [key, BUILTIN_KINDS[key] ?? MOD_KINDS.find(row => row[0] === key)[2]]));
+  // The host can attach its locale after the asset UI is created.
+  const kinds = Object.defineProperties({}, Object.fromEntries(KIND_ORDER.map(key => [key, {
+    enumerable:true, get:BUILTIN_KINDS[key] ?? (()=>MOD_KINDS.find(row=>row[0]===key)[2])
+  }])));
   // shorter labels for the library's one-row kind filter (full name stays the tab's name).
   const KIND_TAB_LABELS = {skins:(globalThis.__dshTavernT?.("assetPackUi.cd5778ae") ?? "皮肤")};
   const clone = value => JSON.parse(JSON.stringify(value));

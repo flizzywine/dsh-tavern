@@ -44,7 +44,7 @@
 
 **新卡只使用 `stage.enabled` 一个开关。** 它必须是布尔值。有素材、皮肤、openings、widgets、@bubble 或 galgame 插件，均不能替代此声明。
 
-旧卡未写 enabled 时保留原语义：dialogue:true 开气泡，dialogue:true 与 stage:true 同时存在才开完整舞台。旧的气泡专用卡仍能运行；新 enabled 字段一旦存在就优先于旧字段。界面保存本卡开关时写 enabled 并移除两个旧字段；只有「气泡开、舞台关」这一组合仍写成 dialogue:true、stage:false；改选「全局…」时三个字段都移除，跟随全局。
+`dsh_tavern.stage` 本身始终是对象，下面的开关都是它里面的键；写成 `"stage": false` 之类的布尔值会让这张卡的每次保存（包括世界书编辑）被拒绝。旧卡在 `stage` 对象里未写 enabled 时保留原语义：`stage.dialogue: true` 开气泡，`stage.dialogue` 与 `stage.stage` 都为 true 才开完整舞台。旧的气泡专用卡仍能运行；新 enabled 字段一旦存在就优先于旧字段。界面保存本卡开关时写 enabled 并移除两个旧字段；只有「气泡开、舞台关」这一组合仍写成 `"stage": {"dialogue": true, "stage": false}`；改选「全局…」时三个字段都移除，跟随全局。
 
 `.dshcard` 导入器仍接受 `dsh.json.defaults.stage: true` 快捷声明，将其转换为 enabled:true。新增卡优先显式填写卡片字段。不能只看发行版本号就保证旧版酒馆认识这个字段；遇到旧运行时应要求更新，或按用户明确要求另做旧格式兼容副本。
 

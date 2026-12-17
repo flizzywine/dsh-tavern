@@ -63,35 +63,51 @@ function compressFrame(bytes) {
   return zstdCompressSync(bytes, { params: { [constants.ZSTD_c_checksumFlag]: 1 } })
 }
 
+/** Read only a complete, checksummed frame containing a single JSONL header. */
+export function parseSessionHeaderFrame(prefix) {
+  const descriptor = prefix[4]
+  if (!(descriptor & 4) || (descriptor & 24)) return undefined
+  const end = zstdFrameEnd(prefix, 0)
+  if (end === undefined) return undefined
+  const bytes = zstdDecompressSync(prefix.subarray(0, end), { maxOutputLength: 64 * 1024 })
+  const line = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  if (line.indexOf('\n') !== line.length - 1 || !line.endsWith('\n')) return undefined
+  return JSON.parse(line)
+}
+
+function zstdFrameEnd(buffer, start) {
+  if (buffer.length - start < 6 || buffer.readUInt32LE(start) !== ZSTD_MAGIC) return undefined
+  const descriptor = buffer[start + 4]
+  const contentSizeFlag = descriptor >>> 6
+  const singleSegment = (descriptor & 32) !== 0
+  const checksum = (descriptor & 4) !== 0
+  const dictionaryFlag = descriptor & 3
+  const dictionaryBytes = dictionaryFlag === 3 ? 4 : dictionaryFlag
+  const contentSizeBytes = contentSizeFlag === 0 ? singleSegment ? 1 : 0 : 1 << contentSizeFlag
+  let offset = start + 5 + (singleSegment ? 0 : 1) + dictionaryBytes + contentSizeBytes
+  while (offset + 3 <= buffer.length) {
+    const blockHeader = buffer.readUIntLE(offset, 3)
+    const blockType = (blockHeader >>> 1) & 3
+    if (blockType === 3) return undefined
+    offset += 3 + (blockType === 1 ? 1 : blockHeader >>> 3)
+    if ((blockHeader & 1) !== 0) {
+      const end = offset + (checksum ? 4 : 0)
+      return end <= buffer.length ? end : undefined
+    }
+  }
+  return undefined
+}
+
 function scanZstdFrames(buffer) {
   const frames = []
   let offset = 0
   while (offset < buffer.length) {
-    const start = offset
-    if (buffer.length - offset < 6 || buffer.readUInt32LE(offset) !== ZSTD_MAGIC) break
-    offset += 4
-    const descriptor = buffer.readUInt8(offset)
-    offset += 1
-    const contentSizeFlag = descriptor >>> 6
-    const singleSegment = (descriptor & 32) !== 0
-    const checksum = (descriptor & 4) !== 0
-    const dictionaryFlag = descriptor & 3
-    const dictionaryBytes = dictionaryFlag === 3 ? 4 : dictionaryFlag
-    const contentSizeBytes = contentSizeFlag === 0 ? singleSegment ? 1 : 0 : 1 << contentSizeFlag
-    offset += (singleSegment ? 0 : 1) + dictionaryBytes + contentSizeBytes
-    for (;;) {
-      const blockHeader = buffer.readUIntLE(offset, 3)
-      offset += 3
-      const lastBlock = (blockHeader & 1) !== 0
-      const blockType = (blockHeader >>> 1) & 3
-      const blockSize = blockHeader >>> 3
-      offset += blockType === 1 ? 1 : blockSize
-      if (lastBlock) break
-    }
-    if (checksum) offset += 4
-    frames.push({ start, end: offset })
+    const end = zstdFrameEnd(buffer, offset)
+    if (end === undefined) throw new Error('会话日志不是完整的 zstd 帧')
+    frames.push({ start: offset, end })
+    offset = end
   }
-  if (!frames.length || frames.at(-1).end !== buffer.length) throw new Error('会话日志不是完整的 zstd 帧')
+  if (!frames.length) throw new Error('会话日志不是完整的 zstd 帧')
   return frames
 }
 

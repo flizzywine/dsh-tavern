@@ -212,12 +212,15 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     z-index: 1300 !important;
     transform: translateX(-110%);
     transition: transform .28s var(--ds-ease-in-out, ease-in-out);
-    /* Keep the drawer's own content below the status bar / notch: the drawer
-       spans the full frame height (its absolute containing block is the
-       frame's padding box, so the frame's own safe-area padding does NOT
-       reach it). The drawer background paints the status-bar strip, which
-       the client's theme-color meta matches, so the strip reads seamless. */
+    /* Keep the drawer's own content below the status bar / notch and above
+       the bottom navigation bar / gesture bar: the drawer spans the full frame
+       height (its absolute containing block is the frame's padding box, so the
+       frame's own safe-area padding does NOT reach it). box-sizing: border-box
+       keeps the drawer at exactly one viewport height while its background
+       paints seamlessly behind both transparent system bars. */
+    box-sizing: border-box !important;
     padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
     /* Kill the official sidebarCol right border: with the backdrop the edge
        reads cleanly, and the settings dialog (width:100% of this box) stays
        pixel-flush with the drawer. */
@@ -390,7 +393,9 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      instead of silently double-padding. The rule lives in the mobile branch,
      so desktop keeps the host layout. */
   [data-sidebar-right-panel="fullscreen"] {
+    box-sizing: border-box !important;
     padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
   }
 
   /* 0.2.0 dockkit 重构删掉了面板本体自带的 z-index 与底色（0.1.5 是
@@ -1364,63 +1369,6 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
   }
 
-  /* --- Composer file entry (0.1.6 host) ---
-     The 0.1.6-alpha.2 host deleted the composer's paperclip attach button, so
-     the only file entry left is the 文件 row inside the "+" listbox. The
-     control is contributed to the host-declared conversation.input.left list
-     slot ("Compact controls at the left of the composer tool row"), inside the
-     tools lane beside the plus button, so only its own box is needed here:
-     28x28 like the plus button and fixed — one of the row's hit targets, never
-     part of the adaptive shrink. Its click handler triggers the host's own
-     hidden input[type=file], so intake validation and upload stay host-owned. */
-  [data-composer-card] [data-mobile-nav="file-upload"] {
-    flex: 0 0 auto !important;
-    /* 2026-09-23 店主："触发点有点小，没那么容易点" ⇒ 盒子 28×28 → 34×34
-       （面积 +47%），再由下面的 ::after 向外扩 4px（最终命中区约 42×42）。
-       **图标位置不变**：盒宽 +6 后 margin-left 从 -10 收到 -13，图标中心原地不动；
-       高度对齐发送键的 34px，行高不受影响。 */
-    /* 2026-10-07 店主：「点一下有一层深一点的灰色，也有一层浅一点的灰色，去掉一层」。
-       根因是**嵌套两层**：宿主的按钮盒底色（34x34、圆角 8）与我们的 ::before 胶囊
-       （28x28 圆）半透明叠半透明 —— 重叠区深、外圈浅。压层叠（!important）在真机上
-       压不住那一层（实测按下仍是 233 外圈 + 222 内层），所以改成**结构上只有一层**：
-       可见胶囊 = 按钮盒本身。盒子 28x28 + 全圆角，与加号同尺寸；图标中心不变
-       （盒宽 34→28 ⇒ margin-left 由 -11 收到 -8）；命中区仍由 ::after 外扩。 */
-    width: 28px !important;
-    min-width: 28px !important;
-    max-width: 28px !important;
-    height: 28px !important;
-    min-height: 28px !important;
-    padding: 0 !important;
-    position: relative !important;
-    /* 左移 10px + 图标 14→16px（2026-09-23，店主："太往右了、有点小"）：
-       工具道现在是 [+][⚠⌄][📎]，宿主给 modes 控件留了较宽的尾部留白，📎 看着
-       离左边一截。与参考图逐像素对齐（以 + 为锚点）：参考 📎 墨迹 107..117 CSS，
-       我们原先是 114..123；而墨迹高度 48 vs 参考 54 物理 px ⇒ 图标 14 偏小，
-       换成宿主通用的 16（+ / ⚠ 都是 16）。28px 盒 + 16px 图标居中 ⇒ 墨迹左缘
-       = 盒左缘 + 8.85，故盒左缘取 98 ⇒ margin-left: -10px（吃掉 6px gap 后再
-       压进 modes 尾部留白 4px，不碰它的墨迹：chevron 墨迹止于 ~91）。
-       这一个数值就是"往左多少"的旋钮，可按眼睛调，别动别的。 */
-    margin: 0 0 0 -8px !important;
-    display: grid !important;
-    place-items: center;
-    border: 0 !important;
-    border-radius: 999px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-  /* 按下/悬停反馈：宿主其它按钮（加号常驻、模型与权限触发器按下）都有灰胶囊，
-     只有我们这个是纯透明、也没有 :active —— 店主 2026-09-23："文件上传那个图标
-     怎么没有胶囊？"（点了没反应）。用宿主自己的 hover token，视觉与官方一致。 */
-  [data-composer-card] [data-mobile-nav="file-upload"]:hover,
-  [data-composer-card] [data-mobile-nav="file-upload"]:active,
-  [data-composer-card] [data-mobile-nav="file-upload"]:focus-visible {
-    background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
-    box-shadow: none !important;
-    outline: none !important;
-    border-color: transparent !important;
-  }
   /* 压掉浏览器默认的淡蓝 tap 高亮（店主 2026-09-23："单纯点击图标，出现一个淡蓝色
      的原始的点击画面"）。读源码取证：宿主头部那几个包（dsh-client-ui-subagent /
      agent-preset / dsh-experimental-client-ui-agent-team / jobs）**都没有 :active、
@@ -1494,38 +1442,6 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
        transform:rotate(90deg)}。哈希前缀随宿主换代就变，别把类名写死进规则。
      · 禁止对头部 svg 写通配规则（header svg{...} / [class*=chevron]{...}）：那会覆盖子代理 chip
        自己的 triggerOpen 状态，出现"修一个压掉另一个"（这正是当时反复翻车的原因）。 */
-  /* 输入区**宿主渲染**的功能键**不再自加胶囊**（店主 2026-09-23："点击功能键怎么有两个
-     灰色的叠加？"）。
-     原因：宿主本来就有自己的 hover 底色（conversation 包 13 条 :hover、model-selection 3 条、
-     permission-presets 2 条、input-trigger 3 条），我们再加一层 ::before 就是**两层灰叠在一起**。
-     教训：上一轮店主说"这几个功能没有触击反馈"，我据此加了胶囊 —— 实际是那次刚把浏览器默认
-     淡蓝 tap 高亮压掉、观感反差的错觉；**宿主已有的反馈不要再叠一层**。
-     我们自己注入的 📎（[data-mobile-nav="file-upload"]）例外：宿主没有对应控件、也就没有底色，
-     它的胶囊留在上面那组规则里。 */
-  /* 命中区外扩：::after 属于按钮本身，一起参与命中测试，视觉完全不变。 */
-  [data-composer-card] [data-mobile-nav="file-upload"]::after {
-    content: '';
-    position: absolute;
-    inset: -7px;
-    border-radius: 999px;
-  }
-  /* A busy submit phase or a subagent session refuses attachments. The host
-     gates intake on canAcceptDrop (package-private), so this reads the closest
-     observable facts — input phase and subagent — and keeps the control from
-     opening a dialog the host would then reject. */
-  [data-composer-card] [data-mobile-nav="file-upload"]:disabled {
-    opacity: 0.38;
-    cursor: default;
-  }
-  /* The hidden input[type=file] this control triggers only exists on
-     0.1.6-alpha.2+ hosts (the rc generation's intake is paste/drop only),
-     while the host renders the input.left seat on both generations. Hide the
-     control wherever the host has no file input for it to trigger — its click
-     would otherwise be a permanent silent no-op there (review 2026-09-19). */
-  [data-composer-card]:not(:has(input[type=file])) [data-mobile-nav="file-upload"] {
-    display: none !important;
-  }
-
   /* --- Composer vertical slack on mobile (0.1.6 host) ---
      The host's own .card padding-top:8px + gap:12px and .row padding leave 29px of pure
      blank space in a 98px single-line card (measured). Only the vertical slack is trimmed;
@@ -2440,6 +2356,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       max-width: none !important;
       box-sizing: border-box !important;
       padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
+      padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
     }
     [aria-modal="true"][data-shortcut-modal="settings"] [class*="_navList"] {
       scrollbar-width: thin !important;
@@ -3343,17 +3260,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
          这里归零，尺寸与圆角交由酒馆样式与皮肤控制。 */
       transform: none !important;
     }
-    [data-mobile-nav="frame"] [data-phase] [data-composer-card] [data-mobile-nav="file-upload"] {
-      width: 30px !important;
-      min-width: 30px !important;
-      max-width: 30px !important;
-      height: 30px !important;
-      min-height: 30px !important;
-      margin-left: -9px !important;
-    }
-    /* 图标统一 18px（加号与 📎）；发送主键图标保持宿主 16px。 */
-    [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) [class*="_add"] svg,
-    [data-mobile-nav="frame"] [data-phase] [data-composer-card] [data-mobile-nav="file-upload"] svg {
+    /* 图标统一 18px（加号）；发送主键图标保持宿主 16px。 */
+    [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) [class*="_add"] svg {
       width: 18px !important;
       height: 18px !important;
     }
@@ -3388,8 +3296,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) [class*="_add"],
     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] [class*="_triggerAnchor"] > button,
     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_tools"] > [class*="_modes"] [class*="_trigger"],
-    [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_root"] > [class*="_trigger"],
-    [data-mobile-nav="frame"] [data-phase] [data-composer-card] [data-mobile-nav="file-upload"] {
+    [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] > [class*="_root"] > [class*="_trigger"] {
       color: var(--dsw-alias-label-secondary) !important;
     }
   }

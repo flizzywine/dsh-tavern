@@ -22,6 +22,8 @@
 //    childList record joins the commit's mutation batch, i.e. one reconciler
 //    flush instead of two, and the dim starts on the drawer's first frame.
 
+import { NATIVE_IME_EVENT, effectiveVisibleHeight } from './visible-band.ts'
+
 /** Text-entry surfaces whose focus keeps a soft keyboard up. */
 const TEXT_ENTRY_SELECTOR =
   '[contenteditable]:not([contenteditable="false"]), textarea, ' +
@@ -72,7 +74,7 @@ export function drawerOpening(): void {
 export function softKeyboardUp(): boolean {
   const stable = Number.parseFloat(document.documentElement.style.getPropertyValue('--dsh-web-mobile-vh'))
   const base = Number.isFinite(stable) && stable > 0 ? stable : window.innerHeight
-  const visible = window.visualViewport?.height ?? window.innerHeight
+  const visible = effectiveVisibleHeight()
   return base - visible > KEYBOARD_MIN_PX
 }
 
@@ -115,6 +117,7 @@ export function openDrawerAfterKeyboard(open: () => void): void {
     window.clearTimeout(capTimer)
     window.visualViewport?.removeEventListener('resize', onResize)
     window.removeEventListener('resize', onResize)
+    window.removeEventListener(NATIVE_IME_EVENT, onResize)
     state.cancelPending = null
   }
   const finish = (): void => {
@@ -125,4 +128,5 @@ export function openDrawerAfterKeyboard(open: () => void): void {
   state.cancelPending = cancel
   window.visualViewport?.addEventListener('resize', onResize)
   window.addEventListener('resize', onResize)
+  window.addEventListener(NATIVE_IME_EVENT, onResize)
 }

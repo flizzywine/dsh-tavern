@@ -76,7 +76,9 @@
 				subscribe: function (listener) { listeners.add(listener); return function () { listeners.delete(listener); }; },
 				report: function (source, error) {
 					if (isIgnoredTavernError(error) && !error?.dshTavernModuleFailure) return;
-					const message = redactErrorText(error && error.message || error || "").trim();
+					// A validator's field path (error.path) stays with the raw text the 调试视图 shows and copies.
+					const fieldPath = error && typeof error === "object" && typeof error.path === "string" && /^\$[\w.$[\]-]*$/.test(error.path) ? error.path : "";
+					const message = (redactErrorText(error && error.message || error || "").trim() + (fieldPath ? "（" + fieldPath + "）" : "")).trim();
 					if (!message) return;
 					const code = error && typeof error === "object" && error.code ? String(error.code) : "";
 					const httpStatus = extractErrorHttpStatus(error);

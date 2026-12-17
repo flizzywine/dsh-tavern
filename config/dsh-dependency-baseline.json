@@ -372,9 +372,6 @@
     "@deepseek-ai/dsh-client-ui-conversation",
     "@deepseek-ai/dsh-client-ui-primitives"
   ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/components/ComposerFileButton.tsx": [
-    "@deepseek-ai/dsh-client-ui-slots"
-  ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/components/file-share-controls.tsx": [
     "@deepseek-ai/dsh-client-ui-primitives",
     "@deepseek-ai/dsh-client-ui-slots"
@@ -399,9 +396,6 @@
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/composer-enter-newline.ts": [
-    "@deepseek-ai/dsh-client-runtime/client"
-  ],
-  "tavern-plugin/packages/dsh-web-mobile/src/client/effects/composer-file-picker.ts": [
     "@deepseek-ai/dsh-client-runtime/client"
   ],
   "tavern-plugin/packages/dsh-web-mobile/src/client/effects/composer-keyboard-guard.ts": [

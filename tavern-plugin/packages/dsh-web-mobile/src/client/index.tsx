@@ -1,6 +1,5 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { MobileNavToggle } from './components/MobileNavToggle.tsx'
-import { ComposerFileButton } from './components/ComposerFileButton.tsx'
 import { openFilesPanel } from './components/open-files-panel.ts'
 import { MOBILE_CSS } from './styles/index.ts'
 
@@ -23,7 +22,6 @@ import { installModelMenuKeyboardGuard } from './effects/model-menu-keyboard-gua
 import { installComposerPasteGuard } from './effects/composer-paste-guard.ts'
 import { installComposerEnterNewline } from './effects/composer-enter-newline.ts'
 import { installFocusGestureGuard } from './effects/focus-gesture-guard.ts'
-import { installComposerFilePicker } from './effects/composer-file-picker.ts'
 import { installAttachmentMention } from './effects/attachment-mention.ts'
 import { installFileShare } from './effects/file-share.ts'
 import { installNativeBridge } from './effects/native-bridge.ts'
@@ -269,12 +267,6 @@ export function apply(ctx: ClientContext): void {
   // over the page.
   installFocusGestureGuard(ctx)
 
-  // Composer paperclip (owner report 2026-10-06): the system file picker is the
-  // wrong shape and cannot pick "images only", so the tap opens the plugin's own
-  // two-option sheet (上传图片 / 上传附件) and hands the choice back to the host's
-  // hidden input. Intake stays fully host-owned.
-  installComposerFilePicker(ctx)
-
   // @ menu 「本次附件」: mention the composer's draft attachments as locked chips.
   installAttachmentMention(ctx)
 
@@ -300,22 +292,6 @@ export function apply(ctx: ClientContext): void {
   // Session log download lives in the drawer brand row as an icon (issue #225):
   // the reconciler task in effects/drawer-session-log.ts injects it there, so
   // the drawer footer no longer carries a plugin row.
-
-  // Composer file entry (0.1.6 host): the host deleted the paperclip attach
-  // button, leaving the 「文件」row inside the "+" listbox as the only file
-  // entry. Re-add a permanent one in the host's own conversation.input.left
-  // seat (inside the tools lane, beside the plus button). It triggers the
-  // host's hidden input[type=file] — the same fileInputRef.current.click()
-  // the host's own command runs — so intake validation, upload and the
-  // availability policy stay host-owned.
-  ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
-    name: 'conversation.input.left',
-    id: 'mobile-nav-file-upload',
-    order: 10,
-    locale: NS,
-    inject: () => ({}),
-
-  }, ComposerFileButton))
 }
 
 // Type-only augmentation imports: pull the layout / conversation / sidebar /

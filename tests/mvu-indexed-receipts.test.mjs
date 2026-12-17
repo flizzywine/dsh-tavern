@@ -16,6 +16,25 @@ for (const count of [20,400,10000]) test(`warm browser receipt visits bounded no
 })
 
 import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
+test('older message receipts advance the capability without extending the resident window', () => {
+ const api = createIndexedArrayApi()
+ helperClient.applyTavernVariableReceipt.indexApi = api
+ const count = 3000
+ const messages = api.fromEntries([[count - 1, {message_id: count - 1, message:'tail'}]], count)
+ let state = {chatId:'c', lifecycleRevision:2, stateRevision:5, messages, historyAccess:{revision:5, messageCount:count}}
+ for (let id = 0; id < 40; id++) {
+  const revision = state.stateRevision + 1
+  state = helperClient.applyTavernVariableReceipt(state, {
+   version:1, chatId:'c', lifecycleRevision:2, baseRevision:revision - 1, stateRevision:revision,
+   messageId:id, message:{message_id:id, variables:{hp:id}}, historyAccess:{revision, messageCount:count}
+  })
+  assert.equal(state.messages, messages)
+  assert.equal(state.historyAccess.revision, revision)
+ }
+ assert.deepEqual(Object.keys(state.messages), ['2999'])
+ assert.equal(api.info(state.messages).count, 1)
+})
+
 test('iframe receipt leaves untouched plugin rows unvisited and preserves unsaved fields',async()=>{
  const initial={chatId:'c',stateRevision:5,lifecycleRevision:0,messages:Array.from({length:400},(_,i)=>({message_id:i,role:'assistant',message:'body',variables:{hp:10},pluginData:{custom:'old'}}))}
  const run=helperHostHarness(initial)

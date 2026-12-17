@@ -769,22 +769,23 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-grid-name { text-shadow: none; }
 .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-name { font-size: 12px; }
 .dsh-tavern-card-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.dsh-tavern-card-script-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; align-self: flex-start; height: 19px; padding: 0 7px; border-radius: 999px; background: rgba(255, 255, 255, .18); color: rgba(255, 255, 255, .94); font-size: 11px; font-weight: 500; line-height: 19px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.dsh-tavern-card-script-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; align-self: flex-start; height: 19px; padding: 0 7px; border-radius: 999px; background: rgba(255, 255, 255, .22); color: rgba(255, 255, 255, .94); font-size: 11px; font-weight: 500; line-height: 19px; }
 .dsh-tavern-card-script-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-script-tag { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
 
-/* Frosted tags inside image overlay */
+/* Tags inside the image overlay. No backdrop-filter on per-card chips, badges or the hover bar: a grid of them under the
+   picker overlay's own backdrop blur exceeds what Chromium composites, and the whole gallery paints black. */
 .dsh-tavern-card-grid-tags { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; pointer-events: none; }
-.dsh-tavern-card-grid-tag { box-sizing: border-box; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 19px; padding: 0 7px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(0, 0, 0, .42); color: rgba(255, 255, 255, .92); font-size: 11px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.dsh-tavern-card-grid-tag { box-sizing: border-box; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 19px; padding: 0 7px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(0, 0, 0, .5); color: rgba(255, 255, 255, .92); font-size: 11px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-grid-tag { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
 .dsh-tavern-card-grid-tag-more { flex-shrink: 0; padding: 0 6px; }
 .dsh-tavern-card-grid-tag.is-folded { position: absolute; visibility: hidden; }
 
 /* Subtle star indicator (top-left) and hover corner actions (top-right) */
-.dsh-tavern-card-star-badge { position: absolute; top: 8px; left: 8px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; background: color-mix(in srgb, var(--dsw-specific-menu, var(--dsw-alias-bg-base)) 82%, transparent); border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-state-warning-primary, #e59a24); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); pointer-events: none; transition: opacity 140ms ease; }
+.dsh-tavern-card-star-badge { position: absolute; top: 8px; left: 8px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; background: color-mix(in srgb, var(--dsw-specific-menu, var(--dsw-alias-bg-base)) 92%, transparent); border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-state-warning-primary, #e59a24); pointer-events: none; transition: opacity 140ms ease; }
 .dsh-tavern-card-grid-item.has-corner:hover > .dsh-tavern-card-star-badge,
 .dsh-tavern-card-grid-item.has-corner:focus-within > .dsh-tavern-card-star-badge { opacity: 0; }
-.dsh-tavern-card-grid-corner { position: absolute; top: 7px; right: 7px; z-index: 2; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; border: 1px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-specific-menu, var(--dsw-alias-bg-base)) 86%, transparent); box-shadow: var(--dsw-shadow-lv1, 0 2px 8px rgba(0,0,0,.12)); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); opacity: 0; transition: opacity 140ms ease; }
+.dsh-tavern-card-grid-corner { position: absolute; top: 7px; right: 7px; z-index: 2; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9px; border: 1px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-specific-menu, var(--dsw-alias-bg-base)) 92%, transparent); box-shadow: var(--dsw-shadow-lv1, 0 2px 8px rgba(0,0,0,.12)); opacity: 0; transition: opacity 140ms ease; }
 .dsh-tavern-card-grid-item:hover > .dsh-tavern-card-grid-corner,
 .dsh-tavern-card-grid-item:focus-within > .dsh-tavern-card-grid-corner,
 .dsh-tavern-card-grid-item:has(> .dsh-tavern-card-grid-open[aria-expanded="true"]) > .dsh-tavern-card-grid-corner { opacity: 1; }
@@ -802,7 +803,7 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 }
 
 /* Selecting state */
-.dsh-tavern-card-grid-check { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; pointer-events: none; background: color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 85%, transparent); border: 1.5px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-label-primary-foreground, #fff); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: background-color 140ms ease, border-color 140ms ease; }
+.dsh-tavern-card-grid-check { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 999px; pointer-events: none; background: color-mix(in srgb, var(--dsw-alias-bg-base, #fff) 92%, transparent); border: 1.5px solid var(--dsw-alias-border-l3); color: var(--dsw-alias-label-primary-foreground, #fff); transition: background-color 140ms ease, border-color 140ms ease; }
 .dsh-tavern-card-grid-item.selected .dsh-tavern-card-grid-check { background: var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)); border-color: var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)); }
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-open { filter: grayscale(.85); opacity: .56; }
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-open:hover { opacity: .82; }
@@ -5274,7 +5275,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      底色用宿主侧栏自己的 sidebar-fill：移动外壳给这一列刷的是 bg-base，深色/壁纸主题下它是半透明的
      （rgba(0,0,0,.45)），而不透明的宿主侧栏根仍是 280px，铺满后右侧三分之一会透出聊天正文。 */
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
+    box-sizing: border-box !important;
     width: 100vw !important; max-width: none !important; border-right: 0 !important;
+    padding-bottom: var(--dsh-safe-bottom) !important;
     background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base)) !important;
   }
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
@@ -5309,12 +5312,13 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
        不能用视口高度减去底栏上沿：手机上布局视口比外壳可视区高一截，那样会让出多余空白。
        也不能按 regionArea 下沿算：宿主底栏里「设置」上面还有一条空的 footerActions，
        连它一起让出来，版本行和「设置」之间就又空一块。 */
-    /* 底栏的「设置」行自己已经让出了手势条（宿主把它排在手势条之上），这里只留常规间距，
-       再叠一次 env(safe-area-inset-bottom) 会在「设置」上面多空出一条。 */
-    padding-bottom: calc(var(--dsh-tavern-host-foot-inset, 0px) + 10px);
+    /* _sidebarCol 已按 --dsh-safe-bottom 让出底部虚拟导航栏/手势条，sidebar.js 量出的
+       --dsh-tavern-host-foot-inset / --dsh-tavern-host-foot-bottom 会自动包含该安全区；
+       首帧尚未量出前以 --dsh-safe-bottom 兜底，避免闪烁压到虚拟导航键上。 */
+    padding-bottom: calc(var(--dsh-tavern-host-foot-inset, var(--dsh-safe-bottom)) + 10px);
   }
   body.dsh-tavern-shell-active .dsh-tavern-sidebar:not(.collapsed):has(> .dsh-tavern-update) {
-    padding-bottom: var(--dsh-tavern-host-foot-bottom, 0px);
+    padding-bottom: var(--dsh-tavern-host-foot-bottom, var(--dsh-safe-bottom));
   }
   /* 移动端底栏压缩成一行：宿主「设置」按钮缩到左下，版本与检查更新同高排在右侧且互不拦点击。 */
   body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) :is([class*="_footArea"], [class*="_settingsArea"], [data-slot="sidebar.settings"], [data-slot="sidebar.settings"] *) {
@@ -5570,15 +5574,19 @@ body.dsh-tavern-shell-active [data-mobile-nav="backdrop"] {
   background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; pointer-events: none !important;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
+  box-sizing: border-box !important;
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: 1300 !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
+  padding-bottom: var(--dsh-safe-bottom) !important;
   transform: translate3d(-101%, 0, 0) !important; will-change: transform;
   visibility: hidden !important; pointer-events: none !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s linear .24s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
+  box-sizing: border-box !important;
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: 1300 !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
+  padding-bottom: var(--dsh-safe-bottom) !important;
   transform: none !important; visibility: visible !important; pointer-events: auto !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s;
 }
@@ -5599,10 +5607,10 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   padding-top: max(8px, var(--dsh-safe-top));
   padding-left: calc(10px + var(--dsh-safe-left));
   padding-right: calc(10px + var(--dsh-safe-right));
-  padding-bottom: calc(var(--dsh-tavern-host-foot-inset, 0px) + 10px);
+  padding-bottom: calc(var(--dsh-tavern-host-foot-inset, var(--dsh-safe-bottom)) + 10px);
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed):has(> .dsh-tavern-update) {
-  padding-bottom: var(--dsh-tavern-host-foot-bottom, 0px);
+  padding-bottom: var(--dsh-tavern-host-foot-bottom, var(--dsh-safe-bottom));
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update {
   display: flex; flex-direction: column-reverse;
@@ -5715,8 +5723,10 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
      面板是 fixed 整屏层，可交互部分（dock 标签页、浮窗、分隔条）自带 pointer-events: auto，打开时照常可用。 */
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) > [class*="_rightbarCol"] { pointer-events: none; }
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) > [class*="_sidebarCol"] {
+    box-sizing: border-box;
     position: absolute; inset: 0; z-index: 45; width: auto; border-right: 0;
     padding-top: var(--dsh-play-top-inset, 0px);
+    padding-bottom: var(--dsh-safe-bottom);
   }
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) > [class*="_sidebarCol"] > * > [class*="_root"] { width: 100%; }
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]):not([data-sidebar-collapsed="true"]) { z-index: 30; }

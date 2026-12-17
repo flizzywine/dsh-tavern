@@ -169,7 +169,8 @@
 						result = await rpc("updateWorldBook", { source: source, lean: !!applyView, update: update }, props.sessionId);
 					} catch (err) {
 						batchFailed.current = true;
-						if (mountedRef.current) setError(String(err && err.message || err));
+						// The error itself, not its text: its code and field path say what was rejected.
+						if (mountedRef.current) setError(err);
 					}
 					edits.current.shift();
 					if (result) {

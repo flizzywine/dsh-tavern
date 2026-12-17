@@ -79,12 +79,24 @@
                 const character = resources.read(state.characterResourceAccess);
                 return character && !character.data ? {...character, data: copy(character)} : character;
             }
-            state = {...state, messages:modules.applyVariableReceipt.indexApi.from(state.messages || [])};
-            const readMessage = modules.createHistoryReader({context:()=>state,install:row=>{
+            function decorateHistoryRow(row) {
                 row.mes=row.message; row.is_user=row.role==='user'; row.is_system=row.role==='system';
                 if(!row.name)row.name=row.is_user ? (state.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) : (state.characterName || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
-                state = {...state,messages:modules.applyVariableReceipt.indexApi.update(state.messages,[[row.message_id,row]])};
-            }});
+                return row;
+            }
+            state = modules.indexMessages(state, modules.applyVariableReceipt.indexApi);
+            const readHistory = modules.createHistoryReader({context:()=>state, install:decorateHistoryRow});
+            const localMessageVariables = new Map();
+            let localMessageScope;
+            function localOverrides() {
+                const scope = JSON.stringify([state.chatId, state.lifecycleRevision, state.stateRevision, state.transaction]);
+                if (localMessageScope !== scope) { localMessageScope = scope; localMessageVariables.clear(); }
+                return localMessageVariables;
+            }
+            function readMessage(id) {
+                const row = readHistory(id), local = localOverrides().get(id);
+                return row && local ? {...row, ...local} : row;
+            }
 			const token = String(metadata.token || "");
 			const officialMvuEnabled = metadata.officialMvu === true;
 			let lorebookSettings = { selected_global_lorebooks: [] };
@@ -127,15 +139,15 @@
                     if (result.contextDelta) {
                         const next = modules.applyVariableReceipt(state, result.contextDelta);
                         if (next === null) await transport.request("getTavernHelperContext", result.contextDelta.version === 2 ? {eventId:result.contextDelta.eventId} : {openingWindow: 1});
-                        else if (next !== state) { state = next; if (facade) facade.sync(state, result.contextDelta); }
+                        else if (next !== state) { state = next; if (facade && method !== "saveTavernChatData") facade.sync(state, result.contextDelta); }
                         return;
                     }
-					const incoming = result.contextWindow ? modules.expandOpeningWindow(result.contextWindow).tavernHelper : result.context;
+					const incoming = result.contextWindow ? modules.windowContext(result.contextWindow) : result.context;
 					// An old RPC reply must not restore a context that the host has left.
 					if (method && incoming && !modules.isCurrentContext(state, incoming)) return;
 					if (incoming) {
-                        state = Object.assign({}, state, copy(incoming));
-                        state.messages = modules.applyVariableReceipt.indexApi.from(state.messages || []);
+                        if (result.contextWindow) incoming.messages.forEach(decorateHistoryRow);
+                        state = modules.indexMessages(Object.assign({}, state, copy(incoming)), modules.applyVariableReceipt.indexApi);
                         if (!incoming.transaction) delete state.transaction;
                         if (Array.isArray(incoming.messages) && !incoming.historyAccess) delete state.historyAccess;
                     }
@@ -245,6 +257,7 @@
 				}
 			});
 			const call = function (method, args, requestIdentity) {
+                if (method === "saveTavernChatData" && state.historyAccess) args = {...args, historyWindowVersion: 1};
                 if (method === "updateTavernHelperVariables") args = Object.assign({}, args, { contextBaseline: {
                     chatId: state.chatId, stateRevision: state.stateRevision, lifecycleRevision: Number(state.lifecycleRevision) || 0,
                     historyWindowVersion: state.historyAccess || typeof window.__dshTavernReadHelperHistory === "function" ? 1 : undefined
@@ -451,11 +464,17 @@
 					if (!state.scriptVariables || typeof state.scriptVariables !== "object") state.scriptVariables = {};
 					state.scriptVariables[resolved.script_id] = copy(variables);
 				} else {
-					const message = readMessage(normalizeId(resolved.message_id));
-					if (message) {
-						message.variables = copy(variables);
-						if (Array.isArray(message.swipes_data)) message.swipes_data[message.swipe_id || 0] = copy(variables);
-					}
+                    const id = normalizeId(resolved.message_id), message = readHistory(id);
+                    if (message) {
+                        const swipes = copy(message.swipes_data);
+                        if (Array.isArray(swipes)) swipes[message.swipe_id || 0] = copy(variables);
+                        if (state.messages[id] === message) {
+                            message.variables = copy(variables);
+                            if (Array.isArray(swipes)) message.swipes_data = swipes;
+                        } else {
+                            localOverrides().set(id, {variables: copy(variables), swipes_data: swipes});
+                        }
+                    }
 				}
 				return resolved;
 			}
@@ -877,7 +896,11 @@
 			};
 			window.submitTavernInput = function (text) { return call("submitTavernHelperInput", { text: String(text || "") }); };
             const backgroundModel = modules.installBackgroundModel({ window: window, request: call, context: function () { return state; } });
-			facade = modules.installFacade({ projectMvuSettings: backgroundModel.projectMvuSettings, normalizeMvuSettings: backgroundModel.normalizeMvuSettings, readGlobalRegexes: function () { return regexGroups().global.map(rawRegex); }, installCompatibility: modules.installCompatibility, installContext: modules.installContext, currentScript: currentScript, post: transport.post, createChatData: modules.createChatData, readMessage:readMessage, readCharacter:readCharacter, createLocalVariables: modules.createLocalVariables, window: window, copy: copy, request: call, context: function () { return state; }, tavernEvents: modules.tavernEvents,
+			facade = modules.installFacade({ projectMvuSettings: backgroundModel.projectMvuSettings, normalizeMvuSettings: backgroundModel.normalizeMvuSettings, readGlobalRegexes: function () { return regexGroups().global.map(rawRegex); }, installCompatibility: modules.installCompatibility, installContext: modules.installContext, currentScript: currentScript, post: transport.post, createChatData: modules.createChatData, readMessage:readMessage, decorateMessage:decorateHistoryRow,
+                messageEntries: messages => {
+                    const api = modules.applyVariableReceipt.indexApi;
+                    return api.info(messages) ? api.entries(messages) : Object.entries(messages);
+                }, readCharacter:readCharacter, createLocalVariables: modules.createLocalVariables, window: window, copy: copy, request: call, context: function () { return state; }, tavernEvents: modules.tavernEvents,
 				Popup: modules.createPopup({ document: window.document, parent: parent, token: token }) });
             modules.installUtilities(window);
             modules.installEventApi(window);

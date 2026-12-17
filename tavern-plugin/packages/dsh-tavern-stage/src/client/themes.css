@@ -2239,7 +2239,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    inset (a phone 1.25 b, wide 2 b). Every CONFIG / Esc size is one of these or a multiple of b; the skin's CONFIG plates are in
    art units (u = b / 20, 1 CSS px at the 1920 screen), so art follows the type. Set on the stage root because the adapter's art
    tokens (stageSkinConfigLength) resolve u there.
-   A control's press area and its drawn size are two things: hit is the
+   A control's press area and its drawn size are two things (owner 10-31 「手机的这个旋钮？一样的东西太大了吧」): hit is the
    press area of every control (never under 44 px), reached by an invisible box where the drawing is smaller; what is drawn is
    sized by its type - field (segmented, select / picker / font triggers, text fields, tabs) a row-height control; toggle a small
    switch; knob / track / thumb a thin slider; icon a glyph in its hit box. Skins keep their plates, fonts and inks: the ladder
@@ -3949,7 +3949,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-fit]:not(.is-film) .fork-gal-box[data-speaker-side="right"] .fork-skin-frame::before { border-image-source: var(--art-cast-box, var(--art-right, var(--art-plain))); }
     /* a face on the body's upper half (portrait edge top) rides that edge; a face rising from the stage's bottom keeps its
        place at every width - riding a desktop box shorter than its design sank a skin's face and its plate (wide on)
-       under the window's bottom edge, and lifted by a band box's floored lines it hung
+       under the window's bottom edge (owner 11-01「左下角是被截断的」), and lifted by a band box's floored lines it hung
        over the band with its fading chest in mid-box (skin-fix r4, 「爱音的头像都漂浮」) */
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-fit][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-edge="top"]:not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box[data-fit-lines] .fork-gal-side {
       bottom: calc((var(--art-face-b) - var(--art-face-y0)) * var(--art-u) + var(--art-fit-dh)); transition: bottom var(--art-fit-ms) cubic-bezier(.2, 0, 0, 1); }
@@ -3962,7 +3962,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     -webkit-mask-composite: source-in; mask-composite: intersect; mask-size: 100% 100%; mask-repeat: no-repeat; }
   /* a face rising out of the box stands in front of it: its bottom fade stays in the lower half of the face's part inside the
      box, so the face crosses the box's top edge whole. A share of the face drawn for the design box ran above a fitted box's
-     top (one line), and the fading face showed the box's rule and fill through it. Phones keep the share: their side stands on the box. */
+     top (one line), and the fading face showed the box's rule and fill through it (owner 11-01
+     「头像图层反而低于对话框了」). Phones keep the share: their side stands on the box. */
   @media (min-width: 641px) {
     .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait-feather][data-fk-skin-portrait="avatar"]:not([data-fk-skin-portrait-edge="top"]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box .fork-gal-side .fork-gal-side-img {
       --face-fade-b: min(var(--art-face-feather-b), max(0px, calc((var(--gal-box-normal-height) - (var(--art-face-b) - var(--art-face-y0)) * var(--art-u)) / 2)));
@@ -4843,7 +4844,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     --art-u: calc(var(--art-face-nw) * 1px / var(--art-face-nsw)); inset: auto; left: calc(var(--art-face-nx) * 1px); top: calc(var(--art-face-ny) * 1px);
     width: calc(var(--art-face-nw) * 1px); height: calc(var(--art-face-nh) * 1px); }
   /* the box holds the side it shows: a fit box of one line was shorter than a skin's 124px side, which (with its name
-     tag on it) sank under the screen's bottom edge */
+     tag on it) sank under the screen's bottom edge (owner 11-01「左下角是被截断的」, after r8's 88 -> 124px) */
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-narrow]:not([data-fk-skin-art-span]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box:has(> .fork-gal-side.is-on) {
     --art-face-floor: calc((var(--art-face-ny) + var(--art-face-nh)) * 1px + 6px); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-narrow]:not([data-fk-skin-art-span]):not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box.fork-gal-box.fork-gal-box {
@@ -5765,7 +5766,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing { --art-choice-d: var(--art-choice-field-d); }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { line-height: var(--gal-skin-line-height); padding: calc(12 * var(--cu)) 0;
   max-height: calc(var(--art-choice-font) * var(--cu) * var(--fk-text-scale, 1) * var(--gal-skin-line-height) + 24 * var(--cu)); overflow-y: auto; color: var(--art-choice-ink, var(--gal-skin-fg)); -webkit-text-fill-color: var(--art-choice-ink, var(--gal-skin-fg)); caret-color: var(--art-choice-controls); }
-/* A bar whose end slices stretch cleanly (art.choices.field grow: plain rims) grows with its text as it did:
+/* A bar whose end slices stretch cleanly (art.choices.field grow: plain rims, the owner's 方法 3) grows with its text as it did:
    an open field up to five lines that then scroll inside the band, a suggestion being edited with its text. */
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-field=grow]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { max-height: none; }
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-field=grow]:not(.is-film) .fork-gal-choices.has-field > .fork-gal-choice.is-editing > .fork-gal-choice-input {
@@ -5780,6 +5781,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* (a game's field: its words in the bar's own band, so 发送 stands on y over the band's bottom) */
 .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices.has-field > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
   margin-block-end: calc(var(--art-choice-d) * var(--cu) - var(--gal-ui-choice-tool) / 2); }
+.fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-tool]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
+  top: auto; bottom: calc((var(--art-choice-h) - var(--art-choice-y)) * var(--cu) - var(--gal-ui-choice-tool) / 2); translate: none; }
 /* A bar that grows with its lines (art.choices.field grow) keeps 发送 at its middle, beside the + on its other end (owner 12-10:
    「最右边的发送按钮也得竖向居中吧」). */
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-field=grow]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool { align-self: center; margin-block: 0; }
@@ -7402,7 +7405,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
     .fork-gal-stage[data-fk-skin-art-backlog-parts~="hover"]:not(.is-film) .fork-gal-backlog:has(> :is(.fork-gal-backlog-list, .fork-gal-backlog-bar):hover) .fork-gal-backlog-row.is-here:not(:hover, :focus-visible)::before { opacity: 0; transition: none; }
   }
   /* The stain already says the row can be pressed (its tooltip names it): no 「↺ 回到这里」 words in its corner, where a skin's own
-     replay control often stands. */
+     replay control often stands (owner 11-15「跳转按钮和声音重叠了」). */
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="hover"]:not(.is-film) .fork-gal-backlog-row.is-jump:is(:hover, :focus-visible)::after { content: none; }
 
   /* Match the full InlineField path so its hover background reset cannot erase the skin's bar. */
@@ -7556,7 +7559,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 /* ==== art backlog inline name ==== */
 @media (min-width: 641px) {
 /* Wide stages (a phone sets its log on the shared sheet). art.backlog.name.head 0: the name stands on the text's first line, in the column before the text (from name.x to text[0]).
-   A long name never runs into the text: it shrinks to fit that column (its width in em
+   A long name never runs into the text (owner 11-15「log里人名长了会有问题啊」): it shrinks to fit that column (its width in em
    from backlog-view nameEm, a gap of .3 em kept), down to .6 of its size, and past that is cut with an ellipsis. */
   .fork-gal-stage[data-fk-skin-art-backlog-name-inline][data-fk-skin-art-backlog-parts~="name"]:not([data-fk-skin-art-backlog-letter], .is-film) .fork-gal-backlog-name:not(.is-narrator) {
     --bl-name-col: calc((var(--art-bl-text-l) - var(--art-bl-name-x) - var(--art-bl-name-font) * .3) * var(--mu)); max-width: var(--bl-name-col); }
@@ -8136,7 +8139,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
 .fork-gal-page-perform .fork-gal-status-frame { pointer-events: none; }
 /* size "full" (a card that draws a full-screen scene): the sheet fills the stage at every width, as at phone widths.
    Its safe-area padding is the stage's dark ground, not the sheet's light surface: an iPhone whose browser bar collapses
-   (34px of home-indicator inset) showed that band as a white strip under the card. */
+   (34px of home-indicator inset) showed that band as a white strip under the card (owner 12-07, self-check run A). */
 .fork-gal-status[data-size="full"] { padding: 0; place-items: stretch; background: #000; }
 .fork-gal-status[data-size="full"] > .fork-gal-status-sheet { background-clip: content-box; }
 .fork-gal-status[data-size="full"] > .fork-gal-status-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none;

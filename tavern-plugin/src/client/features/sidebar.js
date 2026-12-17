@@ -411,9 +411,11 @@
 				// 延后到下一帧合并测量，并保留上次打开缓存的让位高度，避免点击展开第 0 帧强制同步布局与根样式重算。
 				schedule();
 				window.addEventListener("resize", schedule);
+				window.addEventListener("dsh-tavern:safe-area", schedule);
 				if (window.visualViewport) window.visualViewport.addEventListener("resize", schedule);
 				return function () {
 					window.removeEventListener("resize", schedule);
+					window.removeEventListener("dsh-tavern:safe-area", schedule);
 					if (window.visualViewport) window.visualViewport.removeEventListener("resize", schedule);
 					if (observer) observer.disconnect();
 					if (frame) window.cancelAnimationFrame(frame);
@@ -2385,7 +2387,7 @@
 				onClose: function () { if (!offlineUpdateBusy) setOfflineUpdateReview(null); },
 				foot: h("footer", null,
 					h(packUi.Button, { variant: "primary", disabled: offlineUpdateBusy || !offlineUpdateReview.inspection?.compatible, onClick: function () { void confirmOfflineUpdate(); } }, "确认升级"),
-					h(packUi.Button, { disabled: offlineUpdateBusy, onClick: function () { setOfflineUpdateReview(null); } }, (globalThis.__dshTavernT?.("common.625fb26b") ?? "取消"))
+					h(packUi.Button, { disabled: offlineUpdateBusy, onClick: function () { setOfflineUpdateReview(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))
 				)
 			},
 				h("p", null, "当前版本：v" + (offlineUpdateReview.inspection?.currentVersion || "未知") + " · " + ((offlineUpdateReview.inspection?.currentCommit || "").slice(0, 7) || "未知")),
@@ -2407,7 +2409,7 @@
 				onClose: function () { if (!debugAttachBusy && !busy) setDebugTargetPicker(null); },
 				foot: h("footer", null,
 					h(packUi.Button, { variant: "primary", disabled: debugAttachBusy || busy, onClick: function () { void createNewDebugWorkbenchFromPicker(debugTargetPicker); } }, (globalThis.__dshTavernT?.("sidebar.8c040f7c") ?? "新建调试对话")),
-					h(packUi.Button, { disabled: debugAttachBusy || busy, onClick: function () { setDebugTargetPicker(null); } }, (globalThis.__dshTavernT?.("common.625fb26b") ?? "取消"))
+					h(packUi.Button, { disabled: debugAttachBusy || busy, onClick: function () { setDebugTargetPicker(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))
 				)
 			},
 				h("p", { className: "dsh-tavern-debug-target-hint" }, (globalThis.__dshTavernT?.("sidebar.dcaccd98") ?? "这张人物卡已有工作台对话。可把本局游玩记录附加到已有对话继续调试（会替换该对话原先关联的游玩记录），或新建调试对话。")),
