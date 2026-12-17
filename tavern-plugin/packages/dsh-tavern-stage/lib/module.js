@@ -23,6 +23,7 @@ import {finalizeStageItems, invalidateStageItems} from './domain/stage-items.js'
 import {normalizeResourcePath} from '../../../lib/domain/file-resources.js'
 import directorCommands from '../../dsh-presentation-protocol/src/director-commands.cjs'
 import {createAutoCastSettings} from './asset-engine.js'
+import {createJudgeMedia} from './judge-media.js'
 import {createEngineJudge,stageJudgeConfig} from '../../../lib/domain/engine-judge.js'
 import {createJudgeRpc} from './engine-judge.js'
 import {createDirectorProbeStore, createDirectorProbeRpc} from '../../../lib/director-probe.js'
@@ -483,7 +484,12 @@ export function createStageAssets(core) {
   }), 'dsh-tavern: stage model slots')
   const getConfig = () => assetEngineSettings.read().values.judge
   const engineJudge = createEngineJudge({getConfig,
-    resolveConfig:async (stage = getConfig()) => stageJudgeConfig(stage,await resolveSlot('dsh.core','stageDecision')),
+    prepareMedia:createJudgeMedia({cacheDir:core.dataRoot+'/cache',readSource:async ({packId,sha256}) => {
+      const library = ctx.get('assetLibrary')
+      const {revision} = await library.getPackSnapshot({packId,readOnly:true})
+      return (await library.readMedia({packId,hash:sha256,expectedRevision:revision})).bytes
+    }}),
+    resolveConfig:async (stage = getConfig(), sessionId) => stageJudgeConfig(stage,await resolveSlot('dsh.core','stageDecision',sessionId)),
     credentials:() => ctx.get('credentials'),log:event => console.info('dsh-tavern:',JSON.stringify(event))})
   const judgeRpc = createJudgeRpc(assetEngineSettings,engineJudge,core.decisionSettings)
   const directorProbeRpc = createDirectorProbeRpc({store:createDirectorProbeStore(ctx, core.settingsOwner),

@@ -7,7 +7,12 @@ const names = {backgrounds:'background',music:'music',sfx:'sound effect',ambienc
 export const outfitJudgeId = (actor,key) => JSON.stringify(['outfit',actor,key])
 export const figureJudgeId = ref => 'figure:' + figureRefKey(ref)
 export function greenJudgeQuestions({catalogue,actors,figures,units,state,dimensions}) {
-  const rows = catalogue.rows.filter(row => row.excluded === 'no-trigger').map(row => ({id:assetRefKey(row.ref),kind:row.ref.kind,title:row.asset.name,description:row.asset.directorNote || row.asset.description || ''}))
+  const rows = catalogue.rows.filter(row => row.excluded === 'no-trigger').map(({ref,asset}) => {
+    const {kind,packId} = ref
+    const hash = asset.media || asset.variants?.entries.find(entry => entry.id === asset.variants.default)?.content.media
+    const media = hash && ['backgrounds','cg','music','ambience','sfx'].includes(kind) ? {kind,packId,sha256:hash} : null
+    return {id:assetRefKey(ref),kind,media,title:asset.name,description:asset.directorNote || asset.description || ''}
+  })
   for (const row of figures.all.filter(row => !row.reasons.length)) rows.push({id:figureJudgeId(row.ref),kind:'figures',title:row.name,description:row.figure?.guidance || ''})
   const text = units.map(unit => normalizeCatalogueText(typeof unit === 'string' ? unit : unit.text || ''))
   if (dimensions.actors && dimensions.outfit) for (const [alias,actor] of Object.entries(actors)) {
@@ -17,7 +22,10 @@ export function greenJudgeQuestions({catalogue,actors,figures,units,state,dimens
       rows.push({id:outfitJudgeId(alias,outfit.key),kind:'outfits',title:outfit.label,description:outfit.guidance || ''})
     }
   }
-  return rows.map(row => ({id:row.id,kind:row.kind,text:judgeItemText(row.title,row.description,names[row.kind] || row.kind)}))
+  return rows.map(({id,kind,title,description,media}) => ({
+    id,kind,text:judgeItemText(title,description,names[kind] || kind),
+    ...(media ? {media,caption:`${names[kind]}: ${title}; use when: ${description}`} : {}),
+  }))
 }
 export function selectJudgeRecall(questions,probabilities,config) {
   const selected = new Set(), groups = new Map()

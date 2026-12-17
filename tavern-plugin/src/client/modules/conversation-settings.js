@@ -245,7 +245,7 @@ function createConversationSettingsModule({
                     const current = data.modModels?.[slot.modId]?.[slot.id] || null;
                     const put = value => write({ modModelSelection: { modId: slot.modId, slotId: slot.id, selection: value } });
                     return h(SessionModelRow, { key: slot.modId + "/" + slot.id, sessionId, label: slot.label, helpText: slot.purpose, controlLabel: slot.label, effortLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f357bfa7", { p0: slot.label }) : (slot.label + "推理强度")),
-                        selection: current, catalog: slotCatalog(slot), fallback: (globalThis.__dshTavernT?.("common.405dfd8d") ?? "跟随全局"), scoring: slot.kind === "scoring", disabled, onProblem: setReasonProblem,
+                        selection: current, catalog: slotCatalog(slot), fallback: slotFallback(slot), scoring: slot.kind === "scoring" || slot.kind === "decision", disabled, onProblem: setReasonProblem,
                         onModel: put, onEffort: value => put({ ...current, reasoningEffort: value || null }) });
                 })) : null,
             problemLine(config.error ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: config.error }) : ("读取失败：" + config.error)) : "", config.error ? config.load : null),
@@ -256,7 +256,7 @@ function createConversationSettingsModule({
     // The 舞台设置 tab is always registered and loads the stage client itself (or says why it cannot), so the row only opens it.
     function SessionStageSection({ sessionId, config, stage }) {
         const [opening, setOpening] = React.useState(false), [problem, setProblem] = React.useState("");
-        const [writeProblem, write] = useSectionWriter(config);
+        const [writeProblem] = useSectionWriter(config);
         async function open() {
             if (opening) return;
             setOpening(true); setProblem("");
@@ -265,18 +265,11 @@ function createConversationSettingsModule({
             finally { setOpening(false); }
         }
         const word = stage?.stage ? (globalThis.__dshTavernT?.("conversationSettings.9c337ca4") ?? "舞台模式已开启") : stage?.dialogue ? (globalThis.__dshTavernT?.("conversationSettings.72fc89b9") ?? "仅对话气泡") : (globalThis.__dshTavernT?.("conversationSettings.b9004e6f") ?? "未开启");
-        // A model this game chose for a stage slot before the stage kept them: still used, so it is named here, with the way back.
-        const data = config.data;
-        const chosen = (data?.modModelSlots || []).filter(slot => slot.owner !== "core" && data.modModels?.[slot.modId]?.[slot.id]);
-        async function followGlobal() {
-            for (const slot of chosen) if (!await write({ modModelSelection: { modId: slot.modId, slotId: slot.id, selection: null } })) return;
-        }
         return h(packUi.StageSection, { title: (globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台"), foldKey: FOLD((globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台")),
                 help: (globalThis.__dshTavernT?.("conversationSettings.4057ef79") ?? "可在「舞台设置」为这张卡启用舞台，或调整对话气泡、配音等功能。舞台引擎在侧栏首页的「舞台装置 → 舞台引擎」里（全局引擎设置）；舞台设置管这张卡怎么用舞台。") },
             rows(h(packUi.SwitchRow, { label: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), icon: "stage", onOpen: () => void open(),
                 tag: h("span", { className: "dsh-session-stage-state" }, opening ? h(Spinner, { label: (globalThis.__dshTavernT?.("conversationSettings.e2b83b3b") ?? "正在打开舞台设置") }) : word),
                 status: h("button", { type: "button", className: "ap-kind-jump", "aria-label": (globalThis.__dshTavernT?.("conversationSettings.1239af8e") ?? "打开舞台设置"), title: (globalThis.__dshTavernT?.("conversationSettings.1239af8e") ?? "打开舞台设置"), onClick: () => void open() }, h(packUi.Glyph, { name: "chevRight" })) })),
-            chosen.length ? h(packUi.HintLine, { text: (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.cdf4d948", { p0: chosen.map(slot => slot.label).join("、") }) : ("这一局另选了" + chosen.map(slot => slot.label).join("、"))), action: (globalThis.__dshTavernT?.("conversationSettings.5a1a6612") ?? "改为跟随全局"), onAction: () => void followGlobal() }) : null,
             problemLine(problem || writeProblem));
     }
 

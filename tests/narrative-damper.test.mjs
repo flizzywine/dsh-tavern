@@ -1136,7 +1136,7 @@ test('judgeStatus：阻尼器开关关闭时只要密钥与地址有效仍返回
   const noKey = await damper.judgeStatus()
   assert.equal(noKey.available, false)
   assert.equal(noKey.reason, 'NOT_CONFIGURED')
-  assert.deepEqual(noKey.capabilities, { noul: true, choice: true, score: true })
+  assert.deepEqual(noKey.capabilities, { noul: true, choice: true, score: true, media: true })
   assert.equal(JSON.stringify(noKey).includes('secret-proxy'), false)
   assert.equal(JSON.stringify(noKey).includes('MY_PRIVATE_KEY'), false)
 
@@ -1150,7 +1150,7 @@ test('judgeStatus：阻尼器开关关闭时只要密钥与地址有效仍返回
     available: true,
     provider: 'gemini-compatible',
     model: 'gemini-decision-1',
-    capabilities: { noul: true, choice: true, score: true }
+    capabilities: { noul: true, choice: true, score: true, media: true }
   })
   assert.equal(JSON.stringify(ready).includes('super-secret-value'), false)
   assert.equal(JSON.stringify(ready).includes('secret-proxy'), false)
@@ -1165,7 +1165,7 @@ test('judgeStatus：阻尼器开关关闭时只要密钥与地址有效仍返回
     available: true,
     provider: 'jev',
     model: 'jev-1.13.0',
-    capabilities: { noul: true, choice: false, score: false }
+    capabilities: { noul: true, choice: false, score: false, media: false }
   })
 
   currentConfig = { ...currentConfig, provider: 'gemini-compatible', baseUrl: 'http://invalid-plain-http.example.com' }

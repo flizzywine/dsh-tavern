@@ -760,6 +760,7 @@ export async function apply(ctx, config) {
   // 舞台的素材与判断（stage-module.js）。
   const { modelSlots, registerCore, scoringCatalog, slotDeclarations, resolveSlot, checkSlotSelection } = createModelSlotRuntime({
     readTavernSettings, backgroundConfigForSession, llm, modelSelection: (...args) => modelSelection(...args),
+    pluginInGame: (owner, sessionId) => pluginApi.pluginInGame(owner, sessionId),
     warn: error => console.warn('dsh-tavern: 模型槽读取失败', error?.message)
   })
   ctx.effect(registerCore)
@@ -775,7 +776,7 @@ export async function apply(ctx, config) {
     getEngine:() => assetEngineSettings.read().values, getAssetLibrary:() => ctx.get('assetLibrary'),
     getGlobalEnabledPackIds:() => ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || []})
   const dialogueBubbles = cardStage.bubbles
-  const stageRuntime = await createOptionalStage({ctx, cardStorage, cardStage, measure:(name,run)=>requestPerformance.stage(name,run), modelSlots, presentationObservers, resolveSlot, readCardWorkspace:readSharedCardWorkspace, coordinationEvents, sessionSignals,
+  const stageRuntime = await createOptionalStage({ctx, dataRoot, cardStorage, cardStage, measure:(name,run)=>requestPerformance.stage(name,run), modelSlots, presentationObservers, resolveSlot, readCardWorkspace:readSharedCardWorkspace, coordinationEvents, sessionSignals,
     assetEngineSettings, decisionSettings:() => requireDamperSettings(), ensureStage:() => stageSwitch.ensure(),
     // The mods' stage contributions (their host extensions) and the stage reads a mod's stage service scopes its chat with.
     modStageContributions, stageReads:Object.freeze({readCarries:stageReadCarries, readScope:stageReadScope, markRead:markStageRead})}, {enabled:false,onStatus:status=>sessionSignals.publish('plugin:dsh-tavern-stage',{kind:'plugin-lifecycle',version:status+':'+Date.now()+':'+Math.random()})})
@@ -2330,7 +2331,7 @@ export async function apply(ctx, config) {
     return chatId === undefined ? chatForSession(sessionId) : readChat(chatId)
   }
   const narrativeDamper = createNarrativeDamper({
-    getConfig: (slot = 'damperDecision') => resolveSlot('dsh.core',slot),
+    getConfig: (slot = 'damperDecision', sessionId) => resolveSlot('dsh.core',slot,sessionId),
     getConnection: async provider => (await readTavernSettings()).decisionConnections[provider],
     credentials: () => ctx.get('credentials')
   })
@@ -2902,7 +2903,9 @@ export async function apply(ctx, config) {
         slotDeclarations({ sessionId: chat.sessionId, cardPath: header?.cardPath }),
         modelRequestLog.latestToolsByTask(chat.id, chat.sessionId)
       ])
-      return { modModelSlots, scoringCatalog: scoringCatalog(), requestTools }
+      // A game picks its decision models among the saved connections.
+      const decisionCatalog = Object.values((await readTavernSettings()).decisionConnections || {}).map(({ provider, model }) => ({ provider, model }))
+      return { modModelSlots, scoringCatalog: scoringCatalog(), decisionCatalog, requestTools }
     },
     validatePatch: async (args, chat) => {
       if (args.modModelSelection) await checkSlotSelection(args.modModelSelection, { sessionId: chat.sessionId, cardPath: chat.cardPath })
