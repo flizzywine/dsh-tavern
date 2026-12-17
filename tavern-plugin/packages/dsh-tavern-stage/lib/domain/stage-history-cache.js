@@ -97,15 +97,9 @@ export function createStageHistoryCache({ readChanges, readRecords, maxEntries =
     }, identity(index) {
       // The accepted record at this index as far as its identity goes (digest and binding target, loaded or not), or null.
       return rows[index]?.accepted ? rows[index].checked : null
-    }, async recentRecords(currentChat, count) {
-      // Music usage spans performance boundaries, unlike the chain used for playback.
-      const positions = []
-      for (let i = rows.length - 1; i >= 0 && positions.length < count; i = rows[i - 1]?.last ?? -1) {
-        if (rows[i].accepted) positions.push(i)
-      }
-      positions.reverse()
-      await loadRows(currentChat, positions)
-      return positions.map(i => full(rows[i]))
+    }, predecessorDigest(index) {
+      const end = Math.min(rows.length, Math.max(0, index)), row = rows[end - 1]
+      return row && row.last >= 0 ? rows[row.last].checked.digest : null
     }, async load(currentChat, index, {chain = false} = {}) {
       // The last accepted record through this index (the round's own record, or the predecessor whose end an
       // undirected round shows), or the whole bounded chain.
