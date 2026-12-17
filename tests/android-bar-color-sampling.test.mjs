@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
+import sharp from 'sharp'
 
 const mainActivitySrc = await readFile(
   new URL('../android/native/app/src/io/github/flizzywine/dshtavern/bionic/MainActivity.java', import.meta.url),
@@ -599,4 +600,144 @@ test('移动端设置壁纸后顶栏与底栏透明融入壁纸、输入卡柔�
   })
   assert.equal(withInterfaceSkin.headerBg, 'rgb(26, 43, 60)', '自定义界面皮肤启用时顶栏应服从界面皮肤实色')
   assert.notEqual(withInterfaceSkin.seatBg, 'rgba(0, 0, 0, 0)', '自定义界面皮肤启用时底栏应保持不透明')
+})
+
+test('壁纸半透明洗色下 frame 安全区补刷一层 bg-base，与内容区叠色像素一致且不重叠', { timeout: 60000 }, async t => {
+  const [tavernCss, tavernClient, webMobileClient] = await Promise.all([
+    readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/packages/dsh-web-mobile/lib/client.js', import.meta.url), 'utf8'),
+  ])
+  const layoutMatch = webMobileClient.match(/(?:var|const|exports\.)\s*LAYOUT_CSS\s*=\s*`([\s\S]*?)`;/)
+  assert.ok(layoutMatch, '应从本地 dsh-web-mobile/lib/client.js 提取到 LAYOUT_CSS')
+  const mobileLayoutCss = layoutMatch[1]
+
+  assert.match(tavernClient, /background-origin:\s*border-box/, '构建后的 tavern-plugin/lib/client.js 必须包含安全区补层规则')
+
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  t.after(() => context.close())
+  const page = await context.newPage()
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'pointer', value: 'coarse' }] }).catch(() => {})
+
+  await page.setContent(`<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <style>
+      html { margin: 0; height: 100%; background: transparent; }
+      body {
+        margin: 0;
+        height: 100%;
+        --dsw-alias-bg-base: rgba(24, 23, 21, 0.45);
+        background-color: var(--dsw-alias-bg-base);
+      }
+      [data-slot="root"] { height: 100%; }
+      .AppFrame_frame {
+        height: 100%;
+        box-sizing: border-box;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        background-color: var(--dsw-alias-bg-base);
+      }
+      .AppFrame_centerCol { height: 100%; min-width: 0; min-height: 0; }
+      .Conversation_root { height: 100%; background-color: var(--dsw-alias-bg-base); }
+    </style>
+    <style>${mobileLayoutCss}</style>
+    <style>${tavernCss}</style>
+    <style>html:root { background: transparent !important; }</style>
+  </head><body class="dsh-tavern-shell-active" data-ds-dark-theme="" data-dsh-wallpaper-active="">
+    <div style="position:fixed;inset:0;z-index:-1;background:#ffffff;"></div>
+    <div data-slot="root">
+      <div id="frame" class="AppFrame_frame" data-mobile-nav="frame" data-sidebar-collapsed="true">
+        <div class="AppFrame_sidebarCol"></div>
+        <div class="AppFrame_centerCol">
+          <div class="Conversation_root" data-phase="active"></div>
+        </div>
+      </div>
+    </div>
+  </body></html>`)
+
+  const samplePixels = async points => {
+    const png = await page.screenshot({ type: 'png' })
+    const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    const out = {}
+    for (const [name, [x, y]] of Object.entries(points)) {
+      const idx = (y * info.width + x) * info.channels
+      out[name] = [data[idx], data[idx + 1], data[idx + 2]]
+    }
+    return out
+  }
+
+  const expectSameRgb = (a, b, label) => {
+    assert.ok(
+      Math.abs(a[0] - b[0]) <= 2 && Math.abs(a[1] - b[1]) <= 2 && Math.abs(a[2] - b[2]) <= 2,
+      `${label}: 实测 [${a.join(',')}]，期望与内容区 [${b.join(',')}] 一致`,
+    )
+  }
+
+  // 1) Android edge-to-edge 顶部 39.27px + 底部 24px + 左右挖孔安全区
+  await page.evaluate(() => {
+    const s = document.documentElement.style
+    s.setProperty('--dsha-safe-area-inset-top', '39.27px')
+    s.setProperty('--dsha-safe-area-inset-bottom', '24px')
+    s.setProperty('--dsha-safe-area-inset-left', '32px')
+    s.setProperty('--dsha-safe-area-inset-right', '16px')
+  })
+  const insetPx = await samplePixels({
+    content: [195, 300],
+    topBar: [195, 16],
+    bottomBar: [195, 832],
+    leftNotch: [16, 300],
+    rightNotch: [382, 300],
+    topLeftCorner: [16, 16],
+    bottomLeftCorner: [16, 832],
+  })
+  // 壁纸层（z-index: -1）在纯白之上，内容区叠 frame + 会话根两层 rgba(24,23,21,0.45)，
+  // 等效不透明度 1 - 0.55^2 = 0.6975，RGB ≈ (94, 93, 92)；
+  // 若安全区少一层则为 (151, 150, 149)，若角部多叠一层则为 (62, 62, 60)。
+  assert.ok(
+    Math.abs(insetPx.content[0] - 94) <= 3,
+    `内容区基准像素应为两层叠色 ~94，实测 [${insetPx.content.join(',')}]`,
+  )
+  expectSameRgb(insetPx.topBar, insetPx.content, '顶部状态栏安全区应与内容区色深一致')
+  expectSameRgb(insetPx.bottomBar, insetPx.content, '底部手势条安全区应与内容区色深一致')
+  expectSameRgb(insetPx.leftNotch, insetPx.content, '左侧安全区应与内容区色深一致')
+  expectSameRgb(insetPx.rightNotch, insetPx.content, '右侧安全区应与内容区色深一致')
+  expectSameRgb(insetPx.topLeftCorner, insetPx.content, '左上角顶/左安全区交汇处不应重复叠层变暗')
+  expectSameRgb(insetPx.bottomLeftCorner, insetPx.content, '左下角底/左安全区交汇处不应重复叠层变暗')
+
+  // 2) 全屏/无安全区（全部归零）：不产生额外第 4 层变暗
+  await page.evaluate(() => {
+    const s = document.documentElement.style
+    s.setProperty('--dsh-play-top-inset', '0px')
+    s.setProperty('--dsha-safe-area-inset-bottom', '0px')
+    s.setProperty('--dsha-safe-area-inset-left', '0px')
+    s.setProperty('--dsha-safe-area-inset-right', '0px')
+  })
+  const zeroPx = await samplePixels({
+    content: [195, 300],
+    topEdge: [195, 10],
+    bottomEdge: [195, 834],
+  })
+  expectSameRgb(zeroPx.topEdge, insetPx.content, '全屏顶缘不应叠出第 4 层')
+  expectSameRgb(zeroPx.bottomEdge, insetPx.content, '底部安全区归零时底缘不应叠出第 4 层')
+
+  // 3) 非 dsh-web-mobile 的普通 frame（无 padding-bottom）：底部不应误刷第 4 层
+  await page.evaluate(() => {
+    const s = document.documentElement.style
+    s.removeProperty('--dsh-play-top-inset')
+    s.setProperty('--dsha-safe-area-inset-top', '39.27px')
+    s.setProperty('--dsha-safe-area-inset-bottom', '24px')
+    document.getElementById('frame').removeAttribute('data-mobile-nav')
+  })
+  const plainFramePx = await samplePixels({
+    content: [195, 300],
+    topBar: [195, 16],
+    bottomEdge: [195, 832],
+  })
+  expectSameRgb(plainFramePx.topBar, plainFramePx.content, '普通 frame 顶部安全区应补齐三层')
+  expectSameRgb(plainFramePx.bottomEdge, plainFramePx.content, '无 padding-bottom 的普通 frame 底部不应多叠一层变暗')
 })

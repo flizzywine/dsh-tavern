@@ -4582,6 +4582,24 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     padding-top: var(--dsh-play-top-inset) !important;
     padding-left: var(--dsh-safe-left);
     padding-right: var(--dsh-safe-right);
+    /* 壁纸洗色把 --dsw-alias-bg-base 换成半透明色后，内容区在 frame 之上还会叠一层会话根，
+       而 frame 的安全区 padding 在会话根之外，少叠一层会明显透亮一截。
+       在 frame 自身 background-color 之上仅沿安全区补刷一层同色（彼此不重叠），
+       全屏或对应安全区为 0 时尺寸归零自动失效，不影响任何画面。 */
+    background-image:
+      linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)),
+      linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)),
+      linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base));
+    background-size:
+      100% var(--dsh-play-top-inset, 0px),
+      var(--dsh-safe-left, 0px) calc(100% - var(--dsh-play-top-inset, 0px)),
+      var(--dsh-safe-right, 0px) calc(100% - var(--dsh-play-top-inset, 0px));
+    background-position:
+      0 0,
+      0 var(--dsh-play-top-inset, 0px),
+      100% var(--dsh-play-top-inset, 0px);
+    background-repeat: no-repeat;
+    background-origin: border-box;
   }
   /* 新宿主的侧栏在 frame 内排版；仅全屏面板脱离外壳时单独补安全区。
      底部工作台已有键盘补偿，不能再次把它的 portal 缩成 visualViewport。 */
@@ -5122,6 +5140,28 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
 }
 
 @media (max-width: 1023px) and (pointer: coarse) {
+  /* dsh-web-mobile 在窄屏触控下会额外给 [data-mobile-nav="frame"] 施加 padding-bottom 安全区，
+     同步补刷底部一条并让左右条避开底部，避免底部导航/手势条区域在壁纸洗色下少叠一层发亮。 */
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-mobile-nav="frame"] {
+    background-image:
+      linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)),
+      linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)),
+      linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)),
+      linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base));
+    background-size:
+      100% var(--dsh-play-top-inset, 0px),
+      100% var(--dsh-safe-bottom, 0px),
+      var(--dsh-safe-left, 0px) calc(100% - var(--dsh-play-top-inset, 0px) - var(--dsh-safe-bottom, 0px)),
+      var(--dsh-safe-right, 0px) calc(100% - var(--dsh-play-top-inset, 0px) - var(--dsh-safe-bottom, 0px));
+    background-position:
+      0 0,
+      0 100%,
+      0 var(--dsh-play-top-inset, 0px),
+      100% var(--dsh-play-top-inset, 0px);
+    background-repeat: no-repeat;
+    background-origin: border-box;
+  }
+
   /* ---------- 手机宽度：酒馆侧栏铺满整屏（2026-11-11） ----------
      移动外壳把左栏收成 min(88vw, 280px) 的抽屉，首轮预览、轮数和宽屏管理器都挤在
      大半屏里。手机上酒馆就是主界面，直接整屏铺开；宿主的抽屉把手会被盖住，所以右上角
