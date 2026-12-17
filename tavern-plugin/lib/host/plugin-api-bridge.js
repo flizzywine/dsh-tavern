@@ -483,7 +483,7 @@ export function createPluginApiBridge({
       }
     },
     decisionJudge: {
-      status: owner => getNarrativeDamper().judgeStatus(owner),
+      status: (owner,gameId) => getNarrativeDamper().judgeStatus(owner,gameId),
       judge: (input,owner) => getNarrativeDamper().judge(input,owner),
     },
     narrativeDamper: {

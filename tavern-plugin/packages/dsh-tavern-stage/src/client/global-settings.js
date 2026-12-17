@@ -30,7 +30,7 @@ function createStageSettingsModule({React, rpc, notifySettingsChanged, TavernMod
             } catch(error) { setState(current=>({...current,busy:false,error:String(error.message || error)})); }
         }
         const common = {values:state.settings?.modModels, catalog:state.catalog, scoringCatalog:state.scoringCatalog, disabled:state.loading || state.busy, onChange:save};
-        return h(StageSection, {title:(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), foldKey:FOLD((globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")), help:(globalThis.__dshTavernT?.("stageGlobalSettings.45e57e42") ?? "舞台引擎是全局设置，所有游戏共用；每张卡怎么用舞台，在「舞台设置」里改。")},
+        return h(StageSection, {title:(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), foldKey:FOLD((globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")), help:(globalThis.__dshTavernT?.("stageGlobalSettings.860ec7a0") ?? "这里的模型是新开游戏的默认值，正在玩的游戏在它的会话设置「模型」里改；每张卡怎么用舞台，在「舞台设置」里改。")},
             Array.from(Map.groupBy(state.slots, slot=>slot.modId), ([modId, slots]) => h(React.Fragment, {key:modId},
                 modId === 'dsh.stage' ? null : h('p', {className:'dsh-stage-models-sub'}, slots[0].modName),
                 rows(h(TavernModelSlotGroups, {...common, rowsOnly:true, inline:true, slots})))),

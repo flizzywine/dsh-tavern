@@ -11,9 +11,10 @@ export function decisionConnections(settings) {
   return {[provider]:{provider,model,keyName,baseUrl}}
 }
 
-export function decisionConfig(settings, slotId = 'decision') {
+// A game with its own model set picks the connection by its own choice (conversation-models.js).
+export function decisionConfig(settings, slotId = 'decision', chat = {}) {
   const routes = decisionConnections(settings)
-  const slots = settings.modModels?.['dsh.core']
+  const slots = chat.modelSetVersion === 1 ? chat.modModels?.['dsh.core'] : settings.modModels?.['dsh.core']
   const selected = slots?.[slotId] || slots?.decision
   const route = selected ? routes[selected.provider] : Object.values(routes)[0]
   return normalizeNarrativeDamperConfig({...settings.narrativeDamper,...route})
