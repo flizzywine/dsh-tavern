@@ -1594,9 +1594,103 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   const sd = options.scriptDispatch
+  const chatCreatedSignals = new Map()
+  let chatCreatedSequence = 0
+
+  function kickChatCreated(sessionId) {
+    const id = str(sessionId)
+    const signal = chatCreatedSignals.get(id)
+    if (!signal || signal.inFlight || signal.state === "executing" || signal.state === "completed") return
+    let task
+    try {
+      task = sd.dispatch(id, "CHAT_CREATED", [], null, { eventId: signal.eventId, queueWhenUnavailable: true })
+    } catch (error) {
+      signal.state = "pending"
+      return
+    }
+    signal.inFlight = task
+    Promise.resolve(task).then(function (result) {
+      if (signal.inFlight === task) signal.inFlight = null
+      if (chatCreatedSignals.get(id) !== signal) return
+      if (result && result.handled) {
+        signal.state = "completed"
+      } else if (result && (result.phase === "executing" || result.executionLost)) {
+        // It was actually started. Never run card creation side effects again
+        // merely because the receipt or runtime disappeared.
+        signal.state = "executing"
+      } else {
+        // Unavailable, busy, initialization-failed or an unclaimed offer are
+        // safe to retry under the same stable creation event identity.
+        signal.state = "pending"
+      }
+    }, function () {
+      if (signal.inFlight === task) signal.inFlight = null
+      if (chatCreatedSignals.get(id) === signal && signal.state !== "completed") signal.state = "pending"
+    })
+  }
+
+  function registerChatCreated(sessionId, chatId) {
+    const id = str(sessionId), chat = str(chatId)
+    if (!id || !chat) return null
+    const existing = chatCreatedSignals.get(id)
+    if (existing && existing.chatId === chat) return existing.eventId
+    if (existing) {
+      // A replacement chat discards an unstarted creation offer. A started
+      // event is deliberately kept executing (never replayed for the new chat).
+      try { sd.cancel?.(id, existing.eventId) } catch (_) {}
+    }
+    const signal = { eventId: "chat-created:" + chat + ":" + (++chatCreatedSequence), chatId: chat, state: "pending", inFlight: null }
+    chatCreatedSignals.set(id, signal)
+    kickChatCreated(id)
+    return signal.eventId
+  }
+
+  function chatCreatedState(sessionId) {
+    const signal = chatCreatedSignals.get(str(sessionId))
+    return signal ? { eventId: signal.eventId, chatId: signal.chatId, state: signal.state } : null
+  }
+
+  async function pruneChatCreated(sessionId) {
+    const id = str(sessionId), signal = chatCreatedSignals.get(id)
+    if (!signal) return
+    let chat
+    try { chat = await resolveChat(id) } catch (_) { chat = undefined }
+    if (!chat || str(chat.id) !== signal.chatId) {
+      try { sd.cancel?.(id, signal.eventId) } catch (_) {}
+      if (chatCreatedSignals.get(id) === signal) chatCreatedSignals.delete(id)
+    }
+  }
+
+  async function claimScriptWork(sessionId, runtimeId, ready, initError, baseline) {
+    await pruneChatCreated(sessionId)
+    kickChatCreated(sessionId)
+    const result = sd.claimWithContext
+      ? await sd.claimWithContext(sessionId, runtimeId, ready, initError, baseline)
+      : sd.claim(sessionId, runtimeId, ready, initError)
+    const signal = chatCreatedSignals.get(str(sessionId))
+    if (signal && result && result.event && result.event.id === signal.eventId) signal.state = "offered"
+    return result
+  }
+
+  function startScriptWork(sessionId, eventId, leaseToken, runtimeId) {
+    const result = sd.start(sessionId, eventId, leaseToken, runtimeId)
+    const signal = chatCreatedSignals.get(str(sessionId))
+    if (signal && result && result.started && str(eventId) === signal.eventId) signal.state = "executing"
+    return result
+  }
+
+  function completeScriptEvent(sessionId, eventId, args, runtimeId, leaseToken, error, diagnostics) {
+    const completed = sd.complete(sessionId, eventId, args, runtimeId, leaseToken, error, diagnostics)
+    const signal = chatCreatedSignals.get(str(sessionId))
+    if (signal && completed === true && str(eventId) === signal.eventId) signal.state = "completed"
+    return completed
+  }
+
   return Object.freeze({
     context,
     dispatchEvent,
+    registerChatCreated,
+    chatCreatedState,
     settleMvuUpdate: settlement.settle,
     editMvuVariables: async input => {
       const gate = await options.variableGate?.(await resolveChat(input.sessionId))
@@ -1620,12 +1714,11 @@ export function createTavernScriptHostAdapter(options = {}) {
     saveFullPromptTemplateGlobals, saveExtensionSettings, saveChatData, syncCustomMacros,
     loadWorldInfo, saveWorldInfo,
     transactionContext: settlement.context,
-    claimWork: (sessionId, runtimeId, ready, initError, baseline) =>
-      sd.claimWithContext ? sd.claimWithContext(sessionId, runtimeId, ready, initError, baseline) : sd.claim(sessionId, runtimeId, ready, initError),
-    startWork: (sessionId, eventId, leaseToken, runtimeId) => sd.start(sessionId, eventId, leaseToken, runtimeId),
+    claimWork: claimScriptWork,
+    startWork: startScriptWork,
     workState: (sessionId, eventId, leaseToken, runtimeId, keepAlive) => sd.workState(sessionId, eventId, leaseToken, runtimeId, keepAlive),
     heartbeatRuntime: (sessionId, runtimeId, ready, initError) => ({ active: sd.touch(sessionId, runtimeId, ready, initError) }),
-    completeEvent: (sessionId, eventId, args, runtimeId, leaseToken, error, diagnostics) => sd.complete(sessionId, eventId, args, runtimeId, leaseToken, error, diagnostics),
+    completeEvent: completeScriptEvent,
     releaseRuntime: (sessionId, runtimeId) => sd.dispose(sessionId, runtimeId)
   })
 }

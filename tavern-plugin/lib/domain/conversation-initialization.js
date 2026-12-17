@@ -296,8 +296,19 @@ export function createConversationInitialization(options) {
     if (hasSession) await trace.stage('nativeAppend', () => appendNativeOpening(sessionId, chat, card, openingTarget))
     // Match the client's first getSession resource contract. The startChat view
     // can then seed Helper iframes without a second RPC just for resource handles.
-    return await trace.stage('present', () => present(chat, card, preparedBook === undefined
+    const view = await trace.stage('present', () => present(chat, card, preparedBook === undefined
       ? { deferResources: true } : { worldBook: preparedBook, freshSnapshot: true, deferResources: true }))
+    // Only the branch that actually created and published a playable chat
+    // reaches here. Reopen, import draft, workbench and preview paths returned
+    // earlier, so registration never relies on message counts or page state.
+    if (hasSession && groupOfMode(chat.mode) === 'play') {
+      try {
+        options.onChatCreated?.({ sessionId: chat.sessionId || sessionId, chatId: chat.id })
+      } catch (error) {
+        logger.warn('dsh-tavern: 登记新聊天生命周期信号失败', error)
+      }
+    }
+    return view
   }
 
 

@@ -235,7 +235,7 @@ export function createSessionViewProjection({
     const stCompatNeeded = chat.requestMode === 'sillytavern'
       || hasTavernScriptRuntime(chat, cardExtensions.helperScripts, cardExtensions)
       || hasCharacterRegex
-    const helperEnabled = openingHost !== null || hasTavernScriptRuntime(chat, cardExtensions.helperScripts) || (cardStage !== null && cardStage.html !== '')
+    const helperEnabled = openingHost !== null || hasTavernScriptRuntime(chat, cardExtensions.helperScripts, cardExtensions) || (cardStage !== null && cardStage.html !== '')
     const cardResourceAccess = (deferResources || helperEnabled) && card && Number.isSafeInteger(resourceRevision)
       ? sessionResources?.issue(chat.id, resourceRevision, 'card') : undefined
     const helperRuntime = helperEnabled
@@ -247,7 +247,7 @@ export function createSessionViewProjection({
       ? Math.max(0, messageCount - HELPER_MESSAGE_COLD_WINDOW)
       : (Number.isSafeInteger(options.skeletonUntil) ? Math.max(0, options.skeletonUntil) : 0)
     const sessionAvatars = await resolveSessionAvatars(chat, card)
-    const [replyDisplay, cardUpdate, helperWorldbook, helperContext, cardView, globalVariables] = await Promise.all([
+  const [replyDisplay, cardUpdate, helperWorldbook, helperContext, cardView, globalVariables] = await Promise.all([
       isStoryOrScript
         ? replyDisplayForChat(chat, card, persistedProjection, cardExtensions, { storyTranscript: storyTranscriptRead, avatars: sessionAvatars })
         : { projections: replyProjectionsOf(chat), presentation: null, latestSourceBacked: false },
@@ -282,6 +282,9 @@ export function createSessionViewProjection({
       deferResources ? { path: str(card.path || chat.cardPath), name: card.name, tags: card.tags || [] } : cardViewOf(card, chat),
       helperEnabled ? readPromptTemplateGlobalVariables() : null
     ])
+    const liveHelperContext = helperContext && cardExtensions.xiaobaixTasks !== undefined && helperContext.xiaobaixTasks === undefined
+      ? { ...helperContext, xiaobaixTasks: structuredClone(cardExtensions.xiaobaixTasks) }
+      : helperContext
     // Story history has its own read path. It must stay renderable while the native
     // session is cold and must never fold the native event log just to choose rows.
     const storyTranscript = options.storyTranscript === true
@@ -345,7 +348,7 @@ export function createSessionViewProjection({
       // automatic ones (body.polish, they keep polishedFrom) are told apart in its title.
       polishedTurns,
       autoPolishedTurns,
-      tavernHelper: helperContext ? { ...helperContext, stCompat: stCompatNeeded, chatCompletionModel: str(typeof readChatModel === 'function' ? readChatModel(chat.sessionId) : ((sessionStore?.get?.(chat.sessionId) || agentRegistry?.get?.(chat.sessionId)?.session)?.requestHeader?.()?.config?.model || chat.model?.model || (typeof chat.model === 'string' ? chat.model : ''))), mvuVisibility: cardExtensions.mvuVisibility || null, frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId }, playerName: str(chat.macroState?.userName).trim() || '你', userAvatar: sessionAvatars.userAvatar, characterAvatar: sessionAvatars.characterAvatar, characterName: str(card?.name || chat.cardName), character: {name:str(card?.name || chat.cardName), path:str(chat.cardPath), ...(sessionAvatars.characterAvatar ? { avatarUrl: sessionAvatars.characterAvatar } : {})}, characterResourceAccess: cardResourceAccess, openingHost, worldbook: helperWorldbook, globalVariables, characterVariables: cardExtensions.variables || {}, compatibilityCapabilities: TAVERN_COMPATIBILITY_CAPABILITIES, extensionSettings, regexScripts: { global: cardExtensions.globalRegexScripts || [], preset: applyRegexOverrides(activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'), character: cardExtensions.characterRegexScripts || [] } } : null,
+      tavernHelper: liveHelperContext ? { ...liveHelperContext, stCompat: stCompatNeeded, chatCompletionModel: str(typeof readChatModel === 'function' ? readChatModel(chat.sessionId) : ((sessionStore?.get?.(chat.sessionId) || agentRegistry?.get?.(chat.sessionId)?.session)?.requestHeader?.()?.config?.model || chat.model?.model || (typeof chat.model === 'string' ? chat.model : ''))), mvuVisibility: cardExtensions.mvuVisibility || null, frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId }, playerName: str(chat.macroState?.userName).trim() || '你', userAvatar: sessionAvatars.userAvatar, characterAvatar: sessionAvatars.characterAvatar, characterName: str(card?.name || chat.cardName), character: {name:str(card?.name || chat.cardName), path:str(chat.cardPath), ...(sessionAvatars.characterAvatar ? { avatarUrl: sessionAvatars.characterAvatar } : {})}, characterResourceAccess: cardResourceAccess, openingHost, worldbook: helperWorldbook, globalVariables, characterVariables: cardExtensions.variables || {}, compatibilityCapabilities: TAVERN_COMPATIBILITY_CAPABILITIES, extensionSettings, regexScripts: { global: cardExtensions.globalRegexScripts || [], preset: applyRegexOverrides(activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'), character: cardExtensions.characterRegexScripts || [] } } : null,
       tavernMvuRuntime: chat.mvu && chat.mvu.enabled === true ? {
         owner: chat.mvu.owner === 'official' ? 'official' : 'legacy',
         commit: OFFICIAL_MVU_VERSION.commit,
@@ -672,6 +675,9 @@ export function createSessionViewProjection({
     } else next.tavernHelper = null
     if (isStoryOrScript) {
       const cardExtensions = cardExtensionsResult || { regexScripts: [], helperScripts: [] }
+      if (next.tavernHelper && cardExtensions.xiaobaixTasks !== undefined) {
+        next.tavernHelper.xiaobaixTasks = structuredClone(cardExtensions.xiaobaixTasks)
+      }
       const activePresetSnapshot = groupOfMode(chat.mode) === 'play' && chat.runtimePresetSnapshot && typeof chat.runtimePresetSnapshot === 'object'
         ? chat.runtimePresetSnapshot : null
       next.runtimePreset = activePresetSnapshot === null ? null : { id: activePresetSnapshot.presetPath, name: activePresetSnapshot.presetName }
@@ -761,7 +767,7 @@ export function createSessionViewProjection({
     const stCompatNeeded = chat.requestMode === 'sillytavern'
       || hasTavernScriptRuntime(chat, cardExtensions.helperScripts, cardExtensions)
       || hasCharacterRegex
-    const helperEnabled = openingHost !== null || hasTavernScriptRuntime(chat, cardExtensions.helperScripts) || (cardStage !== null && cardStage.html !== '')
+    const helperEnabled = openingHost !== null || hasTavernScriptRuntime(chat, cardExtensions.helperScripts, cardExtensions) || (cardStage !== null && cardStage.html !== '')
     const historyWindow = { onDemand: true, from: window.from, to: window.to, messageCount: window.messageCount, revision: window.revision }
     if (!helperEnabled) return { historyWindow, tavernHelper: null }
     const cardResourceAccess = card && Number.isSafeInteger(resourceRevision)

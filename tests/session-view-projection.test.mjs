@@ -30,6 +30,26 @@ test('会话视图在舞台模块关闭时仍识别舞台卡，兼容旧卡开�
   }
 })
 
+test('pure xiaobaix-tasks cards keep the helper runtime enabled from live card extensions', async () => {
+  const tasks = { tasks: [{ id: 'ruby-analysis', name: 'RUBY分析', triggerTiming: 'chat_changed', interval: 1, commands: '// analysis' }] }
+  const f = projectionFixture({
+    readCardExtensions: async () => ({
+      regexScripts: [],
+      helperScripts: [],
+      otherExtensions: [{ name: 'xiaobaix-tasks', text: JSON.stringify(tasks) }],
+      xiaobaixTasks: tasks,
+    }),
+  })
+  const view = await f.projection.project.full({
+    ...f.chat,
+    mvu: { enabled: false },
+    cardDefinitionSnapshot: undefined,
+  })
+  assert.ok(view.tavernHelper)
+  assert.deepEqual(JSON.parse(JSON.stringify(view.tavernHelper.xiaobaixTasks)), JSON.parse(JSON.stringify(tasks)))
+  assert.deepEqual(view.tavernHelperScripts, [])
+})
+
 for (const projected of [false, true]) test('cold bounded view preserves plugin output; dual projection=' + projected, async t => {
   const root = await mkdtemp(join(tmpdir(), 'plugin-output-view-'))
   t.after(() => rm(root, { recursive: true, force: true }))

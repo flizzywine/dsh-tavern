@@ -178,12 +178,23 @@ export function createTavernScriptDispatch(options = {}) {
         ...(initializationFailed ? { initializationFailed: true } : {}) })
   }
 
+  function cancel(sessionId, eventId) {
+    const id = str(sessionId), target = str(eventId)
+    const record = records.get(id)
+    if (!record || (target && record.event.id !== target) || record.phase === 'executing') return false
+    return resolveRecord(id, record, { handled: false, disposed: true, cancelled: true, phase: record.phase, args: clone(record.event.args) })
+  }
+
   async function dispatch(sessionId, name, args = [], context = null, work = {}) {
     const id = str(sessionId)
     if (work.signal?.aborted) return { handled: false, disposed: true, args: clone(args) }
     const state = status(id)
     if (state.initializationError) return { handled: false, initializationFailed: true, error: state.initializationError, args: clone(args) }
-    if (id === '' || !available(id, '', true)) {
+    // A host-confirmed creation event is registered before a page has claimed
+    // ownership. Keeping it queued (rather than dropping it) lets the first
+    // ready executor claim it under the normal lease/receipt protocol.
+    const queueForReady = work.queueWhenUnavailable === true
+    if (id === '' || (!available(id, '', true) && !queueForReady)) {
       if (id !== '' && onUnavailableDispatch) {
         try { onUnavailableDispatch(id) } catch {}
       }
@@ -263,5 +274,5 @@ export function createTavernScriptDispatch(options = {}) {
       ...(present && current.initializationError ? { initializationError: current.initializationError } : {}) }
   }
 
-  return Object.freeze({ supportsContextProjection: true, touch, available, claim, claimWithContext, start, workState, complete, dispatch, waitUntilReady, subscribeReady, subscribeSettled, dispose, status })
+  return Object.freeze({ supportsContextProjection: true, touch, available, claim, claimWithContext, start, workState, complete, dispatch, cancel, waitUntilReady, subscribeReady, subscribeSettled, dispose, status })
 }

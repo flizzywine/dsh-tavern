@@ -42,10 +42,16 @@
 				if (!ownershipKnown) return Object.assign({}, view || {}, { tavernHelperScripts: [], tavernMvuRuntime: null });
 				return Object.assign({}, view || {}, { tavernScriptRuntimeMode: "viewer", tavernMvuRuntime: null });
 			}
+			function hasActiveXiaobaixTasks(view) {
+				const raw = view && view.tavernHelper && view.tavernHelper.xiaobaixTasks;
+				const tasks = Array.isArray(raw) ? raw : (raw && typeof raw === "object" && Array.isArray(raw.tasks) ? raw.tasks : null);
+				return Boolean(tasks && tasks.some(function (task) { return task && typeof task === "object" && task.disabled !== true; }));
+			}
 			function hasScriptRuntime(view) {
 				return Boolean(
 					(Array.isArray(view && view.tavernHelperScripts) && view.tavernHelperScripts.length > 0)
 					|| (view && view.tavernMvuRuntime && view.tavernMvuRuntime.owner === "official")
+					|| (view && view.tavernScriptRuntimeMode !== "viewer" && hasActiveXiaobaixTasks(view))
 				);
 			}
 			function releaseLease(previousLease) {
@@ -296,12 +302,21 @@
 					}
 						currentEvent = result && result.event;
 						leaseToken = String(result && result.leaseToken || "");
-                        const currentInspection = official && currentEvent ? currentRuntime.inspect() : null;
-                        const documentReady = !official || (currentInspection && initialization && currentChatInitialization(currentInspection) === initialization
-                            && initialization.phase === "ready" && tavernScriptRuntimeReady(currentInspection));
+                        const currentInspection = currentEvent ? currentRuntime.inspect() : null;
+                        const lifecycleReady = !currentEvent || currentEvent.name !== "CHAT_CREATED" || Boolean(initialization
+                            && initialization.chatId === String(input.view?.chatId || "")
+                            && initialization.phase === "ready"
+                            && currentChatInitialization(currentInspection) === initialization);
+                        const documentReady = lifecycleReady && (!official || (currentInspection && initialization && currentChatInitialization(currentInspection) === initialization
+                            && initialization.phase === "ready" && tavernScriptRuntimeReady(currentInspection)));
                         if (active && currentEvent && documentReady) {
                             delivery = { lease: currentLease, runtime: currentRuntime, event: currentEvent, token: leaseToken, diagnostics: diagnostics, phase: "starting", busy: false };
                             void deliverWork(delivery);
+                        } else if (active && currentEvent && currentEvent.name === "CHAT_CREATED") {
+                            // Ownership is ready but CHAT_CHANGED has not completed
+                            // yet. Keep the offered creation lease and retry after
+                            // the normal chat announcement finishes.
+                            scheduleClaimRetry(currentLease);
                         }
 				} catch (error) {
 					if (lease !== currentLease) return;

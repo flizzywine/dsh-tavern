@@ -795,10 +795,10 @@
 				if (!resolveCompanionScriptsReady) return;
 				const resolve = resolveCompanionScriptsReady;
 				resolveCompanionScriptsReady = null;
-				if (window.__dshLwbTasksRuntime && typeof window.__dshLwbTasksRuntime.runInitializationTasks === "function") {
-					withScript(LWB_TASK_SCRIPT_ID, function () { return window.__dshLwbTasksRuntime.runInitializationTasks(); })
-						.then(function () { reportSubscriptions(); }, function () { reportSubscriptions(); });
-				}
+				// Companion readiness reports subscriptions only. Creation tasks
+				// wait for the host-confirmed CHAT_CREATED lifecycle event, and
+				// CHAT_CHANGED owns each activation's switch tasks.
+				reportSubscriptions();
 				resolve();
 			};
 			window.__dshTavernHelperSetCurrentScript = function (scriptId) { if (scriptsById[String(scriptId)]) currentScriptId = String(scriptId); };

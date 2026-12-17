@@ -209,6 +209,7 @@ export function inspectCardExtensions(value) {
     helperScripts,
     mvuResources,
     otherExtensions,
+    xiaobaixTasks: extensions['xiaobaix-tasks'] !== undefined ? clone(extensions['xiaobaix-tasks']) : undefined,
     variables: object(tavernHelper.variables) ? clone(tavernHelper.variables) : {}
   }
 }

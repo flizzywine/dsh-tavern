@@ -65,6 +65,26 @@
 - 请求在途时产生的新扩展修改保留到下一次提交，前一次成功回执不会覆盖或清除新修改；修改仍遵守服务端递归合并、数组整体替换、`__@@UNSET@@__` 删除和原型污染键过滤，并继续保护 `dsh_tavern`。
 - 人物卡普通编辑与兼容保存共用「规范路径队列 → 人物卡所有者锁」顺序；等待期间发现卡被删除、替换或身份改变时拒绝旧事务，失败不会遗留锁或使后续编辑卡住。已分叉的会话快照不会被人物卡保存覆盖。
 
+### 任务生命周期与 `xiaobaix-tasks`
+
+- 正式新建游玩聊天由宿主 `conversationInitialization` 登记一次 `CHAT_CREATED` 资格；打开已有聊天、重复建局、导入草稿、人物卡工作台、开场预览和刷新不会登记。事件在宿主内存中按 `sessionId + chatId + eventId` 保留，复用脚本工作的所有权/领取/回执机制，不阻塞 `startChat`，也不新增持久字段。
+- 执行器取得所有权且 `CHAT_CHANGED(chatId)` 成功后才发出无参数的 `CHAT_CREATED`；首次切换事件失败时保留创建资格，恢复后再发。领取后尚未开始的事件可以重新领取；已经开始的创建事件不因 MVU 重试、刷新或执行器重建而重跑。
+- 纯任务卡即使没有普通 Helper 脚本或 MVU，只要存在启用的任务就进入 Helper 沙箱；服务端视图投影从实时人物卡扩展读取 `xiaobaix-tasks`，`getWorldbook` 之外的普通脚本运行条件保持原样。viewer 模式不启动创建/切换任务。
+
+触发时机按 LittleWhiteBox 契约互斥归一化：
+
+| `triggerTiming` | 模块安装 | `CHAT_CHANGED` | `CHAT_CREATED` | 楼层事件 |
+| --- | ---: | ---: | ---: | --- |
+| `initialization` / `init` / `character_init` / `chat_created` | — | — | ✓ | — |
+| `chat_changed` / `chat_id_changed` | — | ✓ | — | — |
+| `after_ai` | — | — | — | AI 回复 |
+| `before_user` | — | — | — | 用户回复 |
+| `any_message` | — | — | — | 用户/AI 回复 |
+
+- 每个脚本激活/聊天访问代次中，每个任务最多运行一次；同聊天重复 `CHAT_CHANGED` 不清空实例或已注册监听器。真正切换聊天会取消旧计时器/实例，切换回原聊天可重新运行切换任务；旧异步回调恢复后不能继续启动后续任务。模块安装与 companion-ready 不再自动执行初始化任务。
+- `addFloorListener` 回执的 `currentFloor` 是原生 0-based 计数，`floors` 另给计数统计；`interval` 仍按计数触发。刷新后 `chat_changed` 任务重新运行并重新注册楼层监听器，但不会重跑创建任务。RUBY 的第 3/5 条回复分析和流式完成由真实任务体 + `addFloorListener` 驱动。
+- `/xbgen` 与 `/xbgenraw` 保留流式回调，结束（含取消/清理）发出 `xiaobaix_streaming_completed` 窗口消息，携带 `sessionId`、`status`、`finalText` 和可选 `error`；非流式返回全文，流式立即返回 sessionId。`custom_api` 支持温度、top_p/top_k、max_tokens、stop、presence/frequency penalty、reasoning_effort 与模型字段；`api`（非 `st`）、`apiurl`、`apipassword`、`net` 等连接覆盖参数会明确报错，连接仍由 DSH 选择。
+
 ## 第二批：可用模拟实现
 
 ### 生成和取消

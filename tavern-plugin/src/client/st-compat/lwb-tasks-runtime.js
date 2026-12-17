@@ -135,26 +135,23 @@ function normalizeFloorType(floorType) {
 }
 
 function normalizeTiming(timing) {
-	return String(timing || "after_ai").trim().toLowerCase();
+	const value = String(timing || "after_ai").trim().toLowerCase();
+	if (value === "init" || value === "character_init") return "initialization";
+	if (value === "chat_id_changed") return "chat_changed";
+	return value;
 }
 
 function isChatLifecycleTiming(timing) {
 	const t = normalizeTiming(timing);
-	return t === "initialization" || t === "init" || t === "chat_changed" || t === "chat_id_changed" || t === "chat_created";
+	return t === "initialization" || t === "chat_changed" || t === "chat_created";
 }
 
 function matchesChatLifecycleTrigger(timing, trigger) {
 	const t = normalizeTiming(timing);
 	const lifecycleTrigger = normalizeTiming(trigger);
-	if (t === "initialization" || t === "init") {
-		return lifecycleTrigger === "initialization" || lifecycleTrigger === "chat_changed" || lifecycleTrigger === "chat_created";
-	}
-	if (t === "chat_changed" || t === "chat_id_changed") {
-		return lifecycleTrigger === "chat_changed" || lifecycleTrigger === "chat_created";
-	}
-	if (t === "chat_created") {
-		return lifecycleTrigger === "chat_created";
-	}
+	if (lifecycleTrigger === "chat_created") return t === "initialization" || t === "chat_created";
+	if (lifecycleTrigger === "chat_changed") return t === "chat_changed";
+	if (lifecycleTrigger === "initialization") return t === "initialization";
 	return false;
 }
 
@@ -392,6 +389,10 @@ export function installLwbTasksRuntime(win, options) {
 	const floorListeners = new Set();  // registered via addFloorListener
 	const lastTaskFloor = new Map();   // stableKey -> floor dedup signature
 	const eventSubscriptions = [];     // { source, eventName, handler }
+	let lifecycleEpoch = 0;
+	let lifecycleChat;
+	let lifecycleRuns = new Set();
+	let lifecycleTail = Promise.resolve();
 	let disposed = false;
 
 	function getCtx() {
@@ -591,6 +592,8 @@ export function installLwbTasksRuntime(win, options) {
 		floorListeners.clear();
 		runningKeys.clear();
 		lastTaskFloor.clear();
+		lifecycleRuns.clear();
+		lifecycleEpoch += 1;
 	}
 
 	function findTaskRecord(name, scope) {
@@ -838,7 +841,7 @@ export function installLwbTasksRuntime(win, options) {
 			}
 			return lastResult;
 		} finally {
-			runningKeys.delete(stableKey);
+			if (activeInstances.get(stableKey) === instance) runningKeys.delete(stableKey);
 		}
 	}
 
@@ -898,29 +901,61 @@ export function installLwbTasksRuntime(win, options) {
 		}
 	}
 
-	async function runInitializationTasks(trigger = "initialization") {
+	async function runLifecycleTasks(trigger, token, dedupe) {
 		if (disposed) return;
 		const ctx = getCtx();
 		for (let s = 0; s < SCOPES.length; s++) {
+			if (disposed || token !== lifecycleEpoch) return;
 			const scope = SCOPES[s];
 			const list = getTasksArrayForScope(ctx, scope, fallbackStore, false);
 			for (let i = 0; i < list.length; i++) {
+				if (disposed || token !== lifecycleEpoch) return;
 				const task = list[i];
 				if (!task || task.disabled === true) continue;
 				const timing = normalizeTiming(task.triggerTiming || "after_ai");
 				if (!matchesChatLifecycleTrigger(timing, trigger)) continue;
+				const stableKey = scope + ":" + String(task.id || task.name || "unnamed");
+				// A sandbox activation gets at most one run of each task. Refresh
+				// (new sandbox), a real chat switch, or an explicit reset starts a
+				// new epoch and deliberately permits the task to run again.
+				if (dedupe) {
+					if (lifecycleRuns.has(stableKey)) continue;
+					lifecycleRuns.add(stableKey);
+				}
 				try {
 					await executeTaskRecord({ task: task, scope: scope, index: i, list: list });
 				} catch (_) {}
+				if (disposed || token !== lifecycleEpoch) return;
 			}
 		}
 	}
 
-	function handleChatSwitch(trigger) {
+	async function runInitializationTasks(trigger = "initialization") {
 		if (disposed) return;
-		resetAllTasks();
-		notifyButtonsChanged();
-		runInitializationTasks(trigger).catch(function () {});
+		// Explicit scheduling remains available for callers that already know
+		// their lifecycle phase; the event path below applies per-activation dedupe.
+		return await runLifecycleTasks(trigger, lifecycleEpoch, false);
+	}
+
+	function handleChatSwitch(trigger) {
+		if (disposed) return Promise.resolve();
+		const ctx = getCtx();
+		const chatId = String(ctx && ctx.chatId !== undefined && ctx.chatId !== null ? ctx.chatId : "");
+		if (lifecycleChat !== chatId) {
+			lifecycleChat = chatId;
+			// Only a real chat change or first activation clears old timers,
+			// listeners and instances. Repeated CHAT_CHANGED/MVU retry signals
+			// for the same chat must not restart a task that is already active.
+			resetAllTasks();
+			notifyButtonsChanged();
+		}
+		const token = lifecycleEpoch;
+		const work = async function () {
+			if (disposed || token !== lifecycleEpoch) return;
+			await runLifecycleTasks(trigger, token, true);
+		};
+		lifecycleTail = lifecycleTail.catch(function () {}).then(work);
+		return lifecycleTail;
 	}
 
 	function hasEnabledTask() {
@@ -1066,7 +1101,7 @@ export function installLwbTasksRuntime(win, options) {
 			for (let i = 0; i < allowed.length; i++) {
 				const key = allowed[i];
 				if (Object.prototype.hasOwnProperty.call(props, key)) {
-					record.task[key] = props[key];
+					record.task[key] = key === "triggerTiming" ? normalizeTiming(props[key]) : props[key];
 					if (key === "disabled" || key === "buttonActivated" || key === "name") {
 						buttonRelevant = true;
 					}
@@ -1193,8 +1228,5 @@ export function installLwbTasksRuntime(win, options) {
 	};
 
 	targetWindow.__dshLwbTasksRuntime = controller;
-	if (opts.runInitOnInstall !== false) {
-		runInitializationTasks().catch(function () {});
-	}
 	return controller;
 }

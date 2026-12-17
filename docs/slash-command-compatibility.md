@@ -8,6 +8,8 @@
 - `/trigger`（含 `/trigger await=true|false`）：消费此前 `/send` 暂存的文本并生成回复；无暂存文本时基于当前已保存的消息继续生成回复。
 - `/pass 文本`（别名 `/return`）：返回文本。
 - `/findentry file="世界书名称" field=key 关键词`（别名 `/findlore`、`/findwi`）：查找本局世界书中的条目 UID；未匹配时返回空字符串。
+- `/getchatbook [name=名称] [create=true|false]`：返回当前聊天的世界书；没有时默认创建并绑定（`name` 可指定新书名称），`create=false` 返回空字符串而不创建。已有聊天世界书时不重复创建。
+- `/getentryfield` / `/getlorefield` / `/getwifield` 与 `/setentryfield` / `/setlorefield` / `/setwifield`：按 `file=` 指定命名兼容世界书，按 `uid=` 定位条目，读取或写入单个字段；未提供 `file` 时使用本局世界书。
 - `/ejs`、`/ejs-refresh`：交给完整提示词模板运行时。
 - 其他单条命令：交给当前宿主已注册的命令。
 
@@ -27,7 +29,15 @@
 
 整条管道会先校验，再执行。只读命令不能与 `/send`、`/trigger`、`/cut` 或未知命令混合；这些组合会在提交消息之前明确报错。字面管道符使用 `\|`，或放在完整引号内，例如 `/pass "a|b"`。管道替换后的文本不会再次解析成命令。这里的 `/pass` 是文本返回能力，不实现 STScript 闭包、通用宏或变量表达式求值。
 
-`/findentry` 的范围与 `getWorldbook()` 一致：只访问本局绑定的世界书快照，可用其名称或 `file=current`，不能任意访问资料库中的其他书。支持字段 `key`（默认）、`keysecondary`、`comment`、`name`、`content`、`uid`。命名参数放在查询文本前；含空格的书名需要引号。匹配先选不区分大小写的完整相等值，再选子字符串；不实现 SillyTavern 的 Fuse 模糊相似度匹配，不能保证拼写近似词得到相同结果。
+`/findentry` 的范围与 `getWorldbook()` 一致：访问当前兼容层已暴露的本局世界书以及 Helper 本地/宿主持久化的命名兼容世界书，可用其名称或 `file=current`，不能任意访问资料库中的其他书。支持字段 `key`（默认）、`keysecondary`、`comment`、`name`、`content`、`uid`；兼容字段别名并做相应类型转换（如 `enabled` 布尔、`order/depth/probability` 数值）。命名参数放在查询文本前；含空格的书名需要引号。匹配先选不区分大小写的完整相等值，再选子字符串；`fuzzy=false` 可禁用模糊匹配，默认实现不包含完整 SillyTavern Fuse.js 评分。
+
+## 世界书命名读写边界
+
+`/findentry`、字段读写命令与 `/world`、`/getcharbook`、`/getglobalbooks`、`/getchatbook` 共用同一命名兼容世界书层。命名书可以来自 Helper 本地兼容库或宿主持久化的兼容世界书；宿主持久化保存遵循读取快照、聊天/绑定身份与冲突检查，失败会明确抛错，不会伪装成功。`/world` 只切换全局世界书开关；要在当前人物卡上绑定，使用 `Rebind` 系列 API 或 `/getchatbook` 的聊天绑定入口。聊天重绑/解绑、聊天切换、生命周期版本变化与同名不唯一都会拒绝旧权限或旧快照。
+
+## `/xbgen` 与 `/xbgenraw`
+
+两条命令支持 `nonstream=true` 直接返回全文；默认流式模式立即返回 sessionId，并持续发送 `js_stream_token_received_fully` / `js_stream_token_received_incrementally` 回调。生成结束、取消或页面清理时通过窗口消息 `xiaobaix_streaming_completed` 告知 `sessionId`、最终状态、正文和错误（若有）。`top`/`top64`/`bottom`/`bottom64`、`addon=preset|worldInfo|chatHistory`、`{$historyN}`/`{$worldInfo}` 占位符与 `custom_api` 采样参数按当前语义处理；`api`（非 `st`）、`apiurl`、`apipassword`、`net` 等连接覆盖参数会明确报错，模型 API 仍由 DSH 选择。
 
 只读命令返回字符串，UID `0` 保留为 `"0"`。生成命令保留原有 `{ submitted: true }` 返回约定。人物卡事件内触发生成时，在提交成功后返回，避免等待生成所需的同一事件队列；其他生成调用继续等待本轮结束。脚本切换至后台、存档版本变化或事件已结束后，旧命令会被拒绝。
 

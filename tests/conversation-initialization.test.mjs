@@ -88,3 +88,23 @@ test('新游戏复制全局 Skill 开关，本局调整和后续全局修改互�
   const card = await h.make().start({ ...h.input, sessionId: 'card-skills', mode: 'card', cardPath: '' })
   assert.deepEqual(card.disabledWritingSkills, [])
 })
+
+test('the host creation callback runs only for a newly published play chat', async () => {
+  const created = []
+  const h = initializationFixture({ onChatCreated: info => created.push(info) })
+  const first = await h.make().start(h.input)
+  assert.deepEqual(created, [{ sessionId: h.input.sessionId, chatId: first.id }])
+
+  await h.make().start(h.input)
+  assert.equal(created.length, 1, 'reopening the same chat is not a creation')
+
+  await h.make().prepareImport({ ...h.input, sessionId: 'import' })
+  assert.equal(created.length, 1, 'preparing an import draft is not a creation')
+
+  await h.make().start({ ...h.input, sessionId: 'workbench', mode: 'card', cardPath: '' })
+  assert.equal(created.length, 1, 'the character workbench is not a play chat creation')
+
+  const second = await h.make().start({ ...h.input, sessionId: 'second' })
+  assert.deepEqual(created[1], { sessionId: 'second', chatId: second.id })
+  assert.equal(created.length, 2)
+})
