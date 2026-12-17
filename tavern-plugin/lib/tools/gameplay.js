@@ -11,6 +11,7 @@ export function registerGameplayTools({
   markModToolUsed,
   activeTurnOf,
   chatForSession,
+  chatHeaderForSession,
   isBackground,
   readChatCard = async () => undefined,
   foregroundRecallScopes,
@@ -21,7 +22,7 @@ export function registerGameplayTools({
   // card the game plays with; results(exec) the tool's own earlier results on the game's current branch;
   // variables(chat) the game's latest settled MVU stat_data and the turn it belongs to ({snapshot, turn}): results of later turns
   // are not in it yet.
-  for (const tool of modTools) tools.register(defineTool(tool.create({ activeTurnOf, chatForSession, isBackground,
+  for (const tool of modTools) tools.register(defineTool(tool.create({ activeTurnOf, chatForSession, chatHeaderForSession, isBackground,
     authorize: async chat => { const from = cardOffer(tool, await readChatCard(chat)); return from === 'card' || (from === null && authorizeMod(tool.modId, chat)) },
     markUsed: chat => markModToolUsed(chat, tool.name),
     readCard: chat => readChatCard(chat), results: exec => surfaceToolResults(exec?.agent?.session, tool.name, activeTurnOf(exec)),

@@ -14,7 +14,7 @@ export const DICE_TOOL = {
   }
 }
 
-export function createDiceTool({ activeTurnOf, chatForSession, isBackground, authorize = async () => true, markUsed = async () => {}, storyUnitsBefore = () => 0 }) {
+export function createDiceTool({ activeTurnOf, chatForSession, chatHeaderForSession, isBackground, authorize = async () => true, markUsed = async () => {}, storyUnitsBefore = () => 0 }) {
   return {
     ...DICE_TOOL,
     output: {
@@ -32,7 +32,9 @@ export function createDiceTool({ activeTurnOf, chatForSession, isBackground, aut
       const sessionId = exec?.agent?.session?.id
       const turn = activeTurnOf(exec)
       if (!sessionId || !turn || isBackground(sessionId)) throw new Error('tavern_roll requires an active foreground story/script turn')
-      const chat = await chatForSession(sessionId)
+      const chat = chatHeaderForSession
+        ? await chatHeaderForSession(sessionId, ['id', 'mode', 'cardPath', 'cardDefinitionSnapshot', 'usedModTools'])
+        : await chatForSession(sessionId)
       if (!chat || !['story', 'script'].includes(chat.mode || 'story') || activeTurnOf(exec) !== turn || exec.signal?.aborted) {
         throw new Error('tavern_roll requires an active foreground story/script turn')
       }

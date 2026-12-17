@@ -3613,6 +3613,7 @@ export async function apply(ctx, config) {
       markModToolUsed: (chat, name) => updateChatHeader(chat.id, ['usedModTools'], current => ({ ...current, usedModTools: [...new Set([...(current.usedModTools || []), name])] })),
       activeTurnOf,
       chatForSession,
+      chatHeaderForSession,
       isBackground: sessionId => backgroundAgentRunner.owns(sessionId),
       readChatCard,
       foregroundRecallScopes,
