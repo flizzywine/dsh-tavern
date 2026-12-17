@@ -1493,6 +1493,8 @@
   "cardActions.be8fccdd": "Save a Copy",
   "cardActions.d58df265": "Reference in Chat",
   "cardActions.fca14d53": "Delete “{p0}” from the Character Card Library?",
+  "cardDrop.sub": "Supports PNG, JSON, CHARX, DSHCARD, and card ZIP files. You can drop multiple files at once.",
+  "cardDrop.title": "Drop to import character cards",
   "cardLibrary.0008af30": "{p0} stage · {p1} worldbooks",
   "cardLibrary.00df3a5b": "Not found in script library",
   "cardLibrary.014d186f": "Packing the current card, cover, plugins, and assets and encrypting…",

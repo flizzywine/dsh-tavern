@@ -793,84 +793,19 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-body-edit .dsh-tavern-question-free { order: -1; margin: 0; padding: 5px 12px; border-radius: 999px; }
 .dsh-tavern-debug-open { border-style: dashed; }
 
-/* ---------- Card picker: cover grid ---------- */
+/* ---------- Card picker: native DSH masonry gallery ---------- */
 .dsh-tavern-picker-overlay { background: var(--fk-s-modal-veil); }
 .dsh-tavern-card-picker {
-  border-color: var(--fork-hairline);
+  border-color: var(--dsw-alias-border-l2, var(--fork-hairline));
   border-radius: 16px;
-  background: var(--fork-surface);
+  background: var(--dsw-alias-bg-base, var(--fork-surface));
   box-shadow: var(--dsw-shadow-lv3);
 }
-.dsh-tavern-card-picker-head { gap: 8px; margin-bottom: 12px; font-size: 15px; font-weight: 600; }
+.dsh-tavern-card-picker-head { gap: 8px; margin-bottom: 10px; font-size: 15px; font-weight: 600; }
 .dsh-tavern-card-pick { border-radius: 10px; }
 .dsh-tavern-card-pick:hover:not(:disabled) { border-color: transparent; background: var(--fork-hover); }
 .dsh-tavern-card-pick.selected { border-color: var(--fork-accent); background: var(--fork-accent-soft); }
 .dsh-tavern-card-pick b { color: var(--fork-ink); font-weight: 600; }
-
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] {
-  width: min(980px, calc(100vw - 48px));
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  align-content: start;
-  /* Tiles size to cover + copy; no row stretching into empty space. */
-  align-items: start;
-  gap: 14px;
-  padding: 22px;
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] > :not(.dsh-tavern-card-pick-wrap) { grid-column: 1 / -1; }
-/* Upstream grey helper sentence above the grid; the empty state uses .dsh-tavern-empty. */
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] > .dsh-tavern-side-empty { display: none; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick-wrap { min-width: 0; align-items: flex-start; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--fork-hairline);
-  border-radius: 12px;
-  background: var(--fork-surface-2);
-  transition: transform 180ms var(--fork-ease), box-shadow 180ms var(--fork-ease), border-color 180ms var(--fork-ease);
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick:hover:not(:disabled) {
-  transform: translateY(-2px);
-  border-color: var(--dsw-alias-border-l3);
-  background: var(--fork-surface-2);
-  box-shadow: var(--dsw-shadow-lv3);
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-thumb {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 4;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  object-fit: cover;
-  object-position: center top;
-  background: var(--fork-hover);
-}
-/* No-cover cards: the upstream initial placeholder fills the same 3:4 box, centred on a tint. */
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-thumb.placeholder {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  margin: 0;
-  border: 0;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--fork-accent) 22%, var(--fk-current-bgSolid, Canvas)), color-mix(in srgb, var(--fork-accent) 7%, var(--fk-current-bgSolid, Canvas)));
-  color: var(--fork-accent);
-  font-family: var(--fork-font-ui);
-  font-size: 44px;
-  font-weight: 600;
-  line-height: 1;
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy b { font-size: var(--fork-fs-body); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy > span { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy > span[title] { display: none; }
 
 /* ==========================================================================
    Card Stage

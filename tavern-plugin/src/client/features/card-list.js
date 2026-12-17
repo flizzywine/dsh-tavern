@@ -174,11 +174,12 @@
 				return h("div", { className: "dsh-tavern-card-batch-dock" },
 					notice ? h("div", { role: "status", className: "dsh-tavern-card-batch-notice" }, notice) : null,
 					h("div", { className: "dsh-tavern-card-batch", role: "toolbar", "aria-label": (globalThis.__dshTavernT?.("common.83c68005") ?? "多选") },
-						h("button", { type: "button", className: "dsh-tavern-btn quiet dsh-tavern-card-batch-exit", disabled: busy, "aria-label": (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选"), title: (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选"), onClick: reset }, "✕"),
+						dshCardIconButton({ icon: dshCardIcon("close", 14), disabled: busy, className: "dsh-tavern-card-batch-exit", label: (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选"), onClick: reset }),
 						h("span", { className: "dsh-tavern-card-batch-count" }, selected.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.ecf401e4", { p0: selected.length }) : ("已选 " + selected.length + " 张")) : (globalThis.__dshTavernT?.("cardList.f43e0937") ?? "点卡片选择")),
-						h("button", { type: "button", className: "dsh-tavern-btn quiet", disabled: busy || !visible.length, onClick: toggleAll }, allSelected ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
+						h("span", { className: "dsh-tavern-card-batch-sep", "aria-hidden": true }),
+						dshCardButton({ variant: "ghost", size: "sm", disabled: busy || !visible.length, onClick: toggleAll }, allSelected ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
 						extra || null,
-						h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy || !selected.length, onClick: removeSelected }, running.current ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))));
+						dshCardButton({ variant: "ghost", size: "sm", danger: true, icon: dshCardIcon("trash", 14), disabled: busy || !selected.length, onClick: removeSelected }, running.current ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))));
 			}
 			function checkbox(card) {
 				return managing ? React.createElement("input", {

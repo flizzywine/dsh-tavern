@@ -1,4 +1,152 @@
 // Shared library search, tag filters and editing. Card grids also have stars, sort, columns and multi-selection.
+// Native DSH UI primitive helpers (safe fallback when DshUi is absent in isolated unit tests).
+function dshCardUi() {
+  return typeof DshUi !== 'undefined' && DshUi ? DshUi : null;
+}
+
+// React.forwardRef / React.memo components are objects with $$typeof or render(), not plain functions.
+function dshCardIsComponent(value) {
+  return typeof value === 'function' || (value !== null && typeof value === 'object' && ('$$typeof' in value || typeof value.render === 'function'));
+}
+
+function dshCardHasTooltip() {
+  const ui = dshCardUi();
+  return Boolean(ui && dshCardIsComponent(ui.Tooltip));
+}
+
+const DSH_CARD_ICON_PATHS = {
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.35-4.35',
+  filter: 'M3.5 5h17l-6.6 7.4v5.2l-3.8 1.9v-7.1L3.5 5z',
+  sort: 'M7 15l5 5 5-5M7 9l5-5 5 5',
+  minus: 'M5 12h14',
+  plus: 'M12 5v14M5 12h14',
+  select: 'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2',
+  close: 'M6 6l12 12M18 6L6 18',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  download: 'M12 4v11m0 0l-4-4m4 4l4-4M4 19h16',
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
+  link: 'M10 14a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.5 6.43M14 10a5 5 0 0 0-7.07 0L4.81 12.12a5 5 0 0 0 7.07 7.07l1.62-1.62',
+  trash: 'M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-8 0l1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12',
+  edit: 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z',
+  star: 'M12 3.5l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.02l-5.3 2.79 1.01-5.9-4.29-4.18 5.93-.86L12 3.5z',
+  starFilled: 'M12 3.5l2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 17.02l-5.3 2.79 1.01-5.9-4.29-4.18 5.93-.86L12 3.5z',
+  chevDown: 'M6 9l6 6 6-6',
+  chevRight: 'M9 6l6 6-6 6',
+  chevLeft: 'M15 6l-6 6 6 6',
+  script: 'M6 4h9l4 4v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm8 0v4h4M8 12h8M8 16h5',
+  hash: 'M9 4L7 20M17 4l-2 16M4 9h16M3 15h16'
+};
+
+const DSH_CARD_ICON_MAP = {
+  search: ['IconSearchOutlineRegular'],
+  sort: ['IconChevronsUpDownOutlineRegular'],
+  plus: ['IconPlusOutlineRegular'],
+  select: ['IconChecklistOutlineRegular'],
+  close: ['IconCloseOutlineRegular'],
+  more: ['IconEllipsisOutlineRegular'],
+  check: ['IconCheckOutlineRegular'],
+  download: ['IconDownloadOutlineRegular'],
+  folder: ['IconFolderOpenRegular', 'IconFolderOpenOutlineRegular'],
+  link: ['IconLinkOutlineRegular'],
+  trash: ['IconTrashOutlineRegular'],
+  edit: ['IconEditOutlineRegular'],
+  chevDown: ['IconChevronDownOutlineRegular'],
+  chevRight: ['IconChevronRightOutlineRegular'],
+  script: ['IconPlanOutlineRegular']
+};
+
+function dshCardIcon(name, size = 15, extraClass = '') {
+  const h = React.createElement;
+  const ui = dshCardUi();
+  const candidates = DSH_CARD_ICON_MAP[name];
+  if (ui && candidates) {
+    for (const key of candidates) {
+      if (dshCardIsComponent(ui[key])) {
+        return h(ui[key], { size, width: size, height: size, className: extraClass ? ('dsh-card-ui-icon ' + extraClass) : 'dsh-card-ui-icon', 'aria-hidden': true });
+      }
+    }
+  }
+  const path = DSH_CARD_ICON_PATHS[name] || '';
+  const filled = name === 'starFilled';
+  return h('svg', {
+    className: extraClass ? ('dsh-card-ui-icon ' + extraClass) : 'dsh-card-ui-icon',
+    viewBox: '0 0 24 24', width: size, height: size,
+    fill: filled ? 'currentColor' : 'none',
+    stroke: 'currentColor', strokeWidth: name === 'more' ? 2.4 : 1.75,
+    strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true
+  }, h('path', { d: path }));
+}
+
+function dshCardTooltip(label, child, side = 'bottom') {
+  const ui = dshCardUi();
+  if (!label || !ui || !dshCardIsComponent(ui.Tooltip)) return child;
+  return React.createElement(ui.Tooltip, { label, side, portal: true }, child);
+}
+
+function dshCardButton(props, ...children) {
+  const h = React.createElement;
+  const ui = dshCardUi();
+  const { variant = 'outline', size = 'sm', icon, danger, className = '', ...rest } = props || {};
+  const toneClass = danger ? ' is-danger' : '';
+  const fullClass = ('dsh-card-ui-btn is-' + variant + ' is-' + size + toneClass + (className ? ' ' + className : '')).trim();
+  if (ui && dshCardIsComponent(ui.Button)) {
+    const mappedVariant = variant === 'primary' ? 'primary' : variant === 'ghost' ? 'ghost' : 'outline';
+    return h(ui.Button, Object.assign({ variant: mappedVariant, size, icon, className: fullClass }, rest), ...children);
+  }
+  return h('button', Object.assign({ type: 'button', className: fullClass }, rest),
+    icon ? h('span', { className: 'dsh-card-ui-btn-icon', 'aria-hidden': true }, icon) : null,
+    ...children);
+}
+
+function dshCardIconButton(props) {
+  const { icon, label, title, active, danger, className = '', tooltipSide = 'bottom', ...rest } = props || {};
+  const cls = ('dsh-card-ui-icon-btn' + (active ? ' is-active' : '') + (danger ? ' is-danger' : '') + (className ? ' ' + className : '')).trim();
+  const tipText = title || label;
+  const hasNativeTip = Boolean(tipText && dshCardHasTooltip());
+  const btn = dshCardButton(Object.assign({
+    variant: 'ghost', size: 'sm', className: cls,
+    'aria-label': label,
+    title: hasNativeTip ? undefined : tipText,
+    'data-on': active ? true : undefined
+  }, rest), icon);
+  return dshCardTooltip(tipText, btn, tooltipSide);
+}
+
+function dshCardInput(props) {
+  const h = React.createElement;
+  const ui = dshCardUi();
+  const { className = '', ...rest } = props || {};
+  if (ui && dshCardIsComponent(ui.Input)) {
+    const hostClass = ('dsh-card-ui-input-host' + (className ? ' ' + className : '')).trim();
+    return h(ui.Input, Object.assign({ className: hostClass }, rest));
+  }
+  const fullClass = ('dsh-card-ui-input' + (className ? ' ' + className : '')).trim();
+  return h('input', Object.assign({ className: fullClass }, rest));
+}
+
+function dshCardPill(props, ...children) {
+  const h = React.createElement;
+  const ui = dshCardUi();
+  const { active, className = '', ...rest } = props || {};
+  const fullClass = ('dsh-card-ui-pill' + (active ? ' is-active' : '') + (className ? ' ' + className : '')).trim();
+  if (ui && dshCardIsComponent(ui.Pill)) {
+    return h(ui.Pill, Object.assign({ active: Boolean(active), className: fullClass }, rest), ...children);
+  }
+  return h('button', Object.assign({ type: 'button', className: fullClass, 'aria-pressed': Boolean(active) }, rest), ...children);
+}
+
+function dshCardTag(props, ...children) {
+  const h = React.createElement;
+  const ui = dshCardUi();
+  const { tone = 'quiet', className = '', ...rest } = props || {};
+  const fullClass = ('dsh-card-ui-tag' + (className ? ' ' + className : '')).trim();
+  if (ui && dshCardIsComponent(ui.Tag)) {
+    return h(ui.Tag, Object.assign({ tone, className: fullClass }, rest), ...children);
+  }
+  return h('span', Object.assign({ className: fullClass }, rest), ...children);
+}
+
 const TAVERN_CARD_SORTS = [
   { value: 'auto', label: (globalThis.__dshTavernT?.("common.4afad877") ?? "自动") }, { value: 'played', label: (globalThis.__dshTavernT?.("cardOrganization.c9a4fa4f") ?? "最近游玩") },
   { value: 'name', label: (globalThis.__dshTavernT?.("common.364bd1bf") ?? "名字") }, { value: 'imported', label: (globalThis.__dshTavernT?.("cardOrganization.86e07167") ?? "导入时间") }
@@ -69,13 +217,13 @@ function readTavernCardFilter(place) {
 function TavernCardTagChecklist({ tags, state, onToggle, onCreate, disabled, title, onBack, tagLabel = (globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签") }) {
   const h = React.createElement, [draft, setDraft] = React.useState('');
   return h(React.Fragment, null,
-    title ? h('div', { className: 'dsh-tavern-card-tag-title' }, onBack ? h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("common.11d02415") ?? "返回"), onClick: onBack }, '‹') : null, h('span', null, title)) : null,
+    title ? h('div', { className: 'dsh-tavern-card-tag-title' }, onBack ? dshCardIconButton({ icon: dshCardIcon('chevLeft', 14), label: (globalThis.__dshTavernT?.("common.11d02415") ?? "返回"), className: 'dsh-tavern-card-tag-back', onClick: onBack }) : null, h('span', null, title)) : null,
     tags.map(tag => {
       const on = state(tag);
       return h('button', { key: tag, type: 'button', role: 'menuitemcheckbox', className: 'fork-inline-option ap-menu-item dsh-tavern-card-tag-option', 'aria-checked': on === 'mixed' ? 'mixed' : Boolean(on), disabled,
         onClick: () => onToggle(tag, on !== true) }, h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, on === true ? '✓' : on === 'mixed' ? '–' : ''), h('span', null, tag));
     }),
-    h('input', { className: 'dsh-tavern-card-tag-new', value: draft, maxLength: 40, disabled, placeholder: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.40d53663", { p0: tagLabel }) : ('新建' + tagLabel + '，回车添加')), 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)),
+    dshCardInput({ className: 'dsh-tavern-card-tag-new', value: draft, maxLength: 40, disabled, placeholder: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.40d53663", { p0: tagLabel }) : ('新建' + tagLabel + '，回车添加')), 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)),
       onChange: event => setDraft(event.target.value),
       onKeyDown: event => {
         if (event.key !== 'Enter' || event.nativeEvent?.isComposing || !draft.trim()) return;
@@ -223,47 +371,103 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       onClick: () => popup.setOpen(!popup.open),
       onKeyDown: event => { if (event.key === 'ArrowDown' && !popup.open) { event.preventDefault(); popup.setOpen(true); } } }, props), ...children);
   }
-  // The row above the grid, the stage library's toolbar (舞台素材): search · tag filter · sort · − columns ＋ · 多选,
-  // then the caller's tools (人物卡库's 导入). Quiet icon buttons; only the search keeps a box.
+  // Native DSH toolbar: search input · filter · sort · columns stepper · multi-select · extra,
+  // plus a quick-filter pill strip below for one-click All / Starred / Tag switching.
   function toolbar(extra) {
     const sortLabel = TAVERN_CARD_SORTS.find(item => item.value === sort).label;
-    const glyph = name => h(packUi.Glyph, { name });
+    const searchLabel = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c32673a2", { p0: itemLabel }) : ('搜索' + itemLabel));
+    const hasStarred = !scripts && cards.some(card => card.starred);
+    const showPills = !scripts && (tags.length > 0 || hasStarred || active);
+    const ui = dshCardUi();
+    const tagManagerBody = tags.length ? h('div', { className: 'dsh-tavern-group-manager-list' }, tags.map(tag => h('div', { key: tag, className: 'dsh-tavern-group-manager-row' },
+      h('span', null, tag),
+      dshCardButton({ variant: 'ghost', size: 'sm', disabled, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faa99d6d", { p0: tagLabel, p1: tag }) : ('重命名' + tagLabel + '：' + tag)), onClick: () => nameTag(tag) }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")),
+      dshCardButton({ variant: 'ghost', size: 'sm', danger: true, disabled, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.01581586", { p0: tagLabel, p1: tag }) : ('删除' + tagLabel + '：' + tag)), onClick: async () => {
+        const message = scripts ? (globalThis.__dshTavernT?.("cardOrganization.7a53ed1e") ?? "其中的剧本会保留。") : (globalThis.__dshTavernT?.("cardOrganization.f2e22f7c") ?? "只去掉这个标签，人物卡不受影响。");
+        if (await askConfirm(message, { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.20d6b06d", { p0: tagLabel, p1: tag }) : ('删除' + tagLabel + '“' + tag + '”？')), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: scripts ? 'script-group' : 'card-tag' })) submit({ action: 'delete', tag });
+      } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))))) : h(EmptyState, { compact: true, noun: tagLabel });
+    const tagManagerFooter = dshCardButton({ variant: 'outline', size: 'sm', icon: dshCardIcon('plus', 14), disabled, onClick: () => nameTag() },
+      (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)));
+    const filterTip = filterByLabel + '：' + filterLabel;
+    const filterUsesTooltip = !active && dshCardHasTooltip();
+    const filterTrigger = dshCardButton({
+      ref: filterPop.trigger, variant: 'ghost', size: 'sm',
+      className: 'dsh-tavern-card-filter-btn' + (active ? ' is-active' : ''),
+      'data-on': active ? true : undefined,
+      'aria-haspopup': 'menu', 'aria-expanded': filterPop.open,
+      'aria-label': filterTip,
+      title: filterUsesTooltip ? undefined : filterTip,
+      icon: dshCardIcon('filter', 15),
+      onClick: () => filterPop.setOpen(!filterPop.open),
+      onKeyDown: event => { if (event.key === 'ArrowDown' && !filterPop.open) { event.preventDefault(); filterPop.setOpen(true); } }
+    }, active ? h('span', { className: 'dsh-tavern-card-filter-label' }, filterLabel) : null);
+    const sortTrigger = dshCardIconButton({
+      ref: sortPop.trigger, icon: dshCardIcon('sort', 15),
+      active: sort !== 'auto',
+      'aria-haspopup': 'menu', 'aria-expanded': sortPop.open,
+      label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: sortLabel }) : ('排序：' + sortLabel)),
+      onClick: () => sortPop.setOpen(!sortPop.open),
+      onKeyDown: event => { if (event.key === 'ArrowDown' && !sortPop.open) { event.preventDefault(); sortPop.setOpen(true); } }
+    });
     return h(React.Fragment, null,
-      h('div', { className: 'ap-ui ap-pack-toolbar dsh-tavern-card-organization', ref: scripts ? undefined : measure },
-        h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c32673a2", { p0: itemLabel }) : ('搜索' + itemLabel)), placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"), value: query, onChange: setQuery }),
-        h('span', { className: 'fork-inline-anchor dsh-tavern-card-filter', ref: filterPop.root, onKeyDown: filterPop.keys },
-          popupButton(filterPop, { className: 'ap-kind-menu', 'data-on': active ? true : undefined, 'aria-label': filterByLabel + '：' + filterLabel, title: filterByLabel + '：' + filterLabel },
-            glyph('filter'), active ? h('span', { className: 'dsh-tavern-card-filter-label' }, filterLabel) : null),
-          filterPop.open ? filterPop.layer({ className: 'fork-inline-pop dsh-tavern-card-filter-pop', role: 'menu', 'aria-label': filterByLabel, onKeyDown: inlineMenuKeys },
-            ...filterRows()) : null),
-          scripts ? null : h('span', { className: 'fork-inline-anchor', ref: sortPop.root, onKeyDown: sortPop.keys },
-            popupButton(sortPop, { className: 'ap-icon-button', 'data-on': sort !== 'auto' ? true : undefined, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: sortLabel }) : ('排序：' + sortLabel)), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: sortLabel }) : ('排序：' + sortLabel)) }, glyph('sort')),
-            sortPop.open ? sortPop.layer({ className: 'fork-inline-pop', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"), onKeyDown: inlineMenuKeys },
-              TAVERN_CARD_SORTS.map(item => h('button', { key: item.value, type: 'button', role: 'menuitemradio', className: 'fork-inline-option', 'aria-checked': sort === item.value,
-                onClick: () => { setSort(item.value); sortPop.close(true); } },
-                h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, sort === item.value ? '✓' : ''), h('span', null, item.label)))) : null),
-          !scripts && fit > 2 ? h('span', { className: 'dsh-tavern-card-columns', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.8055bbff") ?? "每行张数") },
-            h('button', { type: 'button', className: 'ap-icon-button', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.a82f3b62") ?? "每行少一张"), title: (globalThis.__dshTavernT?.("cardOrganization.a82f3b62") ?? "每行少一张"), disabled: columns <= 2, onClick: () => setColumns(columns - 1) }, glyph('minus')),
-            h('output', { 'aria-live': 'polite', title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.180d0b01", { p0: columns }) : ('每行 ' + columns + ' 张')) }, String(columns)),
-            h('button', { type: 'button', className: 'ap-icon-button', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.b7695d26") ?? "每行多一张"), title: (globalThis.__dshTavernT?.("cardOrganization.b7695d26") ?? "每行多一张"), disabled: columns >= fit, onClick: () => setColumns(columns + 1) }, glyph('plus'))) : null,
-          typeof batch.begin === 'function' ? h('button', { type: 'button', className: 'ap-icon-button', 'aria-pressed': Boolean(batch.managing), disabled: busy,
-            'aria-label': (globalThis.__dshTavernT?.("common.83c68005") ?? "多选"), title: (globalThis.__dshTavernT?.("cardOrganization.b1e20166") ?? "多选（也可以 Ctrl+点卡片）"), onClick: () => batch.managing ? batch.reset() : batch.begin() }, glyph('select')) : null,
-        extra || null),
-      managing ? h('dialog', { className: 'dsh-tavern-group-manager', 'aria-label': manageLabel,
-        ref: element => { if (element && !element.open) element.showModal(); },
-        onCancel: () => setManaging(false), onClick: event => { if (event.target === event.currentTarget && !disabled) setManaging(false); }
-      }, h('div', { className: 'dsh-tavern-group-manager-content' },
-        h('div', { className: 'dsh-tavern-group-manager-head' }, h('h3', null, manageLabel),
-          h('button', { className: 'dsh-tavern-btn', onClick: () => setManaging(false) }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
-        tags.length ? tags.map(tag => h('div', { key: tag, className: 'dsh-tavern-group-manager-row' },
-          h('span', null, tag),
-          h('button', { className: 'dsh-tavern-btn', disabled, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faa99d6d", { p0: tagLabel, p1: tag }) : ('重命名' + tagLabel + '：' + tag)), onClick: () => nameTag(tag) }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")),
-          h('button', { className: 'dsh-tavern-btn danger', disabled, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.01581586", { p0: tagLabel, p1: tag }) : ('删除' + tagLabel + '：' + tag)), onClick: async () => {
-            const message = scripts ? (globalThis.__dshTavernT?.("cardOrganization.7a53ed1e") ?? "其中的剧本会保留。") : (globalThis.__dshTavernT?.("cardOrganization.f2e22f7c") ?? "只去掉这个标签，人物卡不受影响。");
-            if (await askConfirm(message, { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.20d6b06d", { p0: tagLabel, p1: tag }) : ('删除' + tagLabel + '“' + tag + '”？')), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: scripts ? 'script-group' : 'card-tag' })) submit({ action: 'delete', tag });
-          } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")))) : h(EmptyState, { compact: true, noun: tagLabel }),
-        h('div', { className: 'dsh-tavern-group-manager-footer' },
-          h('button', { type: 'button', className: 'dsh-tavern-card-tag-add', disabled, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.faac09ce", { p0: tagLabel }) : ('新建' + tagLabel)), onClick: () => nameTag() }, '＋')))) : null);
+      h('div', { className: 'dsh-tavern-card-org-wrap', ref: scripts ? undefined : measure },
+        h('div', { className: 'dsh-tavern-card-organization' },
+          h('div', { className: 'dsh-tavern-card-search' },
+            h('span', { className: 'dsh-tavern-card-search-icon', 'aria-hidden': true }, dshCardIcon('search', 15)),
+            dshCardInput({
+              type: 'search', role: 'searchbox', className: 'dsh-tavern-card-search-input',
+              'aria-label': searchLabel, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),
+              value: query, onChange: event => setQuery(event.target.value)
+            }),
+            query ? dshCardIconButton({
+              icon: dshCardIcon('close', 13), className: 'dsh-tavern-card-search-clear',
+              label: (globalThis.__dshTavernT?.("common.a6d3de0e") ?? "清空"),
+              onClick: () => setQuery('')
+            }) : null),
+          h('div', { className: 'dsh-tavern-card-org-controls' },
+            h('span', { className: 'fork-inline-anchor dsh-tavern-card-filter', ref: filterPop.root, onKeyDown: filterPop.keys },
+              active ? filterTrigger : dshCardTooltip(filterByLabel + '：' + filterLabel, filterTrigger),
+              filterPop.open ? filterPop.layer({ className: 'fork-inline-pop dsh-tavern-card-filter-pop dsh-card-native-menu', role: 'menu', 'aria-label': filterByLabel, onKeyDown: inlineMenuKeys },
+                ...filterRows()) : null),
+            scripts ? null : h('span', { className: 'fork-inline-anchor', ref: sortPop.root, onKeyDown: sortPop.keys },
+              sortTrigger,
+              sortPop.open ? sortPop.layer({ className: 'fork-inline-pop dsh-card-native-menu', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"), onKeyDown: inlineMenuKeys },
+                TAVERN_CARD_SORTS.map(item => h('button', { key: item.value, type: 'button', role: 'menuitemradio', className: 'fork-inline-option', 'aria-checked': sort === item.value,
+                  onClick: () => { setSort(item.value); sortPop.close(true); } },
+                  h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, sort === item.value ? '✓' : ''), h('span', null, item.label)))) : null),
+            !scripts && fit > 2 ? h('span', { className: 'dsh-tavern-card-columns', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.8055bbff") ?? "每行张数") },
+              dshCardIconButton({ icon: dshCardIcon('minus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.a82f3b62") ?? "每行少一张"), disabled: columns <= 2, onClick: () => setColumns(columns - 1) }),
+              h('output', { 'aria-live': 'polite', title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.180d0b01", { p0: columns }) : ('每行 ' + columns + ' 张')) }, String(columns)),
+              dshCardIconButton({ icon: dshCardIcon('plus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.b7695d26") ?? "每行多一张"), disabled: columns >= fit, onClick: () => setColumns(columns + 1) })) : null,
+            typeof batch.begin === 'function' ? dshCardIconButton({
+              icon: dshCardIcon('select', 15), active: Boolean(batch.managing), 'aria-pressed': Boolean(batch.managing), disabled: busy,
+              label: (globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),
+              title: (globalThis.__dshTavernT?.("cardOrganization.b1e20166") ?? "多选（也可以 Ctrl+点卡片）"),
+              onClick: () => batch.managing ? batch.reset() : batch.begin()
+            }) : null,
+            extra || null)),
+        showPills ? h('div', { className: 'dsh-tavern-card-pills', role: 'group', 'aria-label': filterByLabel },
+          dshCardPill({ active: !active, onClick: () => setFilter(previous => Object.assign({}, TAVERN_CARD_FILTER_NONE, { match: previous.match })) }, allLabel),
+          hasStarred || filter.starred ? dshCardPill({ active: filter.starred, onClick: () => toggle('starred') },
+            dshCardIcon(filter.starred ? 'starFilled' : 'star', 12, 'dsh-card-pill-star'), starLabel) : null,
+          tags.map(tag => dshCardPill({ key: tag, active: filter.tags.includes(tag), onClick: () => toggle('tag', tag) }, tag)),
+          tags.length > 0 ? dshCardPill({ active: filter.untagged, onClick: () => toggle('untagged') }, untaggedLabel) : null
+        ) : null),
+      managing ? (ui && dshCardIsComponent(ui.Modal)
+        ? h(ui.Modal, {
+          open: true, onClose: () => { if (!disabled) setManaging(false); },
+          title: manageLabel, closeLabel: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),
+          className: 'dsh-tavern-tag-manager-modal',
+          footer: tagManagerFooter
+        }, tagManagerBody)
+        : h('dialog', { className: 'dsh-tavern-group-manager', 'aria-label': manageLabel,
+          ref: element => { if (element && !element.open) element.showModal(); },
+          onCancel: () => setManaging(false), onClick: event => { if (event.target === event.currentTarget && !disabled) setManaging(false); }
+        }, h('div', { className: 'dsh-tavern-group-manager-content' },
+          h('div', { className: 'dsh-tavern-group-manager-head' }, h('h3', null, manageLabel),
+            dshCardButton({ variant: 'ghost', size: 'sm', onClick: () => setManaging(false) }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
+          tagManagerBody,
+          h('div', { className: 'dsh-tavern-group-manager-footer' }, tagManagerFooter)))) : null);
   }
   // The selection bar's own actions: 标签 (on for all / off for all / – some) and 收藏.
   function batchActions() {
@@ -277,15 +481,24 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
     const none = disabled || !chosen.length;
     return h(React.Fragment, null,
       h('span', { className: 'fork-inline-anchor', ref: batchTagPop.root, onKeyDown: batchTagPop.keys },
-        popupButton(batchTagPop, { className: 'dsh-tavern-btn', disabled: none }, (globalThis.__dshTavernT?.("cardOrganization.6599ceba") ?? "标签 ⌄")),
-        batchTagPop.open ? batchTagPop.layer({ className: 'fork-inline-pop dsh-tavern-card-tag-pop', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.13616d32") ?? "所选人物卡的标签"), onKeyDown: inlineMenuKeys },
+        dshCardButton({
+          ref: batchTagPop.trigger, variant: 'ghost', size: 'sm', disabled: none,
+          'aria-haspopup': 'menu', 'aria-expanded': batchTagPop.open,
+          onClick: () => batchTagPop.setOpen(!batchTagPop.open),
+          onKeyDown: event => { if (event.key === 'ArrowDown' && !batchTagPop.open) { event.preventDefault(); batchTagPop.setOpen(true); } }
+        }, (globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签"), dshCardIcon('chevDown', 13)),
+        batchTagPop.open ? batchTagPop.layer({ className: 'fork-inline-pop dsh-tavern-card-tag-pop dsh-card-native-menu', role: 'menu', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.13616d32") ?? "所选人物卡的标签"), onKeyDown: inlineMenuKeys },
           h(TavernCardTagChecklist, { tags, state, disabled,
             onToggle: (tag, on) => submit({ action: 'cards', paths: batch.paths, [on ? 'addTags' : 'removeTags']: [tag] }),
             onCreate: name => createAndTag(batch.paths, name) })) : null),
-      h('button', { type: 'button', className: 'dsh-tavern-btn', disabled: none, onClick: () => {
-        const starred = !chosen.every(card => card.starred);
-        submit({ action: 'cards', paths: batch.paths, starred });
-      } }, chosen.length && chosen.every(card => card.starred) ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏")));
+      dshCardButton({
+        variant: 'ghost', size: 'sm', disabled: none,
+        icon: dshCardIcon(chosen.length && chosen.every(card => card.starred) ? 'starFilled' : 'star', 14),
+        onClick: () => {
+          const starred = !chosen.every(card => card.starred);
+          submit({ action: 'cards', paths: batch.paths, starred });
+        }
+      }, chosen.length && chosen.every(card => card.starred) ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏")));
   }
   // The floating selection bar (render it after the grid).
   function batchBar() { return batch.managing ? batch.toolbar(visible, batchActions()) : null; }
@@ -312,7 +525,7 @@ function TavernLibraryItemTags({ card, organization }) {
     h('button', { ref: popup.trigger, type: 'button', className: 'dsh-tavern-card-tagline' + (tags.length ? '' : ' is-empty'), disabled: organization.disabled,
       'aria-label': tags.length ? tagLabel + '：' + tags.join('、') + '，' + editLabel : editLabel, title: editLabel, 'aria-haspopup': 'menu', 'aria-expanded': popup.open,
       onClick: () => popup.setOpen(!popup.open) },
-      h(packUi.Glyph, { name: 'hash' }),
+      dshCardIcon('hash', 14),
       tags.length ? tags.map(tag => h('span', { key: tag, className: 'dsh-tavern-card-tagline-tag' }, tag)) : h('span', null, editLabel)),
     popup.open ? popup.layer({ className: 'fork-inline-pop dsh-tavern-card-tag-pop', role: 'menu', 'aria-label': tagLabel, onKeyDown: inlineMenuKeys }, organization.tagChecklist(card)) : null);
 }

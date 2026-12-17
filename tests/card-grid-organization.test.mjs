@@ -170,9 +170,51 @@ test('当前列表里每张都有的标签不在卡上显示：只筛一个、�
   assert.deepEqual(shown(ui), { 甲: '', 乙: '' }, '同人 且 待玩：两个都不显示')
   assert.equal(label(ui), '同人 且 待玩', '筛选按钮写出被隐藏的条件')
   pick(ui, '全部').props.onClick(); ui = render()
-  nodes(ui.toolbar()).find(node => node.type === 'PackSearchBox').props.onChange('丁'); ui = render()
+  const searchBox = tree => nodes(tree).find(node => node.props?.role === 'searchbox')
+  searchBox(ui.toolbar()).props.onChange({ target: { value: '丁' } }); ui = render()
   assert.deepEqual(shown(ui), { 丁: '待玩' }, '只剩一张：标签照常显示')
-  nodes(ui.toolbar()).find(node => node.type === 'PackSearchBox').props.onChange('.json'); ui = render()
+  searchBox(ui.toolbar()).props.onChange({ target: { value: '.json' } }); ui = render()
   pick(ui, '待玩').props.onClick(); ui = render()
   assert.deepEqual(shown(ui), { 甲: '同人', 乙: '同人', 丁: '' }, '搜索加筛选后的这批卡里待玩人人都有')
+})
+
+test('快捷筛选胶囊条支持一键切换收藏、标签与全部', async () => {
+  const { render, flush } = harness(cards)
+  await flush()
+  let ui = render()
+  const pill = (tree, name) => nodes(tree).find(node => typeof node.props?.className === 'string' && node.props.className.includes('dsh-card-ui-pill') && text(node).endsWith(name))
+  pill(ui.toolbar(), '收藏').props.onClick(); ui = render()
+  assert.deepEqual(ui.visible.map(card => card.path), ['a.json'])
+  pill(ui.toolbar(), '待玩').props.onClick(); ui = render()
+  assert.deepEqual(ui.visible.map(card => card.path), ['a.json', 'b.png'])
+  pill(ui.toolbar(), '全部').props.onClick(); ui = render()
+  assert.deepEqual(ui.visible.map(card => card.path), ['a.json', 'b.png', 'c.json'])
+})
+
+test('支持 React.forwardRef 形态的 DshUi 组件，且 Tooltip 启用 portal 并避免原生 title 重复', () => {
+  const forwardRef = name => ({ $$typeof: Symbol.for('react.forward_ref'), render: () => name })
+  const FakeButton = forwardRef('Button')
+  const FakeInput = forwardRef('Input')
+  const FakeTooltip = forwardRef('Tooltip')
+  const FakeModal = forwardRef('Modal')
+  const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat() })
+  const context = {
+    React: { createElement: h, Fragment: 'Fragment' },
+    DshUi: { Button: FakeButton, Input: FakeInput, Tooltip: FakeTooltip, Modal: FakeModal }
+  }
+  const { dshCardIsComponent, dshCardButton, dshCardIconButton, dshCardInput } = vm.runInNewContext(
+    source + '; ({ dshCardIsComponent, dshCardButton, dshCardIconButton, dshCardInput })', context
+  )
+  assert.equal(dshCardIsComponent(FakeButton), true)
+  assert.equal(dshCardIsComponent(FakeModal), true)
+  assert.equal(dshCardIsComponent({}), false)
+  assert.equal(dshCardButton({ variant: 'primary' }, '保存').type, FakeButton)
+  const inputNode = dshCardInput({ className: 'dsh-tavern-card-search-input', type: 'search' })
+  assert.equal(inputNode.type, FakeInput)
+  assert.ok(inputNode.props.className.includes('dsh-card-ui-input-host'))
+  const tipNode = dshCardIconButton({ icon: 'x', label: '排序', onClick() {} })
+  assert.equal(tipNode.type, FakeTooltip)
+  assert.equal(tipNode.props.portal, true)
+  assert.equal(tipNode.children[0].type, FakeButton)
+  assert.equal(tipNode.children[0].props.title, undefined)
 })
