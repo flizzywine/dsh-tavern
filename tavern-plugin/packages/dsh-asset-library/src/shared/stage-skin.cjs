@@ -419,7 +419,7 @@ const skinMenuGroups = skinObject({captions:skinObject(Object.fromEntries(STAGE_
     // card: each group on its own card - the image nine-sliced behind the group's caption
     // and tiles (slice image px, out [top, right, bottom, left] design px past them), the caption a tab on its top edge.
     rule:skinImage,card:value => skinObject({image:skinImage,slice:skinSliceEdges,out:skinArray(skinNumber(0,1024),4,4)},['image','slice','out'])(value),
-    // align start: the caption quiet words at the
+    // align start (owner 12-09 「你不觉得很重复吗？」: not a fourth ribbon under the title's): the caption quiet words at the
     // group's top-left - inside its card, past its rounded corner - instead of centred.
     align:skinEnum(['center','start']),
     plate:skinImage,font:skinNumber(8,256),ink:skinColor,ground:skinColor,gap:skinNumber(0,512)},['captions','font']);
