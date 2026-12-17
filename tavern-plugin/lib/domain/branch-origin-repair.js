@@ -15,11 +15,12 @@ function str(value) {
  * @param options.loadCatalog - resolves the host session format catalog.
  * @param options.isLive - whether the host still holds that Session (never rewrite one).
  * @param options.ownsChat - whether the Session is one of Tavern's own conversations.
+ * @param options.acquireWriteLease - acquire the host's JSONL write lease for a rewrite, if available.
  * @param options.listSessions - optional host Session listing for the startup sweep.
  * @param options.logger - logger for the one line a successful pass prints.
  * @returns `{ ensure, sweep }`: `ensure` repairs one Session once per process.
  */
-export function createBranchOriginRepair({ dataRoot, loadCatalog, isLive = () => false, ownsChat, listSessions, logger = console } = {}) {
+export function createBranchOriginRepair({ dataRoot, loadCatalog, isLive = () => false, ownsChat, acquireWriteLease, listSessions, logger = console } = {}) {
   const done = new Set()
   const running = new Map()
 
@@ -39,9 +40,12 @@ export function createBranchOriginRepair({ dataRoot, loadCatalog, isLive = () =>
     const found = await findSessionDirectory(path.join(path.dirname(dataRoot), 'sessions'), id)
     if (!found.ok) return { ok: false, changed: false, reason: found.reason }
     const file = path.join(found.path, `session.v${catalog.currentVersion}.jsonl.zstd`)
-    const result = await repairBranchOriginFile(file, catalog)
+    const result = await repairBranchOriginFile(file, catalog, id, {
+      canRewrite: () => !isLive(id),
+      acquireLease: acquireWriteLease && (() => acquireWriteLease(id, found.path))
+    })
     // The pass that repairs many branches reports one line of its own (sweep).
-    if (!result.ok) logger.warn?.(`dsh-tavern: 分支 ${id} 的会话头部无法检查：${result.reason}`)
+    if (!result.ok && !result.retry) logger.warn?.(`dsh-tavern: 分支 ${id} 的会话头部无法检查：${result.reason}`)
     return result
   }
 
