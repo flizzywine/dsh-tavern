@@ -7476,7 +7476,7 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
   /* (a phone has no cards: the quiet words take the card's colour, ground, over the veil, a little room above each group) */
   .fork-gal-stage[data-fk-skin-art-menu-group-start][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-group[data-caption] { justify-content: flex-start; padding: .6em 0 0 4px; }
   .fork-gal-stage[data-fk-skin-art-menu-group-start][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-group > b { padding: 0; background: none; color: var(--art-mg-ground, var(--gal-ui-ink)); }
-  /* groups.card / panel on a phone: every cell placed by --ngc / --ngr
+  /* groups.card / panel on a phone (owner 12-09 「似乎是缺一个总的背景？pc不是挺好的吗」): every cell placed by --ngc / --ngr
      (menu.cjs, the phone's cols), each group's card spanning its rows, the panel the list's own padded box - both at the wide design's px scaled as a 1080-high design at half (--mgu), the panel's outset taken as padding so it stays on screen */
   .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list { --mgu: calc(540px / var(--art-screen)); grid-auto-rows: auto; }
   .fork-gal-stage[data-fk-skin-art-menu-group-card][data-fk-skin-art-menu-narrow-cols]:not(.is-film) .fork-gal-menu-list > .fork-gal-menu-item { grid-column: var(--ngc); grid-row: var(--ngr); }
