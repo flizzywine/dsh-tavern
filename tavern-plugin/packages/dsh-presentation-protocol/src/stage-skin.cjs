@@ -202,6 +202,10 @@ const skinNameBand = skinObject({image:skinImage,x:skinPx,y:skinPx,h:skinNumber(
 // plate - its top-left x, y design px from the plate's, size px in the skin's title face, in color (default the plate ink), its own
 // letter spacing (em), upper = set in capitals. A speaker without such an alias has no Latin layer. Wide stages only.
 const skinNameLatin = skinObject({x:skinPx,y:skinPx,size:skinNumber(8,256),color:skinColor,spacing:skinNumber(-0.2,1),upper:value => value === true},['x','y','size']);
+// mood: the line's 差分 (emotion) label on the plate's line after the name (a story screen's affiliation slot) - gap px
+// after the name, size px in color (weight, spacing em), dy px down from the plate's centre line. The label is the resolver's
+// readable emotion name, the default one too; a line without a known emotion shows none.
+const skinNameMood = skinObject({gap:skinNumber(0,512),size:skinNumber(8,256),color:skinColor,weight:skinEnum([400,500,700]),spacing:skinNumber(-0.2,0.5),dy:skinNumber(-256,256)},['size','color']);
 const skinCastEntry = skinObject({box:skinImage,plate:skinImage,band:value => value === false || skinObject({image:skinImage,tail:skinPx},['image'])(value),name:skinObject({fill:skinInk,border:skinColor})});
 const skinCast = value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length <= 32 && Object.entries(value).every(([key,entry]) => skinCastKey(key) && skinCastEntry(entry));
 // the speaker's bust cut from their stage figure. head = where
@@ -763,7 +767,7 @@ const skinArtShape = skinObject({
     nameplate:value => skinObject({x:skinPx,y:skinPx,w:skinNumber(0,4096),h:skinNumber(4,512),font:skinNumber(8,256),stroke:skinNumber(0,16),emblem:skinArray(skinPx,3,3),slot:skinArray(skinPx,3,3),image:skinImage,text:skinNumber(0,4096),weight:skinEnum([400,500,700]),scale:skinScale,
         slice:skinSlice,grow:skinNumber(0,2048),pad:skinArray(skinNumber(0,4096),2,2),
         vertical:vertical => vertical === true,printed:printed => printed === true,sides:skinObject({left:skinNameSide,center:skinNameSide,right:skinNameSide}),
-        halo:skinHalo,initials:skinInitials,lift:skinNumber(-256,256),fill:skinInk,shadow:skinArray(skinNumber(-32,32),2,2),spacing:skinNumber(-0.2,0.5),band:skinNameBand,center:skinNumber(0,4096),rotate:skinNumber(-15,15),narrow:skinEnum(['pill','level','under','on']),wide:skinEnum(['under','on']),lead:value => value === true,tint:value => value === true,axis:skinEnum(['portrait']),latin:skinNameLatin},['x','y','h','font'])(value) && !(value.printed && value.image) && !(value.slice && !value.image) && !((value.grow !== undefined || value.pad) && !value.slice)
+        halo:skinHalo,initials:skinInitials,lift:skinNumber(-256,256),fill:skinInk,shadow:skinArray(skinNumber(-32,32),2,2),spacing:skinNumber(-0.2,0.5),band:skinNameBand,center:skinNumber(0,4096),rotate:skinNumber(-15,15),narrow:skinEnum(['pill','level','under','on']),wide:skinEnum(['under','on']),lead:value => value === true,tint:value => value === true,axis:skinEnum(['portrait']),latin:skinNameLatin,mood:skinNameMood},['x','y','h','font'])(value) && !(value.printed && value.image) && !(value.slice && !value.image) && !((value.grow !== undefined || value.pad) && !value.slice)
         // axis portrait: a level plate's name centred on the
         // shown face's vertical axis, whatever its length (x stays the plate's place on a page without a face).
         && !(value.axis && (value.vertical || value.sides || value.printed))

@@ -1254,6 +1254,9 @@ function GalStage(props) {
     const nameInitials = Boolean(activeSkin?.art?.nameplate?.initials);
     // art.nameplate.latin (bauhaus C01): the speaker's Latin-letter alias as the plate's second layer (figureLatinAlias).
     const nameLatin = Boolean(activeSkin?.art?.nameplate?.latin);
+    // art.nameplate.mood: the plate's mood slot shows the line's 差分 label, the speaker's default one too (the badge without its
+    // speaker leaves the default in); elsewhere the badge marks only a change from the default.
+    const nameMood = Boolean(activeSkin?.art?.nameplate?.mood);
     // where each reading action lives on this stage (stageViews.controls.actionHomes) - the control row or the
     // folded menu control, the skin's drawn buttons, and the Esc menu rows for what has no home on screen.
     const homes = stageViews.controls.actionHomes(activeSkin, narrow), menuFold = homes.fold;
@@ -1951,7 +1954,7 @@ function GalStage(props) {
         return () => clearTimeout(timer);
     }, [insert, auto, picturePaused, skipping, hidden, backlog, configOpen, galleryOpen, pageOpen, menuOpen, pictureShown, insertPageKey]);
     function lineNamePlate(config) {
-        return name ? h(GalNamePlate, { key: name, name, tag: leasing ? current.tag : undefined, badge: leasing ? current.badge : undefined, parts: nameInitials && !film ? galNameParts(name, bubbleCharacter(config, current)) : null, latin: nameLatin && !film ? figureLatin(bubbleCharacter(config, current)) : null, mood: bubbleMoodBadge(current.mood, moodList, config, speaker)?.label, classic, film, ransom, voiceState: voiceBox === "control" || voiceBox === "notice" && voiceState === "error" ? voiceState : "", voiceError, onReplay: replay, onOpenVoice: openSpeakerVoice }) : null;
+        return name ? h(GalNamePlate, { key: name, name, tag: leasing ? current.tag : undefined, badge: leasing ? current.badge : undefined, parts: nameInitials && !film ? galNameParts(name, bubbleCharacter(config, current)) : null, latin: nameLatin && !film ? figureLatin(bubbleCharacter(config, current)) : null, mood: bubbleMoodBadge(current.mood, moodList, config, nameMood ? undefined : speaker)?.label, classic, film, ransom, voiceState: voiceBox === "control" || voiceBox === "notice" && voiceState === "error" ? voiceState : "", voiceError, onReplay: replay, onOpenVoice: openSpeakerVoice }) : null;
     }
     // Portraits retain historical stage actor keys; the card speaker identifies the same figure by ref.
     function avatarOf(entry) { return stageViews.speaker.avatarOf(lineConfig, pack.avatars, portraits, entry); }

@@ -122,8 +122,11 @@ export function stageHostScript() {
     // render is the core's real figure composition (gal-stage.js passes packFigureRenderInputs), so cast members reach the scene
     speaker:{character:bubbleCharacter,resolve:(...args)=>figureResolution.resolveFigureName(...args),latin:figureResolution.figureLatinAlias,render:packFigureRenderInputs},
     controller:{useLiveView:()=>({view:{chatId:'session',mode:'story'}}),storyTurn:(_view,turn)=>turn,useCoordination:()=>({}),rpc,phoneCall:()=>null,
-      // the core's resolver and display name; colour as bubbles.js bubbleColor (no mood badges offline)
-      dialogue:{color:character=>character?.color,displayName:bubbleDisplayName,moodBadge:()=>null,moods:()=>[],actor:stageActorCharacter},
+      // the core's resolver and display name; colour as bubbles.js bubbleColor; moods as bubbles.js reads them without builtin
+      // emotions (the built client has none either): the figure's own 差分 rows, a badge for any but the speaker's default
+      dialogue:{color:character=>character?.color,displayName:bubbleDisplayName,actor:stageActorCharacter,
+        moods:(config,alias)=>alias === undefined ? [] : figureBubbleMoods([],bubbleCharacter(config,alias)?.emotions),
+        moodBadge:(word,moods,config,alias)=>{const row=matchBubbleMood(word,moods || []);return row?.label && row.id !== bubbleCharacter(config,alias)?.defaultEmotion ? {label:row.label,color:null} : null;}},
       figures:{layers:createPackSceneLayers,performance:packPerformanceScene,render:packFigureRenderInputs,reactions:packFigureReactions},
       modClients:{slot:()=>[]},narration:stageNarrationPresentation,offstage:()=>new Set(),skinFigures:stageSkinFigures,phoneBeat:()=>null,
       playEvents:{emit:noop}},

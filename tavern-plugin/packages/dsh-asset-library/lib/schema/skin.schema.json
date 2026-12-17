@@ -1665,6 +1665,20 @@
         "spacing": { "type": "number", "minimum": -0.2, "maximum": 1 },
         "upper": { "const": true }
        }
+      },
+      "mood": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": ["size", "color"],
+       "description": "The line's 差分 (emotion) label on the plate's line after the name, as a story screen's affiliation slot: gap design px after the name (default 0), size px in color, weight and letter spacing (em) optional, dy px down from the plate's centre line (negative = up). The label is the figure's readable emotion name through the shared resolver (the default emotion too), never an id; a line without a known emotion shows none. Wide stages (over 640px) only.",
+       "properties": {
+        "gap": { "type": "number", "minimum": 0, "maximum": 512 },
+        "size": { "type": "number", "minimum": 8, "maximum": 256 },
+        "color": { "$ref": "#/$defs/color" },
+        "weight": { "enum": [400, 500, 700] },
+        "spacing": { "type": "number", "minimum": -0.2, "maximum": 0.5 },
+        "dy": { "type": "number", "minimum": -256, "maximum": 256 }
+       }
       }
      },
      "not": {
