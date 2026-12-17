@@ -2387,7 +2387,7 @@
 				onClose: function () { if (!offlineUpdateBusy) setOfflineUpdateReview(null); },
 				foot: h("footer", null,
 					h(packUi.Button, { variant: "primary", disabled: offlineUpdateBusy || !offlineUpdateReview.inspection?.compatible, onClick: function () { void confirmOfflineUpdate(); } }, "确认升级"),
-					h(packUi.Button, { disabled: offlineUpdateBusy, onClick: function () { setOfflineUpdateReview(null); } }, (globalThis.__dshTavernT?.("common.625fb26b") ?? "取消"))
+					h(packUi.Button, { disabled: offlineUpdateBusy, onClick: function () { setOfflineUpdateReview(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))
 				)
 			},
 				h("p", null, "当前版本：v" + (offlineUpdateReview.inspection?.currentVersion || "未知") + " · " + ((offlineUpdateReview.inspection?.currentCommit || "").slice(0, 7) || "未知")),
@@ -2409,7 +2409,7 @@
 				onClose: function () { if (!debugAttachBusy && !busy) setDebugTargetPicker(null); },
 				foot: h("footer", null,
 					h(packUi.Button, { variant: "primary", disabled: debugAttachBusy || busy, onClick: function () { void createNewDebugWorkbenchFromPicker(debugTargetPicker); } }, (globalThis.__dshTavernT?.("sidebar.8c040f7c") ?? "新建调试对话")),
-					h(packUi.Button, { disabled: debugAttachBusy || busy, onClick: function () { setDebugTargetPicker(null); } }, (globalThis.__dshTavernT?.("common.625fb26b") ?? "取消"))
+					h(packUi.Button, { disabled: debugAttachBusy || busy, onClick: function () { setDebugTargetPicker(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))
 				)
 			},
 				h("p", { className: "dsh-tavern-debug-target-hint" }, (globalThis.__dshTavernT?.("sidebar.dcaccd98") ?? "这张人物卡已有工作台对话。可把本局游玩记录附加到已有对话继续调试（会替换该对话原先关联的游玩记录），或新建调试对话。")),

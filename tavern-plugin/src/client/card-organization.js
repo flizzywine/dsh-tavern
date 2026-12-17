@@ -421,7 +421,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
             }),
             query ? dshCardIconButton({
               icon: dshCardIcon('close', 13), className: 'dsh-tavern-card-search-clear',
-              label: (globalThis.__dshTavernT?.("common.a6d3de0e") ?? "清空"),
+              label: (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空"),
               onClick: () => setQuery('')
             }) : null),
           h('div', { className: 'dsh-tavern-card-org-controls' },

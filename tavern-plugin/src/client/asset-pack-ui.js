@@ -146,10 +146,13 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   // kind → owning mod id, e.g. the timer mod's 计时器) follow them — mod id order, then the order listed. KIND_ORDER is
   // the one order every kind list uses (library tabs + 更多, pack-row chips, pack window tabs, setup, add/copy menus).
   // 入场演出 (`entrances`, dsh.entrance/1) - what the stage plays as it opens; 蓝灯 or 关闭.
-  const BUILTIN_KINDS = {figures:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:'CG', props:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格"), other:"其他"};
+  const BUILTIN_KINDS = {figures:()=>(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:()=>(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:()=>'CG', props:()=>(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:()=>(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:()=>(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:()=>(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:()=>(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:()=>(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:()=>(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:()=>(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:()=>(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:()=>(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:()=>(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格"), other:()=>"其他"};
   const MOD_KINDS = modClients.slot('assetKind').map(part=>[part.value[0],part.modId,part.value[1]]);
   const KIND_ORDER = kindOrder(Object.keys(BUILTIN_KINDS), MOD_KINDS);
-  const kinds = Object.fromEntries(KIND_ORDER.map(key => [key, BUILTIN_KINDS[key] ?? MOD_KINDS.find(row => row[0] === key)[2]]));
+  // The host can attach its locale after the asset UI is created.
+  const kinds = Object.defineProperties({}, Object.fromEntries(KIND_ORDER.map(key => [key, {
+    enumerable:true, get:BUILTIN_KINDS[key] ?? (()=>MOD_KINDS.find(row=>row[0]===key)[2])
+  }])));
   // shorter labels for the library's one-row kind filter (full name stays the tab's name).
   const KIND_TAB_LABELS = {skins:(globalThis.__dshTavernT?.("assetPackUi.cd5778ae") ?? "皮肤")};
   const clone = value => JSON.parse(JSON.stringify(value));

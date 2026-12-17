@@ -14,14 +14,14 @@
 //     声音, 「生成形象」 and 「创建人物」, with 「已有人物」 under it (a library figure takes the page's name and 触发词);
 //   3 the 开场设置 section itself (StageOpenings), one greeting at a time; 完成 is always there, 下一段开场白 while more remain.
 // The wizard writes only 素材 (the card pack, its figures) and the card's pack binding; no switch. Auto-open receipts live in the host asset library.
-const STAGE_SETUP_STEPS=[['packs',(globalThis.__dshTavernT?.("assetPackSetupUi.93c42d3f") ?? "挑选素材")],['cast',(globalThis.__dshTavernT?.("assetPackSetupUi.75c5c132") ?? "自定义角色")],['opening',(globalThis.__dshTavernT?.("assetPackSetupUi.88062169") ?? "开场画面")]];
+const STAGE_SETUP_STEPS=[['packs',()=>(globalThis.__dshTavernT?.("assetPackSetupUi.93c42d3f") ?? "挑选素材")],['cast',()=>(globalThis.__dshTavernT?.("assetPackSetupUi.75c5c132") ?? "自定义角色")],['opening',()=>(globalThis.__dshTavernT?.("assetPackSetupUi.88062169") ?? "开场画面")]];
 // The contract's Chinese messages; the transport often carries only the code.
-const STAGE_SETUP_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("assetPackSetupUi.77fba89c") ?? "卡片或素材刚刚被改过，请重新载入后再试。"),NOT_FOUND:(globalThis.__dshTavernT?.("assetPackSetupUi.8b9b7195") ?? "找不到这张卡片。"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackSetupUi.de123b50") ?? "素材或素材库暂时不可用，请重新载入。"),
+const stageSetupErrors=()=>({REVISION_CONFLICT:(globalThis.__dshTavernT?.("assetPackSetupUi.77fba89c") ?? "卡片或素材刚刚被改过，请重新载入后再试。"),NOT_FOUND:(globalThis.__dshTavernT?.("assetPackSetupUi.8b9b7195") ?? "找不到这张卡片。"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackSetupUi.de123b50") ?? "素材或素材库暂时不可用，请重新载入。"),
   INVALID_INPUT:(globalThis.__dshTavernT?.("assetPackSetupUi.41e2b007") ?? "设置内容不正确，请检查后重试。"),UNKNOWN_FIELD:(globalThis.__dshTavernT?.("assetPackSetupUi.41e2b007") ?? "设置内容不正确，请检查后重试。"),INVALID_PATH:(globalThis.__dshTavernT?.("assetPackSetupUi.a5a3d925") ?? "素材文件路径不安全，无法使用。"),LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackSetupUi.254e0a0f") ?? "素材太大或磁盘空间不足。"),
   RECOVERY_REQUIRED:(globalThis.__dshTavernT?.("assetPackSetupUi.5da5ef30") ?? "上次素材保存尚未恢复，请重新启动后再试。"),FORBIDDEN:(globalThis.__dshTavernT?.("assetPackSetupUi.fdbeda4a") ?? "没有访问权限，请重新打开酒馆。"),SETTINGS_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackSetupUi.9e250981") ?? "目录设置暂时不可用。"),DOWNLOAD_FAILED:(globalThis.__dshTavernT?.("assetPackSetupUi.5aa7f429") ?? "下载失败，请重试或更换网址。"),
   INTEGRITY_MISMATCH:(globalThis.__dshTavernT?.("assetPackSetupUi.5d549eac") ?? "素材文件不完整，无法安装。"),FILE_CLOSURE_MISMATCH:(globalThis.__dshTavernT?.("assetPackSetupUi.5d549eac") ?? "素材文件不完整，无法安装。"),SCRIPT_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackSetupUi.3c9a92eb") ?? "请确认安装这个素材包。"),
-  INVALID_ASSET_PACK:(globalThis.__dshTavernT?.("assetPackSetupUi.2663c39f") ?? "素材包校验没有通过，这次修改没有保存。")};
-const stageSetupError=error=>playerErrorText(error,{codes:STAGE_SETUP_ERRORS});
+  INVALID_ASSET_PACK:(globalThis.__dshTavernT?.("assetPackSetupUi.2663c39f") ?? "素材包校验没有通过，这次修改没有保存。")});
+const stageSetupError=error=>playerErrorText(error,{codes:stageSetupErrors()});
 const stageSetupReady=binding=>binding?.service?.apiVersion===2&&(binding.service.capabilities||[]).includes('stage-setup-v1')&&typeof binding.service.getStageSetupStatus==='function';
 // Auto-open, once per card (host receipt; session memory avoids duplicate requests). Two ways in:
 //   - entering 舞台模式 (the chat's 「舞台」 / F12: galEnter → enter()) on a card whose host status says shouldAutoOpen
@@ -169,7 +169,7 @@ function StageSetupSteps({step,onStep}) {
     setTimeout(()=>ref.current?.querySelectorAll('[role=tab]')[next]?.focus?.(),0);};
   return h('div',{ref,className:'ap-pack-kinds ap-wizard-steps'},h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackSetupUi.1a187f30") ?? "设置步骤"),className:'ap-kind-tabs-line',onKeyDown:keys},
     STAGE_SETUP_STEPS.map(([key,label],index)=>h('button',{key,type:'button',role:'tab','data-step':key,'aria-selected':index===step,tabIndex:index===step?0:-1,onClick:()=>onStep(index)},
-      h('span',{className:'ap-wizard-step-no'},index+1),h('span',null,label)))));
+      h('span',{className:'ap-wizard-step-no'},index+1),h('span',null,label())))));
 }
 
 // ---------- 1 挑选素材 ----------
@@ -452,7 +452,7 @@ function newFigureLintText(issues){
 }
 // A failed save in a sentence through the shared playerErrorText (the contract's words for a code, else the host's
 // plain Chinese reason); a failed generation is the shared genFailText.
-const newFigureSaveText=e=>playerErrorText(e,{codes:STAGE_SETUP_ERRORS,fallback:(globalThis.__dshTavernT?.("assetPackSetupUi.885dfead") ?? "没能保存，请再试一次")});
+const newFigureSaveText=e=>playerErrorText(e,{codes:stageSetupErrors(),fallback:(globalThis.__dshTavernT?.("assetPackSetupUi.885dfead") ?? "没能保存，请再试一次")});
 function NewFigurePage({ctx,parent,initialName='',ensurePack,onBack,onCreated,existing}) {
   const {binding}=ctx;
   const [name,setNameState]=React.useState(initialName.trim()),[triggers,setTriggers]=React.useState(()=>newFigureNameForms(initialName)),typed=React.useRef(false);
