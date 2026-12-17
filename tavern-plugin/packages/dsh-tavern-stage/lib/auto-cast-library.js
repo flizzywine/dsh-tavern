@@ -25,7 +25,7 @@ export function createAutoCastLibrary({getLibrary, getReading = () => null}) {
   // before figures came with the standard 差分 has none: the library gives them with its next automatic change (its 人设图), so
   // its lines are counted against those (else they ask for nothing and it is never drawn).
   // A picture is the figure's own whether or not its stage lamp is on: a figure the owner switched off keeps its 立绘, and the
-  // library refuses a second one for the same 差分 (an off figure read as having none, its
+  // library refuses a second one for the same 差分 (bug:autocast-npc-no-sprite: an off figure read as having none, its
   // redrawn 平和 was refused again and again, and that one refusal kept every other picture of the card from landing).
   // enabled: the lamp; the queue draws nothing for a figure that is off.
   const figuresOf = pack => Object.entries(pack?.figures || {}).map(([figureId, figure]) => {
