@@ -326,12 +326,7 @@
 				if (!record.loaded || record.reloading || !record.subscriptionsReady || record.initializationFailed) return Promise.resolve(args);
 				const documentToken = record.token;
 				if (context && typeof context === "object" && context.contextWindow) {
-                    // A bounded event context: recent rows at their absolute ids; older
-                    // rows stay stubs that the history lease reads on demand.
-                    const range = context.contextWindow.historyWindow, helper = context.contextWindow.tavernHelper || {};
-                    const messages = Array.from({ length: Number(range && range.messageCount) || 0 }, function (_, message_id) { return { message_id: message_id, stub: true }; });
-                    for (const row of Array.isArray(helper.messages) ? helper.messages : []) messages[row.message_id] = row;
-                    context = Object.assign({}, helper, { messages: messages });
+                    context = expandTavernOpeningWindow(context.contextWindow).tavernHelper;
                 }
 				if (context && typeof context === "object") {
                     if (context.contextDelta) {
@@ -1052,12 +1047,21 @@
 						if (!currentDocument()) throw new Error((globalThis.__dshTavernT?.("helperScriptRuntime.6265b65d") ?? "脚本运行时已失效"));
 						if (data.eventId && closedEventIds.has(String(data.eventId))) throw Object.assign(new Error((globalThis.__dshTavernT?.("helperScriptRuntime.ec9f16c2") ?? "事件已经结束，已拒绝迟到写入")), { code: "TAVERN_SCRIPT_EVENT_CLOSED" });
 						return Promise.resolve(invoke(data.method, mutationArgs, record.sessionId)).then(async function (result) {
-                            if (!result || !result.contextDelta || !currentDocument()) return result;
+                            if (!result || !currentDocument()) return result;
+                            if (result.contextWindow) {
+                                const context = expandTavernOpeningWindow(result.contextWindow).tavernHelper;
+                                if (isCurrentTavernHelperContext(record.context, context)) {
+                                    record.context = decorateHelperContext(context, record.context);
+                                    syncMvuDataReadiness(record);
+                                }
+                            }
+                            if (!result.contextDelta) return result;
                             const next = applyTavernVariableReceipt(record.context, result.contextDelta);
                             if (next === null) {
-                                const snapshot = await invoke("getTavernHelperContext", result.contextDelta.version === 2 ? {eventId:result.contextDelta.eventId} : {}, record.sessionId);
-                                if (currentDocument()) record.context = decorateHelperContext(snapshot.context, record.context);
-                                return Object.assign({}, result, { contextDelta: undefined, context: snapshot.context });
+                                const snapshot = await invoke("getTavernHelperContext", result.contextDelta.version === 2 ? {eventId:result.contextDelta.eventId} : {openingWindow: 1}, record.sessionId);
+                                const context = snapshot.contextWindow ? expandTavernOpeningWindow(snapshot.contextWindow).tavernHelper : snapshot.context;
+                                if (currentDocument() && context && isCurrentTavernHelperContext(record.context, context)) record.context = decorateHelperContext(context, record.context);
+                                return Object.assign({}, result, { contextDelta: undefined, context: snapshot.context, contextWindow: snapshot.contextWindow });
                             }
                             record.context = next;
                             syncMvuDataReadiness(record);
@@ -1081,11 +1085,12 @@
 				rpcTask.then(function (result) {
 					const openingMvuWrite = data.scriptId === "__dsh_official_mvu__" && record.scripts.has(data.scriptId)
 						&& record.sourceHelper?.openingHost && (!data.eventId || writeOwner?.envelope.name === "CHAT_CHANGED");
+					const incoming = result?.contextWindow?.tavernHelper || result?.context;
 					if (data.method === "updateTavernHelperVariables" && openingMvuWrite && result?.stale && currentDocument()
-						&& result.context?.chatId === record.context.chatId && result.context.lifecycleRevision > mutationArgs.expectedLifecycleRevision) {
+						&& incoming?.chatId === record.context.chatId && incoming.lifecycleRevision > mutationArgs.expectedLifecycleRevision) {
 						// The new opening has replaced the initialization's target. End the
 						// old sandbox and wait for the committed opening before running scripts again.
-						supersededOpening = { chatId: result.context.chatId, lifecycleRevision: result.context.lifecycleRevision };
+						supersededOpening = { chatId: incoming.chatId, lifecycleRevision: incoming.lifecycleRevision };
 						removeRecord(record.id);
 						notifyMutation(record.sessionId, data.method, result);
 						return;
@@ -1105,7 +1110,7 @@
 						syncMvuDataReadiness(record);
 					}
 					reply({ ok: true, result: result });
-					if ((data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "replaceTavernHelperWorldbook" || data.method === "patchTavernHelperWorldbook" || data.method === "createTavernHelperWorldbook" || data.method === "rebindTavernHelperWorldbooks" || data.method === "saveTavernExtensionSettings" || data.method === "saveTavernWorldInfo" || data.method === "saveTavernChatData") && result && !result.transactional && result.updated !== false && result.stale !== true && records.get(record.id) === record) reportMutation(record.sessionId, data.method, result.contextDelta && currentDocument() ? Object.assign({}, result, { context: record.context }) : result);
+					if ((data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "replaceTavernHelperWorldbook" || data.method === "patchTavernHelperWorldbook" || data.method === "createTavernHelperWorldbook" || data.method === "rebindTavernHelperWorldbooks" || data.method === "saveTavernExtensionSettings" || data.method === "saveTavernWorldInfo" || data.method === "saveTavernChatData") && result && !result.transactional && result.updated !== false && result.stale !== true && records.get(record.id) === record) reportMutation(record.sessionId, data.method, (result.contextDelta || result.contextWindow) && currentDocument() ? Object.assign({}, result, { context: record.context }) : result);
 				}, function (error) {
 					reply({ ok: false, error: String(error && error.message || error), errorCode: String(error && error.code || "") });
 				});

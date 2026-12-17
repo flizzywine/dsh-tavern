@@ -93,6 +93,11 @@ export function tavernPromptMessageVariables(chat) {
 
 /** How many trailing Helper floors keep full bodies on a cold getSession. */
 export const HELPER_MESSAGE_COLD_WINDOW = 48
+export const STORY_OPENING_WINDOW = 10
+export const HELPER_MESSAGE_FIELDS = Object.freeze([
+  'role', 'tavernRole', 'tavernHidden', 'name', 'turn', 'greeting', 'swipeId',
+  'swipes', 'projectionText', 'sourceText', 'text', 'variables', 'tavernPluginData'
+])
 
 function tavernHelperRole(source) {
   return source.role === 'tavern-helper'
@@ -275,6 +280,16 @@ export function projectTavernHelperContext(chat, options = {}) {
     result.messagesPending = { from: 0, to: skeletonUntil - 1 }
   }
   return result
+}
+
+/** Window rows travel with absolute floor IDs and an immutable history capability. */
+export function projectTavernHelperWindow(helper, { from, revision, messageCount }, issueHistory) {
+  return {
+    ...helper, stateRevision: revision,
+    messages: helper.messages.map((row, index) => ({ ...row, message_id: from + index })),
+    turnMessageIds: Object.fromEntries(Object.entries(helper.turnMessageIds).map(([turn, index]) => [turn, from + index])),
+    historyAccess: issueHistory({ chatId: helper.chatId, revision, messageCount })
+  }
 }
 
 /** Complete one immutable cold projection only with its entire advertised range. */

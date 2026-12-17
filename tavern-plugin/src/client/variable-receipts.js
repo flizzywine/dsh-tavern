@@ -40,8 +40,10 @@ function applyTavernVariableReceipt(previous, delta) {
         }
         context.messages = api.update(previous.messages || [], entries, length);
         const information=api.info(context.messages);
-        if (!information.complete && !(previous.historyAccess && information.count===length
+        if (!information.complete && !(context.historyAccess?.revision === context.stateRevision
+            && context.historyAccess.messageCount === length && information.count===length
             && entries.every(([,row])=>!row.stub))) return null;
+        if (context.historyAccess?.revision !== context.stateRevision) delete context.historyAccess;
         if (delta.turnMessageIdChanges?.length) {
             const fields = applyTavernVariableReceipt.turnFields;
             if (delta.kind !== 'dispatch' || !fields) return null;
@@ -59,8 +61,11 @@ function applyTavernVariableReceipt(previous, delta) {
     if (delta.lifecycleRevision !== Number(previous.lifecycleRevision || 0)) return null;
     if (delta.stateRevision <= Number(previous.stateRevision || 0)) return previous;
     if (delta.baseRevision !== previous.stateRevision) return null;
+    if (previous.historyAccess && (delta.historyAccess?.revision !== delta.stateRevision
+        || delta.historyAccess?.messageCount !== previous.messages?.length)) return null;
     function copy(value) { return JSON.parse(JSON.stringify(value)); }
     const context = Object.assign({}, previous, { stateRevision: delta.stateRevision });
+    if (delta.historyAccess) context.historyAccess = delta.historyAccess;
     if (delta.message) {
         if (!Number.isInteger(delta.messageId) || !previous.messages || !previous.messages[delta.messageId]) return null;
 

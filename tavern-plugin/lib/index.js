@@ -222,7 +222,7 @@ import { readHistoryLayoutOverrideFile } from './domain/history-tool-call.js'
 import { installLlmAdapterPatches, installToolProtocolFetchPatch } from './domain/tool-protocol-enforcement.js'
 import { installDeepSeekFingerprintScrubPatch, installDeepSeekSystemPromptScrub, resolveDeepSeekScrubEnabled } from './domain/deepseek-fingerprint-scrub.js'
 import { createTavernRetryLimiter } from './domain/tavern-retry-limiter.js'
-import { lastTavernHelperVariables, HELPER_MESSAGE_COLD_WINDOW } from './domain/tavern-helper-context.js'
+import { lastTavernHelperVariables, HELPER_MESSAGE_FIELDS, HELPER_MESSAGE_COLD_WINDOW, STORY_OPENING_WINDOW } from './domain/tavern-helper-context.js'
 import { projectTavernHelperWorldbook } from './domain/tavern-helper-worldbook.js'
 import { hasTavernScriptRuntime } from './domain/tavern-helper-scripts.js'
 import { createCardScripts } from './card-scripts.js'
@@ -1331,9 +1331,17 @@ export async function apply(ctx, config) {
   async function mvuWriteGateFor(chat) {
     return chat?.mvu?.enabled === true ? cardWriteGate(await readChatCard(chat), chat) : null
   }
+  const helperHistoryAccess = createHelperHistoryAccess({
+    read: (id, args) => chatPersistence.readHelperContext(id, args),
+    currentChat: async sessionId => {
+      const chatId = (await readSessionMap())[sessionId]
+      if (chatId) return (await chatPersistence.readSlice(chatId, [], ['id', 'sessionId', '_storageRevision']))?.chat
+    }
+  })
   const tavernScriptHostAdapter = createTavernScriptHostAdapter({
     replyRegexScripts,
     presetRegexScripts,
+    issueHelperHistoryAccess: helperHistoryAccess.issue,
     recordResourceSave: (sessionId, summary) => apiDiagnostics.recordResourceSave(sessionId, summary),
     publishCreatedMessages: async function (chat, targets) {
       // 前台 story/script 模型请求直接从权威 Chat.messages 投影（已包含非隐藏 tavern-helper 消息），
@@ -1353,6 +1361,12 @@ export async function apply(ctx, config) {
       if (!window) return undefined
       const projected = await projectOpeningWindow(window)
       return projected.tavernHelper ? { historyWindow: projected.historyWindow, tavernHelper: projected.tavernHelper } : undefined
+    },
+    resolveVariableWindow: async (sessionId, limit, fields) => {
+      const chatId = (await readSessionMap())[sessionId]
+      if (!chatId) return undefined
+      const window = await chatPersistence.readWindow(chatId, { limit, fields, messageFields: HELPER_MESSAGE_FIELDS })
+      if (window?.chat.sessionId === sessionId) return window
     },
     resolveHelperContext: async sessionId => {
       const chatId = (await readSessionMap())[sessionId]
@@ -1531,7 +1545,6 @@ export async function apply(ctx, config) {
     if (candidates === null || candidates.operationId !== operation.operationId || candidates.requestId !== operation.requestId) return operation
     return Object.assign({}, operation, { result: { candidates } })
   }
-  const helperHistoryAccess = createHelperHistoryAccess({read: (id,args) => chatPersistence.readHelperContext(id,args)})
   async function readCardResourceVersions(chat) {
     if (!chat.cardPath || chat.mode === 'card') return null
     const [binding, scriptPath, scriptsVersion] = await Promise.all([
@@ -1583,7 +1596,6 @@ export async function apply(ctx, config) {
   })
   function view(...args) { return sessionProjection.view(...args) }
   function projectOpeningWindow(...args) { return sessionProjection.project.opening(...args) }
-  const STORY_OPENING_WINDOW = 10
   // `historyFrom`: the oldest floor the browser has scrolled to; the window grows
   // to cover it instead of switching the whole session to a complete view.
   //
@@ -3377,6 +3389,7 @@ export async function apply(ctx, config) {
   if (process.env.DSH_TAVERN_SERVER_SCRIPTS !== '0') {
     serverScripts = createServerScriptExecutor({
       handle: (req, res) => tavernHttpHandle(req, res),
+      readHistory: helperHistoryAccess.readForSession,
       // Keep the runtime through a whole settlement, not just one dispatched event.
       busy: serverScriptSessionBusy,
       subscribeSignals: (sessionId, listener) => sessionSignals.subscribe(sessionId, [], listener)

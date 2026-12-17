@@ -12,7 +12,7 @@ import { applyRegexOverrides } from './regex-manager.js'
 import { TAVERN_COMPATIBILITY_CAPABILITIES } from './tavern-compatibility-diagnostics.js'
 import { assistantResultForTurn } from './session-turn-result.js'
 import { forkTurnsByMessageId as forkTargetsFromSession, forkTurnsByMessageIdFromChat } from './conversation-fork-targets.js'
-import { projectTavernHelperContext, HELPER_MESSAGE_COLD_WINDOW } from './tavern-helper-context.js'
+import { projectTavernHelperContext, projectTavernHelperWindow, HELPER_MESSAGE_COLD_WINDOW } from './tavern-helper-context.js'
 import { projectTavernHelperWorldbook } from './tavern-helper-worldbook.js'
 import { projectTavernHelperScripts, hasTavernScriptRuntime } from './tavern-helper-scripts.js'
 import { OFFICIAL_MVU_VERSION } from './official-mvu-assets.js'
@@ -734,10 +734,7 @@ export function createSessionViewProjection({
       const helper=result.tavernHelper
       // Transport only loaded rows; the client adapts absolute ids at the
       // legacy synchronous Helper boundary without sending N placeholders.
-      const messages=helper.messages.map((row,index)=>({...row,message_id:window.from+index}))
-      result.tavernHelper={...helper,stateRevision:window.revision,messages,
-        turnMessageIds:Object.fromEntries(Object.entries(helper.turnMessageIds).map(([turn,index])=>[turn,window.from+index])),
-        historyAccess:helperHistoryAccess.issue({chatId:chat.id,revision:window.revision,messageCount:window.messageCount})}
+      result.tavernHelper = projectTavernHelperWindow(helper, window, helperHistoryAccess.issue)
     }
     return result
   }
@@ -806,16 +803,9 @@ export function createSessionViewProjection({
         character: cardExtensions.characterRegexScripts || []
       }
     }
-    const messages = helper.messages.map((row, index) => ({ ...row, message_id: window.from + index }))
     return {
       historyWindow,
-      tavernHelper: {
-        ...helper,
-        stateRevision: window.revision,
-        messages,
-        turnMessageIds: Object.fromEntries(Object.entries(helper.turnMessageIds).map(([turn, index]) => [turn, window.from + index])),
-        historyAccess: helperHistoryAccess.issue({ chatId: chat.id, revision: window.revision, messageCount: window.messageCount })
-      }
+      tavernHelper: projectTavernHelperWindow(helper, window, helperHistoryAccess.issue)
     }
   }
 

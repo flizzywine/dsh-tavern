@@ -18,7 +18,10 @@ function createTavernHistoryReader({context,install,request}) {
         if(!row || !row.stub)return row;
         const access=state.historyAccess;
         if(!access)throw new Error((globalThis.__dshTavernT?.("helperHistory.194c6a55") ?? "历史消息尚未加载"));
-        const result=(request || remote)({token:access.token,revision:access.revision,from:id,to:id});
+        const hostRead = window.__dshTavernReadHelperHistory;
+        const result = typeof hostRead === 'function' && !request
+            ? hostRead(access.token, id)
+            : (request || remote)({token:access.token,revision:access.revision,from:id,to:id});
         const loaded=result.messages && result.messages[0];
         if(!Array.isArray(result?.messages) || result.revision!==access.revision || result.messages.length!==1 || loaded?.message_id!==id || loaded.stub)throw new Error((globalThis.__dshTavernT?.("helperHistory.fa731356") ?? "历史消息版本不匹配"));
         install(loaded);

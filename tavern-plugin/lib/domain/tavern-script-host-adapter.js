@@ -24,6 +24,8 @@ import {
   normalizeMessageId,
   projectTavernHelperContext,
   projectTavernHelperMessage,
+  projectTavernHelperWindow,
+  STORY_OPENING_WINDOW,
   replaceTavernHelperMessages,
   replaceTavernHelperVariables
 } from './tavern-helper-context.js'
@@ -74,6 +76,16 @@ function variableMutationFields(type) {
     ...(type === 'chat' ? ['variables', 'macroState'] : type === 'script' ? ['tavernHelperScriptVariables'] : [])
   ]
 }
+
+const windowedVariableMutationFields = ['cardDefinitionSnapshot', 'card', 'extensions', 'regexOverrides']
+const variableWindowFields = [
+  'id', 'sessionId', '_storageRevision', 'tavernHelperLifecycleRevision', 'tavernScriptPrompts',
+  'tavernPluginMetadata', 'mvu.enabled', 'mvu.owner', 'variables', 'tavernHelperScriptVariables',
+  'macroState.userName', 'chatWorldbook',
+  ...['cardDefinitionSnapshot', 'cardDefinitionSnapshot.data', 'cardDefinitionSnapshot.raw.data',
+    'cardDefinitionSnapshot.raw', 'card.data', 'card'].map(path => path + '.extensions.xiaobaix-tasks'),
+  'extensions.xiaobaix-tasks'
+]
 
 function variableChanges(target, before, current) {
   const prefix = target.type === 'message' ? ['messages', target.messageId] : []
@@ -146,6 +158,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     resolveChat, resolveSettlementBase: options.resolveSettlementBase,
     resolveChatSlice: options.resolveChatSlice, resolveChangedChatSlice: options.resolveChangedChatSlice,
     scriptDispatch: options.scriptDispatch, diagnostics: options.diagnostics, context,
+    issueHistory: options.issueHelperHistoryAccess,
     readGlobalVariables: () => options.globalVariables.read()
   })
   const { ensureRows, fullContext, mutationChat, result: transactionResult } = settlement
@@ -200,13 +213,13 @@ export function createTavernScriptHostAdapter(options = {}) {
     finally { if (mutationTails.get(key) === current) mutationTails.delete(key) }
   }
 
-  async function withConflictFallback(sessionId, expectedLifecycleRevision, work) {
+  async function withConflictFallback(sessionId, expectedLifecycleRevision, work, stale = staleMutation, readCurrent = options.resolveChat) {
     try { return { ok: true, value: await work() } }
     catch (error) {
       if (error?.code === 'DSH_TAVERN_CHAT_CONFLICT') {
-        const latest = await options.resolveChat(str(sessionId))
+        const latest = await readCurrent(str(sessionId))
         if (latest !== undefined && !mutationIsCurrent(latest, expectedLifecycleRevision)) {
-          return { ok: false, stale: await staleMutation(latest) }
+          return { ok: false, stale: await stale(latest) }
         }
       }
       throw error
@@ -251,21 +264,26 @@ export function createTavernScriptHostAdapter(options = {}) {
     settlement.assertEvent(sessionId, eventId)
     if (!baseline || !options.patchChat || !options.resolveChatSlice || settlement.has(str(sessionId))
       || !['message', 'chat', 'script'].includes(option?.type)) return null
-    const fields = variableMutationFields(option.type)
+    const windowed = baseline.historyWindowVersion === 1 && options.resolveVariableWindow
+    const fields = variableMutationFields(option.type).concat(windowed ? windowedVariableMutationFields : [])
     let selected = await options.resolveChatSlice(str(sessionId), [], fields)
-    const matches = value => value?.denseMessages && value.chat.id === baseline.chatId
+    const matches = value => value?.denseMessages && (windowed || (value.chat.id === baseline.chatId
       && value.chat._storageRevision === baseline.stateRevision
       && (value.chat.tavernHelperLifecycleRevision || 0) === baseline.lifecycleRevision
-      && mutationIsCurrent(value.chat, expectedLifecycleRevision) && value.chat.mvu?.enabled === true
+      && mutationIsCurrent(value.chat, expectedLifecycleRevision) && value.chat.mvu?.enabled === true))
     if (!matches(selected)) return null
+    if (windowed && (!mutationIsCurrent(selected.chat, expectedLifecycleRevision) || selected.chat.id !== baseline.chatId)) {
+      return { chat: selected.chat }
+    }
     let messageId
     if (option.type === 'message') {
       const raw = option.message_id === undefined || option.message_id === null || option.message_id === 'latest' ? -1 : Number(option.message_id)
       messageId = raw < 0 ? selected.messageCount + raw : raw
       if (!Number.isInteger(messageId) || messageId < 0 || messageId >= selected.messageCount) return null
-      const count = selected.messageCount
+      const { messageCount, chat: header } = selected
       selected = await options.resolveChatSlice(str(sessionId), [messageId], fields)
-      if (!matches(selected) || selected.messageCount !== count || !selected.chat.messages?.[0]) return null
+      if (!matches(selected) || selected.messageCount !== messageCount || !selected.chat.messages?.[0]
+        || !sameChatScope(selected.chat, header) || selected.chat._storageRevision !== header._storageRevision) return null
     }
     if (settlement.has(str(sessionId))) return null
     selected.chat.messages = createScopedMessages(selected.messageCount, messageId === undefined ? [] : [[messageId, selected.chat.messages[0]]])
@@ -273,6 +291,23 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   async function updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, allowSlice = true, source = 'script', admitted = {}) {
+    const issueHistory = contextBaseline?.historyWindowVersion === 1 ? options.issueHelperHistoryAccess : undefined
+    const variableContext = async current => {
+      if (issueHistory && !settlement.has(str(sessionId))) {
+        const window = await options.resolveVariableWindow?.(str(sessionId), STORY_OPENING_WINDOW, variableWindowFields)
+        if (window) {
+          const { chat, from, to, messageCount, revision } = window
+          const historyWindow = { onDemand: true, from, to, messageCount, revision }
+          const helper = projectTavernHelperContext(chat)
+          if (chat.macroState?.userName) helper.playerName = chat.macroState.userName
+          return { contextWindow: { historyWindow, tavernHelper: projectTavernHelperWindow(helper, historyWindow, issueHistory) } }
+        }
+        // An unsupported or replaced save must be reloaded before using old floors.
+        if (!current || scoped || resourceHeader) current = await resolveChat(sessionId)
+      }
+      return { context: await fullContext(current ?? await resolveChat(sessionId)) }
+    }
+    const stale = async current => ({ updated: false, stale: true, ...await variableContext(current) })
     const scoped = allowSlice ? await variableMutationSlice(sessionId, option, expectedLifecycleRevision, eventId, contextBaseline) : null
     let resourceHeader
     if (['global', 'character'].includes(option?.type) && !settlement.has(str(sessionId))) {
@@ -284,7 +319,9 @@ export function createTavernScriptHostAdapter(options = {}) {
     if (scoped && settlement.has(str(sessionId))) {
       return updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, false, source, admitted)
     }
-    if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(resourceHeader ? await resolveChat(sessionId) : chat)
+    if (!mutationIsCurrent(chat, expectedLifecycleRevision) || (issueHistory && contextBaseline.chatId !== chat.id)) {
+      return stale(resourceHeader && !issueHistory ? await resolveChat(sessionId) : chat)
+    }
     if (option?.type === 'global') {
       if (typeof options.globalVariables?.save !== 'function') throw new Error('全局变量存储未连接')
       const transactional = await settlement.updateGlobals(sessionId, variables)
@@ -353,25 +390,28 @@ export function createTavernScriptHostAdapter(options = {}) {
         return { revision: latest._storageRevision, changes: pending }
       })
       if (!receipt) throw variableConflict()
-      if (receipt.rebased) return { updated: true, target: updated, context: await fullContext(await resolveChat(sessionId)) }
+      if (receipt.rebased) return { updated: true, target: updated, ...await variableContext() }
       const { messages: _messages, ...header } = receipt.saved
       Object.assign(chat, header)
       if (row) row.variables = JSON.parse(JSON.stringify(row.variables))
       return null
-    })
+    }, stale, issueHistory ? async id =>
+      (await options.resolveChatSlice?.(id, [], variableMutationFields(option?.type)))?.chat ?? await options.resolveChat(id) : undefined)
     if (!outcome.ok) return outcome.stale
     if (outcome.value) return outcome.value
     if (compact) {
+      const historyAccess = issueHistory?.({ chatId: chat.id, revision: chat._storageRevision, messageCount: chat.messages?.length || 0 })
       const changes = updated.type === 'message'
         ? { messageId: updated.messageId, message: { ...projectTavernHelperContext({ messages: [chat.messages[updated.messageId]] }).messages[0], message_id: updated.messageId } }
         : updated.type === 'chat' ? { chatVariables: structuredClone(chat.variables || {}) }
           : { scriptVariables: structuredClone(chat.tavernHelperScriptVariables || {}) }
       return {
         updated: true, target: updated,
-        contextDelta: { version: 1, chatId: chat.id, lifecycleRevision: chat.tavernHelperLifecycleRevision || 0, baseRevision, stateRevision: chat._storageRevision, ...changes }
+        contextDelta: { version: 1, chatId: chat.id, lifecycleRevision: chat.tavernHelperLifecycleRevision || 0,
+          baseRevision, stateRevision: chat._storageRevision, ...(historyAccess ? { historyAccess } : {}), ...changes }
       }
     }
-    return { updated: true, target: updated, context: await fullContext(chat) }
+    return { updated: true, target: updated, ...await variableContext(chat) }
   }
 
   function variablesBefore(chat, option) {

@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {createChatJournalStore} from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import {createChatPersistence} from '../tavern-plugin/lib/domain/chat-persistence.js'
 import {createTavernScriptHostAdapter} from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import {createHelperHistoryAccess} from '../tavern-plugin/lib/domain/helper-history-access.js'
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'mvu-native-lazy-'));t.after(()=>rm(root,{recursive:true,force:true}))
@@ -18,10 +19,18 @@ for(const full of [false,true])test(`adapter transaction edits old floors and re
  const {db}=await fixture(t)
  let adapter,eventId,materializations=0,reads=0
  const baseline=(await db.readSlice('c',[])).chat._storageRevision
+ const current=await db.patch('c',baseline,[{op:'set',path:['posture'],value:'changed'}])
+ const history=createHelperHistoryAccess({
+  read: db.readHelperContext,
+  currentChat: async () => (await db.readSlice('c',[],['id','sessionId','_storageRevision'])).chat
+ })
  const dispatch={supportsContextProjection:true,status:()=>({ready:true}),async dispatch(_session,_name,_args,_context,options){
   eventId=options.eventId
-  const initial=await options.contextForBaseline({workContextVersion:1,complete:true,chatId:'c',stateRevision:baseline,lifecycleRevision:0,messageCount:256})
+  const initial=await options.contextForBaseline({workContextVersion:1,historyWindowVersion:1,chatId:'c',stateRevision:baseline,lifecycleRevision:0,messageCount:256})
   assert.equal(initial.contextDelta.messages.length,1)
+  const {historyAccess}=initial.contextDelta.header
+  assert.equal(historyAccess.revision,current._storageRevision)
+  assert.equal((await history.readForSession('s',historyAccess.token,2,2)).messages[0].message,'body 2')
   const result=await adapter.updateVariables('s',{type:'message',message_id:20},{stat_data:{hp:77},schema:{}},0,eventId)
   assert.equal(result.contextDelta.messages[0].variables.stat_data.hp,77)
   if(full){
@@ -33,6 +42,8 @@ for(const full of [false,true])test(`adapter transaction edits old floors and re
   return {handled:true}
  }}
  adapter=createTavernScriptHostAdapter({resolveChat:async()=>{reads++;throw Error('full Chat read')},writeChat:db.write,
+  issueHelperHistoryAccess:history.issue,
+  resolveChangedChatSlice:(_s,revision,fields)=>db.readChangedSlice('c',revision,fields),
   resolveSettlementBase:async()=>{const base=await db.readSettlementBase('c'),ensure=base.ensure;return {...base,ensure:async indices=>{if(indices===undefined)materializations++;return ensure(indices)}}},
   resolveChatSlice:(_s,indices,fields)=>db.readSlice('c',indices,fields),readCard:async()=>({}),worldBooks:{bound:async()=>null},scriptDispatch:dispatch})
  const result=await adapter.settleMvuUpdate({sessionId:'s',operationId:'op',branchId:'b',basedOnRevision:1,messageId:255,swipeId:0,expectedLifecycleRevision:0,command:'update',compactResult:true,compactContext:true})
@@ -44,7 +55,7 @@ for(const full of [false,true])test(`adapter transaction edits old floors and re
  const indices=[...new Set([255,...result.effect.changes.filter(c=>c.path[0]==='messages').map(c=>c.path[1])])]
  await commitBase.ensure(indices)
  applyMvuSettlementEffect(commitBase.chat,result.effect,{messageIndices:indices})
- const saved=await db.patch('c',baseline,result.effect.changes)
+ const saved=await db.patch('c',current._storageRevision,result.effect.changes)
  assert.ok(saved)
  assert.equal((await db.readSlice('c',[20])).chat.messages[0].variables[0].stat_data.hp,77)
  await assert.rejects(adapter.updateVariables('s',{type:'message',message_id:20},{},0,eventId),/结算已结束/)

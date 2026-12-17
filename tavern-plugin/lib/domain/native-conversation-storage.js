@@ -1,7 +1,7 @@
 import {STORY_ROW_FIELDS} from './chat-field-transaction.js'
 import {createHash} from 'node:crypto'
 import {ScenePrefixHash} from './scene-prefix-hash.js'
-import {isExcludedVariableRow,latestTavernMessageVariableSnapshot,projectTavernHelperContext,projectTavernHelperMessage,tavernMessageVariableSnapshot} from './tavern-helper-context.js'
+import {HELPER_MESSAGE_FIELDS,isExcludedVariableRow,latestTavernMessageVariableSnapshot,projectTavernHelperContext,projectTavernHelperMessage,tavernMessageVariableSnapshot} from './tavern-helper-context.js'
 import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState,sessionStateHeaderFields,displayRuntimeHeaderFields,sceneImageHeaderFields} from './chat-session-state.js'
 import {createScopedMessages} from './scoped-messages.js'
 import {createBufferedJsonRecords} from './buffered-json-records.js'
@@ -479,12 +479,11 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const to=range?Math.min(view.messageCount-1,Number.isSafeInteger(Number(range.to))?Number(range.to):view.messageCount-1):view.messageCount-1
   if(!Number.isSafeInteger(from))throw Error('消息楼层不存在: '+from)
   const messages=[],turnMessageIds={}
-  const fields=['role','tavernRole','tavernHidden','name','turn','greeting','swipeId','swipes','sourceText','text','variables','tavernPluginData']
   for(let start=from;start<=to;start+=500){
    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:Math.min(to+1,start+500)},limit:Math.min(500,to-start+1),shared:true})
    for(const {position,message} of page.messages){
     const source={}
-    for(const field of fields){
+    for(const field of HELPER_MESSAGE_FIELDS){
      const value=await t.get(message.runtimeRef,'/'+field)
      if(value!==undefined)source[field]=value
     }

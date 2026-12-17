@@ -8,6 +8,7 @@
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { JSDOM, VirtualConsole } from 'jsdom'
+import { createTemplateHistoryPipeClient } from './template-history-pipe.js'
 
 const ORIGIN = 'http://tavern.invalid'
 const clientUrl = new URL('../client.js', import.meta.url)
@@ -108,6 +109,31 @@ function reportScriptError(window, error, filename) {
 }
 
 // ---- Sandbox iframe emulation ---------------------------------------------------
+const readHelperHistory = createTemplateHistoryPipeClient()
+
+function installHelperHistory(frame) {
+  // Keep the callable and its results in the frame realm. Only JSON crosses
+  // into the dedicated read-only pipe, including when a read fails.
+  const install = vm.compileFunction(`
+    "use strict";
+    Object.defineProperty(window, "__dshTavernReadHelperHistory", {
+      value(token, messageId) {
+        if (typeof token !== 'string' || !Number.isSafeInteger(messageId)) throw new Error('Invalid history request');
+        const reply = JSON.parse(read(token, messageId));
+        if (reply.error) throw new Error(reply.error);
+        return reply.result;
+      }
+    });
+  `, ['read'], { parsingContext: frame.getInternalVMContext() })
+  install((token, messageId) => {
+    try {
+      if (typeof token !== 'string' || token.length > 4096 || !Number.isSafeInteger(messageId)) throw new Error('Invalid history request')
+      return JSON.stringify({ result: readHelperHistory({ token, messageId }) })
+    }
+    catch { return '{"error":"History unavailable; refresh the session"}' }
+  })
+}
+
 function messageEvent(window, data, source) {
   const event = new window.MessageEvent('message', { data })
   Object.defineProperty(event, 'source', { value: source })
@@ -151,6 +177,7 @@ function createHeadlessFrame(hostWindow, virtualConsole) {
       }, { capture: true, once: true })
     })
     installWindowBasics(w)
+    installHelperHistory(frame)
     Object.defineProperty(w, 'parent', { value: proxyParent, configurable: true })
     try { Object.defineProperty(w, 'top', { value: proxyParent, configurable: true }) } catch {}
     Object.defineProperty(w, 'frameElement', { get: () => element.sandbox ? null : element, configurable: true })
