@@ -83,8 +83,9 @@ function memoryStore() {
   const files = new Map()
   return {files, readJson:async path => structuredClone(files.get(path) ?? null), updateJson:async (path, fn) => { const next = await fn(structuredClone(files.get(path) ?? null)); files.set(path, next); return next }}
 }
-function harness({cardStyle, pack, bound = [], plugin = 'galgame-anime'}) {
+function harness({cardStyle, pack, bound = [], plugin = 'galgame-anime', sceneArt = false}) {
   const registered = new Map(), presets = () => [{id:'galgame-anime', name:'动画截图', addsStyle:true, active:plugin === 'galgame-anime'}, {id:'galgame-clean', name:'干净低细节', addsStyle:true},
+    ...(sceneArt ? [{id:'scene-art', name:'场景美术', addsStyle:true}] : []),
     ...[...registered.values()].map(row => ({id:row.id, name:row.name, addsStyle:true, origin:'registered', source:row.source}))]
   const provider = {presets, registerPreset:definition => { registered.set(definition.id, definition); return () => registered.delete(definition.id) }}
   const reads = [], store = memoryStore(), all = [...bound, ...(pack ? [pack] : [])]
@@ -190,4 +191,19 @@ test('the image plugin: the selected preset is `active`; a card style replaces o
     assert.ok(template.structure.blocks.some(b => b.kind === 'library'), 'its library block is kept')
     assert.throws(() => withCardStyle(config, 'gone.style'), /找不到/)
   } finally { undo() }
+})
+
+// 主人 12-17: a background no layer names falls back to the image plugin's 场景美术, not to its current (character) choice;
+// a pack's own background drawing still comes first, and a plugin without 场景美术 keeps its choice.
+test('背景 with no style of its own falls back to the image plugin\'s 场景美术', async () => {
+  const auto = {automatic:true, automaticCardId:'card-t', manifest:{id:'auto', name:'自动素材'}}
+  const said = menu => Object.fromEntries(['cg', 'background', 'figure'].map(use => [use, [menu.resolved[use].name, menu.resolved[use].from]]))
+  const plain = harness({cardStyle:{}, pack:auto, sceneArt:true})
+  assert.deepEqual(said(plain.style.menu(await plain.style.links({cardPath:'cards/t.json'}))),
+    {cg:['动画截图', 'plugin'], background:['场景美术', 'plugin'], figure:['动画截图', 'plugin']}, 'only 背景 changes')
+  const tape = {manifest:{id:'tape', name:'三角机构 · 卡带存档', backgroundStyle:{prompt:'ink', references:[]}}}
+  const own = harness({cardStyle:{}, pack:auto, bound:[tape], sceneArt:true})
+  assert.equal(own.style.menu(await own.style.links({cardPath:'cards/t.json'})).resolved.background.from, 'pack', 'a pack\'s own background drawing first')
+  const without = harness({cardStyle:{}, pack:auto})
+  assert.equal(without.style.menu(await without.style.links({cardPath:'cards/t.json'})).resolved.background.name, '动画截图', 'no 场景美术: the plugin\'s choice')
 })

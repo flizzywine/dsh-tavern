@@ -9,6 +9,8 @@ import {resolveGenStyle, readGenStyle, validatePlayerStyle, GEN_STYLE_USES, PLAY
 export const pluginStyleUse = use => use === 'cg' ? 'scene' : use
 export const genStyleUse = pluginUse => pluginUse === 'scene' ? 'cg' : pluginUse
 const ORIGIN_LABEL = {card:'随卡', pack:'随包'}
+// The image plugin's preset for backgrounds (prompt-presets.js 场景美术).
+export const SCENE_ART_STYLE = 'scene-art'
 // 我的画风: {cards: {[cardId]: {cg?, background?, figure?}}}, a preset id per kind; the style's text stays in the image plugin.
 const PLAYER_STYLES = 'asset-generation/player-styles.json'
 const fail = (code, message) => { throw Object.assign(new Error(message), {code}) }
@@ -36,6 +38,9 @@ export function createAssetGenStyle({imageProvider, getLibrary, readCardStyle, s
   // The plugin's own choice: its selected preset when that paints a style; a template that adds none is no style.
   const pluginChoice = () => presets().find(row => row.active && row.addsStyle)?.id ?? null
   const known = id => carried.has(id) || presets().some(row => row.id === id)
+  // 背景 that no layer above names falls back to the image plugin's 场景美术 (主人 12-17), not to its current choice, which
+  // paints characters; a plugin without it keeps its own choice.
+  const pluginFor = use => use === 'background' && presets().some(row => row.id === SCENE_ART_STYLE && row.addsStyle) ? SCENE_ART_STYLE : pluginChoice()
   function nameOf(id) {
     if (id === NO_STYLE) return '无画风'
     if (id === PACK_BACKGROUND_STYLE) return '本包自定画法'
@@ -75,7 +80,7 @@ export function createAssetGenStyle({imageProvider, getLibrary, readCardStyle, s
     return Object.keys(kinds).length ? kinds : null
   }
   function resolve({pack, card, packs = [], player = null}, use, request) {
-    const value = resolveGenStyle({use, request, card:card?.genStyle, plugin:pluginChoice(), player:applied(player),
+    const value = resolveGenStyle({use, request, card:card?.genStyle, plugin:pluginFor(use), player:applied(player),
       pack:pack ? {genStyle:pack.manifest.genStyle, backgroundStyle:pack.manifest.backgroundStyle, automatic:!!pack.automatic} : null,
       packs:packs.map(row => ({id:row.manifest.id, genStyle:row.manifest.genStyle, backgroundStyle:row.manifest.backgroundStyle, automatic:!!row.automatic}))})
     const background = value.id === PACK_BACKGROUND_STYLE
