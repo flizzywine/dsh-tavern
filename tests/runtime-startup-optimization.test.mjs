@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { RUNTIME_MINIFY_PROTECTED_PACKAGES, buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, escapeNonAsciiToLatin1, hasExternalPatchMarker, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from '../bin/runtime-startup-optimization.mjs'
@@ -93,6 +93,40 @@ test('deduplicateRuntimePackages links matching packages across extraNodeModules
     assert.equal(lstatSync(path.join(runtimeNm, 'zod')).isSymbolicLink(), false)
     assert.equal(lstatSync(path.join(pluginNm, 'zod')).isSymbolicLink(), true)
     assert.equal(realpathSync(path.join(pluginNm, 'zod')), realpathSync(path.join(runtimeNm, 'zod')))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('deduplicateRuntimePackages unlinks nested symlinks/junctions via removeTreeSync without emptying targets', () => {
+  const source = readFileSync(new URL('../bin/runtime-startup-optimization.mjs', import.meta.url), 'utf8')
+  const fnMatch = source.match(/function replaceDirWithLink\([\s\S]*?\n\}/)
+  assert.ok(fnMatch, 'replaceDirWithLink must exist')
+  assert.match(fnMatch[0], /removeTreeSync\(backup\)/)
+  assert.doesNotMatch(fnMatch[0], /\brmSync\s*\(/)
+
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-dedupe-link-'))
+  try {
+    const runtimeNm = path.join(root, 'runtime', 'node_modules')
+    const pluginNm = path.join(root, 'plugin', 'node_modules')
+    const externalTarget = path.join(root, 'external-dep')
+    mkdirSync(externalTarget, { recursive: true })
+    writeFileSync(path.join(externalTarget, 'sentinel.txt'), 'keep-me\n')
+
+    for (const base of [runtimeNm, pluginNm]) {
+      const dir = path.join(base, 'zod')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'zod', version: '4.6.7' }))
+      writeFileSync(path.join(dir, 'index.js'), 'export const z = 1\n')
+    }
+    const nested = path.join(pluginNm, 'zod', 'node_modules')
+    mkdirSync(nested, { recursive: true })
+    symlinkSync(externalTarget, path.join(nested, 'linked-dep'), process.platform === 'win32' ? 'junction' : 'dir')
+
+    const res = deduplicateRuntimePackages({ runtimeNodeModules: runtimeNm, extraNodeModules: [pluginNm] })
+    assert.deepEqual(res, { deduplicated: 1, groups: 1 })
+    assert.equal(lstatSync(path.join(pluginNm, 'zod')).isSymbolicLink(), true)
+    assert.equal(readFileSync(path.join(externalTarget, 'sentinel.txt'), 'utf8'), 'keep-me\n')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
