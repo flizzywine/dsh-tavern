@@ -28,22 +28,26 @@
 		// A card's plugins enabled or removed while this page is open (a card imported or deleted, 卡内插件 turned on or off):
 		// the page loads or unloads their browser halves now, from the host's client graph (pagePluginGraph), so a game card
 		// imported here plays without a page refresh. One request at a time; a change during it asks once more after.
+		let syncTavernPagePlugins;
 		function followTavernPagePlugins(ctx) {
 			ctx.inject(["modules"], function (child) {
 				const entries = child.modules.entries;
 				let asking = null, again = false;
 				function follow() {
-					if (asking) { again = true; return; }
+					if (asking) { again = true; return asking; }
 					asking = rpc("pagePluginGraph").then(function (reply) { if (reply.graph) return entries.sync(reply.graph); })
 						.catch(function (error) { console.warn("dsh-tavern: 卡内插件的界面部分没有载入", error); })
-						.finally(function () { asking = null; if (again) { again = false; follow(); } });
+						.finally(function () { asking = null; if (again) { again = false; return follow(); } });
+					return asking;
 				}
 				function onData(event) { if (tavernDataChangeAffects(event, ["cards"])) follow(); }
 				child.effect(function () {
+					syncTavernPagePlugins = follow;
 					window.addEventListener("dsh-tavern-card-plugins-changed", follow);
 					window.addEventListener("dsh-tavern-user-plugins-changed", follow);
 					window.addEventListener("dsh-tavern-data-changed", onData);
 					return function () {
+						syncTavernPagePlugins = undefined;
 						window.removeEventListener("dsh-tavern-card-plugins-changed", follow);
 						window.removeEventListener("dsh-tavern-user-plugins-changed", follow);
 						window.removeEventListener("dsh-tavern-data-changed", onData);

@@ -29,9 +29,10 @@ test('only cards whose initial entry page starts the game are marked', () => {
 })
 
 const source = readFileSync(new URL('../tavern-plugin/src/client/features/sidebar.js', import.meta.url), 'utf8')
-function sidebar(stage) {
+function sidebar(stage, plugins) {
   const events = []
   const context = vm.createContext({
+    tavernUiExtensions: { gameModeView: () => true }, ...plugins,
     busy: false, pendingChatImport: null, console: { warn() {} }, setOpeningCardName() {}, setBusy() {}, setError() {},
     galStageAvailable: { get: () => true, subscribe: () => () => {} },
     galStageHold: () => { events.push('hold'); return () => events.push('release') },
@@ -39,10 +40,15 @@ function sidebar(stage) {
     call: async method => { assert.equal(method, 'prepareCardStage'); if (stage === 'broken') throw new Error('offline'); return { stage } },
     preparePlayConversation: async () => { events.push('游戏准备') },
     newConversation: async (card, mode, openingId, userName, input, from) => {
+      if (plugins) events.push(context.tavernUiExtensions.gameModeView(card.gameMode))
       events.push(['create', openingId, userName, input])
       from.onCreated?.({ sessionId: 'new-game' })
     }
   })
+  if (plugins) {
+    vm.runInContext(readFileSync(new URL('../tavern-plugin/src/client/features/card-plugins.js', import.meta.url), 'utf8'), context)
+    context.followTavernPagePlugins(plugins.host)
+  }
   for (const name of ['openPlayCard', 'stageOpens', 'whenStageAvailable']) vm.runInContext(sourceFunction(source, name), context)
   return { open: (card, toOpening) => context.openPlayCard(card, toOpening).then(() => JSON.parse(JSON.stringify(events))) }
 }
@@ -99,4 +105,18 @@ test('the game mode list tells the page host which mode the card starts', async 
     pluginApi: { gameModes: { list: async () => [{ key: 'p:m', title: 'M', version: 1 }] } } })
   assert.deepEqual(await handlers.gameMode({ sessionId: 'game', op: 'list' }), { modes: [{ key: 'p:m', title: 'M', version: 1 }], start: 'p:m' })
   assert.equal((await handlers.gameMode({ sessionId: 'other', op: 'list' })).start, '')
+})
+test('new play after an upload outside the page loads the imported game view before creating the chat', async () => {
+  const key = 'test-game:play', views = new Map(), graph = []
+  const page = sidebar(false, {
+    window: new EventTarget(),
+    tavernUiExtensions: { gameModeView: key => views.get(key) },
+    host: { inject: (_, attach) => attach({ effect: run => run(), modules: { entries: {
+      async sync(entries) { await Promise.resolve(); for (const entry of entries) views.set(entry, 'game page') }
+    } } }) },
+    rpc: async method => method === 'pagePluginGraph' ? { graph } : { scopes: {} }
+  })
+  graph.push(key) // importCardUpload changes the host graph without a local data-change event
+  const game = { path: 'cards/game.json', gameMode: key }
+  assert.deepEqual(await page.open(game), ['game page', ['create', null, null, null]])
 })

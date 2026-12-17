@@ -1323,6 +1323,10 @@
 				setBusy(true);
 				setError("");
 				try {
+					// Another page or an upload RPC may have imported this card without notifying this page.
+					if (card.gameMode && !tavernUiExtensions.gameModeView(card.gameMode)) {
+						await Promise.all([syncTavernPagePlugins?.(), tavernCardPluginScopes.load()]);
+					}
 					const startsItself = card.entryStart === true || (!card.hasOpeningForm && Boolean(card.gameMode)) || (card.hasOpeningForm && Boolean(card.openingPage));
 					if (startsItself && await stageOpens(card)) {
 						// the card's own opening page on the stage takes the place of the 游戏准备: the chat made here is the
