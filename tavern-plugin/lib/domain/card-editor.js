@@ -18,10 +18,15 @@ export function bumpCardProjectionState(value, normalizedPath) {
 /** Serialize a card edit through persistence and its dependent projections. */
 export function createCardEditor({ readCardWorkspace, cardPreparation, fileResources, bumpCardProjectionRevision, syncCardName, cardRevision, withCardLock, cardAssetWorkspaceRevision }) {
   const pending = new Map()
-  async function edit(cardPath, patch, revision, rawOperations, options = {}) {
-    const workspace = await readCardWorkspace(cardPath)
+
+  function changedCardError(message = '人物卡在等待期间已被替换或删除，请重新读取后再改') {
+    return Object.assign(new Error(message), { code: 'CARD_CHANGED' })
+  }
+
+  async function save(cardPath, workspace, patch, revision, rawOperations, options = {}) {
     if (workspace === undefined) throw new Error('人物卡不存在: ' + cardPath)
-    // Checked inside the card's queue: an edit made since the caller read the card wins.
+    // Checked inside the path queue and, when available, the card lock: an edit
+    // made since the caller read the card wins.
     if (options.expectedRevision !== undefined && typeof cardRevision === 'function' && await cardRevision(cardPath) !== options.expectedRevision) {
       throw Object.assign(new Error('人物卡在读取之后已被修改，请重新读取后再改'), { code: 'REVISION_CONFLICT' })
     }
@@ -42,18 +47,62 @@ export function createCardEditor({ readCardWorkspace, cardPreparation, fileResou
     if (change.nameChanged) await syncCardName(cardPath, savedCard.name)
     return Object.assign({}, change, { card: savedCard })
   }
-  return function updateCard(cardPath, patch, revision, rawOperations, options) {
-    const key = normalizeResourcePath(cardPath, 'card')
-    const operation = (pending.get(key) || Promise.resolve()).catch(() => {}).then(async () => {
-      // Asset bindings and ordinary card edits share the same owner lock.
-      if (!withCardLock || (options && options.lockHeld === true)) return edit(key, patch, revision, rawOperations, options)
-      const workspace = await readCardWorkspace(key)
-      if (workspace === undefined) throw new Error('人物卡不存在: ' + key)
-      return withCardLock(workspace.meta.id, () => edit(key, patch, revision, rawOperations, options))
-    })
-    pending.set(key, operation)
-    const release = () => { if (pending.get(key) === operation) pending.delete(key) }
-    operation.then(release, release)
-    return operation
+
+  function enqueue(cardPath, operation) {
+    const previous = pending.get(cardPath)
+    const queued = (previous || Promise.resolve()).catch(() => {}).then(operation)
+    pending.set(cardPath, queued)
+    const release = () => { if (pending.get(cardPath) === queued) pending.delete(cardPath) }
+    queued.then(release, release)
+    return queued
   }
+
+  async function readLockedWorkspace(cardPath, expectedId) {
+    const workspace = await readCardWorkspace(cardPath)
+    if (workspace === undefined) throw changedCardError()
+    if (workspace.meta?.id !== expectedId) throw changedCardError()
+    return workspace
+  }
+
+  function updateCard(cardPath, patch, revision, rawOperations, options) {
+    const key = normalizeResourcePath(cardPath, 'card')
+    return enqueue(key, async () => {
+      // The only allowed lock order is path queue -> card owner lock. Recheck
+      // the path and card id after taking the owner lock so an edit that
+      // waited behind a deleted or replaced card cannot write to the new one.
+      if (!withCardLock) return save(key, await readCardWorkspace(key), patch, revision, rawOperations, options)
+      const initial = await readCardWorkspace(key)
+      if (initial === undefined) throw new Error('人物卡不存在: ' + key)
+      const cardId = initial.meta?.id
+      return withCardLock(cardId, async () => {
+        const workspace = await readLockedWorkspace(key, cardId)
+        return save(key, workspace, patch, revision, rawOperations, options)
+      })
+    })
+  }
+
+  // Shared transaction for callers that need to read, compute and write one
+  // card edit atomically. The callback receives the latest workspace and a save
+  // function bound to the already-held path queue and card lock.
+  updateCard.withExclusiveEdit = function withExclusiveEdit(cardPath, work) {
+    const key = normalizeResourcePath(cardPath, 'card')
+    return enqueue(key, async () => {
+      const initial = await readCardWorkspace(key)
+      if (initial === undefined) throw new Error('人物卡不存在: ' + key)
+      const cardId = initial.meta?.id
+      const run = async () => {
+        let workspace = await readLockedWorkspace(key, cardId)
+        const saveLocked = async (patch, revision, rawOperations, options) => {
+          const result = await save(key, workspace, patch, revision, rawOperations, options)
+          // A transaction may persist more than once; the next write must be
+          // based on the workspace produced by the previous one.
+          if (result.changed) workspace = await readLockedWorkspace(key, cardId)
+          return result
+        }
+        return work(workspace, saveLocked, { cardId })
+      }
+      return withCardLock ? withCardLock(cardId, run) : run()
+    })
+  }
+  return updateCard
 }

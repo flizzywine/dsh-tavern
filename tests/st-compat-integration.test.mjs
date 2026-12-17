@@ -1287,3 +1287,117 @@ test('回归 10：信任模式默认开启并放开 referrerPolicy，显式关�
   assert.equal(createdFrames[1].referrerPolicy, 'no-referrer')
   runtime.dispose()
 })
+
+function deferredAction() {
+  let resolve, reject
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+async function waitForAction(predicate, milliseconds = 1500) {
+  const startedAt = Date.now()
+  while (!predicate()) {
+    if (Date.now() - startedAt > milliseconds) throw new Error('timed out waiting for helper state')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+}
+
+test('extension field patches keep edits made while a previous save is in flight', async () => {
+  const started = deferredAction()
+  const release = deferredAction()
+  const requests = []
+  const context = {
+    sessionId: 'session-inflight',
+    chatId: 'chat-inflight',
+    playerName: 'Tester',
+    characterName: 'Inflight Card',
+    character: {
+      name: 'Inflight Card',
+      path: 'cards/inflight.json',
+      avatar: 'Inflight Card.png',
+      description: 'body',
+      data: { name: 'Inflight Card', description: 'body', extensions: { existing: 'keep' } },
+    },
+    messages: [],
+  }
+  const run = helperHostHarness(context, {
+    fetch: async (url, init = {}) => {
+      requests.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) })
+      if (requests.length === 1) {
+        started.resolve()
+        await release.promise
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    },
+  })
+  const ctx = run.window.SillyTavern.getContext()
+  const first = ctx.writeExtensionField(0, 'first', { value: 1 })
+  await waitForAction(() => requests.length === 1)
+  const second = ctx.writeExtensionField(0, 'second', { value: 2 })
+  release.resolve()
+  assert.equal(await first, true)
+  assert.equal(await second, true)
+  assert.equal(requests.length, 2)
+  assert.deepEqual(requests[0].body.data.extensions, { first: { value: 1 } })
+  assert.deepEqual(requests[1].body.data.extensions, { second: { value: 2 } })
+  assert.equal(requests[0].body.data.description, undefined)
+  assert.equal(requests[1].body.data.description, undefined)
+  assert.deepEqual(ctx.characters[0].data.extensions.first, { value: 1 })
+  assert.deepEqual(ctx.characters[0].data.extensions.second, { value: 2 })
+  assert.equal(ctx.characters[0].data.extensions.existing, 'keep')
+})
+
+test('debounced extension patches stay isolated across chats and cards', async () => {
+  const requests = []
+  const run = helperHostHarness({
+    sessionId: 'session-card-a',
+    chatId: 'chat-card-a',
+    playerName: 'Tester',
+    characterName: 'Card A',
+    character: {
+      name: 'Card A',
+      path: 'cards/card-a.json',
+      avatar: 'Card A.png',
+      description: 'A body',
+      data: { name: 'Card A', description: 'A body', extensions: { owned: 'A' } },
+    },
+    messages: [],
+  }, {
+    fetch: async (url, init = {}) => {
+      requests.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) })
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    },
+  })
+  const ctx = run.window.SillyTavern.getContext()
+  const first = ctx.writeExtensionField(0, 'fromA', 1)
+  run.receive({
+    type: 'dsh-tavern-helper-context',
+    context: {
+      sessionId: 'session-card-b',
+      chatId: 'chat-card-b',
+      playerName: 'Tester',
+      characterName: 'Card B',
+      character: {
+        name: 'Card B',
+        path: 'cards/card-b.json',
+        avatar: 'Card B.png',
+        description: 'B body',
+        data: { name: 'Card B', description: 'B body', extensions: { owned: 'B' } },
+      },
+      messages: [],
+    },
+  })
+  await waitForAction(() => ctx.characters[0]?.name === 'Card B')
+  const second = ctx.writeExtensionField(0, 'fromB', 2)
+  assert.deepEqual(await Promise.all([first, second]), [true, true])
+  assert.equal(requests.length, 2)
+  const requestA = requests.find(item => item.body.data.extensions.fromA === 1)
+  const requestB = requests.find(item => item.body.data.extensions.fromB === 2)
+  assert.ok(requestA && requestB)
+  assert.equal(requestA.body.avatar, 'Card A.png')
+  assert.equal(requestB.body.avatar, 'Card B.png')
+  assert.equal(requestA.headers['X-DSH-Tavern-Session-Id'], 'session-card-a')
+  assert.equal(requestB.headers['X-DSH-Tavern-Session-Id'], 'session-card-b')
+  assert.deepEqual(requestA.body.data.extensions, { fromA: 1 })
+  assert.deepEqual(requestB.body.data.extensions, { fromB: 2 })
+})

@@ -109,3 +109,13 @@ st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
 | `/api/backends/chat-completions/{status,generate}` 私网目标 | 允许公网与本机回环（`localhost` / `127.0.0.1` / `::1`），拦截局域网私网 | `stCompatAllowPrivateCompletions`（默认 `false`） | `DSH_TAVERN_ST_COMPAT_ALLOW_PRIVATE_COMPLETIONS=1` |
 | `/api/assets/download` | 仅允许公网地址 | — | — |
 | `/api/secrets/{view,find}` 明文读取 | 默认关闭（返回 `403`，`/api/secrets/settings` 返回 `allowKeysExposure: false`） | `stCompatAllowKeysExposure`（默认 `false`） | `DSH_TAVERN_ST_COMPAT_ALLOW_KEYS_EXPOSURE=1` |
+
+---
+
+## 五、人物卡并发写入契约
+
+- **统一加锁顺序**：人物卡编辑器只允许按「规范路径队列 → 人物卡所有者锁」进入临界区。`updateCard()` 在路径队列内获取卡锁，并在锁内重读工作区、复核 `meta.id`；等待期间被删除、替换或换了身份的卡拒绝写入并保留 `CARD_CHANGED` / `REVISION_CONFLICT` 等显式错误。
+- **共享编辑事务**：`updateCard.withExclusiveEdit(cardPath, work)` 把读取、计算和保存放在同一个事务中，回调收到锁内最新的工作区和已持有路径队列/卡锁的保存函数。`merge-attributes`、`edit`、`edit-attribute`、`rename` 等兼容人物卡写入路由复用这一事务，不再以 `lockHeld` 绕过加锁。失败会释放路径队列和卡锁，后续编辑可以继续。
+- **扩展设置最小补丁**：`SillyTavern.getContext().saveCharacter()` / `saveCharacterDebounced()` 仍提交完整人物卡；`writeExtensionField()` / `writeExtensionFieldBulk()` 只提交实际改动的 `data.extensions` 字段，不重发缓存中的旧正文。待提交字段按卡与聊天身份隔离，并在 250 ms 防抖期间合并；请求成功不会清掉保存期间产生的新修改，失败不刷新成功基线。
+- **服务端合并语义**：扩展字段仍经 `/api/characters/merge-attributes` 深度合并；普通对象递归合并、数组整体替换、`__@@UNSET@@__` 删除、原型污染键过滤，以及 `dsh_tavern` 保护均保持不变。会话快照同步继续遵守聊天自身的修订号并发检查，并跳过已经分叉的快照。
+- **验证入口**：`tests/st-card-edit-lock.test.mjs` 使用真实临时目录、`createCardStorage`、`createCardEditor`、HTTP 网关与 Helper 门面，覆盖两个临界区先后顺序、重复并发、失败恢复、身份变化、`REVISION_CONFLICT`、正文与设置同时保存及分叉快照；`tests/st-compat-integration.test.mjs` 覆盖保存期间的新扩展修改和跨卡/跨聊天隔离。

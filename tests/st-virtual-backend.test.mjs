@@ -149,7 +149,7 @@ function createFixtureHost(dataRoot) {
     }
   }
 
-  const updateCard = async (cardPath, patch, _rev, rawOperations, options = {}) => {
+  const updateCard = async (cardPath, patch, _rev, rawOperations) => {
     const apply = async () => {
       const entry = cards.get(cardPath)
       if (!entry) throw new Error('Card not found')
@@ -170,7 +170,6 @@ function createFixtureHost(dataRoot) {
       entry.raw = raw
       return { changed: true, card: { path: cardPath, name: raw.data.name } }
     }
-    if (options && options.lockHeld === true) return await apply()
     const cardId = cards.get(cardPath)?.meta?.id
     return cardId ? await withCardLock(cardId, apply) : await apply()
   }
