@@ -470,3 +470,127 @@ test('乐观隐藏、乐观纯文本编辑与撤销回退对称淡入（DOM 完�
 	await act(async () => { clock.advance(220) })
 	assert.equal(page.doc.querySelector('[data-row-key="turn:2"]').getAttribute('data-story-transition'), null)
 })
+
+test('重生成流式落盘后（RPC 仍在等后台结算未返回）不得回退成骨架，且 commit 已见新版本时零等待释放', async t => {
+	const { createTavernOptimisticStoryTransitions } = loadTransitionsModule()
+	const clock = createClock()
+	const transitions = createTavernOptimisticStoryTransitions({ schedule: clock.schedule, cancel: clock.cancel, leaveMs: 200, awaitingRevisionTimeoutMs: 2500 })
+	let liveView = { mode: 'story', storageRevision: 10, regenInProgress: false }
+	const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' })
+	const previous = [globalThis.window, globalThis.document, globalThis.IS_REACT_ACT_ENVIRONMENT]
+	globalThis.window = dom.window
+	globalThis.document = dom.window.document
+	globalThis.IS_REACT_ACT_ENVIRONMENT = true
+	const context = vm.createContext({
+		React,
+		window: dom.window,
+		document: dom.window.document,
+		CustomEvent: dom.window.CustomEvent,
+		HTMLElement: dom.window.HTMLElement,
+		isPlayMode: mode => mode === 'story',
+		useLiveTavernView: () => ({ view: liveView }),
+		DshUi: {
+			Tooltip: ({ children }) => children,
+			IconCheckOutlineRegular: () => null,
+			IconCopyOutlineRegular: () => null,
+			IconEditOutlineRegular: () => null,
+			IconBranchOutlineRegular: () => null,
+			writeClipboard: async () => true
+		},
+		setTimeout: dom.window.setTimeout.bind(dom.window),
+		clearTimeout: dom.window.clearTimeout.bind(dom.window),
+		console,
+		Map, Set, WeakMap, Array, Object, Number, String, Boolean, Math, Date, RegExp, Error, Promise, JSON
+	})
+	vm.runInContext(styleRefSource, context)
+	vm.runInContext(transitionsSource, context)
+	vm.runInContext(dataSource, context)
+	vm.runInContext(listSource, context)
+	const feature = context.createTavernStoryTranscriptFeature({ transitions })
+	const root = createRoot(dom.window.document.getElementById('root'))
+	t.after(async () => {
+		await act(async () => root.unmount())
+		dom.window.close()
+		globalThis.window = previous[0]
+		globalThis.document = previous[1]
+		globalThis.IS_REACT_ACT_ENVIRONMENT = previous[2]
+	})
+	const doc = dom.window.document
+	const oldTranscript = buildTranscript([
+		{ role: 'user', text: '继续前行', messageUid: 'u-user' },
+		{ role: 'assistant', turn: 2, text: '旧版本正文', messageUid: 'u-reply', swipeId: 0 }
+	], 10)
+	const midRegenTranscript = buildTranscript([
+		{ role: 'user', text: '继续前行', messageUid: 'u-user' },
+		{ role: 'assistant', turn: 2, text: '旧版本正文', messageUid: 'u-reply', swipeId: 0 }
+	], 11)
+	const committedTranscript = buildTranscript([
+		{ role: 'user', text: '继续前行', messageUid: 'u-user' },
+		{ role: 'assistant', turn: 2, text: '流式完成后已提交的新正文', messageUid: 'u-reply', swipeId: 1 }
+	], 12)
+
+	await act(async () => {
+		root.render(React.createElement(feature.StoryTranscriptList, {
+			transcript: oldTranscript, partial: null, running: false, view: { mode: 'story', storageRevision: 10 }, sessionId: 's-regen-settle'
+		}))
+	})
+
+	// 1. 点击重生成：进入 leaving -> settled 骨架
+	let token = 0
+	await act(async () => { token = transitions.startRegenerate('s-regen-settle', { transcript: oldTranscript }) })
+	await act(async () => { clock.advance(200) })
+	assert.equal(doc.querySelector('[data-row-key="turn:2"]').getAttribute('data-story-transition'), 'regen-waiting')
+
+	// 2. 服务端写入 regenInProgress (rev=11) 并开始流式输出
+	liveView = { mode: 'story', storageRevision: 11, regenInProgress: true, streamingMessageUid: 'u-reply', latestAssistantTurn: 2 }
+	await act(async () => {
+		root.render(React.createElement(feature.StoryTranscriptList, {
+			transcript: oldTranscript,
+			partial: { turn: 5, step: 0, blocks: [{ kind: 'text', text: '流式完成后已提交的新正文' }] },
+			running: true,
+			view: { mode: 'story', storageRevision: 10 },
+			sessionId: 's-regen-settle'
+		}))
+	})
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /流式完成后已提交的新正文/)
+
+	// 3. 流式期间 transcript 收到 rev=11（仍为旧正文，regenInProgress=true）：不得清空流式缓存或变骨架
+	await act(async () => {
+		root.render(React.createElement(feature.StoryTranscriptList, {
+			transcript: midRegenTranscript,
+			partial: { turn: 5, step: 0, blocks: [{ kind: 'text', text: '流式完成后已提交的新正文' }] },
+			running: true,
+			view: { mode: 'story', storageRevision: 11, regenInProgress: true, streamingMessageUid: 'u-reply', latestAssistantTurn: 2 },
+			sessionId: 's-regen-settle'
+		}))
+	})
+	assert.equal(doc.querySelector('[data-row-key="turn:2"] .dsh-tavern-story-regen-skeleton'), null, '重生成中间版本到达时已流出的正文不得变骨架')
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /流式完成后已提交的新正文/)
+
+	// 4. 流式结束且服务端已提交 rev=12，但 regenBody RPC 仍在等待后台结算（尚未调用 transitions.commit）
+	liveView = { mode: 'story', storageRevision: 12, regenInProgress: false, streamingMessageUid: null, latestAssistantTurn: 2 }
+	await act(async () => {
+		root.render(React.createElement(feature.StoryTranscriptList, {
+			transcript: committedTranscript,
+			partial: null,
+			running: false,
+			view: { mode: 'story', storageRevision: 12, regenInProgress: false },
+			sessionId: 's-regen-settle'
+		}))
+	})
+	const settledRow = doc.querySelector('[data-row-key="turn:2"]')
+	assert.equal(settledRow.querySelector('.dsh-tavern-story-regen-skeleton'), null, '已提交新正文在等待 regenBody RPC 返回期间不得被骨架重新遮住')
+	assert.equal(settledRow.getAttribute('data-story-transition'), null)
+	assert.match(settledRow.textContent, /流式完成后已提交的新正文/)
+	assert.equal(transitions.getSnapshot('s-regen-settle').regenPhase, null, '乐观 regen 状态应在落盘后自动退休，连带解除 GAL 舞台等待态')
+
+	// 5. 随后 regenBody RPC 返回调用 commit：已清理应静默无副作用
+	transitions.commit('s-regen-settle', token)
+	assert.equal(transitions.getSnapshot('s-regen-settle').regenPhase, null)
+
+	// 6. 单独验证：若 transcript 已先于 commit 推进到新版本，commit() 应 0ms 立即释放而不等待 2500ms
+	const token2 = transitions.startRegenerate('s-commit-fast', { transcript: oldTranscript })
+	transitions.reconcileTranscript('s-commit-fast', committedTranscript)
+	transitions.commit('s-commit-fast', token2)
+	assert.equal(transitions.getSnapshot('s-commit-fast').regenPhase, null, '已观测到更新 revision 时 commit 不应再等 2500ms 超时')
+})

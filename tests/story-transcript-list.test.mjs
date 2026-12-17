@@ -654,3 +654,143 @@ test('重生成流式结束等待新 transcript 期间不消失也不闪回旧�
 	assert.match(rowSettled.textContent, /重生成后的新正文/)
 	assert.equal(rowSettled.classList.contains('dsh-tavern-story-streaming'), false)
 })
+
+test('普通回合尾步仅含隐藏协议标签或空白时不冲掉已流出的正文，且无持久化 UID 的占位行提交后平滑落定', async t => {
+	const page = createPage(t, { isPlayMode: mode => mode === 'story' })
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	// 真实服务端 prepare 写入的 placeholder 与 finalize 写入的正式行均不含持久化 messageUid，
+	// projectStoryTranscript 会按文本内容计算 legacyMessageUid，因此提交前后 UID 会变化。
+	const placeholderTranscript = story([
+		{ role: 'user', text: '观察四周' },
+		{ role: 'assistant', turn: 2, placeholder: true, text: '' }
+	], 11)
+	const committedTranscript = story([
+		{ role: 'user', text: '观察四周' },
+		{ role: 'assistant', turn: 2, text: '远处的钟楼正敲响午夜。' }
+	], 12)
+	assert.notEqual(placeholderTranscript.messages[1].messageUid, committedTranscript.messages[1].messageUid)
+
+	const root = await mount(page, React.createElement(feature.StoryTranscriptList, {
+		transcript: placeholderTranscript,
+		partial: { turn: 5, step: 0, blocks: [{ kind: 'text', text: '远处的钟楼正敲响午夜。' }] },
+		running: true,
+		view: { mode: 'story', storageRevision: 11, streamingStoryTurn: 2 },
+		sessionId: 's-hidden-tail'
+	}))
+	const doc = page.dom.window.document
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /远处的钟楼正敲响午夜/)
+
+	// 尾步仅输出隐藏协议标签或纯空白：不得冲掉已流出的正文或退回空骨架
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: placeholderTranscript,
+		partial: { turn: 5, step: 1, blocks: [{ kind: 'text', text: '<updatevariable>{"a":1}</updatevariable>\n' }] },
+		running: true,
+		view: { mode: 'story', storageRevision: 11, streamingStoryTurn: 2 },
+		sessionId: 's-hidden-tail'
+	})))
+	assert.equal(doc.querySelector('[data-row-key="turn:2"] .dsh-tavern-story-regen-skeleton'), null)
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /远处的钟楼正敲响午夜/, '尾步隐藏标签不得冲掉已流出的正文')
+
+	// partial 置空等待 finalize 期间继续保留正文
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: placeholderTranscript,
+		partial: null,
+		running: true,
+		view: { mode: 'story', storageRevision: 11, streamingStoryTurn: 2 },
+		sessionId: 's-hidden-tail'
+	})))
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /远处的钟楼正敲响午夜/)
+
+	// 正式行到达（UID 变化为正文哈希）：平滑落定且不再处于 streaming 态
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: committedTranscript,
+		partial: null,
+		running: false,
+		view: { mode: 'story', storageRevision: 12 },
+		sessionId: 's-hidden-tail'
+	})))
+	const settled = doc.querySelector('[data-row-key="turn:2"]')
+	assert.ok(settled)
+	assert.match(settled.textContent, /远处的钟楼正敲响午夜/)
+	assert.equal(settled.classList.contains('dsh-tavern-story-streaming'), false)
+})
+
+test('重生成中途收到未提交的中间版本 transcript 时不提前清空流式缓存也不锁死轮次', async t => {
+	let liveView = {
+		mode: 'story',
+		storageRevision: 11,
+		regenInProgress: true,
+		streamingMessageUid: 'uid-regen-mid',
+		latestAssistantTurn: 2
+	}
+	const page = createPage(t, {
+		isPlayMode: mode => mode === 'story',
+		useLiveTavernView: () => ({ view: liveView })
+	})
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const rev10 = story([
+		{ role: 'user', text: '继续' },
+		{ role: 'assistant', turn: 2, text: '重生成前旧文', messageUid: 'uid-regen-mid' }
+	], 10)
+	const rev11 = story([
+		{ role: 'user', text: '继续' },
+		{ role: 'assistant', turn: 2, text: '重生成前旧文', messageUid: 'uid-regen-mid' }
+	], 11)
+	const rev12 = story([
+		{ role: 'user', text: '继续' },
+		{ role: 'assistant', turn: 2, text: '重生成后的完整新文', messageUid: 'uid-regen-mid' }
+	], 12)
+
+	const root = await mount(page, React.createElement(feature.StoryTranscriptList, {
+		transcript: rev10,
+		partial: { turn: 6, step: 0, blocks: [{ kind: 'text', text: '重生成后的前半段' }] },
+		running: true,
+		view: { mode: 'story', storageRevision: 10 },
+		sessionId: 's-regen-mid-rev'
+	}))
+	const doc = page.dom.window.document
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /重生成后的前半段/)
+
+	// 中途 transcript 推进到 rev=11（regenInProgress 仍为 true，正文仍是旧文）且流式刚好结束等待 commit
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: rev11,
+		partial: { turn: 6, step: 0, blocks: [{ kind: 'text', text: '重生成后的完整新文' }] },
+		running: true,
+		view: { mode: 'story', storageRevision: 11, regenInProgress: true, streamingMessageUid: 'uid-regen-mid', latestAssistantTurn: 2 },
+		sessionId: 's-regen-mid-rev'
+	})))
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /重生成后的完整新文/, '中间 revision 到达后仍需继续接收并展示流式正文')
+
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: rev11,
+		partial: null,
+		running: false,
+		view: { mode: 'story', storageRevision: 11, regenInProgress: true, streamingMessageUid: 'uid-regen-mid', latestAssistantTurn: 2 },
+		sessionId: 's-regen-mid-rev'
+	})))
+	assert.equal(doc.querySelector('[data-row-key="turn:2"] .dsh-tavern-story-regen-skeleton'), null, '流式结束等待 commit 期间不得退回骨架')
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /重生成后的完整新文/)
+
+	// liveView 先推进到 rev=12 且清空 regenInProgress，transcript 仍在 rev=11
+	liveView = { mode: 'story', storageRevision: 12, regenInProgress: false, streamingMessageUid: null, latestAssistantTurn: 2 }
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: rev11,
+		partial: null,
+		running: false,
+		view: { mode: 'story', storageRevision: 11, regenInProgress: true },
+		sessionId: 's-regen-mid-rev'
+	})))
+	assert.match(doc.querySelector('[data-row-key="turn:2"]').textContent, /重生成后的完整新文/, 'liveView 先到 rev=12 时不得闪回旧文')
+
+	// transcript 最终到达 rev=12
+	await act(async () => root.render(React.createElement(feature.StoryTranscriptList, {
+		transcript: rev12,
+		partial: null,
+		running: false,
+		view: { mode: 'story', storageRevision: 12 },
+		sessionId: 's-regen-mid-rev'
+	})))
+	const settled = doc.querySelector('[data-row-key="turn:2"]')
+	assert.match(settled.textContent, /重生成后的完整新文/)
+	assert.equal(settled.classList.contains('dsh-tavern-story-streaming'), false)
+})

@@ -41,6 +41,7 @@ function createTavernOptimisticStoryTransitions(options) {
 
 	let nextToken = 1;
 	const sessions = new Map();
+	const observedRevisions = new Map();
 	const listeners = new Set();
 
 	function normalizeId(sessionId) {
@@ -239,7 +240,9 @@ function createTavernOptimisticStoryTransitions(options) {
 				absoluteIndex: nonNegInt(entry.absoluteIndex),
 				legacyTurn: posInt(entry.legacyTurn) || posInt(msg.turn),
 				floorNo: posInt(entry.floorNo),
-				greeting: msg.greeting === true
+				greeting: msg.greeting === true,
+				text: typeof msg.displayText === "string" ? msg.displayText : (typeof msg.text === "string" ? msg.text : ""),
+				swipeId: nonNegInt(msg.swipeId)
 			});
 		}
 		if (!visible.length) {
@@ -291,6 +294,11 @@ function createTavernOptimisticStoryTransitions(options) {
 			fromIndex: nonNegInt(spec.fromIndex),
 			targetTurn: posInt(spec.targetTurn),
 			targetFloorNo: posInt(spec.targetFloorNo),
+			targetText: typeof spec.targetText === "string" ? spec.targetText : null,
+			targetSwipeId: nonNegInt(spec.targetSwipeId),
+			seenServerRegen: false,
+			seenLiveStream: false,
+			serverRegenRevision: null,
 			tailAssistantOnly: spec.tailAssistantOnly === true,
 			tailFailedInput: spec.tailFailedInput === true,
 			includeTailUser: spec.includeTailUser === true,
@@ -346,6 +354,8 @@ function createTavernOptimisticStoryTransitions(options) {
 			targetIndices: target && target.absoluteIndex !== null ? [target.absoluteIndex] : [],
 			targetTurn: target ? target.legacyTurn : (optsInfo.targetTurn || null),
 			targetFloorNo: target ? target.floorNo : null,
+			targetText: target ? target.text : null,
+			targetSwipeId: target ? target.swipeId : null,
 			tailAssistantOnly: true
 		});
 	}
@@ -521,8 +531,13 @@ function createTavernOptimisticStoryTransitions(options) {
 		});
 		if (at < 0) return false;
 		const entry = record.entries[at];
-		const currentRevision = options ? nonNegInt(options.currentRevision) : null;
-		if (currentRevision !== null && entry.baseRevision !== null && currentRevision > entry.baseRevision) {
+		const explicitRevision = options && options.currentRevision !== undefined ? nonNegInt(options.currentRevision) : null;
+		const observedRevision = observedRevisions.has(id) ? observedRevisions.get(id) : null;
+		const currentRevision = explicitRevision !== null ? explicitRevision : observedRevision;
+		const requiredBase = entry.kind === "regen" && entry.serverRegenRevision !== null
+			? (entry.baseRevision !== null ? Math.max(entry.baseRevision, entry.serverRegenRevision) : entry.serverRegenRevision)
+			: entry.baseRevision;
+		if (currentRevision !== null && requiredBase !== null && currentRevision > requiredBase) {
 			return removeEntry(id, entry.token, false);
 		}
 		const updated = Object.assign({}, entry, { awaitingRevision: true });
@@ -747,16 +762,72 @@ function createTavernOptimisticStoryTransitions(options) {
 		return removeOverride("undoWatches", sessionId, token);
 	}
 
-	function reconcileTranscript(sessionId, transcript) {
+	function regenTargetChanged(entry, tail) {
+		if (!entry || !tail) return false;
+		if (entry.tailFailedInput === true) {
+			return Boolean(tail.lastRole === "assistant" && tail.lastRow && tail.lastRow.message && tail.lastRow.message.placeholder !== true);
+		}
+		if (!Array.isArray(tail.visible) || !tail.visible.length) return false;
+		let target = null;
+		for (let i = tail.visible.length - 1; i >= 0; i--) {
+			const row = tail.visible[i];
+			if (!row || row.role !== "assistant" || row.greeting) continue;
+			if ((row.uid && entry.targetUids.includes(row.uid))
+				|| (row.key && entry.targetKeys.includes(row.key))
+				|| (row.absoluteIndex !== null && entry.targetIndices.includes(row.absoluteIndex))) {
+				target = row;
+				break;
+			}
+		}
+		if (!target && entry.tailAssistantOnly) target = tail.lastAssistant;
+		if (!target || (target.message && target.message.placeholder === true)) return false;
+		if (entry.targetText !== null && target.text !== entry.targetText) return true;
+		if (entry.targetSwipeId !== null && target.swipeId !== null && target.swipeId !== entry.targetSwipeId) return true;
+		return false;
+	}
+
+	function reconcileTranscript(sessionId, transcript, options) {
 		const id = normalizeId(sessionId);
 		const rev = nonNegInt(transcript && transcript.revision);
 		if (!id || rev === null) return;
+		observedRevisions.set(id, rev);
 		const record = sessions.get(id);
 		if (!record) return;
+		const opts = options && typeof options === "object" ? options : {};
 		let changed = false;
+		let cachedTail = null;
+		function readTail() {
+			if (cachedTail === null) cachedTail = inspectTranscriptTail(transcript);
+			return cachedTail;
+		}
 
 		for (let i = record.entries.length - 1; i >= 0; i--) {
 			const entry = record.entries[i];
+			if (entry.kind === "regen") {
+				if (opts.liveStreamActive === true) entry.seenLiveStream = true;
+				if (opts.serverRegenActive === true) {
+					entry.seenServerRegen = true;
+					if (entry.serverRegenRevision === null || rev > entry.serverRegenRevision) {
+						entry.serverRegenRevision = rev;
+					}
+					continue;
+				}
+				const minRev = entry.serverRegenRevision !== null
+					? (entry.baseRevision !== null ? Math.max(entry.baseRevision, entry.serverRegenRevision) : entry.serverRegenRevision)
+					: entry.baseRevision;
+				const revAdvanced = minRev === null || rev > minRev;
+				const committedEarly = opts.serverRegenActive === false && revAdvanced && (
+					entry.seenLiveStream === true
+					|| entry.seenServerRegen === true
+					|| regenTargetChanged(entry, readTail())
+				);
+				if ((entry.awaitingRevision && revAdvanced) || committedEarly) {
+					clearEntryTimers(entry);
+					record.entries.splice(i, 1);
+					changed = true;
+				}
+				continue;
+			}
 			if (entry.awaitingRevision && (entry.baseRevision === null || rev > entry.baseRevision)) {
 				clearEntryTimers(entry);
 				record.entries.splice(i, 1);
@@ -844,6 +915,7 @@ function createTavernOptimisticStoryTransitions(options) {
 	function clear(sessionId) {
 		if (sessionId !== undefined && sessionId !== null) {
 			const id = normalizeId(sessionId);
+			observedRevisions.delete(id);
 			const record = sessions.get(id);
 			if (!record) return;
 			clearRecordTimers(record);
@@ -851,6 +923,7 @@ function createTavernOptimisticStoryTransitions(options) {
 			emit(null, id);
 			return;
 		}
+		observedRevisions.clear();
 		for (const [id, record] of Array.from(sessions.entries())) {
 			clearRecordTimers(record);
 			sessions.delete(id);
@@ -898,6 +971,12 @@ function resolveTavernStoryRowTransitions(rows, snapshot, options) {
 	const opts = options || {};
 	const liveStreamingRowKey = typeof opts.liveStreamingRowKey === "string" ? opts.liveStreamingRowKey : "";
 	const liveStreamingRowUid = typeof opts.liveStreamingRowUid === "string" ? opts.liveStreamingRowUid : "";
+	const regenCommittedKey = typeof opts.regenCommittedKey === "string" ? opts.regenCommittedKey : "";
+	const regenCommittedUid = typeof opts.regenCommittedUid === "string" ? opts.regenCommittedUid : "";
+	const serverRegenActive = opts.serverRegenActive;
+	const transcriptRevision = opts.transcriptRevision !== undefined && opts.transcriptRevision !== null && opts.transcriptRevision !== ""
+		&& Number.isSafeInteger(Number(opts.transcriptRevision)) && Number(opts.transcriptRevision) >= 0
+		? Number(opts.transcriptRevision) : null;
 	const states = new Map();
 
 	let lastNonGreetingAssistantIndex = -1;
@@ -935,7 +1014,25 @@ function resolveTavernStoryRowTransitions(rows, snapshot, options) {
 					(liveStreamingRowUid && row.messageUid === liveStreamingRowUid)
 					|| (liveStreamingRowKey && row.key === liveStreamingRowKey)
 				);
-				if (!takenByStream) {
+				let committedByTranscript = false;
+				if (!takenByStream && serverRegenActive === false && row.streaming !== true && !(row.message && row.message.placeholder === true)) {
+					const minRev = entry.serverRegenRevision !== null && entry.serverRegenRevision !== undefined
+						? (entry.baseRevision !== null && entry.baseRevision !== undefined ? Math.max(entry.baseRevision, entry.serverRegenRevision) : entry.serverRegenRevision)
+						: entry.baseRevision;
+					const revAdvanced = transcriptRevision !== null && (minRev === null || minRev === undefined || transcriptRevision > minRev);
+					const rowText = row.message
+						? (typeof row.message.displayText === "string" ? row.message.displayText : (typeof row.message.text === "string" ? row.message.text : String(row.text || "")))
+						: String(row.text || "");
+					const rowSwipeId = row.message && Number.isSafeInteger(Number(row.message.swipeId)) && Number(row.message.swipeId) >= 0 ? Number(row.message.swipeId) : null;
+					const targetChanged = (entry.targetText !== null && entry.targetText !== undefined && rowText !== entry.targetText)
+						|| (entry.targetSwipeId !== null && entry.targetSwipeId !== undefined && rowSwipeId !== null && rowSwipeId !== entry.targetSwipeId);
+					committedByTranscript = Boolean(
+						(regenCommittedUid && row.messageUid === regenCommittedUid)
+						|| (regenCommittedKey && row.key === regenCommittedKey)
+						|| (revAdvanced && (entry.seenLiveStream === true || entry.seenServerRegen === true || targetChanged))
+					);
+				}
+				if (!takenByStream && !committedByTranscript) {
 					states.set(targetIdx, {
 						kind: "regen",
 						phase: entry.phase,

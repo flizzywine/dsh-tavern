@@ -259,7 +259,7 @@
 						loadFallbackTimerRef.current = window.setTimeout(function () {
 							loadFallbackTimerRef.current = null;
 							notifyReadyOnce();
-						}, 300);
+						}, 1500);
 					},
 					style: hidden
 						? { position: "absolute", left: 0, top: 0, width: "100%", height: pendingHeight + "px", opacity: 0, pointerEvents: "none" }
