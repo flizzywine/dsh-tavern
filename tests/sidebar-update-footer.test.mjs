@@ -106,6 +106,18 @@ test('更新状态还没回来时，版本行和「检查更新」已经在侧�
   assert.equal(await check.isDisabled(), false)
 })
 
+test('Next 插件分发在状态读回后移除酒馆的检查更新入口', async t => {
+  const { page, releaseStatus, methods } = await mountSidebar(t, {
+    phase: 'package-managed', host: 'next', pluginManaged: true, currentVersion: '3.2.0',
+  })
+  const updateRow = page.locator('.dsh-tavern-update-row')
+  await updateRow.getByRole('button', { name: '检查更新', exact: true }).waitFor()
+  releaseStatus()
+  await updateRow.waitFor({ state: 'detached' })
+  assert.ok(methods.includes('getUpdateStatus'))
+  assert.ok(!methods.includes('checkUpdate'))
+})
+
 test('纸感皮肤无需悬停即可看见命令行版的检查更新按钮', async t => {
   const { page, releaseStatus } = await mountSidebar(t)
   releaseStatus()
