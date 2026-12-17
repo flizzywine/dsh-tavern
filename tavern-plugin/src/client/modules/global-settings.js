@@ -88,7 +88,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
     ];
     function profileUses(slots) {
         return PROFILE_CORE_USES.concat(slots.map(slot => ({ key: slot.modId + "/" + slot.id, modId: slot.modId, slotId: slot.id, label: slot.label, kind: slot.kind, initialEffort: slot.reasoning,
-            follow: slot.kind === "decision" ? (slot.id === "decision" ? "第一个决策连接" : "跟随默认决策模型") : slot.kind === "scoring" ? "使用判断接口默认模型" : slot.fallback === "background" ? "跟随后台" : "跟随前台" })));
+            follow: slot.kind === "decision" ? (slot.id === "decision" ? "第一个决策连接" : "跟随决策模型") : slot.kind === "scoring" ? "使用判断接口默认模型" : slot.fallback === "background" ? "跟随后台" : "跟随前台" })));
     }
     // A new profile starts as the new-game defaults: every use that names a model now.
     function profileFromDefaults(settings, uses) {
@@ -332,7 +332,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 // the core's own slots; the stage's and its mods' (手机 · 通话模型) are on the 舞台引擎 tab.
                 h(TavernModelSlotGroups,{slots:state.modModelSlots.filter(slot=>slot.owner === 'core' && slot.kind !== 'decision'),values:state.settings?.modModels,catalog:state.modelCatalog,scoringCatalog:state.scoringCatalog,disabled:state.loading || state.busy,onChange:saveSlot})),
             // decision connections and the default decision model; each plugin picks its own use in its settings.
-            group("决策模型", "叙事阻尼、命运之骰和舞台的素材与模组初筛共用这里保存的连接。各插件可在自己的设置里单独选一个，不选就跟随默认决策模型。",
+            group("决策模型", "叙事阻尼、命运之骰和舞台的素材与模组初筛共用这里保存的连接。各插件可在自己的设置里单独选一个，不选就跟随这里的决策模型。",
                 card(h(DecisionEditor, { askConfirm }))),
             group((globalThis.__dshTavernT?.("globalSettings.f400268c") ?? "开局默认"), (globalThis.__dshTavernT?.("globalSettings.7c1fae02") ?? "新对局继承开局设置。精修适用于所有对局。"),
                 state.settings ? h(GlobalPlayDefaults, { settings: state.settings },
