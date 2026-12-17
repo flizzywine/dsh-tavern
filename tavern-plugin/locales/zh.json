@@ -1493,6 +1493,8 @@
   "cardActions.be8fccdd": "另存副本",
   "cardActions.d58df265": "引用到对话",
   "cardActions.fca14d53": "从人物卡库删除“{p0}”？",
+  "cardDrop.sub": "支持 PNG、JSON、CHARX、DSHCARD 与卡片 ZIP，可一次拖入多个文件",
+  "cardDrop.title": "松开导入人物卡",
   "cardLibrary.0008af30": "{p0} 阶段 · {p1} 本世界书",
   "cardLibrary.00df3a5b": "剧本库中找不到",
   "cardLibrary.014d186f": "正在整理当前卡片、封面、插件和素材并加密…",
