@@ -259,7 +259,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
       const voices = {}, spriteDeltas = new Map()
       if (change.op === 'create') {
         shape(change.value, writerId === 'auto-cast' ? [...writer.texts, 'heightCm'] : writer.texts, ['name','aliases'], '$.changes[].value')
-        figureId = createFigure(manifest, files, {usedColors, figure:{schemaVersion:manifest.schemaVersion ?? 1, ...clone(change.value), enabled:true, recall:{mode:'keyword'}, appearance:'avatar',
+        figureId = createFigure(manifest, files, {usedColors, figure:{schemaVersion:manifest.schemaVersion ?? 1, ...clone(change.value), heightCm:change.value.heightCm ?? figureScale.FIGURE_DISPLAY.DEFAULT_HEIGHT_CM, enabled:true, recall:{mode:'keyword'}, appearance:'avatar',
           emotions:clone(STANDARD_FIGURE_EMOTIONS), outfits:[], extensions:{'dsh.automatic-write':mark}}}).figureId
       } else if (change.op === 'copy') {
         check(change.copyVoice === undefined || typeof change.copyVoice === 'boolean', '$.changes[].copyVoice', 'Expected boolean')
