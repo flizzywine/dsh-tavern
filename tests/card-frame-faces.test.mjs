@@ -79,19 +79,16 @@ test('with the stage up but its session not yet holding authority the face waits
   assert.equal(listeners.size, 0)
   h.stop()
 })
-test('a game page face: the card figure as its bubble shows it, a name the cast does not know by the figure the lease lends it, one request per tick', async () => {
+test('the page sends selected figure refs to the lease projection, never taking a same-name transcript face', async () => {
   const pack = await syntheticPack(); pack.revision = 'r1'
   const character = cardBubbleConfig({extensions:{dsh_tavern:cardExtension()}}, defaultAssetEngineSettings(), [pack]).characters[0]
-  const h = host({characters:[character]}), asked = []
-  const lentFace = {resource:true, kind:'media', ref:{packId:'lib', figureId:'mami'}, revision:'r1', hash:'h-mami', identity:'lib:figures:mami:h-mami', alias:'s_mami', crop:null}
-  h.context.setTimeout = setTimeout
-  h.context.rpc = async (method, args) => { asked.push([method, [...args.names]]); return {status:'ready', value:{lent:[{name:'巴麻美', alias:'s_mami'}], avatars:[{alias:'s_mami', outfitKey:'default', state:{id:'calm'}, avatarUrl:lentFace}]}} }
-  const [own, lent, none] = await Promise.all([character.name, '巴麻美', '路人'].map(name => h.context.gameFaceUrl('session', name)))
-  assert.equal(own, 'blob:cache:' + character.avatarMedia.default.identity)
-  assert.equal(lent, 'blob:cache:' + lentFace.identity)
-  assert.equal(none, null, 'a name with no figure has no face: the page shows its initial')
-  assert.deepEqual(asked, [['getStageLeasePresentation', ['巴麻美', '路人']]], 'only the names the card does not know, in one request')
-  assert.deepEqual(h.prepared.map(row => row.px), [96, 96])
-  assert.deepEqual([h.prepared[1].face.outfitKey, h.prepared[1].face.stateId, h.prepared[1].face.sessionId], ['default', 'calm', 'session'])
+  const h = host({characters:[character]}), ref = {packId:'lib', figureId:'other'}, figures = {[character.name]:ref}
+  h.context.packFigureStill = () => ({hash:'still', head:{x:.5, top:.1, chin:.2}})
+  h.context.rpc = async (method, args) => {
+    assert.equal(method, 'getStageLeasePresentation'); assert.deepEqual(args.figures, figures)
+    return {status:'ready', value:{lent:[{name:character.name,alias:'lent',ref}], avatars:[{alias:'lent', avatarUrl:{resource:true,kind:'media',ref,revision:'r1',hash:'face',identity:'lib-face'}}]}}
+  }
+  const [row] = await h.context.gameFigureRows('session', figures)
+  assert.equal(row.face.src, 'blob:cache:lib-face'); assert.equal(row.still.packId, 'lib')
   h.stop()
 })
