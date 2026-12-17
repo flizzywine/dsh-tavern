@@ -147,7 +147,7 @@ function createIntegratedBackendFixture(dataRoot) {
       for (const op of rawOperations) {
         if (op.path.startsWith('/data/')) {
           const key = op.path.slice('/data/'.length)
-          if (op.op === 'remove') delete raw.data[key]
+          if (op.op === 'delete') delete raw.data[key]
           else raw.data[key] = structuredClone(op.value)
         }
       }

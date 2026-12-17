@@ -46,7 +46,7 @@ export function createCardEditor({ readCardWorkspace, cardPreparation, fileResou
     const key = normalizeResourcePath(cardPath, 'card')
     const operation = (pending.get(key) || Promise.resolve()).catch(() => {}).then(async () => {
       // Asset bindings and ordinary card edits share the same owner lock.
-      if (!withCardLock) return edit(key, patch, revision, rawOperations, options)
+      if (!withCardLock || (options && options.lockHeld === true)) return edit(key, patch, revision, rawOperations, options)
       const workspace = await readCardWorkspace(key)
       if (workspace === undefined) throw new Error('人物卡不存在: ' + key)
       return withCardLock(workspace.meta.id, () => edit(key, patch, revision, rawOperations, options))

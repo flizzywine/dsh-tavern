@@ -151,9 +151,9 @@ function buildJsonPatchOperations(beforeRaw, afterRaw) {
     if (FORBIDDEN_KEYS.has(key)) continue
     if (JSON.stringify(prevData[key] ?? null) !== JSON.stringify(nextData[key] ?? null)) {
       if (key in nextData) {
-        ops.push({ op: 'replace', path: `/data/${key}`, value: nextData[key] })
+        ops.push({ op: 'set', path: `/data/${key}`, value: nextData[key] })
       } else {
-        ops.push({ op: 'remove', path: `/data/${key}` })
+        ops.push({ op: 'delete', path: `/data/${key}` })
       }
     }
   }
@@ -351,11 +351,11 @@ export function createCharactersHandler({
       if (typeof updateCard === 'function') {
         const nextData = isPlainObject(nextDoc.data) ? nextDoc.data : {}
         const patch = {}
-        for (const field of ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions', 'alternate_greetings', 'tags', 'creator', 'character_version']) {
+        for (const field of ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions', 'alternate_greetings', 'tags']) {
           if (field in nextData) patch[field] = nextData[field]
         }
         const rawOperations = buildJsonPatchOperations(beforeDoc, nextDoc)
-        await updateCard(cardPath, patch, undefined, rawOperations)
+        await updateCard(cardPath, patch, undefined, rawOperations, { lockHeld: true })
       } else if (typeof replaceCard === 'function') {
         const text = JSON.stringify(nextDoc)
         await replaceCard(cardPath, { payload: { kind: 'text', name: 'card.json', text } })
