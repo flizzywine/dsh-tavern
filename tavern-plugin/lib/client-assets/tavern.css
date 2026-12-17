@@ -7490,7 +7490,7 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-wbd-entry-hint { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
 .dsh-wbd-entry[data-open] { margin: 2px 0 10px; }
 .dsh-wbd-editor { min-width: 0; }
-.dsh-wbd-entry > .dsh-wbd-editor { padding: 6px 8px 8px 26px; border-left: 2px solid var(--fork-hairline); margin-left: 13px; }
+.dsh-wbd-entry > .dsh-wbd-editor { padding: 6px 8px 8px 26px; margin-left: 13px; }
 .dsh-wbd-editor > .ap-section { padding-top: 8px; }
 /* 内容 reads as prose (like the card page's texts); ✎ or a double click turns it into the field. */
 .dsh-wbd-text { min-width: 0; }
