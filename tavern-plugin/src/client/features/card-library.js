@@ -157,6 +157,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const selectedPathRef = React.useRef("");
 			selectedPathRef.current = selectedPath;
 			const [card, setCard] = React.useState(null);
+			const [staleRevision, setStaleRevision] = React.useState(null);
 			const [loading, setLoading] = React.useState(false);
 						const [busy, setBusy] = React.useState(false);
 			const cardBatch = useCardBatchDeletion(cards, busy, setBusy, refreshCards, props.archiveSession);
@@ -202,6 +203,11 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					if (request !== cardRequest.current) return;
 					return refreshModule.current.load(path, () => rpcWithTimeout("getCard", { path: path })).then(function (result) {
 						if (request !== cardRequest.current) return;
+						if (document.activeElement?.closest?.('.dsh-card-detail .fork-inline-field')) {
+							setStaleRevision(result.card.fileRevision);
+							return;
+						}
+						setStaleRevision(null);
 						const next = result.card || null;
 						const withPath = next ? Object.assign({}, next, { path: next.path || path }) : null;
 						setCard(function (current) { return JSON.stringify(current) === JSON.stringify(withPath) ? current : withPath; });
@@ -329,12 +335,13 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					exportFormats: dshExport.open ? null : cardExportFormats(listedCard?.hasImage, exportCardFile, encryptCurrentCard),
 					manageSaves: function () { window.dispatchEvent(new CustomEvent("dsh-tavern-manage-saves", { detail: { path: card.path } })); },
 					attach: sessionMode === "card" ? function () { props.appendMention(card.path, card.name); } : null };
-				return h(React.Fragment, null, error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null, importStatus ? h("div", { role: "status" }, importStatus) : null, h(CardFieldsPanel, { key: selectedPath, view: { card: card }, library: true, displayName: listedCard?.displayName, organizationSettings: listedCard ? h(TavernLibraryItemTags, { card: listedCard, organization }) : null, hasImage: listedCard?.hasImage, onCoverUpload: listedCard ? function () { cardCover.pick(listedCard); } : null, coverSaving: cardCover.saving === selectedPath, busy: busy, sessionId: props.scope && props.scope.sessionId || "", onBack: clearCard, onOpenWorldBook: props.openWorldBook, onOpenStoryGraph: props.openStoryGraph, onRename: listedCard ? function () { actions.rename(listedCard); } : null, menu: listedCard ? function (close) { return h(TavernCardMenu, { card: listedCard, actions, organization, close, detail: detailMenu }); } : null, onSaved: function (saved, savedPath) {
+				return h(React.Fragment, null, error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null, importStatus ? h("div", { role: "status" }, importStatus) : null, h(CardFieldsPanel, { key: selectedPath, view: { card: card }, stale: staleRevision != null && staleRevision !== card.fileRevision, library: true, displayName: listedCard?.displayName, organizationSettings: listedCard ? h(TavernLibraryItemTags, { card: listedCard, organization }) : null, hasImage: listedCard?.hasImage, onCoverUpload: listedCard ? function () { cardCover.pick(listedCard); } : null, coverSaving: cardCover.saving === selectedPath, busy: busy, sessionId: props.scope && props.scope.sessionId || "", onBack: clearCard, onOpenWorldBook: props.openWorldBook, onOpenStoryGraph: props.openStoryGraph, onRename: listedCard ? function () { actions.rename(listedCard); } : null, menu: listedCard ? function (close) { return h(TavernCardMenu, { card: listedCard, actions, organization, close, detail: detailMenu }); } : null, onSaved: function (saved, savedPath) {
 					const targetPath = savedPath || (saved && saved.path) || "";
 					if (targetPath && targetPath === selectedPathRef.current) {
 						refreshModule.current.invalidate(targetPath);
 						cardRequest.current += 1;
 						setLoading(false);
+						setStaleRevision(null);
 						setCard(Object.assign({}, saved, { path: targetPath }));
 					}
 					refreshCards();
@@ -575,13 +582,33 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				window.addEventListener("dsh-tavern-data-changed", onResourceDataChanged);
 				return function () { window.removeEventListener("dsh-tavern-data-changed", onResourceDataChanged); };
 			}, [cardPath, loadStyleReference, loadStoryGraph]);
+			const fileRevision = React.useRef(props.view.card.fileRevision);
+			React.useEffect(() => { fileRevision.current = props.view.card.fileRevision; }, [props.view.card]);
+			async function loadLatestCard() {
+				await cardWrites.wait(cardPath);
+				const result = await call("getCard", { path: cardPath });
+				props.onSaved(result.card, cardPath);
+			}
+			const conflict = useRevisionDraft(loadLatestCard, ({ key, value, label }) => commitField(key, value, label), setError);
+			async function writeField(path, key, value, label) {
+				try {
+					const result = await call("updateCard", { path, expectedFileRevision: fileRevision.current, patch: { [key]: value } });
+					fileRevision.current = result.card.fileRevision;
+					return result;
+				} catch (err) {
+					if (err.code !== "REVISION_CONFLICT") throw err;
+					conflict.reject({ key, value, label, preview: label + "：" + (Array.isArray(value) ? value.join("\n") : value || "（清空）") });
+					return null;
+				}
+			}
 			// every field saves itself when it is left (R17): one key per write, the card read back from the reply.
-			function commitField(key, value) {
+			function commitField(key, value, label) {
 				const targetPath = cardPath;
 				if (mountedRef.current && cardPathRef.current === targetPath) setError("");
 				return cardWrites.enqueue(targetPath, async function () {
 					try {
-						const res = await call("updateCard", { path: targetPath, patch: { [key]: value } });
+						const res = await writeField(targetPath, key, value, label);
+						if (!res) return;
 						if (mountedRef.current && res && res.card) props.onSaved(res.card, targetPath);
 						notifyTavernDataChanged(["cards", "sessions"], mountedRef.current ? "cards" : "");
 					} catch (err) {
@@ -600,7 +627,8 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					const nextItems = applyChange(confirmedAltItemsRef.current);
 					const nextValues = nextItems.map(function (item) { return item.text; });
 					try {
-						const res = await call("updateCard", { path: targetPath, patch: { alternate_greetings: nextValues } });
+						const res = await writeField(targetPath, "alternate_greetings", nextValues, "备选开场白");
+						if (!res) return;
 						const serverList = res && res.card && Array.isArray(res.card.alternate_greetings) ? res.card.alternate_greetings : nextValues;
 						const sameAsSent = serverList.length === nextItems.length && serverList.every(function (text, index) { return String(text || "") === nextItems[index].text; });
 						confirmedAltItemsRef.current = sameAsSent ? nextItems : wrapAlternates(serverList);
@@ -727,7 +755,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					onToggle: function () { setOpenFolds(function (current) { return Object.assign({}, current, { [key]: !current[key] }); }); } });
 			}
 			function F(name, label) {
-				const value = String(props.view.card[name] || ""), commit = function (v) { return commitField(name, v); };
+				const value = String(props.view.card[name] || ""), commit = function (v) { return commitField(name, v, label); };
 				return value.trim() ? fold(name, label, value, commit)
 					: h(InlineField, { key: name, kind: "text", multiline: true, lines: true, label: label, value: "", hideEmpty: true, wide: true, onCommit: commit });
 			}
@@ -943,7 +971,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const cardTextFields = [F("description", (globalThis.__dshTavernT?.("cardLibrary.a0a62a00") ?? "角色描述")), F("personality", (globalThis.__dshTavernT?.("common.492e0da9") ?? "性格")), F("scenario", (globalThis.__dshTavernT?.("cardLibrary.afb68c6a") ?? "场景设定")), F("mes_example", (globalThis.__dshTavernT?.("common.00900926") ?? "对话示例")),
 				F("system_prompt", (globalThis.__dshTavernT?.("common.980c195f") ?? "系统提示")), F("post_history_instructions", (globalThis.__dshTavernT?.("common.21965a0a") ?? "历史后指令")), F("creator_notes", (globalThis.__dshTavernT?.("cardLibrary.2c78a6f1") ?? "创作者备注"))];
 			const textFields = script ? cardTextFields.concat(scriptField, styleField) : [scriptField].concat(cardTextFields, styleField);
-			const greetings = [fold("first_mes", (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), String(card.first_mes || ""), function (v) { return commitField("first_mes", v); })].concat(altItems.map(alternateField),
+			const greetings = [fold("first_mes", (globalThis.__dshTavernT?.("common.05adbf55") ?? "开场白"), String(card.first_mes || ""), function (v) { return commitField("first_mes", v, "开场白"); })].concat(altItems.map(alternateField),
 				[h(InlineField, { key: "alt-new-" + altItems.length, kind: "text", multiline: true, lines: true, wide: true, hideEmpty: true, label: (globalThis.__dshTavernT?.("common.51265d25") ?? "备选开场白"), value: "",
 					onCommit: function (v) {
 						if (!v.trim()) return;
@@ -961,8 +989,10 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 							h(ui.Glyph, { name: "stage" }), h("span", { className: "dsh-card-book-name" }, pack.name), h("span", { className: "dsh-card-fold-preview" }, pack.note)));
 				})) : h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") })) : null;
 			return h("div", { className: "fork-tab-scroll dsh-card-detail-scroll" },
-				h("section", { className: "ap-ui dsh-card-detail", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
+				h("section", { key: conflict.epoch, className: "ap-ui dsh-card-detail", "aria-label": title, onKeyDown: function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); } },
 					head,
+					conflict.notice,
+					props.stale && !conflict.notice ? h(ui.HintLine, { text: "这张人物卡在别处改过了", action: "重新载入", onAction: () => loadLatestCard().catch(setError) }) : null,
 					error ? h(ui.HintLine, { text: error }) : null,
 					h(ui.StageSection, { title: (globalThis.__dshTavernT?.("common.b122f813") ?? "基本信息"), foldKey: "card-detail:basic" },
 						h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.b122f813") ?? "基本信息"), columns: 1, className: "dsh-card-fields" }, textFields),

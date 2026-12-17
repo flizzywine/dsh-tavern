@@ -19,6 +19,10 @@ export function bumpCardProjectionState(value, normalizedPath) {
 export function createCardEditor({ readCardWorkspace, cardPreparation, fileResources, bumpCardProjectionRevision, syncCardName, cardRevision, withCardLock, cardAssetWorkspaceRevision }) {
   const pending = new Map()
   async function edit(cardPath, patch, revision, rawOperations, options = {}) {
+    const fileRevision = options.expectedFileRevision === undefined ? undefined : (await fileResources.metadata(cardPath)).updatedAt
+    if (fileRevision !== options.expectedFileRevision) {
+      throw Object.assign(new Error('内容已被修改，请重新载入'), { code: 'REVISION_CONFLICT' })
+    }
     const workspace = await readCardWorkspace(cardPath)
     if (workspace === undefined) throw new Error('人物卡不存在: ' + cardPath)
     // Checked inside the card's queue: an edit made since the caller read the card wins.
@@ -32,7 +36,7 @@ export function createCardEditor({ readCardWorkspace, cardPreparation, fileResou
       const unchangedCard = change.view
       unchangedCard.path = cardPath
       unchangedCard.extensions = cardPreparation.present({ card: savedWorkspace, as: 'card-extensions' })
-      return Object.assign({}, change, { card: unchangedCard })
+      return Object.assign({}, change, { card: unchangedCard, fileRevision })
     }
     await fileResources.writeWorking(normalizeResourcePath(cardPath, 'card'), JSON.stringify(savedWorkspace, null, 2))
     await bumpCardProjectionRevision(cardPath)
@@ -40,7 +44,7 @@ export function createCardEditor({ readCardWorkspace, cardPreparation, fileResou
     savedCard.path = cardPath
     savedCard.extensions = cardPreparation.present({ card: savedWorkspace, as: 'card-extensions' })
     if (change.nameChanged) await syncCardName(cardPath, savedCard.name)
-    return Object.assign({}, change, { card: savedCard })
+    return Object.assign({}, change, { card: savedCard, fileRevision: fileRevision === undefined ? undefined : (await fileResources.metadata(cardPath)).updatedAt })
   }
   return function updateCard(cardPath, patch, revision, rawOperations, options) {
     const key = normalizeResourcePath(cardPath, 'card')

@@ -70,6 +70,7 @@ export function buildWorldBookPromptLayout({
       index: bookIndex,
       key,
       source: record.source,
+      revision: record.revision,
       name: record.view?.displayName || record.document?.name || '未命名世界书',
       format: record.view?.format || 'sillytavern-worldbook',
       channel: record.view?.channel || 'auto',

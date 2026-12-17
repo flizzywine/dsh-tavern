@@ -174,6 +174,44 @@
 				row.options.length ? h(packUi.PackStateTag, { scope: props.scope, id: row.id, name: row.name || (globalThis.__dshTavernT?.("common.b405aaa5") ?? "这本世界书") }) : null);
 		}
 
+		// Keep rejected edits outside the displayed snapshot: reload must show the other writer's version first.
+		function useRevisionDraft(reload, apply, setError) {
+			const rejected = React.useRef([]), banner = React.useRef(null);
+			const [phase, setPhase] = React.useState("");
+			const [epoch, setEpoch] = React.useState(0);
+			React.useEffect(() => { if (phase === "conflict") banner.current?.scrollIntoView({ block: "nearest" }); }, [phase]);
+			function reject(edit) {
+				rejected.current.push(edit);
+				setPhase("conflict");
+			}
+			async function resolve() {
+				setError("");
+				if (phase === "conflict") {
+					setPhase("loading");
+					try {
+						await reload();
+						setEpoch(n => n + 1);
+						setPhase("review");
+					} catch (err) { setError(err); setPhase("conflict"); }
+				} else if (phase === "review") {
+					const edits = rejected.current.splice(0);
+					setPhase("");
+					for (const edit of edits) {
+						try { await apply(edit); }
+						catch (err) { reject(edit); setError(err); }
+					}
+				}
+			}
+			const review = phase === "review", loading = phase === "loading", h = React.createElement;
+			const notice = phase ? h("div", { role: "alert", ref: banner },
+				h(packUi.HintLine, { text: loading ? "正在重新载入…" : review ? "已载入最新内容，请核对后再应用你的改动。" : "内容已被修改，本次未保存。你的改动已保留。",
+					action: loading ? null : review ? "重新应用" : "重新载入", onAction: resolve }),
+				h("details", null, h("summary", null, "查看未保存的改动"), rejected.current.map((edit, index) =>
+					h("p", { key: index, style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, edit.preview))),
+				review ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { rejected.current = []; setPhase(""); } }, "放弃未保存的改动") : null) : null;
+			return { reject, notice, epoch };
+		}
+
 		function createWorldBookLibraryFeatureModule() {
 		const bookWrites = createLibraryWriteQueue();
 		// @include features/worldbook-detail.js
@@ -324,6 +362,7 @@
 				const ifRevision = record.revision === undefined ? null : record.revision;
 				return Promise.all([listed, summaryTask, rpcWithTimeout("getWorldBook", { source: source, ifRevision: ifRevision }, props.scope.sessionId).then(function (result) {
 					if (result && result.unchanged === true) return;
+					if (document.activeElement?.closest?.('.dsh-wbd-detail .fork-inline-field')) { setRecordStale(true); return; }
 					setRecord(function (current) { return current === record && !draftDirty.current ? result : current; });
 				}, function () {})]);
 			}
@@ -393,7 +432,7 @@
 				const bookPath = record.source.kind === "card" ? record.source.cardPath : record.source.path;
 				return h(WorldBookDetail, { key: sourceKey(record.source), record: record, sessionId: props.scope.sessionId, initialOpenRef: initialEntryRef, onBack: clear, stale: recordStale, error: error, busy: busy || bindingBusy,
 					enqueueWrite: function (write) { return bookWrites.enqueue(sourceKey(record.source), write); },
-					onReload: function () { draftDirty.current = false; return load(record.source, initialEntryRef, returnToLayout); },
+					onReload: function () { if (!draftDirty.current) return load(record.source, initialEntryRef, returnToLayout); },
 					onDirty: function (value, dirtySource) {
 						if (dirtySource && !sameSource(activeSourceRef.current, dirtySource)) return;
 						draftDirty.current = value;
