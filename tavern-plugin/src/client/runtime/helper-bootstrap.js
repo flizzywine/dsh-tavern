@@ -126,14 +126,19 @@
 				onContext: async function (result, method) {
                     if (result.contextDelta) {
                         const next = modules.applyVariableReceipt(state, result.contextDelta);
-                        if (next === null) await transport.request("getTavernHelperContext", result.contextDelta.version === 2 ? {eventId:result.contextDelta.eventId} : {});
+                        if (next === null) await transport.request("getTavernHelperContext", result.contextDelta.version === 2 ? {eventId:result.contextDelta.eventId} : {openingWindow: 1});
                         else if (next !== state) { state = next; if (facade) facade.sync(state, result.contextDelta); }
                         return;
                     }
-					const incoming = result.context;
+					const incoming = result.contextWindow ? modules.expandOpeningWindow(result.contextWindow).tavernHelper : result.context;
 					// An old RPC reply must not restore a context that the host has left.
 					if (method && incoming && !modules.isCurrentContext(state, incoming)) return;
-					if (incoming) { state = Object.assign({}, state, copy(incoming)); state.messages = modules.applyVariableReceipt.indexApi.from(state.messages || []); if (!incoming.transaction) delete state.transaction; }
+					if (incoming) {
+                        state = Object.assign({}, state, copy(incoming));
+                        state.messages = modules.applyVariableReceipt.indexApi.from(state.messages || []);
+                        if (!incoming.transaction) delete state.transaction;
+                        if (Array.isArray(incoming.messages) && !incoming.historyAccess) delete state.historyAccess;
+                    }
 					// Version-only and patch replies are merged by the worldbook API itself.
 					if (result.worldbook && Array.isArray(result.worldbook.entries)) state.worldbook = copy(result.worldbook);
 					// Chat-data saves acknowledge their own submitted snapshot separately.
@@ -241,7 +246,8 @@
 			});
 			const call = function (method, args, requestIdentity) {
                 if (method === "updateTavernHelperVariables") args = Object.assign({}, args, { contextBaseline: {
-                    chatId: state.chatId, stateRevision: state.stateRevision, lifecycleRevision: Number(state.lifecycleRevision) || 0
+                    chatId: state.chatId, stateRevision: state.stateRevision, lifecycleRevision: Number(state.lifecycleRevision) || 0,
+                    historyWindowVersion: state.historyAccess || typeof window.__dshTavernReadHelperHistory === "function" ? 1 : undefined
                 } });
                 const stage = { getTavernHelperWorldbook: "worldbook-read", loadTavernWorldInfo: "worldbook-read", updateTavernHelperPrompts: "prompt-write", updateTavernHelperMessages: "message-write", deleteTavernHelperMessages: "message-write", updateTavernHelperVariables: "variable-write" }[method];
                 const pending = transport.request(method, args, requestIdentity);

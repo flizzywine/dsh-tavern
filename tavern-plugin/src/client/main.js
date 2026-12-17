@@ -1022,7 +1022,6 @@ window.__ModuleLoader__.load({
                 if (method === 'regenBody') tavernPlayEvents.emit('regenerate', payload.sessionId);
 				const accepted = viewRead ? viewRead.accept(result) : result;
 				if (viewRead) rememberHistoryWindow(payload.sessionId, accepted.view);
-                if (accepted.contextWindow) return {...accepted,context:expandTavernOpeningWindow(accepted.contextWindow).tavernHelper};
                 return accepted.view && accepted.view.historyWindow ? {...accepted,view:expandTavernOpeningWindow(accepted.view)} : accepted;
 			}).catch(function (error) {
 				checkCancelled();

@@ -472,6 +472,7 @@
 				+ 'createPopup:' + createTavernHelperPopup.toString() + ','
 				+ 'installCompatibility:' + installTavernCompatibilityDiagnostics.toString() + ','
 				+ 'createHistoryReader:' + createTavernHistoryReader.toString() + ','
+                + 'expandOpeningWindow:' + expandTavernOpeningWindow.toString() + ','
                 + 'createResourceReader:' + createTavernResourceReader.toString() + ','
                 + 'createChatData:' + createTavernChatDataFacade.toString() + ','
                 + 'createLocalVariables:' + createTavernLocalVariables.toString() + ','

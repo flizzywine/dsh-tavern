@@ -9,6 +9,7 @@ import { finished } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import { isMobileRuntime } from './mobile-runtime.js'
 import { buildSandboxedWorkerSpawnOptions } from './sandbox-worker-exec.js'
+import { serveTemplateHistoryPipe } from './template-history-pipe.js'
 
 const require = createRequire(import.meta.url)
 const worker = fileURLToPath(new URL('./server-script-worker.js', import.meta.url))
@@ -27,7 +28,8 @@ const ALLOWED_METHODS = new Set([
 ])
 const API_PREFIX = '/api/dsh-tavern/'
 const SCRIPT_ORIGIN = 'http://tavern.invalid'
-const ALLOWED_GET = /^\/api\/dsh-tavern\/(?:vendor\/|client-assets\/|remote-assets\/|plugin-assets\/|(?:static-assets|helper-history|session-resource)$)/
+const HELPER_HISTORY_PATH = API_PREFIX + 'helper-history'
+const ALLOWED_GET = /^\/api\/dsh-tavern\/(?:vendor\/|client-assets\/|remote-assets\/|plugin-assets\/|(?:static-assets|session-resource)$)/
 
 // Like a page, only the game being played runs: a runtime lives while a page
 // shows its game in the foreground or a settlement waits for it, and stops
@@ -79,6 +81,7 @@ export async function isServerScriptSessionBusy(sessionId, {
 
 export function createServerScriptExecutor({
   handle,
+  readHistory,
   subscribeSignals,
   busy = () => false,
   lingerMs,
@@ -157,6 +160,16 @@ export function createServerScriptExecutor({
     } finally { reaping = false }
   }, resolvedReapIntervalMs)
   reaper.unref?.()
+  async function readSessionHistory(record, token, from, to) {
+    const isActive = () => records.get(record.sessionId) === record
+    try {
+      if (readHistory && isActive()) {
+        const result = await readHistory(record.sessionId, token, from, to)
+        if (isActive()) return result
+      }
+    } catch {}
+    throw new Error('History unavailable; refresh the session')
+  }
   async function answer(record, message) {
     const reply = data => { if (record.child.connected) record.child.send({ type: 'fetch-result', id: message.id, ...data }, () => {}) }
     try {
@@ -164,6 +177,17 @@ export function createServerScriptExecutor({
       const { pathname } = url
       // SillyTavern feature probe served outside /api/dsh-tavern.
       if (url.origin === SCRIPT_ORIGIN && pathname === '/version' && message.method === 'GET') { reply({ status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ pkgVersion: '1.12.14' })) }); return }
+      if (url.origin === SCRIPT_ORIGIN && pathname === HELPER_HISTORY_PATH && message.method === 'GET') {
+        const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' }
+        const { searchParams: query } = url
+        try {
+          const result = await readSessionHistory(record, query.get('cap'), Number(query.get('from') ?? NaN), Number(query.get('to') ?? NaN))
+          reply({ status: 200, headers, body: Buffer.from(JSON.stringify(result)) })
+        } catch (error) {
+          reply({ status: 403, headers, body: Buffer.from(JSON.stringify({ error: error.message })) })
+        }
+        return
+      }
       const allowed = message.method === 'POST' ? pathname.startsWith(API_PREFIX) && ALLOWED_METHODS.has(pathname.slice(API_PREFIX.length))
         : message.method === 'GET' && ALLOWED_GET.test(pathname)
       if (url.origin !== SCRIPT_ORIGIN || !allowed) {
@@ -217,10 +241,14 @@ export function createServerScriptExecutor({
     const child = spawn(worker, [], {
       env,
       execArgv,
-      stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced', windowsHide: true
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc', readHistory ? 'pipe' : 'ignore'], serialization: 'advanced', windowsHide: true
     })
     const record = { sessionId: id, child, demandedAt: Math.max(demandedAt, now()), stderr: '', stopSignals: () => {}, startTimer: null }
     records.set(id, record)
+    if (child.stdio?.[4]) {
+      // Synchronous legacy Helper reads can only address this worker's save.
+      serveTemplateHistoryPipe(child.stdio[4], ({ token, messageId }) => readSessionHistory(record, token, messageId, messageId))
+    }
     starting.add(id)
     record.startTimer = setTimeout(() => finishStart(id, record), resolvedStartTimeoutMs)
     record.startTimer.unref?.()

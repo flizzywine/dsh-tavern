@@ -2,10 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fork} from 'node:child_process'
 import {EventEmitter} from 'node:events'
+import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {createServerScriptExecutor, isServerScriptSessionBusy} from '../tavern-plugin/lib/domain/server-script-executor.js'
 import {createTavernScriptDispatch} from '../tavern-plugin/lib/domain/tavern-script-dispatch.js'
 import {registerTavernHttpRoutes} from '../tavern-plugin/lib/http/routes.js'
 import {createTemplateHandlers} from '../tavern-plugin/lib/rpc/template.js'
+import {createHelperHistoryAccess} from '../tavern-plugin/lib/domain/helper-history-access.js'
+import {createTavernScriptHostAdapter} from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import {HELPER_MESSAGE_FIELDS, projectTavernHelperContext, projectTavernHelperWindow, STORY_OPENING_WINDOW} from '../tavern-plugin/lib/domain/tavern-helper-context.js'
+import {createChatJournalStore} from '../tavern-plugin/lib/domain/chat-journal-store.js'
+import {createChatPersistence} from '../tavern-plugin/lib/domain/chat-persistence.js'
 
 class FakeChild extends EventEmitter {
   constructor(){ super(); this.connected = true; this.sent = []; this.killed = false; this.stderr = { setEncoding(){}, on(){} } }
@@ -232,6 +240,156 @@ test('the card-script worker preserves response bytes, headers and empty status 
     bytes: [...binary], type: 'text/plain; charset=iso-8859-1',
     unicode: { text }, empty: [204, true, 0]
   })
+})
+
+test('restricted card scripts synchronize a long save with bounded receipts and synchronous history reads', { timeout: 45_000 }, async t => {
+  const dataRoot = await mkdtemp(join(tmpdir(), 'script-history-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const persistence = createChatPersistence({ store: createChatJournalStore({ dataRoot, newConversations: true }) })
+  const count = 3000
+  const initial = await persistence.write({
+    id: 'audit', sessionId: 'audit', cardPath: 'card.json', mode: 'story', tavernHelperLifecycleRevision: 2,
+    messages: Array.from({ length: count }, (_, turn) => ({
+      role: 'assistant', turn: turn + 1, text: 'm' + turn, variables: [{ marker: turn }],
+      ...(turn === 14 ? { projectionText: 'projected' } : {})
+    }))
+  })
+  const historyReads = [], receipts = [], baselines = []
+  const readSlice = (id, indices, fields) => persistence.readSlice(id, indices, fields)
+  const readWindow = (id, limit, fields) => persistence.readWindow(id, { limit, fields, messageFields: HELPER_MESSAGE_FIELDS })
+  const access = createHelperHistoryAccess({
+    currentChat: async id => (await readSlice(id, [], ['id', 'sessionId', '_storageRevision']))?.chat,
+    read(id, range) {
+      historyReads.push({ id, ...range })
+      return persistence.readHelperContext(id, range)
+    }
+  })
+  const other = await persistence.write({ id: 'other', sessionId: 'other', mode: 'story', messages: [{ role: 'user', text: 'other' }] })
+  const foreign = access.issue({ chatId: 'other', revision: other._storageRevision, messageCount: 1 })
+  const initialAccess = access.issue({ chatId: 'audit', revision: initial._storageRevision, messageCount: count })
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat() { assert.fail('a windowed variable write must not materialize the whole chat') },
+    resolveChatSlice: readSlice, resolveVariableWindow: readWindow, issueHelperHistoryAccess: access.issue,
+    patchChat: persistence.patch, writeChat() { assert.fail('a windowed write must use a patch') },
+    hasScripts: async () => true, readCard: async () => ({}), worldBooks: {}, scriptDispatch: {}
+  })
+  const handlers = createTemplateHandlers({ tavernScriptHostAdapter: adapter })
+  const report = Promise.withResolvers()
+  let handle
+  async function dispatch(method, args) {
+    if (method === 'getSession') {
+      const window = await readWindow('audit', STORY_OPENING_WINDOW)
+      return { view: { chatId: 'audit', historyWindow: {
+        onDemand: true, from: window.from, to: window.to, revision: window.revision, messageCount: count
+      }, tavernHelper: projectTavernHelperWindow(projectTavernHelperContext(window.chat), window, access.issue),
+      tavernHelperScripts: [{ id: 'bounded-variables', content: `
+        const save = variables => replaceVariables(variables, {type:'chat'});
+        const reject = (token, id) => {
+          try { window.__dshTavernReadHelperHistory(token, id); return false; }
+          catch (error) { return error instanceof Error && /History unavailable/.test(error.message); }
+        };
+        try {
+          const tail = getChatMessages(-1)[0].message;
+          await save({step:1});
+          const old = reject(${JSON.stringify(initialAccess.token)}, 0);
+          const other = reject(${JSON.stringify(foreign.token)}, 0);
+          const invalid = reject('invalid', 0);
+          const latest = getChatMessages(14)[0].message;
+          await save({step:2});
+          const duringMismatch = getChatMessages(15)[0].message;
+          await save({step:3});
+          const recovered = getChatMessages(15)[0].message;
+          const marker = getVariables({type:'message',message_id:15}).marker;
+          await save({step:4, tail, latest, duringMismatch, recovered, marker, old, other, invalid,
+            isolated: typeof process === 'undefined' && typeof require === 'undefined'});
+        } catch (error) {
+          await save({error:String(error)});
+        }
+      ` }] } }
+    }
+    if (method === 'updateTavernHelperVariables') {
+      if (args.variables.error) {
+        report.reject(new Error(args.variables.error))
+        return {}
+      }
+      assert.equal(args.sessionId, 'audit')
+      if (args.variables.step === 1) assert.equal(historyReads.length, 0)
+      if (args.variables.step === 3) {
+        const head = (await readSlice('audit', [], ['_storageRevision'])).chat
+        await persistence.patch('audit', head._storageRevision, [
+          { op: 'set', path: ['messages', 15, 'text'], value: 'changed' },
+          { op: 'set', path: ['messages', 15, 'variables', 0], value: { marker: 150 } }
+        ])
+      }
+      const result = await handlers.updateTavernHelperVariables(args)
+      receipts.push(result)
+      baselines.push(args.contextBaseline)
+      if (args.variables.step === 4) report.resolve(args.variables)
+      return result
+    }
+    if (method === 'claimTavernScriptWork') return { active: true, ready: args.ready, event: null }
+    return {}
+  }
+  registerTavernHttpRoutes({
+    ctx: { get: () => undefined }, str: String, runtimeReadiness: { ok: true }, exposeHandler: fn => { handle = fn },
+    async dispatch(method, args) {
+      try { return await dispatch(method, args) }
+      catch (error) { report.reject(error); throw error }
+    }
+  })
+  let worker
+  const executor = createServerScriptExecutor({
+    handle, readHistory: access.readForSession, subscribeSignals: () => () => {},
+    logger: { log() {}, warn() {}, error(...messages) { report.reject(new Error(messages.join(' '))) } },
+    spawn(file, args, options) {
+      assert.ok(options.execArgv.includes('--permission') || options.execArgv.includes('--experimental-permission'))
+      assert.ok(options.execArgv.every(flag => !/^--allow-(child-process|fs-write|worker|net)/.test(flag)))
+      worker = fork(file, args, { ...options,
+        env: { ...options.env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }
+      })
+      let stderr = ''
+      worker.stderr.on('data', chunk => { stderr += chunk })
+      worker.once('exit', (code, signal) => report.reject(new Error(`Worker exited (${code ?? signal}): ${stderr}`)))
+      return worker
+    }
+  })
+  t.after(() => executor.dispose())
+  executor.demand('audit')
+  assert.deepEqual(await report.promise, { step: 4, tail: 'm2999', latest: 'projected', duringMismatch: 'm15',
+    recovered: 'changed', marker: 150, old: true, other: true, invalid: true, isolated: true })
+  assert.equal(worker.exitCode, null)
+  assert.deepEqual(receipts.map(result => Boolean(result.contextDelta)), [true, true, false, true])
+  assert.equal(receipts.every(result => !result.context), true)
+  const { contextWindow } = receipts[2]
+  assert.deepEqual(contextWindow.tavernHelper.messages.map(row => row.message_id),
+    Array.from({ length: STORY_OPENING_WINDOW }, (_, i) => count - STORY_OPENING_WINDOW + i))
+  assert.equal(contextWindow.historyWindow.messageCount, count)
+  assert.ok(Buffer.byteLength(JSON.stringify(receipts[2])) < 4096)
+  assert.deepEqual(receipts.map(result => result.contextDelta?.historyAccess.revision ?? result.contextWindow.historyWindow.revision),
+    [initial._storageRevision + 1, initial._storageRevision + 2, initial._storageRevision + 4, initial._storageRevision + 5])
+  assert.deepEqual(baselines.map(baseline => baseline.stateRevision),
+    [initial._storageRevision, initial._storageRevision + 1, initial._storageRevision + 2, initial._storageRevision + 4])
+  assert.deepEqual(historyReads, [14, 15, 15].map((id, index) => ({
+    id: 'audit', from: id, to: id, revision: initial._storageRevision + [1, 2, 4][index]
+  })))
+  const current = await access.readForSession('audit', receipts[3].contextDelta.historyAccess.token, 15, 15)
+  assert.equal(current.messages[0].message, 'changed')
+  await assert.rejects(access.readForSession('audit', receipts[3].contextDelta.historyAccess.token, 0, 48), /range/)
+  await assert.rejects(access.readForSession('audit', foreign.token, 0, 0), /session/)
+  await assert.rejects(access.readForSession('audit', initialAccess.token, 0, 0), /revision/)
+  assert.equal((await access.read(initialAccess.token, 0, 0)).messages[0].message, 'm0',
+    'the existing browser endpoint can finish reading its displayed revision')
+  await persistence.patch('audit', current.revision, [
+    { op: 'set', path: ['tavernHelperLifecycleRevision'], value: 3 }
+  ])
+  const stale = await adapter.updateVariables('audit', { type: 'chat' }, { step: 5 }, 2, '', {
+    chatId: 'audit', stateRevision: current.revision, lifecycleRevision: 2, historyWindowVersion: 1
+  })
+  assert.equal(stale.updated, false)
+  assert.equal(stale.stale, true)
+  assert.equal(stale.contextWindow.tavernHelper.lifecycleRevision, 3)
+  assert.equal(stale.contextWindow.tavernHelper.chatVariables.step, 4)
+  t.diagnostic('3,000 floors: bounded receipt ' + Buffer.byteLength(JSON.stringify(receipts[2])) + ' bytes, 10 floors')
 })
 
 test('冷启动默认串行排队，高优先级会话先启动，取消或失败后顺延下一项', async t => {

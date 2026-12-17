@@ -43,7 +43,7 @@ export function mutationIsCurrent(chat, expectedLifecycleRevision) {
 // Owns settlement reservation, isolated drafts and lazy history readers. Host
 // mutations join through this interface; the transaction registry stays private.
 export function createMvuSettlementTransactions({ resolveChat, resolveSettlementBase, resolveChatSlice,
-  resolveChangedChatSlice, scriptDispatch, diagnostics, context, readGlobalVariables }) {
+  resolveChangedChatSlice, scriptDispatch, diagnostics, context, readGlobalVariables, issueHistory }) {
   const settlementTransactions = new Map()
   const settlementReaders = new WeakMap()
   async function ensureRows(chat, indices) { await settlementReaders.get(chat)?.ensure?.(indices) }
@@ -247,6 +247,9 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
         if (transaction.compact) projected.transaction={eventId,sequence:work.sequence}
         if (!indices) return projected
         const {messages,...header}=projected
+        if (baseline.historyWindowVersion === 1 && issueHistory) {
+          header.historyAccess = issueHistory({ chatId: current.id, revision: current._storageRevision, messageCount: current.messages.length })
+        }
         const turnMessageIdChanges = []
         if (appended) for (const id of [...indices].sort((a,b)=>a-b)) {
           if (id < baseline.messageCount) continue
