@@ -92,6 +92,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         return copy(library().books[bookKey(name)] || []);
     }, 'hybrid', true);
     const hasHostWorldbookBridge = () => Boolean(typeof request === 'function' && (state().hostWorldbookBridge === true || state().sessionId));
+    const canPersistWorldbook = () => hasHostWorldbookBridge() || Boolean(typeof request === 'function' && state().chatId);
     const syncedHostBooks = new Set();
     const isHostSyncedBook = bookName => syncedHostBooks.has(bookName)
         || Boolean(library().hostBooks && library().hostBooks[bookName])
@@ -102,7 +103,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         const key = bookKey(name);
         const normalized = normalizeEntries(entries);
         library().books[key] = normalized; save();
-        if (hasHostWorldbookBridge() && (isHostSyncedBook(key) || state().hostWorldbookBridge === true)) {
+        if (canPersistWorldbook() && (isHostSyncedBook(key) || state().hostWorldbookBridge === true || state().chatId)) {
             try {
                 await request('createTavernHelperWorldbook', { name: key, entries: normalized, overwrite: true });
                 syncedHostBooks.add(key);
@@ -120,7 +121,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         if (w.getWorldbookNames().includes(key)) return false;
         const normalized = normalizeEntries(entries);
         let syncedToHost = false;
-        if (hasHostWorldbookBridge()) {
+        if (canPersistWorldbook()) {
             try {
                 const res = await request('createTavernHelperWorldbook', { name: key, entries: normalized });
                 if (res && res.created === false && res.existed) return false;

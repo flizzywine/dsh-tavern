@@ -3,13 +3,17 @@ import test from 'node:test'
 import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
 import { createHelperWorldbookHost } from './fixtures/helper-worldbook-host.mjs'
 
-function connect(host) {
+function connectRun(host) {
   let run
   run = helperHostHarness({ mvuEnabled: false }, { onCall(message) {
     if (message.type !== 'dsh-tavern-helper-call') return
     host.invoke(message.method, message.args).then(result => run.reply(message, result), error => run.reply(message, error.message, false))
   } })
-  return run.window.SillyTavern.getContext()
+  return run
+}
+
+function connect(host) {
+  return connectRun(host).window.SillyTavern.getContext()
 }
 
 for (const embedded of [false, true]) test(`原生世界书保存/恢复及字段删除：${embedded ? '卡内嵌' : '独立文件'}`, async t => {
@@ -77,4 +81,25 @@ test('原生和 Helper 写入共享冲突检测，过期对象和非绑定世界
   await assert.rejects(api.saveWorldInfo('审计书', duplicate), /编号无效或重复/)
   await assert.rejects(connect(host).saveWorldInfo('审计书', {}), /先读取/)
   assert.equal((await host.read()).entries[7].content, '更新胜出')
+})
+
+test('SillyTavern 世界书读写兼容 Helper 兼容库中的聊天世界书', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const run = connectRun(host)
+  const win = run.window
+  await win.createWorldbook('聊天世界书', [
+    { uid: 0, name: '分析', content: '旧分析', enabled: true, strategy: { keys: ['璃绪分析'] } },
+  ])
+  const api = win.SillyTavern.getContext()
+
+  const loaded = await api.loadWorldInfo('聊天世界书')
+  assert.equal(Array.isArray(loaded.entries), false)
+  assert.equal(loaded.entries[0].content, '旧分析')
+
+  loaded.entries[0].content = '新分析'
+  await api.saveWorldInfo('聊天世界书', loaded)
+  const reloaded = await api.loadWorldInfo('聊天世界书')
+  assert.equal(reloaded.entries[0].content, '新分析')
+  assert.equal((await win.getWorldbook('聊天世界书'))[0].content, '新分析')
 })
