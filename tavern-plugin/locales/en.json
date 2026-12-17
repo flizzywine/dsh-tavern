@@ -9886,5 +9886,7 @@
   "worldbookSwitcher.6e6e5811": "Full",
   "worldbookSwitcher.8029c35e": "Enable Entry",
   "worldbookSwitcher.afdcaa5d": "Search entries…",
-  "worldbookSwitcher.daa56966": "Other Worldbooks"
+  "worldbookSwitcher.daa56966": "Other Worldbooks",
+  "cardOrganization.sortForward": "Forward",
+  "cardOrganization.sortReverse": "Reversed"
 }

@@ -317,21 +317,25 @@ test('人物卡宫格保留列数、封面、名称、标签、收藏、菜单�
   assert.equal(first.props['data-hold-menu'], true, '右键和长按在整张卡上打开菜单')
   assert.equal(first.children[0].props.title, '甲\n文件：甲.png\n剧本：剧本一\n标签：同人、待玩\n已收藏')
   assert.equal(second.children[0].props.title, '坏了')
-  // the overlay over the cover: the whole name, then the script and the tags
+  // the foot of the cover: the whole name, then the script; no tags under the name
   const overlay = first.children[0].children[1]
   assert.equal(overlay.children[0].children[0], '甲')
   assert.equal(second.children[0].children[1].children[0].children[0], '乙', '没有封面的卡也显示整个卡名')
-  const meta = overlay.children[1]
-  assert.equal(meta.children[0].children[1].children[0], '剧本一')
-  const line = meta.children[1].type(meta.children[1].props)
+  assert.equal(overlay.children[1].children[1].children[0], '剧本一')
+  assert.equal(overlay.children.length, 2, '标签不在卡名下面')
+  // the band over the cover's top-left edge: the star, then the tags in one line
+  const band = first.children[1]
+  assert.equal(band.props.className, 'dsh-tavern-card-grid-band')
+  assert.equal(band.children[0].props.className, 'dsh-tavern-card-star-badge', '收藏的卡在左上角有星标')
+  const line = band.children[1].type(band.children[1].props)
   assert.deepEqual(line.children.map(tag => [tag.children[0], tag.props.className]), [['同人', 'dsh-tavern-card-grid-tag'], ['待玩', 'dsh-tavern-card-grid-tag'],
     ['+1', 'dsh-tavern-card-grid-tag dsh-tavern-card-grid-tag-more is-folded']], '一行放得下时 +N 收起')
+  assert.equal(second.children[1], null, '没有星标和标签时左上角不放那一条')
   // The library passes the tags its list order puts first and leaves out the ones every visible card has; the tooltip keeps them all.
   const ordered = tiles(viewOf('library', { cardTags: () => ({ all: ['待玩', '同人'], shown: ['同人'] }) }))[0]
   assert.equal(ordered.children[0].props.title, '甲\n文件：甲.png\n剧本：剧本一\n标签：待玩、同人\n已收藏')
-  assert.deepEqual(ordered.children[0].children[1].children[1].children[1].props.tags, ['同人'])
-  // @ and ⋯: the bottom-right corner, not over the cover
-  assert.notEqual(first.children[1], null, '收藏的卡有星标')
+  assert.deepEqual(ordered.children[1].children[1].props.tags, ['同人'])
+  // star, @ and ⋯: the top-right corner shown on hover
   assert.equal(first.children[2], null, '不在多选时没有勾')
   const corner = first.children[3]
   assert.equal(corner.children[0], null, '没有收藏操作时角上不放星')
