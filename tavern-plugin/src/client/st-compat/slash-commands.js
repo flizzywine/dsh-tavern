@@ -156,6 +156,47 @@ function installStSlashCommands(options) {
 		return text.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
 	}
 
+	const WORLDBOOK_POSITIONS = Object.freeze([
+		"before_character_definition",
+		"after_character_definition",
+		"before_author_note",
+		"after_author_note",
+		"at_depth",
+		"before_example_messages",
+		"after_example_messages",
+		"outlet",
+	]);
+	const WORLDBOOK_POSITION_ALIASES = Object.freeze({
+		before_char: "before_character_definition",
+		after_char: "after_character_definition",
+		before_an: "before_author_note",
+		after_an: "after_author_note",
+		before_example: "before_example_messages",
+		after_example: "after_example_messages",
+	});
+	const WORLDBOOK_SELECTIVE_LOGIC = Object.freeze(["and_any", "not_all", "not_any", "and_all"]);
+
+	function normalizeWorldbookField(field) {
+		const raw = String(field || "content").trim();
+		const compact = raw.toLowerCase().replace(/[\s_-]+/g, "");
+		if (compact === "excluderecursion") return "exclude_recursion";
+		if (compact === "preventrecursion") return "prevent_recursion";
+		if (compact === "selectivelogic") return "selective_logic";
+		return raw.toLowerCase();
+	}
+
+	function normalizeWorldbookPosition(value) {
+		const raw = String(value ?? "").trim();
+		if (/^\d+$/.test(raw)) {
+			const index = Number(raw);
+			if (index >= 0 && index < WORLDBOOK_POSITIONS.length) return WORLDBOOK_POSITIONS[index];
+		}
+		const lower = raw.toLowerCase();
+		if (Object.prototype.hasOwnProperty.call(WORLDBOOK_POSITION_ALIASES, lower)) return WORLDBOOK_POSITION_ALIASES[lower];
+		if (WORLDBOOK_POSITIONS.includes(lower)) return lower;
+		return raw;
+	}
+
 	async function resolveDefaultWorldbookName() {
 		const getCharBooks = resolveHelperFn("getCharWorldbookNames");
 		if (getCharBooks) {
@@ -177,7 +218,8 @@ function installStSlashCommands(options) {
 
 	function readWorldbookEntryField(entry, field) {
 		if (!entry || typeof entry !== "object") return undefined;
-		switch (field) {
+		const key = normalizeWorldbookField(field);
+		switch (key) {
 			case "uid": return entry.uid;
 			case "content": return entry.content !== undefined ? entry.content : "";
 			case "comment":
@@ -226,25 +268,38 @@ function installStSlashCommands(options) {
 			case "sticky":
 			case "cooldown":
 			case "delay":
-				if (entry.effect && entry.effect[field] !== undefined) return entry.effect[field];
+				if (entry.effect && entry.effect[key] !== undefined) return entry.effect[key];
 				return entry[field] !== undefined ? entry[field] : null;
 			case "group":
 				if (entry.extra && entry.extra.group !== undefined) return entry.extra.group;
 				return entry.group !== undefined ? entry.group : "";
 			case "exclude_recursion":
-				return entry.recursion ? Boolean(entry.recursion.prevent_incoming) : Boolean(entry.exclude_recursion);
+				if (entry.recursion && entry.recursion.prevent_incoming !== undefined) return Boolean(entry.recursion.prevent_incoming);
+				if (entry.excludeRecursion !== undefined) return Boolean(entry.excludeRecursion);
+				return Boolean(entry.exclude_recursion);
 			case "prevent_recursion":
-				return entry.recursion ? Boolean(entry.recursion.prevent_outgoing) : Boolean(entry.prevent_recursion);
+				if (entry.recursion && entry.recursion.prevent_outgoing !== undefined) return Boolean(entry.recursion.prevent_outgoing);
+				if (entry.preventRecursion !== undefined) return Boolean(entry.preventRecursion);
+				return Boolean(entry.prevent_recursion);
 			case "delay_until_recursion":
 				return entry.recursion ? entry.recursion.delay_until : entry.delay_until_recursion;
+			case "selective_logic": {
+				const logic = entry.strategy && entry.strategy.keys_secondary
+					? entry.strategy.keys_secondary.logic
+					: "";
+				const index = WORLDBOOK_SELECTIVE_LOGIC.indexOf(logic);
+				if (index >= 0) return index;
+				return entry.selectiveLogic !== undefined ? entry.selectiveLogic : 0;
+			}
 			default:
-				return entry[field];
+				return entry[field] !== undefined ? entry[field] : entry[key];
 		}
 	}
 
 	function writeWorldbookEntryField(entry, field, rawValue) {
 		if (!entry || typeof entry !== "object") return;
-		switch (field) {
+		const key = normalizeWorldbookField(field);
+		switch (key) {
 			case "content":
 				entry.content = String(rawValue ?? "");
 				return;
@@ -303,19 +358,60 @@ function installStSlashCommands(options) {
 				const num = Number(rawValue);
 				if (!Number.isFinite(num)) return;
 				if (!entry.position || typeof entry.position !== "object") entry.position = { type: "after_character_definition", role: "system", depth: 0, order: 100 };
-				entry.position[field] = num;
-				if (Object.prototype.hasOwnProperty.call(entry, field)) entry[field] = num;
+				entry.position[key] = num;
+				if (Object.prototype.hasOwnProperty.call(entry, key)) entry[key] = num;
 				return;
 			}
-			case "position":
-				if (entry.position && typeof entry.position === "object") entry.position.type = String(rawValue ?? "");
-				else entry.position = String(rawValue ?? "");
+			case "position": {
+				const positionType = normalizeWorldbookPosition(rawValue);
+				if (!entry.position || typeof entry.position !== "object") {
+					entry.position = { type: positionType, role: "system", depth: 0, order: 100 };
+				} else {
+					entry.position.type = positionType;
+				}
 				return;
+			}
 			case "role":
 				if (!entry.position || typeof entry.position !== "object") entry.position = { type: "at_depth", role: "system", depth: 0, order: 100 };
 				entry.position.role = String(rawValue ?? "system");
 				if (Object.prototype.hasOwnProperty.call(entry, "role")) entry.role = String(rawValue ?? "system");
 				return;
+			case "exclude_recursion": {
+				const incoming = parseBoolFlag(rawValue, false);
+				if (!entry.recursion || typeof entry.recursion !== "object") {
+					entry.recursion = { prevent_incoming: false, prevent_outgoing: false, delay_until: null };
+				}
+				entry.recursion.prevent_incoming = incoming;
+				if (Object.prototype.hasOwnProperty.call(entry, "excludeRecursion")) entry.excludeRecursion = incoming;
+				if (Object.prototype.hasOwnProperty.call(entry, "exclude_recursion")) entry.exclude_recursion = incoming;
+				return;
+			}
+			case "prevent_recursion": {
+				const prevent = parseBoolFlag(rawValue, false);
+				if (!entry.recursion || typeof entry.recursion !== "object") {
+					entry.recursion = { prevent_incoming: false, prevent_outgoing: false, delay_until: null };
+				}
+				entry.recursion.prevent_outgoing = prevent;
+				if (Object.prototype.hasOwnProperty.call(entry, "preventRecursion")) entry.preventRecursion = prevent;
+				if (Object.prototype.hasOwnProperty.call(entry, "prevent_recursion")) entry.prevent_recursion = prevent;
+				return;
+			}
+			case "selective_logic": {
+				const raw = String(rawValue ?? "").trim().toLowerCase();
+				const index = /^\d+$/.test(raw)
+					? Number(raw)
+					: WORLDBOOK_SELECTIVE_LOGIC.indexOf(raw);
+				if (!Number.isInteger(index) || index < 0 || index >= WORLDBOOK_SELECTIVE_LOGIC.length) return;
+				if (!entry.strategy || typeof entry.strategy !== "object") {
+					entry.strategy = { type: "selective", keys: [], keys_secondary: { logic: "and_any", keys: [] }, scan_depth: "same_as_global" };
+				}
+				if (!entry.strategy.keys_secondary || typeof entry.strategy.keys_secondary !== "object") {
+					entry.strategy.keys_secondary = { logic: "and_any", keys: [] };
+				}
+				entry.strategy.keys_secondary.logic = WORLDBOOK_SELECTIVE_LOGIC[index];
+				if (Object.prototype.hasOwnProperty.call(entry, "selectiveLogic")) entry.selectiveLogic = index;
+				return;
+			}
 			case "probability": {
 				const num = Number(rawValue);
 				if (Number.isFinite(num)) entry.probability = num;
@@ -327,8 +423,8 @@ function installStSlashCommands(options) {
 				const val = rawValue === "" || rawValue === "null" ? null : Number(rawValue);
 				if (val !== null && !Number.isFinite(val)) return;
 				if (!entry.effect || typeof entry.effect !== "object") entry.effect = { sticky: null, cooldown: null, delay: null };
-				entry.effect[field] = val;
-				if (Object.prototype.hasOwnProperty.call(entry, field)) entry[field] = val;
+				entry.effect[key] = val;
+				if (Object.prototype.hasOwnProperty.call(entry, key)) entry[key] = val;
 				return;
 			}
 			case "group":
@@ -935,9 +1031,22 @@ function installStSlashCommands(options) {
 
 			case "getchatbook": {
 				const getChatBook = resolveHelperFn("getChatWorldbookName");
-				if (!getChatBook) return { pipe: "" };
-				const res = await getChatBook();
-				return { pipe: res ? String(res) : "" };
+				let current = "";
+				if (getChatBook) {
+					const res = await getChatBook();
+					if (res) current = String(res);
+				}
+				if (current) return { pipe: current };
+				const create = parseBoolFlag(parsed.named.create, true);
+				if (!create) return { pipe: "" };
+				const getOrCreateChatBook = resolveHelperFn("getOrCreateChatWorldbook")
+					|| resolveHelperFn("getOrCreateChatLorebook");
+				if (!getOrCreateChatBook) return { pipe: "" };
+				const name = parsed.named.name !== undefined ? String(parsed.named.name) : "";
+				const created = name
+					? await getOrCreateChatBook("current", name)
+					: await getOrCreateChatBook("current");
+				return { pipe: created ? String(created) : "" };
 			}
 
 			case "getglobalbooks": {

@@ -207,8 +207,12 @@ test('XBTasks facade CRUD, scopes (global/character/preset), globals & window.to
 
     const foundCharTask = childWin.XBTasks.find('CharTask')
     assert.equal(foundCharTask.id, 'c1')
-    assert.equal(foundCharTask.task, foundCharTask, 'find exposes the native .task reference without breaking direct-field reads')
-    assert.doesNotThrow(() => JSON.stringify(foundCharTask), 'the self reference is non-enumerable')
+    assert.equal(foundCharTask.scope, 'character')
+    assert.equal(foundCharTask.list, childWin.XBTasks.character)
+    assert.equal(foundCharTask.index, 0)
+    assert.equal(foundCharTask.task, childWin.XBTasks.character[0])
+    assert.equal(foundCharTask.task.task, undefined)
+    assert.doesNotThrow(() => JSON.stringify(foundCharTask), 'the envelope remains serializable')
     assert.equal(childWin.XBTasks.find('Missing'), null)
 
     // setCommands, setJS, setProps, setScheduledTaskInterval
@@ -218,6 +222,7 @@ test('XBTasks facade CRUD, scopes (global/character/preset), globals & window.to
 
     assert.equal(childWin.XBTasks.setJS('CharTask', 'return await STscript("/echo js-run");'), true)
     assert.match(childWin.XBTasks.find('CharTask').commands, /<<taskjs>>/)
+    assert.match(foundCharTask.commands, /<<taskjs>>/, 'legacy direct-field reads stay live through the envelope')
     assert.ok(env.getSavedCharWrites() >= 1)
 
     assert.equal(childWin.setScheduledTaskInterval('CharTask', 5), true)

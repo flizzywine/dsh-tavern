@@ -300,6 +300,30 @@ function getTasksArrayForScope(ctx, scope, fallbackStore, createIfMissing) {
 	return [];
 }
 
+function createFoundTaskEnvelope(record) {
+	const task = record.task;
+	const envelope = {
+		scope: record.scope,
+		list: record.list,
+		index: record.index,
+		task: task,
+	};
+	if (task && typeof task === "object") {
+		const keys = Object.keys(task);
+		for (let i = 0; i < keys.length; i++) {
+			const key = keys[i];
+			if (Object.prototype.hasOwnProperty.call(envelope, key)) continue;
+			Object.defineProperty(envelope, key, {
+				configurable: true,
+				enumerable: false,
+				get: function () { return task[key]; },
+				set: function (value) { task[key] = value; },
+			});
+		}
+	}
+	return envelope;
+}
+
 /**
  * Return enabled buttonActivated tasks across all scopes for script button-bar integration.
  */
@@ -992,20 +1016,7 @@ export function installLwbTasksRuntime(win, options) {
 
 		find: function (name, scope) {
 			const record = findTaskRecord(name, scope);
-			if (!record) return null;
-			const task = record.task;
-			// Native XBTasks.find returns an envelope whose .task points at the live record.
-			// Keep the legacy direct-field reads while exposing the same .task reference.
-			if (task && typeof task === "object" && !Object.prototype.hasOwnProperty.call(task, "task")) {
-				try {
-					Object.defineProperty(task, "task", {
-						value: task,
-						enumerable: false,
-						configurable: true,
-					});
-				} catch (_) {}
-			}
-			return task;
+			return record ? createFoundTaskEnvelope(record) : null;
 		},
 
 		setCommands: function (name, cmds, setOpts) {
