@@ -76,7 +76,7 @@ const figureVoiceSpec=(pack,figure)=>figure.voice?pack.manifest.voiceLibrary?.vo
 // The language a figure's voice speaks (effectiveVoiceLanguage: its own choice, else the voice's).
 const figureVoiceLanguage=(spec,voice)=>effectiveVoiceLanguage(voice?.language,spec?.language);
 // The 通用声音 of a voice catalogue (listVoiceCatalogue): the installed pack voices voiceAutoCast offers, in castVoiceOrder —
-// 自动素材's 「可选声音」 (preset 「默认」) and the first group of every 选择声音 list (voicePickerGroups).
+// the casting assistant's library voices and the first group of every 选择声音 list (voicePickerGroups).
 // `systemPacks`: the packs 通用声音 / 旁白 point at (readingPackIds of tts.reading; useSystemVoicePacks). The copies of one
 // audible voice are one row (foldVoiceCopies, the fold every voice list shares), the copy in a pack 自动素材 did not write
 // standing for the rest.
@@ -409,7 +409,7 @@ function VoiceMarked({text,query}) {
   if(at<0)return text;
   return h(React.Fragment,null,text.slice(0,at),h('mark',null,text.slice(at,at+query.length)),text.slice(at+query.length));
 }
-// The one voice row (选择声音, 新建声音 / 编辑声音, 可选声音): ▶ · name · 语言 square · meta · end (heat, faces, ✓). A click on the row
+// The one voice row (选择声音, 新建声音 / 编辑声音): ▶ · name · 语言 square · meta · end (heat, faces, ✓). A click on the row
 // picks it (`onPick`); ▶ only plays. `menu` (R9): the row's own menu — right click, Shift+F10, or a long press on touch
 // (useContextMenu, the library's one row menu).
 function VoiceListRow({name,query,lang,meta,end,current,picked,play,onPick,menu,label}) {

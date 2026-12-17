@@ -125,7 +125,7 @@ function retireVoices(manifest, files, voices) {
 
 // A voice copied into a card's 自动素材 pack is that card's voice, not one more 通用声音: the copy keeps the sound, name and
 // sources and drops the 使用情景 (and the old `autoCast` switch) that made the original one (voice-auto-cast.cjs), so the
-// casting assistant, 可选声音 and every 通用声音 list keep showing only the original. The pack still carries the voice
+// casting assistant and every 通用声音 list keep showing only the original. The pack still carries the voice
 // itself, so an exported card speaks on any device.
 const cardVoiceCopy = spec => { const {guidance, autoCast, ...rest} = spec; return structuredClone(rest) }
 

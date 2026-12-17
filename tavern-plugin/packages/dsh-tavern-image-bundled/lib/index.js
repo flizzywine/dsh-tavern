@@ -1612,6 +1612,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     function displayConfig() {
       return {
         imageEnabled: config.imageEnabled !== false,
+        plannerEnabled: config.plannerEnabled !== false,
         imageDisplayWidth: normalizeImageDisplayWidth(config.imageDisplayWidth),
         imageDisplayPosition: config.imageDisplayPosition ?? 'inline', imageDisplayFollow: config.imageDisplayFollow ?? 'scroll',
         imageDisplayLayout: config.imageDisplayLayout, imageDisplayAlign: config.imageDisplayAlign,

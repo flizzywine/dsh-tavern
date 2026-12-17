@@ -325,13 +325,14 @@ export async function createStageModule(core) {
         const raw = (await deps.readCardWorkspace(cardPath))?.raw, extension = raw && hasCardAssetBindings(raw) ? readCardAssetExtension(raw) : null
         return effectiveAutoCast(extension, autoCastSettings.read().values, effectiveCardStage(extension, core.assetEngineSettings.read().values).dialogue)
       }
-      // Whether each part's service is set up, for 自动素材's page (「还没配置」 beside its switch): 配图's image channel, a voice
-      // service other than the browser's own (a key filled in).
+      // Whether each part's service is set up, for 自动素材's page (「⚠ 未配置…服务」 on its row): 配图's image channel (自动立绘,
+      // 自动 CG, 自动背景), a voice service other than the browser's own (a key filled in), a music service.
       const autoCastServices = async () => {
         const [image, voices] = await Promise.all([deps.pluginApi.imageProviders()[0]?.status(), getTts()?.listVoiceServices()])
         const music = await musicGeneration()?.available()
         return {
           sprites:image?.ready === true,
+          cg:image?.ready === true,
           voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key'),
           music:music === true,
           backgrounds:image?.ready === true,

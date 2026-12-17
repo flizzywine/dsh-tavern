@@ -86,6 +86,16 @@ function unbindPatch(ext,packId) { return {assetBindings:{...ext.assetBindings,b
 function writeStageReturn(storage,{label,payload},now=Date.now()) {
   try { storage?.setItem(STAGE_RETURN_KEY,JSON.stringify({toTab:STAGE_TAB,label,payload,createdAt:now})); return true; } catch(_) { return false; }
 }
+// The destination half: an intent the 配音 panel has consumed (consumedBy) for this tab, page and card is taken (removed)
+// once and gives its payload; anything else stays for its own reader. Ten minutes like the panel's own expiry.
+function takeStageReturn(storage,page,cardPath,now=Date.now()) {
+  try {
+    const intent=JSON.parse(storage?.getItem(STAGE_RETURN_KEY)||'null');
+    if(!intent?.consumedBy||intent.toTab!==STAGE_TAB||intent.payload?.page!==page||intent.payload.cardPath!==cardPath)return null;
+    storage.removeItem(STAGE_RETURN_KEY);
+    return now-intent.createdAt<600000?intent.payload:null;
+  } catch(_) { return null; }
+}
 // ---------- Panel ----------
 function StagePanel({binding,sessionId,cardPath,cardName,loading,nav,prompts}) {
   const [available,setAvailable]=React.useState(true),[view,setView]=React.useState('page');
@@ -682,9 +692,6 @@ function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
   const writeCard=value=>ctx.writer.write(ext=>stagePatch(ext,{autoCast:autoCastCardLayer(ext,part.key,value)}));
   const set=value=>scope==='card'?writeCard(value):ctx.writer.autoCastGlobal({[part.key]:value});
   const reset=()=>scope==='card'?writeCard(undefined):ctx.writer.autoCastGlobal({[part.key]:AUTO_CAST_DEFAULT[part.key]});
-  const open=part.open(ctx);
-  const jump=!open?null:services&&services[part.key]===false?h(HintLine,{key:'hint',link:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.63595e95") ?? "未配置"),label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.b1e2779d", { p0: part.service }) : (part.service+'（未配置）')),onAction:open}):
-    h('button',{key:'jump',type:'button',className:'ap-kind-jump','aria-label':part.service,title:part.service,onClick:open},h(Glyph,{name:'chevRight'}));
   return h(InlineRow,{label:part.label,className:'fork-cfg-field ap-auto-cast-part',help:h(React.Fragment,null,h(Help,{text:part.help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: part.label }) : (part.label+' 说明'))}),own?h(OverrideDot,{layer:scope}):null)},
     h(Switch,{bare:true,label:part.label,checked,disabled:loading,onChange:set}),
     own?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null,jump);
@@ -715,7 +722,8 @@ function AutoCastLevel({value,dot,set,reset,scope}) {
       valueText:words,output:i=>AUTO_CAST_LEVELS[i][1],onCommit:i=>set(AUTO_CAST_LEVELS[i][0])}),
     reset?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null);
 }
-function StageAutoCastPage({ctx,onBack}) {
+// focusPart: back from that part's service (StagePage took the return intent) — its row's way there takes the focus.
+function StageAutoCastPage({ctx,focusPart,onBack}) {
   const root=React.useRef(null),[selectedScope,setScope]=React.useState(ctx.ext?.stage?.autoCast&&Object.keys(ctx.ext.stage.autoCast).length?'card':'global'),[status,setStatus]=React.useState(null);
   const scope=ctx.cardMissing?'global':selectedScope;
   React.useEffect(()=>{root.current?.querySelector('button')?.focus();},[]);
