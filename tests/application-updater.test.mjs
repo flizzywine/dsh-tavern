@@ -61,6 +61,7 @@ test('Next 插件分发将更新交给宿主，忽略同一数据目录的旧更
   const updater = createApplicationUpdater({ dataRoot: root, sourceRoot: root })
   const status = await updater.status()
   assert.equal(status.phase, 'package-managed')
+  assert.equal(status.pluginManaged, true)
   assert.equal(status.currentVersion, '3.2.0')
   assert.equal(status.updateCommand, undefined)
   assert.deepEqual(await updater.check(), status)
