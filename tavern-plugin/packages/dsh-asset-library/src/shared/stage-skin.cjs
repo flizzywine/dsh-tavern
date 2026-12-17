@@ -410,7 +410,7 @@ const skinMenuTileArt = value => value !== null && typeof value === 'object' && 
     && Object.entries(value).every(([key,tile]) => skinMenuItemId(key) && skinMenuTile(tile) && (!tile.at || SKIN_MENU_ALWAYS.includes(key)) && (!tile.bare || !!tile.at));
 // groups: the rows in three groups - story (resume backlog auto skip gallery latest
 // regenerate), tools (the card's page: / game: rows) and system (config keys leave) - each group headed by a band across the
-// grid: the rule image stretched over the band's width, the caption words
+// grid (owner 12-09 「红框部分不太喜欢」: no side column): the rule image stretched over the band's width, the caption words
 // (captions.<group>; a group without words has a bare rule) on the plate image (its natural size, centred) at font px in ink
 // (ground: the plate's colour, checked for 4.5:1), the group's tiles below it; gap = the extra design px between groups. A grouped grid keeps its size
 // (no fit / minScale) and places every row (no at).
