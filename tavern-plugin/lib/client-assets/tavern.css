@@ -4915,26 +4915,35 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     display: flex; flex-direction: column-reverse;
     margin-top: 4px; padding-top: 6px;
   }
+  /* 手机侧栏底部两行：下行与宿主「设置」同行放更新按钮（::before 让出设置按钮的宽度），上行放版本号与更新源。
+     wrap-reverse 让放不下的按钮向上换行、不压到「设置」；控件画 32px，热区扩到 44px（行距 12px，热区不重叠）。 */
   body.dsh-tavern-shell-active .dsh-tavern-update-row {
-    flex-wrap: nowrap; align-items: center; gap: 4px 6px;
-    min-height: var(--dsh-tavern-host-settings-h, 32px);
-    padding-left: var(--dsh-tavern-host-settings-inset, 0px);
+    --dsh-tavern-update-source-w: calc(13.5em + 12px);
+    flex-wrap: wrap-reverse; align-items: center; align-content: flex-start; justify-content: flex-end; gap: 12px 6px;
+    min-height: var(--dsh-tavern-host-settings-h, 32px); font-size: 11px;
     box-sizing: border-box;
   }
-  body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-identity {
-    text-align: right;
+  body.dsh-tavern-shell-active .dsh-tavern-update-row::before {
+    content: ""; order: -1; flex: 0 0 max(0px, calc(var(--dsh-tavern-host-settings-inset, 0px) - 6px));
   }
-  body.dsh-tavern-shell-active .dsh-tavern-update-row :is(.dsh-tavern-update-button, .dsh-tavern-update-source) {
-    min-height: 28px; height: 28px; font-size: 11px; border-radius: 7px;
+  body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-actions { display: contents; }
+  body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-identity {
+    order: 1; flex: 1 1 calc(100% - var(--dsh-tavern-update-source-w) - 6px); font-size: 11px; text-align: left;
   }
   body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-button {
-    padding: 0 8px;
+    position: relative; flex: none; min-height: 32px; height: 32px; padding: 0 9px; font-size: 11px; border-radius: 7px;
   }
-  body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-source { flex-basis: 8em; }
-  @media (max-width: 375px) {
-    body.dsh-tavern-shell-active .dsh-tavern-update-row { gap: 4px; }
-    body.dsh-tavern-shell-active .dsh-tavern-update-row > .dsh-tavern-update-identity { font-size: 10px; }
-    body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-button { padding: 0 6px; font-size: 10.5px; }
+  body.dsh-tavern-shell-active .dsh-tavern-update-row .dsh-tavern-update-button::before { content: ""; position: absolute; inset: -7px -1px; }
+  body.dsh-tavern-shell-active .dsh-tavern-update-row select.dsh-tavern-update-source {
+    order: 2; flex: 0 0 var(--dsh-tavern-update-source-w); min-height: 44px; height: 44px; margin-block: -6px;
+    border: 6px solid transparent; border-radius: 13px; background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2); font-size: 11px;
+  }
+  body.dsh-tavern-shell-active .dsh-tavern-update-row select.dsh-tavern-update-source:hover:not(:disabled) {
+    border-color: transparent; box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1, var(--dsw-alias-label-tertiary));
+  }
+  body.dsh-tavern-shell-active .dsh-tavern-update-row select.dsh-tavern-update-source:focus-visible {
+    border-color: transparent; box-shadow: inset 0 0 0 1px var(--dsh-tavern-accent-border), inset 0 0 0 3px var(--dsh-tavern-accent-soft);
   }
   body.dsh-tavern-shell-active .dsh-tavern-update-status {
     margin-top: 0; margin-bottom: 4px; font-size: 10px; line-height: 1.35;
@@ -5599,14 +5608,34 @@ body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed])
   display: flex; flex-direction: column-reverse;
   margin-top: 4px; padding-top: 6px;
 }
+/* 与上方 max-width: 1023px 里的手机底部两行布局相同（DSH 0.2.2 抽屉在宽视口下也用）。 */
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row {
-  flex-wrap: nowrap; align-items: center; gap: 4px 6px;
-  min-height: var(--dsh-tavern-host-settings-h, 32px);
-  padding-left: var(--dsh-tavern-host-settings-inset, 0px);
+  --dsh-tavern-update-source-w: calc(13.5em + 12px);
+  flex-wrap: wrap-reverse; align-items: center; align-content: flex-start; justify-content: flex-end; gap: 12px 6px;
+  min-height: var(--dsh-tavern-host-settings-h, 32px); font-size: 11px;
   box-sizing: border-box;
 }
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row::before {
+  content: ""; order: -1; flex: 0 0 max(0px, calc(var(--dsh-tavern-host-settings-inset, 0px) - 6px));
+}
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row > .dsh-tavern-update-actions { display: contents; }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row > .dsh-tavern-update-identity {
-  text-align: right;
+  order: 1; flex: 1 1 calc(100% - var(--dsh-tavern-update-source-w) - 6px); font-size: 11px; text-align: left;
+}
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row .dsh-tavern-update-button {
+  position: relative; flex: none; min-height: 32px; height: 32px; padding: 0 9px; font-size: 11px; border-radius: 7px;
+}
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row .dsh-tavern-update-button::before { content: ""; position: absolute; inset: -7px -1px; }
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row select.dsh-tavern-update-source {
+  order: 2; flex: 0 0 var(--dsh-tavern-update-source-w); min-height: 44px; height: 44px; margin-block: -6px;
+  border: 6px solid transparent; border-radius: 13px; background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2); font-size: 11px;
+}
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row select.dsh-tavern-update-source:hover:not(:disabled) {
+  border-color: transparent; box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1, var(--dsw-alias-label-tertiary));
+}
+body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-row select.dsh-tavern-update-source:focus-visible {
+  border-color: transparent; box-shadow: inset 0 0 0 1px var(--dsh-tavern-accent-border), inset 0 0 0 3px var(--dsh-tavern-accent-soft);
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update-status {
   margin-top: 0; margin-bottom: 4px;
