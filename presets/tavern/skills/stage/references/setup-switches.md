@@ -14,7 +14,7 @@
 
 - 对话气泡和舞台模式的本卡层是卡的舞台声明（`stage.enabled`），点「使用舞台」或导入带舞台的卡时就是本卡开启。全局层也在这一区选：开关标签里的「全局开启 / 全局关闭」；两者的全局默认是关，所以普通人物卡不受影响。
 - 配音和自动素材的本卡层分别是 `stage.switches.voice` 和 `stage.switches.autoCast`（`'on'` / `'off'`，没有这个键就跟随全局）。
-- 只开气泡不开舞台时，界面保存 `dialogue:true, stage:false`；新卡的完整声明见 `create-dsh-card` Skill 的 `references/format-and-stage.md`。
+- 只开气泡不开舞台时，界面在 `stage` 对象里保存 `{"dialogue": true, "stage": false}`（`dsh_tavern.stage` 本身始终是对象）；新卡的完整声明见 `create-dsh-card` Skill 的 `references/format-and-stage.md`。
 - 「自动素材」在同一页，也是四态开关，依赖对话气泡：开着时后台结算给游玩中新出现、没准备素材的人物选角、配声音，再补画立绘，放进本卡的「自动素材」包；› 打开它的设置页（生成策略和「自动立绘」「自动配音」「自动 BGM」「自动背景」四个分项）。选声规则见[从零开始配音](voice-start.md)「自动素材为新人物选声」。
 - 「入场演出」不是开关：在本卡「开场设置」里选，默认「无」，见[开场画面](setup-openings.md)。
 - 模组在同页「模组」区：手机这类玩家开关用同样的四态标签；检定、数据删除、文字演出、计时器没有开关，只在声明了它们的卡上列出，见[模组](mods.md)。

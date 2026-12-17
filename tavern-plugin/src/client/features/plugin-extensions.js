@@ -535,7 +535,7 @@
 				registerIllustrator(input) {
 					if (!input || !Array.isArray(input.kinds) || !input.kinds.length || input.kinds.some(function (kind) { return typeof kind !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/.test(kind); })) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.ecad825c") ?? "registerIllustrator 需要 kinds：插件自己的 <插件名>/<类型> 列表"));
 					const handlers = {};
-					["draw", "redraw", "revise", "editPrompt", "add", "cancel", "action"].forEach(function (name) {
+					["draw", "redraw", "revise", "editPrompt", "add", "cancel", "action", "setAutomatic"].forEach(function (name) {
 						if (input[name] === undefined) return;
 						if (typeof input[name] !== "function") throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.87dd20af", { p0: name }) : ("registerIllustrator 的 " + name + " 必须是函数")));
 						handlers[name] = input[name];

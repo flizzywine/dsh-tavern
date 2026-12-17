@@ -740,7 +740,8 @@ function StageAutoCastPage({ctx,focusPart,onBack}) {
     !ctx.cardMissing&&h('div',{className:'fork-cfg-scope-row'},h(ScopeSwitch,{value:scope,onChange:setScope,cardName:ctx.cardName})),
     loading?h(Loading,{shape:'fields'}):h(InlineGrid,{columns:1,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),className:'fork-cfg-list'},
       h(AutoCastLevel,{value,dot,set,reset:own?reset:null,scope}),
-      AUTO_CAST_PARTS.map(part=>h(AutoCastPart,{key:part.key,ctx,part,scope,global,card,services:status?.services,loading}))),
+      AUTO_CAST_PARTS.flatMap(part=>[h(AutoCastPart,{key:part.key,ctx,part,scope,global,card,services:status?.services,loading,illustration,back,fold:part.key==='voices'?voiceFold:null}),
+        ...(part.key==='voices'&&voiceOpen?[h(AutoCastVoiceScope,{key:'voice-scope',ctx,scope,global,card,loading})]:[])])),
     // 自动素材画风: the card detail's section (我的画风, per card on this machine, so outside 全局 | 本卡), here a group beside the
     // parts it paints.
     h(CardGenStyleSection,{level:2,foldKey:'stage:auto-cast-gen-style',cardPath:ctx.path,cardMissing:ctx.cardMissing,rpc:ctx.binding.rpc,openSettings:ctx.nav?.openSettings?()=>ctx.nav.openSettings((globalThis.__dshTavernT?.("common.27848450") ?? "配图")):undefined}),
