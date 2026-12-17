@@ -212,12 +212,15 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     z-index: 1300 !important;
     transform: translateX(-110%);
     transition: transform .28s var(--ds-ease-in-out, ease-in-out);
-    /* Keep the drawer's own content below the status bar / notch: the drawer
-       spans the full frame height (its absolute containing block is the
-       frame's padding box, so the frame's own safe-area padding does NOT
-       reach it). The drawer background paints the status-bar strip, which
-       the client's theme-color meta matches, so the strip reads seamless. */
+    /* Keep the drawer's own content below the status bar / notch and above
+       the bottom navigation bar / gesture bar: the drawer spans the full frame
+       height (its absolute containing block is the frame's padding box, so the
+       frame's own safe-area padding does NOT reach it). box-sizing: border-box
+       keeps the drawer at exactly one viewport height while its background
+       paints seamlessly behind both transparent system bars. */
+    box-sizing: border-box !important;
     padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
     /* Kill the official sidebarCol right border: with the backdrop the edge
        reads cleanly, and the settings dialog (width:100% of this box) stays
        pixel-flush with the drawer. */
@@ -390,7 +393,9 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      instead of silently double-padding. The rule lives in the mobile branch,
      so desktop keeps the host layout. */
   [data-sidebar-right-panel="fullscreen"] {
+    box-sizing: border-box !important;
     padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
   }
 
   /* 0.2.0 dockkit 重构删掉了面板本体自带的 z-index 与底色（0.1.5 是
@@ -2351,6 +2356,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       max-width: none !important;
       box-sizing: border-box !important;
       padding-top: var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)) !important;
+      padding-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) !important;
     }
     [aria-modal="true"][data-shortcut-modal="settings"] [class*="_navList"] {
       scrollbar-width: thin !important;

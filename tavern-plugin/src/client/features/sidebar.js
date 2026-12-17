@@ -411,9 +411,11 @@
 				// 延后到下一帧合并测量，并保留上次打开缓存的让位高度，避免点击展开第 0 帧强制同步布局与根样式重算。
 				schedule();
 				window.addEventListener("resize", schedule);
+				window.addEventListener("dsh-tavern:safe-area", schedule);
 				if (window.visualViewport) window.visualViewport.addEventListener("resize", schedule);
 				return function () {
 					window.removeEventListener("resize", schedule);
+					window.removeEventListener("dsh-tavern:safe-area", schedule);
 					if (window.visualViewport) window.visualViewport.removeEventListener("resize", schedule);
 					if (observer) observer.disconnect();
 					if (frame) window.cancelAnimationFrame(frame);

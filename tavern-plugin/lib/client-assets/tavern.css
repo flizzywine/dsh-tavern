@@ -5274,7 +5274,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
      底色用宿主侧栏自己的 sidebar-fill：移动外壳给这一列刷的是 bg-base，深色/壁纸主题下它是半透明的
      （rgba(0,0,0,.45)），而不透明的宿主侧栏根仍是 280px，铺满后右侧三分之一会透出聊天正文。 */
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
+    box-sizing: border-box !important;
     width: 100vw !important; max-width: none !important; border-right: 0 !important;
+    padding-bottom: var(--dsh-safe-bottom) !important;
     background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base)) !important;
   }
   body.dsh-tavern-shell-active [data-mobile-nav="frame"] > :is([class*="_sidebarCol"], :first-child:not([data-sidebar-mask]):not([class*="_drawerMask"])) {
@@ -5309,12 +5311,13 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
        不能用视口高度减去底栏上沿：手机上布局视口比外壳可视区高一截，那样会让出多余空白。
        也不能按 regionArea 下沿算：宿主底栏里「设置」上面还有一条空的 footerActions，
        连它一起让出来，版本行和「设置」之间就又空一块。 */
-    /* 底栏的「设置」行自己已经让出了手势条（宿主把它排在手势条之上），这里只留常规间距，
-       再叠一次 env(safe-area-inset-bottom) 会在「设置」上面多空出一条。 */
-    padding-bottom: calc(var(--dsh-tavern-host-foot-inset, 0px) + 10px);
+    /* _sidebarCol 已按 --dsh-safe-bottom 让出底部虚拟导航栏/手势条，sidebar.js 量出的
+       --dsh-tavern-host-foot-inset / --dsh-tavern-host-foot-bottom 会自动包含该安全区；
+       首帧尚未量出前以 --dsh-safe-bottom 兜底，避免闪烁压到虚拟导航键上。 */
+    padding-bottom: calc(var(--dsh-tavern-host-foot-inset, var(--dsh-safe-bottom)) + 10px);
   }
   body.dsh-tavern-shell-active .dsh-tavern-sidebar:not(.collapsed):has(> .dsh-tavern-update) {
-    padding-bottom: var(--dsh-tavern-host-foot-bottom, 0px);
+    padding-bottom: var(--dsh-tavern-host-foot-bottom, var(--dsh-safe-bottom));
   }
   /* 移动端底栏压缩成一行：宿主「设置」按钮缩到左下，版本与检查更新同高排在右侧且互不拦点击。 */
   body.dsh-tavern-shell-active [class*="_sidebarCol"]:has(.dsh-tavern-sidebar:not(.collapsed) > .dsh-tavern-update) :is([class*="_footArea"], [class*="_settingsArea"], [data-slot="sidebar.settings"], [data-slot="sidebar.settings"] *) {
@@ -5570,15 +5573,19 @@ body.dsh-tavern-shell-active [data-mobile-nav="backdrop"] {
   background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; pointer-events: none !important;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
+  box-sizing: border-box !important;
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: 1300 !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
+  padding-bottom: var(--dsh-safe-bottom) !important;
   transform: translate3d(-101%, 0, 0) !important; will-change: transform;
   visibility: hidden !important; pointer-events: none !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s linear .24s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
+  box-sizing: border-box !important;
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: 1300 !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
+  padding-bottom: var(--dsh-safe-bottom) !important;
   transform: none !important; visibility: visible !important; pointer-events: auto !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s;
 }
@@ -5599,10 +5606,10 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   padding-top: max(8px, var(--dsh-safe-top));
   padding-left: calc(10px + var(--dsh-safe-left));
   padding-right: calc(10px + var(--dsh-safe-right));
-  padding-bottom: calc(var(--dsh-tavern-host-foot-inset, 0px) + 10px);
+  padding-bottom: calc(var(--dsh-tavern-host-foot-inset, var(--dsh-safe-bottom)) + 10px);
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed):has(> .dsh-tavern-update) {
-  padding-bottom: var(--dsh-tavern-host-foot-bottom, 0px);
+  padding-bottom: var(--dsh-tavern-host-foot-bottom, var(--dsh-safe-bottom));
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-update {
   display: flex; flex-direction: column-reverse;
@@ -5715,8 +5722,10 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
      面板是 fixed 整屏层，可交互部分（dock 标签页、浮窗、分隔条）自带 pointer-events: auto，打开时照常可用。 */
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) > [class*="_rightbarCol"] { pointer-events: none; }
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) > [class*="_sidebarCol"] {
+    box-sizing: border-box;
     position: absolute; inset: 0; z-index: 45; width: auto; border-right: 0;
     padding-top: var(--dsh-play-top-inset, 0px);
+    padding-bottom: var(--dsh-safe-bottom);
   }
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]) > [class*="_sidebarCol"] > * > [class*="_root"] { width: 100%; }
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer]):not([data-sidebar-collapsed="true"]) { z-index: 30; }
