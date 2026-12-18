@@ -51,9 +51,9 @@ export function createWorldInfoHandler({
     }
   }
 
-  function beginCopy(sessionId, source, version, target) {
+  function beginCopy(sessionId, source, version, target, requiresReceipt) {
     const key = copyKey(sessionId, source)
-    const pending = { sessionId, source, version, target, id: ++copySequence, requiresReceipt: copies.has(key) }
+    const pending = { sessionId, source, version, target, id: ++copySequence, requiresReceipt: requiresReceipt || copies.has(key) }
     copies.delete(key)
     copies.set(key, pending)
     if (copies.size > 128) {
@@ -146,7 +146,7 @@ export function createWorldInfoHandler({
       }
       if (inferred && source === name) throw Object.assign(new Error('另存目标与原世界书相同'), { status: 409 })
       if (source === name) base = versions.lookup(sessionId, name, id)
-      else pending = beginCopy(sessionId, source, id, name)
+      else pending = beginCopy(sessionId, source, id, name, Boolean(copyVersion))
     }
     if (!name) throw Object.assign(new Error('Missing world info name'), { status: 400 })
     if (!validEntries) throw Object.assign(new Error('世界书需要 entries 对象'), { status: 400 })
@@ -180,7 +180,7 @@ export function createWorldInfoHandler({
       return { savedByHost: true, snapshotSynced: false }
     }
     await requireIndependent(name, sessionId)
-    const saved = await storage.updateJson('worldinfo/' + compatFilename(name), null, current => {
+    const result = await storage.updateJson('worldinfo/' + compatFilename(name), null, current => {
       if ((pending || copyVersion === 'new') && current && !base) throw Object.assign(new Error('目标世界书已存在，请更换名称'), { status: 409 })
       if (!base) {
         if (!current || !host || !sessionId) return normalized
@@ -191,7 +191,8 @@ export function createWorldInfoHandler({
       const merged = current && desired.ok && mergeJsonField(baseline, normalizeWorldInfoPayload(current), desired.value)
       if (!merged?.ok) throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
       return merged.value
-    })
+    }, { returnFileVersion: Boolean(pending) })
+    const saved = pending ? result.value : result
     const next = versions.remember(sessionId, name, {
       worldInfo: saved, clientVersion: version, afterCopy: base?.afterCopy, readAt: base?.readAt,
       lastSubmitted: isDeepStrictEqual(submitted, saved) ? undefined : submitted,
@@ -199,7 +200,10 @@ export function createWorldInfoHandler({
       source: pending ? undefined : version,
       previous: !pending && version ? windowVersion : undefined,
     })
-    if (pending) pending.saved = next
+    if (pending) {
+      pending.saved = next
+      pending.targetVersion = result.version
+    }
     return { savedByHost: false, snapshotSynced: false, scope: 'compat', _dshReadVersion: next }
   }
 
@@ -301,7 +305,8 @@ export function createWorldInfoHandler({
             if (!base) return
             const current = JSON.parse(bytes.toString('utf8'))
             const copied = pending && versions.lookup(sessionId, pending.target, pending.saved).worldInfo
-            if (pending && !isDeepStrictEqual(copied, await readCompatWorld(pending.target))) {
+            if (pending && (pending.targetVersion !== await storage.binaryVersion('worldinfo', compatFilename(pending.target))
+                || !isDeepStrictEqual(copied, await readCompatWorld(pending.target)))) {
               throw Object.assign(new Error('另存的世界书已变化，已保留原文件'), { status: 409 })
             }
             if (base.snapshot || (!isDeepStrictEqual(base.worldInfo, current) && !isDeepStrictEqual(copied, current))) {

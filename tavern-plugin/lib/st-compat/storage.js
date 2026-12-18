@@ -256,7 +256,17 @@ export function createStCompatStorage({ dataRoot }) {
     })
   }
 
-  async function updateJson(relPath, defaultValue, mutator, { commit } = {}) {
+  async function fileVersion(target) {
+    try {
+      const info = await stat(target, { bigint: true })
+      return [info.dev, info.ino, info.birthtimeNs, info.mtimeNs, info.size].join(':')
+    } catch (err) {
+      if (err?.code === 'ENOENT') return null
+      throw err
+    }
+  }
+
+  async function updateJson(relPath, defaultValue, mutator, { commit, returnFileVersion = false } = {}) {
     const target = resolveSafePath(rootDir, relPath)
     return withFileLock(target, async () => {
       let current
@@ -273,6 +283,7 @@ export function createStCompatStorage({ dataRoot }) {
       const toWrite = next === undefined ? current : next
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       let promoted = false
+      let version
       async function promote() {
         await rename(tmp, target)
         promoted = true
@@ -280,6 +291,7 @@ export function createStCompatStorage({ dataRoot }) {
       try {
         await ensureDir(path.dirname(target))
         await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
+        if (returnFileVersion) version = await fileVersion(tmp)
         if (commit) await commit(promote)
         else await promote()
         if (!promoted) throw new Error('兼容存储未完成写入')
@@ -291,7 +303,7 @@ export function createStCompatStorage({ dataRoot }) {
           throw err
         }
       }
-      return toWrite
+      return returnFileVersion ? { value: toWrite, version } : toWrite
     })
   }
 
@@ -440,6 +452,7 @@ export function createStCompatStorage({ dataRoot }) {
     writeJson,
     updateJson,
     readBinary,
+    binaryVersion: (area, relPath) => fileVersion(resolveAreaPath(area, relPath)),
     writeBinary,
     deleteBinary,
     renameBinary,

@@ -201,7 +201,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                 // A rename must go to durable storage. Staging it as a pending
                 // card edit would let ST delete its only saved source.
                 if (String(args.name) !== String(card.worldName || '') ||
-                    original.__dshIsBookCopy?.(sessionId, String(args.name), args.data, body)) {
+                    original.__dshIsBookCopy?.(sessionId, String(args.name), args.data)) {
                     return original.call(w, input, init);
                 }
             }

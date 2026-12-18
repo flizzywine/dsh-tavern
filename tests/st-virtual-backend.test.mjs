@@ -1620,7 +1620,7 @@ async function browserPost(gateway, cardWorld) {
   const src = await readFile(new URL('../tavern-plugin/src/client/st-compat/http-interceptor.js', import.meta.url), 'utf8')
   const install = vm.runInNewContext(src + '\ninstallStCompatHttpInterceptor', { URL, Headers })
   const win = {
-    URL, Headers, Response, JSON: { parse: JSON.parse, stringify: JSON.stringify },
+    URL, Headers, Response, TextDecoder, atob, JSON: { parse: JSON.parse, stringify: JSON.stringify },
     location: new URL('http://localhost/'), __dshTavernSelectedSessionId: 'audit',
     async fetch(url, init) {
       const result = await dispatchHttp(gateway, { url, headers: Object.fromEntries(init.headers), body: init.body })
@@ -1683,7 +1683,7 @@ test('native new world, cached edits and save-as followed by deletion preserve a
   await post('worldinfo/edit', { name: target, data: book })
   await post('worldinfo/delete', { name })
   await h.post('worldinfo/get', { name }, 404)
-  assert.deepEqual(await h.connect()('worldinfo/export', { name: target }), data)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: target }), { entries: data.entries })
   book.entries[2].content = 'three'
   await post('worldinfo/edit', { name: target, data: book })
   assert.equal((await h.post('worldinfo/export', { name: target })).entries[2].content, 'three')
@@ -1740,11 +1740,11 @@ test('a native cached rename cannot borrow the destination receipt from a differ
   await a('worldinfo/edit', { name: 'Y', data: { entries: { 7: { content: 'only X', uid: 7 } } } }, 409)
   await b('worldinfo/get', { name: 'X' })
   await a('worldinfo/delete', { name: 'X' }, 409)
-  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), x)
-  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), y)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), { entries: x.entries })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: y.entries })
   await a('worldinfo/get', { name: 'X' })
   await a('worldinfo/delete', { name: 'X' })
-  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), y)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: y.entries })
 })
 
 test('a cached read survives two consecutive renames and subsequent edits', async t => {
@@ -1781,13 +1781,13 @@ test('another window using the same template does not create a rename or block d
   const h = await persistenceFixture(t)
   const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
   const data = { entries: { 7: { uid: 7, content: 'template' } } }
-  await a('worldinfo/edit', { name: 'X', data })
+  await a('worldinfo/edit', { name: 'X', data: structuredClone(data) })
   await b('worldinfo/edit', { name: 'Y', data })
   data.entries[7].content = 'edited'
   await b('worldinfo/edit', { name: 'Y', data })
   await a('worldinfo/edit', { name: 'Y', data: { entries: {} } }, 409)
   await a('worldinfo/delete', { name: 'X' })
-  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), data)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: data.entries })
 })
 
 test('a staged card update cannot swallow a rename or discard a real settings read', async t => {
@@ -1797,7 +1797,7 @@ test('a staged card update cannot swallow a rename or discard a real settings re
   await post('worldinfo/edit', { name: 'X', data })
   await post('worldinfo/edit', { name: h.name, data }, 409)
   await post('worldinfo/delete', { name: 'X' }, 409)
-  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), data)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), { entries: data.entries })
   await post('worldinfo/edit', { name: h.name, data: { entries: {} } })
   await h.post('settings/save', { extension_settings: { n: 1 } })
   const settings = await post.readSettings()
@@ -1903,7 +1903,7 @@ test('a cached new book can be saved again after a successful rename without reo
   await post('worldinfo/edit', { name: 'Y', data })
   data.entries[7].content = 'updated'
   await post('worldinfo/edit', { name: 'Y', data })
-  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), data)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: data.entries })
 })
 
 test('a second window reading the source and removing the copy cannot leave both names missing', async t => {
@@ -1918,7 +1918,7 @@ test('a second window reading the source and removing the copy cannot leave both
   await b('worldinfo/get', { name })
   await b('worldinfo/delete', { name: target })
   await a('worldinfo/delete', { name }, 409)
-  assert.deepEqual(await h.connect()('worldinfo/export', { name }), data)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), { entries: data.entries })
 })
 
 test('an intervening read in the copying tab cannot release the pending delete', async t => {
@@ -2082,13 +2082,13 @@ test('failed blank and invalid raw copies retain the original until an explicit 
   await b('worldinfo/edit', { name: target, data: concurrent })
   await a('worldinfo/edit', { name: target, data: blank }, 409)
   await a('worldinfo/delete', { name }, 409)
-  assert.deepEqual(await a('worldinfo/export', { name }), blank)
-  assert.deepEqual(await a('worldinfo/export', { name: target }), concurrent)
+  assert.deepEqual(await a('worldinfo/export', { name }), { entries: blank.entries })
+  assert.deepEqual(await a('worldinfo/export', { name: target }), { entries: concurrent.entries })
   // Use the original raw HTTP path, with a readable copy source and an invalid payload.
   const rawSource = await h.post('worldinfo/get', { name: target })
   await h.post('worldinfo/edit', { name: 'Invalid', data: { ...rawSource, entries: null } }, 400)
   await h.post('worldinfo/delete', { name: target }, 409)
-  assert.deepEqual(await h.post('worldinfo/export', { name: target }), concurrent)
+  assert.deepEqual(await h.post('worldinfo/export', { name: target }), { entries: concurrent.entries })
   const fresh = await h.post('worldinfo/get', { name: target })
   await h.post('worldinfo/delete', { name: target, _dshReadVersion: fresh._dshReadVersion })
   await h.post('worldinfo/get', { name: target }, 404)
@@ -2118,17 +2118,105 @@ test('unversioned cached copies cannot overwrite a created book and explicit com
   const post = await browserPost(h.makeGateway())
   const name = 'Created', original = { entries: {} }
   const created = await post('worldinfo/edit', { name, data: original })
-  const a = structuredClone(original), b = structuredClone(original)
+  const a = { entries: {} }, b = { entries: {} }
   a.entries[1] = { uid: 1, content: 'first' }
   b.entries[2] = { uid: 2, content: 'second' }
   await post('worldinfo/edit', { name, data: a }, 409)
   await post('worldinfo/edit', { name, data: b }, 409)
-  assert.deepEqual(await h.connect()('worldinfo/export', { name }), original)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), { entries: original.entries })
   a._dshReadVersion = b._dshReadVersion = created._dshReadVersion
   await Promise.all([post('worldinfo/edit', { name, data: a }), post('worldinfo/edit', { name, data: b })])
   assert.deepEqual((await h.connect()('worldinfo/export', { name })).entries, { ...a.entries, ...b.entries })
   const fresh = await post('worldinfo/get', { name })
   await post('worldinfo/delete', { name, _dshReadVersion: fresh._dshReadVersion })
+})
+
+test('native cache clones carry the persisted creation and rename receipts', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), post = await browserPost(gateway)
+  // StructuredCloneMap in the two pinned ST versions: cloneOnSet false, cloneOnGet true.
+  const cache = new Map()
+  const readCache = name => structuredClone(cache.get(name))
+  async function save(name, data, status = 200) {
+    cache.set(name, data)
+    return await post('worldinfo/edit', { name, data }, status)
+  }
+  async function remove(name, status = 200) {
+    await post('worldinfo/delete', { name }, status)
+    if (status === 200) cache.delete(name)
+  }
+  const created = await save('A', { entries: {} })
+  const first = readCache('A')
+  assert.equal(first._dshReadVersion, created._dshReadVersion)
+  first.entries[7] = { uid: 7, content: 'cached story' }
+  await save('A', first)
+  const disk = { entries: first.entries }
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'A' }), disk)
+
+  const renaming = readCache('A'), alias = renaming._dshReadVersion
+  const copied = await save('B', renaming)
+  assert.equal(readCache('B')._dshReadVersion, alias)
+  // A raw delete and a receipt for the old name cannot complete an explicit copy.
+  for (const body of [{ name: 'A' }, { name: 'A', _dshReadVersion: alias }]) {
+    const res = await dispatchHttp(gateway, { url: '/api/worldinfo/delete', body, headers: { 'x-dsh-tavern-session-id': 'audit' } })
+    assert.equal(res.status, 409)
+  }
+  await remove('A')
+  assert.equal(readCache('B')._dshReadVersion, copied._dshReadVersion)
+  await h.connect()('worldinfo/get', { name: 'A' }, 404)
+
+  const stale = { ...readCache('B'), _dshReadVersion: alias }
+  await save('Stale alias target', stale, 409)
+  await remove('B', 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'B' }), disk)
+  await h.connect()('worldinfo/get', { name: 'Stale alias target' }, 404)
+  await post('worldinfo/get', { name: 'B' })
+
+  await save('Occupied', { entries: {} })
+  await save('Occupied', readCache('B'), 409)
+  await remove('B', 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'B' }), disk)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Occupied' }), { entries: {} })
+  const renamed = await save('C', readCache('B'))
+  await remove('B')
+  assert.equal(readCache('C')._dshReadVersion, renamed._dshReadVersion)
+  await h.connect()('worldinfo/get', { name: 'B' }, 404)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'C' }), disk)
+})
+
+test('a later copy from the same window cannot complete a failed rename', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), post = await browserPost(gateway)
+  const name = 'Source', disk = { entries: { 7: { uid: 7, content: 'retained' } } }
+  await post('worldinfo/edit', { name: 'Occupied', data: { entries: {} } })
+  const created = await post('worldinfo/edit', { name, data: structuredClone(disk) })
+  const read = { ...disk, _dshReadVersion: created._dshReadVersion }
+  await post('worldinfo/edit', { name: 'Occupied', data: structuredClone(read) }, 409)
+  const copy = await post('worldinfo/edit', { name: 'Other copy', data: structuredClone(read) })
+  await post('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), disk)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Other copy' }), disk)
+  // A receipt for that copy cannot authorize a different source or an old alias.
+  const invalid = await dispatchHttp(gateway, {
+    url: '/api/worldinfo/delete', body: { name: 'Occupied' },
+    headers: { 'x-dsh-tavern-session-id': 'audit', 'x-dsh-rename-version': copy._dshReadVersion },
+  })
+  assert.equal(invalid.status, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Occupied' }), { entries: {} })
+})
+
+test('recreating the target with identical contents does not validate an old rename receipt', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  const disk = { entries: { 7: { uid: 7, content: 'original' } } }
+  const original = structuredClone(disk)
+  await a('worldinfo/edit', { name: 'Source', data: original })
+  await a('worldinfo/edit', { name: 'Target', data: structuredClone(original) })
+  await b('worldinfo/delete', { name: 'Target' })
+  await b('worldinfo/edit', { name: 'Target', data: structuredClone(disk) })
+  await a('worldinfo/delete', { name: 'Source' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Source' }), disk)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Target' }), disk)
 })
 
 test('an expired raw rename receipt preserves its source and permits a fresh explicit delete', async t => {

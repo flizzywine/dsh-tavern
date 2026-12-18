@@ -125,6 +125,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
     const jsonAPI = w.JSON;
     const parse = jsonAPI?.parse;
     const stringify = jsonAPI?.stringify;
+    const bookRef = book => typeof WeakRef === 'function' ? new WeakRef(book) : undefined;
     function rememberRecent(map, key, value) {
         map.delete(key);
         map.set(key, value);
@@ -157,7 +158,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         const book = data && typeof data === 'object' && Object.hasOwn(value, 'name')
             && (Object.hasOwn(data, 'entries') || Object.hasOwn(data, '_dshReadVersion')) ? data : null;
         const document = book || (typeof Object.getOwnPropertyDescriptor(value, '_dshReadVersion')?.value === 'string' ? value : null);
-        if (document && !owners.has(document)) owners.set(document, {});
+        if (document && !owners.has(document)) owners.set(document, book ? { book: bookRef(book) } : {});
         const extensions = book ? null : Object.getOwnPropertyDescriptor(value, 'extension_settings')?.value;
         const owner = book ? owners.get(book) : owners.get(value) || owners.get(extensions);
         if (owner) {
@@ -182,22 +183,42 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         }
         return latest;
     }
-    function copySource(session, name, data, owner) {
+    function copySource(session, name, data) {
         const supplied = data?._dshReadVersion;
-        if (owner?.read?.session === session) return owner.read.name === name ? undefined : owner.read;
-        if (!supplied) return;
+        if (typeof supplied !== 'string' || supplied.length > 4096) return;
         for (const read of receipts.values()) {
-            if (session === read.session && read.name && read.name !== name && read.version === supplied) return read;
+            if (session === read.session && read.name && read.version === supplied) return read.name === name ? undefined : read;
+        }
+        // Recover the logical name for evicted or imported receipts. The
+        // server still authenticates it and resolves the actual read version.
+        const encoded = /^[\da-f-]{36}~([\w-]+)~[\w-]{43}$/i.exec(supplied)?.[1];
+        if (encoded && w.atob && w.TextDecoder) {
+            try {
+                const bytes = Uint8Array.from(w.atob(encoded.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
+                const source = new w.TextDecoder().decode(bytes);
+                if (source && source !== name) return { name: source, version: supplied };
+            } catch (_) { /* the server handles unrecognized versions */ }
         }
     }
 
-    function trackBookRead(response, receipt) {
-        const json = response.json.bind(response);
-        response.json = async function () {
-            const data = await json();
-            if (data && typeof data === 'object') owners.set(data, { read: receipt });
-            return data;
-        };
+    function advanceBook(owner, save, read) {
+        if (!save || owner?.save !== save || !read) return;
+        const book = owner.book?.deref();
+        if (!book) return;
+        // Both native versions cache the submitted object by reference, then
+        // clone on read. Advance only this exact object after its commit.
+        try {
+            if (Object.getOwnPropertyDescriptor(book, '_dshReadVersion')?.value !== save.version) return;
+            Object.defineProperty(book, '_dshReadVersion', {
+                value: read.version, enumerable: true, writable: true, configurable: true,
+            });
+        } catch (_) { /* frozen callers can still use the returned receipt */ }
+    }
+
+    function rememberRename(key, state) {
+        renames.delete(key);
+        renames.set(key, state);
+        if (renames.size > 256) renames.delete(renames.keys().next().value);
     }
 
     // Native world list refreshes and settings reloads use exactly the same
@@ -245,17 +266,32 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         const editing = path === '/api/worldinfo/edit';
         const reading = path === '/api/worldinfo/get';
         const renameKey = receiptKey(session, name);
-        const rename = deleting && supplied ? undefined : renames.get(renameKey);
+        const explicitRename = deleting && (headers.get?.('X-DSH-Rename-Version') || headers['X-DSH-Rename-Version']);
+        let rename = deleting && (supplied || explicitRename) ? undefined : renames.get(renameKey);
+        if (deleting && !supplied && !explicitRename) {
+            // A stale cached alias can present a different source in the
+            // failed copy and the name-only delete. Require a fresh read
+            // rather than letting another operation's receipt fill that gap.
+            for (const failed of renames.values()) {
+                if (failed === rename || failed.session !== session || failed.blocked || (!failed.failed && !failed.ambiguous)) continue;
+                failed.blocked = true;
+                rename ??= { session };
+                rename.ambiguous = true;
+                rememberRename(renameKey, rename);
+                break;
+            }
+        }
         const reopening = reading && rename?.blocked;
         // Reads of the same name by other scripts must not replace an open
         // editor. Keep each edit chain under its original client token.
         const key = receiptKey(session, name, supplied);
         const prior = deleting || reading ? currentBook(session, name) : receipts.get(key);
-        const source = editing && copySource(session, name, data, owner);
-        if (deleting && rename && !rename.saved) {
+        const source = editing && copySource(session, name, data);
+        if (deleting && rename && (!rename.saved || rename.ambiguous)) {
             rename.blocked = true;
-            return Promise.resolve(new w.Response(JSON.stringify({ ok: false, error: '另存失败，已保留原世界书，请重新读取' }), {
-                status: 409, headers: { 'Content-Type': 'application/json' },
+            const error = rename.ambiguous ? '存在多次另存操作，已保留原世界书，请重新读取后删除' : '另存失败，已保留原世界书，请重新读取';
+            return Promise.resolve(new w.Response(JSON.stringify({ ok: false, error }), {
+                status: 409, headers: { 'Content-Type': 'application/json; charset=utf-8' },
             }));
         }
         if (deleting && rename) {
@@ -273,27 +309,33 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
                 if (!headers.has(versionHeader)) headers.set(versionHeader, base);
             } else headers[versionHeader] = base;
         }
-        const copy = source && {};
-        function guardCopy(fromName, state) {
-            const from = receiptKey(session, fromName);
-            renames.delete(from);
-            renames.set(from, state);
-            if (renames.size > 256) renames.delete(renames.keys().next().value);
+        const save = editing && owner ? { version: supplied } : undefined;
+        if (save) owner.save = save;
+        let copy;
+        if (source) {
+            const from = receiptKey(session, source.name);
+            const previous = renames.get(from);
+            // The native delete names only the source. A second in-flight
+            // copy cannot tell us which operation issued that delete.
+            copy = { session, owner, save, ambiguous: Boolean(previous && !previous.blocked) };
+            rememberRename(from, copy);
         }
-        if (source) guardCopy(source.name, copy);
         return Promise.resolve(original.call(w, input, init)).then(response => {
             // The native rename flow deletes the old name even after HTTP
             // errors. Only a successful copy may be followed by that delete.
             if (deleting && rename && !response.ok) rename.blocked = true;
-            if (!response.ok) return response;
+            if (!response.ok) {
+                if (copy) copy.failed = true;
+                return response;
+            }
             if (rename && renames.get(renameKey) === rename && (deleting || reopening)) {
                 renames.delete(renameKey);
+                if (deleting) advanceBook(rename.owner, rename.save, rename.target);
             }
             if (deleting) {
                 for (const [id, read] of receipts) {
                     if (read.session === session && read.name === name) receipts.delete(id);
                 }
-                if (rename?.owner && rename.owner.read === rename.original) rename.owner.read = rename.target;
             }
             const version = response.headers?.get?.(versionHeader);
             if (copy) copy.saved = version;
@@ -301,9 +343,9 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             function accept(settingsText) {
                 const read = { session, name, version };
                 if (settingsText) rememberRecent(settingsReads, settingsText, read);
-                if (copy) Object.assign(copy, { owner, original: owned, target: read });
-                else if (owner && owner.read === owned && (editing || path === '/api/settings/save')) owner.read = read;
-                if (reading) trackBookRead(response, read);
+                if (copy) copy.target = read;
+                else if (editing) advanceBook(owner, save, read);
+                else if (owner && owner.read === owned && path === '/api/settings/save') owner.read = read;
                 // Object-free settings writes never acquire an editor's new
                 // baseline. Explicit tokens and original objects still work.
                 if (path === '/api/settings/save') return;
@@ -313,8 +355,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
                     read.version = 'ambiguous-settings-editor';
                     rememberRecent(settingsReads, settingsText, { ...read, version });
                 }
-                const id = reading || supplied ? receiptKey(session, name, reading ? version : supplied) : key;
-                if (!reading && supplied && receipts.has(id)) return;
+                const id = (reading || editing) ? receiptKey(session, name, version) : key;
                 receipts.delete(id);
                 if (receipts.size >= 256) receipts.delete(receipts.keys().next().value);
                 receipts.set(id, read);
@@ -380,8 +421,8 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
     }
 
     stCompatFetch.__dshStCompatHttpInterceptor = true;
-    stCompatFetch.__dshIsBookCopy = (session, name, data, body) =>
-        Boolean(copySource(session, name, data, serialized.get(body)));
+    stCompatFetch.__dshIsBookCopy = (session, name, data) =>
+        Boolean(copySource(session, name, data));
     w.fetch = stCompatFetch;
     return function disposeStCompatHttpInterceptor() {
         if (w.fetch === stCompatFetch) w.fetch = original;
