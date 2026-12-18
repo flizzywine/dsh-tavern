@@ -1466,6 +1466,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/card-update-dialog.js
 // @include modules/script-card-update.js
 // @include modules/about-dialog.js
+// @include modules/host-compatibility.js
 // @include features/sidebar.js
 
 // @include-image-source masonry-grid.js
@@ -1767,6 +1768,10 @@ function clipReplayCore() {
 				});
 			});
 			if (typeof ctx.provide === "function") ctx.provide("tavernUi", tavernUiExtensions.service);
+			if (typeof ctx.provide === "function") ctx.provide("tavernLauncherUi", {
+				AboutModal: TavernAboutModal,
+				HostCompatibility: TavernLauncherHostCompatibility
+			});
 			// The asset workbench is a plain render endpoint this plugin owns (the library tab body).
 			// Provide it here as well: `dsh-asset-library` injects it, and when only the play session
 			// registered it the library stayed pending until a chat was opened — a pending client entry

@@ -42,6 +42,14 @@ window.__ModuleLoader__.load({
       lastOperationFailure: "上次操作失败",
       operationDone: "上次操作已完成。",
       updates: '酒馆版本与更新',
+      versions: '酒馆版本',
+      launcherVersion: '启动器',
+      about: '关于 DSH Tavern',
+      notices: '项目引用与免责声明',
+      releases: '下载安装包',
+      packageManaged: '当前版本由 NEXT 插件市场管理，请从插件市场更新。',
+      confirmCliUpdate: '安装期间页面会短暂断开，人物卡、资料和对话数据会保留。确认继续？',
+      manualRestart: '请手动重启 DSH Tavern。',
       achievements: '成就库',
       refreshAchievements: '刷新成就',
       refreshingAchievements: '正在检查存档…',
@@ -186,6 +194,14 @@ window.__ModuleLoader__.load({
       lastOperationFailure: "The last operation failed",
       operationDone: "The last operation completed.",
       updates: 'Tavern version and updates',
+      versions: 'Tavern versions',
+      launcherVersion: 'Launcher',
+      about: 'About DSH Tavern',
+      notices: 'References and legal notice',
+      releases: 'Download packages',
+      packageManaged: 'This version is managed by the NEXT plugin market. Check for updates there.',
+      confirmCliUpdate: 'The page will briefly disconnect during installation. Cards, resources and conversations will be kept. Continue?',
+      manualRestart: 'Restart DSH Tavern manually.',
       achievements: 'Achievements',
       refreshAchievements: 'Refresh achievements',
       refreshingAchievements: 'Checking saves…',
@@ -334,6 +350,10 @@ window.__ModuleLoader__.load({
 .pb-builds dt { opacity: .65; }
 .pb-builds dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .pb-builds a { color: inherit; text-decoration: underline; }
+.pb-builds select { max-width: 100%; }
+.pb-management-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.pb-host-compatibility { margin-top: 4px; }
+.pb-host-compatibility[role="alert"] { color: #e5484d; }
 .pb-update-badge { justify-self: start; border-radius: 999px; background: var(--pb-fill); padding: 2px 10px; }
 .pb-update-badge-available { background: var(--pb-accent-soft); }
 .pb-management progress { width: 100%; }
@@ -471,6 +491,8 @@ window.__ModuleLoader__.load({
       const [offlineReview, setOfflineReview] = React.useState(null)
       const [offlineDragOver, setOfflineDragOver] = React.useState(false)
       const offlineInputRef = React.useRef(null)
+      const [aboutOpen, setAboutOpen] = React.useState(false)
+      const { AboutModal, HostCompatibility } = props.tavernLauncherUi ?? {}
       const diagnosticLog = [status?.logTail?.trim(), status?.transcriptTail?.trim()].filter(Boolean).join('\n\n')
       async function copyLogs() {
         const nav = typeof window !== 'undefined' ? window.navigator : null
@@ -640,6 +662,7 @@ window.__ModuleLoader__.load({
       const installation = status?.installation
       const showUpdates = cli || (isDesktop && (status?.desktopApp === true || status?.desktopTavernWindow === true) && installation?.available && !status?.installAvailable)
       const updateUnavailable = cli && !status.updateSupported
+      const packageManaged = update?.pluginManaged === true || update?.phase === 'package-managed'
       const updating = updateInProgress(update?.phase)
       const nextManagementUnavailable = next && !['desktop', 'tavern'].includes(current)
       const managementBlocked = !isDesktop || status?.desktopApp !== true || nextManagementUnavailable || !installation?.available || busy || pending || !!updateAction || updating || Boolean(lastFailure?.recoveryRequired)
@@ -682,6 +705,7 @@ window.__ModuleLoader__.load({
       }
       async function applyUpdate(endpoint) {
         if (actionInFlight.current || busy || pending || managementAction || lastFailure?.recoveryRequired) return
+        if (cli && endpoint === 'start-update' && !window.confirm(t('confirmCliUpdate'))) return
         actionInFlight.current = true
         setUpdateAction(endpoint)
         setUpdateFailure('')
@@ -710,7 +734,7 @@ window.__ModuleLoader__.load({
         }
       }
       async function handleOfflineFile(file) {
-        if (!file || actionInFlight.current || busy || pending || managementAction || lastFailure?.recoveryRequired) return
+        if (!file || !offlineImportAllowed || actionInFlight.current) return
         actionInFlight.current = true
         setUpdateAction('offline-upload')
         setUpdateFailure('')
@@ -737,7 +761,7 @@ window.__ModuleLoader__.load({
         }
       }
       async function confirmOfflineUpdate() {
-        if (!offlineReview || !offlineReview.inspection?.compatible || actionInFlight.current || busy || pending || managementAction || lastFailure?.recoveryRequired) return
+        if (!offlineReview?.inspection?.compatible || offlineReview.canUpdate === false || !offlineImportAllowed || actionInFlight.current) return
         const { uploadId } = offlineReview
         actionInFlight.current = true
         setUpdateAction('start-update')
@@ -784,12 +808,13 @@ window.__ModuleLoader__.load({
       const updateAvailable = update?.phase === 'update-available'
       const repairRequired = update?.phase === 'repair-required'
       const updateHint = next ? 'nextSwitchToUpdate' : standalone && status.platform === 'win32' ? 'standaloneUpdate' : 'switchToUpdate'
-      const showUpdateAction = (updateAvailable || repairRequired) && update.canUpdate && !pending && !updateAction
+      const offlineGitBlocked = Boolean(update?.gitCheckout)
+      const showUpdateAction = (updateAvailable || repairRequired) && update.canUpdate && !offlineGitBlocked && !pending && !updateAction && !offlineReview
       const updateButtonLabel = repairRequired ? (next ? 'nextRepair' : 'repairTavern') : (next ? 'nextUpdate' : 'updateTavern')
       const checking = updateAction === 'check-update'
-      const updateRestart = update?.phase === 'completed' && update.requiresRestart
-      const updateButtonsBlocked = updateUnavailable || busy || pending || !!managementAction || !!updateAction || Boolean(lastFailure?.recoveryRequired)
-      const offlineGitBlocked = Boolean(update?.gitCheckout)
+      const updateRestart = update?.requiresRestart || ['restart-required', 'installed-restart-required'].includes(update?.phase)
+      const updateButtonsBlocked = updateUnavailable || packageManaged || busy || pending || !!managementAction || !!updateAction || Boolean(lastFailure?.recoveryRequired)
+      const offlineImportAllowed = Boolean(update) && !updateButtonsBlocked && !offlineGitBlocked && !updating && !updateRestart
       const updateError = !checking && (updateFailure || update?.error || (['failed', 'check-failed'].includes(update?.phase) ? t('updateFailed') : ''))
       const progressLabel = updateAction === 'cancel-update' || update?.phase === 'cancelling' ? t('cancellingUpdate')
         : update?.phase === 'blocked' ? t('updateBlocked') : update?.stage || t('updating')
@@ -885,24 +910,23 @@ window.__ModuleLoader__.load({
             shortcut ? h('p', { className: 'pb-done' }, (shortcut.existed ? t('shortcutExists') : t('shortcutDone')) + shortcut.path) : null),
           h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: busy || pending || lastFailure?.recoveryRequired, onClick: () => void addShortcut() }, t('shortcut')),
         ),
-        showUpdates ? h('section', {
+        h('section', {
           className: 'pb-management' + (offlineDragOver ? ' pb-drop-active' : ''),
-          'aria-label': t('updates'),
-          onDragOver: (event) => {
-            if (updateButtonsBlocked || offlineGitBlocked || pending || updating || updateRestart) return
+          'aria-label': t(showUpdates ? 'updates' : 'versions'),
+          onDragOver: showUpdates ? (event) => {
+            if (!offlineImportAllowed) return
             event.preventDefault()
             setOfflineDragOver(true)
-          },
+          } : undefined,
           onDragLeave: () => setOfflineDragOver(false),
-          onDrop: (event) => {
+          onDrop: showUpdates ? (event) => {
             event.preventDefault()
             setOfflineDragOver(false)
-            if (updateButtonsBlocked || offlineGitBlocked || pending || updating || updateRestart) return
             const file = event.dataTransfer?.files?.[0]
             if (file) void handleOfflineFile(file)
-          },
+          } : undefined,
         },
-          h('input', {
+          showUpdates && !packageManaged ? h('input', {
             ref: offlineInputRef,
             type: 'file',
             accept: '.zip,application/zip,application/octet-stream',
@@ -912,15 +936,27 @@ window.__ModuleLoader__.load({
               event.target.value = ''
               if (file) void handleOfflineFile(file)
             },
-          }),
-          h('h3', null, t('updates')),
+          }) : null,
+          h('div', { className: 'pb-management-head' },
+            h('h3', null, t(showUpdates ? 'updates' : 'versions')),
+            AboutModal ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', 'aria-haspopup': 'dialog', onClick: () => setAboutOpen(true) }, t('about')) : null),
+          h('dl', { className: 'pb-builds' },
+            h('dt', null, 'DSH Tavern'), h('dd', null, update ? renderBuild(t, update.currentVersion, update.currentCommit) : '—'),
+            HostCompatibility ? h(HostCompatibility) : null,
+            status?.launcherVersion ? h(React.Fragment, null, h('dt', null, t('launcherVersion')), h('dd', null, `v${status.launcherVersion}`)) : null,
+            status?.nodeVersion ? h(React.Fragment, null, h('dt', null, 'Node.js'), h('dd', null, `v${status.nodeVersion}`)) : null),
+          AboutModal ? h(AboutModal, { open: aboutOpen, onClose: () => setAboutOpen(false),
+            versionLabel: update?.currentVersion && update.currentVersion !== 'unknown' ? `v${update.currentVersion}` : undefined }) : h('p', { className: 'pb-links' },
+            h('a', { href: 'https://github.com/flizzywine/dsh-tavern', target: '_blank', rel: 'noreferrer' }, t('about')),
+            ' · ', h('a', { href: 'https://github.com/flizzywine/dsh-tavern/blob/main/THIRD_PARTY_NOTICES.md', target: '_blank', rel: 'noreferrer' }, t('notices'))),
+          packageManaged ? h('p', { className: 'pb-sub', role: 'status' }, t('packageManaged')) : null,
+          showUpdates && !packageManaged ? h(React.Fragment, null,
           nextUpdatePreparation === 'ready' ? h('p', { role: 'status' }, t('nextUpdateReady')) : null,
           nextUpdatePreparation === 'restarting' ? h('p', { role: 'status' }, t('nextUpdateRestarting')) : null,
           nextUpdatePreparation === 'preparing' ? h(React.Fragment, null,
             h('p', { role: 'status' }, status.installProgress || t('updating')),
             h('progress', { 'aria-label': status.installProgress || t('updating') })) : null,
           h('dl', { className: 'pb-builds' },
-            h('dt', null, t('installedBuild')), h('dd', null, update ? renderBuild(t, update.currentVersion, update.currentCommit) : '—'),
             h('dt', null, t('latestBuild')), h('dd', null, update?.latestVersion || update?.latestCommit ? renderBuild(t, update.latestVersion, update.latestCommit) : t('unchecked')),
             h('dt', null, t('updateSource')), h('dd', null, h('select', {
               className: 'pb-btn pb-btn-quiet',
@@ -976,6 +1012,7 @@ window.__ModuleLoader__.load({
             h('p', { role: 'status' }, progressLabel),
             update?.phase !== 'blocked' ? h('progress', { 'aria-label': progressLabel }) : null) : null,
           updateError ? h('p', { className: 'pb-error', role: 'alert' }, updateError) : null,
+          updateRestart && update?.phase !== 'completed' ? h('p', { className: 'pb-sub', role: 'status' }, t('manualRestart')) : null,
           update?.phase === 'completed' ? h('p', { className: 'pb-done', role: 'status' }, t(cli ? 'cliUpdateComplete' : updateRestart ? (standalone ? 'updateRestartWindow' : 'updateRestart') : 'updateComplete')) : null,
           h('div', { className: 'pb-actions' },
             ['ready', 'restarting'].includes(nextUpdatePreparation) ? h('button', { type: 'button', className: 'pb-btn',
@@ -983,9 +1020,10 @@ window.__ModuleLoader__.load({
             update?.awaitingDesktopExit && !standalone ? h('button', { type: 'button', className: 'pb-btn',
               disabled: updateButtonsBlocked, onClick: () => void applyUpdate('restart-desktop-update') }, t('nextRestartUpdate')) : null,
             !pending && !updating && !updateRestart ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('check-update') }, t('checkUpdate')) : null,
-            !pending && !updating && !updateRestart && !offlineReview ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked || offlineGitBlocked, title: offlineGitBlocked ? (update?.inAppUpdateBlockedReason || '') : undefined, onClick: () => offlineInputRef.current?.click() }, t('offlineImport')) : null,
+            !pending && !updating && !updateRestart && !offlineReview ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: !offlineImportAllowed, title: offlineGitBlocked ? (update?.inAppUpdateBlockedReason || '') : undefined, onClick: () => offlineInputRef.current?.click() }, t('offlineImport')) : null,
             showUpdateAction ? h('button', { type: 'button', className: 'pb-btn', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('start-update') }, t(updateButtonLabel)) : null,
-            update?.phase === 'running' && update.canUpdate && update.cancellable ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('cancel-update') }, t('cancelUpdate')) : null)) : null,
+            update?.phase === 'running' && update.canUpdate && update.cancellable ? h('button', { type: 'button', className: 'pb-btn pb-btn-quiet', disabled: updateButtonsBlocked, onClick: () => void applyUpdate('cancel-update') }, t('cancelUpdate')) : null,
+            h('a', { className: 'pb-btn pb-btn-quiet', href: 'https://github.com/flizzywine/dsh-tavern/releases', target: '_blank', rel: 'noreferrer' }, t('releases')))) : null),
         installation && !status?.installAvailable ? h('section', { className: 'pb-management', 'aria-label': t('management') },
           h('h3', null, t('management')),
           h('dl', { className: 'pb-paths' },
@@ -1059,7 +1097,7 @@ window.__ModuleLoader__.load({
           id: 'profile-bridge',
           order: 60,
           label: () => t('section'),
-          inject: () => ({ rpcCall, refreshAchievements, t }),
+          inject: () => ({ rpcCall, refreshAchievements, t, tavernLauncherUi: ctx.get?.('tavernLauncherUi') }),
         }, ProfileBridgeSettings))
       },
     }
