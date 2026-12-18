@@ -692,6 +692,9 @@ function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
   const writeCard=value=>ctx.writer.write(ext=>stagePatch(ext,{autoCast:autoCastCardLayer(ext,part.key,value)}));
   const set=value=>scope==='card'?writeCard(value):ctx.writer.autoCastGlobal({[part.key]:value});
   const reset=()=>scope==='card'?writeCard(undefined):ctx.writer.autoCastGlobal({[part.key]:AUTO_CAST_DEFAULT[part.key]});
+  const open=part.open(ctx);
+  const jump=!open?null:services&&services[part.key]===false?h(HintLine,{key:'hint',link:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.63595e95") ?? "未配置"),label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.b1e2779d", { p0: part.service }) : (part.service+'（未配置）')),onAction:open}):
+    h('button',{key:'jump',type:'button',className:'ap-kind-jump','aria-label':part.service,title:part.service,onClick:open},h(Glyph,{name:'chevRight'}));
   return h(InlineRow,{label:part.label,className:'fork-cfg-field ap-auto-cast-part',help:h(React.Fragment,null,h(Help,{text:part.help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: part.label }) : (part.label+' 说明'))}),own?h(OverrideDot,{layer:scope}):null)},
     h(Switch,{bare:true,label:part.label,checked,disabled:loading,onChange:set}),
     own?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null,jump);
@@ -740,8 +743,7 @@ function StageAutoCastPage({ctx,focusPart,onBack}) {
     !ctx.cardMissing&&h('div',{className:'fork-cfg-scope-row'},h(ScopeSwitch,{value:scope,onChange:setScope,cardName:ctx.cardName})),
     loading?h(Loading,{shape:'fields'}):h(InlineGrid,{columns:1,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),className:'fork-cfg-list'},
       h(AutoCastLevel,{value,dot,set,reset:own?reset:null,scope}),
-      AUTO_CAST_PARTS.flatMap(part=>[h(AutoCastPart,{key:part.key,ctx,part,scope,global,card,services:status?.services,loading,illustration,back,fold:part.key==='voices'?voiceFold:null}),
-        ...(part.key==='voices'&&voiceOpen?[h(AutoCastVoiceScope,{key:'voice-scope',ctx,scope,global,card,loading})]:[])])),
+      AUTO_CAST_PARTS.map(part=>h(AutoCastPart,{key:part.key,ctx,part,scope,global,card,services:status?.services,loading}))),
     // 自动素材画风: the card detail's section (我的画风, per card on this machine, so outside 全局 | 本卡), here a group beside the
     // parts it paints.
     h(CardGenStyleSection,{level:2,foldKey:'stage:auto-cast-gen-style',cardPath:ctx.path,cardMissing:ctx.cardMissing,rpc:ctx.binding.rpc,openSettings:ctx.nav?.openSettings?()=>ctx.nav.openSettings((globalThis.__dshTavernT?.("common.27848450") ?? "配图")):undefined}),
