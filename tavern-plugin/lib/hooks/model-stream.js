@@ -85,6 +85,7 @@ export function registerModelStreamHooks({
   dataRoot,
   antigravitySettings,
   foregroundStrategies,
+  foregroundWorldbookLimit,
   fullTemplateRuntime,
   modelRequestLog,
   modelSelection,
@@ -321,6 +322,8 @@ export function registerModelStreamHooks({
         : options
       const cleaned = sanitizeProviderSurrogates(baseCleaned)
       if (cleaned !== options) { yield * ctx.llm.stream(cleaned); return }
+      const limited = foregroundWorldbookLimit?.projectRequest(options)
+      if (limited) { yield * ctx.llm.stream(limited); return }
       const baseDirective = options.purpose === undefined ? toolProtocolDirectiveOf(options) : null
       const activeModel = str(options.model || baseDirective?.model)
       const activeDirective = baseDirective
