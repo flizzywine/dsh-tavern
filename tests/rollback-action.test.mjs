@@ -6,6 +6,7 @@ import { candidatePanelForRound } from '../tavern-plugin/lib/domain/play-interac
 
 const source = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
 const messageFrame = await readFile(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
+const viewDependencies = source.slice(0, source.indexOf('function createTavernRegenerationViewRefresher('))
 const component = source.slice(source.indexOf('function CandidateAction('), source.indexOf('function CandidateDockActions('))
 const roundOrdinal = messageFrame.slice(messageFrame.indexOf('function tavernRoundOrdinal('), messageFrame.indexOf('function tavernStoryTurnForDshTurn('))
 const withdrawHelper = source.slice(source.indexOf('async function withdrawFailedTavernTurn('), source.indexOf('// Any problem in a game'))
@@ -60,7 +61,7 @@ function harness(rollbackRpc) {
     TavernDebugButton: function TavernDebugButton() {},
     TavernCompactionAction: function TavernCompactionAction() {}
   }
-  const actions = vm.runInNewContext(roundOrdinal + component + '; ({ CandidateAction, TavernRollbackAction, TavernUndoRollbackAction, TavernMoreActions, tavernRoundOrdinal })', context)
+  const actions = vm.runInNewContext(viewDependencies + roundOrdinal + component + '; ({ CandidateAction, TavernRollbackAction, TavernUndoRollbackAction, TavernMoreActions, tavernRoundOrdinal })', context)
   return {
     calls,
     ordinal: actions.tavernRoundOrdinal,
@@ -93,7 +94,7 @@ function harness(rollbackRpc) {
       effects.length = 0
       return actions.CandidateAction({ sessionId: 'session', messageId: 'reply',
         useSession: select => select({ running }), useChat: select => select({}), useInput: select => select({ draft: '' })
-      }).children.filter(Boolean)
+      }).children.filter(child => child?.type === 'button')
     },
     button() {
       cursor = 0
@@ -110,13 +111,17 @@ function harness(rollbackRpc) {
   }
 }
 
+function buttonLabel(button) {
+  return button.children.filter(child => typeof child === 'string').join('')
+}
+
 test('旧版视图缺少 canRegenerate 时仍兼容 canRollback 回退判断', () => {
   const h = harness()
   h.running(false); h.playerRound(false)
-  assert.deepEqual(h.buttons().map(button => button.children[0]), ['生成候选项', '重新生成正文'])
+  assert.deepEqual(h.buttons().map(buttonLabel), ['生成候选项', '重新生成正文'])
   assert.equal(h.buttons()[1].props.disabled, true)
   h.playerRound(true)
-  assert.deepEqual(h.buttons().map(button => button.children[0]), ['生成候选项', '重新生成正文'])
+  assert.deepEqual(h.buttons().map(buttonLabel), ['生成候选项', '重新生成正文'])
   assert.equal(h.buttons()[1].props.disabled, false)
   h.playerRound(false)
   assert.equal(h.buttons()[1].props.disabled, true)
@@ -127,7 +132,7 @@ test('首轮正文删除后，待回复输入提供的 canRegenerate 直接启�
   h.running(false); h.playerRound(false)
   h.view({ canRegenerate: true, failedTailTurn: 2, failedTailPersisted: true })
   const regenerate = h.buttons()[1]
-  assert.equal(regenerate.children[0], '重新生成正文')
+  assert.equal(buttonLabel(regenerate), '重新生成正文')
   assert.equal(regenerate.props.disabled, false)
 })
 
