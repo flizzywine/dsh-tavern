@@ -185,7 +185,7 @@ test('原地切换开场可从保存中恢复，第一条模型请求只看到�
   await assert.rejects(initialization.switchOpening(original.sessionId, { swipeId: 0, expectedLifecycleRevision: 2 }), /首轮已开始/)
 })
 
-test('修改玩家称呼同步更新开场和固定前缀里的 {{user}}，保留骰点与存档变量', native, async t => {
+test('修改玩家称呼同步更新开场和固定前缀里的 {{user}}，不注入额外 player-identity 消息，保留骰点与存档变量', native, async t => {
   const source = '{{setvar::gold::30}}玩家站在门外。{{user}}，你好。骰点 {{roll::1d6}}。'
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
     cardOverrides: { first_mes: source, description: '{{user}} 是主角。' }
