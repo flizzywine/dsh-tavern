@@ -6,6 +6,8 @@ import test from 'node:test'
 
 import { createTavernStaticResourceCache, projectCachedResourceBody } from '../tavern-plugin/lib/domain/tavern-static-resource-cache.js'
 
+import { verifyPublicHostname } from '../tavern-plugin/lib/http/public-hostname.js'
+
 function response(body, mediaType, url) {
   const bytes = Buffer.from(body)
   return {
@@ -46,25 +48,28 @@ test('缓存的 ESM、CSS 和 HTML 子资源继续改写到本地缓存入口', 
   assert.match(htmlBody, /<iframe src="https:\/\/app\.example\/hud\/">/)
 })
 
-test('默认下载链路不预先拒绝 DNS 或私网地址，重定向后仍可加载', async t => {
+test('static cache rejects private DNS answers and IP literals before fetching, including redirects', async t => {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-private-cache-'))
   t.after(() => rm(rootDir, {recursive:true, force:true}))
-  const calls = [], originalFetch = globalThis.fetch
-  let cache
-  try {
-    globalThis.fetch = async url => {
-      calls.push(url)
-      if (url === 'https://cdn.invalid/module.js') return {status:302,headers:{get:()=> 'https://[fdfe:dcba:9876::52]/module.js'}}
-      return response('export const ready=true;', 'application/javascript', url)
-    }
-    // Use the production default fetch path: no test-only DNS verifier bypass.
-    cache = createTavernStaticResourceCache({rootDir})
-  } finally { globalThis.fetch = originalFetch }
-  const result = await cache.get('https://cdn.invalid/module.js')
-  assert.match(result.body.toString(), /ready=true/)
-  assert.deepEqual(calls, ['https://cdn.invalid/module.js', 'https://[fdfe:dcba:9876::52]/module.js'])
-  await cache.get('https://192.168.1.2/module.js')
-  assert.equal(calls.at(-1), 'https://192.168.1.2/module.js')
+  const calls = [], resolved = []
+  const verifyHostname = url => verifyPublicHostname(url, async hostname => {
+    resolved.push(hostname)
+    return hostname === 'private.example' ? [{address:'93.184.215.14'}, {address:'192.168.1.2'}] : [{address:'93.184.215.14'}]
+  })
+  const cache = createTavernStaticResourceCache({rootDir, verifyHostname, fetch: async url => {
+    calls.push(url)
+    if (url.endsWith('/redirect.js')) return {status:302,headers:{get:()=> 'https://[fd00::52]/module.js'}}
+    return response('export const ready=true;', 'application/javascript', url)
+  }})
+  for (const host of ['127.0.0.1', '192.168.1.2', '10.0.0.1', '172.16.0.1', '169.254.1.1', '0.0.0.0', '[::]', '[::1]', '[::ffff:127.0.0.1]', '[fd00::1]', '[fe80::1]']) {
+    await assert.rejects(cache.get('https://' + host + '/module.js'), /private or reserved/)
+  }
+  assert.deepEqual(calls, [])
+  // a name with any public answer is pinned to it (public-hostname.js); IP literals never pass through DNS.
+  assert.deepEqual(resolved, [], 'IP literals do not pass through DNS')
+  await assert.rejects(cache.get('https://cdn.example/redirect.js'), /private or reserved/)
+  assert.deepEqual(calls, ['https://cdn.example/redirect.js'])
+  assert.match((await cache.get('https://cdn.example/module.js')).body.toString(), /ready=true/)
 })
 
 test('raw.githubusercontent.com 下载失败时改从 jsDelivr 取同一提交的文件，并按原地址缓存', async t => {
