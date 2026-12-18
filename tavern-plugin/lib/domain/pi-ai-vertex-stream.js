@@ -57,7 +57,7 @@ const THINKING_LEVEL_IMAGE_LITE = {
 // 一律 404。因此只要知道 project，就把 global 段写成显式 collection URL。
 export const VERTEX_GLOBAL_LOCATION = 'global'
 export const VERTEX_TEMPLATE_BASE_URL = 'https://{location}-aiplatform.googleapis.com'
-const VERTEX_GLOBAL_ONLY_MODEL = /^gemini-(?:[3-9]|[1-9]\d)/
+const VERTEX_GLOBAL_ONLY_MODEL = /^gemini-(?:[3-9]|[1-9]\d|helium\b)/
 
 /** A project id or project number as Vertex accepts it in a resource name. */
 export function normalizeVertexProject(value) {
@@ -203,6 +203,7 @@ export const LATEST_GOOGLE_VERTEX_MODELS = Object.freeze({
   'chat:gemini-4-carbon': vertexModel('gemini-4-carbon', 'Gemini 4 Carbon', { input: 2, output: 10, cacheRead: 0.1 }, { thinkingLevelMap: THINKING_LEVEL_LOW_HIGH }),
   'chat:gemini-4-hydrogen': vertexModel('gemini-4-hydrogen', 'Gemini 4 Hydrogen', { input: 2, output: 10, cacheRead: 0.1 }, { thinkingLevelMap: THINKING_LEVEL_LOW_HIGH }),
   'chat:gemini-4-neon': vertexModel('gemini-4-neon', 'Gemini 4 Neon', { input: 2, output: 10, cacheRead: 0.1 }, { thinkingLevelMap: THINKING_LEVEL_LOW_HIGH }),
+  'chat:gemini-helium': vertexModel('gemini-helium', 'Gemini Helium', { input: 1.5, output: 7.5, cacheRead: 0.075 }, { thinkingLevelMap: THINKING_LEVEL_LOW_HIGH }),
 })
 
 /**
@@ -232,6 +233,7 @@ export function vertexUsesThinkingLevel(model) {
   return (
     /gemini-3(?:\.\d+)?-(?:pro|flash)/.test(id) ||
     /gemini-(?:[4-9]|[1-9]\d)/.test(id) ||
+    /(?:^|\/)gemini-helium\b/.test(id) ||
     id === 'gemini-flash-latest' ||
     id === 'gemini-flash-lite-latest' ||
     /gemma-?4/.test(id)
@@ -265,6 +267,7 @@ export function vertexDisabledThinkingConfig(model) {
 export function supportsVertexStreamFunctionCallArguments(modelId) {
   if (typeof modelId !== 'string') return false
   const id = modelId.trim().toLowerCase()
+  if (id === 'gemini-helium' || id.startsWith('gemini-helium-')) return true
   const match = id.match(/^gemini(?:-live)?-(\d+)(?:\.(\d+))?/)
   if (!match) return false
   const major = Number.parseInt(match[1], 10)
@@ -617,13 +620,31 @@ function replaceOnce(text, from, to) {
   return text.slice(0, first) + to + text.slice(first + from.length)
 }
 
+function replaceInjectedFunction(text, name, latestSource) {
+  const pattern = new RegExp(`function ${name}\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}`, 'g')
+  const matches = [...text.matchAll(pattern)]
+  if (matches.length !== 1) return null
+  const match = matches[0]
+  if (match[0] === latestSource) return text
+  return text.slice(0, match.index) + latestSource + text.slice(match.index + match[0].length)
+}
+
 export function patchPiAiGoogleVertexSource(source) {
   const text = String(source)
   const alreadyPatched = text.includes(PI_AI_VERTEX_STREAM_MARKER)
-  // A runtime patched by an older dsh-tavern carries the marker but not the thinking
-  // helpers, so "marker present" alone cannot mean "done": that is exactly how an
-  // installed pi-ai kept sending `thinkingBudget` to Gemini 4 after an upgrade.
-  if (alreadyPatched && text.includes('vertexUsesThinkingLevel')) return { status: 'patched', text }
+  // A runtime patched by an older dsh-tavern carries the marker but may carry an older
+  // helper body (missing thinking helpers or newer non-numeric Gemini 4 ids like `gemini-helium`).
+  if (alreadyPatched && text.includes('vertexUsesThinkingLevel')) {
+    let upgraded = text
+    for (const [name, fn] of [
+      ['supportsVertexStreamFunctionCallArguments', supportsVertexStreamFunctionCallArguments],
+      ['vertexUsesThinkingLevel', vertexUsesThinkingLevel],
+    ]) {
+      const next = replaceInjectedFunction(upgraded, name, fn.toString())
+      if (next !== null) upgraded = next
+    }
+    return upgraded === text ? { status: 'patched', text } : { status: 'applied', text: upgraded }
+  }
   let patched = text
 
   const replacements = [

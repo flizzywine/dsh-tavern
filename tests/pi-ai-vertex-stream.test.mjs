@@ -284,7 +284,7 @@ function buildParams(model, context, options = {}) {
   assert.ok(vertexAfterPatch.includes('function vertexResolveThinkingLevel'))
 
   const modelsAfter = JSON.parse(await readFile(modelsFile, 'utf8'))['google-vertex']
-  for (const key of ['chat:gemini-4-argon', 'chat:gemini-4-carbon', 'chat:gemini-4-hydrogen', 'chat:gemini-4-neon', 'chat:gemini-3.5-flash-lite', 'chat:gemini-3.1-flash-lite-image']) {
+  for (const key of ['chat:gemini-4-argon', 'chat:gemini-4-carbon', 'chat:gemini-4-hydrogen', 'chat:gemini-4-neon', 'chat:gemini-helium', 'chat:gemini-3.5-flash-lite', 'chat:gemini-3.1-flash-lite-image']) {
     assert.ok(modelsAfter[key], `模型目录应包含 ${key}`)
   }
 
@@ -405,6 +405,8 @@ test('Vertex thinking：Gemini 4 只发 thinkingLevel，旧补丁的运行时也
   const levelMap = { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null, max: null }
   assert.equal(vertexUsesThinkingLevel({ id: 'gemini-4-carbon' }), true)
   assert.equal(vertexUsesThinkingLevel({ id: 'gemini-4-hydrogen' }), true)
+  assert.equal(vertexUsesThinkingLevel({ id: 'gemini-helium' }), true)
+  assert.equal(supportsVertexStreamFunctionCallArguments('gemini-helium'), true)
   assert.equal(vertexUsesThinkingLevel({ id: 'gemini-3.8-flash' }), true)
   assert.equal(vertexUsesThinkingLevel({ id: 'gemini-2.5-pro' }), false)
   assert.deepEqual(vertexDisabledThinkingConfig({ id: 'gemini-4-carbon', thinkingLevelMap: levelMap }), { thinkingLevel: 'LOW' })
@@ -420,6 +422,13 @@ test('Vertex thinking：Gemini 4 只发 thinkingLevel，旧补丁的运行时也
   assert.equal(upgraded.status, 'applied')
   assert.equal((upgraded.text.match(/function vertexUsesThinkingLevel/g) ?? []).length, 1)
   assert.equal(patchPiAiGoogleVertexSource(upgraded.text).status, 'patched')
+
+  // 已带旧版 vertexUsesThinkingLevel（尚未包含 gemini-helium）的运行时也应原地升级
+  const preHelium = `${PI_AI_VERTEX_STREAM_MARKER}\nfunction supportsVertexStreamFunctionCallArguments(modelId) {\n  return /^gemini-4/.test(String(modelId))\n}\nfunction vertexUsesThinkingLevel(model) {\n  return /gemini-4/.test(String(model?.id ?? ''))\n}\nexport const stream = (model, context, options) => {\n`
+  const heliumUpgraded = patchPiAiGoogleVertexSource(preHelium)
+  assert.equal(heliumUpgraded.status, 'applied')
+  assert.ok(heliumUpgraded.text.includes('gemini-helium'))
+  assert.equal(patchPiAiGoogleVertexSource(heliumUpgraded.text).status, 'patched')
 })
 
 test('Vertex 地区 (Region)：规范化、从 baseURL 提取与按地区生成端点地址', () => {
@@ -503,6 +512,7 @@ test('pi-ai@1.9.0+ google-vertex.json 补丁：保留上游 thinkingLevelMap（�
   assert.equal(models['chat:gemini-3.7-flash'].thinkingLevelMap.minimal, null)
   assert.equal(models['chat:gemini-3.8-flash'].thinkingLevelMap.minimal, null)
   assert.equal(models['chat:gemini-4-neon'].baseUrl, 'https://aiplatform.googleapis.com/v1/projects/test-proj/locations/global')
+  assert.equal(models['chat:gemini-helium'].baseUrl, 'https://aiplatform.googleapis.com/v1/projects/test-proj/locations/global')
   for (const removed of ['chat:gemini-2.5-flash', 'chat:gemini-2.5-flash-lite', 'chat:gemini-2.5-pro', 'chat:gemini-3.1-flash-lite-image']) {
     assert.equal(models[removed], undefined, `pi-ai >= 1.8.0 不应回灌已移除模型 ${removed}`)
   }
