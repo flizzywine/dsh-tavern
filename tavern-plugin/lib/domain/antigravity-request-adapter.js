@@ -71,6 +71,13 @@ function parseBoolSetting(value) {
   return undefined
 }
 
+function parseAgyCompactThreshold(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value > 0 ? String(Math.floor(value)) : ''
+  if (typeof value !== 'string' || /[\r\n\0]/.test(value)) return undefined
+  const text = value.trim()
+  return text === '' || /^(?:\d+(?:\.\d+)?[KkMm%]|\d+)$/.test(text) ? text : undefined
+}
+
 function resolveDshHome(dshHome) {
   return dshHome || process.env.DSH_HOME || join(homedir(), '.dsh')
 }
@@ -90,6 +97,21 @@ function readJsonFile(filePath) {
   } catch {
     return null
   }
+}
+
+function readAgyOverrides(filePath) {
+  let text
+  try {
+    text = readFileSync(filePath, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+  const value = JSON.parse(text)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('dsh-agy-link runtime-overrides.json must contain an object')
+  }
+  return value
 }
 
 // dsh-agy-link config is re-read on every model request. Stamp the parse with the file's
@@ -459,6 +481,30 @@ function readCordisRuntimeConfig(ctx) {
   return null
 }
 
+function inspectAgyRuntime(ctx) {
+  const registry = cordisRegistry(ctx)
+  if (!registry) return { status: 'unavailable' }
+  // Only the current host's live registry can substantiate the settings control.
+  // A profile patch or an overrides file can outlive a loaded installation.
+  let status = 'not-loaded'
+  for (const entry of registry.values()) {
+    if (![entry?.name, entry?.plugin?.name, entry?.id, entry?.runtime?.name]
+      .some(name => name === 'dsh-agy-link' || name === 'agy-link')) continue
+
+    if (!entry.fibers && entry.config && typeof entry.config === 'object') {
+      return { status: 'available', config: entry.config }
+    }
+    for (const fiber of entry.fibers ?? []) {
+      // Cordis exposes the config on each Fiber. Its FiberState enum is erased
+      // from the runtime exports (ACTIVE = 2, FAILED = 3).
+      if (fiber.state === 2) return { status: 'available', config: fiber.config }
+      if (fiber.state === 3) status = 'failed'
+      else if (status !== 'failed') status = 'unavailable'
+    }
+  }
+  return { status }
+}
+
 function resolveAgyConfigKey(key, fallback, { overrides, runtime, patch, envValue, parser }) {
   if (envValue !== undefined && envValue !== '') {
     const parsed = parser ? parser(envValue) : envValue
@@ -513,81 +559,77 @@ export function inspectAntigravityConfig({
   dshHome,
   host = 'cli',
   disableCompaction = true,
-  readJson = readJsonFile,
+  readJson = readAgyOverrides,
   env = process.env,
 } = {}) {
-  const resolvedHome = resolveDshHome(dshHome)
-  const overridesPath = join(resolvedHome, 'agy-link', 'runtime-overrides.json')
-  const overrides = readJson === readJsonFile ? readJsonCached(overridesPath) : readJson(overridesPath)
-  const runtime = readCordisRuntimeConfig(ctx)
-  const patch = readCordisPatchEntries(resolvedHome)
-  const envEnabled = parseBoolSetting(env?.DSH_AGY_ENABLED)
-  const hasLiveRegistry = cordisRegistry(ctx) !== null
-  const runtimeEnabled = runtime ? parseBoolSetting(runtime.enabled) : undefined
-  const installed = envEnabled === false
-    ? false
-    : hasLiveRegistry
-      ? Boolean(runtime && runtimeEnabled !== false)
-      : Boolean(runtime || patch._found || overrides || existsSync(join(resolvedHome, 'agy-link')))
+  const inactive = status => ({ status, installed: false, host, warnings: [], needsRecommendedFix: false })
+  if (parseBoolSetting(env.DSH_AGY_ENABLED) === false) return inactive('disabled')
+  const probe = inspectAgyRuntime(ctx)
+  if (probe.status !== 'available') return inactive(probe.status)
+
+  const runtime = probe.config
+  const overrides = readJson(join(resolveDshHome(dshHome), 'agy-link', 'runtime-overrides.json'))
+  if (!resolveAgyConfigKey('enabled', true, {
+    overrides, runtime, envValue: env.DSH_AGY_ENABLED, parser: parseBoolSetting,
+  })) return inactive('disabled')
 
   const effective = {
     transport: resolveAgyConfigKey('transport', 'acp', {
-      overrides, runtime, patch, envValue: env.DSH_AGY_TRANSPORT,
+      overrides, runtime, envValue: env.DSH_AGY_TRANSPORT,
       parser: v => (v === 'cli' || v === 'acp' ? v : undefined),
     }),
     forwardSystemPrompt: resolveAgyConfigKey('forwardSystemPrompt', false, {
-      overrides, runtime, patch, parser: parseBoolSetting,
+      overrides, runtime, parser: parseBoolSetting,
     }),
     mcpBridge: resolveAgyConfigKey('mcpBridge', false, {
-      overrides, runtime, patch, envValue: env.DSH_AGY_MCP_BRIDGE, parser: parseBoolSetting,
+      overrides, runtime, envValue: env.DSH_AGY_MCP_BRIDGE, parser: parseBoolSetting,
     }),
     allowAuxiliary: resolveAgyConfigKey('allowAuxiliary', true, {
-      overrides, runtime, patch, parser: parseBoolSetting,
+      overrides, runtime, parser: parseBoolSetting,
     }),
     cloakSystemPrompt: resolveAgyConfigKey('cloakSystemPrompt', true, {
-      overrides, runtime, patch, envValue: env.DSH_AGY_CLOAK_SYSTEM_PROMPT, parser: parseBoolSetting,
+      overrides, runtime, envValue: env.DSH_AGY_CLOAK_SYSTEM_PROMPT, parser: parseBoolSetting,
     }),
-    autoCompactOverride: str(resolveAgyConfigKey('autoCompactOverride', '', {
-      overrides, runtime, patch, envValue: env.DSH_AGY_AUTO_COMPACT_OVERRIDE,
-    })).trim(),
+    autoCompactOverride: parseAgyCompactThreshold(env.DSH_AGY_AUTO_COMPACT_OVERRIDE)
+      ?? parseAgyCompactThreshold(overrides?.autoCompactOverride ?? runtime?.autoCompactOverride)
+      ?? '',
   }
 
   const warnings = []
-  if (installed) {
-    if (!effective.forwardSystemPrompt) {
-      warnings.push({
-        code: 'forwardSystemPrompt',
-        message: 'dsh-agy-link 未开启 forwardSystemPrompt（当前由酒馆兜底前置，建议开启原生转发）',
-      })
-    }
-    if (!effective.mcpBridge) {
-      warnings.push({
-        code: 'mcpBridge',
-        message: 'dsh-agy-link 未开启 mcpBridge，酒馆工具模式（如 submit_story / 变量工具）将不可用',
-      })
-    }
-    if (!effective.allowAuxiliary) {
-      warnings.push({
-        code: 'allowAuxiliary',
-        message: 'dsh-agy-link 已关闭 allowAuxiliary，酒馆剧情压缩与后台辅助调用会报 AUX_DISABLED 失败',
-      })
-    }
-    if (effective.cloakSystemPrompt) {
-      warnings.push({
-        code: 'cloakSystemPrompt',
-        message: 'dsh-agy-link 开启了 cloakSystemPrompt，可能误改写含英文 @path/模板句的角色卡',
-      })
-    }
-    if (disableCompaction && effective.autoCompactOverride !== '100%') {
-      warnings.push({
-        code: 'autoCompactOverride',
-        message: 'dsh-agy-link 尚未关闭 agy 内部自动压缩（建议设 autoCompactOverride=100%，由酒馆统一管理压缩）',
-      })
-    }
+  if (!effective.forwardSystemPrompt) {
+    warnings.push({
+      code: 'forwardSystemPrompt',
+      message: 'dsh-agy-link 未开启 forwardSystemPrompt（当前由酒馆兜底前置，建议开启原生转发）',
+    })
+  }
+  if (!effective.mcpBridge) {
+    warnings.push({
+      code: 'mcpBridge',
+      message: 'dsh-agy-link 未开启 mcpBridge，酒馆工具模式（如 submit_story / 变量工具）将不可用',
+    })
+  }
+  if (!effective.allowAuxiliary) {
+    warnings.push({
+      code: 'allowAuxiliary',
+      message: 'dsh-agy-link 已关闭 allowAuxiliary，酒馆剧情压缩与后台辅助调用会报 AUX_DISABLED 失败',
+    })
+  }
+  if (effective.cloakSystemPrompt) {
+    warnings.push({
+      code: 'cloakSystemPrompt',
+      message: 'dsh-agy-link 开启了 cloakSystemPrompt，可能误改写含英文 @path/模板句的角色卡',
+    })
+  }
+  if (disableCompaction && effective.autoCompactOverride !== '100%') {
+    warnings.push({
+      code: 'autoCompactOverride',
+      message: '建议将 dsh-agy-link 的自动压缩阈值覆盖值设为 100%（autoCompactOverride）',
+    })
   }
 
   return {
-    installed,
+    status: 'available',
+    installed: true,
     host,
     disableCompaction: disableCompaction !== false,
     effective,
@@ -604,7 +646,7 @@ export function syncAntigravityOverrides({
 } = {}) {
   const resolvedHome = resolveDshHome(dshHome)
   const overridesPath = join(resolvedHome, 'agy-link', 'runtime-overrides.json')
-  const current = readJsonFile(overridesPath) || {}
+  const current = readAgyOverrides(overridesPath) || {}
   const next = { ...current }
 
   // The retired "pure story" isolation mode used to point agy's workspaceRoot at an empty
@@ -754,12 +796,10 @@ function appendContinuationUserMessage(messages) {
  * 3. Append a continuation cue when the prompt ends with an assistant message (continue/prefill)
  *    with per-turn context placed as a `[动态上下文]` prefix in front of the `[续写请求]` cue, so
  *    the cue stays the last thing the model reads.
- * 4. Hand the protocol switches to dsh-agy-link instead of rewriting DSHT's own fields:
- *    `options.sessionId` always stays the real DSH session id, and a bump of the prompt lineage
- *    travels as `agySessionLineage`. Game turns ask for `agyDisableCompactionDetection` (no 8%
- *    `lastSurfaceChars` heuristic misfire) and `agyInlineContextOnly` (no `.md` pointer drops);
- *    Tavern compaction keeps `purpose: 'compaction'` plus `agyPreserveCompactionPrompt` so
- *    dsh-agy-link runs DSHT's Chinese summary contract over an inlined flat context.
+ * 4. Keep the real DSH session id and the Tavern compaction purpose. The community
+ *    fork understands the agy-prefixed lineage, detection, and prompt delivery hints.
+ *    Its detection switch controls binding heuristics. The agy child-process
+ *    compaction threshold is configured separately via autoCompactOverride.
  * 5. Fall back to prepending changed system instructions once per lineage when `dsh-agy-link`
  *    has `forwardSystemPrompt` disabled.
  */

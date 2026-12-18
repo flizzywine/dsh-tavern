@@ -394,7 +394,7 @@ export function applyTavernSettingsPatch(current, patch) {
     next.storyPluginOutputRegex = input.storyPluginOutputRegex
   }
   if (Object.hasOwn(input, 'antigravityDisableCompaction')) {
-    if (typeof input.antigravityDisableCompaction !== 'boolean') throw new Error('Antigravity 关闭压缩设置无效')
+    if (typeof input.antigravityDisableCompaction !== 'boolean') throw new Error('Antigravity 压缩阈值设置无效')
     next.antigravityDisableCompaction = input.antigravityDisableCompaction
   }
   if (next.storyGenerationMode?.startsWith('plugin-') && !next.storyGenerationProvider?.trim()) throw new Error('请先选择正文生成插件')

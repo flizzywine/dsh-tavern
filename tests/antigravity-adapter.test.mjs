@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { Context } from '@deepseek-ai/cordis'
 import {
   createAntigravityAdapterState,
   detectAgyForwardSystemPrompt,
@@ -14,6 +15,7 @@ import {
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createModelCalls } from '../tavern-plugin/lib/domain/model-calls.js'
 import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-stream.js'
+import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
 
 const msg = (role, text, source, extra = {}) => ({
   role,
@@ -604,7 +606,8 @@ test('inspectAntigravityConfig and syncAntigravityOverrides diagnose dsh-agy-lin
     const overridesFile = join(dir, 'agy-link', 'runtime-overrides.json')
     writeFileSync(overridesFile, JSON.stringify({ workspaceRoot: legacyDir }))
 
-    const before = inspectAntigravityConfig({ dshHome: dir, host: 'desktop', disableCompaction: true })
+    const ctx = { registry: new Map([['agy', { plugin: { name: 'dsh-agy-link' }, config: {} }]]) }
+    const before = inspectAntigravityConfig({ ctx, dshHome: dir, host: 'desktop', disableCompaction: true })
     assert.equal(before.installed, true)
     assert.equal(before.needsRecommendedFix, true)
     const codes = before.warnings.map(w => w.code)
@@ -628,7 +631,7 @@ test('inspectAntigravityConfig and syncAntigravityOverrides diagnose dsh-agy-lin
     assert.equal(synced.overrides.allowAuxiliary, true)
     assert.equal(synced.overrides.cloakSystemPrompt, false)
 
-    const after = inspectAntigravityConfig({ dshHome: dir, host: 'desktop', disableCompaction: true })
+    const after = inspectAntigravityConfig({ ctx, dshHome: dir, host: 'desktop', disableCompaction: true })
     assert.equal(after.warnings.length, 0)
     assert.equal(after.needsRecommendedFix, false)
 
@@ -637,9 +640,14 @@ test('inspectAntigravityConfig and syncAntigravityOverrides diagnose dsh-agy-lin
     const kept = syncAntigravityOverrides({ dshHome: dir, disableCompaction: true, legacyIsolatedWorkspaceDir: legacyDir })
     assert.equal(kept.overrides.workspaceRoot, '/home/me/my-game')
 
-    // Turning the compaction switch off restores the previous override.
+    // Turning the threshold switch off clears the 100% file override.
     const cleared = syncAntigravityOverrides({ dshHome: dir, disableCompaction: false })
     assert.equal(cleared.overrides.autoCompactOverride, '')
+
+    writeFileSync(overridesFile, '{"autoCompactOverride":')
+    assert.throws(() => inspectAntigravityConfig({ ctx, dshHome: dir }), SyntaxError)
+    assert.throws(() => syncAntigravityOverrides({ dshHome: dir }), SyntaxError)
+    assert.equal(readFileSync(overridesFile, 'utf8'), '{"autoCompactOverride":')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -921,12 +929,63 @@ test('inspectAntigravityConfig reports installed=false and empty warnings when d
     const guardedInactive = inspectAntigravityConfig({ ctx: guardedCtx(inactiveCtx.root.registry), dshHome: dir, host: 'cli' })
     assert.equal(guardedInactive.installed, false)
 
-    // Global settings hides antigravityDisableCompaction unless antigravityDiagnostics.installed is true
-    const globalSettingsSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/global-settings.js', import.meta.url), 'utf8')
-    assert.match(globalSettingsSrc, /state\.antigravityDiagnostics\?\.installed\s*\?\s*sw\("antigravityDisableCompaction"/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('desktop diagnostics read the live Cordis fiber and ignore leftover files and model configuration', async t => {
+  const dshHome = mkdtempSync(join(tmpdir(), 'agy-desktop-'))
+  const ctx = new Context()
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  t.after(() => ctx.fiber.dispose())
+  mkdirSync(join(dshHome, 'agy-link'))
+  const overrides = join(dshHome, 'agy-link', 'runtime-overrides.json')
+  writeFileSync(overrides, '{"autoCompactOverride":"100%"}')
+  let tavern
+  await ctx.plugin({ name: 'dsh-tavern', apply(child) { tavern = child } })
+  const inspect = (scope = tavern, env = {}) => inspectAntigravityConfig({ ctx: scope, host: 'desktop', dshHome, env })
+  assert.equal(inspect().status, 'not-loaded', 'an overrides file and its directory are not installation evidence')
+  assert.equal(inspect({ llm: { listProviders: () => [{ id: 'antigravity' }] } }).status, 'unavailable')
+  assert.throws(() => inspect({ registry: { values() { throw new Error('read error') } } }), /read error/)
+
+  const plugin = { name: 'dsh-agy-link', apply() {} }
+  const active = await ctx.plugin(plugin, { enabled: true, forwardSystemPrompt: true, autoCompactOverride: '70%' })
+  const found = inspect()
+  assert.equal(found.installed, true)
+  assert.equal(found.effective.forwardSystemPrompt, true, 'profile entry config lives on the Fiber')
+  assert.equal(found.effective.autoCompactOverride, '100%')
+  assert.equal(found.warnings.some(item => item.code === 'autoCompactOverride'), false)
+  const envOverride = inspect(tavern, { DSH_AGY_AUTO_COMPACT_OVERRIDE: '80%' })
+  assert.equal(envOverride.effective.autoCompactOverride, '80%')
+  assert.match(envOverride.warnings.find(item => item.code === 'autoCompactOverride').message, /阈值/)
+  assert.equal(inspect(tavern, { DSH_AGY_AUTO_COMPACT_OVERRIDE: '' }).effective.autoCompactOverride, '')
+  await active.dispose()
+  assert.equal(inspect().status, 'not-loaded')
+
+  const disabled = await ctx.plugin(plugin, { enabled: false })
+  assert.equal(inspect().status, 'disabled')
+  await disabled.dispose()
+  const failed = ctx.plugin({ name: 'dsh-agy-link', apply() { throw new Error('activation failed') } })
+  await assert.rejects(failed.await(), /activation failed/)
+  assert.equal(inspect().status, 'failed')
+})
+
+test('agy 自检失败时仍可读取并保存其他酒馆设置', async () => {
+  const handlers = createSettingsHandlers({
+    readTavernSettings: async () => ({ candidateAutoGenerate: true, playerName: '旅人' }),
+    updateTavernSettings: async patch => ({ candidateAutoGenerate: true, ...patch }),
+    slotDeclarations: async () => [],
+    scoringCatalog: () => [],
+    tavernModelCatalog: async () => [],
+    inspectAntigravityConfig() { throw new SyntaxError('broken runtime-overrides.json') },
+  })
+  const { settings, antigravityDiagnostics } = await handlers.getTavernSettings()
+  assert.equal(settings.playerName, '旅人')
+  assert.deepEqual(antigravityDiagnostics, { status: 'failed', installed: false })
+  const saved = await handlers.updateTavernSettings({ patch: { debugViewEnabled: false } })
+  assert.equal(saved.settings.debugViewEnabled, false)
+  assert.deepEqual(saved.antigravityDiagnostics, antigravityDiagnostics)
 })
 
 test('Android launcher syncs dsh-agy-link profile bundle on start and supports dark theme + values-night', () => {

@@ -212,7 +212,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         }, []);
         React.useEffect(() => {
             let active=true;
-            const refresh=()=>rpc('getTavernSettings').then(result=>{if(active)setState(current=>({...current,modModelSlots:result.modModelSlots || [],settings:result.settings,antigravityDiagnostics:result.antigravityDiagnostics ?? current.antigravityDiagnostics}));},error=>{if(active)setState(current=>({...current,error:String(error.message || error)}));});
+            const refresh=()=>rpc('getTavernSettings').then(result=>{if(active)setState(current=>({...current,modModelSlots:result.modModelSlots || [],settings:result.settings,antigravityDiagnostics:result.antigravityDiagnostics ?? null}));},error=>{if(active)setState(current=>({...current,error:String(error.message || error)}));});
             window.addEventListener('dsh-tavern-mods-changed',refresh);
             window.addEventListener('dsh-tavern-settings-changed',refresh);
             return ()=>{active=false;window.removeEventListener('dsh-tavern-mods-changed',refresh);window.removeEventListener('dsh-tavern-settings-changed',refresh);};
@@ -227,7 +227,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 } else if (name !== "defaultPlaySettings") {
                     notifySettingsChanged();
                 }
-                setState(current => ({ ...current, settings: result.settings, antigravityDiagnostics: result.antigravityDiagnostics ?? current.antigravityDiagnostics, busy: false, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") }));
+                setState(current => ({ ...current, settings: result.settings, antigravityDiagnostics: result.antigravityDiagnostics ?? null, busy: false, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") }));
             } catch (err) { setState(current => ({ ...current, busy: false, error: String(err.message || err) })); }
         }
         async function applyAntigravityFix() {
@@ -287,6 +287,9 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         const card = (...rows) => h("div", { className: "dsh-tavern-gs-card" }, ...rows);
         // a switch row of the page (Switch, explanation in the 「?」); `on` is the shipped default.
         const disabled = state.loading || state.busy;
+        const agyDiagnostics = state.antigravityDiagnostics;
+        const agyThresholdTitle = globalThis.__dshTavernT?.("globalSettings.agyThreshold") ?? "dsh-agy-link 自动压缩阈值设为 100%";
+        const agyDiagnosticTitle = globalThis.__dshTavernT?.("globalSettings.agyDiagnostics") ?? "dsh-agy-link 适配自检";
         const sw = (name, title, text, on, save = saveDefault) => h(TavernSettingRow, { key: name, title, help: text },
             h(Switch, { label: title, disabled, checked: on ? state.settings?.[name] !== false : state.settings?.[name] === true, onChange: value => save(name, value) }));
         const candidateDefaults = state.settings?.defaultPlaySettings;
@@ -415,15 +418,28 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                     h(ConversationStorageConversion),
                     h(PromptTemplateSettingsEntry),
                     h(ContextCompactionSettings),
-                    state.antigravityDiagnostics?.installed ? sw("antigravityDisableCompaction", "关闭 dsh-agy-link 自动压缩", "默认开启。同步把 dsh-agy-link 的 autoCompactOverride 调到 100%，并在每个酒馆对话轮关闭它按 8% lastSurfaceChars 判定的启发式自动压缩，避免压缩误伤酒馆上下文与缓存；压缩统一由酒馆按中文剧情格式执行（剧情压缩保留酒馆的压缩提示词并内联上下文）。", true, (n, v) => saveDefault(n, v, "高级")) : null,
-                    state.antigravityDiagnostics?.installed && state.antigravityDiagnostics?.warnings?.length > 0 ? h(TavernSettingRow, {
+                    agyDiagnostics?.installed ? h(TavernSettingRow, {
+                        key: "antigravityDisableCompaction",
+                        title: agyThresholdTitle,
+                        help: globalThis.__dshTavernT?.("globalSettings.agyThresholdHelp") ?? "开启时为 dsh-agy-link 的 autoCompactOverride 填入 100%，保留已有自定义值。关闭时清除文件中的 100% 覆盖。agy 仍可能压缩，酒馆的压缩模式在上一项独立设置。",
+                        note: (globalThis.__dshTavernT?.("globalSettings.agyThresholdCurrent") ?? "当前阈值覆盖") + " · " + (agyDiagnostics.effective?.autoCompactOverride || (globalThis.__dshTavernT?.("globalSettings.agyThresholdDefault") ?? "使用 agy 默认值"))
+                    }, h(Switch, { label: agyThresholdTitle, disabled, checked: state.settings?.antigravityDisableCompaction !== false, onChange: value => saveDefault("antigravityDisableCompaction", value, "高级") })) : null,
+                    agyDiagnostics?.installed && agyDiagnostics.warnings?.length > 0 ? h(TavernSettingRow, {
                         key: "antigravityDiagnostics",
-                        title: "dsh-agy-link 适配自检",
+                        title: agyDiagnosticTitle,
                         help: "检测当前宿主下 dsh-agy-link 的 forwardSystemPrompt / mcpBridge / allowAuxiliary / cloakSystemPrompt / autoCompactOverride 配置是否与酒馆兼容。",
-                        note: state.antigravityDiagnostics.warnings.map(item => item.message).join("；"),
+                        note: agyDiagnostics.warnings.map(item => item.message).join("；"),
                         noteTone: "warn"
                     },
-                        h("button", { type: "button", className: "dsh-tavern-btn", disabled, onClick: applyAntigravityFix }, "一键同步推荐配置")) : null)),
+                        h("button", { type: "button", className: "dsh-tavern-btn", disabled, onClick: applyAntigravityFix }, "一键同步推荐配置")) : null,
+                    agyDiagnostics?.status === "unavailable" || agyDiagnostics?.status === "failed" ? h(TavernSettingRow, {
+                        key: "antigravityDiagnosticStatus",
+                        title: agyDiagnosticTitle,
+                        note: agyDiagnostics.status === "failed"
+                            ? (globalThis.__dshTavernT?.("globalSettings.agyDiagnosticsFailed") ?? "自检失败，暂时无法读取 dsh-agy-link 配置。")
+                            : (globalThis.__dshTavernT?.("globalSettings.agyDiagnosticsUnavailable") ?? "当前无法确认宿主是否已加载 dsh-agy-link。"),
+                        noteTone: "warn"
+                    }) : null)),
             group(globalThis.__dshTavernI18n?.isZh?.() === false ? "About" : "关于", "",
                 card(h(TavernSettingRow, {
                     key: "tavernAbout",

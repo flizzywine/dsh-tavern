@@ -105,3 +105,40 @@ test('非法值不保存并就地提示，Esc 回到上次保存的值；保存�
   assert.equal(await retain.inputValue(), '10')
   assert.equal(stored().contextCompaction.retainRounds, 10)
 })
+
+test('高级设置只在检测到 agy 插件时显示阈值开关，并提示自检故障', async t => {
+  let settings = presentTavernSettings({}, {})
+  let diagnostics = { status: 'not-loaded', installed: false }
+  const { page, calls } = await openTavernSettings(t, { contextOptions: { locale: 'zh-CN' }, respond(method, args) {
+    if (method === 'getTavernSettings') return { settings, antigravityDiagnostics: diagnostics }
+    if (method === 'updateTavernSettings') {
+      settings = presentTavernSettings(applyTavernSettingsPatch({}, args.patch), {})
+      diagnostics = { ...diagnostics, effective: { autoCompactOverride: '' } }
+      return { settings, antigravityDiagnostics: diagnostics }
+    }
+  } })
+  const section = page.getByRole('region', { name: '高级', exact: true })
+  const threshold = section.getByRole('switch', { name: 'dsh-agy-link 自动压缩阈值设为 100%' })
+  const reload = async next => {
+    diagnostics = next
+    await page.evaluate(() => window.dispatchEvent(new Event('dsh-tavern-settings-changed')))
+  }
+  await section.getByRole('switch', { name: '新存档使用新版格式', checked: true }).waitFor()
+  assert.equal(await threshold.count(), 0)
+  assert.equal(await section.getByText('dsh-agy-link 适配自检', { exact: true }).count(), 0)
+
+  await reload({ status: 'available', installed: true, effective: { autoCompactOverride: '100%' }, warnings: [] })
+  await threshold.waitFor()
+  await section.getByText('当前阈值覆盖 · 100%', { exact: true }).waitFor()
+  assert.equal(await threshold.isChecked(), true)
+  await threshold.press('Space')
+  await section.getByText('当前阈值覆盖 · 使用 agy 默认值', { exact: true }).waitFor()
+  assert.deepEqual(calls.find(call => call.method === 'updateTavernSettings').args.patch, { antigravityDisableCompaction: false })
+
+  await reload({ status: 'unavailable', installed: false })
+  await section.getByText('当前无法确认宿主是否已加载 dsh-agy-link。').waitFor()
+  assert.equal(await threshold.count(), 0)
+  await reload({ status: 'failed', installed: false })
+  await section.getByText('自检失败，暂时无法读取 dsh-agy-link 配置。').waitFor()
+  assert.equal(await threshold.count(), 0)
+})

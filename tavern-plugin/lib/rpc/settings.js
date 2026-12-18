@@ -26,6 +26,14 @@ export function createSettingsHandlers(deps) {
     readTavernSettings, updateTavernSettings, damper: deps.narrativeDamper, str
   }))
   let tavernSettingsPending = null
+  function antigravityDiagnostics(settings) {
+    if (typeof deps.inspectAntigravityConfig !== 'function') return { status: 'unavailable', installed: false }
+    try {
+      return deps.inspectAntigravityConfig(settings)
+    } catch {
+      return { status: 'failed', installed: false }
+    }
+  }
   // A saved preset names only models that resolve now; on apply, a slot whose module is off is still
   // written (it is only a stored choice) and the rest are checked again.
   async function checkPresetModels(models, requireSlots) {
@@ -105,9 +113,7 @@ export function createSettingsHandlers(deps) {
             ...(typeof deps.providerBaseUrls === 'function'
               ? { providerBaseUrls: deps.providerBaseUrls() }
               : {}),
-            ...(typeof deps.inspectAntigravityConfig === 'function'
-              ? { antigravityDiagnostics: deps.inspectAntigravityConfig(settings) }
-              : {})
+            antigravityDiagnostics: antigravityDiagnostics(settings),
           }
         })()
         tavernSettingsPending.then(() => { tavernSettingsPending = null }, () => { tavernSettingsPending = null })
@@ -136,9 +142,7 @@ export function createSettingsHandlers(deps) {
         }
         return {
           settings,
-          ...(typeof deps.inspectAntigravityConfig === 'function'
-            ? { antigravityDiagnostics: deps.inspectAntigravityConfig(settings) }
-            : {})
+          antigravityDiagnostics: antigravityDiagnostics(settings),
         }
 
     },
@@ -179,9 +183,7 @@ export function createSettingsHandlers(deps) {
       deps.notifyAntigravityConfigChanged?.()
       return {
         settings,
-        ...(typeof deps.inspectAntigravityConfig === 'function'
-          ? { antigravityDiagnostics: deps.inspectAntigravityConfig(settings) }
-          : {})
+        antigravityDiagnostics: antigravityDiagnostics(settings),
       }
     },
     async getSystemPrompts(args) {
