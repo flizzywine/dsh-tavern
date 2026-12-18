@@ -37,7 +37,11 @@ test('only a live action reference supplies a payload and the surrounding text k
     editor, canInsertReferences: () => true, caretSpan: () => ({ end: 5 }), focus() {},
     notify: (_, text) => notices.push(text),
     state: { getSnapshot: () => state },
-    setDraft: draft => { state = { ...state, draft, occurrences: [], draftRev: state.draftRev + 1 } },
+    setDraft: draft => {
+      const draftRev = state.draftRev + 1
+      const occurrences = typeof draft === 'string' ? [] : draft.references.map(ref => ({ ...ref, occurrenceId: draftRev }))
+      state = { ...state, draft: typeof draft === 'string' ? draft : draft.text, occurrences, draftRev }
+    },
     submit: () => normal++,
     draftEditor: {
       editor, get projection() { return { occurrences: state.occurrences, quotes: [] } },

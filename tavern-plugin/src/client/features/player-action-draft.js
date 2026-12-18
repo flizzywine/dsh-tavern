@@ -4,7 +4,9 @@ function createPlayerActionDrafts(send, allowed) {
     // The editor carries a native atomic reference and its readable clipboard text.
     // Only this live input shell owns the staged payload and its occurrence identity.
     const drafts = new WeakMap();
+    const failed = new WeakMap();
     const references = snapshot => snapshot.occurrences.filter(ref => ref.source === playerActionReference);
+    const recoverable = input => failed.get(input) || [];
 
     function spanFor(editor, ref) {
         let start = ref.offset;
@@ -51,24 +53,59 @@ function createPlayerActionDrafts(send, allowed) {
         draft.sending = true;
         const before = snapshot.draft.slice(0, ref.offset);
         const after = snapshot.draft.slice(ref.offset + ref.length);
+        const savedDraft = { text: snapshot.draft, references: [ref] };
+        let clearedRev;
         try {
+            // Leave Lexical's Enter update before clearing the editor.
+            await Promise.resolve();
+            const current = input.state.getSnapshot();
+            if (current.draftRev !== snapshot.draftRev || current.phase !== "plain" ||
+                current.attachmentIds.length || input.editor.isComposing()) return;
             if (!allowed(draft.owner, gameId)) throw new Error("此行动已不可用，请删除后重新选择。");
-            const result = await send(gameId, { plugin: draft.owner, name: draft.name, requestId: draft.requestId,
+            const request = send(gameId, { plugin: draft.owner, name: draft.name, requestId: draft.requestId,
                 payload: draft.payload, message: before + after, actionOffset: before.length });
+            input.setDraft("");
+            clearedRev = input.state.getSnapshot().draftRev;
+            input.draftEditor.clearHistory();
+            const result = await request;
             if (!result?.ok) throw new Error("行动未确认，请重试。");
             drafts.delete(input);
-            const latest = input.state.getSnapshot();
-            if (latest.draftRev === snapshot.draftRev) input.setDraft("");
-            else {
-                const remaining = references(latest).find(item => item.occurrenceId === ref.occurrenceId);
-                if (remaining) input.draftEditor.replaceText(spanFor(input.draftEditor, remaining), "");
-            }
-            input.draftEditor.clearHistory();
         } catch (error) {
+            if (clearedRev !== undefined) {
+                const latest = input.state.getSnapshot();
+                const entry = { draft, savedDraft };
+                if (latest.draftRev === clearedRev && canRestore(input, latest)) restore(input, entry);
+                else {
+                    failed.set(input, [...recoverable(input), entry]);
+                    drafts.delete(input);
+                }
+            }
             input.notify("error", String(error?.message || error));
         } finally {
             draft.sending = false;
         }
+    }
+
+    function canRestore(input, snapshot) {
+        return snapshot.phase === "plain" && snapshot.draft === "" && snapshot.attachmentIds.length === 0 && !input.editor.isComposing();
+    }
+
+    function restore(input, { draft, savedDraft }) {
+        input.setDraft(savedDraft);
+        draft.occurrenceId = references(input.state.getSnapshot()).find(ref => ref.ref === draft.ref)?.occurrenceId;
+        drafts.set(input, draft);
+    }
+
+    function recover(input, entry) {
+        const entries = recoverable(input);
+        if (!entries.includes(entry)) return;
+        if (drafts.get(input)?.sending || !canRestore(input, input.state.getSnapshot())) {
+            input.notify("error", "请先处理当前输入，再恢复发送失败的草稿。");
+            return;
+        }
+        failed.set(input, entries.filter(item => item !== entry));
+        restore(input, entry);
+        input.focus();
     }
 
     function remove(input, occurrenceId) {
@@ -111,7 +148,7 @@ function createPlayerActionDrafts(send, allowed) {
         input.focus();
         return true;
     }
-    return { bind, stage, remove, references };
+    return { bind, stage, remove, references, recover, recoverable };
 }
 
 const tavernPlayerActionDrafts = createPlayerActionDrafts(
@@ -121,6 +158,7 @@ const tavernPlayerActionDrafts = createPlayerActionDrafts(
 
 function TavernPlayerActionComposer({ sessionId, input }) {
     const [chips, setChips] = React.useState([]);
+    const [recovery, setRecovery] = React.useState([]);
     React.useLayoutEffect(() => tavernPlayerActionDrafts.bind(sessionId, input), [sessionId, input]);
     React.useLayoutEffect(() => {
         const editor = input.editor;
@@ -131,13 +169,16 @@ function TavernPlayerActionComposer({ sessionId, input }) {
             const next = refs.flatMap((ref, index) => mounts?.[index] ? [{ ref, mount: mounts[index] }] : []);
             setChips(previous => previous.length === next.length && previous.every((chip, index) =>
                 chip.mount === next[index].mount && chip.ref.occurrenceId === next[index].ref.occurrenceId) ? previous : next);
+            const pending = tavernPlayerActionDrafts.recoverable(input);
+            setRecovery(previous => pending.length === 0 && previous.length === 0 ? previous : pending);
         }
         const offRoot = editor.registerRootListener(sync);
         const offDraft = input.state.subscribe(sync);
-        return () => { offDraft(); offRoot(); };
+        const offNotice = input.notices.subscribe(sync);
+        return () => { offNotice(); offDraft(); offRoot(); };
     }, [input]);
     const h = React.createElement;
-    return chips.map(({ ref, mount }) => ReactDOM.createPortal(
+    const portals = chips.map(({ ref, mount }) => ReactDOM.createPortal(
         h("span", { className: "fork-action-chip", onMouseDown: event => event.preventDefault() },
             ref.label !== ref.clipboardText
                 ? h(HelpTip, { face: ref.label, label: "查看待发行动明细：" + ref.label, prefer: "up" }, ref.clipboardText)
@@ -145,4 +186,7 @@ function TavernPlayerActionComposer({ sessionId, input }) {
             h("button", { type: "button", className: "fork-action-chip-remove", "aria-label": "删除待发行动",
                 onClick: event => { event.stopPropagation(); tavernPlayerActionDrafts.remove(input, ref.occurrenceId); } }, "×")),
         mount, ref.occurrenceId));
+    return [...portals, ...recovery.map(entry => h("button", { type: "button", key: entry.draft.ref,
+        onClick: () => tavernPlayerActionDrafts.recover(input, entry) },
+        "恢复发送失败的草稿：" + entry.savedDraft.references[0].label))];
 }
