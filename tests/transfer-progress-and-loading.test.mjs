@@ -366,6 +366,12 @@ test('迁移面板未获得目录数据前显示加载提示而非空白，失�
           importable: true,
           conflicts: 0,
           items: [{ key: 'cards/a.json', title: '爱丽丝', bytes: 64, usable: true }]
+        }, {
+          kind: 'chats', label: '聊天记录', importable: true, conflicts: 0,
+          items: [
+            { key: 'chat-a', title: '旧城', usable: true, warnings: ['裁剪 3 条早期消息', '当前候选缺少有效 MVU 快照'] },
+            { key: 'chat-b', title: '重复记录', usable: true, duplicate: true, warnings: ['裁剪 5 条早期消息'] }
+          ]
         }]
       }
     })
@@ -375,6 +381,8 @@ test('迁移面板未获得目录数据前显示加载提示而非空白，失�
   assert.match(host.textContent, /迁移测试包/)
   assert.match(host.textContent, /人物卡/)
   assert.match(host.textContent, /确认导入/)
+  assert.match(host.textContent, /旧城.*裁剪 3 条早期消息.*当前候选缺少有效 MVU 快照/)
+  assert.doesNotMatch(host.textContent, /裁剪 5 条早期消息/)
   const expandCardsBtn = host.querySelector('button[aria-label="展开人物卡"]')
   await act(async () => { clickElement(expandCardsBtn) })
   assert.match(host.textContent, /爱丽丝/)

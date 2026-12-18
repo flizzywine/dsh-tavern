@@ -56,8 +56,10 @@ export function createChatHistoryImportService({ initialization, cards, worldBoo
     // Parsing already carries each valid snapshot forward. Only the leading gap lacks state.
     const first = !input.textOnly && parsed.hasMvu ? parsed.messages.findIndex(m => m.variables) : -1
     const fallback = first > 0 && !initialVariables ? parsed.messages[first] : undefined
-    if (fallback) parsed.warnings.push(`无法读取人物卡初值，前 ${first} 条消息将用第 ${fallback.stateSourceLine} 行的 MVU 快照回填，状态可能提前`)
-    else if (first > 0) parsed.warnings.push(`前 ${first} 条消息缺少 MVU 快照，将使用人物卡初值`)
+    if (fallback) {
+      const source = fallback.stateFromTruncatedHistory ? '已裁剪历史中' : `第 ${fallback.stateSourceLine} 行`
+      parsed.warnings.push(`无法读取人物卡初值，前 ${first} 条消息将用${source}的 MVU 快照回填，状态可能提前`)
+    } else if (first > 0) parsed.warnings.push(`前 ${first} 条消息缺少 MVU 快照，将使用人物卡初值`)
     return { parsed, card, worldBook, initialVariables, initialError, incompatible, fallback }
   }
   async function preview(input) {
