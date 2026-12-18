@@ -318,13 +318,13 @@ function installStCompatHttpInterceptor({
         return response;
     }
 
-    async function trackSave(path, input, init, sessionId) {
+    async function trackSave(path, input, init, sessionId, captured, blocked) {
         const settings = path === '/api/settings/get' || path === '/api/settings/save';
         const headers = init.headers;
         const session = headers.get?.('X-DSH-Tavern-Session-Id') ?? sessionId;
-        const hint = serialized.get(init.body);
+        const hint = captured || serialized.get(init.body);
         const owner = hint?.owner;
-        serialized.delete(init.body);
+        if (!captured) serialized.delete(init.body);
         const owned = owner?.read?.session === session ? owner.read : undefined;
         let name = null, supplied, data;
         if (path === '/api/settings/save' && typeof init.body === 'string') {
@@ -378,9 +378,10 @@ function installStCompatHttpInterceptor({
                 status: 409, headers: { 'Content-Type': 'application/json; charset=utf-8' },
             });
         }
-        if (deleting && rename) {
-            if (headers.set) headers.set('X-DSH-Rename-Version', rename.saved);
-            else headers['X-DSH-Rename-Version'] = rename.saved;
+        if (deleting && rename || editing && nativeRename) {
+            const version = deleting ? rename.saved : source?.version || 'new';
+            if (headers.set) headers.set('X-DSH-Rename-Version', version);
+            else headers['X-DSH-Rename-Version'] = version;
         }
         if (editing && (source || !supplied)) {
             const id = source?.version || 'new';
@@ -424,7 +425,10 @@ function installStCompatHttpInterceptor({
         const cacheCopy = source && native?.save
             ? detachCacheCopy(await nativeWorldCache(native.url), name, owner?.book?.deref())
             : undefined;
-        return Promise.resolve(original.call(w, input, init)).then(response => {
+        const response = blocked ? new w.Response(JSON.stringify({
+            ok: false, error: '待提交或绑定的世界书须随人物卡更新，已保留原世界书',
+        }), { status: 409, headers: { 'Content-Type': 'application/json; charset=utf-8' } }) : original.call(w, input, init);
+        return Promise.resolve(response).then(response => {
             // The native rename flow deletes the old name even after HTTP
             // errors. Only a successful copy may be followed by that delete.
             if (deleting && rename && !response.ok) rename.blocked = true;
@@ -489,7 +493,7 @@ function installStCompatHttpInterceptor({
         return null;
     }
 
-    function stCompatFetch(input, init) {
+    function intercept(input, init, captured, blocked, capturedSession) {
         // 零分配快路径：DSH 原生高频接口与 blob/data URL 直接透传，跳过 URL 构造与路由表扫描。
         if (typeof input === 'string') {
             if (
@@ -512,7 +516,7 @@ function installStCompatHttpInterceptor({
             return original.call(w, input, init);
         }
 
-        const sessionId = String(w.__dshTavernSelectedSessionId || '');
+        const sessionId = capturedSession ?? String(w.__dshTavernSelectedSessionId || '');
         const baseHeaders = (init && init.headers) || (input && typeof input === 'object' && !(input instanceof w.URL) ? input.headers : undefined);
         const nextInit = Object.assign({}, init || {}, {
             headers: mergeSessionHeader(w, baseHeaders, sessionId),
@@ -520,7 +524,7 @@ function installStCompatHttpInterceptor({
 
         const track = pathname === '/api/settings/get' || pathname === '/api/settings/save'
             || pathname === '/api/worldinfo/get' || pathname === '/api/worldinfo/edit' || pathname === '/api/worldinfo/delete';
-        const promise = track ? trackSave(pathname, input, nextInit, sessionId) : original.call(w, input, nextInit);
+        const promise = track ? trackSave(pathname, input, nextInit, sessionId, captured, blocked) : original.call(w, input, nextInit);
         if (sessionId && ST_COMPAT_CARD_MUTATION_ROUTES.has(pathname)) {
             return Promise.resolve(promise).then(function (response) {
                 if (response && response.ok) {
@@ -532,8 +536,22 @@ function installStCompatHttpInterceptor({
         return promise;
     }
 
+    function stCompatFetch(input, init) {
+        return intercept(input, init);
+    }
+
     stCompatFetch.__dshStCompatHttpInterceptor = true;
-    stCompatFetch.__dshIsNativeWorldInfoRequest = body => Boolean(serialized.get(body)?.native);
+    stCompatFetch.__dshCaptureWorldInfoRequest = (input, init) => {
+        const hint = serialized.get(init?.body);
+        if (!hint?.native) return;
+        serialized.delete(init.body);
+        const sessionId = String(w.__dshTavernSelectedSessionId || '');
+        return {
+            rename: hint.native.rename,
+            sourceName: (session, name, data) => copySource(session, name, data)?.name,
+            forward: blocked => intercept(input, init, hint, blocked, sessionId),
+        };
+    };
     stCompatFetch.__dshIsBookCopy = (session, name, data) =>
         Boolean(copySource(session, name, data));
     w.fetch = stCompatFetch;

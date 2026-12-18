@@ -117,7 +117,7 @@ export function createWorldInfoHandler({
     }
   }
 
-  async function edit(name, data, sessionId, windowVersion, copyVersion) {
+  async function edit(name, data, sessionId, windowVersion, copyVersion, renameVersion) {
     const { _dshReadVersion: version, ...document } = data
     // Native rename saves the old document under a new name, then deletes
     // the old file. Never borrow the destination's cached write permission.
@@ -149,11 +149,20 @@ export function createWorldInfoHandler({
     }
     if (!name) throw Object.assign(new Error('Missing world info name'), { status: 400 })
     if (!validEntries) throw Object.assign(new Error('世界书需要 entries 对象'), { status: 400 })
+    if (renameVersion !== undefined && (!pending || pending.version !== renameVersion)) {
+      throw Object.assign(new Error('改名来源无法确认，已保留原世界书'), { status: 409 })
+    }
     const submitted = normalizeWorldInfoPayload(document)
     let normalized = submitted
     if (pending) {
       const sourceRead = versions.lookup(sessionId, pending.source, pending.version)
       pending.sourceVersion = sourceRead.fileVersion
+      if (renameVersion !== undefined) {
+        if (!pending.sourceVersion || saveWorldBook) {
+          throw Object.assign(new Error('只能直接改名独立世界书，已保留原世界书'), { status: 409 })
+        }
+        await requireIndependent(pending.source, sessionId)
+      }
       if (sourceRead.lastSubmitted) {
         const rebased = mergeJsonField(sourceRead.lastSubmitted, sourceRead.worldInfo, normalized)
         if (!rebased.ok) throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
@@ -270,7 +279,8 @@ export function createWorldInfoHandler({
           sendJson(res, 400, { ok: false, error: 'Invalid world info payload' })
           return true
         }
-        const result = await edit(name, data, sessionId, req.headers?.['x-dsh-read-version'], req.headers?.['x-dsh-copy-version'])
+        const result = await edit(name, data, sessionId, req.headers?.['x-dsh-read-version'],
+          req.headers?.['x-dsh-copy-version'], req.headers?.['x-dsh-rename-version'])
         sendJson(res, 200, { ok: true, name, persisted: true, ...result },
           result._dshReadVersion ? { 'X-DSH-Read-Version': result._dshReadVersion } : {})
         return true

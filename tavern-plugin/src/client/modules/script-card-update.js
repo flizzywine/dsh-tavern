@@ -161,7 +161,7 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         onUpdated(sessionId);
         return reply(200, 'OK');
     }
-    async function handle(path, input, init, sessionId, source) {
+    async function handle(path, input, init, sessionId, source, worldRequest) {
         if (path === '/csrf-token') {
             if (hasVirtualBackend) return original.call(w, input, init);
             return reply(200, { token: 'dsh-tavern' });
@@ -169,6 +169,9 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         const body = init.body, form = body && typeof body.get === 'function' ? body : null;
         const args = form ? { avatar_url: form.get('avatar_url') } : JSON.parse(typeof body === 'string' && body ? body : '{}');
         const state = stateOf(sessionId);
+        const forward = worldRequest?.forward ?? (() => original.call(w, input, init));
+        const worldName = path.startsWith('/api/worldinfo/')
+            ? (hasVirtualBackend ? String(args.name || '').trim() : args.name) : undefined;
         if (path === '/api/settings/get') {
             if (hasVirtualBackend) {
                 const response = await original.call(w, input, init);
@@ -188,30 +191,37 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
             return reply(200, { world_names: [...new Set([card.worldName, ...state.worlds.keys()].filter(Boolean))] });
         }
         if (path === '/api/worldinfo/get') {
-            if (state.worlds.has(args.name)) return reply(200, state.worlds.get(args.name));
-            if (hasVirtualBackend) return original.call(w, input, init);
+            if (state.worlds.has(worldName)) return reply(200, state.worlds.get(worldName));
+            if (hasVirtualBackend) return forward();
             const card = await read(sessionId);
-            const world = args.name === card.worldName ? card.world : null;
+            const world = worldName === card.worldName ? card.world : null;
             return world ? reply(200, world) : reply(404, (globalThis.__dshTavernT?.("scriptCardUpdate.e5d08641") ?? "世界书不存在"));
         }
         if (path === '/api/worldinfo/edit') {
-            if (!args.name || !args.data || typeof args.data !== 'object') return reply(400, (globalThis.__dshTavernT?.("scriptCardUpdate.abb6b68f") ?? "世界书数据无效"));
+            if (!worldName || !args.data || typeof args.data !== 'object') return reply(400, (globalThis.__dshTavernT?.("scriptCardUpdate.abb6b68f") ?? "世界书数据无效"));
             if (hasVirtualBackend) {
+                if (worldRequest?.rename) {
+                    const from = worldRequest.sourceName(sessionId, worldName, args.data);
+                    const card = await read(sessionId).catch(() => null);
+                    // Keep the rename context even on refusal, so its later
+                    // name-only delete cannot consume another rename's receipt.
+                    return forward(!from || !card || from === card.worldName || worldName === card.worldName ||
+                        state.worlds.has(from) || state.worlds.has(worldName));
+                }
                 const card = await read(sessionId);
-                // A rename must go to durable storage. Staging it as a pending
-                // card edit would let ST delete its only saved source.
-                if (String(args.name) !== String(card.worldName || '') ||
-                    original.__dshIsBookCopy?.(sessionId, String(args.name), args.data)) {
-                    return original.call(w, input, init);
+                const staged = worldRequest && state.worlds.has(worldName);
+                if (!staged && (worldName !== card.worldName ||
+                    !worldRequest && original.__dshIsBookCopy?.(sessionId, worldName, args.data))) {
+                    return forward();
                 }
             }
-            state.worlds.set(String(args.name), copy(args.data));
+            state.worlds.set(String(worldName), copy(args.data));
             return reply(200, { ok: true });
         }
         // The card's own book goes with the card; only pending books can be dropped here.
         if (path === '/api/worldinfo/delete') {
-            if (hasVirtualBackend && !state.worlds.has(args.name)) return original.call(w, input, init);
-            state.worlds.delete(args.name);
+            if (hasVirtualBackend && (worldRequest?.rename || !state.worlds.has(worldName))) return forward(state.worlds.has(worldName));
+            state.worlds.delete(worldName);
             return reply(200, { ok: true });
         }
         const card = await read(sessionId);
@@ -253,13 +263,11 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         const url = typeof input === 'string' || input instanceof w.URL ? new w.URL(String(input), w.location.href) : null;
         // Compared by scheme and host: the desktop page's own scheme has no web origin everywhere.
         if (!sessionId || !url || url.protocol + url.host !== w.location.protocol + w.location.host || !TAVERN_SCRIPT_CARD_ROUTES.has(url.pathname)) return original.call(w, input, init);
-        // The compatibility interceptor captured the native editor's request context.
-        // Keep them outside the asynchronous whole-card staging flow.
-        if (hasVirtualBackend && url.pathname.startsWith('/api/worldinfo/') && original.__dshIsNativeWorldInfoRequest?.(init?.body)) {
-            return original.call(w, input, init);
-        }
+        // Retain request identity across awaits while the staging rules run.
+        const worldRequest = hasVirtualBackend && url.pathname.startsWith('/api/worldinfo/')
+            ? original.__dshCaptureWorldInfoRequest?.(input, init) : undefined;
         const source = tavernScriptCardSource(new Error().stack, w.location.origin);
-        return handle(url.pathname, input, init || {}, sessionId, source).catch(error => reply(Number(error?.status) || 500, String(error?.message || error)));
+        return handle(url.pathname, input, init || {}, sessionId, source, worldRequest).catch(error => reply(Number(error?.status) || 500, String(error?.message || error)));
     }
     w.fetch = fetch;
     return function () { if (w.fetch === fetch) w.fetch = original; pending.clear(); };

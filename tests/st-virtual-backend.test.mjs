@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable, Writable } from 'node:stream'
@@ -24,6 +24,7 @@ import { prepareWorldBookRecall } from '../tavern-plugin/lib/domain/worldbook-re
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createTavernExtensionSettings } from '../tavern-plugin/lib/domain/tavern-extension-settings.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import { createScriptCardUpdate } from '../tavern-plugin/lib/domain/script-card-update.js'
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -1635,7 +1636,7 @@ test('copies of one read retain their original world and settings baselines afte
   await h.post('settings/save', conflict, 409)
 })
 
-async function browserPost(gateway, cardWorld) {
+async function browserPost(gateway, scriptCard) {
   const src = await readFile(new URL('../tavern-plugin/src/client/st-compat/http-interceptor.js', import.meta.url), 'utf8')
   const install = vm.runInNewContext(src + '\ninstallStCompatHttpInterceptor', { URL, Headers })
   class ScopedMap extends Map {}
@@ -1661,14 +1662,19 @@ async function browserPost(gateway, cardWorld) {
   }
   const url = 'http://localhost/scripts/world-info.js'
   install({ window: win, worldInfoCall: () => nativeCall, loadWorldInfoModule: async () => ({ worldInfoCache }) })
-  if (cardWorld) {
+  if (scriptCard) {
     const updater = await readFile(new URL('../tavern-plugin/src/client/modules/script-card-update.js', import.meta.url), 'utf8')
     const wrap = vm.runInNewContext(updater + '\ninstallTavernScriptCardUpdate', { URL })
-    wrap({ window: win, rpc: async () => ({ card: { name: 'current' }, worldName: cardWorld }) })
+    const options = typeof scriptCard === 'string'
+      ? { rpc: async () => ({ card: { name: 'current' }, worldName: scriptCard }) }
+      : scriptCard
+    wrap({ window: win, ...options })
   }
   const post = async (route, data = {}, status = 200) => {
-    const res = await win.fetch('/api/' + route, { method: 'POST', body: win.JSON.stringify(data), headers: { 'content-type': 'application/json' } })
-    const body = await res.json()
+    const init = data instanceof FormData ? { method: 'POST', body: data }
+      : { method: 'POST', body: win.JSON.stringify(data), headers: { 'content-type': 'application/json' } }
+    const res = await win.fetch('/api/' + route, init)
+    const body = res.headers.get('content-type')?.includes('text/plain') ? await res.text() : await res.json()
     // On success don't consume settings when the caller only reads world_names.
     if (res.status !== status) assert.fail(`Expected ${status}, got ${res.status}: ${JSON.stringify(body)}`)
     return body
@@ -1701,6 +1707,104 @@ async function browserPost(gateway, cardWorld) {
   }
   return post
 }
+
+test('native bound world edits read the pending card update and write only after approval', async t => {
+  const h = await persistenceFixture(t, true)
+  await writeFile(path.join(h.directory, 'chat.json'), JSON.stringify(h.chat))
+  const beforeCard = await readFile(h.cardFile, 'utf8')
+  const beforeChat = await h.readChat()
+  const scriptCard = createScriptCardUpdate({
+    presentCardText: async () => ({ document: await h.readCard() }),
+    readCardWorkspace: async () => ({ raw: await h.readCard() }),
+    readCardImage: async () => undefined,
+    replaceCard: async (file, { payload }) => {
+      await writeFile(path.join(h.directory, file), payload.text)
+      return { path: file }
+    },
+  })
+  let approve = false
+  const untouched = async () => {
+    assert.equal(await readFile(h.cardFile, 'utf8'), beforeCard)
+    assert.deepEqual(await h.readChat(), beforeChat)
+    assert.deepEqual(h.chat, beforeChat)
+  }
+  const post = await browserPost(h.makeGateway(), {
+    rpc: async (method, args, session) => {
+      assert.equal(session, 'audit')
+      if (method === 'getScriptCard') return { path: 'card.json', ...await scriptCard.read('card.json') }
+      assert.equal(method, 'replaceScriptCard')
+      assert.equal(approve, true)
+      await untouched()
+      assert.equal(args.world._dshReadVersion, undefined)
+      return { card: await scriptCard.replace('card.json', args) }
+    },
+    ask: async request => {
+      await untouched()
+      if (!approve) return false
+      await request.apply()
+      return true
+    },
+  })
+  const read = () => post.native({ read: true }, 'worldinfo/get', { name: h.name })
+  const save = data => post.native({ save: true }, 'worldinfo/edit', { name: h.name, data })
+  const editor = await read()
+  editor.entries[7].content = '暂存的正文'
+  await save(editor)
+  assert.equal((await read()).entries[7].content, '暂存的正文')
+  await untouched()
+  await post.native({ remove: true }, 'worldinfo/delete', { name: h.name })
+  assert.equal((await read()).entries[7].content, '旧正文')
+  await save(editor)
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: 'Renamed draft', data: editor }, 409)
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name: h.name }, 409)
+  await h.connect()('worldinfo/get', { name: 'Renamed draft' }, 404)
+
+  const { card } = await scriptCard.read('card.json')
+  const form = new FormData()
+  form.set('avatar_url', 'card.json')
+  form.set('json_data', JSON.stringify(card))
+  await post('characters/edit', form, 409)
+  await untouched()
+  assert.equal((await read()).entries[7].content, '暂存的正文')
+
+  approve = true
+  await post('characters/edit', form)
+  assert.equal((await h.read()).entries[0].content, '暂存的正文')
+  assert.deepEqual(await h.readChat(), beforeChat)
+  assert.equal((await scriptCard.read('card.json')).world.entries[7].content, '暂存的正文')
+})
+
+test('native rename with the card facade renames independent files and preserves a bound source', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway(), h.name)
+  const source = 'Original notes', target = 'Renamed notes'
+  const data = { entries: { 0: { uid: 0, content: 'notes' } } }
+  await h.post('worldinfo/import', { name: source, data })
+  const loaded = await post.native({ read: true }, 'worldinfo/get', { name: source })
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: target, data: loaded })
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name: source })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: target }), data)
+  await h.connect()('worldinfo/get', { name: source }, 404)
+
+  const bound = await post.native({ read: true }, 'worldinfo/get', { name: h.name })
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: 'Moved binding', data: bound }, 409)
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name: h.name }, 409)
+  await h.connect()('worldinfo/get', { name: 'Moved binding' }, 404)
+  assert.equal((await h.read()).entries[7].content, '旧正文')
+})
+
+test('the gateway refuses to rename another book bound to the same card', async t => {
+  const h = await createHelperWorldbookHost(false, true)
+  t.after(h.cleanup)
+  const gateway = createStCompatGateway({ dataRoot: h.directory, tavernScriptHostAdapter: h.adapter })
+  const post = await browserPost(gateway, '审计书')
+  const name = '附加书'
+  const data = await post.native({ read: true }, 'worldinfo/get', { name })
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: 'Renamed additional book', data }, 409)
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name }, 409)
+  await post('worldinfo/get', { name: 'Renamed additional book' }, 404)
+  assert.equal((await h.readExtra()).entries[7].content, '附加正文')
+})
 
 test('native settings payloads without extra fields use the reading window and keep conflict checks', async t => {
   const h = await persistenceFixture(t)
