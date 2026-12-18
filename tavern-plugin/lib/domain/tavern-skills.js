@@ -9,6 +9,10 @@ export function canonicalTavernSkillName(name) {
   return typeof name === 'string' && name.startsWith('tavern-') && RENAMED_BUILTIN_SKILLS.has(name.slice(7)) ? name.slice(7) : name
 }
 
+export function tavernSkillBody(content) {
+  return content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trim()
+}
+
 export const SKILL_AGENTS = ['card', 'foreground', 'background']
 export function normalizeSkillAgents(value) {
   // 'image' named the retired scene-image Agent; older assignments drop it.

@@ -29,7 +29,7 @@ import { VIRTUAL_WORLDBOOK_SECTION, virtualWorldbookPromptText } from './worldbo
 import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent, openTurnStep, sessionEvents } from './session-events.js'
-import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
+import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, writingSkillInjection, PURE_WRITING_REQUEST } from './pure-writing-request.js'
 import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, sanitizeFallbackPlayMessages, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
@@ -963,28 +963,35 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (!staged.preparation) {
       const { provider, model, reasoningEffort } = request
       const foregroundSelection = provider && model ? { provider, model, reasoningEffort } : undefined
+      // Use the native /<skill-name> gesture on the original player input even
+      // on hosts that omit the native Skill reminder from tool-free requests.
+      const skillInvocations = [...staged.rawUserText.matchAll(/(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g)].map(match => match[2])
+      const nativeInvocations = split?.rawTurnContext.filter(message => message.role === 'user'
+        && message.source?.kind === 'skill-invocation' && message.source.form === 'instructions')
+        .map(message => message.source.name) ?? []
       staged.preparation = options.writingPreparation.prepare(staged.pureWriter, {
-        gameId: sessionId, frame, chat: staged.chat, signal: request.signal, context, foregroundSelection
-      }).then(material => {
+        gameId: sessionId, frame, chat: staged.chat, signal: request.signal, context,
+        skillInvocations: [...skillInvocations, ...nativeInvocations], foregroundSelection
+      }).then(({ material, skills }) => {
         request.signal?.throwIfAborted()
         const injection = pureWritingInjection(frame, [frame.source?.worldBook?.automaticContext, material].filter(Boolean).join('\n\n'))
         // The player input is already on the native surface. Append the
         // receipt before the reply so later requests and forks keep its place.
         if (injection) appendSessionEvent(staged.session, 'user/message', injection, { surfaceOp: 'append' })
-        return injection
+        return { injection, skillInjection: writingSkillInjection(frame.frameId, skills) }
       })
     }
     const preparation = staged.preparation
-    let injection
+    let handoff
     try {
-      injection = await preparation
+      handoff = await preparation
     } catch (error) {
       if (staged.preparation === preparation) staged.preparation = undefined
       throw error
     }
-    options.recordFrame(sessionId, frame, { appended: Boolean(injection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
+    options.recordFrame(sessionId, frame, { appended: Boolean(handoff.injection || handoff.skillInjection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
     const allowSubmitStory = staged.storyOutputToolCall === true || staged.pureWriter.keepSubmitStory === true
-    let projected = projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory })
+    let projected = projectPureWritingRequest(request, { context, ...handoff, frame, allowSubmitStory })
     const replayMessages = projectLegacyDeepSeekReasoningReplay(projected.messages, projected)
     if (replayMessages !== projected.messages) projected = Object.assign({}, projected, { messages: replayMessages })
     const passbackMessages = projectDeepSeekThinkingPassback(projected.messages, projected)
