@@ -1072,9 +1072,7 @@
 					if (tavernMainSessionId(host.sessions) !== gameId || !tavernPluginAllowed(owner, gameId)) {
 						throw new Error("请先打开这局游戏再加入待发行动。");
 					}
-					const staged = tavernPlayerActionDrafts.stage(gameId, owner, input);
-					composer.input.focus?.();
-					return staged;
+					return tavernPlayerActionDrafts.stage(gameId, composer.input, owner, input);
 				},
 				async submitAction(input) {
 					const { gameId, name, payload, requestId } = input || {};

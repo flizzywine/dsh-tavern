@@ -6,9 +6,9 @@
 
 新增界面不必为读局面或取素材更换入口。要查各入口的 `capabilities`、新旧返回值区别和两个可运行示例，用 `tavern_read_skill_reference` 读取 `stage` 技能的 `references/page-contract.md`，看「按界面取用能力」。普通侧栏不会继承同一插件在舞台上的权限；旧的 `render`、`stage.hud` 与卡页接口继续可用。
 
-## `stageAction({ gameId, name, payload, requestId, label })`
+## `stageAction({ gameId, name, payload, requestId, label, details? })`
 
-将一张待发行动放入当前游玩输入区并聚焦正文输入。参数沿用 `submitAction`，另加用于展示的纯文本 `label`。同步返回 `true`，放入另一张会替换原来的行动。玩家可以移除行动而保留已输入文字，或让行动和文字随主输入区一起发送。暂存期间没有服务端交易。发送时宿主重新校验行动和轮次，玩家原话随该轮输入保存。
+在当前游玩输入区的光标处加入一段可整段删除的行动文字，并聚焦输入框。参数沿用 `submitAction`，另加卡片上显示的纯文本 `label`，可通过 `details` 提供点击后展开的明细。同步返回 `true`，每个输入框可暂存一个行动。玩家可用原发送键只发行动，或随前后的文字一起发送。发送时宿主重新校验行动和轮次，在相同位置写入经校验的行动结果。
 
 ## `registerVariableReceiptSummary(summarize)`
 

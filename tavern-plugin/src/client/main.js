@@ -2005,7 +2005,7 @@ function clipReplayCore() {
 				const scope = ctx.sessions.scope(props.sessionId);
 				const conversation = ctx.get("conversation");
 				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
-				return React.createElement(TavernPlayerActionDraft, { sessionId: props.sessionId, input: conversation.input.for(scope) });
+				return React.createElement(TavernPlayerActionComposer, { sessionId: props.sessionId, input: conversation.input.for(scope) });
 			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({

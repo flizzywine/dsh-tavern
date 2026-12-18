@@ -4,18 +4,24 @@ import { parseDebugPrefix } from './debug-prefix.js'
 
 const stale = () => new Error('行动前的剧情或变量已变化，请刷新后重新确认')
 const version = chat => chat && JSON.stringify([chat.id, chat.cardPath, chat.timeline?.branchId, chat.timeline?.revision, chat.tavernHelperLifecycleRevision || 0])
-const actionInput = ({ text, message }) => message ? text + '\n\n' + message : text
+const actionInput = ({ text, message = '', actionOffset }) => {
+  if (actionOffset !== undefined) return (message.slice(0, actionOffset) + text + message.slice(actionOffset)).trim()
+  return message ? text + '\n\n' + message : text
+}
 const receipt = action => ({ ok: true, requestId: action.requestId, text: actionInput(action), data: structuredClone(action.data) })
 
 // Only a live admission can associate a native request with a validated action.
 // The committed reply, never a parsed player/model message, owns its replay data.
 export function createPlayerActions({ read, readHeader = read, prepare, prompt, timeout = 600000 }) {
   const pending = new Map()
-  function submit({ sessionId, plugin, name, payload, requestId, message = '' }) {
+  function submit({ sessionId, plugin, name, payload, requestId, message = '', actionOffset }) {
     if (![sessionId, plugin, name, requestId].every(s => typeof s === 'string' && s.trim() && s.length <= 256)) throw new Error('行动缺少有效的游戏、插件、名称或请求号')
     if (typeof message !== 'string' || message.length > 65536) throw new Error('附带的玩家回应无效或过长')
-    message = message.trim()
-    const encoded = JSON.stringify(message ? [plugin, name, payload, message] : [plugin, name, payload])
+    const inline = actionOffset !== undefined
+    if (inline && (!Number.isInteger(actionOffset) || actionOffset < 0 || actionOffset > message.length)) throw new Error('待发行动的插入位置无效')
+    if (!inline) message = message.trim()
+    const encoded = JSON.stringify(inline ? [plugin, name, payload, message, actionOffset]
+      : message ? [plugin, name, payload, message] : [plugin, name, payload])
     if (encoded.length > 65536) throw new Error('行动参数过长')
     const digest = createHash('sha256').update(encoded).digest('hex')
     const active = pending.get(sessionId)
@@ -40,7 +46,8 @@ export function createPlayerActions({ read, readHeader = read, prepare, prompt, 
       const { result, variables, current } = await prepare({ gameId: sessionId, owner: plugin, name, payload, requestId })
       const text = result?.text?.trim(), promptText = result?.prompt?.trim()
       if (!text || !promptText || parseDebugPrefix(text).active || result.data === undefined) throw new Error('插件返回了无效的行动结果')
-      const saved = JSON.stringify({ owner: plugin, name, requestId, digest, text, prompt: promptText, data: result.data, ...(message ? { message } : {}) })
+      const saved = JSON.stringify({ owner: plugin, name, requestId, digest, text, prompt: promptText, data: result.data,
+        ...(message ? { message } : {}), ...(inline ? { actionOffset } : {}) })
       if (saved.length > 131072) throw new Error('行动结果过长')
       job.action = JSON.parse(saved)
       job.variables = variables
