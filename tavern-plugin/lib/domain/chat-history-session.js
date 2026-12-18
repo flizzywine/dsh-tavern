@@ -16,7 +16,8 @@ function nativeMessages(messages) {
     if (previous?.role === row.role) {
       const text = previous.text + '\n\n' + row.text
       const sourceLines = previous.sourceLines.concat(row.sourceLine)
-      Object.assign(previous, row, { text, sourceLines })
+      // Only text and line numbers accumulate. Optional state flags belong to the last row.
+      result[result.length - 1] = { ...row, text, sourceLines }
     } else result.push({ ...row, sourceLines: [row.sourceLine] })
   }
   return result
