@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 
@@ -258,11 +258,24 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function fileVersion(target) {
     try {
-      const info = await stat(target, { bigint: true })
-      return [info.dev, info.ino, info.birthtimeNs, info.mtimeNs, info.size].join(':')
+      return statVersion(await stat(target, { bigint: true }))
     } catch (err) {
       if (err?.code === 'ENOENT') return null
       throw err
+    }
+  }
+
+  function statVersion(info) {
+    return [info.dev, info.ino, info.birthtimeNs, info.mtimeNs, info.size].join(':')
+  }
+
+  async function readVersionedFile(target) {
+    const file = await open(target)
+    try {
+      const version = statVersion(await file.stat({ bigint: true }))
+      return { version, bytes: await file.readFile() }
+    } finally {
+      await file.close()
     }
   }
 
@@ -327,10 +340,10 @@ export function createStCompatStorage({ dataRoot }) {
     })
   }
 
-  async function readBinary(area, relPath) {
+  async function readBinary(area, relPath, { versioned = false } = {}) {
     const target = resolveAreaPath(area, relPath)
     try {
-      return await readFile(target)
+      return versioned ? await readVersionedFile(target) : await readFile(target)
     } catch (err) {
       if (err && err.code === 'ENOENT') return null
       throw err
@@ -343,12 +356,15 @@ export function createStCompatStorage({ dataRoot }) {
     return withFileLock(a, () => withFileLock(b, work))
   }
 
-  async function deleteBinary(area, relPath, check, guardPath) {
+  async function deleteBinary(area, relPath, { check, guardPath, expectedVersion } = {}) {
     const target = resolveAreaPath(area, relPath)
     const guard = guardPath ? resolveAreaPath(area, guardPath) : target
     return withFilePair(target, guard, async () => {
       try {
-        if (check) await check(await readFile(target))
+        if (expectedVersion !== undefined && expectedVersion !== await fileVersion(target)) {
+          throw Object.assign(new Error('文件已变化，请重新读取'), { status: 409 })
+        }
+        if (check) await check()
         await unlink(target)
         return true
       } catch (err) {

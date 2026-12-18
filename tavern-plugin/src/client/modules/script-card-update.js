@@ -253,6 +253,11 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
         const url = typeof input === 'string' || input instanceof w.URL ? new w.URL(String(input), w.location.href) : null;
         // Compared by scheme and host: the desktop page's own scheme has no web origin everywhere.
         if (!sessionId || !url || url.protocol + url.host !== w.location.protocol + w.location.host || !TAVERN_SCRIPT_CARD_ROUTES.has(url.pathname)) return original.call(w, input, init);
+        // The compatibility interceptor captured the native editor's request context.
+        // Keep them outside the asynchronous whole-card staging flow.
+        if (hasVirtualBackend && url.pathname.startsWith('/api/worldinfo/') && original.__dshIsNativeWorldInfoRequest?.(init?.body)) {
+            return original.call(w, input, init);
+        }
         const source = tavernScriptCardSource(new Error().stack, w.location.origin);
         return handle(url.pathname, input, init || {}, sessionId, source).catch(error => reply(Number(error?.status) || 500, String(error?.message || error)));
     }

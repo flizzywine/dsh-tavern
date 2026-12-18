@@ -69,11 +69,10 @@ export function createWorldInfoHandler({
   }
 
   async function readCompatWorld(name) {
-    const file = compatFilename(name)
-    const buf = await storage.readBinary('worldinfo', file)
-    if (!buf) return null
+    const read = await storage.readBinary('worldinfo', compatFilename(name), { versioned: true })
+    if (!read) return null
     try {
-      return JSON.parse(buf.toString('utf8'))
+      return { worldInfo: JSON.parse(read.bytes.toString('utf8')), fileVersion: read.version }
     } catch {
       return null
     }
@@ -154,6 +153,7 @@ export function createWorldInfoHandler({
     let normalized = submitted
     if (pending) {
       const sourceRead = versions.lookup(sessionId, pending.source, pending.version)
+      pending.sourceVersion = sourceRead.fileVersion
       if (sourceRead.lastSubmitted) {
         const rebased = mergeJsonField(sourceRead.lastSubmitted, sourceRead.worldInfo, normalized)
         if (!rebased.ok) throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
@@ -180,6 +180,7 @@ export function createWorldInfoHandler({
       return { savedByHost: true, snapshotSynced: false }
     }
     await requireIndependent(name, sessionId)
+    const afterCopy = copies.get(copyKey(sessionId, name))?.id
     const result = await storage.updateJson('worldinfo/' + compatFilename(name), null, current => {
       if ((pending || copyVersion === 'new') && current && !base) throw Object.assign(new Error('目标世界书已存在，请更换名称'), { status: 409 })
       if (!base) {
@@ -191,10 +192,11 @@ export function createWorldInfoHandler({
       const merged = current && desired.ok && mergeJsonField(baseline, normalizeWorldInfoPayload(current), desired.value)
       if (!merged?.ok) throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
       return merged.value
-    }, { returnFileVersion: Boolean(pending) })
-    const saved = pending ? result.value : result
+    }, { returnFileVersion: true })
+    const saved = result.value
     const next = versions.remember(sessionId, name, {
-      worldInfo: saved, clientVersion: version, afterCopy: base?.afterCopy, readAt: base?.readAt,
+      worldInfo: saved, fileVersion: result.version, clientVersion: version,
+      afterCopy: base?.afterCopy ?? afterCopy, readAt: base?.readAt,
       lastSubmitted: isDeepStrictEqual(submitted, saved) ? undefined : submitted,
     }, {
       source: pending ? undefined : version,
@@ -237,18 +239,21 @@ export function createWorldInfoHandler({
         if (host && sessionId && !loaded && (await catalogNames(sessionId)).includes(name)) {
           throw Object.assign(new Error('请先将资料库中的同名世界书绑定到本局'), { status: 409 })
         }
-        const world = loaded?.worldInfo || await getWorldBook?.(name, sessionId) || await readCompatWorld(name)
+        const external = loaded?.worldInfo || await getWorldBook?.(name, sessionId)
+        const independent = external ? null : await readCompatWorld(name)
+        const world = external || independent?.worldInfo
         if (!world) {
           sendJson(res, 404, { ok: false, error: 'World info not found' })
           return true
         }
         if (action === 'get') {
           const doc = { ...normalizeWorldInfoPayload(world) }
-          if (!getWorldBook) doc._dshReadVersion = versions.remember(sessionId, name, loaded || { worldInfo: world, afterCopy, readAt })
+          if (!getWorldBook) doc._dshReadVersion = versions.remember(sessionId, name, loaded || { ...independent, afterCopy, readAt })
           sendJson(res, 200, doc, doc._dshReadVersion ? { 'X-DSH-Read-Version': doc._dshReadVersion } : {})
           return true
         }
-        const body = JSON.stringify(normalizeWorldInfoPayload(world), null, 2)
+        const { _dshReadVersion, ...exported } = normalizeWorldInfoPayload(world)
+        const body = JSON.stringify(exported, null, 2)
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
           'Content-Disposition': `attachment; filename="${encodeURIComponent(sanitizeFilename(name))}.json"`,
@@ -288,36 +293,40 @@ export function createWorldInfoHandler({
           }
           // A fresh reader may still explicitly delete its own version. A
           // GET in another tab must never release a rename's delete guard.
+          const nativeDelete = req.headers?.['x-dsh-world-delete'] === 'confirmed'
+          const confirmed = parsed.data?._dshReadVersion !== undefined || nativeDelete
           const requested = parsed.data?._dshReadVersion ?? req.headers?.['x-dsh-read-version']
           const explicit = requested === undefined || renameVersion !== undefined ? null : versions.lookup(sessionId, name, requested)
-          const pending = guard && (renameVersion !== undefined || explicit?.afterCopy !== guard.id) ? guard : null
+          if (guard?.retired && (!confirmed || !explicit || explicit.afterCopy !== guard.id)) {
+            throw Object.assign(new Error('旧改名已结束，请重新读取后明确删除'), { status: 409 })
+          }
+          const pending = guard && (renameVersion !== undefined || !confirmed || !explicit ||
+            (!nativeDelete && explicit.afterCopy !== guard.id)) ? guard : null
           if (pending && !pending.saved) throw Object.assign(new Error('另存未完成，已保留原世界书，请重新读取'), { status: 409 })
           if (pending?.requiresReceipt && renameVersion === undefined) {
             throw Object.assign(new Error('存在多次另存操作，已保留原世界书，请重新读取后删除'), { status: 409 })
           }
           const base = pending ? versions.lookup(sessionId, name, pending.version) : explicit
-          const check = async bytes => {
-            if (copies.get(key) !== guard) throw Object.assign(new Error('另存状态已变化，请重新读取'), { status: 409 })
+          const expectedVersion = base ? (pending ? pending.sourceVersion : base.fileVersion) ?? null : undefined
+          const check = async () => {
             const fence = Math.max(evictedCopy, unverifiedCopies.get(sessionId) ?? 0)
-            if (renameVersion === undefined && fence && !(explicit?.readAt >= fence)) {
+            if (renameVersion === undefined && fence && (!confirmed || !(explicit?.readAt >= fence))) {
               throw Object.assign(new Error('另存来源无法确认，已保留原世界书，请重新读取后删除'), { status: 409 })
             }
-            if (!base) return
-            const current = JSON.parse(bytes.toString('utf8'))
-            const copied = pending && versions.lookup(sessionId, pending.target, pending.saved).worldInfo
-            if (pending && (pending.targetVersion !== await storage.binaryVersion('worldinfo', compatFilename(pending.target))
-                || !isDeepStrictEqual(copied, await readCompatWorld(pending.target)))) {
+            if (pending && pending.targetVersion !== await storage.binaryVersion('worldinfo', compatFilename(pending.target))) {
               throw Object.assign(new Error('另存的世界书已变化，已保留原文件'), { status: 409 })
             }
-            if (base.snapshot || (!isDeepStrictEqual(base.worldInfo, current) && !isDeepStrictEqual(copied, current))) {
-              throw Object.assign(new Error('原世界书已变化，已保留原文件，请重新读取'), { status: 409 })
-            }
+            if (copies.get(key) !== guard) throw Object.assign(new Error('另存状态已变化，请重新读取'), { status: 409 })
           }
-          if (!await storage.deleteBinary('worldinfo', compatFilename(name), check, pending && compatFilename(pending.target))) {
+          if (!await storage.deleteBinary('worldinfo', compatFilename(name), {
+            check, expectedVersion, guardPath: pending && compatFilename(pending.target),
+          })) {
             throw Object.assign(new Error('World info not found'), { status: 404 })
           }
           versions.forget(sessionId, name)
-          if (copies.get(key) === guard) copies.delete(key)
+          // Keep completed operations fenced if this name is used again.
+          // A confirmed delete must carry a version of the current file.
+          if (guard && copies.get(key) === guard) copies.set(key, { id: ++copySequence, sessionId, retired: true })
         }
         sendJson(res, 200, { ok: true, scope: deleteWorldBook ? 'host' : 'compat' })
         return true

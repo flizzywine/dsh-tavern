@@ -112,7 +112,34 @@ function mergeSessionHeader(w, existingHeaders, sessionId) {
     return plain;
 }
 
-function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} }) {
+// Native ST exports its cache, but its editor actions call module-local
+// functions. Capture the direct caller when serializing a request body.
+function nativeWorldInfoCall(w, stack) {
+    const frames = String(stack || '').split('\n').filter(frame => /:\d+:\d+\)?$/.test(frame));
+    function worldFrame(frame) {
+        const match = /([a-z][\w+.-]*:\/\/[^\s()]+\/scripts\/world-info\.js(?:\?[^\s():]+)?):\d+:\d+/.exec(frame);
+        if (!match) return;
+        const script = new w.URL(match[1]);
+        if (script.protocol !== w.location.protocol || script.host !== w.location.host) return;
+        return { url: script.href, caller: frame.slice(0, match.index) };
+    }
+    const direct = worldFrame(frames[1]);
+    if (!direct) return;
+    const save = /\b_save\b/.test(direct.caller);
+    const read = /\bloadWorldInfo\b/.test(direct.caller);
+    const remove = /\bdeleteWorldInfo\b/.test(direct.caller);
+    const rename = (save || remove) && frames.slice(2).some(frame => {
+        const parent = worldFrame(frame);
+        return parent?.url === direct.url && /\brenameWorldInfo\b/.test(parent.caller);
+    });
+    return { url: direct.url, rename, save, read, remove };
+}
+
+function installStCompatHttpInterceptor({
+    window: w, onCardMutated = () => {},
+    worldInfoCall = stack => nativeWorldInfoCall(w, stack),
+    loadWorldInfoModule = url => import(url),
+}) {
     const original = w.fetch;
     if (typeof original !== 'function') return function () {};
 
@@ -120,7 +147,6 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
     // reading them back. Keep their receipts local to this window and session.
     const receipts = new Map();
     const owners = new WeakMap();
-    const cacheCopies = new WeakMap();
     const serialized = new Map();
     const settingsReads = new Map();
     const jsonAPI = w.JSON;
@@ -161,6 +187,15 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         return result;
     }
     function stringifyWithOwner(value, replacer, space) {
+        const object = value && typeof value === 'object';
+        const exporting = object && w.event?.type === 'click' && w.event.target?.closest?.('#world_popup_export') &&
+            receiptName(Object.getOwnPropertyDescriptor(value, '_dshReadVersion')?.value);
+        const named = object && typeof Object.getOwnPropertyDescriptor(value, 'name')?.value === 'string';
+        const native = (exporting || named) && worldInfoCall(new Error().stack);
+        if (exporting && native) {
+            const { _dshReadVersion, ...document } = value;
+            return stringify.call(this, document, replacer, space);
+        }
         const result = stringify.call(this, value, replacer, space);
         if (!value || typeof value !== 'object' || replacer != null || !result || result.length > 16 * 1024 * 1024) return result;
         // Do not invoke getters again after native JSON serialization.
@@ -171,11 +206,11 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         if (document && !owners.has(document)) owners.set(document, book ? { book: bookRef(book) } : {});
         const extensions = book ? null : Object.getOwnPropertyDescriptor(value, 'extension_settings')?.value;
         const owner = book ? owners.get(book) : owners.get(value) || owners.get(extensions);
-        if (owner) {
-            const cacheCopy = book && cacheCopies.get(book);
-            const copy = cacheCopy && cacheCopy.name === Object.getOwnPropertyDescriptor(value, 'name')?.value ? cacheCopy : undefined;
+        const worldRequest = native?.save || native?.read || native?.remove;
+        if (owner || worldRequest || serialized.has(result)) {
             const previous = serialized.get(result);
-            const hint = serialized.has(result) && (previous?.owner !== owner || previous.copy !== copy) ? null : { owner, copy };
+            const hint = serialized.has(result) && (previous?.owner !== owner || previous?.native || worldRequest)
+                ? null : { owner, native: worldRequest ? native : undefined };
             rememberRecent(serialized, result, hint);
         }
         return result;
@@ -185,70 +220,25 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         jsonAPI.stringify = stringifyWithOwner;
     }
 
-    // Both upstream versions use a module-private StructuredCloneMap with
-    // cloneOnSet:false. Before sending a copy, detach only its target slot so
-    // the same editor object can also remain cached under the source name.
-    const mapPrototype = w.Map?.prototype;
-    const mapSet = mapPrototype?.set;
-    const mapGet = mapPrototype?.get;
-    const mapDelete = mapPrototype?.delete;
-    let cachePrototype, cacheSet;
-    function detachCacheCopy(cache, name, value) {
-        if (cache.cloneOnGet !== true || cache.cloneOnSet !== false || typeof name !== 'string') return value;
-        const source = receiptName(value?._dshReadVersion);
-        if (!source || source === name || !value.entries || typeof value.entries !== 'object') return value;
-        let snapshot;
-        try { snapshot = w.structuredClone(value); } catch (_) { return value; }
-        cacheCopies.set(value, { name, cache: bookRef(cache), snapshot: bookRef(snapshot) });
-        return snapshot;
-    }
-    function setWorldCache(name, value) {
-        return cacheSet.call(this, name, detachCacheCopy(this, name, value));
-    }
-    function discoverWorldCache(name, value) {
-        if (!cachePrototype && this?.cloneOnGet === true && this.cloneOnSet === false && this.constructor?.name === 'StructuredCloneMap' && receiptName(value?._dshReadVersion)) {
-            const prototype = Object.getPrototypeOf(this);
-            if (Object.hasOwn(prototype, 'set') && typeof prototype.set === 'function') {
-                if (mapPrototype.set === discoverWorldCache) mapPrototype.set = mapSet;
-                cachePrototype = prototype;
-                cacheSet = prototype.set;
-                prototype.set = setWorldCache;
-                return mapSet.call(this, name, detachCacheCopy(this, name, value));
-            }
+    const nativeModules = new Map();
+    function nativeWorldCache(url) {
+        if (!nativeModules.has(url)) {
+            nativeModules.set(url, Promise.resolve().then(() => loadWorldInfoModule(url)).then(module => module.worldInfoCache, () => undefined));
         }
-        return mapSet.call(this, name, value);
+        return nativeModules.get(url);
     }
-    if (mapSet && typeof WeakRef === 'function' && typeof w.structuredClone === 'function') mapPrototype.set = discoverWorldCache;
 
-    // Native download() constructs a JSON Blob immediately before creating
-    // its download URL. Sanitize that URL's payload, leaving the Blob itself
-    // and JSON.stringify/structuredClone results available to callers.
-    const Blob = w.Blob;
-    const createObjectURL = w.URL?.createObjectURL;
-    const downloadBlobs = new WeakMap();
-    let WorldInfoBlob;
-    function createWorldInfoURL(blob) {
-        return createObjectURL.call(this, downloadBlobs.get(blob) ?? blob);
-    }
-    if (typeof Blob === 'function' && createObjectURL && parse && stringify) {
-        WorldInfoBlob = class extends Blob {
-            constructor(parts, options) {
-                super(parts, options);
-                const json = Array.isArray(parts) && parts.length === 1 && parts[0];
-                if (this.type !== 'application/json' || typeof json !== 'string' || !json.includes('"_dshReadVersion"')) return;
-                let data;
-                try { data = parse.call(jsonAPI, json); } catch (_) { return; }
-                if (!data?.entries || typeof data.entries !== 'object' || !receiptName(data._dshReadVersion)) return;
-                delete data._dshReadVersion;
-                downloadBlobs.set(this, new Blob([stringify.call(jsonAPI, data)], options));
-            }
-        };
-        w.Blob = WorldInfoBlob;
-        w.URL.createObjectURL = createWorldInfoURL;
+    function detachCacheCopy(cache, name, book) {
+        if (!(cache instanceof w.Map) || !book || Map.prototype.get.call(cache, name) !== book) return;
+        let snapshot;
+        try { snapshot = w.structuredClone(book); } catch (_) { return; }
+        Map.prototype.set.call(cache, name, snapshot);
+        return { cache, name, snapshot };
     }
     // The second half of a rename deletes by name alone. Keep the result of
     // this window's copy separate from any intervening reads of that name.
     const renames = new Map();
+    const nativeRenames = new Map();
     const versionHeader = 'X-DSH-Read-Version';
     const receiptKey = (session, name, source) => JSON.stringify([session, name, source]);
     function currentBook(session, name) {
@@ -287,13 +277,11 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
     }
 
     function advanceCacheCopy(copy, previous, version) {
-        const cache = copy?.cache?.deref(), snapshot = copy?.snapshot?.deref();
-        if (cache && snapshot && mapGet.call(cache, copy.name) === snapshot) writeBookVersion(snapshot, previous, version);
+        if (copy && Map.prototype.get.call(copy.cache, copy.name) === copy.snapshot) writeBookVersion(copy.snapshot, previous, version);
     }
 
     function discardCacheCopy(copy) {
-        const cache = copy?.cache?.deref(), snapshot = copy?.snapshot?.deref();
-        if (cache && snapshot && mapGet.call(cache, copy.name) === snapshot) mapDelete.call(cache, copy.name);
+        if (copy && Map.prototype.get.call(copy.cache, copy.name) === copy.snapshot) Map.prototype.delete.call(copy.cache, copy.name);
     }
 
     function rememberRename(key, state) {
@@ -330,7 +318,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         return response;
     }
 
-    function trackSave(path, input, init, sessionId) {
+    async function trackSave(path, input, init, sessionId) {
         const settings = path === '/api/settings/get' || path === '/api/settings/save';
         const headers = init.headers;
         const session = headers.get?.('X-DSH-Tavern-Session-Id') ?? sessionId;
@@ -353,14 +341,14 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         const deleting = path === '/api/worldinfo/delete';
         const editing = path === '/api/worldinfo/edit';
         const reading = path === '/api/worldinfo/get';
-        if (editing && hint?.copy) {
-            const book = owner.book?.deref();
-            if (cacheCopies.get(book) === hint.copy) cacheCopies.delete(book);
-        }
+        const native = hint?.native;
+        const nativeRename = native?.rename && (editing ? native.save : native.remove);
+        const nativeDelete = deleting && native?.remove && !nativeRename;
         const renameKey = receiptKey(session, name);
         const explicitRename = deleting && (headers.get?.('X-DSH-Rename-Version') || headers['X-DSH-Rename-Version']);
-        let rename = deleting && (supplied || explicitRename) ? undefined : renames.get(renameKey);
-        if (deleting && !supplied && !explicitRename) {
+        let rename = nativeRename ? nativeRenames.get(session)
+            : nativeDelete || deleting && (supplied || explicitRename) ? undefined : renames.get(renameKey);
+        if (deleting && !native?.remove && !supplied && !explicitRename) {
             // A stale cached alias can present a different source in the
             // failed copy and the name-only delete. Require a fresh read
             // rather than letting another operation's receipt fill that gap.
@@ -374,18 +362,21 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             }
         }
         const guardAtRequest = renames.get(renameKey);
-        const reopening = reading && rename?.blocked && !rename.overlap;
         // Reads of the same name by other scripts must not replace an open
         // editor. Keep each edit chain under its original client token.
         const key = receiptKey(session, name, supplied);
         const prior = deleting || reading ? currentBook(session, name) : receipts.get(key);
         const source = editing && copySource(session, name, data);
-        if (deleting && rename && (!rename.saved || rename.ambiguous)) {
-            rename.blocked = true;
-            const error = rename.ambiguous ? '存在多次另存操作，已保留原世界书，请刷新页面后重新读取再删除' : '另存失败，已保留原世界书，请重新读取';
-            return Promise.resolve(new w.Response(JSON.stringify({ ok: false, error }), {
+        // Upstream's separate awaited save/delete calls expose no shared
+        // operation ID. A lone rename can use its receipt. If another rename
+        // overlaps, none of their name-only continuations can choose a receipt.
+        if (deleting && nativeRename && rename && --rename.remaining === 0) nativeRenames.delete(session);
+        if (deleting && (nativeRename && rename?.source !== name || rename && (!rename.saved || rename.ambiguous))) {
+            if (rename) rename.blocked = true;
+            const error = rename?.ambiguous ? '存在多次另存操作，已保留原世界书，请刷新页面后重新读取再删除' : '另存失败，已保留原世界书，请重新读取';
+            return new w.Response(JSON.stringify({ ok: false, error }), {
                 status: 409, headers: { 'Content-Type': 'application/json; charset=utf-8' },
-            }));
+            });
         }
         if (deleting && rename) {
             if (headers.set) headers.set('X-DSH-Rename-Version', rename.saved);
@@ -396,7 +387,14 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             if (headers.set) headers.set('X-DSH-Copy-Version', id);
             else headers['X-DSH-Copy-Version'] = id;
         }
-        const base = owned?.name === name && owned.version || (!editing && !supplied && prior?.version);
+        let base = owned?.name === name && owned.version || (!editing && !supplied && prior?.version);
+        if (nativeDelete && !explicitRename && !supplied && !nativeRenames.has(session)) {
+            const cache = await nativeWorldCache(native.url);
+            base = cache?.get(name)?._dshReadVersion || base;
+            if (headers.set) headers.set('X-DSH-World-Delete', 'confirmed');
+            else headers['X-DSH-World-Delete'] = 'confirmed';
+        }
+        if (deleting && (nativeRename || rename)) base = undefined;
         if (base && !source) {
             if (headers.set) {
                 if (!headers.has(versionHeader)) headers.set(versionHeader, base);
@@ -405,7 +403,16 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         const save = editing && owner ? { version: supplied } : undefined;
         if (save) owner.save = save;
         let copy;
-        if (source) {
+        if (editing && nativeRename) {
+            copy = nativeRenames.get(session);
+            if (copy) {
+                copy.remaining++;
+                copy.ambiguous = true;
+            } else {
+                copy = { remaining: 1, source: source?.name };
+                nativeRenames.set(session, copy);
+            }
+        } else if (source && !native?.save) {
             const from = receiptKey(session, source.name);
             const previous = renames.get(from);
             // The native delete names only the source. A second in-flight
@@ -414,20 +421,21 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             copy = { session, owner, save, ambiguous: overlap, overlap };
             rememberRename(from, copy);
         }
+        const cacheCopy = source && native?.save
+            ? detachCacheCopy(await nativeWorldCache(native.url), name, owner?.book?.deref())
+            : undefined;
         return Promise.resolve(original.call(w, input, init)).then(response => {
             // The native rename flow deletes the old name even after HTTP
             // errors. Only a successful copy may be followed by that delete.
             if (deleting && rename && !response.ok) rename.blocked = true;
             if (!response.ok) {
-                if (copy) {
-                    copy.failed = true;
-                    if (hint?.copy?.name === name) discardCacheCopy(hint.copy);
-                }
+                if (copy) copy.failed = true;
+                discardCacheCopy(cacheCopy);
                 return response;
             }
-            if (rename && renames.get(renameKey) === rename && (deleting || reopening)) {
+            if (deleting && rename && renames.get(renameKey) === rename) {
                 renames.delete(renameKey);
-                if (deleting && !rename.nativeCache) advanceBook(rename.owner, rename.save, rename.target);
+                advanceBook(rename.owner, rename.save, rename.target);
             }
             if (deleting) {
                 if (renames.get(renameKey) === guardAtRequest) renames.delete(renameKey);
@@ -436,19 +444,14 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
                 }
             }
             const version = response.headers?.get?.(versionHeader);
-            if (copy) copy.saved = version;
+            if (copy && !copy.ambiguous) copy.saved = version;
             if (!version) return response;
             function accept(settingsText) {
                 const read = { session, name, version };
                 if (settingsText) rememberRecent(settingsReads, settingsText, read);
-                if (copy) {
-                    copy.target = read;
-                    if (hint?.copy?.name === name) {
-                        copy.nativeCache = true;
-                        advanceCacheCopy(hint.copy, supplied, version);
-                    }
-                }
-                else if (editing) advanceBook(owner, save, read);
+                if (cacheCopy) advanceCacheCopy(cacheCopy, supplied, version);
+                if (copy) copy.target = read;
+                else if (editing && !source) advanceBook(owner, save, read);
                 else if (owner && owner.read === owned && path === '/api/settings/save') owner.read = read;
                 // Object-free settings writes never acquire an editor's new
                 // baseline. Explicit tokens and original objects still work.
@@ -467,6 +470,11 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             if (path === '/api/settings/get') return trackSettingsRead(response, accept);
             accept();
             return response;
+        }, error => {
+            // The upstream await rejects and never starts the delete step.
+            if (nativeRename && editing && --copy.remaining === 0 && nativeRenames.get(session) === copy) nativeRenames.delete(session);
+            discardCacheCopy(cacheCopy);
+            throw error;
         });
     }
 
@@ -525,6 +533,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
     }
 
     stCompatFetch.__dshStCompatHttpInterceptor = true;
+    stCompatFetch.__dshIsNativeWorldInfoRequest = body => Boolean(serialized.get(body)?.native);
     stCompatFetch.__dshIsBookCopy = (session, name, data) =>
         Boolean(copySource(session, name, data));
     w.fetch = stCompatFetch;
@@ -532,9 +541,5 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         if (w.fetch === stCompatFetch) w.fetch = original;
         if (jsonAPI?.parse === parseWithOwner) jsonAPI.parse = parse;
         if (jsonAPI?.stringify === stringifyWithOwner) jsonAPI.stringify = stringify;
-        if (mapPrototype?.set === discoverWorldCache) mapPrototype.set = mapSet;
-        if (cachePrototype?.set === setWorldCache) cachePrototype.set = cacheSet;
-        if (WorldInfoBlob && w.Blob === WorldInfoBlob) w.Blob = Blob;
-        if (w.URL?.createObjectURL === createWorldInfoURL) w.URL.createObjectURL = createObjectURL;
     };
 }
