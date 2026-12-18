@@ -128,8 +128,12 @@ test('非：只留下一个所选条件都不满足的卡；收藏 非 即未收
   assert.deepEqual(paths(reopened.render()), ['c.json'], '重开后仍是 非 同人、待玩')
   pick(ui, '同人').props.onClick(); pick(ui, '待玩').props.onClick()
   pick(ui, '收藏').props.onClick(); ui = render()
+  assert.deepEqual(paths(ui), ['a.json'], '清空后重新勾选收藏默认包含')
+  modeRow(ui, 'none').props.onClick(); ui = render()
   assert.deepEqual(paths(ui), ['b.png', 'c.json'], '收藏 非：没收藏的卡')
   pick(ui, '收藏').props.onClick(); pick(ui, '未打标签').props.onClick(); ui = render()
+  assert.deepEqual(paths(ui), ['c.json'], '清空后重新勾选未打标签默认包含')
+  modeRow(ui, 'none').props.onClick(); ui = render()
   assert.deepEqual(paths(ui), ['a.json', 'b.png'], '未打标签 非：打了标签的卡')
 })
 
