@@ -1678,7 +1678,7 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 .fork-bubble-settings .fork-bubble-link > .fork-icon { margin-right: 3px; }
 
 /* ---------- The settings modal (modal.js) ---------- */
-.fork-modal-backdrop { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: 2140; isolation: isolate; display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; background: transparent; }
+.fork-modal-backdrop { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: var(--fk-z-host-modal); isolation: isolate; display: flex; align-items: center; justify-content: center; padding: 2vh 2vw; background: transparent; }
 /* Backdrops fade their veil in on an isolated layer (opacity only): GPU composited without fading the dialog inside it. */
 .fork-modal-backdrop::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fk-s-modal-veil); pointer-events: none; animation: fork-modal-fade var(--dsh-motion-dur-fast, 160ms) ease-out; }
 .fork-modal-backdrop[data-leaving="true"] { pointer-events: none; }
@@ -2491,7 +2491,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 
 /* Dialogs: the only second-level container; dividers inside. */
 /* starts below the window's own top band (--fork-safe-top): a dialog that fills a narrow window keeps its ⋯ and ✕ clear of the native window buttons */
-.ap-modal-scrim { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: 10000; isolation: isolate; display: grid; place-items: center; background: transparent; padding: 16px; }
+.ap-modal-scrim { position: fixed; inset: 0; top: var(--fork-safe-top, 0px); z-index: var(--fk-z-dialog); isolation: isolate; display: grid; place-items: center; background: transparent; padding: 16px; }
 .ap-modal-scrim::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fk-s-modal-veil); pointer-events: none; animation: fork-modal-fade var(--dsh-motion-dur-fast, 160ms) ease-out; }
 .ap-modal-scrim[data-leaving="true"] { pointer-events: none; }
 .ap-modal-scrim[data-leaving="true"]::before { animation: fork-modal-fade-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
