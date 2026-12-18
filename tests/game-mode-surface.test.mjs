@@ -5,6 +5,14 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 
+test('the dedicated game page takes an opaque level paint, as the asset library page does', async () => {
+  const css = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  const level = css.split('\n').find(line => line.includes('--fk-current-bgSolid: var(--fk-s-base-bgSolid)'))
+  assert.match(level, /\.dsh-tavern-game-page/, 'the page is a base-level surface')
+  const repoint = css.split('\n').find(line => line.startsWith(':is(:is(.fork-popover') && line.includes('.ap-ui:not(.fork-gal-theme-scope)'))
+  assert.match(repoint, /\.dsh-tavern-game-page/, '--fork-surface inside the page resolves to that solid paint')
+})
+
 test('retired native rows cannot advance the game; concurrent surfaces share one action', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
   const source = await readFile(new URL('../tavern-plugin/src/client/features/reply-observer.js', import.meta.url), 'utf8')
   const surface = source.slice(source.indexOf('function TavernGameModeSurface('), source.indexOf('function TavernComposerSlot('))
@@ -77,6 +85,8 @@ test('page presentation owns one controller, hides inline views and can return a
     await page.waitForFunction(() => window.views === 4 && window.calls > 0)
     assert.equal(await page.getByText('active game', { exact: true }).count(), 1, 'only the dedicated page may mount the game controller')
     assert.equal(await page.evaluate(() => window.calls), 1, 'only one concurrent advance may reach RPC')
+    assert.equal(await page.locator('.dsh-tavern-game-page > .page-nav').getByRole('button', { name: '停止' }).count(), 1, 'the page bar carries stop / step back / undo')
+    assert.equal(await page.locator('.dsh-tavern-game-page > .dsh-tavern-game-mode').getByRole('button', { name: '停止' }).count(), 0, 'no loose controls over the game')
     await page.getByRole('button', { name: '返回酒馆', exact: true }).click()
     assert.equal(await page.getByRole('dialog', { name: '专属游玩页面' }).count(), 0)
     await page.getByRole('button', { name: '返回游戏页面' }).click()
