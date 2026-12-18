@@ -1,13 +1,19 @@
 // Also serialized into the standalone TavernHelper script. Keep this factory self-contained.
-export function createChatImportSelection() {
+export function createChatImportSelection({ recoverInvalidSwipe = false } = {}) {
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
   const isSnapshot = value => object(value) && object(value.stat_data)
-  const counts = { system: 0, empty: 0, attachments: 0, reasoning: 0, variants: 0, invalid: 0, missing: 0, adjusted: 0, truncated: 0, malformed: 0 }
+  const counts = { system: 0, empty: 0, attachments: 0, reasoning: 0, variants: 0, invalid: 0, missing: 0, adjusted: 0, unconfirmed: 0, truncated: 0, malformed: 0 }
 
   function select(row, line, legacyJournal = false) {
-    const rawSwipe = row.swipe_id ?? 0
-    if (!Number.isSafeInteger(rawSwipe) || rawSwipe < 0) throw new Error(`第 ${line} 行：候选回复编号无效`)
     const swipes = Array.isArray(row.swipes) ? row.swipes : []
+    let rawSwipe = row.swipe_id ?? 0
+    const unconfirmed = !Number.isSafeInteger(rawSwipe) || rawSwipe < 0
+    if (unconfirmed) {
+      if (!recoverInvalidSwipe) throw new Error(`第 ${line} 行：候选回复编号无效`)
+      counts.unconfirmed++
+      // A readable fallback supplies text only. It cannot identify the active MVU slot.
+      rawSwipe = Math.max(0, swipes.findIndex(text => typeof text === 'string' && text.trim()))
+    }
     let swipe = swipes.length ? Math.min(rawSwipe, swipes.length - 1) : rawSwipe
     // mes may have been edited after the swipe cache was saved.
     let mes = typeof row.mes === 'string' ? row.mes : ''
@@ -23,7 +29,7 @@ export function createChatImportSelection() {
 
     // Only a resumed v1 import must reproduce the old digest using the original slot.
     const slot = legacyJournal ? rawSwipe : swipe
-    const vars = row.variables
+    const vars = unconfirmed ? undefined : row.variables
     let raw = vars
     if (Array.isArray(vars)) raw = vars[slot]
     else if (object(vars)) raw = vars[slot] ?? (isSnapshot(vars) ? vars : undefined)
@@ -44,6 +50,7 @@ export function createChatImportSelection() {
     }
     note('truncated', n => `受文件大小或条数限制，迁移助手已裁剪 ${n} 条早期消息，请保留原始记录`)
     note('malformed', n => `迁移助手已跳过 ${n} 条无法解析的记录，请核对原文件`)
+    note('unconfirmed', n => `${n} 条消息的候选编号无效，已尽量保留正文，跳过该楼变量并沿用此前可用状态，请核对正文`)
     note('missing', n => `${n} 条消息的当前候选缺少有效 MVU 快照，未使用其他候选的变量。请核对导入后的状态`)
     note('adjusted', n => `${n} 条消息的候选编号不可用，迁移助手已按可用编号读取正文和变量`)
     note('variants', n => `仅保留当前回复，舍弃 ${n} 条未选中的候选回复`)

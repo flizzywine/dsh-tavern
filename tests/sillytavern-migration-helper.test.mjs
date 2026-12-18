@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
+import { JSDOM } from 'jsdom'
 
 import { validateCardText } from '../tavern-plugin/lib/domain/card-validation.js'
 import { parseChatHistory } from '../tavern-plugin/lib/domain/chat-history-import.js'
@@ -158,7 +159,94 @@ test('直接导入和迁移助手选取同一正文和快照，不借用未选�
       assert.match(parsed.warnings.join(''), /当前候选.*未使用其他候选.*未选中.*沿用此前状态/)
     }
   }
-  assert.throws(() => sanitizeSillyTavernChatForDsh([{ chat_metadata: {} }, { mes: 'x', swipe_id: -1 }]), /第 2 行.*编号/)
+})
+
+for (const mode of ['.dshtransfer', '.jsonl']) {
+  test('生成的助手导出 ' + mode + ' 时中间一份候选编号无效仍能下载全部聊天', async t => {
+    const { window } = new JSDOM()
+    t.after(() => window.close())
+    const requested = [], downloads = [], errors = []
+    const character = { name: '星野', avatar: '星野.png' }
+    const chats = {
+      first: [{ mes: '第一份' }],
+      middle: [
+        { is_user: true, mes: '出发', variables: [{ stat_data: { hp: 5 } }] },
+        { mes: '编辑后的正文', swipe_id: -1, swipes: ['喝药', '拒绝'], variables: [{ stat_data: { hp: 9 } }] }
+      ],
+      last: [{ mes: '第三份' }]
+    }
+    let open
+    window.SillyTavern = {
+      characters: [character], characterId: 0,
+      SlashCommandParser: { addCommandObject(command) { open = command.callback } },
+      SlashCommand: { fromProps: props => props }
+    }
+    window.fetch = async (url, options) => {
+      if (url === '/api/characters/chats') return { ok: true, json: () => Object.keys(chats).map(file_name => ({ file_name })) }
+      if (url === '/api/characters/get') return { ok: true, json: () => character }
+      if (url !== '/api/chats/get') return { ok: false }
+      const id = JSON.parse(options.body).file_name
+      requested.push(id)
+      return { ok: true, json: () => [{ chat_metadata: {} }, ...chats[id]] }
+    }
+    window.toastr = { success() {}, error: msg => errors.push(msg) }
+    const blobs = new Map()
+    window.URL.createObjectURL = blob => {
+      const url = 'blob:test-' + blobs.size
+      blobs.set(url, blob)
+      return url
+    }
+    window.HTMLAnchorElement.prototype.click = function () { downloads.push(blobs.get(this.href)) }
+    new Function('window', 'setTimeout', buildSillyTavernMigrationScript().content)(window, window.setTimeout.bind(window))
+    await open()
+    const button = [...window.document.querySelectorAll('button')].find(b => b.textContent.includes(mode))
+    await button.onclick()
+    assert.deepEqual(requested, ['first', 'middle', 'last'])
+    assert.deepEqual(errors, [])
+    assert.match(window.document.querySelector('details').textContent, /middle.*候选编号无效/)
+    let texts
+    if (mode === '.dshtransfer') {
+      assert.equal(downloads.length, 1)
+      const bundle = readTransferBundle(Buffer.from(await downloads[0].arrayBuffer()))
+      assert.deepEqual(bundle.issues, [])
+      texts = bundle.manifest.parts.find(p => p.kind === 'chats').items.map(item => bundle.files.get(item.entry).toString('utf8'))
+    } else texts = await Promise.all(downloads.map(blob => blob.text()))
+    const parsed = texts.map(text => parseChatHistory(text))
+    assert.deepEqual(parsed.map(p => p.messages.at(-1).text), ['第一份', '编辑后的正文', '第三份'])
+    assert.match(parsed[1].warnings.join(''), /候选编号无效/)
+    assert.doesNotMatch(texts[1], /喝药|"hp":9/)
+    const last = parsed[1].messages.at(-1)
+    assert.equal(last.variables.stat_data.hp, 5)
+    assert.equal(last.stateInherited, true)
+    assert.equal(last.stateSourceLine, 2)
+  })
+}
+
+test('无法确认编号且正文为空时仅恢复可读文字，忽略数组、编号对象和独立快照', () => {
+  const snapshot = { stat_data: { hp: 9 } }
+  for (const variables of [[null, snapshot], { 1: snapshot }, snapshot]) {
+    const cleaned = sanitizeSillyTavernChatForDsh([
+      { chat_metadata: {} }, { mes: ' ', swipe_id: '1', swipes: [null, '可恢复'], variables }
+    ])
+    assert.equal(cleaned.messages[0].mes, '可恢复')
+    assert.equal(cleaned.hasMvu, false)
+    assert.equal(parseChatHistory(cleaned.jsonl).hasMvu, false)
+    assert.match(cleaned.warnings.join(''), /候选编号无效/)
+  }
+})
+
+test('仅头部有 13 MiB MVU 快照时只导出一份，重新导入保留来源及显示和差异数据', () => {
+  const variables = { stat_data: { hp: 5, log: 'x'.repeat(13 * 1024 ** 2) }, display_data: { hp: '5' }, delta_data: { hp: -1 } }
+  const rows = [{ chat_metadata: { variables } }, { mes: '开场' }, { is_user: true, mes: '继续' }]
+  const cleaned = sanitizeSillyTavernChatForDsh(rows)
+  assert.equal(cleaned.hasMvu, true)
+  assert.ok(Buffer.byteLength(cleaned.jsonl) < 14 * 1024 ** 2)
+  assert.equal(cleaned.messages.some(m => m.variables), false)
+  const parsed = parseChatHistory(cleaned.jsonl)
+  assert.equal(parsed.messages.length, 2)
+  assert.equal(parsed.messages[0].variables, undefined)
+  assert.equal(parsed.messages[1].stateSourceLine, 1)
+  assert.deepEqual(parsed.messages[1].variables, variables)
 })
 
 test('迁移助手按条数和字节裁剪时保留最近有效状态，提示随 JSONL 传递且不参与去重', () => {
@@ -176,11 +264,13 @@ test('迁移助手按条数和字节裁剪时保留最近有效状态，提示�
     assert.ok(Buffer.byteLength(cleaned.jsonl) <= 1000)
     const parsed = parseChatHistory(cleaned.jsonl)
     assert.deepEqual(parsed.messages.map(m => m.variables.stat_data.hp), [10, 5, 5])
+    assert.deepEqual(parsed.messages.map(m => [m.stateSourceLine, m.stateInherited]), [[2, false], [null, true], [null, true]])
     assert.match(parsed.warnings.join(''), /裁剪 1 条早期消息.*当前候选/)
     const lines = cleaned.jsonl.split('\n')
     lines[0] = JSON.stringify({ chat_metadata: {}, dsh_migration: { truncated: '伪造内容', missing: -1 } })
     const other = parseChatHistory(lines.join('\n'))
-    assert.doesNotMatch(other.warnings.join(''), /伪造内容|裁剪|当前候选/)
+    assert.doesNotMatch(other.warnings.join(''), /伪造内容|条早期消息|当前候选/)
+    assert.match(other.warnings.join(''), /继承自已裁剪的历史/)
     assert.equal(other.digest, parsed.digest)
   }
   assert.throws(() => sanitizeSillyTavernChatForDsh(rows, { maxBytes: 10 }), /超过文件大小上限/)
@@ -243,9 +333,10 @@ test('packMigrationTransferBundle 打包的 .dshtransfer 可直接通过 DSH Tav
   const chat1 = sanitizeSillyTavernChatForDsh([
     { user_name: '旅行者', character_name: '星野', chat_metadata: {} },
     { name: '星野', is_user: false, mes: '今晚的星空很清楚。' },
+    { name: '旅行者', is_user: true, mes: '抬头', variables: [{ stat_data: { hp: 5 } }] },
     { name: '旅行者', is_user: true, mes: '借我看一下望远镜。' },
     { name: '星野', is_user: false, mes: '给，小心别碰偏了焦距。' }
-  ], { characterName: '星野' })
+  ], { characterName: '星野', maxMessages: 3 })
   const chat2 = sanitizeSillyTavernChatForDsh([
     { user_name: '旅行者', character_name: '星野', chat_metadata: {} },
     { name: '星野', is_user: false, mes: '下雨了，今晚观测取消。', swipes: ['初稿', '下雨了，今晚观测取消。'], swipe_id: 1 },
@@ -354,6 +445,7 @@ test('packMigrationTransferBundle 打包的 .dshtransfer 可直接通过 DSH Tav
   const chatPartPreview = preview.parts.find(p => p.kind === 'chats')
   assert.equal(chatPartPreview.selectable, 2)
   assert.equal(chatPartPreview.items.every(item => item.usable === true && item.duplicate === false), true)
+  assert.match(chatPartPreview.items.find(item => item.key === 'chat-1').warnings.join(''), /继承自已裁剪的历史/)
   assert.match(chatPartPreview.items.find(item => item.key === 'chat-2').warnings.join(''), /1 条未选中/)
 
   // 2. 应用导入：先落盘人物卡，再导入两条聊天记录

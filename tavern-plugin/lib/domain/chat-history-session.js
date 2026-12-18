@@ -39,11 +39,13 @@ export async function buildImportedConversation(chat, parsed, { operationId, fil
   for (const [index, row] of nativeMessages(parsed.messages).entries()) {
     const messageId = `tavern-import:${operationId}:${row.sourceLine}`
     const variables = textOnly ? initialVariables : row.variables ?? initialVariables ?? fallback?.variables
-    const stateSourceLine = textOnly ? null : row.stateSourceLine ?? fallback?.stateSourceLine ?? null
+    const stateSource = textOnly ? undefined : row.variables ? row : fallback
     const message = { role: row.role, ...plainReplyProse(row.text), ts: parseSillyTavernDate(row.timestamp) ?? now,
       native: true, name: row.name, swipeId: 0, swipes: [row.text],
       ...(variables === undefined ? {} : { variables: [clone(variables)] }),
-      importSource: { operationId, line: row.sourceLine, lines: row.sourceLines, swipe: row.sourceSwipe, stateSourceLine, stateInherited: textOnly || row.stateInherited } }
+      importSource: { operationId, line: row.sourceLine, lines: row.sourceLines, swipe: row.sourceSwipe,
+        stateSourceLine: stateSource?.stateSourceLine ?? null, stateInherited: textOnly || row.stateInherited,
+        ...(stateSource?.stateFromTruncatedHistory ? { stateFromTruncatedHistory: true } : {}) } }
     if (row.role === 'user') {
       if (!pendingUsers.length) roundStart = chat.messages.length
       pendingUsers.push(row.text)

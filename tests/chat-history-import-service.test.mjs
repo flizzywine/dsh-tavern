@@ -60,17 +60,64 @@ test('直导与助手导入落盘后均保留编辑正文、人物卡初值和�
   }
 })
 
+function openPersistedImport(h, dataRoot) {
+  const db = createChatPersistence({ store: createChatJournalStore({ dataRoot, newConversations: true, keepOpenMs: 0 }) })
+  h.options.store = createProfileDataStore({ dataRoot })
+  Object.assign(h.chats, { read: db.read, readRevision: db.readRevision, write: db.write })
+  return createChatHistoryImportService(h.options)
+}
+
+test('按条数或字节裁剪后，预览和落盘都标明从已裁剪历史继承的状态，直到出现新快照', async t => {
+  const rows = [
+    { chat_metadata: {} },
+    { is_user: false, mes: '开场', variables: [{ stat_data: { hp: 10 } }] },
+    { is_user: true, mes: '出发' },
+    { is_user: false, mes: '早期'.repeat(800), variables: [{ stat_data: { hp: 5 } }] },
+    { is_user: true, mes: '查看药水' },
+    { is_user: false, mes: '拒绝喝药' },
+    { is_user: true, mes: '休息', variables: [{ stat_data: { hp: 7 } }] }
+  ]
+  for (const options of [{ maxMessages: 4 }, { maxBytes: 1200 }]) {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'chat-import-trim-'))
+    t.after(() => rm(dataRoot, { recursive: true, force: true }))
+    const h = fixture()
+    const service = openPersistedImport(h, dataRoot)
+    const request = { ...input, text: sanitizeSillyTavernChatForDsh(rows, options).jsonl }
+    const preview = await service.preview(request)
+    assert.match(preview.warnings.join(''), /继承自已裁剪的历史/)
+    await service.import(request)
+    const saved = await h.chats.read('chat')
+    assert.deepEqual(saved.messages.map(m => [m.variables[0].stat_data.hp, m.importSource.stateSourceLine,
+      m.importSource.stateInherited, m.importSource.stateFromTruncatedHistory === true]), [
+      [10, 2, false, false], [5, null, true, true], [5, null, true, true], [7, 5, false, false]
+    ])
+    assert.equal(saved.importHistory.digest, preview.digest)
+  }
+})
+
+test('开场无初值时从裁剪历史回填，不把缺失的来源显示为行号', async () => {
+  const h = fixture()
+  h.options.worldBooks.bound = async () => null
+  const service = createChatHistoryImportService(h.options)
+  const { jsonl } = sanitizeSillyTavernChatForDsh([
+    { chat_metadata: {} }, { mes: '开场' }, { is_user: true, mes: '出发', variables: [{ stat_data: { hp: 5 } }] },
+    { is_user: true, mes: '继续' }, { mes: '到达' }
+  ], { maxMessages: 3 })
+  const request = { ...input, text: jsonl }
+  const preview = await service.preview(request)
+  assert.match(preview.warnings.join(''), /已裁剪历史中的 MVU 快照回填/)
+  await service.import(request)
+  const saved = await h.chats.resolve('session')
+  assert.equal(saved.messages[0].importSource.stateFromTruncatedHistory, true)
+  assert.equal(saved.messages[0].importSource.stateSourceLine, null)
+})
+
 test('检查点写入中断后从已落盘的前缀续跑，保留各轮回退位置且只发布一次', async t => {
   const dataRoot = await mkdtemp(join(tmpdir(), 'chat-import-retry-'))
   t.after(() => rm(dataRoot, { recursive: true, force: true }))
   const h = fixture()
   const request = { ...input, text: text + '\n' + [{ is_user: true, mes: 'read' }, { is_user: false, mes: 'done' }].map(JSON.stringify).join('\n') }
-  const open = () => {
-    const db = createChatPersistence({ store: createChatJournalStore({ dataRoot, newConversations: true, keepOpenMs: 0 }) })
-    h.options.store = createProfileDataStore({ dataRoot })
-    Object.assign(h.chats, { read: db.read, readRevision: db.readRevision, write: db.write })
-    return createChatHistoryImportService(h.options)
-  }
+  const open = () => openPersistedImport(h, dataRoot)
   const first = open()
   const write = h.chats.write
   let writes = 0

@@ -168,14 +168,14 @@ export function createMigrationHelperCore() {
     return concatBytes([...localParts, ...centralParts, eocd])
   }
 
-  function pickMvuSnapshot(rawVar, includeDisplay = true) {
+  function pickMvuSnapshot(rawVar) {
     if (!isPlainObject(rawVar) || !isPlainObject(rawVar.stat_data)) return null
     return {
       stat_data: rawVar.stat_data,
       ...(isPlainObject(rawVar.schema) ? { schema: rawVar.schema } : {}),
       ...(isPlainObject(rawVar.initialized_lorebooks) ? { initialized_lorebooks: rawVar.initialized_lorebooks } : {}),
-      ...(includeDisplay && rawVar.display_data !== undefined ? { display_data: rawVar.display_data } : {}),
-      ...(includeDisplay && rawVar.delta_data !== undefined ? { delta_data: rawVar.delta_data } : {})
+      ...(rawVar.display_data !== undefined ? { display_data: rawVar.display_data } : {}),
+      ...(rawVar.delta_data !== undefined ? { delta_data: rawVar.delta_data } : {})
     }
   }
 
@@ -183,7 +183,7 @@ export function createMigrationHelperCore() {
   function sanitizeSillyTavernChatForDsh(rawInput, options = {}) {
     const maxMessages = Number(options.maxMessages) >= 1 ? Math.floor(Number(options.maxMessages)) : 5000
     const maxBytes = Number(options.maxBytes) > 0 ? Number(options.maxBytes) : 24 * 1024 * 1024
-    const selection = createChatImportSelection()
+    const selection = createChatImportSelection({ recoverInvalidSwipe: true })
     const { counts } = selection
     const rows = []
     function addRow(row) {
@@ -234,14 +234,14 @@ export function createMigrationHelperCore() {
       if (validVar) hasMvu = true
       cleanedMessages.push({
         name: speakerName, is_user: isUser, is_system: false, send_date: str(row.send_date || ''),
-        mes, swipe_id: 0, swipes: [mes], ...(validVar ? { variables: [validVar] } : {})
+        mes, swipe_id: 0, swipes: [mes], ...(validVar ? { variables: [validVar] } : {}),
+        ...(validVar && row.dsh_from_truncated_history === true ? { dsh_from_truncated_history: true } : {})
       })
     }
 
-    if (!hasMvu && cleanedMessages.length > 0) {
-      const metaVar = pickMvuSnapshot(rawHeader?.chat_metadata?.variables, false)
-      if (metaVar) { cleanedMessages[cleanedMessages.length - 1].variables = [metaVar]; hasMvu = true }
-    }
+    // The importer applies the header snapshot to the last message only if no row has one.
+    if (!hasMvu && cleanedMessages.length) hasMvu = Boolean(pickMvuSnapshot(header.chat_metadata.variables))
+
     // Leave leading gaps for the importer's card-initialization policy. When trimming,
     // carry only the latest state from the removed prefix into the retained tail.
     const finalMessages = cleanedMessages
@@ -251,7 +251,10 @@ export function createMigrationHelperCore() {
       const next = finalMessages[start]
       if (!next.variables) {
         const prior = removed.findLast(message => message.variables)
-        if (prior) next.variables = prior.variables
+        if (prior) {
+          next.variables = prior.variables
+          next.dsh_from_truncated_history = true
+        }
       }
       counts.truncated += amount
     }

@@ -93,7 +93,12 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
     if (!selected) continue
     const { mes, swipe, rawSwipe, snapshot } = selected
     if (swipe !== rawSwipe && !legacyJournal) warnings.push(`第 ${line} 行：候选回复编号 ${rawSwipe} 不可用，已按编号 ${swipe} 读取正文和变量`)
-    if (snapshot) { previous = copy(snapshot); previousLine = line }
+    if (snapshot) {
+      previous = copy(snapshot)
+      // A carried snapshot has no source line in this shortened file.
+      previousLine = row.dsh_from_truncated_history === true ? null : line
+    }
+    const fromTruncatedHistory = previous !== undefined && previousLine === null
 
     const isUser = Boolean(row.is_user)
     if (!isUser && typeof row.original_avatar === 'string' && row.original_avatar.trim()) {
@@ -107,7 +112,8 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
       timestamp,
       sourceLine: line, sourceSwipe: swipe,
       ...(previous === undefined ? {} : { variables: copy(previous) }),
-      stateSourceLine: previousLine, stateInherited: !snapshot })
+      stateSourceLine: previousLine, stateInherited: !snapshot || fromTruncatedHistory,
+      ...(fromTruncatedHistory ? { stateFromTruncatedHistory: true } : {}) })
     if (messages.length > CHAT_IMPORT_MAX_MESSAGES) fail('最多支持 ' + CHAT_IMPORT_MAX_MESSAGES + ' 条消息')
   }
   if (!messages.length) throw new Error('文件中没有可导入的聊天消息')
@@ -125,7 +131,9 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
   const names = new Set(messages.filter(m => m.role === 'assistant' && m.name).map(m => m.name))
   if (names.size > 1) warnings.push('检测到多个角色名称，已按单角色记录导入')
   const hasMvu = messages.some(m => m.variables !== undefined)
-  const inherited = messages.filter(m => m.stateInherited && m.variables).length
+  const carried = messages.filter(m => m.stateFromTruncatedHistory).length
+  if (carried) warnings.push(`${carried} 条消息的 MVU 状态继承自已裁剪的历史，原始来源行已不在文件中`)
+  const inherited = messages.filter(m => m.stateInherited && m.variables && !m.stateFromTruncatedHistory).length
   if (inherited) warnings.push(`${inherited} 条消息缺少 MVU 快照，将沿用此前状态，状态可能滞后`)
   const headerUser = speakerName(header.user_name)
   const normalized = { messages, warnings, hasMvu,
