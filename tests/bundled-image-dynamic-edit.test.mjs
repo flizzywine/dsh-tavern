@@ -83,6 +83,8 @@ test('image edit route accepts two uploaded sources, submits dynamic nodes and r
   assert.equal(again.status, 200, JSON.stringify(again.body))
   assert.equal(submissions.length, 2)
   assert.equal(submissions[1].prompt['4'].inputs['images.image_2'], undefined)
+  const saved = (await fixture.read('jobs-store.json'))[again.body.jobId]
+  assert.equal(saved.comfyId, 'edit-2')
 })
 
 test('stage uses the same ComfyUI image upload, dynamic graph and persistent job result', async t => {
