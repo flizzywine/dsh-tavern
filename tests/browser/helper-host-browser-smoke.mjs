@@ -1,5 +1,6 @@
 // Real iframe, module loader and RPC bridge backed by disposable worldbook files.
 // Excludes only unrelated CDN assets; does not start the user's app or call a model.
+// With --chat-book, open /?trusted and then /?trusted&read to verify the saved chat book after reload.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { projectTavernHelperContext } from '../../tavern-plugin/lib/domain/tavern-helper-context.js'
@@ -66,7 +67,7 @@ const server = createServer(async (request, response) => {
     response.setHeader('Access-Control-Allow-Origin', '*')
     const assetPrefix = '/api/dsh-tavern/vendor/runtime-assets/'
     const asset = url.pathname.startsWith(assetPrefix) ? url.pathname.slice(assetPrefix.length) : ''
-    if (['zod/index.mjs', 'yaml/index.mjs', 'fontawesome/css/all.min.css'].includes(asset)) {
+    if (['zod/index.mjs', 'yaml/index.mjs', 'fontawesome/css/all.min.css', 'jquery/jquery.min.js', 'jquery-ui/jquery-ui.min.js', 'jquery-ui-touch-punch/jquery.ui.touch-punch.min.js'].includes(asset)) {
       response.setHeader('Content-Type', asset.endsWith('.css') ? 'text/css' : 'text/javascript')
       response.end(await readFile(new URL('../../tavern-plugin/lib/vendor/runtime-assets/' + asset, import.meta.url)))
       return

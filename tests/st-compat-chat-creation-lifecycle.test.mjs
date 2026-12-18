@@ -217,7 +217,7 @@ test("published chat retains its creation signal when the first projection throw
   assert.equal(adapter.chatCreatedState(fixture.input.sessionId).chatId, existing.id)
 })
 
-test('host-created CHAT_CREATED follows CHAT_CHANGED through real ownership and runs tasks once', async t => {
+test('host-created CHAT_CREATED survives projection failure and runs after CHAT_CHANGED once', async t => {
   const counterKey = '__stCompatChatCreationCounts'
   const counts = { initialization: 0, chat_created: 0, chat_changed: 0, after_ai: 0 }
   globalThis[counterKey] = counts
@@ -236,6 +236,9 @@ test('host-created CHAT_CREATED follows CHAT_CHANGED through real ownership and 
   })
   t.after(async () => { await dispatch.dispose(fixture.input.sessionId) })
 
+  fixture.state.failures.present = () => { throw new Error("first projection failed") }
+  await assert.rejects(fixture.make().start(fixture.input), /first projection failed/)
+  delete fixture.state.failures.present
   const started = await fixture.make().start(fixture.input)
   const tasks = taskSet(counterKey)
   const view = {
