@@ -101,9 +101,9 @@ test('changing to an image the shown one has a transition into plays the transit
   await page.waitForFunction(() => figureVideos[0] && !figureVideos[0].paused && figureVideos[0].currentTime > 0, null, { timeout: 30000 })
   assert.deepEqual(await page.evaluate(() => figureVideos.map(video => [video.loop, video.paused])), [[true, false], [false, true]], 'the transition is preloaded with the old picture')
   await page.waitForTimeout(400)
-  await page.evaluate(() => show(figure('joy', '#50353b', { video: { outfit: 'school', image: 'joy', source: clip('idle-joy'), rect: [0, 0, 600, 1800], into: {} } })))
-  // The new picture's idle loop and its transition: the transition plays to its end, then the idle loop plays.
-  await page.waitForFunction(() => figureVideos.length === 3 && figureVideos[1].currentTime > 0, null, { timeout: 30000 })
+  // The transition still plays while the new picture's talking loop loads.
+  await page.evaluate(() => show(figure('joy', '#50353b', { speaking: true, video: { outfit: 'school', image: 'joy', source: clip('idle-joy'), talk: clip('talk-joy'), rect: [0, 0, 600, 1800], into: {} } })))
+  await page.waitForFunction(() => figureVideos.length === 4 && figureVideos[1].currentTime > 0, null, { timeout: 30000 })
   assert.equal(await page.evaluate(() => figureVideos[2].paused), true, 'the new idle loop waits for the transition')
   await page.waitForFunction(() => figureVideos[1].ended && !figureVideos[2].paused && figureVideos[2].currentTime > 0, null, { timeout: 30000 })
   // The old picture's loop went with its fade-out.
@@ -111,8 +111,8 @@ test('changing to an image the shown one has a transition into plays the transit
   assert.equal(await page.evaluate(() => scene.debug.stats().figures.length), 1)
   // Back to calm: joy names no transition into it, so the pictures crossfade and calm's idle loop plays at once.
   await page.evaluate(() => show(figure('calm', '#3b3550', { video: { outfit: 'school', image: 'calm', source: clip('idle-calm'), rect: [0, 0, 600, 1800], into: {} } })))
-  await page.waitForFunction(() => figureVideos.length === 4 && !figureVideos[3].paused && figureVideos[3].currentTime > 0, null, { timeout: 30000 })
-  assert.equal(await page.evaluate(() => figureVideos.length), 4, 'no transition clip')
+  await page.waitForFunction(() => figureVideos.length === 5 && !figureVideos[4].paused && figureVideos[4].currentTime > 0, null, { timeout: 30000 })
+  assert.equal(await page.evaluate(() => figureVideos.length), 5, 'no transition clip')
   assert.deepEqual(errors.filter(text => !/favicon/.test(text)), [])
 })
 
