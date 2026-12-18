@@ -656,13 +656,16 @@ export function createApplicationUpdater(options) {
     return `此酒馆从 Git 仓库运行（${sourceRoot}），应用内更新不会更新它。请在仓库里用 git pull 更新，然后重新启动酒馆。`
   }
 
+  async function withGitCheckout(result) {
+    if (await isGitCheckout(result.host)) {
+      return { ...result, gitCheckout: true, inAppUpdateBlockedReason: gitCheckoutReason() }
+    }
+    return result
+  }
+
   async function status() {
     const result = await statusWithIdentity(await localIdentity())
-    const withSource = { ...result, updateSource: resolveUpdateSource() }
-    if (await isGitCheckout(result.host)) {
-      return { ...withSource, gitCheckout: true, inAppUpdateBlockedReason: gitCheckoutReason() }
-    }
-    return withSource
+    return withGitCheckout({ ...result, updateSource: resolveUpdateSource() })
   }
 
   async function setUpdateSource(source) {
@@ -693,7 +696,7 @@ export function createApplicationUpdater(options) {
         error: `无法检查更新：${sanitizeUpdateError(error?.message || error)}`,
         updateSource,
       }
-      return await writeStatus(failed, { expectedAttemptId: current.attemptId })
+      return withGitCheckout(await writeStatus(failed, { expectedAttemptId: current.attemptId }))
     }
     const checked = {
       checkPolicy: UPDATE_CHECK_POLICY,
@@ -707,7 +710,7 @@ export function createApplicationUpdater(options) {
       checkSource: version.checkSource, checkWarning: version.checkWarning,
       updateSource,
     }
-    return await writeStatus(checked, { expectedAttemptId: current.attemptId })
+    return withGitCheckout(await writeStatus(checked, { expectedAttemptId: current.attemptId }))
   }
 
   async function start(startOptions = {}) {

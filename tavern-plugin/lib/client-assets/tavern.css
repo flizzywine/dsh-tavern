@@ -3953,6 +3953,9 @@ html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind
 .dsh-tavern-mvu-receipt:is([data-status="partial"], [data-status="error"], [data-status="interrupted"], [data-status="stale"]) { border-color: rgba(220,94,94,.48); background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-secondary); }
 
 /* Sidebar footer: one compact row; status appears only after a check. */
+@media (min-width: 1024px) and (pointer: fine) {
+  html[data-tavern-launcher-updates] .dsh-tavern-update[data-tavern-update-host="cli"] { display: none; }
+}
 .dsh-tavern-update-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .dsh-tavern-update-row > .dsh-tavern-update-identity { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); }
 .dsh-tavern-update-row > .dsh-tavern-update-actions { flex: none; margin-top: 0; }

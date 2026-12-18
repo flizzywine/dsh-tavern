@@ -187,10 +187,17 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
     // An earlier lifecycle event still owns the executor. Installing an MVU
     // transaction now would reject its legitimate writes during context loading,
     // even though dispatch would eventually return busy and defer this attempt.
-    const beforeDispatch = scriptDispatch.status?.(sessionId)
+    const beforeDispatch = scriptDispatch.status?.(sessionId, expectedLifecycleRevision)
     if (beforeDispatch?.busy) {
       await record('runtime-deferred', { availability: beforeDispatch })
       return { updated: false, deferred: true, deferredReason: 'runtime-busy', context: await fullContext(current) }
+    }
+    // Card reloads can advance the saved lifecycle before the page has reloaded
+    // its iframe. Do not reserve a draft based on the old document's readiness.
+    if (Number.isSafeInteger(beforeDispatch?.lifecycleRevision) &&
+      beforeDispatch.lifecycleRevision !== expectedLifecycleRevision) {
+      await record('runtime-deferred', { availability: beforeDispatch, expectedLifecycleRevision })
+      return { updated: false, deferred: true, deferredReason: 'runtime-not-ready', context: await fullContext(current) }
     }
     const originalText = str((message.swipes && message.swipes[swipeId]) ?? message.sourceText ?? message.text)
     const eventId = 'mvu-work:' + randomUUID()
@@ -265,7 +272,7 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
       transaction.executionContext = executionContext
       const lazy = scriptDispatch.supportsContextProjection === true
       const eventContext = lazy ? null : await executionContext()
-      const availability = scriptDispatch.status?.(sessionId)
+      const availability = scriptDispatch.status?.(sessionId, expectedLifecycleRevision)
       const currentSnapshot=hasMvuSnapshot(transaction.draft.messages[messageId].variables?.[swipeId])
       await record('runtime-dispatch', { availability, baseline: { currentSnapshot, priorSnapshot:priorId>=0, usesCurrentFallback:!useCurrentVariables && currentSnapshot && priorId<0, usesFrozenBaseline:useCurrentVariables } })
       async function initializationRejected(error) {
@@ -285,7 +292,10 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
         return { updated: false, deferred: true, deferredReason: 'runtime-not-ready', context: await fullContext(current) }
       }
       const args = variableEdit ? [messageId, command] : useCurrentVariables ? [messageId, { useCurrentVariables: true }] : [messageId]
-      const dispatched = await scriptDispatch.dispatch(sessionId, variableEdit ? 'DSH_VARIABLE_EDIT' : 'MESSAGE_RECEIVED', args, eventContext, { eventId: transaction.eventId, signal: input.signal, ...(lazy ? { contextForBaseline: executionContext } : {}) })
+      const dispatched = await scriptDispatch.dispatch(sessionId, variableEdit ? 'DSH_VARIABLE_EDIT' : 'MESSAGE_RECEIVED', args, eventContext, {
+        eventId: transaction.eventId, signal: input.signal, lifecycleRevision: expectedLifecycleRevision,
+        ...(lazy ? { contextForBaseline: executionContext } : {})
+      })
       await record('runtime-completed', { handled: dispatched.handled === true, timedOut: dispatched.timedOut === true, executionLost: dispatched.executionLost === true, claimTimedOut: dispatched.claimTimedOut === true, phase: dispatched.phase, disposed: dispatched.disposed === true, error: dispatched.error, diagnostics: dispatched.diagnostics || [] })
       if (dispatched.handled !== true) {
         if (dispatched.initializationFailed === true) return await initializationRejected(str(dispatched.error))

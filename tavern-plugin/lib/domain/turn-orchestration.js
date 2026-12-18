@@ -491,6 +491,7 @@ export function createTurnOrchestrator(options) {
     const turn = Math.max(0, Number(input.turn) || 0), requestId = str(input.requestId).trim(), userText = str(input.userText).trim()
     const requestCommit = commitForRequest(chat, requestId)
     if (requestCommit !== null) return { ready: false, duplicate: true, committedTurn: Math.max(0, Number(requestCommit.turn) || 0), mode: chat.mode || 'story', cardName: str(chat.cardName) }
+    const action = preview ? input.replayAction : options.playerActions?.actionFor(input, chat)
     const debugPrefix = parseDebugPrefix(userText)
     let runtimeUserText = userText, reusedRuntimeInput = false, foregroundOperation = null, preparedDamperOutcome = null
     const mode = chat.mode || 'story'
@@ -657,6 +658,7 @@ export function createTurnOrchestrator(options) {
     const pluginSections = Object.hasOwn(input, 'pluginSections') && Array.isArray(input.pluginSections)
       ? clone(input.pluginSections)
       : (typeof options.pluginTurnContext === 'function' ? await options.pluginTurnContext({ gameId: input.sessionId, turn, input: userText, signal: input.signal }).catch(() => []) : [])
+    if (action) pluginSections.push({ owner: action.owner, name: action.name, position: 'last', text: action.prompt })
     if (storyGraphVariableDelta) pluginSections.push({ owner: 'dsh-tavern', name: 'story-graph-variable-delta', position: 'after', text: storyGraphVariableDelta })
     const capabilityUpdate = foregroundWorldBook && typeof options.foregroundCapabilityUpdate === 'function' ? await options.foregroundCapabilityUpdate({ chat, userText: runtimeUserText }) : null
     const source = frameSource(chat, card, foregroundOperation)
@@ -792,7 +794,10 @@ export function createTurnOrchestrator(options) {
   }
 
   async function finalize(input) {
-    const result = await persistFinalized(input)
+    let result
+    try { result = await persistFinalized(input) }
+    catch (error) { options.playerActions?.finish(input, error); throw error }
+    options.playerActions?.finish(input, result.saved && result.reply ? null : new Error('行动未提交，请重试'))
     if (result.saved && result.reply) await options.recordSpeakerColors?.(input.sessionId, result.reply.projectionText)
     return result
   }
@@ -959,6 +964,7 @@ export function createTurnOrchestrator(options) {
       return { saved: true, mode, changed, chatId: chat.id, cardName: chat.cardName, ...(cardPath === '' ? { createdCard: created === null ? null : { path: created.path, name: created.card.name } } : {}) }
     }
 
+    const action = options.playerActions?.actionFor(input, chat, previousMvuVariables, true)
     if (operation === undefined && input.adopt === true) {
       const begun = timeline.apply({ chat, intent: { kind: 'body.begin', turn, userText } })
       chat = begun.chat; operation = chat.timeline.operations[begun.value.operationId]
@@ -1000,6 +1006,7 @@ export function createTurnOrchestrator(options) {
             Object.assign(userMessage, { swipeId: 0, swipes: [userText], variables: [merged] })
             delete draft.pendingOpeningMessageVariables
           }
+          if (action) userMessage.playerActionId = action.requestId
           commitUserMessageRow(draft, placeholder, userMessage)
         }
         delete draft.promptTemplateInput
@@ -1013,6 +1020,7 @@ export function createTurnOrchestrator(options) {
             )
           : []
         const assistantMessage = {
+          ...(action ? { playerAction: action } : {}),
           role: 'assistant', ...replyProse(reply.sourceText, { ...reply, sessionText: assistantText }), displayMode: 'html',
           ...(adopted ? {} : { stagePageVersion: 2 }), ts: now(), native: true, turn,
           ...(pluginBody ? { bodyRegenerationProcessed: true } : {}),
@@ -1066,6 +1074,7 @@ export function createTurnOrchestrator(options) {
   }
 
   async function recordFailure(input) {
+    options.playerActions?.finish(input, new Error(input.message || '正文生成失败，行动未提交'))
     const target = await store.chatForSession(input.sessionId)
     if (target === undefined || isDetachedRegen(target)) return false
     const turn = Math.max(0, Number(input.turn) || 0)
@@ -1099,6 +1108,7 @@ export function createTurnOrchestrator(options) {
   }
 
   async function discard(input) {
+    options.playerActions?.finish(input, new Error('正文生成已停止，行动未提交'))
     const target = await store.chatForSession(input.sessionId)
     if (target === undefined || isDetachedRegen(target)) return false
     const turn = Math.max(0, Number(input.turn) || 0)
@@ -1158,7 +1168,11 @@ export function createTurnOrchestrator(options) {
       if (offered || (chat.usedModTools || []).includes(tool.name)) modTools.push(tool.name)
       if (!offered) replayOnly.add(tool.name)
     }
-    const names = playToolNames({ mode, webSearchEnabled: chat.webSearchEnabled, modTools, storyTools })
+    const foregroundPolicy = isPlayMode(mode) && typeof options.mvuForegroundPolicyFor === 'function'
+      ? await options.mvuForegroundPolicyFor(chat, sessionId).catch(() => null)
+      : null
+    const hideVariableDirectory = foregroundPolicy?.hideDirectory === true
+    const names = playToolNames({ mode, webSearchEnabled: chat.webSearchEnabled, modTools, storyTools, hideVariableDirectory })
     const disabled = new Set(normalizeDisabledForegroundTools(chat.disabledForegroundTools))
     if (bodyMode === 'plugin-direct') disabled.delete(STORY_GENERATE_TOOL_NAME)
     if (bodyMode === 'plugin-tool-call' && disabled.has(STORY_GENERATE_TOOL_NAME)) throw new Error('已选择插件生成正文，但本局禁用了正文生成工具')

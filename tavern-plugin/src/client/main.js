@@ -1434,6 +1434,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/floor-text-measure.js
 
 // @include features/plugin-extensions.js
+// @include features/player-action-draft.js
 
 // @include features/reply-observer.js
 
@@ -1465,6 +1466,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/card-update-dialog.js
 // @include modules/script-card-update.js
 // @include modules/about-dialog.js
+// @include modules/host-compatibility.js
 // @include features/sidebar.js
 
 // @include-image-source masonry-grid.js
@@ -1766,6 +1768,10 @@ function clipReplayCore() {
 				});
 			});
 			if (typeof ctx.provide === "function") ctx.provide("tavernUi", tavernUiExtensions.service);
+			if (typeof ctx.provide === "function") ctx.provide("tavernLauncherUi", {
+				AboutModal: TavernAboutModal,
+				HostCompatibility: TavernLauncherHostCompatibility
+			});
 			// The asset workbench is a plain render endpoint this plugin owns (the library tab body).
 			// Provide it here as well: `dsh-asset-library` injects it, and when only the play session
 			// registered it the library stayed pending until a chat was opened — a pending client entry
@@ -1993,6 +1999,14 @@ function clipReplayCore() {
 			assistantRendererFeature.register({ ctx: ctx, slots: slots });
 			storyTranscriptFeature.register({ ctx: ctx, slots: slots });
 			tavernReplyObserverFeature.register({ ctx: ctx, slots: slots });
+			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register({
+				name: "conversation.input.dock", id: "dsh-tavern-player-action-draft", order: 500
+			}, function (props) {
+				const scope = ctx.sessions.scope(props.sessionId);
+				const conversation = ctx.get("conversation");
+				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
+				return React.createElement(TavernPlayerActionComposer, { sessionId: props.sessionId, input: conversation.input.for(scope) });
+			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({
 					name: "conversation.input.right",

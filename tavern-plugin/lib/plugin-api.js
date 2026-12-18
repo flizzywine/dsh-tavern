@@ -20,6 +20,8 @@ import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
 import { resolveMvuClassification, validateMvuClassification } from './domain/mvu-classification.js'
 import { buildMvuDependencyGraph, compileMvuDerivedGraph, mergeDerivedAutoClassification } from './domain/mvu-derived-graph.js'
 import { validateForegroundHidden, validateForegroundVisible } from './domain/mvu-foreground-visibility.js'
+import { matchMvuVisibilityRule } from './domain/mvu-visibility.js'
+import { pointerSegments } from './domain/mvu-write-gate.js'
 import { matchWorldbookEntrySelector, normalizeWorldbookEntryPatch } from './domain/worldbook-gate.js'
 
 import { VOICE_TEXT_INSTRUCTIONS } from './domain/dialogue-bubbles.js'
@@ -170,6 +172,7 @@ export function createTavernPluginApi(deps) {
   const workbenchTaskEntries = new Map(), guideSources = new Map(), cardImporters = new Map()
   const cardImportTransforms = new Map()
   const gameSettingDefs = new Map(), speechProviders = new Map(), imageProviders = new Map()
+  const playerActions = new Map()
   const pricingProviders = new Map(), mvuSettlementProviders = new Map(), mvuControllers = new Map()
   const galleryProviders = new Map()
   const damperQuestionProviders = new Map(), loaderOrigins = new Map()
@@ -200,7 +203,7 @@ export function createTavernPluginApi(deps) {
 
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
-    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
+    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
@@ -519,10 +522,12 @@ export function createTavernPluginApi(deps) {
     return owned(self, () => { set.add(entry); return () => set.delete(entry) }, 'tavern.' + name + '()')
   }
 
-  function registerTextSection(self, registry, method, dupPrefix, { name, text } = {}) {
+  function registerTextSection(self, registry, method, dupPrefix, { name, text, requestOnly } = {}) {
     const owner = ownerOf(self)
     sectionName(name); textOrFunction(text)
-    return register.call(self, registry, owner + '\u0000' + name, { owner, name, text }, 'tavern.' + method + '()', dupPrefix + ' ' + name + ' 已注册')
+    return register.call(self, registry, owner + '\u0000' + name,
+      { owner, name, text, ...(method === 'candidateSection' && requestOnly === true ? { requestOnly: true } : {}) },
+      'tavern.' + method + '()', dupPrefix + ' ' + name + ' 已注册')
   }
 
   function assertToolModesList(modes) {
@@ -614,6 +619,7 @@ export function createTavernPluginApi(deps) {
         name: 'tavern-plugin:' + entry.owner + ':' + entry.name, owner: entry.owner,
         ...(entry.position === 'before' || entry.position === 'last' ? { position: entry.position } : {}),
         ...(entry.writingReference ? { writingReference: true } : {}),
+        ...(entry.requestOnly ? { requestOnly: true } : {}),
         text: entry.unbounded ? text.trim() : text.trim().slice(0, MAX_SECTION_TEXT)
       }
     }))
@@ -798,6 +804,12 @@ export function createTavernPluginApi(deps) {
     },
 
     hostBehavior(input) { const owner = ownerOf(this); return owned(this, () => hostBehavior.register(owner, input), 'tavern.hostBehavior()') },
+    registerPlayerAction({ name, prepare, receiptPaths } = {}) {
+      const owner = ownerOf(this)
+      if (typeof name !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(name) || typeof prepare !== 'function') throw new TypeError('行动需要有效的 name 和 prepare')
+      if (receiptPaths !== undefined && typeof receiptPaths !== 'function') throw new TypeError('receiptPaths 必须是函数')
+      return register.call(this, playerActions, owner + '\u0000' + name, { owner, prepare, receiptPaths }, 'tavern.registerPlayerAction()', '行动已注册')
+    },
     gameMode(input) { const owner = ownerOf(this); return owned(this, () => gameModes.register(owner, input), 'tavern.gameMode()') },
 
     get gameModeHandoff() {
@@ -863,7 +875,9 @@ export function createTavernPluginApi(deps) {
       foregroundVisible,
       hideCodeUpdatesFromForeground,
       hideAllUpdatesFromForeground,
-      foregroundVariableUpdates
+      foregroundVariableUpdates,
+      hideDirectoryFromForeground,
+      foregroundVariableDirectory
     } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
@@ -878,8 +892,10 @@ export function createTavernPluginApi(deps) {
         && hideCodeUpdatesFromForeground === undefined
         && hideAllUpdatesFromForeground === undefined
         && foregroundVariableUpdates === undefined
+        && hideDirectoryFromForeground === undefined
+        && foregroundVariableDirectory === undefined
       ) {
-        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive、foregroundHidden、foregroundVisible、hideCodeUpdatesFromForeground 或 hideAllUpdatesFromForeground 之一')
+        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive、foregroundHidden、foregroundVisible、hideCodeUpdatesFromForeground、hideAllUpdatesFromForeground 或 hideDirectoryFromForeground 之一')
       }
       let normalizedClassification = null
       if (classification !== undefined && classification !== null) {
@@ -916,6 +932,15 @@ export function createTavernPluginApi(deps) {
       const resolvedHideAllUpdates = typeof hideAllUpdatesFromForeground === 'boolean'
         ? hideAllUpdatesFromForeground
         : (typeof foregroundVariableUpdates === 'boolean' ? !foregroundVariableUpdates : undefined)
+      if (hideDirectoryFromForeground !== undefined && typeof hideDirectoryFromForeground !== 'boolean') {
+        throw new TypeError('hideDirectoryFromForeground 必须是布尔值')
+      }
+      if (foregroundVariableDirectory !== undefined && typeof foregroundVariableDirectory !== 'boolean') {
+        throw new TypeError('foregroundVariableDirectory 必须是布尔值')
+      }
+      const resolvedHideDirectory = typeof hideDirectoryFromForeground === 'boolean'
+        ? hideDirectoryFromForeground
+        : (typeof foregroundVariableDirectory === 'boolean' ? !foregroundVariableDirectory : undefined)
       if (modulate !== undefined && typeof modulate !== 'function') throw new TypeError('modulate 必须是函数')
       if (tick !== undefined && typeof tick !== 'function') throw new TypeError('tick 必须是函数')
       if (derive !== undefined && typeof derive !== 'function') throw new TypeError('derive 必须是函数')
@@ -933,6 +958,7 @@ export function createTavernPluginApi(deps) {
           foregroundVisible: normalizedForegroundVisible,
           hideCodeUpdatesFromForeground: typeof hideCodeUpdatesFromForeground === 'boolean' ? hideCodeUpdatesFromForeground : undefined,
           hideAllUpdatesFromForeground: resolvedHideAllUpdates,
+          hideDirectoryFromForeground: resolvedHideDirectory,
           modulate: modulate || null,
           tick: tick || null,
           derive: derive || null
@@ -1195,12 +1221,13 @@ export function createTavernPluginApi(deps) {
       return record ? { turn: record.turn, textVersion: record.key, data: structuredClone(record.data) } : null
     },
 
-    async publishOutput({ gameId, turn, name, value } = {}) {
+    async publishOutput({ gameId, turn, name, textVersion, value } = {}) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !OWN_EVENT_NAME.test(name)) throw new Error('产出名只能用小写字母、数字、点、下划线和连字符，最多 64 个字符')
       const game = await requireGame(gameId), at = positiveTurn(turn)
       const key = await deps.currentKey(game.sessionId, at)
       if (!key) throw fail('这一轮不存在', 'TAVERN_PLUGIN_TURN_UNAVAILABLE')
+      if (textVersion !== undefined && key !== textVersion) throw fail('产出的正文版本已变化', 'TAVERN_PLUGIN_STALE_VERSION')
       if (value === undefined) throw new TypeError('value 不能省略；要清除请传 null')
       if (JSON.stringify(value).length > MAX_OUTPUT) throw new Error('产出最多 64 KB')
       await deps.data.saveTurn({ chatId: game.chatId, owner: outputOwner(owner, name), turn: at, key, data: value })
@@ -2582,13 +2609,17 @@ export function createTavernPluginApi(deps) {
       .map(g => ({ ...g, text: g.text.slice(0, 2000) }))
   }
 
-  async function turnContext({ gameId, turn, input, target = 'story', subject, signal, storyTurn }) {
+  async function turnContext({ gameId, turn, input, target = 'story', subject, signal, storyTurn, foregroundCandidates }) {
     const sectionCandidates = Array.from(turnSections.values()).filter(e => (e.target || 'story') === (target || 'story'))
     const sourceCandidates = Array.from(worldbookSources.values()).filter(e => e.target === target)
     if (!sectionCandidates.length && !sourceCandidates.length) return []
     const context = { gameId, turn, input: String(input || ''), ...(target === 'story' ? {} : { target, subject }) }
     const disabled = await disabledForEntries(gameId, [...sectionCandidates, ...sourceCandidates])
-    const result = await collectSections(turnSections, Number.isSafeInteger(storyTurn) ? { ...context, storyTurn } : context, '本轮上下文段落', disabled, signal)
+    const result = await collectSections(turnSections, {
+      ...context,
+      ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {}),
+      ...(foregroundCandidates === true ? { foregroundCandidates: true } : {}),
+    }, '本轮上下文段落', disabled, signal)
     const sourceSections = await Promise.all(sourceCandidates.filter(e => !disabled.has(e.owner)).sort(byOwnerName).map(async source => {
       let entries
       try { entries = await bounded(source.entries(structuredClone(context)), '世界书来源') }
@@ -2645,9 +2676,12 @@ export function createTavernPluginApi(deps) {
   }
 
   const candidate = Object.freeze({
-    async sections({ gameId, turn }) {
-      const entries = Array.from(candidateSections.values())
-      return entries.length ? collectSections(candidateSections, { gameId, turn }, '候选说明段落', await disabledForEntries(gameId, entries)) : []
+    async sections({ gameId, turn, source, settledReply = null }) {
+      const registry = source === 'background' ? candidateSections
+        : new Map([...candidateSections].filter(([, entry]) => !entry.requestOnly))
+      const entries = Array.from(registry.values())
+      return entries.length ? collectSections(registry, { gameId, turn, source, settledReply },
+        '候选说明段落', await disabledForEntries(gameId, entries)) : []
     }
   })
 
@@ -2791,6 +2825,54 @@ export function createTavernPluginApi(deps) {
 
   const mvuProviderRegistered = owner => typeof owner === 'string' && Array.from(mvuSettlementProviders.values()).some(e => e.owner === owner)
 
+  async function preparePlayerAction({ gameId, owner, name, payload, requestId }) {
+    const key = owner + '\u0000' + name
+    const entry = playerActions.get(key)
+    if (!entry) throw new Error('行动未注册或已卸载')
+    await requireEnabledGame(owner, gameId)
+    const { turn, textVersion, busy, settled } = await turnState(gameId)
+    if (busy || (turn && !settled)) throw new Error('请等待正文和结算完成')
+    if (payload?.turn !== turn || (payload.textVersion || null) !== (textVersion || null)) throw new Error('行动版本已变化，请刷新后重新确认')
+    const material = turn ? await requireTurn(gameId, turn) : null
+    if (material && material.key !== textVersion) throw new Error('行动版本已变化')
+    const variables = material ? await deps.readVariables(material) : null
+    const state = { turn, textVersion, variables: structuredClone(variables) }
+    const result = await bounded(entry.prepare({ gameId, requestId, payload: structuredClone(payload), state }), '玩家行动 ' + name)
+    return { result, variables, current: () => playerActions.get(key) === entry }
+  }
+
+  async function variableReceiptAction({ gameId, turn, diagnosticId, owners }) {
+    if (!Number.isSafeInteger(turn) || turn < 1 || typeof diagnosticId !== 'string' || !diagnosticId ||
+      !Array.isArray(owners) || !owners.some(owner => typeof owner === 'string')) return null
+    const { own } = await choicesFor(gameId)
+    if (!owners.some(owner => own.has(owner))) return null
+    const material = await readableTurn(gameId, turn)
+    if (!material) return null
+    const saved = await deps.readReceiptAction(material, diagnosticId)
+    if (!saved || !own.has(saved.action.owner) || !owners.includes(saved.action.owner)) return null
+    const { owner, name, data } = saved.action
+    const key = owner + '\u0000' + name
+    const entry = playerActions.get(key)
+    if (!entry?.receiptPaths) return null
+    const visibility = await deps.readReceiptVisibility(material)
+    const paths = entry.receiptPaths({ data: structuredClone(data) })
+    if (typeof paths?.then === 'function') { Promise.resolve(paths).catch(() => {}); return null }
+    if (!Array.isArray(paths) || paths.length > 64) return null
+    const values = {}
+    for (const pointer of paths) {
+      if (typeof pointer !== 'string' || !pointer.startsWith('/stat_data/') || pointer.length > 1024 ||
+        /~(?![01])/.test(pointer) || matchMvuVisibilityRule(visibility, pointer, null)) continue
+      const segments = pointerSegments(pointer).slice(1)
+      if (segments.some(segment => !segment || segment.startsWith('$'))) continue
+      const value = segments.reduce((node, segment) => node && typeof node === 'object' &&
+        Object.hasOwn(node, segment) ? node[segment] : undefined, saved.statData)
+      if (value === null || typeof value === 'boolean' || Number.isFinite(value) ||
+        (typeof value === 'string' && value.length <= 4096)) values[pointer] = value
+    }
+    if (playerActions.get(key) !== entry || !Object.keys(values).length) return null
+    return { owner, name, values }
+  }
+
   async function mvuControllersFor(gameId) {
     if (!mvuControllers.size) return []
     const choices = await choicesFor(gameId)
@@ -2807,6 +2889,7 @@ export function createTavernPluginApi(deps) {
         foregroundVisible: Array.isArray(e.foregroundVisible) ? [...e.foregroundVisible] : null,
         ...(typeof e.hideCodeUpdatesFromForeground === 'boolean' ? { hideCodeUpdatesFromForeground: e.hideCodeUpdatesFromForeground } : {}),
         ...(typeof e.hideAllUpdatesFromForeground === 'boolean' ? { hideAllUpdatesFromForeground: e.hideAllUpdatesFromForeground } : {}),
+        ...(typeof e.hideDirectoryFromForeground === 'boolean' ? { hideDirectoryFromForeground: e.hideDirectoryFromForeground } : {}),
         modulate: e.modulate,
         tick: e.tick,
         derive: e.derive
@@ -2947,7 +3030,7 @@ export function createTavernPluginApi(deps) {
 
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
-    mvuProvider, mvuProviderActive, mvuProviderRegistered, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
+    mvuProvider, mvuProviderActive, mvuProviderRegistered, preparePlayerAction, variableReceiptAction, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
     toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,

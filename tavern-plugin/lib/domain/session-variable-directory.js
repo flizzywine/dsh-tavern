@@ -99,6 +99,7 @@ export function projectVariableDirectorySection(section, chat, foregroundPolicy 
   if (!section || typeof section.text !== 'string' || !chat || !['story', 'script'].includes(chat?.mode || 'story')) {
     return section || null
   }
+  if (foregroundPolicy?.hideDirectory === true) return null
   const { known, statData } = currentVariableDirectoryState(chat)
   if (!known) return section
   if (!statData) return null
@@ -141,6 +142,7 @@ export function variableDirectoryOpen(session) {
 
 /** Freeze discovery once; current values remain available through the read tool. */
 export function ensureSessionVariableDirectory(session, chat, foregroundPolicy = null) {
+  if (foregroundPolicy?.hideDirectory === true) return null
   if (!['story', 'script'].includes(chat?.mode || 'story') || !variableDirectoryOpen(session)) return null
   const { statData: state } = currentVariableDirectoryState(chat)
   if (!state) return null

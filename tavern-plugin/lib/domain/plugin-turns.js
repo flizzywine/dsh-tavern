@@ -84,6 +84,15 @@ export function createPluginTurnReader(deps) {
       : ((await deps.fullChat(turn.sessionId))?.messages || []).find(message => message?.role === 'assistant' && storyTurnOf(message) === turn.turn)
   }
 
+  async function readReceiptAction(turn, diagnosticId) {
+    const row = await turnRow(turn)
+    const receipt = row?.mvu?.receipt
+    if (row?.role !== 'assistant' || storyTurnOf(row) !== turn.turn || row.mvu?.pending === true
+      || receipt?.diagnosticId !== diagnosticId || !['updated', 'partial'].includes(receipt?.status)) return null
+    const variables = row.variables?.[Math.max(0, Number(row.swipeId) || 0)]
+    return row.playerAction && variables?.stat_data ? { action: row.playerAction, statData: variables.stat_data } : null
+  }
+
   // Message variables of the shown version after settlement (MVU data under stat_data).
   async function readVariables(turn) {
     const row = await turnRow(turn)
@@ -190,6 +199,7 @@ export function createPluginTurnReader(deps) {
     // The latest turn while its settlement is still to come (plugin tasks that run before it).
     readPendingTurn: sessionId => material(sessionId, undefined, { requireLatest: true, allowPending: true }),
     readCardContext,
+    readReceiptAction,
     readVariables
   })
 }

@@ -407,6 +407,13 @@ export function createPluginApiBridge({
       },
     },
     ...pluginTurns,
+    async readReceiptVisibility(turn) {
+      const chat = await chatHeaderForSession(turn.sessionId, ['cardPath', 'cardId', 'cardDefinitionSnapshot', 'mvuVisibility', 'mvu.visibility'])
+      if (!chat || chat.cardPath !== turn.card.path) throw new Error('Receipt card changed')
+      const extensions = await readCardExtensions(chat.cardPath || chat.cardId, chat)
+      if (!extensions) throw new Error('Receipt card unavailable')
+      return extensions.mvuVisibility ?? chat.mvuVisibility ?? chat.mvu?.visibility ?? null
+    },
     readReplyPrefix,
     async readStreamingTurn(sessionId) {
       const [header, latest] = await Promise.all([

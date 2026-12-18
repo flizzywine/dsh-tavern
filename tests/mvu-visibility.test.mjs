@@ -324,7 +324,9 @@ test('客户端变量回执弹窗与气泡回执渲染三种隐藏模式，无�
   const receiptUiSource = readFileSync(path.join(root, 'tavern-plugin/src/client/variable-receipt.js'), 'utf8')
   const h = (type, props, ...children) => ({ type, props: props || {}, children })
   const ReactMock = { createElement: h, useState: v => [v, () => {}] }
-  const { VariableReceipt } = new Function('React', visSource + '\n' + receiptUiSource + '\nreturn { VariableReceipt };')(ReactMock)
+  ReactMock.useEffect = () => {}
+  const { VariableReceipt } = new Function('React', 'useTavernUiExtensions', 'tavernUiExtensions',
+    visSource + '\n' + receiptUiSource + '\nreturn { VariableReceipt };')(ReactMock, () => 0, { variableReceiptSummaries: () => [] })
 
   function textOf(node) {
     if (Array.isArray(node)) return node.map(textOf).join(' ')

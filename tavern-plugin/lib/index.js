@@ -45,6 +45,7 @@ import { registerAndroidNativeEventBridge } from './android-native-events.js'
 import { isSurfaceEditTurn } from './domain/session-events.js'
 import { createNarrativeDamper } from './domain/narrative-damper.js'
 import { createDamperSettings } from './domain/damper-settings.js'
+import { createPlayerActions } from './domain/player-actions.js'
 import { registerGameplayTools } from './tools/gameplay.js'
 import { cardGoverns, cardOffer, cardVariableRules, cardWriteGate, modTools } from './mod-tools.js'
 import { settleToolResults, toolResultTexts, toolSettlementContext } from './domain/tool-settlement-context.js'
@@ -2226,6 +2227,7 @@ export async function apply(ctx, config) {
   })
   const candidateGenerator = createCandidateGenerator({
     sessionFor: sessionId => sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session,
+    replyTextVersion: pluginTurns.currentKey,
     requestAnchor: contextHost.requestAnchor,
     expandedCandidates: readExpandedCandidates,
     followScriptBinding: boundScriptActivation.followForCandidates,
@@ -2470,7 +2472,24 @@ export async function apply(ctx, config) {
 
   const prepStage = (name, operation) => requestPerformance.stage(name, operation)
   const saveSpeakerColors = createSpeakerColorWriter({updateHeader:updateChatHeader, readConfig:path => dialogueBubbles.read(path)})
+  const actionFields = ['cardPath', 'timeline.branchId', 'timeline.revision', 'tavernHelperLifecycleRevision']
+  const playerActions = createPlayerActions({
+    async read(sessionId, requestId) {
+      // Look for a committed receipt without loading prose, variables or display assets.
+      const selected = await boundedHistory.forSession(sessionId, {
+        headerFields: actionFields, messageFields: ['role', 'playerAction'],
+        enough: rows => rows.some(row => row.role === 'assistant' && row.playerAction?.requestId === requestId)
+      })
+      return selected?.chat ?? readOnlyChatForSession(sessionId)
+    },
+    readHeader: sessionId => chatHeaderForSession(sessionId, actionFields),
+    prepare: pluginApi.preparePlayerAction,
+    prompt: (sessionId, requestId, text) => ctx.get('sessionController').prompt({
+      sessionId, requestId, content: [{ type: 'text', text }], mode: 'followup'
+    }, new AbortController().signal)
+  })
   const turnOrchestrator = createTurnOrchestrator({
+    playerActions,
     recordSpeakerColors: (sessionId, text) => containStage('speaker-colors', async () => {
       const speakers = parseBubbles(text).filter(row => row.kind === 'bubble')
       if (speakers.length) await saveSpeakerColors(await chatHeaderForSession(sessionId, ['cardPath']), speakers)
@@ -2487,6 +2506,7 @@ export async function apply(ctx, config) {
     historyLayout: resolveActiveHistoryLayout,
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
     cardOffer: async chat => { const card = await readChatCard(chat); return tool => cardOffer(tool, card) },
+    mvuForegroundPolicyFor,
     modTools,
     store: {
       chatForSession,
@@ -3126,6 +3146,7 @@ export async function apply(ctx, config) {
       get conversationRegistry() { return conversationRegistry }, uploads, transferExports,
     }),
     createPlayHandlers({
+      playerActions,
       agentCompaction: configureAgentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow,
       pluginApi, bodyEditor, branchOrigin, polishPrereview, polishRecords, polishReviewer, cardUpdates,
       candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings,

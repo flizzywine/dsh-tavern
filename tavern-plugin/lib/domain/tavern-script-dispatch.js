@@ -73,7 +73,11 @@ export function createTavernScriptDispatch(options = {}) {
     return true
   }
 
-  function touch(sessionId, runtimeId = 'legacy', ready = false, initializationError = '') {
+  function sameLifecycle(expected, actual) {
+    return !Number.isSafeInteger(expected) || !Number.isSafeInteger(actual) || expected === actual
+  }
+
+  function touch(sessionId, runtimeId = 'legacy', ready = false, initializationError = '', lifecycleRevision) {
     const id = str(sessionId)
     const owner = str(runtimeId)
     if (id === '' || owner === '') return false
@@ -82,16 +86,20 @@ export function createTavernScriptDispatch(options = {}) {
     // depend on the session: the page in front of the player, else the server).
     if (current && current.owner !== owner && now() - current.seenAt <= presenceTtlMs
       && !(priority(owner, id) > priority(current.owner, id) && !records.has(id))) return false
-    const wasReady = Boolean(current && current.owner === owner && now() - current.seenAt <= presenceTtlMs && current.ready === true)
+    const runtimeRevision = Number.isSafeInteger(lifecycleRevision) ? lifecycleRevision
+      : current?.owner === owner ? current.lifecycleRevision : undefined
+    const wasReady = Boolean(current && current.owner === owner && current.lifecycleRevision === runtimeRevision && now() - current.seenAt <= presenceTtlMs && current.ready === true)
     const error = redactDiagnostic(str(initializationError).slice(0, 4000)).trim()
     ready = ready === true && error === ''
-    presence.set(id, { owner, seenAt: now(), ready, ...(error ? { initializationError: error } : {}) })
-    if (error) {
-      const record = records.get(id)
-      if (record) resolveRecord(id, record, { handled: false, initializationFailed: true, error, args: clone(record.event.args) })
+    presence.set(id, { owner, seenAt: now(), ready, lifecycleRevision: runtimeRevision, ...(error ? { initializationError: error } : {}) })
+    const record = records.get(id)
+    if (record && !sameLifecycle(record.lifecycleRevision, runtimeRevision)) {
+      resolveRecord(id, record, { handled: false, unavailable: true, phase: record.phase, args: clone(record.event.args) })
+    } else if (record && error) {
+      resolveRecord(id, record, { handled: false, initializationFailed: true, error, args: clone(record.event.args) })
     }
     if (ready && !wasReady) publishReady(id)
-    if ((ready && !wasReady) || (error && (!current || current.owner !== owner || now() - current.seenAt > presenceTtlMs || current.initializationError !== error))) {
+    if ((ready && !wasReady) || (error && (!current || current.owner !== owner || current.lifecycleRevision !== runtimeRevision || now() - current.seenAt > presenceTtlMs || current.initializationError !== error))) {
       for (const listener of settledListeners) { try { listener(id) } catch {} }
     }
     return true
@@ -104,9 +112,9 @@ export function createTavernScriptDispatch(options = {}) {
     return requireReady !== true || current.ready === true
   }
 
-  function claim(sessionId, runtimeId = 'legacy', ready = false, initializationError = '', omitContext = false) {
+  function claim(sessionId, runtimeId = 'legacy', ready = false, initializationError = '', omitContext = false, lifecycleRevision) {
     const id = str(sessionId)
-    if (!touch(id, runtimeId, ready, initializationError)) return { active: false, ready: false, event: null }
+    if (!touch(id, runtimeId, ready, initializationError, lifecycleRevision)) return { active: false, ready: false, event: null }
     const runtime = presence.get(id)
     const record = records.get(id)
     if (!runtime.ready || !record) return { active: true, ready: runtime.ready === true, event: null }
@@ -135,7 +143,7 @@ export function createTavernScriptDispatch(options = {}) {
   }
 
   async function claimWithContext(sessionId, runtimeId, ready, initializationError, baseline) {
-    const offered = claim(sessionId, runtimeId, ready, initializationError, true)
+    const offered = claim(sessionId, runtimeId, ready, initializationError, true, baseline?.lifecycleRevision)
     if (!offered.event) return offered
     const record = records.get(str(sessionId))
     const context = record.contextForBaseline ? await record.contextForBaseline(baseline) : clone(record.event.context)
@@ -188,13 +196,13 @@ export function createTavernScriptDispatch(options = {}) {
   async function dispatch(sessionId, name, args = [], context = null, work = {}) {
     const id = str(sessionId)
     if (work.signal?.aborted) return { handled: false, disposed: true, args: clone(args) }
-    const state = status(id)
+    const state = status(id, work.lifecycleRevision)
     if (state.initializationError) return { handled: false, initializationFailed: true, error: state.initializationError, args: clone(args) }
     // A host-confirmed creation event is registered before a page has claimed
     // ownership. Keeping it queued (rather than dropping it) lets the first
     // ready executor claim it under the normal lease/receipt protocol.
     const queueForReady = work.queueWhenUnavailable === true
-    if (id === '' || (!available(id, '', true) && !queueForReady)) {
+    if (id === '' || (!state.ready && !queueForReady)) {
       if (id !== '' && onUnavailableDispatch) {
         try { onUnavailableDispatch(id) } catch {}
       }
@@ -208,7 +216,8 @@ export function createTavernScriptDispatch(options = {}) {
       context: clone(context)
     }
     return await new Promise(function (resolve) {
-      const record = { event, contextForBaseline: work.contextForBaseline, resolve, phase: 'queued', offeredTo: '', leaseToken: '', claimTimer: null, offerTimer: null, executionTimer: null }
+      const record = { event, contextForBaseline: work.contextForBaseline, lifecycleRevision: work.lifecycleRevision,
+        resolve, phase: 'queued', offeredTo: '', leaseToken: '', claimTimer: null, offerTimer: null, executionTimer: null }
       record.claimTimer = setTimeout(function () {
         // A runtime that stays "ready" but cannot claim signalled work is no
         // longer a usable lease. Keeping that stale presence makes settlement
@@ -266,12 +275,14 @@ export function createTavernScriptDispatch(options = {}) {
     return resolveRecord(id, record, { handled: false, disposed: true, phase: record.phase, args: clone(record.event.args) })
   }
 
-  function status(sessionId) {
+  function status(sessionId, lifecycleRevision) {
     const current = presence.get(str(sessionId))
     const present = Boolean(current && now() - current.seenAt <= presenceTtlMs)
     const record = records.get(str(sessionId))
-    return { present, ready: present && current.ready === true, busy: Boolean(record), phase: record ? record.phase : 'idle',
-      ...(present && current.initializationError ? { initializationError: current.initializationError } : {}) }
+    const currentLifecycle = present && sameLifecycle(lifecycleRevision, current.lifecycleRevision)
+    return { present, ready: currentLifecycle && current.ready === true, busy: Boolean(record), phase: record ? record.phase : 'idle',
+      ...(present && Number.isSafeInteger(current.lifecycleRevision) ? { lifecycleRevision: current.lifecycleRevision } : {}),
+      ...(currentLifecycle && current.initializationError ? { initializationError: current.initializationError } : {}) }
   }
 
   return Object.freeze({ supportsContextProjection: true, touch, available, claim, claimWithContext, start, workState, complete, dispatch, cancel, waitUntilReady, subscribeReady, subscribeSettled, dispose, status })

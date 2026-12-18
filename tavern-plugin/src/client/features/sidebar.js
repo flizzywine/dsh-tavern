@@ -1,5 +1,4 @@
 		function createTavernShellFeatureModule() {
-		// @include modules/host-compatibility.js
 		// @include modules/auto-open-tabs.js
 		// Entering a game opens its settings and status tabs (the 「进入游戏时打开酒馆状态」 setting, on by default).
 		// Only a switch to another game reopens them: readiness flickers while the session list refreshes
@@ -2515,6 +2514,7 @@
 					}, aboutButtonLabel))
 				: h("div", {
 					className: "dsh-tavern-update",
+					"data-tavern-update-host": updateStatus.host,
 					onDragOver: function (event) { if (offlineImportAllowed) event.preventDefault(); },
 					onDrop: function (event) {
 						event.preventDefault();

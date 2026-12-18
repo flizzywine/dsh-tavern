@@ -6,6 +6,25 @@
 
 新增界面不必为读局面或取素材更换入口。要查各入口的 `capabilities`、新旧返回值区别和两个可运行示例，用 `tavern_read_skill_reference` 读取 `stage` 技能的 `references/page-contract.md`，看「按界面取用能力」。普通侧栏不会继承同一插件在舞台上的权限；旧的 `render`、`stage.hud` 与卡页接口继续可用。
 
+## `stageAction({ gameId, name, payload, requestId, label, details? })`
+
+在当前游玩输入区的光标处加入一段可整段删除的行动文字，并聚焦输入框。参数沿用 `submitAction`，另加卡片上显示的纯文本 `label`，可通过 `details` 提供点击后展开的明细。同步返回 `true`，每个输入框可暂存一个行动。玩家可用原发送键只发行动，或随前后的文字一起发送。发送时宿主重新校验行动和轮次，在相同位置写入经校验的行动结果。
+
+## `registerVariableReceiptSummary(summarize)`
+
+给绑定了当前人物卡的插件注册楼层变量摘要。回调同步接收 `{ turn, changes, playerAction? }`，注册随插件卸载撤销，也可调用返回的注销函数。
+
+```js
+ctx.tavernUi.registerVariableReceiptSummary?.(({ changes }) => {
+  const balance = changes.find(change => change.path === '/stat_data/钱包/余额')
+  return balance ? { text: '余额 ' + balance.before + ' → ' + balance.after, coveredPaths: [balance.path] } : null
+})
+```
+
+`changes` 是这一楼可见的正式变量变化，每项提供 `{ path, before, after, operation }`。路径为 JSON Pointer，值为弹窗的预览文本。返回 `{ text, coveredPaths }` 时，宿主显示纯文本，并将精确匹配的变化收进可展开的明细。返回 `null` 或抛错时，宿主继续显示原始变化。多个绑定插件注册时，采用第一个适用于该楼的摘要。
+
+已有 `tavern.registerPlayerAction({ name, prepare })` 可选传入同步的 `receiptPaths({ data })`，返回所需的 `/stat_data/…` 指针数组。宿主从所查看楼层的结算快照读取每个指针的可见标量，并只向同一行动所属插件提供 `playerAction: { name, values }`，其中 `values` 以指针为键。回调可能先收到变化，随后再收到行动投影。旧收据、失败结算或权限不足时，`playerAction` 可能缺省。
+
 ## `registerGameModeView({ name, render, presentation?, lobby? })`
 
 为宿主侧 `gameMode` 注册玩法界面，两端插件归属和 `name` 必须一致。注册随插件卸载撤销。
@@ -419,6 +438,12 @@ ctx.tavernUi.registerComposerTool({
 - 状态（已启用、正在跑、出错）用图标本身表达：加个小圆点或换图标，不要再展开成一行文字。
 - 活动面板展开时宿主要把这一行收起来（`hidden`），所以承载的功能要能在别处完整操作；点击后用 `openPanel()` 打开完整界面。
 - 宿主版本低于第 10 版时这个方法是 `undefined`：插件应退回 `registerComposerSlot`，不要直接调用。
+
+## `submitAction({ gameId, name, payload, requestId })`
+
+配合同一插件在服务端注册的 `registerPlayerAction` 使用。旧版没有此方法时禁用确认按钮。展示预览时记录本局的 `turn` 和 `textVersion`，确认时随选择一起放入 `payload`。每次确认生成唯一 `requestId`，等待期间禁用重复提交。取消预览不调用此接口。
+
+Promise 在玩家输入、正文与行动一起保存后返回 `{ ok: true, requestId, text, data }`。后台结算另行完成，用 `watchTurnState` 观察。断线或超时用相同请求号和原参数重试，已提交的行动直接返回原结果。版本过期时刷新预览并重新确认。正文已保存但后台失败时只重试结算。已提交的行动输入不能改写，要更换行动请先回退。
 
 ## `setInput({ gameId, text })`、`submitInput({ gameId, text })`（第 2 版）
 

@@ -109,9 +109,11 @@ ctx.tavern.settlementTool({
 - 插件加载时声明工具。每次开始后台结算时，按本局的插件和工具开关更新工具清单；局中开启的工具从下一次结算起可用，不需要新开后台会话。关闭的工具即使已列在正在进行的结算里，执行时也会被拒绝。
 - 结算任务只列出本次提供给模型的插件工具，并标明哪些为必交。卡内插件的工具只出现在它那张卡的局里，别的卡的局里看不到，也调用不了。
 
-## `candidateSection({ name, text })`（第 2 版）
+## `candidateSection({ name, text, requestOnly? })`（第 2 版）
 
-往后台**候选**任务（生成下一步行动选项）里加一段要求，例如「至少给一个探索类选项」。`text` 是字符串或函数，函数收到 `{ gameId, turn }`。出错时跳过，候选照常生成。
+往候选任务里加一段文字。`text` 是字符串或函数，函数收到 `{ gameId, turn, source, settledReply }`。独立候选的 `source` 为 `background`，随正文生成候选时为 `foreground`。独立候选能确认目标回复当前版本的结算快照时，`settledReply` 提供 `{ messageId, swipeId, variables, textVersion }`，其余情况为 `null`。正文和随文候选共用同一份内容时，可在 `turnSection` 只注入一次。随文候选开启时，该回调额外收到 `foregroundCandidates: true`。
+
+设置 `requestOnly: true` 后，只给独立候选的本次模型请求添文字。这段文字不会保存到可延续的后台会话中。临时插件候选不会调用候选段落。回调出错时跳过该段，候选照常生成。
 
 ## `compactionSection({ name, text })`（第 2 版）
 

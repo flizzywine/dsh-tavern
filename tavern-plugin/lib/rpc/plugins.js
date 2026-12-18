@@ -95,5 +95,11 @@ export function createPluginHandlers(deps) {
     async pluginTurnState(args) {
       return { state: await pluginApi.turnState(args && args.sessionId) }
     },
+    async pluginVariableReceiptAction(args) {
+      const action = await pluginApi.variableReceiptAction({
+        gameId: args?.sessionId, turn: args?.turn, diagnosticId: args?.diagnosticId, owners: args?.owners
+      })
+      return { action }
+    },
   }
 }

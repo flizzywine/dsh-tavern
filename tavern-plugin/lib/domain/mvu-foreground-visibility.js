@@ -1,6 +1,7 @@
 // Unified foreground MVU visibility policy.
 // Merges plugin controller `foregroundHidden` / `foregroundVisible` /
-// `hideCodeUpdatesFromForeground` / `hideAllUpdatesFromForeground`,
+// `hideCodeUpdatesFromForeground` / `hideAllUpdatesFromForeground` /
+// `hideDirectoryFromForeground`,
 // card `extensions.dsh_tavern.mvuVisibility` ("unlisted" / "hidden"), and
 // code-only / derived variable classification for foreground LLM filtering.
 // Pure domain module: never mutates authoritative stat_data, receipts, or status bars.
@@ -130,7 +131,9 @@ export function buildMvuForegroundPolicy({
   classification = null,
   hideCodeUpdatesFromForeground = undefined,
   hideAllUpdatesFromForeground = undefined,
-  foregroundVariableUpdates = undefined
+  foregroundVariableUpdates = undefined,
+  hideDirectoryFromForeground = undefined,
+  foregroundVariableDirectory = undefined
 } = {}) {
   const hiddenSet = new Set()
   const visibleSet = new Set()
@@ -163,6 +166,7 @@ export function buildMvuForegroundPolicy({
 
   let hideCodeUpdates = true
   let hideAllUpdates = false
+  let hideDirectory = false
   if (Array.isArray(controllers)) {
     for (const controller of controllers) {
       if (typeof controller?.hideCodeUpdatesFromForeground === 'boolean') {
@@ -172,6 +176,11 @@ export function buildMvuForegroundPolicy({
         hideAllUpdates = controller.hideAllUpdatesFromForeground
       } else if (typeof controller?.foregroundVariableUpdates === 'boolean') {
         hideAllUpdates = !controller.foregroundVariableUpdates
+      }
+      if (typeof controller?.hideDirectoryFromForeground === 'boolean') {
+        hideDirectory = controller.hideDirectoryFromForeground
+      } else if (typeof controller?.foregroundVariableDirectory === 'boolean') {
+        hideDirectory = !controller.foregroundVariableDirectory
       }
     }
   }
@@ -184,11 +193,17 @@ export function buildMvuForegroundPolicy({
   if (typeof hideAllUpdatesFromForeground === 'boolean') {
     hideAllUpdates = hideAllUpdatesFromForeground
   }
+  if (typeof foregroundVariableDirectory === 'boolean') {
+    hideDirectory = !foregroundVariableDirectory
+  }
+  if (typeof hideDirectoryFromForeground === 'boolean') {
+    hideDirectory = hideDirectoryFromForeground
+  }
 
   const hasCodeOnlyHidden = hasCodeOnlyRules(mergedClassification)
   const hasHidden = compiledHidden.length > 0 || Boolean(unlistedVisibility) || hasCodeOnlyHidden
   const hasCodeUpdateFilter = hideCodeUpdates && hasCodeOnlyHidden
-  if (!hasHidden && !hasCodeUpdateFilter && !hideAllUpdates) return null
+  if (!hasHidden && !hasCodeUpdateFilter && !hideAllUpdates && !hideDirectory) return null
 
   return {
     __mvuForegroundPolicy: true,
@@ -200,6 +215,7 @@ export function buildMvuForegroundPolicy({
     classification: mergedClassification,
     hideCodeUpdates,
     hideAllUpdates,
+    hideDirectory,
     hasCodeOnlyHidden,
     hasHidden,
     hasCodeUpdateFilter
@@ -212,6 +228,10 @@ export function hasForegroundHiddenRules(policy) {
 
 export function hasForegroundUpdateFilterRules(policy) {
   return Boolean(policy && (policy.hideAllUpdates || policy.hasHidden || policy.hasCodeUpdateFilter))
+}
+
+export function isDirectoryHiddenFromForeground(policy) {
+  return Boolean(policy && policy.hideDirectory === true)
 }
 
 function matchesPatternList(compiledPatterns, segments) {
@@ -332,7 +352,9 @@ export function pruneValueForForegroundUpdate(policy, pathOrSegments, value, sta
 
 /** Filter directory entries `{ path, type }` against foreground hidden rules. */
 export function filterDirectoryEntriesForForeground(entries, policy, statData = null) {
-  if (!Array.isArray(entries) || !hasForegroundHiddenRules(policy)) return entries
+  if (!Array.isArray(entries)) return entries
+  if (policy?.hideDirectory === true) return []
+  if (!hasForegroundHiddenRules(policy)) return entries
   return entries.filter(entry => {
     if (typeof entry?.path !== 'string') return false
     if (isPathHiddenFromForeground(policy, entry.path, statData)) return false
