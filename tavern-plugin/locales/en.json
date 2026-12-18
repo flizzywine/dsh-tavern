@@ -9511,6 +9511,7 @@
   "variableReceipt.0b74aec2": "(empty list)",
   "variableReceipt.1706cb2e": "Slight drop ↓",
   "variableReceipt.17b155c9": "{p0} variables couldn't be written; the rest were updated.",
+  "variableReceipt.19b66825": "Show summarized variable changes",
   "variableReceipt.22552881": "Variable update failed; nothing changed this turn.",
   "variableReceipt.28006f03": "Variable settlement was interrupted; variables may not be updated this turn.",
   "variableReceipt.2d845389": "Variable settlement queued, waiting for background processing.",

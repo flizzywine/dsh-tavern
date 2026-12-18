@@ -9511,6 +9511,7 @@
   "variableReceipt.0b74aec2": "（空列表）",
   "variableReceipt.1706cb2e": "略有下降 ↓",
   "variableReceipt.17b155c9": "有 {p0} 项变量没能写入，其余已更新。",
+  "variableReceipt.19b66825": "查看已摘要的变量变化",
   "variableReceipt.22552881": "变量更新失败，本轮变量没有变化。",
   "variableReceipt.28006f03": "变量结算被中断，本轮变量可能没有更新。",
   "variableReceipt.2d845389": "变量结算排队中，等待后台处理。",

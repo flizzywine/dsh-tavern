@@ -20,6 +20,8 @@ import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
 import { resolveMvuClassification, validateMvuClassification } from './domain/mvu-classification.js'
 import { buildMvuDependencyGraph, compileMvuDerivedGraph, mergeDerivedAutoClassification } from './domain/mvu-derived-graph.js'
 import { validateForegroundHidden, validateForegroundVisible } from './domain/mvu-foreground-visibility.js'
+import { matchMvuVisibilityRule } from './domain/mvu-visibility.js'
+import { pointerSegments } from './domain/mvu-write-gate.js'
 import { matchWorldbookEntrySelector, normalizeWorldbookEntryPatch } from './domain/worldbook-gate.js'
 
 import { VOICE_TEXT_INSTRUCTIONS } from './domain/dialogue-bubbles.js'
@@ -799,10 +801,11 @@ export function createTavernPluginApi(deps) {
     },
 
     hostBehavior(input) { const owner = ownerOf(this); return owned(this, () => hostBehavior.register(owner, input), 'tavern.hostBehavior()') },
-    registerPlayerAction({ name, prepare } = {}) {
+    registerPlayerAction({ name, prepare, receiptPaths } = {}) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(name) || typeof prepare !== 'function') throw new TypeError('行动需要有效的 name 和 prepare')
-      return register.call(this, playerActions, owner + '\u0000' + name, { owner, prepare }, 'tavern.registerPlayerAction()', '行动已注册')
+      if (receiptPaths !== undefined && typeof receiptPaths !== 'function') throw new TypeError('receiptPaths 必须是函数')
+      return register.call(this, playerActions, owner + '\u0000' + name, { owner, prepare, receiptPaths }, 'tavern.registerPlayerAction()', '行动已注册')
     },
     gameMode(input) { const owner = ownerOf(this); return owned(this, () => gameModes.register(owner, input), 'tavern.gameMode()') },
 
@@ -2827,6 +2830,38 @@ export function createTavernPluginApi(deps) {
     return { result, variables, current: () => playerActions.get(key) === entry }
   }
 
+  async function variableReceiptAction({ gameId, turn, diagnosticId, owners }) {
+    if (!Number.isSafeInteger(turn) || turn < 1 || typeof diagnosticId !== 'string' || !diagnosticId ||
+      !Array.isArray(owners) || !owners.some(owner => typeof owner === 'string')) return null
+    const { own } = await choicesFor(gameId)
+    if (!owners.some(owner => own.has(owner))) return null
+    const material = await readableTurn(gameId, turn)
+    if (!material) return null
+    const saved = await deps.readReceiptAction(material, diagnosticId)
+    if (!saved || !own.has(saved.action.owner) || !owners.includes(saved.action.owner)) return null
+    const { owner, name, data } = saved.action
+    const key = owner + '\u0000' + name
+    const entry = playerActions.get(key)
+    if (!entry?.receiptPaths) return null
+    const visibility = await deps.readReceiptVisibility(material)
+    const paths = entry.receiptPaths({ data: structuredClone(data) })
+    if (typeof paths?.then === 'function') { Promise.resolve(paths).catch(() => {}); return null }
+    if (!Array.isArray(paths) || paths.length > 64) return null
+    const values = {}
+    for (const pointer of paths) {
+      if (typeof pointer !== 'string' || !pointer.startsWith('/stat_data/') || pointer.length > 1024 ||
+        /~(?![01])/.test(pointer) || matchMvuVisibilityRule(visibility, pointer, null)) continue
+      const segments = pointerSegments(pointer).slice(1)
+      if (segments.some(segment => !segment || segment.startsWith('$'))) continue
+      const value = segments.reduce((node, segment) => node && typeof node === 'object' &&
+        Object.hasOwn(node, segment) ? node[segment] : undefined, saved.statData)
+      if (value === null || typeof value === 'boolean' || Number.isFinite(value) ||
+        (typeof value === 'string' && value.length <= 4096)) values[pointer] = value
+    }
+    if (playerActions.get(key) !== entry || !Object.keys(values).length) return null
+    return { owner, name, values }
+  }
+
   async function mvuControllersFor(gameId) {
     if (!mvuControllers.size) return []
     const choices = await choicesFor(gameId)
@@ -2984,7 +3019,7 @@ export function createTavernPluginApi(deps) {
 
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
-    mvuProvider, mvuProviderActive, mvuProviderRegistered, preparePlayerAction, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
+    mvuProvider, mvuProviderActive, mvuProviderRegistered, preparePlayerAction, variableReceiptAction, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
     toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,

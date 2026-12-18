@@ -1096,6 +1096,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-var-notice:is([data-status="partial"], [data-status="stale"], [data-status="interrupted"]) { background: color-mix(in srgb, #d9912a 12%, var(--fk-current-bgSolid, Canvas)); color: #b8741a; }
 .fork-var-notice[data-status="error"] { background: color-mix(in srgb, var(--dsh-tavern-accent-error, #e5534b) 12%, var(--fk-current-bgSolid, Canvas)); color: var(--dsh-tavern-accent-error, #e5534b); }
 .fork-var-reason { margin: 12px 0 0; color: var(--fork-ink-3); font-size: var(--fork-ui-small, 12px); }
+.fork-var-card-summary { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--fork-surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .fork-var-failures { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--dsh-tavern-accent-error, #e5534b); font-size: var(--fork-ui-small, 12px); overflow-wrap: anywhere; }
 .fork-var-failures strong { margin-right: 6px; font-weight: 600; }
 .fork-var-group { padding: 10px 0 6px; }

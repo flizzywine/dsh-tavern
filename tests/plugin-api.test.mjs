@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createPluginMedia, pluginMediaRange, pluginMediaSession, slicePluginMediaStream, pluginFileMediaType } from '../tavern-plugin/lib/domain/plugin-media.js'
 import { createTavernPluginApi, TAVERN_PLUGIN_API_VERSION } from '../tavern-plugin/lib/plugin-api.js'
+import { createPluginTurnReader } from '../tavern-plugin/lib/domain/plugin-turns.js'
 import { loaderOrigin, runningUserPlugins } from '../tavern-plugin/lib/domain/user-plugins.js'
 import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-bridge.js'
 import { createOptionalStage } from '../tavern-plugin/lib/optional-stage.js'
@@ -829,7 +830,6 @@ test('插件轮次读取：真实存储下与生图共用正文版本，未结�
   const { createChatPersistence } = await import('../tavern-plugin/lib/domain/chat-persistence.js')
   const { sceneTarget } = await import('../tavern-plugin/lib/domain/scene-illustration.js')
   const { createSceneWorldbooks, bindSceneWorldbook } = await import('../tavern-plugin/lib/domain/scene-worldbook.js')
-  const { createPluginTurnReader } = await import('../tavern-plugin/lib/domain/plugin-turns.js')
   const root = await mkdtemp(join(tmpdir(), 'plugin-turns-'))
   t.after(() => rm(root, { force: true, recursive: true }))
   const db = createChatPersistence({ store: createChatJournalStore({ dataRoot: root, newConversations: true }) })
@@ -2511,4 +2511,38 @@ test('玩家行动只调用本卡注册项，拒绝旧版本，卸载后失效',
   await fiber.dispose()
   assert.equal(prepared.current(), false)
   await assert.rejects(h.api.preparePlayerAction(input), /未注册/)
+})
+
+test('楼层行动摘要只读取当前收据版本、本卡行动和声明的可见标量', async () => {
+  const owner = 'card-receipts'
+  const receipt = { status: 'updated', diagnosticId: 'current' }
+  const action = { owner, name: 'buy', data: { key: 'item' }, prompt: 'private' }
+  const row = { role: 'assistant', turn: 2, mvu: { receipt }, playerAction: action, swipeId: 1,
+    variables: [{ stat_data: { item: 'old swipe' } }, { stat_data: { item: 'tea', cost: 3, secret: 42, obj: { n: 1 } } }] }
+  const reader = createPluginTurnReader({ slice: async () => ({ chat: { messages: [row] } }) })
+  const api = createTavernPluginApi({
+    runningUserPlugins: new Map([[owner, { runtimeName: owner, origin: 'card' }]]),
+    resolveGame: async sessionId => ({ sessionId }),
+    cardScope: async () => new Map([[owner, { cards: ['cards/a.json'] }]]),
+    cardPathOf: async id => id === 'own' ? 'cards/a.json' : 'cards/b.json',
+    readTurn: async (sessionId, turn) => ({ sessionId, turn, index: 6 }),
+    readReceiptAction: reader.readReceiptAction,
+    readReceiptVisibility: async () => ({ '/secret': { mode: 'unlisted' } })
+  })
+  const caller = Object.assign(Object.create(api.service), { ctx: { fiber: { name: owner } } })
+  const dispose = caller.registerPlayerAction({ name: 'buy', prepare() {}, receiptPaths({ data }) {
+    return ['/stat_data/' + data.key, '/stat_data/cost', '/stat_data/secret', '/stat_data/obj', '/schema']
+  } })
+  const args = { gameId: 'own', turn: 2, diagnosticId: 'current', owners: [owner] }
+  assert.deepEqual(await api.variableReceiptAction(args), {
+    owner, name: 'buy', values: { '/stat_data/item': 'tea', '/stat_data/cost': 3 }
+  })
+  for (const patch of [{ turn: 3 }, { gameId: 'other' }, { diagnosticId: 'prior' }, { owners: ['unrelated'] }]) {
+    assert.equal(await api.variableReceiptAction({ ...args, ...patch }), null)
+  }
+  row.mvu.pending = true
+  assert.equal(await api.variableReceiptAction(args), null)
+  row.mvu.pending = false
+  dispose()
+  assert.equal(await api.variableReceiptAction(args), null)
 })

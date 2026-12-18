@@ -33,6 +33,7 @@
 			const headerTools = [];
 			const modeLaunchers = new Map();
 			const scriptReaderExtensions = [];
+			const variableReceiptSummaries = [];
 			// Latest reply per session, fed by the observer in the composer dock (reply-observer.js):
 			// the card workbench has no transcript in Tavern's session view, so DSH's own Chat
 			// snapshot (running step blocks + finalized nodes) is the source for every mode.
@@ -572,6 +573,11 @@
 					return rpc("pluginData", { plugin: owner, op: "save", data: data }).then(function () {});
 				},
 				// A plugin page for the game open beside it (apiVersion 2).
+				registerVariableReceiptSummary(summarize) {
+					if (typeof summarize !== "function") throw new TypeError("registerVariableReceiptSummary requires a function");
+					const entry = { owner: ownerOf(this), summarize };
+					return owned(this, () => addTo(variableReceiptSummaries, entry), "tavernUi.registerVariableReceiptSummary()");
+				},
 				registerPanel(input) {
 					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.c30cfbaf") ?? "registerPanel 的 id 只能用小写字母、数字、点、下划线和连字符"));
 					if (typeof input.title !== "string" || !input.title.trim() || input.title.length > 40) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.328318da") ?? "registerPanel 需要 1–40 字的 title"));
@@ -1268,6 +1274,10 @@
 					for (const [tabId, panel] of panels) if (panel.stage && panel.roundAction && scopes && Object.hasOwn(scopes, panel.owner) && Array.isArray(scopes[panel.owner]) && tavernPluginAllowed(panel.owner, sessionId))
 						rows.push({ owner: panel.owner, id: tabId.slice(tabId.lastIndexOf(":") + 1), roundAction: panel.roundAction });
 					return rows;
+				},
+				variableReceiptSummaries: function (sessionId) {
+					const scopes = tavernCardPluginScopes.get();
+					return variableReceiptSummaries.filter(({ owner }) => Array.isArray(scopes?.[owner]) && tavernPluginAllowed(owner, sessionId));
 				},
 				attachCandidateRunner: function (fn) {
 					candidateRunner = typeof fn === "function" ? fn : null;

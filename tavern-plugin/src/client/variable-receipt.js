@@ -207,11 +207,60 @@ function VariableGroups(props) {
     });
 }
 
+function receiptSummaryChanges(changes, visibility) {
+    const hasHidden = hasMvuVisibilityRules(visibility);
+    return changes.filter(function (change) {
+        return typeof change?.path === "string" && change.path.startsWith("/") && change.path !== "/" &&
+            !change.hidden && !VARIABLE_HIDDEN_ROOTS.test(change.path) &&
+            !matchMvuVisibilityRule(visibility, change.path, null) &&
+            // A truncated object preview cannot be checked for hidden descendants.
+            (!hasHidden || [change.before, change.after].every(value => !/^\s*[\[{]/.test(value) || variableParse(value)));
+    });
+}
+
+function useVariableReceiptSummary({ sessionId, turn, visibility, receipt }, changes) {
+    const extensionVersion = useTavernUiExtensions();
+    const entries = tavernUiExtensions.variableReceiptSummaries(sessionId);
+    const owners = JSON.stringify([...new Set(entries.map(entry => entry.owner))]);
+    const diagnosticId = ["updated", "partial"].includes(receipt.status) ? receipt.diagnosticId : null;
+    const [action, setAction] = React.useState(null);
+    const request = JSON.stringify([sessionId, turn, diagnosticId, owners, visibility, extensionVersion]);
+    React.useEffect(function () {
+        if (!sessionId || !diagnosticId || owners === "[]") return;
+        let active = true;
+        rpc("pluginVariableReceiptAction", { turn, diagnosticId, owners: JSON.parse(owners) }, sessionId).then(function (reply) {
+            if (active && reply?.action) setAction({ request, ...reply.action });
+        }, function () {});
+        return function () { active = false; };
+    }, [request]);
+    if (!entries.length || !changes.length) return null;
+    const eligible = receiptSummaryChanges(changes, visibility);
+    if (!eligible.length) return null;
+    const visible = Object.freeze(eligible.map(({ path, before, after, operation }) =>
+        Object.freeze({ path, before: variableText(before), after: variableText(after), operation: variableText(operation) })));
+    for (const { owner, summarize } of entries) {
+        try {
+            const playerAction = action?.request === request && action.owner === owner
+                ? Object.freeze({ name: action.name, values: Object.freeze(action.values) }) : undefined;
+            const result = summarize(Object.freeze({ turn, changes: visible, playerAction }));
+            if (typeof result?.then === "function") { Promise.resolve(result).catch(() => {}); continue; }
+            if (typeof result?.text !== "string" || !result.text.trim() || !Array.isArray(result.coveredPaths)) continue;
+            const paths = new Set(result.coveredPaths);
+            const covered = new Set(eligible.filter(change => paths.has(change.path)));
+            if (covered.size) return { text: result.text.trim(), covered };
+        } catch (_error) { /* An optional card summary must not interrupt the receipt. */ }
+    }
+    return null;
+}
+
 function VariableReceipt(props) {
     const h = React.createElement;
     const rawReceipt = props.receipt || {};
     const receipt = props.visibility && typeof maskMvuReceipt === "function" ? maskMvuReceipt(rawReceipt, props.visibility) : rawReceipt;
     const changes = Array.isArray(receipt.changes) ? receipt.changes : [];
+    const summary = useVariableReceiptSummary({ ...props, receipt }, changes);
+    const covered = change => summary.covered.has(change);
+    const ordinary = summary ? changes.filter(change => !covered(change)) : changes;
     const sideEffects = (Array.isArray(receipt.sideEffects) ? receipt.sideEffects : []).filter(function (change) { return !VARIABLE_HIDDEN_ROOTS.test(String(change && change.path || "")); });
     const failures = Array.isArray(receipt.failures) ? receipt.failures : [];
     const missingRequiredTools = Array.isArray(receipt.missingRequiredTools) ? receipt.missingRequiredTools.filter(Boolean) : [];
@@ -239,7 +288,11 @@ function VariableReceipt(props) {
                     h("strong", null, [label.section].concat(label.trail, [label.key]).filter(Boolean).join(" › ")), String(failure.message || (globalThis.__dshTavernT?.("common.5f76edc5") ?? "未知错误")));
             }),
             runtime.map(function (item, index) { return h("li", { key: "runtime:" + index }, h("strong", null, (globalThis.__dshTavernT?.("variableReceipt.cef81543") ?? "运行时")), String(item.message)); })) : null,
-        changes.length ? h(VariableGroups, { changes: changes }) : null,
+        summary ? h("p", { className: "fork-var-card-summary" }, summary.text) : null,
+        ordinary.length ? h(VariableGroups, { changes: ordinary }) : null,
+        summary ? h("details", { className: "fork-var-side-effects" },
+            h("summary", null, (globalThis.__dshTavernT?.("variableReceipt.19b66825") ?? "查看已摘要的变量变化")),
+            h(VariableGroups, { changes: changes.filter(covered) })) : null,
         sideEffects.length ? h("details", { className: "fork-var-side-effects" },
             h("summary", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("variableReceipt.b54c7958", { p0: sideEffects.length }) : ("人物卡脚本联动 · " + sideEffects.length + " 项"))),
             h(VariableGroups, { changes: sideEffects })) : null);
