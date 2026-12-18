@@ -2227,6 +2227,7 @@ export async function apply(ctx, config) {
   })
   const candidateGenerator = createCandidateGenerator({
     sessionFor: sessionId => sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session,
+    replyTextVersion: pluginTurns.currentKey,
     requestAnchor: contextHost.requestAnchor,
     expandedCandidates: readExpandedCandidates,
     followScriptBinding: boundScriptActivation.followForCandidates,

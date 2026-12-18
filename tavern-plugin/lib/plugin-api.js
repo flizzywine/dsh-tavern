@@ -522,10 +522,12 @@ export function createTavernPluginApi(deps) {
     return owned(self, () => { set.add(entry); return () => set.delete(entry) }, 'tavern.' + name + '()')
   }
 
-  function registerTextSection(self, registry, method, dupPrefix, { name, text } = {}) {
+  function registerTextSection(self, registry, method, dupPrefix, { name, text, requestOnly } = {}) {
     const owner = ownerOf(self)
     sectionName(name); textOrFunction(text)
-    return register.call(self, registry, owner + '\u0000' + name, { owner, name, text }, 'tavern.' + method + '()', dupPrefix + ' ' + name + ' 已注册')
+    return register.call(self, registry, owner + '\u0000' + name,
+      { owner, name, text, ...(method === 'candidateSection' && requestOnly === true ? { requestOnly: true } : {}) },
+      'tavern.' + method + '()', dupPrefix + ' ' + name + ' 已注册')
   }
 
   function assertToolModesList(modes) {
@@ -617,6 +619,7 @@ export function createTavernPluginApi(deps) {
         name: 'tavern-plugin:' + entry.owner + ':' + entry.name, owner: entry.owner,
         ...(entry.position === 'before' || entry.position === 'last' ? { position: entry.position } : {}),
         ...(entry.writingReference ? { writingReference: true } : {}),
+        ...(entry.requestOnly ? { requestOnly: true } : {}),
         text: entry.unbounded ? text.trim() : text.trim().slice(0, MAX_SECTION_TEXT)
       }
     }))
@@ -1218,12 +1221,13 @@ export function createTavernPluginApi(deps) {
       return record ? { turn: record.turn, textVersion: record.key, data: structuredClone(record.data) } : null
     },
 
-    async publishOutput({ gameId, turn, name, value } = {}) {
+    async publishOutput({ gameId, turn, name, textVersion, value } = {}) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !OWN_EVENT_NAME.test(name)) throw new Error('产出名只能用小写字母、数字、点、下划线和连字符，最多 64 个字符')
       const game = await requireGame(gameId), at = positiveTurn(turn)
       const key = await deps.currentKey(game.sessionId, at)
       if (!key) throw fail('这一轮不存在', 'TAVERN_PLUGIN_TURN_UNAVAILABLE')
+      if (textVersion !== undefined && key !== textVersion) throw fail('产出的正文版本已变化', 'TAVERN_PLUGIN_STALE_VERSION')
       if (value === undefined) throw new TypeError('value 不能省略；要清除请传 null')
       if (JSON.stringify(value).length > MAX_OUTPUT) throw new Error('产出最多 64 KB')
       await deps.data.saveTurn({ chatId: game.chatId, owner: outputOwner(owner, name), turn: at, key, data: value })
@@ -2605,13 +2609,17 @@ export function createTavernPluginApi(deps) {
       .map(g => ({ ...g, text: g.text.slice(0, 2000) }))
   }
 
-  async function turnContext({ gameId, turn, input, target = 'story', subject, signal, storyTurn }) {
+  async function turnContext({ gameId, turn, input, target = 'story', subject, signal, storyTurn, foregroundCandidates }) {
     const sectionCandidates = Array.from(turnSections.values()).filter(e => (e.target || 'story') === (target || 'story'))
     const sourceCandidates = Array.from(worldbookSources.values()).filter(e => e.target === target)
     if (!sectionCandidates.length && !sourceCandidates.length) return []
     const context = { gameId, turn, input: String(input || ''), ...(target === 'story' ? {} : { target, subject }) }
     const disabled = await disabledForEntries(gameId, [...sectionCandidates, ...sourceCandidates])
-    const result = await collectSections(turnSections, Number.isSafeInteger(storyTurn) ? { ...context, storyTurn } : context, '本轮上下文段落', disabled, signal)
+    const result = await collectSections(turnSections, {
+      ...context,
+      ...(Number.isSafeInteger(storyTurn) ? { storyTurn } : {}),
+      ...(foregroundCandidates === true ? { foregroundCandidates: true } : {}),
+    }, '本轮上下文段落', disabled, signal)
     const sourceSections = await Promise.all(sourceCandidates.filter(e => !disabled.has(e.owner)).sort(byOwnerName).map(async source => {
       let entries
       try { entries = await bounded(source.entries(structuredClone(context)), '世界书来源') }
@@ -2668,9 +2676,12 @@ export function createTavernPluginApi(deps) {
   }
 
   const candidate = Object.freeze({
-    async sections({ gameId, turn }) {
-      const entries = Array.from(candidateSections.values())
-      return entries.length ? collectSections(candidateSections, { gameId, turn }, '候选说明段落', await disabledForEntries(gameId, entries)) : []
+    async sections({ gameId, turn, source, settledReply = null }) {
+      const registry = source === 'background' ? candidateSections
+        : new Map([...candidateSections].filter(([, entry]) => !entry.requestOnly))
+      const entries = Array.from(registry.values())
+      return entries.length ? collectSections(registry, { gameId, turn, source, settledReply },
+        '候选说明段落', await disabledForEntries(gameId, entries)) : []
     }
   })
 
