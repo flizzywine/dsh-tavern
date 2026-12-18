@@ -40,6 +40,7 @@ import { createPluginAssets } from './domain/plugin-assets.js'
 import { createPluginPackAssets } from './domain/plugin-pack-assets.js'
 import { registerModelStreamHooks } from './hooks/model-stream.js'
 import { registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
+import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
 import { isSurfaceEditTurn } from './domain/session-events.js'
 import { createNarrativeDamper } from './domain/narrative-damper.js'
@@ -3547,7 +3548,9 @@ export async function apply(ctx, config) {
 
   // 正文开始, once per turn: a reply makes several model requests (tool steps).
   const startedReplies = new Map()
+  const foregroundWorldbookLimit = createForegroundWorldbookLimit()
   registerModelStreamHooks({
+    foregroundWorldbookLimit,
     pluginBodyGeneration,
     replyStarted: (sessionId, turn) => {
       if (startedReplies.get(sessionId) === String(turn)) return
@@ -3591,6 +3594,7 @@ export async function apply(ctx, config) {
     getRouting: (provider, model) => resolveModelProviderRouting(tavernSettings.snapshot(), provider, model),
   })
   registerTurnLifecycleHooks({
+    foregroundWorldbookLimit,
     pluginBodyGeneration,
     toolNetworkFor: name => pluginApi.toolNetworkFor(name),
     extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),

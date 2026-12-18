@@ -77,7 +77,7 @@ export async function resolveHostToolSchemas(tools, { agent, session, sessionId,
   return []
 }
 
-export function createHostToolPolicy(ctx, { denial } = {}) {
+export function createHostToolPolicy(ctx, { denial, reserveCall } = {}) {
   const admissions = new Map()
   const knownNames = new Map()
   const clearSession = sessionId => {
@@ -123,11 +123,17 @@ export function createHostToolPolicy(ctx, { denial } = {}) {
     const tools = request.tools.filter(tool => allowed.has(tool.name))
     return tools.length === request.tools.length ? next() : ctx.llm.stream({ ...request, tools })
   }, { global: true })
+  const reserveAdmittedCall = exec => admissions.get(exec.agent?.session?.id)?.has(exec.name) ? reserveCall?.(exec) : undefined
+  const hasGuards = typeof ctx.tools?.guard === 'function'
   ctx.on('tools/pre-execute', async (exec, next) => {
     const reason = admissionDenial(exec) || await denial?.(exec.name, exec.agent?.session)
-    return reason ? { kind: 'deny', reason } : next()
+    if (reason) return { kind: 'deny', reason }
+    if (!reserveCall || hasGuards) return next()
+    const decision = await next()
+    const limit = decision.kind === 'allow' ? reserveAdmittedCall(exec) : undefined
+    return limit ? { kind: 'deny', reason: limit } : decision
   })
-  ctx.tools?.guard?.(admissionDenial)
+  ctx.tools?.guard?.(reserveCall ? exec => admissionDenial(exec) || reserveAdmittedCall(exec) : admissionDenial)
   ctx.on('session/event', (session, event) => {
     if (event?.type === 'turn/end') clearSession(session.id)
   })

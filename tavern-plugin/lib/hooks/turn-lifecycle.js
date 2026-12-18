@@ -174,9 +174,14 @@ export function registerTurnLifecycleHooks({
   userMessageForTurn,
   toolNetworkFor,
   extractWorldbookReadEntries,
+  foregroundWorldbookLimit,
   chatBackedPlay = false,
 }) {
-  const hostTools = createHostToolPolicy(ctx)
+  const hostTools = createHostToolPolicy(ctx, { reserveCall: foregroundWorldbookLimit?.reserve })
+  if (foregroundWorldbookLimit) ctx.on('agent/pre-step', (payload, next) => {
+    foregroundWorldbookLimit.beforeStep(payload)
+    return next()
+  }, { prepend: true })
 
   // Reply rewrites that reached the save while a turn ran wait for the Agent to go
   // idle (template-history.js); this writes them once it has.
@@ -404,6 +409,7 @@ export function registerTurnLifecycleHooks({
       workspaceProjection,
       fixedSystemSections
     })))
+    if (nativeWorldbook) foregroundWorldbookLimit?.track(context, assembled.tools)
     // Third-party plugin sections join the play prompt only, after Tavern's own.
     if (extraPluginSections && extraPluginSections.length) {
       assembled.sections = [...(assembled.sections || []), ...extraPluginSections]
