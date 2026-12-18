@@ -31,6 +31,7 @@ export { TAVERN_PLUGIN_API_VERSION }
 const JAPANESE_STAGE_VOICE_INSTRUCTIONS = [
   VOICE_TEXT_INSTRUCTIONS,
   '- For Japanese voiceText, identify the original character by their full name in the cast. First silently confirm how the full name is pronounced in the original work. For a given name or nickname, write only that form in kana, keeping any honorific. Do not guess the reading of an isolated kanji.',
+  '- Write natural spoken Japanese: choose forms of address (さん, くん, せんぱい, せんせい, etc.) to suit the character and relationship, not by reading Chinese titles like 同学 as kanji.',
 ].join('\n')
 
 // The reading dictionary's own readings for names a voiced line may say; a model writing kana copies them instead of guessing.
