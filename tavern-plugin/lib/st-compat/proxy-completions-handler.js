@@ -841,9 +841,10 @@ export function createProxyCompletionsHandler({
   }
 
   async function readSettings(sessionId) {
-    const settings = await storage.readJson(SETTINGS_FILE, {})
-    if (host && sessionId) settings.extension_settings = await host.readExtensionSettings(sessionId)
-    return settings
+    return await storage.readLockedJson(SETTINGS_FILE, {}, async settings => {
+      if (host && sessionId) settings.extension_settings = await host.readExtensionSettings(sessionId)
+      return settings
+    })
   }
 
   async function saveSettings(sessionId, incoming, restore = false, windowVersion) {
@@ -866,6 +867,7 @@ export function createProxyCompletionsHandler({
       delete original.extension_settings
     }
 
+    let savedExtensions
     async function saveExtensions() {
       if (!profile || !Object.hasOwn(submitted, 'extension_settings')) return
       const extensions = submitted.extension_settings
@@ -874,23 +876,21 @@ export function createProxyCompletionsHandler({
       }
       const expected = restore ? await host.readExtensionSettings(sessionId) : base.extension_settings ?? {}
       next.extension_settings = { ...expected, ...extensions }
-      await saveToHost(() => host.saveExtensionSettings(sessionId, next.extension_settings, expected))
+      savedExtensions = await saveToHost(() => host.saveExtensionSettings(sessionId, next.extension_settings, expected, { restore }))
     }
 
     if (Object.keys(local).length || restore) {
-      await storage.updateJson(SETTINGS_FILE, {}, async current => {
-        // Validate the local changes under the file lock before committing any
-        // plugin namespace. A conflicting plugin write also aborts this update.
+      await storage.updateJson(SETTINGS_FILE, {}, current => {
         const merged = restore ? { ok: true, value: local }
           : mergeJsonField(original, current, { ...original, ...local })
         if (!merged.ok) throw Object.assign(new Error('设置已被其他窗口修改，请重新读取后重试'), { status: 409 })
-        await saveExtensions()
         if (profile && Object.hasOwn(current, 'extension_settings')) merged.value.extension_settings = current.extension_settings
         return merged.value
-      })
+      }, { beforePromote: saveExtensions, onWriteFailure: () => savedExtensions?.rollback?.() })
     } else {
-      await saveExtensions()
+      await storage.readLockedJson(SETTINGS_FILE, {}, saveExtensions)
     }
+    await Promise.resolve().then(() => savedExtensions?.notify?.()).catch(() => {})
     // Do not advance this writer to values merged from a different window.
     const scope = profile && Object.hasOwn(submitted, 'extension_settings') ? 'host' : 'compat'
     return { scope, _dshReadVersion: settingsVersions.remember(sessionId, SETTINGS_FILE, next, { source }) }

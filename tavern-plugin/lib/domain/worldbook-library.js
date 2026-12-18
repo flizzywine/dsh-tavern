@@ -1,4 +1,5 @@
 import { mergeWorldBooks } from './worldbook-merge.js'
+import { isDeepStrictEqual } from 'node:util'
 import { migrateBubbleBookTitle } from './worldbook-entry-title.js'
 import { buildWorldBookPromptLayout } from './worldbook-prompt-layout.js'
 import { exportCharacterBook, exportSillyTavernWorldBook, inspectWorldBookDocument, prepareWorldBookImport, updateWorldBookDocument, worldBookDisplayName } from './worldbook-resource.js'
@@ -640,14 +641,42 @@ export function createWorldBookLibrary(options = {}) {
     return { kind: 'standalone', path, name: record.view.displayName, entryCount: record.view.entryCount }
   }
 
-  async function update(locator, request, expectedRevision) {
+  async function saveEmbedded(record, document, afterWrite) {
+    const cardPath = record.source.cardPath
+    const save = async updateCard => {
+      let saved, written = false
+      try {
+        saved = await updateCard({ character_book: document }, record.revision ?? undefined)
+        written = true
+        if (afterWrite) await afterWrite(saved?.card?.character_book ?? (await cards.read(cardPath)).character_book)
+        return saved
+      } catch (error) {
+        if (!afterWrite || (!written && error.code === 'REVISION_CONFLICT')) throw error
+        try {
+          const current = (await cards.read(cardPath)).character_book
+          const writtenBook = saved?.card?.character_book ?? document
+          if (isDeepStrictEqual(writtenBook, current) && !isDeepStrictEqual(current, record.document)) {
+            await updateCard({ character_book: record.document }, saved?.fileRevision ?? await sourceRevision(record.source) ?? undefined)
+            forgetPath(cardPath)
+          }
+        } catch (rollbackError) {
+          throw new AggregateError([error, rollbackError], '本局世界书保存失败，且未能撤销资料库写入')
+        }
+        throw error
+      }
+    }
+    if (afterWrite && cards.withExclusiveEdit) return await cards.withExclusiveEdit(cardPath, save)
+    return await save((patch, revision) => cards.update(cardPath, patch, revision))
+  }
+
+  async function update(locator, request, expectedRevision, afterWrite) {
     // A view the panel already holds may come from the same revision: reuse it
     // instead of parsing the book again for every single switch.
     const record = await readSource(sourceOf(locator), undefined, false, expectedRevision)
     const changed = updateWorldBookDocument(record.document, request)
     if (record.source.kind === 'card') {
       // The workbench can enter the card queue while this book is being projected.
-      const saved = await cards.update(record.source.cardPath, { character_book: changed.document }, record.revision)
+      const saved = await saveEmbedded(record, changed.document, afterWrite)
       return await forClient(await publish(record.source, changed.document, changed.view, saved?.fileRevision))
     }
     await resources.write(record.source.path, JSON.stringify(changed.document, null, 2))
@@ -655,7 +684,7 @@ export function createWorldBookLibrary(options = {}) {
   }
 
   /** Replace through the native ST API, preserving unknown plugin fields. */
-  async function replaceNative(locator, replacement) {
+  async function replaceNative(locator, replacement, afterWrite) {
     const record = await readSource(sourceOf(locator))
     const document = typeof replacement === "function"
       ? await replacement(exportSillyTavernWorldBook(record.document))
@@ -675,7 +704,7 @@ export function createWorldBookLibrary(options = {}) {
     // originalData is conversion provenance, never a second writable authority.
     delete native.originalData
     if (record.source.kind === 'card') {
-      const saved = await cards.update(record.source.cardPath, { character_book: exportCharacterBook(native, { replace: true }) }, record.revision ?? undefined)
+      const saved = await saveEmbedded(record, exportCharacterBook(native, { replace: true }), afterWrite)
       return await forClient(await publish(record.source, native, undefined, saved?.fileRevision))
     }
     await resources.write(record.source.path, JSON.stringify(native, null, 2))

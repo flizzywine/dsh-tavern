@@ -741,22 +741,34 @@ export function createTavernScriptHostAdapter(options = {}) {
       if (pinned && scriptWorldbookVersion(await options.worldBooks.bound(resolved.chat.cardPath, undefined, resolved.chat)) !== scriptWorldbookVersion(resolved.record)) {
         throw new Error('人物卡的世界书已在别处修改，本局还在用旧版：请先在本局更新人物卡再试')
       }
-      let written = true
-      const replacement = typeof nativeDocument === "function" ? async document => {
-        const result = await nativeDocument(document)
-        written = result !== undefined
-        return result
-      } : nativeDocument
-      const updated = nativeDocument === undefined
-        ? await options.worldBooks.update(resolved.record.source, request)
-        : await options.worldBooks.replaceNative(resolved.record.source, replacement)
-      if (pinned && written) {
+      const syncPinned = pinned ? async characterBook => {
         const snapshot = resolved.chat.cardDefinitionSnapshot, current = resolved.chat.cardContentDigest === cardContentDigest(snapshot)
-        snapshot.character_book = structuredClone((await options.readLibraryCard(resolved.chat.cardPath)).character_book)
-        if (current) resolved.chat.cardContentDigest = cardContentDigest(snapshot)
-        resolved.savedWorldbookChat = await options.writeChat(resolved.chat, { source: 'tavern-helper.card-worldbook' })
-      }
-      return updated
+        const next = { ...snapshot, character_book: structuredClone(characterBook) }
+        const chat = { ...resolved.chat, cardDefinitionSnapshot: next }
+        if (current) chat.cardContentDigest = cardContentDigest(next)
+        let saved
+        const source = 'tavern-helper.card-worldbook'
+        try {
+          if (canPatchChat(chat, resolved.sessionId)) {
+            const changes = [{ op: 'set', path: ['cardDefinitionSnapshot'], value: next }]
+            if (current) changes.push({ op: 'set', path: ['cardContentDigest'], value: chat.cardContentDigest })
+            const result = await options.patchChat(chat.id, chat._storageRevision, changes, { source, returnProjection: ['_storageRevision'] })
+            if (result) saved = { ...chat, ...result }
+          } else saved = await options.writeChat(chat, { source })
+        }
+        catch (error) {
+          // Summary/publish work can fail after the chat's durable commit.
+          const latest = await resolveChat(resolved.sessionId).catch(() => undefined)
+          if (latest?.id !== chat.id || !isDeepStrictEqual(latest.cardDefinitionSnapshot?.character_book, characterBook)) throw error
+          saved = latest
+        }
+        if (!saved) throw Object.assign(new Error('宿主未保存本局世界书，请重新读取后重试'), { status: 409 })
+        resolved.savedWorldbookChat = saved
+        resolved.chat = saved
+      } : undefined
+      return nativeDocument === undefined
+        ? await options.worldBooks.update(resolved.record.source, request, undefined, syncPinned)
+        : await options.worldBooks.replaceNative(resolved.record.source, nativeDocument, syncPinned)
     }
     if (nativeDocument !== undefined) {
       const entries = worldbookEntries(nativeDocument)
@@ -1483,11 +1495,17 @@ export function createTavernScriptHostAdapter(options = {}) {
     return options.extensionSettings.read()
   }
 
-  async function saveExtensionSettings(sessionId, settings, expectedSettings) {
+  async function saveExtensionSettings(sessionId, settings, expectedSettings, compatibility) {
     await assertScriptEnabled(await resourcePermissionChat(sessionId))
     if (!options.extensionSettings) throw new Error('插件设置存储未连接')
-    const extensionSettings = await recordSave(sessionId, resourceSaveSummary('regex', 'global', expectedSettings?.regex, settings?.regex, true), () => options.extensionSettings.save(settings, expectedSettings))
-    if (typeof options.extensionSettingsChanged === 'function') await options.extensionSettingsChanged(str(sessionId))
+    const summary = resourceSaveSummary('regex', 'global', expectedSettings?.regex, settings?.regex, true)
+    const notify = () => options.extensionSettingsChanged?.(str(sessionId))
+    if (compatibility) {
+      const saved = await recordSave(sessionId, summary, () => options.extensionSettings.saveCompatibility(settings, expectedSettings, !compatibility.restore))
+      return { updated: true, ...saved, notify }
+    }
+    const extensionSettings = await recordSave(sessionId, summary, () => options.extensionSettings.save(settings, expectedSettings))
+    await notify()
     return { updated: true, extensionSettings }
   }
 

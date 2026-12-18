@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { mergeJsonField } from '../domain/merge-json-field.js'
 import { createReadVersions, saveToHost } from './read-versions.js'
 import {
   parseRequestBody,
@@ -103,19 +104,16 @@ export function createWorldInfoHandler({
 
   async function edit(name, data, sessionId, windowVersion, copyVersion) {
     const { _dshReadVersion: version, ...document } = data
-    if (!document.entries || typeof document.entries !== 'object') {
-      throw Object.assign(new Error('世界书需要 entries 对象'), { status: 400 })
-    }
-    const normalized = normalizeWorldInfoPayload(document)
     // Native rename saves the old document under a new name, then deletes
     // the old file. Never borrow the destination's cached write permission.
     // Two new empty books always have the same initial document.
-    const newBlank = version === undefined && !windowVersion && Object.keys(normalized).length === 1 && !Object.keys(normalized.entries).length
+    const validEntries = document.entries && typeof document.entries === 'object'
+    const newBlank = validEntries && Object.keys(document).length === 1 && !Object.keys(document.entries).length
     // The interceptor resolved the source inside its own window. Only
     // legacy clients without that header need the server-side fallback.
     let inferred = copyVersion === 'new' ? undefined : copyVersion
-    if (!copyVersion && version === undefined && !saveWorldBook && !newBlank) {
-      inferred = versions.copySource(sessionId, name, { worldInfo: normalized })
+    if (!copyVersion && !windowVersion && version === undefined && !saveWorldBook && validEntries && !newBlank) {
+      inferred = versions.copySource(sessionId, name, { worldInfo: normalizeWorldInfoPayload(document) })
     }
     let pending
     let base
@@ -132,6 +130,18 @@ export function createWorldInfoHandler({
       if (inferred && source === name) throw Object.assign(new Error('另存目标与原世界书相同'), { status: 409 })
       if (source === name) base = versions.lookup(sessionId, name, id)
       else pending = beginCopy(sessionId, source, id, name)
+    }
+    if (!name) throw Object.assign(new Error('Missing world info name'), { status: 400 })
+    if (!validEntries) throw Object.assign(new Error('世界书需要 entries 对象'), { status: 400 })
+    const submitted = normalizeWorldInfoPayload(document)
+    let normalized = submitted
+    if (pending) {
+      const sourceRead = versions.lookup(sessionId, versions.nameOf(sessionId, pending.version), pending.version)
+      if (sourceRead.lastSubmitted) {
+        const rebased = mergeJsonField(sourceRead.lastSubmitted, sourceRead.worldInfo, normalized)
+        if (!rebased.ok) throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
+        normalized = rebased.value
+      }
     }
     if (base?.snapshot) {
       const saved = await saveToHost(() => host.saveWorldInfo(
@@ -153,15 +163,21 @@ export function createWorldInfoHandler({
       return { savedByHost: true, snapshotSynced: false }
     }
     await requireIndependent(name, sessionId)
-    await storage.updateJson('worldinfo/' + compatFilename(name), null, current => {
-      if (pending && current) throw Object.assign(new Error('目标世界书已存在，请更换名称'), { status: 409 })
-      if ((base && !isDeepStrictEqual(current, base.worldInfo)) || (!base && current && host && sessionId)) {
+    const saved = await storage.updateJson('worldinfo/' + compatFilename(name), null, current => {
+      if ((pending || copyVersion === 'new') && current && !base) throw Object.assign(new Error('目标世界书已存在，请更换名称'), { status: 409 })
+      if (!base) {
+        if (!current || !host || !sessionId) return normalized
         throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
       }
-      return normalized
+      const baseline = normalizeWorldInfoPayload(base.worldInfo)
+      const desired = base.lastSubmitted ? mergeJsonField(base.lastSubmitted, baseline, normalized) : { ok: true, value: normalized }
+      const merged = current && desired.ok && mergeJsonField(baseline, normalizeWorldInfoPayload(current), desired.value)
+      if (!merged?.ok) throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
+      return merged.value
     })
     const next = versions.remember(sessionId, name, {
-      worldInfo: normalized, clientVersion: version, afterCopy: base?.afterCopy,
+      worldInfo: saved, clientVersion: version, afterCopy: base?.afterCopy,
+      lastSubmitted: isDeepStrictEqual(submitted, saved) ? undefined : submitted,
     }, {
       implicit: version === undefined && !copyVersion,
       source: pending ? undefined : version,
@@ -224,7 +240,7 @@ export function createWorldInfoHandler({
         const parsed = await parseRequestBody(req)
         const name = String(parsed.data?.name || '').trim()
         const data = parsed.data?.data
-        if (!name || !data || typeof data !== 'object') {
+        if (!data || typeof data !== 'object') {
           sendJson(res, 400, { ok: false, error: 'Invalid world info payload' })
           return true
         }
@@ -252,7 +268,7 @@ export function createWorldInfoHandler({
           // A fresh reader may still explicitly delete its own version. A
           // GET in another tab must never release a rename's delete guard.
           const requested = parsed.data?._dshReadVersion ?? req.headers?.['x-dsh-read-version']
-          const explicit = requested === undefined ? null : versions.lookup(sessionId, name, requested)
+          const explicit = requested === undefined || renameVersion !== undefined ? null : versions.lookup(sessionId, name, requested)
           const pending = guard && (renameVersion !== undefined || explicit?.afterCopy !== guard.id) ? guard : null
           if (pending && !pending.saved) throw Object.assign(new Error('另存未完成，已保留原世界书，请重新读取'), { status: 409 })
           const base = pending ? versions.lookup(sessionId, name, pending.version) : explicit

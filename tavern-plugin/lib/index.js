@@ -915,7 +915,9 @@ export async function apply(ctx, config) {
       listPaths: async function () { return await fileResources.list('card') },
       read: readCard,
       metadata: async function (cardPath) { return await fileResources.metadata(cardPath) },
-      update: (cardPath, patch, expectedFileRevision) => updateCard(cardPath, patch, undefined, undefined, { expectedFileRevision })
+      update: (cardPath, patch, expectedFileRevision) => updateCard(cardPath, patch, undefined, undefined, { expectedFileRevision }),
+      withExclusiveEdit: (cardPath, work) => updateCard.withExclusiveEdit(cardPath, (_workspace, save) =>
+        work((patch, expectedFileRevision) => save(patch, undefined, undefined, { expectedFileRevision })))
     },
     removeStandalone: async function (path) { return await deleteLibraryResource(path, 'worldbook') }
   })
@@ -1427,7 +1429,6 @@ export async function apply(ctx, config) {
     readCard: readChatCard,
     // Every host write of MVU variables (page scripts, the variable panel, setChatMessages) passes the card's write gate.
     variableGate: mvuWriteGateFor,
-    readLibraryCard: readCard,
     modelFor: chat => modelSelection(chat.sessionId)?.model || '',
     worldBooks,
     scriptDispatch: tavernScriptDispatch,

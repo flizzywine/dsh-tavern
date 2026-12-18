@@ -58,9 +58,17 @@ export async function createHelperWorldbookHost(embedded = false, multiple = fal
   })
   const extensionSettings = createTavernExtensionSettings(createProfileDataStore({ dataRoot: directory }))
   const writes = []
-  const makeAdapter = () => createTavernScriptHostAdapter({ hasScripts: async () => true, extensionSettings, resolveChat: async () => chat, writeChat: async (value, metadata) => { writes.push({ chat: structuredClone(value), metadata }); await save('chat.json', value); Object.assign(chat, value); return value }, readChat: () => json('chat.json'), readCard: async () => chat.cardDefinitionSnapshot ? structuredClone(chat.cardDefinitionSnapshot) : json('card.json'), readLibraryCard: () => json('card.json'), worldBooks: hooks.beforeNativeReplace ? { ...library, replaceNative(locator, document) {
+  const writeChat = async (value, metadata) => {
+    await hooks.beforeChatWrite?.(value, metadata)
+    writes.push({ chat: structuredClone(value), metadata })
+    await save('chat.json', value)
+    Object.assign(chat, value)
+    await hooks.afterChatWrite?.(value, metadata)
+    return value
+  }
+  const makeAdapter = () => createTavernScriptHostAdapter({ hasScripts: async () => true, extensionSettings, resolveChat: async () => chat, writeChat, readChat: () => json('chat.json'), readCard: async () => chat.cardDefinitionSnapshot ? structuredClone(chat.cardDefinitionSnapshot) : json('card.json'), worldBooks: hooks.beforeNativeReplace ? { ...library, replaceNative(locator, document, afterWrite) {
     hooks.beforeNativeReplace()
-    return library.replaceNative(locator, document)
+    return library.replaceNative(locator, document, afterWrite)
   } } : library, scriptDispatch: {} })
   const adapter = makeAdapter()
   return { adapter, makeAdapter, library, extensionSettings, chat, writes, resourceWrites, directory,

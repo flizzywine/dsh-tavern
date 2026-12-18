@@ -11,6 +11,8 @@ import { createCardWorkspaceReader } from '../tavern-plugin/lib/domain/card-work
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
 import { cardContentDigest, createPlayCardSnapshots } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
+import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { createCardStorage } from '../tavern-plugin/lib/card-storage.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createStCompatGateway } from '../tavern-plugin/lib/st-compat/http-gateway.js'
@@ -523,4 +525,72 @@ test('a lost chat revision race never reports a fabricated snapshot revision', a
   assert.equal(body.snapshotSynced, false)
   assert.equal(body.storageRevision, undefined)
   assert.equal(fixture.chats.get(SESSION_ID).cardDefinitionSnapshot.description, 'before')
+})
+
+test('an embedded ST save rolls back a lost chat CAS before releasing the card editor lock', async t => {
+  const f = await createFixture(t)
+  const chat = f.chats.get(SESSION_ID)
+  const initialBook = { name: 'Locked book', entries: [{ id: 7, keys: ['old'], content: 'old', enabled: true }] }
+  await f.updateCard(CARD_PATH, { character_book: initialBook })
+  chat.cardDefinitionSnapshot = await f.readCard(CARD_PATH)
+  chat.cardContentDigest = cardContentDigest(chat.cardDefinitionSnapshot)
+  const before = structuredClone(chat.cardDefinitionSnapshot.character_book)
+  const worldBooks = createWorldBookLibrary({
+    normalizePath: value => value,
+    resources: { bindingForCard: async () => ({ kind: 'default' }) },
+    cards: {
+      read: f.readCard,
+      metadata: value => f.fileResources.metadata(value),
+      update: (value, patch, expectedFileRevision) => f.updateCard(value, patch, undefined, undefined, { expectedFileRevision }),
+      withExclusiveEdit: (value, work) => f.updateCard.withExclusiveEdit(value, (_workspace, save) =>
+        work((patch, expectedFileRevision) => save(patch, undefined, undefined, { expectedFileRevision }))),
+    },
+    removeStandalone: async () => {},
+  })
+  const reachedCAS = deferred(), allowCAS = deferred()
+  let rejectCAS = true
+  const host = createTavernScriptHostAdapter({
+    worldBooks, hasScripts: async () => true, scriptDispatch: {},
+    resolveChat: async () => structuredClone(chat), readCard: f.readChatCard,
+    writeChat: async () => assert.fail('revisioned chats must use the CAS'),
+    async patchChat(id, revision, changes) {
+      assert.equal(id, CHAT_ID)
+      assert.equal(revision, chat._storageRevision)
+      if (rejectCAS) {
+        reachedCAS.resolve()
+        await allowCAS.promise
+        return null
+      }
+      for (const { path, value } of changes) chat[path[0]] = structuredClone(value)
+      chat._storageRevision += 1
+      return { _storageRevision: chat._storageRevision }
+    },
+  })
+  const fetch = createGatewayFetch(createStCompatGateway({ dataRoot: f.dataRoot, tavernScriptHostAdapter: host }))
+  const post = (action, body) => fetch('/api/worldinfo/' + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-DSH-Tavern-Session-Id': SESSION_ID },
+    body: JSON.stringify({ name: 'Locked book', ...body }),
+  })
+  const initial = await post('get')
+  assert.equal(initial.status, 200, await initial.text())
+  const data = await initial.json()
+  data.entries[7].content = 'new lore'
+  const writing = post('edit', { data })
+  await deadline(reachedCAS.promise, 1000, 'worldbook reaches chat compare-and-swap')
+  const ordinary = f.updateCard(CARD_PATH, { description: 'external card change' })
+  allowCAS.resolve()
+  assert.equal((await deadline(writing, 1000, 'worldbook rollback')).status, 409)
+  await deadline(ordinary, 1000, 'ordinary card writer follows rollback')
+  assert.deepEqual((await f.readCard(CARD_PATH)).character_book, before)
+  assert.deepEqual(chat.cardDefinitionSnapshot.character_book, before)
+  rejectCAS = false
+  const retried = await post('edit', { data })
+  assert.equal(retried.status, 200, await retried.text())
+  assert.equal((await retried.json()).storageRevision, 2)
+  const library = await f.readCard(CARD_PATH)
+  assert.equal(library.description, 'external card change')
+  assert.equal(chat.cardDefinitionSnapshot.description, 'before')
+  assert.equal(library.character_book.entries[0].content, 'new lore')
+  assert.deepEqual(chat.cardDefinitionSnapshot.character_book, library.character_book)
 })
