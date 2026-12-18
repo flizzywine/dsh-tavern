@@ -233,7 +233,7 @@ export function createMvuSettlementEngine(deps) {
     trace.sessionId = str(mvuResult.traceSessionId) || trace.sessionId
     trace.boundary = Number.isSafeInteger(mvuResult.traceBoundary) ? mvuResult.traceBoundary : null
     if (mvuResult.receipt?.status === 'pending') {
-      const runtimeState = tavernScriptDispatch.status(snapshot.sessionId)
+      const runtimeState = tavernScriptDispatch.status(snapshot.sessionId, Number(snapshot.tavernHelperLifecycleRevision) || 0)
       if (runtimeState.initializationError) throw new Error(runtimeState.initializationError)
       const saved = await taskRun.defer({
         participant: taskRun.participant({ sessionId: trace.sessionId, boundary: trace.boundary }),

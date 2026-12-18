@@ -27,7 +27,7 @@ export function createMvuSettlementResume(deps) {
     isReady: function (sessionId, chat) {
       if (pendingMvuSettlementState(chat)?.prepared) return true
       const { tavernScriptDispatch, serverScripts, pageInFront } = deps
-      const state = tavernScriptDispatch.status(sessionId)
+      const state = tavernScriptDispatch.status(sessionId, Number(chat.tavernHelperLifecycleRevision) || 0)
       // A waiting settlement with no page in front keeps (or starts) the
       // server runtime until it finishes.
       if (serverScripts && !pageInFront(sessionId)) serverScripts.demand(sessionId)
