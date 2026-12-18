@@ -1,7 +1,7 @@
 // Serialized into both execution environments. Native operations keep their host
 // transaction boundaries; unsupported library management uses a scoped local
 // compatibility library, rather than pretending to mutate native DSH resources.
-function installTavernHelperCompatibilityApi({ window: w, context, request, installPromptApi, tavernEvents }) {
+function installTavernHelperCompatibilityApi({ window: w, context, request, installPromptApi, tavernEvents, resources }) {
     if (w.__dshTavernHelperCompatibility) return w.__dshTavernHelperCompatibility.refresh();
     const copy = value => {
         if (value === undefined) return undefined;
@@ -339,17 +339,20 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     const currentCharacterName = () => state().characterName || nativeCharacter().name || null;
     const currentCharacterId = () => state().character?.avatar || (currentCharacterName() ? currentCharacterName() + '.png' : null);
     const characterKey = name => !name || name === 'current' ? currentCharacterName() || 'current' : String(name);
-    function characterRecord(name) {
+    function characterRecord(name, format) {
         const key = characterKey(name), store = library().characters;
         const stored = store[key] || Object.values(store).find(c => c.avatar === key || c.name === key);
-        const raw = stored || (key === currentCharacterName() || key === currentCharacterId() ? nativeCharacter() : {});
-        return { avatar: raw.avatar || key.replace(/\.png$/, '') + '.png', version: raw.version || raw.character_version || '', creator: raw.creator || '', creator_notes: raw.creator_notes || '', worldbook: raw.worldbook ?? raw.character_book?.name ?? nativeBookName(), description: raw.description || '', first_messages: raw.first_messages || [raw.first_mes || '', ...list(raw.alternate_greetings)],
+        const current = !stored && (key === currentCharacterName() || key === currentCharacterId());
+        const raw = stored || (current ? nativeCharacter() : {});
+        const record = { avatar: raw.avatar || key.replace(/\.png$/, '') + '.png', version: raw.version || raw.character_version || '', creator: raw.creator || '', creator_notes: raw.creator_notes || '', worldbook: raw.worldbook ?? raw.character_book?.name ?? nativeBookName(), description: raw.description || '', first_messages: raw.first_messages || [raw.first_mes || '', ...list(raw.alternate_greetings)],
             extensions: { ...copy(raw.extensions), tavern_helper: { scripts: [], variables: {}, ...copy(raw.extensions?.tavern_helper) } }, ...copy(raw) };
+        const result = format === 'charData' ? { ...record, name: raw.name || key.replace(/\.png$/, ''), data: record } : record;
+        return format && current && resources ? resources.exposeCharacterScripts(result, state().characterScriptAccess) : result;
     }
     expose('getCharacterNames', () => [...new Set([currentCharacterName(), ...Object.keys(library().characters)].filter(Boolean))]);
     expose('getCharacterIds', () => w.getCharacterNames().map(name => characterRecord(name).avatar));
     expose('getCurrentCharacterId', currentCharacterId);
-    expose('getCharacter', async name => copy(characterRecord(name)));
+    expose('getCharacter', async name => characterRecord(name, 'character'));
     expose('createCharacter', async (name, value) => { if (w.getCharacterNames().includes(name) || w.getCharacterIds().includes(name)) return false; library().characters[name] = { ...characterRecord(name), ...copy(value) }; save(); return true; });
     expose('createOrReplaceCharacter', async (name, value) => { library().characters[characterKey(name)] = { ...characterRecord(name), ...copy(value) }; save(); return true; });
     expose('replaceCharacter', async (name, value) => { await w.createOrReplaceCharacter(name, value); });
@@ -358,7 +361,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     expose('getCharData', name => {
         const key = characterKey(name);
         if (!w.getCharacterNames().includes(key) && !w.getCharacterIds().includes(key)) return null;
-        const raw = characterRecord(name); return { ...copy(raw), name: raw.name || key.replace(/\.png$/, ''), data: copy(raw) };
+        return characterRecord(name, 'charData');
     }, 'hybrid', true);
     expose('getCharAvatarPath', name => w.getCharData(name)?.avatar || null);
     expose('getChatHistoryBrief', async () => state().chatId ? [{ file_name: state().chatId, chat_items: state().messages?.length || 0 }] : []);
@@ -480,7 +483,13 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     w.addEventListener?.('pagehide', () => { for (const player of players.values()) player.pause(); }, { once: true });
 
     const scriptType = option => option?.type || 'character';
-    expose('getScriptTrees', option => copy(library().scripts[scriptType(option)] || (scriptType(option) === 'character' ? nativeCharacter().extensions?.tavern_helper?.scripts : []) || []));
+    expose('getScriptTrees', option => {
+        const type = scriptType(option), override = library().scripts[type];
+        if (override || type !== 'character') return copy(override || []);
+        const access = state().characterScriptAccess;
+        return copy(resources ? resources.characterScripts(access ? null : nativeCharacter(), access)
+            : nativeCharacter().extensions?.tavern_helper?.scripts || []);
+    });
     expose('replaceScriptTrees', (trees, option) => { library().scripts[scriptType(option)] = copy(list(trees)); save(); });
     expose('updateScriptTreesWith', (updater, option) => update(w.getScriptTrees(option), updater, next => { w.replaceScriptTrees(next, option); return w.getScriptTrees(option); }));
     expose('getScriptId', () => String(state().scriptId || 'message-' + (w.getCurrentMessageId?.() ?? 0)));

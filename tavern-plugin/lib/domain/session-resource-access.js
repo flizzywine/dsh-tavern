@@ -7,7 +7,7 @@ export function createSessionResourceAccess({ read, maxBytes = 32 * 1024 * 1024 
   let bytes = 0
   const sign = body => createHmac('sha256', secret).update(body).digest()
   function issue(chatId, revision, kind) {
-    if (!Number.isSafeInteger(revision) || revision < 0 || !['card', 'worldbook'].includes(kind)) throw Error('Invalid resource revision')
+    if (!Number.isSafeInteger(revision) || revision < 0 || !['card', 'card-script-trees', 'worldbook'].includes(kind)) throw Error('Invalid resource revision')
     const body = Buffer.from(JSON.stringify({ chatId, revision, kind })).toString('base64url')
     return { token: body + '.' + sign(body).toString('base64url'), revision, kind }
   }

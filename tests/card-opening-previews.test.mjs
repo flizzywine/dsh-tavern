@@ -202,14 +202,22 @@ test('an opaque card frame displays embedded images through the parent page', { 
   assert.equal(parentReads, 1)
 })
 
-test('a trusted opening can read its card before the shared Helper frame starts', { timeout: 15000 }, async t => {
+test('a trusted opening can read its card and lazily load the source before the shared Helper frame starts', { timeout: 15000 }, async t => {
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage()
+  const scriptContent = '// raw source marker\n' + 'x'.repeat(3_897_054)
+  let scriptReads = 0
   await page.route('**/*', route => {
     const request = route.request()
     if (request.isNavigationRequest()) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
-    if (new URL(request.url()).pathname === '/api/dsh-tavern/session-resource') {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/dsh-tavern/session-resource') {
+      if (url.searchParams.get('cap') === 'source-fixture') {
+        scriptReads++
+        return route.fulfill({ json: { kind: 'card-script-trees', revision: 1,
+          value: [{ id: 'loader', content: scriptContent }] } })
+      }
       return route.fulfill({ json: { kind: 'card', revision: 1, value: { name: 'Fixture', extensions: { openingArt: 'Card artwork' } } } })
     }
     return route.fulfill({ status: 204 })
@@ -220,11 +228,34 @@ test('a trusted opening can read its card before the shared Helper frame starts'
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
   await page.evaluate(() => {
     const helperContext = { chatId: 'chat', messages: [], characterName: 'Fixture', character: { name: 'Fixture' },
-      characterResourceAccess: { kind: 'card', revision: 1, token: 'fixture' } }
-    const content = '<p id="artwork"></p><script>const context = parent.SillyTavern.getContext(); const owner = context.characters[context.characterId]; document.querySelector("#artwork").textContent = owner.data.extensions.openingArt;</script>'
+      characterResourceAccess: { kind: 'card', revision: 1, token: 'fixture' },
+      characterScriptAccess: { kind: 'card-script-trees', revision: 1, token: 'source-fixture' } }
+    const content = `<p id="artwork"></p><script>
+      const context = parent.SillyTavern.getContext();
+      const owner = context.characters[context.characterId];
+      document.querySelector('#artwork').textContent = owner.data.extensions.openingArt;
+    </script>`
     modules['react-dom/client'].createRoot(document.querySelector('main')).render(
       modules.react.createElement(client.TavernMessageFrame, { content, helperContext, trustedCardMode: true, turn: 1 })
     )
   })
-  await page.frameLocator('iframe.dsh-tavern-message-frame').getByText('Card artwork', { exact: true }).waitFor({ timeout: 5000 })
+  const frame = page.frameLocator('iframe.dsh-tavern-message-frame')
+  await frame.getByText('Card artwork', { exact: true }).waitFor({ timeout: 5000 })
+  assert.equal(scriptReads, 0)
+  const opening = page.frames().find(candidate => candidate.url() === 'about:srcdoc')
+  const readSource = () => opening.evaluate(() => {
+    const started = performance.now()
+    const context = parent.SillyTavern.getContext()
+    const character = context.characters[context.characterId]
+    const script = character.data.extensions.tavern_helper.scripts[0]
+    return { ms: performance.now() - started, marker: script.content.slice(0, 20), shallow: !!character.shallow }
+  })
+  const cold = await readSource()
+  assert.equal(cold.marker, '// raw source marker')
+  assert.equal(cold.shallow, false)
+  assert.equal(scriptReads, 1)
+  const warm = await readSource()
+  assert.equal(warm.marker, cold.marker)
+  assert.equal(scriptReads, 1)
+  t.diagnostic(`Chromium trusted floor, 3.90 MB source: cold ${cold.ms.toFixed(2)} ms, warm ${warm.ms.toFixed(2)} ms`)
 })

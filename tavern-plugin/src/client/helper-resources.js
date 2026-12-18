@@ -34,5 +34,34 @@ function createTavernResourceReader(options) {
         pending.set(access.token, task);
         return task;
     }
-    return { read: read, readAsync: readAsync };
+    function characterScripts(character, access) {
+        if (access) return read(access);
+        const extensions = character?.extensions;
+        if (Array.isArray(extensions?.tavern_helper?.scripts)) return extensions.tavern_helper.scripts;
+        return (Array.isArray(extensions?.TavernHelper_scripts) ? extensions.TavernHelper_scripts : []).map(entry => {
+            if (entry?.type !== 'script' || !entry.value || typeof entry.value !== 'object' || Array.isArray(entry.value)) return entry;
+            return { ...entry.value, type: entry.type,
+                enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true };
+        });
+    }
+    function exposeCharacterScripts(character, access) {
+        if (!character) return character;
+        const source = character.data || character;
+        const extensions = source.extensions;
+        if (!access && !Array.isArray(extensions?.TavernHelper_scripts)) return character;
+        let scripts;
+        for (const target of new Set([character, source])) {
+            target.extensions = { ...target.extensions };
+            const helper = target.extensions.tavern_helper = { ...target.extensions.tavern_helper };
+            // Direct property access is synchronous. Generic role copies, JSON and
+            // virtual DOM mirrors must not fetch or ship a multi-megabyte script tree.
+            Object.defineProperty(helper, 'scripts', {
+                configurable: true,
+                get() { return scripts ??= structuredClone(characterScripts({ extensions }, access)); },
+                set(value) { scripts = value; }
+            });
+        }
+        return character;
+    }
+    return { read, readAsync, characterScripts, exposeCharacterScripts };
 }

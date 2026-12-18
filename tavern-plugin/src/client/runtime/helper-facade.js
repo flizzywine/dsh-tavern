@@ -654,7 +654,7 @@
 				},
 				getCurrentChatId: function () { return String(context().chatId || ""); },
 				getCurrentLocale: function () { return "zh-CN"; },
-				getCharacterCardFields: function () { const character = options.readCharacter ? options.readCharacter() : context().character; return copy(character && (character.data || character) || {}); },
+				getCharacterCardFields: function () { const character = options.readCharacter ? options.readCharacter() : context().character; return options.exposeCharacterScripts(copy(character && (character.data || character) || {}), context().characterScriptAccess); },
 				getOneCharacter: async function (avatar) {
 					await call("getTavernHelperContext", {});
 					const current = sillyTavern.characters[0];
@@ -779,6 +779,7 @@
 					copy: copy,
 					request: call,
 					readCharacter: options.readCharacter,
+					exposeCharacterScripts: options.exposeCharacterScripts,
 					saveChatData: saveChatData,
 					saveExtensionSettings: saveExtensionSettings,
 					extensionSettings: extensionSettings,

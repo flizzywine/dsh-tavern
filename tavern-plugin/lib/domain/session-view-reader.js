@@ -89,7 +89,7 @@ function matches(cached, next) {
 }
 function canProjectDirty(previous, chat, indices, changedHeaderFields) {
   // A deferred resource must never retain a capability for an outdated snapshot.
-  if (previous?.cardResourceAccess && (!Array.isArray(changedHeaderFields)
+  if ((previous?.cardResourceAccess || previous?.tavernHelper?.characterScriptAccess) && (!Array.isArray(changedHeaderFields)
     || changedHeaderFields.some(key => ['cardDefinitionSnapshot', 'openingWorldbookSnapshot'].includes(key)))) return false
   const helper = previous?.tavernHelper, before = helper?.messages, after = chat.messages
   if (!indices || !Array.isArray(after)) return false

@@ -421,7 +421,7 @@
 				const character = state.characterResourceAccess ? resources.read(state.characterResourceAccess) : state.character;
 				if (!character) return null;
 				const data = structuredClone(character.data || character);
-				return { ...data, data, avatar: character.avatar || character.path };
+				return resources.exposeCharacterScripts({ ...data, data, avatar: character.avatar || character.path }, state.characterScriptAccess);
 			}
 			window.getCharData = name => !name || name === 'current' || name === context().characterName ? currentCharacter() : null;
 			Object.defineProperties(facade, {

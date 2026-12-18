@@ -348,7 +348,7 @@ export function createSessionViewProjection({
       // automatic ones (body.polish, they keep polishedFrom) are told apart in its title.
       polishedTurns,
       autoPolishedTurns,
-      tavernHelper: liveHelperContext ? { ...liveHelperContext, stCompat: stCompatNeeded, chatCompletionModel: str(typeof readChatModel === 'function' ? readChatModel(chat.sessionId) : ((sessionStore?.get?.(chat.sessionId) || agentRegistry?.get?.(chat.sessionId)?.session)?.requestHeader?.()?.config?.model || chat.model?.model || (typeof chat.model === 'string' ? chat.model : ''))), mvuVisibility: cardExtensions.mvuVisibility || null, frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId }, playerName: str(chat.macroState?.userName).trim() || '你', userAvatar: sessionAvatars.userAvatar, characterAvatar: sessionAvatars.characterAvatar, characterName: str(card?.name || chat.cardName), character: {name:str(card?.name || chat.cardName), path:str(chat.cardPath), ...(sessionAvatars.characterAvatar ? { avatarUrl: sessionAvatars.characterAvatar } : {})}, characterResourceAccess: cardResourceAccess, openingHost, worldbook: helperWorldbook, globalVariables, characterVariables: cardExtensions.variables || {}, compatibilityCapabilities: TAVERN_COMPATIBILITY_CAPABILITIES, extensionSettings, regexScripts: { global: cardExtensions.globalRegexScripts || [], preset: applyRegexOverrides(activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'), character: cardExtensions.characterRegexScripts || [] } } : null,
+      tavernHelper: liveHelperContext ? { ...liveHelperContext, stCompat: stCompatNeeded, chatCompletionModel: str(typeof readChatModel === 'function' ? readChatModel(chat.sessionId) : ((sessionStore?.get?.(chat.sessionId) || agentRegistry?.get?.(chat.sessionId)?.session)?.requestHeader?.()?.config?.model || chat.model?.model || (typeof chat.model === 'string' ? chat.model : ''))), mvuVisibility: cardExtensions.mvuVisibility || null, frameStorageScope: { cardPath: chat.cardPath, sessionId: chat.sessionId }, playerName: str(chat.macroState?.userName).trim() || '你', userAvatar: sessionAvatars.userAvatar, characterAvatar: sessionAvatars.characterAvatar, characterName: str(card?.name || chat.cardName), character: {name:str(card?.name || chat.cardName), path:str(chat.cardPath), ...(sessionAvatars.characterAvatar ? { avatarUrl: sessionAvatars.characterAvatar } : {})}, characterResourceAccess: cardResourceAccess, characterScriptAccess: cardResourceAccess && sessionResources.issue(chat.id, resourceRevision, 'card-script-trees'), openingHost, worldbook: helperWorldbook, globalVariables, characterVariables: cardExtensions.variables || {}, compatibilityCapabilities: TAVERN_COMPATIBILITY_CAPABILITIES, extensionSettings, regexScripts: { global: cardExtensions.globalRegexScripts || [], preset: applyRegexOverrides(activePresetSnapshot?.regexScripts || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'), character: cardExtensions.characterRegexScripts || [] } } : null,
       tavernMvuRuntime: chat.mvu && chat.mvu.enabled === true ? {
         owner: chat.mvu.owner === 'official' ? 'official' : 'legacy',
         commit: OFFICIAL_MVU_VERSION.commit,
@@ -660,6 +660,7 @@ export function createSessionViewProjection({
         characterAvatar: sessionAvatars.characterAvatar,
         openingHost: sessionOpeningDescriptor(chat, card),
         characterResourceAccess: cardResourceAccess,
+        characterScriptAccess: cardResourceAccess && sessionResources.issue(chat.id, cardResourceAccess.revision, 'card-script-trees'),
         worldbook: previous.tavernHelper.worldbook,
         globalVariables: previous.tavernHelper.globalVariables,
         characterVariables: previous.tavernHelper.characterVariables,
@@ -797,6 +798,7 @@ export function createSessionViewProjection({
       characterName: str(card?.name || chat.cardName),
       character: { name: str(card?.name || chat.cardName), path: str(chat.cardPath) },
       characterResourceAccess: cardResourceAccess,
+      characterScriptAccess: cardResourceAccess && sessionResources.issue(chat.id, resourceRevision, 'card-script-trees'),
       openingHost,
       worldbook: helperWorldbook,
       globalVariables,
