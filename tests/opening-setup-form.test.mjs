@@ -75,6 +75,21 @@ test('the form renders the schema with the card theme and only shows fields whos
   assert.ok(find(tree, node => node.type === 'p' && node.children[0] === '丘比会忠实地实现你的愿望。'))
 })
 
+test('a multi field toggles each option on and off in option order', async () => {
+  const f = await form()
+  const fields = [...setup.fields, { key: 'gifts', type: 'multi', label: '稀有能力', options: ['蛇佬腔', { value: 'seer', label: '预言' }, '默默然'] }]
+  const cards = () => {
+    const element = find(f.render({ setup: { ...setup, fields } }), node => node.type === f.context.OpeningSetupCards && node.props.field.key === 'gifts')
+    return all(f.context.OpeningSetupCards(element.props), node => node.props.role === 'checkbox')
+  }
+  cards()[2].props.onClick()
+  cards()[0].props.onClick()
+  assert.deepEqual(cards().map(card => card.props['aria-checked']), [true, false, true])
+  cards()[2].props.onClick()
+  cards()[1].props.onClick()
+  assert.deepEqual(cards().map(card => card.props['aria-checked']), [true, true, false])
+})
+
 test('人设名称在开局表单中显示为固定值', async () => {
   const f = await form()
   const fields = [{ ...setup.fields[0], default: '山中药师', locked: true }, ...setup.fields.slice(1)]
