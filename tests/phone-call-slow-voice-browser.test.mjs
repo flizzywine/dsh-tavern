@@ -3,10 +3,11 @@
 // slower than real time or fails goes on as text - shown, reported heard, the turn completed - never a silent call.
 // A healthy voice still speaks (the greeting in each scenario). Production phone-call.js, scripted microphone,
 // recognizer, model and voice (tests/helpers/phone-call-harness.mjs). SLOW_VOICE_SOURCE=<phone-call.js> runs another version.
-import test from 'node:test'
+import test, {concurrency} from './helpers/parallel-test.mjs'
 import assert from 'node:assert/strict'
 import {runCall} from './helpers/phone-call-harness.mjs'
 
+concurrency(7)
 const source = process.env.SLOW_VOICE_SOURCE || undefined
 const quiet = seconds => [seconds, 0.001], sound = seconds => [seconds, 0.3]
 const GREETING = {segments:[{say:'喂。', seconds:0.4}]}
