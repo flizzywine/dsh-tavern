@@ -21,6 +21,47 @@ function load(extra = {}) {
   return vm.runInNewContext(factory + '; createTavernUiExtensions()', context)
 }
 
+test('action draft is local, cancel keeps typing, and one failed submit can be retried once', async () => {
+  const file = await readFile(new URL('../tavern-plugin/src/client/features/player-action-draft.js', import.meta.url), 'utf8')
+  const build = vm.runInNewContext(file.slice(0, file.indexOf('const tavernPlayerActionDrafts')) + ';createPlayerActionDrafts')
+  const sent = []
+  let fail = true, normal = 0
+  const drafts = build(async (gameId, args) => {
+    sent.push({ gameId, args })
+    if (fail) throw Error('报价已变化')
+    return { ok: true }
+  }, () => true)
+  let state = { draft: '怎么煮面？', draftRev: 1, phase: 'plain' }
+  const input = { state: { getSnapshot: () => state }, setDraft: text => { state = { ...state, draft: text } }, submit: () => normal++ }
+  const stage = gameId => drafts.stage(gameId, 'plugin', { name: 'trade', payload: { price: 3 }, requestId: 'r', label: '买入' })
+  const detach = drafts.bind('own-game', input)
+  stage('own-game')
+  assert.equal(sent.length, 0)
+  drafts.cancel('own-game')
+  assert.equal(state.draft, '怎么煮面？')
+  stage('other-game')
+  input.submit('queue', 'click')
+  assert.equal(normal, 1, 'the active composer never submits another game’s card')
+  stage('own-game')
+  input.submit('queue', 'click')
+  input.submit('queue', 'enter')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].args.message, '怎么煮面？')
+  assert.equal(drafts.get('own-game').error, '报价已变化')
+  assert.equal(state.draft, '怎么煮面？')
+  fail = false
+  input.submit('queue', 'enter')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent[1].args.requestId, 'r')
+  assert.equal(drafts.get('own-game'), null)
+  assert.equal(state.draft, '')
+  assert.ok(drafts.get('other-game'))
+  detach()
+  input.submit()
+  assert.equal(normal, 2)
+})
+
 test('插件面板：注册为当前游戏的侧栏页，卸载时移除；没有打开游戏时给出提示', () => {
   const ui = load()
   const tabs = new Map()

@@ -2471,7 +2471,7 @@ export async function apply(ctx, config) {
 
   const prepStage = (name, operation) => requestPerformance.stage(name, operation)
   const saveSpeakerColors = createSpeakerColorWriter({updateHeader:updateChatHeader, readConfig:path => dialogueBubbles.read(path)})
-  const actionFields = ['cardPath', 'timeline.branchId', 'timeline.revision']
+  const actionFields = ['cardPath', 'timeline.branchId', 'timeline.revision', 'tavernHelperLifecycleRevision']
   const playerActions = createPlayerActions({
     async read(sessionId, requestId) {
       // Look for a committed receipt without loading prose, variables or display assets.

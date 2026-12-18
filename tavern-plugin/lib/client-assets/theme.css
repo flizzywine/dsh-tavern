@@ -1131,6 +1131,12 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-var-before > .fork-var-old { display: block; margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--fork-hairline); text-decoration: none; white-space: pre-wrap; }
 .fork-var-side-effects { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--fork-hairline); }
 .fork-var-side-effects > summary { color: var(--fork-ink-3); font-size: var(--fork-ui-small, 12px); cursor: pointer; }
+.fork-action-draft { margin: 0 0 6px; font-size: var(--fork-ui-small, 12px); }
+.fork-action-draft-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--fork-hairline); border-radius: 8px; background: var(--fork-surface-2); color: var(--fork-ink); }
+.fork-action-draft-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fork-action-draft-row > button { flex: none; padding: 4px 7px; border-radius: 6px; }
+.fork-action-draft-row > button:hover:not(:disabled) { background: var(--fork-hover); }
+.fork-action-draft-error { margin-top: 4px; color: var(--dsh-tavern-accent-error, #e5534b); }
 /* Re-settle: circular arrow right after the title's turn/count. */
 .fork-var-retry {
   flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: -4px; padding: 0;

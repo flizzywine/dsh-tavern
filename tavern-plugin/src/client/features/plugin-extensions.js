@@ -1065,12 +1065,23 @@
 					const composer = composerFor(input, "setInput");
 					composer.input.setDraft(composer.text);
 				},
-				// Send text as the player's input; queued behind a reply already being written.
+				stageAction(input) {
+					const { gameId } = input || {};
+					const composer = composerFor({ gameId, text: "" }, "stageAction");
+					const owner = ownerOf(this);
+					if (tavernMainSessionId(host.sessions) !== gameId || !tavernPluginAllowed(owner, gameId)) {
+						throw new Error("请先打开这局游戏再加入待发行动。");
+					}
+					const staged = tavernPlayerActionDrafts.stage(gameId, owner, input);
+					composer.input.focus?.();
+					return staged;
+				},
 				async submitAction(input) {
 					const { gameId, name, payload, requestId } = input || {};
 					composerFor({ gameId, text: "" }, "submitAction");
 					return rpc("submitPlayerAction", { plugin: ownerOf(this), name, payload, requestId }, gameId);
 				},
+				// Send text as the player's input; queued behind a reply already being written.
 				submitInput(input) {
 					let composer;
 					try { composer = composerFor(input, "submitInput"); } catch (error) { return Promise.reject(error); }

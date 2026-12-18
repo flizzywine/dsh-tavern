@@ -1434,6 +1434,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/floor-text-measure.js
 
 // @include features/plugin-extensions.js
+// @include features/player-action-draft.js
 
 // @include features/reply-observer.js
 
@@ -1993,6 +1994,14 @@ function clipReplayCore() {
 			assistantRendererFeature.register({ ctx: ctx, slots: slots });
 			storyTranscriptFeature.register({ ctx: ctx, slots: slots });
 			tavernReplyObserverFeature.register({ ctx: ctx, slots: slots });
+			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register({
+				name: "conversation.input.dock", id: "dsh-tavern-player-action-draft", order: 500
+			}, function (props) {
+				const scope = ctx.sessions.scope(props.sessionId);
+				const conversation = ctx.get("conversation");
+				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
+				return React.createElement(TavernPlayerActionDraft, { sessionId: props.sessionId, input: conversation.input.for(scope) });
+			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({
 					name: "conversation.input.right",
