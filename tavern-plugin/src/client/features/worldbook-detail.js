@@ -118,16 +118,18 @@
 				return function () { mountedRef.current = false; };
 			}, []);
 			const confirmedViewRef = React.useRef(draft);
+			const revision = React.useRef(record.revision);
 			// The parent echoes our own view after a save. Do not keep old books alive just to identify those echoes.
 			const savedViewsRef = React.useRef(null);
 			if (!savedViewsRef.current) savedViewsRef.current = new WeakSet();
 			React.useEffect(function () {
 				if (savedViewsRef.current.has(record.view)) return;
+				revision.current = record.revision;
 				const fresh = worldBookViewClone(record.view);
 				confirmedViewRef.current = fresh;
 				draftRef.current = fresh;
 				setDraft(fresh);
-			}, [record.view]);
+			}, [record.view, record.revision]);
 			const [pending, setPending] = React.useState(0);
 			const edits = React.useRef([]), batchFailed = React.useRef(false);
 			const deletingRef = React.useRef(false);
@@ -153,6 +155,17 @@
 			const [renaming, setRenaming] = React.useState(false);
 			// Writes run one after another. `applyView` (an entry or the name / 说明) is a lean write: the server answers with the
 			// revision and the page keeps its own copy; without it (add, delete) the whole book comes back.
+			const conflict = useRevisionDraft(async function () {
+				const fresh = await rpc("getWorldBook", { source }, props.sessionId);
+				props.onSaved(fresh, source);
+				setSaved(false);
+			}, function ({ update, targets }) {
+				// Embedded refs are array offsets. Never replay an old offset onto a different entry.
+				if (targets.some(({ ref, uid }) => !confirmedViewRef.current.entries.some(entry => entry.ref === ref && entry.sourceUid === uid))) {
+					throw new Error("原条目已移动或删除，请从未保存的改动中复制内容。");
+				}
+				return persist(update, null);
+			}, setError);
 			function persist(update, applyView) {
 				if (applyView) {
 					draftRef.current = applyView(draftRef.current);
@@ -166,10 +179,21 @@
 				return props.enqueueWrite(async function () {
 					let result;
 					try {
-						result = await rpc("updateWorldBook", { source: source, lean: !!applyView, update: update }, props.sessionId);
+						result = await rpc("updateWorldBook", { source: source, expectedRevision: revision.current, lean: !!applyView, update: update }, props.sessionId);
+						revision.current = result.revision;
 					} catch (err) {
 						batchFailed.current = true;
-						if (mountedRef.current) setError(String(err && err.message || err));
+						// The error itself, not its text: its code and field path say what was rejected.
+						if (mountedRef.current && err.code === "REVISION_CONFLICT") {
+							const entries = new Map(confirmedViewRef.current.entries.map(entry => [entry.ref, entry]));
+							const targets = (update.operations || []).filter(op => op.ref).map(({ ref }) => ({ ref, uid: entries.get(ref)?.sourceUid }));
+							const op = update.operations?.[0];
+							const labels = { comment: "标题", content: "内容", enabled: "启用", constant: "常驻", primaryKeys: "触发词", secondaryKeys: "二级触发词", channel: "注入通道", description: "说明", name: "书名" };
+							const fields = update.channel ? { channel: update.channel } : op?.patch || update;
+							const preview = op?.op === "add" ? "新增条目" : op?.op === "delete" ? "删除条目：" + entries.get(op.ref)?.title :
+								Object.entries(fields).map(([key, value]) => labels[key] + "：" + (key === "channel" ? WORLD_BOOK_CHANNEL_LABELS[value] || "跟随整本" : typeof value === "boolean" ? (value ? "是" : "否") : String(value) || "（清空）")).join("\n");
+							conflict.reject({ update, targets, preview });
+						} else if (mountedRef.current) setError(err);
 					}
 					edits.current.shift();
 					if (result) {
@@ -323,7 +347,8 @@
 					more),
 				h("p", { className: "dsh-wbd-sub" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.0e2cc005", { p0: from, p1: entries.length }) : (from + " · " + entries.length + " 条"))));
 			const notes = h(React.Fragment, null,
-				props.stale ? h(ui.HintLine, { text: (globalThis.__dshTavernT?.("worldbookDetail.fcc8afeb") ?? "这本世界书在别处改过了"), action: (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"), onAction: props.onReload }) : null,
+				conflict.notice,
+				props.stale && !conflict.notice ? h(ui.HintLine, { text: (globalThis.__dshTavernT?.("worldbookDetail.fcc8afeb") ?? "这本世界书在别处改过了"), action: (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"), onAction: props.onReload }) : null,
 				props.error ? h(ui.HintLine, { text: props.error }) : null,
 				error ? h(ui.HintLine, { text: error }) : null,
 				(record.view.diagnostics || []).map(function (item, index) { return h(ui.HintLine, { key: "d" + index, text: item.message }); }));
@@ -407,7 +432,7 @@
 				});
 			const entryCount = narrowing ? groups.constant.length + groups.keyword.length + groups.off.length + groups.background.length + " / " + entries.length : entries.length;
 			const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
-			const body = h(React.Fragment, null, settings, cards,
+			const body = h(React.Fragment, { key: conflict.epoch }, settings, cards,
 				h(ui.StageSection, { key: "entries", title: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), meta: entryCount, foldKey: "worldbook-detail:entries" }, tools, list));
 			return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
 				h("section", { className: "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body));

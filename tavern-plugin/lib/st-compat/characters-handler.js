@@ -145,18 +145,18 @@ function toStCharacterDocument(cardPath, rawDoc, meta = {}) {
 
 function buildJsonPatchOperations(beforeRaw, afterRaw) {
   const ops = []
-  const nextData = isPlainObject(afterRaw?.data) ? afterRaw.data : {}
-  const prevData = isPlainObject(beforeRaw?.data) ? beforeRaw.data : {}
-  for (const key of new Set([...Object.keys(prevData), ...Object.keys(nextData)])) {
-    if (FORBIDDEN_KEYS.has(key)) continue
-    if (JSON.stringify(prevData[key] ?? null) !== JSON.stringify(nextData[key] ?? null)) {
-      if (key in nextData) {
-        ops.push({ op: 'set', path: `/data/${key}`, value: nextData[key] })
-      } else {
-        ops.push({ op: 'delete', path: `/data/${key}` })
-      }
+  const escapePointerPart = key => key.replace(/~/g, "~0").replace(/\//g, "~1")
+  function appendChanges(previous, next, prefix, skip) {
+    for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+      if (FORBIDDEN_KEYS.has(key) || skip?.(key)) continue
+      if (Object.hasOwn(previous, key) === Object.hasOwn(next, key) && JSON.stringify(previous[key]) === JSON.stringify(next[key])) continue
+      const path = prefix + "/" + escapePointerPart(key)
+      if (Object.hasOwn(next, key)) ops.push({ op: "set", path, value: next[key] })
+      else ops.push({ op: "delete", path })
     }
   }
+  appendChanges(beforeRaw, afterRaw, "", key => key === "data" || TOP_LEVEL_DATA_FIELDS.has(key))
+  appendChanges(isPlainObject(beforeRaw.data) ? beforeRaw.data : {}, isPlainObject(afterRaw.data) ? afterRaw.data : {}, "/data")
   return ops
 }
 

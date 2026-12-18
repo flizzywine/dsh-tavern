@@ -66,6 +66,7 @@
 			// CHAT_CHANGED owns chat-level initialization, including [InitVar].
 			// Keep its result tied to the lease, chat and sandbox document that ran it.
 			let chatInitialization = null;
+			let activationSequence = 0;
 			const chatInitDelays = [1500, 4000, 9000];
 			function clearChatInitTimer(state) {
 				if (state?.timer != null) hostWindow.clearTimeout(state.timer);
@@ -95,10 +96,11 @@
 					void announceChat(state, true).catch(function () {});
 				}, delay);
 			}
-			function announceChat(state, force = false, reactivated = false) {
+			function announceChat(state, force = false) {
 				if (currentChatInitialization() !== state || delivery) return Promise.resolve();
 				if (state.work) return state.work;
 				const currentRuntime = runtime, context = input.view.tavernHelper;
+				const activation = state.activation;
 				state.phase = "running";
 				state.work = Promise.resolve().then(async function () {
 					if (currentChatInitialization() !== state) return;
@@ -106,12 +108,13 @@
 					// ID first so the retry applies the current chat's initial variables.
 					if (force) await currentRuntime.emit("CHAT_CHANGED", [""], context);
 					if (currentChatInitialization() === state) {
-						const args = [state.chatId];
-						if (reactivated) args.push({ __dshTavernChatReactivation: true });
-						await currentRuntime.emit("CHAT_CHANGED", args, context);
+						await currentRuntime.emit("CHAT_CHANGED", [state.chatId], context, undefined, undefined, activation);
 					}
 				}).then(function () {
-					if (currentChatInitialization() === state) state.phase = "ready";
+					if (currentChatInitialization() === state) {
+						state.phase = "ready";
+						if (state.activation === activation) state.activation = undefined;
+					}
 				}, function (error) {
 					if (currentChatInitialization() === state) {
 						state.phase = "failed";
@@ -282,7 +285,9 @@
 					let inspection = ownershipKnown && !active ? { scripts: [] } : currentRuntime.inspect();
 					const official = input.view?.tavernMvuRuntime?.owner === "official" && Boolean(input.view.chatId);
 					const initialization = currentChatInitialization(inspection);
-					if (initialization?.phase === "waiting") void announceChat(initialization).catch(function () {});
+					if (initialization?.phase === "waiting" || (initialization?.activation && initialization.phase === "ready")) {
+						void announceChat(initialization).catch(function () {});
+					}
 					else if (initialization) scheduleChatInitialization(initialization);
 					// InitVar and other CHAT_CHANGED writes must finish before the host reserves an MVU draft.
 					if (official && initialization?.phase !== "ready") {
@@ -365,7 +370,11 @@
 				// The runtime may stay alive while its session is in the background.
 				// Re-announce CHAT_CHANGED when that retained chat becomes current
 				// again so its chat_changed tasks rebuild listeners and instances.
-				return announceChat(state, false, true);
+				if (!foreground || state.activation !== undefined) return Promise.resolve();
+				state.activation = ++activationSequence;
+				state.retries = 0;
+				clearChatInitTimer(state);
+				return announceChat(state).catch(function () {});
 			}
 			return Object.freeze({
 				sync: sync, dispose: dispose,
@@ -373,7 +382,13 @@
 					if (!runtime) throw new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行"));
 					return runtime.parseMvuMessage(message, baseline, lifecycleRevision);
 				},
-                setForeground: function (value) { const changed = foreground !== value; foreground = value; if (runtime && runtime.setForeground) runtime.setForeground(value); if (changed && lease) void claimWork(); },
+                setForeground: function (value) {
+					const changed = foreground !== value;
+					foreground = value;
+					if (!value && chatInitialization) chatInitialization.activation = undefined;
+					if (runtime && runtime.setForeground) runtime.setForeground(value);
+					if (changed && lease) void claimWork();
+				},
 				reactivate: reactivateChat,
 				retryMvuLoad: function () { return Boolean(runtime && active && runtime.retryMvuLoad()); },
 				triggerButton: function (scriptId, name) {

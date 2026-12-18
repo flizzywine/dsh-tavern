@@ -928,14 +928,17 @@ test('trigger aliases init and character_init follow CHAT_CREATED without floor/
 })
 
 test('a real chat switch aborts remaining lifecycle tasks from the old activation', async () => {
+  let releaseOldTask
+  const oldTask = new Promise(resolve => { releaseOldTask = resolve })
   globalThis.__lwbCancelLifecycle = []
+  globalThis.__lwbCancelLifecycleBarrier = oldTask
   const env = createMockEnv({
     chat: [{ is_user: false, mes: 'seed' }],
     characterTasks: [
       { id: 'slow-created', name: 'SlowCreated', triggerTiming: 'chat_created', interval: 1,
         commands: `<<taskjs>>
           globalThis.__lwbCancelLifecycle.push('old-start');
-          await new Promise(resolve => setTimeout(resolve, 80));
+          await globalThis.__lwbCancelLifecycleBarrier;
           globalThis.__lwbCancelLifecycle.push('old-end');
         <</taskjs>>` },
       { id: 'next-created', name: 'NextCreated', triggerTiming: 'chat_created', interval: 1,
@@ -952,11 +955,15 @@ test('a real chat switch aborts remaining lifecycle tasks from the old activatio
     env.ctx.chatId = 'chat-b'
     env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
     await waitForCondition(() => globalThis.__lwbCancelLifecycle.includes('new-switch'), 'new chat switch task')
-    await new Promise(resolve => setTimeout(resolve, 40))
+    assert.equal(globalThis.__lwbCancelLifecycle.includes("old-end"), false, "the new epoch starts before the old task settles")
+    releaseOldTask()
+    await waitForCondition(() => globalThis.__lwbCancelLifecycle.includes("old-end"), "released old task")
     assert.equal(globalThis.__lwbCancelLifecycle.includes('old-next'), false, 'old activation must not launch its next task')
     assert.equal(globalThis.__lwbCancelLifecycle.filter(value => value === 'new-switch').length, 1)
   } finally {
     rt.dispose()
+    releaseOldTask()
+    delete globalThis.__lwbCancelLifecycleBarrier
     delete globalThis.__lwbCancelLifecycle
   }
 })
@@ -989,9 +996,11 @@ test('an explicit retained-session reactivation reruns chat_changed for the same
     await new Promise((resolve) => setTimeout(resolve, 30))
     assert.equal(globalThis.__lwbChatReactivation.runs, 1, 'a plain duplicate CHAT_CHANGED must stay deduplicated')
 
-    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED, 'chat-a', { __dshTavernChatReactivation: true })
+    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED, 'chat-a', 1)
     await waitForCondition(() => globalThis.__lwbChatReactivation.runs === 2, 'explicit reactivation')
     assert.equal(globalThis.__lwbChatReactivation.cleanups, 1, 'reactivation must dispose the old instance')
+
+    env.eventSource.emit(ST_EVENTS.CHAT_CHANGED, 'chat-a', 1)
 
     env.eventSource.emit(ST_EVENTS.CHAT_CHANGED)
     await new Promise((resolve) => setTimeout(resolve, 30))

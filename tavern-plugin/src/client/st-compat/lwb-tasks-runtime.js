@@ -11,7 +11,6 @@ const DEFAULT_ST_EVENTS = Object.freeze({
 	CHAT_CREATED: "CHAT_CREATED",
 });
 
-const CHAT_REACTIVATION_FLAG = "__dshTavernChatReactivation";
 
 const SCOPES = Object.freeze(["global", "character", "preset"]);
 const TASKJS_BLOCK_RE = /<<taskjs>>([\s\S]*?)<<\/taskjs>>/gi;
@@ -395,6 +394,7 @@ export function installLwbTasksRuntime(win, options) {
 	let lifecycleChat;
 	let lifecycleRuns = new Set();
 	let lifecycleTail = Promise.resolve();
+	let lifecycleActivation;
 	let disposed = false;
 
 	function getCtx() {
@@ -596,6 +596,7 @@ export function installLwbTasksRuntime(win, options) {
 		lastTaskFloor.clear();
 		lifecycleRuns.clear();
 		lifecycleEpoch += 1;
+		lifecycleTail = Promise.resolve();
 	}
 
 	function findTaskRecord(name, scope) {
@@ -848,6 +849,7 @@ export function installLwbTasksRuntime(win, options) {
 	}
 
 	async function handleFloorEvent(eventKind) {
+		const token = lifecycleEpoch;
 		if (disposed) return;
 		const ctx = getCtx();
 		const floors = computeFloors(ctx.chat);
@@ -881,6 +883,7 @@ export function installLwbTasksRuntime(win, options) {
 			const scope = SCOPES[s];
 			const list = getTasksArrayForScope(ctx, scope, fallbackStore, false);
 			for (let i = 0; i < list.length; i++) {
+				if (disposed || token !== lifecycleEpoch) return;
 				const task = list[i];
 				if (!task || task.disabled === true) continue;
 				const timing = normalizeTiming(task.triggerTiming || "after_ai");
@@ -939,12 +942,13 @@ export function installLwbTasksRuntime(win, options) {
 		return await runLifecycleTasks(trigger, lifecycleEpoch, false);
 	}
 
-	function handleChatSwitch(trigger, reactivated = false) {
+	function handleChatSwitch(trigger, activation) {
 		if (disposed) return Promise.resolve();
 		const ctx = getCtx();
 		const chatId = String(ctx && ctx.chatId !== undefined && ctx.chatId !== null ? ctx.chatId : "");
-		if (reactivated || lifecycleChat !== chatId) {
+		if (lifecycleChat !== chatId || (activation !== undefined && lifecycleActivation !== activation)) {
 			lifecycleChat = chatId;
+			lifecycleActivation = activation;
 			// A real chat change, first activation, or explicit executor
 			// reactivation clears old timers, listeners and instances. Repeated
 			// CHAT_CHANGED/MVU retry signals stay deduplicated.
@@ -983,8 +987,8 @@ export function installLwbTasksRuntime(win, options) {
 			[events.MESSAGE_RECEIVED, function () { return handleFloorEvent("message_received"); }],
 			[events.CHARACTER_MESSAGE_RENDERED, function () { return handleFloorEvent("character_message_rendered"); }],
 			[events.USER_MESSAGE_RENDERED, function () { return handleFloorEvent("user_message_rendered"); }],
-			[events.CHAT_CHANGED, function (_chatId, marker) {
-				return handleChatSwitch("chat_changed", Boolean(marker && marker[CHAT_REACTIVATION_FLAG] === true));
+			[events.CHAT_CHANGED, function (_chatId, activation) {
+				return handleChatSwitch("chat_changed", activation);
 			}],
 			[events.CHAT_CREATED, function () { return handleChatSwitch("chat_created"); }],
 		];

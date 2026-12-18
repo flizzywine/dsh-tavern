@@ -7,6 +7,8 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
+import { createHelperWorldbookHost } from "./fixtures/helper-worldbook-host.mjs"
+import { projectTavernHelperContext } from "../tavern-plugin/lib/domain/tavern-helper-context.js"
 import { helperClient, helperHostHarness } from './fixtures/helper-host-harness.mjs'
 import { createStCompatGateway } from '../tavern-plugin/lib/st-compat/http-gateway.js'
 import { cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
@@ -503,134 +505,46 @@ test('闭环 4：registerMacro / SlashCommandParser / 内置命令 (/echo, /setv
   }
 })
 
-test('闭环 5：createWorldbook / createWorldbookEntries / rebindChatWorldbook 桥接至宿主原生世界书库与当前会话绑定链路', async () => {
-  const importedBooks = new Map()
-  let currentBindings = [{ kind: 'card', cardPath: 'cards/qianling.json' }]
-  const chat = {
-    id: 'chat-wb-1',
-    sessionId: 'session-wb-1',
-    cardPath: 'cards/qianling.json',
-    cardName: '潜令V1.7',
-    mode: 'story',
-    messages: [],
-    _storageRevision: 1,
-    chatWorldbook: null,
-  }
-  const card = {
-    name: '潜令V1.7',
-    path: 'cards/qianling.json',
-    character_book: { name: '潜令主书', entries: [{ id: 0, keys: ['主线'], content: '主书条目', enabled: true }] },
-  }
-
-  const worldBooks = {
-    catalog: async () => ({
-      standalone: Array.from(importedBooks.values()).map(b => ({
-        kind: 'standalone',
-        path: b.path,
-        name: b.name,
-        displayName: b.name,
-        source: { kind: 'standalone', path: b.path },
-      })),
-      embedded: [{ kind: 'card', cardPath: 'cards/qianling.json', name: '潜令主书', displayName: '潜令主书' }],
-      diagnostics: [],
-    }),
-    import: async payload => {
-      const parsed = JSON.parse(payload.text)
-      const name = String(parsed.name || payload.name.replace(/\.json$/i, ''))
-      const bookPath = `worldbooks/${name}.json`
-      importedBooks.set(bookPath, { path: bookPath, name, document: parsed })
-      return { kind: 'standalone', path: bookPath, name, entryCount: Object.keys(parsed.entries || {}).length }
-    },
-    replaceNative: async (locator, doc) => {
-      const bookPath = locator.path
-      const prev = importedBooks.get(bookPath)
-      assert.ok(prev, 'expected existing standalone worldbook')
-      importedBooks.set(bookPath, { ...prev, document: structuredClone(doc) })
-      return { ok: true }
-    },
-    binding: async () => ({
-      kind: 'multiple',
-      books: currentBindings.map(source => ({ available: true, source })),
-    }),
-    setBindings: async (_cardPath, locators) => {
-      currentBindings = structuredClone(locators)
-    },
-    bound: async () => ({
-      view: {
-        displayName: '潜令主书',
-        entries: Array.from(importedBooks.values()).flatMap(b => Object.values(b.document.entries || {})),
+test("首屏 Helper 投影创建和保存聊天世界书，宿主重建后仍能读取", async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  host.chat.sessionId = "session-wb"
+  const bindingBefore = await host.library.binding(host.chat.cardPath)
+  const connect = (adapter, chat) => {
+    const handlers = createTemplateHandlers({ tavernScriptHostAdapter: adapter, str: value => String(value ?? "") })
+    let run
+    run = helperHostHarness(projectTavernHelperContext(chat), {
+      onCall(message) {
+        if (message.type !== "dsh-tavern-helper-call") return
+        handlers[message.method]({ sessionId: chat.sessionId, ...message.args }).then(
+          result => run.reply(message, result),
+          error => run.reply(message, error.message, false),
+        )
       },
-    }),
+    })
+    return run.window
   }
 
-  const adapter = createTavernScriptHostAdapter({
-    resolveChat: async () => chat,
-    writeChat: async next => { Object.assign(chat, next) },
-    readCard: async () => card,
-    hasScripts: async () => true,
-    worldBooks,
-    scriptDispatch: { dispatch: async () => ({ handled: true }) },
-    presetRegexScripts: async () => [],
-  })
-  const handlers = createTemplateHandlers({
-    tavernScriptHostAdapter: adapter,
-    chatHeaderForSession: async () => chat,
-    str: v => String(v ?? ''),
-  })
+  const win = connect(host.adapter, host.chat)
+  const name = await win.getOrCreateChatWorldbook("current", "潜令聊天记忆")
+  assert.equal(name, "潜令聊天记忆")
+  await win.createWorldbookEntries(name, [{ name: "分析", content: "旧分析" }])
+  const api = win.SillyTavern.getContext()
+  const book = await api.loadWorldInfo(name)
+  book.entries[0].content = "持久化的新分析"
+  await api.saveWorldInfo(name, book)
+  const saved = await host.readChat()
+  assert.equal(saved.chatWorldbook, name)
+  assert.equal(saved.chatWorldbookSource.path, "chat-book.json")
+  assert.deepEqual(await host.library.binding(saved.cardPath), bindingBefore)
 
-  let run
-  run = helperHostHarness({
-    sessionId: 'session-wb-1',
-    chatId: 'chat-wb-1',
-    characterName: '潜令V1.7',
-    hostWorldbookBridge: true,
-    worldbook: { name: '潜令主书', entries: [] },
-    messages: [],
-  }, {
-    onCall(msg) {
-      if (msg.type !== 'dsh-tavern-helper-call') return
-      if (msg.method === 'createTavernHelperWorldbook') {
-        handlers.createTavernHelperWorldbook({ sessionId: 'session-wb-1', ...msg.args })
-          .then(res => run.reply(msg, res), err => run.reply(msg, err.message, false))
-      } else if (msg.method === 'rebindTavernHelperWorldbooks') {
-        handlers.rebindTavernHelperWorldbooks({ sessionId: 'session-wb-1', ...msg.args })
-          .then(res => run.reply(msg, res), err => run.reply(msg, err.message, false))
-      }
-    },
-  })
-
-  const w = run.window
-  // 1. createWorldbook creates a real standalone worldbook in DSH worldBooks
-  const created = await w.createWorldbook('潜令聊天记忆', [
-    { name: '设定1', content: '群聊初始背景', strategy: { type: 'constant', keys: ['群聊'] } },
-  ])
-  assert.equal(created, true)
-  assert.equal(await w.createWorldbook('潜令聊天记忆'), false)
-  assert.ok(importedBooks.has('worldbooks/潜令聊天记忆.json'))
-  assert.equal(Object.values(importedBooks.get('worldbooks/潜令聊天记忆.json').document.entries)[0].content, '群聊初始背景')
-
-  // 2. createWorldbookEntries updates the persisted standalone worldbook on disk
-  await w.createWorldbookEntries('潜令聊天记忆', [
-    { name: '设定2', content: '新增角色关系', strategy: { type: 'selective', keys: ['关系'] } },
-  ])
-  const entriesOnDisk = Object.values(importedBooks.get('worldbooks/潜令聊天记忆.json').document.entries)
-  assert.equal(entriesOnDisk.length, 2)
-  assert.equal(entriesOnDisk[1].content, '新增角色关系')
-
-  // 3. rebindChatWorldbook binds the standalone book into the card's native worldbook bindings & persists chat.chatWorldbook
-  await w.rebindChatWorldbook('current', '潜令聊天记忆')
-  assert.equal(w.getChatWorldbookName('current'), '潜令聊天记忆')
-  assert.equal(chat.chatWorldbook, '潜令聊天记忆')
-  assert.deepEqual(currentBindings, [
-    { kind: 'card', cardPath: 'cards/qianling.json' },
-    { kind: 'standalone', path: 'worldbooks/潜令聊天记忆.json' },
-  ])
-
-  // 4. Unbinding chat worldbook removes only the chat book while preserving the card's embedded book
-  await w.rebindChatWorldbook('current', null)
-  assert.equal(w.getChatWorldbookName('current'), null)
-  assert.equal(chat.chatWorldbook, null)
-  assert.deepEqual(currentBindings, [{ kind: 'card', cardPath: 'cards/qianling.json' }])
+  const restored = connect(host.makeAdapter(), saved)
+  assert.equal(restored.getChatWorldbookName("current"), name)
+  assert.equal((await restored.SillyTavern.getContext().loadWorldInfo(name)).entries[0].content, "持久化的新分析")
+  assert.equal((await restored.getWorldbook(name))[0].content, "持久化的新分析")
+  await restored.rebindChatWorldbook("current", null)
+  assert.equal((await host.readChat()).chatWorldbook, null)
+  assert.deepEqual(await host.library.binding(saved.cardPath), bindingBefore)
 })
 
 test('闭环 6：GET /scripts/extensions/third-party/:extName/manifest.json 虚拟版本探测桩（内置扩展 + 未知扩展默认响应）', async () => {

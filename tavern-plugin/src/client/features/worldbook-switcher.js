@@ -241,7 +241,7 @@ function createWorldBookSwitcherFeatureModule() {
 			rememberBook(optimistic.key, optimistic);
 			try {
 				// lean：服务端只回 revision，视图用本地这份，省掉每次开关的整本传输。
-				const record = await rpc("updateWorldBook", { source: previous.source, lean: true, update: { operations: [{ op: "update", ref: entry.ref, patch: { enabled: next } }] } }, sessionId);
+				const record = await rpc("updateWorldBook", { source: previous.source, expectedRevision: previous.revision, lean: true, update: { operations: [{ op: "update", ref: entry.ref, patch: { enabled: next } }] } }, sessionId);
 				const saved = Object.assign({}, optimistic, {
 					revision: record && record.revision !== undefined ? record.revision : optimistic.revision,
 					globalEnabled: record && typeof record.globalEnabled === "boolean" ? record.globalEnabled : optimistic.globalEnabled
@@ -252,6 +252,7 @@ function createWorldBookSwitcherFeatureModule() {
 			} catch (err) {
 				setBook(previous);
 				rememberBook(previous.key, previous);
+				if (err.code === "REVISION_CONFLICT") await selectRow(previous);
 				setError(String(err && err.message || err));
 			}
 		}

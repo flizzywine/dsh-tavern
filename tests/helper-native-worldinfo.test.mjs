@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
 import { createHelperWorldbookHost } from './fixtures/helper-worldbook-host.mjs'
 
@@ -92,10 +93,12 @@ test('原生和 Helper 写入共享冲突检测，过期对象和非绑定世界
   await assert.rejects(api.saveWorldInfo('审计书', duplicate), /编号无效或重复/)
   const added = await api.loadWorldInfo('审计书')
   added.entries[11] = { uid: 11, content: '新增条目', key: [], position: 1, disable: false }
-  await assert.rejects(api.saveWorldInfo('审计书', added), /新增或删除条目 UID/)
+  await api.saveWorldInfo('审计书', added)
+  assert.equal((await host.read()).entries[11].content, '新增条目')
   const deleted = await api.loadWorldInfo('审计书')
-  delete deleted.entries[7]
-  await assert.rejects(api.saveWorldInfo('审计书', deleted), /新增或删除条目 UID/)
+  delete deleted.entries[11]
+  await api.saveWorldInfo('审计书', deleted)
+  assert.equal((await host.read()).entries[11], undefined)
   await assert.rejects(connect(host).saveWorldInfo('审计书', {}), /先读取/)
   assert.equal((await host.read()).entries[7].content, '更新胜出')
 })
@@ -380,4 +383,54 @@ test('named bound books in a multi-book binding resolve to their own host resour
   ])
   assert.equal((await host.read()).entries[7].content, '主书改名')
   assert.equal((await host.readExtra()).entries[7].content, '附加书改名')
+})
+
+test("ordinary worldbook RPC and ST save share the resource queue while an edit is writing", async t => {
+  let entered, release, replacing
+  const queued = new Promise(resolve => { replacing = resolve })
+  const writing = new Promise(resolve => { entered = resolve })
+  const blocked = new Promise(resolve => { release = resolve })
+  let hold = false
+  const host = await createHelperWorldbookHost(false, false, { async beforeWorldbookWrite() {
+    if (hold) { hold = false; entered(); await blocked }
+  }, beforeNativeReplace: replacing })
+  t.after(host.cleanup)
+  const api = connect(host)
+  const uid = await addNamedEntry(api, "普通编辑条目", "旧值")
+  const book = await api.loadWorldInfo("审计书")
+  const locator = { kind: "standalone", path: "book.json" }
+  const { view } = await host.library.get(locator)
+  const entry = view.entries.find(row => row.content === '旧值')
+  assert.ok(entry)
+  hold = true
+  const resources = createResourceHandlers({ worldBooks: host.library })
+  const regular = resources.updateWorldBook({ source: locator, update: {
+    operations: [{ op: "update", ref: entry.ref, patch: { content: "普通编辑保留" } }],
+  } })
+  await writing
+  book.entries[7].content = "兼容编辑保留"
+  const compat = api.saveWorldInfo("审计书", book)
+  await queued
+  release()
+  await Promise.all([regular, compat])
+  const stored = await host.read()
+  assert.equal(stored.entries[uid].content, "普通编辑保留")
+  assert.equal(stored.entries[7].content, "兼容编辑保留")
+})
+
+test("local worldinfo preserves explicit local access and rejects an outdated document", async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const run = connectRun(host)
+  const win = run.window
+  await win.createWorldbook("本地书", [{ uid: "7", content: "旧正文" }])
+  const st = win.SillyTavern.getContext()
+  const saved = await st.loadWorldInfo("本地书")
+  saved.entries[7].key = ["修改原生触发词"]
+  await st.saveWorldInfo("本地书", saved)
+  assert.equal((await win.getWorldbook("本地书"))[0].strategy.keys[0], "修改原生触发词")
+  await win.setLorebookEntries("本地书", [{ uid: "7", content: "新正文" }])
+  saved.entries[7].content = "迟到的覆盖"
+  await assert.rejects(st.saveWorldInfo("本地书", saved), /其他操作修改/)
+  assert.equal((await win.getWorldbook("本地书"))[0].content, "新正文")
 })

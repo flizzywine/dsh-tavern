@@ -204,6 +204,9 @@
 			const toastTimerRef = React.useRef(null);
 			const landTimerRef = React.useRef(null);
 			const saveQueueRef = React.useRef(Promise.resolve());
+			function bookRevisions(books) { return new Map(books.map(book => [JSON.stringify(book.source), book.revision])); }
+			const revisions = React.useRef(null);
+			if (!revisions.current) revisions.current = bookRevisions(props.initialLayout?.books || []);
 
 			function showToast(message) {
 				setToastText(message);
@@ -242,6 +245,7 @@
 				if (!silent) setLoading(true);
 				setError("");
 				return rpcWithTimeout("getWorldBookPromptLayout", {}, props.sessionId).then(function (result) {
+					revisions.current = bookRevisions(result.books);
 					setLayout(result);
 					if (props.onLayoutLoaded) props.onLayoutLoaded(result);
 					setLoading(false);
@@ -288,18 +292,20 @@
 					setError("");
 					try {
 						for (const item of updates) {
-							await rpc("updateWorldBook", {
-								source: item.source,
+							const key = JSON.stringify(item.source);
+							const saved = await rpc("updateWorldBook", {
+								source: item.source, expectedRevision: revisions.current.get(key),
 								lean: true,
 								update: { operations: item.operations }
 							}, props.sessionId);
+							revisions.current.set(key, saved.revision);
 						}
 						setSavedOnce(true);
 						notifyTavernDataChanged(["worldbooks", "cards"], "worldbooks");
 						return true;
 					} catch (err) {
-						setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLayout.3ef8a697", { p0: String(err && err.message || err) }) : ("保存排布失败：" + String(err && err.message || err))));
 						await fetchLayout(true);
+						setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLayout.3ef8a697", { p0: String(err && err.message || err) }) : ("保存排布失败：" + String(err && err.message || err))));
 						return false;
 					} finally {
 						setSaving(false);

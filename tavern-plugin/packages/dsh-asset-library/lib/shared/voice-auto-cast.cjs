@@ -2,8 +2,8 @@
 // 通用声音: the voices any figure may speak with, read from the data only (never from names or fixed ids):
 // - a voice with a 使用情景 (`guidance`: what kind of person it suits; every voice of the 通用角色 archetypes has one);
 // - every voice of a pack 通用声音 or 旁白 points at (tts.reading's figures: the system voices, `systemPacks`).
-// The old per-voice `autoCast` switch is not read. The one rule and the one order: the casting assistant picks only from
-// these (library-search.js), 舞台设置 › 自动素材's 「可选声音」 lists them, and every 选择声音 list shows them first.
+// The old per-voice `autoCast` switch is not read. The one rule and the one order: the casting assistant falls back on
+// these when no voice service has a fitting voice (library-search.js), and every 选择声音 list shows them first.
 const voiceAutoCast = (voice, packId, systemPacks = []) => Boolean(voice.guidance) || systemPacks.includes(packId)
 // The language a voice speaks, as its primary subtag ('zh', 'ja', 'en'): the voice spec's own `language`, unset = 中文. The
 // one reading of a voice's language for 自动素材 (a speaker is cast only with voices of the language it speaks) and for
@@ -23,7 +23,7 @@ const castVoiceOrder = (a, b) => {
 // One audible voice in one language, the key its copies share: `sound` the library's castingVoiceKey (a voice row's `sound`;
 // null for a voice that cannot speak yet), `language` the spec's. null: never one with another.
 const voiceSoundKey = (sound, language) => sound ? JSON.stringify([sound, castLanguage(language)]) : null
-// The copies of one audible voice as one row, the one fold of every voice list (自动素材's 可选声音, the casting assistant's
+// The copies of one audible voice as one row, the one fold of every voice list (the casting assistant's
 // 全库通用声音, every 选择声音): rows of one `key(row)` (voiceSoundKey) are one, the row `rank` ranks highest standing for
 // them (ties: castVoiceOrder). → the standing rows in input order, each with `copies`, every row of its key (itself first).
 const foldVoiceCopies = (rows, key, rank) => {

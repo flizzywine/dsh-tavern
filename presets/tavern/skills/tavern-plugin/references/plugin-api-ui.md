@@ -92,7 +92,7 @@ ctx.tavernUi.registerGameModeView({
 - 返回 `{ language, instructions }`。只需语言时读 `language` 即可；需要外语配音时，在同一请求中说明目标语言和输出字段，附上 `instructions`。它与普通气泡共用配音文本规则，日语另提示先确认全名读音，不含气泡格式。舞台不可用、明确未选、引用失效或人物无配音时返回 `null`，继续生成 `text`，不要求 `voiceText`，不要按同名另选声音。
 - 不传 `figures` 时，名字由 `resolveFigureName` 在本卡可用人物里按精确名字或别名解析；多个候选或认不出时不猜。传 `figures` 时，只按该名字明确选择的人物引用借用立绘、头像和包绑定的声音，不按同名人物回退。引用通常来自 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。
 - 后端可用 `ctx.tavern.getStageVoiceLanguage({ gameId, speaker, figure })` 查询这句人物绑定的配音语言（如 `ja`），只返回语言，不返回声音资料。未传 `figure` 时按本卡人物解析；用 `figures` 名单时传入该名字的引用，未选人物就传 `null`。没有自带声音、设为「不配音」或认不出时返回 `null`；不查询通用声音。
-- 若由插件提示模型生成配音文本，改用 `ctx.tavern.getStageVoicePrompt({ gameId, speaker, figure })`。沿用同一人物与配音语言查询，无匹配时返回 `null`，否则返回 `{ language, instructions }`。`instructions` 是与普通气泡同源的配音文本规则，可直接拼入提示，不包含气泡格式或语气标记；输出字段、格式和何时需要配音文本仍由插件决定。
+- 若由插件提示模型生成配音文本，改用 `ctx.tavern.getStageVoicePrompt({ gameId, speaker, figure, names })`。沿用同一人物与配音语言查询，无匹配时返回 `null`，否则返回 `{ language, instructions }`。`instructions` 是与普通气泡同源的配音文本规则，可直接拼入提示；传了 `names`（台词可能提到的名字，如同桌全部玩家，最多 24 个、每个 1–40 字）时，配音页读音词典里出现在这些名字中的写法连同读法一起写进规则，模型照抄而不自己猜读音。规则不包含气泡格式或语气标记；输出字段、格式和何时需要配音文本仍由插件决定。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
 - `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲（玩法声明了 `director: true` 时是这一局自己导演选的曲，见下文「跟这一局的导演」）。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。
 - `emotion` 经舞台已有的情绪归一化（本卡情绪表），认不出就不带情绪。
@@ -104,7 +104,7 @@ ctx.tavernUi.registerGameModeView({
 - `choices` + `onChoice`：读完最后一句后给一排选项，玩家点了舞台调 `onChoice(id)`；`id` 为空或没有 `label` 的选项不显示。适合「天亮了」「进入夜晚」这类确认，或「确认目标 / 弃权」。
 - `input`：轮到玩家说话时，画面中央出现和 `choices` 同一套的选项菜单（文本框留着上一句台词）：`actions` 是菜单里的选项行（如「弃票」「自爆」，可带 `pressed: true` 表示已按下的开关），最后一行是已经展开的输入框。`value` 是草稿初值，`key` 或 `value` 变了草稿就重置（例如点座位后预填「本轮我投票给 3号 某某」）；`Enter`（或 `Ctrl+Enter`）和发送键调 `onSubmit(text)`，`Shift+Enter` 换行；返回 Promise 时菜单显示发送中；返回 `false`（例如没看出投给谁）时草稿留着，其余情况发送后清空。菜单暂时收起（覆盖层、阅读面板、跳回履历）时草稿由舞台留着，回来原样放回；同一 `key` 和 `value` 不再出现在场景里（回合过去）才丢弃。外观、音效、键盘和减少动态都跟舞台与皮肤的选项一致，卡不用自画按钮。`name`、`badge`、`tag` 不再显示（阶段由卡自己的 HUD 说明）。
   - `since`（可选，一行的 `id`）：这一回合从这一句之后开始。菜单停在这一句或更早的句子上时（这一回合还没有新台词），文本框收起、让出位置，不再显示上一段已经过去的台词（例如走近某人开始谈话时，不留着上一段事件的旁白）；之后追加的台词照常在文本框里读，读完回到菜单时文本框留着它。履历照旧保留全部台词，阅读游标 `read` 照旧，`lines` 照旧只追加。不写时文本框留着上一句（狼人杀等）。
-  - 菜单的位置：文本框显示时，菜单贴在文本框上方；电脑上皮肤画了选项条、文本框照例收起时，菜单占文本框原来的位置；因为上面的 `since` 让出文本框时（重新开始的一段谈话），菜单站在故事里选项的位置：电脑上是皮肤的选项线（`art.choices.center`），否则是舞台正中。卡不用、也不能自己定位菜单。
+  - 菜单的位置：文本框显示时，菜单贴在文本框上方；电脑上皮肤画了选项条、文本框照例收起时，菜单占文本框原来的位置；因为上面的 `since` 让出文本框时（重新开始的一段谈话），菜单站在故事里选项的位置：电脑上是皮肤的选项线（`art.choices.center`），否则是舞台正中（主人 12-10：「应该居中啊」）。卡不用、也不能自己定位菜单。
 - 手机上只站一个人物：有 `focus` 时是它，否则是最新一行的说话人。
 
 **`read`：阅读游标**
@@ -186,9 +186,11 @@ context = { gameId, turn, busy }
 
 读写插件自己的数据，和宿主侧 `tavern.readPluginData()`、`tavern.savePluginData({ data })` 是同一份（见[媒体与数据](plugin-api-data.md)）。都返回 Promise；`savePluginData` 传 `null` 清除。
 
-## `registerIllustrator({ kinds, draw?, redraw?, editPrompt?, add?, cancel?, action? })`（第 5 版）
+## `registerIllustrator({ kinds, automatic?, setAutomatic?, draw?, redraw?, editPrompt?, add?, cancel?, action? })`（第 5 版）
 
 生图插件接管 Tavern 自己的配图界面：每轮的「为这一轮配图」按钮，以及正文里包住插件图片的插图卡。插图卡负责显示、版本切换、删除、进度和取消按钮，插件只负责出图。`kinds` 是插件自己的媒体类型；这些类型的媒体项由插图卡显示，不再走 `registerMediaRenderer`。
+
+`automatic: true` 表示插件每轮正文写完后会自己配图（不必玩家按按钮）；设置变化时重新登记一次。舞台设置 › 自动素材的「自动 CG」行按它显示开关状态。`setAutomatic(on)` 可选：由那一行的开关打开或关掉自动配图（关掉为仅手动），保存完成后 resolve、失败时 reject；不提供时该行只用文字显示「自动配图 / 仅手动」。
 
 每个处理函数收到 `{ gameId, turn, textVersion, item }`，可以返回 Promise，抛错会显示在卡片上。只提供了哪个函数，卡片上就出现对应的按钮：
 

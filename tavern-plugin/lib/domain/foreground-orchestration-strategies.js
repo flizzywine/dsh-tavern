@@ -93,7 +93,7 @@ function committedIndexedWorldbookState(session) {
   return { indexed, needsRebuild, hasCommitted: text !== undefined, text: text ?? '' }
 }
 
-function dropIndexedSection(message, nameOrSet) {
+function dropIndexedSection(message, nameOrSet, { keepUnattributed = false } = {}) {
   const source = message?.source
   const sections = Array.isArray(source?.sections) ? source.sections : []
   const rawContent = Array.isArray(message?.content) ? message.content : []
@@ -133,7 +133,7 @@ function dropIndexedSection(message, nameOrSet) {
       }
       return next
     })
-  if (nextSections.length === 0) return null
+  if (nextSections.length === 0 && !(keepUnattributed && content.length > 0)) return null
   return { ...message, content, source: { ...source, sections: nextSections } }
 }
 
@@ -172,6 +172,50 @@ export function projectCurrentIndexedSystemSections(messages) {
 
 export function projectCurrentPresetFront(messages) {
   return projectCurrentIndexedSystemSections(messages)
+}
+
+// DSH sorts each admission, then persists updates as separate system messages.
+// Only the live system append has to lead the provider's assembled prefix.
+// Earlier versions were already removed by projectCurrentIndexedSystemSections.
+function prependIndexedSystemAppend(messages) {
+  const name = 'tavern:system-append'
+  let headIndex = -1
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index]
+    if (message?.role !== 'system' || !isIndexedPromptSource(message.source) || !message.content?.length) continue
+    if (headIndex < 0) headIndex = index
+    const entry = message.source.sections.find(section => section?.name === name && Number.isInteger(section.contentIndex))
+    if (!entry) continue
+    const block = message.content[entry.contentIndex]
+    if (block?.type !== 'text' || typeof block.text !== 'string') return messages
+    const head = messages[headIndex]
+    // A whole-prompt reset may begin with an unattributed supersession notice.
+    const insertAt = head.source.reset && !head.source.sections.some(section =>
+      section?.contentIndex === 0 || section?.noticeIndex?.includes(0)) ? 1 : 0
+    const hasText = block.text.trim() !== ''
+    if (hasText && index === headIndex && entry.contentIndex === insertAt && !entry.noticeIndex?.length) return messages
+
+    const projected = messages.slice()
+    const rest = dropIndexedSection(message, name, { keepUnattributed: true })
+    projected[index] = rest
+    if (hasText) {
+      const target = index === headIndex ? rest : head
+      const content = (target?.content || []).slice()
+      content.splice(insertAt, 0, block)
+      const shift = i => i >= insertAt ? i + 1 : i
+      const sections = (target?.source.sections || []).map(section => ({
+        ...section,
+        ...(Number.isInteger(section.contentIndex) ? { contentIndex: shift(section.contentIndex) } : {}),
+        ...(section.noticeIndex ? { noticeIndex: section.noticeIndex.map(shift) } : {})
+      }))
+      const { noticeIndex: _noticeIndex, ...instruction } = entry
+      projected[headIndex] = { ...head, content, source: {
+        ...head.source, sections: [{ ...instruction, contentIndex: insertAt }, ...sections]
+      } }
+    }
+    return projected.filter(Boolean)
+  }
+  return messages
 }
 
 function installDeferredWorldbookAppend(session, signal, section, resolvedText) {
@@ -990,7 +1034,9 @@ export function createNativePlayOrchestrationStrategy(options) {
     // Empty surface tombstones preserve append-only history, but are not messages
     // for the provider. Remove them before choosing a regeneration target.
     const sourceMessages = optionsValue.messages || []
-    const priorMessages = projectRetiredPreferenceHistory(staged?.scope === 'foreground' ? projectCurrentIndexedSystemSections(sourceMessages) : sourceMessages)
+    const priorMessages = projectRetiredPreferenceHistory(staged?.scope === 'foreground'
+      ? prependIndexedSystemAppend(projectCurrentIndexedSystemSections(sourceMessages))
+      : sourceMessages)
     const visibleMessages = priorMessages.filter(hasProviderContent)
     if (staged === undefined) {
       // Card workbench turns are not staged, but they may still carry the empty

@@ -23,6 +23,7 @@ function harness(extra = {}) {
       entries: { 7: { uid: 7, comment: '城门', content: '城门日落关闭。', disable: false, key: ['城门'] } }
     })]
   ])
+  let bookRevision = 200, cardRevision = 400
   const bindings = new Map()
   const globals = new Set()
   const removed = []
@@ -39,13 +40,13 @@ function harness(extra = {}) {
       async setGlobal(path, enabled) { if (enabled) globals.add(path); else globals.delete(path) },
       async list() { return Array.from(files.keys()) },
       async readText(path) { return files.get(path) },
-      async metadata() { return { importedAt: 100, updatedAt: 200 } },
+      async metadata() { return { importedAt: 100, updatedAt: bookRevision } },
       async import(prepared, working) {
         const path = 'worldbooks/' + prepared.name
         files.set(path, JSON.stringify(working))
         return path
       },
-      async write(path, text) { files.set(path, text) },
+      async write(path, text) { files.set(path, text); bookRevision++ },
       async bindingForCard(cardPath) {
         if (!bindings.has(cardPath)) return { kind: 'default' }
         const value = bindings.get(cardPath)
@@ -65,13 +66,24 @@ function harness(extra = {}) {
     cards: {
       async listPaths() { return Array.from(cards.keys()) },
       async read(path) { return cards.has(path) ? clone(cards.get(path)) : undefined },
-      async metadata() { return { importedAt: 300, updatedAt: 400 } },
-      async update(path, patch) { cards.set(path, Object.assign({}, cards.get(path), clone(patch))) }
+      async metadata() { return { importedAt: 300, updatedAt: cardRevision } },
+      async update(path, patch) { cards.set(path, Object.assign({}, cards.get(path), clone(patch))); cardRevision++ }
     },
     async removeStandalone(path) { files.delete(path); removed.push(path); return { removed: path } }
   })
   return { library, cards, files, bindings, removed }
 }
+
+test('同条目并发保存：内嵌书和独立书均拒绝过期版本，不覆盖后台改动', async () => {
+  const { library } = harness()
+  for (const source of [{ kind: 'card', cardPath: 'cards/命运.json' }, { kind: 'standalone', path: 'worldbooks/王都.json' }]) {
+    const { revision, view } = await library.get(source)
+    const update = content => ({ operations: [{ op: 'update', ref: view.entries[0].ref, patch: { content } }] })
+    await library.update(source, update('后台'), revision)
+    await assert.rejects(library.update(source, update('编辑器'), revision), { code: 'REVISION_CONFLICT' })
+    assert.equal((await library.get(source)).view.entries[0].content, '后台')
+  }
+})
 
 test('加载旧世界书只迁移托管格式标题，落盘且重复加载不再备份', async () => {
   const backups = []

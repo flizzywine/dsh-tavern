@@ -2,10 +2,14 @@
 // Excludes only unrelated CDN assets; does not start the user's app or call a model.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
+import { projectTavernHelperContext } from '../../tavern-plugin/lib/domain/tavern-helper-context.js'
+import { createTemplateHandlers } from '../../tavern-plugin/lib/rpc/template.js'
 import { createHelperWorldbookHost } from '../fixtures/helper-worldbook-host.mjs'
 
 const multiple = process.argv.includes('--multiple')
 const host = await createHelperWorldbookHost(process.argv.includes('--embedded'), multiple)
+const chatBook = process.argv.includes("--chat-book")
+if (chatBook) host.chat.sessionId = "audit"
 const originals = JSON.stringify([await host.read(), await host.readExtra()])
 async function browserClientSource() {
 let source = await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
@@ -16,6 +20,15 @@ function cardScript(readonly) {
   return `
     const api = window.TavernHelper;
     const ctx = SillyTavern.getContext();
+    ${chatBook ? `
+    const chatBookName = ${readonly ? "api.getChatWorldbookName()" : "await api.getOrCreateChatWorldbook('current', '浏览器聊天书')"};
+    if (chatBookName !== "浏览器聊天书") throw Error("chat book binding");
+    ${readonly ? "" : `
+    await api.createWorldbookEntries(chatBookName, [{name:"分析", content:"旧分析"}]);
+    const notes = await ctx.loadWorldInfo(chatBookName);
+    notes.entries[0].content = "浏览器已保存的聊天分析";
+    await ctx.saveWorldInfo(chatBookName, notes);`}
+    if ((await ctx.loadWorldInfo(chatBookName)).entries[0].content !== "浏览器已保存的聊天分析") throw Error("chat book persistence");` : ""}
     if(window.Mvu !== undefined) throw Error('ordinary script received fake MVU');
     if(api !== SillyTavern.getContext().TavernHelper || getContext().chatId !== 'audit') throw Error('API discovery');
     ${readonly ? '' : `await api.createWorldbookEntries('审计书', [{ name:'浏览器新增', content:'已落盘的内容', strategy:{keys:[/浏览器/u]}, position:{type:'at_depth',role:'user',depth:0,order:321} }]);
@@ -67,7 +80,11 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/rpc') {
       let body = ''; for await (const chunk of request) body += chunk
       const { method, args } = JSON.parse(body)
-      const result = await host.invoke(method, args)
+      const adapter = host.chat.chatWorldbookSource ? host.makeAdapter() : host.adapter
+      const handlers = createTemplateHandlers({ tavernScriptHostAdapter: adapter, str: value => String(value ?? "") })
+      const result = chatBook && handlers[method]
+        ? await handlers[method]({ sessionId: "audit", ...args })
+        : await host.invoke(method, args)
       response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(result)); return
     }
     if (url.pathname === '/verify') {
@@ -82,7 +99,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname !== '/') { response.writeHead(404); response.end(); return }
     const readonly = url.searchParams.has('read')
     const initial = await host.adapter.getWorldbook('audit', 'current')
-    const view = { chatId: 'audit', card: { name: '测试卡' }, playerName: '测试者', tavernHelper: { messages: [], mvuEnabled: false, extensionSettings: await host.extensionSettings.read() }, tavernHelperWorldbook: initial.worldbook,
+    const view = { chatId: 'audit', card: { name: '测试卡' }, playerName: '测试者', tavernHelper: { ...(chatBook ? projectTavernHelperContext(host.chat) : {}), messages: [], mvuEnabled: false, extensionSettings: await host.extensionSettings.read() }, tavernHelperWorldbook: initial.worldbook,
       tavernHelperScripts: [{ id: 'smoke', name: 'API 验证', content: cardScript(readonly) }], tavernRuntimePolicy: { trustedCardMode: url.searchParams.has('trusted') } }
     response.setHeader('Content-Type', 'text/html; charset=utf-8')
     response.end(`<!doctype html><title>宿主接口回归验证</title><h1>宿主接口回归验证</h1><a href="/?read">销毁脚本环境并从文件回读</a><pre id="result">RUNNING</pre>

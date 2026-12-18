@@ -25,7 +25,8 @@
 - `SillyTavern.getContext().loadWorldInfo()` / `saveWorldInfo()` 对宿主持久化的兼容世界书使用宿主读取回执：聊天身份、`lifecycleRevision`、逻辑名称、资源来源、聊天绑定身份、内容版本和基线都与返回文档绑定。回执保存在客户端 WeakMap，不写进世界书文件或 Chat schema；旧对象、深拷贝文档或不能证明所属基线的文档拒绝保存，必须重新读取。
 - 宿主自行按 `sessionId`、当前聊天与绑定解析目标资源，不接受客户端任意路径；同名无法唯一识别、聊天切换、历史版本变化、重绑或解绑时拒绝过期保存。客户端缓存只接受原所属聊天和未分叉基线的回执，保存期间的新本地修改不会被成功回执清除。
 - 保存在世界书资源队列内重读宿主最新文档并做三路合并：不同 UID 的修改并行保留，其他写入者的新增、删除与未知字段保留，同一条目/字段的不同并发修改整体拒绝，相同修改幂等成功，无实际变化的重复保存不写盘。宿主通信、stale 或写盘失败直接报错且不刷新成功基线。
-- 旧式 `saveWorldInfo()` 不能直接增删 UID，新增/删除条目仍通过 TavernHelper 条目 API 完成。`modern()` / `legacy()` 转换中正式字段优先于 `extra` 里的旧同名字段；`extra` 中未映射的宿主扩展继续保留。明确的本地兼容库（无宿主持久化能力）读取路径保留，不做自动破坏性迁移。
+- 宿主原生 `saveWorldInfo()` 允许增删合法 UID，并按同一三路合并规则判断冲突。本地兼容库通过 TavernHelper 条目 API 增删 UID，保存前校验原始读取基线。`modern()` / `legacy()` 转换中正式字段优先于 `extra` 里的旧同名字段；`extra` 中未映射的宿主扩展继续保留。明确的本地兼容库（无宿主持久化能力）读取路径保留，不做自动破坏性迁移。
+- 游玩首屏已提供宿主持久化能力。`getOrCreateChatWorldbook` 在宿主创建世界书，并把名称与资源标识保存在当前聊天。切回或刷新后可凭名称打开。创建、绑定或保存失败会抛错。已存在的卡级世界书绑定继续按卡级设置读取。
 - 现代 Helper 的世界书入口继续使用版本化变更；`loadWorldInfo` 返回的是 SillyTavern 文档形状，字段删除、`caseSensitive: null`、未知顶层字段和条目扩展均按原语义保存。
 
 ### 命令桥接
@@ -67,7 +68,7 @@
 
 ### 任务生命周期与 `xiaobaix-tasks`
 
-- 正式新建游玩聊天由宿主 `conversationInitialization` 登记一次 `CHAT_CREATED` 资格；打开已有聊天、重复建局、导入草稿、人物卡工作台、开场预览和刷新不会登记。事件在宿主内存中按 `sessionId + chatId + eventId` 保留，复用脚本工作的所有权/领取/回执机制，不阻塞 `startChat`，也不新增持久字段。
+- 正式新建游玩聊天由宿主 `conversationInitialization` 在聊天发布成功时登记一次 `CHAT_CREATED` 资格，首屏投影失败后重开仍能领取；打开已有聊天、重复建局、导入草稿、人物卡工作台、开场预览和刷新不会登记。事件在宿主内存中按 `sessionId + chatId + eventId` 保留，复用脚本工作的所有权/领取/回执机制，不阻塞 `startChat`，也不新增持久字段。
 - 执行器取得所有权且 `CHAT_CHANGED(chatId)` 成功后才发出无参数的 `CHAT_CREATED`；首次切换事件失败时保留创建资格，恢复后再发。领取后尚未开始的事件可以重新领取；已经开始的创建事件不因 MVU 重试、刷新或执行器重建而重跑。
 - 纯任务卡即使没有普通 Helper 脚本或 MVU，只要存在启用的任务就进入 Helper 沙箱；服务端视图投影从实时人物卡扩展读取 `xiaobaix-tasks`，`getWorldbook` 之外的普通脚本运行条件保持原样。viewer 模式不启动创建/切换任务。
 
@@ -81,9 +82,9 @@
 | `before_user` | — | — | — | 用户回复 |
 | `any_message` | — | — | — | 用户/AI 回复 |
 
-- 每个脚本激活/聊天访问代次中，每个任务最多运行一次；同聊天普通重复 `CHAT_CHANGED` 不清空实例或已注册监听器。真正切换聊天会取消旧计时器/实例；切回保留期内的已有聊天时，执行器重新宣布带内部 reactivation 标记的 `CHAT_CHANGED`，重新运行一次切换任务并恢复监听器，但不重跑创建/初始化任务。旧异步回调恢复后不能继续启动后续任务。模块安装与 companion-ready 不再自动执行初始化任务。
-- `addFloorListener` 回执的 `currentFloor` 是原生 0-based 计数，`floors` 另给计数统计；`interval` 仍按计数触发。刷新后或切回仍保留的已有聊天时，`chat_changed` 任务重新运行并重新注册楼层监听器，但不会重跑创建任务。RUBY 的第 3/5 条回复分析和流式完成由真实任务体 + `addFloorListener` 驱动。
-- `/xbgen` 与 `/xbgenraw` 保留流式回调，结束（含取消/清理）发出 `xiaobaix_streaming_completed` 窗口消息，携带 `sessionId`、`status`、`finalText` 和可选 `error`；非流式返回全文，流式立即返回 sessionId。`custom_api` 支持温度、top_p/top_k、max_tokens、stop、presence/frequency penalty、reasoning_effort 与模型字段；`api`（非 `st`）、`apiurl`、`apipassword`、`net` 等连接覆盖参数会明确报错，连接仍由 DSH 选择。
+- 每个脚本激活/聊天访问代次中，每个任务最多运行一次；同聊天普通重复 `CHAT_CHANGED` 不清空实例或已注册监听器。真正切换聊天会取消旧计时器/实例；切回保留期内的已有聊天时，执行器在当前工作结束后发送一次 `CHAT_CHANGED(chatId)`。失败重试沿用同一访问标识，任务运行器据此恢复切换任务和监听器。新一轮任务可以在已取消的旧异步任务结束前启动。模块安装与 companion-ready 不再自动执行初始化任务。
+- `addFloorListener` 回执的 `currentFloor` 是原生 0-based 计数，`floors` 另给计数统计；`interval` 仍按计数触发。刷新后或切回仍保留的已有聊天时，`chat_changed` 任务重新运行并重新注册楼层监听器，但不会重跑创建任务。依赖打开聊天后挂载监听器的旧 DSH 卡应使用 `chat_changed` 任务，让 `initialization` 只负责建局数据。
+- `/xbgen` 与 `/xbgenraw` 保留流式回调，在存活的发起 iframe 和可访问的祖先窗口发送 `xiaobaix_streaming_completed`，包含 `sessionId`、`finalText`、状态 `completed` / `error` / `cancelled` 和可选 `error`。清理和卸载撤销未投递的完成消息；非流式返回全文，流式立即返回 sessionId。`custom_api` 支持温度、top_p/top_k、max_tokens、stop、presence/frequency penalty、reasoning_effort 与模型字段；`api`（非 `st`）、`apiurl`、`apipassword`、`net` 等连接覆盖参数会明确报错，连接仍由 DSH 选择。
 
 ## 第二批：可用模拟实现
 

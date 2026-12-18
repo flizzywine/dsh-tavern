@@ -13,7 +13,7 @@ function store(value) {
     set(next) { value = next; for (const fn of listeners) fn() } }
 }
 const view = revision => ({ chatId: 'chat-a', tavernHelperScripts: [{ id: 'companion', content: 'void 0' }], tavernHelper: { stateRevision: revision } })
-function harness({ holdReleases = false, dropSignals = false, claimTimeoutMs, receiptBarrier, retentionMs = 0, snapshotShape } = {}) {
+function harness({ holdReleases = false, dropSignals = false, claimTimeoutMs, receiptBarrier, onEmit, retentionMs = 0, snapshotShape } = {}) {
   const timers = new Map(), events = new Map(), runtimes = [], calls = []
   const heartbeats = new Map()
   let sequence = 0, descriptor, clock = 0
@@ -68,7 +68,12 @@ function harness({ holdReleases = false, dropSignals = false, claimTimeoutMs, re
           setForeground(value) { this.foreground=value },
           sync(id, next) { this.syncs.push({ id, view: next }) },
           inspect: () => ({ scripts: [{ subscriptionsReady: true }] }),
-          async emit(name, args) { this.emissions.push(name); this.emissionDetails.push({ name, args }); return args },
+          async emit(name, args, _context, _diagnostics, _eventId, chatActivation) {
+            this.emissions.push(name)
+            this.emissionDetails.push({ name, args, chatActivation })
+            await onEmit?.(name, chatActivation)
+            return args
+          },
           retryMvuLoad() { return true }, dispose() { this.disposed++ }, settings }
         runtimes.push(runtime); return runtime
       } }) }
@@ -180,11 +185,48 @@ test('切回仍在保留期内的会话时重新宣布 CHAT_CHANGED，且同会�
   assert.equal(h.runtimes.length, 2, '保留期内的执行器应被复用，而不是重建')
   assert.deepEqual(h.runtimes[0].emissions, ['CHAT_CHANGED', 'CHAT_CHANGED'])
   assert.deepEqual(h.runtimes[1].emissions, ['CHAT_CHANGED'])
-  assert.equal(h.runtimes[0].emissionDetails.at(-1).args[1].__dshTavernChatReactivation, true)
+  assert.deepEqual(Array.from(h.runtimes[0].emissionDetails.at(-1).args), ["chat-a"])
+  assert.equal(h.runtimes[0].emissionDetails.at(-1).chatActivation, 1)
 
   const before = h.runtimes[0].emissions.length
   h.list.set({ current: 'A' })
   await h.poll()
   await h.poll()
   assert.equal(h.runtimes[0].emissions.length, before, '同会话重复选择不应重复宣布')
+})
+
+test("retained session queues one activation behind work and retries with the same identity", async t => {
+  let release
+  const barrier = new Promise(resolve => { release = resolve })
+  let fail = true
+  const h = harness({ retentionMs: 100000, async onEmit(name, activation) {
+    if (name === "MESSAGE_RECEIVED") await barrier
+    if (activation && fail) { fail = false; throw new Error("activation fixture failure") }
+  } })
+  const owner = h.client.createTavernScriptSessionOwner(h.options)
+  t.after(() => owner.dispose())
+  owner.start()
+  await h.poll()
+  await h.runtimes[0].settings.onReady("A")
+  const pending = h.gate.dispatch("A", "MESSAGE_RECEIVED", [1])
+  await h.poll()
+  assert.equal(h.runtimes[0].emissions.at(-1), "MESSAGE_RECEIVED")
+  h.list.set({ current: "B" })
+  await h.poll()
+  h.list.set({ current: "A" })
+  await h.poll()
+  assert.equal(h.runtimes[0].emissions.filter(name => name === "CHAT_CHANGED").length, 1)
+  release()
+  await pending
+  await h.poll()
+  await h.advance(1000)
+  await h.poll()
+  await h.advance(1500)
+  await h.poll()
+  await h.advance(1500)
+  const attempts = h.runtimes[0].emissionDetails.filter(event => event.chatActivation)
+  assert.deepEqual(attempts.map(event => event.chatActivation), [1, 1])
+  assert.deepEqual(attempts.map(event => Array.from(event.args)), [["chat-a"], ["chat-a"]])
+  await h.advance(10000)
+  assert.equal(h.runtimes[0].emissionDetails.filter(event => event.chatActivation).length, 2)
 })

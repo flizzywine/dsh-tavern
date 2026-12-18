@@ -11,6 +11,7 @@ export function startLegacySessionRepairs(ctx, { dataRoot, loadCatalog, isLive, 
     isLive,
     // Ownership is the save's header; the page's windowed read must not load the whole save first.
     ownsChat,
+    acquireWriteLease: (id, directory) => ctx.get('sessionPersistence')?.acquireLease?.(id, undefined, directory),
     listSessions: () => ctx.get('sessionQuery')?.listSessions?.() ?? []
   })
   void branchOrigin.sweep().catch(error => console.warn('dsh-tavern: 检查旧分支会话头部失败', error?.message || error))

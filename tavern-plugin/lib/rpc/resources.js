@@ -281,7 +281,7 @@ export function createResourceHandlers(deps) {
       return { worldBook: worldBookForClient(await worldBooks.import(args && args.payload)) }
     },
     async updateWorldBook(args) {
-      const record = await worldBooks.update(args && args.source, args && args.update)
+      const record = await worldBooks.update(args && args.source, args && args.update, args?.expectedRevision)
       // 快捷面板一次只翻一个开关：回身份与 revision，视图用客户端的乐观结果，
       // 不再每点一次就把整本书推回去。
       if (args && args.lean === true) {

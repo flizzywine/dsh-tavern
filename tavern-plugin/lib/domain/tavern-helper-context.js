@@ -273,7 +273,8 @@ export function projectTavernHelperContext(chat, options = {}) {
     chatVariables: clone(chat && chat.variables && typeof chat.variables === 'object' ? chat.variables : {}),
     scriptVariables: clone(chat && chat.tavernHelperScriptVariables && typeof chat.tavernHelperScriptVariables === 'object' ? chat.tavernHelperScriptVariables : {})
   }
-  if (chat && chat.chatWorldbook) result.chatWorldbook = str(chat.chatWorldbook)
+  if (chat?.sessionId) result.hostWorldbookBridge = true
+  if (chat?.chatWorldbook !== undefined) result.chatWorldbook = chat.chatWorldbook ? str(chat.chatWorldbook) : null
   const xiaobaixTasks = extractXiaobaixTasks(chat)
   if (xiaobaixTasks !== undefined) result.xiaobaixTasks = clone(xiaobaixTasks)
   if (skeletonUntil > 0 && messages.length > skeletonUntil) {

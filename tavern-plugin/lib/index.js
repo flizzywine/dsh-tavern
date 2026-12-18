@@ -914,7 +914,7 @@ export async function apply(ctx, config) {
       listPaths: async function () { return await fileResources.list('card') },
       read: readCard,
       metadata: async function (cardPath) { return await fileResources.metadata(cardPath) },
-      update: async function (cardPath, patch) { return await updateCard(cardPath, patch) }
+      update: (cardPath, patch, expectedFileRevision) => updateCard(cardPath, patch, undefined, undefined, { expectedFileRevision })
     },
     removeStandalone: async function (path) { return await deleteLibraryResource(path, 'worldbook') }
   })
@@ -2132,7 +2132,7 @@ export async function apply(ctx, config) {
     stageRuntime, cardStageExtension, cardPreparation, cardPlugins, cardProjectionRevision,
     readCardWorkspace, readLatestCard, readChatCard, readCardExtensions, updateCard, listCards,
     castAssets, castView, castCardOf, readCast, castAssetsChanged, cardPacksOf, assetPacks,
-    speakLine, speechBridge, assetGeneration, tavernSkills, addPluginSkillRoot, playWorldbooks,
+    speakLine, speechBridge, voiceService, assetGeneration, tavernSkills, addPluginSkillRoot, playWorldbooks,
     worldBooks, worldbookRecallLog, presetLibrary, regexManager, displayRuntimeStore,
     modelRequestLog, requestPerformance, runtimeLogs, historyRecall, historyRecallChat,
     chatForSession, readOnlyChatForSession, chatHeaderForSession, chatSliceForSession,

@@ -31,7 +31,7 @@ test('online pickers return known voices immediately, coalesce refreshes and ret
     finish(); await new Promise(resolve => setTimeout(resolve,20))
     const failed = await services.listOnlinePresetVoices({provider:kind})
     assert.equal(calls,1); assert.equal(failed.refreshing,false); assert.deepEqual(failed.voices,first.voices)
-    assert.match(failed.message,/已保留可选声音.*检查连接/); assert.equal(failed.message.includes('fetch failed'),false)
+    assert.match(failed.message,/已保留上次读到的音色.*检查连接/); assert.equal(failed.message.includes('fetch failed'),false)
   }
 })
 

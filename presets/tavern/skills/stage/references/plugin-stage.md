@@ -111,6 +111,34 @@ ctx.tavernUi.registerPanel({
   - 文字用可缩放的正文，窄屏也要能点中整行，不拿图片画字。
 - **测试**：`tests/stage-skin-card-panel-tokens.test.mjs`。
 
-## 5. 借舞台的玩法场景：背景的光 `light`
+## 5. 小游戏借用整局舞台
 
-`registerGameModeView` 的借用场景（`stage.scene(props)` 返回的 `StageScene`）可带 `light`，`lines[].light` 从那一句起换、后面沿用：亮度 `ambient`、色温 `warmth`、主光 `sun`、窗灯 `glow`、一盏点光 `point`（可心跳脉动）、暗角 `vignette`，换光按 `ms` 平滑过渡。例：`light: {warmth: 0.4, sun: {x: -0.6, y: 0.5, strength: 0.8}, point: {x: 0.9, y: 0.45, color: '#ff2a1a', strength: 3, radius: 0.4, pulse: 1}, ms: 2000}`。背景条目带深度 / 法线 / 发光贴图（`relight`）时按它们立体地打光，没有时照在平面上；「减少动态」下是原图。不写就和以前一样。字段与做贴图见 `stage-relight.md`。
+宿主端用 `ctx.tavern.gameMode` 注册玩法，`project` 只返回玩家能看的数据。前端用同名的 `registerGameModeView`，保留 `render` 供舞台关闭时使用。下面的例子假设插件已注册 `guess`，投影含 `lines: [{id:'intro', text:'请出题。'}]`：
+
+```js
+ctx.tavernUi.registerGameModeView({
+  name: 'guess', presentation: 'stage',
+  render: ({data}) => data ? data.lines.map(line => line.text).join('\n') : null,
+  stage: {scene: ({data}) => data ? {actors: [], lines: data.lines} : null}
+})
+```
+
+- `scene` 给完整画面，不是导演增量，不调用 `setScene`。每句 `id` 唯一且跨刷新稳定；`speaker` 缺省是旁白。玩家指定形象用 `figures[name]: {packId, figureId}`，失效时不借同名人物。`light` 和 `lines[].light` 只给玩法背景打光，见[分层光照](stage-relight.md)。交互、`hud` 和页面视图见 `tavern-plugin` Skill 的 `references/plugin-api-ui.md`「舞台借用」。
+- 回退按轮，不按翻页次数。比如三人各说一句，前两次 `advance` 返回 `{state, turnEnd:false}`，第三次返回 `{state}`。中途退出仍保存进度，回退一步回到上一轮末；回退后继续行动才截掉未来。保留窗口和撤销见 `tavern-plugin` Skill 的 `references/plugin-api-game.md`「轮次与回退」。
+
+### NPC 台词和配音
+
+宿主插件声明注入 `gameNpcRoleplay` 后，从 `ctx.get('gameNpcRoleplay')` 取服务。它只组装提示词，不发请求、不替卡校验行动。举例：
+
+```js
+const role = ctx.get('gameNpcRoleplay')
+const cast = [{id: 1, name: '小林', persona: '第一次参加'}]
+const system = role.system({cast, selfId: 1, gameRules: '只给提示，不说答案', secret: '谜底：月亮'})
+const prompt = role.turn({events: [], current: '第一轮', task: '说一句提示'})
+```
+
+卡要用自己的扮演说明（如狼人杀规则书里玩家可改的一页）时传 `roleplay`：去首尾空白后非空就代替共用的扮演指引，原样写入（可以引用 `<you>`、`<cast>`、`<task>` 等元素名），信息边界那句始终保留；不传或空白用共用指引。
+
+`selfId` 要与某个席位的 `id` 值和类型一致。`cast` 的 `profile` 放素材人物资料，`persona` 放玩家补充，都是全桌可见的人设。只传该席位能知道的事件和秘密；发言长度、合法行动与输出格式由玩法指定。不要把 `system`、私密结果或模型原文直接传给界面。
+
+角色需要单独的配音文本时，在宿主端调用 `await ctx.tavern.getStageVoicePrompt({gameId, speaker, figure, names})`，`figure` 用选定的 `{packId, figureId}`，按名字匹配时省略；`names` 可传同桌全部名字（最多 24 个），读音词典里这些名字的读法会写进 `instructions`。返回 `null` 不追加配音要求；否则把 `language` 和 `instructions` 交给写台词的模型。把显示正文放在 `lines[].text`，朗读文本放在 `lines[].voiceText`，不把两段拼到字幕里。这个调用不是合成或试听。

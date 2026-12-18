@@ -41,6 +41,7 @@ import {createAutomaticBackground} from './auto-background-library.js'
 import {registerSettlementPart} from './auto-asset-settlement.js'
 import {createBackgroundSettlement} from './auto-background-settlement.js'
 import {createMusicSettlement} from './auto-music-settlement.js'
+import {recentMusicStarts} from './domain/auto-music.js'
 import {autoCastLevelParams} from './domain/auto-cast-priority.js'
 import {readStageProjection, stageProjectionPage} from './domain/stage-projection.js'
 import {readWidgetWindowProjection} from './domain/widget-window-projection.js'
@@ -325,13 +326,14 @@ export async function createStageModule(core) {
         const raw = (await deps.readCardWorkspace(cardPath))?.raw, extension = raw && hasCardAssetBindings(raw) ? readCardAssetExtension(raw) : null
         return effectiveAutoCast(extension, autoCastSettings.read().values, effectiveCardStage(extension, core.assetEngineSettings.read().values).dialogue)
       }
-      // Whether each part's service is set up, for 自动素材's page (「还没配置」 beside its switch): 配图's image channel, a voice
-      // service other than the browser's own (a key filled in).
+      // Whether each part's service is set up, for 自动素材's page (「⚠ 未配置…服务」 on its row): 配图's image channel (自动立绘,
+      // 自动 CG, 自动背景), a voice service other than the browser's own (a key filled in), a music service.
       const autoCastServices = async () => {
         const [image, voices] = await Promise.all([deps.pluginApi.imageProviders()[0]?.status(), getTts()?.listVoiceServices()])
         const music = await musicGeneration()?.available()
         return {
           sprites:image?.ready === true,
+          cg:image?.ready === true,
           voices:!!voices?.services.some(row => row.kind !== 'browser' && row.state !== 'needs-key'),
           music:music === true,
           backgrounds:image?.ready === true,
@@ -370,14 +372,13 @@ export async function createStageModule(core) {
           const head = await core.chatHeaderForSession(gameId, ['mode', 'cardPath', 'contextCompaction.operation.status'])
           if (!head?.cardPath || !['story','script'].includes(head.mode) || core.backgroundBlocked(head)) return null
           const {cardPath} = head
-          const {music, level} = await castSettings(cardPath)
-          if (!music || !await musicGeneration()?.available()) return null
-          const chat = await readStageChat.view(gameId, {chainOnly:true})
-          if (!chat || chat.cardPath !== cardPath) return null
-          const stage = await stageDirector.musicView(chat)
-          if (!stage) return null
+          if (!(await castSettings(cardPath)).music || !await musicGeneration()?.available()) return null
+          // What the stage shows after the round and the recent music starts, read as 自动背景 reads its stage.
+          const {chat, records, state, level, catalogue} = await settlementStage(gameId)
+          if (chat.cardPath !== cardPath || !catalogue) return null
           const automaticPack = await library.cardAutomaticPack({path:cardPath, create:false})
-          return {...stage, cardPath, level, automaticPackId:automaticPack?.packId}
+          return {cardPath, level, automaticPackId:automaticPack?.packId,
+            music:usableRows(catalogue, 'music'), current:state?.music ?? null, usage:recentMusicStarts(records)}
         },
       })), 'dsh-tavern: automatic music after settlement')
       const autoCastLibrary = createAutoCastLibrary({getLibrary:assetLibrary, getReading:() => ctx.get('tts')?.reading?.() ?? null})

@@ -23,7 +23,6 @@ import { readPluginScene, pluginSceneRefs, pluginSceneCast, pluginSceneRecall, p
 const sceneRefused = (message, code = 'STAGE_SCENE_INVALID') => Object.assign(new Error(message), {code})
 import { createHash, randomUUID } from 'node:crypto'
 import { cardGreetings, messageOpeningId, resolveOpeningScene } from './stage-opening-scene.js'
-import { musicFreshness, recentMusicStarts } from './auto-music.js'
 import { ASSET_PACK_FORMAT } from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import {modCorrectionSourceMatches} from '../../../../lib/domain/mods/stage-corrections.js'
 import modProjection from '../../../../src/client/mod-projection.cjs'
@@ -903,18 +902,6 @@ export function createStageDirector(deps) {
     publish({sessionId:chat.sessionId, turn})
     return {applied:true, changed:true}
   }
-  async function musicView(chat) {
-    const assets = await deps.assets.snapshot(chat.cardPath)
-    if (!assets) return null
-    const history = await historyCache.read(chat)
-    const records = await history.recentRecords(chat, musicFreshness.recentRounds)
-    const greeting = !records.length && chat.messages.findLast(m => m.role === 'assistant' && m.greeting)
-    const baseline = records.at(-1)?.end ?? (greeting ? openingOf(assets, greeting).state : undefined)
-    const catalogue = assetPackDirectorCatalogue({...assets, units:[], baseline, activeStageSkin:deps.activeStageSkin,
-      condition:settledCondition(chat,chat.messages.length)})
-    const music = catalogue.rows.filter(row => row.ref.kind === 'music' && (!row.excluded || row.excluded === 'no-trigger'))
-    return {music, current:baseline?.music ?? null, usage:recentMusicStarts(records)}
-  }
   // A game node (plugin-game-mode.js, a game declaring director: true): the same director over the node's new lines as
   // its round. It reads the card's assets, model and recall as a story round does; the record is returned, not written:
   // the game keeps it on its node. previous: the record of the last earlier node that has one (the chain it continues).
@@ -973,7 +960,7 @@ export function createStageDirector(deps) {
     return promise
   }
   async function drain() {await Promise.all([...streamStarts.values()]); await Promise.all([...streams.values()].map(job => job.pack?.kernel.drain())); await Promise.all([...tasks])}
-  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel, musicView, placePluginScene, directGameNode,
+  return {get, modPerformances, preview, retry, observe, drain, beginStream, activity, cancel, placePluginScene, directGameNode,
     pendingCount: () => tasks.size + streamStarts.size + retryPreparations.size,
     // Offline migrations use the same input assembler; never run an agent.
     async prepareSnapshot(chat,turn,{authorityOnly = false} = {}) { return (await prepare(chat,turn,{authorityOnly}))?.prepared },

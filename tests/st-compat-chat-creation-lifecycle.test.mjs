@@ -201,6 +201,22 @@ test('only a newly published play chat registers the host creation signal', asyn
   assert.equal(created[1].chatId, second.id)
 })
 
+test("published chat retains its creation signal when the first projection throws", async t => {
+  const dispatch = createTavernScriptDispatch()
+  let fixture
+  const adapter = hostAdapter(dispatch, sessionId => fixture.registry.resolve(sessionId))
+  fixture = initializationFixture({ onChatCreated: info => adapter.registerChatCreated(info.sessionId, info.chatId) })
+  t.after(() => dispatch.dispose(fixture.input.sessionId))
+  fixture.state.failures.present = () => { throw new Error("first projection failed") }
+  await assert.rejects(fixture.make().start(fixture.input), /first projection failed/)
+  const existing = await fixture.registry.resolve(fixture.input.sessionId)
+  assert.equal(adapter.chatCreatedState(fixture.input.sessionId).chatId, existing.id)
+  delete fixture.state.failures.present
+  const reopened = await fixture.make().start(fixture.input)
+  assert.equal(reopened.id, existing.id)
+  assert.equal(adapter.chatCreatedState(fixture.input.sessionId).chatId, existing.id)
+})
+
 test('host-created CHAT_CREATED follows CHAT_CHANGED through real ownership and runs tasks once', async t => {
   const counterKey = '__stCompatChatCreationCounts'
   const counts = { initialization: 0, chat_created: 0, chat_changed: 0, after_ai: 0 }

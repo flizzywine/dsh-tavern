@@ -1014,6 +1014,7 @@ window.__ModuleLoader__.load({
 					const error = new Error(detail?.message || result?.error || (globalThis.__dshTavernT?.("main.09e424b5") ?? "操作失败"));
 					if (detail) { error.code = detail.code; error.retryable = detail.retryable === true; error.mayHaveCharged = detail.mayHaveCharged === true; }
 					if (typeof result?.errorCode === "string" && result.errorCode) error.code = result.errorCode;
+					if (typeof result?.errorPath === "string" && result.errorPath) error.path = result.errorPath;
 					// the cycle ids / conflicting mods the player message names (UI-CONTRACT.md 错误).
 					if (result?.errorDetails) error.details = result.errorDetails;
 					if (result?.failure) error.failure = result.failure;
@@ -1221,15 +1222,17 @@ window.__ModuleLoader__.load({
 
 		// @include modules/tavern-coordination.js
 
-		const coordinatedCardPaths = new Map();
+		const coordinatedCards = new Map();
 		const tavernCoordination = createTavernCoordinationEventModule({
 			onView: function (sessionId, view) {
 				liveTavernView.invalidate(sessionId);
 				const cardPath = String(view && view.cardPath || "");
-				const observed = coordinatedCardPaths.has(sessionId);
-				const previous = observed ? coordinatedCardPaths.get(sessionId) : cardPath;
-				coordinatedCardPaths.set(sessionId, cardPath);
-				if (observed && previous === "" && cardPath !== "") notifyTavernDataChanged(["cards", "sessions"], "coordination");
+				const previous = coordinatedCards.get(sessionId);
+				const revision = view?.projectionRevision;
+				coordinatedCards.set(sessionId, { cardPath, revision });
+				if (previous && cardPath && (previous.cardPath !== cardPath || previous.revision !== revision)) {
+					notifyTavernDataChanged(["cards", "worldbooks", "sessions"], "coordination");
+				}
 			},
 			connect: function (sessionId, handlers) {
 				return createTavernCoordinationConnection({

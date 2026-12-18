@@ -80,8 +80,9 @@ test('startup reads only display settings and the embedded panel does not probe 
   assert.equal(display.body.config.imageDisplayWidth, 650)
   assert.equal(display.body.config.imageDisplayWrap, true)
   assert.equal(display.body.config.imageDisplayActions, false)
+  // plannerEnabled rides along: with imageEnabled it is the 配图时机 the client reports (自动 CG on 舞台设置 › 自动素材).
   for (const [key, value] of Object.entries(display.body.config)) {
-    assert.match(key, /^image(?:Enabled$|Display)/)
+    assert.match(key, /^(?:image(?:Enabled$|Display)|plannerEnabled$)/)
     assert.equal(value, panel.body.config[key])
   }
   assert.ok(display.bytes.length < 1000)

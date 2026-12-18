@@ -113,7 +113,7 @@
 				try { for (const entry of items) await invokeEventEntry(name, entry, args); }
 				finally { try { if (notification) notification.checked = previous; } catch (_) {} }
 			}
-			async function emitHostEvent(eventId, name, args) {
+			async function emitHostEvent(eventId, name, args, chatActivation) {
 				name = eventName(name);
 				// A synthetic empty CHAT_CHANGED resets Official MVU's last-chat guard while
 				// keeping the real chatId; companion UIs must not treat it as leaving the chat.
@@ -124,7 +124,9 @@
 				});
 				for (const entry of items) {
 					if (eventId) post({ type: "dsh-tavern-helper-event-progress", eventId: eventId, scriptId: entry.scriptId, phase: "started" });
-					try { await invokeEventEntry(name, entry, args); }
+					const listenerArgs = name === "CHAT_CHANGED" && entry.scriptId === "__lwb_task__" && chatActivation !== undefined
+						? args.concat(chatActivation) : args;
+					try { await invokeEventEntry(name, entry, listenerArgs); }
 					catch (error) {
 						if (error && typeof error === "object" && !error.dshTavernScriptId) error.dshTavernScriptId = entry.scriptId;
 						if (eventId) post({ type: "dsh-tavern-helper-event-progress", eventId: eventId, scriptId: entry.scriptId, phase: "failed" });
@@ -519,42 +521,6 @@
 			const { window, copy, context, request: call, Popup: HelperPopup } = options;
 			const chatData = options.createChatData({ copy: copy, context: context, request: call, readMessage:options.readMessage, messageEntries:options.messageEntries, decorateMessage:options.decorateMessage });
             const localVariables = options.createLocalVariables({ context, request: call, copy, currentScript: options.currentScript, reportError: error => console.error(error) });
-			const isCompatWorldInfoCandidate = name => {
-				const key = String(name || "").trim();
-				if (!key || key === "current") return false;
-				const nativeName = String(context().worldbook?.name || "").trim();
-				return !nativeName || key !== nativeName;
-			};
-			async function readCompatWorldInfo(name) {
-				const key = String(name || "").trim();
-				if (!window.getWorldbookNames || !window.getLorebookEntries) return null;
-				const names = await window.getWorldbookNames();
-				if (!Array.isArray(names) || !names.includes(key)) return null;
-				const entries = await window.getLorebookEntries(key);
-				if (!Array.isArray(entries)) return null;
-				const document = { name: key, entries: {} };
-				for (const entry of entries) {
-					if (!entry || !Number.isInteger(Number(entry.uid))) continue;
-					document.entries[String(entry.uid)] = copy(entry);
-				}
-				return document;
-			}
-			async function writeCompatWorldInfo(name, document) {
-				const entries = document && typeof document === "object" ? document.entries : null;
-				if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw new Error("世界书 entries 必须是对象");
-				const list = [], ids = new Set();
-				for (const [key, entry] of Object.entries(entries)) {
-					if (!entry || !Number.isInteger(entry.uid) || entry.uid < 0 || String(entry.uid) !== key || ids.has(entry.uid)) throw new Error("世界书条目编号无效或重复");
-					ids.add(entry.uid);
-					list.push(entry);
-				}
-				if (typeof window.getLorebookEntries !== "function" || typeof window.setLorebookEntries !== "function") throw new Error("当前宿主不支持兼容世界书保存");
-				const current = await window.getLorebookEntries(name);
-				if (!Array.isArray(current)) throw new Error("当前宿主不支持兼容世界书保存");
-				const currentIds = new Set(current.map(entry => entry && entry.uid));
-				if (currentIds.size !== ids.size || [...ids].some(uid => !currentIds.has(uid))) throw new Error("聊天世界书的新增或删除请使用 TavernHelper 世界书 API");
-				await window.setLorebookEntries(name, list);
-			}
 			const worldInfoOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 			const sameWorldInfoValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 			function reconcileWorldInfo(target, submitted, remote) {
@@ -704,12 +670,9 @@
 				},
 				loadWorldInfo: async function (name) {
 					let result;
-					try {
-						result = await call("loadTavernWorldInfo", { name: name });
-					} catch (error) {
-						if (!isCompatWorldInfoCandidate(name)) throw error;
-						const document = await readCompatWorldInfo(name).catch(() => null);
-						if (!document) throw error;
+					if (window.__dshTavernHelperCompatibility?.isLocalWorldbook(String(name || "").trim())) {
+						const document = window.__dshTavernHelperCompatibility.readLocalWorldInfo(String(name).trim());
+						if (!document) throw new Error("找不到本地世界书");
 						worldInfoSnapshots.set(document, {
 							kind: "local",
 							chatId: String(context().chatId || ""),
@@ -720,6 +683,7 @@
 						});
 						return document;
 					}
+					result = await call("loadTavernWorldInfo", { name: name });
 					const document = copy(result.worldInfo);
 					const snapshot = result.snapshot && typeof result.snapshot === "object" ? copy(result.snapshot) : null;
 					const contextChatId = String(context().chatId || "");
@@ -766,9 +730,10 @@
 						}
 						return;
 					}
-					await writeCompatWorldInfo(key, document);
-					const latest = await readCompatWorldInfo(key).catch(() => null);
-					const remote = latest || submitted;
+					if (key !== record.name || !window.__dshTavernHelperCompatibility?.isLocalWorldbook(key)) {
+						throw new Error("世界书绑定已变化，请重新读取后重试");
+					}
+					const remote = window.__dshTavernHelperCompatibility.saveLocalWorldInfo(key, submitted, record.expected);
 					reconcileWorldInfo(document, submitted, remote);
 					worldInfoSnapshots.set(document, { ...record, expected: copy(remote) });
 				},

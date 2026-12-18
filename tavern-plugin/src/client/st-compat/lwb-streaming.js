@@ -499,6 +499,8 @@ export function installLwbStreaming(win, options = {}) {
 	}
 
 	const sessions = new Map();
+	const completionTimers = new Set();
+	let generationEpoch = 0;
 	let sessionSeq = 0;
 	let lastSessionId = null;
 	let lastCompletedText = "";
@@ -554,6 +556,7 @@ export function installLwbStreaming(win, options = {}) {
 			updatedAt: now,
 			completedAt: null,
 			streamingCompletedSent: false,
+			epoch: generationEpoch,
 			abortController: typeof AbortController === "function" ? new AbortController() : null,
 			detachListeners: null,
 		};
@@ -597,7 +600,7 @@ export function installLwbStreaming(win, options = {}) {
 
 	// xiaobaix consumers await this window message after receiving the session id.
 	function emitStreamingCompleted(record) {
-		if (!record || record.streamingCompletedSent || record.status === "running") return;
+		if (!record || !record.streaming || record.epoch !== generationEpoch || record.streamingCompletedSent || record.status === "running") return;
 		record.streamingCompletedSent = true;
 		const payload = {
 			sessionId: record.id,
@@ -606,7 +609,10 @@ export function installLwbStreaming(win, options = {}) {
 		};
 		if (record.error) payload.error = record.error;
 		const message = { type: "xiaobaix_streaming_completed", payload: payload };
+		let timer;
 		const deliver = function () {
+			completionTimers.delete(timer);
+			if (record.epoch !== generationEpoch) return;
 			const targets = [win];
 			try {
 				if (win.parent && win.parent !== win) targets.push(win.parent);
@@ -620,14 +626,12 @@ export function installLwbStreaming(win, options = {}) {
 					if (typeof target.dispatchEvent === "function") {
 						const EventCtor = target.MessageEvent || win.MessageEvent || (typeof MessageEvent === "function" ? MessageEvent : null);
 						target.dispatchEvent(EventCtor ? new EventCtor("message", { data: message }) : { type: "message", data: message });
-					} else if (typeof target.postMessage === "function") {
-						target.postMessage(message, "*");
 					}
 				} catch (_) {}
 			}
 		};
 		const schedule = typeof win.setTimeout === "function" ? win.setTimeout.bind(win) : setTimeout;
-		try { schedule(deliver, 0); } catch (_) { deliver(); }
+		try { timer = schedule(deliver, 0); completionTimers.add(timer); } catch (_) { deliver(); }
 	}
 
 	function stopUnderlyingGeneration(record) {
@@ -670,6 +674,10 @@ export function installLwbStreaming(win, options = {}) {
 	}
 
 	function cleanup() {
+		generationEpoch += 1;
+		const clear = typeof win.clearTimeout === "function" ? win.clearTimeout.bind(win) : clearTimeout;
+		for (const timer of completionTimers) clear(timer);
+		completionTimers.clear();
 		for (const record of sessions.values()) {
 			if (record.status === "running") {
 				const now = Date.now();
@@ -678,7 +686,6 @@ export function installLwbStreaming(win, options = {}) {
 				record.completedAt = now;
 			}
 			stopUnderlyingGeneration(record);
-			emitStreamingCompleted(record);
 		}
 		sessions.clear();
 		lastSessionId = null;
@@ -787,6 +794,7 @@ export function installLwbStreaming(win, options = {}) {
 	}
 
 	async function runSessionExecution({ record, nonstream, lock, ctx, invoke, opts }) {
+		record.streaming = !nonstream;
 		if (lock && ctx && typeof ctx.deactivateSendButtons === "function") {
 			try { ctx.deactivateSendButtons(); } catch (_) {}
 		}

@@ -60,9 +60,10 @@ export function createCardHandlers(deps) {
     },
     async getCard(args) {
       const cardPath = normalizeResourcePath(args && args.path, 'card')
+      const fileRevision = (await fileResources.metadata(cardPath)).updatedAt
       const workspace = await readCardWorkspace(cardPath)
       if (workspace === undefined) throw Object.assign(new Error('人物卡不存在'), { code: 'NOT_FOUND' })
-      return { replacementSupported: true, card: Object.assign(cardPreparation.present({ card: workspace, as: 'detail' }), { path: cardPath }) }
+      return { replacementSupported: true, card: Object.assign(cardPreparation.present({ card: workspace, as: 'detail' }), { path: cardPath, fileRevision }) }
     },
     async getCardTaskPrompt(args) {
       const task = str(args && args.task)
@@ -99,7 +100,8 @@ export function createCardHandlers(deps) {
         // validation, the shared card lock and the projection bump. rawOperations (extension
         // fields such as /data/extensions/regex_scripts) stay on that one path; the revision entry
         // stays tool-owned so an RPC caller cannot write changelog records.
-        const change = await updateCard(args && args.path, args && args.patch, undefined, args && args.rawOperations, {expectedAssetRevision: args && args.expectedAssetRevision, expectedRevision: args && args.expectedRevision})
+        const change = await updateCard(args && args.path, args && args.patch, undefined, args && args.rawOperations, {expectedAssetRevision: args && args.expectedAssetRevision, expectedRevision: args && args.expectedRevision, expectedFileRevision: args && args.expectedFileRevision})
+        if (change.fileRevision !== undefined) change.card.fileRevision = change.fileRevision
         return { card: change.card, changed: change.changed }
 
     },

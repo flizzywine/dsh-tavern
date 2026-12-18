@@ -383,6 +383,7 @@ export function createWorldBookLibrary(options = {}) {
       if (current.available !== true) throw new Error('绑定的世界书不存在，请重新绑定或解绑')
       localSources = current.kind === 'multiple' ? current.books.map(book => book.source) : current.source ? [current.source] : []
     }
+    if (chat?.chatWorldbookSource) localSources.push(chat.chatWorldbookSource)
     const sources = [], identities = new Set()
     for (const locator of localSources.concat(includeGlobals ? await globalSources() : [])) {
       const source = sourceOf(locator), identity = JSON.stringify(source)
@@ -464,10 +465,10 @@ export function createWorldBookLibrary(options = {}) {
   }
   // A mutation already holds the new document: publish the projection it
   // produced instead of reading the file back, or projecting it twice.
-  async function publish(source, document, view) {
+  async function publish(source, document, view, writtenRevision) {
     forgetPath(source.kind === 'standalone' ? source.path : source.cardPath)
     const record = { source, document, view: view || inspectWorldBookDocument(document, { filename: source.kind === 'card' ? source.cardName : source.path.split('/').pop() }) }
-    const revision = await sourceRevision(source)
+    const revision = writtenRevision ?? await sourceRevision(source)
     if (revision !== null) {
       record.revision = revision
       remember(bookKey(source, revision), record)
@@ -483,7 +484,7 @@ export function createWorldBookLibrary(options = {}) {
     else await resources.write(source.path, JSON.stringify(document, null, 2))
     return await publish(record.source, document)
   })
-  async function readSource(source, suppliedCard, templateOnly) {
+  async function readSource(source, suppliedCard, templateOnly, expectedRevision) {
     const pending = mutations.has(source.cardPath || source.path)
     if (suppliedCard !== undefined || templateOnly) {
       const record = await readRecord(source, suppliedCard, templateOnly)
@@ -492,6 +493,9 @@ export function createWorldBookLibrary(options = {}) {
       return templateOnly ? templateRecord(JSON.stringify(migrated.document), migrated.source) : migrated
     }
     const revision = await sourceRevision(source)
+    if (expectedRevision != null && revision !== expectedRevision) {
+      throw Object.assign(new Error('内容已被修改，请重新载入'), { code: 'REVISION_CONFLICT' })
+    }
     const key = bookKey(source, revision)
     const hit = revision === null ? undefined : resolved.get(key)
     if (hit !== undefined) { resolved.delete(key); resolved.set(key, hit); return hit }
@@ -527,8 +531,7 @@ export function createWorldBookLibrary(options = {}) {
       const source = sourceOf(locator)
       const key = JSON.stringify(source)
       if (!cache.has(key)) {
-        cache.set(key, readSource(source,
-          source.kind === 'card' && source.cardPath === normalizedCardPath ? card : undefined, false))
+        cache.set(key, readSource(source))
       }
       return cache.get(key)
     }
@@ -545,6 +548,7 @@ export function createWorldBookLibrary(options = {}) {
         localSources = rawLocal
       }
     }
+    if (chat?.chatWorldbookSource) localSources.push(chat.chatWorldbookSource)
     const globals = await globalSources()
     const globalKeys = new Set(globals.map(item => 'standalone:' + sourceOf(item).path))
     const sources = [], identities = new Set()
@@ -636,21 +640,27 @@ export function createWorldBookLibrary(options = {}) {
     return { kind: 'standalone', path, name: record.view.displayName, entryCount: record.view.entryCount }
   }
 
-  async function update(locator, request) {
+  async function update(locator, request, expectedRevision) {
     // A view the panel already holds may come from the same revision: reuse it
     // instead of parsing the book again for every single switch.
-    const record = await readSource(sourceOf(locator))
+    const record = await readSource(sourceOf(locator), undefined, false, expectedRevision)
     const changed = updateWorldBookDocument(record.document, request)
     if (record.source.kind === 'card') {
-      await cards.update(record.source.cardPath, { character_book: changed.document })
-      return await forClient(await publish(record.source, changed.document, changed.view))
+      // The workbench can enter the card queue while this book is being projected.
+      const saved = await cards.update(record.source.cardPath, { character_book: changed.document }, record.revision)
+      return await forClient(await publish(record.source, changed.document, changed.view, saved?.fileRevision))
     }
     await resources.write(record.source.path, JSON.stringify(changed.document, null, 2))
     return await forClient(await publish(record.source, changed.document, changed.view))
   }
 
   /** Replace through the native ST API, preserving unknown plugin fields. */
-  async function replaceNative(locator, document) {
+  async function replaceNative(locator, replacement) {
+    const record = await readSource(sourceOf(locator))
+    const document = typeof replacement === "function"
+      ? await replacement(exportSillyTavernWorldBook(record.document))
+      : replacement
+    if (document === undefined) return await forClient(record)
     if (!document || typeof document !== 'object' || Array.isArray(document)
       || !document.entries || typeof document.entries !== 'object' || Array.isArray(document.entries)) {
       throw new Error('原生世界书需要 entries 对象')
@@ -661,13 +671,12 @@ export function createWorldBookLibrary(options = {}) {
         || entry.uid < 0 || String(entry.uid) !== key || ids.has(entry.uid)) throw new Error('世界书条目编号无效或重复')
       ids.add(entry.uid)
     }
-    const record = await readSource(sourceOf(locator))
     const native = clone(document)
     // originalData is conversion provenance, never a second writable authority.
     delete native.originalData
     if (record.source.kind === 'card') {
-      await cards.update(record.source.cardPath, { character_book: exportCharacterBook(native, { replace: true }) })
-      return await forClient(await publish(record.source, native))
+      const saved = await cards.update(record.source.cardPath, { character_book: exportCharacterBook(native, { replace: true }) }, record.revision ?? undefined)
+      return await forClient(await publish(record.source, native, undefined, saved?.fileRevision))
     }
     await resources.write(record.source.path, JSON.stringify(native, null, 2))
     return await forClient(await publish(record.source, native))

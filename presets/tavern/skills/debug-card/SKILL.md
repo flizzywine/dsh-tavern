@@ -53,3 +53,5 @@ description: "处理游玩中的任何问题：卡不能玩、正文或状态栏
 需要本局完整持久上下文读 context；预设或格式冲突读 preset、regex，联合检查全局、预设与卡片规则及实际请求。它们按分页保留完整字段，不是每轮历史快照。
 
 iframe 高度、裁切、滚动或百分比高度问题按需读 [iframe 高度适配](references/frame-sizing.md)，依据已采集的 frames[].layout 选择 content/viewport/fixed。没有观测记录时不声称已实测；长正文优先撑高外框。
+
+排查小白X 任务重复、切回后监听器缺失、流式回执或聊天世界书保存时，先对照 [SillyTavern 人物卡兼容原理](https://github.com/flizzywine/dsh-tavern/wiki/SillyTavern人物卡兼容原理)。核对故障版本和触发来源，区分首次建局、打开已有聊天、切回保留聊天和楼层消息。宿主持久化须有绑定及重新读取证据。

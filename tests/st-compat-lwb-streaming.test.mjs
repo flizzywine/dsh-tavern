@@ -453,6 +453,29 @@ test('xbgenraw produces a config accepted by the DSH generateRaw host contract',
   assert.equal(requests[0].maxTokens, 256)
 })
 
+test("uninstall retracts scheduled completion from the iframe and its ancestor", async () => {
+  const { win: top } = createMockWindow()
+  const timers = new Map()
+  let timer = 0
+  const { win } = createMockWindow({ winProps: {
+    top, parent: top,
+    setTimeout(fn) { timers.set(++timer, fn); return timer },
+    clearTimeout(id) { timers.delete(id) },
+    TavernHelper: { async generateRaw() { return "finished in the closing frame" } },
+  } })
+  const handle = installLwbStreaming(win)
+  const messages = []
+  for (const target of [win, top]) target.addEventListener("message", event => messages.push(event.data))
+  await win.xiaobaixStreamingGeneration.xbgenrawCommand({}, "fixture")
+  await new Promise(resolve => setImmediate(resolve))
+  const pending = [...timers.values()]
+  assert.equal(pending.length, 1)
+  handle.uninstall()
+  assert.equal(timers.size, 0)
+  pending.forEach(deliver => deliver())
+  assert.deepEqual(messages, [])
+})
+
 test('streaming session pool handles cancel, error state, startSession, and cleanup cleanly', async () => {
   const deferred1 = createDeferred()
   const deferred2 = createDeferred()

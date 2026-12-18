@@ -45,6 +45,47 @@ function makeBookView(name, entries) {
   return { displayName: name, description: '', channel: 'auto', format: 'dsh-worldbook', entries, diagnostics: [] }
 }
 
+test('内嵌世界书冲突后只在玩家确认重新应用时写入原条目', async t => {
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  page.setDefaultTimeout(5000)
+  const source = { kind: 'card', cardPath: 'cards/test.json' }
+  let revision = 1, content = '初始'
+  const writes = []
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    if (method === 'updateWorldBook') {
+      const args = route.request().postDataJSON()
+      writes.push(args.expectedRevision)
+      if (revision !== args.expectedRevision) return route.fulfill({ json: { ok: false, errorCode: 'REVISION_CONFLICT', error: '内容已被修改' } })
+      content = args.update.operations[0].patch.content
+      revision++
+    }
+    const view = makeBookView('书', [{ ref: 'entry:0', sourceUid: 7, title: '条目', content, enabled: true, constant: true }])
+    return route.fulfill({ json: { ok: true, source, revision, view, standalone: [], embedded: [] } })
+  })
+  await openWorldBookLibrary(page, source)
+  await page.locator('button.dsh-wbd-entry-main').click()
+  await page.locator('.dsh-wbd-text-body').dblclick()
+  const field = page.locator('.dsh-wbd-text textarea')
+  await field.fill('草稿')
+  content = '后台'
+  revision++
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('dsh-tavern-data-changed', { detail: { kinds: ['cards', 'worldbooks'], source: 'coordination' } })))
+  await page.getByText('这本世界书在别处改过了').waitFor()
+  assert.equal(await field.inputValue(), '草稿')
+  await field.blur()
+  await page.getByText('重新载入', { exact: true }).click()
+  await page.locator('.dsh-wbd-text-body', { hasText: '后台' }).waitFor()
+  assert.equal(content, '后台')
+  await page.getByText('重新应用', { exact: true }).click()
+  await page.locator('.dsh-wbd-text-body', { hasText: '草稿' }).waitFor()
+  assert.equal(content, '草稿')
+  assert.deepEqual(writes, [1, 2])
+})
+
 for (const action of ['delete', 'add']) test(action === 'delete'
   ? '内嵌世界书删除期间暂停操作，删除后编辑 B 不会写到 C'
   : '新增条目返回整本世界书时保留已排队的正文编辑', async t => {

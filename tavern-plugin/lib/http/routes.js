@@ -115,6 +115,8 @@ export function registerTavernHttpRoutes({
       ok: false,
       error: voiceCode ? describeTtsError(voiceCode) : err?.failure ? bodyGenerationFailure(err).message : str(err && err.message || err),
       errorCode: voiceCode || (typeof err?.code === 'string' ? err.code : undefined),
+      // A validator names the field it rejected (asset-pack-json.js fail): the page can say which one.
+      ...(typeof err?.path === 'string' && err.path ? { errorPath: err.path } : {}),
       ...(err?.failure ? { failure: bodyGenerationFailure(err) } : {}),
       ...(method.startsWith('managedMod') && err?.details ? { errorDetails: err.details } : {}),
     })

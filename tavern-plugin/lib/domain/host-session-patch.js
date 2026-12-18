@@ -12,6 +12,7 @@ import os from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, sep } from 'node:path'
 import { hostRequireCandidates } from './host-package-resolution.js'
+import { abortCurrentLogReads, currentLogReadHook, patchCurrentLogReads, shareCurrentLogRead } from './host-current-log-reads.js'
 import { registerMemoryTrimmer } from './memory-budget.js'
 
 export async function prepareExpandedPatch(runtime) {
@@ -203,7 +204,7 @@ export async function prepareExpandedPatch(runtime) {
     // exports JsonlSessionPersistence directly. Export it only when absent.
     const nativeJsonl = await load('@deepseek-ai/dsh-session-persistence-jsonl')
     const { JsonlSessionPersistence: PatchedPersistence } = await compile('@deepseek-ai/dsh-session-persistence-jsonl',
-      text => Object.hasOwn(nativeJsonl, 'JsonlSessionPersistence') ? text : text + '\nexport { JsonlSessionPersistence };')
+      text => patchCurrentLogReads(Object.hasOwn(nativeJsonl, 'JsonlSessionPersistence') ? text : text + '\nexport { JsonlSessionPersistence };'))
     // Guard #74: Windows create/rename path does `await import("koffi")`. If the
     // bare specifier survived into the rewritten module, new chats fail immediately.
     {
@@ -350,8 +351,15 @@ export async function prepareExpandedPatch(runtime) {
         assert.equal(instance.tracker.writers.size, 0, 'Install before acquiring Session writers')
         const keys = Reflect.ownKeys(PatchedPersistence.prototype).filter(key => key !== 'constructor')
         const descriptors = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(instance, key)]))
+        descriptors.set(currentLogReadHook, Object.getOwnPropertyDescriptor(instance, currentLogReadHook))
         const format = instance.generationFormat
         for (const key of keys) Object.defineProperty(instance, key, Object.getOwnPropertyDescriptor(PatchedPersistence.prototype, key))
+        Object.defineProperty(instance, currentLogReadHook, {
+          configurable: true,
+          value(version, id, path, revision, signal, read) {
+            return shareCurrentLogRead(this, version, id, path, revision, signal, read)
+          }
+        })
         const rawReadGenerationHeader = instance.readGenerationHeader
         if (typeof rawReadGenerationHeader === 'function') {
           const HEADER_CACHE_MAX = 256
@@ -532,6 +540,7 @@ export async function prepareExpandedPatch(runtime) {
         })
         undoPersistence.push(() => {
           untrimColdLog()
+          abortCurrentLogReads(instance)
           for (const [key, descriptor] of descriptors) {
             if (descriptor) Object.defineProperty(instance, key, descriptor)
             else delete instance[key]
