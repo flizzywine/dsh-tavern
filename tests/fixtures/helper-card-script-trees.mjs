@@ -113,9 +113,11 @@ try {
   assert.deepEqual(JSON.parse((await host.readSessionResource(full.characterScriptAccess.token)).body).value, [loader, disabled])
   assert.ok(!JSON.stringify(full).includes(marker))
   const nextLoader = { id: loader.id, content: '// legacy selected snapshot' }
+  const folder = { type: 'folder', value: { id: 'folder', scripts: [] } }
   const nextSnapshot = { ...live, extensions: { TavernHelper_scripts: [
     { type: 'script', value: nextLoader },
-    { type: 'script', disabled: true, value: { ...nextLoader, id: 'legacy-disabled' } }
+    { type: 'script', disabled: true, value: { ...nextLoader, id: 'legacy-disabled' } },
+    folder
   ] } }
   const nextPath = 'cards/next.json'
   await writeFile(join(root, 'resources', nextPath), JSON.stringify(preparation.create({ kind: 'import', payload: live })))
@@ -134,6 +136,7 @@ try {
   assert.ok(!xhr.includes(refreshed.characterScriptAccess.token))
   assert.equal(source(nextCharacter.data)[0].content, nextLoader.content)
   assert.equal(source(ctx.characters[ctx.characterId].data)[1].enabled, false)
+  assert.equal(JSON.stringify(source(nextCharacter.data)[2]), JSON.stringify(folder))
   assert.equal(source(character.data)[0].content, loader.content)
   assert.equal(w.getScriptTrees().length, 0)
   assert.equal(xhr.filter(token => token === refreshed.characterScriptAccess.token).length, 1)

@@ -66,24 +66,31 @@ function buttonCount(value) {
   return value === undefined || value === null ? 0 : 1
 }
 
-function helperScriptTreesOf(extensions) {
-  const helper = object(extensions.tavern_helper) ? extensions.tavern_helper : {}
-  // Prefer an explicit tavern_helper.scripts list, including an empty one.
-  // Some exports store scripts as {type, value} in TavernHelper_scripts.
-  return Array.isArray(helper.scripts) ? helper.scripts
-    : (Array.isArray(extensions.TavernHelper_scripts) ? extensions.TavernHelper_scripts : [])
-      .filter(entry => object(entry) && entry.type === 'script' && object(entry.value))
-      .map(entry => ({ ...entry.value, type: entry.type,
-        enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true }))
+function legacyHelperEntries(extensions) {
+  return Array.isArray(extensions?.TavernHelper_scripts) ? extensions.TavernHelper_scripts : []
+}
+
+function isLegacyHelperScript(entry) {
+  return object(entry) && entry.type === 'script' && object(entry.value)
+}
+
+function unwrapLegacyHelperScript(entry) {
+  return { ...entry.value, type: entry.type,
+    enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true }
 }
 
 export function readTavernHelperScriptTrees(value) {
   const extensions = dataOf(value).extensions
-  return helperScriptTreesOf(object(extensions) ? extensions : {})
+  const scripts = extensions?.tavern_helper?.scripts
+  if (Array.isArray(scripts)) return scripts
+  return legacyHelperEntries(extensions).map(entry => isLegacyHelperScript(entry) ? unwrapLegacyHelperScript(entry) : entry)
 }
 
 function helperScriptsOf(extensions) {
-  return helperScriptTreesOf(extensions).filter(object).map(function (script, index) {
+  const source = extensions.tavern_helper?.scripts
+  // An explicit empty modern list takes precedence over legacy entries.
+  const scripts = Array.isArray(source) ? source : legacyHelperEntries(extensions).filter(isLegacyHelperScript).map(unwrapLegacyHelperScript)
+  return scripts.filter(object).map(function (script, index) {
     const id = str(script.id).trim() || 'helper-' + (index + 1)
     const content = str(script.content)
     const dataText = script.data === undefined ? '' : pretty(script.data)

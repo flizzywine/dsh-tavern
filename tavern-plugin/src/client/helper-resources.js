@@ -38,11 +38,10 @@ function createTavernResourceReader(options) {
         if (access) return read(access);
         const extensions = character?.extensions;
         if (Array.isArray(extensions?.tavern_helper?.scripts)) return extensions.tavern_helper.scripts;
-        return (Array.isArray(extensions?.TavernHelper_scripts) ? extensions.TavernHelper_scripts : []).flatMap(entry => {
-            if (entry?.type !== 'script') return [];
-            if (!entry.value || typeof entry.value !== 'object' || Array.isArray(entry.value)) return [entry];
-            return [{ ...entry.value, type: entry.type,
-                enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true }];
+        return (Array.isArray(extensions?.TavernHelper_scripts) ? extensions.TavernHelper_scripts : []).map(entry => {
+            if (entry?.type !== 'script' || !entry.value || typeof entry.value !== 'object' || Array.isArray(entry.value)) return entry;
+            return { ...entry.value, type: entry.type,
+                enabled: entry.enabled !== false && entry.disabled !== true && entry.value.enabled !== false && entry.value.disabled !== true };
         });
     }
     function exposeCharacterScripts(character, access) {
