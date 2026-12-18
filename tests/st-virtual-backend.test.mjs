@@ -1619,8 +1619,20 @@ test('copies of one read retain their original world and settings baselines afte
 async function browserPost(gateway, cardWorld) {
   const src = await readFile(new URL('../tavern-plugin/src/client/st-compat/http-interceptor.js', import.meta.url), 'utf8')
   const install = vm.runInNewContext(src + '\ninstallStCompatHttpInterceptor', { URL, Headers })
+  class ScopedMap extends Map {}
+  class StructuredCloneMap extends ScopedMap {
+    cloneOnGet = true
+    cloneOnSet = false
+    set(name, value) { return super.set(name, value) }
+    get(name) { return structuredClone(super.get(name)) }
+  }
+  let downloaded
+  class ScopedURL extends URL {
+    static createObjectURL(blob) { downloaded = blob; return 'blob:fixture' }
+  }
   const win = {
-    URL, Headers, Response, TextDecoder, atob, JSON: { parse: JSON.parse, stringify: JSON.stringify },
+    URL: ScopedURL, Map: ScopedMap, structuredClone, Blob, Headers, Response, TextDecoder, atob,
+    JSON: { parse: JSON.parse, stringify: JSON.stringify },
     location: new URL('http://localhost/'), __dshTavernSelectedSessionId: 'audit',
     async fetch(url, init) {
       const result = await dispatchHttp(gateway, { url, headers: Object.fromEntries(init.headers), body: init.body })
@@ -1641,6 +1653,12 @@ async function browserPost(gateway, cardWorld) {
     return body
   }
   post.readSettings = async () => win.JSON.parse((await post('settings/get')).settings)
+  post.createWorldCache = () => new StructuredCloneMap()
+  post.download = async data => {
+    const blob = new win.Blob([win.JSON.stringify(data)], { type: 'application/json' })
+    win.URL.createObjectURL(blob)
+    return [JSON.parse(await downloaded.text()), JSON.parse(await blob.text())]
+  }
   return post
 }
 
@@ -2135,8 +2153,8 @@ test('native cache clones carry the persisted creation and rename receipts', asy
   const h = await persistenceFixture(t)
   const gateway = h.makeGateway(), post = await browserPost(gateway)
   // StructuredCloneMap in the two pinned ST versions: cloneOnSet false, cloneOnGet true.
-  const cache = new Map()
-  const readCache = name => structuredClone(cache.get(name))
+  const cache = post.createWorldCache()
+  const readCache = name => cache.get(name)
   async function save(name, data, status = 200) {
     cache.set(name, data)
     return await post('worldinfo/edit', { name, data }, status)
@@ -2155,7 +2173,8 @@ test('native cache clones carry the persisted creation and rename receipts', asy
 
   const renaming = readCache('A'), alias = renaming._dshReadVersion
   const copied = await save('B', renaming)
-  assert.equal(readCache('B')._dshReadVersion, alias)
+  assert.equal(readCache('B')._dshReadVersion, copied._dshReadVersion)
+  assert.equal(readCache('A')._dshReadVersion, alias)
   // A raw delete and a receipt for the old name cannot complete an explicit copy.
   for (const body of [{ name: 'A' }, { name: 'A', _dshReadVersion: alias }]) {
     const res = await dispatchHttp(gateway, { url: '/api/worldinfo/delete', body, headers: { 'x-dsh-tavern-session-id': 'audit' } })
@@ -2194,6 +2213,10 @@ test('a later copy from the same window cannot complete a failed rename', async 
   await post('worldinfo/edit', { name: 'Occupied', data: structuredClone(read) }, 409)
   const copy = await post('worldinfo/edit', { name: 'Other copy', data: structuredClone(read) })
   await post('worldinfo/delete', { name }, 409)
+  await post('worldinfo/edit', { name: 'Third copy', data: structuredClone(read) })
+  await post('worldinfo/delete', { name }, 409)
+  const fresh = await post('worldinfo/get', { name })
+  await post('worldinfo/delete', { name }, 409)
   assert.deepEqual(await h.connect()('worldinfo/export', { name }), disk)
   assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Other copy' }), disk)
   // A receipt for that copy cannot authorize a different source or an old alias.
@@ -2203,6 +2226,40 @@ test('a later copy from the same window cannot complete a failed rename', async 
   })
   assert.equal(invalid.status, 409)
   assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Occupied' }), { entries: {} })
+  await post('worldinfo/delete', { name, _dshReadVersion: fresh._dshReadVersion })
+  await h.connect()('worldinfo/get', { name }, 404)
+})
+
+test('a native duplicate can save independently and exports the data without its receipt', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway()), cache = post.createWorldCache()
+  const name = 'Source', target = 'Duplicate'
+  const original = { entries: { 7: { uid: 7, content: 'source', metadata: { _dshReadVersion: 'user field' } } } }
+  await post('worldinfo/import', { name, data: original })
+  // A cold editor can pass the same object already cached under the source.
+  const editor = await post('worldinfo/get', { name })
+  cache.set(name, editor)
+  const prior = cache.get(name), sourceReceipt = prior._dshReadVersion
+  cache.set(target, editor)
+  const duplicate = await post('worldinfo/edit', { name: target, data: editor })
+  assert.equal(cache.get(name)._dshReadVersion, sourceReceipt)
+  assert.equal(editor._dshReadVersion, sourceReceipt)
+  assert.equal(prior._dshReadVersion, sourceReceipt)
+  let targetEditor = cache.get(target)
+  assert.equal(targetEditor._dshReadVersion, duplicate._dshReadVersion)
+  targetEditor.entries[7].content = 'edited duplicate'
+  cache.set(target, targetEditor)
+  await post('worldinfo/edit', { name: target, data: targetEditor })
+  await post('worldinfo/edit', { name, data: prior })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), original)
+  targetEditor = cache.get(target)
+  const [downloaded, originalBlob] = await post.download(targetEditor)
+  assert.equal(downloaded._dshReadVersion, undefined)
+  assert.equal(downloaded.entries[7].metadata._dshReadVersion, 'user field')
+  assert.equal(originalBlob._dshReadVersion, targetEditor._dshReadVersion)
+  assert.deepEqual(downloaded, await h.connect()('worldinfo/export', { name: target }))
+  const unrelated = { _dshReadVersion: targetEditor._dshReadVersion, data: original }
+  assert.deepEqual((await post.download(unrelated))[0], unrelated)
 })
 
 test('recreating the target with identical contents does not validate an old rename receipt', async t => {
