@@ -77,7 +77,7 @@ test('MVU 面板展开当前楼层、改字段并保留 schema', async () => {
     assert.ok(toggle)
     await act(async () => { toggle.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
     assert.match(host.textContent, /第 2 轮楼层 #1 的 MVU 状态数据/)
-    const field = Array.from(host.querySelectorAll('label.dsh-mvu-field')).find(label => label.textContent.includes('生命'))
+    const field = Array.from(host.querySelectorAll('.dsh-mvu-field')).find(label => label.textContent.includes('生命'))
     assert.ok(field)
     const input = field.querySelector('input')
     await act(async () => {
