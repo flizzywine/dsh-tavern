@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 
@@ -14,6 +14,7 @@ export const ST_COMPAT_SUBDIRS = Object.freeze({
   themes: 'themes',
   backups: 'backups',
   settingsSnapshots: 'settings-snapshots',
+  profileSettingsSnapshots: 'profile-settings-snapshots',
   movingUi: 'moving-ui',
   groupChats: 'group-chats',
   chats: 'chats',
@@ -255,7 +256,30 @@ export function createStCompatStorage({ dataRoot }) {
     })
   }
 
-  async function updateJson(relPath, defaultValue, mutator) {
+  async function fileVersion(target) {
+    try {
+      return statVersion(await stat(target, { bigint: true }))
+    } catch (err) {
+      if (err?.code === 'ENOENT') return null
+      throw err
+    }
+  }
+
+  function statVersion(info) {
+    return [info.dev, info.ino, info.birthtimeNs, info.mtimeNs, info.size].join(':')
+  }
+
+  async function readVersionedFile(target) {
+    const file = await open(target)
+    try {
+      const version = statVersion(await file.stat({ bigint: true }))
+      return { version, bytes: await file.readFile() }
+    } finally {
+      await file.close()
+    }
+  }
+
+  async function updateJson(relPath, defaultValue, mutator, { commit, returnFileVersion = false } = {}) {
     const target = resolveSafePath(rootDir, relPath)
     return withFileLock(target, async () => {
       let current
@@ -270,17 +294,34 @@ export function createStCompatStorage({ dataRoot }) {
       }
       const next = await mutator(current)
       const toWrite = next === undefined ? current : next
-      await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
-      try {
-        await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
+      let promoted = false
+      let version
+      async function promote() {
         await rename(tmp, target)
-      } catch (err) {
-        await unlink(tmp).catch(() => {})
-        throw err
+        promoted = true
       }
-      return toWrite
+      try {
+        await ensureDir(path.dirname(target))
+        await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
+        if (returnFileVersion) version = await fileVersion(tmp)
+        if (commit) await commit(promote)
+        else await promote()
+        if (!promoted) throw new Error('兼容存储未完成写入')
+      } catch (err) {
+        // The associated writer can report an error releasing its lock after
+        // promotion, when the two writes have already completed.
+        if (!promoted) {
+          await unlink(tmp).catch(() => {})
+          throw err
+        }
+      }
+      return returnFileVersion ? { value: toWrite, version } : toWrite
     })
+  }
+
+  function readLockedJson(relPath, defaultValue, project) {
+    return withFileLock(resolveSafePath(rootDir, relPath), async () => project(await readJson(relPath, defaultValue)))
   }
 
   async function writeBinary(area, relPath, buffer) {
@@ -299,20 +340,31 @@ export function createStCompatStorage({ dataRoot }) {
     })
   }
 
-  async function readBinary(area, relPath) {
+  async function readBinary(area, relPath, { versioned = false } = {}) {
     const target = resolveAreaPath(area, relPath)
     try {
-      return await readFile(target)
+      return versioned ? await readVersionedFile(target) : await readFile(target)
     } catch (err) {
       if (err && err.code === 'ENOENT') return null
       throw err
     }
   }
 
-  async function deleteBinary(area, relPath) {
+  function withFilePair(first, second, work) {
+    if (first === second) return withFileLock(first, work)
+    const [a, b] = first < second ? [first, second] : [second, first]
+    return withFileLock(a, () => withFileLock(b, work))
+  }
+
+  async function deleteBinary(area, relPath, { check, guardPath, expectedVersion } = {}) {
     const target = resolveAreaPath(area, relPath)
-    return withFileLock(target, async () => {
+    const guard = guardPath ? resolveAreaPath(area, guardPath) : target
+    return withFilePair(target, guard, async () => {
       try {
+        if (expectedVersion !== undefined && expectedVersion !== await fileVersion(target)) {
+          throw Object.assign(new Error('文件已变化，请重新读取'), { status: 409 })
+        }
+        if (check) await check()
         await unlink(target)
         return true
       } catch (err) {
@@ -325,18 +377,11 @@ export function createStCompatStorage({ dataRoot }) {
   async function renameBinary(area, fromRelPath, toRelPath) {
     const fromTarget = resolveAreaPath(area, fromRelPath)
     const toTarget = resolveAreaPath(area, toRelPath)
-    const fromKey = path.resolve(fromTarget)
-    const toKey = path.resolve(toTarget)
-    const doRename = async () => {
+    return withFilePair(fromTarget, toTarget, async () => {
       await ensureDir(path.dirname(toTarget))
       await rename(fromTarget, toTarget)
       return toTarget
-    }
-    if (fromKey === toKey) {
-      return withFileLock(fromTarget, doRename)
-    }
-    const [first, second] = fromKey < toKey ? [fromTarget, toTarget] : [toTarget, fromTarget]
-    return withFileLock(first, () => withFileLock(second, doRename))
+    })
   }
 
   async function exists(area, relPath) {
@@ -419,9 +464,11 @@ export function createStCompatStorage({ dataRoot }) {
     sanitizeFilename,
     requireSafeFilename,
     readJson,
+    readLockedJson,
     writeJson,
     updateJson,
     readBinary,
+    binaryVersion: (area, relPath) => fileVersion(resolveAreaPath(area, relPath)),
     writeBinary,
     deleteBinary,
     renameBinary,

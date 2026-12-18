@@ -348,13 +348,42 @@ export function createDurableFilePromotion(options = {}) {
       const absolute = path.resolve(target)
       return enqueue(absolute, () => withWriteLock(absolute, () => writeTarget(absolute, value, beforeCommit)))
     },
-    async update(target, updater) {
+    async update(target, updater, { commit } = {}) {
       if (typeof updater !== 'function') throw new Error('Durable File Promotion 缺少 updater')
       const absolute = path.resolve(target)
       return enqueue(absolute, () => withWriteLock(absolute, async function () {
         const current = await readTarget(absolute)
         const next = await updater(current)
-        if (next === undefined) return current
+        if (next === undefined) {
+          await commit?.()
+          return current
+        }
+        if (commit) {
+          const desired = bytes(next)
+          try {
+            await writeTarget(absolute, desired)
+            await commit()
+          } catch (error) {
+            try {
+              // A rename or its directory sync can throw after publication.
+              // Inspect under the same writer lock, before a later write can
+              // supersede this operation even with byte-identical contents.
+              const written = await readTarget(absolute)
+              if (written?.equals(desired) && (current === undefined || !written.equals(current))) {
+                if (current !== undefined) await writeTarget(absolute, current)
+                else {
+                  await rm(absolute, { force: true })
+                  await cleanupPending(absolute)
+                  await syncDirectory(path.dirname(absolute))
+                }
+              }
+            } catch (rollbackError) {
+              throw new AggregateError([error, rollbackError], '设置保存失败，且未能撤销宿主写入')
+            }
+            throw error
+          }
+          return desired
+        }
         await writeTarget(absolute, next)
         return bytes(next)
       }))

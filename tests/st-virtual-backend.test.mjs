@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable, Writable } from 'node:stream'
@@ -18,6 +18,13 @@ import {
 } from '../tavern-plugin/lib/st-compat/http-gateway.js'
 import { registerTavernHttpRoutes } from '../tavern-plugin/lib/http/routes.js'
 import { cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
+import { createHelperWorldbookHost } from './fixtures/helper-worldbook-host.mjs'
+import { createTavernRegexSettings } from '../tavern-plugin/lib/domain/regex-settings.js'
+import { prepareWorldBookRecall } from '../tavern-plugin/lib/domain/worldbook-recall.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
+import { createTavernExtensionSettings } from '../tavern-plugin/lib/domain/tavern-extension-settings.js'
+import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import { createScriptCardUpdate } from '../tavern-plugin/lib/domain/script-card-update.js'
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -296,6 +303,25 @@ test('storage prevents path traversal and sanitizes filenames', async () => {
   }
 })
 
+test('version-checked file deletion requires a read of the current file even when the bytes match', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-file-identity-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storage = createStCompatStorage({ dataRoot: dir })
+  const filename = 'Notes.json'
+  const write = () => storage.updateJson('worldinfo/' + filename, null, () => ({ entries: {} }), { returnFileVersion: true })
+  const original = await write()
+  const first = await storage.readBinary('worldinfo', filename, { versioned: true })
+  assert.equal(first.version, original.version)
+  const replacement = await write()
+  assert.notEqual(replacement.version, original.version)
+  await assert.rejects(storage.deleteBinary('worldinfo', filename, { expectedVersion: original.version }), { status: 409 })
+  const fresh = await storage.readBinary('worldinfo', filename, { versioned: true })
+  assert.deepEqual(fresh.bytes, first.bytes)
+  assert.equal(fresh.version, replacement.version)
+  assert.equal(await storage.deleteBinary('worldinfo', filename, { expectedVersion: fresh.version }), true)
+  assert.equal(await storage.readBinary('worldinfo', filename), null)
+})
+
 test('characters: all 13 routes, merge-attributes semantics, dsh_tavern protection, and snapshot sync', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-chars-'))
   try {
@@ -446,7 +472,7 @@ test('characters: all 13 routes, merge-attributes semantics, dsh_tavern protecti
   }
 })
 
-test('worldinfo: list, get, edit with immediate persistence & snapshot sync, import, export, delete', async () => {
+test('worldinfo: legacy book hooks persist changes without writing a second chat snapshot', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-wi-'))
   try {
     const { gateway, chats } = createFixtureHost(dir)
@@ -466,9 +492,9 @@ test('worldinfo: list, get, edit with immediate persistence & snapshot sync, imp
     })
     assert.equal(editRes.status, 200)
     assert.equal(editRes.res.getJson().persisted, true)
-    assert.equal(editRes.res.getJson().snapshotSynced, true)
-    assert.equal(chats.get('session-1')._storageRevision, revBefore + 1)
-    assert.equal(chats.get('session-1').cardDefinitionSnapshot.character_book.entries[0].content, 'Updated lore!')
+    assert.equal(editRes.res.getJson().snapshotSynced, false)
+    assert.equal(chats.get('session-1')._storageRevision, revBefore)
+    assert.equal(chats.get('session-1').cardDefinitionSnapshot.character_book.entries[0].content, 'Old lore')
 
     const getRes = await dispatchHttp(gateway, { url: '/api/worldinfo/get', body: { name: 'AliceWorld' } })
     assert.equal(getRes.status, 200)
@@ -906,10 +932,6 @@ test('routes.js single-point mount and client http-interceptor coexist with scri
     await win.fetch('/api/characters/get', { method: 'POST', body: JSON.stringify({ avatar_url: 'Other.png' }) })
     assert.equal(forwarded.at(-1).url, '/api/characters/get')
     assert.equal(forwarded.at(-1).sessionHeader, 'session-42')
-
-    // 6. Verify saveWorldBook optimistic-lock contract (loadTavernWorldInfo -> saveTavernWorldInfo)
-    const indexSrc = await readFile(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
-    assert.match(indexSrc, /saveWorldBook:\s*async[\s\S]*loadTavernWorldInfo[\s\S]*saveTavernWorldInfo[\s\S]*worldInfo:\s*data[\s\S]*expectedWorldInfo/)
 
     stopCardUpdate()
     stopInterceptor()
@@ -1431,4 +1453,1193 @@ test('st-compat delete/rename/download endpoints reject empty or dot-only filena
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+async function persistenceFixture(t, embedded = false, hooks) {
+  const h = await createHelperWorldbookHost(embedded, false, hooks)
+  t.after(h.cleanup)
+  if (embedded) {
+    h.chat.cardDefinitionSnapshot = await h.readCard()
+    h.chat.cardContentDigest = cardContentDigest(h.chat.cardDefinitionSnapshot)
+  }
+  const makeGateway = () => createStCompatGateway({
+    dataRoot: h.directory,
+    tavernScriptHostAdapter: h.makeAdapter(),
+    listWorldBooks: async () => ({ ...await h.library.catalog(), sessionCardPath: h.chat.cardPath }),
+    chatForSession: async () => h.chat,
+    patchChat: async () => { throw new Error('unexpected second snapshot write') },
+  })
+  function connect() {
+    const gateway = makeGateway()
+    return async (action, body = {}, status = 200, session = 'audit') => {
+      const result = await dispatchHttp(gateway, {
+        url: '/api/' + action, body, headers: { 'x-dsh-tavern-session-id': session },
+      })
+      assert.equal(result.status, status, result.res.getText())
+      return result.res.getJson()
+    }
+  }
+  const post = connect(), name = '审计书'
+  return { ...h, post, connect, makeGateway, name, get: () => post('worldinfo/get', { name }),
+    edit: (data, status) => post('worldinfo/edit', { name, data }, status) }
+}
+
+test('rejected world writes preserve the library, pinned save and compatibility copy', async t => {
+  const h = await persistenceFixture(t, true)
+  const storage = createStCompatStorage({ dataRoot: h.directory })
+  const file = 'worldinfo/' + h.name + '.json'
+  const prior = { entries: {}, legacy: true }
+  await storage.writeJson(file, prior)
+  const library = await h.read()
+  for (const stale of [false, true]) {
+    if (stale) h.chat.cardDefinitionSnapshot.character_book.entries[0].content = 'FORK'
+    const before = structuredClone(h.chat)
+    const data = await h.get()
+    data.entries[7].content = 'EDIT'
+    if (!stale) data.entries[7].uid = 8
+    const rejected = await h.edit(data, 409)
+    assert.match(rejected.error, stale ? /旧版/ : /编号/)
+    assert.deepEqual(h.chat, before)
+    assert.deepEqual(await h.read(), library)
+    assert.deepEqual(await storage.readJson(file), prior)
+    assert.equal(h.writes.length, 0)
+  }
+})
+
+test('embedded edits persist once with native fields, survive reopening and do not export read tokens', async t => {
+  const h = await persistenceFixture(t, true)
+  const data = await h.get()
+  Object.assign(data.entries[7], { content: 'EDIT', position: 4, depth: 3 })
+  const saved = await h.edit(data)
+  assert.equal(saved.snapshotSynced, true)
+  assert.equal(h.writes.length, 1)
+  const stored = await h.readChat()
+  const entry = stored.cardDefinitionSnapshot.character_book.entries[0]
+  assert.deepEqual(entry.extensions, { vendor: 'keep', position: 4, depth: 3 })
+  assert.deepEqual(stored.cardDefinitionSnapshot.character_book, await h.read())
+  assert.equal(stored.cardContentDigest, cardContentDigest(stored.cardDefinitionSnapshot))
+  const exported = await h.connect()('worldinfo/export', { name: h.name })
+  assert.equal(exported.entries[7].position, 4)
+  assert.equal(exported.entries[7].depth, 3)
+  assert.equal(exported._dshReadVersion, undefined)
+  assert.equal((await h.read())._dshReadVersion, undefined)
+  assert.ok(saved._dshReadVersion && saved._dshReadVersion !== data._dshReadVersion)
+  data._dshReadVersion = saved._dshReadVersion
+  data.entries[7].content = 'EDIT2'
+  await h.edit(data)
+  assert.equal(h.writes.length, 2)
+  const second = (await h.readChat()).cardDefinitionSnapshot.character_book.entries[0]
+  assert.equal(second.content, 'EDIT2')
+  assert.equal(second.extensions.depth, 3)
+})
+
+test('two HTTP readers merge disjoint edits and reject conflicting, missing and expired versions', async t => {
+  const h = await persistenceFixture(t)
+  const a = await h.get(), b = await h.get(), c = await h.get()
+  a.entries[7].content = 'window-A'
+  b.entries[7].comment = 'window-B'
+  c.entries[7].content = 'window-C'
+  await h.edit(a)
+  await h.edit(b)
+  b.entries[7].order = 101
+  await h.edit(b)
+  b.entries[7].content = 'stale edit'
+  await h.edit(b, 409)
+  await h.edit(c, 409)
+  await h.edit({ entries: c.entries }, 409)
+  await h.connect()('worldinfo/edit', { name: h.name, data: c }, 409)
+  await h.post('worldinfo/edit', { name: h.name, data: c }, 409, 'other')
+  const stored = await h.read()
+  assert.equal(stored.entries[7].comment, 'window-B')
+  assert.equal(stored.entries[7].content, 'window-A')
+  assert.equal(prepareWorldBookRecall({ worldBook: await h.record(), turn: 2, chat: { messages: [] }, userText: '旧词' }).context, 'window-A')
+})
+
+test('world catalog, import, export and delete distinguish host names from independent files', async t => {
+  const h = await persistenceFixture(t)
+  const books = [h.name, '附加书'].sort()
+  assert.deepEqual(await h.post('worldinfo/list'), books)
+  assert.deepEqual((await h.post('settings/get')).world_names, books)
+  assert.deepEqual(await h.post('worldinfo/list', {}, 200, ''), [])
+  const data = { entries: {} }
+  await h.post('worldinfo/import', { name: '附加书', data }, 200, '')
+  await h.post('worldinfo/get', { name: '附加书' }, 409)
+  await h.post('worldinfo/delete', { name: '附加书' }, 409)
+  await h.post('worldinfo/delete', { name: '附加书' }, 200, '')
+  assert.equal((await h.readExtra()).entries[7].content, '附加正文')
+  await h.post('worldinfo/import', { name: h.name, data }, 409)
+  await h.post('worldinfo/delete', { name: h.name }, 409)
+  assert.equal((await h.read()).entries[7].content, '旧正文')
+  const name = '独立副本'
+  await h.post('worldinfo/import', { name, data })
+  const one = await h.post('worldinfo/get', { name }), two = await h.post('worldinfo/get', { name })
+  one.entries[3] = { uid: 3, content: 'compat' }
+  await h.post('worldinfo/edit', { name, data: one })
+  await h.post('worldinfo/edit', { name, data: two })
+  assert.equal((await h.connect()('worldinfo/export', { name })).entries[3].content, 'compat')
+  await h.post('worldinfo/delete', { name })
+  await h.post('worldinfo/get', { name }, 404)
+})
+
+test('HTTP extension settings, host regex reads, conflicts and snapshot restoration share the profile', async t => {
+  const h = await persistenceFixture(t)
+  const unbound = { extension_settings: { legacy: true } }
+  await h.post('settings/save', { extension_settings: { legacy: false } }, 200, '')
+  await h.post('settings/save', unbound, 200, '')
+  const legacy = await h.post('settings/make-snapshot', {}, 200, '')
+  const regex = [{ id: 'global', scriptName: 'probe', findRegex: 'aa', replaceString: 'bb', placement: [2] }]
+  const original = { regex, sample: { n: 1 } }
+  await h.post('settings/save', { extension_settings: original })
+  assert.deepEqual(await h.extensionSettings.read(), original)
+  assert.equal((await createTavernRegexSettings({ extensionSettings: h.extensionSettings }).read())[0].id, 'global')
+  const get = async () => JSON.parse((await h.post('settings/get')).settings)
+  const a = await get(), b = await get()
+  const snapshot = await h.post('settings/make-snapshot')
+  await h.post('settings/load-snapshot', snapshot, 403, '')
+  a.extension_settings.sample.n = 2
+  b.extension_settings.sample.n = 3
+  await h.post('settings/save', a)
+  await h.post('settings/save', b, 409)
+  await h.post('settings/save', { extension_settings: { sample: { n: 4 } } }, 409)
+  await h.adapter.saveExtensionSettings('audit', { other: 'keep' }, {})
+  assert.equal((await get()).extension_settings.sample.n, 2)
+  await h.post('settings/restore-snapshot', legacy)
+  assert.equal((await h.extensionSettings.read()).sample.n, 2)
+  await h.post('settings/restore-snapshot', snapshot)
+  assert.deepEqual(await h.extensionSettings.read(), { ...original, other: 'keep' })
+  assert.deepEqual(JSON.parse((await h.connect()('settings/get')).settings).extension_settings, await h.extensionSettings.read())
+  assert.deepEqual(JSON.parse((await h.post('settings/get', {}, 200, '')).settings), unbound)
+})
+
+test('copies of one read retain their original world and settings baselines after a successful save', async t => {
+  const h = await persistenceFixture(t)
+  const a = await h.get(), b = structuredClone(a), c = structuredClone(a)
+  a.entries[7].content = 'new body'
+  b.entries[7].comment = 'new comment'
+  c.entries[7].content = 'conflicting body'
+  await h.edit(a)
+  await h.edit(b)
+  const stored = (await h.read()).entries[7]
+  assert.equal(stored.content, 'new body')
+  assert.equal(stored.comment, 'new comment')
+  await h.edit(c, 409)
+
+  await h.post('settings/save', { extension_settings: { plugin: 1 } })
+  const first = JSON.parse((await h.post('settings/get')).settings)
+  const second = structuredClone(first), conflict = structuredClone(first)
+  first.extension_settings.plugin = 2
+  second.extension_settings.other = 3
+  conflict.extension_settings.plugin = 4
+  await h.post('settings/save', first)
+  await h.post('settings/save', second)
+  assert.deepEqual(await h.extensionSettings.read(), { plugin: 2, other: 3 })
+  await h.post('settings/save', conflict, 409)
+})
+
+async function browserPost(gateway, scriptCard) {
+  const src = await readFile(new URL('../tavern-plugin/src/client/st-compat/http-interceptor.js', import.meta.url), 'utf8')
+  const install = vm.runInNewContext(src + '\ninstallStCompatHttpInterceptor', { URL, Headers })
+  class ScopedMap extends Map {}
+  class StructuredCloneMap extends ScopedMap {
+    cloneOnGet = true
+    cloneOnSet = false
+    set(name, value) { return super.set(name, value) }
+    get(name) { return structuredClone(super.get(name)) }
+  }
+  let downloaded, nativeCall
+  const worldInfoCache = new StructuredCloneMap()
+  class ScopedURL extends URL {
+    static createObjectURL(blob) { downloaded = blob; return 'blob:fixture' }
+  }
+  const win = {
+    URL: ScopedURL, Map: ScopedMap, structuredClone, Blob, Headers, Response, TextDecoder, atob,
+    JSON: { parse: JSON.parse, stringify: JSON.stringify },
+    location: new URL('http://localhost/'), __dshTavernSelectedSessionId: 'audit',
+    async fetch(url, init) {
+      const result = await dispatchHttp(gateway, { url, headers: Object.fromEntries(init.headers), body: init.body })
+      return new Response(result.res.getText(), { status: result.status, headers: result.headers })
+    },
+  }
+  const url = 'http://localhost/scripts/world-info.js'
+  install({ window: win, worldInfoCall: () => nativeCall, loadWorldInfoModule: async () => ({ worldInfoCache }) })
+  if (scriptCard) {
+    const updater = await readFile(new URL('../tavern-plugin/src/client/modules/script-card-update.js', import.meta.url), 'utf8')
+    const wrap = vm.runInNewContext(updater + '\ninstallTavernScriptCardUpdate', { URL })
+    const options = typeof scriptCard === 'string'
+      ? { rpc: async () => ({ card: { name: 'current' }, worldName: scriptCard }) }
+      : scriptCard
+    wrap({ window: win, ...options })
+  }
+  const post = async (route, data = {}, status = 200) => {
+    const init = data instanceof FormData ? { method: 'POST', body: data }
+      : { method: 'POST', body: win.JSON.stringify(data), headers: { 'content-type': 'application/json' } }
+    const res = await win.fetch('/api/' + route, init)
+    const body = res.headers.get('content-type')?.includes('text/plain') ? await res.text() : await res.json()
+    // On success don't consume settings when the caller only reads world_names.
+    if (res.status !== status) assert.fail(`Expected ${status}, got ${res.status}: ${JSON.stringify(body)}`)
+    return body
+  }
+  post.readSettings = async () => win.JSON.parse((await post('settings/get')).settings)
+  post.worldInfoCache = worldInfoCache
+  post.createOtherCache = () => new StructuredCloneMap()
+  post.native = (details, ...args) => {
+    nativeCall = { url, ...details }
+    try {
+      return post(...args)
+    } finally {
+      nativeCall = undefined
+    }
+  }
+  post.download = async (data, worldExport = false) => {
+    if (worldExport) {
+      nativeCall = { url }
+      win.event = { type: 'click', target: { closest: selector => selector === '#world_popup_export' } }
+    }
+    try {
+      const blob = new win.Blob([win.JSON.stringify(data)], { type: 'application/json' })
+      win.URL.createObjectURL(blob)
+      assert.equal(downloaded, blob)
+      return await downloaded.text()
+    } finally {
+      nativeCall = undefined
+      delete win.event
+    }
+  }
+  return post
+}
+
+test('native bound world edits read the pending card update and write only after approval', async t => {
+  const h = await persistenceFixture(t, true)
+  await writeFile(path.join(h.directory, 'chat.json'), JSON.stringify(h.chat))
+  const beforeCard = await readFile(h.cardFile, 'utf8')
+  const beforeChat = await h.readChat()
+  const scriptCard = createScriptCardUpdate({
+    presentCardText: async () => ({ document: await h.readCard() }),
+    readCardWorkspace: async () => ({ raw: await h.readCard() }),
+    readCardImage: async () => undefined,
+    replaceCard: async (file, { payload }) => {
+      await writeFile(path.join(h.directory, file), payload.text)
+      return { path: file }
+    },
+  })
+  let approve = false
+  const untouched = async () => {
+    assert.equal(await readFile(h.cardFile, 'utf8'), beforeCard)
+    assert.deepEqual(await h.readChat(), beforeChat)
+    assert.deepEqual(h.chat, beforeChat)
+  }
+  const post = await browserPost(h.makeGateway(), {
+    rpc: async (method, args, session) => {
+      assert.equal(session, 'audit')
+      if (method === 'getScriptCard') return { path: 'card.json', ...await scriptCard.read('card.json') }
+      assert.equal(method, 'replaceScriptCard')
+      assert.equal(approve, true)
+      await untouched()
+      assert.equal(args.world._dshReadVersion, undefined)
+      return { card: await scriptCard.replace('card.json', args) }
+    },
+    ask: async request => {
+      await untouched()
+      if (!approve) return false
+      await request.apply()
+      return true
+    },
+  })
+  const read = () => post.native({ read: true }, 'worldinfo/get', { name: h.name })
+  const save = data => post.native({ save: true }, 'worldinfo/edit', { name: h.name, data })
+  const editor = await read()
+  editor.entries[7].content = '暂存的正文'
+  await save(editor)
+  assert.equal((await read()).entries[7].content, '暂存的正文')
+  await untouched()
+  await post.native({ remove: true }, 'worldinfo/delete', { name: h.name })
+  assert.equal((await read()).entries[7].content, '旧正文')
+  await save(editor)
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: 'Renamed draft', data: editor }, 409)
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name: h.name }, 409)
+  await h.connect()('worldinfo/get', { name: 'Renamed draft' }, 404)
+
+  const { card } = await scriptCard.read('card.json')
+  const form = new FormData()
+  form.set('avatar_url', 'card.json')
+  form.set('json_data', JSON.stringify(card))
+  await post('characters/edit', form, 409)
+  await untouched()
+  assert.equal((await read()).entries[7].content, '暂存的正文')
+
+  approve = true
+  await post('characters/edit', form)
+  assert.equal((await h.read()).entries[0].content, '暂存的正文')
+  assert.deepEqual(await h.readChat(), beforeChat)
+  assert.equal((await scriptCard.read('card.json')).world.entries[7].content, '暂存的正文')
+})
+
+test('native rename with the card facade renames independent files and preserves a bound source', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway(), h.name)
+  const source = 'Original notes', target = 'Renamed notes'
+  const data = { entries: { 0: { uid: 0, content: 'notes' } } }
+  await h.post('worldinfo/import', { name: source, data })
+  const loaded = await post.native({ read: true }, 'worldinfo/get', { name: source })
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: target, data: loaded })
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name: source })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: target }), data)
+  await h.connect()('worldinfo/get', { name: source }, 404)
+
+  const bound = await post.native({ read: true }, 'worldinfo/get', { name: h.name })
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: 'Moved binding', data: bound }, 409)
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name: h.name }, 409)
+  await h.connect()('worldinfo/get', { name: 'Moved binding' }, 404)
+  assert.equal((await h.read()).entries[7].content, '旧正文')
+})
+
+test('the gateway refuses to rename another book bound to the same card', async t => {
+  const h = await createHelperWorldbookHost(false, true)
+  t.after(h.cleanup)
+  const gateway = createStCompatGateway({ dataRoot: h.directory, tavernScriptHostAdapter: h.adapter })
+  const post = await browserPost(gateway, '审计书')
+  const name = '附加书'
+  const data = await post.native({ read: true }, 'worldinfo/get', { name })
+  await post.native({ save: true, rename: true }, 'worldinfo/edit', { name: 'Renamed additional book', data }, 409)
+  await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name }, 409)
+  await post('worldinfo/get', { name: 'Renamed additional book' }, 404)
+  assert.equal((await h.readExtra()).entries[7].content, '附加正文')
+})
+
+test('native settings payloads without extra fields use the reading window and keep conflict checks', async t => {
+  const h = await persistenceFixture(t)
+  await h.post('settings/save', { extension_settings: { sample: 1 } })
+  const gateway = h.makeGateway()
+  const a = await browserPost(gateway), b = await browserPost(gateway)
+  const settings = async p => (await p.readSettings()).extension_settings
+  const one = await settings(a), two = await settings(b)
+  one.sample = 2
+  await a('settings/save', { extension_settings: one, power_user: { theme: 'A' } })
+  one.sample = 3
+  await a('settings/save', { extension_settings: one, power_user: { theme: 'B' } })
+  await b('settings/get') // A world list refresh does not replace the open settings editor.
+  two.sample = 4
+  await b('settings/save', { extension_settings: two }, 409)
+  assert.ok((await b('settings/get')).world_names.includes(h.name))
+  await b('settings/save', { extension_settings: two }, 409)
+  assert.deepEqual(await h.extensionSettings.read(), { sample: 3 })
+  const fresh = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.equal(fresh.power_user.theme, 'B')
+  const retry = await settings(b)
+  retry.sample = 5
+  await b('settings/save', { extension_settings: retry })
+  assert.equal((await h.extensionSettings.read()).sample, 5)
+})
+
+test('native new world, cached edits and save-as followed by deletion preserve all entries', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const name = 'original', target = 'renamed', data = { entries: {} }
+  await post('worldinfo/edit', { name, data })
+  data.entries[2] = { uid: 2, content: 'one' }
+  await post('worldinfo/edit', { name, data })
+  data.entries[2].content = 'two'
+  await post('worldinfo/edit', { name, data })
+  const book = await post('worldinfo/get', { name })
+  assert.equal(book.entries[2].content, 'two')
+  await post('worldinfo/edit', { name: target, data: book })
+  await post('worldinfo/delete', { name })
+  await h.post('worldinfo/get', { name }, 404)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: target }), { entries: data.entries })
+  book.entries[2].content = 'three'
+  await post('worldinfo/edit', { name: target, data: book })
+  assert.equal((await h.post('worldinfo/export', { name: target })).entries[2].content, 'three')
+})
+
+test('a failed native rename cannot delete the source or overwrite the destination', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const name = 'old', target = 'busy'
+  const data = { entries: { 1: { uid: 1, content: 'source' } } }
+  await post('worldinfo/import', { name, data })
+  await post('worldinfo/import', { name: target, data: { entries: {} } })
+  const book = await post('worldinfo/get', { name })
+  await post('worldinfo/edit', { name: target, data: book }, 409)
+  await post('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await h.post('worldinfo/export', { name }), data)
+  assert.deepEqual(await h.post('worldinfo/export', { name: target }), { entries: {} })
+})
+
+test('raw rename preserves a changed source and rejects deletion after a failed copy', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'source'
+  const data = { entries: { 1: { uid: 1, content: 'before' } } }
+  await h.post('worldinfo/import', { name, data })
+  const source = await h.post('worldinfo/get', { name })
+  const other = await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/edit', { name: 'renamed', data: source })
+  other.entries[1].content = 'after'
+  await h.post('worldinfo/edit', { name, data: other })
+  await h.post('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await h.post('worldinfo/export', { name: 'renamed' }), data)
+  const latest = await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/edit', { name: 'renamed', data: latest }, 409)
+  await h.post('worldinfo/get', { name }) // another reader cannot cancel the failed copy
+  await h.post('worldinfo/delete', { name }, 409)
+  assert.equal((await h.post('worldinfo/get', { name })).entries[1].content, 'after')
+  await h.post('worldinfo/edit', { name: 'temporary', data: latest })
+  await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/delete', { name: 'temporary' })
+  await h.post('worldinfo/delete', { name }, 409)
+  assert.equal((await h.post('worldinfo/get', { name })).entries[1].content, 'after')
+})
+
+test('a native cached rename cannot borrow the destination receipt from a different new book', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway()
+  const a = await browserPost(gateway), b = await browserPost(gateway)
+  const x = { entries: { 7: { uid: 7, content: 'only X' } } }
+  const y = { entries: { 7: { uid: 7, content: 'only Y' } } }
+  await a('worldinfo/edit', { name: 'X', data: x })
+  await a('worldinfo/edit', { name: 'Y', data: y })
+  await a('worldinfo/get', { name: 'X' }) // an independent reader in the same tab
+  await a('worldinfo/edit', { name: 'Y', data: x }, 409)
+  await a('worldinfo/edit', { name: 'Y', data: { entries: { 7: { content: 'only X', uid: 7 } } } }, 409)
+  await b('worldinfo/get', { name: 'X' })
+  await a('worldinfo/delete', { name: 'X' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), { entries: x.entries })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: y.entries })
+  const confirmed = await a('worldinfo/get', { name: 'X' })
+  await a('worldinfo/delete', { name: 'X', _dshReadVersion: confirmed._dshReadVersion })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: y.entries })
+})
+
+test('a cached read survives two consecutive renames and subsequent edits', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  await post('worldinfo/import', { name: 'X', data: { entries: {} } })
+  const data = await post('worldinfo/get', { name: 'X' })
+  for (const [from, to] of [['X', 'Y'], ['Y', 'Z']]) {
+    await post('worldinfo/edit', { name: to, data })
+    await post('worldinfo/delete', { name: from })
+  }
+  data.entries[7] = { uid: 7, content: 'final' }
+  await post('worldinfo/edit', { name: 'Z', data })
+  assert.equal((await h.connect()('worldinfo/export', { name: 'Z' })).entries[7].content, 'final')
+})
+
+test('copying an old clone must not delete newer edits made in the same tab', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  await post('worldinfo/import', { name: 'X', data: { entries: { 7: { uid: 7, content: 'old' } } } })
+  const data = await post('worldinfo/get', { name: 'X' }), old = structuredClone(data)
+  data.entries[7].content = 'edit'
+  await post('worldinfo/edit', { name: 'X', data })
+  await post('worldinfo/get', { name: 'X' })
+  data.entries[7].content = 'latest'
+  await post('worldinfo/edit', { name: 'X', data })
+  await post('worldinfo/edit', { name: 'Y', data: old })
+  await post('worldinfo/delete', { name: 'X' }, 409)
+  assert.equal((await h.connect()('worldinfo/export', { name: 'X' })).entries[7].content, 'latest')
+  assert.equal((await h.connect()('worldinfo/export', { name: 'Y' })).entries[7].content, 'old')
+})
+
+test('another window using the same template does not create a rename or block deletion', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  const data = { entries: { 7: { uid: 7, content: 'template' } } }
+  await a('worldinfo/edit', { name: 'X', data: structuredClone(data) })
+  await b('worldinfo/edit', { name: 'Y', data })
+  data.entries[7].content = 'edited'
+  await b('worldinfo/edit', { name: 'Y', data })
+  await a('worldinfo/edit', { name: 'Y', data: { entries: {} } }, 409)
+  await a('worldinfo/delete', { name: 'X' })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: data.entries })
+})
+
+test('a staged card update cannot swallow a rename or discard a real settings read', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway(), h.name)
+  const data = { entries: { 7: { uid: 7, content: 'only copy' } } }
+  await post('worldinfo/edit', { name: 'X', data })
+  await post('worldinfo/edit', { name: h.name, data }, 409)
+  await post('worldinfo/delete', { name: 'X' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), { entries: data.entries })
+  await post('worldinfo/edit', { name: h.name, data: { entries: {} } })
+  await h.post('settings/save', { extension_settings: { n: 1 } })
+  const settings = await post.readSettings()
+  settings.extension_settings.n = 2
+  await post('settings/save', { extension_settings: settings.extension_settings })
+  assert.equal((await h.extensionSettings.read()).n, 2)
+})
+
+test('a same-window clone cannot revert previously saved text when editing a comment', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const data = await post('worldinfo/get', { name: h.name }), clone = structuredClone(data), conflict = structuredClone(data)
+  data.entries[7].content = 'keep'
+  await post('worldinfo/edit', { name: h.name, data })
+  clone.entries[7].comment = 'also keep'
+  await post('worldinfo/edit', { name: h.name, data: clone })
+  const stored = (await h.connect()('worldinfo/export', { name: h.name })).entries[7]
+  assert.equal(stored.content, 'keep')
+  assert.equal(stored.comment, 'also keep')
+  conflict.entries[7].content = 'stale'
+  await post('worldinfo/edit', { name: h.name, data: conflict }, 409)
+  data.entries[7].content = 'next'
+  await post('worldinfo/edit', { name: h.name, data })
+  const next = (await h.connect()('worldinfo/export', { name: h.name })).entries[7]
+  assert.equal(next.content, 'next')
+  assert.equal(next.comment, 'also keep')
+})
+
+test('undoing one field of an active book keeps other edits without restoring the undone value', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const data = await post('worldinfo/get', { name: h.name })
+  const original = data.entries[7].content
+  Object.assign(data.entries[7], { content: 'draft', comment: 'keep comment' })
+  await post('worldinfo/edit', { name: h.name, data })
+  data.entries[7].content = original
+  await post('worldinfo/edit', { name: h.name, data })
+  const stored = (await h.connect()('worldinfo/export', { name: h.name })).entries[7]
+  assert.equal(stored.content, original)
+  assert.equal(stored.comment, 'keep comment')
+})
+
+test('repeated world list refreshes and saves of the original settings object keep a valid baseline', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  await h.post('settings/save', { power_user: { size: 1 }, extension_settings: { n: 1 } })
+  const data = await post.readSettings()
+  for (let n = 0; n < 130; n++) assert.ok((await post('settings/get')).world_names.includes(h.name))
+  for (const n of [2, 3]) {
+    data.power_user.size = data.extension_settings.n = n
+    await post('settings/save', data)
+  }
+  const stored = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.equal(stored.power_user.size, 3)
+  assert.equal(stored.extension_settings.n, 3)
+  data.power_user.size = 1
+  await post('settings/save', data)
+  const undone = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.equal(undone.power_user.size, 1)
+  assert.equal(undone.extension_settings.n, 3)
+})
+
+test('active settings and world edits survive more saves than the read cache holds', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  await post('worldinfo/import', { name: 'X', data: { entries: {} } })
+  const data = await post('worldinfo/get', { name: 'X' })
+  const settings = await post.readSettings()
+  await post('worldinfo/edit', { name: 'middle', data })
+  await post('worldinfo/delete', { name: 'X' })
+  for (let i = 1; i <= 130; i++) {
+    settings.power_user = { size: i }
+    data.entries[7] = { uid: 7, content: String(i) }
+    await post('settings/save', settings)
+    await post('worldinfo/edit', { name: 'middle', data })
+  }
+  await post('worldinfo/edit', { name: 'Y', data })
+  await post('worldinfo/delete', { name: 'middle' })
+  assert.equal(JSON.parse((await h.connect()('settings/get')).settings).power_user.size, 130)
+  assert.deepEqual((await h.connect()('worldinfo/export', { name: 'Y' })).entries, data.entries)
+})
+
+test('creating two blank books does not bind their later edits or deletions together', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const x = { entries: {} }, y = { entries: {} }
+  await post('worldinfo/edit', { name: 'X', data: x })
+  await post('worldinfo/edit', { name: 'Y', data: y })
+  await post('worldinfo/delete', { name: 'X' })
+  y.entries[7] = { uid: 7, content: 'Y' }
+  await post('worldinfo/edit', { name: 'Y', data: y })
+  await h.connect()('worldinfo/get', { name: 'X' }, 404)
+  assert.equal((await h.connect()('worldinfo/export', { name: 'Y' })).entries[7].content, 'Y')
+})
+
+test('a cached new book can be saved again after a successful rename without reopening', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const data = { entries: { 7: { uid: 7, content: 'keep' } } }
+  await post('worldinfo/edit', { name: 'X', data })
+  await post('worldinfo/edit', { name: 'Y', data })
+  await post('worldinfo/delete', { name: 'X' })
+  await post('worldinfo/edit', { name: 'Y', data })
+  data.entries[7].content = 'updated'
+  await post('worldinfo/edit', { name: 'Y', data })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Y' }), { entries: data.entries })
+})
+
+test('a second window reading the source and removing the copy cannot leave both names missing', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway()
+  const a = await browserPost(gateway), b = await browserPost(gateway)
+  const name = 'source', target = 'target'
+  const data = { entries: { 7: { uid: 7, content: 'only copy' } } }
+  await a('worldinfo/edit', { name, data })
+  const book = await a('worldinfo/get', { name })
+  await a('worldinfo/edit', { name: target, data: book })
+  await b('worldinfo/get', { name })
+  await b('worldinfo/delete', { name: target })
+  await a('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), { entries: data.entries })
+})
+
+test('an intervening read in the copying tab cannot release the pending delete', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  const data = { entries: { 7: { uid: 7, content: 'only copy' } } }
+  await a('worldinfo/import', { name: 'X', data })
+  const book = await a('worldinfo/get', { name: 'X' })
+  await a('worldinfo/edit', { name: 'Y', data: book })
+  await a('worldinfo/get', { name: 'X' })
+  await b('worldinfo/delete', { name: 'Y' })
+  await a('worldinfo/delete', { name: 'X' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), data)
+  await a('worldinfo/import', { name: 'Y', data: { entries: {} } })
+  await a('worldinfo/edit', { name: 'Y', data: book }, 409)
+  await a('worldinfo/get', { name: 'X' })
+  await a('worldinfo/delete', { name: 'X' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), data)
+  const confirmed = await a('worldinfo/get', { name: 'X' })
+  await a('worldinfo/delete', { name: 'X', _dshReadVersion: confirmed._dshReadVersion })
+})
+
+test('a different window copying the same source cannot authorize the first rename', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  const data = { entries: { 7: { uid: 7, content: 'original' } } }
+  await a('worldinfo/import', { name: 'X', data })
+  const x = await a('worldinfo/get', { name: 'X' }), y = await b('worldinfo/get', { name: 'X' })
+  await a('worldinfo/edit', { name: 'Y', data: x })
+  y.entries[7].content = 'changed'
+  await b('worldinfo/edit', { name: 'Z', data: y })
+  await b('worldinfo/delete', { name: 'Y' })
+  await a('worldinfo/delete', { name: 'X' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), data)
+})
+
+test('an expired copy token cannot fall back to deleting a newer read in the same tab', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  const data = { entries: { 7: { uid: 7, content: 'only copy' } } }
+  await a('worldinfo/import', { name: 'X', data })
+  const book = await a('worldinfo/get', { name: 'X' })
+  await a('worldinfo/get', { name: 'X' })
+  for (let i = 0; i < 127; i++) await b('worldinfo/get', { name: 'X' })
+  await a('worldinfo/edit', { name: 'Y', data: book }, 409)
+  await a('worldinfo/delete', { name: 'X' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'X' }), data)
+})
+
+test('a clone saved first does not advance the editor that was originally read', async t => {
+  const h = await persistenceFixture(t)
+  const a = await browserPost(h.makeGateway())
+  const data = await a('worldinfo/get', { name: h.name }), clone = structuredClone(data)
+  clone.entries[7].content = 'from clone'
+  await a('worldinfo/edit', { name: h.name, data: clone })
+  clone.entries[7].content = 'second from clone'
+  await a('worldinfo/edit', { name: h.name, data: clone })
+  data.entries[7].comment = 'from editor'
+  await a('worldinfo/edit', { name: h.name, data })
+  const entry = (await h.connect()('worldinfo/export', { name: h.name })).entries[7]
+  assert.equal(entry.content, 'second from clone')
+  assert.equal(entry.comment, 'from editor')
+  clone.entries[7].content = 'third from clone'
+  await a('worldinfo/edit', { name: h.name, data: clone })
+  const latest = (await h.connect()('worldinfo/export', { name: h.name })).entries[7]
+  assert.equal(latest.content, 'third from clone')
+  assert.equal(latest.comment, 'from editor')
+})
+
+test('two identical settings reads in one tab do not authorize each other to overwrite a field', async t => {
+  const h = await persistenceFixture(t)
+  const a = await browserPost(h.makeGateway())
+  await h.post('settings/save', { power_user: { n: 1 }, extension_settings: { n: 1 } })
+  const first = await a.readSettings()
+  const second = await a.readSettings()
+  first.power_user.n = first.extension_settings.n = 2
+  second.power_user.n = second.extension_settings.n = 3
+  await a('settings/save', first)
+  await a('settings/save', second, 409)
+  const saved = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.equal(saved.power_user.n, 2)
+  assert.equal(saved.extension_settings.n, 2)
+})
+
+test('undoing a setting and changing a different one in one save persists both changes', async t => {
+  const h = await persistenceFixture(t)
+  const a = await browserPost(h.makeGateway())
+  await h.post('settings/save', { power_user: { size: 1, theme: 'old' } })
+  const data = await a.readSettings()
+  data.power_user.size = 2
+  await a('settings/save', data)
+  data.power_user = { size: 1, theme: 'new' }
+  await a('settings/save', data)
+  assert.deepEqual(JSON.parse((await h.connect()('settings/get')).settings).power_user, data.power_user)
+})
+
+test('two settings editors in one tab can alternate disjoint saves without borrowing versions', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  await h.post('settings/save', { power_user: { size: 1, theme: 'old' } })
+  const first = await post.readSettings()
+  const second = await post.readSettings()
+  for (const n of [2, 3]) {
+    first.power_user.size = n
+    await post('settings/save', first)
+    second.power_user.theme = 'new' + n
+    await post('settings/save', second)
+  }
+  const saved = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.deepEqual(saved.power_user, { size: 3, theme: 'new3' })
+})
+
+test('native cached saves advance only the matching window and document for independent and host books', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway()
+  const a = await browserPost(gateway), b = await browserPost(gateway)
+  await a('worldinfo/import', { name: 'local', data: { entries: { 7: { uid: 7, content: 'start' } } } })
+  for (const name of ['local', h.name]) {
+    const data = await a('worldinfo/get', { name })
+    const other = await b('worldinfo/get', { name })
+    for (const content of ['one', 'two', 'three']) {
+      data.entries[7].content = content
+      await a('worldinfo/edit', { name, data })
+    }
+    other.entries[7].content = 'stale'
+    await b('worldinfo/edit', { name, data: other }, 409)
+    assert.equal((await h.connect()('worldinfo/export', { name })).entries[7].content, 'three')
+  }
+})
+
+test('ordinary and extension settings merge disjoint edits and reject conflicts before changing either store', async t => {
+  const h = await persistenceFixture(t)
+  await h.post('settings/save', { power_user: { theme: 'old', size: 1 }, extension_settings: { sample: 1 } })
+  const read = async () => JSON.parse((await h.post('settings/get')).settings)
+  const a = await read(), b = await read(), c = await read()
+  a.power_user.theme = 'new'
+  await h.post('settings/save', a)
+  b.extension_settings.sample = 2
+  await h.post('settings/save', b)
+  assert.equal((await read()).power_user.theme, 'new')
+  c.power_user.theme = 'conflict'
+  c.extension_settings.other = 'do not commit'
+  await h.post('settings/save', c, 409)
+  assert.deepEqual(await h.extensionSettings.read(), { sample: 2 })
+  a.extension_settings.sample = 3
+  a.power_user.size = 9
+  await h.post('settings/save', a, 409)
+  assert.deepEqual((await read()).power_user, { theme: 'new', size: 1 })
+  b.power_user.size = 2
+  await h.post('settings/save', b)
+  assert.deepEqual((await read()).power_user, { theme: 'new', size: 2 })
+})
+
+test('failed blank and invalid raw copies retain the original until an explicit delete', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  const name = 'Blank', target = 'Target', blank = { entries: {} }
+  await a('worldinfo/edit', { name, data: blank })
+  await a('worldinfo/list')
+  const concurrent = { entries: { 7: { uid: 7, content: 'target content' } } }
+  await b('worldinfo/edit', { name: target, data: concurrent })
+  await a('worldinfo/edit', { name: target, data: blank }, 409)
+  await a('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await a('worldinfo/export', { name }), { entries: blank.entries })
+  assert.deepEqual(await a('worldinfo/export', { name: target }), { entries: concurrent.entries })
+  // Use the original raw HTTP path, with a readable copy source and an invalid payload.
+  const rawSource = await h.post('worldinfo/get', { name: target })
+  await h.post('worldinfo/edit', { name: 'Invalid', data: { ...rawSource, entries: null } }, 400)
+  await h.post('worldinfo/delete', { name: target }, 409)
+  assert.deepEqual(await h.post('worldinfo/export', { name: target }), { entries: concurrent.entries })
+  const fresh = await h.post('worldinfo/get', { name: target })
+  await h.post('worldinfo/delete', { name: target, _dshReadVersion: fresh._dshReadVersion })
+  await h.post('worldinfo/get', { name: target }, 404)
+  const confirmed = await a('worldinfo/get', { name })
+  await a('worldinfo/delete', { name, _dshReadVersion: confirmed._dshReadVersion })
+  await a('worldinfo/get', { name }, 404)
+})
+
+test('two copies of a worldbook receipt can edit separately and reject overlapping edits', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const source = await post('worldinfo/get', { name: h.name })
+  const a = structuredClone(source), b = structuredClone(source), conflicting = structuredClone(source)
+  a.entries[7].content = 'A'
+  b.entries[7].comment = 'B'
+  conflicting.entries[7].content = 'stale'
+  await post('worldinfo/edit', { name: h.name, data: a })
+  await post('worldinfo/edit', { name: h.name, data: b })
+  await post('worldinfo/edit', { name: h.name, data: conflicting }, 409)
+  const stored = (await h.read()).entries[7]
+  assert.equal(stored.content, 'A')
+  assert.equal(stored.comment, 'B')
+})
+
+test('unversioned cached copies cannot overwrite a created book and explicit common reads can merge', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  const name = 'Created', original = { entries: {} }
+  const created = await post('worldinfo/edit', { name, data: original })
+  const a = { entries: {} }, b = { entries: {} }
+  a.entries[1] = { uid: 1, content: 'first' }
+  b.entries[2] = { uid: 2, content: 'second' }
+  await post('worldinfo/edit', { name, data: a }, 409)
+  await post('worldinfo/edit', { name, data: b }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), { entries: original.entries })
+  a._dshReadVersion = b._dshReadVersion = created._dshReadVersion
+  await Promise.all([post('worldinfo/edit', { name, data: a }), post('worldinfo/edit', { name, data: b })])
+  assert.deepEqual((await h.connect()('worldinfo/export', { name })).entries, { ...a.entries, ...b.entries })
+  const fresh = await post('worldinfo/get', { name })
+  await post('worldinfo/delete', { name, _dshReadVersion: fresh._dshReadVersion })
+})
+
+test('native cache clones carry the persisted creation and rename receipts', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), post = await browserPost(gateway)
+  // StructuredCloneMap in the two pinned ST versions: cloneOnSet false, cloneOnGet true.
+  const cache = post.worldInfoCache
+  const readCache = name => cache.get(name)
+  async function save(name, data, status = 200, rename = false) {
+    cache.set(name, data)
+    return await post.native({ save: true, rename }, 'worldinfo/edit', { name, data }, status)
+  }
+  async function remove(name, status = 200) {
+    await post.native({ remove: true, rename: true }, 'worldinfo/delete', { name }, status)
+    if (status === 200) cache.delete(name)
+  }
+  const created = await save('A', { entries: {} })
+  const first = readCache('A')
+  assert.equal(first._dshReadVersion, created._dshReadVersion)
+  first.entries[7] = { uid: 7, content: 'cached story' }
+  await save('A', first)
+  const disk = { entries: first.entries }
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'A' }), disk)
+
+  const renaming = readCache('A'), alias = renaming._dshReadVersion
+  const copied = await save('B', renaming, 200, true)
+  assert.equal(readCache('B')._dshReadVersion, copied._dshReadVersion)
+  assert.equal(readCache('A')._dshReadVersion, alias)
+  // A raw delete and a receipt for the old name cannot complete an explicit copy.
+  for (const body of [{ name: 'A' }, { name: 'A', _dshReadVersion: alias }]) {
+    const res = await dispatchHttp(gateway, { url: '/api/worldinfo/delete', body, headers: { 'x-dsh-tavern-session-id': 'audit' } })
+    assert.equal(res.status, 409)
+  }
+  await remove('A')
+  assert.equal(readCache('B')._dshReadVersion, copied._dshReadVersion)
+  await h.connect()('worldinfo/get', { name: 'A' }, 404)
+
+  const stale = { ...readCache('B'), _dshReadVersion: alias }
+  await save('Stale alias target', stale, 409, true)
+  await remove('B', 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'B' }), disk)
+  await h.connect()('worldinfo/get', { name: 'Stale alias target' }, 404)
+  await post('worldinfo/get', { name: 'B' })
+
+  await save('Occupied', { entries: {} })
+  await save('Occupied', readCache('B'), 409, true)
+  await remove('B', 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'B' }), disk)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Occupied' }), { entries: {} })
+  const renamed = await save('C', readCache('B'), 200, true)
+  await remove('B')
+  assert.equal(readCache('C')._dshReadVersion, renamed._dshReadVersion)
+  await h.connect()('worldinfo/get', { name: 'B' }, 404)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'C' }), disk)
+
+  // A user can reuse a name after renaming and explicitly delete the new book.
+  const reused = { entries: { 8: { uid: 8, content: 'new notebook' } } }
+  await save('A', reused)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'A' }), { entries: reused.entries })
+  await post.native({ remove: true }, 'worldinfo/delete', { name: 'A' })
+  await h.connect()('worldinfo/get', { name: 'A' }, 404)
+  await post.native({ remove: true }, 'worldinfo/delete', { name: 'C' })
+  await post.native({ remove: true }, 'worldinfo/delete', { name: 'Occupied' })
+  await h.connect()('worldinfo/get', { name: 'C' }, 404)
+  await h.connect()('worldinfo/get', { name: 'Occupied' }, 404)
+})
+
+test('a later copy from the same window cannot complete a failed rename', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), post = await browserPost(gateway)
+  const name = 'Source', disk = { entries: { 7: { uid: 7, content: 'retained' } } }
+  await post('worldinfo/edit', { name: 'Occupied', data: { entries: {} } })
+  const created = await post('worldinfo/edit', { name, data: structuredClone(disk) })
+  const read = { ...disk, _dshReadVersion: created._dshReadVersion }
+  await post('worldinfo/edit', { name: 'Occupied', data: structuredClone(read) }, 409)
+  const copy = await post('worldinfo/edit', { name: 'Other copy', data: structuredClone(read) })
+  await post('worldinfo/delete', { name }, 409)
+  await post('worldinfo/edit', { name: 'Third copy', data: structuredClone(read) })
+  await post('worldinfo/delete', { name }, 409)
+  const fresh = await post('worldinfo/get', { name })
+  await post('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), disk)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Other copy' }), disk)
+  // A receipt for that copy cannot authorize a different source or an old alias.
+  const invalid = await dispatchHttp(gateway, {
+    url: '/api/worldinfo/delete', body: { name: 'Occupied' },
+    headers: { 'x-dsh-tavern-session-id': 'audit', 'x-dsh-rename-version': copy._dshReadVersion },
+  })
+  assert.equal(invalid.status, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Occupied' }), { entries: {} })
+  await post('worldinfo/delete', { name, _dshReadVersion: fresh._dshReadVersion })
+  await h.connect()('worldinfo/get', { name }, 404)
+})
+
+test('a native duplicate can save independently and exports the data without its receipt', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'Source', target = 'Duplicate'
+  const post = await browserPost(h.makeGateway(), name), cache = post.worldInfoCache
+  const original = { entries: { 7: { uid: 7, content: 'source', metadata: { _dshReadVersion: 'user field' } } } }
+  await post('worldinfo/import', { name, data: original })
+  // A cold editor can pass the same object already cached under the source.
+  const editor = await post('worldinfo/get', { name })
+  cache.set(name, editor)
+  const prior = cache.get(name), sourceReceipt = prior._dshReadVersion
+  cache.set(target, editor)
+  const unrelatedCache = post.createOtherCache()
+  unrelatedCache.set(target, editor)
+  const duplicate = await post.native({ save: true }, 'worldinfo/edit', { name: target, data: editor })
+  assert.equal(cache.get(name)._dshReadVersion, sourceReceipt)
+  assert.equal(editor._dshReadVersion, sourceReceipt)
+  assert.equal(prior._dshReadVersion, sourceReceipt)
+  let targetEditor = cache.get(target)
+  assert.equal(targetEditor._dshReadVersion, duplicate._dshReadVersion)
+  targetEditor.entries[7].content = 'edited duplicate'
+  cache.set(target, targetEditor)
+  await post.native({ save: true }, 'worldinfo/edit', { name: target, data: targetEditor })
+  await post.native({ save: true }, 'worldinfo/edit', { name, data: prior })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), original)
+  targetEditor = cache.get(target)
+  const downloaded = JSON.parse(await post.download(targetEditor, true))
+  assert.equal(downloaded._dshReadVersion, undefined)
+  assert.equal(downloaded.entries[7].metadata._dshReadVersion, 'user field')
+  assert.equal(cache.get(target)._dshReadVersion, targetEditor._dshReadVersion)
+  assert.deepEqual(downloaded, await h.connect()('worldinfo/export', { name: target }))
+  editor.entries[7].content = 'shared by reference'
+  assert.equal(unrelatedCache.get(target).entries[7].content, 'shared by reference')
+  assert.equal(await post.download(targetEditor), JSON.stringify(targetEditor))
+})
+
+test('recreating the target with identical contents does not validate an old rename receipt', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  const disk = { entries: { 7: { uid: 7, content: 'original' } } }
+  const original = structuredClone(disk)
+  await a('worldinfo/edit', { name: 'Source', data: original })
+  await a('worldinfo/edit', { name: 'Target', data: structuredClone(original) })
+  await b('worldinfo/delete', { name: 'Target' })
+  await b('worldinfo/edit', { name: 'Target', data: structuredClone(disk) })
+  await a('worldinfo/delete', { name: 'Source' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Source' }), disk)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Target' }), disk)
+})
+
+test('an expired raw rename receipt preserves its source and permits a fresh explicit delete', async t => {
+  const h = await persistenceFixture(t)
+  const original = { entries: { 7: { uid: 7, content: 'only source' } } }
+  await h.post('worldinfo/import', { name: 'Original', data: original })
+  await h.post('worldinfo/import', { name: 'Unrelated', data: { entries: {} } })
+  const old = await h.post('worldinfo/get', { name: 'Original' })
+  for (let i = 0; i < 128; ++i) await h.post('worldinfo/get', { name: 'Original' })
+  await h.post('worldinfo/edit', { name: 'Target', data: old }, 409)
+  await h.post('worldinfo/delete', { name: 'Original' }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Original' }), original)
+  await h.connect()('worldinfo/get', { name: 'Target' }, 404)
+  await h.post('worldinfo/delete', { name: 'Unrelated' })
+  const fresh = await h.post('worldinfo/get', { name: 'Original' })
+  await h.post('worldinfo/edit', { name: 'Another Target', data: fresh })
+  // A successful second writer cannot authorize the expired client's delete.
+  await h.post('worldinfo/delete', { name: 'Original' }, 409)
+  const explicit = await h.post('worldinfo/get', { name: 'Original' })
+  await h.post('worldinfo/delete', { name: 'Original', _dshReadVersion: explicit._dshReadVersion })
+  assert.deepEqual(await h.connect()('worldinfo/export', { name: 'Another Target' }), original)
+  await h.connect()('worldinfo/get', { name: 'Original' }, 404)
+})
+
+test('a legacy token without a verifiable rename source requires a fresh explicit delete', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'Original', original = { entries: { 7: { uid: 7, content: 'only source' } } }
+  await h.post('worldinfo/import', { name, data: original })
+  const stale = await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/edit', { name: 'Target', data: { ...stale, _dshReadVersion: 'legacy-token' } }, 409)
+  await h.post('worldinfo/delete', { name }, 409)
+  await h.post('worldinfo/delete', { name, _dshReadVersion: stale._dshReadVersion }, 409)
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), original)
+  const fresh = await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/delete', { name, _dshReadVersion: fresh._dshReadVersion })
+})
+
+test('renaming a merged independent book retains concurrent fields across subsequent editor saves', async t => {
+  const h = await persistenceFixture(t)
+  const gateway = h.makeGateway(), a = await browserPost(gateway), b = await browserPost(gateway)
+  await a('worldinfo/import', { name: 'Source', data: { entries: { 7: { uid: 7, content: 'old', comment: 'old' } } } })
+  const aBook = await a('worldinfo/get', { name: 'Source' }), bBook = await b('worldinfo/get', { name: 'Source' })
+  bBook.entries[7].comment = 'other window'
+  await b('worldinfo/edit', { name: 'Source', data: bBook })
+  aBook.entries[7].content = 'A'
+  await a('worldinfo/edit', { name: 'Source', data: aBook })
+  await a('worldinfo/edit', { name: 'Renamed', data: aBook })
+  await a('worldinfo/delete', { name: 'Source' })
+  aBook.entries[7].content = 'A2'
+  await a('worldinfo/edit', { name: 'Renamed', data: aBook })
+  assert.deepEqual((await h.post('worldinfo/export', { name: 'Renamed' })).entries[7], { uid: 7, content: 'A2', comment: 'other window' })
+})
+
+test('settings copies and native editors in the same window retain separate baselines', async t => {
+  const h = await persistenceFixture(t)
+  const post = await browserPost(h.makeGateway())
+  await h.post('settings/save', { power_user: { size: 1, theme: 'old' }, extension_settings: { plugin: { n: 1, label: 'old' } } })
+  const a = await post.readSettings(), b = structuredClone(a)
+  a.power_user.size = a.extension_settings.plugin.n = 2
+  await post('settings/save', a)
+  b.power_user.theme = b.extension_settings.plugin.label = 'new'
+  await post('settings/save', b)
+  const merged = await post.readSettings()
+  assert.deepEqual(merged.power_user, { size: 2, theme: 'new' })
+  assert.deepEqual(merged.extension_settings, { plugin: { n: 2, label: 'new' } })
+  const second = await post.readSettings()
+  merged.extension_settings.plugin.n = 3
+  second.extension_settings.plugin.n = 4
+  await post('settings/save', { extension_settings: merged.extension_settings })
+  await post('settings/save', { extension_settings: second.extension_settings }, 409)
+  assert.equal((await h.extensionSettings.read()).plugin.n, 3)
+})
+
+test('a failed compat settings promotion rolls back only its own profile edits and permits retry and snapshot restore', async t => {
+  const h = await persistenceFixture(t)
+  await h.post('settings/save', { power_user: { size: 1 }, extension_settings: { sample: 1 } })
+  const snapshot = await h.post('settings/make-snapshot')
+  const storage = createStCompatStorage({ dataRoot: h.directory })
+  const file = path.join(storage.rootDir, 'settings.json'), backup = file + '.test-backup'
+  let fail = true
+  const gateway = createStCompatGateway({
+    dataRoot: h.directory,
+    tavernScriptHostAdapter: { ...h.adapter, saveExtensionSettings(session, desired, expected, options) {
+      return h.adapter.saveExtensionSettings(session, desired, expected, { ...options, async commit() {
+        if (fail) {
+          await rename(file, backup)
+          await mkdir(file)
+        }
+        await options.commit()
+      } })
+    } },
+  })
+  await h.adapter.saveExtensionSettings('audit', { concurrent: true }, {})
+  const post = await browserPost(gateway)
+  const data = await post.readSettings()
+  data.power_user.size = data.extension_settings.sample = 2
+  await post('settings/save', data, 500)
+  await rm(file, { recursive: true })
+  await rename(backup, file)
+  assert.deepEqual((await post.readSettings()).power_user, { size: 1 })
+  assert.deepEqual(await h.extensionSettings.read(), { sample: 1, concurrent: true })
+  fail = false
+  await post('settings/save', data)
+  assert.deepEqual(await h.extensionSettings.read(), { sample: 2, concurrent: true })
+  fail = true
+  await post('settings/restore-snapshot', snapshot, 500)
+  await rm(file, { recursive: true })
+  await rename(backup, file)
+  assert.deepEqual((await post.readSettings()).power_user, { size: 2 })
+  assert.deepEqual(await h.extensionSettings.read(), { sample: 2, concurrent: true })
+  fail = false
+  await post('settings/restore-snapshot', snapshot)
+  assert.deepEqual((await post.readSettings()).power_user, { size: 1 })
+  assert.deepEqual(await h.extensionSettings.read(), { sample: 1, concurrent: true })
+})
+
+test('a later plugin save is ordered after failed compat promotion and retains its own write', async t => {
+  const h = await persistenceFixture(t)
+  await h.post('settings/save', { power_user: { size: 1 }, extension_settings: { sample: 1 } })
+  let later
+  const gateway = createStCompatGateway({
+    dataRoot: h.directory,
+    tavernScriptHostAdapter: { ...h.adapter, saveExtensionSettings(session, desired, expected, options) {
+      return h.adapter.saveExtensionSettings(session, desired, expected, { ...options, async commit() {
+        assert.equal((await h.extensionSettings.read()).sample, 2)
+        // Queue ordinary plugin writes while the HTTP operation owns the profile lock.
+        later = h.adapter.saveExtensionSettings('audit', { sample: 3 }, { sample: 1 }).then(() =>
+          h.adapter.saveExtensionSettings('audit', { sample: 2, later: true }, { sample: 3 }))
+        later.catch(() => {})
+        throw Object.assign(new Error('compat promotion failed'), { code: 'EIO' })
+      } })
+    } },
+  })
+  const post = await browserPost(gateway)
+  const data = await post.readSettings()
+  data.power_user.size = data.extension_settings.sample = 2
+  await post('settings/save', data, 500)
+  await later
+  const reopened = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.deepEqual(reopened.power_user, { size: 1 })
+  assert.deepEqual(reopened.extension_settings, { sample: 2, later: true })
+})
+
+test('a durable profile rename that throws is rolled back before returning and can be retried', async t => {
+  const h = await persistenceFixture(t)
+  let inject = false
+  const profile = createProfileDataStore({ dataRoot: h.directory, async rename(from, to) {
+    await rename(from, to)
+    if (inject && path.basename(to) === 'tavern-extension-settings.json') {
+      inject = false
+      throw Object.assign(new Error('profile rename failed after publication'), { code: 'EIO' })
+    }
+  } })
+  const host = createTavernScriptHostAdapter({
+    extensionSettings: createTavernExtensionSettings(profile), hasScripts: async () => true,
+    resolveChat: async () => h.chat, scriptDispatch: {}, readCard: h.readCard, worldBooks: h.library,
+    writeChat: async () => assert.fail('settings save should not write the chat'),
+  })
+  const post = await browserPost(createStCompatGateway({ dataRoot: h.directory, tavernScriptHostAdapter: host }))
+  const profileFile = path.join(h.directory, 'tavern-extension-settings.json')
+  inject = true
+  await post('settings/save', { extension_settings: { sample: 1 } }, 500)
+  await assert.rejects(readFile(profileFile), { code: 'ENOENT' })
+  await post('settings/save', { power_user: { size: 1 }, extension_settings: { sample: 1 } })
+  const data = await post.readSettings()
+  data.power_user.size = data.extension_settings.sample = 2
+  inject = true
+  await post('settings/save', data, 500)
+  assert.deepEqual(JSON.parse(await readFile(profileFile, 'utf8')), { sample: 1 })
+  assert.deepEqual((await post.readSettings()).power_user, { size: 1 })
+  await post('settings/save', data)
+  assert.deepEqual((await post.readSettings()).power_user, { size: 2 })
+  assert.deepEqual(JSON.parse(await readFile(profileFile, 'utf8')), { sample: 2 })
+})
+
+test('a pinned chat write failure restores the library and retry saves both before reopen', async t => {
+  let fail = 'before'
+  const conflict = () => Object.assign(new Error('injected chat write error'), { code: 'DSH_TAVERN_CHAT_CONFLICT' })
+  const h = await persistenceFixture(t, true, {
+    beforeChatWrite() { if (fail === 'before') throw conflict() },
+    afterChatWrite() { if (fail === 'after') throw conflict() },
+  })
+  const original = await h.read()
+  const edit = await h.get()
+  edit.entries[7].content = 'new embedded entry'
+  await h.edit(edit, 500)
+  assert.deepEqual(await h.read(), original)
+  assert.deepEqual(h.chat.cardDefinitionSnapshot.character_book, original)
+  const fresh = await h.connect()('worldinfo/get', { name: h.name })
+  assert.equal(fresh.entries[7].content, original.entries[0].content)
+  fail = 'after'
+  assert.equal((await h.edit(edit)).snapshotSynced, true)
+  const pinned = await h.readChat()
+  assert.equal(pinned.cardDefinitionSnapshot.character_book.entries[0].content, 'new embedded entry')
+  assert.deepEqual(await h.read(), pinned.cardDefinitionSnapshot.character_book)
+  assert.equal((await h.connect()('worldinfo/get', { name: h.name })).entries[7].content, 'new embedded entry')
+})
+
+test('independent worldbook edits merge under the file lock and overlapping changes conflict', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'Independent'
+  await h.post('worldinfo/import', { name, data: { entries: { 7: { uid: 7, content: 'old', comment: 'old' } } } })
+  const a = await h.post('worldinfo/get', { name }), b = await h.post('worldinfo/get', { name })
+  const conflict = await h.post('worldinfo/get', { name })
+  a.entries[7].content = 'A'
+  b.entries[7].comment = 'B'
+  conflict.entries[7].content = 'conflicting'
+  await Promise.all([h.post('worldinfo/edit', { name, data: a }), h.post('worldinfo/edit', { name, data: b })])
+  await h.post('worldinfo/edit', { name, data: conflict }, 409)
+  assert.deepEqual((await h.connect()('worldinfo/export', { name })).entries[7], { uid: 7, content: 'A', comment: 'B' })
 })

@@ -97,11 +97,17 @@ export function createCardEditor({ readCardWorkspace, cardPreparation, fileResou
       const run = async () => {
         let workspace = await readLockedWorkspace(key, cardId)
         const saveLocked = async (patch, revision, rawOperations, options) => {
-          const result = await save(key, workspace, patch, revision, rawOperations, options)
-          // A transaction may persist more than once; the next write must be
-          // based on the workspace produced by the previous one.
-          if (result.changed) workspace = await readLockedWorkspace(key, cardId)
-          return result
+          try {
+            workspace ??= await readLockedWorkspace(key, cardId)
+            const result = await save(key, workspace, patch, revision, rawOperations, options)
+            if (result.changed) workspace = undefined
+            return result
+          } catch (error) {
+            // Projection updates can fail after the workspace is on disk.
+            // A subsequent write under this lock must re-read the same card.
+            workspace = undefined
+            throw error
+          }
         }
         return work(workspace, saveLocked, { cardId })
       }
