@@ -17,7 +17,7 @@ function fixture(t, statuses) {
   const service = createAssetGeneration({store, now:() => clock, imageProvider:() => provider,
     getLibrary:() => ({getPackSnapshot:async () => ({revision:1, manifest:{assets:[]}})})})
   t.after(() => service.dispose())
-  return {service, rows, files, removed, sent:() => sent, prepare:(extra = {}) => service.prepare({target:{packId,kind:'background'}, expectedRevision:1, userPrompt:'forest', ...extra})}
+  return {service, provider, rows, files, removed, sent:() => sent, prepare:(extra = {}) => service.prepare({target:{packId,kind:'background'}, expectedRevision:1, userPrompt:'forest', ...extra})}
 }
 
 test('unused plans have their own limit message and generation rechecks capacity for the entire batch', async t => {
@@ -29,6 +29,20 @@ test('unused plans have their own limit message and generation rechecks capacity
   assert.equal((await f.prepare({preview:true})).preview, true)
   const result = await f.service.generate({planId:plan.planId, consentToken:plan.consentToken})
   assert.equal(result.jobs.length, 3)
+})
+
+test('the asset pictures and a plugin picture are not capped here: as many run at once as the image plugin is asked for', async t => {
+  const f = fixture(t, [])
+  const release = [], started = []
+  f.provider.generate = () => { started.push(1); return new Promise((_, reject) => release.push(reject)) }
+  const plans = []
+  for (let i = 0; i < 6; i++) plans.push(await f.prepare({target:{packId:randomUUID(), kind:'background'}}))
+  for (const plan of plans) await f.service.generate({planId:plan.planId, consentToken:plan.consentToken})
+  const direct = Array.from({length:3}, () => f.service.image({prompt:'p', width:64, height:64}, f.provider).catch(() => {}))
+  for (let i = 0; i < 50 && started.length < 9; i++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(started.length, 9, 'six asset pictures and three plugin pictures all reach the image plugin together')
+  for (const reject of release) reject(Object.assign(new Error('stop'), {requestMayHaveSucceeded:false}))
+  await Promise.all(direct)
 })
 
 test('dispose immediately rejects new queued calls and drains in-flight tasks', async t => {

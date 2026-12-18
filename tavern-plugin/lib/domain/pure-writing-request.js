@@ -9,6 +9,7 @@ import receipts from './writing-material-receipts.cjs'
 
 export const PURE_WRITING_REQUEST = 'pure-writing'
 export const WRITING_PREPARATION_REQUEST = 'writing-preparation'
+export const WRITING_SKILL_TOOL = 'load_writing_skill'
 
 const KEEP_FIXED_SECTIONS = new Set([
   'tavern:system-append',
@@ -147,7 +148,11 @@ export function projectWritingPreparationRequest(request, context) {
   // already carries previous receipts, so replay only this task's native calls.
   const start = request.messages.findLastIndex(message => message.source?.kind === 'plugin:dsh-tavern'
     && message.source.form === 'writing-preparation-task')
-  const task = writingRequestMessages(request.messages.slice(Math.max(0, start)).filter(message => message.role !== 'system'))
+  const current = request.messages.slice(Math.max(0, start)).filter(message => message.role !== 'system')
+  const skillCalls = new Set(current.flatMap(message => (Array.isArray(message.content) ? message.content : []).flatMap(block =>
+    block.type === 'tool-call' && block.name === WRITING_SKILL_TOOL ? [block.id] : [])))
+  const task = current.flatMap(message => message.role === 'tool' && skillCalls.has(message.toolCallId ?? message.source?.callId)
+    ? [message] : writingRequestMessages([message]))
   const preparation = start >= 0 && task[0]?.role === 'user' && Array.isArray(task[0].content) && context.preparation
   const messages = structuredClone(preparation ? writingPreparationHistory(context.messages) : context.messages)
   if (preparation?.snapshot) {
@@ -156,7 +161,22 @@ export function projectWritingPreparationRequest(request, context) {
   }
   if (context.automaticWorldbook) messages.push(context.automaticWorldbook)
   if (context.worldbookTitleHints) messages.push(context.worldbookTitleHints)
+  const skillMessage = writingSkillInjection(task[0]?.id, context.invokedSkills)
+  if (skillMessage) messages.push(skillMessage)
   return { ...request, system: preparation ? preparation.system : context.system, messages: [...messages, ...task] }
+}
+
+export function writingSkillInjection(id, skills) {
+  if (!skills?.length) return undefined
+  return {
+    id: id + ':writing-skills',
+    role: 'user',
+    content: skills.map(({ text }) => ({ type: 'text', text })),
+    source: {
+      kind: 'plugin:dsh-tavern-pure-writer', form: 'inject',
+      trace: { writingSkills: skills.map(({ name, path }) => ({ name, path })) }
+    }
+  }
 }
 
 export function pureWritingInjection(frame, material) {
@@ -170,11 +190,12 @@ export function pureWritingInjection(frame, material) {
   }
 }
 
-export function projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory = false }) {
+export function projectPureWritingRequest(request, { context, injection, skillInjection, frame, allowSubmitStory = false }) {
   const messages = structuredClone(context.messages)
   const preset = context.foregroundPreset
   if (preset) messages.push(...runtimePresetPhaseMessages(preset, 'middle'))
   if (injection) messages.push(injection)
+  if (skillInjection) messages.push(skillInjection)
   const referenceText = (frame?.contributions || []).filter(item => item.source?.writingReference === true)
     .map(item => item.text).join('\n\n')
   if (referenceText) messages.push(pureWritingInjection({ ...frame, frameId: frame.frameId + ':reference' }, referenceText))

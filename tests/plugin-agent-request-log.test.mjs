@@ -43,6 +43,7 @@ test('普通模式和白手套模式都把渲染后的预设按前中后顺序�
   const session = { id: sessionId, append() {} }
   const frameBuilder = createForegroundFrameBuilder()
   let whiteGlove = false
+  let preparationCount = 0
   const strategies = createForegroundOrchestrationStrategies({ nativePlay: {
     async modeFor() { return 'story' }, async visibleTools() { return [] }, controlledToolNames: new Set(),
     filterMessages: messages => messages,
@@ -53,7 +54,10 @@ test('普通模式和白手套模式都把渲染后的预设按前中后顺序�
     }) }),
     recordFrame() {},
     appendFrame: createForegroundFrameSessionAdapter().append,
-    writingPreparation: { forGame: async () => whiteGlove ? {} : null, prepare: async () => '白手套资料' }
+    writingPreparation: { forGame: async () => whiteGlove ? {} : null, prepare: async () => {
+      preparationCount++
+      return { material: '白手套资料', skills: [{ name: 'test-prose', path: 'SKILL.md', text: '写作 Skill 原文 <%= 2 + 3 %>' }] }
+    } }
   } })
   registerModelStreamHooks({
     ctx: host.ctx, sessionStore: host.ctx.sessions, agentRegistry: host.ctx.agents,
@@ -70,7 +74,15 @@ test('普通模式和白手套模式都把渲染后的预设按前中后顺序�
     const decision = await strategies.prepareStep({ sessionId, chat, payload: { agent: { session }, turn, step: 1, messages: [user] },
       decision: { kind: 'enter', messages: [user] } })
     const system = assembly.sections.map(section => section.text).join('\n\n')
-    const result = await Array.fromAsync(host.ctx.llm.stream({ sessionId, provider: 'initialization-fixture', model: 'text', system, messages: decision.messages }))
+    const request = { sessionId, provider: 'initialization-fixture', model: 'text', system, messages: decision.messages }
+    // Two projections of the same turn share the verified handoff.
+    if (whiteGlove) {
+      const [first, retry] = await Promise.all([strategies.prepareWritingRequest(request), strategies.prepareWritingRequest(request)])
+      assert.equal(first.system, retry.system)
+      assert.deepEqual(first.messages.find(message => message.source?.trace?.writingSkills),
+        retry.messages.find(message => message.source?.trace?.writingSkills))
+    }
+    const result = await Array.fromAsync(host.ctx.llm.stream(request))
     assert.equal(result.at(-1)?.reason?.kind, 'stop', JSON.stringify(result.at(-1)))
   }
   assert.equal(received.length, 2)
@@ -80,11 +92,15 @@ test('普通模式和白手套模式都把渲染后的预设按前中后顺序�
     assert.match(system, /预设前段·5/)
     assert.doesNotMatch(system, /预设中段|预设后段/)
     assert.match(prompt, /玩家输入[\s\S]*预设中段·5[\s\S]*预设后段·5$/)
-    assert.doesNotMatch(system + prompt, /<%=/)
+    assert.doesNotMatch((system + prompt).replace('写作 Skill 原文 <%= 2 + 3 %>', ''), /<%=/)
     for (const phase of ['预设前段', '预设中段', '预设后段']) assert.equal((system + prompt).split(phase).length, 2)
   }
   const whiteGloveInput = received[1].messages.flatMap(message => message.content.map(block => block.text)).join('\n')
-  assert.match(whiteGloveInput, /白手套资料[\s\S]*预设后段·5$/)
+  assert.match(whiteGloveInput, /白手套资料[\s\S]*写作 Skill 原文 <%= 2 \+ 3 %>[\s\S]*预设后段·5$/)
+  assert.equal(whiteGloveInput.split('写作 Skill 原文').length, 2)
+  assert.deepEqual(received[1].messages.find(message => message.source?.trace?.writingSkills)?.source.trace.writingSkills,
+    [{ name: 'test-prose', path: 'SKILL.md' }])
+  assert.equal(preparationCount, 1)
   assert.ok(received[1].messages.some(message => message.source?.form === 'inject'))
 })
 
