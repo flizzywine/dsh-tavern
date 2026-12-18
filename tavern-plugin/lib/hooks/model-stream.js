@@ -283,7 +283,13 @@ export function registerModelStreamHooks({
       ])
       const renderTemplate = !pureWriting || (!writingPreparation && Boolean(chat?.runtimePresetSnapshot))
       if (renderTemplate && !director && chat && ['story', 'script'].includes(chat.mode) && options.purpose === undefined && chat.requestMode !== 'sillytavern' && !requestHandledBy(options, 'full-template')) {
-        const projected = await fullTemplateRuntime.forSession(ownerSessionId).projectRequestProjection({ messages: options.messages, system: options.system, model: options.model })
+        // Skill Markdown is literal, including any examples of template code.
+        const skillMessage = pureWriting && options.messages.find(message => message.source?.trace?.writingSkills)
+        const messages = skillMessage ? options.messages.map(message => message === skillMessage
+          ? { ...message, content: [] } : message) : options.messages
+        const projected = await fullTemplateRuntime.forSession(ownerSessionId).projectRequestProjection({ messages, system: options.system, model: options.model })
+        if (skillMessage) projected.messages = projected.messages.map(message => message.id === skillMessage.id
+          ? { ...message, content: [...skillMessage.content, ...message.content] } : message)
         yield * ctx.llm.stream(markRequestHandled({ ...options, ...projected }, 'full-template'))
         return
       }

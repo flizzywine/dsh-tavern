@@ -52,7 +52,7 @@ test('白手套跳过历史索引里已有的世界书，仅返回并交接新�
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
   const entry = await preparation.forGame('game')
-  const material = await preparation.prepare(entry, { gameId: 'game', frame: { frameId: 'current', turn: 2 }, context })
+  const { material } = await preparation.prepare(entry, { gameId: 'game', frame: { frameId: 'current', turn: 2 }, context })
   assert.equal(material, '【世界书 · 新塔】\n塔门朝北。')
 })
 
@@ -86,7 +86,7 @@ test('白手套可以直接使用本轮自动注入正文，主动检索只交�
     }
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
-  const material = await preparation.prepare(await preparation.forGame('game'), {
+  const { material } = await preparation.prepare(await preparation.forGame('game'), {
     gameId: 'game', frame, context: { messages: [], preparation: { system: '', snapshot: '' } }
   })
   assert.equal(material, '【世界书 · 侧门】\n侧门朝北。')
@@ -120,7 +120,7 @@ test('white glove shows plot references by title and recognizes the same referen
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
   const entry = await preparation.forGame('game')
   for (const context of [storedContext, visibleContext]) {
-    assert.equal(await preparation.prepare(entry, { gameId: 'game', frame, context }),
+    assert.equal((await preparation.prepare(entry, { gameId: 'game', frame, context })).material,
       '### 钟楼\n塔钟改在半点响。\n\n【世界书 · 侧门】\n侧门朝北。')
   }
 })
@@ -153,7 +153,7 @@ test('白手套每次查到前缀里的静态常驻 mvu_plot 都交接原文', a
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
   const registered = await preparation.forGame('game')
-  const prepare = () => preparation.prepare(registered, { gameId: 'game', frame, context })
+  const prepare = async () => (await preparation.prepare(registered, { gameId: 'game', frame, context })).material
   assert.equal(await prepare(), '')
   queries = ['南港', '港城基调']
   const request = projectPureWritingRequest({}, { context, injection: pureWritingInjection(frame, await prepare()) })
@@ -328,7 +328,7 @@ for (const retired of [false, true]) test(`启用白手套时保留 system_appen
     recordFrame: () => {},
     writingPreparation: {
       forGame: async () => ({ keepSubmitStory: false }),
-      prepare: async () => ''
+      prepare: async () => ({ material: '', skills: [] })
     }
   })
 

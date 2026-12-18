@@ -1,11 +1,11 @@
 import { untilAborted } from './plugin-callback.js'
 import { writingMaterialText } from './writing-material-text.js'
 import { stripWritingSystemReminders } from './writing-system-reminders.js'
-import { pureWritingInjection } from './pure-writing-request.js'
+import { pureWritingInjection, WRITING_SKILL_TOOL } from './pure-writing-request.js'
+import { MAX_PLUGIN_TASK_TOOL_RESULT } from './plugin-task-execution.js'
 import receipts from './writing-material-receipts.cjs'
 
 const SOURCE_LIMITS = {
-  skill: { read: 1500, label: '写作指引' },
   worldbook: { read: 2800, label: '世界书' },
   memory: { read: 1600, label: '剧情记忆' },
   variables: { read: 5000, label: '当前变量' }
@@ -22,6 +22,7 @@ const VARIABLE_IDENTIFIER = /\b(?:[\dA-Fa-f]{8}(?:-[\dA-Fa-f]{4}){3}-[\dA-Fa-f]{
 const SETTLED_CHANGES_INSTRUCTIONS = '以下是宿主已经保存的上轮结果，可以直接作为事实依据。用 submit_variable_facts 交接其中会影响正文的变化，保留最新数值和单位，用对局语言合并成短句。'
 const REPLY_CHANGES_INSTRUCTIONS = '以下是已保存的上轮结果，可以直接作为事实依据。在最终回复的 facts 中保留会影响正文的变化、最新数值和单位，用对局语言合并成短句。'
 const NO_SETTLED_CHANGES_HINT = '上轮无变量变化；除非本轮剧情明确需要核对新数值或新状态，否则无需调用 read_variable_summary。'
+const SKILL_HANDOFF_HINT = '如果玩家要求使用某个可用写作 Skill，或本轮正文明确适用，可以替正文 Agent 调用 load_writing_skill。宿主会交接工具实际读到的正文和参考文件，无需复述。玩家已显式加载的入口由宿主直接交接。'
 const { tavernIsWritingInjection, tavernWritingReceiptSections, tavernFormatPlotWorldbookReceipt } = receipts
 
 function worldbookInContext(messages) {
@@ -83,7 +84,7 @@ export function createWritingPreparation({ allowed, runAgent, readSources, defau
     return applicable[0] ?? null
   }
 
-  async function prepare(entry, { gameId, frame, chat, context, foregroundSelection, signal }) {
+  async function prepare(entry, { gameId, frame, chat, context, skillInvocations = [], foregroundSelection, signal }) {
     const done = new AbortController()
     const requestSignal = AbortSignal.any([done.signal, entry.lifetime.signal, AbortSignal.timeout(TIMEOUT_MS), ...(signal ? [signal] : [])])
     const toolResults = []
@@ -107,11 +108,35 @@ export function createWritingPreparation({ allowed, runAgent, readSources, defau
     }
     let submitted
     let variableEvidence = false
-    let usedSkill = false
+    const skills = new Map()
     let pendingReads = 0
     let completedReads = 0
     let variableFacts = ''
     const sourceReaders = readSources({ gameId, frame, chat, signal: requestSignal })
+    const listSkills = async () => {
+      requestSignal.throwIfAborted()
+      return await sourceReaders.listSkills?.() ?? []
+    }
+
+    function rememberSkill(resource) {
+      requestSignal.throwIfAborted()
+      if (!resource?.text.trim()) return NO_MATERIAL
+      const { name, resource: path, text: body } = resource
+      const key = name + '/' + path
+      if (!skills.has(key)) {
+        const text = ('【写作 Skill · ' + key + '】\n' + body).slice(0, MAX_PLUGIN_TASK_TOOL_RESULT)
+        skills.set(key, { name, path, text })
+      }
+      return skills.get(key).text
+    }
+
+    async function readSkill(args) {
+      requestSignal.throwIfAborted()
+      if (submitted) throw new Error('本轮已提交 inject')
+      pendingReads++
+      try { return rememberSkill(await sourceReaders.skill(args ?? {})) }
+      finally { pendingReads-- }
+    }
 
     async function read(kind, args) {
       requestSignal.throwIfAborted()
@@ -158,10 +183,6 @@ export function createWritingPreparation({ allowed, runAgent, readSources, defau
             return VARIABLE_QUERY_HEADER + '没有查到匹配变量。相关可用字段：' + hints.join('；') + '。不要猜测不存在的字段。'
           }
           return NO_VARIABLE_MATERIAL
-        }
-        if (kind === 'skill') {
-          usedSkill = true
-          return material.map(row => row.text).join('\n\n')
         }
         if (kind !== 'worldbook') {
           const text = material.map(row => row.text).join('\n\n')
@@ -235,13 +256,12 @@ export function createWritingPreparation({ allowed, runAgent, readSources, defau
 
     try {
       requestSignal.throwIfAborted()
+      for (const name of new Set(skillInvocations)) rememberSkill(await sourceReaders.explicitSkill?.(name))
+      const invokedSkills = [...skills.values()]
       await untilAborted(Promise.resolve().then(() => entry.prepare({
         gameId, turn: frame.turn, signal: requestSignal,
-        listSkills: () => {
-          requestSignal.throwIfAborted()
-          return sourceReaders.listSkills()
-        },
-        readSkill: args => read('skill', args),
+        listSkills,
+        readSkill,
         findWorldbook: args => read('worldbook', args),
         recallMemory: args => read('memory', args),
         readVariables: args => read('variables', args),
@@ -257,24 +277,26 @@ export function createWritingPreparation({ allowed, runAgent, readSources, defau
           requestSignal.throwIfAborted()
           if (changes) variableEvidence = true
           const skipUnchangedVariables = Boolean(fromReply && context.preparation && chat?.mvu?.enabled === true && !changes && hasHistoricalVariables)
-          const tools = skipUnchangedVariables
+          let tools = skipUnchangedVariables
             ? (task.tools || []).filter(tool => tool?.name !== 'read_variable_summary')
             : task.tools
+          const offersSkill = tools?.some(tool => tool?.name === WRITING_SKILL_TOOL) === true
+          const canLoadSkill = offersSkill && (await listSkills()).length > 0
+          if (offersSkill && !canLoadSkill) tools = tools.filter(tool => tool?.name !== WRITING_SKILL_TOOL)
           const instructions = fromReply ? REPLY_CHANGES_INSTRUCTIONS : SETTLED_CHANGES_INSTRUCTIONS
-          const prompt = changes
-            ? task.prompt + '\n\n' + instructions + '\n' + changes
-            : (skipUnchangedVariables && typeof task.prompt === 'string'
-              ? task.prompt + '\n\n' + NO_SETTLED_CHANGES_HINT
-              : task.prompt)
+          let prompt = task.prompt
+          if (changes) prompt += '\n\n' + instructions + '\n' + changes
+          else if (skipUnchangedVariables && typeof prompt === 'string') prompt += '\n\n' + NO_SETTLED_CHANGES_HINT
+          if (canLoadSkill && typeof prompt === 'string') prompt += '\n\n' + SKILL_HANDOFF_HINT
           let finalReply = ''
-          const agentContext = fromReply ? { ...queryContext, receiveVariableReply: text => { finalReply = text } } : queryContext
+          const agentContext = { ...queryContext, invokedSkills, ...(fromReply ? { receiveVariableReply: text => { finalReply = text } } : {}) }
           const originalStop = typeof task.stopToolsWhen === 'function' ? task.stopToolsWhen : null
           const stopToolsWhen = fromReply && context.preparation
-            ? () => Boolean(originalStop?.()) || (completedReads > 0 && pendingReads === 0 && !variableEvidence && !usedSkill)
+            ? () => Boolean(originalStop?.()) || (completedReads > 0 && pendingReads === 0 && !variableEvidence && !skills.size)
             : originalStop
           const result = await runAgent(entry.owner, { ...task, tools, prompt, ...(stopToolsWhen ? { stopToolsWhen } : {}), gameId, selection, signal: requestSignal }, agentContext, (name, result) => {
             // Keep call order for concurrent tools and reuse the exact model-facing receipt.
-            if (!submitted && name !== 'inject' && name !== 'load_writing_skill' && name !== 'submit_variable_facts') toolResults.push(result)
+            if (!submitted && name !== 'inject' && name !== WRITING_SKILL_TOOL && name !== 'submit_variable_facts') toolResults.push(result)
           })
           requestSignal.throwIfAborted()
           if (finalReply && variableEvidence && !submitted && !variableFacts) {
@@ -287,7 +309,7 @@ export function createWritingPreparation({ allowed, runAgent, readSources, defau
         }
       })), requestSignal)
       requestSignal.throwIfAborted()
-      return await (submitted ?? collectToolText())
+      return { material: await (submitted ?? collectToolText()), skills: [...skills.values()] }
     } finally {
       done.abort()
     }

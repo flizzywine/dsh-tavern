@@ -90,6 +90,7 @@ export function createPluginApiBridge({
   voiceService,
   assetGeneration,
   tavernSkills,
+  playSkillsFor,
   addPluginSkillRoot,
   playWorldbooks,
   worldBooks,
@@ -305,6 +306,7 @@ export function createPluginApiBridge({
     },
     writingSources: createWritingPreparationSources({
       tavernSkills,
+      playSkillsFor,
       chatForSession,
       historyRecall,
       mvuForegroundPolicyFor,
