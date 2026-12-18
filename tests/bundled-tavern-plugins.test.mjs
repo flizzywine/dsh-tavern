@@ -289,6 +289,21 @@ test('记忆簿内置副本默认关闭，手动开启后持续生效，且可�
   await assert.rejects(installer.remove(folder), /内置插件/)
   const synced = await sync()
   assert.ok(synced.plugins.some(p => p.name === folder && p.main === './index.mjs'))
+
+  // 旧版面板中的全局暂停只迁移一次，手动启用后不会再读取旧开关。
+  rmSync(fresh.target, { recursive: true, force: true })
+  await installer.installFromZip(oldZip, 'dsh-tavern-memory-book.zip')
+  const pausedData = JSON.stringify({ on: false, every: 10, budget: 1500 })
+  writeFileSync(userDataFile, pausedData)
+  assert.equal(syncBundled().action, 'upgraded')
+  assert.equal((await listed()).enabled, false)
+  assert.equal(readFileSync(userDataFile, 'utf8'), pausedData)
+  await installer.enable(folder)
+  assert.equal(syncBundled().action, 'skipped')
+  assert.equal((await listed()).enabled, true)
+  await installer.disable(folder)
+  assert.equal(syncBundled().action, 'skipped')
+  assert.equal((await listed()).enabled, false)
 })
 
 test('发行副本默认启用，旧名成就 ZIP 迁移到新名并保留记录和停用状态', async t => {

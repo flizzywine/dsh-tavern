@@ -35,7 +35,11 @@
 				let asking = null, again = false;
 				function follow() {
 					if (asking) { again = true; return asking; }
-					asking = rpc("pagePluginGraph").then(function (reply) { if (reply.graph) return entries.sync(reply.graph); })
+					asking = rpc("pagePluginGraph").then(async function (reply) {
+						if (!reply.graph) return;
+						await entries.sync(reply.graph);
+						window.dispatchEvent(new CustomEvent("dsh-tavern-plugin-graph-applied"));
+					})
 						.catch(function (error) { console.warn("dsh-tavern: 卡内插件的界面部分没有载入", error); })
 						.finally(function () { asking = null; if (again) { again = false; return follow(); } });
 					return asking;

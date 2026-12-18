@@ -52,7 +52,7 @@ function loadClientModule(dom) {
   return loaded
 }
 
-function createFakeHost() {
+function createFakeHost({ runTask } = {}) {
   const handles = new Map()
   const events = new Map()
   const turnData = new Map()
@@ -68,6 +68,7 @@ function createFakeHost() {
   let turnSection = null
   let memberDef = null
   let nextTaskNotes = null
+  let dispose
 
   const tavern = {
     apiVersion: 8,
@@ -99,7 +100,8 @@ function createFakeHost() {
     async getRequestContext({ gameId, turn }) { return reqCtx.get(`${gameId}:${turn}`) || null },
     async getPlayerName() { return { playerName: '阿明' } },
     async publishState(payload) { published.push(payload) },
-    async runTask({ gameId }) {
+    async runTask({ gameId, signal }) {
+      if (runTask) return runTask({ gameId, signal, tool: memberDef.tools[0] })
       if (memberDef && nextTaskNotes) {
         await memberDef.tools[0].execute({ gameId, arguments: nextTaskNotes })
         return { text: '' }
@@ -108,12 +110,13 @@ function createFakeHost() {
     },
   }
 
-  applyHost({ tavern })
+  applyHost({ tavern, effect(init) { dispose = init() } })
 
   return {
     handles,
     events,
     published,
+    dispose,
     get manualTaskCalled() { return manualTaskCalled },
     get settlementTask() { return settlementTask },
     get turnSection() { return turnSection },
@@ -130,6 +133,26 @@ function createFakeHost() {
     },
   }
 }
+
+test('卸载时取消正在整理的模型，迟到完成也不写入记忆', async () => {
+  let started, finish
+  const inProvider = new Promise(resolve => { started = resolve })
+  const lateResult = new Promise(resolve => { finish = resolve })
+  const host = createFakeHost({ async runTask({ signal, tool }) {
+    started({ signal, tool })
+    return lateResult
+  } })
+  host.setTurn('g1', 1, '玩家打开门', '门后有一把蓝钥匙。')
+  const running = host.call('tidy', { gameId: 'g1' })
+  const { signal, tool } = await inProvider
+  await host.dispose()
+  assert.equal(signal.aborted, true)
+  await assert.rejects(tool.execute({ gameId: 'g1' }), { name: 'AbortError' })
+  finish({ text: '<记忆条目>\n[物品] 蓝钥匙\n门后有一把蓝钥匙。\n</记忆条目>' })
+  await assert.rejects(running, { name: 'AbortError' })
+  assert.deepEqual((await host.call('list', { gameId: 'g1' })).entries, [])
+  await assert.rejects(host.settlementTask.run({ gameId: 'g1', turn: 8, textVersion: 'v8' }), { name: 'AbortError' })
+})
 
 test('lib/book.mjs 核心合并、保护、召回与导出逻辑稳定', () => {
   const e1 = cleanEntry({
@@ -230,12 +253,12 @@ test('index.mjs 不再注册孤立 manualTask，完整支持 tidy/patch/source/e
   const cfg = await host.call('settings', { gameId: 'g1', patch: { showRecallLine: false, every: 10, on: false } })
   assert.equal(cfg.globals.showRecallLine, false)
   assert.equal(cfg.globals.every, 10)
-  assert.equal(cfg.globals.on, false)
-  assert.equal(cfg.page.settings.on, false)
+  assert.equal(cfg.globals.on, undefined)
+  assert.equal(cfg.page.settings.on, true)
   assert.ok(host.published.slice(pubBefore).some(p => p.gameId === 'g1' && p.name === 'book'), '更新设置后应发布 book 状态以实时刷新右侧栏状态卡')
 })
 
-test('真实宿主 getGameSettings({ raw: true }) 仅返回本局覆盖，顶部开关与全局设置不被默认值遮蔽', async () => {
+test('真实宿主 getGameSettings({ raw: true }) 仅返回本局覆盖，局内暂停和全局细分设置各自生效', async () => {
   const host = createFakeHost()
   host.setTurn('g1', 1, '开场对话', '林雪站在门口。')
   const schemaDefaults = {
@@ -245,25 +268,16 @@ test('真实宿主 getGameSettings({ raw: true }) 仅返回本局覆盖，顶部
   // 默认 getGameSettings 含 schema 默认值，但 raw: true 仅返回本局真实覆盖（此处为空对象）
   host.setGameSettings({ ...schemaDefaults }, {})
 
-  // 1. 点面板顶部开关关闭记忆簿：必须立刻生效，且 perGame 不应误报「本局：开」
-  const offRes = await host.call('settings', { gameId: 'g1', patch: { on: false, every: 12 } })
-  assert.equal(offRes.globals.on, false)
-  assert.equal(offRes.page.settings.on, false, '未手动改过本局设置时，关闭总开关必须立刻让当前对局生效')
-  assert.equal(offRes.page.settings.every, 12, '全局 every 也不应被 schema 默认值 8 遮蔽')
-  assert.equal(Object.prototype.hasOwnProperty.call(offRes.perGame, 'on'), false, 'schema 默认值不应被当成本局覆盖')
+  const configured = await host.call('settings', { gameId: 'g1', patch: { on: false, every: 12 } })
+  assert.equal(configured.page.settings.on, true)
+  assert.equal(configured.page.settings.every, 12)
+  assert.equal(Object.hasOwn(configured.perGame, 'on'), false)
 
-  // 关闭状态下 tidy 应拒绝，turnSection 应返回空
-  await assert.rejects(host.call('tidy', { gameId: 'g1' }), /这一局关着记忆簿/)
-  assert.equal(await host.turnSection.text({ gameId: 'g1', turn: 1, input: '林雪' }), '')
-
-  // 2. 再次打开总开关：立刻恢复开启
-  const onRes = await host.call('settings', { gameId: 'g1', patch: { on: true } })
-  assert.equal(onRes.page.settings.on, true)
-
-  // 3. 当玩家在本局设置中显式覆盖 on: false 时，raw: true 返回该覆盖且覆盖全局默认
   host.setGameSettings({ ...schemaDefaults, on: false }, { on: false })
   const snapLockedOff = await host.call('settings', { gameId: 'g1' })
   assert.equal(snapLockedOff.page.settings.on, false)
+  await assert.rejects(host.call('tidy', { gameId: 'g1' }), /这一局关着记忆簿/)
+  assert.equal(await host.turnSection.text({ gameId: 'g1', turn: 1, input: '林雪' }), '')
   assert.equal(snapLockedOff.perGame.on, false)
 })
 
@@ -406,7 +420,7 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   await act(async () => { openBtn.click() })
   assert.deepEqual(openedPanels, [{ panelId: 'memory-book', gameId: 'g1' }])
 
-  // 2. 测试独立记忆簿面板：顶部一键总开关、筛选、展开原文、设置抽屉与「清掉已提醒记录」
+  // 2. 测试独立记忆簿面板：筛选、展开原文、设置抽屉与「清掉已提醒记录」
   await act(async () => {
     root.render(React.createElement(React.Fragment, null,
       registeredPanel.render({ gameId: 'g1' }),
@@ -416,28 +430,8 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   assert.match(container.textContent, /看海之约/)
   assert.match(container.textContent, /别叫我会长/)
 
-  // 顶部总开关：点击关闭 -> 面板显示暂停提示、禁用整理按钮；酒馆状态页里的记忆簿区块（标题+卡片）整体隐藏无残留
-  const masterSwitch = container.querySelector('.mb-master-toggle [role="switch"]')
-  assert.ok(masterSwitch, '面板顶部应有直观的一键总开关')
-  assert.equal(masterSwitch.getAttribute('aria-checked'), 'true')
-  assert.match(container.querySelector('.mb-master-label').textContent, /已开启/)
-  assert.ok(container.querySelector('.dsh-tavern-plugin-status-section'), '开启时状态页应渲染记忆簿区块')
-
-  await act(async () => { masterSwitch.click() })
-  assert.ok(calls.some(c => c.route === 'dsh-tavern-memory-book/settings' && c.args?.patch?.on === false))
-  assert.equal(container.querySelector('.mb-master-toggle [role="switch"]').getAttribute('aria-checked'), 'false')
-  assert.match(container.querySelector('.mb-master-label').textContent, /已关闭/)
-  assert.ok(container.querySelector('.mb-header.is-disabled'), '关闭时顶部卡片应呈现灰态/关闭样式')
-  assert.match(container.querySelector('.mb-paused-banner').textContent, /记忆簿已关闭，当前暂停自动整理与召回/)
-  assert.equal(container.querySelector('.dsh-tavern-plugin-status-section'), null, '关闭时酒馆状态页的记忆簿区块（含标题与卡片）应整体隐藏无残留')
-  assert.equal(container.querySelector('.mb-status-card'), null, '关闭时不应残留灰态状态卡')
-
-  // 再次点击顶部总开关恢复开启：酒馆状态页记忆簿区块应实时恢复显示
-  await act(async () => { container.querySelector('.mb-master-toggle [role="switch"]').click() })
-  assert.equal(container.querySelector('.mb-master-toggle [role="switch"]').getAttribute('aria-checked'), 'true')
-  assert.equal(container.querySelector('.mb-paused-banner'), null, '恢复开启后应隐藏暂停提示')
-  assert.ok(container.querySelector('.dsh-tavern-plugin-status-section'), '重新开启后酒馆状态页记忆簿区块应实时恢复')
-  assert.ok(container.querySelector('.mb-status-card'), '重新开启后状态卡应实时恢复')
+  assert.equal(container.querySelector('.mb-master-toggle'), null)
+  assert.ok(container.querySelector('.dsh-tavern-plugin-status-section'))
 
   // 点击「人物」胶囊筛选
   const personChip = [...container.querySelectorAll('.mb-chip')].find(b => b.textContent.includes('人物'))

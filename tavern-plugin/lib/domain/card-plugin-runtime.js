@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, syncUserPlugins, watchUserPlugins } from './user-plugins.js'
+import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, stopManagedMemoryBook, syncUserPlugins, watchUserPlugins } from './user-plugins.js'
 
 export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, loader, fiber, appReady }) {
   const journalPath = path.join(dataRoot, 'card-plugin-update.journal.json')
@@ -20,6 +20,11 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
     queued = next
     return next
   }
+
+  const sync = ({ disabling } = {}) => enqueue(async () => {
+    if (disabling) await stopManagedMemoryBook(loader, fiber, disabling)
+    return syncPatch()
+  })
 
   async function reloadCommitted(names) {
     let runtime = { reloaded: [], restartRequired: names }
@@ -57,7 +62,6 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
       void enqueue(runStartupSync)
     })
     if (!firedSync) {
-      const sync = () => enqueue(syncPatch)
       const watch = () => watchUserPlugins({ dataRoot, dshHome, loaded, reload, sync })
       return { journalPath, commit, sync, watch }
     }
@@ -65,7 +69,6 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
     await runStartupSync()
   }
 
-  const sync = () => enqueue(syncPatch)
   const watch = () => watchUserPlugins({ dataRoot, dshHome, loaded, reload, sync })
   return { journalPath, commit, sync, watch }
 }

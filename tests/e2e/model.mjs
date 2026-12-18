@@ -3,6 +3,7 @@ import { compactionStream, modelCapacity } from './compaction-model.mjs'
 // The only substituted boundary: fixed provider output. Tools execute normally.
 import { appendFile, readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 const { LlmAdapter } = await import(pathToFileURL(process.env.TAVERN_E2E_LLM_MODULE))
 export const inject = ['llm']
 export function apply(ctx) {
@@ -42,6 +43,25 @@ export function apply(ctx) {
       }
       if (process.env.TAVERN_E2E_MEMORY_AUDIT) {
         await appendFile(process.env.TAVERN_E2E_MEMORY_AUDIT, JSON.stringify({ system: input.system, messages: input.messages, tools: input.tools }) + '\n')
+        if (tools.has('memory_submit') && process.env.TAVERN_E2E_MEMORY_BOOK_GATE) {
+          const gate = process.env.TAVERN_E2E_MEMORY_BOOK_GATE
+          const released = () => readFile(gate, 'utf8').catch(() => '')
+          const done = input.messages.some(message => message.content?.some(block => block.type === 'tool-result' && block.toolCallId === 'e2e-memory-submit'))
+          if (!done) {
+            input.signal?.addEventListener('abort', () => { void appendFile(gate + '.events', 'aborted\n') }, { once: true })
+            // Emulate a provider that can still deliver a late response after cancellation.
+            for (let attempt = 0; attempt < 600 && !await released(); attempt++) await delay(50)
+            await appendFile(gate + '.events', 'late-result\n')
+          }
+          const block = done ? { type: 'text', text: '整理完成。' } : {
+            type: 'tool-call', id: 'e2e-memory-submit', name: 'memory_submit',
+            arguments: JSON.stringify({ entries: [{ kind: 'thing', title: '迟到的条目', text: 'E2E_MEMORY_BOOK_LATE_WRITE' }] })
+          }
+          yield { type: 'block-start', index: 0, blockType: block.type }
+          yield { type: 'block-end', index: 0, block }
+          yield { type: 'finish', reason: { kind: done ? 'stop' : 'tool-calls' } }
+          return
+        }
         if (tools.has('tavern_memory')) {
           const text = JSON.stringify(input.messages)
           const done = input.messages.some(message => (message.content || []).some(block => block.type === 'tool-result' && block.toolCallId === 'memory-preference-save'))
