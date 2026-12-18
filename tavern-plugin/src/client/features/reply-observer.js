@@ -128,7 +128,7 @@
 						const current = controlsRef.current, snapshot = current.snapshot, pending = current.pending, act = current.act;
 						if (!snapshot) return null;
 						return h(React.Fragment, null,
-							h('button', { disabled: !pending && !snapshot.busy, onClick: function () { act({ op: 'stop' }); } }, (globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止")),
+							h('button', { disabled: !pending && !snapshot.busy && !snapshot.preparing, onClick: function () { act({ op: 'stop' }); } }, (globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止")),
 							h('button', { disabled: pending || snapshot.busy || snapshot.cursor < 1, onClick: function () { act({ op: 'seek', cursor: snapshot.cursor - 1 }); } }, (globalThis.__dshTavernT?.("replyObserver.14754e0a") ?? "回退一步")),
 							h('button', { disabled: pending || snapshot.busy || snapshot.cursor + 1 >= snapshot.length, onClick: function () { act({ op: 'seek', cursor: snapshot.cursor + 1 }); } }, (globalThis.__dshTavernT?.("common.08fd7662") ?? "撤销回退")));
 					};
