@@ -101,6 +101,29 @@ test('draw-turn 单次要求使用已有角色快照但不写回；空白要求�
   assert.deepEqual(await fixture.read('definitions.json'), definitionsBefore)
 })
 
+test('draw-turn async:true 立即返回 drawId，按 id 轮询到结算，结果与同步请求一致', async t => {
+  let releasePlanner
+  const waitForPlanner = new Promise(resolve => { releasePlanner = resolve })
+  const fixture = await imagePluginFixture(t, { tavern: mockTavern(), llm: { stream: () => (async function* () { await waitForPlanner; yield { type: 'text-delta', text: '<image></image>' } })() } })
+  const runtime = await fixture.start()
+  const started = await runtime.request('draw-turn', { gameId: 'game-1', turn: 1, async: true })
+  assert.equal(started.status, 200)
+  assert.ok(started.body.drawId)
+  const pending = await runtime.request('draw-turn?id=' + started.body.drawId)
+  assert.deepEqual(pending.body, { ok: true, settled: false })
+  releasePlanner()
+  let settled
+  for (let i = 0; i < 100 && !settled?.body.settled; i++) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+    settled = await runtime.request('draw-turn?id=' + started.body.drawId)
+  }
+  assert.equal(settled.body.settled, true)
+  assert.equal(settled.body.status, 200)
+  assert.equal(settled.body.result.ok, true)
+  assert.equal((await runtime.request('draw-turn?id=nope')).status, 404)
+  const refused = await runtime.request('draw-turn', { gameId: 'game-1', turn: 1, async: true, instruction: 7 })
+  assert.equal(refused.status, 400)
+})
 test('draw-turn 对非字符串和超长要求返回 400，且不启动规划', async t => {
   let calls = 0
   const fixture = await imagePluginFixture(t, { tavern: mockTavern(), llm: planner({ onCall: () => calls++ }) })
