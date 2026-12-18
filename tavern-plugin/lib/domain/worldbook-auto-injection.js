@@ -12,7 +12,7 @@ import { sessionScanState } from './session-events.js'
 import { toolResultsOf } from './tool-result-message.js'
 import { applyWorldbookRegex, hasWorldbookRegexScripts } from './tavern-regex-display.js'
 
-const MAX_ENTRIES = 5
+export const MAX_ENTRIES = 5
 const COOLDOWN_HISTORY_MIN_ROUNDS = 5
 const STRATEGY_HISTORY_LIMIT = 20
 const LOREBOOK_ACTIVATED_TAG_RE = /<(\s*\/?\s*lorebook_activated\b[^<>]*)>/gi
