@@ -8,6 +8,7 @@ import { pluginManifestProblem } from './plugin-manifest.js'
 
 // Entries Tavern writes for folders in <data>/plugins. Every other patch entry belongs to the user.
 const ID_PREFIX = 'tavern-user-plugin-'
+const MEMORY_BOOK_NAME = 'dsh-tavern-memory-book'
 const IMAGE_PLUGIN_NAME = 'dsh-tavern-image'
 const LEGACY_IMAGE_PLUGIN_NAME = 'dsh-tavern-comfy'
 // Loaded in place of the plugin's own entry, beside its package.json so its browser half is still found.
@@ -404,6 +405,17 @@ export function loaderReload(loader, fiber) {
     await row.update({ name: pathToFileURL(entry).href, disabled: null })
     return row.fiber
   }
+}
+
+// A management stop must dispose the old scope before returning and before the
+// patch watcher removes the row. Disposing revokes the host registrations and
+// gives the book a chance to abort work already dispatched to its member.
+export async function stopManagedMemoryBook(loader, fiber, folder) {
+  const running = runningUserPlugins.get(MEMORY_BOOK_NAME)
+  if (!loader || running?.origin !== 'global' || running.folder !== folder) return
+  const located = loader.locate(fiber) || ''
+  const prefix = located.slice(0, located.lastIndexOf(':') + 1)
+  await loader.resolve(prefix + ID_PREFIX + MEMORY_BOOK_NAME).update({ disabled: true })
 }
 
 /** Load only committed, enabled card-plugin versions from the validated profile patch. */

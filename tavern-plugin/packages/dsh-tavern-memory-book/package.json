@@ -1,7 +1,7 @@
 {
   "name": "dsh-tavern-memory-book",
   "displayName": "记忆簿",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "记忆簿：把旧剧情里的具体事实按轮整理成条目，玩家可固定与编辑，需要时随本轮召回。",

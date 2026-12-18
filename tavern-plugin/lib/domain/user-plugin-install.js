@@ -624,7 +624,7 @@ export function createUserPluginInstaller({ dataRoot, fetchImpl = fetch, now = (
         if (existsSync(path.join(paths.plugins, name, CARD_MARKER))) fail('这是人物卡自带的插件，请在人物卡库里停用')
         await writeFile(path.join(paths.plugins, name, DISABLED_FILE), JSON.stringify({ disabledAt: now().toISOString() }, null, 2) + '\n')
         await rm(path.join(paths.plugins, name, STATUS_FILE), { force: true })
-        await sync()
+        await sync({ disabling: name })
         return { folder: name, enabled: false }
       })
     },

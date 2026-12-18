@@ -160,13 +160,14 @@ function createConversationSettingsModule({
             reader.start();
             const stops = signalKinds.map(kind => tavernSessionSignals?.subscribe(signalId, kind, refresh));
             if (trackRequestTools) stops.push(tavernSessionSignals?.subscribe(sessionId, "request-tools", refresh));
-            for (const event of settingsEvents) window.addEventListener(event, refresh);
+            const events = readMethod === "listGamePlugins" ? [...settingsEvents, "dsh-tavern-plugin-graph-applied"] : settingsEvents;
+            for (const event of events) window.addEventListener(event, refresh);
             refresh();
             return () => {
                 active.current = null;
                 reader.stop();
                 for (const stop of stops) stop?.();
-                for (const event of settingsEvents) window.removeEventListener(event, refresh);
+                for (const event of events) window.removeEventListener(event, refresh);
             };
         }, [sessionId, readMethod, signalId, trackRequestTools]);
         // `preview` is shown at once and put back if the write fails (a switch that flips back); the write's result is merged.

@@ -332,6 +332,9 @@ function installOne({ sourceRoot, dataRoot, profileDir, profileDependencies, def
       if (marker.isFile() && (!restoreLoadDefault || marker.size > 0)) {
         copyFileSync(disabledFile, path.join(staging, DISABLED_FILE))
       }
+    } else if (definition.packageName === 'dsh-tavern-memory-book' && prior && comparePluginVersions(installedVersion, '0.3.0') === -1
+      && readJson(path.join(dataRoot, 'plugin-data', 'dsh-tavern-memory-book.json'))?.on === false) {
+      writeFileSync(path.join(staging, DISABLED_FILE), JSON.stringify({ disabledAt: new Date().toISOString() }) + '\n')
     }
     const guardFile = replacing ? path.join(target, GUARD_FILE) : ''
     if (guardFile && existsNoFollow(guardFile) && resolveHostEntry(installed) === resolveHostEntry(staged)) {

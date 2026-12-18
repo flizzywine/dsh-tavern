@@ -360,6 +360,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         const taskId = 'reply-task\u0000' + taskKey(entry.owner, entry.name) + '\u0000' + versionKey
         const snapshot = await snapshotOf(current)
         if (signal?.aborted) return
+        if (settlementTasks.get(taskKey(entry.owner, entry.name)) !== entry) continue
         if (entry.runOnReply) {
           if (phasesRan.has(taskId)) continue
           markRun(taskId)

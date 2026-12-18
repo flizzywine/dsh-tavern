@@ -33,7 +33,7 @@ const ENTRIES_MAX = 160, ENTRIES_MIN = 40
 const WALK_JUMPS = 8, WALK_STEP = 16
 const GATES = ['smart', 'strict', 'all']
 const DEFAULTS = Object.freeze({
-  on: true, tidyOn: true, every: 8, budget: 1200, freshGuard: 4, contextTurns: 12, mode: 'turn', showRecallLine: true,
+  tidyOn: true, every: 8, budget: 1200, freshGuard: 4, contextTurns: 12, mode: 'turn', showRecallLine: true,
   gate: 'smart', minOverlap: 3, maxEntries: ENTRIES_MAX, dedupe: true, askNames: true, skipLedger: true,
 })
 
@@ -42,6 +42,14 @@ export function apply(ctx) {
   if (!tavern || tavern.apiVersion < 2) return
 
   const caps = tavern.capabilities || {}
+  const lifetime = new AbortController()
+  const writes = new Set()
+  async function persist(write) {
+    lifetime.signal.throwIfAborted()
+    const pending = write()
+    writes.add(pending)
+    try { return await pending } finally { writes.delete(pending) }
+  }
   // 注册成没成，界面要说得出口：静默失败会让人以为设置项丢了。
   const declared = {}
   // 每局的簿子指针缓存放内存；持久的在 saveTurnData / saveGameData。
@@ -60,7 +68,7 @@ export function apply(ctx) {
       const saved = (await tavern.readPluginData()) || {}
       globals = {
         ...DEFAULTS,
-        on: saved.on !== false, tidyOn: saved.tidyOn !== false,
+        tidyOn: saved.tidyOn !== false,
         every: clamp(saved.every, 4, 30, DEFAULTS.every),
         budget: clamp(saved.budget, 200, 3000, DEFAULTS.budget),
         freshGuard: clamp(saved.freshGuard, 0, 20, DEFAULTS.freshGuard),
@@ -83,7 +91,7 @@ export function apply(ctx) {
     let per = {}
     try { per = (await tavern.getGameSettings({ gameId, raw: true })) || {} } catch { /* 旧版本没有这一项 */ }
     return {
-      on: per.on !== undefined ? per.on === true : globals.on,
+      on: per.on !== false,
       tidyOn: per.tidyOn !== undefined ? per.tidyOn === true : globals.tidyOn,
       every: clamp(per.every, 4, 30, globals.every),
       budget: clamp(per.budget, 200, 3000, globals.budget),
@@ -116,7 +124,7 @@ export function apply(ctx) {
     const value = gauges.get(gameId)
     if (!value) return
     const pending = flushQueued.get(gameId) || Promise.resolve()
-    const next = pending.then(() => tavern.saveGameData({ gameId, data: value })).catch(() => { /* 下次再写 */ })
+    const next = pending.then(() => persist(() => tavern.saveGameData({ gameId, data: value }))).catch(() => { /* 下次再写 */ })
     flushQueued.set(gameId, next)
     return next
   }
@@ -168,6 +176,7 @@ export function apply(ctx) {
   }
 
   async function writeBook(gameId, turn, textVersion, entries, meta = {}) {
+    lifetime.signal.throwIfAborted()
     const book = cleanBook(entries)
     const fitted = fitSnapshot(book, meta.max ?? ENTRIES_MAX)
     const data = {
@@ -175,7 +184,7 @@ export function apply(ctx) {
       turns: meta.turns ?? 0, at: new Date().toISOString(), bytes: fitted.bytes,
     }
     try {
-      await tavern.saveTurnData({ gameId, turn, ...(textVersion ? { textVersion } : {}), data })
+      await persist(() => tavern.saveTurnData({ gameId, turn, ...(textVersion ? { textVersion } : {}), data }))
     } catch (error) {
       // 版本已经换掉（回退、重新生成）：这份结果不该写进当前剧情线，丢掉就是对的。
       if (error?.code === 'TAVERN_PLUGIN_STALE_VERSION') return { ok: false, reason: '剧情已经改写，这次整理没有写入' }
@@ -186,6 +195,7 @@ export function apply(ctx) {
     state.mirror = { entries: fitted.entries, turn, at: data.at }
     state.lastWrite = { turn, by: data.by, bytes: fitted.bytes, at: data.at }
     await flush(gameId)
+    lifetime.signal.throwIfAborted()
     books.set(gameId, { turn, entries: fitted.entries, at: turn, by: data.by })
     try {
       await tavern.publishState({ gameId, name: 'book', data: { turn, at: data.at, by: data.by, total: fitted.entries.length } })
@@ -218,11 +228,15 @@ export function apply(ctx) {
     if (askNames) {
       try { playerName = (await tavern.getPlayerName({ gameId }))?.playerName || playerName } catch { /* 用通用称呼 */ }
     }
+    signal.throwIfAborted()
     const { system, user } = tidyPrompt({ playerName, entries, turns, range, latest, askNames })
     const work = { gameId, prompt: `${system}\n\n${user}`, ...(signal ? { signal } : {}) }
 
     const sink = { notes: null }
-    const take = args => { sink.notes = notesFrom(args && args.arguments !== undefined ? args.arguments : args) ?? sink.notes }
+    const take = args => {
+      signal.throwIfAborted()
+      sink.notes = notesFrom(args && args.arguments !== undefined ? args.arguments : args) ?? sink.notes
+    }
     const finish = result => {
       if (!sink.notes) sink.notes = parseEntries(typeof result === 'string' ? result : String(result?.text ?? ''))
       return sink.notes
@@ -264,6 +278,7 @@ export function apply(ctx) {
         parameters: SUBMIT_SCHEMA,
         execute: async context => {
           // 成员的工具表是全剧共用的，运行时要按 gameId 找回这一次整理的答案收集器。
+          lifetime.signal.throwIfAborted()
           const take = memberPass.get(context?.gameId) || memberPass.get([...memberPass.keys()][0])
           take?.(context)
           return { ok: true }
@@ -278,6 +293,8 @@ export function apply(ctx) {
    * 从没整理过的长篇则先读最近这段，让面板马上有东西可看。
    */
   async function runTidy({ gameId, turn, textVersion, force = false, upTo = null, signal = null }) {
+    signal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
+    signal.throwIfAborted()
     if (running.has(gameId)) return { ok: false, reason: '这一轮已经在整理了' }
     running.add(gameId)
     try {
@@ -298,6 +315,7 @@ export function apply(ctx) {
       const book = await readBook(gameId, turn ?? head)
       const started = Date.now()
       const notes = await askPass({ gameId, entries: book.entries, turns, range: { from, to }, latest, signal, askNames: settings.askNames })
+      signal.throwIfAborted()
       if (!notes) return { ok: false, reason: '模型没有交回条目', turns: [from, to] }
       const range = { from: turns[0].turn, to: turns.at(-1).turn }
       const merged = mergeEntries(book.entries, notes, { locate: placeEntries(turns, range), max: settings.maxEntries, dedupe: settings.dedupe })
@@ -332,17 +350,18 @@ export function apply(ctx) {
       })
       const blob = settings.skipLedger ? await contextBlob(gameId, turn) : ''
       const kept = blob ? picked.filter(entry => !alreadyCovered(entry, blob)) : picked
-      if (!kept.length) return ''
+      if (!kept.length || lifetime.signal.aborted) return ''
       // 归卷之后重新允许召回（这些条目又要从上下文里消失了）；没归卷前一轮带过就不再带。
       const ids = new Set([...(state.seen ?? []), ...kept.map(entry => entry.id)])
       state.seen = [...ids].slice(-300)
       await flush(gameId)
+      if (lifetime.signal.aborted) return ''
       // 浏览器侧的正文脚注是同步渲染的，所以这里用 publishState 推最新一份（不是队列，只留最新）
       if (kept.length) {
         try { await tavern.publishState({ gameId, name: 'recall', data: { turn, titles: kept.map(entry => entry.title) } }) }
         catch { /* 宿主不认就当没有脚注 */ }
       }
-      return memoryText(kept)
+      return lifetime.signal.aborted ? '' : memoryText(kept)
     },
   })
 
@@ -390,7 +409,7 @@ export function apply(ctx) {
         const settings = await settingsFor(gameId)
         if (!settings.on || settings.mode !== 'worldbook') return []
         const book = await readBook(gameId, turn ?? 1)
-        return toWorldbookEntries(book.entries)
+        return lifetime.signal.aborted ? [] : toWorldbookEntries(book.entries)
       },
     })
   }
@@ -399,20 +418,25 @@ export function apply(ctx) {
   if (typeof tavern.compactionSection === 'function') {
     tavern.compactionSection({
       name: 'memory-book',
-      text: '摘要请保留具体事实：人物身份与关系的变化、说过的关键原话、约定与承诺、物品的来历与去向、地点的既定设定。这些以后要拿来核对前后一致。',
+      async text({ gameId }) {
+        const { on } = await settingsFor(gameId)
+        return on && !lifetime.signal.aborted ? '摘要请保留具体事实：人物身份与关系的变化、说过的关键原话、约定与承诺、物品的来历与去向、地点的既定设定。这些以后要拿来核对前后一致。' : ''
+      },
     })
   }
 
   if (typeof tavern.on === 'function') {
     const keep = fn => { try { return fn() } catch { return null } }
     keep(() => tavern.on('context-compacted', async ({ gameId }) => {
+      const settings = await settingsFor(gameId)
+      if (!settings.on || lifetime.signal.aborted) return
       const state = await gauge(gameId)
       let head = state.bookTurn ?? 0
       try { head = (await tavern.getTurnState({ gameId }))?.turn ?? head } catch { /* 用旧水位 */ }
       state.coveredThrough = Math.max(state.coveredThrough ?? 0, head)
       books.delete(gameId)
       await flush(gameId)
-      await runTidy({ gameId, turn: head, upTo: head, force: true }).catch(() => null)
+      if (settings.tidyOn) await runTidy({ gameId, turn: head, upTo: head, force: true }).catch(() => null)
     }))
     // 剧情改写：快照指针和缓存都要作废，下一次读重新沿当前剧情线找。
     keep(() => tavern.on('story-rewound', ({ gameId }) => { books.delete(gameId); gauges.delete(gameId); contexts.delete(gameId) }))
@@ -513,7 +537,7 @@ export function apply(ctx) {
   const sanitize = patch => {
     const out = {}
     for (const [key, value] of Object.entries(patch || {})) {
-      if (!(key in DEFAULTS)) continue
+      if (!Object.hasOwn(DEFAULTS, key)) continue
       if (typeof DEFAULTS[key] === 'boolean') { out[key] = value === true; continue }
       if (key === 'gate') { if (GATES.includes(value)) out[key] = value; continue }
       if (key === 'mode') { if (['turn', 'worldbook', 'off'].includes(value)) out[key] = value; continue }
@@ -530,7 +554,7 @@ export function apply(ctx) {
     if (updated) {
       const saved = (await tavern.readPluginData().catch(() => null)) || {}
       const next = { ...saved, ...cleanPatch }
-      await tavern.savePluginData({ data: next }).catch(() => null)
+      await persist(() => tavern.savePluginData({ data: next })).catch(() => null)
     }
     await loadGlobals()   // 数值在 loadGlobals 里统一夹到合法区间，写进去什么都能纠正回来
     if (updated && gameId) {
@@ -554,8 +578,8 @@ export function apply(ctx) {
   if (typeof tavern.gameSettings === 'function') {
     try {
       tavern.gameSettings({
-        title: '记住旧剧情', fields: [
-          { key: 'on', type: 'boolean', label: '记住旧剧情', description: '把剧情里说过的具体事实记成一条条；以后提到时提醒模型。', default: true },
+        title: '记住旧剧情', present: ({ gameId }) => settingsFor(gameId), fields: [
+          { key: 'on', type: 'boolean', label: '在本局整理和提醒', description: '关掉后暂停本局的整理和提醒，保留已记下的条目。整个插件可在「设置 → 酒馆插件」停用。', default: true },
           { key: 'tidyOn', type: 'boolean', label: '边玩边记', description: '每过几轮让模型自己整理一次，会花后台模型的额度。关掉就只靠你手动点。', default: true },
           { key: 'every', type: 'number', label: '隔几轮记一次', description: '越小记得越勤、花的额度越多。4–30 轮。', min: 4, max: 30, default: 8 },
           { key: 'budget', type: 'number', label: '每次最多提醒多少字', description: '一轮里塞回给模型的旧事最多多少字。', min: 200, max: 3000, step: 100, default: 1200 },
@@ -585,7 +609,9 @@ export function apply(ctx) {
   } else {
     declared.gameSettings = { ok: false, error: '宿主没有 gameSettings 接口，只有全局默认可改' }
   }
-
-
+  ctx.effect?.(() => async () => {
+    lifetime.abort()
+    await Promise.allSettled(writes)
+  }, 'memory-book: stop work and finish started writes')
   loadGlobals()
 }

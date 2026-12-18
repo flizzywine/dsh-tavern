@@ -485,7 +485,8 @@
                 const enable = plugin.enabled === false;
                 void run(function () { return rpc(enable ? "enableUserPlugin" : "disableUserPlugin", { folder: plugin.folder }); }, function () {
                     window.dispatchEvent(new CustomEvent("dsh-tavern-settings-changed"));
-                    return (enable ? (globalThis.__dshTavernT?.("common.d2b99812") ?? "已启用 ") : (globalThis.__dshTavernT?.("common.3a128658") ?? "已停用 ")) + plugin.name + (globalThis.__dshTavernT?.("settings.80cee25a") ?? "，刷新页面后生效。");
+                    const label = (enable ? (globalThis.__dshTavernT?.("common.d2b99812") ?? "已启用 ") : (globalThis.__dshTavernT?.("common.3a128658") ?? "已停用 ")) + plugin.name;
+                    return plugin.packageName === "dsh-tavern-memory-book" ? label : label + (globalThis.__dshTavernT?.("settings.80cee25a") ?? "，刷新页面后生效。");
                 });
             }
             // 「已是最新」是插件状态，放在名称和「已加载」旁边，不占按钮区。
