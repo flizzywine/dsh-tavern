@@ -23,6 +23,24 @@ async function fixture(t){
 }
 const row=gold=>({role:'assistant',text:'reward',variables:[{stat_data:{gold},schema:{}}]})
 
+test('cold reads share materialization and do not queue behind an unpublished write',async t=>{
+ const {root,store}=await fixture(t)
+ await store.update('a',()=>({id:'a',_storageRevision:1,messages:[row(1)]}))
+ let entered,release
+ const waiting=new Promise(resolve=>{entered=resolve}),resume=new Promise(resolve=>{release=resolve})
+ const writing=store.update('a',async chat=>{entered();await resume;return {...chat,_storageRevision:2,messages:[row(2)]}})
+ await waiting
+ try {
+  const io=[],cold=createChatJournalStore({dataRoot:root,onNativeIO:e=>io.push(e)})
+  const reads=await Promise.race([Promise.all(Array.from({length:6},()=>cold.read('a'))),
+   new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('read waited for writer')),3000);timer.unref()})])
+  assert.ok(reads.every(chat=>chat._storageRevision===1))
+  reads[0].messages[0].text='detached'
+  assert.equal(reads[1].messages[0].text,'reward')
+ } finally {release();await writing}
+ assert.equal((await store.read('a'))._storageRevision,2)
+})
+
 test('大量原生记录解码时主动让出事件循环并保持原索引顺序',async()=>{
  let ticked=false
  const tick=new Promise(resolve=>setImmediate(()=>{ticked=true;resolve()}))
