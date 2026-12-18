@@ -1099,6 +1099,11 @@ window.__ModuleLoader__.load({
           label: () => t('section'),
           inject: () => ({ rpcCall, refreshAchievements, t, tavernLauncherUi: ctx.get?.('tavernLauncherUi') }),
         }, ProfileBridgeSettings))
+        ctx.effect(() => {
+          const root = window.document.documentElement
+          root.setAttribute('data-tavern-launcher-updates', '')
+          return () => root.removeAttribute('data-tavern-launcher-updates')
+        }, 'profile-bridge: launcher updates')
       },
     }
   },

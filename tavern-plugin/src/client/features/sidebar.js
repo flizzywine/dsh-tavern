@@ -2493,8 +2493,7 @@
 					event.target.value = "";
 					if (file) void handleOfflineUpdateFile(file);
 				} }),
-				updateStatus.host === "cli" && !updateStatusLoading && !updateStatus.pluginManaged ? null
-				: (updateStatus.host === "desktop" || updateStatus.host === "next") ? h(React.Fragment, null,
+				(updateStatus.host === "desktop" || updateStatus.host === "next") ? h(React.Fragment, null,
 					h(TavernHostCompatibility, { info: hostCompatibility }),
 					h("div", { className: "dsh-tavern-sidebar-about-bar" },
 						h("span", { className: "dsh-tavern-sidebar-about-identity", title: updateStatusLoading ? "DSH Tavern · " + updateHostLabel : "DSH Tavern " + currentVersionLabel + dshVersionLabel + " · " + updateHostLabel },
@@ -2515,6 +2514,7 @@
 					}, aboutButtonLabel))
 				: h("div", {
 					className: "dsh-tavern-update",
+					"data-tavern-update-host": updateStatus.host,
 					onDragOver: function (event) { if (offlineImportAllowed) event.preventDefault(); },
 					onDrop: function (event) {
 						event.preventDefault();

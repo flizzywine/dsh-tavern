@@ -560,6 +560,10 @@ test('CLI 复用启动器更新面板，连接中断后继续跟踪安装结果'
     await page.act(async () => namedButton(page, '检查更新').click())
     assert.match(page.text(), /最新发布v3\.4\.1/)
     assert.match(page.text(), /自动重启酒馆服务/)
+    page.dom.window.confirm = () => false
+    await page.act(async () => namedButton(page, '更新酒馆').click())
+    assert.equal(page.calls.filter(([endpoint]) => endpoint === 'start-update').length, 0)
+    page.dom.window.confirm = () => true
     await page.act(async () => namedButton(page, '更新酒馆').click())
     assert.equal(namedButton(page, '检查更新'), undefined)
     update = { ...update, phase: 'completed', currentVersion: '3.4.1' }
