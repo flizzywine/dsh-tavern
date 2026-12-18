@@ -1,9 +1,14 @@
-import { randomUUID } from 'node:crypto'
-import { isDeepStrictEqual } from 'node:util'
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+
+const sourceKey = randomBytes(32)
+
+function sourceTag(sessionId, nonce, name) {
+  return createHmac('sha256', sourceKey).update(JSON.stringify([sessionId, nonce, name])).digest()
+}
 
 // ST sends whole documents. Keep the original read per document (two tabs may
 // share a session), without putting host paths or a second book in the payload.
-export function createReadVersions() {
+export function createReadVersions({ identifySource = false } = {}) {
   const reads = new Map()
   let bytes = 0
 
@@ -27,7 +32,7 @@ export function createReadVersions() {
 
   // A cloned ST document carries the same id. Advancing it in place would
   // silently turn an older clone into a writer based on the newest values.
-  function remember(sessionId, name, value, { implicit = false, reuse = false, source, previous } = {}) {
+  function remember(sessionId, name, value, { reuse = false, source, previous } = {}) {
     const json = JSON.stringify(value)
     // After a rename the body still references the deleted name. Follow
     // the destination's own chain, starting at its first successful copy.
@@ -47,7 +52,10 @@ export function createReadVersions() {
     const root = snapshotId(source)
     const initial = reads.get(root)
     if (initial && initial.sessionId === sessionId && initial.name === name) touch(root, initial)
-    const id = randomUUID()
+    const nonce = randomUUID()
+    const id = identifySource
+      ? [nonce, Buffer.from(name).toString('base64url'), sourceTag(sessionId, nonce, name).toString('base64url')].join('~')
+      : nonce
     const size = Buffer.byteLength(json)
     // Keep even a single large book editable, but never retain many of them.
     while (reads.size && (reads.size >= 128 || bytes + size > 32 * 1024 * 1024)) {
@@ -55,7 +63,7 @@ export function createReadVersions() {
       bytes -= reads.get(oldest).size
       reads.delete(oldest)
     }
-    reads.set(id, { sessionId, name, json, size, implicit, source, aliases: reuse ? 0 : undefined })
+    reads.set(id, { sessionId, name, json, size, source, aliases: reuse ? 0 : undefined })
     bytes += size
     return id
   }
@@ -82,20 +90,17 @@ export function createReadVersions() {
     }
   }
 
-  // Newly created ST books can be cached without an id. Recognize an
-  // unchanged save-as against the last such write for each other name.
-  // A match can only restrict the operation to creating a new file.
-  function copySource(sessionId, name, value) {
-    const latest = new Map()
-    for (const [id, read] of reads) {
-      if (read.sessionId === sessionId && read.implicit && read.name !== name) latest.set(read.name, id)
-    }
-    if (!latest.size) return undefined
-    const size = Buffer.byteLength(JSON.stringify(value))
-    for (const id of latest.values()) {
-      const read = reads.get(id)
-      if (read.size === size && isDeepStrictEqual(JSON.parse(read.json), value)) return id
-    }
+  // The authenticated name can still fence a failed rename after its read
+  // baseline is evicted. It cannot authorize a save without that baseline.
+  function sourceName(sessionId, id) {
+    if (!identifySource || typeof id !== 'string' || id.length > 4096) return undefined
+    const parts = id.split('~')
+    if (parts.length !== 3) return undefined
+    const [nonce, encodedName, signature] = parts
+    const name = Buffer.from(encodedName, 'base64url').toString('utf8')
+    const tag = Buffer.from(signature, 'base64url')
+    const expected = sourceTag(sessionId, nonce, name)
+    if (tag.length === expected.length && timingSafeEqual(tag, expected)) return name
   }
 
   function isContinuation(sessionId, name, id, source) {
@@ -103,7 +108,7 @@ export function createReadVersions() {
     return source !== undefined && !!read && read.sessionId === sessionId && read.name === name && read.source === source
   }
 
-  return { remember, lookup, forget, copySource, isContinuation, nameOf: (sessionId, id) => receipt(sessionId, id).name }
+  return { remember, lookup, forget, sourceName, isContinuation }
 }
 
 export async function saveToHost(work) {

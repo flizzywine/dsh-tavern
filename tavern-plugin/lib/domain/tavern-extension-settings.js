@@ -20,7 +20,7 @@ export function createTavernExtensionSettings(profileData) {
     return value
   }
 
-  async function save(settings, expectedSettings, { mergeFields = false, capture } = {}) {
+  async function save(settings, expectedSettings, { mergeFields = false, commit } = {}) {
     const next = writable(settings)
     const base = writable(expectedSettings)
     const changed = [...new Set([...Object.keys(base), ...Object.keys(next)])].filter(key =>
@@ -36,22 +36,11 @@ export function createTavernExtensionSettings(profileData) {
         if (own(next, key)) Object.defineProperty(merged, key, { value: edit?.ok ? edit.value : next[key], enumerable: true, configurable: true, writable: true })
         else delete merged[key]
       }
-      capture?.(current ?? {}, merged)
       if(isDeepStrictEqual(merged,current ?? {}))return undefined
       return merged
-    })
+    }, { commit, cacheResult: false })
     return project(saved ?? {})
   }
 
-  async function saveCompatibility(settings, expectedSettings, mergeFields) {
-    let before, committed
-    const extensionSettings = await save(settings, expectedSettings, {
-      mergeFields,
-      capture(current, next) { before = current; committed = next },
-    })
-    // Reverse only what this write changed and preserve unrelated profile edits.
-    return { extensionSettings, rollback: () => save(before, committed, { mergeFields: true }) }
-  }
-
-  return Object.freeze({ read, save, saveCompatibility, version: () => profileData.version(settingsPath) })
+  return Object.freeze({ read, save, version: () => profileData.version(settingsPath) })
 }

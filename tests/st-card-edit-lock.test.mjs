@@ -102,7 +102,7 @@ function createGatewayFetch(gateway) {
   }
 }
 
-async function createFixture(t) {
+async function createFixture(t, { persistChat = false } = {}) {
   const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-card-lock-'))
   t.after(() => rm(dataRoot, { recursive: true, force: true }))
   const profileData = createProfileDataStore({ dataRoot })
@@ -173,6 +173,7 @@ async function createFixture(t) {
     cardContentDigest: cardContentDigest(definition),
     messages: [],
   }]])
+  if (persistChat) await profileData.writeJson('test-chat.json', chats.get(SESSION_ID))
   function patchChat(chatId, expectedRevision, changes) {
     for (const chat of chats.values()) {
       if (chat.id !== chatId) continue
@@ -199,10 +200,16 @@ async function createFixture(t) {
     },
     updateCard,
     withCardLock: cardStorage.withCardLock,
-    chatForSession: async sessionId => chats.get(sessionId) || null,
+    chatForSession: async sessionId => persistChat ? profileData.readJson('test-chat.json') : chats.get(sessionId) || null,
     readCardDefinition: readCard,
     rebuildCardPrefix: snapshots.rebuildPrefix,
-    patchChat: (...args) => hooks.loseRace ? null : patchChat(...args),
+    async patchChat(...args) {
+      if (hooks.loseRace) return null
+      const saved = patchChat(...args)
+      if (persistChat && saved) await profileData.writeJson('test-chat.json', chats.get(SESSION_ID))
+      await hooks.afterPatch?.()
+      return saved
+    },
     listSessions: async () => Array.from(chats.values()).map(chat => ({
       id: chat.id,
       sessionId: chat.sessionId,
@@ -576,6 +583,16 @@ test('an embedded ST save rolls back a lost chat CAS before releasing the card e
   assert.equal(initial.status, 200, await initial.text())
   const data = await initial.json()
   data.entries[7].content = 'new lore'
+  f.hooks.afterWrite = () => {
+    f.hooks.afterWrite = undefined
+    throw Object.assign(new Error('card projection failed after file write'), { code: 'EIO' })
+  }
+  const failed = await deadline(post('edit', { data }), 1000, 'written library rolls back after projection failure')
+  assert.equal(failed.status, 500, await failed.text())
+  assert.deepEqual((await f.readCard(CARD_PATH)).character_book, before)
+  assert.deepEqual(chat.cardDefinitionSnapshot.character_book, before)
+  const restored = await post('get')
+  assert.equal((await restored.json()).entries[7].content, 'old')
   const writing = post('edit', { data })
   await deadline(reachedCAS.promise, 1000, 'worldbook reaches chat compare-and-swap')
   const ordinary = f.updateCard(CARD_PATH, { description: 'external card change' })
@@ -593,4 +610,28 @@ test('an embedded ST save rolls back a lost chat CAS before releasing the card e
   assert.equal(chat.cardDefinitionSnapshot.description, 'before')
   assert.equal(library.character_book.entries[0].content, 'new lore')
   assert.deepEqual(chat.cardDefinitionSnapshot.character_book, library.character_book)
+})
+
+test('a character save acknowledges the actual snapshot revision after the chat writer throws post-commit', async t => {
+  const f = await createFixture(t, { persistChat: true })
+  const chat = f.chats.get(SESSION_ID)
+  chat.mode = 'story'
+  await f.snapshots.prepare(chat)
+  await f.profileData.writeJson('test-chat.json', chat)
+  f.hooks.afterPatch = () => {
+    f.hooks.afterPatch = undefined
+    throw Object.assign(new Error('summary failed after chat CAS'), { code: 'EIO' })
+  }
+  const result = await f.merge({ data: { description: 'committed description' } })
+  assert.equal(result.response.status, 200)
+  assert.equal(result.body.snapshotSynced, true)
+  assert.equal(result.body.storageRevision, 2)
+  const reopened = JSON.parse(await readFile(path.join(f.dataRoot, 'test-chat.json'), 'utf8'))
+  const library = await f.readCard(CARD_PATH)
+  assert.deepEqual(reopened.cardDefinitionSnapshot, library)
+  assert.match(reopened.cardContextSnapshot, /committed description/)
+  assert.equal(reopened._storageRevision, result.body.storageRevision)
+  const next = await f.merge({ data: { description: 'later description' } })
+  assert.equal(next.response.status, 200)
+  assert.equal(next.body.storageRevision, 3)
 })

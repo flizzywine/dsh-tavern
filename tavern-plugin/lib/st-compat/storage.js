@@ -256,7 +256,7 @@ export function createStCompatStorage({ dataRoot }) {
     })
   }
 
-  async function updateJson(relPath, defaultValue, mutator, { beforePromote, onWriteFailure } = {}) {
+  async function updateJson(relPath, defaultValue, mutator, { commit } = {}) {
     const target = resolveSafePath(rootDir, relPath)
     return withFileLock(target, async () => {
       let current
@@ -272,16 +272,24 @@ export function createStCompatStorage({ dataRoot }) {
       const next = await mutator(current)
       const toWrite = next === undefined ? current : next
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
+      let promoted = false
+      async function promote() {
+        await rename(tmp, target)
+        promoted = true
+      }
       try {
         await ensureDir(path.dirname(target))
         await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
-        await beforePromote?.()
-        await rename(tmp, target)
+        if (commit) await commit(promote)
+        else await promote()
+        if (!promoted) throw new Error('兼容存储未完成写入')
       } catch (err) {
-        await unlink(tmp).catch(() => {})
-        try { await onWriteFailure?.() }
-        catch (rollbackError) { throw new AggregateError([err, rollbackError], '设置保存失败，且未能撤销宿主写入') }
-        throw err
+        // The associated writer can report an error releasing its lock after
+        // promotion, when the two writes have already completed.
+        if (!promoted) {
+          await unlink(tmp).catch(() => {})
+          throw err
+        }
       }
       return toWrite
     })

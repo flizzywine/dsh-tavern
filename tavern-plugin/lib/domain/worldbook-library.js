@@ -658,6 +658,9 @@ export function createWorldBookLibrary(options = {}) {
           if (isDeepStrictEqual(writtenBook, current) && !isDeepStrictEqual(current, record.document)) {
             await updateCard({ character_book: record.document }, saved?.fileRevision ?? await sourceRevision(record.source) ?? undefined)
             forgetPath(cardPath)
+            if (!isDeepStrictEqual((await cards.read(cardPath)).character_book, record.document)) {
+              throw new Error('资料库世界书回读与原版本不一致')
+            }
           }
         } catch (rollbackError) {
           throw new AggregateError([error, rollbackError], '本局世界书保存失败，且未能撤销资料库写入')

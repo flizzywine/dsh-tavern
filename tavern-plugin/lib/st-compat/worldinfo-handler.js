@@ -32,19 +32,35 @@ export function createWorldInfoHandler({
   importWorldBook,
   host,
 }) {
-  const versions = createReadVersions()
+  const versions = createReadVersions({ identifySource: true })
   // ST implements rename as two separate requests. Even clients which ignore
   // a failed edit must not delete the sole copy of the source immediately after.
   const copies = new Map()
   const copyKey = (sessionId, name) => JSON.stringify([sessionId, name])
   let copySequence = 0
+  const unverifiedCopies = new Map()
+  let evictedCopy = 0
+
+  function requireFreshDelete(sessionId, sequence) {
+    unverifiedCopies.delete(sessionId)
+    unverifiedCopies.set(sessionId, sequence)
+    if (unverifiedCopies.size > 128) {
+      const [oldest, at] = unverifiedCopies.entries().next().value
+      evictedCopy = Math.max(evictedCopy, at)
+      unverifiedCopies.delete(oldest)
+    }
+  }
 
   function beginCopy(sessionId, source, version, target) {
     const key = copyKey(sessionId, source)
-    const pending = { version, target, id: ++copySequence }
+    const pending = { sessionId, source, version, target, id: ++copySequence, requiresReceipt: copies.has(key) }
     copies.delete(key)
     copies.set(key, pending)
-    if (copies.size > 128) copies.delete(copies.keys().next().value)
+    if (copies.size > 128) {
+      const [oldest, previous] = copies.entries().next().value
+      requireFreshDelete(previous.sessionId, ++copySequence)
+      copies.delete(oldest)
+    }
     return pending
   }
 
@@ -106,18 +122,13 @@ export function createWorldInfoHandler({
     const { _dshReadVersion: version, ...document } = data
     // Native rename saves the old document under a new name, then deletes
     // the old file. Never borrow the destination's cached write permission.
-    // Two new empty books always have the same initial document.
     const validEntries = document.entries && typeof document.entries === 'object'
-    const newBlank = validEntries && Object.keys(document).length === 1 && !Object.keys(document.entries).length
-    // The interceptor resolved the source inside its own window. Only
-    // legacy clients without that header need the server-side fallback.
-    let inferred = copyVersion === 'new' ? undefined : copyVersion
-    if (!copyVersion && !windowVersion && version === undefined && !saveWorldBook && validEntries && !newBlank) {
-      inferred = versions.copySource(sessionId, name, { worldInfo: normalizeWorldInfoPayload(document) })
-    }
+    const headerSource = windowVersion && versions.sourceName(sessionId, windowVersion)
+    const inferred = copyVersion === 'new' ? undefined : copyVersion || (headerSource && headerSource !== name ? windowVersion : undefined)
     let pending
     let base
     if (windowVersion && !inferred) {
+      if (headerSource === undefined) requireFreshDelete(sessionId, ++copySequence)
       base = versions.lookup(sessionId, name, windowVersion)
       // The body retains the first read id while ST reuses the same object.
       // Only a receipt issued for that exact chain may supersede the body.
@@ -126,7 +137,13 @@ export function createWorldInfoHandler({
       }
     } else if (version !== undefined || inferred) {
       const id = inferred ?? version
-      const source = versions.nameOf(sessionId, id)
+      const source = versions.sourceName(sessionId, id)
+      if (source === undefined) {
+        // A legacy or previous-process token cannot identify the old name.
+        // Prevent name-only deletion until the caller explicitly rereads it.
+        requireFreshDelete(sessionId, ++copySequence)
+        throw Object.assign(new Error('读取版本缺失或已过期，请重新读取后再保存'), { status: 409 })
+      }
       if (inferred && source === name) throw Object.assign(new Error('另存目标与原世界书相同'), { status: 409 })
       if (source === name) base = versions.lookup(sessionId, name, id)
       else pending = beginCopy(sessionId, source, id, name)
@@ -136,7 +153,7 @@ export function createWorldInfoHandler({
     const submitted = normalizeWorldInfoPayload(document)
     let normalized = submitted
     if (pending) {
-      const sourceRead = versions.lookup(sessionId, versions.nameOf(sessionId, pending.version), pending.version)
+      const sourceRead = versions.lookup(sessionId, pending.source, pending.version)
       if (sourceRead.lastSubmitted) {
         const rebased = mergeJsonField(sourceRead.lastSubmitted, sourceRead.worldInfo, normalized)
         if (!rebased.ok) throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
@@ -176,10 +193,9 @@ export function createWorldInfoHandler({
       return merged.value
     })
     const next = versions.remember(sessionId, name, {
-      worldInfo: saved, clientVersion: version, afterCopy: base?.afterCopy,
+      worldInfo: saved, clientVersion: version, afterCopy: base?.afterCopy, readAt: base?.readAt,
       lastSubmitted: isDeepStrictEqual(submitted, saved) ? undefined : submitted,
     }, {
-      implicit: version === undefined && !copyVersion,
       source: pending ? undefined : version,
       previous: !pending && version ? windowVersion : undefined,
     })
@@ -212,6 +228,7 @@ export function createWorldInfoHandler({
           return true
         }
         const afterCopy = copies.get(copyKey(sessionId, name))?.id
+        const readAt = copySequence
         const loaded = await loadHost(name, sessionId)
         if (host && sessionId && !loaded && (await catalogNames(sessionId)).includes(name)) {
           throw Object.assign(new Error('请先将资料库中的同名世界书绑定到本局'), { status: 409 })
@@ -223,7 +240,7 @@ export function createWorldInfoHandler({
         }
         if (action === 'get') {
           const doc = { ...normalizeWorldInfoPayload(world) }
-          if (!getWorldBook) doc._dshReadVersion = versions.remember(sessionId, name, loaded || { worldInfo: world, afterCopy })
+          if (!getWorldBook) doc._dshReadVersion = versions.remember(sessionId, name, loaded || { worldInfo: world, afterCopy, readAt })
           sendJson(res, 200, doc, doc._dshReadVersion ? { 'X-DSH-Read-Version': doc._dshReadVersion } : {})
           return true
         }
@@ -271,9 +288,16 @@ export function createWorldInfoHandler({
           const explicit = requested === undefined || renameVersion !== undefined ? null : versions.lookup(sessionId, name, requested)
           const pending = guard && (renameVersion !== undefined || explicit?.afterCopy !== guard.id) ? guard : null
           if (pending && !pending.saved) throw Object.assign(new Error('另存未完成，已保留原世界书，请重新读取'), { status: 409 })
+          if (pending?.requiresReceipt && renameVersion === undefined) {
+            throw Object.assign(new Error('存在多次另存操作，已保留原世界书，请重新读取后删除'), { status: 409 })
+          }
           const base = pending ? versions.lookup(sessionId, name, pending.version) : explicit
           const check = async bytes => {
             if (copies.get(key) !== guard) throw Object.assign(new Error('另存状态已变化，请重新读取'), { status: 409 })
+            const fence = Math.max(evictedCopy, unverifiedCopies.get(sessionId) ?? 0)
+            if (renameVersion === undefined && fence && !(explicit?.readAt >= fence)) {
+              throw Object.assign(new Error('另存来源无法确认，已保留原世界书，请重新读取后删除'), { status: 409 })
+            }
             if (!base) return
             const current = JSON.parse(bytes.toString('utf8'))
             const copied = pending && versions.lookup(sessionId, pending.target, pending.saved).worldInfo

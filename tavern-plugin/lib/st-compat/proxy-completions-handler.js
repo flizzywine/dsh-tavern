@@ -868,15 +868,15 @@ export function createProxyCompletionsHandler({
     }
 
     let savedExtensions
-    async function saveExtensions() {
-      if (!profile || !Object.hasOwn(submitted, 'extension_settings')) return
+    async function saveExtensions(commit) {
+      if (!profile || !Object.hasOwn(submitted, 'extension_settings')) return commit?.()
       const extensions = submitted.extension_settings
       if (!extensions || typeof extensions !== 'object' || Array.isArray(extensions)) {
         throw Object.assign(new Error('插件设置必须是 JSON 对象'), { status: 400 })
       }
       const expected = restore ? await host.readExtensionSettings(sessionId) : base.extension_settings ?? {}
       next.extension_settings = { ...expected, ...extensions }
-      savedExtensions = await saveToHost(() => host.saveExtensionSettings(sessionId, next.extension_settings, expected, { restore }))
+      savedExtensions = await saveToHost(() => host.saveExtensionSettings(sessionId, next.extension_settings, expected, { restore, commit }))
     }
 
     if (Object.keys(local).length || restore) {
@@ -886,9 +886,9 @@ export function createProxyCompletionsHandler({
         if (!merged.ok) throw Object.assign(new Error('设置已被其他窗口修改，请重新读取后重试'), { status: 409 })
         if (profile && Object.hasOwn(current, 'extension_settings')) merged.value.extension_settings = current.extension_settings
         return merged.value
-      }, { beforePromote: saveExtensions, onWriteFailure: () => savedExtensions?.rollback?.() })
+      }, { commit: saveExtensions })
     } else {
-      await storage.readLockedJson(SETTINGS_FILE, {}, saveExtensions)
+      await storage.readLockedJson(SETTINGS_FILE, {}, () => saveExtensions())
     }
     await Promise.resolve().then(() => savedExtensions?.notify?.()).catch(() => {})
     // Do not advance this writer to values merged from a different window.

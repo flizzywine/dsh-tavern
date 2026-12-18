@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { cardContentDigest } from '../domain/play-card-snapshots.js'
 import { pngCardPayload } from '../domain/card-assets.js'
 import {
@@ -298,43 +299,32 @@ export function createCharactersHandler({
       if (prefix) Object.assign(patch, prefix, { preparedWorldBook: null, preparedWorldBookContext: '' })
     }
 
-    if (typeof patchChat === 'function' && Number.isSafeInteger(chat._storageRevision)) {
-      const saved = await patchChat(
-        chat.id,
-        chat._storageRevision,
-        Object.entries(patch).map(([key, value]) => ({ op: 'set', path: [key], value })),
-        { source: 'st-compat.characters-write', returnProjection: ['id', '_storageRevision'] },
-      )
-      if (!saved) return { synced: false, reason: 'revision-conflict' }
-      return {
-        synced: true,
-        diverged: false,
-        storageRevision: saved._storageRevision,
-        cardContentDigest: nextDigest,
-      }
-    }
-
-    if (typeof updateChat === 'function') {
-      const saved = await updateChat(
-        chat.id,
-        current => {
-          if (current._storageRevision !== chat._storageRevision || current.cardPath !== cardPath || hasDiverged(current)) {
+    const { id, _storageRevision: revision } = chat
+    const source = 'st-compat.characters-write'
+    const fields = Object.entries(patch)
+    let saved
+    try {
+      if (typeof patchChat === 'function' && Number.isSafeInteger(revision)) {
+        saved = await patchChat(id, revision, fields.map(([key, value]) => ({ op: 'set', path: [key], value })), {
+          source, returnProjection: ['id', '_storageRevision'],
+        })
+      } else if (typeof updateChat === 'function') {
+        saved = await updateChat(id, current => {
+          if (current._storageRevision !== revision || current.cardPath !== cardPath || hasDiverged(current)) {
             throw Object.assign(new Error('本局已变化，请重新读取人物卡'), { status: 409 })
           }
           return { ...current, ...patch }
-        },
-        { source: 'st-compat.characters-write' },
-      )
-      if (!saved) return { synced: false, reason: 'revision-conflict' }
-      return {
-        synced: true,
-        diverged: false,
-        storageRevision: saved._storageRevision,
-        cardContentDigest: nextDigest,
-      }
+        }, { source })
+      } else return { synced: false, reason: 'no-chat-writer' }
+    } catch (error) {
+      // A summary or observer may fail after the CAS actually persisted.
+      const latest = await chatForSession(sessionId).catch(() => null)
+      if (latest?.id !== id || latest.cardPath !== cardPath || !(latest._storageRevision > revision)
+          || !fields.every(([key, value]) => isDeepStrictEqual(latest[key], value))) throw error
+      saved = latest
     }
-
-    return { synced: false, reason: 'no-chat-writer' }
+    if (!saved) return { synced: false, reason: 'revision-conflict' }
+    return { synced: true, diverged: false, storageRevision: saved._storageRevision, cardContentDigest: nextDigest }
   }
 
   async function applyCardMutation(cardPath, workspace, sessionId, mutateDoc) {

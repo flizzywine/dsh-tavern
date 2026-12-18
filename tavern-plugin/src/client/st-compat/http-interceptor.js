@@ -174,11 +174,6 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
     // this window's copy separate from any intervening reads of that name.
     const renames = new Map();
     const versionHeader = 'X-DSH-Read-Version';
-    let retainedChars = 0;
-    function drop(key) {
-        retainedChars -= receipts.get(key)?.book?.length || 0;
-        receipts.delete(key);
-    }
     const receiptKey = (session, name, source) => JSON.stringify([session, name, source]);
     function currentBook(session, name) {
         let latest;
@@ -187,28 +182,12 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         }
         return latest;
     }
-    // A newly created book has no read token. Match its JSON within this
-    // window only. A match may request a copy, never authorize replacement.
-    function bookKey(data) {
-        return JSON.stringify(data, (_, value) => {
-            if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-            const sorted = Object.create(null);
-            for (const key of Object.keys(value).sort()) sorted[key] = value[key];
-            return sorted;
-        });
-    }
-
-    function copySource(session, name, data, key, owner) {
+    function copySource(session, name, data, owner) {
         const supplied = data?._dshReadVersion;
         if (owner?.read?.session === session) return owner.read.name === name ? undefined : owner.read;
-        const prior = receipts.get(receiptKey(session, name, supplied));
-        if (supplied && prior && (prior.version === supplied || prior.source === supplied)) return;
-        if (!supplied && !prior && key === '{"entries":{}}') return;
+        if (!supplied) return;
         for (const read of receipts.values()) {
-            if (session !== read.session || read.name === name || !read.name) continue;
-            if (supplied) {
-                if (read.version === supplied || (!prior && read.source === supplied)) return read;
-            } else if (key && key === read.book) return read;
+            if (session === read.session && read.name && read.name !== name && read.version === supplied) return read;
         }
     }
 
@@ -272,8 +251,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
         // editor. Keep each edit chain under its original client token.
         const key = receiptKey(session, name, supplied);
         const prior = deleting || reading ? currentBook(session, name) : receipts.get(key);
-        const book = editing && !supplied ? bookKey(data) : undefined;
-        const source = editing && copySource(session, name, data, book, owner);
+        const source = editing && copySource(session, name, data, owner);
         if (deleting && rename && !rename.saved) {
             rename.blocked = true;
             return Promise.resolve(new w.Response(JSON.stringify({ ok: false, error: '另存失败，已保留原世界书，请重新读取' }), {
@@ -289,7 +267,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             if (headers.set) headers.set('X-DSH-Copy-Version', id);
             else headers['X-DSH-Copy-Version'] = id;
         }
-        const base = owned?.name === name && owned.version || (!supplied && prior?.version);
+        const base = owned?.name === name && owned.version || (!editing && !supplied && prior?.version);
         if (base && !source) {
             if (headers.set) {
                 if (!headers.has(versionHeader)) headers.set(versionHeader, base);
@@ -303,25 +281,17 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             if (renames.size > 256) renames.delete(renames.keys().next().value);
         }
         if (source) guardCopy(source.name, copy);
-        // A legacy client can serialize a cached blank book without its
-        // identity. Do not let that possible copy authorize a deletion.
-        if (editing && !source && book === '{"entries":{}}') {
-            for (const read of receipts.values()) {
-                if (read.session === session && read.name !== name && read.book === book
-                    && !renames.has(receiptKey(session, read.name))) guardCopy(read.name, { unattributed: true });
-            }
-        }
         return Promise.resolve(original.call(w, input, init)).then(response => {
             // The native rename flow deletes the old name even after HTTP
             // errors. Only a successful copy may be followed by that delete.
             if (deleting && rename && !response.ok) rename.blocked = true;
             if (!response.ok) return response;
-            if (rename && renames.get(renameKey) === rename && (deleting || reopening || (editing && !source && rename.unattributed))) {
+            if (rename && renames.get(renameKey) === rename && (deleting || reopening)) {
                 renames.delete(renameKey);
             }
             if (deleting) {
                 for (const [id, read] of receipts) {
-                    if (read.session === session && read.name === name) drop(id);
+                    if (read.session === session && read.name === name) receipts.delete(id);
                 }
                 if (rename?.owner && rename.owner.read === rename.original) rename.owner.read = rename.target;
             }
@@ -329,7 +299,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
             if (copy) copy.saved = version;
             if (!version) return response;
             function accept(settingsText) {
-                const read = { session, name, version, source: reading ? version : supplied, book };
+                const read = { session, name, version };
                 if (settingsText) rememberRecent(settingsReads, settingsText, read);
                 if (copy) Object.assign(copy, { owner, original: owned, target: read });
                 else if (owner && owner.read === owned && (editing || path === '/api/settings/save')) owner.read = read;
@@ -345,11 +315,8 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
                 }
                 const id = reading || supplied ? receiptKey(session, name, reading ? version : supplied) : key;
                 if (!reading && supplied && receipts.has(id)) return;
-                drop(id);
-                retainedChars += book?.length || 0;
-                while (receipts.size && (receipts.size >= 256 || retainedChars > 16 * 1024 * 1024)) {
-                    drop(receipts.keys().next().value);
-                }
+                receipts.delete(id);
+                if (receipts.size >= 256) receipts.delete(receipts.keys().next().value);
                 receipts.set(id, read);
             }
             if (path === '/api/settings/get') return trackSettingsRead(response, accept);
@@ -414,7 +381,7 @@ function installStCompatHttpInterceptor({ window: w, onCardMutated = () => {} })
 
     stCompatFetch.__dshStCompatHttpInterceptor = true;
     stCompatFetch.__dshIsBookCopy = (session, name, data, body) =>
-        Boolean(copySource(session, name, data, data?._dshReadVersion ? undefined : bookKey(data), serialized.get(body)));
+        Boolean(copySource(session, name, data, serialized.get(body)));
     w.fetch = stCompatFetch;
     return function disposeStCompatHttpInterceptor() {
         if (w.fetch === stCompatFetch) w.fetch = original;

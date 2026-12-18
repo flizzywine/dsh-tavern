@@ -1500,11 +1500,11 @@ export function createTavernScriptHostAdapter(options = {}) {
     if (!options.extensionSettings) throw new Error('插件设置存储未连接')
     const summary = resourceSaveSummary('regex', 'global', expectedSettings?.regex, settings?.regex, true)
     const notify = () => options.extensionSettingsChanged?.(str(sessionId))
-    if (compatibility) {
-      const saved = await recordSave(sessionId, summary, () => options.extensionSettings.saveCompatibility(settings, expectedSettings, !compatibility.restore))
-      return { updated: true, ...saved, notify }
-    }
-    const extensionSettings = await recordSave(sessionId, summary, () => options.extensionSettings.save(settings, expectedSettings))
+    const extensionSettings = await recordSave(sessionId, summary, () => options.extensionSettings.save(settings, expectedSettings, {
+      mergeFields: Boolean(compatibility && !compatibility.restore),
+      commit: compatibility && (compatibility.commit ?? (() => {})),
+    }))
+    if (compatibility) return { updated: true, extensionSettings, notify }
     await notify()
     return { updated: true, extensionSettings }
   }

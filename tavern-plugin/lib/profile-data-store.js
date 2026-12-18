@@ -125,8 +125,8 @@ export function createProfileDataStore(options) {
         mutated = true
         encodedBytes = encoded.length
         return encoded
-      })
-      if (mutated && finalValue !== undefined) {
+      }, { commit: options?.commit })
+      if (mutated && finalValue !== undefined && options?.cacheResult !== false) {
         const ver = await files.version(target)
         if (ver) cacheJson(target, ver, copyJsonTree(finalValue), encodedBytes)
       }
