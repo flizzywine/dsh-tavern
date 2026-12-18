@@ -6,17 +6,55 @@ import { helperClient, helperHostHarness } from './fixtures/helper-host-harness.
 import { stubFrameDependencyImports } from './fixtures/frame-dependency-imports.mjs'
 
 const plain = value => JSON.parse(JSON.stringify(value))
-function messageFrame(state) {
+function messageFrame(state, cardResource) {
   const listeners = [], sent = [], parent = { postMessage: value => sent.push(value) }
   const scope = { structuredClone, parent, console, addEventListener(name, listener) { if (name === "message") listeners.push(listener) } }
+  if (cardResource) {
+    scope.document = { baseURI: 'http://localhost/' }
+    scope.URL = URL
+    scope.XMLHttpRequest = class {
+      open(method, url, async) {
+        assert.equal(method, 'GET')
+        assert.equal(new URL(url).searchParams.get('cap'), state.characterResourceAccess.token)
+        assert.equal(async, false)
+      }
+      send() {
+        const { kind, revision } = state.characterResourceAccess
+        this.status = 200
+        this.responseText = JSON.stringify({ kind, revision, value: cardResource })
+      }
+    }
+  }
   scope.window = scope
   vm.createContext(scope)
-  const html = helperClient.buildTavernFrameDocument({content: '<div>card</div>', token: 'message-token', helperContext: state, turn: 1})
-  for (const script of html.matchAll(/<script data-dsh-tavern-(?:helper|interactive-helper|frame-chat-context|frame-variable-aliases)>([\s\S]*?)<\/script>/g)) {
+  const content = cardResource ? '<script>window.SillyTavern.getContext()</script>' : '<div>card</div>'
+  const html = helperClient.buildTavernFrameDocument({content, token: 'message-token', helperContext: state, turn: 1})
+  for (const script of html.matchAll(/<script data-dsh-tavern-(?:helper|interactive-helper|frame-chat-context|frame-card|frame-variable-aliases)>([\s\S]*?)<\/script>/g)) {
     vm.runInContext(stubFrameDependencyImports(script[1]), scope)
   }
   return { window: scope, sent, receive(data) { for (const listener of listeners) listener({source: parent, data: {token: 'message-token', ...data}}) } }
 }
+
+test('early message frame uses the deferred character avatar for both host APIs', async () => {
+  const path = String.raw`C:\DSH\cards\道渊v5.6.json`
+  for (const explicitAvatar of [undefined, '道渊-v5.6.png']) {
+    const { window: w } = messageFrame({
+      chatId: 'game', characterName: '道渊', character: { name: '道渊', path },
+      characterResourceAccess: { token: 'card-1', kind: 'card', revision: 1 }
+    }, { path, avatar: explicitAvatar, data: { name: '道渊', description: '完整角色数据' } })
+    const ctx = w.SillyTavern.getContext()
+    const target = ctx.characters[ctx.characterId].avatar
+    assert.equal(target, explicitAvatar || path)
+    assert.equal(w.TavernHelper.getCurrentCharacterId(), target)
+    for (const lookup of [target, path, '道渊.png']) {
+      const loaded = await ctx.getOneCharacter(lookup)
+      assert.equal(loaded.avatar, target)
+      assert.equal(loaded.path, path)
+      assert.equal(loaded.data.description, '完整角色数据')
+    }
+    assert.equal(await ctx.getOneCharacter('another.png'), undefined)
+  }
+})
 
 const messages = [
   {message_id: 0, role: 'assistant', message: 'one', variables: {first: 1}, swipes: ['zero', 'one'], swipe_id: 1, swipes_data: [{old: 1}, {first: 1}]},

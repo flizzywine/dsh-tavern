@@ -337,14 +337,22 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         return raw.data || raw;
     };
     const currentCharacterName = () => state().characterName || nativeCharacter().name || null;
-    const currentCharacterId = () => state().character?.avatar || (currentCharacterName() ? currentCharacterName() + '.png' : null);
+    const legacyCharacterId = () => {
+        const name = currentCharacterName();
+        return name ? name + '.png' : null;
+    };
+    // The ST view already resolves avatar and card path, including deferred card reads.
+    const currentCharacterId = () => w.SillyTavern?.characters?.[0]?.avatar
+        || state().character?.avatar || state().character?.path || legacyCharacterId();
+    const isCurrentCharacter = key => key === currentCharacterName() || key === legacyCharacterId() || key === currentCharacterId();
     const characterKey = name => !name || name === 'current' ? currentCharacterName() || 'current' : String(name);
     function characterRecord(name, format) {
         const key = characterKey(name), store = library().characters;
         const stored = store[key] || Object.values(store).find(c => c.avatar === key || c.name === key);
-        const current = !stored && (key === currentCharacterName() || key === currentCharacterId());
+        const current = !stored && isCurrentCharacter(key);
         const raw = stored || (current ? nativeCharacter() : {});
-        const record = { avatar: raw.avatar || key.replace(/\.png$/, '') + '.png', version: raw.version || raw.character_version || '', creator: raw.creator || '', creator_notes: raw.creator_notes || '', worldbook: raw.worldbook ?? raw.character_book?.name ?? nativeBookName(), description: raw.description || '', first_messages: raw.first_messages || [raw.first_mes || '', ...list(raw.alternate_greetings)],
+        const avatar = raw.avatar || (current && legacyCharacterId()) || key.replace(/\.png$/, '') + '.png';
+        const record = { avatar, version: raw.version || raw.character_version || '', creator: raw.creator || '', creator_notes: raw.creator_notes || '', worldbook: raw.worldbook ?? raw.character_book?.name ?? nativeBookName(), description: raw.description || '', first_messages: raw.first_messages || [raw.first_mes || '', ...list(raw.alternate_greetings)],
             extensions: { ...copy(raw.extensions), tavern_helper: { scripts: [], variables: {}, ...copy(raw.extensions?.tavern_helper) } }, ...copy(raw) };
         const result = format === 'charData' ? { ...record, name: raw.name || key.replace(/\.png$/, ''), data: record } : record;
         return format && current && resources ? resources.exposeCharacterScripts(result, state().characterScriptAccess) : result;
@@ -360,7 +368,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     expose('deleteCharacter', async name => { const key = characterKey(name), exists = own(library().characters, key); delete library().characters[key]; save(); return exists; });
     expose('getCharData', name => {
         const key = characterKey(name);
-        if (!w.getCharacterNames().includes(key) && !w.getCharacterIds().includes(key)) return null;
+        if (!isCurrentCharacter(key) && !w.getCharacterNames().includes(key) && !w.getCharacterIds().includes(key)) return null;
         return characterRecord(name, 'charData');
     }, 'hybrid', true);
     expose('getCharAvatarPath', name => w.getCharData(name)?.avatar || null);

@@ -226,7 +226,6 @@ test('闭环 1 & 2：saveCharacter / saveCharacterDebounced -> /api/characters/m
         return {
           ...structuredClone(raw.data || {}),
           path: cardPath,
-          avatar: `${raw.data?.name || 'character'}.png`,
           data: structuredClone(raw.data || {}),
         }
       },
@@ -264,7 +263,6 @@ test('闭环 1 & 2：saveCharacter / saveCharacterDebounced -> /api/characters/m
       character: {
         name: '顾绒绒',
         path: 'cards/gu-rongrong.json',
-        avatar: '顾绒绒.png',
         description: '初始描述',
         alternate_greetings: ['开场A'],
         data: structuredClone(cards.get('cards/gu-rongrong.json').raw.data),
@@ -316,7 +314,7 @@ test('闭环 1 & 2：saveCharacter / saveCharacterDebounced -> /api/characters/m
 
     // Verify Module 3 Virtual DOM mirror updated immediately after saveCharacter()
     assert.ok(hostDoc.getElementById('form_create'))
-    assert.equal(hostDoc.getElementById('avatar_url_pole').value, '顾绒绒.png')
+    assert.equal(hostDoc.getElementById('avatar_url_pole').value, 'cards/gu-rongrong.json')
     const mirroredAfterSave = JSON.parse(hostDoc.getElementById('character_json_data').value)
     assert.equal(mirroredAfterSave.description, '更新后的书店老板娘')
 
@@ -329,8 +327,13 @@ test('闭环 1 & 2：saveCharacter / saveCharacterDebounced -> /api/characters/m
     assert.equal(chats.get('session-int-1').cardDefinitionSnapshot.personality, '冷静而温柔')
 
     // Step C: Module 2 getOneCharacter() triggers getTavernHelperContext read-after-write & updates Virtual DOM
-    const reloaded = await ctx.getOneCharacter('顾绒绒.png')
+    const target = ctx.characters[ctx.characterId].avatar
+    assert.equal(target, 'cards/gu-rongrong.json')
+    assert.equal(run.window.TavernHelper.getCurrentCharacterId(), target)
+    const reloaded = await ctx.getOneCharacter(target)
     assert.ok(reloaded)
+    assert.equal(reloaded.avatar, run.window.TavernHelper.getCurrentCharacterId())
+    assert.equal(reloaded.path, target)
     assert.equal(reloaded.data.description, '更新后的书店老板娘')
     assert.equal(reloaded.data.personality, '冷静而温柔')
     const mirroredAfterReload = JSON.parse(hostDoc.getElementById('character_json_data').value)

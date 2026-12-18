@@ -48,6 +48,8 @@
 
 foreground / background 读取原生 Agent Session 事件。运行时未加载该 Session 时工具会明确报告不可读；用 Tavern 持久记录继续排查，不能将日志缺失认作任务未执行。真实请求仅证明该条记录对应的 Agent 与轮次。
 
+排查卡内脚本提示「读取期间角色已切换」时，对照 `SillyTavern.getContext().characters[characterId].avatar`、`getOneCharacter(avatar)` 返回的 `avatar` 和 `TavernHelper.getCurrentCharacterId()`。同一当前卡应返回同一个标识。没有显式 `avatar` 的 DSH 卡通常使用卡片路径，以区分同名卡。旧的 `名字.png` 参数仍可用来读取当前卡。
+
 ## 引用与存储
 
 一律通过引用和 Tavern 工具读取，不绕过工具访问磁盘文件，也不拼接用户机器的绝对路径。

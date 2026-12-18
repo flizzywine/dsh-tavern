@@ -141,38 +141,104 @@ for (const frozen of [false, true]) test('nested script errors retain the failin
 })
 
 test('SillyTavern.getContext().getOneCharacter refreshes current character and matches by avatar, path, or <name>.png', async () => {
+  const cardPath = String.raw`C:\DSH\cards\道渊v5.6.json`
   const initial = {
     chatId: 'chat-char', stateRevision: 1, lifecycleRevision: 1, messages: [],
     characterName: '道渊',
-    character: { name: '道渊', path: 'cards/daoyuan.json', data: { name: '道渊', description: 'v1' } }
+    character: { name: '道渊', path: cardPath, data: { name: '道渊', description: 'v1' } }
   }
   const h = helperHostHarness(initial), ctx = h.window.SillyTavern.getContext()
-  assert.equal(typeof ctx.getOneCharacter, 'function')
+  const target = ctx.characters[ctx.characterId].avatar
+  assert.equal(target, cardPath)
+  assert.equal(h.window.TavernHelper.getCurrentCharacterId(), target)
 
-  const pending = ctx.getOneCharacter('道渊.png')
+  const pending = ctx.getOneCharacter(target)
   const read = h.calls().at(-1)
   assert.equal(read.method, 'getTavernHelperContext')
   const updated = {
     ...initial, stateRevision: 2,
-    character: { name: '道渊', path: 'cards/daoyuan.json', data: { name: '道渊', description: 'v2' } }
+    character: { ...initial.character, avatar: cardPath, data: { name: '道渊', description: 'v2' } }
   }
   h.reply(read, { context: updated })
   const refreshed = await pending
   assert.equal(refreshed.data.description, 'v2')
-  assert.equal(refreshed.avatar, 'cards/daoyuan.json')
+  const characterId = h.window.TavernHelper.getCurrentCharacterId()
+  assert.equal(target, characterId, 'the Workshop target still identifies the same card')
+  assert.equal(refreshed.avatar, characterId)
+  assert.equal(refreshed.path, cardPath)
   assert.equal(ctx.characters[0].data.description, 'v2')
+  assert.equal((await h.window.TavernHelper.getCharacter(characterId)).description, 'v2')
 
-  const byPathPending = ctx.getOneCharacter('cards/daoyuan.json')
-  h.reply(h.calls().at(-1), { context: updated })
-  assert.equal((await byPathPending).data.description, 'v2')
-
-  const noArgPending = ctx.getOneCharacter()
-  h.reply(h.calls().at(-1), { context: updated })
-  assert.equal((await noArgPending).data.description, 'v2')
+  const opened = { ...updated, character: { ...updated.character, avatar: 'explicit.png' } }
+  for (const lookup of ['explicit.png', cardPath, '道渊.png', undefined]) {
+    const read = ctx.getOneCharacter(lookup)
+    h.reply(h.calls().at(-1), { context: opened })
+    assert.equal((await read).avatar, 'explicit.png')
+  }
+  assert.equal(h.window.TavernHelper.getCurrentCharacterId(), 'explicit.png')
+  assert.equal(h.window.TavernHelper.getCharData('道渊.png').name, '道渊')
 
   const otherPending = ctx.getOneCharacter('other-card.png')
-  h.reply(h.calls().at(-1), { context: updated })
+  h.reply(h.calls().at(-1), { context: opened })
   assert.equal(await otherPending, undefined)
+})
+
+test('role lookup detects a switch to a different card with the same name', async () => {
+  const initial = {
+    chatId: 'chat-char', stateRevision: 1, lifecycleRevision: 1, messages: [],
+    characterName: '道渊', character: { name: '道渊', path: 'cards/道渊.json' }
+  }
+  const { window: w, receive, reply, calls } = helperHostHarness(initial)
+  const ctx = w.SillyTavern.getContext()
+  const before = ctx.characters[ctx.characterId].avatar
+  assert.equal(w.TavernHelper.getCurrentCharacterId(), before)
+
+  const pending = ctx.getOneCharacter(before)
+  const switched = {
+    ...initial, chatId: 'chat-other', lifecycleRevision: 2,
+    character: { ...initial.character, path: 'cards/副本/道渊.json' }
+  }
+  receive({ type: 'dsh-tavern-helper-context', context: switched })
+  reply(calls().at(-1), { context: initial })
+  assert.equal(await pending, undefined)
+  assert.notEqual(w.TavernHelper.getCurrentCharacterId(), before)
+  assert.equal(w.TavernHelper.getCurrentCharacterId(), ctx.characters[ctx.characterId].avatar)
+})
+
+test('legacy character data with only a name still exposes the same avatar and ID', async () => {
+  const state = { characterName: '道渊', character: { data: { name: '道渊' } }, messages: [] }
+  const h = helperHostHarness(state), ctx = h.window.SillyTavern.getContext()
+  const target = ctx.characters[ctx.characterId].avatar
+  assert.equal(target, '道渊.png')
+  assert.equal(h.window.TavernHelper.getCurrentCharacterId(), target)
+  const pending = ctx.getOneCharacter(target)
+  h.reply(h.calls().at(-1), { context: state })
+  assert.equal((await pending).data.name, '道渊')
+})
+
+test('a bounded context refresh keeps the original card identity with a new resource revision', async () => {
+  const path = 'cards/道渊.json'
+  const state = { chatId: 'chat-char', stateRevision: 1, characterName: '道渊', character: { name: '道渊', path }, messages: [] }
+  const { window: w, reply, calls } = helperHostHarness(state, {
+    XMLHttpRequest: class {
+      open(method, url) { assert.equal(new URL(url).searchParams.get('cap'), 'revision-2') }
+      send() {
+        this.status = 200
+        this.responseText = JSON.stringify({ kind: 'card', revision: 2, value: { name: '道渊', path, description: 'refreshed' } })
+      }
+    }
+  })
+  const ctx = w.SillyTavern.getContext()
+  const target = ctx.characters[ctx.characterId].avatar
+  const pending = ctx.getOneCharacter(target)
+  reply(calls().at(-1), { contextWindow: {
+    historyWindow: { from: 0, to: -1, messageCount: 0 },
+    tavernHelper: { ...state, stateRevision: 2, characterResourceAccess: { kind: 'card', revision: 2, token: 'revision-2' } }
+  } })
+  const refreshed = await pending
+  assert.equal(refreshed.data.description, 'refreshed')
+  assert.equal(w.TavernHelper.getCurrentCharacterId(), target)
+  assert.equal(refreshed.avatar, target)
 })
 
 test('SillyTavern.getContext().reloadCurrentChat is exposed and syncs latest chat context', async () => {

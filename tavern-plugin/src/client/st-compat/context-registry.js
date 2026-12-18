@@ -551,7 +551,9 @@ function installStVirtualContext(options) {
 				});
 			});
 		}
-		if (!current.avatar) current.avatar = String(current.path || (current.name ? current.name + ".png" : ""));
+		if (!current.path && state.character?.path) current.path = state.character.path;
+		const name = current.data.name || current.name || state.characterName;
+		current.avatar ||= String(state.character?.avatar || current.path || (name ? name + ".png" : ""));
 		exposeCharacterScripts?.(current, state.characterScriptAccess);
 		attachLazyJsonData(current);
 		cachedCharSource = source;
