@@ -328,7 +328,8 @@ export function createTransferImport(deps) {
             duplicate = true
             reason = '本机已有相同内容的对话记录，默认不导入'
           }
-          return { key: item.key, title: item.title, bytes: item.bytes, usable: true, conflict: false, duplicate, reason }
+          return { key: item.key, title: item.title, bytes: item.bytes, usable: true, conflict: false, duplicate, reason,
+            ...(inspected.warnings.length ? { warnings: inspected.warnings } : {}) }
         }
         if (contents && packed && part.kind === 'chats') {
           const hash = createHash('sha256').update(packed).digest('hex')

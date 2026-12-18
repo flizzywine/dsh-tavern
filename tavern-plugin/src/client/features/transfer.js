@@ -784,6 +784,8 @@ function createTransferFeatureModule() {
 					const items = part.items || []
 					const selected = (state.selection && state.selection[part.kind]) || {}
 					const chosen = items.filter(function (item) { return selected[item.key] })
+					const warnings = part.kind === "chats" && state.policies?.chats !== "skip"
+						? chosen.filter(function (item) { return item.warnings?.length }) : []
 					const allChecked = items.length > 0 && items.every(function (item) { return selected[item.key] })
 					const someChecked = chosen.length > 0 && !allChecked
 					const open = openImport[part.kind] === true
@@ -818,6 +820,11 @@ function createTransferFeatureModule() {
 								}, h("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, h("path", { d: "M4 6l4 4 4-4" }))) : null
 							)
 						),
+						warnings.length ? h("div", { className: "dsh-tavern-transfer-items", role: "status" },
+							warnings.map(function (item) {
+								return h("p", { className: "dsh-tavern-transfer-warn", key: item.key }, h("strong", null, item.title), " · ", item.warnings.join("。"))
+							})
+						) : null,
 						open && items.length ? h("div", { className: "dsh-tavern-transfer-items is-pick" },
 							items.map(function (item) {
 								const bad = item.usable === false

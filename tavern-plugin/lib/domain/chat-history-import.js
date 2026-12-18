@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { createChatImportSelection } from './chat-import-selection.js'
 
 export const CHAT_IMPORT_MAX_BYTES = 24 * 1024 * 1024
 export const CHAT_IMPORT_MAX_MESSAGES = 5000
@@ -80,44 +81,19 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
   if (!isChatHeader(header)) throw new Error('缺少 SillyTavern 聊天文件头部')
   const warnings = []
   const messages = []
-  let previous, previousLine = null, excluded = 0, skippedEmpty = 0, strippedAttachments = 0, invalidVarSlots = 0
+  const selection = createChatImportSelection()
+  let previous, previousLine = null
   const assistantAvatars = new Set()
   for (const { value: row, line } of rows) {
     const fail = reason => { throw new Error(`第 ${line} 行：${reason}`) }
-    if (row.is_system === true || row.extra?.type === 'narrator') { excluded++; continue }
+    if (row.is_system === true || row.extra?.type === 'narrator') { selection.counts.system++; continue }
     const hasMessageShape = typeof row.is_user === 'boolean' || typeof row.mes === 'string' || Array.isArray(row.swipes)
     if (!hasMessageShape) fail('缺少有效的 is_user 或 mes')
-    const rawSwipe = row.swipe_id === undefined || row.swipe_id === null ? 0 : row.swipe_id
-    if (!Number.isSafeInteger(rawSwipe) || rawSwipe < 0) fail('候选回复编号无效')
-    const hasSwipes = Array.isArray(row.swipes) && row.swipes.length > 0
-    let swipe = hasSwipes ? Math.min(rawSwipe, row.swipes.length - 1) : rawSwipe
-    let mes = typeof row.mes === 'string' ? row.mes : ''
-    if (!mes.trim() && hasSwipes) {
-      const selected = row.swipes[swipe]
-      const candidate = selected ?? row.swipes[0]
-      if (selected == null && !legacyJournal) swipe = 0
-      if (typeof candidate === 'string' && candidate.trim()) mes = candidate
-    }
-    if (!mes.trim()) { skippedEmpty++; continue }
+    const selected = selection.select(row, line, legacyJournal)
+    if (!selected) continue
+    const { mes, swipe, rawSwipe, snapshot } = selected
     if (swipe !== rawSwipe && !legacyJournal) warnings.push(`第 ${line} 行：候选回复编号 ${rawSwipe} 不可用，已按编号 ${swipe} 读取正文和变量`)
-    if (row.extra?.media?.length || row.extra?.image || row.extra?.file || row.extra?.tool_invocations?.length) strippedAttachments++
-
-    // A v1 journal already holds a frozen plan. Reproduce its original digest only when resuming it.
-    const slot = legacyJournal ? rawSwipe : swipe
-    let rawVar
-    if (row.variables === undefined || row.variables === null) {
-      rawVar = undefined
-    } else if (Array.isArray(row.variables)) {
-      rawVar = row.variables[slot]
-    } else if (object(row.variables)) {
-      rawVar = row.variables[slot] ?? (object(row.variables.stat_data) ? row.variables : undefined)
-    } else {
-      invalidVarSlots++
-      rawVar = undefined
-    }
-    const valid = object(rawVar) && object(rawVar.stat_data)
-    if (rawVar !== undefined && rawVar !== null && !valid) invalidVarSlots++
-    if (valid) { previous = copy(rawVar); previousLine = line }
+    if (snapshot) { previous = copy(snapshot); previousLine = line }
 
     const isUser = Boolean(row.is_user)
     if (!isUser && typeof row.original_avatar === 'string' && row.original_avatar.trim()) {
@@ -131,7 +107,7 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
       timestamp,
       sourceLine: line, sourceSwipe: swipe,
       ...(previous === undefined ? {} : { variables: copy(previous) }),
-      stateSourceLine: previousLine, stateInherited: !valid })
+      stateSourceLine: previousLine, stateInherited: !snapshot })
     if (messages.length > CHAT_IMPORT_MAX_MESSAGES) fail('最多支持 ' + CHAT_IMPORT_MAX_MESSAGES + ' 条消息')
   }
   if (!messages.length) throw new Error('文件中没有可导入的聊天消息')
@@ -144,10 +120,7 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
     messages[messages.length - 1].stateSourceLine = 1
     messages[messages.length - 1].stateInherited = false
   }
-  if (excluded) warnings.push(`已跳过 ${excluded} 条系统提示或旁白消息`)
-  if (skippedEmpty) warnings.push(`已跳过 ${skippedEmpty} 条空消息`)
-  if (strippedAttachments) warnings.push(`已剥离 ${strippedAttachments} 条消息中的附件或工具调用字段`)
-  if (invalidVarSlots) warnings.push(`已忽略 ${invalidVarSlots} 条非 MVU 或无效的变量快照`)
+  warnings.unshift(...selection.warnings(header.dsh_migration))
   if (messages.some((message, index) => index > 0 && messages[index - 1].role === message.role)) warnings.push('连续同角色消息将按原顺序合并为一条，使用合并末尾的状态，以保持原生轮次结构')
   const names = new Set(messages.filter(m => m.role === 'assistant' && m.name).map(m => m.name))
   if (names.size > 1) warnings.push('检测到多个角色名称，已按单角色记录导入')

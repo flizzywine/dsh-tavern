@@ -1,6 +1,8 @@
 // SillyTavern 酒馆助手（JS-Slash-Runner）迁移插件生成器与数据清洗工具。
 // 生成的 JSON 脚本可直接导入酒馆助手，在 SillyTavern 内批量勾选角色与聊天记录并打包为 `.dshtransfer`。
 
+import { createChatImportSelection } from './chat-import-selection.js'
+
 export const MIGRATION_HELPER_SCRIPT_ID = 'dsh-tavern-migration-helper'
 export const MIGRATION_HELPER_SCRIPT_NAME = 'dsh-tavern迁移助手'
 export const MIGRATION_HELPER_BUTTON_NAME = '📦 DSH 迁移导出'
@@ -179,22 +181,28 @@ export function createMigrationHelperCore() {
 
   // 清洗并转换单份 SillyTavern 聊天记录为 DSH Tavern `parseChatHistory` 兼容的 JSONL。
   function sanitizeSillyTavernChatForDsh(rawInput, options = {}) {
-    const maxMessages = Number(options.maxMessages) > 0 ? Number(options.maxMessages) : 5000
+    const maxMessages = Number(options.maxMessages) >= 1 ? Math.floor(Number(options.maxMessages)) : 5000
     const maxBytes = Number(options.maxBytes) > 0 ? Number(options.maxBytes) : 24 * 1024 * 1024
+    const selection = createChatImportSelection()
+    const { counts } = selection
     const rows = []
+    function addRow(row) {
+      if (isPlainObject(row)) rows.push(row)
+      else counts.malformed++
+    }
     if (typeof rawInput === 'string') {
       for (const line of rawInput.replace(/^\uFEFF/, '').split(/\r?\n/)) {
         const trimmed = line.trim()
         if (!trimmed) continue
-        try { const parsed = JSON.parse(trimmed); if (isPlainObject(parsed)) rows.push(parsed) } catch {}
+        try { addRow(JSON.parse(trimmed)) } catch { counts.malformed++ }
       }
     } else if (Array.isArray(rawInput)) {
-      for (const item of rawInput) if (isPlainObject(item)) rows.push(item)
+      for (const item of rawInput) addRow(item)
     }
 
     const first = rows[0]
     const rawHeader = first && (Object.hasOwn(first, 'chat_metadata') || Object.hasOwn(first, 'user_name')
-      || Object.hasOwn(first, 'character_name') || typeof first.mes !== 'string') ? rows.shift() : null
+      || Object.hasOwn(first, 'character_name') || (typeof first.mes !== 'string' && !Array.isArray(first.swipes))) ? rows.shift() : null
 
     const fallbackAssistant = str(rows.find(r => r && r.is_user === false && r.is_system !== true && str(r.name).trim())?.name).trim()
     const fallbackUser = str(rows.find(r => r && r.is_user === true && str(r.name).trim())?.name).trim()
@@ -212,30 +220,18 @@ export function createMigrationHelperCore() {
       }
     }
 
-    const warnings = [], cleanedMessages = []
-    let skippedSystem = 0, skippedEmpty = 0, strippedAttachments = 0, hasMvu = false
-    for (const row of rows) {
-      if (!row || typeof row !== 'object') continue
-      if (row.is_system === true || row.extra?.type === 'narrator') { skippedSystem += 1; continue }
-      const rawSwipe = Number.isSafeInteger(row.swipe_id) && row.swipe_id >= 0 ? row.swipe_id : 0
-      let mes = typeof row.mes === 'string' ? row.mes : ''
-      if (Array.isArray(row.swipes)) {
-        if (rawSwipe > 0 && typeof row.swipes[rawSwipe] === 'string' && row.swipes[rawSwipe].trim()) mes = row.swipes[rawSwipe]
-        else if (!mes.trim() && typeof (row.swipes[rawSwipe] ?? row.swipes[0]) === 'string') mes = row.swipes[rawSwipe] ?? row.swipes[0]
-      }
-      if (!mes.trim()) { skippedEmpty += 1; continue }
-
+    const cleanedMessages = []
+    let hasMvu = false
+    for (const [index, row] of rows.entries()) {
+      if (row.is_system === true || row.extra?.type === 'narrator') { counts.system++; continue }
+      const selected = selection.select(row, index + (rawHeader ? 2 : 1))
+      if (!selected) continue
+      const { mes, swipe, rawSwipe, snapshot } = selected
+      if (swipe !== rawSwipe) counts.adjusted++
       const isUser = Boolean(row.is_user)
       const speakerName = isUser ? (str(row.name).trim() || userName) : characterName
-      const rawVar = Array.isArray(row.variables)
-        ? (row.variables[rawSwipe] ?? row.variables[0])
-        : isPlainObject(row.variables)
-          ? (row.variables[rawSwipe] ?? row.variables[String(rawSwipe)] ?? row.variables[0] ?? row.variables['0'] ?? (isPlainObject(row.variables.stat_data) ? row.variables : null))
-          : null
-      const validVar = pickMvuSnapshot(rawVar, true)
+      const validVar = pickMvuSnapshot(snapshot)
       if (validVar) hasMvu = true
-      if (row.extra?.media?.length || row.extra?.image || row.extra?.file || row.extra?.tool_invocations?.length) strippedAttachments += 1
-
       cleanedMessages.push({
         name: speakerName, is_user: isUser, is_system: false, send_date: str(row.send_date || ''),
         mes, swipe_id: 0, swipes: [mes], ...(validVar ? { variables: [validVar] } : {})
@@ -246,39 +242,48 @@ export function createMigrationHelperCore() {
       const metaVar = pickMvuSnapshot(rawHeader?.chat_metadata?.variables, false)
       if (metaVar) { cleanedMessages[cleanedMessages.length - 1].variables = [metaVar]; hasMvu = true }
     }
-    if (hasMvu && cleanedMessages.length > 0 && !cleanedMessages[0].variables) {
-      const earliestWithVar = cleanedMessages.find(m => Array.isArray(m.variables) && m.variables[0])
-      if (earliestWithVar) cleanedMessages[0].variables = [earliestWithVar.variables[0]]
+    // Leave leading gaps for the importer's card-initialization policy. When trimming,
+    // carry only the latest state from the removed prefix into the retained tail.
+    const finalMessages = cleanedMessages
+    function trimEarly(amount) {
+      const start = !finalMessages[0].is_user && finalMessages.length - amount > 1 ? 1 : 0
+      const removed = finalMessages.splice(start, amount)
+      const next = finalMessages[start]
+      if (!next.variables) {
+        const prior = removed.findLast(message => message.variables)
+        if (prior) next.variables = prior.variables
+      }
+      counts.truncated += amount
     }
-
-    if (skippedSystem > 0) warnings.push('已过滤 ' + skippedSystem + ' 条系统/旁白消息')
-    if (skippedEmpty > 0) warnings.push('已跳过 ' + skippedEmpty + ' 条空消息')
-    if (strippedAttachments > 0) warnings.push('已剥离 ' + strippedAttachments + ' 条消息中的附件或工具调用字段')
-
-    let finalMessages = cleanedMessages, truncatedCount = 0
-    if (finalMessages.length > maxMessages) {
-      const dropped = finalMessages.length - maxMessages
-      truncatedCount += dropped
-      finalMessages = finalMessages[0] && !finalMessages[0].is_user && maxMessages > 1
-        ? [finalMessages[0], ...finalMessages.slice(-(maxMessages - 1))]
-        : finalMessages.slice(-maxMessages)
-      warnings.push('超出 ' + maxMessages + ' 条上限，已裁剪早期 ' + dropped + ' 条消息')
+    if (finalMessages.length > maxMessages) trimEarly(finalMessages.length - maxMessages)
+    // Trim in batches instead of serializing the whole history for each removed row.
+    const lineBytes = row => utf8Bytes(JSON.stringify(row)).length + 1
+    let messageBytes = finalMessages.reduce((sum, row) => sum + lineBytes(row), 0)
+    while (true) {
+      const losses = Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0))
+      if (Object.keys(losses).length) header.dsh_migration = losses
+      let excess = lineBytes(header) + messageBytes - maxBytes
+      if (excess <= 0) break
+      if (finalMessages.length <= 1) throw new Error('聊天头部或最后一条消息超过文件大小上限，无法完整导出')
+      const start = !finalMessages[0].is_user && finalMessages.length > 2 ? 1 : 0
+      let end = start
+      while (excess > 0 && end < finalMessages.length - 1) {
+        const size = lineBytes(finalMessages[end++])
+        messageBytes -= size
+        excess -= size
+      }
+      // The first retained row may gain an inherited snapshot.
+      const before = lineBytes(finalMessages[end])
+      trimEarly(end - start)
+      messageBytes += lineBytes(finalMessages[start]) - before
     }
-
-    const headerLine = JSON.stringify(header)
-    const serialize = msgs => [headerLine, ...msgs.map(m => JSON.stringify(m))].join('\n') + '\n'
-    let jsonl = serialize(finalMessages)
-    while (utf8Bytes(jsonl).length > maxBytes && finalMessages.length > 1) {
-      finalMessages.splice(finalMessages[0] && !finalMessages[0].is_user && finalMessages.length > 2 ? 1 : 0, 1)
-      truncatedCount += 1
-      jsonl = serialize(finalMessages)
-    }
+    const jsonl = [header, ...finalMessages].map(row => JSON.stringify(row)).join('\n') + '\n'
 
     const turns = finalMessages.filter(msg => !msg.is_user).length
     return {
       usable: finalMessages.length > 0, jsonl, header, messages: finalMessages,
-      messageCount: finalMessages.length, turns, turnCount: turns, truncatedCount,
-      characterName, userName, hasMvu, skippedCount: skippedSystem + skippedEmpty, warnings
+      messageCount: finalMessages.length, turns, turnCount: turns, truncatedCount: counts.truncated,
+      characterName, userName, hasMvu, skippedCount: counts.system + counts.empty + counts.malformed, warnings: selection.warnings()
     }
   }
 
@@ -445,6 +450,7 @@ export function buildMigrationHelperScriptContent() {
   return `(function () {
   'use strict';
 
+  const createChatImportSelection = ${createChatImportSelection.toString()};
   const createMigrationHelperCore = ${createMigrationHelperCore.toString()};
   const {
     str, isPlainObject, safeFileName, utf8Bytes, pngWithCardText,
@@ -633,7 +639,7 @@ export function buildMigrationHelperScriptContent() {
     const state = {
       characters: [], chatsByAvatar: new Map(), selectedChats: new Map(), expanded: new Set(),
       search: '', includeCards: true, includeWorldbooks: true,
-      scanning: false, exporting: false, statusText: '正在读取角色列表…', lastExport: null
+      scanning: false, exporting: false, statusText: '正在读取角色列表…', lastExport: null, exportNotes: []
     };
 
     function el(tag, props, ...children) {
@@ -691,6 +697,7 @@ export function buildMigrationHelperScriptContent() {
       const counts = selectedCounts();
       if (counts.chatCount === 0 || state.exporting) { notify('warning', '请至少勾选一份要导出的聊天记录'); return; }
       state.exporting = true;
+      state.exportNotes = [];
       if (clearLast) state.lastExport = null;
       render();
       try { await work(counts); }
@@ -708,6 +715,12 @@ export function buildMigrationHelperScriptContent() {
         const pickedMetas = (await ensureChatsLoaded(ch)).filter(item => pickedSet.has(item.fileName));
         if (pickedMetas.length) await onCharacter(ch, pickedMetas);
       }
+    }
+
+    async function cleanChat(ch, chatMeta) {
+      const result = sanitizeSillyTavernChatForDsh(await fetchSingleChatContent(ch, chatMeta), { characterName: ch.name, characterAvatar: ch.avatar });
+      if (result.warnings.length) state.exportNotes.push(ch.name + ' · ' + chatMeta.fileId + '：' + result.warnings.join('。'));
+      return result;
     }
 
     const runBatchExport = () => withExportTask(true, async counts => {
@@ -736,7 +749,7 @@ export function buildMigrationHelperScriptContent() {
           processedChats += 1;
           state.statusText = '正在转换 (' + processedChats + '/' + counts.chatCount + ')：' + ch.name + ' · ' + chatMeta.fileId;
           render();
-          const sanitized = sanitizeSillyTavernChatForDsh(await fetchSingleChatContent(ch, chatMeta), { characterName: ch.name, characterAvatar: ch.avatar });
+          const sanitized = await cleanChat(ch, chatMeta);
           if (sanitized.messageCount === 0) { skippedEmptyChats += 1; continue; }
           exportedChats.push({
             key: 'st-chat:' + ch.avatar + ':' + chatMeta.fileName,
@@ -768,7 +781,7 @@ export function buildMigrationHelperScriptContent() {
           processed += 1;
           state.statusText = '正在清洗 (' + processed + '/' + counts.chatCount + ')：' + ch.name + ' · ' + chatMeta.fileId;
           render();
-          const sanitized = sanitizeSillyTavernChatForDsh(await fetchSingleChatContent(ch, chatMeta), { characterName: ch.name, characterAvatar: ch.avatar });
+          const sanitized = await cleanChat(ch, chatMeta);
           if (sanitized.messageCount === 0) continue;
           triggerBrowserDownload(utf8Bytes(sanitized.jsonl), safeFileName(ch.name + ' - ' + chatMeta.fileId, 'chat') + '.jsonl', 'application/x-ndjson');
           exportedCount += 1;
@@ -873,6 +886,10 @@ export function buildMigrationHelperScriptContent() {
                   )
                 );
               })
+        ),
+        !state.exporting && state.exportNotes.length > 0 && el('details', { open: true, style: { maxHeight: '18vh', overflowY: 'auto', padding: '0 18px', fontSize: '13px' } },
+          el('summary', { textContent: '导出提示（' + state.exportNotes.length + ' 份记录）' }),
+          state.exportNotes.map(note => el('p', { textContent: note }))
         ),
         el('div', { className: 'dsh-mig-foot' },
           el('div', { className: 'dsh-mig-status', textContent: state.statusText + '（已选 ' + counts.charCount + ' 个角色 · ' + counts.chatCount + ' 份记录）' }),

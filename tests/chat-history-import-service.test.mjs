@@ -6,6 +6,7 @@ import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planne
 import assert from 'node:assert/strict'
 import { Session } from './fixtures/dsh-session-host.mjs'
 import { createChatHistoryImportService } from '../tavern-plugin/lib/domain/chat-history-import-service.js'
+import { sanitizeSillyTavernChatForDsh } from '../tavern-plugin/lib/domain/sillytavern-migration-helper.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
@@ -33,6 +34,31 @@ function fixture() {
  return {options,session,phase,history,chats,records,get publishes(){return publishes},fail:()=>{failFlush=true}}
 }
 const input={cardPath:'card.json',text,operationId:'operation-123',sessionId:'session'}
+
+test('直导与助手导入落盘后均保留编辑正文、人物卡初值和上轮有效状态', async () => {
+  const rows = [
+    { chat_metadata: {} },
+    { is_user: false, mes: '开场' },
+    { is_user: true, mes: '出发' },
+    { is_user: false, mes: '受伤', variables: [{ stat_data: { hp: 5 } }] },
+    { is_user: true, mes: '查看药水' },
+    { is_user: false, mes: '编辑后拒绝喝药', swipe_id: 1, swipes: ['喝药', '拒绝'], variables: [{ stat_data: { hp: 9 } }, null] }
+  ]
+  for (const text of [rows.map(JSON.stringify).join('\n'), sanitizeSillyTavernChatForDsh(rows).jsonl]) {
+    const h = fixture()
+    const request = { ...input, text }
+    const service = createChatHistoryImportService(h.options)
+    const preview = await service.preview(request)
+    assert.match(preview.warnings.join(''), /当前候选.*沿用此前状态/)
+    assert.match(preview.warnings.join(''), /使用人物卡初值/)
+    await service.import(request)
+    const saved = await h.chats.resolve('session')
+    assert.deepEqual(saved.messages.map(m => m.variables[0].stat_data.hp), [10, 10, 5, 5, 5])
+    assert.equal(saved.messages.at(-1).text, '编辑后拒绝喝药')
+    assert.equal(saved.messages.at(-1).importSource.stateSourceLine, 4)
+    assert.equal(saved.importHistory.digest, preview.digest)
+  }
+})
 
 test('检查点写入中断后从已落盘的前缀续跑，保留各轮回退位置且只发布一次', async t => {
   const dataRoot = await mkdtemp(join(tmpdir(), 'chat-import-retry-'))
