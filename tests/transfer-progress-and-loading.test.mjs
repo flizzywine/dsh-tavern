@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
 import { createTransferHandlers } from '../tavern-plugin/lib/rpc/transfer.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -672,4 +673,33 @@ test('导入界面准确传递空选择、如实提示覆盖/合并、展示撤�
   assert.equal(again.disabled, false)
   await act(async () => { clickElement(again) })
   assert.ok(host.querySelector('.dsh-tavern-transfer-drop'))
+})
+
+test('聊天导入菜单允许切回只导最新进度，并提交 latest 策略', async t => {
+  const { page, calls } = await openTavernSettings(t, {
+    section: 'dsh-tavern: transfer tab',
+    contextOptions: { locale: 'zh-CN' },
+    respond(method) {
+      if (method === 'getTransferCatalog') return { parts: [] }
+      if (method === 'cardPluginScopes') return { scopes: {} }
+      if (method === 'card-upload') return { uploadId: 'upload-chat' }
+      if (method === 'previewTransferBundle') return {
+        token: 'preview-chat', bundle: { parts: [{ kind: 'chats', label: '对话与存档', importable: true,
+          items: [{ key: 'chat-old', title: '第三章', usable: true }] }] }
+      }
+      if (method === 'applyTransferBundle') return { results: [], totals: { added: 1, skipped: 0 } }
+      if (method === 'getTransferImportProgress') return {}
+    }
+  })
+  await page.getByRole('button', { name: '导入', exact: true }).click()
+  await page.locator('input[type=file]').setInputFiles({ name: 'chat.dshtransfer', mimeType: 'application/octet-stream', buffer: Buffer.from('{}') })
+  const policy = page.getByRole('button', { name: /^对话与存档 的导入方式/ })
+  await policy.click()
+  assert.equal(await page.getByRole('menuitemradio', { name: '只导最新进度（快）', exact: true }).getAttribute('aria-checked'), 'true')
+  await page.getByRole('menuitemradio', { name: '新建副本', exact: true }).click()
+  await policy.click()
+  await page.getByRole('menuitemradio', { name: '只导最新进度（快）', exact: true }).click()
+  await page.getByRole('button', { name: '确认导入', exact: true }).click()
+  await page.getByRole('button', { name: '再导入一个包', exact: true }).waitFor()
+  assert.equal(calls.find(call => call.method === 'applyTransferBundle').args.policies.chats, 'latest')
 })
