@@ -79,7 +79,7 @@ function variableMutationFields(type) {
 
 const windowedVariableMutationFields = ['cardDefinitionSnapshot', 'card', 'extensions', 'regexOverrides']
 const variableWindowFields = [
-  'id', 'sessionId', '_storageRevision', 'tavernHelperLifecycleRevision', 'tavernScriptPrompts',
+  'id', 'sessionId', 'cardPath', '_storageRevision', 'tavernHelperLifecycleRevision', 'tavernScriptPrompts',
   'tavernPluginMetadata', 'mvu.enabled', 'mvu.owner', 'variables', 'tavernHelperScriptVariables',
   'macroState.userName', 'chatWorldbook',
   ...['cardDefinitionSnapshot', 'cardDefinitionSnapshot.data', 'cardDefinitionSnapshot.raw.data',
@@ -320,7 +320,7 @@ export function createTavernScriptHostAdapter(options = {}) {
         if (window) {
           const { chat, from, to, messageCount, revision } = window
           const historyWindow = { onDemand: true, from, to, messageCount, revision }
-          const helper = projectTavernHelperContext(chat)
+          const helper = { ...projectTavernHelperContext(chat), ...characterResources(chat) }
           if (chat.macroState?.userName) helper.playerName = chat.macroState.userName
           return { contextWindow: { historyWindow, tavernHelper: projectTavernHelperWindow(helper, historyWindow, issueHistory) } }
         }
@@ -1529,6 +1529,14 @@ export function createTavernScriptHostAdapter(options = {}) {
     })
   }
 
+  function characterResources(chat) {
+    if (!chat.cardPath || !Number.isSafeInteger(chat._storageRevision) || !options.issueCharacterResource) return {}
+    return {
+      characterResourceAccess: options.issueCharacterResource(chat, 'card'),
+      characterScriptAccess: options.issueCharacterResource(chat, 'card-script-trees')
+    }
+  }
+
   async function context(sessionId, chatValue, transientUserText = '', indices, contextOptions = {}) {
     const selected = !chatValue && !transientUserText && !indices ? await options.resolveHelperContext?.(sessionId) : undefined
     const chat = chatValue || selected?.chat || await resolveChat(sessionId)
@@ -1543,6 +1551,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       })
     }
     const projected = selected?.context || projectTavernHelperContext(indices ? { ...draft, messages: [] } : draft)
+    Object.assign(projected, characterResources(chat))
     if (indices) {
       projected.messages = indices.map(i => projectTavernHelperMessage(draft.messages[i], i))
       delete projected.turnMessageIds
@@ -1562,6 +1571,10 @@ export function createTavernScriptHostAdapter(options = {}) {
           projected.character = clonedCard
           projected.characterName = str(clonedCard.name || chat.cardName || '')
           projected.characterResourceAccess = null
+          if (projected.characterScriptAccess && clonedCard.extensions) {
+            delete clonedCard.extensions.TavernHelper_scripts
+            if (clonedCard.extensions.tavern_helper) delete clonedCard.extensions.tavern_helper.scripts
+          }
           const presetRegexes = typeof options.presetRegexScripts === 'function'
             ? applyRegexOverrides(await options.presetRegexScripts(chat) || [], chat.regexOverrides?.preset, 'preset')
             : []

@@ -8,6 +8,7 @@ function installStVirtualContext(options) {
 		copy,
 		request,
 		readCharacter,
+		exposeCharacterScripts,
 		saveChatData,
 		saveExtensionSettings,
 		extensionSettings,
@@ -528,7 +529,7 @@ function installStVirtualContext(options) {
 			cachedCharObject = null;
 			return null;
 		}
-		const revisionKey = String(state.chatId || "") + ":" + String(state.lifecycleRevision || 0) + ":" + String(state.stateRevision || 0) + ":" + String(source.path || source.avatar || source.name || "");
+		const revisionKey = String(state.chatId || "") + ":" + String(state.lifecycleRevision || 0) + ":" + String(state.stateRevision || 0) + ":" + String(state.characterScriptAccess?.token || "") + ":" + String(source.path || source.avatar || source.name || "");
 		if (cachedCharObject && cachedCharSource === source && cachedCharRevision === revisionKey) {
 			return cachedCharObject;
 		}
@@ -551,6 +552,7 @@ function installStVirtualContext(options) {
 			});
 		}
 		if (!current.avatar) current.avatar = String(current.path || (current.name ? current.name + ".png" : ""));
+		exposeCharacterScripts?.(current, state.characterScriptAccess);
 		attachLazyJsonData(current);
 		cachedCharSource = source;
 		cachedCharRevision = revisionKey;

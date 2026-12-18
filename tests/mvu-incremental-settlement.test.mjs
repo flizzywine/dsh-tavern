@@ -11,6 +11,7 @@ import {createStoryTimeline} from '../tavern-plugin/lib/domain/story-timeline.js
 import {createBackgroundTaskCoordinator} from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import {applyMvuSettlementEffect} from '../tavern-plugin/lib/domain/mvu-settlement-effect.js'
 import {projectTavernHelperContext} from '../tavern-plugin/lib/domain/tavern-helper-context.js'
+import {createSessionResourceAccess} from '../tavern-plugin/lib/domain/session-resource-access.js'
 import {helperClient} from './fixtures/helper-host-harness.mjs'
 function readyDispatch(t) {
  const queued=Promise.withResolvers()
@@ -26,7 +27,14 @@ for(const append of [false,true]) for(const rows of [20,400]) test(`MVU ${rows} 
  const root=await mkdtemp(join(tmpdir(),'mvu-delta-'));t.after(()=>rm(root,{recursive:true,force:true}))
  let visits=0, fullReads=0
  const persistence=createChatPersistence({store:createChatJournalStore({dataRoot:root,onIndexedMessageVisit:()=>visits++})})
- await persistence.write({id:'c',sessionId:'s',mode:'story',timeline:{schemaVersion:1,branchId:'b',revision:1,checkpoints:Array.from({length:rows},(_,i)=>({id:'checkpoint-'+i,beforeRevision:i})),operations:{},participants:{}},mvu:{enabled:true},messages:Array.from({length:rows},(_,i)=>({role:'assistant',turn:i+1,text:'body',swipeId:0,variables:[{stat_data:{hp:10,padding:'x'.repeat(4096)},schema:{}}],mvu:{pending:i===rows-1}}))})
+ const script = { id: 'loader', content: '// transaction source' }
+ const resources = createSessionResourceAccess({read:async ({chatId,revision,kind}) => {
+  assert.equal(kind, 'card-script-trees')
+  const chat = await persistence.readRevision(chatId, revision)
+  return chat.cardDefinitionSnapshot.extensions.tavern_helper.scripts
+ }})
+ await persistence.write({id:'c',sessionId:'s',mode:'story',cardPath:'cards/fixture.json',
+  cardDefinitionSnapshot:{name:'Fixture',extensions:{tavern_helper:{scripts:[script]}}},timeline:{schemaVersion:1,branchId:'b',revision:1,checkpoints:Array.from({length:rows},(_,i)=>({id:'checkpoint-'+i,beforeRevision:i})),operations:{},participants:{}},mvu:{enabled:true},messages:Array.from({length:rows},(_,i)=>({role:'assistant',turn:i+1,text:'body',swipeId:0,variables:[{stat_data:{hp:10,padding:'x'.repeat(4096)},schema:{}}],mvu:{pending:i===rows-1}}))})
  let fullUpdates=0,conflict=true
  const coordinator=createBackgroundTaskCoordinator({timeline:createStoryTimeline(),store:{readChat:persistence.read,writeChat:persistence.write,
   updateChat:(...args)=>{fullUpdates++;return persistence.update(...args)},readSlice:persistence.readSlice,
@@ -40,6 +48,7 @@ for(const append of [false,true]) for(const rows of [20,400]) test(`MVU ${rows} 
  const {gate,waitForWork}=readyDispatch(t)
  const adapter=createTavernScriptHostAdapter({resolveChat:()=>{fullReads++;return persistence.read('c')},writeChat:persistence.write,
   resolveSettlementBase:()=>persistence.readSettlementBase('c'),
+  issueCharacterResource:(chat,kind)=>resources.issue(chat.id,chat._storageRevision,kind),
   resolveChatSlice:(_s,indices)=>persistence.readSlice('c',indices),resolveChangedChatSlice:(_s,revision)=>persistence.readChangedSlice('c',revision),
   readCard:async()=>({}),worldBooks:{bound:async()=>null},scriptDispatch:gate})
  // Advance storage after the browser baseline, proving changed-floor synchronization.
@@ -61,6 +70,9 @@ for(const append of [false,true]) for(const rows of [20,400]) test(`MVU ${rows} 
  if(append){assert.equal(browser.messages.length,rows+2);assert.equal(browser.turnMessageIds[String(rows+1)],rows+1)}
  gate.start('s',offer.event.id,offer.leaseToken,'browser')
  const recovered=await adapter.transactionContext('s',offer.event.id)
+ assert.equal(browser.characterScriptAccess.revision, recovered.stateRevision)
+ assert.equal(recovered.characterScriptAccess.token, browser.characterScriptAccess.token)
+ assert.deepEqual(JSON.parse(await resources.read(recovered.characterScriptAccess.token)).value, [script])
  assert.match(recovered.messages.at(-1).message, /UpdateVariable/,'a lost dispatch baseline recovers the command, not only the saved body')
  for(const index of [targetId,2]){
   const variables={stat_data:{hp:7,padding:'x'.repeat(4096)},schema:{}}

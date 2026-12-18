@@ -75,9 +75,7 @@
 			let state = initialContext && typeof initialContext === "object" ? initialContext : {};
             const resources = modules.createResourceReader();
             function readCharacter() {
-                if (!state.characterResourceAccess) return state.character;
-                const character = resources.read(state.characterResourceAccess);
-                return character && !character.data ? {...character, data: copy(character)} : character;
+                return state.characterResourceAccess ? resources.read(state.characterResourceAccess) : state.character;
             }
             function decorateHistoryRow(row) {
                 row.mes=row.message; row.is_user=row.role==='user'; row.is_system=row.role==='system';
@@ -897,7 +895,7 @@
                 messageEntries: messages => {
                     const api = modules.applyVariableReceipt.indexApi;
                     return api.info(messages) ? api.entries(messages) : Object.entries(messages);
-                }, readCharacter:readCharacter, createLocalVariables: modules.createLocalVariables, window: window, copy: copy, request: call, context: function () { return state; }, tavernEvents: modules.tavernEvents,
+                }, readCharacter:readCharacter, exposeCharacterScripts: resources.exposeCharacterScripts, createLocalVariables: modules.createLocalVariables, window: window, copy: copy, request: call, context: function () { return state; }, tavernEvents: modules.tavernEvents,
 				Popup: modules.createPopup({ document: window.document, parent: parent, token: token }) });
             modules.installUtilities(window);
             modules.installEventApi(window);
@@ -968,7 +966,7 @@
 			}
 			window.toastr.warning = console.warn;
 			window.toastr.error = console.error;
-			modules.installCompatibilityApi({window, context: () => state, request: call, installPromptApi: modules.installPromptApi, tavernEvents: modules.tavernEvents});
+			modules.installCompatibilityApi({window, context: () => state, request: call, installPromptApi: modules.installPromptApi, resources, tavernEvents: modules.tavernEvents});
 			(function installLwbCompatLayer() {
 				let hostCompat = null;
 				try { hostCompat = window.parent && window.parent.__dshStCompat ? window.parent.__dshStCompat : null; } catch (_) {}

@@ -141,6 +141,13 @@ export async function createPluginHost({ withTools = false, composition, config,
   } catch (error) { await dispose(); throw error }
   return {
     services, events, registeredTools, dispose, nativeRoutes, disableAssets,
+    async readSessionResource(token) {
+      const req = { method: 'GET', url: '/api/dsh-tavern/session-resource?cap=' + encodeURIComponent(token),
+        headers: { host: 'localhost:3081', origin: 'null' } }
+      let status, body
+      await routes.get('/api/dsh-tavern')(req, { writeHead(code) { status = code }, end(value) { body = value } })
+      return { status, body }
+    },
     async rpc(method, args = {}, headers = {}) {
       const req = Readable.from([Buffer.from(JSON.stringify(args))])
       Object.assign(req, { method: 'POST', url: '/api/dsh-tavern/' + method, headers: { host: 'localhost:3081', cookie: 'test-cookie', ...headers } })

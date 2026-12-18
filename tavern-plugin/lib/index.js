@@ -156,7 +156,7 @@ import { createCardDeletion } from './domain/card-deletion.js'
 import { createCardOrganization, createScriptOrganization } from './domain/card-organization.js'
 import { createCardPreparation } from './domain/card-preparation.js'
 import { cardAssetWorkspaceRevision, hasCardAssetBindings } from './card-asset-bindings.js'
-import { cardGameMode, withGlobalRegexScripts, composeTavernRegexScripts } from './domain/card-extension-reading.js'
+import { cardGameMode, withGlobalRegexScripts, composeTavernRegexScripts, readTavernHelperScriptTrees } from './domain/card-extension-reading.js'
 import { createConversationInitialization } from './domain/conversation-initialization.js'
 import { createConversationForkRuntime } from './domain/conversation-fork-runtime.js'
 import { readBackgroundModelReasoning } from './domain/background-model-selection.js'
@@ -1412,6 +1412,7 @@ export async function apply(ctx, config) {
     writeChat,
     updateChat,
     readChatRevision,
+    issueCharacterResource: (chat, kind) => sessionResources.issue(chat.id, chat._storageRevision, kind),
     synchronizeTemplateHistory: async chat => {
       if (['story', 'script'].includes(chat?.mode || 'story')) return
       const session = sessionStore.get(chat.sessionId) || agentRegistry.get(chat.sessionId)?.session
@@ -1497,6 +1498,10 @@ export async function apply(ctx, config) {
     if (deletedChatIds.has(chatId)) throw new Error('对话已删除')
     const chat = await readChatRevision(chatId, revision)
     if (!chat) return undefined
+    if (kind === 'card-script-trees') {
+      const source = chat.cardDefinitionSnapshot || await readSharedCardWorkspace(chat.cardPath)
+      return readTavernHelperScriptTrees(source)
+    }
     const card = await readChatCard(chat)
     if (kind === 'card') return cardViewOf(card, chat)
     const record = await worldBooks.bound(chat.cardPath, card, chat)
