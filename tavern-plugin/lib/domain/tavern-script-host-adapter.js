@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { mergeJsonField } from './merge-json-field.js'
 import { createMvuSettlementTransactions, mutationIsCurrent } from './mvu-settlement-transactions.js'
 import { admitMvuWrite } from './mvu-write-gate.js'
 import { applyRegexOverrides } from './regex-manager.js'
@@ -118,31 +119,6 @@ function layOpeningStartValues(chat, updated) {
   } else return false
   delete chat.mvu.openingStartVariables
   return true
-}
-
-const WORLDBOOK_MISSING = Symbol('worldbook missing')
-const WORLDBOOK_UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-
-function mergeJsonField(base, current, desired) {
-  if (isDeepStrictEqual(base, desired)) return { ok: true, value: current }
-  if (isDeepStrictEqual(base, current)) return { ok: true, value: desired }
-  if (isDeepStrictEqual(current, desired)) return { ok: true, value: desired }
-  if (base !== WORLDBOOK_MISSING && current !== WORLDBOOK_MISSING && desired !== WORLDBOOK_MISSING
-    && isPlainObj(base) && isPlainObj(current) && isPlainObj(desired)) {
-    const merged = {}
-    for (const key of new Set([...Object.keys(base), ...Object.keys(current), ...Object.keys(desired)])) {
-      if (WORLDBOOK_UNSAFE_KEYS.has(key)) continue
-      const value = mergeJsonField(
-        Object.hasOwn(base, key) ? base[key] : WORLDBOOK_MISSING,
-        Object.hasOwn(current, key) ? current[key] : WORLDBOOK_MISSING,
-        Object.hasOwn(desired, key) ? desired[key] : WORLDBOOK_MISSING,
-      )
-      if (!value.ok) return value
-      if (value.value !== WORLDBOOK_MISSING) merged[key] = structuredClone(value.value)
-    }
-    return { ok: true, value: merged }
-  }
-  return { ok: false }
 }
 
 // Field-by-field three-way merge for a whole ST worldbook document. The host
@@ -691,7 +667,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     const record = await options.worldBooks.bound(chat.cardPath, card, chat)
     if (record === null) throw Object.assign(new Error('当前人物卡没有绑定世界书'), { code: 'WORLDBOOK_NOT_BOUND' })
     if (name !== '' && name !== 'current' && name !== str(record.view.displayName)) {
-      throw new Error('当前兼容层只能访问人物卡绑定的世界书: ' + name)
+      throw Object.assign(new Error('当前兼容层只能访问人物卡绑定的世界书: ' + name), { code: 'WORLDBOOK_NOT_BOUND' })
     }
     const written = transaction ? undefined : writtenWorldbooks.get(str(sessionId))
     if (written !== undefined) {
@@ -778,7 +754,7 @@ export function createTavernScriptHostAdapter(options = {}) {
         const snapshot = resolved.chat.cardDefinitionSnapshot, current = resolved.chat.cardContentDigest === cardContentDigest(snapshot)
         snapshot.character_book = structuredClone((await options.readLibraryCard(resolved.chat.cardPath)).character_book)
         if (current) resolved.chat.cardContentDigest = cardContentDigest(snapshot)
-        await options.writeChat(resolved.chat, { source: 'tavern-helper.card-worldbook' })
+        resolved.savedWorldbookChat = await options.writeChat(resolved.chat, { source: 'tavern-helper.card-worldbook' })
       }
       return updated
     }
@@ -799,7 +775,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     if (resolved.transaction) settlement.writeWorldbookDraft(resolved.sessionId, resolved.transaction, snapshot)
     else {
       resolved.chat.openingWorldbookSnapshot = snapshot
-      await options.writeChat(resolved.chat, { source: 'tavern-helper.local-worldbook' })
+      resolved.savedWorldbookChat = await options.writeChat(resolved.chat, { source: 'tavern-helper.local-worldbook' })
     }
     return { ...resolved.record, document, view }
   }
@@ -872,7 +848,7 @@ export function createTavernScriptHostAdapter(options = {}) {
 
   async function resolveStWorldInfoRecord(sessionId, name) {
     const key = str(name).trim()
-    let originalError = new Error('当前兼容层只能访问人物卡绑定的世界书: ' + key)
+    let originalError = Object.assign(new Error('当前兼容层只能访问人物卡绑定的世界书: ' + key), { code: 'WORLDBOOK_NOT_BOUND' })
     let directNamed = false
     if (key && key !== 'current') {
       const peekChat = await resolveChat(sessionId)
@@ -1210,7 +1186,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
   }
 
-  async function saveWorldInfo(sessionId, name, worldInfo, expectedWorldInfo, expectedSnapshot) {
+  async function saveWorldInfo(sessionId, name, worldInfo, expectedWorldInfo, expectedSnapshot, lastSubmitted) {
     if (!expectedWorldInfo) throw new Error('保存前请先读取世界书')
     const initial = await resolveStWorldInfoRecord(sessionId, name)
     return await serializeMutation(worldbookKey(initial.record), async () => {
@@ -1220,6 +1196,12 @@ export function createTavernScriptHostAdapter(options = {}) {
       }
       assertStWorldInfoSnapshot(expectedSnapshot, resolved, expectedWorldInfo)
       assertStWorldInfoDocument(worldInfo)
+      // Repeated HTTP saves may reuse the client's document after a merge or
+      // a native format conversion. Apply only its new edits to the last receipt.
+      if (lastSubmitted) {
+        worldInfo = mergeWorldbookWrite(lastSubmitted, expectedWorldInfo, worldInfo)
+        if (!worldInfo) throw new Error('世界书已被其他操作修改，请重新读取后重试')
+      }
       if (resolved.transaction && !resolved.record.localChatId) throw new Error("MVU 结算事务不能修改跨存储的世界书")
       let finalDocument
       let changed = false
@@ -1253,6 +1235,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       const result = {
         updated: true,
         changed,
+        ...(resolved.savedWorldbookChat && { snapshotSynced: true, storageRevision: resolved.savedWorldbookChat._storageRevision }),
         worldInfo: finalDocument,
         snapshot: stWorldbookSnapshot(
           resolved.chat,
@@ -1494,6 +1477,12 @@ export function createTavernScriptHostAdapter(options = {}) {
     return patch ? { updated: true, statePatch: diffJson(request, state) } : { updated: true, state }
   }
 
+  async function readExtensionSettings(sessionId) {
+    await assertScriptEnabled(await resourcePermissionChat(sessionId))
+    if (!options.extensionSettings) throw new Error('插件设置存储未连接')
+    return options.extensionSettings.read()
+  }
+
   async function saveExtensionSettings(sessionId, settings, expectedSettings) {
     await assertScriptEnabled(await resourcePermissionChat(sessionId))
     if (!options.extensionSettings) throw new Error('插件设置存储未连接')
@@ -1716,7 +1705,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     getWorldbook, replaceWorldbook, patchWorldbook, createWorldbook, rebindWorldbooks,
     readFullPromptTemplateState, saveFullPromptTemplateState,
     saveFullPromptTemplateSettings, readGlobalPromptTemplateSettings, saveGlobalPromptTemplateSettings,
-    saveFullPromptTemplateGlobals, saveExtensionSettings, saveChatData, syncCustomMacros,
+    saveFullPromptTemplateGlobals, readExtensionSettings, saveExtensionSettings, saveChatData, syncCustomMacros,
     loadWorldInfo, saveWorldInfo,
     transactionContext: settlement.context,
     claimWork: claimScriptWork,

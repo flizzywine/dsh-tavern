@@ -14,6 +14,7 @@ export const ST_COMPAT_SUBDIRS = Object.freeze({
   themes: 'themes',
   backups: 'backups',
   settingsSnapshots: 'settings-snapshots',
+  profileSettingsSnapshots: 'profile-settings-snapshots',
   movingUi: 'moving-ui',
   groupChats: 'group-chats',
   chats: 'chats',
@@ -309,10 +310,18 @@ export function createStCompatStorage({ dataRoot }) {
     }
   }
 
-  async function deleteBinary(area, relPath) {
+  function withFilePair(first, second, work) {
+    if (first === second) return withFileLock(first, work)
+    const [a, b] = first < second ? [first, second] : [second, first]
+    return withFileLock(a, () => withFileLock(b, work))
+  }
+
+  async function deleteBinary(area, relPath, check, guardPath) {
     const target = resolveAreaPath(area, relPath)
-    return withFileLock(target, async () => {
+    const guard = guardPath ? resolveAreaPath(area, guardPath) : target
+    return withFilePair(target, guard, async () => {
       try {
+        if (check) await check(await readFile(target))
         await unlink(target)
         return true
       } catch (err) {
@@ -325,18 +334,11 @@ export function createStCompatStorage({ dataRoot }) {
   async function renameBinary(area, fromRelPath, toRelPath) {
     const fromTarget = resolveAreaPath(area, fromRelPath)
     const toTarget = resolveAreaPath(area, toRelPath)
-    const fromKey = path.resolve(fromTarget)
-    const toKey = path.resolve(toTarget)
-    const doRename = async () => {
+    return withFilePair(fromTarget, toTarget, async () => {
       await ensureDir(path.dirname(toTarget))
       await rename(fromTarget, toTarget)
       return toTarget
-    }
-    if (fromKey === toKey) {
-      return withFileLock(fromTarget, doRename)
-    }
-    const [first, second] = fromKey < toKey ? [fromTarget, toTarget] : [toTarget, fromTarget]
-    return withFileLock(first, () => withFileLock(second, doRename))
+    })
   }
 
   async function exists(area, relPath) {

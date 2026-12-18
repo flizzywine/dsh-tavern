@@ -134,6 +134,12 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
             } catch (_) { /* fall through to missing-world error */ }
         }
         if (world === undefined) return reply(400, (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.c77417d4", { p0: worldName }) : ('世界书「' + worldName + '」不存在')));
+        // The HTTP read receipt is only for worldinfo/edit. Never include it
+        // in the comparison or the world book of a confirmed whole-card update.
+        if (world?._dshReadVersion) {
+            world = { ...world };
+            delete world._dshReadVersion;
+        }
         const avatar = form.get('avatar');
         const image = avatar && typeof avatar.arrayBuffer === 'function' ? await bytes(avatar) : null;
         let coverChanged = false;
@@ -172,7 +178,8 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
                     if (data && typeof data === 'object') {
                         const existing = Array.isArray(data.world_names) ? data.world_names : [];
                         data.world_names = [...new Set([...existing, ...state.worlds.keys()].filter(Boolean))];
-                        return reply(response.status, data);
+                        const merged = reply(response.status, data);
+                        return response.__dshTrackSettingsRead?.(merged) ?? merged;
                     }
                 } catch (_) { /* keep original response */ }
                 return response;
@@ -191,7 +198,10 @@ function installTavernScriptCardUpdate({ window: w, rpc, ask = askTavernScriptCa
             if (!args.name || !args.data || typeof args.data !== 'object') return reply(400, (globalThis.__dshTavernT?.("scriptCardUpdate.abb6b68f") ?? "世界书数据无效"));
             if (hasVirtualBackend) {
                 const card = await read(sessionId);
-                if (String(args.name) !== String(card.worldName || '')) {
+                // A rename must go to durable storage. Staging it as a pending
+                // card edit would let ST delete its only saved source.
+                if (String(args.name) !== String(card.worldName || '') ||
+                    original.__dshIsBookCopy?.(sessionId, String(args.name), args.data)) {
                     return original.call(w, input, init);
                 }
             }

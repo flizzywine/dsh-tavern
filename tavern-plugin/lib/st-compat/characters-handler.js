@@ -179,6 +179,7 @@ export function createCharactersHandler({
   updateChat,
   listSessions,
   readCardDefinition,
+  rebuildCardPrefix,
 }) {
   const ALIASES_FILE = 'character-aliases.json'
 
@@ -262,8 +263,9 @@ export function createCharactersHandler({
 
   async function extractDefinitionForDigest(cardPath, fallbackDoc) {
     if (typeof readCardDefinition === 'function') {
-      const def = await readCardDefinition(cardPath).catch(() => null)
-      if (def) return def
+      const def = await readCardDefinition(cardPath)
+      if (!def) throw Object.assign(new Error('人物卡定义已变化，请重新读取'), { status: 409 })
+      return def
     }
     return fallbackDoc?.data || fallbackDoc || null
   }
@@ -280,29 +282,34 @@ export function createCharactersHandler({
     }
 
     const preDigest = cardContentDigest(preWriteDefinition)
-    const sessionDigest = chat.cardContentDigest || (chat.cardDefinitionSnapshot ? cardContentDigest(chat.cardDefinitionSnapshot) : '')
-    const hasDiverged = Boolean(sessionDigest && preDigest && sessionDigest !== preDigest)
-    if (hasDiverged) {
+    const hasDiverged = current => (current.cardContentDigest && current.cardContentDigest !== preDigest)
+      || (current.cardDefinitionSnapshot && cardContentDigest(current.cardDefinitionSnapshot) !== preDigest)
+    if (hasDiverged(chat)) {
       return { synced: false, diverged: true, reason: 'snapshot-diverged' }
     }
 
     const nextSnapshot = structuredClone(postWriteDefinition)
     const nextDigest = cardContentDigest(nextSnapshot)
+    const patch = { cardDefinitionSnapshot: nextSnapshot, cardContentDigest: nextDigest }
+    // Plan against the updated definition but retain the game's own worldbook
+    // and variables. The prefix and its revision must commit in the same CAS.
+    if (rebuildCardPrefix && nextDigest !== preDigest) {
+      const prefix = await rebuildCardPrefix({ ...chat, ...patch })
+      if (prefix) Object.assign(patch, prefix, { preparedWorldBook: null, preparedWorldBookContext: '' })
+    }
 
     if (typeof patchChat === 'function' && Number.isSafeInteger(chat._storageRevision)) {
       const saved = await patchChat(
         chat.id,
         chat._storageRevision,
-        [
-          { op: 'set', path: ['cardDefinitionSnapshot'], value: nextSnapshot },
-          { op: 'set', path: ['cardContentDigest'], value: nextDigest },
-        ],
+        Object.entries(patch).map(([key, value]) => ({ op: 'set', path: [key], value })),
         { source: 'st-compat.characters-write', returnProjection: ['id', '_storageRevision'] },
       )
+      if (!saved) return { synced: false, reason: 'revision-conflict' }
       return {
         synced: true,
         diverged: false,
-        storageRevision: saved?._storageRevision ?? (chat._storageRevision + 1),
+        storageRevision: saved._storageRevision,
         cardContentDigest: nextDigest,
       }
     }
@@ -310,18 +317,19 @@ export function createCharactersHandler({
     if (typeof updateChat === 'function') {
       const saved = await updateChat(
         chat.id,
-        current => ({
-          ...current,
-          cardDefinitionSnapshot: nextSnapshot,
-          cardContentDigest: nextDigest,
-          _storageRevision: (Number(current._storageRevision) || 0) + 1,
-        }),
+        current => {
+          if (current._storageRevision !== chat._storageRevision || current.cardPath !== cardPath || hasDiverged(current)) {
+            throw Object.assign(new Error('本局已变化，请重新读取人物卡'), { status: 409 })
+          }
+          return { ...current, ...patch }
+        },
         { source: 'st-compat.characters-write' },
       )
+      if (!saved) return { synced: false, reason: 'revision-conflict' }
       return {
         synced: true,
         diverged: false,
-        storageRevision: saved?._storageRevision ?? ((Number(chat._storageRevision) || 0) + 1),
+        storageRevision: saved._storageRevision,
         cardContentDigest: nextDigest,
       }
     }

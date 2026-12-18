@@ -7,8 +7,10 @@ import test from 'node:test'
 
 import { createCardEditor } from '../tavern-plugin/lib/domain/card-editor.js'
 import { createCardPreparation } from '../tavern-plugin/lib/domain/card-preparation.js'
+import { createCardWorkspaceReader } from '../tavern-plugin/lib/domain/card-workspace-reader.js'
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
-import { cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
+import { cardContentDigest, createPlayCardSnapshots } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
+import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
 import { createCardStorage } from '../tavern-plugin/lib/card-storage.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createStCompatGateway } from '../tavern-plugin/lib/st-compat/http-gateway.js'
@@ -152,6 +154,12 @@ async function createFixture(t) {
   })
 
   const initial = await cardStorage.readWorkspace(CARD_PATH)
+  const { readCard, readChatCard } = createCardWorkspaceReader({ fileResources, cardStorage, cardPreparation: preparation })
+  const definition = await readCard(CARD_PATH)
+  const snapshots = createPlayCardSnapshots({
+    readCard: readChatCard, readLatestCard: readCard, worldBooks: { bound: async () => null },
+    planner: createContextPlanner({ prompt: () => 'guidelines' }),
+  })
   const chats = new Map([[SESSION_ID, {
     id: CHAT_ID,
     sessionId: SESSION_ID,
@@ -159,8 +167,8 @@ async function createFixture(t) {
     cardPath: CARD_PATH,
     cardName: 'Lock Test',
     _storageRevision: 1,
-    cardDefinitionSnapshot: structuredClone(initial.raw.data),
-    cardContentDigest: cardContentDigest(initial.raw.data),
+    cardDefinitionSnapshot: definition,
+    cardContentDigest: cardContentDigest(definition),
     messages: [],
   }]])
   function patchChat(chatId, expectedRevision, changes) {
@@ -190,7 +198,9 @@ async function createFixture(t) {
     updateCard,
     withCardLock: cardStorage.withCardLock,
     chatForSession: async sessionId => chats.get(sessionId) || null,
-    patchChat,
+    readCardDefinition: readCard,
+    rebuildCardPrefix: snapshots.rebuildPrefix,
+    patchChat: (...args) => hooks.loseRace ? null : patchChat(...args),
     listSessions: async () => Array.from(chats.values()).map(chat => ({
       id: chat.id,
       sessionId: chat.sessionId,
@@ -216,7 +226,7 @@ async function createFixture(t) {
   }
   return {
     dataRoot, profileData, fileResources, cardStorage, preparation, updateCard, revisions, hooks,
-    chats, gateway, fetch, readRaw, replaceRaw, merge,
+    chats, gateway, fetch, readRaw, replaceRaw, merge, readCard, readChatCard, snapshots,
     openHelper(record) {
       const card = structuredClone(initial.raw.data)
       const run = helperHostHarness({
@@ -465,4 +475,52 @@ test('debounced extension writes coalesce fields and keep recursive merge, array
   ctx.characters[0].data.description = 'full save still works'
   assert.equal(await ctx.saveCharacter(), true)
   assert.equal((await fixture.readRaw()).data.description, 'full save still works')
+})
+
+test('compatible card edits use the play definition and retain independently changed saves', async t => {
+  const fixture = await createFixture(t)
+  const chat = fixture.chats.get(SESSION_ID)
+  const first = await fixture.merge({ data: { extensions: { demo: 'B' } } })
+  assert.equal(first.body.snapshotSynced, true)
+  assert.deepEqual(await fixture.readChatCard(chat), await fixture.readCard(CARD_PATH))
+  assert.equal(chat.cardDefinitionSnapshot.extensions.demo, 'B')
+  assert.equal(chat.cardContentDigest, cardContentDigest(chat.cardDefinitionSnapshot))
+
+  chat.cardDefinitionSnapshot.extensions.demo = 'local'
+  const fork = await fixture.merge({ data: { extensions: { demo: 'C' } } })
+  assert.equal(fork.body.snapshotDiverged, true)
+  assert.equal(fork.body.snapshotSynced, false)
+  assert.equal((await fixture.readChatCard(chat)).extensions.demo, 'local')
+  assert.equal((await fixture.readCard(CARD_PATH)).extensions.demo, 'C')
+})
+
+test('compatible card edits commit the play prefix with the definition and invalidate prepared recall', async t => {
+  const f = await createFixture(t)
+  const chat = f.chats.get(SESSION_ID)
+  chat.mode = 'story'
+  await f.snapshots.prepare(chat)
+  chat.cardContextRevision = 4
+  chat.preparedWorldBookContext = 'old recall'
+  assert.match(f.snapshots.settled(chat), /before/)
+  const result = await f.merge({ data: { description: 'new description' } })
+  assert.equal(result.body.snapshotSynced, true)
+  assert.equal(chat._storageRevision, 2)
+  assert.equal(chat.cardContextRevision, 5)
+  assert.equal(chat.preparedWorldBookContext, '')
+  assert.match(await f.snapshots.ensure(chat), /new description/)
+  assert.doesNotMatch(f.snapshots.settled(chat), /before/)
+  assert.equal((await f.snapshots.currentStatus(chat)).available, false)
+  f.hooks.loseRace = true
+  const original = structuredClone(chat)
+  await f.merge({ data: { description: 'concurrent' } })
+  assert.deepEqual(chat, original)
+})
+
+test('a lost chat revision race never reports a fabricated snapshot revision', async t => {
+  const fixture = await createFixture(t)
+  fixture.hooks.loseRace = true
+  const { body } = await fixture.merge({ data: { description: 'updated' } })
+  assert.equal(body.snapshotSynced, false)
+  assert.equal(body.storageRevision, undefined)
+  assert.equal(fixture.chats.get(SESSION_ID).cardDefinitionSnapshot.description, 'before')
 })

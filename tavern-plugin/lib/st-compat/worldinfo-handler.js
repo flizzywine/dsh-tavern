@@ -1,5 +1,5 @@
-import path from 'node:path'
-import { cardContentDigest } from '../domain/play-card-snapshots.js'
+import { isDeepStrictEqual } from 'node:util'
+import { createReadVersions, saveToHost } from './read-versions.js'
 import {
   parseRequestBody,
   requireSafeFilename,
@@ -9,13 +9,12 @@ import {
 
 function normalizeWorldInfoPayload(raw) {
   if (!raw || typeof raw !== 'object') return { entries: {} }
-  if (raw.entries && typeof raw.entries === 'object' && !Array.isArray(raw.entries)) {
-    return structuredClone(raw)
-  }
+  if (raw.entries && typeof raw.entries === 'object' && !Array.isArray(raw.entries)) return raw
   if (Array.isArray(raw.entries)) {
-    const entries = {}
+    const entries = Object.create(null)
     raw.entries.forEach((entry, idx) => {
       const uid = entry?.uid ?? entry?.id ?? idx
+      if (Object.hasOwn(entries, uid)) throw Object.assign(new Error('世界书条目编号重复'), { status: 400 })
       entries[String(uid)] = { uid, ...entry }
     })
     return { ...raw, entries }
@@ -30,10 +29,24 @@ export function createWorldInfoHandler({
   saveWorldBook,
   deleteWorldBook,
   importWorldBook,
-  chatForSession,
-  patchChat,
-  updateChat,
+  host,
 }) {
+  const versions = createReadVersions()
+  // ST implements rename as two separate requests. Even clients which ignore
+  // a failed edit must not delete the sole copy of the source immediately after.
+  const copies = new Map()
+  const copyKey = (sessionId, name) => JSON.stringify([sessionId, name])
+  let copySequence = 0
+
+  function beginCopy(sessionId, source, version, target) {
+    const key = copyKey(sessionId, source)
+    const pending = { version, target, id: ++copySequence }
+    copies.delete(key)
+    copies.set(key, pending)
+    if (copies.size > 128) copies.delete(copies.keys().next().value)
+    return pending
+  }
+
   function compatFilename(name) {
     return `${sanitizeFilename(name, 'worldinfo')}.json`
   }
@@ -49,13 +62,6 @@ export function createWorldInfoHandler({
     }
   }
 
-  async function writeCompatWorld(name, data) {
-    const file = compatFilename(name)
-    const normalized = normalizeWorldInfoPayload(data)
-    await storage.writeBinary('worldinfo', file, Buffer.from(JSON.stringify(normalized, null, 2) + '\n', 'utf8'))
-    return normalized
-  }
-
   async function listCompatWorldNames() {
     const files = await storage.listFiles('worldinfo')
     return files
@@ -63,71 +69,106 @@ export function createWorldInfoHandler({
       .map(f => f.slice(0, -'.json'.length))
   }
 
-  async function listAllWorldNames(sessionId) {
-    const names = new Set()
-    if (typeof listWorldBooks === 'function') {
-      const books = await listWorldBooks(sessionId).catch(() => [])
-      for (const b of books || []) {
-        const n = typeof b === 'string' ? b : (b?.name || b?.title)
-        if (n) names.add(String(n))
-      }
-    }
-    for (const n of await listCompatWorldNames()) names.add(n)
-    return Array.from(names).sort()
+  async function catalogNames(sessionId) {
+    if (!listWorldBooks || (host && !sessionId)) return []
+    const catalog = await listWorldBooks(sessionId)
+    const rows = Array.isArray(catalog) ? catalog : [
+      ...(catalog?.standalone || []),
+      ...(catalog?.embedded || []).filter(book => book.cardPath === catalog.sessionCardPath),
+    ]
+    return rows.map(row => typeof row === 'string' ? row : row?.name || row?.title).filter(Boolean)
   }
 
-  async function syncSessionWorldSnapshot(sessionId, worldName, worldData) {
-    if (!sessionId || typeof chatForSession !== 'function') return { synced: false }
-    const chat = await chatForSession(sessionId).catch(() => null)
-    if (!chat?.cardDefinitionSnapshot) return { synced: false }
-    const snap = structuredClone(chat.cardDefinitionSnapshot)
-    const currentWorldName = String(snap?.extensions?.world || snap?.character_book?.name || '')
-    if (!currentWorldName || currentWorldName !== String(worldName)) return { synced: false }
+  async function listAllWorldNames(sessionId) {
+    return [...new Set([...await catalogNames(sessionId), ...await listCompatWorldNames()])].sort()
+  }
 
-    const entriesArr = Object.values(worldData?.entries || {}).map((e, idx) => ({
-      id: e.uid ?? e.id ?? idx,
-      keys: Array.isArray(e.key) ? e.key : (Array.isArray(e.keys) ? e.keys : []),
-      secondary_keys: Array.isArray(e.keysecondary) ? e.keysecondary : [],
-      comment: String(e.comment || ''),
-      content: String(e.content || ''),
-      constant: Boolean(e.constant),
-      enabled: e.disable === undefined ? (e.enabled !== false) : !e.disable,
-      insertion_order: Number(e.order ?? e.insertion_order ?? 100),
-      extensions: e.extensions && typeof e.extensions === 'object' ? e.extensions : {},
-    }))
-    snap.character_book = {
-      ...(snap.character_book && typeof snap.character_book === 'object' ? snap.character_book : {}),
-      name: String(worldName),
-      entries: entriesArr,
+  async function loadHost(name, sessionId) {
+    if (!host || !sessionId) return null
+    try {
+      return await host.loadWorldInfo(sessionId, name)
+    } catch (error) {
+      if (error.code === 'WORLDBOOK_NOT_BOUND') return null
+      throw error
     }
-    const nextDigest = cardContentDigest(snap)
+  }
 
-    if (typeof patchChat === 'function' && Number.isSafeInteger(chat._storageRevision)) {
-      const saved = await patchChat(
-        chat.id,
-        chat._storageRevision,
-        [
-          { op: 'set', path: ['cardDefinitionSnapshot'], value: snap },
-          { op: 'set', path: ['cardContentDigest'], value: nextDigest },
-        ],
-        { source: 'st-compat.worldinfo-edit', returnProjection: ['id', '_storageRevision'] },
-      )
-      return { synced: true, storageRevision: saved?._storageRevision ?? (chat._storageRevision + 1) }
+  async function requireIndependent(name, sessionId) {
+    const safe = requireSafeFilename(name, 'world info name')
+    if (safe !== name) throw Object.assign(new Error('Invalid world info name'), { status: 400 })
+    if (host && sessionId && ((await catalogNames(sessionId)).includes(name) || await loadHost(name, sessionId))) {
+      throw Object.assign(new Error('同名世界书属于资料库或本局，请先读取再编辑，或在世界书管理中操作'), { status: 409 })
     }
-    if (typeof updateChat === 'function') {
-      const saved = await updateChat(
-        chat.id,
-        current => ({
-          ...current,
-          cardDefinitionSnapshot: snap,
-          cardContentDigest: nextDigest,
-          _storageRevision: (Number(current._storageRevision) || 0) + 1,
-        }),
-        { source: 'st-compat.worldinfo-edit' },
-      )
-      return { synced: true, storageRevision: saved?._storageRevision ?? ((Number(chat._storageRevision) || 0) + 1) }
+  }
+
+  async function edit(name, data, sessionId, windowVersion, copyVersion) {
+    const { _dshReadVersion: version, ...document } = data
+    if (!document.entries || typeof document.entries !== 'object') {
+      throw Object.assign(new Error('世界书需要 entries 对象'), { status: 400 })
     }
-    return { synced: false }
+    const normalized = normalizeWorldInfoPayload(document)
+    // Native rename saves the old document under a new name, then deletes
+    // the old file. Never borrow the destination's cached write permission.
+    // Two new empty books always have the same initial document.
+    const newBlank = version === undefined && !windowVersion && Object.keys(normalized).length === 1 && !Object.keys(normalized.entries).length
+    // The interceptor resolved the source inside its own window. Only
+    // legacy clients without that header need the server-side fallback.
+    let inferred = copyVersion === 'new' ? undefined : copyVersion
+    if (!copyVersion && version === undefined && !saveWorldBook && !newBlank) {
+      inferred = versions.copySource(sessionId, name, { worldInfo: normalized })
+    }
+    let pending
+    let base
+    if (windowVersion && !inferred) {
+      base = versions.lookup(sessionId, name, windowVersion)
+      // The body retains the first read id while ST reuses the same object.
+      // Only a receipt issued for that exact chain may supersede the body.
+      if (version !== windowVersion && base.clientVersion !== version) {
+        throw Object.assign(new Error('世界书读取版本不匹配，请重新读取'), { status: 409 })
+      }
+    } else if (version !== undefined || inferred) {
+      const id = inferred ?? version
+      const source = versions.nameOf(sessionId, id)
+      if (inferred && source === name) throw Object.assign(new Error('另存目标与原世界书相同'), { status: 409 })
+      if (source === name) base = versions.lookup(sessionId, name, id)
+      else pending = beginCopy(sessionId, source, id, name)
+    }
+    if (base?.snapshot) {
+      const saved = await saveToHost(() => host.saveWorldInfo(
+        sessionId, name, normalized, base.worldInfo, base.snapshot, base.lastSubmitted,
+      ))
+      const next = versions.remember(sessionId, name, {
+        worldInfo: saved.worldInfo, snapshot: saved.snapshot,
+        clientVersion: version,
+        lastSubmitted: isDeepStrictEqual(normalized, saved.worldInfo) ? undefined : normalized,
+      }, { source: version, previous: windowVersion })
+      return {
+        savedByHost: true, snapshotSynced: Boolean(saved.snapshotSynced),
+        storageRevision: saved.storageRevision, _dshReadVersion: next,
+      }
+    }
+    if (saveWorldBook) {
+      const result = await saveWorldBook(name, normalized, sessionId)
+      if (!result) throw Object.assign(new Error('世界书保存失败'), { status: 409 })
+      return { savedByHost: true, snapshotSynced: false }
+    }
+    await requireIndependent(name, sessionId)
+    await storage.updateJson('worldinfo/' + compatFilename(name), null, current => {
+      if (pending && current) throw Object.assign(new Error('目标世界书已存在，请更换名称'), { status: 409 })
+      if ((base && !isDeepStrictEqual(current, base.worldInfo)) || (!base && current && host && sessionId)) {
+        throw Object.assign(new Error('世界书已变化，请重新读取'), { status: 409 })
+      }
+      return normalized
+    })
+    const next = versions.remember(sessionId, name, {
+      worldInfo: normalized, clientVersion: version, afterCopy: base?.afterCopy,
+    }, {
+      implicit: version === undefined && !copyVersion,
+      source: pending ? undefined : version,
+      previous: !pending && version ? windowVersion : undefined,
+    })
+    if (pending) pending.saved = next
+    return { savedByHost: false, snapshotSynced: false, scope: 'compat', _dshReadVersion: next }
   }
 
   async function handle(req, res, pathname, { sessionId }) {
@@ -146,6 +187,7 @@ export function createWorldInfoHandler({
         return true
       }
 
+      case 'export':
       case 'get': {
         const parsed = await parseRequestBody(req)
         const name = String(parsed.data?.name || '').trim()
@@ -153,18 +195,28 @@ export function createWorldInfoHandler({
           sendJson(res, 400, { ok: false, error: 'Missing world info name' })
           return true
         }
-        let world = null
-        if (typeof getWorldBook === 'function') {
-          world = await getWorldBook(name, sessionId).catch(() => null)
+        const afterCopy = copies.get(copyKey(sessionId, name))?.id
+        const loaded = await loadHost(name, sessionId)
+        if (host && sessionId && !loaded && (await catalogNames(sessionId)).includes(name)) {
+          throw Object.assign(new Error('请先将资料库中的同名世界书绑定到本局'), { status: 409 })
         }
-        if (!world) {
-          world = await readCompatWorld(name)
-        }
+        const world = loaded?.worldInfo || await getWorldBook?.(name, sessionId) || await readCompatWorld(name)
         if (!world) {
           sendJson(res, 404, { ok: false, error: 'World info not found' })
           return true
         }
-        sendJson(res, 200, normalizeWorldInfoPayload(world))
+        if (action === 'get') {
+          const doc = { ...normalizeWorldInfoPayload(world) }
+          if (!getWorldBook) doc._dshReadVersion = versions.remember(sessionId, name, loaded || { worldInfo: world, afterCopy })
+          sendJson(res, 200, doc, doc._dshReadVersion ? { 'X-DSH-Read-Version': doc._dshReadVersion } : {})
+          return true
+        }
+        const body = JSON.stringify(normalizeWorldInfoPayload(world), null, 2)
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${encodeURIComponent(sanitizeFilename(name))}.json"`,
+        })
+        res.end(body)
         return true
       }
 
@@ -176,34 +228,53 @@ export function createWorldInfoHandler({
           sendJson(res, 400, { ok: false, error: 'Invalid world info payload' })
           return true
         }
-        const normalized = normalizeWorldInfoPayload(data)
-        let savedByHost = false
-        if (typeof saveWorldBook === 'function') {
-          savedByHost = Boolean(await saveWorldBook(name, normalized, sessionId).catch(() => false))
-        }
-        // Always persist to compat store for immediate standalone readback
-        await writeCompatWorld(name, normalized)
-        const sync = await syncSessionWorldSnapshot(sessionId, name, normalized)
-        sendJson(res, 200, {
-          ok: true,
-          name,
-          persisted: true,
-          savedByHost,
-          snapshotSynced: sync.synced,
-          ...(sync.storageRevision !== undefined ? { storageRevision: sync.storageRevision } : {}),
-        })
+        const result = await edit(name, data, sessionId, req.headers?.['x-dsh-read-version'], req.headers?.['x-dsh-copy-version'])
+        sendJson(res, 200, { ok: true, name, persisted: true, ...result },
+          result._dshReadVersion ? { 'X-DSH-Read-Version': result._dshReadVersion } : {})
         return true
       }
 
       case 'delete': {
         const parsed = await parseRequestBody(req)
         const name = String(parsed.data?.name || '').trim()
-        const safeName = requireSafeFilename(name, 'world info name')
-        if (typeof deleteWorldBook === 'function') {
-          await deleteWorldBook(name, sessionId).catch(() => false)
+        await requireIndependent(name, sessionId)
+        if (deleteWorldBook) {
+          if (!await deleteWorldBook(name, sessionId)) throw Object.assign(new Error('世界书删除失败'), { status: 409 })
+        } else {
+          const key = copyKey(sessionId, name)
+          const guard = copies.get(key)
+          // ST may read the source again or another window may start its
+          // own copy before this delete. Only the matching copy can finish.
+          const renameVersion = req.headers?.['x-dsh-rename-version']
+          if (renameVersion !== undefined && renameVersion !== guard?.saved) {
+            throw Object.assign(new Error('另存目标已变化，已保留原世界书，请重新读取'), { status: 409 })
+          }
+          // A fresh reader may still explicitly delete its own version. A
+          // GET in another tab must never release a rename's delete guard.
+          const requested = parsed.data?._dshReadVersion ?? req.headers?.['x-dsh-read-version']
+          const explicit = requested === undefined ? null : versions.lookup(sessionId, name, requested)
+          const pending = guard && (renameVersion !== undefined || explicit?.afterCopy !== guard.id) ? guard : null
+          if (pending && !pending.saved) throw Object.assign(new Error('另存未完成，已保留原世界书，请重新读取'), { status: 409 })
+          const base = pending ? versions.lookup(sessionId, name, pending.version) : explicit
+          const check = async bytes => {
+            if (copies.get(key) !== guard) throw Object.assign(new Error('另存状态已变化，请重新读取'), { status: 409 })
+            if (!base) return
+            const current = JSON.parse(bytes.toString('utf8'))
+            const copied = pending && versions.lookup(sessionId, pending.target, pending.saved).worldInfo
+            if (pending && !isDeepStrictEqual(copied, await readCompatWorld(pending.target))) {
+              throw Object.assign(new Error('另存的世界书已变化，已保留原文件'), { status: 409 })
+            }
+            if (base.snapshot || (!isDeepStrictEqual(base.worldInfo, current) && !isDeepStrictEqual(copied, current))) {
+              throw Object.assign(new Error('原世界书已变化，已保留原文件，请重新读取'), { status: 409 })
+            }
+          }
+          if (!await storage.deleteBinary('worldinfo', compatFilename(name), check, pending && compatFilename(pending.target))) {
+            throw Object.assign(new Error('World info not found'), { status: 404 })
+          }
+          versions.forget(sessionId, name)
+          if (copies.get(key) === guard) copies.delete(key)
         }
-        await storage.deleteBinary('worldinfo', `${safeName}.json`)
-        sendJson(res, 200, { ok: true })
+        sendJson(res, 200, { ok: true, scope: deleteWorldBook ? 'host' : 'compat' })
         return true
       }
 
@@ -225,39 +296,18 @@ export function createWorldInfoHandler({
           name = String(parsed.data?.name || parsed.data?.file_name || 'Imported World').replace(/\.json$/i, '')
           worldData = parsed.data?.data || parsed.data
         }
+        await requireIndependent(name, sessionId)
         const normalized = normalizeWorldInfoPayload(worldData)
-        if (typeof importWorldBook === 'function') {
-          await importWorldBook(name, normalized, sessionId).catch(() => false)
+        delete normalized._dshReadVersion
+        if (importWorldBook) {
+          if (!await importWorldBook(name, normalized, sessionId)) throw Object.assign(new Error('世界书导入失败'), { status: 409 })
+        } else {
+          await storage.updateJson('worldinfo/' + compatFilename(name), null, current => {
+            if (current) throw Object.assign(new Error('已存在同名世界书，请更换名称'), { status: 409 })
+            return normalized
+          })
         }
-        await writeCompatWorld(name, normalized)
-        sendJson(res, 200, { ok: true, name })
-        return true
-      }
-
-      case 'export': {
-        const parsed = await parseRequestBody(req)
-        const name = String(parsed.data?.name || '').trim()
-        if (!name) {
-          sendJson(res, 400, { ok: false, error: 'Missing world info name' })
-          return true
-        }
-        let world = null
-        if (typeof getWorldBook === 'function') {
-          world = await getWorldBook(name, sessionId).catch(() => null)
-        }
-        if (!world) {
-          world = await readCompatWorld(name)
-        }
-        if (!world) {
-          sendJson(res, 404, { ok: false, error: 'World info not found' })
-          return true
-        }
-        const body = JSON.stringify(normalizeWorldInfoPayload(world), null, 2)
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${encodeURIComponent(sanitizeFilename(name))}.json"`,
-        })
-        res.end(body)
+        sendJson(res, 200, { ok: true, name, scope: importWorldBook ? 'host' : 'compat' })
         return true
       }
 

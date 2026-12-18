@@ -3299,6 +3299,8 @@ export async function apply(ctx, config) {
   const stCompatGateway = createStCompatGateway({
     dataRoot,
     listCards,
+    readCardDefinition: readCard,
+    rebuildCardPrefix: playCardSnapshots.rebuildPrefix,
     readCardWorkspace,
     presentCardText,
     updateCard,
@@ -3313,25 +3315,8 @@ export async function apply(ctx, config) {
     patchChat,
     updateChat,
     listSessions: async () => (await dispatch('listSessions', {})).sessions || [],
-    listWorldBooks: async () => (await dispatch('listWorldBooks', {})).worldBooks || [],
-    getWorldBook: async (name, sessionId) => {
-      const res = await dispatch('loadTavernWorldInfo', { name, sessionId }).catch(() => null)
-      return res?.worldInfo || res?.world || null
-    },
-    saveWorldBook: async (name, data, sessionId) => {
-      if (!sessionId) return false
-      const loaded = await dispatch('loadTavernWorldInfo', { name, sessionId }).catch(() => null)
-      const expectedWorldInfo = loaded?.worldInfo
-      if (!expectedWorldInfo) return false
-      const result = await dispatch('saveTavernWorldInfo', {
-        name,
-        worldInfo: data,
-        expectedWorldInfo,
-        expectedSnapshot: loaded?.snapshot,
-        sessionId,
-      })
-      return Boolean(result && result.updated !== false)
-    },
+    listWorldBooks: sessionId => dispatch('listWorldBooks', { sessionId }),
+    tavernScriptHostAdapter,
     getModelCatalog: async sessionId => (await dispatch('getTavernModelCatalog', { sessionId }).catch(() => ({}))).models || [],
     fallbackGenerate: async ({ messages, model, body, sessionId }) => {
       const structured = (Array.isArray(messages) ? messages : [])
@@ -3358,7 +3343,6 @@ export async function apply(ctx, config) {
       const prompt = (messages || []).map(m => `${m.role || 'user'}: ${typeof m.content === 'string' ? m.content : ''}`).join('\n')
       return await dispatch('generateTavernHelper', { sessionId, prompt, model })
     },
-    saveExtensionSettings: async (extSettings, sessionId) => dispatch('saveTavernExtensionSettings', { sessionId, settings: extSettings }),
     allowCdnFakeIp: () => tavernSettings.snapshot()?.allowCdnFakeIp,
     allowLocalProxy: () => tavernSettings.snapshot()?.stCompatAllowLocalProxy || undefined,
     allowPrivateCompletions: () => tavernSettings.snapshot()?.stCompatAllowPrivateCompletions || undefined,
