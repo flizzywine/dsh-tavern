@@ -42,10 +42,16 @@
 				if (!ownershipKnown) return Object.assign({}, view || {}, { tavernHelperScripts: [], tavernMvuRuntime: null });
 				return Object.assign({}, view || {}, { tavernScriptRuntimeMode: "viewer", tavernMvuRuntime: null });
 			}
+			function hasActiveXiaobaixTasks(view) {
+				const raw = view && view.tavernHelper && view.tavernHelper.xiaobaixTasks;
+				const tasks = Array.isArray(raw) ? raw : (raw && typeof raw === "object" && Array.isArray(raw.tasks) ? raw.tasks : null);
+				return Boolean(tasks && tasks.some(function (task) { return task && typeof task === "object" && task.disabled !== true; }));
+			}
 			function hasScriptRuntime(view) {
 				return Boolean(
 					(Array.isArray(view && view.tavernHelperScripts) && view.tavernHelperScripts.length > 0)
 					|| (view && view.tavernMvuRuntime && view.tavernMvuRuntime.owner === "official")
+					|| (view && view.tavernScriptRuntimeMode !== "viewer" && hasActiveXiaobaixTasks(view))
 				);
 			}
 			function releaseLease(previousLease) {
@@ -60,6 +66,7 @@
 			// CHAT_CHANGED owns chat-level initialization, including [InitVar].
 			// Keep its result tied to the lease, chat and sandbox document that ran it.
 			let chatInitialization = null;
+			let activationSequence = 0;
 			const chatInitDelays = [1500, 4000, 9000];
 			function clearChatInitTimer(state) {
 				if (state?.timer != null) hostWindow.clearTimeout(state.timer);
@@ -93,15 +100,21 @@
 				if (currentChatInitialization() !== state || delivery) return Promise.resolve();
 				if (state.work) return state.work;
 				const currentRuntime = runtime, context = input.view.tavernHelper;
+				const activation = state.activation;
 				state.phase = "running";
 				state.work = Promise.resolve().then(async function () {
 					if (currentChatInitialization() !== state) return;
 					// MVU ignores a repeat of the same chat ID. Reset it with an empty
 					// ID first so the retry applies the current chat's initial variables.
 					if (force) await currentRuntime.emit("CHAT_CHANGED", [""], context);
-					if (currentChatInitialization() === state) await currentRuntime.emit("CHAT_CHANGED", [state.chatId], context);
+					if (currentChatInitialization() === state) {
+						await currentRuntime.emit("CHAT_CHANGED", [state.chatId], context, undefined, undefined, activation);
+					}
 				}).then(function () {
-					if (currentChatInitialization() === state) state.phase = "ready";
+					if (currentChatInitialization() === state) {
+						state.phase = "ready";
+						if (state.activation === activation) state.activation = undefined;
+					}
 				}, function (error) {
 					if (currentChatInitialization() === state) {
 						state.phase = "failed";
@@ -272,7 +285,9 @@
 					let inspection = ownershipKnown && !active ? { scripts: [] } : currentRuntime.inspect();
 					const official = input.view?.tavernMvuRuntime?.owner === "official" && Boolean(input.view.chatId);
 					const initialization = currentChatInitialization(inspection);
-					if (initialization?.phase === "waiting") void announceChat(initialization).catch(function () {});
+					if (initialization?.phase === "waiting" || (initialization?.activation && initialization.phase === "ready")) {
+						void announceChat(initialization).catch(function () {});
+					}
 					else if (initialization) scheduleChatInitialization(initialization);
 					// InitVar and other CHAT_CHANGED writes must finish before the host reserves an MVU draft.
 					if (official && initialization?.phase !== "ready") {
@@ -296,12 +311,21 @@
 					}
 						currentEvent = result && result.event;
 						leaseToken = String(result && result.leaseToken || "");
-                        const currentInspection = official && currentEvent ? currentRuntime.inspect() : null;
-                        const documentReady = !official || (currentInspection && initialization && currentChatInitialization(currentInspection) === initialization
-                            && initialization.phase === "ready" && tavernScriptRuntimeReady(currentInspection));
+                        const currentInspection = currentEvent ? currentRuntime.inspect() : null;
+                        const lifecycleReady = !currentEvent || currentEvent.name !== "CHAT_CREATED" || Boolean(initialization
+                            && initialization.chatId === String(input.view?.chatId || "")
+                            && initialization.phase === "ready"
+                            && currentChatInitialization(currentInspection) === initialization);
+                        const documentReady = lifecycleReady && (!official || (currentInspection && initialization && currentChatInitialization(currentInspection) === initialization
+                            && initialization.phase === "ready" && tavernScriptRuntimeReady(currentInspection)));
                         if (active && currentEvent && documentReady) {
                             delivery = { lease: currentLease, runtime: currentRuntime, event: currentEvent, token: leaseToken, diagnostics: diagnostics, phase: "starting", busy: false };
                             void deliverWork(delivery);
+                        } else if (active && currentEvent && currentEvent.name === "CHAT_CREATED") {
+                            // Ownership is ready but CHAT_CHANGED has not completed
+                            // yet. Keep the offered creation lease and retry after
+                            // the normal chat announcement finishes.
+                            scheduleClaimRetry(currentLease);
                         }
 				} catch (error) {
 					if (lease !== currentLease) return;
@@ -339,13 +363,33 @@
 				}
 				void claimWork();
 			}
+			function reactivateChat() {
+				if (!runtime || !active || !input) return Promise.resolve();
+				const state = chatInitialization;
+				if (!state || currentChatInitialization() !== state) return Promise.resolve();
+				// The runtime may stay alive while its session is in the background.
+				// Re-announce CHAT_CHANGED when that retained chat becomes current
+				// again so its chat_changed tasks rebuild listeners and instances.
+				if (!foreground || state.activation !== undefined) return Promise.resolve();
+				state.activation = ++activationSequence;
+				state.retries = 0;
+				clearChatInitTimer(state);
+				return announceChat(state).catch(function () {});
+			}
 			return Object.freeze({
 				sync: sync, dispose: dispose,
 				parseMvuMessage: function (message, baseline, lifecycleRevision) {
 					if (!runtime) throw new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行"));
 					return runtime.parseMvuMessage(message, baseline, lifecycleRevision);
 				},
-                setForeground: function (value) { const changed = foreground !== value; foreground = value; if (runtime && runtime.setForeground) runtime.setForeground(value); if (changed && lease) void claimWork(); },
+                setForeground: function (value) {
+					const changed = foreground !== value;
+					foreground = value;
+					if (!value && chatInitialization) chatInitialization.activation = undefined;
+					if (runtime && runtime.setForeground) runtime.setForeground(value);
+					if (changed && lease) void claimWork();
+				},
+				reactivate: reactivateChat,
 				retryMvuLoad: function () { return Boolean(runtime && active && runtime.retryMvuLoad()); },
 				triggerButton: function (scriptId, name) {
 					if (!runtime || !ownershipKnown) return Promise.reject(new Error((globalThis.__dshTavernT?.("scriptExecution.e218d796") ?? "人物卡脚本尚未加载完成")));
@@ -531,6 +575,7 @@
 				hostWindow.__dshTavernSelectedSessionId = sessionId;
 				current = sessionId ? records.get(sessionId) || createRecord(sessionId) : null;
                 if (current && current.execution.setForeground) current.execution.setForeground(tavernMainSessionId(sessions) === sessionId);
+				if (current && typeof current.execution.reactivate === "function") void current.execution.reactivate();
 				if (previous) {
 					// Do not retire from a cached idle view: the settlement-start
 					// notification may still be in flight when navigation happens.

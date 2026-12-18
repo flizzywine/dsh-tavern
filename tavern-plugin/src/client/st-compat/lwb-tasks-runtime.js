@@ -11,6 +11,7 @@ const DEFAULT_ST_EVENTS = Object.freeze({
 	CHAT_CREATED: "CHAT_CREATED",
 });
 
+
 const SCOPES = Object.freeze(["global", "character", "preset"]);
 const TASKJS_BLOCK_RE = /<<taskjs>>([\s\S]*?)<<\/taskjs>>/gi;
 const JSON_NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -135,7 +136,24 @@ function normalizeFloorType(floorType) {
 }
 
 function normalizeTiming(timing) {
-	return String(timing || "after_ai").trim().toLowerCase();
+	const value = String(timing || "after_ai").trim().toLowerCase();
+	if (value === "init" || value === "character_init") return "initialization";
+	if (value === "chat_id_changed") return "chat_changed";
+	return value;
+}
+
+function isChatLifecycleTiming(timing) {
+	const t = normalizeTiming(timing);
+	return t === "initialization" || t === "chat_changed" || t === "chat_created";
+}
+
+function matchesChatLifecycleTrigger(timing, trigger) {
+	const t = normalizeTiming(timing);
+	const lifecycleTrigger = normalizeTiming(trigger);
+	if (lifecycleTrigger === "chat_created") return t === "initialization" || t === "chat_created";
+	if (lifecycleTrigger === "chat_changed") return t === "chat_changed";
+	if (lifecycleTrigger === "initialization") return t === "initialization";
+	return false;
 }
 
 function timingMatchesEvent(configuredTiming, eventKind) {
@@ -280,6 +298,30 @@ function getTasksArrayForScope(ctx, scope, fallbackStore, createIfMissing) {
 	return [];
 }
 
+function createFoundTaskEnvelope(record) {
+	const task = record.task;
+	const envelope = {
+		scope: record.scope,
+		list: record.list,
+		index: record.index,
+		task: task,
+	};
+	if (task && typeof task === "object") {
+		const keys = Object.keys(task);
+		for (let i = 0; i < keys.length; i++) {
+			const key = keys[i];
+			if (Object.prototype.hasOwnProperty.call(envelope, key)) continue;
+			Object.defineProperty(envelope, key, {
+				configurable: true,
+				enumerable: false,
+				get: function () { return task[key]; },
+				set: function (value) { task[key] = value; },
+			});
+		}
+	}
+	return envelope;
+}
+
 /**
  * Return enabled buttonActivated tasks across all scopes for script button-bar integration.
  */
@@ -348,6 +390,11 @@ export function installLwbTasksRuntime(win, options) {
 	const floorListeners = new Set();  // registered via addFloorListener
 	const lastTaskFloor = new Map();   // stableKey -> floor dedup signature
 	const eventSubscriptions = [];     // { source, eventName, handler }
+	let lifecycleEpoch = 0;
+	let lifecycleChat;
+	let lifecycleRuns = new Set();
+	let lifecycleTail = Promise.resolve();
+	let lifecycleActivation;
 	let disposed = false;
 
 	function getCtx() {
@@ -547,6 +594,9 @@ export function installLwbTasksRuntime(win, options) {
 		floorListeners.clear();
 		runningKeys.clear();
 		lastTaskFloor.clear();
+		lifecycleRuns.clear();
+		lifecycleEpoch += 1;
+		lifecycleTail = Promise.resolve();
 	}
 
 	function findTaskRecord(name, scope) {
@@ -794,11 +844,12 @@ export function installLwbTasksRuntime(win, options) {
 			}
 			return lastResult;
 		} finally {
-			runningKeys.delete(stableKey);
+			if (activeInstances.get(stableKey) === instance) runningKeys.delete(stableKey);
 		}
 	}
 
 	async function handleFloorEvent(eventKind) {
+		const token = lifecycleEpoch;
 		if (disposed) return;
 		const ctx = getCtx();
 		const floors = computeFloors(ctx.chat);
@@ -810,16 +861,17 @@ export function installLwbTasksRuntime(win, options) {
 			const entry = listeners[i];
 			if (!entry || entry.instance.disposed || entry.instance.abortSignal.aborted) continue;
 			if (!timingMatchesEvent(entry.timing, eventKind)) continue;
-			const currentFloor = floors[entry.floorType] !== undefined ? floors[entry.floorType] : floors.all;
-			if (entry.interval > 0 && (currentFloor <= 0 || currentFloor % entry.interval !== 0)) continue;
-			const dedupKey = canonicalTiming + ":" + entry.floorType + ":" + currentFloor;
+			// Internal scheduling stays count-based; the native callback index is zero-based.
+			const floorCount = floors[entry.floorType] !== undefined ? floors[entry.floorType] : floors.all;
+			if (entry.interval > 0 && (floorCount <= 0 || floorCount % entry.interval !== 0)) continue;
+			const dedupKey = canonicalTiming + ":" + entry.floorType + ":" + floorCount;
 			if (entry.lastFloorKey === dedupKey) continue;
 			entry.lastFloorKey = dedupKey;
 			try {
 				await entry.cb({
 					timing: canonicalTiming,
 					floors: { all: floors.all, user: floors.user, llm: floors.llm },
-					currentFloor: currentFloor,
+					currentFloor: Math.max(0, floorCount - 1),
 					interval: entry.interval,
 					floorType: entry.floorType,
 				});
@@ -831,10 +883,11 @@ export function installLwbTasksRuntime(win, options) {
 			const scope = SCOPES[s];
 			const list = getTasksArrayForScope(ctx, scope, fallbackStore, false);
 			for (let i = 0; i < list.length; i++) {
+				if (disposed || token !== lifecycleEpoch) return;
 				const task = list[i];
 				if (!task || task.disabled === true) continue;
 				const timing = normalizeTiming(task.triggerTiming || "after_ai");
-				if (timing === "initialization" || timing === "init" || timing === "manual") continue;
+				if (isChatLifecycleTiming(timing) || timing === "manual") continue;
 				const interval = Number(task.interval) || 0;
 				if (interval <= 0) continue;
 				if (!timingMatchesEvent(timing, eventKind)) continue;
@@ -853,29 +906,62 @@ export function installLwbTasksRuntime(win, options) {
 		}
 	}
 
-	async function runInitializationTasks() {
+	async function runLifecycleTasks(trigger, token, dedupe) {
 		if (disposed) return;
 		const ctx = getCtx();
 		for (let s = 0; s < SCOPES.length; s++) {
+			if (disposed || token !== lifecycleEpoch) return;
 			const scope = SCOPES[s];
 			const list = getTasksArrayForScope(ctx, scope, fallbackStore, false);
 			for (let i = 0; i < list.length; i++) {
+				if (disposed || token !== lifecycleEpoch) return;
 				const task = list[i];
 				if (!task || task.disabled === true) continue;
 				const timing = normalizeTiming(task.triggerTiming || "after_ai");
-				if (timing !== "initialization" && timing !== "init") continue;
+				if (!matchesChatLifecycleTrigger(timing, trigger)) continue;
+				const stableKey = scope + ":" + String(task.id || task.name || "unnamed");
+				// A sandbox activation gets at most one run of each task. Refresh
+				// (new sandbox), a real chat switch, or an explicit reset starts a
+				// new epoch and deliberately permits the task to run again.
+				if (dedupe) {
+					if (lifecycleRuns.has(stableKey)) continue;
+					lifecycleRuns.add(stableKey);
+				}
 				try {
 					await executeTaskRecord({ task: task, scope: scope, index: i, list: list });
 				} catch (_) {}
+				if (disposed || token !== lifecycleEpoch) return;
 			}
 		}
 	}
 
-	function handleChatSwitch() {
+	async function runInitializationTasks(trigger = "initialization") {
 		if (disposed) return;
-		resetAllTasks();
-		notifyButtonsChanged();
-		runInitializationTasks().catch(function () {});
+		// Explicit scheduling remains available for callers that already know
+		// their lifecycle phase; the event path below applies per-activation dedupe.
+		return await runLifecycleTasks(trigger, lifecycleEpoch, false);
+	}
+
+	function handleChatSwitch(trigger, activation) {
+		if (disposed) return Promise.resolve();
+		const ctx = getCtx();
+		const chatId = String(ctx && ctx.chatId !== undefined && ctx.chatId !== null ? ctx.chatId : "");
+		if (lifecycleChat !== chatId || (activation !== undefined && lifecycleActivation !== activation)) {
+			lifecycleChat = chatId;
+			lifecycleActivation = activation;
+			// A real chat change, first activation, or explicit executor
+			// reactivation clears old timers, listeners and instances. Repeated
+			// CHAT_CHANGED/MVU retry signals stay deduplicated.
+			resetAllTasks();
+			notifyButtonsChanged();
+		}
+		const token = lifecycleEpoch;
+		const work = async function () {
+			if (disposed || token !== lifecycleEpoch) return;
+			await runLifecycleTasks(trigger, token, true);
+		};
+		lifecycleTail = lifecycleTail.catch(function () {}).then(work);
+		return lifecycleTail;
 	}
 
 	function hasEnabledTask() {
@@ -901,8 +987,10 @@ export function installLwbTasksRuntime(win, options) {
 			[events.MESSAGE_RECEIVED, function () { return handleFloorEvent("message_received"); }],
 			[events.CHARACTER_MESSAGE_RENDERED, function () { return handleFloorEvent("character_message_rendered"); }],
 			[events.USER_MESSAGE_RENDERED, function () { return handleFloorEvent("user_message_rendered"); }],
-			[events.CHAT_CHANGED, handleChatSwitch],
-			[events.CHAT_CREATED, handleChatSwitch],
+			[events.CHAT_CHANGED, function (_chatId, activation) {
+				return handleChatSwitch("chat_changed", activation);
+			}],
+			[events.CHAT_CREATED, function () { return handleChatSwitch("chat_created"); }],
 		];
 		runWithOwner(function () {
 			for (let i = 0; i < bindings.length; i++) {
@@ -972,7 +1060,7 @@ export function installLwbTasksRuntime(win, options) {
 
 		find: function (name, scope) {
 			const record = findTaskRecord(name, scope);
-			return record ? record.task : null;
+			return record ? createFoundTaskEnvelope(record) : null;
 		},
 
 		setCommands: function (name, cmds, setOpts) {
@@ -1021,7 +1109,7 @@ export function installLwbTasksRuntime(win, options) {
 			for (let i = 0; i < allowed.length; i++) {
 				const key = allowed[i];
 				if (Object.prototype.hasOwnProperty.call(props, key)) {
-					record.task[key] = props[key];
+					record.task[key] = key === "triggerTiming" ? normalizeTiming(props[key]) : props[key];
 					if (key === "disabled" || key === "buttonActivated" || key === "name") {
 						buttonRelevant = true;
 					}
@@ -1148,8 +1236,5 @@ export function installLwbTasksRuntime(win, options) {
 	};
 
 	targetWindow.__dshLwbTasksRuntime = controller;
-	if (opts.runInitOnInstall !== false) {
-		runInitializationTasks().catch(function () {});
-	}
 	return controller;
 }

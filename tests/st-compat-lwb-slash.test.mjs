@@ -141,6 +141,100 @@ test('worldbook query & toggle commands: /getcharbook, /getchatbook, /getglobalb
   assert.equal(await h.win.triggerSlash('/world GlobalB'), JSON.stringify(['GlobalB']))
 })
 
+test('/getchatbook lazily creates the chat worldbook using native create/name semantics', async () => {
+  let chatBook = null
+  const creations = []
+  const h = createHarness({
+    chatBook: null,
+    winOverrides: {
+      getChatWorldbookName() {
+        return chatBook
+      },
+      async getOrCreateChatWorldbook(chatName, requestedName) {
+        creations.push(requestedName === undefined ? [chatName] : [chatName, requestedName])
+        chatBook = requestedName || 'AutoChatBook'
+        return chatBook
+      },
+    },
+  })
+
+  assert.equal(await h.win.triggerSlash('/getchatbook create=false'), '')
+  assert.deepEqual(creations, [])
+
+  assert.equal(await h.win.triggerSlash('/getchatbook'), 'AutoChatBook')
+  assert.deepEqual(creations, [['current']])
+  assert.equal(await h.win.triggerSlash('/getchatbook'), 'AutoChatBook')
+  assert.equal(creations.length, 1, 'an existing chat worldbook must not be created again')
+
+  chatBook = null
+  assert.equal(await h.win.triggerSlash('/getchatbook name="Ruby Chat"'), 'Ruby Chat')
+  assert.deepEqual(creations[1], ['current', 'Ruby Chat'])
+
+  chatBook = 'ExistingChatBook'
+  assert.equal(await h.win.triggerSlash('/getchatbook create=false'), 'ExistingChatBook')
+})
+
+test('worldbook slash fields accept numeric positions and camelCase recursion/selective logic aliases', async () => {
+  const h = createHarness({
+    books: {
+      MainBook: [
+        {
+          uid: 10,
+          name: 'output',
+          enabled: true,
+          content: 'analysis',
+          probability: 100,
+          strategy: {
+            type: 'constant',
+            keys: ['output'],
+            keys_secondary: { logic: 'and_any', keys: ['trigger'] },
+            scan_depth: 'same_as_global',
+          },
+          position: { type: 'after_character_definition', role: 'system', depth: 4, order: 100 },
+          recursion: { prevent_incoming: false, prevent_outgoing: false, delay_until: null },
+          effect: { sticky: null, cooldown: null, delay: null },
+        },
+      ],
+    },
+  })
+  const entry = () => h.books.get('MainBook')[0]
+  const positionTypes = [
+    'before_character_definition',
+    'after_character_definition',
+    'before_author_note',
+    'after_author_note',
+    'at_depth',
+    'before_example_messages',
+    'after_example_messages',
+    'outlet',
+  ]
+
+  for (let index = 0; index < positionTypes.length; index += 1) {
+    await h.win.triggerSlash(`/setentryfield file=MainBook uid=10 field=position ${index}`)
+    assert.equal(entry().position.type, positionTypes[index])
+    assert.equal(await h.win.triggerSlash('/getentryfield file=MainBook field=position 10'), positionTypes[index])
+  }
+  await h.win.triggerSlash('/setentryfield file=MainBook uid=10 field=position after_char')
+  assert.equal(entry().position.type, 'after_character_definition')
+
+  await h.win.triggerSlash('/setentryfield file=MainBook uid=10 field=excludeRecursion 1')
+  await h.win.triggerSlash('/setentryfield file=MainBook uid=10 field=preventRecursion 1')
+  assert.equal(entry().recursion.prevent_incoming, true)
+  assert.equal(entry().recursion.prevent_outgoing, true)
+  assert.equal(await h.win.triggerSlash('/getentryfield file=MainBook field=excludeRecursion 10'), 'true')
+  assert.equal(await h.win.triggerSlash('/getentryfield file=MainBook field=preventRecursion 10'), 'true')
+  assert.equal(Object.prototype.hasOwnProperty.call(entry(), 'excluderecursion'), false)
+  assert.equal(Object.prototype.hasOwnProperty.call(entry(), 'preventrecursion'), false)
+
+  await h.win.triggerSlash('/setentryfield file=MainBook uid=10 field=selectiveLogic 2')
+  assert.equal(entry().strategy.keys_secondary.logic, 'not_any')
+  assert.equal(await h.win.triggerSlash('/getentryfield file=MainBook field=selectiveLogic 10'), '2')
+  await h.win.triggerSlash('/setentryfield file=MainBook uid=10 field=selectiveLogic 3')
+  assert.equal(entry().strategy.keys_secondary.logic, 'and_all')
+  await h.win.triggerSlash('/setentryfield file=MainBook uid=10 field=selectiveLogic 0')
+  assert.equal(entry().strategy.keys_secondary.logic, 'and_any')
+})
+
 test('worldbook CRUD & pipeline composition: /findentry, /getentryfield, /setentryfield, /createentry, /deleteentry', async () => {
   const h = createHarness({
     books: {

@@ -236,7 +236,7 @@
 								}
 								return [variables];
 							}
-							await events.emitHost(data.eventId, data.name, suppliedArgs);
+							await events.emitHost(data.eventId, data.name, suppliedArgs, data.chatActivation);
 							return suppliedArgs;
 						} finally {
 							const endingId = String(data.eventId || "");
@@ -644,12 +644,12 @@
 				if (state.worldbook && (name === "current" || name === state.worldbook.name)) {
                     const access = state.worldbook.resourceAccess;
                     // A copy from an earlier write is checked by version; only a changed book comes back whole.
-                    if (!access) return state.worldbook.version ? await freshWorldbook(state.worldbook.name) : copy(state.worldbook.entries || []);
+                    if (!access) return state.worldbook.version ? copy((await freshWorldbook(state.worldbook.name)).entries || []) : copy(state.worldbook.entries || []);
                     const book = await resources.readAsync(access);
                     if (state.worldbook?.resourceAccess?.token === access.token) state.worldbook = copy(book);
                     return copy(book && book.entries || []);
                 }
-				return await freshWorldbook(name);
+				return copy((await freshWorldbook(name)).entries || []);
 			};
 			function legacyWorldbookEntry(entry, index) {
 				const extra = entry.extra || {};
@@ -702,10 +702,6 @@
 					return entry;
 				});
 			}
-			function fullWorldbook(worldbook) {
-				state.worldbook = copy(worldbook);
-				return copy(state.worldbook.entries || []);
-			}
 			// Send only the entries that differ from the version read; a large book is not uploaded again.
 			async function writeWorldbook(name, entries, current, version) {
 				const next = worldbookPayload(entries), before = new Map(), seen = new Set(), upserts = [];
@@ -722,22 +718,23 @@
 				const book = result.worldbook, byUid = new Map(current.map(function (entry) { return [String(entry.uid), entry]; }));
 				for (const entry of book.changed || []) byUid.set(String(entry.uid), entry);
 				const written = (book.uids || []).map(function (uid) { return byUid.get(String(uid)); });
-				if (written.some(function (entry) { return !entry; })) return await freshWorldbook(name);
-				return fullWorldbook({ name: book.name, version: book.version, entries: written });
+				if (written.some(function (entry) { return !entry; })) return copy((await freshWorldbook(name)).entries || []);
+				return copy(written);
 			}
 			async function freshWorldbook(name) {
 				const held = state.worldbook && state.worldbook.name === name && state.worldbook.version && Array.isArray(state.worldbook.entries) ? state.worldbook : null;
 				const result = await call("getTavernHelperWorldbook", held ? { name: name, knownVersion: held.version } : { name: name });
-				if (held && result.worldbook && result.worldbook.unchanged && result.worldbook.version === held.version) { state.worldbook = held; return copy(held.entries); }
-				return fullWorldbook(result.worldbook);
+				if (held && result.worldbook?.unchanged && result.worldbook.version === held.version) return held;
+				if (!result.named) state.worldbook = copy(result.worldbook);
+				return result.worldbook;
 			}
 			window.replaceWorldbook = async function (name, entries) {
 				const current = await freshWorldbook(name);
-				await writeWorldbook(name, entries, current, state.worldbook.version);
+				await writeWorldbook(name, entries, current.entries, current.version);
 			};
 			window.updateWorldbookWith = async function (name, updater) {
 				if (typeof updater !== "function") throw new TypeError((globalThis.__dshTavernT?.("helperBootstrap.55c07251") ?? "世界书更新器必须是函数"));
-				const current = await freshWorldbook(name), version = state.worldbook.version, draft = copy(current);
+				const { entries: current, version } = await freshWorldbook(name), draft = copy(current);
 				const next = await updater(draft);
 				return await writeWorldbook(name, next === undefined ? draft : next, current, version);
 			};
@@ -795,10 +792,10 @@
 				if (!resolveCompanionScriptsReady) return;
 				const resolve = resolveCompanionScriptsReady;
 				resolveCompanionScriptsReady = null;
-				if (window.__dshLwbTasksRuntime && typeof window.__dshLwbTasksRuntime.runInitializationTasks === "function") {
-					withScript(LWB_TASK_SCRIPT_ID, function () { return window.__dshLwbTasksRuntime.runInitializationTasks(); })
-						.then(function () { reportSubscriptions(); }, function () { reportSubscriptions(); });
-				}
+				// Companion readiness reports subscriptions only. Creation tasks
+				// wait for the host-confirmed CHAT_CREATED lifecycle event, and
+				// CHAT_CHANGED owns each activation's switch tasks.
+				reportSubscriptions();
 				resolve();
 			};
 			window.__dshTavernHelperSetCurrentScript = function (scriptId) { if (scriptsById[String(scriptId)]) currentScriptId = String(scriptId); };

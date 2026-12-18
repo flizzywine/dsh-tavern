@@ -1,0 +1,468 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, unlink } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { Readable, Writable } from 'node:stream'
+import test from 'node:test'
+
+import { createCardEditor } from '../tavern-plugin/lib/domain/card-editor.js'
+import { createCardPreparation } from '../tavern-plugin/lib/domain/card-preparation.js'
+import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
+import { cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
+import { createCardStorage } from '../tavern-plugin/lib/card-storage.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
+import { createStCompatGateway } from '../tavern-plugin/lib/st-compat/http-gateway.js'
+import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
+
+const CARD_PATH = 'cards/lock.json'
+const CARD_FILE = 'resources/' + CARD_PATH
+const SESSION_ID = 'session-card-lock'
+const CHAT_ID = 'chat-card-lock'
+const CARD_AVATAR = 'Lock Test.png'
+const KEEP_PACK = '11111111-1111-4111-8111-111111111111'
+
+const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+async function deadline(promise, milliseconds, label) {
+  let timer
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timeout: ${label}`)), milliseconds) }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function createMockResponse() {
+  const chunks = []
+  const res = new Writable({
+    write(chunk, _enc, cb) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+      cb()
+    },
+  })
+  res.statusCode = 0
+  res.headers = {}
+  res.writeHead = (status, headers = {}) => {
+    res.statusCode = status
+    for (const [key, value] of Object.entries(headers)) res.headers[key.toLowerCase()] = value
+  }
+  res.getText = () => Buffer.concat(chunks).toString('utf8')
+  res.getJson = () => JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  return res
+}
+
+function createGatewayFetch(gateway) {
+  return async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : (input?.url || String(input))
+    const method = (init.method || 'GET').toUpperCase()
+    const headers = {}
+    const rawHeaders = init.headers || {}
+    if (typeof rawHeaders.forEach === 'function') rawHeaders.forEach((value, key) => { headers[key.toLowerCase()] = value })
+    else for (const [key, value] of Object.entries(rawHeaders)) headers[key.toLowerCase()] = value
+    let body = Buffer.alloc(0)
+    if (init.body !== undefined && init.body !== null) body = Buffer.isBuffer(init.body) ? init.body : Buffer.from(String(init.body), 'utf8')
+    const req = Readable.from(body.length ? [body] : [])
+    req.method = method
+    req.url = url.startsWith('http') ? new URL(url).pathname + new URL(url).search : url
+    req.headers = headers
+    const res = createMockResponse()
+    const handled = await gateway.handleRequest(req, res)
+    if (!handled) {
+      return {
+        ok: false,
+        status: 404,
+        text: async () => 'Not Found',
+        json: async () => ({ error: 'Not Found' }),
+        clone() { return this },
+      }
+    }
+    const text = res.getText()
+    const response = () => ({
+      ok: res.statusCode >= 200 && res.statusCode < 300,
+      status: res.statusCode,
+      headers: res.headers,
+      text: async () => text,
+      json: async () => JSON.parse(text),
+      clone: () => response(),
+    })
+    return response()
+  }
+}
+
+async function createFixture(t) {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-card-lock-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const profileData = createProfileDataStore({ dataRoot })
+  const fileResources = createFileResourceStore({ dataRoot })
+  await fileResources.ensure()
+  const preparation = createCardPreparation({ id: () => 'card-lock', now: () => 1000 })
+  const workspace = preparation.create({
+    kind: 'import',
+    payload: {
+      spec: 'chara_card_v3',
+      spec_version: '3.0',
+      data: {
+        name: 'Lock Test',
+        description: 'before',
+        personality: 'steady',
+        scenario: 'test',
+        first_mes: 'hello',
+        mes_example: '',
+        creator: 'Original creator',
+        character_version: 'v1',
+        tags: ['original'],
+        extensions: {
+          keep: 'yes',
+          dsh_tavern: { schemaVersion: 1, assetBindings: { boundPackIds: [KEEP_PACK] }, protected: true },
+          regex_scripts: [{ id: 'rx', scriptName: 'Rx', findRegex: 'a', replaceString: 'b' }],
+        },
+      },
+    },
+  })
+  workspace.meta.id = 'card-lock'
+  await fileResources.writeWorking(CARD_PATH, JSON.stringify(workspace, null, 2))
+  const cardStorage = createCardStorage({ dataRoot, profileData })
+  const revisions = new Map()
+  const hooks = {}
+  let updateCard
+  updateCard = createCardEditor({
+    readCardWorkspace: cardPath => cardStorage.readWorkspace(cardPath),
+    cardPreparation: preparation,
+    fileResources,
+    bumpCardProjectionRevision: async cardPath => {
+      revisions.set(cardPath, (revisions.get(cardPath) || 0) + 1)
+      await hooks.afterWrite?.(cardPath)
+    },
+    syncCardName: async () => {},
+    cardRevision: async cardPath => revisions.get(cardPath) || 0,
+    withCardLock: async (cardId, edit) => {
+      await hooks.beforeCardLock?.(cardId)
+      return await cardStorage.withCardLock(cardId, edit)
+    },
+    cardAssetWorkspaceRevision: () => 'asset-v1',
+  })
+
+  const initial = await cardStorage.readWorkspace(CARD_PATH)
+  const chats = new Map([[SESSION_ID, {
+    id: CHAT_ID,
+    sessionId: SESSION_ID,
+    title: 'Card Lock',
+    cardPath: CARD_PATH,
+    cardName: 'Lock Test',
+    _storageRevision: 1,
+    cardDefinitionSnapshot: structuredClone(initial.raw.data),
+    cardContentDigest: cardContentDigest(initial.raw.data),
+    messages: [],
+  }]])
+  function patchChat(chatId, expectedRevision, changes) {
+    for (const chat of chats.values()) {
+      if (chat.id !== chatId) continue
+      assert.equal(chat._storageRevision, expectedRevision)
+      for (const change of changes) {
+        let target = chat
+        for (let index = 0; index < change.path.length - 1; index += 1) target = target[change.path[index]]
+        if (change.op === 'set') target[change.path.at(-1)] = structuredClone(change.value)
+        else if (change.op === 'delete') delete target[change.path.at(-1)]
+      }
+      chat._storageRevision += 1
+      return { id: chat.id, _storageRevision: chat._storageRevision }
+    }
+    return null
+  }
+  const gateway = createStCompatGateway({
+    dataRoot,
+    listCards: async () => [{ path: CARD_PATH, name: 'Lock Test', createdAt: 1, updatedAt: 2 }],
+    readCardWorkspace: async cardPath => await cardStorage.readWorkspace(cardPath).catch(() => undefined),
+    presentCardText: async cardPath => {
+      await hooks.beforeFullCardDoc?.(cardPath)
+      const card = await cardStorage.readWorkspace(cardPath).catch(() => undefined)
+      return card ? { document: structuredClone(card.raw) } : null
+    },
+    updateCard,
+    withCardLock: cardStorage.withCardLock,
+    chatForSession: async sessionId => chats.get(sessionId) || null,
+    patchChat,
+    listSessions: async () => Array.from(chats.values()).map(chat => ({
+      id: chat.id,
+      sessionId: chat.sessionId,
+      cardPath: chat.cardPath,
+      cardName: chat.cardName,
+      messageCount: chat.messages.length,
+    })),
+  })
+  const fetch = createGatewayFetch(gateway)
+  const readRaw = async () => JSON.parse(await readFile(path.join(dataRoot, CARD_FILE), 'utf8')).raw
+  const replaceRaw = async (mutate) => {
+    const current = JSON.parse(await readFile(path.join(dataRoot, CARD_FILE), 'utf8'))
+    await mutate(current)
+    await fileResources.writeWorking(CARD_PATH, JSON.stringify(current, null, 2))
+  }
+  const merge = async body => {
+    const response = await fetch('/api/characters/merge-attributes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DSH-Tavern-Session-Id': SESSION_ID },
+      body: JSON.stringify({ avatar: CARD_AVATAR, ...body }),
+    })
+    return { response, body: await response.json() }
+  }
+  return {
+    dataRoot, profileData, fileResources, cardStorage, preparation, updateCard, revisions, hooks,
+    chats, gateway, fetch, readRaw, replaceRaw, merge,
+    openHelper(record) {
+      const card = structuredClone(initial.raw.data)
+      const run = helperHostHarness({
+        sessionId: SESSION_ID,
+        chatId: CHAT_ID,
+        playerName: 'Tester',
+        characterName: 'Lock Test',
+        character: { name: 'Lock Test', path: CARD_PATH, avatar: CARD_AVATAR, description: card.description, data: card },
+        messages: [],
+      }, {
+        fetch: async (url, init = {}) => {
+          record?.push({ url: String(url), init })
+          return await fetch(url, init)
+        },
+      })
+      return run
+    },
+  }
+}
+
+test('compatible card save first releases ordinary edits without reentering the card lock', async t => {
+  const fixture = await createFixture(t)
+  const gate = deferred()
+  const entered = deferred()
+  let armed = true
+  fixture.hooks.beforeFullCardDoc = async () => {
+    if (!armed) return
+    armed = false
+    entered.resolve()
+    await gate.promise
+  }
+
+  const compatible = fixture.merge({ data: { extensions: { fromCompatible: { enabled: true } } } })
+  await deadline(entered.promise, 1000, 'compatible save enters critical section')
+  const ordinary = fixture.updateCard(CARD_PATH, { description: 'ordinary body' })
+  const ordinaryOutcome = ordinary.then(value => ({ value }), error => ({ error }))
+  await sleep(25)
+  const early = await Promise.race([ordinaryOutcome, sleep(0).then(() => null)])
+  assert.equal(early, null, 'ordinary edit must wait behind the transaction, not fail with LOCK_REENTRY: '
+    + (early?.error?.stack || early?.error?.message || ''))
+  gate.resolve()
+
+  const [{ response, body }, edit] = await deadline(Promise.all([compatible, ordinary]), 2000, 'both card edits complete')
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(body.ok, true)
+  assert.equal(edit.changed, true)
+  const raw = await fixture.readRaw()
+  assert.equal(raw.data.description, 'ordinary body')
+  assert.deepEqual(raw.data.extensions.fromCompatible, { enabled: true })
+  assert.deepEqual(raw.data.extensions.dsh_tavern, {
+    schemaVersion: 1,
+    assetBindings: { boundPackIds: [KEEP_PACK] },
+    protected: true,
+  })
+})
+
+test('ordinary card edit first and compatible save serialize in path-then-card lock order', async t => {
+  const fixture = await createFixture(t)
+  const gate = deferred()
+  const entered = deferred()
+  let armed = true
+  fixture.hooks.afterWrite = async () => {
+    if (!armed) return
+    armed = false
+    entered.resolve()
+    await gate.promise
+  }
+
+  const ordinary = fixture.updateCard(CARD_PATH, { description: 'ordinary first' })
+  await deadline(entered.promise, 1000, 'ordinary edit enters critical section')
+  let compatibleSettled = false
+  const compatible = fixture.merge({ data: { extensions: { afterOrdinary: true } } })
+  compatible.then(() => { compatibleSettled = true }, () => { compatibleSettled = true })
+  await sleep(25)
+  assert.equal(compatibleSettled, false, 'compatible save must wait for the path queue and owner lock')
+  gate.resolve()
+
+  const [edit, { response, body }] = await deadline(Promise.all([ordinary, compatible]), 2000, 'both ordered edits complete')
+  assert.equal(edit.changed, true)
+  assert.equal(response.status, 200, JSON.stringify(body))
+  const raw = await fixture.readRaw()
+  assert.equal(raw.data.description, 'ordinary first')
+  assert.equal(raw.data.extensions.afterOrdinary, true)
+})
+
+test('repeated concurrent ordinary and compatible card saves never LOCK_REENTRY and keep all changes', async t => {
+  const fixture = await createFixture(t)
+  const edits = []
+  for (let index = 0; index < 6; index += 1) {
+    edits.push(fixture.updateCard(CARD_PATH, { description: `description-${index}` }))
+    edits.push(fixture.merge({ data: { extensions: { [`compat_${index}`]: index } } }))
+  }
+  const results = await deadline(Promise.all(edits), 5000, 'concurrent card edits')
+  const responses = results.filter(value => value && value.response)
+  assert.equal(responses.length, 6)
+  for (const { response, body } of responses) {
+    assert.equal(response.status, 200, JSON.stringify(body))
+    assert.equal(body.ok, true)
+  }
+  const raw = await fixture.readRaw()
+  assert.match(raw.data.description, /^description-[0-5]$/)
+  for (let index = 0; index < 6; index += 1) assert.equal(raw.data.extensions[`compat_${index}`], index)
+  assert.equal(raw.data.extensions.keep, 'yes')
+})
+
+test('card lock failures release the path queue and stale identities are rejected after waiting', async t => {
+  await t.test('failed edit releases both the card lock and path queue', async t => {
+    const fixture = await createFixture(t)
+    await assert.rejects(fixture.updateCard(CARD_PATH, { tags: 'not-an-array' }))
+    const next = await fixture.updateCard(CARD_PATH, { description: 'after failure' })
+    assert.equal(next.changed, true)
+    assert.equal((await fixture.readRaw()).data.description, 'after failure')
+  })
+
+  await t.test('revision conflict is preserved and the next edit still runs', async t => {
+    const fixture = await createFixture(t)
+    const revision = fixture.revisions.get(CARD_PATH) || 0
+    await fixture.updateCard(CARD_PATH, { description: 'revision one' }, undefined, undefined, { expectedRevision: revision })
+    await assert.rejects(
+      fixture.updateCard(CARD_PATH, { description: 'stale revision' }, undefined, undefined, { expectedRevision: revision }),
+      error => error.code === 'REVISION_CONFLICT',
+    )
+    await fixture.updateCard(CARD_PATH, { description: 'revision two' })
+    assert.equal((await fixture.readRaw()).data.description, 'revision two')
+  })
+
+  await t.test('a card replaced while an edit waits is not overwritten', async t => {
+    const fixture = await createFixture(t)
+    const hold = deferred()
+    const held = deferred()
+    const blocker = fixture.cardStorage.withCardLock('card-lock', async () => {
+      held.resolve()
+      await hold.promise
+    })
+    await deadline(held.promise, 1000, 'blocking card lock acquired')
+    const waiting = deferred()
+    let armed = true
+    fixture.hooks.beforeCardLock = async () => {
+      if (!armed) return
+      armed = false
+      waiting.resolve()
+    }
+    const edit = fixture.updateCard(CARD_PATH, { description: 'must not stick' })
+    await deadline(waiting.promise, 1000, 'edit waits for card lock')
+    await fixture.replaceRaw(current => {
+      current.meta.id = 'card-replacement'
+      current.raw.data.description = 'replacement'
+    })
+    hold.resolve()
+    await blocker
+    await assert.rejects(edit, error => error.code === 'CARD_CHANGED')
+    const raw = await fixture.readRaw()
+    assert.equal(raw.data.description, 'replacement')
+  })
+
+  await t.test('a card deleted while an edit waits is rejected without recreating it', async t => {
+    const fixture = await createFixture(t)
+    const hold = deferred()
+    const held = deferred()
+    const blocker = fixture.cardStorage.withCardLock('card-lock', async () => {
+      held.resolve()
+      await hold.promise
+    })
+    await deadline(held.promise, 1000, 'blocking card lock acquired')
+    const waiting = deferred()
+    let armed = true
+    fixture.hooks.beforeCardLock = async () => {
+      if (!armed) return
+      armed = false
+      waiting.resolve()
+    }
+    const edit = fixture.updateCard(CARD_PATH, { description: 'must not resurrect' })
+    await deadline(waiting.promise, 1000, 'edit waits for card lock')
+    await unlink(path.join(fixture.dataRoot, CARD_FILE))
+    hold.resolve()
+    await blocker
+    await assert.rejects(edit, error => error.code === 'CARD_CHANGED')
+    await assert.rejects(readFile(path.join(fixture.dataRoot, CARD_FILE)), error => error.code === 'ENOENT')
+  })
+})
+
+test('extension field saves send only changed extension values and preserve a concurrent body edit', async t => {
+  const fixture = await createFixture(t)
+  const requests = []
+  const run = fixture.openHelper(requests)
+  const ctx = run.window.SillyTavern.getContext()
+  const character = ctx.characters[0]
+  assert.equal(character.data.description, 'before')
+
+  const pending = ctx.writeExtensionField(0, 'rubySettings', { enabled: true })
+  const { response, body } = await fixture.merge({ data: { description: 'ordinary body edit' } })
+  assert.equal(response.status, 200, JSON.stringify(body))
+  assert.equal(await pending, true)
+
+  const raw = await fixture.readRaw()
+  assert.equal(raw.data.description, 'ordinary body edit')
+  assert.deepEqual(raw.data.extensions.rubySettings, { enabled: true })
+  const mergeCalls = requests.filter(call => call.url.includes('/api/characters/merge-attributes'))
+  assert.equal(mergeCalls.length, 1)
+  const payload = JSON.parse(mergeCalls[0].init.body)
+  assert.deepEqual(Object.keys(payload.data), ['extensions'])
+  assert.deepEqual(payload.data.extensions, { rubySettings: { enabled: true } })
+  assert.equal(Object.hasOwn(payload, 'description'), false)
+  assert.equal(Object.hasOwn(payload, 'name'), false)
+  assert.equal(character.data.description, 'before', 'the cached view is not replaced by the save acknowledgement')
+})
+
+test('debounced extension writes coalesce fields and keep recursive merge, array replacement and deletion semantics', async t => {
+  const fixture = await createFixture(t)
+  const requests = []
+  const run = fixture.openHelper(requests)
+  const ctx = run.window.SillyTavern.getContext()
+
+  await ctx.writeExtensionFieldBulk(0, { nested: { a: 1, keep: true }, list: [1, 2, 3], doomed: 'remove me' })
+  assert.equal(requests.length, 1)
+  const first = ctx.writeExtensionFieldBulk(0, { coalescedA: 'a', nested: { a: 2, added: 3 } })
+  const second = ctx.writeExtensionFieldBulk(0, {
+    coalescedB: 'b',
+    list: [9],
+    doomed: '__@@UNSET@@__',
+    safe: 'kept',
+  })
+  assert.deepEqual(await Promise.all([first, second]), [true, true])
+  assert.equal(requests.length, 2, 'rapid extension writes share one debounced request')
+  const payload = JSON.parse(requests[1].init.body)
+  assert.deepEqual(Object.keys(payload.data), ['extensions'])
+  assert.deepEqual(payload.data.extensions, {
+    coalescedA: 'a',
+    coalescedB: 'b',
+    nested: { a: 2, added: 3 },
+    list: [9],
+    doomed: '__@@UNSET@@__',
+    safe: 'kept',
+  })
+  const raw = await fixture.readRaw()
+  assert.deepEqual(raw.data.extensions.nested, { a: 2, keep: true, added: 3 })
+  assert.deepEqual(raw.data.extensions.list, [9])
+  assert.equal(Object.hasOwn(raw.data.extensions, 'doomed'), false)
+  assert.equal(raw.data.extensions.safe, 'kept')
+
+  const evil = JSON.parse('{"__proto__":{"polluted":true},"constructor":"bad","safe":"still safe"}')
+  await ctx.writeExtensionFieldBulk(0, evil)
+  assert.equal(({}).polluted, undefined)
+  assert.equal(Object.hasOwn((await fixture.readRaw()).data.extensions, 'constructor'), false)
+
+  ctx.characters[0].data.description = 'full save still works'
+  assert.equal(await ctx.saveCharacter(), true)
+  assert.equal((await fixture.readRaw()).data.description, 'full save still works')
+})

@@ -109,3 +109,37 @@ st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
 | `/api/backends/chat-completions/{status,generate}` 私网目标 | 允许公网与本机回环（`localhost` / `127.0.0.1` / `::1`），拦截局域网私网 | `stCompatAllowPrivateCompletions`（默认 `false`） | `DSH_TAVERN_ST_COMPAT_ALLOW_PRIVATE_COMPLETIONS=1` |
 | `/api/assets/download` | 仅允许公网地址 | — | — |
 | `/api/secrets/{view,find}` 明文读取 | 默认关闭（返回 `403`，`/api/secrets/settings` 返回 `allowKeysExposure: false`） | `stCompatAllowKeysExposure`（默认 `false`） | `DSH_TAVERN_ST_COMPAT_ALLOW_KEYS_EXPOSURE=1` |
+
+---
+
+## 五、人物卡并发写入契约
+
+- **统一加锁顺序**：人物卡编辑器只允许按「规范路径队列 → 人物卡所有者锁」进入临界区。`updateCard()` 在路径队列内获取卡锁，并在锁内重读工作区、复核 `meta.id`；等待期间被删除、替换或换了身份的卡拒绝写入并保留 `CARD_CHANGED` / `REVISION_CONFLICT` 等显式错误。
+- **共享编辑事务**：`updateCard.withExclusiveEdit(cardPath, work)` 把读取、计算和保存放在同一个事务中，回调收到锁内最新的工作区和已持有路径队列/卡锁的保存函数。`merge-attributes`、`edit`、`edit-attribute`、`rename` 等兼容人物卡写入路由复用这一事务，不再以 `lockHeld` 绕过加锁。失败会释放路径队列和卡锁，后续编辑可以继续。
+- **扩展设置最小补丁**：`SillyTavern.getContext().saveCharacter()` / `saveCharacterDebounced()` 仍提交完整人物卡；`writeExtensionField()` / `writeExtensionFieldBulk()` 只提交实际改动的 `data.extensions` 字段，不重发缓存中的旧正文。待提交字段按卡与聊天身份隔离，并在 250 ms 防抖期间合并；请求成功不会清掉保存期间产生的新修改，失败不刷新成功基线。
+- **服务端合并语义**：扩展字段仍经 `/api/characters/merge-attributes` 深度合并；普通对象递归合并、数组整体替换、`__@@UNSET@@__` 删除、原型污染键过滤，以及 `dsh_tavern` 保护均保持不变。会话快照同步继续遵守聊天自身的修订号并发检查，并跳过已经分叉的快照。
+- **验证入口**：`tests/st-card-edit-lock.test.mjs` 使用真实临时目录、`createCardStorage`、`createCardEditor`、HTTP 网关与 Helper 门面，覆盖两个临界区先后顺序、重复并发、失败恢复、身份变化、`REVISION_CONFLICT`、正文与设置同时保存及分叉快照；`tests/st-compat-integration.test.mjs` 覆盖保存期间的新扩展修改和跨卡/跨聊天隔离。
+
+---
+
+## 六、兼容世界书宿主快照与合并
+
+- **读取回执**：`SillyTavern.getContext().loadWorldInfo()` 由宿主返回最新兼容文档及一次性读取快照，包含 `chatId`、`lifecycleRevision`、逻辑名称、`resourceKey`/`source`、当前聊天绑定身份 `binding`、内容摘要 `version` 与基线条目。快照只作为 RPC/WeakMap 回执存在于运行期，不写入世界书文件或 Chat schema；同名索引不能给旧文档借用新基线。
+- **目标解析**：宿主从 `sessionId`、当前聊天和人物卡绑定自行解析世界书资源；多书绑定时用单本书名定位实际来源，不接收客户端路径。同名无法唯一确定、绑定/重绑/解绑、聊天切换或 `lifecycleRevision` 变化时拒绝旧快照。
+- **资源级三路合并**：`saveWorldInfo()` 在对应世界书资源的现有串行队列内重读宿主最新原始文档，再按字段与 UID 合并基线、最新值和提交值：只应用调用者确实修改的字段；其他写入者的新增、删除和修改会保留；同一字段不同值的并发修改返回明确冲突；任何冲突都会在写盘前整体拒绝。无实际变化时成功返回但不重复写盘。
+- **未知字段与格式**：以宿主最新文档为底稿，递归合并对象并保留未识别的顶层字段、条目字段与 `extensions`；数组仍按整体替换处理。`modern()`/`legacy()` 条目投影中正式字段优先于 `extra` 中的旧别名，避免位置、正文等被反向覆盖。
+- **UID 边界**：宿主原生 `saveWorldInfo()` 支持增删合法 UID。本地兼容库比较读取基线，并通过 TavernHelper 条目 API 增删 UID。宿主 stale/拒绝、通信或写盘失败均抛错且不刷新成功基线，成功回执也不会覆盖保存期间产生的较新本地修改。
+- **验证入口**：`tests/helper-native-worldinfo.test.mjs`、`tests/helper-worldbook-api.test.mjs` 与 `tests/fixtures/helper-worldbook-host.mjs` 使用真实临时文件、真实 `createWorldBookLibrary`/`createTavernScriptHostAdapter` 与两个独立 Helper 实例，覆盖不同 UID 并行合并、同 UID 冲突/幂等、其他写入者增删、聊天/生命周期/绑定变化、未知字段、重复保存无额外写盘、失败恢复和异步保存期间继续编辑。
+
+---
+
+## 七、正式建局与任务生命周期
+
+- **宿主确认创建**：只有 `conversationInitialization.start()` 真正发布一个可游玩的新聊天、完成开场处理后，才向脚本主机登记一次创建信号。打开已有聊天、重复调用建局入口、草稿导入、人物卡工作台、开场预览和切换开场白均不登记。信号只保存在主机运行期内存中，按 `sessionId + chatId + eventId` 标识，不新增 Chat 持久字段。
+- **执行权领取**：宿主创建事件复用脚本工作队列的所有权、lease、回执和幂等协议；运行器未就绪、页面未取得执行权或队列正忙时保留待发状态，已领取但未开始的事件可以重新领取，已开始执行的事件不会因超时或重建而重复运行脚本。聊天替换会取消未开始的旧事件，聊天变化会清理过期信号；刷新不会重新消费已完成的创建事件。
+- **事件顺序**：脚本执行器取得所有权并等沙箱订阅就绪后先发出 `CHAT_CHANGED(chatId)`；只有其成功后才提交无参数 `CHAT_CREATED()`。首屏投影失败后重开、首次 `CHAT_CHANGED` 失败后重试均保留创建资格。MVU 强制重试只重发 `CHAT_CHANGED` 的官方重置序列，不再触发创建任务。
+- **互斥触发矩阵**：`initialization` / `init` / `character_init` / `chat_created` 只在 `CHAT_CREATED` 执行；`chat_changed` / `chat_id_changed` 只在 `CHAT_CHANGED` 执行；`after_ai` / `before_user` / `any_message` 只由对应楼层事件触发。安装和 companion-ready 不再自动执行创建任务。
+- **去重与取消**：一次沙箱/聊天访问代次内，每个任务最多启动一次；同一聊天普通重复 `CHAT_CHANGED`（包括 MVU 重试）不清空实例或重复启动，`CHAT_CREATED` 也不重置刚启动的切换任务。真正切换聊天会取消旧活动实例、计时器、监听器并清理已触发记录；切回保留期内的已有聊天时，执行器等待在途工作完成后重新宣布 `CHAT_CHANGED(chatId)`。重试沿用同一访问标识，恢复一次切换任务和楼层监听器。旧异步流程恢复后会检查代次/中止信号，且旧实例的收尾不会删除新实例的运行标记。
+- **纯任务卡**：脚本运行器、服务端视图投影与 `hasScripts`/`requiresBrowser` 都把启用的 `xiaobaix-tasks` 视为需要 Helper 沙箱的条件；即使没有普通 Helper 脚本或官方 MVU，也由合成任务宿主脚本加载任务运行时。viewer 模式仍不启动创建或切换任务。
+- **RUBY 兼容性**：RUBY 卡以 `chat_changed` 任务在任务体内注册 `addFloorListener`，并在第 3/5 条 AI 回复启动分析。刷新后以新的 Helper 激活、或切走再切回仍在保留期内的聊天时，会重跑一次切换任务来恢复监听器，但不重跑创建任务；`addFloorListener` 回调的 `currentFloor` 保持原生 0-based，流式任务完成仍发送 `xiaobaix_streaming_completed`。
+- **验证入口**：`tests/st-compat-chat-creation-lifecycle.test.mjs` 从真实新局初始化登记走到脚本工作队列、执行器所有权和任务计数；`tests/st-compat-lwb-tasks.test.mjs` 覆盖触发矩阵、重复 `CHAT_CHANGED`、真实切换聊天与异步监听器；`tests/session-view-projection.test.mjs` 覆盖没有普通 Helper 脚本时的纯任务卡启用。

@@ -53,6 +53,7 @@ export function initializationFixture(options = {}) {
       presets: { fullSnapshot: async path => { state.presetReads++; state.presetPaths = [...(state.presetPaths || []), path]; await fail('preset'); return structuredClone(path ? { ...state.preset, presetPath: path } : state.preset) } },
       settings: async () => state.settings, emptyCardWorkspace: () => ({ mountedResources: [], draft: {} }),
       id: prefix => prefix + '-' + ++sequence, now: () => 123,
+      onChatCreated: options.onChatCreated,
       native: {
         async wait(id) { trace.push('wait'); await fail('wait'); const target = session(id); return { session: target, agent: { phase: target.phase } } },
         async ensurePrefix(target, text) { trace.push('prefix'); await fail('prefix'); target.prefix ||= text },

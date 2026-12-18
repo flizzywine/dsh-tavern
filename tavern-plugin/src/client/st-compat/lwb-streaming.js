@@ -499,6 +499,8 @@ export function installLwbStreaming(win, options = {}) {
 	}
 
 	const sessions = new Map();
+	const completionTimers = new Set();
+	let generationEpoch = 0;
 	let sessionSeq = 0;
 	let lastSessionId = null;
 	let lastCompletedText = "";
@@ -553,6 +555,8 @@ export function installLwbStreaming(win, options = {}) {
 			startedAt: now,
 			updatedAt: now,
 			completedAt: null,
+			streamingCompletedSent: false,
+			epoch: generationEpoch,
 			abortController: typeof AbortController === "function" ? new AbortController() : null,
 			detachListeners: null,
 		};
@@ -594,6 +598,42 @@ export function installLwbStreaming(win, options = {}) {
 		return lastSessionId;
 	}
 
+	// xiaobaix consumers await this window message after receiving the session id.
+	function emitStreamingCompleted(record) {
+		if (!record || !record.streaming || record.epoch !== generationEpoch || record.streamingCompletedSent || record.status === "running") return;
+		record.streamingCompletedSent = true;
+		const payload = {
+			sessionId: record.id,
+			finalText: record.status === "completed" ? record.text : "",
+			status: record.status,
+		};
+		if (record.error) payload.error = record.error;
+		const message = { type: "xiaobaix_streaming_completed", payload: payload };
+		let timer;
+		const deliver = function () {
+			completionTimers.delete(timer);
+			if (record.epoch !== generationEpoch) return;
+			const targets = [win];
+			try {
+				if (win.parent && win.parent !== win) targets.push(win.parent);
+			} catch (_) {}
+			try {
+				if (win.top && !targets.includes(win.top)) targets.push(win.top);
+			} catch (_) {}
+			for (let i = 0; i < targets.length; i++) {
+				const target = targets[i];
+				try {
+					if (typeof target.dispatchEvent === "function") {
+						const EventCtor = target.MessageEvent || win.MessageEvent || (typeof MessageEvent === "function" ? MessageEvent : null);
+						target.dispatchEvent(EventCtor ? new EventCtor("message", { data: message }) : { type: "message", data: message });
+					}
+				} catch (_) {}
+			}
+		};
+		const schedule = typeof win.setTimeout === "function" ? win.setTimeout.bind(win) : setTimeout;
+		try { timer = schedule(deliver, 0); completionTimers.add(timer); } catch (_) { deliver(); }
+	}
+
 	function stopUnderlyingGeneration(record) {
 		if (!record) return;
 		if (record.detachListeners) {
@@ -620,17 +660,24 @@ export function installLwbStreaming(win, options = {}) {
 		if (!targetId) return false;
 		const record = sessions.get(targetId);
 		if (!record) return false;
+		let wasRunning = false;
 		if (record.status === "running") {
+			wasRunning = true;
 			const now = Date.now();
 			record.status = "cancelled";
 			record.updatedAt = now;
 			record.completedAt = now;
 		}
 		stopUnderlyingGeneration(record);
+		if (wasRunning) emitStreamingCompleted(record);
 		return true;
 	}
 
 	function cleanup() {
+		generationEpoch += 1;
+		const clear = typeof win.clearTimeout === "function" ? win.clearTimeout.bind(win) : clearTimeout;
+		for (const timer of completionTimers) clear(timer);
+		completionTimers.clear();
 		for (const record of sessions.values()) {
 			if (record.status === "running") {
 				const now = Date.now();
@@ -710,13 +757,44 @@ export function installLwbStreaming(win, options = {}) {
 		if (temperature !== undefined) params.temperature = temperature;
 		const maxTokens = parseOptionalNumber(namedArgs.max_tokens ?? namedArgs.maxTokens);
 		if (maxTokens !== undefined && maxTokens > 0) params.max_tokens = Math.floor(maxTokens);
+		const topP = parseOptionalNumber(namedArgs.top_p ?? namedArgs.topP);
+		if (topP !== undefined) params.top_p = topP;
+		const topK = parseOptionalNumber(namedArgs.top_k ?? namedArgs.topK);
+		if (topK !== undefined) params.top_k = Math.floor(topK);
+		const presencePenalty = parseOptionalNumber(namedArgs.presence_penalty ?? namedArgs.presencePenalty);
+		if (presencePenalty !== undefined) params.presence_penalty = presencePenalty;
+		const frequencyPenalty = parseOptionalNumber(namedArgs.frequency_penalty ?? namedArgs.frequencyPenalty);
+		if (frequencyPenalty !== undefined) params.frequency_penalty = frequencyPenalty;
+		const reasoningEffort = namedArgs.reasoning_effort ?? namedArgs.reasoningEffort;
+		if (reasoningEffort !== undefined && String(reasoningEffort).trim() !== "") {
+			params.reasoning_effort = String(reasoningEffort).trim();
+		}
 		if (namedArgs.model !== undefined && String(namedArgs.model).trim() !== "") {
 			params.model = String(namedArgs.model).trim();
 		}
 		return params;
 	}
 
+	function assertNoConnectionOverride(namedArgs) {
+		// Model and endpoint selection belong to DSH; fail instead of silently redirecting a card's request.
+		const overrides = [];
+		const provider = namedArgs.api === undefined || namedArgs.api === null
+			? ""
+			: String(namedArgs.api).trim().toLowerCase();
+		if (provider && provider !== "st") overrides.push("api=" + provider);
+		if (namedArgs.apiurl !== undefined && String(namedArgs.apiurl).trim() !== "") overrides.push("apiurl");
+		if (namedArgs.apipassword !== undefined && String(namedArgs.apipassword).trim() !== "") overrides.push("apipassword");
+		if (parseBoolFlag(namedArgs.net, false)) overrides.push("net");
+		if (overrides.length === 0) return;
+		throw new Error(
+			"DSH Tavern 的生成使用当前会话的模型和 API，不支持连接覆盖参数: "
+			+ overrides.join(", ")
+			+ "。请将 API 渠道设为“酒馆主 API（st）”后重试。"
+		);
+	}
+
 	async function runSessionExecution({ record, nonstream, lock, ctx, invoke, opts }) {
+		record.streaming = !nonstream;
 		if (lock && ctx && typeof ctx.deactivateSendButtons === "function") {
 			try { ctx.deactivateSendButtons(); } catch (_) {}
 		}
@@ -769,6 +847,7 @@ export function installLwbStreaming(win, options = {}) {
 					record.detachListeners = null;
 				}
 				releaseLock();
+				if (!nonstream) emitStreamingCompleted(record);
 			}
 		})();
 
@@ -791,6 +870,7 @@ export function installLwbStreaming(win, options = {}) {
 			namedArgs = {};
 		}
 		promptText = promptText === undefined || promptText === null ? "" : String(promptText);
+		assertNoConnectionOverride(namedArgs);
 
 		const ctx = getStContext(win);
 		const generateRaw = resolveGenerateRawFn(win, ctx);
@@ -888,14 +968,12 @@ export function installLwbStreaming(win, options = {}) {
 		}
 
 		const record = createSessionRecord(namedArgs.id, promptText);
-		const config = Object.assign(
-			{
-				ordered_prompts: expandedPrompts,
-				should_stream: !nonstream,
-				generation_id: record.generationId,
-			},
-			modelParams
-		);
+		const config = {
+			ordered_prompts: expandedPrompts,
+			should_stream: !nonstream,
+			generation_id: record.generationId,
+		};
+		if (Object.keys(modelParams).length > 0) config.custom_api = modelParams;
 
 		return await runSessionExecution({
 			record,
@@ -917,6 +995,7 @@ export function installLwbStreaming(win, options = {}) {
 			namedArgs = {};
 		}
 		promptText = promptText === undefined || promptText === null ? "" : String(promptText);
+		assertNoConnectionOverride(namedArgs);
 
 		const ctx = getStContext(win);
 		const generateFn = resolveGenerateFn(win);
@@ -952,14 +1031,12 @@ export function installLwbStreaming(win, options = {}) {
 			opts,
 			invoke: () => {
 				if (generateFn && (position !== "history" || !generateRawFn)) {
-					const genConfig = Object.assign(
-						{
-							user_input: asRole === "user" ? expandedPrompt : "",
-							should_stream: !nonstream,
-							generation_id: record.generationId,
-						},
-						modelParams
-					);
+					const genConfig = {
+						user_input: asRole === "user" ? expandedPrompt : "",
+						should_stream: !nonstream,
+						generation_id: record.generationId,
+					};
+					if (Object.keys(modelParams).length > 0) genConfig.custom_api = modelParams;
 					if (asRole !== "user" && expandedPrompt) {
 						genConfig.injects = [{
 							role: asRole,
@@ -992,14 +1069,12 @@ export function installLwbStreaming(win, options = {}) {
 						ordered.push({ role: asRole, content: expandedPrompt });
 					}
 				}
-				const rawConfig = Object.assign(
-					{
-						ordered_prompts: ordered,
-						should_stream: !nonstream,
-						generation_id: record.generationId,
-					},
-					modelParams
-				);
+				const rawConfig = {
+					ordered_prompts: ordered,
+					should_stream: !nonstream,
+					generation_id: record.generationId,
+				};
+				if (Object.keys(modelParams).length > 0) rawConfig.custom_api = modelParams;
 				return generateRawFn(rawConfig);
 			},
 		});

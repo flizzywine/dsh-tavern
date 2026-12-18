@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -76,6 +77,7 @@ function createFixtureHost(dataRoot) {
   const cards = new Map()
   const covers = new Map()
   const lockEvents = []
+  const heldCards = new AsyncLocalStorage()
   let lockChain = Promise.resolve()
 
   const initialCard = {
@@ -89,6 +91,8 @@ function createFixtureHost(dataRoot) {
       first_mes: 'Hello!',
       alternate_greetings: ['Alt 1', 'Alt 2'],
       tags: ['fantasy', 'slice-of-life'],
+      creator: 'Original creator',
+      character_version: '1.0',
       extensions: {
         world: 'AliceWorld',
         dsh_tavern: { assetBindings: { boundPackIds: ['pack-1'] }, protected: true },
@@ -131,8 +135,12 @@ function createFixtureHost(dataRoot) {
   })
 
   const withCardLock = async (id, fn) => {
+    const outer = heldCards.getStore() || new Set()
+    if (outer.has(id)) {
+      throw Object.assign(new Error('Card lock reentry'), { code: 'LOCK_REENTRY' })
+    }
     lockEvents.push(`enter:${id}`)
-    const run = lockChain.then(fn)
+    const run = lockChain.then(() => heldCards.run(new Set([...outer, id]), fn))
     lockChain = run.catch(() => {})
     try {
       return await run
@@ -142,24 +150,28 @@ function createFixtureHost(dataRoot) {
   }
 
   const updateCard = async (cardPath, patch, _rev, rawOperations) => {
-    const entry = cards.get(cardPath)
-    if (!entry) throw new Error('Card not found')
-    const raw = structuredClone(entry.raw)
-    if (!raw.data) raw.data = {}
-    if (patch && typeof patch === 'object') {
-      Object.assign(raw.data, structuredClone(patch))
-    }
-    if (Array.isArray(rawOperations)) {
-      for (const op of rawOperations) {
-        if (op.path.startsWith('/data/')) {
-          const key = op.path.slice('/data/'.length)
-          if (op.op === 'remove') delete raw.data[key]
-          else raw.data[key] = structuredClone(op.value)
+    const apply = async () => {
+      const entry = cards.get(cardPath)
+      if (!entry) throw new Error('Card not found')
+      const raw = structuredClone(entry.raw)
+      if (!raw.data) raw.data = {}
+      if (patch && typeof patch === 'object') {
+        Object.assign(raw.data, structuredClone(patch))
+      }
+      if (Array.isArray(rawOperations)) {
+        for (const op of rawOperations) {
+          if (op.path.startsWith('/data/')) {
+            const key = op.path.slice('/data/'.length)
+            if (op.op === 'delete') delete raw.data[key]
+            else raw.data[key] = structuredClone(op.value)
+          }
         }
       }
+      entry.raw = raw
+      return { changed: true, card: { path: cardPath, name: raw.data.name } }
     }
-    entry.raw = raw
-    return { changed: true, card: { path: cardPath, name: raw.data.name } }
+    const cardId = cards.get(cardPath)?.meta?.id
+    return cardId ? await withCardLock(cardId, apply) : await apply()
   }
 
   const patchChat = async (chatId, expectedRev, changes) => {
@@ -342,10 +354,13 @@ test('characters: all 13 routes, merge-attributes semantics, dsh_tavern protecti
     assert.equal(mergeBody.snapshotSynced, true)
     assert.equal(mergeBody.storageRevision, revBefore + 1)
     assert.ok(lockEvents.includes('enter:card-alice'))
+    assert.equal(lockEvents.filter((event) => event === 'enter:card-alice').length, 1, 'merge-attributes must not reenter the card lock')
 
     const updatedRaw = cards.get('cards/alice.json').raw
     assert.equal(updatedRaw.data.description, 'Updated desc')
     assert.deepEqual(updatedRaw.data.alternate_greetings, ['Only One'])
+    assert.equal(updatedRaw.data.creator, 'Original creator')
+    assert.equal(updatedRaw.data.character_version, '1.0')
     assert.deepEqual(updatedRaw.data.extensions.regex_scripts, [{ id: 'r2', scriptName: 'NewRegex', findRegex: 'x', replaceString: 'y' }])
     assert.deepEqual(updatedRaw.data.extensions.nested, { keep: 1, change: 'new', added: 42 })
     assert.deepEqual(updatedRaw.data.extensions.dsh_tavern, { assetBindings: { boundPackIds: ['pack-1'] }, protected: true })

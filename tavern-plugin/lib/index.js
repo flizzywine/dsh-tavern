@@ -1443,7 +1443,10 @@ export async function apply(ctx, config) {
       }
     },
     diagnostics: mvuDiagnostics,
-    hasScripts: async function (chat) { return hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts) },
+    hasScripts: async function (chat) {
+      const extensions = await readCardExtensions(chat.cardPath, chat)
+      return hasTavernScriptRuntime(chat, extensions?.helperScripts, extensions)
+    },
     isPlayChat: function (chat) { return groupOfMode(chat.mode) === 'play' }
   })
 
@@ -1772,6 +1775,7 @@ export async function apply(ctx, config) {
       }
     },
     workbenchTaskForChat: chat => pluginApi.workbenchTasks.forChat(chat),
+    onChatCreated: ({ sessionId, chatId }) => tavernScriptHostAdapter.registerChatCreated(sessionId, chatId),
     pluginDataStore,
     presets: runtimePresets,
     settings: readTavernSettings,
@@ -2857,7 +2861,10 @@ export async function apply(ctx, config) {
     requests: async chat => (await modelRequestLog.evidence(chat.id)).requests,
     requestIndex: async chat => chat ? await modelRequestLog.list(chat.id) : [],
     native: readNativeEvents,
-    requiresBrowser: async chat => hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts),
+    requiresBrowser: async chat => {
+      const extensions = await readCardExtensions(chat.cardPath, chat)
+      return hasTavernScriptRuntime(chat, extensions?.helperScripts, extensions)
+    },
     runHeadless: fn => sessionPatch.runHeadless(fn),
     setSystemAppend: (sessionId, value) => {
       if (!sessionId) return
@@ -3310,7 +3317,13 @@ export async function apply(ctx, config) {
       const loaded = await dispatch('loadTavernWorldInfo', { name, sessionId }).catch(() => null)
       const expectedWorldInfo = loaded?.worldInfo
       if (!expectedWorldInfo) return false
-      const result = await dispatch('saveTavernWorldInfo', { name, worldInfo: data, expectedWorldInfo, sessionId })
+      const result = await dispatch('saveTavernWorldInfo', {
+        name,
+        worldInfo: data,
+        expectedWorldInfo,
+        expectedSnapshot: loaded?.snapshot,
+        sessionId,
+      })
       return Boolean(result && result.updated !== false)
     },
     getModelCatalog: async sessionId => (await dispatch('getTavernModelCatalog', { sessionId }).catch(() => ({}))).models || [],

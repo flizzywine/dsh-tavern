@@ -558,6 +558,41 @@ function installStVirtualContext(options) {
 		return current;
 	}
 
+	function syncCharacterToVirtualDom(character) {
+		try {
+			const hostWin = (win.parent && win.parent !== win) ? win.parent : win;
+			const bridge = hostWin && hostWin.__dshStVirtualDomBridge;
+			if (bridge && typeof bridge.sync === "function") {
+				bridge.sync({ character: character }, { window: hostWin, document: hostWin.document });
+			}
+		} catch (_) {}
+	}
+
+	async function postCharacterUpdate(payload, headers) {
+		const response = await win.fetch("/api/characters/merge-attributes", {
+			method: "POST",
+			headers: headers,
+			body: JSON.stringify(payload)
+		});
+		if (response && response.ok) {
+			let body = null;
+			try {
+				if (typeof response.clone === "function") body = await response.clone().json();
+				else if (typeof response.json === "function") body = await response.json();
+			} catch (_) {}
+			return body;
+		}
+		if (response && response.status === 404) {
+			const fallback = await win.fetch("/api/characters/edit", {
+				method: "POST",
+				headers: headers,
+				body: JSON.stringify(payload)
+			});
+			if (fallback && fallback.ok) return null;
+		}
+		throw new Error("保存角色卡失败: HTTP " + String(response && response.status || "unknown"));
+	}
+
 	async function saveCharacter() {
 		const current = buildCurrentCharacterView();
 		if (!current) return false;
@@ -583,40 +618,9 @@ function installStVirtualContext(options) {
 			const headers = typeof facade.getRequestHeaders === "function"
 				? facade.getRequestHeaders()
 				: { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" };
-			const response = await win.fetch("/api/characters/merge-attributes", {
-				method: "POST",
-				headers: headers,
-				body: JSON.stringify(payload)
-			});
-			if (response && response.ok) {
-				try {
-					const hostWin = (win.parent && win.parent !== win) ? win.parent : win;
-					const bridge = hostWin && hostWin.__dshStVirtualDomBridge;
-					if (bridge && typeof bridge.sync === "function") {
-						let updatedCard = payload;
-						if (typeof response.clone === "function") {
-							const body = await response.clone().json().catch(function () { return null; });
-							if (body && body.card && typeof body.card === "object") updatedCard = body.card;
-						} else if (typeof response.json === "function") {
-							const body = await response.json().catch(function () { return null; });
-							if (body && body.card && typeof body.card === "object") updatedCard = body.card;
-						}
-						bridge.sync({ character: updatedCard }, { window: hostWin, document: hostWin.document });
-					}
-				} catch (_) {}
-				return true;
-			}
-			if (response && response.status === 404) {
-				const fallback = await win.fetch("/api/characters/edit", {
-					method: "POST",
-					headers: headers,
-					body: JSON.stringify(payload)
-				});
-				if (fallback && fallback.ok) {
-					return true;
-				}
-			}
-			throw new Error("保存角色卡失败: HTTP " + String(response && response.status || "unknown"));
+			const body = await postCharacterUpdate(payload, headers);
+			syncCharacterToVirtualDom(body && body.card && typeof body.card === "object" ? body.card : payload);
+			return true;
 		}
 		return false;
 	}
@@ -635,6 +639,99 @@ function installStVirtualContext(options) {
 					function (result) { for (const w of waiters) w.resolve(result); },
 					function (error) { for (const w of waiters) w.reject(error); }
 				);
+			}, 250);
+		});
+	}
+
+	// Extension writes carry only the changed extension fields. They travel
+	// through their own per-card/chat queue so an acknowledgement can never
+	// clear a newer edit made while that request was in flight.
+	const extensionPatchStates = new Map();
+	const extensionPatchUnsafeKeys = new Set(["__proto__", "constructor", "prototype"]);
+	function extensionTargetIdentity(character) {
+		return String(character && (character.path || character.avatar || character.name) || "");
+	}
+	function extensionTargetKey(character, headers) {
+		const state = context() || {};
+		const session = String(headers["X-DSH-Tavern-Session-Id"] || state.sessionId || "");
+		return JSON.stringify([session, String(state.chatId || ""), String(state.lifecycleRevision || 0), extensionTargetIdentity(character)]);
+	}
+	function syncSavedExtensionTarget(state) {
+		const now = context() || {};
+		if (String(now.chatId || "") !== state.chatId || String(now.lifecycleRevision || 0) !== state.lifecycleRevision) return;
+		const current = buildCurrentCharacterView();
+		if (!current || extensionTargetIdentity(current) !== state.cardIdentity) return;
+		syncCharacterToVirtualDom(current);
+	}
+	async function flushExtensionPatchState(state) {
+		if (state.saving || state.pending.size === 0) return;
+		state.saving = true;
+		const fields = {};
+		for (const [key, value] of state.pending) fields[key] = value;
+		state.pending.clear();
+		const waiters = state.waiters.splice(0);
+		try {
+			await postCharacterUpdate({ avatar: state.avatar, data: { extensions: fields } }, state.headers);
+			if (state.pending.size === 0) syncSavedExtensionTarget(state);
+			for (const waiter of waiters) waiter.resolve(true);
+		} catch (error) {
+			for (const waiter of waiters) waiter.reject(error);
+		} finally {
+			state.saving = false;
+			if (state.pending.size > 0) {
+				if (state.timer !== null) clearTimeout(state.timer);
+				state.timer = setTimeout(function () {
+					state.timer = null;
+					void flushExtensionPatchState(state);
+				}, 0);
+			} else if (state.waiters.length === 0 && state.timer === null) {
+				if (extensionPatchStates.get(state.key) === state) extensionPatchStates.delete(state.key);
+			}
+		}
+	}
+	function queueExtensionFields(characterId, fields) {
+		const chars = facade.characters || [];
+		const target = chars[Number(characterId) || 0] || chars[0];
+		if (!target || !fields || typeof fields !== "object") return false;
+		if (!target.data) target.data = {};
+		if (!target.data.extensions || typeof target.data.extensions !== "object") target.data.extensions = {};
+		const headers = typeof facade.getRequestHeaders === "function"
+			? facade.getRequestHeaders()
+			: { "Content-Type": "application/json", "X-CSRF-Token": "dsh-tavern" };
+		const state = context() || {};
+		const key = extensionTargetKey(target, headers);
+		let patchState = extensionPatchStates.get(key);
+		if (!patchState) {
+			patchState = {
+				key: key,
+				avatar: target.avatar || target.path || target.name || "",
+				headers: Object.assign({}, headers),
+				cardIdentity: extensionTargetIdentity(target),
+				chatId: String(state.chatId || ""),
+				lifecycleRevision: String(state.lifecycleRevision || 0),
+				pending: new Map(),
+				waiters: [],
+				timer: null,
+				saving: false
+			};
+			extensionPatchStates.set(key, patchState);
+		}
+		let added = false;
+		for (const [rawKey, rawValue] of Object.entries(fields)) {
+			const field = String(rawKey);
+			if (!field || extensionPatchUnsafeKeys.has(field)) continue;
+			const value = safeCopy(rawValue);
+			target.data.extensions[field] = safeCopy(value);
+			patchState.pending.set(field, value);
+			added = true;
+		}
+		if (!added) return Promise.resolve(false);
+		return new Promise(function (resolve, reject) {
+			patchState.waiters.push({ resolve: resolve, reject: reject });
+			if (patchState.timer !== null) clearTimeout(patchState.timer);
+			patchState.timer = setTimeout(function () {
+				patchState.timer = null;
+				void flushExtensionPatchState(patchState);
 			}, 250);
 		});
 	}
@@ -867,23 +964,15 @@ function installStVirtualContext(options) {
 	}
 
 	async function writeExtensionField(characterId, key, value) {
-		const chars = facade.characters || [];
-		const target = chars[Number(characterId) || 0] || chars[0];
-		if (!target) return;
-		if (!target.data) target.data = {};
-		if (!target.data.extensions || typeof target.data.extensions !== "object") target.data.extensions = {};
-		target.data.extensions[String(key)] = safeCopy(value);
-		await saveCharacterDebounced();
+		const field = String(key);
+		if (!field) return false;
+		const fields = {};
+		Object.defineProperty(fields, field, { value: value, enumerable: true, configurable: true, writable: true });
+		return await queueExtensionFields(characterId, fields);
 	}
 
 	async function writeExtensionFieldBulk(characterId, fields) {
-		const chars = facade.characters || [];
-		const target = chars[Number(characterId) || 0] || chars[0];
-		if (!target || !fields || typeof fields !== "object") return;
-		if (!target.data) target.data = {};
-		if (!target.data.extensions || typeof target.data.extensions !== "object") target.data.extensions = {};
-		for (const [k, v] of Object.entries(fields)) target.data.extensions[k] = safeCopy(v);
-		await saveCharacterDebounced();
+		return await queueExtensionFields(characterId, fields);
 	}
 
 	// Ensure win.tavern_events is populated from the canonical ST_TAVERN_EVENTS registry.

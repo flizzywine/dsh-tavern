@@ -383,6 +383,7 @@ export function createWorldBookLibrary(options = {}) {
       if (current.available !== true) throw new Error('绑定的世界书不存在，请重新绑定或解绑')
       localSources = current.kind === 'multiple' ? current.books.map(book => book.source) : current.source ? [current.source] : []
     }
+    if (chat?.chatWorldbookSource) localSources.push(chat.chatWorldbookSource)
     const sources = [], identities = new Set()
     for (const locator of localSources.concat(includeGlobals ? await globalSources() : [])) {
       const source = sourceOf(locator), identity = JSON.stringify(source)
@@ -547,6 +548,7 @@ export function createWorldBookLibrary(options = {}) {
         localSources = rawLocal
       }
     }
+    if (chat?.chatWorldbookSource) localSources.push(chat.chatWorldbookSource)
     const globals = await globalSources()
     const globalKeys = new Set(globals.map(item => 'standalone:' + sourceOf(item).path))
     const sources = [], identities = new Set()
@@ -653,7 +655,12 @@ export function createWorldBookLibrary(options = {}) {
   }
 
   /** Replace through the native ST API, preserving unknown plugin fields. */
-  async function replaceNative(locator, document) {
+  async function replaceNative(locator, replacement) {
+    const record = await readSource(sourceOf(locator))
+    const document = typeof replacement === "function"
+      ? await replacement(exportSillyTavernWorldBook(record.document))
+      : replacement
+    if (document === undefined) return await forClient(record)
     if (!document || typeof document !== 'object' || Array.isArray(document)
       || !document.entries || typeof document.entries !== 'object' || Array.isArray(document.entries)) {
       throw new Error('原生世界书需要 entries 对象')
@@ -664,13 +671,12 @@ export function createWorldBookLibrary(options = {}) {
         || entry.uid < 0 || String(entry.uid) !== key || ids.has(entry.uid)) throw new Error('世界书条目编号无效或重复')
       ids.add(entry.uid)
     }
-    const record = await readSource(sourceOf(locator))
     const native = clone(document)
     // originalData is conversion provenance, never a second writable authority.
     delete native.originalData
     if (record.source.kind === 'card') {
-      await cards.update(record.source.cardPath, { character_book: exportCharacterBook(native, { replace: true }) })
-      return await forClient(await publish(record.source, native))
+      const saved = await cards.update(record.source.cardPath, { character_book: exportCharacterBook(native, { replace: true }) }, record.revision ?? undefined)
+      return await forClient(await publish(record.source, native, undefined, saved?.fileRevision))
     }
     await resources.write(record.source.path, JSON.stringify(native, null, 2))
     return await forClient(await publish(record.source, native))

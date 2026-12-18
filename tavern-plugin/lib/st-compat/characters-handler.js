@@ -145,18 +145,18 @@ function toStCharacterDocument(cardPath, rawDoc, meta = {}) {
 
 function buildJsonPatchOperations(beforeRaw, afterRaw) {
   const ops = []
-  const nextData = isPlainObject(afterRaw?.data) ? afterRaw.data : {}
-  const prevData = isPlainObject(beforeRaw?.data) ? beforeRaw.data : {}
-  for (const key of new Set([...Object.keys(prevData), ...Object.keys(nextData)])) {
-    if (FORBIDDEN_KEYS.has(key)) continue
-    if (JSON.stringify(prevData[key] ?? null) !== JSON.stringify(nextData[key] ?? null)) {
-      if (key in nextData) {
-        ops.push({ op: 'replace', path: `/data/${key}`, value: nextData[key] })
-      } else {
-        ops.push({ op: 'remove', path: `/data/${key}` })
-      }
+  const escapePointerPart = key => key.replace(/~/g, "~0").replace(/\//g, "~1")
+  function appendChanges(previous, next, prefix, skip) {
+    for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+      if (FORBIDDEN_KEYS.has(key) || skip?.(key)) continue
+      if (Object.hasOwn(previous, key) === Object.hasOwn(next, key) && JSON.stringify(previous[key]) === JSON.stringify(next[key])) continue
+      const path = prefix + "/" + escapePointerPart(key)
+      if (Object.hasOwn(next, key)) ops.push({ op: "set", path, value: next[key] })
+      else ops.push({ op: "delete", path })
     }
   }
+  appendChanges(beforeRaw, afterRaw, "", key => key === "data" || TOP_LEVEL_DATA_FIELDS.has(key))
+  appendChanges(isPlainObject(beforeRaw.data) ? beforeRaw.data : {}, isPlainObject(afterRaw.data) ? afterRaw.data : {}, "/data")
   return ops
 }
 
@@ -330,15 +330,7 @@ export function createCharactersHandler({
   }
 
   async function applyCardMutation(cardPath, workspace, sessionId, mutateDoc) {
-    const lockId = workspace?.meta?.id || cardPath
-    const runLocked = typeof withCardLock === 'function'
-      ? fn => withCardLock(lockId, fn)
-      : fn => fn()
-
-    return await runLocked(async () => {
-      const latestWs = typeof readCardWorkspace === 'function'
-        ? (await readCardWorkspace(cardPath).catch(() => undefined)) || workspace
-        : workspace
+    async function mutateLocked(latestWs, persist) {
       const beforeDoc = await readFullCardDoc(cardPath, latestWs)
       if (!beforeDoc) throw Object.assign(new Error('Character not found'), { status: 404 })
 
@@ -347,21 +339,13 @@ export function createCharactersHandler({
       const nextDoc = await mutateDoc(structuredClone(beforeDoc))
       preserveDshTavernExtension(nextDoc, originalDshTavern)
 
-      // Persist via updateCard (card-editor.js) when available, else replaceCard
-      if (typeof updateCard === 'function') {
-        const nextData = isPlainObject(nextDoc.data) ? nextDoc.data : {}
-        const patch = {}
-        for (const field of ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions', 'alternate_greetings', 'tags', 'creator', 'character_version']) {
-          if (field in nextData) patch[field] = nextData[field]
-        }
-        const rawOperations = buildJsonPatchOperations(beforeDoc, nextDoc)
-        await updateCard(cardPath, patch, undefined, rawOperations)
-      } else if (typeof replaceCard === 'function') {
-        const text = JSON.stringify(nextDoc)
-        await replaceCard(cardPath, { payload: { kind: 'text', name: 'card.json', text } })
-      } else {
-        throw Object.assign(new Error('Card writer not configured'), { status: 500 })
+      const nextData = isPlainObject(nextDoc.data) ? nextDoc.data : {}
+      const patch = {}
+      for (const field of ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions', 'alternate_greetings', 'tags']) {
+        if (field in nextData) patch[field] = nextData[field]
       }
+      const rawOperations = buildJsonPatchOperations(beforeDoc, nextDoc)
+      await persist(patch, rawOperations, nextDoc)
 
       const postWriteDef = await extractDefinitionForDigest(cardPath, nextDoc)
       const syncResult = await syncSessionSnapshotAfterWrite({
@@ -372,7 +356,40 @@ export function createCharactersHandler({
       })
 
       return { card: nextDoc, syncResult }
-    })
+    }
+
+    if (typeof updateCard === 'function' && typeof updateCard.withExclusiveEdit === 'function') {
+      return await updateCard.withExclusiveEdit(cardPath, async (latestWs, saveLocked) =>
+        await mutateLocked(latestWs, async (patch, rawOperations) => {
+          await saveLocked(patch, undefined, rawOperations)
+        }),
+      )
+    }
+
+    // Keep injected test doubles and older hosts usable. Production card
+    // editors always provide withExclusiveEdit, so compatible mutations never
+    // take the card lock separately from its path queue.
+    const legacy = async () => {
+      const latestWs = typeof readCardWorkspace === 'function'
+        ? (await readCardWorkspace(cardPath).catch(() => undefined)) || workspace
+        : workspace
+      if (typeof updateCard === 'function') {
+        return await mutateLocked(latestWs, async (patch, rawOperations) => {
+          await updateCard(cardPath, patch, undefined, rawOperations)
+        })
+      }
+      if (typeof replaceCard === 'function') {
+        return await mutateLocked(latestWs, async (_patch, _rawOperations, nextDoc) => {
+          await replaceCard(cardPath, { payload: { kind: 'text', name: 'card.json', text: JSON.stringify(nextDoc) } })
+        })
+      }
+      throw Object.assign(new Error('Card writer not configured'), { status: 500 })
+    }
+    if (typeof updateCard === 'function') return await legacy()
+    const lockId = workspace?.meta?.id
+    return typeof withCardLock === 'function' && lockId
+      ? await withCardLock(lockId, legacy)
+      : await legacy()
   }
 
   function applyMergePatchToCard(beforeDoc, rawPatch) {

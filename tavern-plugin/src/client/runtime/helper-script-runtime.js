@@ -324,7 +324,7 @@
 					onMvuLoadState(record.mvuLoadState);
 				}
 			}
-			async function emitToRecord(record, name, args, context, diagnostics, hostEventId) {
+			async function emitToRecord(record, name, args, context, diagnostics, hostEventId, chatActivation) {
 				const initializationError = mvuInitializationError(record);
 				if (initializationError) {
 					if (diagnostics) diagnostics.push({ kind: "initialization", name: name, level: "error", ready: false, initializationFailed: true, scriptId: "__dsh_official_mvu__", message: initializationError });
@@ -357,7 +357,7 @@
 				const eventId = String(hostEventId || "") || "host-event-" + (++eventSequence);
 				const startedAt = now();
 				return new Promise(function (resolve, reject) {
-                    const envelope = { type: "dsh-tavern-helper-event", eventId: eventId, name: name, args: clone(args) };
+                    const envelope = { type: "dsh-tavern-helper-event", eventId: eventId, name: name, args: clone(args), chatActivation: chatActivation };
                     const probeIntervalMs = Math.min(1000, eventTimeoutMs / 3);
                     const timer = hostWindow.setTimeout(function check() {
                         const pending = pendingEvents.get(eventId);
@@ -399,9 +399,9 @@
 				}
 			}
 			if (typeof hostWindow.addEventListener === "function") hostWindow.addEventListener("dsh-tavern-message-rendered", onMessageRendered);
-			async function emit(name, args, context, diagnostics, hostEventId) {
+			async function emit(name, args, context, diagnostics, hostEventId, chatActivation) {
 				let current = clone(Array.isArray(args) ? args : []);
-				for (const record of records.values()) current = await emitToRecord(record, name, current, context, diagnostics, hostEventId);
+				for (const record of records.values()) current = await emitToRecord(record, name, current, context, diagnostics, hostEventId, chatActivation);
 				return current;
 			}
 			function clear() {
@@ -1008,7 +1008,7 @@
 				}
 					let mutationArgs = Object.assign({}, data.args || {}, { apiCallOrigin: { scriptId: String(data.scriptId || ""), scriptName: String(record.scripts.get(String(data.scriptId || ""))?.name || ""), eventId: String(data.eventId || ""), requestId: String(data.requestId || "") } });
 					if (data.method === "createTavernHelperMessages") delete mutationArgs.dispatchCreatedMessages;
-					if (data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "rebindTavernHelperWorldbooks") {
+					if (data.method === "updateTavernHelperPrompts" || data.method === "updateTavernHelperVariables" || data.method === "updateTavernHelperMessages" || data.method === "createTavernHelperMessages" || data.method === "deleteTavernHelperMessages" || data.method === "createTavernHelperWorldbook" || data.method === "rebindTavernHelperWorldbooks") {
 						mutationArgs = Object.assign({}, mutationArgs, {
 							eventId: String(data.eventId || ""),
 							expectedLifecycleRevision: Math.max(0, Number(data.lifecycleRevision !== undefined ? data.lifecycleRevision : record.context && record.context.lifecycleRevision) || 0)

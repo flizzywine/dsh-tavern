@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { generateHelperRaw } from '../tavern-plugin/lib/domain/helper-generation.js'
 import {
   decodeBase64UrlUtf8,
   expandInlinePlaceholders,
@@ -48,6 +49,7 @@ function createDeferred() {
 
 function createMockWindow(overrides = {}) {
   const bus = createEventBus()
+  const domListeners = new Map()
   const chat = overrides.chat || [
     { name: '旅人', is_user: true, mes: '你好，这里是旧书店吗？' },
     { name: '顾绒绒', is_user: false, mes: '是的，欢迎光临旧书店。' },
@@ -75,6 +77,17 @@ function createMockWindow(overrides = {}) {
     },
     eventOn: bus.eventOn,
     eventRemoveListener: bus.eventRemoveListener,
+    addEventListener(type, fn) {
+      if (!domListeners.has(type)) domListeners.set(type, new Set())
+      domListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) {
+      domListeners.get(type)?.delete(fn)
+    },
+    dispatchEvent(event) {
+      for (const fn of domListeners.get(event?.type) || []) fn(event)
+      return true
+    },
     ...overrides.winProps,
   }
 
@@ -176,6 +189,12 @@ test('xbgenrawCommand builds ordered_prompts from top64/top/topsys/addon/prompt/
       stop: '["END","---"]',
       temperature: '0.7',
       max_tokens: '256',
+      top_p: '0.9',
+      top_k: '40',
+      presence_penalty: '0.2',
+      frequency_penalty: '0.4',
+      reasoning_effort: 'high',
+      model: 'ruby-model',
     },
     '主提示词，最近对话：\n{$history2}'
   )
@@ -186,9 +205,17 @@ test('xbgenrawCommand builds ordered_prompts from top64/top/topsys/addon/prompt/
 
   const call = receivedCalls[0]
   assert.equal(call.should_stream, false)
-  assert.deepEqual(call.stop, ['END', '---'])
-  assert.equal(call.temperature, 0.7)
-  assert.equal(call.max_tokens, 256)
+  assert.deepEqual(call.custom_api.stop, ['END', '---'])
+  assert.equal(call.custom_api.temperature, 0.7)
+  assert.equal(call.custom_api.max_tokens, 256)
+  assert.equal(call.custom_api.top_p, 0.9)
+  assert.equal(call.custom_api.top_k, 40)
+  assert.equal(call.custom_api.presence_penalty, 0.2)
+  assert.equal(call.custom_api.frequency_penalty, 0.4)
+  assert.equal(call.custom_api.reasoning_effort, 'high')
+  assert.equal(call.custom_api.model, 'ruby-model')
+  assert.equal(call.temperature, undefined, 'DSH generateRaw only accepts sampling fields through custom_api')
+  assert.equal(call.model, undefined)
 
   const expectedHistory2 = '旅人：我想找一本关于星空的书。\n顾绒绒：请跟我来二楼靠窗的书架。'
   assert.deepEqual(call.ordered_prompts, [
@@ -267,6 +294,188 @@ test('streaming session pool returns sessionId immediately, tracks incremental c
   assert.equal(api.getLastGeneration('sess-stream-1'), '夜色...繁星满天。')
 })
 
+test('streaming emits the xiaobaix completion message after listeners for immediate success and error results', async () => {
+  let callIndex = 0
+  const { win } = createMockWindow({
+    winProps: {
+      TavernHelper: {
+        generateRaw() {
+          callIndex += 1
+          return callIndex === 1
+            ? Promise.resolve('立即完成的正文')
+            : Promise.reject(new Error('即时失败'))
+        },
+      },
+    },
+  })
+  installLwbStreaming(win)
+  const api = win.xiaobaixStreamingGeneration
+  const messages = []
+
+  const okId = await api.xbgenrawCommand({ id: 'sess-immediate-ok' }, '立即成功')
+  win.addEventListener('message', (event) => messages.push(event.data))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(okId, 'sess-immediate-ok')
+  assert.deepEqual(messages, [{
+    type: 'xiaobaix_streaming_completed',
+    payload: {
+      sessionId: 'sess-immediate-ok',
+      finalText: '立即完成的正文',
+      status: 'completed',
+    },
+  }])
+
+  const errorId = await api.xbgenrawCommand({ id: 'sess-immediate-error' }, '立即失败')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(errorId, 'sess-immediate-error')
+  assert.equal(api.getStatus(errorId).status, 'error')
+  assert.deepEqual(messages[1], {
+    type: 'xiaobaix_streaming_completed',
+    payload: {
+      sessionId: 'sess-immediate-error',
+      finalText: '',
+      status: 'error',
+      error: '即时失败',
+    },
+  })
+})
+
+test('streaming completion message also reaches the top window used by card task globals', async () => {
+  const topEnv = createMockWindow({
+    winProps: {
+      TavernHelper: {
+        async generateRaw() { return '顶层窗口可收到' },
+      },
+    },
+  })
+  const { win } = createMockWindow({
+    winProps: {
+      parent: topEnv.win,
+      top: topEnv.win,
+      TavernHelper: {
+        async generateRaw() { return '顶层窗口可收到' },
+      },
+    },
+  })
+  installLwbStreaming(win)
+  const topMessages = []
+  const frameMessages = []
+  topEnv.win.addEventListener('message', (event) => topMessages.push(event.data))
+  win.addEventListener('message', (event) => frameMessages.push(event.data))
+
+  const id = await win.xiaobaixStreamingGeneration.xbgenrawCommand({ id: 'sess-top-window' }, '跨窗口通知')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(id, 'sess-top-window')
+  assert.equal(topMessages.length, 1)
+  assert.equal(frameMessages.length, 1)
+  assert.deepEqual(topMessages[0], {
+    type: 'xiaobaix_streaming_completed',
+    payload: {
+      sessionId: 'sess-top-window',
+      finalText: '顶层窗口可收到',
+      status: 'completed',
+    },
+  })
+})
+
+test('xbgen rejects per-call API connection overrides instead of silently using the host route', async () => {
+  const calls = []
+  const { win } = createMockWindow({
+    winProps: {
+      TavernHelper: {
+        async generateRaw(config) {
+          calls.push(config)
+          return '酒馆主 API 完成'
+        },
+      },
+    },
+  })
+  installLwbStreaming(win)
+  const api = win.xiaobaixStreamingGeneration
+
+  await assert.rejects(
+    api.xbgenrawCommand({ id: 'override-raw', api: 'openai', apiurl: 'https://example.invalid', temperature: '0.7' }, 'hello'),
+    /不支持连接覆盖参数.*api=openai.*apiurl/
+  )
+  await assert.rejects(
+    api.xbgenCommand({ id: 'override-gen', api: 'openai' }, 'hello'),
+    /不支持连接覆盖参数.*api=openai/
+  )
+  await assert.rejects(
+    api.xbgenrawCommand({ id: 'override-net', api: 'st', net: 'on' }, 'hello'),
+    /不支持连接覆盖参数.*net/
+  )
+  assert.equal(calls.length, 0)
+
+  const result = await api.xbgenrawCommand(
+    { id: 'host-route', api: 'st', net: 'off', nonstream: 'true', temperature: '0.7' },
+    'hello'
+  )
+  assert.equal(result, '酒馆主 API 完成')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].custom_api.temperature, 0.7)
+  assert.equal(calls[0].custom_api.api, undefined)
+})
+
+test('xbgenraw produces a config accepted by the DSH generateRaw host contract', async () => {
+  const requests = []
+  const { win } = createMockWindow({
+    winProps: {
+      TavernHelper: {
+        generateRaw(config) {
+          return generateHelperRaw(config, {
+            callModel: async (options) => {
+              requests.push(options)
+              return '宿主模型完成'
+            },
+          })
+        },
+      },
+    },
+  })
+  installLwbStreaming(win)
+
+  const result = await win.xiaobaixStreamingGeneration.xbgenrawCommand(
+    {
+      nonstream: 'true',
+      temperature: '0.7',
+      max_tokens: '256',
+      top_p: '0.9',
+      top_k: '40',
+      presence_penalty: '0.2',
+      frequency_penalty: '0.4',
+    },
+    'hello'
+  )
+  assert.equal(result, '宿主模型完成')
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].temperature, 0.7)
+  assert.equal(requests[0].maxTokens, 256)
+})
+
+test("uninstall retracts scheduled completion from the iframe and its ancestor", async () => {
+  const { win: top } = createMockWindow()
+  const timers = new Map()
+  let timer = 0
+  const { win } = createMockWindow({ winProps: {
+    top, parent: top,
+    setTimeout(fn) { timers.set(++timer, fn); return timer },
+    clearTimeout(id) { timers.delete(id) },
+    TavernHelper: { async generateRaw() { return "finished in the closing frame" } },
+  } })
+  const handle = installLwbStreaming(win)
+  const messages = []
+  for (const target of [win, top]) target.addEventListener("message", event => messages.push(event.data))
+  await win.xiaobaixStreamingGeneration.xbgenrawCommand({}, "fixture")
+  await new Promise(resolve => setImmediate(resolve))
+  const pending = [...timers.values()]
+  assert.equal(pending.length, 1)
+  handle.uninstall()
+  assert.equal(timers.size, 0)
+  pending.forEach(deliver => deliver())
+  assert.deepEqual(messages, [])
+})
+
 test('streaming session pool handles cancel, error state, startSession, and cleanup cleanly', async () => {
   const deferred1 = createDeferred()
   const deferred2 = createDeferred()
@@ -290,6 +499,8 @@ test('streaming session pool handles cancel, error state, startSession, and clea
 
   installLwbStreaming(win)
   const api = win.xiaobaixStreamingGeneration
+  const messages = []
+  win.addEventListener('message', (event) => messages.push(event.data))
 
   // 1. Manual startSession
   const manual = api.startSession('manual-1', '手动会话')
@@ -307,6 +518,8 @@ test('streaming session pool handles cancel, error state, startSession, and clea
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(api.getStatus(id1).status, 'cancelled')
   assert.equal(api.getStatus(id1).text, '')
+  assert.equal(messages.filter((message) => message.payload?.sessionId === id1).length, 1)
+  assert.equal(messages.find((message) => message.payload?.sessionId === id1)?.payload?.status, 'cancelled')
 
   // 3. Streaming error transitions to 'error' without unhandled rejection
   const id2 = await api.xbgenrawCommand({ id: 'sess-err' }, '将报错')
@@ -315,6 +528,7 @@ test('streaming session pool handles cancel, error state, startSession, and clea
   const errStatus = api.getStatus(id2)
   assert.equal(errStatus.status, 'error')
   assert.equal(errStatus.error, '上游模型超时')
+  assert.equal(messages.find((message) => message.payload?.sessionId === id2)?.payload?.status, 'error')
 
   // 4. cleanup cancels remaining running sessions and clears pool
   api.cleanup()
@@ -344,8 +558,10 @@ test('xbgenCommand uses TavernHelper.generate and falls back to SillyTavern.getC
   )
   assert.equal(out, '上下文生成完成')
   assert.equal(genCalls.length, 1)
-  assert.equal(genCalls[0].model, 'test-model')
-  assert.equal(genCalls[0].temperature, 0.5)
+  assert.equal(genCalls[0].custom_api.model, 'test-model')
+  assert.equal(genCalls[0].custom_api.temperature, 0.5)
+  assert.equal(genCalls[0].model, undefined)
+  assert.equal(genCalls[0].temperature, undefined)
   assert.equal(genCalls[0].injects[0].role, 'system')
   assert.equal(genCalls[0].injects[0].content, '以旁白视角总结：顾绒绒：请跟我来二楼靠窗的书架。')
 

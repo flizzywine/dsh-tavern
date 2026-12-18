@@ -260,7 +260,7 @@ export function createTemplateHandlers(deps) {
       return await tavernScriptHostAdapter.loadWorldInfo(args && args.sessionId, args && args.name)
     },
     async saveTavernWorldInfo(args) {
-      return await tavernScriptHostAdapter.saveWorldInfo(args && args.sessionId, args && args.name, args && args.worldInfo, args && args.expectedWorldInfo)
+      return await tavernScriptHostAdapter.saveWorldInfo(args && args.sessionId, args && args.name, args && args.worldInfo, args && args.expectedWorldInfo, args && args.expectedSnapshot)
     },
     async getTavernHelperWorldbook(args) {
       return await tavernScriptHostAdapter.getWorldbook(args && args.sessionId, args && args.name, false, args && args.knownVersion)

@@ -15,9 +15,19 @@
 
 - 延迟资源模式仍向消息 iframe 传递当前世界书的轻量 `name/resourceAccess` 描述符；读取书名无需下载全部条目
 - `getWorldbookNames`、`getCharWorldbookNames` 读取实时上下文，不再固定为 iframe 初始化时的值
-- `getGlobalWorldbookNames` 返回 `[]`、`getChatWorldbookName` 返回 `null`（2026-10-24 补）：人物卡绑定的多本书和全局书合并成一本交给脚本，脚本不能按单本书名读写，因此不单独列出；DSH 没有单独的聊天世界书。`createWorldbook` 不提供：新建的书脚本无法按名读写，提供它只会让卡片界面亮起用不了的「新建世界书」
+- `getGlobalWorldbookNames`、`getChatWorldbookName`、`getCharWorldbookNames` 和创建/重绑 API 已接入兼容层；兼容世界书可区分原生人物卡世界书、宿主持久化的命名兼容世界书及 Helper 本地兼容库。多书绑定仍向提示词运行时合并为一本，但脚本可以通过单本书名访问宿主持久化的命名世界书。
+- `createWorldbook`、`replaceWorldbook`、`updateWorldbookWith`、`getLorebookEntries`、`setLorebookEntries` 及条目的创建/删除 API 保持可用；`/getchatbook` 默认创建并绑定聊天世界书，显式名称和 `create=false` 的行为见[命令兼容范围](./slash-command-compatibility.md)。
 - 世界书变更、名称、全局/角色变量通过上下文增量传播；部分 RPC 回包不会误删已有世界书描述符
 - 验证覆盖实际 `getSession` 的完整、延迟和缓存投影，以及消息 iframe RPC/上下文更新
+
+### 兼容世界书读取、保存与合并
+
+- `SillyTavern.getContext().loadWorldInfo()` / `saveWorldInfo()` 对宿主持久化的兼容世界书使用宿主读取回执：聊天身份、`lifecycleRevision`、逻辑名称、资源来源、聊天绑定身份、内容版本和基线都与返回文档绑定。回执保存在客户端 WeakMap，不写进世界书文件或 Chat schema；旧对象、深拷贝文档或不能证明所属基线的文档拒绝保存，必须重新读取。
+- 宿主自行按 `sessionId`、当前聊天与绑定解析目标资源，不接受客户端任意路径；同名无法唯一识别、聊天切换、历史版本变化、重绑或解绑时拒绝过期保存。客户端缓存只接受原所属聊天和未分叉基线的回执，保存期间的新本地修改不会被成功回执清除。
+- 保存在世界书资源队列内重读宿主最新文档并做三路合并：不同 UID 的修改并行保留，其他写入者的新增、删除与未知字段保留，同一条目/字段的不同并发修改整体拒绝，相同修改幂等成功，无实际变化的重复保存不写盘。宿主通信、stale 或写盘失败直接报错且不刷新成功基线。
+- 宿主原生 `saveWorldInfo()` 允许增删合法 UID，并按同一三路合并规则判断冲突。本地兼容库通过 TavernHelper 条目 API 增删 UID，保存前校验原始读取基线。`modern()` / `legacy()` 转换中正式字段优先于 `extra` 里的旧同名字段；`extra` 中未映射的宿主扩展继续保留。明确的本地兼容库（无宿主持久化能力）读取路径保留，不做自动破坏性迁移。
+- 游玩首屏已提供宿主持久化能力。`getOrCreateChatWorldbook` 在宿主创建世界书，并把名称与资源标识保存在当前聊天。切回或刷新后可凭名称打开。创建、绑定或保存失败会抛错。已存在的卡级世界书绑定继续按卡级设置读取。
+- 现代 Helper 的世界书入口继续使用版本化变更；`loadWorldInfo` 返回的是 SillyTavern 文档形状，字段删除、`caseSensitive: null`、未知顶层字段和条目扩展均按原语义保存。
 
 ### 命令桥接
 
@@ -49,6 +59,33 @@
 
 `preset/extension` 等未实现变量作用域现在明确报错，不再错误地读写当前消息变量。
 
+### 人物卡设置保存
+
+- `SillyTavern.getContext().saveCharacter()` 与 `saveCharacterDebounced()` 保留完整人物卡保存能力；脚本侧兼容设置应优先使用 `writeExtensionField()` / `writeExtensionFieldBulk()`。
+- 扩展字段写入只向 `merge-attributes` 提交实际改变的 `data.extensions` 字段，不重发缓存中的整张卡。250 ms 防抖内同一目标卡/聊天的字段合并为一次请求，不同卡与聊天的待提交字段、请求头和旧快照互不串用。
+- 请求在途时产生的新扩展修改保留到下一次提交，前一次成功回执不会覆盖或清除新修改；修改仍遵守服务端递归合并、数组整体替换、`__@@UNSET@@__` 删除和原型污染键过滤，并继续保护 `dsh_tavern`。
+- 人物卡普通编辑与兼容保存共用「规范路径队列 → 人物卡所有者锁」顺序；等待期间发现卡被删除、替换或身份改变时拒绝旧事务，失败不会遗留锁或使后续编辑卡住。已分叉的会话快照不会被人物卡保存覆盖。
+
+### 任务生命周期与 `xiaobaix-tasks`
+
+- 正式新建游玩聊天由宿主 `conversationInitialization` 在聊天发布成功时登记一次 `CHAT_CREATED` 资格，首屏投影失败后重开仍能领取；打开已有聊天、重复建局、导入草稿、人物卡工作台、开场预览和刷新不会登记。事件在宿主内存中按 `sessionId + chatId + eventId` 保留，复用脚本工作的所有权/领取/回执机制，不阻塞 `startChat`，也不新增持久字段。
+- 执行器取得所有权且 `CHAT_CHANGED(chatId)` 成功后才发出无参数的 `CHAT_CREATED`；首次切换事件失败时保留创建资格，恢复后再发。领取后尚未开始的事件可以重新领取；已经开始的创建事件不因 MVU 重试、刷新或执行器重建而重跑。
+- 纯任务卡即使没有普通 Helper 脚本或 MVU，只要存在启用的任务就进入 Helper 沙箱；服务端视图投影从实时人物卡扩展读取 `xiaobaix-tasks`，`getWorldbook` 之外的普通脚本运行条件保持原样。viewer 模式不启动创建/切换任务。
+
+触发时机按 LittleWhiteBox 契约互斥归一化：
+
+| `triggerTiming` | 模块安装 | `CHAT_CHANGED` | `CHAT_CREATED` | 楼层事件 |
+| --- | ---: | ---: | ---: | --- |
+| `initialization` / `init` / `character_init` / `chat_created` | — | — | ✓ | — |
+| `chat_changed` / `chat_id_changed` | — | ✓ | — | — |
+| `after_ai` | — | — | — | AI 回复 |
+| `before_user` | — | — | — | 用户回复 |
+| `any_message` | — | — | — | 用户/AI 回复 |
+
+- 每个脚本激活/聊天访问代次中，每个任务最多运行一次；同聊天普通重复 `CHAT_CHANGED` 不清空实例或已注册监听器。真正切换聊天会取消旧计时器/实例；切回保留期内的已有聊天时，执行器在当前工作结束后发送一次 `CHAT_CHANGED(chatId)`。失败重试沿用同一访问标识，任务运行器据此恢复切换任务和监听器。新一轮任务可以在已取消的旧异步任务结束前启动。模块安装与 companion-ready 不再自动执行初始化任务。
+- `addFloorListener` 回执的 `currentFloor` 是原生 0-based 计数，`floors` 另给计数统计；`interval` 仍按计数触发。刷新后或切回仍保留的已有聊天时，`chat_changed` 任务重新运行并重新注册楼层监听器，但不会重跑创建任务。依赖打开聊天后挂载监听器的旧 DSH 卡应使用 `chat_changed` 任务，让 `initialization` 只负责建局数据。
+- `/xbgen` 与 `/xbgenraw` 保留流式回调，在存活的发起 iframe 和可访问的祖先窗口发送 `xiaobaix_streaming_completed`，包含 `sessionId`、`finalText`、状态 `completed` / `error` / `cancelled` 和可选 `error`。清理和卸载撤销未投递的完成消息；非流式返回全文，流式立即返回 sessionId。`custom_api` 支持温度、top_p/top_k、max_tokens、stop、presence/frequency penalty、reasoning_effort 与模型字段；`api`（非 `st`）、`apiurl`、`apipassword`、`net` 等连接覆盖参数会明确报错，连接仍由 DSH 选择。
+
 ## 第二批：可用模拟实现
 
 ### 生成和取消
@@ -61,7 +98,7 @@
 - 取消真实传递 AbortSignal 到 DSH 模型查找及 provider stream，并及时 reject Promise；provider 不理会信号时也不会把迟到结果当作成功返回
 - 排队任务可以立即取消，不会被此前卡住的写入堵住；每请求 token 的有界取消记录处理「停止先于生成请求到达」的竞争，避免误取消同 ID 的下一次请求
 - 脚本退出、消息文档销毁/切换、开场草稿释放或过期，取消各自拥有的任务；不停止前台普通聊天生成
-- 模型和连接仍由 DSH 选择；`custom_api` 的温度/输出上限可用，不会把脚本内凭据发送到任意外部地址
+- 模型和连接仍由 DSH 选择；`custom_api` 的温度/输出上限可用，不会把脚本内凭据发送到任意外部地址。`/xbgen`、`/xbgenraw` 也把采样参数放在 `custom_api` 中，传入 API 连接覆盖参数会明确报错并提示切换到酒馆主 API。
 
 `generate` 会检查生效的人物卡和预设提示词中的未渲染 EJS。对话、对话示例、调用方提供的覆盖和注入文本可原样包含 EJS 语法。图片、工具调用或结构化 schema 请求会报错。
 
@@ -102,7 +139,7 @@
 - 消息的非末尾插入、删除/旋转历史；完整写入 name/role/is_hidden/extra/swipes 等字段，需要协调 DSH 剧情与存档
 - preset/extension 变量表；当前明确拒绝这些作用域，避免误写消息数据
 - 角色/预设正则写入；脚本树 CRUD、消息 iframe 的全脚本按钮查询
-- 完整世界书库 CRUD/绑定、人物/预设/persona CRUD、模型列表、音频/扩展管理
+- 世界书库面板的全部视觉配置、人物/预设/persona 的完整 CRUD、模型列表、音频/扩展管理（世界书的命名读写、绑定与条目 API 已见上）
 - V31 等脚本直接扫描顶层 `#chat` 的私有 DOM 假设，仍需真实卡验证适配
 
 ### 已实现模拟的行为差异（不计作 API 缺失）

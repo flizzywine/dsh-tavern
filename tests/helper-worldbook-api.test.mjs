@@ -133,3 +133,30 @@ test('游玩中的局用自己那份人物卡：脚本连续写内嵌世界书�
   const stale = (await host.adapter.getWorldbook('audit', 'current')).worldbook
   await assert.rejects(host.adapter.patchWorldbook('audit', 'current', { version: stale.version, upserts: [{ name: '迟到' }], deletes: [] }), /本局还在用旧版/)
 })
+
+test('现代与旧式世界书条目转换时正式字段不会被 extra 反向覆盖', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const api = await connect(host)
+  await api.createWorldbook('映射检查', [{
+    uid: 0,
+    name: '正式位置',
+    content: '正式正文',
+    position: { type: 'at_depth', role: 'user', depth: 2, order: 20 },
+    extra: { position: 'stale-position', content: '旧内容', pluginState: { table: 'keep' } },
+  }])
+  const legacy = await api.getLorebookEntries('映射检查')
+  assert.equal(legacy[0].position, 'at_depth_as_user')
+  assert.equal(legacy[0].content, '正式正文')
+  assert.deepEqual(legacy[0].pluginState, { table: 'keep' })
+
+  await api.setLorebookEntries('映射检查', [{ uid: 0, content: '更新正文', position: 'at_depth_as_assistant', depth: 3 }])
+  const again = await api.getLorebookEntries('映射检查')
+  assert.equal(again[0].position, 'at_depth_as_assistant')
+  assert.equal(again[0].content, '更新正文')
+  assert.equal(again[0].depth, 3)
+  const updated = await api.getWorldbook('映射检查')
+  assert.deepEqual(updated[0].extra.pluginState, { table: 'keep' })
+  assert.equal(updated[0].extra.position, undefined)
+  assert.equal(updated[0].extra.content, undefined)
+})
