@@ -110,6 +110,30 @@ test('搜索按空白分隔关键词，任一词命中，按行分页', async t 
   assert.deepEqual(await search('harbor 秘密', { exactPhrase: true }), [])
 })
 
+test('搜索只校验当前页的派生文件，按路径读取仍修复外部修改', async t => {
+  const { provider, lookup, state } = await fixture(t)
+  const { files, version } = await provider.inspect(lookup)
+  const [first, second] = files
+  await fs.writeFile(first.path, 'external first edit')
+  await fs.writeFile(second.path, 'external second edit')
+
+  const args = { query: '港口', offset: 3, limit: 2, version }
+  const [page, parallelPage] = await Promise.all([
+    provider.searchFiles(args, lookup), provider.searchFiles(args, lookup)
+  ])
+  assert.deepEqual(page, parallelPage)
+  assert.deepEqual(page.map(row => [row.id, row.text]), [
+    [second.lookupId, '# 港口'], [second.lookupId, '另一港口']
+  ])
+  assert.equal(await fs.readFile(second.path, 'utf8'), '# 港口\n\n另一港口\n')
+  assert.equal(await fs.readFile(first.path, 'utf8'), 'external first edit')
+  assert.equal(await provider.readResource(first.path, lookup), '# 港口\n\nHarbor\n港口秘密\n另一行港口\n')
+  assert.deepEqual((await provider.inspect(lookup)).files.map(row => row.path), files.map(row => row.path))
+
+  state.worldBook.view.entries[1].content = '新港口'
+  await assert.rejects(provider.searchFiles(args, lookup), /版本已变化/)
+})
+
 test('按标题、别名或正文关键词读取；同名条目按候选 ID 区分', async t => {
   const { provider, lookup, state } = await fixture(t)
   state.worldBook.view.entries[2].primaryKeys = ['港口', '默认规则']

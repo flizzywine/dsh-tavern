@@ -352,23 +352,6 @@ async function listClientFiles() {
   return out
 }
 
-function needsGuard(relPath, source) {
-  if (relPath === 'main.js') return false
-  if (source.includes('typeof globalThis.__dshTavernT === "function"')) return false
-  return true
-}
-
-function insertGuard(source, isModule) {
-  const guard = isModule ? TAVERN_T_GUARD_ESM : TAVERN_T_GUARD_SCRIPT
-  // Keep leading shebang or `"use strict";` directive at top
-  const strictMatch = source.match(/^((?:\s*\/\/[^\n]*\n|\s*\/\*[\s\S]*?\*\/\s*)*)(['"]use strict['"];?\s*\n)/)
-  if (strictMatch) {
-    const idx = strictMatch[0].length
-    return source.slice(0, idx) + guard + source.slice(idx)
-  }
-  return guard + source
-}
-
 async function main() {
   const write = process.argv.includes('--write')
   const files = await listClientFiles()

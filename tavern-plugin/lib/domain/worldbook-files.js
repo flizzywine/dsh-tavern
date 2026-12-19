@@ -211,8 +211,8 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       let skipped = 0
       for (const row of view.rows) {
         lookup?.signal?.throwIfAborted()
-        await files.verify(row.path, row.content)
         const lines = row.content.split('\n')
+        let id
         for (let i = 0; i < lines.length; i++) {
           const line = args.caseSensitive ? lines[i] : lines[i].toLowerCase()
           let position = line.length
@@ -225,8 +225,15 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
             skipped++
             continue
           }
+          // Only rows on this page need their derived copy verified. Match the
+          // authoritative text, never content from an edited file on disk.
+          if (!id) {
+            await files.verify(row.path, row.content)
+            lookup?.signal?.throwIfAborted()
+            id = lookupId(row)
+          }
           const start = Math.max(0, position - 120), end = Math.min(lines[i].length, start + 800)
-          matches.push({ id: lookupId(row), title: row.title, line: i + 1, text: lines[i].slice(start, end) })
+          matches.push({ id, title: row.title, line: i + 1, text: lines[i].slice(start, end) })
           if (matches.length === limit) return matches
         }
       }
