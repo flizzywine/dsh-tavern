@@ -3083,23 +3083,12 @@ export async function apply(ctx, config) {
       sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings,
       damperSettings: damperSettingsService, narrativeDamper, scoringCatalog, slotDeclarations, pluginApi,
       checkSlotSelection, modelSelectionChanged: () => presentationObservers.modelChanged(), modelSelection,
-      providerBaseUrls: () => {
-        const urls = {}
-        try {
-          const entries = ctx.llm?.listConfigurableProviders?.() || []
-          const described = ctx.get('settings')?.describe?.() || []
-          for (const entry of entries) {
-            const descriptor = described.find(d => d.ns === entry.settingsNs)
-            const profile = Array.isArray(entry.settingsPath)
-              ? entry.settingsPath.reduce((acc, key) => acc && typeof acc === 'object' ? acc[key] : undefined, descriptor?.value)
-              : undefined
-            const url = typeof profile?.baseURL === 'string' && profile.baseURL.trim()
-              ? profile.baseURL.trim()
-              : (typeof entry.defaultBaseURL === 'string' && entry.defaultBaseURL.trim() ? entry.defaultBaseURL.trim() : '')
-            if (url) urls[entry.provider] = url
-          }
-        } catch {}
-        return urls
+      // A game's story model is its DSH session's own durable selection, as the composer's model menu writes it.
+      async selectStoryModel(sessionId, selection) {
+        if (!agentRegistry.get(sessionId)?.session) await agentRegistry.resume({ resumeSessionId: sessionId })
+        const agent = agentRegistry.get(sessionId)
+        selectSessionModel({ agent, controller: ctx.get('sessionController'), selection })
+        await sessionStore.flush(agent.session)
       },
       presetLibrary, runtimePresets,
       inspectAntigravityConfig: (settings) => inspectAntigravityConfig({
