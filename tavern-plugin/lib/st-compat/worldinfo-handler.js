@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { mergeJsonField } from '../domain/merge-json-field.js'
 import { detectAndDecodeTextResource } from '../domain/text-encoding.js'
@@ -45,6 +46,7 @@ export function createWorldInfoHandler({
   // ST implements rename as two separate requests. Even clients which ignore
   // a failed edit must not delete the sole copy of the source immediately after.
   const copies = new Map()
+  const copyOwner = randomUUID()
   const copyKey = (sessionId, name) => JSON.stringify([sessionId, name])
   let copySequence = 0
   const unverifiedCopies = new Map()
@@ -75,6 +77,10 @@ export function createWorldInfoHandler({
 
   function compatFilename(name) {
     return `${sanitizeFilename(name, 'worldinfo')}.json`
+  }
+
+  function copyFencePath(name) {
+    return 'worldinfo-copy-fences/' + compatFilename(name)
   }
 
   async function readCompatWorld(name) {
@@ -153,8 +159,14 @@ export function createWorldInfoHandler({
         throw Object.assign(new Error('读取版本缺失或已过期，请重新读取后再保存'), { status: 409 })
       }
       if (inferred && source === name) throw Object.assign(new Error('另存目标与原世界书相同'), { status: 409 })
-      if (source === name) base = versions.lookup(sessionId, name, id)
-      else pending = beginCopy(sessionId, source, id, name, Boolean(copyVersion))
+      if (source === name) {
+        base = versions.lookup(sessionId, name, id)
+      } else {
+        pending = beginCopy(sessionId, source, id, name, Boolean(copyVersion))
+        // Keep the first gateway that saw this source on disk. A later gateway
+        // cannot tell a delayed bare delete from one following its own copy.
+        await storage.updateJson(copyFencePath(source), null, owner => owner ?? copyOwner)
+      }
     }
     if (!name) throw Object.assign(new Error('Missing world info name'), { status: 400 })
     if (!validEntries) throw Object.assign(new Error('世界书需要 entries 对象'), { status: 400 })
@@ -331,6 +343,12 @@ export function createWorldInfoHandler({
             const fence = Math.max(evictedCopy, unverifiedCopies.get(sessionId) ?? 0)
             if (renameVersion === undefined && fence && (!confirmed || !(explicit?.readAt >= fence))) {
               throw Object.assign(new Error('另存来源无法确认，已保留原世界书，请重新读取后删除'), { status: 409 })
+            }
+            if (renameVersion === undefined && (!confirmed || !explicit)) {
+              const owner = await storage.readJson(copyFencePath(name), null)
+              if (owner !== null && (!pending || owner !== copyOwner)) {
+                throw Object.assign(new Error('请重新读取并明确删除，已保留原世界书'), { status: 409 })
+              }
             }
             if (pending && pending.targetVersion !== await storage.binaryVersion('worldinfo', compatFilename(pending.target))) {
               throw Object.assign(new Error('另存的世界书已变化，已保留原文件'), { status: 409 })

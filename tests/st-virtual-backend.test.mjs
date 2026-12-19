@@ -629,6 +629,32 @@ test('chats & groups: single-character JSONL conversion, CRUD, search, recent, a
   }
 })
 
+test('compat chat rename preserves both chats when the destination already exists', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-chat-rename-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const { gateway } = createFixtureHost(dir)
+  const post = (action, body) => dispatchHttp(gateway, {
+    url: '/api/chats/' + action, headers: { 'x-dsh-tavern-session-id': 'session-1' }, body,
+  })
+  const avatar_url = 'Alice.png'
+  const save = (file_name, mes) => post('save', {
+    avatar_url, file_name, chat: [{ user_name: 'Hero', character_name: 'Alice' }, { name: 'Alice', mes }],
+  })
+  const read = file_name => post('get', { avatar_url, file_name })
+  const renameChat = (original_file, renamed_file) => post('rename', { avatar_url, original_file, renamed_file })
+  const activeBefore = (await read('current')).res.getJson()
+  assert.equal((await save('A', 'source message')).status, 200)
+  assert.equal((await save('B', 'destination message')).status, 200)
+
+  assert.equal((await renameChat('A', 'B')).status, 409)
+  assert.equal((await read('A')).res.getJson()[1].mes, 'source message')
+  assert.equal((await read('B')).res.getJson()[1].mes, 'destination message')
+  assert.equal((await renameChat('A', 'C')).status, 200)
+  assert.equal((await read('C')).res.getJson()[1].mes, 'source message')
+  assert.equal((await renameChat('A', 'D')).status, 404)
+  assert.deepEqual((await read('current')).res.getJson(), activeBefore)
+})
+
 test('media, files, images, metadata, backgrounds, avatars, sprites, assets, thumbnail & static mounts', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-media-'))
   try {
@@ -1887,6 +1913,32 @@ test('raw rename preserves a changed source and rejects deletion after a failed 
   await h.post('worldinfo/delete', { name: 'temporary' })
   await h.post('worldinfo/delete', { name }, 409)
   assert.equal((await h.post('worldinfo/get', { name })).entries[1].content, 'after')
+})
+
+test('a rebuilt gateway retains the source after a failed raw worldbook copy', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'Source', target = 'Occupied'
+  const original = { entries: { 1: { uid: 1, content: 'source text' } } }
+  const occupied = { entries: { 2: { uid: 2, content: 'other writer' } } }
+  await h.post('worldinfo/import', { name, data: original })
+  await h.post('worldinfo/import', { name: target, data: occupied })
+  const before = await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/edit', { name: target, data: before }, 409)
+  await h.post('worldinfo/delete', { name }, 409)
+
+  const reopened = h.connect()
+  await reopened('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await reopened('worldinfo/export', { name }), original)
+  assert.deepEqual(await reopened('worldinfo/export', { name: target }), occupied)
+  const fresh = await reopened('worldinfo/get', { name })
+  await reopened('worldinfo/edit', { name: 'Another copy', data: fresh })
+  // The delayed name-only request cannot consume a different copy's result.
+  await reopened('worldinfo/delete', { name }, 409)
+  const confirmed = await reopened('worldinfo/get', { name })
+  await reopened('worldinfo/delete', { name, _dshReadVersion: confirmed._dshReadVersion })
+  await reopened('worldinfo/get', { name }, 404)
+  assert.deepEqual(await reopened('worldinfo/export', { name: 'Another copy' }), original)
+  await reopened('worldinfo/delete', { name: target })
 })
 
 test('a native cached rename cannot borrow the destination receipt from a different new book', async t => {

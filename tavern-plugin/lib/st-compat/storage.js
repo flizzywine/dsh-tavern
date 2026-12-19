@@ -1,4 +1,4 @@
-import { mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 
@@ -382,10 +382,23 @@ export function createStCompatStorage({ dataRoot }) {
     })
   }
 
-  async function renameBinary(area, fromRelPath, toRelPath) {
+  async function renameBinary(area, fromRelPath, toRelPath, { overwrite = true } = {}) {
     const fromTarget = resolveAreaPath(area, fromRelPath)
     const toTarget = resolveAreaPath(area, toRelPath)
     return withFilePair(fromTarget, toTarget, async () => {
+      if (!overwrite) {
+        const statEntry = target => lstat(target, { bigint: true }).catch(error => {
+          if (error.code !== 'ENOENT') throw error
+          return null
+        })
+        const source = await statEntry(fromTarget)
+        if (!source?.isFile()) return null
+        const destination = await statEntry(toTarget)
+        // A case-only rename on a case-insensitive volume resolves to the same file.
+        if (destination && (destination.dev !== source.dev || destination.ino !== source.ino)) {
+          throw Object.assign(new Error('Chat already exists at the destination'), { status: 409 })
+        }
+      }
       await ensureDir(path.dirname(toTarget))
       await rename(fromTarget, toTarget)
       return toTarget
