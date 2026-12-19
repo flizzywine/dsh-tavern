@@ -474,7 +474,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         return h("div", {className:"dsh-tavern-settings-section dsh-tavern-global-settings"},
             h(SettingsGroup, {title:(globalThis.__dshTavernT?.("common.18b29b1e") ?? "酒馆插件")},
                 h("p", null, (globalThis.__dshTavernT?.("globalSettings.de02dd09") ?? "插件获取：前往 "),
-                    h("a", { href: "https://discord.gg/hYAEjKnpra", target: "_blank", rel: "noopener noreferrer" }, (globalThis.__dshTavernT?.("globalSettings.79b2bae1") ?? "Discord 交流群")),
+                    h("a", { href: "https://discord.gg/dshtavern", target: "_blank", rel: "noopener noreferrer" }, (globalThis.__dshTavernT?.("globalSettings.79b2bae1") ?? "Discord 交流群")),
                     (globalThis.__dshTavernT?.("globalSettings.b0b228a8") ?? "的插件分享，查找社区作者发布的插件及使用说明。")),
                 h("p", null, (globalThis.__dshTavernT?.("globalSettings.5817c4bd") ?? "给酒馆加功能：粘贴插件作者的 GitHub 地址，或上传 ZIP 安装包。不支持 SillyTavern 插件。")),
                 h(TavernUserPluginsSettings)));
