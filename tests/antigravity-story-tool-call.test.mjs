@@ -3,18 +3,25 @@ import assert from 'node:assert/strict'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-stream.js'
 import { STORY_SUBMIT_TOOL_NAME } from '../tavern-plugin/lib/domain/story-tool-submission.js'
+import { READ_ATTACHMENT_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
 
-function createStrategyHarness({ provider = 'antigravity', model = 'gemini-4-hydrogen', storyToolThinking = false } = {}) {
+function createStrategyHarness({
+  provider = 'antigravity',
+  model = 'gemini-4-hydrogen',
+  storyOutputToolCall = true,
+  storyToolThinking = false,
+  extraTools = []
+} = {}) {
   const stagedRequests = new Map()
   const strategies = createForegroundOrchestrationStrategies({
     nativePlay: {
       stagedRequests,
-      storyOutputToolCall: async () => true,
+      storyOutputToolCall: async () => storyOutputToolCall,
       historyToolCall: async () => false,
       storyToolThinking: async () => storyToolThinking,
       modeFor: async () => 'story',
-      visibleTools: async () => [STORY_SUBMIT_TOOL_NAME, 'worldbook_search'],
-      callableTools: async () => [STORY_SUBMIT_TOOL_NAME, 'worldbook_search'],
+      visibleTools: async () => [STORY_SUBMIT_TOOL_NAME, 'worldbook_search', ...extraTools.map(t => t.name)],
+      callableTools: async () => [STORY_SUBMIT_TOOL_NAME, 'worldbook_search', ...extraTools.map(t => t.name)],
       resolvePreset: async () => null,
       prepareTurn: async () => ({
         ready: true,
@@ -35,10 +42,10 @@ function createStrategyHarness({ provider = 'antigravity', model = 'gemini-4-hyd
 
   stagedRequests.set('sess-agy', {
     mode: 'story',
-    storyOutputToolCall: true,
+    storyOutputToolCall,
     storyToolThinking,
     historyToolCall: false,
-    callableToolNames: [STORY_SUBMIT_TOOL_NAME, 'worldbook_search'],
+    callableToolNames: [STORY_SUBMIT_TOOL_NAME, 'worldbook_search', ...extraTools.map(t => t.name)],
     frame: { frameId: 'f1', userInput: { projectedText: '推开酒馆的门' } }
   })
 
@@ -62,7 +69,8 @@ function createStrategyHarness({ provider = 'antigravity', model = 'gemini-4-hyd
           required: ['content']
         }
       },
-      { name: 'worldbook_search', description: '查世界书', parameters: { type: 'object', properties: {} } }
+      { name: 'worldbook_search', description: '查世界书', parameters: { type: 'object', properties: {} } },
+      ...extraTools
     ]
   }
   return strategies.projectRequest(rawRequest)
@@ -86,6 +94,17 @@ test('antigravity storyOutputToolCall attaches hostHandoffTools and trims submit
   assert.deepEqual(openaiReq.hostHandoffTools, [STORY_SUBMIT_TOOL_NAME])
   const submitOpenai = openaiReq.tools.find(t => t.name === STORY_SUBMIT_TOOL_NAME)
   assert.deepEqual(Object.keys(submitOpenai.parameters.properties), ['analysis', 'think', 'content'])
+})
+
+test('有附件会话包含 tavern_read_attachment 时自动写入 hostHandoffTools（不依赖 storyOutputToolCall）', () => {
+  const attachmentTool = { name: READ_ATTACHMENT_TOOL, description: '读取本会话附件', parameters: { type: 'object', properties: {} } }
+
+  const withSubmit = createStrategyHarness({ provider: 'antigravity', storyOutputToolCall: true, extraTools: [attachmentTool] })
+  assert.deepEqual(withSubmit.hostHandoffTools, [STORY_SUBMIT_TOOL_NAME, READ_ATTACHMENT_TOOL])
+
+  const withoutSubmit = createStrategyHarness({ provider: 'antigravity', storyOutputToolCall: false, extraTools: [attachmentTool] })
+  assert.deepEqual(withoutSubmit.hostHandoffTools, [READ_ATTACHMENT_TOOL])
+  assert.equal(withoutSubmit.toolChoice, undefined)
 })
 
 test('model-stream captures submit_story body from block-end when no tool-call-delta arrived, without double-appending when delta did arrive', async t => {
