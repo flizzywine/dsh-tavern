@@ -94,7 +94,13 @@ test('Windows CIM probe correlates the start time and command of an isolated CLI
   const exited = once(child, 'exit')
   try {
     await once(child.stdout, 'data')
-    const startToken = serviceProcessStartToken(child.pid)
+    const startToken = serviceProcessStartToken(child.pid, { run(...args) {
+      const result = spawnSync(...args)
+      assert.ifError(result.error)
+      assert.equal(result.status, 0, result.stderr)
+      assert.ok(result.stdout.trim(), 'CIM returned no row for the fixture')
+      return result
+    } })
     assert.ok(startToken)
     assert.equal(inspectRecordedProcess({ ...record, pid: child.pid, startToken }, { host: 'cli', home }), 'owned')
   } finally {

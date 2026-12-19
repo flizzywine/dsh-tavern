@@ -82,7 +82,8 @@ for (const [name, original, attempts = 1] of lifecycleCases) for (const rollback
       const originalSpawn = childProcess.spawnSync;
       childProcess.spawnSync = (command, args, options) => {
         const suffix = '--profile tavern --host 127.0.0.1 --port 3087 --no-open';
-        if (command === 'powershell.exe' && args.at(-1).includes('ProcessId = ' + fixturePid)) {
+        if (command === 'powershell.exe' && args.at(-2) === '-EncodedCommand' &&
+            Buffer.from(args.at(-1), 'base64').toString('utf16le').includes('ProcessId = ' + fixturePid)) {
           const entry = ${JSON.stringify(path.join(root, 'runtime/node_modules/@deepseek-ai/dsh/lib/bin.js'))};
           return { status: 0, stdout: JSON.stringify({ pid: fixturePid, command: 'node.exe "' + entry + '" ' + suffix, created: '2026-12-19T12:00:00.000Z' }) };
         }

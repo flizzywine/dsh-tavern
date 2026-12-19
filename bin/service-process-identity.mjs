@@ -9,9 +9,16 @@ const probeOptions = { encoding: 'utf8', windowsHide: true, timeout: 3000, maxBu
 
 export function windowsProcessProbe(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 1 || pid > 0xffffffff) throw new TypeError('Invalid process ID')
-  return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' -ErrorAction Stop | ForEach-Object { [pscustomobject]@{pid=$_.ProcessId; command=$_.CommandLine; created=$_.CreationDate.ToUniversalTime().ToString('o')} | ConvertTo-Json -Compress`],
-  probeOptions]
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $row = Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = ${pid}'
+    if ($null -ne $row) {
+      $created = ([DateTime]$row.CreationDate).ToUniversalTime().ToString('o')
+      [pscustomobject]@{pid = $row.ProcessId; command = $row.CommandLine; created = $created} | ConvertTo-Json -Compress
+    }
+  `
+  return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], probeOptions]
 }
 
 export function windowsCommandArgs(command) {
@@ -72,7 +79,7 @@ function matchesDesktopService(command, record, { platform, host, home }) {
     if (!bundled) return false
     // Portable copies can rename the executable. Verify the adjoining host package in that case.
     return paths.basename(executable).toLowerCase() === (windows ? 'deepseek harness.exe' : 'deepseek harness') ||
-      desktopRuntime.layout(executable, platform).name === '@deepseek-ai/dsh-desktop'
+      desktopRuntime.isOfficialDesktop(executable, platform)
   }
   if (host !== 'cli' || !home) return false
   const runtime = paths.join(home, 'runtime')

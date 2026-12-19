@@ -68,7 +68,8 @@ export function browserOpenCommand(url, platform = process.platform) {
     if (!['http:', 'https:'].includes(new URL(url).protocol)) throw new TypeError('仅支持打开 HTTP(S) 链接。')
     // Pass the original URL as data to ShellExecute via Start-Process.
     const data = Buffer.from(url, 'utf8').toString('base64')
-    const script = "$ErrorActionPreference = 'Stop'; Start-Process -FilePath ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + data + "'))"
+    const script = `$ErrorActionPreference = 'Stop'; $urlBytes = [Convert]::FromBase64String('${data}'); ` +
+      '$url = [Text.Encoding]::UTF8.GetString($urlBytes); Start-Process -FilePath $url'
     return { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] }
   }
   return { command: 'xdg-open', args: [url] }

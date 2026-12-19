@@ -112,6 +112,7 @@ function discoverNext(env = process.env) {
   }
   return executable;
 }
+function isOfficialDesktop(executable, platform) { return layout(executable, platform).name === OFFICIAL; }
 function discover(env = process.env, platform = process.platform, configuredExecutable) {
   // A standalone node executable is not a desktop host.
   const node = env.DSH_DESKTOP_NODE_EXECUTABLE && !/^node(\.exe)?$/i.test(path.basename(env.DSH_DESKTOP_NODE_EXECUTABLE)) ? env.DSH_DESKTOP_NODE_EXECUTABLE : undefined;
@@ -137,7 +138,7 @@ function discover(env = process.env, platform = process.platform, configuredExec
 }
 // Installer code always runs under the official app's Electron.
 function runner(executable) { return executable; }
-module.exports = { layout, prepare, discover, discoverNext, runner, APP_NAMES };
+module.exports = { layout, prepare, discover, discoverNext, isOfficialDesktop, runner, APP_NAMES };
 if (require.main === module) {
   try {
     const host = process.argv.includes('--next') ? 'next' : 'desktop';
