@@ -177,13 +177,18 @@ test('page plugins can place live GameControls in their own layout', { skip: !pr
 
 test('a game page opens only scoped role agents in the host top layer', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
   const readClient = file => readFile(new URL('../tavern-plugin/src/client/features/' + file, import.meta.url), 'utf8')
-  const [source, subagents, inlineField, css, react] = await Promise.all([
+  const [source, subagents, inlineField, navigation, stageBridge, css, react] = await Promise.all([
     readClient('reply-observer.js'), readClient('subagent-header-menu.js'),
     readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/navigation.cjs', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/src/client/gal-stage-active.cjs', import.meta.url), 'utf8'),
     readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8'), browserReactScript(),
   ])
   const surface = source.slice(source.indexOf('function TavernGameModeSurface('), source.indexOf('function TavernComposerSlot('))
   const overlay = inlineField.slice(inlineField.indexOf('const overlayStack'), inlineField.indexOf('// useOverlay('))
+  const shortcut = navigation.slice(navigation.indexOf('function galStageShortcut('), navigation.indexOf('return {galKeyboardFocus:'))
+    .replace('function galStageShortcut', 'function installStageShortcut')
+  const shortcutBridge = stageBridge.split('\n').find(line => line.startsWith('const galStageShortcut = '))
   const browser = await chromium.launch({ channel: process.env.TAVERN_BROWSER_CHANNEL, headless: true })
   try {
     const page = await browser.newPage({ viewport: { width: 860, height: 480 } })
@@ -191,10 +196,13 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
     page.on('pageerror', error => errors.push(error.message))
     await page.setContent('<div id="app"></div><div style="height:200vh"></div>')
     await page.addStyleTag({ content: css + '.dsh-tavern-game-page { inset: 0; }' })
-    await page.addScriptTag({ content: react + subagents + overlay + `
+    await page.addScriptTag({ content: react + subagents + overlay + shortcut + `
       const React = modules.react, ReactDOM = modules['react-dom'], h = React.createElement;
       const root = modules['react-dom/client'].createRoot(document.getElementById('app'));
-      const sessionListeners = new Set(), preferenceListeners = new Set(), Boundary = p => p.children;
+      const sessionListeners = new Set(), preferenceListeners = new Set(), extensionListeners = new Set(), Boundary = p => p.children;
+      const gameListeners = new Map();
+      let actionSequence = 0;
+      const randomId = () => String(++actionSequence);
       const subscribe = listeners => changed => { listeners.add(changed); return () => listeners.delete(changed); };
       const actor = (id, label) => ({ id, label, mode: 'continuable' });
       const crew = Array.from({ length: 30 }, (_, i) => actor('crew-' + i, 'Crew ' + i));
@@ -218,9 +226,24 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
       const displayPreferences = { subscribe: subscribe(preferenceListeners), snapshot: () => preferences };
       const tavernMainSessionId = sessions => sessions.list.getSnapshot().current;
       const tavernPluginAllowed = () => scoped, useTavernCardPluginScopes = () => null;
-      const useTavernUiExtensions = () => 0, tavernSessionSignals = { subscribe: () => () => {} };
+      let extensionVersion = 0;
+      const useTavernUiExtensions = () => React.useSyncExternalStore(subscribe(extensionListeners), () => extensionVersion);
+      const tavernSessionSignals = { subscribe(id, _kind, changed) {
+        if (!gameListeners.has(id)) gameListeners.set(id, new Set());
+        return subscribe(gameListeners.get(id))(changed);
+      } };
       const tavernPluginBoundary = () => Boundary;
       window.handles = {}; window.renders = 0; window.menuEscapes = 0; window.writes = [];
+      window.stageKeys = 0; window.pluginKeys = 0;
+      const stageNavigation = { galStageShortcut: installStageShortcut };
+      const galActive = { get: () => '', subscribe: () => () => {} };
+      const getSessionId = () => list.current, getSettings = () => ({ cardPath: 'test', config: { enabled: true } });
+      const galLeave = () => {}, galEnter = () => { window.stageKeys++; };
+      ${shortcutBridge}
+      galStageShortcut();
+      window.addEventListener('keydown', e => {
+        if (e.key === 'F2' && !window.handles[list.current]?.isHostPanelOpen?.()) window.pluginKeys++;
+      }, true);
       document.addEventListener('keydown', e => { if (e.key === 'Escape') window.menuEscapes++; });
       document.addEventListener('keydown', e => { if (e.key === 'Escape') window.menuEscapes++; }, true);
       const render = props => {
@@ -228,20 +251,47 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
         window.handles[props.gameId] = props;
         return h('div', null, h('textarea', { 'aria-label': 'Draft' }),
           h('output', null, props.gameId + ' @ ' + props.revision),
+          props.GameControls && h(props.GameControls),
           props.hostPanels?.map(({ id, title }) => h('button', { key: id, onClick: event =>
             props.openHostPanel(id, { gameId: props.gameId, trigger: event.currentTarget }) }, title)));
       };
-      const view = { owner: 'test', page: true, render };
+      let view = { owner: 'test', page: true, render };
       const tavernUiExtensions = { gameModeView: () => view };
+      const mode = (cursor, revision, actorTraceIds) => ({ key: 'test', data: {}, cursor, length: 2, revision, actorTraceIds });
+      const modes = {
+        'game-a': mode(1, 4, ['alice', 'misplaced', ...crew.map(row => row.id)]),
+        'game-b': mode(1, 4, ['bob']),
+      };
+      const publish = id => gameListeners.get(id).forEach(changed => changed());
       const rpc = async (_, args, id) => {
-        if (args.op === 'view') return { mode: { key: 'test', data: {}, cursor: 0, length: 1, revision: 4,
-          actorTraceIds: id === 'game-a' ? ['alice', 'misplaced', ...crew.map(row => row.id)] : ['bob'] } };
+        if (args.op === 'view') {
+          const snapshot = modes[id];
+          if (window.delayView) {
+            window.delayView = false;
+            return new Promise(resolve => { window.releaseView = () => resolve({ mode: snapshot }); });
+          }
+          return { mode: snapshot };
+        }
         window.writes.push(args.op);
+        if (args.op === 'seek') {
+          modes[id] = mode(args.cursor, modes[id].revision + 1, args.cursor ? ['bob'] : undefined);
+          publish(id);
+          return { mode: modes[id] };
+        }
       };
       ${surface}
       const mount = sessionId => root.render(h(TavernGamePage, { sessionId, sessions }));
       window.setDebug = enabled => { preferences = { debugViewEnabled: enabled }; preferenceListeners.forEach(changed => changed()); };
       window.overlayCount = () => overlayStack.length;
+      window.mountPeer = () => {
+        const peer = document.createElement('div');
+        document.body.append(peer);
+        const peerRoot = modules['react-dom/client'].createRoot(peer);
+        peerRoot.render(h(TavernGamePage, { sessionId: 'game-b', sessions }));
+        window.unmountPeer = () => { peerRoot.unmount(); peer.remove(); };
+      };
+      window.queueDelayedRead = () => { window.delayView = true; publish(list.current); };
+      window.refreshRegistration = () => { view = { ...view }; extensionVersion++; extensionListeners.forEach(changed => changed()); };
       window.switchGame = () => {
         list = { ...list, current: 'game-b' };
         sessionListeners.forEach(changed => changed());
@@ -255,6 +305,9 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
     const opener = game.getByRole('button', { name: '子代理', exact: true })
     const modal = page.getByRole('dialog', { name: '子代理', exact: true })
     await opener.waitFor()
+    await page.keyboard.press('F2')
+    await page.keyboard.press('F12')
+    assert.deepEqual(await page.evaluate(() => [window.pluginKeys, window.stageKeys]), [1, 1])
     assert.deepEqual(await page.evaluate(() => {
       const a = window.handles['game-a'], id = a.hostPanels[0].id
       return [a.hostPanels, a.openHostPanel(id, { gameId: 'game-b' }), a.openHostPanel('dsh-tavern:gallery', { gameId: 'game-a' }), a.openHostPanel(id)]
@@ -276,6 +329,10 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
     }), true, 'the host dialog receives hits above the fixed page')
     const close = modal.getByRole('button', { name: '关闭' })
     assert.equal(await close.evaluate(node => document.activeElement === node), true)
+    assert.equal(await modal.getAttribute('aria-modal'), 'true')
+    await page.keyboard.press('F2')
+    await page.keyboard.press('F12')
+    assert.deepEqual(await page.evaluate(() => [window.pluginKeys, window.stageKeys]), [1, 1])
     const scroll = modal.locator('.dsh-tavern-game-host-panel-scroll')
     assert.equal(await scroll.evaluate(node => node.scrollHeight > node.clientHeight), true)
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden')
@@ -289,6 +346,9 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
     assert.equal(await opener.evaluate(node => document.activeElement === node), true)
     assert.equal(await page.evaluate(() => window.menuEscapes), 0)
     assert.equal(await draft.evaluate(node => node === window.originalDraft && node.value === 'Unsent draft'), true)
+    await page.keyboard.press('F2')
+    await page.keyboard.press('F12')
+    assert.deepEqual(await page.evaluate(() => [window.pluginKeys, window.stageKeys]), [2, 2])
 
     await opener.click()
     await modal.getByText('Alice from A', { exact: true }).waitFor()
@@ -315,6 +375,41 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
     await close.click()
     assert.equal(await opener.evaluate(node => document.activeElement === node), true)
     assert.deepEqual(await page.evaluate(() => window.writes), [])
+
+    // A second normal controller for this game shares the same notification stream.
+    await page.evaluate(() => window.mountPeer())
+    const primary = game.first(), peer = game.nth(1)
+    await peer.getByText('game-b @ 4', { exact: true }).waitFor()
+    const primaryOpener = primary.getByRole('button', { name: '子代理' })
+    // The second full-screen surface covers the first, as a separate browser's
+    // surface would. Drive their real click handlers independently.
+    await primaryOpener.evaluate(node => node.click())
+    await modal.getByText('Bob from B', { exact: true }).waitFor()
+    await page.evaluate(() => window.queueDelayedRead())
+    await modal.waitFor({ state: 'hidden' })
+    await peer.getByRole('button', { name: '回退一步' }).evaluate(node => node.click())
+    await peer.getByText('game-b @ 5', { exact: true }).waitFor()
+    assert.equal(await primaryOpener.count(), 0)
+    await page.evaluate(() => {
+      window.oldRead = window.releaseView;
+      window.delayView = true;
+      window.releaseView();
+    })
+    await page.waitForFunction(() => window.oldRead !== window.releaseView)
+    assert.equal(await primaryOpener.count(), 0, 'pre-seek response cannot reveal old actors while the current read is pending')
+    await page.evaluate(() => window.releaseView())
+    await primary.getByText('game-b @ 5', { exact: true }).waitFor()
+    assert.equal(await primaryOpener.count(), 0, 'a delayed pre-seek view never re-enables the old actor')
+    await peer.getByRole('button', { name: '撤销回退' }).evaluate(node => node.click())
+    await primary.getByText('game-b @ 6', { exact: true }).waitFor()
+    await page.evaluate(() => window.unmountPeer())
+    await primaryOpener.click()
+    await modal.getByText('Bob from B', { exact: true }).waitFor()
+    await page.evaluate(() => window.refreshRegistration())
+    await modal.waitFor({ state: 'hidden' })
+    await primaryOpener.click()
+    await modal.getByText('Bob from B', { exact: true }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.writes), ['seek', 'seek'])
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })

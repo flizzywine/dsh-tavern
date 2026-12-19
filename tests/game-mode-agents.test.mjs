@@ -10,6 +10,31 @@ import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.
 import { registerPluginMember } from '../tavern-plugin/lib/domain/background-members.js'
 import { createBackgroundNativeRuntime } from './fixtures/background-native-runtime.mjs'
 
+test('long legacy game saves preserve accepted actor checkpoints across seek and redo', async () => {
+  const gameId = 'long-game'
+  const frames = Array.from({ length: 140_000 }, (_, index) => ({ id: String(index), state: { index }, events: [] }))
+  const checkpoint = (traceSessionId, parent = gameId) => ({ gameId: parent, traceSessionId, traceBoundary: 1 })
+  frames[3].agentCheckpoints = { alice: checkpoint('alice-early'), carried: checkpoint('carried') }
+  frames.at(-2).agentCheckpoints = { alice: checkpoint('alice-current'), carried: checkpoint('foreign', 'other-game') }
+  frames.at(-1).agentCheckpoints = { bob: checkpoint('bob-current') }
+  let doc = { key: 'test:table', version: 1, revision: 1, cursor: frames.length - 1, frames }
+  const modes = createPluginGameModes({ read: async () => doc, write: async (_id, _rev, next) => { doc = next }, allowed: async () => {} })
+  modes.register('test', { name: 'table', version: 1, create: () => ({ state: {} }), advance: ({ state }) => ({ state }), project: ({ state }) => state })
+
+  const initial = await modes.view(gameId)
+  assert.deepEqual(initial.actorTraceIds, ['alice-current', 'bob-current'])
+  assert.equal(initial.length, 140_000)
+  const seek = cursor => modes.execute(gameId, { op: 'seek', revision: doc.revision, cursor })
+  assert.deepEqual((await seek(3)).actorTraceIds, ['alice-early', 'carried'])
+  assert.equal((await seek(0)).actorTraceIds, undefined, 'older nodes need no checkpoint field')
+  const redone = await seek(frames.length - 1)
+  assert.equal(redone.length, frames.length, 'seeking leaves future nodes available')
+  assert.deepEqual(redone.actorTraceIds, initial.actorTraceIds)
+  const trimmed = await modes.execute(gameId, { op: 'advance', revision: doc.revision })
+  assert.equal(trimmed.length, 31)
+  assert.deepEqual(trimmed.actorTraceIds, initial.actorTraceIds, 'window compaction carries the last checkpoint per actor')
+})
+
 test('fixed game actors reuse native children across restart and never read discarded future context', async t => {
   const root = await mkdtemp(join(tmpdir(), 'game-actors-'))
   t.after(() => rm(root, { recursive: true, force: true }))

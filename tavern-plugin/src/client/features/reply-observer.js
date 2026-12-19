@@ -81,48 +81,61 @@
 				const h = React.createElement, sessionId = props.sessionId;
 				const [launchRoot, setLaunchRoot] = React.useState(null);
 				const launchRef = React.useCallback(function (node) { if (node) setLaunchRoot(node.shadowRoot || node.attachShadow({ mode: 'open' })); }, []);
-				const [snapshot, setSnapshot] = React.useState(null), [modes, setModes] = React.useState([]), [start, setStart] = React.useState(''), [listBusy, setListBusy] = React.useState(false);
+				const [modeView, setModeView] = React.useState(null), [modes, setModes] = React.useState([]), [start, setStart] = React.useState(''), [listBusy, setListBusy] = React.useState(false);
+				const snapshot = modeView?.snapshot ?? null;
 				const [error, setError] = React.useState(''), [pending, setPending] = React.useState(false);
 				const pageRef = React.useRef(null);
 				const [paused, setPaused] = React.useState(false);
                 const [pageOpen, setPageOpen] = React.useState(true);
 				const actionLocks = TavernGameModeSurface.actionLocks || (TavernGameModeSurface.actionLocks = new Set());
 				const appliedAction = React.useRef(0);
+				const readGeneration = React.useRef(0);
+				const [requestedGeneration, setRequestedGeneration] = React.useState(0);
 				React.useEffect(function () {
-					let disposed = false, reading = false, dirty = false;
+					let disposed = false, reading = false;
 					async function refresh() {
-						dirty = true;
+						if (disposed) return;
+						// Even a view already in flight can predate this notification.
+						readGeneration.current++;
+						if (props.pageHost) setRequestedGeneration(readGeneration.current);
 						if (reading) return;
 						reading = true;
-						while (!disposed && dirty) {
-							dirty = false;
+						let generation;
+						do {
+							generation = readGeneration.current;
 							const action = appliedAction.current;
+							const isCurrent = () => !disposed && generation === readGeneration.current && action === appliedAction.current;
 							try {
 								const result = await rpc('gameMode', { op: 'view' }, sessionId);
-								if (disposed || action !== appliedAction.current) continue;
-								setSnapshot(result.mode);
-								if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed && action === appliedAction.current) { setModes(list.modes); setStart(list.start); setListBusy(list.busy === true); } }
+								if (!isCurrent()) continue;
+								setModeView({ snapshot: result.mode, generation, extensionsVersion });
+								if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (isCurrent()) { setModes(list.modes); setStart(list.start); setListBusy(list.busy === true); } }
 								else setListBusy(false);
 							} catch (e) {
-								if (!disposed && action === appliedAction.current) {
-									setError(e.message);
-									setSnapshot(current => current?.actorTraceIds ? { ...current, actorTraceIds: undefined } : current);
-								}
+								if (isCurrent()) setError(e.message);
 							}
-						}
+						} while (!disposed && generation !== readGeneration.current);
 						reading = false;
 					}
-					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', refresh);
+					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', refresh, undefined, refresh);
 					refresh();
 					return function () { disposed = true; stop(); };
-				}, [sessionId, extensionsVersion]);
+				}, [sessionId, extensionsVersion, props.pageHost]);
 				// strict: a refusal rejects with its reason instead of answering false (the card's own pages, DshCardPage.advance).
 				async function act(input, strict) {
 					if (input.op === 'stop' || input.op === 'seek') setPaused(true);
 					if (actionLocks.has(sessionId) && input.op !== 'stop') { if (strict) throw new Error("玩法正在推进，稍后再试"); return false; }
 					if (input.op !== 'stop') actionLocks.add(sessionId);
 					setPending(true); setError('');
-					try { const result = await rpc('gameMode', Object.assign({ revision: snapshot && snapshot.revision, actionId: randomId() }, input), sessionId); if (result.mode) { appliedAction.current++; setSnapshot(result.mode); } return true; }
+					const generation = readGeneration.current;
+					try {
+						const result = await rpc('gameMode', Object.assign({ revision: snapshot && snapshot.revision, actionId: randomId() }, input), sessionId);
+						if (result.mode && generation === readGeneration.current) {
+							appliedAction.current++;
+							setModeView({ snapshot: result.mode, generation, extensionsVersion });
+						}
+						return true;
+					}
 					catch (e) { setError(e.message); setPaused(true); if (strict) throw e; return false; }
 					finally { if (input.op !== 'stop') actionLocks.delete(sessionId); setPending(false); }
 				}
@@ -227,6 +240,9 @@
 				const renderer = snapshot && tavernUiExtensions.gameModeView(snapshot.key);
 				const viewProps = renderer ? { ...renderProps, ...pageCast, capabilities: renderer.capabilities, ...(props.pageHost ? { GameControls } : {}) } : null;
 				const canHostPanels = pageVisible && renderer && !renderer.stage && typeof props.sessions?.refreshProjections === 'function';
+				const panelGeneration = modeView?.extensionsVersion === extensionsVersion ? modeView?.generation : undefined;
+				const isPanelCurrent = () => panelGeneration === requestedGeneration && panelGeneration === readGeneration.current;
+				const actorTraceIds = isPanelCurrent() ? snapshot?.actorTraceIds : undefined;
 				const surface = h('section', { className: 'dsh-tavern-game-mode', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.83963737") ?? "自定义玩法"), 'data-revision': snapshot && snapshot.revision },
 					error || sceneError ? h('p', { role: 'alert' }, error || sceneError) : null,
 					!snapshot && props.pageHost && pageRenderer?.lobby ? h(tavernPluginBoundary(), { owner: pageRenderer.owner }, h(pageRenderer.lobby, { busy: pending || listBusy, start: function (input) { const mode = modes.find(mode => tavernUiExtensions.gameModeView(mode.key) === pageRenderer); if (mode) return act(input === undefined ? { op: 'create', key: mode.key } : { op: 'create', key: mode.key, input: input }); } })) : !snapshot ? h('div', { ref: launchRef }, launchRoot && ReactDOM.createPortal(h(React.Fragment, null,
@@ -235,7 +251,8 @@
 					snapshot ? h('div', { className: props.pageHost ? 'dsh-tavern-game-page-content' : undefined },
 						props.pageHost ? null : h(GameControls),
 						renderer ? h(tavernPluginBoundary(), { owner: renderer.owner, fallback: h('p', null, (globalThis.__dshTavernT?.("replyObserver.225da1f8") ?? "玩法界面出错，请恢复插件")) },
-						canHostPanels ? h(TavernGamePageView, { key: snapshot.key, modeKey: snapshot.key, renderer, viewProps, pageRef, sessions: props.sessions, actorTraceIds: snapshot.actorTraceIds })
+						canHostPanels ? h(TavernGamePageView, { key: snapshot.key, modeKey: snapshot.key, renderer, viewProps, pageRef, sessions: props.sessions, actorTraceIds,
+							isCurrent: isPanelCurrent })
 							: h(renderer.render, viewProps)) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
                 if (!props.pageHost) return surface;
                 if (!pageOpen) return h('button', { type: 'button', ref: focusReturn, className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
@@ -251,7 +268,7 @@
                 return React.createElement(TavernGameModeSurface, { key: sessionId, sessionId: sessionId, pageHost: true, sessions: props.sessions });
             }
 
-			function TavernGamePageView({ renderer, modeKey, viewProps, pageRef, sessions, actorTraceIds }) {
+			function TavernGamePageView({ renderer, modeKey, viewProps, pageRef, sessions, actorTraceIds, isCurrent }) {
 				const h = React.createElement, { gameId } = viewProps;
 				const title = subagentMenuText("subagentMenu.title", "子代理");
 				const panelId = 'dsh-tavern:game-subagents';
@@ -286,16 +303,16 @@
 					};
 				}, [renderer]);
 				React.useLayoutEffect(function () {
-					currentView.current = { renderer, available };
+					currentView.current = { renderer, available, isCurrent };
 					if (!available && dialogRef.current?.open) close(active);
-				}, [renderer, available, active, close]);
+				}, [renderer, available, isCurrent, active, close]);
 
 				const hostPanels = React.useMemo(() => Object.freeze(available
 					? [Object.freeze({ id: panelId, title, mode: 'readonly' })] : []), [available, title]);
 				const openHostPanel = React.useCallback(function (id, options) {
 					const dialog = dialogRef.current, page = pageRef.current;
 					if (id !== panelId || options?.gameId !== gameId || currentView.current?.renderer !== renderer
-						|| !currentView.current.available || tavernMainSessionId(sessions) !== gameId
+						|| !currentView.current.available || !currentView.current.isCurrent() || tavernMainSessionId(sessions) !== gameId
 						|| tavernUiExtensions.gameModeView(modeKey) !== renderer || displayPreferences.snapshot()?.debugViewEnabled !== true
 						|| !tavernPluginAllowed(renderer.owner, gameId) || !dialog?.isConnected || !page?.isConnected) return false;
 					if (dialog.open) return true;
@@ -322,13 +339,16 @@
 					setOpen(true);
 					return true;
 				}, [renderer, sessions, gameId, modeKey, pageRef, close]);
-				// Overlay state is local to the host and does not re-render the plugin page.
-				const view = React.useMemo(() => h(renderer.render, { ...viewProps, hostPanels, openHostPanel }),
-					[renderer, viewProps, hostPanels, openHostPanel]);
+				const isHostPanelOpen = React.useCallback(() => currentView.current?.renderer === renderer && dialogRef.current?.open === true, [renderer]);
+				// Overlay state stays local to the host. Capture listeners can check it synchronously.
+				const view = React.useMemo(() => h(renderer.render, { ...viewProps, hostPanels, openHostPanel, isHostPanelOpen }),
+					[renderer, viewProps, hostPanels, openHostPanel, isHostPanelOpen]);
 				const titleId = React.useId();
 				return h(React.Fragment, null, view, ReactDOM.createPortal(h('dialog', {
 					ref: dialogRef, className: 'dsh-tavern-prompt dsh-tavern-game-host-panel', 'aria-labelledby': titleId,
+					role: open ? 'dialog' : undefined, 'aria-modal': open ? 'true' : undefined,
 					onCancel: event => { event.preventDefault(); close(true); },
+					onClose: () => { if (!dialogRef.current?.open && releaseOverlay.current) close(true); },
 					onKeyDown: event => {
 						event.stopPropagation();
 						if (event.key !== 'Tab') return;
