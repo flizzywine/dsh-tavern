@@ -182,6 +182,45 @@ test('持续占用时拒绝获取写锁，写入后的空锁目录可留给下�
   await assert.rejects(readdir(lock), { code: 'ENOENT' })
 })
 
+test('死属主标记并发删除时重试 EPERM，持续拒绝时保留原错误', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-dead-marker-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const target = path.join(root, 'card.json'), lock = target + '.write-lock'
+  const marker = path.join(lock, 'owner-99999999-a')
+  await mkdir(lock)
+  await writeFile(marker, '')
+  const remove = fsPromises.unlink
+  const permission = Object.assign(new Error('sharing violation'), { code: 'EPERM' })
+  let attempts = 0
+  let deletedByPeer = false
+  t.mock.method(fsPromises, 'unlink', async (file, ...args) => {
+    if (file === marker) {
+      attempts++
+      if (await fsPromises.stat(marker).catch(() => null)) {
+        if (deletedByPeer) await remove(marker)
+        throw permission
+      }
+    }
+    return remove(file, ...args)
+  })
+  syncBuiltinESMExports()
+  try {
+    const promotion = createDurableFilePromotion()
+    await assert.rejects(promotion.write(target, 'untouched'), error => error === permission)
+    assert.ok(attempts > 1)
+    assert.equal(await readFile(marker, 'utf8'), '')
+    await assert.rejects(readFile(target), { code: 'ENOENT' })
+    attempts = 0
+    deletedByPeer = true
+    await promotion.write(target, 'saved')
+    assert.equal(attempts, 2)
+    assert.equal(await readFile(target, 'utf8'), 'saved')
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
+
 test('属主初始化遇到父目录删除竞争时重试，保留持续的 EINVAL', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-file-promotion-'))
   t.after(() => rm(root, { recursive: true, force: true }))
