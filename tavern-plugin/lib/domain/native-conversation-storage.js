@@ -1,7 +1,7 @@
 import {STORY_ROW_FIELDS} from './chat-field-transaction.js'
 import {createHash} from 'node:crypto'
 import {ScenePrefixHash} from './scene-prefix-hash.js'
-import {HELPER_MESSAGE_FIELDS,isExcludedVariableRow,latestTavernMessageVariableSnapshot,projectTavernHelperContext,projectTavernHelperMessage,tavernMessageVariableSnapshot} from './tavern-helper-context.js'
+import {HELPER_MESSAGE_FIELDS,boundedTavernSwipeId,hasTavernMvuBaseline,isExcludedVariableRow,latestTavernMessageVariableSnapshot,projectTavernHelperContext,projectTavernHelperMessage,tavernMessageVariableSnapshot} from './tavern-helper-context.js'
 import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState,sessionStateHeaderFields,displayRuntimeHeaderFields,sceneImageHeaderFields} from './chat-session-state.js'
 import {createScopedMessages} from './scoped-messages.js'
 import {createBufferedJsonRecords} from './buffered-json-records.js'
@@ -24,7 +24,8 @@ const header=({messages,...value})=>value
 // the store would read back instead of aborting the whole chat transaction.
 const jsonValue=value=>value===undefined?undefined:normalizeJsonCopy(value)
 const CHANGE_WINDOW=64
-const WORLD_SOURCE_FIELDS=new Set(['variables','swipeId','role','tavernRole'])
+const MVU_BASELINE_FIELDS=['role','tavernRole','swipeId','stub','placeholder','regenerationDiscarded','tavernHidden','is_hidden','hidden']
+const WORLD_SOURCE_FIELDS=new Set(['variables',...MVU_BASELINE_FIELDS])
 const SESSION_STATE_BASE_HEADER_FIELDS=Object.freeze(sessionStateHeaderFields.filter(field=>field!=='nativeCommits'))
 
 // The page store bounds physical I/O across these independent decoders. Keep
@@ -454,11 +455,17 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   async function previousMvu(before){
    for(let index=before-1;index>=0;index--){
     const reference=await pageFor(index)
-    let valid=reference.session?.mvuSnapshot
-    // Old native pages have no flag. Inspect only the selected variable shape,
-    // never materialize their body or unrelated variable values.
+    let valid=reference.session?.mvuBaselineVersion===1?reference.session.mvuSnapshot:undefined
+    // Old pages used a different predicate. Recheck only role, visibility
+    // and the selected variable shape, without decoding the full floor.
     if(typeof valid!=='boolean'){
-     const swipe=await t.get(reference.runtimeRef,'/swipeId')||0
+     const fields=Object.fromEntries(await Promise.all(MVU_BASELINE_FIELDS.map(async field=>[field,await t.get(reference.runtimeRef,'/'+field)])))
+     if(isExcludedVariableRow(fields)||(fields.role==='tavern-helper'&&fields.tavernRole!=='user'))continue
+     if(await t.type(reference.runtimeRef,'/variables')!=='array')continue
+     const variableCount=await t.size(reference.runtimeRef,'/variables')
+     const swipeCount=await t.type(reference.runtimeRef,'/swipes')==='array'?await t.size(reference.runtimeRef,'/swipes'):0
+     const swipe=boundedTavernSwipeId(fields.swipeId,swipeCount,variableCount)
+     if(!Number.isInteger(swipe))continue
      const path='/variables/'+swipe
      const keys=await t.type(reference.runtimeRef,path)==='object'?await t.keys(reference.runtimeRef,path):[]
      valid=keys.includes('stat_data')&&keys.includes('schema')
@@ -650,7 +657,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const pendingMvuSettlement=options.scoped!==true&&Object.hasOwn(chat,'pendingMvuSettlement')?chat.pendingMvuSettlement:copyJsonTree(pending)
   return projectChatSessionState(chat,{detach:false,pendingMvuSettlement,...(options.scoped===true?{messages:createScopedMessages(messages.length,[],position=>copyJsonTree(messages[position]))}:{})})
  }
- function sessionSummary(row){const variables=isExcludedVariableRow(row)?undefined:row.variables?.[Math.max(0,Number(row.swipeId)||0)];return JSON.parse(JSON.stringify({mvuSnapshot:Boolean(variables&&variables.stat_data!==undefined&&variables.schema!==undefined),message:projectSessionMessage(row),pending:row.role==='assistant'&&row.mvu?.pending===true&&!isExcludedVariableRow(row)?{
+ function sessionSummary(row){return JSON.parse(JSON.stringify({mvuBaselineVersion:1,mvuSnapshot:hasTavernMvuBaseline(row),message:projectSessionMessage(row),pending:row.role==='assistant'&&row.mvu?.pending===true&&!isExcludedVariableRow(row)?{
   hasSubmission:Boolean(row.mvu.pendingSubmission),prepared:Boolean(row.mvu.delivery?.prepared)}:null}))}
  function currentWorld(chat){
   const snapshot=latestTavernMessageVariableSnapshot(chat.messages)
@@ -841,7 +848,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    // Body-only edits never choose another swipe for the current source. A
    // detached head likewise moves only for an explicit variable/swipe change.
    if((old.position===null&&validMessageUid(old.messageUid)||position===old.position)&&!snapshotChanged)continue
-   const snapshot=tavernMessageVariableSnapshot(row)
+   const snapshot=isExcludedVariableRow(row)?undefined:tavernMessageVariableSnapshot(row)
    if(snapshot){
     selected={position,swipe:snapshot.swipe,messageUid:legacyMessageUid(row,position),world:{variables:snapshot.variables,...(nextHeader.posture!==undefined?{posture:nextHeader.posture}:{})}}
     break

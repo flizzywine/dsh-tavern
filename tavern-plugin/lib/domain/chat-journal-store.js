@@ -1,6 +1,6 @@
 import { createLegacyChatJournal } from './legacy-chat-journal.js'
 import { createChatStorageMigration } from './chat-storage-migration.js'
-import {projectTavernHelperContext,hydrateTavernHelperMessages} from './tavern-helper-context.js'
+import {projectTavernHelperContext,hydrateTavernHelperMessages,hasTavernMvuBaseline} from './tavern-helper-context.js'
 import { createNativeConversationStorage } from './native-conversation-storage.js'
 import { createLegacyCompatibleStorage } from './legacy-compatible-storage.js'
 import { exportConversationToFormat2, inspectConversationFormat, migrateConversationToSqlite } from './conversation-storage-format.js'
@@ -177,12 +177,7 @@ export function createChatJournalStore(options = {}) {
     valid: row => Boolean(row && typeof row === 'object' && !Array.isArray(row)),
     measure: value => estimateBytes(value),
     visit: options.onIndexedMessageVisit,
-    eligible: row => {
-      const count = Math.max(row?.variables?.length || 0, row?.swipes?.length || 0, 1)
-      const swipe = Math.max(0,Math.min(count - 1,Number(row?.swipeId)||0))
-      const value = row?.variables?.[swipe]
-      return value?.stat_data !== undefined && value?.schema !== undefined
-    }
+    eligible: hasTavernMvuBaseline
   })
   function indexChat(chat) {
     return Array.isArray(chat?.messages) ? {...chat,messages:indexedMessages.from(chat.messages)} : chat

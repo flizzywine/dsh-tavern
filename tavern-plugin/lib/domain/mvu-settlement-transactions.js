@@ -4,7 +4,7 @@ import { prepareWidgetVariableOperations, auditWidgetVariableResult, widgetVaria
 import { createMvuWorkingCopy, projectMvuReceipt } from './mvu-working-copy.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { projectTavernHelperContext } from './tavern-helper-context.js'
+import { hasMvuSnapshot, hasTavernMvuBaseline, projectTavernHelperContext } from './tavern-helper-context.js'
 import { createMvuSettlementEffect, diffMvuChanges } from './mvu-settlement-effect.js'
 import { REPLY_PROSE_FIELDS } from './reply-prose.js'
 
@@ -221,16 +221,13 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
     }
     settlementTransactions.set(sessionId, transaction)
     try {
-      const hasMvuSnapshot = value => value && value.stat_data !== undefined && value.schema !== undefined
       const baselineStatData = input.baselineVariables?.stat_data
       const useCurrentVariables = baselineStatData !== null && typeof baselineStatData === 'object' && !Array.isArray(baselineStatData)
       const indexedBase = settlementReaders.get(current)
       const ownBaseline = variableEdit || useCurrentVariables
       let priorId = !ownBaseline && indexedBase ? await indexedBase.previousMvu(messageId) : -1
       for (let i=ownBaseline || indexedBase ? -1 : messageId-1;i>=0;i--) {
-        const row=current.messages[i]
-        if (!row || row.placeholder === true || row.regenerationDiscarded === true || row.tavernHidden === true || row.is_hidden === true || row.hidden === true) continue
-        if (hasMvuSnapshot(row.variables?.[row.swipeId || 0])) { priorId=i; break }
+        if (hasTavernMvuBaseline(current.messages[i])) { priorId=i; break }
       }
       async function executionContext(baseline) {
         transaction.compact = input.compactContext === true || baseline?.workContextVersion === 1
@@ -248,7 +245,7 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
             }
           }
         }
-        if (indices) indices=[...new Set([...indices,messageId])].filter(i=>i<current.messages.length)
+        if (indices) indices=[...new Set([...indices,messageId,...(priorId >= 0 ? [priorId] : [])])].filter(i=>i<current.messages.length)
         const projected = await context(sessionId, transaction.draft, '', indices)
         projectCommand(transaction, projected.messages)
         if (transaction.compact) projected.transaction={eventId,sequence:work.sequence}
@@ -291,7 +288,10 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
         await record('runtime-deferred', { availability })
         return { updated: false, deferred: true, deferredReason: 'runtime-not-ready', context: await fullContext(current) }
       }
-      const args = variableEdit ? [messageId, command] : useCurrentVariables ? [messageId, { useCurrentVariables: true }] : [messageId]
+      // Consume the same eligible prior floor in the official browser runtime.
+      // An explicit -1 preserves the current-floor fallback without rescanning.
+      const args = variableEdit ? [messageId, command]
+        : [messageId, useCurrentVariables ? { useCurrentVariables: true } : { dshPreviousMvuMessageId: priorId }]
       const dispatched = await scriptDispatch.dispatch(sessionId, variableEdit ? 'DSH_VARIABLE_EDIT' : 'MESSAGE_RECEIVED', args, eventContext, {
         eventId: transaction.eventId, signal: input.signal, lifecycleRevision: expectedLifecycleRevision,
         ...(lazy ? { contextForBaseline: executionContext } : {})
