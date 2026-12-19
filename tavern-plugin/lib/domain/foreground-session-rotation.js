@@ -16,8 +16,8 @@ function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
-function highestStoryTurn(chat, oldSession) {
-  let highest = 1
+function highestStoryTurn(chat, nativeTurn) {
+  let highest = Math.max(1, nativeTurn)
   const bump = value => {
     const n = Number(value)
     if (Number.isSafeInteger(n) && n > highest) highest = n
@@ -29,11 +29,6 @@ function highestStoryTurn(chat, oldSession) {
   for (const [story, native] of Object.entries(chat?.regeneratedDshTurns || {})) {
     bump(story)
     bump(native)
-  }
-  if (oldSession) {
-    const scan = sessionScanState(oldSession)
-    bump(scan.lastTurn)
-    bump(scan.lastTurnEnd)
   }
   return highest
 }
@@ -86,18 +81,38 @@ export function createForegroundSessionRotation({
     let mayBeBound = false
     let savedChat
     let beforeBinding
+    let bindingRevision
     const bindingFields = ['timeline', 'backgroundHistoryIds', 'retiredForegroundSessionIds', 'retiredForegroundOwner', 'rollbackUndo', 'nativeSync']
-    try {
-      const oldAgent = agents?.get?.(oldSessionId) || null
-      const oldSession = sessions?.get?.(oldSessionId) || oldAgent?.session || null
-      if (oldAgent?.phase?.kind === 'running' || oldAgent?.status === 'running') {
+    function readIdleForeground() {
+      const agent = agents?.get?.(oldSessionId)
+      const session = sessions?.get?.(oldSessionId) || agent?.session
+      if (agent?.phase?.kind === 'running' || agent?.status === 'running') {
         throw new Error('请等待当前正文生成完成后再换轨')
       }
-      if (oldSession) {
-        const scan = sessionScanState(oldSession)
-        if (scan.openTurn !== null || scan.lastTurnStartIndex > scan.lastTurnEndIndex || scan.compactionOpen) {
-          throw new Error('当前会话有未结束的回合或压缩操作，请稍后再试')
-        }
+      const scan = session && sessionScanState(session)
+      if (scan && (scan.openTurn !== null || scan.lastTurnStartIndex > scan.lastTurnEndIndex || scan.compactionOpen)) {
+        throw new Error('当前会话有未结束的回合或压缩操作，请稍后再试')
+      }
+      return { session, turn: Math.max(scan?.lastTurn || 0, scan?.lastTurnEnd || 0, Number(agent?.phase?.lastTurn) || 0) }
+    }
+
+    async function updateBinding(targetId, mutation, metadata) {
+      try {
+        return await chats.update(chat.id, mutation, metadata)
+      } catch (error) {
+        // The save may be committed even if a subscriber or a write effect
+        // failed. Use the durable binding to finish publishing the transition.
+        const latest = await chats.read?.(chat.id).catch(() => undefined)
+        if (latest?.sessionId !== targetId) throw error
+        logger.warn?.('dsh-tavern: 前台换轨已写入存档，保存后通知失败', chat.id, error?.message || error)
+        return latest
+      }
+    }
+
+    try {
+      const { session: oldSession, turn: oldNativeTurn } = readIdleForeground()
+      const assertNativeCurrent = () => {
+        if (readIdleForeground().turn !== oldNativeTurn) throw new Error('换轨准备期间原生轮号已变化，请重试')
       }
       if (chat.regenInProgress || ['pending', 'running', 'waiting-runtime'].includes(chat.settleStatus)
         || activity?.(chat)?.busy || autoCompaction?.blocked?.(chat) || await bodyEditor?.isBusy?.(oldSessionId)) {
@@ -105,7 +120,7 @@ export function createForegroundSessionRotation({
       }
 
       const previousEventCount = oldSession ? sessionEvents(oldSession).length : 0
-      const reservedTurns = highestStoryTurn(chat, oldSession)
+      const reservedTurns = highestStoryTurn(chat, oldNativeTurn)
       if (reservedTurns > MAX_RESERVED_TURNS) {
         throw new Error(`轮号 ${reservedTurns} 超过安全预留上限（${MAX_RESERVED_TURNS}）`)
       }
@@ -167,13 +182,14 @@ export function createForegroundSessionRotation({
       let retiredBackgroundIds
 
       // 释放挂载在旧前台下的常驻后台句柄，避免其继续写入旧 parentSession。
+      assertNativeCurrent()
       if (typeof backgroundAgentRunner?.releaseFor === 'function') {
         await backgroundAgentRunner.releaseFor(oldSessionId)
       }
 
       // 原子更新权威 Chat（固定 chat.id 不变，所有楼层、变量、压缩分卷与画廊无缝延续）
       mayBeBound = true
-      savedChat = await chats.update(chat.id, current => {
+      savedChat = await updateBinding(newSessionId, current => {
         if (str(current.sessionId) !== oldSessionId) {
           throw new Error('会话已发生变更，取消本次换轨')
         }
@@ -181,7 +197,14 @@ export function createForegroundSessionRotation({
           || activity?.(current)?.busy || autoCompaction?.blocked?.(current)) {
           throw new Error('对话状态已变为忙碌，取消本次换轨')
         }
+        if (current._storageRevision !== chat._storageRevision || highestStoryTurn(current, oldNativeTurn) !== reservedTurns) {
+          throw new Error('换轨准备期间剧情或存档已变化，请重试')
+        }
+        assertNativeCurrent()
         beforeBinding = structuredClone(Object.fromEntries(bindingFields.filter(key => Object.hasOwn(current, key)).map(key => [key, current[key]])))
+        // Capture the revision this mutation will produce. A read after a
+        // subscriber failure can already include a newer writer's revision.
+        if (Number.isSafeInteger(current._storageRevision)) bindingRevision = current._storageRevision + 1
         retiredBackgroundIds = new Set()
         const retiredFg = new Set(ownedRetiredForegroundSessions(current))
         retiredFg.add(oldSessionId)
@@ -208,7 +231,7 @@ export function createForegroundSessionRotation({
         delete current.rollbackUndo
         delete current.nativeSync
         return current
-      }, { source: 'foreground.rotate' })
+      }, { source: 'foreground.rotate', assertCurrent: assertNativeCurrent })
       if (!savedChat) {
         mayBeBound = false
         throw new Error('对话已删除，取消本次换轨')
@@ -218,33 +241,39 @@ export function createForegroundSessionRotation({
       try {
         await conversationRegistry.rebindSession(savedChat, oldSessionId, newSessionId)
       } catch (error) {
-        let restored
+        let authoritative
         try {
-          if (Number.isSafeInteger(savedChat._storageRevision)) restored = await chats.update(chat.id, current => {
-            if (current.sessionId !== newSessionId || current._storageRevision !== savedChat._storageRevision) return undefined
-            for (const key of bindingFields) {
-              if (Object.hasOwn(beforeBinding, key)) current[key] = beforeBinding[key]
-              else delete current[key]
+          if (Number.isSafeInteger(bindingRevision)) {
+            try {
+              authoritative = await updateBinding(oldSessionId, current => {
+                if (current.sessionId !== newSessionId || current._storageRevision !== bindingRevision) return undefined
+                for (const key of bindingFields) {
+                  if (Object.hasOwn(beforeBinding, key)) current[key] = beforeBinding[key]
+                  else delete current[key]
+                }
+                current.sessionId = oldSessionId
+                return current
+              }, { source: 'foreground.rotate.recover' })
+            } catch (rollbackError) {
+              logger.warn?.('dsh-tavern: 换轨补偿写入失败', chat.id, rollbackError?.message || rollbackError)
             }
-            current.sessionId = oldSessionId
-            return current
-          }, { source: 'foreground.rotate.recover' })
-          if (restored) {
-            await conversationRegistry.rebindSession(restored, newSessionId, oldSessionId)
+          }
+          authoritative ??= await chats.read?.(chat.id)
+          if (authoritative?.sessionId === oldSessionId) {
+            await conversationRegistry.rebindSession(authoritative, newSessionId, oldSessionId)
             mayBeBound = false
           } else {
             // A newer write may already depend on the new binding. Publish that
             // binding without undoing the writer or deleting either session.
-            const latest = await chats.read?.(chat.id)
-            if (latest?.sessionId !== newSessionId) throw error
-            await conversationRegistry.rebindSession(latest, oldSessionId, newSessionId)
-            savedChat = latest
+            if (authoritative?.sessionId !== newSessionId) throw error
+            await conversationRegistry.rebindSession(authoritative, oldSessionId, newSessionId)
+            savedChat = authoritative
           }
         } catch (recoveryError) {
           logger.warn?.('dsh-tavern: 恢复前台会话绑定失败', chat.id, recoveryError?.message || recoveryError)
           throw error
         }
-        if (restored) throw error
+        if (!mayBeBound) throw error
       }
 
       // 同步标题（失败不影响换轨结果）
@@ -305,6 +334,7 @@ export function createForegroundSessionRotation({
         }
       }
       if (!mayBeBound && newSessionId && newSessionId !== oldSessionId && typeof gameFootprint?.purgeRetiredSessions === 'function') {
+        if (!createdHandle) await foregroundSessionReaper?.evictNow?.(newSessionId)
         void gameFootprint.purgeRetiredSessions([newSessionId], {
           isLoaded: id => Boolean(sessions?.get?.(id) || agents?.get?.(id))
         }).catch(() => {})

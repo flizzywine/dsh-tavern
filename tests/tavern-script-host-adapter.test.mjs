@@ -5,6 +5,7 @@ import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/taver
 import { applyMvuSettlementEffect, createMvuSettlementEffect } from '../tavern-plugin/lib/domain/mvu-settlement-effect.js'
 import { createHelperChatDataHost } from './fixtures/helper-chat-data-host.mjs'
 import { projectAgentContent } from '../tavern-plugin/lib/domain/runtime-content-projection.js'
+import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 
 function chat() {
   return {
@@ -227,6 +228,43 @@ test('a helper message rewrite preserves plugin data and invalidates a late disp
   assert.deepEqual(saved.messages[0].tavernPluginData, { wiki: 'keep' })
   assert.equal(saved.messages[0].displayRuntime, undefined)
   assert.equal(saved.timeline.lastStoryChangeRevision, 5, 'the story edit advances the revision after rebasing over the concurrent write')
+})
+
+for (const update of [false, true]) test(`Helper deletion only invalidates candidates based on deleted story floors (update=${update})`, async t => {
+  const host = await createHelperChatDataHost()
+  t.after(host.cleanup)
+  const timeline = createStoryTimeline()
+  let operation
+  const initial = await host.persistence.update('audit', chat => {
+    chat.messages.push({ role: 'user', text: '回家' }, { role: 'assistant', turn: 2, text: '亮起灯' },
+      { role: 'tavern-helper', tavernRole: 'system', tavernHidden: true, text: '脚本数据' })
+    const started = timeline.apply({ chat, intent: { kind: 'agent.begin', role: 'candidate' } })
+    operation = started.value
+    return started.chat
+  })
+  const { adapter } = harness(initial, {
+    resolveChat: () => host.persistence.read('audit'), hasScripts: async () => true,
+    writeChat: host.persistence.write,
+    ...(update ? { updateChat: host.persistence.update } : {})
+  })
+  function complete(chat) {
+    return timeline.complete({ chat, ...operation, outcome: { status: 'success' },
+      apply(current) { current.candidates = { items: ['旧正文候选'] } } })
+  }
+  const helper = await adapter.deleteMessages('audit', [-1, -1, 99], 2)
+  assert.deepEqual(helper.deleted, [3])
+  let saved = await host.persistence.read('audit')
+  assert.equal(saved.tavernHelperLifecycleRevision, 3)
+  assert.equal(saved.timeline.revision, initial.timeline.revision)
+  assert.equal(complete(saved).value.status, 'committed')
+
+  const story = await adapter.deleteMessages('audit', [-1, -1], 3)
+  assert.deepEqual(story.deleted, [2])
+  saved = await host.persistence.read('audit')
+  assert.equal(saved.tavernHelperLifecycleRevision, 4)
+  assert.equal(saved.timeline.lastStoryChangeRevision, initial.timeline.revision + 1)
+  assert.equal(saved.timeline.revision, saved.timeline.lastStoryChangeRevision)
+  assert.equal(complete(saved).value.status, 'stale')
 })
 
 for (const sliced of [false, true]) test(`chat player identity is persisted atomically with variables: sliced=${sliced}`, async t => {
