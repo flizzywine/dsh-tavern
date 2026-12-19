@@ -33,6 +33,10 @@
 			ctx.inject(["modules", "sessions"], function (child) {
 				const entries = child.modules.entries;
 				let asking = null, again = false, stopped = false, warned = false;
+				function clearWarning() {
+					if (warned) tavernErrorHub.resolve("插件界面");
+					warned = false;
+				}
 				async function applyGraph(reply) {
 					if (stopped || !reply.graph) return;
 					const host = child.modules.manifest?.modules?.find(row => row.id === "dsh-tavern-plugin");
@@ -46,7 +50,7 @@
 					if (!reply.settled || entries.releaseChange?.getSnapshot() || failures?.length) {
 						throw new Error("Plugin sync incomplete", { cause: failures });
 					}
-					warned = false;
+					clearWarning();
 					window.dispatchEvent(new CustomEvent("dsh-tavern-plugin-graph-applied"));
 				}
 				function follow() {
@@ -57,7 +61,7 @@
 							console.warn("dsh-tavern: 卡内插件的界面部分没有载入", error);
 							if (stopped || warned || again) return;
 							warned = true;
-							window.alert("插件界面未能完成更新。请先保存未发送的输入，再刷新页面。");
+							tavernErrorHub.report("插件界面", "插件界面未能完成更新。请先保存未发送的输入，再刷新页面。");
 						})
 						.finally(function () { asking = null; if (again) { again = false; return follow(); } });
 					return asking;
@@ -76,9 +80,10 @@
 					window.addEventListener("dsh-tavern-user-plugins-changed", follow);
 					window.addEventListener("dsh-tavern-data-changed", onData);
 					return function () {
-					syncTavernPagePlugins = undefined;
-					stopped = true;
-					unsubscribe();
+						syncTavernPagePlugins = undefined;
+						stopped = true;
+						clearWarning();
+						unsubscribe();
 						window.removeEventListener("dsh-tavern-card-plugins-changed", follow);
 						window.removeEventListener("dsh-tavern-user-plugins-changed", follow);
 						window.removeEventListener("dsh-tavern-data-changed", onData);
