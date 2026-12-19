@@ -2,7 +2,7 @@ import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unli
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 
-const chatWriteQueues = new Map()
+const areaWriteQueues = new Map()
 
 export const ST_COMPAT_SUBDIRS = Object.freeze({
   userImages: 'user-images',
@@ -243,7 +243,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function writeJson(relPath, value) {
     const target = resolveSafePath(rootDir, relPath)
-    return withFileLock(target, async () => {
+    return withJsonMutation(target, async () => {
       await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       const payload = JSON.stringify(value, null, 2) + '\n'
@@ -260,7 +260,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function createJsonIfAbsent(relPath, value) {
     const target = resolveSafePath(rootDir, relPath)
-    return withFileLock(target, async () => {
+    return withJsonMutation(target, async () => {
       await ensureDir(path.dirname(target))
       let file
       try {
@@ -303,7 +303,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function updateJson(relPath, defaultValue, mutator, { commit, returnFileVersion = false } = {}) {
     const target = resolveSafePath(rootDir, relPath)
-    return withFileLock(target, async () => {
+    return withJsonMutation(target, async () => {
       let current
       try {
         current = JSON.parse(await readFile(target, 'utf8'))
@@ -386,10 +386,23 @@ export function createStCompatStorage({ dataRoot }) {
     return withFileLock(a, () => withFileLock(b, work))
   }
 
-  async function withBinaryMutation(area, first, second, work, { createArea = false } = {}) {
-    if (area !== 'chats' && area !== 'groupChats') return withFilePair(first, second, work)
-    // Lock the chat area across gateways and let the filesystem decide which
-    // names refer to the same entry, including when a destination is still absent.
+  function withJsonMutation(target, work) {
+    if (target.startsWith(areaDir('worldinfo') + path.sep)) {
+      return withAreaMutation('worldinfo', work, { createArea: true })
+    }
+    return withFileLock(target, work)
+  }
+
+  function withBinaryMutation(area, first, second, work, options) {
+    if (area === 'worldinfo' || area === 'chats' || area === 'groupChats') {
+      return withAreaMutation(area, work, options)
+    }
+    return withFilePair(first, second, work)
+  }
+
+  async function withAreaMutation(area, work, { createArea = false } = {}) {
+    // One lock covers both names of a rename, including filesystem aliases.
+    // Version reads in the mutation use stat directly without taking another lock.
     const directory = areaDir(area)
     if (createArea) await ensureDir(directory)
     let canonicalDirectory
@@ -399,10 +412,10 @@ export function createStCompatStorage({ dataRoot }) {
       if (error.code === 'ENOENT') return null
       throw error
     }
-    const lockPath = path.join(canonicalDirectory, '.chat-mutations.sqlite')
+    const worldInfo = area === 'worldinfo'
+    const lockPath = path.join(canonicalDirectory, worldInfo ? '.worldinfo-mutations.sqlite' : '.chat-mutations.sqlite')
     return withFileLock(lockPath, async () => {
-      // SQLite owns the OS lock until this connection closes, even on process
-      // exit. The old .write-lock file is obsolete and can be left in place.
+      // SQLite owns the OS lock until this connection closes or the process exits.
       const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
       const connection = new DatabaseSync(lockPath)
       try {
@@ -410,7 +423,8 @@ export function createStCompatStorage({ dataRoot }) {
           connection.exec('BEGIN IMMEDIATE')
         } catch (error) {
           if (error.errcode === 5) { // SQLITE_BUSY
-            throw Object.assign(new Error('Another gateway is updating chats, please retry'), { status: 409 })
+            const message = worldInfo ? '另一个网关正在修改世界书，请重试' : 'Another gateway is updating chats, please retry'
+            throw Object.assign(new Error(message), { status: 409 })
           }
           throw error
         }
@@ -418,7 +432,7 @@ export function createStCompatStorage({ dataRoot }) {
       } finally {
         connection.close()
       }
-    }, chatWriteQueues)
+    }, areaWriteQueues)
   }
 
   async function deleteBinary(area, relPath, { check, guardPath, expectedVersion } = {}) {

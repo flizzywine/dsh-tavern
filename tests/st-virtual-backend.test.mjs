@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { spawn } from 'node:child_process'
+import { on, once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -2503,6 +2505,116 @@ async function postCompatWorldInfo(gateway, action, body, status = 200, headers 
   })
   assert.equal(result.status, status, result.res.getText())
   return result.res.getJson()
+}
+
+async function startWorldInfoGateway(t, dataRoot) {
+  const gatewayUrl = new URL('../tavern-plugin/lib/st-compat/http-gateway.js', import.meta.url).href
+  const program = `
+    import { createServer } from 'node:http'
+    import { once } from 'node:events'
+    import fs from 'node:fs/promises'
+    import { syncBuiltinESMExports } from 'node:module'
+    import path from 'node:path'
+    async function pause(point) {
+      process.send(point)
+      await once(process, 'message')
+    }
+    const unlink = fs.unlink
+    fs.unlink = async (file, ...args) => {
+      if (path.basename(file) === 'RaceSource.json') await pause('before source unlink')
+      return unlink(file, ...args)
+    }
+    syncBuiltinESMExports()
+    const { createStCompatGateway } = await import(${JSON.stringify(gatewayUrl)})
+    const gateway = createStCompatGateway({ dataRoot: process.argv[1] })
+    const server = createServer(async (req, res) => {
+      if (req.headers['x-test-pause-before-dispatch']) await pause('before request dispatch')
+      await gateway.handleRequest(req, res)
+    })
+    server.listen(0, '127.0.0.1', () => process.send(server.address().port))
+  `
+  const child = spawn(process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath, [
+    '--input-type=module', '-e', program, dataRoot,
+  ], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
+  const exit = once(child, 'exit')
+  const messages = on(child, 'message')
+  const next = () => Promise.race([
+    messages.next().then(({ value }) => value[0]),
+    exit.then(([code, signal]) => { throw new Error(`Worldbook gateway exited with ${code ?? signal}`) }),
+  ])
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    await exit
+  })
+  const port = await next()
+  async function post(action, body, headers = {}) {
+    const response = await fetch(`http://127.0.0.1:${port}/api/worldinfo/${action}`, {
+      method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
+      headers: { 'content-type': 'application/json', 'x-dsh-tavern-session-id': 'audit', ...headers },
+    })
+    return { status: response.status, body: await response.json() }
+  }
+  return { post, next, resume: () => child.send('resume') }
+}
+
+for (const action of ['delete', 'edit']) {
+  for (const renameFirst of [false, true]) {
+    test(`worldbook receipt deletion and target ${action} serialize across processes (${renameFirst ? 'rename' : 'target write'} first)`, { timeout: 12_000 }, async t => {
+      const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'st-worldinfo-rename-race-'))
+      const a = await startWorldInfoGateway(t, dataRoot)
+      t.after(() => rm(dataRoot, { recursive: true, force: true }))
+      const b = createStCompatGateway({ dataRoot })
+      const source = 'RaceSource', target = 'RaceTarget'
+      const book = { entries: { 7: { uid: 7, content: 'source' } } }
+      const replacement = { entries: { 8: { uid: 8, content: 'replacement' } } }
+      const post = (...args) => postCompatWorldInfo(b, ...args)
+      await post('import', { name: source, data: book })
+      const read = await a.post('get', { name: source })
+      assert.equal(read.status, 200)
+      const copy = await a.post('edit', { name: target, data: read.body })
+      assert.equal(copy.status, 200)
+      const competingRead = await post('get', { name: source })
+      await post('edit', { name: target, data: competingRead }, 409)
+      const storage = createStCompatStorage({ dataRoot })
+      assert.equal(await storage.readJson('worldinfo-copy-fences/RaceSource.json.shared'), true)
+      assert.equal((await a.post('delete', { name: source })).status, 409)
+
+      const { _dshReadVersion } = await post('get', { name: target })
+      const body = action === 'delete' ? { name: target, _dshReadVersion }
+        : { name: target, data: { ...replacement, _dshReadVersion } }
+      const mutateTarget = () => dispatchHttp(b, {
+        url: '/api/worldinfo/' + action, body, headers: { 'x-dsh-tavern-session-id': 'audit' },
+      })
+      const syncPoint = a.next()
+      const deletion = a.post('delete', { name: source }, {
+        'x-dsh-rename-version': copy.body._dshReadVersion,
+        ...(!renameFirst && { 'x-test-pause-before-dispatch': '1' }),
+      })
+      assert.equal(await Promise.race([syncPoint, deletion]), renameFirst ? 'before source unlink' : 'before request dispatch')
+
+      if (renameFirst) {
+        const blocked = await mutateTarget()
+        assert.deepEqual(await post('export', { name: source }), book)
+        a.resume()
+        assert.equal((await deletion).status, 200)
+        assert.equal(blocked.status, 409, 'the target must survive until the source is gone')
+        await post('get', { name: source }, 404)
+        assert.deepEqual(await post('export', { name: target }), book)
+      }
+
+      assert.equal((await mutateTarget()).status, 200)
+      if (!renameFirst) {
+        assert.deepEqual(await post('export', { name: source }), book)
+        a.resume()
+        const rejected = await deletion
+        assert.equal(rejected.status, 409)
+        assert.match(rejected.body.error, /另存的世界书已变化/)
+        assert.deepEqual(await post('export', { name: source }), book)
+      }
+      if (action === 'delete') await post('get', { name: target }, 404)
+      else assert.deepEqual(await post('export', { name: target }), replacement)
+    })
+  }
 }
 
 for (const successfulFirst of [false, true]) {
