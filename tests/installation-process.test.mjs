@@ -169,9 +169,11 @@ test('lost POSIX supervisor closes its launch gate and stops owned writers', { s
 
 test('Windows cleanup can finish before the local wrapper exit notification', { skip: process.platform !== 'win32' }, async t => {
   const directory = await fixture(t)
+  const diagnosticFile = path.join(directory, 'timeline.jsonl')
   const result = await runInstallationProcess(process.execPath, ['-e', 'process.exit(0)'], {
     ...fastCleanup,
     processDirectory: path.join(directory, 'processes'),
+    env: { ...process.env, DSH_TAVERN_INSTALL_DIAGNOSTIC_FILE: diagnosticFile },
     onSpawn(wrapper) {
       // Keep the real process and job cleanup; withhold only Node's notification.
       const emit = wrapper.emit
@@ -183,6 +185,9 @@ test('Windows cleanup can finish before the local wrapper exit notification', { 
   assert.equal(result.status, 0)
   assert.equal(result.safe, true)
   assert.deepEqual(result.remainingProcessGroups, [])
+  const rows = (await readFile(diagnosticFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  assert.ok(rows.some(row => row.event === 'job-stopped-receipt' && row.pid === result.pid))
+  assert.equal(rows.find(row => row.event === 'cleanup-exit').wrapperExited, false)
 })
 
 test('Windows containment publishes a suspended-assigned job before resuming it', async () => {
