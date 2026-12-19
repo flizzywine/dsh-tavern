@@ -1,9 +1,8 @@
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { createDurableFilePromotion } from '../durable-file-promotion.js'
 
-const chatMutations = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
+const chatWriteQueues = new Map()
 
 export const ST_COMPAT_SUBDIRS = Object.freeze({
   userImages: 'user-images',
@@ -207,12 +206,12 @@ export function createStCompatStorage({ dataRoot }) {
   const rootDir = path.resolve(dataRoot, 'st-compat')
   const writeQueues = new Map()
 
-  function withFileLock(filePath, fn) {
+  function withFileLock(filePath, fn, queues = writeQueues) {
     const key = path.resolve(filePath)
-    const prev = writeQueues.get(key) || Promise.resolve()
+    const prev = queues.get(key) || Promise.resolve()
     const next = prev.catch(() => {}).then(fn)
-    writeQueues.set(key, next)
-    const cleanup = () => { if (writeQueues.get(key) === next) writeQueues.delete(key) }
+    queues.set(key, next)
+    const cleanup = () => { if (queues.get(key) === next) queues.delete(key) }
     next.then(cleanup, cleanup)
     return next
   }
@@ -256,6 +255,26 @@ export function createStCompatStorage({ dataRoot }) {
         throw err
       }
       return value
+    })
+  }
+
+  async function createJsonIfAbsent(relPath, value) {
+    const target = resolveSafePath(rootDir, relPath)
+    return withFileLock(target, async () => {
+      await ensureDir(path.dirname(target))
+      let file
+      try {
+        file = await open(target, 'wx')
+      } catch (error) {
+        if (error.code === 'EEXIST') return false
+        throw error
+      }
+      try {
+        await file.writeFile(JSON.stringify(value) + '\n', 'utf8')
+      } finally {
+        await file.close()
+      }
+      return true
     })
   }
 
@@ -380,14 +399,26 @@ export function createStCompatStorage({ dataRoot }) {
       if (error.code === 'ENOENT') return null
       throw error
     }
-    try {
-      return await chatMutations.withLock(path.join(canonicalDirectory, '.chat-mutations'), work)
-    } catch (error) {
-      if (error.code === 'DSH_TAVERN_WRITE_CONFLICT') {
-        throw Object.assign(new Error('Another gateway is updating chats, please retry'), { status: 409 })
+    const lockPath = path.join(canonicalDirectory, '.chat-mutations.sqlite')
+    return withFileLock(lockPath, async () => {
+      // SQLite owns the OS lock until this connection closes, even on process
+      // exit. The old .write-lock file is obsolete and can be left in place.
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+      const connection = new DatabaseSync(lockPath)
+      try {
+        try {
+          connection.exec('BEGIN IMMEDIATE')
+        } catch (error) {
+          if (error.errcode === 5) { // SQLITE_BUSY
+            throw Object.assign(new Error('Another gateway is updating chats, please retry'), { status: 409 })
+          }
+          throw error
+        }
+        return await work()
+      } finally {
+        connection.close()
       }
-      throw error
-    }
+    }, chatWriteQueues)
   }
 
   async function deleteBinary(area, relPath, { check, guardPath, expectedVersion } = {}) {
@@ -516,6 +547,7 @@ export function createStCompatStorage({ dataRoot }) {
     readJson,
     readLockedJson,
     writeJson,
+    createJsonIfAbsent,
     updateJson,
     readBinary,
     binaryVersion: (area, relPath) => fileVersion(resolveAreaPath(area, relPath)),

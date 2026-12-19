@@ -2497,6 +2497,95 @@ test('a later copy from the same window cannot complete a failed rename', async 
   await h.connect()('worldinfo/get', { name }, 404)
 })
 
+async function postCompatWorldInfo(gateway, action, body, status = 200, headers = {}) {
+  const result = await dispatchHttp(gateway, {
+    url: '/api/worldinfo/' + action, body, headers: { 'x-dsh-tavern-session-id': 'audit', ...headers },
+  })
+  assert.equal(result.status, status, result.res.getText())
+  return result.res.getJson()
+}
+
+for (const successfulFirst of [false, true]) {
+  test(`concurrent worldbook copy registrations fence bare deletion (${successfulFirst ? 'successful' : 'failed'} copy registers first)`, { timeout: 10_000 }, async t => {
+    const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'st-worldinfo-copy-race-'))
+    t.after(() => rm(dataRoot, { recursive: true, force: true }))
+    const pathToFence = 'worldinfo-copy-fences/Source.json'
+    const original = { entries: { 7: { uid: 7, content: 'source' } } }
+    const occupied = { entries: { 8: { uid: 8, content: 'occupied' } } }
+
+    function endpoint() {
+      const storage = createStCompatStorage({ dataRoot })
+      const arrived = Promise.withResolvers(), proceed = Promise.withResolvers()
+      t.after(proceed.resolve)
+      const beforeRegistration = async () => { arrived.resolve(); await proceed.promise }
+      const gateway = createStCompatGateway({ dataRoot, storage: {
+        ...storage,
+        async updateJson(file, fallback, update, options) {
+          return storage.updateJson(file, fallback, async current => {
+            if (file === pathToFence) await beforeRegistration()
+            return update(current)
+          }, options)
+        },
+        async createJsonIfAbsent(file, value) {
+          if (file === pathToFence) await beforeRegistration()
+          return storage.createJsonIfAbsent(file, value)
+        },
+      } })
+      const post = (...args) => postCompatWorldInfo(gateway, ...args)
+      return { post, arrived: arrived.promise, proceed: proceed.resolve }
+    }
+
+    const failed = endpoint(), successful = endpoint(), restarted = endpoint()
+    await failed.post('import', { name: 'Source', data: original })
+    await failed.post('import', { name: 'Occupied', data: occupied })
+    const failedRead = await failed.post('get', { name: 'Source' })
+    const successfulRead = await successful.post('get', { name: 'Source' })
+    const failure = failed.post('edit', { name: 'Occupied', data: failedRead }, 409)
+    const success = successful.post('edit', { name: 'Moved', data: successfulRead })
+    await Promise.race([Promise.all([failed.arrived, successful.arrived]), failure, success])
+    const failedCopy = { ...failed, done: failure }, successfulCopy = { ...successful, done: success }
+    const [first, second] = successfulFirst ? [successfulCopy, failedCopy] : [failedCopy, successfulCopy]
+    const storage = createStCompatStorage({ dataRoot })
+    first.proceed()
+    await first.done
+    const owner = await storage.readJson(pathToFence)
+    assert.equal(typeof owner, 'string')
+    second.proceed()
+    await second.done
+    assert.equal(await storage.readJson(pathToFence), owner, 'the first owner record is immutable')
+    const receipt = await success
+    await successful.post('delete', { name: 'Source' }, 409)
+    await restarted.post('delete', { name: 'Source' }, 409)
+    assert.deepEqual(await restarted.post('export', { name: 'Source' }), original)
+    assert.deepEqual(await restarted.post('export', { name: 'Occupied' }), occupied)
+    assert.deepEqual(await restarted.post('export', { name: 'Moved' }), original)
+    await successful.post('delete', { name: 'Source' }, 200, { 'x-dsh-rename-version': receipt._dshReadVersion })
+    await restarted.post('get', { name: 'Source' }, 404)
+  })
+}
+
+test('a partial first worldbook owner record keeps the source until a matching rename receipt arrives', async t => {
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'st-worldinfo-copy-interrupted-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const name = 'Source'
+  const data = { entries: { 7: { uid: 7, content: 'source' } } }
+  const gateway = createStCompatGateway({ dataRoot })
+  const post = (...args) => postCompatWorldInfo(gateway, ...args)
+  await post('import', { name, data })
+  const storage = createStCompatStorage({ dataRoot })
+  const area = 'worldinfo-copy-fences'
+  await mkdir(storage.areaDir(area), { recursive: true })
+  await writeFile(storage.resolveAreaPath(area, 'Source.json'), '"incomplete')
+
+  const source = await post('get', { name })
+  const copied = await post('edit', { name: 'Moved', data: source })
+  await post('delete', { name }, 409)
+  assert.deepEqual(await post('export', { name }), data)
+  await post('delete', { name }, 200, { 'x-dsh-rename-version': copied._dshReadVersion })
+  await post('get', { name }, 404)
+  assert.deepEqual(await post('export', { name: 'Moved' }), data)
+})
+
 test('a native duplicate can save independently and exports the data without its receipt', async t => {
   const h = await persistenceFixture(t)
   const name = 'Source', target = 'Duplicate'

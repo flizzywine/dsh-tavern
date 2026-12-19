@@ -79,8 +79,26 @@ export function createWorldInfoHandler({
     return `${sanitizeFilename(name, 'worldinfo')}.json`
   }
 
-  function copyFencePath(name) {
-    return 'worldinfo-copy-fences/' + compatFilename(name)
+  const copyFenceArea = 'worldinfo-copy-fences'
+
+  async function readCopyOwner(name) {
+    const file = compatFilename(name)
+    const owner = await storage.readJson(`${copyFenceArea}/${file}`, null).catch(error => {
+      // An interrupted exclusive create can leave a partial owner record.
+      if (error instanceof SyntaxError) return false
+      throw error
+    })
+    return await storage.statFile(copyFenceArea, `${file}.shared`) ? false : owner
+  }
+
+  async function registerCopy(name) {
+    const fence = `${copyFenceArea}/${compatFilename(name)}`
+    if (await storage.createJsonIfAbsent(fence, copyOwner)) return
+    if (await readCopyOwner(name) !== copyOwner) {
+      // Either gateway can receive a delayed bare delete after seeing this
+      // source. A second owner disables bare deletes for both gateways.
+      await storage.createJsonIfAbsent(`${fence}.shared`, true)
+    }
   }
 
   async function readCompatWorld(name) {
@@ -163,9 +181,7 @@ export function createWorldInfoHandler({
         base = versions.lookup(sessionId, name, id)
       } else {
         pending = beginCopy(sessionId, source, id, name, Boolean(copyVersion))
-        // Keep the first gateway that saw this source on disk. A later gateway
-        // cannot tell a delayed bare delete from one following its own copy.
-        await storage.updateJson(copyFencePath(source), null, owner => owner ?? copyOwner)
+        await registerCopy(source)
       }
     }
     if (!name) throw Object.assign(new Error('Missing world info name'), { status: 400 })
@@ -345,7 +361,7 @@ export function createWorldInfoHandler({
               throw Object.assign(new Error('另存来源无法确认，已保留原世界书，请重新读取后删除'), { status: 409 })
             }
             if (renameVersion === undefined && (!confirmed || !explicit)) {
-              const owner = await storage.readJson(copyFencePath(name), null)
+              const owner = await readCopyOwner(name)
               if (owner !== null && (!pending || owner !== copyOwner)) {
                 throw Object.assign(new Error('请重新读取并明确删除，已保留原世界书'), { status: 409 })
               }
