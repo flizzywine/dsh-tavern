@@ -1837,7 +1837,7 @@
 			ctx.effect(() => slots.inject("conversation.input.dock", () => slots.register(
 				{ name: "conversation.input.dock", id: "dsh-tavern-candidate-actions", order: -130, label: (globalThis.__dshTavernT?.("playControls.ae0ff58f") ?? "候选项操作") },
 				function (props) { return React.createElement(React.Fragment, null,
-                    !ctx.sessions.subagentAddress(props.sessionId) && React.createElement(tavernReplyObserverFeature.GamePage, { sessionId: props.sessionId }),
+                    !ctx.sessions.subagentAddress(props.sessionId) && React.createElement(tavernReplyObserverFeature.GamePage, { sessionId: props.sessionId, sessions: ctx.sessions }),
                     React.createElement(CandidateDockActions, Object.assign({}, props, {
 					sessions: ctx.sessions,
 					executeCompact: function (sessionId) { return ctx.remote.commands.execute(sessionId, "/compact", []); }

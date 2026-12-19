@@ -364,11 +364,18 @@ export function createPluginGameModes({ read, write, allowed, runAgent, modelTex
     const progress = run?.revision === doc.revision && !run.controller.signal.aborted ? run.progress : null
     // stage: what the director's record shown at this node says to the page (director.view), for a game that declares one.
     const stage = provider.director === true && director ? shownStage(doc) : null
+    // The page host joins these accepted role conversations to this game's native
+    // child catalog. Keep prompts, replies and checkpoint boundaries in storage.
+    const actors = Object.assign({}, ...doc.frames.slice(0, doc.cursor + 1).map(frame => frame.agentCheckpoints))
+    const actorTraceIds = [...new Set(Object.values(actors)
+      .filter(checkpoint => checkpoint?.gameId === gameId && typeof checkpoint.traceSessionId === 'string' && checkpoint.traceSessionId)
+      .map(checkpoint => checkpoint.traceSessionId))]
     return { key: doc.key, revision: doc.revision, cursor: doc.cursor, length: doc.frames.length,
       turn: doc.frames[doc.cursor].turn ?? doc.cursor + 1, turnOpen: doc.frames[doc.cursor].open === true,
 
       foreground: hasForeground, foregroundMessageId: hasForeground ? gameModeForegroundId(doc.key, text) : null,
       ...(stage ? { stage: json(director.view(clone(stage))) } : {}),
+      ...(actorTraceIds.length ? { actorTraceIds } : {}),
       // This flag makes the work cancellable without revealing if or when a secret decision arrived.
       busy: Boolean(run), preparing: preparation?.revision === doc.revision,
       data: publicView, ...(progress != null ? { progress: clone(progress) } : {}) }

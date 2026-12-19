@@ -83,6 +83,7 @@
 				const launchRef = React.useCallback(function (node) { if (node) setLaunchRoot(node.shadowRoot || node.attachShadow({ mode: 'open' })); }, []);
 				const [snapshot, setSnapshot] = React.useState(null), [modes, setModes] = React.useState([]), [start, setStart] = React.useState(''), [listBusy, setListBusy] = React.useState(false);
 				const [error, setError] = React.useState(''), [pending, setPending] = React.useState(false);
+				const pageRef = React.useRef(null);
 				const [paused, setPaused] = React.useState(false);
                 const [pageOpen, setPageOpen] = React.useState(true);
 				const actionLocks = TavernGameModeSurface.actionLocks || (TavernGameModeSurface.actionLocks = new Set());
@@ -102,7 +103,12 @@
 								setSnapshot(result.mode);
 								if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (!disposed && action === appliedAction.current) { setModes(list.modes); setStart(list.start); setListBusy(list.busy === true); } }
 								else setListBusy(false);
-							} catch (e) { if (!disposed && action === appliedAction.current) setError(e.message); }
+							} catch (e) {
+								if (!disposed && action === appliedAction.current) {
+									setError(e.message);
+									setSnapshot(current => current?.actorTraceIds ? { ...current, actorTraceIds: undefined } : current);
+								}
+							}
 						}
 						reading = false;
 					}
@@ -207,7 +213,10 @@
 					window.addEventListener('keydown', onKeyDown);
 					return function () { window.removeEventListener('keydown', onKeyDown); };
 				}, [pageVisible]);
-				const focusPage = React.useCallback(function (node) { if (node && !node.contains(document.activeElement)) node.focus({ preventScroll: true }); }, []);
+				const focusPage = React.useCallback(function (node) {
+					pageRef.current = node;
+					if (node && !node.contains(document.activeElement)) node.focus({ preventScroll: true });
+				}, []);
 				const focusReturn = React.useCallback(function (node) { if (node) node.focus({ preventScroll: true }); }, []);
 				if (leasing || autoStart) return null;
 				if (!snapshot && !modes.length && !error) return null;
@@ -216,6 +225,8 @@
 				if (!props.pageHost && snapshot?.foreground && !props.foreground) return null;
 				if (props.foreground && (!snapshot || props.messageId !== snapshot.foregroundMessageId)) return null;
 				const renderer = snapshot && tavernUiExtensions.gameModeView(snapshot.key);
+				const viewProps = renderer ? { ...renderProps, ...pageCast, capabilities: renderer.capabilities, ...(props.pageHost ? { GameControls } : {}) } : null;
+				const canHostPanels = pageVisible && renderer && !renderer.stage && typeof props.sessions?.refreshProjections === 'function';
 				const surface = h('section', { className: 'dsh-tavern-game-mode', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.83963737") ?? "自定义玩法"), 'data-revision': snapshot && snapshot.revision },
 					error || sceneError ? h('p', { role: 'alert' }, error || sceneError) : null,
 					!snapshot && props.pageHost && pageRenderer?.lobby ? h(tavernPluginBoundary(), { owner: pageRenderer.owner }, h(pageRenderer.lobby, { busy: pending || listBusy, start: function (input) { const mode = modes.find(mode => tavernUiExtensions.gameModeView(mode.key) === pageRenderer); if (mode) return act(input === undefined ? { op: 'create', key: mode.key } : { op: 'create', key: mode.key, input: input }); } })) : !snapshot ? h('div', { ref: launchRef }, launchRoot && ReactDOM.createPortal(h(React.Fragment, null,
@@ -224,7 +235,8 @@
 					snapshot ? h('div', { className: props.pageHost ? 'dsh-tavern-game-page-content' : undefined },
 						props.pageHost ? null : h(GameControls),
 						renderer ? h(tavernPluginBoundary(), { owner: renderer.owner, fallback: h('p', null, (globalThis.__dshTavernT?.("replyObserver.225da1f8") ?? "玩法界面出错，请恢复插件")) },
-							h(renderer.render, {...renderProps, ...pageCast, capabilities: renderer.capabilities, ...(props.pageHost ? { GameControls } : {})})) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
+						canHostPanels ? h(TavernGamePageView, { key: snapshot.key, modeKey: snapshot.key, renderer, viewProps, pageRef, sessions: props.sessions, actorTraceIds: snapshot.actorTraceIds })
+							: h(renderer.render, viewProps)) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
                 if (!props.pageHost) return surface;
                 if (!pageOpen) return h('button', { type: 'button', ref: focusReturn, className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
                 return ReactDOM.createPortal(h('div', { ref: focusPage, tabIndex: -1, className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
@@ -236,8 +248,104 @@
             function TavernGamePage(props) {
                 const sessionId = String(props.sessionId || '');
                 if (!sessionId) return null;
-                return React.createElement(TavernGameModeSurface, { key: sessionId, sessionId: sessionId, pageHost: true });
+                return React.createElement(TavernGameModeSurface, { key: sessionId, sessionId: sessionId, pageHost: true, sessions: props.sessions });
             }
+
+			function TavernGamePageView({ renderer, modeKey, viewProps, pageRef, sessions, actorTraceIds }) {
+				const h = React.createElement, { gameId } = viewProps;
+				const title = subagentMenuText("subagentMenu.title", "子代理");
+				const panelId = 'dsh-tavern:game-subagents';
+				const dialogRef = React.useRef(null), closeRef = React.useRef(null), scrollRef = React.useRef(null);
+				const opener = React.useRef(null), currentView = React.useRef(null), releaseOverlay = React.useRef(null);
+				const [open, setOpen] = React.useState(false);
+				const active = React.useSyncExternalStore(sessions.list.subscribe, () => tavernMainSessionId(sessions)) === gameId;
+				const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot);
+				useTavernCardPluginScopes();
+				const available = active && preferences?.debugViewEnabled === true
+					&& tavernPluginAllowed(renderer.owner, gameId) && Boolean(actorTraceIds?.length);
+
+				const close = React.useCallback(function (restoreFocus) {
+					const trigger = opener.current;
+					opener.current = null;
+					releaseOverlay.current?.();
+					releaseOverlay.current = null;
+					if (dialogRef.current?.open) dialogRef.current.close();
+					if (restoreFocus) (trigger?.isConnected ? trigger : pageRef.current)?.focus({ preventScroll: true });
+					setOpen(false);
+				}, [pageRef]);
+
+				React.useLayoutEffect(function () {
+					const dialog = dialogRef.current;
+					setOpen(false);
+					return function () {
+						currentView.current = null;
+						opener.current = null;
+						releaseOverlay.current?.();
+						releaseOverlay.current = null;
+						if (dialog?.open) dialog.close();
+					};
+				}, [renderer]);
+				React.useLayoutEffect(function () {
+					currentView.current = { renderer, available };
+					if (!available && dialogRef.current?.open) close(active);
+				}, [renderer, available, active, close]);
+
+				const hostPanels = React.useMemo(() => Object.freeze(available
+					? [Object.freeze({ id: panelId, title, mode: 'readonly' })] : []), [available, title]);
+				const openHostPanel = React.useCallback(function (id, options) {
+					const dialog = dialogRef.current, page = pageRef.current;
+					if (id !== panelId || options?.gameId !== gameId || currentView.current?.renderer !== renderer
+						|| !currentView.current.available || tavernMainSessionId(sessions) !== gameId
+						|| tavernUiExtensions.gameModeView(modeKey) !== renderer || displayPreferences.snapshot()?.debugViewEnabled !== true
+						|| !tavernPluginAllowed(renderer.owner, gameId) || !dialog?.isConnected || !page?.isConnected) return false;
+					if (dialog.open) return true;
+					let focused = document.activeElement;
+					while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+					const trigger = options.trigger instanceof HTMLElement ? options.trigger : focused;
+					let host = trigger;
+					while (host instanceof HTMLElement && !page.contains(host)) host = host.getRootNode().host;
+					opener.current = host instanceof HTMLElement ? trigger : page;
+					try { dialog.showModal(); }
+					catch (_) { opener.current = null; return false; }
+					const remove = overlayPush({ nodes: () => [dialog], close: () => close(true) });
+					function keepEscape(event) {
+						if (event.key !== 'Escape' || !dialog.contains(event.target)) return;
+						if (event.isComposing) event.preventDefault();
+						event.stopImmediatePropagation();
+					}
+					window.addEventListener('keydown', keepEscape, true);
+					releaseOverlay.current = function () {
+						window.removeEventListener('keydown', keepEscape, true);
+						remove();
+					};
+					closeRef.current?.focus({ preventScroll: true });
+					setOpen(true);
+					return true;
+				}, [renderer, sessions, gameId, modeKey, pageRef, close]);
+				// Overlay state is local to the host and does not re-render the plugin page.
+				const view = React.useMemo(() => h(renderer.render, { ...viewProps, hostPanels, openHostPanel }),
+					[renderer, viewProps, hostPanels, openHostPanel]);
+				const titleId = React.useId();
+				return h(React.Fragment, null, view, ReactDOM.createPortal(h('dialog', {
+					ref: dialogRef, className: 'dsh-tavern-prompt dsh-tavern-game-host-panel', 'aria-labelledby': titleId,
+					onCancel: event => { event.preventDefault(); close(true); },
+					onKeyDown: event => {
+						event.stopPropagation();
+						if (event.key !== 'Tab') return;
+						if (event.target === (event.shiftKey ? closeRef.current : scrollRef.current)) {
+							event.preventDefault();
+							(event.shiftKey ? scrollRef.current : closeRef.current).focus({ preventScroll: true });
+						}
+					},
+				}, h('div', { className: 'dsh-tavern-prompt-panel' },
+					h('header', { className: 'dsh-tavern-game-host-panel-header' },
+						h('h2', { className: 'dsh-tavern-prompt-title', id: titleId }, title),
+						h('button', { type: 'button', ref: closeRef, className: 'dsh-tavern-btn', onClick: () => close(true) },
+							(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
+					h('div', { className: 'dsh-tavern-game-host-panel-scroll', ref: scrollRef, tabIndex: 0 },
+						open && available ? h(TavernGamePageSubagents, { sessions, sessionId: gameId, actorTraceIds }) : null))),
+				document.body));
+			}
 
 			function TavernComposerSlot(props) {
 				useTavernUiExtensions();

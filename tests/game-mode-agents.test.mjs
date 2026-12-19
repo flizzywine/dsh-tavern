@@ -64,12 +64,15 @@ test('continuous gameplay actors remember their own last match and restore the s
   })
   const game = 'scene-parent'
   await modes.execute(game, { op: 'create', key: 'test:table' })
+  assert.equal((await modes.view(game)).actorTraceIds, undefined)
   const act = (id, chapter, opening, text, fail) => modes.execute(game, { op: 'advance', revision: doc.revision,
     input: { id, chapter, opening, text, ...(fail ? { fail } : {}) } })
   const history = () => JSON.stringify(native.requests.at(-1).messages)
   await act('alice', 'first', 'Alice seat 2, seer', 'ALICE_FIRST_SECRET')
   const checkpoint = doc.frames[1].agentCheckpoints.alice
   await act('bob', 'first', 'Bob seat 5, wolf', 'BOB_FIRST_SECRET')
+  const bob = doc.frames[2].agentCheckpoints.bob.traceSessionId
+  assert.deepEqual((await modes.view(game)).actorTraceIds, [checkpoint.traceSessionId, bob])
   assert.doesNotMatch(history(), /ALICE_FIRST_SECRET/)
   await native.restart()
   await act('alice', 'second', 'Alice seat 5, villager', 'ALICE_FUTURE_SECRET')
@@ -81,6 +84,8 @@ test('continuous gameplay actors remember their own last match and restore the s
   await act('alice', 'second', 'DO_NOT_REPEAT_OPENING', 'SECOND_MATCH_ANOTHER_TURN')
   assert.doesNotMatch(history(), /UNACCEPTED_SECRET|DO_NOT_REPEAT_OPENING/)
   await modes.execute(game, { op: 'seek', revision: doc.revision, cursor: 1 })
+  assert.deepEqual((await modes.view(game)).actorTraceIds, [checkpoint.traceSessionId])
+  assert.equal((await modes.view('different-parent')).actorTraceIds, undefined)
   await act('alice', 'first', 'DO_NOT_REPEAT_OPENING', 'FIRST_MATCH_NEW_BRANCH')
   assert.match(history(), /ALICE_FIRST_SECRET/)
   assert.doesNotMatch(history(), /ALICE_FUTURE_SECRET|BOB_FIRST_SECRET|DO_NOT_REPEAT_OPENING|Alice seat 5/)

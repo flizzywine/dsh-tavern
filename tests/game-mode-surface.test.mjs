@@ -175,6 +175,150 @@ test('page plugins can place live GameControls in their own layout', { skip: !pr
   } finally { await browser.close() }
 })
 
+test('a game page opens only scoped role agents in the host top layer', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
+  const readClient = file => readFile(new URL('../tavern-plugin/src/client/features/' + file, import.meta.url), 'utf8')
+  const [source, subagents, inlineField, css, react] = await Promise.all([
+    readClient('reply-observer.js'), readClient('subagent-header-menu.js'),
+    readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8'), browserReactScript(),
+  ])
+  const surface = source.slice(source.indexOf('function TavernGameModeSurface('), source.indexOf('function TavernComposerSlot('))
+  const overlay = inlineField.slice(inlineField.indexOf('const overlayStack'), inlineField.indexOf('// useOverlay('))
+  const browser = await chromium.launch({ channel: process.env.TAVERN_BROWSER_CHANNEL, headless: true })
+  try {
+    const page = await browser.newPage({ viewport: { width: 860, height: 480 } })
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setContent('<div id="app"></div><div style="height:200vh"></div>')
+    await page.addStyleTag({ content: css + '.dsh-tavern-game-page { inset: 0; }' })
+    await page.addScriptTag({ content: react + subagents + overlay + `
+      const React = modules.react, ReactDOM = modules['react-dom'], h = React.createElement;
+      const root = modules['react-dom/client'].createRoot(document.getElementById('app'));
+      const sessionListeners = new Set(), preferenceListeners = new Set(), Boundary = p => p.children;
+      const subscribe = listeners => changed => { listeners.add(changed); return () => listeners.delete(changed); };
+      const actor = (id, label) => ({ id, label, mode: 'continuable' });
+      const crew = Array.from({ length: 30 }, (_, i) => actor('crew-' + i, 'Crew ' + i));
+      const catalog = entries => ({ state: 'ready', values: { subagentCatalog: entries } });
+      let list = { byId: { misplaced: { parentId: 'game-b' } }, current: 'game-a', projectionsBySession: {
+        'game-a': catalog([actor('alice', 'Alice from A'), actor('native', 'Native conversation worker'), actor('misplaced', 'Other parent'), ...crew]),
+        'game-b': catalog([actor('bob', 'Bob from B')]),
+      } };
+      let preferences = { debugViewEnabled: true };
+      let scoped = true;
+      const sessions = {
+        list: { subscribe: subscribe(sessionListeners), getSnapshot: () => list },
+        refreshProjections: id => new Promise(resolve => {
+          window.finishRefresh = () => {
+            list = { ...list, projectionsBySession: { ...list.projectionsBySession, [id]: catalog([actor('alice', 'Late A')]) } };
+            sessionListeners.forEach(changed => changed());
+            resolve();
+          };
+        }),
+      };
+      const displayPreferences = { subscribe: subscribe(preferenceListeners), snapshot: () => preferences };
+      const tavernMainSessionId = sessions => sessions.list.getSnapshot().current;
+      const tavernPluginAllowed = () => scoped, useTavernCardPluginScopes = () => null;
+      const useTavernUiExtensions = () => 0, tavernSessionSignals = { subscribe: () => () => {} };
+      const tavernPluginBoundary = () => Boundary;
+      window.handles = {}; window.renders = 0; window.menuEscapes = 0; window.writes = [];
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') window.menuEscapes++; });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') window.menuEscapes++; }, true);
+      const render = props => {
+        window.renders++;
+        window.handles[props.gameId] = props;
+        return h('div', null, h('textarea', { 'aria-label': 'Draft' }),
+          h('output', null, props.gameId + ' @ ' + props.revision),
+          props.hostPanels?.map(({ id, title }) => h('button', { key: id, onClick: event =>
+            props.openHostPanel(id, { gameId: props.gameId, trigger: event.currentTarget }) }, title)));
+      };
+      const view = { owner: 'test', page: true, render };
+      const tavernUiExtensions = { gameModeView: () => view };
+      const rpc = async (_, args, id) => {
+        if (args.op === 'view') return { mode: { key: 'test', data: {}, cursor: 0, length: 1, revision: 4,
+          actorTraceIds: id === 'game-a' ? ['alice', 'misplaced', ...crew.map(row => row.id)] : ['bob'] } };
+        window.writes.push(args.op);
+      };
+      ${surface}
+      const mount = sessionId => root.render(h(TavernGamePage, { sessionId, sessions }));
+      window.setDebug = enabled => { preferences = { debugViewEnabled: enabled }; preferenceListeners.forEach(changed => changed()); };
+      window.overlayCount = () => overlayStack.length;
+      window.switchGame = () => {
+        list = { ...list, current: 'game-b' };
+        sessionListeners.forEach(changed => changed());
+        const old = window.handles['game-a'];
+        window.duringSwitch = old.openHostPanel(old.hostPanels[0].id, { gameId: 'game-a' });
+        mount('game-b');
+      };
+      mount('game-a');
+    ` })
+    const game = page.locator('.dsh-tavern-game-page')
+    const opener = game.getByRole('button', { name: '子代理', exact: true })
+    const modal = page.getByRole('dialog', { name: '子代理', exact: true })
+    await opener.waitFor()
+    assert.deepEqual(await page.evaluate(() => {
+      const a = window.handles['game-a'], id = a.hostPanels[0].id
+      return [a.hostPanels, a.openHostPanel(id, { gameId: 'game-b' }), a.openHostPanel('dsh-tavern:gallery', { gameId: 'game-a' }), a.openHostPanel(id)]
+    }), [[{ id: 'dsh-tavern:game-subagents', title: '子代理', mode: 'readonly' }], false, false, false])
+    assert.equal(await modal.count(), 0)
+    const draft = game.getByRole('textbox', { name: 'Draft' })
+    await draft.fill('Unsent draft')
+    await draft.evaluate(node => { window.originalDraft = node })
+    const renders = await page.evaluate(() => window.renders)
+    await opener.click()
+    await modal.getByText('Alice from A', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.overlayCount()), 1)
+    assert.equal(await modal.getByText(/Native conversation worker|Other parent|Bob from B/).count(), 0)
+    assert.equal(await modal.getByRole('button').count(), 1, 'only the host close button is interactive')
+    assert.equal(await page.evaluate(() => window.renders), renders)
+    assert.equal(await modal.evaluate(node => {
+      const r = node.getBoundingClientRect()
+      return node.parentElement === document.body && node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    }), true, 'the host dialog receives hits above the fixed page')
+    const close = modal.getByRole('button', { name: '关闭' })
+    assert.equal(await close.evaluate(node => document.activeElement === node), true)
+    const scroll = modal.locator('.dsh-tavern-game-host-panel-scroll')
+    assert.equal(await scroll.evaluate(node => node.scrollHeight > node.clientHeight), true)
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden')
+    await page.keyboard.press('Shift+Tab')
+    assert.equal(await scroll.evaluate(node => document.activeElement === node), true)
+    await page.keyboard.press('Tab')
+    assert.equal(await close.evaluate(node => document.activeElement === node), true)
+    await page.keyboard.press('Escape')
+    await modal.waitFor({ state: 'hidden' })
+    assert.equal(await page.evaluate(() => window.overlayCount()), 0)
+    assert.equal(await opener.evaluate(node => document.activeElement === node), true)
+    assert.equal(await page.evaluate(() => window.menuEscapes), 0)
+    assert.equal(await draft.evaluate(node => node === window.originalDraft && node.value === 'Unsent draft'), true)
+
+    await opener.click()
+    await modal.getByText('Alice from A', { exact: true }).waitFor()
+    await page.evaluate(() => window.setDebug(false))
+    await modal.waitFor({ state: 'hidden' })
+    assert.equal(await opener.count(), 0)
+    assert.equal(await page.evaluate(() => window.handles['game-a'].openHostPanel('dsh-tavern:game-subagents', { gameId: 'game-a' })), false)
+    await page.evaluate(() => window.setDebug(true))
+    await opener.click()
+    await page.evaluate(() => { window.finishOldRefresh = window.finishRefresh; window.switchGame(); })
+    await game.getByText('game-b @ 4', { exact: true }).waitFor()
+    assert.equal(await modal.count(), 0)
+    const closedState = await page.evaluate(() => ({
+      duringSwitch: window.duringSwitch,
+      stale: window.handles['game-a'].openHostPanel('dsh-tavern:game-subagents', { gameId: 'game-a' }),
+      rootOverflow: getComputedStyle(document.documentElement).overflow,
+      overlays: window.overlayCount(),
+    }))
+    assert.deepEqual(closedState, { duringSwitch: false, stale: false, rootOverflow: 'visible', overlays: 0 })
+    await opener.click()
+    await modal.getByText('Bob from B', { exact: true }).waitFor()
+    await page.evaluate(() => window.finishOldRefresh())
+    assert.equal(await modal.getByText(/Alice from A|Late A/).count(), 0)
+    await close.click()
+    assert.equal(await opener.evaluate(node => document.activeElement === node), true)
+    assert.deepEqual(await page.evaluate(() => window.writes), [])
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
 // A card declares that its new game starts its game mode at once (card dsh_tavern.gameMode, the list's `start`): the page
 // host creates the game with the lobby's own request and shows no lobby, on the stage (as its lease) or on the page.
 // Without the declaration the lobby opens the game as before; a failed start shows the lobby with the error.

@@ -45,6 +45,25 @@ function PageView({ GameControls }) {
 
 回退和撤销回退成功后，`render` 收到更新的 `data` 和 `revision`。停止、失败或回退后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
 
+### 独立页面的宿主面板
+
+`presentation: 'page'` 的 `render` 可选接收 `hostPanels` 和 `openHostPanel`。`hostPanels` 是当前局可用的只读清单，条目为 `{ id, title, mode: 'readonly' }`。清单可随着玩法推进、回退或调试视图设置变化。浏览器 API 版本仍为 13，直接检查这两个 props。旧宿主可省略它们。
+
+`openHostPanel(id, { gameId, trigger? })` 返回布尔值。传入此次 `render` 的 `gameId`，可用 `trigger` 指定页内触发按钮（`HTMLElement`）。宿主在独立页面上方打开面板并处理滚动、焦点与 Esc，关闭后恢复到触发元素。页面原有输入与场景保持挂载。过时回调、其他局、清单之外的面板或不可用的页面返回 `false`。原来的 `ctx.tavernUi.openPanel` 仍打开原生侧栏。
+
+```js
+function PagePanelButtons({ gameId, hostPanels, openHostPanel }) {
+  if (!Array.isArray(hostPanels) || typeof openHostPanel !== 'function') return null
+  return hostPanels.map(({ id, title }) => React.createElement('button', {
+    key: id,
+    type: 'button',
+    onClick: event => openHostPanel(id, { gameId, trigger: event.currentTarget }),
+  }, title))
+}
+```
+
+当前试点为 `dsh-tavern:game-subagents`（子代理）。启用酒馆的「调试视图」且当前玩法节点已有接纳的角色连续会话时提供入口。宿主只展示本局原生子代理目录中与当前节点历史匹配的角色名称和状态。舞台（含其独立页面回退）、正文内界面和开局大厅沿用各自的接口。
+
 宿主注册、成员代理与存档契约见[玩法 API](plugin-api-game.md)。
 
 ### 舞台借用（`presentation: 'stage'`）

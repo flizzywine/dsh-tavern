@@ -1815,6 +1815,12 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 :root[data-dsh-motion="reduced"] .dsh-tavern-prompt::backdrop { animation: none; }
 .dsh-tavern-prompt-panel { display: flex; flex-direction: column; gap: 10px; }
 .dsh-tavern-prompt-title { font-size: 15px; font-weight: 700; }
+:root:has(.dsh-tavern-game-host-panel[open]) { overflow: hidden; }
+.dsh-tavern-game-host-panel { width: min(480px, calc(100vw - 32px)); overflow: hidden; }
+.dsh-tavern-game-host-panel > .dsh-tavern-prompt-panel { max-height: calc(100dvh - 66px); }
+.dsh-tavern-game-host-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dsh-tavern-game-host-panel-header > h2 { margin: 0; }
+.dsh-tavern-game-host-panel-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px; }
 .dsh-tavern-prompt-input {
   box-sizing: border-box; width: 100%; padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px;
@@ -4500,7 +4506,8 @@ button.dsh-tavern-subagent-trigger:focus-visible { outline: 2px solid var(--dsh-
   font-size: 11px; font-weight: 500; color: var(--dsw-alias-label-secondary);
 }
 .dsh-tavern-subagent-list { display: flex; flex-direction: column; gap: 2px; }
-.dsh-tavern-subagent-menu button.dsh-tavern-subagent-item {
+.dsh-tavern-subagent-menu button.dsh-tavern-subagent-item,
+.dsh-tavern-game-host-panel .dsh-tavern-subagent-item {
   display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0;
   padding: 7px 8px; border-radius: 8px; white-space: normal; text-align: left;
 }
