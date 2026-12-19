@@ -1,0 +1,230 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Buffer } from 'node:buffer'
+import { READ_ATTACHMENT_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
+import {
+  collectSessionFileAttachments,
+  hasSessionFileAttachments,
+  registerAttachmentTools
+} from '../tavern-plugin/lib/tools/attachments.js'
+import { projectEnvelopeRequest } from '../tavern-plugin/lib/domain/history-tool-call.js'
+import { createStoryTranscriptReader, storyTranscriptMessageFields } from '../tavern-plugin/lib/domain/story-transcript-reader.js'
+import { sourceFunction } from './fixtures/source-function.mjs'
+
+function streamOf(chunks) {
+  return async function * () {
+    for (const chunk of chunks) yield chunk
+  }
+}
+
+function makeToolHarness({ chats = {}, sessions = {}, files = {}, hostPaths = {}, backgroundIds = new Set() } = {}) {
+  const registered = new Map()
+  registerAttachmentTools({
+    tools: {
+      register(def) { registered.set(def.name, def) }
+    },
+    chatForSession: async id => chats[id],
+    sessionFor: id => sessions[id] || null,
+    isBackgroundSession: id => backgroundIds.has(id),
+    attachments: () => ({
+      fileHostPath: ref => hostPaths[ref.attachmentId],
+      readFileStream: ref => {
+        const buf = files[ref.attachmentId]
+        if (!buf) throw new Error('ENOENT')
+        return streamOf([buf])()
+      }
+    })
+  })
+  return registered.get(READ_ATTACHMENT_TOOL)
+}
+
+test('hasSessionFileAttachments 仅在会话存在文件附件时为 true', () => {
+  assert.equal(hasSessionFileAttachments({ chat: { messages: [{ role: 'user', text: 'hi' }] } }), false)
+  assert.equal(hasSessionFileAttachments({
+    chat: { messages: [{ role: 'user', inputAttachments: [{ type: 'image', attachment: { attachmentId: 'img-1' } }] }] }
+  }), false)
+  const fileBlock = { type: 'file', attachment: { attachmentId: 'sha256:11112222', name: 'guide.md', bytes: 100 } }
+  assert.equal(hasSessionFileAttachments({
+    chat: { messages: [{ role: 'user', inputAttachments: [fileBlock] }] }
+  }), true)
+  assert.equal(hasSessionFileAttachments({
+    session: { events: [{ seq: 1, type: 'user/message', data: { content: [fileBlock] } }] }
+  }), true)
+})
+
+test('tavern_read_attachment 支持列出与按名称/ID/提示路径分页读取本会话附件', async () => {
+  const md = '# 见山盯盘自建指南\n\n' + '正文内容。'.repeat(100)
+  const ref = { attachmentId: 'sha256:abcdef1234567890', name: '见山盯盘自建指南.md', bytes: Buffer.byteLength(md, 'utf8') }
+  const hostPath = '/home/hh/.dsh-tavern/attachments/files/ab/见山盯盘自建指南.md'
+  const chat = {
+    id: 'c-1',
+    sessionId: 's-1',
+    mode: 'story',
+    messages: [{ role: 'user', text: '这是什么', inputAttachments: [{ type: 'file', attachment: ref }] }]
+  }
+  const tool = makeToolHarness({
+    chats: { 's-1': chat },
+    files: { [ref.attachmentId]: Buffer.from(md, 'utf8') },
+    hostPaths: { [ref.attachmentId]: hostPath }
+  })
+
+  const exec = { agent: { session: { id: 's-1', events: [] } } }
+
+  // 1. 列出本会话附件
+  const listed = await tool.execute({ action: 'list' }, exec)
+  assert.match(listed.content, /见山盯盘自建指南\.md/)
+  assert.match(listed.content, /sha256:abcdef12/)
+
+  // 2. 按文件名分页读取
+  const page1 = await tool.execute({ name: '见山盯盘自建指南.md', offset: 0, limit: 200 }, exec)
+  assert.match(page1.content, /# 见山盯盘自建指南/)
+  assert.match(page1.content, /offset=200/)
+
+  const page2 = await tool.execute({ attachmentId: 'abcdef12', offset: 200, limit: 500 }, exec)
+  assert.match(page2.content, /当前展示 200–/)
+
+  // 3. 按 DSH 提示的只读路径匹配本会话白名单
+  const byPath = await tool.execute({ path: hostPath, limit: 200 }, exec)
+  assert.match(byPath.content, /# 见山盯盘自建指南/)
+})
+
+test('tavern_read_attachment 严格隔离：拒绝跨会话、任意路径、非游玩模式与后台调用', async () => {
+  const ref1 = { attachmentId: 'sha256:aaa111', name: 's1.md', bytes: 10 }
+  const ref2 = { attachmentId: 'sha256:bbb222', name: 'secret.md', bytes: 10 }
+  const tool = makeToolHarness({
+    chats: {
+      's-1': { id: 'c-1', sessionId: 's-1', mode: 'story', messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref1 }] }] },
+      's-2': { id: 'c-2', sessionId: 's-2', mode: 'story', messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref2 }] }] },
+      's-card': { id: 'c-3', sessionId: 's-card', mode: 'card', messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref1 }] }] },
+      's-empty': { id: 'c-4', sessionId: 's-empty', mode: 'story', messages: [{ role: 'user', text: '无附件' }] }
+    },
+    files: {
+      [ref1.attachmentId]: Buffer.from('session 1', 'utf8'),
+      [ref2.attachmentId]: Buffer.from('session 2 secret', 'utf8')
+    },
+    hostPaths: {
+      [ref1.attachmentId]: '/attachments/s1.md',
+      [ref2.attachmentId]: '/attachments/secret.md'
+    },
+    backgroundIds: new Set(['s-bg'])
+  })
+
+  // 跨会话读取被拒
+  await assert.rejects(
+    tool.execute({ name: 'secret.md' }, { agent: { session: { id: 's-1', events: [] } } }),
+    /仅允许读取本会话已上传的附件/
+  )
+  await assert.rejects(
+    tool.execute({ attachmentId: 'sha256:bbb222' }, { agent: { session: { id: 's-1', events: [] } } }),
+    /仅允许读取本会话已上传的附件/
+  )
+  // 宿主机任意路径被拒
+  await assert.rejects(
+    tool.execute({ path: '/etc/passwd' }, { agent: { session: { id: 's-1', events: [] } } }),
+    /仅允许读取本会话已上传的附件/
+  )
+  // 非游玩模式被拒
+  await assert.rejects(
+    tool.execute({ name: 's1.md' }, { agent: { session: { id: 's-card', events: [] } } }),
+    /仅在游玩模式下可用/
+  )
+  // 后台会话被拒
+  await assert.rejects(
+    tool.execute({ name: 's1.md' }, { agent: { session: { id: 's-bg', events: [] } } }),
+    /仅在游玩模式前台会话中可用/
+  )
+  // 无附件会话被拒
+  await assert.rejects(
+    tool.execute({ action: 'list' }, { agent: { session: { id: 's-empty', events: [] } } }),
+    /本会话没有已上传的文件附件/
+  )
+})
+
+test('tavern_read_attachment 对二进制文件给出清晰提示', async () => {
+  const ref = { attachmentId: 'sha256:bin000', name: 'doc.pdf', bytes: 256 }
+  const tool = makeToolHarness({
+    chats: {
+      's-1': { id: 'c-1', sessionId: 's-1', mode: 'story', messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref }] }] }
+    },
+    files: { [ref.attachmentId]: Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]) }
+  })
+  const result = await tool.execute({ name: 'doc.pdf' }, { agent: { session: { id: 's-1', events: [] } } })
+  assert.match(result.content, /二进制文件/)
+})
+
+test('collectSessionFileAttachments 合并 chat 与 session 并按 attachmentId 去重', () => {
+  const ref = { attachmentId: 'sha256:same', name: 'a.md', bytes: 10 }
+  const list = collectSessionFileAttachments({
+    chat: { messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref }] }] },
+    session: { events: [{ seq: 1, type: 'user/message', data: { content: [{ type: 'file', attachment: ref }] } }] }
+  })
+  assert.equal(list.length, 1)
+  assert.equal(list[0].name, 'a.md')
+})
+
+test('projectEnvelopeRequest 保留文件附件块', () => {
+  const fileBlock = { type: 'file', attachment: { attachmentId: 'sha256:f1', name: 'guide.md', bytes: 42 } }
+  const res = projectEnvelopeRequest({
+    system: '系统设定',
+    toolName: 'submit_story',
+    contextToolName: 'read_story_context',
+    inputIndex: 1,
+    messages: [
+      { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '看附件' }, fileBlock] },
+      { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续' }, fileBlock] }
+    ]
+  })
+  const hasFile = res.messages.some(m => Array.isArray(m.content) && m.content.some(b => b?.type === 'file'))
+  assert.equal(hasFile, true)
+})
+
+test('storyTranscriptReader 传输玩家消息的 inputAttachments', async () => {
+  assert.equal(storyTranscriptMessageFields.includes('inputAttachments'), true)
+  const fileBlock = { type: 'file', attachment: { attachmentId: 'sha256:f1', name: '见山盯盘自建指南.md', bytes: 10956 } }
+  const reader = createStoryTranscriptReader({
+    readSessionMap: async () => ({ 's-1': 'c-1' }),
+    readWindow: async () => null,
+    readRecentSummaries: async () => null,
+    readChat: async () => ({
+      id: 'c-1',
+      sessionId: 's-1',
+      mode: 'story',
+      _storageRevision: 2,
+      messages: [
+        { role: 'user', text: '这是什么', source: { kind: 'user', rpcId: 'r-1' }, inputAttachments: [fileBlock] },
+        { role: 'assistant', turn: 1, text: '这是一份指南。' }
+      ]
+    })
+  })
+  const result = await reader('s-1')
+  const userEntry = result.storyTranscript.messages.find(entry => entry.message.role === 'user')
+  assert.deepEqual(userEntry.message.inputAttachments, [fileBlock])
+})
+
+test('客户端 userContentParts 与 storyTranscriptPendingRows 正确提取文件与图片附件', () => {
+  const frameSrc = readFileSync(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
+  const userContentParts = new Function(sourceFunction(frameSrc, 'userContentParts') + '\nreturn userContentParts')()
+
+  const fileRef = { attachmentId: 'sha256:f1', name: 'guide.md', bytes: 1024 }
+  const imgRef = { attachmentId: 'sha256:i1', mediaType: 'image/png' }
+  const parts = userContentParts([
+    { type: 'text', text: '你好' },
+    { type: 'file', attachment: fileRef },
+    { type: 'image', attachment: imgRef }
+  ])
+  assert.equal(parts.text, '你好')
+  assert.deepEqual(parts.files, [fileRef])
+  assert.deepEqual(parts.images, [{ attachment: imgRef }])
+  assert.deepEqual(parts.rest, [])
+
+  const dataSrc = readFileSync(new URL('../tavern-plugin/src/client/features/story-transcript-data.js', import.meta.url), 'utf8')
+  const pendingRows = new Function(sourceFunction(dataSrc, 'tavernStoryTranscriptPendingRows') + '\nreturn tavernStoryTranscriptPendingRows')()
+  const next = pendingRows([], [{
+    requestId: 'req-1',
+    text: '',
+    attachments: [{ type: 'file', value: fileRef }]
+  }])
+  assert.equal(next.length, 1)
+  assert.deepEqual(next[0].attachments, [{ type: 'file', attachment: fileRef }])
+})

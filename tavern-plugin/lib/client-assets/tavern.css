@@ -424,6 +424,14 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: 2200; dis
 .dsh-tavern-user-row { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .dsh-tavern-user-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; max-width: min(525px, 82%); }
 .dsh-tavern-user-bubble { max-width: 100%; padding: 10px 16px; border-radius: 22px; background: var(--dsw-specific-bubble); color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); overflow-wrap: anywhere; }
+.dsh-tavern-user-attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: min(525px, 82%); }
+.dsh-tavern-user-stack > .dsh-tavern-user-attachments { max-width: 100%; }
+.dsh-tavern-user-file-card { display: inline-flex; align-items: center; gap: 10px; max-width: 260px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-bubble)); color: var(--dsw-alias-label-primary); box-sizing: border-box; }
+.dsh-tavern-user-file-icon { flex: none; width: 24px; height: 24px; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-user-file-icon-fallback { display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--dsw-alias-interactive-bg-hover); font-size: 9px; font-weight: 600; }
+.dsh-tavern-user-file-body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.dsh-tavern-user-file-name { font-size: 13px; font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-tavern-user-file-meta { font-size: 11px; line-height: 15px; color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
 .dsh-tavern-user-extra { margin-top: 8px; }
 .dsh-tavern-user-actions { display: flex; align-items: center; gap: 7px; min-height: 20px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .dsh-tavern-user-copy, .dsh-tavern-user-edit, .dsh-tavern-user-fork { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }

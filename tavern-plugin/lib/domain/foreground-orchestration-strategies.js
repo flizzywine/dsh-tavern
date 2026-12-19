@@ -1231,7 +1231,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       })
     }
     const mode = await options.modeFor(input.sessionId)
-    const visible = new Set(await options.visibleTools(input.sessionId))
+    const visible = new Set(await options.visibleTools(input.sessionId, input.chat))
     const playMode = isPlayMode(mode)
     // Play rules arrive in the foreground frame. Still replace the inherited
     // sections explicitly so removing play-mode cannot restore DSH's persona.

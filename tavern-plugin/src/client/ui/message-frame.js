@@ -735,16 +735,68 @@
 			return null;
 		}
 
+		function tavernFormatAttachmentSize(bytes) {
+			if (typeof DshUi !== "undefined" && DshUi && typeof DshUi.fileSizeText === "function") {
+				try { return DshUi.fileSizeText(bytes); } catch (_) {}
+			}
+			const n = Number(bytes);
+			if (!Number.isFinite(n) || n < 0) return "";
+			if (n < 1024) return String(n) + " B";
+			if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+			return (n / (1024 * 1024)).toFixed(2) + " MB";
+		}
+
+		function tavernAttachmentExtension(name) {
+			if (typeof DshUi !== "undefined" && DshUi && typeof DshUi.fileExtension === "function") {
+				try { return String(DshUi.fileExtension(name) || "").toUpperCase().slice(0, 8); } catch (_) {}
+			}
+			const str = String(name || "");
+			const dot = str.lastIndexOf(".");
+			if (dot <= 0 || dot === str.length - 1) return "";
+			return str.slice(dot + 1).toUpperCase().slice(0, 8);
+		}
+
 		function userContentParts(content) {
 			const texts = [];
 			const images = [];
+			const files = [];
 			const rest = [];
 			for (const block of Array.isArray(content) ? content : []) {
 				if (block && block.type === "text" && typeof block.text === "string") texts.push(block.text);
-				else if (block && block.type === "image" && block.attachment !== undefined) images.push({ attachment: block.attachment });
+				else if (block && block.type === "image" && (block.attachment !== undefined || block.preview !== undefined)) {
+					images.push(block.attachment !== undefined ? { attachment: block.attachment } : { preview: block.preview });
+				}
+				else if (block && block.type === "file" && (block.attachment !== undefined || block.file !== undefined)) {
+					files.push(block.attachment !== undefined ? block.attachment : block.file);
+				}
 				else if (block) rest.push(block);
 			}
-			return { text: texts.join(""), images: images, rest: rest };
+			return { text: texts.join(""), images: images, files: files, rest: rest };
+		}
+
+		function renderTavernUserAttachments(props, attachments, align) {
+			const parts = Array.isArray(attachments) ? userContentParts(attachments) : (attachments || { images: [], files: [] });
+			const images = Array.isArray(parts.images) ? parts.images : [];
+			const files = Array.isArray(parts.files) ? parts.files : [];
+			if (images.length === 0 && files.length === 0) return null;
+			const h = React.createElement;
+			const imageNodes = images.length > 0 ? renderTavernMessageImages(props, images, align || "end") : null;
+			const fileNodes = files.length > 0 ? files.map(function (file, index) {
+				const name = String(file && file.name || "未命名文件");
+				const ext = tavernAttachmentExtension(name);
+				const size = file && file.bytes !== undefined && file.bytes !== null ? tavernFormatAttachmentSize(file.bytes) : "";
+				const meta = [ext, size].filter(Boolean).join(" ");
+				const icon = typeof DshUi !== "undefined" && DshUi && typeof DshUi.FileTypeIcon === "function"
+					? h(DshUi.FileTypeIcon, { path: name, className: "dsh-tavern-user-file-icon" })
+					: h("span", { className: "dsh-tavern-user-file-icon dsh-tavern-user-file-icon-fallback", "aria-hidden": "true" }, ext || "FILE");
+				return h("span", { key: "file:" + index, className: "dsh-tavern-user-file-card", title: name },
+					icon,
+					h("span", { className: "dsh-tavern-user-file-body" },
+						h("span", { className: "dsh-tavern-user-file-name" }, name),
+						meta ? h("span", { className: "dsh-tavern-user-file-meta" }, meta) : null));
+			}) : null;
+			if (!imageNodes && !fileNodes) return null;
+			return h("div", { className: "dsh-tavern-user-attachments", "data-message-attachments": "true" }, imageNodes, fileNodes);
 		}
 
 		function tavernUserTextForTurn(view, turn, content) {
