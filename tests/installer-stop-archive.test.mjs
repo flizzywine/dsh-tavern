@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import test from 'node:test'
 import download from '../bin/download.cjs'
 import { serviceProcessStartToken } from '../bin/service-process-identity.mjs'
+import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 
 const run = promisify(execFile)
 const repo = new URL('../', import.meta.url)
@@ -20,10 +21,11 @@ test('installer stops the prior CLI from an unpacked runtime ZIP before dependen
   const directory = await mkdtemp(path.join(tmpdir(), 'tavern-predependency-stop-'))
   t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   const root = await realpath(directory)
-  const source = path.join(root, 'build')
   const downloads = path.join(root, 'new release')
   const home = path.join(root, 'old CLI home')
-  await mkdir(path.join(source, 'bin'), { recursive: true })
+  // Like the release workflow, ZIP the exact file bytes used for the manifest.
+  // git archive applies checkout conversions, including core.autocrlf on Windows.
+  const entries = []
   const files = []
   for (const file of [
     'package.json', 'install.sh', 'install.ps1', 'bin/stop-recorded-cli.mjs', 'bin/service-stop.mjs',
@@ -31,16 +33,13 @@ test('installer stops the prior CLI from an unpacked runtime ZIP before dependen
   ]) {
     const bytes = await readFile(new URL(file, repo))
     files.push({ path: file, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') })
-    await writeFile(path.join(source, file), bytes)
+    entries.push({ path: file, content: bytes })
   }
-  await writeFile(path.join(source, 'dsh-tavern-runtime.json'), JSON.stringify({
+  entries.push({ path: 'dsh-tavern-runtime.json', content: JSON.stringify({
     schemaVersion: 2, revision: 'a'.repeat(40), version: '3.7.0', files,
-  }))
-  await run('git', ['init', '-q'], { cwd: source })
-  await run('git', ['-c', 'core.autocrlf=false', 'add', '.'], { cwd: source })
-  const { stdout: tree } = await run('git', ['write-tree'], { cwd: source })
+  }) })
   const archive = path.join(root, 'runtime.zip')
-  await run('git', ['archive', '--format=zip', '--output', archive, tree.trim()], { cwd: source })
+  await writeFile(archive, writeZipEntries(entries))
   await download.extractOfflineArchive(archive, path.join(root, 'manifest.json'), downloads)
   await assert.rejects(access(path.join(downloads, 'node_modules')), { code: 'ENOENT' })
 
