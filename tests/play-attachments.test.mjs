@@ -384,7 +384,7 @@ test('tavern_read_attachment 支持全文关键词检索、拒绝未知参数并
     /需要传入非空 query 关键词/
   )
 
-  // 3. 超过 2MB 的文件读取越界时 hasMore 必须为 false，且给出准确提示
+  // 3. 默认 2MB 预览读取越界时 hasMore 必须为 false；工具读取则共享 32MB 预算，能直达 2MB 之后的命中位置
   const beyond = await readSessionAttachmentContent({
     chat,
     attachments: { readFileStream: () => streamOf([buf])() },
@@ -395,15 +395,18 @@ test('tavern_read_attachment 支持全文关键词检索、拒绝未知参数并
   assert.equal(beyond.truncated, true)
   assert.equal(beyond.hasMore, false)
 
-  const beyondTool = await tool.execute({ name: 'long-story.txt', offset: 1_500_000, limit: 200 }, exec)
-  assert.match(beyondTool.content, /已超出当前已解码前缀范围/)
+  const beyondTool = await tool.execute({ name: 'long-story.txt', offset: 5_000_000, limit: 200 }, exec)
+  assert.match(beyondTool.content, /已超出文件末尾/)
   assert.doesNotMatch(beyondTool.content, /还有更多内容/)
-  assert.match(beyondTool.content, /action="search"/)
 
-  // 4. 全文检索能命中 2MB 之后的后半本内容（大小写不敏感 + 分页 + 自动识别单附件）
+  // 4. 全文检索能命中 2MB 之后的后半本内容（大小写不敏感 + 分页 + 自动识别单附件），且 action="read" 能按返回的 offset 直接读取
   const page1 = await tool.execute({ query: 'NetCafe_Corner_Room', maxResults: 1, contextChars: 20 }, exec)
   assert.match(page1.content, /共命中 2 处，展示 1 处/)
   assert.match(page1.content, /还有更多命中/)
+  const firstOffsetMatch = page1.content.match(/\[offset=(\d+), line=\d+\]/)
+  assert.ok(firstOffsetMatch)
+  const readAfter2Mb = await tool.execute({ action: 'read', name: 'long-story.txt', offset: Number(firstOffsetMatch[1]), limit: 200 }, exec)
+  assert.match(readAfter2Mb.content, /netcafe_corner_room 线索/)
   const nextMatch = page1.content.match(/offset=(\d+) 继续检索/)
   assert.ok(nextMatch)
 
@@ -414,4 +417,80 @@ test('tavern_read_attachment 支持全文关键词检索、拒绝未知参数并
   const miss = await tool.execute({ name: 'long-story.txt', action: 'search', query: '绝对不存在的词_XYZ' }, exec)
   assert.match(miss.content, /未找到关键词/)
   assert.doesNotMatch(miss.content, /序章：平静的夜晚/)
+})
+
+test('tavern_read_attachment 容忍大文本中的零星控制字符/NUL/孤立坏字节，同时仍拒绝真二进制文件', async () => {
+  // 1. UTF-8 长文本：前 2MB 干净，后半段混入零星 NUL(0x00)、退格(0x08)、EOF(0x1a)、C1 控制符(\u0080) 与孤立无效字节(0xff)
+  const prefix = '序章：小镇夏夜蝉鸣不止。\n'.repeat(180000) // > 2MB UTF-8
+  const dirtyUtf8 = Buffer.concat([
+    Buffer.from(prefix, 'utf8'),
+    Buffer.from([0x00, 0x08, 0x1a]),
+    Buffer.from('\n第十二章：', 'utf8'),
+    Buffer.from([0xc2, 0x80, 0xff]),
+    Buffer.from('午后网吧的角落包间里传来微弱的键盘声。\n', 'utf8')
+  ])
+  assert.equal(dirtyUtf8.length > 2 * 1024 * 1024, true)
+  const utf8Ref = { attachmentId: 'sha256:dirtyutf8', name: '天若有情.txt', bytes: dirtyUtf8.length }
+
+  // 2. GB18030 文本中混入零星 NUL 字节
+  const dirtyGbk = Buffer.concat([
+    encodeLegacyAttachmentBytes('第一章：雨夜车站灯火微明。\r\n'.repeat(200), 'gb18030'),
+    Buffer.from([0x00, 0x1a]),
+    encodeLegacyAttachmentBytes('第二章：旧书店门口的蓝色雨伞。\r\n', 'gb18030')
+  ])
+  const gbkRef = { attachmentId: 'sha256:dirtygbk', name: '旧本GBK.txt', bytes: dirtyGbk.length }
+
+  // 3. 真二进制（PDF 魔数 + 大量 NUL 的随机字节流）必须仍被识别为二进制
+  const pdfBuf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.from('纯文本伪装内容'.repeat(200), 'utf8')])
+  const pdfRef = { attachmentId: 'sha256:realpdf', name: 'doc.pdf', bytes: pdfBuf.length }
+  const binaryNoise = Buffer.alloc(4096)
+  for (let i = 0; i < binaryNoise.length; i += 1) binaryNoise[i] = i % 256
+  const binRef = { attachmentId: 'sha256:realbin', name: 'raw.bin', bytes: binaryNoise.length }
+
+  const chat = {
+    id: 'c-dirty',
+    sessionId: 's-dirty',
+    mode: 'story',
+    messages: [{
+      role: 'user',
+      inputAttachments: [
+        { type: 'file', attachment: utf8Ref },
+        { type: 'file', attachment: gbkRef },
+        { type: 'file', attachment: pdfRef },
+        { type: 'file', attachment: binRef }
+      ]
+    }]
+  }
+  const tool = makeToolHarness({
+    chats: { 's-dirty': chat },
+    files: {
+      [utf8Ref.attachmentId]: dirtyUtf8,
+      [gbkRef.attachmentId]: dirtyGbk,
+      [pdfRef.attachmentId]: pdfBuf,
+      [binRef.attachmentId]: binaryNoise
+    }
+  })
+  const exec = { agent: { session: { id: 's-dirty', events: [] } } }
+
+  // 检索超过 2MB 含脏字节的 UTF-8 小说：不能误报二进制，且能定位并继续 read
+  const searchRes = await tool.execute({ action: 'search', name: '天若有情.txt', query: '网吧' }, exec)
+  assert.doesNotMatch(searchRes.content, /为二进制文件/)
+  assert.match(searchRes.content, /午后网吧的角落包间/)
+  const hitOffset = searchRes.content.match(/\[offset=(\d+), line=\d+\]/)
+  assert.ok(hitOffset)
+
+  const readRes = await tool.execute({ action: 'read', name: '天若有情.txt', offset: Math.max(0, Number(hitOffset[1]) - 10), limit: 200 }, exec)
+  assert.doesNotMatch(readRes.content, /为二进制文件/)
+  assert.match(readRes.content, /午后网吧的角落包间里传来微弱的键盘声/)
+
+  // 检索含零星 NUL 的 GB18030 小说：仍按 GB18030 正确解码并命中
+  const gbkSearch = await tool.execute({ action: 'search', name: '旧本GBK.txt', query: '蓝色雨伞' }, exec)
+  assert.doesNotMatch(gbkSearch.content, /为二进制文件/)
+  assert.match(gbkSearch.content, /旧书店门口的蓝色雨伞/)
+
+  // 真二进制依然被拒
+  const pdfSearch = await tool.execute({ action: 'search', name: 'doc.pdf', query: '纯文本' }, exec)
+  assert.match(pdfSearch.content, /为二进制文件/)
+  const binSearch = await tool.execute({ action: 'search', name: 'raw.bin', query: 'abc' }, exec)
+  assert.match(binSearch.content, /为二进制文件/)
 })

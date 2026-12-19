@@ -124,6 +124,91 @@ export function hasSessionFileAttachments({ chat, session } = {}) {
   return false
 }
 
+const DIRTY_TEXT_MAX_CONTROL_RATIO = 0.01
+const DIRTY_TEXT_MAX_REPLACEMENT_RATIO = 0.01
+const DIRTY_TEXT_MIN_READABLE_RATIO = 0.9
+const DIRTY_TEXT_SAMPLE_CHARS = 65536
+const DIRTY_TEXT_CONTROL_RE = /[\u0000-\u0008\u000E-\u001F\u0080-\u009F]/g
+
+function isAsciiControlByte(b) {
+  return b <= 0x08 || (b >= 0x0e && b <= 0x1f)
+}
+
+function isReadableTextCode(code) {
+  return code === 0x09 || code === 0x0a || code === 0x0b || code === 0x0c || code === 0x0d
+    || (code >= 0x20 && code <= 0x7e)
+    || (code >= 0x3000 && code <= 0x303f)
+    || (code >= 0x4e00 && code <= 0x9fff)
+    || (code >= 0x3400 && code <= 0x4dbf)
+    || (code >= 0xff00 && code <= 0xffef)
+    || (code >= 0x2000 && code <= 0x206f)
+    || (code >= 0x00a0 && code <= 0x024f)
+}
+
+function stripLowControlBytes(buffer) {
+  let ctrlCount = 0
+  for (let i = 0; i < buffer.length; i += 1) {
+    if (isAsciiControlByte(buffer[i])) ctrlCount += 1
+  }
+  if (ctrlCount === 0) return { cleaned: buffer, ctrlCount: 0 }
+  if (ctrlCount / buffer.length > DIRTY_TEXT_MAX_CONTROL_RATIO) return null
+  const out = Buffer.allocUnsafe(buffer.length - ctrlCount)
+  let pos = 0
+  for (let i = 0; i < buffer.length; i += 1) {
+    const b = buffer[i]
+    if (!isAsciiControlByte(b)) out[pos++] = b
+  }
+  return { cleaned: out, ctrlCount }
+}
+
+function decodeDirtyTextFallback(buffer, byteTruncated) {
+  const stripped = stripLowControlBytes(buffer)
+  if (!stripped || stripped.cleaned.length === 0) return null
+  if (stripped.ctrlCount > 0) {
+    try {
+      const decoded = detectAndDecodeTextResource(stripped.cleaned, undefined, { allowTruncatedTail: byteTruncated })
+      let text = decoded.text
+      if (text.startsWith('\uFEFF')) text = text.slice(1)
+      return { binary: false, encoding: decoded.encoding, text }
+    } catch {}
+  }
+
+  let best = null
+  for (const encoding of ['utf-8', 'gb18030', 'big5']) {
+    let raw
+    try {
+      raw = new TextDecoder(encoding, { fatal: false }).decode(stripped.cleaned)
+    } catch {
+      continue
+    }
+    const text = raw.replace(DIRTY_TEXT_CONTROL_RE, '')
+    if (!text) continue
+    if ((raw.length - text.length) / raw.length > DIRTY_TEXT_MAX_CONTROL_RATIO) continue
+    let replacements = 0
+    for (let i = 0; i < text.length; i += 1) {
+      if (text.charCodeAt(i) === 0xfffd) replacements += 1
+    }
+    const replacementRatio = replacements / text.length
+    if (replacementRatio > DIRTY_TEXT_MAX_REPLACEMENT_RATIO) continue
+
+    const step = text.length > DIRTY_TEXT_SAMPLE_CHARS ? Math.floor(text.length / DIRTY_TEXT_SAMPLE_CHARS) : 1
+    let sampled = 0
+    let readable = 0
+    for (let i = 0; i < text.length; i += step) {
+      sampled += 1
+      if (isReadableTextCode(text.charCodeAt(i))) readable += 1
+    }
+    const readableRatio = sampled > 0 ? readable / sampled : 0
+    if (readableRatio < DIRTY_TEXT_MIN_READABLE_RATIO) continue
+
+    const score = readableRatio * 100 - replacementRatio * 1000
+    if (!best || score > best.score) {
+      best = { encoding, text: text.startsWith('\uFEFF') ? text.slice(1) : text, score }
+    }
+  }
+  return best ? { binary: false, encoding: best.encoding, text: best.text } : null
+}
+
 function decodeAttachmentText(buffer, byteTruncated) {
   if (!buffer || buffer.length === 0) {
     return { binary: false, encoding: 'utf-8', text: '' }
@@ -137,6 +222,8 @@ function decodeAttachmentText(buffer, byteTruncated) {
     if (text.startsWith('\uFEFF')) text = text.slice(1)
     return { binary: false, encoding: decoded.encoding, text }
   } catch {
+    const fallback = decodeDirtyTextFallback(buffer, byteTruncated)
+    if (fallback) return fallback
     return { binary: true, encoding: '', text: '' }
   }
 }
@@ -222,6 +309,7 @@ export async function readSessionAttachmentContent({
   path: rawPath,
   offset: rawOffset,
   limit: rawLimit,
+  maxBytes = MAX_FILE_READ_BYTES,
   signal
 } = {}) {
   const service = typeof attachments === 'function' ? attachments() : attachments
@@ -237,7 +325,8 @@ export async function readSessionAttachmentContent({
     throw new Error('当前运行环境未挂载附件读取服务，无法读取附件内容')
   }
 
-  const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, signal), MAX_FILE_READ_BYTES)
+  const effectiveMaxBytes = Math.max(1024, Math.min(MAX_SEARCH_FILE_BYTES, Number.isFinite(Number(maxBytes)) ? Math.floor(Number(maxBytes)) : MAX_FILE_READ_BYTES))
+  const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, signal), effectiveMaxBytes)
   const decoded = decodeAttachmentText(buffer, byteTruncated)
   if (decoded.binary) {
     return {
@@ -493,6 +582,7 @@ export function registerAttachmentTools({
         path: args?.path,
         offset: args?.offset,
         limit: args?.limit,
+        maxBytes: MAX_SEARCH_FILE_BYTES,
         signal: exec?.signal
       })
 
@@ -509,10 +599,10 @@ export function registerAttachmentTools({
       } else if (result.offset >= result.totalChars) {
         const maxOffset = Math.max(0, result.totalChars - 1)
         footer = result.truncated
-          ? `\n\n[已超出当前已解码前缀范围（仅加载前 ${formatBytes(MAX_FILE_READ_BYTES)} 共 ${result.totalChars} 字符，offset=${result.offset} 超出上限）。请传入 0–${maxOffset} 范围内的 offset，或改用 action="search" 配合 query 检索全文。]`
+          ? `\n\n[已超出当前已解码前缀范围（仅加载前 ${formatBytes(MAX_SEARCH_FILE_BYTES)} 共 ${result.totalChars} 字符，offset=${result.offset} 超出上限）。请传入 0–${maxOffset} 范围内的 offset。]`
           : `\n\n[已超出文件末尾（共 ${result.totalChars} 字符，offset=${result.offset} 超出上限）。请传入 0–${maxOffset} 范围内的 offset。]`
       } else if (result.truncated) {
-        footer = `\n\n[已到达已解码前缀末尾（文件共 ${formatBytes(result.bytes)}，分页读取仅加载前 ${formatBytes(MAX_FILE_READ_BYTES)} 共 ${result.totalChars} 字符）。如需定位后文内容，请改用 action="search" 配合 query 检索全文。]`
+        footer = `\n\n[已到达已解码前缀末尾（文件共 ${formatBytes(result.bytes)}，仅加载前 ${formatBytes(MAX_SEARCH_FILE_BYTES)} 共 ${result.totalChars} 字符）。]`
       }
       return { content: `${header}\n\n${result.text}${footer}` }
     }
