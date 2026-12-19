@@ -11,6 +11,7 @@ import { findSessionDirectory } from './session-log-repair.js'
 import { isCompactionCheckpoint, STRAY_CHECKPOINT_FORM } from './compaction-checkpoint.js'
 
 const generationName = /^session(?:\.v(\d+))?\.jsonl(\.zstd)?$/
+const LINK_UNAVAILABLE = new Set(['EXDEV', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM', 'EACCES'])
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 
 export function restoreSessionLog(parsed, catalog, validation = 'current') {
@@ -516,7 +517,11 @@ async function publish(file, bytes, verify) {
     await verify()
     // link is atomic and fails on EEXIST on all supported desktop platforms.
     // Unlike rename, it can never overwrite another process's newer progress.
-    await link(temporary, file)
+    try { await link(temporary, file) }
+    catch (error) {
+      if (!LINK_UNAVAILABLE.has(error.code)) throw error
+      throw new Error('当前存档目录无法使用硬链接安全发布新版，已保留原存档', { cause: error })
+    }
   } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
 }
 
@@ -597,8 +602,10 @@ export async function migrateInstalledSessions(dataRoot, loadMigration) {
     if (!summary.remembered) {
       for (const failure of summary.failures) console.warn(`dsh-tavern: 未升级 ${failure.file}：${failure.reason}`)
       const temporary = file + '.tmp-' + randomUUID()
-      await writeFile(temporary, JSON.stringify(summary.failures))
-      await rename(temporary, file)
+      try {
+        await writeFile(temporary, JSON.stringify(summary.failures), { flag: 'wx' })
+        await rename(temporary, file)
+      } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
     }
     return summary
   } catch (error) {

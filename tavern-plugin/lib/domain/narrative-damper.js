@@ -433,7 +433,7 @@ export function isExplicitSceneShiftInput(userText) {
   return /^\s*(?:「场景变化」|【场景变化】|\[场景变化\]|\(场景变化\)|（场景变化）)/u.test(str(userText))
 }
 
-export function readDamperStateSnapshot(chat, { excludeAssistantIndex = -1, fallbackForPlain = true } = {}) {
+export function readDamperStateSnapshot(chat, { excludeAssistantIndex = -1, fallbackForPlain = true, defaultForPlain = true } = {}) {
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
   for (let i = messages.length - 1; i >= 0; i--) {
     if (i === excludeAssistantIndex) continue
@@ -458,7 +458,7 @@ export function readDamperStateSnapshot(chat, { excludeAssistantIndex = -1, fall
       }
     }
   }
-  return { kind: 'plain-fallback', data: { ...DEFAULT_PLAIN_DAMPER_STATE } }
+  return defaultForPlain ? { kind: 'plain-fallback', data: { ...DEFAULT_PLAIN_DAMPER_STATE } } : { kind: 'none', data: null }
 }
 
 export function nextPlainDamperState(previous, ruling) {

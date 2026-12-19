@@ -439,7 +439,10 @@ export async function prepareExpandedPatch(runtime) {
           undoPersistence.push(() => { untrimHeader(); flushDisposed = true; if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } })
         }
         const rawListGenerations = instance.listGenerations
-        if (typeof rawListGenerations === 'function' && typeof instance.listProjectDirs === 'function') {
+        if (typeof rawListGenerations === 'function' && typeof instance.mapSessionDirectories === 'function') {
+          if (!descriptors.has('listGenerations')) {
+            descriptors.set('listGenerations', Object.getOwnPropertyDescriptor(instance, 'listGenerations'))
+          }
           const genHome = process.env.DSH_TAVERN_CLI_HOME || process.env.DSH_HOME || ''
           const genCacheFile = genHome ? join(genHome, '.cache', 'session-generations-cache-v1.json') : ''
           let genCache = null
@@ -481,16 +484,14 @@ export async function prepareExpandedPatch(runtime) {
             genFlushTimer.unref?.()
           }
           const computeProjectStamp = async (signal) => {
-            const projects = await instance.listProjectDirs(signal)
-            const parts = await Promise.all(projects.map(async dir => {
-              try {
-                const info = await stat(dir)
-                return `${dir}:${info.mtimeMs}`
-              } catch {
-                return `${dir}:0`
-              }
-            }))
-            return parts.sort().join('|')
+            // The host selects generation names in each session directory.
+            // Publishing or removing one leaves the project directory untouched.
+            const parts = await instance.mapSessionDirectories(async dir => {
+              signal?.throwIfAborted()
+              const info = await stat(dir, { bigint: true })
+              return [dir, `${info.dev}:${info.ino}:${info.mtimeNs}:${info.ctimeNs}`]
+            }, signal)
+            return 'directories-v2:' + JSON.stringify(parts.sort(([a], [b]) => a.localeCompare(b)))
           }
           instance.listGenerations = async function cachedListGenerations(signal) {
             if (genCacheFile) {

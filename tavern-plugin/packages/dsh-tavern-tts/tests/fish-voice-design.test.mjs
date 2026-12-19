@@ -100,6 +100,19 @@ test('a pilot leaves a live owner alone and reclaims a lock left by a dead proce
   assert.ok(!(await readdir(root)).includes('voice-pilot-budget.lock'))
 })
 
+test('a pilot recovers an empty lock and leaves an older staging file alone', async t => {
+  const {root} = await fixture(t)
+  const temporary = join(root, 'voice-pilot-budget.json.tmp')
+  await mkdir(join(root, 'voice-pilot-budget.lock'))
+  await writeFile(temporary, 'interrupted write')
+  const run = createVoicePilot({budgetRoot:root,fetch:async () => success()})
+  const result = await run(args('recovered'),provider,async () => key)
+  assert.equal(result.receipt.complete,true)
+  assert.equal(await readFile(temporary,'utf8'),'interrupted write')
+  assert.equal(JSON.parse(await readFile(join(root,'voice-pilot-budget.json'),'utf8')).reserved,10000000)
+  assert.ok(!(await readdir(root)).includes('voice-pilot-budget.lock'))
+})
+
 test('only Fish cloud, zh and approved fields; saved service shares secrets(p): stored key wins, env key is the fallback', async t => {
   const {root} = await fixture(t); let calls = 0, resolves = 0
   const authorization = [], storedKey = 'private-test-stored-secret-never-in-receipt'

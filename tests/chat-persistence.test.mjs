@@ -242,6 +242,25 @@ test('并发改写同一路径时明确拒绝旧快照覆盖', async function ()
   assert.equal(app.stored().posture, '窗边')
 })
 
+test('基线回收后拒绝过期 Header，允许内容一致的重试并保留显示捕获', async () => {
+  const app = harness({ id: 'chat-1', posture: '门边', messages: [message()], timeline: { updatedAt: 1 }, _storageRevision: 1 })
+  const stale = await app.persistence.read('chat-1')
+  for (let i = 0; i < 70; i++) {
+    await app.persistence.update('chat-1', current => {
+      current.taskMailbox = { version: i }
+      current.messages[0].displayRuntime.frames[0].dom = 'new'
+      return current
+    })
+  }
+  const latest = app.stored()
+  await assert.rejects(app.persistence.write(stale), { code: 'DSH_TAVERN_CHAT_CONFLICT', path: '<baseline>' })
+  assert.deepEqual(app.stored(), latest)
+  Object.assign(stale, { taskMailbox: latest.taskMailbox, timeline: { updatedAt: 0 } })
+  await app.persistence.write(stale)
+  assert.equal(app.stored().timeline.updatedAt, 1)
+  assert.equal(app.stored().messages[0].displayRuntime.frames[0].dom, 'new')
+})
+
 test('时间线同一条目被并发改成不同状态时仍然拒绝', async function () {
   const app = harness({ id: 'chat-1', timeline: { updatedAt: 1, operations: { a: { status: 'running' } } }, _storageRevision: 4 })
   const first = await app.persistence.read('chat-1')

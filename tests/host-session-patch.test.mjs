@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { accessSync, cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -1009,6 +1009,60 @@ export default PersistedSessionDataService;
 
 const createAlpha4MockRuntime = () => createSplitMockRuntime()
 const create030Alpha1MockRuntime = () => createSplitMockRuntime({ version: '0.3.0-alpha.1', withStateMap: true })
+
+test('generation cache from a previous process revalidates session directories', async t => {
+  const work = await createAlpha4MockRuntime()
+  const home = await mkdtemp(join(tmpdir(), 'tavern-generation-cache-'))
+  const prevHome = process.env.DSH_TAVERN_CLI_HOME
+  process.env.DSH_TAVERN_CLI_HOME = home
+  t.after(async () => {
+    if (prevHome === undefined) delete process.env.DSH_TAVERN_CLI_HOME
+    else process.env.DSH_TAVERN_CLI_HOME = prevHome
+    await rm(work, { recursive: true, force: true })
+    await rm(home, { recursive: true, force: true })
+  })
+
+  const project = join(home, 'sessions', 'project')
+  const session = join(project, 'game')
+  await mkdir(session, { recursive: true })
+  await writeFile(join(session, 'session.v3.jsonl'), '')
+  const mtime = (await stat(project)).mtimeMs
+  const hostRequire = createRequire(join(work, 'package.json'))
+  const { JsonlSessionPersistence } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-session-persistence-jsonl')).href)
+  const patch = await prepareExpandedPatch(work)
+  t.after(() => patch.dispose())
+  let nativeReads = 0
+  function startPersistence() {
+    const persistence = new JsonlSessionPersistence()
+    persistence.listProjectDirs = async () => [project]
+    persistence.mapSessionDirectories = async visit => [await visit(session)]
+    persistence.listGenerations = async () => {
+      nativeReads++
+      const versions = (await readdir(session)).filter(name => /^session\.v\d+\.jsonl$/.test(name)).sort()
+      return versions.length ? [{ sourcePath: join(session, versions.at(-1)) }] : []
+    }
+    patch.patchPersistence(persistence)
+    return persistence
+  }
+  assert.deepEqual(await startPersistence().listGenerations(), [{ sourcePath: join(session, 'session.v3.jsonl') }])
+  const cache = join(home, '.cache', 'session-generations-cache-v1.json')
+  for (let attempt = 0; ; attempt++) {
+    try { assert.equal(JSON.parse(await readFile(cache, 'utf8')).generations.length, 1); break }
+    catch (error) {
+      if (error.code !== 'ENOENT' || attempt === 60) throw error
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+  }
+  assert.equal((await startPersistence().listGenerations()).length, 1)
+  assert.equal(nativeReads, 1, 'a fresh instance used the persisted cache')
+  await writeFile(join(session, 'session.v4.jsonl'), '')
+  assert.equal((await stat(project)).mtimeMs, mtime)
+  assert.deepEqual(await startPersistence().listGenerations(), [{ sourcePath: join(session, 'session.v4.jsonl') }])
+  await rm(join(session, 'session.v4.jsonl'))
+  await rm(join(session, 'session.v3.jsonl'))
+  assert.deepEqual(await startPersistence().listGenerations(), [])
+  assert.equal(nativeReads, 3)
+})
 
 test('DSH 0.2.3-alpha.4 split layout: prepareExpandedPatch + selfTest + surface (validateNext/_processDelta/prepareBatch) + file:// koffi guard + dispose', async t => {
   const work = await createAlpha4MockRuntime()

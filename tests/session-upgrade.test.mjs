@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import fsPromises from 'node:fs/promises'
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { prepareExpandedPatch } from '../tavern-plugin/lib/domain/host-session-patch.js'
@@ -122,6 +123,31 @@ test('a concurrently created newer save wins over migration output', async t => 
   assert.equal(await readFile(source.target, 'utf8'), 'new user progress')
   assert.deepEqual(await readFile(source.file), source.bytes)
   assert.equal((await readdir(source.directory)).some(name => name.includes('.tmp-')), false)
+})
+
+for (const code of ['ENOTSUP', 'EEXIST']) test(`publication failure ${code} keeps the original and cleans its staging file`, async t => {
+  const directory = await root(t)
+  const source = await save(directory, fixture())
+  const nativeLink = fsPromises.link
+  t.mock.method(fsPromises, 'link', async (from, to) => {
+    if (to !== source.target) return nativeLink(from, to)
+    if (code === 'EEXIST') {
+      await writeFile(to, 'new user progress', { flag: 'wx' })
+      return nativeLink(from, to)
+    }
+    throw Object.assign(new Error('link unsupported'), { code })
+  })
+  syncBuiltinESMExports()
+  let result
+  try { result = await migrateSessionDirectory(directory, migration) }
+  finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+  assert.equal(result.refused, 1)
+  assert.deepEqual(await readFile(source.file), source.bytes)
+  assert.equal((await readdir(source.directory)).some(name => name.includes('.tmp-')), false)
+  if (code === 'ENOTSUP') {
+    assert.match(result.failures[0].reason, /无法使用硬链接安全发布新版/)
+    await assert.rejects(readFile(source.target), { code: 'ENOENT' })
+  } else assert.equal(await readFile(source.target, 'utf8'), 'new user progress')
 })
 
 test('saved story anchors and pending undo counts resolve through the durable coordinate map', async () => {

@@ -837,17 +837,43 @@ export function createTurnOrchestrator(options) {
         if (!rows?.denseMessages || rows.chat.id !== before.id || rows.chat._storageRevision !== revision) { stale = true; return [] }
         return rows.chat.messages
       }
+      async function* recentRows() {
+        for (let end = count, size = 8; end > 0; end -= size, size = Math.min(size * 8, 512)) {
+          const start = Math.max(0, end - size)
+          const rows = await readRows(Array.from({ length: end - start }, (_, i) => start + i))
+          if (stale) return
+          yield { start, rows }
+        }
+      }
+      let requestRow
+      let checkedRequest = false
       const history = {
         userMessage: async index => (await readRows([index]))[0],
+        requestUser: async requestId => {
+          if (!checkedRequest) {
+            checkedRequest = true
+            for await (const { start, rows } of recentRows()) {
+              const offset = rows.findLastIndex(row => matchesRequestUser(row, requestId))
+              if (offset >= 0) { requestRow = { index: start + offset, row: rows[offset] }; break }
+            }
+          }
+          return requestRow
+        },
         previousVariables: async () => {
-          for (let end = count, size = 8; end > 0; end -= size, size = Math.min(size * 8, 512)) {
-            const start = Math.max(0, end - size)
-            const rows = await readRows(Array.from({ length: end - start }, (_, i) => start + i))
-            if (stale) return undefined
+          for await (const { rows } of recentRows()) {
             const found = lastTavernHelperVariables(rows)
             if (found !== undefined) return found
           }
-          return undefined
+        },
+        damperSnapshot: async excludeIndex => {
+          let plain
+          for await (const { start, rows } of recentRows()) {
+            const state = readDamperStateSnapshot({ messages: rows }, { excludeAssistantIndex: excludeIndex - start, defaultForPlain: false })
+            if (state.kind === 'mvu') return state
+            if (state.kind === 'plain-fallback') plain ??= state
+          }
+          const header = readDamperStateSnapshot(before)
+          return header.kind === 'mvu' ? header : plain ?? header
         }
       }
       let next, metadata
@@ -867,10 +893,12 @@ export function createTurnOrchestrator(options) {
         let items = messages
         const inputRequestId = messages[0]?.role === 'user' ? str(messages[0].source?.rpcId).trim() : ''
         if (inputRequestId) {
-          const start = Math.max(0, count - 8)
-          const tail = await readRows(Array.from({ length: count - start }, (_, o) => start + o))
+          const existing = await history.requestUser(inputRequestId)
           if (stale) continue
-          if (tail.some(row => matchesRequestUser(row, inputRequestId))) items = messages.slice(1)
+          if (existing) {
+            changes.push({ op: 'set', path: ['messages', existing.index], value: messages[0] })
+            items = messages.slice(1)
+          }
         }
         if (items.length) changes.push({ op: 'splice', path: ['messages'], index: count, deleteCount: 0, items })
       }
@@ -908,11 +936,13 @@ export function createTurnOrchestrator(options) {
       operation = runningBodyOp(chat, turn)
       const placeholder = chat.timeline?.operations?.[operation?.id]?.placeholder, userIndex = placeholder?.userIndex
       const template = chat.promptTemplateInput?.turn === turn ? chat.promptTemplateInput : null
-      if (validMessageIndex(userIndex)) {
-        const row = history ? await history.userMessage(userIndex) : chat.messages[userIndex]
+      if (validMessageIndex(userIndex) || requestId) {
+        const row = validMessageIndex(userIndex)
+          ? history ? await history.userMessage(userIndex) : chat.messages[userIndex]
+          : history ? (await history.requestUser(requestId))?.row : chat.messages[requestUserIndex(chat.messages, requestId)]
         if (row?.role === 'user' && row.placeholder === true && (!requestId || row.source?.rpcId === requestId)) currentUser = row
       }
-      preserveInputVariables = Boolean(currentUser && (placeholder.inputVariablesDigest ? inputVariablesDigest(currentUser) !== placeholder.inputVariablesDigest : Array.isArray(currentUser.variables)))
+      preserveInputVariables = Boolean(currentUser && (placeholder?.inputVariablesDigest ? inputVariablesDigest(currentUser) !== placeholder.inputVariablesDigest : Array.isArray(currentUser.variables)))
       if (!pluginBody && renderMacros !== null && assistantText.includes('{{')) assistantText = renderMacros(assistantText, chat)
       previousMvuVariables = preserveInputVariables ? lastTavernHelperVariables([currentUser], undefined, { includePlaceholder: true })
         : template ? lastTavernHelperVariables([template.message], undefined, { includePlaceholder: true })
@@ -982,6 +1012,14 @@ export function createTurnOrchestrator(options) {
       playScript = await store.readScript(cardPathOf(chat))
       if (!playScript || !Array.isArray(playScript.chunks) || !playScript.chunks.length) throw new Error('剧本文件不存在，请重新为人物卡导入剧本')
     }
+    const adopted = input.adopt === true
+    const activeDamperEntry = !adopted && typeof options.activeDamperRuling === 'function' ? options.activeDamperRuling(chat.id, turn) : null
+    const latestDamperFrameSource = !adopted ? Object.values(chat.foregroundFrames || {}).filter(i => i?.kind === 'foreground' && Number(i.turn) === Number(turn)).at(-1)?.source || null : null
+    const persistedDamper = activeDamperEntry?.ruling || latestDamperFrameSource?.narrativeDamper || null
+    const excludeAssistantIndex = validMessageIndex(placeholder?.assistantIndex) ? placeholder.assistantIndex : -1
+    const priorScopedDamper = history && persistedDamper && persistedDamper.fallbackStateForPlainCards !== false && !usesOfficialMvu(chat)
+      ? await history.damperSnapshot(excludeAssistantIndex)
+      : null
     const completed = timeline.complete({
       chat, operationId: operation.id, basedOn: operation.basedOn, outcome: { status: 'success' },
       apply(draft) {
@@ -990,10 +1028,11 @@ export function createTurnOrchestrator(options) {
           draft.scriptState = committed.state; scriptReference = committed.reference; before.scriptRevision = committed.revision
         }
         if (userText !== '' || attachments.length) {
+          const savedAttachments = attachments.length ? attachments : currentUser?.inputAttachments
           const userMessage = {
             role: 'user', text: userText, ts: now(), native: true,
             ...(requestId ? { source: { kind: 'user', rpcId: requestId } } : {}),
-            ...(attachments.length ? { inputAttachments: attachments } : {})
+            ...(savedAttachments?.length ? { inputAttachments: clone(savedAttachments) } : {})
           }
           if (previousMvuVariables !== undefined) Object.assign(userMessage, { swipeId: 0, swipes: [userText], variables: [clone(previousMvuVariables)] })
           if (draft.promptTemplateInput?.turn === turn) Object.assign(userMessage, clone(draft.promptTemplateInput.message), { templateInputSource: userText })
@@ -1010,7 +1049,6 @@ export function createTurnOrchestrator(options) {
           commitUserMessageRow(draft, placeholder, userMessage)
         }
         delete draft.promptTemplateInput
-        const adopted = input.adopt === true
         const persistedToolResults = !adopted ? normalizeForegroundToolResults(input.foregroundToolResults) : []
         const persistedWorldbookEntries = !adopted
           ? mergeWorldbookHistoryEntries(
@@ -1031,9 +1069,6 @@ export function createTurnOrchestrator(options) {
           ...(input.incomplete === true ? { incomplete: true, incompleteReason: str(input.incompleteReason) || '这次生成被中断，保留了已生成的部分正文' } : {}),
           ...(validAnchor(input.nativeAnchor) && input.nativeAnchor.turn === turn ? { nativeAnchor: { ...input.nativeAnchor } } : {})
         }
-        const activeDamperEntry = !adopted && typeof options.activeDamperRuling === 'function' ? options.activeDamperRuling(draft.id, turn) : null
-        const latestDamperFrameSource = !adopted ? Object.values(draft.foregroundFrames || {}).filter(i => i?.kind === 'foreground' && Number(i.turn) === Number(turn)).at(-1)?.source || null : null
-        const persistedDamper = activeDamperEntry?.ruling || latestDamperFrameSource?.narrativeDamper || null
         let persistedDamperOutcome = activeDamperEntry?.outcome || latestDamperFrameSource?.narrativeDamperOutcome || (persistedDamper ? summarizeDamperRulingOutcome(persistedDamper) : null)
         if (usesOfficialMvu(draft)) Object.assign(assistantMessage, {
           swipeId: 0, swipes: [str(reply.projectionText)], variables: [clone(previousMvuVariables || {})],
@@ -1041,7 +1076,8 @@ export function createTurnOrchestrator(options) {
             : { pending: true, modified: false, diagnostics: [], events: [] }
         })
         else if (!adopted && persistedDamper && persistedDamper.fallbackStateForPlainCards !== false) {
-          const priorPlain = readDamperStateSnapshot(draft, { excludeAssistantIndex: Number.isInteger(placeholder?.assistantIndex) ? placeholder.assistantIndex : -1, fallbackForPlain: true })
+          const draftState = readDamperStateSnapshot(draft, { excludeAssistantIndex: history ? -1 : excludeAssistantIndex })
+          const priorPlain = draftState.kind === 'mvu' ? draftState : priorScopedDamper ?? draftState
           if (priorPlain.kind === 'plain-fallback') {
             const nextPlain = nextPlainDamperState(priorPlain.data, persistedDamper)
             assistantMessage.damperState = [nextPlain]

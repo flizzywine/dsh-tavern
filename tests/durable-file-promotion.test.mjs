@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, open, readFile, readdir, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -43,49 +45,81 @@ test('延迟落盘的设置可被同进程和其它进程的读取端看到，�
   assert.equal((await readdir(dataRoot)).some(name => name.includes('.pending-')), false)
 })
 
-test('超过安全期限的写锁即使 PID 存活也会被回收', async function (t) {
+test('旧版文件锁保留，空目录可回收，存活进程的锁不按年龄回收', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-file-promotion-'))
-  t.after(async function () { await rm(root, { recursive: true, force: true }) })
-  const target = path.join(root, 'card.json')
-  await writeFile(target, '{}')
-  await writeFile(target + '.write-lock', JSON.stringify({ pid: process.pid, writerId: 'old-writer', createdAt: Date.now() - 120_000 }) + '\n')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const target = path.join(root, 'card.json'), lock = target + '.write-lock'
+  const promotion = createDurableFilePromotion()
+  const previous = JSON.stringify({ pid: process.pid, createdAt: Date.now() - 120_000 })
+  await writeFile(lock, previous)
+  await assert.rejects(promotion.write(target, 'blocked'), { code: 'DSH_TAVERN_WRITE_CONFLICT' })
+  assert.equal(await readFile(lock, 'utf8'), previous)
 
-  await createDurableFilePromotion({ writerId: 'writer-b' }).write(target, '{"saved":true}')
+  await rm(lock)
+  await mkdir(lock)
+  await promotion.write(target, 'saved')
+  await assert.rejects(readFile(lock), { code: 'ENOENT' })
 
-  assert.equal((await readFile(target, 'utf8')), '{"saved":true}')
+  await mkdir(lock)
+  await writeFile(path.join(lock, `owner-${process.pid}-f`), '')
+  await assert.rejects(createDurableFilePromotion().write(target, 'blocked'), { code: 'DSH_TAVERN_WRITE_CONFLICT' })
+  assert.equal(await readFile(target, 'utf8'), 'saved')
 })
 
-test('写锁靠文件存在互斥；崩溃后缺少属主记录的旧锁按年龄回收', async function (t) {
+test('多个进程争抢死属主时，只有一个能进入写入区', { timeout: 10000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-file-promotion-'))
-  t.after(async function () { await rm(root, { recursive: true, force: true }) })
-  const target = path.join(root, 'head.json'), lock = target + '.write-lock'
-  // Stores whose live locks never expire by age (the conversation head) still recover an empty crash leftover.
-  const promotion = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const target = path.join(root, 'card.json'), lock = target + '.write-lock'
+  const node = process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath
+  const run = promisify(execFile)
+  const module = new URL('../tavern-plugin/lib/durable-file-promotion.js', import.meta.url)
+  const crashed = await run(node, ['--input-type=module', '-e', `
+    import { createDurableFilePromotion } from ${JSON.stringify(module.href)}
+    await createDurableFilePromotion().withLock(process.argv[1], () => process.exit(0))
+  `, target])
+  assert.equal(crashed.stderr, '')
+  const workers = Array.from({ length: 6 }, (_, index) => run(node, ['--input-type=module', '-e', `
+    import { createDurableFilePromotion } from ${JSON.stringify(module.href)}
+    import { readdir, writeFile } from "node:fs/promises"
+    import { dirname, join } from 'node:path'
+    import { setTimeout } from "node:timers/promises"
+    const root = dirname(process.argv[1])
+    try {
+      await createDurableFilePromotion().withLock(process.argv[1], async () => {
+        const before = await readdir(process.argv[1] + '.write-lock')
+        while ((await readdir(root)).filter(name => name.startsWith('busy-')).length < 5) await setTimeout(20)
+        const after = await readdir(process.argv[1] + '.write-lock')
+        if (before[0] !== after[0]) throw Error('writer lost its lock')
+        console.log('entered')
+      })
+    } catch (error) {
+      if (error.code !== 'DSH_TAVERN_WRITE_CONFLICT') throw error
+      await writeFile(join(root, 'busy-' + process.argv[2]), '')
+      console.log('busy')
+    }
+  `, target, String(index)], { timeout: 7000 }))
+  assert.deepEqual((await Promise.all(workers)).map(result => result.stdout.trim()).sort(), ['busy', 'busy', 'busy', 'busy', 'busy', 'entered'])
+  await assert.rejects(readdir(lock), { code: 'ENOENT' })
+})
 
-  await writeFile(lock, '')
-  await assert.rejects(promotion.write(target, 'blocked'), { code: 'DSH_TAVERN_WRITE_CONFLICT' }, 'a lock being created right now is respected')
-  const old = new Date(Date.now() - 120_000)
-  await utimes(lock, old, old)
-  const result = await promotion.write(target, 'saved')
-  assert.equal(result.status, 'promoted')
-  assert.equal(await readFile(target, 'utf8'), 'saved')
-  assert.equal((await readdir(root)).includes('head.json.write-lock'), false)
-
-  // A live writer's lock with its owner record still excludes others.
-  const entered = Promise.withResolvers()
-  const release = Promise.withResolvers()
-  const held = promotion.update(target, () => {
-    entered.resolve()
-    return release.promise
-  })
-  await Promise.race([entered.promise, held])
+test('Windows 路径大小写共用进程队列，待恢复文件匹配同一目标', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-file-promotion-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const a = path.join(root, 'Card.json'), b = path.join(root, 'card.json')
+  const promotion = createDurableFilePromotion({ platform: 'win32' })
+  const pending = a + '.pending-1-ab'
+  await writeFile(pending, 'saved')
+  assert.equal((await promotion.read(b)).toString(), 'saved')
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  const first = promotion.withLock(a, async () => { entered.resolve(); await release.promise })
+  await Promise.race([entered.promise, first])
+  let secondEntered = false
+  const second = promotion.withLock(b, () => { secondEntered = true })
   try {
-    await assert.rejects(createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER }).write(target, 'other'), { code: 'DSH_TAVERN_WRITE_CONFLICT' })
-  } finally {
-    release.resolve()
-    await held
-  }
-  assert.equal(await readFile(target, 'utf8'), 'saved')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.equal(secondEntered, false)
+  } finally { release.resolve(); await Promise.all([first, second]) }
+  assert.equal(secondEntered, true)
 })
 
 test('a durable write fsyncs its data but not the write-lock owner record', async function (t) {
