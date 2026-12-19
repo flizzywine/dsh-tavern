@@ -438,7 +438,7 @@ test('单局达到 2000 项上限时，已挂载插图的重画与独立画廊�
   assert.equal(host.state.items.length, 2000)
 })
 
-async function loadImageClient() {
+async function loadImageClient(sessions) {
   const clientSource = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
   let loadedModule = null
   const effects = []
@@ -455,6 +455,7 @@ async function loadImageClient() {
     console,
     setTimeout,
     clearTimeout,
+    AbortController,
     URL,
     fetch: async () => ({ ok: true, json: async () => ({}) }),
     document: { baseURI: 'http://127.0.0.1:3000/' },
@@ -468,7 +469,7 @@ async function loadImageClient() {
   sandbox.CustomEvent = CustomEvent
   sandbox.dispatchEvent = event => events.dispatchEvent(event)
   sandbox.addEventListener = (...args) => events.addEventListener(...args)
-  sandbox.removeEventListener = () => {}
+  sandbox.removeEventListener = (...args) => events.removeEventListener(...args)
   sandbox.__ModuleLoader__ = {
     load(def) { loadedModule = def.factory(name => (name === 'react' ? fakeReact : null)) },
   }
@@ -495,13 +496,86 @@ async function loadImageClient() {
   }
   const ctx = {
     slots: { inject: () => {}, register: () => () => {} },
-    effect: fn => fn(),
-    get: name => (name === 'tavernUi' ? tavernUi : null),
+    effect: fn => { ownerCleanups.push(fn()) },
+    get: name => (name === 'sessions' ? sessions : name === 'tavernUi' ? tavernUi : null),
     inject: (_names, cb) => cb({ tavernUi, effect: fn => { ownerCleanups.push(fn()) } }),
   }
   loadedModule.apply(ctx)
   return { sandbox, tavernUi, effects, watchers, turnViews, ownerCleanups }
 }
+
+test('手动配图切局、超时和卸载均中止等待并释放同轮重试', async () => {
+  let game = 'a'
+  const listeners = new Set()
+  const { sandbox, tavernUi, ownerCleanups } = await loadImageClient({
+    list: { subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) } },
+  })
+  tavernUi.getCurrentGameId = () => game
+  sandbox.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: { imageEnabled: true } }))
+  let expire
+  sandbox.setTimeout = (fn, ms) => {
+    if (ms === 2000) queueMicrotask(fn)
+    else expire = fn
+  }
+  let posts = 0
+  let signal
+  sandbox.fetch = async (url, init) => {
+    if (url.endsWith('/report')) return Response.json({})
+    if (init.method === 'POST') return Response.json({ drawId: String(++posts) })
+    signal = init.signal
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  }
+  const draw = () => tavernUi.illustrator.draw({ gameId: game, turn: 1 })
+  const first = draw()
+  await new Promise(setImmediate)
+  game = 'b'
+  for (const listener of listeners) listener()
+  assert.ok(signal.aborted)
+  await first
+  assert.equal(listeners.size, 0)
+  game = 'a'
+  const retry = draw()
+  await new Promise(setImmediate)
+  expire()
+  await assert.rejects(retry, /等待配图超时/)
+  const last = draw()
+  await new Promise(setImmediate)
+  for (const cleanup of ownerCleanups) cleanup?.()
+  await last
+  assert.ok(signal.aborted)
+  assert.equal(posts, 3)
+  assert.equal(listeners.size, 0)
+})
+
+test('生图诊断只收本插件错误，受并发、总量和卸载限制', async () => {
+  const { sandbox, ownerCleanups } = await loadImageClient()
+  await new Promise(setImmediate)
+  const reports = []
+  sandbox.fetch = async (_, init) => { reports.push(JSON.parse(init.body)) }
+  function fire(filename, message) {
+    sandbox.dispatchEvent(Object.assign(new Event('error'), { filename, message }))
+  }
+  const source = '/plugins/dsh-tavern-image/client.js'
+  fire('/plugins/other/client.js', 'other')
+  for (let i = 0; i < 15; i++) fire(source, String(i))
+  assert.equal(reports.length, 6)
+  assert.equal(reports[0].data.message, '0')
+  await new Promise(setImmediate)
+  for (const cleanup of ownerCleanups) cleanup?.()
+  fire(source, 'after unload')
+  assert.equal(reports.length, 6)
+  const other = await loadImageClient()
+  await new Promise(setImmediate)
+  other.sandbox.fetch = sandbox.fetch
+  for (let i = 0; i < 80; i++) {
+    other.sandbox.dispatchEvent(Object.assign(new Event('unhandledrejection'), {
+      reason: { message: String(i), stack: 'at ' + source + ':1' },
+    }))
+    await new Promise(setImmediate)
+  }
+  assert.ok(reports.length > 6 && reports.length <= 66)
+  for (const cleanup of other.ownerCleanups) cleanup?.()
+})
 
 test('自动配图开关同步配置，关掉自动后仍能手动配图', async t => {
   const { sandbox, tavernUi, ownerCleanups } = await loadImageClient()
