@@ -19,6 +19,7 @@
 			return groups;
 		}
 		// @include-domain worldbook-mvu-entry.js
+		// @include-domain worldbook-entry-dynamic.js
 		// @include-domain worldbook-prompt-order.js
 		// 条目排序 (one choice for every book, like the library's sort): 书中顺序 is the book's own order; 注入顺序 is the order the
 		// entries are joined into the prompt (top first, the server's promptOrder); 标题 by the entry's name. Each group sorts on its own.
@@ -44,7 +45,7 @@
 		const WORLD_BOOK_CODE_HELP = "程序管理变量的规则说明，仅供阅读参考，不发给前后台模型（0 Token）";
 		const WORLD_BOOK_ENTRY_GROUPS = [
 			{ key: "constant", title: (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻"), help: (globalThis.__dshTavernT?.("worldbookLibrary.649105db") ?? "每轮都进入上下文，不用匹配触发词。") },
-			{ key: "keyword", title: (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻"), help: (globalThis.__dshTavernT?.("worldbookLibrary.6029427f") ?? "自动通道的静态条目命中触发词后可参加自动注入，也可由 Agent 按需检索。") },
+			{ key: "keyword", title: (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻"), help: (globalThis.__dshTavernT?.("worldbookLibrary.6029427f") ?? "静态条目命中触发词后注入尾部，也可由 Agent 按需检索。") },
 			{ key: "off", title: (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用"), help: (globalThis.__dshTavernT?.("worldbookLibrary.97d3218a") ?? "不参与游玩。") },
 			{ key: "background", title: (globalThis.__dshTavernT?.("worldbookLibrary.0c3859c5") ?? "仅后台变量更新"), help: WORLD_BOOK_BACKGROUND_HELP },
 			{ key: "code", title: "程序管理", help: WORLD_BOOK_CODE_HELP }];
@@ -118,7 +119,7 @@
 		}
 
 		const WORLD_BOOK_RECALL_STEPS = [
-			{ title: (globalThis.__dshTavernT?.("worldbookLibrary.909d6909") ?? "常驻条目直接加入上下文"), body: (globalThis.__dshTavernT?.("worldbookLibrary.9a88557f") ?? "自动通道的静态常驻条目每轮写入稳定前缀，无需匹配触发词。") },
+			{ title: (globalThis.__dshTavernT?.("worldbookLibrary.909d6909") ?? "常驻条目直接加入上下文"), body: (globalThis.__dshTavernT?.("worldbookLibrary.9a88557f") ?? "静态常驻条目默认写入注入头部（可改为注入尾部），无需匹配触发词。") },
 			{ title: (globalThis.__dshTavernT?.("worldbookLibrary.38371b6a") ?? "匹配触发词"), body: (globalThis.__dshTavernT?.("worldbookLibrary.c5b1b5c4") ?? "默认扫描本轮输入和上一条剧情正文，跳过开场白。非常驻条目按主触发词和启用的二级条件匹配，扫描消息数可以单独设置。") },
 			{ title: (globalThis.__dshTavernT?.("worldbookLibrary.9e114357") ?? "按相关性自动注入正文"), body: (globalThis.__dshTavernT?.("worldbookLibrary.1accaf79") ?? "用 BM25 比较对话与命中条目的标题、触发词和正文，在 Token 预算内每轮最多注入 5 条。注入后冷却 10 个已完成的剧情回合，成功压缩上下文后重置冷却。") },
 			{ title: (globalThis.__dshTavernT?.("worldbookLibrary.e6818e1b") ?? "动态条目有变化时追加"), body: (globalThis.__dshTavernT?.("worldbookLibrary.60ffde0d") ?? "参与注入的 EJS 或提示词模板初次生效或结果变化时，只在本轮上下文追加一次，保留原有消息和缓存前缀。") },

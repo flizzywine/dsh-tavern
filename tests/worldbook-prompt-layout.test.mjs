@@ -114,14 +114,15 @@ test('不变量对照：常驻排布的 prefix 串联正文与实际稳定前缀
   const foreground = await project({ requestKey: 'r1', chat, card, userText: '你好' })
   assert.equal(layoutPrefixText, foreground.staticPrefix)
 
-  // 3) 检查内容过滤：不含 MVU、不含禁用条目、不含普通触发条目；动态条目即使标 prefix 也落入 tail 且锁定
+  // 3) 检查内容过滤：不含 MVU、不含禁用条目、不含普通触发与非常驻标前缀条目；动态常驻即使标 prefix 也落入 tail 且锁定
   const allTitles = layout.prefix.concat(layout.tail).map(item => item.title)
   assert.equal(allTitles.includes('[mvu_update] 变量规则'), false)
   assert.equal(allTitles.includes('已禁用条目'), false)
   assert.equal(allTitles.includes('普通触发条目'), false)
+  assert.equal(allTitles.includes('禁词强注'), false)
 
   // 同 order=100 时全局书 displayIndex 更大，经 promptOrder 排在主书之前
-  assert.deepEqual(layout.prefix.map(item => item.title), ['禁词强注', '文风规则', '北境地理', '世界观总纲', '势力关系'])
+  assert.deepEqual(layout.prefix.map(item => item.title), ['文风规则', '北境地理', '世界观总纲', '势力关系'])
 
   const dynItem = layout.tail.find(item => item.title === '动态状态')
   assert.ok(dynItem, '动态条目应出现在每轮尾部')
@@ -188,14 +189,14 @@ test('拖拽重排写回往返：同 order 无空隙重编、跨 position 分桶
   }
 
   let layout = await worldBooks.promptLayout(chat.cardPath, undefined, chat)
-  // 初始前缀顺序：['禁词强注', '文风规则', '北境地理', '世界观总纲', '势力关系']
+  // 初始前缀顺序：['文风规则', '北境地理', '世界观总纲', '势力关系']
   // 1) 把「世界观总纲」(order=100) 移到「文风规则」(order=100) 和「北境地理」(order=100) 之间 -> 无整数空隙，自动重编 10/20/30…
   const worldId = layout.prefix.find(i => i.title === '世界观总纲').id
-  const plan1 = planWorldBookLayoutReorder({ prefix: layout.prefix, tail: layout.tail, movedId: worldId, targetZone: 'prefix', targetIndex: 2 })
+  const plan1 = planWorldBookLayoutReorder({ prefix: layout.prefix, tail: layout.tail, movedId: worldId, targetZone: 'prefix', targetIndex: 1 })
   assert.equal(plan1.prefixChanged, true)
   assert.ok(plan1.affectedGlobalBooks.includes('文风工具箱'), '涉及全局书重编应提示全局书名')
   layout = await applyPlan(plan1)
-  assert.deepEqual(layout.prefix.map(i => i.title), ['禁词强注', '文风规则', '世界观总纲', '北境地理', '势力关系'])
+  assert.deepEqual(layout.prefix.map(i => i.title), ['文风规则', '世界观总纲', '北境地理', '势力关系'])
 
   // 2) 跨 position 分桶：把「势力关系」(position=1) 拖到最前（position=0 区域），写回后仍稳居首位
   const factionId = layout.prefix.find(i => i.title === '势力关系').id
@@ -358,7 +359,7 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   await page.locator('.dsh-wbl-page').waitFor()
 
   // 2) 防误触验证：普通点击条目文字区域不会弹出预览弹窗
-  const firstRow = page.locator('ul[aria-label="稳定前缀条目"] > li.dsh-wbl-row').first()
+  const firstRow = page.locator('ul[aria-label="注入头部条目"] > li.dsh-wbl-row').first()
   await firstRow.locator('.dsh-wbl-name').click()
   assert.equal(await page.locator('.dsh-wbl-preview-modal').count(), 0)
 
@@ -383,12 +384,12 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   await page.locator('button.dsh-card-back').click()
   await page.locator('.dsh-wbl-page').waitFor()
 
-  // 5) 桌面端点击「下移」按钮调整稳定前缀第一条顺序，校验缓存中断徽章与持久化回读
-  const beforeNames = await page.locator('ul[aria-label="稳定前缀条目"] .dsh-wbl-name').allInnerTexts()
-  await page.locator('ul[aria-label="稳定前缀条目"] > li.dsh-wbl-row').first().locator('button[aria-label^="下移"]').click()
+  // 5) 桌面端点击「下移」按钮调整注入头部第一条顺序，校验缓存中断徽章与持久化回读
+  const beforeNames = await page.locator('ul[aria-label="注入头部条目"] .dsh-wbl-name').allInnerTexts()
+  await page.locator('ul[aria-label="注入头部条目"] > li.dsh-wbl-row').first().locator('button[aria-label^="下移"]').click()
   await page.locator('.dsh-wbl-pill.is-warn').waitFor()
-  await page.waitForFunction(first => document.querySelector('ul[aria-label="稳定前缀条目"] .dsh-wbl-name')?.textContent !== first, beforeNames[0])
-  const afterNames = await page.locator('ul[aria-label="稳定前缀条目"] .dsh-wbl-name').allInnerTexts()
+  await page.waitForFunction(first => document.querySelector('ul[aria-label="注入头部条目"] .dsh-wbl-name')?.textContent !== first, beforeNames[0])
+  const afterNames = await page.locator('ul[aria-label="注入头部条目"] .dsh-wbl-name').allInnerTexts()
   assert.equal(afterNames[0], beforeNames[1])
   assert.equal(afterNames[1], beforeNames[0])
 
@@ -399,7 +400,7 @@ test('真实浏览器（桌面 + 移动端）：入口进入常驻排布、防�
   await page.reload()
   await page.locator('.ap-pack-toolbar button[aria-label^="常驻排布"]').click()
   await page.locator('.dsh-wbl-page').waitFor()
-  const reloadedNames = await page.locator('ul[aria-label="稳定前缀条目"] .dsh-wbl-name').allInnerTexts()
+  const reloadedNames = await page.locator('ul[aria-label="注入头部条目"] .dsh-wbl-name').allInnerTexts()
   assert.deepEqual(reloadedNames, afterNames, '刷新后应保持已持久化的新顺序')
   const mobileRowHeight = await page.evaluate(() => Math.round(document.querySelector('.dsh-wbl-row').getBoundingClientRect().height))
   assert.ok(mobileRowHeight <= desktopRowHeight && mobileRowHeight <= 50, `移动端单行应比桌面端更紧凑，实际 mobile=${mobileRowHeight}px desktop=${desktopRowHeight}px`)

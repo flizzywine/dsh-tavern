@@ -43,8 +43,9 @@ export function mergeWorldBooks(records) {
         uid = next++
       }
       used.add(uid)
-      const hasOwnChannel = original.extensions && typeof original.extensions === 'object' && Object.hasOwn(original.extensions, 'tavern_channel')
-      if (!hasOwnChannel && bookChannel !== 'auto') {
+      const ownChannel = original.extensions && typeof original.extensions === 'object' ? original.extensions.tavern_channel : undefined
+      const hasOwnChannel = ownChannel === 'prefix' || ownChannel === 'tail'
+      if (!hasOwnChannel && bookChannel !== 'prefix') {
         original.extensions = { ...(original.extensions && typeof original.extensions === 'object' ? original.extensions : {}), tavern_channel: bookChannel }
       }
       original.uid = uid

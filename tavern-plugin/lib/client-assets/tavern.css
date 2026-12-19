@@ -7489,6 +7489,7 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-wbd-fields > .fork-inline-field { --fork-inline-label-w: 6em; }
 .dsh-wbd-fields[data-columns="2"] > .fork-inline-field { --fork-inline-label-w: 7em; }
 .dsh-wbd-channel-seg { max-width: 100%; flex-wrap: wrap; }
+.dsh-wbd-channel-lock-note { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); line-height: 1.4; }
 /* 人物卡: one row per bound card — the name opens the card's page (like the card page's 世界书 rows), × unbinds;
    the dashed ＋ under them binds another. */
 .dsh-wbd-cards { margin: 0; padding: 0; list-style: none; }

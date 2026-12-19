@@ -22,7 +22,7 @@ function parsePlacementTarget(key) {
 /**
  * 按与 `activateWorldBook` 一致的规则核算每轮尾部常驻条目的预算占用：
  * - `order` 越大越先入选，同 `order` 按 `displayIndex` 从小到大（与 `priorityOrder` 一致）
- * - 只有 `chargesBudget` 为真的条目（`channel === 'tail'` 或非常驻 `auto`）才计入软预算
+ * - 只有 `chargesBudget` 为真的条目（注入尾部）才计入软预算
  * - 单条成本为 `tokens + 2`，超过软上限或硬上限（2×软上限）即停止后续计费条目入选
  */
 function computeWorldBookTailBudget(tailItems, tokenBudget = 8192) {
@@ -89,7 +89,7 @@ function planWorldBookLayoutReorder({ prefix = [], tail = [], movedId, targetZon
     moved.channelInherited = false
     moved.chargesBudget = targetZone === 'tail'
     moved.budgetCost = moved.chargesBudget ? (Number(moved.tokens) || 0) + 2 : 0
-    moved.forcedChannel = !moved.constant
+    moved.forcedChannel = false
   }
 
   destList.splice(clampedIndex, 0, moved)

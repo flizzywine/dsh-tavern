@@ -2,7 +2,7 @@ import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
 import { mergeWorldBooks } from './worldbook-merge.js'
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
-import { worldBookChannel } from './worldbook-channel.js'
+import { worldBookChannel, worldBookChannelValue } from './worldbook-channel.js'
 import {
   DEFAULT_WORLD_BOOK_TOKEN_BUDGET,
   estimateWorldBookTokens,
@@ -73,7 +73,7 @@ export function buildWorldBookPromptLayout({
       revision: record.revision,
       name: record.view?.displayName || record.document?.name || '未命名世界书',
       format: record.view?.format || 'sillytavern-worldbook',
-      channel: record.view?.channel || 'auto',
+      channel: worldBookChannelValue(record.view?.channel),
       isGlobal,
       isPrimary
     }
@@ -133,8 +133,8 @@ export function buildWorldBookPromptLayout({
     const type = classifyWorldbookEntry(entry)
     const content = String(orig.content ?? entry.content ?? '')
     const tokens = estimateWorldBookTokens(content)
-    const channel = worldBookChannel(entry)
-    const chargesBudget = channel === 'tail' || (entry.constant !== true && channel === 'auto')
+    const channel = entry.constant === true ? worldBookChannel(entry) : 'tail'
+    const chargesBudget = channel === 'tail'
     const budgetCost = chargesBudget ? tokens + 2 : 0
     return {
       id: `${book.index}:${orig.ref}`,
@@ -157,7 +157,7 @@ export function buildWorldBookPromptLayout({
       dynamic: type.dynamic,
       lockedToTail: type.dynamic,
       constant: entry.constant === true,
-      forcedChannel: entry.constant !== true && channel !== 'auto',
+      forcedChannel: false,
       channel,
       channelInherited: orig.channelInherited !== false,
       order: Number(orig.order ?? entry.order ?? 100),
