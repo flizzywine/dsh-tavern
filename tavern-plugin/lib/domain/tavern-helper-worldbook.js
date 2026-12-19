@@ -125,9 +125,9 @@ function entryPatch(entry) {
   }
 }
 
-/** Content version of projected entries; a script sends it back so a write can detect a concurrent edit. */
-export function tavernHelperWorldbookVersion(entries) {
-  return createHash('sha1').update(JSON.stringify(entries)).digest('hex')
+/** Opaque version of projected entries and, when available, their write scope. */
+export function tavernHelperWorldbookVersion(entries, scope) {
+  return createHash('sha1').update(JSON.stringify(scope === undefined ? entries : [scope, entries])).digest('hex')
 }
 
 /** The full requested book from a patch: upserts replace their uid in place or are added in order; deletes drop by uid. */
