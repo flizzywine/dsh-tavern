@@ -174,22 +174,41 @@ function alive(pid) {
   try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' }
 }
 
-// Owner plus every PID recorded under processes/ and processes/<stage>/ (registrations and supervisors).
-function recordedPids(lockDir, owner) {
+// Older registries only recorded PIDs. A supervised stage records its launch
+// gate and process tree; a dead wrapper alone cannot prove that tree stopped.
+function installationProcessEvidence(lockDir, owner) {
   const pids = new Set(!owner?.ownerDone && Number.isSafeInteger(owner?.pid) && owner.pid > 1 ? [owner.pid] : [])
+  const legacyPids = new Set(pids)
+  const registries = []
+  const completed = new Map()
   const base = path.join(lockDir, 'processes')
   const readDirectory = directory => {
     let entries
     try { entries = fs.readdirSync(directory) } catch (error) { return error.code === 'ENOENT' ? [] : null }
+    const recorded = []
+    let supervised = entries.some(name => /^(?:supervisor\.json|stopping(?:-\d+)?|stopped-\d+|windows-(?:job|stopped)-\d+(?:\.json)?)$/.test(name))
     for (const name of entries) {
       if (/^(\d+|supervisor)\.json$/.test(name)) {
         try {
-          const pid = JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8')).pid
+          const { pid, ancestors } = JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8'))
           if (!Number.isSafeInteger(pid) || pid <= 1) return null
+          supervised ||= ancestors !== undefined
           pids.add(pid)
+          recorded.push(pid)
         } catch (error) { if (error.code !== 'ENOENT') return null }
       }
     }
+    if (supervised) {
+      registries.push(directory)
+      // A closed registry emptied by cleanTree has already passed the native
+      // checks. Its stopped markers are written before registrations are removed.
+      const receipts = entries.flatMap(name => /^stopped-(\d+)$/.exec(name)?.slice(1) ?? [])
+      const jobs = entries.flatMap(name => /^windows-job-(\d+)\.json$/.exec(name)?.slice(1) ?? [])
+      if (entries.includes('supervisor.json') && entries.includes('stopping') && receipts.length &&
+          !entries.some(name => /^\d+\.json(?:\.tmp)?$/.test(name)) && jobs.every(pid => receipts.includes(pid))) {
+        completed.set(directory, receipts)
+      }
+    } else for (const pid of recorded) legacyPids.add(pid)
     return entries
   }
   const topEntries = readDirectory(base)
@@ -204,8 +223,14 @@ function recordedPids(lockDir, owner) {
     if (!info.isDirectory()) continue
     if (readDirectory(path.join(base, stage)) === null) return null
   }
-  return pids
+  const updaterRoot = !!owner?.supervised || owner?.childPid > 1
+  const rootReceipts = completed.get(base)
+  const treesCompleted = completed.size === registries.length && (!updaterRoot ||
+    (rootReceipts !== undefined && (!(owner.childPid > 1) || rootReceipts.includes(String(owner.childPid)))))
+  return { pids, legacyPids, registries, treesCompleted }
 }
+
+const recordedPids = (lockDir, owner) => installationProcessEvidence(lockDir, owner)?.pids ?? null
 
 function lastActivity(lockDir, owner) {
   let latest = Math.max(0, ...[owner?.updatedAt, owner?.progressAt, owner?.startedAt].filter(Number.isFinite))
@@ -224,8 +249,9 @@ function staleReason(lockDir, owner, now = Date.now()) {
   }
   // A finished owner spawns nothing more; its stage processes register before running.
   if (!owner.ownerDone && (!Number.isSafeInteger(owner.pid) || owner.pid <= 1 || idle < DEAD_OWNER_GRACE_MS)) return ''
-  const pids = recordedPids(lockDir, owner)
-  return pids && (pids.size > 0 || owner?.ownerDone) && [...pids].every(pid => !alive(pid)) ? 'writers-exited' : ''
+  const evidence = installationProcessEvidence(lockDir, owner)
+  return evidence?.treesCompleted && (evidence.pids.size > 0 || owner.ownerDone) &&
+    [...evidence.pids].every(pid => !alive(pid)) ? 'writers-exited' : ''
 }
 
 // Recheck under the same mutation gate used by adoption and release. An
@@ -322,10 +348,21 @@ function cancellationRequested(dshHome, attemptId) {
 
 // Explicit recovery only. The caller must first close and verify the complete
 // durable process registry, including descendants; owner PID death is NOT proof.
-function releaseStoppedInstallation({ dshHome, attemptId, generation, processesVerifiedStopped } = {}) {
+function withRecoveryOwnership(dshHome, owner, closeGate) {
+  return withMutation(dshHome, owner.attemptId, owner.generation, closeGate, 0)
+}
+
+function releaseStoppedInstallation({ dshHome, attemptId, generation, processesVerifiedStopped, verifiedRegistries } = {}) {
   if (processesVerifiedStopped !== true || !generation) throw failure('INSTALLATION_UNSAFE', '释放安装锁前必须确认所有安装子进程均已停止。', { unsafeToRetry: true })
   return withMutation(dshHome, attemptId, generation, owner => {
-    if (owner.pid) {
+    if (verifiedRegistries) {
+      const evidence = installationProcessEvidence(lockPath(dshHome), owner)
+      if (!evidence || evidence.registries.length !== verifiedRegistries.length ||
+          !evidence.registries.every(directory => verifiedRegistries.includes(directory)) || [...evidence.legacyPids].some(alive)) {
+        throw failure('INSTALLATION_UNSAFE', '安装进程登记已变化，尚未确认所有执行链停止。', { unsafeToRetry: true })
+      }
+    }
+    if (owner.pid && !owner.ownerDone) {
       try { process.kill(owner.pid, 0) } catch (error) {
         if (error.code === 'ESRCH') {
           return detachLock(lockPath(dshHome), 'released', () => assertOwner(dshHome, attemptId, generation))
@@ -365,7 +402,7 @@ function main(argv) {
   throw new Error(`Unknown installation-state command: ${command}`)
 }
 
-module.exports = { acquireInstallation, readInstallation, reclaimStaleInstallation: reclaimStale, requestCancellation, cancellationRequested, releaseStoppedInstallation, desktopPublishGate, recordedPids, LOCK_NAME }
+module.exports = { acquireInstallation, readInstallation, reclaimStaleInstallation: reclaimStale, requestCancellation, cancellationRequested, releaseStoppedInstallation, withRecoveryOwnership, installationProcessEvidence, desktopPublishGate, recordedPids, LOCK_NAME }
 if (require.main === module) {
   try { main(process.argv.slice(2)) } catch (error) { console.error(`${error.code || 'INSTALLATION_ERROR'}: ${error.message}`); process.exitCode = 1 }
 }

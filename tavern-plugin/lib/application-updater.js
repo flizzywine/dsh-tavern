@@ -9,7 +9,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { createUpdateState } from '../../bin/update-state.mjs'
-import { verifyInstallationProcessesStopped } from '../../bin/installation-process.mjs'
+import { recoverAbandonedInstallation } from '../../bin/installation-process.mjs'
 import { readInstallationReceipt } from '../../bin/installation-receipt.mjs'
 import { findStandaloneDesktopService } from '../../bin/desktop-update-preflight.mjs'
 import installationState from '../../bin/installation-state.cjs'
@@ -524,22 +524,18 @@ export function createApplicationUpdater(options) {
     const saved = await statusState.read()
     const installHost = await host()
     const current = saved === undefined ? undefined : { ...saved, host: installHost }
-    let owner = installationState.readInstallation(dshHome)
-    const processDirectory = owner && path.join(owner.lockDir, 'processes')
-    const supervisedAndroid = installHost === 'android' && owner?.supervised && existsSync(path.join(processDirectory, 'supervisor.json'))
-    if (owner?.supervised && owner.pid > 0 && !isProcessAlive(owner.pid)) {
-      const proof = await verifyInstallationProcessesStopped(processDirectory, supervisedAndroid ? { orphanedSupervisorPid: owner.pid } : {})
-      if (proof.safe) {
-        try {
-          installationState.releaseStoppedInstallation({ dshHome, attemptId: owner.attemptId, generation: owner.generation, processesVerifiedStopped: true })
-        } catch (error) {
-          if (error.code === 'INSTALLATION_OWNERSHIP_LOST') return statusWithIdentity(identity)
-          throw error
+    const owner = installationState.readInstallation(dshHome)
+    if (owner) {
+      try {
+        if (await recoverAbandonedInstallation(dshHome, owner)) {
+          if (current?.phase === 'completed' && current.attemptId === owner.attemptId) return { ...current, ...identity }
+          const interrupted = { phase: 'failed', attemptId: owner.attemptId, repairRequired: true, repairSince: now(), host: installHost, failedAt: now(), error: '更新已中断，已确认安装执行链停止，可以修复安装。' }
+          await writeStatus(interrupted, { expectedAttemptId: current?.attemptId })
+          return { ...interrupted, ...identity }
         }
-        if (current?.phase === 'completed' && current.attemptId === owner.attemptId) return { ...current, ...identity }
-        const interrupted = { phase: 'failed', attemptId: owner.attemptId, repairRequired: true, repairSince: now(), host: installHost, failedAt: now(), error: '更新已中断，已确认安装执行链停止，可以修复安装。' }
-        await writeStatus(interrupted, { expectedAttemptId: current?.attemptId })
-        return { ...interrupted, ...identity }
+      } catch (error) {
+        if (error.code === 'INSTALLATION_OWNERSHIP_LOST') return statusWithIdentity(identity)
+        if (!['INSTALLATION_UNSAFE', 'INSTALLATION_BUSY', 'INSTALLATION_STATE_BUSY'].includes(error.code)) throw error
       }
     }
     // Status must apply the same stale-lock rule as a new install would; otherwise a
@@ -547,9 +543,7 @@ export function createApplicationUpdater(options) {
     // A reservation is never adopted when the launched updater dies before its first
     // line of Tavern code; nothing inside it can report that, so say it here.
     const notAdopted = owner?.state === 'reserved' && owner.launcherPid > 1
-    // A supervised Android registry can contain live process groups whose leaders
-    // have exited. Preserve the lock while process-group verification is pending.
-    if (owner && !supervisedAndroid && installationState.reclaimStaleInstallation(dshHome, owner)) {
+    if (owner && installationState.reclaimStaleInstallation(dshHome, owner)) {
       if (current?.phase === 'completed' && current.attemptId === owner.attemptId) return { ...current, ...identity }
       if (notAdopted) record('updater.notadopted', { attemptId: owner.attemptId, launcherPid: owner.launcherPid, reservedForMs: now() - (Number(owner.startedAt) || now()) })
       const interrupted = { phase: 'failed', attemptId: owner.attemptId, repairRequired: true, repairSince: now(), host: await host(), failedAt: now(),

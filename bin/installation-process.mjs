@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { removeTreeSync } from './portable-fs.mjs'
+import installationState from './installation-state.cjs'
 
 const moduleFile = fileURLToPath(import.meta.url)
 const DIRECTORY_ENV = 'DSH_TAVERN_INSTALL_PROCESS_DIR'
@@ -210,9 +211,21 @@ export async function verifyInstallationProcessesStopped(processDirectory, optio
     // SIGKILL can stop both the supervisor and wrapper before either closes the gate.
     if (gateOpen) writeFileSync(gate, '')
     const registered = records(processDirectory)
-    const stoppedGroups = readdirSync(processDirectory).filter(name => /^stopped-\d+$/.test(name))
+    const files = readdirSync(processDirectory)
+    const stoppedGroups = files.filter(name => /^stopped-\d+$/.test(name))
     if (registered.length === 0 && stoppedGroups.length === 0) return { safe: false, reason: 'missing-process-records' }
     const processGroups = registered.map(record => record.pid)
+    if (options.expectedProcessId > 1 && !processGroups.includes(options.expectedProcessId) &&
+        !stoppedGroups.includes(`stopped-${options.expectedProcessId}`)) return { safe: false, reason: 'missing-process-records' }
+    if (process.platform === 'win32') {
+      for (const file of files) {
+        const job = /^windows-job-(\d+)\.json$/.exec(file)
+        if (!job) continue
+        const pid = Number(job[1])
+        if (!Number.isSafeInteger(pid) || pid <= 1 || pid > 0xffffffff) return { safe: false, reason: 'invalid-job-registration' }
+        if (!processGroups.includes(pid)) processGroups.push(pid)
+      }
+    }
     const registeredByPid = new Map(registered.map(record => [record.pid, record]))
     for (const processId of processGroups) {
       if (process.platform === 'win32') {
@@ -227,6 +240,38 @@ export async function verifyInstallationProcessesStopped(processDirectory, optio
     }
     return { safe: true, reason: 'process-trees-stopped', processGroups }
   } catch (error) { return { safe: false, reason: 'process-records-unverifiable', error: error.message } }
+}
+
+/** Recover both the updater's root registry and independent installer stages. */
+export async function recoverAbandonedInstallation(dshHome, owner) {
+  if (!owner?.generation || owner.state === 'reserved' || (!owner.ownerDone && (!Number.isSafeInteger(owner.pid) || owner.pid <= 1))) return false
+  if (!owner.ownerDone) {
+    try { process.kill(owner.pid, 0); return false } catch (error) { if (error.code !== 'ESRCH') return false }
+  }
+  const evidence = installationState.installationProcessEvidence(owner.lockDir, owner)
+  if (!evidence?.registries.length) return false
+  const rootRegistry = path.join(owner.lockDir, 'processes')
+  if ((owner.supervised || owner.childPid > 1) && !evidence.registries.includes(rootRegistry)) return false
+  for (const directory of evidence.registries) {
+    let verification
+    try {
+      installationState.withRecoveryOwnership(dshHome, owner, () => {
+        const supervisorPid = JSON.parse(readFileSync(path.join(directory, 'supervisor.json'), 'utf8')).pid
+        const updaterRoot = directory === rootRegistry && (owner.supervised || owner.childPid > 1)
+        if (updaterRoot && supervisorPid !== owner.pid) return
+        // The verifier closes the POSIX gate synchronously before awaiting its
+        // process snapshot. Fence that write against a successor's generation.
+        verification = verifyInstallationProcessesStopped(directory, { orphanedSupervisorPid: supervisorPid,
+          expectedProcessId: updaterRoot ? owner.childPid : undefined })
+      })
+    } catch (error) {
+      if (error.code === 'INSTALLATION_OWNERSHIP_LOST') throw error
+      return false
+    }
+    if (!(await verification)?.safe) return false
+  }
+  return installationState.releaseStoppedInstallation({ dshHome, attemptId: owner.attemptId, generation: owner.generation,
+    processesVerifiedStopped: true, verifiedRegistries: evidence.registries })
 }
 
 /**
@@ -708,7 +753,7 @@ async function runCommandLine(argv) {
     const attemptId = process.env.DSH_TAVERN_INSTALL_ATTEMPT
     if (lockDir || attemptId) {
       if (!lockDir || !attemptId) throw new Error('Installation lock and attempt must be supplied together')
-      const state = (await import('./installation-state.cjs')).default
+      const state = installationState
       const dshHome = path.dirname(lockDir)
       const owner = state.readInstallation(dshHome)
       if (!owner || owner.attemptId !== attemptId || path.resolve(owner.lockDir) !== path.resolve(lockDir)) {

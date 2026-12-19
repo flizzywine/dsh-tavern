@@ -87,7 +87,7 @@ jobs:
       - name: Check runtime downloads and staged updates
         run: node --test tests/download.test.mjs tests/staged-app-install.test.mjs tests/cdn-upgrade.test.mjs
       - name: Check CLI ownership, installer and update recovery
-        run: node --test tests/cli-service-safety.test.mjs tests/launcher-bind-address.test.mjs tests/install-channel.test.mjs tests/installer-stop-archive.test.mjs tests/installation-state.test.mjs tests/application-update-lifecycle.test.mjs tests/desktop-update-preflight.test.mjs tests/host-subprocess-patch.test.mjs tests/windows-installer-command-log.test.mjs
+        run: node --test tests/cli-service-safety.test.mjs tests/launcher-bind-address.test.mjs tests/install-channel.test.mjs tests/installer-stop-archive.test.mjs tests/installation-state.test.mjs tests/application-updater.test.mjs tests/application-update-lifecycle.test.mjs tests/desktop-update-preflight.test.mjs tests/host-subprocess-patch.test.mjs tests/windows-installer-command-log.test.mjs
       - name: Check Android source updates
         if: runner.os == 'Linux'
         run: node --test tests/android-native-source-update.test.mjs tests/android-setup-download.test.mjs

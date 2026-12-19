@@ -517,6 +517,67 @@ test('Android 更新被强杀后关闭启动门，等安装进程组退出就解
   assert.equal((await updater.status()).phase, 'failed')
 })
 
+test('CLI 安装的进程组组长退出后，仍等待组内写入进程停止', { skip: process.platform === 'win32' }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'update-dead-group-leader-'))
+  const stop = path.join(root, 'stop-writer')
+  t.after(async () => {
+    await writeFile(stop, '')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await rm(root, { recursive: true, force: true })
+  })
+  await writeFile(path.join(root, 'package.json'), JSON.stringify({ version: '2.5.0' }))
+  const script = `const { spawn } = require('node:child_process');
+    const code = ${JSON.stringify(`const fs = require('node:fs'); setInterval(() => { if (fs.existsSync(${JSON.stringify(stop)})) process.exit(0) }, 10)`)};
+    spawn(process.execPath, ['-e', code], { stdio: 'ignore' }).unref()`
+  const wrapper = spawn(process.execPath, ['-e', script], { detached: true, stdio: 'ignore' })
+  await once(wrapper, 'exit')
+  assert.throws(() => process.kill(wrapper.pid, 0), { code: 'ESRCH' })
+  const lock = path.join(root, '.tavern-install.lock')
+  const registry = path.join(lock, 'processes')
+  const ownerPid = 2 ** 22 + 12345
+  const startedAt = Date.now() - 5 * 60_000
+  await mkdir(registry, { recursive: true })
+  await writeFile(path.join(registry, 'supervisor.json'), JSON.stringify({ pid: ownerPid }))
+  await writeFile(path.join(registry, `${wrapper.pid}.json`), JSON.stringify({ pid: wrapper.pid, ancestors: [] }))
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ attemptId: 'a', generation: 'g', pid: ownerPid,
+    childPid: wrapper.pid, state: 'running', supervised: true, startedAt }))
+  const updater = createApplicationUpdater({ dataRoot: root, sourceRoot: root, runtimeHost: 'cli', readLocalIdentity: async () => knownIdentity })
+  assert.equal((await updater.status()).phase, 'blocked')
+  assert.equal(await readFile(path.join(registry, 'stopping'), 'utf8'), '')
+  await writeFile(stop, '')
+  let status
+  for (let attempt = 0; attempt < 30; attempt++) {
+    status = await updater.status()
+    if (status.phase !== 'blocked') break
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.equal(status.phase, 'failed')
+  await assert.rejects(readFile(path.join(lock, 'owner.json')), { code: 'ENOENT' })
+})
+
+test('Windows CLI 更新只在登记的 Job 有停止收据时回收锁', { skip: process.platform !== 'win32' }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'update-windows-job-recovery-'))
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10 }))
+  await writeFile(path.join(root, 'package.json'), JSON.stringify({ version: '2.5.0' }))
+  const lock = path.join(root, '.tavern-install.lock')
+  const registry = path.join(lock, 'processes')
+  const dead = 2 ** 22 + 12345
+  const wrapper = dead + 1
+  const startedAt = Date.now() - 5 * 60_000
+  await mkdir(registry, { recursive: true })
+  for (const [file, value] of [
+    ['supervisor.json', { pid: dead }], [`${wrapper}.json`, { pid: wrapper, ancestors: [] }],
+    [`windows-job-${wrapper}.json`, { pid: wrapper }], ['stopping', ''],
+  ]) await writeFile(path.join(registry, file), typeof value === 'string' ? value : JSON.stringify(value))
+  await writeFile(path.join(lock, 'owner.json'), JSON.stringify({ attemptId: 'a', generation: 'g', pid: dead,
+    childPid: wrapper, state: 'running', supervised: true, startedAt }))
+  const updater = createApplicationUpdater({ dataRoot: root, sourceRoot: root, runtimeHost: 'cli', readLocalIdentity: async () => knownIdentity })
+  assert.equal((await updater.status()).phase, 'blocked')
+  await writeFile(path.join(registry, `windows-stopped-${wrapper}`), '')
+  assert.equal((await updater.status()).phase, 'failed')
+  await assert.rejects(readFile(path.join(lock, 'owner.json')), { code: 'ENOENT' })
+})
+
 test('没有安装锁的遗留「进行中」记录：超过 1 小时转为可修复，不再永久禁用更新', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'update-orphan-record-'))
   t.after(() => rm(root, { recursive: true, force: true }))
