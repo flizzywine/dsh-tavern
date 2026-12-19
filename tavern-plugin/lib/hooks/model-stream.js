@@ -88,6 +88,7 @@ export function registerModelStreamHooks({
   compactionModel,
   ctx,
   dataRoot,
+  antigravityAdapterState: sharedAntigravityAdapterState,
   antigravitySettings,
   foregroundStrategies,
   foregroundWorldbookLimit,
@@ -110,7 +111,7 @@ export function registerModelStreamHooks({
   worldbookRecallLog,
   openReplyObservers,
 }) {
-  const antigravityAdapterState = createAntigravityAdapterState({
+  const antigravityAdapterState = sharedAntigravityAdapterState || createAntigravityAdapterState({
     lineageFile: dataRoot ? path.join(dataRoot, 'antigravity-lineage.json') : '',
   })
   const importContextPreparation = createImportContextPreparation({

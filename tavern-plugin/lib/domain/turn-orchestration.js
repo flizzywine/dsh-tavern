@@ -1155,7 +1155,10 @@ export function createTurnOrchestrator(options) {
     const outputToolCall = !pluginGeneration && (await options.storyToolCall?.(chat)) === true
     const inputToolCall = (await options.storyInputToolCall?.()) === true
     const storyTools = storyToolCallEnabled(chat, outputToolCall || inputToolCall) ? [STORY_SUBMIT_TOOL_NAME] : []
-    if (storyToolCallEnabled(chat, inputToolCall) && (await options.historyLayout?.()) === 'envelope') storyTools.push(STORY_CONTEXT_TOOL_NAME)
+    const provider = typeof options.providerForSession === 'function' ? await options.providerForSession(sessionId) : ''
+    if (storyToolCallEnabled(chat, inputToolCall) && ((await options.historyLayout?.()) === 'envelope' || provider === 'antigravity')) {
+      storyTools.push(STORY_CONTEXT_TOOL_NAME)
+    }
     if (pluginGeneration && isPlayMode(mode)) storyTools.push(STORY_GENERATE_TOOL_NAME)
     if (mode === 'card') {
       const names = [...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card']

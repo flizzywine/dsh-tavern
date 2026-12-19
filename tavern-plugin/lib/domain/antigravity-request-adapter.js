@@ -52,6 +52,9 @@ const VOLATILE_SYSTEM_SECTION_PREFIXES = [
 
 const DYNAMIC_CONTEXT_HEADING = '[动态上下文]'
 const CONTINUATION_LABEL = '[续写请求]'
+const STORY_CONTEXT_TOOL_NAME = 'read_story_context'
+const STORY_SUBMIT_TOOL_NAME = 'submit_story'
+const STORY_CONTEXT_PAGE_MAX_CHARS = 24_000
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -728,12 +731,146 @@ export function createAntigravityAdapterState({
     // back to generation 0 and silently reuse a dsh-agy-link conversation that already
     // advanced past it, so those entries get an explicit lineage id instead.
     evicted: new Set(),
+    // Per-session live payloads delivered through the real `read_story_context` MCP step tool
+    // when `storyInputToolCall` is enabled on the `antigravity` provider.
+    storyContexts: new Map(),
     lineageFile: str(lineageFile),
     dshHome: str(dshHome),
     isForwardSystemPromptEnabled: typeof isForwardSystemPromptEnabled === 'function'
       ? isForwardSystemPromptEnabled
       : null,
   }
+}
+
+function storeStoryContext(state, sessionId, pages) {
+  if (!(state?.storyContexts instanceof Map) || !sessionId) return
+  const map = state.storyContexts
+  if (map.has(sessionId)) map.delete(sessionId)
+  map.set(sessionId, { pages, updatedAt: Date.now() })
+  while (map.size > MAX_TRACKED_SESSIONS) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+}
+
+export function clearAntigravityStoryContext(state, sessionId) {
+  if (!(state?.storyContexts instanceof Map) || !sessionId) return
+  state.storyContexts.delete(str(sessionId))
+}
+
+export function readAntigravityStoryContext(state, sessionId, args = {}) {
+  if (!(state?.storyContexts instanceof Map) || !sessionId) return null
+  const entry = state.storyContexts.get(str(sessionId))
+  if (!entry || !Array.isArray(entry.pages) || entry.pages.length === 0) return null
+  const rawPage = Number(args?.page)
+  const pageIndex = Number.isFinite(rawPage) && rawPage >= 1
+    ? Math.min(Math.floor(rawPage), entry.pages.length) - 1
+    : 0
+  return entry.pages[pageIndex] ?? null
+}
+
+function extractMessageTextForContextTool(message) {
+  const content = message?.content
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  const parts = []
+  for (const block of content) {
+    if (!block || typeof block !== 'object') continue
+    if (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+      parts.push(block.text.trim())
+    } else if (block.type === 'tool-result') {
+      const inner = Array.isArray(block.content)
+        ? block.content.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text.trim()).filter(Boolean).join('\n')
+        : (typeof block.content === 'string' ? block.content.trim() : '')
+      if (inner !== '') parts.push(inner)
+    } else if (block.type === 'tool-call' && block.name === STORY_SUBMIT_TOOL_NAME) {
+      try {
+        const parsed = typeof block.arguments === 'string' ? JSON.parse(block.arguments) : block.arguments
+        if (typeof parsed?.content === 'string' && parsed.content.trim() !== '') parts.push(parsed.content.trim())
+      } catch {
+        // Ignore unparseable partial arguments.
+      }
+    }
+  }
+  return parts.join('\n').trim()
+}
+
+function formatMessageForContextTool(message) {
+  const body = extractMessageTextForContextTool(message)
+  if (body === '') return ''
+  if (isToolResultMessage(message)) return `[工具结果]\n${body}`
+  if (message?.role === 'assistant') return `[助手]\n${body}`
+  return `[玩家]\n${body}`
+}
+
+function paginateStoryContextText(text, maxChars = STORY_CONTEXT_PAGE_MAX_CHARS) {
+  const clean = str(text).trim()
+  if (clean === '') return []
+  const limit = Math.max(1000, Number(maxChars) || STORY_CONTEXT_PAGE_MAX_CHARS)
+  if (clean.length <= limit) {
+    return [`${clean}\n\n（以上为本轮全部上下文，已读取完毕。）`]
+  }
+  const chunks = []
+  let cursor = 0
+  while (cursor < clean.length) {
+    let end = Math.min(clean.length, cursor + limit)
+    if (end < clean.length) {
+      const paraBreak = clean.lastIndexOf('\n\n', end)
+      if (paraBreak > cursor + Math.floor(limit * 0.5)) {
+        end = paraBreak + 2
+      } else {
+        const lineBreak = clean.lastIndexOf('\n', end)
+        if (lineBreak > cursor + Math.floor(limit * 0.5)) end = lineBreak + 1
+      }
+    }
+    const slice = clean.slice(cursor, end).trim()
+    if (slice !== '') chunks.push(slice)
+    cursor = end
+  }
+  const total = chunks.length
+  return chunks.map((chunk, idx) => {
+    const page = idx + 1
+    const footer = page < total
+      ? `（第 ${page}/${total} 页，仍有后续内容；请继续调用 ${STORY_CONTEXT_TOOL_NAME}({ page: ${page + 1} }) 读取下一页。）`
+      : `（第 ${page}/${total} 页，以上为最后一页，本轮上下文已全部读取完毕。）`
+    return `[上下文第 ${page}/${total} 页]\n${chunk}\n\n${footer}`
+  })
+}
+
+function buildStoryContextPages({
+  isFreshConversation,
+  effectiveSystem,
+  systemChanged,
+  historyMessages,
+  trailingMessages,
+  maxChars = STORY_CONTEXT_PAGE_MAX_CHARS,
+}) {
+  const sections = []
+  if (effectiveSystem !== '' && (isFreshConversation || systemChanged)) {
+    const heading = isFreshConversation ? '【世界设定与创作规范】' : '【更新后的设定与规范】'
+    sections.push(`${heading}\n${effectiveSystem}`)
+  }
+  if (isFreshConversation && historyMessages.length > 0) {
+    const formatted = historyMessages.map(formatMessageForContextTool).filter(Boolean)
+    if (formatted.length > 0) sections.push(`【前文剧情记录】\n${formatted.join('\n\n')}`)
+  }
+  if (trailingMessages.length > 0) {
+    const formatted = trailingMessages.map(formatMessageForContextTool).filter(Boolean)
+    if (formatted.length > 0) sections.push(`【本轮输入与动态上下文】\n${formatted.join('\n\n')}`)
+  }
+  if (sections.length === 0) return []
+  return paginateStoryContextText(sections.join('\n\n---\n\n'), maxChars)
+}
+
+function buildNeutralContextDispatchPrompt({ outputToolCall, pageCount }) {
+  const readPart = pageCount > 1
+    ? `请先调用 ${STORY_CONTEXT_TOOL_NAME} 工具读取本轮上下文与输入（共 ${pageCount} 页，请按 page 从 1 到 ${pageCount} 依次读完）`
+    : `请先调用 ${STORY_CONTEXT_TOOL_NAME} 工具读取本轮上下文与输入`
+  const finishPart = outputToolCall
+    ? `全部读完后请调用 ${STORY_SUBMIT_TOOL_NAME} 提交本轮最终输出。`
+    : '全部读完后请直接输出本轮内容。'
+  return `${readPart}，${finishPart}`
 }
 
 function persistLineageState(state) {
@@ -900,25 +1037,31 @@ export function projectAntigravityRequest(
   // 4) Persistent lineage tracking for main foreground chat sessions (purpose === undefined).
   let lineageEntry = null
   let agySessionLineage
+  let lastAssistantIdx = -1
+  let isToolLoopStep = false
+  let isFreshConversation = true
+  let historyHashCount = 0
   if (purpose === undefined && rawSessionId !== '' && state && state.sessions instanceof Map) {
-    let lastAssistantIdx = -1
     for (let i = normalizedMessages.length - 1; i >= 0; i -= 1) {
       if (normalizedMessages[i]?.role === 'assistant') {
         lastAssistantIdx = i
         break
       }
     }
-    const isToolLoopStep = lastAssistantIdx >= 0
+    isToolLoopStep = lastAssistantIdx >= 0
       && normalizedMessages.slice(lastAssistantIdx + 1).some(isToolResultMessage)
     const existing = state.sessions.get(rawSessionId)
     if (isToolLoopStep && existing) {
       lineageEntry = existing
+      isFreshConversation = false
+      historyHashCount = existing.historyHashes.length
       rememberSession(state, rawSessionId, existing)
     } else {
       const historyHashes = []
       for (let i = 0; i <= lastAssistantIdx; i += 1) {
         historyHashes.push(hashMessage(normalizedMessages[i]))
       }
+      historyHashCount = historyHashes.length
       if (!existing) {
         const afterEviction = state.evicted instanceof Set && state.evicted.has(rawSessionId)
         lineageEntry = {
@@ -928,6 +1071,7 @@ export function projectAntigravityRequest(
           lineageId: mintLineageId(state, 0),
           explicitLineage: afterEviction,
         }
+        isFreshConversation = true
       } else if (isMonotonicExtension(existing.historyHashes, historyHashes)) {
         lineageEntry = {
           gen: existing.gen,
@@ -936,6 +1080,7 @@ export function projectAntigravityRequest(
           lineageId: existing.lineageId || mintLineageId(state, existing.gen),
           explicitLineage: existing.explicitLineage === true,
         }
+        isFreshConversation = false
       } else {
         const gen = existing.gen + 1
         lineageEntry = {
@@ -945,6 +1090,7 @@ export function projectAntigravityRequest(
           lineageId: mintLineageId(state, gen),
           explicitLineage: true,
         }
+        isFreshConversation = true
       }
       rememberSession(state, rawSessionId, lineageEntry)
     }
@@ -953,13 +1099,69 @@ export function projectAntigravityRequest(
     }
   }
 
-  // 5) Fallback system forwarding when dsh-agy-link has forwardSystemPrompt disabled.
+  // 4.5) Real `read_story_context` MCP step-tool delivery for Antigravity when `storyInputToolCall`
+  //      is enabled. Keeps the top-level user prompt and system prompt completely neutral while
+  //      delivering settings, history, and player input through a real MCP `tool_result`.
   let finalMessages = normalizedMessages
+  let contextToolActive = false
+  let stepToolsOverride
+  const wantsStoryContextTool = isTavernGame
+    && !isBackgroundAgent
+    && purpose === undefined
+    && options.agyStoryContextTool === true
+    && !isToolLoopStep
+    && rawSessionId !== ''
+    && state?.storyContexts instanceof Map
+
+  if (wantsStoryContextTool) {
+    const sysHash = effectiveSystem !== '' ? sha256(effectiveSystem) : ''
+    const systemChanged = sysHash !== '' && (!lineageEntry || lineageEntry.lastSystemHash !== sysHash)
+    const historyMessages = lastAssistantIdx >= 0 ? normalizedMessages.slice(0, lastAssistantIdx + 1) : []
+    const trailingMessages = normalizedMessages.slice(lastAssistantIdx + 1)
+    const pages = buildStoryContextPages({
+      isFreshConversation,
+      effectiveSystem,
+      systemChanged,
+      historyMessages,
+      trailingMessages,
+    })
+    if (pages.length > 0) {
+      storeStoryContext(state, rawSessionId, pages)
+      if (lineageEntry && sysHash !== '') {
+        lineageEntry.lastSystemHash = sysHash
+        persistLineageState(state)
+      }
+      const trailingNonTextBlocks = []
+      for (const msg of trailingMessages) {
+        for (const block of contentBlocksOf(msg)) {
+          if (block && block.type !== 'text') trailingNonTextBlocks.push(block)
+        }
+      }
+      const outputToolCall = Array.isArray(options.hostHandoffTools) && options.hostHandoffTools.includes(STORY_SUBMIT_TOOL_NAME)
+      const neutralText = buildNeutralContextDispatchPrompt({ outputToolCall, pageCount: pages.length })
+      finalMessages = [{
+        id: `tavern-agy-context:${lineageEntry?.lineageId || 'g0'}:${historyHashCount}`,
+        role: 'user',
+        content: [{ type: 'text', text: neutralText }, ...trailingNonTextBlocks],
+        source: { kind: 'user' },
+      }]
+      effectiveSystem = ''
+      contextToolActive = true
+      const existingStepTools = Array.isArray(options.hostStepTools) ? options.hostStepTools : []
+      stepToolsOverride = existingStepTools.includes(STORY_CONTEXT_TOOL_NAME)
+        ? existingStepTools
+        : [STORY_CONTEXT_TOOL_NAME, ...existingStepTools]
+    }
+  } else if (!isToolLoopStep && purpose === undefined && rawSessionId !== '' && state?.storyContexts instanceof Map) {
+    clearAntigravityStoryContext(state, rawSessionId)
+  }
+
+  // 5) Fallback system forwarding when dsh-agy-link has forwardSystemPrompt disabled.
   const forwardSystemPrompt = state?.isForwardSystemPromptEnabled
     ? Boolean(state.isForwardSystemPromptEnabled({ ctx, dshHome: resolvedHome }))
     : detectAgyForwardSystemPrompt({ ctx, dshHome: resolvedHome })
 
-  if (purpose === undefined && effectiveSystem !== '' && !forwardSystemPrompt) {
+  if (!contextToolActive && purpose === undefined && effectiveSystem !== '' && !forwardSystemPrompt) {
     const sysHash = sha256(effectiveSystem)
     if (!lineageEntry || lineageEntry.lastSystemHash !== sysHash) {
       finalMessages = prependSystemToTrailingUser(normalizedMessages, effectiveSystem)
@@ -990,7 +1192,9 @@ export function projectAntigravityRequest(
     ...(purpose !== undefined ? { purpose } : {}),
     ...(agyScope || {}),
     ...(agySessionLineage ? { agySessionLineage } : {}),
+    ...(stepToolsOverride ? { hostStepTools: stepToolsOverride } : {}),
   }
+  delete nextOptions.agyStoryContextTool
   if (effectiveSystem !== '') {
     nextOptions.system = effectiveSystem
   } else {

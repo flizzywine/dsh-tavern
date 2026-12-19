@@ -434,9 +434,13 @@ function hostHandoffToolsFor(tools, storyOutputToolCall) {
   return out
 }
 
-function hostStepToolsFor(tools) {
+function hostStepToolsFor(tools, { includeStoryContext = false } = {}) {
   if (!Array.isArray(tools) || tools.length === 0) return []
-  return tools.some(tool => str(tool?.name) === READ_ATTACHMENT_TOOL) ? [READ_ATTACHMENT_TOOL] : []
+  const names = new Set(tools.map(tool => str(tool?.name)).filter(Boolean))
+  const out = []
+  if (includeStoryContext === true && names.has(STORY_CONTEXT_TOOL_NAME)) out.push(STORY_CONTEXT_TOOL_NAME)
+  if (names.has(READ_ATTACHMENT_TOOL)) out.push(READ_ATTACHMENT_TOOL)
+  return out
 }
 
 export function toolProtocolDirectiveOf(request) {
@@ -1110,7 +1114,11 @@ export function createNativePlayOrchestrationStrategy(options) {
     const contextDeclared = !Array.isArray(request.tools)
       ? staged.contextToolVisible !== false
       : request.tools.some(tool => tool?.name === STORY_CONTEXT_TOOL_NAME)
-    const useEnvelope = staged.historyToolCall === true && staged.historyLayout === 'envelope' && contextDeclared
+    // Antigravity (dsh-agy-link) flattens synthetic tool-call/tool-result history into plain text,
+    // so when `storyInputToolCall` is enabled on antigravity we skip synthetic history rewriting
+    // and deliver the context via a real `read_story_context` MCP step tool instead.
+    const useAgyContextTool = targetProvider === 'antigravity' && staged.historyToolCall === true && contextDeclared
+    const useEnvelope = !useAgyContextTool && staged.historyToolCall === true && staged.historyLayout === 'envelope' && contextDeclared
 
     if (useEnvelope) {
       const labelledFirst = labelPresetFront(request.messages, frontTexts.get(sessionId))
@@ -1137,7 +1145,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         messages: enveloped.messages
       })
     } else {
-      if (staged.historyToolCall === true) {
+      if (staged.historyToolCall === true && !useAgyContextTool) {
         const source = request.messages
         let inputIndex = -1
         for (let index = source.length - 1; index >= 0; index--) {
@@ -1191,7 +1199,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         ? projectToolsForAgentAdapter(request.tools, targetProvider, { includeThink: staged.storyToolThinking === true })
         : request.tools
       const handoffTools = hostHandoffToolsFor(projectedTools, staged.storyOutputToolCall === true)
-      const stepTools = hostStepToolsFor(projectedTools)
+      const stepTools = hostStepToolsFor(projectedTools, { includeStoryContext: useAgyContextTool })
       const agyFileAttachmentTool = targetProvider === 'antigravity' && stepTools.includes(READ_ATTACHMENT_TOOL)
         ? READ_ATTACHMENT_TOOL
         : undefined
@@ -1201,6 +1209,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
         ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
         ...(agyFileAttachmentTool ? { agyFileAttachmentTool } : {}),
+        ...(useAgyContextTool ? { agyStoryContextTool: true } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
     } else {

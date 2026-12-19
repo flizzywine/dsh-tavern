@@ -291,7 +291,12 @@ import { createResourceGraph } from './domain/resource-graph.js'
 import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, providerParallelism, resolveModelProviderRouting } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
-import { inspectAntigravityConfig, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
+import {
+  createAntigravityAdapterState,
+  inspectAntigravityConfig,
+  readAntigravityStoryContext,
+  syncAntigravityOverrides,
+} from './domain/antigravity-request-adapter.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
 import { registerProviderRoutingHooks } from './hooks/provider-routing.js'
 import { createSystemPromptDocuments } from './domain/system-prompt-documents.js'
@@ -2505,6 +2510,7 @@ export async function apply(ctx, config) {
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
     storyToolCall: readStoryOutputToolCall,
     storyInputToolCall: async () => (await readTavernSettings()).storyInputToolCall,
+    providerForSession: sessionId => str(modelSelection(sessionId)?.provider),
     historyLayout: resolveActiveHistoryLayout,
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
     cardOffer: async chat => { const card = await readChatCard(chat); return tool => cardOffer(tool, card) },
@@ -3552,7 +3558,11 @@ export async function apply(ctx, config) {
   // 正文开始, once per turn: a reply makes several model requests (tool steps).
   const startedReplies = new Map()
   const foregroundWorldbookLimit = createForegroundWorldbookLimit()
+  const antigravityAdapterState = createAntigravityAdapterState({
+    lineageFile: dataRoot ? path.join(dataRoot, 'antigravity-lineage.json') : '',
+  })
   registerModelStreamHooks({
+    antigravityAdapterState,
     foregroundWorldbookLimit,
     pluginBodyGeneration,
     replyStarted: (sessionId, turn) => {
@@ -3666,7 +3676,9 @@ export async function apply(ctx, config) {
       },
       isBackground: function (sessionId) { return backgroundAgentRunner.owns(sessionId) }
     })))
-    tools.register(defineTool(createStoryContextTool()))
+    tools.register(defineTool(createStoryContextTool({
+      readPayload: (sessionId, args) => readAntigravityStoryContext(antigravityAdapterState, sessionId, args)
+    })))
     registerGameplayTools({
       modTools,
       authorizeMod: (modId,chat)=>ctx.get('tavernManagedModules')?.enabled({modId,cardPath:chat.cardPath}) ?? false,
