@@ -88,8 +88,7 @@ async function aged(root,id){
  for(const shard of await readdir(join(root,id,'blocks')))for(const name of await readdir(join(root,id,'blocks',shard)))await utimes(join(root,id,'blocks',shard,name),old,old)
 }
 
-// The live disk stalls a stat or unlink for 10-24 s now and then (2026-10-27): a deleting step must still let go of the lock.
-test('a removal stalling past a whole step does not hold the write lock; the sweep still removes every garbage file',async t=>{
+test('a slow removal finishes inside its lock step before sweep proceeds',async t=>{
  const root=await syntheticFixture(t,'sweep-stall-')
  const writer=createConversationPageStore({root})
  await writer.create('a',{state:{n:0},messages:[]})
@@ -101,13 +100,13 @@ test('a removal stalling past a whole step does not hold the write lock; the swe
  const result=await store.sweep('a',{graceMs:60000,retainEntry:()=>false,exclusive:async step=>{const started=performance.now();try{return await step()}finally{holds.push(performance.now()-started)}}})
  assert.ok(result.removed>=40,`removed ${result.removed}`)
  assert.ok(calls>5)
- assert.ok(result.maxLockMs<=300,`longest step ${result.maxLockMs} ms`)
- assert.ok(Math.max(...holds)<450,`longest hold ${Math.round(Math.max(...holds))} ms`)
+ assert.ok(result.maxLockMs>=800,`longest step ${result.maxLockMs} ms`)
+ assert.ok(Math.max(...holds)>=800,`longest hold ${Math.round(Math.max(...holds))} ms`)
  assert.deepEqual(await createConversationPageStore({root}).readState('a'),{n:40})
  assert.equal((await store.sweep('a',{graceMs:60000,retainEntry:()=>false,dryRun:true})).removed,0)
 })
 
-test('a commit reusing a block whose removal outlives the step waits for it and writes the block again',async t=>{
+test('an independent writer cannot reuse a block until its removal finishes',async t=>{
  const root=await syntheticFixture(t,'sweep-stall-reuse-')
  const writer=createConversationPageStore({root})
  await writer.create('a',{state:{scene:'旧场景'},messages:[]})
@@ -122,13 +121,11 @@ test('a commit reusing a block whose removal outlives the step waits for it and 
  }})
  const sweeping=store.sweep('a',{graceMs:60000,retainEntry:()=>false})
  await started
- // The step has released the lock; the commit returns to the old state whose block is being removed.
- let committed=false
- const commit=store.commit('a',{expectedRevision:2,state:{scene:'旧场景'}}).then(()=>{committed=true})
- await new Promise(resolve=>setTimeout(resolve,400))
- assert.equal(committed,false,'the commit waits for the pending removal')
- release()
- await Promise.all([sweeping,commit])
+ try {
+  await new Promise(resolve=>setTimeout(resolve,400))
+  await assert.rejects(writer.commit('a',{expectedRevision:2,state:{scene:'旧场景'}}),{code:'DSH_TAVERN_WRITE_CONFLICT'})
+ } finally { release(); await sweeping }
+ await writer.commit('a',{expectedRevision:2,state:{scene:'旧场景'}})
  assert.deepEqual(await createConversationPageStore({root}).readState('a'),{scene:'旧场景'})
 })
 
@@ -142,4 +139,27 @@ test('a deduplicated write of an old unreachable block renews its grace period',
  assert.equal(await store.writeRecord('a',{draft:'写在提交之前的记录'}),ref)
  await store.sweep('a',{graceMs:60000})
  assert.deepEqual(await createConversationPageStore({root}).readRecord('a',ref),{draft:'写在提交之前的记录'})
+})
+
+test('repack excludes file writers while relinking reachable records',async t=>{
+ const root=await syntheticFixture(t,'record-repack-lock-')
+ const writer=createConversationPageStore({root})
+ await writer.create('a',{state:{},messages:[]})
+ const refs=[]
+ for(let i=0;i<20;i++)refs.push(await writer.writeRecord('a',{i}))
+ await writer.commit('a',{expectedRevision:1,state:{refs}})
+ await aged(root,'a')
+ const entered=Promise.withResolvers(),release=Promise.withResolvers()
+ const store=createConversationPageStore({root,linkFile:async(from,to)=>{
+  if(to.includes('.relink-')){entered.resolve();await release.promise}
+  return link(from,to)
+ }})
+ const sweeping=store.sweep('a')
+ try {
+  await Promise.race([entered.promise,sweeping.then(()=>assert.fail('repack did not start'))])
+  await assert.rejects(writer.commit('a',{expectedRevision:2,append:[{id:'next'}]}),{code:'DSH_TAVERN_WRITE_CONFLICT'})
+  await assert.rejects(writer.writeRecord('a',{i:1}),{code:'DSH_TAVERN_WRITE_CONFLICT'})
+ } finally { release.resolve(); await sweeping }
+ await writer.commit('a',{expectedRevision:2,append:[{id:'next'}]})
+ assert.deepEqual(await createConversationPageStore({root}).readRecord('a',refs[1]),{i:1})
 })

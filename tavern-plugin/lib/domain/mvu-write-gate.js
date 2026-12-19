@@ -261,14 +261,10 @@ export function createMvuWriteGate({ limits = [], ownedPaths = [], constraints =
       const before = finalStep ? valueAt(baseline, segments) : undefined
       let prepared = value
       for (const limit of rules) {
-        if (limit.maxStep !== undefined && !finalStep) continue
-        const into = clampToLimit(limit, value, before)
-        if (into !== undefined && !sameValue(into, value)) {
-          clamped.push({ path, from: value, to: into })
-          prepared = into
-          break
-        }
+        const into = clampToLimit(limit, prepared, before)
+        if (into !== undefined) prepared = into
       }
+      if (!sameValue(prepared, value)) clamped.push({ path, from: value, to: prepared })
       if (typeof before === 'number' && prepared === before) unchanged.add(path)
       return prepared
     }

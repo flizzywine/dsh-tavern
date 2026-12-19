@@ -15,6 +15,7 @@ import { projectRegenerationRequestMessages } from '../tavern-plugin/lib/domain/
 import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { applyJsonChangesShared } from '../tavern-plugin/lib/domain/json-mutation.js'
 
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value)
@@ -556,6 +557,50 @@ test('故事准备首次落盘与重复 prepare 均把最新阻尼裁定写入�
   assert.equal(patchedCalls.length, 1)
   assert.equal(patchedCalls[0].source, 'foreground.prepare-damper')
   assert.deepEqual(hPatch.chat().messages.at(-1).narrativeDamper, [updatedOutcome])
+})
+
+test('分页提交续接楼层阻尼，原地完成早先的同请求用户占位', async () => {
+  const ruling = { mode: 'balanced', rulingTier: 'full_accept', fallbackStateForPlainCards: true }
+  const calls = []
+  const h = harness('story', {
+    autoSettle: false,
+    activeDamperRuling: () => ({ ruling }),
+    storeExtras: ({ getChat, setChat }) => ({
+      async readChatSlice(_id, indices, projection) {
+        const { messages, ...chat } = getChat()
+        const header = projection ? Object.fromEntries(projection.map(key => [key, chat[key]])) : chat
+        return { denseMessages: true, messageCount: messages.length,
+          chat: clone({ ...header, messages: indices.map(i => messages[i]) }) }
+      },
+      async patchChat(_id, revision, changes, metadata) {
+        const current = getChat()
+        assert.equal(current._storageRevision, revision)
+        const next = applyJsonChangesShared(current, changes)
+        next._storageRevision++
+        setChat(next)
+        calls.push(metadata.source)
+        return true
+      }
+    })
+  })
+  const input = { sessionId: 'session', turn: 2, requestId: 'pending-user', userText: '继续' }
+  const ready = await h.orchestrator.prepare(input)
+  const current = h.chat()
+  // Simulate a recovered running body operation without a tracked assistant
+  // placeholder, with the input row and Damper state outside the newest slice.
+  delete current.timeline.operations[ready.frame.operationId].placeholder
+  const prior = { role: 'assistant', text: '前文', damperState: [{ intimacy_trust: 42 }] }
+  const user = current.messages.find(row => row.source?.rpcId === input.requestId)
+  user.messageUid = 'persisted-user'
+  current.messages = [prior, user, ...Array.from({ length: 9 }, (_, i) => ({ role: 'user', text: '排队 ' + i }))]
+  h.replaceChat(current)
+  assert.equal((await h.orchestrator.finalize({ ...input, assistantText: '回应' })).saved, true)
+  assert.ok(calls.includes('foreground.commit'))
+  const rows = h.chat().messages
+  assert.equal(rows.length, 12)
+  assert.equal(rows[1].placeholder, undefined)
+  assert.equal(rows[1].messageUid, 'persisted-user')
+  assert.equal(rows.at(-1).damperState[0].intimacy_trust, 47)
 })
 
 test('submit_story 默认不进入前台可见工具，由输出走工具调用（全局或单局）控制', async () => {

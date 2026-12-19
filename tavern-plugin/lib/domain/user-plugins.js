@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, watch } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, realpath, writeFile, rename } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, writeFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseDocument, YAMLSeq } from 'yaml'
@@ -311,17 +312,22 @@ export async function readPatchedUserPlugins({ dataRoot, dshHome }) {
 
 // Report each skipped folder once per reason, not on every file change while it is being copied.
 const reported = new Map()
+const syncQueues = new Map()
 
 async function replaceFile(file, text) {
-  const temporary = file + '.tavern-tmp'
-  await writeFile(temporary, text)
-  for (let attempt = 0; ; attempt++) {
-    try { return await rename(temporary, file) }
-    catch (error) {
-      // Windows refuses to replace a file another process has open for a moment.
-      if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 4) throw error
-      await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)))
+  const temporary = `${file}.tavern-tmp-${randomUUID()}`
+  try {
+    await writeFile(temporary, text, { flag: 'wx' })
+    for (let attempt = 0; ; attempt++) {
+      try { return await rename(temporary, file) }
+      catch (error) {
+        // Windows refuses to replace a file another process has open for a moment.
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 4) throw error
+        await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)))
+      }
     }
+  } finally {
+    await rm(temporary, { force: true })
   }
 }
 
@@ -339,9 +345,22 @@ async function clearOriginalDesktop(profile) {
   if (next !== null) await replaceFile(file, next)
 }
 
-export async function syncUserPlugins({ dataRoot, dshHome, logger = console, pending = () => false,
-  cardPaths = async () => [], beforePatch } = {}) {
-  const paths = userPluginPaths(dataRoot, dshHome)
+export async function syncUserPlugins(options = {}) {
+  const paths = userPluginPaths(options.dataRoot, options.dshHome)
+  const profile = await realpath(paths.profile).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+    return paths.profile
+  })
+  const key = process.platform === 'win32' ? profile.toLowerCase() : profile
+  const previous = syncQueues.get(key) ?? Promise.resolve()
+  const work = previous.catch(() => {}).then(() => syncUserPluginProfile(paths, options))
+  syncQueues.set(key, work)
+  try { return await work }
+  finally { if (syncQueues.get(key) === work) syncQueues.delete(key) }
+}
+
+async function syncUserPluginProfile(paths, { dataRoot, logger = console, pending = () => false,
+  cardPaths = async () => [], beforePatch }) {
   const transactionPending = () => existsSync(path.join(path.resolve(dataRoot), 'card-plugins', '.managed', 'journal.json'))
   if (pending() || transactionPending()) return { pending: true, plugins: [], problems: [] }
   await mkdir(paths.plugins, { recursive: true })
