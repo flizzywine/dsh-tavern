@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, stat, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createProfileDataStore } from '../../tavern-plugin/lib/profile-data-store.js'
@@ -32,7 +32,9 @@ export async function createHelperWorldbookHost(embedded = false, multiple = fal
     : embedded ? { kind: 'default' } : { kind: 'standalone', path: 'book.json', available: true }
   const library = createWorldBookLibrary({
     normalizePath(path) { if (!['card.json', ...standalonePaths].includes(path)) throw Error('fixture path'); return path },
-    resources: { readText: path => readFile(join(directory, path), 'utf8'), write: async (path, text) => {
+    resources: {
+      ...(hooks.withMetadata && { metadata: async path => ({ updatedAt: (await stat(join(directory, path))).mtimeMs }) }),
+      readText: path => readFile(join(directory, path), 'utf8'), write: async (path, text) => {
       resourceWrites.push(path)
       await hooks.beforeWorldbookWrite?.(path)
       return writeFile(join(directory, path), text)
@@ -54,7 +56,11 @@ export async function createHelperWorldbookHost(embedded = false, multiple = fal
       list: async kind => kind === 'worldbook' ? standalonePaths : [],
     },
       cards: { read: () => json('card.json'), listPaths: async () => ['card.json'], update: async (_path, patch) => { resourceWrites.push('card.json'); return save('card.json', { ...await json('card.json'), ...patch }) } },
-    removeStandalone: async () => {}
+    renameStandalone: async (path, name) => {
+      await rename(join(directory, path), join(directory, name))
+      return { oldPath: path, path: name }
+    },
+    removeStandalone: async path => rm(join(directory, path))
   })
   const extensionSettings = createTavernExtensionSettings(createProfileDataStore({ dataRoot: directory }))
   const writes = []
@@ -66,9 +72,12 @@ export async function createHelperWorldbookHost(embedded = false, multiple = fal
     await hooks.afterChatWrite?.(value, metadata)
     return value
   }
-  const makeAdapter = () => createTavernScriptHostAdapter({ hasScripts: async () => true, extensionSettings, resolveChat: async () => chat, writeChat, readChat: () => json('chat.json'), readCard: async () => chat.cardDefinitionSnapshot ? structuredClone(chat.cardDefinitionSnapshot) : json('card.json'), worldBooks: hooks.beforeNativeReplace ? { ...library, replaceNative(locator, document, afterWrite) {
-    hooks.beforeNativeReplace()
-    return library.replaceNative(locator, document, afterWrite)
+  const makeAdapter = () => createTavernScriptHostAdapter({ hasScripts: async () => true, extensionSettings,
+    recordResourceSave: hooks.recordResourceSave, resolveChat: async () => chat, writeChat, readChat: () => json('chat.json'),
+    readCard: async () => chat.cardDefinitionSnapshot ? structuredClone(chat.cardDefinitionSnapshot) : json('card.json'),
+    worldBooks: hooks.beforeBoundMutation ? { ...library, mutate(locator, prepare, options) {
+    hooks.beforeBoundMutation()
+    return library.mutate(locator, prepare, options)
   } } : library, scriptDispatch: {} })
   const adapter = makeAdapter()
   return { adapter, makeAdapter, library, extensionSettings, chat, writes, resourceWrites, directory,
