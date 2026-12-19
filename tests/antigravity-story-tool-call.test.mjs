@@ -342,3 +342,32 @@ test('antigravity storyInputToolCall skips synthetic history rewriting and deliv
   assert.match(page1, /page: 2/)
   assert.match(page2, /\[上下文第 2\//)
 })
+
+test('antigravity forces a fresh explicit lineage on first regenerate after restart and strips poisoned safety banner history', async () => {
+  const freshState = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const safetyBanner = '⚠ agent executor error: generating and executing: A response attempt was blocked by content safety filters: The prompt could not be submitted.'
+  const adapted = projectAntigravityRequest({
+    sessionId: 'sess-restarted',
+    provider: 'antigravity',
+    model: 'gemini-4-carbon',
+    system: '设定内容',
+    agyStoryContextTool: true,
+    messages: [
+      { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '正常历史输入' }] },
+      { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '正常历史正文' }] },
+      { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '触发安全拦截的输入' }] },
+      { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: safetyBanner }] },
+      { role: 'user', source: { kind: 'plugin:dsh-tavern-regen', regenerationId: 'regen-1' }, content: [{ type: 'text', text: '重生成输入' }] }
+    ]
+  }, freshState, { isTavernGame: true })
+
+  // Even on a brand-new adapter state (after restart), explicit regenerate never falls back to bare session key.
+  assert.match(adapted.agySessionLineage, /^g1-\d+$/)
+  const tool = createStoryContextTool({
+    readPayload: (sessionId, args) => readAntigravityStoryContext(freshState, sessionId, args)
+  })
+  const payload = await tool.execute({ page: 1 }, { agent: { session: { id: 'sess-restarted' } } })
+  assert.match(payload, /正常历史正文/)
+  assert.match(payload, /重生成输入/)
+  assert.doesNotMatch(payload, /agent executor error/)
+})

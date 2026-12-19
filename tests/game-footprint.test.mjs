@@ -59,6 +59,21 @@ test('已删除游戏的进行中调用不会把诊断写回', async () => {
   assert.equal(files.size, 0)
 })
 
+test('old fork retirement ids do not grant ownership of parent session files', async t => {
+  const profile = await mkdtemp(path.join(tmpdir(), 'tavern-fork-footprint-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const sessions = ['source-old', 'child', 'child-old']
+  for (const id of sessions) await mkdir(path.join(profile, 'sessions', 'project', id), { recursive: true })
+  const footprint = createGameFootprint({ dataRoot: path.join(profile, 'data') })
+  const fork = { id: 'fork', sessionId: 'child', forkedFrom: { chatId: 'source' }, retiredForegroundSessionIds: ['source-old'] }
+  const legacy = await footprint.describe(fork)
+  assert.deepEqual(legacy.items.filter(item => item.category === 'subsession').map(item => item.sessionId), ['child'])
+  const rotated = await footprint.describe({ ...fork, retiredForegroundSessionIds: ['child-old'], retiredForegroundOwner: 'fork' })
+  assert.deepEqual(rotated.items.filter(item => item.category === 'subsession').map(item => item.sessionId), ['child', 'child-old'])
+  await footprint.removeLeftovers(rotated)
+  assert.equal(await exists(path.join(profile, 'sessions', 'project', 'source-old')), true)
+})
+
  test('并发删除全部进入延迟队列，处理队列时新入队项目仍保留', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'tavern-deletion-queue-'))
   t.after(() => rm(root, { recursive: true, force: true }))

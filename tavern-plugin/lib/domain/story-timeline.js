@@ -21,12 +21,19 @@ function object(value) {
 function sameBasedOn(left, right) {
   return str(left && left.branchId) === str(right && right.branchId) && Number(left && left.revision) === Number(right && right.revision)
 }
-// 同一个分支上，操作开始之后别的后台写入可以把 revision 往前推（结算写变量、
-// 候选扫描、世界书同步），那不代表这一轮换了剧情。只有换分支或 revision
-// 倒退（回退/重置）才让操作失效。
-function basedOnStillCurrent(basedOn, chat) {
-  return str(basedOn && basedOn.branchId) === str(chat.timeline.branchId)
-    && Number(chat.timeline.revision) >= Number(basedOn && basedOn.revision)
+export function advanceStoryRevision(timeline) {
+  if (timeline?.schemaVersion !== 1) return
+  timeline.revision = (Number(timeline.revision) || 0) + 1
+  timeline.lastStoryChangeRevision = timeline.revision
+}
+
+// A background write can advance revision without changing the story. For old
+// saves with no story boundary, only the exact current revision is proven safe.
+export function basedOnStillCurrent(basedOn, timeline) {
+  const current = Number(timeline?.revision) || 0
+  const revision = Number(basedOn?.revision)
+  return str(basedOn?.branchId) === str(timeline?.branchId)
+    && revision <= current && revision >= (timeline?.lastStoryChangeRevision ?? current)
 }
 
 // The participant (resident Session) a role binds: its background member (background-members.js).
@@ -183,6 +190,7 @@ export function createStoryTimeline(options = {}) {
         schemaVersion: 1,
         branchId,
         revision: 0,
+        lastStoryChangeRevision: 0,
         checkpoints: [],
         participants,
         operations: {},
@@ -192,6 +200,9 @@ export function createStoryTimeline(options = {}) {
     }
     incoming.branchId = str(incoming.branchId) || makeId('branch')
     incoming.revision = Math.max(0, Number(incoming.revision) || 0)
+    if (!Number.isSafeInteger(incoming.lastStoryChangeRevision) || incoming.lastStoryChangeRevision > incoming.revision || incoming.lastStoryChangeRevision < 0) {
+      incoming.lastStoryChangeRevision = incoming.revision
+    }
     incoming.checkpoints = Array.isArray(incoming.checkpoints) ? incoming.checkpoints : []
     incoming.participants = object(incoming.participants)
     if (incoming.participants.background === undefined) {
@@ -346,7 +357,7 @@ export function createStoryTimeline(options = {}) {
     })
     chat.timeline.checkpoints = chat.timeline.checkpoints.slice(-40)
     chat.candidates = null
-    chat.timeline.revision++
+    advanceStoryRevision(chat.timeline)
     operation.status = 'completed'
     operation.completedAt = now()
     operation.committedBranchId = chat.timeline.branchId
@@ -448,6 +459,7 @@ export function createStoryTimeline(options = {}) {
     // or failed before its first turn) only carries the session id it found, so marking it
     // synced would make the next candidate generation skip sending the new story.
     const ranSession = str(operation.startedSessionId) !== ''
+    const syncedRevision = participant.identityOnly || !ranSession || preserveRewind ? null : operation.basedOn.revision
     // Failure is not evidence that the requested rewind reached durable storage.
     // Keep the original boundary so every retry still has to perform it.
     if (preserveRewind && previousParticipant.status === 'needs-rewind'
@@ -457,7 +469,7 @@ export function createStoryTimeline(options = {}) {
       lifetime,
       sessionId: str(participant.sessionId),
       branchId: chat.timeline.branchId,
-      syncedRevision: participant.identityOnly || !ranSession ? null : chat.timeline.revision,
+      syncedRevision,
       boundary: Number.isSafeInteger(participant.boundary) ? participant.boundary : null,
       ...(participant.formatVersion ? { formatVersion: participant.formatVersion } : {}),
       status: 'current',
@@ -474,7 +486,7 @@ export function createStoryTimeline(options = {}) {
     if (operation.role === 'candidate') {
       chat.candidateAgent = {
         sessionId: str(participant.sessionId), mode: lifetime === 'chat' ? 'continuable' : 'one-shot',
-        branchId: chat.timeline.branchId, syncedRevision: ranSession ? chat.timeline.revision : null,
+        branchId: chat.timeline.branchId, syncedRevision,
         boundary: Number.isSafeInteger(participant.boundary) ? participant.boundary : null,
         ...(participant.formatVersion ? { formatVersion: participant.formatVersion } : {}),
         updatedAt: now()
@@ -701,7 +713,8 @@ export function createStoryTimeline(options = {}) {
       }
     }
     chat.timeline.branchId = branchId
-    chat.timeline.revision = oldRevision + 1
+    chat.timeline.revision = oldRevision
+    advanceStoryRevision(chat.timeline)
     chat.timeline.checkpoints = checkpoints.slice(0, -1)
     chat.timeline.participants = nextParticipants
     chat.timeline.operations = operations
@@ -735,7 +748,7 @@ export function createStoryTimeline(options = {}) {
       delete chat.messages[index].polishedFrom
       // A plain edit is no longer the 精修's text; a manual 精修 (also a body.edit) sets it again.
       if (intent.patch?.polished !== true) delete chat.messages[index].polished
-      chat.timeline.revision++
+      advanceStoryRevision(chat.timeline)
       // Editing keeps the same committed round, but its next settlement must
       // bind to the edited revision. Old in-flight work still fails basedOn.
       const editedRound = backgroundBody(chat)
@@ -784,7 +797,7 @@ export function createStoryTimeline(options = {}) {
     else if (intent.kind === 'agent.bind') {
       const operation = chat.timeline.operations[intent.operationId]
       if (!operation || operation.kind !== 'agent' || operation.status !== 'running'
-        || operation.basedOn.branchId !== chat.timeline.branchId || operation.basedOn.revision !== chat.timeline.revision) throw new Error('后台任务已过期，不能绑定代理')
+        || !basedOnStillCurrent(operation.basedOn, chat.timeline)) throw new Error('后台任务已过期，不能绑定代理')
       if (!str(intent.sessionId)) throw new Error('后台代理编号为空')
       operation.startedSessionId = str(intent.sessionId)
       const key = participantRole(operation.role)
@@ -831,7 +844,8 @@ export function createStoryTimeline(options = {}) {
         }
       }
       chat.timeline.branchId = branchId
-      chat.timeline.revision = Math.max(currentRevision, chat.timeline.revision) + 1
+      chat.timeline.revision = Math.max(currentRevision, chat.timeline.revision)
+      advanceStoryRevision(chat.timeline)
       chat.timeline.participants = participants
       cancelUncommittedOperations(chat.timeline.operations, now)
       chat.candidateAgent = null
@@ -852,7 +866,7 @@ export function createStoryTimeline(options = {}) {
         input.messageIndices.map(id => [id, clone(input.chat.messages[id])]))
     }
     const operation = chat.timeline.operations[str(input && input.operationId)]
-    if (operation === undefined || operation.status !== 'running' || !sameBasedOn(operation.basedOn, input && input.basedOn) || !basedOnStillCurrent(operation.basedOn, chat)) {
+    if (operation === undefined || operation.status !== 'running' || !sameBasedOn(operation.basedOn, input && input.basedOn) || !basedOnStillCurrent(operation.basedOn, chat.timeline)) {
       if (operation !== undefined && operation.status === 'running') operation.status = 'stale'
       return { chat, value: { status: 'stale', branchId: chat.timeline.branchId, revision: chat.timeline.revision } }
     }

@@ -6,6 +6,7 @@ import { createScopedMessages } from './scoped-messages.js'
 import { diffMvuChanges } from './mvu-settlement-effect.js'
 import { diffJson } from './json-mutation.js'
 import { participantOf, slotOf } from './background-members.js'
+import { basedOnStillCurrent } from './story-timeline.js'
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
@@ -233,10 +234,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
         }
         // Preparation may await resource/context reads. Validate against the same
         // snapshot before creating an operation, including after a failed patch CAS.
-        // 同分支上后台写入可以推进 revision（结算、候选、世界书），那不代表这一轮
-        // 换了剧情；换分支或 revision 倒退（回退/重置）才让候选项失效。
-        if (input.expectedTimeline && (str(source.timeline?.branchId) !== input.expectedTimeline.branchId
-          || (Number(source.timeline?.revision) || 0) < Number(input.expectedTimeline.revision))) {
+        if (input.expectedTimeline && !basedOnStillCurrent(input.expectedTimeline, source.timeline)) {
           throw new Error('剧情已变化，请重新生成候选项')
         }
         // Only a task on the same member's slot holds this one back.

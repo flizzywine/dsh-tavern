@@ -314,9 +314,9 @@ export function createRoundHistory({
   }
 
   async function regenerate(chatId, guidance, sessionId, options = {}) {
-    if (sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     const chat = await stage('regen.load', () => loadFullChat(sessionId, chatId))
     if (!chat) throw new Error('聊天不存在: ' + chatId)
+    assertReplacementAllowed(chat)
     if (pendingRegenerations.has(chat.id) || pendingRollbacks.has(chat.id)) throw new Error('正文正在重新生成，请等待完成')
     const reusable = chat.regenInProgress ? null : chat
     await stage('regen.recover', () => regenerationRecovery.recover(chat.id, chat))
@@ -445,9 +445,9 @@ export function createRoundHistory({
   }
 
   async function regenBody(chatId, guidance, sessionId, initialChat, options = {}) {
-    if (sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     let chat = initialChat || await stage('regen.load-body', () => loadFullChat(sessionId, chatId))
     if (chat === undefined) throw new Error('聊天不存在: ' + chatId)
+    assertReplacementAllowed(chat)
     chat = restoreDiscardedRegeneration(chat)
     const activeRound = Object.values(storyTimeline.inspect({ chat }).operations || {}).find(op =>
       op?.kind === 'body' && op.status === 'completed' && op.background && ['pending', 'running'].includes(str(op.background.phase)))
@@ -461,6 +461,7 @@ export function createRoundHistory({
   }
 
   async function regenerateInSession(chat, card, storedSessionId, sessionId, activeRound, guidance, options, agent) {
+    const chatId = chat.id
     const effectiveSessionId = chat.sessionId
     if (!agent?.session) throw new Error('无法访问 DSH 会话: ' + effectiveSessionId)
     if (agent.phase?.kind === 'running') throw new Error('前台正在生成，请完成或停止后再重新生成')
@@ -507,7 +508,7 @@ export function createRoundHistory({
     if (activeRound !== undefined && typeof cancelSettlement === 'function') await cancelSettlement(chat.id)
     const sourceState = activeRound === undefined && typeof readChatState === 'function' ? await stage('regen.source-state', () => readChatState(chat.id)) : null
     const sourceUnchanged = activeRound === undefined && sourceState && Number.isSafeInteger(sourceState._storageRevision) && Number.isSafeInteger(chat._storageRevision) && sourceState._storageRevision === chat._storageRevision
-    if (!sourceUnchanged) chat = await stage('regen.source', () => readChat(chat.id))
+    if (!sourceUnchanged) chat = await stage('regen.source', () => readChat(chatId))
     chat = restoreDiscardedRegeneration(chat)
     if (chat === undefined) throw new Error('聊天不存在: ' + chatId)
     chat.sessionId = effectiveSessionId
@@ -798,6 +799,7 @@ export function createRoundHistory({
   }
 
   async function withRollbackSessionLock(chat, work) {
+    if (pendingRegenerations.has(chat.id)) throw new Error('正文正在重新生成，请先完成恢复或生成')
     if (pendingRollbacks.has(chat.id)) throw new Error('正在回退本轮，请等待完成')
     pendingRollbacks.add(chat.id)
     let handle
@@ -1148,6 +1150,7 @@ export function createRoundHistory({
       && [chats.patch, chats.changedSince, chats.rowsAt].every(fn => typeof fn === 'function') ? await undoPoint(chat, chat.rollbackUndo) : undefined
     if (!bounded) chat = await loadFullChat(sessionId, chatId)
     if (!chat || pendingRollbacks.has(chat.id)) throw new Error('没有可撤销的回退，或正在处理回退')
+    if (pendingRegenerations.has(chat.id)) throw new Error('正文正在重新生成，请先完成恢复或生成')
     pendingRollbacks.add(chat.id)
     const handles = [], changed = []
     let committed = false

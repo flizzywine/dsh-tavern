@@ -55,6 +55,20 @@ const CONTINUATION_LABEL = '[续写请求]'
 const STORY_CONTEXT_TOOL_NAME = 'read_story_context'
 const STORY_SUBMIT_TOOL_NAME = 'submit_story'
 const STORY_CONTEXT_PAGE_MAX_CHARS = 24_000
+const AGY_SAFETY_BANNER_RE =
+  /⚠\uFE0F?\s*agent executor error:.*(?:blocked by content safety|content safety filters|Prohibited Use policy|PROHIBITED_CONTENT|FINISH_REASON_SAFETY)|A response attempt was blocked by content safety filters/i
+
+function isAgySafetyBannerMessage(message) {
+  if (!message || message.role !== 'assistant') return false
+  return AGY_SAFETY_BANNER_RE.test(extractText(message))
+}
+
+function isExplicitRegenUserMessage(message) {
+  if (!message || message.role !== 'user') return false
+  const source = message.source
+  if (!source || typeof source !== 'object') return false
+  return str(source.kind) === 'plugin:dsh-tavern-regen' || str(source.regenerationId) !== ''
+}
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -852,7 +866,10 @@ function buildStoryContextPages({
     sections.push(`${heading}\n${effectiveSystem}`)
   }
   if (isFreshConversation && historyMessages.length > 0) {
-    const formatted = historyMessages.map(formatMessageForContextTool).filter(Boolean)
+    const formatted = historyMessages
+      .filter(msg => !isAgySafetyBannerMessage(msg))
+      .map(formatMessageForContextTool)
+      .filter(Boolean)
     if (formatted.length > 0) sections.push(`【前文剧情记录】\n${formatted.join('\n\n')}`)
   }
   if (trailingMessages.length > 0) {
@@ -999,6 +1016,15 @@ export function projectAntigravityRequest(
 
   // 2) Merge consecutive user messages whenever a dsh-tavern dynamic block is part of the run,
   //    and normalize standalone dsh-tavern user blocks to source:{kind:'user'}.
+  //    Detect explicit regeneration markers before `mergeUserMessages` normalizes `source`.
+  let lastRawAssistantIdx = -1
+  for (let i = nonSystem.length - 1; i >= 0; i -= 1) {
+    if (nonSystem[i]?.role === 'assistant') {
+      lastRawAssistantIdx = i
+      break
+    }
+  }
+  const hasExplicitRegenMarker = nonSystem.slice(lastRawAssistantIdx + 1).some(isExplicitRegenUserMessage)
   let normalizedMessages = []
   let idx = 0
   while (idx < nonSystem.length) {
@@ -1062,17 +1088,20 @@ export function projectAntigravityRequest(
         historyHashes.push(hashMessage(normalizedMessages[i]))
       }
       historyHashCount = historyHashes.length
+      const hasPoisonedAssistant = lastAssistantIdx >= 0 && isAgySafetyBannerMessage(normalizedMessages[lastAssistantIdx])
+      const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant
       if (!existing) {
         const afterEviction = state.evicted instanceof Set && state.evicted.has(rawSessionId)
+        const gen = forceNewLineage ? 1 : 0
         lineageEntry = {
-          gen: 0,
+          gen,
           historyHashes,
           lastSystemHash: undefined,
-          lineageId: mintLineageId(state, 0),
-          explicitLineage: afterEviction,
+          lineageId: mintLineageId(state, gen),
+          explicitLineage: afterEviction || forceNewLineage,
         }
         isFreshConversation = true
-      } else if (isMonotonicExtension(existing.historyHashes, historyHashes)) {
+      } else if (!forceNewLineage && isMonotonicExtension(existing.historyHashes, historyHashes)) {
         lineageEntry = {
           gen: existing.gen,
           historyHashes,

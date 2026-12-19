@@ -24,6 +24,22 @@ async function plugin(dataRoot, folder, pkg, files = { 'index.mjs': 'export func
   return dir
 }
 
+test('concurrent syncs serialize profile reconciliation and leave legacy staging untouched', async t => {
+  const { dataRoot, profile } = await home(t)
+  await plugin(dataRoot, 'sample', { name: 'sample', main: 'index.mjs' })
+  const legacy = path.join(profile, 'cordis.patch.yml.tavern-tmp')
+  await writeFile(legacy, 'older staging')
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  const first = syncUserPlugins({ dataRoot, beforePatch: async () => { entered.resolve(); await release.promise } })
+  await Promise.race([first, entered.promise])
+  const second = syncUserPlugins({ dataRoot })
+  release.resolve()
+  const results = await Promise.all([first, second])
+  assert.deepEqual(results.map(result => result.changed), [true, false])
+  assert.deepEqual([...await readPatchedUserPlugins({ dataRoot })].map(([id]) => id), ['tavern-user-plugin-sample'])
+  assert.equal(await readFile(legacy, 'utf8'), 'older staging')
+})
+
 test('插件文件夹换了（托管模组启动时重新发布）：从 DSH 启动时的条目重启到新文件夹，没换的不动', async t => {
   const { dataRoot } = await home(t)
   const pkg = { name: 'dsh-tavern-mod-phone', main: 'plugin.mjs' }, files = { 'plugin.mjs': 'export function apply() {}\n' }

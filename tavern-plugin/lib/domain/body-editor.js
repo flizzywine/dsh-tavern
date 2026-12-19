@@ -13,6 +13,7 @@ import { inputEventForTurn, inputKind, isFailedTurnEnd } from './session-turn-in
 import { legacyMessageUid, validMessageUid } from './message-uid.js'
 import { resolveSessionRoundAnchor, validAnchor } from './round-anchor.js'
 import { nativeOpeningMessageId } from './native-opening.js'
+import { advanceStoryRevision } from './story-timeline.js'
 
 function latest(chat) {
   const message = chat.messages?.at(-1)
@@ -351,6 +352,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
     delete chat.messages[index].sessionText
     delete chat.messages[index].polishedFrom
     if (patch.polished !== true) delete chat.messages[index].polished
+    if (kind === 'body.edit') advanceStoryRevision(chat.timeline)
     return chat
   }
   async function context(sessionId, options) {
@@ -646,6 +648,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
         const row = storyRow(current, { messageIndex: index, revision, messageUid }, 'user')
         if (storyToken(current, row.message, row.index, 'user', messageUid) !== input.token) throw new Error('输入或会话已变化，请重新打开编辑')
         row.message.text = text
+        advanceStoryRevision(current.timeline)
         if (marker) row.message.bodyEdit = marker
         else delete row.message.bodyEdit
         return current
@@ -713,6 +716,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
           ? { ...current.userInputEdits } : {}
         edits[String(turn)] = { text, id: editId, seq: located.seq, role: 'user' }
         current.userInputEdits = edits
+        advanceStoryRevision(current.timeline)
         if (existing) {
           existing.message.text = text
           existing.message.bodyEdit = { id: editId, seq: located.seq, turn, role: 'user' }

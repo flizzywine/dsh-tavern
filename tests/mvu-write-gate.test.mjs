@@ -133,6 +133,17 @@ test('prepare: a delta on a meter becomes its replace, a clamp limit brings a va
   assert.deepEqual(clamped.map(row => [row.path, row.to]), [['/stat_data/体力', '10/10'], ['/stat_data/好感', 100], ['/stat_data/队伍/新人/生命', '30/30']])
 })
 
+test('prepare composes wildcard maxStep with a concrete range and records one clamp', () => {
+  const state = { 关系: { 信任: 50 }, $meta: { limits: {
+    '关系/*': { maxStep: 5, clamp: true },
+    '关系/信任': { min: 48, max: 53, clamp: true }
+  } } }
+  const gate = createMvuWriteGate({ limits: limitsOf(state) })
+  const path = '/stat_data/关系/信任'
+  assert.deepEqual(gate.prepare([{ op: 'replace', path, value: 99 }], { stat_data: state }).clamped,
+    [{ path, from: 99, to: 53 }])
+})
+
 test('check: every changed value is checked (no cut-off), clamps correct the host\'s own writes, rule paths refuse scripts', () => {
   const many = Object.fromEntries(Array.from({ length: 300 }, (_v, i) => ['n' + i, 0]))
   const limits = limitsOf({ 表: { ...many, $meta: { limits: { '*': { min: 0, max: 10 } } } }, 好感: 0, $meta: { limits: { 好感: { min: 0, max: 100, clamp: true } } } })

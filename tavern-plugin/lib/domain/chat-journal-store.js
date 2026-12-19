@@ -830,6 +830,7 @@ export function createChatJournalStore(options = {}) {
       if (metadata.requestId) frame.requestId = String(metadata.requestId)
       if (metadata.operationId) frame.operationId = String(metadata.operationId)
       const recentChanges = knownChanges(chatId, currentState)
+      metadata.assertCurrent?.()
       forgetState(chatId)
       const open = await appendFrame(paths, frame, currentState.open)
       const rotated = await maybeRotate(paths, { chat: next, revision }, open, currentState.openFrameCount + 1)

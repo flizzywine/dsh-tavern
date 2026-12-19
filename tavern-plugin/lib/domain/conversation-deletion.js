@@ -1,3 +1,5 @@
+import { ownedRetiredForegroundSessions } from './game-footprint.js'
+
 const PENDING_PATH = 'pending-chat-deletions.json'
 
 function pendingEntries(document) {
@@ -73,6 +75,7 @@ export function createConversationDeletion({ store, deletedChatIds, removeCore, 
 const DELETION_HEADER_FIELDS = [
   'id', 'sessionId', 'mode', 'cardPath', 'timeline', 'candidates', 'candidateAgent',
   'backgroundSessionId', 'backgroundHistoryIds', 'importHistory', 'backgroundTasks',
+  'retiredForegroundOwner', 'retiredForegroundSessionIds', 'forkedFrom', 'importedSave',
   'backgroundConfigVersion', 'conversationFeaturesVersion',
 ]
 
@@ -175,7 +178,10 @@ export function createConversationDeletionWorkflow({
     if ((index.chats || []).some(row => row.id !== chat.id && (row.backgroundSessionId === sessionId || (row.backgroundHistoryIds || []).includes(sessionId)))) return false
     try {
       const handle = await sessions.open(sessionId)
-      try { return handle.header?.parentSession === chat.sessionId } finally { await handle.close() }
+      try {
+        const parent = handle.header?.parentSession
+        return parent === chat.sessionId || ownedRetiredForegroundSessions(chat).includes(parent)
+      } finally { await handle.close() }
     } catch { return false }
   }
   async function cleanupDeletedChat(chatId, footprint) {

@@ -24,6 +24,7 @@ async function setup(t, { projection = true } = {}) {
       const chat = chats[0]
       assert.equal(await ownsSession('borrowed', chat), false)
       assert.equal(await ownsSession('owned', chat), true)
+      assert.equal(await ownsSession('owned-retired', chat), projection)
       return chats.map(chat => ({ foregroundSessionId: chat.sessionId, items: [
         { category: 'log', path: 'log-' + chat.id },
         { category: 'subsession', sessionId: 'background', path: 'live' },
@@ -50,15 +51,16 @@ async function setup(t, { projection = true } = {}) {
         assert.deepEqual(indices, [])
         events.push('project:' + id + ':' + fields.join(','))
         if (!projection) return { chat: { id, sessionId: id, messages: [] } }
-        return { chat: { id, sessionId: id, backgroundConfigVersion: 1, conversationFeaturesVersion: 1, messages: [] } }
+        return { chat: { id, sessionId: id, backgroundConfigVersion: 1, conversationFeaturesVersion: 1,
+          retiredForegroundSessionIds: [id + '-old'], messages: [] } }
       },
       inspect: () => ({ participants: { worker: { sessionId: 'background' } } }),
     },
     sessions: {
       agents: workers,
       async open(id) {
-        assert.equal(id, 'owned')
-        return { header: { parentSession: 'a' }, close: async () => { events.push('closed:' + id) } }
+        assert.ok(['owned', 'owned-retired'].includes(id))
+        return { header: { parentSession: id === 'owned' ? 'a' : 'a-old' }, close: async () => { events.push('closed:' + id) } }
       },
       async cancelSettlement(id) { events.push('settlement:' + id) },
       notifyRemoved: id => events.push('removed:' + id),
