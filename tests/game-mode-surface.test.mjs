@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
 
 test('the dedicated game page takes an opaque level paint, as the asset library page does', async () => {
   const css = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
@@ -85,8 +86,8 @@ test('page presentation owns one controller, hides inline views and can return a
     await page.waitForFunction(() => window.views === 4 && window.calls > 0)
     assert.equal(await page.getByText('active game', { exact: true }).count(), 1, 'only the dedicated page may mount the game controller')
     assert.equal(await page.evaluate(() => window.calls), 1, 'only one concurrent advance may reach RPC')
-    assert.equal(await page.locator('.dsh-tavern-game-page > .page-nav').getByRole('button', { name: '停止' }).count(), 1, 'the page bar carries stop / step back / undo')
-    assert.equal(await page.locator('.dsh-tavern-game-page > .dsh-tavern-game-mode').getByRole('button', { name: '停止' }).count(), 0, 'no loose controls over the game')
+    const buttons = page.getByRole('dialog').getByRole('button')
+    assert.deepEqual(await buttons.allTextContents(), ['返回酒馆', 'inner sheet'], 'a page that ignores GameControls keeps its own layout')
     await page.getByRole('button', { name: '返回酒馆', exact: true }).click()
     assert.equal(await page.getByRole('dialog', { name: '专属游玩页面' }).count(), 0)
     await page.getByRole('button', { name: '返回游戏页面' }).click()
@@ -107,6 +108,69 @@ test('page presentation owns one controller, hides inline views and can return a
     await page.keyboard.press('Escape')
     assert.equal(await dialog.count(), 0, 'Esc returns to the tavern')
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), '返回游戏页面', 'focus goes back to the way into the page')
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+test('page plugins can place live GameControls in their own layout', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
+  const source = await readFile(new URL('../tavern-plugin/src/client/features/reply-observer.js', import.meta.url), 'utf8')
+  const surface = source.slice(source.indexOf('function TavernGameModeSurface('), source.indexOf('function TavernComposerSlot('))
+  const browser = await chromium.launch({ channel: process.env.TAVERN_BROWSER_CHANNEL, headless: true })
+  try {
+    const page = await browser.newPage()
+    const errors = []; page.on('pageerror', e => errors.push(e.message))
+    await page.route('http://127.0.0.1/game-test', route => route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }))
+    await page.goto('http://127.0.0.1/game-test')
+    await page.addScriptTag({ content: await browserReactScript() + `
+      const React=modules.react, ReactDOM=modules['react-dom'], h=React.createElement, Boundary=p=>p.children;
+      const useTavernUiExtensions=()=>0, tavernSessionSignals={subscribe:()=>()=>{}};
+      const tavernPluginBoundary=()=>Boundary, randomId=()=>crypto.randomUUID();
+      window.calls=[]; window.submits=0;
+      const Toolbar=React.memo(({GameControls})=>h('form', { 'aria-label':'custom controls', onSubmit:e=>{e.preventDefault();window.submits++} },
+        GameControls ? h(GameControls) : 'legacy toolbar'));
+      const render=({GameControls,data,revision,advance})=>h(React.Fragment,null,
+        h('output',null,data.step+' @ '+revision),
+        h('button',{type:'button',onClick:()=>advance(null)},'advance'),
+        h(Toolbar,{GameControls}));
+      const tavernUiExtensions={gameModeView:()=>({owner:'test',page:true,render})};
+      let mode={key:'test',revision:2,cursor:1,length:2,data:{step:1}}, cancelAdvance;
+      const rpc=async (_, args, gameId)=>{
+        if(args.op==='view')return {mode};
+        window.calls.push([gameId,args.op,args.revision,args.cursor??null]);
+        if(args.op==='advance')return new Promise((_,reject)=>{cancelAdvance=reject});
+        if(args.op==='stop'){cancelAdvance(new Error('玩法已停止'));return {stopped:true};}
+        mode={...mode,revision:mode.revision+1,cursor:args.cursor,data:{step:args.cursor}};
+        return {mode};
+      };
+      ${surface}
+      modules['react-dom/client'].createRoot(document.getElementById('app')).render(h(TavernGamePage,{sessionId:'game'}));
+    ` })
+    const toolbar = page.getByRole('form', { name: 'custom controls' })
+    const stop = toolbar.getByRole('button', { name: '停止', exact: true })
+    const back = toolbar.getByRole('button', { name: '回退一步', exact: true })
+    const undo = toolbar.getByRole('button', { name: '撤销回退', exact: true })
+    await stop.waitFor()
+    assert.equal(await stop.isDisabled(), true)
+    assert.equal(await undo.isDisabled(), true)
+    await back.click()
+    await page.getByText('0 @ 3', { exact: true }).waitFor()
+    assert.equal(await back.isDisabled(), true)
+    await undo.click()
+    await page.getByText('1 @ 4', { exact: true }).waitFor()
+    assert.equal(await undo.isDisabled(), true)
+
+    await page.getByRole('button', { name: 'advance' }).click()
+    assert.equal(await back.isDisabled(), true)
+    assert.equal(await undo.isDisabled(), true)
+    await stop.click()
+    await page.getByRole('alert').filter({ hasText: '玩法已停止' }).waitFor()
+    assert.equal(await stop.isDisabled(), true)
+    assert.equal(await back.isEnabled(), true)
+    assert.equal(await page.getByText('1 @ 4', { exact: true }).count(), 1)
+    assert.deepEqual(await page.evaluate(() => ({ calls: window.calls, submits: window.submits })), {
+      calls: [['game', 'seek', 2, 0], ['game', 'seek', 3, 1], ['game', 'advance', 4, null], ['game', 'stop', 4, null]],
+      submits: 0,
+    })
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })
