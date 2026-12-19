@@ -82,6 +82,7 @@ for (const compressed of [false, true]) for (const phase of ['create', 'migrate'
     const rename = fs.rename;
     fs.rename = async (from, to) => {
       if (from.includes('.staging-')) {
+        setInterval(() => {}, 1000);
         process.send({ staged: from });
         await new Promise(() => {});
       }
@@ -101,6 +102,7 @@ for (const compressed of [false, true]) for (const phase of ['create', 'migrate'
   ])
   const staged = await readFile(message.staged)
   assert.equal(JSON.parse(compressed ? gunzipSync(staged).toString() : staged.toString()).id, 'chat')
+  assert.equal(child.exitCode, null, 'staging writer must stay alive until interrupted')
   const stopped = once(child, 'exit')
   child.kill('SIGKILL')
   await stopped
