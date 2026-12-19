@@ -5487,7 +5487,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     --mode-x: var(--mode-plain-x); --mode-y: var(--mode-plain-y); --mode-roll: var(--mode-plain-roll);
     position: absolute; inset: auto; left: calc(50% + (var(--mode-x) - var(--art-screen-w) / 2) * var(--art-u)); top: calc(50% + var(--fk-area-t) / 2 + (var(--mode-y) - var(--art-screen) / 2) * var(--art-u));
     display: block; box-sizing: content-box; width: calc(var(--mode-width) * var(--art-u)); height: auto; min-height: 0; max-height: none; margin: 0; padding: 0;
-    transform: translate(-50%, -50%) rotate(var(--mode-roll)); background: none; box-shadow: none; border: 0; border-radius: 0; clip-path: none; filter: none; }
+    transform-origin: center; transform: translate(-50%, -50%) rotate(var(--mode-roll)); background: none; box-shadow: none; border: 0; border-radius: 0; clip-path: none; filter: none; }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-mode-layout="statement"]:not(.is-film) .fork-gal-box[data-speaker-side="left"] { --mode-x: var(--mode-left-x); --mode-y: var(--mode-left-y); --mode-roll: var(--mode-left-roll); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-mode-layout="statement"]:not(.is-film) .fork-gal-box[data-speaker-side="center"] { --mode-x: var(--mode-center-x); --mode-y: var(--mode-center-y); --mode-roll: var(--mode-center-roll); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-mode-layout="statement"]:not(.is-film) .fork-gal-box[data-speaker-side="right"] { --mode-x: var(--mode-right-x); --mode-y: var(--mode-right-y); --mode-roll: var(--mode-right-roll); }
