@@ -10,6 +10,7 @@ import { plainReplyProse, writeReplyProse } from './reply-prose.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
 import { ensureMessageUid } from './message-uid.js'
 import { trimChatCompactionForTurn } from './chat-compaction.js'
+import { advanceStoryRevision } from './story-timeline.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -479,6 +480,12 @@ export function deleteTavernHelperMessages(chat, messageIds) {
     if (id >= 0 && id < messages.length) removed.add(id)
   }
   if (!removed.size) return { deleted: [], worldSelection: null }
+  if (chat.timeline?.schemaVersion === 1 && [...removed].some(index => ['user', 'assistant'].includes(messages[index]?.role))) {
+    // A Helper-only floor still advances the Helper lifecycle, while deleting
+    // a story floor also invalidates background work prepared from that story.
+    chat.timeline = { ...chat.timeline }
+    advanceStoryRevision(chat.timeline)
+  }
 
   // Preserve the active MVU world when structural deletion removes the floor holding it.
   let activeWorld = { position: null, swipe: 0, messageUid: null, world: { variables: {}, ...(chat.posture !== undefined ? { posture: chat.posture } : {}) } }

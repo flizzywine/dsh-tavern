@@ -59,3 +59,59 @@ test('manual policy bypasses summary history but enabled policies and running re
   await h.run()
   assert.ok(reads>beforeRecovery)
 })
+
+test('deferred settlement releases maintenance without rereading the whole Chat or resubmitting the delivery', { timeout: 2000 }, async () => {
+  const h = fixture()
+  h.activity = { phase: 'pending', role: 'settlement', operationId: 'round' }
+  let readChats = 0, settlements = 0
+  const read = h.deps.readChat
+  h.deps.readChat = (...args) => { readChats++; return read(...args) }
+  h.deps.settle = async id => {
+    assert.equal(id, 'chat')
+    settlements++
+    const timeline = h.chat.timeline
+    timeline.operations = { wait: { role: 'settlement', status: 'deferred', roundOperationId: 'round', basedOn: { branchId: 'main', revision: 0 } } }
+    timeline.revision = 0
+  }
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await h.run({ manual: true })).status, 'deferred')
+    assert.equal(h.blocked(), false)
+  }
+  assert.equal(settlements, 1)
+  assert.equal(readChats, 0)
+  h.activity = { phase: 'idle' }
+  assert.equal((await h.run({ manual: true })).status, 'completed')
+})
+
+test('a receipt write failure releases the durable lock and retains completed sides for manual retry', async () => {
+  const h = fixture()
+  const update = h.deps.updateChat
+  h.deps.updateChat = async (id, mutate) => update(id, chat => {
+    const next = mutate(chat)
+    if (next?.contextCompaction?.operation?.foreground?.status === 'succeeded' && h.failWrite) {
+      h.failWrite = false
+      throw new Error('receipt write failed')
+    }
+    return next
+  })
+  h.failWrite = true
+  h.fail = 'background'
+  await assert.rejects(h.run({ manual: true }), /receipt write failed/)
+  assert.equal(h.blocked(), false)
+  assert.equal(h.chat.contextCompaction.operation.status, 'partial')
+  assert.equal(h.chat.contextCompaction.operation.foreground.status, 'succeeded')
+  h.fail = ''
+  assert.equal((await h.run({ manual: true })).status, 'completed')
+  assert.deepEqual(h.calls, ['foreground', 'background', 'background'])
+})
+
+test('a legacy fork discards a running receipt that addresses the source foreground', async () => {
+  const h = fixture()
+  h.chat.contextCompaction = { operation: { id: 'source-operation', status: 'running', foregroundSessionId: 'source-front',
+    foreground: { status: 'pending' }, background: { status: 'dispatching', before: 2 }, backgroundSessionId: 'source-worker' } }
+  h.deps.recover = async () => assert.fail('foreign compaction targets must never be opened')
+  assert.equal(await h.run(), null)
+  assert.equal(h.chat.contextCompaction.operation, null)
+  assert.equal(h.blocked(), false)
+  assert.deepEqual(h.calls, [])
+})

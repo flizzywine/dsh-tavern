@@ -19,6 +19,7 @@ import { exportSillyTavernWorldBook, inspectWorldBookDocument, updateWorldBookDo
 import { worldbookContentDigest } from './worldbook-version.js'
 import { cardContentDigest } from './play-card-snapshots.js'
 import { applyChatPluginData, validateChatPluginRequest, assertPluginJson } from './tavern-chat-plugin-data.js'
+import { advanceStoryRevision } from './story-timeline.js'
 import {
   appendTavernHelperMessages,
   deleteTavernHelperMessages,
@@ -454,16 +455,14 @@ export function createTavernScriptHostAdapter(options = {}) {
         return next
       }))
     }
-    let before
-    if (canPatchChat(chat, sessionId)) {
-      const rows = new Map()
-      for (const patch of Array.isArray(patches) ? patches : []) {
-        if (!patch || typeof patch !== 'object') continue
-        const index = normalizeMessageId(chat.messages || [], patch.message_id)
-        if (!rows.has(index)) rows.set(index, structuredClone(chat.messages[index]))
-      }
-      before = { rows, header: structuredClone({ macroState: chat.macroState, mvu: chat.mvu }) }
+    const patchable = canPatchChat(chat, sessionId)
+    const rows = new Map()
+    for (const patch of Array.isArray(patches) ? patches : []) {
+      if (!patch || typeof patch !== 'object') continue
+      const index = normalizeMessageId(chat.messages || [], patch.message_id)
+      if (!rows.has(index)) rows.set(index, structuredClone(chat.messages[index]))
     }
+    const before = { rows, header: patchable ? structuredClone({ macroState: chat.macroState, mvu: chat.mvu }) : null }
     const updated = replaceTavernHelperMessages(chat, patches, await replyProjection(chat))
     for (const { messageId } of updated) if (layOpeningStartValues(chat, { type: 'message', messageId })) break
     if (!settlement.isVariableEdit(sessionId) && chat.mvu?.owner === 'official') {
@@ -474,14 +473,21 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     const transactional = await transactionResult(sessionId, updated, true, eventId)
     if (transactional !== null) return transactional
+    if (!patchable && [...rows].some(([index, original]) => !sameChatMessageStory(original, chat.messages[index]))) advanceStoryRevision(chat.timeline)
     const outcome = await withConflictFallback(sessionId, expectedLifecycleRevision, () =>
-      before ? saveHelperMessageChanges(sessionId, chat, before, eventId) : options.writeChat(chat, { source: 'tavern-helper.messages' })
+      patchable ? saveHelperMessageChanges(sessionId, chat, before, eventId) : options.writeChat(chat, { source: 'tavern-helper.messages' })
     )
     if (!outcome.ok) return outcome.stale
     return { updated: true, targets: updated, context: await fullContext(outcome.value || chat) }
   }
 
   async function saveHelperMessageChanges(sessionId, chat, before, eventId) {
+    const advance = (base, pending) => {
+      if (!pending.some(({ path }) => path[0] === 'messages' && ['text', 'sourceText', 'swipes', 'swipeId'].includes(path[2]))) return pending
+      const timeline = { ...base.timeline }
+      advanceStoryRevision(timeline)
+      return pending.concat(diffJson(base.timeline || {}, timeline).map(change => ({ ...change, path: ['timeline', ...change.path] })))
+    }
     const changes = helperMessageChanges(before, chat)
     const resetCaptures = [...before.rows]
       .filter(([i, original]) => !sameChatMessageStory(original, chat.messages[i]) || (original.displayRuntime !== undefined && chat.messages[i].displayRuntime === undefined))
@@ -491,7 +497,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       .filter(i => { const row = rowAt(i); return row.displayRuntime !== undefined && sameChatMessageStory(before.rows.get(i), row) })
       .map(i => ({ op: 'delete', path: ['messages', i, 'displayRuntime'] }))
     const receipt = await commitChatFields(options.patchChat, chat.id, metadata, async attempt => {
-      if (attempt === 0) return { revision: chat._storageRevision, changes: changes.concat(captureDeletes(i => before.rows.get(i))) }
+      if (attempt === 0) return { revision: chat._storageRevision, changes: advance(chat, changes).concat(captureDeletes(i => before.rows.get(i))) }
       const latest = await resolveChat(sessionId)
       metadata.assertCurrent()
       if (!sameChatScope(latest, chat)) throw messageConflict()
@@ -503,7 +509,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       }
       const pending = rebaseChatChanges(changes, helperMessageChanges(before, latest))
       if (!pending) throw messageConflict()
-      return { revision: latest._storageRevision, changes: pending.concat(captureDeletes(i => latest.messages[i])) }
+      return { revision: latest._storageRevision, changes: advance(latest, pending).concat(captureDeletes(i => latest.messages[i])) }
     })
     if (!receipt) throw messageConflict()
     if (receipt.rebased) return resolveChat(sessionId)

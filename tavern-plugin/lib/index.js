@@ -2848,7 +2848,7 @@ export async function apply(ctx, config) {
   ctx.on('agent/disposed', agent => { if (agent?.id) foregroundSessionReaper.forget(agent.id) })
 
   const foregroundSessionRotation = createForegroundSessionRotation({
-    chats: { forSession: chatForSession, update: updateChat },
+    chats: { forSession: chatForSession, read: chatPersistence.readReadOnly, update: updateChat },
     conversationRegistry,
     sessions: sessionStore,
     agents: agentRegistry,

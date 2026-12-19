@@ -68,6 +68,14 @@ export function forkConversationChat(source, options = {}) {
   delete chat.regenRecovery
   delete chat.regenInProgress
   delete chat.failedRegenerationTarget
+  // Host session leases, maintenance receipts and pending work belong to the source.
+  delete chat.backgroundHistoryIds
+  delete chat.contextCompaction
+  delete chat.rollbackUndo
+  delete chat.taskMailbox
+  delete chat.foregroundFrames
+  delete chat.retiredForegroundSessionIds
+  delete chat.retiredForegroundOwner
   // A fork never inherits a half-replaced round; its copy of the reply is final.
   delete chat.replacingDshTurns
   chat.id = targetChatId
