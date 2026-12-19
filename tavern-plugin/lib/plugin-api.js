@@ -298,7 +298,8 @@ export function createTavernPluginApi(deps) {
     foreground: deps.projectGameForeground,
     cardGameModeOf: deps.cardGameModeOf,
     isCardScoped: async owner => Boolean(await accessScope(owner)),
-    changed: gameId => deps.publishState?.(gameId, '@tavern', 'game-mode')
+    // The signal stream coalesces by kind. A progress tick must leave the last node change observable.
+    changed: (gameId, change) => deps.publishState?.(gameId, '@tavern', change === 'progress' ? 'game-mode-progress' : 'game-mode')
   })
 
   const taskExecution = createPluginTaskExecution({

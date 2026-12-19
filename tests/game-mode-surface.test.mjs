@@ -175,6 +175,83 @@ test('page plugins can place live GameControls in their own layout', { skip: !pr
   } finally { await browser.close() }
 })
 
+test('page, inline and stage views show progress while notifications outpace reads', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
+  const source = await readFile(new URL('../tavern-plugin/src/client/features/reply-observer.js', import.meta.url), 'utf8')
+  const surface = source.slice(source.indexOf('function TavernGameModeSurface('), source.indexOf('function TavernComposerSlot('))
+  const browser = await chromium.launch({ channel: process.env.TAVERN_BROWSER_CHANNEL, headless: true })
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setContent('<div id="app"></div><output id="stage"></output>')
+    await page.addScriptTag({ content: await browserReactScript() + `
+      const React = modules.react, ReactDOM = modules['react-dom'], h = React.createElement;
+      const ids = ['page', 'inline', 'stage'], listeners = new Map(), Boundary = p => p.children;
+      const useTavernUiExtensions = () => 0, tavernPluginBoundary = () => Boundary;
+      const tavernSessionSignals = { subscribe(id, kind, changed) {
+        const key = id + ':' + kind;
+        if (!listeners.has(key)) listeners.set(key, new Set());
+        listeners.get(key).add(changed);
+        return () => listeners.get(key).delete(changed);
+      } };
+      const publish = name => ids.forEach(id => listeners.get(id + ':plugin-state:@tavern:' + name)?.forEach(changed => changed()));
+      window.seen = Object.fromEntries(ids.map(id => [id, []]));
+      window.reads = Object.fromEntries(ids.map(id => [id, { active: 0, max: 0 }]));
+      let progress, revision = 1;
+      const renderProgress = ({ gameId, progress, revision }) => {
+        if (progress && window.seen[gameId].at(-1) !== progress.step) window.seen[gameId].push(progress.step);
+        return gameId + ' ' + (progress ? progress.step : 'waiting') + ' @ ' + revision;
+      };
+      const render = p => h('output', { id: p.gameId }, renderProgress(p));
+      const views = {
+        page: { owner: 'test', page: true, render },
+        inline: { owner: 'test', render },
+        stage: { owner: 'test', page: true, render, stage: { scene: () => ({}) } },
+      };
+      const tavernUiExtensions = { gameModeView: id => views[id] };
+      const tavernStageLeases = {
+        subscribe: () => () => {}, attached: id => id === 'stage', release() {},
+        publish(id, lease) { document.getElementById(id).textContent = renderProgress(lease.props); },
+      };
+      const rpc = async (_, args, id) => {
+        if (args.op !== 'view') throw new Error('Unexpected ' + args.op);
+        const mode = { key: id, cursor: 0, length: 1, revision, data: {},
+          busy: progress !== undefined, progress: progress === undefined ? undefined : { step: progress } };
+        const reads = window.reads[id];
+        reads.max = Math.max(reads.max, ++reads.active);
+        if (window.timer) await new Promise(resolve => setTimeout(resolve, 170));
+        reads.active--;
+        return { mode };
+      };
+      ${surface}
+      const root = modules['react-dom/client'].createRoot(document.getElementById('app'));
+      root.render(h(React.Fragment, null, ids.map(id =>
+        h(TavernGameModeSurface, { key: id, sessionId: id, pageHost: id !== 'inline' }))));
+      window.startProgress = () => {
+        const tick = () => { progress = (progress ?? 0) + 1; publish('game-mode-progress'); };
+        window.timer = setInterval(tick, 80);
+        tick();
+      };
+      window.finishProgress = () => {
+        clearInterval(window.timer);
+        window.timer = null;
+        progress = undefined; revision++;
+        publish('game-mode');
+      };
+    ` })
+    for (const id of ['page', 'inline', 'stage']) await page.getByText(id + ' waiting @ 1', { exact: true }).waitFor()
+    await page.evaluate(() => window.startProgress())
+    await page.waitForFunction(() => Object.values(window.seen).every(steps => steps.length >= 3), null, { timeout: 5000 })
+    const during = await page.evaluate(() => ({ seen: window.seen, streaming: Boolean(window.timer), maxReads: Object.values(window.reads).map(x => x.max) }))
+    assert.equal(during.streaming, true)
+    for (const steps of Object.values(during.seen)) assert.deepEqual(steps, [...steps].sort((a, b) => a - b))
+    assert.deepEqual(during.maxReads, [1, 1, 1])
+    await page.evaluate(() => window.finishProgress())
+    for (const id of ['page', 'inline', 'stage']) await page.getByText(id + ' waiting @ 2', { exact: true }).waitFor()
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
 test('a game page opens only scoped role agents in the host top layer', { skip: !process.env.TAVERN_BROWSER_CHANNEL }, async () => {
   const readClient = file => readFile(new URL('../tavern-plugin/src/client/features/' + file, import.meta.url), 'utf8')
   const [source, subagents, inlineField, navigation, stageBridge, css, react] = await Promise.all([
@@ -228,9 +305,10 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
       const tavernPluginAllowed = () => scoped, useTavernCardPluginScopes = () => null;
       let extensionVersion = 0;
       const useTavernUiExtensions = () => React.useSyncExternalStore(subscribe(extensionListeners), () => extensionVersion);
-      const tavernSessionSignals = { subscribe(id, _kind, changed) {
-        if (!gameListeners.has(id)) gameListeners.set(id, new Set());
-        return subscribe(gameListeners.get(id))(changed);
+      const tavernSessionSignals = { subscribe(id, kind, changed) {
+        const key = id + ':' + kind;
+        if (!gameListeners.has(key)) gameListeners.set(key, new Set());
+        return subscribe(gameListeners.get(key))(changed);
       } };
       const tavernPluginBoundary = () => Boundary;
       window.handles = {}; window.renders = 0; window.menuEscapes = 0; window.writes = [];
@@ -262,7 +340,7 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
         'game-a': mode(1, 4, ['alice', 'misplaced', ...crew.map(row => row.id)]),
         'game-b': mode(1, 4, ['bob']),
       };
-      const publish = id => gameListeners.get(id).forEach(changed => changed());
+      const publish = (id, kind = 'game-mode') => gameListeners.get(id + ':plugin-state:@tavern:' + kind).forEach(changed => changed());
       const rpc = async (_, args, id) => {
         if (args.op === 'view') {
           const snapshot = modes[id];
@@ -291,6 +369,7 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
         window.unmountPeer = () => { peerRoot.unmount(); peer.remove(); };
       };
       window.queueDelayedRead = () => { window.delayView = true; publish(list.current); };
+      window.refreshProgress = () => publish(list.current, 'game-mode-progress');
       window.refreshRegistration = () => { view = { ...view }; extensionVersion++; extensionListeners.forEach(changed => changed()); };
       window.switchGame = () => {
         list = { ...list, current: 'game-b' };
@@ -385,11 +464,14 @@ test('a game page opens only scoped role agents in the host top layer', { skip: 
     // surface would. Drive their real click handlers independently.
     await primaryOpener.evaluate(node => node.click())
     await modal.getByText('Bob from B', { exact: true }).waitFor()
+    await page.evaluate(() => window.refreshProgress())
+    assert.equal(await modal.getByText('Bob from B', { exact: true }).count(), 1)
     await page.evaluate(() => window.queueDelayedRead())
     await modal.waitFor({ state: 'hidden' })
     await peer.getByRole('button', { name: '回退一步' }).evaluate(node => node.click())
     await peer.getByText('game-b @ 5', { exact: true }).waitFor()
     assert.equal(await primaryOpener.count(), 0)
+    await page.evaluate(() => window.refreshProgress())
     await page.evaluate(() => {
       window.oldRead = window.releaseView;
       window.delayView = true;

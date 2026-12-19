@@ -432,7 +432,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, modelTex
           run.progress = json(value)
           if (progressTimer === null) progressTimer = setTimeout(() => {
             progressTimer = null
-            if (active && !signal.aborted) changed(gameId)
+            if (active && !signal.aborted) changed(gameId, 'progress')
           }, 80)
         } : undefined
         const { agent, accept, checkpoints } = actorDraft(gameId, provider, doc, signal)

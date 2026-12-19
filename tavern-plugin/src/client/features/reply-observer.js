@@ -92,17 +92,15 @@
 				const readGeneration = React.useRef(0);
 				const [requestedGeneration, setRequestedGeneration] = React.useState(0);
 				React.useEffect(function () {
-					let disposed = false, reading = false;
+					let disposed = false, reading = false, dirty = false;
 					async function refresh() {
 						if (disposed) return;
-						// Even a view already in flight can predate this notification.
-						readGeneration.current++;
-						if (props.pageHost) setRequestedGeneration(readGeneration.current);
+						dirty = true;
 						if (reading) return;
 						reading = true;
-						let generation;
 						do {
-							generation = readGeneration.current;
+							dirty = false;
+							const generation = readGeneration.current;
 							const action = appliedAction.current;
 							const isCurrent = () => !disposed && generation === readGeneration.current && action === appliedAction.current;
 							try {
@@ -114,12 +112,21 @@
 							} catch (e) {
 								if (isCurrent()) setError(e.message);
 							}
-						} while (!disposed && generation !== readGeneration.current);
+						} while (!disposed && dirty);
 						reading = false;
 					}
-					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', refresh, undefined, refresh);
-					refresh();
-					return function () { disposed = true; stop(); };
+					function invalidate() {
+						if (disposed) return;
+						// Node changes can retire panels and action receipts. Progress
+						// just queues the next read while the in-flight view stays useful.
+						readGeneration.current++;
+						if (props.pageHost) setRequestedGeneration(readGeneration.current);
+						void refresh();
+					}
+					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', invalidate, undefined, invalidate);
+					const stopProgress = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode-progress', refresh);
+					invalidate();
+					return function () { disposed = true; stop(); stopProgress(); };
 				}, [sessionId, extensionsVersion, props.pageHost]);
 				// strict: a refusal rejects with its reason instead of answering false (the card's own pages, DshCardPage.advance).
 				async function act(input, strict) {
