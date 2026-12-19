@@ -622,7 +622,8 @@ test('createForegroundSessionReaper 自动卸载非活跃前台长会话，并�
 })
 
 for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notification', 'notification with edit', 'rollback notification',
-  'late turn', 'late native turn', 'late saved turn', 'late commit guard']) test(`foreground rotation preserves story and leases (${failAt ?? 'success'})`, async t => {
+  'late turn', 'late native turn', 'late saved turn', 'late commit guard', 'two link publication errors',
+  'after files guard', 'after SQLite guard', 'after compatible guard', 'after journal guard']) test(`foreground rotation preserves story and leases (${failAt ?? 'success'})`, async t => {
   const native = await loadNativeDshSession()
   if (!native) return t.skip('需要原生 DSH Session 运行时')
   const { Session, validateStoredEvents } = native
@@ -657,7 +658,8 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
   }
   for (let turn = 2; turn <= 21; turn++) appendOldTurn(turn)
 
-  const journal = createChatJournalStore({ dataRoot, newConversations: true, conversationFormat: 3 })
+  const legacy = failAt === 'after journal guard' || failAt === 'after compatible guard'
+  const journal = createChatJournalStore({ dataRoot, newConversations: !legacy, conversationFormat: failAt === 'after files guard' ? 2 : 3 })
   const persistence = createChatPersistence({ store: journal, now: () => 1 })
   t.after(() => journal.closeAll())
   await persistence.write({
@@ -684,10 +686,19 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
     },
     rollbackUndo: { version: 1, ready: true }
   })
+  if (failAt === 'after compatible guard') assert.equal((await journal.migrateCompatibility('chat-1', { force: true })).status, 'compatible')
   let linksDoc = { 'fg-old': 'chat-1' }
   let indexDoc = { chats: [{ id: 'chat-1', sessionId: 'fg-old', title: '冒险物语', mode: 'story', createdAt: 1000 }] }
   let fault = failAt
   async function checkBindingWrite(part) {
+    if (part === 'links' && fault === 'two link publication errors') {
+      fault = 'second link failure'
+      throw new Error('first link failure')
+    }
+    if (part === 'links' && fault === 'second link failure') {
+      fault = null
+      throw new Error('second link failure')
+    }
     if (fault === 'concurrent edit' && part === 'index') {
       await persistence.update('chat-1', current => ({ ...current, title: '并发修改的标题' }))
       fault = 'index'
@@ -735,8 +746,29 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
   })
 
   const footprint = createGameFootprint({ dataRoot, sessionsRoot })
+  const afterGuard = failAt?.startsWith('after ')
+  let lateAdmission
   const writes = createChatWrites({
     persistence: { ...persistence, update(id, mutation, metadata) {
+      if (afterGuard && metadata.assertCurrent) {
+        let checks = 0
+        return persistence.update(id, mutation, { ...metadata, assertCurrent() {
+          metadata.assertCurrent()
+          if (++checks !== (legacy ? 1 : 2)) return
+          // Enter after the storage adapter's last check has returned.
+          lateAdmission = Promise.resolve().then(() => {
+            assert.throws(() => oldSession.append('agent/inbox/spliced', { target: 'next-turn', start: 0,
+              inserted: [{ id: 'late-user-input', role: 'user', content: [{ type: 'text', text: '迟到的输入' }], source: { kind: 'user' } }] }), /正在换轨/)
+            const unrelated = Session.create('parallel-session')
+            ensureSessionSystemHead(unrelated)
+            releaseOpeningTurn(unrelated)
+            unrelated.append('turn/start', { turn: 2 })
+            assert.equal(sessionScanState(unrelated).openTurn, 2)
+            try { appendOldTurn(22); return null }
+            catch (error) { return error }
+          })
+        } })
+      }
       if (fault !== 'late commit guard' || !metadata.assertCurrent) return persistence.update(id, mutation, metadata)
       let checks = 0
       return persistence.update(id, mutation, { ...metadata, assertCurrent() {
@@ -754,6 +786,9 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
       }
     },
     async syncSummary(chat) {
+      if (fault === 'two link publication errors' && chat?.sessionId === 'fg-new') {
+        await persistence.update('chat-1', current => ({ ...current, title: '并发提交' }))
+      }
       if (fault !== 'notification with edit' || chat?.sessionId !== 'fg-new') return
       await persistence.update('chat-1', current => {
         current.title = '并发修改的标题'
@@ -765,6 +800,7 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
     },
     publish() {}, syncTemplates() {}, queueCompaction() {}
   })
+
   const creationStarted = Promise.withResolvers(), finishCreation = Promise.withResolvers()
   const lateDuringCreate = ['late turn', 'late native turn', 'late saved turn'].includes(failAt)
   const rotation = createForegroundSessionRotation({
@@ -799,6 +835,17 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
     sessionSignals: { publish(id, payload) { signals.push([id, payload.kind, payload.sessionId]) } }
   })
 
+  if (failAt === 'two link publication errors') {
+    await assert.rejects(rotation.rotate('fg-old'), /first link failure/)
+    assert.equal(fault, null)
+    assert.equal((await registry.resolve('fg-new'))?.title, '并发提交')
+    assert.deepEqual(linksDoc, { 'fg-new': 'chat-1' })
+    assert.equal(await registry.resolve('fg-old'), undefined)
+    assert.ok(liveSessions.has('fg-new') && liveSessions.has('fg-old'))
+    await access(path.join(sessionsRoot, 'proj-1', 'fg-old'))
+    return
+  }
+
   const rolledBack = ['index', 'links', 'rollback notification'].includes(failAt)
   if (rolledBack) {
     const before = await persistence.read('chat-1')
@@ -813,7 +860,7 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
   }
   const lateTurn = lateDuringCreate || failAt === 'late commit guard'
   if (lateTurn) {
-    const rejected = assert.rejects(rotation.rotate('fg-old'), /换轨准备期间.*变化/)
+    const rejected = assert.rejects(rotation.rotate('fg-old'), /换轨准备期间.*变化|前台会话正在换轨/)
     if (lateDuringCreate) {
       await creationStarted.promise
       try {
@@ -829,6 +876,7 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
       } finally { fault = null; finishCreation.resolve() }
     }
     await rejected
+    if (failAt === 'late commit guard') appendOldTurn(22)
     assert.equal((await registry.resolve('fg-old')).sessionId, 'fg-old')
     assert.equal(await registry.resolve('fg-new'), undefined)
     assert.equal(indexDoc.chats[0].sessionId, 'fg-old')
@@ -839,6 +887,11 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
     releasedBg.length = 0
   }
   const result = await rotation.rotate('fg-old')
+  if (afterGuard) {
+    assert.match((await lateAdmission)?.message ?? '', /正在换轨/)
+    assert.equal(sessionScanState(oldSession).lastTurnEnd, 21)
+    appendOldTurn(22) // A released lease does not change the native Session class.
+  }
   assert.equal(result.rotated, true)
   assert.equal(result.previousSessionId, 'fg-old')
   assert.equal(result.sessionId, 'fg-new')

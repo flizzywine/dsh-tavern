@@ -37,6 +37,74 @@ function memoryStore(seed = {}) {
   }
 }
 
+test('canonical recovery requires a live Chat and a proven retired link when the Chat is already linked', async () => {
+  const rotated = { id: 'game', sessionId: 'next', retiredForegroundOwner: 'game', retiredForegroundSessionIds: ['retired'], messages: [] }
+  const other = { id: 'other', sessionId: 'other-live', messages: [] }
+  const store = memoryStore({ links: { retired: 'game', gameAlias: 'game', otherAlias: 'other', 'other-live': 'other' },
+    index: { chats: [{ id: 'game', sessionId: 'before-index-sync' }] }, chats: { game: rotated, other } })
+  const registry = createTavernConversationRegistry({ store: store.adapter })
+  assert.equal(await registry.resolve('next'), undefined)
+  await registry.sync(rotated)
+  assert.equal(await registry.resolve('retired'), undefined)
+  assert.equal((await registry.resolve('next'))?.id, 'game', 'a previously cached miss must notice the canonical session in the updated index')
+  assert.equal((await registry.resolve('gameAlias'))?.id, 'game')
+  assert.equal((await registry.resolve('other-live'))?.id, 'other')
+  assert.deepEqual(store.snapshot().links, { next: 'game', gameAlias: 'game', otherAlias: 'other', 'other-live': 'other' })
+
+  for (const id of ['other-live', 'otherAlias']) {
+    const changedGame = { ...rotated, sessionId: id }
+    await store.adapter.writeChat(changedGame)
+    await registry.sync(changedGame)
+    assert.equal((await registry.resolve(id))?.id, 'other')
+    await assert.rejects(registry.rebindSession(changedGame, 'next', id), /已绑定其他对话/)
+    assert.equal(store.snapshot().links[id], 'other')
+  }
+  await registry.sync({ ...rotated, sessionId: 'bogus-index-target' })
+  assert.equal(await registry.resolve('bogus-index-target'), undefined)
+  assert.equal(store.snapshot().links['bogus-index-target'], undefined)
+})
+
+test('rebind keeps the title synchronized by another registry with the same on-disk index', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createProfileDataStore } = await import('../tavern-plugin/lib/profile-data-store.js')
+  const dataRoot = await mkdtemp(join(tmpdir(), 'tavern-rebind-index-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const data = createProfileDataStore({ dataRoot })
+  const diskIndex = createConversationIndexStore({ dataRoot, store: data })
+  const chat = { id: 'game', sessionId: 'previous', title: 'old title', _storageRevision: 1, updatedAt: 1, messages: [],
+    timeline: { participants: { background: { sessionId: 'historic-worker' } } } }
+  const store = {
+    ...diskIndex,
+    readChat: id => data.readJson(`chats/${id}.json`),
+    writeChat: value => data.writeJson(`chats/${value.id}.json`, value),
+    removeChat: id => data.remove(`chats/${id}.json`)
+  }
+  const other = createTavernConversationRegistry({ store })
+  await other.publish(chat)
+  const rotated = { ...chat, sessionId: 'next', _storageRevision: 2, timeline: { participants: {} } }
+  await store.writeChat(rotated)
+  const reachedIndex = Promise.withResolvers(), continueRebind = Promise.withResolvers()
+  const registry = createTavernConversationRegistry({ store: { ...store, async updateIndex(mutate) {
+    reachedIndex.resolve()
+    await continueRebind.promise
+    return diskIndex.updateIndex(mutate)
+  } } })
+  const rebinding = registry.rebindSession(rotated, 'previous', 'next')
+  await reachedIndex.promise
+  try {
+    const renamed = { ...rotated, title: 'new title', _storageRevision: 3 }
+    await store.writeChat(renamed)
+    await other.sync(renamed)
+  } finally { continueRebind.resolve() }
+  await rebinding
+  const [row] = await registry.list()
+  assert.equal(row.title, 'new title')
+  assert.deepEqual(row.backgroundHistoryIds, ['historic-worker'])
+  assert.equal((await diskIndex.readIndex()).chats[0].sessionId, 'next')
+})
+
 test('后台轮换写入轻量索引，恢复旧后台后重新成为当前，列表不加载历史', async () => {
   const store = memoryStore({ links: { front: 'game' } })
   const registry = createTavernConversationRegistry({ store: store.adapter })

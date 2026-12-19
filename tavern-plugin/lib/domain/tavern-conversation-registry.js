@@ -3,6 +3,7 @@ import { currentBackgroundSessionId, referencedBackgroundSessionIds } from './ba
 import { isScopedMessages } from './scoped-messages.js'
 import { isStoryFloor } from './story-transcript.js'
 import { stripHtmlMarkup } from './html-strip.js'
+import { ownedRetiredForegroundSessions } from './game-footprint.js'
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
@@ -165,9 +166,19 @@ function chatSummary(chat, preservedLastOpenedAt = 0, preservedPreview = undefin
   }
 }
 
+function refreshedChatSummary(chat, current, preview, options) {
+  const summary = chatSummary(chat, current?.lastOpenedAt, preview ?? current?.preview, options)
+  if ((current?.preview?.storageRevision ?? -1) > (summary.preview?.storageRevision ?? -1)) summary.preview = current.preview
+  const previousIds = [...(current?.backgroundHistoryIds || []), current?.backgroundSessionId,
+    ...(summary.backgroundHistoryIds || []), ...referencedBackgroundSessionIds(chat)]
+    .filter(id => typeof id === 'string' && id && id !== summary.backgroundSessionId)
+  if (previousIds.length) summary.backgroundHistoryIds = [...new Set(previousIds)].slice(-200)
+  return summary
+}
+
 // What a recovery scan saw: every indexed chat and every link. Cheap next to reading chats.
 function stampOf(index, links) {
-  return chatRows(index).map(row => str(row.id)).join('\n') + '\u0000' + Object.entries(links).map(([key, value]) => key + '=' + value).join('\n')
+  return chatRows(index).map(row => str(row.id) + '=' + str(row.sessionId)).join('\n') + '\u0000' + Object.entries(links).map(([key, value]) => key + '=' + value).join('\n')
 }
 
 function sameStringArray(a, b) {
@@ -220,6 +231,20 @@ export function createTavernConversationRegistry(options = {}) {
     return normalizeLinks(await store.readLinks())
   }
 
+  const readAuthoritativeChat = id => typeof store.readChatReadOnly === 'function' ? store.readChatReadOnly(id) : store.readChat(id)
+  async function readBinding(id) {
+    const selected = await store.readChatSlice?.(id, [], [
+      'id', 'sessionId', 'retiredForegroundSessionIds', 'retiredForegroundOwner', 'forkedFrom', 'importedSave'
+    ])
+    return selected?.chat ?? readAuthoritativeChat(id)
+  }
+
+  async function isRetiredLink(chatId, sessionId, projection) {
+    if (!projection.sessionId || projection.sessionId === sessionId) return false
+    const binding = Object.hasOwn(projection, 'retiredForegroundSessionIds') ? projection : await readBinding(chatId)
+    return !!binding && ownedRetiredForegroundSessions(binding).includes(sessionId)
+  }
+
   async function resolve(sessionId) { return resolveUsing(sessionId, id => store.readChat(id)) }
   async function resolveReadOnly(sessionId) {
     return resolveUsing(sessionId, id => typeof store.readChatReadOnly === 'function' ? store.readChatReadOnly(id) : store.readChat(id))
@@ -254,7 +279,7 @@ export function createTavernConversationRegistry(options = {}) {
     const links = normalizeLinks(await store.readLinks())
     if (typeof links[id] === 'string') {
       const mapped = await readChat(links[id])
-      if (mapped !== undefined) return mapped
+      if (mapped !== undefined) return await isRetiredLink(links[id], id, mapped) ? undefined : mapped
     }
     const scanned = missing.get(id)
     if (scanned !== undefined && scanned === stampOf(await store.readIndex(), links)) return undefined
@@ -265,7 +290,7 @@ export function createTavernConversationRegistry(options = {}) {
       if (typeof current[id] === 'string') {
         const mapped = await readChat(current[id])
         if (mapped !== undefined) {
-          found = mapped
+          if (!await isRetiredLink(current[id], id, mapped)) found = mapped
           return undefined
         }
         delete current[id]
@@ -273,20 +298,26 @@ export function createTavernConversationRegistry(options = {}) {
       }
       const index = await store.readIndex()
       stamp = stampOf(index, current)
-      // Published links already own these chats (including intentional aliases).
-      // Only unlinked records need recovery; a new Session must not materialize
-      // every historical game while holding the shared links write lock.
+      // A linked Chat may still need its canonical foreground published after
+      // rotation. Probe it only when the index names this exact Session.
       const linkedChatIds = new Set(Object.values(current).filter(value => typeof value === 'string'))
       for (const item of chatRows(index)) {
-        if (linkedChatIds.has(item.id)) continue
         // A row that already names its Session skips the file; rows written before
         // summaries carried it still get one read and are rewritten by the next sync.
         const declared = typeof item.sessionId === 'string' ? item.sessionId : null
-        if (declared !== null && declared !== id) continue
+        if (isDeleted(item.id) || (declared !== null && declared !== id)) continue
+        let retiredLinks = []
+        if (linkedChatIds.has(item.id)) {
+          if (declared !== id) continue
+          const binding = await readBinding(item.id)
+          if (binding?.id !== item.id || binding.sessionId !== id) continue
+          retiredLinks = ownedRetiredForegroundSessions(binding).filter(oldId => current[oldId] === item.id)
+          if (!retiredLinks.length) continue
+        }
         const chat = await readChat(item.id)
-        if (chat === undefined || linkedChatIds.has(chat.id)) continue
-        if (str(chat.sessionId) === id) {
-          current[id] = chat.id
+        if (chat?.id === item.id && str(chat.sessionId) === id && !isDeleted(item.id)) {
+          for (const oldId of retiredLinks) delete current[oldId]
+          current[id] = item.id
           found = chat
           return current
         }
@@ -350,11 +381,8 @@ export function createTavernConversationRegistry(options = {}) {
       if (isDeleted(chat.id)) return undefined
       const rows = chatRows(index)
       const current = rows.find(item => item && item.id === str(chat.id))
-      summary = chatSummary(chat, current?.lastOpenedAt, projected ?? current?.preview, options)
-      if ((current?.preview?.storageRevision ?? -1) > (summary.preview?.storageRevision ?? -1)) summary.preview = current.preview
+      summary = refreshedChatSummary(chat, current, projected, options)
       previewChanged = summary.preview?.latest === true && !samePreviewContent(current?.preview, summary.preview)
-      const previousIds = [...(current?.backgroundHistoryIds || []), current?.backgroundSessionId, ...referencedBackgroundSessionIds(chat)].filter(id => typeof id === 'string' && id && id !== summary.backgroundSessionId)
-      if (previousIds.length) summary.backgroundHistoryIds = [...new Set(previousIds)].slice(-200)
       if (sameSummary(current, summary)) return undefined
       return { ...index, chats: rows.filter(item => !item || item.id !== summary.id).concat([summary]) }
     })
@@ -545,18 +573,27 @@ export function createTavernConversationRegistry(options = {}) {
     if (!chatId || !nextId) throw new Error('换绑会话缺少有效编号')
     // Keep the old link usable until the sidebar projection has been written.
     // The Chat remains authoritative throughout the transition.
-    await store.updateIndex(index => {
+    let authoritative
+    await store.updateIndex(async index => {
       if (isDeleted(chatId)) throw new Error('对话已删除，不能换绑会话')
+      // Re-read inside the index transaction. A concurrent sync may already
+      // have published a newer title or preview using this same session id.
+      authoritative = await readAuthoritativeChat(chatId)
+      if (authoritative?.sessionId !== nextId || isDeleted(chatId)) throw new Error('对话绑定已变化，不能换绑会话')
       const rows = chatRows(index)
       const pos = rows.findIndex(item => item && str(item.id) === chatId)
-      if (pos < 0) return { ...index, chats: rows.concat([chatSummary(chat)]) }
+      const summary = refreshedChatSummary(authoritative, rows[pos])
+      if (pos < 0) return { ...index, chats: rows.concat([summary]) }
       const nextRows = rows.slice()
-      nextRows[pos] = { ...chatSummary(chat, rows[pos].lastOpenedAt), sessionId: nextId }
+      nextRows[pos] = summary
       return { ...index, chats: nextRows }
     })
-    await store.updateLinks(function (value) {
-      if (isDeleted(chatId)) throw new Error('对话已删除，不能换绑会话')
+    await store.updateLinks(async function (value) {
       const current = Object.assign({}, normalizeLinks(value))
+      if (typeof current[nextId] === 'string' && current[nextId] !== chatId) throw new Error('目标会话已绑定其他对话')
+      if (isDeleted(chatId) || (await readBinding(chatId))?.sessionId !== nextId || isDeleted(chatId)) {
+        throw new Error('对话绑定已变化，不能换绑会话')
+      }
       let changed = false
       if (oldId && oldId !== nextId && current[oldId] === chatId) {
         delete current[oldId]
@@ -569,7 +606,7 @@ export function createTavernConversationRegistry(options = {}) {
       return changed ? current : undefined
     })
     missing.delete(nextId)
-    return chat
+    return authoritative
   }
 
   return { links, resolve, resolveReadOnly, resolveState, resolveSceneImageState, resolveBackgroundConfig, publish, rebindSession, sync, list, backfillPreviews, touch, remove, recoverUnlisted }

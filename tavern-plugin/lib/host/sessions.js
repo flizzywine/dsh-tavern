@@ -6,6 +6,41 @@ export const SKIP_SESSION_LOG_REPAIR = Symbol('skip session log repair')
 // Share that pending acquisition, and retain its handle until every borrower ends.
 const leases = new WeakMap()
 
+const turnAdmissionFences = new WeakMap()
+
+/** Hold native turn and input admission while an idle Session is being rebound. */
+export function holdHostSessionTurns(session, sessionId) {
+  // Use the native method's owner so a resumed instance of this same Session
+  // also observes the fence. Other games keep using the original method.
+  let owner = session
+  while (owner && !Object.hasOwn(owner, 'append')) owner = Object.getPrototypeOf(owner)
+  let fence = owner && turnAdmissionFences.get(owner)
+  if (!fence) {
+    const descriptor = owner && Object.getOwnPropertyDescriptor(owner, 'append')
+    if (typeof descriptor?.value !== 'function') throw new Error('当前 DSH 会话无法锁定前台轮号')
+    const ids = new Set()
+    const append = function (type, data, ...args) {
+      // The native inbox insert is durable and precedes the driver's turn/start.
+      // Reject it as well so a prompt cannot be acknowledged on the retiring log.
+      if (ids.has(this.id) && (type === 'turn/start' || (type === 'agent/inbox/spliced' && data?.inserted?.length))) {
+        throw new Error('前台会话正在换轨，请刷新后重试')
+      }
+      return descriptor.value.call(this, type, data, ...args)
+    }
+    Object.defineProperty(owner, 'append', { ...descriptor, value: append })
+    fence = { ids, append, descriptor }
+    turnAdmissionFences.set(owner, fence)
+  }
+  if (fence.ids.has(sessionId)) throw new Error('前台会话正在换轨，请稍候')
+  fence.ids.add(sessionId)
+  return () => {
+    fence.ids.delete(sessionId)
+    if (fence.ids.size) return
+    if (owner.append === fence.append) Object.defineProperty(owner, 'append', fence.descriptor)
+    turnAdmissionFences.delete(owner)
+  }
+}
+
 export async function readHostSessionEvents({ sessions, agents, persistence }, sessionId) {
   const live = sessions.get(sessionId) || agents.get(sessionId)?.session
   if (live) return sessionEvents(live)

@@ -9,6 +9,7 @@ import { ensureSessionStablePrefix, readSessionStablePrefix } from './session-st
 import { ensureSessionVariableDirectory } from './session-variable-directory.js'
 import { TIMELINE_MEMBERS } from './background-members.js'
 import { ownedRetiredForegroundSessions } from './game-footprint.js'
+import { holdHostSessionTurns } from '../host/sessions.js'
 
 const MAX_RESERVED_TURNS = 100_000
 
@@ -82,11 +83,12 @@ export function createForegroundSessionRotation({
     let savedChat
     let beforeBinding
     let bindingRevision
+    let releaseTurnAdmission
     const bindingFields = ['timeline', 'backgroundHistoryIds', 'retiredForegroundSessionIds', 'retiredForegroundOwner', 'rollbackUndo', 'nativeSync']
     function readIdleForeground() {
       const agent = agents?.get?.(oldSessionId)
       const session = sessions?.get?.(oldSessionId) || agent?.session
-      if (agent?.phase?.kind === 'running' || agent?.status === 'running') {
+      if ((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running' || agent?.inbox?.hasPending) {
         throw new Error('请等待当前正文生成完成后再换轨')
       }
       const scan = session && sessionScanState(session)
@@ -187,6 +189,10 @@ export function createForegroundSessionRotation({
         await backgroundAgentRunner.releaseFor(oldSessionId)
       }
 
+      // File-backed head promotion awaits I/O after its final assertion. Hold
+      // the native writer across that entire window and registry publication.
+      releaseTurnAdmission = holdHostSessionTurns(readIdleForeground().session || newSession, oldSessionId)
+      assertNativeCurrent()
       // 原子更新权威 Chat（固定 chat.id 不变，所有楼层、变量、压缩分卷与画廊无缝延续）
       mayBeBound = true
       savedChat = await updateBinding(newSessionId, current => {
@@ -239,7 +245,7 @@ export function createForegroundSessionRotation({
 
       // Keep both logs available until the binding and sidebar projection agree.
       try {
-        await conversationRegistry.rebindSession(savedChat, oldSessionId, newSessionId)
+        savedChat = await conversationRegistry.rebindSession(savedChat, oldSessionId, newSessionId) || savedChat
       } catch (error) {
         let authoritative
         try {
@@ -266,8 +272,7 @@ export function createForegroundSessionRotation({
             // A newer write may already depend on the new binding. Publish that
             // binding without undoing the writer or deleting either session.
             if (authoritative?.sessionId !== newSessionId) throw error
-            await conversationRegistry.rebindSession(authoritative, oldSessionId, newSessionId)
-            savedChat = authoritative
+            savedChat = await conversationRegistry.rebindSession(authoritative, oldSessionId, newSessionId) || authoritative
           }
         } catch (recoveryError) {
           logger.warn?.('dsh-tavern: 恢复前台会话绑定失败', chat.id, recoveryError?.message || recoveryError)
@@ -323,23 +328,27 @@ export function createForegroundSessionRotation({
       }
       throw error
     } finally {
-      if (createdHandle) {
-        if (mayBeBound && foregroundSessionReaper?.trackHandle) {
-          // Disposing a live frontend handle emits session/removed on DSH.
-          foregroundSessionReaper.trackHandle(createdHandle)
-        } else {
-          try { await createdHandle.dispose() } catch (error) {
-            logger.warn?.('dsh-tavern: 释放换轨会话句柄失败', newSessionId, error?.message || error)
+      try {
+        if (createdHandle) {
+          if (mayBeBound && foregroundSessionReaper?.trackHandle) {
+            // Disposing a live frontend handle emits session/removed on DSH.
+            foregroundSessionReaper.trackHandle(createdHandle)
+          } else {
+            try { await createdHandle.dispose() } catch (error) {
+              logger.warn?.('dsh-tavern: 释放换轨会话句柄失败', newSessionId, error?.message || error)
+            }
           }
         }
+        if (!mayBeBound && newSessionId && newSessionId !== oldSessionId && typeof gameFootprint?.purgeRetiredSessions === 'function') {
+          if (!createdHandle) await foregroundSessionReaper?.evictNow?.(newSessionId)
+          void gameFootprint.purgeRetiredSessions([newSessionId], {
+            isLoaded: id => Boolean(sessions?.get?.(id) || agents?.get?.(id))
+          }).catch(() => {})
+        }
+      } finally {
+        releaseTurnAdmission?.()
+        rotating.delete(chat.id)
       }
-      if (!mayBeBound && newSessionId && newSessionId !== oldSessionId && typeof gameFootprint?.purgeRetiredSessions === 'function') {
-        if (!createdHandle) await foregroundSessionReaper?.evictNow?.(newSessionId)
-        void gameFootprint.purgeRetiredSessions([newSessionId], {
-          isLoaded: id => Boolean(sessions?.get?.(id) || agents?.get?.(id))
-        }).catch(() => {})
-      }
-      rotating.delete(chat.id)
     }
   }
 

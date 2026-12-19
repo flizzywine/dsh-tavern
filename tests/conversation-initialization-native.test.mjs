@@ -18,8 +18,29 @@ import { projectVirtualWorldbookPrefix } from '../tavern-plugin/lib/domain/world
 import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
+import { holdHostSessionTurns } from '../tavern-plugin/lib/host/sessions.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
+
+test('a fenced native Agent rejects followup before the inbox accepts it and can retry after release', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  const chat = await h.open().start(h.input)
+  const { agent, session } = h.target
+  const before = sessionEvents(session).length
+  const input = { id: 'rotation-retry', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续' }] }
+  const release = holdHostSessionTurns(session, chat.sessionId)
+  try {
+    assert.throws(() => agent.followup(input), /正在换轨/)
+    await agent.whenIdle()
+    assert.equal(sessionEvents(session).length, before)
+    assert.equal(h.requests.length, 0)
+  } finally { release() }
+  agent.followup(input)
+  await agent.whenIdle()
+  assert.equal(h.requests.length, 1)
+  assert.ok(h.requests[0].messages.some(message => message.id === input.id))
+})
 
 for (const recover of [false, true]) test(recover ? 'an old empty save recovers its opening chooser before selecting a scene' : 'a display-only greeting starts with an opening chooser and can select a scene', native, async t => {
   const marker = '<ScenePicker/>'
