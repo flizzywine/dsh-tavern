@@ -64,6 +64,11 @@ function writingPreparationStreamFilter(receiveVariableReply) {
       }
     }
     if (isText) return null
+    if (chunk.type === 'block-end' && chunk.block?.type === 'tool-call' && !(typeof chunk.block.id === 'string' && chunk.block.id.trim())) {
+      // Use the completed block: OpenAI-compatible streams can supply the ID after the first delta.
+      // DSH uses this ID for the call, its persisted receipt, and the next provider request.
+      return { ...chunk, block: { ...chunk.block, id: 'call_' + randomUUID().replaceAll('-', '') } }
+    }
     if (chunk.type !== 'finish' || !Array.isArray(chunk.replayState?.blocks)) return chunk
     const textBlocks = [...textByIndex.values()]
     if (!textBlocks.some(Boolean)) return chunk

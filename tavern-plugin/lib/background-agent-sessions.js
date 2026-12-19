@@ -43,6 +43,23 @@ function corruptedStoredSession(error) {
   return false
 }
 
+function corruptedWritingToolLog(error) {
+  return error?.name === 'SessionPersistenceCorruptionError' && error.cause?.name === 'SessionFormatError' &&
+    /^(?:tool call id requires a nonempty string|format v4 tool\/result at seq \d+ requires toolCallId matching its tool source)$/.test(error.cause.message)
+}
+
+function hasInvalidWritingToolCall(session) {
+  const events = sessionEvents(session)
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (event.type === 'turn/start') return false
+    if (event.type === 'assistant/message' && event.data?.message?.content?.some(
+      block => block.type === 'tool-call' && (typeof block.id !== 'string' || !block.id.trim())
+    )) return true
+  }
+  return false
+}
+
 export async function executeBackgroundCompaction(agent, signal) {
   const agentCtx = agent && agent.ctx
   const commands = agentCtx !== undefined && typeof agentCtx.get === 'function' ? agentCtx.get('commands') : undefined
@@ -301,7 +318,7 @@ export function createBackgroundAgentSessions(options, task) {
               setup: task.setup(state, descriptor, false)
             })
           } catch (error) {
-            const corrupted = corruptedStoredSession(error)
+            const corrupted = corruptedStoredSession(error) || (input.writingPreparation && corruptedWritingToolLog(error))
             if (!missingSession(error) && !corrupted) throw error
             if (corrupted) {
               abandonedSessions.add(traceSessionId)
@@ -368,6 +385,18 @@ export function createBackgroundAgentSessions(options, task) {
         residentHandles.set(traceSessionId, resident)
         residentSessionByParent.set(key, traceSessionId)
       }
+    }
+    // A failed preparation can leave the assistant call in the trace before DSH rejects its receipt.
+    // Keep that trace for diagnosis, but never resume its tool batch or send it back to a provider.
+    if (persistent && input.writingPreparation && !startOver && hasInvalidWritingToolCall(handle.agent.session)) {
+      abandonedSessions.add(traceSessionId)
+      residentHandles.delete(traceSessionId)
+      if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
+      requestContexts.delete(traceSessionId)
+      requestSessions.delete(traceSessionId)
+      try { await handle.dispose() }
+      catch (error) { console.warn('dsh-tavern: 无法释放有无效工具调用的白手套会话', traceSessionId, error?.message || error) }
+      return execute({ ...input, newSession: true })
     }
     let taskInput = input
     // Restore before rotation so carryover comes from the selected branch.
