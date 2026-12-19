@@ -552,6 +552,40 @@ test('a failed local fork save preserves both copies, and retry writes only the 
   assert.deepEqual(host.resourceWrites, [])
 })
 
+for (const route of ['ST', 'Helper']) {
+  test(`a replaced constituent invalidates the merged view before the first local fork (${route})`, async t => {
+    const host = await createHelperWorldbookHost(false, true, { withMetadata: true })
+    t.after(host.cleanup)
+    const source = { kind: 'standalone', path: 'book.json' }
+    const original = await host.read()
+    const native = await host.adapter.loadWorldInfo('audit', 'current')
+    const helper = (await host.adapter.getWorldbook('audit', 'current')).worldbook
+    await host.library.remove(source)
+    await writeFile(join(host.directory, source.path), JSON.stringify(original))
+    await host.library.setBindings('card.json', [source, { kind: 'standalone', path: 'extra.json' }])
+    const save = (editor, contents) => {
+      if (route === 'Helper') {
+        const entry = editor.entries.find(entry => entry.uid === helper.entries.find(row => row.content === '旧正文').uid)
+        return host.adapter.patchWorldbook('audit', 'current', {
+          version: editor.version, upserts: [{ ...entry, content: contents }],
+        })
+      }
+      const desired = structuredClone(editor.worldInfo)
+      desired.entries[7].content = contents
+      return host.adapter.saveWorldInfo('audit', 'current', desired, editor.worldInfo, editor.snapshot)
+    }
+    const read = () => route === 'ST' ? host.adapter.loadWorldInfo('audit', 'current')
+      : host.adapter.getWorldbook('audit', 'current').then(result => result.worldbook)
+    await assert.rejects(save(route === 'ST' ? native : helper, 'stale'), /重新读取/)
+    await assert.rejects(host.readChat(), { code: 'ENOENT' })
+    const initial = await save(await read(), 'local one')
+    const receipt = route === 'ST' ? initial : { ...await read(), ...initial.worldbook }
+    await save(receipt, 'local two')
+    assert.equal((await host.readChat()).openingWorldbookSnapshot.document.entries[7].content, 'local two')
+    assert.deepEqual(await host.read(), original)
+  })
+}
+
 test("local worldinfo preserves explicit local access and rejects an outdated document", async t => {
   const host = await createHelperWorldbookHost()
   t.after(host.cleanup)

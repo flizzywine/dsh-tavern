@@ -4,7 +4,6 @@ import { randomBytes, randomUUID } from 'node:crypto'
 
 // Gateways serving the same on-disk resources must share the file queue.
 const writeQueues = new Map()
-const bookIdentities = new Map()
 
 function lockKey(filePath) {
   // Serialize aliases on case-insensitive volumes. On case-sensitive volumes
@@ -310,23 +309,31 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
     }
   }
 
-  function bookVersion(version) {
+  function hasBookIdentities(connection) {
+    return Boolean(connection?.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'book_identities'").get())
+  }
+
+  function bookVersion(connection, version) {
     if (version === null) return null
-    // Legacy books start with the identity of the file we read. Only a
-    // promotion through this queue can carry that identity to a new version.
-    return { version, identity: bookIdentities.get(version) ?? version }
+    const recorded = hasBookIdentities(connection) && connection.prepare('SELECT identity FROM book_identities WHERE version = ?').get(version)
+    // Legacy or externally replaced files have no recorded lineage.
+    return { version, identity: recorded?.identity ?? version }
+  }
+
+  async function currentBookVersion(connection, filename) {
+    return bookVersion(connection, await fileVersion(resolveAreaPath('worldinfo', filename)))
   }
 
   async function updateJson(relPath, defaultValue, mutator, { commit, returnFileVersion = false, trackBook = false } = {}) {
     const target = resolveSafePath(rootDir, relPath)
-    return withJsonMutation(target, async () => {
+    return withJsonMutation(target, async connection => {
       let current
       let previous = null
       try {
         if (trackBook) {
           const read = await readVersionedFile(target)
           current = JSON.parse(read.bytes.toString('utf8'))
-          previous = bookVersion(read.version)
+          previous = bookVersion(connection, read.version)
         } else {
           current = JSON.parse(await readFile(target, 'utf8'))
         }
@@ -337,7 +344,7 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
           throw err
         }
       }
-      const next = await mutator(current, previous)
+      const next = await mutator(current, previous, filename => currentBookVersion(connection, filename))
       const toWrite = next === undefined ? current : next
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       let promoted = false
@@ -359,14 +366,13 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
           promoted = true
           if (file) {
             const version = statVersion(await file.stat({ bigint: true }))
-            receipt = { version }
             if (trackBook) {
               const identity = previous?.identity ?? randomUUID()
-              if (previous) bookIdentities.delete(previous.version)
-              bookIdentities.set(version, identity)
-              if (bookIdentities.size > 1024) bookIdentities.delete(bookIdentities.keys().next().value)
-              receipt.identity = identity
-            }
+              connection.exec('CREATE TABLE IF NOT EXISTS book_identities (version TEXT PRIMARY KEY, identity TEXT NOT NULL)')
+              if (previous) connection.prepare('DELETE FROM book_identities WHERE version = ?').run(previous.version)
+              connection.prepare('INSERT INTO book_identities (version, identity) VALUES (?, ?)').run(version, identity)
+              receipt = { version, identity }
+            } else receipt = { version }
           }
         } finally {
           if (file) await file.close()
@@ -474,7 +480,9 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
           }
           throw error
         }
-        return await work()
+        const result = await work(connection)
+        if (area === 'worldinfo') connection.exec('PRAGMA busy_timeout=1000; COMMIT')
+        return result
       } finally {
         connection.close()
       }
@@ -484,18 +492,21 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
   async function deleteBinary(area, relPath, { check, guardPath, expectedVersion, expectedIdentity, onDelete } = {}) {
     const target = resolveAreaPath(area, relPath)
     const guard = guardPath ? resolveAreaPath(area, guardPath) : target
-    return await withBinaryMutation(area, target, guard, async () => {
+    return await withBinaryMutation(area, target, guard, async connection => {
       try {
         const version = area === 'worldinfo' || expectedVersion !== undefined || expectedIdentity !== undefined
           ? await fileVersion(target)
           : null
+        const current = area === 'worldinfo' ? bookVersion(connection, version) : null
         if ((expectedVersion !== undefined && expectedVersion !== version)
-          || (expectedIdentity !== undefined && expectedIdentity !== bookVersion(version)?.identity)) {
+          || (expectedIdentity !== undefined && expectedIdentity !== current?.identity)) {
           throw Object.assign(new Error('文件已变化，请重新读取'), { status: 409 })
         }
-        if (check) await check()
+        if (check) await check(filename => currentBookVersion(connection, filename))
         await unlink(target)
-        if (version) bookIdentities.delete(version)
+        if (current && hasBookIdentities(connection)) {
+          connection.prepare('DELETE FROM book_identities WHERE version = ?').run(version)
+        }
         onDelete?.()
         return true
       } catch (err) {
@@ -620,12 +631,19 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
     async readBookFile(relPath) {
       // Wait for this process to attach its identity to the promoted file.
       // Other processes can still read the published file while a writer holds the OS lock.
-      return withAreaQueue('worldinfo', async () => {
+      return withAreaQueue('worldinfo', async lockPath => {
         const read = await readBinary('worldinfo', relPath, { versioned: true })
-        return read && { ...read, ...bookVersion(read.version) }
+        if (!read) return null
+        if (!await fileVersion(lockPath)) return { ...read, ...bookVersion(null, read.version) }
+        const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+        const connection = new DatabaseSync(lockPath, { readOnly: true })
+        try {
+          return { ...read, ...bookVersion(connection, read.version) }
+        } finally {
+          connection.close()
+        }
       })
     },
-    bookVersion: async relPath => bookVersion(await fileVersion(resolveAreaPath('worldinfo', relPath))),
     withBookQueue: work => withAreaQueue('worldinfo', work, { createArea: true }),
     writeBinary,
     deleteBinary,

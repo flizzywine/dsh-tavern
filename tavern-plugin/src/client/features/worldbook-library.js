@@ -78,7 +78,7 @@
 				return { id: (kind === "card" ? "card:" + item.cardPath : "book:" + item.path), kind: kind, source: source, resourcePath: kind === "card" ? item.cardPath : item.path,
 					name: item.name, cardName: kind === "card" ? item.cardName || "" : "", own: kind === "card" && item.cardPath === cardPath, available: true,
 					entryCount: Number(item.entryCount) || 0, enabledCount: Number(item.enabledCount) || 0, diagnostics: Number(item.diagnostics) || 0,
-					importedAt: Number(item.importedAt) || 0, revision: item.updatedAt, bound: index >= 0, boundIndex: index, primary: index === 0, state: state, rank: WORLD_BOOK_BANDS[state], options: options };
+					importedAt: Number(item.importedAt) || 0, revision: item.revision, bound: index >= 0, boundIndex: index, primary: index === 0, state: state, rank: WORLD_BOOK_BANDS[state], options: options };
 			}
 			const rows = (catalog && catalog.standalone || []).map(function (item) { return row(item, "standalone"); })
 				.concat((catalog && catalog.embedded || []).map(function (item) { return row(item, "card"); }));

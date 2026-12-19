@@ -133,7 +133,7 @@ export function createWorldBookLibrary(options = {}) {
 
   // The view plus the revision a caller can send back to skip the next full read.
   async function forClient(record) {
-    return { source: record.source, view: record.view, revision: record.revision ?? null,
+    return { source: record.source, view: record.view, revision: editRevision(record.generation, record.revision),
       globalEnabled: record.source.kind === 'standalone' && (await globalSources()).some(source => source.path === record.source.path) }
   }
 
@@ -149,8 +149,8 @@ export function createWorldBookLibrary(options = {}) {
     const record = enabled ? await readSource(source) : null
     await resources.setGlobal(source.path, enabled)
     if (lean === true) {
-      const revision = record?.revision ?? await sourceRevision(source).catch(() => null)
-      return { source, revision: revision === undefined ? null : revision, globalEnabled: enabled }
+      const currentRevision = record ? editRevision(record.generation, record.revision) : await revision(source).catch(() => null)
+      return { source, revision: currentRevision, globalEnabled: enabled }
     }
     return await get(source)
   }
@@ -185,6 +185,7 @@ export function createWorldBookLibrary(options = {}) {
     const globals = new Set((await globalSources()).map(source => source.path))
     const standaloneResults = await Promise.all((await resources.list('worldbook')).map(async function (path) {
       try {
+        const generation = sourceGeneration({ kind: 'standalone', path })
         const [summary, metadata] = await Promise.all([
           summaries.standalone(path, standaloneSummary),
           typeof resources.metadata === 'function' ? resources.metadata(path) : null
@@ -193,7 +194,8 @@ export function createWorldBookLibrary(options = {}) {
           kind: 'standalone', path: summary.path, name: summary.name, globalEnabled: globals.has(summary.path),
           entryCount: summary.entryCount, enabledCount: summary.enabledCount, diagnostics: summary.diagnostics,
           importedAt: Math.max(0, Number(metadata && metadata.importedAt) || 0),
-          updatedAt: Math.max(0, Number(metadata && metadata.updatedAt) || 0)
+          updatedAt: Math.max(0, Number(metadata && metadata.updatedAt) || 0),
+          revision: editRevision(generation, metadata?.updatedAt),
         } }
       } catch (error) {
         return { diagnostic: { kind: 'standalone', path, message: str(error && error.message || error) } }
@@ -205,12 +207,14 @@ export function createWorldBookLibrary(options = {}) {
         // card metadata probe (readdir + stat on the working copy) is wasted work.
         const summary = await summaries.card(cardPath, cardSummary)
         if (!summary.hasBook) return {}
+        const generation = sourceGeneration({ kind: 'card', cardPath })
         const metadata = typeof cards.metadata === 'function' ? await cards.metadata(cardPath) : null
         return { row: {
           kind: 'card', cardPath, cardName: summary.cardName, name: summary.name,
           entryCount: summary.entryCount, enabledCount: summary.enabledCount, diagnostics: summary.diagnostics,
           importedAt: Math.max(0, Number(metadata && metadata.importedAt) || 0),
-          updatedAt: Math.max(0, Number(metadata && metadata.updatedAt) || 0)
+          updatedAt: Math.max(0, Number(metadata && metadata.updatedAt) || 0),
+          revision: editRevision(generation, metadata?.updatedAt),
         } }
       } catch (error) {
         return { diagnostic: { kind: 'card', path: cardPath, message: str(error && error.message || error) } }
@@ -355,7 +359,11 @@ export function createWorldBookLibrary(options = {}) {
     }
     const merged = mergeWorldBooks(allRecords)
     if (templateOnly) return templateRecord(JSON.stringify(merged.document), { kind: 'merged', sources: allRecords.map(r => r.source) })
-    return { source: allRecords[0].source, document: merged.document, mergedSources: merged.sources, localChatId: chat?.id, view: inspectWorldBookDocument(merged.document) }
+    return { source: allRecords[0].source, generation: mergedGeneration(allRecords), document: merged.document, mergedSources: merged.sources, localChatId: chat?.id, view: inspectWorldBookDocument(merged.document) }
+  }
+
+  function mergedGeneration(records) {
+    return JSON.stringify(records.map(record => [worldbookSourceKey(record.source), record.generation]))
   }
 
   const snapshotViewCache = new WeakMap()
@@ -435,7 +443,7 @@ export function createWorldBookLibrary(options = {}) {
     else {
       const books = await Promise.all(sources.map(read))
       const merged = mergeWorldBooks(books)
-      record = { source: books[0].source, document: merged.document, mergedSources: merged.sources, view: inspectWorldBookDocument(merged.document) }
+      record = { source: books[0].source, generation: mergedGeneration(books), document: merged.document, mergedSources: merged.sources, view: inspectWorldBookDocument(merged.document) }
     }
     if (key !== null) remember(key, record)
     return await attachStoryGraph(forChat(record, chat), normalizedCardPath, chat, false)
@@ -517,8 +525,9 @@ export function createWorldBookLibrary(options = {}) {
       const migrated = await migrateTitle(source)
       return templateOnly ? templateRecord(JSON.stringify(migrated.document), migrated.source) : migrated
     }
-    const revision = await checkRevision(source, expectedRevision)
-    const key = bookKey(source, revision, sourceGeneration(source))
+    const generation = sourceGeneration(source)
+    const revision = await checkRevision(source, expectedRevision, generation)
+    const key = bookKey(source, revision, generation)
     const hit = revision === null ? undefined : resolved.get(key)
     if (hit !== undefined) { resolved.delete(key); resolved.set(key, hit); return hit }
     // The revision travels with the record so a display read can tell an
@@ -528,16 +537,22 @@ export function createWorldBookLibrary(options = {}) {
     return revision === null ? record : remember(bookKey(source, revision, record.generation), { ...record, revision })
   }
 
-  async function checkRevision(source, expectedRevision) {
+  function editRevision(generation, revision) {
+    return revision == null ? null : JSON.stringify([generation, revision])
+  }
+
+  async function checkRevision(source, expectedRevision, generation = sourceGeneration(source)) {
     const revision = await sourceRevision(source)
-    if (expectedRevision != null && revision !== expectedRevision) {
+    if (expectedRevision != null && editRevision(generation, revision) !== expectedRevision) {
       throw Object.assign(new Error('内容已被修改，请重新载入'), { code: 'REVISION_CONFLICT' })
     }
     return revision
   }
-  /** The current file revision alone: a conditional read answers without loading the book. */
+  /** A conditional read compares the source and file revisions without loading the book. */
   async function revision(locator) {
-    return await sourceRevision(sourceOf(locator))
+    const source = sourceOf(locator)
+    const generation = sourceGeneration(source)
+    return editRevision(generation, await sourceRevision(source))
   }
   async function unchangedStandaloneSet(sources) {
     if (typeof resources.metadata !== 'function' || sources.some(source => source.kind !== 'standalone')) return null

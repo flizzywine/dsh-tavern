@@ -214,9 +214,9 @@ export function createWorldInfoWrites({
     }
     await requireIndependent(name, sessionId)
     const afterCopy = copies.get(copyKey(sessionId, name))?.id
-    const result = await storage.updateJson('worldinfo/' + compatFilename(name), null, async (current, file) => {
+    const result = await storage.updateJson('worldinfo/' + compatFilename(name), null, async (current, file, bookVersion) => {
       if (pending?.sourceFile) {
-        const source = await storage.bookVersion(compatFilename(pending.source))
+        const source = await bookVersion(compatFilename(pending.source))
         if (source?.identity !== pending.sourceFile.identity) {
           throw Object.assign(new Error('原世界书已变化，请重新读取'), { status: 409 })
         }
@@ -295,7 +295,7 @@ export function createWorldInfoWrites({
       if (pending) versions.lookup(sessionId, name, pending.version)
       const file = pending ? pending.sourceFile : explicit?.file
       const expectedVersion = pending || explicit ? file?.version ?? null : undefined
-      const check = async () => {
+      const check = async bookVersion => {
         if (pending?.requiresReceipt && renameVersion === undefined) {
           throw Object.assign(new Error('存在多次另存操作，已保留原世界书，请重新读取后删除'), { status: 409 })
         }
@@ -309,7 +309,7 @@ export function createWorldInfoWrites({
             throw Object.assign(new Error('请重新读取并明确删除，已保留原世界书'), { status: 409 })
           }
         }
-        if (pending && !isDeepStrictEqual(pending.targetFile, await storage.bookVersion(compatFilename(pending.target)))) {
+        if (pending && !isDeepStrictEqual(pending.targetFile, await bookVersion(compatFilename(pending.target)))) {
           throw Object.assign(new Error('另存的世界书已变化，已保留原文件'), { status: 409 })
         }
         if (copies.get(key) !== guard) throw Object.assign(new Error('另存状态已变化，请重新读取'), { status: 409 })

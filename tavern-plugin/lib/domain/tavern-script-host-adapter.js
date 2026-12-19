@@ -796,7 +796,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     if (resolved.transaction) settlement.writeWorldbookDraft(resolved.sessionId, resolved.transaction, snapshot)
     else await commitWorldbookChat(resolved, { openingWorldbookSnapshot: snapshot }, 'tavern-helper.local-worldbook')
-    return { ...resolved.record, document, view }
+    return { ...resolved.record, generation: undefined, document, view }
   }
 
   const exportBoundWorldbook = async record =>

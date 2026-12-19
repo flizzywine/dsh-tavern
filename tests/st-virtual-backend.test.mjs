@@ -2559,6 +2559,36 @@ async function startWorldInfoGateway(t, dataRoot) {
   return { post, next, resume: () => child.send('resume') }
 }
 
+test('independent gateway processes merge disjoint fields and reject replaced books', { timeout: 12000 }, async t => {
+  const h = await persistenceFixture(t)
+  const other = await startWorldInfoGateway(t, h.directory)
+  const name = 'Shared'
+  const original = { entries: { 7: { uid: 7, content: 'old', comment: 'old' } } }
+  await h.post('worldinfo/import', { name, data: original })
+  const editor = await h.post('worldinfo/get', { name })
+  const competing = (await other.post('get', { name })).body
+  competing.entries[7].comment = 'from child'
+  assert.equal((await other.post('edit', { name, data: competing })).status, 200)
+  editor.entries[7].content = 'from parent'
+  await h.post('worldinfo/edit', { name, data: editor })
+  assert.deepEqual((await other.post('export', { name })).body.entries[7], { uid: 7, content: 'from parent', comment: 'from child' })
+
+  const stale = await h.post('worldinfo/get', { name })
+  const replaces = (await other.post('get', { name })).body
+  replaces.entries[7].content = 'same-field winner'
+  assert.equal((await other.post('edit', { name, data: replaces })).status, 200)
+  stale.entries[7].content = 'same-field loser'
+  await h.post('worldinfo/edit', { name, data: stale }, 409)
+
+  const previous = await h.post('worldinfo/get', { name })
+  const bytes = (await other.post('export', { name })).body
+  assert.equal((await other.post('delete', { name })).status, 200)
+  assert.equal((await other.post('import', { name, data: bytes })).status, 200)
+  previous.entries[7].comment = 'from obsolete instance'
+  await h.post('worldinfo/edit', { name, data: previous }, 409)
+  assert.deepEqual((await other.post('export', { name })).body, bytes)
+})
+
 for (const action of ['delete', 'edit']) {
   for (const renameFirst of [false, true]) {
     test(`worldbook receipt deletion and target ${action} serialize across processes (${renameFirst ? 'rename' : 'target write'} first)`, { timeout: 12_000 }, async t => {
@@ -2635,9 +2665,9 @@ for (const successfulFirst of [false, true]) {
       const gateway = createStCompatGateway({ dataRoot, storage: {
         ...storage,
         async updateJson(file, fallback, update, options) {
-          return storage.updateJson(file, fallback, async current => {
+          return storage.updateJson(file, fallback, async (...values) => {
             if (file === pathToFence) await beforeRegistration()
-            return update(current)
+            return update(...values)
           }, options)
         },
         async createJsonIfAbsent(file, value) {
