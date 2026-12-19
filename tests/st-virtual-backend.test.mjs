@@ -655,6 +655,66 @@ test('compat chat rename preserves both chats when the destination already exist
   assert.deepEqual((await read('current')).res.getJson(), activeBefore)
 })
 
+for (const isGroup of [false, true]) {
+  for (const [scenario, separateGateways, targets] of [
+    ['same gateway and spelling', false, ['Target', 'Target']],
+    ['same gateway and different casing', false, ['Target', 'target']],
+    ['separate gateways and same spelling', true, ['Target', 'Target']],
+    ['separate gateways and different casing', true, ['Target', 'target']],
+  ]) {
+    test(`compat ${isGroup ? 'group' : 'single'} chat concurrent rename with ${scenario}`, async t => {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-chat-rename-race-'))
+      t.after(() => rm(dir, { recursive: true, force: true }))
+      const first = createStCompatGateway({ dataRoot: dir })
+      const second = separateGateways ? createStCompatGateway({ dataRoot: dir }) : first
+      const area = isGroup ? 'groupChats' : 'chats'
+      const folder = isGroup ? '' : 'Alice'
+      const storage = createStCompatStorage({ dataRoot: dir })
+      const list = () => storage.listFiles(area, folder)
+      const read = name => storage.readBinary(area, path.join(folder, `${name}.jsonl`))
+      const sources = ['First', 'Second']
+      for (const name of sources) {
+        const saved = await dispatchHttp(first, {
+          url: isGroup ? '/api/chats/group/save' : '/api/chats/save',
+          body: { avatar_url: 'Alice.png', file_name: name, id: name, chat: [{ name: 'Alice', mes: name }] },
+        })
+        assert.equal(saved.status, 200)
+      }
+      const before = await Promise.all(sources.map(read))
+      const caseInsensitive = (await read('first')) !== null
+      const sameTarget = targets[0] === targets[1] || caseInsensitive
+      const results = await Promise.all([first, second].map((gateway, i) => dispatchHttp(gateway, {
+        url: '/api/chats/rename',
+        body: { is_group: isGroup, avatar_url: 'Alice.png', original_file: sources[i], renamed_file: targets[i] },
+      })))
+      const statuses = results.map(result => result.status).sort()
+      const filenames = await list()
+      const after = await Promise.all(filenames.map(file => read(file.replace(/\.jsonl$/, ''))))
+      assert.deepEqual(after.sort(Buffer.compare), [...before].sort(Buffer.compare), `Both chats must survive responses ${statuses}`)
+      assert.deepEqual(statuses, sameTarget ? [200, 409] : [200, 200])
+      for (const [i, result] of results.entries()) {
+        if (result.status === 200) {
+          assert.equal(result.res.getJson().sanitizedFileName, `${targets[i]}.jsonl`)
+          assert.deepEqual(await read(targets[i]), before[i])
+          assert.equal(await read(sources[i]), null)
+        } else {
+          assert.deepEqual(await read(sources[i]), before[i])
+        }
+      }
+      const winner = results.findIndex(result => result.status === 200)
+      const upperCase = targets[winner].toUpperCase()
+      const changedCase = await dispatchHttp(second, {
+        url: '/api/chats/rename',
+        body: { is_group: isGroup, avatar_url: 'Alice.png', original_file: targets[winner], renamed_file: upperCase },
+      })
+      assert.equal(changedCase.status, 200)
+      assert.deepEqual(await read(upperCase), before[winner])
+      const renamedFiles = filenames.map(file => file === `${targets[winner]}.jsonl` ? `${upperCase}.jsonl` : file)
+      assert.deepEqual(await list(), renamedFiles.sort())
+    })
+  }
+}
+
 test('media, files, images, metadata, backgrounds, avatars, sprites, assets, thumbnail & static mounts', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'st-compat-media-'))
   try {

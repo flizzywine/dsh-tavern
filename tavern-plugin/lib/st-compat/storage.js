@@ -1,6 +1,9 @@
-import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { createDurableFilePromotion } from '../durable-file-promotion.js'
+
+const chatMutations = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
 
 export const ST_COMPAT_SUBDIRS = Object.freeze({
   userImages: 'user-images',
@@ -334,7 +337,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function writeBinary(area, relPath, buffer) {
     const target = resolveAreaPath(area, relPath)
-    return withFileLock(target, async () => {
+    return withBinaryMutation(area, target, target, async () => {
       await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       try {
@@ -345,7 +348,7 @@ export function createStCompatStorage({ dataRoot }) {
         throw err
       }
       return target
-    })
+    }, { createArea: true })
   }
 
   async function readBinary(area, relPath, { versioned = false } = {}) {
@@ -364,10 +367,33 @@ export function createStCompatStorage({ dataRoot }) {
     return withFileLock(a, () => withFileLock(b, work))
   }
 
+  async function withBinaryMutation(area, first, second, work, { createArea = false } = {}) {
+    if (area !== 'chats' && area !== 'groupChats') return withFilePair(first, second, work)
+    // Lock the chat area across gateways and let the filesystem decide which
+    // names refer to the same entry, including when a destination is still absent.
+    const directory = areaDir(area)
+    if (createArea) await ensureDir(directory)
+    let canonicalDirectory
+    try {
+      canonicalDirectory = await realpath(directory)
+    } catch (error) {
+      if (error.code === 'ENOENT') return null
+      throw error
+    }
+    try {
+      return await chatMutations.withLock(path.join(canonicalDirectory, '.chat-mutations'), work)
+    } catch (error) {
+      if (error.code === 'DSH_TAVERN_WRITE_CONFLICT') {
+        throw Object.assign(new Error('Another gateway is updating chats, please retry'), { status: 409 })
+      }
+      throw error
+    }
+  }
+
   async function deleteBinary(area, relPath, { check, guardPath, expectedVersion } = {}) {
     const target = resolveAreaPath(area, relPath)
     const guard = guardPath ? resolveAreaPath(area, guardPath) : target
-    return withFilePair(target, guard, async () => {
+    return await withBinaryMutation(area, target, guard, async () => {
       try {
         if (expectedVersion !== undefined && expectedVersion !== await fileVersion(target)) {
           throw Object.assign(new Error('文件已变化，请重新读取'), { status: 409 })
@@ -379,13 +405,13 @@ export function createStCompatStorage({ dataRoot }) {
         if (err && err.code === 'ENOENT') return false
         throw err
       }
-    })
+    }) ?? false
   }
 
   async function renameBinary(area, fromRelPath, toRelPath, { overwrite = true } = {}) {
     const fromTarget = resolveAreaPath(area, fromRelPath)
     const toTarget = resolveAreaPath(area, toRelPath)
-    return withFilePair(fromTarget, toTarget, async () => {
+    return withBinaryMutation(area, fromTarget, toTarget, async () => {
       if (!overwrite) {
         const statEntry = target => lstat(target, { bigint: true }).catch(error => {
           if (error.code !== 'ENOENT') throw error
@@ -393,9 +419,12 @@ export function createStCompatStorage({ dataRoot }) {
         })
         const source = await statEntry(fromTarget)
         if (!source?.isFile()) return null
+        if (fromTarget === toTarget) return toTarget
         const destination = await statEntry(toTarget)
         // A case-only rename on a case-insensitive volume resolves to the same file.
-        if (destination && (destination.dev !== source.dev || destination.ino !== source.ino)) {
+        const sameEntry = destination && source.ino !== 0n && source.nlink === 1n
+          && destination.dev === source.dev && destination.ino === source.ino
+        if (destination && !sameEntry) {
           throw Object.assign(new Error('Chat already exists at the destination'), { status: 409 })
         }
       }
