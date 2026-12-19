@@ -124,8 +124,8 @@ function DecisionModelGuideBanner(props) {
 
   const invalidConfig = judge.reason === 'INVALID_CONFIG'
   const title = invalidConfig
-    ? (globalThis.__dshTavernT?.("fateDiceWorkbench.309546ce") ?? "⚠️ 决策模型配置地址无效：需在「设置 → DSH Tavern → 决策模型」中修正后才能使用 AI 检定")
-    : (globalThis.__dshTavernT?.("fateDiceWorkbench.5ba08d27") ?? "⚠️ 需先在「设置 → DSH Tavern → 决策模型」中设置决策模型才能使用 AI 检定")
+    ? (globalThis.__dshTavernT?.("fateDiceWorkbench.309546ce") ?? "⚠️ 决策模型配置地址无效：需在「设置 → 模型」中修正后才能使用 AI 检定")
+    : (globalThis.__dshTavernT?.("fateDiceWorkbench.5ba08d27") ?? "⚠️ 需先在「设置 → 模型」中设置决策模型才能使用 AI 检定")
   const steps = [
     (globalThis.__dshTavernT?.("fateDiceWorkbench.2156f315") ?? "1. 打开酒馆左侧/顶栏「设置 › DSH Tavern › 决策模型」；"),
     (globalThis.__dshTavernT?.("fateDiceWorkbench.0b8fa762") ?? "2. 选择决策模型提供方（如 gemini / jev / openai-compatible），填入模型与 API Key 并点击「测试连接」；"),
