@@ -20,7 +20,7 @@ export function createTavernExtensionSettings(profileData) {
     return value
   }
 
-  async function save(settings, expectedSettings, { mergeFields = false, commit } = {}) {
+  async function save(settings, expectedSettings, { mergeFields = false, commit, isCommitted } = {}) {
     const next = writable(settings)
     const base = writable(expectedSettings)
     const changed = [...new Set([...Object.keys(base), ...Object.keys(next)])].filter(key =>
@@ -38,7 +38,7 @@ export function createTavernExtensionSettings(profileData) {
       }
       if(isDeepStrictEqual(merged,current ?? {}))return undefined
       return merged
-    }, { commit, cacheResult: false })
+    }, { commit, isCommitted, cacheResult: false })
     return project(saved ?? {})
   }
 

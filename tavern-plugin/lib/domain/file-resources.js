@@ -180,11 +180,11 @@ export function createFileResourceStore(options = {}) {
     }
   }
 
-  async function writeWorking(relative, data) {
+  async function writeWorking(relative, data, options) {
     const normalized = normalizeResourcePath(relative)
     const target = absolute(normalized)
     forgetTextEncoding(target)
-    await durableFiles.write(target, data)
+    await durableFiles.write(target, data, options)
   }
 
   async function readDirEntries(directory) {
