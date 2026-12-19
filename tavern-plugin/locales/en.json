@@ -8852,6 +8852,7 @@
   "stageSessionBinding.8a74f26d": "Stage failed to load: {p0}",
   "stageSessionBinding.9b5415d0": "Stage plugin is not enabled. Enable dsh-tavern-stage under “Plugins” on the left.",
   "stageSessionBinding.c40925c4": "Loading Stage…",
+  "stageSkinButtons.735f6138": "Skip: you are at the latest line, nothing to skip yet",
   "stageSkinButtons.e4a6bc8f": "Stage quick buttons",
   "stageSourceWidgets.02fd3af2": "Unknown setting",
   "stageSourceWidgets.10ee1063": "Settings were just changed elsewhere, please try again",

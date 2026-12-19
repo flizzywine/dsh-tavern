@@ -4384,9 +4384,12 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-button:active > img { filter: brightness(.9); }
 .fork-gal-stage .fork-stage-skin-button:disabled { cursor: default; }
 /* a button that cannot act (skip at the round's end) shows its own disabled image (art.buttons.*.disabled, data-off-art:
-   the key cap keeps its ink too); without one the image is dimmed. */
+   the key cap keeps its ink too); without one the image is dimmed by --fk-art-dim: drawn art over the scene keeps its
+   shape and material, an older, duller and darker metal, never faded toward the panel surface as --fk-current-dim does for flat
+   controls (owner 12-17「即使现在不能skip播放，也别让按钮隐藏啊」; fork-ui-standard checks its floor). */
+.fork-gal-stage { --fk-art-dim: sepia(.3) saturate(.6) brightness(.8) contrast(1.15); }
 .fork-gal-stage .fork-stage-skin-button:disabled:not([data-off-art]) > img,
-.fork-gal-stage .fork-stage-skin-button:disabled[data-off-art] > img.fork-stage-skin-phone { filter: var(--fk-current-dim, grayscale(1)); }
+.fork-gal-stage .fork-stage-skin-button:disabled[data-off-art] > img.fork-stage-skin-phone { filter: var(--fk-art-dim); }
 .fork-gal-stage .fork-stage-skin-button:focus-visible { outline: 2px solid var(--gal-ui-accent); outline-offset: 2px; border-radius: 6px; }
 /* Key hints (art.buttons.*.hint P5「右下提示改键盘快捷键」, then「LOG 那行要左对齐」): the row is the
    action's real key (the stage's binding table) on a key cap in the textbox paint - fg face, bg ink and rim - and the ui
@@ -4406,7 +4409,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   background: var(--gal-skin-fg); color: var(--gal-skin-bg); font: 400 calc(var(--art-hint-h) * .48 * var(--art-ub)) / 1 var(--gal-ui-title-font); letter-spacing: .02em; white-space: nowrap; }
 .fork-gal-stage .fork-stage-skin-button:hover > .fork-stage-skin-key { filter: brightness(1.06); }
 .fork-gal-stage .fork-stage-skin-button:active > .fork-stage-skin-key { filter: brightness(.9); }
-.fork-gal-stage .fork-stage-skin-button:disabled:not([data-off-art]) > .fork-stage-skin-key { filter: var(--fk-current-dim, grayscale(1)); }
+.fork-gal-stage .fork-stage-skin-button:disabled:not([data-off-art]) > .fork-stage-skin-key { filter: var(--fk-art-dim); }
 .fork-gal-stage:is(.is-menu, .is-backlog, .is-config, .is-ui-hidden) .fork-stage-skin-buttons { visibility: hidden; }
 /* art menu tray (art.menu.tray): the menu is a tray under the MENU tab over the scene as it was - the box and choices stay
    drawn (inert under the menu), the drawn buttons stay above the menu layer (MENU lit, a second press closes it). Wide only. */
@@ -4419,6 +4422,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-button[aria-pressed="true"]:not([data-on-art]) { animation: fork-stage-skin-pressed .9s ease-in-out infinite alternate; }
 .fork-gal-stage[data-reduced-motion] .fork-stage-skin-button[aria-pressed="true"]:not([data-on-art]) { animation: none; filter: brightness(.74); }
 @keyframes fork-stage-skin-pressed { from { filter: brightness(.92); } to { filter: brightness(.66); } }
+/* pressed with a hover image but no on image (a card page button while its page is open, art.pages): its glow stays lit,
+   steady, instead of the darkening pulse that reads as disabled. */
+.fork-gal-stage .fork-stage-skin-button[data-hover-art][aria-pressed="true"]:not([data-on-art]) { animation: none; filter: none; }
+.fork-gal-stage .fork-stage-skin-button[data-hover-art][aria-pressed="true"]:not([data-on-art]) > img.fork-stage-skin-hover { opacity: 1; }
 /* A button's tint mask (art.buttons.*.tint, e.g. a SKIP frame): while the stage carries a speaker
    colour (the root's data-speaker-tint / --speaker-tint, gal-stage.js) the masked part is drawn again over it in
    luminosity blend, as the box trim (art.textbox.tint). An explicit selection colours only its own MENU, never the stage. */
@@ -4432,7 +4439,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:hover::after { filter: brightness(1.06); }
 .fork-gal-stage:not(.is-film) .fork-stage-skin-button[data-menu-tint]:active::after,
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:active::after { filter: brightness(.9); }
-.fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:disabled::after { filter: var(--fk-current-dim, grayscale(1)); }
+.fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:disabled::after { filter: var(--fk-art-dim); }
 /* With drawn buttons in the corners the revealed top bar (stage top bar reveal) is one centred row between them; the folded menu
    control stands under the lowest right-hand button (the original has nothing there). The runtime notices start under the
    menu control, and never above the bar's own bottom: a narrow phone wraps the centred row to a second line (its ✕ there),
