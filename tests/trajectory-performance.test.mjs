@@ -618,7 +618,7 @@ test('createForegroundSessionReaper 自动卸载非活跃前台长会话，并�
   uninstall()
 })
 
-test('createForegroundSessionRotation 将超长前台会话原子换轨到精简新轨，保留固定背景、轮号与全部权威存档', async t => {
+for (const failAt of [null, 'index', 'links', 'concurrent edit']) test(`foreground rotation preserves story and leases (binding failure: ${failAt})`, async t => {
   const native = await loadNativeDshSession()
   if (!native) return t.skip('需要原生 DSH Session 运行时')
   const { Session, validateStoredEvents } = native
@@ -654,6 +654,7 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
 
   let savedChat = {
     id: 'chat-1',
+    _storageRevision: 1,
     sessionId: 'fg-old',
     mode: 'story',
     title: '冒险物语',
@@ -678,13 +679,21 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
   }
   let linksDoc = { 'fg-old': 'chat-1' }
   let indexDoc = { chats: [{ id: 'chat-1', sessionId: 'fg-old', title: '冒险物语', mode: 'story', createdAt: 1000 }] }
+  let fault = failAt
+  function checkBindingWrite(part) {
+    if (fault === 'concurrent edit' && part === 'index') {
+      savedChat = { ...savedChat, title: '并发修改的标题', _storageRevision: savedChat._storageRevision + 1 }
+      fault = 'index'
+    }
+    if (fault === part) { fault = null; throw new Error('binding write failed') }
+  }
 
   const registry = createTavernConversationRegistry({
     store: {
       readLinks: async () => structuredClone(linksDoc),
-      updateLinks: async fn => { const n = await fn(structuredClone(linksDoc)); if (n !== undefined) linksDoc = n; return linksDoc },
+      updateLinks: async fn => { checkBindingWrite('links'); const n = await fn(structuredClone(linksDoc)); if (n !== undefined) linksDoc = n; return linksDoc },
       readIndex: async () => structuredClone(indexDoc),
-      updateIndex: async fn => { const n = await fn(structuredClone(indexDoc)); if (n !== undefined) indexDoc = n; return indexDoc },
+      updateIndex: async fn => { checkBindingWrite('index'); const n = await fn(structuredClone(indexDoc)); if (n !== undefined) indexDoc = n; return indexDoc },
       readChat: async id => id === 'chat-1' ? structuredClone(savedChat) : undefined,
       writeChat: async c => { savedChat = structuredClone(c) },
       removeChat: async () => {}
@@ -698,6 +707,7 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
   const retiredBg = []
   const renamed = []
   const signals = []
+  let disposedNew = 0
 
   const reaper = createForegroundSessionReaper({
     agents: { get: id => liveAgents.get(id) },
@@ -717,7 +727,14 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
   const rotation = createForegroundSessionRotation({
     chats: {
       forSession: async id => savedChat.sessionId === id ? structuredClone(savedChat) : undefined,
-      update: async (_id, fn) => { savedChat = await fn(structuredClone(savedChat)); return structuredClone(savedChat) }
+      read: async () => structuredClone(savedChat),
+      update: async (_id, fn) => {
+        // A real storage retry may invoke the updater more than once.
+        await fn(structuredClone(savedChat))
+        const next = await fn(structuredClone(savedChat))
+        if (next) savedChat = { ...next, _storageRevision: savedChat._storageRevision + 1 }
+        return next && structuredClone(savedChat)
+      }
     },
     conversationRegistry: registry,
     sessions: { get: id => liveSessions.get(id), flush: async () => {} },
@@ -728,7 +745,7 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
         const agent = { id: 'fg-new', session: s, phase: { kind: 'idle', lastTurn: 0 } }
         liveSessions.set('fg-new', s)
         liveAgents.set('fg-new', agent)
-        return { agent, async dispose() { liveAgents.delete('fg-new'); liveSessions.delete('fg-new') } }
+        return { agent, async dispose() { disposedNew++; liveAgents.delete('fg-new'); liveSessions.delete('fg-new') } }
       }
     },
     getSessionController: () => ({
@@ -741,6 +758,18 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
     sessionSignals: { publish(id, payload) { signals.push([id, payload.kind, payload.sessionId]) } }
   })
 
+  const rolledBack = failAt === 'index' || failAt === 'links'
+  if (rolledBack) {
+    const before = structuredClone(savedChat)
+    await assert.rejects(rotation.rotate('fg-old'), /binding write failed/)
+    assert.deepEqual(savedChat, { ...before, _storageRevision: before._storageRevision + 2 })
+    assert.deepEqual(linksDoc, { 'fg-old': 'chat-1' })
+    assert.equal(indexDoc.chats[0].sessionId, 'fg-old')
+    assert.equal(disposedNew, 1)
+    assert.equal(liveSessions.has('fg-old'), true)
+    assert.deepEqual(retiredBg, [])
+    releasedBg.length = 0
+  }
   const result = await rotation.rotate('fg-old')
   assert.equal(result.rotated, true)
   assert.equal(result.previousSessionId, 'fg-old')
@@ -757,6 +786,7 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
 
   // 权威存档、压缩分卷与映射全部无缝切转
   assert.equal(savedChat.sessionId, 'fg-new')
+  if (failAt === 'concurrent edit') assert.equal(savedChat.title, '并发修改的标题')
   assert.deepEqual(savedChat.retiredForegroundSessionIds, ['fg-old'])
   assert.equal(savedChat.compaction.throughTurn, 10)
   assert.equal(savedChat.rollbackUndo, undefined)
@@ -768,8 +798,11 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
   assert.deepEqual(evicted, ['fg-old'])
   assert.deepEqual(releasedBg, ['fg-old'])
   assert.deepEqual(retiredBg, [['bg-old-1', 'fg-old']])
-  assert.deepEqual(renamed, [{ sessionId: 'fg-new', title: '冒险物语' }])
+  assert.deepEqual(renamed, [{ sessionId: 'fg-new', title: savedChat.title }])
   assert.ok(signals.some(([id, kind, next]) => id === 'fg-old' && kind === 'session-rotated' && next === 'fg-new'))
+  assert.deepEqual(reaper.trackedIds(), ['fg-new'])
+  assert.equal(await reaper.evictNow('fg-new'), true)
+  assert.equal(disposedNew, rolledBack ? 2 : 1)
 
   // 等待异步磁盘清理完成：旧前台目录应已被移除
   await new Promise(resolve => setTimeout(resolve, 30))

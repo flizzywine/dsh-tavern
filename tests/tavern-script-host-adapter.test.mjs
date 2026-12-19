@@ -204,6 +204,7 @@ test('a helper message rewrite preserves plugin data and invalidates a late disp
   t.after(host.cleanup)
   const initial = await host.persistence.update('audit', chat => {
     chat.mvu.enabled = true
+    chat.timeline = { schemaVersion: 1, branchId: 'story', revision: 3, lastStoryChangeRevision: 2 }
     return chat
   })
   const { adapter } = harness(initial, {
@@ -214,6 +215,7 @@ test('a helper message rewrite preserves plugin data and invalidates a late disp
       await host.persistence.update('audit', latest => {
         latest.messages[0].tavernPluginData = { wiki: 'keep' }
         latest.messages[0].displayRuntime = { frames: [] }
+        latest.timeline.revision++
         return latest
       })
       return []
@@ -224,6 +226,7 @@ test('a helper message rewrite preserves plugin data and invalidates a late disp
   assert.equal(saved.messages[0].text, '新的开场。')
   assert.deepEqual(saved.messages[0].tavernPluginData, { wiki: 'keep' })
   assert.equal(saved.messages[0].displayRuntime, undefined)
+  assert.equal(saved.timeline.lastStoryChangeRevision, 5, 'the story edit advances the revision after rebasing over the concurrent write')
 })
 
 for (const sliced of [false, true]) test(`chat player identity is persisted atomically with variables: sliced=${sliced}`, async t => {

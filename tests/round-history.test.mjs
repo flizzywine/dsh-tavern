@@ -143,6 +143,49 @@ test('failed foreground resume leaves rollback data intact and permits retry', a
   assert.equal(h.chat.messages.length,1)
 })
 
+test('regeneration reports a removed Chat on the pre-generation reread and releases its lock', async () => {
+  const h = harness({ checkpoint: true })
+  const read = h.options.chats.read
+  let missing = true, inSource = false
+  h.options.chats.read = async () => missing && inSource ? undefined : read()
+  h.options.trace = { stage: async (name, run) => {
+    inSource = name === 'regen.source'
+    try { return await run() } finally { inSource = false }
+  } }
+  const history = h.create()
+  await assert.rejects(history.regenerate('chat', '', 'session'), { message: '聊天不存在: chat' })
+  assert.ok(!h.calls.includes('followup'))
+  missing = false
+  assert.match((await history.regenerate('chat', '', 'session')).messages.at(-1).text, /新正文/)
+})
+
+test('a regeneration awaiting its agent excludes failed-tail rollback and undo', async () => {
+  const h = harness({ checkpoint: true })
+  const entered = Promise.withResolvers(), proceed = Promise.withResolvers()
+  h.options.sessions.acquire = async () => {
+    entered.resolve()
+    await proceed.promise
+    return { agent: h.agent, async dispose() {} }
+  }
+  const history = h.create()
+  const regen = history.regenerate('chat', '', 'session')
+  await entered.promise
+  try {
+    await assert.rejects(history.rollback('session', 'chat', 2, { failedTailOnly: true }), /正在重新生成/)
+    await assert.rejects(history.undoRollback('session', 'chat'), /正在重新生成/)
+  } finally { proceed.resolve(); await regen }
+})
+
+test('Chat-backed regeneration uses Chat ownership when native replacement is disabled', async () => {
+  const h = harness({ checkpoint: true })
+  h.options.chatBackedPlay = true
+  h.options.sessionPatch = { replacementAllowed: () => false, blockReason: () => 'native patch disabled' }
+  const result = await h.create().regenerate('chat', '', 'session')
+  assert.match(result.messages.at(-1).text, /新正文/)
+  h.options.chatBackedPlay = false
+  await assert.rejects(h.create().regenerate('chat', '', 'session'), /native patch disabled/)
+})
+
 for (const checkpoint of [false, true]) test('重新生成复用完整快照并拆分模型与本地阶段，checkpoint=' + checkpoint, async () => {
   const h = harness({ checkpoint })
   const read = h.options.chats.read

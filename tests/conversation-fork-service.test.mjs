@@ -361,6 +361,14 @@ async function runServiceFixture() {
     assert.equal((await forkOf('session-e-fork')).messageIndex, 4)
     assert.equal((await forkOf('session-e-fork')).atSeq, null)
     evidence.editedTurnFallback = { messageIndex: editedPlan.messageIndex, messageCount: editedFork.fork.messageCount }
+    assert.deepEqual(await transcriptRows(source.sessionId), sourceRows)
+    const originalSession = sessions.get(source.sessionId)
+    originalSession.append = function (type, data, intent) {
+      this.events.push({ seq: this.events.length, type, data, ...intent })
+    }
+    await host.rpc('appendStoryRounds', { sessionId: source.sessionId, rounds: [{ user: '离开客栈', assistant: '走回大街' }] })
+    assert.equal((await transcriptRows(source.sessionId)).at(-1)[1], '走回大街')
+    assert.equal((await transcriptRows(target)).at(-1)[1], '她递来菜单')
   } finally { await host.dispose() }
   return evidence
 }

@@ -8,6 +8,7 @@ import {
 import { ensureSessionStablePrefix, readSessionStablePrefix } from './session-stable-prefix.js'
 import { ensureSessionVariableDirectory } from './session-variable-directory.js'
 import { TIMELINE_MEMBERS } from './background-members.js'
+import { ownedRetiredForegroundSessions } from './game-footprint.js'
 
 const MAX_RESERVED_TURNS = 100_000
 
@@ -43,7 +44,7 @@ function highestStoryTurn(chat, oldSession) {
  * 在 chatBackedPlay 架构下，权威剧情、压缩分卷（chat.compaction）、MVU 变量、画廊与模型请求日志
  * 全部归属于固定的 chat.id；前台 DSH Session 仅负责执行回合。换轨时新建一条干净短 Session，
  * 写入固定背景快照、变量目录与紧凑的空轮号边界（reserveStoryTurns，千轮约 170 KB），
- * 将 chat.sessionId 与 sessionMap 原子切转到新轨，并释放/清理旧前台长 JSONL。
+ * 提交 chat.sessionId，再发布索引和会话绑定，最后释放/清理旧前台长 JSONL。
  */
 export function createForegroundSessionRotation({
   chats,
@@ -71,6 +72,7 @@ export function createForegroundSessionRotation({
     if (!oldSessionId) throw new Error('缺少要换轨的前台会话编号')
     const chat = await chats.forSession(oldSessionId)
     if (!chat) throw new Error('找不到对应的酒馆对话')
+    if (chat.sessionId !== oldSessionId) throw new Error('前台会话已变更，请刷新后重试')
     if (!['story', 'script'].includes(chat.mode || 'story')) {
       throw new Error('只有游玩对话支持前台轨迹换轨')
     }
@@ -81,7 +83,10 @@ export function createForegroundSessionRotation({
     rotating.add(chat.id)
     let createdHandle = null
     let newSessionId = ''
-    let rebound = false
+    let mayBeBound = false
+    let savedChat
+    let beforeBinding
+    const bindingFields = ['timeline', 'backgroundHistoryIds', 'retiredForegroundSessionIds', 'retiredForegroundOwner', 'rollbackUndo', 'nativeSync']
     try {
       const oldAgent = agents?.get?.(oldSessionId) || null
       const oldSession = sessions?.get?.(oldSessionId) || oldAgent?.session || null
@@ -159,7 +164,7 @@ export function createForegroundSessionRotation({
       if (typeof sessions?.flush === 'function') await sessions.flush(newSession)
 
       const newEventCount = sessionEvents(newSession).length
-      const retiredBackgroundIds = []
+      let retiredBackgroundIds
 
       // 释放挂载在旧前台下的常驻后台句柄，避免其继续写入旧 parentSession。
       if (typeof backgroundAgentRunner?.releaseFor === 'function') {
@@ -167,7 +172,8 @@ export function createForegroundSessionRotation({
       }
 
       // 原子更新权威 Chat（固定 chat.id 不变，所有楼层、变量、压缩分卷与画廊无缝延续）
-      const savedChat = await chats.update(chat.id, current => {
+      mayBeBound = true
+      savedChat = await chats.update(chat.id, current => {
         if (str(current.sessionId) !== oldSessionId) {
           throw new Error('会话已发生变更，取消本次换轨')
         }
@@ -175,10 +181,13 @@ export function createForegroundSessionRotation({
           || activity?.(current)?.busy || autoCompaction?.blocked?.(current)) {
           throw new Error('对话状态已变为忙碌，取消本次换轨')
         }
-        current.sessionId = newSessionId
-        const retiredFg = new Set(Array.isArray(current.retiredForegroundSessionIds) ? current.retiredForegroundSessionIds : [])
+        beforeBinding = structuredClone(Object.fromEntries(bindingFields.filter(key => Object.hasOwn(current, key)).map(key => [key, current[key]])))
+        retiredBackgroundIds = new Set()
+        const retiredFg = new Set(ownedRetiredForegroundSessions(current))
         retiredFg.add(oldSessionId)
         current.retiredForegroundSessionIds = [...retiredFg]
+        current.retiredForegroundOwner = current.id
+        current.sessionId = newSessionId
         // 挂在旧前台下的后台会话需要切换到新 parentSession，旧后台记录进历史并标记退休。
         const participants = current.timeline?.participants
         if (participants && typeof participants === 'object') {
@@ -188,7 +197,7 @@ export function createForegroundSessionRotation({
             if (!p || typeof p !== 'object') continue
             if (str(p.sessionId)) {
               historyIds.add(str(p.sessionId))
-              retiredBackgroundIds.push(str(p.sessionId))
+              retiredBackgroundIds.add(str(p.sessionId))
               p.sessionId = ''
             }
             p.status = 'needs-session'
@@ -200,10 +209,43 @@ export function createForegroundSessionRotation({
         delete current.nativeSync
         return current
       }, { source: 'foreground.rotate' })
+      if (!savedChat) {
+        mayBeBound = false
+        throw new Error('对话已删除，取消本次换轨')
+      }
 
-      // 原子切转 sessionMap 和侧栏索引，保持对局列表原位不变
-      await conversationRegistry.rebindSession(savedChat, oldSessionId, newSessionId)
-      rebound = true
+      // Keep both logs available until the binding and sidebar projection agree.
+      try {
+        await conversationRegistry.rebindSession(savedChat, oldSessionId, newSessionId)
+      } catch (error) {
+        let restored
+        try {
+          if (Number.isSafeInteger(savedChat._storageRevision)) restored = await chats.update(chat.id, current => {
+            if (current.sessionId !== newSessionId || current._storageRevision !== savedChat._storageRevision) return undefined
+            for (const key of bindingFields) {
+              if (Object.hasOwn(beforeBinding, key)) current[key] = beforeBinding[key]
+              else delete current[key]
+            }
+            current.sessionId = oldSessionId
+            return current
+          }, { source: 'foreground.rotate.recover' })
+          if (restored) {
+            await conversationRegistry.rebindSession(restored, newSessionId, oldSessionId)
+            mayBeBound = false
+          } else {
+            // A newer write may already depend on the new binding. Publish that
+            // binding without undoing the writer or deleting either session.
+            const latest = await chats.read?.(chat.id)
+            if (latest?.sessionId !== newSessionId) throw error
+            await conversationRegistry.rebindSession(latest, oldSessionId, newSessionId)
+            savedChat = latest
+          }
+        } catch (recoveryError) {
+          logger.warn?.('dsh-tavern: 恢复前台会话绑定失败', chat.id, recoveryError?.message || recoveryError)
+          throw error
+        }
+        if (restored) throw error
+      }
 
       // 同步标题（失败不影响换轨结果）
       const title = str(savedChat.title || savedChat.cardName).trim()
@@ -217,7 +259,7 @@ export function createForegroundSessionRotation({
       for (const bgId of retiredBackgroundIds) {
         try { await backgroundRetirement?.retire?.(bgId, oldSessionId) } catch {}
       }
-      if (retiredBackgroundIds.length) {
+      if (retiredBackgroundIds.size) {
         void backgroundRetirement?.prune?.(oldSessionId).catch(() => {})
       }
 
@@ -246,18 +288,27 @@ export function createForegroundSessionRotation({
         newEventCount
       }
     } catch (error) {
-      if (!rebound) {
-        if (createdHandle) {
-          try { await createdHandle.dispose() } catch {}
-        }
-        if (newSessionId && typeof gameFootprint?.purgeRetiredSessions === 'function') {
-          void gameFootprint.purgeRetiredSessions([newSessionId], {
-            isLoaded: id => Boolean(sessions?.get?.(id) || agents?.get?.(id))
-          }).catch(() => {})
-        }
+      if (mayBeBound && !savedChat && typeof chats.read === 'function') {
+        // A failed write can have reached durable storage before its effects failed.
+        try { mayBeBound = (await chats.read(chat.id))?.sessionId === newSessionId } catch {}
       }
       throw error
     } finally {
+      if (createdHandle) {
+        if (mayBeBound && foregroundSessionReaper?.trackHandle) {
+          // Disposing a live frontend handle emits session/removed on DSH.
+          foregroundSessionReaper.trackHandle(createdHandle)
+        } else {
+          try { await createdHandle.dispose() } catch (error) {
+            logger.warn?.('dsh-tavern: 释放换轨会话句柄失败', newSessionId, error?.message || error)
+          }
+        }
+      }
+      if (!mayBeBound && newSessionId && newSessionId !== oldSessionId && typeof gameFootprint?.purgeRetiredSessions === 'function') {
+        void gameFootprint.purgeRetiredSessions([newSessionId], {
+          isLoaded: id => Boolean(sessions?.get?.(id) || agents?.get?.(id))
+        }).catch(() => {})
+      }
       rotating.delete(chat.id)
     }
   }

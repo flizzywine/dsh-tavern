@@ -101,7 +101,6 @@ export function createConversationForkRuntime({
     if (fork.workspace) fork.workspace.prepared = null
     if (Number(fork.lastCardSave?.turn) > turn) delete fork.lastCardSave
     delete fork.lastOpenedAt
-    delete fork.contextCompaction
     try {
       await conversationRegistry.publish(fork)
     } catch (error) {

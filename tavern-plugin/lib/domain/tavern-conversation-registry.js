@@ -543,8 +543,19 @@ export function createTavernConversationRegistry(options = {}) {
     const oldId = str(oldSessionId)
     const nextId = str(newSessionId)
     if (!chatId || !nextId) throw new Error('换绑会话缺少有效编号')
-    missing.delete(nextId)
+    // Keep the old link usable until the sidebar projection has been written.
+    // The Chat remains authoritative throughout the transition.
+    await store.updateIndex(index => {
+      if (isDeleted(chatId)) throw new Error('对话已删除，不能换绑会话')
+      const rows = chatRows(index)
+      const pos = rows.findIndex(item => item && str(item.id) === chatId)
+      if (pos < 0) return { ...index, chats: rows.concat([chatSummary(chat)]) }
+      const nextRows = rows.slice()
+      nextRows[pos] = { ...chatSummary(chat, rows[pos].lastOpenedAt), sessionId: nextId }
+      return { ...index, chats: nextRows }
+    })
     await store.updateLinks(function (value) {
+      if (isDeleted(chatId)) throw new Error('对话已删除，不能换绑会话')
       const current = Object.assign({}, normalizeLinks(value))
       let changed = false
       if (oldId && oldId !== nextId && current[oldId] === chatId) {
@@ -557,14 +568,7 @@ export function createTavernConversationRegistry(options = {}) {
       }
       return changed ? current : undefined
     })
-    await store.updateIndex(index => {
-      const rows = chatRows(index)
-      const pos = rows.findIndex(item => item && str(item.id) === chatId)
-      if (pos < 0) return { ...index, chats: rows.concat([chatSummary(chat)]) }
-      const nextRows = rows.slice()
-      nextRows[pos] = { ...chatSummary(chat, rows[pos]), sessionId: nextId }
-      return { ...index, chats: nextRows }
-    })
+    missing.delete(nextId)
     return chat
   }
 

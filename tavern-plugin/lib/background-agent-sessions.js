@@ -120,6 +120,7 @@ export function createBackgroundAgentSessions(options, task) {
   const conversations = new Map()
   const runs = createBackgroundRunLedger({ now: options.now })
   const queues = new Map()
+  const queueParents = new Map()
   const preparing = new Map()
   // Tasks that run beside the game's background work (the stage director): a game-wide cancel and the
   // game's progress leave them alone; only a cancel naming the task stops them.
@@ -181,7 +182,7 @@ export function createBackgroundAgentSessions(options, task) {
       const candidates = [...residentHandles.entries()].sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt)
       for (const [id, resident] of candidates) {
         if (stopped || queues.has(resident.queueKey) || activeSessions.has(id)) continue
-        await enqueue(resident.queueKey, async () => {
+        await enqueue(resident.queueKey, resident.parentSessionId, async () => {
           if (stopped || residentHandles.get(id) !== resident || activeSessions.has(id) || (resident.retryAt || 0) > now()) return
           const superseded = residentSessionByParent.get(resident.key) !== id
           if (superseded || residentHandles.size > maxResidents || now() - resident.lastUsedAt >= idleMs) await releaseResident(id, resident)
@@ -201,9 +202,10 @@ export function createBackgroundAgentSessions(options, task) {
 
   // One queue per member: its tasks share one Session, so they run one at a time.
   function queueKey(input) {
-    const member = memberFor(input)
-    return member === 'background' ? str(input.sessionId) : JSON.stringify([str(input.sessionId), member])
+    return memberQueueKey(str(input.sessionId), memberFor(input))
   }
+
+  const memberQueueKey = (parent, member) => member === 'background' ? parent : JSON.stringify([parent, member])
 
   function residentKey(input) {
     return JSON.stringify([str(input.sessionId), memberFor(input)])
@@ -298,6 +300,7 @@ export function createBackgroundAgentSessions(options, task) {
     const conversation = !persistent ? conversations.get(input.conversation) : undefined
     if (input.conversation !== undefined && !persistent && conversation === undefined) throw new Error('后台对话已结束')
     if (conversation?.handle) traceSessionId = conversation.traceSessionId
+    if (activeSessions.has(traceSessionId)) throw new Error('后台 Agent 正在执行任务')
     let resident = persistent ? residentHandles.get(traceSessionId) : conversation?.handle ? conversation : undefined
     if (resident !== undefined && persistent && resident.key !== key) {
       throw new Error('同一个常驻后台 Agent 不能绑定到不同前台会话或任务类型')
@@ -577,12 +580,13 @@ export function createBackgroundAgentSessions(options, task) {
     return execute({ ...input, persistentSessionId: '', resolvePersistentSessionId: undefined, startOverAfterRewindFailure: true })
   }
 
-  function enqueue(key, work) {
+  function enqueue(key, parent, work) {
     const previous = queues.get(key) || Promise.resolve()
     const current = previous.catch(function () {}).then(work)
     queues.set(key, current)
+    queueParents.set(key, parent)
     return current.finally(function () {
-      if (queues.get(key) === current) queues.delete(key)
+      if (queues.get(key) === current) { queues.delete(key); queueParents.delete(key) }
       scheduleReap()
     })
   }
@@ -591,7 +595,7 @@ export function createBackgroundAgentSessions(options, task) {
     if (stopped) return Promise.reject(new Error('后台 Agent 管理器已关闭'))
     const record = runs.begin({ ...input, member: input.persistent === true ? memberFor(input) : '' })
     input = { ...input, runRecord: record, capture: {} }
-    const work = input.persistent !== true ? execute(input) : enqueue(queueKey(input), () => {
+    const work = input.persistent !== true ? execute(input) : enqueue(queueKey(input), str(input.sessionId), () => {
       if (stopped) throw new Error('后台 Agent 管理器已关闭')
       return execute(input)
     })
@@ -616,7 +620,7 @@ export function createBackgroundAgentSessions(options, task) {
   }
   async function runSharedTask({ sessionId, anchor, instruction, signal }) {
     if (typeof instruction !== 'string' || !instruction.trim()) throw new TypeError('instruction 必须是非空字符串')
-    return enqueue(str(sessionId), async () => {
+    return enqueue(str(sessionId), str(sessionId), async () => {
       signal?.throwIfAborted()
       if (stopped) throw new Error('后台 Agent 管理器已关闭')
       if (options.allowRun && !await options.allowRun({ sessionId, anchor })) {
@@ -675,26 +679,34 @@ export function createBackgroundAgentSessions(options, task) {
 
   async function compact(input = {}) {
     const sessionId = str(input.sessionId)
-    if (stopped) throw new Error('后台 Agent 管理器已关闭')
-    if (releasing.has(sessionId)) await releasing.get(sessionId)
     if (sessionId === '') throw new Error('缺少后台 Session ID')
     if (compactAgent === null) throw new Error('当前 DSH 没有提供后台压缩能力')
-    if (activeSessions.has(sessionId)) throw new Error('后台 Agent 正在执行任务，请等待完成后再压缩')
     const resident = residentHandles.get(sessionId)
+    // The caller names the parent for a cold 书记 session, before any handle exists.
+    const parent = resident?.parentSessionId || str(input.parentSessionId)
+    if (parent) return enqueue(resident?.queueKey || parent, parent, () => compactSession(sessionId, input.signal))
+    return compactSession(sessionId, input.signal)
+  }
+
+  async function compactSession(sessionId, signal = new AbortController().signal) {
+    if (stopped) throw new Error('后台 Agent 管理器已关闭')
+    signal.throwIfAborted()
+    if (activeSessions.has(sessionId)) throw new Error('后台 Agent 正在执行任务，请等待完成后再压缩')
     let handle = null
-    let agent = resident && resident.handle && resident.handle.agent
-    if (agent === undefined) agent = agents.get(sessionId)
-    if (agent === undefined) {
-      if (typeof agents.resume !== 'function') throw new Error('当前 DSH 不支持恢复后台 Agent 进行压缩')
-      handle = await agents.resume({
-        resumeSessionId: sessionId,
-        ...(setupAgent === null ? {} : { setup: setupAgent })
-      })
-      agent = handle.agent
-    }
-    const signal = input.signal || new AbortController().signal
+    let resident
+    // Claim the id before resuming a cold session.
     activeSessions.add(sessionId)
     try {
+      if (abandonedSessions.has(sessionId) || await options.retirement?.isRetired(sessionId)) throw new Error('后台会话已退休，请重试压缩')
+      if (releasing.has(sessionId)) await releasing.get(sessionId)
+      resident = residentHandles.get(sessionId)
+      let agent = resident?.handle?.agent || agents.get(sessionId)
+      if (!agent) {
+        if (typeof agents.resume !== 'function') throw new Error('当前 DSH 不支持恢复后台 Agent 进行压缩')
+        handle = await agents.resume({ resumeSessionId: sessionId, ...(setupAgent === null ? {} : { setup: setupAgent }) })
+        agent = handle.agent
+      }
+      signal.throwIfAborted()
       if (typeof agent.whenIdle === 'function') await agent.whenIdle()
       return await compactAgent(agent, signal)
     } finally {
@@ -768,10 +780,25 @@ export function createBackgroundAgentSessions(options, task) {
   // A deleted game must not keep resident agents that would write its sessions back to disk.
   async function releaseFor(parentSessionId) {
     const parent = str(parentSessionId)
-    runs.forget(parent)
-    for (const [id, resident] of Array.from(residentHandles)) {
-      if (requestContexts.get(id)?.parentSessionId === parent || JSON.parse(resident.key)[0] === parent) await releaseResident(id, resident)
+    const keys = new Set([parent])
+    for (const [key, owner] of queueParents) if (owner === parent) keys.add(key)
+    for (const resident of residentHandles.values()) if (resident.parentSessionId === parent) keys.add(resident.queueKey)
+    for (const key of residentSessionByParent.keys()) {
+      const [owner, member] = JSON.parse(key)
+      if (owner === parent) keys.add(memberQueueKey(parent, member))
     }
+    await Promise.all([...keys].map(key => enqueue(key, parent, async () => {
+      for (const [id, resident] of residentHandles) {
+        if (resident.parentSessionId === parent && resident.queueKey === key) await releaseResident(id, resident)
+      }
+      // Idle reaping preserves continuation identity. Explicit release forgets
+      // it, including residents that were already evicted before this call.
+      for (const [residentKey, id] of residentSessionByParent) {
+        const [owner, member] = JSON.parse(residentKey)
+        if (owner === parent && memberQueueKey(parent, member) === key && !residentHandles.has(id)) residentSessionByParent.delete(residentKey)
+      }
+    })))
+    runs.forget(parent)
   }
   return Object.freeze({ progress, runs: gameId => runs.list(gameId), discardRun: target => runs.discard(target), noteLock: event => runs.lock(event), locks: gameId => runs.locks(gameId), run, runSharedTask, idle, sharedAnchor, conversation, owns, requestContext, activeRequestContext: id => activeSessions.has(str(id)) ? requestContext(id) : null, requestSession, compact, cancel, reapIdle, dispose, releaseFor })
 }
