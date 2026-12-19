@@ -1,6 +1,7 @@
 import { assistantResultForTurn } from './session-turn-result.js'
 import { sessionEvents } from './session-events.js'
 import { assertConversationForkable } from './conversation-fork.js'
+import { checkpointCompletionRevisions } from './story-checkpoint-revisions.js'
 
 // How far back from the live head an unanchored snapshot search reads. A save keeps a
 // bounded number of revisions for its own history, so this bounds the fallback scan
@@ -47,14 +48,7 @@ function textOnlyBranch(source, rows) {
 // turns are a projection detail, not the identity of a Chat state.
 function holdsStoryPrefix(state, sourceMessages, messageIndex) {
   const rows = rowsOf(state)
-  if (rows.length !== messageIndex + 1) return false
-  for (let index = 0; index <= messageIndex; index++) {
-    const old = rows[index]
-    const now = sourceMessages[index]
-    if (!old || !now || old.role !== now.role) return false
-    if ((old.sourceText ?? old.text) !== (now.sourceText ?? now.text)) return false
-  }
-  return true
+  return rows.length === messageIndex + 1 && holdsAvailablePrefix(rows, sourceMessages)
 }
 
 // Revisions reachable from a Chat: its own bounded checkpoints, then the parent
@@ -82,21 +76,19 @@ function harvestSnapshots(state, queue, claimed) {
     const { checkpoint, before } = checkpoints[at]
     const next = at + 1 < checkpoints.length ? checkpoints[at + 1].before : Number(state._storageRevision)
     const scanUntil = Number.isSafeInteger(next) && next > before ? next - 1 : null
-    const round = state.timeline?.operations?.[str(checkpoint?.operationId)]
-    const settled = Number(round?.settledRevision)
-    const after = Number.isSafeInteger(settled) && settled > 0 ? settled : Number(checkpoint?.afterRevision)
     // Prefer the post-settlement revision. Both it and the older foreground
     // afterRevision may scan forward inside their own interval: early saves only
     // retained the foreground pending snapshot before settlement finished.
-    push(str(state.id), after, scanUntil)
+    for (const revision of checkpointCompletionRevisions(state.timeline, checkpoint)) {
+      push(str(state.id), revision, scanUntil)
+    }
     push(str(state.id), before, scanUntil)
   }
   const parent = state.forkedFrom
   push(str(parent?.stateChatId || parent?.chatId), Number(parent?.stateRevision ?? parent?.storageRevision))
 }
 
-function holdsAvailablePrefix(state, sourceMessages) {
-  const rows = rowsOf(state)
+function holdsAvailablePrefix(rows, sourceMessages) {
   for (let index = 0; index < rows.length; index++) {
     const old = rows[index], now = sourceMessages[index]
     if (!old || !now || old.role !== now.role) return false
@@ -177,7 +169,8 @@ export async function conversationStateAtMessage(source, messageIndex, readRevis
     // Legacy checkpoints point at the pre-reply row; early afterRevision values
     // point at the exact but still-settling row. Walk forward only inside this
     // checkpoint interval and only while every available row matches the branch.
-    if (rowsOf(state).length <= index + 1 && holdsAvailablePrefix(state, messages)) queueForward(candidate)
+    const rows = rowsOf(state)
+    if (rows.length <= index + 1 && holdsAvailablePrefix(rows, messages)) queueForward(candidate)
     // A later snapshot can still hold this prefix through its own parent chain.
     harvestSnapshots(state, queue, claimed)
   }

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { conversationStateAtMessage, conversationForkBoundary } from '../tavern-plugin/lib/domain/conversation-fork-point.js'
 
 // A story Chat whose snapshots are keyed by revision, exactly like storage: here
@@ -34,6 +38,41 @@ test('checkpoint 已含本轮输入时，向更早的提交快照回退取正文
   const selected = await conversationStateAtMessage(source, 1, async (_id, revision) => structuredClone(states.get(revision)))
   assert.equal(selected.state._storageRevision, 2)
   assert.equal(selected.state.messages.length, 2)
+})
+
+test('结算修订缺失时，历史分叉从磁盘读取仍存在的正文完成快照', async t => {
+  const dataRoot = await mkdtemp(join(tmpdir(), 'fork-checkpoint-reopen-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const id = 'checkpoint-fallback'
+  const store = createChatJournalStore({ dataRoot, newConversations: false })
+  const opening = [
+    { role: 'user', text: '开门' },
+    { role: 'assistant', turn: 1, text: '先前修改过的正文', variables: [{ stat_data: { hp: 7 } }] },
+  ]
+  await store.update(id, () => ({
+    id, sessionId: 'checkpoint-session', mode: 'story', _storageRevision: 2, settleStatus: 'done', messages: opening,
+    variables: { stat_data: { hp: 7 } },
+  }))
+  await store.update(id, state => ({
+    ...state,
+    _storageRevision: 3,
+    messages: [...state.messages, { role: 'user', text: '向前走' }, { role: 'assistant', turn: 2, text: '后来正文' }],
+    variables: { stat_data: { hp: 4 } },
+    timeline: { checkpoints: [{ beforeRevision: 1, afterRevision: 2, operationId: 'first' }], operations: {
+      first: { settledRevision: 999 },
+    } },
+  }))
+  // The foreground snapshot remains reachable via its checkpoint. Push it
+  // beyond the bounded fallback scan so the recorded references decide.
+  for (let revision = 4; revision <= 70; revision++) {
+    await store.update(id, state => ({ ...state, _storageRevision: revision, title: 'Later ' + revision }))
+  }
+  const reopened = createChatJournalStore({ dataRoot })
+  const source = await reopened.read(id)
+  const resolved = await conversationStateAtMessage(source, 1, reopened.readRevision)
+  assert.equal(resolved.state._storageRevision, 2)
+  assert.equal(resolved.state.messages[1].text, '先前修改过的正文')
+  assert.equal(resolved.state.variables.stat_data.hp, 7)
 })
 
 test('没有可用快照时只复制正文，已清理或内容不符都不再挡住分叉', async () => {

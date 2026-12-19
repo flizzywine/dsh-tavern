@@ -23,6 +23,41 @@ async function fixture(t){
 }
 const row=gold=>({role:'assistant',text:'reward',variables:[{stat_data:{gold},schema:{}}]})
 
+test('a hidden or discarded candidate cannot become the world source after a persisted patch', async t => {
+ const {root,persistence}=await fixture(t)
+ const saved=await persistence.write({id:'state-visibility',messages:[row(1),row(2),{...row(500),tavernHidden:true}]})
+ const edited=await persistence.patch(saved.id,saved._storageRevision,[
+  {op:'set',path:['messages',1,'regenerationDiscarded'],value:true},
+  {op:'set',path:['messages',2,'variables',0,'stat_data','gold'],value:700},
+ ])
+ const reopened=createChatJournalStore({dataRoot:root})
+ const world=await reopened.readWorldSnapshot(saved.id)
+ assert.equal(world.position,0)
+ assert.equal(world.world.variables.stat_data.gold,1)
+ const state=await reopened.read(saved.id)
+ assert.equal(state._storageRevision,edited._storageRevision)
+ assert.equal(state.messages[2].variables[0].stat_data.gold,700)
+})
+
+for (const newConversations of [false,true]) test(`settlement reopens with the last eligible candidate snapshot (${newConversations?'native':'journal'})`, async t => {
+ const root=await mkdtemp(join(tmpdir(),'mvu-visible-baseline-'))
+ t.after(()=>rm(root,{recursive:true,force:true}))
+ const store=createChatJournalStore({dataRoot:root,newConversations})
+ const persistence=createChatPersistence({store})
+ await persistence.write({id:'settlement-baseline',messages:[
+  row(1),
+  {...row(9),swipeId:5,swipes:['未选','当前'],variables:[row(9).variables[0],row(2).variables[0]]},
+  {...row(6),hidden:true},
+  {...row(7),regenerationDiscarded:true},
+  {...row(8),role:'tavern-helper',tavernRole:'assistant'},
+  {role:'assistant',text:'当前正文'},
+ ]})
+ const reopened=createChatJournalStore({dataRoot:root,newConversations})
+ const base=await reopened.readSettlementBase('settlement-baseline')
+ assert.equal(await base.previousMvu(5),1)
+ assert.equal(base.chat.messages[1].variables[1].stat_data.gold,2)
+})
+
 test('cold reads share materialization and do not queue behind an unpublished write',async t=>{
  const {root,store}=await fixture(t)
  await store.update('a',()=>({id:'a',_storageRevision:1,messages:[row(1)]}))
