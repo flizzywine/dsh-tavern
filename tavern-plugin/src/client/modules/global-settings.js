@@ -334,9 +334,6 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             }, h('span',null,state.settings.narrativeDamper.model)))),
                 // the core's own slots; the stage's and its mods' (手机 · 通话模型) are on the 舞台引擎 tab.
                 h(TavernModelSlotGroups,{slots:state.modModelSlots.filter(slot=>slot.owner === 'core' && slot.kind !== 'decision'),values:state.settings?.modModels,catalog:state.modelCatalog,scoringCatalog:state.scoringCatalog,disabled:state.loading || state.busy,onChange:saveSlot})),
-            // decision connections and the default decision model; each plugin picks its own use in its settings.
-            group("决策模型", "叙事阻尼、命运之骰和舞台的素材与模组初筛共用这里保存的连接。各插件可在自己的设置里单独选一个，不选就跟随这里的决策模型。",
-                card(h(DecisionEditor, { askConfirm }))),
             group((globalThis.__dshTavernT?.("globalSettings.f400268c") ?? "开局默认"), (globalThis.__dshTavernT?.("globalSettings.7c1fae02") ?? "新对局继承开局设置。精修适用于所有对局。"),
                 state.settings ? h(GlobalPlayDefaults, { settings: state.settings },
                     sw("polishEnabled", (globalThis.__dshTavernT?.("globalSettings.f8baa355") ?? "启用精修"), (globalThis.__dshTavernT?.("globalSettings.50c1012b") ?? "开启后可在重新生成面板中手动精修，并在顶部「精修」页查看对比、撤销或开启自动精修。"), false)) : null),

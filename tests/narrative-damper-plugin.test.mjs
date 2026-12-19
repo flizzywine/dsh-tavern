@@ -259,7 +259,7 @@ test('面板真的会把改动写给宿主：开关、阈值各走一次调用�
 
   await act(async () => { root.render(React.createElement(TndPanel, { ui })) })
   assert.match(host.textContent, /叙事阻尼器/)
-  assert.match(host.textContent, /设置 → DSH Tavern → 决策模型/)
+  assert.match(host.textContent, /设置 → 模型/)
   assert.doesNotMatch(host.textContent,/API Key|测试连接|决策服务提供方/)
   assert.equal(calls[0][0], 'narrative-damper:read')
   assert.equal(host.querySelectorAll('select option').length, 0)

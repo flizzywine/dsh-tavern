@@ -2023,6 +2023,10 @@ function clipReplayCore() {
                     children: { "settings.tavern.appearance": { kind: "list", scope: "root" } }
 				}, function (props) { return React.createElement(TavernSettingsSection, Object.assign({}, props, { sessions: ctx.sessions })); }); });
 			}, "dsh-tavern: settings section");
+			// 决策模型 is a section of 设置 › 模型, under 添加模型提供商 (the host's settings.models.footer slot).
+			ctx.effect(() => slots.inject("settings.models.footer", () => slots.register({
+				name: "settings.models.footer", id: "dsh-tavern-decision-models", order: 100
+			}, DecisionModelsSection)), "dsh-tavern: decision models on the models page");
 			if (typeof document !== "undefined") ctx.effect(() => installSettingsNavIcons(slots, document), "dsh-tavern: settings navigation icons");
 			createVertexRegionFeature({ React: React, rpc: rpc, SearchBox: SearchBox, InlineField: InlineField }).register(ctx);
 			// The voice plugin's 配音 page lists browser speech as a 语音服务 row; the 🔊 line button speaks through the voice

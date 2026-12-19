@@ -281,7 +281,7 @@ function LiveRollBanner(props) {
           h('span', { className: 'fd-guide-banner-icon', 'aria-hidden': 'true' }, '⚠️'),
           h('span', { className: 'fd-guide-banner-title' }, (globalThis.__dshTavernT?.("fateDiceWidgets.5802ff63") ?? "命运之骰尚未配置决策模型"))),
         h('div', { className: 'fd-guide-banner-step' },
-          (globalThis.__dshTavernT?.("fateDiceWidgets.bbbd2361") ?? "请前往酒馆「设置 › DSH Tavern › 决策模型」填写决策模型与 API Key（轻触收起）"))))
+          (globalThis.__dshTavernT?.("fateDiceWidgets.bbbd2361") ?? "请前往酒馆「设置 › 模型 › 决策模型」填写决策模型与 API Key（轻触收起）"))))
   }
 
   if (isSkipped || isTape || isDelayedReveal) {
@@ -501,7 +501,7 @@ function ComposerDicePopover(props) {
       h(FdRerollActionBox, { rerollState, fate, rerolling, rerollHint, isStreaming, compact: true, stageRef, onReroll }))
     : h('div', { className: 'fd-hint' },
       setupReason
-        ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › DSH Tavern › 决策模型」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › 模型 › 决策模型」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
         : (judged && judged.shouldRoll === false
           ? (judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))
           : (globalThis.__dshTavernT?.("fateDiceWidgets.903d5c02") ?? "发送一条行动消息触发检定后，可在此直接查看骰面详情并执行逆命重投或孤注一掷。"))))
@@ -1070,7 +1070,7 @@ function StoryFloorDiceItem(props) {
             fdBuildTurnDetails(record, true))
           : h('div', { className: 'fd-hint' },
             setupReason
-              ? (globalThis.__dshTavernT?.("fateDiceWidgets.dab206f0") ?? "请前往酒馆「设置 › DSH Tavern › 决策模型」填写决策模型与 API Key，配置后即可自动定难并投掷真骰。")
+              ? (globalThis.__dshTavernT?.("fateDiceWidgets.dab206f0") ?? "请前往酒馆「设置 › 模型 › 决策模型」填写决策模型与 API Key，配置后即可自动定难并投掷真骰。")
               : ((judged && judged.reason) || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))),
         roll ? h(FdRerollActionBox, { rerollState, fate, rerolling, rerollHint, isStreaming, compact: true, stageRef, onReroll: runManualReroll }) : null),
       panelSlot)
@@ -1970,7 +1970,7 @@ function fdMountImperativeFloorHeaders(ui) {
     } else {
       panel.appendChild(fdEl(doc, 'div', 'fd-hint',
         setupReason
-          ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › DSH Tavern › 决策模型」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › 模型 › 决策模型」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
           : ((judged && judged.reason) || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))))
     }
 
@@ -2148,7 +2148,7 @@ function StatusDiceSection(props) {
       h(FdBadge, { tone: fate.points > 0 ? 'ok' : 'warn' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`)))),
     !enabled
       ? h('div', { className: 'fd-guide-banner is-lite', role: 'note' }, h('div', { className: 'fd-guide-banner-step' }, (globalThis.__dshTavernT?.("fateDiceWidgets.21a272e2") ?? "在「命运之骰」面板标题旁可开启检定")))
-      : (judgeReady ? null : h('div', { className: 'fd-guide-banner is-lite', role: 'note' }, h('div', { className: 'fd-guide-banner-step' }, (globalThis.__dshTavernT?.("fateDiceWidgets.6ce1e356") ?? "需前往「设置 › DSH Tavern › 决策模型」配置决策模型与 API Key 后方可启用 AI 自动检定")))),
+      : (judgeReady ? null : h('div', { className: 'fd-guide-banner is-lite', role: 'note' }, h('div', { className: 'fd-guide-banner-step' }, (globalThis.__dshTavernT?.("fateDiceWidgets.6ce1e356") ?? "需前往「设置 › 模型 › 决策模型」配置决策模型与 API Key 后方可启用 AI 自动检定")))),
     h('div', { className: 'fd-stat-grid' },
       statCells.map(([val, lbl], idx) => h('div', { key: idx, className: 'fd-stat-cell' }, h('span', { className: 'fd-stat-num' }, String(val)), h('span', { className: 'fd-stat-lbl' }, lbl)))),
     recent.length
