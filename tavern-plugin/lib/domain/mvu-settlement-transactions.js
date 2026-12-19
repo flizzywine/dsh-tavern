@@ -245,7 +245,7 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
             }
           }
         }
-        if (indices) indices=[...new Set([...indices,messageId])].filter(i=>i<current.messages.length)
+        if (indices) indices=[...new Set([...indices,messageId,...(priorId >= 0 ? [priorId] : [])])].filter(i=>i<current.messages.length)
         const projected = await context(sessionId, transaction.draft, '', indices)
         projectCommand(transaction, projected.messages)
         if (transaction.compact) projected.transaction={eventId,sequence:work.sequence}
@@ -288,7 +288,10 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
         await record('runtime-deferred', { availability })
         return { updated: false, deferred: true, deferredReason: 'runtime-not-ready', context: await fullContext(current) }
       }
-      const args = variableEdit ? [messageId, command] : useCurrentVariables ? [messageId, { useCurrentVariables: true }] : [messageId]
+      // Consume the same eligible prior floor in the official browser runtime.
+      // An explicit -1 preserves the current-floor fallback without rescanning.
+      const args = variableEdit ? [messageId, command]
+        : [messageId, useCurrentVariables ? { useCurrentVariables: true } : { dshPreviousMvuMessageId: priorId }]
       const dispatched = await scriptDispatch.dispatch(sessionId, variableEdit ? 'DSH_VARIABLE_EDIT' : 'MESSAGE_RECEIVED', args, eventContext, {
         eventId: transaction.eventId, signal: input.signal, lifecycleRevision: expectedLifecycleRevision,
         ...(lazy ? { contextForBaseline: executionContext } : {})

@@ -41,9 +41,11 @@ test('host MVU uses the current complete snapshot when earlier floors have no MV
       .replace(' as MvuData', '')
     const expression = '(() => {' + body + 'return variables})()'
     const current = { stat_data: { hp: 10 }, schema: { type: 'object' } }
-    const evaluate = (previous, useCurrentVariables = false) => vm.runInNewContext(expression, {
+    const selected = { stat_data: { hp: 7 }, schema: { type: 'object' } }
+    const evaluate = (previous, useCurrentVariables = false, dshPreviousMvuMessageId) => vm.runInNewContext(expression, {
       request_message_id: 2, message_id: 2, getLastValidVariable: () => previous,
-      useCurrentVariables, getVariables: () => structuredClone(current),
+      useCurrentVariables, dshPreviousMvuMessageId,
+      getVariables: ({ message_id }) => structuredClone(message_id === 0 ? selected : current),
       _: { has: (object, key) => Object.hasOwn(object, key), isPlainObject: value => value?.constructor === Object }
     })
     const recovered = evaluate(undefined)
@@ -52,6 +54,8 @@ test('host MVU uses the current complete snapshot when earlier floors have no MV
     const previous = { stat_data: { hp: 8 }, schema: { type: 'object' } }
     assert.equal(evaluate(previous), previous, 'existing prior-floor semantics must stay intact')
     assert.deepEqual(evaluate(previous, true), current, 'host settlement must use the frozen baseline')
+    assert.deepEqual(evaluate(previous, false, 0), selected, 'host settlement must use the selected prior floor')
+    assert.deepEqual(evaluate(previous, false, -1), current, 'no eligible prior floor must use the current floor')
     delete current.schema
     assert.equal(evaluate(undefined), undefined, 'an incomplete snapshot is not a valid baseline')
   } finally { await rm(dir, { recursive: true, force: true }) }

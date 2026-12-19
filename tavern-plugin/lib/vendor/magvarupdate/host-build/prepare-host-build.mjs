@@ -148,20 +148,19 @@ updateSource = replaceExactlyOnce(updateSource,
   'onMessageReceived', 'await each serialized host message event')
 await writeFile(updatePath, updateSource)
 
-// Host settlement supplies the frozen turn baseline on the target swipe. Other
-// MESSAGE_RECEIVED events still use the preceding snapshot, with the existing
-// current-floor fallback for resumed/imported games.
+// Host settlement supplies a frozen turn baseline or selects a prior floor.
+// Other MESSAGE_RECEIVED events keep the upstream search and current-floor fallback.
 const receivedPath = path.join(root, 'src/function/update/on_message_received.ts')
 let receivedSource = await readSource(receivedPath)
 receivedSource = replaceExactlyOnce(receivedSource,
   '{ force = false }: { force?: boolean } = {}',
-  '{ force = false, useCurrentVariables = false }: { force?: boolean; useCurrentVariables?: boolean } = {}',
+  '{ force = false, useCurrentVariables = false, dshPreviousMvuMessageId }: { force?: boolean; useCurrentVariables?: boolean; dshPreviousMvuMessageId?: number } = {}',
   'accept the host settlement baseline option')
 for (const indent of ['        ', '    ']) {
   receivedSource = replaceExactlyOnce(receivedSource,
     `\n${indent}await handleVariablesInMessage(message_id);`,
-    `\n${indent}await handleVariablesInMessage(message_id, useCurrentVariables);`,
-    'pass the frozen baseline option to variable processing')
+    `\n${indent}await handleVariablesInMessage(message_id, useCurrentVariables, dshPreviousMvuMessageId);`,
+    'pass the host baseline option to variable processing')
 }
 await writeFile(receivedPath, receivedSource)
 
@@ -169,10 +168,17 @@ const variablesPath = path.join(root, 'src/function/update_variables.ts')
 let variablesSource = await readSource(variablesPath)
 variablesSource = replaceExactlyOnce(variablesSource,
   'export async function handleVariablesInMessage(message_id: number) {',
-  'export async function handleVariablesInMessage(message_id: number, useCurrentVariables = false) {',
+  'export async function handleVariablesInMessage(message_id: number, useCurrentVariables = false, dshPreviousMvuMessageId?: number) {',
   'accept explicit host baseline in variable processing')
-variablesSource = replaceExactlyOnce(variablesSource, `    const variables = getLastValidVariable(request_message_id);`, `    const current = () => getVariables({ type: 'message', message_id }) as MvuData;
-    const variables = useCurrentVariables ? current() : getLastValidVariable(request_message_id) ?? (() => {
+variablesSource = replaceExactlyOnce(variablesSource, `    const variables = getLastValidVariable(request_message_id);`, `    const current = (id = message_id) => getVariables({ type: 'message', message_id: id }) as MvuData;
+    const previous = () => {
+        if (dshPreviousMvuMessageId === undefined) return getLastValidVariable(request_message_id);
+        if (Number.isInteger(dshPreviousMvuMessageId) && dshPreviousMvuMessageId >= 0 && dshPreviousMvuMessageId < message_id) {
+            const snapshot = current(dshPreviousMvuMessageId);
+            if (_.has(snapshot, 'stat_data') && _.has(snapshot, 'schema')) return snapshot;
+        }
+    };
+    const variables = useCurrentVariables ? current() : previous() ?? (() => {
         const snapshot = current();
         return _.has(snapshot, 'stat_data') && _.has(snapshot, 'schema') ? snapshot : undefined;
     })();
@@ -180,7 +186,7 @@ variablesSource = replaceExactlyOnce(variablesSource, `    const variables = get
         variables.schema = generateSchema(klona(variables.stat_data));
         cleanUpMetadata(variables.stat_data);
     }`,
-  'use the frozen host baseline and fill in a missing schema')
+  'use the selected host baseline and fill in a missing frozen schema')
 await writeFile(variablesPath, variablesSource)
 
 // Until a real floor inherits it, the chat scope is the only initialization carrier.
