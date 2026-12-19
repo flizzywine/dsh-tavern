@@ -4,6 +4,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { READ_ATTACHMENT_TOOL } from '../domain/foreground-tools.js'
 import { isPlayMode } from '../domain/play-request-policy.js'
 import { sessionEvents } from '../domain/session-events.js'
+import { detectAndDecodeTextResource, hasKnownTextResourceBinaryMagic } from '../domain/text-encoding.js'
 
 const DEFAULT_READ_LIMIT = 12000
 const MAX_READ_LIMIT = 40000
@@ -108,19 +109,21 @@ export function hasSessionFileAttachments({ chat, session } = {}) {
   return false
 }
 
-function looksBinary(buffer) {
-  if (!buffer || buffer.length === 0) return false
-  const sampleLen = Math.min(buffer.length, 8192)
-  for (let i = 0; i < sampleLen; i++) {
-    if (buffer[i] === 0) return true
+function decodeAttachmentText(buffer, byteTruncated) {
+  if (!buffer || buffer.length === 0) {
+    return { binary: false, encoding: 'utf-8', text: '' }
   }
-  const decoded = new TextDecoder('utf-8', { fatal: false }).decode(buffer.subarray(0, sampleLen))
-  if (!decoded) return false
-  let replacementCount = 0
-  for (let i = 0; i < decoded.length; i++) {
-    if (decoded.charCodeAt(i) === 0xfffd) replacementCount += 1
+  if (hasKnownTextResourceBinaryMagic(buffer)) {
+    return { binary: true, encoding: '', text: '' }
   }
-  return replacementCount > 0 && (replacementCount / decoded.length) > 0.05
+  try {
+    const decoded = detectAndDecodeTextResource(buffer, undefined, { allowTruncatedTail: byteTruncated })
+    let text = decoded.text
+    if (text.startsWith('\uFEFF')) text = text.slice(1)
+    return { binary: false, encoding: decoded.encoding, text }
+  } catch {
+    return { binary: true, encoding: '', text: '' }
+  }
 }
 
 async function readStreamUpTo(iterable, maxBytes) {
@@ -220,12 +223,14 @@ export async function readSessionAttachmentContent({
   }
 
   const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, signal), MAX_FILE_READ_BYTES)
-  if (looksBinary(buffer)) {
+  const decoded = decodeAttachmentText(buffer, byteTruncated)
+  if (decoded.binary) {
     return {
       name: target.name,
       attachmentId: target.attachmentId,
       bytes: target.bytes,
       binary: true,
+      encoding: '',
       totalChars: 0,
       offset: 0,
       nextOffset: 0,
@@ -235,8 +240,7 @@ export async function readSessionAttachmentContent({
     }
   }
 
-  let fullText = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
-  if (fullText.startsWith('\uFEFF')) fullText = fullText.slice(1)
+  const fullText = decoded.text
 
   const offset = Math.max(0, Number.isFinite(Number(rawOffset)) ? Math.floor(Number(rawOffset)) : 0)
   const limit = Math.max(200, Math.min(MAX_READ_LIMIT, Number.isFinite(Number(rawLimit)) ? Math.floor(Number(rawLimit)) : DEFAULT_READ_LIMIT))
@@ -249,6 +253,7 @@ export async function readSessionAttachmentContent({
     attachmentId: target.attachmentId,
     bytes: target.bytes,
     binary: false,
+    encoding: decoded.encoding,
     totalChars: fullText.length,
     offset,
     nextOffset,

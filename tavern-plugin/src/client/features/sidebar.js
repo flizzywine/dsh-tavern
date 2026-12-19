@@ -1149,6 +1149,7 @@
 			}
 			async function readChatImportFile(file) {
 				if (file.size > 24 * 1024 * 1024) throw new Error((globalThis.__dshTavernT?.("sidebar.47969a59") ?? "聊天文件最大支持 24 MiB"));
+				if (typeof file.arrayBuffer === "function") return decodeTextResource(await file.arrayBuffer());
 				return await file.text();
 			}
 			// 多份记录共用这张人物卡，各自沿用原有称呼，预览合并成一次确认。

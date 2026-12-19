@@ -5,6 +5,13 @@ import { DSH_ROOT, CLI_PORT, CLI_HOST } from './launcher-environment.mjs'
 import { DEFAULT_BIND_HOST, serviceOrigin } from './service-address.mjs'
 import { renderCommandHelp } from './cli-help.mjs'
 import { diffStatData, extractSessionVarFloors } from './lib/mvu-assertions.mjs'
+import { detectAndDecodeTextResource } from '../tavern-plugin/lib/domain/text-encoding.js'
+
+async function readLocalTextFile(absPath) {
+  const { readFile } = await import('node:fs/promises')
+  const bytes = await readFile(absPath)
+  return detectAndDecodeTextResource(bytes).text
+}
 
 function webUrlFromLogChunk(source) {
   const matches = [...String(source || '').matchAll(/^dsh web: (https?:\/\/\S+)$/gm)]
@@ -932,11 +939,11 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       const fileArg = str(options.styleReferenceFile).trim()
       if (!fileArg || fileArg === 'none' || fileArg === 'off') createArgs.styleReferenceText = ''
       else {
-        const { readFile } = await import('node:fs/promises')
         const abs = path.resolve(fileArg)
         try {
-          createArgs.styleReferenceText = await readFile(abs, 'utf8')
-        } catch {
+          createArgs.styleReferenceText = await readLocalTextFile(abs)
+        } catch (error) {
+          if (error?.code === 'DSH_TAVERN_TEXT_ENCODING') throw error
           throw new Error(`未找到文风参考本地文件：${fileArg}（已查找：${abs}）`)
         }
       }
@@ -954,8 +961,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       const fileArg = str(options.systemAppendFile).trim()
       if (!fileArg || fileArg === 'none' || fileArg === 'off') createArgs.systemAppend = ''
       else {
-        const { readFile } = await import('node:fs/promises')
-        createArgs.systemAppend = await readFile(path.resolve(fileArg), 'utf8')
+        createArgs.systemAppend = await readLocalTextFile(path.resolve(fileArg))
       }
     } else if (options.systemAppend !== undefined) {
       createArgs.systemAppend = options.systemAppend === 'none' ? '' : options.systemAppend
@@ -1100,11 +1106,11 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       const fileArg = str(options.styleReferenceFile).trim()
       if (!fileArg || fileArg === 'none' || fileArg === 'off') patch.styleReferenceText = ''
       else {
-        const { readFile } = await import('node:fs/promises')
         const abs = path.resolve(fileArg)
         try {
-          patch.styleReferenceText = await readFile(abs, 'utf8')
-        } catch {
+          patch.styleReferenceText = await readLocalTextFile(abs)
+        } catch (error) {
+          if (error?.code === 'DSH_TAVERN_TEXT_ENCODING') throw error
           throw new Error(`未找到文风参考本地文件：${fileArg}（已查找：${abs}）`)
         }
       }
@@ -1122,8 +1128,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       const fileArg = str(options.systemAppendFile).trim()
       if (!fileArg || fileArg === 'none' || fileArg === 'off') patch.systemAppend = ''
       else {
-        const { readFile } = await import('node:fs/promises')
-        patch.systemAppend = await readFile(path.resolve(fileArg), 'utf8')
+        patch.systemAppend = await readLocalTextFile(path.resolve(fileArg))
       }
     } else if (options.systemAppend !== undefined) {
       patch.systemAppend = options.systemAppend === 'none' ? '' : options.systemAppend

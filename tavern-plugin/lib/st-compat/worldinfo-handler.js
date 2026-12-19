@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { mergeJsonField } from '../domain/merge-json-field.js'
+import { detectAndDecodeTextResource } from '../domain/text-encoding.js'
 import { createReadVersions, saveToHost } from './read-versions.js'
 import {
   parseRequestBody,
@@ -7,6 +8,14 @@ import {
   sanitizeFilename,
   sendJson,
 } from './storage.js'
+
+async function readUploadedTextFile(file) {
+  if (typeof file?.arrayBuffer === 'function') {
+    const buffer = await file.arrayBuffer()
+    try { return detectAndDecodeTextResource(buffer).text } catch {}
+  }
+  return await file.text()
+}
 
 function normalizeWorldInfoPayload(raw) {
   if (!raw || typeof raw !== 'object') return { entries: {} }
@@ -348,11 +357,11 @@ export function createWorldInfoHandler({
         let worldData = null
         if (parsed.kind === 'multipart') {
           const file = parsed.formData.get('avatar') || parsed.formData.get('file')
-          if (!file || typeof file.text !== 'function') {
+          if (!file || (typeof file.arrayBuffer !== 'function' && typeof file.text !== 'function')) {
             sendJson(res, 400, { ok: false, error: 'Missing world info file' })
             return true
           }
-          const text = await file.text()
+          const text = await readUploadedTextFile(file)
           worldData = JSON.parse(text)
           const rawName = String(parsed.formData.get('name') || file.name || 'Imported World')
           name = rawName.replace(/\.json$/i, '')

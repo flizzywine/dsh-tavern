@@ -255,3 +255,97 @@ test('readSessionAttachmentContent 供前端预览分页读取且同样隔离跨
     /仅允许读取本会话已上传的附件/
   )
 })
+
+function encodeLegacyAttachmentBytes(text, encoding) {
+  const table = new Map()
+  const decoder = new TextDecoder(encoding, { fatal: true })
+  for (let b1 = 0x81; b1 <= 0xfe; b1++) {
+    for (let b2 = 0x40; b2 <= 0xfe; b2++) {
+      if (b2 === 0x7f) continue
+      try {
+        const ch = decoder.decode(Uint8Array.from([b1, b2]))
+        if (ch.length === 1 && !table.has(ch)) table.set(ch, [b1, b2])
+      } catch {}
+    }
+  }
+  const out = []
+  for (const ch of text) {
+    const code = ch.charCodeAt(0)
+    if (code < 0x80) out.push(code)
+    else {
+      const pair = table.get(ch)
+      if (!pair) throw new Error(`missing ${ch}`)
+      out.push(...pair)
+    }
+  }
+  return Buffer.from(out)
+}
+
+test('tavern_read_attachment 与侧栏附件预览支持 GBK/GB18030、Big5、无 BOM UTF-16、UTF-32 与 HZ-GB-2312 中文 txt', async () => {
+  const gbkText = '第一章 雨夜酒馆\r\n这是一份 GBK 编码的简体中文附件设定，包含人物与线索。'
+  const big5Text = '第一章 繁體劇本\r\n這是一份 Big5 編碼的繁體中文附件，測試對話：「請問這裡是酒館嗎？」'
+  const utf16Text = '第一章 无 BOM 设定\r\n这是一份无 BOM UTF-16LE 编码的中文附件。'
+  const utf32Text = '第一章 UTF-32 附件\n夜雨灯火长明。'
+  const utf32Buf = Buffer.alloc(4 + Array.from(utf32Text).length * 4)
+  utf32Buf[0] = 0xff; utf32Buf[1] = 0xfe; utf32Buf[2] = 0x00; utf32Buf[3] = 0x00
+  Array.from(utf32Text).forEach((ch, idx) => utf32Buf.writeUInt32LE(ch.codePointAt(0), 4 + idx * 4))
+
+  const cases = [
+    { id: 'sha256:gbk001', name: 'gbk.txt', buf: encodeLegacyAttachmentBytes(gbkText, 'gb18030'), encoding: 'gb18030', expected: gbkText },
+    { id: 'sha256:big501', name: 'big5.txt', buf: encodeLegacyAttachmentBytes(big5Text, 'big5'), encoding: 'big5', expected: big5Text },
+    { id: 'sha256:u16001', name: 'utf16le.txt', buf: Buffer.from(utf16Text, 'utf16le'), encoding: 'utf-16le', expected: utf16Text },
+    { id: 'sha256:u32001', name: 'utf32le.txt', buf: utf32Buf, encoding: 'utf-32le', expected: utf32Text },
+    { id: 'sha256:hz0001', name: 'hz.txt', buf: Buffer.from('~{5ZR;UB~} ~{VPND8=<~~}', 'ascii'), encoding: 'hz-gb-2312', expected: '第一章 中文附件' },
+  ]
+
+  const files = Object.fromEntries(cases.map(item => [item.id, item.buf]))
+  const chat = {
+    id: 'c-enc',
+    sessionId: 's-enc',
+    mode: 'story',
+    messages: [{
+      role: 'user',
+      inputAttachments: cases.map(item => ({
+        type: 'file',
+        attachment: { attachmentId: item.id, name: item.name, bytes: item.buf.length }
+      }))
+    }]
+  }
+  const service = {
+    readFileStream: ref => streamOf([files[ref.attachmentId]])()
+  }
+  const tool = makeToolHarness({ chats: { 's-enc': chat }, files })
+  const exec = { agent: { session: { id: 's-enc', events: [] } } }
+
+  for (const item of cases) {
+    const preview = await readSessionAttachmentContent({ chat, attachments: service, attachmentId: item.id })
+    assert.equal(preview.binary, false, `${item.name} should not be treated as binary`)
+    assert.equal(preview.encoding, item.encoding)
+    assert.equal(preview.text, item.expected)
+
+    const toolRes = await tool.execute({ name: item.name }, exec)
+    assert.equal(toolRes.content.includes(item.expected), true, `tool output for ${item.name} should include decoded text`)
+  }
+})
+
+test('readSessionAttachmentContent 在超过 2MB 截断边界切半汉字时仍能正确解码 GBK 附件', async () => {
+  const unit = encodeLegacyAttachmentBytes('第一章夜雨酒馆灯火长明。\r\n', 'gb18030')
+  const repeats = Math.ceil((2 * 1024 * 1024 + 100) / unit.length)
+  // 前置 1 字节 ASCII，让 2 MiB 截断点恰好落在双字节汉字中间
+  const bigGbk = Buffer.concat([Buffer.from('A', 'ascii'), ...Array.from({ length: repeats }, () => unit)])
+  const ref = { attachmentId: 'sha256:biggbk', name: 'huge-gbk.txt', bytes: bigGbk.length }
+  const chat = {
+    id: 'c-big',
+    sessionId: 's-big',
+    mode: 'story',
+    messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref }] }]
+  }
+  const service = {
+    readFileStream: () => streamOf([bigGbk])()
+  }
+  const res = await readSessionAttachmentContent({ chat, attachments: service, attachmentId: ref.attachmentId, offset: 0, limit: 300 })
+  assert.equal(res.binary, false)
+  assert.equal(res.encoding, 'gb18030')
+  assert.equal(res.truncated, true)
+  assert.match(res.text, /^A第一章夜雨酒馆灯火长明。/)
+})
