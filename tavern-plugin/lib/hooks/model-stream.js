@@ -21,7 +21,7 @@ import { isAutoToolOnlyModel, runWithToolProtocolDirective } from '../domain/too
 import { createToolReplyStreamTracker, parsePartialToolReplyJson } from '../domain/tool-reply-stream-parser.js'
 import { projectWritingPreparationRequest, PURE_WRITING_REQUEST, WRITING_PREPARATION_REQUEST } from '../domain/pure-writing-request.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../domain/play-request-policy.js'
-import { hasPlaySkillContext, projectPlaySkillMessages } from '../domain/play-skill-context.js'
+import { hasPlaySkillContext, projectPlaySkillMessages, publishPlaySkillCatalog } from '../domain/play-skill-context.js'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
 import { ANTIGRAVITY_ADAPTED_REQUEST, createAntigravityAdapterState, projectAntigravityRequest } from '../domain/antigravity-request-adapter.js'
 
@@ -312,10 +312,12 @@ export function registerModelStreamHooks({
         if (!requestHandledBy(options, surface)) {
           // Retired tool calls can still be present in resumed native sessions.
           let messages = omitToolCalls(options.messages, block => block.name === RETIRED_POSTURE_TOOL)
-          if (hasPlaySkillContext(messages)) {
+          const publishCatalog = !background && toolEnabled
+          if (publishCatalog || hasPlaySkillContext(messages)) {
             const skills = await playSkillsFor?.(backgroundContext?.parentSessionId || child?.parentSessionId || sessionId,
               undefined, background ? 'background' : 'foreground') || []
             messages = projectPlaySkillMessages(messages, skills, toolEnabled, toolName)
+            if (publishCatalog) messages = publishPlaySkillCatalog(messages, skills)
           }
           const tools = options.tools?.some(tool => tool.name === RETIRED_POSTURE_TOOL)
             ? options.tools.filter(tool => tool.name !== RETIRED_POSTURE_TOOL) : options.tools
