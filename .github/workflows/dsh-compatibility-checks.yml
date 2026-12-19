@@ -101,11 +101,21 @@ jobs:
           export DSH_TEST_PUBLICATION_VOLUME="$scratch/volume"
           npm install --prefix "$DSH_TEST_PUBLICATION_KOFFI_ROOT" --ignore-scripts --no-package-lock koffi@3.1.1
           sudo apt-get update -qq
-          sudo apt-get install -y exfatprogs
+          sudo apt-get install -y --no-install-recommends exfatprogs
+          kernel="$(uname -r)"
+          echo "Running kernel: $kernel"
+          if ! grep -qw exfat /proc/filesystems && ! sudo modprobe exfat; then
+            # Hosted Azure images may omit the modules-extra package. Install
+            # only the modules built for the running kernel, without rebooting.
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$kernel"
+            sudo modprobe exfat
+          fi
+          grep -w exfat /proc/filesystems
           mkdir "$DSH_TEST_PUBLICATION_VOLUME"
           truncate -s 64M "$scratch/exfat.img"
           mkfs.exfat "$scratch/exfat.img"
           sudo mount -t exfat -o "loop,uid=$(id -u),gid=$(id -g)" "$scratch/exfat.img" "$DSH_TEST_PUBLICATION_VOLUME"
+          findmnt --mountpoint "$DSH_TEST_PUBLICATION_VOLUME" --types exfat
           node --test tests/session-upgrade-publication.test.mjs
 
   host-contracts:

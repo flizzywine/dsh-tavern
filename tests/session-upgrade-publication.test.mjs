@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { promisify } from 'node:util'
 import { createLinuxSessionPublisher, createWindowsSessionPublisher, publishStagedSessionFile } from '../tavern-plugin/lib/domain/session-upgrade-publication.js'
 
 async function fixture(t) {
@@ -52,27 +54,54 @@ test('native publication leaves an existing target intact and preserves the losi
   skip: !['linux', 'win32'].includes(process.platform) || !koffiRoot
 }, async t => {
   const { first, second, target } = await fixture(t)
-  const require = createRequire(join(koffiRoot, 'package.json'))
-  const createPublisher = process.platform === 'win32' ? createWindowsSessionPublisher : createLinuxSessionPublisher
-  const publish = createPublisher(() => require('koffi'))
   const contenders = [
     { path: first, data: Buffer.alloc(128 * 1024, 'a') },
     { path: second, data: Buffer.alloc(128 * 1024, 'b') }
   ]
   for (const { path, data } of contenders) await fs.writeFile(path, data, { flag: 'wx' })
-  const results = await Promise.allSettled(contenders.map(({ path }) => publish(path, target)))
-  const winner = results.findIndex(result => result.status === 'fulfilled')
+  const requireVolume = Boolean(process.env.DSH_TEST_PUBLICATION_VOLUME)
+  if (requireVolume) await assert.rejects(fs.link(first, target))
+  const moduleUrl = new URL('../tavern-plugin/lib/domain/session-upgrade-publication.js', import.meta.url).href
+  const run = promisify(execFile)
+  const node = process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath
+  const results = await Promise.allSettled(contenders.map(({ path }, index) => run(node, ['--input-type=module', '-e', `
+    import { readdir, writeFile } from 'node:fs/promises'
+    import { dirname, join } from 'node:path'
+    import { createRequire } from 'node:module'
+    import { setTimeout } from 'node:timers/promises'
+    import { createLinuxSessionPublisher, createWindowsSessionPublisher, publishStagedSessionFile } from ${JSON.stringify(moduleUrl)}
+    const [staging, target, index, koffiRoot, requireVolume] = process.argv.slice(1)
+    const require = createRequire(join(koffiRoot, 'package.json'))
+    const koffi = require('koffi')
+    const createPublisher = process.platform === 'win32' ? createWindowsSessionPublisher : createLinuxSessionPublisher
+    const publish = createPublisher(() => koffi)
+    const directory = dirname(target)
+    await writeFile(join(directory, 'ready-' + index), '', { flag: 'wx' })
+    while ((await readdir(directory)).filter(name => name.startsWith('ready-')).length !== 2) await setTimeout(5)
+    try {
+      if (requireVolume === 'true') await publishStagedSessionFile(staging, target, publish)
+      else await publish(staging, target)
+      console.log('published')
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      console.log('occupied')
+    }
+  `, path, target, String(index), koffiRoot, String(requireVolume)], { timeout: 10000 })))
+  const failures = results.filter(result => result.status === 'rejected')
+  if (failures.length) throw (failures.find(result => !result.reason.killed) ?? failures[0]).reason
+  const winner = results.findIndex(result => result.value.stdout.trim() === 'published')
   assert.notEqual(winner, -1)
   const loser = 1 - winner
-  assert.equal(results[loser].status, 'rejected')
-  assert.equal(results[loser].reason.code, 'EEXIST')
+  assert.equal(results[loser].value.stdout.trim(), 'occupied')
   assert.deepEqual(await fs.readFile(target), contenders[winner].data)
   assert.deepEqual(await fs.readFile(contenders[loser].path), contenders[loser].data)
   await assert.rejects(fs.stat(contenders[winner].path), { code: 'ENOENT' })
-  if (process.env.DSH_TEST_PUBLICATION_VOLUME) {
-    // Exercise production fallback selection on a real volume without links.
+  if (requireVolume) {
+    // The losing file remains complete and can still publish to another name.
     const otherTarget = target + '.new'
-    await assert.rejects(fs.link(contenders[loser].path, otherTarget))
+    const require = createRequire(join(koffiRoot, 'package.json'))
+    const createPublisher = process.platform === 'win32' ? createWindowsSessionPublisher : createLinuxSessionPublisher
+    const publish = createPublisher(() => require('koffi'))
     await publishStagedSessionFile(contenders[loser].path, otherTarget, publish)
     assert.deepEqual(await fs.readFile(otherTarget), contenders[loser].data)
     await assert.rejects(fs.stat(contenders[loser].path), { code: 'ENOENT' })
