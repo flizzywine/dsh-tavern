@@ -13,9 +13,9 @@
 		const WORLD_BOOK_CHANNEL_LABELS = { auto: (globalThis.__dshTavernT?.("common.4afad877") ?? "自动"), prefix: (globalThis.__dshTavernT?.("common.668cf70f") ?? "稳定前缀"), tail: (globalThis.__dshTavernT?.("common.117ab3d4") ?? "每轮尾部") };
 		const WORLD_BOOK_CHANNEL_INHERIT = "";
 		const WORLD_BOOK_CHANNEL_HINTS = {
-			auto: (globalThis.__dshTavernT?.("worldbookDetail.25a44cc5") ?? "静态常驻条目进入稳定前缀。静态非常驻条目按触发词和相关性选择注入，动态条目按运行时规则处理。"),
-			prefix: (globalThis.__dshTavernT?.("worldbookDetail.df8efb89") ?? "稳定前缀：固定设定放这里最省 token，改一次才重建一次；含模板或随机的条目仍走每轮尾部。"),
-			tail: (globalThis.__dshTavernT?.("worldbookDetail.6f1dde5d") ?? "每轮尾部：每轮都贴着最新消息出现，注意力最高；不看触发词、不吃冷却，但同样计入 Token 预算。")
+			auto: (globalThis.__dshTavernT?.("worldbookDetail.25a44cc5") ?? "常驻固定文字放开头；其余按触发词和剧情挑中后紧贴新消息（占篇幅、有冷却）；会变内容的条目按自身规则生效。"),
+			prefix: (globalThis.__dshTavernT?.("worldbookDetail.df8efb89") ?? "每轮固定放在开头，不看触发词和冷却，也不占每轮篇幅、最省钱，适合长期不变的设定；会变内容的条目会自动改贴新消息。"),
+			tail: (globalThis.__dshTavernT?.("worldbookDetail.6f1dde5d") ?? "每轮紧贴你刚发的消息，不看触发词和冷却，AI 最容易记住，适合当前状态和规则；占每轮篇幅，放多会变贵。")
 		};
 		function worldBookChannelValue(value) {
 			const text = String(value || "auto");
