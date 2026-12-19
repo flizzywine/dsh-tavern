@@ -1,9 +1,9 @@
 // A game's whole-stage screen (scene textbox: false, .is-lease-full) under a drawn-button skin draws only the skin's menu
-// button (art.buttons.menu), laid out as reading is: the fold steps aside for it. A skin without a drawn menu button leaves
-// the screen bare (.is-lease-bare): its top bar is the plain one, the folded menu control is the way to the menu, and on a
-// phone the row is not narrowed for drawn buttons that are not there (on a phone the bar wrapped onto a second row over a
-// game's own date tag). There the controller draws the fold as the 44 px ≡ orb (menuFoldButton), never the skin's 「菜单」
-// capsule.
+// button (art.buttons.menu), laid out as reading is: the fold steps aside for it (stage-lease-skin-menu-browser on the real
+// stage). A skin without a drawn menu button leaves the screen bare (.is-lease-bare): its top bar is the plain one, the folded
+// menu control is the way to the menu, and on a phone the row is not narrowed for drawn buttons that are not there (主人
+// 12-07: on a phone the bar wrapped onto a second row over a game's own date tag). There the controller draws the fold as the
+// 44 px ≡ orb (menuFoldButton), never the skin's 「菜单」 capsule.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
