@@ -14,10 +14,17 @@ import { join, sep } from 'node:path'
 import { hostRequireCandidates } from './host-package-resolution.js'
 import { abortCurrentLogReads, currentLogReadHook, patchCurrentLogReads, shareCurrentLogRead } from './host-current-log-reads.js'
 import { registerMemoryTrimmer } from './memory-budget.js'
+import { createLinuxSessionPublisher, createWindowsSessionPublisher } from './session-upgrade-publication.js'
 
 export async function prepareExpandedPatch(runtime) {
   const marker = 'dsh-tavern/required-session-patch-v1'
   const require = createRequire(join(runtime, 'package.json'))
+  const loadKoffi = async () => {
+    const persistenceRequire = createRequire(require.resolve('@deepseek-ai/dsh-session-persistence-jsonl'))
+    return (await import(pathToFileURL(persistenceRequire.resolve('koffi')).href)).default
+  }
+  const publishWithoutLink = process.platform === 'win32' ? createWindowsSessionPublisher(loadKoffi)
+    : process.platform === 'linux' ? createLinuxSessionPublisher(loadKoffi) : undefined
   const originalHashes = new Map()
   const urls = new Map()
   const compiledSources = new Map()
@@ -325,7 +332,7 @@ export async function prepareExpandedPatch(runtime) {
     }
     return {
       catalog, patchedSurface, patchedSession, get clientSource() { return readClientSource() }, marker, selfTest,
-      migration: { ...catalogs, historicalChildCatalogSource: migration.historicalChildCatalogSource },
+      migration: { ...catalogs, historicalChildCatalogSource: migration.historicalChildCatalogSource, publishWithoutLink },
       patchQuery(instance) {
         assert.equal(instance._observations.cache.size, 0, 'Install before querying Session history')
         for (const [target, prototype] of [
