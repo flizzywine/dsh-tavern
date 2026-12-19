@@ -1,9 +1,9 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 const start = source.indexOf('function TavernMvuReceipt(props)')
 const end = source.indexOf('function htmlPartHasPresentation(', start)
 assert.ok(start >= 0 && end > start)

@@ -9,6 +9,7 @@ import { createImageGenerator, stageImageProvider } from '../tavern-plugin/packa
 import { createImageLibrary } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/library-provider.js'
 import { createJsonTransport } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/client/transport.js'
 import { assembleImageClient, buildImageClient } from '../tavern-plugin/packages/dsh-tavern-image-bundled/build.mjs'
+import { buildRuntimeManifest } from './helpers/runtime-artifacts.mjs'
 
 const packageRoot = new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/', import.meta.url)
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
@@ -161,10 +162,7 @@ test('runtime manifests retain executable SDK entries and the browser artifact, 
     const target = join(directory, base + name)
     await mkdir(join(target, '..'), { recursive: true }); await writeFile(target, 'fixture')
   }
-  execFileSync(process.execPath, [fileURLToPath(new URL('../.github/scripts/write-runtime-manifest.mjs', import.meta.url)), 'a'.repeat(40), '1'], {
-    cwd: directory, env: { ...process.env, NODE_OPTIONS: '' }, windowsHide: true, timeout: 10000,
-  })
-  const manifest = JSON.parse(await readFile(join(directory, 'dsh-tavern-runtime.json'), 'utf8'))
+  const manifest = await buildRuntimeManifest(directory)
   const paths = new Set(manifest.files.map(file => file.path))
   for (const name of included) assert.ok(paths.has(base + name), `missing runtime file: ${name}`)
   for (const name of excluded) assert.equal(paths.has(base + name), false, `unexpected development file: ${name}`)

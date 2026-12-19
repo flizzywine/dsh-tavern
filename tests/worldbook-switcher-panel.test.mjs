@@ -1,11 +1,12 @@
 // 世界书快捷面板：换书、开关条目、「完整」跳书库、点外面/Esc 关闭。
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import { clientControls } from './fixtures/native-controls.mjs'
 
-const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const client = await readClientSource()
 const start = client.indexOf('const WBSW_STORAGE_KEY')
 const marker = 'const worldBookSwitcherFeature = createWorldBookSwitcherFeatureModule();'
 const end = client.indexOf(marker) + marker.length

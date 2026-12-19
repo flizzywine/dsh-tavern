@@ -1,12 +1,12 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 import { parseExpressionAt } from 'acorn'
 import { JSDOM } from 'jsdom'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 
 // Exercise the real parent component, not only the separately exported runtime:
 // #419 had a Helper gate at both levels.
