@@ -1,3 +1,4 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -8,7 +9,7 @@ import vm from './fixtures/client-vm.mjs'
 // StreamingRenderer and re-parses the whole reply). A fresh object literal per render
 // silently turns every streamed frame into a full markdown parse, so the labels handed
 // to it must be stable, shared variants.
-const bundle = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const bundle = await readClientSource()
 const source = readFileSync(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
 
 function labelHelpers() {

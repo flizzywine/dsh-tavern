@@ -1,3 +1,4 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import { announceHelperDocument } from './fixtures/helper-document-handshake.mjs'
 import { embeddedImageGlobals, helperLoaderSource } from './fixtures/helper-loader-source.mjs'
 import assert from 'node:assert/strict'
@@ -663,7 +664,8 @@ test('trusted host exposes a visible chat mount until the final owner leaves, wi
 })
 
 test('initializeGlobal publishes the value before waking existing global waiters', async () => {
-  const source = clientSource.slice(clientSource.indexOf('window.initializeGlobal = function'), clientSource.indexOf('window.getTavernHelperVersion =', clientSource.indexOf('window.initializeGlobal = function')))
+  const assembled = await readClientSource()
+  const source = assembled.slice(assembled.indexOf('window.initializeGlobal = function'), assembled.indexOf('window.getTavernHelperVersion =', assembled.indexOf('window.initializeGlobal = function')))
   const events = client.createTavernHelperEventBus({ currentScript: () => ({ id: 'publisher' }), withScript: (_id, fn) => fn(), reportSubscriptions() {}, post() {} })
   const window = { eventOn: events.listen, eventOff: events.off, eventEmit: events.emit }
   vm.runInNewContext(source, { window })
