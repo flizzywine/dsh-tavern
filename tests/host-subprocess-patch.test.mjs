@@ -4,7 +4,8 @@ import childProcess from 'node:child_process'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { installHostSubprocessPatch } from '../tavern-plugin/lib/domain/host-subprocess-patch.js'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -28,7 +29,9 @@ test('Windows Job runner stays hidden while preserving output and exit status', 
   const secondRestore = await installHostSubprocessPatch({ hostRequire: require })
   secondRestore()
   secondRestore()
-  assert.notEqual(Local.prototype.spawn, original)
+  const nativeHide = /windowsHide\s*:\s*(?:true|!0)\s*,\s*env\s*:\s*runnerEnvironment\s*\(\s*WINDOWS_RUNNER_SELECTION/.test(source) ||
+    /env\s*:\s*runnerEnvironment\s*\(\s*WINDOWS_RUNNER_SELECTION\s*,\s*invocation\s*\)\s*,\s*windowsHide\s*:\s*(?:true|!0)/.test(source)
+  assert.equal(Local.prototype.spawn === original, nativeHide)
   assert.equal(Local.prototype.spawnTerminal, terminal)
   const calls = []
   const nativeSpawn = childProcess.spawn
@@ -85,6 +88,33 @@ test('other platforms do not resolve or change host packages', async () => {
   const restore = await installHostSubprocessPatch({ platform: 'linux', hostRequire: { resolve() { throw new Error('must not resolve') } } })
   restore()
 })
+
+for (const [label, options, native] of [
+  ['compressed missing', 'env:runnerEnvironment(WINDOWS_RUNNER_SELECTION,invocation),stdio:[]', false],
+  ['native before env', 'windowsHide:!0,env:runnerEnvironment(WINDOWS_RUNNER_SELECTION,invocation),stdio:[]', true],
+  ['native after env', 'env : runnerEnvironment ( WINDOWS_RUNNER_SELECTION , invocation ),\n windowsHide: true, stdio: []', true],
+]) {
+  test(`host runner ${label} compiles only when a patch is needed`, async t => {
+    const directory = mkdtempSync(join(tmpdir(), 'tavern-host-runner-'))
+    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    const entry = join(directory, 'runtime.mjs')
+    const helper = join(directory, 'options.mjs')
+    writeFileSync(helper, 'export const runnerEnvironment = () => ({});')
+    writeFileSync(entry, `import{runnerEnvironment}from"./options.mjs";
+const WINDOWS_RUNNER_SELECTION=1,invocation=[];
+export default class Runtime{spawn(){return {${options}}}}`)
+    const { default: Runtime } = await import(pathToFileURL(entry).href)
+    const original = Runtime.prototype.spawn
+    const install = () => installHostSubprocessPatch({ platform: 'win32', hostRequire: { resolve: () => entry } })
+    const [releaseOne, releaseTwo] = await Promise.all([install(), install()])
+    assert.equal(Runtime.prototype.spawn === original, native)
+    assert.equal(new Runtime().spawn().windowsHide, true)
+    releaseOne()
+    assert.equal(new Runtime().spawn().windowsHide, true)
+    releaseTwo()
+    assert.equal(Runtime.prototype.spawn, original)
+  })
+}
 
 // 0.2.0-rc.2 适配：宿主入口顶层就 `createLazyRequire("node-pty", import.meta.url)`。补丁把改写后的
 // 源码当 data: 模块加载，data: 里的 import.meta.url 是 data URL，createRequire 直接抛

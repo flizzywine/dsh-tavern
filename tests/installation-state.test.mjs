@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 const modulePath = fileURLToPath(new URL('../bin/installation-state.cjs', import.meta.url))
-const { acquireInstallation, readInstallation, requestCancellation, cancellationRequested, releaseStoppedInstallation } = createRequire(import.meta.url)(modulePath)
+const { acquireInstallation, readInstallation, reclaimStaleInstallation, requestCancellation, cancellationRequested, releaseStoppedInstallation } = createRequire(import.meta.url)(modulePath)
 const root = fileURLToPath(new URL('..', import.meta.url))
 function home(t) {
   const directory = mkdtempSync(path.join(tmpdir(), 'tavern-install-owner-'))
@@ -339,4 +339,68 @@ test('an unadopted reservation is reclaimed once its launched updater has exited
   const successor = acquireInstallation({ dshHome })
   assert.equal(successor.created, true)
   successor.release()
+})
+
+test('a reservation without a launcher PID expires after the launch grace period', t => {
+  const dshHome = home(t)
+  const reservation = acquireInstallation({ dshHome, state: 'reserved' })
+  age(reservation.lockDir, 30_000)
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  age(reservation.lockDir, 3 * 60_000)
+  const successor = acquireInstallation({ dshHome })
+  assert.throws(() => reservation.release(), { code: 'INSTALLATION_OWNERSHIP_LOST' })
+  successor.release()
+})
+
+test('an unreadable, aged owner cannot fence stale lock recovery', t => {
+  const dshHome = home(t)
+  const lockDir = path.join(dshHome, '.tavern-install.lock')
+  fs.mkdirSync(lockDir)
+  const past = Date.now() / 1000 - 2 * 3600
+  fs.utimesSync(lockDir, past, past)
+  const snapshot = readInstallation(dshHome)
+  assert.equal(snapshot.state, 'uncertain')
+  fs.rmdirSync(lockDir)
+  const successor = acquireInstallation({ dshHome })
+  assert.equal(reclaimStaleInstallation(dshHome, snapshot), false)
+  successor.assertOwnership()
+  successor.release()
+})
+
+test('release retries sharing violations and only cleans its detached directory', t => {
+  const dshHome = home(t)
+  const owner = acquireInstallation({ dshHome })
+  const rename = fs.renameSync, remove = fs.rmSync
+  let attempts = 0, successor
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === owner.lockDir && ++attempts <= 2) throw Object.assign(new Error('sharing violation'), { code: 'EBUSY' })
+    return rename(from, to)
+  })
+  t.mock.method(fs, 'rmSync', (directory, options) => {
+    if (directory.startsWith(owner.lockDir + '.released-') && !successor) {
+      assert.ok(options.maxRetries > 0)
+      successor = acquireInstallation({ dshHome })
+    }
+    return remove(directory, options)
+  })
+  assert.equal(owner.release(), true)
+  assert.equal(attempts, 3)
+  successor.assertOwnership()
+  successor.release()
+})
+
+test('release rechecks the generation after a transient lock rename failure', t => {
+  const dshHome = home(t)
+  const owner = acquireInstallation({ dshHome })
+  const original = owner.owner
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === owner.lockDir) {
+      writeFileSync(path.join(from, 'owner.json'), JSON.stringify({ ...original, generation: 'new generation' }))
+      throw Object.assign(new Error('sharing violation'), { code: 'EPERM' })
+    }
+    return rename(from, to)
+  })
+  assert.throws(() => owner.release(), { code: 'INSTALLATION_OWNERSHIP_LOST' })
+  assert.equal(readInstallation(dshHome).generation, 'new generation')
 })

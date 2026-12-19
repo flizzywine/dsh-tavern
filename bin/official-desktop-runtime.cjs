@@ -1,6 +1,7 @@
 // Bootstrap for official DeepSeek Harness only. Electron reads packaged app.asar files.
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const OFFICIAL = '@deepseek-ai/dsh-desktop';
 const NEXT = 'dsh-desktop-next';
 const APP_NAMES = ['DeepSeek Harness'];
@@ -111,15 +112,25 @@ function discoverNext(env = process.env) {
   }
   return executable;
 }
-function discover(env = process.env, platform = process.platform) {
+function discover(env = process.env, platform = process.platform, configuredExecutable) {
   // A standalone node executable is not a desktop host.
   const node = env.DSH_DESKTOP_NODE_EXECUTABLE && !/^node(\.exe)?$/i.test(path.basename(env.DSH_DESKTOP_NODE_EXECUTABLE)) ? env.DSH_DESKTOP_NODE_EXECUTABLE : undefined;
   const candidates = [env.DSH_DESKTOP_APP_EXECUTABLE, node, env === process.env && process.versions.electron ? process.execPath : undefined];
+  if (typeof configuredExecutable === 'string' && path.isAbsolute(configuredExecutable)) candidates.push(configuredExecutable);
   for (const app of APP_NAMES) {
     if (platform === 'darwin') candidates.push(`/Applications/${app}.app/Contents/MacOS/${app}`, path.join(require('node:os').homedir(), `Applications/${app}.app/Contents/MacOS/${app}`));
-    if (platform === 'win32') for (const root of [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles]) if (root) candidates.push(path.join(root, app, app + '.exe'));
+    if (platform === 'win32' && process.platform !== 'win32') for (const root of [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles]) if (root) candidates.push(path.join(root, app, app + '.exe'));
   }
-  const executable = candidates.find(file => file && fs.existsSync(file));
+  let executable = candidates.find(file => file && fs.existsSync(file));
+  if (!executable && platform === 'win32' && process.platform === 'win32') {
+    // Share registry and portable discovery with the standalone Windows installer.
+    const script = fs.readFileSync(path.join(__dirname, 'windows-desktop-discovery.ps1'), 'utf8')
+      + "\n[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Find-DesktopExecutable @('DeepSeek Harness') @() @(Get-DesktopUninstallRegistryEntries)";
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000, env });
+    const found = result.status === 0 && result.stdout.trim();
+    if (found && fs.existsSync(found)) executable = found;
+  }
   if (!executable) throw Error('找不到官方 DeepSeek Harness；请先安装，或用 DSH_DESKTOP_APP_EXECUTABLE 指定程序路径');
   return executable;
 }

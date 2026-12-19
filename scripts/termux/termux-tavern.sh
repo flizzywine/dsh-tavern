@@ -15,7 +15,7 @@
 # 旧版（proot 容器）里的存档在首次安装时自动复制过来，容器本身不动。探活只认端口和日志 token。
 set -euo pipefail
 
-VERSION=2026-11-23.1
+VERSION=2026-12-19.1
 : "${PREFIX:?请在 Termux 里运行}"
 NODE_MIN=24.9.0
 PORT=3081
@@ -31,8 +31,9 @@ WAIT_OUT=$TMP/tavern-wait.out
 BRANCH_SCRIPT=$TMP/tavern-branch.sh
 START_OUT=$TMP/tavern-start.out
 BRANCH_DEFAULT=${TERMUX_TAVERN_BRANCH:-backup/main-20261106}
-# 安装脚本与替身的来源：raw.githubusercontent 实时反映 main；被墙时退回 jsDelivr。
-SOURCE_URLS=${TERMUX_TAVERN_SOURCE_URLS:-https://raw.githubusercontent.com/flizzywine/dsh-tavern/main https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@main}
+# CDN 分支只发布安装入口和 ZIP，替身随不可变运行时 ZIP 发布。
+ARCHIVE_SOURCE=https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-main
+SOURCE_URLS=${TERMUX_TAVERN_SOURCE_URLS:-https://raw.githubusercontent.com/flizzywine/dsh-tavern/main $ARCHIVE_SOURCE}
 # 旧版 proot 方案的位置：只用来迁移存档、停掉旧服务。
 LEGACY_ROOTFS=$PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu
 LEGACY_HOME=$LEGACY_ROOTFS/root/.dsh-tavern
@@ -131,6 +132,28 @@ use_preload() {
     *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$preload" ;;
   esac
 }
+fetch_archive_shims() {
+  local base=$1 dest=$2 archive=$2/runtime.zip metadata commit size checksum f
+  curl -fsSL --connect-timeout 15 --max-time 120 "$base/dsh-tavern-runtime.json" -o "$dest/runtime.json" || return 1
+  metadata=$(env -u NODE_OPTIONS node -e '
+    const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).archive
+    if (!/^[a-f0-9]{40}$/i.test(a?.commit) || !/^[a-f0-9]{64}$/i.test(a?.sha256) ||
+        a.path !== "runtime.zip" || !Number.isInteger(a.size) || a.size <= 0 || a.size >= 20000000) process.exit(1)
+    console.log(a.commit, a.size, a.sha256.toLowerCase())' "$dest/runtime.json") || return 1
+  read -r commit size checksum <<< "$metadata"
+  curl -fsSL --connect-timeout 15 --max-time 120 --max-filesize "$size" "${base%@*}@$commit/runtime.zip" -o "$archive" || return 1
+  env -u NODE_OPTIONS node -e '
+    const data = require("node:fs").readFileSync(process.argv[1])
+    const sha256 = require("node:crypto").createHash("sha256").update(data).digest("hex")
+    if (data.length !== Number(process.argv[2]) || sha256 !== process.argv[3]) process.exit(1)' "$archive" "$size" "$checksum" || return 1
+  ensure_pkg unzip || return 1
+  for f in $SHIM_FILES; do
+    mkdir -p "$dest/$(dirname -- "$f")" || return 1
+    unzip -p "$archive" "android/native/shims/$f" > "$dest/$f" || return 1
+  done
+  rm -f "$archive" "$dest/runtime.json"
+}
+
 # 取 Android 替身（refresh=1 时总是重取；失败时保留已有的一份）。TERMUX_TAVERN_SHIM_SOURCE 可指向本地目录。
 fetch_shims() {
   local refresh=${1:-0} tmp base f ok=''
@@ -140,12 +163,16 @@ fetch_shims() {
     if cp -R "$TERMUX_TAVERN_SHIM_SOURCE/." "$tmp/"; then ok=1; fi
   else
     for base in $SOURCE_URLS; do
-      ok=1
-      for f in $SHIM_FILES; do
-        mkdir -p "$tmp/$(dirname -- "$f")"
-        if ! curl -fsSL --connect-timeout 15 --max-time 120 "$base/android/native/shims/$f" -o "$tmp/$f" 2>/dev/null; then ok=''; break; fi
-      done
-      if [ -n "$ok" ]; then break; fi
+      if [ "$base" = "$ARCHIVE_SOURCE" ]; then
+        if fetch_archive_shims "$base" "$tmp"; then ok=1; break; fi
+      else
+        ok=1
+        for f in $SHIM_FILES; do
+          mkdir -p "$tmp/$(dirname -- "$f")"
+          if ! curl -fsSL --connect-timeout 15 --max-time 120 "$base/android/native/shims/$f" -o "$tmp/$f" 2>/dev/null; then ok=''; break; fi
+        done
+        if [ -n "$ok" ]; then break; fi
+      fi
     done
   fi
   if [ -n "$ok" ] && shims_valid "$tmp"; then

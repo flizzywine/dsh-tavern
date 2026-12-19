@@ -591,10 +591,13 @@ function startWindowsJob({ command: requested, args, directory, ancestors, shell
   const shell = unwrapped ? false : (requestedShell || /\.(?:cmd|bat)$/i.test(command))
   const invocation = resolveWindowsInstallationInvocation(command, finalArgs, { shell })
   writeFileSync(scriptFile, windowsJobScript, { mode: 0o600 })
-  const assemblyDir = process.env.DSH_TAVERN_INSTALL_LOCK && existsSync(process.env.DSH_TAVERN_INSTALL_LOCK) ? process.env.DSH_TAVERN_INSTALL_LOCK : directory
+  const lockDir = process.env.DSH_TAVERN_INSTALL_LOCK
+  const assemblyDir = lockDir && existsSync(lockDir) ? path.join(path.dirname(lockDir), '.cache', 'installation-job') : directory
+  let cacheReady = false
+  try { mkdirSync(assemblyDir, { recursive: true }); cacheReady = true } catch {}
   const assemblyHash = createHash('sha256').update(windowsJobScript).digest('hex').slice(0, 12)
   writeFileSync(configFile, JSON.stringify({ ...invocation, result: resultFile,
-    assembly: path.join(assemblyDir, `TavernInstallationJob-${assemblyHash}.dll`),
+    assembly: cacheReady ? path.join(assemblyDir, `TavernInstallationJob-${assemblyHash}.dll`) : null,
     ready: path.join(directory, `windows-job-${pid}.json`), stopped: path.join(directory, `windows-stopped-${pid}`),
     stopFiles: [path.join(directory, 'stopping'), ...[...ancestors, pid].map(id => path.join(directory, `stopping-${id}`))],
   }), { mode: 0o600 })

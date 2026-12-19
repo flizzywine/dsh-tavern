@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url'
 
 const root = new URL('../', import.meta.url)
 const modules = [
+  { file: 'bin/windows-desktop-discovery.ps1', targets: [
+    { file: 'install.ps1', pattern: /(# BEGIN WINDOWS DESKTOP DISCOVERY\n)[\s\S]*?(\n# END WINDOWS DESKTOP DISCOVERY\n)/ },
+  ] },
   { file: 'bin/installation-location.cjs', targets: [
     { file: 'install.ps1', pattern: /(\$InstallationLocationModuleSource = @'\n)[\s\S]*?(\n'@\n)/ },
     { file: 'install.sh', pattern: /(<<'DSH_INSTALLATION_LOCATION_MODULE'\n)[\s\S]*?(\nDSH_INSTALLATION_LOCATION_MODULE\n)/ },

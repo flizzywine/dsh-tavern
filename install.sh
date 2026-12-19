@@ -115,7 +115,7 @@ TARGET_COMMIT=${DSH_TAVERN_TARGET_COMMIT:-}
 INSTALL_COMPLETED=0
 STAGED_INSTALL=0
 APP_SWAPPED=0
-PREVIOUS_APP=0
+STOPPED_PREVIOUS_CLI=0
 STAGER=
 INSTALL_LOCK_CREATED=0
 INSTALL_INTERRUPTED=0
@@ -129,7 +129,8 @@ cleanup() {
     if [ "${APP_SWAPPED:-0}" -eq 1 ]; then
       echo "安装未完成，正在恢复原版本……" >&2
       # UI updates restart the service from the updater after this job has ended.
-      if node "${STAGER}" rollback --app "${APP_DIR}" >&2 && [ "${PREVIOUS_APP:-0}" -eq 1 ] && [ "${DSH_TAVERN_DEFER_SERVICE_START:-0}" != "1" ]; then
+      if node "${STAGER}" rollback --app "${APP_DIR}" >&2 && [ "${INSTALL_HOST}" = cli ] && [ "${STOPPED_PREVIOUS_CLI:-0}" -eq 1 ] && [ "${DSH_TAVERN_DEFER_SERVICE_START:-0}" != "1" ]; then
+        for proxy_key in ${ADDED_PROXY_VARS:-}; do unset "$proxy_key" || true; done
         DSH_HOME=${DSH_ROOT} node "${APP_DIR}/bin/dsh-tavern.mjs" start >&2 || echo "原版本已恢复，但服务启动失败，请运行 dsh-tavern start。" >&2
       fi
     else
@@ -195,6 +196,7 @@ if [ "${INSTALL_HOST}" != "cli" ]; then
 // Bootstrap for official DeepSeek Harness only. Electron reads packaged app.asar files.
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const OFFICIAL = '@deepseek-ai/dsh-desktop';
 const NEXT = 'dsh-desktop-next';
 const APP_NAMES = ['DeepSeek Harness'];
@@ -305,15 +307,25 @@ function discoverNext(env = process.env) {
   }
   return executable;
 }
-function discover(env = process.env, platform = process.platform) {
+function discover(env = process.env, platform = process.platform, configuredExecutable) {
   // A standalone node executable is not a desktop host.
   const node = env.DSH_DESKTOP_NODE_EXECUTABLE && !/^node(\.exe)?$/i.test(path.basename(env.DSH_DESKTOP_NODE_EXECUTABLE)) ? env.DSH_DESKTOP_NODE_EXECUTABLE : undefined;
   const candidates = [env.DSH_DESKTOP_APP_EXECUTABLE, node, env === process.env && process.versions.electron ? process.execPath : undefined];
+  if (typeof configuredExecutable === 'string' && path.isAbsolute(configuredExecutable)) candidates.push(configuredExecutable);
   for (const app of APP_NAMES) {
     if (platform === 'darwin') candidates.push(`/Applications/${app}.app/Contents/MacOS/${app}`, path.join(require('node:os').homedir(), `Applications/${app}.app/Contents/MacOS/${app}`));
-    if (platform === 'win32') for (const root of [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles]) if (root) candidates.push(path.join(root, app, app + '.exe'));
+    if (platform === 'win32' && process.platform !== 'win32') for (const root of [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles]) if (root) candidates.push(path.join(root, app, app + '.exe'));
   }
-  const executable = candidates.find(file => file && fs.existsSync(file));
+  let executable = candidates.find(file => file && fs.existsSync(file));
+  if (!executable && platform === 'win32' && process.platform === 'win32') {
+    // Share registry and portable discovery with the standalone Windows installer.
+    const script = fs.readFileSync(path.join(__dirname, 'windows-desktop-discovery.ps1'), 'utf8')
+      + "\n[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Find-DesktopExecutable @('DeepSeek Harness') @() @(Get-DesktopUninstallRegistryEntries)";
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000, env });
+    const found = result.status === 0 && result.stdout.trim();
+    if (found && fs.existsSync(found)) executable = found;
+  }
   if (!executable) throw Error('找不到官方 DeepSeek Harness；请先安装，或用 DSH_DESKTOP_APP_EXECUTABLE 指定程序路径');
   return executable;
 }
@@ -410,13 +422,15 @@ const uncertain = lockDir => ({ lockDir, state: 'uncertain', unsafeToRetry: true
 const STALE_IDLE_MS = 60 * 60 * 1000
 // A dead owner may have just spawned descendants that registered nothing yet.
 const DEAD_OWNER_GRACE_MS = 60 * 1000
+// The launch helper may take time to report the detached updater's PID.
+const RESERVATION_GRACE_MS = 2 * 60 * 1000
 
 function readInstallation(dshHome) {
   const lockDir = lockPath(dshHome)
   try {
     if (!fs.lstatSync(lockDir).isDirectory()) return uncertain(lockDir)
     const owner = JSON.parse(fs.readFileSync(path.join(lockDir, 'owner.json'), 'utf8'))
-    if (!owner || typeof owner.attemptId !== 'string' || !owner.attemptId || typeof owner.generation !== 'string') return uncertain(lockDir)
+    if (!owner || typeof owner.attemptId !== 'string' || !owner.attemptId || typeof owner.generation !== 'string' || !owner.generation) return uncertain(lockDir)
     return { ...owner, lockDir }
   } catch (error) {
     if (error.code === 'ENOENT') {
@@ -436,10 +450,10 @@ function assertOwner(dshHome, attemptId, generation) {
 
 // Serialize all metadata changes, cancellation, final file promotions and release.
 // A crashed mutation also fails closed; there is no lease timeout/automatic eviction.
-function withMutation(dshHome, attemptId, generation, callback) {
+function withMutation(dshHome, attemptId, generation, callback, waitMs = 5000) {
   const lockDir = lockPath(dshHome)
   const gate = path.join(lockDir, '.mutation')
-  const deadline = Date.now() + 5000
+  const deadline = Date.now() + waitMs
   const gateToken = randomUUID()
   for (;;) {
     assertOwner(dshHome, attemptId, generation)
@@ -490,12 +504,7 @@ function writeRecord(lockDir, basename, value) {
     fs.closeSync(fd); fd = undefined
     // Do not unlink the destination as an overwrite fallback: preserve the last
     // complete owner if antivirus/sharing violations prevent atomic replacement.
-    for (let retry = 0; ; retry++) {
-      try { fs.renameSync(temporary, filename); break } catch (error) {
-        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || retry >= 5) throw error
-        sleep(10 * (retry + 1))
-      }
-    }
+    renameWithRetry(temporary, filename)
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
     try { fs.unlinkSync(temporary) } catch (error) { if (error.code !== 'ENOENT') throw error }
@@ -504,17 +513,32 @@ function writeRecord(lockDir, basename, value) {
 
 const writeOwner = (lockDir, owner) => writeRecord(lockDir, 'owner.json', owner)
 
+function renameWithRetry(source, destination, check = () => {}) {
+  for (let retry = 0; ; retry++) {
+    check()
+    try { fs.renameSync(source, destination); return } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || retry >= 8) throw error
+      sleep(25 * (retry + 1))
+    }
+  }
+}
+
+function detachLock(lockDir, label, check) {
+  const removed = `${lockDir}.${label}-${randomUUID()}`
+  renameWithRetry(lockDir, removed, check)
+  // The shared path was released at rename. A transient DLL or antivirus handle
+  // on this unique tombstone cannot keep the install locked or affect a successor.
+  try { fs.rmSync(removed, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 }) } catch (error) {
+    process.stderr.write(`无法清理已释放的安装锁目录 ${removed}（${error.code || '未知错误'}）\n`)
+  }
+  return true
+}
+
 function releaseOwner(dshHome, attemptId, generation, pid) {
   return withMutation(dshHome, attemptId, generation, owner => {
     if (pid !== undefined && owner.pid !== pid) throw failure('INSTALLATION_OWNERSHIP_LOST', '仅安装任务的所有者可以释放安装锁。')
     if (owner.unsafeToRetry || owner.state === 'blocked') throw failure('INSTALLATION_UNSAFE', '安装子进程尚未确认停止，已保留安装锁，禁止再次写入。', { owner, unsafeToRetry: true })
-    const lockDir = lockPath(dshHome)
-    const removed = `${lockDir}.released-${randomUUID()}`
-    fs.renameSync(lockDir, removed)
-    // This unique, just-renamed directory is ours. No user installation files or
-    // a successor's lock can be removed by delayed cleanup.
-    fs.rmSync(removed, { recursive: true, force: true })
-    return true
+    return detachLock(lockPath(dshHome), 'released', () => assertOwner(dshHome, attemptId, generation))
   })
 }
 
@@ -589,50 +613,46 @@ function recordedPids(lockDir, owner) {
 
 function lastActivity(lockDir, owner) {
   let latest = Math.max(0, ...[owner?.updatedAt, owner?.progressAt, owner?.startedAt].filter(Number.isFinite))
-  for (const name of ['.', 'owner.json']) {
-    try { latest = Math.max(latest, fs.statSync(path.join(lockDir, name)).mtimeMs) } catch {}
-  }
+  try { latest = Math.max(latest, fs.statSync(path.join(lockDir, 'owner.json')).mtimeMs) } catch {}
   return latest
 }
 
 function staleReason(lockDir, owner, now = Date.now()) {
   const idle = now - lastActivity(lockDir, owner)
-  if (idle > STALE_IDLE_MS) return 'idle'
-  if (owner?.state === 'uncertain') return ''
+  if (!owner?.generation || owner.state === 'uncertain') return ''
   // The launched updater adopts its reservation before writing anything. If that
   // process is gone and the reservation is still unadopted, nobody can be writing.
-  if (owner?.state === 'reserved') return Number.isSafeInteger(owner.launcherPid) && owner.launcherPid > 1 && !alive(owner.launcherPid) ? 'launcher-exited' : ''
+  if (owner.state === 'reserved') {
+    if (Number.isSafeInteger(owner.launcherPid) && owner.launcherPid > 1) return alive(owner.launcherPid) ? '' : 'launcher-exited'
+    return idle >= RESERVATION_GRACE_MS ? 'launcher-unrecorded' : ''
+  }
+  if (idle > STALE_IDLE_MS) return 'idle'
   // A finished owner spawns nothing more; its stage processes register before running.
   if (!owner?.ownerDone && idle < DEAD_OWNER_GRACE_MS) return ''
   const pids = recordedPids(lockDir, owner)
   return pids && (pids.size > 0 || owner?.ownerDone) && [...pids].every(pid => !alive(pid)) ? 'writers-exited' : ''
 }
 
-// Move a stale lock aside atomically, then confirm it was the one judged stale.
+// Recheck under the same mutation gate used by adoption and release. An
+// unreadable owner cannot fence a rename, even when the directory looks old.
 function reclaimStale(dshHome, owner) {
   const lockDir = lockPath(dshHome)
-  const reason = staleReason(lockDir, owner)
-  if (!reason) return false
-  const removed = `${lockDir}.stale-${randomUUID()}`
-  try { fs.renameSync(lockDir, removed) } catch (error) {
-    if (error.code === 'ENOENT') return true
-    return false
-  }
-  let moved = null
-  try { moved = JSON.parse(fs.readFileSync(path.join(removed, 'owner.json'), 'utf8')) } catch {}
-  if ((moved?.generation || '') !== (owner?.generation || '')) {
-    // A successor took the path between our read and rename; give it back.
-    try { fs.renameSync(removed, lockDir) } catch {}
-    return false
-  }
-  try { fs.rmSync(removed, { recursive: true, force: true }) } catch {}
-  process.stderr.write(`已清理残留的安装锁（${{ idle: '超过 1 小时无进展', 'launcher-exited': '更新进程未开始安装就已退出' }[reason] || '原安装进程均已退出'}）：${lockDir}\n`)
-  return true
+  if (!staleReason(lockDir, owner)) return false
+  try {
+    return withMutation(dshHome, owner.attemptId, owner.generation, current => {
+      const reason = staleReason(lockDir, current)
+      if (!reason) return false
+      detachLock(lockDir, 'stale', () => assertOwner(dshHome, owner.attemptId, owner.generation))
+      const detail = { idle: '超过 1 小时无进展', 'launcher-exited': '更新进程未开始安装就已退出', 'launcher-unrecorded': '更新进程未开始安装且未登记 PID' }
+      process.stderr.write(`已清理残留的安装锁（${detail[reason] || '原安装进程均已退出'}）：${lockDir}\n`)
+      return true
+    }, 0)
+  } catch { return false }
 }
 
 function busy(owner, lockDir) {
   const since = Number.isFinite(owner?.startedAt) ? `（开始于 ${new Date(owner.startedAt).toLocaleString()}）` : ''
-  return failure('INSTALLATION_BUSY', `已有安装或更新任务占用此目录${since}，请等待其结束。若确认没有安装在运行，可删除 ${lockDir} 后重试；1 小时无进展也会自动解除。`, { owner, lockDir })
+  return failure('INSTALLATION_BUSY', `已有安装或更新任务占用此目录${since}，请等待其结束。若确认没有安装在运行，可删除 ${lockDir} 后重试。`, { owner, lockDir })
 }
 
 function acquireInstallation(options = {}) {
@@ -713,19 +733,13 @@ function releaseStoppedInstallation({ dshHome, attemptId, generation, processesV
     if (owner.pid) {
       try { process.kill(owner.pid, 0) } catch (error) {
         if (error.code === 'ESRCH') {
-          const removed = `${lockPath(dshHome)}.released-${randomUUID()}`
-          fs.renameSync(lockPath(dshHome), removed)
-          fs.rmSync(removed, { recursive: true, force: true })
-          return true
+          return detachLock(lockPath(dshHome), 'released', () => assertOwner(dshHome, attemptId, generation))
         }
         throw failure('INSTALLATION_UNSAFE', '无法确认安装所有者已经停止。', { unsafeToRetry: true })
       }
       throw failure('INSTALLATION_BUSY', '安装所有者仍在运行，不能释放安装锁。', { owner })
     }
-    const removed = `${lockPath(dshHome)}.released-${randomUUID()}`
-    fs.renameSync(lockPath(dshHome), removed)
-    fs.rmSync(removed, { recursive: true, force: true })
-    return true
+    return detachLock(lockPath(dshHome), 'released', () => assertOwner(dshHome, attemptId, generation))
   })
 }
 
@@ -2320,9 +2334,7 @@ if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || [ -f "${STAGER}" ]; then
         echo 'DSH_STATUS 将在切换后由 pnpm 重建依赖链接。'
       fi
     fi
-    if [ "${DSH_TAVERN_LATE_PUBLISH:-0}" = "1" ]; then
-      if [ -f "${APP_DIR}/bin/dsh-tavern.mjs" ]; then PREVIOUS_APP=1; fi
-    elif [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ]; then
+    if [ "${DSH_TAVERN_LATE_PUBLISH:-0}" != "1" ] && [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ]; then
       write_publish_progress '准备完成，等待确认重启…'
       : >"${DSH_TAVERN_PUBLISH_GATE}.ready"
       deadline=$(( $(date +%s) + 900 ))
@@ -2331,10 +2343,11 @@ if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || [ -f "${STAGER}" ]; then
         sleep 1
       done
       [ "$(cat "${DSH_TAVERN_PUBLISH_GATE}")" = publish ] || fail "桌面未能退出，尚未切换 Profile。"
-      if [ -f "${APP_DIR}/bin/dsh-tavern.mjs" ]; then PREVIOUS_APP=1; fi
-    elif [ -f "${APP_DIR}/bin/dsh-tavern.mjs" ]; then
-      PREVIOUS_APP=1
-      if [ "${INSTALL_HOST}" = "cli" ]; then DSH_HOME=${DSH_ROOT} node "${APP_DIR}/bin/dsh-tavern.mjs" stop >/dev/null 2>&1 || true; fi
+    elif [ "${DSH_TAVERN_LATE_PUBLISH:-0}" != "1" ] && [ -f "${APP_DIR}/bin/dsh-tavern.mjs" ]; then
+      if [ "${INSTALL_HOST}" = cli ]; then
+        stop_output=$(DSH_HOME=${DSH_ROOT} node "${SOURCE_DIR}/bin/dsh-tavern.mjs" stop --host cli --recorded-only) || fail '无法安全停止现有 Tavern CLI 服务，尚未切换版本。'
+        if printf '%s\n' "$stop_output" | grep -Fxq 'DSH Tavern 已停止。'; then STOPPED_PREVIOUS_CLI=1; fi
+      fi
     fi
     APP_SWAPPED=1
     if [ "${REUSE_APP_DEPS}" -eq 1 ]; then
@@ -2354,7 +2367,7 @@ if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || [ -f "${STAGER}" ]; then
   fi
 else
   if [ "${INSTALL_HOST}" = "cli" ] && [ -f "${APP_DIR}/bin/dsh-tavern.mjs" ]; then
-    DSH_HOME=${DSH_ROOT} node "${APP_DIR}/bin/dsh-tavern.mjs" stop >/dev/null 2>&1 || true
+    DSH_HOME=${DSH_ROOT} node "${SOURCE_DIR}/bin/dsh-tavern.mjs" stop --host cli --recorded-only || fail '无法安全停止现有 Tavern CLI 服务。'
   fi
 
   mkdir -p "${APP_DIR}"

@@ -30,8 +30,8 @@ export const BACKUP_ROOT = installationBackupRoot(installation, DSH_ROOT)
 export function readInstallationFile(file = INSTALLATION_FILE) {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
 }
-export function writeInstallationFile({ host, dshHome }, file = INSTALLATION_FILE) {
-  writeFileSync(file, JSON.stringify({ ...readInstallationFile(file), host, dshHome }) + '\n')
+export function writeInstallationFile({ host, dshHome, desktopExecutable }, file = INSTALLATION_FILE) {
+  writeFileSync(file, JSON.stringify({ ...readInstallationFile(file), host, dshHome, ...(desktopExecutable ? { desktopExecutable } : {}) }) + '\n')
 }
 // Install-time migration backups go to `backupRoot` (absolute) when the machine
 // keeps them on another disk; otherwise beside the profiles in <DSH home>/backups.
