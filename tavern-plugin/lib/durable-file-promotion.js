@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import replacement from '../packages/dsh-asset-library/lib/shared/replace-file.cjs'
-import { acquireProcessDirectoryLock } from './process-directory-lock.js'
+import { withProcessDirectoryLock } from './process-directory-lock.js'
 import { acknowledgeCommittedWrite, rethrowAfterCompensation } from './domain/commit-recovery.js'
 
 const { replaceFile } = replacement
@@ -62,14 +62,12 @@ export function createDurableFilePromotion(options = {}) {
 
   async function withWriteLock(target, operation) {
     await mkdir(path.dirname(target), { recursive: true })
-    const release = await acquireProcessDirectoryLock(target + WRITE_LOCK_SUFFIX, owner => {
+    return withProcessDirectoryLock(target + WRITE_LOCK_SUFFIX, owner => {
       const message = owner?.legacy
         ? `发现旧版 Tavern 写锁。若它未随旧写入进程退出而消失，请在确认所有写入进程已退出后清理：${target + WRITE_LOCK_SUFFIX}`
         : `另一个 Tavern 写入进程正在更新同一文件，拒绝并发覆盖：${target}`
       return Object.assign(new Error(message), { code: 'DSH_TAVERN_WRITE_CONFLICT', owner })
-    })
-    try { return await operation() }
-    finally { await release() }
+    }, operation)
   }
 
   function pendingPrefix(target) { return path.basename(target) + PENDING_MARKER }

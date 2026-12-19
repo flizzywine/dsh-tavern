@@ -3,7 +3,7 @@ import { mkdir, realpath, readFile, writeFile, rename, rm, open, lstat } from 'n
 import { resolve, relative, dirname, basename, join, isAbsolute } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { acquireProcessDirectoryLock } from '../shared/process-directory-lock.js'
+import { withProcessDirectoryLock } from '../shared/process-directory-lock.js'
 import { fail, wav, durationMs } from '../core.js'
 
 const execute = promisify(execFile)
@@ -138,8 +138,7 @@ export function createVoicePilot({fetch = globalThis.fetch, budgetRoot, now = Da
     const key = await resolveKey()
     if (!key) fail('CREDENTIALS_REQUIRED')
     await mkdir(budgetRoot, {recursive:true})
-    const release = await acquireProcessDirectoryLock(lock, () => fail('PILOT_BUSY'))
-    try {
+    return withProcessDirectoryLock(lock, () => fail('PILOT_BUSY'), async () => {
       const budget = await loadBudget()
       const budgetExceeded = !local && (budget.reserved + total > cap || total > Math.floor(args.plan.maxCostUsd * units))
       const receiptId = randomUUID()
@@ -213,6 +212,6 @@ export function createVoicePilot({fetch = globalThis.fetch, budgetRoot, now = Da
       if (receipt.complete) receipt.stopReason = null
       await save()
       return {complete:receipt.complete,status:receipt.complete ? 'complete' : receipt.requests.some(row => row.outcome === 'unknown') ? 'unknown' : 'partial',receipt}
-    } finally { await release() }
+    })
   }
 }
