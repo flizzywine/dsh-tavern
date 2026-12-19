@@ -14,12 +14,18 @@ export function resourceSaveSummary(target, scope, before, after, native = false
 }
 
 export async function observeResourceSave(summary, save, record) {
+  const report = async status => {
+    try {
+      const details = typeof summary === 'function' ? summary() : summary
+      if (details) await record?.({ ...details, status })
+    } catch {}
+  }
   try {
     const result = await save()
-    if (summary) { try { await record?.({ ...summary, status: 'success' }) } catch {} }
+    await report('success')
     return result
   } catch (error) {
-    if (summary) { try { await record?.({ ...summary, status: 'failed' }) } catch {} }
+    await report('failed')
     throw error
   }
 }
