@@ -8,6 +8,22 @@ import { detectAndDecodeTextResource, hasKnownTextResourceBinaryMagic } from '..
 const DEFAULT_READ_LIMIT = 12000
 const MAX_READ_LIMIT = 40000
 const MAX_FILE_READ_BYTES = 2 * 1024 * 1024
+const MAX_SEARCH_FILE_BYTES = 32 * 1024 * 1024
+const DEFAULT_SEARCH_MAX_RESULTS = 10
+const MAX_SEARCH_MAX_RESULTS = 30
+const DEFAULT_SEARCH_CONTEXT_CHARS = 120
+const MAX_SEARCH_CONTEXT_CHARS = 300
+const ALLOWED_ATTACHMENT_TOOL_ARGS = new Set([
+  'action',
+  'name',
+  'attachmentId',
+  'path',
+  'offset',
+  'limit',
+  'query',
+  'maxResults',
+  'contextChars'
+])
 
 const textOutput = {
   schema: { type: 'object', additionalProperties: false, properties: { content: { type: 'string', required: true } } },
@@ -245,7 +261,7 @@ export async function readSessionAttachmentContent({
   const limit = Math.max(200, Math.min(MAX_READ_LIMIT, Number.isFinite(Number(rawLimit)) ? Math.floor(Number(rawLimit)) : DEFAULT_READ_LIMIT))
   const slice = fullText.slice(offset, offset + limit)
   const nextOffset = offset + slice.length
-  const hasMore = nextOffset < fullText.length || byteTruncated
+  const hasMore = nextOffset < fullText.length
 
   return {
     name: target.name,
@@ -262,6 +278,119 @@ export async function readSessionAttachmentContent({
   }
 }
 
+function countLineBreaks(text, start, end) {
+  let breaks = 0
+  for (let i = start; i < end; i += 1) {
+    if (text.charCodeAt(i) === 10) breaks += 1
+  }
+  return breaks
+}
+
+/**
+ * 在当前会话白名单内指定文件附件的文本内容中按关键词检索（大小写不敏感字面匹配）。
+ * 检索预算独立于 2MB 分页读取上限，支持长文本全文定位命中偏移与短上下文片段。
+ */
+export async function searchSessionAttachmentContent({
+  chat,
+  session,
+  attachments,
+  attachmentId,
+  name,
+  path: rawPath,
+  query: rawQuery,
+  offset: rawOffset,
+  maxResults: rawMaxResults,
+  contextChars: rawContextChars,
+  signal
+} = {}) {
+  const query = str(rawQuery).trim()
+  if (!query) {
+    throw new Error('action="search" 需要传入非空 query 关键词。')
+  }
+  const service = typeof attachments === 'function' ? attachments() : attachments
+  const entries = collectSessionFileAttachments({ chat, session, attachments: service })
+  if (entries.length === 0) {
+    throw new Error('本会话没有已上传的文件附件')
+  }
+  const target = resolveSessionAttachment(entries, { attachmentId, name, path: rawPath })
+  if (!target) {
+    throw new Error('未在本会话已上传附件中找到匹配文件（仅允许读取本会话已上传的附件）。\n' + formatAttachmentList(entries))
+  }
+  if (!service || typeof service.readFileStream !== 'function') {
+    throw new Error('当前运行环境未挂载附件读取服务，无法读取附件内容')
+  }
+
+  const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, signal), MAX_SEARCH_FILE_BYTES)
+  const decoded = decodeAttachmentText(buffer, byteTruncated)
+  if (decoded.binary) {
+    return {
+      name: target.name,
+      attachmentId: target.attachmentId,
+      bytes: target.bytes,
+      binary: true,
+      encoding: '',
+      totalChars: 0,
+      truncated: false,
+      query,
+      totalMatches: 0,
+      matches: [],
+      nextSearchOffset: null
+    }
+  }
+
+  const fullText = decoded.text
+  const startOffset = Math.max(0, Number.isFinite(Number(rawOffset)) ? Math.floor(Number(rawOffset)) : 0)
+  const maxResults = Math.max(1, Math.min(MAX_SEARCH_MAX_RESULTS, Number.isFinite(Number(rawMaxResults)) ? Math.floor(Number(rawMaxResults)) : DEFAULT_SEARCH_MAX_RESULTS))
+  const contextChars = Math.max(20, Math.min(MAX_SEARCH_CONTEXT_CHARS, Number.isFinite(Number(rawContextChars)) ? Math.floor(Number(rawContextChars)) : DEFAULT_SEARCH_CONTEXT_CHARS))
+  const haystack = fullText.toLowerCase()
+  const needle = query.toLowerCase()
+
+  const matches = []
+  let totalMatches = 0
+  let cursor = startOffset
+  let lastLine = 1
+  let lastLinePos = 0
+  while (cursor < haystack.length) {
+    const idx = haystack.indexOf(needle, cursor)
+    if (idx < 0) break
+    totalMatches += 1
+    if (matches.length < maxResults) {
+      if (idx >= lastLinePos) {
+        lastLine += countLineBreaks(fullText, lastLinePos, idx)
+        lastLinePos = idx
+      }
+      const snippetStart = Math.max(0, idx - contextChars)
+      const snippetEnd = Math.min(fullText.length, idx + query.length + contextChars)
+      matches.push({
+        offset: idx,
+        line: lastLine,
+        readOffset: Math.max(0, idx - contextChars),
+        snippet: fullText.slice(snippetStart, snippetEnd)
+      })
+    }
+    cursor = idx + Math.max(1, needle.length)
+  }
+
+  const hasMoreMatches = matches.length < totalMatches
+  const nextSearchOffset = hasMoreMatches && matches.length > 0
+    ? matches[matches.length - 1].offset + Math.max(1, needle.length)
+    : null
+
+  return {
+    name: target.name,
+    attachmentId: target.attachmentId,
+    bytes: target.bytes,
+    binary: false,
+    encoding: decoded.encoding,
+    totalChars: fullText.length,
+    truncated: byteTruncated,
+    query,
+    totalMatches,
+    matches,
+    nextSearchOffset
+  }
+}
+
 export function registerAttachmentTools({
   tools,
   defineTool,
@@ -272,18 +401,28 @@ export function registerAttachmentTools({
 }) {
   tools.register(defineTool({
     name: READ_ATTACHMENT_TOOL,
-    description: '读取本会话中用户已上传的文件附件。仅允许读取当前会话内已上传的附件，不能读取其他会话或宿主机任意路径。传 action="list" 或省略目标参数可列出本会话附件；传 action="read"（默认）并指定 name、attachmentId 或消息提示中的 path 可按偏移分页读取文本内容。',
+    description: '读取或检索本会话中用户已上传的文件附件。仅允许访问当前会话内已上传的附件，不能读取其他会话或宿主机任意路径。action="list"（或省略目标参数）列出附件；action="search" 配合 query 在全文中检索关键词并返回命中偏移与短片段（大文件优先使用 search 定位，避免盲猜 offset）；action="read"（默认）按 offset/limit 分页读取文本内容。',
     parameters: {
-      action: { type: 'string', enum: ['read', 'list'], description: '操作类型：list 列出本会话已上传的文件附件，read 读取指定附件内容（默认 read）' },
+      action: { type: 'string', enum: ['read', 'list', 'search'], description: '操作类型：list 列出附件，search 按关键词检索全文并返回命中位置与片段，read 按偏移分页读取（默认 read；传 query 且未指定 action 时自动执行 search）' },
       name: { type: 'string', description: '本会话已上传的文件名，例如 见山盯盘自建指南.md' },
       attachmentId: { type: 'string', description: '附件 ID 或 sha256 前缀（可选，用于区分同名文件）' },
       path: { type: 'string', description: '消息提示中给出的只读路径（仅用于匹配本会话已上传附件，不会直接读取任意本地路径）' },
-      offset: { type: 'integer', description: '读取起始字符偏移（从 0 开始，默认 0）' },
-      limit: { type: 'integer', description: `单次最多返回的字符数（默认 ${DEFAULT_READ_LIMIT}，最大 ${MAX_READ_LIMIT}）` }
+      query: { type: 'string', description: '关键词检索词（大小写不敏感字面匹配），仅用于 action="search"（或自动触发 search）' },
+      offset: { type: 'integer', description: '起始字符偏移（从 0 开始，默认 0）：read 为读取起点，search 为向后检索起点' },
+      limit: { type: 'integer', description: `read 单次最多返回的字符数（默认 ${DEFAULT_READ_LIMIT}，最大 ${MAX_READ_LIMIT}）` },
+      maxResults: { type: 'integer', description: `search 单次最多返回的命中条数（默认 ${DEFAULT_SEARCH_MAX_RESULTS}，最大 ${MAX_SEARCH_MAX_RESULTS}）` },
+      contextChars: { type: 'integer', description: `search 每条命中前后保留的上下文字符数（默认 ${DEFAULT_SEARCH_CONTEXT_CHARS}，最大 ${MAX_SEARCH_CONTEXT_CHARS}）` }
     },
     output: textOutput,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
+      const unknownKeys = args && typeof args === 'object'
+        ? Object.keys(args).filter(key => args[key] !== undefined && !ALLOWED_ATTACHMENT_TOOL_ARGS.has(key))
+        : []
+      if (unknownKeys.length > 0) {
+        throw new Error(`不支持的参数：${unknownKeys.join(', ')}。${READ_ATTACHMENT_TOOL} 仅支持 action（list/read/search）、name、attachmentId、path、query、offset、limit、maxResults、contextChars。`)
+      }
+
       const sessionId = str(exec?.agent?.session?.id).trim()
       if (!sessionId || isBackgroundSession(sessionId)) {
         throw new Error('附件读取工具仅在游玩模式前台会话中可用')
@@ -299,9 +438,50 @@ export function registerAttachmentTools({
         throw new Error('本会话没有已上传的文件附件')
       }
 
+      const rawAction = str(args?.action).trim()
+      const query = str(args?.query).trim()
+      const effectiveAction = rawAction || (query ? 'search' : 'read')
       const hasTarget = Boolean(str(args?.attachmentId).trim() || str(args?.name).trim() || str(args?.path).trim())
-      if (args?.action === 'list' || !hasTarget) {
+      if (effectiveAction === 'list' || (!hasTarget && !(effectiveAction === 'search' && entries.length === 1))) {
         return { content: formatAttachmentList(entries) }
+      }
+
+      const fallbackEntry = !hasTarget && entries.length === 1 ? entries[0] : null
+      if (effectiveAction === 'search') {
+        const result = await searchSessionAttachmentContent({
+          chat,
+          session,
+          attachments: service,
+          attachmentId: args?.attachmentId ?? fallbackEntry?.attachmentId,
+          name: args?.name,
+          path: args?.path,
+          query,
+          offset: args?.offset,
+          maxResults: args?.maxResults,
+          contextChars: args?.contextChars,
+          signal: exec?.signal
+        })
+        if (result.binary) {
+          return {
+            content: `附件「${result.name}」（${formatBytes(result.bytes)}）为二进制文件，当前无法作为纯文本检索。`
+          }
+        }
+        const truncNote = result.truncated ? `（仅扫描前 ${formatBytes(MAX_SEARCH_FILE_BYTES)}）` : ''
+        if (result.totalMatches === 0) {
+          return {
+            content: `附件检索：${result.name}（${formatBytes(result.bytes)}，共 ${result.totalChars} 字符${result.truncated ? '以上' : ''}）\n未找到关键词「${result.query}」${truncNote}。可尝试更换或缩短关键词。`
+          }
+        }
+        const header = `附件检索：${result.name}（${formatBytes(result.bytes)}，共 ${result.totalChars} 字符${result.truncated ? '以上' : ''}，关键词「${result.query}」共命中 ${result.totalMatches} 处，展示 ${result.matches.length} 处）${truncNote}`
+        const lines = result.matches.map((item, idx) => (
+          `${idx + 1}. [offset=${item.offset}, line=${item.line}]\n${item.snippet}`
+        ))
+        const tailParts = []
+        if (result.nextSearchOffset !== null) {
+          tailParts.push(`还有更多命中，可传入 action="search", query=${JSON.stringify(result.query)}, offset=${result.nextSearchOffset} 继续检索。`)
+        }
+        tailParts.push('如需更多原文，可按命中的 offset 传入 action="read", offset=..., limit=... 读取。')
+        return { content: `${header}\n\n${lines.join('\n\n')}\n\n[${tailParts.join(' ')}]` }
       }
 
       const result = await readSessionAttachmentContent({
@@ -323,9 +503,17 @@ export function registerAttachmentTools({
       }
 
       const header = `附件：${result.name}（${formatBytes(result.bytes)}，共 ${result.totalChars} 字符${result.truncated ? '以上' : ''}，当前展示 ${result.offset}–${result.nextOffset}）`
-      const footer = result.hasMore
-        ? `\n\n[还有更多内容，可传入 offset=${result.nextOffset} 继续读取]`
-        : ''
+      let footer = ''
+      if (result.hasMore) {
+        footer = `\n\n[还有更多内容，可传入 offset=${result.nextOffset} 继续读取]`
+      } else if (result.offset >= result.totalChars) {
+        const maxOffset = Math.max(0, result.totalChars - 1)
+        footer = result.truncated
+          ? `\n\n[已超出当前已解码前缀范围（仅加载前 ${formatBytes(MAX_FILE_READ_BYTES)} 共 ${result.totalChars} 字符，offset=${result.offset} 超出上限）。请传入 0–${maxOffset} 范围内的 offset，或改用 action="search" 配合 query 检索全文。]`
+          : `\n\n[已超出文件末尾（共 ${result.totalChars} 字符，offset=${result.offset} 超出上限）。请传入 0–${maxOffset} 范围内的 offset。]`
+      } else if (result.truncated) {
+        footer = `\n\n[已到达已解码前缀末尾（文件共 ${formatBytes(result.bytes)}，分页读取仅加载前 ${formatBytes(MAX_FILE_READ_BYTES)} 共 ${result.totalChars} 字符）。如需定位后文内容，请改用 action="search" 配合 query 检索全文。]`
+      }
       return { content: `${header}\n\n${result.text}${footer}` }
     }
   }))

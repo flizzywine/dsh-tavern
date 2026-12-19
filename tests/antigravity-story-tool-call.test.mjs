@@ -96,14 +96,16 @@ test('antigravity storyOutputToolCall attaches hostHandoffTools and trims submit
   assert.deepEqual(Object.keys(submitOpenai.parameters.properties), ['analysis', 'think', 'content'])
 })
 
-test('有附件会话包含 tavern_read_attachment 时自动写入 hostHandoffTools（不依赖 storyOutputToolCall）', () => {
+test('有附件会话包含 tavern_read_attachment 时写入 hostStepTools 而非 hostHandoffTools', () => {
   const attachmentTool = { name: READ_ATTACHMENT_TOOL, description: '读取本会话附件', parameters: { type: 'object', properties: {} } }
 
   const withSubmit = createStrategyHarness({ provider: 'antigravity', storyOutputToolCall: true, extraTools: [attachmentTool] })
-  assert.deepEqual(withSubmit.hostHandoffTools, [STORY_SUBMIT_TOOL_NAME, READ_ATTACHMENT_TOOL])
+  assert.deepEqual(withSubmit.hostHandoffTools, [STORY_SUBMIT_TOOL_NAME])
+  assert.deepEqual(withSubmit.hostStepTools, [READ_ATTACHMENT_TOOL])
 
   const withoutSubmit = createStrategyHarness({ provider: 'antigravity', storyOutputToolCall: false, extraTools: [attachmentTool] })
-  assert.deepEqual(withoutSubmit.hostHandoffTools, [READ_ATTACHMENT_TOOL])
+  assert.equal(withoutSubmit.hostHandoffTools, undefined)
+  assert.deepEqual(withoutSubmit.hostStepTools, [READ_ATTACHMENT_TOOL])
   assert.equal(withoutSubmit.toolChoice, undefined)
 })
 

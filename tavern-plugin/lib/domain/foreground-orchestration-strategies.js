@@ -431,8 +431,12 @@ function hostHandoffToolsFor(tools, storyOutputToolCall) {
   const out = []
   if (storyOutputToolCall === true && names.has(STORY_SUBMIT_TOOL_NAME)) out.push(STORY_SUBMIT_TOOL_NAME)
   if (names.has(STORY_GENERATE_TOOL_NAME)) out.push(STORY_GENERATE_TOOL_NAME)
-  if (names.has(READ_ATTACHMENT_TOOL)) out.push(READ_ATTACHMENT_TOOL)
   return out
+}
+
+function hostStepToolsFor(tools) {
+  if (!Array.isArray(tools) || tools.length === 0) return []
+  return tools.some(tool => str(tool?.name) === READ_ATTACHMENT_TOOL) ? [READ_ATTACHMENT_TOOL] : []
 }
 
 export function toolProtocolDirectiveOf(request) {
@@ -1187,16 +1191,22 @@ export function createNativePlayOrchestrationStrategy(options) {
         ? projectToolsForAgentAdapter(request.tools, targetProvider, { includeThink: staged.storyToolThinking === true })
         : request.tools
       const handoffTools = hostHandoffToolsFor(projectedTools, staged.storyOutputToolCall === true)
+      const stepTools = hostStepToolsFor(projectedTools)
       request = Object.assign({}, request, {
         ...(projectedTools !== request.tools ? { tools: projectedTools } : {}),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
         ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
+        ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
     } else {
       const handoffTools = hostHandoffToolsFor(request.tools, false)
-      if (handoffTools.length > 0) {
-        request = Object.assign({}, request, { hostHandoffTools: handoffTools })
+      const stepTools = hostStepToolsFor(request.tools)
+      if (handoffTools.length > 0 || stepTools.length > 0) {
+        request = Object.assign({}, request, {
+          ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
+          ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {})
+        })
       }
     }
     if (request === optionsValue) return null

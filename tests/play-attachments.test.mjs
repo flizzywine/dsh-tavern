@@ -351,3 +351,67 @@ test('readSessionAttachmentContent 在超过 2MB 截断边界切半汉字时仍�
   assert.equal(res.truncated, true)
   assert.match(res.text, /^A第一章夜雨酒馆灯火长明。/)
 })
+
+test('tavern_read_attachment 支持全文关键词检索、拒绝未知参数并修复越界 hasMore', async () => {
+  const prefix = '序章：平静的夜晚。\n'.repeat(250000) // > 2MB UTF-8
+  const tailMarker = '后半卷关键线索：NetCafe_Corner_Room。'
+  const fullText = prefix + '\n第一处 netcafe_corner_room 线索。\n' + tailMarker
+  const buf = Buffer.from(fullText, 'utf8')
+  assert.equal(buf.length > 2 * 1024 * 1024, true)
+  const ref = { attachmentId: 'sha256:search001', name: 'long-story.txt', bytes: buf.length }
+  const chat = {
+    id: 'c-search',
+    sessionId: 's-search',
+    mode: 'story',
+    messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref }] }]
+  }
+  const tool = makeToolHarness({ chats: { 's-search': chat }, files: { [ref.attachmentId]: buf } })
+  const exec = { agent: { session: { id: 's-search', events: [] } } }
+
+  // 1. 未知参数应显式报错，而不是静默从 offset=0 返回正文
+  await assert.rejects(
+    tool.execute({ name: 'long-story.txt', keyword: '网吧' }, exec),
+    /不支持的参数：keyword/
+  )
+  await assert.rejects(
+    tool.execute({ name: 'long-story.txt', search: '网吧' }, exec),
+    /不支持的参数：search/
+  )
+
+  // 2. action=search 且缺少 query 应明确报错
+  await assert.rejects(
+    tool.execute({ name: 'long-story.txt', action: 'search' }, exec),
+    /需要传入非空 query 关键词/
+  )
+
+  // 3. 超过 2MB 的文件读取越界时 hasMore 必须为 false，且给出准确提示
+  const beyond = await readSessionAttachmentContent({
+    chat,
+    attachments: { readFileStream: () => streamOf([buf])() },
+    attachmentId: ref.attachmentId,
+    offset: 1_500_000,
+    limit: 200
+  })
+  assert.equal(beyond.truncated, true)
+  assert.equal(beyond.hasMore, false)
+
+  const beyondTool = await tool.execute({ name: 'long-story.txt', offset: 1_500_000, limit: 200 }, exec)
+  assert.match(beyondTool.content, /已超出当前已解码前缀范围/)
+  assert.doesNotMatch(beyondTool.content, /还有更多内容/)
+  assert.match(beyondTool.content, /action="search"/)
+
+  // 4. 全文检索能命中 2MB 之后的后半本内容（大小写不敏感 + 分页 + 自动识别单附件）
+  const page1 = await tool.execute({ query: 'NetCafe_Corner_Room', maxResults: 1, contextChars: 20 }, exec)
+  assert.match(page1.content, /共命中 2 处，展示 1 处/)
+  assert.match(page1.content, /还有更多命中/)
+  const nextMatch = page1.content.match(/offset=(\d+) 继续检索/)
+  assert.ok(nextMatch)
+
+  const page2 = await tool.execute({ action: 'search', name: 'long-story.txt', query: 'NetCafe_Corner_Room', offset: Number(nextMatch[1]), maxResults: 5 }, exec)
+  assert.match(page2.content, /后半卷关键线索/)
+
+  // 5. 无命中时返回明确说明，不返回正文开头
+  const miss = await tool.execute({ name: 'long-story.txt', action: 'search', query: '绝对不存在的词_XYZ' }, exec)
+  assert.match(miss.content, /未找到关键词/)
+  assert.doesNotMatch(miss.content, /序章：平静的夜晚/)
+})
