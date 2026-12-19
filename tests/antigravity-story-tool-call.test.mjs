@@ -102,11 +102,16 @@ test('有附件会话包含 tavern_read_attachment 时写入 hostStepTools 而�
   const withSubmit = createStrategyHarness({ provider: 'antigravity', storyOutputToolCall: true, extraTools: [attachmentTool] })
   assert.deepEqual(withSubmit.hostHandoffTools, [STORY_SUBMIT_TOOL_NAME])
   assert.deepEqual(withSubmit.hostStepTools, [READ_ATTACHMENT_TOOL])
+  assert.equal(withSubmit.agyFileAttachmentTool, READ_ATTACHMENT_TOOL)
 
   const withoutSubmit = createStrategyHarness({ provider: 'antigravity', storyOutputToolCall: false, extraTools: [attachmentTool] })
   assert.equal(withoutSubmit.hostHandoffTools, undefined)
   assert.deepEqual(withoutSubmit.hostStepTools, [READ_ATTACHMENT_TOOL])
+  assert.equal(withoutSubmit.agyFileAttachmentTool, READ_ATTACHMENT_TOOL)
   assert.equal(withoutSubmit.toolChoice, undefined)
+
+  const nonAgy = createStrategyHarness({ provider: 'openai', model: 'gpt-5', storyOutputToolCall: true, extraTools: [attachmentTool] })
+  assert.equal(nonAgy.agyFileAttachmentTool, undefined)
 })
 
 test('model-stream captures submit_story body from block-end when no tool-call-delta arrived, without double-appending when delta did arrive', async t => {

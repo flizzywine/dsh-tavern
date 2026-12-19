@@ -1192,20 +1192,28 @@ export function createNativePlayOrchestrationStrategy(options) {
         : request.tools
       const handoffTools = hostHandoffToolsFor(projectedTools, staged.storyOutputToolCall === true)
       const stepTools = hostStepToolsFor(projectedTools)
+      const agyFileAttachmentTool = targetProvider === 'antigravity' && stepTools.includes(READ_ATTACHMENT_TOOL)
+        ? READ_ATTACHMENT_TOOL
+        : undefined
       request = Object.assign({}, request, {
         ...(projectedTools !== request.tools ? { tools: projectedTools } : {}),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
         ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
         ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
+        ...(agyFileAttachmentTool ? { agyFileAttachmentTool } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
     } else {
       const handoffTools = hostHandoffToolsFor(request.tools, false)
       const stepTools = hostStepToolsFor(request.tools)
+      const agyFileAttachmentTool = targetProvider === 'antigravity' && stepTools.includes(READ_ATTACHMENT_TOOL)
+        ? READ_ATTACHMENT_TOOL
+        : undefined
       if (handoffTools.length > 0 || stepTools.length > 0) {
         request = Object.assign({}, request, {
           ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
-          ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {})
+          ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
+          ...(agyFileAttachmentTool ? { agyFileAttachmentTool } : {})
         })
       }
     }
@@ -1334,6 +1342,17 @@ export function createNativePlayOrchestrationStrategy(options) {
         }
       } else if (knownTools && toolNames.size === 0) {
         sections.push({ name: 'tavern:no-foreground-tools', text: NO_FOREGROUND_TOOLS_PROMPT })
+      }
+      if (toolNames.has(READ_ATTACHMENT_TOOL)) {
+        sections.push({
+          name: 'tavern:attachment-access',
+          text: [
+            '<attachment_access>',
+            `本会话已上传文件附件。涉及附件内容时请使用 \`${READ_ATTACHMENT_TOOL}\` 工具：优先用 \`action="search"\` 配合 \`query\` 检索关键词定位，再按命中的 \`offset\` 用 \`action="read"\` 分页读取片段。`,
+            '不要使用内置 `read_file` 或 `bash` 读取附件，也不要跳过查阅直接臆测原文内容。',
+            '</attachment_access>'
+          ].join('\n')
+        })
       }
     }
     if (playMode) {
