@@ -8852,6 +8852,7 @@
   "stageSessionBinding.8a74f26d": "舞台没能加载：{p0}",
   "stageSessionBinding.9b5415d0": "舞台插件没有启用，请在左侧「插件」里启用 dsh-tavern-stage",
   "stageSessionBinding.c40925c4": "正在加载舞台…",
+  "stageSkinButtons.735f6138": "跳过：已读到最新一句，暂时没有可跳过的",
   "stageSkinButtons.e4a6bc8f": "舞台快捷按钮",
   "stageSourceWidgets.02fd3af2": "未知的设置",
   "stageSourceWidgets.10ee1063": "设置刚在别处改过，请再试一次",

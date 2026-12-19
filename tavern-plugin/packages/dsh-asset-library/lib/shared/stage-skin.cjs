@@ -820,6 +820,10 @@ const skinArtShape = skinObject({
     // to everything the original lacks (it replaces quickMenu's fold control on wide stages; narrow ones keep the fold);
     // keys = the stage's shortcut list (the menu's 快捷键).
     buttons:skinArtButtons(true),
+    // A card page's top-bar button (its `icon`, card page contract) drawn as the skin's own button, keyed by that icon name and
+    // placed as art.buttons: a card page whose icon has art here opens from it instead of the top bar (stage-skin-adv.md).
+    pages:value => value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0 && Object.keys(value).length <= 16
+        && Object.entries(value).every(([icon,button]) => /^[a-z][a-z0-9-]{0,31}$/.test(icon) && skinArtButton(button) && !button.hint && !button.narrow?.tint),
     // the stage menu drawn as the original's own menu screen (skinMenu above).
     menu:skinMenu,
     // the backlog, CONFIG and voice controls drawn as the original's (skinBacklog above).
@@ -883,7 +887,7 @@ const skinEffects = value => value !== null && typeof value === 'object' && !Arr
 // A bust is placed on the design screen, so it needs the screen's width too.
 // A tint mask (a button's, the choice bar's, the choice tool's) takes the colour the box trim takes (textbox.tint names its source).
 const skinArt = value => skinArtShape(value) && (!value.portrait?.bust && !value.menu && !value.backlog && !value.config && !value.confirm && !value.item || Object.hasOwn(value,'screenWidth'))
-    && [...Object.values(value.buttons || {}),value.choices || {},value.choices?.tool || {}].every(target => !target.tint || value.textbox?.tint)
+    && [...Object.values(value.buttons || {}),...Object.values(value.pages || {}),value.choices || {},value.choices?.tool || {}].every(target => !target.tint || value.textbox?.tint)
     && (!value.choices?.band || value.choices.band[0] < value.choices.text[2] && value.choices.text[2] < value.choices.band[1])
     // A hinted button draws only its label part, so it carries no tint mask (the mask covers the whole image).
     && Object.values(value.buttons || {}).every(button => !(button.tint && button.hint));
@@ -1294,7 +1298,7 @@ function validateStageSkin(value, at = 'art') {
     if (value.devices) for (const side of Object.keys(value.devices)) validateStageSkin(stageSkinForDevice(value,side),'devices.' + side + '.art');
     return value;
 }
-function stageSkinArtFiles(art) {return [...(art?.spinner ? art.spinner.parts ? art.spinner.parts.map(part => part.image) : [art.spinner.image] : []),...Object.values(art?.textbox?.images || {}),...Object.values(art?.textbox?.tint?.masks || {}),...Object.values(art?.choices?.images || {}),...[art?.choices?.tint,art?.choices?.tool?.image,art?.choices?.tool?.tint,art?.choices?.tool?.send,art?.choices?.focus?.image,art?.choices?.focus?.alt,art?.choices?.hover?.image,art?.choices?.hover?.alt].filter(Boolean),...stageSkinButtonFiles(art?.choices?.tool?.button),...(art?.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImageOf(art?.textbox?.next),art?.nameplate?.image].filter(Boolean),...Object.values(art?.buttons || {}).flatMap(button => [button.image,button.hover,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
+function stageSkinArtFiles(art) {return [...(art?.spinner ? art.spinner.parts ? art.spinner.parts.map(part => part.image) : [art.spinner.image] : []),...Object.values(art?.textbox?.images || {}),...Object.values(art?.textbox?.tint?.masks || {}),...Object.values(art?.choices?.images || {}),...[art?.choices?.tint,art?.choices?.tool?.image,art?.choices?.tool?.tint,art?.choices?.tool?.send,art?.choices?.focus?.image,art?.choices?.focus?.alt,art?.choices?.hover?.image,art?.choices?.hover?.alt].filter(Boolean),...stageSkinButtonFiles(art?.choices?.tool?.button),...(art?.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImageOf(art?.textbox?.next),art?.nameplate?.image].filter(Boolean),...[...Object.values(art?.buttons || {}),...Object.values(art?.pages || {})].flatMap(button => [button.image,button.hover,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
     ...(art?.nameplate?.band ? [art.nameplate.band.image] : []),...Object.values(art?.cast || {}).flatMap(entry => [entry.box,entry.plate,entry.band?.image].filter(Boolean)),...(art?.decor || []).map(item => item.image),
     ...stageSkinScreenFiles(art),...(art?.portrait?.frame ? [art.portrait.frame.image,art.portrait.frame.glass,art.portrait.frame.back,art.portrait.frame.speaking,art.portrait.frame.tint].filter(Boolean) : []),...(art?.portrait?.placeholder?.image ? [art.portrait.placeholder.image] : []),...(art?.item ? [art.item.frame,art.item.gain?.toast?.image].filter(Boolean) : []),
     ...(art?.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : []),...Object.values(art?.parts || {}).map(part => part.image)];}

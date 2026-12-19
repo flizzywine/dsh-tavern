@@ -56,7 +56,9 @@ function useTimerDock(docked) {
     }, [docked]);
     return ref;
 }
-function StageSkinButtons({buttons, menuColor, decor = [], keyCaps, auto, skipping, atEnd, menuOpen, keysOpen, onBacklog, onAuto, onSkip, onMenu, onKeys}) {
+// A card page's drawn button (art.pages, action 'page'): button.page / label / lit come bound from the stage (skinPageButtons in
+// controller.cjs); a press opens that page (onPage), lit (its on image) while the page is open.
+function StageSkinButtons({buttons, menuColor, decor = [], keyCaps, auto, skipping, atEnd, menuOpen, keysOpen, onBacklog, onAuto, onSkip, onMenu, onKeys, onPage}) {
     const h = React.createElement;
     const dock = useTimerDock(buttons.some(button => "dock" in button));
     // menu: lit while its menu is open (seen only where the buttons stay over it: art.menu.tray)
@@ -66,22 +68,24 @@ function StageSkinButtons({buttons, menuColor, decor = [], keyCaps, auto, skippi
     return h("div", { ref: dock, className: "fork-stage-skin-buttons", role: buttons.length ? "toolbar" : undefined, "aria-label": buttons.length ? (globalThis.__dshTavernT?.("stageSkinButtons.e4a6bc8f") ?? "舞台快捷按钮") : undefined, onClick: event => event.stopPropagation() },
         decor.map((item, index) => h("img", { key: "decor-" + index, className: "fork-stage-skin-decor", src: item.url, alt: "", "aria-hidden": true, draggable: false, style: place(item) })),
         buttons.map(button => {
-            const lit = on[button.action] === true, menu = button.action === "menu", keys = button.action === "keys";
-            const label = button.action === "auto" && lit ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : button.action === "skip" && lit ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : STAGE_SKIN_BUTTON_LABELS[button.action];
+            const page = button.action === "page";
+            const lit = page ? Boolean(button.lit) : on[button.action] === true, menu = button.action === "menu", keys = button.action === "keys";
+            const off = button.action === "skip" && atEnd && !lit, src = off && button.disabled ? button.disabled : lit && button.on ? button.on : button.url;
+            // off: the title says why it cannot act now (owner 12-17「即使现在不能skip播放，也别让按钮隐藏啊」).
+            const label = page ? button.label : button.action === "auto" && lit ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : button.action === "skip" && lit ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : off ? (globalThis.__dshTavernT?.("stageSkinButtons.735f6138") ?? "跳过：已读到最新一句，暂时没有可跳过的") : STAGE_SKIN_BUTTON_LABELS[button.action];
             const cap = button.hint && keyCaps ? keyCaps[button.hint.action] || null : null;
             // data-action is also the stage's skip-control mark (GAL_SKIP_CONTROL): a press here toggles, it is not a stop.
             // data-on-art: the button has its own lit image; without one the pressed look is theme.css's (stage skin: art).
             const phone = button.narrow || null;
             const tint = menu && button.tint && /^#[\da-f]{6}$/i.test(menuColor) ? menuColor : null;
             // disabled (skip at the round's end): the button's own disabled image when it has one (P5's greyed key), else the dim filter.
-            const off = button.action === "skip" && atEnd && !lit, src = off && button.disabled ? button.disabled : lit && button.on ? button.on : button.url;
-            return h("button", { key: (button.mode ? button.mode + ":" : "") + button.action, type: "button", className: "fork-stage-skin-button", "data-action": button.action, "data-fk-mode-button": button.mode || undefined, "data-dock": "dock" in button ? "" : undefined, "data-narrow": phone ? "" : undefined, "data-on-art": button.on ? "" : undefined, "data-hover-art": button.hover ? "" : undefined, "data-off-art": button.disabled ? "" : undefined, "data-phone-tint": phone?.tint ? "" : undefined, "data-menu-tint": tint ? "" : undefined, "data-tint": button.tint ? "" : undefined, "data-hint": cap ? "" : undefined, "data-col": cap && !("left" in button) ? "" : undefined, title: label, "aria-label": label,
-                "aria-pressed": button.action in on && !keys && !menu ? lit : undefined, "aria-haspopup": menu ? "menu" : undefined, "aria-expanded": menu ? Boolean(menuOpen) : keys ? lit : undefined,
+            return h("button", { key: (button.mode ? button.mode + ":" : "") + button.action + (page ? ":" + button.page : ""), type: "button", className: "fork-stage-skin-button", "data-action": button.action, "data-page": page ? button.page : undefined, "data-fk-mode-button": button.mode || undefined, "data-dock": "dock" in button ? "" : undefined, "data-narrow": phone ? "" : undefined, "data-on-art": button.on ? "" : undefined, "data-hover-art": button.hover ? "" : undefined, "data-off-art": button.disabled ? "" : undefined, "data-phone-tint": phone?.tint ? "" : undefined, "data-menu-tint": tint ? "" : undefined, "data-tint": button.tint ? "" : undefined, "data-hint": cap ? "" : undefined, "data-col": cap && !("left" in button) ? "" : undefined, title: label, "aria-label": label,
+                "aria-pressed": page || button.action in on && !keys && !menu ? lit : undefined, "aria-haspopup": menu ? "menu" : undefined, "aria-expanded": menu ? Boolean(menuOpen) : keys ? lit : undefined,
                 disabled: off,
                 style: { ...(tint ? { "--art-btn-color": tint } : null), "--art-bw": button.width, "--art-bh": button.height, ...(button.tint ? { "--art-btn-img": 'url("' + src + '")', "--art-btn-tint": 'url("' + button.tint + '")' } : null), ...("top" in button ? { "--art-top": button.top } : { "--art-by": button.bottom }), ...("ntop" in button ? { "--art-ntop": button.ntop } : null), ...("left" in button ? { "--art-left": cap ? button.col : button.left } : cap ? { "--art-col": button.col } : { "--art-right": button.right }), ...(cap ? { "--art-hint-w": button.hint.w, "--art-hint-h": button.hint.h } : null), ...("dock" in button ? { "--art-dock": button.dock } : null),
                     ...(phone?.tint ? { "--art-phone-img": 'url("' + phone.url + '")', "--art-phone-tint": 'url("' + phone.tint + '")' } : null),
                     ...(phone ? { "--art-ntop": phone.ntop, "--art-nbw": phone.width, "--art-nbh": phone.height, ...("left" in phone ? { "--art-nleft": phone.left } : { "--art-nright": phone.right }) } : null) },
-                onClick: event => { event.stopPropagation(); run[button.action](); } },
+                onClick: event => { event.stopPropagation(); if (page) { onPage(button.page); event.currentTarget.blur(); } else run[button.action](); } },
                 ...(cap ? [h("span", { key: "key", className: "fork-stage-skin-key", "aria-hidden": true }, h("kbd", null, cap))] : []),
                 h("img", { key: "img", src, alt: "", draggable: false }),
                 // hover (art.buttons.*.hover): its own lit-by-the-pointer image, faded in over the image (theme.css); not over a lit or disabled button.

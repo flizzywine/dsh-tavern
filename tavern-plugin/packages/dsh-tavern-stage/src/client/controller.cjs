@@ -69,8 +69,19 @@ function cardPageControls({pages,open,openId}) {
     return pages.filter(page => page.icon).map(page => ({id:'page:' + page.id, page:page.id, icon:page.icon, active:openId === page.id,
         label:page.label + (page.shortcut ? '（' + page.shortcut.toUpperCase() + '）' : ''), onSelect:() => open(page.id)}));
 }
+// skinPageButtons: the skin's drawn page buttons (art.pages, stageSkinArt pageButtons) bound to this card's pages - one per
+// icon, for the first page that declares it; a drawn icon no page declares stays away.
+function skinPageButtons(drawn, cardPages) {
+    if (!drawn?.length) return [];
+    const controls=cardPageControls(cardPages);
+    return drawn.flatMap(button => {
+        const control=controls.find(entry => entry.icon === button.icon);
+        return control ? [{...button, page:control.page, label:control.label, lit:control.active}] : [];
+    });
+}
 function GalCardPageEntries(cardPages) {
-    const shown=cardPageControls(cardPages);
+    // a page the skin draws as its own button (art.pages; cardPages.drawn: those page ids) is not repeated in the top bar
+    const shown=cardPageControls(cardPages).filter(control => !cardPages.drawn?.includes(control.page));
     options.widgets?.report?.('card-pages',{available:shown.length>0});
     return shown.map(control => React.createElement('button',{key:control.page,type:'button',className:'fork-gal-page-entry','data-page':control.page,title:control.label,'aria-label':control.label,'aria-pressed':control.active,
         onClick:event => { event.stopPropagation(); control.onSelect(); event.currentTarget.blur(); }},React.createElement(Icon,{name:control.icon,size:16})));
@@ -2071,7 +2082,9 @@ function GalStage(props) {
     // A mode's hud.hide puts drawn buttons away while it is on (the debate has no menu gear; Esc still opens the menu); the skin's
     // hud.timer.hide while a HUD view shows, in every mode, so the clock stands in one place across dialogue and debate.
     const timerHide = stageHuds.shown ? activeSkin?.resolvedArt?.timerHide || [] : [];
-    const skinButtons = [...(activeSkin?.resolvedArt?.buttons || []).filter(button => !skinMode?.hide.includes(button.action) && !timerHide.includes(button.action)), ...(skinMode && !dialogueHeld && !narrow ? activeSkin?.resolvedArt?.modeButtons?.[skinMode.id] || [] : [])];
+    const skinButtons = [...(activeSkin?.resolvedArt?.buttons || []).filter(button => !skinMode?.hide.includes(button.action) && !timerHide.includes(button.action)), ...(skinMode && !dialogueHeld && !narrow ? activeSkin?.resolvedArt?.modeButtons?.[skinMode.id] || [] : []),
+        // art.pages: the card page whose icon the skin draws, as that drawn button (the first page with the icon)
+        ...skinPageButtons(activeSkin?.resolvedArt?.pageButtons, {pages: pageList, open: openCardPage, openId: openPage})];
     // A game's whole-stage screen draws the skin's menu button (art.buttons.menu) where reading draws it, the one drawn button
     // there (no LOG, AUTO or SKIP: nothing reads): every screen of a skin keeps the same way to the menu. Not over a card's own
     // overlay (its close is the only control) nor where the card draws the top bar itself (chrome: 'card').
@@ -2084,7 +2097,8 @@ function GalStage(props) {
     const menuControl = {id: 'menu', icon: 'menu', label: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), active: menuOpen, onSelect: () => openMenu(false)};
     const exitControl = {id: 'exit', icon: 'close', label: (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), onSelect: () => props.onExit()};
     const showMenuFold = Boolean(menuFold || leaseFull);
-    const entryCardPages = { pages: pageList, open: openCardPage, openId: openPage };
+    // drawn: the card pages a skin button on screen stands for - none on a whole-stage screen, which draws only leaseSkinMenu
+    const entryCardPages = { pages: pageList, open: openCardPage, openId: openPage, drawn: (leaseFull ? leaseSkinMenu : skinButtons).filter(button => button.action === 'page').map(button => button.page) };
     // The stage's top-bar controls for the leasing card's hud (stageControls), read from what the bar draws, in its order: the
     // registered entries whose button reports available (place, music, mixer, scene-image, film; other entries by their own
     // id), the card pages' icons (page:<id>), the mods (mod:…, widgets.cjs), the menu control while the bar has it, ✕.
@@ -2176,7 +2190,7 @@ function GalStage(props) {
         // with them the top bar's chips wait behind Esc and the folded menu control (theme.css「stage skin: art」).
         // A skin mode's own buttons (modes.<id>.buttons: the debate's fast-forward) while the mode is on and no title holds the box.
         leaseFull ? (leaseSkinMenu.length ? h(stageViews.SkinButtons, { buttons: leaseSkinMenu, menuColor: leaseMenuColor, keyCaps: stageViews.controls.keyCaps, menuOpen, onMenu: () => openMenu(false) }) : null) :
-        (skinButtons.length || activeSkin?.resolvedArt?.decor?.length) ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen,
+        (skinButtons.length || activeSkin?.resolvedArt?.decor?.length) ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen, onPage: openCardPage,
             onBacklog: openBacklog, onAuto: () => { setSkipping(false); setAuto(!auto); }, onSkip: toggleSkip, onMenu: () => menuOpen ? closeMenu() : openMenu(false), onKeys: firstRun.toggleKeys }) : null,
 
         // a whole-stage lease screen (textbox: false) has no text box at all; admission counts its HUD as drawn
