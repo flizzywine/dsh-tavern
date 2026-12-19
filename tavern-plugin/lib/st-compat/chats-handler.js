@@ -165,11 +165,10 @@ export function createChatsHandler({
         if (isGroup) {
           const from = `${requireSafeFilename(orig.replace(/\.jsonl$/i, ''), 'original_file')}.jsonl`
           const to = `${requireSafeFilename(next.replace(/\.jsonl$/i, ''), 'renamed_file')}.jsonl`
-          if (!await storage.exists('groupChats', from)) {
+          if (!await storage.renameBinary('groupChats', from, to, { overwrite: false })) {
             sendJson(res, 404, { ok: false, error: 'Chat not found' })
             return true
           }
-          await storage.renameBinary('groupChats', from, to)
           sendJson(res, 200, { ok: true, sanitizedFileName: to })
           return true
         } else {
@@ -181,11 +180,10 @@ export function createChatsHandler({
             return true
           }
           const fromRel = `${folder}/${from}`
-          if (!await storage.exists('chats', fromRel)) {
+          if (!await storage.renameBinary('chats', fromRel, `${folder}/${to}`, { overwrite: false })) {
             sendJson(res, 404, { ok: false, error: 'Chat not found' })
             return true
           }
-          await storage.renameBinary('chats', fromRel, `${folder}/${to}`)
         }
         sendJson(res, 200, { ok: true, sanitizedFileName: chatFilename(next) })
         return true

@@ -493,13 +493,32 @@
     .fork-gal-stage > .fork-gal-choices.is-lease { bottom: min(anchor(--fork-gal-box bottom), anchor(--fork-gal-box-frame bottom, anchor(--fork-gal-box bottom))) !important; }
   }
 }
-/* A game's input turn that starts after a line (scene.input.since, the box given way) is a conversation opened afresh: its
-   menu stands where the stage's own menu stands in a story - on a desktop the skin's menu line (art.choices.center), else the
-   middle of the stage - not down in the box's place (owner 12-10, a walk map's talk: 「应该居中啊」, 「和普通舞台一样」). */
-.fork-gal-stage:has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { top: 50% !important; bottom: auto !important; transform: translate(-50%, -50%); }
+/* A HUD announcement's page (controller.cjs hudLine) gives the box way: a menu on it stands where the stage's own menu stands in
+   a story - on a desktop the skin's menu line (art.choices.center), else the middle of the stage. */
+.fork-gal-stage:has(> .fork-gal-box.is-yielding:not(.is-since)) > .fork-gal-choices.is-lease { top: 50% !important; bottom: auto !important; transform: translate(-50%, -50%); }
 @media (min-width: 641px) {
-  .fork-gal-stage[data-fk-skin-choices]:not(.is-film):has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) - 16);
+  .fork-gal-stage[data-fk-skin-choices]:not(.is-film):has(> .fork-gal-box.is-yielding:not(.is-since)) > .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) - 16);
     top: round(var(--art-menu-y), var(--fk-step, 1px)) !important; max-height: var(--art-menu-room); transform: translate(-50%, -50%); }
+}
+/* A game's menu (is-lease) that sets the box's line aside keeps the box, empty (owner 12-19 「出这个选项或者自由输入栏的时候，
+   还是显示一下空的对话框吧，要不整个画面不平衡」): its frame (and its buttons) drawn, no words, no name, no face - where a skin's
+   drawn menu would hide the box on a desktop, and on a turn that starts after the line in the box (scene.input.since,
+   controller.cjs is-since) on every layout. The menu stands in the middle of the stage above the box, from the stage's top to
+   the box's highest drawn edge (owner 12-19 13:0x: 「排除对话框的位置」 is the right middle), whatever the skin's menu line.
+   A story's own menu on a skin still puts the box away as its art does (--gal-box-yield, above). */
+@media (min-width: 641px) {
+  .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-anchor="above-box"], .is-film):has(> .fork-gal-choices.is-lease:not([data-state="generating"], [data-hidden])) { --gal-box-empty: 1; }
+}
+.fork-gal-stage:has(> .fork-gal-box.is-since) { --gal-box-empty: 1; }
+@container style(--gal-box-empty: 1) {
+  .fork-gal-stage > .fork-gal-box { visibility: visible; }
+  .fork-gal-stage > .fork-gal-box > :not(.fork-gal-frame, .fork-skin-frame, .fork-gal-controls) { visibility: hidden; }
+  @supports (anchor-name: --a) {
+    .fork-gal-stage > .fork-gal-choices.is-lease { top: 0 !important; margin-block: auto; height: fit-content;
+      /* a skin's frame art that reaches far above the text (a whole-screen frame) counts only as far as 15% over the box, as the
+         HUD's bottom does; never more than three fifths up */
+      bottom: min(max(anchor(--fork-gal-box top), min(anchor(--fork-gal-box-frame top, anchor(--fork-gal-box top)), calc(anchor(--fork-gal-box top) + 15%))), 60%) !important; }
+  }
 }
 /* A single continuation after a HUD announcement replaces the announcement, not the skin's story menu.
    Centre the bar itself (no menu header padding) and leave the outer columns for the game's seats. */

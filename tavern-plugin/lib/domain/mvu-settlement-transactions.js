@@ -300,7 +300,7 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
       if (dispatched.handled !== true) {
         if (dispatched.initializationFailed === true) return await initializationRejected(str(dispatched.error))
         if (dispatched.unavailable === true || (input.durable === true && (dispatched.disposed === true || dispatched.timedOut === true || /超时|timed?\s*out|timeout/i.test(str(dispatched.error))))) {
-          await record('runtime-deferred', { availability: scriptDispatch.status?.(sessionId) })
+          await record('runtime-deferred', { availability: scriptDispatch.status?.(sessionId, expectedLifecycleRevision) })
           return { updated: false, deferred: true, deferredReason: dispatched.claimTimedOut === true ? 'claim-timeout' : 'delivery-interrupted', context: await fullContext(current) }
         }
         if (str(dispatched.error).trim() !== '' && !dispatched.timedOut && !dispatched.disposed

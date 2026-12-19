@@ -1,6 +1,8 @@
-import { mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
+
+const areaWriteQueues = new Map()
 
 export const ST_COMPAT_SUBDIRS = Object.freeze({
   userImages: 'user-images',
@@ -204,12 +206,12 @@ export function createStCompatStorage({ dataRoot }) {
   const rootDir = path.resolve(dataRoot, 'st-compat')
   const writeQueues = new Map()
 
-  function withFileLock(filePath, fn) {
+  function withFileLock(filePath, fn, queues = writeQueues) {
     const key = path.resolve(filePath)
-    const prev = writeQueues.get(key) || Promise.resolve()
+    const prev = queues.get(key) || Promise.resolve()
     const next = prev.catch(() => {}).then(fn)
-    writeQueues.set(key, next)
-    const cleanup = () => { if (writeQueues.get(key) === next) writeQueues.delete(key) }
+    queues.set(key, next)
+    const cleanup = () => { if (queues.get(key) === next) queues.delete(key) }
     next.then(cleanup, cleanup)
     return next
   }
@@ -241,7 +243,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function writeJson(relPath, value) {
     const target = resolveSafePath(rootDir, relPath)
-    return withFileLock(target, async () => {
+    return withJsonMutation(target, async () => {
       await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       const payload = JSON.stringify(value, null, 2) + '\n'
@@ -253,6 +255,26 @@ export function createStCompatStorage({ dataRoot }) {
         throw err
       }
       return value
+    })
+  }
+
+  async function createJsonIfAbsent(relPath, value) {
+    const target = resolveSafePath(rootDir, relPath)
+    return withJsonMutation(target, async () => {
+      await ensureDir(path.dirname(target))
+      let file
+      try {
+        file = await open(target, 'wx')
+      } catch (error) {
+        if (error.code === 'EEXIST') return false
+        throw error
+      }
+      try {
+        await file.writeFile(JSON.stringify(value) + '\n', 'utf8')
+      } finally {
+        await file.close()
+      }
+      return true
     })
   }
 
@@ -281,7 +303,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function updateJson(relPath, defaultValue, mutator, { commit, returnFileVersion = false } = {}) {
     const target = resolveSafePath(rootDir, relPath)
-    return withFileLock(target, async () => {
+    return withJsonMutation(target, async () => {
       let current
       try {
         current = JSON.parse(await readFile(target, 'utf8'))
@@ -334,7 +356,7 @@ export function createStCompatStorage({ dataRoot }) {
 
   async function writeBinary(area, relPath, buffer) {
     const target = resolveAreaPath(area, relPath)
-    return withFileLock(target, async () => {
+    return withBinaryMutation(area, target, target, async () => {
       await ensureDir(path.dirname(target))
       const tmp = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`
       try {
@@ -345,7 +367,7 @@ export function createStCompatStorage({ dataRoot }) {
         throw err
       }
       return target
-    })
+    }, { createArea: true })
   }
 
   async function readBinary(area, relPath, { versioned = false } = {}) {
@@ -364,10 +386,59 @@ export function createStCompatStorage({ dataRoot }) {
     return withFileLock(a, () => withFileLock(b, work))
   }
 
+  function withJsonMutation(target, work) {
+    if (target.startsWith(areaDir('worldinfo') + path.sep)) {
+      return withAreaMutation('worldinfo', work, { createArea: true })
+    }
+    return withFileLock(target, work)
+  }
+
+  function withBinaryMutation(area, first, second, work, options) {
+    if (area === 'worldinfo' || area === 'chats' || area === 'groupChats') {
+      return withAreaMutation(area, work, options)
+    }
+    return withFilePair(first, second, work)
+  }
+
+  async function withAreaMutation(area, work, { createArea = false } = {}) {
+    // One lock covers both names of a rename, including filesystem aliases.
+    // Version reads in the mutation use stat directly without taking another lock.
+    const directory = areaDir(area)
+    if (createArea) await ensureDir(directory)
+    let canonicalDirectory
+    try {
+      canonicalDirectory = await realpath(directory)
+    } catch (error) {
+      if (error.code === 'ENOENT') return null
+      throw error
+    }
+    const worldInfo = area === 'worldinfo'
+    const lockPath = path.join(canonicalDirectory, worldInfo ? '.worldinfo-mutations.sqlite' : '.chat-mutations.sqlite')
+    return withFileLock(lockPath, async () => {
+      // SQLite owns the OS lock until this connection closes or the process exits.
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+      const connection = new DatabaseSync(lockPath)
+      try {
+        try {
+          connection.exec('BEGIN IMMEDIATE')
+        } catch (error) {
+          if (error.errcode === 5) { // SQLITE_BUSY
+            const message = worldInfo ? '另一个网关正在修改世界书，请重试' : 'Another gateway is updating chats, please retry'
+            throw Object.assign(new Error(message), { status: 409 })
+          }
+          throw error
+        }
+        return await work()
+      } finally {
+        connection.close()
+      }
+    }, areaWriteQueues)
+  }
+
   async function deleteBinary(area, relPath, { check, guardPath, expectedVersion } = {}) {
     const target = resolveAreaPath(area, relPath)
     const guard = guardPath ? resolveAreaPath(area, guardPath) : target
-    return withFilePair(target, guard, async () => {
+    return await withBinaryMutation(area, target, guard, async () => {
       try {
         if (expectedVersion !== undefined && expectedVersion !== await fileVersion(target)) {
           throw Object.assign(new Error('文件已变化，请重新读取'), { status: 409 })
@@ -379,13 +450,29 @@ export function createStCompatStorage({ dataRoot }) {
         if (err && err.code === 'ENOENT') return false
         throw err
       }
-    })
+    }) ?? false
   }
 
-  async function renameBinary(area, fromRelPath, toRelPath) {
+  async function renameBinary(area, fromRelPath, toRelPath, { overwrite = true } = {}) {
     const fromTarget = resolveAreaPath(area, fromRelPath)
     const toTarget = resolveAreaPath(area, toRelPath)
-    return withFilePair(fromTarget, toTarget, async () => {
+    return withBinaryMutation(area, fromTarget, toTarget, async () => {
+      if (!overwrite) {
+        const statEntry = target => lstat(target, { bigint: true }).catch(error => {
+          if (error.code !== 'ENOENT') throw error
+          return null
+        })
+        const source = await statEntry(fromTarget)
+        if (!source?.isFile()) return null
+        if (fromTarget === toTarget) return toTarget
+        const destination = await statEntry(toTarget)
+        // A case-only rename on a case-insensitive volume resolves to the same file.
+        const sameEntry = destination && source.ino !== 0n && source.nlink === 1n
+          && destination.dev === source.dev && destination.ino === source.ino
+        if (destination && !sameEntry) {
+          throw Object.assign(new Error('Chat already exists at the destination'), { status: 409 })
+        }
+      }
       await ensureDir(path.dirname(toTarget))
       await rename(fromTarget, toTarget)
       return toTarget
@@ -474,6 +561,7 @@ export function createStCompatStorage({ dataRoot }) {
     readJson,
     readLockedJson,
     writeJson,
+    createJsonIfAbsent,
     updateJson,
     readBinary,
     binaryVersion: (area, relPath) => fileVersion(resolveAreaPath(area, relPath)),
