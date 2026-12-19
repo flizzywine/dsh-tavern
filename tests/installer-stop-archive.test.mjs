@@ -77,7 +77,7 @@ for (const legacy of [false, true]) test(`installer stops the prior CLI and can 
     TEMP_DIR: temp, TAVERN_TEST_TRACE: trace, APP_DIR: app, STAGER: stager, INSTALL_HOST: 'cli',
     STAGED_INSTALL: '1', APP_SWAPPED: '1', INSTALL_LOCK_CREATED: '0', DSH_TAVERN_DEFER_SERVICE_START: '0' }
   delete env.NODE_OPTIONS
-  const invoke = (call, rollback = false) => {
+  const invoke = async (call, rollback = false) => {
     if (!windows) {
       const script = ['node() { "$TAVERN_TEST_NODE" "$@"; }; fail() { exit 7; }', stopHelper,
         ...(rollback ? [undo, call, 'printf "%s\\n" "$stop_output"; cleanup 23'] : [call])].join('\n')
@@ -97,7 +97,11 @@ for (const legacy of [false, true]) test(`installer stops the prior CLI and can 
       ...(rollback ? ['$StopOutput', undo] : []),
       'exit $LASTEXITCODE',
     ].join('\n')
-    return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    // The embedded helper exceeds Windows' process-argument limit after Base64 encoding.
+    // Windows PowerShell 5.1 also needs a BOM to read the UTF-8 diagnostic strings.
+    const scriptFile = path.join(temp, 'installer-fixture.ps1')
+    await writeFile(scriptFile, '\uFEFF' + script)
+    return run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile],
       { cwd: downloads, env, timeout: 15_000, windowsHide: true })
   }
 
