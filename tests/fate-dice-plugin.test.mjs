@@ -682,7 +682,12 @@ test('客户端合批与缓存：同帧 30 层并发合并为 1 次 RPC、二次
   assert.equal(calls.length, 0, '插件关闭态下流式读取必须零请求短路')
 })
 
-test('逆命重投与孤注一掷：长按蓄力与点按即投具备差异化刚体运动学，且 UI 完整透传蓄力能量', async () => {
+test('逆命重投与孤注一掷：长按蓄力与点按即投具备差异化刚体运动学，且 UI 完整透传蓄力能量', async t => {
+  // The throws draw random jitter; a seeded sequence keeps the tap/hold speed comparison from flaking.
+  const random = Math.random
+  let seed = 20261122
+  Math.random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+  t.after(() => { Math.random = random })
   const clientCode = await readFile(new URL('client.js', PACKAGE_ROOT), 'utf8')
   let loadedFactory = null
   let fakeNow = 1000
