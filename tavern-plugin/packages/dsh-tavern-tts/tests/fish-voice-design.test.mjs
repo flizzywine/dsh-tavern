@@ -121,7 +121,7 @@ test('only Fish cloud, zh and approved fields; saved service shares secrets(p): 
   for (const kind of ['minimax','qwen','openai-compatible']) await assert.rejects(run(args('denied'),{...provider,kind},async () => key),{code:'INVALID_PROVIDER'})
   await assert.rejects(run(args('denied'),{...provider,config:{url:'http://127.0.0.1:9884'}},async () => key),{code:'INVALID_PROVIDER'})
   for (const field of ['key','url','provider']) await assert.rejects(run(args('denied',{[field]:'override'}),provider,async () => key),{code:'INVALID_INPUT'})
-  for (const language of ['ja','en']) await assert.rejects(run(args('denied',{plan:{...plan(),language}}),provider,async () => key),{code:'INVALID_INPUT'})
+  for (const language of ['en','zh-CN']) await assert.rejects(run(args('denied',{plan:{...plan(),language}}),provider,async () => key),{code:'INVALID_INPUT'})
   const extra = plan(); extra.characters[0].seed = 1
   await assert.rejects(run(args('denied',{plan:extra}),provider,async () => key),{code:'INVALID_INPUT'})
   const previous = process.env.FISH_AUDIO_API_KEY; process.env.FISH_AUDIO_API_KEY = key
