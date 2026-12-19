@@ -61,23 +61,23 @@ test('旧文风工具标签从正文投影移除，历史原文仍可编辑', ()
   assert.deepEqual(projections[0].parts, projected.displayParts)
 })
 
-for (const block of [
-  '<UpdateVariable>secret</UpdateVariable>',
-  '<INITVAR>secret\r\nsecond</INITVAR>',
-  '<initvar format="yaml">secret</initvar>',
-  '<UpdateVariable><initvar>secret</initvar></UpdateVariable>',
-  '<initvar><initvar>secret</initvar>secret</initvar>',
-  '<Variables>{"version":1}</Variables>',
-  '<update_variable>{"op":"replace"}</update_variable>',
-  '<jsonpatch>[{"op":"replace"}]</jsonpatch>',
-  '<mvu_update>{"hp":1}</mvu_update>',
-  '<story_choices>{"actors":[{"name":"我","actions":["a"]}],"event":"e","scene":"s"}</story_choices>',
-  '<ta_hub>{"version":1,"source":"preset fallback"}</ta_hub>'
+for (const [block, sessionBlock = block] of [
+  ['<UpdateVariable>secret</UpdateVariable>'],
+  ['<INITVAR>secret\r\nsecond</INITVAR>', ''],
+  ['<initvar format="yaml">secret</initvar>', ''],
+  ['<UpdateVariable><initvar>secret</initvar></UpdateVariable>', '<UpdateVariable></UpdateVariable>'],
+  ['<initvar><initvar>secret</initvar>secret</initvar>', ''],
+  ['<Variables>{"version":1}</Variables>'],
+  ['<update_variable>{"op":"replace"}</update_variable>'],
+  ['<jsonpatch>[{"op":"replace"}]</jsonpatch>'],
+  ['<mvu_update>{"hp":1}</mvu_update>'],
+  ['<story_choices>{"actors":[{"name":"我","actions":["a"]}],"event":"e","scene":"s"}</story_choices>'],
+  ['<ta_hub>{"version":1,"source":"preset fallback"}</ta_hub>']
 ]) test('变量控制块不作为正文展示：' + block.split('>')[0], () => {
   const source = '之前\r\n' + block + '\r\n之后'
   const result = projectReplyLayers(source)
   assert.equal(result.sourceText, source)
-  assert.equal(result.sessionText, source)
+  assert.equal(result.sessionText, '之前\r\n' + sessionBlock + '\r\n之后')
   assert.deepEqual(result.displayParts, [{ kind: 'markdown', text: '之前\r\n' }, { kind: 'markdown', text: '\r\n之后' }])
   assert.equal(editableReplyParts(source).map(part => part.text).join(''), source)
 })
