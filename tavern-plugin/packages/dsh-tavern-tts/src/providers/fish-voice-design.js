@@ -65,7 +65,8 @@ export async function outputPath(root, value, fresh = false) {
 export function validatePilot(action, plan, now = Date.now(), enforceBudget = true, local = false) {
   if (local && action !== 'pilot') fail('INVALID_PROVIDER')
   keys(plan, action === 'design' ? ['language','characters','maxCostUsd'] : local ? ['language','rows'] : ['language','model','rows','maxCostUsd'])
-  if (!['design','pilot'].includes(action) || !(plan.language === 'zh' || (local && plan.language === 'ja')) || (!local && (!Number.isFinite(plan.maxCostUsd) || plan.maxCostUsd <= 0 || plan.maxCostUsd > 0.5))) fail('INVALID_INPUT')
+  // Fish voice design takes a language hint, so a design may be Japanese; a paid cloud pilot stays Chinese.
+  if (!['design','pilot'].includes(action) || !(plan.language === 'zh' || ((local || action === 'design') && plan.language === 'ja')) || (!local && (!Number.isFinite(plan.maxCostUsd) || plan.maxCostUsd <= 0 || plan.maxCostUsd > 0.5))) fail('INVALID_INPUT')
   let price = 0
   if (action === 'pilot' && !local) {
     price = fishPricePerMillionBytes(plan.model, now)
@@ -79,9 +80,10 @@ export function validatePilot(action, plan, now = Date.now(), enforceBudget = tr
     if (typeof row.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(row.id) || ids.has(row.id)) fail('INVALID_INPUT')
     ids.add(row.id)
     if (action === 'design') {
-      chinese(row.instruction, 2000); chinese(row.reference_text, 150)
+      const text = plan.language === 'zh' ? chinese : anyText
+      text(row.instruction, 2000); text(row.reference_text, 150)
       if (!Number.isInteger(row.n) || row.n < 1 || row.n > 4) fail('INVALID_INPUT')
-      return {id:row.id, body:{instruction:row.instruction, reference_text:row.reference_text, language:'zh', n:row.n}, textUtf8Bytes:Buffer.byteLength(row.reference_text), cost:10000000}
+      return {id:row.id, body:{instruction:row.instruction, reference_text:row.reference_text, language:plan.language, n:row.n}, textUtf8Bytes:Buffer.byteLength(row.reference_text), cost:10000000}
     }
     // One reference, or a whole reference pool (as an installed voice sends it) via references.
     if ((row.reference === undefined) === (row.references === undefined)) fail('INVALID_INPUT')
