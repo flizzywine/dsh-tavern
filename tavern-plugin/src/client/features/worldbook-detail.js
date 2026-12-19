@@ -338,14 +338,12 @@
 						onCommit: function (value) { setRenaming(false); if (value.trim()) saveMeta("name", value.trim()); } }))
 				: h("h2", { className: "dsh-card-name" }, h("span", { className: "dsh-card-name-text", title: title }, title),
 					h("button", { type: "button", className: "ap-icon-button dsh-card-rename", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名"), title: (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名"), onClick: function () { setRenaming(true); } }, h(ui.Glyph, { name: "edit" })));
-			const from = source.kind === "card" ? "「" + (source.cardName || (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡")) + (globalThis.__dshTavernT?.("worldbookDetail.0bbf8dcd") ?? "」自带") : (globalThis.__dshTavernT?.("common.e1810e12") ?? "独立世界书");
 			const head = h("header", { className: "dsh-wbd-head" },
 				h("div", { className: "dsh-card-title-row" },
 					h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), title: (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), onClick: props.onBack }, h(ui.Glyph, { name: "back" })),
 					name,
 					pending || saved ? h("span", { className: "ap-save-state dsh-wbd-save", role: "status" }, pending ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")) : null,
-					more),
-				h("p", { className: "dsh-wbd-sub" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.0e2cc005", { p0: from, p1: entries.length }) : (from + " · " + entries.length + " 条"))));
+					more));
 			const notes = h(React.Fragment, null,
 				conflict.notice,
 				props.stale && !conflict.notice ? h(ui.HintLine, { text: (globalThis.__dshTavernT?.("worldbookDetail.fcc8afeb") ?? "这本世界书在别处改过了"), action: (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"), onAction: props.onReload }) : null,
