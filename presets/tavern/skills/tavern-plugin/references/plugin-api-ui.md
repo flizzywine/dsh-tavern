@@ -35,7 +35,15 @@ ctx.tavernUi.registerVariableReceiptSummary?.(({ changes }) => {
 - `render({ gameId, data, revision, busy, paused, error, resume, advance, page, foreground, Avatar })` 返回 React 元素。`data` 仅为服务端 `project` 的玩家可见投影；`page` 表示独立页面，`foreground` 表示原生正文投射模式。`Avatar({ name, size? })` 画这个名字在聊天里的头像（本卡人物，以及下文「舞台借用」从素材库借来的人物），认不出时是人形剪影，舞台关着时页面也有头像。
 - `advance(input)` 提交结构化行动，成功返回 true，失败返回 false。自动推进应尊重 busy、paused、error，按 revision 去重；`resume()` 清除错误并恢复推进。
 
-宿主提供停止、回退和撤销回退控件；停止、失败或回退后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
+正文内界面由宿主放置停止、回退和撤销回退控件。独立页面的 `render` 可接收 `GameControls`，包括 `presentation: 'stage'` 回退到独立页面时。插件决定是否渲染组件以及放置位置，宿主负责当前局的操作和按钮禁用状态。旧宿主可能不提供该组件，直接检查 `typeof GameControls === 'function'`，缺少时隐藏入口或显示自己的备用控件。
+
+```js
+function PageView({ GameControls }) {
+  return typeof GameControls === 'function' ? React.createElement(GameControls) : null
+}
+```
+
+回退和撤销回退成功后，`render` 收到更新的 `data` 和 `revision`。停止、失败或回退后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
 
 宿主注册、成员代理与存档契约见[玩法 API](plugin-api-game.md)。
 
