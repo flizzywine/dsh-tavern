@@ -907,7 +907,9 @@ function GalStage(props) {
     // of the game's has come since), the text box gives way to the menu (themes.css --gal-box-yield) rather than show a line the
     // game has moved past; a line appended after it reads as ever. The reading, its bookmark and 履历 are untouched.
     const leaseSince = leaseInputUp && leaseInput.since != null ? pages.findIndex(entry => entry.lineId === leaseInput.since) : -1;
-    const boxYields = hudLine || (leaseSince >= 0 && page <= leaseSince);
+    // sinceYields: the turn has moved past the line in the box; its speaker steps down with it (the figures below, owner 12-19)
+    const sinceYields = leaseSince >= 0 && page <= leaseSince;
+    const boxYields = hudLine || sinceYields;
     // The player's typed line outlives its text box (lease-hud.cjs drafts): it waits while the box is put away - the card's
     // overlay, the reading panel, a jump back to a read line - and goes once the game's lease no longer offers that input (an
     // overlay up is not the turn moving on, whatever the card's scene leaves out meanwhile).
@@ -1724,9 +1726,12 @@ function GalStage(props) {
     // card character (stageSpeaker); one with no figure loaded on this stage draws no sprite. focus / dim / emotion ride along.
     // A game's figures follow its reading: a line read with a speaker stands that speaker alone (a focus actor - a picked target -
     // stays), the player's own line or a name with no figure standing nobody; narration keeps the scene's actors. While the player
-    // writes (scene.input, the choice menu) the box keeps the line read last, and its speaker stands as on any choice.
+    // writes (scene.input, the choice menu) the box keeps the line read last, and its speaker stands as on any choice - unless
+    // the input's since puts that line behind the turn (sinceYields).
     const speakerOnly = leasing && leaseView.lease?.scene.speakerOnly === true;
-    const leaseActors = leasing ? stageLeaseActors(leaseView, pages?.[page], borrowed, narrow).filter(actor => !!renderInputs.get(actor.id)?.stage) : null;
+    // a line given way to the player's turn (sinceYields) is not read for who stands: as with nothing read, the scene's own
+    // actors (a speakerOnly game: nobody), so the past speaker does not stand behind the player's menu as if still speaking
+    const leaseActors = leasing ? stageLeaseActors(leaseView, sinceYields ? null : pages?.[page], borrowed, narrow).filter(actor => !!renderInputs.get(actor.id)?.stage) : null;
     const members = leaseActors ? leaseActors.map((actor, index) => ({id:actor.id, x:(index + 1) / (leaseActors.length + 1), gaze:null, lease:actor}))
         : state ? stageViews.speaker.members(state).filter(member => !!renderInputs.get(member.id)?.stage) : [];
     const xs = Object.fromEntries(members.map(member => [member.id,member.x]));
