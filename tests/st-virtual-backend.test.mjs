@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { on, once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -10,6 +10,7 @@ import { Readable, Writable } from 'node:stream'
 import vm from 'node:vm'
 
 import { createStCompatStorage, resolveSafePath, sanitizeFilename } from '../tavern-plugin/lib/st-compat/storage.js'
+import { failWorldbookPromotion } from './fixtures/worldbook-write-control.mjs'
 import { deepMergeCharacterAttributes, UNSET_SENTINEL } from '../tavern-plugin/lib/st-compat/characters-handler.js'
 import {
   createStCompatGateway,
@@ -1550,15 +1551,16 @@ async function persistenceFixture(t, embedded = false, hooks) {
     h.chat.cardDefinitionSnapshot = await h.readCard()
     h.chat.cardContentDigest = cardContentDigest(h.chat.cardDefinitionSnapshot)
   }
-  const makeGateway = () => createStCompatGateway({
+  const makeGateway = storage => createStCompatGateway({
     dataRoot: h.directory,
+    storage,
     tavernScriptHostAdapter: h.makeAdapter(),
     listWorldBooks: async () => ({ ...await h.library.catalog(), sessionCardPath: h.chat.cardPath }),
     chatForSession: async () => h.chat,
     patchChat: async () => { throw new Error('unexpected second snapshot write') },
   })
-  function connect() {
-    const gateway = makeGateway()
+  function connect(storage) {
+    const gateway = makeGateway(storage)
     return async (action, body = {}, status = 200, session = 'audit') => {
       const result = await dispatchHttp(gateway, {
         url: '/api/' + action, body, headers: { 'x-dsh-tavern-session-id': session },
@@ -2942,6 +2944,101 @@ test('a pinned chat write failure restores the library and retry saves both befo
   assert.deepEqual(await h.read(), pinned.cardDefinitionSnapshot.character_book)
   assert.equal((await h.connect()('worldinfo/get', { name: h.name })).entries[7].content, 'new embedded entry')
 })
+
+test('an editor cannot update an independent book recreated under the same name', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'Recreated'
+  const original = { entries: { 1: { uid: 1, content: 'identical contents' } } }
+  await h.post('worldinfo/import', { name, data: original })
+  const oldEditor = await h.post('worldinfo/get', { name })
+
+  const other = h.connect()
+  await other('worldinfo/delete', { name })
+  await other('worldinfo/import', { name, data: original })
+  oldEditor.entries[1].content = 'stale change'
+  await h.post('worldinfo/edit', { name, data: oldEditor }, 409)
+  assert.deepEqual(await other('worldinfo/export', { name }), original)
+
+  const freshEditor = await h.post('worldinfo/get', { name })
+  freshEditor.entries[1].content = 'fresh change'
+  await h.post('worldinfo/edit', { name, data: freshEditor })
+  assert.equal((await other('worldinfo/export', { name })).entries[1].content, 'fresh change')
+})
+
+test('another gateway cannot leave an earlier bare rename deletion authorized', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'Source'
+  const original = { entries: { 1: { uid: 1, content: 'retain me' } } }
+  await h.post('worldinfo/import', { name, data: original })
+  const first = await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/edit', { name: 'First copy', data: first })
+  const other = h.connect()
+  const second = await other('worldinfo/get', { name })
+  await other('worldinfo/edit', { name: 'First copy', data: second }, 409)
+  await h.post('worldinfo/delete', { name }, 409)
+  await other('worldinfo/delete', { name }, 409)
+  assert.deepEqual(await other('worldinfo/export', { name }), original)
+  assert.deepEqual(await other('worldinfo/export', { name: 'First copy' }), original)
+  const current = await other('worldinfo/get', { name })
+  await other('worldinfo/delete', { name, _dshReadVersion: current._dshReadVersion })
+})
+
+test('a fresh Node process refuses a delayed delete after a failed copy', async t => {
+  const h = await persistenceFixture(t)
+  const name = 'Source'
+  const original = { entries: { 1: { uid: 1, content: 'retain me' } } }
+  await h.post('worldinfo/import', { name, data: original })
+  await h.post('worldinfo/import', { name: 'Occupied', data: { entries: {} } })
+  const editor = await h.post('worldinfo/get', { name })
+  await h.post('worldinfo/edit', { name: 'Occupied', data: editor }, 409)
+
+  const handlerUrl = new URL('../tavern-plugin/lib/st-compat/worldinfo-handler.js', import.meta.url).href
+  const storageUrl = new URL('../tavern-plugin/lib/st-compat/storage.js', import.meta.url).href
+  const program = `
+    import { createWorldInfoHandler } from ${JSON.stringify(handlerUrl)}
+    import { createStCompatStorage } from ${JSON.stringify(storageUrl)}
+    const [dataRoot, name] = process.argv.slice(1)
+    const handler = createWorldInfoHandler({ storage: createStCompatStorage({ dataRoot }) })
+    let status
+    const response = { writeHead(value) { status = value }, end() {} }
+    try {
+      await handler.handle({ method: 'POST', body: { name } }, response, '/api/worldinfo/delete', { sessionId: 'audit' })
+    } catch (error) { status = error.status }
+    console.log(status)
+  `
+  const replay = execFileSync(process.env.DSH_TEST_NODE_EXECUTABLE || 'node',
+    ['--input-type=module', '-e', program, h.directory, name], { encoding: 'utf8' })
+  assert.equal(replay.trim(), '409')
+  assert.deepEqual(await h.connect()('worldinfo/export', { name }), original)
+})
+
+for (const phase of ['before', 'after']) {
+  test(`an independent book returns a receipt only for its published write: ${phase} promotion`, async t => {
+    const h = await persistenceFixture(t)
+    const name = 'Test file'
+    const original = { entries: { 1: { uid: 1, content: 'old', comment: 'original' } } }
+    const file = path.join(h.directory, 'st-compat', 'worldinfo', name + '.json')
+    const fault = failWorldbookPromotion(rename, file, phase)
+    const post = h.connect(createStCompatStorage({ dataRoot: h.directory, promoteFile: fault.promoteFile }))
+    await post('worldinfo/import', { name, data: original })
+    const editor = await post('worldinfo/get', { name })
+    editor.entries[1].content = 'first write'
+    fault.arm()
+    const failed = phase === 'before'
+    const response = await post('worldinfo/edit', { name, data: editor }, failed ? 500 : 200)
+    const committed = JSON.parse(await readFile(file, 'utf8'))
+    assert.equal(committed.entries[1].content, failed ? 'old' : 'first write')
+    if (failed) assert.equal(response._dshReadVersion, undefined)
+    const token = failed ? editor._dshReadVersion : response._dshReadVersion
+    assert.ok(token)
+    editor._dshReadVersion = token
+    editor.entries[1].comment = 'retried from the correct version'
+    await post('worldinfo/edit', { name, data: editor })
+    assert.deepEqual(await h.connect()('worldinfo/export', { name }), {
+      entries: { 1: { uid: 1, content: 'first write', comment: 'retried from the correct version' } },
+    })
+  })
+}
 
 test('independent worldbook edits merge under the file lock and overlapping changes conflict', async t => {
   const h = await persistenceFixture(t)

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import test from 'node:test'
+import { pauseWorldbookWrite } from './fixtures/worldbook-write-control.mjs'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
 import { createHelperWorldbookHost } from './fixtures/helper-worldbook-host.mjs'
@@ -393,7 +396,7 @@ test("ordinary worldbook RPC and ST save share the resource queue while an edit 
   let hold = false
   const host = await createHelperWorldbookHost(false, false, { async beforeWorldbookWrite() {
     if (hold) { hold = false; entered(); await blocked }
-  }, beforeNativeReplace: replacing })
+  }, beforeBoundMutation: replacing })
   t.after(host.cleanup)
   const api = connect(host)
   const uid = await addNamedEntry(api, "普通编辑条目", "旧值")
@@ -416,6 +419,137 @@ test("ordinary worldbook RPC and ST save share the resource queue while an edit 
   const stored = await host.read()
   assert.equal(stored.entries[uid].content, "普通编辑保留")
   assert.equal(stored.entries[7].content, "兼容编辑保留")
+})
+
+test('a queued Helper patch checks its own baseline after an ordinary save commits', async t => {
+  const write = pauseWorldbookWrite()
+  const queued = Promise.withResolvers()
+  const host = await createHelperWorldbookHost(false, false, {
+    beforeWorldbookWrite: write.pause,
+    beforeBoundMutation: queued.resolve,
+  })
+  t.after(host.cleanup)
+  t.after(write.resume)
+  const source = { kind: 'standalone', path: 'book.json' }
+  const resources = createResourceHandlers({ worldBooks: host.library })
+  const { worldbook } = await host.adapter.getWorldbook('audit', '审计书')
+  const { view } = await host.library.get(source)
+  const save = resources.updateWorldBook({ source, update: {
+    operations: [{ op: 'update', ref: view.entries[0].ref, patch: { content: '资料库的正文' } }],
+  } })
+  await write.entered
+  const patch = host.makeAdapter().patchWorldbook('audit', '审计书', {
+    version: worldbook.version, upserts: [{ ...worldbook.entries[0], content: '过期的脚本修改' }],
+  })
+  const conflict = assert.rejects(patch, /其他操作修改/)
+  await queued.promise
+  write.resume()
+  await Promise.all([save, conflict])
+  assert.equal((await host.read()).entries[7].content, '资料库的正文')
+  const { worldbook: fresh } = await host.makeAdapter().getWorldbook('audit', '审计书')
+  await host.adapter.patchWorldbook('audit', '审计书', {
+    version: fresh.version, upserts: [{ ...fresh.entries[0], name: '脚本的标题' }],
+  })
+  assert.equal((await host.read()).entries[7].content, '资料库的正文')
+  assert.equal((await host.read()).entries[7].comment, '脚本的标题')
+})
+
+test('a host ST save reports its own commit even when the workbench saves before the response', async t => {
+  const response = pauseWorldbookWrite()
+  const host = await createHelperWorldbookHost(false, false, { recordResourceSave: response.pause })
+  t.after(host.cleanup)
+  t.after(response.resume)
+  const editor = await host.adapter.loadWorldInfo('audit', '审计书')
+  const desired = structuredClone(editor.worldInfo)
+  desired.entries[7].disable = true
+  const save = host.adapter.saveWorldInfo('audit', '审计书', desired, editor.worldInfo, editor.snapshot)
+  await response.entered
+  const source = { kind: 'standalone', path: 'book.json' }
+  const { view } = await host.library.get(source)
+  await createResourceHandlers({ worldBooks: host.library }).updateWorldBook({ source, update: {
+    operations: [{ op: 'update', ref: view.entries[0].ref, patch: { comment: 'saved later' } }],
+  } })
+  response.resume()
+  const receipt = await save
+  assert.equal(receipt.worldInfo.entries[7].disable, true)
+  assert.equal(receipt.worldInfo.entries[7].comment, editor.worldInfo.entries[7].comment)
+  assert.equal((await host.read()).entries[7].comment, 'saved later')
+})
+
+test('workbench rename and deletion reject an old revision after an ST write', async t => {
+  const host = await createHelperWorldbookHost(false, false, { withMetadata: true })
+  t.after(host.cleanup)
+  const source = { kind: 'standalone', path: 'book.json' }
+  const resources = createResourceHandlers({ worldBooks: host.library })
+  const { revision } = await host.library.get(source)
+  const api = connect(host)
+  const editor = await api.loadWorldInfo('审计书')
+  editor.entries[7].content = 'native save'
+  await api.saveWorldInfo('审计书', editor)
+  await assert.rejects(host.library.rename(source, 'moved.json', revision), { code: 'REVISION_CONFLICT' })
+  await assert.rejects(resources.deleteWorldBook({ source, expectedRevision: revision }), { code: 'REVISION_CONFLICT' })
+  assert.equal((await host.read()).entries[7].content, 'native save')
+  const current = await host.library.revision(source)
+  await resources.deleteWorldBook({ source, expectedRevision: current })
+  await assert.rejects(host.read(), { code: 'ENOENT' })
+})
+
+test('host ST snapshots and Helper patches expire when a library book is recreated with the same contents', async t => {
+  const host = await createHelperWorldbookHost()
+  t.after(host.cleanup)
+  const source = { kind: 'standalone', path: 'book.json' }
+  const original = await host.read()
+  const nativeEditor = await host.adapter.loadWorldInfo('audit', '审计书')
+  const { worldbook } = await host.adapter.getWorldbook('audit', '审计书')
+  const resources = createResourceHandlers({ worldBooks: host.library })
+  await resources.deleteWorldBook({ source })
+  await writeFile(join(host.directory, source.path), JSON.stringify(original))
+
+  const latest = host.makeAdapter()
+  const desired = structuredClone(nativeEditor.worldInfo)
+  desired.entries[7].content = 'stale native edit'
+  await assert.rejects(latest.saveWorldInfo('audit', '审计书', desired, nativeEditor.worldInfo, nativeEditor.snapshot), /存储资源已变化/)
+  const upserts = [{ ...worldbook.entries[0], content: 'latest Helper edit' }]
+  await assert.rejects(latest.patchWorldbook('audit', '审计书', { version: worldbook.version, upserts }), /其他操作修改/)
+  assert.deepEqual(await host.read(), original)
+  const fresh = await latest.getWorldbook('audit', '审计书')
+  await latest.patchWorldbook('audit', '审计书', { version: fresh.worldbook.version, upserts })
+  assert.equal((await host.read()).entries[7].content, 'latest Helper edit')
+})
+
+test('a failed local fork save preserves both copies, and retry writes only the chat snapshot', async t => {
+  let fail = true
+  const host = await createHelperWorldbookHost(false, false, {
+    beforeChatWrite() {
+      if (fail) throw new Error('injected fork write failure')
+    },
+  })
+  t.after(host.cleanup)
+  const original = await host.read()
+  const initial = structuredClone(original)
+  initial.entries[7].content = 'existing local fork'
+  host.chat.openingWorldbookSnapshot = { version: 1, source: { kind: 'standalone', path: 'book.json' }, document: initial }
+  const editor = await host.adapter.loadWorldInfo('audit', '审计书')
+  const desired = structuredClone(editor.worldInfo)
+  desired.entries[7].content = 'new local text'
+  const save = () => host.adapter.saveWorldInfo('audit', '审计书', desired, editor.worldInfo, editor.snapshot)
+  await assert.rejects(save(), /injected fork write failure/)
+  assert.equal(host.chat.openingWorldbookSnapshot.document.entries[7].content, 'existing local fork')
+  assert.deepEqual(await host.read(), original)
+  await assert.rejects(host.readChat(), { code: 'ENOENT' })
+
+  fail = false
+  await save()
+  const latest = host.makeAdapter()
+  const { worldbook } = await latest.getWorldbook('audit', '审计书')
+  await latest.patchWorldbook('audit', '审计书', {
+    version: worldbook.version, upserts: [{ ...worldbook.entries[0], name: 'local title' }],
+  })
+  const { document } = (await host.readChat()).openingWorldbookSnapshot
+  assert.equal(document.entries[7].content, 'new local text')
+  assert.equal(document.entries[7].comment, 'local title')
+  assert.deepEqual(await host.read(), original)
+  assert.deepEqual(host.resourceWrites, [])
 })
 
 test("local worldinfo preserves explicit local access and rejects an outdated document", async t => {

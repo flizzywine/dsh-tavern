@@ -921,6 +921,7 @@ export async function apply(ctx, config) {
       withExclusiveEdit: (cardPath, work) => updateCard.withExclusiveEdit(cardPath, (_workspace, save) =>
         work((patch, expectedFileRevision) => save(patch, undefined, undefined, { expectedFileRevision })))
     },
+    renameStandalone: renameResource,
     removeStandalone: async function (path) { return await deleteLibraryResource(path, 'worldbook') }
   })
   function emptyCardWorkspace() {

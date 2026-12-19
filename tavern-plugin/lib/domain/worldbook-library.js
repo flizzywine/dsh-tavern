@@ -1,4 +1,5 @@
 import { mergeWorldBooks } from './worldbook-merge.js'
+import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { migrateBubbleBookTitle } from './worldbook-entry-title.js'
 import { buildWorldBookPromptLayout } from './worldbook-prompt-layout.js'
@@ -7,6 +8,7 @@ import { freezeJsonProjection, createJsonProjectionCache } from './immutable-jso
 import { copyJsonTree, normalizeJsonCopy } from './copy-json-tree.js'
 import { isImmutableJson } from './freeze-json.js'
 import { isMobileRuntime } from './mobile-runtime.js'
+import { nativeWorldbookChange, worldbookSourceKey } from './worldbook-write.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -31,6 +33,7 @@ export function createWorldBookLibrary(options = {}) {
   const cards = options.cards
   const normalizePath = options.normalizePath
   const removeStandalone = options.removeStandalone
+  const renameStandalone = options.renameStandalone
   const storyGraphs = options.storyGraphs || null
   // Catalog rows are pure functions of one file; the host may memoize them by file revision.
   const summaries = options.summaries || { standalone: (path, compute) => compute(path), card: (cardPath, compute) => compute(cardPath) }
@@ -49,10 +52,26 @@ export function createWorldBookLibrary(options = {}) {
   }
 
   const mutations = new Map()
+  const sourceGenerations = new Map()
+
+  function sourceGeneration(source) {
+    const key = worldbookSourceKey(source)
+    const generation = sourceGenerations.get(key) ?? randomUUID()
+    sourceGenerations.delete(key)
+    sourceGenerations.set(key, generation)
+    if (sourceGenerations.size > 1024) sourceGenerations.delete(sourceGenerations.keys().next().value)
+    return generation
+  }
+
+  function retireSource(source) {
+    sourceGenerations.delete(worldbookSourceKey(source))
+    forgetPath(source.cardPath || source.path)
+  }
+
   function serializeMutation(work) {
     return (locator, ...args) => {
       const source = sourceOf(typeof locator === 'string' ? { kind: 'standalone', path: locator } : locator)
-      const key = source.cardPath || source.path
+      const key = worldbookSourceKey(source)
       // A write must be visible to the next read even when the file system
       // reports the same revision for both. Each mutation publishes its own
       // result, so the cache is only refreshed where it changed, not dropped.
@@ -76,6 +95,7 @@ export function createWorldBookLibrary(options = {}) {
 
   async function readRecord(locator, suppliedCard, templateOnly = false, summaryOnly = false) {
     const source = sourceOf(locator)
+    const generation = !templateOnly && !summaryOnly ? sourceGeneration(source) : undefined
     if (source.kind === 'card') {
       const card = suppliedCard ?? await cards.read(source.cardPath)
       if (card === undefined) throw new Error('人物卡不存在: ' + source.cardPath)
@@ -84,6 +104,7 @@ export function createWorldBookLibrary(options = {}) {
         { kind: 'card', cardPath: source.cardPath, cardName: card.name }, card.name)
       return {
         source: { kind: 'card', cardPath: source.cardPath, cardName: card.name },
+        generation,
         document,
         view: inspectWorldBookDocument(document, { filename: card.name, summaryOnly })
       }
@@ -95,16 +116,19 @@ export function createWorldBookLibrary(options = {}) {
     try { document = JSON.parse(text) } catch (error) { throw new Error('世界书工作版 JSON 损坏: ' + error.message) }
     return {
       source,
+      generation,
       document,
       view: inspectWorldBookDocument(document, { filename: source.path.split('/').pop(), summaryOnly })
     }
   }
 
-  async function get(locator) {
+  async function get(locator, { includeGeneration = false } = {}) {
     // Reading a book for display is the same file read the resolver does, so it
     // shares that revision cache: switching sessions or reopening the panel must
     // not re-parse an unchanged document.
-    return await forClient(await readSource(sourceOf(locator)))
+    const record = await readSource(sourceOf(locator))
+    const view = await forClient(record)
+    return includeGeneration ? { ...view, generation: record.generation, document: record.document } : view
   }
 
   // The view plus the revision a caller can send back to skip the next full read.
@@ -454,8 +478,8 @@ export function createWorldBookLibrary(options = {}) {
   async function standaloneRevision(source) {
     return source.kind === 'standalone' ? await sourceRevision(source) : null
   }
-  function bookKey(source, revision) {
-    return JSON.stringify(['book', source.kind, source.kind === 'card' ? source.cardPath : source.path, revision])
+  function bookKey(source, revision, generation) {
+    return JSON.stringify(['book', source.kind, source.kind === 'card' ? source.cardPath : source.path, revision, generation])
   }
   // A write invalidates only the book it touched. Merged sets that include that
   // book carry its path in their key, so they rebuild on their next read while
@@ -468,11 +492,11 @@ export function createWorldBookLibrary(options = {}) {
   // produced instead of reading the file back, or projecting it twice.
   async function publish(source, document, view, writtenRevision) {
     forgetPath(source.kind === 'standalone' ? source.path : source.cardPath)
-    const record = { source, document, view: view || inspectWorldBookDocument(document, { filename: source.kind === 'card' ? source.cardName : source.path.split('/').pop() }) }
+    const record = { source, generation: sourceGeneration(source), document, view: view || inspectWorldBookDocument(document, { filename: source.kind === 'card' ? source.cardName : source.path.split('/').pop() }) }
     const revision = writtenRevision ?? await sourceRevision(source)
     if (revision !== null) {
       record.revision = revision
-      remember(bookKey(source, revision), record)
+      remember(bookKey(source, revision, record.generation), record)
     }
     return record
   }
@@ -486,25 +510,30 @@ export function createWorldBookLibrary(options = {}) {
     return await publish(record.source, document)
   })
   async function readSource(source, suppliedCard, templateOnly, expectedRevision) {
-    const pending = mutations.has(source.cardPath || source.path)
+    const pending = mutations.has(worldbookSourceKey(source))
     if (suppliedCard !== undefined || templateOnly) {
       const record = await readRecord(source, suppliedCard, templateOnly)
       if (pending || !migrateBubbleBookTitle(record.document)) return record
       const migrated = await migrateTitle(source)
       return templateOnly ? templateRecord(JSON.stringify(migrated.document), migrated.source) : migrated
     }
-    const revision = await sourceRevision(source)
-    if (expectedRevision != null && revision !== expectedRevision) {
-      throw Object.assign(new Error('内容已被修改，请重新载入'), { code: 'REVISION_CONFLICT' })
-    }
-    const key = bookKey(source, revision)
+    const revision = await checkRevision(source, expectedRevision)
+    const key = bookKey(source, revision, sourceGeneration(source))
     const hit = revision === null ? undefined : resolved.get(key)
     if (hit !== undefined) { resolved.delete(key); resolved.set(key, hit); return hit }
     // The revision travels with the record so a display read can tell an
     // unchanged book apart without reading it again.
     const record = await readRecord(source)
     if (migrateBubbleBookTitle(record.document)) return pending ? record : await migrateTitle(source)
-    return revision === null ? record : remember(key, {...record, revision})
+    return revision === null ? record : remember(bookKey(source, revision, record.generation), { ...record, revision })
+  }
+
+  async function checkRevision(source, expectedRevision) {
+    const revision = await sourceRevision(source)
+    if (expectedRevision != null && revision !== expectedRevision) {
+      throw Object.assign(new Error('内容已被修改，请重新载入'), { code: 'REVISION_CONFLICT' })
+    }
+    return revision
   }
   /** The current file revision alone: a conditional read answers without loading the book. */
   async function revision(locator) {
@@ -514,7 +543,7 @@ export function createWorldBookLibrary(options = {}) {
     if (typeof resources.metadata !== 'function' || sources.some(source => source.kind !== 'standalone')) return null
     const revisions = await Promise.all(sources.map(standaloneRevision))
     if (revisions.some(revision => revision === null)) return null
-    return JSON.stringify(['set', sources, revisions])
+    return JSON.stringify(['set', sources, revisions, sources.map(sourceGeneration)])
   }
 
   async function bound(cardPath, card, chat) { return await resolveBound(cardPath, card, chat) }
@@ -672,46 +701,35 @@ export function createWorldBookLibrary(options = {}) {
     return await save((patch, revision) => cards.update(cardPath, patch, revision))
   }
 
-  async function update(locator, request, expectedRevision, afterWrite) {
+  const mutate = serializeMutation(async (locator, prepare, { expectedRevision, afterWrite } = {}) => {
     // A view the panel already holds may come from the same revision: reuse it
     // instead of parsing the book again for every single switch.
     const record = await readSource(sourceOf(locator), undefined, false, expectedRevision)
-    const changed = updateWorldBookDocument(record.document, request)
+    const change = await prepare(record)
+    if (!change) return record
+    const { document, view } = change
     if (record.source.kind === 'card') {
-      // The workbench can enter the card queue while this book is being projected.
-      const saved = await saveEmbedded(record, changed.document, afterWrite)
-      return await forClient(await publish(record.source, changed.document, changed.view, saved?.fileRevision))
+      const saved = await saveEmbedded(record, document, afterWrite)
+      return await publish(record.source, saved?.card?.character_book ?? document, undefined, saved?.fileRevision)
     }
-    await resources.write(record.source.path, JSON.stringify(changed.document, null, 2))
-    return await forClient(await publish(record.source, changed.document, changed.view))
+    await resources.write(record.source.path, JSON.stringify(document, null, 2))
+    return await publish(record.source, document, view)
+  })
+
+  async function update(locator, request, expectedRevision, afterWrite) {
+    const saved = await mutate(locator, record => updateWorldBookDocument(record.document, request), { expectedRevision, afterWrite })
+    return await forClient(saved)
   }
 
   /** Replace through the native ST API, preserving unknown plugin fields. */
   async function replaceNative(locator, replacement, afterWrite) {
-    const record = await readSource(sourceOf(locator))
-    const document = typeof replacement === "function"
-      ? await replacement(exportSillyTavernWorldBook(record.document))
-      : replacement
-    if (document === undefined) return await forClient(record)
-    if (!document || typeof document !== 'object' || Array.isArray(document)
-      || !document.entries || typeof document.entries !== 'object' || Array.isArray(document.entries)) {
-      throw new Error('原生世界书需要 entries 对象')
-    }
-    const ids = new Set()
-    for (const [key, entry] of Object.entries(document.entries)) {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !Number.isSafeInteger(entry.uid)
-        || entry.uid < 0 || String(entry.uid) !== key || ids.has(entry.uid)) throw new Error('世界书条目编号无效或重复')
-      ids.add(entry.uid)
-    }
-    const native = clone(document)
-    // originalData is conversion provenance, never a second writable authority.
-    delete native.originalData
-    if (record.source.kind === 'card') {
-      const saved = await saveEmbedded(record, exportCharacterBook(native, { replace: true }), afterWrite)
-      return await forClient(await publish(record.source, native, undefined, saved?.fileRevision))
-    }
-    await resources.write(record.source.path, JSON.stringify(native, null, 2))
-    return await forClient(await publish(record.source, native))
+    const saved = await mutate(locator, async record => {
+      const document = typeof replacement === 'function'
+        ? await replacement(exportSillyTavernWorldBook(record.document))
+        : replacement
+      return document === undefined ? undefined : nativeWorldbookChange(record, document)
+    }, { afterWrite })
+    return await forClient(saved)
   }
 
   async function exportBook(locator) {
@@ -739,16 +757,33 @@ export function createWorldBookLibrary(options = {}) {
     return exportCharacterBook(records.length === 1 ? records[0].document : mergeWorldBooks(records).document)
   }
 
-  async function remove(locator) {
+  async function rename(locator, name, expectedRevision) {
+    const source = sourceOf(locator)
+    if (source.kind !== 'standalone') throw new Error('只有独立世界书支持文件改名')
+    if (expectedRevision != null) await checkRevision(source, expectedRevision)
+    const result = await renameStandalone(source.path, name)
+    if (result.path !== source.path) {
+      retireSource(source)
+      retireSource({ ...source, path: result.path })
+    }
+    return result
+  }
+
+  async function remove(locator, expectedRevision) {
     const source = sourceOf(typeof locator === 'string' ? { kind: 'standalone', path: locator } : locator)
-    if (source.kind === 'standalone') { forgetPath(source.path); return await removeStandalone(source.path) }
+    if (expectedRevision != null) await checkRevision(source, expectedRevision)
+    if (source.kind === 'standalone') {
+      const result = await removeStandalone(source.path)
+      retireSource(source)
+      return result
+    }
     await readRecord(source)
     const relations = await associations(source)
     for (const card of relations.boundCards) await unbind(card.path, source)
     await cards.update(source.cardPath, { character_book: null })
-    forgetPath(source.cardPath)
+    retireSource(source)
     return { removed: source.cardPath, kind: 'embedded' }
   }
 
-  return Object.freeze({ catalog, get, revision, setGlobal, binding, associations, bound, promptLayout, templateSnapshot, bind, setBindings, unbind, import: importBook, update: serializeMutation(update), replaceNative: serializeMutation(replaceNative), export: exportBook, characterBookForCard, remove: serializeMutation(remove) })
+  return Object.freeze({ catalog, get, revision, setGlobal, binding, associations, bound, promptLayout, templateSnapshot, bind, setBindings, unbind, import: importBook, update, replaceNative, mutate, export: exportBook, characterBookForCard, rename: serializeMutation(rename), remove: serializeMutation(remove) })
 }
