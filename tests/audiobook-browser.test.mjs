@@ -83,7 +83,7 @@ async function mount(t, { on = true } = {}) {
     function Tools(){return tools.map(tool=>h(React.Fragment,{key:'tool'},tool.render({gameId:'game'})));}
     modules['react-dom/client'].createRoot(document.getElementById('root')).render([h(Tools,{key:'chip'}),h(BubbleVoices,{key:'bubbles'})]);
     window.audiobook=audiobook; window.plain=plain;
-    window.fixture={calls,synths,audios,scrolls,
+    window.fixture={calls,synths,audios,scrolls, dispose(){effects.forEach(stop=>stop());},
       end(){const a=audios.find(a=>!a.paused);a.paused=true;a.onended();},
       state:()=>({...audiobook.get(),...audiobook.diagnostics()})};
   ` })
@@ -91,6 +91,38 @@ async function mount(t, { on = true } = {}) {
 }
 const state = page => page.evaluate(() => fixture.state())
 const playingText = page => page.evaluate(() => fixture.audios.find(a => !a.paused) ? audiobook.get().unit.text : null)
+
+test('有声书停止和卸载释放自己的 MediaSession，保留后接管的播放器', async t => {
+  const page = await mount(t)
+  await page.evaluate(() => {
+    const session = navigator.mediaSession
+    const setActionHandler = session.setActionHandler.bind(session)
+    window.mediaActions = new Map()
+    session.setActionHandler = (name, action) => {
+      setActionHandler(name, action)
+      if (action) mediaActions.set(name, action)
+      else mediaActions.delete(name)
+    }
+  })
+  const play = async () => {
+    await page.evaluate(() => { void audiobook.play() })
+    await page.waitForFunction(() => audiobook.get().status === 'playing')
+  }
+  await play()
+  assert.deepEqual(await page.evaluate(() => [...mediaActions.keys()]), ['play', 'pause', 'previoustrack', 'nexttrack', 'stop'])
+  await page.evaluate(() => audiobook.stop())
+  assert.deepEqual(await page.evaluate(() => [navigator.mediaSession.metadata, navigator.mediaSession.playbackState, mediaActions.size]), [null, 'none', 0])
+
+  await play()
+  await page.evaluate(() => {
+    window.stalePlay = mediaActions.get('play')
+    navigator.mediaSession.metadata = new MediaMetadata({title: '另一个播放器'})
+    navigator.mediaSession.setActionHandler('play', () => {})
+    fixture.dispose()
+    stalePlay()
+  })
+  assert.deepEqual(await page.evaluate(() => [navigator.mediaSession.metadata.title, audiobook.get().status]), ['另一个播放器', 'idle'])
+})
 
 test('有声书关着：没有小喇叭，气泡照常有配音；打开后出现小喇叭，气泡的配音全部停下', async t => {
   const page = await mount(t, { on: false })

@@ -132,17 +132,17 @@ function createInterfaceSkinModule({ React, rpc, dream, doc = document, target =
 }
 
 function installInterfaceSkinSettings(ctx, React, dream) {
-    const controller = new AbortController();
-    async function rpc(method, args) {
-        const response = await fetch('/dream-skin/api', {
-            method:'POST', credentials:'same-origin', signal:controller.signal,
-            headers:{'content-type':'application/json'}, body:JSON.stringify({method, args})
-        });
-        const result = await response.json();
-        if (!response.ok || !result.ok) throw new Error(result.error?.message || '皮肤请求失败');
-        return result.value;
-    }
     ctx.effect(() => {
+        const controller = new AbortController();
+        async function rpc(method, args) {
+            const response = await fetch('/dream-skin/api', {
+                method:'POST', credentials:'same-origin', signal:controller.signal,
+                headers:{'content-type':'application/json'}, body:JSON.stringify({method, args})
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error?.message || '皮肤请求失败');
+            return result.value;
+        }
         let skin, off;
         function dispose() {
             controller.abort();skin?.dispose();

@@ -101,7 +101,11 @@ exports.apply = function(ctx) {
     const openEvents = () => {
       if (!active || events) return
       events = new EventSource('/api/dsh-tts/v1/enabled')
-      events.onmessage = event => { void setEnabled(JSON.parse(event.data).enabled) }
+      events.onmessage = event => {
+        let state
+        try { state = JSON.parse(event.data) } catch { return }
+        if (typeof state?.enabled === 'boolean') void setEnabled(state.enabled)
+      }
       // EventSource reconnects by itself (readyState CONNECTING) and the server then resends the
       // current state, so only a closed stream means the service is gone; a reconnect keeps playback.
       events.onerror = () => { if (events && events.readyState === EventSource.CLOSED) void setEnabled(false) }

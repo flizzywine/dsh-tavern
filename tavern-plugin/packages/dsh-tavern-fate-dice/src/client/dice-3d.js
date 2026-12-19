@@ -737,19 +737,48 @@ class WebGLDiceRenderer {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false })
     if (!gl) throw new Error('WebGL2 unavailable')
     this.gl = gl
-    this.hasFloatFBO = Boolean(gl.getExtension('EXT_color_buffer_float'))
-    gl.getExtension('OES_texture_float_linear')
     this.width = 1; this.height = 1; this.fbos = null
-
-    this._initPrograms()
-    this._initAtlasTexture()
-    this._initMeshVAOs()
-    this._initDynamicBuffers()
+    this.suspended = false
+    this.restoreListeners = new Set()
 
     this._proj = new Float32Array(16); this._view = new Float32Array(16)
     this._viewProj = new Float32Array(16); this._invViewProj = new Float32Array(16)
     this._rot3 = new Float32Array(9); this._diceSpheres = new Float32Array(24 * 4)
     this._impacts = new Float32Array(8 * 4); this._faceTiles = new Int32Array(20)
+    this._initGL()
+    this.onContextLost = event => {
+      event.preventDefault()
+      this.suspended = true
+      this.fbos = null
+    }
+    this.onContextRestored = () => {
+      this._initGL()
+      this.suspended = false
+      for (const render of this.restoreListeners) render()
+    }
+    canvas.addEventListener('webglcontextlost', this.onContextLost)
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored)
+  }
+
+  get available() { return !this.suspended && !this.gl.isContextLost() }
+
+  _initGL() {
+    const gl = this.gl
+    this.hasFloatFBO = Boolean(gl.getExtension('EXT_color_buffer_float'))
+    gl.getExtension('OES_texture_float_linear')
+    this._initPrograms()
+    this._initAtlasTexture()
+    this._initMeshVAOs()
+    this._initDynamicBuffers()
+  }
+
+  dispose() {
+    this.suspended = true
+    this.restoreListeners.clear()
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost)
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored)
+    this._destroyFBOs()
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 
   _initPrograms() {
@@ -872,6 +901,7 @@ class WebGLDiceRenderer {
   }
 
   resize(pixelW, pixelH) {
+    if (!this.available) return
     const w = Math.max(64, pixelW | 0), h = Math.max(48, pixelH | 0)
     if (this.width === w && this.height === h && this.fbos) return
     this.width = w; this.height = h; this.canvas.width = w; this.canvas.height = h
@@ -918,7 +948,7 @@ class WebGLDiceRenderer {
 
   render(frame) {
     const gl = this.gl
-    if (!this.fbos || !this.fbos.scene) return
+    if (!this.available || !this.fbos?.scene) return
     const {
       time, themeId, tierCode, climax, charge, camEye, camTarget, camFovRad, camRollRad = 0,
       dice, impacts, slashes, particles, shockwave, chroma, bulletTime,
@@ -3151,7 +3181,9 @@ class CinematicDiceStage {
     if (webglProbeResult !== null) return webglProbeResult
     try {
       if (typeof window === "undefined" || typeof document === "undefined" || typeof WebGL2RenderingContext === "undefined") return (webglProbeResult = false)
-      return (webglProbeResult = Boolean(document.createElement("canvas").getContext("webgl2")))
+      const gl = document.createElement("canvas").getContext("webgl2")
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+      return (webglProbeResult = Boolean(gl))
     } catch { return (webglProbeResult = false) }
   }
 
@@ -3159,11 +3191,11 @@ class CinematicDiceStage {
   function getAudio() { return sharedAudio || (sharedAudio = new ProceduralDiceAudio()) }
 
   const sharedRenderers = { panel: null, banner: null, theater: null }
-  function getSharedRenderer(kind, w, h) {
-    const key = kind === "theater" ? "theater" : (kind === "banner" ? "banner" : "panel")
-    if (!sharedRenderers[key]) sharedRenderers[key] = new WebGLDiceRenderer(document.createElement("canvas"))
-    sharedRenderers[key].resize(w, h)
-    return sharedRenderers[key]
+  function disposeSharedRenderers() {
+    for (const key of Object.keys(sharedRenderers)) {
+      sharedRenderers[key]?.dispose()
+      sharedRenderers[key] = null
+    }
   }
 
   function resolveThemeMode(roll, hidden) {
@@ -3249,11 +3281,18 @@ class CinematicDiceStage {
   class SharedBlitDiceStage extends CinematicDiceStage {
     constructor(displayCanvas, options = {}) {
       const bucket = options.theater ? "theater" : (options.banner ? "banner" : "panel")
-      const sharedR = getSharedRenderer(bucket, options.theater ? 1080 : (options.banner ? 360 : 680), options.theater ? 340 : (options.banner ? 148 : 272))
+      const sharedR = sharedRenderers[bucket] ??= new WebGLDiceRenderer(document.createElement("canvas"))
       super(sharedR.canvas, null, { ...options, interactive: false, _preRenderer: sharedR })
       this.displayCanvas = displayCanvas; this.displayCtx = displayCanvas.getContext("2d")
       this.bucket = bucket; this.pendingChargePower = 0
       this.resize()
+      this.renderOnRestore = () => this.renderSingleFrame()
+      sharedR.restoreListeners.add(this.renderOnRestore)
+    }
+
+    stop() {
+      super.stop()
+      this.renderer.restoreListeners.delete(this.renderOnRestore)
     }
 
     resize() {
@@ -3274,8 +3313,9 @@ class CinematicDiceStage {
     _renderAll() {
       if (!this.displayCanvas || !this.displayCtx) return
       const pw = this.displayCanvas.width || 360, ph = this.displayCanvas.height || 152
-      const sharedR = getSharedRenderer(this.bucket, pw, ph)
-      this.renderer = sharedR
+      const sharedR = this.renderer
+      if (!sharedR.available) return
+      sharedR.resize(pw, ph)
       const hiddenMask = this.mode === "hidden" && !this.revealed
       sharedR.render(this._buildRenderFrame(hiddenMask, true))
       this.displayCtx.save(); this.displayCtx.setTransform(1, 0, 0, 1, 0, 0)
@@ -3286,7 +3326,7 @@ class CinematicDiceStage {
     }
   }
 
-  return { canUseWebGL2, getAudio, resolveTheme, resolveThemeMode, rollToStageSpec, CinematicDiceStage, SharedBlitDiceStage, NEXTGEN_THEMES }
+  return { canUseWebGL2, disposeSharedRenderers, getAudio, resolveTheme, resolveThemeMode, rollToStageSpec, CinematicDiceStage, SharedBlitDiceStage, NEXTGEN_THEMES }
 })()
 
 /* ---------- React & 原生 DOM 共用：3D 舞台组件 + 手动按钮长按蓄力控制器 ---------- */

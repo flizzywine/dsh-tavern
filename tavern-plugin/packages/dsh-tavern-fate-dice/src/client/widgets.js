@@ -1598,9 +1598,17 @@ function fdMountImperativeFloorHeaders(ui) {
     fdNotifyHeaderTurns()
   }
 
+  const disposeStage = entry => {
+    entry.stage3d?.stop()
+    entry.stage3d = null
+    entry.stageWrapEl = null
+    entry.lastStageRollKey = ''
+  }
+
   const disposeEntry = entry => {
     entry.disposed = true
     if (entry.retryTimer) clearTimeout(entry.retryTimer)
+    disposeStage(entry)
     clearMountedKey(entry)
     /* 切宿主（流式 head -> 结算后 tailActions）绝不能中断正在对话中央播放的投骰剧场 */
     entry.rollOverlay = null
@@ -1756,9 +1764,10 @@ function fdMountImperativeFloorHeaders(ui) {
     const hasRecordPayload = fdRecordHasPayload(record)
     const pluginActive = fdIsEnabledForGame(watchedGameId || fdGetActiveGameId()) !== false && !(record && (record.enabled === false || record.autoCheck === false))
     const awaitingLiveRoll = Boolean(pluginActive && entry.streaming && (!hasRecordPayload || (record.streaming !== true && !entry.gotLiveStreamRecord)))
-    if (!awaitingLiveRoll && !hasRecordPayload) { clearMountedKey(entry); return }
+    if (!awaitingLiveRoll && !hasRecordPayload) { disposeStage(entry); clearMountedKey(entry); return }
 
     if (awaitingLiveRoll) {
+      disposeStage(entry)
       headSlot.appendChild(makeDomPill({
         tone: 'skipped',
         tooltip: (globalThis.__dshTavernT?.("fateDiceWidgets.f6694f0b") ?? "命运之骰正在读取本轮情境并投掷真骰…"),
@@ -1820,7 +1829,7 @@ function fdMountImperativeFloorHeaders(ui) {
     }))
 
     if (!entry.expanded) {
-      if (entry.stage3d) { entry.stage3d.stop(); entry.stage3d = null; entry.stageWrapEl = null; entry.lastStageRollKey = '' }
+      disposeStage(entry)
       return
     }
 
@@ -1852,6 +1861,7 @@ function fdMountImperativeFloorHeaders(ui) {
       panel.appendChild(tabBar)
     }
 
+    if (!activeRoll) disposeStage(entry)
     if (activeRoll) {
       const animPref = (record && record.animation) || fdGetCachedAnimationPref()
       const theme3d = FD3D.resolveTheme(animPref, String(animPref || 'atelier') === 'bounce' ? 'normal' : FD3D.resolveThemeMode(activeRoll, false), false)
@@ -1868,9 +1878,10 @@ function fdMountImperativeFloorHeaders(ui) {
         entry.stage3d.setTheme(theme3d)
         if (spec && entry.lastStageRollKey !== rKey) {
           entry.lastStageRollKey = rKey
-          requestAnimationFrame(() => { if (entry.stage3d) { entry.stage3d.resize(); entry.stage3d.setStaticRoll(spec) } })
+          const stage = entry.stage3d
+          requestAnimationFrame(() => { if (entry.stage3d === stage) { stage.resize(); stage.setStaticRoll(spec) } })
         }
-      }
+      } else disposeStage(entry)
 
       const dl = fdEl(doc, 'dl', 'fd-turn-details')
       const addRow = (label, value) => { dl.appendChild(fdEl(doc, 'dt', 'fd-turn-dt', label)); dl.appendChild(fdEl(doc, 'dd', 'fd-turn-dd', value)) }

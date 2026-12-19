@@ -317,6 +317,21 @@ test('全局皮肤覆盖大 PR 视觉变量，移除插件后回到基础样式'
   assert.notEqual(await page.evaluate(()=>getComputedStyle(document.body).getPropertyValue('--fork-radius').trim()),'23px')
 })
 
+test('皮肤 effect 清理后可以重新请求并应用皮肤', async t => {
+  const {page, calls} = await openInterfaceSkins(t, {
+    respond: method => method === 'getActiveInterfaceSkin' ? {css: 'body {--restored-skin: loaded}'} : {skins: [], active: null}
+  })
+  const style = page.locator('style[data-plugin-css="dsh-dream-skin/interface-skin"]')
+  await style.waitFor({state: 'attached'})
+  await page.evaluate(() => {
+    window.disposeSkin()
+    if (document.querySelector('style[data-plugin-css="dsh-dream-skin/interface-skin"]')) throw new Error('skin still applied')
+    window.runSkinEffect()
+  })
+  await style.waitFor({state: 'attached'})
+  assert.equal(calls.filter(call => call.method === 'getActiveInterfaceSkin').length, 2)
+})
+
 
 test('精修保留在开局默认功能区', async t => {
   const backend = fixture()
