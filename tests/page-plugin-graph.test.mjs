@@ -39,11 +39,16 @@ test('only session switches request a graph and an incompatible host prompts onc
   const source = await readFile(new URL('../tavern-plugin/src/client/features/card-plugins.js', import.meta.url), 'utf8')
   const body = source.slice(source.indexOf('function followTavernPagePlugins'), source.indexOf('/** Whether a plugin may show itself'))
   const notices = [], window = new EventTarget()
-  window.alert = message => notices.push(message)
-  let current = 'A', calls = 0, syncs = 0, notify, dispose
-  const rpc = async () => { calls++; return { settled: true, graph: { entries: [{ id: 'dsh-tavern-plugin', rev: 'new' }] } } }
-  const follow = new Function('window', 'rpc', 'tavernMainSessionId', 'console', body + '; return followTavernPagePlugins')(
-    window, rpc, () => current, { warn() {} })
+  // The in-app error center keeps focus in the page.
+  let visible
+  const tavernErrorHub = {
+    report(source, message) { visible = source; notices.push(message) },
+    resolve(source) { if (source === visible) visible = undefined }
+  }
+  let current = 'A', calls = 0, syncs = 0, notify, dispose, rev = 'new'
+  const rpc = async () => { calls++; return { settled: true, graph: { entries: [{ id: 'dsh-tavern-plugin', rev }] } } }
+  const follow = new Function('window', 'rpc', 'tavernMainSessionId', 'console', 'tavernErrorHub', body + '; return followTavernPagePlugins')(
+    window, rpc, () => current, { warn() {} }, tavernErrorHub)
   follow({ inject: (_, run) => run({
     modules: { entries: { sync() { syncs++ } }, manifest: { modules: [{ id: 'dsh-tavern-plugin', rev: 'old' }] } },
     sessions: { list: { subscribe(fn) { notify = fn; return () => { notify = null } } } },
@@ -58,7 +63,21 @@ test('only session switches request a graph and an incompatible host prompts onc
   assert.equal(syncs, 0)
   assert.equal(notices.length, 1)
   assert.match(notices[0], /保存.*刷新/)
+  assert.ok(visible)
+  rev = 'old'
+  current = 'B'
+  notify()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(syncs, 1)
+  assert.equal(visible, undefined)
+  rev = 'new'
+  current = 'A'
+  notify()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(notices.length, 2)
+  assert.ok(visible)
   dispose()
+  assert.equal(visible, undefined)
   assert.equal(notify, null)
 })
 
