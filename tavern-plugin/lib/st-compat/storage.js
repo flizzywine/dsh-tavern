@@ -298,13 +298,20 @@ export function createStCompatStorage({ dataRoot }) {
       let promoted = false
       let version
       async function promote() {
-        await rename(tmp, target)
-        promoted = true
+        // NTFS can restore a reused name's creation time on rename. Stat the
+        // published file through its handle, not a possibly replaced path.
+        const file = returnFileVersion ? await open(tmp) : null
+        try {
+          await rename(tmp, target)
+          promoted = true
+          if (file) version = statVersion(await file.stat({ bigint: true }))
+        } finally {
+          if (file) await file.close()
+        }
       }
       try {
         await ensureDir(path.dirname(target))
         await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
-        if (returnFileVersion) version = await fileVersion(tmp)
         if (commit) await commit(promote)
         else await promote()
         if (!promoted) throw new Error('兼容存储未完成写入')
@@ -315,6 +322,7 @@ export function createStCompatStorage({ dataRoot }) {
           await unlink(tmp).catch(() => {})
           throw err
         }
+        if (returnFileVersion && !version) throw err
       }
       return returnFileVersion ? { value: toWrite, version } : toWrite
     })
