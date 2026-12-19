@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import replacement from '../packages/dsh-asset-library/lib/shared/replace-file.cjs'
+import { acknowledgeCommittedWrite, rethrowAfterCompensation } from './domain/commit-recovery.js'
 
 const { replaceFile, renameRetryDelays: retryDelaysFor } = replacement
 const PENDING_MARKER = '.pending-'
@@ -348,14 +349,14 @@ export function createDurableFilePromotion(options = {}) {
       const absolute = path.resolve(target)
       return enqueue(absolute, () => withWriteLock(absolute, () => writeTarget(absolute, value, beforeCommit)))
     },
-    async update(target, updater, { commit } = {}) {
+    async update(target, updater, { commit, isCommitted } = {}) {
       if (typeof updater !== 'function') throw new Error('Durable File Promotion 缺少 updater')
       const absolute = path.resolve(target)
       return enqueue(absolute, () => withWriteLock(absolute, async function () {
         const current = await readTarget(absolute)
         const next = await updater(current)
         if (next === undefined) {
-          await commit?.()
+          if (commit) await acknowledgeCommittedWrite(commit, () => isCommitted?.() ? true : undefined)
           return current
         }
         if (commit) {
@@ -364,23 +365,25 @@ export function createDurableFilePromotion(options = {}) {
             await writeTarget(absolute, desired)
             await commit()
           } catch (error) {
-            try {
-              // A rename or its directory sync can throw after publication.
-              // Inspect under the same writer lock, before a later write can
-              // supersede this operation even with byte-identical contents.
+            // After the second store publishes, both writes are committed.
+            if (isCommitted?.()) return desired
+            return await rethrowAfterCompensation(error, async () => {
               const written = await readTarget(absolute)
-              if (written?.equals(desired) && (current === undefined || !written.equals(current))) {
-                if (current !== undefined) await writeTarget(absolute, current)
-                else {
+              const restored = async () => {
+                const latest = await readTarget(absolute)
+                return current === undefined ? latest === undefined : Boolean(latest?.equals(current))
+              }
+              if (current === undefined ? written === undefined : written?.equals(current)) return
+              if (!written?.equals(desired)) throw new Error('宿主设置已变化，无法撤销本次保存')
+              await acknowledgeCommittedWrite(async () => {
+                if (current === undefined) {
                   await rm(absolute, { force: true })
                   await cleanupPending(absolute)
                   await syncDirectory(path.dirname(absolute))
-                }
-              }
-            } catch (rollbackError) {
-              throw new AggregateError([error, rollbackError], '设置保存失败，且未能撤销宿主写入')
-            }
-            throw error
+                } else await writeTarget(absolute, current)
+              }, async () => await restored() ? true : undefined)
+              if (!await restored()) throw new Error('设置撤销后回读与原版本不一致')
+            }, '设置保存失败，且未能撤销宿主写入，请重新读取')
           }
           return desired
         }

@@ -8,6 +8,9 @@ import test from 'node:test'
 import { createCardEditor } from '../tavern-plugin/lib/domain/card-editor.js'
 import { createCardPreparation } from '../tavern-plugin/lib/domain/card-preparation.js'
 import { createCardWorkspaceReader } from '../tavern-plugin/lib/domain/card-workspace-reader.js'
+import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
+import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
+import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
 import { cardContentDigest, createPlayCardSnapshots } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
 import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planner.js'
@@ -102,7 +105,7 @@ function createGatewayFetch(gateway) {
   }
 }
 
-async function createFixture(t, { persistChat = false } = {}) {
+async function createFixture(t, { persistChat = false, nativeFormat } = {}) {
   const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'dsh-st-card-lock-'))
   t.after(() => rm(dataRoot, { recursive: true, force: true }))
   const profileData = createProfileDataStore({ dataRoot })
@@ -174,6 +177,22 @@ async function createFixture(t, { persistChat = false } = {}) {
     messages: [],
   }]])
   if (persistChat) await profileData.writeJson('test-chat.json', chats.get(SESSION_ID))
+  const openNative = () => {
+    const store = createChatJournalStore({ dataRoot, newConversations: true, conversationFormat: nativeFormat, keepOpenMs: 0 })
+    t.after(() => store.closeAll())
+    return createChatPersistence({ store })
+  }
+  const native = nativeFormat === undefined ? null : openNative()
+  if (native) await native.write({ ...chats.get(SESSION_ID), _storageRevision: undefined, mode: 'story' })
+  const writers = native && createChatWrites({
+    persistence: native,
+    isDeleted: () => false,
+    candidatesChanged() {},
+    syncSummary: () => hooks.afterPatch?.(),
+    publish() {},
+    syncTemplates() {},
+    queueCompaction() {},
+  })
   function patchChat(chatId, expectedRevision, changes) {
     for (const chat of chats.values()) {
       if (chat.id !== chatId) continue
@@ -200,11 +219,17 @@ async function createFixture(t, { persistChat = false } = {}) {
     },
     updateCard,
     withCardLock: cardStorage.withCardLock,
-    chatForSession: async sessionId => persistChat ? profileData.readJson('test-chat.json') : chats.get(sessionId) || null,
+    chatForSession: async sessionId => {
+      await hooks.beforeChatRead?.()
+      if (native) return await native.read(CHAT_ID)
+      return persistChat ? profileData.readJson('test-chat.json') : chats.get(sessionId) || null
+    },
     readCardDefinition: readCard,
     rebuildCardPrefix: snapshots.rebuildPrefix,
     async patchChat(...args) {
       if (hooks.loseRace) return null
+      await hooks.beforePatch?.(...args)
+      if (writers) return await writers.patch(...args)
       const saved = patchChat(...args)
       if (persistChat && saved) await profileData.writeJson('test-chat.json', chats.get(SESSION_ID))
       await hooks.afterPatch?.()
@@ -235,7 +260,7 @@ async function createFixture(t, { persistChat = false } = {}) {
   }
   return {
     dataRoot, profileData, fileResources, cardStorage, preparation, updateCard, revisions, hooks,
-    chats, gateway, fetch, readRaw, replaceRaw, merge, readCard, readChatCard, snapshots,
+    chats, gateway, fetch, readRaw, replaceRaw, merge, readCard, readChatCard, snapshots, native, openNative,
     openHelper(record) {
       const card = structuredClone(initial.raw.data)
       const run = helperHostHarness({
@@ -532,6 +557,122 @@ test('a lost chat revision race never reports a fabricated snapshot revision', a
   assert.equal(body.snapshotSynced, false)
   assert.equal(body.storageRevision, undefined)
   assert.equal(fixture.chats.get(SESSION_ID).cardDefinitionSnapshot.description, 'before')
+  assert.equal((await fixture.readRaw()).data.description, 'updated')
+})
+
+test('a rejected chat write restores the card before the next library edit can proceed', async t => {
+  const f = await createFixture(t, { persistChat: true })
+  const entered = deferred(), resume = deferred()
+  t.after(resume.resolve)
+  f.hooks.beforePatch = async () => {
+    entered.resolve()
+    await resume.promise
+    throw Object.assign(new Error('chat storage refused the snapshot'), { code: 'EIO' })
+  }
+  const save = f.merge({ data: { description: 'transient description' } })
+  await deadline(entered.promise, 1000, 'first write reached the chat writer')
+  assert.equal((await f.readRaw()).data.description, 'transient description')
+  assert.equal((await f.profileData.readJson('test-chat.json')).cardDefinitionSnapshot.description, 'before')
+  const later = f.updateCard(CARD_PATH, { scenario: 'ordinary concurrent edit' })
+  resume.resolve()
+  const rejected = await deadline(save, 1000, 'failed card save')
+  assert.equal(rejected.response.status, 500)
+  await deadline(later, 1000, 'ordinary card edit follows compensation')
+  const card = await f.readRaw()
+  assert.equal(card.data.description, 'before')
+  assert.equal(card.data.scenario, 'ordinary concurrent edit')
+  assert.equal((await f.profileData.readJson('test-chat.json')).cardDefinitionSnapshot.description, 'before')
+})
+
+test('card compensation reports a conflict and preserves a newer on-disk edit', async t => {
+  const f = await createFixture(t, { persistChat: true })
+  f.hooks.beforePatch = async () => {
+    await f.replaceRaw(workspace => { workspace.raw.data.scenario = 'written by another store' })
+    throw Object.assign(new Error('chat storage refused the snapshot'), { code: 'EIO' })
+  }
+  const failed = await f.merge({ data: { description: 'first store committed' } })
+  assert.equal(failed.response.status, 500)
+  assert.equal(failed.body.code, 'CROSS_STORAGE_COMPENSATION_FAILED')
+  assert.equal((await f.readRaw()).data.scenario, 'written by another store')
+  assert.equal((await f.readRaw()).data.description, 'first store committed')
+  assert.equal((await f.profileData.readJson('test-chat.json')).cardDefinitionSnapshot.description, 'before')
+})
+
+test('a failed card projection after the first write restores the previous workspace', async t => {
+  const f = await createFixture(t, { persistChat: true })
+  const original = await readFile(path.join(f.dataRoot, CARD_FILE), 'utf8')
+  f.hooks.afterWrite = () => {
+    f.hooks.afterWrite = undefined
+    throw new Error('projection failed after the card was written')
+  }
+  const failed = await f.merge({ data: { description: 'first store committed' } })
+  assert.equal(failed.response.status, 500)
+  assert.equal(await readFile(path.join(f.dataRoot, CARD_FILE), 'utf8'), original)
+  assert.equal((await f.profileData.readJson('test-chat.json')).cardDefinitionSnapshot.description, 'before')
+  const retry = await f.merge({ data: { description: 'retry committed' } })
+  assert.equal(retry.response.status, 200)
+  assert.equal(retry.body.snapshotSynced, true)
+})
+
+test('a chat read failure after writing the library compensates before a retry', async t => {
+  const f = await createFixture(t, { nativeFormat: 3 })
+  const original = await f.native.read(CHAT_ID)
+  const originalCard = await readFile(path.join(f.dataRoot, CARD_FILE))
+  let reachedWriter = 0
+  f.hooks.afterWrite = () => {
+    f.hooks.afterWrite = undefined
+    f.hooks.beforeChatRead = async () => {
+      f.hooks.beforeChatRead = undefined
+      assert.equal((await f.readRaw()).data.description, 'first edit')
+      throw Object.assign(new Error('session read failed before CAS'), { code: 'EIO' })
+    }
+  }
+  f.hooks.beforePatch = () => { reachedWriter++ }
+  const failed = await f.merge({ data: { description: 'first edit' } })
+  assert.equal(failed.response.status, 500, JSON.stringify(failed.body))
+  assert.equal(failed.body.code, 'EIO')
+  assert.equal(reachedWriter, 0)
+  assert.deepEqual(await readFile(path.join(f.dataRoot, CARD_FILE)), originalCard)
+  const reopened = f.openNative()
+  assert.deepEqual(await reopened.read(CHAT_ID), original)
+
+  const retried = await f.merge({ data: { description: 'retried edit' } })
+  assert.equal(retried.response.status, 200)
+  assert.equal(retried.body.snapshotSynced, true)
+  assert.equal(retried.body.storageRevision, original._storageRevision + 1)
+  assert.equal(reachedWriter, 1)
+  assert.deepEqual((await reopened.read(CHAT_ID)).cardDefinitionSnapshot, await f.readCard(CARD_PATH))
+  assert.equal((await f.readRaw()).data.description, 'retried edit')
+})
+
+test('later revision restoring old snapshot fields does not trigger card compensation', async t => {
+  const f = await createFixture(t, { nativeFormat: 3 })
+  const original = await f.native.read(CHAT_ID)
+  let snapshotFields
+  f.hooks.beforePatch = (_id, _revision, changes) => { snapshotFields = changes.map(change => change.path[0]) }
+  f.hooks.afterPatch = async () => {
+    await f.openNative().update(CHAT_ID, current => {
+      for (const field of snapshotFields) {
+        if (Object.hasOwn(original, field)) current[field] = original[field]
+        else delete current[field]
+      }
+      return { ...current, title: 'independent chat edit' }
+    })
+    throw new Error('summary failed after chat CAS and independent edit')
+  }
+  const result = await f.merge({ data: { description: 'already committed' } })
+  const reopened = f.openNative()
+  const originalRevision = await reopened.readRevision(CHAT_ID, original._storageRevision)
+  const committed = await reopened.readRevision(CHAT_ID, original._storageRevision + 1)
+  const latest = await reopened.read(CHAT_ID)
+  assert.equal(originalRevision.cardDefinitionSnapshot.description, 'before')
+  assert.equal(committed.cardDefinitionSnapshot.description, 'already committed')
+  assert.equal(latest._storageRevision, original._storageRevision + 2)
+  assert.equal(latest.title, 'independent chat edit')
+  assert.deepEqual(latest.cardDefinitionSnapshot, original.cardDefinitionSnapshot)
+  assert.equal(result.response.status, 500)
+  assert.equal(result.body.code, 'CARD_SNAPSHOT_COMMIT_UNCONFIRMED')
+  assert.equal((await f.readRaw()).data.description, 'already committed')
 })
 
 test('an embedded ST save rolls back a lost chat CAS before releasing the card editor lock', async t => {
@@ -634,4 +775,17 @@ test('a character save acknowledges the actual snapshot revision after the chat 
   const next = await f.merge({ data: { description: 'later description' } })
   assert.equal(next.response.status, 200)
   assert.equal(next.body.storageRevision, 3)
+})
+
+test('a failed snapshot readback leaves the card intact when the chat commit could have succeeded', async t => {
+  const f = await createFixture(t, { persistChat: true })
+  f.hooks.afterPatch = () => {
+    f.hooks.beforeChatRead = () => { throw new Error('chat readback unavailable') }
+    throw new Error('observer failed after chat commit')
+  }
+  const result = await f.merge({ data: { description: 'both stores accepted the update' } })
+  assert.equal(result.response.status, 500)
+  assert.equal(result.body.code, 'CARD_SNAPSHOT_COMMIT_UNCONFIRMED')
+  assert.equal((await f.readRaw()).data.description, 'both stores accepted the update')
+  assert.equal((await f.profileData.readJson('test-chat.json')).cardDefinitionSnapshot.description, 'both stores accepted the update')
 })

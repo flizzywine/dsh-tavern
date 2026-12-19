@@ -2978,6 +2978,49 @@ test('a later plugin save is ordered after failed compat promotion and retains i
   assert.deepEqual(reopened.extension_settings, { sample: 2, later: true })
 })
 
+test('settings acknowledge both writes when the compat promotion throws after publication', async t => {
+  const h = await persistenceFixture(t)
+  await h.post('settings/save', { power_user: { size: 1 }, extension_settings: { sample: 1 } })
+  const file = path.join(h.directory, 'st-compat', 'settings.json')
+  const fault = failWorldbookPromotion(rename, file, 'after')
+  const post = h.connect(createStCompatStorage({ dataRoot: h.directory, promoteFile: fault.promoteFile }))
+  const settings = JSON.parse((await post('settings/get')).settings)
+  settings.power_user.size = settings.extension_settings.sample = 2
+
+  fault.arm()
+  await post('settings/save', settings)
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).power_user.size, 2)
+  assert.equal(JSON.parse(await readFile(path.join(h.directory, 'tavern-extension-settings.json'), 'utf8')).sample, 2)
+  const reopened = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.equal(reopened.power_user.size, 2)
+  assert.equal(reopened.extension_settings.sample, 2)
+})
+
+test('an error after both settings writes never rolls back the profile alone', async t => {
+  const h = await persistenceFixture(t)
+  await h.post('settings/save', { power_user: { size: 1 }, extension_settings: { sample: 1 } })
+  const gateway = createStCompatGateway({
+    dataRoot: h.directory,
+    tavernScriptHostAdapter: { ...h.adapter, saveExtensionSettings(session, desired, expected, options) {
+      return h.adapter.saveExtensionSettings(session, desired, expected, {
+        ...options,
+        async commit() {
+          await options.commit()
+          throw Object.assign(new Error('observer failed after both stores were written'), { code: 'EIO' })
+        },
+      })
+    } },
+  })
+  const post = await browserPost(gateway)
+  const data = await post.readSettings()
+  data.power_user.size = data.extension_settings.sample = 2
+  await post('settings/save', data)
+  const reopened = JSON.parse((await h.connect()('settings/get')).settings)
+  assert.deepEqual(reopened.power_user, { size: 2 })
+  assert.deepEqual(reopened.extension_settings, { sample: 2 })
+  assert.deepEqual(JSON.parse(await readFile(path.join(h.directory, 'tavern-extension-settings.json'), 'utf8')), { sample: 2 })
+})
+
 test('a durable profile rename that throws is rolled back before returning and can be retried', async t => {
   const h = await persistenceFixture(t)
   let inject = false

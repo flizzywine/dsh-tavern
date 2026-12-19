@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { acknowledgeCommittedWrite } from './commit-recovery.js'
 import { assertNativeWorldbook, mergeWorldbookWrite, nativeWorldbookChange, worldbookSourceKey, worldbookWriteIntent, worldbookWriteKey } from './worldbook-write.js'
 import { createMvuSettlementTransactions, mutationIsCurrent } from './mvu-settlement-transactions.js'
 import { admitMvuWrite } from './mvu-write-gate.js'
@@ -757,23 +758,21 @@ export function createTavernScriptHostAdapter(options = {}) {
 
   async function commitWorldbookChat(resolved, fields, source) {
     const chat = { ...resolved.chat, ...fields }
-    let saved
-    try {
+    const saved = await acknowledgeCommittedWrite(async () => {
       if (canPatchChat(chat, resolved.sessionId)) {
         const changes = Object.entries(fields).map(([key, value]) => ({ op: 'set', path: [key], value }))
         const result = await options.patchChat(chat.id, chat._storageRevision, changes, { source, returnProjection: ['_storageRevision'] })
-        if (result) saved = { ...chat, ...result }
-      } else {
-        saved = await options.writeChat(chat, { source })
+        return result && { ...chat, ...result }
       }
-    } catch (error) {
+      return await options.writeChat(chat, { source })
+    }, async () => {
       // Summary/publish work can fail after the chat's durable commit.
       const latest = await resolveChat(resolved.sessionId).catch(() => undefined)
       if (!latest || !sameChatScope(latest, chat)
         || (canPatchChat(chat, resolved.sessionId) && !(latest._storageRevision > chat._storageRevision))
-        || !Object.keys(fields).every(key => isDeepStrictEqual(latest[key], fields[key]))) throw error
-      saved = latest
-    }
+        || !Object.keys(fields).every(key => isDeepStrictEqual(latest[key], fields[key]))) return
+      return latest
+    })
     if (!saved) throw Object.assign(new Error('宿主未保存本局世界书，请重新读取后重试'), { status: 409 })
     resolved.savedWorldbookChat = saved
     resolved.chat = saved
@@ -1462,6 +1461,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     const extensionSettings = await recordSave(sessionId, summary, () => options.extensionSettings.save(settings, expectedSettings, {
       mergeFields: Boolean(compatibility && !compatibility.restore),
       commit: compatibility && (compatibility.commit ?? (() => {})),
+      isCommitted: compatibility?.isCommitted,
     }))
     if (compatibility) return { updated: true, extensionSettings, notify }
     await notify()

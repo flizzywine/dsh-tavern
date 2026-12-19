@@ -2,6 +2,7 @@ import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unli
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { acknowledgeCommittedWrite } from '../domain/commit-recovery.js'
 
 // Gateways serving the same on-disk resources must share the file queue.
 const writeQueues = new Map()
@@ -351,21 +352,21 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
       let promoted = false
       let receipt
       async function promote() {
+        if (promoted) return
         // NTFS can restore a reused name's creation time on rename. Stat the
         // published file through its handle, not a possibly replaced path.
-        const file = trackBook || returnFileVersion ? await open(tmp) : null
+        const versioned = trackBook || returnFileVersion
+        const file = versioned || commit ? await open(tmp) : null
         try {
-          try {
-            await promoteFile(tmp, target)
-          } catch (error) {
+          await acknowledgeCommittedWrite(() => promoteFile(tmp, target), async () => {
             // Recover only if the staged file itself is now at the final path.
             // Equal JSON could still be the old file after a failed rename.
-            const staged = trackBook && await file.stat({ bigint: true })
+            const staged = await file?.stat({ bigint: true })
             const published = staged && await stat(target, { bigint: true }).catch(() => null)
-            if (!published || !published.ino || staged.ino !== published.ino || staged.dev !== published.dev) throw error
-          }
+            if (published?.ino && staged.ino === published.ino && staged.dev === published.dev) return true
+          })
           promoted = true
-          if (file) {
+          if (versioned) {
             const version = statVersion(await file.stat({ bigint: true }))
             if (trackBook) {
               const identity = previous?.identity ?? randomUUID()
@@ -382,7 +383,7 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
       try {
         await ensureDir(path.dirname(target))
         await writeFile(tmp, JSON.stringify(toWrite, null, 2) + '\n', 'utf8')
-        if (commit) await commit(promote)
+        if (commit) await commit(promote, () => promoted)
         else await promote()
         if (!promoted) throw new Error('兼容存储未完成写入')
       } catch (err) {

@@ -868,7 +868,7 @@ export function createProxyCompletionsHandler({
     }
 
     let savedExtensions
-    async function saveExtensions(commit) {
+    async function saveExtensions(commit, isCommitted) {
       if (!profile || !Object.hasOwn(submitted, 'extension_settings')) return commit?.()
       const extensions = submitted.extension_settings
       if (!extensions || typeof extensions !== 'object' || Array.isArray(extensions)) {
@@ -876,7 +876,9 @@ export function createProxyCompletionsHandler({
       }
       const expected = restore ? await host.readExtensionSettings(sessionId) : base.extension_settings ?? {}
       next.extension_settings = { ...expected, ...extensions }
-      savedExtensions = await saveToHost(() => host.saveExtensionSettings(sessionId, next.extension_settings, expected, { restore, commit }))
+      savedExtensions = await saveToHost(() => host.saveExtensionSettings(
+        sessionId, next.extension_settings, expected, { restore, commit, isCommitted },
+      ))
     }
 
     if (Object.keys(local).length || restore) {

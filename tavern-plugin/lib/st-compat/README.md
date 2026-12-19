@@ -118,6 +118,7 @@ st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
 - **共享编辑事务**：`updateCard.withExclusiveEdit(cardPath, work)` 把读取、计算和保存放在同一个事务中，回调收到锁内最新的工作区和已持有路径队列/卡锁的保存函数。`merge-attributes`、`edit`、`edit-attribute`、`rename` 等兼容人物卡写入路由复用这一事务，不再以 `lockHeld` 绕过加锁。失败会释放路径队列和卡锁，后续编辑可以继续。
 - **扩展设置最小补丁**：`SillyTavern.getContext().saveCharacter()` / `saveCharacterDebounced()` 仍提交完整人物卡；`writeExtensionField()` / `writeExtensionFieldBulk()` 只提交实际改动的 `data.extensions` 字段，不重发缓存中的旧正文。待提交字段按卡与聊天身份隔离，并在 250 ms 防抖期间合并；请求成功不会清掉保存期间产生的新修改，失败不刷新成功基线。
 - **服务端合并语义**：扩展字段仍经 `/api/characters/merge-attributes` 深度合并；普通对象递归合并、数组整体替换、`__@@UNSET@@__` 删除、原型污染键过滤，以及 `dsh_tavern` 保护均保持不变。会话快照同步继续遵守聊天自身的修订号并发检查，并跳过已经分叉的快照。
+- **部分提交和回读**：人物卡保存后，快照 CAS 返回版本冲突时仍以 `snapshotSynced: false` 确认资料库保存。若第二次写入抛错，回读吻合本次快照和修订号时确认提交，回读仍为原快照时在卡锁内撤销本次资料库写入。读不到快照或状态已超出本次写入时返回 `CARD_SNAPSHOT_COMMIT_UNCONFIRMED`。资料库已经被其他写入修改或无法确认撤销时，返回 `CROSS_STORAGE_COMPENSATION_FAILED`。收到这两种错误后重新打开人物卡及当前对话，核对实际内容。
 - **验证入口**：`tests/st-card-edit-lock.test.mjs` 使用真实临时目录、`createCardStorage`、`createCardEditor`、HTTP 网关与 Helper 门面，覆盖两个临界区先后顺序、重复并发、失败恢复、身份变化、`REVISION_CONFLICT`、正文与设置同时保存及分叉快照；`tests/st-compat-integration.test.mjs` 覆盖保存期间的新扩展修改和跨卡/跨聊天隔离。
 
 ---
@@ -133,7 +134,11 @@ st-compat/tavern-events.js (ST_TAVERN_EVENTS 唯一常量源)
 
 ---
 
-## 七、正式建局与任务生命周期
+## 七、兼容设置跨存储保存
+
+有宿主会话的兼容设置保存和快照恢复会先写入 Profile 插件设置，再发布兼容设置文件。第二次写入发布前失败时，Profile 在自己的写锁内核对本次写入、撤销并回读验证。兼容文件已发布时保留两次写入，即使写入后的观察器报错。没有宿主会话的兼容设置仍可按旧协议直接替换。
+
+## 八、正式建局与任务生命周期
 
 - **宿主确认创建**：只有 `conversationInitialization.start()` 真正发布一个可游玩的新聊天、完成开场处理后，才向脚本主机登记一次创建信号。打开已有聊天、重复调用建局入口、草稿导入、人物卡工作台、开场预览和切换开场白均不登记。信号只保存在主机运行期内存中，按 `sessionId + chatId + eventId` 标识，不新增 Chat 持久字段。
 - **执行权领取**：宿主创建事件复用脚本工作队列的所有权、lease、回执和幂等协议；运行器未就绪、页面未取得执行权或队列正忙时保留待发状态，已领取但未开始的事件可以重新领取，已开始执行的事件不会因超时或重建而重复运行脚本。聊天替换会取消未开始的旧事件，聊天变化会清理过期信号；刷新不会重新消费已完成的创建事件。
