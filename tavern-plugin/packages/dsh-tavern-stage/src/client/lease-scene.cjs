@@ -32,7 +32,8 @@ function leaseActorKey(rows, name, figures) {
 // line once the last line is read: the choice menu (actions its rows, the open field its last row); value seeds the draft,
 // and a new key or value replaces it. onSelect gets the draft as typed, so a row may write into it (a new value: 「退水」 adds
 // 「我退水。」 after the player's words, its cancel takes the sentence out again). since?: a line id - the turn starts after that
-// line: while the menu stands on it or on a line before it, the text box gives way to the menu (controller.cjs boxYields).
+// line: while the menu stands on it or on a line before it, the text box gives way to the menu (controller.cjs boxYields) and
+// that line's speaker stands down with it (the scene's actors stand as with nothing read; speakerOnly: nobody).
 // music?: {packId, kind:'music', assetId} | null - read by the BGM player (bgm.cjs bgmLeaseKey), not here.
 // look?: {packId, assetId} | null - a mood look of the card's own packs the stage puts on (null / absent: no look of the lease's).
 // sfx?: {packId, assetId, key} | null - a one-shot sound of the card's own packs; the stage rings it once per key (controller.cjs).
