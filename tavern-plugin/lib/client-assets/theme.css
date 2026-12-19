@@ -7448,7 +7448,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-pill.is-warn { background: color-mix(in srgb, var(--fork-warn, #b7791f) 16%, transparent); color: var(--fork-warn, #b7791f); border: 1px solid color-mix(in srgb, var(--fork-warn, #b7791f) 34%, transparent); }
 .ap-ui button.dsh-wbl-chip-btn { min-height: 26px; padding: 3px 10px; border: 1px solid var(--dsh-wbl-border); border-radius: var(--fork-radius, 8px); background: var(--fork-surface); color: var(--fork-ink-2); font-size: var(--fork-fs-meta, 12px); font-weight: 600; cursor: pointer; }
 .ap-ui button.dsh-wbl-chip-btn:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
-.ap-ui button.dsh-wbl-chip-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.ap-ui button.dsh-wbl-chip-btn:disabled { color: var(--fk-current-fgDisabled); cursor: not-allowed; }
 
 .dsh-wbl-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 8px 11px; border-radius: var(--fork-radius, 9px); font-size: var(--fork-fs-meta, 12px); line-height: 1.5; border: 1px solid var(--dsh-wbl-border); background: var(--dsh-wbl-anchor-bg); color: var(--fork-ink-2); }
 .dsh-wbl-banner.is-warn { border-color: color-mix(in srgb, var(--fork-warn, #b7791f) 36%, transparent); background: color-mix(in srgb, var(--fork-warn, #b7791f) 11%, transparent); color: var(--fork-warn, #b7791f); }
@@ -7539,7 +7539,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-tok-mobile, .dsh-wbl-order-mobile { display: none; }
 .dsh-wbl-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: var(--fork-fs-meta); color: var(--fork-ink-3); }
 .dsh-wbl-book-label { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-wbl-tag { display: inline-flex; align-items: center; gap: 2px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 650; line-height: 1.5; }
+.dsh-wbl-tag { display: inline-flex; align-items: center; gap: 2px; padding: 0 5px; border-radius: 4px; font-size: var(--fork-fs-meta); font-weight: 650; line-height: 1.5; }
 .dsh-wbl-tag.is-global { background: var(--fork-accent-soft); color: var(--fork-accent); }
 .dsh-wbl-tag.is-dyn { background: var(--dsh-wbl-track); color: var(--fork-ink-2); border: 1px dashed var(--dsh-wbl-border-strong); }
 .dsh-wbl-tag.is-forced { background: color-mix(in srgb, var(--fork-warn) 15%, var(--fk-current-bgSolid)); color: color-mix(in srgb, var(--fork-warn) 65%, var(--fork-ink)); }
