@@ -5,10 +5,37 @@ import { pathToFileURL } from 'node:url'
 import { defaultHostRequire } from './host-session-patch.js'
 
 const PACKAGE = '@deepseek-ai/dsh-subprocess-local'
-// Version-independent: gated only on the launcher anchor matching exactly once,
-// never on a DSH version or file hash. A drifted anchor throws and the caller
-// keeps DSH's native (visible-console) behaviour.
 const installed = new WeakMap()
+const preparing = new WeakMap()
+const noPatch = () => {}
+
+async function preparePatch(entry) {
+  const source = await readFile(entry, 'utf8')
+  const anchor = /\benv\s*:\s*runnerEnvironment\s*\(\s*WINDOWS_RUNNER_SELECTION\s*,\s*invocation\s*\)\s*,/g
+  const matches = [...source.matchAll(anchor)]
+  assert.equal(matches.length, 1, 'Windows subprocess patch: launcher target differs')
+  const [{ 0: target, index }] = matches
+  // Current hosts put windowsHide immediately before or after the runner environment.
+  // A compressed runtime can spell boolean literals as !0 and !1.
+  const property = String.raw`windowsHide\s*:\s*(true|false|!\s*[01])\s*,\s*`
+  const before = new RegExp(`(?:[,{]\\s*)(${property})$`).exec(source.slice(0, index))
+  const after = new RegExp(`^\\s*(${property})`).exec(source.slice(index + target.length))
+  const existing = before || after
+  if (existing && /^(?:true|!\s*0)$/.test(existing[2])) return null
+
+  const localRequire = createRequire(entry)
+  const insertion = before ? index - before[1].length : index + target.length
+  const replaced = existing?.[1].length ?? 0
+  const end = after ? index + target.length + after[0].length : insertion + replaced
+  const modified = (source.slice(0, insertion) + 'windowsHide: true,' + source.slice(end))
+    .replace(/\bfrom\s*(['"])([^'"]+)\1/g, (_, quote, specifier) => 'from ' + JSON.stringify(
+      specifier.startsWith('node:') ? specifier : pathToFileURL(localRequire.resolve(specifier)).href))
+    // The real URL lets the patched module resolve node-pty next to the native entry.
+    .replaceAll('import.meta.url', JSON.stringify(pathToFileURL(entry).href))
+  assert.doesNotMatch(modified, /import\.meta\.url/, 'Windows subprocess patch: import.meta.url 未被改写')
+  const { default: Patched } = await import('data:text/javascript;base64,' + Buffer.from(modified).toString('base64'))
+  return Patched.prototype.spawn
+}
 
 // DSH's Windows Job launcher starts a Node runner with an IPC channel. From a
 // detached web host it allocates a visible console unless windowsHide is set.
@@ -22,30 +49,20 @@ export async function installHostSubprocessPatch({ hostRequire, persistence, pla
   const prototype = Local.prototype
   let record = installed.get(prototype)
   if (!record) {
-    const source = await readFile(entry, 'utf8')
-    const target = 'env: runnerEnvironment(WINDOWS_RUNNER_SELECTION, invocation),'
-    assert.equal(source.split(target).length, 2, 'Windows subprocess patch: launcher target differs')
-    const localRequire = createRequire(entry)
-    const modified = source.replace(target, target + '\n\t\t\twindowsHide: true,')
-      .replace(/\bfrom "([^"]+)"/g, (_, specifier) => 'from ' + JSON.stringify(
-        specifier.startsWith('node:') ? specifier : pathToFileURL(localRequire.resolve(specifier)).href))
-      // 0.2.1-rc.2 适配：宿主入口在模块顶层就 `createLazyRequire("node-pty", import.meta.url)`。
-      // data: 模块里的 import.meta.url 是 data URL，createRequire 直接抛 ERR_INVALID_ARG_VALUE
-      // （真机取证：ERR_INVALID_ARG_VALUE @ data:…:1262:24）。改写成真实入口文件 URL 后 node-pty
-      // 仍按宿主同一份解析（asar 旁解包的 app.asar.unpacked），与 host-session-patch.js 同一手法。
-      .replaceAll('import.meta.url', JSON.stringify(pathToFileURL(entry).href))
-    assert.doesNotMatch(modified, /import\.meta\.url/, 'Windows subprocess patch: import.meta.url 未被改写')
-    // The source has static imports plus that one lazy require. Relative helper
-    // imports must retain their original identities, including runner path resolution.
-    const { default: Patched } = await import('data:text/javascript;base64,' + Buffer.from(modified).toString('base64'))
-    // Another profile may have completed the same asynchronous preparation.
-    record = installed.get(prototype)
-    if (!record) {
-      record = { original: Object.getOwnPropertyDescriptor(prototype, 'spawn'), patched: Patched.prototype.spawn, users: 0 }
-      Object.defineProperty(prototype, 'spawn', { ...record.original, value: record.patched })
-      installed.set(prototype, record)
+    let pending = preparing.get(prototype)
+    if (!pending) {
+      pending = preparePatch(entry).then(patched => {
+        const original = Object.getOwnPropertyDescriptor(prototype, 'spawn')
+        const prepared = { original, patched, users: 0 }
+        if (patched) Object.defineProperty(prototype, 'spawn', { ...original, value: patched })
+        installed.set(prototype, prepared)
+        return prepared
+      }).finally(() => preparing.delete(prototype))
+      preparing.set(prototype, pending)
     }
+    record = await pending
   }
+  if (!record.patched) return noPatch
   record.users++
   let disposed = false
   return () => {

@@ -1,9 +1,10 @@
 import { DEFAULT_BIND_HOST, resolveBindHost, serviceOrigin, isLoopbackHost } from './service-address.mjs'
-import { inspectRecordedProcess as inspectProcess, processStartToken } from './service-process-identity.mjs'
+import { inspectRecordedProcess as inspectProcess, serviceProcessStartToken } from './service-process-identity.mjs'
+import { isPortOpen, isProcessAlive, readPidRecord, removePidRecord, stopOwnedService, stopRecordedService, unverifiedService } from './service-stop.mjs'
 import { startupTimeoutMs, waitForServiceStartup, stopStartupChild } from './service-startup.mjs'
+import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import net from 'node:net'
+import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { isAsarPath } from './desktop-host-paths.mjs'
 import { discoverVertexProject, patchPiAiVertexStream, repairVertexRouteBaseUrl, resolveVertexProject, vertexApiKeyFrom } from './pi-ai-vertex-stream-patch.mjs'
 import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore, patchPiAiRequestPayload } from './pi-ai-nonstream-patch.mjs'
@@ -21,9 +22,11 @@ import { installBundledTavernPlugins } from './bundled-tavern-plugins.mjs'
 import { resolveTavernDataRoot } from '../tavern-plugin/lib/domain/tavern-data.js'
 import { migrateSessionPrefixEvents } from './session-prefix-migration.mjs'
 import { ensureSidebarDefaults } from './launcher-settings.mjs'
-import { PROFILE_DIR, PID_FILE, PROFILE, SOURCE_ROOT, CLI_PORT, CLI_HOST, LOG_DIR, LOG_FILE, DSH_ROOT, BACKUP_ROOT, FRONTEND_BOOTSTRAP_FILE, FRONTEND_BOOTSTRAP_VERSION, commandExists, runtimeEnvironment, RUNTIME_HOST, findDshCommand, resolveDshInvocation, sleep } from './launcher-environment.mjs'
+import { PROFILE_DIR, PID_FILE, PROFILE, SOURCE_ROOT, CLI_PORT, CLI_HOST, LOG_DIR, LOG_FILE, DSH_ROOT, BACKUP_ROOT, FRONTEND_BOOTSTRAP_FILE, FRONTEND_BOOTSTRAP_VERSION, commandExists, runtimeEnvironment, RUNTIME_HOST, findDshCommand, resolveDshInvocation } from './launcher-environment.mjs'
 
 // Own process identity, readiness, shutdown, and validated browser access.
+export { isPortOpen }
+
 export function webUrlFromLogChunk(source) {
   const matches = [...String(source || '').matchAll(/^dsh web: (https?:\/\/\S+)$/gm)]
   return matches.length > 0 ? matches[matches.length - 1][1] : ''
@@ -63,7 +66,14 @@ export function restartBrowserTarget(port, runtimeGeneration, webUrl, bindHost =
 
 export function browserOpenCommand(url, platform = process.platform) {
   if (platform === 'darwin') return { command: 'open', args: [url] }
-  if (platform === 'win32') return { command: 'cmd', args: ['/d', '/s', '/c', 'start', '', url] }
+  if (platform === 'win32') {
+    if (!['http:', 'https:'].includes(new URL(url).protocol)) throw new TypeError('仅支持打开 HTTP(S) 链接。')
+    // Pass the original URL as data to ShellExecute via Start-Process.
+    const data = Buffer.from(url, 'utf8').toString('base64')
+    const script = `$ErrorActionPreference = 'Stop'; $urlBytes = [Convert]::FromBase64String('${data}'); ` +
+      '$url = [Text.Encoding]::UTF8.GetString($urlBytes); Start-Process -FilePath $url'
+    return { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] }
+  }
   return { command: 'xdg-open', args: [url] }
 }
 
@@ -117,46 +127,12 @@ function verifyProfile() {
   }
 }
 
-function readPidRecord() {
-  if (!existsSync(PID_FILE)) return null
-  try {
-    const record = JSON.parse(readFileSync(PID_FILE, 'utf8'))
-    return Number.isInteger(record.pid) && record.pid > 0 ? record : null
-  } catch {
-    return null
-  }
-}
-
 function writePidRecord(pid, port, logOffset, bindHost) {
-  writeFileSync(PID_FILE, `${JSON.stringify({ pid, port, bindHost, logOffset, profile: PROFILE, source: SOURCE_ROOT, ...(RUNTIME_HOST === 'android' && process.platform === 'linux' ? { startToken: processStartToken(pid) } : {}), startedAt: new Date().toISOString() }, null, 2)}\n`)
-}
-
-function removePidRecord() {
-  if (existsSync(PID_FILE)) unlinkSync(PID_FILE)
-}
-
-function isProcessAlive(pid) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return error?.code === 'EPERM'
-  }
-}
-
-export function isPortOpen(port, host = DEFAULT_BIND_HOST, timeout = 300) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ port, host })
-    const finish = (open) => {
-      socket.removeAllListeners()
-      socket.destroy()
-      resolve(open)
-    }
-    socket.setTimeout(timeout)
-    socket.once('connect', () => finish(true))
-    socket.once('timeout', () => finish(false))
-    socket.once('error', () => finish(false))
-  })
+  const startedAt = new Date().toISOString()
+  const captureToken = ['win32', 'darwin'].includes(process.platform) || RUNTIME_HOST === 'android' && process.platform === 'linux'
+  const startToken = captureToken ? serviceProcessStartToken(pid) : null
+  writeFileSync(PID_FILE, `${JSON.stringify({ pid, port, bindHost, logOffset, profile: PROFILE, source: SOURCE_ROOT,
+    ...(startToken ? { startToken } : {}), startedAt }, null, 2)}\n`)
 }
 
 export async function isServiceReady(port, request = fetch, host = process.env.DSH_TAVERN_RUNTIME_HOST || 'cli', bindHost = DEFAULT_BIND_HOST) {
@@ -174,20 +150,21 @@ function inspectRecordedProcess(record) {
 }
 
 async function serviceState() {
-  const record = readPidRecord()
+  const record = readPidRecord(PID_FILE)
   const identity = record ? inspectRecordedProcess(record) : 'gone'
+  if (identity === 'unknown') return { unknownPid: record.pid }
   const pidAlive = identity === 'owned'
   // A running service keeps the port it started on, which may be a fallback (see startService).
   const port = pidAlive && Number.isSafeInteger(record.port) ? record.port : CLI_PORT
   const bindHost = pidAlive ? resolveBindHost(record.bindHost ?? DEFAULT_BIND_HOST) : CLI_HOST
   const portOpen = await isPortOpen(port, bindHost)
   const ready = portOpen && await isServiceReady(port, fetch, RUNTIME_HOST, bindHost)
-  if (record && !pidAlive && (identity !== 'unknown' || !portOpen)) {
-    removePidRecord()
+  if (record && !pidAlive) {
+    removePidRecord(PID_FILE, record)
     console.log(`已清理不可用的服务记录：PID ${record.pid}（该 PID 不再指向本酒馆服务）。`)
   }
-  // Never adopt another Android process by port/profile alone.
-  const legacyRecord = !pidAlive && portOpen && RUNTIME_HOST !== 'android' ? findLegacyService(port, bindHost) : null
+  // Without a timestamped record, macOS cannot confirm that the listener is ours.
+  const legacyRecord = !pidAlive && portOpen && process.platform !== 'darwin' && RUNTIME_HOST !== 'android' ? findLegacyService(port, bindHost) : null
   return { port, bindHost, record: pidAlive ? record : legacyRecord, portOpen, ready }
 }
 
@@ -220,6 +197,7 @@ function findLegacyService(port, bindHost) {
 export async function statusService() {
   verifyProfile()
   const state = await serviceState()
+  if (state.unknownPid) throw unverifiedService(state.unknownPid, PID_FILE)
   if (state.record && state.ready) {
     console.log(`DSH Tavern 正在运行：PID ${state.record.pid}`)
     printServiceWebUrl(await currentServiceWebUrl(state))
@@ -258,6 +236,7 @@ function printServiceWebUrl(url) {
 export async function openService() {
   verifyProfile()
   const state = await serviceState()
+  if (state.unknownPid) throw unverifiedService(state.unknownPid, PID_FILE)
   if (!state.record || !state.ready) throw new Error('DSH Tavern 尚未就绪，请先运行 dsh-tavern start。')
   const url = await currentServiceWebUrl(state)
   printServiceWebUrl(url)
@@ -265,77 +244,18 @@ export async function openService() {
   await openBrowserTarget(url)
 }
 
-// A PID from outside this process's own namespace (or one owned by another user)
-// cannot be signalled; say so instead of leaking the raw `kill EPERM`.
-function stopPermissionMessage(pid) {
-  if (RUNTIME_HOST === 'android' && process.platform === 'linux') {
-    return `无法停止 DSH Tavern：PID ${pid} 权限不足；请从 Android 宿主停止服务后重试。`
-  }
-  return `无法停止 DSH Tavern：PID ${pid} 权限不足。该 PID 可能已被其他进程复用（例如在沙箱的临时 PID 命名空间里启动后留下的记录），请手动确认；确认不是酒馆服务时可删除 ${PID_FILE} 后重试。`
-}
-
 export async function stopService({ onlyRecorded = false } = {}) {
-  if (!onlyRecorded) verifyProfile()
-  let state
-  if (onlyRecorded) {
-    const record = readPidRecord()
-    if (!record) return false
-    const identity = inspectRecordedProcess(record)
-    if (identity !== 'owned') {
-      if (identity !== 'unknown') {
-        removePidRecord()
-        console.log(`已清理不可用的服务记录：PID ${record.pid}（该 PID 不再指向本酒馆服务）。`)
-      }
-      return false
-    }
-    const port = Number.isSafeInteger(record.port) ? record.port : CLI_PORT
-    const bindHost = resolveBindHost(record.bindHost ?? DEFAULT_BIND_HOST)
-    state = { port, bindHost, record }
-  } else {
-    state = await serviceState()
-    if (!state.record) {
-      if (state.portOpen) {
-        throw new Error(`端口 ${state.port} 已被未识别的进程占用，拒绝停止。`)
-      }
-      console.log('DSH Tavern 已停止。')
-      return false
-    }
+  const options = { home: DSH_ROOT, host: RUNTIME_HOST, pidFile: PID_FILE, fallbackPort: CLI_PORT }
+  if (onlyRecorded) return stopRecordedService(options)
+  verifyProfile()
+  const state = await serviceState()
+  if (state.unknownPid) throw unverifiedService(state.unknownPid, PID_FILE)
+  if (!state.record) {
+    if (state.portOpen) throw new Error(`端口 ${state.port} 已被未识别的进程占用，拒绝停止。`)
+    console.log('DSH Tavern 已停止。')
+    return false
   }
-
-  if (process.platform === 'win32') {
-    const result = spawnSync('taskkill', ['/PID', String(state.record.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-    if (result.status !== 0 && isProcessAlive(state.record.pid)) {
-      throw new Error(`无法停止 DSH Tavern 进程：PID ${state.record.pid}。`)
-    }
-  } else {
-    // Recheck immediately before signaling; the PID may have been reused.
-    if (inspectRecordedProcess(state.record) === 'owned') {
-      try {
-        process.kill(state.record.pid, 'SIGTERM')
-      } catch (error) {
-        // The PID can be reused between the recheck and the signal. Tolerate the
-        // race, but never report the raw kill error or keep a foreign record.
-        if (error?.code === 'ESRCH') {
-          // Already gone; the wait loop below clears the record.
-        } else if (error?.code === 'EPERM') {
-          const identity = inspectRecordedProcess(state.record)
-          if (identity === 'owned' || await isPortOpen(state.port, state.bindHost)) throw new Error(stopPermissionMessage(state.record.pid))
-        } else {
-          throw error
-        }
-      }
-    }
-  }
-
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (!(await isPortOpen(state.port, state.bindHost)) && inspectRecordedProcess(state.record) !== 'owned') {
-      removePidRecord()
-      console.log('DSH Tavern 已停止。')
-      return true
-    }
-    await sleep(100)
-  }
-  throw new Error(`服务未能在 10 秒内停止；没有强制结束进程，请手动检查 PID ${state.record.pid}。`)
+  return stopOwnedService(state, options)
 }
 
 /**
@@ -393,17 +313,25 @@ function ensureVertexRoute(profileText, project) {
  * @param dsh - the resolved DSH command for this host.
  * @param host - the runtime host kind.
  */
-const RUNTIME_PATCHES_STAMP_VERSION = 5
+const RUNTIME_PATCH_INPUTS = [
+  'service-lifecycle.mjs', 'runtime-startup-optimization.mjs', 'pi-ai-vertex-stream-patch.mjs',
+  'pi-ai-nonstream-patch.mjs', 'chat-answer-step-patch.mjs', 'chat-reasoning-fold-patch.mjs',
+  'settings-models-endpoints-patch.mjs', 'chat-tool-reply-stream-patch.mjs', 'hide-continue-patch.mjs',
+]
 
-function runtimePatchesStampKey(cliEntry) {
+export function runtimePatchesStampKey(cliEntry, { sourceRoot = SOURCE_ROOT, profileDir = PROFILE_DIR, home = DSH_ROOT } = {}) {
   const mtimeOf = file => { try { return statSync(file).mtimeMs } catch { return 0 } }
   const resolvedEntry = (() => { try { return realpathSync(cliEntry) } catch { return cliEntry } })()
+  const patchHash = createHash('sha256')
+  for (const file of ['package.json', ...RUNTIME_PATCH_INPUTS.map(name => 'bin/' + name)]) {
+    patchHash.update(file + '\0').update(readFileSync(path.join(sourceRoot, file))).update('\0')
+  }
   return JSON.stringify({
-    v: RUNTIME_PATCHES_STAMP_VERSION,
+    patches: patchHash.digest('hex'),
     entry: resolvedEntry,
     entryMtime: mtimeOf(resolvedEntry),
-    profileMtime: mtimeOf(path.join(PROFILE_DIR, 'cordis.patch.yml')),
-    credMtime: mtimeOf(path.join(DSH_ROOT, '.credentials.yaml')),
+    profileMtime: mtimeOf(path.join(profileDir, 'cordis.patch.yml')),
+    credMtime: mtimeOf(path.join(home, '.credentials.yaml')),
   })
 }
 
@@ -583,6 +511,7 @@ export async function startService() {
   ensureSidebarDefaults()
   const timeoutMs = startupTimeoutMs(RUNTIME_HOST)
   const state = await serviceState()
+  if (state.unknownPid) throw unverifiedService(state.unknownPid, PID_FILE)
   if (state.record) {
     let waiting = false
     // Join an existing start without taking ownership of its process or PID record.
@@ -738,7 +667,8 @@ export async function startService() {
       },
       stop: async () => {
         await stopStartupChild(child)
-        if (readPidRecord()?.pid === child.pid) removePidRecord()
+        const record = readPidRecord(PID_FILE)
+        if (record?.pid === child.pid) removePidRecord(PID_FILE, record)
       }
     })
   } catch (error) {

@@ -14,7 +14,10 @@ on:
       - 'install.sh'
       - 'bin/system-proxy.mjs'
       - 'bin/launcher-environment.mjs'
+      - 'bin/installation-state.cjs'
       - 'bin/service-lifecycle.mjs'
+      - 'bin/service-stop.mjs'
+      - 'bin/stop-recorded-cli.mjs'
       - 'tavern-plugin/lib/application-updater.js'
       - 'tavern-plugin/packages/dsh-tavern/lib/installer-download.mjs'
       - 'tavern-plugin/packages/dsh-tavern/lib/proxy-environment.mjs'
@@ -22,6 +25,7 @@ on:
       - 'tests/application-update-proxy.test.mjs'
       - 'tests/cdn-upgrade.test.mjs'
       - 'tests/download.test.mjs'
+      - 'tests/installer-stop-archive.test.mjs'
       - 'tests/staged-app-install.test.mjs'
       - 'tests/profile-bridge-download.test.mjs'
       - 'tests/system-proxy*.test.mjs'
@@ -39,7 +43,10 @@ on:
       - 'install.sh'
       - 'bin/system-proxy.mjs'
       - 'bin/launcher-environment.mjs'
+      - 'bin/installation-state.cjs'
       - 'bin/service-lifecycle.mjs'
+      - 'bin/service-stop.mjs'
+      - 'bin/stop-recorded-cli.mjs'
       - 'tavern-plugin/lib/application-updater.js'
       - 'tavern-plugin/packages/dsh-tavern/lib/installer-download.mjs'
       - 'tavern-plugin/packages/dsh-tavern/lib/proxy-environment.mjs'
@@ -47,6 +54,7 @@ on:
       - 'tests/application-update-proxy.test.mjs'
       - 'tests/cdn-upgrade.test.mjs'
       - 'tests/download.test.mjs'
+      - 'tests/installer-stop-archive.test.mjs'
       - 'tests/staged-app-install.test.mjs'
       - 'tests/profile-bridge-download.test.mjs'
       - 'tests/system-proxy*.test.mjs'
@@ -78,6 +86,8 @@ jobs:
         run: node --test tests/system-proxy.test.mjs tests/system-proxy-inheritance.test.mjs tests/application-update-proxy.test.mjs tests/profile-bridge-download.test.mjs
       - name: Check runtime downloads and staged updates
         run: node --test tests/download.test.mjs tests/staged-app-install.test.mjs tests/cdn-upgrade.test.mjs
+      - name: Check CLI ownership, installer and update recovery
+        run: node --test tests/cli-service-safety.test.mjs tests/launcher-bind-address.test.mjs tests/install-channel.test.mjs tests/installer-stop-archive.test.mjs tests/installation-state.test.mjs tests/application-updater.test.mjs tests/application-update-lifecycle.test.mjs tests/desktop-update-preflight.test.mjs tests/host-subprocess-patch.test.mjs tests/windows-installer-command-log.test.mjs
       - name: Check Android source updates
         if: runner.os == 'Linux'
         run: node --test tests/android-native-source-update.test.mjs tests/android-setup-download.test.mjs

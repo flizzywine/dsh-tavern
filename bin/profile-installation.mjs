@@ -639,7 +639,8 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       console.warn(`未能记录安装提交号，不影响本次安装：${String(error?.message || error)}`)
     }
 
-    writeInstallationFile({ host, dshHome: DSH_ROOT }, path.join(publishedSource, '.dsh-tavern-local.json'))
+    writeInstallationFile({ host, dshHome: DSH_ROOT,
+      desktopExecutable: host === 'desktop' ? process.env.DSH_DESKTOP_APP_EXECUTABLE : undefined }, path.join(publishedSource, '.dsh-tavern-local.json'))
     runtime?.commit()
     const receipt = await recordInstallationReceipt({ sourceRoot: publishedSource, dshHome: DSH_ROOT, host, attemptId, bridgeUpdateId: bridge?.bridgeUpdateId })
     bridge?.commit()

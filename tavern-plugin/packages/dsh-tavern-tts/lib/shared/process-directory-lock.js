@@ -8,12 +8,12 @@ const OWNER = /^owner-(\d+)-(?:\d+-)?[0-9a-f-]+$/
 const RETRY_DELAYS_MS = [0, 10, 30, 90, 200]
 const MISSING_LOCK = new Set(['ENOENT', 'ENOTDIR'])
 
-async function retryBusy(operation) {
+async function retryBusy(operation, isBusy = error => error.code === 'EBUSY') {
   for (let attempt = 0; ; attempt++) {
     try { return await operation() }
     catch (error) {
       const delay = RETRY_DELAYS_MS[attempt + 1]
-      if (error.code !== 'EBUSY' || delay === undefined) throw error
+      if (!isBusy(error) || delay === undefined) throw error
       await sleep(delay)
     }
   }
@@ -47,7 +47,9 @@ async function recoverLock(lock, busy) {
   }
   for (const name of names) {
     // A late contender may only unlink the marker it read.
-    try { await unlink(join(lock, name)) }
+    // Windows can return a sharing EPERM while another contender is deleting
+    // this exact marker. Retries never select a new marker or ignore a denial.
+    try { await retryBusy(() => unlink(join(lock, name)), error => ['EBUSY', 'EPERM'].includes(error.code)) }
     catch (error) { if (!MISSING_LOCK.has(error.code)) throw error }
   }
   await removeEmpty(lock)

@@ -12,7 +12,8 @@ const command = `"${executable}" --expose-internals "${bootstrap}" --profile tav
 const live = { pid: record.pid, command, created: '2026-11-22T09:37:08.5000000Z' }
 function probe(saved, row, run = async (exe, args) => {
   assert.equal(exe, 'powershell.exe')
-  assert.match(args.at(-1), /-Filter 'ProcessId = 20260'/)
+  assert.equal(args.at(-2), '-EncodedCommand')
+  assert.match(Buffer.from(args.at(-1), 'base64').toString('utf16le'), /-Filter 'ProcessId = 20260'/)
   return { stdout: JSON.stringify(row) }
 }) {
   return findStandaloneDesktopService({ dshHome: 'fixture', sourceRoot, executable, bootstrapFor: () => bootstrap,
@@ -24,6 +25,14 @@ test('recognizes a freshly correlated official standalone process on its recorde
   const bindHost = '192.168.1.8'
   assert.deepEqual(await probe({ ...record, bindHost },
     { ...live, command: command.replace('127.0.0.1', bindHost) + ' --trusted-host 192.168.1.8:3087' }), { pid: record.pid })
+})
+
+test('a renamed portable desktop still matches its exact executable and bootstrap', async () => {
+  const renamed = executable.replace('DeepSeek Harness.exe', 'Portable.exe')
+  assert.deepEqual(await findStandaloneDesktopService({ dshHome: 'fixture', sourceRoot, executable: renamed,
+    bootstrapFor: () => bootstrap, read: async () => JSON.stringify(record),
+    exec: async () => ({ stdout: JSON.stringify({ ...live, command: command.replace(executable, renamed) }) }),
+  }), { pid: record.pid })
 })
 
 test('no record, no live process, or incomplete information leaves the final guard in charge', async () => {
