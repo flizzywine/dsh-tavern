@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Buffer } from 'node:buffer'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import { READ_ATTACHMENT_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
 import {
   collectSessionFileAttachments,
@@ -22,6 +23,7 @@ function streamOf(chunks) {
 function makeToolHarness({ chats = {}, sessions = {}, files = {}, hostPaths = {}, backgroundIds = new Set() } = {}) {
   const registered = new Map()
   registerAttachmentTools({
+    defineTool,
     tools: {
       register(def) { registered.set(def.name, def) }
     },

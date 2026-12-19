@@ -3694,6 +3694,7 @@ export async function apply(ctx, config) {
 
     registerAttachmentTools({
       tools,
+      defineTool,
       chatForSession: readOnlyChatForSession,
       sessionFor: sessionId => sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session || null,
       attachments: () => ctx.get('attachments'),

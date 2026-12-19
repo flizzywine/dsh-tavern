@@ -1,6 +1,5 @@
 import { Buffer } from 'node:buffer'
 import path from 'node:path'
-import { defineTool } from '@deepseek-ai/dsh-tools'
 import { READ_ATTACHMENT_TOOL } from '../domain/foreground-tools.js'
 import { isPlayMode } from '../domain/play-request-policy.js'
 import { sessionEvents } from '../domain/session-events.js'
@@ -265,6 +264,7 @@ export async function readSessionAttachmentContent({
 
 export function registerAttachmentTools({
   tools,
+  defineTool,
   chatForSession,
   sessionFor,
   attachments,
