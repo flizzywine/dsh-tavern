@@ -52,19 +52,24 @@ export function createWorldBookLibrary(options = {}) {
   }
 
   const mutations = new Map()
+  let generationEpoch = randomUUID()
   const sourceGenerations = new Map()
 
   function sourceGeneration(source) {
     const key = worldbookSourceKey(source)
-    const generation = sourceGenerations.get(key) ?? randomUUID()
-    sourceGenerations.delete(key)
-    sourceGenerations.set(key, generation)
-    if (sourceGenerations.size > 1024) sourceGenerations.delete(sourceGenerations.keys().next().value)
-    return generation
+    return JSON.stringify([key, sourceGenerations.get(key) ?? generationEpoch])
   }
 
   function retireSource(source) {
-    sourceGenerations.delete(worldbookSourceKey(source))
+    // Track lifecycle changes only. A catalog scan must never evict an edit
+    // revision. Rotate the epoch before discarding history so old revisions
+    // cannot become valid again when a path falls back to the default.
+    const key = worldbookSourceKey(source)
+    if (!sourceGenerations.has(key) && sourceGenerations.size >= 1024) {
+      generationEpoch = randomUUID()
+      sourceGenerations.clear()
+    }
+    sourceGenerations.set(key, randomUUID())
     forgetPath(source.cardPath || source.path)
   }
 

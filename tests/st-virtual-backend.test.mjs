@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import os from 'node:os'
 import path from 'node:path'
 import { Readable, Writable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import vm from 'node:vm'
 
 import { createStCompatStorage, resolveSafePath, sanitizeFilename } from '../tavern-plugin/lib/st-compat/storage.js'
@@ -2509,8 +2510,9 @@ async function postCompatWorldInfo(gateway, action, body, status = 200, headers 
   return result.res.getJson()
 }
 
-async function startWorldInfoGateway(t, dataRoot) {
+async function startWorldInfoGateway(t, dataRoot, { pauseAfterPublishing } = {}) {
   const gatewayUrl = new URL('../tavern-plugin/lib/st-compat/http-gateway.js', import.meta.url).href
+  const storageUrl = new URL('../tavern-plugin/lib/st-compat/storage.js', import.meta.url).href
   const program = `
     import { createServer } from 'node:http'
     import { once } from 'node:events'
@@ -2528,7 +2530,13 @@ async function startWorldInfoGateway(t, dataRoot) {
     }
     syncBuiltinESMExports()
     const { createStCompatGateway } = await import(${JSON.stringify(gatewayUrl)})
-    const gateway = createStCompatGateway({ dataRoot: process.argv[1] })
+    const { createStCompatStorage } = await import(${JSON.stringify(storageUrl)})
+    const dataRoot = process.argv[1]
+    const storage = createStCompatStorage({ dataRoot, async promoteFile(temp, target) {
+      await fs.rename(temp, target)
+      if (path.basename(target) === ${JSON.stringify(pauseAfterPublishing)}) await pause('after worldbook publication')
+    } })
+    const gateway = createStCompatGateway({ dataRoot, storage })
     const server = createServer(async (req, res) => {
       if (req.headers['x-test-pause-before-dispatch']) await pause('before request dispatch')
       await gateway.handleRequest(req, res)
@@ -2557,6 +2565,56 @@ async function startWorldInfoGateway(t, dataRoot) {
     return { status: response.status, body: await response.json() }
   }
   return { post, next, resume: () => child.send('resume') }
+}
+
+test('a cross-process read during worldbook publication returns an editable receipt', { timeout: 12_000 }, async t => {
+  const h = await persistenceFixture(t)
+  const other = await startWorldInfoGateway(t, h.directory, { pauseAfterPublishing: 'Shared.json' })
+  const name = 'Shared'
+  await h.post('worldinfo/import', { name, data: { entries: { 7: { uid: 7, content: 'old', comment: 'old' } } } })
+  const otherEditor = (await other.post('get', { name })).body
+  otherEditor.entries[7].comment = 'from child'
+  const syncPoint = other.next()
+  const write = other.post('edit', { name, data: otherEditor })
+  assert.equal(await Promise.race([syncPoint, write]), 'after worldbook publication')
+  const reading = h.post('worldinfo/get', { name })
+  try {
+    await Promise.race([reading, delay(100)])
+  } finally {
+    other.resume()
+  }
+  assert.equal((await write).status, 200)
+  const editor = await reading
+  assert.equal(editor.entries[7].comment, 'from child')
+  editor.entries[7].content = 'from parent'
+  await h.post('worldinfo/edit', { name, data: editor })
+  const { body } = await other.post('export', { name })
+  assert.deepEqual(body.entries[7], { uid: 7, content: 'from parent', comment: 'from child' })
+})
+
+for (const withLegacyLock of [false, true]) {
+  test(`independent gateways can merge edits to legacy files (${withLegacyLock ? 'existing lock file' : 'no lock file'})`, { timeout: 12_000 }, async t => {
+    const h = await persistenceFixture(t)
+    const name = 'Legacy'
+    const worldInfo = createStCompatStorage({ dataRoot: h.directory }).areaDir('worldinfo')
+    await mkdir(worldInfo, { recursive: true })
+    const entries = { 7: { uid: 7, content: 'old', comment: 'old' } }
+    await writeFile(path.join(worldInfo, 'Legacy.json'), JSON.stringify({ entries }))
+    if (withLegacyLock) {
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+      const db = new DatabaseSync(path.join(worldInfo, '.worldinfo-mutations.sqlite'))
+      db.close()
+    }
+    const other = await startWorldInfoGateway(t, h.directory)
+    const parentEdit = await h.post('worldinfo/get', { name })
+    const childEdit = (await other.post('get', { name })).body
+    childEdit.entries[7].comment = 'child comment'
+    assert.equal((await other.post('edit', { name, data: childEdit })).status, 200)
+    parentEdit.entries[7].content = 'parent content'
+    await h.post('worldinfo/edit', { name, data: parentEdit })
+    const { body } = await other.post('export', { name })
+    assert.deepEqual(body.entries[7], { uid: 7, content: 'parent content', comment: 'child comment' })
+  })
 }
 
 test('independent gateway processes merge disjoint fields and reject replaced books', { timeout: 12000 }, async t => {

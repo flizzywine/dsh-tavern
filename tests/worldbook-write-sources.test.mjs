@@ -8,6 +8,38 @@ import { createResourceGraph } from '../tavern-plugin/lib/domain/resource-graph.
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 
+test('workbench can use both ends of a catalog exceeding 1,024 books', async () => {
+  const document = JSON.stringify({ entries: {} })
+  const files = new Map(Array.from({ length: 1025 }, (_, index) => [`worldbooks/book-${index}.json`, document]))
+  const library = createWorldBookLibrary({
+    resources: {
+      list: async () => [...files.keys()],
+      readText: async path => files.get(path),
+      metadata: async path => files.has(path) ? { updatedAt: 1200 } : undefined,
+    },
+    cards: { listPaths: async () => [] },
+    normalizePath: normalizeResourcePath,
+    async renameStandalone(path, name) {
+      const target = `worldbooks/${name}`
+      files.set(target, files.get(path))
+      files.delete(path)
+      return { path: target }
+    },
+    async removeStandalone(path) {
+      return { removed: files.delete(path) ? path : undefined }
+    },
+  })
+  const rpc = createResourceHandlers({ worldBooks: library })
+  const { standalone } = await library.catalog()
+  assert.equal(standalone.length, 1025)
+  const first = standalone[0], last = standalone.at(-1)
+  const removed = await rpc.deleteWorldBook({ source: first, expectedRevision: first.revision })
+  assert.equal(removed.removed, first.path)
+  const renamed = await rpc.renameResource({ path: last.path, name: 'renamed.json', expectedRevision: last.revision })
+  assert.equal(renamed.resource.path, 'worldbooks/renamed.json')
+  assert.equal(files.size, 1024)
+})
+
 for (const replacement of ['rename back', 'delete and recreate']) {
   for (const action of ['update', 'rename', 'delete']) {
     test(`workbench ${action} rejects the old revision after ${replacement}`, async t => {

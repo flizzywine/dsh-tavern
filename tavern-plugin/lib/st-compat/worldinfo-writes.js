@@ -91,8 +91,8 @@ export function createWorldInfoWrites({
     await storage.createJsonIfAbsent(`${fence}.shared`, true)
   }
 
-  async function readCompatWorld(name) {
-    const read = await storage.readBookFile(compatFilename(name))
+  async function readCompatWorld(name, versioned) {
+    const read = await storage.readBookFile(compatFilename(name), { versioned })
     if (!read) return null
     try {
       return { worldInfo: JSON.parse(read.bytes.toString('utf8')), file: { version: read.version, identity: read.identity } }
@@ -258,12 +258,13 @@ export function createWorldInfoWrites({
       throw Object.assign(new Error('请先将资料库中的同名世界书绑定到本局'), { status: 409 })
     }
     const external = loaded?.worldInfo || await getWorldBook?.(name, sessionId)
-    const independent = external ? null : await readCompatWorld(name)
+    const issueReceipt = editor && !getWorldBook
+    const independent = external ? null : await readCompatWorld(name, issueReceipt)
     const world = external || independent?.worldInfo
     if (!world) return null
     const doc = { ...normalizeWorldInfoPayload(world) }
     delete doc._dshReadVersion
-    if (editor && !getWorldBook) {
+    if (issueReceipt) {
       doc._dshReadVersion = versions.remember(sessionId, name, loaded || { ...independent, afterCopy, readAt })
     }
     return doc

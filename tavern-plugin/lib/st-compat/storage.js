@@ -1,6 +1,7 @@
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 
 // Gateways serving the same on-disk resources must share the file queue.
 const writeQueues = new Map()
@@ -463,7 +464,7 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
     return withFileLock(lockPath, () => work(lockPath), areaWriteQueues)
   }
 
-  function withAreaMutation(area, work, options) {
+  function withAreaMutation(area, work, { createArea, waitForWriter = false } = {}) {
     // One OS lock covers both names of a rename, including filesystem aliases.
     // Version reads in the mutation use stat directly without taking another lock.
     return withAreaQueue(area, async lockPath => {
@@ -471,14 +472,21 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
       const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
       const connection = new DatabaseSync(lockPath)
       try {
-        try {
-          connection.exec('BEGIN IMMEDIATE')
-        } catch (error) {
-          if (error.errcode === 5) { // SQLITE_BUSY
+        const deadline = performance.now() + 1000
+        for (;;) {
+          try {
+            connection.exec('BEGIN IMMEDIATE')
+            break
+          } catch (error) {
+            if (error.errcode !== 5) throw error // SQLITE_BUSY
+            if (waitForWriter && performance.now() < deadline) {
+              // Let the local HTTP server continue while another process publishes.
+              await delay(20)
+              continue
+            }
             const message = area === 'worldinfo' ? '另一个网关正在修改世界书，请重试' : 'Another gateway is updating chats, please retry'
             throw Object.assign(new Error(message), { status: 409 })
           }
-          throw error
         }
         const result = await work(connection)
         if (area === 'worldinfo') connection.exec('PRAGMA busy_timeout=1000; COMMIT')
@@ -486,7 +494,7 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
       } finally {
         connection.close()
       }
-    }, options)
+    }, { createArea })
   }
 
   async function deleteBinary(area, relPath, { check, guardPath, expectedVersion, expectedIdentity, onDelete } = {}) {
@@ -628,21 +636,19 @@ export function createStCompatStorage({ dataRoot, promoteFile = rename }) {
     updateJson,
     readBinary,
     binaryVersion: (area, relPath) => fileVersion(resolveAreaPath(area, relPath)),
-    async readBookFile(relPath) {
-      // Wait for this process to attach its identity to the promoted file.
-      // Other processes can still read the published file while a writer holds the OS lock.
-      return withAreaQueue('worldinfo', async lockPath => {
+    async readBookFile(relPath, { versioned = true } = {}) {
+      if (!versioned) {
+        return withAreaQueue('worldinfo', async () => {
+          const bytes = await readBinary('worldinfo', relPath)
+          return bytes && { bytes }
+        })
+      }
+      // A writer can publish the JSON before committing its identity. Hold
+      // the same area lock across both reads before issuing an edit receipt.
+      return withAreaMutation('worldinfo', async connection => {
         const read = await readBinary('worldinfo', relPath, { versioned: true })
-        if (!read) return null
-        if (!await fileVersion(lockPath)) return { ...read, ...bookVersion(null, read.version) }
-        const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
-        const connection = new DatabaseSync(lockPath, { readOnly: true })
-        try {
-          return { ...read, ...bookVersion(connection, read.version) }
-        } finally {
-          connection.close()
-        }
-      })
+        return read && { ...read, ...bookVersion(connection, read.version) }
+      }, { waitForWriter: true })
     },
     withBookQueue: work => withAreaQueue('worldinfo', work, { createArea: true }),
     writeBinary,
