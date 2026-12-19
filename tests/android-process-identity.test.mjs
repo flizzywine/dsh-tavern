@@ -6,9 +6,9 @@ import { resolveBindHost, DEFAULT_BIND_HOST } from '../bin/service-address.mjs'
 import { sourceFunction } from './fixtures/source-function.mjs'
 
 const source = readFileSync(new URL('../bin/service-lifecycle.mjs', import.meta.url), 'utf8')
-const alive = sourceFunction(source, 'isProcessAlive')
+const stopSource = readFileSync(new URL('../bin/service-stop.mjs', import.meta.url), 'utf8')
 const state = sourceFunction(source, 'serviceState')
-const stop = sourceFunction(source, 'stopPermissionMessage') + sourceFunction(source, 'stopService')
+const stop = ['stopPermissionMessage', 'stopOwnedService'].map(name => sourceFunction(stopSource, name)).join('\n') + sourceFunction(source, 'stopService')
 const denied = () => { throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' }) }
 
 function sandbox(identity, portOpen = false, host = 'android') {
@@ -16,14 +16,14 @@ function sandbox(identity, portOpen = false, host = 'android') {
   const record = { pid: 27035, source: '/tavern', profile: 'tavern' }
   const context = { process: { platform: 'linux', kill(_pid, signal) { if (signal) signals++; denied() } },
     resolveBindHost, DEFAULT_BIND_HOST, CLI_HOST: DEFAULT_BIND_HOST, fetch,
-    RUNTIME_HOST: host, SOURCE_ROOT: '/tavern', PROFILE: 'tavern', CLI_PORT: 3088,
+    RUNTIME_HOST: host, DSH_ROOT: '/root/.dsh-tavern', SOURCE_ROOT: '/tavern', PROFILE: 'tavern', CLI_PORT: 3088,
     PID_FILE: '/root/.dsh-tavern/logs/tavern.pid.json',
     readPidRecord: () => record, removePidRecord: () => removed++,
     inspectRecordedProcess: () => identity, isPortOpen: async () => portOpen,
     isServiceReady: async () => portOpen, findLegacyService: () => null,
     verifyProfile() {}, console: { log() {} }, sleep: async () => {} }
   vm.createContext(context)
-  vm.runInContext(alive + state + stop, context)
+  vm.runInContext(state + stop, context)
   return { context, counts: () => ({ removed, signals }) }
 }
 

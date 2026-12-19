@@ -19,6 +19,7 @@ const { FRONTEND_BOOTSTRAP_FILE, FRONTEND_BOOTSTRAP_VERSION } = await import('..
 test.after(() => rmSync(home, { recursive: true, force: true }))
 
 const lifecycleSource = readFileSync(new URL('../bin/service-lifecycle.mjs', import.meta.url), 'utf8')
+const stopSource = readFileSync(new URL('../bin/service-stop.mjs', import.meta.url), 'utf8')
 const created = '2026-12-19T12:00:00.000Z'
 const record = { pid: 41321, port: 3087, profile: 'tavern', bindHost: '127.0.0.1',
   startedAt: '2026-12-19T12:00:00.450Z', startToken: created }
@@ -76,8 +77,8 @@ for (const platform of ['win32', 'darwin']) {
         resolveBindHost(value) { return value }, DEFAULT_BIND_HOST: '127.0.0.1',
         isPortOpen: async () => false, console: { log() {} }, PID_FILE: '/fixture/tavern.pid.json',
       })
-      vm.runInContext(['unverifiedService', 'stopService'].map(name => sourceFunction(lifecycleSource, name)).join('\n'), sandbox)
-      const result = vm.runInContext('stopService({ onlyRecorded: true })', sandbox)
+      vm.runInContext(['unverifiedService', 'stopOwnedService', 'stopRecordedService'].map(name => sourceFunction(stopSource, name)).join('\n'), sandbox)
+      const result = vm.runInContext("stopRecordedService({ home: '/fixture', host: 'cli', pidFile: PID_FILE, fallbackPort: 3081 })", sandbox)
       if (expected instanceof RegExp) await assert.rejects(result, expected)
       else assert.equal(await result, expected)
       assert.equal(terminationCount, expected === true ? 1 : 0)

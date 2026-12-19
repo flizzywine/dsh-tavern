@@ -1487,8 +1487,7 @@ $InstallationStateModuleSource = @'
 'use strict'
 // Dependency-free installation ownership, also embedded in standalone bootstraps.
 // An abandoned lock is reclaimed only when every recorded writer (owner and
-// registered stage processes) is gone, or after an idle period longer than any
-// supervised stage may run. Otherwise a closed window locks the user out forever.
+// registered stage processes) is gone. An idle lock can still have a live writer.
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -1499,8 +1498,6 @@ const failure = (code, message, extra = {}) => Object.assign(new Error(message),
 const lockPath = dshHome => path.join(path.resolve(dshHome), LOCK_NAME)
 const desktopPublishGate = lockDir => path.join(lockDir, 'desktop-publish')
 const uncertain = lockDir => ({ lockDir, state: 'uncertain', unsafeToRetry: true })
-// Longer than the whole supervised update (30 minutes), which refreshes progress per stage.
-const STALE_IDLE_MS = 60 * 60 * 1000
 // A dead owner may have just spawned descendants that registered nothing yet.
 const DEAD_OWNER_GRACE_MS = 60 * 1000
 // The launch helper may take time to report the detached updater's PID.
@@ -1674,7 +1671,8 @@ function recordedPids(lockDir, owner) {
       if (/^(\d+|supervisor)\.json$/.test(name)) {
         try {
           const pid = JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8')).pid
-          if (Number.isSafeInteger(pid) && pid > 1) pids.add(pid)
+          if (!Number.isSafeInteger(pid) || pid <= 1) return null
+          pids.add(pid)
         } catch (error) { if (error.code !== 'ENOENT') return null }
       }
     }
@@ -1685,7 +1683,10 @@ function recordedPids(lockDir, owner) {
   for (const stage of topEntries) {
     if (/^(\d+|supervisor)\.json$/.test(stage)) continue
     let info
-    try { info = fs.lstatSync(path.join(base, stage)) } catch { continue }
+    try { info = fs.lstatSync(path.join(base, stage)) } catch (error) {
+      if (error.code === 'ENOENT') continue
+      return null
+    }
     if (!info.isDirectory()) continue
     if (readDirectory(path.join(base, stage)) === null) return null
   }
@@ -1707,9 +1708,8 @@ function staleReason(lockDir, owner, now = Date.now()) {
     if (Number.isSafeInteger(owner.launcherPid) && owner.launcherPid > 1) return alive(owner.launcherPid) ? '' : 'launcher-exited'
     return idle >= RESERVATION_GRACE_MS ? 'launcher-unrecorded' : ''
   }
-  if (idle > STALE_IDLE_MS) return 'idle'
   // A finished owner spawns nothing more; its stage processes register before running.
-  if (!owner?.ownerDone && idle < DEAD_OWNER_GRACE_MS) return ''
+  if (!owner.ownerDone && (!Number.isSafeInteger(owner.pid) || owner.pid <= 1 || idle < DEAD_OWNER_GRACE_MS)) return ''
   const pids = recordedPids(lockDir, owner)
   return pids && (pids.size > 0 || owner?.ownerDone) && [...pids].every(pid => !alive(pid)) ? 'writers-exited' : ''
 }
@@ -1724,7 +1724,7 @@ function reclaimStale(dshHome, owner) {
       const reason = staleReason(lockDir, current)
       if (!reason) return false
       detachLock(lockDir, 'stale', () => assertOwner(dshHome, owner.attemptId, owner.generation))
-      const detail = { idle: '超过 1 小时无进展', 'launcher-exited': '更新进程未开始安装就已退出', 'launcher-unrecorded': '更新进程未开始安装且未登记 PID' }
+      const detail = { 'launcher-exited': '更新进程未开始安装就已退出', 'launcher-unrecorded': '更新进程未开始安装且未登记 PID' }
       process.stderr.write(`已清理残留的安装锁（${detail[reason] || '原安装进程均已退出'}）：${lockDir}\n`)
       return true
     }, 0)
@@ -2669,7 +2669,7 @@ try {
         if ([IO.File]::ReadAllText($env:DSH_TAVERN_PUBLISH_GATE) -ne 'publish') { throw '桌面未能退出，尚未切换 Profile。' }
       } elseif ($env:DSH_TAVERN_LATE_PUBLISH -ne '1' -and (Test-Path $OldLauncher)) {
         if ($InstallHost -eq 'cli') {
-          $StopOutput = @(& node (Join-Path $SourceDir.FullName 'bin\dsh-tavern.mjs') stop --host cli --recorded-only)
+          $StopOutput = @(& node (Join-Path $SourceDir.FullName 'bin\stop-recorded-cli.mjs') $DshRoot)
           Assert-LastCommand '无法安全停止现有 Tavern CLI 服务，尚未切换版本。'
           $StoppedPreviousCli = $StopOutput -contains 'DSH Tavern 已停止。'
         }
@@ -2704,7 +2704,7 @@ try {
   else {
     $OldLauncher = Join-Path $AppDir 'bin\dsh-tavern.mjs'
     if ($InstallHost -eq 'cli' -and (Test-Path $OldLauncher)) {
-      & node (Join-Path $SourceDir.FullName 'bin\dsh-tavern.mjs') stop --host cli --recorded-only
+      & node (Join-Path $SourceDir.FullName 'bin\stop-recorded-cli.mjs') $DshRoot
       Assert-LastCommand '无法安全停止现有 Tavern CLI 服务。'
     }
 

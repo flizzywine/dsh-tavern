@@ -27,7 +27,7 @@ const CHECKED_MANIFEST_FILE = 'checked-manifest.json'
 const RELEASE_FILE = '.dsh-tavern-release.json'
 const UPDATE_SOURCES = new Set(['auto', 'github', 'cdn'])
 const RUNNING_TIMEOUT_MS = 15 * 60 * 1000
-// Matches the installation lock's stale-idle limit.
+// Present stalled progress separately from proof that the installation stopped.
 const ORPHAN_RECORD_MS = 60 * 60 * 1000
 const COMPARE_URL = 'https://api.github.com/repos/flizzywine/dsh-tavern/compare'
 const execFileAsync = promisify(execFile)
@@ -554,7 +554,7 @@ export function createApplicationUpdater(options) {
       if (notAdopted) record('updater.notadopted', { attemptId: owner.attemptId, launcherPid: owner.launcherPid, reservedForMs: now() - (Number(owner.startedAt) || now()) })
       const interrupted = { phase: 'failed', attemptId: owner.attemptId, repairRequired: true, repairSince: now(), host: await host(), failedAt: now(),
         error: notAdopted ? '更新进程启动后没有开始安装就退出了，已解除安装锁。可以重试；仍失败时请从外部终端运行安装命令。'
-          : '上次更新已中断（安装进程均已退出或超过 1 小时无进展），已解除安装锁，可以修复安装。' }
+          : '上次更新已中断，已解除残留安装锁，可以修复安装。' }
       await writeStatus(interrupted, { expectedAttemptId: current?.attemptId })
       return { ...interrupted, ...identity }
     }
@@ -887,11 +887,11 @@ export function createApplicationUpdater(options) {
         running.pid = childPid
         await writeStatus(value => ({ ...value, pid: childPid }), { attemptId, expectedAttemptId: attemptId, onlyIf: value => value?.phase === 'running' && !value?.supervisorReady })
       }
-      // An updater that dies before adopting the reservation otherwise leaves a pid:0
-      // lock that only the 1-hour idle limit clears; with its PID, status reclaims it.
+      // Record the updater PID so status can recover an unadopted reservation
+      // as soon as the launcher is known to have exited.
       record('updater.launched', { launcherPid, execPath, electronNode: Boolean(process.versions.electron) })
       if (Number.isSafeInteger(launcherPid) && launcherPid > 1) {
-        // Already adopted, or the lock is momentarily busy: the idle limit still applies.
+        // Adoption may have rotated the reservation's generation already.
         try { lease.update({ launcherPid }) } catch {}
       }
     } catch (error) {

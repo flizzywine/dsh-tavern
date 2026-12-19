@@ -280,7 +280,7 @@ test('a lock whose owner and recorded stage processes all exited is reclaimed', 
   successor.release()
 })
 
-test('a lock with a live recorded writer stays busy until it is idle past the stale limit', async t => {
+test('a lock with a live recorded writer stays busy after an hour and is reclaimed when the writer exits', async t => {
   const dshHome = home(t)
   const exited = await child('')
   const abandoned = acquireInstallation({ dshHome, pid: exited.pid })
@@ -290,6 +290,9 @@ test('a lock with a live recorded writer stays busy until it is idle past the st
   age(abandoned.lockDir, 5 * 60 * 1000)
   assert.throws(() => acquireInstallation({ dshHome }), error => error.code === 'INSTALLATION_BUSY' && error.message.includes(abandoned.lockDir))
   age(abandoned.lockDir, 2 * 60 * 60 * 1000)
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  assert.equal(readInstallation(dshHome).generation, abandoned.owner.generation)
+  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: exited.pid, ancestors: [] }))
   const successor = acquireInstallation({ dshHome })
   assert.equal(successor.created, true)
   successor.release()
@@ -301,6 +304,20 @@ test('a fresh lock with a dead owner is not reclaimed during the startup grace p
   const owner = acquireInstallation({ dshHome, pid: exited.pid })
   assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
   assert.equal(readInstallation(dshHome).attemptId, owner.attemptId)
+})
+
+test('an old lock with incomplete writer evidence requires recovery', async t => {
+  const dshHome = home(t)
+  const exited = await child('')
+  const abandoned = acquireInstallation({ dshHome, pid: exited.pid })
+  const stage = path.join(abandoned.lockDir, 'processes', 'interrupted-stage')
+  fs.mkdirSync(stage, { recursive: true })
+  const registration = path.join(stage, `${exited.pid}.json`)
+  writeFileSync(registration, '{}')
+  age(abandoned.lockDir, 2 * 60 * 60 * 1000)
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  writeFileSync(registration, JSON.stringify({ pid: exited.pid }))
+  acquireInstallation({ dshHome }).release()
 })
 
 test('an interrupted bootstrap whose shell is still open is reclaimed once its stages exited', async t => {
@@ -323,7 +340,7 @@ test('a retained lock without ownerDone still treats a live owner as a writer', 
   const dshHome = home(t)
   const owner = acquireInstallation({ dshHome, pid: process.pid })
   owner.retain('nested profile cleanup unverified')
-  age(owner.lockDir, 5 * 60 * 1000)
+  age(owner.lockDir, 2 * 60 * 60 * 1000)
   assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
 })
 
