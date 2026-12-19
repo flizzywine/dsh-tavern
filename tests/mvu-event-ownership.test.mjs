@@ -41,6 +41,26 @@ test('卡片重载后只接受新生命周期的就绪状态，初始化与结�
   assert.deepEqual(settled.context.messages[0].variables, after)
 })
 
+test('派发时页面已换代，延迟诊断不能把新页面记为旧结算已就绪', async () => {
+  const gate = createTavernScriptDispatch()
+  gate.touch('s', 'browser', true, '', 2)
+  let deferred
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat: async () => ({ id: 'c', sessionId: 's', mode: 'story', cardPath: 'card', mvu: { enabled: true }, tavernHelperLifecycleRevision: 2,
+      messages: [{ role: 'assistant', text: '正文', swipeId: 0, swipes: ['正文'], variables: [{ stat_data: {}, schema: {} }] }] }),
+    writeChat: assert.fail, readCard: async () => ({}), worldBooks: { bound: async () => null }, scriptDispatch: gate,
+    diagnostics: { record(sessionId, row) {
+      if (row.stage === 'runtime-dispatch') gate.touch(sessionId, 'browser', true, '', 3)
+      if (row.stage === 'runtime-deferred') deferred = row.availability
+    } }
+  })
+  const result = await adapter.settleMvuUpdate({ durable: true, operationId: 'op', sessionId: 's', messageId: 0, swipeId: 0,
+    expectedLifecycleRevision: 2, command: '<UpdateVariable/>' })
+  assert.equal(result.deferredReason, 'delivery-interrupted')
+  assert.equal(deferred.lifecycleRevision, 3)
+  assert.equal(deferred.ready, false)
+})
+
 test('真实 Helper 异步 MESSAGE_RECEIVED 回调携带结算身份，回执丢失重放不会重复修改变量', async () => {
   const chat = { id: 'c', sessionId: 's', mode: 'story', cardPath: 'card', mvu: { enabled: true }, tavernHelperLifecycleRevision: 2,
     messages: [{ role: 'assistant', text: '正文', swipeId: 0, swipes: ['正文'], variables: [{ stat_data: { hp: 10 }, schema: {} }] }] }
