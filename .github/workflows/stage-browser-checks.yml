@@ -10,6 +10,7 @@ on:
       - 'patches/**'
       - 'bin/build-tavern-client.mjs'
       - 'tavern-plugin/packages/dsh-tavern-stage/**'
+      - 'tavern-plugin/packages/dsh-tavern-plot-compass/**'
       - 'tavern-plugin/packages/dsh-asset-library/**'
       - 'tavern-plugin/packages/dsh-presentation-protocol/**'
       - 'tavern-plugin/src/client/**'
@@ -19,6 +20,8 @@ on:
       - 'tavern-plugin/lib/domain/stage-*.cjs'
       - 'tavern-plugin/lib/domain/pack-avatar.cjs'
       - 'tests/fork-stage-figure-video-scene-browser.test.mjs'
+      - 'tests/stage-asset-preview-browser.test.mjs'
+      - 'tests/plot-compass-session-browser.test.mjs'
       - 'tests/fixtures/browser-react.mjs'
       - 'tests/fixtures/stage-video/**'
       - 'tests/helpers/**'
@@ -48,5 +51,5 @@ jobs:
         run: |
           (sudo grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true) | xargs -r sudo rm -f
           pnpm exec playwright install --with-deps chromium --only-shell
-      - name: Create a Pixi stage and render figures in headless Chromium
-        run: node --test tests/fork-stage-figure-video-scene-browser.test.mjs
+      - name: Check the stage and plot compass in headless Chromium
+        run: node --test tests/fork-stage-figure-video-scene-browser.test.mjs tests/stage-asset-preview-browser.test.mjs tests/plot-compass-session-browser.test.mjs

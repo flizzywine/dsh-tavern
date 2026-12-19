@@ -792,16 +792,29 @@ function pcMergeStatePayload(prev, data) {
 function usePlotCompassState(ui, gameId) {
   const id = gameId ? String(gameId) : ''
   const [state, setState] = useState(pcInitialPanelState)
+  const readStateRef = pcUseRef(null)
 
   useEffect(() => {
     if (!ui || !id) { setState(pcInitialPanelState()); return }
     let cancelled = false
+    let request = 0
     const applyPayload = data => {
       if (!cancelled && data && typeof data === 'object') setState(prev => pcMergeStatePayload(prev, data))
     }
-    pcCall(ui, 'plot-compass:state', { gameId: id }).then(applyPayload).catch(() => {
-      if (!cancelled) setState(prev => ({ ...prev, loaded: true }))
-    })
+    const readState = async () => {
+      const ownRequest = ++request
+      try {
+        const data = await pcCall(ui, 'plot-compass:state', { gameId: id })
+        if (cancelled || ownRequest !== request) return null
+        applyPayload(data)
+        return data
+      } catch {
+        if (!cancelled && ownRequest === request) setState(prev => ({ ...prev, loaded: true }))
+        return null
+      }
+    }
+    readStateRef.current = readState
+    void readState()
     const unsubState = typeof ui.watchState === 'function' ? ui.watchState(id, 'compass', applyPayload) : null
     const unsubChatStream = typeof ui.watchState === 'function'
       ? ui.watchState(id, 'chat-stream', streamData => {
@@ -813,23 +826,18 @@ function usePlotCompassState(ui, gameId) {
           if (typeof turnState.turn === 'number') {
             setState(prev => ({ ...prev, latestAssistantTurn: Math.max(prev.latestAssistantTurn || 0, Number(turnState.turn) || 0) }))
           }
-          if (turnState.settled) pcCall(ui, 'plot-compass:state', { gameId: id }).then(applyPayload).catch(() => {})
+          if (turnState.settled) void readState()
         }) : null
     return () => {
       cancelled = true
+      readStateRef.current = null
       if (typeof unsubState === 'function') unsubState()
       if (typeof unsubChatStream === 'function') unsubChatStream()
       if (typeof unsubTurn === 'function') unsubTurn()
     }
   }, [ui, id])
 
-  const refresh = () => {
-    if (!ui || !id) return Promise.resolve(null)
-    return pcCall(ui, 'plot-compass:state', { gameId: id }).then(data => {
-      if (data && typeof data === 'object') setState(prev => pcMergeStatePayload(prev, data))
-      return data
-    }).catch(() => null)
-  }
+  const refresh = () => readStateRef.current?.() ?? Promise.resolve(null)
 
   return { state, setState, refresh }
 }
