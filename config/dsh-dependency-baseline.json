@@ -209,9 +209,6 @@
   "tavern-plugin/lib/settings-config.js": [
     "@deepseek-ai/schemastery"
   ],
-  "tavern-plugin/lib/tools/attachments.js": [
-    "@deepseek-ai/dsh-tools"
-  ],
   "tavern-plugin/lib/tools/card-cover.js": [
     "@deepseek-ai/dsh-tools"
   ],
