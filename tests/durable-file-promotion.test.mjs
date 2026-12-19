@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import fsPromises from 'node:fs/promises'
 import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
 import { promisify } from 'node:util'
 import os from 'node:os'
 import path from 'node:path'
@@ -54,6 +56,7 @@ test('旧版文件锁保留，空目录可回收，存活进程的锁不按年�
   await writeFile(lock, previous)
   await assert.rejects(promotion.write(target, 'blocked'), { code: 'DSH_TAVERN_WRITE_CONFLICT' })
   assert.equal(await readFile(lock, 'utf8'), previous)
+  await assert.rejects(readFile(target), { code: 'ENOENT' })
 
   await rm(lock)
   await mkdir(lock)
@@ -63,7 +66,52 @@ test('旧版文件锁保留，空目录可回收，存活进程的锁不按年�
   await mkdir(lock)
   await writeFile(path.join(lock, `owner-${process.pid}-f`), '')
   await assert.rejects(createDurableFilePromotion().write(target, 'blocked'), { code: 'DSH_TAVERN_WRITE_CONFLICT' })
+  assert.deepEqual(await readdir(lock), [`owner-${process.pid}-f`])
   assert.equal(await readFile(target, 'utf8'), 'saved')
+})
+
+test('迟到的空锁创建者不能进入另一位属主的写入区', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-file-promotion-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const target = path.join(root, 'card.json'), lock = target + '.write-lock'
+  const beforeMarker = Promise.withResolvers(), resumeMarker = Promise.withResolvers()
+  const winnerEntered = Promise.withResolvers(), releaseWinner = Promise.withResolvers()
+  const write = fsPromises.writeFile
+  let delayedMarker
+  t.mock.method(fsPromises, 'writeFile', async (file, ...args) => {
+    if (path.dirname(file) === lock && delayedMarker === undefined) {
+      delayedMarker = path.basename(file)
+      beforeMarker.resolve()
+      await resumeMarker.promise
+    }
+    return write(file, ...args)
+  })
+  syncBuiltinESMExports()
+  const first = assert.rejects(createDurableFilePromotion().withLock(target, () => {
+    assert.fail('the delayed claimant entered the active writer')
+  }), { code: 'DSH_TAVERN_WRITE_CONFLICT' })
+  let winner
+  try {
+    await Promise.race([beforeMarker.promise, first])
+    winner = createDurableFilePromotion().withLock(target, async () => {
+      winnerEntered.resolve()
+      await releaseWinner.promise
+    })
+    await Promise.race([winnerEntered.promise, winner])
+    const markers = await readdir(lock)
+    assert.equal(markers.length, 1)
+    assert.notEqual(markers[0], delayedMarker)
+    resumeMarker.resolve()
+    await first
+    assert.deepEqual(await readdir(lock), markers)
+  } finally {
+    resumeMarker.resolve()
+    releaseWinner.resolve()
+    await Promise.allSettled([first, winner])
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+  await assert.rejects(readdir(lock), { code: 'ENOENT' })
 })
 
 test('多个进程争抢死属主时，只有一个能进入写入区', { timeout: 10000 }, async t => {

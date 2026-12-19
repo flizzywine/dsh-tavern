@@ -1,15 +1,14 @@
 // Generated from Tavern process lock by build.mjs; do not edit.
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, rename, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const OWNER = /^owner-(\d+)-(?:\d+-)?[0-9a-f-]+$/
-const RENAME_COLLISION = new Set(['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES', 'ENOTDIR', 'EBUSY'])
 
 async function removeEmpty(lock) {
   try { await rmdir(lock) }
   catch (error) {
-    if (!['ENOENT', 'EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error
+    if (!['ENOENT', 'ENOTDIR', 'EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error
   }
 }
 
@@ -19,47 +18,54 @@ function exited(pid) {
   catch (error) { return error.code === 'ESRCH' }
 }
 
-/** Publish the lock with its unique owner already present. Only empty directories can be replaced. */
+// The directory reserves the name without replacing even a legacy file lock.
+// A contender recovering an empty directory may race its creator. A process
+// enters only after observing its own marker as the sole owner; an active
+// owner's marker prevents the directory from being removed.
 export async function acquireProcessDirectoryLock(lock, busy) {
   const marker = `owner-${process.pid}-${randomUUID()}`
-  const staging = `${lock}.staging-${randomUUID()}`
-  await mkdir(staging)
-  let published = false
-  try {
-    await writeFile(join(staging, marker), '', { flag: 'wx' })
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await rename(staging, lock)
-        published = true
-        return async () => {
-          try { await unlink(join(lock, marker)) }
-          catch (error) { if (error.code !== 'ENOENT') throw error; return }
-          await removeEmpty(lock)
-        }
-      } catch (error) {
-        if (!RENAME_COLLISION.has(error.code)) throw error
-        const info = await lstat(lock).catch(error => { if (error.code !== 'ENOENT') throw error })
-        if (info && !info.isDirectory()) throw busy({ legacy: info.isFile() })
-        if (attempt === 2) throw busy()
-        if (!info) continue
-        const names = await readdir(lock).catch(error => { if (error.code !== 'ENOENT') throw error; return [] })
-        if (names.length) {
-          const owner = names.length === 1 && OWNER.exec(names[0])
-          const pid = owner && Number(owner[1])
-          if (!pid || !exited(pid)) throw busy({ pid })
-          // Only unlink the dead owner's marker. A late contender cannot
-          // remove a new owner's non-empty directory.
-          try { await unlink(join(lock, names[0])) }
-          catch (error) { if (error.code !== 'ENOENT') throw error }
-        }
-        await removeEmpty(lock)
-      }
-    }
-  } finally {
-    if (!published) {
-      try { await unlink(join(staging, marker)) }
-      catch (error) { if (error.code !== 'ENOENT') throw error }
-      await removeEmpty(staging)
-    }
+  const markerPath = join(lock, marker)
+  const release = async () => {
+    try { await unlink(markerPath) }
+    catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; return }
+    await removeEmpty(lock)
   }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await mkdir(lock)
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      const info = await lstat(lock).catch(error => { if (error.code !== 'ENOENT') throw error })
+      if (!info) continue
+      if (!info.isDirectory()) throw busy({ legacy: info.isFile() })
+      const names = await readdir(lock).catch(error => {
+        if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error
+        return []
+      })
+      for (const name of names) {
+        const owner = OWNER.exec(name)
+        const pid = owner && Number(owner[1])
+        if (!pid || !exited(pid)) throw busy({ pid })
+      }
+      for (const name of names) {
+        // A late contender may only unlink the marker it read.
+        try { await unlink(join(lock, name)) }
+        catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error }
+      }
+      await removeEmpty(lock)
+      continue
+    }
+    try { await writeFile(markerPath, '', { flag: 'wx' }) }
+    catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error
+      continue
+    }
+    let claimed = false
+    try {
+      const names = await readdir(lock)
+      claimed = names.length === 1 && names[0] === marker
+      if (claimed) return release
+    } finally { if (!claimed) await release() }
+  }
+  throw busy()
 }
