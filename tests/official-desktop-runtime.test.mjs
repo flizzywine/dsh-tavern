@@ -59,6 +59,7 @@ test('explicit desktop configuration takes precedence over a stored portable app
   await writeFile(explicit, '')
   await writeFile(portable, '')
   assert.equal(runtime.discover({ DSH_DESKTOP_APP_EXECUTABLE: explicit }, process.platform, portable), explicit)
+  assert.equal(runtime.discover({ DSH_DESKTOP_APP_EXECUTABLE: root }, process.platform, portable), portable)
   assert.equal(runtime.discover({}, process.platform, portable), portable)
 })
 

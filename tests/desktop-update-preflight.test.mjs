@@ -26,6 +26,14 @@ test('recognizes a freshly correlated official standalone process on its recorde
     { ...live, command: command.replace('127.0.0.1', bindHost) + ' --trusted-host 192.168.1.8:3087' }), { pid: record.pid })
 })
 
+test('a renamed portable desktop still matches its exact executable and bootstrap', async () => {
+  const renamed = executable.replace('DeepSeek Harness.exe', 'Portable.exe')
+  assert.deepEqual(await findStandaloneDesktopService({ dshHome: 'fixture', sourceRoot, executable: renamed,
+    bootstrapFor: () => bootstrap, read: async () => JSON.stringify(record),
+    exec: async () => ({ stdout: JSON.stringify({ ...live, command: command.replace(executable, renamed) }) }),
+  }), { pid: record.pid })
+})
+
 test('no record, no live process, or incomplete information leaves the final guard in charge', async () => {
   let queries = 0
   assert.equal(await probe(null, null, () => { queries++; return { stdout: '{}' } }), null)

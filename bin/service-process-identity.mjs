@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
+import desktopRuntime from './official-desktop-runtime.cjs'
 
 const probeOptions = { encoding: 'utf8', windowsHide: true, timeout: 3000, maxBuffer: 16 * 1024 }
 
@@ -64,11 +65,14 @@ function matchesDesktopService(command, record, { platform, host, home }) {
     const parts = windows ? prefix : prefix.split(' --expose-internals ')
     const [executable, entry] = windows ? [parts[0], parts[2]] : parts
     if (parts.length !== (windows ? 3 : 2) || (windows && parts[1] !== '--expose-internals') ||
-        !paths.isAbsolute(executable || '') || !paths.isAbsolute(entry || '') ||
-        paths.basename(executable).toLowerCase() !== (windows ? 'deepseek harness.exe' : 'deepseek harness')) return false
+        !paths.isAbsolute(executable || '') || !paths.isAbsolute(entry || '')) return false
     // Accept both packed and unpacked installs, even when an old executable has since moved.
     const resources = windows ? paths.join(paths.dirname(executable), 'resources') : paths.resolve(paths.dirname(executable), '../Resources')
-    return ['app.asar', 'app'].some(app => normalize(entry) === normalize(paths.join(resources, app, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')))
+    const bundled = ['app.asar', 'app'].some(app => normalize(entry) === normalize(paths.join(resources, app, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')))
+    if (!bundled) return false
+    // Portable copies can rename the executable. Verify the adjoining host package in that case.
+    return paths.basename(executable).toLowerCase() === (windows ? 'deepseek harness.exe' : 'deepseek harness') ||
+      desktopRuntime.layout(executable, platform).name === '@deepseek-ai/dsh-desktop'
   }
   if (host !== 'cli' || !home) return false
   const runtime = paths.join(home, 'runtime')

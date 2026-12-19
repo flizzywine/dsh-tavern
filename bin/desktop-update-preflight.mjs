@@ -24,7 +24,7 @@ export async function findStandaloneDesktopService({ dshHome, sourceRoot, execut
 
     const exe = windowsPath(executable)
     const bootstrap = windowsPath(bootstrapFor(executable))
-    if (!exe || !bootstrap || !exe.endsWith('\\deepseek harness.exe') ||
+    if (!exe || !bootstrap || !exe.endsWith('.exe') ||
         !bootstrap.endsWith('\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js')) return null
 
     const bindHost = resolveBindHost(record.bindHost)

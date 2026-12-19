@@ -103,6 +103,20 @@ test('Windows CIM probe correlates the start time and command of an isolated CLI
   }
 })
 
+test('a renamed portable service is correlated through its bundled host package', { skip: !['win32', 'darwin'].includes(process.platform) }, () => {
+  const windows = process.platform === 'win32'
+  const bundle = path.join(home, 'portable', ...(windows ? [] : ['Fixture.app', 'Contents']))
+  const executable = path.join(bundle, ...(windows ? ['Portable.exe'] : ['MacOS', 'Portable']))
+  const app = path.join(bundle, windows ? 'resources' : 'Resources', 'app')
+  mkdirSync(app, { recursive: true })
+  writeFileSync(path.join(app, 'package.json'), '{"name":"@deepseek-ai/dsh-desktop"}')
+  const entry = path.join(app, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js')
+  const quote = value => windows ? '"' + value + '"' : value
+  const command = `${quote(executable)} --expose-internals ${quote(entry)} ${suffix}`
+  const stdout = windows ? JSON.stringify({ pid: record.pid, command, created }) : `S Sat Dec 19 12:00:00 2026 ${command}\n`
+  assert.equal(inspectRecordedProcess(record, { host: 'desktop', kill() {}, run: () => ({ status: 0, stdout }) }), 'owned')
+})
+
 test('Windows browser receives the complete HTTP(S) URL and successful bootstrap is persisted once', async t => {
   const webUrl = 'http://127.0.0.1:3087/?token=fixture&view=cards'
   const target = restartBrowserTarget(3087, 'generation', webUrl)

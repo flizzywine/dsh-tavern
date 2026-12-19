@@ -121,7 +121,8 @@ function discover(env = process.env, platform = process.platform, configuredExec
     if (platform === 'darwin') candidates.push(`/Applications/${app}.app/Contents/MacOS/${app}`, path.join(require('node:os').homedir(), `Applications/${app}.app/Contents/MacOS/${app}`));
     if (platform === 'win32' && process.platform !== 'win32') for (const root of [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles]) if (root) candidates.push(path.join(root, app, app + '.exe'));
   }
-  let executable = candidates.find(file => file && fs.existsSync(file));
+  const isFile = file => { try { return typeof file === 'string' && fs.statSync(file).isFile(); } catch { return false; } };
+  let executable = candidates.find(isFile);
   if (!executable && platform === 'win32' && process.platform === 'win32') {
     // Share registry and portable discovery with the standalone Windows installer.
     const script = fs.readFileSync(path.join(__dirname, 'windows-desktop-discovery.ps1'), 'utf8')
@@ -129,7 +130,7 @@ function discover(env = process.env, platform = process.platform, configuredExec
     const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
       { encoding: 'utf8', windowsHide: true, timeout: 5000, env });
     const found = result.status === 0 && result.stdout.trim();
-    if (found && fs.existsSync(found)) executable = found;
+    if (isFile(found)) executable = found;
   }
   if (!executable) throw Error('找不到官方 DeepSeek Harness；请先安装，或用 DSH_DESKTOP_APP_EXECUTABLE 指定程序路径');
   return executable;
