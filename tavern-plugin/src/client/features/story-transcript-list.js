@@ -743,7 +743,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			const templateDisplay = row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey])
 			const userMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0 ? row.absoluteIndex : null
 			const renderedAttachments = typeof renderTavernUserAttachments === 'function' && Array.isArray(row.attachments) && row.attachments.length > 0
-				? renderTavernUserAttachments({ loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot }, row.attachments, 'end')
+				? renderTavernUserAttachments({ sessionId: props.sessionId, loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot }, row.attachments, 'end')
 				: null
 			const showBubble = Boolean(templateDisplay) || userText !== '' || !renderedAttachments
 			return h('article', Object.assign({}, attributes, {

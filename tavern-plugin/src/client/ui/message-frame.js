@@ -774,12 +774,25 @@
 			return { text: texts.join(""), images: images, files: files, rest: rest };
 		}
 
+		function openTavernAttachmentPreview(sessionId, file) {
+			if (!file || typeof window === "undefined" || typeof window.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+			window.dispatchEvent(new CustomEvent("dsh-tavern-open-attachment-preview", {
+				detail: {
+					sessionId: String(sessionId || ""),
+					attachmentId: typeof file.attachmentId === "string" ? file.attachmentId : "",
+					name: String(file.name || "未命名文件"),
+					bytes: file.bytes !== undefined && file.bytes !== null ? Number(file.bytes) : null
+				}
+			}));
+		}
+
 		function renderTavernUserAttachments(props, attachments, align) {
 			const parts = Array.isArray(attachments) ? userContentParts(attachments) : (attachments || { images: [], files: [] });
 			const images = Array.isArray(parts.images) ? parts.images : [];
 			const files = Array.isArray(parts.files) ? parts.files : [];
 			if (images.length === 0 && files.length === 0) return null;
 			const h = React.createElement;
+			const sessionId = props && props.sessionId ? String(props.sessionId) : "";
 			const imageNodes = images.length > 0 ? renderTavernMessageImages(props, images, align || "end") : null;
 			const fileNodes = files.length > 0 ? files.map(function (file, index) {
 				const name = String(file && file.name || "未命名文件");
@@ -789,7 +802,15 @@
 				const icon = typeof DshUi !== "undefined" && DshUi && typeof DshUi.FileTypeIcon === "function"
 					? h(DshUi.FileTypeIcon, { path: name, className: "dsh-tavern-user-file-icon" })
 					: h("span", { className: "dsh-tavern-user-file-icon dsh-tavern-user-file-icon-fallback", "aria-hidden": "true" }, ext || "FILE");
-				return h("span", { key: "file:" + index, className: "dsh-tavern-user-file-card", title: name },
+				const canOpen = Boolean(sessionId && (file && (file.attachmentId || file.name)));
+				return h("button", {
+					key: "file:" + index,
+					type: "button",
+					className: "dsh-tavern-user-file-card",
+					title: canOpen ? ("点击预览 " + name) : name,
+					disabled: !canOpen,
+					onClick: canOpen ? function () { openTavernAttachmentPreview(sessionId, file); } : undefined
+				},
 					icon,
 					h("span", { className: "dsh-tavern-user-file-body" },
 						h("span", { className: "dsh-tavern-user-file-name" }, name),

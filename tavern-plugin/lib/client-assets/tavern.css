@@ -426,7 +426,10 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: 2200; dis
 .dsh-tavern-user-bubble { max-width: 100%; padding: 10px 16px; border-radius: 22px; background: var(--dsw-specific-bubble); color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); overflow-wrap: anywhere; }
 .dsh-tavern-user-attachments { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: min(525px, 82%); }
 .dsh-tavern-user-stack > .dsh-tavern-user-attachments { max-width: 100%; }
-.dsh-tavern-user-file-card { display: inline-flex; align-items: center; gap: 10px; max-width: 260px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-bubble)); color: var(--dsw-alias-label-primary); box-sizing: border-box; }
+.dsh-tavern-user-file-card { display: inline-flex; align-items: center; gap: 10px; max-width: 260px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, var(--dsw-specific-bubble)); color: var(--dsw-alias-label-primary); box-sizing: border-box; text-align: left; font: inherit; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
+.dsh-tavern-user-file-card:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsh-tavern-accent-border, var(--dsw-alias-border-l1, var(--dsw-alias-border-l2))); }
+.dsh-tavern-user-file-card:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: 2px; }
+.dsh-tavern-user-file-card:disabled { cursor: default; }
 .dsh-tavern-user-file-icon { flex: none; width: 24px; height: 24px; color: var(--dsw-alias-label-secondary); }
 .dsh-tavern-user-file-icon-fallback { display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--dsw-alias-interactive-bg-hover); font-size: 9px; font-weight: 600; }
 .dsh-tavern-user-file-body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }

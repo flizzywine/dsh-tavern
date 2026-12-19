@@ -191,6 +191,73 @@ function resolveSessionAttachment(entries, args) {
   return null
 }
 
+/**
+ * 读取当前会话白名单内指定文件附件的文本内容（支持分页）。
+ * 供 `tavern_read_attachment` 工具与前端附件预览 RPC 共用，确保安全边界一致。
+ */
+export async function readSessionAttachmentContent({
+  chat,
+  session,
+  attachments,
+  attachmentId,
+  name,
+  path: rawPath,
+  offset: rawOffset,
+  limit: rawLimit,
+  signal
+} = {}) {
+  const service = typeof attachments === 'function' ? attachments() : attachments
+  const entries = collectSessionFileAttachments({ chat, session, attachments: service })
+  if (entries.length === 0) {
+    throw new Error('本会话没有已上传的文件附件')
+  }
+  const target = resolveSessionAttachment(entries, { attachmentId, name, path: rawPath })
+  if (!target) {
+    throw new Error('未在本会话已上传附件中找到匹配文件（仅允许读取本会话已上传的附件）。\n' + formatAttachmentList(entries))
+  }
+  if (!service || typeof service.readFileStream !== 'function') {
+    throw new Error('当前运行环境未挂载附件读取服务，无法读取附件内容')
+  }
+
+  const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, signal), MAX_FILE_READ_BYTES)
+  if (looksBinary(buffer)) {
+    return {
+      name: target.name,
+      attachmentId: target.attachmentId,
+      bytes: target.bytes,
+      binary: true,
+      totalChars: 0,
+      offset: 0,
+      nextOffset: 0,
+      hasMore: false,
+      truncated: false,
+      text: ''
+    }
+  }
+
+  let fullText = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
+  if (fullText.startsWith('\uFEFF')) fullText = fullText.slice(1)
+
+  const offset = Math.max(0, Number.isFinite(Number(rawOffset)) ? Math.floor(Number(rawOffset)) : 0)
+  const limit = Math.max(200, Math.min(MAX_READ_LIMIT, Number.isFinite(Number(rawLimit)) ? Math.floor(Number(rawLimit)) : DEFAULT_READ_LIMIT))
+  const slice = fullText.slice(offset, offset + limit)
+  const nextOffset = offset + slice.length
+  const hasMore = nextOffset < fullText.length || byteTruncated
+
+  return {
+    name: target.name,
+    attachmentId: target.attachmentId,
+    bytes: target.bytes,
+    binary: false,
+    totalChars: fullText.length,
+    offset,
+    nextOffset,
+    hasMore,
+    truncated: byteTruncated,
+    text: slice
+  }
+}
+
 export function registerAttachmentTools({
   tools,
   chatForSession,
@@ -232,36 +299,29 @@ export function registerAttachmentTools({
         return { content: formatAttachmentList(entries) }
       }
 
-      const target = resolveSessionAttachment(entries, args)
-      if (!target) {
-        throw new Error('未在本会话已上传附件中找到匹配文件（仅允许读取本会话已上传的附件）。\n' + formatAttachmentList(entries))
-      }
+      const result = await readSessionAttachmentContent({
+        chat,
+        session,
+        attachments: service,
+        attachmentId: args?.attachmentId,
+        name: args?.name,
+        path: args?.path,
+        offset: args?.offset,
+        limit: args?.limit,
+        signal: exec?.signal
+      })
 
-      if (!service || typeof service.readFileStream !== 'function') {
-        throw new Error('当前运行环境未挂载附件读取服务，无法读取附件内容')
-      }
-
-      const { buffer, truncated: byteTruncated } = await readStreamUpTo(service.readFileStream(target.ref, exec?.signal), MAX_FILE_READ_BYTES)
-      if (looksBinary(buffer)) {
+      if (result.binary) {
         return {
-          content: `附件「${target.name}」（${formatBytes(target.bytes)}）为二进制文件，当前无法作为纯文本直接读取。`
+          content: `附件「${result.name}」（${formatBytes(result.bytes)}）为二进制文件，当前无法作为纯文本直接读取。`
         }
       }
 
-      let fullText = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
-      if (fullText.startsWith('\uFEFF')) fullText = fullText.slice(1)
-
-      const offset = Math.max(0, Number.isFinite(Number(args?.offset)) ? Math.floor(Number(args.offset)) : 0)
-      const limit = Math.max(200, Math.min(MAX_READ_LIMIT, Number.isFinite(Number(args?.limit)) ? Math.floor(Number(args.limit)) : DEFAULT_READ_LIMIT))
-      const slice = fullText.slice(offset, offset + limit)
-      const nextOffset = offset + slice.length
-      const hasMore = nextOffset < fullText.length || byteTruncated
-
-      const header = `附件：${target.name}（${formatBytes(target.bytes)}，共 ${fullText.length} 字符${byteTruncated ? '以上' : ''}，当前展示 ${offset}–${nextOffset}）`
-      const footer = hasMore
-        ? `\n\n[还有更多内容，可传入 offset=${nextOffset} 继续读取]`
+      const header = `附件：${result.name}（${formatBytes(result.bytes)}，共 ${result.totalChars} 字符${result.truncated ? '以上' : ''}，当前展示 ${result.offset}–${result.nextOffset}）`
+      const footer = result.hasMore
+        ? `\n\n[还有更多内容，可传入 offset=${result.nextOffset} 继续读取]`
         : ''
-      return { content: `${header}\n\n${slice}${footer}` }
+      return { content: `${header}\n\n${result.text}${footer}` }
     }
   }))
 }

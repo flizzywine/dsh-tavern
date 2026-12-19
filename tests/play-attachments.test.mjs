@@ -6,6 +6,7 @@ import { READ_ATTACHMENT_TOOL } from '../tavern-plugin/lib/domain/foreground-too
 import {
   collectSessionFileAttachments,
   hasSessionFileAttachments,
+  readSessionAttachmentContent,
   registerAttachmentTools
 } from '../tavern-plugin/lib/tools/attachments.js'
 import { projectEnvelopeRequest } from '../tavern-plugin/lib/domain/history-tool-call.js'
@@ -227,4 +228,30 @@ test('客户端 userContentParts 与 storyTranscriptPendingRows 正确提取文�
   }])
   assert.equal(next.length, 1)
   assert.deepEqual(next[0].attachments, [{ type: 'file', attachment: fileRef }])
+})
+
+test('readSessionAttachmentContent 供前端预览分页读取且同样隔离跨会话访问', async () => {
+  const text = '第一行\n' + '内容'.repeat(200)
+  const ref = { attachmentId: 'sha256:prev1234', name: 'preview.md', bytes: Buffer.byteLength(text, 'utf8') }
+  const chat = {
+    id: 'c-1',
+    sessionId: 's-1',
+    mode: 'story',
+    messages: [{ role: 'user', inputAttachments: [{ type: 'file', attachment: ref }] }]
+  }
+  const service = {
+    readFileStream: () => streamOf([Buffer.from(text, 'utf8')])()
+  }
+  const page1 = await readSessionAttachmentContent({ chat, attachments: service, attachmentId: ref.attachmentId, offset: 0, limit: 200 })
+  assert.equal(page1.binary, false)
+  assert.equal(page1.name, 'preview.md')
+  assert.equal(page1.offset, 0)
+  assert.equal(page1.nextOffset, 200)
+  assert.equal(page1.hasMore, true)
+  assert.match(page1.text, /^第一行/)
+
+  await assert.rejects(
+    readSessionAttachmentContent({ chat, attachments: service, attachmentId: 'sha256:other' }),
+    /仅允许读取本会话已上传的附件/
+  )
 })
