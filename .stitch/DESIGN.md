@@ -111,69 +111,73 @@ colors:
 
 ## Typography
 
-排版系统针对**中文长篇互动叙事阅读**优化：正文采用高可读性的无衬线字体（`PT Sans` 搭配系统中文回退 `PingFang SC` / `Noto Sans SC`），搭配 `1.65` 的宽松行高与适中的段落间距；叙事标题与欢迎页品牌展示采用 `Noto Serif` 衬线体营造书卷感；Token 计数、变量名与代码块使用 `Source Code Pro`。
+严格沿用原版 `paper.css` 的真实字体栈，不替换品牌与界面字体：
+- **UI 无衬线（`--font-sans`）**：`"Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif`
+- **书卷衬线 / 标题（`--font-serif`）**：`"LXGW WenKai", "Noto Serif SC", "Songti SC", "STSong", "Source Han Serif SC", serif`
+- **等宽数据 / 代码（`--font-mono`）**：`"JetBrains Mono", "SF Mono", "SFMono-Regular", Consolas, monospace`
 
-- **字号约束**：宿主界面最小辅助文字不得低于 `12px`（`label-sm`），长篇叙事正文固定为 `15px`（`body-lg`）以兼顾信息密度与久读不累。
-- **图标系统**：全站统一使用 `Material Symbols Outlined`（`20px` 用于工具栏，`16px` 用于内联芯片与列表项），避免不同线性粗细的图标混用。
+- **品牌资产锁定**：原版 Logo（`tavern-plugin/lib/client-assets/logo.svg`）与“DSH Tavern / 酒馆”品牌锁字保持原样，**严禁替换或重绘**。
+- **字号约束**：将现有 149 种散乱字号收敛为以下有限档位；宿主界面最小辅助文字不得低于 `12px`（`label-sm`），长篇叙事正文固定为 `15px`（`body-lg`）。
+- **图标系统**：统一图标尺寸（`20px` 用于工具栏，`16px` 用于内联芯片与列表项）与描边粗细，避免混用。
 
 ```yaml
 typography:
   display-md:
-    fontFamily: "Noto Serif"
+    fontFamily: "LXGW WenKai, Noto Serif SC, serif"
     fontSize: 36px
     fontWeight: 700
     lineHeight: 44px
     letterSpacing: -0.25px
   display-md-mobile:
-    fontFamily: "Noto Serif"
+    fontFamily: "LXGW WenKai, Noto Serif SC, serif"
     fontSize: 28px
     fontWeight: 700
     lineHeight: 36px
     letterSpacing: -0.25px
   headline-md:
-    fontFamily: "Noto Serif"
+    fontFamily: "LXGW WenKai, Noto Serif SC, serif"
     fontSize: 22px
     fontWeight: 600
     lineHeight: 30px
     letterSpacing: 0px
   title-lg:
-    fontFamily: "PT Sans"
+    fontFamily: "Inter, PingFang SC, sans-serif"
     fontSize: 18px
     fontWeight: 600
     lineHeight: 26px
     letterSpacing: 0px
   title-md:
-    fontFamily: "PT Sans"
+    fontFamily: "Inter, PingFang SC, sans-serif"
     fontSize: 15px
     fontWeight: 600
     lineHeight: 22px
     letterSpacing: 0px
   body-lg:
-    fontFamily: "PT Sans"
+    fontFamily: "Inter, PingFang SC, sans-serif"
     fontSize: 15px
     fontWeight: 400
     lineHeight: 25px
     letterSpacing: 0.1px
   body-md:
-    fontFamily: "PT Sans"
+    fontFamily: "Inter, PingFang SC, sans-serif"
     fontSize: 14px
     fontWeight: 400
     lineHeight: 21px
     letterSpacing: 0.1px
   label-md:
-    fontFamily: "PT Sans"
+    fontFamily: "Inter, PingFang SC, sans-serif"
     fontSize: 13px
     fontWeight: 500
     lineHeight: 18px
     letterSpacing: 0.1px
   label-sm:
-    fontFamily: "PT Sans"
+    fontFamily: "Inter, PingFang SC, sans-serif"
     fontSize: 12px
     fontWeight: 500
     lineHeight: 16px
     letterSpacing: 0.2px
   mono-sm:
-    fontFamily: "Source Code Pro"
+    fontFamily: "JetBrains Mono, SF Mono, monospace"
     fontSize: 12px
     fontWeight: 400
     lineHeight: 16px
