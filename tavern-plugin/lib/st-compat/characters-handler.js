@@ -278,7 +278,9 @@ export function createCharactersHandler({
    */
   async function syncSessionSnapshotAfterWrite({ sessionId, cardPath, preWriteDefinition, postWriteDefinition }) {
     if (!sessionId || typeof chatForSession !== 'function') return { synced: false, reason: 'no-session' }
-    const chat = await chatForSession(sessionId).catch(() => null)
+    // A failed read before the chat write is safe to compensate. A successful
+    // read of a missing or different session permits a library-only save.
+    const chat = await chatForSession(sessionId)
     if (!chat || String(chat.cardPath || '') !== String(cardPath || '')) {
       return { synced: false, reason: 'different-card' }
     }
@@ -325,10 +327,12 @@ export function createCharactersHandler({
       const latest = await chatForSession(sessionId).catch(() => null)
       const sameChat = latest?.id === id && latest.cardPath === cardPath
       const matches = values => values.every(([key, value]) => isDeepStrictEqual(latest[key], value))
-      if (sameChat && latest._storageRevision > revision && matches(fields)) return latest
-      if (sameChat && matches(prior)) return undefined
-      // The chat may have accepted the write before disappearing or advancing.
-      // Undoing the library edit here could undo only one half of a commit.
+      if (sameChat && Number.isSafeInteger(revision)) {
+        if (latest._storageRevision === revision + 1 && matches(fields)) return latest
+        if (latest._storageRevision === revision && matches(prior)) return undefined
+      }
+      // A later edit can restore the prior values after a successful commit.
+      // Without the expected revision, keep the library write and report uncertainty.
       throw Object.assign(new Error('人物卡已保存，本局快照状态无法确认，请重新读取', { cause: error }), {
         code: 'CARD_SNAPSHOT_COMMIT_UNCONFIRMED',
       })
