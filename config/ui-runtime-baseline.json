@@ -26,22 +26,22 @@
             "hasPositiveBox": true
           },
           "btn-default": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgb(255, 255, 255)",
             "color": "rgb(17, 24, 39)",
             "borderTopColor": "rgb(229, 231, 235)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
           "btn-primary": {
-            "display": "block",
-            "backgroundColor": "rgb(255, 255, 255)",
-            "color": "rgb(17, 24, 39)",
-            "borderTopColor": "rgb(229, 231, 235)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "display": "flex",
+            "backgroundColor": "rgb(77, 107, 254)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
@@ -77,10 +77,10 @@
           },
           "mod-cfg-close": {
             "display": "inline-flex",
-            "backgroundColor": "rgba(0, 0, 0, 0)",
-            "color": "rgb(0, 0, 0)",
-            "borderTopColor": "color(srgb 0 0 0 / 0.22)",
-            "borderRadius": "15px",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(229, 231, 235)",
+            "borderRadius": "10px",
             "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
@@ -141,22 +141,22 @@
             "hasPositiveBox": true
           },
           "btn-default": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgb(255, 255, 255)",
             "color": "rgb(17, 24, 39)",
             "borderTopColor": "rgb(229, 231, 235)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
           "btn-primary": {
-            "display": "block",
-            "backgroundColor": "rgb(255, 255, 255)",
-            "color": "rgb(17, 24, 39)",
-            "borderTopColor": "rgb(229, 231, 235)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "display": "flex",
+            "backgroundColor": "rgb(77, 107, 254)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
@@ -192,10 +192,10 @@
           },
           "mod-cfg-close": {
             "display": "inline-flex",
-            "backgroundColor": "rgba(0, 0, 0, 0)",
-            "color": "rgb(0, 0, 0)",
-            "borderTopColor": "color(srgb 0 0 0 / 0.22)",
-            "borderRadius": "15px",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(229, 231, 235)",
+            "borderRadius": "10px",
             "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
@@ -258,22 +258,22 @@
             "hasPositiveBox": true
           },
           "btn-default": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgb(23, 23, 26)",
             "color": "rgb(243, 244, 246)",
             "borderTopColor": "rgb(50, 53, 60)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
           "btn-primary": {
-            "display": "block",
-            "backgroundColor": "rgb(23, 23, 26)",
-            "color": "rgb(243, 244, 246)",
-            "borderTopColor": "rgb(50, 53, 60)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "display": "flex",
+            "backgroundColor": "rgb(107, 133, 255)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
@@ -309,10 +309,10 @@
           },
           "mod-cfg-close": {
             "display": "inline-flex",
-            "backgroundColor": "rgba(0, 0, 0, 0)",
-            "color": "rgb(255, 255, 255)",
-            "borderTopColor": "color(srgb 1 1 1 / 0.22)",
-            "borderRadius": "15px",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(50, 53, 60)",
+            "borderRadius": "10px",
             "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
@@ -373,22 +373,22 @@
             "hasPositiveBox": true
           },
           "btn-default": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgb(23, 23, 26)",
             "color": "rgb(243, 244, 246)",
             "borderTopColor": "rgb(50, 53, 60)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
           "btn-primary": {
-            "display": "block",
-            "backgroundColor": "rgb(23, 23, 26)",
-            "color": "rgb(243, 244, 246)",
-            "borderTopColor": "rgb(50, 53, 60)",
-            "borderRadius": "8px",
-            "fontSize": "12px",
+            "display": "flex",
+            "backgroundColor": "rgb(107, 133, 255)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
           },
@@ -424,10 +424,10 @@
           },
           "mod-cfg-close": {
             "display": "inline-flex",
-            "backgroundColor": "rgba(0, 0, 0, 0)",
-            "color": "rgb(255, 255, 255)",
-            "borderTopColor": "color(srgb 1 1 1 / 0.22)",
-            "borderRadius": "15px",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(50, 53, 60)",
+            "borderRadius": "10px",
             "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
@@ -490,7 +490,7 @@
             "hasPositiveBox": true
           },
           "btn-default": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgba(0, 0, 0, 0)",
             "color": "rgb(204, 120, 92)",
             "borderTopColor": "rgba(204, 120, 92, 0.34)",
@@ -500,7 +500,7 @@
             "hasPositiveBox": true
           },
           "btn-primary": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgba(0, 0, 0, 0)",
             "color": "rgb(204, 120, 92)",
             "borderTopColor": "rgba(204, 120, 92, 0.34)",
@@ -541,10 +541,10 @@
           },
           "mod-cfg-close": {
             "display": "inline-flex",
-            "backgroundColor": "rgba(0, 0, 0, 0)",
-            "color": "rgb(0, 0, 0)",
-            "borderTopColor": "color(srgb 0 0 0 / 0.22)",
-            "borderRadius": "15px",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgba(62, 52, 38, 0.16)",
+            "borderRadius": "10px",
             "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true
@@ -605,7 +605,7 @@
             "hasPositiveBox": true
           },
           "btn-default": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgba(0, 0, 0, 0)",
             "color": "rgb(204, 120, 92)",
             "borderTopColor": "rgba(204, 120, 92, 0.34)",
@@ -615,7 +615,7 @@
             "hasPositiveBox": true
           },
           "btn-primary": {
-            "display": "block",
+            "display": "flex",
             "backgroundColor": "rgba(0, 0, 0, 0)",
             "color": "rgb(204, 120, 92)",
             "borderTopColor": "rgba(204, 120, 92, 0.34)",
@@ -656,10 +656,10 @@
           },
           "mod-cfg-close": {
             "display": "inline-flex",
-            "backgroundColor": "rgba(0, 0, 0, 0)",
-            "color": "rgb(0, 0, 0)",
-            "borderTopColor": "color(srgb 0 0 0 / 0.22)",
-            "borderRadius": "15px",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgba(62, 52, 38, 0.16)",
+            "borderRadius": "10px",
             "fontSize": "13px",
             "zIndex": "auto",
             "hasPositiveBox": true

@@ -2259,10 +2259,10 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
    100%, flex-shrink: 0) and anything taller scrolls here, by wheel, touch and keyboard. */
 .fork-tab-scroll { display: flex; flex-direction: column; flex: 1 1 auto; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .ap-library > .ap-head { align-items: center; }
-.ap-segmented { display: inline-flex; flex: none; padding: 2px; border-radius: 9px; background: var(--fork-hover); }
-.ap-ui .ap-segmented button { min-width: 48px; min-height: 0; height: 26px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.ap-ui .ap-segmented button:hover:not(:disabled) { background: transparent; color: var(--fork-ink); }
-.ap-ui .ap-segmented button[aria-pressed=true] { background: Canvas; background: linear-gradient(var(--fork-surface), var(--fork-surface)), Canvas; color: var(--fork-ink); font-weight: 600; box-shadow: 0 1px 2px #0000001f, 0 0 0 .5px var(--ap-border); }
+.ap-segmented { display: inline-flex; flex: none; padding: 3px; border: 1px solid var(--dsh-ui-border, var(--ap-border)); border-radius: var(--dsh-ui-radius-md, 10px); background: var(--dsh-ui-surface-sunken, var(--fork-hover)); }
+.ap-ui .ap-segmented button { min-width: 48px; min-height: 0; height: 26px; padding: 0 var(--dsh-ui-space-3, 12px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); font-weight: 500; }
+.ap-ui .ap-segmented button:hover:not(:disabled) { border: 0; background: transparent; color: var(--dsh-ui-text, var(--fork-ink)); }
+.ap-ui .ap-segmented button[aria-pressed=true] { border: 0; background: Canvas; background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface)), var(--dsh-ui-surface-lowest, var(--fork-surface))), Canvas; color: var(--dsh-ui-text, var(--fork-ink)); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--dsh-ui-text, currentColor) 10%, transparent); }
 .ap-tabs { display: flex; flex-wrap: wrap; gap: 4px 22px; border-bottom: 1px solid var(--ap-border); }
 .ap-ui .ap-tabs button { position: relative; min-height: 0; height: 36px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
 .ap-ui .ap-tabs button:hover:not(:disabled) { background: transparent; color: var(--fork-ink); }
@@ -2340,20 +2340,23 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-export-state { margin: 8px 0; color: var(--fork-ink-2); }
 .ap-export-pct { font-variant-numeric: tabular-nums; }
 
-/* Controls. */
+/* Controls — aligned with DSH Tavern Button Hierarchy (.stitch/DESIGN.md & docs/specs/ui-architecture.md). */
 .ap-ui button, .ap-file-button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 30px; padding: 0 14px;
-  border: .5px solid var(--ap-border-strong); border-radius: 15px; color: inherit; background: transparent; font: inherit; font-size: var(--fork-fs-body); white-space: nowrap; cursor: pointer;
-  transition: background .15s, color .15s;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 var(--dsh-ui-space-3, 12px);
+  border: 1px solid var(--dsh-ui-border, var(--ap-border-strong)); border-radius: var(--dsh-ui-radius-md, 10px);
+  color: var(--dsh-ui-text, inherit); background: var(--dsh-ui-surface-lowest, transparent);
+  font: inherit; font-size: var(--dsh-ui-fs-sm, var(--fork-fs-body)); font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--dsh-motion-dur-instant, 120ms) ease-out, border-color var(--dsh-motion-dur-instant, 120ms) ease-out, color var(--dsh-motion-dur-instant, 120ms) ease-out;
 }
-.ap-ui button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: not-allowed; }
-.ap-ui button.ap-primary { padding: 0 18px; border-color: transparent; background: var(--dsw-alias-button-primary-fill, CanvasText); color: var(--dsw-alias-label-primary-foreground, Canvas); font-weight: 500; }
-.ap-ui button:hover:not(:disabled), .ap-file-button:hover { background: var(--fork-hover); }
-.ap-ui button.ap-primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill, CanvasText)); }
-.ap-ui button.ap-link { min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.ap-ui button.ap-link:hover:not(:disabled) { color: var(--fork-ink); }
-.ap-ui button.ap-link.is-danger:hover:not(:disabled) { color: var(--ap-error); }
-.ap-ui button.ap-back { min-height: 26px; margin: 0 0 4px -8px; padding: 0 8px; border: 0; border-radius: 6px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
+.ap-ui button:focus-visible, .ap-file-button:focus-visible { outline: 2px solid var(--dsh-ui-accent, var(--fork-accent)); outline-offset: 1px; }
+.ap-ui button:disabled { opacity: var(--dsh-ui-disabled-opacity, 0.45); cursor: not-allowed; }
+.ap-ui button.ap-primary { padding: 0 var(--dsh-ui-space-4, 16px); border-color: transparent; background: var(--dsh-ui-accent, var(--dsw-alias-brand-primary, CanvasText)); color: var(--dsh-ui-on-accent, var(--dsw-alias-brand-text, Canvas)); font-weight: 500; }
+.ap-ui button:hover:not(:disabled), .ap-file-button:hover { background: var(--dsh-ui-hover, var(--fork-hover)); border-color: var(--dsh-ui-border-strong, var(--ap-border-strong)); }
+.ap-ui button.ap-primary:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--dsh-ui-accent, var(--dsw-alias-brand-primary, CanvasText)) 88%, var(--dsh-ui-text, CanvasText)); }
+.ap-ui button.ap-link { min-height: 28px; padding: 0 var(--dsh-ui-space-2, 8px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); }
+.ap-ui button.ap-link:hover:not(:disabled) { border: 0; background: var(--dsh-ui-hover, var(--fork-hover)); color: var(--dsh-ui-text, var(--fork-ink)); }
+.ap-ui button.ap-link.is-danger:hover:not(:disabled) { color: var(--dsh-ui-error, var(--ap-error)); }
+.ap-ui button.ap-back { min-height: 28px; margin: 0 0 4px -8px; padding: 0 var(--dsh-ui-space-2, 8px); border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-2)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); }
 /* the one sub-page header (SubpageHead) — ‹ · title · 「?」 … tools on one 40px
    row, the same on a desktop and a phone. The ‹ hangs in the gutter so the title keeps the content's left edge less the
    glyph; no breadcrumb line, no boxes. A pack opened from a 基础设置 「›」 starts its head with the same ‹. */
@@ -2540,7 +2543,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-modal-scrim[data-leaving="true"]::before { animation: fork-modal-fade-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 /* a dialog that takes focus itself never shows a ring for it. */
 .ap-modal:focus, .ap-modal:focus-visible { outline: none; }
-.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px - var(--fork-safe-top, 0px)); overflow: auto; padding: 22px 24px; border: .5px solid var(--ap-border-strong); border-radius: 14px; background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; box-shadow: 0 18px 60px #0000003d; animation: fork-modal-in 180ms var(--fork-ease); }
+.ap-modal { width: min(720px,100%); max-height: calc(100dvh - 32px - var(--fork-safe-top, 0px)); overflow: auto; padding: 22px 24px; border: 1px solid var(--dsh-ui-border, var(--ap-border-strong)); border-radius: var(--dsh-ui-radius-xl, 18px); background: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface, transparent)), var(--dsh-ui-surface-lowest, var(--fork-surface, transparent))), Canvas; color: var(--dsh-ui-text, var(--fork-ink)); box-shadow: 0 18px 60px #0000003d; animation: fork-modal-in 180ms var(--fork-ease); }
 .ap-modal-scrim[data-leaving="true"] > .ap-modal { animation: fork-modal-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 :root[data-dsh-motion="reduced"] .ap-modal-scrim::before,
 :root[data-dsh-motion="reduced"] .ap-modal { animation: none; }
@@ -2549,7 +2552,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
    (each dialog's own width rule). Delete with the empty first child in Modal (asset-pack-ui.js) once pocket scopes its rules. */
 body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"] { max-width: none !important; }
 .ap-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-.ap-modal > header h2 { font-size: 16px; }
+.ap-modal > header h2 { font-size: var(--dsh-ui-fs-title, 18px); color: var(--dsh-ui-text, var(--fork-ink)); }
 /* 展开大屏 / 放大面板 (ui/frame-sheet.js): the card frame is laid over .dsh-tavern-frame-sheet-body. The scrim is a
    top-layer popover (undo the UA popover box) and starts below the Windows title bar's native window buttons. */
 .dsh-tavern-frame-sheet-scrim[popover] { inset: 0; top: var(--fork-safe-top, 0px); width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; overflow: hidden; color: inherit; }
@@ -3598,7 +3601,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-pack-users { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: var(--fork-fs-meta); }
 .ap-pack-users > span:last-child { max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-pack-row.is-new { border-bottom-color: var(--fork-accent); }
-.ap-ui input.ap-new-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1; min-width: 0; height: 34px; font-size: var(--fork-fs-body); font-weight: 600; }
+.ap-ui .ap-new input.ap-new-input, .ap-ui input.ap-new-input { flex: 1; min-width: 0; height: 34px; font-size: var(--fork-fs-body); font-weight: 600; }
 .ap-ui button.ap-solid-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 30px; padding: 0 14px; border: 0; border-radius: 15px; background: var(--fork-accent-fill, var(--fork-accent)); color: var(--fork-on-accent, #fff); font-size: var(--fork-fs-body); font-weight: 600; }
 .ap-ui button.ap-solid-pill:hover:not(:disabled), .ap-ui button.ap-solid-pill[aria-expanded=true] { background: var(--fork-accent-fill, var(--fork-accent)); opacity: .9; }
 .ap-ui button.ap-solid-pill:disabled { opacity: .45; }
@@ -4042,7 +4045,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui .ap-key button { display: grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fork-ink); opacity: .55; }
 .ap-ui .ap-key button:hover:not(:disabled) { opacity: 1; background: color-mix(in srgb, var(--fork-ink) 10%, transparent); }
 .ap-key .ap-glyph { width: 11px; height: 11px; }
-.ap-ui input.ap-key-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1 1 80px; width: auto; min-width: 80px; min-height: 0; height: 26px; padding: 0 6px; border-color: transparent; background: transparent; font-size: var(--fork-fs-meta); }
+.ap-ui .ap-keys input.ap-key-input, .ap-ui input.ap-key-input { flex: 1 1 80px; width: auto; min-width: 80px; min-height: 0; height: 26px; padding: 0 6px; border-color: transparent; background: transparent; font-size: var(--fork-fs-meta); }
 .ap-ui input.ap-key-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):focus { border-color: var(--fork-accent); }
 .ap-keys > .ap-field-error { flex-basis: 100%; margin: 0; }
 .ap-slider { display: flex; flex: 1; align-items: center; gap: 12px; }
