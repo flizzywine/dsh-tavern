@@ -7172,6 +7172,21 @@ button.fork-mod-manager-open:focus-visible { outline: var(--fork-focus); }
   .fork-mod-list-row { min-height: 48px; }
 }
 
+/* ---------- phone composer row (every Tavern session at ≤767px: card, play, debug view) ----------
+   The owner (12-20, iPhone): the input kept ~60px while the context ring and the full model name sat in the row and the
+   pinned plot compass's tinted circle was pushed under its neighbours. At phone width the composer's model and context
+   controls are reached from the top bar's ⋯ (its last row, `tavern.play.readout`, the same components), so the input
+   gets the row. Scoped to [data-dsh-fork-session]: a host session without Tavern has no ⋯ readout and keeps them. ＋ and
+   send keep their look and gain a 44px reach (a transparent ::after, like the coarse ＋ in tavern.css). */
+@media (max-width: 767px) {
+  [data-dsh-fork-session] [data-composer-card] :is(.fork-metrics, .fork-model-trigger) { display: none !important; }
+  /* The host ＋ is 28px and sits 4px from the card edge: at the phone play control size (36px) its 44px reach still starts on screen. */
+  [data-dsh-fork-session] [data-composer-card] > [class*="_row"] > [class*="_tools"] > button[class*="_add"] { width: 36px; min-width: 36px; height: 36px; }
+  [data-dsh-fork-session] [data-composer-card] :is(button[class*="_add"], button[class*="_primary"]) { position: relative; overflow: visible; }
+  /* Doubled attribute: outranks tavern.css's coarse ＋ reach (inset -6px). */
+  [data-dsh-fork-session] [data-composer-card][data-composer-card] :is(button[class*="_add"], button[class*="_primary"])::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 44px; height: 44px; min-width: 100%; min-height: 100%; transform: translate(-50%, -50%); }
+}
+
 /* ---------- phone play: mobile declutter direction A 「极简游玩」 (phone-play.js) ----------
    Only while <html> has .dsh-fork-phone-play (a play session at ≤767px with the debug view off) and only inside the play
    session: card sessions, the desktop and the debug view are untouched. Host hooks used here (no slot or setting exists):
@@ -7211,8 +7226,10 @@ body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .f
 .fork-phone-more-menu .fork-phone-menu-back { color: var(--fork-ink-2); }
 .dsh-tavern-more-actions > .fork-phone-more-menu .fork-bgm-menu-track { min-width: 0; margin-left: auto; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
 .fork-phone-readout { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 2px 0 0; }
-.dsh-tavern-more-actions > .fork-phone-more-menu .fork-phone-readout button { width: auto; min-width: 0; min-height: 36px; padding: 0 8px; font-weight: 400; color: var(--fork-ink-3); }
-.fork-phone-readout .fork-model-trigger { flex: 0 1 auto; max-width: 62%; }
+.dsh-tavern-more-actions > .dsh-tavern-more-menu .fork-phone-readout button { width: auto; min-width: 0; min-height: 36px; padding: 0 8px; font-weight: 400; color: var(--fork-ink-3); }
+/* The model name takes what the context ring leaves; the menu widens for the row (232px cut 「ChatGPT (chat-latest)」). */
+.fork-phone-readout .fork-model-trigger { flex: 1 1 auto; max-width: none; justify-content: flex-start; }
+.dsh-tavern-more-actions > .dsh-tavern-more-menu:has(> .fork-phone-readout) { width: min(272px, calc(100vw - 24px)); }
 .fork-phone-readout .fork-model-trigger-effort { display: none; }
 .fork-phone-readout .fork-metrics { flex: none; }
 /* readout 槽位未注册任何控件时隐藏占位行及其上方分隔线，避免菜单底部悬空一条线。 */
