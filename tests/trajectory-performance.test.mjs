@@ -622,7 +622,7 @@ test('createForegroundSessionReaper 自动卸载非活跃前台长会话，并�
   uninstall()
 })
 
-for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notification', 'notification with edit', 'rollback notification',
+for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'write notification', 'notification with edit', 'rollback notification',
   'late turn', 'late native turn', 'late saved turn', 'late commit guard', 'two link publication errors',
   'after files guard', 'after SQLite guard', 'after compatible guard', 'after journal guard']) test(`foreground rotation preserves story and leases (${failAt ?? 'success'})`, async t => {
   const native = await loadNativeDshSession()
@@ -830,7 +830,7 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
     getSessionController: () => ({
       async rename(args) { renamed.push(args) }
     }),
-    foregroundSessionReaper: reaper,
+    foregroundSessionReaper: failAt === 'no reaper' ? null : reaper,
     backgroundAgentRunner: { async releaseFor(id) { releasedBg.push(id) } },
     backgroundRetirement: { async retire(id, parent) { retiredBg.push([id, parent]) }, async prune() {} },
     gameFootprint: footprint,
@@ -888,7 +888,7 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
     assert.deepEqual(evicted, [])
     releasedBg.length = 0
   }
-  const result = await rotation.rotate('fg-old')
+  const result = await rotation.rotate('fg-old', { purgeOld: failAt !== 'no reaper' })
   if (afterGuard) {
     assert.match((await lateAdmission)?.message ?? '', /正在换轨/)
     assert.equal(sessionScanState(oldSession).lastTurnEnd, 21)
@@ -899,6 +899,13 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
   assert.equal(result.sessionId, 'fg-new')
   assert.equal(result.reservedTurns, lateTurn ? 22 : 21)
   assert.ok(result.newEventCount < result.previousEventCount)
+
+  if (failAt === 'no reaper') {
+    assert.equal((await registry.resolve('fg-new')).sessionId, 'fg-new')
+    assert.equal(disposedNew, 0)
+    assert.ok(liveSessions.has('fg-new'))
+    return
+  }
 
   // 新轨合法通过 V4 存储校验，保留固定前缀与变量目录，且 surfaceNodes 精简到极少
   const newSession = liveSessions.get('fg-new')

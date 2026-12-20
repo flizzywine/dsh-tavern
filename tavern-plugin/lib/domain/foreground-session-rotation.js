@@ -330,9 +330,9 @@ export function createForegroundSessionRotation({
     } finally {
       try {
         if (createdHandle) {
-          if (mayBeBound && foregroundSessionReaper?.trackHandle) {
+          if (mayBeBound) {
             // Disposing a live frontend handle emits session/removed on DSH.
-            foregroundSessionReaper.trackHandle(createdHandle)
+            foregroundSessionReaper?.trackHandle?.(createdHandle)
           } else {
             try { await createdHandle.dispose() } catch (error) {
               logger.warn?.('dsh-tavern: 释放换轨会话句柄失败', newSessionId, error?.message || error)
