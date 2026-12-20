@@ -168,7 +168,7 @@ function useTavernMobileHeader() {
 	const [mobile, setMobile] = React.useState(tavernMobileHeader);
 	React.useEffect(function () {
 		if (typeof window === "undefined" || !window.matchMedia) return undefined;
-		const query = window.matchMedia("(max-width: 767px)");
+		const query = window.matchMedia(DSH_PHONE_MEDIA_QUERY);
 		const onChange = function () { setMobile(tavernMobileHeader()); };
 		if (query.addEventListener) query.addEventListener("change", onChange);
 		else if (query.addListener) query.addListener(onChange);
@@ -266,7 +266,7 @@ function registerTavernStartPage(ctx, slots) {
 // folds an open panel the same way, and widening it again reopens it. Opening it yourself works as usual. While a
 // full-screen panel is open, the top strip's [data-sidebar-right-toggle] renders as 「‹ 返回」 (tavern.css),
 // paired with compact tabs, a multi-tab overview popover, system back-key (popstate) and fallback right-swipe collapse.
-const TAVERN_PHONE_PANEL_QUERY = "(max-width: 767px)", TAVERN_PHONE_DRAWER_QUERY = "(max-width: 1023px)", TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
+const TAVERN_PHONE_PANEL_QUERY = DSH_PHONE_MEDIA_QUERY, TAVERN_PHONE_DRAWER_QUERY = DSH_TABLET_MEDIA_QUERY, TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
 const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200, TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS = 380;
 const TAVERN_PHONE_SWIPE_LOCK_PX = 8, TAVERN_PHONE_SWIPE_DIST_RATIO = 0.16, TAVERN_PHONE_SWIPE_MIN_PX = 56;
 const TAVERN_PHONE_SWIPE_VELOCITY = 0.45, TAVERN_PHONE_SWIPE_VEL_MIN_DX = 32, TAVERN_PHONE_SWIPE_COOLDOWN_MS = 350;
@@ -1205,7 +1205,7 @@ function registerTavernPhonePanel(ctx) {
 // load, and for a few seconds after, an open bottom panel without a recent tap or key press is collapsed through the
 // panel's own collapse button (the sidebar store has no other write face). Opening a tab into it, or the ⋯ menu's
 // 「底部面板」 (tavernBottomPanel), opens it as usual. Its persisted state follows the host (collapsing is saved).
-const TAVERN_PHONE_BOTTOM_QUERY = "(max-width: 720px)";
+const TAVERN_PHONE_BOTTOM_QUERY = DSH_PHONE_MEDIA_QUERY;
 const tavernBottomPanel = {
  open: sidebar => { try { return sidebar?.getSnapshot()?.state?.bottomOpen === true; } catch (_) { return false; } },
  tabs: sidebar => { try { const root = sidebar?.getSnapshot()?.state?.bottomSplits; const walk = node => !node ? 0 : node.kind === "leaf" ? node.tabs.length : (node.children || []).reduce((n, child) => n + walk(child), 0); return walk(root); } catch (_) { return 0; } },

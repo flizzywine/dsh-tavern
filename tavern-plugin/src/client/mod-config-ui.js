@@ -194,7 +194,7 @@ function useCfgPlacement(pop, p, setPlace, setSheet) {
     (React.useLayoutEffect || React.useEffect)(function () {
         if (typeof window === "undefined") return undefined;
         const update = () => {
-            const narrow = !!(window.matchMedia && window.matchMedia("(max-width: 720px)").matches); setSheet(narrow);
+            const narrow = !!(window.matchMedia && window.matchMedia(DSH_PHONE_MEDIA_QUERY).matches); setSheet(narrow);
             const node = pop.current, rect = p.anchor && p.anchor.getBoundingClientRect ? p.anchor.getBoundingClientRect() : null, frame = p.beside && p.beside.getBoundingClientRect ? p.beside.getBoundingClientRect() : null;
             // `beside`: the editor of a preview hotspot sits beside the whole preview, level with the hotspot.
             const anchor = rect && frame ? { left: frame.left, right: frame.right, top: rect.top, bottom: rect.bottom } : rect;

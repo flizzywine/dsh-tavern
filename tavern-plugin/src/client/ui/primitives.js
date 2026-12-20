@@ -1,6 +1,10 @@
-// Canonical DSH Tavern engine UI primitives & floating placement utility
-// (see docs/specs/ui-architecture.md §3.3).
+// Canonical DSH Tavern engine UI primitives, breakpoints & floating placement utility
+// (see docs/specs/ui-architecture.md §3.3 & §3.4).
 // All visual rules live under `@layer dsh.primitives` in tavern.css using --dsh-ui-* tokens.
+const DSH_VIEWPORT_PHONE_MAX = 767;
+const DSH_VIEWPORT_TABLET_MAX = 1023;
+const DSH_PHONE_MEDIA_QUERY = "(max-width: " + DSH_VIEWPORT_PHONE_MAX + "px)";
+const DSH_TABLET_MEDIA_QUERY = "(max-width: " + DSH_VIEWPORT_TABLET_MAX + "px)";
 
 function placeFloating(anchor, size, view, options) {
     const opts = options || {};

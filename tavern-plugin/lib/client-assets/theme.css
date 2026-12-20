@@ -1408,7 +1408,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .ap-cg-pick-head { padding: 4px 10px 2px; color: var(--fork-ink); font-size: var(--fork-fs-meta); font-weight: 600; letter-spacing: .04em; }
 .ap-cg-pick-option .ap-avatar.is-mini { flex: none; }
 .ap-cg-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fork-inline-pop button.ap-cg-pick-others:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { color: var(--fork-ink-2); }
+.fork-inline-pop button.ap-cg-pick-others { color: var(--fork-ink-2); }
 .ap-cg-pick-others .ap-glyph { flex: none; width: 13px; height: 13px; }
 .ap-cg-pick-count { margin-left: auto; color: var(--fork-ink-3, var(--fork-ink-2)); font-size: var(--fork-fs-meta); }
 .ap-cg-savebar { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 22px; padding: 10px 0; border-top: 1px solid var(--ap-border); background: var(--fk-current-bgSolid, var(--fork-surface, Canvas)); }
@@ -2373,15 +2373,15 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 /* no boxed inputs
    and no underlines — a text value in the panel reads as plain text; hover / focus / ✎ come from the one 「fork inline edit」
    block at the end of this file. Only the search boxes below keep a box. */
-.ap-ui input:not([type=checkbox]):not([type=file]):not([type=color]), .ap-ui select, .ap-ui textarea {
+:where(.ap-ui) :where(input:not([type=checkbox]):not([type=file]):not([type=color]), select, textarea) {
   width: 100%; min-width: 0; max-width: 100%; min-height: 32px; padding: 5px 6px;
-  border: 0; border-radius: 6px; background: transparent; box-shadow: none;
+  border: 0; border-radius: var(--dsh-ui-radius-sm, 6px); background: transparent; box-shadow: none;
   font: inherit; font-size: var(--fork-fs-body); color: inherit; transition: background-color .15s, box-shadow .15s;
 }
 .ap-ui select:focus { outline: none; box-shadow: none; }
 /* Search / filter boxes stay boxes (the pill-shaped .ap-search restyles them further below). */
-.ap-ui :is(input[type=search], .ap-voice-search input):not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { padding: 5px 10px; border: .5px solid var(--ap-border-strong); border-radius: 8px; background: var(--ap-field); }
-.ap-ui :is(input[type=search], .ap-voice-search input):not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):focus { border-color: var(--fork-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fork-accent) 16%, transparent); }
+.ap-ui :is(input[type=search], .ap-voice-search input) { padding: 5px 10px; border: 1px solid var(--dsh-ui-border, var(--ap-border-strong)); border-radius: var(--dsh-ui-radius-md, 10px); background: var(--dsh-ui-surface-lowest, var(--ap-field)); }
+.ap-ui :is(input[type=search], .ap-voice-search input):focus { border-color: var(--dsh-ui-accent, var(--fork-accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsh-ui-accent, var(--fork-accent)) 16%, transparent); }
 .ap-ui input::placeholder, .ap-ui textarea::placeholder { color: var(--ap-ink-3); }
 /* a multi-line text (详情, prompts, director notes) is no box: text on the
    page (the shared inline edit look). */
@@ -2796,13 +2796,13 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-opening-field > .fork-inline-value > * { min-width: 0; max-width: 100%; }
 .ap-opening-section .ap-skin-anchor { max-width: none; }
 .ap-opening-section .ap-skin-trigger .fork-gal-config-theme-art { width: 40px; height: 24px; }
-.ap-ui .fork-inline-field :is(.ap-opening-picker > button.ap-target-button, .ap-opening-add > button.ap-target-button, button.ap-skin-trigger):not([data-fi-a]):not([data-fi-b]) { width: auto; max-width: 100%; height: 32px; min-height: 0; gap: 8px; padding: 0 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--fork-ink); font-size: 13.5px; font-weight: 400; letter-spacing: 0; justify-content: flex-start; }
-.ap-ui .fork-inline-field :is(.ap-opening-picker > button.ap-target-button, .ap-opening-add > button.ap-target-button, button.ap-skin-trigger):not([data-fi-a]):not([data-fi-b]):is(:hover, [aria-expanded=true]) { background: var(--fork-hover); }
-.ap-ui .fork-inline-field .ap-opening-picker.has-art > button.ap-target-button:not([data-fi-a]):not([data-fi-b]) { padding-left: 0; }
+.ap-ui .fork-inline-field :is(.ap-opening-picker > button.ap-target-button, .ap-opening-add > button.ap-target-button, button.ap-skin-trigger) { width: auto; max-width: 100%; height: 32px; min-height: 0; gap: 8px; padding: 0 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--fork-ink); font-size: 13.5px; font-weight: 400; letter-spacing: 0; justify-content: flex-start; }
+.ap-ui .fork-inline-field :is(.ap-opening-picker > button.ap-target-button, .ap-opening-add > button.ap-target-button, button.ap-skin-trigger):is(:hover, [aria-expanded=true]) { background: var(--fork-hover); }
+.ap-ui .fork-inline-field .ap-opening-picker.has-art > button.ap-target-button { padding-left: 0; }
 .fork-inline-field .ap-opening-picker:not(.is-compact) { display: inline-block; max-width: 100%; }
 .fork-inline-field .ap-opening-picker.has-art .ap-opening-picker-value { flex: 0 1 auto; }
-.ap-ui .fork-inline-field .ap-opening-add > button.ap-target-button:not([data-fi-a]):not([data-fi-b]) { color: var(--fork-accent); }
-.ap-ui .fork-inline-field .ap-opening-picker.is-compact > button.ap-target-button:not([data-fi-a]):not([data-fi-b]) { height: 30px; }
+.ap-ui .fork-inline-field .ap-opening-add > button.ap-target-button { color: var(--fork-accent); }
+.ap-ui .fork-inline-field .ap-opening-picker.is-compact > button.ap-target-button { height: 30px; }
 .ap-opening-greeting { display: grid; gap: 4px; min-width: 0; }
 .ap-opening-greeting-meta { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
 .ap-opening-custom { display: inline-flex; flex: none; align-items: center; gap: 2px; }
@@ -3576,10 +3576,10 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-pack-toolbar { display: flex; align-items: center; gap: 4px; margin: 2px 0 8px; }
 .ap-search { position: relative; display: flex; flex: 1; align-items: center; min-width: 0; }
 .ap-search > .ap-glyph { position: absolute; left: 12px; width: 14px; height: 14px; color: var(--ap-ink-3); pointer-events: none; }
-.ap-ui .ap-search > input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { width: 100%; min-height: 0; height: 32px; padding: 0 14px 0 32px; border-color: transparent; border-radius: 16px; background: var(--fork-hover); }
+.ap-ui .ap-search > input { width: 100%; min-height: 0; height: 32px; padding: 0 14px 0 32px; border-color: transparent; border-radius: 16px; background: var(--fork-hover); }
 .ap-ui .ap-search > input { border-color: var(--fork-accent); background: var(--ap-field); }
 .ap-search.is-compact { margin: 4px; }
-.ap-ui .ap-search.is-compact > input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 28px; font-size: var(--fork-fs-body); }
+.ap-ui .ap-search.is-compact > input { height: 28px; font-size: var(--fork-fs-body); }
 .ap-file-item input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .ap-ui .ap-pack-toolbar > button.ap-icon-button { width: 32px; height: 32px; color: var(--fork-ink); }
 .ap-ui .ap-pack-toolbar > button.ap-icon-button:hover:not(:disabled) { background: var(--fork-hover); }
@@ -3734,7 +3734,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-target-plus { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--fork-accent-soft); color: var(--fork-accent); }
 .ap-target-plus .ap-glyph { width: 13px; height: 13px; }
 .ap-target-new { display: flex; align-items: center; gap: 6px; padding: 4px; }
-.ap-ui .ap-target-new input.ap-new-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 30px; font-size: var(--fork-fs-body); }
+.ap-ui .ap-target-new input.ap-new-input { height: 30px; font-size: var(--fork-fs-body); }
 .ap-target-list { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--ap-border); }
 .ap-file-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 12px; border-radius: 6px; color: var(--fork-ink); font-size: var(--fork-fs-body); cursor: pointer; }
 .ap-file-item:hover, .ap-file-item:focus-within { background: var(--fork-hover); }
@@ -3788,7 +3788,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-auto-cast-page .ap-my-style-section { margin-top: 16px; }
 /* the pack's name is the head, renamed in place (the shared inline edit look); its text lines up where the plain title sat. */
 .ap-pack-title-edit { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin-left: -6px; }
-.ap-ui .ap-pack-title-edit input.ap-pack-title-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1; min-width: 0; height: 34px; font-size: var(--fork-fs-title); font-weight: 700; text-overflow: ellipsis; }
+.ap-ui .ap-pack-title-edit input.ap-pack-title-input { flex: 1; min-width: 0; height: 34px; font-size: var(--fork-fs-title); font-weight: 700; text-overflow: ellipsis; }
 .ap-pack-title-edit > .ap-field-error { flex: none; margin: 0; }
 .ap-pack-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); }
 .ap-pack-left { position: relative; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--ap-border); }
@@ -4025,14 +4025,14 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-play.is-big svg { width: 24px; height: 24px; }
 .ap-detail-title { display: flex; align-items: center; gap: 12px; margin: 16px 0 8px; }
 /* the entry name is the heading, edited in place (the shared inline edit look). */
-.ap-ui .ap-detail-title input.ap-title-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1; min-width: 0; height: 36px; font-size: 19px; font-weight: 700; }
+.ap-ui .ap-detail-title input.ap-title-input { flex: 1; min-width: 0; height: 36px; font-size: 19px; font-weight: 700; }
 .ap-detail-title .ap-inline-switch { flex: none; }
 /* the name row leads the entry pane, above the preview / player. */
 .ap-detail-pane:not(.ap-style-detail) > .ap-detail-title:first-child { margin: 0 0 12px; }
 .ap-detail-pane:not(.ap-style-detail) > .ap-entry-fields { margin-top: 16px; }
 /* on a phone an opened entry's name row is its sub-page header (‹ · name). */
 .ap-detail-pane > .ap-detail-title.ap-subhead { gap: 4px; margin: 0 0 12px -8px; }
-.ap-ui .ap-detail-title.ap-subhead input.ap-title-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { font-size: var(--fork-fs-title); font-weight: 600; }
+.ap-ui .ap-detail-title.ap-subhead input.ap-title-input { font-size: var(--fork-fs-title); font-weight: 600; }
 .ap-detail-pane .ap-form-row { grid-template-columns: 96px minmax(0, 1fr); }
 .ap-detail-pane .ap-form-control > textarea { flex-basis: 100%; }
 .ap-detail-pane .ap-form-control > .ap-counter { flex-basis: 100%; margin: 0; }
@@ -4046,7 +4046,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui .ap-key button:hover:not(:disabled) { opacity: 1; background: color-mix(in srgb, var(--fork-ink) 10%, transparent); }
 .ap-key .ap-glyph { width: 11px; height: 11px; }
 .ap-ui .ap-keys input.ap-key-input, .ap-ui input.ap-key-input { flex: 1 1 80px; width: auto; min-width: 80px; min-height: 0; height: 26px; padding: 0 6px; border-color: transparent; background: transparent; font-size: var(--fork-fs-meta); }
-.ap-ui input.ap-key-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):focus { border-color: var(--fork-accent); }
+.ap-ui input.ap-key-input:focus { border-color: var(--fork-accent); }
 .ap-keys > .ap-field-error { flex-basis: 100%; margin: 0; }
 .ap-slider { display: flex; flex: 1; align-items: center; gap: 12px; }
 .ap-slider-track { position: relative; flex: 1; height: 4px; margin: 10px 0; border-radius: 2px; background: color-mix(in srgb, var(--fork-ink) 16%, transparent); cursor: pointer; touch-action: none; }
@@ -4201,7 +4201,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    13 / 12; spacing 4 · 8 · 12 · 16 · 24; every control 32px high. The name row, then the properties as one strip of
    labelled cells (label above, control below; a cell wraps whole, never inside). */
 .ap-figure-main > .ap-detail-title { margin: 0 0 12px; }
-.ap-ui .ap-figure-main > .ap-detail-title input.ap-title-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { font-size: 20px; font-weight: 700; }
+.ap-ui .ap-figure-main > .ap-detail-title input.ap-title-input { font-size: 20px; font-weight: 700; }
 .ap-fe-facts { display: grid; margin: 0 0 4px; }
 .ap-figure-main .ap-fe-line { grid-template-columns: 80px minmax(0, 1fr); }
 .ap-fe-props { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 28px; margin: 0 0 4px; }
@@ -4243,7 +4243,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui button.ap-palette-swatch[aria-pressed=true] { box-shadow: 0 0 0 2px var(--ap-field), 0 0 0 4px var(--fork-ink); }
 .ap-hex-row { display: flex; align-items: center; gap: 8px; }
 .ap-hex-row > .ap-field-error { flex-basis: 100%; margin: 0; }
-.ap-ui input.ap-hex-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { width: 120px; min-height: 0; height: 30px; font-family: var(--ap-mono); text-transform: uppercase; }
+.ap-ui input.ap-hex-input { width: 120px; min-height: 0; height: 30px; font-family: var(--ap-mono); text-transform: uppercase; }
 .ap-voice-anchor .ap-popover { min-width: 220px; }
 .ap-ui button.ap-voice-play { width: 30px; height: 30px; border: .5px solid var(--ap-border-strong); color: var(--fork-ink); }
 .ap-ui button.ap-voice-play[aria-pressed=true] { border-color: transparent; }
@@ -4366,7 +4366,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-tag.is-rest { background: color-mix(in srgb, var(--detail-color, var(--fork-accent)) 14%, Canvas); color: var(--fork-ink); }
 .ap-fe-value > .ap-field-error { flex-basis: 100%; margin: 0; }
 .ap-emotion-new .ap-fe-value { flex-wrap: nowrap; }
-.ap-ui .ap-emotion-new input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { width: 140px; min-height: 0; height: 32px; }
+.ap-ui .ap-emotion-new input { width: 140px; min-height: 0; height: 32px; }
 .ap-ui .ap-emotion-new button.ap-emotion-add { margin: 0; }
 .ap-emotion-new > .ap-field-error { margin: 0 0 4px; }
 .ap-ui button.ap-add-row { gap: 6px; min-height: 0; height: 34px; margin: 4px 0 0; padding: 0 12px 0 10px; border-style: dashed; font-size: var(--fork-fs-body); }
@@ -4477,10 +4477,10 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-key-add { position: relative; display: inline-flex; flex: none; align-items: center; gap: 2px; box-sizing: border-box; height: 26px; min-width: 26px; padding: 0 6px; border: 1.5px dashed var(--ap-border-strong); border-radius: 13px; color: var(--fork-ink-2); cursor: text; }
 .ap-key-add > .ap-glyph { flex: none; width: 12px; height: 12px; }
 .ap-key-add:hover { border-color: var(--fork-accent); color: var(--fork-accent); }
-.ap-ui .ap-key-add input.ap-key-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: none; width: 0; min-width: 0; height: 22px; padding: 0; border: 0; background: transparent; font-size: var(--fork-fs-meta); }
+.ap-ui .ap-key-add input.ap-key-input { flex: none; width: 0; min-width: 0; height: 22px; padding: 0; border: 0; background: transparent; font-size: var(--fork-fs-meta); }
 .ap-key-add:focus-within, .ap-key-add[data-draft] { border-style: solid; border-color: var(--fork-accent); color: var(--fork-ink); }
-.ap-ui .ap-key-add:focus-within input.ap-key-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]), .ap-ui .ap-key-add[data-draft] input.ap-key-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { width: 96px; padding: 0 2px; }
-.ap-ui .ap-key-add input.ap-key-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):focus { border: 0; outline: none; box-shadow: none; }
+.ap-ui .ap-key-add:focus-within input.ap-key-input, .ap-ui .ap-key-add[data-draft] input.ap-key-input { width: 96px; padding: 0 2px; }
+.ap-ui .ap-key-add input.ap-key-input:focus { border: 0; outline: none; box-shadow: none; }
 /* The selected outfit's settings (v3.1 r2): labelled properties like 身高 / 形象色 / 声音 — no accent bar, no panel. */
 .ap-prop.is-lamp .ap-prop-value { gap: 4px; }
 /* r4: the selected outfit's lamp + ⋯ at the right of the 服装 heading (like the figure's lamp by the name). */
@@ -4519,8 +4519,8 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
     background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; }
   .ap-ui .ap-fe-topbar > .ap-icon-button { width: 36px; height: 36px; }
   .ap-fe-topbar > .ap-inline-switch { margin-right: 4px; }
-  .ap-ui .ap-fe-topbar input.ap-title-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border-color: transparent; background: transparent; font-size: 17px; font-weight: 700; }
-  .ap-ui .ap-fe-topbar input.ap-title-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):focus { border-color: var(--fork-accent); background: var(--ap-field); }
+  .ap-ui .ap-fe-topbar input.ap-title-input { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border-color: transparent; background: transparent; font-size: 17px; font-weight: 700; }
+  .ap-ui .ap-fe-topbar input.ap-title-input:focus { border-color: var(--fork-accent); background: var(--ap-field); }
   .ap-fe-topbar > .ap-field-error { grid-column: 2 / -1; margin: 0; }
   .ap-fe-topbar .ap-inline-switch { margin: 0; font-size: 14px; }
   .ap-figure-stage { position: relative; margin-bottom: 4px; }
@@ -5122,11 +5122,11 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    entry's height; the detail is the title, 状态 and the 正文 inline field (it wraps and keeps line breaks). The old 演出规则
    editor and its styles are gone. */
 .ap-item-add-row { display: block; }
-.ap-ui button.ap-item-add:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { display: flex; justify-content: flex-start; align-items: center; width: 100%; min-height: 46px; height: auto; padding: 5px 10px 5px 6px; border: 0; border-radius: 9px; background: none; color: var(--fork-ink-2); }
+.ap-ui button.ap-item-add { display: flex; justify-content: flex-start; align-items: center; width: 100%; min-height: 46px; height: auto; padding: 5px 10px 5px 6px; border: 0; border-radius: 9px; background: none; color: var(--fork-ink-2); }
 .ap-item-add-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; box-sizing: border-box; border: 1.5px dashed var(--ap-border-strong); border-radius: 8px; }
 .ap-item-add-mark > .ap-glyph { width: 15px; height: 15px; }
 .ap-ui button.ap-item-add:hover:not(:disabled) .ap-item-add-mark, .ap-ui button.ap-item-add[aria-pressed=true] .ap-item-add-mark { border-color: var(--fork-accent); color: var(--fork-accent); }
-.ap-ui button.ap-item-add:not([data-ap-a]):not([data-ap-b]):not([data-ap-c])[aria-pressed=true] { background: var(--fork-accent-soft); }
+.ap-ui button.ap-item-add[aria-pressed=true] { background: var(--fork-accent-soft); }
 .ap-ui button.ap-item-add:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; }
 .ap-ui button.ap-file-item[data-kind=directions] { width: 100%; border: 0; background: none; font-weight: 400; text-align: left; }
 .ap-ui button.ap-file-item[data-kind=directions]:hover:not(:disabled) { background: var(--fork-hover); }
@@ -5399,7 +5399,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 }
 .ap-voice-name { min-width: 0; overflow: hidden; font-size: var(--fork-fs-title); font-weight: 600; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 .ap-voice-hero.is-empty .ap-voice-name { color: var(--fork-ink-2); font-weight: 500; }
-.ap-ui input.ap-voice-name-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { width: min(320px, 100%); height: 32px; font-size: 16px; font-weight: 600; }
+.ap-ui input.ap-voice-name-input { width: min(320px, 100%); height: 32px; font-size: 16px; font-weight: 600; }
 .ap-voice-line { color: var(--fork-ink-2); font-size: var(--fork-fs-body); line-height: 1.5; }
 .ap-voice-disc { display: flex; align-items: center; justify-content: center; gap: 3px; width: 64px; height: 64px; border-radius: 50%;
   background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--figure-color, var(--fork-accent)) 20%, var(--fk-current-bgSolid, Canvas)), color-mix(in srgb, var(--figure-color, var(--fork-accent)) 42%, var(--fk-current-bgSolid, Canvas)));
@@ -5417,7 +5417,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
    value on one line; a ⚠ under the value wraps inside the value column. */
 .fork-inline-grid.ap-voice-props, .fork-inline-grid.ap-voice-tune-props { margin: 0; }
 .ap-voice-try { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ap-ui input.ap-voice-try-text:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1; min-width: 0; height: 32px; }
+.ap-ui input.ap-voice-try-text { flex: 1; min-width: 0; height: 32px; }
 .ap-ui button.ap-voice-go { flex: none; gap: 6px; height: 32px; min-height: 0; padding: 0 18px 0 14px; border: 0; border-radius: 16px; background: var(--fork-accent-fill, var(--fork-accent)); color: var(--fork-on-accent, #fff); font-weight: 600; }
 .ap-ui button.ap-voice-go:hover:not(:disabled) { background: var(--fork-accent-fill, var(--fork-accent)); box-shadow: 0 2px 10px color-mix(in srgb, var(--fork-accent) 32%, var(--fk-current-bgSolid, Canvas)); }
 .ap-voice-go .ap-glyph { width: 14px; height: 14px; }
@@ -5497,7 +5497,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 /* A filterable pick (配音语言 / 模型 / 音色): its search box on top of the menu, an option's ▶ at its end. */
 /* The filter stays at the top while the list scrolls (the popover's 4px padding is the sticky offset). */
 .ap-voice-pick-search { position: sticky; top: -4px; z-index: 1; margin: -4px -4px 4px; padding: 10px 10px 6px; background: var(--fk-current-bgSolid); box-shadow: 0 1px 0 var(--fk-current-line); }
-.ap-ui .ap-voice-pick-search input[type=search]:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { box-sizing: border-box; width: 100%; }
+.ap-ui .ap-voice-pick-search input[type=search] { box-sizing: border-box; width: 100%; }
 .ap-voice-pick-option { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
 .ap-voice-pick-option > .ap-menu-item { flex: 1; min-width: 0; }
 .ap-voice-pick-meta { margin-left: auto; padding-left: 12px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; }
@@ -5536,7 +5536,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
    chevron — each opening to its voices; flat rows under hairlines (no box), a dashed ＋ at the end adds a custom service. */
 .ap-voice-way-count { flex: none; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-weight: 400; font-variant-numeric: tabular-nums; }
 .ap-voice-search { display: flex; gap: 8px; }
-.ap-ui .ap-voice-search input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1; min-width: 0; height: 34px; }
+.ap-ui .ap-voice-search input { flex: 1; min-width: 0; height: 34px; }
 .ap-ui .ap-voice-search button.ap-voice-find { flex: none; gap: 6px; height: 34px; margin: 0; padding: 0 14px 0 12px; }
 .ap-voice-find .fork-spinner { --fork-spinner-size: 14px; }
 .ap-ui button.ap-voice-more { justify-self: start; gap: 6px; margin: 0; }
@@ -5559,7 +5559,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui button.ap-clip-play { width: 32px; height: 32px; background: var(--fork-hover); color: var(--fork-ink); }
 .ap-ui button.ap-clip-play[aria-pressed=true] { background: var(--fork-accent-fill, var(--fork-accent)); color: var(--fork-on-accent, #fff); }
 .ap-clip-play .fork-spinner { --fork-spinner-size: 14px; }
-.ap-ui .ap-clip input.ap-clip-text:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 32px; }
+.ap-ui .ap-clip input.ap-clip-text { height: 32px; }
 .ap-ui .ap-clip-lang button.ap-voice-pick { height: 28px; font-size: var(--fork-fs-meta); }
 .ap-clip-meta { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .ap-clip-add-row { display: flex; align-items: stretch; gap: 8px; padding: 8px 0 0; }
@@ -5593,7 +5593,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui button.ap-voice-tile-main[aria-checked=true] { border-color: var(--fork-accent); box-shadow: 0 0 0 1px var(--fork-accent); }
 .ap-voice-tile-menu { position: absolute; top: 8px; right: 8px; }
 .ap-voice-preset-rename { display: grid; align-content: start; gap: 6px; min-height: 72px; padding: 12px 14px; border: 1px solid var(--fork-accent); border-radius: 14px; box-shadow: 0 0 0 1px var(--fork-accent); }
-.ap-ui .ap-voice-preset-rename input.ap-voice-preset-name-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { width: 100%; height: 30px; }
+.ap-ui .ap-voice-preset-rename input.ap-voice-preset-name-input { width: 100%; height: 30px; }
 .ap-voice-preset-add-row { display: grid; min-width: 0; }
 .ap-ui button.ap-voice-preset-add { width: 100%; height: 100%; min-height: 72px; padding: 0; border: 1.5px dashed var(--ap-border-strong); border-radius: 14px; background: none; color: var(--fork-ink-2); }
 .ap-ui button.ap-voice-preset-add:hover:not(:disabled) { border-color: var(--fork-accent); background: none; color: var(--fork-accent); }
@@ -5714,7 +5714,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-vx-nav-warn .ap-glyph { width: 15px; height: 15px; }
 .ap-ui button.ap-vx-nav-foot { margin-top: auto; align-self: flex-start; padding: 0 10px; color: var(--fork-ink-2); }
 .ap-vx-ident { display: flex; align-items: center; min-width: 0; min-height: 36px; padding: 12px 20px 0 8px; }
-.ap-ui .ap-vx-ident input.ap-vx-name-input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1; min-width: 0; height: 36px; padding: 0 8px; font-size: var(--fork-fs-title); font-weight: 600; }
+.ap-ui .ap-vx-ident input.ap-vx-name-input { flex: 1; min-width: 0; height: 36px; padding: 0 8px; font-size: var(--fork-fs-title); font-weight: 600; }
 .ap-ui .ap-vx-ident button.ap-vx-name[data-empty] > span { color: var(--fork-ink-3); }
 .ap-vx-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px 20px 0 16px; overflow-y: auto; }
 .ap-vx-pane > .ap-vx-try-error { margin: 0 0 8px; }
@@ -5779,7 +5779,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-voice-name { font-size: 16px; }
   .ap-voice-lang-row > .fork-inline-value > .ap-voice-warn { flex: 1 1 100%; }
   .ap-voice-try { gap: 6px; }
-  .ap-ui input.ap-voice-try-text:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { flex: 1 1 auto; height: 36px; font-size: 14px; }
+  .ap-ui input.ap-voice-try-text { flex: 1 1 auto; height: 36px; font-size: 14px; }
   .ap-voice-mood-anchor { flex: none; }
   .ap-ui button.ap-voice-go { height: 36px; padding: 0 14px 0 12px; font-size: 14px; }
   .ap-ui button.ap-voice-way-head { min-height: 44px; font-size: 15px; }
@@ -5789,13 +5789,13 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-voice-row { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; }
   .ap-ui .ap-voice-row button.ap-chip-button { height: 36px; padding: 0 12px; }
   .ap-ui .ap-voice-row button.ap-voice-play, .ap-ui .ap-voice-row button.ap-icon-button { width: 36px; height: 36px; }
-  .ap-ui .ap-voice-search input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]), .ap-ui .ap-voice-search button.ap-voice-find { height: 36px; }
+  .ap-ui .ap-voice-search input, .ap-ui .ap-voice-search button.ap-voice-find { height: 36px; }
   /* a clip is one line: ▶, its text, its language, ⋯ (the count, length and size are in the line above the list). */
   .ap-clip { grid-template-columns: 16px 36px minmax(0, 1fr) auto 36px; gap: 0 6px; padding: 4px 0; }
   .ap-clip-text { grid-column: 3 / -1; min-width: 0; }
   .ap-clip-lang { grid-column: 3; }
   .ap-ui button.ap-clip-play { width: 36px; height: 36px; }
-  .ap-ui .ap-clip input.ap-clip-text:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 36px; font-size: var(--fork-fs-body); }
+  .ap-ui .ap-clip input.ap-clip-text { height: 36px; font-size: var(--fork-fs-body); }
   .ap-ui .ap-clip-menu .ap-icon-button, .ap-ui .ap-clip-lang button.ap-voice-pick { min-height: 36px; }
   .ap-clip-add { height: 44px; }
   .ap-voice-tune-row > .fork-inline-value > .ap-tune { flex: 1; }
@@ -6238,7 +6238,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-inline-field:is([data-kind=text], [data-kind=number], [data-kind=chips]):not([data-disabled]) { cursor: text; }
 .fork-inline-field:is([data-kind=menu], [data-kind=color], [data-kind=link]):not([data-disabled]) { cursor: pointer; }
 .fork-inline-field:not([data-disabled]) .fork-inline-label-text { cursor: inherit; }
-.fork-inline-field:not([data-disabled]):hover > .fork-inline-value button.fork-inline-trigger:not(.is-swatch):not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { background: var(--fork-hover); }
+.fork-inline-field:not([data-disabled]):hover > .fork-inline-value button.fork-inline-trigger:not(.is-swatch) { background: var(--fork-hover); }
 .fork-inline-field[data-bare][data-kind=text] > .fork-inline-value > .fork-inline-edit { flex: 1 1 auto; }
 /* the label column is at least --fork-inline-label-w and grows
    to the label's own width, so a long label (「Embedding 提供方」) pushes its value right instead of running under it;
@@ -6260,7 +6260,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 @media (max-width: 1023px), (pointer: coarse) {
   body.dsh-tavern-shell-active :is([data-sidebar-right-panel], .dsh-tavern-picker-overlay, .dsh-tavern-prompt, .dsh-tavern-group-manager, .dsh-ejs-editor, .dsh-tavern-settings-section, [role="dialog"]:has(> nav[class*="_nav"])) .fork-inline-edit::after { font-size: var(--fork-fs-touch-input); }
 }
-.fork-inline-field input.fork-inline-input:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; outline: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-overflow: ellipsis; cursor: text; }
+.fork-inline-field input.fork-inline-input { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; outline: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-overflow: ellipsis; cursor: text; }
 .fork-inline-field input.fork-inline-input::placeholder { color: var(--fork-ink-3, GrayText); }
 /* a `multiline` text value — one paragraph that wraps inside the value
    column (never under the label): a borderless text area grown by the same mirrored copy of its text; the label sits on
@@ -6269,7 +6269,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-inline-field[data-multiline] > .fork-inline-label { min-height: 38px; }
 .fork-inline-edit.is-multiline { display: grid; flex: 1 1 100%; width: 100%; min-width: 0; }
 .fork-inline-edit.is-multiline::after { padding: 9px 6px 8px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fork-inline-field textarea.fork-inline-input:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 9px 6px 8px; border: 0; border-radius: 6px;
+.fork-inline-field textarea.fork-inline-input { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 9px 6px 8px; border: 0; border-radius: 6px;
   background: transparent; box-shadow: none; outline: none; color: inherit; font: inherit; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; resize: none; cursor: text; }
 .fork-inline-field textarea.fork-inline-input::placeholder { color: var(--fork-ink-3, GrayText); }
 .fork-inline-unit { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
@@ -6280,12 +6280,12 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
    4px into the gap so their text lines up with the label column edge as before the tint padding. */
 .fork-inline-field:is([data-kind=text], [data-kind=number], [data-kind=menu], [data-kind=link]):not([data-bare]) > .fork-inline-value { margin-left: -4px; }
 .fork-inline-anchor { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
-.fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]), .ap-figure-lamp-slot button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; min-height: 0; height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):hover:not(:disabled), .fork-inline-field button.fork-inline-trigger[aria-expanded=true]:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]), .ap-figure-lamp-slot button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):hover:not(:disabled), .ap-figure-lamp-slot button.fork-inline-trigger[aria-expanded=true]:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { background: var(--fork-hover); }
+.fork-inline-field button.fork-inline-trigger, .ap-figure-lamp-slot button.fork-inline-trigger { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; min-height: 0; height: 28px; margin: 0; padding: 0 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fork-inline-field button.fork-inline-trigger:hover:not(:disabled), .fork-inline-field button.fork-inline-trigger[aria-expanded=true], .ap-figure-lamp-slot button.fork-inline-trigger:hover:not(:disabled), .ap-figure-lamp-slot button.fork-inline-trigger[aria-expanded=true] { background: var(--fork-hover); }
 .fork-inline-field button.fork-inline-trigger:focus-visible, .ap-figure-lamp-slot button.fork-inline-trigger:focus-visible, .fork-inline-pop button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 .fork-inline-trigger[data-empty] .fork-inline-text { color: var(--fork-ink-3, GrayText); }
 .fork-inline-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fork-inline-field button.fork-inline-trigger.is-swatch:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { padding: 0 3px; }
+.fork-inline-field button.fork-inline-trigger.is-swatch { padding: 0 3px; }
 .fork-inline-swatch { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 18%, transparent); }
 /* The popup (menu / palette): the shell's menu surface, anchored under the value. */
 .fork-inline-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: -6px; box-sizing: border-box; min-width: 160px; max-width: min(320px, 86vw); max-height: 320px; overflow: auto; padding: 4px;
@@ -6313,29 +6313,29 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
     box-shadow: var(--fork-vscroll-shade); }
   .fork-inline-pop { box-shadow: var(--fork-vscroll-shade), 0 10px 32px #0000002e; }
 }
-.fork-inline-pop button.fork-inline-option:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { display: flex; justify-content: flex-start; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: inherit; font-size: var(--fork-fs-body); text-align: left; white-space: nowrap; }
-.fork-inline-pop button.fork-inline-option:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):hover { background: var(--fork-hover); }
+.fork-inline-pop button.fork-inline-option { display: flex; justify-content: flex-start; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: inherit; font-size: var(--fork-fs-body); text-align: left; white-space: nowrap; }
+.fork-inline-pop button.fork-inline-option:hover { background: var(--fork-hover); }
 .fork-inline-option > .fork-inline-glyph { margin-left: auto; color: var(--fork-accent); }
 /* an option that cannot be picked (a model without tool calling) reads in
    the quiet ink with its short reason after the name; no hover. */
-.fork-inline-pop button.fork-inline-option:disabled:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { color: var(--fork-ink-3); cursor: default; background: none; }
+.fork-inline-pop button.fork-inline-option:disabled { color: var(--fork-ink-3); cursor: default; background: none; }
 .fork-inline-option-note { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 /* a quiet group heading inside a menu (a provider above its models). */
 .fork-inline-group { margin-top: 4px; padding: 8px 10px 2px; border-top: 1px solid var(--ap-border, color-mix(in srgb, currentColor 12%, transparent)); color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 650; white-space: nowrap; }
-.fork-inline-pop button.fork-inline-option.is-grouped:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { padding-left: 22px; }
+.fork-inline-pop button.fork-inline-option.is-grouped { padding-left: 22px; }
 .fork-inline-group:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }
 .fork-inline-pop.is-palette { display: grid; gap: 8px; min-width: 0; padding: 8px; }
 .fork-inline-color-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .fork-inline-color-row > :first-child { flex: 1; min-width: 0; }
 .fork-inline-palette { display: grid; grid-template-columns: repeat(6, 26px); gap: 8px; padding: 0 2px; }
-.fork-inline-pop button.fork-inline-palette-swatch:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 18%, transparent); }
-.fork-inline-pop button.fork-inline-palette-swatch[aria-pressed=true]:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px var(--fork-accent); }
+.fork-inline-pop button.fork-inline-palette-swatch { width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 18%, transparent); }
+.fork-inline-pop button.fork-inline-palette-swatch[aria-pressed=true] { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px var(--fork-accent); }
 .fork-inline-pop .fork-inline-field { --fork-inline-label-w: 3em; min-height: 32px; padding: 0 2px; }
 /* chips: removable words and one dashed ＋ that opens into a field while focused or holding a draft. */
 .fork-inline-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 6px 0; }
 .fork-inline-chip { display: inline-flex; align-items: center; gap: 2px; height: 26px; padding: 0 3px 0 10px; border-radius: 13px; background: var(--fork-hover); font-size: var(--fork-fs-meta); }
-.fork-inline-field button.fork-inline-chip-remove:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fork-ink-2); }
-.fork-inline-field button.fork-inline-chip-remove:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):hover { background: var(--fork-hover); color: var(--fork-ink); }
+.fork-inline-field button.fork-inline-chip-remove { display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fork-ink-2); }
+.fork-inline-field button.fork-inline-chip-remove:hover { background: var(--fork-hover); color: var(--fork-ink); }
 .fork-inline-chip-remove .fork-inline-glyph { width: 11px; height: 11px; color: inherit; }
 .fork-inline-chip-add { display: inline-flex; flex: none; align-items: center; gap: 2px; box-sizing: border-box; height: 26px; min-width: 26px; padding: 0 6px; border: 1.5px dashed var(--ap-border-strong, color-mix(in srgb, currentColor 30%, transparent)); border-radius: 13px; color: var(--fork-ink-2); cursor: text; }
 .fork-inline-chip-add:hover { border-color: var(--fork-accent); color: var(--fork-accent); }
@@ -6347,9 +6347,9 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-inline-add-field .fork-inline-glyph { width: 12px; height: 12px; color: inherit; }
 @media (pointer: coarse) { .ap-ui button.fork-inline-add-field, button.fork-inline-add-field { height: 36px; padding: 0 12px 0 9px; border-radius: 18px; } }
 .fork-inline-chip-add .fork-inline-glyph { width: 12px; height: 12px; color: inherit; }
-.fork-inline-field .fork-inline-chip-add input.fork-inline-input:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { width: 0; height: 22px; padding: 0; border: 0; font-size: var(--fork-fs-body); }
+.fork-inline-field .fork-inline-chip-add input.fork-inline-input { width: 0; height: 22px; padding: 0; border: 0; font-size: var(--fork-fs-body); }
 .fork-inline-chip-add:focus-within, .fork-inline-chip-add[data-draft], .fork-inline-chip-add[data-held] { border-style: solid; border-color: var(--fork-accent); color: var(--fork-ink); }
-.fork-inline-field .fork-inline-chip-add:focus-within input.fork-inline-input:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]), .fork-inline-field .fork-inline-chip-add[data-draft] input.fork-inline-input:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]), .fork-inline-field .fork-inline-chip-add[data-held] input.fork-inline-input:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { width: 96px; padding: 0 2px; }
+.fork-inline-field .fork-inline-chip-add:focus-within input.fork-inline-input, .fork-inline-field .fork-inline-chip-add[data-draft] input.fork-inline-input, .fork-inline-field .fork-inline-chip-add[data-held] input.fork-inline-input { width: 96px; padding: 0 2px; }
 /* the ＋ field's candidate list (InlineChips `suggest`) — the inline menu's
    rows; the highlighted row (↑ ↓ or the pointer) is the one Enter adds; 「新建“xxx”」 last, in the accent. */
 .fork-inline-pop.fork-chip-suggest { min-width: 180px; }
@@ -6362,22 +6362,22 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .fork-inline-field { min-height: 44px; font-size: 14.5px; }
   .fork-inline-field[data-kind=chips] > .fork-inline-label { min-height: 44px; }
   .fork-inline-label { font-size: 14px; }
-  .fork-inline-field input.fork-inline-input:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]), .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { height: 36px; } /* touch targets stay ≥ 36px */
+  .fork-inline-field input.fork-inline-input, .fork-inline-field button.fork-inline-trigger { height: 36px; } /* touch targets stay ≥ 36px */
   .fork-inline-chips { padding: 9px 0; }
   .fork-chip-option { min-height: 40px; }
 }
 /* single text values that are not label + value
    rows — a new pack's or catalogue's name / address, a voice being renamed, a clip's words, the 试听 line, the 获取素材包 link —
    read as plain text; hover / focus / ✎ are the shared 「fork inline edit」 look. */
-.ap-ui :is(input.ap-new-input, input.ap-voice-name-input, input.ap-voice-try-text, .ap-clip input.ap-clip-text, input.ap-get-url, .ap-cat-sheet .ap-form-control > input, .ap-cat-section .ap-form-control > input):not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):not([data-fi-a]) { padding: 0 6px; }
+.ap-ui :is(input.ap-new-input, input.ap-voice-name-input, input.ap-voice-try-text, .ap-clip input.ap-clip-text, input.ap-get-url, .ap-cat-sheet .ap-form-control > input, .ap-cat-section .ap-form-control > input) { padding: 0 6px; }
 /* the voice page's choices (配音语言, 试听差分, 型号, 按差分调音, a clip's language) read as
    their value with a chevron, like a InlineField menu: no pill, no underline; a soft tint on hover / while open. */
-.ap-ui button.ap-pick-pill.ap-quiet-pick:not([data-ap-a]):not([data-ap-b]) { justify-content: flex-start; gap: 6px; width: auto; max-width: 100%; height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; font-size: var(--fork-fs-body); }
-.ap-ui button.ap-pick-pill.ap-quiet-pick:not([data-ap-a]):not([data-ap-b]):is(:hover, [aria-expanded=true]):not(:disabled) { background: var(--fork-hover); }
-.ap-ui .ap-clip-lang button.ap-pick-pill.ap-quiet-pick:not([data-ap-a]):not([data-ap-b]) { height: 28px; font-size: var(--fork-fs-meta); }
+.ap-ui button.ap-pick-pill.ap-quiet-pick { justify-content: flex-start; gap: 6px; width: auto; max-width: 100%; height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; font-size: var(--fork-fs-body); }
+.ap-ui button.ap-pick-pill.ap-quiet-pick:is(:hover, [aria-expanded=true]):not(:disabled) { background: var(--fork-hover); }
+.ap-ui .ap-clip-lang button.ap-pick-pill.ap-quiet-pick { height: 28px; font-size: var(--fork-fs-meta); }
 .ap-voice-mood-row > .ap-popover-anchor { min-width: 0; margin-left: 8px; }
 .ap-voice-mood-row .ap-voice-mood-name { min-width: 4em; }
-.ap-ui :is(input.ap-voice-preset-name-input):not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):not([data-fi-a]) { padding: 0 6px; }
+.ap-ui :is(input.ap-voice-preset-name-input) { padding: 0 6px; }
 /* a switch in a 「label value」 row sits right after its label, in the value
    column like every other inline value — never pushed to the far edge. */
 .fork-inline-value > .ap-inline-switch, .fork-inline-value > label.ap-inline-switch { margin-left: 0; }
@@ -6467,7 +6467,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui .ap-category-filter > button { display: inline-grid; place-items: center; width: 22px; min-height: 0; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fork-ink-2); }
 .ap-category-filter .ap-glyph { width: 12px; height: 12px; }
 @media (max-width: 720px) {
-  .ap-ui button.ap-pick-pill.ap-quiet-pick:not([data-ap-a]):not([data-ap-b]) { height: 36px; font-size: 14px; }
+  .ap-ui button.ap-pick-pill.ap-quiet-pick { height: 36px; font-size: 14px; }
   .ap-ui .ap-category-filter > button { width: 32px; height: 32px; }
 }
 /* 基础设定 (figure editor): the inline grid under its heading; the 声音 link keeps its warning mark and 不配音 tag.
@@ -6495,12 +6495,12 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-ui .ap-kind-tabs-line > button, .ap-ui button.ap-kind-more { height: 38px; padding: 0 10px; font-size: var(--fork-fs-body); }
 .ap-ui button.ap-kind-more { gap: 3px; padding: 0 6px 0 10px; }
 .ap-pack-tools { gap: 4px; padding: 12px 12px 10px 16px; }
-.ap-ui .ap-pack-tools .ap-search > input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 34px; border-radius: 17px; }
+.ap-ui .ap-pack-tools .ap-search > input { height: 34px; border-radius: 17px; }
 .ap-ui .ap-pack-tools button.ap-icon-button, .ap-ui .ap-pack-tools .ap-popover-anchor > button.ap-icon-button { flex: none; width: 32px; height: 32px; }
 .ap-pack-tools > .ap-search { margin-right: 4px; }
 .ap-items { display: grid; align-content: start; gap: 2px; padding: 2px 10px 16px; }
 .ap-item { min-height: 48px; padding: 6px 10px 6px 6px; border-radius: 10px; }
-.ap-ui button.ap-item-add:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { min-height: 48px; padding: 6px 10px 6px 6px; border-radius: 10px; } /* */
+.ap-ui button.ap-item-add { min-height: 48px; padding: 6px 10px 6px 6px; border-radius: 10px; } /* */
 .ap-item.is-figure { gap: 12px; min-height: 50px; padding: 7px 10px 7px 6px; }
 .ap-item.is-figure .ap-item-avatar { width: 36px; height: 36px; }
 .ap-item.is-figure .ap-item-name { flex: 1 1 auto; font-size: var(--fork-fs-body); }
@@ -6508,7 +6508,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-pack-kinds { margin: 8px 8px 0; }
   .ap-ui .ap-kind-tabs-line > button, .ap-ui button.ap-kind-more { height: 44px; padding: 0 12px; font-size: 14.5px; }
   .ap-pack-tools { gap: 6px; padding: 12px 12px 10px 16px; }
-  .ap-ui .ap-pack-tools .ap-search > input:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 38px; border-radius: 19px; font-size: 14px; }
+  .ap-ui .ap-pack-tools .ap-search > input { height: 38px; border-radius: 19px; font-size: 14px; }
   .ap-ui .ap-pack-tools button.ap-icon-button, .ap-ui .ap-pack-tools .ap-popover-anchor > button.ap-icon-button { width: 38px; height: 38px; }
   .ap-select-bar { gap: 8px; min-height: 60px; }
   .ap-ui .ap-select-bar > button.ap-pack-check { width: 38px; height: 38px; margin: 0 -4px 0 -10px; }
@@ -6516,7 +6516,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   .ap-item-lead-box > .ap-check-mark { width: 20px; height: 20px; }
   .ap-items { padding: 2px 8px 20px; }
   .ap-item, .ap-item.is-figure { min-height: 58px; padding: 8px 12px 8px 8px; gap: 14px; }
-  .ap-ui button.ap-item-add:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { min-height: 58px; padding: 8px 12px 8px 8px; } /* */
+  .ap-ui button.ap-item-add { min-height: 58px; padding: 8px 12px 8px 8px; } /* */
   .ap-item.is-figure .ap-item-avatar { width: 42px; height: 42px; }
   .ap-item.is-figure .ap-item-name { font-size: 15px; }
 }
@@ -7336,20 +7336,20 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
   .dsh-local-settings .dsh-local-profile { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .dsh-local-settings .dsh-local-background-model > .fork-inline-field:first-child { grid-template-columns: max-content minmax(0, 1fr); }
 }
-.dsh-local-settings .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { min-height: 36px; height: auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--fork-surface); justify-content: space-between; }
+.dsh-local-settings .fork-inline-field button.fork-inline-trigger { min-height: 36px; height: auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--fork-surface); justify-content: space-between; }
 .dsh-local-settings .dsh-local-profile .dsh-tavern-profile-game { min-width: 0; padding: 0; margin: 0; }
 .dsh-local-settings .dsh-local-profile select.dsh-tavern-settings-select { max-width: none; margin: 0; }
 .dsh-local-settings .fork-inline-field[data-kind] > .fork-inline-value { margin: 0; }
 .dsh-local-play-settings .fork-inline-field { min-height: 36px; }
 .dsh-local-play-settings .dsh-local-profile > .dsh-local-label { display: flex; align-items: center; gap: 4px; }
-.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value :is(button.fork-inline-trigger, input.fork-inline-input.fork-edit):not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]),
+.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value :is(button.fork-inline-trigger, input.fork-inline-input.fork-edit),
 .dsh-local-settings .dsh-local-play-settings select.dsh-tavern-settings-select {
   height: 36px; min-height: 36px; padding-block: 0; padding-inline-start: 10px;
   border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent);
   border-radius: 6px; background-color: var(--fork-surface); box-shadow: none;
   color: var(--fork-ink);
 }
-.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value input.fork-inline-input.fork-edit:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):focus-visible {
+.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value input.fork-inline-input.fork-edit:focus-visible {
   outline: 2px solid var(--fork-accent); outline-offset: 1px;
 }
 
@@ -7366,7 +7366,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
 .dsh-polish-settings .fork-inline-field { min-width: 0; }
 .dsh-polish-settings .fork-inline-value { margin: 0; width: 100%; }
 .dsh-polish-settings .fork-inline-anchor { width: 100%; }
-.dsh-polish-settings .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { width: 100%; height: auto; min-height: 38px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--fork-surface); justify-content: space-between; }
+.dsh-polish-settings .fork-inline-field button.fork-inline-trigger { width: 100%; height: auto; min-height: 38px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--fork-surface); justify-content: space-between; }
 .dsh-tavern-polish-compare .dsh-context-header { margin-bottom: 16px; }
 .dsh-tavern-polish-compare .dsh-context-header h3 { font-size: 16px; }
 .dsh-tavern-polish-compare .dsh-polish-col { border-color: color-mix(in srgb, var(--fork-ink) 23%, transparent); }

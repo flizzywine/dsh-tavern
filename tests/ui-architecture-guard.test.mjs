@@ -57,9 +57,11 @@ test('ratchet comparator catches increases in !important, new token prefixes, an
   assert.ok(violations.some(v => v.includes('MutationObserver ratchet')))
 })
 
-test('mod-config.css contains zero fake :not([data-cfg-*]) specificity hacks', () => {
-  const css = readFileSync(path.join(root, 'tavern-plugin/lib/client-assets/mod-config.css'), 'utf8')
-  assert.equal(/:not\(\[data-cfg-/.test(css), false, 'Found legacy :not([data-cfg-*]) specificity hack in mod-config.css')
+test('mod-config.css and theme.css contain zero fake :not([data-cfg/ap/fi-*]) specificity hacks', () => {
+  const modCss = readFileSync(path.join(root, 'tavern-plugin/lib/client-assets/mod-config.css'), 'utf8')
+  const themeCss = readFileSync(path.join(root, 'tavern-plugin/lib/client-assets/theme.css'), 'utf8')
+  assert.equal(/:not\(\[data-cfg-/.test(modCss), false, 'Found legacy :not([data-cfg-*]) specificity hack in mod-config.css')
+  assert.equal(/:not\(\[data-(?:ap|fi)-/.test(themeCss), false, 'Found legacy :not([data-ap/fi-*]) specificity hack in theme.css')
 })
 
 test('placeFloating handles vertical flipping and beside placement within viewport bounds', () => {

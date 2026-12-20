@@ -73,8 +73,7 @@ function subscribeTavernHostTheme(win, listener) {
 }
 
 // Unified 3-tier viewport & input controller (phone < 768, tablet 768..1023, desktop >= 1024).
-const DSH_VIEWPORT_PHONE_MAX = 767;
-const DSH_VIEWPORT_TABLET_MAX = 1023;
+// Breakpoint constants DSH_VIEWPORT_PHONE_MAX / DSH_VIEWPORT_TABLET_MAX live in ui/primitives.js.
 const tavernViewportListeners = new Set();
 let tavernViewportState = null, tavernViewportCleanup = null;
 
