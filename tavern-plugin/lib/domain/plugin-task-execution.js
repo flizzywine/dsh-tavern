@@ -263,7 +263,10 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         call,
         signal,
         member: memberId,
-        ...(checkResult ? { validateResult: checkResult } : {}),
+        ...(checkResult ? { async validateResult() {
+          await checkResult()
+          signal?.throwIfAborted()
+        } } : {}),
         ...(history !== undefined ? {
           ...(history === 'current-task' ? { rewindTo: -1, rewindFormatVersion: 4 } : {
             continueOwnConversation: true,
@@ -307,10 +310,6 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {}),
         ...(normalizedIdleTimeoutMs !== undefined ? { idleTimeoutMs: normalizedIdleTimeoutMs } : {})
       }), '后台任务', TASK_TIMEOUT_MS)
-      if (checkResult) {
-        await checkResult()
-        signal?.throwIfAborted()
-      }
       node?.record(result)
       return {
         text: String(result?.text || ''),

@@ -142,7 +142,19 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     sections: async () => [],
     calls: ({ gameId }) => async name => { pluginCalls.push([gameId, name]); return '{"ok":true}' }
   } : null })
-  const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL,
+  let duringDispose, afterFinished
+  const agents = Object.create(ctx.agents)
+  Object.defineProperty(agents, 'create', { value: async (...args) => {
+    const handle = await ctx.agents.create(...args)
+    const hook = duringDispose
+    if (!hook) return handle
+    duringDispose = undefined
+    return { agent: handle.agent, async dispose() {
+      await handle.dispose()
+      await hook()
+    } }
+  } })
+  const makeRunner = () => createBackgroundAgentRunner({ agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL,
     { name: 'mvu_submit_update', description: 'mvu_submit_update', parameters: { type: 'object' } }],
     sharedTools: [{ tool: HISTORY_RECALL_TOOL, execute: async () => 'fixture history' }],
     settlementItems: () => settlementItems,
@@ -151,7 +163,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     resolveCurrentWorldbook: async input => { worldbookProjections.push(input.task); return worldbook },
     resolveForegroundWorldbookReads: async input => input.task === 'settlement' ? '【前台本轮完整查阅的世界书资料】\n少林门规只读快照' : '',
     resolveStablePrefix: async () => '固定背景：雨夜旅店', flushSession: session => ctx.sessions.flush(session),
-    onRunFinished: event => finishedRuns.push(event) })
+    onRunFinished: event => { finishedRuns.push(event); afterFinished?.(event) } })
   runner = makeRunner()
   const run = persistentSessionId => runner.run({ sessionId: 'parent', task: 'settlement', persistent: true, selection,
     persistentSessionId, messages: [], tools: [] })
@@ -360,6 +372,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   assert.match(JSON.stringify(forumRequests[1].messages.filter(message => message.role === 'tool')), /铜铃响了/)
   assert.doesNotMatch(JSON.stringify(forumRequests), /固定背景|雨夜旅店|常驻：旅店规矩|少林门规|侦探指令|未展示的案情/)
   assert.equal(runner.requestSession(successful.traceSessionId), null)
+  assert.equal(finishedRuns.at(-1).status, 'completed')
 
   forumLookup = true
   changeWhileAnswering = () => {
@@ -385,4 +398,26 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   await runForum()
   assert.match(JSON.stringify(requests.at(-1).messages.filter(message => message.role === 'tool')), /换线后银铃响了/)
   assert.doesNotMatch(JSON.stringify(requests.slice(afterRollback)), /铜铃响了/)
+
+  const disposing = Promise.withResolvers(), released = Promise.withResolvers()
+  duringDispose = async () => { disposing.resolve(); await released.promise }
+  const beforeDispose = finishedRuns.length
+  const staleDuringDispose = assert.rejects(runForum(), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  await disposing.promise
+  try {
+    assert.equal(finishedRuns.length, beforeDispose, '一次性会话清理期间尚未发布终态')
+    chat.messages.length = 1
+    chat.timeline.branchId = 'rollback-during-disposal'
+    chat._storageRevision++
+  } finally { released.resolve() }
+  await staleDuringDispose
+  assert.deepEqual(finishedRuns.slice(beforeDispose).map(event => event.status), ['failed'])
+
+  // An event subscriber may change the story before runTask's promise resumes.
+  // Completion and the returned result refer to the same pre-notification decision.
+  afterFinished = () => { queueMicrotask(() => { chat._storageRevision++ }) }
+  const accepted = await runForum()
+  afterFinished = undefined
+  assert.equal(accepted.text, '结算完成')
+  assert.equal(finishedRuns.at(-1).status, 'completed')
 })

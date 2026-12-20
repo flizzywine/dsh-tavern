@@ -1575,6 +1575,7 @@ test('公开插件论坛读取使用已发表正文、当前摘要和本插件�
       const args = JSON.parse(request.taskText)
       const text = await request.onToolCall({ name: 'tavern_recall_history', arguments: args })
       afterModel?.()
+      await request.validateResult?.()
       return { text }
     } },
   })

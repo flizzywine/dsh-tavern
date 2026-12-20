@@ -525,7 +525,6 @@ export function createBackgroundAgentSessions(options, task) {
           state.refreshConfiguredTools?.()
         }
       })
-      await input.validateResult?.()
       if (state.sharedRequest && !state.abandoned && !input.signal?.aborted) {
         try {
           await task.checkReadCapability?.(state)
@@ -606,12 +605,24 @@ export function createBackgroundAgentSessions(options, task) {
     const finished = status => options.onRunFinished?.({ sessionId: str(input.sessionId), task: str(input.task), plugin: str(input.pluginName),
       member: input.persistent === true ? memberFor(input) : '', turn: Math.max(0, Number(input.turn) || 0), status,
       ...(status === 'completed' && input.capture.anchor ? { data: { sharedContext: { anchor: input.capture.anchor } } } : {}) })
-    return work.then(result => { record.finish(); finished('completed'); return result }, error => {
+    function complete(result) {
+      record.finish()
+      finished('completed')
+      return result
+    }
+    function fail(error) {
       const cancelled = input.signal?.aborted === true || error?.name === 'AbortError'
       record.fail(error, cancelled)
       finished(cancelled ? 'cancelled' : 'failed')
       throw error
-    })
+    }
+    // `work` includes session cleanup. Commit one decision for both the event and
+    // the returned result, since event listeners can change the state themselves.
+    const finalize = input.validateResult ? async result => {
+      try { await input.validateResult() } catch (error) { return fail(error) }
+      return complete(result)
+    } : complete
+    return work.then(finalize, fail)
   }
 
   // The resident background session's queue drained, and the anchor of its last captured shared request (or null).
