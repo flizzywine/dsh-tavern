@@ -67,7 +67,12 @@ an export. `globalEnabledPackIds` belongs to the native `asset-library-packs` se
 - `createFigure({...write,figure})` allocates a UUID v4; `patchFigure({...write,
   figureId,patch})` cannot change it; `removeFigure({...write,figureId})` retires it.
   Voice-only figures work. Outfit, asset, sprite and bundle keys are retired when
-  removed; an update cannot assign them to new content later.
+  removed; an update cannot assign them to new content later. Any figure write
+  (`removeFigure`, a `patchFigure` that drops an outfit or points it at another
+  model, figure documents in `patchPack`) also removes the Live2D / Spine bundles
+  and sprite manifests a figure named before it and nothing names after it, with
+  their files and the folders those files leave empty; an entry's bundle and a
+  bundle no figure has named yet stay.
 - `resolveAssets({refs})` / `resolveFigures({refs})` resolve only the supplied full
   refs, with revision/contentHash and missing/disabled diagnostics. They do not
   bind cards, choose recall candidates, authorize widgets, or fall back by name.
