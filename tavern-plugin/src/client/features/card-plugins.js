@@ -32,7 +32,11 @@
 		function followTavernPagePlugins(ctx) {
 			ctx.inject(["modules", "sessions"], function (child) {
 				const entries = child.modules.entries;
-				let asking = null, again = false, stopped = false, warned = false;
+				let asking = null, again = false, stopped = false, warned = false, appliedSignature = "";
+				function graphSignature(graph) {
+					if (!graph || !Array.isArray(graph.entries)) return "";
+					return graph.entries.map(row => String(row.id || "") + "\0" + String(row.rev || "")).join("\n");
+				}
 				function clearWarning() {
 					if (warned) tavernErrorHub.resolve("插件界面");
 					warned = false;
@@ -43,6 +47,13 @@
 					if (host && !reply.graph.entries.some(row => row.id === host.id && row.rev === host.rev)) {
 						throw new Error("Tavern client changed");
 					}
+					const nextSignature = graphSignature(reply.graph);
+					const existingFailures = entries.state?.getSnapshot().failures;
+					if (appliedSignature && nextSignature === appliedSignature && reply.settled
+						&& !entries.releaseChange?.getSnapshot() && !existingFailures?.length) {
+						clearWarning();
+						return;
+					}
 					// DSH prefetches changed revisions, disposes their old fibers (including
 					// tavernUi registrations), then activates the replacements.
 					await entries.sync(reply.graph);
@@ -50,6 +61,7 @@
 					if (!reply.settled || entries.releaseChange?.getSnapshot() || failures?.length) {
 						throw new Error("Plugin sync incomplete", { cause: failures });
 					}
+					appliedSignature = nextSignature;
 					clearWarning();
 					window.dispatchEvent(new CustomEvent("dsh-tavern-plugin-graph-applied"));
 				}

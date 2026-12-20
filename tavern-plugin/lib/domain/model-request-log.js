@@ -401,6 +401,14 @@ export function createModelRequestLog(options = {}) {
     const currentStatus = result?.status || 'running'
     const knownStatus = options && typeof options.knownStatus === 'string' ? options.knownStatus : ''
     if (knownId === entry.id && (!knownStatus || knownStatus === currentStatus)) return { unchanged: true, id: entry.id }
+    if (options && options.summaryOnly === true) {
+      return {
+        ...entry,
+        ...(result || {}),
+        version: 1,
+        summaryOnly: true
+      }
+    }
     const record = await readJson(base + entry.id + '.json')
     if (!record) return null
     const full = evidenceRecord(record, result)

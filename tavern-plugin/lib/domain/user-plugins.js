@@ -212,25 +212,30 @@ export async function scanUserPlugins(pluginsDir, { installed = () => false, bin
   // A package migration can leave both names in profile dependencies and both copies
   // in data/plugins. Resolve this one known pair before the normal folder-name order.
   const candidates = await Promise.all(names.map(async folder => {
+    let pkg = null, pkgError = null
+    try { pkg = JSON.parse(await readFile(path.join(pluginsDir, folder, 'package.json'), 'utf8')) }
+    catch (error) { pkgError = error }
+    if (!pkg) return { folder, pkg: null, pkgError, canonicalImage: false }
     try {
-      const pkg = JSON.parse(await readFile(path.join(pluginsDir, folder, 'package.json'), 'utf8'))
       let marker = null
       try { marker = JSON.parse(await readFile(path.join(pluginsDir, folder, '.dsh-card.json'), 'utf8')) }
       catch (error) { if (error.code !== 'ENOENT') throw error }
-      return { folder, name: pkg.name, canonicalImage: pkg.name === IMAGE_PLUGIN_NAME,
+      return { folder, pkg, pkgError: null, name: pkg.name, canonicalImage: pkg.name === IMAGE_PLUGIN_NAME,
         sha256: String(marker?.sha256 || ''), origin: marker && !marker.managed ? 'card' : 'global',
         cardIds: marker ? (marker.cards || [marker.cardPath]).filter(Boolean) : [] }
-    } catch { return { folder, canonicalImage: false } }
+    } catch { return { folder, pkg, pkgError: null, canonicalImage: false } }
   }))
   candidates.sort((a, b) => Number(b.canonicalImage) - Number(a.canonicalImage))
   const plugins = [], problems = [], disabled = []
-  for (const { folder, sha256, origin, cardIds } of candidates) {
+  for (const { folder, pkg, pkgError, sha256, origin, cardIds } of candidates) {
     const dir = path.join(pluginsDir, folder)
     // A disabled plugin keeps its files and settings but is not registered, so DSH does not load it.
     if (existsSync(path.join(dir, DISABLED_FILE))) { disabled.push(folder); continue }
-    let pkg
-    try { pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8')) }
-    catch (error) { problems.push({ folder, reason: error.code === 'ENOENT' ? '缺少 package.json' : 'package.json 无法解析：' + error.message }); continue }
+    if (!pkg) {
+      const error = pkgError || new Error('missing package.json')
+      problems.push({ folder, reason: error.code === 'ENOENT' ? '缺少 package.json' : 'package.json 无法解析：' + error.message })
+      continue
+    }
     const manifestProblem = pluginManifestProblem(pkg)
     if (manifestProblem) { problems.push({ folder, reason: manifestProblem + '；请补全后重新启用插件' }); continue }
     const main = hostEntry(pkg)

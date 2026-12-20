@@ -254,3 +254,37 @@ test('getLatestRequestContext uses narrow chatHeaderForSession instead of full s
   assert.equal(headerCalls.length, 1)
   assert.deepEqual(headerCalls[0].fields, ['id', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection'])
 })
+
+test('getLatestRequestContext supports summaryOnly and hasMeta unchanged fast paths', async () => {
+  let listCalls = 0
+  let seriesCalls = 0
+  const latestCalls = []
+  const handlers = createMaintenanceHandlers({
+    TAVERN_PACKAGE_VERSION: '3.7.0',
+    agentRegistry: { get: () => null },
+    backgroundAgentRunner: { requestContext: () => null },
+    chatHeaderForSession: async () => ({ id: 'chat-1' }),
+    sessionStateForSession: async () => { throw new Error('must not read full state') },
+    sessionStore: { get: () => null },
+    modelRequestLog: {
+      latestForSession: async (_sid, knownId, _chatId, opts) => {
+        latestCalls.push({ knownId, opts })
+        if (knownId === 'req-1') return { id: 'req-1', unchanged: true }
+        return { id: 'req-1', status: 'completed', summaryOnly: opts?.summaryOnly === true, usage: { inputTokens: 100 } }
+      },
+      list: async () => { listCalls += 1; return [] },
+      recentSeries: async () => { seriesCalls += 1; return [] }
+    },
+    str: v => typeof v === 'string' ? v : (v == null ? '' : String(v))
+  })
+  const summaryRes = await handlers.getLatestRequestContext({ sessionId: 'sess-1', includeMeta: true, summaryOnly: true })
+  assert.equal(summaryRes.record.summaryOnly, true)
+  assert.equal(summaryRes.meta.summaryOnly, true)
+  assert.equal(listCalls, 0, 'summaryOnly must not call modelRequestLog.list')
+  assert.equal(seriesCalls, 0, 'summaryOnly must not call modelRequestLog.recentSeries')
+
+  const unchangedRes = await handlers.getLatestRequestContext({ sessionId: 'sess-1', knownId: 'req-1', includeMeta: true, hasMeta: true })
+  assert.deepEqual(unchangedRes, { record: { id: 'req-1', unchanged: true } })
+  assert.equal(listCalls, 0, 'unchanged + hasMeta must skip meta rebuild')
+  assert.equal(seriesCalls, 0, 'unchanged + hasMeta must skip recentSeries')
+})

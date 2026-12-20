@@ -154,7 +154,9 @@ export function createMaintenanceHandlers(deps) {
       const knownId = str(args?.knownId)
       const knownStatus = str(args?.knownStatus)
       const includeMeta = args?.includeMeta === true
-      const dedupeKey = JSON.stringify([sessionId, requestedScope, knownId, knownStatus, includeMeta])
+      const summaryOnly = args?.summaryOnly === true
+      const hasMeta = args?.hasMeta === true
+      const dedupeKey = JSON.stringify([sessionId, requestedScope, knownId, knownStatus, includeMeta, summaryOnly, hasMeta])
       const existing = latestContextInFlight.get(dedupeKey)
       if (existing) return existing
       const work = (async () => {
@@ -171,10 +173,11 @@ export function createMaintenanceHandlers(deps) {
         const effectiveScope = background ? 'background' : (requestedScope || 'foreground')
         const latestOptions = {
           ...(knownStatus ? { knownStatus } : {}),
+          ...(summaryOnly ? { summaryOnly: true } : {}),
           ...(background ? {} : (own || requestedScope ? { scope: effectiveScope } : {}))
         }
         const record = await modelRequestLog.latestForSession(sessionId, knownId, chat?.id, Object.keys(latestOptions).length ? latestOptions : undefined)
-        if (record?.unchanged && !includeMeta) return { record }
+        if (record?.unchanged && (!includeMeta || hasMeta)) return { record }
 
         const settings = typeof readTavernSettings === 'function' ? await readTavernSettings().catch(() => null) : null
         const compactionPolicy = settings?.contextCompaction || null
@@ -195,6 +198,17 @@ export function createMaintenanceHandlers(deps) {
           const info = await Promise.resolve(modelResolver.resolveModelInfo(route.provider, route.model)).catch(() => null)
           const cw = Number(info?.context?.contextWindow)
           if (Number.isFinite(cw) && cw > 0) contextWindow = cw
+        }
+        if (summaryOnly) {
+          return {
+            record,
+            meta: {
+              scope: effectiveScope,
+              contextWindow,
+              compactionPolicy,
+              summaryOnly: true
+            }
+          }
         }
         const entries = chat?.id && typeof modelRequestLog?.list === 'function'
           ? await modelRequestLog.list(chat.id).catch(() => [])

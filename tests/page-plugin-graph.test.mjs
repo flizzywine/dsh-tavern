@@ -149,3 +149,24 @@ test('user plugin settings mutations dispatch dsh-tavern-user-plugins-changed an
   assert.match(cardPluginsSource, /addEventListener\("dsh-tavern-user-plugins-changed",\s*follow\)/)
   assert.match(cardPluginsSource, /removeEventListener\("dsh-tavern-user-plugins-changed",\s*follow\)/)
 })
+
+test('unchanged client bundle fingerprint skips redundant rebuilt() on repeated session switches', async t => {
+  const dir = await pluginsDir(t, { game: { ...web('game'), exports: { './client': { default: './client.js' } } } })
+  const file = path.join(dir, 'game/client.js')
+  await writeFile(file, 'export const v = 1;\n')
+  const service = clientModules([['tavern', '/app/client.js'], ['game', file]])
+  let rebuiltCalls = 0
+  service.rebuilt = id => { if (id === 'game') rebuiltCalls += 1 }
+  const query = createPagePluginGraph({
+    modules: () => service,
+    pluginsDir: dir,
+    sync: async () => ({ plugins: [{ folder: 'game' }], changed: false }),
+  })
+  await query()
+  assert.equal(rebuiltCalls, 1, 'first call checks artifact baseline once')
+  await query()
+  assert.equal(rebuiltCalls, 1, 'repeated session switch with unchanged file skips rebuilt()')
+  await writeFile(file, 'export const v = 2; // changed size\n')
+  await query()
+  assert.equal(rebuiltCalls, 2, 'modified client bundle triggers rebuilt() again')
+})

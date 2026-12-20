@@ -257,3 +257,31 @@ test('unchanged sync hits read-only fast path without acquiring updateIndex lock
   assert.equal(updateCalls, 2, 'changed summary still writes through updateIndex')
   assert.equal(index.chats[0].title, 'Renamed')
 })
+
+test('metadataOnly sync with knownIndex avoids re-reading index from disk when summary is unchanged', async () => {
+  let readIndexCalls = 0
+  let updateCalls = 0
+  const chat = { id: 'c1', sessionId: 's1', cardPath: 'cards/a.png', cardName: 'A', title: 'Game', mode: 'story', createdAt: 10, updatedAt: 20 }
+  let index = { chats: [] }
+  const registry = createTavernConversationRegistry({
+    store: {
+      readLinks: async () => ({ s1: 'c1' }),
+      updateLinks: async () => {},
+      readIndex: async () => { readIndexCalls += 1; return structuredClone(index) },
+      updateIndex: async fn => {
+        updateCalls += 1
+        const next = await fn(structuredClone(index))
+        if (next) index = next
+        return index
+      },
+      readChat: async () => chat,
+      writeChat: async () => {},
+      removeChat: async () => {}
+    }
+  })
+  await registry.sync(chat)
+  readIndexCalls = 0
+  await registry.sync(chat, { metadataOnly: true, knownIndex: index })
+  assert.equal(readIndexCalls, 0, 'knownIndex fast path must not re-read index')
+  assert.equal(updateCalls, 1, 'unchanged summary must not acquire updateIndex')
+})

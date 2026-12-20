@@ -379,7 +379,8 @@ export function createTavernConversationRegistry(options = {}) {
     if (isDeleted(chat.id)) return undefined
     // 先走无锁只读快检：重启恢复或重复同步时绝大多数摘要无变化，
     // 命中后无需申请进程目录写锁（避免频繁创建/删除 .write-lock 目录使目录缓存失效）。
-    const snapshot = await store.readIndex()
+    // 批量启动恢复可复用同一份 knownIndex 快照，避免 N 个会话重复读盘解析 chats.json。
+    const snapshot = options.knownIndex !== undefined ? options.knownIndex : await store.readIndex()
     if (isDeleted(chat.id)) return undefined
     const snapshotCurrent = chatRows(snapshot).find(item => item && item.id === str(chat.id))
     const snapshotSummary = refreshedChatSummary(chat, snapshotCurrent, projected, options)

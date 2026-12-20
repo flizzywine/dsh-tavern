@@ -1219,7 +1219,7 @@ export async function apply(ctx, config) {
     sync: cardPluginRuntime.sync,
   })
   // An open page asks for the browser halves of the plugins Tavern just enabled or removed (page-plugin-graph.js).
-  const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins })
+  const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.syncIfChanged || cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins })
   const cardPlugins = createCardPlugins({ dataRoot, cardPaths: () => fileResources.list('card'), pluginsDir: userPluginPaths(dataRoot).plugins, keyOf: castAssets.keyOf,
     journalPath: cardPluginRuntime.journalPath })
   // tavernUi.packAssetUrl: a card plugin's files from the 其他 folders of the packs its card binds.
@@ -2241,6 +2241,7 @@ export async function apply(ctx, config) {
     store: {
       chatForSession: candidateContextReader.forSession,
       stateForSession: sessionStateForSession,
+      headerForSession: chatHeaderForSession,
       readChat: candidateContextReader.read,
       readCard: (path, chat) => chat ? readChatCard(chat) : readCard(path),
       readCardExtensions: readCardExtensions,

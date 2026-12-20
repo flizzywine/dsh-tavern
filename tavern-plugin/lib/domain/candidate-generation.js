@@ -1136,8 +1136,13 @@ export function createCandidateGenerator(options) {
     return !saved && Number(chat.regeneratedDshTurns?.[String(savedTurn)]) === askedTurn
   }
 
+  const CANDIDATE_FIND_HEADER_FIELDS = ['mode', 'regenInProgress', 'candidates', 'regeneratedDshTurns', 'timeline.operations']
+
   async function find(input) {
-    const chat = await (store.stateForSession || store.chatForSession)(input.sessionId)
+    // 仅读取候选项与匹配校验所需的 5 个窄头字段，避免每次切换会话走 readSessionState 全历史扫描。
+    const chat = typeof store.headerForSession === 'function'
+      ? await store.headerForSession(input.sessionId, CANDIDATE_FIND_HEADER_FIELDS)
+      : await (store.stateForSession || store.chatForSession)(input.sessionId)
     if (chat === undefined || chat.candidates === null || typeof chat.candidates !== 'object') return null
     const asked = str(input.messageId)
     const savedId = str(chat.candidates.messageId)
