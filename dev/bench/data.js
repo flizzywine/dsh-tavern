@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797779475521,
+  "lastUpdate": 1797788562829,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -540,6 +540,60 @@ window.BENCHMARK_DATA = {
             "value": 54.13,
             "unit": "MB",
             "extra": "min=53.69, max=57.14, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7e6403cacfd22a088b2536479e15854367e1d4e2",
+          "message": "chore(stage): update asset-pack-card-ui.js (#2243)",
+          "timestamp": "2026-12-21T02:39:19+09:00",
+          "tree_id": "1e751c96d3c3d62692b102000b7144c78042a06c",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/7e6403cacfd22a088b2536479e15854367e1d4e2"
+        },
+        "date": 1797788561867,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 360,
+            "unit": "ms",
+            "extra": "min=324, max=380, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 2308,
+            "unit": "ms",
+            "extra": "min=2182, max=2365, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 298,
+            "unit": "ms",
+            "extra": "min=294, max=302, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=100, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 53.55,
+            "unit": "MB",
+            "extra": "min=53.3, max=57.3, runs=3"
           }
         ]
       }
