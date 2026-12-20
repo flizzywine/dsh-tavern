@@ -169,7 +169,8 @@ export function createWorldBookLibrary(options = {}) {
   }
   async function cardSummary(cardPath) {
     const card = await cards.read(cardPath)
-    if (!card || !card.character_book || typeof card.character_book !== 'object') return { hasBook: false }
+    if (!card) return { hasBook: false, missing: true }
+    if (!card.character_book || typeof card.character_book !== 'object') return { hasBook: false, cardName: str(card.name) }
     const view = inspectWorldBookDocument(card.character_book, { filename: card.name, summaryOnly: true })
     return { hasBook: true, cardName: card.name, name: view.displayName, entryCount: view.entryCount,
       enabledCount: view.enabledCount, diagnostics: view.diagnostics.length }
@@ -211,10 +212,14 @@ export function createWorldBookLibrary(options = {}) {
         // A plain card has no embedded book: its summary is the whole answer, and the
         // card metadata probe (readdir + stat on the working copy) is wasted work.
         const summary = await summaries.card(cardPath, cardSummary)
-        if (!summary.hasBook) return {}
+        if (summary.missing) return {}
+        // The standalone books this card is bound to: the binding table the book page's
+        // card list reads, so a row can say which cards use it.
+        const link = { path: cardPath, name: str(summary.cardName), books: standalonePaths(await resources.bindingForCard(cardPath)) }
+        if (!summary.hasBook) return { link }
         const generation = sourceGeneration({ kind: 'card', cardPath })
         const metadata = typeof cards.metadata === 'function' ? await cards.metadata(cardPath) : null
-        return { row: {
+        return { link, row: {
           kind: 'card', cardPath, cardName: summary.cardName, name: summary.name,
           entryCount: summary.entryCount, enabledCount: summary.enabledCount, diagnostics: summary.diagnostics,
           importedAt: Math.max(0, Number(metadata && metadata.importedAt) || 0),
@@ -225,7 +230,10 @@ export function createWorldBookLibrary(options = {}) {
         return { diagnostic: { kind: 'card', path: cardPath, message: str(error && error.message || error) } }
       }
     }))
-    const standalone = standaloneResults.map(function (result) { return result.row }).filter(Boolean)
+    const links = embeddedResults.map(function (result) { return result.link }).filter(Boolean)
+    const standalone = standaloneResults.map(function (result) { return result.row }).filter(Boolean).map(function (row) {
+      return { ...row, boundCards: links.filter(link => link.books.includes(row.path)).map(link => ({ path: link.path, name: link.name })) }
+    })
     const embedded = embeddedResults.map(function (result) { return result.row }).filter(Boolean)
     const diagnostics = standaloneResults.concat(embeddedResults).map(function (result) { return result.diagnostic }).filter(Boolean)
     return { standalone, embedded, diagnostics }
@@ -300,6 +308,11 @@ export function createWorldBookLibrary(options = {}) {
       return { kind: 'embedded', source: descriptor.source, name: descriptor.name, available: true }
     }
     return { kind: 'none', source: null, name: '', available: true }
+  }
+
+  function standalonePaths(stored) {
+    if (stored.kind === 'multiple') return stored.sources.filter(source => source.kind === 'standalone').map(source => source.path)
+    return stored.kind === 'standalone' ? [stored.path] : []
   }
 
   function bindingMatchesSource(current, source) {
