@@ -27,9 +27,10 @@ function useGalOn(sessionId) {
     const enabled = React.useSyncExternalStore(galStageAvailable.subscribe, galStageAvailable.get);
     const active = React.useSyncExternalStore(galActive.subscribe, galActive.get);
     const data = useBubbles(sessionId, enabled && Boolean(sessionId));
-    const available = !disposed && enabled && Boolean(data && data.cardPath && data.config && data.config.enabled);
+    // The stage opens with 对话气泡 or 舞台模式 on for this card: either is a way the card shows on it (the two are independent).
+    const available = !disposed && enabled && Boolean(data && data.cardPath && data.config && (data.config.enabled || data.config.stage?.enabled));
     // 舞台模式 in effect for this card (card-stage-settings.js effectiveCardStage, projected as config.stage.enabled): the one
-    // judgement of whether a game can borrow this stage. 对话气泡 alone (舞台模式 本卡关闭) lets the stage open, never lends it a game.
+    // judgement of whether a game can borrow this stage, with or without 对话气泡. 对话气泡 alone (舞台模式 本卡关闭) lets the stage open, never lends it a game.
     const leasable = available && Boolean(data.config.stage?.enabled);
     return { available, leasable, on: available && active === sessionId, data };
 }

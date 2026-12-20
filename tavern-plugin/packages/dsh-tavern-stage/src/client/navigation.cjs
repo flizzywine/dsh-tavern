@@ -198,7 +198,7 @@ function galStageShortcut(isBlocked = () => false) {
         if (event.key !== "F12" || composing || event.isComposing || event.keyCode === 229 || isBlocked()) return;
         const sessionId = getSessionId();
         const data = sessionId && getSettings(sessionId);
-        if (!data?.cardPath || !data.config?.enabled) return;
+        if (!data?.cardPath || !(data.config?.enabled || data.config?.stage?.enabled)) return;
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;
