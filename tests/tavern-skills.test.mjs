@@ -89,7 +89,7 @@ test('工作台能读取并修改前台专用用户 Skill，无需更改分配',
   assert.deepEqual(visible(['tavern_read_skill', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card', 'tavern_set_card_cover'], { id: 'card', events: [] }), [])
   for (const [skill, expected] of [
     ['card-to-mvu', ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_validate_card']],
-    ['card-to-program-driven', ['tavern_audit_card', 'tavern_pack_dshcard']],
+    ['program-driven-card', ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_validate_card']],
     ['create-dsh-card', ['tavern_pack_dshcard', 'tavern_validate_card', 'tavern_set_card_cover']],
     ['debug-card', ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card']],
     ['image-prompt', ['tavern_set_card_cover']]
