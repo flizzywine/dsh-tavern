@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797775668442,
+  "lastUpdate": 1797779111997,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -432,6 +432,60 @@ window.BENCHMARK_DATA = {
             "value": 57.41,
             "unit": "MB",
             "extra": "min=53.87, max=57.65, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mrbluec88@gmail.com",
+            "name": "Kcfluid",
+            "username": "Kcfluid"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "44217f0451797855015410c2c901ed6b69cace5a",
+          "message": "fix(story): 重生成替换正文时不沿用旧插件的正则和投影标记 (#2239)\n\n替换保留楼层身份，三个处理标记只取本次候选。覆盖从插件切回原生后的即时显示、修改显示正则后的重读，以及连续插件重生成关闭正则的情况。\n\nCo-authored-by: Kcfluid <371430653+Kcfluid@users.noreply.github.com>",
+          "timestamp": "2026-12-20T23:01:28+08:00",
+          "tree_id": "6dda8ef98f21a8e7c75901963b1ca747c94c8c9b",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/44217f0451797855015410c2c901ed6b69cace5a"
+        },
+        "date": 1797779111293,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 384,
+            "unit": "ms",
+            "extra": "min=336, max=396, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 2157,
+            "unit": "ms",
+            "extra": "min=1937, max=2206, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 301,
+            "unit": "ms",
+            "extra": "min=297, max=377, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 54.5,
+            "unit": "MB",
+            "extra": "min=53.85, max=55.52, runs=3"
           }
         ]
       }
