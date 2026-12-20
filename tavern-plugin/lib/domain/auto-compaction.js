@@ -85,12 +85,12 @@ export function createAutoCompaction(deps) {
         const current = job.operation
         const operation = current && await interruptedOperation(current, message)
         await save(chat.id, old => {
-          if (old.operation?.status === 'running') {
-            if (!operation || old.operation.id !== operation.id) return old
+          if (operation) {
+            if (old.operation?.id !== operation.id || old.operation.status !== 'running') return old
             return { ...old, operation, warning: message,
               ...(operation.foreground?.status === 'succeeded' && operation.rounds ? { baseline: operation.rounds } : {}) }
           }
-          return { ...old, warning: message }
+          return old.operation?.status === 'running' ? old : { ...old, warning: message }
         })
       } catch (recoveryError) {
         // A removed save or unavailable store must not hide the original error.
@@ -216,7 +216,18 @@ export function createAutoCompaction(deps) {
     if (!job.performed) return null
     try {
       let deferred = false
-      const saveOperation = mutate => save(initial.id, old => old.operation?.id === operation.id && old.operation.status === 'running' ? mutate(old) : old)
+      async function saveOperation(mutate) {
+        // A skipped journal update returns the current chat, not a write receipt.
+        let applied = false
+        const saved = await save(initial.id, old => {
+          // A store that runs the mutation again on a write conflict reports only the last run.
+          applied = false
+          if (old.operation?.id !== operation.id || old.operation.status !== 'running') return old
+          applied = true
+          return mutate(old)
+        })
+        return applied ? saved : null
+      }
       const saveSide = async side => {
         const receipt = structuredClone(operation[side])
         const saved = await saveOperation(old => ({ ...old, operation: { ...old.operation, [side]: receipt } }))
@@ -257,8 +268,8 @@ export function createAutoCompaction(deps) {
       if (rejected) throw rejected.reason
       if (deferred) {
         operation.status = 'deferred'
-        await saveOperation(old => ({ ...old, operation: { ...old.operation, status: 'deferred' }, warning: '' }))
-        return operation
+        const saved = await saveOperation(old => ({ ...old, operation: { ...old.operation, status: 'deferred' }, warning: '' }))
+        return saved ? operation : null
       }
       const success = side => ['succeeded', 'skipped'].includes(operation[side].status)
       operation.status = sides.every(success) ? 'completed' : sides.some(side => operation[side].status === 'succeeded') ? 'partial' : 'failed'
