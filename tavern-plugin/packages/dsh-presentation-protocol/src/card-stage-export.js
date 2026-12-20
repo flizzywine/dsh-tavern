@@ -10,11 +10,15 @@ export function exportStageDeclaration(extension) {
   if (!extension.stage && !extension.assetBindings?.boundPackIds?.length) return false
   const stage = extension.stage ??= {}
   delete stage.switches
+  // the stage a pack-bound card leaves to the global switch is declared on, also when it declared only its bubbles
+  if (stage.enabled === undefined && stage.stage === undefined && extension.assetBindings?.boundPackIds?.length) {
+    if (stage.dialogue === undefined) stage.enabled = true
+    else stage.stage = true
+  }
   if (stage.enabled === undefined && typeof stage.dialogue === 'boolean' && stage.dialogue === stage.stage) {
     stage.enabled = stage.dialogue
     delete stage.dialogue
     delete stage.stage
   }
-  if (stage.enabled === undefined && stage.dialogue === undefined && stage.stage === undefined && extension.assetBindings?.boundPackIds?.length) stage.enabled = true
   return stage.enabled === true
 }
