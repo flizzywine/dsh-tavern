@@ -7,7 +7,12 @@ function fixture() {
   let policy = { mode: 'manual' }, activity = { phase: 'idle' }, pressure = 0, fail = '', evidence = 'succeeded'
   const calls = [], deps = {
     readState: async () => projectChatSessionState(chat),
-    readChat: async () => structuredClone(chat), updateChat: async (_id, fn) => { chat = fn(structuredClone(chat)); return structuredClone(chat) },
+    readChat: async () => structuredClone(chat),
+    updateChat: async (_id, fn) => {
+      const next = fn(structuredClone(chat))
+      if (next !== undefined) chat = structuredClone(next)
+      return structuredClone(chat)
+    },
     policy: async () => policy, activity: () => activity, pressure: async () => pressure === null ? null : { percent: pressure },
     exclusive: async (_id, fn) => fn(), checkpoint: async () => 7, recover: async () => evidence, markBackground: async () => {},
     compact: async (id, side) => { calls.push(side); if (fail === side) throw new Error('fixture failure'); return { message: 'done' } }
@@ -103,6 +108,32 @@ test('a receipt write failure releases the durable lock and retains completed si
   h.fail = ''
   assert.equal((await h.run({ manual: true })).status, 'completed')
   assert.deepEqual(h.calls, ['foreground', 'background', 'background'])
+})
+
+for (const replacement of [null, { id: 'replacement', status: 'running' }]) test(`a ${replacement ? 'replaced' : 'cleared'} receipt stops dispatch even when the store returns the unchanged chat`, async () => {
+  const h = fixture(), marked = []
+  h.deps.checkpoint = async () => {
+    h.chat.contextCompaction = { operation: replacement, warning: 'new state' }
+    return 7
+  }
+  h.deps.markBackground = async (_, target) => marked.push(target)
+  await assert.rejects(h.run({ manual: true }), /对话或操作已变化/)
+  assert.deepEqual(marked, [])
+  assert.deepEqual(h.calls, [])
+  assert.deepEqual(h.chat.contextCompaction, { operation: replacement, warning: 'new state' })
+})
+
+test('a stopped operation cannot announce foreground completion after its last measurement', async () => {
+  const h = fixture(), notified = []
+  h.policy = { mode: 'percent' }
+  h.deps.pressure = async () => {
+    h.chat.contextCompaction.operation.status = 'failed'
+    return { percent: 20 }
+  }
+  h.deps.onForegroundCompacted = id => notified.push(id)
+  assert.equal(await h.run({ manual: true }), null)
+  assert.equal(h.chat.contextCompaction.operation.status, 'failed')
+  assert.deepEqual(notified, [])
 })
 
 test('a legacy fork discards a running receipt that addresses the source foreground', async () => {
