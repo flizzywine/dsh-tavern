@@ -872,12 +872,8 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			const worldBookReorder = useListReorder({ ids: boundWorldBookIds, enabled: !worldBookBusy && boundWorldBooks.length > 1, onMove: moveWorldBook });
 			const ownWorldBookValue = worldBookChoiceValue({ kind: "card", cardPath: cardPath });
 			const worldBookAddChoices = (ownWorldBook && typeof ownWorldBook === "object" ? [{ value: ownWorldBookValue, name: ownWorldBookName, note: (globalThis.__dshTavernT?.("common.0120d1e8") ?? "本卡自带") }] : [])
-				.concat(worldBookChoices.map(function (item) { return { value: worldBookChoiceValue(item), name: item.name, note: item.kind === "card" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.b6b98759", { p0: item.cardName }) : ("人物卡：" + item.cardName)) : (globalThis.__dshTavernT?.("common.e1810e12") ?? "独立世界书") }; }))
+				.concat(worldBookChoices.map(function (item) { return { value: worldBookChoiceValue(item), name: item.name, note: worldBookSourceLabel(item, cardPath) }; }))
 				.filter(function (choice) { return boundWorldBookIds.indexOf(choice.value) < 0; });
-			function worldBookSourceNote(book) {
-				if (book.source.kind !== "card") return (globalThis.__dshTavernT?.("common.e1810e12") ?? "独立世界书");
-				return book.source.cardPath === cardPath ? (globalThis.__dshTavernT?.("common.0120d1e8") ?? "本卡自带") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.b6b98759", { p0: book.source.cardName || book.source.cardPath }) : ("人物卡：" + (book.source.cardName || book.source.cardPath)));
-			}
 			const ui = packUi, card = props.view.card, title = cardLibraryDisplayName(card, props.displayName);
 			const storyGraphStageBooks = storyGraph ? (storyGraph.nodes || []).filter(function (n) { return Boolean(n.worldbook); }).length : 0;
 			const storyGraphGlobalBooks = storyGraph ? (storyGraph.globalWorldbooks || []).length : 0;
@@ -920,6 +916,8 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				hasWorldBookBinding ? h("ul", { className: "dsh-tavern-worldbook-list", role: "listbox", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.d4993524") ?? "已绑定的世界书"), "data-dragging": worldBookReorder.dragging || undefined },
 					boundWorldBooks.map(function (book, index) {
 						const id = boundWorldBookIds[index], open = book.available && typeof props.onOpenWorldBook === "function";
+						// The binding names only the book; its catalog row carries the cards bound to it (as in the 添加 menu above).
+						const where = worldBookSourceLabel(availableWorldBooks.find(function (item) { return worldBookChoiceValue(item) === id; }) || book.source, cardPath);
 						return h("li", { key: id, className: "dsh-tavern-worldbook-row" + (book.available ? "" : " is-missing"), role: "option", "aria-selected": false, tabIndex: 0, ...worldBookReorder.row(id) },
 							h("div", { className: "dsh-card-fold-row" },
 								boundWorldBooks.length > 1 ? h("span", { className: "dsh-tavern-worldbook-grip", "aria-hidden": true, title: (globalThis.__dshTavernT?.("common.2980f293") ?? "拖动排序") },
@@ -928,7 +926,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 									? h("button", { type: "button", className: "dsh-card-fold-head dsh-card-book-link", disabled: !open, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.06147e56", { p0: book.name }) : ("在世界书里打开「" + book.name + "」")),
 										onClick: function () { props.onOpenWorldBook(book.source); } },
 										h(ui.Glyph, { name: "globe" }), h("span", { className: "dsh-card-book-name" }, book.name),
-										h("span", { className: "dsh-card-fold-preview" }, worldBookSourceNote(book)), open ? h(ui.Glyph, { name: "openExternal" }) : null)
+										where ? h("span", { className: "dsh-card-fold-preview" }, where) : null, open ? h(ui.Glyph, { name: "openExternal" }) : null)
 									: h("span", { className: "dsh-tavern-worldbook-missing", title: (globalThis.__dshTavernT?.("common.6f2a0e46") ?? "这本世界书已被删除或移走") }, h(InlineGlyph, { name: "warning" }), (globalThis.__dshTavernT?.("common.9dd90580") ?? "找不到这本世界书")),
 								index === 0 ? h(HelpTip, { label: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), face: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), faceClassName: "dsh-tavern-worldbook-primary" }, (globalThis.__dshTavernT?.("cardLibrary.e37f2410") ?? "主书：游戏里新建的人物写进这本。") + (boundWorldBooks.length > 1 ? (globalThis.__dshTavernT?.("cardLibrary.06fcec26") ?? "拖动别的书到第一位，就换成它当主书。") : "")) : null,
 								h("button", { type: "button", className: "ap-icon-button dsh-card-row-icon", disabled: worldBookBusy, title: (globalThis.__dshTavernT?.("common.80d59b59") ?? "解绑"), "aria-label": (globalThis.__dshTavernT?.("common.80d59b59") ?? "解绑") + (book.available ? "「" + book.name + "」" : (globalThis.__dshTavernT?.("common.b405aaa5") ?? "这本世界书")), onClick: function () { unbindWorldBook(book); } }, h(ui.Glyph, { name: "close" }))));

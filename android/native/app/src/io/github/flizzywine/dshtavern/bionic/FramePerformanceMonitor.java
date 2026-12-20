@@ -59,6 +59,11 @@ final class FramePerformanceMonitor {
             double fps = span > 0 ? (frames.size() - 1) * 1_000_000_000.0 / span : 0d;
             return new Sample(frames.size(), Math.max(0, jankyCount), fps);
         }
+
+        synchronized void reset() {
+            frames.clear();
+            jankyCount = 0;
+        }
     }
 
     private final FrameWindow window;
@@ -81,15 +86,18 @@ final class FramePerformanceMonitor {
         this.window = new FrameWindow(windowNs, jankThresholdNs);
     }
 
-    /** 必须在带 Looper 的线程（主线程）调用；与 WebView 可见性同生命周期，Activity 可见时启停即可。 */
+    /** 必须在带 Looper 的线程（主线程）调用；由调用方随 WebView 可见性启停。 */
     void start() {
         if (!running.compareAndSet(false, true)) return;
+        window.reset();
         if (choreographer == null) choreographer = Choreographer.getInstance();
         choreographer.postFrameCallback(callback);
     }
 
     void stop() {
-        running.set(false);
+        if (!running.compareAndSet(true, false)) return;
+        if (choreographer != null) choreographer.removeFrameCallback(callback);
+        window.reset();
     }
 
     Sample snapshot() {

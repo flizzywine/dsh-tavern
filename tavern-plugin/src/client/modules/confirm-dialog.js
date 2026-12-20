@@ -38,10 +38,11 @@ function askTavernConfirm(message, options) {
             actions.append(hide);
         }
         actions.append(cancel, confirm); panel.append(title, description, actions); dialog.append(panel);
-        let settled = false, closing = false, closeTimer = null;
+        let settled = false, closing = false, closeTimer = null, popOverlay = null;
         function commitClose(value, restoreFocus) {
             if (settled) return;
             settled = true;
+            if (popOverlay) { popOverlay(); popOverlay = null; }
             if (closeTimer !== null) { window.clearTimeout(closeTimer); closeTimer = null; }
             opts.signal?.removeEventListener('abort', abort);
             window.removeEventListener('pagehide', abort);
@@ -87,6 +88,9 @@ function askTavernConfirm(message, options) {
         window.addEventListener('popstate', abort);
         window.addEventListener('hashchange', abort);
         window.addEventListener('keydown', keepEscape, true);
+        if (typeof overlayPush === 'function') {
+            popOverlay = overlayPush({ nodes: () => [dialog], close: () => finish(false) });
+        }
         activeTavernConfirmation = dialog;
         try { document.body.append(dialog); dialog.showModal(); cancel.focus(); }
         catch (_) { finish(false); }

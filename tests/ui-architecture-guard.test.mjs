@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
+import {
+  BASELINE_PATH,
+  compareWithBaseline,
+  isContentSlotExempt,
+  root,
+  scanUiArchitecture,
+} from '../bin/ui-architecture-audit.mjs'
+
+test('UI architecture static ratchet guard passes against baseline', () => {
+  const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'))
+  const current = scanUiArchitecture(root)
+  const violations = compareWithBaseline(current, baseline)
+  assert.deepEqual(
+    violations,
+    [],
+    'UI architecture regressions detected (run `node bin/ui-architecture-audit.mjs` for details):\n' + violations.join('\n'),
+  )
+})
+
+test('content-slot and plugin exemptions cover stage skins, phone view, mod stage CSS, and external plugins', () => {
+  assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css'), true)
+  assert.equal(isContentSlotExempt('tavern-plugin/mods/phone/view/style.css'), true)
+  assert.equal(isContentSlotExempt('tavern-plugin/mods/dice/client/stage.css'), true)
+  assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-tavern-tts/src/client.css'), true)
+  assert.equal(isContentSlotExempt('tavern-plugin/lib/client-assets/tavern.css'), false)
+  assert.equal(isContentSlotExempt('tavern-plugin/lib/client-assets/mod-config.css'), false)
+  assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'), false)
+})
+
+test('ratchet comparator catches increases in !important, new token prefixes, and MutationObservers', () => {
+  const base = {
+    cssFiles: { 'tavern-plugin/lib/client-assets/tavern.css': { important: 10, hardcodedColors: 5, highZIndex: 1 } },
+    tokenPrefixes: ['--dsh-ui', '--fork'],
+    hostSlotBypasses: {},
+    mutationObservers: { 'src/client': 5 },
+  }
+  const regressed = {
+    cssFiles: {
+      'tavern-plugin/lib/client-assets/tavern.css': { important: 11, hardcodedColors: 5, highZIndex: 2 },
+      'tavern-plugin/lib/client-assets/new-feature.css': { important: 1, hardcodedColors: 0, highZIndex: 0 },
+    },
+    tokenPrefixes: ['--dsh-ui', '--dsh-z', '--fork', '--brandnew'],
+    hostSlotBypasses: { 'tavern-plugin/packages/dsh-tavern-foo/client.js': ['slots.register'] },
+    mutationObservers: { 'src/client': 6 },
+  }
+  const violations = compareWithBaseline(regressed, base)
+  assert.equal(violations.length, 5)
+  assert.ok(violations.some(v => v.includes('tavern.css: important increased')))
+  assert.ok(violations.some(v => v.includes('tavern.css: highZIndex increased')))
+  assert.ok(violations.some(v => v.includes('new-feature.css: important increased')))
+  assert.ok(violations.some(v => v.includes('--brandnew')))
+  assert.ok(violations.some(v => v.includes('MutationObserver ratchet')))
+})
+
+test('mod-config.css and theme.css contain zero fake :not([data-cfg/ap/fi-*]) specificity hacks', () => {
+  const modCss = readFileSync(path.join(root, 'tavern-plugin/lib/client-assets/mod-config.css'), 'utf8')
+  const themeCss = readFileSync(path.join(root, 'tavern-plugin/lib/client-assets/theme.css'), 'utf8')
+  assert.equal(/:not\(\[data-cfg-/.test(modCss), false, 'Found legacy :not([data-cfg-*]) specificity hack in mod-config.css')
+  assert.equal(/:not\(\[data-(?:ap|fi)-/.test(themeCss), false, 'Found legacy :not([data-ap/fi-*]) specificity hack in theme.css')
+})
+
+test('placeFloating handles vertical flipping and beside placement within viewport bounds', () => {
+  const src = readFileSync(path.join(root, 'tavern-plugin/src/client/ui/primitives.js'), 'utf8')
+  const sandbox = { React: { createElement() {}, useRef: () => ({ current: null }) } }
+  vm.runInNewContext(src + '\nglobalThis.__placeFloating = placeFloating;', sandbox)
+  const placeFloating = sandbox.__placeFloating
+
+  // Vertical: flips above when space below is insufficient
+  const flipped = placeFloating(
+    { left: 100, right: 200, top: 680, bottom: 710 },
+    { width: 220, height: 240 },
+    { width: 1280, height: 800 },
+    { mode: 'vertical', gap: 4, edge: 8, offsetX: -6 },
+  )
+  assert.equal(flipped.up, true)
+  assert.ok(flipped.top >= 8 && flipped.top < 680)
+  assert.equal(flipped.left, 94)
+
+  // Beside: places to the right when room exists, falls back to left near right edge
+  const rightSide = placeFloating(
+    { left: 100, right: 200, top: 120, bottom: 160 },
+    { width: 300, height: 200 },
+    { width: 1280, height: 800 },
+    { mode: 'beside', gap: 10, edge: 8, offsetY: -8 },
+  )
+  assert.equal(rightSide.side, 'right')
+  assert.equal(rightSide.left, 210)
+
+  const leftSide = placeFloating(
+    { left: 1000, right: 1200, top: 120, bottom: 160 },
+    { width: 300, height: 200 },
+    { width: 1280, height: 800 },
+    { mode: 'beside', gap: 10, edge: 8, offsetY: -8 },
+  )
+  assert.equal(leftSide.side, 'left')
+  assert.equal(leftSide.left, 690)
+})

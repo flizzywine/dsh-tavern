@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
 		// http on a LAN address is not a secure context: no crypto.subtle, no crypto.randomUUID.
 		if (typeof window !== "undefined") installTavernCryptoSubtlePolyfill(window);
 		// @include-protocol random-id.cjs
+		// @include host/selectors.js
 		// @include stylesheet.js
         // @include surfaces.cjs
 		// @include hscroll.js
@@ -27,6 +28,7 @@ window.__ModuleLoader__.load({
 		// @include panel-loading.cjs
 		// @include wait-lines.js
 		// @include jump-latest.js
+		// @include ui/primitives.js
 		// @include inline-field.js
 		// @include image-viewer.js
 		// @include data-picker.js
@@ -924,7 +926,8 @@ window.__ModuleLoader__.load({
 				const nativeAppSnapshot = (function () {
 					try {
 						if (typeof window !== "undefined" && window.DshTavernNative && typeof window.DshTavernNative.getPerformanceSnapshot === "function") {
-							return JSON.parse(window.DshTavernNative.getPerformanceSnapshot());
+							const snapshot = JSON.parse(window.DshTavernNative.getPerformanceSnapshot());
+							if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) && Object.keys(snapshot).length) return snapshot;
 						}
 					} catch (_error) {}
 					return null;
@@ -1069,6 +1072,22 @@ window.__ModuleLoader__.load({
 			const diagnostics = result && Array.isArray(result.diagnostics) ? result.diagnostics : [];
 			if (!diagnostics.length) return "";
 			return (globalThis.__dshTavernT?.("main.04c7018c") ?? "已跳过 ") + diagnostics.length + (globalThis.__dshTavernT?.("main.f3e24d58") ?? " 个损坏资源：\n") + diagnostics.map(function (item) { return String(item.path || (globalThis.__dshTavernT?.("main.099d8850") ?? "未知资源")) + "：" + String(item.message || (globalThis.__dshTavernT?.("main.0bc1dc2c") ?? "无法读取")); }).join("\n");
+		}
+
+		// Where a world book comes from, as the sidebar, the card library and the world book library all say it: a card's own
+		// book names its card (本卡自带 on that card's page); a standalone book names the cards bound to it (the catalog's
+		// boundCards; on a card's page that card is implied), and says nothing when no card uses it.
+		function worldBookSourceLabel(item, currentCardPath) {
+			if (item.kind === "card") {
+				if (currentCardPath && item.cardPath === currentCardPath) return (globalThis.__dshTavernT?.("common.0120d1e8") ?? "本卡自带");
+				const owner = item.cardName || item.cardPath;
+				return (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.d1edc1c8", { p0: owner }) : ("内置于 " + owner));
+			}
+			const linked = (item.boundCards || []).filter(function (card) { return card.path !== currentCardPath; });
+			if (!linked.length) return "";
+			const first = linked[0].name || linked[0].path;
+			if (linked.length === 1) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.849902e9", { p0: first }) : ("关联：" + first));
+			return (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.cfce53eb", { p0: first, p1: linked.length }) : ("关联：" + first + " 等 " + linked.length + " 张"));
 		}
 
 		function notifyTavernDataChanged(kinds, source) {
@@ -1592,6 +1611,7 @@ function clipReplayCore() {
 				child.effect(() => installTavernComposerPlaceholder(child.locale), "dsh-tavern: composer placeholder");
 			});
             installTavernPresentation(ctx);
+            ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
             followTavernPagePlugins(ctx);
             // Stage registration is deferred until its optional client plugin mounts.
             const stageRegistrations = [];

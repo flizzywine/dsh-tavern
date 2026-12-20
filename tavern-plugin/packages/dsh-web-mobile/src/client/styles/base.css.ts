@@ -70,7 +70,7 @@ export const BASE_CSS = `
    the drawer's own button, and the confirm card is 358px wide starting at x=8). */
 @media (max-width: 1023px) and (pointer: coarse) {
   body[data-mobile-nav-drawer-open] [role="menu"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   /* Host modal dialogs (workspace rename, and any future dialog of the same
      shape) portal to a direct body child that carries the stacking context:
@@ -107,13 +107,13 @@ export const BASE_CSS = `
      it sets the same 1400 the dedicated rule below sets. */
   body[data-mobile-nav-modal-band]
     > div:has(> [role="dialog"][aria-modal="true"]) {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   [data-mobile-nav="delete-dialog-backdrop"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   [data-mobile-nav="delete-dialog"] {
-    z-index: 1401 !important;
+    z-index: calc(var(--dsh-z-mobile-overlay, 1400) + 1) !important;
   }
   /* dsh-usage-stats portals its panel to <body> as position: fixed with
      z-index 100 (desktop-designed; the drawer does not exist there). With our
@@ -127,7 +127,7 @@ export const BASE_CSS = `
      closed-drawer and desktop stacks keep the plugin's own ordering. */
   body[data-mobile-nav-drawer-open]
     [data-usage-stats-panel] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   /* AppFrame overlayLayer band — the class self-fix of our own layering
      contract (NOT a per-plugin adaptation): plugin and host sheets portal
@@ -145,7 +145,7 @@ export const BASE_CSS = `
      host's own ordering. */
   body[data-mobile-nav-drawer-open]
     [class*="_overlayLayer"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   /* 0.1.7 fullscreen sidebar panels (the sidebar terminal / files / preview /
      browser tabs) state the dockkit cell at z 40 — the host sets
@@ -166,7 +166,7 @@ export const BASE_CSS = `
   }
   [data-mobile-nav="frame"][data-mobile-nav-right-open]
     [class*="_overlayLayer"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
 }
 
@@ -378,7 +378,7 @@ html [data-mobile-nav="frame"]::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 1250;
+  z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
   transition: opacity .28s var(--ds-ease-in-out, ease-in-out);
@@ -397,7 +397,7 @@ html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
 [data-mobile-nav="hit"] {
   position: absolute;
   inset: 0;
-  z-index: 1250;
+  z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: transparent;
   cursor: pointer;
   transition: none;

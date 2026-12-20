@@ -1661,8 +1661,8 @@ export function projectAntigravityRequest(
 
   // Split volatile spans (such as pure-writing's dynamic `writingPreparationTail`) out of raw
   // `options.system` while keeping static `tavern:constant-worldbook` in the reusable system prefix.
-  const rawSystemSplit = splitRawSystemBySpans(str(options.system).trim(), systemSections)
-  const rawSystem = rawSystemSplit.staticSystem
+  const rawSystemSplit = splitRawSystemBySpans(str(options.system), systemSections)
+  const rawSystem = rawSystemSplit.staticSystem.trim()
   const splitVolatileSystemSections = volatileDynamicUnits.length + rawSystemSplit.volatileUnits.length
   for (const unit of rawSystemSplit.volatileUnits) volatileDynamicUnits.push(unit)
 

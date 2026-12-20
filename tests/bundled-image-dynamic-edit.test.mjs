@@ -58,6 +58,19 @@ test('node editor rewires typed inputs; generation mechanisms preserve one seed 
   assert.deepEqual(recipe.map(item => item.loraOverride.strengthModel), [0.4, 0.8])
 })
 
+test('image edit and status reject invalid request bodies with a JSON client error', async t => {
+  const fixture = await imagePluginFixture(t)
+  const runtime = await fixture.start()
+  for (const route of ['image-edit', 'image-edit-status']) {
+    for (const body of [null, [], { prompt: 'x'.repeat(96 * 1024) }]) {
+      const result = await runtime.request(route, body)
+      assert.equal(result.status, 400, `${route}: ${result.body.error}`)
+      assert.equal(result.body.ok, false)
+      assert.ok(result.body.error)
+    }
+  }
+})
+
 test('image edit route accepts two uploaded sources, submits dynamic nodes and reuses its completed result', async t => {
   const fixture = await imagePluginFixture(t, { config: { promptSystem: 'workbench', jpegOutput: true, imageBackend: 'comfyui', comfyMode: 'workflow', comfyUrl: 'http://localhost:8188', defaultWorkflow: 'edit', promptDefault: null, activePromptPreset: 'stage-edit', promptPresets: [{ id: 'stage-edit', name: '舞台编辑', independent: true, structure: { format: 'natural', purpose: 'edit', targets: [{ kind: 'workflow', id: 'edit' }], blocks: [{ kind: 'scene', title: '编辑指令', text: '' }] } }], workflows: [{ id: 'edit', file: 'workflows/edit.json' }] }, files: { 'workflows/edit.json': graph } })
   const runtime = await fixture.start(), submissions = [], uploads = []

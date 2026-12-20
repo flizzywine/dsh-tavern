@@ -1,7 +1,7 @@
 /* the generic UI of the two-layer mod settings — ScopeSwitch,
    OverrideDot, ValueEditor, DataPicker, FormulaInput, PreviewHotspots (mod-config-ui.js,
    data-picker.js). Tokens only.
-   Buttons carry four :not([data-cfg-*]) so the quiet looks beat the panel's `.ap-ui button` hover / pill rules. */
+   Scoped under .ap-ui / mod-config containers so quiet controls cleanly beat generic `.ap-ui button` rules without fake attribute hacks. */
 
 /* ---- shared bits ---- */
 .fork-cfg-meta { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
@@ -9,11 +9,11 @@
 .fork-cfg-pick mark, .fork-cfg-drop mark { border-radius: 2px; background: color-mix(in srgb, var(--fork-accent) 30%, transparent); color: inherit; }
 .fork-cfg-chip { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: var(--fork-accent-soft); color: var(--fork-ink); font-size: var(--fork-fs-meta); line-height: 1.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: baseline; }
 .fork-cfg-chip > b { color: var(--fork-accent); font-weight: 600; }
-button.fork-cfg-link:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; height: auto; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: var(--fork-radius); background: none; box-shadow: none; color: var(--fork-accent); font: inherit; font-size: var(--fork-fs-body); white-space: nowrap; cursor: pointer; }
-button.fork-cfg-link:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]):hover:not(:disabled) { background: var(--fork-hover); }
+:is(.ap-ui, .fork-cfg-pop, .fork-cfg-page, .fork-cfg) button.fork-cfg-link, button.fork-cfg-link { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; height: auto; margin: 0 0 0 -8px; padding: 0 8px; border: 0; border-radius: var(--fork-radius); background: none; box-shadow: none; color: var(--fork-accent); font: inherit; font-size: var(--fork-fs-body); white-space: nowrap; cursor: pointer; }
+:is(.ap-ui, .fork-cfg-pop, .fork-cfg-page, .fork-cfg) button.fork-cfg-link:hover:not(:disabled), button.fork-cfg-link:hover:not(:disabled) { background: var(--fork-hover); }
 button.fork-cfg-link:focus-visible, button.fork-cfg-icon:focus-visible, button.fork-cfg-crumb:focus-visible { outline: var(--fork-focus); outline-offset: 1px; }
-button.fork-cfg-icon:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { display: grid; flex: none; place-items: center; width: 30px; height: 30px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); }
-button.fork-cfg-icon:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]):hover { background: var(--fork-hover); color: var(--fork-ink); }
+:is(.ap-ui, .fork-cfg-pop, .fork-cfg-page, .fork-cfg) button.fork-cfg-icon, button.fork-cfg-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); }
+:is(.ap-ui, .fork-cfg-pop, .fork-cfg-page, .fork-cfg) button.fork-cfg-icon:hover:not(:disabled), button.fork-cfg-icon:hover { background: var(--fork-hover); color: var(--fork-ink); }
 
 /* ---- OverrideDot: 7px, the R8 state colours ---- */
 .fork-cfg-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--fork-state-global); vertical-align: middle; }
@@ -43,13 +43,13 @@ button.fork-cfg-icon:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([
 .fork-cfg-from { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; }
 .fork-cfg-cands { display: grid; gap: 2px; }
 .fork-cfg-cands > .fork-cfg-line { align-items: center; }
-.fork-cfg-cands button.fork-cfg-link:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { margin-left: auto; margin-right: -8px; }
+.ap-ui .fork-cfg-cands button.fork-cfg-link, .fork-cfg-cands button.fork-cfg-link { margin-left: auto; margin-right: -8px; }
 .fork-cfg-result { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .fork-cfg-result > b { font-weight: 600; }
 .fork-cfg-result.is-warn { color: var(--fork-warn); }
-.fork-cfg-result.is-warn button.fork-cfg-at:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { min-height: 24px; margin: 0 0 0 2px; padding: 0 4px; color: var(--fork-warn); font-size: var(--fork-fs-meta); text-decoration: underline dotted; }
+.ap-ui .fork-cfg-result.is-warn button.fork-cfg-at, .fork-cfg-result.is-warn button.fork-cfg-at { min-height: 24px; margin: 0 0 0 2px; padding: 0 4px; color: var(--fork-warn); font-size: var(--fork-fs-meta); text-decoration: underline dotted; }
 .fork-cfg-pop-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--fork-hairline); }
-.fork-cfg-pop-foot button.fork-cfg-link:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { margin: 0 -8px 0 0; }
+.ap-ui .fork-cfg-pop-foot button.fork-cfg-link, .fork-cfg-pop-foot button.fork-cfg-link { margin: 0 -8px 0 0; }
 /* 固定 · image: the picture and a quiet 「上传」. */
 .fork-cfg-image { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .fork-cfg-thumb { display: grid; flex: none; place-items: center; width: 64px; height: 96px; overflow: hidden; border-radius: var(--fork-radius); background: var(--fork-hover); }
@@ -65,15 +65,15 @@ button.fork-cfg-icon:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([
 .fork-cfg-pick-field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 32px; padding: 2px 6px; border-radius: 6px; transition: background-color .15s, box-shadow .15s; }
 .fork-cfg-pick-field:hover { background: var(--fork-hover); }
 .fork-cfg-pick-field:focus-within { background: var(--fork-hover); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-accent) 60%, transparent); }
-.fork-cfg-pick-field input.fork-cfg-pick-input:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]):not([data-cfg-e]) { flex: 1; width: auto; min-width: 90px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; color: var(--fork-ink); font: inherit; font-size: var(--fork-fs-body); -webkit-appearance: none; appearance: none; }
-.fork-cfg-pick-field input.fork-cfg-pick-input:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]):not([data-cfg-e]):focus { border: 0; box-shadow: none; outline: none; }
+.ap-ui .fork-cfg-pick-field input.fork-cfg-pick-input, .fork-cfg-pick-field input.fork-cfg-pick-input { flex: 1; width: auto; min-width: 90px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; color: var(--fork-ink); font: inherit; font-size: var(--fork-fs-body); -webkit-appearance: none; appearance: none; }
+.ap-ui .fork-cfg-pick-field input.fork-cfg-pick-input:focus, .fork-cfg-pick-field input.fork-cfg-pick-input:focus { border: 0; box-shadow: none; outline: none; }
 .fork-cfg-pick-input::placeholder { color: var(--fork-ink-3); }
 .fork-cfg-pick-input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .fork-cfg-drop, .fork-cfg-drop.fk-surface.fk-surface { position: absolute; z-index: var(--fk-z-cfg-drop); left: -8px; right: -8px; top: calc(100% + 4px); min-width: 260px; padding: 4px; border-radius: var(--fork-radius-lg); }
 .fork-cfg-pick.is-inline .fork-cfg-drop { position: static; min-width: 0; margin-top: 4px; padding: 0; border-radius: 0; }
 .fork-cfg-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-height: 30px; padding: 2px 6px 4px; border-bottom: 1px solid var(--fork-hairline); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-button.fork-cfg-crumb:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { min-width: 0; height: 24px; min-height: 0; margin: 0; padding: 0 4px; border: 0; border-radius: 4px; background: none; color: var(--fork-ink-2); font: inherit; font-size: var(--fork-fs-meta); }
-button.fork-cfg-crumb:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]):hover { background: var(--fork-hover); color: var(--fork-ink); }
+:is(.ap-ui, .fork-cfg-crumbs) button.fork-cfg-crumb, button.fork-cfg-crumb { min-width: 0; height: 24px; min-height: 0; margin: 0; padding: 0 4px; border: 0; border-radius: 4px; background: none; color: var(--fork-ink-2); font: inherit; font-size: var(--fork-fs-meta); }
+:is(.ap-ui, .fork-cfg-crumbs) button.fork-cfg-crumb:hover:not(:disabled), button.fork-cfg-crumb:hover { background: var(--fork-hover); color: var(--fork-ink); }
 .fork-cfg-crumb.is-current { padding: 0 4px; color: var(--fork-ink); font-weight: 600; }
 .fork-cfg-need { margin-left: auto; color: var(--fork-ink-3); }
 /* only the picker's own list (role=listbox) scrolls; a page's settings list shares the class name. */
@@ -112,13 +112,13 @@ button.fork-cfg-crumb:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not(
 .fork-cfg-preview { position: relative; isolation: isolate; width: 100%; margin: 0 auto; }
 .fork-cfg-preview-art { position: absolute; inset: 0; z-index: 0; }
 .fork-cfg-hotspots { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
-button.fork-cfg-hotspot:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { position: absolute; display: block; box-sizing: border-box; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; pointer-events: auto; cursor: pointer; }
+:is(.ap-ui, .fork-cfg-hotspots) button.fork-cfg-hotspot, button.fork-cfg-hotspot { position: absolute; display: block; box-sizing: border-box; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; pointer-events: auto; cursor: pointer; }
 /* the outline sits on the part's own box (the spot is measured onto it); a small part keeps
    a few more pixels to press around it. */
 button.fork-cfg-hotspot::before { content: ""; position: absolute; inset: -4px; }
-button.fork-cfg-hotspot.is-round:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]) { border-radius: 50%; }
-button.fork-cfg-hotspot:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]):is(:hover, [aria-expanded=true]) { background: none; outline: 1.5px dashed color-mix(in srgb, var(--fork-accent) 80%, transparent); outline-offset: 0; }
-button.fork-cfg-hotspot:not([data-cfg-a]):not([data-cfg-b]):not([data-cfg-c]):not([data-cfg-d]):focus-visible { outline: var(--fork-focus); outline-offset: 1px; }
+:is(.ap-ui, .fork-cfg-hotspots) button.fork-cfg-hotspot.is-round, button.fork-cfg-hotspot.is-round { border-radius: 50%; }
+:is(.ap-ui, .fork-cfg-hotspots) button.fork-cfg-hotspot:is(:hover, [aria-expanded=true]), button.fork-cfg-hotspot:is(:hover, [aria-expanded=true]) { background: none; outline: 1.5px dashed color-mix(in srgb, var(--fork-accent) 80%, transparent); outline-offset: 0; }
+:is(.ap-ui, .fork-cfg-hotspots) button.fork-cfg-hotspot:focus-visible, button.fork-cfg-hotspot:focus-visible { outline: var(--fork-focus); outline-offset: 1px; }
 button.fork-cfg-hotspot:disabled { cursor: default; filter: none; }
 /* The override marker shows with the outline only — no permanent chrome on the preview. */
 .fork-cfg-hotspot[data-dot]:is(:hover, :focus-visible, [aria-expanded=true])::after { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--fork-state-global); box-shadow: 0 0 0 2px var(--fork-surface); }

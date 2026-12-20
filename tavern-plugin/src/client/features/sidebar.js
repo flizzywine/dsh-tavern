@@ -901,7 +901,7 @@
 			async function loadWorldBookInitialResources() {
 				const response = await call("listWorldBooks");
 				return (response.standalone || []).concat(response.embedded || []).map(function (item) {
-					return { kind: "worldbook", path: item.kind === "card" ? item.cardPath : item.path, title: item.name, detail: item.kind === "card" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.99d1f5d3", { p0: item.cardName }) : ("人物卡内置 · " + item.cardName)) : (globalThis.__dshTavernT?.("common.e1810e12") ?? "独立世界书") };
+					return { kind: "worldbook", path: item.kind === "card" ? item.cardPath : item.path, title: item.name, detail: worldBookSourceLabel(item) };
 				});
 			}
 			async function loadPresetInitialResources() {
