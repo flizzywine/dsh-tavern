@@ -9,7 +9,6 @@ import { ensureSessionStablePrefix, readSessionStablePrefix } from './session-st
 import { ensureSessionVariableDirectory } from './session-variable-directory.js'
 import { TIMELINE_MEMBERS } from './background-members.js'
 import { ownedRetiredForegroundSessions } from './game-footprint.js'
-import { holdHostSessionTurns } from '../host/sessions.js'
 
 const MAX_RESERVED_TURNS = 100_000
 
@@ -47,6 +46,7 @@ export function createForegroundSessionRotation({
   conversationRegistry,
   sessions,
   agents,
+  holdHostSessionTurns,
   getSessionController = () => null,
   stablePrefixStorage = null,
   foregroundSessionReaper = null,
