@@ -212,6 +212,34 @@ adb push output/native-proto/out/payload.tar.gz /data/local/tmp/np/ && adb shell
 node android/native/device-smoke.mjs        # 报告与截图在 output/native-proto/smoke/
 ```
 
+## 性能基准（TEST_LOOP / 启动页高级）
+
+启动页「高级 → 性能基准测试（TEST_LOOP）」或 Firebase Test Lab 的 Game Loop 测试
+（`am start -a com.google.intent.action.TEST_LOOP -n io.github.flizzywine.dshtavern.bionic/.MainActivity`，
+data URI 为结果文件）会触发同一条基准路径：
+
+1. `TavernService` 解压完载荷、启动节点前，`PerfBenchmark` 临时写入 `assets/bench-model.mjs`
+   （固定节奏、固定段数的流式正文，后台请求只回短文本）、测试卡「性能基准卡」、profile 补丁与
+   `extra-env`，并备份原文件。
+2. 页面加载完成后注入 `assets/bench-driver.js`：进入人物卡选择、选「性能基准卡」、发固定消息，
+   等 `BENCH_STREAM_BEGIN`…`BENCH_STREAM_END` 出现后滚动正文。
+3. 页面侧采集 FCP、长任务/TBT、流式与滚动阶段 rAF 帧间隔、JS 堆（支持时）；原生侧每秒采一份
+   `getPerformanceSnapshot()`（Choreographer 帧节奏、PSS、可用内存、电量、温控）并枚举同 UID 进程 PSS。
+4. 结果写入 intent 的 data URI（Test Lab 会收进结果目录）、内部 `files/bench/*.json` 及外部
+   `Android/data/<包名>/files/bench/result.json`；随后恢复 profile、extra-env、测试卡并删除基准模型。
+
+调参：`TAVERN_BENCH_TOKEN_MS`（分片间隔，默认 24ms）、`TAVERN_BENCH_PARAGRAPHS`（段落数，默认 80），
+在 `files/t/extra-env` 里改后重跑。Test Lab 命令示例：
+
+```sh
+gcloud firebase test android run --project=dsht-44a93 --type=game-loop \
+  --app=dsh-tavern-beta.apk --device=model=shiba,version=36,locale=zh_CN,orientation=portrait \
+  --scenario-numbers=1 --timeout=20m --performance-metrics --no-record-video
+```
+
+注意：Test Lab 真机自动采集 CPU/内存/网络；FPS 项要求应用有 SurfaceView，这里拿不到，以应用内
+Choreographer 帧节奏与页面 rAF 指标为准。WebView 渲染进程是独立 UID，应用内枚举不到它的 PSS。
+
 ## 还没做 / 已知问题
 
 - **arm64 真机未验证**：只在 x86_64 模拟器上跑过。Termux aarch64 产物已按 16 KB 对齐，但没有真机结果。

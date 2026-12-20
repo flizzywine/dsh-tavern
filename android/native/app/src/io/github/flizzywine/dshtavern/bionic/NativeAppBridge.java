@@ -73,6 +73,11 @@ final class NativeAppBridge {
         frameMonitor.stop();
     }
 
+    /** 原生侧直接取一份性能快照（供 PerfBenchmark 采样，不经过 JS）。 */
+    String performanceSnapshot() {
+        return new Api().getPerformanceSnapshot();
+    }
+
     void setOnImeSyncChanged(Runnable listener) {
         this.onImeSyncChanged = listener;
     }

@@ -246,7 +246,12 @@ public final class MainActivity extends Activity {
         applyBarColor(BG);
         root.requestApplyInsets();
 
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+        PerfBenchmark.setCallback(this::onBenchmarkFinished);
+        if (getIntent() != null && PerfBenchmark.ACTION_TEST_LOOP.equals(getIntent().getAction())) {
+            PerfBenchmark.request(this, getIntent().getData(), true);
+        }
+        if (!PerfBenchmark.isRequested()
+                && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
         }
         IntentFilter filter = new IntentFilter(INSTALL_ACTION);
@@ -257,6 +262,7 @@ public final class MainActivity extends Activity {
         tm.addListener(thermalListener);
         boolean openFromSession = getIntent().hasExtra(EXTRA_SESSION_ID);
         showLauncher = !openFromSession && (!prefs().getBoolean("autoOpen", true) || getIntent().getBooleanExtra(EXTRA_SHOW_UPDATE, false));
+        if (PerfBenchmark.isRequested()) showLauncher = false;
         send(TavernService.ACTION_START);
         // 错峰发起安装包检查，避免与首次解压和冷启动争抢 I/O。
         handler.postDelayed(deferredApkCheck, 2500L);
@@ -789,6 +795,11 @@ public final class MainActivity extends Activity {
         runtimeHint.setText("切换不同版本的内置 DSH 运行时（按需下载，已下载版本支持离线切回，覆盖安装新版安装包时自动保留兼容的已选版本）。");
         runtimeHint.setPadding(dp(4), 0, dp(4), dp(10));
         divider(advanced);
+        listRow(advanced, "性能基准测试（TEST_LOOP）", INK, v -> confirmBenchmark());
+        TextView benchHint = label(advanced, 12, MUTED, false);
+        benchHint.setText("临时切换到内置固定输出模型（不连外网），自动选卡、发一条消息并采样流式渲染与滚动帧间隔；测完恢复原模型配置。结果写入应用文件目录，用于 Firebase Test Lab Game Loop 测试。");
+        benchHint.setPadding(dp(4), 0, dp(4), dp(10));
+        divider(advanced);
         listRow(advanced, "修复酒馆", INK, v -> confirmRepair());
         TextView repairHint = label(advanced, 12, MUTED, false);
         repairHint.setText("进不去酒馆、反复退出或更新出错时先试这个：清理更新残留，检查并修好写坏的存档和设置，重新解出程序文件。存档、人物卡和设置都保留。");
@@ -873,6 +884,7 @@ public final class MainActivity extends Activity {
                     nativeBridge.pushThermalState(tm.isThrottled(), tm.currentStatus());
                 }
                 sampleWebColor();
+                PerfBenchmark.startIfReady(MainActivity.this, web, nativeBridge, loaded);
             }
 
             @Override
@@ -1613,6 +1625,49 @@ public final class MainActivity extends Activity {
     // ---------------------------------------------------------------- 高级：修复酒馆
 
     private long repairShownAt;
+
+    // ---------------------------------------------------------------- 高级：性能基准（TEST_LOOP）
+
+    private void confirmBenchmark() {
+        dialogBuilder()
+                .setTitle("性能基准测试")
+                .setMessage("会重启酒馆，临时切换到内置的固定输出模型（固定节奏、固定长度，不连外网），"
+                        + "自动选「性能基准卡」、发一条消息，采集流式渲染与滚动的帧间隔、长任务、内存、电量与温控；"
+                        + "测完恢复原来的模型配置。\n\n结果写入应用外部文件目录（Android/data/.../files/bench/result.json），"
+                        + "也保存在应用内部 files/bench/。")
+                .setPositiveButton("开始测试", (d, w) -> startBenchmark())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void startBenchmark() {
+        if (PerfBenchmark.isRequested()) {
+            Toast.makeText(this, "基准测试已经在进行中", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PerfBenchmark.request(this, null, false);
+        showLauncher = false;
+        send(TavernService.ACTION_RESTART);
+        render();
+    }
+
+    private void onBenchmarkFinished(boolean ok, String savedPath, JSONObject report, boolean autoFinish) {
+        if (autoFinish) {
+            finish();
+            return;
+        }
+        showLauncher = true;
+        render();
+        String summary = report != null ? report.optString("summary", "") : "";
+        StringBuilder message = new StringBuilder(summary);
+        if (savedPath != null) message.append("\n\n结果文件：\n").append(savedPath);
+        dialogBuilder()
+                .setTitle(ok ? "性能基准完成" : "性能基准未完成")
+                .setMessage(message.toString())
+                .setPositiveButton("知道了", null)
+                .show();
+        send(TavernService.ACTION_RESTART);
+    }
 
     private void confirmRepair() {
         dialogBuilder()
@@ -2623,6 +2678,13 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent != null && PerfBenchmark.ACTION_TEST_LOOP.equals(intent.getAction())) {
+            PerfBenchmark.request(this, intent.getData(), true);
+            showLauncher = false;
+            render();
+            if (web != null && TavernService.url != null) web.loadUrl(TavernService.url);
+            return;
+        }
         send(TavernService.ACTION_START);
         if (intent.hasExtra(EXTRA_SESSION_ID)) {
             showLauncher = false;
