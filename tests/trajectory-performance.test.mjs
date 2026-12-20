@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { loadBootSessionClass } from './fixtures/dsh-session-boot.mjs'
+import { holdHostSessionTurns } from '../tavern-plugin/lib/host/sessions.js'
 import {
   createDetachedSessionPreview,
   openTurnStep,
@@ -804,6 +805,7 @@ for (const failAt of [null, 'index', 'links', 'concurrent edit', 'write notifica
   const creationStarted = Promise.withResolvers(), finishCreation = Promise.withResolvers()
   const lateDuringCreate = ['late turn', 'late native turn', 'late saved turn'].includes(failAt)
   const rotation = createForegroundSessionRotation({
+    holdHostSessionTurns,
     chats: {
       forSession: registry.resolve,
       read: persistence.readReadOnly,
