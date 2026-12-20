@@ -355,6 +355,20 @@ for (const alreadyAppended of [false, true]) test('failed-input committed recove
   assert.equal((visible.match(/失败输入/g) || []).length, 1)
 })
 
+test('插件连续重生成时只保留本次启用的正则和投影标记', async () => {
+  const h = await fixture({ prepareRegenerationReply: ({ text, ...options }) => projectPluginBody(text, options) })
+  await h.run(async () => ({ text: '甲', regexScripts: [] }), { hostRegex: true })
+  const first = (await h.chats.read()).messages.at(-1)
+  assert.equal(first.bodyHostRegexApplied, true)
+  assert.equal(first.bodyPluginProjection, true)
+
+  await h.history.regenerateWithProvider({ gameId: 'session', generate: async () => ({ text: '乙' }) })
+  const next = (await h.chats.read()).messages.at(-1)
+  assert.equal(next.bodyRegenerationProcessed, true)
+  assert.equal(next.bodyHostRegexApplied, undefined)
+  assert.equal(next.bodyPluginProjection, undefined)
+})
+
 test('crash recovery retains plugin rules with the paid candidate', async () => {
   let candidateState
   const prepareRegenerationReply = ({ text, ...options }) => projectPluginBody(text, options)

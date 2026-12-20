@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
+import { projectPluginReply, projectReplyHistory } from '../tavern-plugin/lib/domain/reply-presentation.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
@@ -184,6 +185,20 @@ test('Chat-backed regeneration uses Chat ownership when native replacement is di
   assert.match(result.messages.at(-1).text, /新正文/)
   h.options.chatBackedPlay = false
   await assert.rejects(h.create().regenerate('chat', '', 'session'), /native patch disabled/)
+})
+
+for (const projected of [false, true]) test('插件切回原生重生成后，正文随当前显示正则更新，原插件投影=' + projected, async () => {
+  const h = harness({ checkpoint: true, replyText: '50G' })
+  const rule = { findRegex: '50G', replaceString: '50 金币', placement: [2], markdownOnly: true }
+  Object.assign(h.chat.messages.at(-1), { bodyRegenerationProcessed: true,
+    ...(projected ? { bodyHostRegexApplied: true, bodyPluginProjection: true } : {}) })
+  h.options.prepareRegenerationReply = ({ text, hostRegex }) => projectPluginReply(text, { hostRegex, regexScripts: [rule] })
+
+  await h.create().regenerate('chat', '', 'session')
+  const display = script => projectReplyHistory(h.chat.messages, { regexScripts: [script] }).projections.at(-1).text
+  assert.equal(display(rule), '50 金币')
+  assert.equal(display({ ...rule, replaceString: '50 枚金币' }), '50 枚金币')
+  assert.equal(h.chat.messages.at(-1).text, '50G')
 })
 
 for (const checkpoint of [false, true]) test('重新生成复用完整快照并拆分模型与本地阶段，checkpoint=' + checkpoint, async () => {
