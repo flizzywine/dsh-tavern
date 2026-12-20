@@ -1,3 +1,12 @@
+		// The sidebar's modal dialog panels (the card pickers, 会话管理). The hidden first child is a stopgap for the
+		// phone-access plugin dsh-pocket: its phone stylesheet takes every [aria-modal] whose first child's last child
+		// holds a <button> for DSH's settings dialog (title hidden, the last block squeezed to a 32px round button), which
+		// collapsed the play picker to a 32px strip on phones (bug:phone-new-game-picker-1220). Delete it once pocket
+		// scopes that rule.
+		function tavernDialogPanel(props, ...children) {
+			return React.createElement("div", Object.assign({}, props, { role: "dialog", ["aria-modal"]: "true" }),
+				React.createElement("i", { className: "dsh-tavern-dialog-guard", hidden: true }), ...children);
+		}
 		function createTavernShellFeatureModule() {
 		// @include modules/auto-open-tabs.js
 		// Entering a game opens its settings and status tabs (the 「进入游戏时打开酒馆状态」 setting, on by default).
@@ -2080,7 +2089,7 @@
 					folded ? null : group.items.map(item => renderManagerRow(item, archived || favoritedGroup ? "" : group.name)));
 			}
 			const historyManagerPanel = historyManagerOpen ? h("div", { key: "history-manager", className: "dsh-tavern-picker-overlay dsh-tavern-history-manager-overlay", onMouseDown: function (event) { if (event.target === event.currentTarget) closeHistoryManager(); } },
-				h("div", { className: "dsh-tavern-history-manager", role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("sidebar.35a427a6") ?? "会话管理") },
+				tavernDialogPanel({ className: "dsh-tavern-history-manager", "aria-label": (globalThis.__dshTavernT?.("sidebar.35a427a6") ?? "会话管理") },
 					h("div", { className: "dsh-tavern-history-manager-head" },
 						h("h2", null, uiMode === "play" ? (globalThis.__dshTavernT?.("sidebar.b0374ac6") ?? "游玩历史") : activePluginMode ? activePluginMode.modeTab.historyLabel : (globalThis.__dshTavernT?.("sidebar.662d7016") ?? "卡片历史")),
 						h("button", { type: "button", className: "dsh-tavern-history-manager-icon", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: closeHistoryManager }, h(Icon, { name: "close", size: 20 }))),
@@ -2167,7 +2176,7 @@
 				h("div", { className: "dsh-tavern-picker-foot", style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "24px", flexWrap: "wrap" } }, h("input", { ref: chatImportFile, type: "file", accept: TAVERN_CARD_FILE_ACCEPT, multiple: true, style: { display: "none" }, onChange: function (event) { const files = Array.prototype.slice.call(event.target.files || []); event.target.value = ""; void previewChatImport(files); } }), h("div", { style: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px" } }, h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { chatImportFile.current.click(); } }, busy && importProgress ? importProgress : (globalThis.__dshTavernT?.("sidebar.dbcbf446") ?? "导入 SillyTavern 聊天记录")), h("small", null, (globalThis.__dshTavernT?.("sidebar.79178f58") ?? "（可多选，必须都和这张人物卡匹配）"))), h("button", { className: selectedOpening && selectedOpening.openingSetup ? "dsh-tavern-btn" : "dsh-tavern-question-primary", disabled: busy || openingPicker.preparing || (openingPicker.openings.length > 0 && !selectedOpening), onClick: function () { newConversation(openingPicker.card, null, selectedOpening ? selectedOpening.id : ""); } }, selectedOpening && selectedOpening.openingSetup ? (globalThis.__dshTavernT?.("sidebar.c7a3135a") ?? "跳过设定，直接开始") : (globalThis.__dshTavernT?.("sidebar.06f09c64") ?? "开始新游戏")))
 			) : null;
 			const playDrop = useTavernCardDrop(importPickedCards, !openingChoice && !importChoice);
-			const playPicker = h("div", { className: "dsh-tavern-card-picker" + (!openingChoice && !importChoice ? " is-gallery" : "") + (playDrop.dragging ? " is-dropping" : ""), role: "dialog", "aria-modal": "true", "aria-label": openingPicker && !openingPicker.importOnly ? (globalThis.__dshTavernT?.("sidebar.ec2c6362") ?? "游戏准备") : (globalThis.__dshTavernT?.("sidebar.da1d0847") ?? "选择人物卡开始游玩"), ...playDrop.handlers }, pickerError, (openingChoice || importChoice) ? h(React.Fragment, null, importChoice, h("div", { style: { display: importChoice ? "none" : "contents" } }, openingChoice)) : h(React.Fragment, null,
+			const playPicker = tavernDialogPanel({ className: "dsh-tavern-card-picker" + (!openingChoice && !importChoice ? " is-gallery" : "") + (playDrop.dragging ? " is-dropping" : ""), "aria-label": openingPicker && !openingPicker.importOnly ? (globalThis.__dshTavernT?.("sidebar.ec2c6362") ?? "游戏准备") : (globalThis.__dshTavernT?.("sidebar.da1d0847") ?? "选择人物卡开始游玩"), ...playDrop.handlers }, pickerError, (openingChoice || importChoice) ? h(React.Fragment, null, importChoice, h("div", { style: { display: importChoice ? "none" : "contents" } }, openingChoice)) : h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-card-picker-head" },
 					h("div", { className: "dsh-tavern-card-picker-title-group" },
 						h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.5e3f8469") ?? "选择人物卡 · 开始游玩")),
@@ -2271,7 +2280,7 @@
 				}, h("b", null, entry.label), entry.description ? h("span", null, entry.description) : null);
 			}
 			const workbenchDrop = useTavernCardDrop(importPickedCards, cardEntry === "edit" || cardEntry === "mvu");
-			const cardPicker = h("div", { className: "dsh-tavern-card-picker" + ((cardEntry === "edit" || cardEntry === "mvu") ? " is-gallery" : "") + (workbenchDrop.dragging ? " is-dropping" : ""), role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("sidebar.c0107e76") ?? "选择卡片工作台起始任务"), ...workbenchDrop.handlers }, pickerError,
+			const cardPicker = tavernDialogPanel({ className: "dsh-tavern-card-picker" + ((cardEntry === "edit" || cardEntry === "mvu") ? " is-gallery" : "") + (workbenchDrop.dragging ? " is-dropping" : ""), "aria-label": (globalThis.__dshTavernT?.("sidebar.c0107e76") ?? "选择卡片工作台起始任务"), ...workbenchDrop.handlers }, pickerError,
 				h("div", { className: "dsh-tavern-card-picker-head" }, cardEntry ? dshCardButton({ variant: "ghost", size: "sm", icon: dshCardIcon("chevLeft", 14), onClick: function () { setCardEntry(""); } }, (globalThis.__dshTavernT?.("common.11d02415") ?? "返回")) : h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.d729281e") ?? "选择起始任务")), cardEntry === "writing-skill" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.3444fd23") ?? "选择参考素材（至少 1 份）")) : cardEntry === "extract" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.9cbb06ce") ?? "选择初始剧本（至少 1 份）")) : cardEntry === "mvu" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.cd205d52") ?? "选择要转换的人物卡")) : cardEntry === "resource-edit" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.e48ebee0") ?? "选择一个编辑目标")) : null, h("span", { className: "dsh-tavern-spacer" }), cardEntry === "edit" || cardEntry === "mvu" ? h(MobileCardImportButton, { inputRef: fileRef, disabled: busy, onImported: refreshImportedCards }) : null, initialImportButtons, dshCardIconButton({ icon: dshCardIcon("close", 16), label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: closePicker })),
 				cardImportNotice,
 				h("input", { ref: initialImportRef, type: "file", style: { display: "none" }, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importInitialResource(f, initialImportKindRef.current); e.target.value = ""; } }),

@@ -714,6 +714,11 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 :root[data-dsh-motion="reduced"] .dsh-tavern-card-picker { animation: none; }
 .dsh-tavern-card-picker.is-gallery { position: relative; display: flex; flex-direction: column; overflow: hidden; width: min(1140px, calc(100vw - 48px)); max-height: min(86vh, 840px); padding: 18px 20px 16px; }
 .dsh-tavern-card-library { position: relative; }
+/* Stopgap for the phone-access plugin dsh-pocket (bug:phone-new-game-picker-1220): the hidden first child of a sidebar dialog
+   (tavernDialogPanel, sidebar.js) keeps it out of pocket's settings-sheet rules, which leaves pocket's 100vw - 32px cap for other
+   dialogs; the panel keeps its own width. Delete both once pocket scopes its rules. */
+.dsh-tavern-dialog-guard { display: none !important; }
+body[data-dsh-pocket-layout="mobile"] .dsh-tavern-picker-overlay > [aria-modal="true"]:has(> .dsh-tavern-dialog-guard) { max-width: none !important; }
 .dsh-tavern-drop-overlay { position: absolute; inset: 10px; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 24px; border: 1.5px dashed var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)); border-radius: 14px; background: color-mix(in srgb, var(--dsw-alias-bg-base, #151517) 82%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); pointer-events: none; animation: dsh-tavern-drop-in 140ms var(--dsh-motion-ease-out, cubic-bezier(.22,1,.36,1)); }
 .dsh-tavern-drop-card { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 340px; padding: 20px 24px; border-radius: 12px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); box-shadow: var(--dsw-shadow-lv2, 0 10px 30px rgba(0,0,0,.18)); text-align: center; }
 .dsh-tavern-drop-icon { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 12px; background: color-mix(in srgb, var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)) 14%, transparent); color: var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)); }
@@ -5211,6 +5216,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     box-sizing: border-box; align-items: stretch;
   }
   .dsh-tavern-card-picker, .dsh-tavern-mobile-import-panel, .dsh-tavern-history-manager { width: 100%; max-height: 100%; min-height: 0; padding: 12px; border-radius: 12px; }
+  /* The gallery picker's desktop size (100vw - 48px, 86vh) outranks the line above: a phone held sideways kept 24px sides and a short sheet. */
+  .dsh-tavern-card-picker.is-gallery { width: 100%; max-height: 100%; }
   .dsh-tavern-history-manager { display: flex; height: 100%; padding: 0; }
   .dsh-tavern-history-manager-head { padding: 12px 12px 6px; }
   .dsh-tavern-history-manager-toolbar { padding: 0 12px 10px; }
