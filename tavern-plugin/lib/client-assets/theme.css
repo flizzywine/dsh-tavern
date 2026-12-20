@@ -7189,8 +7189,10 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] :is
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] [class*="_trailing"] > :not([class*="_primary"], [class*="_activity"]) { display: none !important; }
 /* Windows Desktop draws its own menu bar (Application / Edit, [data-windows-menu], position:fixed at
    --dsh-windows-menu-start) over the top-left of the page; at phone width that is the title (r2: 「标题里两种文字重叠」).
-   A phone play window has no room for a desktop menu bar; widening the window brings it back. */
+   A phone-width window has no room for a desktop menu bar in any session (card and the debug view too: 「应用，编辑，两个
+   按钮是什么情况」, ui:phone-composer-1220); widening the window brings it back. */
 html.dsh-fork-phone-play [data-windows-menu] { display: none !important; }
+@media (max-width: 767px) { body.dsh-tavern-shell-active [data-windows-menu] { display: none !important; } }
 /* ⋯ is the only entry in the top bar: ink, not the secondary grey of a desktop toolbar glyph (r2: 「看不到省略号」). */
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] header .dsh-tavern-export-action[data-fork-more] { color: var(--fork-ink); font-size: var(--fork-fs-title); font-weight: 700; letter-spacing: 0; }
 
