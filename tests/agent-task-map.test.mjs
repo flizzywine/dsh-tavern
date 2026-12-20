@@ -31,7 +31,6 @@ const taskMapSchema = z.strictObject({
     })).min(1).max(3),
     verify: z.strictObject({
       tests: z.array(z.string().regex(/^(?:tests|testsets\/tests)\/.+\.test\.mjs$/)).min(1),
-      commands: requiredList,
       live_commands: requiredList.optional(),
       observe: requiredList,
     }),
@@ -41,7 +40,7 @@ const taskMapSchema = z.strictObject({
       decisions: textList,
       history: textList,
     }),
-  })).min(1),
+  })).min(10),
 })
 
 async function repositoryFile(relative, taskId) {

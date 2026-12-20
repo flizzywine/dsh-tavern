@@ -1,5 +1,6 @@
 # 路径相对仓库根目录，可用 #标题定位文档段落。先走 use_first；implementation 用于诊断或维护。
 # authority 中 domain / contracts / decisions 分别指领域、接口和已接受决定。history 只解释来由。
+# 最小回归从仓库根目录运行 node bin/test-tavern.mjs，参数取该任务的 verify.tests。
 version: 1
 verified_against: fdbaa983b339f9df1ee59f2704b90f7ef39bc0c8
 
@@ -31,8 +32,6 @@ tasks:
         role: 人物卡审计与程序卡包打包
     verify:
       tests: [tests/card-mcp.test.mjs, tests/mvu-card-apply.test.mjs, tests/card-pack-dependencies.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/card-mcp.test.mjs tests/mvu-card-apply.test.mjs tests/card-pack-dependencies.test.mjs
       observe:
         - MCP 的 tools/list、写入回执及重读字段一致；开场和 MVU 条目正确；包内资产和仅声明的外部依赖可区分。
     authority:
@@ -73,11 +72,10 @@ tasks:
         role: 静态条目选择、历史在场与版本冷却
     verify:
       tests: [tests/worldbook-auto-injection.test.mjs, tests/turn-orchestration.test.mjs, tests/worldbook-strategies.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/worldbook-auto-injection.test.mjs tests/turn-orchestration.test.mjs tests/worldbook-strategies.test.mjs
       observe:
         - 对照两轮实际前台 Frame 的新选与历史块、助手消息 worldbookEntries 中的 ref / 版本 / epoch、主动查询回执。压缩、改版或回退后再次命中可以合法重入。
-        - 用 play-diagnostics 的 worldbook 和 request 层取现有对局证据；使用插件策略时还要检查实际策略名和是否回退内置召回。
+        - 用 play-diagnostics 的 worldbook 层查看 outputs[]、frameId 和 requestIds，再对照 request 层同一请求 ID 及 Frame。requestContainsText 是文本包含标记，后续请求可能更新它；以目标请求实录核对当轮新注入、历史块和准备后未送达的内容。
+        - 静态注入与策略注册测试覆盖默认通道、冷却和注册生命周期。替换策略须检查目标请求的 log.strategy 和是否回退；tests/worldbook-strategy-plugin.test.mjs 在核对基线有两项宿主装配用例回退 native-skills，单靠注册测试不足以验收。
     authority:
       domain: [CONTEXT.md#世界书主动检索]
       contracts:
@@ -117,8 +115,6 @@ tasks:
         role: 浏览器注册、状态订阅与卸载
     verify:
       tests: [tests/plugin-api.test.mjs, tests/plugin-ui-panel.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/plugin-api.test.mjs tests/plugin-ui-panel.test.mjs
       observe:
         - 用示例在隔离局观察结算后素材从 pending 更新为 ready，重生成后旧素材不在当前版本显示；对自定义面板检查作用域与卸载后停止订阅。
     authority:
@@ -159,8 +155,6 @@ tasks:
         role: 服务端 EJS 工作进程与模板回执
     verify:
       tests: [tests/tavern-script-dispatch.test.mjs, tests/tavern-regex-order.test.mjs, tests/server-template-runtime.test.mjs, tests/plugin-ui-panel.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/tavern-script-dispatch.test.mjs tests/tavern-regex-order.test.mjs tests/server-template-runtime.test.mjs tests/plugin-ui-panel.test.mjs
       observe:
         - 在对应运行环境检查事件是否领取和确认、输入与展示层的正则命中、模板渲染及错误回执、面板注册与关闭后订阅状态。
     authority:
@@ -180,13 +174,15 @@ tasks:
       - kind: plugin-api
         entry: ctx.tavern.attach/update + DSH attachments（楼层媒体），或 ctx.tavern.speechProvider（配音渠道）
       - kind: browser-api
-        entry: ctx.tavernUi.registerMediaRenderer、speak 或 playMusic（按用途选）
+        entry: ctx.tavernUi.registerMediaRenderer（自定义楼层媒体）、playMusic（独立页面视图）、speak（配音）
       - kind: skill
-        entry: stage（素材包、舞台页面与语音参考）
+        entry: stage（素材包与舞台场景）；玩法借用舞台时见浏览器 API 的 registerGameModeView 和 scene().music
     public_contract:
       - 图像用 attachments.saveImage，音视频用 attachments.saveFile 保存并带受支持扩展名，按 gameId / turn / textVersion 挂载；自定义媒体 kind 用插件自己的 renderer。
       - 图像生成可走 ctx.tavern.generateImage；用 imageModels 能力查已配置的模型。随卡素材按页面能力读取，插件可用 packAssetUrl 取授权的素材包文件。
-      - TTS 通过 speechProvider 接入，由用户选渠道；浏览器可用 speak 或朗读接口。舞台音乐用 playMusic，受用户音乐开关和舞台生命周期控制。卡页与舞台面板按 page-contract 取各自可访问的素材和声音。
+      - 独立页面视图的背景音乐走 ctx.tavernUi.playMusic / stopMusic。玩法借用舞台时在 scene().music 返回本卡绑定包的 { packId, kind:'music', assetId } 引用，交给舞台 BGM 播放器和玩家的选曲开关；同时调用 playMusic 会叠播。
+      - 舞台场景的 music 随玩法阶段更新，null 淡出，省略则沿用导演选曲。旧版舞台可能不识别该字段。
+      - 配音走 speechProvider，由用户选择渠道；浏览器可用 speak 或朗读接口。卡页与舞台面板按 page-contract 取各自可访问的素材和声音。
     boundary:
       - 已有媒体文件、插件自己的生成服务、可选配音渠道和卡页素材可经上述接口接入。素材包的可见性和临时 URL 生命周期由宿主控制。
       - attach 负责保存和展示媒体引用。若需求是增加新的宿主播放阶段、扩充内建编解码支持或接入未公开的舞台权限，走 plugin-api-request，先给一个可复现的媒体样本与目标动作。
@@ -201,11 +197,10 @@ tasks:
         symbols: [createTavernUiExtensions, TavernPluginMediaItem]
         role: 界面播放器接线、显示与渲染器注册
     verify:
-      tests: [tests/plugin-api.test.mjs, tests/plugin-speak-api.test.mjs, tests/plugin-reading-api.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/plugin-api.test.mjs tests/plugin-speak-api.test.mjs tests/plugin-reading-api.test.mjs
+      tests: [tests/plugin-api.test.mjs, tests/plugin-ui-panel.test.mjs, tests/stage-client-bgm.test.mjs, tests/plugin-speak-api.test.mjs, tests/plugin-reading-api.test.mjs]
       observe:
         - 先核对版本归属、附件类型和 Range；需要验证实际播放时用小型自有音视频，在目标宿主浏览器检查播放器显示、进度拖动及重生成后可见性。配音另核对所选渠道与错误回执。
+        - 页面视图核对 playMusic 的单曲切换。借用舞台时核对本卡包引用、阶段换曲、玩家选曲优先与归还舞台后恢复导演选曲。
     authority:
       domain: [CONTEXT.md#配音]
       contracts:
@@ -228,12 +223,12 @@ tasks:
       - kind: cli
         entry: dsh-tavern play（new、send、regen、rollback、status、trace、run）
     public_contract:
-      - 在专用测试服务或约定的测试环境里导入合成人物卡（也可复制获准的卡），以文件名选卡。用 dsh-tavern status 确认服务先已运行；在服务端可用的模型中为测试局选前后台模型和预设。
-      - 默认发现本机服务与令牌；可用 --url / --token 或 DSH_TAVERN_URL / DSH_TAVERN_TOKEN 覆盖。令牌通过入口换取 Cookie，凭据和完整会话轨迹只留在测试环境。
-      - play new 返回 test-<uuid> 的 sessionId 及 chatId。后续变更只用本次记录的测试 sessionId，send / regen 用 --wait-bg；会话覆盖与全局默认分开。play run <case.yaml> --check 会向指定测试服务读取卡、预设和素材目录用于校验配置，不开局。
+      - 第一条 card 或 play 操作前显式绑定专用测试服务的 URL 和令牌，从该端点运行 play cards 核对鉴权和测试卡。裸 dsh-tavern status 查询本机服务；play 缺 URL 会发现本机实例。
+      - 测试环境导入合成人物卡（也可复制获准的卡），以文件名选卡，用该服务可用的前后台模型和预设。令牌通过入口换取 Cookie，凭据和完整会话轨迹只留在测试环境。
+      - play new 返回 test-<uuid> 的 sessionId 及 chatId。变更只用这次记录的测试 sessionId；send / regen 用 --wait-bg 等待，再以工作流证据验收。会话覆盖与全局默认分开。play run <case.yaml> --check 会向指定测试服务查询卡、预设和素材目录，不开局。
     boundary:
       - 纯服务端自动游玩默认跳过浏览器脚本。mvuSkipped 为 true 时只能据此验证正文及实际启用的服务端任务；需验证浏览器 MVU 或交互脚本时使用隔离浏览器对局。--strict-mvu 用于核对拦截。
-      - 异常时取消本次任务。导出所需证据后按保存的 chatId / sessionId 在游玩历史确认并彻底删除测试对话，再用 card delete --yes 删除本次专用副本（如有）；检查 play sessions 和 card list。当前 play CLI 无通用删局命令，replay --cleanup 只清理该次复现分叉。
+      - 异常时取消本次任务。导出所需证据后在同一隔离实例的游玩历史按 chatId / sessionId 确认并彻底删除测试对话，再用同样的端点与鉴权删除本次专用卡（card delete --yes，如有）；检查 play sessions 和 card list。replay --cleanup 只清理该次复现分叉。
     implementation:
       - path: bin/play-cli.mjs
         symbols: [runPlayCommand, waitForTurnCompletion]
@@ -241,25 +236,34 @@ tasks:
       - path: tavern-plugin/lib/gameplay-api.js
         symbols: [createGameplayApi]
         role: 创建和验证测试会话、转交宿主游玩操作
-      - path: bin/play-runner.mjs
-        symbols: [runPlayScenario, evaluateStepExpectations]
-        role: 场景步骤、断言与报告
+      - path: tavern-plugin/lib/domain/background-run-tree.js
+        symbols: [buildRunTree]
+        role: 按轮次和事件组织后台工作流执行记录
     verify:
-      tests: [tests/play-cli.test.mjs, tests/play-runner.test.mjs, tests/plugin-regenerate-turn.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/play-cli.test.mjs tests/play-runner.test.mjs tests/plugin-regenerate-turn.test.mjs
+      tests: [tests/play-cli.test.mjs, tests/play-runner.test.mjs, tests/plugin-regenerate-turn.test.mjs, tests/background-run-tree.test.mjs]
       live_commands:
-        - SID=$(dsh-tavern play new --card "$TEST_CARD" --model "$TEST_MODEL" --bg-model "$TEST_BG_MODEL" --json | jq -er .sessionId)
-        - dsh-tavern play send "$SID" "查看桌上的木盒。" --wait-bg --timeout 180 --json
-        - dsh-tavern play regen "$SID" --guidance "改写为简短的现场描写" --wait-bg --timeout 180 --json
-        - dsh-tavern play status "$SID" --json
-        - dsh-tavern play trace "$SID" --scope all --json
-        - dsh-tavern play rollback "$SID" --json
-        - dsh-tavern play body "$SID" --all --json
+        - |
+          test_tavern() (
+            export DSH_TAVERN_URL="${TEST_TAVERN_URL:?请设置隔离测试服务的 URL}"
+            export DSH_TAVERN_TOKEN="${TEST_TAVERN_TOKEN:?请设置隔离测试服务的令牌}"
+            case "$DSH_TAVERN_URL" in http://?*|https://?*) ;; *) exit 2 ;; esac
+            dsh-tavern "$@"
+          )
+          test_tavern play cards --json
+        - CREATED=$(test_tavern play new --card "$TEST_CARD" --model "$TEST_MODEL" --bg-model "$TEST_BG_MODEL" --json)
+        - SID=$(printf '%s\n' "$CREATED" | jq -er .sessionId)
+        - CHAT_ID=$(printf '%s\n' "$CREATED" | jq -er .chatId)
+        - SENT=$(test_tavern play send "$SID" "查看桌上的木盒。" --wait-bg --timeout 180 --json)
+        - TURN=$(printf '%s\n' "$SENT" | jq -er 'select(.foregroundError == null) | .turn | numbers')
+        - test_tavern play trace "$SID" --turn "$TURN" --scope all --json
+        - test_tavern play regen "$SID" --guidance "改写为简短的现场描写" --wait-bg --timeout 180 --json
+        - test_tavern play trace "$SID" --turn "$TURN" --scope all --json
       observe:
-        - 现场命令需要 jq、TEST_CARD（合成测试卡文件名）以及已配置的 TEST_MODEL 和 TEST_BG_MODEL（provider/model）；卡和测试局应确实启用要断言的后台任务。
-        - 记录 send 和 regen 的 turn、body、foregroundError、settleStatus；重生成应替换同一轮，不能用正文变化单独证明结算成功。
-        - 确认 status.activeBackgroundJobs 已清空，trace.background.runs 中目标任务完成、无 error，回退后检查正文与对应状态投影。任务未配置、跳过、取消或失败均不能算通过。
+        - 在同一个 POSIX shell 按顺序执行示例，任一步失败就停止。准备隔离端点与令牌、jq、TEST_CARD（合成卡文件名）、已配置的 TEST_MODEL 和 TEST_BG_MODEL（provider/model），并在隔离局启用要断言的任务。保留 new 的 chatId 和 sessionId 用于清理。
+        - 对照 send 和 regen 的 turn、body、foregroundError、settleStatus，确认同一轮的新正文已提交。对照重生成前后两份 trace.background.turns，在目标轮找本次新增的 reply-committed 等阶段，检查 moments[].tasks、任务的 then 子节点及 others。
+        - 用目标 task、执行 key（如有 id 同时记录）和 at 对齐这次重生成；确认 status 为 completed、已有 endedAt 且无 error。需要验证变量提交时，用 test_tavern play vars "$SID" --turn "$TURN" --json 核对本次回执及预期变量，必要时在同一隔离实例查变量回执。
+        - 旧 Agent run、空队列或 --wait-bg 返回不足以证明本次任务完成。工作流记录只保留近期窗口；仅有旧记录、窗口缺失或无法对应本次执行均记为证据不足。任务仍运行、跳过、取消或失败均不能算通过。
+        - 验收后可用 test_tavern play rollback "$SID" --json 回退，再用 test_tavern play body "$SID" --all --json 查正文并核对状态投影。
     authority:
       domain: [CONTEXT.md#Last Round Replacement, CONTEXT.md#Background Operation]
       contracts:
@@ -274,12 +278,12 @@ tasks:
       - kind: skill
         entry: debug-card（从游玩页交给卡片 Agent 调试，再读关联 play-chat）
       - kind: cli
-        entry: dsh-tavern play trace / status / vars（隔离测试会话）
+        entry: test_tavern play trace "$SID" --turn "$TURN" --scope all --include-requests --json（先按 automated-play 绑定隔离端点与凭据）
       - kind: plugin-api
-        entry: ctx.tavern.getRequestContext 与 onTurnSettled 的 variables
+        entry: ctx.tavern.readModelRequests、getRequestContext 与 onTurnSettled 的 variables
     public_contract:
       - 从工作台用 tavern_read_play_chat 先读 overview，再按指定轮次选择 request、worldbook、background、tavern 或 iframe 层；依回执分页。该证据工具随宿主内 debug-card 使用，独立 card mcp 不挂载游玩证据。
-      - getRequestContext 提供本轮最近一次准备的正文段落与来源，重生成后读到新版本；固定设定和历史各有读取口。要证明模型实际收到什么，用留存的真实请求。onTurnSettled 提供结算后的变量副本；CLI vars --diff 比较选定轮次与前一轮的 MVU 快照。
+      - getRequestContext 提供本轮最近一次准备的正文段落与来源，重生成后读到新版本；固定设定和历史各有读取口。真实请求用 readModelRequests 或 CLI trace --include-requests 读留存的请求正文，默认 trace 提供摘要。onTurnSettled 提供结算后的变量副本；CLI vars --diff 比较选定轮次与前一轮的 MVU 快照。
     boundary:
       - 可诊断卡、预设、世界书、插件和宿主边界。对齐同一轮及同一正文版本，区别模型原文、存档正文、当前展示和变量效果。缺失、过期或截断的日志只能记为证据缺口。
       - 只读调试从游玩现场取证；新跑重生成用 automated-play。不要用当前卡重新投影的结果代替历史现场，也不要直接改存档或对外发布原始请求。
@@ -295,8 +299,6 @@ tasks:
         role: 按轮及请求关联世界书日志
     verify:
       tests: [tests/model-request-log.test.mjs, tests/worldbook-recall-log.test.mjs, tests/helper-variable-receipts.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/model-request-log.test.mjs tests/worldbook-recall-log.test.mjs tests/helper-variable-receipts.test.mjs
       observe:
         - 用会话、turn、请求 ID 与 scope 对齐请求和召回记录；用后台 task、status、error 对齐结算，检查回执版本与变量差异；保留缺少请求原文的标记。
     authority:
@@ -316,7 +318,7 @@ tasks:
       - kind: plugin-api
         entry: ctx.tavern.getRequestContext、turnSection 或 settlementTool（观察或扩展）
       - kind: cli
-        entry: dsh-tavern play trace（用隔离局记录真实请求与结算）
+        entry: play-diagnostics 的隔离 CLI trace --include-requests（核对实际请求与结算）
     public_contract:
       - Story Timeline 管理剧情分支、轮次与 checkpoint；宿主 Session、浏览器、压缩上下文和后台状态各有投影及回执边界。
       - 正文独立提交。状态结算为绑定分支及 revision 的派生操作，失败保留已提交正文，过期结果不能覆盖新剧情。固定前缀与本轮注入按现有契约组织。
@@ -336,8 +338,6 @@ tasks:
         role: MVU 后台结算与请求投影
     verify:
       tests: [tests/turn-orchestration.test.mjs, tests/chat-compaction.test.mjs, tests/mvu-background-settlement.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/turn-orchestration.test.mjs tests/chat-compaction.test.mjs tests/mvu-background-settlement.test.mjs
       observe:
         - 确认实际 Frame 中稳定前缀及世界书落点、压缩覆盖范围与回退后的裁剪、后台提交的变量和错误回执。记录正文是否已提交、同一剧情版本的结算是否应用。
     authority:
@@ -380,8 +380,6 @@ tasks:
         role: 浏览器扩展能力与页面作用域
     verify:
       tests: [tests/plugin-api.test.mjs, tests/plugin-ui-panel.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/plugin-api.test.mjs tests/plugin-ui-panel.test.mjs
       observe:
         - 在用于复现的宿主记录版本、命中的 capabilities、调用位置及返回或拒绝；区分能力缺失、当前局未授权、配置缺失和插件错误。
     authority:
@@ -419,8 +417,6 @@ tasks:
         role: 将当前工作树的运行时文件同步到已安装 CLI
     verify:
       tests: [tests/test-runtime.test.mjs]
-      commands:
-        - node bin/test-tavern.mjs tests/test-runtime.test.mjs
       observe:
         - 测试宿主版本与依赖解析符合预期；功能改动另选对应任务的回归。同步运行时后观察 status 的 PID 与端口，重走改动的正常入口，提交前检查任务差异。
     authority:
