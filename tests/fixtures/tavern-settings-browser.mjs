@@ -146,7 +146,8 @@ export async function openTavernSettings(t, { settings, respond, ttsCall, curren
     }
     window.__tavernTestOpenTab = type => host.betterSidebar.openTab({ type }, { sessionId })
     const useTabInfo = () => ({ tab: { actions: { openTab: type => host.betterSidebar.openTab({ type }, {}) } } })
-    render(Settings, { renderSlot: () => null, useTabInfo, ...renderProps })
+    // Commit the initial mount before the first locator runs. Settings reads and user actions stay asynchronous.
+    modules['react-dom'].flushSync(() => render(Settings, { renderSlot: () => null, useTabInfo, ...renderProps }))
   }, { section, provided, sessionId, currentSession, stageClient, sidebarStart, displayPreferences, renderPropsCode })
   t.after(() => { if (errors.length) throw Error(errors.join('\n')) })
   return { page, calls }
