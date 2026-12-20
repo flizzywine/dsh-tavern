@@ -118,6 +118,30 @@ jobs:
             ${{ runner.temp }}/dsh-bench-server.log
           if-no-files-found: ignore
 
+      - name: Initialize benchmark history branch
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          history_ref=refs/heads/gh-pages
+          if git ls-remote --exit-code origin "$history_ref"; then
+            exit 0
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              exit "$status"
+            fi
+          fi
+
+          empty_tree=$(git mktree </dev/null)
+          initial_commit=$(git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$empty_tree" -m 'Initialize benchmark history')
+          # An empty root commit cannot overwrite a branch created concurrently.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "$initial_commit:$history_ref" || git ls-remote --exit-code origin "$history_ref"
+
       - name: Store benchmark result & alert on regression
         uses: benchmark-action/github-action-benchmark@v1
         with:
