@@ -22,16 +22,17 @@ test('UI architecture static ratchet guard passes against baseline', () => {
   )
 })
 
-test('content-slot exemptions cover stage skins, phone view, and mod stage CSS but not engine config', () => {
+test('content-slot and plugin exemptions cover stage skins, phone view, mod stage CSS, and external plugins', () => {
   assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css'), true)
   assert.equal(isContentSlotExempt('tavern-plugin/mods/phone/view/style.css'), true)
   assert.equal(isContentSlotExempt('tavern-plugin/mods/dice/client/stage.css'), true)
+  assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-tavern-tts/src/client.css'), true)
   assert.equal(isContentSlotExempt('tavern-plugin/lib/client-assets/tavern.css'), false)
   assert.equal(isContentSlotExempt('tavern-plugin/lib/client-assets/mod-config.css'), false)
   assert.equal(isContentSlotExempt('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'), false)
 })
 
-test('ratchet comparator catches increases in !important, new token prefixes, host bypasses, and MutationObservers', () => {
+test('ratchet comparator catches increases in !important, new token prefixes, and MutationObservers', () => {
   const base = {
     cssFiles: { 'tavern-plugin/lib/client-assets/tavern.css': { important: 10, hardcodedColors: 5, highZIndex: 1 } },
     tokenPrefixes: ['--dsh-ui', '--fork'],
@@ -48,12 +49,11 @@ test('ratchet comparator catches increases in !important, new token prefixes, ho
     mutationObservers: { 'src/client': 6 },
   }
   const violations = compareWithBaseline(regressed, base)
-  assert.equal(violations.length, 6)
+  assert.equal(violations.length, 5)
   assert.ok(violations.some(v => v.includes('tavern.css: important increased')))
   assert.ok(violations.some(v => v.includes('tavern.css: highZIndex increased')))
   assert.ok(violations.some(v => v.includes('new-feature.css: important increased')))
   assert.ok(violations.some(v => v.includes('--brandnew')))
-  assert.ok(violations.some(v => v.includes('dsh-tavern-foo/client.js')))
   assert.ok(violations.some(v => v.includes('MutationObserver ratchet')))
 })
 

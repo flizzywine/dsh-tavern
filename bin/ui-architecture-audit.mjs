@@ -5,12 +5,13 @@ import path from 'node:path'
 export const root = path.resolve(import.meta.dirname, '..')
 export const BASELINE_PATH = path.join(root, 'config/ui-architecture-baseline.json')
 
-// Content slots driven by character cards & stage themes are explicitly exempt
-// from engine UI unification (see docs/specs/ui-architecture.md §2.2).
+// Content slots driven by character cards / stage themes and external/feature
+// plugins are explicitly exempt from engine UI guardrails (see docs/specs/ui-architecture.md §2.2).
 export const CONTENT_SLOT_EXEMPT_RULES = [
   { id: 'stage-themes', test: p => p === 'tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css' },
   { id: 'phone-view', test: p => p.startsWith('tavern-plugin/mods/phone/view/') },
   { id: 'mod-stage-css', test: p => /^tavern-plugin\/mods\/[^/]+\/client\/stage\.css$/.test(p) },
+  { id: 'external-plugins', test: p => /^tavern-plugin\/packages\/dsh-tavern-(?!stage\/)/.test(p) || p.startsWith('tavern-plugin/shared/plugin-workbench.css') },
 ]
 
 // Canonical engine prefixes that are always permitted in new code.
@@ -198,17 +199,7 @@ export function compareWithBaseline(current, baseline) {
     }
   }
 
-  // 3. Plugin host-slot bypass ratchet: no new files bypassing ctx.tavernUi.
-  for (const [file, apis] of Object.entries(current.hostSlotBypasses)) {
-    const baseApis = baseline.hostSlotBypasses?.[file] || []
-    for (const api of apis) {
-      if (!baseApis.includes(api)) {
-        violations.push(
-          `[Plugin boundary] ${file}: new direct host API call "${api}" (use ctx.tavernUi instead).`,
-        )
-      }
-    }
-  }
+  // 3. Plugin host-slot bypasses are informational only while plugin UI is exempt.
 
   // 4. MutationObserver ratchet per bucket.
   for (const [bucket, count] of Object.entries(current.mutationObservers)) {

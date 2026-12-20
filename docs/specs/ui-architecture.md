@@ -22,23 +22,24 @@
 
 ### 2.1 引擎域（Engine Chrome & Workspace — 必须统一）
 
-以下所有界面均属于 DSH Tavern 引擎域，必须遵守本规范：
+以下所有界面均属于 DSH Tavern 引擎本体，必须遵守本规范：
 
 - **应用外壳（App Shell）**：左侧栏、顶栏、中间对话流外框与消息工具栏、底部输入 Dock、右侧面板容器。
 - **移动端外壳**：`dsh-web-mobile` 与 `tavern-plugin/src/client/modules/mobile-layout.js`、`sidebar-start.js` 的窄屏布局与抽屉交互。
 - **核心工作区与大弹窗**：人物卡库、世界书库、剧本库、素材包工作台、历史管理、群聊管理、错误中心与全局通知。
-- **全部设置体系**：全局设置、本局设置、Mod 配置页（`mod-config`）、宿主设置页中的 Tavern/插件配置节。
-- **官方与第三方插件 UI**：`tavern-plugin/packages/dsh-tavern-*` 的侧栏面板、顶栏工具、输入区工具、设置页与浮层。
+- **引擎设置体系**：全局设置、本局设置、Mod 配置页（`mod-config`）。
+- **引擎皮肤层**：`dsh-dream-skin` 与 `paper.css` 等官方皮肤。
 
-### 2.2 人物卡内容槽域（Card-Driven Content Slots — 明确豁免）
+### 2.2 豁免域（内容槽 & 插件生态 — 暂不强制统一）
 
-以下区域随人物卡作者创意与剧本氛围变化，**不被强制统一视觉风格**：
+以下区域**不强制统一视觉风格或施加门禁约束**：
 
 1. **酒馆状态栏与消息内人物卡 HTML / iframe**（人物卡作者自定义排版与配色）。
 2. **仿真手机内部界面**（`tavern-plugin/mods/phone/view/`）。
 3. **演出舞台皮肤与舞台内道具**（`tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css` 中的舞台皮肤视觉，以及 `tavern-plugin/mods/*/client/stage.css` 中的 3D 骰子、文字卡、红黑涂抹、计时器等舞台内表现）。
+4. **插件 UI（外部与独立扩展插件）**：`tavern-plugin/packages/dsh-tavern-*` 等插件由外部/独立开发者主导，暂不做样式与挂载门禁约束；引擎通过 `ctx.tavernUi.components` 和 `--dsh-ui-*` 提供可选的官方设计系统工具箱，鼓励复用而非强制拦截。
 
-> **注意**：Mod 的**引擎侧配置页**（`mod-config.css` / `mod-config-ui.js`）属于引擎域，纳入统一规范；仅舞台内演出与仿真手机内部界面豁免。
+> **注意**：Mod 的**引擎侧配置页**（`mod-config.css` / `mod-config-ui.js`）属于引擎域，纳入统一规范；仅舞台内演出、仿真手机内部界面与扩展插件 UI 豁免。
 
 ### 2.3 内容槽容器隔离契约（3 条红线）
 
@@ -111,7 +112,7 @@
   - `tablet`：`768px – 1023px`
   - `desktop`：`>= 1024px`
   - 宽度决定布局形态，`pointer: coarse` 仅决定触控热区与手势增强。
-- **插件单入口原则**：所有 `dsh-tavern-*` 业务插件必须通过 `ctx.tavernUi` 注册 UI 并使用 `tavernUi.components` + `--dsh-ui-*`；禁止新增直调 `ctx.slots.register`、`betterSidebar.registerTab` 或直接挂载到 `document.body`。
+- **插件可选接入原则**：引擎通过 `ctx.tavernUi` 与 `tavernUi.components` + `--dsh-ui-*` 提供统一接入能力，鼓励外部插件复用以获得一致的换肤体验，但暂不对插件内部 UI 施加门禁约束。
 - **宿主适配层收敛**：对宿主 DOM 的 `MutationObserver` 和混淆类名适配收口至 `tavern-plugin/src/client/host/`，业务组件不直接耦合宿主内部结构。
 
 ---
