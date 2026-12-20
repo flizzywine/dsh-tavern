@@ -18,7 +18,10 @@ function unsupported(cause) {
 // takes a complete sibling file and guarantees that an existing name wins.
 export async function publishStagedSessionFile(staging, target, publishWithoutLink) {
   const nativeLink = link[NATIVE_LINK] ?? (isMobileRuntime() ? undefined : link)
-  if (!nativeLink) throw unsupported()
+  if (!nativeLink) {
+    if (!publishWithoutLink) throw unsupported()
+    return publishWithoutLink(staging, target)
+  }
   try { await nativeLink(staging, target) }
   catch (error) {
     // libuv maps Windows ERROR_INVALID_FUNCTION to EISDIR. Older FAT
