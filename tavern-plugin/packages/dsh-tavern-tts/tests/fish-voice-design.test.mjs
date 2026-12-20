@@ -113,6 +113,27 @@ test('a pilot recovers an empty lock and leaves an older staging file alone', as
   assert.ok(!(await readdir(root)).includes('voice-pilot-budget.lock'))
 })
 
+test('design a Japanese plan: the request body carries language ja and Japanese text passes without a Han check', async t => {
+  const {root} = await fixture(t); const bodies = []
+  const ja = {language:'ja',characters:[{id:'rin',instruction:'12歳くらいの日本人の女の子。明るく元気な高めの声で、少し早口。',reference_text:'おはよう！今日も一緒にがんばろうね。',n:2}],maxCostUsd:0.5}
+  const run = createVoicePilot({budgetRoot:root,fetch:async (url,init) => { bodies.push(JSON.parse(init.body)); return success() }})
+  const result = await run({action:'design',serviceId:provider.id,plan:ja,confirm:true},provider,async () => key)
+  assert.equal(result.complete,true)
+  assert.deepEqual(bodies,[{instruction:ja.characters[0].instruction,reference_text:ja.characters[0].reference_text,language:'ja',n:2}])
+  assert.equal(result.receipt.language,'ja')
+  // Kana-only text has no Han character; a ja plan must not require one.
+  const kana = {...ja,characters:[{...ja.characters[0],instruction:'あかるい おんなのこ の こえ',reference_text:'こんにちは。'}]}
+  assert.equal(validatePilot('design',kana).requests[0].body.language,'ja')
+  // The provider's limits still hold for ja: preview text at most 150 characters, instruction at most 2000.
+  assert.throws(() => validatePilot('design',{...ja,characters:[{...ja.characters[0],reference_text:'あ'.repeat(151)}]}),{code:'INVALID_INPUT'})
+  assert.throws(() => validatePilot('design',{...ja,characters:[{...ja.characters[0],instruction:'あ'.repeat(2001)}]}),{code:'INVALID_INPUT'})
+  assert.throws(() => validatePilot('design',{...ja,characters:[{...ja.characters[0],reference_text:'  '}]}),{code:'INVALID_INPUT'})
+  // Chinese plans keep their check: kana in a zh plan is still refused.
+  assert.throws(() => validatePilot('design',{...ja,language:'zh'}),{code:'INVALID_INPUT'})
+  // A paid cloud pilot stays Chinese only.
+  assert.throws(() => validatePilot('pilot',{language:'ja',model:'s2.1-pro',maxCostUsd:0.5,rows:[{id:'line',text:'こんにちは。',reference:{file:'reference.wav',text:'こんにちは。'}}]}),{code:'INVALID_INPUT'})
+})
+
 test('only Fish cloud, zh and approved fields; saved service shares secrets(p): stored key wins, env key is the fallback', async t => {
   const {root} = await fixture(t); let calls = 0, resolves = 0
   const authorization = [], storedKey = 'private-test-stored-secret-never-in-receipt'
