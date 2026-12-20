@@ -1729,23 +1729,23 @@ input.fork-director-note-input { height: 30px; padding-block: 0; }
 @keyframes fork-modal-fade { from { opacity: 0; } }
 @keyframes fork-modal-fade-out { to { opacity: 0; } }
 /* Opaque on every skin: the surface tint is painted over an opaque base (see the card picker fix). */
-.fork-modal { display: flex; flex-direction: column; box-sizing: border-box; width: min(80vw, 1200px); height: 80vh; min-height: min(420px, 100%); max-width: 96vw; max-height: 100%; overflow: hidden; border: 1px solid var(--fork-hairline); border-radius: 18px;
-  background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)), linear-gradient(Canvas, Canvas);
-  color: var(--fork-ink); box-shadow: 0 24px 70px rgb(0 0 0 / .38), 0 2px 8px rgb(0 0 0 / .12); font: 13px/1.5 var(--fork-font-ui); outline: none; animation: fork-modal-in 200ms var(--fork-ease); }
-body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
+.fork-modal { display: flex; flex-direction: column; box-sizing: border-box; width: min(80vw, 1200px); height: 80vh; min-height: min(420px, 100%); max-width: 96vw; max-height: 100%; overflow: hidden; border: 1px solid var(--dsh-ui-border, var(--fork-hairline)); border-radius: var(--dsh-ui-radius-xl, 18px);
+  background-color: Canvas; background-image: linear-gradient(var(--dsh-ui-surface-lowest, var(--fork-surface)), var(--dsh-ui-surface-lowest, var(--fork-surface))), linear-gradient(Canvas, Canvas);
+  color: var(--dsh-ui-text, var(--fork-ink)); box-shadow: 0 24px 70px rgb(0 0 0 / .38), 0 2px 8px rgb(0 0 0 / .12); font: 13px/1.5 var(--dsh-ui-font-sans, var(--fork-font-ui)); outline: none; animation: fork-modal-in 200ms var(--fork-ease); }
+:is(body[data-ds-dark-theme], :root[data-dsh-color-scheme="dark"]) .fork-modal { color-scheme: dark; }
 .fork-modal-backdrop[data-leaving="true"] > .fork-modal { animation: fork-modal-out 140ms var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 @keyframes fork-modal-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
 @keyframes fork-modal-out { to { opacity: 0; transform: translateY(6px) scale(.985); } }
 :root[data-dsh-motion="reduced"] .fork-modal-backdrop::before,
 :root[data-dsh-motion="reduced"] .fork-modal { animation: none; }
-.fork-modal-head { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--fork-hairline); }
-.fork-modal-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--fork-accent-soft); color: var(--fork-accent); }
-.fork-modal-head > strong { flex: none; font-size: 15px; font-weight: 650; }
-.fork-modal-subtitle { min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-modal-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.fork-modal-close { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--fork-ink-3); cursor: pointer; }
-.fork-modal-close:hover { background: var(--fork-hover); color: var(--fork-ink); }
-.fork-modal-close:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
+.fork-modal-head { display: flex; flex: none; align-items: center; gap: var(--dsh-ui-space-2, 8px); min-width: 0; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--dsh-ui-border, var(--fork-hairline)); }
+.fork-modal-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: var(--dsh-ui-radius-md, 10px); background: var(--dsh-ui-accent-soft, var(--fork-accent-soft)); color: var(--dsh-ui-accent, var(--fork-accent)); }
+.fork-modal-head > strong { flex: none; font-size: var(--dsh-ui-fs-title, 18px); font-weight: 600; color: var(--dsh-ui-text, var(--fork-ink)); }
+.fork-modal-subtitle { min-width: 0; overflow: hidden; color: var(--dsh-ui-text-muted, var(--fork-ink-3)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); white-space: nowrap; text-overflow: ellipsis; }
+.fork-modal-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: var(--dsh-ui-space-2, 8px); min-width: 0; }
+.fork-modal-close { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: var(--dsh-ui-radius-md, 10px); background: transparent; color: var(--dsh-ui-text-secondary, var(--fork-ink-3)); cursor: pointer; transition: background-color var(--dsh-motion-dur-instant, 120ms) ease-out, color var(--dsh-motion-dur-instant, 120ms) ease-out; }
+.fork-modal-close:hover { background: var(--dsh-ui-hover, var(--fork-hover)); color: var(--dsh-ui-text, var(--fork-ink)); }
+.fork-modal-close:focus-visible { outline: 2px solid var(--dsh-ui-accent, var(--fork-accent)); outline-offset: 1px; }
 .fork-modal-main { display: flex; flex: 1 1 auto; min-height: 0; }
 .fork-modal-nav { display: flex; flex: none; flex-direction: column; gap: 8px; box-sizing: border-box; width: 220px; padding: 12px 10px; overflow-y: auto; border-right: 1px solid var(--fork-hairline); background: color-mix(in srgb, var(--fork-ink) 3%, var(--fk-current-bgSolid, Canvas)); }
 .fork-modal-nav-tools { display: flex; align-items: center; gap: 4px; padding: 0 2px 4px; }

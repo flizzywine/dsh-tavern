@@ -8,7 +8,7 @@
   ],
   "totals": {
     "important": 1391,
-    "hardcodedColors": 1071,
+    "hardcodedColors": 1068,
     "highZIndex": 0
   },
   "cssFiles": {
@@ -24,7 +24,7 @@
     },
     "tavern-plugin/lib/client-assets/tavern.css": {
       "important": 383,
-      "hardcodedColors": 566,
+      "hardcodedColors": 563,
       "highZIndex": 0
     },
     "tavern-plugin/lib/client-assets/theme.css": {
