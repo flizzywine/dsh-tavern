@@ -33,7 +33,7 @@ ctx.tavernUi.registerVariableReceiptSummary?.(({ changes }) => {
 - `presentation: 'stage'` 另需 `stage: { scene(props), hud?(props) }`，让玩法借用舞台（见下文「舞台借用」）；舞台不可用时与 `'page'` 完全相同，`render` 仍是页面视图。缺少 `stage.scene` 函数或 `stage.hud` 不是函数时注册直接报错。
 - 可选 `lobby({ busy, start })` 返回开局大厅，调用 `start(input?)` 创建本局；不传参数时服务端 `create` 收到的 `input` 为 `null`，传入可序列化 JSON 参数时会原样透传给服务端 `create({ input })`。卡想跳过大厅、新开一局就开玩（舞台开着时直接在舞台上开局），在人物卡里声明 `dsh_tavern.gameMode`（内置 Skill `create-dsh-card` 的 `references/format-and-stage.md`「新游戏直接开玩法」）；这时大厅只在开局失败时出现，带着报错让玩家重试。若玩法正在进行跨插件 `gameModeHandoff` 交接或被 `reserve()` / `deferAutoStart: true` 抑制自动启动，前端不会抢先触发自动 `create(null)`。
 - `render({ gameId, data, revision, busy, paused, error, resume, advance, page, foreground, Avatar })` 返回 React 元素。`data` 仅为服务端 `project` 的玩家可见投影；`page` 表示独立页面，`foreground` 表示原生正文投射模式。`Avatar({ name, size? })` 画这个名字在聊天里的头像（本卡人物，以及下文「舞台借用」从素材库借来的人物），认不出时是人形剪影，舞台关着时页面也有头像。
-- `advance(input)` 提交结构化行动，成功返回 true，失败返回 false。自动推进应尊重 busy、paused、error，按 revision 去重；`resume()` 清除错误并恢复推进。
+- `advance(input)` 提交结构化行动，成功返回 true，失败返回 false。返回 true 时宿主已采用这一步之后的局面，下一次渲染的 `revision`、`data` 就是新的，不用等下一次读取；按回执放开已答的回合不会再把它交回来。自动推进应尊重 busy、paused、error，按 revision 去重；`resume()` 清除错误并恢复推进。
 
 正文内界面由宿主放置停止、回退和撤销回退控件。独立页面的 `render` 可接收 `GameControls`，包括 `presentation: 'stage'` 回退到独立页面时。插件决定是否渲染组件以及放置位置，宿主负责当前局的操作和按钮禁用状态。旧宿主可能不提供该组件，直接检查 `typeof GameControls === 'function'`，缺少时隐藏入口或显示自己的备用控件。
 
@@ -186,7 +186,7 @@ ctx.tavernUi.registerGameModeView({
 
 **卡页面读写玩法**
 
-本卡的卡页面（`extensions.dsh_tavern.pages`，含皮肤、素材、音效、浮起提示和整屏外框）在玩法借用舞台时也能读写这一局：`DshCardPage.game()` 返回 `{key, revision, busy, data}`，`data` 就是 `hud` 收到的那份 `data`（同一份 `project()` 投影，不另投影）；`onGame(fn)` 在 `revision` 或 `busy` 变化时调用；`advance(input)` 就是 `hud` 的 `advance`，走同一个插件 `advance` 与同一处校验，不同的是它在拒绝时让 Promise 失败、报错就是插件抛出的原因（`busy` 时也拒绝），面板上同样显示这条错误。卡页面与 `hud` 权限相同；插件 `advance` 里的校验是唯一一处，卡页面和舞台都不重复。正文模式、未借用时 `game()` 为 `null`；皮肤的演出页没有这三个方法。接口见舞台 Skill 的 `references/page-contract.md`「读写玩法」。
+本卡的卡页面（`extensions.dsh_tavern.pages`，含皮肤、素材、音效、浮起提示和整屏外框）在玩法借用舞台时也能读写这一局：`DshCardPage.game()` 返回 `{key, revision, busy, data}`，`data` 就是 `hud` 收到的那份 `data`（同一份 `project()` 投影，不另投影）；`onGame(fn)` 在 `revision` 或 `busy` 变化时调用；`advance(input)` 就是 `hud` 的 `advance`，走同一个插件 `advance` 与同一处校验，不同的是它在拒绝时让 Promise 失败、报错就是插件抛出的原因（`busy` 时也拒绝），面板上同样显示这条错误；成功时 Promise 兑现前 `game()` 已是这一步之后的局面（`onGame` 也已收到）。卡页面与 `hud` 权限相同；插件 `advance` 里的校验是唯一一处，卡页面和舞台都不重复。正文模式、未借用时 `game()` 为 `null`；皮肤的演出页没有这三个方法。接口见舞台 Skill 的 `references/page-contract.md`「读写玩法」。
 
 面板区域位于顶栏与文本框之间，在皮肤的主题作用域内（`data-device` 标在容器上）。卡的样式**只用 `--gal-ui-*` 令牌**（如 `--gal-ui-ink`、`--gal-ui-muted`、`--gal-ui-surface`、`--gal-ui-surface-2`、`--gal-ui-line`、`--gal-ui-accent`、`--gal-ui-accent-ink`、`--gal-ui-radius`、`--gal-ui-font`、`--gal-ui-shadow`、`--gal-ui-focus`），这样换皮肤自动跟着变。容器是 `pointer-events: none`，点击会穿透到舞台；卡自己的按钮等可交互元素要设回 `pointer-events: auto`。`hud` 抛错时面板显示「玩法面板出错了，舞台仍可继续」，舞台照常运行。
 

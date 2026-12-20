@@ -88,11 +88,17 @@
 				const [paused, setPaused] = React.useState(false);
                 const [pageOpen, setPageOpen] = React.useState(true);
 				const actionLocks = TavernGameModeSurface.actionLocks || (TavernGameModeSurface.actionLocks = new Set());
-				const appliedAction = React.useRef(0);
+				// appliedAction counts the action answers shown; answered is the last one's game ({key, revision}), shown the game on screen.
+				const appliedAction = React.useRef(0), answered = React.useRef(null), shown = React.useRef(null);
+				shown.current = snapshot;
 				const readGeneration = React.useRef(0);
+				// The session whose reads this surface is showing; null once it unmounts. An action's answer for another session is not shown.
+				const liveSession = React.useRef(null);
 				const [requestedGeneration, setRequestedGeneration] = React.useState(0);
 				React.useEffect(function () {
 					let disposed = false, reading = false, dirty = false;
+					if (liveSession.current !== sessionId) answered.current = null;
+					liveSession.current = sessionId;
 					async function refresh() {
 						if (disposed) return;
 						dirty = true;
@@ -105,7 +111,10 @@
 							const isCurrent = () => !disposed && generation === readGeneration.current && action === appliedAction.current;
 							try {
 								const result = await rpc('gameMode', { op: 'view' }, sessionId);
-								if (!isCurrent()) continue;
+								// A read sent before an action's answer was shown counts only when it is not older than that answer.
+								const sinceAnswer = action !== appliedAction.current && result.mode && answered.current
+									&& result.mode.key === answered.current.key && result.mode.revision >= answered.current.revision;
+								if (!isCurrent() && !(sinceAnswer && !disposed && generation === readGeneration.current)) continue;
 								setModeView({ snapshot: result.mode, generation, extensionsVersion });
 								if (!result.mode) { const list = await rpc('gameMode', { op: 'list' }, sessionId); if (isCurrent()) { setModes(list.modes); setStart(list.start); setListBusy(list.busy === true); } }
 								else setListBusy(false);
@@ -126,7 +135,7 @@
 					const stop = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode', invalidate, undefined, invalidate);
 					const stopProgress = tavernSessionSignals.subscribe(sessionId, 'plugin-state:@tavern:game-mode-progress', refresh);
 					invalidate();
-					return function () { disposed = true; stop(); stopProgress(); };
+					return function () { disposed = true; liveSession.current = null; stop(); stopProgress(); };
 				}, [sessionId, extensionsVersion, props.pageHost]);
 				// strict: a refusal rejects with its reason instead of answering false (the card's own pages, DshCardPage.advance).
 				async function act(input, strict) {
@@ -134,14 +143,22 @@
 					if (actionLocks.has(sessionId) && input.op !== 'stop') { if (strict) throw new Error("玩法正在推进，稍后再试"); return false; }
 					if (input.op !== 'stop') actionLocks.add(sessionId);
 					setPending(true); setError('');
-					const generation = readGeneration.current;
+					const actingSession = sessionId;
 					try {
 						const result = await rpc('gameMode', Object.assign({ revision: snapshot && snapshot.revision, actionId: randomId() }, input), sessionId);
-						if (result.mode && generation === readGeneration.current) {
-							appliedAction.current++;
-							setModeView({ snapshot: result.mode, generation, extensionsVersion });
-						}
-						return true;
+						// The answer is the game after the action. The server tells the session the game changed before it answers, so
+						// a view read is usually still out here: show the answer now (not a newer revision of this game already shown).
+						const after = result.mode;
+						const newer = (game) => game && after && game.key === after.key && game.revision > after.revision;
+						const answer = strict && after ? { key: after.key, revision: after.revision, busy: after.busy === true, data: after.data } : true;
+							// The surface moved to another session (or closed) while the action was out: its answer is not this game.
+							if (liveSession.current !== actingSession) return answer;
+							if (!after || newer(shown.current)) return true;
+						appliedAction.current++;
+						answered.current = { key: after.key, revision: after.revision };
+						setModeView(function (current) { return newer(current && current.snapshot) ? current : { snapshot: after, generation: readGeneration.current, extensionsVersion }; });
+						// strict (the lease's game): answer with the game after the action, for the card's pages to read before it resolves
+						return answer;
 					}
 					catch (e) { setError(e.message); setPaused(true); if (strict) throw e; return false; }
 					finally { if (input.op !== 'stop') actionLocks.delete(sessionId); setPending(false); }
