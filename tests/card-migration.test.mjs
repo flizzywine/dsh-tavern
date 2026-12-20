@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
+import { TAVERN_PLUGIN_API_VERSION } from '../tavern-plugin/lib/domain/plugin-manifest.js'
 import { readZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 import { registerCardMigrationTools } from '../tavern-plugin/lib/tools/card-migration.js'
 
@@ -58,15 +59,22 @@ test('tavern_audit_card 和 tavern_pack_dshcard 端到端校验、继承封面�
       export const inject = ['tavern']
       export function apply(ctx) {
         const t = ctx.tavern
+        if (t.capabilities?.gameMode !== 1 || t.apiVersion !== ${TAVERN_PLUGIN_API_VERSION}) return
         t.member({ name: 'director', title: '导演', system: 'sys', tools: [] })
         t.member({ name: 'choice-advisor', title: '顾问', system: 'sys', tools: [{ name: 'submit_choices', description: 'submit', parameters: { type: 'object', properties: {} }, execute: async () => ({ ok: true }) }] })
         t.gameMode({
           name: 'sim',
           title: '测试商战',
           version: 1,
-          async create() { return { state: { step: 0, history: [{ id: 'init', step: 0, playerText: '', narration: '开场', executed: [], rejected: [], usedAi: false }] }, events: [] } },
+          async create({ gameId, state, input, signal, agent }) {
+            if (!gameId || state !== null || input !== null || !(signal instanceof AbortSignal) || typeof agent !== 'function') {
+              throw new Error('缺少开局上下文')
+            }
+            signal.throwIfAborted()
+            return { state: { step: 0, history: [{ id: 'init', step: 0, playerText: '', narration: '开场', executed: [], rejected: [], usedAi: false }] }, events: [] }
+          },
           async advance({ state }) { return { state, events: [] } },
-          project({ state }) { return { state } },
+          async project({ state }) { return { state } },
         })
       }
     `)
@@ -109,6 +117,7 @@ test('tavern_audit_card 和 tavern_pack_dshcard 端到端校验、继承封面�
       sourceCard: 'cards/demo.json',
     }, {})
     assert.equal(packed.ok, true)
+    assert.deepEqual(packed.members, ['director', 'choice-advisor'])
     assert.equal(packed.hasCover, true)
     assert.ok(packed.entries.includes('assets/icon/images/main.png'))
 

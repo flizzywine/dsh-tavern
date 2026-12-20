@@ -1,14 +1,16 @@
 import { pathToFileURL } from 'node:url'
 import { parentPort, workerData } from 'node:worker_threads'
+import { TAVERN_PLUGIN_API_VERSION } from '../domain/plugin-manifest.js'
 
 const { indexPath, pluginId, modeName } = workerData
 const mod = await import(pathToFileURL(indexPath).href)
 if (mod.name !== pluginId) throw new Error(`红线 1 失败：index.mjs export const name (${mod.name}) 与 ${pluginId} 不一致`)
 let registeredGm = null
 const members = []
-mod.apply({
+await mod.apply({
   tavern: {
-    capabilities: { gameMode: true },
+    apiVersion: TAVERN_PLUGIN_API_VERSION,
+    capabilities: { gameMode: 1 },
     member: (m) => members.push(m),
     gameMode: (g) => { registeredGm = g },
   },
@@ -24,11 +26,19 @@ if (advisor && !(advisor.tools || []).some(t => t.name === 'submit_choices')) {
   throw new Error('红线失败：choice-advisor 必须通过 submit_choices 工具提交结构化候选项')
 }
 
-const created = await registeredGm.create()
+const offlineModel = async () => { throw new Error('插件离线冒烟测试无法调用模型') }
+const created = await registeredGm.create({
+  gameId: 'dshcard-smoke',
+  state: null,
+  input: null,
+  signal: new AbortController().signal,
+  agent: offlineModel,
+  modelText: offlineModel,
+})
 if (!created || !created.state || !Array.isArray(created.state.history)) {
   throw new Error('红线失败：create() 返回的 state 必须包含统一回合数组 state.history')
 }
-const projected = registeredGm.project({ state: created.state })
+const projected = await registeredGm.project({ state: structuredClone(created.state) })
 if (!projected || !projected.state) throw new Error('project() 返回异常')
 JSON.stringify(projected) // 确保完全可序列化
 
