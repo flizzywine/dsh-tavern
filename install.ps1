@@ -2371,10 +2371,10 @@ try {
     $ErrorFile = Join-Path $TempDir 'command.error'
     [IO.File]::WriteAllText($OutputFile, '')
     [IO.File]::WriteAllText($ErrorFile, '')
-    # The launcher start intentionally creates a long-lived service. All other
-    # downloaded-release stages must close their complete process tree first.
+    # The launcher start intentionally creates a long-lived service. The stager
+    # performs the synchronous swap and recovery inside the existing installer.
     $Supervisor = $null
-    if ($Step -ne 'service.start') {
+    if ($Step -notin @('service.start', 'files.swap')) {
       $SupervisorCandidates = @()
       if ($null -ne $SourceDir) { $SupervisorCandidates += (Join-Path $SourceDir.FullName 'bin\installation-process.mjs') }
       if ($AppDir) { $SupervisorCandidates += (Join-Path $AppDir 'bin\installation-process.mjs') }
@@ -2740,12 +2740,9 @@ try {
       # Windows refuses to rename a directory that is any process's working directory.
       Set-Location -LiteralPath ([System.IO.Path]::GetTempPath())
       $AppSwapped = $true
-      if ($ReuseAppDeps) {
-        & node $Stager swap --app $AppDir --carry-node-modules
-      } else {
-        & node $Stager swap --app $AppDir
-      }
-      Assert-LastCommand ('切换新版本失败，已恢复原版本。安装目录可能被占用：请关闭位于 ' + $AppDir + ' 中的终端、资源管理器窗口或编辑器后重试。')
+      $SwapArgs = @($Stager, 'swap', '--app', $AppDir)
+      if ($ReuseAppDeps) { $SwapArgs += '--carry-node-modules' }
+      Invoke-InstallCommand 'files.swap' 'node' $SwapArgs
       if (-not $DependenciesRelocated) {
         Invoke-InstallCommand 'dependencies.relink' $PnpmCommand @('--dir', $AppDir, 'install', '--offline', '--frozen-lockfile', '--config.minimum-release-age=0', '--reporter=append-only', '--fetch-timeout=30000', '--fetch-retries=2', '--fetch-retry-mintimeout=1000', '--fetch-retry-maxtimeout=5000') -TimeoutMs 300000
       }
@@ -2828,8 +2825,9 @@ catch {
       if ($AppSwapped) {
         Write-Host '安装未完成，正在恢复原版本……'
         & node $Stager rollback --app $AppDir
+        Assert-LastCommand '目录恢复命令执行失败，请查看上方错误。'
         # UI updates restart the service from the updater after this job has ended.
-        if ($LASTEXITCODE -eq 0 -and $InstallHost -eq 'cli' -and $StoppedPreviousCli -and $env:DSH_TAVERN_DEFER_SERVICE_START -ne '1') {
+        if ($InstallHost -eq 'cli' -and $StoppedPreviousCli -and $env:DSH_TAVERN_DEFER_SERVICE_START -ne '1') {
           Clear-InstallerProxyVariables
           & node (Join-Path $AppDir 'bin\dsh-tavern.mjs') start
           if ($LASTEXITCODE -ne 0) { Write-Warning '原版本已恢复，但服务启动失败，请运行 dsh-tavern start。' }

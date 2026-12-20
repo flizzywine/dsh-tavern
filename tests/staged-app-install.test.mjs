@@ -3,7 +3,8 @@ import test from 'node:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { prepare, swap, rollback, commit, stagedPaths } from '../bin/staged-app-install.mjs'
 
 function write(root, relative, text = relative) {
@@ -67,6 +68,38 @@ test('全新安装失败回滚后不留下半成品目录', t => {
   swap(app)
   assert.equal(rollback(app), true)
   assert.equal(existsSync(app), false)
+})
+
+test('Windows 进程占用旧目录时切换失败，进程退出后可安全重试', { skip: process.platform !== 'win32', timeout: 30_000 }, async t => {
+  const { app, source } = fixture(t)
+  installV1(app, source)
+  const before = tree(app).map(file => [file, read(app, file)])
+  release(source('v2'), 'v2', ['package.json', 'bin/dsh-tavern.mjs'])
+  prepare({ app, source: source('v2') })
+
+  const node = process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath
+  const holder = spawn(node, ['-e', 'console.log("ready"); setInterval(() => {}, 1000)'], {
+    cwd: app, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true,
+  })
+  const exited = once(holder, 'close')
+  try {
+    await once(holder.stdout, 'data', { signal: AbortSignal.timeout(10_000) })
+    assert.throws(() => swap(app), error => (
+      ['EPERM', 'EACCES', 'EBUSY'].includes(error.code) && error.syscall === 'rename' &&
+      error.path === app && error.dest === stagedPaths(app).previous
+    ))
+    assert.deepEqual(tree(app).map(file => [file, read(app, file)]), before)
+    assert.equal(existsSync(stagedPaths(app).previous), false)
+  } finally {
+    holder.kill()
+    await exited
+  }
+
+  prepare({ app, source: source('v2') })
+  swap(app)
+  commit(app)
+  assert.equal(read(app, 'package.json'), 'v2:package.json')
+  assert.equal(read(app, 'data/chats/one.json'), '{"chat":1}')
 })
 
 test('准备阶段修正依赖链接，切换后直接使用，回滚仍能使用旧依赖', t => {
