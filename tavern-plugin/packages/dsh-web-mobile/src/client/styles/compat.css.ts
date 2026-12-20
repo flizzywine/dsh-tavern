@@ -122,7 +122,7 @@ export const COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     position: fixed;
     left: 50%;
     bottom: calc(24px + var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    z-index: 1500;
+    z-index: var(--dsh-z-mobile-modal, 1500);
     max-width: min(90vw, 420px);
     padding: 8px 14px;
     border-radius: 10px;

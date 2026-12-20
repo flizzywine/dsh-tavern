@@ -209,7 +209,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
        at 390px: backdrop [0,0,390,844] z1250 over column [0,0,320,844] z40, and
        elementFromPoint(40,300) returned the backdrop). Keep in sync with the
        backdrop z in base.css. */
-    z-index: 1300 !important;
+    z-index: var(--dsh-z-drawer, 1300) !important;
     transform: translateX(-110%);
     transition: transform .28s var(--ds-ease-in-out, ease-in-out);
     /* Keep the drawer's own content below the status bar / notch and above
@@ -2716,7 +2716,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   [data-mobile-nav="panel-ghost"] {
     position: fixed;
     inset: 0;
-    z-index: 1200;
+    z-index: var(--dsh-z-menu-panel, 1200);
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);

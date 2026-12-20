@@ -63,7 +63,9 @@
   --dsh-z-sheet-backdrop: 1250;
   --dsh-z-sheet: 1260;
   --dsh-z-drawer: 1300;
+  --dsh-z-mobile-overlay: 1400;
   --dsh-z-backdrop: 1450;
+  --dsh-z-mobile-modal: 1500;
   --dsh-z-modal: 2000;
   --dsh-z-toast: 2200;
   --dsh-z-modal-top: 2300;
