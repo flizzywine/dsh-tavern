@@ -148,10 +148,13 @@ async function visible(locator, timeout = 1000) {
 
 // 真实酒馆在干净 profile 下先落在开始页（hero）：首次有预览说明弹层，
 // 默认 CLI 用宿主的「打开侧边栏」按钮，移动布局也可用导航按钮打开左侧抽屉，
-// 点「选择人物卡 · 新开游玩」→ 选卡开局 → 进入聊天界面。已在聊天界面时直接返回。
-async function enterChat(page) {
+// 点「选择人物卡 · 新开游玩」→ 选卡开局 → 进入聊天界面。
+// 默认已在聊天界面时直接返回；options.fresh 为 true 时强制新开一局。
+async function enterChat(page, options = {}) {
   const input = page.locator(CONFIG.inputSelector).first();
-  if (await visible(input, 1500)) return;
+  // 每次采样都从同一状态开局。宿主会恢复上一轮打开的会话；直接复用会让
+  // 第 2、3 次采样在更长的聊天上运行，中位数随历史漂移。
+  if (!options.fresh && await visible(input, 1500)) return;
 
   const proceed = page.getByRole('button', { name: /^(Continue|继续)$/ });
   if (await visible(proceed, 1500)) {
@@ -262,7 +265,7 @@ async function runSingleIteration(browser, stats) {
     await updatePeakHeap();
 
     // 进入聊天界面后清空 Long Task，单独统计流式输出与滚动阶段
-    await enterChat(page);
+    await enterChat(page, { fresh: true });
     await page.evaluate(() => {
       window.__bench.longTasks = [];
     });
@@ -294,6 +297,14 @@ async function runSingleIteration(browser, stats) {
     }
     await updatePeakHeap();
 
+    // 流式窗口的 Long Task 在开始模拟滚动前收口，避免把滚动阶段的阻塞算进
+    // “Streaming TBT”。滚动阶段的流畅度由 scrollP95Ms 单独度量。
+    const streamLongTasks = await page.evaluate(() => window.__bench.longTasks);
+    await page.evaluate(() => { window.__bench.longTasks = []; });
+    // 流式渲染可能因主线程排队晚于 6s 采样窗口结束；等正文收尾后再滚动，
+    // 避免把流式尾部任务算进滚动帧耗时。
+    await page.waitForFunction(() => !document.querySelector('[data-streaming]'), null, { timeout: 30000 }).catch(() => {});
+
     // 3. 模拟移动端长对话连续滚动，通过 rAF 间隔估算 P95 帧耗时
     const scrollP95Ms = await page.evaluate(async (selector) => {
       const target = document.querySelector(selector) || document.scrollingElement || document.body;
@@ -322,8 +333,8 @@ async function runSingleIteration(browser, stats) {
 
     await updatePeakHeap();
 
-    // 4. 汇总 Long Task 指标（TBT = 所有超过 50ms 任务的超出部分之和）
-    const longTasks = await page.evaluate(() => window.__bench.longTasks);
+    // 4. 汇总流式阶段 Long Task 指标（TBT = 所有超过 50ms 任务的超出部分之和）
+    const longTasks = streamLongTasks;
     const tbtMs = longTasks.reduce((sum, d) => sum + Math.max(0, d - 50), 0);
     const maxLongTaskMs = longTasks.length > 0 ? Math.max(...longTasks) : 0;
 

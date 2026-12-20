@@ -117,7 +117,7 @@ function createStoryFloorRail(root, options) {
 	// 1500ms 留够阅读「再点一下 · 第 N 楼」并落第二指的时间，不再因 350ms 过短导致反复只闪不跳。
 	const armMs = (options && options.armMs) || 1500;
 	const hintLabel = (options && options.hintLabel) || (globalThis.__dshTavernT?.("turnRail.74287abc") ?? "再点一下 · 第 {floor} 楼");
-	let rail = null, frame = 0, floorsKey = "", compact = false;
+	let rail = null, frame = 0, scrollSync = false, floorsKey = "", compact = false;
 	let undoBox = null, undoTimer = 0, flashTimer = 0, undoFrom = 0, undoRow = null;
 	let hintBox = null, armTimer = 0, armedFloor = null, armedScrollTop = 0;
 	let retryTimer = 0, retries = 0;
@@ -481,15 +481,22 @@ function createStoryFloorRail(root, options) {
 		undoBox.style.right = Math.max(0, Math.round(host.innerWidth - rect.right)) + "px";
 		undoBox.style.top = Math.round(rect.bottom + 10) + "px";
 	}
-	function schedule() {
+	function schedule(scrollOnly) {
 		retries = 0;
-		if (!host || frame) return;
-		frame = host.setTimeout(function () { frame = 0; sync(); }, 120);
+		if (!host) return;
+		if (frame) { if (scrollOnly !== true) scrollSync = false; return; }
+		scrollSync = scrollOnly === true;
+		frame = host.setTimeout(function () {
+			frame = 0;
+			const fromScroll = scrollSync;
+			scrollSync = false;
+			sync(fromScroll);
+		}, 120);
 	}
-	function sync() {
+	function sync(scrollOnly) {
 		if (frame && host) { host.clearTimeout(frame); frame = 0; }
 		// 宿主换过滚动容器（或常驻容器切去了别的会话）就跟着切换观察对象。
-		const next = findScope();
+		const next = scrollOnly === true && scope && scope.isConnected !== false && scopeMatchesTarget(scope) ? scope : findScope();
 		if (next !== scope) {
 			if (observer) observer.disconnect();
 			if (resize) resize.disconnect();
@@ -513,9 +520,12 @@ function createStoryFloorRail(root, options) {
 			releaseHostNavs();
 		}
 		// 宽/窄决定刻度怎么取样，所以也进 key：跨过 900px 时整列重画。
-		const scopeRect = scope.getBoundingClientRect();
-		const width = scopeRect.width;
-		if (width > 0) compact = width <= narrow;
+		let scopeRect = null;
+		if (scrollOnly !== true) {
+			scopeRect = scope.getBoundingClientRect();
+			const width = scopeRect.width;
+			if (width > 0) compact = width <= narrow;
+		}
 		const key = (compact ? "c|" : "r|") + list.map(floorOf).join(",");
 		if (key !== floorsKey) {
 			floorsKey = key;
@@ -532,7 +542,7 @@ function createStoryFloorRail(root, options) {
 				if (tick && tick.row !== row) tick.row = row;
 			}
 		}
-		if (rail) { mirror(list); place(scopeRect); }
+		if (rail) { mirror(list); if (scopeRect) place(scopeRect); }
 		else { hideUndo(); disarm(); }
 	}
 	function isOwnNode(node) {
@@ -635,7 +645,7 @@ function createStoryFloorRail(root, options) {
 		if (armedFloor !== null && scope && (!event || event.target === scope)) {
 			if (Math.abs((scope.scrollTop || 0) - armedScrollTop) > tapSlop) disarm();
 		}
-		schedule();
+		schedule(true);
 	};
 	const onUserInterrupt = function (event) {
 		if (scope && event && event.target && !isOwnNode(event.target) && typeof scope.contains === "function" && scope.contains(event.target)) {
