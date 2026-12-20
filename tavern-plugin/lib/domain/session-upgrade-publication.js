@@ -20,7 +20,8 @@ export async function publishStagedSessionFile(staging, target, publishWithoutLi
   const nativeLink = link[NATIVE_LINK] ?? (isMobileRuntime() ? undefined : link)
   if (!nativeLink) {
     if (!publishWithoutLink) throw unsupported()
-    return publishWithoutLink(staging, target)
+    await publishWithoutLink(staging, target)
+    return
   }
   try { await nativeLink(staging, target) }
   catch (error) {
