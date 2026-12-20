@@ -838,32 +838,32 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 }
 .dsh-tavern-card-grid-empty { padding: 24px 8px; text-align: center; opacity: .6; }
 .dsh-tavern-card-grid-item { position: relative; min-width: 0; }
-.dsh-tavern-card-grid-open { position: relative; display: flex; flex-direction: column; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; text-align: left; cursor: pointer; box-shadow: var(--dsw-shadow-lv1, 0 1px 2px rgba(0,0,0,.04)); transition: border-color 160ms ease, box-shadow 180ms ease; }
-.dsh-tavern-card-grid-open:hover:not(:disabled) { border-color: var(--dsw-alias-border-l3); box-shadow: var(--dsw-shadow-lv2, 0 8px 24px rgba(0,0,0,.12)); }
-.dsh-tavern-card-grid-open:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 2px; }
+.dsh-tavern-card-grid-open { position: relative; display: flex; flex-direction: column; width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-lg); background: var(--dsh-ui-surface); color: var(--dsh-ui-text); font: inherit; text-align: left; cursor: pointer; box-shadow: var(--dsw-shadow-lv1, 0 1px 2px rgba(0,0,0,.04)); transition: border-color var(--dsh-motion-dur-instant) ease-out, box-shadow 180ms ease; }
+.dsh-tavern-card-grid-open:hover:not(:disabled) { border-color: var(--dsh-ui-border-strong); box-shadow: var(--dsw-shadow-lv2, 0 8px 24px rgba(0,0,0,.12)); }
+.dsh-tavern-card-grid-open:focus-visible { outline: 2px solid var(--dsh-ui-accent); outline-offset: 2px; }
 .dsh-tavern-card-grid-open:disabled { cursor: default; }
-.dsh-tavern-card-grid-item.selected .dsh-tavern-card-grid-open { border-color: var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)) 85%, transparent); }
-.dsh-tavern-card-grid-item.broken .dsh-tavern-card-grid-open { opacity: .55; }
+.dsh-tavern-card-grid-item.selected .dsh-tavern-card-grid-open { border-color: var(--dsh-ui-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsh-ui-accent) 85%, transparent); }
+.dsh-tavern-card-grid-item.broken .dsh-tavern-card-grid-open { opacity: var(--dsh-ui-disabled-opacity); }
 
-.dsh-tavern-card-media { position: relative; display: block; width: 100%; overflow: hidden; background: var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill)); }
-.dsh-tavern-card-media.is-placeholder { aspect-ratio: 3 / 3.6; }
+.dsh-tavern-card-media { position: relative; display: block; width: 100%; overflow: hidden; background: var(--dsh-ui-surface-sunken); }
+.dsh-tavern-card-media.is-placeholder { aspect-ratio: 3 / 4; }
 .dsh-tavern-card-grid-cover { display: block; width: 100%; height: auto; max-height: 560px; object-fit: cover; object-position: top center; transition: transform 260ms var(--dsh-motion-ease-out, cubic-bezier(.22,1,.36,1)); }
 .dsh-tavern-card-media.has-aspect .dsh-tavern-card-grid-cover { height: 100%; max-height: none; object-fit: cover; }
 .dsh-tavern-card-grid-open:hover:not(:disabled) .dsh-tavern-card-grid-cover:not(.placeholder) { transform: scale(1.03); }
-.dsh-tavern-card-grid-cover.placeholder { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; box-sizing: border-box; padding: 20px 14px 44px; background: linear-gradient(155deg, color-mix(in srgb, var(--dsw-alias-brand-primary, var(--dsh-tavern-accent)) 16%, var(--dsw-alias-bg-layer-1)), var(--dsw-alias-bg-layer-2, var(--dsw-specific-sidebar-fill))); color: var(--dsw-alias-label-secondary); }
-.dsh-tavern-card-placeholder-glyph { font-family: var(--dsh-tavern-font-display, inherit); font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; opacity: .72; }
+.dsh-tavern-card-grid-cover.placeholder { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; box-sizing: border-box; padding: 20px 14px 44px; background: linear-gradient(155deg, color-mix(in srgb, var(--dsh-ui-accent) 14%, var(--dsh-ui-surface)), var(--dsh-ui-surface-sunken)); color: var(--dsh-ui-text-secondary); }
+.dsh-tavern-card-placeholder-glyph { font-family: var(--dsh-ui-font-serif, inherit); font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; opacity: .72; }
 .dsh-tavern-card-grid.dense .dsh-tavern-card-placeholder-glyph { font-size: 28px; }
 
 /* Full-bleed image overlay: smooth bottom gradient scrim with crisp title & frosted tags */
 .dsh-tavern-card-overlay { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 5px; padding: 36px 11px 10px; min-width: 0; background: linear-gradient(to top, rgba(0, 0, 0, .78) 0%, rgba(0, 0, 0, .44) 55%, transparent 100%); color: #fff; pointer-events: none; }
 .dsh-tavern-card-grid.dense .dsh-tavern-card-overlay { gap: 4px; padding: 26px 9px 8px; }
-.dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-overlay { background: linear-gradient(to top, color-mix(in srgb, var(--dsw-alias-bg-base, #151517) 88%, transparent) 0%, transparent 100%); color: var(--dsw-alias-label-primary); }
-.dsh-tavern-card-grid-name { min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.35; color: inherit; text-shadow: 0 1px 3px rgba(0, 0, 0, .45); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-overlay { background: linear-gradient(to top, color-mix(in srgb, var(--dsh-ui-surface-lowest) 92%, transparent) 0%, transparent 100%); color: var(--dsh-ui-text); }
+.dsh-tavern-card-grid-name { min-width: 0; font-size: var(--dsh-ui-fs-sm); font-weight: 600; line-height: 1.35; color: inherit; text-shadow: 0 1px 3px rgba(0, 0, 0, .45); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-grid-name { text-shadow: none; }
-.dsh-tavern-card-grid.dense .dsh-tavern-card-grid-name { font-size: 12px; }
-.dsh-tavern-card-script-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; align-self: flex-start; height: 19px; padding: 0 7px; border-radius: 999px; background: rgba(255, 255, 255, .22); color: rgba(255, 255, 255, .94); font-size: 11px; font-weight: 500; line-height: 19px; }
+.dsh-tavern-card-grid.dense .dsh-tavern-card-grid-name { font-size: var(--dsh-ui-fs-xs); }
+.dsh-tavern-card-script-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; align-self: flex-start; height: 19px; padding: 0 7px; border-radius: var(--dsh-ui-radius-sm); background: rgba(255, 255, 255, .22); color: rgba(255, 255, 255, .94); font-size: 11px; font-weight: 500; line-height: 19px; }
 .dsh-tavern-card-script-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-script-tag { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-card-grid-open.is-placeholder .dsh-tavern-card-script-tag { background: var(--dsh-ui-surface-sunken); color: var(--dsh-ui-text-secondary); }
 
 /* No backdrop-filter on per-card chips, badges or the hover bar: a grid of them under the picker overlay's own backdrop
    blur exceeds what Chromium composites, and the whole gallery paints black (bug:new-game-picker-black-1217). */
@@ -4111,43 +4111,43 @@ html.dsh-tavern-hide-process [data-dsh-fork-session="play"] [data-chat-flow-kind
 .dsh-tavern-global-settings .dsh-tavern-background-task { border-bottom: 0; }
 .dsh-tavern-global-settings .dsh-tavern-settings-copy { flex: 1 1 200px; }
 .dsh-tavern-global-settings .dsh-tavern-settings-title,
-.dsh-tavern-global-settings .dsh-tavern-settings-copy > strong { display: block; font-size: 13px; font-weight: 500; }
-.dsh-tavern-global-settings .dsh-tavern-settings-desc { display: block; margin: 3px 0 0; font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-tertiary); }
+.dsh-tavern-global-settings .dsh-tavern-settings-copy > strong { display: block; font-size: var(--dsh-ui-fs-sm); font-weight: 500; color: var(--dsh-ui-text); }
+.dsh-tavern-global-settings .dsh-tavern-settings-desc { display: block; margin: 3px 0 0; font-size: var(--dsh-ui-fs-xs); line-height: 1.55; color: var(--dsh-ui-text-secondary); }
 
 /* Decision models: the default decision model, then the connection editor. */
 /* 设置 › 模型 › 决策模型 (settings.models.footer): the heading matches the host's 模型 heading */
-.dsh-decision-sec { display: flex; flex-direction: column; margin-top: 24px; }
-.dsh-decision-title { margin: 0; color: var(--dsw-alias-label-primary); font-size: 16px; font-weight: 500; line-height: 24px; }
-.dsh-decision-models { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 0; }
-.dsh-decision-models strong { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 12px; font-size: 13px; font-weight: 600; }
-.dsh-decision-models small { overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }
-.dsh-decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.dsh-decision-actions button:disabled { opacity: .5; cursor: default; }
-.dsh-decision-actions [role=alert] { color: var(--dsw-alias-label-danger, #b04432); }
+.dsh-decision-sec { display: flex; flex-direction: column; margin-top: var(--dsh-ui-space-6); }
+.dsh-decision-title { margin: 0; color: var(--dsh-ui-text); font-size: 16px; font-weight: 600; line-height: 24px; }
+.dsh-decision-models { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: var(--dsh-ui-space-3) 0; }
+.dsh-decision-models strong { border-top: 1px solid var(--dsh-ui-border); padding-top: var(--dsh-ui-space-3); font-size: var(--dsh-ui-fs-sm); font-weight: 600; color: var(--dsh-ui-text); }
+.dsh-decision-models small { overflow-wrap: anywhere; color: var(--dsh-ui-text-secondary); font-size: var(--dsh-ui-fs-xs); }
+.dsh-decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dsh-ui-space-2); }
+.dsh-decision-actions button:disabled { opacity: var(--dsh-ui-disabled-opacity); cursor: not-allowed; }
+.dsh-decision-actions [role=alert] { color: var(--dsh-ui-error); font-size: var(--dsh-ui-fs-xs); }
 
 /* Workbench search reuses the global cards, rows and switches. */
-.dsh-tavern-web-settings { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dsh-tavern-web-settings { display: flex; flex-direction: column; gap: var(--dsh-ui-space-3); min-width: 0; }
 .dsh-tavern-global-settings .dsh-tavern-web-source { display: flex; flex: 1; flex-wrap: nowrap; justify-content: flex-start; gap: 10px; min-height: 0; padding: 0; }
-.dsh-tavern-web-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dsh-tavern-web-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dsh-ui-space-2); }
 .dsh-tavern-web-save { justify-content: flex-end; }
 
 /* Controls: fixed width on the right. */
 .dsh-tavern-global-settings :is(.dsh-local-field, .dsh-tavern-compaction-field) > :is(select, input),
 .dsh-tavern-global-settings .dsh-tavern-settings-row > select {
   flex: 0 0 240px; width: 240px; max-width: 100%; height: 34px; box-sizing: border-box; padding: 0 10px;
-  font: inherit; font-size: 13px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: var(--dsh-ui-fs-sm); border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-md); background: var(--dsh-ui-surface-lowest); color: var(--dsh-ui-text);
 }
 .dsh-tavern-model-row-label { flex: 1 1 80px; }
 /* min-width: 0 让这一格能被压到行宽：否则它的自动最小尺寸等于两个下拉的 min-content
    之和，窄屏时第二个下拉（推理强度）会溢出卡片，看起来像卡片外多了一份设置。 */
-.dsh-tavern-model-row-controls { display: flex; gap: 8px; flex: 0 1 auto; min-width: 0; }
-.dsh-tavern-model-row-controls > select { width: 190px; max-width: none; height: 34px; padding: 0 10px; font: inherit; font-size: 13px; border-radius: 8px; background: var(--dsw-alias-bg-base); }
+.dsh-tavern-model-row-controls { display: flex; gap: var(--dsh-ui-space-2); flex: 0 1 auto; min-width: 0; }
+.dsh-tavern-model-row-controls > select { width: 190px; max-width: none; height: 34px; padding: 0 10px; font: inherit; font-size: var(--dsh-ui-fs-sm); border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-md); background: var(--dsh-ui-surface-lowest); color: var(--dsh-ui-text); }
 .dsh-tavern-model-row-controls > select + select { width: 110px; }
-.dsh-tavern-model-row > p[role="alert"] { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--dsh-tavern-accent-error); }
+.dsh-tavern-model-row > p[role="alert"] { flex-basis: 100%; margin: 0; font-size: var(--dsh-ui-fs-xs); color: var(--dsh-ui-error); }
 
 /* Secondary buttons: compact outline, right-aligned where they end a card. */
-.dsh-tavern-global-settings .dsh-tavern-btn { height: 32px; padding: 0 14px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12px; }
-.dsh-tavern-global-settings .dsh-tavern-btn:hover:not(:disabled) { border-color: var(--dsh-tavern-accent-border); background: var(--dsh-tavern-accent-soft); color: var(--dsh-tavern-accent); }
+.dsh-tavern-global-settings .dsh-tavern-btn { height: 32px; padding: 0 var(--dsh-ui-space-3); border: 1px solid var(--dsh-ui-border); border-radius: var(--dsh-ui-radius-md); background: var(--dsh-ui-surface-lowest); color: var(--dsh-ui-text); font-size: var(--dsh-ui-fs-sm); }
+.dsh-tavern-global-settings .dsh-tavern-btn:hover:not(:disabled) { border-color: var(--dsh-ui-border-strong); background: var(--dsh-ui-hover); color: var(--dsh-ui-text); }
 .dsh-tavern-global-settings .dsh-tavern-compaction-settings > .dsh-tavern-btn { align-self: flex-end; margin: 4px 0 14px; }
 .dsh-tavern-global-settings .dsh-tavern-compaction-settings > .dsh-tavern-settings-desc { margin: 0 0 10px; }
 .dsh-tavern-global-settings .dsh-tavern-compaction-settings > .dsh-tavern-settings-title { padding: 14px 0 0; font-weight: 650; }

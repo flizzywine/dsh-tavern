@@ -2272,14 +2272,14 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-ui .ap-tabs button { display: inline-flex; align-items: center; }
 .ap-ui .ap-tabs button[data-count="0"] { color: var(--ap-ink-3); }
 
-/* Sections: an accent mark like the stage's place label, hairline above. */
-.ap-section, .ap-ui fieldset { min-width: 0; margin: 0; padding: 18px 0 6px; border: 0; border-top: 1px solid var(--ap-border); }
+/* Sections: aligned with DSH Tavern settings rhythm (.stitch/DESIGN.md & docs/specs/ui-architecture.md). */
+.ap-section, .ap-ui fieldset { min-width: 0; margin: 0; padding: 18px 0 6px; border: 0; border-top: 1px solid var(--dsh-ui-border, var(--ap-border)); }
 .ap-section:first-child, .ap-head + * > .ap-section:first-child { border-top: 0; }
-.ap-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.ap-section-head h3, .ap-ui legend { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; font-size: var(--fork-fs-body); font-weight: 600; letter-spacing: .04em; }
-.ap-ui legend { float: left; width: 100%; margin-bottom: 8px; }
+.ap-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--dsh-ui-space-3, 12px); margin-bottom: var(--dsh-ui-space-2, 8px); }
+.ap-section-head h3, .ap-ui legend { display: flex; align-items: center; gap: var(--dsh-ui-space-2, 8px); margin: 0; padding: 0; color: var(--dsh-ui-text, var(--fork-ink)); font-size: var(--dsh-ui-fs-sm, var(--fork-fs-body)); font-weight: 600; letter-spacing: .02em; }
+.ap-ui legend { float: left; width: 100%; margin-bottom: var(--dsh-ui-space-2, 8px); }
 .ap-ui legend + * { clear: both; }
-.ap-section-meta { color: var(--ap-ink-3); font-size: var(--fork-fs-meta); font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.ap-section-meta { color: var(--dsh-ui-text-secondary, var(--ap-ink-3)); font-size: var(--dsh-ui-fs-xs, var(--fork-fs-meta)); font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 /* 舞台设置 heads are the CONFIG captions — a small letter-spaced caption on its own
    hairline, groups set apart by space; no accent bar and no hairline above a group. */
 .ap-stage .ap-section { padding: 26px 0 4px; border-top: 0; }
