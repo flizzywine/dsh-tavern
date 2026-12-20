@@ -6,7 +6,7 @@
     "mod-stage-css"
   ],
   "totals": {
-    "important": 1719,
+    "important": 1393,
     "hardcodedColors": 1109,
     "highZIndex": 13
   },
@@ -32,7 +32,7 @@
       "highZIndex": 0
     },
     "tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css": {
-      "important": 689,
+      "important": 363,
       "hardcodedColors": 99,
       "highZIndex": 0
     },

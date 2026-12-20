@@ -6674,9 +6674,15 @@ function setBloomBackdrop(gradient) {
     else body.style.removeProperty("--dsh-bloom-backdrop");
 }
 
-function installTavernInterfaceSkin(doc, css) {
+function installTavernInterfaceSkin(doc, css, skinId) {
+    const rootEl = doc && doc.documentElement;
     let style = doc.querySelector('style[data-plugin-css="' + TAVERN_INTERFACE_SKIN_ID + '"]');
-    if (!css) { if (style) style.remove(); return; }
+    if (!css) {
+        if (style) style.remove();
+        if (rootEl && rootEl.dataset) delete rootEl.dataset.dshSkin;
+        return;
+    }
+    if (rootEl && rootEl.dataset) rootEl.dataset.dshSkin = skinId || "custom";
     if (!style) {
         style = doc.createElement("style");
         style.dataset.plugin = "dsh-dream-skin";
@@ -6700,7 +6706,7 @@ function createInterfaceSkinModule({ React, rpc, dream, doc = document, target =
         const result = await rpc("getActiveInterfaceSkin");
         if (disposed || current !== generation) return;
         if (result?.css && dream && !String(dream.current()).startsWith("tavern-terracotta")) dream.setSkin("tavern-terracotta");
-        installTavernInterfaceSkin(doc, result?.css || "");
+        installTavernInterfaceSkin(doc, result?.css || "", result?.id || "");
     }
     function changed() {
         void applyActiveInterfaceSkin().catch(report);
