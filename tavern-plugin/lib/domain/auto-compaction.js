@@ -323,13 +323,20 @@ export function createAutoCompaction(deps) {
   }
   // Reconcile durable compaction operations orphaned by a prior process crash/restart
   // so they cannot leave auto-choices or compaction locks blocked under manual policy.
-  async function recoverOrphaned(chatIds, { startedBefore } = {}) {
+  async function recoverOrphaned(chatIds, { startedBefore, prefetched, shouldYield, isCancelled } = {}) {
     const readMeta = deps.readMetadataById
     if (typeof readMeta !== 'function') return 0
     let recovered = 0
     for (const chatId of chatIds || []) {
+      if (isCancelled?.()) return recovered
+      if (shouldYield?.()) {
+        await new Promise(resolve => { const t = setTimeout(resolve, 60); t.unref?.() })
+        if (isCancelled?.()) return recovered
+      }
       if (!chatId || jobs.has(chatId) || reserved.has(chatId)) continue
       try {
+        const cached = prefetched?.get?.(chatId)
+        if (cached && cached.contextCompaction?.operation?.status !== 'running') continue
         const chat = await readMeta(chatId)
         const op = chat?.contextCompaction?.operation
         if (!op || op.status !== 'running') continue

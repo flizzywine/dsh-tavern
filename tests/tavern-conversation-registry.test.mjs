@@ -228,3 +228,32 @@ test('磁盘上有、索引里没有的存档会重新登记，已登记和已�
   assert.equal(links['session-taken'], 'chat-new', 'an existing link is never overwritten')
   assert.deepEqual(await registry.recoverUnlisted(['chat-new', 'chat-lost']), [], 'a second pass changes nothing')
 })
+
+test('unchanged sync hits read-only fast path without acquiring updateIndex lock', async () => {
+  let index = { cards: [], chats: [] }
+  let updateCalls = 0
+  const chat = { id: 'c1', sessionId: 's1', cardPath: 'cards/a.png', cardName: 'A', title: 'Game', mode: 'story', createdAt: 10, updatedAt: 20 }
+  const registry = createTavernConversationRegistry({
+    store: {
+      readLinks: async () => ({ s1: 'c1' }),
+      updateLinks: async () => {},
+      readIndex: async () => structuredClone(index),
+      updateIndex: async fn => {
+        updateCalls += 1
+        const next = await fn(structuredClone(index))
+        if (next) index = next
+        return index
+      },
+      readChat: async () => chat,
+      writeChat: async () => {},
+      removeChat: async () => {}
+    }
+  })
+  await registry.sync(chat)
+  assert.equal(updateCalls, 1)
+  await registry.sync(chat, { metadataOnly: true })
+  assert.equal(updateCalls, 1, 'unchanged metadataOnly sync must skip updateIndex')
+  await registry.sync({ ...chat, title: 'Renamed', updatedAt: 30 }, { metadataOnly: true })
+  assert.equal(updateCalls, 2, 'changed summary still writes through updateIndex')
+  assert.equal(index.chats[0].title, 'Renamed')
+})

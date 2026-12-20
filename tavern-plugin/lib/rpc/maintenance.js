@@ -160,9 +160,14 @@ export function createMaintenanceHandlers(deps) {
       const work = (async () => {
         const background = backgroundAgentRunner.requestContext(sessionId)
         const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
+        // 仅读取定位 chatId 与解析后台模型所需的 4 个极窄头字段，避免每次刷新上下文面板都全历史扫描 sessionSummaries。
+        const requestContextHeaderFields = ['id', 'modelSetVersion', 'backgroundModelRevision', 'backgroundModelSelection']
+        const readContextChat = typeof chatHeaderForSession === 'function'
+          ? id => chatHeaderForSession(id, requestContextHeaderFields)
+          : sessionStateForSession
         // A forked game has a parentSession too, but its requests are filed under its own chat.
-        const own = background ? undefined : await sessionStateForSession(sessionId)
-        const chat = own || await sessionStateForSession(background?.parentSessionId || session?.header?.parentSession || sessionId)
+        const own = background ? undefined : await readContextChat(sessionId)
+        const chat = own || await readContextChat(background?.parentSessionId || session?.header?.parentSession || sessionId)
         const effectiveScope = background ? 'background' : (requestedScope || 'foreground')
         const latestOptions = {
           ...(knownStatus ? { knownStatus } : {}),

@@ -189,13 +189,28 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  // reads must not evict the active game's entire decoder. Public reads remain
  // detached and every request resolves the authoritative head from disk.
  const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?4:8)*1024*1024)
- function tree(id,{shared=false}={}){
+ function tree(id,{shared=false,memoBlocks=true}={}){
   // Tree operations never mutate stored nodes. Reuse the page store's bounded
   // immutable cache; public projections detach, while the journal's private
    // materialization can share it because journal owns the outer copy boundary.
   // Each tree() serves one operation, so its shared-subtree memo ends with it.
+  // 在单次短命操作内对不可变内容寻址块做有界去重，避免 background 通道（跳过长寿命缓存）
+  // 投影几十个头字段或单条消息多个字段时对同一根节点/分支/桶重复同步读库并 JSON.parse。
+  const blocks=memoBlocks?new Map():null
+  const read=blocks?ref=>{
+   let pending=blocks.get(ref)
+   if(pending!==undefined){
+    blocks.delete(ref);blocks.set(ref,pending)
+    return pending
+   }
+   pending=pages.readRecord(id,ref,{shared:true})
+   if(blocks.size>=256)blocks.delete(blocks.keys().next().value)
+   blocks.set(ref,pending)
+   pending.catch(()=>{if(blocks.get(ref)===pending)blocks.delete(ref)})
+   return pending
+  }:ref=>pages.readRecord(id,ref,{shared:true})
   return createIncrementalJsonState({decodedCache,shareSubtrees:true,detach:!shared,
-   read:ref=>pages.readRecord(id,ref,{shared:true}),write:value=>pages.writeRecord(id,value)})
+   read,write:value=>pages.writeRecord(id,value)})
  }
  async function head(id,snapshotId){
   const view=await pages.readHead(id,snapshotId?{snapshotId,shared:true}:{shared:true})
@@ -427,7 +442,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readSettlementBase(id){
   const view=await head(id)
   if(!view)return null
-  const chat=await selectedHeader(id,view,'settlement'),t=tree(id),rows=new Map(),references=new Map()
+  const chat=await selectedHeader(id,view,'settlement'),t=tree(id,{memoBlocks:false}),rows=new Map(),references=new Map()
   const count=view.messageCount
   let tail=Promise.resolve()
   async function pageFor(position){

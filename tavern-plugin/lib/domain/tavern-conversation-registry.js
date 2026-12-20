@@ -376,6 +376,14 @@ export function createTavernConversationRegistry(options = {}) {
   async function sync(chat, options = {}) {
     if (!chat || str(chat.id) === '') throw new Error('不能同步没有 id 的 Tavern Chat 摘要')
     const projected = options.refreshPreview ? await readLatestPreview(chat.id) : undefined
+    if (isDeleted(chat.id)) return undefined
+    // 先走无锁只读快检：重启恢复或重复同步时绝大多数摘要无变化，
+    // 命中后无需申请进程目录写锁（避免频繁创建/删除 .write-lock 目录使目录缓存失效）。
+    const snapshot = await store.readIndex()
+    if (isDeleted(chat.id)) return undefined
+    const snapshotCurrent = chatRows(snapshot).find(item => item && item.id === str(chat.id))
+    const snapshotSummary = refreshedChatSummary(chat, snapshotCurrent, projected, options)
+    if (sameSummary(snapshotCurrent, snapshotSummary)) return snapshotSummary
     let summary, previewChanged = false
     await store.updateIndex(index => {
       if (isDeleted(chat.id)) return undefined
