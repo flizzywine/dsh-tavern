@@ -69,9 +69,12 @@ export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlic
   for (const row of index.chats || []) {
     if (isCancelled()) return
     await new Promise(resolve => {
-      const delay = shouldYield() ? 150 : 4
-      const t = setTimeout(resolve, delay)
-      t.unref?.()
+      if (shouldYield()) {
+        const t = setTimeout(resolve, 150)
+        t.unref?.()
+      } else {
+        setTimeout(resolve, 4)
+      }
     })
     if (isCancelled()) return
     let selected=await readSlice(row.id,[],RECOVERY_SCAN_FIELDS)
