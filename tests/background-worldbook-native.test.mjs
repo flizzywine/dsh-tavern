@@ -12,7 +12,8 @@ import { createContextPlanner } from '../tavern-plugin/lib/domain/context-planne
 import { sessionEvents } from '../tavern-plugin/lib/domain/session-events.js'
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
 import { createSettlementItems } from '../tavern-plugin/lib/domain/background-pipeline.js'
-import { HISTORY_RECALL_TOOL } from '../tavern-plugin/lib/domain/history-recall.js'
+import { createHistoryRecall, HISTORY_RECALL_TOOL } from '../tavern-plugin/lib/domain/history-recall.js'
+import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-bridge.js'
 import { CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_REUSE_TOOL, CHARACTER_DESIGN_SAVE_TOOL } from '../tavern-plugin/lib/domain/character-design-document.js'
 
 async function resolveNativeToolEntries(bootUrl) {
@@ -62,6 +63,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   let worldbook = { prefixContext: '常驻：旅店规矩', foregroundContext: '' }
   let callSearch = false
   let allowSearch = false
+  let forumLookup = false
   class Model extends LlmAdapter {
     async resolveModel(provider, model) { return { provider, id: model, name: model } }
     async *stream(input) {
@@ -73,7 +75,10 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
         assert.match(readTool.parameters.properties.query.description, /保留标题中的空格.*候选 ID 单独填写/)
       }
       let block = { type: 'text', text: '结算完成' }
-      if (callSearch) {
+      if (forumLookup) {
+        forumLookup = false
+        block = { type: 'tool-call', id: 'forum-recall', name: HISTORY_RECALL_TOOL.name, arguments: '{"turn":2,"radius":0}' }
+      } else if (callSearch) {
         callSearch = false
         block = { type: 'tool-call', id: 'web-' + requests.length, name: 'web_search', arguments: '{}' }
       } else if (pointScript) {
@@ -304,4 +309,34 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
       assert.ok(requests.at(-1).messages.some(message => message.role === 'tool' && JSON.stringify(message.content).includes('fixture')))
     }
   }
+
+  const chat = { id: 'forum-chat', mode: 'story', _storageRevision: 1, messages: [
+    { role: 'user', text: '侦探指令只给主持人' },
+    { role: 'assistant', turn: 2, sourceText: '未展示的案情', projectionText: '铜铃响了。' }
+  ] }
+  const { pluginApi } = createPluginApiBridge({
+    ctx: { get: name => name === 'loader' ? { locate: () => 'native-fixture' } : ctx.get(name) },
+    dataRoot: root, backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
+    cardPlugins: { scope: async () => new Map() }, pluginData: { readSettings: async () => ({}) },
+    pluginTurns: {
+      resolveGame: async id => ({ chatId: chat.id, sessionId: id }),
+      readTurnState: async id => ({ sessionId: id, turn: 2, key: 'v2', settled: true })
+    },
+    historyRecall: createHistoryRecall(), chatHeaderForSession: async () => chat, sessionStateForSession: async () => chat,
+    chatSliceForSession: async (_id, indices) => ({ chat: { ...chat, messages: indices.map(index => chat.messages[index]) } }),
+    pluginTurnRegexScripts: async () => [], agentRegistry: new Map(), taskStateReader: { forSession: async () => null },
+    getStoryContext: () => { throw new Error('独立任务不需要加载游玩上下文') }, backgroundAgentRunner: runner,
+  })
+  const tavern = Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name: 'fixture-forum' } } })
+  const { turn, textVersion } = await tavern.getTurnState({ gameId: 'parent' })
+  const before = requests.length
+  forumLookup = true
+  await tavern.runTask({ gameId: 'parent', taskName: 'forum', turn, selection, system: '你是追更读者。', prompt: '翻查铜铃那一轮。',
+    historyRecall: { turn, textVersion, source: 'published' } })
+  const forumRequests = requests.slice(before)
+  assert.equal(forumRequests.length, 2)
+  assert.deepEqual(forumRequests[0].tools.map(tool => tool.name), [HISTORY_RECALL_TOOL.name])
+  assert.match(forumRequests[0].system, /你是追更读者/)
+  assert.match(JSON.stringify(forumRequests[1].messages.filter(message => message.role === 'tool')), /铜铃响了/)
+  assert.doesNotMatch(JSON.stringify(forumRequests), /固定背景|雨夜旅店|常驻：旅店规矩|少林门规|侦探指令|未展示的案情/)
 })

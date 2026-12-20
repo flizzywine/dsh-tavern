@@ -221,6 +221,23 @@ ctx.tavernUi.watchState(gameId, 'stage', state => render(state))
 
 不需要处理回退：被回退、被重新生成、被编辑替换掉的正文版本，挂在上面的数据自然读不到；撤销回退后又能读到。推荐每轮存一份**完整状态**，读的时候直接拿最近一条，不用自己拼。
 
+### `listTurnData({ gameId, turn, textVersion, from?, to?, limit?, cursor? })`
+
+`capabilities.turnDataPage === 1` 时可分页读取调用插件自己的逐轮数据。用 `getTurnState({ gameId })` 的最新 `turn` 和 `textVersion` 固定当前剧情线。`from` 和 `to` 为含端点的轮次范围，默认从第 1 轮到锚点。结果按轮次从新到旧，只取当前显示版本且已完成的记录，跳过没有记录的轮次。`limit` 默认为 20，范围 1 到 50。
+
+```js
+const { turn, textVersion } = await ctx.tavern.getTurnState({ gameId })
+const request = { gameId, turn, textVersion, from: 1, limit: 20 }
+let cursor
+do {
+  const page = await ctx.tavern.listTurnData({ ...request, cursor })
+  for (const { turn, textVersion, data } of page.records) collect({ turn, textVersion, data })
+  cursor = page.nextCursor
+} while (cursor)
+```
+
+`nextCursor` 为 `null` 时读完。续页原样传回游标，并使用同一插件、局、锚点和范围。游标绑定剧情存档版本，局或版本变化以 `TAVERN_PLUGIN_STALE_VERSION` 拒绝，需重新获取锚点和第一页。每页读取当时的插件记录，插件自己的写入可以改变后续页。
+
 ### `saveGameData({ gameId, data })`、`readGameData({ gameId })`
 
 整局数据，不随剧情线变化，最多 256 KB。`readGameData` 没有数据时返回 `null`。

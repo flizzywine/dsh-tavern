@@ -222,6 +222,20 @@ const { text } = await ctx.tavern.runTask({
 
 具有独立系统提示词的任务可在 `capabilities.taskHistoryRecall === 1` 时传入 `historyRecall: { turn, textVersion }`。这两个值来自 `getTurnState({ gameId })`。宿主将原生只读工具 `tavern_recall_history` 加入该任务。`{ turn: 12, radius: 0 }` 只查第 12 轮，`{ query: '桥下的钥匙' }` 按关键词检索。工具读取任务开始时本局已完成的正文，正文版本变化后需要重新取锚点。重复召回只在本次任务内去重。
 
+`capabilities.taskPublishedHistoryRecall === 1` 时，可用 `source: 'published'` 让工具只查已发表正文。索引、关键词命中、摘录和按轮读取统一使用已完成、未隐藏楼层的 `getHistory().text` 投影。玩家输入、原稿、候选、未完成楼层和剧情摘要都不进入召回。关键词至少有一个原词命中，支持上面的按轮工具参数。省略 `source` 时沿用旧召回范围（含玩家输入）。
+
+```js
+const { turn, textVersion } = await ctx.tavern.getTurnState({ gameId })
+const { text } = await ctx.tavern.runTask({
+  gameId,
+  system: '你是追更读者，只引用已经发表的情节。',
+  prompt: '用 tavern_recall_history 搜索铜铃。需要核实时按轮读正文，再写一条讨论帖。',
+  historyRecall: { turn, textVersion, source: 'published' },
+})
+```
+
+上述独立任务只用传入的系统提示词、任务提示词和显式开放的工具，默认不加入人物卡或世界书。回退、编辑等存档版本变化会使旧任务的查询和最终结果以 `TAVERN_PLUGIN_STALE_VERSION` 失效。插件应重新获取本局锚点后发起新任务。自己的提示词、工具和连续会话由插件控制，`source` 只限定宿主历史工具。
+
 同一任务可显式传入 `variableRead: true`，由宿主提供只读 `tavern_read_variables`。查询限定本局，结果带最近成功结算的变量轮次；未结算或失败的楼层不会成为变量来源。启用此工具必须同时传入 `historyRecall`，正文版本变化后旧任务的查询失效。
 
 具有独立系统提示词的插件成员可用 `history: 'conversation'` 持续使用自己的会话。`opening` 可以提供一个返回 `{ prefix, context? }` 的异步函数。宿主在这条会话首次运行时将 `prefix` 保存在固定前缀里，可选的 `context` 放入第一次任务。后续任务传自己的 `prompt`，宿主会恢复该成员已有的对话。在玩法的 `create` / `advance` 中调用时，这条会话跟随玩法节点：玩家回到某个节点后继续，会话也回到该节点提交时的位置；没有提交的动作中产生的对话不会保留。同一成员在一个动作里同时只能进行一次会话。

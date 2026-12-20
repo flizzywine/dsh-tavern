@@ -4,7 +4,7 @@ import { MAX_PLUGIN_DATA } from './domain/plugin-data-store.js'
 import { createHash } from 'node:crypto'
 import { createPluginGameModes } from './domain/plugin-game-mode.js'
 import { createGameModeAgents } from './domain/game-mode-agents.js'
-import { createPluginTaskExecution } from './domain/plugin-task-execution.js'
+import { createPluginTaskExecution, openPluginStoryRead, staleStoryVersion } from './domain/plugin-task-execution.js'
 import { createBodyGenerationProviders, STCONTEXT_BODY_PROVIDER, stcontextDefaultMode } from './domain/body-generation-providers.js'
 import { pluginMember, pluginMemberId, registerPluginMember } from './domain/background-members.js'
 import { CUSTOM_EVENT, STORY_EVENTS } from './domain/story-events.js'
@@ -60,6 +60,7 @@ const MAX_POOL_ENTRIES = 200, MAX_CAST_SOURCE_CHARACTERS = 50, POOL_TIMEOUT_MS =
 const REPLACEMENT_TIMEOUT_MS = 120000, MAX_MEMBER_SYSTEM = 20000, DAMPER_QUESTION_TIMEOUT_MS = 1500
 const MAX_DAMPER_QUESTIONS_PER_PLUGIN = 6, MAX_DAMPER_QUESTIONS_TOTAL = 10, MAX_VARIABLES = 1024 * 1024
 const MAX_EDIT_TEXT = 200000, MAX_GUIDANCE = 20000, MAX_HISTORY_TURNS = 50, MAX_TASK_TITLE = 40
+const MAX_TURN_DATA_PAGE = 50
 const MAX_TASK_DESCRIPTION = 500, MAX_CARD_OPERATIONS = 200, MAX_CARD_VALUE = 2 * 1024 * 1024
 const MAX_PUBLISHED_STATE = 256 * 1024, MAX_PUBLISHED_ENTRIES = 2000, MAX_GALLERY_ITEMS = 2000
 const MAX_GALLERY_IMAGE_BYTES = 32 * 1024 * 1024, MAX_PACK_FILES = 5000, MAX_EVENT_DATA = 8192
@@ -209,6 +210,9 @@ export function createTavernPluginApi(deps) {
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
     ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
+    ...(deps.readPublishedHistory && deps.readStoryRevision ? { taskPublishedHistoryRecall: 1 } : {}),
+    ...(deps.currentKeys && deps.readStoryRevision ? { turnDataPage: 1 } : {}),
+    ...(deps.readStorySummaries && deps.readStoryRevision ? { storySummaries: 1 } : {}),
     ...(deps.writingSources ? { writingPreparation: 8 } : {}),
     ...(deps.readTavernSettings && deps.updateTavernSettings ? { bodyGenerationDefaults: 1 } : {}),
     ...(deps.generationPresets ? { generationPresets: 1 } : {}),
@@ -305,6 +309,7 @@ export function createTavernPluginApi(deps) {
   const taskExecution = createPluginTaskExecution({
     runTask: deps.runTask, currentKey: deps.currentKey, data: deps.data,
     turnState, recallTaskHistory: deps.recallTaskHistory, readTaskVariables: deps.readTaskVariables,
+    readPublishedHistory: deps.readPublishedHistory, readStoryRevision: deps.readStoryRevision, recallHistory: deps.recallHistory,
     readLatestSettledTurn: deps.readLatestSettledTurn, readPendingTurn: deps.readPendingTurn,
     requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow: deps.workflow,
     gameModeConversation: gameModes.conversation
@@ -459,10 +464,10 @@ export function createTavernPluginApi(deps) {
     return null
   }
 
-  async function turnState(gameId) {
+  async function turnState(gameId, { fresh = false } = {}) {
     const id = gameIdOf(gameId)
     const inflight = turnStateRuns.get(id)
-    if (inflight !== undefined) return structuredClone(await inflight)
+    if (!fresh && inflight !== undefined) return structuredClone(await inflight)
     const work = (async () => {
       if (typeof deps.readTurnState === 'function') {
         const summary = await deps.readTurnState(id)
@@ -480,7 +485,7 @@ export function createTavernPluginApi(deps) {
         settled: !!latest && !!settled && settled.turn === latest.turn && settled.key === latest.key
       }
     })().finally(() => { if (turnStateRuns.get(id) === work) turnStateRuns.delete(id) })
-    turnStateRuns.set(id, work)
+    if (!fresh) turnStateRuns.set(id, work)
     return structuredClone(await work)
   }
 
@@ -1222,6 +1227,34 @@ export function createTavernPluginApi(deps) {
       return record ? { turn: record.turn, textVersion: record.key, data: structuredClone(record.data) } : null
     },
 
+    async listTurnData({ gameId, turn, textVersion, from = 1, to = turn, limit = 20, cursor } = {}) {
+      const owner = ownerOf(this), game = await requireEnabledGame(owner, gameId)
+      const first = positiveTurn(from), last = to === 0 && turn === 0 ? 0 : positiveTurn(to)
+      if (last !== 0 && last < first) throw new RangeError('to 不能小于 from')
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_TURN_DATA_PAGE) throw new RangeError('limit 必须是 1 至 50 的整数')
+      const story = await openPluginStoryRead({ sessionId: game.sessionId, turn, textVersion, turnState, readStoryRevision: deps.readStoryRevision })
+      const version = createHash('sha256').update(JSON.stringify([owner, game.sessionId, story.revision, turn, textVersion, first, last])).digest('hex')
+      if (cursor !== undefined && (cursor?.version !== version || !Number.isSafeInteger(cursor?.before) || cursor.before <= first || cursor.before > last)) {
+        throw staleStoryVersion()
+      }
+      const ceiling = Math.min(last, story.throughTurn, cursor === undefined ? last : cursor.before - 1)
+      const records = ceiling >= first ? (await deps.data.turnsUpTo({ chatId: game.chatId, owner, turn: ceiling })).filter(record => record.turn >= first) : []
+      const keys = await deps.currentKeys(game.sessionId, [...new Set(records.map(record => record.turn))])
+      const selected = []
+      let nextCursor = null
+      for (const record of records) {
+        if (keys.get(record.turn) !== record.key) continue
+        if (selected.length === limit) {
+          nextCursor = { version, before: selected.at(-1).turn }
+          break
+        }
+        keys.delete(record.turn)
+        selected.push({ turn: record.turn, textVersion: record.key, data: structuredClone(record.data) })
+      }
+      await story.check()
+      return { records: selected, nextCursor }
+    },
+
     async publishOutput({ gameId, turn, name, textVersion, value } = {}) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !OWN_EVENT_NAME.test(name)) throw new Error('产出名只能用小写字母、数字、点、下划线和连字符，最多 64 个字符')
@@ -1838,6 +1871,15 @@ export function createTavernPluginApi(deps) {
       const first = positiveTurn(from), last = to === undefined ? first + MAX_HISTORY_TURNS - 1 : positiveTurn(to)
       if (last < first) throw new Error('to 不能小于 from')
       return await deps.readHistory(game.sessionId, first, Math.min(last, first + MAX_HISTORY_TURNS - 1))
+    },
+
+    async getStorySummaries({ gameId, turn, textVersion } = {}) {
+      await requireGlobal(this, '只有全局安装的插件可以读取模型上下文摘要')
+      const game = await requireEnabledGame(ownerOf(this), gameId)
+      const story = await openPluginStoryRead({ sessionId: game.sessionId, turn, textVersion, turnState, readStoryRevision: deps.readStoryRevision })
+      const volumes = await deps.readStorySummaries(game.sessionId, story.throughTurn)
+      await story.check()
+      return volumes
     },
 
     async setVariables({ gameId, turn, textVersion, variables } = {}) {

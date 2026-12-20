@@ -246,14 +246,18 @@ export function createHistoryRecall() {
       if (state?.searches.has(searchKey)) return Object.assign(base, { notice: '相同关键词已检索，请使用之前的结果；仅在缺少必要细节时读取对应轮次。' })
       state?.searches.add(searchKey)
       const limit = clampInteger(input.limit, 5, 1, 8)
-      const corpus = buildBm25Corpus(rounds, str(chat.id) + ':' + Math.max(0, Number(chat._storageRevision) || 0) + ':' + rounds.length)
+      const corpus = buildBm25Corpus(rounds, input.publishedOnly ? chat : str(chat.id) + ':' + Math.max(0, Number(chat._storageRevision) || 0) + ':' + rounds.length)
       const queryTokens = Array.from(new Set(tokenizeBigram(query)))
       const scores = bm25Scores(queryTokens, corpus)
       const full = searchable(query)
+      const literalTerms = input.publishedOnly ? terms.map(searchable).filter(Boolean) : null
       const matches = []
       for (let docIdx = 0; docIdx < corpus.count; docIdx++) {
         if (!(scores[docIdx] > 0)) continue
-        const score = scores[docIdx] + (full !== '' && searchable(corpus.texts[docIdx]).includes(full) ? 1000 : 0)
+        const text = searchable(corpus.texts[docIdx])
+        // Published keyword recall must not turn a private-only term into a hit on a shared bigram.
+        if (literalTerms && !literalTerms.some(term => text.includes(term))) continue
+        const score = scores[docIdx] + (full !== '' && text.includes(full) ? 1000 : 0)
         matches.push({ docIdx, turn: rounds[docIdx].turn, score })
       }
       matches.sort(function (left, right) {

@@ -21,12 +21,33 @@ const TASK_HISTORY_TOOL = {
 }
 function taskKey(owner, name) { return owner + ':' + name }
 
+export function staleStoryVersion() {
+  return Object.assign(new Error('这一轮的正文版本已不是当前显示的版本'), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+}
+
+export async function openPluginStoryRead({ sessionId, turn, textVersion, turnState, readStoryRevision }) {
+  if (!Number.isSafeInteger(turn) || turn < 0 ||
+      (turn === 0 ? textVersion !== null : typeof textVersion !== 'string' || !textVersion)) {
+    throw new TypeError('需要 getTurnState 返回的 turn 和 textVersion')
+  }
+  const revision = await readStoryRevision(sessionId)
+  if (revision === null) throw staleStoryVersion()
+  const current = await turnState(sessionId, { fresh: true })
+  async function check() {
+    if (await readStoryRevision(sessionId) !== revision) throw staleStoryVersion()
+  }
+  if (current.turn !== turn || current.textVersion !== textVersion) throw staleStoryVersion()
+  await check()
+  return { revision, throughTurn: current.settled ? turn : Math.max(0, turn - 1), check }
+}
+
 /** Own task runs, cancellation, version watches and write authority. Registrations stay with the plugin API. */
 export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory, readTaskVariables,
+  readPublishedHistory, readStoryRevision, recallHistory,
   requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow, gameModeConversation }) {
   const taskRuns = new Map(), phasesRan = new Set(), versionWatches = new Set()
   const taskContext = new AsyncLocalStorage()
-  function staleVersion() { return Object.assign(new Error('这一轮的正文版本已不是当前显示的版本'), { code: 'TAVERN_PLUGIN_STALE_VERSION' }) }
+  const staleVersion = staleStoryVersion
 
   /** A watch on (game, turn, textVersion): its controller aborts when that version is no longer current. */
   function watchVersion(gameId, turn, textVersion, owner) {
@@ -75,44 +96,65 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         (anchor.turn === 0 ? anchor.textVersion !== null : typeof anchor.textVersion !== 'string' || !anchor.textVersion)) {
       throw new TypeError('historyRecall 需要 getTurnState 返回的 turn 和 textVersion')
     }
-    const { turn, textVersion } = anchor
+    const { turn, textVersion, source } = anchor
+    if (source !== undefined && source !== 'published') throw new TypeError('historyRecall.source 必须为 published')
+    const published = source === 'published'
+    if (published && !readPublishedHistory) throw new Error('当前 Tavern 不支持已发表正文召回')
+    const story = published ? await openPluginStoryRead({ sessionId, turn, textVersion, turnState, readStoryRevision }) : null
     async function checkAnchor() {
       const current = await turnState(sessionId)
       signal?.throwIfAborted()
       if (current.turn !== turn || current.textVersion !== textVersion) throw staleVersion()
       return current
     }
-    const current = await checkAnchor()
-    const throughTurn = current.settled ? turn : Math.max(0, turn - 1)
+    const current = published ? null : await checkAnchor()
+    const throughTurn = story?.throughTurn ?? (current.settled ? turn : Math.max(0, turn - 1))
+    const check = story ? story.check : checkAnchor
     const scope = {}
+    let publishedChat
     const historyTool = {
       ...TASK_HISTORY_TOOL,
+      ...(published ? { description: '检索本局已发表正文。用 query 按关键词搜索，或用 turn 和 radius 查阅指定轮次。query 和 turn 二选一。' } : {}),
       async execute(args) {
         if (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(TASK_HISTORY_TOOL.parameters.properties, key))) {
           throw new TypeError('历史召回只接受 query、turn、radius、limit')
         }
+        if (published) {
+          await check()
+          signal?.throwIfAborted()
+        }
         if (args.turn !== undefined && (!Number.isSafeInteger(args.turn) || args.turn < 1 || args.turn > throughTurn)) {
           return renderHistoryRecall({ notice: throughTurn ? `目前可查阅第 1 至第 ${throughTurn} 轮。` : '还没有已完成的正文。' }, { referenceOnly: true })
         }
-        await checkAnchor()
-        const result = await recallTaskHistory(sessionId, args, scope, throughTurn)
-        await checkAnchor()
+        let result
+        if (published) {
+          publishedChat ??= readPublishedHistory(sessionId, throughTurn).then(rows => ({
+            id: sessionId, messages: rows.map(({ turn, text }) => ({ role: 'assistant', turn, text }))
+          }))
+          result = recallHistory({ ...args, chat: await publishedChat, scope, audience: 'background', publishedOnly: true })
+        } else {
+          await check()
+          result = await recallTaskHistory(sessionId, args, scope, throughTurn)
+        }
+        await check()
+        signal?.throwIfAborted()
         return renderHistoryRecall(result, { referenceOnly: true })
       }
     }
-    if (!variableRead || typeof readTaskVariables !== 'function') return [historyTool]
-    return [historyTool, {
+    const tools = [historyTool]
+    if (variableRead && typeof readTaskVariables === 'function') tools.push({
       ...VARIABLE_READ_TOOL,
       async execute(args) {
         if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(VARIABLE_READ_TOOL.parameters.properties, key))) {
           throw new TypeError('变量查询只接受 action、path、query、cursor、limit')
         }
-        await checkAnchor()
+        await check()
         const report = await readTaskVariables(sessionId, args)
-        await checkAnchor()
+        await check()
         return renderVariableRead(report, { showTurn: true })
       }
-    }]
+    })
+    return { tools, checkResult: story?.check }
   }
 
   async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls,
@@ -165,12 +207,13 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     if (prefix && system !== undefined) throw new Error('成员 ' + member + ' 已有自己的系统提示词，任务里不能覆盖 system')
     const systemPrompt = prefix ? prefix.system : system
     const byName = prefix ? new Map(prefix.tools) : checkTools(tools)
-    let recallTool
+    let recallTool, checkResult
     if (variableRead !== undefined && typeof variableRead !== 'boolean') throw new TypeError('variableRead 必须是布尔值')
     if (variableRead && historyRecall === undefined) throw new Error('variableRead 需要 historyRecall 的正文版本')
     if (historyRecall !== undefined) {
       if (systemPrompt === undefined || writingPreparation) throw new Error('historyRecall 需要独立系统提示词的插件任务')
-      const readTools = await taskReadTools(game.sessionId, historyRecall, signal, variableRead)
+      const { tools: readTools, checkResult: check } = await taskReadTools(game.sessionId, historyRecall, signal, variableRead)
+      checkResult = check
       recallTool = readTools[0]
       for (const tool of readTools) {
         if (byName.has(tool.name)) throw new Error('工具名 ' + tool.name + ' 已被占用')
@@ -241,7 +284,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         } : {}),
         ...(onProgress ? { onProgress(event) {
           if (signal?.aborted) return
-          void Promise.resolve().then(() => {
+          void Promise.resolve().then(async () => {
+            if (checkResult) await checkResult()
             if (!signal?.aborted) return onProgress(structuredClone(event))
           }).catch(error => recordError(game.sessionId, owner, '后台任务进度', error))
         } } : {}),
@@ -258,6 +302,10 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {}),
         ...(normalizedIdleTimeoutMs !== undefined ? { idleTimeoutMs: normalizedIdleTimeoutMs } : {})
       }), '后台任务', TASK_TIMEOUT_MS)
+      if (checkResult) {
+        await checkResult()
+        signal?.throwIfAborted()
+      }
       node?.record(result)
       return {
         text: String(result?.text || ''),
