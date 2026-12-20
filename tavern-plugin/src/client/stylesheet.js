@@ -1,16 +1,13 @@
 const DSH_UI_LAYER_PREAMBLE = '@layer dsh.host, dsh.tokens, dsh.base, dsh.primitives, dsh.shell, dsh.features, dsh.plugins, dsh.skin, dsh.responsive;\n';
-const DSH_TAIL_STYLESHEET_SELECTOR = 'style[data-plugin-css="dsh-dream-skin/interface-skin"], style[data-plugin-css="dsh-web-mobile/mobile.css"]';
 
 function appendEngineStylesheet(doc, style) {
-    const tailAnchor = doc.head.querySelector(DSH_TAIL_STYLESHEET_SELECTOR);
+    const tailAnchor = doc.head.querySelector(DSH_HOST_TAIL_STYLESHEET_SELECTOR);
     if (tailAnchor) doc.head.insertBefore(style, tailAnchor);
     else doc.head.appendChild(style);
 }
 
 function installTavernStylesheet(doc, css, features) {
-    // DSH 0.2.1 DesktopUpdateIndicator / DesktopUpdateBadge. Tavern owns its
-    // update workflow; never offer the host's independent upgrade in its shell.
-    css = DSH_UI_LAYER_PREAMBLE + css + '\nbody.dsh-tavern-shell-active .VUhOWa_indicator, body.dsh-tavern-shell-active .VUhOWa_badge { display: none !important; }';
+    css = DSH_UI_LAYER_PREAMBLE + css + '\n' + DSH_HOST_UPDATE_INDICATOR_CSS;
     const id = 'dsh-tavern-plugin/tavern.css';
     const selector = '[data-plugin-css="' + id + '"]';
     const active = doc.__dshTavernStylesheet;

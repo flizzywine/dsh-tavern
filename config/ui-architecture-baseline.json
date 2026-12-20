@@ -171,6 +171,6 @@
     "packages/dsh-tavern-stage": 10,
     "packages/dsh-web-mobile": 12,
     "packages/other": 11,
-    "src/client": 19
+    "src/client": 18
   }
 }

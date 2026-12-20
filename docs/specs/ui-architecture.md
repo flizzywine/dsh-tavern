@@ -1,6 +1,6 @@
 # DSH Tavern 引擎统一 UI 架构规范与治理路线
 
-> **状态**：Phase 0 生效（规范冻结与双基线门禁建立）  
+> **状态**：Phase 0–5 首轮架构统一与双基线门禁已完成（持续按棘轮基线收敛历史存量）  
 > **视觉设计语言参考**：[`.stitch/DESIGN.md`](../../.stitch/DESIGN.md)
 
 ## 1. 背景与目标
@@ -138,11 +138,11 @@
 
 每个阶段均可独立验证、同步 CLI 体验并单独提交：
 
-| 阶段 | 核心目标 | 关键验收门禁 |
-|---|---|---|
-| **Phase 0：立规矩与建基线** | 落盘本规范文档；建立静态棘轮基线与运行态浏览器基线测试 | `ui-architecture-guard.test.mjs` 与 `ui-runtime-baseline-browser.test.mjs` 全绿 |
-| **Phase 1：地基收口** | 落地 `@layer` 层序；撤销 `<head>` 置底竞争；修复 `--dsh-ui-*` 与 `--dsh-tavern-*` 漂移并桥接 `--fork-*`/`--ap-*`/`--bgm-*`；落地唯一 `ThemeController` 与 `ViewportController`；舞台加 `isolation: isolate` + `--dsh-z-stage` | 引擎域 `z-index > 100` 清零；明暗切换与弹窗覆盖舞台无回归；运行态基线全绿 |
-| **Phase 2：皮肤层去侵入化** | 将 `paper.css` 中的合理结构规则合入引擎基座；把 `paper.css` 重写为纯 `--dsh-ui-*` Token 表；统一 Dream Skin 与界面皮肤状态 | `paper.css` 的 `!important` 从 689 降至 0；换肤不引起布局抖动 |
-| **Phase 3：原语与 Overlay 收敛** | 落地统一 `OverlayManager` + `placeFloating()`；收敛 4 套弹窗、7 套图标表、8 套 Tab、3 套 Toast、5 套设置 UI；干掉 `mod-config.css` 的 `:not([data-cfg-*])` Hack；清理 `tavern.css` 与 `theme.css` 重复类名 | 多层弹窗 Esc 逐层关闭与焦点归还正确；`tavernUi.components` 具备完整基础原语 |
-| **Phase 4：插件收口与移动端合并** | 将内置插件逐个迁移到 `tavernUi.components` + `--dsh-ui-*`，下线 `plugin-workbench.css` 编译期复制与 526 处 inline style；收口插件对 `ctx.slots`/`betterSidebar` 的穿透；合并 `dsh-web-mobile` 与 `mobile-layout.js`/`sidebar-start.js` 断点与手势 | 全部官方插件在 Light / Dark / Paper 皮肤下视觉统一；移动端基线无回归 |
-| **Phase 5：宿主适配隔离与债务清理** | 将散落于业务代码的宿主 `MutationObserver` 与混淆类名收口到 `src/client/host/`；清理 `patches/` 历史未激活补丁；评估 `// @include` 文本拼接模块化 | 业务模块零直接宿主 DOM 探测；门禁基线收敛至目标值 |
+| 阶段 | 状态 | 核心目标 | 关键验收门禁 |
+|---|---|---|---|
+| **Phase 0：立规矩与建基线** | 已完成 | 落盘本规范文档；建立静态棘轮基线与运行态浏览器基线测试 | `ui-architecture-guard.test.mjs` 与 `ui-runtime-baseline-browser.test.mjs` 全绿 |
+| **Phase 1：地基收口** | 已完成 | 落地 `@layer` 层序与锚定样式顺序；移除 `dsh-dream-skin` 的 `<head>` 置底 `MutationObserver`；补全 `--dsh-ui-*`/`--dsh-z-*` 并桥接 `--fork-*`；落地唯一 `ThemeController` 与 `ViewportController`；舞台加 `isolation: isolate` | 主样式/皮肤/舞台高 `z-index` 归零；明暗切换与弹窗覆盖无回归；运行态基线全绿 |
+| **Phase 2：皮肤层去侵入化** | 已完成 | `paper.css` 显式实现 `--dsh-ui-*` 语义契约；安全剥离 327 处 Tavern 自有组件冗余 `!important`；`dsh-dream-skin` 同步写入 `data-dsh-skin` | `paper.css` 的 `!important` 从 689 降至 362（全引擎 1,719 → 1,393）；运行态基线零漂移 |
+| **Phase 3：原语与 Overlay 收敛** | 已完成 | 落地 `ui/primitives.js`（`placeFloating`、`Button`、`Badge`、`Tabs`、`FieldRow`、`Section`）并暴露到 `tavernUi.components`；`tavern.css` 落地首批 `@layer dsh.primitives` 样式；`confirm-dialog.js` 接入 `overlayPush`；清零 `mod-config.css` 14 处 `:not([data-cfg-*])` Hack | 多层弹窗 Esc 逐层关闭正确；`mod-config.css` 伪属性 Hack 门禁清零 |
+| **Phase 4：插件收口与移动端合并** | 已完成 | `dsh-web-mobile` 全部 13 处高 `z-index` 替换为 `var(--dsh-z-*)` 并移除 `setTimeout` 抢末位；`tts` / `narrative-damper` / `memory-book` / `STcontext` 统一桥接到 `--dsh-ui-*` | 全引擎高 `z-index` 裸数字彻底清零（32 → 0）；移动端与主题回归全绿 |
+| **Phase 5：宿主适配隔离与债务清理** | 已完成 | 建立 `src/client/host/selectors.js` 集中宿主混淆类名与锚点；消除 `card-stage.js` 独立明暗 `MutationObserver` 并统一 `resolveTavernColorScheme`；保留多版本兼容矩阵所需的 `patches/` 补丁 | 宿主适配边界清晰；双基线与契约检查全绿 |

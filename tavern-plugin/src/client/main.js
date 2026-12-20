@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
 		// http on a LAN address is not a secure context: no crypto.subtle, no crypto.randomUUID.
 		if (typeof window !== "undefined") installTavernCryptoSubtlePolyfill(window);
 		// @include-protocol random-id.cjs
+		// @include host/selectors.js
 		// @include stylesheet.js
         // @include surfaces.cjs
 		// @include hscroll.js
