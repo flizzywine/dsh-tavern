@@ -161,6 +161,61 @@ test('真实 draw-turn 路由对同轮普通请求与补充要求并发返回 40
   assert.equal((await ordinary).status, 200)
 })
 
+test('自动配图显示规划进度，手动重试清除旧错误，取消不留失败提示', async t => {
+  const turn = { gameId: 'g', turn: 1, textVersion: 'v1', text: '正文' }
+  const notices = []
+  let plan
+  const bridge = installTavernBridge({
+    tavern: {
+      apiVersion: 5,
+      getTurn: async () => turn,
+      onTurnSettled: () => () => {},
+      publishState({ name, data }) {
+        if (name === 'turn-notice') notices.push(data?.turns[1] ?? null)
+      },
+    },
+    attachments: {}, getConfig: () => ({}), logger: {},
+    engine: { planMessage: input => plan(input) },
+  })
+  t.after(() => bridge.dispose())
+  const manual = { ...turn, manual: true }
+  const started = Promise.withResolvers()
+  const response = Promise.withResolvers()
+  plan = () => { started.resolve(); return response.promise }
+  const auto = bridge.attachTurn(turn)
+  await started.promise
+  assert.equal(notices.at(-1).text, '正在整理画面…')
+  assert.equal(notices.at(-1).failed, false)
+  response.resolve({ plans: [], error: '模型不可用' })
+  await auto
+  assert.equal(notices.at(-1).failed, true)
+  assert.match(notices.at(-1).text, /模型不可用.*重试/)
+
+  plan = () => { throw new Error('连接失败') }
+  await assert.rejects(bridge.attachTurn(manual), /连接失败/)
+  assert.equal(notices.at(-2), null)
+  assert.match(notices.at(-1).text, /连接失败.*重试/)
+  plan = () => ({ plans: [] })
+  await bridge.attachTurn(manual)
+  assert.match(notices.at(-1).text, /规划没有产出画面/)
+
+  plan = () => ({ plans: [], skipped: true, reason: '没有场景变化' })
+  await bridge.attachTurn(turn)
+  assert.equal(notices.at(-1).failed, false)
+  assert.match(notices.at(-1).text, /没有场景变化/)
+  const pending = Promise.withResolvers()
+  const controller = new AbortController()
+  plan = ({ signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    pending.resolve()
+  })
+  const background = bridge.attachTurn(turn, controller.signal)
+  await pending.promise
+  controller.abort()
+  await assert.rejects(background, /已停止/)
+  assert.equal(notices.at(-1), null)
+})
+
 test('有要求的同轮并发显式 busy；无要求手动重画仍替换自动任务', async () => {
   let releaseInstruction
   let markInstructionStarted
