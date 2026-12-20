@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797772232119,
+  "lastUpdate": 1797772929970,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -270,6 +270,60 @@ window.BENCHMARK_DATA = {
             "value": 56.86,
             "unit": "MB",
             "extra": "min=56.03, max=70.51, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "11438044e946aedc28130a927b93e1be24ddbec6",
+          "message": "perf(host): 合并 DSH 会话流式分片，减少每次 chunk 的 React 提交\n\n- 在 dsh-api-session-controller 的 Session 上缓冲瞬态 assistant chunk，100ms 内到达的分片合并成一次 store 通知\n- start/end、持久事件、replace/prepend/append 前先冲刷，保持与 durable 事件的顺序；rebaseline 丢弃本批剩余帧\n- 安装流程自动对 CLI 运行时应用补丁，只读 asar 宿主跳过\n- 新增补丁单元测试覆盖合并、冲刷顺序、rebaseline 与 dispose",
+          "timestamp": "2026-12-20T21:18:46+08:00",
+          "tree_id": "e6a4ae911f039f8126ce81825eed497e4f53354d",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/11438044e946aedc28130a927b93e1be24ddbec6"
+        },
+        "date": 1797772928531,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 424,
+            "unit": "ms",
+            "extra": "min=372, max=452, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 3500,
+            "unit": "ms",
+            "extra": "min=2859, max=4058, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 447,
+            "unit": "ms",
+            "extra": "min=428, max=480, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 55.82,
+            "unit": "MB",
+            "extra": "min=54.3, max=57.61, runs=3"
           }
         ]
       }
