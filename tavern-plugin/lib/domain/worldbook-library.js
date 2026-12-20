@@ -265,7 +265,7 @@ export function createWorldBookLibrary(options = {}) {
         const source = sourceOf(item.kind === 'embedded' ? { kind: 'card', cardPath: item.cardPath } : item)
         const kind = source.kind === 'card' ? 'embedded' : 'standalone'
         if (!item.available) return { kind, source, name: '', available: false }
-        const descriptor = await descriptorOf(source, source.kind === 'card' ? card : undefined, read)
+        const descriptor = await descriptorOf(source, source.kind === 'card' && source.cardPath === normalized ? card : undefined, read)
         return { kind, source: descriptor.source, name: descriptor.name, available: true }
       }))
       if (books.length === 0) return { kind: 'none', source: null, name: '', available: true }
