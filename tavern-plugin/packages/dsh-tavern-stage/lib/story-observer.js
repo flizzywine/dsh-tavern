@@ -49,14 +49,14 @@ export function createStageStoryObserver({settlementQueued, modService, stageDir
       // re-splits no reply on every delta. Admission runs independently of the first token.
       const header = await chatHeaderForSession(sessionId, ['cardPath'])
       const config = header?.cardPath ? await dialogueBubbles.read(header.cardPath) : null
-      if (signal?.aborted || !config?.enabled) return null
+      if (signal?.aborted || !(config?.enabled || config?.stage?.enabled)) return null
       const chat = await readStageChat(sessionId)
       if (signal?.aborted || !chat) return null
       const settings = typeof readTavernSettings === 'function' ? await readTavernSettings().catch(() => null) : null
       if (signal?.aborted) return null
       const minCharsEnabled = settings?.backgroundTaskMinCharsEnabled === true
       const minChars = normalizeBackgroundTaskMinChars(settings?.backgroundTaskMinChars)
-      const director = config?.enabled && config.stage?.director === true ? await stageDirector.beginStream(chat,turn) : null
+      const director = config.stage?.director === true ? await stageDirector.beginStream(chat,turn) : null
       if (signal?.aborted) { await director?.cancel(); return null }
       const prefix = readReplyPrefix(sessionId,turn)
       const active = {turn, branchId:chat.timeline?.branchId, body:roundBody([{kind:'markdown',text:prefix}], {chatId:chat.id,branchId:chat.timeline?.branchId,turn,streaming:true})}
