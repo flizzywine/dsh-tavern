@@ -252,7 +252,7 @@ message 必须是适合玩家阅读的安全摘要（宿主最多保留 500 字�
 
 `history` 来自完整存档投影，历史宏不会再次执行。`modelHistory` 从当前分支的存档楼层和宿主压缩记录生成，沿用原生请求的截断和摘要格式。用于正常生成、重生成和失败输入重试。覆盖目标轮或之后的摘要卷会被排除；回退或分叉后只使用该分支上仍有效的卷。未压缩、没有可定位的有效摘要卷或旧宿主会省略 `modelHistory`。只有原生会话压缩检查点的旧存档，在压缩记录迁移到权威存档后才能提供该字段。
 
-将生成器编译模型历史的入口改为 `materials.modelHistory ?? materials.history`，再单独加入 `materials.input.text`。`kind: 'compaction'` 项应按参考资料原样放在近期原文之前，跳过楼层正则、角色对白格式和历史宏。只选一个历史数组传给模型。需要原文做查找、版本核对或恢复脚本状态时，继续读取 `history`；独立模型的历史检索能力由插件提供。
+将生成器编译模型历史的入口改为 `materials.modelHistory ?? materials.history`，再单独加入 `materials.input.text`。`kind: 'compaction'` 项应按参考资料原样放在近期原文之前，跳过楼层正则、角色对白格式和历史宏。只选一个历史数组传给模型。需要原文做查找、版本核对或恢复脚本状态时，继续读取 `history`。独立临时任务可用 `runTask` 的已发表正文召回。需要读取结构化分卷时见 `getStorySummaries`。
 
 ```js
 const messages = (materials.modelHistory ?? materials.history)
@@ -523,6 +523,19 @@ await ctx.tavern.setPlayerName({ gameId, playerName: '林岚' }) // 只修改这
 ## `getHistory({ gameId, from, to })`（第 2 版）
 
 读第 `from` 到 `to` 轮已经写完的正文，一次最多 50 轮（省略 `to` 时读 50 轮）。返回 `[{ turn, input, text, rawText }]`：`input` 是玩家这一轮发的话（开场白为空），`text`、`rawText` 的含义同 `onTurnSettled`。还在生成、结算中的最新一轮不返回。只读要的那几轮，长局也不会读整局历史。
+
+## `getStorySummaries({ gameId, turn, textVersion })`
+
+`capabilities.storySummaries === 1` 时，在本局启用的全局插件可读取宿主已经保存、覆盖范围可核对的模型上下文压缩卷。`turn` 和 `textVersion` 取自 `getTurnState({ gameId })`。
+
+```js
+const { turn, textVersion } = await ctx.tavern.getTurnState({ gameId })
+const volumes = await ctx.tavern.getStorySummaries({ gameId, turn, textVersion })
+```
+
+每项包含 `{ id, kind, header, text, fromTurn, throughTurn, source, visibility }`。`kind` 为 `volume`（分卷）或 `overview`（合卷总览），`source` 为 `story-compaction`。`fromTurn`、`throughTurn` 是已核对的输入覆盖范围，两端均含。`visibility` 为 `may-include-private-context`，压缩模型可能看过玩家指令和工具结果，适用于允许这些信息的模型上下文。读者面向的讨论应跳过这些卷，使用已发表正文召回。摘要仅显式读取，宿主不会把摘要加入独立任务。
+
+没有压缩或没有覆盖依据可核对时返回 `[]`。旧版留下的卷、从原生检查点迁移的卷以及依赖这些卷的摘要仍可按原方式供正文模型使用。读取不会触发压缩、合卷或迁移。若读取过程中剧情存档发生变化，抛出 `TAVERN_PLUGIN_STALE_VERSION`。
 
 ## `getCharacterDesigns({ gameId })`、`readCharacterDesign({ gameId, name? })`、`saveCharacterDesign({ gameId, name, ... })`、`removeCharacterDesign({ gameId, name })`（第 2 版）
 

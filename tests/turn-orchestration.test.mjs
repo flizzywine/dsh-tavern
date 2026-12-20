@@ -340,6 +340,7 @@ test('自动注入正文进入实际前台帧，提交回合后沉入权威消�
     foregroundToolResults: [{ tool: 'web_search', query: 'query=钟楼', text: '钟楼建于1890年。' }]
   })
   const committedRow = run.chat().messages.at(-1)
+  assert.ok(committedRow.messageUid, '普通正文提交写入稳定楼层身份，即使未开启 MVU')
   assert.equal(committedRow.worldbookEntries?.[0]?.ref, 'lore')
   assert.match(committedRow.worldbookEntries?.[0]?.text || '', /钟楼闭门前响铃三次/)
   assert.equal(committedRow.foregroundToolResults?.[0]?.tool, 'web_search')

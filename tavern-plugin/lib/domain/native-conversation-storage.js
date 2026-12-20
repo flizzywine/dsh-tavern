@@ -594,7 +594,8 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    const reference=page.messages[0].message,target=reference.scene?.target
    if(!target||target.turn!==turn)throw Error('Invalid scene index')
    const source=await selectedSceneSwipe(t,reference.runtimeRef,target.swipeId)??await t.get(reference.runtimeRef,'/sourceText')??await t.get(reference.runtimeRef,'/text')??''
-   targets[turn]={...target,source:String(source)}
+   const messageUid=await t.get(reference.runtimeRef,'/messageUid')
+   targets[turn]={...target,source:String(source),...(validMessageUid(messageUid)?{messageUid}:{})}
   }
   const latest=await t.get(root,'/latest')
   let latestTurn=0
@@ -615,7 +616,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    const page=await pages.readHistoryPage(id,{cursor,limit:500,shared:true})
    for(const {position,message} of page.messages){
     const row={}
-    for(const field of ['role','turn','greeting','text','sourceText','swipeId']){
+    for(const field of ['role','turn','greeting','text','sourceText','swipeId','messageUid']){
      const value=await t.get(message.runtimeRef,'/'+field)
      if(value!==undefined)row[field]=value
     }

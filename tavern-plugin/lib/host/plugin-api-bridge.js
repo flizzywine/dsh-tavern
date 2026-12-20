@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { foregroundRequestContext } from '../domain/agent-input-frame.js'
+import { readVerifiedStorySummaries } from '../domain/chat-compaction.js'
 import { cardGameMode, composeTavernRegexScripts } from '../domain/card-extension-reading.js'
 import {
   CHARACTER_DESIGN_READ_TOOL,
@@ -22,6 +23,7 @@ import {
   imageCharacterFromFigure,
 } from '../domain/image-character-appearance.js'
 import { MODEL_REQUEST_KEEP_BYTES, MODEL_REQUEST_KEEP_TURNS } from '../domain/model-request-log.js'
+import { isMessageHidden } from '../domain/message-visibility.js'
 import { createPluginVariableWriter } from '../domain/plugin-variables.js'
 import { VARIABLE_READ_TOOL, readVariables } from '../domain/read-variables.js'
 import { runtimeHealthReport } from '../domain/runtime-health.js'
@@ -160,19 +162,22 @@ export function createPluginApiBridge({
     return header ? await readChatCard(header) : null
   }
 
-  async function readPluginHistory(sessionId, first, last) {
+  async function readPluginHistory(sessionId, first, last, { publishedOnly = false } = {}) {
+    if (last < first) return []
     const state = await sessionStateForSession(sessionId)
     const rows = Array.isArray(state?.messages) ? state.messages : []
     let latest = 0
     for (const row of rows) if (row?.role === 'assistant') latest = Math.max(latest, pluginStoryTurn(row))
     // The latest turn joins once its settlement is over, like getTurn.
-    const cap = (await pluginTurns.readLatestSettledTurn(sessionId))?.turn ?? latest - 1
+    const cap = publishedOnly ? last : (await pluginTurns.readLatestSettledTurn(sessionId))?.turn ?? latest - 1
     const picks = []
     rows.forEach((row, index) => {
       const turn = row?.role === 'assistant' ? pluginStoryTurn(row) : 0
       if (turn < first || turn > Math.min(last, cap)) return
       let input = -1
-      for (let back = index - 1; back >= 0 && rows[back]?.role !== 'assistant'; back--) if (rows[back]?.role === 'user') { input = back; break }
+      if (!publishedOnly) {
+        for (let back = index - 1; back >= 0 && rows[back]?.role !== 'assistant'; back--) if (rows[back]?.role === 'user') { input = back; break }
+      }
       picks.push({ turn, index, input })
     })
     if (!picks.length) return []
@@ -184,15 +189,19 @@ export function createPluginApiBridge({
       : new Map((fallbackChat?.messages || []).map((row, index) => [index, row]))
     const macroState = header?.macroState
     const regexScripts = header ? await pluginTurnRegexScripts(sessionId, header) : []
-    return picks.map(pick => {
+    return picks.flatMap(pick => {
       const row = byIndex.get(pick.index)
+      if (publishedOnly && (row?.role !== 'assistant' || pluginStoryTurn(row) !== pick.turn || isMessageHidden(row)
+        || row.stub || row.placeholder || row.incomplete || row.regenerationDiscarded)) return []
       const source = pluginSource(row)
-      return {
+      const text = projectedSceneText(source, macroState, { regexScripts })
+      if (publishedOnly) return text ? [{ turn: pick.turn, text }] : []
+      return [{
         turn: pick.turn,
         input: pick.input >= 0 ? str(byIndex.get(pick.input)?.sourceText ?? byIndex.get(pick.input)?.text) : '',
-        text: projectedSceneText(source, macroState, { regexScripts }),
+        text,
         rawText: source,
-      }
+      }]
     })
   }
 
@@ -212,7 +221,7 @@ export function createPluginApiBridge({
   async function runPluginTask({
     gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system,
     selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText,
-    includeIntermediateText, inheritWebSearch, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion,
+    includeIntermediateText, inheritWebSearch, taskInfo, onProgress, validateResult, id = '', rewindTo, rewindFormatVersion,
     resolvePersistentSessionId, onPersistentSessionReady, writingPreparation,
     continueOwnConversation, ephemeralTurn, conversationOpening, preset, idleTimeoutMs,
     actor, checkpoint, opening, compactionPrompt, onText,
@@ -263,6 +272,7 @@ export function createPluginApiBridge({
       ...(ephemeralTurn === true ? { ephemeralTurn: true } : {}),
       conversationOpening,
       onProgress,
+      validateResult,
       turn: Number(taskInfo?.turn ?? chat?.messages?.at(-1)?.turn) || 0,
       ...own,
       tools,
@@ -892,6 +902,17 @@ export function createPluginApiBridge({
       }
     },
     runTask: runPluginTask,
+    async readStoryRevision(sessionId) {
+      const chat = await chatHeaderForSession(sessionId, ['id', '_storageRevision', 'timeline.branchId'])
+      return Number.isSafeInteger(chat?._storageRevision) ? JSON.stringify([chat.id, chat.timeline?.branchId, chat._storageRevision]) : null
+    },
+    readPublishedHistory: (sessionId, throughTurn) => readPluginHistory(sessionId, 1, throughTurn, { publishedOnly: true }),
+    recallHistory: input => historyRecall.recall(input),
+    async readStorySummaries(sessionId, throughTurn) {
+      const header = await chatHeaderForSession(sessionId, ['compaction'])
+      if (!throughTurn || !header?.compaction?.volumes?.some(volume => volume.sourceRange)) return []
+      return readVerifiedStorySummaries(await readOnlyChatForSession(sessionId), throughTurn)
+    },
     async readTaskVariables(sessionId, args) {
       return readVariables(await readOnlyChatForSession(sessionId), args, { settledOnly: true })
     },

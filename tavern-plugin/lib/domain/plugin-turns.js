@@ -35,10 +35,14 @@ export function createPluginTurnReader(deps) {
   async function currentKey(sessionId, turn) { return (await currentTarget(sessionId, turn))?.key ?? null }
 
   // Historical projections share one indexed read instead of reopening the game per turn.
-  async function currentKeys(sessionId, turnNumbers) {
+  async function currentTargets(sessionId, turnNumbers) {
     if (!turnNumbers.length) return new Map()
     const chat = await deps.sceneState(sessionId, turnNumbers)
-    return new Map(turnNumbers.map(turn => [turn, targetFrom(chat, turn)?.key ?? null]))
+    return new Map(turnNumbers.map(turn => [turn, targetFrom(chat, turn)]))
+  }
+
+  async function currentKeys(sessionId, turnNumbers) {
+    return new Map(Array.from(await currentTargets(sessionId, turnNumbers), ([turn, target]) => [turn, target?.key ?? null]))
   }
 
   // A turn is readable once written: an earlier turn always, the latest one
@@ -192,6 +196,8 @@ export function createPluginTurnReader(deps) {
     },
     currentKey,
     currentKeys,
+    currentTarget,
+    currentTargets,
     readTurn: (sessionId, turn) => material(sessionId, turn),
     readHistory,
     readTurnState,

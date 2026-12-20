@@ -8,6 +8,8 @@ import { createTavernPluginApi, TAVERN_PLUGIN_API_VERSION } from '../tavern-plug
 import { createPluginTurnReader } from '../tavern-plugin/lib/domain/plugin-turns.js'
 import { loaderOrigin, runningUserPlugins } from '../tavern-plugin/lib/domain/user-plugins.js'
 import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-bridge.js'
+import { createHistoryRecall } from '../tavern-plugin/lib/domain/history-recall.js'
+import { compactChatHistory } from '../tavern-plugin/lib/domain/chat-compaction.js'
 import { createOptionalStage } from '../tavern-plugin/lib/optional-stage.js'
 import { defaultAssetEngineSettings } from '../tavern-plugin/lib/domain/asset-engine-settings.js'
 import { createAssetRuntime } from '../tavern-plugin/packages/dsh-tavern-stage/lib/asset-runtime.js'
@@ -1514,6 +1516,209 @@ test('独立插件任务的原生历史召回只读本局已完成正文，版�
   assert.equal((await tavern.runTask(task)).text, '普通任务')
   assert.match((await tavern.runTask({ ...task, historyRecall })).text, /正文版本已不是当前显示的版本/)
   await assert.rejects(tavern.runTask({ ...task, historyRecall }), /正文版本已不是当前显示的版本/)
+})
+
+test('公开插件论坛读取使用已发表正文、当前摘要和本插件的稀疏记录', async t => {
+  const gameId = 'forum-game'
+  const chat = { id: 'forum-chat', mode: 'story', sessionId: gameId, _storageRevision: 1, timeline: { branchId: 'main' }, messages: [
+    { role: 'assistant', turn: 1, text: '开场。', greeting: true, messageUid: 'opening' },
+    { role: 'user', text: '指令里才有的凶手是甲。' },
+    { role: 'assistant', turn: 2, text: '铜铃响了。', sourceText: '未展示原稿：锆石王冠。', projectionText: '铜铃响了。', messageUid: 'bell' },
+    { role: 'user', text: '继续。' },
+    { role: 'assistant', turn: 3, text: '秘道石碑。', tavernHidden: true },
+    { role: 'assistant', turn: 4, text: '候选赤铜盾。', placeholder: true, regenerationDiscarded: true },
+    { role: 'assistant', turn: 5, text: '她推开门。', messageUid: 'door' }
+  ] }
+  const target = turn => {
+    const row = chat.messages.find(row => row.role === 'assistant' && row.turn === turn)
+    return row ? { key: `v${turn}`, messageUid: row.messageUid } : null
+  }
+  let summary = { sessionId: gameId, turn: 5, key: 'v5', settled: true }
+  let afterModel, afterSlice, afterKeys, afterSummaryRead, lastSlice, lastRequest
+  const data = createPluginData({ store: memoryStore() })
+  const historyRecall = createHistoryRecall()
+  for (const [name, origin] of [['forum-plugin', 'global'], ['other-forum', 'global'], ['card-forum', 'card']]) {
+    runningUserPlugins.set(name, { runtimeName: name, origin })
+    t.after(() => runningUserPlugins.delete(name))
+  }
+  const { pluginApi } = createPluginApiBridge({
+    ctx: { get() {} }, dataRoot: process.cwd(), backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
+    cardPlugins: { scope: async () => new Map([['card-forum', { cards: ['own'] }]]) },
+    pluginData: data, historyRecall, historyRecallChat: async () => chat,
+    pluginTurns: {
+      resolveGame: async id => ({ chatId: chat.id, sessionId: id }), readTurnState: async () => summary,
+      readLatestSettledTurn: async () => summary, currentKey: async (_id, turn) => target(turn)?.key ?? null,
+      currentTarget: async (_id, turn) => target(turn),
+      async currentTargets(_id, turns) {
+        const targets = new Map(turns.map(turn => [turn, target(turn)]))
+        afterKeys?.()
+        return targets
+      },
+    },
+    async readOnlyChatForSession() {
+      const snapshot = structuredClone(chat)
+      afterSummaryRead?.()
+      return snapshot
+    },
+    chatHeaderForSession: async () => ({ ...chat, cardPath: 'own' }),
+    sessionStateForSession: async () => chat, pluginTurnRegexScripts: async () => [],
+    async chatSliceForSession(_id, indices) {
+      lastSlice = indices
+      const result = { chat: { ...chat, messages: indices.map(index => chat.messages[index]) } }
+      afterSlice?.()
+      return result
+    },
+    agentRegistry: new Map(), getBackgroundTasks: () => ({ activity: () => null }),
+    taskStateReader: { forSession: async () => null }, getStoryContext: () => { throw new Error('独立任务不需要剧情上下文') },
+    backgroundAgentRunner: { async run(request) {
+      lastRequest = request
+      const args = JSON.parse(request.taskText)
+      const text = await request.onToolCall({ name: 'tavern_recall_history', arguments: args })
+      afterModel?.()
+      await request.validateResult?.()
+      return { text }
+    } },
+  })
+  const as = name => Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name } } })
+  const tavern = as('forum-plugin'), other = as('other-forum')
+  const { turn, textVersion } = await tavern.getTurnState({ gameId })
+  const anchor = { gameId, turn, textVersion }
+  const published = { turn, textVersion, source: 'published' }
+  const lookup = (args, historyRecall = published) => tavern.runTask({ ...anchor, taskName: 'forum', system: '你是读者',
+    prompt: JSON.stringify(args), historyRecall, selection: { provider: 'fixture', model: 'fixture' } }).then(({ text }) => text)
+  const [floor] = await tavern.getHistory({ gameId, from: 2, to: 2 })
+  assert.equal(tavern.capabilities.taskPublishedHistoryRecall, 1)
+  const match = await lookup({ query: '铜铃 锆石王冠' })
+  assert.match(match, /铜铃响了/)
+  assert.match(match, /至少逐字包含一个查询关键词/)
+  assert.doesNotMatch(match, /措辞相近|锆石王冠。/)
+  assert.ok(lastSlice.every(index => chat.messages[index].role === 'assistant'))
+  for (const query of ['凶手是甲', '铜铃王冠', '锆石王冠', '秘道石碑', '赤铜盾']) {
+    assert.match(await lookup({ query }), /没有找到相关历史正文/)
+  }
+  assert.match(await lookup({ turn: 2, radius: 0 }), new RegExp(floor.text))
+  assert.doesNotMatch(await lookup({ turn: 2, radius: 0 }), /凶手是甲|锆石王冠/)
+  assert.match(await lookup({ query: '凶手是甲' }, { turn, textVersion }), /凶手是甲/)
+  assert.equal(lastRequest.ownPrefix, true)
+  assert.equal(lastRequest.system, '你是读者')
+  assert.deepEqual(lastRequest.messages, [])
+  assert.deepEqual(lastRequest.tools.map(tool => tool.name), ['tavern_recall_history'])
+
+  assert.deepEqual(await tavern.getStorySummaries(anchor), [])
+  const compacted = await compactChatHistory({ chat, retainRounds: 1, streamSummary: async () => '含导演指令的摘要' })
+  chat.compaction = compacted.compaction
+  chat._storageRevision++
+  const [volume] = await tavern.getStorySummaries(anchor)
+  assert.equal(volume.visibility, 'may-include-private-context')
+  assert.equal(volume.throughTurn, 2)
+  assert.match(volume.text, /含导演指令的摘要/)
+  assert.match(await lookup({ query: '导演指令' }), /没有找到相关历史正文/)
+  await assert.rejects(as('card-forum').getStorySummaries(anchor), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  for (const at of [1, 2, 5]) await tavern.saveTurnData({ gameId, turn: at, data: { at } })
+  await other.saveTurnData({ gameId, turn: 3, data: { private: true } })
+  const { records, nextCursor } = await tavern.listTurnData({ ...anchor, limit: 1 })
+  assert.deepEqual(records, [{ turn: 5, textVersion: 'v5', data: { at: 5 } }])
+  assert.deepEqual(await tavern.listTurnData({ ...anchor, cursor: nextCursor }), {
+    records: [{ turn: 2, textVersion: 'v2', data: { at: 2 } }, { turn: 1, textVersion: 'v1', data: { at: 1 } }], nextCursor: null
+  })
+  await assert.rejects(other.listTurnData({ ...anchor, cursor: nextCursor }), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  await assert.rejects(tavern.listTurnData({ ...anchor, gameId: 'fork', cursor: nextCursor }), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  assert.deepEqual(await tavern.readTurnData({ gameId, turn: 4 }), { turn: 2, textVersion: 'v2', data: { at: 2 } })
+
+  const stale = { code: 'TAVERN_PLUGIN_STALE_VERSION' }
+  afterSummaryRead = () => { chat._storageRevision++ }
+  await assert.rejects(tavern.getStorySummaries(anchor), stale)
+  afterSummaryRead = null
+  afterKeys = () => { chat._storageRevision++ }
+  await assert.rejects(tavern.listTurnData(anchor), stale)
+  afterKeys = null
+  await assert.rejects(tavern.listTurnData({ ...anchor, cursor: nextCursor }), stale)
+  afterModel = () => { chat.timeline.branchId = 'branch-after-rollback' }
+  await assert.rejects(lookup({ turn: 2, radius: 0 }), stale)
+  afterModel = null
+  afterSlice = () => {
+    chat.messages[2] = { ...chat.messages[2], projectionText: '新正文：银铃响了。' }
+    chat._storageRevision++
+  }
+  await assert.rejects(lookup({ query: '铜铃' }), stale)
+  afterSlice = null
+  assert.match(await lookup({ query: '银铃' }), /银铃响了/)
+  assert.deepEqual(await tavern.getStorySummaries(anchor), [])
+  chat.messages.length = 3
+  summary = { ...summary, turn: 2, key: 'v2' }
+  await assert.rejects(tavern.getStorySummaries(anchor), stale)
+  const rolledBack = await tavern.listTurnData({ gameId, turn: 2, textVersion: 'v2' })
+  assert.deepEqual(rolledBack.records.map(record => record.turn), [2, 1])
+})
+
+test('插件分页用原生楼层身份区分同文重走，撤销回退恢复旧记录', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createChatJournalStore } = await import('../tavern-plugin/lib/domain/chat-journal-store.js')
+  const { createChatPersistence } = await import('../tavern-plugin/lib/domain/chat-persistence.js')
+  const root = await mkdtemp(join(tmpdir(), 'forum-floor-data-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = createChatJournalStore({ dataRoot: root, newConversations: true })
+  t.after(() => store.closeAll())
+  const db = createChatPersistence({ store })
+  const id = 'floor-save', gameId = 'floor-game', owner = 'forum-floor-reader'
+  const first = { role: 'assistant', turn: 1, greeting: true, text: '序章', messageUid: 'opening' }
+  const input = { role: 'user', text: '继续', messageUid: 'input-original' }
+  const reply = { role: 'assistant', turn: 2, text: '铜铃响了。', messageUid: 'reply-original' }
+  const initial = { id, sessionId: gameId, mode: 'story', settleStatus: 'done', messages: [first, input, reply], timeline: { branchId: 'original' } }
+  let chat = await db.write(initial)
+  const header = async (_id, fields) => (await db.readSlice(id, [], [...new Set(['id', 'sessionId', 'mode', ...fields])]))?.chat
+  const reader = createPluginTurnReader({
+    sessionState: () => db.readSessionState(id), sceneState: (_id, turns) => db.readSceneImageState(id, { turns }), header
+  })
+  const data = createPluginData({ store: memoryStore() })
+  const { pluginApi } = createPluginApiBridge({
+    ctx: { get: name => name === 'loader' ? { locate: () => 'forum-fixture' } : undefined },
+    dataRoot: root, backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
+    pluginTurns: reader, pluginData: data, chatHeaderForSession: header,
+    cardPlugins: { scope: async () => new Map() }, taskStateReader: { forSession: async () => null }, agentRegistry: new Map(),
+  })
+  const tavern = Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name: owner } } })
+  const anchor = async () => {
+    const { turn, textVersion } = await tavern.getTurnState({ gameId })
+    return { gameId, turn, textVersion }
+  }
+  const page = async () => (await tavern.listTurnData(await anchor())).records
+  const originalAnchor = await anchor()
+  assert.equal(originalAnchor.turn, 2)
+  const oldPost = { turn: 2, textVersion: originalAnchor.textVersion, data: '旧分支的帖子' }
+  await data.saveTurn({ chatId: id, owner, turn: 2, key: oldPost.textVersion, data: '升级前保存的帖子' })
+  assert.equal((await tavern.readTurnData({ gameId, turn: 2 })).data, '升级前保存的帖子')
+  assert.deepEqual(await page(), [])
+  const savedOpening = await tavern.saveTurnData({ gameId, turn: 1, data: '共享开场' })
+  const sharedPost = { ...savedOpening, data: '共享开场' }
+  await tavern.saveTurnData({ gameId, ...oldPost })
+  assert.deepEqual(await page(), [oldPost, sharedPost])
+  const { nextCursor } = await tavern.listTurnData({ ...originalAnchor, limit: 1 })
+  assert.deepEqual((await tavern.listTurnData({ ...originalAnchor, cursor: nextCursor })).records, [sharedPost])
+
+  // Persist the same row snapshots that rollback and undo select, then read through the host API.
+  const select = async (messages, branchId) => { chat = await db.write({ ...chat, messages, timeline: { branchId } }) }
+  await select([first], 'rewound')
+  assert.deepEqual(await page(), [sharedPost])
+  await select(initial.messages, 'undone')
+  assert.deepEqual(await page(), [oldPost, sharedPost])
+  await select([first], 'rewound-again')
+  await select([first, { ...input, messageUid: 'input-replayed' }, { ...reply, messageUid: 'reply-replayed' }], 'replayed')
+  assert.deepEqual(await anchor(), originalAnchor, '新旧楼层共享正文键，但不是同一楼层')
+  await assert.rejects(tavern.listTurnData({ ...originalAnchor, cursor: nextCursor }), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  assert.deepEqual(await page(), [sharedPost])
+  assert.deepEqual(await tavern.readTurnData({ gameId, turn: 2 }), sharedPost)
+  const newPost = { ...oldPost, data: '新分支的帖子' }
+  await tavern.saveTurnData({ gameId, ...newPost })
+  assert.deepEqual(await page(), [newPost, sharedPost])
+  await tavern.saveTurnData({ gameId, turn: 2, textVersion: oldPost.textVersion, data: null })
+  assert.deepEqual(await page(), [sharedPost])
+  assert.deepEqual(await tavern.readTurnData({ gameId, turn: 2 }), sharedPost)
+  await select(initial.messages, 'original-selected')
+  assert.deepEqual(await page(), [oldPost, sharedPost], '显式清空新楼层不影响旧楼层记录')
 })
 
 test('runTask ephemeral 选项校验并向常驻成员会话传递 ephemeralTurn', { skip: !cordis }, async t => {

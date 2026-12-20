@@ -240,20 +240,24 @@ export function createHistoryRecall() {
       return Object.assign(base, { notice: '本次生成的历史召回预算已用尽。请使用已经返回的资料继续当前任务，不要再调用历史召回。' })
     }
     if (hasQuery) {
-      const terms = termsOf(query)
+      const terms = termsOf(query).filter(term => !input.publishedOnly || searchable(term))
       if (terms.length === 0) throw new Error('历史正文检索关键词不能为空')
       const searchKey = JSON.stringify([str(chat.id), [...terms].sort(), clampInteger(input.limit, 5, 1, 8)])
       if (state?.searches.has(searchKey)) return Object.assign(base, { notice: '相同关键词已检索，请使用之前的结果；仅在缺少必要细节时读取对应轮次。' })
       state?.searches.add(searchKey)
       const limit = clampInteger(input.limit, 5, 1, 8)
-      const corpus = buildBm25Corpus(rounds, str(chat.id) + ':' + Math.max(0, Number(chat._storageRevision) || 0) + ':' + rounds.length)
+      const corpus = buildBm25Corpus(rounds, input.publishedOnly ? chat : str(chat.id) + ':' + Math.max(0, Number(chat._storageRevision) || 0) + ':' + rounds.length)
       const queryTokens = Array.from(new Set(tokenizeBigram(query)))
       const scores = bm25Scores(queryTokens, corpus)
       const full = searchable(query)
+      const literalTerms = input.publishedOnly ? terms.map(searchable) : null
       const matches = []
       for (let docIdx = 0; docIdx < corpus.count; docIdx++) {
         if (!(scores[docIdx] > 0)) continue
-        const score = scores[docIdx] + (full !== '' && searchable(corpus.texts[docIdx]).includes(full) ? 1000 : 0)
+        const text = searchable(corpus.texts[docIdx])
+        // Published keyword recall must not turn a private-only term into a hit on a shared bigram.
+        if (literalTerms && !literalTerms.some(term => text.includes(term))) continue
+        const score = scores[docIdx] + (full !== '' && text.includes(full) ? 1000 : 0)
         matches.push({ docIdx, turn: rounds[docIdx].turn, score })
       }
       matches.sort(function (left, right) {
@@ -293,22 +297,25 @@ export function createHistoryRecall() {
 
 const recalledRound = (turn, text) => `<round turn="${turn}">\n${text}\n</round>`
 
-export function renderHistoryRecall(value, { referenceOnly = false } = {}) {
-  return promptSection('history_recall', historyRecallText(value, referenceOnly))
+export function renderHistoryRecall(value, { referenceOnly = false, literalKeywords = false } = {}) {
+  return promptSection('history_recall', historyRecallText(value, referenceOnly, literalKeywords))
 }
 
-function historyRecallText(value, referenceOnly) {
+function historyRecallText(value, referenceOnly, literalKeywords) {
   let warning = referenceOnly ? '以下是本局已经发生的剧情，供核对细节。'
     : '以下是已经发生的历史，用来确认和回忆细节；正文从当前场景接着写，不重演这一段。'
   if (value?.notice) warning += '\n\n' + value.notice
   if (value?.notice && !value.rounds?.length && !value.matches?.length) return warning
   if (!value || value.found !== true) return warning + '\n\n没有找到相关历史正文。'
   if (value.mode === 'search') {
+    const searchRule = literalKeywords ? '（命中轮次至少逐字包含一个查询关键词，忽略大小写、空白、标点和符号。）'
+      : '（检索支持部分匹配：查询不需要与原文逐字一致，措辞相近即可命中。）'
+    const missing = literalKeywords ? '没有逐字出现' : '没有逐字出现——这不代表没命中，下方命中有部分匹配的正常结果'
     const spread = (value.terms || []).map(function (item) {
       const turns = item.turns.length > 40 ? item.turns.slice(0, 20).join('、') + '……' + item.turns.slice(-20).join('、') : item.turns.join('、')
-      return '「' + item.term + '」' + (item.turns.length ? '逐字出现于第 ' + turns + ' 轮' : '没有逐字出现——这不代表没命中，下方命中有部分匹配的正常结果')
+      return '「' + item.term + '」' + (item.turns.length ? '逐字出现于第 ' + turns + ' 轮' : missing)
     }).join('\n')
-    return warning + '\n\n（检索支持部分匹配：查询不需要与原文逐字一致，措辞相近即可命中。）' + (spread ? '\n\n逐字出现位置（可选参考）：\n' + spread : '') + '\n\n按相关度命中的轮次：\n\n' + value.matches.map(function (match) {
+    return warning + '\n\n' + searchRule + (spread ? '\n\n逐字出现位置（可选参考）：\n' + spread : '') + '\n\n按相关度命中的轮次：\n\n' + value.matches.map(function (match) {
       return recalledRound(match.turn, match.excerpt)
     }).join('\n\n') + '\n\n只列出了最相关的几轮。信息足够就继续当前任务。'
   }

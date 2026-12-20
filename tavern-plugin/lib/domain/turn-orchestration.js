@@ -32,7 +32,7 @@ import { readRowsAt } from './bounded-history.js'
 import { normalizeForegroundToolResults } from './foreground-tool-results.js'
 import { activeHistoryWorldbookEntries, mergeWorldbookHistoryEntries } from './worldbook-auto-injection.js'
 import { isDeepStrictEqual } from 'node:util'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { canonicalJson } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
 
 export const PROMPT_PROSE = Object.freeze({
@@ -1060,6 +1060,7 @@ export function createTurnOrchestrator(options) {
         const assistantMessage = {
           ...(action ? { playerAction: action } : {}),
           role: 'assistant', ...replyProse(reply.sourceText, { ...reply, sessionText: assistantText }), displayMode: 'html',
+          messageUid: randomUUID(),
           ...(adopted ? {} : { stagePageVersion: 2 }), ts: now(), native: true, turn,
           ...(pluginBody ? { bodyRegenerationProcessed: true } : {}),
           ...(hostRegex ? { bodyHostRegexApplied: true } : {}),

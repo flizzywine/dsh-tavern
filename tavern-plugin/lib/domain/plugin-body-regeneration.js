@@ -206,6 +206,7 @@ export function createPluginBodyRegeneration(deps) {
       const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = failedMode ? {} : original.messages[index]
       const row = { role: 'assistant', ...prose, native: true, turn: bodyTurn, ts: Date.now(), swipeId: 0, bodyRegenerationProcessed: true,
+        ...(failedMode ? { messageUid: operationId } : {}),
         ...(hostRegex ? { bodyHostRegexApplied: true } : {}),
         ...(candidate?.regexScripts !== undefined || candidate?.projectionWarning ? { bodyPluginProjection: true } : {}),
         swipes: [prose.projectionText], ...(oldRow.nativeAnchor ? { nativeAnchor: clone(oldRow.nativeAnchor) } : {}),
