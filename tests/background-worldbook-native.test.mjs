@@ -63,7 +63,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   let worldbook = { prefixContext: '常驻：旅店规矩', foregroundContext: '' }
   let callSearch = false
   let allowSearch = false
-  let forumLookup = false, changeWhileAnswering
+  let forumLookup = false, changeWhileAnswering, beforeAnswer
   const finishedRuns = []
   class Model extends LlmAdapter {
     async resolveModel(provider, model) { return { provider, id: model, name: model } }
@@ -80,6 +80,11 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
         const change = changeWhileAnswering
         changeWhileAnswering = undefined
         change()
+      }
+      if (beforeAnswer) {
+        const hook = beforeAnswer
+        beforeAnswer = undefined
+        await hook()
       }
       if (forumLookup) {
         forumLookup = false
@@ -334,6 +339,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     { role: 'user', text: '侦探指令只给主持人' },
     { role: 'assistant', turn: 2, sourceText: '未展示的案情', projectionText: '铜铃响了。' }
   ] }
+  let beforeHeaderRead
   const { pluginApi } = createPluginApiBridge({
     ctx: { get: name => name === 'loader' ? { locate: () => 'native-fixture' } : ctx.get(name) },
     dataRoot: root, backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
@@ -342,7 +348,13 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
       resolveGame: async id => ({ chatId: chat.id, sessionId: id }),
       readTurnState: async id => ({ sessionId: id, turn: chat.messages.at(-1).turn, key: 'v' + chat.messages.at(-1).turn, settled: true })
     },
-    historyRecall: createHistoryRecall(), chatHeaderForSession: async () => chat, sessionStateForSession: async () => chat,
+    historyRecall: createHistoryRecall(), sessionStateForSession: async () => chat,
+    async chatHeaderForSession() {
+      const hook = beforeHeaderRead
+      beforeHeaderRead = undefined
+      if (hook) await hook()
+      return chat
+    },
     chatSliceForSession: async (_id, indices) => ({ chat: { ...chat, messages: indices.map(index => chat.messages[index]) } }),
     pluginTurnRegexScripts: async () => [], agentRegistry: new Map(), taskStateReader: { forSession: async () => null },
     getStoryContext: () => { throw new Error('独立任务不需要加载游玩上下文') }, backgroundAgentRunner: runner,
@@ -413,11 +425,45 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   await staleDuringDispose
   assert.deepEqual(finishedRuns.slice(beforeDispose).map(event => event.status), ['failed'])
 
+  async function rejectAt(installGate, { cancel = false, edit = false, failure } = {}) {
+    const entered = Promise.withResolvers(), released = Promise.withResolvers()
+    installGate(async () => {
+      entered.resolve()
+      await released.promise
+      if (failure) throw failure
+    })
+    const controller = new AbortController()
+    const reason = new Error('玩家取消论坛任务')
+    const before = finishedRuns.length
+    const outcome = runForum({ signal: controller.signal }).then(
+      result => ({ result }), error => ({ error })
+    )
+    await entered.promise
+    try {
+      assert.equal(finishedRuns.length, before)
+      if (edit) chat._storageRevision++
+      if (cancel) controller.abort(reason)
+    } finally { released.resolve() }
+    const { error } = await outcome
+    assert.deepEqual(finishedRuns.slice(before).map(event => event.status), [cancel ? 'cancelled' : 'failed'])
+    assert.equal(error, cancel ? reason : failure, '公开调用应保留造成终态的原始原因')
+  }
+  const atDisposal = hook => { duringDispose = hook }
+  const atValidation = hook => { duringDispose = () => { beforeHeaderRead = hook } }
+  await rejectAt(atDisposal, { cancel: true, edit: true })
+  await rejectAt(atDisposal, { cancel: true })
+  await rejectAt(atValidation, { cancel: true, edit: true })
+  await rejectAt(atValidation, { cancel: true })
+  await rejectAt(atValidation, { failure: new Error('读取剧情存档失败') })
+  await rejectAt(hook => { beforeAnswer = hook }, { cancel: true, edit: true })
+
   // An event subscriber may change the story before runTask's promise resumes.
   // Completion and the returned result refer to the same pre-notification decision.
-  afterFinished = () => { queueMicrotask(() => { chat._storageRevision++ }) }
-  const accepted = await runForum()
+  const afterCommit = new AbortController()
+  afterFinished = () => { queueMicrotask(() => { chat._storageRevision++; afterCommit.abort() }) }
+  const accepted = await runForum({ signal: afterCommit.signal })
   afterFinished = undefined
+  assert.equal(afterCommit.signal.aborted, true)
   assert.equal(accepted.text, '结算完成')
   assert.equal(finishedRuns.at(-1).status, 'completed')
 })

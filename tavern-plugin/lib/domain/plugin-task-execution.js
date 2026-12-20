@@ -263,10 +263,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         call,
         signal,
         member: memberId,
-        ...(checkResult ? { async validateResult() {
-          await checkResult()
-          signal?.throwIfAborted()
-        } } : {}),
+        ...(checkResult ? { validateResult: checkResult } : {}),
         ...(history !== undefined ? {
           ...(history === 'current-task' ? { rewindTo: -1, rewindFormatVersion: 4 } : {
             continueOwnConversation: true,

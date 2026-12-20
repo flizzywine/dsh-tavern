@@ -611,15 +611,21 @@ export function createBackgroundAgentSessions(options, task) {
       return result
     }
     function fail(error) {
-      const cancelled = input.signal?.aborted === true || error?.name === 'AbortError'
-      record.fail(error, cancelled)
+      const aborted = input.signal?.aborted === true
+      const cancelled = aborted || error?.name === 'AbortError'
+      const reason = input.validateResult && aborted ? input.signal.reason : error
+      record.fail(reason, cancelled)
       finished(cancelled ? 'cancelled' : 'failed')
-      throw error
+      throw reason
     }
     // `work` includes session cleanup. Commit one decision for both the event and
     // the returned result, since event listeners can change the state themselves.
     const finalize = input.validateResult ? async result => {
-      try { await input.validateResult() } catch (error) { return fail(error) }
+      try {
+        input.signal?.throwIfAborted()
+        await input.validateResult()
+        input.signal?.throwIfAborted()
+      } catch (error) { return fail(error) }
       return complete(result)
     } : complete
     return work.then(finalize, fail)
