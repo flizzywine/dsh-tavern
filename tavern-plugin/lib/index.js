@@ -1876,6 +1876,7 @@ export async function apply(ctx, config) {
     worldBooks, presetLibrary, importPreset, runtimePresets, promptDocuments,
     prepareTextImport, readTavernSettings, updateTavernSettings, tavernRemoteAssets, mvuDiagnostics,
     compatibilityDiagnostics, apiDiagnostics, displayRuntimeStore, performanceDiagnostics, requestPerformance,
+    runtimeLogs,
     applicationUpdater, fullTemplateRuntime, gameFootprint, chatPersistence, readChat, readChatRevision,
     chatForSession, rawWriteChat, updateChat, conversationRegistry, adoptConversationConfiguration,
     settlementJobs, importDrafts, tavernPresetSetup,
