@@ -2580,6 +2580,7 @@ public final class MainActivity extends Activity {
         activityResumed = true;
         TavernService.uiForeground = true;
         syncWebPauseState();
+        if (nativeBridge != null) nativeBridge.startPerformanceSampling();
     }
 
     @Override
@@ -2588,6 +2589,7 @@ public final class MainActivity extends Activity {
         TavernService.uiForeground = false;
         HapticSoundEngine.get(this).cancelPending();
         syncWebPauseState();
+        if (nativeBridge != null) nativeBridge.stopPerformanceSampling();
         super.onPause();
     }
 

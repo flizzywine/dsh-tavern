@@ -920,10 +920,20 @@ window.__ModuleLoader__.load({
 			}
 			if (!runtimeControl && (started - performanceReportAt >= 60000 || /diagnostic|export/i.test(method))) {
 				pagePerformance.observedMs = started - pagePerformanceStarted;
+				// Android 壳体注入的原生桥：有就带一份点查快照（帧率/内存/电量/温控），没有则整段省略。
+				const nativeAppSnapshot = (function () {
+					try {
+						if (typeof window !== "undefined" && window.DshTavernNative && typeof window.DshTavernNative.getPerformanceSnapshot === "function") {
+							return JSON.parse(window.DshTavernNative.getPerformanceSnapshot());
+						}
+					} catch (_error) {}
+					return null;
+				})();
 				payload._performance = Object.assign({}, pagePerformance, {
 					requests: performanceRequests.slice(),
 					openingRequests: typeof openingPerformance !== "undefined" ? openingPerformance.requests() : [],
 					openings: typeof openingPerformance !== "undefined" ? openingPerformance.read() : [],
+					...(nativeAppSnapshot ? { nativeApp: nativeAppSnapshot } : {}),
 					...(typeof tavernWsRpc !== "undefined" && tavernWsRpc && typeof tavernWsRpc.stats === "function" ? { wsRpc: tavernWsRpc.stats() } : {})
 				});
 				performanceReportAt = started;

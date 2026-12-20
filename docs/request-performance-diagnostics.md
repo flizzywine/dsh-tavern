@@ -7,6 +7,7 @@
 - `requests.recent`：最近 120 次被跟踪的服务端请求（会话同步及下述开局 RPC）。
 - `requests.slow`：最近 60 次服务端耗时至少 1 秒的上述请求。
 - `browser.requests`：最后一个上报页面最近 60 次被跟踪的请求，导出诊断包时主动上报。
+- `browser.nativeApp`：仅 Android 壳体存在时出现，是点查快照而非逐帧记录：`fps`/`jankyFrames`/`frameSamples` 来自 Choreographer 帧回调节奏（不是 WebView 合成器真实上屏帧率，仅粗粒度参考）；`memoryUsedMb`/`memoryAvailMb`/`memoryTotalMb`/`memoryLow` 来自系统与进程内存查询；`batteryPercent`/`batteryCharging`、`thermalStatus`/`thermalThrottled` 来自电量广播与温控状态机。字段缺失表示本机取不到该项，不代表数值为零；桌面端或网页版始终没有这段。
 
 使用 `id` 对齐两侧记录。`active` 是各侧正在处理的被跟踪请求数，不是所有 HTTP 连接数。浏览器的 `headersMs`、`parsedMs`、`durationMs` 均从请求发起算起；解析失败等情况可能没有 `parsedMs`，失败时标记 `failed`。
 
