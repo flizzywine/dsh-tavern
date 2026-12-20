@@ -9,8 +9,20 @@
 - [软件不是代码的集合](software-is-experience.md)：AI 加速实现之后，真实体验、反复测试与产品打磨仍由人完成。
 - [插件生态](plugin-ecosystem.md)：开放插件接口，像市场汇总分散信息一样，把一个人想不到的巧思以插件形式吸收进来。
 - [架构与领域语言](architecture.md)：统一术语、DSH seam、领域模块、适配器和关键规则。
-- [外部 Agent 任务速查表](agent-task-map.yml)：按任务查公开入口、扩展边界和最小验证。
+- [外部 Agent 任务速查表](agent-task-map.yml)是机器可读源表。按任务查公开入口、扩展边界、源码和验证方法，可阅读 [开发者：外部 Agent 的任务与源码导航](https://github.com/flizzywine/dsh-tavern/wiki/%E5%BC%80%E5%8F%91%E8%80%85%EF%BC%9A%E5%A4%96%E9%83%A8-Agent-%E7%9A%84%E4%BB%BB%E5%8A%A1%E4%B8%8E%E6%BA%90%E7%A0%81%E5%AF%BC%E8%88%AA)。
 - [舞台模组编写合同](mod-authoring.md)：新舞台模组的文件夹、清单、接口、文档与测试。
+
+## 手动检查 Wiki 任务导航
+
+在主仓库根目录运行以下命令。使用最新 `main` 核对已发布的 Wiki。验证待提交的源码改动时，使用相应的工作树。
+
+```sh
+pnpm install --frozen-lockfile
+git clone --depth 1 https://github.com/flizzywine/dsh-tavern.wiki.git ../dsh-tavern-wiki
+node docs/testing/check-agent-task-wiki.mjs --wiki-root ../dsh-tavern-wiki
+```
+
+已有 Wiki 克隆时，可将 `--wiki-root` 指向更新后的本地目录。检查只读任务导航页、首页、侧边栏、功能索引、开发者设计文档和本机开发与测试六页，以本地源码核对 `blob/main` 文件与符号。检查失败会列出对应页面和问题，并返回非零退出码。
 
 ## 设计与决策
 
