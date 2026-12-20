@@ -148,16 +148,18 @@ export function createBackgroundAgentSessions(options, task) {
     reapTimer.unref?.()
   }
 
+  function stopSharedWork(state) {
+    state.sharedRequest = null
+    state.sharedAnchor = null
+    if (state.sharedWork) state.progress?.cancel()
+  }
+
   async function releaseResident(id, resident) {
     if (releasing.has(id)) return releasing.get(id)
     const pending = Promise.resolve().then(async () => {
       try {
-        resident.state.sharedRequest = null
-        resident.state.sharedAnchor = null
-        if (resident.state.sharedWork) {
-          resident.state.progress?.cancel()
-          await resident.state.sharedWork.catch(() => {})
-        }
+        stopSharedWork(resident.state)
+        if (resident.state.sharedWork) await resident.state.sharedWork.catch(() => {})
         if (typeof options.flushSession === 'function') await options.flushSession(resident.handle.agent.session)
         await resident.handle.dispose()
         if (residentHandles.get(id) === resident) {
@@ -727,11 +729,7 @@ export function createBackgroundAgentSessions(options, task) {
     if (reaping) await reaping
     await Promise.allSettled([...releasing.values()])
     const residents = Array.from(residentHandles.values()).concat([...conversations.values()].filter(entry => entry.handle))
-    for (const resident of residents) {
-      resident.state.sharedRequest = null
-      resident.state.sharedAnchor = null
-      if (resident.state.sharedWork) resident.state.progress?.cancel()
-    }
+    for (const resident of residents) stopSharedWork(resident.state)
     await Promise.allSettled(residents.map(resident => resident.state.sharedWork))
     conversations.clear()
     residentHandles.clear()
@@ -782,7 +780,12 @@ export function createBackgroundAgentSessions(options, task) {
     const parent = str(parentSessionId)
     const keys = new Set([parent])
     for (const [key, owner] of queueParents) if (owner === parent) keys.add(key)
-    for (const resident of residentHandles.values()) if (resident.parentSessionId === parent) keys.add(resident.queueKey)
+    for (const resident of residentHandles.values()) {
+      if (resident.parentSessionId !== parent) continue
+      // A shared stream holds this queue until cancelled. Only teardown waits its turn.
+      stopSharedWork(resident.state)
+      keys.add(resident.queueKey)
+    }
     for (const key of residentSessionByParent.keys()) {
       const [owner, member] = JSON.parse(key)
       if (owner === parent) keys.add(memberQueueKey(parent, member))
