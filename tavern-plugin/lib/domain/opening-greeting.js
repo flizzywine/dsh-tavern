@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { replyProse } from './reply-prose.js'
 import { projectOpeningCommit } from './runtime-content-projection.js'
@@ -49,7 +50,7 @@ export function projectOpeningGreeting({ card, choices, openingId, macroState, p
     ...(choice ? { openingId: choice.id } : {}),
     ...(choice && !formOpening ? { openingChoiceId: choice.id } : {}),
     ...(selectionRevision !== undefined ? { openingSelectionRevision: selectionRevision } : {}),
-    ...(previousRow?.messageUid ? { messageUid: previousRow.messageUid } : {}),
+    messageUid: previousRow?.messageUid || randomUUID(),
     ...(usesMvu ? {
       swipeId: index, swipes: choices.map(item => item.text), variables: choices.map(() => ({})),
       mvu: { modified: false, diagnostics: [], events: [] }

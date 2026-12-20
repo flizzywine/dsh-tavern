@@ -1521,15 +1521,18 @@ test('独立插件任务的原生历史召回只读本局已完成正文，版�
 test('公开插件论坛读取使用已发表正文、当前摘要和本插件的稀疏记录', async t => {
   const gameId = 'forum-game'
   const chat = { id: 'forum-chat', mode: 'story', sessionId: gameId, _storageRevision: 1, timeline: { branchId: 'main' }, messages: [
-    { role: 'assistant', turn: 1, text: '开场。', greeting: true },
+    { role: 'assistant', turn: 1, text: '开场。', greeting: true, messageUid: 'opening' },
     { role: 'user', text: '指令里才有的凶手是甲。' },
-    { role: 'assistant', turn: 2, text: '铜铃响了。', sourceText: '未展示原稿：锆石王冠。', projectionText: '铜铃响了。' },
+    { role: 'assistant', turn: 2, text: '铜铃响了。', sourceText: '未展示原稿：锆石王冠。', projectionText: '铜铃响了。', messageUid: 'bell' },
     { role: 'user', text: '继续。' },
     { role: 'assistant', turn: 3, text: '秘道石碑。', tavernHidden: true },
     { role: 'assistant', turn: 4, text: '候选赤铜盾。', placeholder: true, regenerationDiscarded: true },
-    { role: 'assistant', turn: 5, text: '她推开门。' }
+    { role: 'assistant', turn: 5, text: '她推开门。', messageUid: 'door' }
   ] }
-  const key = turn => chat.messages.some(row => row.role === 'assistant' && row.turn === turn) ? `v${turn}` : null
+  const target = turn => {
+    const row = chat.messages.find(row => row.role === 'assistant' && row.turn === turn)
+    return row ? { key: `v${turn}`, messageUid: row.messageUid } : null
+  }
   let summary = { sessionId: gameId, turn: 5, key: 'v5', settled: true }
   let afterModel, afterSlice, afterKeys, afterSummaryRead, lastSlice, lastRequest
   const data = createPluginData({ store: memoryStore() })
@@ -1544,11 +1547,12 @@ test('公开插件论坛读取使用已发表正文、当前摘要和本插件�
     pluginData: data, historyRecall, historyRecallChat: async () => chat,
     pluginTurns: {
       resolveGame: async id => ({ chatId: chat.id, sessionId: id }), readTurnState: async () => summary,
-      readLatestSettledTurn: async () => summary, currentKey: async (_id, turn) => key(turn),
-      async currentKeys(_id, turns) {
-        const keys = new Map(turns.map(turn => [turn, key(turn)]))
+      readLatestSettledTurn: async () => summary, currentKey: async (_id, turn) => target(turn)?.key ?? null,
+      currentTarget: async (_id, turn) => target(turn),
+      async currentTargets(_id, turns) {
+        const targets = new Map(turns.map(turn => [turn, target(turn)]))
         afterKeys?.()
-        return keys
+        return targets
       },
     },
     async readOnlyChatForSession() {
@@ -1583,7 +1587,10 @@ test('公开插件论坛读取使用已发表正文、当前摘要和本插件�
     prompt: JSON.stringify(args), historyRecall, selection: { provider: 'fixture', model: 'fixture' } }).then(({ text }) => text)
   const [floor] = await tavern.getHistory({ gameId, from: 2, to: 2 })
   assert.equal(tavern.capabilities.taskPublishedHistoryRecall, 1)
-  assert.match(await lookup({ query: '铜铃' }), /铜铃响了/)
+  const match = await lookup({ query: '铜铃 锆石王冠' })
+  assert.match(match, /铜铃响了/)
+  assert.match(match, /至少逐字包含一个查询关键词/)
+  assert.doesNotMatch(match, /措辞相近|锆石王冠。/)
   assert.ok(lastSlice.every(index => chat.messages[index].role === 'assistant'))
   for (const query of ['凶手是甲', '铜铃王冠', '锆石王冠', '秘道石碑', '赤铜盾']) {
     assert.match(await lookup({ query }), /没有找到相关历史正文/)
@@ -1642,6 +1649,75 @@ test('公开插件论坛读取使用已发表正文、当前摘要和本插件�
   await assert.rejects(tavern.getStorySummaries(anchor), stale)
   const rolledBack = await tavern.listTurnData({ gameId, turn: 2, textVersion: 'v2' })
   assert.deepEqual(rolledBack.records.map(record => record.turn), [2, 1])
+})
+
+test('插件分页用原生楼层身份区分同文重走，撤销回退恢复旧记录', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createChatJournalStore } = await import('../tavern-plugin/lib/domain/chat-journal-store.js')
+  const { createChatPersistence } = await import('../tavern-plugin/lib/domain/chat-persistence.js')
+  const root = await mkdtemp(join(tmpdir(), 'forum-floor-data-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = createChatJournalStore({ dataRoot: root, newConversations: true })
+  t.after(() => store.closeAll())
+  const db = createChatPersistence({ store })
+  const id = 'floor-save', gameId = 'floor-game', owner = 'forum-floor-reader'
+  const first = { role: 'assistant', turn: 1, greeting: true, text: '序章', messageUid: 'opening' }
+  const input = { role: 'user', text: '继续', messageUid: 'input-original' }
+  const reply = { role: 'assistant', turn: 2, text: '铜铃响了。', messageUid: 'reply-original' }
+  const initial = { id, sessionId: gameId, mode: 'story', settleStatus: 'done', messages: [first, input, reply], timeline: { branchId: 'original' } }
+  let chat = await db.write(initial)
+  const header = async (_id, fields) => (await db.readSlice(id, [], [...new Set(['id', 'sessionId', 'mode', ...fields])]))?.chat
+  const reader = createPluginTurnReader({
+    sessionState: () => db.readSessionState(id), sceneState: (_id, turns) => db.readSceneImageState(id, { turns }), header
+  })
+  const data = createPluginData({ store: memoryStore() })
+  const { pluginApi } = createPluginApiBridge({
+    ctx: { get: name => name === 'loader' ? { locate: () => 'forum-fixture' } : undefined },
+    dataRoot: root, backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
+    pluginTurns: reader, pluginData: data, chatHeaderForSession: header,
+    cardPlugins: { scope: async () => new Map() }, taskStateReader: { forSession: async () => null }, agentRegistry: new Map(),
+  })
+  const tavern = Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name: owner } } })
+  const anchor = async () => {
+    const { turn, textVersion } = await tavern.getTurnState({ gameId })
+    return { gameId, turn, textVersion }
+  }
+  const page = async () => (await tavern.listTurnData(await anchor())).records
+  const originalAnchor = await anchor()
+  assert.equal(originalAnchor.turn, 2)
+  const oldPost = { turn: 2, textVersion: originalAnchor.textVersion, data: '旧分支的帖子' }
+  await data.saveTurn({ chatId: id, owner, turn: 2, key: oldPost.textVersion, data: '升级前保存的帖子' })
+  assert.equal((await tavern.readTurnData({ gameId, turn: 2 })).data, '升级前保存的帖子')
+  assert.deepEqual(await page(), [])
+  const savedOpening = await tavern.saveTurnData({ gameId, turn: 1, data: '共享开场' })
+  const sharedPost = { ...savedOpening, data: '共享开场' }
+  await tavern.saveTurnData({ gameId, ...oldPost })
+  assert.deepEqual(await page(), [oldPost, sharedPost])
+  const { nextCursor } = await tavern.listTurnData({ ...originalAnchor, limit: 1 })
+  assert.deepEqual((await tavern.listTurnData({ ...originalAnchor, cursor: nextCursor })).records, [sharedPost])
+
+  // Persist the same row snapshots that rollback and undo select, then read through the host API.
+  const select = async (messages, branchId) => { chat = await db.write({ ...chat, messages, timeline: { branchId } }) }
+  await select([first], 'rewound')
+  assert.deepEqual(await page(), [sharedPost])
+  await select(initial.messages, 'undone')
+  assert.deepEqual(await page(), [oldPost, sharedPost])
+  await select([first], 'rewound-again')
+  await select([first, { ...input, messageUid: 'input-replayed' }, { ...reply, messageUid: 'reply-replayed' }], 'replayed')
+  assert.deepEqual(await anchor(), originalAnchor, '新旧楼层共享正文键，但不是同一楼层')
+  await assert.rejects(tavern.listTurnData({ ...originalAnchor, cursor: nextCursor }), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  assert.deepEqual(await page(), [sharedPost])
+  assert.deepEqual(await tavern.readTurnData({ gameId, turn: 2 }), sharedPost)
+  const newPost = { ...oldPost, data: '新分支的帖子' }
+  await tavern.saveTurnData({ gameId, ...newPost })
+  assert.deepEqual(await page(), [newPost, sharedPost])
+  await tavern.saveTurnData({ gameId, turn: 2, textVersion: oldPost.textVersion, data: null })
+  assert.deepEqual(await page(), [sharedPost])
+  assert.deepEqual(await tavern.readTurnData({ gameId, turn: 2 }), sharedPost)
+  await select(initial.messages, 'original-selected')
+  assert.deepEqual(await page(), [oldPost, sharedPost], '显式清空新楼层不影响旧楼层记录')
 })
 
 test('runTask ephemeral 选项校验并向常驻成员会话传递 ephemeralTurn', { skip: !cordis }, async t => {

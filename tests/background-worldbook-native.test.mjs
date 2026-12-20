@@ -63,11 +63,12 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   let worldbook = { prefixContext: '常驻：旅店规矩', foregroundContext: '' }
   let callSearch = false
   let allowSearch = false
-  let forumLookup = false
+  let forumLookup = false, changeWhileAnswering
+  const finishedRuns = []
   class Model extends LlmAdapter {
     async resolveModel(provider, model) { return { provider, id: model, name: model } }
     async *stream(input) {
-      requests.push(structuredClone({ system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content).map(block => block.text || '').join('\n\n'), messages: input.messages, tools: input.tools }))
+      requests.push(structuredClone({ sessionId: input.sessionId, system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content).map(block => block.text || '').join('\n\n'), messages: input.messages, tools: input.tools }))
       const lookup = searchPhase === null ? null : searchPhase++
       if (lookup !== null) {
         const readTool = input.tools.find(tool => tool.name === 'query_lorebook')
@@ -75,6 +76,11 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
         assert.match(readTool.parameters.properties.query.description, /保留标题中的空格.*候选 ID 单独填写/)
       }
       let block = { type: 'text', text: '结算完成' }
+      if (changeWhileAnswering && input.messages.some(message => message.role === 'tool' && JSON.stringify(message).includes('铜铃响了'))) {
+        const change = changeWhileAnswering
+        changeWhileAnswering = undefined
+        change()
+      }
       if (forumLookup) {
         forumLookup = false
         block = { type: 'tool-call', id: 'forum-recall', name: HISTORY_RECALL_TOOL.name, arguments: '{"turn":2,"radius":0}' }
@@ -144,7 +150,8 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     resolveWebSearch: async () => allowSearch,
     resolveCurrentWorldbook: async input => { worldbookProjections.push(input.task); return worldbook },
     resolveForegroundWorldbookReads: async input => input.task === 'settlement' ? '【前台本轮完整查阅的世界书资料】\n少林门规只读快照' : '',
-    resolveStablePrefix: async () => '固定背景：雨夜旅店', flushSession: session => ctx.sessions.flush(session) })
+    resolveStablePrefix: async () => '固定背景：雨夜旅店', flushSession: session => ctx.sessions.flush(session),
+    onRunFinished: event => finishedRuns.push(event) })
   runner = makeRunner()
   const run = persistentSessionId => runner.run({ sessionId: 'parent', task: 'settlement', persistent: true, selection,
     persistentSessionId, messages: [], tools: [] })
@@ -310,17 +317,18 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     }
   }
 
-  const chat = { id: 'forum-chat', mode: 'story', _storageRevision: 1, messages: [
+  const chat = { id: 'forum-chat', mode: 'story', _storageRevision: 1, timeline: { branchId: 'before' }, messages: [
+    { role: 'assistant', turn: 1, text: '共同开场。' },
     { role: 'user', text: '侦探指令只给主持人' },
     { role: 'assistant', turn: 2, sourceText: '未展示的案情', projectionText: '铜铃响了。' }
   ] }
   const { pluginApi } = createPluginApiBridge({
     ctx: { get: name => name === 'loader' ? { locate: () => 'native-fixture' } : ctx.get(name) },
     dataRoot: root, backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
-    cardPlugins: { scope: async () => new Map() }, pluginData: { readSettings: async () => ({}) },
+    cardPlugins: { scope: async () => new Map() }, pluginData: { readSettings: async () => ({}), readModeAgent: async () => '', writeModeAgent: async () => {} },
     pluginTurns: {
       resolveGame: async id => ({ chatId: chat.id, sessionId: id }),
-      readTurnState: async id => ({ sessionId: id, turn: 2, key: 'v2', settled: true })
+      readTurnState: async id => ({ sessionId: id, turn: chat.messages.at(-1).turn, key: 'v' + chat.messages.at(-1).turn, settled: true })
     },
     historyRecall: createHistoryRecall(), chatHeaderForSession: async () => chat, sessionStateForSession: async () => chat,
     chatSliceForSession: async (_id, indices) => ({ chat: { ...chat, messages: indices.map(index => chat.messages[index]) } }),
@@ -328,15 +336,53 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     getStoryContext: () => { throw new Error('独立任务不需要加载游玩上下文') }, backgroundAgentRunner: runner,
   })
   const tavern = Object.assign(Object.create(pluginApi.service), { ctx: { fiber: { name: 'fixture-forum' } } })
-  const { turn, textVersion } = await tavern.getTurnState({ gameId: 'parent' })
+  const resident = tavern.member({ name: 'reader', system: '你是常驻读者。' })
+  t.after(resident)
+  const conversation = { gameId: 'parent', taskName: 'resident-forum', turn: 2, member: 'reader', history: 'conversation', selection, prompt: '常驻会话开场。' }
+  const initialResident = await tavern.runTask(conversation)
+  const runForum = async (options = {}) => {
+    const { turn, textVersion } = await tavern.getTurnState({ gameId: 'parent' })
+    return tavern.runTask({ gameId: 'parent', taskName: 'forum', turn, selection, system: '你是追更读者。', prompt: '翻查这一轮。',
+      historyRecall: { turn, textVersion, source: 'published' }, ...options })
+  }
   const before = requests.length
+  for (const history of [undefined, 'current-task', 'conversation']) {
+    await assert.rejects(runForum({ member: 'reader', system: undefined, history }), { code: 'TAVERN_PLUGIN_INVALID' })
+  }
+  await assert.rejects(runForum({ member: 'reader', system: undefined, history: 'conversation', ephemeral: true }), { code: 'TAVERN_PLUGIN_INVALID' })
+  assert.equal(requests.length, before)
   forumLookup = true
-  await tavern.runTask({ gameId: 'parent', taskName: 'forum', turn, selection, system: '你是追更读者。', prompt: '翻查铜铃那一轮。',
-    historyRecall: { turn, textVersion, source: 'published' } })
+  const successful = await runForum()
   const forumRequests = requests.slice(before)
   assert.equal(forumRequests.length, 2)
   assert.deepEqual(forumRequests[0].tools.map(tool => tool.name), [HISTORY_RECALL_TOOL.name])
   assert.match(forumRequests[0].system, /你是追更读者/)
   assert.match(JSON.stringify(forumRequests[1].messages.filter(message => message.role === 'tool')), /铜铃响了/)
   assert.doesNotMatch(JSON.stringify(forumRequests), /固定背景|雨夜旅店|常驻：旅店规矩|少林门规|侦探指令|未展示的案情/)
+  assert.equal(runner.requestSession(successful.traceSessionId), null)
+
+  forumLookup = true
+  changeWhileAnswering = () => {
+    chat.messages.length = 1
+    chat.timeline.branchId = 'after-rollback'
+    chat._storageRevision++
+  }
+  const progress = []
+  await assert.rejects(runForum({ onProgress: event => progress.push(event.type) }), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
+  assert.equal(finishedRuns.at(-1).status, 'failed')
+  assert.deepEqual(progress, ['session'])
+  const staleTrace = requests.at(-1).sessionId
+  assert.notEqual(staleTrace, initialResident.traceSessionId)
+  assert.equal(runner.requestSession(staleTrace), null)
+
+  const afterRollback = requests.length
+  const nextResident = await tavern.runTask({ ...conversation, prompt: '继续常驻会话。' })
+  assert.equal(nextResident.traceSessionId, initialResident.traceSessionId)
+  assert.match(JSON.stringify(requests.at(-1)), /常驻会话开场/)
+  chat.messages.push({ role: 'assistant', turn: 2, text: '换线后银铃响了。' })
+  chat._storageRevision++
+  forumLookup = true
+  await runForum()
+  assert.match(JSON.stringify(requests.at(-1).messages.filter(message => message.role === 'tool')), /换线后银铃响了/)
+  assert.doesNotMatch(JSON.stringify(requests.slice(afterRollback)), /铜铃响了/)
 })

@@ -657,6 +657,7 @@ export function createRoundHistory({
       )
       const row = {
         role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0, swipes: [prose.projectionText],
+        ...(failedTail ? { messageUid: operationId } : {}),
         ...(oldRow?.nativeAnchor ? { nativeAnchor: cloneJsonLike(oldRow.nativeAnchor) } : {}),
         ...(Array.isArray(oldRow?.modToolResults) && oldRow.modToolResults.length ? { modToolResults: cloneJsonLike(oldRow.modToolResults) } : {}),
         ...(oldRow?.worldbookLookups ? { worldbookLookups: cloneJsonLike(oldRow.worldbookLookups) } : {}),

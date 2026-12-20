@@ -252,7 +252,7 @@ message 必须是适合玩家阅读的安全摘要（宿主最多保留 500 字�
 
 `history` 来自完整存档投影，历史宏不会再次执行。`modelHistory` 从当前分支的存档楼层和宿主压缩记录生成，沿用原生请求的截断和摘要格式。用于正常生成、重生成和失败输入重试。覆盖目标轮或之后的摘要卷会被排除；回退或分叉后只使用该分支上仍有效的卷。未压缩、没有可定位的有效摘要卷或旧宿主会省略 `modelHistory`。只有原生会话压缩检查点的旧存档，在压缩记录迁移到权威存档后才能提供该字段。
 
-将生成器编译模型历史的入口改为 `materials.modelHistory ?? materials.history`，再单独加入 `materials.input.text`。`kind: 'compaction'` 项应按参考资料原样放在近期原文之前，跳过楼层正则、角色对白格式和历史宏。只选一个历史数组传给模型。需要原文做查找、版本核对或恢复脚本状态时，继续读取 `history`。独立任务可用 `runTask` 的已发表正文召回；需要读取结构化分卷时见 `getStorySummaries`。
+将生成器编译模型历史的入口改为 `materials.modelHistory ?? materials.history`，再单独加入 `materials.input.text`。`kind: 'compaction'` 项应按参考资料原样放在近期原文之前，跳过楼层正则、角色对白格式和历史宏。只选一个历史数组传给模型。需要原文做查找、版本核对或恢复脚本状态时，继续读取 `history`。独立临时任务可用 `runTask` 的已发表正文召回。需要读取结构化分卷时见 `getStorySummaries`。
 
 ```js
 const messages = (materials.modelHistory ?? materials.history)

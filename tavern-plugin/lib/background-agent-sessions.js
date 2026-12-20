@@ -525,6 +525,7 @@ export function createBackgroundAgentSessions(options, task) {
           state.refreshConfiguredTools?.()
         }
       })
+      await input.validateResult?.()
       if (state.sharedRequest && !state.abandoned && !input.signal?.aborted) {
         try {
           await task.checkReadCapability?.(state)

@@ -211,7 +211,7 @@ export function createTavernPluginApi(deps) {
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
     ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
     ...(deps.readPublishedHistory && deps.readStoryRevision ? { taskPublishedHistoryRecall: 1 } : {}),
-    ...(deps.currentKeys && deps.readStoryRevision ? { turnDataPage: 1 } : {}),
+    ...(deps.currentTarget && deps.currentTargets && deps.readStoryRevision ? { turnDataPage: 1 } : {}),
     ...(deps.readStorySummaries && deps.readStoryRevision ? { storySummaries: 1 } : {}),
     ...(deps.writingSources ? { writingPreparation: 8 } : {}),
     ...(deps.readTavernSettings && deps.updateTavernSettings ? { bodyGenerationDefaults: 1 } : {}),
@@ -453,13 +453,18 @@ export function createTavernPluginApi(deps) {
     return game
   }
 
-  async function readLatestTurnRecord(gameId, owner, maxTurn) {
+  async function readLatestTurnRecord(gameId, owner, maxTurn, { matchFloor = false } = {}) {
     const game = await deps.resolveGame(gameIdOf(gameId))
     if (!game) return null
-    const keys = new Map()
+    const targets = new Map()
     for (const record of await deps.data.turnsUpTo({ chatId: game.chatId, owner, turn: maxTurn })) {
-      if (!keys.has(record.turn)) keys.set(record.turn, await deps.currentKey(game.sessionId, record.turn))
-      if (keys.get(record.turn) === record.key) return record
+      if (!targets.has(record.turn)) {
+        const target = matchFloor && deps.currentTarget ? await deps.currentTarget(game.sessionId, record.turn)
+          : { key: await deps.currentKey(game.sessionId, record.turn) }
+        targets.set(record.turn, target)
+      }
+      const target = targets.get(record.turn)
+      if (target && target.key === record.key && (!matchFloor || !record.messageUid || target.messageUid === record.messageUid)) return record
     }
     return null
   }
@@ -1214,16 +1219,18 @@ export function createTavernPluginApi(deps) {
 
     async saveTurnData({ gameId, turn, textVersion, data } = {}) {
       const owner = ownerOf(this), game = await requireGame(gameId), at = positiveTurn(turn)
-      const key = await deps.currentKey(game.sessionId, at)
+      const target = deps.currentTarget ? await deps.currentTarget(game.sessionId, at)
+        : { key: await deps.currentKey(game.sessionId, at) }
+      const key = target?.key
       if (!key) throw fail('这一轮不存在', 'TAVERN_PLUGIN_TURN_UNAVAILABLE')
       if (textVersion !== undefined && textVersion !== key) throw fail('textVersion 不是这一轮当前显示的正文版本', 'TAVERN_PLUGIN_STALE_VERSION')
       if (data === undefined) throw new TypeError('data 不能省略；要清除这一轮的数据请传 null')
-      await deps.data.saveTurn({ chatId: game.chatId, owner, turn: at, key, data })
+      await deps.data.saveTurn({ chatId: game.chatId, owner, turn: at, key, messageUid: target.messageUid, data })
       return { turn: at, textVersion: key }
     },
 
     async readTurnData({ gameId, turn } = {}) {
-      const record = await readLatestTurnRecord(gameId, ownerOf(this), positiveTurn(turn))
+      const record = await readLatestTurnRecord(gameId, ownerOf(this), positiveTurn(turn), { matchFloor: true })
       return record ? { turn: record.turn, textVersion: record.key, data: structuredClone(record.data) } : null
     },
 
@@ -1239,16 +1246,17 @@ export function createTavernPluginApi(deps) {
       }
       const ceiling = Math.min(last, story.throughTurn, cursor === undefined ? last : cursor.before - 1)
       const records = ceiling >= first ? (await deps.data.turnsUpTo({ chatId: game.chatId, owner, turn: ceiling })).filter(record => record.turn >= first) : []
-      const keys = await deps.currentKeys(game.sessionId, [...new Set(records.map(record => record.turn))])
+      const targets = await deps.currentTargets(game.sessionId, [...new Set(records.map(record => record.turn))])
       const selected = []
       let nextCursor = null
       for (const record of records) {
-        if (keys.get(record.turn) !== record.key) continue
+        const target = targets.get(record.turn)
+        if (!record.messageUid || target?.messageUid !== record.messageUid || target.key !== record.key) continue
         if (selected.length === limit) {
           nextCursor = { version, before: selected.at(-1).turn }
           break
         }
-        keys.delete(record.turn)
+        targets.delete(record.turn)
         selected.push({ turn: record.turn, textVersion: record.key, data: structuredClone(record.data) })
       }
       await story.check()

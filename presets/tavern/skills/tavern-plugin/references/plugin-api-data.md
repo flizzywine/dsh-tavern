@@ -209,11 +209,11 @@ ctx.tavernUi.watchState(gameId, 'stage', state => render(state))
 
 ### `saveTurnData({ gameId, turn, textVersion?, data })`
 
-把数据挂在这一轮**当前显示的正文版本**上。`textVersion` 可以省略；给了就必须是当前版本，否则报错（防止把旧回合的结果写到新正文上）。`data` 是能转成 JSON 的值，最多 64 KB；传 `null` 清除这一轮的数据。每个插件每局最多 2000 条、合计 8 MB。返回 `{ turn, textVersion }`。
+把数据挂在这一轮**当前显示的楼层及正文版本**上。`textVersion` 可以省略；给了就必须匹配当前正文版本。`data` 是能转成 JSON 的值，最多 64 KB；传 `null` 清除该楼层此版本的数据。每个插件每局最多 2000 条、合计 8 MB。返回 `{ turn, textVersion }`。
 
 在 `settlementTool` 的 `execute` 里调用时，用收到的 `gameId`、`turn`，省略 `textVersion` 即可。
 
-插件自己在后台跑的长任务（例如推演），开始时记下这一轮的 `textVersion`，保存时带上它：期间玩家回退、重新生成或切换了版本，保存会报错，过期的结果不会写进当前剧情线。需要提前停掉任务时，监听 `onTimelineChanged`。
+插件自己在后台跑的长任务（例如推演），开始时记下这一轮的 `textVersion`，保存时带上它。版本变化会拒绝保存。同一轮可能重走出完全相同的正文版本键，长任务应监听 `onTimelineChanged`，在回退或改线后丢弃尚未保存的结果。
 
 ### `readTurnData({ gameId, turn })`
 
@@ -237,6 +237,8 @@ do {
 ```
 
 `nextCursor` 为 `null` 时读完。续页原样传回游标，并使用同一插件、局、锚点和范围。游标绑定剧情存档版本，局或版本变化以 `TAVERN_PLUGIN_STALE_VERSION` 拒绝，需重新获取锚点和第一页。每页读取当时的插件记录，插件自己的写入可以改变后续页。
+
+分页同时核对真实楼层身份和正文版本。同轮重走成相同文本时，新楼层不会拿到旧楼层的记录。分叉保留共享楼层的数据，撤销回退可恢复原楼层记录。升级前保存的记录或旧存档楼层缺少身份时，分页会跳过；旧 `readTurnData` 仍可按原正文版本键读取这些记录。对已具备身份的楼层重新保存后，新记录即可分页读取。
 
 ### `saveGameData({ gameId, data })`、`readGameData({ gameId })`
 

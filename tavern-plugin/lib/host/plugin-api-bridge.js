@@ -221,7 +221,7 @@ export function createPluginApiBridge({
   async function runPluginTask({
     gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system,
     selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText,
-    includeIntermediateText, inheritWebSearch, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion,
+    includeIntermediateText, inheritWebSearch, taskInfo, onProgress, validateResult, id = '', rewindTo, rewindFormatVersion,
     resolvePersistentSessionId, onPersistentSessionReady, writingPreparation,
     continueOwnConversation, ephemeralTurn, conversationOpening, preset, idleTimeoutMs,
     actor, checkpoint, opening, compactionPrompt, onText,
@@ -272,6 +272,7 @@ export function createPluginApiBridge({
       ...(ephemeralTurn === true ? { ephemeralTurn: true } : {}),
       conversationOpening,
       onProgress,
+      validateResult,
       turn: Number(taskInfo?.turn ?? chat?.messages?.at(-1)?.turn) || 0,
       ...own,
       tools,

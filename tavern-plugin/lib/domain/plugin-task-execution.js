@@ -114,7 +114,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     let publishedChat
     const historyTool = {
       ...TASK_HISTORY_TOOL,
-      ...(published ? { description: '检索本局已发表正文。用 query 按关键词搜索，或用 turn 和 radius 查阅指定轮次。query 和 turn 二选一。' } : {}),
+      ...(published ? { description: '检索本局已发表正文。query 至少有一个关键词原词出现在正文中才命中。已知轮次时用 turn 和 radius 查阅。query 和 turn 二选一。' } : {}),
       async execute(args) {
         if (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(TASK_HISTORY_TOOL.parameters.properties, key))) {
           throw new TypeError('历史召回只接受 query、turn、radius、limit')
@@ -138,7 +138,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         }
         await check()
         signal?.throwIfAborted()
-        return renderHistoryRecall(result, { referenceOnly: true })
+        return renderHistoryRecall(result, { referenceOnly: true, literalKeywords: published })
       }
     }
     const tools = [historyTool]
@@ -191,6 +191,9 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     // A member with a prefix of its own answers with its own tools: they sit in that prefix, so
     // a task brings none (the prefix stays the same for every task, and cached).
     const prefix = memberId ? pluginMemberPrefix(memberId) : null
+    if (historyRecall?.source === 'published' && (memberId || history !== undefined || opening !== undefined || ephemeral === true)) {
+      throw Object.assign(new Error('已发表正文召回只支持独立临时任务，请直接提供 system 并省略 member 与会话历史参数'), { code: 'TAVERN_PLUGIN_INVALID' })
+    }
     if (history !== undefined && (!['current-task', 'conversation'].includes(history) || !memberId || (!prefix && system === undefined))) {
       throw new Error('保留会话历史需要有独立系统提示词的插件成员')
     }
@@ -260,6 +263,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         call,
         signal,
         member: memberId,
+        ...(checkResult ? { validateResult: checkResult } : {}),
         ...(history !== undefined ? {
           ...(history === 'current-task' ? { rewindTo: -1, rewindFormatVersion: 4 } : {
             continueOwnConversation: true,
@@ -283,7 +287,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
           })
         } : {}),
         ...(onProgress ? { onProgress(event) {
-          if (signal?.aborted) return
+          // Published recall can only release model text after the final version check.
+          if (signal?.aborted || (checkResult && event.type !== 'session')) return
           void Promise.resolve().then(async () => {
             if (checkResult) await checkResult()
             if (!signal?.aborted) return onProgress(structuredClone(event))

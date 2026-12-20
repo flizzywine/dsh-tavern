@@ -234,7 +234,9 @@ const { text } = await ctx.tavern.runTask({
 })
 ```
 
-上述独立任务只用传入的系统提示词、任务提示词和显式开放的工具，默认不加入人物卡或世界书。回退、编辑等存档版本变化会使旧任务的查询和最终结果以 `TAVERN_PLUGIN_STALE_VERSION` 失效。插件应重新获取本局锚点后发起新任务。自己的提示词、工具和连续会话由插件控制，`source` 只限定宿主历史工具。
+已发表正文召回使用独立临时会话。直接提供 `system`，省略 `member`、`history`、`opening` 和 `ephemeral`。请求常驻成员或保留会话历史时抛出 `TAVERN_PLUGIN_INVALID`，包含 `history: 'current-task'` 和 `history: 'conversation', ephemeral: true`。`onProgress` 只发送 `session` 事件，模型文本等最终版本检查通过后返回。
+
+上述任务默认不加入人物卡或世界书。回退、编辑或切换同局剧情线等存档版本变化会使旧任务的查询和最终结果失效，任务以 `TAVERN_PLUGIN_STALE_VERSION` 拒绝。重新获取本局锚点后可发起新任务。`source` 只限定宿主历史工具，插件自己传入的材料与显式工具由插件控制。
 
 同一任务可显式传入 `variableRead: true`，由宿主提供只读 `tavern_read_variables`。查询限定本局，结果带最近成功结算的变量轮次；未结算或失败的楼层不会成为变量来源。启用此工具必须同时传入 `historyRecall`，正文版本变化后旧任务的查询失效。
 
