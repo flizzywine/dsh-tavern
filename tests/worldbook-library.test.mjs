@@ -250,3 +250,17 @@ for (const source of [{ kind: 'standalone', path: 'worldbooks/王都.json' }, { 
     assert.ok((await library.get(source)).view.entries.some(entry => entry.content === '丙'))
   })
 }
+
+test('目录给单独文件的书带上关联的人物卡，来源与详情页「人物卡」一节同一份绑定', async () => {
+  const run = harness()
+  run.cards.set('cards/海港.json', { name: '海港' })
+  run.bindings.set('cards/空白.json', 'worldbooks/王都.json')
+  run.bindings.set('cards/海港.json', [{ kind: 'embedded', cardPath: 'cards/命运.json' }, { kind: 'standalone', path: 'worldbooks/王都.json' }])
+  const catalog = await run.library.catalog()
+  const book = catalog.standalone.find(row => row.path === 'worldbooks/王都.json')
+  assert.deepEqual(book.boundCards, [{ path: 'cards/空白.json', name: '空白' }, { path: 'cards/海港.json', name: '海港' }])
+  const relations = await run.library.associations({ kind: 'standalone', path: 'worldbooks/王都.json' })
+  assert.deepEqual(book.boundCards, relations.boundCards)
+  run.bindings.clear()
+  assert.deepEqual((await run.library.catalog()).standalone[0].boundCards, [])
+})
