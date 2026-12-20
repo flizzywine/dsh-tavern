@@ -1053,6 +1053,20 @@ test('折叠尾部预设 role:assistant 防止误锚 lastAssistantIdx 与每轮�
   assert.equal(r2.messages.filter(m => m.role === 'assistant').length, 2, '只包含真实历史 assistant（opening + a1）')
 })
 
+test('system section offsets refer to the original prompt before whitespace trimming', () => {
+  const system = '\n  Static prefix\n\nDynamic tail\n'
+  const systemSections = systemPromptSections.buildSystemSectionSpans(system, [
+    { name: 'tavern:foreground-candidates', text: 'Dynamic tail' },
+  ])
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const projected = projectAntigravityRequest({
+    provider: 'antigravity', sessionId: 'system-offsets', system,
+    messages: [msg('user', 'Continue', { kind: 'user' })],
+  }, state, { isTavernGame: true, systemSections })
+  assert.equal(projected.system, 'Static prefix')
+  assert.match(projected.messages.at(-1).content[0].text, /Dynamic tail/)
+})
+
 test('纯净写作 options.system 动静分离且静态 tavern:constant-worldbook 稳留系统前缀', () => {
   const { buildSystemSectionSpans } = systemPromptSections
   const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
