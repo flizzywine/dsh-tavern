@@ -926,7 +926,8 @@ window.__ModuleLoader__.load({
 				const nativeAppSnapshot = (function () {
 					try {
 						if (typeof window !== "undefined" && window.DshTavernNative && typeof window.DshTavernNative.getPerformanceSnapshot === "function") {
-							return JSON.parse(window.DshTavernNative.getPerformanceSnapshot());
+							const snapshot = JSON.parse(window.DshTavernNative.getPerformanceSnapshot());
+							if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) && Object.keys(snapshot).length) return snapshot;
 						}
 					} catch (_error) {}
 					return null;

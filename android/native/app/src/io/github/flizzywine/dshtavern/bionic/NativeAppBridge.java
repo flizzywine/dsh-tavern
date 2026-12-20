@@ -32,6 +32,7 @@ final class NativeAppBridge {
     private final WebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final FramePerformanceMonitor frameMonitor = new FramePerformanceMonitor();
+    private volatile boolean performanceMonitoringEnabled;
     private volatile float safeTop;
     private volatile float safeRight;
     private volatile float safeBottom;
@@ -61,12 +62,14 @@ final class NativeAppBridge {
         web.addJavascriptInterface(new Api(), JS_BRIDGE_NAME);
     }
 
-    /** Activity 可见时采样帧率，不可见时停止，避免后台空转耗电；调用方见 MainActivity#onResume/#onPause。 */
+    /** 启动页日志里的高级开关打开、且 WebView 可见时采样；关闭后不再向页面提供快照。 */
     void startPerformanceSampling() {
+        performanceMonitoringEnabled = true;
         frameMonitor.start();
     }
 
     void stopPerformanceSampling() {
+        performanceMonitoringEnabled = false;
         frameMonitor.stop();
     }
 
@@ -316,6 +319,7 @@ final class NativeAppBridge {
         /** 移动端运行性能点查快照：帧率/丢帧、内存、电量与温控；不含剧情与标识信息，供诊断导出使用。 */
         @JavascriptInterface
         public String getPerformanceSnapshot() {
+            if (!performanceMonitoringEnabled) return "{}";
             ThermalMonitor thermal = ThermalMonitor.get(appContext);
             FramePerformanceMonitor.Sample frame = frameMonitor.snapshot();
             try {

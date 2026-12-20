@@ -40,4 +40,8 @@ test('Android 原生壳体的性能快照按白名单过滤字段，没有壳体
   const withoutNative = createPerformanceDiagnostics()
   withoutNative.browser({ observedMs: 1000 })
   assert.equal(Object.hasOwn(withoutNative.read().browser, 'nativeApp'), false)
+
+  const emptyNative = createPerformanceDiagnostics()
+  emptyNative.browser({ observedMs: 1000, nativeApp: {} })
+  assert.equal(Object.hasOwn(emptyNative.read().browser, 'nativeApp'), false)
 })
