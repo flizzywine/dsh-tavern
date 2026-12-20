@@ -149,6 +149,9 @@
                     () => tavernBottomPanel.tabs(sidebar) ? (tavernBottomPanel.open(sidebar) ? "open" : "closed") : "");
                 // on a phone in play the ⋯ also holds the moved top-bar entries (phone-play.js).
                 const phone = usePhonePlay(props.sessionId, props.sessions);
+                // At phone width outside phone play (card session, debug view) the composer drops its model and
+                // context controls too (theme.css 「phone composer row」); ⋯ ends with the same readout row.
+                const phoneWidth = usePhoneWidth();
                 React.useEffect(function () {
                     setOpen(false);
                 }, [props.sessionId]);
@@ -266,7 +269,8 @@
                                 onActivateShortcut: props.onActivateShortcut ? function (targetId) { props.onActivateShortcut(targetId, root.current); } : null,
                                 onOpenHeaderSettings: props.onOpenHeaderSettings
                             })
-                            : React.createElement(React.Fragment, null, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem)
+                            : React.createElement(React.Fragment, null, exportItems, bottomItem, nonPhoneShortcutItems, nonPhoneSettingsItem,
+                                phoneWidth ? React.createElement(PhoneReadoutRow, { renderSlot: open ? props.renderSlot : null }) : null)
                     ));
             }
             TavernConversationExportAction.supportsMobileHeaderMerge = true;
