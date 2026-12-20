@@ -38,7 +38,8 @@
     return [
       h(InlineField,{key:'mode',kind:'menu',label:(globalThis.__dshTavernT?.("assetPackEntryUi.b49ca151") ?? "计时方式"),value:reply?'reply':'story',help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.b49ca151") ?? "计时方式"),(globalThis.__dshTavernT?.("assetPackEntryUi.e244fb46") ?? "剧情倒计时：阅读时走；回应时限：等你回应时走，到时自动替你回应。打开菜单、履历、设置或手机时都暂停。")),
         options:[{value:'story',label:(globalThis.__dshTavernT?.("assetPackEntryUi.e98c8519") ?? "剧情倒计时")},{value:'reply',label:(globalThis.__dshTavernT?.("assetPackEntryUi.38bb8206") ?? "回应时限")}],onCommit:v=>set('mode',v==='story'?undefined:v)}),
-      h(InlineField,{key:'seconds',kind:'text',label:(globalThis.__dshTavernT?.("assetPackEntryUi.7a886eba") ?? "时长（秒）"),value:content.seconds===undefined?'':String(content.seconds),placeholder:'60',
+      // a number, like 身高: keeps its box in the pencil grid.
+      h(InlineField,{key:'seconds',kind:'text',pencil:false,label:(globalThis.__dshTavernT?.("assetPackEntryUi.7a886eba") ?? "时长（秒）"),value:content.seconds===undefined?'':String(content.seconds),placeholder:'60',
         help:entryHelp((globalThis.__dshTavernT?.("assetPackEntryUi.7a886eba") ?? "时长（秒）"),(globalThis.__dshTavernT?.("assetPackEntryUi.7084be47") ?? "导演开始计时却没写时长时用这个；最多 86400 秒。")),
         validate:v=>{if(!v.trim())return '';const n=Number(v);return Number.isFinite(n)&&n>=0.001&&n<=86400?'':(globalThis.__dshTavernT?.("assetPackEntryUi.51e6ee53") ?? "填 0.001–86400 之间的秒数");},
         onCommit:v=>set('seconds',v.trim()?Number(v):undefined)}),
