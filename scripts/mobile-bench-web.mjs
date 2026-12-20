@@ -147,7 +147,7 @@ async function visible(locator, timeout = 1000) {
 }
 
 // 真实酒馆在干净 profile 下先落在开始页（hero）：首次有预览说明弹层，
-// 手机宽度下空态没有顶栏，用右下/悬浮按钮 [data-mobile-nav="fab"] 打开左侧抽屉，
+// 默认 CLI 用宿主的「打开侧边栏」按钮，移动布局也可用导航按钮打开左侧抽屉，
 // 点「选择人物卡 · 新开游玩」→ 选卡开局 → 进入聊天界面。已在聊天界面时直接返回。
 async function enterChat(page) {
   const input = page.locator(CONFIG.inputSelector).first();
@@ -159,13 +159,10 @@ async function enterChat(page) {
     if (await visible(input, 1500)) return;
   }
 
-  const fab = page.locator('[data-mobile-nav="fab"]');
-  if (await visible(fab, 20000)) {
-    await fab.first().click();
-  } else {
-    const toggle = page.locator('[data-mobile-nav="toggle"]');
-    if (await visible(toggle, 1000)) await toggle.first().click();
-  }
+  const sidebarToggle = page.locator('[data-mobile-nav="fab"], [data-mobile-nav="toggle"]')
+    .or(page.getByRole('button', { name: /^(打开侧边栏|Open sidebar)$/i }))
+    .filter({ visible: true });
+  if (await visible(sidebarToggle, 20000)) await sidebarToggle.first().click();
 
   const pick = page.getByRole('button', { name: /选择人物卡.*新开游玩|Select a Character Card.*New Play/ });
   if (await visible(pick, 15000)) {

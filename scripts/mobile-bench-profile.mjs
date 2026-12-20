@@ -45,13 +45,14 @@ try {
 const kept = [];
 let skip = false;
 for (const line of patchText.split(/\r?\n/)) {
+  // The installer writes a comment followed by an empty YAML sequence.
+  if (/^\[\][ \t]*$/.test(line)) continue;
   if (/^- /.test(line)) {
     skip = line.startsWith('- id: llm-pi-ai') || line.startsWith('- id: agent-default-model');
   }
   if (!skip) kept.push(line);
 }
-let base = kept.join('\n').trimEnd();
-if (base === '[]') base = '';
+const base = kept.join('\n').trimEnd();
 const benchPatch = `- id: llm-pi-ai
   config:
     providers:
