@@ -49,7 +49,7 @@ final class PerfBenchmark {
     private static final String MODEL_ASSET = "bench-model.mjs";
     private static final String PREF_PERF_MONITOR = "performanceMonitor";
     private static final String CARD_FILE = "bench-perf.json";
-    private static final long DRIVER_TIMEOUT_MS = 360000L;
+    private static final long DRIVER_TIMEOUT_MS = 480000L;
     private static final long POLL_INTERVAL_MS = 500L;
     private static final long SAMPLE_INTERVAL_MS = 1000L;
 
@@ -161,7 +161,9 @@ final class PerfBenchmark {
             File llm = new File(root, "home/.dsh-tavern/runtime/lib/node_modules/@deepseek-ai/dsh-llm/lib/index.js");
             env.append("TAVERN_E2E_LLM_MODULE=").append(llm.getAbsolutePath()).append('\n');
             env.append("TAVERN_BENCH_TOKEN_MS=24\n");
-            env.append("TAVERN_BENCH_PARAGRAPHS=80\n");
+            env.append("TAVERN_BENCH_PARAGRAPHS=160\n");
+            File ext = context.getExternalFilesDir("bench");
+            if (ext != null) env.append("TAVERN_BENCH_LOG=").append(new File(ext, "model.log").getAbsolutePath()).append('\n');
             writeText(extra, env.toString());
 
             File card = new File(root, "home/.dsh-tavern/profile-data/tavern/data/resources/cards/" + CARD_FILE);
@@ -280,6 +282,9 @@ final class PerfBenchmark {
         synchronized (PerfBenchmark.class) {
             if (!requested || running || completed) return;
             if (loadedUrl == null || !loadedUrl.contains("127.0.0.1")) return;
+            // 重启服务时旧页面可能先触发 onPageFinished：等 TavernService 写好基准配置、
+            // 新页面（新地址）加载完成后再启动，避免驱动跑在即将被替换的页面上。
+            if (!prepared && prepError == null) return;
             start = true;
             error = prepError;
             if (start) running = true;
@@ -349,7 +354,7 @@ final class PerfBenchmark {
         @Override
         public void run() {
             if (finished) return;
-            if (++polls > 720) {
+            if (++polls > 960) {
                 finishWithError("基准超时：轮询次数超限");
                 return;
             }

@@ -11,7 +11,7 @@
   var END = 'BENCH_STREAM_END';
   var INPUT = '[data-composer-card] :is(textarea, [contenteditable="true"])';
   var SCROLL = '[data-conversation-scroll]';
-  var PICK = /选择人物卡.*新开游玩|Select a Character Card.*New Play/;
+  var PICK = /选择人物卡.*新开游玩|Select Character Card.*New Play/;
   var SEND = /^(发送消息|Send message|排队发送|Queue message|插话发送|Steer message)$/;
 
   var B = window.__dshBench = {
@@ -78,8 +78,51 @@
     throw new Error('等待超时：' + label);
   }
 
-  function inputEl() { return document.querySelector(INPUT); }
-  function scroller() { return document.querySelector(SCROLL) || document.scrollingElement || document.body; }
+  // 只认当前可见的会话正文区：隐藏标签页/子代理视图里可能残留上一轮的正文与输入框。
+  function activeScrollers() {
+    var out = [];
+    function collect(doc) {
+      try {
+        var nodes = doc.querySelectorAll(SCROLL);
+        for (var i = 0; i < nodes.length; i++) {
+          if (nodes[i].querySelector('[data-composer-card]') && visible(nodes[i])) out.push(nodes[i]);
+        }
+        var win = doc.defaultView;
+        if (win) {
+          for (var f = 0; f < win.frames.length; f++) {
+            try { collect(win.frames[f].document); } catch (e) { }
+          }
+        }
+      } catch (e) { }
+    }
+    collect(document);
+    return out;
+  }
+
+  function inputEl() {
+    var roots = activeScrollers();
+    for (var i = 0; i < roots.length; i++) {
+      var el = roots[i].querySelector('[data-composer-card] :is(textarea, [contenteditable="true"])');
+      if (el && visible(el)) return el;
+    }
+    return document.querySelector(INPUT);
+  }
+
+  function activeSessionId() {
+    var roots = activeScrollers();
+    for (var i = 0; i < roots.length; i++) {
+      var holder = roots[i].closest('[data-conversation-session]');
+      if (holder) return holder.getAttribute('data-conversation-session');
+    }
+    var el = document.querySelector('[data-conversation-session]');
+    return el ? el.getAttribute('data-conversation-session') : null;
+  }
+
+  function scroller() {
+    var roots = activeScrollers();
+    if (roots.length) return roots[0];
+    return document.querySelector(SCROLL) || document.scrollingElement || document.body;
+  }
 
   // ---- 采样 ----
   try {
@@ -146,16 +189,69 @@
   }
 
   // ---- 交互 ----
-  function setInput(el, text) {
+  function selectAll(el) {
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) { }
+  }
+
+  // 宿主编辑器是 Lexical contenteditable：按 method 选一种注入路径，
+  // 调用方根据发送按钮是否可用决定要不要换下一种。
+  async function setInput(el, text, method) {
+    try { el.focus(); } catch (e) { }
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
       var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
       var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
       setter.call(el, text);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+    selectAll(el);
+    try { document.execCommand('delete'); } catch (e) { }
+    await sleep(60);
+    if (method === 'beforeinput') {
+      try {
+        el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: text, bubbles: true, cancelable: true }));
+      } catch (e) { }
+    } else if (method === 'execcommand') {
+      selectAll(el);
+      try { document.execCommand('insertText', false, text); } catch (e) { }
+    } else if (method === 'paste') {
+      try {
+        var data = new DataTransfer();
+        data.setData('text/plain', text);
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      } catch (e) { }
     } else {
       el.textContent = text;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    await sleep(250);
+  }
+
+  async function typePrompt() {
+    var methods = ['beforeinput', 'execcommand', 'paste'];
+    var input = null;
+    for (var i = 0; i < methods.length; i++) {
+      input = await waitFor(function () {
+        var el = inputEl();
+        return el && el.isConnected && visible(el) ? el : null;
+      }, 10000, '输入框');
+      await setInput(input, PROMPT, methods[i]);
+      var btn = findButton(SEND);
+      if (btn && !btn.disabled) return input;
+      // 清掉可能只写进 DOM、没进编辑器状态的文本，换下一种方式重试
+      selectAll(input);
+      try { document.execCommand('delete'); } catch (e) { }
+      await sleep(200);
+    }
+    return inputEl();
   }
 
   function dispatchEnter(el) {
@@ -181,35 +277,40 @@
   }
 
   async function enterChat() {
-    if (visible(inputEl())) return;
-    // 页面刚加载时可能先出现「预览版说明」弹层（Continue/继续），也可能已经在开始页。
+    // 每次都从人物卡选择开新局：复用上次会话会让旧正文里的 BENCH 标记污染流式计时。
+    // 页面刚加载时可能先出现「预览版说明」弹层（Continue/继续），也可能已经在开始页或旧会话。
     await waitFor(function () {
       return visible(inputEl()) || findButton(/^(Continue|继续)$/) || findButton(PICK)
         || firstVisible('[data-mobile-nav="fab"], [data-mobile-nav="toggle"]');
     }, 30000, '酒馆页面就绪').catch(function () { });
-    if (visible(inputEl())) return;
+    var openDialog = document.querySelector('.dsh-tavern-card-picker');
+    if (openDialog) {
+      var close = findButton(/^(Close|关闭)$/, openDialog);
+      if (close) close.click();
+      await sleep(300);
+    }
     var cont = findButton(/^(Continue|继续)$/);
     if (cont) {
       cont.click();
       await sleep(700);
-      if (visible(inputEl())) return;
     }
     var pick = findButton(PICK);
-    for (var attempt = 0; !pick && attempt < 4; attempt++) {
+    for (var attempt = 0; !pick && attempt < 6; attempt++) {
       var again = findButton(/^(Continue|继续)$/);
       if (again) {
         again.click();
         await sleep(700);
-        if (visible(inputEl())) return;
       }
       var toggle = firstVisible('[data-mobile-nav="fab"], [data-mobile-nav="toggle"]')
         || findButton(/^(打开侧边栏|Open sidebar)$/i);
       if (toggle) toggle.click();
+      await sleep(300);
       try {
-        pick = await waitFor(function () { return findButton(PICK); }, 8000, '选择人物卡按钮');
+        pick = await waitFor(function () { return findButton(PICK); }, 6000, '选择人物卡按钮');
       } catch (e) { }
     }
     if (!pick) throw new Error('找不到「选择人物卡」入口');
+    var previousSession = activeSessionId();
     pick.click();
     var dialog = await waitFor(function () { return document.querySelector('.dsh-tavern-card-picker'); }, 30000, '人物卡选择框');
     var card = await waitFor(function () {
@@ -228,32 +329,39 @@
       return visible(match) ? match : null;
     }, 30000, '人物卡「' + CARD + '」');
     card.click();
-    await waitFor(function () { return visible(inputEl()); }, 60000, '输入框');
+    // 必须等到会话真的换成新 id：选卡到新会话渲染之间，旧会话的输入框可能还可见。
+    await waitFor(function () {
+      var roots = activeScrollers();
+      for (var i = 0; i < roots.length; i++) {
+        var holder = roots[i].closest('[data-conversation-session]');
+        var id = holder ? holder.getAttribute('data-conversation-session') : null;
+        if (previousSession && id === previousSession) continue;
+        var el = roots[i].querySelector(INPUT);
+        if (el && visible(el)) return el;
+      }
+      return null;
+    }, 60000, '新会话输入框');
   }
 
   function hasText(marker) {
-    function check(doc) {
-      try {
-        if (((doc.body && doc.body.textContent) || '').indexOf(marker) >= 0) return true;
-        var win = doc.defaultView;
-        if (win) {
-          for (var i = 0; i < win.frames.length; i++) {
-            try {
-              if (check(win.frames[i].document)) return true;
-            } catch (e) { }
-          }
-        }
-      } catch (e) { }
-      return false;
+    var roots = activeScrollers();
+    if (!roots.length) {
+      var fallback = document.querySelector(SCROLL);
+      if (fallback) roots = [fallback];
     }
-    return check(document);
+    for (var i = 0; i < roots.length; i++) {
+      if ((roots[i].textContent || '').indexOf(marker) >= 0) return true;
+    }
+    return false;
   }
-
   function buildResult() {
     return {
       fcpMs: B.fcpMs == null ? null : B.fcpMs,
+      sessionId: B.sessionId || null,
       submitVia: B.submitVia || null,
+      inputInfo: B.inputInfo || null,
       streamMs: B.streamMs == null ? null : B.streamMs,
+      sendToStreamMs: B.sendToStreamMs == null ? null : B.sendToStreamMs,
       marks: B.marks,
       errors: B.errors,
       viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio },
@@ -266,13 +374,28 @@
       scroll: {
         longTasks: B.scrollLongTaskSummary || null,
         frames: summarizeFrames(B.scrollFrames)
-      }
+      },
+      debug: B.debug || null,
+      dom: B.dom || null
     };
   }
 
   function finish() {
     try { clearInterval(heapTimer); } catch (e) { }
     try { B.capturingFrames = false; } catch (e) { }
+    if (B.errors.length) {
+      try {
+        var btns = [];
+        var nodes = document.querySelectorAll('button, [role="button"], a[href]');
+        for (var i = 0; i < nodes.length && btns.length < 60; i++) {
+          if (visible(nodes[i])) btns.push(nameOf(nodes[i]).slice(0, 48));
+        }
+        B.dom = {
+          buttons: btns,
+          text: ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').slice(0, 3000)
+        };
+      } catch (e) { }
+    }
     B.result = buildResult();
     B.phase = B.errors.length ? 'error' : 'done';
     B.done = true;
@@ -287,6 +410,8 @@
       mark('enterChat');
       await enterChat();
       mark('chatReady');
+      B.sessionId = activeSessionId();
+      if (hasText(BEGIN)) throw new Error('新会话里出现了上一轮的基准标记，无法作为干净样本');
       await sleep(1500);
 
       B.longTasks = [];
@@ -294,19 +419,27 @@
       B.capturingFrames = true;
       var streamStart = now();
       B.streamStart = streamStart;
-      var input = inputEl();
+      var input = await typePrompt();
       if (!input) throw new Error('找不到输入框');
-      setInput(input, PROMPT);
-      await sleep(200);
+      try {
+        B.inputInfo = {
+          tag: input.tagName,
+          contentEditable: !!input.isContentEditable,
+          text: ((input.textContent || input.value || '') + '').slice(0, 80)
+        };
+      } catch (e) { }
       B.submitVia = await submit();
       mark('sent');
-      await waitFor(function () { return hasText(BEGIN); }, 60000, '流式正文开始', 200);
+      B.sentAt = now();
+      await waitFor(function () { return hasText(BEGIN); }, 180000, '流式正文开始', 200);
       mark('streamBegin');
+      B.sendToStreamMs = Math.round(now() - B.sentAt);
+      B.streamBeginAt = now();
       await waitFor(function () { return hasText(END); }, 240000, '流式正文结束', 200);
       mark('streamEndDom');
       await waitFor(function () { return !document.querySelector('[data-streaming]'); }, 20000, '流式指示结束', 200)
         .catch(function () { });
-      B.streamMs = Math.round(now() - streamStart);
+      B.streamMs = Math.round(now() - B.streamBeginAt);
       B.capturingFrames = false;
       B.streamFrames = B.frames.slice();
       B.streamLongTaskSummary = summarizeLongTasks(B.longTasks.slice());

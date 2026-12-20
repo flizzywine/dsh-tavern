@@ -228,7 +228,7 @@ data URI 为结果文件）会触发同一条基准路径：
 4. 结果写入 intent 的 data URI（Test Lab 会收进结果目录）、内部 `files/bench/*.json` 及外部
    `Android/data/<包名>/files/bench/result.json`；随后恢复 profile、extra-env、测试卡并删除基准模型。
 
-调参：`TAVERN_BENCH_TOKEN_MS`（分片间隔，默认 24ms）、`TAVERN_BENCH_PARAGRAPHS`（段落数，默认 80），
+调参：`TAVERN_BENCH_TOKEN_MS`（分片间隔，默认 24ms）、`TAVERN_BENCH_PARAGRAPHS`（段落数，默认 160），
 在 `files/t/extra-env` 里改后重跑。Test Lab 命令示例：
 
 ```sh

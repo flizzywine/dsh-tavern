@@ -7,16 +7,24 @@
 //   TAVERN_BENCH_PARAGRAPHS   正文段落数（决定流式时长与滚动长度）
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { appendFile } from 'node:fs/promises'
 
 const { LlmAdapter } = await import(pathToFileURL(process.env.TAVERN_E2E_LLM_MODULE))
 
 export const inject = ['llm']
 
 const TOKEN_DELAY_MS = Math.max(1, Number(process.env.TAVERN_BENCH_TOKEN_MS || 24))
-const PARAGRAPHS = Math.max(1, Number(process.env.TAVERN_BENCH_PARAGRAPHS || 80))
+const PARAGRAPHS = Math.max(1, Number(process.env.TAVERN_BENCH_PARAGRAPHS || 160))
 const CHUNK = 48
 
 const PARAGRAPH = '夜雨敲打着酒馆的木窗，壁炉里的松木发出轻微的噼啪声。她抬起眼眸，手指轻轻摩挲着温热的陶杯边缘，语气平静却带着一丝试探。'
+
+async function log(line) {
+  if (!process.env.TAVERN_BENCH_LOG) return
+  try {
+    await appendFile(process.env.TAVERN_BENCH_LOG, `${Date.now()} ${line}\n`)
+  } catch {}
+}
 
 export const BENCH_BEGIN = 'BENCH_STREAM_BEGIN'
 export const BENCH_END = 'BENCH_STREAM_END'
@@ -48,7 +56,9 @@ export function apply(ctx) {
 
     async *stream(input) {
       const tools = new Set((input.tools || []).map((tool) => tool.name))
-      const text = isBackground(input, tools) ? '好的。' : benchText()
+      const background = isBackground(input, tools)
+      const text = background ? '好的。' : benchText()
+      await log(`stream ${background ? 'background' : 'main'} tools=${[...tools].join(',')} chars=${text.length}`)
       yield { type: 'block-start', index: 0, blockType: 'text' }
       for (let offset = 0; offset < text.length; offset += CHUNK) {
         if (input.signal?.aborted) return
@@ -57,6 +67,7 @@ export function apply(ctx) {
       }
       yield { type: 'block-end', index: 0, block: { type: 'text', text } }
       yield { type: 'finish', reason: { kind: 'stop' } }
+      await log(`finish ${background ? 'background' : 'main'}`)
     }
   }
   ctx.llm.registerAdapter(['tavern-bench'], new Model())

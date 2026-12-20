@@ -263,7 +263,7 @@ public final class MainActivity extends Activity {
         boolean openFromSession = getIntent().hasExtra(EXTRA_SESSION_ID);
         showLauncher = !openFromSession && (!prefs().getBoolean("autoOpen", true) || getIntent().getBooleanExtra(EXTRA_SHOW_UPDATE, false));
         if (PerfBenchmark.isRequested()) showLauncher = false;
-        send(TavernService.ACTION_START);
+        send(PerfBenchmark.isRequested() ? TavernService.ACTION_RESTART : TavernService.ACTION_START);
         // 错峰发起安装包检查，避免与首次解压和冷启动争抢 I/O。
         handler.postDelayed(deferredApkCheck, 2500L);
     }
@@ -2682,7 +2682,7 @@ public final class MainActivity extends Activity {
             PerfBenchmark.request(this, intent.getData(), true);
             showLauncher = false;
             render();
-            if (web != null && TavernService.url != null) web.loadUrl(TavernService.url);
+            send(TavernService.ACTION_RESTART);
             return;
         }
         send(TavernService.ACTION_START);
