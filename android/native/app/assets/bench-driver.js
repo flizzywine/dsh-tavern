@@ -371,6 +371,10 @@
         frames: summarizeFrames(B.streamFrames),
         heap: summarizeHeap()
       },
+      sendToSettle: {
+        longTasks: B.totalLongTaskSummary || null,
+        frames: summarizeFrames(B.totalFrames)
+      },
       scroll: {
         longTasks: B.scrollLongTaskSummary || null,
         frames: summarizeFrames(B.scrollFrames)
@@ -435,14 +439,19 @@
       mark('streamBegin');
       B.sendToStreamMs = Math.round(now() - B.sentAt);
       B.streamBeginAt = now();
+      // 流式阶段指标从正文首个分片出现开始算；发送到首片之间的等待单独记为 sendToStreamMs。
+      B.streamTaskBase = B.longTasks.length;
+      B.streamFrameBase = B.frames.length;
       await waitFor(function () { return hasText(END); }, 240000, '流式正文结束', 200);
       mark('streamEndDom');
       await waitFor(function () { return !document.querySelector('[data-streaming]'); }, 20000, '流式指示结束', 200)
         .catch(function () { });
       B.streamMs = Math.round(now() - B.streamBeginAt);
       B.capturingFrames = false;
-      B.streamFrames = B.frames.slice();
-      B.streamLongTaskSummary = summarizeLongTasks(B.longTasks.slice());
+      B.totalFrames = B.frames.slice();
+      B.totalLongTaskSummary = summarizeLongTasks(B.longTasks.slice());
+      B.streamFrames = B.frames.slice(B.streamFrameBase || 0);
+      B.streamLongTaskSummary = summarizeLongTasks(B.longTasks.slice(B.streamTaskBase || 0));
       mark('streamSettled');
 
       B.phase = 'scroll';

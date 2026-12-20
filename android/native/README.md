@@ -223,7 +223,8 @@ data URI 为结果文件）会触发同一条基准路径：
    `extra-env`，并备份原文件。
 2. 页面加载完成后注入 `assets/bench-driver.js`：进入人物卡选择、选「性能基准卡」、发固定消息，
    等 `BENCH_STREAM_BEGIN`…`BENCH_STREAM_END` 出现后滚动正文。
-3. 页面侧采集 FCP、长任务/TBT、流式与滚动阶段 rAF 帧间隔、JS 堆（支持时）；原生侧每秒采一份
+3. 页面侧采集 FCP、长任务/TBT、rAF 帧间隔、JS 堆（支持时）：流式阶段从首个正文分片出现算起，
+   「发送→首片」等待单独记为 `sendToStreamMs`，另存发送到流式收尾的整段 `sendToSettle`；原生侧每秒采一份
    `getPerformanceSnapshot()`（Choreographer 帧节奏、PSS、可用内存、电量、温控）并枚举同 UID 进程 PSS。
 4. 结果写入 intent 的 data URI（Test Lab 会收进结果目录）、内部 `files/bench/*.json` 及外部
    `Android/data/<包名>/files/bench/result.json`；随后恢复 profile、extra-env、测试卡并删除基准模型。
