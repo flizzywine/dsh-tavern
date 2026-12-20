@@ -149,6 +149,70 @@ test('selecting an online editor sends the same reference to its chosen channel 
   assert.ok(sent[1].init.body.get('image[]') instanceof Blob)
 })
 
+test('重画沿用源渠道，多段改写、改图续查和正文采用在重启后仍可用', async t => {
+  const ids = ['first', 'second']
+  const config = {
+    imageBackend: 'openai', activeImageChannel: 'second', promptSystem: 'workbench', promptMode: 'natural', activePromptPreset: 'use-second',
+    imageChannels: ids.map(id => ({ id, provider: 'openai', name: id, baseUrl: 'https://' + id + '.example/v1', model: 'gpt-image-1', authMode: 'none' })),
+    promptPresets: ids.map(id => ({ id: 'use-' + id, name: id, structure: { format: 'natural',
+      targets: [{ kind: 'channel', id }], blocks: [{ kind: 'scene', title: '场景', text: '' }] } })),
+  }
+  const revised = 'Rain at the station.\nKeep the blue coat.'
+  const llm = { async *stream() { yield { type: 'text-delta', text: revised } } }
+  let textVersion = 'v1'
+  const item = { id: 'media', kind: 'dsh-tavern-image/image', status: 'ready', turn: 1, textVersion }
+  const tavern = {
+    apiVersion: 8, onTurnSettled() {}, promptSection() {}, attach() {},
+    list: async () => [item], getTurn: async () => ({ textVersion, text: '车站下雨了。' }),
+    update: async (id, changes) => { assert.equal(id, item.id); Object.assign(item, changes) },
+  }
+  const fixture = await imagePluginFixture(t, { config, llm, tavern })
+  const sent = []
+  globalThis.fetch = async url => {
+    sent.push(String(url))
+    return imageJson({ data: [{ b64_json: IMAGE_PNG.toString('base64') }] })
+  }
+  const runtime = await fixture.start()
+  const prompt = 'A traveller waits for a train.'
+  const original = await runtime.request('jobs', { tag: prompt, templateId: 'use-first', generationMode: 'text', sessionId: 'game', turn: 1, textVersion })
+  const jobId = original.body.id
+  assert.equal((await runtime.terminal(jobId)).state, 'done')
+  item.data = { jobId }
+  const rewrite = await runtime.request('improve-prompt', { jobId, prompt, instruction: 'Add rain.' })
+  assert.equal(rewrite.body.prompt, revised)
+  const redraw = await runtime.request('redraw', { jobId, prompt: revised })
+  assert.equal((await runtime.terminal(redraw.body.jobId)).state, 'done')
+  assert.deepEqual(sent, Array(2).fill('https://first.example/v1/images/generations'))
+
+  const imported = await runtime.request('reference-image', { jobId })
+  assert.ok(imported.body.referenceImage?.id, imported.body.error)
+  const mediaContext = { gameId: 'game', turn: 1, textVersion, mediaId: item.id, jobId }
+  const requestId = 'edit-rain'
+  const edit = { requestId, parentJobId: jobId, mediaContext, prompt: 'Add an umbrella.', channelId: 'second', sourceImages: [imported.body.referenceImage] }
+  const submitted = await runtime.request('image-edit', edit)
+  assert.equal(submitted.status, 200, submitted.body.error)
+  const resultId = submitted.body.jobId
+  assert.equal((await runtime.terminal(resultId)).state, 'done')
+  await runtime.close()
+  const restarted = await fixture.start()
+  const recovered = await restarted.request('image-edit-status', { requestId })
+  assert.equal(recovered.body.job?.id, resultId, recovered.body.error)
+  assert.equal((await restarted.request('image-edit', edit)).body.jobId, resultId)
+  assert.equal(sent.length, 3)
+  const history = await restarted.request('history?view=versions&id=' + resultId)
+  assert.deepEqual(history.body.versions.map(row => row.id), [jobId, redraw.body.jobId, resultId])
+  const adopt = { ...mediaContext, operation: 'adopt', resultId }
+  textVersion = 'v2'
+  const stale = await restarted.request('media-action', adopt)
+  assert.match(stale.body.error, /正文版本已变化/)
+  assert.equal(item.data.jobId, jobId)
+  textVersion = 'v1'
+  const adopted = await restarted.request('media-action', adopt)
+  assert.equal(adopted.body.state, 'ready', adopted.body.error)
+  assert.equal(item.data.jobId, resultId)
+  assert.equal(item.attachment.attachmentId, 'test-attachment')
+})
+
 test('stage supplies one or two references to a multi-input workflow', async t => {
   let provider, uploads = 0
   const fixture = await imagePluginFixture(t, {

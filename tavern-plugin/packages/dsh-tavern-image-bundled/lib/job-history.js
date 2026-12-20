@@ -34,6 +34,11 @@ export async function restoreJobs({
   ])
   const restored = await Promise.all(Object.values(saved ?? {}).filter(item => typeof item?.id === 'string' && item.id).map(item => io(async () => {
     const job = { ...item, params: item.params ?? {} }
+    const reference = job.referenceSnapshot
+    if (reference?.definitionsFrom) {
+      const { definitionsFrom, ...snapshot } = reference
+      job.referenceSnapshot = { ...snapshot, definitions: saved[definitionsFrom]?.referenceSnapshot?.definitions }
+    }
     // An old cache placeholder must not consume the persisted history quota.
     if (job.label === '历史图片' && !job.key && !job.positive && !job.favorite && !job.trashedAt) job.fromCache = true
     let info = await fileInfo(job.file)
@@ -54,6 +59,7 @@ export async function restoreJobs({
         }
       }
     }
+    if (job.fromCache && job.parentJobId && !hasImageData(info)) return null
     if (hasImageData(info)) {
       job.byteLength = info.size
       if (job.fromCache && info.mtimeMs) job.createdAt = info.mtimeMs
@@ -74,7 +80,7 @@ export async function restoreJobs({
     }
     return job
   })))
-  for (const job of restored) registerJob(job)
+  for (const job of restored) if (job) registerJob(job)
 
   // Recover unindexed images, preserving cache then card-gallery precedence.
   const cardIds = new Set(Array.isArray(gallery) ? gallery.map(item => item?.id).filter(id => typeof id === 'string') : [])

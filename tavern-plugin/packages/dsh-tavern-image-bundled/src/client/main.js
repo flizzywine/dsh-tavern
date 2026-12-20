@@ -95,7 +95,7 @@ let openImageOverlay = null
       } catch { /* 报告本身绝不能影响功能 */ }
     }
     // 客户端版本戳：重启 DSH 后可以在 /state 的 clientReports 里确认加载的是哪一版
-    const CLIENT_BUILD = 'client-3.17.60+bundled.4'
+    const CLIENT_BUILD = 'client-3.17.60+bundled.5'
     reportHost('bundle-evaluated', { at: Date.now(), href: String(location?.href ?? '').slice(0, 120), build: CLIENT_BUILD, features: 'character-picker,batch-select,safe-design-save,single-caption,plugin-update,system-option-colors,readable-panel,multi-provider-channels,workflow-graph,story-image-layout' })
 
     function listenForImageErrors() {
@@ -443,7 +443,10 @@ let openImageOverlay = null
                   cancel: context => mediaAction('cancel', context),
                   // 图上的「重试」「查询结果」：由宿主侧按任务状态写进 item.actions。
                   action: context => context.actionId === 'image-edit'
-                    ? openImageEditFor(selectedImageJob(context), context.item?.title)
+                    ? openImageEditFor(selectedImageJob(context), context.item?.title, '', {
+                      gameId: context.gameId, turn: context.turn, textVersion: context.textVersion, mediaId: context.item.id,
+                      jobId: selectedImageJob(context), historyIndex: context.historyIndex,
+                    })
                     : context.actionId === 'force-redraw'
                     ? mediaAction('redraw', context, { confirmUncertain: true })
                     : mediaAction(context.actionId, context),
