@@ -12,6 +12,7 @@ import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
 import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from './settings-models-endpoints-patch.mjs'
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
+import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
 import { proxyEnvironment } from './system-proxy.mjs'
@@ -316,7 +317,7 @@ function ensureVertexRoute(profileText, project) {
 const RUNTIME_PATCH_INPUTS = [
   'service-lifecycle.mjs', 'runtime-startup-optimization.mjs', 'pi-ai-vertex-stream-patch.mjs',
   'pi-ai-nonstream-patch.mjs', 'chat-answer-step-patch.mjs', 'chat-reasoning-fold-patch.mjs',
-  'settings-models-endpoints-patch.mjs', 'chat-tool-reply-stream-patch.mjs', 'hide-continue-patch.mjs',
+  'settings-models-endpoints-patch.mjs', 'chat-tool-reply-stream-patch.mjs', 'chat-turn-usage-timing-patch.mjs', 'hide-continue-patch.mjs',
 ]
 
 export function runtimePatchesStampKey(cliEntry, { sourceRoot = SOURCE_ROOT, profileDir = PROFILE_DIR, home = DSH_ROOT } = {}) {
@@ -438,6 +439,7 @@ async function ensureRuntimePatches(dsh, host) {
       ['对话界面', patchChatAnswerStep(chat.directory)],
       ['思维链流式', patchChatReasoningFold(chat.directory)],
       ['工具调用流式预览', patchChatToolReplyStream(chat.directory)],
+      ['本轮用量计时', patchChatTurnUsageTiming(chat.directory)],
     ].filter(([, changed]) => changed === true).map(([label]) => label)
     if (applied.length > 0) console.log(`已补齐 DSH 对话界面补丁：${applied.join('、')}。`)
   } catch {}

@@ -21,6 +21,7 @@ import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
 import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from './settings-models-endpoints-patch.mjs'
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
+import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { patchDeepSeekStreamOption } from './deepseek-stream-option-patch.mjs'
 import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore, patchPiAiRequestPayload } from './pi-ai-nonstream-patch.mjs'
@@ -521,6 +522,9 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
         const toolStreamed = patchChatToolReplyStream(chat.directory)
         if (toolStreamed === null) console.log('当前 DSH 的对话界面与工具流式预览补丁不符，已跳过。')
         else if (toolStreamed) console.log('已启用 submit_story 工具调用期间的思维链与正文实时流式显示。')
+        const turnTiming = patchChatTurnUsageTiming(chat.directory)
+        if (turnTiming === null) console.log('当前 DSH 的对话界面与本轮用量计时补丁不符，已跳过。')
+        else if (turnTiming) console.log('已为 DSH 本轮用量浮层加上总时长与首 token 延迟。')
       }
       // 「继续生成」是 dsh 0.2.2-rc.5 起的主按钮：上一轮以 429/超时等可续错误收尾、输入框
       // 又为空时它顶替发送键，点它会提交一条空的 retry 消息、重跑上一轮。酒馆不需要这个入口。

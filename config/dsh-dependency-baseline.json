@@ -18,6 +18,9 @@
   "bin/chat-tool-reply-stream-patch.mjs": [
     "@deepseek-ai/dsh-client-ui-chat"
   ],
+  "bin/chat-turn-usage-timing-patch.mjs": [
+    "@deepseek-ai/dsh-client-ui-chat"
+  ],
   "bin/cli-runtime.mjs": [
     "@deepseek-ai/dsh"
   ],
@@ -120,6 +123,9 @@
     "@deepseek-ai/dsh-client-ui-trajectory"
   ],
   "tavern-plugin/lib/domain/chat-tool-reply-stream.js": [
+    "@deepseek-ai/dsh-client-ui-chat"
+  ],
+  "tavern-plugin/lib/domain/chat-turn-usage-timing.js": [
     "@deepseek-ai/dsh-client-ui-chat"
   ],
   "tavern-plugin/lib/domain/director-descriptor-repair.js": [
