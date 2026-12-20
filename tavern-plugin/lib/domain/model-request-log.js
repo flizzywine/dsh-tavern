@@ -205,6 +205,7 @@ export function createModelRequestLog(options = {}) {
       frame: coordinates && coordinates.frame ? coordinates.frame : null,
       ...(context && context.window ? { window: { first: context.window.first, through: context.window.through } } : {}),
       ...(systemSections.length ? { systemSections } : {}),
+      ...(input.antigravityCache && typeof input.antigravityCache === 'object' ? { antigravityCache: input.antigravityCache } : {}),
       bypassPlan: {
         id: str(chat.bypassPlanId || chat.runtimePresetSnapshot && chat.runtimePresetSnapshot.planId),
         name: str(chat.runtimePresetSnapshot && chat.runtimePresetSnapshot.planName),

@@ -82,7 +82,13 @@ export function pureWritingSystemSections(fixedSections, frame, back = []) {
     const source = item?.source || {}
     if (!item?.text || source.writingReference === true || source.stage === 'debug-directive') continue
     if (source.stage === 'runtime-preset') {
-      sections.push({ name: 'tavern:runtime-preset-middle', text: item.text, ...(source.role ? { role: source.role } : {}) })
+      sections.push({
+        name: 'tavern:runtime-preset-middle',
+        text: item.text,
+        ...(source.role ? { role: source.role } : {}),
+        ...(source.entryId ? { entryId: source.entryId } : {}),
+        ...(source.entryName ? { entryName: source.entryName } : {})
+      })
     } else if (source.stage === 'context-plan') {
       if (SKIP_CONTEXT_PLAN_SECTIONS.has(source.sectionKind)) continue
       if (source.sectionKind === 'world-book' && hasAutomaticWorldbook) continue
@@ -94,7 +100,17 @@ export function pureWritingSystemSections(fixedSections, frame, back = []) {
     }
   }
   for (const entry of back) {
-    if (entry?.content) sections.push({ name: 'tavern:runtime-preset-back', text: entry.content, ...(entry.role ? { role: entry.role } : {}) })
+    if (entry?.content) {
+      const entryId = entry.id || entry.entryKey || entry.identifier || ''
+      const entryName = entry.name || ''
+      sections.push({
+        name: 'tavern:runtime-preset-back',
+        text: entry.content,
+        ...(entry.role ? { role: entry.role } : {}),
+        ...(entryId ? { entryId } : {}),
+        ...(entryName ? { entryName } : {})
+      })
+    }
   }
   return sections.filter(section => Boolean(section.text))
 }
@@ -117,9 +133,11 @@ export function pureWritingContext(system, messages, sections) {
     const middle = sections.filter(section => section.name === 'tavern:runtime-preset-middle')
     const back = sections.filter(section => section.name === 'tavern:runtime-preset-back')
     if (middle.length || back.length) {
-      const presetPhase = entries => ({ entries: entries.map(({ text, role }) => ({
+      const presetPhase = entries => ({ entries: entries.map(({ text, role, entryId, entryName }) => ({
         role: role === 'system' || role === 'assistant' || role === 'user' ? role : 'user',
-        content: stripWritingSystemReminders(text)
+        content: stripWritingSystemReminders(text),
+        ...(entryId ? { id: entryId } : {}),
+        ...(entryName ? { name: entryName } : {})
       })) })
       context.foregroundPreset = {
         middle: presetPhase(middle),

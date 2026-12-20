@@ -23,7 +23,7 @@ import { projectWritingPreparationRequest, PURE_WRITING_REQUEST, WRITING_PREPARA
 import { filterPlayMessages, installPlayContextPolicy } from '../domain/play-request-policy.js'
 import { hasPlaySkillContext, projectPlaySkillMessages, publishPlaySkillCatalog } from '../domain/play-skill-context.js'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
-import { ANTIGRAVITY_ADAPTED_REQUEST, createAntigravityAdapterState, projectAntigravityRequest } from '../domain/antigravity-request-adapter.js'
+import { ANTIGRAVITY_ADAPTED_REQUEST, createAntigravityAdapterState, getAntigravityCacheMeta, projectAntigravityRequest } from '../domain/antigravity-request-adapter.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -359,6 +359,9 @@ export function registerModelStreamHooks({
       // run on the antigravity provider must reach dsh-agy-link byte-for-byte unchanged.
       const isTavernOwned = Boolean(game || backgroundContext || child || requestHandledBy(options, 'compaction-projection'))
       const agyConfig = isTavernOwned && typeof antigravitySettings === 'function' ? antigravitySettings() : undefined
+      const foregroundSystemSections = !backgroundContext && !child && options.purpose === undefined
+        ? foregroundStrategies.systemSectionsFor?.(sessionId, options.system)
+        : undefined
       const antigravityAdapted = isTavernOwned
         ? projectAntigravityRequest(options, antigravityAdapterState, {
             ctx,
@@ -366,9 +369,11 @@ export function registerModelStreamHooks({
             // A background Agent / child session reads native DSH compaction; its prompt must keep
             // the host's own English summary contract instead of Tavern's Chinese one.
             isBackgroundAgent: Boolean(backgroundContext || child),
+            ...(foregroundSystemSections?.length ? { systemSections: foregroundSystemSections } : {}),
             ...(agyConfig && typeof agyConfig === 'object' ? agyConfig : {}),
           })
         : options
+      const antigravityCache = antigravityAdapted !== options ? getAntigravityCacheMeta(antigravityAdapted) : null
       const stream = runWithToolProtocolDirective(activeDirective, () =>
         antigravityAdapted !== options
           ? ctx.llm.stream(markRequestHandled(antigravityAdapted, ANTIGRAVITY_ADAPTED_REQUEST))
@@ -377,15 +382,15 @@ export function registerModelStreamHooks({
       let requestRecord = null
       if (child && (options.purpose === undefined || options.purpose === 'compaction')) requestRecord = await modelRequestLog.record({
         chat: child.chat, context: { scope: 'background', task: options.purpose === 'compaction' ? 'compaction' : 'subagent',
-          turn: await latestLoggedTurn(child.chat.id) }, coordinates: {}, options })
+          turn: await latestLoggedTurn(child.chat.id) }, coordinates: {}, options, ...(antigravityCache ? { antigravityCache } : {}) })
       // Dev diagnostics: the summary request actually sent (after routing and story projection).
       else if (options.purpose === 'compaction' && requestHandledBy(options, 'compaction-projection') && chat !== undefined && ['story', 'script', 'card'].includes(chat.mode)) {
         const turn = backgroundContext ? Number(backgroundContext.turn) || 0 : await latestLoggedTurn(chat.id)
-        requestRecord = await modelRequestLog.record({ chat, context: { ...backgroundContext, task: 'compaction', turn }, coordinates: { turn }, options })
+        requestRecord = await modelRequestLog.record({ chat, context: { ...backgroundContext, task: 'compaction', turn }, coordinates: { turn }, options, ...(antigravityCache ? { antigravityCache } : {}) })
       } else if (options.purpose === undefined && chat !== undefined && ['story', 'script', 'card'].includes(chat.mode)) {
         const coordinates = requestCoordinates.get(sessionId) || {}
-        const systemSections = !backgroundContext ? foregroundStrategies.systemSectionsFor?.(sessionId, options.system) : undefined
-        requestRecord = await modelRequestLog.record({ chat, context: backgroundContext, coordinates, options, ...(systemSections?.length ? { systemSections } : {}) })
+        const systemSections = foregroundSystemSections ?? (!backgroundContext ? foregroundStrategies.systemSectionsFor?.(sessionId, options.system) : undefined)
+        requestRecord = await modelRequestLog.record({ chat, context: backgroundContext, coordinates, options, ...(systemSections?.length ? { systemSections } : {}), ...(antigravityCache ? { antigravityCache } : {}) })
         if (!backgroundContext && ['story', 'script'].includes(chat.mode)) {
           // Evidence only: scanning a multi-MB request must not delay the first token.
           // Calling an async function directly still runs its synchronous prefix here:

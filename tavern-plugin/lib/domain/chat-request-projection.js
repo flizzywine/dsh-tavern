@@ -542,13 +542,14 @@ function containsWorldbookSegment(block, segment) {
 
 /**
  * 从当前轮的 frame 构建全量、自包含的生效世界书条目列表（不依赖历史轮次的 worldbook-snapshot）。
+ * 同时保留结构化的有序 entries，供 Antigravity 等有状态会话适配器按条目做水印去重。
  */
-function buildSelfContainedWorldbookText(frame) {
-  if (!frame || frame.kind !== 'foreground') return ''
+function buildSelfContainedWorldbook(frame) {
+  if (!frame || frame.kind !== 'foreground') return { text: '', entries: [] }
   const seenRefs = new Set()
   const seenTexts = new Set()
   const mergedBlocks = []
-  const bodies = []
+  const entries = []
 
   const addEntry = (ref, rawText, { isMergedBlock = false } = {}) => {
     const body = str(rawText).trim()
@@ -562,7 +563,7 @@ function buildSelfContainedWorldbookText(frame) {
     if (ref) seenRefs.add(ref)
     seenTexts.add(normalized)
     if (isMergedBlock) mergedBlocks.push(normalized)
-    bodies.push(body)
+    entries.push({ ref: ref || '', text: body })
   }
 
   // 1. 优先保留 contributions 中 activeWorldbook 的精确顺序（含插件世界书段落）
@@ -587,8 +588,11 @@ function buildSelfContainedWorldbookText(frame) {
     }
   }
 
-  if (bodies.length === 0) return ''
-  return promptSection('lorebook_activated', bodies.join('\n\n'))
+  if (entries.length === 0) return { text: '', entries: [] }
+  return {
+    text: promptSection('lorebook_activated', entries.map(entry => entry.text).join('\n\n')),
+    entries
+  }
 }
 
 /**
@@ -620,7 +624,8 @@ export function projectSelfContainedTurnContext({ frame, session, systemMessages
     return contentText(message).includes(fixedCardPromptText)
   })
 
-  const fullWorldbookText = buildSelfContainedWorldbookText(frame)
+  const fullWorldbook = buildSelfContainedWorldbook(frame)
+  const fullWorldbookText = fullWorldbook.text
 
   for (const message of cleaned) {
     const source = message.source
@@ -635,7 +640,11 @@ export function projectSelfContainedTurnContext({ frame, session, systemMessages
       if (fullWorldbookText) {
         result.push({
           ...message,
-          content: [{ type: 'text', text: fullWorldbookText }]
+          content: [{ type: 'text', text: fullWorldbookText }],
+          source: {
+            ...source,
+            ...(fullWorldbook.entries.length > 0 ? { worldbookEntries: fullWorldbook.entries } : {})
+          }
         })
       }
       continue
@@ -668,6 +677,7 @@ export function projectSelfContainedTurnContext({ frame, session, systemMessages
       source: {
         kind: 'plugin:dsh-tavern',
         form: 'worldbook-snapshot',
+        ...(fullWorldbook.entries.length > 0 ? { worldbookEntries: fullWorldbook.entries } : {}),
         trace: { frameId: frame.frameId, turn: frame.turn, operationId: frame.operationId }
       }
     })
