@@ -74,7 +74,7 @@ tasks:
       tests: [tests/worldbook-auto-injection.test.mjs, tests/turn-orchestration.test.mjs, tests/worldbook-strategies.test.mjs]
       observe:
         - 对照两轮实际前台 Frame 的新选与历史块、助手消息 worldbookEntries 中的 ref / 版本 / epoch、主动查询回执。压缩、改版或回退后再次命中可以合法重入。
-        - 用 play-diagnostics 的 worldbook 层查看 outputs[]、frameId 和 requestIds，再对照 request 层同一请求 ID 及 Frame。requestContainsText 是文本包含标记，后续请求可能更新它；以目标请求实录核对当轮新注入、历史块和准备后未送达的内容。
+        - 用 play-diagnostics 的 worldbook 层查看 outputs[]、frameId 和 requestIds，再对照同一请求 ID 及 Frame 的请求实录。原生重生成时先从未按轮过滤的近期 trace 找新请求。requestContainsText 是文本包含标记，后续请求可能更新它；以目标请求正文核对当轮新注入、历史块和准备后未送达的内容。
         - 静态注入与策略注册测试覆盖默认通道、冷却和注册生命周期。替换策略须检查目标请求的 log.strategy 和是否回退；tests/worldbook-strategy-plugin.test.mjs 在核对基线有两项宿主装配用例回退 native-skills，单靠注册测试不足以验收。
     authority:
       domain: [CONTEXT.md#世界书主动检索]
@@ -254,15 +254,17 @@ tasks:
         - SID=$(printf '%s\n' "$CREATED" | jq -er .sessionId)
         - CHAT_ID=$(printf '%s\n' "$CREATED" | jq -er .chatId)
         - SENT=$(test_tavern play send "$SID" "查看桌上的木盒。" --wait-bg --timeout 180 --json)
-        - TURN=$(printf '%s\n' "$SENT" | jq -er 'select(.foregroundError == null) | .turn | numbers')
-        - test_tavern play trace "$SID" --turn "$TURN" --scope all --json
-        - test_tavern play regen "$SID" --guidance "改写为简短的现场描写" --wait-bg --timeout 180 --json
-        - test_tavern play trace "$SID" --turn "$TURN" --scope all --json
+        - STORY_TURN=$(printf '%s\n' "$SENT" | jq -er 'select(.foregroundError == null) | .turn | numbers')
+        - TRACE_BEFORE=$(test_tavern play trace "$SID" --scope all --include-requests --json)
+        - REGENERATED=$(test_tavern play regen "$SID" --guidance "改写为简短的现场描写" --wait-bg --timeout 180 --json)
+        - TRACE_AFTER=$(test_tavern play trace "$SID" --scope all --include-requests --json)
       observe:
         - 在同一个 POSIX shell 按顺序执行示例，任一步失败就停止。准备隔离端点与令牌、jq、TEST_CARD（合成卡文件名）、已配置的 TEST_MODEL 和 TEST_BG_MODEL（provider/model），并在隔离局启用要断言的任务。保留 new 的 chatId 和 sessionId 用于清理。
-        - 对照 send 和 regen 的 turn、body、foregroundError、settleStatus，确认同一轮的新正文已提交。对照重生成前后两份 trace.background.turns，在目标轮找本次新增的 reply-committed 等阶段，检查 moments[].tasks、任务的 then 子节点及 others。
-        - 用目标 task、执行 key（如有 id 同时记录）和 at 对齐这次重生成；确认 status 为 completed、已有 endedAt 且无 error。需要验证变量提交时，用 test_tavern play vars "$SID" --turn "$TURN" --json 核对本次回执及预期变量，必要时在同一隔离实例查变量回执。
-        - 旧 Agent run、空队列或 --wait-bg 返回不足以证明本次任务完成。工作流记录只保留近期窗口；仅有旧记录、窗口缺失或无法对应本次执行均记为证据不足。任务仍运行、跳过、取消或失败均不能算通过。
+        - 对照 SENT 与 REGENERATED 的 turn、body、foregroundError 和 settleStatus，确认新正文提交在同一剧情轮。原生重生成的前台请求可进入新的原生轮；正文与 vars 继续用 STORY_TURN。
+        - 比较 TRACE_BEFORE 和 TRACE_AFTER 的近期请求，以新增 id、Frame（如有 frame.frameId）、createdAt 及前后台 scope 对齐本次请求。将确认的前台请求 turn 记为 NATIVE_TURN 后，可用 test_tavern play trace "$SID" --scope fg --turn "$NATIVE_TURN" --include-requests --json 缩小范围。
+        - 对照两份 trace.background.turns，用本次段落的 at 和新增的 reply-committed 等事件时间定位，检查 moments[].tasks、任务的 then 子节点及 others。用目标 task、执行 key（有 id 时一并核对）及 at 匹配本次执行，确认 status 为 completed、已有 endedAt 且无 error。
+        - 需要验证变量提交时，用 test_tavern play vars "$SID" --turn "$STORY_TURN" --json 核对该剧情楼层的本次提交回执和预期变量。任务仍运行时重取未按轮过滤的 trace；跳过、取消或失败均不能算通过。
+        - 旧 Agent run、空队列或 --wait-bg 返回不足以证明本次任务完成。请求与工作流记录只保留近期窗口；仅有旧记录、窗口缺失或无法对应本次执行均记为证据不足。
         - 验收后可用 test_tavern play rollback "$SID" --json 回退，再用 test_tavern play body "$SID" --all --json 查正文并核对状态投影。
     authority:
       domain: [CONTEXT.md#Last Round Replacement, CONTEXT.md#Background Operation]
@@ -278,14 +280,15 @@ tasks:
       - kind: skill
         entry: debug-card（从游玩页交给卡片 Agent 调试，再读关联 play-chat）
       - kind: cli
-        entry: test_tavern play trace "$SID" --turn "$TURN" --scope all --include-requests --json（先按 automated-play 绑定隔离端点与凭据）
+        entry: test_tavern play trace "$SID" --scope all --include-requests --json（先按 automated-play 绑定隔离端点与凭据）
       - kind: plugin-api
         entry: ctx.tavern.readModelRequests、getRequestContext 与 onTurnSettled 的 variables
     public_contract:
       - 从工作台用 tavern_read_play_chat 先读 overview，再按指定轮次选择 request、worldbook、background、tavern 或 iframe 层；依回执分页。该证据工具随宿主内 debug-card 使用，独立 card mcp 不挂载游玩证据。
       - getRequestContext 提供本轮最近一次准备的正文段落与来源，重生成后读到新版本；固定设定和历史各有读取口。真实请求用 readModelRequests 或 CLI trace --include-requests 读留存的请求正文，默认 trace 提供摘要。onTurnSettled 提供结算后的变量副本；CLI vars --diff 比较选定轮次与前一轮的 MVU 快照。
+      - 原生重生成沿用剧情轮提交正文及变量回执，前台模型请求可进入另一原生轮。先查未按轮过滤的近期真实请求；CLI trace --turn 对请求按记录中的 turn 筛选，已用请求确认前台原生轮后再配合 --scope fg 使用。trace.background.turns 仍需按实际工作流阶段与执行记录定位。
     boundary:
-      - 可诊断卡、预设、世界书、插件和宿主边界。对齐同一轮及同一正文版本，区别模型原文、存档正文、当前展示和变量效果。缺失、过期或截断的日志只能记为证据缺口。
+      - 可诊断卡、预设、世界书、插件和宿主边界。把当次请求及后台执行与对应剧情版本对齐，区别模型原文、存档正文、当前展示和变量效果。旧记录或缺失、过期、截断的日志不足以证明本次执行成功。
       - 只读调试从游玩现场取证；新跑重生成用 automated-play。不要用当前卡重新投影的结果代替历史现场，也不要直接改存档或对外发布原始请求。
     implementation:
       - path: tavern-plugin/lib/tools/play-chat.js
@@ -300,7 +303,7 @@ tasks:
     verify:
       tests: [tests/model-request-log.test.mjs, tests/worldbook-recall-log.test.mjs, tests/helper-variable-receipts.test.mjs]
       observe:
-        - 用会话、turn、请求 ID 与 scope 对齐请求和召回记录；用后台 task、status、error 对齐结算，检查回执版本与变量差异；保留缺少请求原文的标记。
+        - 可复现时保留操作前后未按轮过滤的 trace，用会话、请求 ID、Frame、时间及 scope 对照请求与召回记录；按新增工作流段、task、key 和时间定位后台执行，观察终态和 error。回到剧情轮检查回执版本与变量差异。
     authority:
       domain: [CONTEXT.md#MVU Settlement Effect, CONTEXT.md#Projection]
       contracts:
