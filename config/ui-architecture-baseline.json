@@ -8,7 +8,7 @@
   "totals": {
     "important": 1719,
     "hardcodedColors": 1109,
-    "highZIndex": 32
+    "highZIndex": 13
   },
   "cssFiles": {
     "tavern-plugin/lib/client-assets/layered-sprite.css": {
@@ -24,12 +24,12 @@
     "tavern-plugin/lib/client-assets/tavern.css": {
       "important": 383,
       "hardcodedColors": 569,
-      "highZIndex": 15
+      "highZIndex": 0
     },
     "tavern-plugin/lib/client-assets/theme.css": {
       "important": 62,
       "hardcodedColors": 299,
-      "highZIndex": 3
+      "highZIndex": 0
     },
     "tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css": {
       "important": 689,
@@ -44,7 +44,7 @@
     "tavern-plugin/packages/dsh-dream-skin/src/font-picker.css": {
       "important": 0,
       "hardcodedColors": 2,
-      "highZIndex": 1
+      "highZIndex": 0
     },
     "tavern-plugin/packages/dsh-tavern-stage/src/client/source-widgets.css": {
       "important": 1,
@@ -114,6 +114,7 @@
     "--dsh-theme",
     "--dsh-ui",
     "--dsh-wbl",
+    "--dsh-z",
     "--dsha",
     "--dsw",
     "--dti",
@@ -167,7 +168,6 @@
   },
   "mutationObservers": {
     "mods": 1,
-    "packages/dsh-dream-skin": 1,
     "packages/dsh-tavern-stage": 10,
     "packages/dsh-web-mobile": 12,
     "packages/other": 11,

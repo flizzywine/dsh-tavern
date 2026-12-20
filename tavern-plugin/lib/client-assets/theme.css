@@ -18,14 +18,14 @@ body,
   --fork-reading-width: 720px;
   --fork-accent: var(--dsh-tavern-accent, var(--dsw-alias-button-info-fill, #4176e6));
   --fork-accent-soft: color-mix(in srgb, var(--fork-accent) 12%, transparent);
-  --fork-hairline: var(--dsh-tavern-accent-hairline);
-  --fork-hover: var(--dsw-alias-interactive-bg-hover);
-  --fork-ink: var(--dsh-tavern-accent-ink);
-  --fork-ink-2: var(--dsh-tavern-accent-muted);
-  --fork-ink-3: var(--dsw-alias-label-tertiary);
-  --fork-surface: var(--dsh-tavern-accent-cream);
-  --fork-surface-2: var(--dsw-specific-sidebar-fill);
-  --fork-raised: var(--dsw-specific-input-major);
+  --fork-hairline: var(--dsh-ui-border, var(--dsh-tavern-accent-hairline));
+  --fork-hover: var(--dsh-ui-hover, var(--dsw-alias-interactive-bg-hover));
+  --fork-ink: var(--dsh-ui-text, var(--dsh-tavern-accent-ink));
+  --fork-ink-2: var(--dsh-ui-text-secondary, var(--dsh-tavern-accent-muted));
+  --fork-ink-3: var(--dsh-ui-text-muted, var(--dsw-alias-label-tertiary));
+  --fork-surface: var(--dsh-ui-bg, var(--dsh-tavern-accent-cream));
+  --fork-surface-2: var(--dsh-ui-surface-sunken, var(--dsw-specific-sidebar-fill));
+  --fork-raised: var(--dsh-ui-surface-raised, var(--dsw-specific-input-major));
   --fork-radius: var(--dsh-tavern-radius-md);
   --fork-radius-lg: var(--dsh-tavern-radius-lg);
   --fork-ease: var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
@@ -5150,10 +5150,10 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    confirmations (10002) < floating menus (10010) < help tips (10011). All sit above the host's own dialogs (2150). */
 .ap-ui.ap-layer { display: contents; container-type: normal; }
 .ap-layer .ap-popover-anchor.is-floating { display: contents; }
-.ap-modal-scrim:has(> .ap-confirm) { z-index: 10002; }
-.ap-layer .ap-popover.is-floating { position: fixed; z-index: 10010; right: auto; bottom: auto; transform: none; max-width: min(340px, calc(100vw - 16px)); }
+.ap-modal-scrim:has(> .ap-confirm) { z-index: var(--dsh-z-confirm-top); }
+.ap-layer .ap-popover.is-floating { position: fixed; z-index: var(--dsh-z-popover-top); right: auto; bottom: auto; transform: none; max-width: min(340px, calc(100vw - 16px)); }
 /* A menu left open when a dialog opens over it (a paid ▶ in a voice pick) stays under that dialog. */
-.ap-layer:has(~ .ap-layer > .ap-modal-scrim) .ap-popover.is-floating { z-index: 2200; }
+.ap-layer:has(~ .ap-layer > .ap-modal-scrim) .ap-popover.is-floating { z-index: var(--dsh-z-toast); }
 
 /* declaration-driven widget settings in the GAL panel language — hairline rows, one quiet
    origin tag per field, ⚠ chips for anything that needs attention, custom switch / segmented / slider / swatches (no

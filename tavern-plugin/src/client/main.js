@@ -1608,6 +1608,7 @@ function clipReplayCore() {
 				child.effect(() => installTavernComposerPlaceholder(child.locale), "dsh-tavern: composer placeholder");
 			});
             installTavernPresentation(ctx);
+            ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
             followTavernPagePlugins(ctx);
             // Stage registration is deferred until its optional client plugin mounts.
             const stageRegistrations = [];
