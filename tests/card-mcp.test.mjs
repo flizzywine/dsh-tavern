@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { spawn, spawnSync } from 'node:child_process'
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -201,6 +201,48 @@ test('dsh-tavern card mcp serves full card authoring workflow over stdio MCP', a
   })
   assert.equal(ref.result.isError, false, JSON.stringify(ref.result))
   assert.ok(ref.result.content[0].text.length > 50)
+})
+
+test('card mcp keeps plugin logs on stderr and only JSON-RPC frames on stdout when packing', async t => {
+  const data = await mkdtemp(path.join(os.tmpdir(), 'dsh-card-mcp-pack-'))
+  t.after(() => rm(data, { recursive: true, force: true }))
+  const pluginDir = 'materials/counter'
+  const dir = path.join(data, 'resources', pluginDir)
+  await mkdir(dir, { recursive: true })
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'counter', version: '1.0.0', type: 'module' }))
+  await writeFile(path.join(dir, 'client.js'), `window.__ModuleLoader__.load({ id: 'counter', factory: () => ({ inject: ['tavernUi'], apply() {} }) })`)
+  await writeFile(path.join(dir, 'index.mjs'), `
+    export const name = 'counter'
+    export function apply({ tavern }) {
+      console.log('counter plugin loaded')
+      console.info('counter plugin ready')
+      tavern.gameMode({
+        name: 'count',
+        create() { return { state: { history: [] } } },
+        project({ state }) { return { state } },
+      })
+    }
+  `)
+
+  const input = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test-client', version: '1.0.0' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: {
+      name: 'tavern_pack_dshcard',
+      arguments: { pluginDir, output: 'materials/counter.dshcard', gameMode: 'counter:count', title: 'Counter' },
+    } },
+  ].map(message => JSON.stringify(message) + '\n').join('')
+  const { status, stdout, stderr, error } = spawnSync(process.execPath, [CLI_ENTRY, 'card', 'mcp', '--data-dir', data], {
+    cwd: REPO_ROOT, input, encoding: 'utf8', timeout: 30000, windowsHide: true,
+  })
+  assert.ifError(error)
+  assert.equal(status, 0, stderr)
+  const frames = stdout.trimEnd().split(/\r?\n/).map(line => JSON.parse(line))
+  assert.deepEqual(frames.map(({ jsonrpc, id }) => [jsonrpc, id]), [['2.0', 1], ['2.0', 2]])
+  assert.equal(frames[1].result.isError, false, JSON.stringify(frames[1]))
+  assert.equal(JSON.parse(frames[1].result.content[0].text).ok, true)
+  assert.match(stderr, /counter plugin loaded/)
+  assert.match(stderr, /counter plugin ready/)
 })
 
 test('initCardWorkspace generates scoped AGY and Codex configs pointing to single skill source', async t => {

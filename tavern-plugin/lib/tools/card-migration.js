@@ -56,7 +56,10 @@ async function smokeTestPlugin(indexPath, pluginId, modeName) {
   const worker = new Worker(new URL('./card-migration-worker.js', import.meta.url), {
     workerData: { indexPath, pluginId, modeName },
     execArgv: [],
+    stdout: true,
   })
+  // card mcp 的 stdout 只传 JSON-RPC，Worker 不继承主线程的 console 重定向。
+  worker.stdout.pipe(process.stderr, { end: false })
   let timer
   try {
     return await new Promise((resolve, reject) => {

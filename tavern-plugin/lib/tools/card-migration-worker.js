@@ -42,4 +42,6 @@ const projected = await registeredGm.project({ state: structuredClone(created.st
 if (!projected || !projected.state) throw new Error('project() 返回异常')
 JSON.stringify(projected) // 确保完全可序列化
 
+// 主线程收到结果后会立即终止 Worker，先等已排队的日志写完。
+await new Promise(resolve => process.stdout.write('', resolve))
 parentPort.postMessage({ type: 'dshcard-smoke-passed', members: members.map(m => m.name) })
