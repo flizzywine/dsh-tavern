@@ -21,6 +21,7 @@ import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
 import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from './settings-models-endpoints-patch.mjs'
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
+import { patchChatStreamBatch } from './chat-stream-batch-patch.mjs'
 import { patchChatTurnUsageTiming } from './chat-turn-usage-timing-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { patchDeepSeekStreamOption } from './deepseek-stream-option-patch.mjs'
@@ -526,6 +527,16 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
         if (turnTiming === null) console.log('当前 DSH 的对话界面与本轮用量计时补丁不符，已跳过。')
         else if (turnTiming) console.log('已为 DSH 本轮用量浮层加上总时长与首 token 延迟。')
       }
+      // 会话流每个 chunk 都会走一次 store 更新；在慢设备上把连续的瞬态 chunk
+      // 合并到一次提交，避免每个分片都触发一整轮 React 渲染和排版。
+      try {
+        const [sessionController] = resolveHostDependencies({ dsh, host, requiredExports: { '@deepseek-ai/dsh-api-session-controller': null } })
+        if (sessionController && !isAsarPath(sessionController.directory)) {
+          const batched = patchChatStreamBatch(sessionController.directory)
+          if (batched === null) console.log('当前 DSH 的会话流式分片合并补丁不符，已跳过。')
+          else if (batched) console.log('已启用 DSH 会话流式分片合并，减少流式渲染提交。')
+        }
+      } catch (error) { console.log(`会话流式分片合并补丁没有打上：${error?.message ?? error}`) }
       // 「继续生成」是 dsh 0.2.2-rc.5 起的主按钮：上一轮以 429/超时等可续错误收尾、输入框
       // 又为空时它顶替发送键，点它会提交一条空的 retry 消息、重跑上一轮。酒馆不需要这个入口。
       try {
