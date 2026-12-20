@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
 		// @include panel-loading.cjs
 		// @include wait-lines.js
 		// @include jump-latest.js
+		// @include ui/primitives.js
 		// @include inline-field.js
 		// @include image-viewer.js
 		// @include data-picker.js

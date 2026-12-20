@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
 import {
   BASELINE_PATH,
   compareWithBaseline,
@@ -53,4 +55,46 @@ test('ratchet comparator catches increases in !important, new token prefixes, ho
   assert.ok(violations.some(v => v.includes('--brandnew')))
   assert.ok(violations.some(v => v.includes('dsh-tavern-foo/client.js')))
   assert.ok(violations.some(v => v.includes('MutationObserver ratchet')))
+})
+
+test('mod-config.css contains zero fake :not([data-cfg-*]) specificity hacks', () => {
+  const css = readFileSync(path.join(root, 'tavern-plugin/lib/client-assets/mod-config.css'), 'utf8')
+  assert.equal(/:not\(\[data-cfg-/.test(css), false, 'Found legacy :not([data-cfg-*]) specificity hack in mod-config.css')
+})
+
+test('placeFloating handles vertical flipping and beside placement within viewport bounds', () => {
+  const src = readFileSync(path.join(root, 'tavern-plugin/src/client/ui/primitives.js'), 'utf8')
+  const sandbox = { React: { createElement() {}, useRef: () => ({ current: null }) } }
+  vm.runInNewContext(src + '\nglobalThis.__placeFloating = placeFloating;', sandbox)
+  const placeFloating = sandbox.__placeFloating
+
+  // Vertical: flips above when space below is insufficient
+  const flipped = placeFloating(
+    { left: 100, right: 200, top: 680, bottom: 710 },
+    { width: 220, height: 240 },
+    { width: 1280, height: 800 },
+    { mode: 'vertical', gap: 4, edge: 8, offsetX: -6 },
+  )
+  assert.equal(flipped.up, true)
+  assert.ok(flipped.top >= 8 && flipped.top < 680)
+  assert.equal(flipped.left, 94)
+
+  // Beside: places to the right when room exists, falls back to left near right edge
+  const rightSide = placeFloating(
+    { left: 100, right: 200, top: 120, bottom: 160 },
+    { width: 300, height: 200 },
+    { width: 1280, height: 800 },
+    { mode: 'beside', gap: 10, edge: 8, offsetY: -8 },
+  )
+  assert.equal(rightSide.side, 'right')
+  assert.equal(rightSide.left, 210)
+
+  const leftSide = placeFloating(
+    { left: 1000, right: 1200, top: 120, bottom: 160 },
+    { width: 300, height: 200 },
+    { width: 1280, height: 800 },
+    { mode: 'beside', gap: 10, edge: 8, offsetY: -8 },
+  )
+  assert.equal(leftSide.side, 'left')
+  assert.equal(leftSide.left, 690)
 })
