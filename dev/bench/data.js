@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797772929970,
+  "lastUpdate": 1797775131936,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -324,6 +324,60 @@ window.BENCHMARK_DATA = {
             "value": 55.82,
             "unit": "MB",
             "extra": "min=54.3, max=57.61, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mrbluec88@gmail.com",
+            "name": "Kcfluid",
+            "username": "Kcfluid"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8d9423589d5a8cca2b226db71d8b1332b253dc53",
+          "message": "修复工作台连续打包时沿用旧依赖及误判 GameMode 注册的问题 (#2232)\n\n* fix(workbench): reload transitive plugin imports on every dshcard pack\n\nAn entry URL timestamp leaves relative imports cached in the workbench. A later pack can reject a new export or validate old code and ship a different module. Run the existing smoke check in a one-shot worker, bound its lifetime and return just the member names.\n\nExercise a nested dependency across a successful pack, a rejected edit and a corrected export. Check that the failed validation leaves the previous archive intact.\n\n* fix(workbench): follow the GameMode startup contract in offline pack checks\n\nExpose the host API version and numeric GameMode capability, await registration, pass an empty startup context to create and await projection of a state copy. Model callbacks fail explicitly in this offline check.\n\nTest a plugin that uses the documented capability guard, destructures the creation context and projects asynchronously.\n\n* fix(workbench): keep pack worker logs off the card MCP stdout stream\n\nA worker has its own console. Capture stdout and pipe it to stderr so plugin output cannot become an invalid JSON-RPC frame. Wait for queued log writes before notifying the parent, which terminates the worker as soon as the smoke check completes.\n\nExercise card mcp over real stdio with a logging plugin. Check both log lines on stderr, parse every protocol frame and assert that packaging succeeds.\n\n---------\n\nCo-authored-by: Kcfluid <371430653+Kcfluid@users.noreply.github.com>",
+          "timestamp": "2026-12-20T21:55:32+08:00",
+          "tree_id": "b95d84b3291eeda958e897003c5f2ddcb3fdd7ed",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/8d9423589d5a8cca2b226db71d8b1332b253dc53"
+        },
+        "date": 1797775130894,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 436,
+            "unit": "ms",
+            "extra": "min=384, max=540, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 4024,
+            "unit": "ms",
+            "extra": "min=3111, max=4270, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 459,
+            "unit": "ms",
+            "extra": "min=379, max=490, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 53.69,
+            "unit": "MB",
+            "extra": "min=53.66, max=56.99, runs=3"
           }
         ]
       }
