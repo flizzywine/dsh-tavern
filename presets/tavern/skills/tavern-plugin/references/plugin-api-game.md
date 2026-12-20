@@ -241,6 +241,7 @@ message 必须是适合玩家阅读的安全摘要（宿主最多保留 500 字�
 | `reason` | `normal` 新正文、`regenerate` 最新正文替换、`retry` 最新失败输入补全 |
 | `input.raw / input.text` | 原始玩家输入、已完成本轮预处理的输入；不使用合成的重生成指令 |
 | `history` | `[{ role, text, turn?, greeting?, input? }]`；目标之前完整有效的已解析可见历史，不含目标旧正文、隐藏工作、废弃 swipe 和回退分支 |
+| `modelHistory?` | 本轮可应用宿主压缩时的模型历史。首项是 `{ kind: 'compaction', role: 'user', text }`，`text` 包含按顺序合并呈现的有效摘要卷；后续为压缩边界之后的已提交历史，沿用 `history` 的楼层格式。全部历史均被压缩时只有摘要项。 |
 | `context` | `[{ id, kind, text, source }]`；已解析的材料段，`kind` 为 `character / persona / worldbook / writing-rules / guide / script / other` |
 | `identities` | `{ characterName, playerName }`，供预设的身份宏使用 |
 | `state` | `{ variables, messageVariables, status }`，输入预处理完成、正文生成之前的状态；与内部用于回退的轮前存档分开 |
@@ -249,9 +250,17 @@ message 必须是适合玩家阅读的安全摘要（宿主最多保留 500 字�
 
 `context` 的世界书段已包含当轮有效设定和成功的查询补充。游玩前台用 `query_lorebook` 读取、搜索或浏览。旧存档中的 `read_lorebook`、`list_lorebook`、`grep_lorebook` 和宿主世界书文件的受限 `read` 仍可识别。失败、隐藏、其他轮次和任意文件读取结果不会传入。已保存材料不会在恢复时重新读文件或执行宏。
 
-历史来自完整存档投影，不从压缩后的模型消息反推，也不重新执行历史宏。材料无法可靠恢复时明确失败；旧存档、已编辑输入或导入记录可能缺少必要快照。`context` 按宿主现有语义段拆分；旧人物快照中未单独保存的字段可能合并为一个人物段，不保证与 ST 原始人物字段逐项对应。
+`history` 来自完整存档投影，历史宏不会再次执行。`modelHistory` 从当前分支的存档楼层和宿主压缩记录生成，沿用原生请求的截断和摘要格式。用于正常生成、重生成和失败输入重试。覆盖目标轮或之后的摘要卷会被排除；回退或分叉后只使用该分支上仍有效的卷。未压缩、没有可定位的有效摘要卷或旧宿主会省略 `modelHistory`。只有原生会话压缩检查点的旧存档，在压缩记录迁移到权威存档后才能提供该字段。
 
-插件决定如何分配模型窗口、是否摘要或筛选已提供的材料；应向用户说明自己的策略。宿主不会为插件静默截断完整历史。不要把 `context` 全部拼接后又重复插入世界书或人物段。
+将生成器编译模型历史的入口改为 `materials.modelHistory ?? materials.history`，再单独加入 `materials.input.text`。`kind: 'compaction'` 项应按参考资料原样放在近期原文之前，跳过楼层正则、角色对白格式和历史宏。只选一个历史数组传给模型。需要原文做查找、版本核对或恢复脚本状态时，继续读取 `history`；独立模型的历史检索能力由插件提供。
+
+```js
+const messages = (materials.modelHistory ?? materials.history)
+  .map(({ role, text }) => ({ role, content: text }))
+messages.push({ role: 'user', content: materials.input.text })
+```
+
+材料无法可靠恢复时明确失败；旧存档、已编辑输入或导入记录可能缺少必要快照。`context` 按宿主语义段拆分；旧人物快照中未单独保存的字段可能合并为一个人物段。将世界书和人物段各插入一次。插件决定如何分配模型窗口，以及如何在宿主材料上继续筛选内容。
 
 ### 提交与恢复
 

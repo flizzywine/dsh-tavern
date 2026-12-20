@@ -1,5 +1,6 @@
 import { bodyGenerationFailure, bodyGenerationError } from './body-generation-failure.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { buildBodyRegenerationMaterials, findBodyRegenerationFrame } from './body-regeneration-materials.js'
 import { activeStoryTurn, STORY_GENERATE_TOOL_NAME } from './story-tool-submission.js'
 import { untilAborted } from './plugin-callback.js'
@@ -99,7 +100,9 @@ export function createPluginBodyGeneration({ chatForSession, routeChatForSession
     const toolResults = bodyGenerationWorldbookResults(session, turn, isWorldbookPath)
     const validate = async current => {
       signal.throwIfAborted()
-      if (activeStoryTurn(session) !== turn || (await materialsFor(current, turn)).digest !== materials.digest) throw error('生成期间本轮输入、历史或状态已变化')
+      if (activeStoryTurn(session) !== turn) throw error('生成期间本轮输入、历史或状态已变化')
+      const latest = await materialsFor(current, turn)
+      if (latest.digest !== materials.digest || !isDeepStrictEqual(latest.modelHistory, materials.modelHistory)) throw error('生成期间本轮输入、历史或状态已变化')
     }
     const run = async () => {
       await updateChat(chat.id, async current => {
