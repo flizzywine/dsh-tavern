@@ -12,11 +12,12 @@ const read=file=>readFile(new URL('../tavern-plugin/'+file,import.meta.url),'utf
 
 async function setup(t){
   const [widgets,ui]=await Promise.all([read('src/client/asset-pack-widgets.js'),read('src/client/asset-pack-ui.js')])
-  const source=[await read('src/client/inline-field.js'),sourceFunction(widgets,'Popover'),sourceFunction(widgets,'popoverPlace'),sourceFunction(ui,'canPortal'),sourceFunction(ui,'TopLayer')].join('\n')
+  const source=[await read('src/client/ui/primitives.js'),await read('src/client/inline-field.js'),sourceFunction(widgets,'Popover'),sourceFunction(widgets,'popoverPlace'),sourceFunction(widgets,'watchMenu'),sourceFunction(ui,'canPortal'),sourceFunction(ui,'TopLayer')].join('\n')
   const browser=await chromium.launch({headless:true,args:['--mute-audio']});t.after(()=>browser.close())
   const page=await browser.newPage({viewport:{width:1920,height:1080}}),errors=[];page.on('pageerror',error=>errors.push(error.message))
   await page.setContent('<!doctype html><html lang="zh-CN"><body style="margin:0"><div id="root"></div></body></html>')
   await page.addScriptTag({content:await browserReactScript()})
+  await page.addStyleTag({content:await read('lib/client-assets/tavern.css')})
   await page.addStyleTag({content:await read('lib/client-assets/theme.css')})
   await page.addScriptTag({content:`const React=modules.react,ReactDOM=modules['react-dom'],h=React.createElement;
     const Glyph=()=>null;
