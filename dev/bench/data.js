@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797828650475,
+  "lastUpdate": 1797828906835,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -810,6 +810,60 @@ window.BENCHMARK_DATA = {
             "value": 57.63,
             "unit": "MB",
             "extra": "min=57.43, max=62.2, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "committer": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "distinct": true,
+          "id": "2ff746276399b1296e6da028f665f0b61d49ab11",
+          "message": "Conclude background turns after duplicate terminal tool calls\n\nA model can keep calling the resident submission tool after settlement has accepted its result. Signal native turn completion when refusing a repeated call after all required tools have finished, so the rejected calls do not continue growing the request history.",
+          "timestamp": "2026-12-21T12:51:33+08:00",
+          "tree_id": "edea7e5ecfc36011c991143166d01f377c129897",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/2ff746276399b1296e6da028f665f0b61d49ab11"
+        },
+        "date": 1797828905280,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 504,
+            "unit": "ms",
+            "extra": "min=372, max=632, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 3365,
+            "unit": "ms",
+            "extra": "min=2839, max=3462, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 396,
+            "unit": "ms",
+            "extra": "min=377, max=413, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 53.52,
+            "unit": "MB",
+            "extra": "min=53.38, max=56.52, runs=3"
           }
         ]
       }
