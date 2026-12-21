@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { persistInstallationFile } from '../bin/launcher-environment.mjs'
+import { readInstallationReceipt, recordInstallationReceipt } from '../bin/installation-receipt.mjs'
 
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'tavern-install-marker-'))
@@ -82,4 +83,57 @@ test('非 CLI 宿主不受 CLI 目录覆盖规则影响', t => {
     host: 'desktop', dshHome: f.benchHome, sourceRoot: f.source,
     env: { DSH_TAVERN_CLI_HOME: f.benchHome }, homeDirectory: f.userHome,
   }, f.file), true)
+})
+
+function receiptFixture(t) {
+  const f = fixture(t)
+  const profile = path.join(f.benchHome, 'profiles', 'tavern')
+  mkdirSync(profile, { recursive: true })
+  for (const file of ['package.json', 'cordis.patch.yml', 'pnpm-workspace.yaml']) {
+    writeFileSync(path.join(profile, file), '{}\n')
+  }
+  writeFileSync(path.join(f.source, 'package.json'), '{}\n')
+  writeFileSync(path.join(f.source, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n')
+  return {
+    ...f, profile,
+    options: { host: 'cli', dshHome: f.benchHome, sourceRoot: f.source, attemptId: 'test-install' },
+  }
+}
+
+test('隔离 CLI 安装无需源码标记即可记录和验证回执', async t => {
+  const f = receiptFixture(t)
+  const persisted = persistInstallationFile({
+    ...f.options, env: { DSH_TAVERN_CLI_HOME: f.benchHome }, homeDirectory: f.userHome,
+  })
+  assert.equal(persisted, false)
+  const receipt = await recordInstallationReceipt({ ...f.options, isolatedCli: !persisted })
+  assert.equal(existsSync(f.file), false)
+  assert.deepEqual(await readInstallationReceipt(f.options), receipt)
+  writeFileSync(path.join(f.profile, 'cordis.patch.yml'), '[]\n')
+  assert.equal(await readInstallationReceipt(f.options), null)
+})
+
+test('隔离 CLI 安装的回执不依赖源码标记中的默认安装位置', async t => {
+  const f = receiptFixture(t)
+  const original = JSON.stringify({ host: 'cli', dshHome: f.defaultHome, backupRoot: '/machine/backups' })
+  writeFileSync(f.file, original)
+  const persisted = persistInstallationFile({
+    ...f.options, env: { DSH_TAVERN_CLI_HOME: f.benchHome }, homeDirectory: f.userHome,
+  })
+  assert.equal(persisted, false)
+  const receipt = await recordInstallationReceipt({ ...f.options, isolatedCli: !persisted })
+  assert.equal(readFileSync(f.file, 'utf8'), original)
+  writeFileSync(f.file, JSON.stringify({ host: 'desktop', dshHome: f.defaultHome }))
+  assert.deepEqual(await readInstallationReceipt(f.options), receipt)
+})
+
+test('普通安装的回执仍校验源码标记中的安装位置', async t => {
+  const f = receiptFixture(t)
+  assert.equal(persistInstallationFile({ ...f.options, env: {} }), true)
+  const receipt = await recordInstallationReceipt(f.options)
+  assert.deepEqual(await readInstallationReceipt(f.options), receipt)
+  writeFileSync(f.file, JSON.stringify({ host: 'cli', dshHome: f.defaultHome }))
+  assert.equal(await readInstallationReceipt(f.options), null)
+  unlinkSync(f.file)
+  assert.equal(await readInstallationReceipt(f.options), null)
 })

@@ -4,18 +4,20 @@ import path from 'node:path'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 
 const RECEIPT_FILE = 'tavern-installation.json'
-async function installationFingerprint(sourceRoot, dshHome, host) {
+async function installationFingerprint(sourceRoot, dshHome, isolatedCli) {
+  const marker = path.join(sourceRoot, '.dsh-tavern-local.json')
   const files = [
     path.join(sourceRoot, 'package.json'),
     path.join(sourceRoot, 'pnpm-lock.yaml'),
-    path.join(sourceRoot, '.dsh-tavern-local.json'),
+    // An isolated CLI install leaves this checkout's default installation alone.
+    ...(isolatedCli ? [] : [marker]),
     ...['package.json', 'cordis.patch.yml', 'pnpm-workspace.yaml'].map(file => path.join(dshHome, 'profiles', 'tavern', file)),
   ]
   const digest = createHash('sha256')
   for (const file of files) {
     let bytes = await readFile(file)
     // Only the installer-owned keys identify the installation; the machine may add its own.
-    if (path.basename(file) === '.dsh-tavern-local.json') {
+    if (file === marker) {
       const { host: installedHost, dshHome: installedHome } = JSON.parse(bytes)
       bytes = JSON.stringify({ host: installedHost, dshHome: installedHome })
     }
@@ -31,9 +33,11 @@ async function installationFingerprint(sourceRoot, dshHome, host) {
   }
   return digest.digest('hex')
 }
-export async function recordInstallationReceipt({ sourceRoot, dshHome, host, attemptId, bridgeUpdateId, verifiedAt = Date.now() }) {
+export async function recordInstallationReceipt({ sourceRoot, dshHome, host, attemptId, bridgeUpdateId, isolatedCli = false, verifiedAt = Date.now() }) {
+  const skipMarker = host === 'cli' && isolatedCli
   const receipt = { schemaVersion: 1, sourceRoot: path.resolve(sourceRoot), dshHome: path.resolve(dshHome), host, attemptId, verifiedAt, ...(bridgeUpdateId ? { bridgeUpdateId } : {}),
-    fingerprint: await installationFingerprint(path.resolve(sourceRoot), path.resolve(dshHome), host) }
+    ...(skipMarker ? { isolatedCli: true } : {}),
+    fingerprint: await installationFingerprint(path.resolve(sourceRoot), path.resolve(dshHome), skipMarker) }
   await createProfileDataStore({ dataRoot: path.join(dshHome, 'logs') }).writeJson(RECEIPT_FILE, receipt)
   return receipt
 }
@@ -61,6 +65,7 @@ export async function readInstallationReceipt({ sourceRoot, dshHome, host, attem
         if (name === 'bridge-update.json' && receipt.bridgeUpdateId && (journal.schemaVersion !== 1 || journal.phase !== 'completed' || path.basename(journal.backup || '') !== receipt.bridgeUpdateId)) return null
       }
     }
-    return receipt.fingerprint === await installationFingerprint(path.resolve(sourceRoot), path.resolve(dshHome), host) ? receipt : null
+    const skipMarker = host === 'cli' && receipt.isolatedCli === true
+    return receipt.fingerprint === await installationFingerprint(path.resolve(sourceRoot), path.resolve(dshHome), skipMarker) ? receipt : null
   } catch { return null }
 }

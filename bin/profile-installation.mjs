@@ -654,12 +654,14 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       console.warn(`未能记录安装提交号，不影响本次安装：${String(error?.message || error)}`)
     }
 
-    if (!persistInstallationFile({ host, dshHome: DSH_ROOT,
-      desktopExecutable: host === 'desktop' ? process.env.DSH_DESKTOP_APP_EXECUTABLE : undefined, sourceRoot: publishedSource })) {
+    const markerPersisted = persistInstallationFile({ host, dshHome: DSH_ROOT,
+      desktopExecutable: host === 'desktop' ? process.env.DSH_DESKTOP_APP_EXECUTABLE : undefined, sourceRoot: publishedSource })
+    if (!markerPersisted) {
       console.log(`本次通过 DSH_TAVERN_CLI_HOME 安装到 ${DSH_ROOT}，保留源码目录原有的默认安装位置；后续运行请继续设置 DSH_TAVERN_CLI_HOME=${DSH_ROOT}。`)
     }
     runtime?.commit()
-    const receipt = await recordInstallationReceipt({ sourceRoot: publishedSource, dshHome: DSH_ROOT, host, attemptId, bridgeUpdateId: bridge?.bridgeUpdateId })
+    const receipt = await recordInstallationReceipt({ sourceRoot: publishedSource, dshHome: DSH_ROOT, host, attemptId,
+      bridgeUpdateId: bridge?.bridgeUpdateId, isolatedCli: !markerPersisted })
     bridge?.commit()
     published = true
     if (prepared) commitApp(prepared.app, { retainPrevious: true })
