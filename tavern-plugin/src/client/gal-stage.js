@@ -75,9 +75,19 @@ function galAutoDelay(reading, voiced, text) {
     const wait = reading && Number.isFinite(reading.autoWait) ? reading.autoWait : STAGE_READING_DEFAULTS.autoWait;
     return stageAutoDelay(wait, stageReadingPrefs(reading).autoSpeed, voiced, text);
 }
+/* 2026-12-21：应用内开关与系统「减弱动效」两个源合成到同一个属性。
+   全仓的减少动态规则都只认 :root[data-dsh-motion="reduced"]（2026-12-04 的单一
+   事实源迁移），但这个属性此前**只**由应用内开关写——系统偏好开着、应用内没开
+   时，动画照旧全跑（各 CSS 里的媒体查询在同一次迁移里被清掉了，于是系统偏好
+   一度无人认领）。合成之后仍然是单一事实源，只是多了一个输入：应用内开关开着
+   或系统偏好开着，任一成立即为 reduced。 */
+function osPrefersReducedMotion() {
+    if (typeof matchMedia !== "function") return false;
+    try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_) { return false; }
+}
 function syncDshMotionAttribute(reduced) {
     if (typeof document === "undefined" || !document.documentElement) return;
-    if (reduced) document.documentElement.setAttribute("data-dsh-motion", "reduced");
+    if (reduced || osPrefersReducedMotion()) document.documentElement.setAttribute("data-dsh-motion", "reduced");
     else document.documentElement.removeAttribute("data-dsh-motion");
 }
 const stageReading = (function () {
@@ -106,6 +116,15 @@ const stageReading = (function () {
             syncDshMotionAttribute(cached.reducedMotion === true);
             listeners.forEach(fn => fn());
         });
+    }
+    if (typeof matchMedia === "function") {
+        try {
+            const query = matchMedia("(prefers-reduced-motion: reduce)");
+            if (query && typeof query.addEventListener === "function") {
+                // 系统偏好是运行时会变的（用户在系统设置里改了），属性要跟着走。
+                query.addEventListener("change", () => { syncDshMotionAttribute(cached?.reducedMotion === true); });
+            }
+        } catch (_) {}
     }
     if (typeof document !== "undefined" && document.documentElement) get();
     return {

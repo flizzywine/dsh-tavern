@@ -249,12 +249,14 @@ export const BASE_CSS = `
     /* Pressable set — widened in 2026-12: switch/checkbox/radio, summary,
        label and focusable non-button nodes were clickable but silent. The
        tint (below) stays the safe signal; the scale is the moving one. */
-    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])) {
-      /* Only the scale property transitions: it is the individual property, so a host
-         transform on the same element (rotate/translate) is not clobbered,
-         and it never triggers layout. */
-      transition: scale var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
-    }
+    /* No transition on the resting state — deliberately (2026-12). A
+       transition list here would REPLACE the host's own list on every button
+       (the host ships a background-color .1s / color .1s transition on its
+       buttons), so the host's hover/selected fades would snap. The press
+       scale therefore animates only while the finger is down (the transition
+       lives in the :active rule below) and returns instantly on release —
+       which is also what the owner asked for on 2026-11-05: 「按下当帧就到位」
+       beats a fade-in that the next UI change interrupts. */
     :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
       /* 按下当帧就到位（2026-11-05 真机：点账户行开菜单时「开启没有反馈、再点关掉
          才有灰色」——0.12s 的淡入还没画出来，菜单就把指针状态打断了）。

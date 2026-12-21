@@ -265,3 +265,46 @@ test('真机浏览器：按下去有合成层反馈，减少动态时安静下�
   assert.ok(reduceHeld.scale === 'none' || /^1( |$)/.test(reduceHeld.scale), `OS 减弱动效时仍在缩放：${reduceHeld.scale}`)
   assert.match(reduceHeld.duration, /0s/, `OS 减弱动效时过渡时长应归零：${reduceHeld.duration}`)
 })
+
+test('主客户端的非语义可点元素也有按压反馈', async () => {
+  const themeCss = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8')
+  const clean = themeCss.replace(/\/\*[\s\S]*?\*\//g, '')
+  // 名单是按「元素自带 onClick 且没有语义 role」扫出来的，逐个核过
+  for (const cls of [
+    'dsh-tavern-settings-row',
+    'ap-cg-compose',
+    'ap-pack-row',
+    'ap-cast-voice-go',
+    'ap-switch-row',
+    'fork-cfg-drop',
+    'dsh-tavern-wblib-row',
+    'dsh-ctx-waffle-cell',
+    'dsh-tavern-history-manager-row',
+    'dsh-wbd-entry-row',
+    'dsh-tavern-wbsw-switch',
+    'dsh-tavern-wbsw-row',
+  ]) {
+    assert.ok(clean.includes(`.${cls}`), `按压名单缺少 ${cls}`)
+  }
+  // 底色 + 缩放，走 scale 独立属性与宿主令牌
+  assert.ok(
+    /box-shadow:\s*inset 0 0 0 100vmax var\(--dsw-alias-interactive-bg-active/.test(clean),
+    '按压底色没有用宿主的 interactive-bg-active 令牌',
+  )
+  assert.ok(/scale:\s*var\(--dsh-tavern-press-scale\)/.test(clean), '按压缩放没有走 token')
+  // 减少动态沿用全应用唯一事实源（theme.css 不允许再引入系统媒体查询）
+  assert.ok(/:root\[data-dsh-motion="reduced"\]\s*\{\s*--dsh-tavern-press-scale:\s*none;/.test(clean), '减少动态时缩放没有归 none')
+  assert.ok(!/@media[^{]*prefers-reduced-motion[^{]*\{[\s\S]{0,400}dsh-tavern-press-scale/.test(clean), '又引入了 prefers-reduced-motion 媒体查询')
+  // 弹层宿主与拖拽面必须排除
+  assert.ok(/:not\(\[aria-haspopup\], \[aria-expanded\], \.ap-still-canvas, \.ap-framer-stage\)/.test(clean), '弹层宿主 / 拖拽面没有排除')
+})
+
+test('系统「减弱动效」并入应用内的单一事实源', async () => {
+  const galStage = await readFile(new URL('../tavern-plugin/src/client/gal-stage.js', import.meta.url), 'utf8')
+  assert.ok(galStage.includes('osPrefersReducedMotion'), '缺少系统偏好判定')
+  assert.ok(
+    /if \(reduced \|\| osPrefersReducedMotion\(\)\)/.test(galStage),
+    '系统偏好没有并入 data-dsh-motion',
+  )
+  assert.ok(/data-dsh-motion/, '缺少 data-dsh-motion 属性写入')
+})

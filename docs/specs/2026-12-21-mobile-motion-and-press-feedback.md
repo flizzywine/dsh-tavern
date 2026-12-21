@@ -674,3 +674,46 @@ const pin = (): void => {
 
 - 移动端全量 146 条 → 122 通过 / 22 失败，与改动前逐条一致，零回归；
 - `node bin/build-web-mobile.mjs --check` 通过。
+
+---
+
+## 附录 F：第四轮（2026-12-21）——主客户端的按压反馈 + 两个被顺手挖出来的洞
+
+这一轮的起点是「外壳已经修好了，主客户端呢」。审计给了 20 条触屏缺口清单，但**逐条核过之后大部分站不住**：
+
+| 审计列的缺口 | 核实结果 |
+|---|---|
+| `.dsh-tavern-worldbook-row`（li role=option） | 语义元素 → 外壳的白名单已覆盖 |
+| `.dsh-tavern-side-row`（div） | 这一行**自己不可点**，点击落在内层 `.dsh-tavern-side-row-main` 按钮上 → 外壳已覆盖 |
+| `.dsh-tavern-card-grid-item`（div） | 同上，点击在内层 `.dsh-tavern-card-grid-open` 按钮上 |
+| `.dsh-tavern-story-transcript-row` | 只用于 error/loading 行，不可点 |
+| `.dsh-tavern-settings-switch`（label） | label 在外壳白名单里 |
+| `.dsh-tavern-mobile-tab-item` | 自身不可点（内层是按钮） |
+
+可靠的判据不是「CSS 里有没有 `:active`」，而是「**元素自带 onClick 且没有语义 role**」。按这个判据扫出 41 处，剔掉弹层宿主 / 背景遮罩 / 菜单 / 弹窗面 / 拖拽面，剩下 **12 个真缺口**：
+
+`.dsh-tavern-settings-row`、`.ap-cg-compose`、`.ap-pack-row`、`.ap-cast-voice-go`、`.ap-switch-row`、`.fork-cfg-drop`、`.dsh-tavern-wblib-row`、`.dsh-ctx-waffle-cell`、`.dsh-tavern-history-manager-row`、`.dsh-wbd-entry-row`、`.dsh-tavern-wbsw-switch`、`.dsh-tavern-wbsw-row`
+
+### F1 主客户端按压反馈（`theme.css` 末尾）
+
+做法与外壳一致（scale 独立属性 + inset 底色 + 宿主令牌 + `:where()` 零特异度 + 排除弹层宿主/拖拽面），另外补一块「**外壳不在场**」的语义元素覆盖：`≥1024 粗指针`（宽屏触屏平板/桌面触屏）与 `粗指针 + hover:hover`（混合设备）——这正是外壳那条 `(max-width:1023px) and (pointer:coarse)` + `(hover:none)` 门控之外的两档。外壳在场时两套规则都是 `:where()`、特异度相同，后注入的外壳样式表胜出，**不会出现两套缩放相乘**。
+
+### F2 顺手挖出来的洞一：系统「减弱动效」一直没人认领
+
+2026-12-04 的单一事实源迁移把全仓 CSS 里的 `@media (prefers-reduced-motion: reduce)` 换成了 `:root[data-dsh-motion="reduced"]`（`tests/mobile-animation-optimization.test.mjs` 至今钉着这条：**theme.css 只允许剩一条系统媒体查询**）。但写这个属性的 `syncDshMotionAttribute()` **只认应用内开关**——系统偏好开着、应用内没开时，动画照旧全跑。也就是说那次迁移让系统偏好**一度无人认领**。
+
+修法保持「单一事实源」不变，只多一个输入：应用内开关**或**系统偏好，任一成立即为 reduced，并监听系统媒体查询变化。实测（patch `matchMedia` 后加载真实应用）：`<html data-dsh-motion="reduced">` 正确落下 ✓。
+
+### F3 顺手挖出来的洞二：我第一轮的规则顶掉了宿主自己的 transition
+
+第一轮给所有按钮写了 `transition: scale …`。查宿主包（`~/.dsh-tavern/runtime/.../dsh-client-ui-*`）发现它给按钮带了 `transition: background-color .1s` / `color .1s` / `opacity .1s` —— **`transition` 简写会替换整张列表**，我那条规则等于把宿主的悬停/选中淡入全废了（变成瞬变）。
+
+修法：**基态不写 `transition`**（宿主列表原样保留），只在 `:active` 里写 `scale` 的 90ms —— 按下有 90ms 的合成层缩放，松开瞬时回位。这同时更贴合店主 2026-11-05 的原话「按下当帧就到位」。
+
+### F4 本轮验收（真实应用，390×844 触屏仿真）
+
+- 外壳按钮按住：`scale` 走到 0.94 档、`transition-property: scale` ✓
+- 主客户端非语义元素（设置行 div）按住：`scale` 走到 0.97 档 + 宿主自己的 active 阴影 ✓
+- 拖拽面 `.ap-still-canvas` 按住：无缩放（已排除）✓
+- 系统减弱动效：`<html data-dsh-motion="reduced">` 正确落下 ✓
+- 用例：移动端 14 条按压相关全绿；主客户端相关 133 条里 4 条失败，逐条核对为**改动前既有失败**（`card-runtime-lifecycle` 的人物卡读取，与动效无关）。
