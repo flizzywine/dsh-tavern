@@ -224,10 +224,12 @@ data URI 为结果文件）会触发同一条基准路径：
 2. 页面加载完成后注入 `assets/bench-driver.js`：进入人物卡选择、选「性能基准卡」、发固定消息，
    等 `BENCH_STREAM_BEGIN`…`BENCH_STREAM_END` 出现后滚动正文。
 3. 页面侧采集 FCP、长任务/TBT、rAF 帧间隔、JS 堆（支持时）：流式阶段从首个正文分片出现算起，
-   「发送→首片」等待单独记为 `sendToStreamMs`，另存发送到流式收尾的整段 `sendToSettle`；原生侧每秒采一份
+   「发送→首片」等待单独记为 `sendToStreamMs`；`sendToSettle` 从发送后算到流式收尾，输入前的整段另存为
+   `capture`；`stream.heap` 只取流式阶段的 `performance.memory` 样本。原生侧每秒采一份
    `getPerformanceSnapshot()`（Choreographer 帧节奏、PSS、可用内存、电量、温控）并枚举同 UID 进程 PSS。
 4. 结果写入 intent 的 data URI（Test Lab 会收进结果目录）、内部 `files/bench/*.json` 及外部
-   `Android/data/<包名>/files/bench/result.json`；随后恢复 profile、extra-env、测试卡并删除基准模型。
+   `Android/data/<包名>/files/bench/result.json`，并附本次运行的 `modelLog`（基准模型 `stream`/`finish`
+   相对起始墙钟的毫秒数，用于区分首片前的等待与渲染）；随后恢复 profile、extra-env、测试卡并删除基准模型。
 
 调参：`TAVERN_BENCH_TOKEN_MS`（分片间隔，默认 24ms）、`TAVERN_BENCH_PARAGRAPHS`（段落数，默认 160），
 在 `files/t/extra-env` 里改后重跑。Test Lab 命令示例：
@@ -239,7 +241,10 @@ gcloud firebase test android run --project=dsht-44a93 --type=game-loop \
 ```
 
 注意：Test Lab 真机自动采集 CPU/内存/网络；FPS 项要求应用有 SurfaceView，这里拿不到，以应用内
-Choreographer 帧节奏与页面 rAF 指标为准。WebView 渲染进程是独立 UID，应用内枚举不到它的 PSS。
+Choreographer 帧节奏与页面 rAF 指标为准。Choreographer 项是 5s 滑动窗口的每秒快照，样本互相重叠，
+不能把 `frameSamples` 相加求丢帧率。WebView 渲染进程是独立 UID，应用内枚举不到它的 PSS；同 UID 的
+子进程若系统不给 PSS，结果里会记 `unknownPssCount` 并省略 `totalPssMb`，不要按 0 计入。
+「基准通过」只表示页面驱动无报错、结果成功回传，不代表任何性能阈值达标。
 
 ## 还没做 / 已知问题
 

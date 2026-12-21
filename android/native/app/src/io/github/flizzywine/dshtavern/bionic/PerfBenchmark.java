@@ -475,6 +475,8 @@ final class PerfBenchmark {
             device.put("abis", abis);
             report.put("device", device);
             if (page != null) report.put("page", page);
+            JSONArray modelLog = readRecentModelLog();
+            if (modelLog.length() > 0) report.put("modelLog", modelLog);
             report.put("native", nativeSamples);
         } catch (Exception e) {
             try {
@@ -509,7 +511,11 @@ final class PerfBenchmark {
         if (last != null) {
             if (last.has("memoryUsedMb")) sb.append("主进程 PSS ").append(last.opt("memoryUsedMb")).append(" MB\n");
             JSONObject mem = last.optJSONObject("mem");
-            if (mem != null && mem.has("totalPssMb")) sb.append("同 UID 进程 PSS 合计 ").append(mem.opt("totalPssMb")).append(" MB\n");
+            if (mem != null) {
+                int unknownPssCount = mem.optInt("unknownPssCount", 0);
+                if (unknownPssCount > 0) sb.append("同 UID 进程 PSS 合计不可得（").append(unknownPssCount).append(" 个进程不可读）\n");
+                else if (mem.has("totalPssMb")) sb.append("同 UID 进程 PSS 合计 ").append(mem.opt("totalPssMb")).append(" MB\n");
+            }
         }
         String error = report.optString("error", "");
         if (!error.isEmpty()) sb.append("原因：").append(error).append('\n');
@@ -553,6 +559,7 @@ final class PerfBenchmark {
             int uid = android.os.Process.myUid();
             File[] dirs = new File("/proc").listFiles();
             long totalPssKb = 0;
+            int unknownPssCount = 0;
             if (dirs != null) {
                 for (File dir : dirs) {
                     String name = dir.getName();
@@ -567,7 +574,8 @@ final class PerfBenchmark {
                         Debug.MemoryInfo[] infos = am.getProcessMemoryInfo(new int[]{pid});
                         if (infos == null || infos.length == 0) continue;
                         int pssKb = infos[0].getTotalPss();
-                        totalPssKb += pssKb;
+                        if (pssKb > 0) totalPssKb += pssKb;
+                        else unknownPssCount++;
                         JSONObject p = new JSONObject();
                         p.put("pid", pid);
                         p.put("name", cmd.isEmpty() ? ("pid-" + pid) : cmd);
@@ -578,7 +586,8 @@ final class PerfBenchmark {
                 }
             }
             mem.put("processes", procs);
-            mem.put("totalPssMb", Math.round(totalPssKb / 1024.0));
+            mem.put("unknownPssCount", unknownPssCount);
+            if (unknownPssCount == 0) mem.put("totalPssMb", Math.round(totalPssKb / 1024.0));
         } catch (Exception ignored) {
         }
         return mem;
@@ -736,6 +745,42 @@ final class PerfBenchmark {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 本次运行期间基准模型写下的 [相对起始墙钟毫秒, 行文本]，用来区分请求前耗时与渲染耗时。 */
+    private JSONArray readRecentModelLog() {
+        JSONArray out = new JSONArray();
+        try {
+            File ext = activity.getExternalFilesDir("bench");
+            File file = ext == null ? null : new File(ext, "model.log");
+            if (file == null || !file.exists()) return out;
+            long since = startWall - 2000;
+            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
+                long len = raf.length();
+                long from = Math.max(0L, len - 65536L);
+                raf.seek(from);
+                byte[] buf = new byte[(int) (len - from)];
+                raf.readFully(buf);
+                for (String line : new String(buf, StandardCharsets.UTF_8).split("\n")) {
+                    int sp = line.indexOf(' ');
+                    if (sp <= 0) continue;
+                    long ts;
+                    try {
+                        ts = Long.parseLong(line.substring(0, sp));
+                    } catch (Exception ignored) {
+                        continue;
+                    }
+                    if (ts < since) continue;
+                    JSONArray item = new JSONArray();
+                    item.put(ts - startWall);
+                    item.put(line.substring(sp + 1));
+                    out.put(item);
+                    if (out.length() >= 200) break;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
     }
 
     private static void writeText(File file, String text) throws IOException {

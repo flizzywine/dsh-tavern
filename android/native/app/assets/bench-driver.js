@@ -177,15 +177,16 @@
     return { count: list.length, tbtMs: round(tbt), maxMs: round(max) };
   }
 
-  function summarizeHeap() {
-    if (!heapSamples.length) return null;
+  function summarizeHeap(samples) {
+    var values = samples || [];
+    if (!values.length) return null;
     var max = 0;
-    var min = heapSamples[0];
-    for (var i = 0; i < heapSamples.length; i++) {
-      if (heapSamples[i] > max) max = heapSamples[i];
-      if (heapSamples[i] < min) min = heapSamples[i];
+    var min = values[0];
+    for (var i = 0; i < values.length; i++) {
+      if (values[i] > max) max = values[i];
+      if (values[i] < min) min = values[i];
     }
-    return { n: heapSamples.length, minMb: round(min), maxMb: round(max) };
+    return { n: values.length, minMb: round(min), maxMb: round(max) };
   }
 
   // ---- 交互 ----
@@ -369,9 +370,13 @@
       stream: {
         longTasks: B.streamLongTaskSummary || null,
         frames: summarizeFrames(B.streamFrames),
-        heap: summarizeHeap()
+        heap: summarizeHeap(B.streamHeap)
       },
       sendToSettle: {
+        longTasks: B.sendLongTaskSummary || null,
+        frames: summarizeFrames(B.sendFrames)
+      },
+      capture: {
         longTasks: B.totalLongTaskSummary || null,
         frames: summarizeFrames(B.totalFrames)
       },
@@ -435,6 +440,8 @@
       B.submitVia = await submit();
       mark('sent');
       B.sentAt = now();
+      B.sentTaskBase = B.longTasks.length;
+      B.sentFrameBase = B.frames.length;
       await waitFor(function () { return hasText(BEGIN); }, 180000, '流式正文开始', 200);
       mark('streamBegin');
       B.sendToStreamMs = Math.round(now() - B.sentAt);
@@ -442,6 +449,7 @@
       // 流式阶段指标从正文首个分片出现开始算；发送到首片之间的等待单独记为 sendToStreamMs。
       B.streamTaskBase = B.longTasks.length;
       B.streamFrameBase = B.frames.length;
+      B.streamHeapBase = heapSamples.length;
       await waitFor(function () { return hasText(END); }, 240000, '流式正文结束', 200);
       mark('streamEndDom');
       await waitFor(function () { return !document.querySelector('[data-streaming]'); }, 20000, '流式指示结束', 200)
@@ -452,6 +460,9 @@
       B.totalLongTaskSummary = summarizeLongTasks(B.longTasks.slice());
       B.streamFrames = B.frames.slice(B.streamFrameBase || 0);
       B.streamLongTaskSummary = summarizeLongTasks(B.longTasks.slice(B.streamTaskBase || 0));
+      B.streamHeap = heapSamples.slice(B.streamHeapBase || 0);
+      B.sendFrames = B.frames.slice(B.sentFrameBase || 0);
+      B.sendLongTaskSummary = summarizeLongTasks(B.longTasks.slice(B.sentTaskBase || 0));
       mark('streamSettled');
 
       B.phase = 'scroll';
