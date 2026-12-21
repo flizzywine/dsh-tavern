@@ -408,7 +408,6 @@ test('Windows 酒馆标志紧跟标题栏，收起按钮仍可点击', async t =
 
 test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操作', async t => {
   assert.match(sidebar, /portalOverlay\(historyManagerPanel\)/)
-  assert.match(css, /\.dsh-tavern-picker-overlay \{ position: fixed; z-index: 1450;/)
   assert.doesNotMatch(css, /\.dsh-tavern-story-return\b/, '底部悬浮「回到故事」按钮已并入顶栏，不应再悬浮遮挡')
 
   const { chromium } = await import('playwright')
@@ -477,6 +476,11 @@ test('宽屏管理面板在窄屏也能完整显示检索、对话和批量操�
   const mobile = await mobileContext.newPage()
   await mobile.setContent(html)
   await mobile.addStyleTag({ content: css + '\n' + themeCss + '\n' + paperCss })
+  const overlay = await mobile.locator('.dsh-tavern-picker-overlay').evaluate(node => {
+    const { position, zIndex } = getComputedStyle(node)
+    return { position, zIndex }
+  })
+  assert.deepEqual(overlay, { position: 'fixed', zIndex: '1450' })
   const m = await mobile.evaluate(() => {
     const dialog = document.querySelector('.dsh-tavern-history-manager')
     const row = document.querySelector('.dsh-tavern-history-manager-row')
