@@ -40,7 +40,7 @@ import { ensureSidebarDefaults } from './launcher-settings.mjs'
 import { assertProfileBundlesLoad } from './profile-bundle-check.mjs'
 import { nextUpdatePreparation } from './prepared-next-profile.mjs'
 import { swap as swapApp, rollback as rollbackApp, commit as commitApp } from './staged-app-install.mjs'
-import { INSTALL_HOSTS, SOURCE_ROOT, DSH_ROOT, BACKUP_ROOT, writeInstallationFile, LEGACY_DSH_ROOT, CLI_RUNTIME_ROOT, RUNTIME_HOST, argsBeforeOptionTerminator, PROFILE_DIR, LOG_DIR, SCRIPT_PATH, PROFILE, RELEASE_FILE, DEFAULT_COMMIT_URL, REQUIRED_SOURCE_FILES, findDshCommand, pinnedDesktopDsh, requireCommand, run, runInstallCommand, runInstallDsh } from './launcher-environment.mjs'
+import { INSTALL_HOSTS, SOURCE_ROOT, DSH_ROOT, BACKUP_ROOT, persistInstallationFile, LEGACY_DSH_ROOT, CLI_RUNTIME_ROOT, RUNTIME_HOST, argsBeforeOptionTerminator, PROFILE_DIR, LOG_DIR, SCRIPT_PATH, PROFILE, RELEASE_FILE, DEFAULT_COMMIT_URL, REQUIRED_SOURCE_FILES, findDshCommand, pinnedDesktopDsh, requireCommand, run, runInstallCommand, runInstallDsh } from './launcher-environment.mjs'
 
 // Own installation transaction and legacy-source discovery. Desktop never installs a CLI shim.
 export { extractDshVersion } from './dsh-compatibility.mjs'
@@ -654,8 +654,10 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       console.warn(`未能记录安装提交号，不影响本次安装：${String(error?.message || error)}`)
     }
 
-    writeInstallationFile({ host, dshHome: DSH_ROOT,
-      desktopExecutable: host === 'desktop' ? process.env.DSH_DESKTOP_APP_EXECUTABLE : undefined }, path.join(publishedSource, '.dsh-tavern-local.json'))
+    if (!persistInstallationFile({ host, dshHome: DSH_ROOT,
+      desktopExecutable: host === 'desktop' ? process.env.DSH_DESKTOP_APP_EXECUTABLE : undefined, sourceRoot: publishedSource })) {
+      console.log(`本次通过 DSH_TAVERN_CLI_HOME 安装到 ${DSH_ROOT}，保留源码目录原有的默认安装位置；后续运行请继续设置 DSH_TAVERN_CLI_HOME=${DSH_ROOT}。`)
+    }
     runtime?.commit()
     const receipt = await recordInstallationReceipt({ sourceRoot: publishedSource, dshHome: DSH_ROOT, host, attemptId, bridgeUpdateId: bridge?.bridgeUpdateId })
     bridge?.commit()
