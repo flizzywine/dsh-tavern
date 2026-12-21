@@ -30,6 +30,53 @@
 .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here:active::after { transform: scale(.9); }
 @media (forced-colors: active) { .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { background: ButtonText; forced-color-adjust: none; } }
 :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::before, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { transition: none; }
+/* ---------- Opening panel (views.cjs OpeningEntry) ----------
+   The opening floor of a card played on the stage: the card's cover, its name, the greeting and one 进入舞台 / 回到舞台.
+   A stage surface in the chat (data-fk-context="stage-classic", its tokens), laid on the card's own cover blurred and
+   darkened, so every card reads in its own colours without per-card styling. It lays out by its own width (container
+   query): cover beside the text from 560px, above it (a banner fading into the text) below. One frame, no inner boxes. */
+.fork-gal-opening-entry { container-type: inline-size; position: relative; isolation: isolate; overflow: hidden; margin: 4px 0 8px; border-radius: 14px;
+  background: var(--fk-current-bg); color: var(--fk-current-fg); box-shadow: 0 0 0 1px var(--fk-current-border); }
+.fork-gal-opening-backdrop { position: absolute; inset: 0; z-index: -1; background: center / cover no-repeat; filter: blur(32px) saturate(1.15) brightness(.4); }
+.fork-gal-opening-backdrop::after { content: ""; position: absolute; inset: 0; background: var(--fk-current-veil); opacity: .5; }
+.fork-gal-opening-main { display: grid; grid-template-columns: minmax(0, 1fr); }
+.fork-gal-opening-cover { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: var(--fk-current-hover); }
+.fork-gal-opening-cover img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.fork-gal-opening-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, var(--fk-current-bg)); pointer-events: none; }
+.fork-gal-opening-text { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 20px; overflow-wrap: anywhere; }
+.fork-gal-opening-entry[data-cover] .fork-gal-opening-text { padding-top: 4px; }
+.fork-gal-opening-title { margin: 0; color: var(--fk-current-fg); font-size: calc(var(--fork-fs-title) * 1.45); font-weight: 700; line-height: 1.25; letter-spacing: .12em;
+  text-shadow: 0 2px 14px var(--fk-current-veil); }
+.fork-gal-opening-greeting { min-width: 0; color: var(--fk-current-fg); }
+.fork-gal-opening-greeting .dsh-tavern-story-body, .fork-gal-opening-greeting .mes { margin: 0; padding: 0; background: none; }
+.fork-gal-opening-greeting p:first-child { margin-top: 0; }
+.fork-gal-opening-greeting p:last-child { margin-bottom: 0; }
+.fork-gal-opening-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 4px; }
+.fork-gal-opening-enter { display: inline-flex; flex: 1 1 100%; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; min-height: 46px; padding: 0 28px; border: 0; border-radius: 999px;
+  background: var(--fk-current-fill); color: var(--fk-current-onAccent); font: inherit; font-size: var(--fork-fs-heading); font-weight: 700; letter-spacing: .12em; cursor: pointer;
+  box-shadow: 0 0 0 1px var(--fk-current-border) inset, 0 6px 24px color-mix(in srgb, var(--fk-current-accent) 30%, transparent);
+  transition: background-color var(--dsh-motion-dur-fast, 160ms) ease, box-shadow var(--dsh-motion-dur-fast, 160ms) ease, transform var(--dsh-motion-dur-fast, 160ms) ease; }
+.fork-gal-opening-enter:hover { background: var(--fk-current-accentHover); box-shadow: 0 0 0 1px var(--fk-current-border) inset, 0 6px 30px color-mix(in srgb, var(--fk-current-accent) 50%, transparent); }
+.fork-gal-opening-enter:active { transform: translateY(1px); }
+.fork-gal-opening-enter:focus-visible, .fork-gal-opening-read:focus-visible { outline: 2px solid var(--fk-current-accent); outline-offset: 3px; }
+.fork-gal-opening-read { min-height: 36px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: var(--fk-current-fgMuted); font: inherit; cursor: pointer;
+  transition: color var(--dsh-motion-dur-fast, 160ms) ease; }
+.fork-gal-opening-read::after { content: " ›"; }
+.fork-gal-opening-read[aria-expanded="true"]::after { content: " ‹"; }
+.fork-gal-opening-read:hover { color: var(--fk-current-fg); }
+.fork-gal-opening-notes { margin: 0 20px; padding: 6px 0 20px; border-top: 1px solid var(--fk-current-line); color: var(--fk-current-fg); overflow-wrap: anywhere; }
+.fork-gal-opening-notes h1, .fork-gal-opening-notes h2, .fork-gal-opening-notes h3 { color: var(--fk-current-fg); font-size: var(--fork-fs-heading); }
+.fork-gal-opening-notes blockquote { color: var(--fk-current-fgMuted); }
+@container (min-width: 560px) {
+  .fork-gal-opening-entry[data-cover] .fork-gal-opening-main { grid-template-columns: minmax(180px, 34%) minmax(0, 1fr); }
+  .fork-gal-opening-cover { aspect-ratio: 2 / 3; }
+  .fork-gal-opening-cover::after { background: linear-gradient(90deg, transparent 72%, var(--fk-current-veil)); }
+  .fork-gal-opening-text, .fork-gal-opening-entry[data-cover] .fork-gal-opening-text { justify-content: center; padding: 28px 30px; }
+  .fork-gal-opening-enter { flex: 0 0 auto; }
+}
+:root[data-dsh-motion="reduced"] .fork-gal-opening-enter, :root[data-dsh-motion="reduced"] .fork-gal-opening-read { transition: none; }
+:root[data-dsh-motion="reduced"] .fork-gal-opening-enter:active { transform: none; }
+@media (forced-colors: active) { .fork-gal-opening-enter { border: 1px solid ButtonText; } }
 .fork-bubble-hint, .fork-bubble-help p { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .fork-bubble-help summary { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
 .fork-bubble-help p { margin-top: 6px; }
