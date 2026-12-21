@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797834953407,
+  "lastUpdate": 1797836188231,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1134,6 +1134,60 @@ window.BENCHMARK_DATA = {
             "value": 53.6,
             "unit": "MB",
             "extra": "min=53.45, max=62.11, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "895b8cf120040b7e5a16f3eded690b18ffd781d7",
+          "message": "Stabilize Mobile Web Benchmark regression alerts\n\nCompare baseline and candidate on one runner in alternating pairs, measure blocking through settled reply, and repeat threshold breaches before reporting regressions. Preserve the 1.20 ratio.",
+          "timestamp": "2026-12-21T14:50:34+08:00",
+          "tree_id": "6682a269857abdd87af283bb642325686e16eb01",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/895b8cf120040b7e5a16f3eded690b18ffd781d7"
+        },
+        "date": 1797836186744,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 408,
+            "unit": "ms",
+            "extra": "min=404, max=432, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2118,
+            "unit": "ms",
+            "extra": "min=2070, max=2359, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 410,
+            "unit": "ms",
+            "extra": "min=393, max=545, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 58.1,
+            "unit": "MB",
+            "extra": "min=54.8, max=62.99, runs=3"
           }
         ]
       }
