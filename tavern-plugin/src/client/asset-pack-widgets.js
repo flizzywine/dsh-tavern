@@ -86,6 +86,15 @@ function popoverPlace(anchor,size,view,fit=false) {
   const left=Math.max(edge,Math.min(fit?anchor.left:anchor.right-width,view.width-edge-width));
   return {top:Math.round(top),left:Math.round(left),maxHeight,up,...(fit?{minWidth:Math.round(Math.min(anchor.width,view.width-2*edge))}:{})};
 }
+// A floating menu is re-placed whenever its box resizes (操作 → 复制到…'s pack list, a list loading behind its spinner).
+// ResizeObserver runs after layout and before paint, so the new place shows in the same frame; no MutationObserver
+// (the engine UI architecture ratchets their count down, docs/specs/ui-architecture.md §3.2 / §4).
+function watchMenu(node,update) {
+  if(!node||typeof ResizeObserver!=='function')return()=>{};
+  const resize=new ResizeObserver(update);
+  resize.observe(node);
+  return()=>resize.disconnect();
+}
 // `stopClicks`: clicks on the trigger or in the menu (portalled menus bubble through React) stay inside the anchor, so a
 // clickable row around it (PackRow) never also acts.
 // `float` lets a menu inside a dialog float too — a 差分 tile's menu is wider than its tile and
@@ -102,12 +111,15 @@ function Popover({label,trigger,className,content,fit=false,limit=320,stopClicks
     if(!open||!floating||typeof window==='undefined')return;
     const update=()=>{const anchor=root.current?.getBoundingClientRect?.(),node=menu.current;if(!anchor||!node)return;
       const next=popoverPlace(anchor,{width:node.offsetWidth,height:Math.min(limit,Math.max(node.offsetHeight,node.scrollHeight))},{width:window.innerWidth,height:window.innerHeight},fit);
+      // also straight onto the node: a menu whose content grows (操作 → 复制到…'s pack list) moves in the frame it grows,
+      // not one frame later after React renders.
+      if(node.style.visibility!=='hidden'){node.style.left=next.left+'px';node.style.top=next.top+'px';}
       setPlace(p=>p&&p.top===next.top&&p.left===next.left&&p.maxHeight===next.maxHeight&&p.minWidth===next.minWidth?p:next);};
     // content that arrives after opening (a voice list loading behind its spinner) re-places the menu at once, so it never
     // sits half off the window until the first scroll moves it out from under the pointer.
-    const observer=typeof ResizeObserver==='function'&&menu.current?new ResizeObserver(update):null;observer?.observe(menu.current);
+    const unwatch=watchMenu(menu.current,update);
     update();window.addEventListener('resize',update);window.addEventListener('scroll',update,true);
-    return()=>{observer?.disconnect();window.removeEventListener('resize',update);window.removeEventListener('scroll',update,true);};
+    return()=>{unwatch();window.removeEventListener('resize',update);window.removeEventListener('scroll',update,true);};
   },[open,floating]);
   // Keyboard users land on the menu (it is no longer next to the trigger in the document): its search box, else the
   // checked item, else the first one. only once the menu is placed — until then it is
@@ -171,11 +183,12 @@ function useContextMenu({label,content,onMenu=null,hold=true,disabled=false,limi
       const next=popoverPlace({left:x,right:x,width:0,top:r?r.top:at.y,bottom:r?r.bottom:at.y},{width:node.offsetWidth,height:Math.min(limit,Math.max(node.offsetHeight,node.scrollHeight))},{width:window.innerWidth,height:window.innerHeight},true);
       // like a system menu: one that would cross the window's right edge opens to the left of the pointer instead.
       if(x+node.offsetWidth>window.innerWidth-8&&x-node.offsetWidth>=8)next.left=Math.round(x-node.offsetWidth);
+      if(node.style.visibility!=='hidden'){node.style.left=next.left+'px';node.style.top=next.top+'px';}
       setPlace(p=>p&&p.top===next.top&&p.left===next.left&&p.maxHeight===next.maxHeight?p:next);};
     const scrolled=event=>{if(!menu.current?.contains?.(event.target))close();};
-    const observer=typeof ResizeObserver==='function'&&menu.current?new ResizeObserver(update):null;observer?.observe(menu.current);
+    const unwatch=watchMenu(menu.current,update);
     update();window.addEventListener('resize',update);window.addEventListener('scroll',scrolled,true);
-    return()=>{observer?.disconnect();window.removeEventListener('resize',update);window.removeEventListener('scroll',scrolled,true);};
+    return()=>{unwatch();window.removeEventListener('resize',update);window.removeEventListener('scroll',scrolled,true);};
   },[at]);
   const placed=!!place;
   React.useEffect(()=>{if(placed)menu.current?.querySelector?.('button:not(:disabled),input')?.focus?.({preventScroll:true});},[placed]);

@@ -204,7 +204,6 @@ function CgVariantMenu({variant,first,last,isDefault,only,disabled,onView,onDown
       item((globalThis.__dshTavernT?.("common.536a009a") ?? "设为默认"),onDefault,{checked:isDefault,off:isDefault,title:isDefault?(globalThis.__dshTavernT?.("assetPackCgUi.0dfe0a3b") ?? "出场时先显示这张"):undefined}),
       item((globalThis.__dshTavernT?.("common.f5e0c132") ?? "前移"),()=>onMove(-1),{off:first}),item((globalThis.__dshTavernT?.("common.1ef464f3") ?? "后移"),()=>onMove(1),{off:last}),
       item((globalThis.__dshTavernT?.("assetPackCgUi.8570a10b") ?? "替换图片…"),()=>input.current?.click?.()),
-      h('span',{key:'sep',className:'ap-cg-menu-sep',role:'separator'}),
       item((globalThis.__dshTavernT?.("assetPackCgUi.431ae484") ?? "删除差分"),onRemove,{off:only,danger:true,title:only?(globalThis.__dshTavernT?.("assetPackCgUi.82d472ee") ?? "至少保留一张差分"):undefined})):null);
 }
 // @include-protocol asset-variant-table.cjs

@@ -1040,7 +1040,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
       changeEnabled&&[true,false].map(enabled=>h(MenuItem,{key:String(enabled),disabled:busy,onClick:()=>{close();changeEnabled(enabled);}},enabled?(globalThis.__dshTavernT?.("common.256783b7") ?? "开启"):(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
       onCopy&&h(MenuItem,{disabled:busy,onClick:()=>setPicking('copy')},(globalThis.__dshTavernT?.("common.33771a2d") ?? "复制到…")),
       onMove&&h(MenuItem,{disabled:busy,onClick:()=>setPicking('move')},(globalThis.__dshTavernT?.("common.60f0d6d5") ?? "移动到…")),
-      (changeEnabled||onCopy||onMove)&&h('div',{className:'ap-menu-sep',role:'separator'}),remove(close));
+      remove(close));
   }
   // 移动到… asks once: what goes where, and — for the cards that use the source pack but not the target — whether to bind
   // the target to them too (checked by default; unchecked, those cards and their saves no longer find the moved items).

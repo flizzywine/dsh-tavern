@@ -507,7 +507,7 @@ function PreviewActions({actions,disabled}) {
 // Named apart from the pack modal's 「更多」 KindMenu: both are declared in the same factory scope, and in r5 this one
 // (declared later) replaced it, so opening 「更多」 rendered it without `actions` (「actions is not iterable」).
 // only what concerns the whole view or the 差分 list — the picked 差分's own
-// picture is its tile's menu (no 「清除上传的头像」 here); destructive items sit after a separator and name what they delete.
+// picture is its tile's menu (no 「清除上传的头像」 here); destructive items are red (no separator above them, owner 12-20) and name what they delete.
 function FigureViewMenu({kind,isDefault,onDefault,extras=[],disabled}) {
   const view={live2d:'Live2D',spine:'Spine',sprite:(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"),avatar:(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像")}[kind],name=(isModelKind(kind)?(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"):view)+(globalThis.__dshTavernT?.("common.eddbcfbd") ?? " 操作");
   return h(Popover,{label:name,className:'ap-kind-menu-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:name,'aria-expanded':open,disabled,onClick:toggle}),
@@ -515,9 +515,8 @@ function FigureViewMenu({kind,isDefault,onDefault,extras=[],disabled}) {
       h('button',{type:'button',role:'menuitemradio','aria-checked':isDefault,className:'ap-menu-item ap-default-look',title:isDefault?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3f2f5d1a", { p0: view }) : ('舞台上默认用「'+view+'」显示这个人物')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a57148ca", { p0: view }) : ('舞台上默认改用「'+view+'」显示这个人物（缺少时依次退到立绘、头像）')),
           onClick:()=>{close();if(!isDefault)onDefault();}},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.d53171b0") ?? "设为默认外观")),isDefault&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))),
       // (variable bindings ui follow-up) an extra that does not apply right now stays listed, disabled, its reason as tooltip.
-      extras.map((a,i)=>[a.danger&&!extras[i-1]?.danger&&h('div',{key:a.label+':sep',className:'ap-menu-sep',role:'separator'}),
-        a.blocked?h(MenuItem,{key:a.label,disabled:true,danger:a.danger,title:a.blocked},h(Glyph,{name:a.icon}),h('span',null,a.menu||a.label)):
-        h(MenuItem,{key:a.label,danger:a.danger,title:a.title,onClick:()=>{close();a.onClick();}},h(Glyph,{name:a.icon}),h('span',null,a.menu||a.label))]))});
+      extras.map(a=>a.blocked?h(MenuItem,{key:a.label,disabled:true,danger:a.danger,title:a.blocked},h(Glyph,{name:a.icon}),h('span',null,a.menu||a.label)):
+        h(MenuItem,{key:a.label,danger:a.danger,title:a.title,onClick:()=>{close();a.onClick();}},h(Glyph,{name:a.icon}),h('span',null,a.menu||a.label))))});
 }
 // ---------- 调整图片 (v3.1, UI comment 8) ----------
 // The framer between picking a file and uploading it: an avatar frame is square, a sprite frame keeps the picture's own
@@ -677,7 +676,6 @@ function FigureStatePool({binding,pack,figure,outfit,manifest,state,writeOutfit,
           h('button',{type:'button',role:'menuitemradio','aria-checked':isPreview,className:'ap-menu-item',onClick:()=>{close();if(!isPreview)preview(id);}},
             h(Glyph,{name:'eye'}),h('span',{className:'ap-cell-menu-text'},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.e9b72e0d") ?? "设为预览图"))),isPreview&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))),
           uploadAvatar&&h(MenuItem,{onClick:()=>{close();avatarImage.current=id;avatarInput.current?.click?.();}},h(Glyph,{name:'upload'}),h('span',{className:'ap-cell-menu-text'},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.a8a9f567") ?? "上传头像…")))),
-          h('div',{className:'ap-menu-sep',role:'separator'}),
           h(MenuItem,{danger:true,disabled:pool.imageIds.length<2,title:pool.imageIds.length<2?(globalThis.__dshTavernT?.("assetPackFigureUi.5f868728") ?? "至少保留一张图"):undefined,onClick:()=>{close();askRemove(id,isPreview?(globalThis.__dshTavernT?.("assetPackFigureUi.81946fbf") ?? "预览图"):(globalThis.__dshTavernT?.("assetPackFigureUi.b2e4ff69") ?? "这张图"));}},
             h(Glyph,{name:'remove'}),h('span',{className:'ap-cell-menu-text'},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.cf8bd203") ?? "移出…")))));
         return h(EmotionCell,{key:id,className:'ap-emotion-cell','data-selected':isPreview||undefined,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.4bea0cbb", { p0: state.label, p1: name }) : (state.label+' '+name+' 操作')),content,
@@ -1231,7 +1229,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
         uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.d63db36c") ?? "替换为本地图片…")),cropItem]:
       [...basisRows,!noBasis&&item('spark',(globalThis.__dshTavernT?.("assetPackFigureUi.88422b28") ?? "生成…"),go(()=>openDialog(k,r.id,'gen')),{off:gate}),uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.79530bc2") ?? "上传图片…")),cropItem,standItem];
     const body=items.filter(Boolean);
-    return h('div',{className:'ap-cell-menu',onKeyDown:genMenuKeys},head,body,tail.length>0&&body.length>0&&h('div',{key:'sep',className:'ap-menu-sep',role:'separator'}),tail);
+    return h('div',{className:'ap-cell-menu',onKeyDown:genMenuKeys},head,body,tail);
   }:null;
   // a waiting picture is decided on its tile by 生图's ✕｜✓ pill (GenTileDecide), the menu's 采用 / 不要 stay.
   const decideFor=genView?(row,cell)=>h(GenTileDecide,{gen,cells:[cell],label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.28bf8467", { p0: row.label, p1: viewNoun }) : ('「'+row.label+'」新'+viewNoun)),id:row.id,run:runTile,acceptAll:acceptJobs}):null;

@@ -82,7 +82,6 @@ function TavernCardMenu({ card, actions, organization, close, detail }) {
     item((globalThis.__dshTavernT?.("cardActions.be8fccdd") ?? "另存副本"), () => actions.duplicate(card)),
     item(card.starred ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), () => organization.toggleStar(card)),
     actions.update ? item((globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"), () => actions.update(card)) : null,
-    h('div', { className: 'dsh-tavern-card-menu-divider', role: 'separator' }),
     item((globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), () => actions.remove(card), { danger: true }));
   return h(React.Fragment, null,
     item((globalThis.__dshTavernT?.("common.18889679") ?? "导出"), () => actions.exportCard(card)),
@@ -93,6 +92,5 @@ function TavernCardMenu({ card, actions, organization, close, detail }) {
     item(card.starred ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), () => organization.toggleStar(card)),
     actions.select ? item((globalThis.__dshTavernT?.("common.70b20820") ?? "选择"), () => actions.select(card.path)) : null,
     actions.update ? item((globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"), () => actions.update(card)) : null,
-    h('div', { className: 'dsh-tavern-card-menu-divider', role: 'separator' }),
     item((globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), () => actions.remove(card), { danger: true }));
 }

@@ -1349,7 +1349,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .ap-cg-tile-more .ap-glyph { width: 14px; height: 14px; }
 .ap-cg-menu { min-width: 150px; }
 .ap-cg-menu .fork-inline-option.is-danger { color: var(--ap-error, #d04848); }
-.ap-cg-menu-sep { display: block; height: 1px; margin: 4px 6px; background: var(--ap-border); }
 .ap-cg-variant-fields { margin-top: 12px; }
 .ap-cg-variant-fields > .fork-inline-field, .ap-cg-focus-fields > .fork-inline-field { --fork-inline-label-w: 6.5em; }
 .ap-cg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -2653,7 +2652,7 @@ body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"]
 .ap-popover-anchor { position: relative; display: inline-block; }
 /* useContextMenu: a long press opens the row's / tile's own menu, so it never starts the system's text selection or callout. */
 .ap-ui [data-hold-menu], .ap-ui [data-hold-menu] * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.ap-popover { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 200px; max-width: min(340px, 86vw); max-height: 320px; overflow: auto; padding: 4px;
+.ap-popover { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: max-content; max-width: min(340px, 86vw); max-height: 320px; overflow: auto; padding: 4px;
   border: .5px solid var(--ap-border-strong); border-radius: 10px; background: var(--fk-current-bgSolid, Canvas); color: var(--fk-current-fg, CanvasText); box-shadow: var(--fk-current-shadow); }
 .ap-ui .ap-menu-item { display: flex; justify-content: flex-start; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 6px; font-size: var(--fork-fs-body); }
 .ap-ui .ap-menu-item.is-danger { color: var(--ap-error); }
@@ -3884,7 +3883,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-select-bar:has(.ap-select-scope) .ap-select-count { flex: 0 1 auto; }
 .ap-ui .ap-select-bar button.ap-manage { flex: none; height: 28px; padding: 0 11px; white-space: nowrap; }
 .ap-copy-anchor { flex: none; }
-.ap-copy-anchor .ap-popover { min-width: 248px; max-height: 360px; }
+.ap-copy-anchor .ap-popover { max-height: 360px; }
 .ap-pack-right { min-width: 0; min-height: 0; overflow: auto; padding: 18px 24px 24px; }
 /* the one empty state of a list / grid / picker — centred in its column with room
  around it: a quiet icon in a soft disc, one line of body text, at most one quiet accent action. In a column it fills the
@@ -4466,7 +4465,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 /* The 差分 header's asset switch (模型 · 立绘 · 头像); an asset this outfit lacks reads lighter. */
 .ap-ui .ap-asset-kinds button { height: 28px; padding: 0 12px; font-size: var(--fork-fs-body); }
 .ap-ui .ap-asset-kinds button[data-empty]:not([aria-checked=true]) { color: var(--fork-ink-3, color-mix(in srgb, var(--fork-ink) 50%, transparent)); }
-.ap-kind-menu-anchor .ap-popover { min-width: 160px; }
 /* one add language — adding a new thing is a dashed outline in the geometry of what
    it adds, holding only a ＋ (the tooltip names it): the emotion ＋ face, the outfit ＋ tile, the 立绘 ＋ tile and the
    trigger-word ＋ chip (a model comes in through the 模型 view's 「导入模型」). The small accent upload badge is only for an
@@ -6199,7 +6197,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-fe-section.is-basic { margin-top: 4px; padding-top: 0; border-top: 0; }
 /* The name row: name · lamp · ⋯ — its right edge is the 服装 / 差分 rows' (lamp or switch, then ⋯). */
 .ap-title-tools { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
-.ap-figure-menu .ap-popover { min-width: 168px; }
 /* 形象色: the swatch only (the code is inside the picker). */
 .ap-ui button.ap-swatch-button.ap-swatch-only { padding: 0 8px 0 7px; }
 /* The asset actions on the preview card: the zoom cluster's own discs (button.ap-view-tool), on its top-right edge; a
