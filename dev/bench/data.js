@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797832895664,
+  "lastUpdate": 1797833314208,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1026,6 +1026,60 @@ window.BENCHMARK_DATA = {
             "value": 57.47,
             "unit": "MB",
             "extra": "min=54.7, max=57.63, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "committer": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "distinct": true,
+          "id": "117501554f7652a556cabc1b5a735fa7e93ebb99",
+          "message": "Bound concurrent large attachment decoding\n\nLimit large attachment reads to two active streams and remove canceled waiters before any file is opened. Fill one bounded buffer after the stream delivers enough data to avoid duplicating a full scan or reserving its budget when canceled early.",
+          "timestamp": "2026-12-21T14:04:41+08:00",
+          "tree_id": "0957dfde5ae830816715cf9b0dddf258b5704e62",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/117501554f7652a556cabc1b5a735fa7e93ebb99"
+        },
+        "date": 1797833312237,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 440,
+            "unit": "ms",
+            "extra": "min=424, max=504, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 4217,
+            "unit": "ms",
+            "extra": "min=3975, max=4588, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 475,
+            "unit": "ms",
+            "extra": "min=472, max=477, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 56.59,
+            "unit": "MB",
+            "extra": "min=53.07, max=56.74, runs=3"
           }
         ]
       }
