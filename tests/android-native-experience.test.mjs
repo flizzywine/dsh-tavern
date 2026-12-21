@@ -120,11 +120,13 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
     const javaFiles = [
       'AboutDialog.java',
       'DataRepair.java',
+      'FramePerformanceMonitor.java',
       'HapticSoundEngine.java',
       'LanProxy.java',
       'LiveStatusController.java',
       'MainActivity.java',
       'NativeAppBridge.java',
+      'PerfBenchmark.java',
       'SessionNotifier.java',
       'TarExtractor.java',
       'TavernService.java',
