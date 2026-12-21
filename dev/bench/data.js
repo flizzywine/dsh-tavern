@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797840751069,
+  "lastUpdate": 1797855204662,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1242,6 +1242,60 @@ window.BENCHMARK_DATA = {
             "value": 53.71,
             "unit": "MB",
             "extra": "min=53.02, max=56.7, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "47e08fdffd5b951d84d24c7cc2647304e86009f0",
+          "message": "chore(domain): update worldbook-prompt-layout.js and 3 other files (#2255)",
+          "timestamp": "2026-12-21T21:07:29+09:00",
+          "tree_id": "63e702654f065f78b89b7b976c30e247d6104c9a",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/47e08fdffd5b951d84d24c7cc2647304e86009f0"
+        },
+        "date": 1797855202953,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 400,
+            "unit": "ms",
+            "extra": "min=368, max=416, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2170,
+            "unit": "ms",
+            "extra": "min=2137, max=2217, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 486,
+            "unit": "ms",
+            "extra": "min=423, max=552, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 116.6,
+            "unit": "ms",
+            "extra": "min=16.7, max=133.3, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 57.15,
+            "unit": "MB",
+            "extra": "min=54.02, max=57.15, runs=3"
           }
         ]
       }
