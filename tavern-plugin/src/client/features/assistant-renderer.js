@@ -1189,7 +1189,6 @@
                 const greetingId = helper?.turnMessageIds?.[String(storyTurn)];
                 const openingNav = playView && settled && greetingId === 0 && helper?.openingHost
                     ? React.createElement(TavernOpeningNav, { sessionId: props.sessionId, opening: helper.openingHost, lifecycleRevision: Number(helper.lifecycleRevision) || 0 }) : null;
-                const stageEntry = playView && settled && greetingId === 0 ? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), React.createElement(GalStageOpeningEntry, { sessionId: props.sessionId })) : null;
                 const legacyGreeting = settled && !sessionTransitioning && greetingId === 0 && liveState.view?.tavernRuntimePolicy?.trustedCardMode !== false;
                 const greetingSource = helper?.messages?.[0]?.message || "";
                 // Recover messages staged by earlier system versions, independent
@@ -1204,6 +1203,8 @@
                 const body = playView && !waitingForHistory ? tavernTurnViewElement(turnView, { gameId: props.sessionId, turn: storyTurn, settled: settled, streaming: data.status === "running",
                     greeting: greetingId === 0, text: (data.blocks || []).filter(block => block && block.kind === "text").map(block => String(block.text || "")).join("\n"),
                     lines: bubbleCastLines(projection && projection.body) }, tavernBody) : tavernBody;
+                // The opening floor of a card played on the stage is its opening panel, the greeting inside (stage views.cjs OpeningEntry).
+                const floorBody = playView && settled && greetingId === 0 ? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), React.createElement(GalStageOpeningEntry, { sessionId: props.sessionId }, body), body) : body;
                 const refusalNotice = settled && !sessionTransitioning ? tavernModelRefusalNotice((data.blocks || []).filter(block => block && block.kind === "text").map(block => String(block.text || "")).join("\n")) : "";
                 const refusalNode = refusalNotice ? React.createElement("div", { className: "dsh-tavern-refusal-notice", role: "note" }, refusalNotice) : null;
 				// Plugin media without a found anchor goes after the text.
@@ -1221,7 +1222,7 @@
 					? React.createElement(TavernTurnReasoning, { key: "turn-reasoning", turn: turnRef, fallbackBlocks: data.blocks, streaming: data.status === "running" || Boolean(turnRef && turnRef.status !== "closed"),
 						reasoningView: liveState.view || currentView, depth: Math.max(0, roundDistance) })
 					: null;
-				return React.createElement("div", { ref:historyNode, className: "dsh-tavern-assistant", "data-streaming": data.status === "running" || undefined }, deletionNode, foldBack, modFloorNodes, turnReasoningNode, body, openingNav, stageEntry, gameSurface, refusalNode, pendingMessage, pluginMediaNode, illustrationDraft, pluginActions, mvuReceiptNode, inlineStatus);
+				return React.createElement("div", { ref:historyNode, className: "dsh-tavern-assistant", "data-streaming": data.status === "running" || undefined }, deletionNode, foldBack, modFloorNodes, turnReasoningNode, floorBody, openingNav, gameSurface, refusalNode, pendingMessage, pluginMediaNode, illustrationDraft, pluginActions, mvuReceiptNode, inlineStatus);
 			}
 			function TavernForkAssistantAction(props) {
 				const liveState = useScopedLiveTavernView(props.sessionId, String(props.messageId || ""), [["mode"], ["forkTurnsByMessageId", String(props.messageId || "")]]);
