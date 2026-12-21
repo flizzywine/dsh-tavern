@@ -5,6 +5,9 @@ import { createMvuWriteGate } from '../tavern-plugin/lib/domain/mvu-write-gate.j
 import { validateMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
 import { createTemplateHandlers } from '../tavern-plugin/lib/rpc/template.js'
+import { applyJsonChanges } from '../tavern-plugin/lib/domain/json-mutation.js'
+import { variableUpdateFor, variableUpdateText } from '../tavern-plugin/lib/domain/variable-update.js'
+import { MVU_HIDDEN_SENTINEL } from '../tavern-plugin/lib/domain/mvu-visibility.js'
 
 const start = { 仓库: { 箱数: 1, 件数: 6 }, 满载: false, 已解锁: false, 备注: '' }
 const count = { onPanelEdit: true, deps: ['/仓库/箱数'], compute: ({ get }) => get('/仓库/箱数') * 6 }
@@ -15,21 +18,31 @@ const rules = {
   '/已解锁': { deps: ['/满载'], compute: assert.fail }
 }
 
-function panel({ derived = rules, visibility, limits, controller = {}, patchChat } = {}) {
+function panel({ derived = rules, visibility, limits, controller = {}, patchChat, afterSave } = {}) {
   const floor = stat_data => ({ stat_data: structuredClone(stat_data), schema: {} })
   const chat = { id: 'chat', sessionId: 's', cardPath: 'example.json', mode: 'story', mvu: { enabled: true },
     _storageRevision: 2, tavernHelperLifecycleRevision: 0,
     messages: [{ role: 'assistant', turn: 1, swipeId: 0, variables: [floor(start)] }] }
   const resolveChat = async () => structuredClone(chat)
+  const writeChat = async value => {
+    for (const key of Object.keys(chat)) if (!Object.hasOwn(value, key)) delete chat[key]
+    Object.assign(chat, structuredClone(value))
+  }
   const gate = limits && createMvuWriteGate({ limits: validateMvuLimits({ ...start, $meta: { limits } }).normalized })
   const adapter = createTavernScriptHostAdapter({
-    resolveChat, writeChat: async value => Object.assign(chat, structuredClone(value)), patchChat,
+    resolveChat, writeChat, patchChat,
     readCard: async () => ({}), worldBooks: { bound: async () => null }, scriptDispatch: {},
     variableGate: async () => gate
   })
   const handlers = createTemplateHandlers({
     chatForSession: resolveChat, readCardExtensions: async () => ({ mvuVisibility: visibility }),
-    updateChat: async (_id, fn) => fn(chat), tavernScriptHostAdapter: adapter,
+    chatHeaderForSession: async () => ({ ...await resolveChat(), messages: [] }),
+    updateChat: async (_id, fn) => fn(chat),
+    tavernScriptHostAdapter: { async updateVariables(...args) {
+      const result = await adapter.updateVariables(...args)
+      await afterSave?.()
+      return result
+    } },
     mvuControllersFor: async () => [{
       owner: 'test', name: 'stock', derivedGraph: compileMvuDerivedGraph(derived),
       tick: assert.fail, modulate: assert.fail, derive: assert.fail, ...controller
@@ -40,7 +53,7 @@ function panel({ derived = rules, visibility, limits, controller = {}, patchChat
     sessionId: 's', option: { type: 'message', message_id: 0, swipe_id }, expectedLifecycleRevision: 0,
     variables: floor(data), variableUpdate: { afterTurn: 1, before: structuredClone(before) }
   })
-  return { saved, chat, edit, handlers }
+  return { saved, chat, edit, handlers, writeChat }
 }
 
 test('面板保存后按依赖顺序更新，返回实际值，不执行结算和未选用的剧情条件', async () => {
@@ -97,6 +110,57 @@ test('隐藏派生值在存档中更新，不进入编辑回包和下一轮提�
   assert.doesNotMatch(JSON.stringify([r, h.chat.variableUpdate]), /件数|12/)
 })
 
+test('保存后分开返回公开档位和编辑占位符，不返回隐藏原值', async () => {
+  const h = panel({ visibility: { '/仓库/件数': { mode: 'tiered', tiers: [[0, '低'], [10, '高']] } } })
+  const result = await h.edit(boxes(2))
+  assert.equal(h.saved().仓库.件数, 12)
+  assert.equal(result.displayData.仓库.件数, '高')
+  assert.equal(result.variables.stat_data.仓库.件数, MVU_HIDDEN_SENTINEL)
+  assert.doesNotMatch(JSON.stringify(result), /12/)
+  const edit = { ...result.variables.stat_data, 备注: '复核' }
+  assert.equal((await h.edit(edit, result.variables.stat_data)).updated, true)
+  assert.equal(h.saved().仓库.件数, 12)
+})
+
+for (const patch of [false, true]) {
+  test((patch ? '局部提交' : '整局保存') + '时先提交的请求后返回，正文提示仍与最新存档和可见性一致', async () => {
+    const firstCommitted = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    let saves = 0
+    const h = panel({
+      visibility: { '/仓库/件数': { mode: 'unlisted', revealWhen: { path: '/已解锁', equals: true } } },
+      controller: { hideCodeUpdatesFromForeground: false, foregroundVisible: ['/仓库/件数'] },
+      patchChat: patch ? async (id, revision, changes) => {
+        assert.equal(revision, h.chat._storageRevision)
+        const next = applyJsonChanges(h.chat, changes)
+        await h.writeChat({ ...next, _storageRevision: revision + 1 })
+        return { id, _storageRevision: revision + 1 }
+      } : undefined,
+      async afterSave() {
+        if (++saves !== 1) return
+        firstCommitted.resolve(structuredClone(h.chat.variableUpdate))
+        await release.promise
+      }
+    })
+    h.saved().已解锁 = true
+    const first = h.edit({ ...boxes(2), 已解锁: true })
+    const firstUpdate = await firstCommitted.promise
+    try {
+      await h.edit({ ...h.saved(), 仓库: { 箱数: 3, 件数: 12 }, 已解锁: false })
+    } finally {
+      release.resolve()
+      await first
+    }
+    assert.deepEqual(h.saved().仓库, { 箱数: 3, 件数: 18 })
+    const update = variableUpdateFor(h.chat)
+    assert.doesNotMatch(variableUpdateText(update), /件数|12|18/)
+    assert.deepEqual(update.changes.find(c => c.path.includes('箱数')), { path: ['仓库', '箱数'], from: 1, to: 3 })
+    assert.equal(firstUpdate.changes.find(c => c.path.includes('件数')).to, 12)
+    await h.edit({ ...start, 仓库: { 箱数: 1, 件数: 18 }, 已解锁: true })
+    assert.equal(h.chat.variableUpdate, undefined)
+  })
+}
+
 test('过期快照或候选回复不覆盖存档', async () => {
   const h = panel()
   await h.edit(boxes(2))
@@ -133,6 +197,19 @@ test('数组里的内部结果不随整组变更送入前台', async () => {
   await h.edit({ ...boxes(2), 清单: [{ 件数: 6 }] })
   assert.equal(h.saved().清单[0].件数, 12)
   assert.deepEqual(h.chat.variableUpdate.changes.map(c => c.path), [['仓库', '箱数']])
+})
+
+test('数组元素全部隐藏时，占位符仍可用于下一次编辑的基线', async () => {
+  const h = panel({ derived: { '/清单/0/件数': count }, visibility: { '/清单/*/件数': 'unlisted' } })
+  h.saved().清单 = [{ 件数: 6 }]
+  const before = { ...start, 清单: [MVU_HIDDEN_SENTINEL] }
+  const first = await h.edit({ ...boxes(2), 清单: before.清单 }, before)
+  assert.equal(first.updated, true)
+  assert.deepEqual(first.variables.stat_data.清单, before.清单)
+  const second = await h.edit({ ...boxes(3), 清单: before.清单 }, first.variables.stat_data)
+  assert.equal(second.updated, true)
+  assert.equal(h.saved().清单[0].件数, 18)
+  assert.doesNotMatch(JSON.stringify([second, h.chat.variableUpdate]), /12|18/)
 })
 
 test('结果必须是已存在的同类型数据，不能借数组长度删除条目', async () => {
@@ -174,6 +251,23 @@ test('提交版本冲突时不把计算结果套用到其他版本', async () =>
   assert.equal(attempts, 1)
   assert.deepEqual(h.saved(), start)
   assert.equal(h.chat.variableUpdate, undefined)
+})
+
+test('JSON 新增或删除字段时，提示与楼层写入同一份可序列化的变更', async () => {
+  const h = panel({ patchChat: async (id, revision, changes) => {
+    assert.deepEqual(JSON.parse(JSON.stringify(changes)), changes)
+    assert.ok(changes.some(c => c.path[0] === 'variableUpdate'))
+    assert.ok(changes.some(c => c.path[0] === 'messages'))
+    const next = applyJsonChanges(h.chat, changes)
+    await h.writeChat({ ...next, _storageRevision: revision + 1 })
+    return { id, _storageRevision: revision + 1 }
+  } })
+  const data = { ...start, 货位: '甲' }
+  delete data.备注
+  await h.edit(data)
+  const text = variableUpdateText(variableUpdateFor(h.chat))
+  assert.match(text, /货位：（无） → 甲/)
+  assert.match(text, /备注： → （无）/)
 })
 
 test('旧声明、脚本写入保持原行为，错误选项在注册时拒绝', async () => {

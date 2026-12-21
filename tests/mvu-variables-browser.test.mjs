@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { clientControls } from './fixtures/native-controls.mjs'
+import { MVU_HIDDEN_SENTINEL, maskMvuStatDataForDisplay, maskMvuStatDataForEditor } from '../tavern-plugin/lib/domain/mvu-visibility.js'
 
 // 真实 DOM 上的状态面板回归：展开、改字段、保存时只写当前楼层。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -35,8 +36,9 @@ const { createRoot } = loadPackage('react-dom/client')
 const act = React.act || loadPackage('react-dom/test-utils').act
 
 function panelFactory() {
-  const domain = readFileSync(path.join(root, 'tavern-plugin/lib/domain/mvu-variable-editor.js'), 'utf8')
-    .replace(/\r?\nexport \{[\s\S]*\}\r?\n?$/, '\n')
+  const domain = ['mvu-visibility.js', 'mvu-variable-editor.js'].map(file =>
+    readFileSync(path.join(root, 'tavern-plugin/lib/domain', file), 'utf8')
+      .replace(/\r?\nexport \{[\s\S]*\}\r?\n?$/, '\n')).join('\n')
   const panel = readFileSync(path.join(root, 'tavern-plugin/src/client/modules/mvu-variables.js'), 'utf8')
   const controls = clientControls(React)
   const factory = new Function('React', 'rpc', 'liveTavernView', ...Object.keys(controls), domain + '\n' + panel + '\nreturn { TavernMvuVariables };')
@@ -104,32 +106,87 @@ test('MVU 面板展开当前楼层、改字段并保留 schema', async () => {
   }
 })
 
-test('面板派生保存后，视图刷新前重开和连续保存都使用最新结果', async () => {
-  const calls = []
-  const { TavernMvuVariables } = panelFactory()(React, async (_method, args) => {
-    calls.push(args)
-    return { updated: true, panelDerived: true, variables: { stat_data: { ...args.variables.stat_data, 等级: 2 } } }
-  }, { invalidate() {} })
+async function openPanel(t, save, initial = view) {
+  const { TavernMvuVariables } = panelFactory()(React, (_method, args) => save(args), { invalidate() {} })
   const host = document.createElement('div')
   const root = createRoot(host)
+  t.after(() => act(async () => { root.unmount() }))
+  const render = (view, sessionId = 'game') => act(async () => { root.render(React.createElement(TavernMvuVariables, { sessionId, view })) })
   const click = pattern => act(async () => { Array.from(host.querySelectorAll('button')).find(b => pattern.test(b.textContent)).click() })
   const edit = value => act(async () => {
-    const input = host.querySelector('.dsh-mvu-field input')
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value)
+    const input = host.querySelector('textarea, .dsh-mvu-field input')
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, value)
     input.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
-  try {
-    await act(async () => { root.render(React.createElement(TavernMvuVariables, { sessionId: 'game', view })) })
-    await click(/MVU 变量/)
-    await edit('9')
-    await click(/^保存修改$/)
-    await click(/MVU 变量/)
-    await click(/MVU 变量/)
-    assert.match(host.textContent, /等级/)
-    await edit('8')
-    await click(/^保存修改$/)
-    assert.deepEqual(calls[1].variableUpdate.before, { 生命: 9, 背包: ['药'], 等级: 2 })
-  } finally {
-    await act(async () => { root.unmount() })
-  }
+  await render(initial)
+  await click(/MVU 变量/)
+  return { host, render, click, edit }
+}
+
+test('面板派生保存后，视图刷新前重开和连续保存都使用最新结果', async t => {
+  const calls = []
+  const { host, edit, click } = await openPanel(t, args => {
+    calls.push(args)
+    return { updated: true, variables: { stat_data: { ...args.variables.stat_data, 等级: 2 } } }
+  })
+  await edit('9')
+  await click(/^保存修改$/)
+  await click(/MVU 变量/)
+  await click(/MVU 变量/)
+  assert.match(host.textContent, /等级/)
+  await edit('8')
+  await click(/^保存修改$/)
+  assert.deepEqual(calls[1].variableUpdate.before, { 生命: 9, 背包: ['药'], 等级: 2 })
+})
+
+for (const tab of ['字段', 'JSON']) test(tab + '草稿遇到同楼外部保存时不能覆盖新值，还原后以新值为准', async t => {
+  const calls = []
+  const { host, render, edit, click } = await openPanel(t, args => { calls.push(args); return { updated: true } })
+  if (tab === 'JSON') await click(/^JSON$/)
+  await edit(tab === 'JSON' ? JSON.stringify({ 生命: 9, 背包: ['药'] }) : '9')
+  const newer = structuredClone(view)
+  newer.tavernHelper.messages[1].variables.stat_data.背包 = ['药', '书']
+  await render(newer)
+  await click(/^保存修改$/)
+  assert.equal(calls.length, 0)
+  assert.match(host.textContent, /变量未保存/)
+  await click(/^还原$/)
+  await edit(tab === 'JSON' ? JSON.stringify({ 生命: 8, 背包: ['药', '书'] }) : '8')
+  await click(/^保存修改$/)
+  assert.deepEqual(calls[0].variableUpdate.before, newer.tavernHelper.messages[1].variables.stat_data)
+  assert.deepEqual(calls[0].variables.stat_data.背包, ['药', '书'])
+})
+
+test('保存后立即显示新档位，切换 JSON 或重新展开都不显示隐藏数值', async t => {
+  const initial = structuredClone(view)
+  const rules = initial.mvuVisibility = { '/状态/进度': { mode: 'tiered', tiers: [[0, '起步'], [60, '熟练']] } }
+  initial.tavernHelper.messages[1].variables.stat_data.状态 = { 进度: 31 }
+  const saved = { 生命: 9, 背包: ['药'], 状态: { 进度: 87 } }
+  const { host, edit, click } = await openPanel(t, () => ({
+    updated: true, variables: { stat_data: maskMvuStatDataForEditor(saved, rules) },
+    displayData: maskMvuStatDataForDisplay(saved, rules)
+  }), initial)
+  assert.match(host.textContent, /🔒 起步/)
+  await edit('9')
+  await click(/^保存修改$/)
+  assert.match(host.textContent, /🔒 熟练/)
+  await click(/^JSON$/)
+  assert.equal(JSON.parse(host.querySelector('textarea').value).状态.进度, MVU_HIDDEN_SENTINEL)
+  await click(/^字段$/)
+  await click(/MVU 变量/)
+  await click(/MVU 变量/)
+  assert.match(host.textContent, /🔒 熟练/)
+  assert.doesNotMatch(host.textContent, /31|87|未知/)
+})
+
+for (const session of ['game', 'other']) test('保存期间视图更新，迟到回包不覆盖' + (session === 'game' ? '新版本' : '其他会话'), async t => {
+  let resolve
+  const { host, render, edit, click } = await openPanel(t, () => new Promise(done => { resolve = done }))
+  await edit('9')
+  await click(/^保存修改$/)
+  const newer = structuredClone(view)
+  newer.tavernHelper.messages[1].variables.stat_data.生命 = 17
+  await render(newer, session)
+  await act(async () => { resolve({ updated: true, variables: { stat_data: { 生命: 9 } } }) })
+  assert.equal(host.querySelector('input').value, '17')
 })

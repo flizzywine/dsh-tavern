@@ -1,9 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
+import { normalizeJsonCopy } from './copy-json-tree.js'
 import { classificationPointerSegments, normalizeMvuClassificationPointer } from './mvu-classification.js'
 import { compileMergedMvuDerivedGraph } from './mvu-derived-graph.js'
 import { isUpdateHiddenFromForeground } from './mvu-foreground-visibility.js'
-import { matchMvuVisibilityRule } from './mvu-visibility.js'
+import { hasMvuVisibilityRules, maskMvuStatDataForEditor, matchMvuVisibilityRule, MVU_HIDDEN_SENTINEL, restoreHiddenMvuStatData } from './mvu-visibility.js'
 import { admitMvuWrite } from './mvu-write-gate.js'
+import { diffStatData, mergeVariableUpdate } from './variable-update.js'
 
 function scalar(value) {
   return typeof value === 'boolean' || typeof value === 'string' || Number.isFinite(value)
@@ -40,15 +42,43 @@ export function panelDerivedNodes(controllers) {
   }
 }
 
+// A fully unlisted object in an array is represented by a single placeholder even
+// when the visibility rules only name its children. Restore it at the same index.
+export function restorePanelSnapshots(panel, current, draft) {
+  if (!hasMvuVisibilityRules(panel.visibility)) return draft
+  const masked = maskMvuStatDataForEditor(current, panel.visibility)
+  function restoreRows(node, stored, view) {
+    if (!node || !view || typeof node !== 'object' || typeof view !== 'object') return
+    for (const key of Object.keys(view)) {
+      if (!Object.hasOwn(node, key)) continue
+      if (Array.isArray(view) && view[key] === MVU_HIDDEN_SENTINEL && typeof stored[key] === 'object') node[key] = structuredClone(stored[key])
+      else restoreRows(node[key], stored[key], view[key])
+    }
+  }
+  function restore(data) {
+    const restored = restoreHiddenMvuStatData(data, current, panel.visibility, { lockHidden: true })
+    restoreRows(restored, current, masked)
+    return restored
+  }
+  panel.before = restore(panel.before)
+  return restore(draft)
+}
+
 // A pending change may span several saves. Arrays and newly added objects travel as a whole.
-export function panelChangeFilter(policy, visibility, before, after) {
+export function pendingPanelUpdate(previous, afterTurn, { policy, visibility, before }, after) {
+  const next = mergeVariableUpdate(previous, { afterTurn, changes: diffStatData(before, after) })
+  if (!next) return null
   function visible(path, value) {
     if (isUpdateHiddenFromForeground(policy, path, before) || isUpdateHiddenFromForeground(policy, path, after) ||
       matchMvuVisibilityRule(visibility, path, before) || matchMvuVisibilityRule(visibility, path, after)) return false
     return !value || typeof value !== 'object' ||
       Object.entries(value).every(([key, child]) => visible([...path, key], child))
   }
-  return ({ path, from, to }) => visible(path, from) && visible(path, to)
+  next.changes = next.changes.filter(({ path, from, to }) => {
+    const current = path.reduce((value, key) => value != null && Object.hasOwn(value, key) ? value[key] : undefined, after)
+    return isDeepStrictEqual(current, to) && visible(path, from) && visible(path, to)
+  })
+  return next.changes.length ? normalizeJsonCopy(next) : null
 }
 
 // Only declared scalar inputs are available here. No turn, history, random source or action hooks.

@@ -3,7 +3,7 @@ import { acknowledgeCommittedWrite } from './commit-recovery.js'
 import { assertNativeWorldbook, mergeWorldbookWrite, nativeWorldbookChange, worldbookSourceKey, worldbookWriteIntent, worldbookWriteKey } from './worldbook-write.js'
 import { createMvuSettlementTransactions, mutationIsCurrent } from './mvu-settlement-transactions.js'
 import { admitMvuWrite } from './mvu-write-gate.js'
-import { derivePanelEdit } from './mvu-panel-derived.js'
+import { derivePanelEdit, pendingPanelUpdate, restorePanelSnapshots } from './mvu-panel-derived.js'
 import { applyRegexOverrides } from './regex-manager.js'
 import { templateStateFields } from './template-window-reader.js'
 import { createScopedMessages } from './scoped-messages.js'
@@ -242,7 +242,7 @@ export function createTavernScriptHostAdapter(options = {}) {
   async function updateVariables(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, source = 'script', panelEdit) {
     const admitted = { panelEdit: source === 'panel' ? panelEdit : undefined }
     const result = await serializeMutation('chat:' + sessionId, () =>
-      updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, true, source, admitted)
+      updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, !admitted.panelEdit, source, admitted)
     )
     if (admitted.panelEdit) return result
     return admitted.clamped?.length && result?.updated ? { ...result, variables: admitted.variables, clamped: admitted.clamped } : result
@@ -305,14 +305,18 @@ export function createTavernScriptHostAdapter(options = {}) {
     const chat = scoped?.chat || resourceHeader?.chat || await mutationChat(sessionId, eventId)
     await assertScriptEnabled(chat)
     if (admitted.panelEdit) {
+      const panel = admitted.panelEdit
       const message = chat.messages?.[option.message_id]
       const current = variablesBefore(chat, option)
-      if (settlement.has(str(sessionId)) || option.localMutation !== undefined || chat.id !== admitted.panelEdit.chatId ||
-        message?.role !== 'assistant' || (message.swipeId ?? 0) !== option.swipe_id ||
-        !isDeepStrictEqual(current?.stat_data, admitted.panelEdit.before)) {
+      if (settlement.has(str(sessionId)) || option.localMutation !== undefined || chat.id !== panel.chatId ||
+        (panel.revision !== undefined && chat._storageRevision !== panel.revision) ||
+        message?.role !== 'assistant' || (message.swipeId ?? 0) !== option.swipe_id || !current?.stat_data) {
         return { updated: false, stale: true }
       }
-      variables = { ...current, stat_data: variables.stat_data }
+      // Header reads have no floors. Restore both snapshots from the same authoritative swipe.
+      const stat_data = restorePanelSnapshots(panel, current.stat_data, variables.stat_data)
+      if (!isDeepStrictEqual(current.stat_data, panel.before)) return { updated: false, stale: true }
+      variables = { ...current, stat_data }
     }
     if (scoped && settlement.has(str(sessionId))) {
       return updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, false, source, admitted)
@@ -356,6 +360,14 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     const updated = replaceTavernHelperVariables(chat, { option, variables })
     const startApplied = layOpeningStartValues(chat, updated)
+    // Commit the pending prompt in the same revision as its floor, before another editor can save.
+    const previousUpdate = chat.variableUpdate
+    if (admitted.panelEdit) {
+      variables = variablesBefore(chat, option)
+      const next = pendingPanelUpdate(previousUpdate, chat.messages[updated.messageId].turn, admitted.panelEdit, variables.stat_data)
+      if (next) chat.variableUpdate = next
+      else delete chat.variableUpdate
+    }
     const beforeOpening = chat.mvu?.openingInitialization
     const initializedChat = updated.type === 'chat' && !chat.messages?.length
       && chat.mvu?.owner === 'official' && isOfficialMvuData(chat.variables)
@@ -366,6 +378,10 @@ export function createTavernScriptHostAdapter(options = {}) {
     const outcome = await withConflictFallback(sessionId, expectedLifecycleRevision, async () => {
       if (!canPatch) { await options.writeChat(chat, { source: 'tavern-helper.variables' }); return null }
       const changes = variableChanges(updated, before, row ?? chat)
+      if (admitted.panelEdit && !isDeepStrictEqual(previousUpdate, chat.variableUpdate)) {
+        changes.push(chat.variableUpdate ? { op: 'set', path: ['variableUpdate'], value: chat.variableUpdate }
+          : { op: 'delete', path: ['variableUpdate'] })
+      }
       const openingChange = initializedChat ? [{ op: 'set', path: ['mvu', 'openingInitialization'], value: chat.mvu.openingInitialization }] : []
       const startChange = startApplied ? [{ op: 'delete', path: ['mvu', 'openingStartVariables'] }] : []
       const metadata = patchMetadata('tavern-helper.variables', sessionId, eventId, variableConflict)
@@ -427,11 +443,11 @@ export function createTavernScriptHostAdapter(options = {}) {
   async function admitHostVariables(chat, option, variables, source, before = variablesBefore(chat, option), admitted = {}) {
     if (!variables?.stat_data || (option?.type && !['message', 'chat'].includes(option.type)) || option?.localMutation !== undefined) return variables
     const gate = await options.variableGate?.(chat)
-    if (!gate && !admitted.panelEdit) return variables
+    if (!gate && !admitted.panelEdit?.nodes.length) return variables
     const from = source === 'script' && (chat.messages?.length ?? 0) <= 1 ? 'opening' : source
     try {
       let checked = admitMvuWrite(gate, { source: from, before, after: variables })
-      if (admitted.panelEdit) checked = derivePanelEdit(admitted.panelEdit.nodes, gate, before, checked)
+      if (admitted.panelEdit?.nodes.length) checked = derivePanelEdit(admitted.panelEdit.nodes, gate, before, checked)
       if (checked.clamped.length) {
         admitted.clamped = [...(admitted.clamped || []), ...checked.clamped]
         await options.diagnostics?.record(chat.sessionId, { stage: 'variable-write-clamped', source: from, clamped: checked.clamped })
