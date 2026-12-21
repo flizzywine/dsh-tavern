@@ -1197,6 +1197,7 @@ function beginStroke(event: PointerEvent): boolean {
     strokeMode = 'pending'
   }
   trackingPointer = event.pointerId
+  strokeDirectionRtl = null
   tracking = false
   startX = event.clientX
   startY = event.clientY
@@ -1211,7 +1212,7 @@ function beginStroke(event: PointerEvent): boolean {
  * further preventDefault). Once locked the axis never re-decides — matching
  * MUI's UNCERTAINTY_THRESHOLD semantics.
  */
-function tryLock(event: PointerEvent, rtl: boolean): boolean {
+function tryLock(event: PointerEvent, direction: () => boolean): boolean {
   const dx = event.clientX - startX
   const dy = event.clientY - startY
   if (Math.max(Math.abs(dx), Math.abs(dy)) < LOCK_PX) return false
@@ -1231,6 +1232,8 @@ function tryLock(event: PointerEvent, rtl: boolean): boolean {
   tracking = true
   strokePhone = window.matchMedia(PHONE_DRAWER_QUERY).matches
   lockDrawerOpen = drawerOpen()
+  // 只有真正锁轴后才需要阅读方向（竖直滑动在上面已经早退，不付样式重算）。
+  const rtl = direction()
   // Closed-state strokes were never routed to a family (issue #268): the
   // direction that decides it is known only here. RTL mirrors the raw delta
   // exactly like both classifiers do, so the family and the verdict always
@@ -1458,7 +1461,6 @@ function reset(): void {
   trackingPointer = 0
   tracking = false
   strokePhone = false
-  strokeDirectionRtl = null
   samples = []
   strokeMode = 'drawer'
   lockFilesOpen = false
@@ -1508,6 +1510,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       // recreates exactly the trap #45 reported. Hand the whole interaction
       // back instead.
       if (trackingPointer !== 0 && trackingPointer !== event.pointerId) {
+        unbindTouchMove()
         abortStroke(ctx)
         return
       }
@@ -1535,7 +1538,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
           reset()
           return
         }
-        if (tryLock(event, strokeDirection())) {
+        if (tryLock(event, strokeDirection)) {
           bindTouchMove()
           pushSample(event)
           applyFollow(ctx, event.clientX - startX, event.clientY - startY)

@@ -7667,6 +7667,9 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
    · 弹层宿主（aria-haspopup / aria-expanded）不缩放：scale 非 none 会成为
      position:fixed 后代的包含块，它们的浮层会跳位；
    · 拖拽面（ap-still-canvas / ap-framer-stage）不参与：拖拽中不该有按压态；
+   · 祖先容器在子元素被按下时不缩放（:not(:has(...))，列出具体可点类型）：
+     否则 row + 内部 switch/label 会叠乘缩放；由最内层可点元素承担一次缩放。
+     （Chromium 里 :has(:active) 的通用写法不匹配，必须带具体元素/类名。）
    · 减少动态沿用全应用唯一事实源 :root[data-dsh-motion="reduced"]（缩放归 none，
      只留底色）。 */
 :root {
@@ -7689,7 +7692,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
     .dsh-wbd-entry-row,
     .dsh-tavern-wbsw-switch,
     .dsh-tavern-wbsw-row
-  ):where(:active):where(:not([aria-haspopup], [aria-expanded], .ap-still-canvas, .ap-framer-stage)) {
+  ):where(:active):where(:not([aria-haspopup], [aria-expanded], .ap-still-canvas, .ap-framer-stage)):where(:not(:has(button:active, input:active, label:active, a[href]:active, summary:active, [role="button"]:active, [role="switch"]:active, [role="checkbox"]:active, [role="radio"]:active, [role="option"]:active, [role="tab"]:active, [role="treeitem"]:active, [role="menuitem"]:active, [role="menuitemradio"]:active, .dsh-tavern-wbsw-switch:active))) {
     box-shadow: inset 0 0 0 100vmax var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 8%, transparent));
     scale: var(--dsh-tavern-press-scale);
     transition: scale 90ms cubic-bezier(0, 0, .2, 1);

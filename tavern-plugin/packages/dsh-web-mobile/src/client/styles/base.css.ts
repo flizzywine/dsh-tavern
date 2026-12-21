@@ -13,46 +13,46 @@ export const BASE_CSS = `
    single source of truth :root[data-dsh-motion="reduced"] (written by
    src/client/gal-stage.js:80-81, exposed as window.__dshTavernMotion). */
 :root {
-  --dsh-m-dur-press: 90ms;
-  --dsh-m-dur-instant: var(--dsh-motion-dur-instant, 120ms);
-  --dsh-m-dur-fast: var(--dsh-motion-dur-fast, 160ms);
-  --dsh-m-dur-base: var(--dsh-motion-dur-normal, 240ms);
-  --dsh-m-dur-slow: 280ms;
-  --dsh-m-dur-sheet-in: 380ms;
-  --dsh-m-dur-sheet-out: 260ms;
-  --dsh-m-ease-standard: var(--dsh-motion-ease-inout, cubic-bezier(.4, 0, .2, 1));
-  --dsh-m-ease-decel: cubic-bezier(0, 0, .2, 1);
-  --dsh-m-ease-glide: cubic-bezier(.32, .72, 0, 1);
-  --dsh-m-press-scale: .97;
-  --dsh-m-press-scale-icon: .94;
-  --dsh-m-press-scale-row: .985;
-  --dsh-m-tap-min: 44px;
+  --dsh-ui-motion-dur-press: 90ms;
+  --dsh-ui-motion-dur-instant: var(--dsh-motion-dur-instant, 120ms);
+  --dsh-ui-motion-dur-fast: var(--dsh-motion-dur-fast, 160ms);
+  --dsh-ui-motion-dur-base: var(--dsh-motion-dur-normal, 240ms);
+  --dsh-ui-motion-dur-slow: 280ms;
+  --dsh-ui-motion-dur-sheet-in: 380ms;
+  --dsh-ui-motion-dur-sheet-out: 260ms;
+  --dsh-ui-motion-ease-standard: var(--dsh-motion-ease-inout, cubic-bezier(.4, 0, .2, 1));
+  --dsh-ui-motion-ease-decel: cubic-bezier(0, 0, .2, 1);
+  --dsh-ui-motion-ease-glide: cubic-bezier(.32, .72, 0, 1);
+  --dsh-ui-motion-press-scale: .97;
+  --dsh-ui-motion-press-scale-icon: .94;
+  --dsh-ui-motion-press-scale-row: .985;
+  --dsh-ui-motion-tap-min: 44px;
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dsh-m-dur-press: 0ms;
-    --dsh-m-dur-instant: 0ms;
-    --dsh-m-dur-fast: 0ms;
-    --dsh-m-dur-base: 0ms;
-    --dsh-m-dur-slow: 0ms;
-    --dsh-m-dur-sheet-in: 0ms;
-    --dsh-m-dur-sheet-out: 0ms;
-    --dsh-m-press-scale: 1;
-    --dsh-m-press-scale-icon: 1;
-    --dsh-m-press-scale-row: 1;
+    --dsh-ui-motion-dur-press: 0ms;
+    --dsh-ui-motion-dur-instant: 0ms;
+    --dsh-ui-motion-dur-fast: 0ms;
+    --dsh-ui-motion-dur-base: 0ms;
+    --dsh-ui-motion-dur-slow: 0ms;
+    --dsh-ui-motion-dur-sheet-in: 0ms;
+    --dsh-ui-motion-dur-sheet-out: 0ms;
+    --dsh-ui-motion-press-scale: 1;
+    --dsh-ui-motion-press-scale-icon: 1;
+    --dsh-ui-motion-press-scale-row: 1;
   }
 }
 :root[data-dsh-motion="reduced"] {
-  --dsh-m-dur-press: 0ms;
-  --dsh-m-dur-instant: 0ms;
-  --dsh-m-dur-fast: 0ms;
-  --dsh-m-dur-base: 0ms;
-  --dsh-m-dur-slow: 0ms;
-  --dsh-m-dur-sheet-in: 0ms;
-  --dsh-m-dur-sheet-out: 0ms;
-  --dsh-m-press-scale: 1;
-  --dsh-m-press-scale-icon: 1;
-  --dsh-m-press-scale-row: 1;
+  --dsh-ui-motion-dur-press: 0ms;
+  --dsh-ui-motion-dur-instant: 0ms;
+  --dsh-ui-motion-dur-fast: 0ms;
+  --dsh-ui-motion-dur-base: 0ms;
+  --dsh-ui-motion-dur-slow: 0ms;
+  --dsh-ui-motion-dur-sheet-in: 0ms;
+  --dsh-ui-motion-dur-sheet-out: 0ms;
+  --dsh-ui-motion-press-scale: 1;
+  --dsh-ui-motion-press-scale-icon: 1;
+  --dsh-ui-motion-press-scale-row: 1;
 }
 
 /* ---------- base control styles (rendered at any width, hidden where unused) ---------- */
@@ -264,19 +264,24 @@ export const BASE_CSS = `
          composited property, so the old .12s fade cost a repaint of the whole
          box on every release. The scale carries the motion instead. */
       box-shadow: inset 0 0 0 100vmax var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 8%, transparent));
-      scale: var(--dsh-m-press-scale);
-      transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
+      scale: var(--dsh-ui-motion-press-scale);
+      transition: scale var(--dsh-ui-motion-dur-press) var(--dsh-ui-motion-ease-decel);
     }
     /* Rows and menu items are wide — the full .97 reads as a jump on a
        full-width row, so they take the lighter row scale (dsh-go uses .985
        for its session rows). */
     :where([role="treeitem"], [role="option"], [role="menuitem"], [role="menuitemradio"]):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
-      scale: var(--dsh-m-press-scale-row);
+      scale: var(--dsh-ui-motion-press-scale-row);
+    }
+    /* 嵌套按压：行里已有可点元素被按下时，行自己不再缩放（否则父子 scale
+       叠乘）。Chromium 里 :has(:active) 的通用写法不匹配，列出具体类型。 */
+    :where([role="treeitem"], [role="option"], [role="menuitem"], [role="menuitemradio"]):where(:active):where(:has(button:active, input:active, label:active, a[href]:active, summary:active, [role="button"]:active, [role="switch"]:active, [role="checkbox"]:active, [role="radio"]:active, [role="option"]:active, [role="tab"]:active, [role="treeitem"]:active, [role="menuitem"]:active, [role="menuitemradio"]:active, [tabindex]:not([tabindex="-1"]):active)) {
+      scale: 1;
     }
     /* Icon-only buttons (a lone svg child, or a button that carries only an
        aria-label) shrink a touch more — they have no other moving part. */
     :where(button:has(> svg:only-child), button[aria-label]:not(:has(> span, > div))):where(:active):where(:not(:disabled, [aria-disabled="true"])) {
-      scale: var(--dsh-m-press-scale-icon);
+      scale: var(--dsh-ui-motion-press-scale-icon);
     }
     /* Popover hosts keep their geometry: a non-none scale gives
        position:fixed descendants a new containing block, and the host hangs
@@ -329,12 +334,12 @@ export const BASE_CSS = `
   cursor: pointer;
   box-shadow: 0 2px 12px rgba(0, 0, 0, .18);
   -webkit-tap-highlight-color: transparent;
-  transition: scale var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
+  transition: scale var(--dsh-ui-motion-dur-instant) var(--dsh-ui-motion-ease-standard);
 }
 /* 按压反馈（2026-12）：FAB 之前只有 :hover，手机上等于完全没反馈。 */
 [data-mobile-nav="fab"]:active {
-  scale: var(--dsh-m-press-scale-icon);
-  transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
+  scale: var(--dsh-ui-motion-press-scale-icon);
+  transition: scale var(--dsh-ui-motion-dur-press) var(--dsh-ui-motion-ease-decel);
 }
 /* 44px 热区：38×38 的悬浮球外扩 3px。 */
 [data-mobile-nav="fab"]::after {
@@ -364,7 +369,7 @@ export const BASE_CSS = `
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--dsh-m-dur-base) var(--dsh-m-ease-standard), transform var(--dsh-m-dur-base) var(--dsh-m-ease-standard);
+  transition: opacity var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard), transform var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard);
 }
 [data-mobile-nav="chat-jump"][data-mobile-nav-available] {
   visibility: visible;
@@ -468,7 +473,7 @@ html [data-mobile-nav="frame"]::after {
   z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
-  transition: opacity var(--dsh-m-dur-slow) var(--dsh-m-ease-standard);
+  transition: opacity var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard);
   pointer-events: none;
 }
 html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {

@@ -211,7 +211,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
        backdrop z in base.css. */
     z-index: var(--dsh-z-drawer, 1300) !important;
     transform: translateX(-110%);
-    transition: transform var(--dsh-m-dur-slow) var(--dsh-m-ease-glide);
+    transition: transform var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-glide);
     /* Keep the drawer's own content below the status bar / notch and above
        the bottom navigation bar / gesture bar: the drawer spans the full frame
        height (its absolute containing block is the frame's padding box, so the
@@ -446,7 +446,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
       --mobile-drawer-width: 80vw;
       --mobile-drawer-duration: .28s;
       --mobile-drawer-side: 1;
-      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--dsh-m-ease-glide);
+      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--dsh-ui-motion-ease-glide);
       /* Visual hierarchy (spec 2026-11-28 visual-hierarchy-design): the black
          scrim that used to press the whole main session dark is replaced by a
          light veil so the session reads as faded, not blacked out. The veil
@@ -596,7 +596,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
   }
   :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
-      transition: none !important;
+      transition: none;
     }
 
 
@@ -2355,7 +2355,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
          entrance instead. */
       flex-direction: column !important;
       border-radius: 14px !important;
-      animation: dsh-web-mobile-sheet-in var(--dsh-m-dur-fast) var(--dsh-m-ease-decel);
+      animation: dsh-web-mobile-sheet-in var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel);
     }
   }
   /* --- 手机档设置全屏（≤767 + coarse，2026-11-05 owner 真机反馈「像另一个界面、不好看」）---
@@ -2378,7 +2378,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      选择器只锚宿主自己的 data-shortcut-modal="settings"，不动上面那条 :is() 的形状。 */
   @media (max-width: 767px) and (pointer: coarse) {
     [aria-modal="true"][data-shortcut-modal="settings"] > * {
-      animation: dsh-web-mobile-content-rise var(--dsh-m-dur-fast) var(--dsh-m-ease-decel) backwards;
+      animation: dsh-web-mobile-content-rise var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel) backwards;
     }
     [aria-modal="true"][data-shortcut-modal="settings"] {
       max-width: none !important;
@@ -2413,7 +2413,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      fade never ran once (issue: settings mask, found 2026-09-27 and 2026-10-10).
      scripts/css-structure-check.mjs now fails the build on nested :has(). */
   :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
-    animation: dsh-web-mobile-fade var(--dsh-m-dur-fast) var(--dsh-m-ease-decel);
+    animation: dsh-web-mobile-fade var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel);
   }
   @media (prefers-reduced-motion: reduce) {
     [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
@@ -2423,7 +2423,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   }
   :root[data-dsh-motion="reduced"] [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
 :root[data-dsh-motion="reduced"] :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
-      animation: none !important;
+      animation: none;
     }
 
   /* The export dialog (not the settings sheet) must never overflow the
@@ -2729,13 +2729,13 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     from { opacity: 0; transform: translateX(-14px); }
   }
   [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > * {
-    animation: dsh-web-mobile-panel-in var(--dsh-m-dur-slow) var(--dsh-m-ease-decel) backwards;
+    animation: dsh-web-mobile-panel-in var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-decel) backwards;
   }
   [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
     /* ease-out rather than the shared in-out curve: the panel vanishes and the
        conversation appears on the same frame, so the fade has to come up fast
        or the first frames read as a flash of empty background. */
-    animation: dsh-web-mobile-panel-reveal var(--dsh-m-dur-fast) var(--dsh-m-ease-decel) backwards;
+    animation: dsh-web-mobile-panel-reveal var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel) backwards;
   }
   /* ---------- 面板进出：从侧面滑出 / 从原路滑回（2026-10-07 店主两轮报障） ----------
      ① 第一轮：「退出的时候看着跟掉帧一样，直接回到聊天界面」—— 逐帧实测（390×844，插件页）：
@@ -2754,7 +2754,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);
-    animation: dsh-web-mobile-panel-ghost-out var(--dsh-m-dur-slow) var(--dsh-m-ease-standard) both;
+    animation: dsh-web-mobile-panel-ghost-out var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard) both;
   }
   [data-mobile-nav="panel-ghost"] > * {
     width: 100%;
@@ -2807,7 +2807,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
   :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > *,
 :root[data-dsh-motion="reduced"] [data-mobile-nav="panel-ghost"],
 :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
-      animation: none !important;
+      animation: none;
     }
 
 
@@ -2866,7 +2866,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      svg:last-of-type 取 chip 里最后一个 svg（下拉箭头）；只有一个 svg 时同样命中。
      时长 .12s 与子代理 chip 自带的 transition 一致，两个 v 观感统一。 */
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
-    transition: transform var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
+    transition: transform var(--dsh-ui-motion-dur-instant) var(--dsh-ui-motion-ease-standard);
   }
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"][aria-expanded="true"] > svg:last-of-type {
     transform: rotate(180deg) !important;
@@ -2877,7 +2877,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
     }
   }
   :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
-      transition: none !important;
+      transition: none;
     }
 
   /* ② 真·手机档（CSS 宽 ≤ 767px）才生效的调优值。 */
@@ -2924,27 +2924,26 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      @media (min-width:1024px) and (pointer:coarse)），但那条只覆盖 ≥1024：
      手机档（≤767）与平板竖屏（768-1023）都还是 16×16，其中平板竖屏连可见性
      都没有（宿主只在 :hover / menuOpen 显示 _rowActions，而触屏没有 hover）。
-     这里按 MOBILE_QUERY 统一口径：行抬到 44px、按钮盒 40×40、图标仍是 16px。 */
-  @media (max-width: 1023px) and (pointer: coarse) {
-    [data-mobile-nav="frame"] [class*="sessionRow"] {
-      min-height: 44px !important;
-    }
-    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] {
-      display: inline-flex !important;
-      gap: 4px !important;
-    }
-    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] button,
-    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] [role="button"] {
-      width: 40px !important;
-      height: 40px !important;
-      min-width: 40px !important;
-      min-height: 40px !important;
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      padding: 0 !important;
-      border-radius: 10px;
-    }
+     这里按 MOBILE_QUERY 统一口径：行抬到 44px、按钮盒 40×40、图标仍是 16px。
+     可见性由上面的 frame 作用域规则负责；本块在同一个外层媒体查询里，不再重复
+     媒体条件，也不加 !important（选择器特异度已高于宿主规则）。 */
+  [data-mobile-nav="frame"] [class*="sessionRow"] {
+    min-height: 44px;
+  }
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] {
+    gap: 4px;
+  }
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] button,
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] [role="button"] {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
   }
 
   /* ---------- 提问卡（ask-user）头部按钮热区（issue #140） ----------

@@ -147,7 +147,7 @@ export function installChatJump(ctx: ClientContext): void {
     // 只在停下来后量一次，位置与显隐都不会错过（cluster 是侧边四键，晚一帧无感）。
     let measureTimer = 0
     const scheduleMeasure = (): void => {
-      if (measureTimer !== 0) return
+      if (measureTimer !== 0) window.clearTimeout(measureTimer)
       measureTimer = window.setTimeout(() => {
         measureTimer = 0
         measure()
@@ -156,7 +156,13 @@ export function installChatJump(ctx: ClientContext): void {
     const resize = new ResizeObserver((entries) => {
       const onlyFlow = entries.length > 0 && entries.every((entry) => entry.target === flow)
       if (onlyFlow) {
-        applyFits(fitsNow())
+        const fits = fitsNow()
+        const wasAvailable = cluster?.hasAttribute('data-mobile-nav-available') === true
+        applyFits(fits)
+        // 短会话挂载时 fits=false，measure() 在写 top 前就返回了。流式输出把
+        // flow 撑到能放下四颗键时，这里只走轻路径不会写 top；补一次整量，
+        // 否则第一次上滑显示出来的 cluster 仍是 top:auto 的静态位置。
+        if (fits && !wasAvailable) measure()
         return
       }
       scheduleMeasure()

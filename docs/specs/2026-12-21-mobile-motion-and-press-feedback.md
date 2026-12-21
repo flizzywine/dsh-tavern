@@ -110,27 +110,27 @@ L3 性能层     逐帧路径只留 transform/opacity；非热路径监听降级
 ```css
 :root {
   /* 时长：对齐宿主 --dsh-motion-dur-*，宿主缺变量时落到 dsh-go 的取值 */
-  --dsh-m-dur-press:    90ms;   /* 按压起始 */
-  --dsh-m-dur-instant: 120ms;   /* 淡出/微反馈 */
-  --dsh-m-dur-fast:    160ms;   /* 淡入淡出/图标交叉 */
-  --dsh-m-dur-base:    240ms;   /* 小块展开收起 */
-  --dsh-m-dur-slow:    280ms;   /* 抽屉/面板落位 */
-  --dsh-m-dur-sheet-in: 380ms;
-  --dsh-m-dur-sheet-out: 260ms;
+  --dsh-ui-motion-dur-press:    90ms;   /* 按压起始 */
+  --dsh-ui-motion-dur-instant: 120ms;   /* 淡出/微反馈 */
+  --dsh-ui-motion-dur-fast:    160ms;   /* 淡入淡出/图标交叉 */
+  --dsh-ui-motion-dur-base:    240ms;   /* 小块展开收起 */
+  --dsh-ui-motion-dur-slow:    280ms;   /* 抽屉/面板落位 */
+  --dsh-ui-motion-dur-sheet-in: 380ms;
+  --dsh-ui-motion-dur-sheet-out: 260ms;
   /* 曲线 */
-  --dsh-m-ease-standard: cubic-bezier(.4, 0, .2, 1);   /* = dsh-go std */
-  --dsh-m-ease-decel:    cubic-bezier(0, 0, .2, 1);
-  --dsh-m-ease-glide:    cubic-bezier(.32, .72, 0, 1);  /* = dsh-go glide */
-  --dsh-m-ease-spring:   cubic-bezier(.2, .9, .3, 1.1); /* = 宿主 --dsh-motion-ease-spring */
+  --dsh-ui-motion-ease-standard: cubic-bezier(.4, 0, .2, 1);   /* = dsh-go std */
+  --dsh-ui-motion-ease-decel:    cubic-bezier(0, 0, .2, 1);
+  --dsh-ui-motion-ease-glide:    cubic-bezier(.32, .72, 0, 1);  /* = dsh-go glide */
+  --dsh-ui-motion-ease-spring:   cubic-bezier(.2, .9, .3, 1.1); /* = 宿主 --dsh-motion-ease-spring */
   /* 反馈幅度 */
-  --dsh-m-press-scale: .97;      /* dsh-go pressScale */
-  --dsh-m-press-scale-row: .985; /* dsh-go 列表行 */
+  --dsh-ui-motion-press-scale: .97;      /* dsh-go pressScale */
+  --dsh-ui-motion-press-scale-row: .985; /* dsh-go 列表行 */
   /* 触控热区 */
-  --dsh-m-tap-min: 44px;
+  --dsh-ui-motion-tap-min: 44px;
 }
 ```
 
-随后把 12 条 transition 的硬编码值换成 token，并把 `var(--ds-ease-out, ease-in-out)` 的错误 fallback 改为 `var(--dsh-m-ease-decel, cubic-bezier(0,0,.2,1))`。
+随后把 12 条 transition 的硬编码值换成 token，并把 `var(--ds-ease-out, ease-in-out)` 的错误 fallback 改为 `var(--dsh-ui-motion-ease-decel, cubic-bezier(0,0,.2,1))`。
 
 **收益**：节拍一处可调；新增动效有现成契约；与宿主/dsh-go 数值同族，跨端手感一致。
 **风险**：低。纯变量替换，选择器与结构保持原样。
@@ -152,7 +152,7 @@ L3 性能层     逐帧路径只留 transform/opacity；非热路径监听降级
        a[href], summary, label, [tabindex]:not([tabindex="-1"]))
 
 /* ② FAB 补按压（现在只有 hover，base.css.ts:238-271） */
-[data-mobile-nav="fab"]:active { transform: scale(var(--dsh-m-press-scale)); }
+[data-mobile-nav="fab"]:active { transform: scale(var(--dsh-ui-motion-press-scale)); }
 
 /* ③ 手机档行操作键放大到 40×40（对齐 misc.css.ts:281-309 的 ≥1024 档口径） */
 @media (max-width: 1023px) and (pointer: coarse) {
@@ -194,11 +194,11 @@ L3 性能层     逐帧路径只留 transform/opacity；非热路径监听降级
   @media (hover: none) {
     :where(button, [role="button"], ... 见 P0-2 白名单) {
       /* 只过渡 transform：合成层，不重绘 */
-      transition: transform var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
+      transition: transform var(--dsh-ui-motion-dur-instant) var(--dsh-ui-motion-ease-standard);
     }
     :where(...):where(:active):where(:not(:disabled, [aria-disabled="true"],
          [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
-      transform: scale(var(--dsh-m-press-scale));
+      transform: scale(var(--dsh-ui-motion-press-scale));
       /* 色相瞬时切换，不参与过渡 → 零重绘帧 */
       box-shadow: inset 0 0 0 100vmax
         var(--dsw-alias-interactive-bg-active,
@@ -337,7 +337,7 @@ center.style.transform = `translateX(${direction * width * progress}vw)`
 ```css
 @media (max-width: 767px) and (pointer: coarse) {
   [aria-modal="true"][data-shortcut-modal="settings"] > * {
-    animation: dsh-web-mobile-content-rise var(--dsh-m-dur-fast) var(--dsh-m-ease-decel) backwards;
+    animation: dsh-web-mobile-content-rise var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel) backwards;
   }
 }
 @keyframes dsh-web-mobile-content-rise {
@@ -459,7 +459,7 @@ const pin = (): void => {
 1. `styles/*.css.ts` 中不存在 `filter:` 出现在 `:active` 规则里；
 2. 按压态的 transition 属性列表里不含 `box-shadow`；
 3. `:active` 规则里不含 `transition: max-height`；
-4. token 齐备：`--dsh-m-dur-press/instant/fast/base/slow`、`--dsh-m-ease-*`、`--dsh-m-press-scale` 均在 `base.css.ts` 声明；
+4. token 齐备：`--dsh-ui-motion-dur-press/instant/fast/base/slow`、`--dsh-ui-motion-ease-*`、`--dsh-ui-motion-press-scale` 均在 `base.css.ts` 声明；
 5. 12 条既有 transition 已全部改用 token（不再出现裸 `.NNs`）；
 6. 减少动态统一为 `:root[data-dsh-motion="reduced"]`（移动端包内不再出现 `prefers-reduced-motion` 的 CSS 媒体查询）；
 7. `effects/` 内不再有 `document.addEventListener('touchstart', …)` 缺 `passive: true`；
@@ -498,7 +498,7 @@ const pin = (): void => {
 | 移动媒体查询必须与 `MOBILE_QUERY` 同步（`(max-width:1023px) and (pointer:coarse)`） | 同上 |
 | 打开的抽屉必须是 `transform: none`（不是等价的 `translateX(0)`） | `src/client/AGENTS.md`「移动端行为与弹层优先级」 |
 | 抽屉手势参数与状态机不可破 | `src/client/effects/AGENTS.md:69-70` 指向 `docs/specs/2026-08-27-sidebar-swipe-gestures.md`（**注意：该 spec 文件在当前仓库里不存在**，以 AGENTS.md 的参数描述为准） |
-| `panel-exit` 退场必须先动画后提交；history 条目必须提前备 | `src/client/effects/AGENTS.md` |
+| `panel-exit` 退场是「同拍提交 + 快照代理」，快照挂进 frame（缺失时退回 body）；history 条目必须提前备 | `src/client/effects/AGENTS.md` |
 | `viewport-meta.ts` 不得改成 installer | 同上 |
 | 依赖方向 `index.tsx → effects → platform → core`；`core/` 零 DOM、零 import | `src/client/AGENTS.md`「分层与依赖」 |
 | 新增标记必须有消费者（CSS 选择器或 `querySelector`） | `src/client/AGENTS.md`「选择器与 DOM 标记」 |
@@ -527,7 +527,7 @@ const pin = (): void => {
 | dsh-go | 位置 | 本仓落点 |
 |---|---|---|
 | `AppMotion` token 表 | `app/lib/ui/theme/motion.dart:20-45` | `styles/base.css.ts` 顶部 `:root`（P0-1） |
-| 按压 0.97 + 150ms 弹簧 | `app/lib/ui/common/pressable.dart:36,156` | `:active{transform:scale(var(--dsh-m-press-scale))}`（P0-3） |
+| 按压 0.97 + 150ms 弹簧 | `app/lib/ui/common/pressable.dart:36,156` | `:active{transform:scale(var(--dsh-ui-motion-press-scale))}`（P0-3） |
 | 90ms 显示延迟 + 90ms 最短可见 + slop 取消 | `pressable.dart:103-116,159-165` | `effects/native-bridge.ts` 的 pointerdown 逻辑（P0-5） |
 | 触感一次触摸一拍 | `app/lib/feel/feel.dart:359-363` | 保留 `native-bridge.ts` 的 `click` 兜底 + pointerdown 主路径去重（P0-5） |
 | 触感分档（select/touch/change/outcome） | `app/lib/feel/feel_patterns.dart:61-125` | 现有 `HapticSoundEngine.java:466-489` 的 `tap/press/toggle/detent/threshold` 已够用 |
@@ -557,7 +557,7 @@ const pin = (): void => {
 
 | 编号 | 落地位置 | 做了什么 |
 |---|---|---|
-| L1 token 层 | `styles/base.css.ts` 顶部 | `--dsh-m-dur-*` / `--dsh-m-ease-*` / `--dsh-m-press-scale*` / `--dsh-m-tap-min`；12 条硬编码时长全部换成 token；`--ds-ease-out` 的错误 fallback 一并修正 |
+| L1 token 层 | `styles/base.css.ts` 顶部 | `--dsh-ui-motion-dur-*` / `--dsh-ui-motion-ease-*` / `--dsh-ui-motion-press-scale*` / `--dsh-ui-motion-tap-min`；12 条硬编码时长全部换成 token；`--ds-ease-out` 的错误 fallback 一并修正 |
 | L2 减少动态双源 | 同上 + `platform/motion.ts` | token 表在 `@media (prefers-reduced-motion: reduce)` 与 `:root[data-dsh-motion="reduced"]` 两处同时归零；CSS 里 7 个原有 reduce 块各补一份属性选择器孪生块；JS 侧统一走 `isReducedMotion()` / `reducedMotionQuery()`（chat-jump、sidebar-swipe） |
 | L3 按压反馈重做 | `styles/base.css.ts` | ①「动」改由 **`scale` 独立属性**承担（不是 `transform`：独立属性与宿主的 `transform` 叠加，不会把宿主自己的 rotate/translate 顶掉）；②`box-shadow` 从过渡列表里摘掉，色相瞬时切换，松手回弹交给合成层；③白名单扩到 switch/checkbox/radio/summary/label/tabindex；④行与菜单项用 .985、图标键用 .94；⑤带弹层的宿主（`[aria-haspopup]` / `[aria-expanded]` / 头部芯片）不参与缩放，只保留底色 |
 | L4 FAB 按压 | `styles/base.css.ts` | 之前只有 `:hover`，手机上等于没有反馈 |
@@ -580,7 +580,7 @@ const pin = (): void => {
 
 ### 验收
 
-- 新增 `tests/mobile-press-feedback.test.mjs`：11 条用例（10 条静态断言 + 1 条真机浏览器用例：按住按钮读到 `scale=0.97`、过渡属性含 `scale`、底色为 inset；应用内开关与 OS 偏好各自把缩放与时长归零）。
+- 新增 `tests/mobile-press-feedback.test.mjs`：第一轮 11 条用例（10 条静态断言 + 1 条真机浏览器用例：按住按钮读到 `scale=0.97`、过渡属性含 `scale`、底色为 inset；应用内开关与 OS 偏好各自把缩放与时长归零）；后续轮次追加后当前共 14 条。
 - `tests/mobile-animation-optimization.test.mjs`：沙箱补 `isReducedMotion`（源码改走共享判定）。
 - 全量移动端用例：115 条，91 通过 / 22 失败——22 条与改动前逐条一致（改动前 104 条、80 通过 / 22 失败），**零回归**；22 条失败是本机环境既有失败（输入法几何、dsh-go 兜底手势等），与本次改动无关。
 - 产物：`node bin/build-web-mobile.mjs --check` 通过。
@@ -739,8 +739,8 @@ const pin = (): void => {
 `frameRtl()` 读 `getComputedStyle(frame).direction` —— **getComputedStyle 会逼出整档样式重算**。而它作为**实参**在每次 `pointerup` 上求值：竖直滑动（最常见的滑动）在 `endStroke` 里会走 `!wasTracking` 早退，方向压根用不到，那 110ms 的样式重算却是白付的。
 
 改法两处：
-1. **按笔画缓存**（`strokeDirection()`）：方向在一笔笔画内不会变，问一次就够；笔画结束（`reset()`）丢弃。
-2. **惰性读取**：`endStroke` 的 `rtl` 形参从 `boolean` 改成 `() => boolean`，只在真正要分类时调用。早退路径一次样式重算都不付。
+1. **按笔画缓存**（`strokeDirection()`）：方向在一笔笔画内不会变，问一次就够；新笔画开始（`beginStroke()`）时丢弃（`reset()` 不再清，避免 `endStroke` 分类时缓存已被清掉）。
+2. **惰性读取**：`endStroke` 的 `rtl` 形参从 `boolean` 改成 `() => boolean`，`tryLock` 也在确认横向锁轴后才求值；竖直滑动与早退路径一次样式重算都不付。
 
 实测：关闭抽屉那一下的 profile 里 `frameRtl` 条目消失，该次交互总时长 830ms → 697ms。
 

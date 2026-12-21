@@ -27,8 +27,10 @@ effect；`components/` 只用 `platform/` + `core/`。`tests/architecture.test.t
   `dsh-web-mobile-panel-ghost-out` 滑出（280ms，走合成器），`animationend` 或 400ms 兜底
   收尾。两个作废的旧形状别再试回来：①「只挂标记就换面板」——React 在同一次 commit 里
   卸载面板，动画落在 0×0 空槽上；②「先动真面板再换」——会话重挂（约 390ms）被推迟
-  220ms，店主报「空档有点久了」。代价：拷贝要整棵布局（面板在 frame 外，拿不到 frame
-  作用域的 content-visibility 优化），这是本模块唯一的大头，尚未量化。
+  220ms，店主报「空档有点久了」。快照现在挂进 frame（拿不到 frame 时退回 body）：
+  真机 390×844 触屏仿真、421 节点、5 次中位，挂 body 的边际布局 ~5.9ms、挂 frame ~2.2ms
+  （frame 不产生层叠上下文，`overflow: clip` 不裁 fixed 后代）；挂 frame 才能吃到
+  frame 作用域的 content-visibility 规则，否则拷贝要整棵布局。
 - **`panel-exit.ts` 的 history 条目必须「提前备」**：这个 WebView 会丢掉与同文档遍历同一任务
   里发出的 `pushState`（popstate 内 / 紧随 rAF / 再晚一拍的 setTimeout 都实测丢过）。所以面板
   自己一条、每下一层子页再预推一条；`popstate` 只消费已有条目、绝不补。

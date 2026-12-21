@@ -157,7 +157,7 @@ export const COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     line-height: 1 !important;
     /* 44px 触控热区（2026-12）：视觉仍是 22×22 的三角，命中区由 ::after 外扩
        拿到 44×44。改盒尺寸会把宿主表格行撑高，所以走伪元素。 */
-    position: relative !important;
+    position: relative;
   }
   [class*="GTtnTq_root"] [class*="_disclosure"][aria-expanded]::after {
     content: '';
@@ -171,7 +171,7 @@ export const COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     font-size: 13px !important;
     padding: 4px 6px !important;
     min-height: 32px !important;
-    position: relative !important;
+    position: relative;
   }
   [class*="GTtnTq_modeSelector"]::after {
     content: '';

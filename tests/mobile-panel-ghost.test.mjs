@@ -42,7 +42,7 @@ test('快照的容器与动画契约没变', async () => {
   // CSS：容器仍是 fixed + inset:0 + 自己带 z-index，时长走 token
   assert.match(layoutCss, /\[data-mobile-nav="panel-ghost"\] \{[^}]*position: fixed;[^}]*inset: 0;/s, '快照容器不再是 fixed + inset:0')
   assert.match(layoutCss, /\[data-mobile-nav="panel-ghost"\] \{[^}]*z-index: var\(--dsh-z-menu-panel/s, '快照容器没有自己的 z-index')
-  assert.match(layoutCss, /animation: dsh-web-mobile-panel-ghost-out var\(--dsh-m-dur-slow\)/, '快照动画没有走动效 token')
+  assert.match(layoutCss, /animation: dsh-web-mobile-panel-ghost-out var\(--dsh-ui-motion-dur-slow\)/, '快照动画没有走动效 token')
 })
 
 test('快照挂在 body 上会漏掉的 frame 作用域规则，现在覆盖得到', async () => {

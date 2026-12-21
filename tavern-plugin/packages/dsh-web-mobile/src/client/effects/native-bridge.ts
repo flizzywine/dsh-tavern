@@ -197,8 +197,12 @@ export function installNativeBridge(ctx: ClientContext): void {
         return false
       }
       let pressHapticFired = false
+      let pressHapticAt = 0
+      const PRESS_CLICK_WINDOW_MS = 1000
       const onPointerDown = (event: PointerEvent): void => {
         pressHapticFired = false
+        pressHapticAt = 0
+        if (event.pointerType === 'mouse') return
         const target = event.target instanceof Element ? event.target : null
         if (target === null) return
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
@@ -206,6 +210,7 @@ export function installNativeBridge(ctx: ClientContext): void {
         if (interactive === null) return
         if (inScrollableAncestor(interactive)) return
         pressHapticFired = true
+        pressHapticAt = performance.now()
         triggerNativeHaptic('press')
       }
       const onClick = (event: MouseEvent): void => {
@@ -215,12 +220,19 @@ export function installNativeBridge(ctx: ClientContext): void {
         const interactive = target.closest(PRESSABLE_SELECTOR)
         if (interactive !== null) {
           // 按下已经震过就不再补一记 —— 一次触摸一拍。
-          if (pressHapticFired) {
+          if (pressHapticFired && performance.now() - pressHapticAt < PRESS_CLICK_WINDOW_MS) {
             pressHapticFired = false
+            pressHapticAt = 0
             return
           }
+          pressHapticFired = false
+          pressHapticAt = 0
           triggerNativeHaptic('tap')
         }
+      }
+      const onPointerCancel = (): void => {
+        pressHapticFired = false
+        pressHapticAt = 0
       }
       const onChange = (event: Event): void => {
         const target = event.target instanceof Element ? event.target : null
@@ -242,11 +254,13 @@ export function installNativeBridge(ctx: ClientContext): void {
         }
       }
       document.addEventListener('pointerdown', onPointerDown, true)
+      document.addEventListener('pointercancel', onPointerCancel, true)
       document.addEventListener('click', onClick, true)
       document.addEventListener('change', onChange, true)
       document.addEventListener('input', onInput, true)
       cleanups.push(() => {
         document.removeEventListener('pointerdown', onPointerDown, true)
+        document.removeEventListener('pointercancel', onPointerCancel, true)
         document.removeEventListener('click', onClick, true)
         document.removeEventListener('change', onChange, true)
         document.removeEventListener('input', onInput, true)

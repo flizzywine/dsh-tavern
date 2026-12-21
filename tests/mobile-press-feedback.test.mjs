@@ -70,15 +70,15 @@ function activeRules(css) {
 
 test('动效 token 表齐备，且时长/曲线不再散落硬编码', async () => {
   for (const token of [
-    '--dsh-m-dur-press',
-    '--dsh-m-dur-instant',
-    '--dsh-m-dur-fast',
-    '--dsh-m-dur-base',
-    '--dsh-m-dur-slow',
-    '--dsh-m-ease-standard',
-    '--dsh-m-ease-decel',
-    '--dsh-m-ease-glide',
-    '--dsh-m-press-scale',
+    '--dsh-ui-motion-dur-press',
+    '--dsh-ui-motion-dur-instant',
+    '--dsh-ui-motion-dur-fast',
+    '--dsh-ui-motion-dur-base',
+    '--dsh-ui-motion-dur-slow',
+    '--dsh-ui-motion-ease-standard',
+    '--dsh-ui-motion-ease-decel',
+    '--dsh-ui-motion-ease-glide',
+    '--dsh-ui-motion-press-scale',
   ]) {
     assert.ok(baseCss.includes(`${token}:`), `base.css.ts 缺少动效 token ${token}`)
   }
@@ -98,7 +98,7 @@ test('按压态不再用 box-shadow 过渡，也不再用 filter 压暗', async 
     assert.ok(!/filter:/.test(body), `按压态仍在用 filter（会生成包含块）：${body.slice(0, 80)}`)
   }
   // 按压的「动」由 scale 承担
-  assert.ok(/scale:\s*var\(--dsh-m-press-scale/.test(allCss), '按压态缺少 scale 变换')
+  assert.ok(/scale:\s*var\(--dsh-ui-motion-press-scale/.test(allCss), '按压态缺少 scale 变换')
 })
 
 test('没有布局属性参与过渡（max-height 等）', async () => {

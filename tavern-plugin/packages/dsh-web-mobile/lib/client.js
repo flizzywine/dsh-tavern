@@ -145,46 +145,46 @@ var BASE_CSS = `
    single source of truth :root[data-dsh-motion="reduced"] (written by
    src/client/gal-stage.js:80-81, exposed as window.__dshTavernMotion). */
 :root {
-  --dsh-m-dur-press: 90ms;
-  --dsh-m-dur-instant: var(--dsh-motion-dur-instant, 120ms);
-  --dsh-m-dur-fast: var(--dsh-motion-dur-fast, 160ms);
-  --dsh-m-dur-base: var(--dsh-motion-dur-normal, 240ms);
-  --dsh-m-dur-slow: 280ms;
-  --dsh-m-dur-sheet-in: 380ms;
-  --dsh-m-dur-sheet-out: 260ms;
-  --dsh-m-ease-standard: var(--dsh-motion-ease-inout, cubic-bezier(.4, 0, .2, 1));
-  --dsh-m-ease-decel: cubic-bezier(0, 0, .2, 1);
-  --dsh-m-ease-glide: cubic-bezier(.32, .72, 0, 1);
-  --dsh-m-press-scale: .97;
-  --dsh-m-press-scale-icon: .94;
-  --dsh-m-press-scale-row: .985;
-  --dsh-m-tap-min: 44px;
+  --dsh-ui-motion-dur-press: 90ms;
+  --dsh-ui-motion-dur-instant: var(--dsh-motion-dur-instant, 120ms);
+  --dsh-ui-motion-dur-fast: var(--dsh-motion-dur-fast, 160ms);
+  --dsh-ui-motion-dur-base: var(--dsh-motion-dur-normal, 240ms);
+  --dsh-ui-motion-dur-slow: 280ms;
+  --dsh-ui-motion-dur-sheet-in: 380ms;
+  --dsh-ui-motion-dur-sheet-out: 260ms;
+  --dsh-ui-motion-ease-standard: var(--dsh-motion-ease-inout, cubic-bezier(.4, 0, .2, 1));
+  --dsh-ui-motion-ease-decel: cubic-bezier(0, 0, .2, 1);
+  --dsh-ui-motion-ease-glide: cubic-bezier(.32, .72, 0, 1);
+  --dsh-ui-motion-press-scale: .97;
+  --dsh-ui-motion-press-scale-icon: .94;
+  --dsh-ui-motion-press-scale-row: .985;
+  --dsh-ui-motion-tap-min: 44px;
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dsh-m-dur-press: 0ms;
-    --dsh-m-dur-instant: 0ms;
-    --dsh-m-dur-fast: 0ms;
-    --dsh-m-dur-base: 0ms;
-    --dsh-m-dur-slow: 0ms;
-    --dsh-m-dur-sheet-in: 0ms;
-    --dsh-m-dur-sheet-out: 0ms;
-    --dsh-m-press-scale: 1;
-    --dsh-m-press-scale-icon: 1;
-    --dsh-m-press-scale-row: 1;
+    --dsh-ui-motion-dur-press: 0ms;
+    --dsh-ui-motion-dur-instant: 0ms;
+    --dsh-ui-motion-dur-fast: 0ms;
+    --dsh-ui-motion-dur-base: 0ms;
+    --dsh-ui-motion-dur-slow: 0ms;
+    --dsh-ui-motion-dur-sheet-in: 0ms;
+    --dsh-ui-motion-dur-sheet-out: 0ms;
+    --dsh-ui-motion-press-scale: 1;
+    --dsh-ui-motion-press-scale-icon: 1;
+    --dsh-ui-motion-press-scale-row: 1;
   }
 }
 :root[data-dsh-motion="reduced"] {
-  --dsh-m-dur-press: 0ms;
-  --dsh-m-dur-instant: 0ms;
-  --dsh-m-dur-fast: 0ms;
-  --dsh-m-dur-base: 0ms;
-  --dsh-m-dur-slow: 0ms;
-  --dsh-m-dur-sheet-in: 0ms;
-  --dsh-m-dur-sheet-out: 0ms;
-  --dsh-m-press-scale: 1;
-  --dsh-m-press-scale-icon: 1;
-  --dsh-m-press-scale-row: 1;
+  --dsh-ui-motion-dur-press: 0ms;
+  --dsh-ui-motion-dur-instant: 0ms;
+  --dsh-ui-motion-dur-fast: 0ms;
+  --dsh-ui-motion-dur-base: 0ms;
+  --dsh-ui-motion-dur-slow: 0ms;
+  --dsh-ui-motion-dur-sheet-in: 0ms;
+  --dsh-ui-motion-dur-sheet-out: 0ms;
+  --dsh-ui-motion-press-scale: 1;
+  --dsh-ui-motion-press-scale-icon: 1;
+  --dsh-ui-motion-press-scale-row: 1;
 }
 
 /* ---------- base control styles (rendered at any width, hidden where unused) ---------- */
@@ -396,19 +396,24 @@ var BASE_CSS = `
          composited property, so the old .12s fade cost a repaint of the whole
          box on every release. The scale carries the motion instead. */
       box-shadow: inset 0 0 0 100vmax var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 8%, transparent));
-      scale: var(--dsh-m-press-scale);
-      transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
+      scale: var(--dsh-ui-motion-press-scale);
+      transition: scale var(--dsh-ui-motion-dur-press) var(--dsh-ui-motion-ease-decel);
     }
     /* Rows and menu items are wide — the full .97 reads as a jump on a
        full-width row, so they take the lighter row scale (dsh-go uses .985
        for its session rows). */
     :where([role="treeitem"], [role="option"], [role="menuitem"], [role="menuitemradio"]):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
-      scale: var(--dsh-m-press-scale-row);
+      scale: var(--dsh-ui-motion-press-scale-row);
+    }
+    /* 嵌套按压：行里已有可点元素被按下时，行自己不再缩放（否则父子 scale
+       叠乘）。Chromium 里 :has(:active) 的通用写法不匹配，列出具体类型。 */
+    :where([role="treeitem"], [role="option"], [role="menuitem"], [role="menuitemradio"]):where(:active):where(:has(button:active, input:active, label:active, a[href]:active, summary:active, [role="button"]:active, [role="switch"]:active, [role="checkbox"]:active, [role="radio"]:active, [role="option"]:active, [role="tab"]:active, [role="treeitem"]:active, [role="menuitem"]:active, [role="menuitemradio"]:active, [tabindex]:not([tabindex="-1"]):active)) {
+      scale: 1;
     }
     /* Icon-only buttons (a lone svg child, or a button that carries only an
        aria-label) shrink a touch more — they have no other moving part. */
     :where(button:has(> svg:only-child), button[aria-label]:not(:has(> span, > div))):where(:active):where(:not(:disabled, [aria-disabled="true"])) {
-      scale: var(--dsh-m-press-scale-icon);
+      scale: var(--dsh-ui-motion-press-scale-icon);
     }
     /* Popover hosts keep their geometry: a non-none scale gives
        position:fixed descendants a new containing block, and the host hangs
@@ -461,12 +466,12 @@ var BASE_CSS = `
   cursor: pointer;
   box-shadow: 0 2px 12px rgba(0, 0, 0, .18);
   -webkit-tap-highlight-color: transparent;
-  transition: scale var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
+  transition: scale var(--dsh-ui-motion-dur-instant) var(--dsh-ui-motion-ease-standard);
 }
 /* 按压反馈（2026-12）：FAB 之前只有 :hover，手机上等于完全没反馈。 */
 [data-mobile-nav="fab"]:active {
-  scale: var(--dsh-m-press-scale-icon);
-  transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
+  scale: var(--dsh-ui-motion-press-scale-icon);
+  transition: scale var(--dsh-ui-motion-dur-press) var(--dsh-ui-motion-ease-decel);
 }
 /* 44px 热区：38×38 的悬浮球外扩 3px。 */
 [data-mobile-nav="fab"]::after {
@@ -496,7 +501,7 @@ var BASE_CSS = `
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--dsh-m-dur-base) var(--dsh-m-ease-standard), transform var(--dsh-m-dur-base) var(--dsh-m-ease-standard);
+  transition: opacity var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard), transform var(--dsh-ui-motion-dur-base) var(--dsh-ui-motion-ease-standard);
 }
 [data-mobile-nav="chat-jump"][data-mobile-nav-available] {
   visibility: visible;
@@ -600,7 +605,7 @@ html [data-mobile-nav="frame"]::after {
   z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
-  transition: opacity var(--dsh-m-dur-slow) var(--dsh-m-ease-standard);
+  transition: opacity var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard);
   pointer-events: none;
 }
 html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
@@ -872,7 +877,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        backdrop z in base.css. */
     z-index: var(--dsh-z-drawer, 1300) !important;
     transform: translateX(-110%);
-    transition: transform var(--dsh-m-dur-slow) var(--dsh-m-ease-glide);
+    transition: transform var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-glide);
     /* Keep the drawer's own content below the status bar / notch and above
        the bottom navigation bar / gesture bar: the drawer spans the full frame
        height (its absolute containing block is the frame's padding box, so the
@@ -1107,7 +1112,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       --mobile-drawer-width: 80vw;
       --mobile-drawer-duration: .28s;
       --mobile-drawer-side: 1;
-      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--dsh-m-ease-glide);
+      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--dsh-ui-motion-ease-glide);
       /* Visual hierarchy (spec 2026-11-28 visual-hierarchy-design): the black
          scrim that used to press the whole main session dark is replaced by a
          light veil so the session reads as faded, not blacked out. The veil
@@ -1257,7 +1262,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     }
   }
   :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
-      transition: none !important;
+      transition: none;
     }
 
 
@@ -3016,7 +3021,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
          entrance instead. */
       flex-direction: column !important;
       border-radius: 14px !important;
-      animation: dsh-web-mobile-sheet-in var(--dsh-m-dur-fast) var(--dsh-m-ease-decel);
+      animation: dsh-web-mobile-sheet-in var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel);
     }
   }
   /* --- 手机档设置全屏（≤767 + coarse，2026-11-05 owner 真机反馈「像另一个界面、不好看」）---
@@ -3039,7 +3044,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      选择器只锚宿主自己的 data-shortcut-modal="settings"，不动上面那条 :is() 的形状。 */
   @media (max-width: 767px) and (pointer: coarse) {
     [aria-modal="true"][data-shortcut-modal="settings"] > * {
-      animation: dsh-web-mobile-content-rise var(--dsh-m-dur-fast) var(--dsh-m-ease-decel) backwards;
+      animation: dsh-web-mobile-content-rise var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel) backwards;
     }
     [aria-modal="true"][data-shortcut-modal="settings"] {
       max-width: none !important;
@@ -3074,7 +3079,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      fade never ran once (issue: settings mask, found 2026-09-27 and 2026-10-10).
      scripts/css-structure-check.mjs now fails the build on nested :has(). */
   :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
-    animation: dsh-web-mobile-fade var(--dsh-m-dur-fast) var(--dsh-m-ease-decel);
+    animation: dsh-web-mobile-fade var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel);
   }
   @media (prefers-reduced-motion: reduce) {
     [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
@@ -3084,7 +3089,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   }
   :root[data-dsh-motion="reduced"] [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
 :root[data-dsh-motion="reduced"] :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
-      animation: none !important;
+      animation: none;
     }
 
   /* The export dialog (not the settings sheet) must never overflow the
@@ -3390,13 +3395,13 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     from { opacity: 0; transform: translateX(-14px); }
   }
   [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > * {
-    animation: dsh-web-mobile-panel-in var(--dsh-m-dur-slow) var(--dsh-m-ease-decel) backwards;
+    animation: dsh-web-mobile-panel-in var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-decel) backwards;
   }
   [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
     /* ease-out rather than the shared in-out curve: the panel vanishes and the
        conversation appears on the same frame, so the fade has to come up fast
        or the first frames read as a flash of empty background. */
-    animation: dsh-web-mobile-panel-reveal var(--dsh-m-dur-fast) var(--dsh-m-ease-decel) backwards;
+    animation: dsh-web-mobile-panel-reveal var(--dsh-ui-motion-dur-fast) var(--dsh-ui-motion-ease-decel) backwards;
   }
   /* ---------- 面板进出：从侧面滑出 / 从原路滑回（2026-10-07 店主两轮报障） ----------
      ① 第一轮：「退出的时候看着跟掉帧一样，直接回到聊天界面」—— 逐帧实测（390×844，插件页）：
@@ -3415,7 +3420,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);
-    animation: dsh-web-mobile-panel-ghost-out var(--dsh-m-dur-slow) var(--dsh-m-ease-standard) both;
+    animation: dsh-web-mobile-panel-ghost-out var(--dsh-ui-motion-dur-slow) var(--dsh-ui-motion-ease-standard) both;
   }
   [data-mobile-nav="panel-ghost"] > * {
     width: 100%;
@@ -3468,7 +3473,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > *,
 :root[data-dsh-motion="reduced"] [data-mobile-nav="panel-ghost"],
 :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
-      animation: none !important;
+      animation: none;
     }
 
 
@@ -3527,7 +3532,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      svg:last-of-type 取 chip 里最后一个 svg（下拉箭头）；只有一个 svg 时同样命中。
      时长 .12s 与子代理 chip 自带的 transition 一致，两个 v 观感统一。 */
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
-    transition: transform var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
+    transition: transform var(--dsh-ui-motion-dur-instant) var(--dsh-ui-motion-ease-standard);
   }
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"][aria-expanded="true"] > svg:last-of-type {
     transform: rotate(180deg) !important;
@@ -3538,7 +3543,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     }
   }
   :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
-      transition: none !important;
+      transition: none;
     }
 
   /* ② 真·手机档（CSS 宽 ≤ 767px）才生效的调优值。 */
@@ -3585,27 +3590,26 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      @media (min-width:1024px) and (pointer:coarse)），但那条只覆盖 ≥1024：
      手机档（≤767）与平板竖屏（768-1023）都还是 16×16，其中平板竖屏连可见性
      都没有（宿主只在 :hover / menuOpen 显示 _rowActions，而触屏没有 hover）。
-     这里按 MOBILE_QUERY 统一口径：行抬到 44px、按钮盒 40×40、图标仍是 16px。 */
-  @media (max-width: 1023px) and (pointer: coarse) {
-    [data-mobile-nav="frame"] [class*="sessionRow"] {
-      min-height: 44px !important;
-    }
-    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] {
-      display: inline-flex !important;
-      gap: 4px !important;
-    }
-    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] button,
-    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] [role="button"] {
-      width: 40px !important;
-      height: 40px !important;
-      min-width: 40px !important;
-      min-height: 40px !important;
-      display: inline-flex !important;
-      align-items: center !important;
-      justify-content: center !important;
-      padding: 0 !important;
-      border-radius: 10px;
-    }
+     这里按 MOBILE_QUERY 统一口径：行抬到 44px、按钮盒 40×40、图标仍是 16px。
+     可见性由上面的 frame 作用域规则负责；本块在同一个外层媒体查询里，不再重复
+     媒体条件，也不加 !important（选择器特异度已高于宿主规则）。 */
+  [data-mobile-nav="frame"] [class*="sessionRow"] {
+    min-height: 44px;
+  }
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] {
+    gap: 4px;
+  }
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] button,
+  [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] [role="button"] {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 10px;
   }
 
   /* ---------- 提问卡（ask-user）头部按钮热区（issue #140） ----------
@@ -4192,7 +4196,7 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     line-height: 1 !important;
     /* 44px 触控热区（2026-12）：视觉仍是 22×22 的三角，命中区由 ::after 外扩
        拿到 44×44。改盒尺寸会把宿主表格行撑高，所以走伪元素。 */
-    position: relative !important;
+    position: relative;
   }
   [class*="GTtnTq_root"] [class*="_disclosure"][aria-expanded]::after {
     content: '';
@@ -4206,7 +4210,7 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     font-size: 13px !important;
     padding: 4px 6px !important;
     min-height: 32px !important;
-    position: relative !important;
+    position: relative;
   }
   [class*="GTtnTq_modeSelector"]::after {
     content: '';
@@ -6144,13 +6148,14 @@ function beginStroke(event) {
     strokeMode = "pending";
   }
   trackingPointer = event.pointerId;
+  strokeDirectionRtl = null;
   tracking = false;
   startX = event.clientX;
   startY = event.clientY;
   samples = [{ t: event.timeStamp, x: event.clientX }];
   return true;
 }
-function tryLock(event, rtl) {
+function tryLock(event, direction) {
   const dx = event.clientX - startX;
   const dy = event.clientY - startY;
   if (Math.max(Math.abs(dx), Math.abs(dy)) < LOCK_PX) return false;
@@ -6165,6 +6170,7 @@ function tryLock(event, rtl) {
   tracking = true;
   strokePhone = window.matchMedia(PHONE_DRAWER_QUERY).matches;
   lockDrawerOpen = drawerOpen();
+  const rtl = direction();
   if (strokeMode === "pending") {
     const rightward = rtl ? dx < 0 : dx > 0;
     strokeMode = closedStateStrokeMode(rightward);
@@ -6284,7 +6290,6 @@ function reset() {
   trackingPointer = 0;
   tracking = false;
   strokePhone = false;
-  strokeDirectionRtl = null;
   samples = [];
   strokeMode = "drawer";
   lockFilesOpen = false;
@@ -6308,6 +6313,7 @@ function installSidebarSwipe(ctx, filesToggle) {
       clearStaleFollowStyles();
       if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
       if (trackingPointer !== 0 && trackingPointer !== event.pointerId) {
+        unbindTouchMove();
         abortStroke(ctx);
         return;
       }
@@ -6326,7 +6332,7 @@ function installSidebarSwipe(ctx, filesToggle) {
           reset();
           return;
         }
-        if (tryLock(event, strokeDirection())) {
+        if (tryLock(event, strokeDirection)) {
           bindTouchMove();
           pushSample(event);
           applyFollow(ctx, event.clientX - startX, event.clientY - startY);
@@ -7686,7 +7692,7 @@ function installChatJump(ctx) {
     const viewport = window.visualViewport;
     let measureTimer = 0;
     const scheduleMeasure = () => {
-      if (measureTimer !== 0) return;
+      if (measureTimer !== 0) window.clearTimeout(measureTimer);
       measureTimer = window.setTimeout(() => {
         measureTimer = 0;
         measure();
@@ -7695,7 +7701,10 @@ function installChatJump(ctx) {
     const resize = new ResizeObserver((entries) => {
       const onlyFlow = entries.length > 0 && entries.every((entry) => entry.target === flow);
       if (onlyFlow) {
-        applyFits(fitsNow());
+        const fits = fitsNow();
+        const wasAvailable = cluster?.hasAttribute("data-mobile-nav-available") === true;
+        applyFits(fits);
+        if (fits && !wasAvailable) measure();
         return;
       }
       scheduleMeasure();
@@ -9295,8 +9304,12 @@ function installNativeBridge(ctx) {
         return false;
       };
       let pressHapticFired = false;
+      let pressHapticAt = 0;
+      const PRESS_CLICK_WINDOW_MS = 1e3;
       const onPointerDown = (event) => {
         pressHapticFired = false;
+        pressHapticAt = 0;
+        if (event.pointerType === "mouse") return;
         const target = event.target instanceof Element ? event.target : null;
         if (target === null) return;
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
@@ -9304,6 +9317,7 @@ function installNativeBridge(ctx) {
         if (interactive === null) return;
         if (inScrollableAncestor(interactive)) return;
         pressHapticFired = true;
+        pressHapticAt = performance.now();
         triggerNativeHaptic("press");
       };
       const onClick = (event) => {
@@ -9312,12 +9326,19 @@ function installNativeBridge(ctx) {
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
         const interactive = target.closest(PRESSABLE_SELECTOR);
         if (interactive !== null) {
-          if (pressHapticFired) {
+          if (pressHapticFired && performance.now() - pressHapticAt < PRESS_CLICK_WINDOW_MS) {
             pressHapticFired = false;
+            pressHapticAt = 0;
             return;
           }
+          pressHapticFired = false;
+          pressHapticAt = 0;
           triggerNativeHaptic("tap");
         }
+      };
+      const onPointerCancel = () => {
+        pressHapticFired = false;
+        pressHapticAt = 0;
       };
       const onChange = (event) => {
         const target = event.target instanceof Element ? event.target : null;
@@ -9339,11 +9360,13 @@ function installNativeBridge(ctx) {
         }
       };
       document.addEventListener("pointerdown", onPointerDown, true);
+      document.addEventListener("pointercancel", onPointerCancel, true);
       document.addEventListener("click", onClick, true);
       document.addEventListener("change", onChange, true);
       document.addEventListener("input", onInput, true);
       cleanups.push(() => {
         document.removeEventListener("pointerdown", onPointerDown, true);
+        document.removeEventListener("pointercancel", onPointerCancel, true);
         document.removeEventListener("click", onClick, true);
         document.removeEventListener("change", onChange, true);
         document.removeEventListener("input", onInput, true);
