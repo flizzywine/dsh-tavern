@@ -2845,9 +2845,8 @@ export async function apply(ctx, config) {
       return false
     }
   })
-  ctx.effect(() => foregroundSessionReaper.install())
+  ctx.effect(() => foregroundSessionReaper.install(ctx))
   ctx.on('session/event', session => { if (session?.id) foregroundSessionReaper.touch(session.id) })
-  ctx.on('agent/disposed', agent => { if (agent?.id) foregroundSessionReaper.forget(agent.id) })
 
   const foregroundSessionRotation = createForegroundSessionRotation({
     holdHostSessionTurns,

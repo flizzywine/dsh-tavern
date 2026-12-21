@@ -54,16 +54,18 @@ export function createForegroundSessionReaper({
     return handle
   }
 
-  function forget(sessionId) {
-    const id = typeof sessionId === 'string' ? sessionId : ''
-    if (!id) return
+  function forgetDisposedAgent(payload) {
+    const agent = payload?.agent ?? payload
+    const id = agent?.id
+    if (!id || handles.get(id)?.agent !== agent) return
     handles.delete(id)
     lastActiveAt.delete(id)
   }
 
-  function install() {
+  function install(ctx) {
     if (!agents || restoreWrappers) return () => {}
     const restored = []
+    if (ctx) restored.push(ctx.on('agent/disposed', forgetDisposedAgent))
     for (const method of ['create', 'resume']) {
       const original = agents[method]
       if (typeof original !== 'function') continue
@@ -195,7 +197,6 @@ export function createForegroundSessionReaper({
     install,
     touch,
     trackHandle,
-    forget,
     reap,
     evictNow,
     trackedIds: () => [...handles.keys()]

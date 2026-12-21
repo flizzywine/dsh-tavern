@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { loadBootSessionClass } from './fixtures/dsh-session-boot.mjs'
+import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
 import { holdHostSessionTurns } from '../tavern-plugin/lib/host/sessions.js'
 import {
   createDetachedSessionPreview,
@@ -981,5 +982,25 @@ test('createForegroundSessionReaper 默认不启动后台定时卸载，避免�
     }
   } finally {
     globalThis.setInterval = origSetInterval
+  }
+})
+
+test('宿主释放前台 Agent 后，回收器移除该句柄并继续追踪仍打开的会话', { skip: !process.env.DSH_BOOT_MODULE }, async () => {
+  const host = await createInitializationNative(process.env.DSH_BOOT_MODULE, { nativeTools: false })
+  const reaper = createForegroundSessionReaper({ agents: host.ctx.agents, sessions: host.ctx.sessions })
+  const uninstall = reaper.install(host.ctx)
+  const handles = []
+  try {
+    for (const sessionId of ['closed-game', 'open-game']) {
+      handles.push(await host.ctx.agents.create({ sessionId, agentOptions: { provider: 'initialization-fixture', model: 'text' } }))
+    }
+    assert.deepEqual(reaper.trackedIds(), ['closed-game', 'open-game'])
+    await handles[0].dispose()
+    assert.equal(host.ctx.agents.get('closed-game'), undefined)
+    assert.deepEqual(reaper.trackedIds(), ['open-game'])
+  } finally {
+    uninstall()
+    for (const handle of handles) await handle.dispose()
+    await host.dispose()
   }
 })
