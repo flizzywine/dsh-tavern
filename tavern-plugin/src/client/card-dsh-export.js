@@ -10,7 +10,8 @@ function useDshCardExport(options) {
     const binding = useCardPackBinding(opts.binding, service, opts.sessionId || "", !!sheet);
     const ui = typeof packUi === "object" && packUi ? packUi : opts.views;
     const h = React.createElement;
-    const props = sheet && { key: sheet.path, binding, path: sheet.path, cardName: sheet.name, hasImage: sheet.hasImage, onClose: function () { setSheet(null); } };
+    // Namespace the key so it never collides with a sibling CardFieldsPanel keyed by selectedPath.
+    const props = sheet && { key: "dsh-export:" + sheet.path, binding, path: sheet.path, cardName: sheet.name, hasImage: sheet.hasImage, onClose: function () { setSheet(null); } };
     return {
         open: service && ui ? function (card, how) { setSheet({ path: card.path, name: card.name, hasImage: how && how.hasImage }); } : null,
         // the sheet is a stage package page (asset-pack-card-ui.js): StagePackView holds the stage client while the sheet is open.

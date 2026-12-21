@@ -7448,11 +7448,11 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
    full-width under the cover on narrow screens), then StageSection headings —
    基本信息, 世界书 (one row per book; a click opens it in 世界书), 素材包, 开场白 — whose texts are folds: › label · first line, opened to
    read as prose and ✎ to edit (saved when left, R17). Low-frequency actions (导出, 管理存档, 删除 …) live in ⋯. */
-.dsh-card-detail-scroll { flex: 1 1 auto; isolation: isolate; contain: layout paint; }
+.dsh-card-detail-scroll { flex: 1 1 auto; }
 .ap-ui.dsh-card-detail { max-width: 1080px; padding: 0 16px 32px; }
-.dsh-card-head { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 8px 0 16px; isolation: isolate; }
-.dsh-card-banner { position: absolute; top: 0; left: -16px; right: -16px; height: 170px; overflow: hidden; contain: paint; transform: translateZ(0); background: color-mix(in srgb, var(--fork-accent) 18%, var(--fork-surface)); pointer-events: none; }
-.dsh-card-banner-bg { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; object-position: center 20%; filter: blur(28px) saturate(1.2); opacity: .7; transform: translateZ(0); }
+.dsh-card-head { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 8px 0 16px; }
+.dsh-card-banner { position: absolute; top: 0; left: -16px; right: -16px; height: 170px; overflow: hidden; background: color-mix(in srgb, var(--fork-accent) 18%, var(--fork-surface)); pointer-events: none; }
+.dsh-card-banner-bg { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; object-position: center 20%; filter: blur(28px) saturate(1.2); opacity: .7; }
 .dsh-card-banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, color-mix(in srgb, var(--fork-surface) 10%, transparent), var(--fork-surface)); }
 .dsh-card-title-row { position: relative; display: flex; align-items: center; gap: 2px; min-height: 40px; margin-left: -8px; }
 .ap-ui button.ap-icon-button:is(.dsh-card-back, .dsh-card-rename, .dsh-card-more, .dsh-card-fold-edit, .dsh-card-row-icon) { flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: var(--fork-radius); background: none; color: var(--fork-ink-2); }
