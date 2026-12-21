@@ -90,3 +90,38 @@ test('搜索书名或人物卡名', () => {
   assert.deepEqual(names(rows.filter(row => lib.worldBookRowMatches(row, '别的'))), ['别的卡的书'])
   assert.equal(rows.filter(row => lib.worldBookRowMatches(row, '  ')).length, rows.length)
 })
+// 来源一栏（侧边栏资源选择、人物卡库选书、世界书库列表共用）：卡内置的书写在哪张卡里，单独文件的书写被哪些卡关联，
+// 不再对玩家说「独立世界书」（主人 12-19：读起来像不属于任何卡）。
+const clientDir = new URL('../tavern-plugin/src/client/', import.meta.url)
+const mainSource = await readFile(new URL('main.js', clientDir), 'utf8')
+const labelStart = mainSource.indexOf('function worldBookSourceLabel(')
+const label = labelStart < 0 ? null : vm.runInNewContext(mainSource.slice(labelStart, mainSource.indexOf('\n\t\tfunction ', labelStart)) + ';worldBookSourceLabel')
+
+test('来源说法：内置写卡名，单独文件写关联的卡，没有关联就不写', () => {
+  assert.ok(label, 'main.js 缺少共用的 worldBookSourceLabel')
+  assert.equal(label({ kind: 'card', cardPath: 'cards/ll.json', cardName: 'LoveLive!' }), '内置于 LoveLive!')
+  assert.equal(label({ kind: 'card', cardPath: 'cards/ll.json', cardName: 'LoveLive!' }, 'cards/ll.json'), '本卡自带')
+  assert.equal(label({ kind: 'standalone', path: 'worldbooks/a.json', boundCards: [{ path: 'cards/ll.json', name: 'LoveLive!' }] }), '关联：LoveLive!')
+  assert.equal(label({ kind: 'standalone', path: 'worldbooks/a.json', boundCards: [{ path: 'cards/a.json', name: '卡A' }, { path: 'cards/b.json', name: '卡B' }, { path: 'cards/c.json', name: '卡C' }] }), '关联：卡A 等 3 张')
+  assert.equal(label({ kind: 'standalone', path: 'worldbooks/a.json', boundCards: [] }), '')
+  assert.equal(label({ kind: 'standalone', path: 'worldbooks/a.json' }), '')
+  // 在某张卡的页面里，这张卡自己不算进「关联」。
+  assert.equal(label({ kind: 'standalone', path: 'worldbooks/a.json', boundCards: [{ path: 'cards/ll.json', name: 'LoveLive!' }] }, 'cards/ll.json'), '')
+  assert.equal(label({ kind: 'standalone', path: 'worldbooks/a.json', boundCards: [{ path: 'cards/ll.json', name: 'LoveLive!' }, { path: 'cards/b.json', name: '卡B' }] }, 'cards/ll.json'), '关联：卡B')
+})
+
+test('侧边栏、人物卡库、世界书库都走这一个函数，界面文案里不再有「独立世界书」', async () => {
+  for (const file of ['features/sidebar.js', 'features/card-library.js', 'features/worldbook-library.js']) {
+    const text = await readFile(new URL(file, clientDir), 'utf8')
+    assert.match(text, /worldBookSourceLabel\(/, file + ' 没有用共用的来源说法')
+    assert.ok(!text.includes('独立世界书"'), file + ' 仍写着「独立世界书」')
+  }
+  // 不再用的文案键一并清掉（en 与 zh 键集相同由 client-i18n 测试保证）。
+  const zh = JSON.parse(await readFile(new URL('../tavern-plugin/locales/zh.json', import.meta.url), 'utf8'))
+  for (const word of ['独立世界书', '人物卡内置 · {p0}', '人物卡：{p0}']) assert.ok(!Object.values(zh).includes(word), 'zh.json 仍留着不用的「' + word + '」')
+})
+
+test('世界书库的行带上目录给的关联人物卡', () => {
+  const rows = lib.worldBookLibraryRows({ standalone: [{ kind: 'standalone', path: 'worldbooks/a.json', name: '甲', boundCards: [{ path: 'cards/ll.json', name: 'LoveLive!' }] }], embedded: [] })
+  assert.deepEqual(rows[0].boundCards, [{ path: 'cards/ll.json', name: 'LoveLive!' }])
+})
