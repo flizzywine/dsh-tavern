@@ -5783,11 +5783,13 @@ function chainFrom(target) {
   let node = null;
   let el = target;
   while (el !== null) {
+    const overflowX = getComputedStyle(el).overflowX;
+    const scrollable = overflowX === "auto" || overflowX === "scroll";
     node = {
       parent: node,
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      overflowX: getComputedStyle(el).overflowX
+      scrollWidth: scrollable ? el.scrollWidth : 0,
+      clientWidth: scrollable ? el.clientWidth : 0,
+      overflowX
     };
     el = el.parentElement;
   }
@@ -5832,8 +5834,10 @@ function findFloatingWidget(target) {
   while (el !== null) {
     if (el instanceof HTMLElement) {
       const cs = getComputedStyle(el);
-      if ((cs.position === "fixed" || cs.position === "absolute") && el.offsetWidth <= FLOATING_WIDGET_MAX_PX && el.offsetHeight <= FLOATING_WIDGET_MAX_PX) {
-        return el;
+      if (cs.position === "fixed" || cs.position === "absolute") {
+        if (el.offsetWidth <= FLOATING_WIDGET_MAX_PX && el.offsetHeight <= FLOATING_WIDGET_MAX_PX) {
+          return el;
+        }
       }
     }
     el = el.parentElement;

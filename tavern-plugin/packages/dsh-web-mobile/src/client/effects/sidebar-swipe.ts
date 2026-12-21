@@ -530,11 +530,17 @@ function chainFrom(target: Element): SwipeChainNode | null {
   let node: SwipeChainNode | null = null
   let el: Element | null = target
   while (el !== null) {
+    // 2026-12：先问样式再问布局。祖先链有十几层，每层都读 scrollWidth/
+    // clientWidth 就是十几次布局读（发生在每一次按下的同步路径上，直接体现为
+    // 输入延迟）。overflow-x 不是 auto/scroll 的祖先按契约永远不会被判成滚动
+    // 容器（hidden/clip 的内容不能平移），所以它们的布局尺寸不必读。
+    const overflowX = getComputedStyle(el).overflowX
+    const scrollable = overflowX === 'auto' || overflowX === 'scroll'
     node = {
       parent: node,
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      overflowX: getComputedStyle(el).overflowX,
+      scrollWidth: scrollable ? el.scrollWidth : 0,
+      clientWidth: scrollable ? el.clientWidth : 0,
+      overflowX,
     }
     el = el.parentElement
   }
@@ -679,12 +685,12 @@ export function findFloatingWidget(target: Element): Element | null {
   while (el !== null) {
     if (el instanceof HTMLElement) {
       const cs = getComputedStyle(el)
-      if (
-        (cs.position === 'fixed' || cs.position === 'absolute') &&
-        el.offsetWidth <= FLOATING_WIDGET_MAX_PX &&
-        el.offsetHeight <= FLOATING_WIDGET_MAX_PX
-      ) {
-        return el
+      // 2026-12：同上——offsetWidth/offsetHeight 是布局读，只有定位元素才可能
+      // 命中尺寸上限，静态元素不必读。
+      if (cs.position === 'fixed' || cs.position === 'absolute') {
+        if (el.offsetWidth <= FLOATING_WIDGET_MAX_PX && el.offsetHeight <= FLOATING_WIDGET_MAX_PX) {
+          return el
+        }
       }
     }
     el = el.parentElement
