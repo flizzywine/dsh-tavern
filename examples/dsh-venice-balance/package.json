@@ -1,0 +1,17 @@
+{
+  "name": "dsh-venice-balance",
+  "version": "1.0.0",
+  "description": "在 DSH 侧栏查看 Venice API 余额",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": ["dsh-tavern-plugin", "dsh-better-sidebar"]
+    }
+  }
+}
