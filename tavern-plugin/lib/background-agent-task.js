@@ -569,6 +569,7 @@ export function createBackgroundAgentTask(options) {
             if (pending.length) {
               return JSON.stringify({ ok: false, retryable: false, pendingRequiredTools: pending, message: '主结算已经提交完成，请不要重复调用；请继续完成剩余必交插件工具：' + pending.join('、') })
             }
+            execution?.concludeTurn?.()
             return JSON.stringify({ ok: false, retryable: false, message: '当前任务已经提交完成，请结束本轮。' })
           }
           if (current.countsTowardLimit !== false) {

@@ -745,6 +745,19 @@ test('插件结算工具 required 收卷控制：无必交立刻收卷、同轮�
     assert.equal(JSON.parse(mvuOut).pendingRequiredTools, undefined)
     assert.doesNotMatch(texts.at(-1), /Required this turn:/)
 
+    // An additional tool step after acceptance must also end the turn.
+    concluded = 0
+    let commits = 0
+    script = async () => {
+      const tool = registered.get('mvu_submit_update')
+      await tool.execute({ operations: [] }, { concludeTurn() {} })
+      const duplicate = await tool.execute({ operations: [] }, { concludeTurn() { concluded++ } })
+      assert.equal(JSON.parse(duplicate).retryable, false)
+    }
+    await runSettlement(() => { commits++; return JSON.stringify({ ok: true }) })
+    assert.equal(commits, 1)
+    assert.equal(concluded, 1, '重复提交已完成的结算时应结束后续工具步')
+
     // 2. 有 required 工具且同轮交齐（顺序 A：先 mvu 后 anchor）-> 立刻 concludeTurn，零多余步数
     anchorRequired = true
     concluded = 0
