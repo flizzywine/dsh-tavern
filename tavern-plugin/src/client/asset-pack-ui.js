@@ -1072,14 +1072,6 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     if(IMAGE_ACCEPT.split(',').includes(ext))return ['backgrounds','cg','props','figures'].includes(current)?current:'backgrounds';
     if(AUDIO_ACCEPT.split(',').includes(ext))return AUDIO_KINDS.includes(current)?current:'music';
     return null;};
-  // The pack window's 「＋ 新建」 after the kind tabs: a short kind menu (the open tab's kind first). It floats, so on a
-  // phone it opens upwards or scrolls instead of being cut off by the window.
-  function NewEntryMenu({current,onPick,disabled}) {
-    const list=[...NEW_KINDS.filter(k=>k===current),...NEW_KINDS.filter(k=>k!==current)];
-    return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.69dff110") ?? "新建条目"),className:'ap-kind-new-anchor',float:true,limit:420,
-      trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-new','aria-haspopup':'menu','aria-expanded':open,disabled,onClick:toggle},h(Glyph,{name:'plus'}),(globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建")),
-      content:close=>h(KindMenu,{list,label:newKindLabel,icons:true,onPick:k=>{close();onPick(k);}})});
-  }
   // An empty pack: the same kinds as big buttons in the middle of the window (one per kind).
   function NewEntryChoices({onPick,disabled}) {
     return h('div',{className:'ap-new-kinds',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackUi.69dff110") ?? "新建条目")},
@@ -1151,11 +1143,11 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   // beside it already says the name); editing always starts from the real name.
   function PackTitle({name,shown,onRename}) {
     // `sent` holds the new name while it is being written, so the old one does not flash back in between.
-    const [editing,setEditing]=React.useState(false),[sent,setSent]=React.useState(null);
+    const [sent,setSent]=React.useState(null);
     React.useEffect(()=>setSent(null),[name]);
     const commit=v=>{const next=v.trim();if(next===name)return;setSent(next);Promise.resolve(onRename(next)).then(done=>{if(!done)setSent(null);});};
-    return h('div',{className:'ap-pack-title-edit',onFocus:()=>setEditing(true),onBlur:()=>setEditing(false)},
-      h(CommitInput,{className:'ap-pack-title-input','aria-label':(globalThis.__dshTavernT?.("assetPackUi.9db52707") ?? "素材包名称"),value:sent??(editing?name:shown),
+    return h('div',{className:'ap-pack-title-edit'},
+      h(TitleEdit,{inputClassName:'ap-pack-title-input',label:(globalThis.__dshTavernT?.("assetPackUi.9db52707") ?? "素材包名称"),value:sent??name,text:sent??shown,
         validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:commit}));
   }
   function PackModal({binding,packId,initial,scope,packs,ctx,nav=ctx?.nav,onPacksChanged,onOpenPack,onClose}) {
@@ -1307,7 +1299,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     const uploadBackground=(assetId,file)=>putThen(file,'background',(s,hash)=>({assets:s.manifest.assets.map(a=>{if(a.kind!=='backgrounds'||a.id!==assetId)return a;const next={...a,media:hash};delete next.pendingMedia;return next;})}));
     const gen=useAssetGen({binding,packId,enqueue,importFigureImage,onPacksChanged,savePictureFile});
     // the generation dialog's 「设为本包默认」 — the pack's default style preset.
-    // 画风 (asset-pack-style-ui.js): the head's tag, the lines of the 生图 tab / a background / a CG, 「按用途分别设」.
+    // 画风 (asset-pack-style-ui.js): ⋯ › 画风 (its dialog), the lines of the 生图 tab / a background / a CG.
     // 「设为本包默认」 of the generation dialog sets the pack's layer that decides this use (its own, else 「全部」).
     const genStyle=usePackGenStyle({binding,pack,enqueue});
     const saveStyle=(style,use)=>enqueue(c=>{const layer=use&&genStyle.menu?.pack?.value?.[use]!==undefined?use:'all';
@@ -1508,6 +1500,8 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
     const actions=usePackActions(binding,{onRemoved:()=>{changed.current=true;close();},onChanged:()=>onPacksChanged?.()});
     const menu=pack&&h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: name }) : (name+' 操作')),trigger:({toggle:t,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6b8c4d2e", { p0: name }) : ('更多操作 '+name)),'aria-expanded':open,disabled:actions.work.busy,onClick:t}),content:closeMenu=>h(React.Fragment,null,
       h(MenuItem,{onClick:()=>{closeMenu();audio.stop();setTagSheet(true);}},(globalThis.__dshTavernT?.("assetPackUi.1bdc0a34") ?? "标签图标")),
+      // 画风: the same dialog for every pack with pictures (or none yet); a pack of audio only has nothing it would paint.
+      !pack.privateConfig&&!(present.length&&present.every(k=>AUDIO_KINDS.includes(k)))&&h(MenuItem,{onClick:()=>{closeMenu();audio.stop();genStyle.openUses();}},(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")),
       pack.automatic&&h(MenuItem,{onClick:()=>{closeMenu();setAutomaticReview(true);}},(globalThis.__dshTavernT?.("common.959a2335") ?? "自动变更…")),
       h(MenuItem,{disabled:actions.work.busy,onClick:()=>{closeMenu();actions.exportPack(pack);}},actions.exportingId?(globalThis.__dshTavernT?.("assetPackUi.5e0aa0b1") ?? "正在导出…"):(globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
       h(MenuItem,{onClick:()=>{closeMenu();actions.copyPack(pack);}},(globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")),
@@ -1526,7 +1520,6 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
       onPacksChanged?.();return true;});
     const head=h('header',{className:'ap-pack-head'+(back?' has-back':'')},back&&h(SubpageBack,{parent:back.label,onBack:()=>{close();back.open();}}),
       pack?h(PackTitle,{name,shown:title,onRename:rename}):h('h2',null,title),
-      pack&&h(PackGenStyleTag),
       h('span',{className:'ap-pack-head-tools'},menu,h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),onClick:close})));
     // in 多选 a click toggles the row; Shift+click sets the rows between the
     // last clicked one and this one (in the shown order) to that row's state.
@@ -1564,7 +1557,7 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
         content:closeMenu=>h(EntryActionsMenu,{packs:packs||[],packId,busy:work.busy,close:closeMenu,onCopy:stateless?null:copyTo,onMove:stateless?null:moveTo,changeEnabled:stateless?null:changePickedEnabled,
           remove:close=>h(MenuItem,{danger:true,onClick:()=>{close();askRemovePicked();}},(globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…"))})}));
     const left=pack&&h('aside',{ref:leftRef,className:'ap-pack-left','data-selecting':selecting||undefined},
-      h(PackKindNav,{manifest:pack.manifest,present,current,onSwitch:switchKind,newMenu:h(NewEntryMenu,{current,disabled:work.busy,onPick:k=>createBlankEntry(k)})}),
+      h(PackKindNav,{manifest:pack.manifest,present,current,onSwitch:switchKind,newBusy:work.busy,onNew:k=>createBlankEntry(k)}),
       selbar||h('div',{className:'ap-pack-tools'},h(PackSearchBox,{label:(globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"),placeholder:(globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),value:query,onChange:setQuery}),filterMenu,
         category&&h('span',{className:'ap-category-filter',role:'status'},h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: category }) : ('标签：'+category))),h('button',{type:'button','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.a9b5a171", { p0: category }) : ('清除标签筛选 '+category)),title:(globalThis.__dshTavernT?.("assetPackUi.129ac14e") ?? "清除标签筛选"),onClick:()=>setCategory('')},h(Glyph,{name:'close'}))),
         h(Button,{className:'ap-icon-button ap-select-toggle','aria-label':(globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),title:(globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),onClick:()=>setSelecting(true)},h(Glyph,{name:'select'}))),
@@ -1592,9 +1585,8 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
           onCategory:path=>{stopSelect();setCategory(path);setSel(selected.id);if(narrow)setDetail(false);},
           onOpenPack:onOpenPack&&((id,k,item)=>{audio.stop();onPacksChanged?.();onOpenPack(id,k,item);})})));
     const empty=pack&&!present.length&&h(NewEntryChoices,{disabled:work.busy,onPick:k=>createBlankEntry(k)});
-    // 新建 opens the entry with its name field focused and selected, ready to be renamed.
-    React.useEffect(()=>{if(!naming||selected?.id!==naming)return;const input=rightRef.current?.querySelector?.('.ap-title-input');if(!input)return;
-      setNaming(null);input.focus?.({preventScroll:true});input.select?.();},[naming,selected?.id,current,detail]);
+    // 新建 opens the entry with its name field focused and selected, ready to be renamed (TitleEdit nameKey).
+    React.useEffect(()=>{if(!naming||selected?.id!==naming)return;setNaming(null);openTitleEdit(naming);},[naming,selected?.id]);
     const busy=work.busy&&h('p',{className:'ap-loading',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("common.ce9fd54c") ?? "正在处理…"));
     const foot=(notice||work.error||lampWork.error||busy||actions.status||actions.work.error||scope?.error||pack?.diagnostics?.length)&&h('div',{className:'ap-pack-foot'},busy,actions.status,
       pack?.diagnostics?.map(row=>h('p',{key:JSON.stringify(row.ref),className:'ap-hint-line',role:'status'},h(Glyph,{name:'warning'}),(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.070d2750", { p0: row.name||row.ref.assetId, p1: row.message }) : ('模组「'+(row.name||row.ref.assetId)+'」不可用：'+row.message+'。请安装新格式发行包；其它素材继续可用。')))),
@@ -1651,47 +1643,52 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
       h('input',{ref:input,type:'file',hidden:true,tabIndex:-1,accept:IMAGE_ACCEPT,onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)onFile(file);else target.current=null;}}),
       confirm?h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(null)}):null);
   }
-  // the kinds present in the pack as one underline tab strip. (figure-editor
-  // r6): names only — no superscript counts on the tabs or in 「更多」 (the list itself shows how many).
-  // Kinds that do not fit the column go into 「更多」; the current kind always shows (kept in order, so a late kind takes the
-  // last slot). Every tab stays rendered so it can be measured; overflowed ones are invisible. Arrow keys / Home / End
-  // walk all present kinds (automatic activation); the menu walks with ↑↓.
+  // the kinds present in the pack as one underline tab strip, ended by one 「…」 (owner 12-19: no 「更多」, and 新建 goes in
+  // there too). (figure-editor r6): names only — no superscript counts on the tabs or in the menu (the list itself shows how
+  // many). Kinds that do not fit the column go into 「…」 above its 新建<种类> items; the current kind always shows (kept in
+  // order, so a late kind takes the last slot). Every tab stays rendered so it can be measured; overflowed ones are
+  // invisible. Arrow keys / Home / End walk all present kinds (automatic activation); the menu walks with ↑↓.
   const fitKinds=(present,current,box)=>{
     if(!box)return present;const w=k=>box.widths[k]||0;if(present.reduce((s,k)=>s+w(k),0)<=box.avail)return present;
-    let used=w(current)+box.more;const keep=new Set([current]);
+    let used=w(current);const keep=new Set([current]);
     for(const k of present){if(k===current)continue;if(used+w(k)>box.avail)break;keep.add(k);used+=w(k);}
     return present.filter(k=>keep.has(k));
   };
-  // `newMenu`: the strip ends with 「＋ 新建」 (NewEntryMenu); its width is kept free before the tabs are fitted.
-  function PackKindNav({manifest,present,current,onSwitch,newMenu=null}) {
+  // 新建条目: 「…」 lists the kinds that can be made (the open tab's kind first); the list's own 「＋ 新建<种类>」 row stays the
+  // one-press way for the open kind. The menu floats, so on a phone it opens upwards or scrolls instead of being cut off.
+  function PackKindNav({present,current,onSwitch,onNew,newBusy=false}) {
     const ref=React.useRef(null),refocus=React.useRef(false),[box,setBox]=React.useState(null),label=k=>kinds[k];
     (React.useLayoutEffect||React.useEffect)(()=>{const el=ref.current;if(!el||typeof ResizeObserver==='undefined')return;
-      const measure=()=>{const widths={};for(const t of el.querySelectorAll('[data-kind]'))widths[t.dataset.kind]=t.offsetWidth;
-        const next={avail:el.clientWidth-(el.querySelector('.ap-kind-new-anchor')?.offsetWidth||0),more:el.querySelector('.ap-kind-more')?.offsetWidth||60,widths};setBox(b=>JSON.stringify(b)===JSON.stringify(next)?b:next);};
+      const measure=()=>{const widths={};for(const t of el.querySelectorAll('[role=tab][data-kind]'))widths[t.dataset.kind]=t.offsetWidth;
+        const next={avail:el.clientWidth-(el.querySelector('.ap-kind-more-anchor')?.offsetWidth||40),widths};setBox(b=>JSON.stringify(b)===JSON.stringify(next)?b:next);};
       measure();const ro=new ResizeObserver(measure);ro.observe(el);return()=>ro.disconnect();},[present.join()]);
     React.useEffect(()=>{if(refocus.current){refocus.current=false;ref.current?.querySelector('[role=tab][aria-selected=true]')?.focus();}},[current]);
     const go=k=>{refocus.current=true;onSwitch(k);};
     const keys=e=>{const i=present.indexOf(current),n=present.length,step={ArrowRight:1,ArrowLeft:-1,Home:-i,End:n-1-i}[e.key];if(step===undefined)return;e.preventDefault();go(present[(i+step+n)%n]);};
     const shown=fitKinds(present,current,box),hidden=present.filter(k=>!shown.includes(k));
-    // (新建条目) the strip shows from one kind on: it also holds 「＋ 新建」. An empty pack has none (its page is the kinds).
+    const makeable=onNew?[...NEW_KINDS.filter(k=>k===current),...NEW_KINDS.filter(k=>k!==current)]:[];
+    // (新建条目) the strip shows from one kind on. An empty pack has none (its page is the kinds).
     if(!present.length)return null;
+    const menuLabel=globalThis.__dshTavernT?.("assetPackUi.e7621462")??'分类与新建';
     return h('div',{ref,className:'ap-pack-kinds'},
       h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackUi.c7d30a46") ?? "素材分类"),className:'ap-kind-tabs-line',onKeyDown:keys},present.map(k=>h('button',{key:k,type:'button',role:'tab','data-kind':k,
         'data-overflow':hidden.includes(k)||undefined,'aria-selected':k===current,tabIndex:k===current?0:-1,'aria-label':label(k),onClick:()=>onSwitch(k)},h('span',null,kinds[k])))),
-      h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.78f402a5") ?? "更多分类"),className:'ap-kind-more-anchor'+(hidden.length?'':' is-idle'),
-        trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-more','aria-haspopup':'menu','aria-expanded':open,tabIndex:hidden.length?0:-1,onClick:toggle},(globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"),h(Glyph,{name:'chevDown'})),
-        content:close=>h(KindMenu,{list:hidden,label,onPick:k=>{close();go(k);}})}),
-      newMenu);
+      (hidden.length>0||makeable.length>0)&&h(Popover,{label:menuLabel,className:'ap-kind-more-anchor',float:true,limit:420,
+        trigger:({toggle,open})=>h(IconButton,{icon:'more',label:menuLabel,className:'ap-icon-button ap-kind-more','aria-haspopup':'menu','aria-expanded':open,onClick:toggle}),
+        content:close=>h(KindMenu,{list:hidden,onPick:k=>{close();go(k);},make:makeable,makeBusy:newBusy,onMake:k=>{close();onNew(k);}})}));
   }
-  // `icons`: each item leads with its kind's glyph and reads its `label` (the 新建 menu: 「新建背景」).
-  function KindMenu({list,label,onPick,icons=false}) {
+  // The strip's 「…」 menu: the kinds that did not fit (tabs), then — a line between — 新建<种类> for each kind that can be
+  // made, each with its glyph. ↑↓ / Home / End walk the items.
+  function KindMenu({list,onPick,make=[],makeBusy=false,onMake}) {
     const ref=React.useRef(null);
-    React.useEffect(()=>{ref.current?.querySelector('button')?.focus();},[]);
-    const move=e=>{const items=[...ref.current.querySelectorAll('button')],i=items.indexOf(document.activeElement),n=items.length,next={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:n-1}[e.key];if(next===undefined)return;e.preventDefault();items[(next+n)%n].focus();};
-    return h('div',{ref,className:'ap-kind-menu',onKeyDown:move},list.map(k=>h('button',{key:k,type:'button',role:'menuitem','aria-label':label(k),className:'ap-menu-item ap-kind-option',onClick:()=>onPick(k)},
-      icons&&h(KindIcon,{kind:k}),h('span',null,icons?label(k):kinds[k]))));
-  }
-  // Category glyphs for the pack navigation (the old 素材库 rail had one per kind).
+    React.useEffect(()=>{ref.current?.querySelector('button:not(:disabled)')?.focus();},[]);
+    const move=e=>{const items=[...ref.current.querySelectorAll('button:not(:disabled)')],i=items.indexOf(document.activeElement),n=items.length,next={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:n-1}[e.key];if(next===undefined||!n)return;e.preventDefault();items[(next+n)%n].focus();};
+    return h('div',{ref,className:'ap-kind-menu',role:'menu',onKeyDown:move},
+      list.map(k=>h('button',{key:k,type:'button',role:'menuitem','aria-label':kinds[k],className:'ap-menu-item ap-kind-option',onClick:()=>onPick(k)},h(KindIcon,{kind:k}),h('span',null,kinds[k]))),
+      list.length>0&&make.length>0&&h('div',{className:'ap-menu-sep',role:'separator'}),
+      make.map(k=>h('button',{key:'new-'+k,type:'button',role:'menuitem','aria-label':newKindLabel(k),disabled:makeBusy,className:'ap-menu-item ap-kind-option',onClick:()=>onMake(k)},
+        h(Glyph,{name:'plus'}),h('span',null,newKindLabel(k)))));
+  }  // Category glyphs for the pack navigation (the old 素材库 rail had one per kind).
   const kindGlyphs={timers:'M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM6.5 1.5h3M8 4V2M8 9V6.5M12 4.5l1-1',backgrounds:'M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3',music:'M6 12.5V4l7-1.5V11M6 12.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13 11a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z',sfx:'M3 8h1.5M6 5v6M8.5 3v10M11 5.5v5M13.5 7v2',ambience:'M2 6.5c2-1.5 4-1.5 6 0s4 1.5 6 0M2 10c2-1.5 4-1.5 6 0s4 1.5 6 0',looks:'M8 2.5l1.4 3.6 3.6 1.4-3.6 1.4L8 12.5l-1.4-3.6L3 7.5l3.6-1.4z',widgets:'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',figures:'M8 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3.5 13.5c.6-2.6 2.3-4 4.5-4s3.9 1.4 4.5 4',
     // packs-v3: 舞台皮肤 (a screen with a dialogue box) and 演出 (a clapperboard) were missing.
     skins:'M3 2.5h10a.5.5 0 0 1 .5.5v10a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM4.5 9h7v3h-7zM4.5 5h3',performances:'M2.5 7h11v6.5h-11zM2.5 7 3.6 3.4l9.6 1.2L12.8 7M6.3 3.8 5.4 7M9.8 4.2 9 7',
