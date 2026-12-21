@@ -1989,7 +1989,7 @@ function clipReplayCore() {
 				if (task === "mvu") {
 					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.f0c1a3ef") ?? "MVU 转换缺少目标人物卡"));
 					const target = tagged("target_card", "@\"" + targetPath + "\"");
-					input.setDraft("/card-to-mvu\n\n" + (globalThis.__dshTavernT?.("main.0777b8cb", { p0: target }) ?? (target + "\n\n请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。")));
+					input.setDraft("/adapt-dsht\n\n" + (globalThis.__dshTavernT?.("main.0777b8cb", { p0: target }) ?? (target + "\n\n请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。")));
 					appendMentions();
 					return;
 				}

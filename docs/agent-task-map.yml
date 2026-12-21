@@ -13,7 +13,7 @@ tasks:
       - kind: mcp
         entry: dsh-card-workbench 的 tavern_read_card、tavern_update_card、tavern_validate_card
       - kind: skill
-        entry: card-to-mvu（转换）或 create-dsh-card（格式与打包）
+        entry: adapt-dsht（MVU / 程序化适配）或 create-dsh-card（舞台与打包）
     public_contract:
       - 在专用目录初始化后重新打开 Agent 会话，用 MCP tools/list 确认当前服务提供的工具。先读字段、按用户确认的范围做最小修改、再查看格式回执。
       - tavern_apply_mvu 可维护各开场初值、更新规则与面板；含随卡程序玩法的卡包用 tavern_pack_dshcard 校验和打包，普通卡包及随卡文本素材走人物卡库导出。
@@ -38,7 +38,7 @@ tasks:
       domain: []
       contracts:
         - plugins/dsh-tavern/skills/dsh-card-workbench-setup/SKILL.md
-        - presets/tavern/skills/card-to-mvu/SKILL.md
+        - presets/tavern/skills/adapt-dsht/SKILL.md
         - presets/tavern/skills/create-dsh-card/references/format-and-stage.md
       decisions: []
       history:

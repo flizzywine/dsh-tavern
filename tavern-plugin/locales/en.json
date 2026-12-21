@@ -5290,7 +5290,7 @@
   "localVariables.ddcb197c": "Chat variable must be a JSON value",
   "main.001df323": "Verifying password…",
   "main.04c7018c": "Skipped ",
-  "main.0777b8cb": "/card-to-mvu\n\n{p0}\n\nPlease create an MVU copy for this card and switch to DSH Tavern built-in candidates.",
+  "main.0777b8cb": "/adapt-dsht\n\n{p0}\n\nPlease create an MVU copy for this card and switch to DSH Tavern built-in candidates.",
   "main.099d8850": "Unknown resource",
   "main.09e424b5": "Operation failed",
   "main.0bc1dc2c": "Unable to read",

@@ -64,7 +64,7 @@ export async function realCardEditChecks({ page, step, root, data, output, repor
     const mvuMode = process.env.TAVERN_E2E_CARD_EDIT_MODE === 'mvu'
     const mvuSource = await readFile(new URL('../../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
     const mvuTail = mvuMode ? JSON.parse(mvuSource.match(/"(先用 tavern_copy_card 建一份副本[^"]*)"/)[0]) : ''
-    const first = mvuMode ? '/card-to-mvu\n\n<target_card>\n@"cards/edit-target.json"\n</target_card>\n\n' + mvuTail : null
+    const first = mvuMode ? '/adapt-dsht\n\n<target_card>\n@"cards/edit-target.json"\n</target_card>\n\n' + mvuTail : null
     const started = Date.now()
     // Turns that finished before the first task (e.g. the workbench opening) are not part of the measurement.
     const firstTurn = Math.max(0, ...(await events(chat.sessionId)).filter(event => event.type === 'turn/end').map(event => Number(event.data?.turn) || 0)) + 1
@@ -96,7 +96,7 @@ export async function realCardEditChecks({ page, step, root, data, output, repor
       return { turn, steps: rows.length, firstStepPromptTokens: (rows[0].inputTokens || 0) + (rows[0].cacheReadTokens || 0), inputTokens: sum('inputTokens', rows), cacheReadTokens: sum('cacheReadTokens', rows), outputTokens: sum('outputTokens', rows), totalTokens: sum('totalTokens', rows) }
     })
     report.cardEdit = {
-      tasks: mvuMode ? ['card-to-mvu'] : tasks, seconds: Math.round((Date.now() - started) / 1000), steps: steps.length,
+      tasks: mvuMode ? ['adapt-dsht'] : tasks, seconds: Math.round((Date.now() - started) / 1000), steps: steps.length,
       firstStepPromptTokens: steps[0] ? (steps[0].inputTokens || 0) + (steps[0].cacheReadTokens || 0) : 0,
       inputTokens: sum('inputTokens'), cacheReadTokens: sum('cacheReadTokens'), outputTokens: sum('outputTokens'), reasoningTokens: sum('reasoningTokens'), totalTokens: sum('totalTokens'),
       turns, tools, finalText, perStep: steps, calls

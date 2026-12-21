@@ -4,7 +4,7 @@
 
 ## 程序型 MVU · `registerMvuController`
 
-用官方 MVU 承接剧情结算，同时交给插件计算分钟换算、日历、阶段派生量或需要确定性规则的推进。只用声明式动作即可表达的检定、消费等规则可用 `card-to-mvu` 的 AI 检定参考。整套结算需要由卡内插件提供时，参阅同 Skill 的 [`mvuSettlementProvider`](plugin-api-game.md) 合同。
+用官方 MVU 承接剧情结算，同时交给插件计算分钟换算、日历、阶段派生量或需要确定性规则的推进。只用声明式动作即可表达的检定、消费等规则可用 `adapt-dsht` 的 AI 检定参考。整套结算需要由卡内插件提供时，参阅同 Skill 的 [`mvuSettlementProvider`](plugin-api-game.md) 合同。
 
 下面的 `index.mjs` 根据累计分钟计算已过的整小时。在每个开场的 `<initvar>` 初始化 `{"时钟":{"分钟":0,"整小时":0}}`。在 `[mvu_update]` 中只说明根据明确发生的剧情更新分钟。整小时由宿主运行派生计算写回，路径相对于 `stat_data`。
 

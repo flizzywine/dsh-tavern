@@ -1,6 +1,6 @@
 ---
 name: edit-card
-description: "局部修改已有的人物卡：设定、开场、文风、世界书、正则美化、MVU 变量与面板。普通卡转 MVU 使用 card-to-mvu，游玩故障诊断使用 debug-card。"
+description: "局部修改已有的人物卡：设定、开场、文风、世界书、正则美化、MVU 变量与面板。适配 DSH Tavern（转 MVU / 升级程序型人物卡）使用 adapt-dsht，游玩故障诊断使用 debug-card。"
 ---
 
 # 修改人物卡
@@ -18,7 +18,7 @@ description: "局部修改已有的人物卡：设定、开场、文风、世界
 
 ## MVU 变量与面板
 
-用 `tavern_read_skill_reference` 读取 `card-to-mvu` 的 `references/mvu-format.md`。按实际卡片定位初值、更新规则、约束脚本与面板，不假定外部 MVU 卡已采用同一种布局。
+用 `tavern_read_skill_reference` 读取 `adapt-dsht` 的 `references/mvu-format.md`。按实际卡片定位初值、更新规则、约束脚本与面板，不假定外部 MVU 卡已采用同一种布局。
 
 采用当前格式的卡：初值在各开场 `<initvar>`，规则在世界书 `[mvu_update]`，面板在 `extensions.regex_scripts` 的状态视图 `replaceString`。增删或移动字段时一起改每个开场、规则与面板；改开场正文保留末尾 `<initvar>` 和 `<mvu-status/>`。外部约束脚本无法可靠同步时报告具体缺口，不强行重新转换。
 
