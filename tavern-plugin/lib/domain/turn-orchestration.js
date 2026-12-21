@@ -538,15 +538,22 @@ export function createTurnOrchestrator(options) {
         let revision = state._storageRevision
         const hint = panelHint(frame)
         if (hint && refreshPanelHint(frame, hint, await currentUpdate(state))) {
-          const saved = store.patchChat && Number.isSafeInteger(revision)
-            ? await store.patchChat(state.id, revision, [
+          let saved
+          if (store.patchChat && Number.isSafeInteger(revision)) {
+            saved = await store.patchChat(state.id, revision, [
               { op: 'set', path: ['foregroundFrames', operationId], value: frame }
             ], { source: 'foreground.prepare', returnProjection: ['id', '_storageRevision'] })
-            : await store.updateChat(state.id, current => {
-              if (current._storageRevision !== revision || (!Number.isSafeInteger(revision) && !samePanelSnapshot(current, state))) return undefined
+          } else {
+            // An update that declines to write can still return the current Chat.
+            let applied = false
+            saved = await store.updateChat(state.id, current => {
+              applied = current._storageRevision === revision && (Number.isSafeInteger(revision) || samePanelSnapshot(current, state))
+              if (!applied) return undefined
               current.foregroundFrames[operationId] = frame
               return current
             }, { source: 'foreground.prepare' })
+            if (!applied) continue
+          }
           if (!saved) continue
           revision = saved._storageRevision
         }

@@ -21,6 +21,7 @@ test('同轮重试重新读取后脚本再次写入，按最后一份存档核�
 test('重试写回缓存前脚本再次写入，版本冲突后重新核对', t => prepareStory(t, 'retry', { onPatch: 'before' }))
 test('重试写回缓存后返回前又发生写入，仍按最新版本返回', t => prepareStory(t, 'retry', { onPatch: 'after' }))
 test('整局更新路径也核对重试期间的写入', t => prepareStory(t, 'retry', { onRead: [false], full: true }))
+test('整局更新放弃写回时重新筛选提示，不能把读到的新版本当成写入成功', t => prepareStory(t, 'retry', { onPatch: 'before', full: true }))
 test('重试时存档持续变化，停止准备而不返回旧提示', t => prepareStory(t, 'conflict', { onRead: [true, false, true] }))
 
 async function prepareStory(t, change, { onRead = [], onPatch, full = false } = {}) {
@@ -68,6 +69,13 @@ async function prepareStory(t, change, { onRead = [], onPatch, full = false } = 
   const orchestrator = createTurnOrchestrator({
     store: {
       ...store, writeChatHeader: db.writeHeader, readWindow: db.readWindow, readChangedSlice: db.readChangedSlice,
+      async updateChat(...args) {
+        if (retrying && full && onPatch === 'before') {
+          onPatch = null
+          await scriptWrite()
+        }
+        return db.update(...args)
+      },
       async patchChat(...args) {
         if (!retrying || !onPatch) return db.patch(...args)
         if (onPatch === 'before') await scriptWrite()
