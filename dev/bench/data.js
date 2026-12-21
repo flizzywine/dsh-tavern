@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797814696444,
+  "lastUpdate": 1797816612460,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -648,6 +648,60 @@ window.BENCHMARK_DATA = {
             "value": 57.58,
             "unit": "MB",
             "extra": "min=54.1, max=59.89, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a8061c89bbeccaf74c1e1f53ceda286b9dfd48f3",
+          "message": "chore(stage): update plugin-api-ui.md and 10 other files (#2246)",
+          "timestamp": "2026-12-21T10:27:16+09:00",
+          "tree_id": "1478876f7855effc1bfe8218de0a9a872d84e30c",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/a8061c89bbeccaf74c1e1f53ceda286b9dfd48f3"
+        },
+        "date": 1797816611165,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 368,
+            "unit": "ms",
+            "extra": "min=344, max=500, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 2621,
+            "unit": "ms",
+            "extra": "min=2159, max=2692, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 391,
+            "unit": "ms",
+            "extra": "min=361, max=446, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 53.42,
+            "unit": "MB",
+            "extra": "min=53.02, max=53.72, runs=3"
           }
         ]
       }
