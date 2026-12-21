@@ -2204,11 +2204,13 @@ export async function apply(ctx, config) {
   function notifyPluginTimeline(sessionId, kind, { turn, settled = false } = {}) {
     const id = str(sessionId)
     if (!id) return
-    pluginApi.timelineChanged(id, { kind, turn })
+    const notification = pluginApi.timelineChanged(id, { kind, turn })
     storyEvents.emit('story-rewound', { sessionId: id, kind, turn })
-    if (!settled) return
-    void pluginApi.turnSettled(id).catch(error => console.warn('dsh-tavern: 插件轮次通知失败:', str(error?.message || error)))
-    void announceCast(id).catch(error => console.warn('dsh-tavern: 台词通知失败', str(error?.message || error)))
+    if (settled) {
+      void pluginApi.turnSettled(id).catch(error => console.warn('dsh-tavern: 插件轮次通知失败:', str(error?.message || error)))
+      void announceCast(id).catch(error => console.warn('dsh-tavern: 台词通知失败', str(error?.message || error)))
+    }
+    return notification
   }
   const { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems, capturePluginMediaRebind } =
     createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignals, attachments: () => ctx.get('attachments'), mediaRemoved: pluginApi.mediaRemoved,
@@ -2719,7 +2721,10 @@ export async function apply(ctx, config) {
     }),
     prepareRegenerationReply: async ({ text, hostRegex, regexChat, pluginRegexScripts, projectionWarning }) =>
       projectPluginBody(text, { hostRegex, regexChat, pluginRegexScripts, projectionWarning, regexScripts: hostRegex ? await replyRegexScripts(regexChat) : undefined }),
-    notifyRegeneration: (sessionId, { turn }) => { clearLiveDamperState(sessionId); notifyPluginTimeline(sessionId, 'regenerate', { turn }) },
+    notifyRegeneration: (sessionId, { turn }) => {
+      clearLiveDamperState(sessionId)
+      return notifyPluginTimeline(sessionId, 'regenerate', { turn })
+    },
     present: presentStory,
     trace: requestPerformance,
     sessionPatch,

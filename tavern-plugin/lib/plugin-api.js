@@ -2481,7 +2481,8 @@ export function createTavernPluginApi(deps) {
     }
     if (!timelineHandlers.size) return
     const turn = Number(change.turn), known = Number.isSafeInteger(turn) && turn > 0
-    void Promise.all([choicesFor(gameId), known ? deps.currentKey(gameId, turn).catch(() => null) : null]).then(([{ disabled }, textVersion]) =>
+    // Regeneration waits for listener dispatch before starting the replacement's settlement.
+    return Promise.all([choicesFor(gameId), known ? deps.currentKey(gameId, turn).catch(() => null) : null]).then(([{ disabled }, textVersion]) =>
       dispatch(timelineHandlers, { gameId, kind: change.kind, ...(known ? { turn } : {}), ...(textVersion ? { textVersion } : {}), ...(change.fromGameId ? { fromGameId: String(change.fromGameId) } : {}) }, 'onTimelineChanged', disabled))
   }
 
