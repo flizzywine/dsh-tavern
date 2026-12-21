@@ -62,11 +62,30 @@ jobs:
         id: baseline
         env:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           base="$EVENT_BASE"
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
             base="$(git rev-parse HEAD^)"
+          fi
+          # A canceled or path-filtered push may never have published a benchmark.
+          # Compare everything since the latest recorded main ancestor when available.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            pages="$(git ls-remote origin refs/heads/gh-pages)"
+            if [[ -n "$pages" ]]; then
+              git fetch --no-tags --depth=1 origin refs/heads/gh-pages
+              if git cat-file -e FETCH_HEAD:dev/bench/data.js 2>/dev/null; then
+                recorded="$(git show FETCH_HEAD:dev/bench/data.js | node -e '
+                  const data = JSON.parse(require("node:fs").readFileSync(0, "utf8").replace(/^window\.BENCHMARK_DATA = /, ""));
+                  console.log(data.entries["Mobile Web Benchmark (4x CPU)"]?.at(-1)?.commit.id ?? "");
+                ')"
+                if [[ "$recorded" =~ ^[0-9a-f]{40}$ && "$recorded" != "$GITHUB_SHA" && "$recorded" != "$base" ]]; then
+                  relation="$(gh api "repos/$GITHUB_REPOSITORY/compare/$recorded...$GITHUB_SHA" --jq .status)"
+                  if [[ "$relation" == ahead ]]; then base="$recorded"; fi
+                fi
+              fi
+            fi
           fi
           [[ "$base" =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$base"
