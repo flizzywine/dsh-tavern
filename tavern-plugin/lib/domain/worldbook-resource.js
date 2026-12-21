@@ -156,11 +156,11 @@ function identifyDocument(document) {
   throw new Error('无法识别世界书：需要 entries 对象、character_book，或 entries 数组')
 }
 
-function entryProjection(entry, sourceRef, format, index, bookChannel = 'auto', summaryOnly = false, resolvedUid = undefined) {
+function entryProjection(entry, sourceRef, format, index, bookChannel = 'prefix', summaryOnly = false, resolvedUid = undefined) {
   const embedded = format !== 'sillytavern-worldbook'
-  // 整本默认通道会作用到所有未单独覆盖的条目；只有显式设置过通道的条目才算自有通道。
+  // 整本全局注入位置会作用到所有未单独覆盖的常驻条目；旧版 'auto' 或未设置均视为跟随当前世界书全局设置。
   const ownChannel = extensionValue(entry, ['tavern_channel'], null)
-  const inherited = ownChannel === null || ownChannel === undefined
+  const inherited = ownChannel === null || ownChannel === undefined || ownChannel === 'auto'
   const primaryKeys = array(embedded ? entry.keys : entry.key).map(str)
   const secondaryKeys = array(embedded ? entry.secondary_keys : entry.keysecondary).map(str)
   const enabled = embedded ? entry.enabled !== false : entry.disable !== true
@@ -465,7 +465,7 @@ export function exportCharacterBook(document, options = {}) {
 // Field vocabulary accepted by entry patches; anything else would be dropped silently.
 export const WORLD_BOOK_PATCH_FIELDS = Object.freeze(['comment', 'content', 'enabled', 'primaryKeys', 'secondaryKeys', 'constant', 'channel', 'selective', 'order', 'caseSensitive', 'displayIndex', 'selectiveLogic', 'vectorized', 'position', 'depth', 'role', 'probabilityEnabled', 'probability', 'groupOverride', 'groupWeight', 'useGroupScoring', 'scanDepth', 'matchWholeWords', 'excludeRecursion', 'preventRecursion', 'group', 'delayUntilRecursion', 'sticky', 'cooldown', 'delay', 'helperExtra'])
 
-function assignKnownPatch(entry, patch, format, bookChannel = 'auto') {
+function assignKnownPatch(entry, patch, format, bookChannel = 'prefix') {
   const embedded = format !== 'sillytavern-worldbook'
   const extensions = Object.assign({}, object(entry.extensions) || {})
   function has(name) { return Object.prototype.hasOwnProperty.call(patch, name) }
@@ -503,15 +503,11 @@ function assignKnownPatch(entry, patch, format, bookChannel = 'auto') {
     if (has(field)) { if (embedded) extensions[embeddedField] = patch[field]; else entry[field] = patch[field] }
   }
   if (has('helperExtra')) extensions.dsh_tavern_helper_extra = clone(object(patch.helperExtra) || {})
-  // 传 null 或空串时清除条目覆盖以恢复跟随整本；
-  // 设回 auto 时仅当整本默认也是 auto 才移除键，否则显式写入 auto 以覆盖整本默认。
+  // 传 null、空串或旧版 'auto' 时清除条目覆盖以恢复跟随当前世界书全局设置；
+  // 显式设置 'prefix' / 'tail' 时始终写入键，确保修改整本全局设置时保留条目覆盖。
   if (has('channel')) {
-    if (patch.channel === null || patch.channel === '') delete extensions.tavern_channel
-    else {
-      const channel = worldBookChannelValue(patch.channel)
-      if (channel === 'auto' && worldBookChannelValue(bookChannel) === 'auto') delete extensions.tavern_channel
-      else extensions.tavern_channel = channel
-    }
+    if (patch.channel === null || patch.channel === '' || patch.channel === 'auto') delete extensions.tavern_channel
+    else extensions.tavern_channel = worldBookChannelValue(patch.channel)
   }
   if (embedded || has('helperExtra') || has('channel')) entry.extensions = extensions
   return entry
@@ -575,12 +571,12 @@ export function updateWorldBookDocument(document, request = {}) {
     book.token_budget = budget
   }
   if (Object.hasOwn(request, 'recursiveScanning')) book.recursive_scanning = request.recursiveScanning === true
-  // 整本默认通道保存在文档根，使未单独覆盖的条目统一跟随；设为 auto 时从文件清除该键。
+  // 整本全局注入位置保存在文档根，使未单独覆盖的常驻条目统一跟随；设为 prefix（默认注入头部）时从文件清除该键。
   if (Object.hasOwn(request, 'channel')) {
     const channel = worldBookChannelValue(request.channel)
     const extensions = Object.assign({}, object(book.extensions) || {})
     delete book.channel
-    if (channel === 'auto') delete extensions.tavern_channel
+    if (channel === 'prefix') delete extensions.tavern_channel
     else extensions.tavern_channel = channel
     if (Object.keys(extensions).length || Object.hasOwn(book, 'extensions')) book.extensions = extensions
   }

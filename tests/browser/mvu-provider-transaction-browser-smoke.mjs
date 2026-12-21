@@ -10,15 +10,15 @@ import { createTavernScriptHostAdapter } from '../../tavern-plugin/lib/domain/ta
 import { readOfficialMvuBundle } from '../../tavern-plugin/lib/domain/official-mvu-assets.js'
 import { readTavernRuntimeAsset, TAVERN_RUNTIME_ASSET_PREFIX } from '../../tavern-plugin/lib/domain/tavern-runtime-assets.js'
 import { formatMvuUpdateCommand } from '../../tavern-plugin/lib/domain/mvu-background-settlement.js'
+import { applyMvuSettlementEffect } from '../../tavern-plugin/lib/domain/mvu-settlement-effect.js'
 
 const clientSource = await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 let descriptor
 vm.runInNewContext(clientSource, { window: { __ModuleLoader__: { load(value) { descriptor = value } } }, console })
 const client = descriptor.factory(() => ({}))
 const bundle = (await readOfficialMvuBundle()).body
-const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
-const command = formatMvuUpdateCommand({ operations: [{ op: 'replace', path: '/stat_data/hp', value: 9 }] })
-const initial = { stat_data: { hp: 10 }, schema: { type: 'object', properties: { hp: { type: 'number' } } },
+const command = formatMvuUpdateCommand({ operations: [{ op: 'replace', path: '/stat_data/other', value: 1 }] })
+const initial = { stat_data: { hp: 10, other: 0 }, schema: { type: 'object', properties: { hp: { type: 'number' }, other: { type: 'number' } } },
   display_data: {}, delta_data: {}, initialized_lorebooks: {} }
 
 async function scenario(enabled) {
@@ -27,7 +27,8 @@ async function scenario(enabled) {
   const chat = { id: token, sessionId: token, mode: 'story', mvu: { enabled: true }, tavernHelperLifecycleRevision: 1,
     messages: [
       { role: 'assistant', text: '开场', swipeId: 0, swipes: ['开场'], variables: [structuredClone(initial)] },
-      { role: 'user', text: '继续', swipeId: 0, swipes: ['继续'], variables: [structuredClone(initial)] },
+      { role: 'tavern-helper', tavernRole: 'assistant', tavernHidden: true, text: '隐藏状态', swipeId: 0, swipes: ['隐藏状态', '另一个隐藏候选'],
+        variables: [91, 92].map(hp => ({ ...structuredClone(initial), stat_data: { hp, other: 0 } })) },
       { role: 'assistant', text: body, swipeId: 0, swipes: [body], variables: [structuredClone(initial)] }
     ] }
   let page, browser, adapter
@@ -70,8 +71,10 @@ async function scenario(enabled) {
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   try {
-    browser = await chromium.launch({ headless: true, executablePath: chromePath })
+    browser = await chromium.launch({ headless: true })
     page = await browser.newPage()
+    const origin = `http://127.0.0.1:${server.address().port}`
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
     page.on('console', message => { if (message.type() === 'error') console.error('[browser]', message.text()) })
     adapter = createTavernScriptHostAdapter({ resolveChat: async () => structuredClone(chat), writeChat: async (draft, metadata) => writes.push(metadata?.source),
       diagnostics: { record: async (_sessionId, entry) => audit.push(entry) },
@@ -82,6 +85,7 @@ async function scenario(enabled) {
           // Switch the upstream unique-script preference through its actual event;
           // controlledStoppableEventOn gates the official handler on this value.
           await window.eventEmit('th_unique_check.MVU变量框架', enabled ? window.getScriptId() : '__not_the_active_mvu__')
+          window.postMessage({ type: 'dsh-tavern-helper-context', context: eventContext, token }, '*')
           window.postMessage({ type: 'dsh-tavern-helper-event', name, args, eventId, token }, '*')
         }, { name, args, eventContext, eventId: work.eventId, enabled, token })
         dispatchReceipt = await page.evaluate(async eventId => {
@@ -116,6 +120,10 @@ async function scenario(enabled) {
     await page.goto(`http://127.0.0.1:${server.address().port}/`)
     await page.waitForFunction(() => window.Mvu && window.Mvu.__dshBootstrap !== true
       && typeof window.Mvu.parseMessage === 'function', null, { timeout: 20000 })
+    assert.deepEqual(await page.evaluate(() => {
+      const hidden = window.getChatMessages(1, { hide_state: 'hidden' })[0]
+      return [window.getVariables({ type: 'message', message_id: 1 }).stat_data.hp, hidden.swipes_data[1].stat_data.hp]
+    }), [91, 92])
     // Core startup persists its own global/chat initialization before the game
     // turn; the assertions below concern only the isolated settlement interval.
     rpcCalls.length = 0
@@ -123,12 +131,16 @@ async function scenario(enabled) {
     const base = structuredClone(chat.messages[2].variables[0])
     const result = await adapter.settleMvuUpdate({ operationId: token, sessionId: token, messageId: 2, swipeId: 0,
       expectedLifecycleRevision: 1, storyText: '', command, validate: ({ before, after }) => ({ changes: [], sideEffects: [],
-        failures: before.stat_data.hp === after.stat_data.hp ? [{ message: '未观察到对应变量变化' }] : [] }) })
+        failures: before.stat_data.other === after.stat_data.other ? [{ message: '未观察到对应变量变化' }] : [] }) })
     if (enabled) {
       assert.equal(result.updated, true, JSON.stringify({ validation: result.validation, rpcCalls: rpcCalls.map(call => call.method),
         debug: await page.evaluate(() => ({ scriptId: window.getScriptId?.(), state: window.Mvu && Object.keys(window.Mvu), vars: window.getVariables?.({ type: 'message', message_id: 2 }) })) }))
-      assert.equal(result.effect.changes.some(change => change.path.join('.') === 'messages.2.variables.0.stat_data.hp' && change.value === 9), true)
-      assert.equal(result.variables.stat_data.hp, 9)
+      assert.equal(result.effect.changes.some(change => change.path.join('.') === 'messages.2.variables.0.stat_data.other' && change.value === 1), true)
+      assert.deepEqual(result.variables.stat_data, { hp: 10, other: 1 })
+      assert.equal(result.effect.changes.some(change => change.path.join('.') === 'messages.2.variables.0.stat_data.hp'), false)
+      const committed = applyMvuSettlementEffect(structuredClone(chat), result.effect)
+      assert.deepEqual(committed.messages[2].variables[0].stat_data, { hp: 10, other: 1 })
+      assert.deepEqual(committed.messages[1].variables.map(value => value.stat_data.hp), [91, 92])
       assert.deepEqual(writes, [], JSON.stringify({ message: 'the settlement must remain isolated until its caller commits the effect',
         writes, calls: rpcCalls.map(call => ({ method: call.method, eventId: call.eventId, option: call.args?.option })) }))
       assert.equal(dispatchReceipt.handled, true)

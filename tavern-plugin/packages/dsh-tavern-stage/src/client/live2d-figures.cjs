@@ -25,7 +25,10 @@ function renderer(scene) {
     const entries = new Set();
     let closed = false;
     const useContext = () => live2dUseContext(app.renderer.gl);
+    // Pixi restores its own resources, while Cubism's per-context shader cache is separate.
+    const resetContext = () => live2dDropContext(gl);
     app.renderer.on('prerender', useContext);
+    app.view.addEventListener('webglcontextrestored', resetContext);
     // Built models by url, kept between the figures that stand them (FIGURE_MODEL_KEEP, least recently stood first out): a
     // figure leaving and coming back (a game's speaker-only cast swaps its one figure every line) stands again the same frame
     // instead of reading and building its model anew while its voice already plays.
@@ -329,7 +332,11 @@ function renderer(scene) {
         for (const entry of [...entries]) try { release(entry); } catch (error) { errors.push(error); }
         for (const record of [...kept.values()]) try { drop(record); } catch (error) { errors.push(error); }
         kept.clear();
-        try { app.renderer.off('prerender', useContext); live2dDropContext(gl); } catch (error) { errors.push(error); }
+        try {
+            app.view.removeEventListener('webglcontextrestored', resetContext);
+            app.renderer.off('prerender', useContext);
+            resetContext();
+        } catch (error) { errors.push(error); }
         if (errors.length) throw new AggregateError(errors, 'Live2D figure cleanup failed');
     }
     const instance = { load, tick, head, hit, react, release, set, reload, dispose,

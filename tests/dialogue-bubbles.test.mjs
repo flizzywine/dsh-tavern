@@ -179,6 +179,7 @@ test('a speaker without any face shows its name initial on its saved colour; a p
   assert.equal(rowOf('stranger','Raven',[faceless],saved).props.style['--bubble-color'],saved.stranger)
   assert.equal(rowOf('another','路人乙',[faceless],saved).props.style['--bubble-color'],'var(--fork-figure-fallback)')
   assert.equal(rowOf('figure-7c1','新来客',[{...faceless,color:'#3e6daf'}],saved).props.style['--bubble-color'],'#3e6daf')
+  assert.equal(rowOf('figure-7c1','新来客',[faceless],saved).props.style['--bubble-color'],saved['figure-7c1'])
   // a speaker the card does not list is faceless too: same glyph, colour comes from the save's handle map
   const stranger = context.avatar(avatarOf('stranger','Raven',[faceless],saved))
   assert.equal(stranger.children[0],'R')
@@ -207,4 +208,24 @@ test('bubbleColor resolves figure colour or an own temporary speaker colour', as
   assert.equal(bubbleColor({alias:'stranger',color:'#3e6daf'}, colors, 'stranger'), '#3e6daf')
   assert.equal(bubbleColor(null, colors, 'other'), undefined)
   assert.equal(bubbleColor(null, Object.create(colors), 'stranger'), undefined)
+})
+test('a card figure without a colour gets one automatic chat colour, apart from used ones, that bubble and stage read alike and a reload keeps', async () => {
+  const {assignSpeakerColors} = await import('../tavern-plugin/lib/domain/stage-speaker-colors.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')
+  const start = source.indexOf('function bubbleColor(')
+  const bubbleColor = vm.runInNewContext(source.slice(start, source.indexOf('\n// Per-session bubble settings', start)) + '\n;bubbleColor', {})
+  const {bubbleCharacter} = require('../tavern-plugin/src/client/bubble-line.cjs')
+  const config = {characters:[{alias:'figure-a',name:'白井',aliases:[],color:'#a3508d'},{alias:'figure-b',name:'新来客',aliases:[],color:''}]}
+  const text = '@bubble:figure-a|白井|平静|[嗨]\n@bubble:figure-b|新来客|平静|[你好]\n@bubble:raven|Raven|平静|[嗯]'
+  const saved = assignSpeakerColors(config, undefined, text)
+  assert.deepEqual(Object.keys(saved), ['figure-b','raven'])
+  assert.match(saved['figure-b'], /^#[0-9a-f]{6}$/)
+  assert.ok(!['#a3508d', saved.raven].includes(saved['figure-b']))
+  // bubble (resolved by the line) and stage nameplate/backlog (resolved by the actor key) find the same colour
+  const bubble = bubbleColor(bubbleCharacter(config, {alias:'figure-b',name:'新来客'}), saved, 'figure-b')
+  assert.equal(bubble, saved['figure-b'])
+  assert.equal(bubbleColor(config.characters[1], saved, 'figure-b'), bubble)
+  assert.equal(bubbleColor(bubbleCharacter(config, {alias:'figure-a',name:'白井'}), saved, 'figure-a'), '#a3508d')
+  // after a reload the saved map is the input again: nothing changes
+  assert.equal(assignSpeakerColors(config, JSON.parse(JSON.stringify(saved)), text), null)
 })

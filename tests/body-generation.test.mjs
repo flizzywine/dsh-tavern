@@ -5,20 +5,23 @@ import { createBodyGenerationProviders, STCONTEXT_BODY_PROVIDER } from '../taver
 import { captureBodyRegenerationSource } from '../tavern-plugin/lib/domain/body-regeneration-materials.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { storySubmissionForTurn } from '../tavern-plugin/lib/domain/story-tool-submission.js'
+import { compactChatHistory } from '../tavern-plugin/lib/domain/chat-compaction.js'
+import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 
 const copy = structuredClone
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 function fixture(generate = async () => ({ text: '插件完整正文' }), options = {}) {
   const timeline = createStoryTimeline()
   const userText = options.userText ?? '继续'
+  const turn = options.turn ?? 2
   const before = { id: 'chat', sessionId: 'session', _storageRevision: 1, mode: 'story',
     messages: [{ role: 'assistant', greeting: true, turn: 1, projectionText: '完整开场[仅展示]', text: '完整开场', variables: [{ hp: 10 }] }],
     cardContextSnapshot: '已解析人物设定', macroState: { userName: '玩家' }, variables: { hp: 10 }, posture: '起点' }
-  const begun = timeline.apply({ chat: before, intent: { kind: 'body.begin', turn: 2, userText } })
+  const begun = timeline.apply({ chat: before, intent: { kind: 'body.begin', turn, userText } })
   const operation = begun.chat.timeline.operations[begun.value.operationId]
   const route = { mode: 'plugin-tool-call', provider: 'fixture:body' }
   const frame = { kind: 'foreground', chatId: 'chat', branchId: operation.basedOn.branchId, basedOnRevision: operation.basedOn.revision,
-    turn: 2, operationId: operation.id, userInput: { sourceText: userText, projectedText: '【输入】' + userText },
+    turn, operationId: operation.id, userInput: { sourceText: userText, projectedText: '【输入】' + userText },
     contributions: [{ slot: 'writingRules', text: '本轮规则' }], source: { ...captureBodyRegenerationSource({ chat: begun.chat, card: { name: '角色' } }), bodyGeneration: route } }
   let state = { ...begun.chat, foregroundFrames: { [operation.id]: frame } }, calls = 0, conclusions = 0, allowed = true
   let settings = { storyGenerationMode: 'plugin-tool-call', storyGenerationProvider: 'fixture:body' }
@@ -28,7 +31,7 @@ function fixture(generate = async () => ({ text: '插件完整正文' }), option
     updateChat: async (id, mutate) => { const next = await mutate(copy(state)); if (next) state = next; return copy(state) },
     settings: async () => copy(settings), providers, isWorldbookPath: path => path.startsWith('/worldbook/'), regenerateWithProvider: options.regenerateWithProvider }
   const controller = createPluginBodyGeneration(deps)
-  const session = { id: 'session', events: [{ type: 'turn/start', data: { turn: 2 } }] }
+  const session = { id: 'session', events: [{ type: 'turn/start', data: { turn } }] }
   const abort = new AbortController()
   const exec = { agent: { session }, signal: abort.signal, concludeTurn() { conclusions++ } }
   return { controller, deps, session, exec, abort, providers, dispose, operation,
@@ -51,7 +54,7 @@ function recordToolResult(session, name, args, value, { turn = 2, error = false 
 
 function receipt(session, value, options) {
   recordToolResult(session, 'tavern_generate_body', {}, value, options)
-  return storySubmissionForTurn(session, 2)
+  return storySubmissionForTurn(session, options?.turn ?? 2)
 }
 
 test('direct generation requires the same durable receipt as frontend-assisted generation', async () => {
@@ -109,6 +112,7 @@ test('current turn exports complete history and frozen state; successful duplica
   const value = await f.run()
   assert.equal(observed.reason, 'normal')
   assert.equal(observed.outputProcessing, undefined, 'legacy prepared frames retain their original receipt materials')
+  assert.equal(observed.modelHistory, undefined)
   assert.deepEqual(observed.history.map(item => item.text), ['完整开场'])
   assert.equal(observed.input.text, '【输入】继续')
   assert.equal(observed.state.variables.hp, 10)
@@ -122,6 +126,31 @@ test('current turn exports complete history and frozen state; successful duplica
   const tampered = fixture(); const bad = JSON.parse(value); bad.text = '截断或篡改'
   assert.equal(receipt(tampered.session, JSON.stringify(bad)), null)
   assert.equal(receipt(fixture().session, value, { error: true }), null)
+})
+
+for (const retainRounds of [0, 1]) test(`a bodyGenerator can send the host summary with retainRounds=${retainRounds}`, async () => {
+  let observed, request
+  const f = fixture(async ({ materials }) => {
+    observed = materials
+    request = [...(materials.modelHistory ?? materials.history).map(({ role, text }) => ({ role, text })),
+      { role: 'user', text: materials.input.text }]
+    return { text: '下一轮正文' }
+  }, { turn: 4 })
+  const messages = [{ role: 'assistant', turn: 1, greeting: true, messageUid: 'opening', text: '旧开场原文' },
+    { role: 'user', text: '旧玩家输入' }, { role: 'assistant', turn: 2, messageUid: 'reply', text: '旧正文原文' },
+    { role: 'user', text: '近期输入' }, { role: 'assistant', turn: 3, messageUid: 'recent', text: '近期正文' }]
+  const compacted = await compactChatHistory({ chat: { ...f.state, messages }, retainRounds,
+    baseInstruction: '总结剧情', streamSummary: async () => '这是已压缩的剧情摘要' })
+  assert.equal(compacted.changed, true)
+  f.mutate(chat => { chat.messages = messages; chat.compaction = compacted.compaction })
+  const native = projectChatHistoryMessages({ chat: f.state })
+  assert.equal(native.length, retainRounds ? 3 : 1)
+  await f.controller.validateResult(f.session, 4, receipt(f.session, await f.run(), { turn: 4 }))
+  assert.deepEqual(request, [...native.map(({ role, content }) => ({ role, text: content.map(block => block.text).join('\n') })),
+    { role: 'user', text: '【输入】继续' }])
+  assert.equal(observed.modelHistory[0].kind, 'compaction')
+  assert.deepEqual(observed.history.map(row => row.text), messages.map(row => row.text))
+  assert.deepEqual(f.state.messages, messages)
 })
 
 test('前台补查静态世界书后，正文插件收到本轮查到的通行条件', async () => {

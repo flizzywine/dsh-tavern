@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 // Retain unresolved provider requests even when the ordinary history limit is reached.
 const preserveJob = job => ['pending', 'running', 'uncertain'].includes(job.state)
   || job.favorite || job.trashedAt || job.requestMayHaveSucceeded === true || job.cancelMayHaveContinued === true
@@ -11,7 +13,8 @@ export function jobSource(job) {
 function jobRecord(job) {
   return {
     id: job.id, state: job.state, percent: job.backend === 'comfyui' && job.state !== 'done' ? 0 : (job.percent ?? 0), createdAt: job.createdAt, completedAt: job.completedAt,
-    workflowId: job.workflowId, outputNode: job.outputNode,
+    workflowId: job.workflowId, outputNode: job.outputNode, providerModel: job.providerModel,
+    parentJobId: job.parentJobId, versionRoot: job.versionRoot, editContext: job.editContext,
     file: job.file, favorite: job.favorite === true, trashedAt: job.trashedAt || null, size: job.size ?? null, params: job.params ?? {}, label: job.label ?? '', source: jobSource(job),
     positive: job.positive ?? '', negative: job.negative ?? '',
     byteLength: job.byteLength ?? 0, mediaType: job.mediaType ?? '', seed: job.seed ?? null, resultSeed: job.resultSeed, usage: job.usage, promptSystem: job.promptSystem, promptTemplate: job.promptTemplate,
@@ -40,6 +43,25 @@ function jobRecord(job) {
   }
 }
 
+// Each job owns a frozen copy. Rebuild the links within each atomic write so
+// deleting or expiring the first copy never leaves another job pointing at it.
+const definitionKeys = new WeakMap()
+function shareDefinitions(record, owners) {
+  const reference = record.referenceSnapshot
+  const definitions = reference?.definitions
+  if (!definitions || typeof definitions !== 'object') return
+  let key = definitionKeys.get(definitions)
+  if (key === undefined) {
+    const json = JSON.stringify(definitions)
+    key = json.length > 4096 ? createHash('sha256').update(json).digest('hex') : ''
+    definitionKeys.set(definitions, key)
+  }
+  if (!key) return
+  const owner = owners.get(key)
+  if (owner) record.referenceSnapshot = { ...reference, definitions: undefined, definitionsFrom: owner }
+  else owners.set(key, record.id)
+}
+
 function snapshot(jobs, diag) {
   // Placeholders reconstructed from image files never count towards history.
   const retained = [], recent = []
@@ -51,8 +73,18 @@ function snapshot(jobs, diag) {
   }
   const oldestFirst = (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
   const records = Object.create(null)
-  for (const job of retained.sort(oldestFirst)) records[job.id] = jobRecord(job)
-  for (const job of recent.sort(oldestFirst).slice(-150)) records[job.id] = jobRecord(job)
+  const owners = new Map()
+  for (const job of [...retained.sort(oldestFirst), ...recent.sort(oldestFirst).slice(-150)]) {
+    const record = jobRecord(job)
+    shareDefinitions(record, owners)
+    records[job.id] = record
+  }
+  for (const job of jobs.values()) {
+    if (!job.parentJobId || records[job.id] || !job.file || job.state !== 'done') continue
+    const { id, parentJobId, versionRoot, createdAt, gameId, turn, file, mediaType, size, key } = job
+    records[id] = { id, parentJobId, versionRoot, createdAt, gameId, turn, file, mediaType, size,
+      key: key?.startsWith('image-edit:') ? key : undefined, source: jobSource(job), fromCache: true, state: 'done', percent: 100 }
+  }
   return records
 }
 
@@ -73,14 +105,14 @@ export function createJobStore({ jobs, byKey, write, diag, logger }) {
     newestFirst = null
     return true
   }
-  function recentJobs(visible) {
+  function recentJobs(visible, limit = 60) {
     // Creation time is fixed after insertion. State and gallery flags stay live.
     newestFirst ??= [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt)
-    if (!visible) return newestFirst.slice(0, 60)
+    if (!visible) return newestFirst.slice(0, limit)
     const result = []
     for (const job of newestFirst) {
       if (visible(job)) result.push(job)
-      if (result.length === 60) break
+      if (result.length === limit) break
     }
     return result
   }

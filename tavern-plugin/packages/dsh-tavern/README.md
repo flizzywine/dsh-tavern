@@ -19,7 +19,7 @@
 
 更快 · 更稳 · 更鲜活 · 所有模型都能用 · 手机也能玩
 
-[产品网站](https://flizzywine.github.io/dsh-tavern/) · [安装](#快速开始) · [Wiki 文档](https://github.com/flizzywine/dsh-tavern/wiki) · [Discord](https://discord.gg/hYAEjKnpra)
+[产品网站](https://flizzywine.github.io/dsh-tavern/) · [安装](#快速开始) · [Wiki 文档](https://github.com/flizzywine/dsh-tavern/wiki) · [Discord](https://discord.gg/dshtavern)
 
 [![观看 3 分钟实机演示：兼容酒馆生态，更快、更稳、更鲜活](../../../docs/images/readme/promo-video.jpg)](https://www.bilibili.com/video/BV1MHaU6NE7S/)
 
@@ -96,7 +96,7 @@
 
 **DSH 插件**：酒馆运行在 DSH 上，可以直接安装其他 DSH 插件一起使用，例如手机访问的 [dsh-pocket](https://github.com/shaobeichen/dsh-pocket)、远程登录认证的 [dsh-webui-auth](https://github.com/Yuuz12/dsh-webui-auth)、语音朗读插件等。缺什么能力，也可以让 Agent 帮你写一个自定义工具。[了解更多 →](https://github.com/flizzywine/dsh-tavern/wiki/%E5%AE%89%E8%A3%85%E9%85%92%E9%A6%86%E6%8F%92%E4%BB%B6)
 
-**DSH Tavern 专属插件**：为酒馆游玩专门开发的插件，完整清单见 [DSH Tavern 专属插件清单](https://github.com/flizzywine/dsh-tavern/wiki/DSH-Tavern-%E4%B8%93%E5%B1%9E%E6%8F%92%E4%BB%B6%E6%B8%85%E5%8D%95)。需要更多插件，欢迎加入 [Discord 频道](https://discord.gg/hYAEjKnpra)。
+**DSH Tavern 专属插件**：为酒馆游玩专门开发的插件，完整清单见 [DSH Tavern 专属插件清单](https://github.com/flizzywine/dsh-tavern/wiki/DSH-Tavern-%E4%B8%93%E5%B1%9E%E6%8F%92%E4%BB%B6%E6%B8%85%E5%8D%95)。需要更多插件，欢迎加入 [Discord 频道](https://discord.gg/dshtavern)。
 
 ## 看看实际效果
 
@@ -309,7 +309,7 @@ curl -fsSL 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-ma
 
 欢迎交流使用经验、分享人物卡或反馈问题：
 
-- **[Discord](https://discord.gg/hYAEjKnpra)**：DSH Tavern 交流频道，任何人都可以加入。
+- **[Discord](https://discord.gg/dshtavern)**：DSH Tavern 交流频道，任何人都可以加入。
 
 除 Discord 外，本项目没有官方的 QQ 群、微信群或其他群聊。
 

@@ -139,6 +139,15 @@ export async function createPluginHost({ withTools = false, composition, config,
       await new Promise(resolve => setImmediate(resolve))
     }
   } catch (error) { await dispose(); throw error }
+  async function post(route, url, args, headers) {
+    const req = Readable.from([Buffer.from(JSON.stringify(args))])
+    Object.assign(req, { method: 'POST', url, headers: { host: 'localhost:3081', cookie: 'test-cookie', ...headers } })
+    let status, body
+    const peer = !hasRequestRejection && req.headers.cookie === 'test-cookie' ? browserPeer : undefined
+    await routes.get(route)(req, { writeHead(code) { status = code }, end(value) { body = value } }, peer)
+    assert.equal(status, 200, body)
+    return JSON.parse(body)
+  }
   return {
     services, events, registeredTools, dispose, nativeRoutes, disableAssets,
     async readSessionResource(token) {
@@ -148,14 +157,13 @@ export async function createPluginHost({ withTools = false, composition, config,
       await routes.get('/api/dsh-tavern')(req, { writeHead(code) { status = code }, end(value) { body = value } })
       return { status, body }
     },
+    async compat(sessionId, url, args = {}) {
+      return post(routes.has(url) ? url : url.slice(0, url.lastIndexOf('/')), url, args, {
+        'content-type': 'application/json', 'x-dsh-tavern-session-id': sessionId,
+      })
+    },
     async rpc(method, args = {}, headers = {}) {
-      const req = Readable.from([Buffer.from(JSON.stringify(args))])
-      Object.assign(req, { method: 'POST', url: '/api/dsh-tavern/' + method, headers: { host: 'localhost:3081', cookie: 'test-cookie', ...headers } })
-      let status, body
-      const peer = !hasRequestRejection && req.headers.cookie === 'test-cookie' ? browserPeer : undefined
-      await routes.get('/api/dsh-tavern')(req, { writeHead(code) { status = code }, end(value) { body = value } }, peer)
-      assert.equal(status, 200, body)
-      const result = JSON.parse(body)
+      const result = await post('/api/dsh-tavern', '/api/dsh-tavern/' + method, args, headers)
       assert.equal(result.ok, true, result.error)
       return result
     }

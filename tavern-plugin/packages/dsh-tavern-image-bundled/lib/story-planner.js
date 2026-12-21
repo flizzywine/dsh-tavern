@@ -23,12 +23,12 @@ export function createStoryPlanner({
   config, deps, logger, diag, planStore, getDefinitions, beginTask, finishTask, addClientReport,
   usable, backgroundModel, plannerEffortFor, cardContextRaw, usableOnCard, startJob, findJob,
   currentCard, scopeCharacters, lendFigurePictures, worldbooks, defaultStoryAgentWorldbook,
-  preparePromptPipeline, styleWorkflow, referenceCapability, effectiveConfiguredProvider,
+  preparePromptPipeline, styleWorkflow, referenceCapability, effectiveConfiguredProvider, imageHistory,
 }) {
   let lastPlannerContext = null
   const buildPlannerRequest = createPlannerRequestBuilder({
     deps, currentCard, scopeCharacters, lendFigurePictures, worldbooks, defaultStoryAgentWorldbook,
-    preparePromptPipeline, styleWorkflow, referenceCapability, effectiveConfiguredProvider,
+    preparePromptPipeline, styleWorkflow, referenceCapability, effectiveConfiguredProvider, imageHistory,
   })
 
   async function previousReplyTail({ gameId, turn, body, signal, previousText }) {

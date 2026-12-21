@@ -37,7 +37,7 @@ export function withTaskFields(changes) {
   if (state === 'pending') return { ...changes, activity: { label: '重画中', progress: null, cancellable: true }, actions: [] }
   const unsettled = state === 'uncertain' || (state === 'cancelled' && (replacement.cancelMayHaveContinued === true || replacement.requestStarted === true))
   if (unsettled) return { ...changes, activity: null, actions: UNSETTLED_ACTIONS }
-  if (['failed', 'cancelled', 'ready'].includes(state)) return { ...changes, activity: null, actions: changes.status === 'failed' ? [{ id: 'retry', label: '重试' }] : [] }
+  if (['failed', 'cancelled', 'ready'].includes(state)) return { ...changes, activity: null, actions: changes.status === 'failed' ? [{ id: 'retry', label: '重试' }] : changes.actions ?? [] }
   return changes
 }
 
@@ -160,6 +160,13 @@ export function createMediaActions({
     throw Object.assign(new Error('等待作业超时；请先到生图平台确认，不能自动重发'), { uncertain: true })
   }
 
+  async function saveAttachment(job) {
+    const bytes = await readFileAsBytes(job.file)
+    const mediaType = String(job.mediaType || 'image/png').split(';')[0].toLowerCase()
+    const ext = ({ 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/png': 'png' })[mediaType] || 'png'
+    return attachments.saveImage({ data: bytes, mediaType, name: 'tavern-comfy-' + job.id.slice(0, 8) + '.' + ext })
+  }
+
   async function run(task) {
     try {
       await writeState(task, 'pending', { startedAt: Date.now(), error: '' })
@@ -168,11 +175,8 @@ export function createMediaActions({
         await finishFailure(task, job.state === 'cancelled' ? 'cancelled' : 'failed', job.error || '生图失败')
         return
       }
-      const bytes = await readFileAsBytes(job.file)
       await assertLive(task)
-      const mediaType = String(job.mediaType || 'image/png').split(';')[0].toLowerCase()
-      const ext = ({ 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/png': 'png' })[mediaType] || 'png'
-      const attachment = await attachments.saveImage({ data: bytes, mediaType, name: 'tavern-comfy-' + task.jobId.slice(0, 8) + '.' + ext })
+      const attachment = await saveAttachment(job)
       const current = await assertLive(task)
       const data = {
         ...(current.data || {}), jobId: task.jobId,
@@ -191,10 +195,55 @@ export function createMediaActions({
   function selectedImage(input, item) {
     if (input.historyIndex === undefined) return item
     const previous = Number.isInteger(input.historyIndex) && item.history?.[input.historyIndex]
-    if (!['redraw', 'revise'].includes(input.operation) || !previous?.data?.jobId || previous.data.jobId !== input.jobId) {
+    if (!['redraw', 'revise', 'adopt'].includes(input.operation) || !previous?.data?.jobId || previous.data.jobId !== input.jobId) {
       throw Object.assign(new Error('历史插图已变化，请重新选择要修改的版本'), { code: 'JOB_MISMATCH' })
     }
     return previous
+  }
+
+  async function bindEdit(input, parent) {
+    const { item } = await locate(input)
+    const selected = selectedImage({ ...input, operation: 'adopt' }, item)
+    const { gameId, turn, textVersion, mediaId, jobId, historyIndex } = input
+    const context = { gameId, turn: Number(turn), textVersion, mediaId, jobId, historyIndex, currentId: item.data?.jobId }
+    if (item.current === false || !jobId || selected.data?.jobId !== jobId || !context.currentId) throw new Error('原插图已变化，请重新打开改图')
+    if (parent.id !== jobId && !matchesEdit(context, parent.editContext)) throw new Error('改图结果与所选插图不匹配')
+    return context
+  }
+
+  function matchesEdit(context, bound) {
+    return bound && keyOf(bound) === keyOf(context) && bound.jobId === context.jobId
+      && bound.historyIndex === context.historyIndex && bound.currentId === context.currentId
+  }
+
+  async function adopt(input) {
+    const key = keyOf(input)
+    if (tasks.has(key) || recovering.has(key)) throw new Error('这张插图正在更新，请稍后再试')
+    const task = { key, input, controller: new AbortController() }
+    tasks.set(key, task)
+    try {
+      const job = await readJob(String(input.resultId || ''))
+      if (!job?.file || job.trashedAt || job.state !== 'done' || !job.editContext) throw new Error('改图结果尚不可用')
+      const currentImage = async () => {
+        const { item } = await locate(input)
+        task.controller.signal.throwIfAborted()
+        const replacement = item.data?.replacement
+        if (item.current === false || item.status !== 'ready' || ['pending', 'uncertain'].includes(replacement?.state)
+          || (replacement?.state === 'cancelled' && (replacement.cancelMayHaveContinued || replacement.requestStarted))
+          || recovering.has(key)) throw new Error('请先确认当前插图的任务结果')
+        if (!matchesEdit({ ...input, currentId: item.data?.jobId }, job.editContext)
+          || selectedImage(input, item).data?.jobId !== input.jobId) throw new Error('原插图已变化，请重新打开改图')
+        return item
+      }
+      await currentImage()
+      const attachment = await saveAttachment(job)
+      const current = await currentImage()
+      const data = { ...current.data, jobId: job.id, channelId: job.channelId || '',
+        replacement: { jobId: job.id, operation: 'adopt', state: 'ready', finishedAt: Date.now() } }
+      await tavern.update(current.id, { status: 'ready', attachment, progress: 1, error: '', data,
+        actions: [{ id: 'image-edit', label: '改图' }], prompt: String(editableJobPrompt(job) || '').slice(0, 12000) })
+      return { ok: true, state: 'ready', jobId: job.id, mediaId: current.id }
+    } finally { tasks.delete(key) }
   }
 
   async function start(input, item) {
@@ -452,8 +501,10 @@ export function createMediaActions({
 
   async function handle(input = {}) {
     assertAvailable()
-    if (!['redraw', 'revise', 'retry', 'cancel', 'recover'].includes(input.operation)) throw new Error('operation 必须是 redraw、revise、retry、cancel 或 recover')
+    if (!['redraw', 'revise', 'retry', 'cancel', 'recover', 'adopt'].includes(input.operation)) throw new Error('operation 必须是 redraw、revise、retry、cancel、recover 或 adopt')
     const normalized = { ...input, turn: Number(input.turn) }
+    if (input.operation === 'adopt') return adopt(normalized)
+    if (tasks.get(keyOf(normalized))?.input.operation === 'adopt') throw new Error('正在采用改图结果，请稍后再试')
     const { item } = await locate(normalized)
     const selected = selectedImage(normalized, item)
     if (input.jobId && input.jobId !== selected.data?.jobId && input.jobId !== selected.data?.replacement?.jobId) {
@@ -495,12 +546,12 @@ export function createMediaActions({
   function invalidate(predicate, reason) {
     for (const task of tasks.values()) if (predicate(task)) {
       task.controller.abort(new Error(reason))
-      try { Promise.resolve(cancelJob?.(task.jobId)).catch(() => {}) } catch {}
+      if (task.jobId) try { Promise.resolve(cancelJob?.(task.jobId)).catch(() => {}) } catch {}
     }
   }
 
   return {
-    handle,
+    handle, bindEdit,
     gameRemoved({ gameId } = {}) { invalidate(task => task.input.gameId === gameId, '这一局已删除') },
     timelineChanged({ gameId, turn } = {}) { invalidate(task => task.input.gameId === gameId && (!turn || Number(task.input.turn) >= Number(turn)), '剧情线已变化') },
     dispose() {

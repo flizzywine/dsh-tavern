@@ -69,8 +69,19 @@ function cardPageControls({pages,open,openId}) {
     return pages.filter(page => page.icon).map(page => ({id:'page:' + page.id, page:page.id, icon:page.icon, active:openId === page.id,
         label:page.label + (page.shortcut ? '（' + page.shortcut.toUpperCase() + '）' : ''), onSelect:() => open(page.id)}));
 }
+// skinPageButtons: the skin's drawn page buttons (art.pages, stageSkinArt pageButtons) bound to this card's pages - one per
+// icon, for the first page that declares it; a drawn icon no page declares stays away.
+function skinPageButtons(drawn, cardPages) {
+    if (!drawn?.length) return [];
+    const controls=cardPageControls(cardPages);
+    return drawn.flatMap(button => {
+        const control=controls.find(entry => entry.icon === button.icon);
+        return control ? [{...button, page:control.page, label:control.label, lit:control.active}] : [];
+    });
+}
 function GalCardPageEntries(cardPages) {
-    const shown=cardPageControls(cardPages);
+    // a page the skin draws as its own button (art.pages; cardPages.drawn: those page ids) is not repeated in the top bar
+    const shown=cardPageControls(cardPages).filter(control => !cardPages.drawn?.includes(control.page));
     options.widgets?.report?.('card-pages',{available:shown.length>0});
     return shown.map(control => React.createElement('button',{key:control.page,type:'button',className:'fork-gal-page-entry','data-page':control.page,title:control.label,'aria-label':control.label,'aria-pressed':control.active,
         onClick:event => { event.stopPropagation(); control.onSelect(); event.currentTarget.blur(); }},React.createElement(Icon,{name:control.icon,size:16})));
@@ -907,7 +918,10 @@ function GalStage(props) {
     // of the game's has come since), the text box gives way to the menu (themes.css --gal-box-yield) rather than show a line the
     // game has moved past; a line appended after it reads as ever. The reading, its bookmark and 履历 are untouched.
     const leaseSince = leaseInputUp && leaseInput.since != null ? pages.findIndex(entry => entry.lineId === leaseInput.since) : -1;
-    const boxYields = hudLine || (leaseSince >= 0 && page <= leaseSince);
+    // sinceYields: the turn has moved past the line in the box; its speaker steps down with it (the figures below, owner 12-19)
+    // and the box stays drawn, empty, under the menu (is-since, themes.css --gal-box-empty)
+    const sinceYields = leaseSince >= 0 && page <= leaseSince;
+    const boxYields = hudLine || sinceYields;
     // The player's typed line outlives its text box (lease-hud.cjs drafts): it waits while the box is put away - the card's
     // overlay, the reading panel, a jump back to a read line - and goes once the game's lease no longer offers that input (an
     // overlay up is not the turn moving on, whatever the card's scene leaves out meanwhile).
@@ -1724,9 +1738,12 @@ function GalStage(props) {
     // card character (stageSpeaker); one with no figure loaded on this stage draws no sprite. focus / dim / emotion ride along.
     // A game's figures follow its reading: a line read with a speaker stands that speaker alone (a focus actor - a picked target -
     // stays), the player's own line or a name with no figure standing nobody; narration keeps the scene's actors. While the player
-    // writes (scene.input, the choice menu) the box keeps the line read last, and its speaker stands as on any choice.
+    // writes (scene.input, the choice menu) the box keeps the line read last, and its speaker stands as on any choice - unless
+    // the input's since puts that line behind the turn (sinceYields).
     const speakerOnly = leasing && leaseView.lease?.scene.speakerOnly === true;
-    const leaseActors = leasing ? stageLeaseActors(leaseView, pages?.[page], borrowed, narrow).filter(actor => !!renderInputs.get(actor.id)?.stage) : null;
+    // a line given way to the player's turn (sinceYields) is not read for who stands: as with nothing read, the scene's own
+    // actors (a speakerOnly game: nobody), so the past speaker does not stand behind the player's menu as if still speaking
+    const leaseActors = leasing ? stageLeaseActors(leaseView, sinceYields ? null : pages?.[page], borrowed, narrow).filter(actor => !!renderInputs.get(actor.id)?.stage) : null;
     const members = leaseActors ? leaseActors.map((actor, index) => ({id:actor.id, x:(index + 1) / (leaseActors.length + 1), gaze:null, lease:actor}))
         : state ? stageViews.speaker.members(state).filter(member => !!renderInputs.get(member.id)?.stage) : [];
     const xs = Object.fromEntries(members.map(member => [member.id,member.x]));
@@ -2066,7 +2083,9 @@ function GalStage(props) {
     // A mode's hud.hide puts drawn buttons away while it is on (the debate has no menu gear; Esc still opens the menu); the skin's
     // hud.timer.hide while a HUD view shows, in every mode, so the clock stands in one place across dialogue and debate.
     const timerHide = stageHuds.shown ? activeSkin?.resolvedArt?.timerHide || [] : [];
-    const skinButtons = [...(activeSkin?.resolvedArt?.buttons || []).filter(button => !skinMode?.hide.includes(button.action) && !timerHide.includes(button.action)), ...(skinMode && !dialogueHeld && !narrow ? activeSkin?.resolvedArt?.modeButtons?.[skinMode.id] || [] : [])];
+    const skinButtons = [...(activeSkin?.resolvedArt?.buttons || []).filter(button => !skinMode?.hide.includes(button.action) && !timerHide.includes(button.action)), ...(skinMode && !dialogueHeld && !narrow ? activeSkin?.resolvedArt?.modeButtons?.[skinMode.id] || [] : []),
+        // art.pages: the card page whose icon the skin draws, as that drawn button (the first page with the icon)
+        ...skinPageButtons(activeSkin?.resolvedArt?.pageButtons, {pages: pageList, open: openCardPage, openId: openPage})];
     // A game's whole-stage screen draws the skin's menu button (art.buttons.menu) where reading draws it, the one drawn button
     // there (no LOG, AUTO or SKIP: nothing reads): every screen of a skin keeps the same way to the menu. Not over a card's own
     // overlay (its close is the only control) nor where the card draws the top bar itself (chrome: 'card').
@@ -2079,7 +2098,8 @@ function GalStage(props) {
     const menuControl = {id: 'menu', icon: 'menu', label: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), active: menuOpen, onSelect: () => openMenu(false)};
     const exitControl = {id: 'exit', icon: 'close', label: (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), onSelect: () => props.onExit()};
     const showMenuFold = Boolean(menuFold || leaseFull);
-    const entryCardPages = { pages: pageList, open: openCardPage, openId: openPage };
+    // drawn: the card pages a skin button on screen stands for - none on a whole-stage screen, which draws only leaseSkinMenu
+    const entryCardPages = { pages: pageList, open: openCardPage, openId: openPage, drawn: (leaseFull ? leaseSkinMenu : skinButtons).filter(button => button.action === 'page').map(button => button.page) };
     // The stage's top-bar controls for the leasing card's hud (stageControls), read from what the bar draws, in its order: the
     // registered entries whose button reports available (place, music, mixer, scene-image, film; other entries by their own
     // id), the card pages' icons (page:<id>), the mods (mod:…, widgets.cjs), the menu control while the bar has it, ✕.
@@ -2171,7 +2191,7 @@ function GalStage(props) {
         // with them the top bar's chips wait behind Esc and the folded menu control (theme.css「stage skin: art」).
         // A skin mode's own buttons (modes.<id>.buttons: the debate's fast-forward) while the mode is on and no title holds the box.
         leaseFull ? (leaseSkinMenu.length ? h(stageViews.SkinButtons, { buttons: leaseSkinMenu, menuColor: leaseMenuColor, keyCaps: stageViews.controls.keyCaps, menuOpen, onMenu: () => openMenu(false) }) : null) :
-        (skinButtons.length || activeSkin?.resolvedArt?.decor?.length) ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen,
+        (skinButtons.length || activeSkin?.resolvedArt?.decor?.length) ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen, onPage: openCardPage,
             onBacklog: openBacklog, onAuto: () => { setSkipping(false); setAuto(!auto); }, onSkip: toggleSkip, onMenu: () => menuOpen ? closeMenu() : openMenu(false), onKeys: firstRun.toggleKeys }) : null,
 
         // a whole-stage lease screen (textbox: false) has no text box at all; admission counts its HUD as drawn
@@ -2188,7 +2208,7 @@ function GalStage(props) {
             h("div", { className: "fork-gal-progress", "aria-hidden": true })) :
         // is-speaking = the page's line is still being delivered -
         // its words typing, or its voice playing (a skin's art.portrait.frame.speaking frame shows then).
-        h("div", { className: "fork-gal-box" + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (boxLeaving ? " is-regen-leaving" : "") + (regenRestoring ? " is-regen-restoring" : "") + (boxYields ? " is-yielding" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { visibility: colorPending ? 'hidden' : undefined, "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": (globalThis.__dshTavernT?.("stageController.8c8c519c") ?? "舞台文本"), "aria-hidden": sourceWidget.claim || undefined },
+        h("div", { className: "fork-gal-box" + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (boxLeaving ? " is-regen-leaving" : "") + (regenRestoring ? " is-regen-restoring" : "") + (boxYields ? " is-yielding" : "") + (sinceYields ? " is-since" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { visibility: colorPending ? 'hidden' : undefined, "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": (globalThis.__dshTavernT?.("stageController.8c8c519c") ?? "舞台文本"), "aria-hidden": sourceWidget.claim || undefined },
             // textbox.motion (§18 E4): the frame remounts on each page, so its motion plays once per page.
             // (art.shape.thought, §18 N25: an inner thought drawn in the narration box - Persona 5's thought cloud)
             activeSkin ? h(StageSkinFrame,{key:activeSkin.textbox.motion ? 'frame:' + boxPageKey : 'frame',skin:activeSkin,page:boxPageKey,narration:boxLine?.kind === 'narration' || Boolean(boxLine?.thought && activeSkin.art?.shape?.thought)}) : h(GalBoxFrame),

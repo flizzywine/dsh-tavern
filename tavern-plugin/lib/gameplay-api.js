@@ -25,6 +25,23 @@ export function createGameplayApi(deps) {
       ...(resolved.reasoningEffort ? { reasoningEffort: resolved.reasoningEffort } : {}),
     }
   }
+  async function resolveChat(args = {}) {
+    const chatId = typeof args.chatId === 'string' ? args.chatId.trim() : ''
+    const sessionId = typeof args.sessionId === 'string' ? args.sessionId.trim() : ''
+    if (chatId && typeof deps.readChat === 'function') {
+      const byId = await deps.readChat(chatId).catch(() => null)
+      if (byId) return byId
+    }
+    if (sessionId) {
+      const bySession = await chatForSession(sessionId).catch(() => null)
+      if (bySession) return bySession
+    }
+    if (chatId) {
+      const bySessionFallback = await chatForSession(chatId).catch(() => null)
+      if (bySessionFallback) return bySessionFallback
+    }
+    throw new Error(`找不到指定对话：${chatId || sessionId || '(空)'}`)
+  }
   async function call(method, args = {}) {
     if (method === 'capabilities') return { version: 1, transport: 'production-session', browserScriptRuntime: false }
     if (method === 'cards') return { cards: await deps.listCards() }
@@ -149,6 +166,117 @@ export function createGameplayApi(deps) {
       } catch (error) {
         // Keep the partially initialized identity recoverable in failure reports.
         return { sessionId, chat: await chatForSession(sessionId), error: String(error.message || error) }
+      }
+    }
+    if (method === 'inspect') {
+      const targetChat = await resolveChat(args)
+      const sessionId = targetChat.sessionId
+      const activity = (await dispatch('getSessionActivity', { sessionId }).catch(() => null))?.activity || null
+      const running = registry.get(sessionId)?.phase?.kind === 'running'
+      const result = {
+        chatId: targetChat.id,
+        sessionId,
+        chat: targetChat,
+        activity,
+        running,
+      }
+      if (args.includeNative) {
+        result.events = await deps.native(sessionId).catch(() => [])
+      }
+      if (args.includeRequests) {
+        result.requests = await deps.requests(targetChat).catch(() => [])
+      }
+      if (args.includeBackground) {
+        const bgRunsRes = await dispatch('getBackgroundRuns', { sessionId }).catch(() => null)
+        const runs = Array.isArray(bgRunsRes?.runs) ? bgRunsRes.runs : []
+        const turns = Array.isArray(bgRunsRes?.turns) ? bgRunsRes.turns : []
+        const activeJobs = Array.isArray(bgRunsRes?.activeJobs) ? bgRunsRes.activeJobs : []
+        const agentIds = new Set()
+        if (typeof targetChat.backgroundSessionId === 'string' && targetChat.backgroundSessionId) agentIds.add(targetChat.backgroundSessionId)
+        for (const run of runs) {
+          if (typeof run?.agentSessionId === 'string' && run.agentSessionId) agentIds.add(run.agentSessionId)
+        }
+        const reqList = Array.isArray(result.requests) ? result.requests : await deps.requestIndex(targetChat).catch(() => [])
+        for (const req of reqList) {
+          if (req?.scope === 'background' && typeof req.sessionId === 'string' && req.sessionId && req.sessionId !== sessionId) {
+            agentIds.add(req.sessionId)
+          }
+        }
+        const agents = []
+        for (const nativeSessionId of agentIds) {
+          const events = await deps.native(nativeSessionId).catch(() => null)
+          if (Array.isArray(events)) agents.push({ nativeSessionId, events })
+        }
+        result.background = { runs, turns, activeJobs, agents }
+      }
+      return result
+    }
+    if (method === 'fork') {
+      const source = await resolveChat(args)
+      const host = controller()
+      if (!host || typeof host.create !== 'function') throw new Error('当前 DSH 版本不支持创建分叉会话')
+      const hasMessageIndex = Number.isSafeInteger(args.messageIndex) && args.messageIndex >= 0
+      const planArgs = hasMessageIndex
+        ? {
+            chatId: source.id,
+            sessionId: source.sessionId,
+            messageIndex: args.messageIndex,
+            revision: args.revision ?? source._storageRevision,
+            ...(typeof args.messageUid === 'string' && args.messageUid ? { messageUid: args.messageUid } : {}),
+          }
+        : {
+            chatId: source.id,
+            sessionId: source.sessionId,
+            turn: Number(args.turn) || 0,
+          }
+      const plan = await dispatch('prepareConversationFork', planArgs)
+      let targetSessionId = ''
+      let forkCreated = false
+      try {
+        if (plan.storyDirect) {
+          targetSessionId = randomUUID()
+          await host.create({
+            sessionId: targetSessionId,
+            cwd: path.join(deps.dataRoot, 'resources'),
+            agentPreset: 'tavern',
+          })
+        } else {
+          if (typeof host.fork !== 'function') throw new Error('当前 DSH 版本不支持原生分叉')
+          const forked = await host.fork({ sessionId: source.sessionId, atSeq: plan.atSeq })
+          targetSessionId = typeof forked === 'string' ? forked : String(forked?.sessionId || '')
+          if (!targetSessionId) throw new Error('原生分叉未返回新会话 ID')
+        }
+        const forkRes = await dispatch('forkChat', {
+          chatId: source.id,
+          sessionId: source.sessionId,
+          targetSessionId,
+          turn: plan.turn,
+          sourceRevision: plan.sourceRevision,
+          atSeq: plan.atSeq,
+          messageIndex: plan.messageIndex,
+          messageUid: plan.messageUid,
+        })
+        forkCreated = true
+        const title = typeof args.title === 'string' ? args.title.trim() : ''
+        let finalTitle = title
+        if (title) {
+          const renamed = await dispatch('renameConversation', { sessionId: targetSessionId, title })
+          finalTitle = typeof renamed?.title === 'string' ? renamed.title : title
+          try { await host.rename?.({ sessionId: targetSessionId, title: finalTitle }) } catch {}
+        }
+        const forkReceipt = forkRes?.fork || { chatId: '', sessionId: targetSessionId }
+        return {
+          fork: forkReceipt,
+          chatId: forkReceipt.chatId || '',
+          sessionId: targetSessionId,
+          title: finalTitle,
+          plan,
+        }
+      } catch (error) {
+        if (targetSessionId && !forkCreated && typeof deps.archiveSession === 'function') {
+          await deps.archiveSession(targetSessionId).catch(() => {})
+        }
+        throw error
       }
     }
     const owner = await owned(args.sessionId)

@@ -168,8 +168,7 @@ export function createMigrationHelperCore() {
     return concatBytes([...localParts, ...centralParts, eocd])
   }
 
-  function pickMvuSnapshot(rawVar) {
-    if (!isPlainObject(rawVar) || !isPlainObject(rawVar.stat_data)) return null
+  function portableMvuSnapshot(rawVar) {
     return {
       stat_data: rawVar.stat_data,
       ...(isPlainObject(rawVar.schema) ? { schema: rawVar.schema } : {}),
@@ -223,14 +222,14 @@ export function createMigrationHelperCore() {
     const cleanedMessages = []
     let hasMvu = false
     for (const [index, row] of rows.entries()) {
-      if (row.is_system === true || row.extra?.type === 'narrator') { counts.system++; continue }
+      if (selection.skipNonDialogue(row)) continue
       const selected = selection.select(row, index + (rawHeader ? 2 : 1))
       if (!selected) continue
       const { mes, swipe, rawSwipe, snapshot } = selected
       if (swipe !== rawSwipe) counts.adjusted++
       const isUser = Boolean(row.is_user)
       const speakerName = isUser ? (str(row.name).trim() || userName) : characterName
-      const validVar = pickMvuSnapshot(snapshot)
+      const validVar = snapshot && portableMvuSnapshot(snapshot)
       if (validVar) hasMvu = true
       cleanedMessages.push({
         name: speakerName, is_user: isUser, is_system: false, send_date: str(row.send_date || ''),
@@ -240,7 +239,7 @@ export function createMigrationHelperCore() {
     }
 
     // The importer applies the header snapshot to the last message only if no row has one.
-    if (!hasMvu && cleanedMessages.length) hasMvu = Boolean(pickMvuSnapshot(header.chat_metadata.variables))
+    if (!hasMvu && cleanedMessages.length) hasMvu = Boolean(selection.headerSnapshot(header.chat_metadata))
 
     // Leave leading gaps for the importer's card-initialization policy. When trimming,
     // carry only the latest state from the removed prefix into the retained tail.

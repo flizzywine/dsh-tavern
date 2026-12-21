@@ -82,6 +82,7 @@ public final class MainActivity extends Activity {
     private static final int SAVE_RESCUE = 2;
     private static final String INSTALL_ACTION = "io.github.flizzywine.dshtavern.bionic.INSTALL_STATUS";
     private static final String PREF_THEME = "launcherTheme";
+    private static final String PREF_PERF_MONITOR = "performanceMonitor";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
     private WebDownloads downloads;
@@ -111,6 +112,7 @@ public final class MainActivity extends Activity {
     private boolean activityStarted;
     private boolean activityResumed;
     private boolean webPaused;
+    private boolean performanceSampling;
     private Insets lastLauncherPadding = Insets.NONE;
     private WindowInsets lastRootInsets;
     private Insets lastCutout = Insets.NONE;
@@ -747,6 +749,12 @@ public final class MainActivity extends Activity {
             render();
         });
         listRow(tools, "分享日志", INK, v -> shareLogs());
+        divider(tools);
+        toggle(tools, "记录性能监控调试日志", PREF_PERF_MONITOR, false, this::syncPerformanceSampling);
+        TextView perfHint = label(tools, 12, MUTED, false);
+        perfHint.setText("高级开关，默认关闭。开启后仅在进入酒馆（WebView 可见）时采集帧率、内存、电量与温控快照，随日志和性能诊断导出；关闭或返回启动页即停止采样。");
+        perfHint.setPadding(dp(4), 0, dp(4), dp(10));
+        divider(tools);
         listRow(tools, "退出", INK, v -> {
             send(TavernService.ACTION_EXIT);
             finishAndRemoveTask();
@@ -1091,6 +1099,16 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void syncPerformanceSampling() {
+        if (nativeBridge == null) return;
+        boolean enabled = activityResumed && web != null && web.getVisibility() == View.VISIBLE
+                && prefs().getBoolean(PREF_PERF_MONITOR, false);
+        if (enabled == performanceSampling) return;
+        performanceSampling = enabled;
+        if (enabled) nativeBridge.startPerformanceSampling();
+        else nativeBridge.stopPerformanceSampling();
+    }
+
     private void syncFeelControls() {
         if (feelStreamHaptics == null || motorTierText == null) return;
         HapticSoundEngine feel = HapticSoundEngine.get(this);
@@ -1188,6 +1206,7 @@ public final class MainActivity extends Activity {
         show(launcher, !showWeb);
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
+        syncPerformanceSampling();
         if (showWeb) {
             if (!wasWeb) sampleWebColor();
             return;
@@ -2580,6 +2599,7 @@ public final class MainActivity extends Activity {
         activityResumed = true;
         TavernService.uiForeground = true;
         syncWebPauseState();
+        syncPerformanceSampling();
     }
 
     @Override
@@ -2588,6 +2608,7 @@ public final class MainActivity extends Activity {
         TavernService.uiForeground = false;
         HapticSoundEngine.get(this).cancelPending();
         syncWebPauseState();
+        syncPerformanceSampling();
         super.onPause();
     }
 

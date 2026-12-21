@@ -201,8 +201,9 @@ export function createPluginTurnContextProjector({
       clearLiveDamperState(input.gameId)
     }
     // 插件 turnSection 在这里才跑：它们可以零延迟读取合并后的附加题答案，并把真骰结果回灌配额
+    const foregroundCandidates = mode === 'story' && header?.backgroundTasks?.foregroundCandidates === true
     const [pluginSections, styleSection] = await Promise.all([
-      Promise.resolve(pluginApi.turnContext(input)).catch(() => []),
+      Promise.resolve(pluginApi.turnContext({ ...input, foregroundCandidates })).catch(() => []),
       !input.target || input.target === 'story'
         ? styleReferenceRecall.resolveTurnSection(input).catch(error => {
             console.warn('dsh-tavern: 文风参考召回失败:', str(error?.message || error))
@@ -234,8 +235,8 @@ export function createPluginTurnContextProjector({
       }
     }
     if (mode !== 'story') return sections
-    if (header?.backgroundTasks?.foregroundCandidates === true) {
-      const candidateExtras = await Promise.resolve(pluginApi.candidate?.sections?.({ gameId: str(input.gameId), turn: input.turn })).catch(() => []) || []
+    if (foregroundCandidates) {
+      const candidateExtras = await Promise.resolve(pluginApi.candidate?.sections?.({ gameId: str(input.gameId), turn: input.turn, source: 'foreground' })).catch(() => []) || []
       for (const extra of candidateExtras) {
         if (str(extra?.text).trim()) {
           sections.push({ owner: str(extra.owner || 'dsh-tavern'), name: str(extra.name || 'candidate'), position: 'after', text: str(extra.text).trim() })

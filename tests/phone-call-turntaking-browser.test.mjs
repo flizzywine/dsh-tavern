@@ -4,11 +4,13 @@
 // an answer after she has finished is answered.
 // TURNTAKING_SOURCE=<phone-call.js> runs another version (a BEFORE table); TURNTAKING_OUT=<json> writes every
 // scenario's metrics; TURNTAKING_ASSERT=0 only measures.
-import test, {after} from 'node:test'
+import {after} from 'node:test'
+import test, {concurrency} from './helpers/parallel-test.mjs'
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {runCall} from './helpers/phone-call-harness.mjs'
 
+concurrency(7)
 const source = process.env.TURNTAKING_SOURCE || undefined, out = process.env.TURNTAKING_OUT, judge = process.env.TURNTAKING_ASSERT !== '0'
 const table = {}
 after(async () => { if (out) await writeFile(out, JSON.stringify(table, null, 2)) })

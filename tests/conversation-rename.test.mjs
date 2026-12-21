@@ -1,11 +1,11 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import vm from './fixtures/client-vm.mjs'
 import { createConversationHandlers } from '../tavern-plugin/lib/rpc/conversations.js'
 import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
 
-const client = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const client = await readClientSource()
 const renameSource = client.match(/renameSession: (async function \(sessionId, title\) \{[\s\S]*?\n\s*\}),/)[1]
 function fixture() {
   let chat = { id: 'chat', sessionId: 'session', title: '旧标题', messages: ['正文'], updatedAt: 1 }

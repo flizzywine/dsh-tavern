@@ -18,6 +18,7 @@ import { consumeProfileContinuation, initializeDefaultProfile, setDefaultProfile
 
 /** Shared RPC channel owned by this plugin; the browser half calls it by name. */
 const CHANNEL = '/profile-bridge'
+const launcherVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 const LOGO_PATH = `${CHANNEL}/logo.png`
 const OFFLINE_UPLOAD_PATH = `${CHANNEL}/offline-update-upload`
 const OFFLINE_UPLOAD_MAX_BYTES = 50 * 1024 * 1024
@@ -246,19 +247,23 @@ async function openOriginal() {
 async function handleCall(ctx, endpoint, payload) {
   try {
     const paths = launcherPaths(ctx)
+    if (endpoint === 'status') {
+      const value = paths.host === 'cli'
+        ? { host: 'cli', updateSupported: Boolean(ctx.get?.('tavernApplicationUpdater')) }
+        : statusPayload(paths)
+      return { ok: true, value: { ...value, launcherVersion, nodeVersion: process.versions.node } }
+    }
     if (endpoint === 'achievements') {
       const sourceRoot = paths.host === 'cli' ? undefined : inspectInstallation(paths).appDir
       return { ok: true, value: await readAchievementLibrary(paths.home, { sourceRoot }) }
     }
     if (paths.host === 'cli') {
       const updater = ctx.get?.('tavernApplicationUpdater')
-      if (endpoint === 'status') return { ok: true, value: { host: 'cli', updateSupported: Boolean(updater) } }
       const method = updateActions.get(endpoint)
       if (!method || method === 'restart') fail('unsupported', '此操作仅适用于桌面宿主。')
       if (!updater) fail('update-unavailable', '酒馆更新服务尚未加载。')
       return { ok: true, value: await dispatchUpdaterAction({ updater, method, paths, payload, canUpdate: true }) }
     }
-    if (endpoint === 'status') return { ok: true, value: statusPayload(paths) }
     if (endpoint === 'set-default') {
       if (paths.host === 'next' || !isOfficialDesktopApp() || basename(paths.activeDir) !== 'desktop') fail('not-desktop', '请在官方桌面中设置默认配置。')
       if (payload?.profile === 'tavern') validateTarget(paths, 'tavern')

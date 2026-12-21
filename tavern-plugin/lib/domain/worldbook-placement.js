@@ -13,17 +13,17 @@ export function hasWorldbookStateReads(content) {
   return /<%[\s\S]*?%>/.test(text)
 }
 
-// 分离静态前缀条目与每轮尾部条目，并在两种投影中保留跨条目的包裹标签。
-// 显式注入通道优先于常驻标记：'tail' 每轮进尾部，'prefix' 进稳定前缀（除非正文会每轮重算）。
+// 分离静态头部条目与注入尾部条目，并在两种投影中保留跨条目的包裹标签。
+// 仅常驻条目读取注入位置：'tail' 每轮进尾部，'prefix' 进注入头部（含变量/模板/随机的条目仍走尾部）。
+// 非常驻条目忽略旧的 tavern_channel，统一注入尾部。
 export function worldbookPlacement(entries, renderedEntries = []) {
   const rendered = new Map(renderedEntries.map(entry => [entry.ref, entry.content]))
   const ordered = promptOrder(entries.filter(entry => entry.enabled !== false))
   const refs = new Set(ordered.filter(entry => {
+    if (entry.constant !== true || entry.group) return true
     const changing = hasWorldbookRandom(entry.content) || hasWorldbookStateReads(entry.content)
-    const channel = worldBookChannel(entry)
-    if (channel === 'tail') return true
-    if (channel === 'prefix') return changing
-    return !entry.constant || entry.group || changing
+    if (changing) return true
+    return worldBookChannel(entry) === 'tail'
   }).map(entry => entry.ref))
   const buckets = new Map()
   for (const entry of ordered) {
@@ -48,10 +48,7 @@ export function worldbookPlacement(entries, renderedEntries = []) {
     })
     // Only split standalone tag entries; prose or executable boundary templates
     // remain intact with their span rather than losing their original scope.
-    const isPrefixStatic = entry => {
-      const channel = worldBookChannel(entry)
-      return channel === 'prefix' || (channel === 'auto' && entry.constant)
-    }
+    const isPrefixStatic = entry => entry.constant === true && worldBookChannel(entry) === 'prefix'
     for (const [start, end] of spans) if (bucket.slice(start, end + 1).some(entry => refs.has(entry.ref))) {
       const boundary = [bucket[start], bucket[end]]
       const tagsOnly = boundary.every(entry => isPrefixStatic(entry) && !entry.group && !(hasWorldbookRandom(entry.content) || hasWorldbookStateReads(entry.content)) && !String(entry.content).replace(/<\/?[\p{L}_][\p{L}\p{N}_:.-]*\s*>/gu, '').trim())

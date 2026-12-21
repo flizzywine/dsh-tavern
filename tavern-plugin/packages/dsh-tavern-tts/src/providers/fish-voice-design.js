@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, realpath, readFile, writeFile, rename, unlink, readdir, rmdir, lstat } from 'node:fs/promises'
+import { mkdir, realpath, readFile, writeFile, rename, rm, open, lstat } from 'node:fs/promises'
 import { resolve, relative, dirname, basename, join, isAbsolute } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { withProcessDirectoryLock } from '../shared/process-directory-lock.js'
 import { fail, wav, durationMs } from '../core.js'
 
 const execute = promisify(execFile)
@@ -64,7 +65,8 @@ export async function outputPath(root, value, fresh = false) {
 export function validatePilot(action, plan, now = Date.now(), enforceBudget = true, local = false) {
   if (local && action !== 'pilot') fail('INVALID_PROVIDER')
   keys(plan, action === 'design' ? ['language','characters','maxCostUsd'] : local ? ['language','rows'] : ['language','model','rows','maxCostUsd'])
-  if (!['design','pilot'].includes(action) || !(plan.language === 'zh' || (local && plan.language === 'ja')) || (!local && (!Number.isFinite(plan.maxCostUsd) || plan.maxCostUsd <= 0 || plan.maxCostUsd > 0.5))) fail('INVALID_INPUT')
+  // Fish voice design takes a language hint, so a design may be Japanese; a paid cloud pilot stays Chinese.
+  if (!['design','pilot'].includes(action) || !(plan.language === 'zh' || ((local || action === 'design') && plan.language === 'ja')) || (!local && (!Number.isFinite(plan.maxCostUsd) || plan.maxCostUsd <= 0 || plan.maxCostUsd > 0.5))) fail('INVALID_INPUT')
   let price = 0
   if (action === 'pilot' && !local) {
     price = fishPricePerMillionBytes(plan.model, now)
@@ -78,9 +80,10 @@ export function validatePilot(action, plan, now = Date.now(), enforceBudget = tr
     if (typeof row.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(row.id) || ids.has(row.id)) fail('INVALID_INPUT')
     ids.add(row.id)
     if (action === 'design') {
-      chinese(row.instruction, 2000); chinese(row.reference_text, 150)
+      const text = plan.language === 'zh' ? chinese : anyText
+      text(row.instruction, 2000); text(row.reference_text, 150)
       if (!Number.isInteger(row.n) || row.n < 1 || row.n > 4) fail('INVALID_INPUT')
-      return {id:row.id, body:{instruction:row.instruction, reference_text:row.reference_text, language:'zh', n:row.n}, textUtf8Bytes:Buffer.byteLength(row.reference_text), cost:10000000}
+      return {id:row.id, body:{instruction:row.instruction, reference_text:row.reference_text, language:plan.language, n:row.n}, textUtf8Bytes:Buffer.byteLength(row.reference_text), cost:10000000}
     }
     // One reference, or a whole reference pool (as an installed voice sends it) via references.
     if ((row.reference === undefined) === (row.references === undefined)) fail('INVALID_INPUT')
@@ -95,28 +98,16 @@ export function validatePilot(action, plan, now = Date.now(), enforceBudget = tr
   return {requests, price, model:action === 'design' ? 'voice-design-1' : local ? null : plan.model}
 }
 
-const processStartedAt = Math.round(Date.now() - process.uptime() * 1000)
-function exited(pid) {
-  try { process.kill(pid, 0); return false }
-  catch (error) { return error.code === 'ESRCH' }
-}
-
-async function takePilotLock(lock) {
-  try { await mkdir(lock) }
-  catch (error) {
-    if (error.code !== 'EEXIST') throw error
-    const owners = await readdir(lock), owner = /^owner-(\d+)-(\d+)-[0-9a-f-]+$/.exec(owners[0])
-    if (owners.length !== 1 || !owner || !exited(Number(owner[1]))) fail('PILOT_BUSY')
-    // Only the contender that unlinks this specific owner can remove its lock directory.
-    try { await unlink(join(lock, owners[0])) }
-    catch (error) { if (error.code === 'ENOENT') fail('PILOT_BUSY'); throw error }
-    await rmdir(lock)
-    await mkdir(lock)
+async function savePilotFile(file, text) {
+  const temporary = file + '.tmp-' + randomUUID()
+  try {
+    const handle = await open(temporary, 'wx', 0o600)
+    try { await handle.writeFile(text); await handle.sync() }
+    finally { await handle.close() }
+    await rename(temporary, file)
+  } finally {
+    await rm(temporary, { force: true })
   }
-  const marker = join(lock, `owner-${process.pid}-${processStartedAt}-${randomUUID()}`)
-  try { await writeFile(marker, '', {flag:'wx'}) }
-  catch (error) { await rmdir(lock); throw error }
-  return async () => { await unlink(marker); await rmdir(lock) }
 }
 
 // Reservations survive crashes and lost replies. Only a known unbilled response releases one.
@@ -149,8 +140,7 @@ export function createVoicePilot({fetch = globalThis.fetch, budgetRoot, now = Da
     const key = await resolveKey()
     if (!key) fail('CREDENTIALS_REQUIRED')
     await mkdir(budgetRoot, {recursive:true})
-    const release = await takePilotLock(lock)
-    try {
+    return withProcessDirectoryLock(lock, () => fail('PILOT_BUSY'), async () => {
       const budget = await loadBudget()
       const budgetExceeded = !local && (budget.reserved + total > cap || total > Math.floor(args.plan.maxCostUsd * units))
       const receiptId = randomUUID()
@@ -159,9 +149,8 @@ export function createVoicePilot({fetch = globalThis.fetch, budgetRoot, now = Da
       const deadline = now() + 110000, signal = AbortSignal.timeout(110000)
       const receipt = {receiptId, receiptFile, serviceId:args.serviceId, model:prepared.model, language:args.plan.language, ...(local ? {priceSource:null, priceUsd:0, priceUnit:null, accounting:'local-free'} : {priceSource, priceUsd:args.action === 'design' ? 0.01 : prepared.price / 1000000, priceUnit:args.action === 'design' ? 'successful-request' : 'utf8-byte', accounting:'public-price-not-invoice'}), complete:false, stopReason:'in_progress', plannedRequests:prepared.requests.length, requests:prepared.requests.map(row => ({id:row.id, kind:args.action, ...(row.body ? {instruction:row.body.instruction, reference_text:row.body.reference_text} : {text:row.text, ...(row.pool ? {references:row.references.map(r => ({file:r.file, text:r.text}))} : {reference:{file:row.references[0].file, text:row.references[0].text}})}), textUtf8Bytes:row.textUtf8Bytes, outcome:'not_attempted', unknownCostUsd:0, estimatedCostUsd:null, audio:[]}))}
       const save = async () => {
-        await writeFile(budgetFile + '.tmp', JSON.stringify(budget) + '\n', {flag:'wx'}); await rename(budgetFile + '.tmp', budgetFile)
-        await writeFile(receiptFile + '.tmp', JSON.stringify(receipt, (key,value) => key === 'audioBase64' ? undefined : value, 2) + '\n')
-        await rename(receiptFile + '.tmp', receiptFile)
+        await savePilotFile(budgetFile, JSON.stringify(budget) + '\n')
+        await savePilotFile(receiptFile, JSON.stringify(receipt, (key,value) => key === 'audioBase64' ? undefined : value, 2) + '\n')
       }
       await save()
       for (const [position,row] of prepared.requests.entries()) {
@@ -225,6 +214,6 @@ export function createVoicePilot({fetch = globalThis.fetch, budgetRoot, now = Da
       if (receipt.complete) receipt.stopReason = null
       await save()
       return {complete:receipt.complete,status:receipt.complete ? 'complete' : receipt.requests.some(row => row.outcome === 'unknown') ? 'unknown' : 'partial',receipt}
-    } finally { await release() }
+    })
   }
 }

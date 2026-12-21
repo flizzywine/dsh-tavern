@@ -136,15 +136,15 @@ export function effectiveAutoCast(extension, global, dialogue) {
     ...Object.fromEntries(AUTO_CAST_PARTS.map(key => [key, enabled && (card.autoCast?.[key] ?? layer[key]) === true]))}
 }
 
-// The card layer of 对话气泡 / 舞台模式: the card's declaration as cardStageMode reads it (stage.enabled for both, or an
-// older card's dialogue / stage pair; 舞台模式 needs 对话气泡); no declaration = null, follow the global switch.
+// The card layer of 对话气泡 / 舞台模式: the card's declaration as cardStageMode reads it (stage.enabled for both, or each
+// of the dialogue / stage pair on its own); not declared = null, follow the global switch.
 export function cardStageChoice(stored, key) {
-  if (stored?.enabled === undefined && stored?.dialogue === undefined && stored?.stage === undefined) return null
-  return cardStageMode(stored)[key] ? 'on' : 'off'
+  const value = cardStageMode(stored)[key]
+  return value === null ? null : value ? 'on' : 'off'
 }
 
 // The one place a card's stage switches are decided: each resolves 本卡关闭 > 全局开启 > 本卡开启 > 全局关闭 (resolveSwitch,
-// the mods' own rule), then 舞台模式 needs 对话气泡 in effect. The stage's own kinds (BGM … 演出组合, STAGE_FOLLOWERS) have no
+// the mods' own rule); 对话气泡 and 舞台模式 are independent (主人 12-20). The stage's own kinds (BGM … 演出组合, STAGE_FOLLOWERS) have no
 // switch: each is 舞台模式 in effect. A retired stored switch of theirs is not read.
 export function effectiveCardStage(extension, engine) {
   const stored = extension?.stage || {}
@@ -154,7 +154,7 @@ export function effectiveCardStage(extension, engine) {
   const value = {widgets:false, ...stored, ...Object.fromEntries(STAGE_TOGGLES.map(key => [key, resolveSwitch(global[key], choice(key))]))}
   // an ordinary card (no dsh_tavern extension) never has 对话气泡 or 舞台模式, whatever the global switches say.
   value.dialogue &&= !!extension
-  value.stage &&= value.dialogue
+  value.stage &&= !!extension
   for (const key of STAGE_FOLLOWERS) value[key] = value.stage
   return value
 }

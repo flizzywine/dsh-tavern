@@ -1,6 +1,7 @@
 import { lastRoundVariableChanges, lastRoundVariableValues } from './foreground-variable-changes.js'
 import { hasForegroundHiddenRules, isPathHiddenFromForeground } from './mvu-foreground-visibility.js'
-import { canonicalTavernSkillName } from './tavern-skills.js'
+import { canonicalTavernSkillName, tavernSkillBody } from './tavern-skills.js'
+import { normalizeDisabledForegroundTools, USE_SKILL_TOOL } from './foreground-tools.js'
 import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { writingMaterialText } from './writing-material-text.js'
@@ -159,15 +160,30 @@ function ranked(rows, query, fields, limit = BROWSE_LIMIT) {
     .map(item => item.row)
 }
 
-export function createWritingPreparationSources({ tavernSkills, chatForSession, worldbookForChat, historyRecall, mvuForegroundPolicyFor }) {
+export function createWritingPreparationSources({ tavernSkills, playSkillsFor, chatForSession, worldbookForChat, historyRecall, mvuForegroundPolicyFor }) {
   return ({ gameId, frame, chat, signal }) => {
     let catalog, history, worldbook, policyPromise
     const readForegroundPolicy = current => policyPromise ??= typeof mvuForegroundPolicyFor === 'function'
       ? mvuForegroundPolicyFor(current || chat, gameId).catch(() => null)
       : Promise.resolve(null)
-    const disabled = new Set((chat?.disabledWritingSkills || []).map(canonicalTavernSkillName))
-    const applicableSkills = () => catalog ??= tavernSkills.list().then(rows => rows.filter(skill =>
-      skill.modelInvocable && skill.agents.includes('foreground') && !disabled.has(skill.name)))
+    const applicableSkills = () => catalog ??= Promise.resolve(playSkillsFor?.(gameId, chat)).then(rows => rows || [])
+    const modelSkillTool = !normalizeDisabledForegroundTools(chat?.disabledForegroundTools).includes(USE_SKILL_TOOL)
+    const modelSkills = async () => modelSkillTool ? (await applicableSkills()).filter(skill => skill.modelInvocable).slice(0, 100) : []
+    async function readSkill({ name, reference }, permission, allowed) {
+      const canonical = canonicalTavernSkillName(name)
+      if (!allowed.some(skill => skill.name === canonical && skill[permission])) return null
+      const skill = await tavernSkills.read(canonical)
+      if (!skill?.agents.includes('foreground') || !skill[permission]) return null
+      const resource = reference === undefined ? 'SKILL.md' : reference
+      let text
+      try {
+        text = reference === undefined ? tavernSkillBody(skill.content) : await tavernSkills.readReference(skill.name, reference)
+      } catch (error) {
+        if (error?.code === 'ENOENT') throw new Error('Skill 参考文件不存在')
+        throw error
+      }
+      return { name: skill.name, resource, text }
+    }
     const readHistory = () => history ??= chatForSession(gameId).then(current => {
       if (!current) throw new Error('找不到本局写作上下文')
       const target = current.regenRecovery?.candidateFrame && current.regenRecovery
@@ -182,13 +198,13 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
     return {
       listSkills: async () => {
         signal.throwIfAborted()
-        return (await applicableSkills()).map(({ name, description }) => ({ name, description })).slice(0, 100)
+        return (await modelSkills()).map(({ name, description }) => ({ name, description }))
       },
-      skill: async ({ name, reference }) => {
-        const skill = (await applicableSkills()).find(row => row.name === name)
-        if (!skill) throw new Error('当前写作 Skill 不可用')
-        const text = reference ? await tavernSkills.readReference(name, reference) : skill.content
-        return [{ text }]
+      explicitSkill: async name => readSkill({ name }, 'userInvocable', await applicableSkills()),
+      skill: async args => {
+        const result = await readSkill(args, 'modelInvocable', await modelSkills())
+        if (!result) throw new Error('当前写作 Skill 不可用')
+        return result
       },
       worldbook: async ({ query }) => {
         if (!wordsOf(query).length) throw new Error('世界书检索需要当前场景的关键词')

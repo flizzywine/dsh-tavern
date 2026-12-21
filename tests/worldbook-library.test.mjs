@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
 import { migrateChatBubbleTitles } from '../tavern-plugin/lib/domain/worldbook-entry-title.js'
+import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
 
 function clone(value) { return JSON.parse(JSON.stringify(value)) }
 
@@ -72,6 +73,34 @@ function harness(extra = {}) {
     async removeStandalone(path) { files.delete(path); removed.push(path); return { removed: path } }
   })
   return { library, cards, files, bindings, removed }
+}
+
+for (const { scenario, emptyOwnBook, sharedBookName } of [
+  { scenario: '书名不同' },
+  { scenario: '本卡内嵌书没有条目', emptyOwnBook: true },
+  { scenario: '书名相同', sharedBookName: true }
+]) {
+  test('跨卡内嵌世界书绑定返回各自的书名和卡名：' + scenario, async () => {
+    const { library, cards } = harness()
+    const cardPath = 'cards/命运.json'
+    const otherPath = 'cards/空白.json'
+    const ownCard = cards.get(cardPath)
+    const otherCard = cards.get(otherPath)
+    const otherBookName = sharedBookName ? ownCard.character_book.name : '旅途世界书'
+    otherCard.character_book = { ...clone(ownCard.character_book), name: otherBookName }
+    if (emptyOwnBook) ownCard.character_book.entries = []
+
+    const handlers = createResourceHandlers({ worldBooks: library })
+    const sources = [{ kind: 'card', cardPath }, { kind: 'card', cardPath: otherPath }]
+    await handlers.setWorldBookBindings({ cardPath, sources })
+    const { binding } = await handlers.getWorldBookBinding({ cardPath })
+
+    assert.equal(binding.kind, 'multiple')
+    assert.deepEqual(binding.books, [
+      { kind: 'embedded', source: { ...sources[0], cardName: ownCard.name }, name: ownCard.character_book.name, available: true },
+      { kind: 'embedded', source: { ...sources[1], cardName: otherCard.name }, name: otherBookName, available: true }
+    ])
+  })
 }
 
 test('同条目并发保存：内嵌书和独立书均拒绝过期版本，不覆盖后台改动', async () => {
@@ -221,3 +250,17 @@ for (const source of [{ kind: 'standalone', path: 'worldbooks/王都.json' }, { 
     assert.ok((await library.get(source)).view.entries.some(entry => entry.content === '丙'))
   })
 }
+
+test('目录给单独文件的书带上关联的人物卡，来源与详情页「人物卡」一节同一份绑定', async () => {
+  const run = harness()
+  run.cards.set('cards/海港.json', { name: '海港' })
+  run.bindings.set('cards/空白.json', 'worldbooks/王都.json')
+  run.bindings.set('cards/海港.json', [{ kind: 'embedded', cardPath: 'cards/命运.json' }, { kind: 'standalone', path: 'worldbooks/王都.json' }])
+  const catalog = await run.library.catalog()
+  const book = catalog.standalone.find(row => row.path === 'worldbooks/王都.json')
+  assert.deepEqual(book.boundCards, [{ path: 'cards/空白.json', name: '空白' }, { path: 'cards/海港.json', name: '海港' }])
+  const relations = await run.library.associations({ kind: 'standalone', path: 'worldbooks/王都.json' })
+  assert.deepEqual(book.boundCards, relations.boundCards)
+  run.bindings.clear()
+  assert.deepEqual((await run.library.catalog()).standalone[0].boundCards, [])
+})

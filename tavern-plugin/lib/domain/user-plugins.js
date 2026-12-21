@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, watch } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, realpath, writeFile, rename } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, writeFile, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseDocument, YAMLSeq } from 'yaml'
@@ -211,25 +212,30 @@ export async function scanUserPlugins(pluginsDir, { installed = () => false, bin
   // A package migration can leave both names in profile dependencies and both copies
   // in data/plugins. Resolve this one known pair before the normal folder-name order.
   const candidates = await Promise.all(names.map(async folder => {
+    let pkg = null, pkgError = null
+    try { pkg = JSON.parse(await readFile(path.join(pluginsDir, folder, 'package.json'), 'utf8')) }
+    catch (error) { pkgError = error }
+    if (!pkg) return { folder, pkg: null, pkgError, canonicalImage: false }
     try {
-      const pkg = JSON.parse(await readFile(path.join(pluginsDir, folder, 'package.json'), 'utf8'))
       let marker = null
       try { marker = JSON.parse(await readFile(path.join(pluginsDir, folder, '.dsh-card.json'), 'utf8')) }
       catch (error) { if (error.code !== 'ENOENT') throw error }
-      return { folder, name: pkg.name, canonicalImage: pkg.name === IMAGE_PLUGIN_NAME,
+      return { folder, pkg, pkgError: null, name: pkg.name, canonicalImage: pkg.name === IMAGE_PLUGIN_NAME,
         sha256: String(marker?.sha256 || ''), origin: marker && !marker.managed ? 'card' : 'global',
         cardIds: marker ? (marker.cards || [marker.cardPath]).filter(Boolean) : [] }
-    } catch { return { folder, canonicalImage: false } }
+    } catch { return { folder, pkg, pkgError: null, canonicalImage: false } }
   }))
   candidates.sort((a, b) => Number(b.canonicalImage) - Number(a.canonicalImage))
   const plugins = [], problems = [], disabled = []
-  for (const { folder, sha256, origin, cardIds } of candidates) {
+  for (const { folder, pkg, pkgError, sha256, origin, cardIds } of candidates) {
     const dir = path.join(pluginsDir, folder)
     // A disabled plugin keeps its files and settings but is not registered, so DSH does not load it.
     if (existsSync(path.join(dir, DISABLED_FILE))) { disabled.push(folder); continue }
-    let pkg
-    try { pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8')) }
-    catch (error) { problems.push({ folder, reason: error.code === 'ENOENT' ? '缺少 package.json' : 'package.json 无法解析：' + error.message }); continue }
+    if (!pkg) {
+      const error = pkgError || new Error('missing package.json')
+      problems.push({ folder, reason: error.code === 'ENOENT' ? '缺少 package.json' : 'package.json 无法解析：' + error.message })
+      continue
+    }
     const manifestProblem = pluginManifestProblem(pkg)
     if (manifestProblem) { problems.push({ folder, reason: manifestProblem + '；请补全后重新启用插件' }); continue }
     const main = hostEntry(pkg)
@@ -311,17 +317,22 @@ export async function readPatchedUserPlugins({ dataRoot, dshHome }) {
 
 // Report each skipped folder once per reason, not on every file change while it is being copied.
 const reported = new Map()
+const syncQueues = new Map()
 
 async function replaceFile(file, text) {
-  const temporary = file + '.tavern-tmp'
-  await writeFile(temporary, text)
-  for (let attempt = 0; ; attempt++) {
-    try { return await rename(temporary, file) }
-    catch (error) {
-      // Windows refuses to replace a file another process has open for a moment.
-      if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 4) throw error
-      await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)))
+  const temporary = `${file}.tavern-tmp-${randomUUID()}`
+  try {
+    await writeFile(temporary, text, { flag: 'wx' })
+    for (let attempt = 0; ; attempt++) {
+      try { return await rename(temporary, file) }
+      catch (error) {
+        // Windows refuses to replace a file another process has open for a moment.
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code) || attempt >= 4) throw error
+        await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)))
+      }
     }
+  } finally {
+    await rm(temporary, { force: true })
   }
 }
 
@@ -339,9 +350,22 @@ async function clearOriginalDesktop(profile) {
   if (next !== null) await replaceFile(file, next)
 }
 
-export async function syncUserPlugins({ dataRoot, dshHome, logger = console, pending = () => false,
-  cardPaths = async () => [], beforePatch } = {}) {
-  const paths = userPluginPaths(dataRoot, dshHome)
+export async function syncUserPlugins(options = {}) {
+  const paths = userPluginPaths(options.dataRoot, options.dshHome)
+  const profile = await realpath(paths.profile).catch(error => {
+    if (error.code !== 'ENOENT') throw error
+    return paths.profile
+  })
+  const key = process.platform === 'win32' ? profile.toLowerCase() : profile
+  const previous = syncQueues.get(key) ?? Promise.resolve()
+  const work = previous.catch(() => {}).then(() => syncUserPluginProfile(paths, options))
+  syncQueues.set(key, work)
+  try { return await work }
+  finally { if (syncQueues.get(key) === work) syncQueues.delete(key) }
+}
+
+async function syncUserPluginProfile(paths, { dataRoot, logger = console, pending = () => false,
+  cardPaths = async () => [], beforePatch }) {
   const transactionPending = () => existsSync(path.join(path.resolve(dataRoot), 'card-plugins', '.managed', 'journal.json'))
   if (pending() || transactionPending()) return { pending: true, plugins: [], problems: [] }
   await mkdir(paths.plugins, { recursive: true })

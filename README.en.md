@@ -17,7 +17,7 @@
 
 Faster · More stable · More alive · Works with any model · Playable on mobile
 
-[Website](https://flizzywine.github.io/dsh-tavern/) · [Install](#quick-start) · [Wiki Docs](https://github.com/flizzywine/dsh-tavern/wiki) · [Discord](https://discord.gg/hYAEjKnpra)
+[Website](https://flizzywine.github.io/dsh-tavern/) · [Install](#quick-start) · [Wiki Docs](https://github.com/flizzywine/dsh-tavern/wiki) · [Discord](https://discord.gg/dshtavern)
 
 [![Watch the 3-minute live demo: SillyTavern-compatible, faster, more stable, more alive](docs/images/readme/promo-video.jpg)](https://www.bilibili.com/video/BV1MHaU6NE7S/)
 
@@ -94,7 +94,7 @@ Two kinds of plugins are supported:
 
 **DSH Plugins**: Because Tavern runs on DSH, you can install other DSH plugins alongside it — such as [dsh-pocket](https://github.com/shaobeichen/dsh-pocket) for mobile QR access, [dsh-webui-auth](https://github.com/Yuuz12/dsh-webui-auth) for remote login authentication, TTS plugins, and more. Need something custom? You can even ask the Agent to build a tool for you. [Learn more →](https://github.com/flizzywine/dsh-tavern/wiki/%E5%AE%89%E8%A3%85%E9%85%92%E9%A6%86%E6%8F%92%E4%BB%B6)
 
-**DSH Tavern Plugins**: Plugins built specifically for Tavern gameplay — see the [DSH Tavern Plugin Directory](https://github.com/flizzywine/dsh-tavern/wiki/DSH-Tavern-%E4%B8%93%E5%B1%9E%E6%8F%92%E4%BB%B6%E6%B8%85%E5%8D%95). Looking for more plugins? Join our [Discord community](https://discord.gg/hYAEjKnpra).
+**DSH Tavern Plugins**: Plugins built specifically for Tavern gameplay — see the [DSH Tavern Plugin Directory](https://github.com/flizzywine/dsh-tavern/wiki/DSH-Tavern-%E4%B8%93%E5%B1%9E%E6%8F%92%E4%BB%B6%E6%B8%85%E5%8D%95). Looking for more plugins? Join our [Discord community](https://discord.gg/dshtavern).
 
 ## See It in Action
 
@@ -307,7 +307,7 @@ Open **Settings → Models** to enter your model provider and API key (any model
 
 Join us to share tips, character cards, or report issues:
 
-- **[Discord](https://discord.gg/hYAEjKnpra)**: Official DSH Tavern community server — everyone is welcome.
+- **[Discord](https://discord.gg/dshtavern)**: Official DSH Tavern community server — everyone is welcome.
 
 Other than Discord, this project has no official QQ groups, WeChat groups, or other chat groups.
 

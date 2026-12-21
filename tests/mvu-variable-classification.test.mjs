@@ -1131,3 +1131,39 @@ test('/force 模式下 mvuVisibility 标记为 unlisted 的内部计数器保持
   assert.match(legacyNormalReq.turnContext, /"今日好感已涨":3/)
   assert.match(legacyNormalReq.turnContext, /"今日好感统计日":1/)
 })
+
+test('行动数据只传给所属插件的 tick，重新结算从同一基线重算', async () => {
+  const seen = []
+  const mod = createMvuSettlementModule({ model: { async run() { assert.fail() } }, runtime: makeMockRuntime([]) })
+  const input = {
+    operationId: 'op', chatId: 'chat', branchId: 'main', basedOnRevision: 1, sessionId: 's',
+    turn: 7, messageId: 1, swipeId: 0, storyText: '买茶', currentVariables: sampleState(),
+    playerAction: { owner: 'shop', data: { price: 3 } }, submission: { operations: [] },
+    mvuControllers: ['shop', 'other'].map(owner => ({ owner, name: 'core', tick(ctx) {
+      seen.push(ctx.playerAction?.data.price)
+      if (ctx.playerAction) ctx.playerAction.data.price = 0
+    } }))
+  }
+  await mod.resumeVariables(input)
+  await mod.resumeVariables(input)
+  assert.deepEqual(seen, [3, undefined, 3, undefined])
+})
+
+test('旧局封闭 schema 仅给 tick 显式声明的程序独占根键补类型，原基线不变', async () => {
+  const log = []
+  const mod = createMvuSettlementModule({ model: { async run() { assert.fail() } }, runtime: makeMockRuntime(log) })
+  const before = { stat_data: {}, schema: { type: 'object', strictSet: true, extensible: false, properties: {} } }
+  const classification = { '/账簿': { code: true, llm: false }, '/共享': { code: true, llm: true }, '/其他': { code: true, llm: false } }
+  const controller = { owner: 'test', name: 'core', classification: { '/账簿': classification['/账簿'], '/共享': classification['/共享'] },
+    tick: () => ({ operations: ['账簿', '共享', '其他'].map(key => ({ op: 'add', path: '/' + key, value: { 余额: 5 } })) }) }
+  await mod.resumeVariables({ operationId: 'op', chatId: 'chat', branchId: 'main', basedOnRevision: 1, sessionId: 's',
+    turn: 7, messageId: 1, swipeId: 0, storyText: '买茶', currentVariables: before, variableClassification: classification,
+    submission: { operations: [] }, mvuControllers: [controller] })
+  const draft = log[0].baselineVariables
+  assert.deepEqual(Object.keys(draft.schema.properties), ['账簿'])
+  assert.equal(draft.schema.properties.账簿.properties.余额.type, 'number')
+  assert.equal(draft.schema.extensible, false)
+  assert.equal(draft.schema.strictSet, true)
+  assert.deepEqual(draft.stat_data, {})
+  assert.deepEqual(before.schema.properties, {})
+})

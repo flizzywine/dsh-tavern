@@ -204,7 +204,7 @@ export function mergePhasedMvuIntoVariables(currentVariables, rawNodeInit) {
 }
 
 export function formatVariableDirectoryDelta(nodeTitle, addedPaths, foregroundPolicy = null) {
-  if (!Array.isArray(addedPaths) || addedPaths.length === 0) return ''
+  if (!Array.isArray(addedPaths) || addedPaths.length === 0 || foregroundPolicy?.hideDirectory === true) return ''
   const visible = hasForegroundHiddenRules(foregroundPolicy)
     ? filterDirectoryEntriesForForeground(addedPaths, foregroundPolicy)
     : addedPaths

@@ -4,7 +4,7 @@ export const STATUS_PANEL_LEDGER_SECTIONS = Object.freeze(['location', 'location
 export const STATUS_PANEL_SIZES = Object.freeze(['window', 'full'])
 export const CARD_PAGE_SHORTCUT_KEYS = Object.freeze([... 'bcdefijkmnopqrstuwxyz'])
 // icon: the page's button in the stage's top bar, one of the stage's own line icons (so it wears the skin's top-bar look)
-export const CARD_PAGE_ICONS = Object.freeze(['monitor', 'card', 'folder', 'message', 'phone', 'users', 'globe', 'clock'])
+export const CARD_PAGE_ICONS = Object.freeze(['monitor', 'card', 'folder', 'message', 'phone', 'users', 'globe', 'clock', 'calendar'])
 const KEYS = ['id', 'label', 'html', 'shortcut', 'icon', 'menu', 'showOn', 'initial', 'opening', 'size', 'closeControl', 'ledger', 'preload', 'figures']
 
 // The card's opening page (opening: true): its stage completes the card's openingSetup there, in place of the generic

@@ -167,7 +167,8 @@ export function createShotQueue({
         drawImage: Boolean(drawing), rawTag: drawing ? normalizedTag : groundedScene, plannerInput,
         negative: image.negative || '', characters, subjects: pictureSubjects, generationMode: plannedJobMode,
         size: image.size, key, sessionId, turn, textVersion, characterSnapshot: getSnapshot(),
-      }, { label: 'agent 规划', signal: task.controller.signal, jobConfig: planningJobConfig, jobDefinitions: selected.length ? pictureScope : undefined, plannedScene: true, diagTrace: traceId ? { traceId, imageIndex } : null })
+      }, { label: 'agent 规划', signal: task.controller.signal, jobConfig: planningJobConfig, jobDefinitions: selected.length ? pictureScope : undefined,
+        historyReference: image.drawing?.call.historyReference, plannedScene: true, diagTrace: traceId ? { traceId, imageIndex } : null })
     } finally {
       if (!job && reservedMount && typeof releaseMount === 'function') {
         try { await releaseMount(reservedMount) } catch {}

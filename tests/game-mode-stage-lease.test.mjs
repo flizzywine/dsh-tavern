@@ -38,7 +38,10 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   const context = vm.createContext({
     React, ReactDOM, Object, Array, Map, Set, Error, window: dom.window, document: dom.window.document, crypto: globalThis.crypto,
     useTavernUiExtensions: () => React.useSyncExternalStore(fn => { extensionWatchers.add(fn); return () => extensionWatchers.delete(fn) }, () => version),
-    tavernSessionSignals: { subscribe: (_session, _kind, fn) => { refresh = fn; return () => {} } },
+    tavernSessionSignals: { subscribe: (_session, kind, fn) => {
+      if (kind === 'plugin-state:@tavern:game-mode-progress') refresh = fn
+      return () => {}
+    } },
     tavernPluginBoundary: () => props => props.children,
     tavernUiExtensions: { gameModeView: key => views.get(key) }, randomId: () => 'action-' + advances.length,
     rpc: async (_, args) => {
@@ -178,7 +181,8 @@ test('an action publishes temporary player-visible progress; only success writes
   const saves = new Map()
   let started, complete, changed
   const modes = createPluginGameModes({ read: async id => saves.get(id), allowed: async () => {},
-    write: async (id, _, doc) => saves.set(id, doc), changed: () => changed?.() })
+    write: async (id, _, doc) => saves.set(id, doc),
+    changed: (id, kind) => { if (kind === 'progress') changed?.(id) } })
   modes.register('card', {
     name: 'mode', version: 1, create: () => ({state:{lines:[]}}), project: ({state}) => state,
     async advance({ publishProgress }) {
@@ -199,7 +203,7 @@ test('an action publishes temporary player-visible progress; only success writes
   }
   let notified = new Promise(resolve => { changed = resolve })
   const first = await start(1)
-  await notified
+  assert.equal(await notified, 'a')
   assert.equal((await modes.view('a')).progress.text, 'draft')
   assert.equal((await modes.view('b')).progress, undefined)
   assert.equal(saves.get('a').frames.length, 1)

@@ -4,6 +4,16 @@ export function createChatImportSelection({ recoverInvalidSwipe = false } = {}) 
   const isSnapshot = value => object(value) && object(value.stat_data)
   const counts = { system: 0, empty: 0, attachments: 0, reasoning: 0, variants: 0, invalid: 0, missing: 0, adjusted: 0, unconfirmed: 0, truncated: 0, malformed: 0 }
 
+  function skipNonDialogue(row) {
+    if (row.is_system !== true && row.extra?.type !== 'narrator') return false
+    counts.system++
+    return true
+  }
+
+  function headerSnapshot(metadata) {
+    return isSnapshot(metadata?.variables) ? metadata.variables : undefined
+  }
+
   function select(row, line, legacyJournal = false) {
     const swipes = Array.isArray(row.swipes) ? row.swipes : []
     let rawSwipe = row.swipe_id ?? 0
@@ -61,5 +71,5 @@ export function createChatImportSelection({ recoverInvalidSwipe = false } = {}) 
     note('invalid', n => `已忽略 ${n} 条非 MVU 或无效的变量快照`)
     return notes
   }
-  return { select, counts, warnings }
+  return { select, skipNonDialogue, headerSnapshot, counts, warnings }
 }

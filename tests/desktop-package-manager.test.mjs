@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {mkdtemp,writeFile,rm} from 'node:fs/promises'
-import os from 'node:os';import path from 'node:path'
+import { mkdir, symlink, writeFile } from 'node:fs/promises'
+import { syntheticFixture } from './helpers/synthetic-link-fixture.mjs'
+import path from 'node:path'
 import {prepareDesktopPackageManager} from '../bin/desktop-package-manager.mjs'
 
-for (const staleLink of [false, true]) test(`detached Desktop resolves pnpm with ${staleLink ? 'stale unpacked' : 'valid'} host link`, async () => {
- const { mkdir, symlink } = await import('node:fs/promises')
- const home = await mkdtemp(path.join(os.tmpdir(), 'desktop-detached-'))
- try {
+for (const staleLink of [false, true]) test(`detached Desktop resolves pnpm with ${staleLink ? 'stale unpacked' : 'valid'} host link`, async t => {
+  const home = syntheticFixture(t, 'desktop-detached-')
   const host = path.join(home, 'Desktop', 'resources', staleLink ? 'app' : 'app.asar.unpacked')
   const agent = path.join(host, 'node_modules', '@deepseek-ai', 'dsh-agent')
   const pnpm = path.join(host, 'node_modules', 'pnpm')
@@ -27,5 +26,4 @@ for (const staleLink of [false, true]) test(`detached Desktop resolves pnpm with
    fetch: async () => { downloads++; return new Response('not-node') },
   }), /SHA-256/)
   assert.ok(downloads >= 1, 'must find the selected Desktop pnpm before provisioning Node')
- } finally { await rm(home, { recursive: true, force: true }) }
 })

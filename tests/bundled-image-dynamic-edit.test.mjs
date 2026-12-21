@@ -58,6 +58,19 @@ test('node editor rewires typed inputs; generation mechanisms preserve one seed 
   assert.deepEqual(recipe.map(item => item.loraOverride.strengthModel), [0.4, 0.8])
 })
 
+test('image edit and status reject invalid request bodies with a JSON client error', async t => {
+  const fixture = await imagePluginFixture(t)
+  const runtime = await fixture.start()
+  for (const route of ['image-edit', 'image-edit-status']) {
+    for (const body of [null, [], { prompt: 'x'.repeat(96 * 1024) }]) {
+      const result = await runtime.request(route, body)
+      assert.equal(result.status, 400, `${route}: ${result.body.error}`)
+      assert.equal(result.body.ok, false)
+      assert.ok(result.body.error)
+    }
+  }
+})
+
 test('image edit route accepts two uploaded sources, submits dynamic nodes and reuses its completed result', async t => {
   const fixture = await imagePluginFixture(t, { config: { promptSystem: 'workbench', jpegOutput: true, imageBackend: 'comfyui', comfyMode: 'workflow', comfyUrl: 'http://localhost:8188', defaultWorkflow: 'edit', promptDefault: null, activePromptPreset: 'stage-edit', promptPresets: [{ id: 'stage-edit', name: '舞台编辑', independent: true, structure: { format: 'natural', purpose: 'edit', targets: [{ kind: 'workflow', id: 'edit' }], blocks: [{ kind: 'scene', title: '编辑指令', text: '' }] } }], workflows: [{ id: 'edit', file: 'workflows/edit.json' }] }, files: { 'workflows/edit.json': graph } })
   const runtime = await fixture.start(), submissions = [], uploads = []
@@ -83,6 +96,8 @@ test('image edit route accepts two uploaded sources, submits dynamic nodes and r
   assert.equal(again.status, 200, JSON.stringify(again.body))
   assert.equal(submissions.length, 2)
   assert.equal(submissions[1].prompt['4'].inputs['images.image_2'], undefined)
+  const saved = (await fixture.read('jobs-store.json'))[again.body.jobId]
+  assert.equal(saved.comfyId, 'edit-2')
 })
 
 test('stage uses the same ComfyUI image upload, dynamic graph and persistent job result', async t => {
@@ -145,6 +160,70 @@ test('selecting an online editor sends the same reference to its chosen channel 
   assert.equal(sent[1].url, 'https://redraw.example/v1/images/edits')
   assert.match(sent[1].init.body.get('prompt'), /把背景换成绿墙/)
   assert.ok(sent[1].init.body.get('image[]') instanceof Blob)
+})
+
+test('重画沿用源渠道，多段改写、改图续查和正文采用在重启后仍可用', async t => {
+  const ids = ['first', 'second']
+  const config = {
+    imageBackend: 'openai', activeImageChannel: 'second', promptSystem: 'workbench', promptMode: 'natural', activePromptPreset: 'use-second',
+    imageChannels: ids.map(id => ({ id, provider: 'openai', name: id, baseUrl: 'https://' + id + '.example/v1', model: 'gpt-image-1', authMode: 'none' })),
+    promptPresets: ids.map(id => ({ id: 'use-' + id, name: id, structure: { format: 'natural',
+      targets: [{ kind: 'channel', id }], blocks: [{ kind: 'scene', title: '场景', text: '' }] } })),
+  }
+  const revised = 'Rain at the station.\nKeep the blue coat.'
+  const llm = { async *stream() { yield { type: 'text-delta', text: revised } } }
+  let textVersion = 'v1'
+  const item = { id: 'media', kind: 'dsh-tavern-image/image', status: 'ready', turn: 1, textVersion }
+  const tavern = {
+    apiVersion: 8, onTurnSettled() {}, promptSection() {}, attach() {},
+    list: async () => [item], getTurn: async () => ({ textVersion, text: '车站下雨了。' }),
+    update: async (id, changes) => { assert.equal(id, item.id); Object.assign(item, changes) },
+  }
+  const fixture = await imagePluginFixture(t, { config, llm, tavern })
+  const sent = []
+  globalThis.fetch = async url => {
+    sent.push(String(url))
+    return imageJson({ data: [{ b64_json: IMAGE_PNG.toString('base64') }] })
+  }
+  const runtime = await fixture.start()
+  const prompt = 'A traveller waits for a train.'
+  const original = await runtime.request('jobs', { tag: prompt, templateId: 'use-first', generationMode: 'text', sessionId: 'game', turn: 1, textVersion })
+  const jobId = original.body.id
+  assert.equal((await runtime.terminal(jobId)).state, 'done')
+  item.data = { jobId }
+  const rewrite = await runtime.request('improve-prompt', { jobId, prompt, instruction: 'Add rain.' })
+  assert.equal(rewrite.body.prompt, revised)
+  const redraw = await runtime.request('redraw', { jobId, prompt: revised })
+  assert.equal((await runtime.terminal(redraw.body.jobId)).state, 'done')
+  assert.deepEqual(sent, Array(2).fill('https://first.example/v1/images/generations'))
+
+  const imported = await runtime.request('reference-image', { jobId })
+  assert.ok(imported.body.referenceImage?.id, imported.body.error)
+  const mediaContext = { gameId: 'game', turn: 1, textVersion, mediaId: item.id, jobId }
+  const requestId = 'edit-rain'
+  const edit = { requestId, parentJobId: jobId, mediaContext, prompt: 'Add an umbrella.', channelId: 'second', sourceImages: [imported.body.referenceImage] }
+  const submitted = await runtime.request('image-edit', edit)
+  assert.equal(submitted.status, 200, submitted.body.error)
+  const resultId = submitted.body.jobId
+  assert.equal((await runtime.terminal(resultId)).state, 'done')
+  await runtime.close()
+  const restarted = await fixture.start()
+  const recovered = await restarted.request('image-edit-status', { requestId })
+  assert.equal(recovered.body.job?.id, resultId, recovered.body.error)
+  assert.equal((await restarted.request('image-edit', edit)).body.jobId, resultId)
+  assert.equal(sent.length, 3)
+  const history = await restarted.request('history?view=versions&id=' + resultId)
+  assert.deepEqual(history.body.versions.map(row => row.id), [jobId, redraw.body.jobId, resultId])
+  const adopt = { ...mediaContext, operation: 'adopt', resultId }
+  textVersion = 'v2'
+  const stale = await restarted.request('media-action', adopt)
+  assert.match(stale.body.error, /正文版本已变化/)
+  assert.equal(item.data.jobId, jobId)
+  textVersion = 'v1'
+  const adopted = await restarted.request('media-action', adopt)
+  assert.equal(adopted.body.state, 'ready', adopted.body.error)
+  assert.equal(item.data.jobId, resultId)
+  assert.equal(item.attachment.attachmentId, 'test-attachment')
 })
 
 test('stage supplies one or two references to a multi-input workflow', async t => {

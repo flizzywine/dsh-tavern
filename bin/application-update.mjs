@@ -13,6 +13,7 @@ import { StringDecoder } from 'node:string_decoder'
 import os from 'node:os'
 import path from 'node:path'
 import { INSTALL_HOSTS, SOURCE_ROOT, DSH_ROOT, RUNTIME_HOST, argsBeforeOptionTerminator, runtimeEnvironment, commandExists, sleep } from './launcher-environment.mjs'
+import { inspectRecordedProcess } from './service-process-identity.mjs'
 import { startupTimeoutMs } from './service-startup.mjs'
 import { assertDesktopStopped } from './import-user-home.mjs'
 import { processAlive, relaunchApp } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
@@ -231,6 +232,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
       controller.abort(error)
     }
   }, 200)
+  let previousServiceRunning = false
   let safeToRelease = true
   let reopenDesktop = false
   const targetCommit = String(options.targetCommit || '')
@@ -245,6 +247,12 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
       ...(targetCommit ? { targetCommit } : {}),
     })
     if (options.delay > 0) await sleep(options.delay)
+    if (options.host === 'cli') {
+      try {
+        const record = JSON.parse(readFileSync(path.join(dshHome, 'logs', 'tavern.pid.json'), 'utf8'))
+        previousServiceRunning = inspectRecordedProcess(record, { host: 'cli', home: dshHome }) === 'owned'
+      } catch {}
+    }
     log('正在更新 DSH Tavern……')
     const program = resolveUpdateProgram(options.host, process.platform, sourceRoot)
     const installer = program.script
@@ -383,6 +391,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
     // Its earlier receipt still matching proves that build is intact. The installer
     // job has ended, so the service may be started outside it, as on success.
     let restored = false
+    let serviceRestored = false
     if (desktopGate && safeToRelease) {
       const stager = [installedAppRoot, installedAppRoot + '.previous'].map(root => path.join(root, 'bin/staged-app-install.mjs')).find(file => existsSync(file))
       try {
@@ -416,8 +425,11 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
         catch (rollbackError) { failure = new Error(`${String(failure?.message || failure)}\n恢复原版本失败：${String(rollbackError?.stderr || rollbackError?.message || rollbackError)}`) }
       }
       restored = !!await readInstallationReceipt({ sourceRoot: appRoot, dshHome, host: options.host })
-      if (existsSync(path.join(appRoot, 'bin/dsh-tavern.mjs'))) {
-        try { await (options.startService || startUpdatedService)({ sourceRoot: appRoot, dshHome, log, noOpen: options.statusFile !== '', env: serviceEnvironment }) }
+      if (restored && previousServiceRunning && existsSync(path.join(appRoot, 'bin/dsh-tavern.mjs'))) {
+        try {
+          await (options.startService || startUpdatedService)({ sourceRoot: appRoot, dshHome, log, noOpen: options.statusFile !== '', env: serviceEnvironment })
+          serviceRestored = true
+        }
         catch (startError) { failure = new Error(`${String(failure?.message || failure)}\n${String(startError?.message || startError)}`) }
       }
     }
@@ -449,7 +461,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
     }
     await writeUpdateStatus({
       phase: safeToRelease ? 'failed' : 'blocked', attemptId, ...(restored ? {} : { repairRequired: true, repairSince: Date.now() }), host: options.host, failedAt: Date.now(),
-      error: (restored ? (options.host === 'cli' ? '更新未完成，已恢复原版本并继续运行。' : '更新未完成，已恢复更新前的源码。') : '') + String(failure?.message || failure),
+      error: (restored ? (serviceRestored ? '更新未完成，已恢复原版本并继续运行。' : '更新未完成，已恢复更新前的源码。') : '') + String(failure?.message || failure),
       ...(targetCommit ? { targetCommit } : {}),
     })
     throw failure
@@ -458,7 +470,14 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
     if (options.cleanupOfflineArchive && options.offlineArchive && existsSync(options.offlineArchive)) {
       try { unlinkSync(options.offlineArchive) } catch {}
     }
-    if (safeToRelease) lease.release()
+    if (safeToRelease) {
+      try { lease.release() } catch (error) {
+        const message = `无法释放安装锁：${error.message}`
+        log(message)
+        if (options.statusFile) recordUpdateDiagnostic(path.dirname(options.statusFile), { event: 'updater.lock-release.failed', attemptId, error: message })
+        if (!reopenDesktop) throw error
+      }
+    }
     if (reopenDesktop) {
       const reportRelaunchError = error => {
         log('请重新打开 DeepSeek Harness：' + error.message)

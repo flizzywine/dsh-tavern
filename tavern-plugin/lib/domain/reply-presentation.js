@@ -17,6 +17,46 @@ function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
+const INITVAR_BOUNDARY_RE = /<\/?initvar\b[^>]*>/gi
+
+/**
+ * Strip MVU `<initvar>...</initvar>` initialization blocks from model-facing text
+ * (case-insensitive, supporting nested tags) and normalize extra blank lines left behind.
+ * Leaves text without closed `<initvar>` blocks completely untouched.
+ */
+export function stripInitVarBlocks(value) {
+  const source = str(value)
+  if (!/<initvar\b/i.test(source)) return source
+  INITVAR_BOUNDARY_RE.lastIndex = 0
+  let depth = 0
+  let blockStart = -1
+  let cursor = 0
+  let stripped = ''
+  let matched = false
+  let token
+  while ((token = INITVAR_BOUNDARY_RE.exec(source))) {
+    const isClose = token[0].startsWith('</')
+    if (!isClose) {
+      if (depth === 0) blockStart = token.index
+      depth += 1
+    } else if (depth > 0) {
+      depth -= 1
+      if (depth === 0 && blockStart >= 0) {
+        stripped += source.slice(cursor, blockStart)
+        cursor = token.index + token[0].length
+        blockStart = -1
+        matched = true
+      }
+    }
+  }
+  if (!matched) return source
+  stripped += source.slice(cursor)
+  return stripped
+    .replace(/(?:[ \t]*\r?\n){3,}/g, '\n\n')
+    .replace(/^(?:[ \t]*\r?\n)+/, '')
+    .replace(/[ \t\r\n]+$/, '')
+}
+
 /** Display refreshes resolve identity only; never replay stateful/random macros. */
 export function resolveDisplayIdentityMacros(value, options = {}) {
   const withNames = replaceOpeningIdentities(str(value), (name, syntax, token) => {
@@ -66,6 +106,7 @@ export function projectReplyLayers(value, options = {}) {
     : sourceText
   const scripts = Array.isArray(options.regexScripts) ? options.regexScripts : []
   const session = applyTavernRegexText(projectionText, scripts, targetOptions(options, false))
+  const sessionText = stripInitVarBlocks(session.text)
   const displayOptions = targetOptions(options, true)
   const displayScripts = options.displayRegexScripts || scripts
   let display = applyTavernRegexText(projectionText, displayScripts, displayOptions)
@@ -92,7 +133,7 @@ export function projectReplyLayers(value, options = {}) {
   return {
     sourceText,
     projectionText,
-    sessionText: session.text,
+    sessionText,
     displayText: display.text,
     displayMode,
     displayParts: displayProjection.parts,

@@ -240,14 +240,12 @@ export function createChatPersistence(options = {}) {
           if (baseline !== undefined) baseline = normalize(baseline)
         }
         if (baseline === undefined) {
-          // Bounded retention may have recycled the exact revision we wrote from,
-          // and without it a three-way merge is impossible. Accept only a save that
-          // leaves the story alone: the caller's header replaces the stored one and
-          // the stored rows stay, so a recycled baseline can never blank out history.
+          // Without the old revision we cannot tell an edit from stale state.
+          if (diffJson(captureChatHeader(latest), captureChatHeader(desired))
+            .some(change => !chatStampPath(change.path))) throw conflict(chatId, '<baseline>')
           if (!same(withoutDisplayCapture(Array.isArray(desired.messages) ? desired.messages : []),
             withoutDisplayCapture(Array.isArray(latest.messages) ? latest.messages : []))) throw conflict(chatId, '<baseline>')
-          next = mergeValue(captureChatHeader(latest), captureChatHeader(latest), captureChatHeader(desired), '', chatId)
-          next.messages = clone(latest.messages)
+          next = latest
         } else next = mergeValue(baseline, latest, desired, '', chatId)
       }
       next[STORAGE_REVISION] = latestRevision + 1

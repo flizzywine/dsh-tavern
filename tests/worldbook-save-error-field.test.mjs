@@ -98,10 +98,10 @@ test('the player line names the card part and the reason in Chinese; the path st
 })
 
 test('世界书编辑 keeps the rejected error itself (code and path) for every field save, and drops the rejected patch', async () => {
-  const entries = [{ ref: 'entry:1', comment: '音乃木坂学院', content: '学校', constant: false, enabled: true, primaryKeys: ['音乃木坂', '学院', '学校'], secondaryKeys: [], channelInherited: true }]
+  const entries = [{ ref: 'entry:1', comment: '音乃木坂学院', content: '学校', constant: true, enabled: true, primaryKeys: ['音乃木坂', '学院', '学校'], secondaryKeys: [], channelInherited: true }]
   const errors = [], rejection = Object.assign(new TypeError('Expected object'), { code: 'INVALID_ASSET_PACK', path: '$.dsh_tavern.stage.switches' })
-  const page = mountWorldBookDetail({ displayName: 'LoveLive!', channel: 'auto', entries }, {
-    props: { record: { source: { kind: 'card', cardPath: 'cards/LoveLive.json' }, view: { displayName: 'LoveLive!', channel: 'auto', entries } } },
+  const page = mountWorldBookDetail({ displayName: 'LoveLive!', channel: 'prefix', entries }, {
+    props: { record: { source: { kind: 'card', cardPath: 'cards/LoveLive.json' }, view: { displayName: 'LoveLive!', channel: 'prefix', entries } } },
     rpc: async () => { throw rejection },
     setError: value => errors.push(value)
   })
@@ -110,10 +110,8 @@ test('世界书编辑 keeps the rejected error itself (code and path) for every 
   const text = page.nodes().find(node => node.tag === page.components.WorldBookEntryText)
   const saves = [
     () => field('标题').props.onCommit('新标题'),
-    () => lamp.props.onChange('constant'),
-    () => field('注入通道').props.onCommit('system'),
-    () => field('触发词').props.onCommit(['音乃木坂']),
-    () => field('二级触发词').props.onCommit(['μ\'s']),
+    () => lamp.props.onChange('keyword'),
+    () => field('注入位置').props.onCommit('tail'),
     () => text.props.onCommit('新内容')
   ]
   for (const save of saves) {
@@ -122,7 +120,7 @@ test('世界书编辑 keeps the rejected error itself (code and path) for every 
     assert.equal(reported, rejection, 'the page keeps the error object, not its text')
   }
   const sent = JSON.parse(JSON.stringify(page.calls.filter(([method]) => method === 'updateWorldBook').map(([, args]) => args.update.operations[0].patch)))
-  assert.deepEqual(sent, [{ comment: '新标题' }, { enabled: true, constant: true }, { channel: 'system' }, { primaryKeys: ['音乃木坂'] }, { secondaryKeys: ['μ\'s'] }, { content: '新内容' }])
+  assert.deepEqual(sent, [{ comment: '新标题' }, { enabled: true, constant: false }, { channel: 'tail' }, { content: '新内容' }])
   // every rejected patch left the draft: the entry reads as before
   const shown = page.nodes().find(node => node.tag === page.ui.InlineField && node.props.label === '标题')
   assert.equal(shown.props.value, '音乃木坂学院')

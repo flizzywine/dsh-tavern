@@ -23,6 +23,14 @@
 
 声明一组可按会话锚点授权的只读数据源：`name` 遵循段落命名规则，`sources` 为 `[{ name, readRaw }]`（同源内 `name` 唯一），`authorize(binding)` 返回是否授权。返回 `{ revoke(), update({ sources, authorize }) }`；每次 `update` 或注销会递增代际并使旧读取句柄失效（报 `TAVERN_PLUGIN_READ_REVOKED`），插件卸载自动撤销。
 
+## 普通剧情中的玩家行动 `registerPlayerAction({ name, prepare })`
+
+检查 `ctx.tavern.capabilities?.playerAction === 1` 后注册。名称以小写字母开头，最多 64 个小写字母、数字、点、下划线或连字符。同一插件内名称唯一，插件卸载时注销。
+
+`prepare({ gameId, requestId, payload, state })` 在服务端读取本局已完成轮次的 `state.turn`、`state.textVersion` 和 `state.variables`。按服务端规则校验选择，自己计算金额、时间等结果。校验失败抛出错误。成功返回 `{ text, data, prompt }`，分别是玩家输入、供结算使用的 JSON 和交给本轮正文模型的只读结果。此处只计算，禁止扣款、发货或写入外部状态，重试可能再次调用。
+
+行动与正文一起提交。官方 MVU 结算时，同插件控制器的 `tick(ctx)` 可读 `ctx.playerAction?.name`、`requestId` 和 `data`。用程序独占字段保存结果，一轮由一个控制器处理同一行动。重生成和重试结算沿用行动，从该轮基线重新计算。普通文本没有行动数据。旧局封闭 schema 缺少顶层键时，控制器可用 `tick` 的 `add` 初始化自己明确声明为 `codeOnly` 的该键。宿主只在本次结算副本补充对应类型。
+
 ## 自定义玩法 `gameMode`
 
 检查 `ctx.tavern.capabilities?.gameMode === 1`，再注册
@@ -233,6 +241,7 @@ message 必须是适合玩家阅读的安全摘要（宿主最多保留 500 字�
 | `reason` | `normal` 新正文、`regenerate` 最新正文替换、`retry` 最新失败输入补全 |
 | `input.raw / input.text` | 原始玩家输入、已完成本轮预处理的输入；不使用合成的重生成指令 |
 | `history` | `[{ role, text, turn?, greeting?, input? }]`；目标之前完整有效的已解析可见历史，不含目标旧正文、隐藏工作、废弃 swipe 和回退分支 |
+| `modelHistory?` | 本轮可应用宿主压缩时的模型历史。首项是 `{ kind: 'compaction', role: 'user', text }`，`text` 包含按顺序合并呈现的有效摘要卷；后续为压缩边界之后的已提交历史，沿用 `history` 的楼层格式。全部历史均被压缩时只有摘要项。 |
 | `context` | `[{ id, kind, text, source }]`；已解析的材料段，`kind` 为 `character / persona / worldbook / writing-rules / guide / script / other` |
 | `identities` | `{ characterName, playerName }`，供预设的身份宏使用 |
 | `state` | `{ variables, messageVariables, status }`，输入预处理完成、正文生成之前的状态；与内部用于回退的轮前存档分开 |
@@ -241,9 +250,17 @@ message 必须是适合玩家阅读的安全摘要（宿主最多保留 500 字�
 
 `context` 的世界书段已包含当轮有效设定和成功的查询补充。游玩前台用 `query_lorebook` 读取、搜索或浏览。旧存档中的 `read_lorebook`、`list_lorebook`、`grep_lorebook` 和宿主世界书文件的受限 `read` 仍可识别。失败、隐藏、其他轮次和任意文件读取结果不会传入。已保存材料不会在恢复时重新读文件或执行宏。
 
-历史来自完整存档投影，不从压缩后的模型消息反推，也不重新执行历史宏。材料无法可靠恢复时明确失败；旧存档、已编辑输入或导入记录可能缺少必要快照。`context` 按宿主现有语义段拆分；旧人物快照中未单独保存的字段可能合并为一个人物段，不保证与 ST 原始人物字段逐项对应。
+`history` 来自完整存档投影，历史宏不会再次执行。`modelHistory` 从当前分支的存档楼层和宿主压缩记录生成，沿用原生请求的截断和摘要格式。用于正常生成、重生成和失败输入重试。覆盖目标轮或之后的摘要卷会被排除；回退或分叉后只使用该分支上仍有效的卷。未压缩、没有可定位的有效摘要卷或旧宿主会省略 `modelHistory`。只有原生会话压缩检查点的旧存档，在压缩记录迁移到权威存档后才能提供该字段。
 
-插件决定如何分配模型窗口、是否摘要或筛选已提供的材料；应向用户说明自己的策略。宿主不会为插件静默截断完整历史。不要把 `context` 全部拼接后又重复插入世界书或人物段。
+将生成器编译模型历史的入口改为 `materials.modelHistory ?? materials.history`，再单独加入 `materials.input.text`。`kind: 'compaction'` 项应按参考资料原样放在近期原文之前，跳过楼层正则、角色对白格式和历史宏。只选一个历史数组传给模型。需要原文做查找、版本核对或恢复脚本状态时，继续读取 `history`。独立临时任务可用 `runTask` 的已发表正文召回。需要读取结构化分卷时见 `getStorySummaries`。
+
+```js
+const messages = (materials.modelHistory ?? materials.history)
+  .map(({ role, text }) => ({ role, content: text }))
+messages.push({ role: 'user', content: materials.input.text })
+```
+
+材料无法可靠恢复时明确失败；旧存档、已编辑输入或导入记录可能缺少必要快照。`context` 按宿主语义段拆分；旧人物快照中未单独保存的字段可能合并为一个人物段。将世界书和人物段各插入一次。插件决定如何分配模型窗口，以及如何在宿主材料上继续筛选内容。
 
 ### 提交与恢复
 
@@ -506,6 +523,19 @@ await ctx.tavern.setPlayerName({ gameId, playerName: '林岚' }) // 只修改这
 ## `getHistory({ gameId, from, to })`（第 2 版）
 
 读第 `from` 到 `to` 轮已经写完的正文，一次最多 50 轮（省略 `to` 时读 50 轮）。返回 `[{ turn, input, text, rawText }]`：`input` 是玩家这一轮发的话（开场白为空），`text`、`rawText` 的含义同 `onTurnSettled`。还在生成、结算中的最新一轮不返回。只读要的那几轮，长局也不会读整局历史。
+
+## `getStorySummaries({ gameId, turn, textVersion })`
+
+`capabilities.storySummaries === 1` 时，在本局启用的全局插件可读取宿主已经保存、覆盖范围可核对的模型上下文压缩卷。`turn` 和 `textVersion` 取自 `getTurnState({ gameId })`。
+
+```js
+const { turn, textVersion } = await ctx.tavern.getTurnState({ gameId })
+const volumes = await ctx.tavern.getStorySummaries({ gameId, turn, textVersion })
+```
+
+每项包含 `{ id, kind, header, text, fromTurn, throughTurn, source, visibility }`。`kind` 为 `volume`（分卷）或 `overview`（合卷总览），`source` 为 `story-compaction`。`fromTurn`、`throughTurn` 是已核对的输入覆盖范围，两端均含。`visibility` 为 `may-include-private-context`，压缩模型可能看过玩家指令和工具结果，适用于允许这些信息的模型上下文。读者面向的讨论应跳过这些卷，使用已发表正文召回。摘要仅显式读取，宿主不会把摘要加入独立任务。
+
+没有压缩或没有覆盖依据可核对时返回 `[]`。旧版留下的卷、从原生检查点迁移的卷以及依赖这些卷的摘要仍可按原方式供正文模型使用。读取不会触发压缩、合卷或迁移。若读取过程中剧情存档发生变化，抛出 `TAVERN_PLUGIN_STALE_VERSION`。
 
 ## `getCharacterDesigns({ gameId })`、`readCharacterDesign({ gameId, name? })`、`saveCharacterDesign({ gameId, name, ... })`、`removeCharacterDesign({ gameId, name })`（第 2 版）
 

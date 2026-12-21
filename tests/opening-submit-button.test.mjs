@@ -1,8 +1,8 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from './fixtures/client-vm.mjs'
-import {readFile} from 'node:fs/promises'
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 test('opening button sends only on click, awaits acceptance, deduplicates and permits retry after failure', async () => {
   let descriptor, cursor = 0
   const values = []

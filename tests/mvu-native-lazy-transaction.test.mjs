@@ -24,10 +24,17 @@ for(const full of [false,true])test(`adapter transaction edits old floors and re
   read: db.readHelperContext,
   currentChat: async () => (await db.readSlice('c',[],['id','sessionId','_storageRevision'])).chat
  })
- const dispatch={supportsContextProjection:true,status:()=>({ready:true}),async dispatch(_session,_name,_args,_context,options){
+ const dispatch={supportsContextProjection:true,status:()=>({ready:true}),async dispatch(_session,name,args,_context,options){
   eventId=options.eventId
   const initial=await options.contextForBaseline({workContextVersion:1,historyWindowVersion:1,chatId:'c',stateRevision:baseline,lifecycleRevision:0,messageCount:256})
-  assert.equal(initial.contextDelta.messages.length,1)
+  assert.deepEqual(initial.contextDelta.messages.map(row=>row.message_id),[255,254])
+  const [target,prior]=initial.contextDelta.messages
+  assert.match(target.message,/update$/)
+  assert.equal(prior.swipe_id,0)
+  assert.deepEqual(prior.variables,{stat_data:{hp:254},schema:{}})
+  assert.equal(name,'MESSAGE_RECEIVED')
+  assert.deepEqual(args,[255,{dshPreviousMvuMessageId:254}])
+  assert.equal(materializations,0)
   const {historyAccess}=initial.contextDelta.header
   assert.equal(historyAccess.revision,current._storageRevision)
   assert.equal((await history.readForSession('s',historyAccess.token,2,2)).messages[0].message,'body 2')

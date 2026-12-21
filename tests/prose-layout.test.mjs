@@ -1,9 +1,9 @@
 // 自动排版（外观 → 正文排版）：模型整块写下来的正文按句子重新分段，块结构与台词行原样保留。
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const client = await readClientSource()
 
 function slice(from, to) {
   const start = client.indexOf(from)

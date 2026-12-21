@@ -35,6 +35,52 @@ async function openCardDetail(page, cardPath) {
   }, cardPath)
 }
 
+test('人物卡库单标签排除可以切回包含，清空后不沿用排除', async t => {
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const tags = ['同人', '待玩']
+  const cards = tags.map((tag, i) => ({ path: `cards/${i}.json`, name: ['Alice', 'Bob'][i], tags: [tag] }))
+  for (const action of ['切回或', '菜单全部', '快捷全部', '取消最后一项']) await t.test(action, async sub => {
+    const page = await browser.newPage({ locale: 'zh-CN' })
+    sub.after(() => page.close())
+    page.setDefaultTimeout(3000)
+    await page.route('http://tavern.test/**', route => {
+      const method = new URL(route.request().url()).pathname.split('/').at(-1)
+      if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+      return route.fulfill({ json: { ok: true, ...({ listCards: { cards }, getCardOrganization: { tags } }[method]) } })
+    })
+    await openCardDetail(page)
+    const filter = page.getByRole('button', { name: /^按标签筛选/ })
+    const tag = name => page.getByRole('menuitemcheckbox', { name, exact: true })
+    const option = name => page.getByRole('menuitemradio', { name, exact: true })
+    const visible = async (...names) => {
+      for (const { name } of cards) assert.equal(await page.getByRole('button', { name, exact: true }).isVisible(), names.includes(name), name)
+    }
+    await page.getByRole('button', { name: 'Alice', exact: true }).waitFor()
+    await filter.click()
+    await tag('同人').click()
+    await option('不满足所选条件（非）').click()
+    await visible('Bob')
+    if (action === '切回或') {
+      const any = option('满足任一条件（或）')
+      assert.ok(await any.isEnabled())
+      await any.click()
+      return visible('Alice')
+    }
+    if (action === '菜单全部') await option('全部').click()
+    if (action === '快捷全部') {
+      await page.keyboard.press('Escape')
+      await page.locator('.dsh-card-ui-pill').getByText('全部', { exact: true }).click()
+    }
+    if (action === '取消最后一项') await tag('同人').click()
+    await visible('Alice', 'Bob')
+    assert.equal(await filter.getAttribute('aria-label'), '按标签筛选：全部')
+    if (action !== '取消最后一项') await filter.click()
+    await tag('待玩').click()
+    await visible('Bob')
+  })
+})
+
 test('人物卡编辑遇到工作台修改：重新载入展示新值，明确重新应用才写入草稿', async t => {
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())

@@ -176,6 +176,42 @@ test('人物卡删除后的状态错误进入不可用终态，不再自动重�
   assert.deepEqual(delays, [])
 })
 
+test('状态读取持续失败时只在退避耗尽后报一次错，手动刷新可以恢复', async () => {
+  const timers = fakeTimers()
+  const watchdog = fakeIntervals()
+  let loads = 0, fail = true
+  const states = []
+  const module = createLiveTavernViewModule({
+    load: async () => {
+      loads++
+      if (fail) throw new Error('projection refused')
+      return { view: { recovered: true } }
+    },
+    deduplicateViews: true, idlePollIntervalMs: 1000,
+    now: timers.now, schedule: timers.schedule, cancel: timers.cancel,
+    startWatchdog: watchdog.start, stopWatchdog: watchdog.stop
+  })
+  const stop = module.subscribe('s', state => states.push(state))
+  assert.equal(await timers.runNext(), 0)
+  for (const delay of [500, 1500, 3000]) {
+    assert.equal(states.at(-1).error, '')
+    await watchdog.tick()
+    assert.equal(await timers.runNext(), delay)
+  }
+  assert.equal(module.getSnapshot('s').phase, 'unavailable')
+  assert.deepEqual(states.filter(state => state.error).map(state => state.error), ['projection refused'])
+  assert.deepEqual(timers.activeDelays(), [])
+  await watchdog.tick()
+  assert.equal(loads, 4)
+
+  fail = false
+  module.invalidate('s')
+  await timers.runNext()
+  assert.equal(module.getSnapshot('s').view.recovered, true)
+  assert.equal(module.getSnapshot('s').error, '')
+  stop()
+})
+
 test('setView 收到没有 view 的结果时不写进 store，只重读一次', async () => {
   const create = await loadFactory()
   const timer = fakeTimers()

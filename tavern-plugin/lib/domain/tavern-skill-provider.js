@@ -1,4 +1,5 @@
 import { realpath } from 'node:fs/promises'
+import { tavernSkillBody } from './tavern-skills.js'
 
 const TAVERN_PROVIDER = 'tavern'
 const isTavernSkill = skill => skill?.provider === TAVERN_PROVIDER
@@ -60,7 +61,7 @@ export function createTavernSkillProvider({ providers, library, roleFor, enabled
   }
   async function effective(skill) {
     const current = await library.read(skill.name)
-    return { ...skill, description: current.description, invocation: { ...skill.invocation, modelInvocable: current.modelInvocable, userInvocable: current.userInvocable }, ...(skill.content === undefined ? {} : { content: current.content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trim() }) }
+    return { ...skill, description: current.description, invocation: { ...skill.invocation, modelInvocable: current.modelInvocable, userInvocable: current.userInvocable }, ...(skill.content === undefined ? {} : { content: tavernSkillBody(current.content) }) }
   }
   return {
     name,

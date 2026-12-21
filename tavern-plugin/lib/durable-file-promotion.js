@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import replacement from '../packages/dsh-asset-library/lib/shared/replace-file.cjs'
+import { withProcessDirectoryLock } from './process-directory-lock.js'
+import { acknowledgeCommittedWrite, rethrowAfterCompensation } from './domain/commit-recovery.js'
 
-const { replaceFile, renameRetryDelays: retryDelaysFor } = replacement
+const { replaceFile } = replacement
 const PENDING_MARKER = '.pending-'
 const WRITE_LOCK_SUFFIX = '.write-lock'
-const WRITE_LOCK_STALE_MS = 60_000
 
 function bytes(value) {
   if (Buffer.isBuffer(value)) return value
@@ -17,12 +18,8 @@ function bytes(value) {
 /** Durable, crash-recoverable promotion for one absolute filesystem target. */
 export function createDurableFilePromotion(options = {}) {
   const renameFile = options.rename ?? rename
-  const removeFile = options.remove ?? rm
   const sleep = options.sleep ?? ((delay) => new Promise((resolve) => setTimeout(resolve, delay)))
   const platform = options.platform ?? process.platform
-  const renameRetryDelays = retryDelaysFor(platform)
-  const writerId = options.writerId ?? randomUUID()
-  const writeLockStaleMs = Number.isFinite(options.writeLockStaleMs) ? Math.max(1, Number(options.writeLockStaleMs)) : WRITE_LOCK_STALE_MS
   const writeQueues = new Map()
   const dirPendingCache = new Map()
   const MAX_DIR_CACHE = 512
@@ -61,74 +58,22 @@ export function createDurableFilePromotion(options = {}) {
     return pendingNames
   }
 
-  function processIsAlive(pid) {
-    if (!Number.isSafeInteger(pid) || pid <= 0) return false
-    try { process.kill(pid, 0); return true } catch (error) { return error?.code === 'EPERM' }
-  }
-
-  async function removeWriteLock(lockPath) {
-    for (let attempt = 0; ; attempt += 1) {
-      try { await removeFile(lockPath, { force: true }); return } catch (error) {
-        const delay = renameRetryDelays[attempt]
-        if (!replacement.TRANSIENT_RENAME_ERRORS.has(error?.code) || delay === undefined) throw error
-        await sleep(delay)
-      }
-    }
-  }
-
-  async function staleWriteLock(lockPath, owner) {
-    const validOwner = owner !== null && typeof owner === 'object' && Number.isSafeInteger(Number(owner.pid)) && Number(owner.pid) > 0
-    if (owner !== null && !validOwner) return true
-    if (owner && owner.writerId === writerId) return true
-    const pid = Number(owner && owner.pid)
-    if (Number.isSafeInteger(pid) && pid > 0 && !processIsAlive(pid)) return true
-    let createdAt = Number(owner && owner.createdAt)
-    // The owner record is written right after the lock is created and is not fsynced:
-    // a lock without one is either being created this moment or was left by a system
-    // crash. Its age decides, even for stores whose live locks never go stale by age.
-    if (!owner) {
-      try { createdAt = Number((await stat(lockPath)).mtimeMs) } catch { return false }
-      return Date.now() - createdAt > Math.min(writeLockStaleMs, WRITE_LOCK_STALE_MS)
-    }
-    if (!Number.isFinite(createdAt) || createdAt <= 0) {
-      try { createdAt = Number((await stat(lockPath)).mtimeMs) } catch { return false }
-    }
-    return Date.now() - createdAt > writeLockStaleMs
-  }
+  const nameKey = name => platform === 'win32' ? name.toLowerCase() : name
 
   async function withWriteLock(target, operation) {
     await mkdir(path.dirname(target), { recursive: true })
-    const lockPath = target + WRITE_LOCK_SUFFIX
-    let handle
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try { handle = await open(lockPath, 'wx'); break } catch (error) {
-        if (error?.code !== 'EEXIST') throw error
-        let owner = null
-        try { owner = JSON.parse(await readFile(lockPath, 'utf8')) } catch {}
-        const stale = await staleWriteLock(lockPath, owner)
-        if (attempt === 0 && stale) { await removeWriteLock(lockPath); continue }
-        const conflict = new Error(`另一个 Tavern 写入进程正在更新同一文件，拒绝并发覆盖：${target}`)
-        conflict.code = 'DSH_TAVERN_WRITE_CONFLICT'
-        conflict.owner = owner
-        throw conflict
-      }
-    }
-    if (!handle) throw new Error(`无法取得 Tavern 写入锁：${target}`)
-    try {
-      // Exclusion comes from the file existing; its owner record only helps recover a
-      // dead writer's lock, so it is not fsynced (see staleWriteLock).
-      await handle.writeFile(JSON.stringify({ pid: process.pid, writerId, createdAt: Date.now() }) + '\n', 'utf8')
-      return await operation()
-    } finally {
-      await handle.close().catch(function () {})
-      await removeWriteLock(lockPath)
-    }
+    return withProcessDirectoryLock(target + WRITE_LOCK_SUFFIX, owner => {
+      const message = owner?.legacy
+        ? `发现旧版 Tavern 写锁。若它未随旧写入进程退出而消失，请在确认所有写入进程已退出后清理：${target + WRITE_LOCK_SUFFIX}`
+        : `另一个 Tavern 写入进程正在更新同一文件，拒绝并发覆盖：${target}`
+      return Object.assign(new Error(message), { code: 'DSH_TAVERN_WRITE_CONFLICT', owner })
+    }, operation)
   }
 
   function pendingPrefix(target) { return path.basename(target) + PENDING_MARKER }
   function pendingRevision(target, name) {
     const prefix = pendingPrefix(target)
-    if (!name.startsWith(prefix)) return null
+    if (!nameKey(name).startsWith(nameKey(prefix))) return null
     const match = /^(\d+)-([0-9a-f-]+)$/i.exec(name.slice(prefix.length))
     if (match === null) return null
     const revision = Number(match[1])
@@ -182,8 +127,9 @@ export function createDurableFilePromotion(options = {}) {
     let names
     try { names = await readdir(directory) } catch (error) { if (error?.code === 'ENOENT') return; throw error }
     const prefix = pendingPrefix(target)
+    const exceptKey = exceptPath === undefined ? undefined : nameKey(exceptPath)
     const matches = names.filter(function (name) {
-      return name.startsWith(prefix) && path.join(directory, name) !== exceptPath
+      return nameKey(name).startsWith(nameKey(prefix)) && nameKey(path.join(directory, name)) !== exceptKey
     })
     if (matches.length === 0) return
     await Promise.all(matches.map(function (name) { return rm(path.join(directory, name), { force: true }) }))
@@ -255,11 +201,11 @@ export function createDurableFilePromotion(options = {}) {
   }
 
   function enqueue(target, operation) {
-    const absolute = path.resolve(target)
-    const previous = writeQueues.get(absolute) ?? Promise.resolve()
+    const key = nameKey(path.resolve(target))
+    const previous = writeQueues.get(key) ?? Promise.resolve()
     const current = previous.catch(function () {}).then(operation)
-    writeQueues.set(absolute, current)
-    return current.finally(function () { if (writeQueues.get(absolute) === current) writeQueues.delete(absolute) })
+    writeQueues.set(key, current)
+    return current.finally(function () { if (writeQueues.get(key) === current) writeQueues.delete(key) })
   }
 
   return Object.freeze({
@@ -348,13 +294,44 @@ export function createDurableFilePromotion(options = {}) {
       const absolute = path.resolve(target)
       return enqueue(absolute, () => withWriteLock(absolute, () => writeTarget(absolute, value, beforeCommit)))
     },
-    async update(target, updater) {
+    async update(target, updater, { commit, isCommitted } = {}) {
       if (typeof updater !== 'function') throw new Error('Durable File Promotion 缺少 updater')
       const absolute = path.resolve(target)
       return enqueue(absolute, () => withWriteLock(absolute, async function () {
         const current = await readTarget(absolute)
         const next = await updater(current)
-        if (next === undefined) return current
+        if (next === undefined) {
+          if (commit) await acknowledgeCommittedWrite(commit, () => isCommitted?.() ? true : undefined)
+          return current
+        }
+        if (commit) {
+          const desired = bytes(next)
+          try {
+            await writeTarget(absolute, desired)
+            await commit()
+          } catch (error) {
+            // After the second store publishes, both writes are committed.
+            if (isCommitted?.()) return desired
+            return await rethrowAfterCompensation(error, async () => {
+              const written = await readTarget(absolute)
+              const restored = async () => {
+                const latest = await readTarget(absolute)
+                return current === undefined ? latest === undefined : Boolean(latest?.equals(current))
+              }
+              if (current === undefined ? written === undefined : written?.equals(current)) return
+              if (!written?.equals(desired)) throw new Error('宿主设置已变化，无法撤销本次保存')
+              await acknowledgeCommittedWrite(async () => {
+                if (current === undefined) {
+                  await rm(absolute, { force: true })
+                  await cleanupPending(absolute)
+                  await syncDirectory(path.dirname(absolute))
+                } else await writeTarget(absolute, current)
+              }, async () => await restored() ? true : undefined)
+              if (!await restored()) throw new Error('设置撤销后回读与原版本不一致')
+            }, '设置保存失败，且未能撤销宿主写入，请重新读取')
+          }
+          return desired
+        }
         await writeTarget(absolute, next)
         return bytes(next)
       }))

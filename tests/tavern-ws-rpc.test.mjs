@@ -1,4 +1,5 @@
 // 酒馆自建独立 WebSocket RPC 通道（/api/dsh-tavern/ws）：协议编解码、安全围栏、大包多路复用与断线回退单测
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -438,7 +439,7 @@ test('取消与断线恢复语义：AbortSignal 立即取消；中途断线时�
   assert.ok(sockets.length >= 2)
 })
 
-for (const file of ['../tavern-plugin/src/client/main.js', '../tavern-plugin/lib/client.js']) {
+for (const [file, readSource] of [['core template', () => readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')], ['core assembly', readClientSource]]) {
   test(`${file}: rpc() 将常规请求与大体积快照路由到独立 WebSocket，仅保留同源租约投影与 keepalive 走 HTTP`, async t => {
     const harness = await startWsTestHarness(t, {
       dispatch: async (method, args) => ({ method, echoedSession: args.sessionId || null }),
@@ -448,7 +449,7 @@ for (const file of ['../tavern-plugin/src/client/main.js', '../tavern-plugin/lib
     }).start()
     t.after(() => wsClient.dispose())
 
-    const source = await readFile(new URL(file, import.meta.url), 'utf8')
+    const source = await readSource()
     const startMatch = /function rpc\(\s*method\s*,\s*args\s*,\s*sessionId\s*,\s*requestOptions\s*\)/.exec(source)
     assert.ok(startMatch, `${file} 应包含 rpc() 定义`)
     const start = startMatch.index

@@ -1,6 +1,11 @@
 package io.github.flizzywine.dshtavern.bionic;
 
+import android.app.ActivityManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.os.Debug;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.JavascriptInterface;
@@ -26,6 +31,8 @@ final class NativeAppBridge {
     private final Context appContext;
     private final WebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final FramePerformanceMonitor frameMonitor = new FramePerformanceMonitor();
+    private volatile boolean performanceMonitoringEnabled;
     private volatile float safeTop;
     private volatile float safeRight;
     private volatile float safeBottom;
@@ -53,6 +60,17 @@ final class NativeAppBridge {
 
     void attach() {
         web.addJavascriptInterface(new Api(), JS_BRIDGE_NAME);
+    }
+
+    /** 启动页日志里的高级开关打开、且 WebView 可见时采样；关闭后不再向页面提供快照。 */
+    void startPerformanceSampling() {
+        performanceMonitoringEnabled = true;
+        frameMonitor.start();
+    }
+
+    void stopPerformanceSampling() {
+        performanceMonitoringEnabled = false;
+        frameMonitor.stop();
     }
 
     void setOnImeSyncChanged(Runnable listener) {
@@ -293,6 +311,54 @@ final class NativeAppBridge {
                         .put("edgeToEdge", true)
                         .put("imeAnimationSync", true)
                         .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** 移动端运行性能点查快照：帧率/丢帧、内存、电量与温控；不含剧情与标识信息，供诊断导出使用。 */
+        @JavascriptInterface
+        public String getPerformanceSnapshot() {
+            if (!performanceMonitoringEnabled) return "{}";
+            ThermalMonitor thermal = ThermalMonitor.get(appContext);
+            FramePerformanceMonitor.Sample frame = frameMonitor.snapshot();
+            try {
+                JSONObject result = new JSONObject()
+                        .put("thermalStatus", thermal.currentStatus())
+                        .put("thermalThrottled", thermal.isThrottled())
+                        .put("fps", Math.round(frame.fps * 10d) / 10d)
+                        .put("frameSamples", frame.frames)
+                        .put("jankyFrames", frame.jankyFrames);
+                try {
+                    ActivityManager am = appContext.getSystemService(ActivityManager.class);
+                    if (am != null) {
+                        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+                        am.getMemoryInfo(info);
+                        result.put("memoryAvailMb", Math.round(info.availMem / 1048576d));
+                        result.put("memoryTotalMb", Math.round(info.totalMem / 1048576d));
+                        result.put("memoryLow", info.lowMemory);
+                    }
+                } catch (Exception ignored) {
+                }
+                try {
+                    Debug.MemoryInfo procMem = new Debug.MemoryInfo();
+                    Debug.getMemoryInfo(procMem);
+                    result.put("memoryUsedMb", Math.round(procMem.getTotalPss() / 1024d));
+                } catch (Exception ignored) {
+                }
+                try {
+                    Intent battery = appContext.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                    if (battery != null) {
+                        int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                        int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                        int status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                        if (level >= 0 && scale > 0) result.put("batteryPercent", Math.round(level * 100d / scale));
+                        result.put("batteryCharging",
+                                status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL);
+                    }
+                } catch (Exception ignored) {
+                }
+                return result.toString();
             } catch (Exception e) {
                 return "{}";
             }

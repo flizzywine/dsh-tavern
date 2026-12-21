@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util'
 import { normalizeResourcePath } from './file-resources.js'
+import { acknowledgeCommittedWrite } from './commit-recovery.js'
 
 export const CARD_PROJECTION_REVISIONS = 'card-projection-revisions.json'
 
@@ -43,7 +45,8 @@ export function createCardEditor({ readCardWorkspace, cardPreparation, fileResou
       unchangedCard.extensions = cardPreparation.present({ card: savedWorkspace, as: 'card-extensions' })
       return Object.assign({}, change, { card: unchangedCard, fileRevision })
     }
-    await fileResources.writeWorking(normalizeResourcePath(cardPath, 'card'), JSON.stringify(savedWorkspace, null, 2))
+    options.captureWrite?.(workspace, savedWorkspace)
+    await fileResources.writeWorking(cardPath, JSON.stringify(savedWorkspace, null, 2))
     await bumpCardProjectionRevision(cardPath)
     const savedCard = change.view
     savedCard.path = cardPath
@@ -96,14 +99,47 @@ export function createCardEditor({ readCardWorkspace, cardPreparation, fileResou
       const cardId = initial.meta?.id
       const run = async () => {
         let workspace = await readLockedWorkspace(key, cardId)
+        let lastWrite
         const saveLocked = async (patch, revision, rawOperations, options) => {
-          const result = await save(key, workspace, patch, revision, rawOperations, options)
-          // A transaction may persist more than once; the next write must be
-          // based on the workspace produced by the previous one.
-          if (result.changed) workspace = await readLockedWorkspace(key, cardId)
-          return result
+          lastWrite = undefined
+          try {
+            workspace ??= await readLockedWorkspace(key, cardId)
+            const result = await save(key, workspace, patch, revision, rawOperations, {
+              ...options, captureWrite(before, after) { lastWrite = { before, after } },
+            })
+            if (result.changed) workspace = undefined
+            return result
+          } catch (error) {
+            // Projection updates can fail after the workspace is on disk.
+            // A subsequent write under this lock must re-read the same card.
+            workspace = undefined
+            throw error
+          }
         }
-        return work(workspace, saveLocked, { cardId })
+        async function restoreLastWrite() {
+          if (!lastWrite) return
+          const { before, after } = lastWrite
+          const written = await readLockedWorkspace(key, cardId)
+          if (isDeepStrictEqual(written, before)) return
+          const assertWritten = async () => {
+            if (!isDeepStrictEqual(await readLockedWorkspace(key, cardId), after)) {
+              throw changedCardError('人物卡已被其他编辑修改，无法撤销本次保存')
+            }
+          }
+          await acknowledgeCommittedWrite(
+            () => fileResources.writeWorking(key, JSON.stringify(before, null, 2), { beforeCommit: assertWritten }),
+            async () => isDeepStrictEqual(await readLockedWorkspace(key, cardId), before) ? true : undefined,
+          )
+          if (!isDeepStrictEqual(await readLockedWorkspace(key, cardId), before)) {
+            throw changedCardError('人物卡撤销后回读与原版本不一致')
+          }
+          workspace = before
+          lastWrite = undefined
+          await bumpCardProjectionRevision(key)
+          const name = before.raw?.data?.name ?? before.raw?.name
+          if (name !== (after.raw?.data?.name ?? after.raw?.name)) await syncCardName(key, name)
+        }
+        return work(workspace, saveLocked, { cardId, restoreLastWrite })
       }
       return withCardLock ? withCardLock(cardId, run) : run()
     })

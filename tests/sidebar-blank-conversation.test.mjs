@@ -1,10 +1,9 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from './fixtures/client-vm.mjs'
 import { sourceFunction } from './fixtures/source-function.mjs'
-import { readFileSync } from 'node:fs'
-
-const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 
 function blankFixture(options = {}) {
   const calls = []

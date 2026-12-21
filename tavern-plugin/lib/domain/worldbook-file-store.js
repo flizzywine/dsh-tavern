@@ -24,8 +24,8 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
     if (!/^[a-f0-9]{20}$/.test(key)) throw Error('Invalid generated worldbook scope')
     return path.join(root, names.get(key) || key)
   }
+  // Directory operations share the root lock; repairs only contend for the same file.
   function serial(key, operation) {
-    key = root // Allocation and publication share a lock: rename briefly removes the target.
     const job = (queues.get(key) || Promise.resolve()).catch(() => {}).then(operation)
     queues.set(key, job)
     job.finally(() => { if (queues.get(key) === job) queues.delete(key) }).catch(() => {})
@@ -104,7 +104,7 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
     dispose() { disposed = true; clearTimeout(collectTimer); collectTimer = null; return collecting },
     assign(key, label, { legacyKey, versioned = false } = {}) {
       if (/^[a-f0-9]{20}$/.test(key)) lastUsed.set(key, Date.now())
-      return serial(key, async () => {
+      return serial(root, async () => {
         if (names.has(key)) return stamp(key)
         directory(key) // Validate the internal identity before any filesystem work.
         await ordinaryDirectory(root)
@@ -148,7 +148,7 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
     },
     async sync(key, files) {
       let retiredDir = null
-      const target = await serial(key, async () => {
+      const target = await serial(root, async () => {
         const hasher = createHash('sha256')
         for (const [relative, content] of files) {
           hasher.update(relative).update('\0').update(content).update('\0')
@@ -193,7 +193,7 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
       return target
     },
     remove(key) {
-      return serial(key, async () => {
+      return serial(root, async () => {
         if (!names.has(key)) {
           for (const entry of await fs.readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e })) {
             if (!entry.isDirectory() || entry.name.startsWith('.')) continue
@@ -222,22 +222,24 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
         return removed
       })
     },
-    async verify(file, expected) {
-      // Refuse symlink aliases; repair edits to the derived copy from authority.
-      const realRoot = await fs.realpath(root)
-      await fs.mkdir(path.dirname(file), { recursive: true })
-      const expectedParent = path.join(realRoot, path.relative(root, path.dirname(file)))
-      if (await fs.realpath(path.dirname(file)) !== expectedParent) throw Error('Generated worldbook resource must not be a symlink')
-      let actual
-      try {
-        if ((await fs.lstat(file)).isSymbolicLink()) throw Error('Generated worldbook resource must not be a symlink')
-        actual = await fs.readFile(file, 'utf8')
-      } catch (e) { if (e.code !== 'ENOENT') throw e }
-      if (actual !== expected) {
-        const temp = file + '.' + randomUUID() + '.tmp'
-        try { await fs.writeFile(temp, expected); await fs.rename(temp, file) }
-        finally { await fs.rm(temp, { force: true }) }
-      }
+    verify(file, expected) {
+      // Recheck inside the queue so concurrent searches don't both replace the same file on Windows.
+      return serial(file, async () => {
+        const realRoot = await fs.realpath(root)
+        await fs.mkdir(path.dirname(file), { recursive: true })
+        const expectedParent = path.join(realRoot, path.relative(root, path.dirname(file)))
+        if (await fs.realpath(path.dirname(file)) !== expectedParent) throw Error('Generated worldbook resource must not be a symlink')
+        let actual
+        try {
+          if ((await fs.lstat(file)).isSymbolicLink()) throw Error('Generated worldbook resource must not be a symlink')
+          actual = await fs.readFile(file, 'utf8')
+        } catch (e) { if (e.code !== 'ENOENT') throw e }
+        if (actual !== expected) {
+          const temp = file + '.' + randomUUID() + '.tmp'
+          try { await fs.writeFile(temp, expected); await fs.rename(temp, file) }
+          finally { await fs.rm(temp, { force: true }) }
+        }
+      })
     }
   }
 }

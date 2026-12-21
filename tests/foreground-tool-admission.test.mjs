@@ -7,6 +7,7 @@ import { USE_SKILL_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../tavern-plugin/lib/domain/play-request-policy.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { registerScriptTool } from '../tavern-plugin/lib/tools/script.js'
+import { registerSkillTools } from '../tavern-plugin/lib/tools/skills.js'
 import { installTavernPlaySkillScope } from '../tavern-plugin/lib/domain/tavern-skill-provider.js'
 import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-stream.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
@@ -139,11 +140,17 @@ test('the native writing request keeps live script reads paired and replays only
   assert.ok(h.target.session.deriveMessages().some(message => message.role === 'tool' && message.toolCallId === 'reading'))
 })
 
-test('native host adapter receives only the approved foreground tools', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
+async function assertNativePlaySkillTools(t, mode) {
   const received = []
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, { assembleStablePrefix: false,
     modelStream: async function * (input) {
       received.push(input)
+      if (received.length === 1) {
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', name: USE_SKILL_TOOL, id: 'load-dialogue', arguments: '{"action":"load","name":"dialogue"}' } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
       yield { type: 'block-start', index: 0, blockType: 'text' }
       yield { type: 'block-end', index: 0, block: { type: 'text', text: '正文' } }
       yield { type: 'finish', reason: { kind: 'stop' } }
@@ -158,8 +165,9 @@ test('native host adapter receives only the approved foreground tools', { skip: 
   const toolSkill = await import(new URL('../../dsh-tool-skill/lib/index.js', bootUrl))
   await h.ctx.plugin(SkillRegistry).await()
   h.ctx.provide('workingDirectory', { ensure: async () => process.cwd(), environment: () => undefined, host: () => undefined })
-  const writingSkill = { name: 'dialogue', description: '当前写作 Skill', modelInvocable: true, userInvocable: true }
-  h.ctx.skills.register({ name: writingSkill.name, description: writingSkill.description, content: 'APPROVED_WRITING_BODY', provider: 'tavern', source: 'runtime' })
+  const writingSkill = { name: 'dialogue', description: '当前写作 Skill', modelInvocable: true, userInvocable: true,
+    agents: ['foreground'], content: 'APPROVED_WRITING_BODY' }
+  h.ctx.skills.register({ name: writingSkill.name, description: writingSkill.description, content: writingSkill.content, provider: 'tavern', source: 'runtime' })
   const foreign = 'diagnose-windows-sandbox-acl'
   h.ctx.skills.register({ name: foreign, description: 'Foreign host skill', content: 'UNAPPROVED_HOST_SKILL_BODY', provider: 'dsh-windows-acl', source: 'runtime' })
   t.after(installTavernPlaySkillScope(h.ctx.get('skills'), async scope => scope?.session?.id === h.input.sessionId))
@@ -168,32 +176,34 @@ test('native host adapter receives only the approved foreground tools', { skip: 
   assert.deepEqual((await h.ctx.skills.list(lookup)).map(skill => skill.name), ['dialogue'])
   assert.equal(await h.ctx.skills.get(foreign, lookup), undefined)
   assert.equal((await h.ctx.skills.get(foreign))?.provider, 'dsh-windows-acl')
-  const chat = { mode: 'story', messages: [] }
+  const chat = { mode, messages: [] }
   let approved
   const strategies = createForegroundOrchestrationStrategies({ nativePlay: {
-    modeFor: async () => 'story', visibleTools: async () => approved,
+    modeFor: async () => mode, visibleTools: async () => approved,
     resolvePreset: async () => null, controlledToolNames: new Set(['submit_story', 'edit', USE_SKILL_TOOL, 'skill', 'tavern_read_skill_reference']),
     playPluginToolNames: async () => new Set(['declared_play_tool']),
     storyOutputToolCall: async () => true
   } })
-  for (const name of ['submit_story', 'edit', 'read', 'future_host_tool', 'declared_play_tool', USE_SKILL_TOOL, 'tavern_read_skill_reference']) h.ctx.tools.register({ name, description: name,
+  for (const name of ['submit_story', 'edit', 'read', 'future_host_tool', 'declared_play_tool']) h.ctx.tools.register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: value => value }, execute: async () => 'ok'
   })
+  registerSkillTools({ tools: h.ctx.tools, playSkillAvailable: async () => approved.includes(USE_SKILL_TOOL),
+    skillEnabledFor: async () => true, skillRoleFor: async () => 'foreground',
+    tavernSkills: { read: async name => name === writingSkill.name ? writingSkill : null } })
   h.ctx.systemPrompt.section({ name: 'future:section', order: 0, text: 'FUTURE_HOST_SECTION' })
   h.ctx.systemPrompt.context({ name: 'future:required', order: 0, required: true, text: 'FUTURE_HOST_REQUIRED_CONTEXT' })
   h.ctx.on('agent/pre-step', async (_input, next) => {
     const decision = await next()
     if (decision.kind !== 'enter') return decision
-    return { ...decision, messages: [...decision.messages, {
+    // Simulate hosts that skip their catalog publication when native `skill`
+    // is hidden. Leave native manual invocations to the real host hook.
+    return { ...decision, messages: [...decision.messages.filter(message => message.source?.kind !== 'skill-catalog'), {
       id: crypto.randomUUID(), role: 'user', source: { kind: 'future-host-notice' }, content: [{ type: 'text', text: 'FUTURE_HOST_INJECTED_CONTEXT' }]
-    }, {
-      id: crypto.randomUUID(), role: 'user', source: { kind: 'plugin:@deepseek-ai/dsh-tool-skill' },
-      content: [{ type: 'text', text: '<available_skills>\n- `dialogue`: 旧说明\n- `' + foreign + '`: 不应出现在前台\n</available_skills>' }]
     }] }
-  })
+  }, { prepend: true })
   registerTurnLifecycleHooks({ ctx: h.ctx, foregroundStrategies: strategies,
     backgroundAgentRunner: { owns: () => false }, hookChatForSession: async () => chat,
-    turnOrchestrator: { modeFor: async () => 'story' }, ensureNativeSystemPrefix: async () => {},
+    turnOrchestrator: { modeFor: async () => mode }, ensureNativeSystemPrefix: async () => {},
     publishResourceWorkspace: async () => null, readChatCard: async () => ({}),
     nativeWorldBookTemplateContext: async () => ({}), runtimePrompt: () => '',
     clearRuntimePresetRequestState() {}, userMessageForTurn: () => null, contentText: () => '', foregroundHandoff: { end() {}, awaitOpening: async () => {} }
@@ -201,8 +211,11 @@ test('native host adapter receives only the approved foreground tools', { skip: 
   registerModelStreamHooks({ ctx: h.ctx, foregroundStrategies: strategies,
     backgroundAgentRunner: { owns: () => false, requestContext: () => undefined },
     requestCoordinates: new Map(), str: value => String(value || ''),
-    chatForSession: async () => undefined,
-    chatHeaderForSession: async (_id, fields) => fields[0] === 'mode' ? chat : undefined,
+    chatForSession: async () => chat,
+    chatHeaderForSession: async () => chat,
+    fullTemplateRuntime: { forSession: () => ({ projectRequestProjection: async () => ({}) }) },
+    modelRequestLog: { record() { return { id: 'request' } }, complete() {} },
+    worldbookRecallLog: { requested() {} },
     playSkillsFor: async () => [writingSkill],
     sessionStore: h.ctx.sessions, agentRegistry: h.ctx.agents
   })
@@ -213,21 +226,28 @@ test('native host adapter receives only the approved foreground tools', { skip: 
   for (const names of [['submit_story', USE_SKILL_TOOL], []]) {
     approved = names
     chat.disabledForegroundTools = names.length ? [] : ['declared_play_tool', 'skill']
-    const input = names.length ? '/' + foreign + ' /dialogue 继续' : '继续'
+    const input = names.length ? '继续' : '/' + foreign + ' /dialogue 继续'
     h.target.agent.followup({ id: crypto.randomUUID(), role: 'user', content: [{ type: 'text', text: input }], source: { kind: 'user' } })
     await h.target.agent.whenIdle()
   }
   assert.deepEqual(errors, [])
-  assert.equal(received.length, 2)
+  assert.equal(received.length, 3)
   assert.deepEqual(new Set((received[0].tools || []).map(tool => tool.name)), new Set(['submit_story', 'declared_play_tool', USE_SKILL_TOOL]))
-  assert.deepEqual(received[1].tools || [], [])
+  assert.deepEqual(received[2].tools || [], [])
   assert.match(JSON.stringify(received[0].messages), /submit_story/)
-  assert.match(JSON.stringify(received[0].messages), /Call the `tavern_use_skill` tool/)
-  assert.match(JSON.stringify(received[0].messages), /APPROVED_WRITING_BODY/)
+  for (const request of received.slice(0, 2)) {
+    const catalogs = request.messages.filter(message => message.source?.kind === 'skill-catalog')
+    assert.deepEqual(catalogs.map(message => message.source.entries.map(entry => entry.name)), [['dialogue']])
+    assert.match(JSON.stringify(catalogs[0]), /Call the `tavern_use_skill` tool/)
+  }
+  assert.doesNotMatch(JSON.stringify(received[0].messages), /APPROVED_WRITING_BODY/)
+  const load = received[1].messages.find(message => message.role === 'tool' && message.toolCallId === 'load-dialogue')
+  assert.match(JSON.stringify(load), /APPROVED_WRITING_BODY/)
   const skillEvents = h.target.session.snapshotEvents().filter(event => event.type === 'user/message').map(event => event.data.source)
-  assert.deepEqual(skillEvents.filter(source => source.kind === 'skill-catalog').map(source => source.entries.map(entry => entry.name)), [['dialogue']])
+  assert.ok(skillEvents.every(source => source.kind !== 'skill-catalog'))
   assert.ok(!skillEvents.some(source => source.kind === 'skill-invocation' && source.name === foreign))
-  assert.doesNotMatch(JSON.stringify(received[1].messages), /skill-catalog|Call the `skill` tool/)
+  assert.doesNotMatch(JSON.stringify(received[2].messages), /skill-catalog|Call the `skill` tool/)
+  assert.match(JSON.stringify(received[2].messages.find(message => message.source?.kind === 'skill-invocation')), /APPROVED_WRITING_BODY/)
   for (const request of received) {
     assert.doesNotMatch(JSON.stringify(request.messages), /old-writing-receipt|5 月 1 日/)
     assert.doesNotMatch(JSON.stringify(request.messages), /FUTURE_HOST/)
@@ -235,7 +255,12 @@ test('native host adapter receives only the approved foreground tools', { skip: 
     assert.match(JSON.stringify(request.messages), /继续/)
   }
   assert.ok(h.target.session.deriveMessages().some(message => message.id === savedReceipt.id))
-})
+}
+
+for (const mode of ['story', 'script']) {
+  test(`${mode} discovers and loads approved Skills without exposing native skill`, { skip: !process.env.DSH_BOOT_MODULE },
+    t => assertNativePlaySkillTools(t, mode))
+}
 
 test('native candidate requests and their tool logs exclude host Skills and the retired posture call', { skip: !process.env.DSH_BOOT_MODULE }, async t => {
   const records = []

@@ -37,7 +37,7 @@ export function createBuiltinModService({workbenchAuthority,management,readCard,
   const proofs=new Map(),prepared=new Map(),commands=new WeakMap(),hosts=new WeakMap()
   const corrections=stage?createModStageCorrections(stage):null
   const deliveryLog=(context,command,phase,error)=>onLog({kind:'mod-delivery',sessionId:context.gameId,turn:context.turn,
-    sourceKey:context.source.sourceKey,generation:context.source.generation,modId:context.modId,key:command.key,commandId:command.commandId,at:command.at,phase,
+    sourceKey:context.source?.sourceKey,generation:context.source?.generation,modId:context.modId,key:command.key,commandId:command.commandId,at:command.at,phase,
     ...(error?{error:{code:error.code || 'MOD_RUNTIME_FAILED',message:String(error.message),...(error.path?{path:error.path}:{})}}:{})})
   const current=context=>{
     const proof=proofs.get(context.gameId)
@@ -130,11 +130,13 @@ export function createBuiltinModService({workbenchAuthority,management,readCard,
       ? modAssetCatalogue(manifest,assetCatalogue)
       : modCatalogue(manifest)]))
   }
-  function catalogue(catalogues,settingsByMod) {
-    return Object.entries(catalogues).filter(([modId])=>library.snapshot().mods[modId].manifest.commandPrompts.length || library.snapshot().mods[modId].manifest.commands.length).flatMap(([modId,view])=>modStageContribution(modId)?.catalogueFragments?.(view) ?? view.recalled.filter(ref=>view.packs.find(pack=>pack.id===ref.packId)?.scope!=='builtin').map(ref=>{
-      const id=ref.assetId ?? ref.entryId,entry=view.packs.find(pack=>pack.id===ref.packId).entries.find(row=>row.id===id)
-      return {modId,id:ref.packId+'.'+id,type:'catalogue',source:'library',placement:{section:'director.catalogue',order:0},
-        text:JSON.stringify({ref,name:entry.name,...(entry.performanceLevels?{levels:entry.performanceLevels,default:entry.performanceDefault}:{}),...(entry.directorNote?{directorNote:entry.directorNote}:{})})}
+  function catalogue(catalogues) {
+    return Object.entries(catalogues).filter(([modId])=>library.snapshot().mods[modId].manifest.commandPrompts.length || library.snapshot().mods[modId].manifest.commands.length).flatMap(([modId,view])=>modStageContribution(modId)?.catalogueFragments?.(view) ?? view.recalled.flatMap(ref=>{
+      const pack=view.packs.find(row=>row.id===ref.packId),id=ref.assetId ?? ref.entryId
+      const entry=pack?.entries.find(row=>row.id===id)
+      if(!entry || pack.scope==='builtin')return []
+      return [{modId,id:ref.packId+'.'+id,type:'catalogue',source:'library',placement:{section:'director.catalogue',order:0},
+        text:JSON.stringify({ref,name:entry.name,...(entry.performanceLevels?{levels:entry.performanceLevels,default:entry.performanceDefault}:{}),...(entry.directorNote?{directorNote:entry.directorNote}:{})})}]
     }))
   }
   return service=Object.freeze({invalidate,
@@ -250,7 +252,7 @@ export function createBuiltinModService({workbenchAuthority,management,readCard,
       const turnSourceViews=sourceViews.views(activeCatalogues)
       // Preview never executes a module or makes a model/variable write request.
       if(preview) {
-        return modFreeze({revision:version,manifests,commands:configured,validateCommand:runtime.validateCommand,schemaCommands,grammarRevision,enabledAssetKinds,capabilities,sourceViews:turnSourceViews,names,selection,fragments:[...keep,...compileModPrompts(manifests,(id,name)=>builtin.file(library.snapshot().mods[id].origin?.builtinId || id,name).toString('utf8'),'director',configured),...catalogue(activeCatalogues,settingsByMod)]})
+        return modFreeze({revision:version,manifests,commands:configured,validateCommand:runtime.validateCommand,schemaCommands,grammarRevision,enabledAssetKinds,capabilities,sourceViews:turnSourceViews,names,selection,fragments:[...keep,...compileModPrompts(manifests,(id,name)=>builtin.file(library.snapshot().mods[id].origin?.builtinId || id,name).toString('utf8'),'director',configured),...catalogue(activeCatalogues)]})
       }
       proofs.set(chat.sessionId,{key,turn,branchId:target.branchId,value:sourceValue(message),active:true,
         stageState:stageState && modFreeze(structuredClone(stageState)),commands:new Map()})
@@ -262,7 +264,7 @@ export function createBuiltinModService({workbenchAuthority,management,readCard,
         const result=await host.prepare({cardId:card.meta.id,gameId:chat.sessionId,turn,
           source:{branchId:target.branchId,sourceKey:key,generation:message.stageDirectionGeneration || 0,textVersion:key},authorityEpoch:ownEpoch,catalogueRevision:version,catalogues,settingsByMod,selectedModIds})
         check(isCurrent(),'$.source','Director source changed','MOD_SOURCE_STALE')
-        const snapshot=modFreeze({...result,revision:version,schemaCommands,grammarRevision,enabledAssetKinds,capabilities,sourceViews:turnSourceViews,selection,fragments:[...keep,...result.fragments,...catalogue(activeCatalogues,settingsByMod)]})
+        const snapshot=modFreeze({...result,revision:version,schemaCommands,grammarRevision,enabledAssetKinds,capabilities,sourceViews:turnSourceViews,selection,fragments:[...keep,...result.fragments,...catalogue(activeCatalogues)]})
         hosts.set(snapshot,host)
         // Previews after a library change read the new library, not this round's.
         if(ownEpoch===epoch){prepared.set(cacheKey,snapshot);while(prepared.size>64)prepared.delete(prepared.keys().next().value)}
@@ -277,23 +279,31 @@ export function createBuiltinModService({workbenchAuthority,management,readCard,
       void (async()=>{for(const [entryIndex,{at,ops,state}] of effect.entries.entries())for(const [ordinal,op] of ops.entries())if(op.op==='mod.command') {
         const key=JSON.stringify([entryIndex,ordinal])
         if(seen.has(key))continue
+        seen.add(key)
         const context=snapshot.contexts.find(row=>row.modId===op.modId),identity={key,at,commandId:op.commandId}
         const logContext=context || {...snapshot.contexts[0],modId:op.modId}
         deliveryLog(logContext,identity,'accepted')
+        const command=snapshot.commands.find(row=>row.modId===op.modId && row.id===op.commandId)
+        if(!command) {
+          const installed=snapshot.schemaCommands.some(row=>row.modId===op.modId && row.id===op.commandId)
+          deliveryLog(logContext,identity,'skipped',installed
+            ? {code:'MOD_DISABLED',message:'Command was not enabled for this round'}
+            : {code:'MOD_PERMISSION_DENIED',message:'Command is not registered'})
+          continue
+        }
         if(!context || !current(context)) {
           deliveryLog(logContext,identity,'skipped',{code:'MOD_SOURCE_STALE',message:context?'Command source is no longer current':'Command context is unavailable'})
           continue
         }
-        seen.add(key)
         try {
-          const command=snapshot.commands.find(row=>row.modId===op.modId && row.id===op.commandId),change=command.admission?.state
+          const change=command.admission?.state
           const patch=change?.choices.find(row=>row.value===op.params[change.parameter])?.patch
           proofs.get(context.gameId).commands.set(key,{modId:op.modId,commandId:op.commandId,at,params:op.params,source:command.admission?.source,patch,state:state?.modState?.[op.modId] || {}})
           deliveryLog(context,identity,'applied')
           const result=await hosts.get(snapshot).command(snapshot,op,{key,at})
           if(!result.ok){deliveryLog(context,identity,'failed',result.error);onError(result.error)}
           else if(sourceViews.of(op.modId))deliveryLog(context,identity,'source-mark')
-        } catch(error) {deliveryLog(context,identity,'failed',error);throw error}
+        } catch(error) {deliveryLog(context,identity,'failed',error);onError(error)}
       }})().catch(error=>onError(error))
     },
     dispose() {active=false;runtime?.dispose();unsubscribe();unregister();proofs.clear();prepared.clear()},

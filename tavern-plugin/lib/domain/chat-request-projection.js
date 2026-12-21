@@ -13,6 +13,7 @@ import { formatForegroundToolResultsBlock } from './foreground-tool-results.js'
 import { formatWorldbookHistoryBlock } from './worldbook-auto-injection.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
 import { hasUnloadedMessages, isUnloadedMessage } from './scoped-messages.js'
+import { stripInitVarBlocks } from './reply-presentation.js'
 
 export { hasUnloadedMessages as hasUnloadedChatRows, isUnloadedMessage as isUnloadedChatRow }
 
@@ -83,14 +84,33 @@ function isTransientTombstone(message) {
  * 读取历史楼层冻结的模型视角正文，不重新执行历史宏或正则。
  * 优先使用写入时已经过提示词正则（promptOnly）投影的 row.text（开场白与普通回合语义一致）；
  * 仅在缺失 text 时回退到 projectionText / swipes / sourceText。
+ * 无论来源是新存档还是旧存档，统一剥离 MVU `<initvar>...</initvar>` 初始化块。
  */
 export function frozenHistoryProse(row) {
   if (!row || typeof row !== 'object') return ''
-  if (typeof row.text === 'string') return row.text
-  if (typeof row.projectionText === 'string') return row.projectionText
+  if (typeof row.text === 'string') return stripInitVarBlocks(row.text)
+  if (typeof row.projectionText === 'string') return stripInitVarBlocks(row.projectionText)
   const selected = Math.max(0, Number(row.swipeId) || 0)
   const source = row.swipes?.[selected] ?? row.sourceText
-  return typeof source === 'string' ? source : ''
+  return typeof source === 'string' ? stripInitVarBlocks(source) : ''
+}
+
+function stripInitVarFromMessage(message) {
+  if (!message || message.role !== 'assistant') return message
+  if (typeof message.content === 'string') {
+    const cleaned = stripInitVarBlocks(message.content)
+    return cleaned === message.content ? message : { ...message, content: cleaned }
+  }
+  if (!Array.isArray(message.content)) return message
+  let modified = false
+  const nextContent = message.content.map(block => {
+    if (block?.type !== 'text' || typeof block.text !== 'string') return block
+    const cleaned = stripInitVarBlocks(block.text)
+    if (cleaned === block.text) return block
+    modified = true
+    return { ...block, text: cleaned }
+  })
+  return modified ? { ...message, content: nextContent } : message
 }
 
 function rowUidOf(row, index) {
@@ -522,13 +542,14 @@ function containsWorldbookSegment(block, segment) {
 
 /**
  * 从当前轮的 frame 构建全量、自包含的生效世界书条目列表（不依赖历史轮次的 worldbook-snapshot）。
+ * 同时保留结构化的有序 entries，供 Antigravity 等有状态会话适配器按条目做水印去重。
  */
-function buildSelfContainedWorldbookText(frame) {
-  if (!frame || frame.kind !== 'foreground') return ''
+function buildSelfContainedWorldbook(frame) {
+  if (!frame || frame.kind !== 'foreground') return { text: '', entries: [] }
   const seenRefs = new Set()
   const seenTexts = new Set()
   const mergedBlocks = []
-  const bodies = []
+  const entries = []
 
   const addEntry = (ref, rawText, { isMergedBlock = false } = {}) => {
     const body = str(rawText).trim()
@@ -542,7 +563,7 @@ function buildSelfContainedWorldbookText(frame) {
     if (ref) seenRefs.add(ref)
     seenTexts.add(normalized)
     if (isMergedBlock) mergedBlocks.push(normalized)
-    bodies.push(body)
+    entries.push({ ref: ref || '', text: body })
   }
 
   // 1. 优先保留 contributions 中 activeWorldbook 的精确顺序（含插件世界书段落）
@@ -567,8 +588,11 @@ function buildSelfContainedWorldbookText(frame) {
     }
   }
 
-  if (bodies.length === 0) return ''
-  return promptSection('lorebook_activated', bodies.join('\n\n'))
+  if (entries.length === 0) return { text: '', entries: [] }
+  return {
+    text: promptSection('lorebook_activated', entries.map(entry => entry.text).join('\n\n')),
+    entries
+  }
 }
 
 /**
@@ -600,7 +624,8 @@ export function projectSelfContainedTurnContext({ frame, session, systemMessages
     return contentText(message).includes(fixedCardPromptText)
   })
 
-  const fullWorldbookText = buildSelfContainedWorldbookText(frame)
+  const fullWorldbook = buildSelfContainedWorldbook(frame)
+  const fullWorldbookText = fullWorldbook.text
 
   for (const message of cleaned) {
     const source = message.source
@@ -615,7 +640,11 @@ export function projectSelfContainedTurnContext({ frame, session, systemMessages
       if (fullWorldbookText) {
         result.push({
           ...message,
-          content: [{ type: 'text', text: fullWorldbookText }]
+          content: [{ type: 'text', text: fullWorldbookText }],
+          source: {
+            ...source,
+            ...(fullWorldbook.entries.length > 0 ? { worldbookEntries: fullWorldbook.entries } : {})
+          }
         })
       }
       continue
@@ -648,6 +677,7 @@ export function projectSelfContainedTurnContext({ frame, session, systemMessages
       source: {
         kind: 'plugin:dsh-tavern',
         form: 'worldbook-snapshot',
+        ...(fullWorldbook.entries.length > 0 ? { worldbookEntries: fullWorldbook.entries } : {}),
         trace: { frameId: frame.frameId, turn: frame.turn, operationId: frame.operationId }
       }
     })
@@ -921,6 +951,12 @@ export function sanitizeFallbackPlayMessages(messages = [], chat = null) {
           }
           if (hasAuthoritativeVisibleAssistants && hasValidTurn && !str(message.id).startsWith('tavern-opening:') && !visibleAssistantTurns.has(msgTurn)) {
             changed = true
+            continue
+          }
+          const cleaned = stripInitVarFromMessage(message)
+          if (cleaned !== message) {
+            changed = true
+            if (contentText(cleaned)) result.push(cleaned)
             continue
           }
         } else if (message.role === 'user') {

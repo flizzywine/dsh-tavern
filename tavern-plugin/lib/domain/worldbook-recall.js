@@ -192,7 +192,7 @@ function readRecorder(entries, turn) {
   }
 }
 
-/** 截取应进入稳定前缀的静态条目正文；含模板、宏或标为 tail 的条目不进稳定前缀。 */
+/** 截取应进入注入头部的静态常驻条目正文；非常驻、含模板/变量/随机或设为 tail 的条目不进注入头部。 */
 export function constantWorldBookContext(input = {}) {
   const hasRegex = hasWorldbookRegexScripts(input.regexScripts)
   const regexOptions = { regexScripts: input.regexScripts, depth: 0, charName: input.charName, userName: input.userName, macroState: input.macroState }
@@ -203,9 +203,8 @@ export function constantWorldBookContext(input = {}) {
   const entries = promptOrder(enabledEntries(input.worldBook).filter(function (entry) {
     const content = staticWorldbookContent(entry.content)
     if (!content.trim() || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(content) || hasWorldbookRandom(content) || hasWorldbookStateReads(content)) return false
-    const channel = worldBookChannel(entry)
-    if (channel === 'tail') return false
-    if (!(channel === 'prefix' || entry.constant === true)) return false
+    if (entry.constant !== true) return false
+    if (worldBookChannel(entry) === 'tail') return false
     return !hasRegex || textOf(entry) !== ''
   }))
   const texts = entries.map(textOf).filter(Boolean)
@@ -451,7 +450,7 @@ export function prepareWorldBookRecall(input = {}) {
   }
   const totalChars = all.reduce(function (total, entry) { return total + charCount(entry.content) }, 0)
   const activation = activateWorldBook({ ...input, entries: all, isCoolingDown: entry => isCoolingDown(input.chat, entry, input.turn) })
-  const selected = promptOrder(activation.entries.filter(entry => worldBookChannel(entry) === 'tail' || (entry.constant !== true && worldBookChannel(entry) !== 'prefix')))
+  const selected = promptOrder(activation.entries.filter(entry => entry.constant !== true || worldBookChannel(entry) === 'tail'))
   return {
     kind: 'keywords',
     entries: activation.entries,

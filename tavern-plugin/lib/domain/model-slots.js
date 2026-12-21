@@ -28,10 +28,13 @@ export function modelSlotRows(manifests, enabledIds) {
 }
 
 export function resolveModelSlot({ slot, modId, chat = {}, settings = {}, foreground = null, defaultModel = null, scoringConfig = null }) {
-  if (slot.kind === 'decision') return decisionConfig(settings,slot.id)
-  const local = chat.modModels?.[modId]?.[slot.id]
-  const global = settings.modModels?.[modId]?.[slot.id]
-  if (slot.kind === 'scoring') return { ...structuredClone(scoringConfig), ...structuredClone(local || global || defaultModel || {}) }
+  if (slot.kind === 'decision') return decisionConfig(settings, slot.id, chat)
+  // A game with its own model set (conversation-models.js) never reads the defaults: a slot it has no model
+  // for follows the game's own background and story models.
+  const owned = chat.modelSetVersion === 1
+  const own = owned ? chat.modModels?.[modId]?.[slot.id] || null
+    : chat.modModels?.[modId]?.[slot.id] || settings.modModels?.[modId]?.[slot.id]
+  if (slot.kind === 'scoring') return { ...structuredClone(scoringConfig), ...structuredClone(own || defaultModel || {}) }
   const background = slot.fallback === 'background'
     ? chat.backgroundModelSelection || (owned ? null : settings.defaultBackgroundModel) : null
   const selection = own || background || foreground || settings.defaultForegroundModel || defaultModel

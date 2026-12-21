@@ -1,10 +1,10 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 import { parseExpressionAt } from 'acorn'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 
 // 手机端没有可靠的回车：输入框旁必须有常驻的「添加」按钮，回车只作为桌面快捷键。
 function render({ draft = "", busy = false, guides = [] } = {}) {

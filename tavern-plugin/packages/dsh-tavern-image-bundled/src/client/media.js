@@ -259,7 +259,7 @@
         }, placeholderText),
         quietStatus && showImage ? h('div', { className: 'dti-inline-actions' },
           h('button', { type: 'button', onClick: () => openEditorFor(displayJobId, title, displayMediaContext) }, (globalThis.__dshTavernT?.("common.896a3987") ?? "查看提示词")),
-          h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title) }, (globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"))) : null,
+          h('button', { type: 'button', onClick: () => openImageEditFor(displayJobId, title, '', displayMediaContext) }, (globalThis.__dshTavernT?.("imageMedia.ea9c737c") ?? "改图"))) : null,
         imgError ? h('div', { style: noteStyle }, imgRetry >= 20 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.6e71b59b", { p0: imgError }) : ('图取不到（' + imgError + '）　')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.5718717d", { p0: imgRetry }) : ('正在取回…（第 ' + imgRetry + ' 次）')), imgRetry >= 20 ? h('button', { type: 'button', onClick: () => { setImgError(''); setImgRetry(0); setImgNonce(x => x + 1) } }, (globalThis.__dshTavernT?.("common.7784972f") ?? "重新读取")) : null) : null,
         quietStatus ? null : h('div', { style: { ...noteStyle, marginTop: '4px' }, role: 'status', 'aria-live': 'polite' },
           taskState === 'uncertain' ? (queryUnavailable
@@ -295,20 +295,6 @@
           channelId: '', generationMode: 'text', refreshReferences: false, sourceBackend: '', inputsLoading: true, inputsError: '', inputsReload: 0,
           channels: [], channelLoadFailed: false, inlineTarget, inlineFigure: trigger?.closest(DISPLAY_FIGURES), trigger, mode, expanded, editOpened: mode === 'edit',
           imageUrl, title, inputReady: false, editorConfig: null })
-        jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(String(jobId)), { cache: 'no-store' })
-          .then(r => {
-            if (!r?.ok || !r.job) { openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.793bc8fa", { p0: r?.error || '' }) : ('读不到提示词：' + (r?.error || ''))) }); return }
-            const sceneText = String(r.job.rawPrompt || r.job.tag || r.job.prompt || '')
-            const blocksText = String(r.job.promptText || '')
-            openPromptEditor({
-              forJobId: String(jobId), forRequestId: requestId, loading: false,
-              canCompareOriginal: r.job.canCompareOriginal === true,
-              prompt: blocksText || sceneText,
-              negative: String(r.job.inputNegative ?? r.job.negative ?? ''),
-              note: '',
-            })
-          })
-          .catch(error => openPromptEditor({ forJobId: String(jobId), forRequestId: requestId, loading: false, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.26edb8a5", { p0: error?.message ?? error }) : ('读取失败：' + (error?.message ?? error))) }))
       } catch (error) {
         reportHost('editor-open-failed', { message: String(error?.message ?? error).slice(0, 200) })
       }
@@ -367,7 +353,6 @@ const redrawnJobs = (() => {
   } catch {}
   return map
 })()
-const persistRedraw = () => { try { localStorage.setItem(REDRAW_KEY, JSON.stringify(Object.fromEntries([...redrawnJobs].slice(-200)))) } catch {} }
 function versionsOf(jobId) {
   const id = String(jobId), ids = [id], guard = new Set([id])
   for (let cur = id, next; (next = redrawnJobs.get(cur)) && !guard.has(next); cur = next) { guard.add(next); ids.push(next) }
@@ -377,6 +362,11 @@ function versionsOf(jobId) {
     guard.add(prev); ids.unshift(prev); cur = prev
   }
   return ids
+}
+async function imageVersions(id, recent = false) {
+  const result = await jsonFetch(BASE + '/history?view=versions&id=' + encodeURIComponent(id) + (recent ? '&recent=1' : ''))
+  const chain = [...new Set((result.versions || []).flatMap(job => versionsOf(job.id)))]
+  return { chain: chain.length ? chain : versionsOf(id), ids: result.ids || [] }
 }
     /** 打开提示词编辑器（由长按触发） */
     let openPromptEditor = null
@@ -466,17 +456,29 @@ function versionsOf(jobId) {
       useEffect(() => {
         if (!view.open || !view.jobId) return undefined
         let live = true
-        openPromptEditor({ inputsLoading: true, inputsError: '' })
-        jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(view.jobId), { cache: 'no-store' }).then(result => {
+        openPromptEditor({ inputsLoading: true, inputsError: '', originalSettings: '' })
+        jsonFetch(BASE + '/job-detail?id=' + encodeURIComponent(view.jobId), { cache: 'no-store' }).then(async result => {
           if (!live) return
-          if (!result?.ok || !result.job) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageMedia.f7bd120d") ?? "无法读取作业输入"))
-          const job = result.job
-          openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: '',
+          if (!result?.ok || !result.job) throw new Error(result?.error || '无法读取作业输入')
+          const detail = result.job
+          const job = detail.generationMode ? detail : (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(view.jobId))).job
+          if (!live) return
+          const refs = (job.references || []).map((item, index) => 'image' + (index + 1) + ' ' + (item.label || item.image?.name || ''))
+          openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, loading: false, inputsLoading: false, inputsError: '',
+            canCompareOriginal: detail.canCompareOriginal === true,
+            prompt: String(detail.promptText || detail.rawPrompt || detail.tag || detail.prompt || ''),
+            negative: String(detail.inputNegative ?? detail.negative ?? ''),
+            originalSettings: [job.channelName || job.workflow || job.backend, job.providerModel, job.promptTemplate?.name,
+              job.size, detail.artist, ...refs].filter(Boolean).join(' · '),
             generationMode: job.generationMode === 'reference' ? 'reference' : 'text',
+            sourceImages: job.references?.some(item => item.kind === 'source'),
             sourceBackend: String(job.backend || ''), sourceChannelId: String(job.channelId || ''), sourceWorkflowId: String(job.workflow || ''),
             inputReady: job.state === 'done' || job.state === 'ready',
           })
-        }).catch(error => { if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId, inputsLoading: false, inputsError: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMedia.8e5e4b0f", { p0: error?.message || error }) : ('原图设置读取失败：' + (error?.message || error))) }) })
+        }).catch(error => {
+          if (live) openPromptEditor({ forJobId: view.jobId, forRequestId: view.openRequestId,
+            loading: false, inputsLoading: false, inputsError: '原图设置读取失败：' + error.message })
+        })
         return () => { live = false }
       }, [view.open, view.jobId, view.openRequestId, view.inputsReload])
       useEffect(() => {
@@ -591,12 +593,10 @@ function versionsOf(jobId) {
           }
           const r = await post('/redraw', { jobId: view.jobId, ...opts, channelId: view.channelId || undefined })
           if (!r?.ok || !r.jobId) { say((globalThis.__dshTavernT?.("imageMedia.e7a1a102") ?? "重画失败：") + (r?.error || (globalThis.__dshTavernT?.("imageMedia.207822dd") ?? "没拿到新作业"))); return }
-          redrawnJobs.set(view.jobId, r.jobId); persistRedraw()
           try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:planned', { detail: { messageId: String(lastSessionId || '') } })) } catch {}
           close()
           if (typeof openImageOverlay === 'function') {
-            const chain = versionsOf(r.jobId)
-            openImageOverlay({ open: true, jobIds: chain, versions: chain, versionAt: chain.length - 1, note: (globalThis.__dshTavernT?.("imageMedia.318b41b1") ?? "重画完成（下方可对比历史版本）"), working: false, index: chain.length - 1 })
+            openImageOverlay({ open: true, jobIds: [r.jobId], pendingId: r.jobId, note: '已提交重画', working: true })
           }
         } catch (error) {
           const uncertain = Boolean(view.mediaContext) && error?.submissionNotStarted !== true
@@ -651,6 +651,7 @@ function versionsOf(jobId) {
                 btn((globalThis.__dshTavernT?.("imageMedia.b657013c") ?? "让后台改"), improve))),
             h('details', null, h('summary', null, (globalThis.__dshTavernT?.("imageMedia.4d660829") ?? "重画设置")),
               h('div', { className: 'dti-remake-sub' },
+                view.originalSettings ? h('div', { style: { overflowWrap: 'anywhere' } }, '原图 · ' + view.originalSettings) : null,
                 field((globalThis.__dshTavernT?.("imageMedia.f56abfb9") ?? "反向提示词"), h('textarea', {
                   value: view.negative, 'aria-label': (globalThis.__dshTavernT?.("imageMedia.1fc79b0d") ?? "本次重画反向提示词"), rows: 2, disabled: controlsDisabled,
                   onChange: event => update({ negative: event.target.value }) })),
@@ -665,7 +666,7 @@ function versionsOf(jobId) {
                   onChange: event => update({ generationMode: event.target.value, refreshReferences: false }) },
                   h('option', { value: 'text' }, (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")),
                   h('option', { value: 'reference', disabled: !referenceAvailable }, (globalThis.__dshTavernT?.("common.444eba92") ?? "参考图生图")))),
-                view.generationMode === 'reference' ? h('label', { className: 'dti-remake-check' },
+                view.generationMode === 'reference' && !view.sourceImages ? h('label', { className: 'dti-remake-check' },
                   h('input', { type: 'checkbox', 'aria-label': (globalThis.__dshTavernT?.("imageMedia.10c314b6") ?? "使用最新人物库参考图快照"),
                     checked: view.refreshReferences === true, disabled: controlsDisabled || Boolean(view.inputsError),
                     onChange: event => update({ refreshReferences: event.target.checked }) }), (globalThis.__dshTavernT?.("imageMedia.bfccf5a5") ?? "使用最新人物库参考图")) : null,
@@ -675,7 +676,7 @@ function versionsOf(jobId) {
         view.note ? h('p', { className: 'dti-remake-status', role: 'status' }, view.note) : null,
         view.inputsError ? h('p', { role: 'alert', className: 'dti-remake-error' }, view.inputsError, ' ',
           h('button', { type: 'button', disabled: view.inputsLoading, onClick: () => update({ inputsReload: view.inputsReload + 1 }) }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null)
-      const source = { url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || (globalThis.__dshTavernT?.("imageMedia.3a566c31") ?? "当前插图") }
+      const source = { jobId: view.jobId, mediaContext: view.mediaContext, url: view.imageUrl || BASE + '/jobs?id=' + encodeURIComponent(view.jobId) + '&image=1', name: view.title || (globalThis.__dshTavernT?.("imageMedia.3a566c31") ?? "当前插图") }
       const body = h(React.Fragment, null,
         h('style', null, REMAKE_CSS),
         compact ? null : h('header', { className: 'dti-remake-header' }, tabs,
@@ -701,13 +702,9 @@ function versionsOf(jobId) {
     async function viewImage(jobId) {
       try {
         if (!jobId || typeof openImageOverlay !== 'function') return
-        const id = String(jobId), chain = versionsOf(id)
-        let list = []
-        try {
-          const r = await jsonFetch(BASE + '/history?source=play')
-          list = (Array.isArray(r?.jobs) ? r.jobs : []).filter(job => job?.id && (job.hasImage || job.byteLength)).map(job => String(job.id)).reverse()
-        } catch {}
-        if (!list.includes(id)) list = chain
+        const id = String(jobId)
+        const { chain, ids } = await imageVersions(id, true).catch(() => ({ chain: versionsOf(id), ids: [] }))
+        const list = ids.includes(id) ? ids : [id]
         openImageOverlay({ open: true, jobIds: list, index: Math.max(0, list.indexOf(id)), versions: chain, versionAt: Math.max(0, chain.indexOf(id)), working: false, note: (globalThis.__dshTavernT?.("imageMedia.d54fd985") ?? "历史图片") })
       } catch {}
     }
@@ -788,7 +785,7 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
 
       openImageOverlay = next => setView(current => ({
         ...current,
-        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, gallery: false, ...next } : next),
+        ...(next?.open ? { index: 0, versionAt: 0, versions: [], images: null, jobIds: [], source: null, key: null, launchBox: null, gallery: false, pendingId: null, ...next } : next),
       }))
       const total = (view.images ?? view.jobIds).length
       const at = total ? Math.max(0, Math.min(total - 1, Number(view.index) || 0)) : 0
@@ -797,8 +794,9 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
       const vAt = vTotal ? Math.max(0, Math.min(vTotal - 1, Number(view.versionAt) || 0)) : 0
       const shownImage = view.images?.[at]
       const shownId = vTotal ? versions[vAt] : (shownImage?.jobId || view.jobIds[at])
-      const sourceUrl = (!vTotal && shownImage?.url) || jobImageUrl(shownId)
-      const fallbackUrl = !vTotal && shownImage?.fallbackUrl
+      const useGalleryUrl = shownImage?.url && (!vTotal || shownId === shownImage.jobId)
+      const sourceUrl = view.pendingId ? '' : useGalleryUrl ? shownImage.url : jobImageUrl(shownId)
+      const fallbackUrl = useGalleryUrl && shownImage?.fallbackUrl
       const load = imageLoad?.sourceUrl === sourceUrl ? imageLoad : null
       const src = load?.fallback ? fallbackUrl : sourceUrl || fallbackUrl
       const loadFailed = load?.status === 'failed'
@@ -941,14 +939,45 @@ html:has(.dti-image-viewer[open]) { overflow: hidden; }
         if (!pointers.current.size) setDragging(false)
       }
 
+      const galleryId = view.gallery ? shownImage?.jobId : view.jobIds[at]
       React.useEffect(() => {
+        if (!view.open || !galleryId || vTotal || view.pendingId || typeof imageVersions !== 'function') return
         let alive = true
-        setImageWarning('')
-        if (view.open && shownId) jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(shownId)).then(result => {
-          if (alive) setImageWarning(String(result?.job?.imageOutputWarning || ''))
+        imageVersions(galleryId).then(({ chain }) => {
+          if (alive && chain.length > 1) openImageOverlay({ versions: chain, versionAt: chain.indexOf(galleryId) })
         }).catch(() => {})
         return () => { alive = false }
-      }, [view.open, shownId])
+      }, [view.open, galleryId, view.images, vTotal, view.pendingId])
+
+      React.useEffect(() => {
+        let alive = true, timer, failures = 0
+        setImageWarning('')
+        async function inspect() {
+          try {
+            const { job } = await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(shownId))
+            if (!alive) return
+            setImageWarning(String(job?.imageOutputWarning || ''))
+            if (!view.pendingId) return
+            if (['pending', 'running'].includes(job?.state)) {
+              failures = 0
+              timer = setTimeout(inspect, 1500)
+              return
+            }
+            if (job?.state !== 'done') {
+              openImageOverlay({ working: false, note: job?.error || '重画结果待确认，请在任务记录中查询' })
+              return
+            }
+            const { chain } = await imageVersions(shownId).catch(() => ({ chain: [shownId] }))
+            if (alive) openImageOverlay({ pendingId: null, working: false, note: '重画完成', versions: chain, versionAt: chain.indexOf(shownId) })
+          } catch (error) {
+            if (!alive || !view.pendingId) return
+            if (++failures < 3) timer = setTimeout(inspect, 1500)
+            else openImageOverlay({ working: false, note: error.message + '，请在任务记录中查询重画结果' })
+          }
+        }
+        if (view.open && shownId) inspect()
+        return () => { alive = false; clearTimeout(timer) }
+      }, [view.open, shownId, view.pendingId])
 
       React.useLayoutEffect(() => {
         const dialog = dialogRef.current

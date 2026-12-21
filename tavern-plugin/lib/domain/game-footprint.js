@@ -10,6 +10,14 @@ const sha = value => createHash('sha256').update(String(value)).digest('hex')
 const str = value => typeof value === 'string' ? value : ''
 const safeName = value => /^[a-zA-Z0-9_-]+$/.test(value)
 
+export function ownedRetiredForegroundSessions(chat) {
+  // Old forks and portable imports could copy foreign foreground ids. Only a
+  // locally recorded rotation proves retirement ownership for these saves.
+  if ((chat.forkedFrom || chat.importedSave) && chat.retiredForegroundOwner !== chat.id) return []
+  return (Array.isArray(chat.retiredForegroundSessionIds) ? chat.retiredForegroundSessionIds : [])
+    .map(str).filter(id => id && id !== chat.sessionId)
+}
+
 /**
  * Categories:
  *   core       the save itself (chat storage and registrations); removed by the conversation registry
@@ -54,10 +62,7 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
       if (!safeName(chatId)) throw new Error('无效的游戏编号')
       const foreground = str(chat.sessionId)
       const sceneAgent = await readJson('scene-images/' + sha(chatId) + '/agent.json')
-      const retiredForeground = new Set(
-        (Array.isArray(chat.retiredForegroundSessionIds) ? chat.retiredForegroundSessionIds : [])
-          .map(str).filter(id => id && id !== foreground)
-      )
+      const retiredForeground = new Set(ownedRetiredForegroundSessions(chat))
       const background = new Set([
         currentBackgroundSessionId(chat), ...referencedBackgroundSessionIds(chat),
         ...(Array.isArray(chat.backgroundHistoryIds) ? chat.backgroundHistoryIds : []),

@@ -31,12 +31,18 @@ function numberTurns(doc) {
 }
 // The oldest kept node carries what it read from the nodes dropped before it: the director record shown, each agent's
 // and member conversation's last checkpoint.
+function mergeFrameCheckpoints(frames, cursor, field) {
+  const merged = {}
+  for (let index = 0; index <= cursor; index++) Object.assign(merged, frames[index][field])
+  return merged
+}
 function standaloneFrame(frames, index) {
-  const upTo = frames.slice(0, index + 1), frame = { ...frames[index] }
-  const stage = upTo.findLast(row => row.stage)?.stage
-  if (stage) frame.stage = stage
+  const frame = { ...frames[index] }
+  for (let previous = index; previous >= 0; previous--) {
+    if (frames[previous].stage) { frame.stage = frames[previous].stage; break }
+  }
   for (const field of ['agentCheckpoints', 'conversationCheckpoints']) {
-    const merged = Object.assign({}, ...upTo.map(row => row[field] ?? {}))
+    const merged = mergeFrameCheckpoints(frames, index, field)
     if (Object.keys(merged).length) frame[field] = merged
   }
   return frame
@@ -364,11 +370,18 @@ export function createPluginGameModes({ read, write, allowed, runAgent, modelTex
     const progress = run?.revision === doc.revision && !run.controller.signal.aborted ? run.progress : null
     // stage: what the director's record shown at this node says to the page (director.view), for a game that declares one.
     const stage = provider.director === true && director ? shownStage(doc) : null
+    // The page host joins these accepted role conversations to this game's native
+    // child catalog. Keep prompts, replies and checkpoint boundaries in storage.
+    const actorTraceIds = new Set()
+    for (const checkpoint of Object.values(mergeFrameCheckpoints(doc.frames, doc.cursor, 'agentCheckpoints'))) {
+      if (checkpoint?.gameId === gameId && typeof checkpoint.traceSessionId === 'string' && checkpoint.traceSessionId) actorTraceIds.add(checkpoint.traceSessionId)
+    }
     return { key: doc.key, revision: doc.revision, cursor: doc.cursor, length: doc.frames.length,
       turn: doc.frames[doc.cursor].turn ?? doc.cursor + 1, turnOpen: doc.frames[doc.cursor].open === true,
 
       foreground: hasForeground, foregroundMessageId: hasForeground ? gameModeForegroundId(doc.key, text) : null,
       ...(stage ? { stage: json(director.view(clone(stage))) } : {}),
+      ...(actorTraceIds.size ? { actorTraceIds: [...actorTraceIds] } : {}),
       // This flag makes the work cancellable without revealing if or when a secret decision arrived.
       busy: Boolean(run), preparing: preparation?.revision === doc.revision,
       data: publicView, ...(progress != null ? { progress: clone(progress) } : {}) }
@@ -419,7 +432,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, modelTex
           run.progress = json(value)
           if (progressTimer === null) progressTimer = setTimeout(() => {
             progressTimer = null
-            if (active && !signal.aborted) changed(gameId)
+            if (active && !signal.aborted) changed(gameId, 'progress')
           }, 80)
         } : undefined
         const { agent, accept, checkpoints } = actorDraft(gameId, provider, doc, signal)

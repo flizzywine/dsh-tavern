@@ -67,7 +67,7 @@ function assertClientContract(text) {
     throw new Error('client.js 契约失败：缺少 narrative-damper:update 宿主通信调用')
   }
   if (/narrative-damper:(set-key|test)/.test(text)) {
-    throw new Error('client.js 契约失败：决策连接与密钥只在宿主的决策模型设置里管理')
+    throw new Error('client.js 契约失败：决策连接与密钥只在模型页管理')
   }
 }
 

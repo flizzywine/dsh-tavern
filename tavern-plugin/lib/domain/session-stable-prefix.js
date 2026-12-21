@@ -218,7 +218,9 @@ export function sessionStablePrefixSections(session, openingText = '', chat = nu
   // Imports prepare their events before a native Session is published.
   const sections = active ? sourceSections(active) : []
   const rawDirectory = sessionVariableDirectorySection(session)
-  const directory = chat ? projectVariableDirectorySection(rawDirectory, chat, foregroundPolicy) : rawDirectory
+  const directory = foregroundPolicy?.hideDirectory === true
+    ? null
+    : (chat ? projectVariableDirectorySection(rawDirectory, chat, foregroundPolicy) : rawDirectory)
   return directory ? [...sections, directory] : sections
 }
 
