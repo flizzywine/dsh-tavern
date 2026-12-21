@@ -65,6 +65,7 @@ export function normalizeDerivedSpec(derived, contextName = 'derived') {
     let description = ''
     let when = null
     let foregroundVisible = false
+    let onPanelEdit = false
 
     if (typeof rawDef === 'function') {
       compute = rawDef
@@ -108,6 +109,11 @@ export function normalizeDerivedSpec(derived, contextName = 'derived') {
         }
         foregroundVisible = rawDef.foregroundVisible
       }
+      if (rawDef.onPanelEdit !== undefined) {
+        if (typeof rawDef.onPanelEdit !== 'boolean') throw new TypeError(label + '.onPanelEdit: 必须是布尔值')
+        onPanelEdit = rawDef.onPanelEdit
+        if (onPanelEdit && !deps.length) throw new TypeError(label + '.onPanelEdit: 需要声明 deps')
+      }
     } else {
       throw new TypeError(label + ': 派生节点定义必须是函数或包含 compute 的对象')
     }
@@ -119,6 +125,7 @@ export function normalizeDerivedSpec(derived, contextName = 'derived') {
       description,
       when,
       foregroundVisible,
+      ...(onPanelEdit ? { onPanelEdit } : {}),
       declarationIndex: declarationIndex++
     }
     nodes.push(node)
@@ -326,6 +333,7 @@ function compileMvuDerivedNodes(rawNodes, { classification = null } = {}) {
     deps: [...node.deps],
     compute: node.compute,
     when: node.when,
+    ...(node.onPanelEdit ? { onPanelEdit: true } : {}),
     description: node.description,
     foregroundVisible: Boolean(node.foregroundVisible),
     level: node.level,
@@ -517,6 +525,7 @@ export function compileMergedMvuDerivedGraph(controllers, { classification = nul
         deps: [...item.deps],
         compute: item.compute,
         when: item.when || null,
+        ...(item.onPanelEdit ? { onPanelEdit: true } : {}),
         description: item.description || '',
         foregroundVisible: Boolean(item.foregroundVisible),
         owner: item.owner || owner,

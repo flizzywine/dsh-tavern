@@ -1731,15 +1731,16 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => foregroundCapabilities.dispose(), 'dsh-tavern: foreground capabilities')
   const playCardSnapshots = createPlayCardSnapshots({ worldBooks, planner: contextPlanner, readCard: readChatCard, readLatestCard, writeChat, updateChat, readRegexScripts: replyRegexScripts })
   const ensurePlayCardSnapshot = playCardSnapshots.ensure
-  async function mvuForegroundPolicyFor(chat, sessionId = chat?.sessionId) {
+  async function mvuForegroundRulesFor(chat, sessionId = chat?.sessionId, strict = false) {
     if (!chat || !['story', 'script'].includes(chat.mode || 'story')) return null
     const id = str(sessionId || chat.sessionId)
+    const read = (promise, fallback) => strict ? promise : promise.catch(() => fallback)
     const [controllers, extensions] = await Promise.all([
       id && typeof pluginApi?.mvuControllersFor === 'function'
-        ? pluginApi.mvuControllersFor(id).catch(() => [])
+        ? read(pluginApi.mvuControllersFor(id), [])
         : Promise.resolve([]),
       chat.cardPath || chat.cardId || chat.cardDefinitionSnapshot
-        ? readCardExtensionSources(chat.cardPath || chat.cardId, chat).catch(() => null)
+        ? read(readCardExtensionSources(chat.cardPath || chat.cardId, chat), null)
         : Promise.resolve(null)
     ])
     const mvuVisibility = extensions?.mvuVisibility ?? sessionProjection.visibility(chat) ?? chat.mvuVisibility ?? chat.mvu?.visibility ?? null
@@ -1750,11 +1751,11 @@ export async function apply(ctx, config) {
     const classification = controllers.length
       ? mergeDerivedAutoClassification(baseClassification, controllers)
       : baseClassification
-    return buildMvuForegroundPolicy({
-      controllers,
-      mvuVisibility,
-      classification
-    })
+    const policy = buildMvuForegroundPolicy({ controllers, mvuVisibility, classification })
+    return { policy, visibility: mvuVisibility }
+  }
+  async function mvuForegroundPolicyFor(chat, sessionId) {
+    return (await mvuForegroundRulesFor(chat, sessionId))?.policy ?? null
   }
   async function ensureNativeSystemPrefix(session, chat) {
     // Rebuilding the snapshot persists the complete Chat; a bounded history cannot.
@@ -2534,6 +2535,7 @@ export async function apply(ctx, config) {
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
     cardOffer: async chat => { const card = await readChatCard(chat); return tool => cardOffer(tool, card) },
     mvuForegroundPolicyFor,
+    mvuPanelRulesFor: (chat, sessionId) => mvuForegroundRulesFor(chat, sessionId, true),
     modTools,
     store: {
       chatForSession,
@@ -3080,6 +3082,8 @@ export async function apply(ctx, config) {
       resolveCardId: cardStorage.resolve,
     }),
     createTemplateHandlers({
+      mvuControllersFor: id => pluginApi.mvuControllersFor(id),
+      sessionVisibility: chat => sessionProjection.visibility(chat),
       agentRegistry, autoChoices, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
       fullTemplateRuntime, helperGenerationPreset, resolveHelperModel, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
       pagesInFront, pageInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,

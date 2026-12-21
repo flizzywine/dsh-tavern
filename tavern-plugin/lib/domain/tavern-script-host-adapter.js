@@ -3,6 +3,7 @@ import { acknowledgeCommittedWrite } from './commit-recovery.js'
 import { assertNativeWorldbook, mergeWorldbookWrite, nativeWorldbookChange, worldbookSourceKey, worldbookWriteIntent, worldbookWriteKey } from './worldbook-write.js'
 import { createMvuSettlementTransactions, mutationIsCurrent } from './mvu-settlement-transactions.js'
 import { admitMvuWrite } from './mvu-write-gate.js'
+import { currentMvuPanelFloor, derivePanelEdit, pendingPanelUpdate, restorePanelSnapshots } from './mvu-panel-derived.js'
 import { applyRegexOverrides } from './regex-manager.js'
 import { templateStateFields } from './template-window-reader.js'
 import { createScopedMessages } from './scoped-messages.js'
@@ -238,11 +239,12 @@ export function createTavernScriptHostAdapter(options = {}) {
     })
   }
 
-  async function updateVariables(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, source = 'script') {
-    const admitted = {}
+  async function updateVariables(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, source = 'script', panelEdit) {
+    const admitted = { panelEdit: source === 'panel' ? panelEdit : undefined }
     const result = await serializeMutation('chat:' + sessionId, () =>
-      updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, true, source, admitted)
+      updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, !admitted.panelEdit, source, admitted)
     )
+    if (admitted.panelEdit) return result
     return admitted.clamped?.length && result?.updated ? { ...result, variables: admitted.variables, clamped: admitted.clamped } : result
   }
 
@@ -312,6 +314,20 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     const chat = scoped?.chat || resourceHeader?.chat || await mutationChat(sessionId, eventId)
     await assertScriptEnabled(chat)
+    const panelFloor = admitted.panelEdit && currentMvuPanelFloor(chat)
+    if (admitted.panelEdit) {
+      const panel = admitted.panelEdit
+      if (settlement.has(str(sessionId)) || option.localMutation !== undefined || chat.id !== panel.chatId ||
+        (panel.revision !== undefined && chat._storageRevision !== panel.revision) ||
+        !panelFloor || panelFloor.messageId !== option.message_id || panelFloor.swipeId !== option.swipe_id ||
+        panelFloor.turn !== panel.afterTurn) {
+        return { updated: false, stale: true }
+      }
+      // Header reads have no floors. Restore both snapshots from the same authoritative swipe.
+      const stat_data = restorePanelSnapshots(panel, panelFloor.statData, variables.stat_data)
+      if (!isDeepStrictEqual(panelFloor.statData, panel.before)) return { updated: false, stale: true }
+      variables = { ...panelFloor.variables, stat_data }
+    }
     if (scoped && settlement.has(str(sessionId))) {
       return updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, false, source, admitted)
     }
@@ -354,6 +370,14 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     const updated = replaceTavernHelperVariables(chat, { option, variables })
     const startApplied = layOpeningStartValues(chat, updated)
+    // Commit the pending prompt in the same revision as its floor, before another editor can save.
+    const previousUpdate = chat.variableUpdate
+    if (admitted.panelEdit) {
+      variables = variablesBefore(chat, option)
+      const next = pendingPanelUpdate(previousUpdate, panelFloor, admitted.panelEdit, variables.stat_data)
+      if (next) chat.variableUpdate = next
+      else delete chat.variableUpdate
+    }
     const beforeOpening = chat.mvu?.openingInitialization
     const initializedChat = updated.type === 'chat' && !chat.messages?.length
       && chat.mvu?.owner === 'official' && isOfficialMvuData(chat.variables)
@@ -364,12 +388,18 @@ export function createTavernScriptHostAdapter(options = {}) {
     const outcome = await withConflictFallback(sessionId, expectedLifecycleRevision, async () => {
       if (!canPatch) { await options.writeChat(chat, { source: 'tavern-helper.variables' }); return null }
       const changes = variableChanges(updated, before, row ?? chat)
+      if (admitted.panelEdit && !isDeepStrictEqual(previousUpdate, chat.variableUpdate)) {
+        changes.push(chat.variableUpdate ? { op: 'set', path: ['variableUpdate'], value: chat.variableUpdate }
+          : { op: 'delete', path: ['variableUpdate'] })
+      }
       const openingChange = initializedChat ? [{ op: 'set', path: ['mvu', 'openingInitialization'], value: chat.mvu.openingInitialization }] : []
       const startChange = startApplied ? [{ op: 'delete', path: ['mvu', 'openingStartVariables'] }] : []
       const metadata = patchMetadata('tavern-helper.variables', sessionId, eventId, variableConflict)
       const receipt = await commitChatFields(options.patchChat, chat.id, metadata, async attempt => {
         if (attempt === 0) return { revision: baseRevision, changes: changes.concat(openingChange, startChange) }
         metadata.assertCurrent()
+        // A concurrent edit may have changed a read-only dependency of a panel calculation.
+        if (admitted.panelEdit) throw variableConflict()
         const selected = await options.resolveChatSlice?.(str(sessionId), messageId === undefined ? [] : [messageId], variableMutationFields(updated.type))
         const latest = selected?.denseMessages ? selected.chat : await resolveChat(sessionId)
         if (!sameChatScope(latest, chat)) throw variableConflict()
@@ -395,6 +425,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       (await options.resolveChatSlice?.(id, [], variableMutationFields(option?.type)))?.chat ?? await options.resolveChat(id) : undefined)
     if (!outcome.ok) return outcome.stale
     if (outcome.value) return outcome.value
+    if (admitted.panelEdit) return { updated: true, variables, clamped: admitted.clamped || [] }
     if (compact) {
       const historyAccess = issueHistory?.({ chatId: chat.id, revision: chat._storageRevision, messageCount: chat.messages?.length || 0 })
       const changes = updated.type === 'message'
@@ -422,10 +453,11 @@ export function createTavernScriptHostAdapter(options = {}) {
   async function admitHostVariables(chat, option, variables, source, before = variablesBefore(chat, option), admitted = {}) {
     if (!variables?.stat_data || (option?.type && !['message', 'chat'].includes(option.type)) || option?.localMutation !== undefined) return variables
     const gate = await options.variableGate?.(chat)
-    if (!gate) return variables
+    if (!gate && !admitted.panelEdit?.nodes.length) return variables
     const from = source === 'script' && (chat.messages?.length ?? 0) <= 1 ? 'opening' : source
     try {
-      const checked = admitMvuWrite(gate, { source: from, before, after: variables })
+      let checked = admitMvuWrite(gate, { source: from, before, after: variables })
+      if (admitted.panelEdit?.nodes.length) checked = derivePanelEdit(admitted.panelEdit.nodes, gate, before, checked)
       if (checked.clamped.length) {
         admitted.clamped = [...(admitted.clamped || []), ...checked.clamped]
         await options.diagnostics?.record(chat.sessionId, { stage: 'variable-write-clamped', source: from, clamped: checked.clamped })
@@ -434,6 +466,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     } catch (error) {
       if (error?.code === 'DSH_MVU_WRITE_REJECTED') {
         await options.diagnostics?.record(chat.sessionId, { stage: 'variable-write-rejected', source: from, failures: error.failures })
+        if (admitted.panelEdit?.visibility) throw new Error('变量未保存，请检查卡片的取值范围。')
       }
       throw error
     }
