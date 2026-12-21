@@ -3,7 +3,7 @@ import { acknowledgeCommittedWrite } from './commit-recovery.js'
 import { assertNativeWorldbook, mergeWorldbookWrite, nativeWorldbookChange, worldbookSourceKey, worldbookWriteIntent, worldbookWriteKey } from './worldbook-write.js'
 import { createMvuSettlementTransactions, mutationIsCurrent } from './mvu-settlement-transactions.js'
 import { admitMvuWrite } from './mvu-write-gate.js'
-import { derivePanelEdit, pendingPanelUpdate, restorePanelSnapshots } from './mvu-panel-derived.js'
+import { currentMvuPanelFloor, derivePanelEdit, pendingPanelUpdate, restorePanelSnapshots } from './mvu-panel-derived.js'
 import { applyRegexOverrides } from './regex-manager.js'
 import { templateStateFields } from './template-window-reader.js'
 import { createScopedMessages } from './scoped-messages.js'
@@ -304,19 +304,19 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
     const chat = scoped?.chat || resourceHeader?.chat || await mutationChat(sessionId, eventId)
     await assertScriptEnabled(chat)
+    const panelFloor = admitted.panelEdit && currentMvuPanelFloor(chat)
     if (admitted.panelEdit) {
       const panel = admitted.panelEdit
-      const message = chat.messages?.[option.message_id]
-      const current = variablesBefore(chat, option)
       if (settlement.has(str(sessionId)) || option.localMutation !== undefined || chat.id !== panel.chatId ||
         (panel.revision !== undefined && chat._storageRevision !== panel.revision) ||
-        message?.role !== 'assistant' || (message.swipeId ?? 0) !== option.swipe_id || !current?.stat_data) {
+        !panelFloor || panelFloor.messageId !== option.message_id || panelFloor.swipeId !== option.swipe_id ||
+        panelFloor.turn !== panel.afterTurn) {
         return { updated: false, stale: true }
       }
       // Header reads have no floors. Restore both snapshots from the same authoritative swipe.
-      const stat_data = restorePanelSnapshots(panel, current.stat_data, variables.stat_data)
-      if (!isDeepStrictEqual(current.stat_data, panel.before)) return { updated: false, stale: true }
-      variables = { ...current, stat_data }
+      const stat_data = restorePanelSnapshots(panel, panelFloor.statData, variables.stat_data)
+      if (!isDeepStrictEqual(panelFloor.statData, panel.before)) return { updated: false, stale: true }
+      variables = { ...panelFloor.variables, stat_data }
     }
     if (scoped && settlement.has(str(sessionId))) {
       return updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, false, source, admitted)
@@ -364,7 +364,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     const previousUpdate = chat.variableUpdate
     if (admitted.panelEdit) {
       variables = variablesBefore(chat, option)
-      const next = pendingPanelUpdate(previousUpdate, chat.messages[updated.messageId].turn, admitted.panelEdit, variables.stat_data)
+      const next = pendingPanelUpdate(previousUpdate, panelFloor, admitted.panelEdit, variables.stat_data)
       if (next) chat.variableUpdate = next
       else delete chat.variableUpdate
     }

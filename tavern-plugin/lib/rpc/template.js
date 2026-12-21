@@ -40,7 +40,7 @@ export function createTemplateHandlers(deps) {
         const nodes = panelDerivedNodes(controllers)
         visibility ??= deps.sessionVisibility?.(headerChat) ?? headerChat.mvuVisibility ?? headerChat.mvu?.visibility
         const policy = buildMvuForegroundPolicy({ controllers, mvuVisibility: visibility, classification: extensions?.mvuClassification })
-        panelEdit = { nodes, before: variableUpdate.before, chatId: headerChat.id, revision: headerChat._storageRevision, visibility, policy }
+        panelEdit = { nodes, before: variableUpdate.before, afterTurn: variableUpdate.afterTurn, chatId: headerChat.id, revision: headerChat._storageRevision, visibility, policy }
       }
       if (!panelEdit && hasMvuVisibilityRules(visibility)) {
         const currentChat = headerChat && Array.isArray(headerChat.messages) ? headerChat : await chatForSession(args?.sessionId)
@@ -65,6 +65,7 @@ export function createTemplateHandlers(deps) {
         }
       }
     }
+    if (source === 'panel' && (!args?.option?.type || args.option.type === 'message') && !panelEdit) return { updated: false, stale: true }
     const result = await tavernScriptHostAdapter.updateVariables(args && args.sessionId, args && args.option, incomingVariables, args && args.expectedLifecycleRevision, args && args.eventId, args && args.contextBaseline, source, panelEdit)
     if (panelEdit) {
       if (!result?.updated || result.stale) return { updated: false, stale: true }

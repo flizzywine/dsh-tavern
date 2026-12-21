@@ -8,6 +8,10 @@ import { createTemplateHandlers } from '../tavern-plugin/lib/rpc/template.js'
 import { applyJsonChanges } from '../tavern-plugin/lib/domain/json-mutation.js'
 import { variableUpdateFor, variableUpdateText } from '../tavern-plugin/lib/domain/variable-update.js'
 import { MVU_HIDDEN_SENTINEL } from '../tavern-plugin/lib/domain/mvu-visibility.js'
+import { currentMvuPanelFloor } from '../tavern-plugin/lib/domain/mvu-panel-derived.js'
+import { readMvuVariableFloor } from '../tavern-plugin/lib/domain/mvu-variable-editor.js'
+import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
+import { projectTavernHelperContext } from '../tavern-plugin/lib/domain/tavern-helper-context.js'
 
 const start = { 仓库: { 箱数: 1, 件数: 6 }, 满载: false, 已解锁: false, 备注: '' }
 const count = { onPanelEdit: true, deps: ['/仓库/箱数'], compute: ({ get }) => get('/仓库/箱数') * 6 }
@@ -49,9 +53,9 @@ function panel({ derived = rules, visibility, limits, controller = {}, patchChat
     }]
   })
   const saved = () => chat.messages[0].variables[0].stat_data
-  const edit = (data, before = saved(), swipe_id = 0) => handlers.updateMvuPanelVariables({
-    sessionId: 's', option: { type: 'message', message_id: 0, swipe_id }, expectedLifecycleRevision: 0,
-    variables: floor(data), variableUpdate: { afterTurn: 1, before: structuredClone(before) }
+  const edit = (data, before = saved(), { swipeId = 0, messageId = 0, turn = 1 } = {}) => handlers.updateMvuPanelVariables({
+    sessionId: 's', option: { type: 'message', message_id: messageId, swipe_id: swipeId }, expectedLifecycleRevision: 0,
+    variables: floor(data), variableUpdate: { afterTurn: turn, before: structuredClone(before) }
   })
   return { saved, chat, edit, handlers, writeChat }
 }
@@ -165,8 +169,92 @@ test('过期快照或候选回复不覆盖存档', async () => {
   const h = panel()
   await h.edit(boxes(2))
   assert.equal((await h.edit(boxes(4), start)).stale, true)
-  assert.equal((await h.edit(boxes(4), h.saved(), 1)).stale, true)
+  assert.equal((await h.edit(boxes(4), h.saved(), { swipeId: 1 })).stale, true)
   assert.equal(h.saved().仓库.件数, 12)
+})
+
+test('不完整的面板请求不能绕过当前楼层检查直接写入', async () => {
+  const h = panel()
+  const option = { type: 'message', message_id: 0, swipe_id: 0 }
+  for (const patch of [{ variables: {} }, { eventId: 'pending' }, { option: { message_id: 0 } }]) {
+    const result = await h.handlers.updateMvuPanelVariables({
+      sessionId: 's', option, variables: { stat_data: boxes(2) }, variableUpdate: { afterTurn: 1, before: start }, ...patch
+    })
+    assert.deepEqual(result, { updated: false, stale: true })
+    assert.deepEqual(h.saved(), start)
+  }
+})
+
+test('换楼后拒绝旧面板，连同轮同值的旧楼也不执行重算', async () => {
+  for (const turn of [1, 2]) {
+    let calls = 0
+    const h = panel({ derived: { '/仓库/件数': { ...count, compute(ctx) { calls++; return count.compute(ctx) } } } })
+    const old = structuredClone(h.saved())
+    h.chat.messages.push({ role: 'user', text: '继续' }, { ...structuredClone(h.chat.messages[0]), turn })
+    h.chat._storageRevision++
+    assert.deepEqual(await h.edit(boxes(2), old), { updated: false, stale: true })
+    assert.equal(calls, 0)
+    assert.equal(h.chat.variableUpdate, undefined)
+    const floor = readMvuVariableFloor(projectTavernHelperContext(h.chat), turn)
+    assert.equal((await h.edit(boxes(2), floor.statData, floor)).updated, true)
+    assert.deepEqual(h.saved(), old)
+    assert.equal(h.chat.messages[2].variables[0].stat_data.仓库.件数, 12)
+    assert.equal(calls, 1)
+  }
+})
+
+test('当前楼层无数据或正在生成时不能回写历史楼层，旧轮次不能写入复用的楼层编号', async () => {
+  const h = panel()
+  h.chat.messages.push({ role: 'assistant', turn: 2, placeholder: true })
+  assert.equal((await h.edit(boxes(2))).stale, true)
+  assert.equal(currentMvuPanelFloor(h.chat, { forPrompt: true }).turn, 1)
+  h.chat.messages[1].regenerationDiscarded = true
+  assert.equal(currentMvuPanelFloor(h.chat, { forPrompt: true }), null)
+  h.chat.messages[1] = { role: 'assistant', turn: 2 }
+  assert.equal((await h.edit(boxes(2))).stale, true)
+  assert.equal(currentMvuPanelFloor(h.chat, { forPrompt: true }), null)
+  h.chat.messages.shift()
+  h.chat.messages[0].variables = [{ stat_data: structuredClone(start), schema: {} }]
+  assert.equal((await h.edit(boxes(2))).stale, true)
+  assert.deepEqual(h.saved(), start)
+})
+
+test('旧开场按第一轮处理，尾部用户输入不影响当前候选回复', async () => {
+  const h = panel()
+  const opening = h.chat.messages[0]
+  delete opening.turn
+  opening.greeting = true
+  opening.variables.push(structuredClone(opening.variables[0]))
+  opening.swipeId = 1
+  h.chat.messages.push({ role: 'user', placeholder: true })
+  const floor = readMvuVariableFloor(projectTavernHelperContext(h.chat), 1)
+  assert.equal((await h.edit(boxes(2))).stale, true)
+  assert.equal((await h.edit(boxes(2), floor.statData, floor)).updated, true)
+  assert.deepEqual(h.saved(), start)
+  assert.equal(h.chat.messages[0].variables[1].stat_data.仓库.件数, 12)
+  assert.equal(h.chat.variableUpdate.afterTurn, 1)
+})
+
+test('同轮隐藏的助手楼覆盖面板映射，不能改写它下方的旧楼', async () => {
+  const h = panel()
+  h.chat.messages.push({ role: 'tavern-helper', tavernRole: 'assistant', turn: 1, tavernHidden: true })
+  assert.equal(readMvuVariableFloor(projectTavernHelperContext(h.chat), 1), null)
+  assert.equal((await h.edit(boxes(2))).stale, true)
+  assert.deepEqual(h.saved(), start)
+})
+
+test('长对话窗口保留原楼号，遇到缺页或未加载楼层不向前回退', () => {
+  const row = { role: 'assistant', turn: 5001, messageUid: 'current', variables: [{ stat_data: start }] }
+  const id = 10000
+  const tail = [[id, row], [id + 1, { role: 'user', text: '继续' }]]
+  const messages = createScopedMessages(id + 2, tail, assert.fail)
+  assert.deepEqual(currentMvuPanelFloor({ messages }), {
+    messageId: id, messageUid: 'current', turn: 5001, swipeId: 0, variables: row.variables[0], statData: start
+  })
+  const gap = createScopedMessages(id + 3, tail)
+  assert.equal(currentMvuPanelFloor({ messages: gap }), null)
+  gap[id + 2] = { stub: true }
+  assert.equal(currentMvuPanelFloor({ messages: gap }, { forPrompt: true }), null)
 })
 
 test('未选用的中间值保持当前进度，只有声明的依赖变化才触发下游', async () => {

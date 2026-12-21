@@ -3,9 +3,39 @@ import { normalizeJsonCopy } from './copy-json-tree.js'
 import { classificationPointerSegments, normalizeMvuClassificationPointer } from './mvu-classification.js'
 import { compileMergedMvuDerivedGraph } from './mvu-derived-graph.js'
 import { isUpdateHiddenFromForeground } from './mvu-foreground-visibility.js'
+import { mvuPlainObject } from './mvu-variable-editor.js'
 import { hasMvuVisibilityRules, maskMvuStatDataForEditor, matchMvuVisibilityRule, MVU_HIDDEN_SENTINEL, restoreHiddenMvuStatData } from './mvu-visibility.js'
 import { admitMvuWrite } from './mvu-write-gate.js'
+import { isUnloadedMessage } from './scoped-messages.js'
+import { isUncommittedBodyPlaceholder } from './story-timeline.js'
+import { isExcludedVariableRow, latestTavernMessageVariableSnapshot, projectTavernHelperMessageSkeleton, tavernMessageVariableSnapshot } from './tavern-helper-context.js'
 import { diffStatData, mergeVariableUpdate } from './variable-update.js'
+
+// Match latestTurnFields and the Helper turn map without projecting the transcript.
+export function currentMvuPanelFloor(chat, { forPrompt = false } = {}) {
+  const messages = chat?.messages
+  if (!Array.isArray(messages)) return null
+  const shadowed = new Set()
+  for (let messageId = messages.length - 1; messageId >= 0; messageId--) {
+    const row = messages[messageId]
+    if (isUnloadedMessage(row)) return null
+    if (forPrompt && isUncommittedBodyPlaceholder(row)) continue
+    const turn = Math.max(0, Number(row.turn) || (row.greeting === true ? 1 : 0))
+    if (!turn) continue
+    if (row.role !== 'assistant') {
+      if (projectTavernHelperMessageSkeleton(row, messageId).role === 'assistant') shadowed.add(turn)
+      continue
+    }
+    if (shadowed.has(turn) || isExcludedVariableRow(row)) return null
+    const snapshot = tavernMessageVariableSnapshot(row)
+    if (!mvuPlainObject(snapshot?.variables.stat_data)) return null
+    return {
+      messageId, messageUid: row.messageUid, turn, swipeId: snapshot.swipe,
+      variables: snapshot.variables, statData: snapshot.variables.stat_data
+    }
+  }
+  return null
+}
 
 function scalar(value) {
   return typeof value === 'boolean' || typeof value === 'string' || Number.isFinite(value)
@@ -64,21 +94,56 @@ export function restorePanelSnapshots(panel, current, draft) {
   return restore(draft)
 }
 
-// A pending change may span several saves. Arrays and newly added objects travel as a whole.
-export function pendingPanelUpdate(previous, afterTurn, { policy, visibility, before }, after) {
-  const next = mergeVariableUpdate(previous, { afterTurn, changes: diffStatData(before, after) })
-  if (!next) return null
+function matchesFloor(update, floor) {
+  return floor && Number(update?.afterTurn) === floor.turn &&
+    (update.messageId == null || update.messageId === floor.messageId) &&
+    (update.messageUid == null || update.messageUid === floor.messageUid) &&
+    (update.swipeId == null || update.swipeId === floor.swipeId)
+}
+
+// A script can change either the value or its visibility between two edits or before the next turn.
+function visibleUpdate(update, { policy, visibility }, after, before = after) {
+  if (!Array.isArray(update?.changes)) return null
   function visible(path, value) {
     if (isUpdateHiddenFromForeground(policy, path, before) || isUpdateHiddenFromForeground(policy, path, after) ||
       matchMvuVisibilityRule(visibility, path, before) || matchMvuVisibilityRule(visibility, path, after)) return false
     return !value || typeof value !== 'object' ||
       Object.entries(value).every(([key, child]) => visible([...path, key], child))
   }
-  next.changes = next.changes.filter(({ path, from, to }) => {
+  const changes = update.changes.filter(({ path, from, to }) => {
+    if (!Array.isArray(path) || !path.length) return false
     const current = path.reduce((value, key) => value != null && Object.hasOwn(value, key) ? value[key] : undefined, after)
     return isDeepStrictEqual(current, to) && visible(path, from) && visible(path, to)
   })
-  return next.changes.length ? normalizeJsonCopy(next) : null
+  return changes.length ? { ...update, changes } : null
+}
+
+export function pendingPanelUpdate(previous, floor, rules, after) {
+  const { turn: afterTurn, messageId, messageUid, swipeId } = floor
+  const kept = matchesFloor(previous, floor) ? visibleUpdate(previous, rules, rules.before) : null
+  const merged = mergeVariableUpdate(kept, { afterTurn, changes: diffStatData(rules.before, after) })
+  const next = visibleUpdate(merged, rules, after, rules.before)
+  return next ? normalizeJsonCopy({ ...next, messageId, messageUid, swipeId }) : null
+}
+
+export async function panelUpdateForStory(chat, resolveRules) {
+  const update = chat?.variableUpdate
+  if (!update?.changes?.length) return null
+  const floor = currentMvuPanelFloor(chat, { forPrompt: true })
+  if (!matchesFloor(update, floor)) return null
+  try {
+    const rules = await resolveRules()
+    if (!rules) return null
+    const valid = visibleUpdate(update, rules, floor.statData)
+    if (!valid) return null
+    // A newer player or template input may already carry the next MVU snapshot.
+    const active = tavernMessageVariableSnapshot(chat.promptTemplateInput?.message)?.variables.stat_data ??
+      latestTavernMessageVariableSnapshot(chat.messages, { statData: true })?.variables.stat_data
+    return active === floor.statData ? valid : visibleUpdate(valid, rules, active)
+  } catch {
+    // An optional hint must not disclose values when the visibility rules cannot be read.
+    return null
+  }
 }
 
 // Only declared scalar inputs are available here. No turn, history, random source or action hooks.

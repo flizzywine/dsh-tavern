@@ -21,11 +21,13 @@ import { projectPluginBody } from './st-contract-service.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, STORY_SUBMIT_TOOL_NAME, storyToolCallEnabled } from './story-tool-submission.js'
 import { normalizeDisabledForegroundTools, WORKBENCH_LOREBOOK_TOOL, WORKBENCH_RUNTIME_TOOLS } from './foreground-tools.js'
 import { playToolNames } from './play-request-policy.js'
-import { variableUpdateFor } from './variable-update.js'
+import { panelUpdateForStory } from './mvu-panel-derived.js'
+import { variableUpdateText } from './variable-update.js'
+import { extractCardMvuVisibility } from './mvu-visibility.js'
 import { buildGuideRequest } from './turn-guides.js'
 import { replyProse } from './reply-prose.js'
 import { captureBodyRegenerationSource, findBodyRegenerationFrame } from './body-regeneration-materials.js'
-import { frameUserInput } from './agent-input-frame.js'
+import { foregroundFrameText, frameUserInput } from './agent-input-frame.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
 import { formatForegroundDebugDirective, parseDebugPrefix } from './debug-prefix.js'
 import { readRowsAt } from './bounded-history.js'
@@ -450,7 +452,8 @@ export function createTurnOrchestrator(options) {
               if (!before || !after) throw conflict('missing-message', { ...versions, index })
               if (!sameChatMessageIdentity(before, after, index) || !sameChatMessageStory(before, after)) throw conflict('message-changed', { ...versions, index })
               changedRows.set(index, after)
-              if (!isDeepStrictEqual(before.variables, after.variables)) refreshNeeded = true
+              // A floor can be hidden without touching its variables.
+              if (chat.variableUpdate?.changes?.length || !isDeepStrictEqual(before.variables, after.variables)) refreshNeeded = true
               if (index === savedUserIndex) latestUser = after
             }
           }
@@ -496,6 +499,14 @@ export function createTurnOrchestrator(options) {
     let runtimeUserText = userText, reusedRuntimeInput = false, foregroundOperation = null, preparedDamperOutcome = null
     const mode = chat.mode || 'story'
     if (isPlayMode(mode) && debugPrefix.active) runtimeUserText = debugPrefix.instruction
+    const currentUpdate = (state, sourceCard) => panelUpdateForStory(state, async () => {
+      if (options.mvuPanelRulesFor) return options.mvuPanelRulesFor(state, input.sessionId)
+      const policy = await options.mvuForegroundPolicyFor?.(state, input.sessionId)
+      const extensions = await store.readCardExtensions?.(cardPathOf(state), state)
+      const visibility = extensions?.mvuVisibility ?? state.mvuVisibility ?? state.mvu?.visibility ??
+        extractCardMvuVisibility(sourceCard ?? await store.readCard(cardPathOf(state), state))
+      return { policy, visibility }
+    })
     if (!preview && isPlayMode(mode) && requestId && (userText || inputAttachments(input.userContent).length)) {
       if (!chat.messages.some(row => matchesRequestUser(row, requestId))) {
         await appendUser({ sessionId: input.sessionId, requestId, userText, userContent: input.userContent })
@@ -513,6 +524,19 @@ export function createTurnOrchestrator(options) {
       foregroundOperation = begun.value
       const cachedFrame = preview ? null : rememberedFrame(chat, foregroundOperation.operationId)
       if (cachedFrame !== null) {
+        // A retry keeps the frozen request except for obsolete panel hints.
+        const hint = cachedFrame.contributions?.find(item => item.source?.sectionKind === 'variable-update')
+        if (hint) {
+          const update = await currentUpdate(chat)
+          const text = update ? variableUpdateText(update) : ''
+          if (text !== hint.text) {
+            if (text) hint.text = text
+            else cachedFrame.contributions = cachedFrame.contributions.filter(item => item !== hint)
+            cachedFrame.context[hint.slot] = foregroundFrameText({ contributions: cachedFrame.contributions.filter(item => item.slot === hint.slot) })
+            rememberFrame(chat, cachedFrame)
+            chatChanged = true
+          }
+        }
         if (chatChanged) await savePreparation({ source: 'foreground.prepare' })
         const activeDamper = typeof options.activeDamperRuling === 'function' ? options.activeDamperRuling(chat.id, turn) : null
         const resolvedOutcome = activeDamper?.outcome || (activeDamper?.ruling ? summarizeDamperRulingOutcome(activeDamper.ruling) : null)
@@ -644,17 +668,18 @@ export function createTurnOrchestrator(options) {
     }
 
     const plannedUserName = chat.macroState?.userName, storyTurn = Number.isSafeInteger(input.storyTurn) ? input.storyTurn : turn
-    const planBody = (state, waitForGuide) => {
+    const planBody = (state, waitForGuide, variableUpdate) => {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
       return planner.plan({
         purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText, rawUserText: userText, turnMacros: input.turnMacros,
-        sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
+        sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate,
         guideRequest: buildGuideRequest({ stage: 'body', turn, storyTurn, beforeBody: !preview, waitForGuide, signal: input.signal }),
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints
       })
     }
-    const plan = await planBody(chat, true)
+    const panelUpdate = isPlayMode(mode) ? await currentUpdate(chat, card) : null
+    const plan = await planBody(chat, true, panelUpdate)
     const pluginSections = Object.hasOwn(input, 'pluginSections') && Array.isArray(input.pluginSections)
       ? clone(input.pluginSections)
       : (typeof options.pluginTurnContext === 'function' ? await options.pluginTurnContext({ gameId: input.sessionId, turn, input: userText, signal: input.signal }).catch(() => []) : [])
@@ -719,10 +744,12 @@ export function createTurnOrchestrator(options) {
       frame = await saveStoryPreparation(async latest => {
         if (tavernScriptPrompts !== undefined) latest.tavernScriptPrompts = tavernScriptPrompts
         const current = regeneration(latest, plan.systemPromptText)
-        if (isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
+        const latestUpdate = await currentUpdate(latest, card)
+        if (isDeepStrictEqual(latestUpdate, panelUpdate)
+          && isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
           && isDeepStrictEqual(latest.macroState?.userName, plannedUserName)
           && isDeepStrictEqual(current.regenerationState.tavernHelperScriptVariables, preparedState.regenerationState.tavernHelperScriptVariables)) return undefined
-        const refreshed = await planBody(latest, false)
+        const refreshed = await planBody(latest, false, latestUpdate)
         return buildFrame(latest, refreshed, regeneration(latest, refreshed.systemPromptText))
       }) || frame
     } else await savePreparation({ source: 'foreground.prepare' })

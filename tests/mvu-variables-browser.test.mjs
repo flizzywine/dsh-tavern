@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { clientControls } from './fixtures/native-controls.mjs'
-import { MVU_HIDDEN_SENTINEL, maskMvuStatDataForDisplay, maskMvuStatDataForEditor } from '../tavern-plugin/lib/domain/mvu-visibility.js'
+import { MVU_HIDDEN_SENTINEL, maskMvuStatDataForDisplay, maskMvuStatDataForEditor, restoreHiddenMvuStatData } from '../tavern-plugin/lib/domain/mvu-visibility.js'
 
 // 真实 DOM 上的状态面板回归：展开、改字段、保存时只写当前楼层。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -177,6 +177,104 @@ test('保存后立即显示新档位，切换 JSON 或重新展开都不显示�
   await click(/MVU 变量/)
   assert.match(host.textContent, /🔒 熟练/)
   assert.doesNotMatch(host.textContent, /31|87|未知/)
+})
+
+async function conditionalPanel(t, mode) {
+  const initial = structuredClone(view)
+  const rules = initial.mvuVisibility = {
+    '/进度': mode,
+    '/备注': { mode: 'masked', revealWhen: { path: '/进度', atLeast: 60 } }
+  }
+  let state = initial.tavernHelper.messages[1].variables.stat_data = { 备注: '甲', 数量: 1, 进度: 31 }
+  const calls = []
+  const panel = await openPanel(t, args => {
+    calls.push(args)
+    state = restoreHiddenMvuStatData(args.variables.stat_data, state, rules, { lockHidden: true })
+    state.进度 = state.数量 >= 2 ? 87 : 31
+    return { updated: true, variables: { stat_data: maskMvuStatDataForEditor(state, rules) },
+      displayData: maskMvuStatDataForDisplay(state, rules) }
+  }, initial)
+  await panel.edit('2')
+  await panel.click(/^保存修改$/)
+  return { ...panel, calls, saved: () => state }
+}
+
+test('刷新前连续保存 JSON，公开条件依赖隐藏值时保留第二次修改', async t => {
+  const { host, edit, click, calls, saved } = await conditionalPanel(t, 'masked')
+  await click(/^JSON$/)
+  const json = () => JSON.parse(host.querySelector('textarea').value)
+  await edit(JSON.stringify({ ...json(), 备注: '乙', 进度: 999 }))
+  await click(/^保存修改$/)
+  assert.equal(calls[1].variableUpdate.before.备注, '甲')
+  assert.equal(calls[1].variables.stat_data.备注, '乙')
+  assert.equal(calls[1].variables.stat_data.进度, MVU_HIDDEN_SENTINEL)
+  assert.equal(saved().备注, '乙')
+  assert.deepEqual(json(), { 备注: '乙', 数量: 2, 进度: MVU_HIDDEN_SENTINEL })
+  await edit(JSON.stringify({ ...json(), 数量: 1 }))
+  await click(/^保存修改$/)
+  assert.deepEqual(json(), { 备注: MVU_HIDDEN_SENTINEL, 数量: 1, 进度: MVU_HIDDEN_SENTINEL })
+  await click(/^字段$/)
+  assert.equal(host.querySelectorAll('.dsh-mvu-hidden').length, 2)
+})
+
+test('控制字段未列出时，公开字段可编辑并能在字段与 JSON 间往返', async t => {
+  const { host, edit, click, saved } = await conditionalPanel(t, 'unlisted')
+  const first = () => host.querySelector('.dsh-mvu-field input').value
+  assert.equal(first(), '甲')
+  await edit('乙')
+  await click(/^JSON$/)
+  assert.deepEqual(JSON.parse(host.querySelector('textarea').value), { 备注: '乙', 数量: 2 })
+  await edit(JSON.stringify({ 备注: '丙', 数量: 2 }))
+  await click(/^字段$/)
+  assert.equal(first(), '丙')
+  await click(/^保存修改$/)
+  assert.equal(saved().备注, '丙')
+  assert.doesNotMatch(host.textContent, /进度|87/)
+})
+
+test('初次切换 JSON 保留公开值，控制条件变化后旧稿不能提交', async t => {
+  const initial = structuredClone(view)
+  initial.mvuVisibility = {
+    '/进度': 'unlisted',
+    '/备注': { mode: 'masked', revealWhen: { path: '/进度', atLeast: 60 } }
+  }
+  initial.tavernHelper.messages[1].variables.stat_data = { 备注: '甲', 数量: 2, 进度: 87 }
+  const calls = []
+  const { host, edit, click, render } = await openPanel(t, args => { calls.push(args); return { updated: true } }, initial)
+  await click(/^JSON$/)
+  const json = () => JSON.parse(host.querySelector('textarea').value)
+  assert.deepEqual(json(), { 备注: '甲', 数量: 2 })
+  await edit(JSON.stringify({ ...json(), 备注: '乙' }))
+  const newer = structuredClone(initial)
+  newer.tavernHelper.messages[1].variables.stat_data.进度 = 31
+  await render(newer)
+  await click(/^保存修改$/)
+  assert.equal(calls.length, 0)
+  await click(/^还原$/)
+  assert.deepEqual(json(), { 备注: MVU_HIDDEN_SENTINEL, 数量: 2 })
+})
+
+test('全部隐藏的数组项只读，与占位符相同的公开文本仍能编辑', async t => {
+  const initial = structuredClone(view)
+  const rules = initial.mvuVisibility = { '/清单/*/进度': 'unlisted' }
+  const state = initial.tavernHelper.messages[1].variables.stat_data = {
+    数量: 1, 文字: MVU_HIDDEN_SENTINEL, 清单: [{ 进度: 87 }]
+  }
+  const calls = []
+  const { host, edit, click } = await openPanel(t, args => {
+    calls.push(args)
+    const next = { ...args.variables.stat_data, 清单: state.清单 }
+    return { updated: true, variables: { stat_data: maskMvuStatDataForEditor(next, rules) },
+      displayData: maskMvuStatDataForDisplay(next, rules) }
+  }, initial)
+  assert.equal(host.querySelectorAll('.dsh-mvu-hidden').length, 1)
+  await edit('2')
+  await click(/^保存修改$/)
+  assert.equal(host.querySelectorAll('.dsh-mvu-hidden').length, 1)
+  await click(/^JSON$/)
+  await edit(JSON.stringify({ 数量: 2, 文字: '新值', 清单: [999] }))
+  await click(/^保存修改$/)
+  assert.deepEqual(calls[1].variables.stat_data, { 数量: 2, 文字: '新值', 清单: [MVU_HIDDEN_SENTINEL] })
 })
 
 for (const session of ['game', 'other']) test('保存期间视图更新，迟到回包不覆盖' + (session === 'game' ? '新版本' : '其他会话'), async t => {

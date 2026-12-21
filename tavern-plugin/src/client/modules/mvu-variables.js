@@ -33,9 +33,35 @@ function TavernMvuVariables(props) {
     return visibility && !source.displayData && typeof maskMvuStatDataForEditor === 'function'
       ? maskMvuStatDataForEditor(data, visibility) : data;
   }
+  // A saved projection may omit the input to revealWhen. Compare the two
+  // projections instead of testing the condition again on masked data.
+  function locked(value, display) {
+    return value === MVU_HIDDEN_SENTINEL && display !== value;
+  }
+  function hiddenField(path) {
+    const base = loadedRef.current;
+    if (!base || !base.display) return null;
+    const displayText = rawAtPath(base.display, path);
+    return locked(rawAtPath(base.data, path), displayText) ? { displayText } : null;
+  }
+  function parseDraft() {
+    const parsed = parseMvuStatData(jsonText);
+    function preserveLocks(data, base, display) {
+      if (!data || typeof data !== 'object' || !base || typeof base !== 'object') return;
+      for (const key of Object.keys(data)) {
+        if (!Object.hasOwn(base, key)) continue;
+        if (locked(base[key], display?.[key])) data[key] = MVU_HIDDEN_SENTINEL;
+        else preserveLocks(data[key], base[key], display?.[key]);
+      }
+    }
+    const base = loadedRef.current;
+    if (base && base.display) preserveLocks(parsed, base.data, base.display);
+    return parsed;
+  }
   function loadDraft(snapshot) {
     const data = mvuCloneJson(editorData(snapshot.floor));
-    loadedRef.current = { key: snapshot.key, revision: snapshot.revision, data };
+    const display = visibility && (snapshot.floor.displayData || maskMvuStatDataForDisplay(snapshot.floor.statData, visibility));
+    loadedRef.current = { key: snapshot.key, revision: snapshot.revision, data, display };
     setDraft(data);
     setJsonText(serializeMvuStatData(data));
     setDirty(false);
@@ -63,22 +89,17 @@ function TavernMvuVariables(props) {
       setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("mvuVariables.59745582", { p0: String(path.at(-1)) }) : ('不支持的变量名：' + String(path.at(-1)))));
       return;
     }
-    if (visibility && typeof describeMvuEditorNode === 'function' && describeMvuEditorNode(value, path, visibility, floor && floor.statData)) return;
+    if (hiddenField(path)) return;
     setDraft(function (current) { return mvuSetAtPath(current, path, value); });
     setDirty(true); setNotice(''); setError('');
   }
   function switchTab(next) {
     if (next === tab) return;
     if (next === 'fields') {
-      try {
-        const parsed = parseMvuStatData(jsonText);
-        setDraft(visibility && typeof maskMvuStatDataForEditor === 'function' && floor && floor.statData
-          ? maskMvuStatDataForEditor(restoreHiddenMvuStatData(parsed, floor.statData, visibility, { lockHidden: true }), visibility)
-          : parsed);
-      }
+      try { setDraft(parseDraft()); }
       catch (e) { setError(String(e.message || e)); return; }
     } else {
-      setJsonText(serializeMvuStatData(visibility && typeof maskMvuStatDataForEditor === 'function' ? maskMvuStatDataForEditor(draft, visibility) : draft));
+      setJsonText(serializeMvuStatData(draft));
     }
     setError(''); setTab(next);
   }
@@ -97,10 +118,10 @@ function TavernMvuVariables(props) {
     if (!matchesDraft(base, liveRef.current)) return staleDraft();
     let statData = draft;
     if (tab === 'json') {
-      try { statData = parseMvuStatData(jsonText); }
+      try { statData = parseDraft(); }
       catch (e) { setError(String(e.message || e)); return; }
     }
-    if (visibility && typeof restoreHiddenMvuStatData === 'function') {
+    if (visibility && !floor.displayData && typeof restoreHiddenMvuStatData === 'function') {
       statData = restoreHiddenMvuStatData(statData, floor.statData, visibility, { lockHidden: true });
     }
     setBusy(true); setError(''); setNotice('');
@@ -160,10 +181,7 @@ function TavernMvuVariables(props) {
 
   function node(value, path, label, depth) {
     const key = JSON.stringify(path);
-    const raw = visibility && rawAtPath(floor.statData, path);
-    const hiddenInfo = visibility && floor.displayData && raw === MVU_HIDDEN_SENTINEL
-      ? { displayText: rawAtPath(floor.displayData, path) }
-      : visibility && typeof describeMvuEditorNode === 'function' ? describeMvuEditorNode(raw, path, visibility, floor.statData) : null;
+    const hiddenInfo = hiddenField(path);
     if (hiddenInfo) {
       return h(InlineRow, { key: key, className: 'dsh-mvu-field', label: label },
         h('span', { className: 'dsh-mvu-hidden', title: (globalThis.__dshTavernT?.("mvuVariables.266a0695") ?? "隐藏属性，具体数值不可查看或直接修改") }, '🔒 ' + hiddenInfo.displayText));
