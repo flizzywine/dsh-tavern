@@ -1421,8 +1421,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-gal-toggle { display: inline-flex; align-items: center; gap: 4px; }
 .fork-gal-toggle.on { color: var(--fork-accent); }
 /* the opening floor's way into the stage for a card played there (stage views.cjs OpeningEntry) */
-.fork-gal-opening-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 8px 0; padding: 10px 12px; border-radius: var(--fork-radius); background: var(--fork-hover); color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
-.fork-gal-opening-entry > button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
 /* Effects quality (machine preference): low = dimmed sparkle with a slash */
 /* Background library */
 .fork-bg-tags { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -3755,18 +3753,13 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-pack-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 14px 16px 12px 20px; border-bottom: 1px solid var(--ap-border); }
 .ap-pack-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 17px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .ap-pack-head-tools { display: inline-flex; align-items: center; gap: 4px; }
-/* 画风 (asset-pack-style-ui.js): the head's quiet tag (a menu), one line in the 生图 tab, a background or a CG, the card's row. */
-.ap-pack-head > .fork-inline-anchor { flex: 0 1 auto; min-width: 0; max-width: 45%; }
-.ap-ui .ap-style-tag { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 2px 10px; border: 0; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-2); font: inherit; font-size: var(--fork-fs-meta); cursor: pointer; }
-.ap-ui .ap-style-tag:hover { color: var(--fork-ink); }
-.ap-ui .ap-style-tag:focus-visible, .ap-ui .ap-style-line-value:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.ap-style-tag-key { flex: none; color: var(--fork-ink-3); }
-.ap-style-tag-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 画风 (asset-pack-style-ui.js): one line in the 生图 tab, a background or a CG, the card's row; the pack's own is ⋯ › 画风. */
+.ap-ui .ap-style-line-value:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 .ap-style-line { display: flex; align-items: center; gap: 12px; min-height: 36px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .ap-ui .ap-style-line-value { display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 30px; padding: 0; border: 0; background: none; color: var(--fork-ink-2); font: inherit; text-align: left; cursor: pointer; }
 .ap-ui .ap-style-line-value:hover { color: var(--fork-ink); }
 .ap-style-said, .ap-gd-style-from { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; }
-@media (max-width: 600px) { .ap-pack-head > .fork-inline-anchor { max-width: 40%; } .ap-style-tag-key { display: none; } .ap-ui .ap-style-tag, .ap-ui .ap-style-line-value { min-height: 36px; } }
+@media (max-width: 600px) { .ap-ui .ap-style-line-value { min-height: 36px; } }
 /* 自动素材画风 (CardGenStyleSection: its own section of the card detail, beside 素材包, and a group of 舞台设置 › 自动素材): the
    title (help, reset icon) is said once in the section head; its rows are the three kinds of picture, each label with its menu
    right beside it (never pushed to the far edge). A kind on 卡片内置 is grey (the style it paints in, e.g. 三角机构); a kind on
@@ -3796,18 +3789,20 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
    tabs (and an idle 「更多」) stay in the layout only to be measured. */
 .ap-pack-kinds { position: relative; display: flex; flex: none; flex-wrap: nowrap; align-items: stretch; margin: 8px 14px 0; border-bottom: 1px solid var(--ap-border); }
 .ap-kind-tabs-line { display: flex; flex-wrap: nowrap; min-width: 0; }
-.ap-ui .ap-kind-tabs-line > button, .ap-ui button.ap-kind-more { flex: none; gap: 1px; min-height: 0; height: 36px; padding: 0 9px; border: 0; border-radius: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); }
-.ap-ui .ap-kind-tabs-line > button:hover:not(:disabled), .ap-ui button.ap-kind-more:hover:not(:disabled) { background: none; color: var(--fork-accent); }
+.ap-ui .ap-kind-tabs-line > button { flex: none; gap: 1px; min-height: 0; height: 36px; padding: 0 9px; border: 0; border-radius: 0; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); }
+.ap-ui .ap-kind-tabs-line > button:hover:not(:disabled) { background: none; color: var(--fork-accent); }
 .ap-ui .ap-kind-tabs-line > button[aria-selected=true] { color: var(--fork-accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--fork-accent); }
-.ap-ui .ap-kind-tabs-line > button:focus-visible, .ap-ui button.ap-kind-more:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
+.ap-ui .ap-kind-tabs-line > button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
 .ap-pack-kinds sup { align-self: flex-start; margin-top: 8px; font-size: 10px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
-.ap-ui .ap-kind-tabs-line > button[data-overflow], .ap-kind-more-anchor.is-idle { position: absolute; visibility: hidden; pointer-events: none; }
-.ap-ui button.ap-kind-more { gap: 2px; padding: 0 4px 0 9px; }
-.ap-kind-more .ap-glyph { width: 13px; height: 13px; }
-.ap-kind-more-anchor .ap-popover { min-width: 160px; }
+.ap-ui .ap-kind-tabs-line > button[data-overflow] { position: absolute; visibility: hidden; pointer-events: none; }
+/* the strip's one 「…」 (kinds that did not fit, then 新建<种类>) at its right end */
+.ap-pack-kinds > .ap-kind-more-anchor { display: flex; flex: none; align-items: center; margin-left: auto; }
+.ap-ui .ap-pack-kinds button.ap-kind-more { width: 32px; height: 32px; }
+.ap-kind-more-anchor .ap-popover { min-width: 170px; overflow-y: auto; }
+.ap-ui .ap-kind-menu .ap-kind-option > :is(.ap-kind-icon, .ap-glyph) { width: 15px; height: 15px; margin: 0; color: var(--fork-ink-2); }
 .ap-ui .ap-kind-option { gap: 10px; }
 .ap-kind-option b { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
-:root[data-dsh-motion="reduced"] .ap-ui .ap-kind-tabs-line > button, :root[data-dsh-motion="reduced"] .ap-ui button.ap-kind-more { transition: none; }
+:root[data-dsh-motion="reduced"] .ap-ui .ap-kind-tabs-line > button { transition: none; }
 .ap-pack-tools { display: flex; align-items: center; gap: 2px; padding: 8px 10px 8px 14px; }
 .ap-ui .ap-pack-tools button.ap-icon-button[data-on] { color: var(--fork-accent); }
 .ap-ui .ap-pack-tools button.ap-icon-button[aria-pressed=true], .ap-ui .ap-pack-tools button.ap-icon-button[aria-pressed=true]:hover:not(:disabled) { background: var(--fork-accent-soft); color: var(--fork-accent); }
@@ -4027,6 +4022,16 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 /* the entry name is the heading, edited in place (the shared inline edit look). */
 .ap-ui .ap-detail-title input.ap-title-input { flex: 1; min-width: 0; height: 36px; font-size: 19px; font-weight: 700; }
 .ap-detail-title .ap-inline-switch { flex: none; }
+/* TitleEdit: a title is plain text with a small ✎ after it; the ✎ turns it into the name field (owner 12-19: no box at rest).
+   The text and the field share one height and type size, so pressing ✎ moves nothing. */
+.ap-title { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 0; min-height: 36px; }
+.ap-title > .ap-title-text { flex: 0 1 auto; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fork-fs-title); font-weight: 700; line-height: 36px; }
+.ap-ui .ap-title > .ap-title-pencil { flex: none; color: var(--fork-ink-3); }
+.ap-ui .ap-title > .ap-title-pencil:hover, .ap-ui .ap-title > .ap-title-pencil:focus-visible { color: var(--fork-ink); }
+.ap-title.is-editing { flex-wrap: wrap; }
+.ap-title.is-editing > .ap-field-error { flex-basis: 100%; margin: 0; }
+@media (max-width: 600px) { .ap-ui .ap-title > .ap-title-pencil { width: 36px; height: 36px; } }
+.ap-detail-title.ap-subhead .ap-title-text { font-size: var(--fork-fs-title); font-weight: 600; }
 /* the name row leads the entry pane, above the preview / player. */
 .ap-detail-pane:not(.ap-style-detail) > .ap-detail-title:first-child { margin: 0 0 12px; }
 .ap-detail-pane:not(.ap-style-detail) > .ap-entry-fields { margin-top: 16px; }
@@ -6492,8 +6497,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
    the tab strip's text, the search box and the rows' faces share one left edge, and each row has room. */
 @media (min-width: 721px) { .ap-pack-cols[data-kind=figures] { grid-template-columns: 252px minmax(0, 1fr); } }
 .ap-pack-kinds { margin: 12px 8px 0; }
-.ap-ui .ap-kind-tabs-line > button, .ap-ui button.ap-kind-more { height: 38px; padding: 0 10px; font-size: var(--fork-fs-body); }
-.ap-ui button.ap-kind-more { gap: 3px; padding: 0 6px 0 10px; }
+.ap-ui .ap-kind-tabs-line > button { height: 38px; padding: 0 10px; font-size: var(--fork-fs-body); }
 .ap-pack-tools { gap: 4px; padding: 12px 12px 10px 16px; }
 .ap-ui .ap-pack-tools .ap-search > input { height: 34px; border-radius: 17px; }
 .ap-ui .ap-pack-tools button.ap-icon-button, .ap-ui .ap-pack-tools .ap-popover-anchor > button.ap-icon-button { flex: none; width: 32px; height: 32px; }
@@ -6506,7 +6510,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-item.is-figure .ap-item-name { flex: 1 1 auto; font-size: var(--fork-fs-body); }
 @media (max-width: 720px) {
   .ap-pack-kinds { margin: 8px 8px 0; }
-  .ap-ui .ap-kind-tabs-line > button, .ap-ui button.ap-kind-more { height: 44px; padding: 0 12px; font-size: 14.5px; }
+  .ap-ui .ap-kind-tabs-line > button { height: 44px; padding: 0 12px; font-size: 14.5px; }
+  .ap-ui .ap-pack-kinds button.ap-kind-more { width: 44px; height: 44px; }
   .ap-pack-tools { gap: 6px; padding: 12px 12px 10px 16px; }
   .ap-ui .ap-pack-tools .ap-search > input { height: 38px; border-radius: 19px; font-size: 14px; }
   .ap-ui .ap-pack-tools button.ap-icon-button, .ap-ui .ap-pack-tools .ap-popover-anchor > button.ap-icon-button { width: 38px; height: 38px; }
@@ -7466,18 +7471,19 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-head-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dsh-wbl-title { margin: 0; font-size: var(--fork-fs-title); font-weight: 700; color: var(--fork-ink); flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-wbl-head-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
-.dsh-wbl-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; }
-.dsh-wbl-pill.is-warn { background: color-mix(in srgb, var(--fork-warn, #b7791f) 16%, transparent); color: var(--fork-warn, #b7791f); border: 1px solid color-mix(in srgb, var(--fork-warn, #b7791f) 34%, transparent); }
-.ap-ui button.dsh-wbl-chip-btn { min-height: 26px; padding: 3px 10px; border: 1px solid var(--dsh-wbl-border); border-radius: var(--fork-radius, 8px); background: var(--fork-surface); color: var(--fork-ink-2); font-size: var(--fork-fs-meta, 12px); font-weight: 600; cursor: pointer; }
+.dsh-wbl-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: var(--fork-fs-meta); font-weight: 650; }
+.dsh-wbl-pill.is-warn { background: color-mix(in srgb, var(--fork-warn) 16%, var(--fk-current-bgSolid)); color: color-mix(in srgb, var(--fork-warn) 65%, var(--fork-ink)); border: 1px solid color-mix(in srgb, var(--fork-warn) 34%, transparent); }
+.ap-ui button.dsh-wbl-chip-btn { min-height: 26px; padding: 3px 10px; border: 1px solid var(--dsh-wbl-border); border-radius: var(--fork-radius, 8px); background: var(--fork-surface); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-weight: 600; cursor: pointer; }
 .ap-ui button.dsh-wbl-chip-btn:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
 .ap-ui button.dsh-wbl-chip-btn:disabled { color: var(--fk-current-fgDisabled); cursor: not-allowed; }
 
-.dsh-wbl-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 8px 11px; border-radius: var(--fork-radius, 9px); font-size: var(--fork-fs-meta, 12px); line-height: 1.5; border: 1px solid var(--dsh-wbl-border); background: var(--dsh-wbl-anchor-bg); color: var(--fork-ink-2); }
-.dsh-wbl-banner.is-warn { border-color: color-mix(in srgb, var(--fork-warn, #b7791f) 36%, transparent); background: color-mix(in srgb, var(--fork-warn, #b7791f) 11%, transparent); color: var(--fork-warn, #b7791f); }
-.ap-ui button.dsh-wbl-banner-close { flex: none; min-height: 0; border: 0; border-radius: 6px; padding: 3px 8px; background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; font-size: 11px; font-weight: 650; cursor: pointer; }
+.dsh-wbl-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 8px 11px; border-radius: var(--fork-radius, 9px); font-size: var(--fork-fs-meta); line-height: 1.5; border: 1px solid var(--dsh-wbl-border); background: var(--dsh-wbl-anchor-bg); color: var(--fork-ink-2); }
+.dsh-wbl-banner.is-warn { border-color: color-mix(in srgb, var(--fork-warn) 36%, transparent); background: color-mix(in srgb, var(--fork-warn) 11%, var(--fk-current-bgSolid)); color: color-mix(in srgb, var(--fork-warn) 65%, var(--fork-ink)); }
+.ap-ui button.dsh-wbl-banner-close { flex: none; min-height: 0; border: 0; border-radius: 6px; padding: 3px 8px; background: transparent; color: inherit; font-size: var(--fork-fs-meta); font-weight: 650; cursor: pointer; }
+.ap-ui button.dsh-wbl-banner-close:hover:not(:disabled) { background: var(--fork-hover); }
 
-.dsh-wbl-empty { padding: 28px 16px; text-align: center; border: 1px dashed var(--dsh-wbl-border-strong); border-radius: var(--fork-radius-lg, 12px); color: var(--fork-ink-2); font-size: var(--fork-fs-body, 13px); }
-.dsh-wbl-empty-sub { margin: 6px 0 0; font-size: var(--fork-fs-meta, 12px); color: var(--fork-ink-3); }
+.dsh-wbl-empty { padding: 28px 16px; text-align: center; border: 1px dashed var(--dsh-wbl-border-strong); border-radius: var(--fork-radius-lg, 12px); color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
+.dsh-wbl-empty-sub { margin: 6px 0 0; font-size: var(--fork-fs-meta); color: var(--fork-ink-3); }
 
 .dsh-wbl-overview { padding: 12px 14px 10px; margin-bottom: 12px; border: 1px solid var(--dsh-wbl-border); border-radius: var(--fork-radius-lg, 12px); background: var(--fork-surface); }
 .dsh-wbl-kpi-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 9px; }
@@ -7530,8 +7536,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-budget-meta { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fork-fs-meta); color: var(--fork-ink-3); }
 .dsh-wbl-budget-meta .is-danger { color: var(--fork-danger); font-weight: 650; }
 .dsh-wbl-budget-track { height: 5px; border-radius: 999px; background: var(--dsh-wbl-track); overflow: hidden; }
-.dsh-wbl-budget-fill { height: 100%; border-radius: 999px; background: var(--fork-warn, #b7791f); transition: width 0.26s var(--dsh-motion-ease-out), background 0.18s ease; }
-.dsh-wbl-budget-fill.is-over { background: var(--fork-danger, #d93025); }
+.dsh-wbl-budget-fill { height: 100%; border-radius: 999px; background: var(--fork-warn); transition: width 0.26s var(--dsh-motion-ease-out), background 0.18s ease; }
+.dsh-wbl-budget-fill.is-over { background: var(--fork-danger); }
 
 .dsh-wbl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .dsh-wbl-row { position: relative; display: grid; grid-template-columns: 22px minmax(112px, 164px) minmax(80px, 1fr) 48px 42px auto; align-items: center; gap: 8px; padding: 6px 8px 6px 4px; border: 1px solid var(--dsh-wbl-border); border-radius: var(--fork-radius, 10px); background: var(--fork-surface); user-select: none; -webkit-user-select: none; touch-action: pan-y; cursor: grab; transition: background 0.14s ease, border-color 0.14s ease; }
@@ -7547,8 +7553,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-row.is-just-landed { z-index: 3; animation: dshWblLandPulse 0.72s var(--dsh-motion-ease-out); }
 @keyframes dshWblLandPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fork-accent) 44%, transparent), 0 8px 20px color-mix(in srgb, var(--fork-accent) 20%, transparent); } 45% { box-shadow: 0 0 0 6px var(--fork-accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
-.dsh-wbl-move-badge { position: absolute; top: -10px; right: 10px; z-index: 5; padding: 2px 8px; border-radius: 999px; background: var(--fork-accent); color: #fff; font-size: 10.5px; font-weight: 700; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--fork-accent) 36%, transparent); animation: dshWblFloatBadge 1.75s var(--dsh-motion-ease-out) forwards; }
-@keyframes dshWblFloatBadge { 0% { opacity: 0; transform: translate3d(0, 7px, 0) scale(0.86); } 14% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.03); } 25% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } 78% { opacity: 1; transform: translate3d(0, -2px, 0) scale(1); } 100% { opacity: 0; transform: translate3d(0, -9px, 0) scale(0.95); } }
+.dsh-wbl-move-badge { position: absolute; top: -10px; right: 10px; z-index: 5; padding: 2px 8px; border-radius: 999px; background: var(--fork-accent-fill); color: var(--fork-on-accent); font-size: var(--fork-fs-meta); font-weight: 700; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--fork-accent) 36%, transparent); animation: dshWblFloatBadge 1.75s var(--dsh-motion-ease-out) forwards; }
+@keyframes dshWblFloatBadge { 0% { transform: translate3d(0, 7px, 0) scale(0.86); } 14% { transform: translate3d(0, 0, 0) scale(1.03); } 25% { transform: translate3d(0, 0, 0) scale(1); } 78% { transform: translate3d(0, -2px, 0) scale(1); } 100% { visibility: hidden; transform: translate3d(0, -9px, 0) scale(0.95); } }
 
 /* 拖柄与行内小按钮：覆盖 .ap-ui button 默认 30px 胶囊边框，保持干净克制 */
 .ap-ui button.dsh-wbl-handle, .dsh-wbl-drag-ghost button.dsh-wbl-handle { display: inline-flex; align-items: center; justify-content: center; width: 22px; min-width: 0; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); cursor: grab; touch-action: none; }
@@ -7569,8 +7575,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 
 .dsh-wbl-bar-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dsh-wbl-bar-track { flex: 1; height: 14px; border-radius: 5px; background: var(--dsh-wbl-track); overflow: hidden; }
-.dsh-wbl-bar-fill { box-sizing: border-box; height: 100%; min-width: 8px; border-radius: 4px; background: color-mix(in srgb, var(--wbl-book, var(--fork-accent)) 34%, transparent); border: 1px solid var(--wbl-book, var(--fork-accent)); transition: width 0.28s var(--dsh-motion-ease-out); }
-.dsh-wbl-row.is-dynamic .dsh-wbl-bar-fill { background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.34) 0 4px, transparent 4px 8px); }
+.dsh-wbl-bar-fill { box-sizing: border-box; height: 100%; min-width: 8px; border-radius: 4px; background: color-mix(in srgb, var(--wbl-book, var(--fork-accent)) 34%, var(--dsh-wbl-track)); border: 1px solid var(--wbl-book, var(--fork-accent)); transition: width 0.28s var(--dsh-motion-ease-out); }
+.dsh-wbl-row.is-dynamic .dsh-wbl-bar-fill { background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fork-surface) 28%, transparent) 0 4px, transparent 4px 8px); }
 
 .dsh-wbl-tok { text-align: right; font-size: var(--fork-fs-meta, 12px); font-weight: 650; color: var(--fork-ink); white-space: nowrap; }
 .dsh-wbl-order { text-align: right; font-size: 11px; color: var(--fork-ink-3); white-space: nowrap; }
@@ -7590,8 +7596,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 /* 快速内容预览弹窗（桌面端居中、移动端自然贴底） */
 .dsh-wbl-preview-modal { width: min(640px, 94vw); max-height: min(82vh, 720px); display: flex; flex-direction: column; }
 .dsh-wbl-preview-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.dsh-wbl-meta-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--dsh-wbl-border); background: var(--dsh-wbl-anchor-bg); color: var(--fork-ink-2); font-size: 11.5px; font-weight: 550; }
-.dsh-wbl-meta-pill.is-warn { background: color-mix(in srgb, var(--fork-warn, #b7791f) 14%, transparent); color: var(--fork-warn, #b7791f); border-color: color-mix(in srgb, var(--fork-warn, #b7791f) 32%, transparent); }
+.dsh-wbl-meta-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--dsh-wbl-border); background: var(--dsh-wbl-anchor-bg); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-weight: 550; }
+.dsh-wbl-meta-pill.is-warn { background: color-mix(in srgb, var(--fork-warn) 14%, var(--fk-current-bgSolid)); color: color-mix(in srgb, var(--fork-warn) 65%, var(--fork-ink)); border-color: color-mix(in srgb, var(--fork-warn) 32%, transparent); }
 .dsh-wbl-meta-pill.is-accent { background: var(--fork-accent-soft); color: var(--fork-accent); border-color: color-mix(in srgb, var(--fork-accent) 32%, transparent); }
 .dsh-wbl-meta-pill.is-danger { background: color-mix(in srgb, var(--fork-danger) 14%, var(--fk-current-bgSolid)); color: color-mix(in srgb, var(--fork-danger) 65%, var(--fork-ink)); border-color: color-mix(in srgb, var(--fork-danger) 32%, transparent); }
 .dsh-wbl-preview-keys { margin-bottom: 8px; font-size: var(--fork-fs-meta); color: var(--fork-ink-2); }

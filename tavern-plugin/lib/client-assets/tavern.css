@@ -6982,12 +6982,6 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 
 /* 素材库 新建条目: the kind strip's 「＋ 新建」, its kind menu, a tab's first row
    centred ＋ (.ap-item-add + .ap-item-new), the empty pack's kind buttons and an entry's empty picture / audio area. */
-.ap-pack-kinds > .ap-kind-new-anchor { display: flex; flex: none; align-items: stretch; margin-left: auto; }
-.ap-ui button.ap-kind-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { display: inline-flex; align-items: center; gap: 4px; min-height: 0; height: 36px; padding: 0 6px 0 10px; border: 0; border-radius: 0; background: none; color: var(--fork-accent); font-size: var(--fork-fs-body); font-weight: 400; white-space: nowrap; }
-.ap-ui button.ap-kind-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):hover:not(:disabled) { background: none; color: var(--fork-accent); text-decoration: underline; text-underline-offset: 3px; }
-.ap-ui button.ap-kind-new:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
-.ap-kind-new .ap-glyph { width: 13px; height: 13px; }
-.ap-kind-new-anchor .ap-popover { min-width: 170px; overflow-y: auto; }
 .ap-kind-menu .ap-kind-option { display: flex; align-items: center; gap: 10px; }
 .ap-kind-menu .ap-kind-option .ap-kind-icon { flex: none; width: 15px; height: 15px; margin: 0; color: var(--fork-accent); }
 .ap-ui button.ap-item-add.ap-item-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { justify-content: center; padding-left: 6px; padding-right: 6px; }
@@ -7011,7 +7005,6 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
 /* touch: a tab left under the last tap keeps its own colour; only the selected tab is accented. */
 @media (hover: none) { .ap-ui .ap-kind-tabs-line > button:hover:not(:disabled):not([aria-selected=true]) { color: var(--fork-ink); } }
 @media (max-width: 720px) {
-  .ap-ui button.ap-kind-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 44px; padding: 0 8px 0 12px; }
   .ap-new-kinds { padding: 20px 14px; }
   .ap-new-kinds-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ap-ui button.ap-media-drop-action:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { min-height: 36px; }
