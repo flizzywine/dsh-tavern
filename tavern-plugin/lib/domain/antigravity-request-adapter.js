@@ -929,6 +929,7 @@ function hydrateLineageMap(lineageFile) {
     const sentTailEntries = hydrateSentTailEntries(entry.sentTailEntries)
     sessions.set(key, {
       gen,
+      model: typeof entry.model === 'string' ? entry.model : '',
       historyHashes,
       lastSystemHash,
       lineageId,
@@ -950,6 +951,7 @@ function serializeLineageMap(state) {
       : undefined
     out[key] = {
       gen: entry.gen,
+      ...(entry.model ? { model: entry.model } : {}),
       historyHashes: entry.historyHashes,
       ...(entry.lastSystemHash ? { lastSystemHash: entry.lastSystemHash } : {}),
       ...(entry.lineageId ? { lineageId: entry.lineageId } : {}),
@@ -1630,6 +1632,7 @@ export function projectAntigravityRequest(
 
   const resolvedHome = resolveDshHome(dshHome || state?.dshHome)
   const rawSessionId = str(options.sessionId)
+  const currentModel = str(options.model)
   const purpose = options.purpose
   const nowMs = typeof now === 'function' ? Number(now()) || Date.now() : (Number.isFinite(now) ? now : Date.now())
 
@@ -1722,7 +1725,11 @@ export function projectAntigravityRequest(
     isToolLoopStep = isToolLoopStepRaw
     const existing = state.sessions.get(rawSessionId)
     if (isToolLoopStep && existing) {
-      lineageEntry = { ...existing, lastActivityAt: nowMs }
+      lineageEntry = {
+        ...existing,
+        ...(currentModel ? { model: currentModel } : {}),
+        lastActivityAt: nowMs,
+      }
       isFreshConversation = false
       rebaseReason = null
       historyHashCount = existing.historyHashes.length
@@ -1734,11 +1741,17 @@ export function projectAntigravityRequest(
       historyHashCount = historyHashes.length
       const hasPoisonedAssistant = lastAssistantIdx >= 0 && isAgySafetyBannerMessage(normalizedHistory[lastAssistantIdx])
       const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant
+      // Provider-side conversation state is model-scoped. Switching models must
+      // mint a new lineage so the new model receives the full story history.
+      const modelChanged = existing !== undefined
+        && currentModel !== ''
+        && str(existing.model) !== currentModel
       if (!existing) {
         const afterEviction = state.evicted instanceof Set && state.evicted.has(rawSessionId)
         const gen = forceNewLineage ? 1 : 0
         lineageEntry = {
           gen,
+          model: currentModel,
           historyHashes,
           lastSystemHash: undefined,
           lineageId: mintLineageId(state, gen),
@@ -1750,7 +1763,7 @@ export function projectAntigravityRequest(
         }
         isFreshConversation = true
         rebaseReason = hasExplicitRegenMarker ? 'regen' : hasPoisonedAssistant ? 'poisoned' : 'first'
-      } else if (!forceNewLineage && isMonotonicExtension(existing.historyHashes, historyHashes)) {
+      } else if (!forceNewLineage && !modelChanged && isMonotonicExtension(existing.historyHashes, historyHashes)) {
         const idleMs = existing.lastActivityAt > 0 ? Math.max(0, nowMs - existing.lastActivityAt) : 0
         const shouldIdleRebase = isTavernGame
           && !isBackgroundAgent
@@ -1765,6 +1778,7 @@ export function projectAntigravityRequest(
           const gen = existing.gen + 1
           lineageEntry = {
             gen,
+            model: currentModel || str(existing.model),
             historyHashes,
             lastSystemHash: undefined,
             lineageId: mintLineageId(state, gen),
@@ -1781,6 +1795,7 @@ export function projectAntigravityRequest(
           prevSentTailEntries = existing.sentTailEntries || {}
           lineageEntry = {
             gen: existing.gen,
+            model: currentModel || str(existing.model),
             historyHashes,
             lastSystemHash: existing.lastSystemHash,
             lineageId: existing.lineageId || mintLineageId(state, existing.gen),
@@ -1797,6 +1812,7 @@ export function projectAntigravityRequest(
         const gen = existing.gen + 1
         lineageEntry = {
           gen,
+          model: currentModel || str(existing.model),
           historyHashes,
           lastSystemHash: undefined,
           lineageId: mintLineageId(state, gen),
@@ -1807,7 +1823,13 @@ export function projectAntigravityRequest(
           sentTailEntries: {},
         }
         isFreshConversation = true
-        rebaseReason = hasExplicitRegenMarker ? 'regen' : hasPoisonedAssistant ? 'poisoned' : 'history-mutated'
+        rebaseReason = hasExplicitRegenMarker
+          ? 'regen'
+          : hasPoisonedAssistant
+            ? 'poisoned'
+            : modelChanged
+              ? 'model-changed'
+              : 'history-mutated'
       }
       rememberSession(state, rawSessionId, lineageEntry)
     }

@@ -172,6 +172,34 @@ test('never rewrites options.sessionId: a regenerated turn travels as agySession
   assert.ok(lineageSeq(t4Edited.agySessionLineage) > lineageSeq(t2Regen.agySessionLineage))
 })
 
+test('model switches mint a new lineage instead of reusing the previous model conversation', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const send = (model, messages) => projectAntigravityRequest({
+    provider: 'antigravity',
+    model,
+    sessionId: 'story-model-switch',
+    system: 'persona',
+    messages,
+  }, state)
+
+  const first = send('gemini-4-carbon', [msg('assistant', 'opening'), msg('user', 'u1')])
+  assert.equal(first.agySessionLineage, undefined)
+
+  const switched = send('claude-opus-5-5', [
+    msg('assistant', 'opening'), msg('user', 'u1'), msg('assistant', 'a1'), msg('user', 'u2'),
+  ])
+  assert.match(switched.agySessionLineage, /^g1-\d+$/)
+  assert.equal(getAntigravityCacheMeta(switched).rebaseReason, 'model-changed')
+  assert.equal(getAntigravityCacheMeta(switched).reusedSession, false)
+
+  const continued = send('claude-opus-5-5', [
+    msg('assistant', 'opening'), msg('user', 'u1'), msg('assistant', 'a1'),
+    msg('user', 'u2'), msg('assistant', 'a2'), msg('user', 'u3'),
+  ])
+  assert.equal(continued.agySessionLineage, switched.agySessionLineage)
+  assert.equal(getAntigravityCacheMeta(continued).reusedSession, true)
+})
+
 test('an LRU-evicted lineage never falls back to a colliding session key', () => {
   const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
   const send = (sessionId, text = 'hi') => projectAntigravityRequest({
