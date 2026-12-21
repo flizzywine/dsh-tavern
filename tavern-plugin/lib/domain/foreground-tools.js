@@ -3,6 +3,7 @@ export const LIST_LOREBOOK_TOOL = 'list_lorebook'
 export const GREP_LOREBOOK_TOOL = 'grep_lorebook'
 export const QUERY_LOREBOOK_TOOL = 'query_lorebook'
 export const USE_SKILL_TOOL = 'tavern_use_skill'
+export const READ_ATTACHMENT_TOOL = 'tavern_read_attachment'
 export const WORKBENCH_LOREBOOK_TOOL = 'tavern_lorebook'
 export const WORKBENCH_RUNTIME_TOOLS = Object.freeze(['tavern_read_runtime_health'])
 export const WORLDBOOK_ACCESS_TOOLS = Object.freeze(['read', LIST_LOREBOOK_TOOL, GREP_LOREBOOK_TOOL, READ_LOREBOOK_TOOL])

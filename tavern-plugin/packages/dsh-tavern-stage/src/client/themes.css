@@ -30,6 +30,53 @@
 .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here:active::after { transform: scale(.9); }
 @media (forced-colors: active) { .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { background: ButtonText; forced-color-adjust: none; } }
 :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::before, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { transition: none; }
+/* ---------- Opening panel (views.cjs OpeningEntry) ----------
+   The opening floor of a card played on the stage: the card's cover, its name, the greeting and one 进入舞台 / 回到舞台.
+   A stage surface in the chat (data-fk-context="stage-classic", its tokens), laid on the card's own cover blurred and
+   darkened, so every card reads in its own colours without per-card styling. It lays out by its own width (container
+   query): cover beside the text from 560px, above it (a banner fading into the text) below. One frame, no inner boxes. */
+.fork-gal-opening-entry { container-type: inline-size; position: relative; isolation: isolate; overflow: hidden; margin: 4px 0 8px; border-radius: 14px;
+  background: var(--fk-current-bg); color: var(--fk-current-fg); box-shadow: 0 0 0 1px var(--fk-current-border); }
+.fork-gal-opening-backdrop { position: absolute; inset: 0; z-index: -1; background: center / cover no-repeat; filter: blur(32px) saturate(1.15) brightness(.4); }
+.fork-gal-opening-backdrop::after { content: ""; position: absolute; inset: 0; background: var(--fk-current-veil); opacity: .5; }
+.fork-gal-opening-main { display: grid; grid-template-columns: minmax(0, 1fr); }
+.fork-gal-opening-cover { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: var(--fk-current-hover); }
+.fork-gal-opening-cover img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.fork-gal-opening-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, var(--fk-current-bg)); pointer-events: none; }
+.fork-gal-opening-text { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 20px; overflow-wrap: anywhere; }
+.fork-gal-opening-entry[data-cover] .fork-gal-opening-text { padding-top: 4px; }
+.fork-gal-opening-title { margin: 0; color: var(--fk-current-fg); font-size: calc(var(--fork-fs-title) * 1.45); font-weight: 700; line-height: 1.25; letter-spacing: .12em;
+  text-shadow: 0 2px 14px var(--fk-current-veil); }
+.fork-gal-opening-greeting { min-width: 0; color: var(--fk-current-fg); }
+.fork-gal-opening-greeting .dsh-tavern-story-body, .fork-gal-opening-greeting .mes { margin: 0; padding: 0; background: none; }
+.fork-gal-opening-greeting p:first-child { margin-top: 0; }
+.fork-gal-opening-greeting p:last-child { margin-bottom: 0; }
+.fork-gal-opening-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 4px; }
+.fork-gal-opening-enter { display: inline-flex; flex: 1 1 100%; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; min-height: 46px; padding: 0 28px; border: 0; border-radius: 999px;
+  background: var(--fk-current-fill); color: var(--fk-current-onAccent); font: inherit; font-size: var(--fork-fs-heading); font-weight: 700; letter-spacing: .12em; cursor: pointer;
+  box-shadow: 0 0 0 1px var(--fk-current-border) inset, 0 6px 24px color-mix(in srgb, var(--fk-current-accent) 30%, transparent);
+  transition: background-color var(--dsh-motion-dur-fast, 160ms) ease, box-shadow var(--dsh-motion-dur-fast, 160ms) ease, transform var(--dsh-motion-dur-fast, 160ms) ease; }
+.fork-gal-opening-enter:hover { background: var(--fk-current-accentHover); box-shadow: 0 0 0 1px var(--fk-current-border) inset, 0 6px 30px color-mix(in srgb, var(--fk-current-accent) 50%, transparent); }
+.fork-gal-opening-enter:active { transform: translateY(1px); }
+.fork-gal-opening-enter:focus-visible, .fork-gal-opening-read:focus-visible { outline: 2px solid var(--fk-current-accent); outline-offset: 3px; }
+.fork-gal-opening-read { min-height: 36px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: var(--fk-current-fgMuted); font: inherit; cursor: pointer;
+  transition: color var(--dsh-motion-dur-fast, 160ms) ease; }
+.fork-gal-opening-read::after { content: " ›"; }
+.fork-gal-opening-read[aria-expanded="true"]::after { content: " ‹"; }
+.fork-gal-opening-read:hover { color: var(--fk-current-fg); }
+.fork-gal-opening-notes { margin: 0 20px; padding: 6px 0 20px; border-top: 1px solid var(--fk-current-line); color: var(--fk-current-fg); overflow-wrap: anywhere; }
+.fork-gal-opening-notes h1, .fork-gal-opening-notes h2, .fork-gal-opening-notes h3 { color: var(--fk-current-fg); font-size: var(--fork-fs-heading); }
+.fork-gal-opening-notes blockquote { color: var(--fk-current-fgMuted); }
+@container (min-width: 560px) {
+  .fork-gal-opening-entry[data-cover] .fork-gal-opening-main { grid-template-columns: minmax(180px, 34%) minmax(0, 1fr); }
+  .fork-gal-opening-cover { aspect-ratio: 2 / 3; }
+  .fork-gal-opening-cover::after { background: linear-gradient(90deg, transparent 72%, var(--fk-current-veil)); }
+  .fork-gal-opening-text, .fork-gal-opening-entry[data-cover] .fork-gal-opening-text { justify-content: center; padding: 28px 30px; }
+  .fork-gal-opening-enter { flex: 0 0 auto; }
+}
+:root[data-dsh-motion="reduced"] .fork-gal-opening-enter, :root[data-dsh-motion="reduced"] .fork-gal-opening-read { transition: none; }
+:root[data-dsh-motion="reduced"] .fork-gal-opening-enter:active { transform: none; }
+@media (forced-colors: active) { .fork-gal-opening-enter { border: 1px solid ButtonText; } }
 .fork-bubble-hint, .fork-bubble-help p { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .fork-bubble-help summary { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
 .fork-bubble-help p { margin-top: 6px; }
@@ -94,8 +141,8 @@
 .fork-clip-track { position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--clip-progress, 0) * 100%); background: var(--mood-color); transition: width .1s linear; }
 /* ---------- Galgame stage ---------- */
 /* Keep fixed card popovers inside the viewport-sized stage portal, not in the host's scrollable overflow. */
-.fork-gal-mount { position: fixed; inset: 0; background: #000; z-index: 2147483000; contain: paint; }
-.fork-gal-handover { position: fixed; inset: 0; z-index: 2147483000; background: #000; }
+.fork-gal-mount { position: fixed; inset: 0; background: #000; z-index: var(--dsh-z-stage, 2147483000); isolation: isolate; contain: paint; }
+.fork-gal-handover { position: fixed; inset: 0; z-index: var(--dsh-z-stage, 2147483000); isolation: isolate; background: #000; }
 [data-fork-gal-stage] body { overflow: hidden; }
 /* the page under the stage is the stage's dark ground, not the host's white: a phone's rubber band or a toolbar settling a
    frame late never shows a white strip at the bottom */
@@ -493,13 +540,32 @@
     .fork-gal-stage > .fork-gal-choices.is-lease { bottom: min(anchor(--fork-gal-box bottom), anchor(--fork-gal-box-frame bottom, anchor(--fork-gal-box bottom))) !important; }
   }
 }
-/* A game's input turn that starts after a line (scene.input.since, the box given way) is a conversation opened afresh: its
-   menu stands where the stage's own menu stands in a story - on a desktop the skin's menu line (art.choices.center), else the
-   middle of the stage - not down in the box's place (owner 12-10, a walk map's talk: 「应该居中啊」, 「和普通舞台一样」). */
-.fork-gal-stage:has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { top: 50% !important; bottom: auto !important; transform: translate(-50%, -50%); }
+/* A HUD announcement's page (controller.cjs hudLine) gives the box way: a menu on it stands where the stage's own menu stands in
+   a story - on a desktop the skin's menu line (art.choices.center), else the middle of the stage. */
+.fork-gal-stage:has(> .fork-gal-box.is-yielding:not(.is-since)) > .fork-gal-choices.is-lease { top: 50% !important; bottom: auto !important; transform: translate(-50%, -50%); }
 @media (min-width: 641px) {
-  .fork-gal-stage[data-fk-skin-choices]:not(.is-film):has(> .fork-gal-box.is-yielding) > .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) - 16);
+  .fork-gal-stage[data-fk-skin-choices]:not(.is-film):has(> .fork-gal-box.is-yielding:not(.is-since)) > .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) - 16);
     top: round(var(--art-menu-y), var(--fk-step, 1px)) !important; max-height: var(--art-menu-room); transform: translate(-50%, -50%); }
+}
+/* A game's menu (is-lease) that sets the box's line aside keeps the box, empty (owner 12-19 「出这个选项或者自由输入栏的时候，
+   还是显示一下空的对话框吧，要不整个画面不平衡」): its frame (and its buttons) drawn, no words, no name, no face - where a skin's
+   drawn menu would hide the box on a desktop, and on a turn that starts after the line in the box (scene.input.since,
+   controller.cjs is-since) on every layout. The menu stands in the middle of the stage above the box, from the stage's top to
+   the box's highest drawn edge (owner 12-19 13:0x: 「排除对话框的位置」 is the right middle), whatever the skin's menu line.
+   A story's own menu on a skin still puts the box away as its art does (--gal-box-yield, above). */
+@media (min-width: 641px) {
+  .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-anchor="above-box"], .is-film):has(> .fork-gal-choices.is-lease:not([data-state="generating"], [data-hidden])) { --gal-box-empty: 1; }
+}
+.fork-gal-stage:has(> .fork-gal-box.is-since) { --gal-box-empty: 1; }
+@container style(--gal-box-empty: 1) {
+  .fork-gal-stage > .fork-gal-box { visibility: visible; }
+  .fork-gal-stage > .fork-gal-box > :not(.fork-gal-frame, .fork-skin-frame, .fork-gal-controls) { visibility: hidden; }
+  @supports (anchor-name: --a) {
+    .fork-gal-stage > .fork-gal-choices.is-lease { top: 0 !important; margin-block: auto; height: fit-content;
+      /* a skin's frame art that reaches far above the text (a whole-screen frame) counts only as far as 15% over the box, as the
+         HUD's bottom does; never more than three fifths up */
+      bottom: min(max(anchor(--fork-gal-box top), min(anchor(--fork-gal-box-frame top, anchor(--fork-gal-box top)), calc(anchor(--fork-gal-box top) + 15%))), 60%) !important; }
+  }
 }
 /* A single continuation after a HUD announcement replaces the announcement, not the skin's story menu.
    Centre the bar itself (no menu header padding) and leave the outer columns for the game's seats. */
@@ -4365,9 +4431,12 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-button:active > img { filter: brightness(.9); }
 .fork-gal-stage .fork-stage-skin-button:disabled { cursor: default; }
 /* a button that cannot act (skip at the round's end) shows its own disabled image (art.buttons.*.disabled, data-off-art:
-   the key cap keeps its ink too); without one the image is dimmed. */
+   the key cap keeps its ink too); without one the image is dimmed by --fk-art-dim: drawn art over the scene keeps its
+   shape and material, an older, duller and darker metal, never faded toward the panel surface as --fk-current-dim does for flat
+   controls (owner 12-17「即使现在不能skip播放，也别让按钮隐藏啊」; fork-ui-standard checks its floor). */
+.fork-gal-stage { --fk-art-dim: sepia(.3) saturate(.6) brightness(.8) contrast(1.15); }
 .fork-gal-stage .fork-stage-skin-button:disabled:not([data-off-art]) > img,
-.fork-gal-stage .fork-stage-skin-button:disabled[data-off-art] > img.fork-stage-skin-phone { filter: var(--fk-current-dim, grayscale(1)); }
+.fork-gal-stage .fork-stage-skin-button:disabled[data-off-art] > img.fork-stage-skin-phone { filter: var(--fk-art-dim); }
 .fork-gal-stage .fork-stage-skin-button:focus-visible { outline: 2px solid var(--gal-ui-accent); outline-offset: 2px; border-radius: 6px; }
 /* Key hints (art.buttons.*.hint P5「右下提示改键盘快捷键」, then「LOG 那行要左对齐」): the row is the
    action's real key (the stage's binding table) on a key cap in the textbox paint - fg face, bg ink and rim - and the ui
@@ -4387,7 +4456,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   background: var(--gal-skin-fg); color: var(--gal-skin-bg); font: 400 calc(var(--art-hint-h) * .48 * var(--art-ub)) / 1 var(--gal-ui-title-font); letter-spacing: .02em; white-space: nowrap; }
 .fork-gal-stage .fork-stage-skin-button:hover > .fork-stage-skin-key { filter: brightness(1.06); }
 .fork-gal-stage .fork-stage-skin-button:active > .fork-stage-skin-key { filter: brightness(.9); }
-.fork-gal-stage .fork-stage-skin-button:disabled:not([data-off-art]) > .fork-stage-skin-key { filter: var(--fk-current-dim, grayscale(1)); }
+.fork-gal-stage .fork-stage-skin-button:disabled:not([data-off-art]) > .fork-stage-skin-key { filter: var(--fk-art-dim); }
 .fork-gal-stage:is(.is-menu, .is-backlog, .is-config, .is-ui-hidden) .fork-stage-skin-buttons { visibility: hidden; }
 /* art menu tray (art.menu.tray): the menu is a tray under the MENU tab over the scene as it was - the box and choices stay
    drawn (inert under the menu), the drawn buttons stay above the menu layer (MENU lit, a second press closes it). Wide only. */
@@ -4400,6 +4469,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-stage-skin-button[aria-pressed="true"]:not([data-on-art]) { animation: fork-stage-skin-pressed .9s ease-in-out infinite alternate; }
 .fork-gal-stage[data-reduced-motion] .fork-stage-skin-button[aria-pressed="true"]:not([data-on-art]) { animation: none; filter: brightness(.74); }
 @keyframes fork-stage-skin-pressed { from { filter: brightness(.92); } to { filter: brightness(.66); } }
+/* pressed with a hover image but no on image (a card page button while its page is open, art.pages): its glow stays lit,
+   steady, instead of the darkening pulse that reads as disabled. */
+.fork-gal-stage .fork-stage-skin-button[data-hover-art][aria-pressed="true"]:not([data-on-art]) { animation: none; filter: none; }
+.fork-gal-stage .fork-stage-skin-button[data-hover-art][aria-pressed="true"]:not([data-on-art]) > img.fork-stage-skin-hover { opacity: 1; }
 /* A button's tint mask (art.buttons.*.tint, e.g. a SKIP frame): while the stage carries a speaker
    colour (the root's data-speaker-tint / --speaker-tint, gal-stage.js) the masked part is drawn again over it in
    luminosity blend, as the box trim (art.textbox.tint). An explicit selection colours only its own MENU, never the stage. */
@@ -4413,7 +4486,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:hover::after { filter: brightness(1.06); }
 .fork-gal-stage:not(.is-film) .fork-stage-skin-button[data-menu-tint]:active::after,
 .fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:active::after { filter: brightness(.9); }
-.fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:disabled::after { filter: var(--fk-current-dim, grayscale(1)); }
+.fork-gal-stage[data-fk-skin-art-tint][data-speaker-tint]:not(.is-film) .fork-stage-skin-button[data-tint]:disabled::after { filter: var(--fk-art-dim); }
 /* With drawn buttons in the corners the revealed top bar (stage top bar reveal) is one centred row between them; the folded menu
    control stands under the lowest right-hand button (the original has nothing there). The runtime notices start under the
    menu control, and never above the bar's own bottom: a narrow phone wraps the centred row to a second line (its ✕ there),
@@ -4424,8 +4497,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-bare) .fork-gal-topbar > .fork-gal-notices { top: max(calc(100% + 4px), calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 16px + var(--art-fold))); }
 /* A drawn menu button (art.buttons.menu) is the menu control: the fold steps aside and the notices start under the lowest
    top right-hand button (the menu when it hangs there; under SKIP when it stands in the left column, as a PAUSE button). */
-.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-full) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
-.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-full) .fork-gal-topbar > .fork-gal-notices { top: max(calc(100% + 4px), calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px)); }
+.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-bare) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
+.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-bare) .fork-gal-topbar > .fork-gal-notices { top: max(calc(100% + 4px), calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px)); }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-buttons]:not(.is-film) .fork-gal-box.is-auto:not(.is-skipping)::after { content: none; }
 /* A game's whole-stage screen (is-lease-full) draws the skin's menu button alone (controller leaseSkinMenu), so it is laid out as
    reading is: the fold steps aside for it. A skin without one leaves the screen bare (is-lease-bare): its plain top bar carries
@@ -5461,7 +5534,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     --mode-x: var(--mode-plain-x); --mode-y: var(--mode-plain-y); --mode-roll: var(--mode-plain-roll);
     position: absolute; inset: auto; left: calc(50% + (var(--mode-x) - var(--art-screen-w) / 2) * var(--art-u)); top: calc(50% + var(--fk-area-t) / 2 + (var(--mode-y) - var(--art-screen) / 2) * var(--art-u));
     display: block; box-sizing: content-box; width: calc(var(--mode-width) * var(--art-u)); height: auto; min-height: 0; max-height: none; margin: 0; padding: 0;
-    transform: translate(-50%, -50%) rotate(var(--mode-roll)); background: none; box-shadow: none; border: 0; border-radius: 0; clip-path: none; filter: none; }
+    transform-origin: center; transform: translate(-50%, -50%) rotate(var(--mode-roll)); background: none; box-shadow: none; border: 0; border-radius: 0; clip-path: none; filter: none; }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-mode-layout="statement"]:not(.is-film) .fork-gal-box[data-speaker-side="left"] { --mode-x: var(--mode-left-x); --mode-y: var(--mode-left-y); --mode-roll: var(--mode-left-roll); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-mode-layout="statement"]:not(.is-film) .fork-gal-box[data-speaker-side="center"] { --mode-x: var(--mode-center-x); --mode-y: var(--mode-center-y); --mode-roll: var(--mode-center-roll); }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-mode-layout="statement"]:not(.is-film) .fork-gal-box[data-speaker-side="right"] { --mode-x: var(--mode-right-x); --mode-y: var(--mode-right-y); --mode-roll: var(--mode-right-roll); }

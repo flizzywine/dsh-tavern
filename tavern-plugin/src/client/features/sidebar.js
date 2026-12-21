@@ -1,5 +1,4 @@
 		function createTavernShellFeatureModule() {
-		// @include modules/host-compatibility.js
 		// @include modules/auto-open-tabs.js
 		// Entering a game opens its settings and status tabs (the 「进入游戏时打开酒馆状态」 setting, on by default).
 		// Only a switch to another game reopens them: readiness flickers while the session list refreshes
@@ -902,7 +901,7 @@
 			async function loadWorldBookInitialResources() {
 				const response = await call("listWorldBooks");
 				return (response.standalone || []).concat(response.embedded || []).map(function (item) {
-					return { kind: "worldbook", path: item.kind === "card" ? item.cardPath : item.path, title: item.name, detail: item.kind === "card" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.99d1f5d3", { p0: item.cardName }) : ("人物卡内置 · " + item.cardName)) : (globalThis.__dshTavernT?.("common.e1810e12") ?? "独立世界书") };
+					return { kind: "worldbook", path: item.kind === "card" ? item.cardPath : item.path, title: item.name, detail: worldBookSourceLabel(item) };
 				});
 			}
 			async function loadPresetInitialResources() {
@@ -1150,6 +1149,7 @@
 			}
 			async function readChatImportFile(file) {
 				if (file.size > 24 * 1024 * 1024) throw new Error((globalThis.__dshTavernT?.("sidebar.47969a59") ?? "聊天文件最大支持 24 MiB"));
+				if (typeof file.arrayBuffer === "function") return decodeTextResource(await file.arrayBuffer());
 				return await file.text();
 			}
 			// 多份记录共用这张人物卡，各自沿用原有称呼，预览合并成一次确认。
@@ -2212,7 +2212,7 @@
 					items.length ? items.map(function (item) {
 						const key = item.kind + ":" + item.path;
 						const selected = !!selectedInitialResources[key];
-						return h("button", { key: item.kind + ":" + item.path, className: "dsh-tavern-card-pick" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false", disabled: busy, onClick: function () { toggleInitialResource(item); } }, h("b", null, (selected ? "✓ " : "") + item.title), h("span", null, item.detail || (item.chapterCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f7ef5c28", { p0: item.chapterCount }) : ("共 " + item.chapterCount + " 章")) : (item.sourceChars ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8c2f619b", { p0: item.sourceChars.toLocaleString("zh-CN") }) : (item.sourceChars.toLocaleString("zh-CN") + " 字")) : (globalThis.__dshTavernT?.("sidebar.b71aaef7") ?? "可作为人物卡参考资料")))));
+						return h("button", { key: item.kind + ":" + item.path, className: "dsh-tavern-card-pick" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false", disabled: busy, onClick: function () { toggleInitialResource(item); } }, h("b", null, (selected ? "✓ " : "") + item.title), h("span", null, item.detail || (item.kind !== "source" ? "" : item.chapterCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f7ef5c28", { p0: item.chapterCount }) : ("共 " + item.chapterCount + " 章")) : (item.sourceChars ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8c2f619b", { p0: item.sourceChars.toLocaleString("zh-CN") }) : (item.sourceChars.toLocaleString("zh-CN") + " 字")) : (globalThis.__dshTavernT?.("sidebar.b71aaef7") ?? "可作为人物卡参考资料")))));
 					}) : h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("common.5dbd0154") ?? "暂无") })
 				);
 			}
@@ -2515,6 +2515,7 @@
 					}, aboutButtonLabel))
 				: h("div", {
 					className: "dsh-tavern-update",
+					"data-tavern-update-host": updateStatus.host,
 					onDragOver: function (event) { if (offlineImportAllowed) event.preventDefault(); },
 					onDrop: function (event) {
 						event.preventDefault();

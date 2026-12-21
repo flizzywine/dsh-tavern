@@ -7,6 +7,49 @@ import {modelCall} from './helpers/director-model-call.mjs'
 import {directorPromptData} from './fixtures/asset-packs/prompt.mjs'
 import {createBackgroundNativeRuntime} from './fixtures/background-native-runtime.mjs'
 
+import {createModelSlotRuntime} from '../tavern-plugin/lib/domain/model-slot-runtime.js'
+import {bubbleInjection, bubbleInstructionPreview, normalizeBubbleConfig} from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
+import {createStageHandlers} from '../tavern-plugin/packages/dsh-tavern-stage/lib/rpc.js'
+
+test('director preview and refresh resolve the same slot as execution without changing the story prompt', async t => {
+  const story = {provider:'fake', model:'story'}, director = {provider:'fake', model:'director'}
+  const settings = {}
+  const {resolveSlot} = createModelSlotRuntime({readTavernSettings:async () => settings,
+    backgroundConfigForSession:async () => ({}), modelSelection:() => story})
+  const selection = chat => resolveSlot('dsh.stage','director',chat.sessionId,{id:'director',fallback:'foreground'})
+  const f = await fixture(request => modelCall(request,{name:'stage_update',arguments:answer}), {selection})
+  t.after(() => f.dispose())
+  const config = normalizeBubbleConfig({enabled:true}), args = {sessionId:f.read().sessionId}
+  const rpc = createStageHandlers({assetRuntime:f.assets, stageDirector:f.director, chatForSession:f.read, str:String,
+    dialogueBubbles:{read:() => config, snapshot:() => ({config})}, assetEngineSettings:f.engineSettings,
+    requestPerformance:{stage:(_,run) => run()}, readStageChat:{view:f.read},
+    readBubbleTitleChat:chat => ({...chat, requestMode:'sillytavern'}), readDialogueBubblePlacement:() => null,
+    dialogueBubblePresets:{list:() => []}, bubbleInjection, bubbleInstructionPreview})
+  const {injection} = await rpc.getDialogueBubbles(args)
+  assert.ok(injection.some(part => part.key === 'format' && part.text && part.tokens > 0))
+  const first = await rpc.previewStageDirectorPrompt(args)
+  assert.deepEqual(first.selection,story)
+  assert.ok(first.system && first.messages.length && first.tools.length)
+  settings.modModels = {'dsh.stage':{director}}
+  const refreshed = await rpc.previewStageDirectorPrompt(args)
+  assert.deepEqual(refreshed.selection,director)
+  assert.ok(refreshed.sections.length)
+  assert.deepEqual((await rpc.getDialogueBubbles(args)).injection,injection)
+  assert.equal(f.calls.length,0)
+  await f.director.get(f.read(),1)
+  await f.director.drain()
+  assert.deepEqual(f.calls.map(call => call.selection),[director])
+})
+
+test('background slots follow global defaults only for games without their own model set', async () => {
+  const story = {provider:'fake', model:'story'}, background = {provider:'fake', model:'background'}
+  const {resolveSlot} = createModelSlotRuntime({readTavernSettings:async () => ({defaultBackgroundModel:background}),
+    backgroundConfigForSession:async id => id === 'legacy' ? {} : {modelSetVersion:1}, modelSelection:() => story})
+  const resolve = id => resolveSlot('sample','scene',id,{id:'scene',fallback:'background'})
+  assert.deepEqual(await resolve('legacy'),background)
+  assert.deepEqual(await resolve('independent'),story)
+})
+
 const text = Array.from({length:7}, (_, i) => `Synthetic paragraph ${i + 1}.`).join('\n\n')
 
 test('the windows of one round share one conversation, closed once the round settles; the next round opens its own', async t => {

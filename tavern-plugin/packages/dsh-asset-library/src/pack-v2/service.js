@@ -28,7 +28,7 @@ const CARD_URL_DEADLINE_MS = 20 * 60000
 import { assertPublicPackChain } from './public-export.js'
 import { createSimpleSprite } from './simple-sprite.js'
 import { cardMaterialPack, cardMaterialProjection } from './card-material.js'
-import { trimAuthoringImages, retireFigureBundles } from './image-closure.js'
+import { trimAuthoringImages } from './image-closure.js'
 import { applyStateImageMapping, retainPublishedStateImages } from './state-images.js'
 import {applyResolutionWrites} from './resolution-write.js'
 import { removeFigureEmotion } from './remove-figure-emotion.js'
@@ -1377,7 +1377,6 @@ export function createAssetPackService(options) {
           }
         }
         trimAuthoringImages(left, leftFiles, source.figures)
-        retireFigureBundles(left, leftFiles, goneFigures.map(id => source.figures[id]), keptFigures)
         await sealPack(left, leftFiles, source, new Map())
         const rest = await install(await verify(left, leftFiles, source, true), source)
         return {packId, revision:target.snapshot.revision, sourceRevision:rest.snapshot.revision, moved:moved.map(({kind, fromId}) => ({kind, id:fromId}))}
@@ -1628,7 +1627,6 @@ export function createAssetPackService(options) {
         check(manifest.figures.includes(input.figureId), '$.figureId', 'Figure missing', 'ASSET_UNAVAILABLE')
         manifest.figures = manifest.figures.filter(id => id !== input.figureId); files.delete(`figures/${input.figureId}.json`)
         trimAuthoringImages(manifest, files, before.figures)
-        retireFigureBundles(manifest, files, [before.figures[input.figureId]], manifest.figures.map(id => before.figures[id]))
       })
     },
     resolveAssets:({refs}) => readRun(refs.map(ref => { validateAssetRef(ref); return ref.packId }), async () => {

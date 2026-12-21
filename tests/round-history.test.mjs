@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
+import { projectPluginReply, projectReplyHistory } from '../tavern-plugin/lib/domain/reply-presentation.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
@@ -141,6 +142,63 @@ test('failed foreground resume leaves rollback data intact and permits retry', a
   h.options.sessions.getSession=()=>h.session
   await history.rollback('session','chat',2)
   assert.equal(h.chat.messages.length,1)
+})
+
+test('regeneration reports a removed Chat on the pre-generation reread and releases its lock', async () => {
+  const h = harness({ checkpoint: true })
+  const read = h.options.chats.read
+  let missing = true, inSource = false
+  h.options.chats.read = async () => missing && inSource ? undefined : read()
+  h.options.trace = { stage: async (name, run) => {
+    inSource = name === 'regen.source'
+    try { return await run() } finally { inSource = false }
+  } }
+  const history = h.create()
+  await assert.rejects(history.regenerate('chat', '', 'session'), { message: '聊天不存在: chat' })
+  assert.ok(!h.calls.includes('followup'))
+  missing = false
+  assert.match((await history.regenerate('chat', '', 'session')).messages.at(-1).text, /新正文/)
+})
+
+test('a regeneration awaiting its agent excludes failed-tail rollback and undo', async () => {
+  const h = harness({ checkpoint: true })
+  const entered = Promise.withResolvers(), proceed = Promise.withResolvers()
+  h.options.sessions.acquire = async () => {
+    entered.resolve()
+    await proceed.promise
+    return { agent: h.agent, async dispose() {} }
+  }
+  const history = h.create()
+  const regen = history.regenerate('chat', '', 'session')
+  await entered.promise
+  try {
+    await assert.rejects(history.rollback('session', 'chat', 2, { failedTailOnly: true }), /正在重新生成/)
+    await assert.rejects(history.undoRollback('session', 'chat'), /正在重新生成/)
+  } finally { proceed.resolve(); await regen }
+})
+
+test('Chat-backed regeneration uses Chat ownership when native replacement is disabled', async () => {
+  const h = harness({ checkpoint: true })
+  h.options.chatBackedPlay = true
+  h.options.sessionPatch = { replacementAllowed: () => false, blockReason: () => 'native patch disabled' }
+  const result = await h.create().regenerate('chat', '', 'session')
+  assert.match(result.messages.at(-1).text, /新正文/)
+  h.options.chatBackedPlay = false
+  await assert.rejects(h.create().regenerate('chat', '', 'session'), /native patch disabled/)
+})
+
+for (const projected of [false, true]) test('插件切回原生重生成后，正文随当前显示正则更新，原插件投影=' + projected, async () => {
+  const h = harness({ checkpoint: true, replyText: '50G' })
+  const rule = { findRegex: '50G', replaceString: '50 金币', placement: [2], markdownOnly: true }
+  Object.assign(h.chat.messages.at(-1), { bodyRegenerationProcessed: true,
+    ...(projected ? { bodyHostRegexApplied: true, bodyPluginProjection: true } : {}) })
+  h.options.prepareRegenerationReply = ({ text, hostRegex }) => projectPluginReply(text, { hostRegex, regexScripts: [rule] })
+
+  await h.create().regenerate('chat', '', 'session')
+  const display = script => projectReplyHistory(h.chat.messages, { regexScripts: [script] }).projections.at(-1).text
+  assert.equal(display(rule), '50 金币')
+  assert.equal(display({ ...rule, replaceString: '50 枚金币' }), '50 枚金币')
+  assert.equal(h.chat.messages.at(-1).text, '50G')
 })
 
 for (const checkpoint of [false, true]) test('重新生成复用完整快照并拆分模型与本地阶段，checkpoint=' + checkpoint, async () => {
@@ -1297,4 +1355,25 @@ test('读取 checkpoint 历史版本遇到存储损坏等非缺失错误时拒�
     h.create().regenerate('chat', '', 'session'),
     { code: 'CHAT_STORAGE_DAMAGED' }
   )
+})
+
+test('重生成沿用已确认行动与付款前变量，回退删除该行动', async () => {
+  const h = harness({ checkpoint: true, journal: true })
+  h.chat.mvu = { enabled: true, owner: 'official' }
+  const action = { owner: 'shop', name: 'buy', requestId: 'receipt', data: { price: 3 }, prompt: '已付三元' }
+  Object.assign(h.chat.messages[1], { playerActionId: 'receipt', variables: [{ stat_data: { balance: 10 } }] })
+  Object.assign(h.chat.messages[2], { playerAction: action, variables: [{ stat_data: { balance: 7 } }] })
+  const prepare = h.options.prepareRegenerationFrame
+  h.options.prepareRegenerationFrame = input => {
+    assert.deepEqual(input.replayAction, action)
+    return prepare(input)
+  }
+  const result = await h.create().regenerate('chat', '', 'session')
+  assert.equal(result.messages.length, 3)
+  assert.deepEqual(result.messages.at(-1).playerAction, action)
+  assert.equal(result.messages.at(-1).variables[0].stat_data.balance, 10)
+  const rolled = await h.create().rollback('session', 'chat')
+  assert.equal(rolled.messages.some(row => row.playerAction || row.playerActionId), false)
+  await h.create().undoRollback("session", "chat")
+  assert.deepEqual(h.chat.messages.at(-1).playerAction, action)
 })

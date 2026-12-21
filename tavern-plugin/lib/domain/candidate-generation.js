@@ -8,6 +8,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { buildGuideRequest } from './turn-guides.js'
 import { prompt } from '../prompt-catalog.js'
 import { promptSection } from './prompt-section.js'
+import { assistantResultForTurn } from './session-turn-result.js'
+import { mvuStatusConfirmed } from './status-view-declaration.js'
+import { verifiedWidgetSnapshot } from './widget-variable-transaction.js'
 
 // Prompt prose source: task-specific additions.
 const TASK_PROMPT_PROSE = Object.freeze({
@@ -762,6 +765,22 @@ export function createCandidateGenerator(options) {
     if (!chat) throw new Error('聊天不存在')
     const mode = chat.mode || 'story'
     if (mode === 'card') throw new Error('卡片模式不生成剧情候选项')
+    const reply = chat.messages?.findLast(message => message.role === 'assistant')
+    const turn = Number(reply?.turn) || 0
+    // Read the selected swipe from the same post-settlement Chat as the candidate body.
+    // The requested ID can be a Chat row UID or a native reply ID (auto generation).
+    let settledReply = null
+    if (turn > 0 && !chat.regenInProgress && !reply.placeholder && !reply.regenerationDiscarded
+      && !isHiddenHistoryMessage(reply) && (mvuStatusConfirmed(reply) || (reply.greeting && verifiedWidgetSnapshot(chat, reply)))) {
+      const messageId = str(input.messageId)
+      const swipeId = Number(reply.swipeId) || 0
+      const variables = reply.variables?.[swipeId]
+      if (variables && messageId && (messageId === str(reply.messageUid || reply.id)
+        || messageId === assistantResultForTurn(options.sessionFor?.(input.sessionId), turn)?.event?.data?.message?.id)) {
+        const textVersion = await options.replyTextVersion?.(input.sessionId, turn).catch(() => null)
+        settledReply = { messageId, swipeId, variables, textVersion }
+      }
+    }
     const expectedTimeline = { branchId: str(chat.timeline?.branchId), revision: Number(chat.timeline?.revision) || 0 }
     const cardPath = str(chat.cardPath || chat.cardId)
     const card = await store.readCard(cardPath, chat)
@@ -808,8 +827,7 @@ export function createCandidateGenerator(options) {
     if (scriptMode) {
       if (chat.macroState?.userName) request += `玩家是${chat.macroState.userName}，如有改名，以最新正文为准。`
     } else {
-      request = PROMPT_PROSE.p001 + TASK_PROMPT_PROSE.p006 +
-        (chat.messages?.findLast(message => message.role === 'assistant')?.turn || 0) + TASK_PROMPT_PROSE.p007
+      request = PROMPT_PROSE.p001 + TASK_PROMPT_PROSE.p006 + turn + TASK_PROMPT_PROSE.p007
       if (chat.macroState?.userName) request += TASK_PROMPT_PROSE.p008 + chat.macroState.userName + TASK_PROMPT_PROSE.p009
       if (previousChoices.length > 0) {
         request += TASK_PROMPT_PROSE.p010 + previousChoices.map(item => '- ' + item).join('\n')
@@ -855,7 +873,8 @@ export function createCandidateGenerator(options) {
       preparedWorldbook,
       sessionId: input.sessionId,
       task: 'candidate',
-      turn: Number(chat.messages?.findLast(message => message.role === 'assistant')?.turn) || 0,
+      turn,
+      settledReply,
       selection,
       temperature: previousChoices.length > 0 ? 0.95 : 0.8,
       system: context.taskText,
@@ -1117,8 +1136,13 @@ export function createCandidateGenerator(options) {
     return !saved && Number(chat.regeneratedDshTurns?.[String(savedTurn)]) === askedTurn
   }
 
+  const CANDIDATE_FIND_HEADER_FIELDS = ['mode', 'regenInProgress', 'candidates', 'regeneratedDshTurns', 'timeline.operations']
+
   async function find(input) {
-    const chat = await (store.stateForSession || store.chatForSession)(input.sessionId)
+    // 仅读取候选项与匹配校验所需的 5 个窄头字段，避免每次切换会话走 readSessionState 全历史扫描。
+    const chat = typeof store.headerForSession === 'function'
+      ? await store.headerForSession(input.sessionId, CANDIDATE_FIND_HEADER_FIELDS)
+      : await (store.stateForSession || store.chatForSession)(input.sessionId)
     if (chat === undefined || chat.candidates === null || typeof chat.candidates !== 'object') return null
     const asked = str(input.messageId)
     const savedId = str(chat.candidates.messageId)

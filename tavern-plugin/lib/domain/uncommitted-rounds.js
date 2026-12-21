@@ -18,25 +18,21 @@ export function uncommittedRounds(session, header = {}) {
   const committed = Object.keys(commits).map(Number).filter(Number.isSafeInteger)
   // Legacy saves without commit records cannot be judged: leave them alone.
   if (!committed.length) return []
-  const regenerated = header.regeneratedDshTurns && typeof header.regeneratedDshTurns === 'object' ? Object.values(header.regeneratedDshTurns).map(Number) : []
-  const skipped = new Set([...(Array.isArray(header.suppressedDshTurns) ? header.suppressedDshTurns : []), ...regenerated].map(Number))
-  // nativeCommits 的键是剧情轮号，regeneratedDshTurns 的值是宿主轮号：
-  // 上界按剧情轮号算，宿主轮号先经映射换回剧情轮号再比。
-  const latest = Math.max(...committed, ...Object.values(header.regeneratedDshTurns || {}).map(Number).filter(Number.isSafeInteger))
+  const regenerated = Object.entries(header.regeneratedDshTurns || {}).map(([story, host]) => [Number(story), Number(host)])
+    .filter(([story, host]) => Number.isSafeInteger(story) && Number.isSafeInteger(host))
+  const skipped = new Set([...(Array.isArray(header.suppressedDshTurns) ? header.suppressedDshTurns : []).map(Number), ...regenerated.map(([, host]) => host)])
+  // The keys are committed story turns; only the values identify host attempts to skip.
+  const latest = Math.max(...committed, ...regenerated.map(([story]) => story))
   const nodes = new Set((session.surface?.nodes || []).map(Number))
   const rounds = []
-  const inverse = new Map(Object.entries(header.regeneratedDshTurns || {}).map(([story, host]) => [Number(host), Number(story)]))
   const turnEnds = sessionScanState(session).turnEndList
   // turnEndList 按时间追加；尾部未提交轮次只在最后，倒序遍历遇到过低轮次时可尽早收束。
   for (let i = turnEnds.length - 1; i >= 0; i--) {
     const entry = turnEnds[i]
-    const hostTurn = entry.turn
-    const turn = inverse.get(hostTurn) ?? hostTurn
-    if (!(turn > latest)) {
-      if (hostTurn <= latest && !inverse.has(hostTurn)) break
-      continue
-    }
-    if (skipped.has(hostTurn) || isFailedTurnEnd(entry.reasonKind)) continue
+    const turn = entry.turn
+    if (skipped.has(turn)) continue
+    if (turn <= latest) break
+    if (isFailedTurnEnd(entry.reasonKind)) continue
     const inputEvent = inputEventForTurn(session, turn), input = inputEvent?.data
     if (!input || input.source?.kind !== 'user') continue
     const reply = assistantResultForTurn(session, turn)

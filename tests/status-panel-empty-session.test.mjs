@@ -1,12 +1,12 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 import { parseExpressionAt } from 'acorn'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 
 // 当前对话不是游戏（no-session / no-chat / empty-view）时，酒馆状态显示空态提示，
 // 不能把「出错了，请稍后再试」推进错误中心；真正的读取失败仍照常上报。

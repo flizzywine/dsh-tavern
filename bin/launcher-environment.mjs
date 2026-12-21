@@ -1,4 +1,4 @@
-import { DEFAULT_BIND_HOST, resolveBindHost } from './service-address.mjs'
+import { DEFAULT_BIND_HOST, resolveBindHost, resolveServicePort } from './service-address.mjs'
 import { runInstallationProcess } from './installation-process.mjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -6,6 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveDshCliEntry, resolveNpmCliEntry } from './plugin-dependencies.mjs'
+
+export { resolveServicePort }
 
 // Shared installation paths and process invocation; no install/start/update effects on import.
 export const INSTALL_HOSTS = new Set(['cli', 'desktop', 'next', 'android'])
@@ -30,8 +32,8 @@ export const BACKUP_ROOT = installationBackupRoot(installation, DSH_ROOT)
 export function readInstallationFile(file = INSTALLATION_FILE) {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
 }
-export function writeInstallationFile({ host, dshHome }, file = INSTALLATION_FILE) {
-  writeFileSync(file, JSON.stringify({ ...readInstallationFile(file), host, dshHome }) + '\n')
+export function writeInstallationFile({ host, dshHome, desktopExecutable }, file = INSTALLATION_FILE) {
+  writeFileSync(file, JSON.stringify({ ...readInstallationFile(file), host, dshHome, ...(desktopExecutable ? { desktopExecutable } : {}) }) + '\n')
 }
 // Install-time migration backups go to `backupRoot` (absolute) when the machine
 // keeps them on another disk; otherwise beside the profiles in <DSH home>/backups.
@@ -113,15 +115,6 @@ export const REQUIRED_SOURCE_FILES = [
 export function argsBeforeOptionTerminator(args) {
   const terminator = args.indexOf('--')
   return terminator === -1 ? args : args.slice(0, terminator)
-}
-
-export function resolveServicePort(value, fallback = 3081) {
-  if (value === undefined || value === null || String(value).trim() === '') return fallback
-  const port = Number(value)
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`DSH_TAVERN_PORT 必须是 1 到 65535 之间的整数，当前值：${value}`)
-  }
-  return port
 }
 
 export function sleep(milliseconds) {

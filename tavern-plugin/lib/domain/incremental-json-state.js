@@ -414,6 +414,22 @@ export function createIncrementalJsonState({read,write,decodedCacheBytes=0,decod
    const selected=new Map(),value=node.type==='array'?[]:{}
    for(const [key,...rest] of paths){if(!selected.has(key))selected.set(key,[]);selected.get(key).push(rest)}
    const every=selected.get('*')
+   if(!whole&&!every&&!node.inline){
+    // 明确字段查询只按目标键 lookup，避免在共享 session 内把不相关的 bucket 全部读出。
+    const found=[]
+    for(const [key,below] of selected){
+     const skip=omit.filter(([first])=>first===key).map(([,...rest])=>rest)
+     if(skip.some(rest=>!rest.length))continue
+     const entry=await lookup(s,node.entries,key)
+     if(entry)found.push([entry[2],key,entry[1],below,skip])
+    }
+    found.sort((a,b)=>a[0]-b[0])
+    for(const [,key,child,below,skip] of found){
+     const item=await project(child,below,skip)
+     if(item!==undefined)Object.defineProperty(value,key,{value:item,enumerable:true,writable:true,configurable:true})
+    }
+    return Object.keys(value).length?value:undefined
+   }
    for(const [key,child] of await members(s,node)){
     const below=whole?[[]]:every?[...every,...(selected.get(key)||[])]:selected.get(key)
     if(!below)continue

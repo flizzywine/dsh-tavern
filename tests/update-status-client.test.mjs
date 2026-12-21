@@ -1,11 +1,10 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
 const { rpcFetchPriority } = createRequire(import.meta.url)('../tavern-plugin/src/client/rpc-transport.cjs')
 import { createUpdateStatusController } from '../tavern-plugin/lib/domain/update-status-controller.js'
-import { readFileSync } from 'node:fs'
-
-const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 function rpcFor(fetch) {
   const start = source.includes('async function readTavernJsonResponse(') ? source.indexOf('async function readTavernJsonResponse(') : source.indexOf('function rpc(method,')
   const end = source.indexOf('function rpcWithTimeout', start)

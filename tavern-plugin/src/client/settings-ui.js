@@ -50,6 +50,8 @@ const ICON_PATHS = {
     clip: "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5zM7.5 4.5v15M16.5 4.5v15M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4",
     folder: "M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
     clock: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7.5V12l3 2",
+    // a timetable / calendar sheet (a card page's top-bar button, card-status-panel.js CARD_PAGE_ICONS)
+    calendar: "M5 5.5h14A1.5 1.5 0 0 1 20.5 7v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5zM3.5 10h17M8 3.5v4M16 3.5v4M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 17h2M11 17h2",
     turn: "M7 4.5H5.5v15H7M17 4.5h1.5v15H17M9.5 9h5M9.5 12h5M9.5 15h3",
     recent: "M4.5 6.5h9M4.5 11h9M4.5 15.5h6M18 5.5v12.5M15 15l3 3 3-3",
     "to-end": "M12 4.5v11M8 11.5l4 4 4-4M6 19.5h12",

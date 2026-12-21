@@ -184,7 +184,7 @@ function galLeaveNow() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 // One plugin-owned capture listener also works when an editor or modal has focus.
-function galStageShortcut() {
+function galStageShortcut(isBlocked = () => false) {
     let composing = false, keyAt = -Infinity;
     const html = document.documentElement;
     const onFocus = event => {
@@ -195,10 +195,10 @@ function galStageShortcut() {
     const compositionEnd = () => { composing = false; };
     function onKey(event) {
         if (galActive.get()) keyAt = event.timeStamp;
-        if (event.key !== "F12" || composing || event.isComposing || event.keyCode === 229) return;
+        if (event.key !== "F12" || composing || event.isComposing || event.keyCode === 229 || isBlocked()) return;
         const sessionId = getSessionId();
         const data = sessionId && getSettings(sessionId);
-        if (!data?.cardPath || !data.config?.enabled) return;
+        if (!data?.cardPath || !(data.config?.enabled || data.config?.stage?.enabled)) return;
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;

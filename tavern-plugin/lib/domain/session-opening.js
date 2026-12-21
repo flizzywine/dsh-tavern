@@ -10,6 +10,7 @@ import { writeReplyProse } from './reply-prose.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { encodeOpeningIdentity, replaceOpeningIdentities } from './opening-identity.js'
 import { boundPlayerPersonaChange } from './player-personas.js'
+import { advanceStoryRevision } from './story-timeline.js'
 
 /** Only an untouched greeting may switch openings. */
 export function sessionOpeningDescriptor(chat, card) {
@@ -237,6 +238,7 @@ export function createSessionOpeningChanges({ chats, cards, snapshots, native, s
       }
       const leavingChooser = isDisplayOnlyGreeting(previousRow, current.openingText)
       current.messages = [greeting.row]
+      advanceStoryRevision(current.timeline)
       current.openingText = greeting.nativeText
       current.macroState = greeting.macroState
       current.presentationWarnings = greeting.warnings

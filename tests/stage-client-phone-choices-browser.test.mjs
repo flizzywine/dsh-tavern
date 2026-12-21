@@ -5,11 +5,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
+import {runInNewContext} from 'node:vm'
 import React from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {chromium} from 'playwright'
+import {clientI18nSource} from './helpers/client-i18n-source.mjs'
 const require=createRequire(import.meta.url)
-const {createStageChoices}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/choices.cjs')
+const choicesFile=new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/choices.cjs',import.meta.url)
+const createStageChoices=runInNewContext(clientI18nSource+await readFile(choicesFile,'utf8')+'\ncreateStageChoices', {require:createRequire(choicesFile)})
 const {createStageChoiceLayout}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/choice-layout.cjs')
 const css=await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/themes.css',import.meta.url),'utf8')
 

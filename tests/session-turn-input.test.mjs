@@ -43,7 +43,8 @@ test('找出模型看过、存档却没记下的已完成轮次；回退、失�
   const rolled = round(5, '已回退的一轮', 'rpc-5')
   replaceSessionSurface(session, 'assistant/message', { turn: 5, step: 1, message: { id: 'tomb', role: 'assistant', content: [], source: { kind: 'model', provider: 'test', model: 'test' } } }, { start: rolled.seq, end: rolled.seq, sourceEventSeqs: [rolled.seq] })
   round(6, '重新生成的合成轮', 'rpc-6')
-  const header = { nativeCommits: { 1: { turn: 1 }, 2: { turn: 2 } }, suppressedDshTurns: [6] }
+  round(8, '第二轮重生成的新轨迹', 'rpc-8')
+  const header = { nativeCommits: { 1: { turn: 1 }, 2: { turn: 2 } }, suppressedDshTurns: [6], regeneratedDshTurns: { 2: 8 } }
   assert.deepEqual(uncommittedRounds(session, header).map(item => [item.turn, item.requestId, item.userText, item.assistantText]), [[4, 'rpc-4', '漏记的一轮', '漏记的一轮的回复']])
   assert.deepEqual(uncommittedRounds(session, { nativeCommits: {} }), [], 'saves without commit records are left alone')
 })

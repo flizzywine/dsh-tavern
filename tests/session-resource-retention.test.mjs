@@ -1,9 +1,9 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { readFileSync } from 'node:fs'
-
-const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 const scopeSource = source.slice(source.indexOf('function createTavernHostArtifactScope(options)'), source.indexOf('const TAVERN_CARD_PHONE_HOST'))
 
 test('原生 insertAdjacentHTML 悬浮窗随对话隐藏，恢复同一节点与事件，后台插入也隔离', async () => {

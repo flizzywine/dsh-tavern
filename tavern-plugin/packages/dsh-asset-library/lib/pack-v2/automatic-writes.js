@@ -11,7 +11,7 @@ import {copyFigureAssets} from './copy-figure.js'
 import {createSimpleSprite} from './simple-sprite.js'
 import {addStateImage} from './state-images.js'
 import {upgradeSprite} from './image-schema-upgrade.js'
-import {trimAuthoringImages, retireFigureBundles} from './image-closure.js'
+import {trimAuthoringImages} from './image-closure.js'
 import {FIGURE_IMAGE_EXTENSION} from './figure-image-extras.js'
 import {searchLibrary, listLibraryVoices} from './library-search.js'
 import {dropVoices} from './voice-authoring.js'
@@ -526,9 +526,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
             else { delete manifest.sprites[key]; files.delete(name) }
           }
         }
-        const remaining = manifest.figures.map(id => readDocument(files.get('figures/' + id + '.json')))
         trimAuthoringImages(manifest, files, before.figures)
-        retireFigureBundles(manifest, files, restored.filter(item => !item.figure).map(item => before.figures[item.row.ref.figureId]), remaining)
         retireVoices(manifest, files, present.flatMap(row => Object.entries(row.voices || {})))
         await sealPack(manifest,files,before)
         budget(files,limits)

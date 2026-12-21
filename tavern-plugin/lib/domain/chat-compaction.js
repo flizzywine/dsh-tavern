@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { ensureMessageUid, legacyMessageUid } from './message-uid.js'
 import {
   frozenHistoryProse,
@@ -40,6 +40,47 @@ function rowUid(row, index) {
   try { return legacyMessageUid(row, index) } catch { return '' }
 }
 
+// An older summary's boundary UID identifies the last floor, but does not change
+// when an earlier floor is edited. Bind public coverage to the complete input prefix.
+function compactionSourceDigests(chat, turns) {
+  const throughTurn = Math.max(0, ...turns)
+  const hash = createHash('sha256'), digests = new Map()
+  for (const [index, row] of chat.messages.entries()) {
+    if (isUnloadedMessage(row)) break
+    const turn = storyTurnOf(row)
+    if (row?.role === 'assistant' && turn > throughTurn) break
+    const excluded = !row || row.stub || isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true
+    hash.update(JSON.stringify(excluded ? null : [row.role, row.tavernRole, turn, row.greeting === true,
+      frozenHistoryProse(row), row.projectionText, row.sourceText, Boolean(row.inputAttachments?.length),
+      formatForegroundToolResultsForCompaction(row.foregroundToolResults)]) + '\n')
+    if (!excluded && row.role === 'assistant' && turns.has(turn)) digests.set(turn, { digest: hash.copy().digest('hex'), uid: rowUid(row, index) })
+  }
+  return digests
+}
+
+function verifiedSource(volume, digests) {
+  const source = volume.sourceRange, endpoint = digests.get(volume.throughTurn)
+  return source && endpoint && source.digest === endpoint.digest && volume.throughMessageUid === endpoint.uid
+    && source.fromTurn <= volume.throughTurn ? source : null
+}
+
+export function readVerifiedStorySummaries(chat, throughTurn) {
+  const compaction = normalizeChatCompaction(chat?.compaction)
+  if (!compaction || !Array.isArray(chat.messages)) return []
+  const limit = Math.min(throughTurn, compaction.throughTurn ?? 0)
+  const volumes = compaction.volumes.filter(volume => volume.sourceRange && volume.throughTurn <= limit)
+  if (!volumes.length) return []
+  const digests = compactionSourceDigests(chat, new Set(volumes.map(volume => volume.throughTurn)))
+  return volumes.flatMap(volume => {
+    const source = verifiedSource(volume, digests)
+    return source ? [{
+      id: volume.id, kind: source.kind, header: volume.header, text: volume.text,
+      fromTurn: source.fromTurn, throughTurn: volume.throughTurn,
+      source: 'story-compaction', visibility: 'may-include-private-context'
+    }] : []
+  })
+}
+
 /** 保守 CJK Token 估算（与 model-stream.js 准入估算同口径）。 */
 export function estimateCjkMessageTokens(message, nativeEstimate = null) {
   const native = typeof nativeEstimate === 'function' ? Number(nativeEstimate(message)) || 0 : 0
@@ -64,6 +105,7 @@ export function normalizeChatCompaction(value) {
       const text = str(vol.text).trim()
       if (!text) return null
       const headerMatch = text.match(/^【[^】\n]+】/)
+      const source = vol.sourceRange
       return {
         id: str(vol.id) || randomUUID(),
         kind: vol.kind === 'overview' || /^【前情总览/.test(text) ? 'overview' : 'volume',
@@ -73,6 +115,8 @@ export function normalizeChatCompaction(value) {
         throughTurn: Number.isSafeInteger(Number(vol.throughTurn)) && Number(vol.throughTurn) > 0 ? Number(vol.throughTurn) : null,
         throughMessageUid: typeof vol.throughMessageUid === 'string' && vol.throughMessageUid.trim() ? vol.throughMessageUid.trim() : null,
         createdAt: Number(vol.createdAt) || Date.now(),
+        ...(Number.isSafeInteger(source?.fromTurn) && source.fromTurn > 0 && /^[a-f0-9]{64}$/.test(source.digest)
+          && ['volume', 'overview'].includes(source.kind) ? { sourceRange: { fromTurn: source.fromTurn, digest: source.digest, kind: source.kind } } : {}),
         ...(vol.sourceCompactionId ? { sourceCompactionId: str(vol.sourceCompactionId) } : {})
       }
     })
@@ -397,6 +441,9 @@ export async function compactChatHistory({
   const toFold = uncompactedRounds.slice(0, Math.max(0, foldCount))
   const lastFoldedRound = toFold.at(-1) || null
   const throughTurn = lastFoldedRound?.turn ?? initialCompaction?.throughTurn ?? null
+  const sourceTurns = existingVolumes.filter(volume => volume.sourceRange).map(volume => volume.throughTurn)
+  if (lastFoldedRound && sourceTurns.length === existingVolumes.length) sourceTurns.push(throughTurn)
+  const digests = sourceTurns.length ? compactionSourceDigests(chat, new Set(sourceTurns)) : new Map()
 
   // 利用 storyVolumePlan 计算新卷标题、指令与超预算合并计划
   const fakeHistory = existingVolumes.length > 0
@@ -431,6 +478,10 @@ export async function compactChatHistory({
         const mergedCount = plan.merge.volumes.length
         const mergedThrough = plan.merge.through ?? carriedVolumes[mergedCount - 1]?.throughTurn ?? null
         const mergedUid = carriedVolumes[mergedCount - 1]?.throughMessageUid ?? null
+        const mergedInputs = carriedVolumes.slice(0, mergedCount)
+        const mergedSource = mergedInputs.length === mergedCount && mergedInputs.every((volume, index) =>
+          volume.text === plan.merge.volumes[index].text && verifiedSource(volume, digests))
+          && mergedThrough === mergedInputs.at(-1)?.throughTurn ? verifiedSource(mergedInputs.at(-1), digests) : null
         const overviewVol = {
           id: randomUUID(),
           kind: 'overview',
@@ -439,6 +490,7 @@ export async function compactChatHistory({
           fromTurn: carriedVolumes[0]?.fromTurn ?? 1,
           throughTurn: mergedThrough,
           throughMessageUid: mergedUid,
+          ...(mergedSource ? { sourceRange: { kind: 'overview', fromTurn: mergedInputs[0].sourceRange.fromTurn, digest: mergedSource.digest } } : {}),
           createdAt: Date.now()
         }
         carriedVolumes = [overviewVol, ...carriedVolumes.slice(mergedCount)]
@@ -530,6 +582,10 @@ export async function compactChatHistory({
     ? rawNewVolume
     : `${fallbackHeader}\n${rawNewVolume}`
   const headerMatch = volumeText.match(/^【[^】\n]+】/)
+  const firstFoldedTurn = storyTurnOf(toFold[0].entries.find(entry => entry.row.role === 'assistant')?.row)
+  const endpoint = digests.get(throughTurn)
+  const verifiedRange = firstFoldedTurn && firstFoldedTurn <= throughTurn && endpoint?.uid === throughMessageUid
+    && lastFoldedRound.endIndex === cutAssistantIndex && carriedVolumes.every(volume => verifiedSource(volume, digests))
 
   const newVolume = {
     id: randomUUID(),
@@ -540,7 +596,8 @@ export async function compactChatHistory({
     throughTurn,
     throughMessageUid,
     createdAt: Date.now(),
-    sourceCompactionId: compactionId
+    sourceCompactionId: compactionId,
+    ...(verifiedRange ? { sourceRange: { kind: 'volume', fromTurn: firstFoldedTurn, digest: endpoint.digest } } : {})
   }
 
   const nextCompaction = normalizeChatCompaction({

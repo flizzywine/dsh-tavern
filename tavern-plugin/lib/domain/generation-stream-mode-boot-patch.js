@@ -145,8 +145,10 @@ export function generationStreamModeBootScript() {
     btn.removeAttribute('data-ctx-pill')
     btn.style.removeProperty('--dsh-ctx-level')
   }
+  // The host model trigger opens a menu. A composer button that opens a dialog (a plugin's model or context popover)
+  // is not it: painting the fill there drew the level line across that button's text.
   function collectModelTriggers() {
-    return Array.from(document.querySelectorAll('button[class*="_7KE1Ra_trigger"], [data-composer-card] button[aria-controls]:not([class*="_primary"])'))
+    return Array.from(document.querySelectorAll('button[class*="_7KE1Ra_trigger"], [data-composer-card] button[aria-controls]:not([class*="_primary"]):not([aria-haspopup="dialog"])'))
   }
   const dockWatchers = new Map()
   function watchDock(dock) {

@@ -39,17 +39,17 @@ export function createPluginData({ store, now = Date.now }) {
   }
   const ownerOf = (value, owner) => value.owners[owner] ||= { turns: [], game: null }
 
-  /** Save (or with null, clear) one plugin's data for one turn's text version. */
-  async function saveTurn({ chatId, owner, turn, key, data }) {
+  /** Keep records from different floors even if replaying a turn produced the same text key. */
+  async function saveTurn({ chatId, owner, turn, key, messageUid, data }) {
     const record = data === null ? null : encoded(data, MAX_RECORD_BYTES, 'data')
     return update(chatId, value => {
       const own = ownerOf(value, owner)
-      own.turns = own.turns.filter(item => !(item.turn === turn && item.key === key))
+      own.turns = own.turns.filter(item => !(item.turn === turn && item.key === key && (!item.messageUid || item.messageUid === messageUid)))
       if (record) {
         if (own.turns.length >= MAX_RECORDS) throw invalid('这一局的插件按轮数据已达上限（' + MAX_RECORDS + ' 条）')
         const total = own.turns.reduce((sum, item) => sum + (item.bytes || 0), 0) + record.bytes
         if (total > MAX_OWNER_BYTES) throw invalid('这一局的插件数据总量不能超过 8 MB')
-        own.turns.push({ turn, key, data: record.value, bytes: record.bytes, updatedAt: now() })
+        own.turns.push({ turn, key, ...(messageUid ? { messageUid } : {}), data: record.value, bytes: record.bytes, updatedAt: now() })
       }
       return true
     })

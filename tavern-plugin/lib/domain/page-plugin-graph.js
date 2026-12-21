@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 /**
@@ -15,36 +15,71 @@ import path from 'node:path'
  */
 export function createPagePluginGraph({ modules, sync, pluginsDir, timeoutMs = 15000 }) {
   const root = path.resolve(pluginsDir) + path.sep
-  async function browserHalves(plugins) {
-    const names = new Set()
-    for (const plugin of plugins) {
+  // 缓存上次各插件浏览器端产物的 stat 指纹，仅在首次或文件/路径变化时触发 DSH rebuilt 检查。
+  const rebuiltFingerprints = new Map()
+  async function fileFingerprint(filePath) {
+    if (!filePath) return 'none'
+    try {
+      const info = await stat(filePath, { bigint: true })
+      return `${filePath}|${info.size}|${info.mtimeNs}|${info.ctimeNs}`
+    } catch {
+      return `missing:${filePath}`
+    }
+  }
+  async function browserHalves(plugins, canonical) {
+    const names = new Map()
+    await Promise.all(plugins.map(async plugin => {
       let pkg = null
       try { pkg = JSON.parse(await readFile(path.join(root, plugin.folder, 'package.json'), 'utf8')) } catch {}
-      if (pkg?.dsh?.client?.platform === 'web') names.add(String(pkg.name))
-    }
+      if (pkg?.dsh?.client?.platform !== 'web') return
+      const client = pkg.exports?.['./client']
+      const file = typeof client === 'string' ? client : client?.default
+      names.set(String(pkg.name), file ? path.resolve(canonical, plugin.folder, file) : null)
+    }))
     return names
   }
-  function matches(service, expected) {
+  function matches(service, expected, canonical) {
+    const normalize = file => file.startsWith(root) ? canonical + file.slice(root.length) : file
     const ours = service.graph().entries.map(entry => entry.id).filter(id => {
       const file = service.clientPath(id)
-      return typeof file === 'string' && path.resolve(file).startsWith(root)
+      return typeof file === 'string' && normalize(path.resolve(file)).startsWith(canonical)
     })
-    return ours.length === expected.size && ours.every(id => expected.has(id))
+    return ours.length === expected.size && ours.every(id => expected.has(id) && (!expected.get(id) || normalize(path.resolve(service.clientPath(id))) === expected.get(id)))
   }
   return async function pagePluginGraph() {
     const service = modules()
     if (!service) return { graph: null, settled: false }
     const result = await sync()
     if (!result || result.pending) return { graph: service.graph(), settled: false }
-    const expected = await browserHalves(result.plugins)
-    if (!matches(service, expected)) {
+    // Node resolves package paths through symlinks (e.g. /var → /private/var on macOS).
+    const canonical = await realpath(root).then(dir => dir + path.sep, () => root)
+    const expected = await browserHalves(result.plugins, canonical)
+    let waited = false
+    if (!matches(service, expected, canonical)) {
+      waited = true
       await new Promise(resolve => {
         const done = () => { stop(); clearTimeout(timer); resolve() }
-        const stop = service.onGraphChanged(() => { if (matches(service, expected)) done() })
+        const stop = service.onGraphChanged(() => { if (matches(service, expected, canonical)) done() })
         const timer = setTimeout(done, timeoutMs)
         timer.unref?.()
       })
     }
-    return { graph: service.graph(), settled: matches(service, expected) }
+    const settled = matches(service, expected, canonical)
+    // A same-path write doesn't change Loader entries. DSH's rebuild hook checks
+    // the artifact baseline and republishes revisioned URLs only on change.
+    if (settled && typeof service.rebuilt === 'function') {
+      for (const id of rebuiltFingerprints.keys()) {
+        if (!expected.has(id)) rebuiltFingerprints.delete(id)
+      }
+      for (const [id, clientFile] of expected.entries()) {
+        const actualPath = clientFile || service.clientPath?.(id) || ''
+        const fp = await fileFingerprint(actualPath)
+        if (waited || result.changed === true || rebuiltFingerprints.get(id) !== fp) {
+          service.rebuilt(id)
+          rebuiltFingerprints.set(id, fp)
+        }
+      }
+    }
+    return { graph: service.graph(), settled }
   }
 }

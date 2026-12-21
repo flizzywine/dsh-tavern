@@ -75,8 +75,16 @@ try {
       if(url.includes('/job-detail?')) return {ok:true,job:{rawPrompt:'two people in a garden',tag:'two people in a garden',prompt:'expanded',promptText:${JSON.stringify(promptText)},plannerInput:'recorded tool input',negative:'base uc'}};
       if(url.includes('/jobs?')) return {ok:true,job:{generationMode:'text',backend:'atlascloud',channelId:'atlas',references:[],positive:'expanded',negative:'base uc',submittedPrompt:'expanded',...(window.__jobOverrides[new URL(url).searchParams.get('id')]||{})}};
       if(url.endsWith('/state?view=editor')) return {config:{imageChannels:[{id:'atlas',name:'atlas cloud',provider:'atlascloud'},{id:'other',name:'other provider',provider:'novelai'},{id:'edit',name:'edit provider',provider:'openai'}]}};
-      if(url.endsWith('/reference-image')) return {referenceImage:{id:'b'.repeat(64),name:'source.png'}};
-      if(url.endsWith('/image-edit')) { window.__imageEdit = JSON.parse(options.body); return {job:{id:'edited',state:'done'}}; }
+      if(url.includes('/history?')) return {jobs:[{id:'earlier',label:'站台插图',createdAt:1000}]};
+      if(url.endsWith('/reference-image')) {
+        const {jobId} = JSON.parse(options.body);
+        return {referenceImage:{id:(jobId === 'earlier' ? 'c' : 'b').repeat(64),name:'source.png'}};
+      }
+      if(url.endsWith('/image-edit')) { window.__imageEdit = JSON.parse(options.body); throw new Error('连接中断'); }
+      if(url.endsWith('/image-edit-status')) {
+        window.__imageQuery = JSON.parse(options.body);
+        return {job:{id:'edited',state:'done'}};
+      }
       if(url.endsWith('/media-action')) { requests.push(JSON.parse(options.body)); return {ok:true,jobId:'replacement'}; }
       if(url.endsWith('/redraw')) return redrawTransport(url,options);
       if(url.endsWith('/improve-prompt')) return {ok:true,prompt:'后台改写后的提示词'};
@@ -172,9 +180,20 @@ try {
   await page.getByRole('tab', { name: '改图', selected: true }).waitFor()
   const editInstruction = page.getByLabel('想改哪里？')
   await editInstruction.fill('保留人物，把背景换成雨夜')
+  await page.getByRole('button', { name: '从历史插图添加' }).click()
+  await page.getByRole('button', { name: /站台插图/ }).click()
+  await page.getByRole('button', { name: '沿用画风' }).click()
+  await page.getByRole('button', { name: '前移图片 2' }).click()
+  assert.match(await editInstruction.inputValue(), /仅参考 <image1> 的画风，其余内容以 <image2> 为准/)
+  await page.getByRole('button', { name: '移除 image1' }).click()
+  await page.getByText(/请先删除指令中的/).waitFor()
   await page.getByRole('button', { name: '生成改图', exact: true }).click()
   await page.waitForFunction(() => window.__imageEdit?.prompt.includes('雨夜'))
-  assert.equal(await page.evaluate(() => window.__imageEdit.sourceImages[0].id), 'b'.repeat(64))
+  assert.deepEqual(await page.evaluate(() => window.__imageEdit.sourceImages.map(image => image.id)), ['c'.repeat(64), 'b'.repeat(64)])
+  assert.equal(await page.getByRole('button', { name: '生成改图', exact: true }).isDisabled(), true)
+  await page.getByRole('button', { name: '查询结果' }).click()
+  await page.getByRole('button', { name: '采用到正文' }).waitFor()
+  assert.equal(await page.evaluate(() => window.__imageQuery.requestId === window.__imageEdit.requestId), true)
   await page.getByRole('tab', { name: '改图' }).focus()
   await page.keyboard.press('ArrowLeft')
   await page.getByRole('tab', { name: '重画', selected: true }).waitFor()

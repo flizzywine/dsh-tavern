@@ -37,6 +37,74 @@ function memoryStore(seed = {}) {
   }
 }
 
+test('canonical recovery requires a live Chat and a proven retired link when the Chat is already linked', async () => {
+  const rotated = { id: 'game', sessionId: 'next', retiredForegroundOwner: 'game', retiredForegroundSessionIds: ['retired'], messages: [] }
+  const other = { id: 'other', sessionId: 'other-live', messages: [] }
+  const store = memoryStore({ links: { retired: 'game', gameAlias: 'game', otherAlias: 'other', 'other-live': 'other' },
+    index: { chats: [{ id: 'game', sessionId: 'before-index-sync' }] }, chats: { game: rotated, other } })
+  const registry = createTavernConversationRegistry({ store: store.adapter })
+  assert.equal(await registry.resolve('next'), undefined)
+  await registry.sync(rotated)
+  assert.equal(await registry.resolve('retired'), undefined)
+  assert.equal((await registry.resolve('next'))?.id, 'game', 'a previously cached miss must notice the canonical session in the updated index')
+  assert.equal((await registry.resolve('gameAlias'))?.id, 'game')
+  assert.equal((await registry.resolve('other-live'))?.id, 'other')
+  assert.deepEqual(store.snapshot().links, { next: 'game', gameAlias: 'game', otherAlias: 'other', 'other-live': 'other' })
+
+  for (const id of ['other-live', 'otherAlias']) {
+    const changedGame = { ...rotated, sessionId: id }
+    await store.adapter.writeChat(changedGame)
+    await registry.sync(changedGame)
+    assert.equal((await registry.resolve(id))?.id, 'other')
+    await assert.rejects(registry.rebindSession(changedGame, 'next', id), /已绑定其他对话/)
+    assert.equal(store.snapshot().links[id], 'other')
+  }
+  await registry.sync({ ...rotated, sessionId: 'bogus-index-target' })
+  assert.equal(await registry.resolve('bogus-index-target'), undefined)
+  assert.equal(store.snapshot().links['bogus-index-target'], undefined)
+})
+
+test('rebind keeps the title synchronized by another registry with the same on-disk index', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createProfileDataStore } = await import('../tavern-plugin/lib/profile-data-store.js')
+  const dataRoot = await mkdtemp(join(tmpdir(), 'tavern-rebind-index-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const data = createProfileDataStore({ dataRoot })
+  const diskIndex = createConversationIndexStore({ dataRoot, store: data })
+  const chat = { id: 'game', sessionId: 'previous', title: 'old title', _storageRevision: 1, updatedAt: 1, messages: [],
+    timeline: { participants: { background: { sessionId: 'historic-worker' } } } }
+  const store = {
+    ...diskIndex,
+    readChat: id => data.readJson(`chats/${id}.json`),
+    writeChat: value => data.writeJson(`chats/${value.id}.json`, value),
+    removeChat: id => data.remove(`chats/${id}.json`)
+  }
+  const other = createTavernConversationRegistry({ store })
+  await other.publish(chat)
+  const rotated = { ...chat, sessionId: 'next', _storageRevision: 2, timeline: { participants: {} } }
+  await store.writeChat(rotated)
+  const reachedIndex = Promise.withResolvers(), continueRebind = Promise.withResolvers()
+  const registry = createTavernConversationRegistry({ store: { ...store, async updateIndex(mutate) {
+    reachedIndex.resolve()
+    await continueRebind.promise
+    return diskIndex.updateIndex(mutate)
+  } } })
+  const rebinding = registry.rebindSession(rotated, 'previous', 'next')
+  await reachedIndex.promise
+  try {
+    const renamed = { ...rotated, title: 'new title', _storageRevision: 3 }
+    await store.writeChat(renamed)
+    await other.sync(renamed)
+  } finally { continueRebind.resolve() }
+  await rebinding
+  const [row] = await registry.list()
+  assert.equal(row.title, 'new title')
+  assert.deepEqual(row.backgroundHistoryIds, ['historic-worker'])
+  assert.equal((await diskIndex.readIndex()).chats[0].sessionId, 'next')
+})
+
 test('后台轮换写入轻量索引，恢复旧后台后重新成为当前，列表不加载历史', async () => {
   const store = memoryStore({ links: { front: 'game' } })
   const registry = createTavernConversationRegistry({ store: store.adapter })
@@ -159,4 +227,61 @@ test('磁盘上有、索引里没有的存档会重新登记，已登记和已�
   assert.equal(links['session-lost'], 'chat-lost')
   assert.equal(links['session-taken'], 'chat-new', 'an existing link is never overwritten')
   assert.deepEqual(await registry.recoverUnlisted(['chat-new', 'chat-lost']), [], 'a second pass changes nothing')
+})
+
+test('unchanged sync hits read-only fast path without acquiring updateIndex lock', async () => {
+  let index = { cards: [], chats: [] }
+  let updateCalls = 0
+  const chat = { id: 'c1', sessionId: 's1', cardPath: 'cards/a.png', cardName: 'A', title: 'Game', mode: 'story', createdAt: 10, updatedAt: 20 }
+  const registry = createTavernConversationRegistry({
+    store: {
+      readLinks: async () => ({ s1: 'c1' }),
+      updateLinks: async () => {},
+      readIndex: async () => structuredClone(index),
+      updateIndex: async fn => {
+        updateCalls += 1
+        const next = await fn(structuredClone(index))
+        if (next) index = next
+        return index
+      },
+      readChat: async () => chat,
+      writeChat: async () => {},
+      removeChat: async () => {}
+    }
+  })
+  await registry.sync(chat)
+  assert.equal(updateCalls, 1)
+  await registry.sync(chat, { metadataOnly: true })
+  assert.equal(updateCalls, 1, 'unchanged metadataOnly sync must skip updateIndex')
+  await registry.sync({ ...chat, title: 'Renamed', updatedAt: 30 }, { metadataOnly: true })
+  assert.equal(updateCalls, 2, 'changed summary still writes through updateIndex')
+  assert.equal(index.chats[0].title, 'Renamed')
+})
+
+test('metadataOnly sync with knownIndex avoids re-reading index from disk when summary is unchanged', async () => {
+  let readIndexCalls = 0
+  let updateCalls = 0
+  const chat = { id: 'c1', sessionId: 's1', cardPath: 'cards/a.png', cardName: 'A', title: 'Game', mode: 'story', createdAt: 10, updatedAt: 20 }
+  let index = { chats: [] }
+  const registry = createTavernConversationRegistry({
+    store: {
+      readLinks: async () => ({ s1: 'c1' }),
+      updateLinks: async () => {},
+      readIndex: async () => { readIndexCalls += 1; return structuredClone(index) },
+      updateIndex: async fn => {
+        updateCalls += 1
+        const next = await fn(structuredClone(index))
+        if (next) index = next
+        return index
+      },
+      readChat: async () => chat,
+      writeChat: async () => {},
+      removeChat: async () => {}
+    }
+  })
+  await registry.sync(chat)
+  readIndexCalls = 0
+  await registry.sync(chat, { metadataOnly: true, knownIndex: index })
+  assert.equal(readIndexCalls, 0, 'knownIndex fast path must not re-read index')
+  assert.equal(updateCalls, 1, 'unchanged summary must not acquire updateIndex')
 })

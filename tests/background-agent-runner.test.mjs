@@ -9,6 +9,53 @@ function completeSystem(sections) {
 }
 
 import { createBackgroundAgentRunner } from '../tavern-plugin/lib/background-agent-runner.js'
+import { createBackgroundAgentSessions } from '../tavern-plugin/lib/background-agent-sessions.js'
+
+test('background compaction, pending runs and explicit release share the resident queue', async t => {
+  let id = 0
+  const calls = []
+  const compactStarted = Promise.withResolvers(), compactDone = Promise.withResolvers()
+  const running = Promise.withResolvers(), runDone = Promise.withResolvers()
+  const runner = createBackgroundAgentSessions({
+    id: () => 'resident-' + ++id,
+    agents: {
+      get: key => key === 'parent' ? { id: 'parent', session: { header: {} } } : undefined,
+      async create({ sessionId, meta }) {
+        const session = { id: sessionId, header: meta, events: [], append(type, data) { this.events.push({ type, data }) } }
+        return { agent: { session }, async dispose() { calls.push('dispose:' + sessionId) } }
+      },
+      async resume() { assert.fail('explicit release must forget the implicit resident binding') }
+    },
+    async compactAgent(agent) {
+      calls.push('compact:' + agent.session.id)
+      compactStarted.resolve()
+      await compactDone.promise
+    }
+  }, {
+    setup() {},
+    async execute({ traceSessionId }, { turn }) {
+      calls.push('run:' + turn)
+      if (turn === 2) { running.resolve(); await runDone.promise }
+      return { traceSessionId }
+    }
+  })
+  t.after(async () => { compactDone.resolve(); runDone.resolve(); await runner.dispose() })
+  const run = turn => runner.run({ sessionId: 'parent', task: 'candidate', persistent: true, turn, selection: {} })
+  const first = await run(1)
+  const compacting = runner.compact({ sessionId: first.traceSessionId, parentSessionId: 'parent' })
+  await compactStarted.promise
+  const pending = run(2)
+  const releasing = runner.releaseFor('parent')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, ['run:1', 'compact:resident-1'])
+  compactDone.resolve()
+  await running.promise
+  assert.deepEqual(calls, ['run:1', 'compact:resident-1', 'run:2'])
+  runDone.resolve()
+  await Promise.all([compacting, pending, releasing])
+  assert.deepEqual(calls, ['run:1', 'compact:resident-1', 'run:2', 'dispose:resident-1'])
+  assert.equal((await run(3)).traceSessionId, 'resident-2')
+})
 
 test('White Glove finishes with an ordinary reply after the last lookup uses the budget', async () => {
   const registered = new Map()

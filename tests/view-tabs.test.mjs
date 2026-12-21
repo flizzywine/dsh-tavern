@@ -1,3 +1,4 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from './fixtures/client-vm.mjs'
@@ -11,7 +12,7 @@ import {
   DEFAULT_VIEW_TABS, VIEW_TAB_RESIDENT, applyTavernSettingsPatch, presentTavernSettings, readViewTabs, viewTabs
 } from '../tavern-plugin/lib/domain/tavern-settings.js'
 
-const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const client = await readClientSource()
 const moduleSource = await readFile(new URL('../tavern-plugin/src/client/modules/view-tabs.js', import.meta.url), 'utf8')
 
 const TAB_ENTRIES = [

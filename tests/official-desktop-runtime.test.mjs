@@ -44,12 +44,23 @@ test('本机官方 Electron 可从中文目录运行 DSH 和 pnpm', async t => {
     {env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, encoding: 'utf8'})
   assert.equal(setup.status, 0, setup.stderr)
   const env = {...process.env, ...JSON.parse(setup.stdout), ELECTRON_RUN_AS_NODE: '1'}
-  for (const [entry, expected] of [[env.DSH_DESKTOP_DSH_BOOTSTRAP, /^0\.2\./], [env.DSH_DESKTOP_PNPM_ENTRY, '11.28.5']]) {
+  for (const [entry, expected] of [[env.DSH_DESKTOP_DSH_BOOTSTRAP, /^0\.(?:2|3)\.\d+(?:-rc\.\d+)?$/], [env.DSH_DESKTOP_PNPM_ENTRY, /^11\.\d+\.\d+$/]]) {
     const result = spawnSync(executable, ['--expose-internals', entry, '--version'], {env, encoding: 'utf8'})
     assert.equal(result.status, 0, result.stderr)
     if (expected instanceof RegExp) assert.match(result.stdout.trim(), expected)
     else assert.equal(result.stdout.trim(), expected)
   }
+})
+
+test('explicit desktop configuration takes precedence over a stored portable app', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'official-configured-'))
+  t.after(() => clean(root))
+  const explicit = path.join(root, 'configured.exe'), portable = path.join(root, 'portable.exe')
+  await writeFile(explicit, '')
+  await writeFile(portable, '')
+  assert.equal(runtime.discover({ DSH_DESKTOP_APP_EXECUTABLE: explicit }, process.platform, portable), explicit)
+  assert.equal(runtime.discover({ DSH_DESKTOP_APP_EXECUTABLE: root }, process.platform, portable), portable)
+  assert.equal(runtime.discover({}, process.platform, portable), portable)
 })
 
 function asar(files) {

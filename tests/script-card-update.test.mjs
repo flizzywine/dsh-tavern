@@ -46,8 +46,9 @@ test('a self-updating card script backs up, writes its new world book and card, 
   assert.equal(JSON.parse((await h.post('/api/characters/get', { avatar_url: copy })).text).data.name, '【旧】Book')
   // The new book reads back exactly as written, before the card is.
   const fresh = { entries: { 0: world.entries[0], 1: { ...world.entries[1], content: '新' }, 2: { uid: 2, comment: '车站', key: [], content: '新增' } } }
-  await h.post('/api/worldinfo/edit', { name: 'Book', data: fresh })
-  assert.deepEqual(JSON.parse((await h.post('/api/worldinfo/get', { name: 'Book' })).text), fresh)
+  const pending = { ...fresh, _dshReadVersion: 'http-only' }
+  await h.post('/api/worldinfo/edit', { name: 'Book', data: pending })
+  assert.deepEqual(JSON.parse((await h.post('/api/worldinfo/get', { name: 'Book' })).text), pending)
   assert.equal(h.calls.filter(call => call[0] === 'replaced').length, 0)
   const after = structuredClone(before); after.data.description = 'new'; after.data.extensions.card_update = { version: '4.3.0' }; after.data.extensions.tavern_helper.scripts[0].content = '2'
   assert.equal((await h.write(id, after, new Uint8Array([...PNG, 2]))).status, 200)

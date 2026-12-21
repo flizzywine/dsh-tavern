@@ -10,7 +10,24 @@ export function createGalleryRoutes({
       const gallery = url?.searchParams?.get('gallery') || ''
       const visible = job => gallery === 'trash' ? Boolean(job.trashedAt) : !job.trashedAt && (gallery !== 'favorite' || job.favorite === true)
       const matches = job => visible(job) && (!source || jobSource(job) === source)
-      if (url?.searchParams?.get('view') !== 'gallery') return ok({ jobs: recentJobs(matches).map(consoleJob) })
+      const view = url?.searchParams?.get('view')
+      if (view === 'versions') {
+        const selected = jobs.get(url.searchParams.get('id'))
+        if (!selected || !matches(selected)) return fail(404, '找不到这张插图')
+        const root = selected.versionRoot || selected.id
+        const sameGallery = job => matches(job) && jobSource(job) === jobSource(selected)
+        const ready = job => job.state === 'done' && job.byteLength && sameGallery(job)
+        const versions = []
+        for (const job of jobs.values()) {
+          if ((job.versionRoot || job.id) !== root || (job !== selected && !ready(job))) continue
+          versions.push({ id: job.id, parentJobId: job.parentJobId, createdAt: job.createdAt })
+        }
+        versions.sort((a, b) => a.createdAt - b.createdAt)
+        return ok({ versions, ids: url.searchParams.has('recent') ? recentJobs(ready).map(job => job.id).reverse() : undefined })
+      }
+      if (view === 'recent') return ok({ jobs: recentJobs(job => matches(job) && job.state === 'done' && job.byteLength)
+        .map(({ id, label, turn, createdAt }) => ({ id, label, turn, createdAt })) })
+      if (view !== 'gallery') return ok({ jobs: recentJobs(matches).map(consoleJob) })
       const results = []
       for (const job of jobs.values()) {
         if (job.state !== 'done' || !job.byteLength || !matches(job)) continue

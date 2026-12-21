@@ -178,3 +178,15 @@ test('原生回复菜单可以定位旧正文，保存时只改指定楼层和�
   assert.deepEqual(texts, ['改过的第二轮正文', '第五轮正文'])
   await assert.rejects(h.editor.read(h.session.id, { replyMessageId: 'a2' }), /重新打开编辑/)
 })
+
+test('行动玩家输入不可改写，编辑正文保留已确认行动', async () => {
+  const h = storyFixture()
+  h.chat.messages[1].playerActionId = 'r'
+  const action = { requestId: 'r', data: { price: 3 } }
+  h.chat.messages[2].playerAction = action
+  const edit = await h.editor.readUser(h.session.id, { messageIndex: 1, revision: 1 })
+  await assert.rejects(h.editor.saveUser(h.session.id, { ...edit, texts: ['改价'] }), /回退/)
+  const body = await h.editor.read(h.session.id, { messageIndex: 2, revision: 1 })
+  const saved = await h.editor.save(h.session.id, { ...body, texts: ['新正文'] })
+  assert.deepEqual(saved.messages[2].playerAction, action)
+})

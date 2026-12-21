@@ -314,6 +314,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 			const frameZoomReleases = new Map();
 			const frameThemeReleases = new Map(); // --dsh-theme-* follow the host theme
 			const frameStorageReleases = new Map(); // capabilities follow the document owner
+			const frameModelFieldReleases = new Map();
 			const frameSizeObservers = new Map();
             const sizingObservers = new Map();
 			const frameVisibility = new Map();
@@ -361,6 +362,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 				document.zoomCard = helperContext?.frameStorageScope?.cardPath || "";
 				document.html = buildTavernFrameDocument({ frameTheme: forkFrameTheme.seed(hostWindow), frameZoom: forkFrameZoom.seed(document.zoomCard), frameStorage: document.storage, content: props.content, frameSizing: props.frameSizing, panelId: props.panelId, token: document.token, openingPreview: props.openingPreview, helperContext: tavernFrameHelperContext(helperContext, props.turn), trustedCardMode: props.trustedCardMode !== false, turn: props.turn, observeMvuView: props.observeMvuView, runtimeReporting: props.runtimeReporting, persistent: props.persistent, hostSized: props.hostSized === true, preserveInstance: props.preserveInstance, textColorsEnabled: tavernTextColorsEnabled(hostWindow), colorScheme: hostWindow.document?.body && typeof hostWindow.getComputedStyle === "function" ? currentTavernHostTheme(hostWindow).colorScheme : undefined });
 				const channel = createTavernFrameContextChannel(document);
+				const watchModelFields = document.trustedCardMode && Boolean(props.openingPreview?.runtime);
 				// Stable callback identity preserves the per-document delta baseline.
 				document.ref = function (node) {
                     const previousSizing = sizingObservers.get(document.token);
@@ -374,6 +376,12 @@ async function cardFrameAssetBlob(sessionId, args) {
                     const releaseStorage = frameStorageReleases.get(document.token); // revoke replaced/unmounted windows
                     if (releaseStorage) { releaseStorage(); frameStorageReleases.delete(document.token); }
                     if (node) frameStorageReleases.set(document.token, forkFrameStorage.register(node, document.storage));
+                    const releaseModelFields = frameModelFieldReleases.get(document.token);
+                    if (releaseModelFields) { releaseModelFields(); frameModelFieldReleases.delete(document.token); }
+                    if (node && watchModelFields) {
+                        const release = retainTavernHostModelFields(hostWindow);
+                        if (release) frameModelFieldReleases.set(document.token, release);
+                    }
                     const stopVisibility = frameVisibility.get(document.token);
                     if (stopVisibility) { stopVisibility(); frameVisibility.delete(document.token); }
                     const previous = frameSizeObservers.get(document.token);
@@ -495,6 +503,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					frameZoomReleases.forEach(release => release()); frameZoomReleases.clear();
 					frameThemeReleases.forEach(release => release()); frameThemeReleases.clear();
 					frameStorageReleases.forEach(release => release()); frameStorageReleases.clear(); // session switch revokes old grants
+					frameModelFieldReleases.forEach(release => release()); frameModelFieldReleases.clear();
                     for (const owner of Array.from(generationOwners)) retireGenerations(owner);
 					for (const ch of channels.values()) unregisterLwbIframe(ch.element());
 					channels.clear();
@@ -896,6 +905,7 @@ async function cardFrameAssetBlob(sessionId, args) {
                         frameZoomReleases.forEach(release => release()); frameZoomReleases.clear();
                         frameThemeReleases.forEach(release => release()); frameThemeReleases.clear();
                         frameStorageReleases.forEach(release => release()); frameStorageReleases.clear(); // lifecycle disposal
+                        frameModelFieldReleases.forEach(release => release()); frameModelFieldReleases.clear();
                         sizingObservers.forEach(observer => observer.stop());
                         sizingObservers.clear();
                         frameVisibility.forEach(stop => stop());

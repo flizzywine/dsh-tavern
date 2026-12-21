@@ -27,7 +27,7 @@ import { imageAnchorText, uniqueImageAnchor } from './scene-context.js'
 // The resulting request is shared by the workbench preview and live generation.
 export function createPlannerRequestBuilder({
   deps, currentCard, scopeCharacters, lendFigurePictures, worldbooks, defaultStoryAgentWorldbook,
-  preparePromptPipeline, styleWorkflow, referenceCapability, effectiveConfiguredProvider,
+  preparePromptPipeline, styleWorkflow, referenceCapability, effectiveConfiguredProvider, imageHistory,
 }) {
   async function playerForSession(gameId) {
     try { return await deps.tavern?.getPlayerName?.({ gameId }) || '' }
@@ -98,6 +98,8 @@ export function createPlannerRequestBuilder({
       hasIdentityReference: person => Boolean(normalizeReferenceImage(person.referenceImage)) })
     const storyAssets = useStoryAgent
       ? createStoryImageAssets({ definitions: () => scoped, config: cfg, paragraphs: numbered, outfitsFor: characterOutfits, styleLocked: Boolean(trial?.styleId || cfg.cardStyle?.id),
+        history: !trial && imageHistory ? query => imageHistory(sessionId, turn, query) : undefined,
+        allowHistoryReference: Boolean(!trial && identityReferences && referenceCapability(cfg, plannerWorkflow)),
         promptMode: plannerMode, entryGroups: activePromptBlocks(plannerInputs.structure, trial?.usage).filter(b => b.kind === 'entries').map(b => String(b.entryGroup || '').trim().toLowerCase()),
         async wearing(paragraph, ids) {
           if (trial || !sessionId || !Number.isSafeInteger(turn)) return {}

@@ -114,11 +114,16 @@ test('a matching ComfyUI completion reads history immediately and an early hint 
 
 test('the bridge writes progress only for the pending image and keeps the ready transition', { timeout: 5000 }, async t => {
   const updates = []
+  const notices = []
   const job = { state: 'running', percent: 27 }
   const text = '她推开了木门，屋里的灯亮了起来。'
   const tavern = {
     apiVersion: 5, promptSection() {}, onTurnSettled() {}, list: async () => [],
     getTurn: async () => ({ textVersion: 'v1', text }),
+    publishState: async ({ data }) => {
+      if (data) await new Promise(setImmediate)
+      notices.push(data?.turns[1]?.text ?? null)
+    },
     attach: async () => ({ id: 'media-1' }),
     async update(id, patch) {
       updates.push({ id, patch })
@@ -131,13 +136,15 @@ test('the bridge writes progress only for the pending image and keeps the ready 
     engine: {
       getJob: () => job,
       planMessage: async ({ onPlan }) => {
-        onPlan({ jobId: 'job-1', regex: text, caption: '进门' })
-        return { plans: [] }
+        const item = { jobId: 'job-1', regex: text, caption: '进门' }
+        onPlan(item)
+        return { plans: [item] }
       },
     },
   })
   t.after(() => bridge.dispose())
-  await bridge.attachTurn({ gameId: 'g', turn: 1, textVersion: 'v1', text, manual: true })
+  await bridge.attachTurn({ gameId: 'g', turn: 1, textVersion: 'v1', text })
+  assert.deepEqual(notices, ['正在整理画面…', null])
   assert.deepEqual(updates.map(({ id, patch }) => [id, patch.status, patch.progress]), [
     ['media-1', undefined, 0.27], ['media-1', 'ready', 1],
   ])

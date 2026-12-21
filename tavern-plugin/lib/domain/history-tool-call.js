@@ -49,7 +49,7 @@ function extractTextAndReasoning(message) {
 
 function extractMediaBlocks(message) {
   if (!Array.isArray(message?.content)) return []
-  return message.content.filter(block => block && typeof block === 'object' && block.type === 'image')
+  return message.content.filter(block => block && typeof block === 'object' && (block.type === 'image' || block.type === 'file'))
 }
 
 function extractAnyText(message) {

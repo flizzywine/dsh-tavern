@@ -2,6 +2,10 @@ import { createHash } from 'node:crypto'
 import { readZipEntries, writeZipEntries } from './zip-entries.js'
 
 const UPDATE_DIAGNOSTICS_ENTRY = 'update/diagnostics.json'
+// A synthetic item, not tied to any saved game: performance/runtime data is process-level,
+// so it can be collected without ever having opened a session (e.g. before starting a game).
+const PROCESS_KEY = '__process__'
+const PROCESS_TITLE = '运行诊断（不含剧情，跨局汇总）'
 const DEDUP_ARCHIVE_MAX_BYTES = 256 * 1024 * 1024
 const DEDUP_EXPANDED_MAX_BYTES = 512 * 1024 * 1024
 const DEDUP_MIN_BYTES = 1024
@@ -81,6 +85,9 @@ export function createTransferLogs(deps) {
     for (const [key, session] of await games()) {
       items.push({ key, title: str(session.title) || str(session.cardName) || '未命名对话', meta: '诊断日志', bytes: 0 })
     }
+    // Always offered, even with no saved games: covers server request timings and recent
+    // warnings/errors across the whole process, so mobile/运行性能排查 isn't stuck behind opening a game.
+    items.push({ key: PROCESS_KEY, title: PROCESS_TITLE, meta: '诊断日志', bytes: 0 })
     return items
   }
 
@@ -95,12 +102,13 @@ export function createTransferLogs(deps) {
     for (const value of requested) {
       if (seen.has(value)) continue
       seen.add(value)
-      const session = map.get(value)
-      if (!session) throw new Error('日志不存在：' + value)
-      const title = str(session.title) || str(session.cardName) || '未命名对话'
+      const isProcess = value === PROCESS_KEY
+      const session = isProcess ? null : map.get(value)
+      if (!isProcess && !session) throw new Error('日志不存在：' + value)
+      const title = isProcess ? PROCESS_TITLE : (str(session.title) || str(session.cardName) || '未命名对话')
       if (onItem) onItem({ phase: 'start', key: value, title })
       let exported
-      try { exported = await exportLogs(str(session.sessionId) || str(session.chatId), { format: 'buffer' }) } catch (error) { throw new Error('导出「' + title + '」日志失败：' + errorText(error)) }
+      try { exported = await exportLogs(isProcess ? '' : (str(session.sessionId) || str(session.chatId)), { format: 'buffer' }) } catch (error) { throw new Error('导出「' + title + '」日志失败：' + errorText(error)) }
       const rawBytes = Buffer.isBuffer(exported?.buffer) ? exported.buffer : (str(exported && exported.base64) ? Buffer.from(str(exported.base64), 'base64') : null)
       if (!rawBytes || rawBytes.length === 0) throw new Error('导出「' + title + '」日志失败：日志内容为空')
       const name = str(exported && exported.filename).trim() || title + '.zip'

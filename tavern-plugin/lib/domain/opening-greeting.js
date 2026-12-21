@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { replyProse } from './reply-prose.js'
 import { projectOpeningCommit } from './runtime-content-projection.js'
@@ -28,11 +29,12 @@ export function projectOpeningGreeting({ card, choices, openingId, macroState, p
     regexPlacement: 2, isEdit: false, depth: 0
   })
 
+  const initVarOnly = usesMvu && projection.sessionText === '' && /<initvar\b[^>]*>[\s\S]*?<\/initvar\s*>/i.test(projection.renderedText)
   const formOpening = Boolean(extensions?.openingSetup) && keepGreeting !== true
-    && (projection.sessionText !== '' || projection.presentationOnly)
-  // A UI-only floor needs a native anchor for an in-place swipe. An explicitly
-  // empty new opening can start without one, while a swipe retains its anchor.
-  const nativeText = formOpening || projection.presentationOnly ? NATIVE_OPENING_PLACEHOLDER
+    && (projection.sessionText !== '' || projection.presentationOnly || initVarOnly)
+  // A UI-only or initvar-only floor needs a native anchor for MVU / in-place swipe.
+  // An explicitly empty new opening can start without one, while a swipe retains its anchor.
+  const nativeText = formOpening || projection.presentationOnly || initVarOnly ? NATIVE_OPENING_PLACEHOLDER
     : projection.sessionText || (previousRow ? NATIVE_OPENING_PLACEHOLDER : '')
   const result = { nativeText, macroState: projection.macroState, warnings: projection.warnings, row: null }
   if (nativeText === '') return result
@@ -48,7 +50,7 @@ export function projectOpeningGreeting({ card, choices, openingId, macroState, p
     ...(choice ? { openingId: choice.id } : {}),
     ...(choice && !formOpening ? { openingChoiceId: choice.id } : {}),
     ...(selectionRevision !== undefined ? { openingSelectionRevision: selectionRevision } : {}),
-    ...(previousRow?.messageUid ? { messageUid: previousRow.messageUid } : {}),
+    messageUid: previousRow?.messageUid || randomUUID(),
     ...(usesMvu ? {
       swipeId: index, swipes: choices.map(item => item.text), variables: choices.map(() => ({})),
       mvu: { modified: false, diagnostics: [], events: [] }

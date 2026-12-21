@@ -2,8 +2,64 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { helperHostHarness } from './fixtures/helper-host-harness.mjs'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import { createTavernScriptDispatch } from '../tavern-plugin/lib/domain/tavern-script-dispatch.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
+
+test('卡片重载后只接受新生命周期的就绪状态，初始化与结算各自写入', async () => {
+  const gate = createTavernScriptDispatch()
+  const before = { stat_data: { balance: 10 }, schema: {} }
+  const after = { stat_data: { balance: 12 }, schema: {} }
+  let chat = { id: 'c', sessionId: 's', mode: 'story', cardPath: 'card', mvu: { enabled: true }, tavernHelperLifecycleRevision: 2,
+    messages: [{ role: 'assistant', text: '正文', swipeId: 0, swipes: ['正文'], variables: [before] }] }
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat: async () => structuredClone(chat),
+    writeChat: async next => { chat = structuredClone(next) },
+    readCard: async () => ({}), worldBooks: { bound: async () => null }, scriptDispatch: gate
+  })
+  const run = { durable: true, operationId: 'op', sessionId: 's', messageId: 0, swipeId: 0,
+    expectedLifecycleRevision: 2, command: '<UpdateVariable/>' }
+  const oldView = { lifecycleRevision: 1 }
+  const currentView = { lifecycleRevision: 2 }
+  const option = { type: 'message', message_id: 0 }
+  await gate.claimWithContext('s', 'browser', true, '', oldView)
+  assert.equal((await adapter.settleMvuUpdate(run)).deferredReason, 'runtime-not-ready')
+  assert.equal(gate.status('s').busy, false)
+  await gate.claimWithContext('s', 'browser', false, 'previous initialization failed', oldView)
+  assert.equal((await adapter.settleMvuUpdate(run)).deferredReason, 'runtime-not-ready')
+  assert.equal((await adapter.updateVariables('s', option, before, 2, 'host-event-1')).updated, true)
+  await gate.claimWithContext('s', 'browser', true, '', currentView)
+  const settlement = adapter.settleMvuUpdate(run)
+  await tick()
+  const { event, leaseToken } = await gate.claimWithContext('s', 'browser', true, '', currentView)
+  assert.equal(gate.start('s', event.id, leaseToken, 'browser').started, true)
+  await assert.rejects(adapter.updateVariables('s', option, after, 2, 'host-event-1'), { code: 'MVU_SETTLEMENT_EVENT_MISMATCH' })
+  await adapter.updateVariables('s', option, after, 2, event.id)
+  assert.equal(gate.complete('s', event.id, event.args, 'browser', leaseToken), true)
+  const settled = await settlement
+  assert.equal(settled.updated, true)
+  assert.deepEqual(settled.context.messages[0].variables, after)
+})
+
+test('派发时页面已换代，延迟诊断不能把新页面记为旧结算已就绪', async () => {
+  const gate = createTavernScriptDispatch()
+  gate.touch('s', 'browser', true, '', 2)
+  let deferred
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat: async () => ({ id: 'c', sessionId: 's', mode: 'story', cardPath: 'card', mvu: { enabled: true }, tavernHelperLifecycleRevision: 2,
+      messages: [{ role: 'assistant', text: '正文', swipeId: 0, swipes: ['正文'], variables: [{ stat_data: {}, schema: {} }] }] }),
+    writeChat: assert.fail, readCard: async () => ({}), worldBooks: { bound: async () => null }, scriptDispatch: gate,
+    diagnostics: { record(sessionId, row) {
+      if (row.stage === 'runtime-dispatch') gate.touch(sessionId, 'browser', true, '', 3)
+      if (row.stage === 'runtime-deferred') deferred = row.availability
+    } }
+  })
+  const result = await adapter.settleMvuUpdate({ durable: true, operationId: 'op', sessionId: 's', messageId: 0, swipeId: 0,
+    expectedLifecycleRevision: 2, command: '<UpdateVariable/>' })
+  assert.equal(result.deferredReason, 'delivery-interrupted')
+  assert.equal(deferred.lifecycleRevision, 3)
+  assert.equal(deferred.ready, false)
+})
 
 test('真实 Helper 异步 MESSAGE_RECEIVED 回调携带结算身份，回执丢失重放不会重复修改变量', async () => {
   const chat = { id: 'c', sessionId: 's', mode: 'story', cardPath: 'card', mvu: { enabled: true }, tavernHelperLifecycleRevision: 2,

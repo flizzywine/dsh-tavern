@@ -6,6 +6,20 @@ import { dirname, join } from 'node:path'
 export const ANTIGRAVITY_PROVIDER_ID = 'antigravity'
 export const ANTIGRAVITY_ADAPTED_REQUEST = 'antigravity-adapted'
 export const ANTIGRAVITY_OVERFLOW_MODES = Object.freeze(['auto', 'chunked', 'archive', 'inline'])
+export const ANTIGRAVITY_CACHE_META = Symbol.for('dsh-tavern.antigravity-cache-meta')
+
+export const AGY_TAIL_SHORT_KEEP_CHARS = 400
+export const AGY_TAIL_SHORT_KEEP_BUDGET = 1_200
+export const AGY_TAIL_REFRESH_INTERVAL = 6
+export const AGY_IDLE_REBASE_MS = 15 * 60 * 1000
+export const AGY_IDLE_REBASE_MIN_TURNS = 4
+export const AGY_IDLE_REBASE_MIN_CHARS = 12_000
+const MAX_SENT_TAIL_ENTRIES = 256
+
+export function getAntigravityCacheMeta(request) {
+  if (!request || typeof request !== 'object') return null
+  return request[ANTIGRAVITY_CACHE_META] || null
+}
 
 function parseOverflowContextMode(value) {
   return typeof value === 'string' && ANTIGRAVITY_OVERFLOW_MODES.includes(value) ? value : undefined
@@ -50,8 +64,37 @@ const VOLATILE_SYSTEM_SECTION_PREFIXES = [
   'tavern:macro',
 ]
 
+// 对 DSH 0.2.3 indexed system 消息与顶层 options.system span 拆分：
+// 纯静态 prefix 常驻世界书（tavern:constant-worldbook）默认留在系统前缀以长期复用缓存，
+// 仅在显式标记 volatile: true（如纯净写作的动态变量常驻世界书 writingPreparationTail）时才剥离到尾部。
+const STRICT_VOLATILE_SYSTEM_SECTION_PREFIXES = [
+  'tavern:runtime-preset-middle',
+  'tavern:runtime-preset-back',
+  'tavern:worldbook',
+  'tavern:foreground',
+  'tavern:foreground-candidates',
+  'tavern:macro',
+]
+
 const DYNAMIC_CONTEXT_HEADING = '[动态上下文]'
 const CONTINUATION_LABEL = '[续写请求]'
+const STORY_CONTEXT_TOOL_NAME = 'read_story_context'
+const STORY_SUBMIT_TOOL_NAME = 'submit_story'
+const STORY_CONTEXT_PAGE_MAX_CHARS = 24_000
+const AGY_SAFETY_BANNER_RE =
+  /⚠\uFE0F?\s*agent executor error:.*(?:blocked by content safety|content safety filters|Prohibited Use policy|PROHIBITED_CONTENT|FINISH_REASON_SAFETY)|A response attempt was blocked by content safety filters/i
+
+function isAgySafetyBannerMessage(message) {
+  if (!message || message.role !== 'assistant') return false
+  return AGY_SAFETY_BANNER_RE.test(extractText(message))
+}
+
+function isExplicitRegenUserMessage(message) {
+  if (!message || message.role !== 'user') return false
+  const source = message.source
+  if (!source || typeof source !== 'object') return false
+  return str(source.kind) === 'plugin:dsh-tavern-regen' || str(source.regenerationId) !== ''
+}
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -166,51 +209,203 @@ function isToolResultMessage(message) {
   return false
 }
 
-function isTavernPluginUserMessage(message) {
-  if (!message || message.role !== 'user' || isToolResultMessage(message)) return false
-  const source = message.source
+function isTavernSource(source) {
   if (!source || typeof source !== 'object') return false
   const kind = str(source.kind)
   const plugin = str(source.plugin)
   return kind === 'plugin:dsh-tavern' || kind.startsWith('plugin:dsh-tavern-') || plugin === 'dsh-tavern'
 }
 
-function isVolatileSystemSectionName(name) {
+function isTavernPluginUserMessage(message) {
+  if (!message || message.role !== 'user' || isToolResultMessage(message)) return false
+  return isTavernSource(message.source)
+}
+
+function isTavernPresetTailAssistant(message) {
+  if (!message || message.role !== 'assistant' || hasToolCallBlocks(message)) return false
+  if (!isTavernSource(message.source)) return false
+  const sections = message.source?.sections
+  if (!Array.isArray(sections) || sections.length === 0) return false
+  return sections.every(section => {
+    const name = str(section?.name)
+    return name === 'tavern:runtime-preset-middle' || name === 'tavern:runtime-preset-back'
+  })
+}
+
+function foldPresetTailAssistantToUser(message) {
+  const blocks = contentBlocksOf(message).map(block => {
+    if (!block || block.type !== 'text' || typeof block.text !== 'string') return block
+    const trimmed = block.text.trim()
+    if (!trimmed) return block
+    const text = trimmed.startsWith('[预设引导]') ? block.text : `[预设引导]\n${block.text}`
+    return { ...block, text }
+  })
+  const rawSections = Array.isArray(message.source?.sections) ? message.source.sections : []
+  const sections = rawSections.map(section => {
+    if (!section || typeof section !== 'object') return section
+    const text = typeof section.text === 'string' && section.text.trim() !== ''
+      ? (section.text.trim().startsWith('[预设引导]') ? section.text : `[预设引导]\n${section.text}`)
+      : section.text
+    return { ...section, text, presetAssistantPrefill: true }
+  })
+  return {
+    ...message,
+    role: 'user',
+    content: blocks,
+    source: {
+      ...message.source,
+      presetAssistantPrefill: true,
+      sections,
+    },
+  }
+}
+
+function matchesSectionPrefixes(name, prefixes) {
   const s = str(name)
-  return VOLATILE_SYSTEM_SECTION_PREFIXES.some(prefix => s === prefix || s.startsWith(prefix + ':') || s.startsWith(prefix + '-'))
+  return prefixes.some(prefix => s === prefix || s.startsWith(prefix + ':') || s.startsWith(prefix + '-'))
+}
+
+function isVolatileSystemSectionName(name) {
+  return matchesSectionPrefixes(name, VOLATILE_SYSTEM_SECTION_PREFIXES)
+}
+
+function isStrictVolatileSystemSection(section) {
+  if (!section || typeof section !== 'object') return false
+  if (section.static === true) return false
+  if (section.volatile === true || section.writingPreparationTail === true) return true
+  return matchesSectionPrefixes(section.name, STRICT_VOLATILE_SYSTEM_SECTION_PREFIXES)
+}
+
+function isLegacyVolatileSystemSection(section) {
+  if (!section || typeof section !== 'object') return false
+  if (section.static === true) return false
+  if (section.volatile === true || section.writingPreparationTail === true) return true
+  return isVolatileSystemSectionName(section.name)
+}
+
+function makeVolatileSystemUnit(section, text, index) {
+  const name = str(section?.name) || `volatile-system:${index}`
+  const isPresetMiddle = name === 'tavern:runtime-preset-middle'
+  const isPresetBack = name === 'tavern:runtime-preset-back'
+  const kind = isPresetBack
+    ? 'preset-back'
+    : isPresetMiddle
+      ? 'preset-middle'
+      : (name.startsWith('tavern:worldbook') || name === 'tavern:constant-worldbook')
+        ? 'worldbook'
+        : 'volatile-system'
+  return {
+    key: `sys-volatile:${name}:${index}`,
+    kind,
+    label: str(section?.entryName) || name,
+    text,
+  }
 }
 
 /**
  * Split one `role: 'system'` message into the part that must stay in `options.system`
  * and the per-turn part that belongs in the turn's user message.
  *
- * The host joins several labelled sections into one system message, so a message can mix
- * a static card persona with volatile worldbook / MVU sections. Splitting per section text
- * keeps the static prefix byte-identical across turns (provider prefix cache) while the
- * volatile tail still reaches the model. Name-only section metadata falls back to the whole
- * message, matching the previous all-or-nothing rule.
+ * Supports both DSH 0.2.3 indexed sections (`contentIndex` / `noticeIndex`, where static
+ * `tavern:constant-worldbook` stays in `options.system`) and legacy `{ name, text }`
+ * sections. Name-only section metadata falls back to the whole message.
  */
 function splitSystemMessageText(message) {
   const text = extractText(message).trim()
   const sections = message?.source?.sections
-  if (!Array.isArray(sections) || sections.length === 0) return { staticText: text, volatileTexts: [] }
+  if (!Array.isArray(sections) || sections.length === 0) return { staticText: text, volatileUnits: [] }
   const named = sections.filter(section => section && typeof section === 'object')
-  if (named.length === 0) return { staticText: text, volatileTexts: [] }
-  const volatileSections = named.filter(section => isVolatileSystemSectionName(section.name))
-  if (volatileSections.length === 0) return { staticText: text, volatileTexts: [] }
+  if (named.length === 0) return { staticText: text, volatileUnits: [] }
+
+  // 1) DSH 0.2.3 indexed system sections (`contentIndex` pointing to message.content blocks).
+  const isIndexed = Array.isArray(message.content) && named.some(section => Number.isInteger(section.contentIndex))
+  if (isIndexed) {
+    const volatileBlockIndices = new Set()
+    const volatileUnits = []
+    named.forEach((section, index) => {
+      if (!isStrictVolatileSystemSection(section)) return
+      if (Number.isInteger(section.contentIndex) && section.contentIndex >= 0 && section.contentIndex < message.content.length) {
+        volatileBlockIndices.add(section.contentIndex)
+        const block = message.content[section.contentIndex]
+        const blockText = block && block.type === 'text' && typeof block.text === 'string' ? block.text.trim() : ''
+        if (blockText !== '') volatileUnits.push(makeVolatileSystemUnit(section, blockText, index))
+      }
+      if (Array.isArray(section.noticeIndex)) {
+        for (const noticeIdx of section.noticeIndex) {
+          if (Number.isInteger(noticeIdx)) volatileBlockIndices.add(noticeIdx)
+        }
+      }
+    })
+    if (volatileBlockIndices.size === 0) return { staticText: text, volatileUnits: [] }
+    const staticParts = []
+    for (let i = 0; i < message.content.length; i += 1) {
+      if (volatileBlockIndices.has(i)) continue
+      const block = message.content[i]
+      if (block && block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+        staticParts.push(block.text.trim())
+      }
+    }
+    return { staticText: staticParts.join('\n\n'), volatileUnits }
+  }
+
+  // 2) Legacy `{ name, text }` sections.
+  const volatileSections = named.filter(isLegacyVolatileSystemSection)
+  if (volatileSections.length === 0) return { staticText: text, volatileUnits: [] }
   if (volatileSections.length === named.length) {
-    return { staticText: '', volatileTexts: text === '' ? [] : [text] }
+    return {
+      staticText: '',
+      volatileUnits: text === '' ? [] : [makeVolatileSystemUnit(named[0], text, 0)],
+    }
   }
   const sectionTexts = named.map(section => (typeof section.text === 'string' ? section.text.trim() : ''))
-  if (sectionTexts.some(sectionText => sectionText === '')) return { staticText: text, volatileTexts: [] }
+  if (sectionTexts.some(sectionText => sectionText === '')) return { staticText: text, volatileUnits: [] }
   let remainder = text
-  const volatileTexts = []
+  const volatileUnits = []
   for (let index = 0; index < named.length; index += 1) {
-    if (!isVolatileSystemSectionName(named[index].name)) continue
-    volatileTexts.push(sectionTexts[index])
+    if (!isLegacyVolatileSystemSection(named[index])) continue
+    volatileUnits.push(makeVolatileSystemUnit(named[index], sectionTexts[index], index))
     remainder = remainder.replace(sectionTexts[index], '')
   }
-  return { staticText: remainder.trim(), volatileTexts }
+  return { staticText: remainder.trim(), volatileUnits }
+}
+
+/**
+ * 使用 systemSections span 从顶层 options.system 字符串中精确剥离易变段落
+ * （例如纯净写作模式混入的 writingPreparationTail 动态常驻世界书、候选提示等），
+ * 保留静态人物卡、前段预设和静态常驻世界书在 options.system 中实现跨轮前缀缓存复用。
+ */
+function splitRawSystemBySpans(rawSystem, systemSections) {
+  if (typeof rawSystem !== 'string' || rawSystem === '' || !Array.isArray(systemSections) || systemSections.length === 0) {
+    return { staticSystem: rawSystem, volatileUnits: [] }
+  }
+  const spans = systemSections
+    .filter(item =>
+      item && typeof item === 'object'
+      && Number.isInteger(item.start) && Number.isInteger(item.end)
+      && item.start >= 0 && item.end > item.start && item.end <= rawSystem.length
+      && isStrictVolatileSystemSection(item)
+    )
+    .slice()
+    .sort((a, b) => a.start - b.start || a.end - b.end)
+  if (spans.length === 0) return { staticSystem: rawSystem, volatileUnits: [] }
+
+  const staticChunks = []
+  const volatileUnits = []
+  let cursor = 0
+  spans.forEach((span, index) => {
+    if (span.start < cursor) return
+    const before = rawSystem.slice(cursor, span.start).trim()
+    if (before !== '') staticChunks.push(before)
+    const slice = rawSystem.slice(span.start, span.end).trim()
+    if (slice !== '') volatileUnits.push(makeVolatileSystemUnit(span, slice, index))
+    cursor = span.end
+  })
+  const after = rawSystem.slice(cursor).trim()
+  if (after !== '') staticChunks.push(after)
+  return {
+    staticSystem: staticChunks.join('\n\n'),
+    volatileUnits,
+  }
 }
 
 function isEmptyTombstone(message) {
@@ -679,6 +874,36 @@ export function syncAntigravityOverrides({
   return { path: overridesPath, changed, overrides: next }
 }
 
+function hydrateSentTailEntries(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out = {}
+  let count = 0
+  for (const [key, item] of Object.entries(raw)) {
+    if (!key || !item || typeof item !== 'object') continue
+    if (typeof item.hash !== 'string' || item.hash === '') continue
+    out[key] = {
+      hash: item.hash,
+      sentTurn: Number.isInteger(item.sentTurn) && item.sentTurn >= 0 ? item.sentTurn : 0,
+      chars: Number.isFinite(item.chars) && item.chars >= 0 ? Math.floor(item.chars) : 0,
+      ...(typeof item.label === 'string' && item.label ? { label: item.label } : {}),
+      ...(typeof item.kind === 'string' && item.kind ? { kind: item.kind } : {}),
+    }
+    count += 1
+    if (count >= MAX_SENT_TAIL_ENTRIES) break
+  }
+  return out
+}
+
+function trimSentTailEntries(entries) {
+  const keys = Object.keys(entries || {})
+  if (keys.length <= MAX_SENT_TAIL_ENTRIES) return entries || {}
+  const sorted = keys
+    .map(key => [key, entries[key]])
+    .sort((a, b) => (b[1]?.sentTurn || 0) - (a[1]?.sentTurn || 0))
+    .slice(0, MAX_SENT_TAIL_ENTRIES)
+  return Object.fromEntries(sorted)
+}
+
 function hydrateLineageMap(lineageFile) {
   const sessions = new Map()
   const empty = { sessions, seq: 0 }
@@ -696,7 +921,23 @@ function hydrateLineageMap(lineageFile) {
       : []
     const lastSystemHash = typeof entry.lastSystemHash === 'string' ? entry.lastSystemHash : undefined
     const lineageId = typeof entry.lineageId === 'string' && entry.lineageId !== '' ? entry.lineageId : undefined
-    sessions.set(key, { gen, historyHashes, lastSystemHash, lineageId, explicitLineage: entry.explicitLineage === true })
+    const turnSeq = Number.isInteger(entry.turnSeq) && entry.turnSeq >= 0 ? entry.turnSeq : 0
+    const lastActivityAt = Number.isFinite(entry.lastActivityAt) && entry.lastActivityAt > 0 ? entry.lastActivityAt : 0
+    const accumulatedTailChars = Number.isFinite(entry.accumulatedTailChars) && entry.accumulatedTailChars >= 0
+      ? Math.floor(entry.accumulatedTailChars)
+      : 0
+    const sentTailEntries = hydrateSentTailEntries(entry.sentTailEntries)
+    sessions.set(key, {
+      gen,
+      historyHashes,
+      lastSystemHash,
+      lineageId,
+      explicitLineage: entry.explicitLineage === true,
+      turnSeq,
+      lastActivityAt,
+      accumulatedTailChars,
+      sentTailEntries,
+    })
   }
   return { sessions, seq }
 }
@@ -704,15 +945,22 @@ function hydrateLineageMap(lineageFile) {
 function serializeLineageMap(state) {
   const out = {}
   for (const [key, entry] of state.sessions.entries()) {
+    const sentTailEntries = entry.sentTailEntries && Object.keys(entry.sentTailEntries).length > 0
+      ? trimSentTailEntries(entry.sentTailEntries)
+      : undefined
     out[key] = {
       gen: entry.gen,
       historyHashes: entry.historyHashes,
       ...(entry.lastSystemHash ? { lastSystemHash: entry.lastSystemHash } : {}),
       ...(entry.lineageId ? { lineageId: entry.lineageId } : {}),
       ...(entry.explicitLineage ? { explicitLineage: true } : {}),
+      ...(entry.turnSeq > 0 ? { turnSeq: entry.turnSeq } : {}),
+      ...(entry.lastActivityAt > 0 ? { lastActivityAt: entry.lastActivityAt } : {}),
+      ...(entry.accumulatedTailChars > 0 ? { accumulatedTailChars: entry.accumulatedTailChars } : {}),
+      ...(sentTailEntries ? { sentTailEntries } : {}),
     }
   }
-  return { version: 2, updatedAt: Date.now(), seq: state.seq, sessions: out }
+  return { version: 3, updatedAt: Date.now(), seq: state.seq, sessions: out }
 }
 
 export function createAntigravityAdapterState({
@@ -728,12 +976,149 @@ export function createAntigravityAdapterState({
     // back to generation 0 and silently reuse a dsh-agy-link conversation that already
     // advanced past it, so those entries get an explicit lineage id instead.
     evicted: new Set(),
+    // Per-session live payloads delivered through the real `read_story_context` MCP step tool
+    // when `storyInputToolCall` is enabled on the `antigravity` provider.
+    storyContexts: new Map(),
     lineageFile: str(lineageFile),
     dshHome: str(dshHome),
     isForwardSystemPromptEnabled: typeof isForwardSystemPromptEnabled === 'function'
       ? isForwardSystemPromptEnabled
       : null,
   }
+}
+
+function storeStoryContext(state, sessionId, pages) {
+  if (!(state?.storyContexts instanceof Map) || !sessionId) return
+  const map = state.storyContexts
+  if (map.has(sessionId)) map.delete(sessionId)
+  map.set(sessionId, { pages, updatedAt: Date.now() })
+  while (map.size > MAX_TRACKED_SESSIONS) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+}
+
+export function clearAntigravityStoryContext(state, sessionId) {
+  if (!(state?.storyContexts instanceof Map) || !sessionId) return
+  state.storyContexts.delete(str(sessionId))
+}
+
+export function readAntigravityStoryContext(state, sessionId, args = {}) {
+  if (!(state?.storyContexts instanceof Map) || !sessionId) return null
+  const entry = state.storyContexts.get(str(sessionId))
+  if (!entry || !Array.isArray(entry.pages) || entry.pages.length === 0) return null
+  const rawPage = Number(args?.page)
+  const pageIndex = Number.isFinite(rawPage) && rawPage >= 1
+    ? Math.min(Math.floor(rawPage), entry.pages.length) - 1
+    : 0
+  return entry.pages[pageIndex] ?? null
+}
+
+function extractMessageTextForContextTool(message) {
+  const content = message?.content
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  const parts = []
+  for (const block of content) {
+    if (!block || typeof block !== 'object') continue
+    if (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+      parts.push(block.text.trim())
+    } else if (block.type === 'tool-result') {
+      const inner = Array.isArray(block.content)
+        ? block.content.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text.trim()).filter(Boolean).join('\n')
+        : (typeof block.content === 'string' ? block.content.trim() : '')
+      if (inner !== '') parts.push(inner)
+    } else if (block.type === 'tool-call' && block.name === STORY_SUBMIT_TOOL_NAME) {
+      try {
+        const parsed = typeof block.arguments === 'string' ? JSON.parse(block.arguments) : block.arguments
+        if (typeof parsed?.content === 'string' && parsed.content.trim() !== '') parts.push(parsed.content.trim())
+      } catch {
+        // Ignore unparseable partial arguments.
+      }
+    }
+  }
+  return parts.join('\n').trim()
+}
+
+function formatMessageForContextTool(message) {
+  const body = extractMessageTextForContextTool(message)
+  if (body === '') return ''
+  if (isToolResultMessage(message)) return `[工具结果]\n${body}`
+  if (message?.role === 'assistant') return `[助手]\n${body}`
+  return `[玩家]\n${body}`
+}
+
+function paginateStoryContextText(text, maxChars = STORY_CONTEXT_PAGE_MAX_CHARS) {
+  const clean = str(text).trim()
+  if (clean === '') return []
+  const limit = Math.max(1000, Number(maxChars) || STORY_CONTEXT_PAGE_MAX_CHARS)
+  if (clean.length <= limit) {
+    return [`${clean}\n\n（以上为本轮全部上下文，已读取完毕。）`]
+  }
+  const chunks = []
+  let cursor = 0
+  while (cursor < clean.length) {
+    let end = Math.min(clean.length, cursor + limit)
+    if (end < clean.length) {
+      const paraBreak = clean.lastIndexOf('\n\n', end)
+      if (paraBreak > cursor + Math.floor(limit * 0.5)) {
+        end = paraBreak + 2
+      } else {
+        const lineBreak = clean.lastIndexOf('\n', end)
+        if (lineBreak > cursor + Math.floor(limit * 0.5)) end = lineBreak + 1
+      }
+    }
+    const slice = clean.slice(cursor, end).trim()
+    if (slice !== '') chunks.push(slice)
+    cursor = end
+  }
+  const total = chunks.length
+  return chunks.map((chunk, idx) => {
+    const page = idx + 1
+    const footer = page < total
+      ? `（第 ${page}/${total} 页，仍有后续内容；请继续调用 ${STORY_CONTEXT_TOOL_NAME}({ page: ${page + 1} }) 读取下一页。）`
+      : `（第 ${page}/${total} 页，以上为最后一页，本轮上下文已全部读取完毕。）`
+    return `[上下文第 ${page}/${total} 页]\n${chunk}\n\n${footer}`
+  })
+}
+
+function buildStoryContextPages({
+  isFreshConversation,
+  effectiveSystem,
+  systemChanged,
+  historyMessages,
+  trailingMessages,
+  maxChars = STORY_CONTEXT_PAGE_MAX_CHARS,
+}) {
+  const sections = []
+  if (effectiveSystem !== '' && (isFreshConversation || systemChanged)) {
+    const heading = isFreshConversation ? '【世界设定与创作规范】' : '【更新后的设定与规范】'
+    sections.push(`${heading}\n${effectiveSystem}`)
+  }
+  if (isFreshConversation && historyMessages.length > 0) {
+    const formatted = historyMessages
+      .filter(msg => !isAgySafetyBannerMessage(msg))
+      .map(formatMessageForContextTool)
+      .filter(Boolean)
+    if (formatted.length > 0) sections.push(`【前文剧情记录】\n${formatted.join('\n\n')}`)
+  }
+  if (trailingMessages.length > 0) {
+    const formatted = trailingMessages.map(formatMessageForContextTool).filter(Boolean)
+    if (formatted.length > 0) sections.push(`【本轮输入与动态上下文】\n${formatted.join('\n\n')}`)
+  }
+  if (sections.length === 0) return []
+  return paginateStoryContextText(sections.join('\n\n---\n\n'), maxChars)
+}
+
+function buildNeutralContextDispatchPrompt({ outputToolCall, pageCount }) {
+  const readPart = pageCount > 1
+    ? `请先调用 ${STORY_CONTEXT_TOOL_NAME} 工具读取本轮上下文与输入（共 ${pageCount} 页，请按 page 从 1 到 ${pageCount} 依次读完）`
+    : `请先调用 ${STORY_CONTEXT_TOOL_NAME} 工具读取本轮上下文与输入`
+  const finishPart = outputToolCall
+    ? `全部读完后请调用 ${STORY_SUBMIT_TOOL_NAME} 提交本轮最终输出。`
+    : '全部读完后请直接输出本轮内容。'
+  return `${readPart}，${finishPart}`
 }
 
 function persistLineageState(state) {
@@ -765,6 +1150,423 @@ function rememberSession(state, key, entry) {
     }
   }
   persistLineageState(state)
+}
+
+function mergeConsecutiveTavernUsers(messages) {
+  const normalized = []
+  let idx = 0
+  while (idx < messages.length) {
+    const current = messages[idx]
+    if (current.role !== 'user' || isToolResultMessage(current)) {
+      normalized.push(current)
+      idx += 1
+      continue
+    }
+    let end = idx + 1
+    let hasTavernBlock = isTavernPluginUserMessage(current)
+    while (end < messages.length && messages[end].role === 'user' && !isToolResultMessage(messages[end])) {
+      if (isTavernPluginUserMessage(messages[end])) hasTavernBlock = true
+      end += 1
+    }
+    if (hasTavernBlock) {
+      normalized.push(mergeUserMessages(messages.slice(idx, end)))
+    } else {
+      for (let j = idx; j < end; j += 1) normalized.push(messages[j])
+    }
+    idx = end
+  }
+  return normalized
+}
+
+function extractShortLabel(text, fallback) {
+  const firstLine = str(text).trim().split(/\r?\n/, 1)[0]?.trim() || ''
+  const cleaned = firstLine.replace(/^#+\s*/, '').replace(/^【|】$/g, '').trim()
+  if (cleaned !== '' && cleaned.length <= 36) return cleaned
+  return fallback
+}
+
+function parseTavernTailPartToUnits(part, seqRef) {
+  const text = str(part?.text).trim()
+  if (text === '') return []
+  const form = str(part?.form)
+  const worldbookEntries = Array.isArray(part?.worldbookEntries) ? part.worldbookEntries : null
+  if (form === 'worldbook-snapshot' && worldbookEntries && worldbookEntries.length > 0) {
+    const units = []
+    for (const entry of worldbookEntries) {
+      const body = str(entry?.text).trim()
+      if (body === '') continue
+      const ref = str(entry?.ref).trim()
+      const hash = sha256(body)
+      units.push({
+        key: ref !== '' ? `wb:${ref}` : `wb-hash:${hash.slice(0, 16)}`,
+        kind: 'worldbook',
+        label: extractShortLabel(body, ref || '世界书条目'),
+        text: body,
+        hash,
+        wrapLorebook: true,
+      })
+    }
+    if (units.length > 0) return units
+  }
+  if (form === 'worldbook-snapshot') {
+    return [{
+      key: 'wb-snapshot',
+      kind: 'worldbook',
+      label: '本轮世界书',
+      text,
+      hash: sha256(text),
+    }]
+  }
+  if (form === 'writing-rules') {
+    return [{
+      key: 'writing-rules',
+      kind: 'writing-rules',
+      label: '正文固定规则',
+      text,
+      hash: sha256(text),
+    }]
+  }
+  if (form === 'card-system-prompt-update') {
+    return [{
+      key: 'card-system-update',
+      kind: 'card-system',
+      label: '人物卡系统提示更新',
+      text,
+      hash: sha256(text),
+    }]
+  }
+  if (form === 'foreground-capability-update') {
+    return [{
+      key: 'capability-update',
+      kind: 'capability',
+      label: '能力变更',
+      text,
+      hash: sha256(text),
+    }]
+  }
+
+  const sections = Array.isArray(part?.sections) ? part.sections.filter(s => s && typeof s === 'object') : []
+  if (sections.length > 0 && sections.every(s => typeof s.text === 'string' && s.text.trim() !== '')) {
+    const units = []
+    for (const section of sections) {
+      const secText = section.text.trim()
+      const secName = str(section.name)
+      const hash = sha256(secText)
+      if (secName === 'tavern:runtime-preset-middle' || secName === 'tavern:runtime-preset-back') {
+        const phase = secName.endsWith('-back') ? 'back' : 'middle'
+        const entryId = str(section.entryId || section.entryName)
+        const key = entryId !== '' ? `preset:${phase}:${entryId}` : `preset:${phase}:h:${hash.slice(0, 16)}`
+        const label = str(section.entryName || section.entryId) || extractShortLabel(secText, phase === 'back' ? '后段预设' : '中段预设')
+        units.push({
+          key,
+          kind: `preset-${phase}`,
+          label,
+          text: secText,
+          hash,
+        })
+      } else if (section.source?.stage === 'runtime-preset') {
+        const phase = section.source?.phase === 'back' ? 'back' : 'middle'
+        const entryId = str(section.source?.entryId || secName)
+        const key = entryId !== '' ? `preset:${phase}:${entryId}` : `preset:${phase}:h:${hash.slice(0, 16)}`
+        const label = str(section.source?.entryName || section.source?.entryId) || extractShortLabel(secText, '中段预设')
+        units.push({
+          key,
+          kind: `preset-${phase}`,
+          label,
+          text: secText,
+          hash,
+        })
+      } else {
+        const idx = seqRef.value++
+        units.push({
+          key: secName !== '' ? `fg:${secName}` : `fg:${idx}`,
+          kind: 'foreground',
+          label: secName || '动态上下文',
+          text: secText,
+          hash,
+        })
+      }
+    }
+    if (units.length > 0) return units
+  }
+
+  const idx = seqRef.value++
+  return [{
+    key: `tail:${form || 'block'}:${idx}`,
+    kind: 'other',
+    label: form || '动态注入',
+    text,
+    hash: sha256(text),
+  }]
+}
+
+function extractTrailingItems(trailingMessages, volatileUnits = []) {
+  const items = []
+  const seqRef = { value: 0 }
+  for (const msg of trailingMessages) {
+    if (!msg || msg.role !== 'user' || isToolResultMessage(msg)) continue
+    const blocks = contentBlocksOf(msg)
+    const source = msg.source && typeof msg.source === 'object' ? msg.source : null
+    const hasNonText = blocks.some(block => block && block.type !== 'text')
+    const hasTailParts = Array.isArray(source?.tailParts) && source.tailParts.length > 0
+    if (!hasNonText && hasTailParts) {
+      for (const part of source.tailParts) {
+        if (!part || typeof part !== 'object') continue
+        const text = str(part.text).trim()
+        if (text === '') continue
+        if (part.isTavern) {
+          for (const unit of parseTavernTailPartToUnits(part, seqRef)) {
+            items.push({ type: 'tail', unit })
+          }
+        } else {
+          items.push({ type: 'player', text: str(part.text) })
+        }
+      }
+      continue
+    }
+    if (!hasNonText && isTavernPluginUserMessage(msg)) {
+      const fullText = extractText(msg)
+      const part = {
+        text: fullText,
+        isTavern: true,
+        ...(source?.form ? { form: source.form } : {}),
+        ...(Array.isArray(source?.sections) ? { sections: source.sections } : {}),
+        ...(Array.isArray(source?.worldbookEntries) ? { worldbookEntries: source.worldbookEntries } : {}),
+      }
+      for (const unit of parseTavernTailPartToUnits(part, seqRef)) {
+        items.push({ type: 'tail', unit })
+      }
+      continue
+    }
+    for (const block of blocks) {
+      if (!block) continue
+      if (block.type === 'text') {
+        const text = str(block.text)
+        if (text.trim() === '') continue
+        if (isTavernPluginUserMessage(msg)) {
+          const part = {
+            text,
+            isTavern: true,
+            ...(source?.form ? { form: source.form } : {}),
+            ...(Array.isArray(source?.sections) ? { sections: source.sections } : {}),
+            ...(Array.isArray(source?.worldbookEntries) ? { worldbookEntries: source.worldbookEntries } : {}),
+          }
+          for (const unit of parseTavernTailPartToUnits(part, seqRef)) {
+            items.push({ type: 'tail', unit })
+          }
+        } else {
+          items.push({ type: 'player', text })
+        }
+      } else {
+        items.push({ type: 'non-text', block })
+      }
+    }
+  }
+  for (const unit of volatileUnits) {
+    const clean = str(unit?.text).trim()
+    if (clean === '') continue
+    items.push({
+      type: 'tail',
+      unit: {
+        key: str(unit.key) || `sys-volatile:${seqRef.value++}`,
+        kind: str(unit.kind) || 'volatile-system',
+        label: str(unit.label) || '动态上下文',
+        text: clean,
+        hash: sha256(clean),
+      },
+    })
+  }
+  return items
+}
+
+/**
+ * 面向 Antigravity 有状态 Append-Only 会话的尾部条目水印去重策略：
+ * - 首轮/新 lineage：100% 全量发送并记录初始水印；
+ * - 复用同一会话时：
+ *   - 玩家输入与非文本附件 100% 原样保留；
+ *   - 新增或内容变更的尾部条目完整发送并刷新水印；
+ *   - 未变的正文固定规则/卡系统更新/能力更新直接跳过；
+ *   - 未变的预设中/后段：短强指令（<= shortKeepChars 且在总预算内）每轮保鲜，大段静态预设跳过全文并附极短锚点提醒，每 refreshInterval 轮重申一次；
+ *   - 未变的尾部世界书：跳过全文，每 refreshInterval 轮重申一次；本轮失活的世界书从水印清除以便下次重新触发时全量发送。
+ */
+function applyTailWatermarkPolicy(
+  items,
+  prevSentTailEntries,
+  {
+    isFreshConversation,
+    turnSeq,
+    shortKeepChars = AGY_TAIL_SHORT_KEEP_CHARS,
+    shortKeepBudget = AGY_TAIL_SHORT_KEEP_BUDGET,
+    refreshInterval = AGY_TAIL_REFRESH_INTERVAL,
+  },
+) {
+  const prevMap = isFreshConversation || !prevSentTailEntries ? {} : prevSentTailEntries
+  const nextSent = isFreshConversation ? {} : { ...prevMap }
+  const activeWorldbookKeys = new Set()
+  const activePresetKeys = new Set()
+  const emittedItems = []
+  const anchoredPresetLabels = []
+  let shortKeepUsed = 0
+  let totalUnits = 0
+  let skippedUnits = 0
+  let savedChars = 0
+  let refreshedUnits = 0
+  let addedTailChars = 0
+
+  for (const item of items) {
+    if (item.type !== 'tail') {
+      emittedItems.push(item)
+      continue
+    }
+    const unit = item.unit
+    totalUnits += 1
+    if (unit.kind === 'worldbook') activeWorldbookKeys.add(unit.key)
+    if (unit.kind === 'preset-middle' || unit.kind === 'preset-back') activePresetKeys.add(unit.key)
+
+    const prev = prevMap[unit.key]
+    const unchanged = !isFreshConversation && prev && prev.hash === unit.hash
+    const recordSent = () => {
+      nextSent[unit.key] = {
+        hash: unit.hash,
+        sentTurn: turnSeq,
+        chars: unit.text.length,
+        label: unit.label,
+        kind: unit.kind,
+      }
+      addedTailChars += unit.text.length
+      emittedItems.push(item)
+    }
+
+    if (!unchanged) {
+      recordSent()
+      continue
+    }
+
+    if (unit.kind === 'writing-rules' || unit.kind === 'card-system' || unit.kind === 'capability') {
+      skippedUnits += 1
+      savedChars += unit.text.length
+      continue
+    }
+
+    const turnsSinceSent = turnSeq - (Number.isInteger(prev.sentTurn) ? prev.sentTurn : 0)
+    const dueForRefresh = refreshInterval > 0 && turnsSinceSent >= refreshInterval
+
+    if (unit.kind === 'preset-middle' || unit.kind === 'preset-back') {
+      if (unit.text.length <= shortKeepChars && shortKeepUsed + unit.text.length <= shortKeepBudget) {
+        shortKeepUsed += unit.text.length
+        recordSent()
+      } else if (dueForRefresh) {
+        refreshedUnits += 1
+        recordSent()
+      } else {
+        skippedUnits += 1
+        savedChars += unit.text.length
+        if (unit.label && !anchoredPresetLabels.includes(unit.label)) {
+          anchoredPresetLabels.push(unit.label)
+        }
+      }
+      continue
+    }
+
+    if (unit.kind === 'worldbook') {
+      if (dueForRefresh) {
+        refreshedUnits += 1
+        recordSent()
+      } else {
+        skippedUnits += 1
+        savedChars += unit.text.length
+      }
+      continue
+    }
+
+    // foreground / volatile-system / other
+    if (unit.text.length <= shortKeepChars && shortKeepUsed + unit.text.length <= shortKeepBudget) {
+      shortKeepUsed += unit.text.length
+      recordSent()
+    } else if (dueForRefresh) {
+      refreshedUnits += 1
+      recordSent()
+    } else {
+      skippedUnits += 1
+      savedChars += unit.text.length
+    }
+  }
+
+  // 本轮失活的世界书/预设条目从水印清除，确保未来再次激活时完整发送。
+  for (const [key, entry] of Object.entries(nextSent)) {
+    if (entry?.kind === 'worldbook' && !activeWorldbookKeys.has(key)) {
+      delete nextSent[key]
+    } else if ((entry?.kind === 'preset-middle' || entry?.kind === 'preset-back') && !activePresetKeys.has(key)) {
+      delete nextSent[key]
+    }
+  }
+
+  if (anchoredPresetLabels.length > 0) {
+    const anchorText = `[沿用前文预设规范：${anchoredPresetLabels.join('、')}（内容未变，请继续严格遵循）]`
+    emittedItems.push({ type: 'anchor', text: anchorText })
+    addedTailChars += anchorText.length
+  }
+
+  // 组装最终 content blocks：连续的 wrapLorebook 世界书条目重新合入同一个 <lorebook_activated> 包裹块，
+  // 玩家原文与其他文本块按原序用 \n\n 拼接，非文本附件（如图片）保持原位。
+  const blocks = []
+  let pendingTexts = []
+  let pendingLorebooks = []
+  const flushLorebooks = () => {
+    if (pendingLorebooks.length === 0) return
+    pendingTexts.push(`<lorebook_activated>\n${pendingLorebooks.join('\n\n')}\n</lorebook_activated>`)
+    pendingLorebooks = []
+  }
+  const flushTexts = () => {
+    flushLorebooks()
+    if (pendingTexts.length === 0) return
+    const combined = pendingTexts.join('\n\n')
+    if (combined.trim() !== '') blocks.push({ type: 'text', text: combined })
+    pendingTexts = []
+  }
+  for (const item of emittedItems) {
+    if (item.type === 'non-text') {
+      flushTexts()
+      blocks.push(item.block)
+    } else if (item.type === 'tail' && item.unit.wrapLorebook) {
+      pendingLorebooks.push(item.unit.text)
+    } else {
+      flushLorebooks()
+      const text = item.type === 'tail' ? item.unit.text : item.text
+      if (str(text).trim() !== '') pendingTexts.push(str(text))
+    }
+  }
+  flushTexts()
+
+  // 兜底：避免极端情况下（无玩家原文且全部尾部块跳过）产生空消息。
+  if (blocks.length === 0 && items.length > 0) {
+    const fallback = '[沿用前文已提供的设定与规范继续本轮回复]'
+    blocks.push({ type: 'text', text: fallback })
+    addedTailChars += fallback.length
+  }
+
+  return {
+    blocks: guardSyntheticPrefix(blocks),
+    nextSentTailEntries: trimSentTailEntries(nextSent),
+    addedTailChars,
+    stats: {
+      tailTotalUnits: totalUnits,
+      tailSkippedUnits: skippedUnits,
+      tailSavedChars: savedChars,
+      tailRefreshedUnits: refreshedUnits,
+      tailAnchoredLabels: anchoredPresetLabels,
+    },
+  }
+}
+
+function attachAntigravityCacheMeta(target, meta) {
+  Object.defineProperty(target, ANTIGRAVITY_CACHE_META, {
+    value: Object.freeze(meta),
+    enumerable: false,
+    configurable: true,
+    writable: false,
+  })
+  return target
 }
 
 function appendContinuationUserMessage(messages) {
@@ -812,6 +1614,14 @@ export function projectAntigravityRequest(
     isTavernGame = false,
     isBackgroundAgent = false,
     disableCompaction = true,
+    systemSections,
+    now,
+    idleRebaseMs = AGY_IDLE_REBASE_MS,
+    idleRebaseMinTurns = AGY_IDLE_REBASE_MIN_TURNS,
+    idleRebaseMinChars = AGY_IDLE_REBASE_MIN_CHARS,
+    tailShortKeepChars = AGY_TAIL_SHORT_KEEP_CHARS,
+    tailShortKeepBudget = AGY_TAIL_SHORT_KEEP_BUDGET,
+    tailRefreshInterval = AGY_TAIL_REFRESH_INTERVAL,
   } = {},
 ) {
   if (!options || typeof options !== 'object' || options.provider !== ANTIGRAVITY_PROVIDER_ID) {
@@ -821,26 +1631,41 @@ export function projectAntigravityRequest(
   const resolvedHome = resolveDshHome(dshHome || state?.dshHome)
   const rawSessionId = str(options.sessionId)
   const purpose = options.purpose
+  const nowMs = typeof now === 'function' ? Number(now()) || Date.now() : (Number.isFinite(now) ? now : Date.now())
 
   // 1) Collect role:'system' messages, separating static persona/rules from volatile sections.
+  //    Also fold tavern preset `role: 'assistant'` tail entries into user-side guidance so they
+  //    never hijack `lastAssistantIdx`, `historyHashes`, or dsh-agy-link's `detectHistoryMutation`.
   const sourceMessages = Array.isArray(options.messages) ? options.messages : []
   const staticSystemParts = []
-  const volatileDynamicTexts = []
+  const volatileDynamicUnits = []
   const nonSystem = []
+  let foldedPresetAssistants = 0
   for (const message of sourceMessages) {
     if (!message || typeof message !== 'object') continue
     if (message.role === 'system') {
       if (message.source?.reset === true) staticSystemParts.length = 0
       const split = splitSystemMessageText(message)
       if (split.staticText !== '') staticSystemParts.push(split.staticText)
-      for (const text of split.volatileTexts) volatileDynamicTexts.push(text)
+      for (const unit of split.volatileUnits) volatileDynamicUnits.push(unit)
       continue
     }
     if (isEmptyTombstone(message)) continue
+    if (isTavernPresetTailAssistant(message)) {
+      foldedPresetAssistants += 1
+      nonSystem.push(foldPresetTailAssistantToUser(message))
+      continue
+    }
     nonSystem.push(message)
   }
 
-  const rawSystem = str(options.system).trim()
+  // Split volatile spans (such as pure-writing's dynamic `writingPreparationTail`) out of raw
+  // `options.system` while keeping static `tavern:constant-worldbook` in the reusable system prefix.
+  const rawSystemSplit = splitRawSystemBySpans(str(options.system), systemSections)
+  const rawSystem = rawSystemSplit.staticSystem.trim()
+  const splitVolatileSystemSections = volatileDynamicUnits.length + rawSystemSplit.volatileUnits.length
+  for (const unit of rawSystemSplit.volatileUnits) volatileDynamicUnits.push(unit)
+
   const foldedMessageSystem = staticSystemParts.join('\n\n')
   let effectiveSystem = ''
   if (rawSystem !== '' && foldedMessageSystem !== '') {
@@ -855,86 +1680,118 @@ export function projectAntigravityRequest(
   const effectiveOverflowMode = configuredOverflow === 'auto' ? 'chunked' : configuredOverflow
   if (isTavernGame && (purpose === undefined || purpose === 'chat') && effectiveOverflowMode === 'archive') {
     effectiveSystem = relaxNoToolsPromptForArchive(effectiveSystem)
-    for (let i = 0; i < volatileDynamicTexts.length; i += 1) {
-      volatileDynamicTexts[i] = relaxNoToolsPromptForArchive(volatileDynamicTexts[i])
+    for (let i = 0; i < volatileDynamicUnits.length; i += 1) {
+      volatileDynamicUnits[i] = {
+        ...volatileDynamicUnits[i],
+        text: relaxNoToolsPromptForArchive(volatileDynamicUnits[i].text),
+      }
     }
   }
 
-  // 2) Merge consecutive user messages whenever a dsh-tavern dynamic block is part of the run,
-  //    and normalize standalone dsh-tavern user blocks to source:{kind:'user'}.
-  let normalizedMessages = []
-  let idx = 0
-  while (idx < nonSystem.length) {
-    const current = nonSystem[idx]
-    if (current.role !== 'user' || isToolResultMessage(current)) {
-      normalizedMessages.push(current)
-      idx += 1
-      continue
+  // 2) Separate committed history (0..lastRawAssistantIdx) from the live trailing turn span,
+  //    detecting explicit regeneration markers before normalizing user sources.
+  let lastRawAssistantIdx = -1
+  for (let i = nonSystem.length - 1; i >= 0; i -= 1) {
+    if (nonSystem[i]?.role === 'assistant') {
+      lastRawAssistantIdx = i
+      break
     }
-    let end = idx + 1
-    let hasTavernBlock = isTavernPluginUserMessage(current)
-    while (end < nonSystem.length && nonSystem[end].role === 'user' && !isToolResultMessage(nonSystem[end])) {
-      if (isTavernPluginUserMessage(nonSystem[end])) hasTavernBlock = true
-      end += 1
-    }
-    if (hasTavernBlock) {
-      normalizedMessages.push(mergeUserMessages(nonSystem.slice(idx, end)))
-    } else {
-      for (let j = idx; j < end; j += 1) normalizedMessages.push(nonSystem[j])
-    }
-    idx = end
   }
-
-  // 3) Handle trailing assistant message (continue / prefill) before volatile merge & lineage.
+  const historyRaw = lastRawAssistantIdx >= 0 ? nonSystem.slice(0, lastRawAssistantIdx + 1) : []
+  const trailingRaw = nonSystem.slice(lastRawAssistantIdx + 1)
+  const hasExplicitRegenMarker = trailingRaw.some(isExplicitRegenUserMessage)
+  const isToolLoopStepRaw = lastRawAssistantIdx >= 0 && trailingRaw.some(isToolResultMessage)
   const isContinuation = purpose === undefined
-    && normalizedMessages.length > 0
-    && normalizedMessages[normalizedMessages.length - 1]?.role === 'assistant'
-    && !hasToolCallBlocks(normalizedMessages[normalizedMessages.length - 1])
-  if (isContinuation) {
-    normalizedMessages = appendContinuationUserMessage(normalizedMessages)
-    normalizedMessages = prependDynamicTextsToTrailingUser(normalizedMessages, volatileDynamicTexts)
-  } else if (volatileDynamicTexts.length > 0) {
-    normalizedMessages = appendDynamicTextsToTrailingUser(normalizedMessages, volatileDynamicTexts)
-  }
+    && trailingRaw.length === 0
+    && lastRawAssistantIdx >= 0
+    && !hasToolCallBlocks(nonSystem[lastRawAssistantIdx])
 
-  // 4) Persistent lineage tracking for main foreground chat sessions (purpose === undefined).
+  const normalizedHistory = mergeConsecutiveTavernUsers(historyRaw)
+  const lastAssistantIdx = normalizedHistory.length - 1
+
+  // 3) Persistent lineage tracking + Idle-Aware Epoch Rebase for main foreground chat sessions.
   let lineageEntry = null
   let agySessionLineage
+  let isToolLoopStep = false
+  let isFreshConversation = true
+  let rebaseReason = null
+  let historyHashCount = 0
+  let prevSentTailEntries = null
+  let turnSeq = 1
   if (purpose === undefined && rawSessionId !== '' && state && state.sessions instanceof Map) {
-    let lastAssistantIdx = -1
-    for (let i = normalizedMessages.length - 1; i >= 0; i -= 1) {
-      if (normalizedMessages[i]?.role === 'assistant') {
-        lastAssistantIdx = i
-        break
-      }
-    }
-    const isToolLoopStep = lastAssistantIdx >= 0
-      && normalizedMessages.slice(lastAssistantIdx + 1).some(isToolResultMessage)
+    isToolLoopStep = isToolLoopStepRaw
     const existing = state.sessions.get(rawSessionId)
     if (isToolLoopStep && existing) {
-      lineageEntry = existing
-      rememberSession(state, rawSessionId, existing)
+      lineageEntry = { ...existing, lastActivityAt: nowMs }
+      isFreshConversation = false
+      rebaseReason = null
+      historyHashCount = existing.historyHashes.length
+      turnSeq = existing.turnSeq || 1
+      prevSentTailEntries = existing.sentTailEntries || {}
+      rememberSession(state, rawSessionId, lineageEntry)
     } else {
-      const historyHashes = []
-      for (let i = 0; i <= lastAssistantIdx; i += 1) {
-        historyHashes.push(hashMessage(normalizedMessages[i]))
-      }
+      const historyHashes = normalizedHistory.map(hashMessage)
+      historyHashCount = historyHashes.length
+      const hasPoisonedAssistant = lastAssistantIdx >= 0 && isAgySafetyBannerMessage(normalizedHistory[lastAssistantIdx])
+      const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant
       if (!existing) {
         const afterEviction = state.evicted instanceof Set && state.evicted.has(rawSessionId)
+        const gen = forceNewLineage ? 1 : 0
         lineageEntry = {
-          gen: 0,
+          gen,
           historyHashes,
           lastSystemHash: undefined,
-          lineageId: mintLineageId(state, 0),
-          explicitLineage: afterEviction,
+          lineageId: mintLineageId(state, gen),
+          explicitLineage: afterEviction || forceNewLineage,
+          turnSeq: 1,
+          lastActivityAt: nowMs,
+          accumulatedTailChars: 0,
+          sentTailEntries: {},
         }
-      } else if (isMonotonicExtension(existing.historyHashes, historyHashes)) {
-        lineageEntry = {
-          gen: existing.gen,
-          historyHashes,
-          lastSystemHash: existing.lastSystemHash,
-          lineageId: existing.lineageId || mintLineageId(state, existing.gen),
-          explicitLineage: existing.explicitLineage === true,
+        isFreshConversation = true
+        rebaseReason = hasExplicitRegenMarker ? 'regen' : hasPoisonedAssistant ? 'poisoned' : 'first'
+      } else if (!forceNewLineage && isMonotonicExtension(existing.historyHashes, historyHashes)) {
+        const idleMs = existing.lastActivityAt > 0 ? Math.max(0, nowMs - existing.lastActivityAt) : 0
+        const shouldIdleRebase = isTavernGame
+          && !isBackgroundAgent
+          && idleRebaseMs > 0
+          && existing.lastActivityAt > 0
+          && idleMs >= idleRebaseMs
+          && (existing.turnSeq || 0) >= idleRebaseMinTurns
+          && (existing.accumulatedTailChars || 0) >= idleRebaseMinChars
+        if (shouldIdleRebase) {
+          // 借冷自动洗盘：空闲超过底层隐式缓存 TTL 且已累计大量过时尾部注入时，
+          // 顺势开启干净 lineage 重新播种纯净历史 + 最新一份尾部注入，零额外缓存损失。
+          const gen = existing.gen + 1
+          lineageEntry = {
+            gen,
+            historyHashes,
+            lastSystemHash: undefined,
+            lineageId: mintLineageId(state, gen),
+            explicitLineage: true,
+            turnSeq: 1,
+            lastActivityAt: nowMs,
+            accumulatedTailChars: 0,
+            sentTailEntries: {},
+          }
+          isFreshConversation = true
+          rebaseReason = 'idle-rebase'
+        } else {
+          turnSeq = (existing.turnSeq || 1) + 1
+          prevSentTailEntries = existing.sentTailEntries || {}
+          lineageEntry = {
+            gen: existing.gen,
+            historyHashes,
+            lastSystemHash: existing.lastSystemHash,
+            lineageId: existing.lineageId || mintLineageId(state, existing.gen),
+            explicitLineage: existing.explicitLineage === true,
+            turnSeq,
+            lastActivityAt: nowMs,
+            accumulatedTailChars: existing.accumulatedTailChars || 0,
+            sentTailEntries: prevSentTailEntries,
+          }
+          isFreshConversation = false
+          rebaseReason = null
         }
       } else {
         const gen = existing.gen + 1
@@ -944,7 +1801,13 @@ export function projectAntigravityRequest(
           lastSystemHash: undefined,
           lineageId: mintLineageId(state, gen),
           explicitLineage: true,
+          turnSeq: 1,
+          lastActivityAt: nowMs,
+          accumulatedTailChars: 0,
+          sentTailEntries: {},
         }
+        isFreshConversation = true
+        rebaseReason = hasExplicitRegenMarker ? 'regen' : hasPoisonedAssistant ? 'poisoned' : 'history-mutated'
       }
       rememberSession(state, rawSessionId, lineageEntry)
     }
@@ -953,13 +1816,137 @@ export function projectAntigravityRequest(
     }
   }
 
-  // 5) Fallback system forwarding when dsh-agy-link has forwardSystemPrompt disabled.
+  // 4) Build the trailing turn messages. For reused Tavern game conversations, apply per-entry
+  //    tail watermark deduplication so unchanged rules/worldbooks/long presets stop snowballing
+  //    inside agy's append-only conversation history.
+  let normalizedMessages
+  let tailStats = {
+    tailTotalUnits: 0,
+    tailSkippedUnits: 0,
+    tailSavedChars: 0,
+    tailRefreshedUnits: 0,
+    tailAnchoredLabels: [],
+  }
+  const useTailWatermark = isTavernGame
+    && !isBackgroundAgent
+    && purpose === undefined
+    && !isToolLoopStep
+    && lineageEntry !== null
+    && options.agyStoryContextTool !== true
+
+  if (useTailWatermark) {
+    const trailingItems = extractTrailingItems(trailingRaw, volatileDynamicUnits)
+    const applied = applyTailWatermarkPolicy(trailingItems, prevSentTailEntries, {
+      isFreshConversation,
+      turnSeq,
+      shortKeepChars: tailShortKeepChars,
+      shortKeepBudget: tailShortKeepBudget,
+      refreshInterval: tailRefreshInterval,
+    })
+    tailStats = applied.stats
+    lineageEntry.sentTailEntries = applied.nextSentTailEntries
+    lineageEntry.accumulatedTailChars = (lineageEntry.accumulatedTailChars || 0) + applied.addedTailChars
+    persistLineageState(state)
+
+    if (isContinuation) {
+      normalizedMessages = appendContinuationUserMessage(normalizedHistory)
+      const dynamicTexts = applied.blocks
+        .filter(block => block && block.type === 'text' && typeof block.text === 'string')
+        .map(block => block.text)
+      if (dynamicTexts.length > 0) {
+        normalizedMessages = prependDynamicTextsToTrailingUser(normalizedMessages, dynamicTexts)
+      }
+    } else if (applied.blocks.length > 0) {
+      const baseUser = trailingRaw.find(msg => msg?.role === 'user' && !isTavernPluginUserMessage(msg))
+        || trailingRaw.find(msg => msg?.role === 'user')
+        || {}
+      normalizedMessages = [
+        ...normalizedHistory,
+        {
+          ...baseUser,
+          role: 'user',
+          content: applied.blocks,
+          source: { kind: 'user' },
+        },
+      ]
+    } else {
+      normalizedMessages = normalizedHistory.slice()
+    }
+  } else {
+    const normalizedTrailing = mergeConsecutiveTavernUsers(trailingRaw)
+    normalizedMessages = normalizedHistory.concat(normalizedTrailing)
+    const volatileDynamicTexts = volatileDynamicUnits.map(unit => unit.text)
+    if (isContinuation) {
+      normalizedMessages = appendContinuationUserMessage(normalizedMessages)
+      normalizedMessages = prependDynamicTextsToTrailingUser(normalizedMessages, volatileDynamicTexts)
+    } else if (volatileDynamicTexts.length > 0) {
+      normalizedMessages = appendDynamicTextsToTrailingUser(normalizedMessages, volatileDynamicTexts)
+    }
+  }
+
+  // 4.5) Real `read_story_context` MCP step-tool delivery for Antigravity when `storyInputToolCall`
+  //      is enabled. Keeps the top-level user prompt and system prompt completely neutral while
+  //      delivering settings, history, and player input through a real MCP `tool_result`.
   let finalMessages = normalizedMessages
+  let contextToolActive = false
+  let stepToolsOverride
+  const wantsStoryContextTool = isTavernGame
+    && !isBackgroundAgent
+    && purpose === undefined
+    && options.agyStoryContextTool === true
+    && !isToolLoopStep
+    && rawSessionId !== ''
+    && state?.storyContexts instanceof Map
+
+  if (wantsStoryContextTool) {
+    const sysHash = effectiveSystem !== '' ? sha256(effectiveSystem) : ''
+    const systemChanged = sysHash !== '' && (!lineageEntry || lineageEntry.lastSystemHash !== sysHash)
+    const historyMessages = lastAssistantIdx >= 0 ? normalizedMessages.slice(0, lastAssistantIdx + 1) : []
+    const trailingMessages = normalizedMessages.slice(lastAssistantIdx + 1)
+    const pages = buildStoryContextPages({
+      isFreshConversation,
+      effectiveSystem,
+      systemChanged,
+      historyMessages,
+      trailingMessages,
+    })
+    if (pages.length > 0) {
+      storeStoryContext(state, rawSessionId, pages)
+      if (lineageEntry && sysHash !== '') {
+        lineageEntry.lastSystemHash = sysHash
+        persistLineageState(state)
+      }
+      const trailingNonTextBlocks = []
+      for (const msg of trailingMessages) {
+        for (const block of contentBlocksOf(msg)) {
+          if (block && block.type !== 'text') trailingNonTextBlocks.push(block)
+        }
+      }
+      const outputToolCall = Array.isArray(options.hostHandoffTools) && options.hostHandoffTools.includes(STORY_SUBMIT_TOOL_NAME)
+      const neutralText = buildNeutralContextDispatchPrompt({ outputToolCall, pageCount: pages.length })
+      finalMessages = [{
+        id: `tavern-agy-context:${lineageEntry?.lineageId || 'g0'}:${historyHashCount}`,
+        role: 'user',
+        content: [{ type: 'text', text: neutralText }, ...trailingNonTextBlocks],
+        source: { kind: 'user' },
+      }]
+      effectiveSystem = ''
+      contextToolActive = true
+      const existingStepTools = Array.isArray(options.hostStepTools) ? options.hostStepTools : []
+      stepToolsOverride = existingStepTools.includes(STORY_CONTEXT_TOOL_NAME)
+        ? existingStepTools
+        : [STORY_CONTEXT_TOOL_NAME, ...existingStepTools]
+    }
+  } else if (!isToolLoopStep && purpose === undefined && rawSessionId !== '' && state?.storyContexts instanceof Map) {
+    clearAntigravityStoryContext(state, rawSessionId)
+  }
+
+  // 5) Fallback system forwarding when dsh-agy-link has forwardSystemPrompt disabled.
   const forwardSystemPrompt = state?.isForwardSystemPromptEnabled
     ? Boolean(state.isForwardSystemPromptEnabled({ ctx, dshHome: resolvedHome }))
     : detectAgyForwardSystemPrompt({ ctx, dshHome: resolvedHome })
 
-  if (purpose === undefined && effectiveSystem !== '' && !forwardSystemPrompt) {
+  if (!contextToolActive && purpose === undefined && effectiveSystem !== '' && !forwardSystemPrompt) {
     const sysHash = sha256(effectiveSystem)
     if (!lineageEntry || lineageEntry.lastSystemHash !== sysHash) {
       finalMessages = prependSystemToTrailingUser(normalizedMessages, effectiveSystem)
@@ -990,11 +1977,22 @@ export function projectAntigravityRequest(
     ...(purpose !== undefined ? { purpose } : {}),
     ...(agyScope || {}),
     ...(agySessionLineage ? { agySessionLineage } : {}),
+    ...(stepToolsOverride ? { hostStepTools: stepToolsOverride } : {}),
   }
+  delete nextOptions.agyStoryContextTool
   if (effectiveSystem !== '') {
     nextOptions.system = effectiveSystem
   } else {
     delete nextOptions.system
   }
-  return nextOptions
+  return attachAntigravityCacheMeta(nextOptions, {
+    lineage: agySessionLineage || lineageEntry?.lineageId || 'g0',
+    reusedSession: !isFreshConversation,
+    rebaseReason,
+    turnSeq: lineageEntry?.turnSeq || 1,
+    accumulatedTailChars: lineageEntry?.accumulatedTailChars || 0,
+    foldedPresetAssistants,
+    splitVolatileSystemSections,
+    ...tailStats,
+  })
 }

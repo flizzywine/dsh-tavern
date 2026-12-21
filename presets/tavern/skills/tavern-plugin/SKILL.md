@@ -22,3 +22,5 @@ description: "编写或修改 DSH Tavern 插件：媒体、正文标记、按钮
 检查 package JSON、Node 语法与入口路径。新目录插件的宿主侧会在几秒内加载，浏览器侧刷新后出现；修改已加载的宿主代码需要完整重启 DSH。只保存文件不能声称已加载；在设置 → DSH Tavern → 插件检查状态与跳过原因，并核对日志，实际验证相应界面、通知或版本切换后再报告可用。付费调用、重启或真实游戏写入必须在当次授权范围内。
 
 接管官方 MVU 结算前，阅读 `references/plugin-api-game.md` 的 v4 provider 合同：仅卡内插件可注册，检查 `apiVersion >= 4` 和 `capabilities.mvuSettlementProvider === 1`；返回操作交由官方事务提交，不用变量快照写入冒充结算。
+
+只需在官方结算里用程序管理部分变量、按状态开关世界书，或给作者留下 `[mvu_code]` 说明时，读取 [程序型 MVU 与世界书闸门](references/programmatic-mvu-worldbook.md)。

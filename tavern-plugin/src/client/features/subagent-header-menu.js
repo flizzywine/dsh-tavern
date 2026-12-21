@@ -74,9 +74,11 @@
 
 			for (const entry of rawEntries) {
 				if (!entry || typeof entry.id !== "string" || !entry.id || seen.has(entry.id)) continue;
+				const summary = byId[entry.id] || null;
+				if (input.actorTraceIds && (!input.actorTraceIds.includes(entry.id) || entry.mode !== "continuable"
+					|| summary?.parentId && summary.parentId !== parentSessionId)) continue;
 				seen.add(entry.id);
 				const external = entry.mode === "external";
-				const summary = byId[entry.id] || null;
 				const description = entry.label || summary?.title || "";
 				const name = (entry.mode === "continuable" || entry.mode === "external")
 					? (entry.name || entry.id)
@@ -121,6 +123,41 @@
 			if (status === "done") return subagentMenuText("subagentMenu.statusDone", "已完成");
 			if (status === "external") return subagentMenuText("subagentMenu.statusExternal", "外部任务");
 			return subagentMenuText("subagentMenu.statusInactive", "已停止");
+		}
+
+		function subagentRowContents(entry, statusText) {
+			const h = React.createElement;
+			return h(React.Fragment, null,
+				h("span", { className: "dsh-tavern-subagent-dot is-" + entry.status, "aria-hidden": "true" }),
+				h("span", { className: "dsh-tavern-subagent-copy" },
+					h("span", { className: "dsh-tavern-subagent-label" }, entry.primaryLabel),
+					entry.secondaryLabel ? h("span", { className: "dsh-tavern-subagent-sub" }, entry.secondaryLabel) : null),
+				h("span", { className: "dsh-tavern-subagent-status is-" + entry.status }, statusText));
+		}
+
+		function TavernGamePageSubagents({ sessions, sessionId, actorTraceIds }) {
+			const h = React.createElement;
+			const snapshot = React.useSyncExternalStore(sessions.list.subscribe, sessions.list.getSnapshot);
+			const traceKey = JSON.stringify(actorTraceIds);
+			const [failedTraceKey, setFailedTraceKey] = React.useState(null);
+			React.useEffect(function () {
+				// Load only the open page's direct-child catalog. Updates are published to
+				// that parent's store entry, even if the request completes after a switch.
+				let active = true;
+				Promise.resolve().then(() => active && sessions.refreshProjections(sessionId))
+					.catch(() => { if (active) setFailedTraceKey(traceKey); });
+				return () => { active = false; };
+			}, [sessions, sessionId, traceKey]);
+			const view = readSubagentCatalogView({ parentSessionId: sessionId, listSnapshot: snapshot, actorTraceIds });
+			if (!view.totalCount) {
+				const text = view.state === "error" || failedTraceKey === traceKey ? subagentMenuText("subagentMenu.loadError", "子代理列表加载失败")
+					: view.state === "ready" ? subagentMenuText("subagentMenu.empty", "本局暂无子代理")
+					: subagentMenuText("subagentMenu.loading", "正在加载子代理…");
+				return h("p", { className: "dsh-tavern-subagent-empty", role: "status" }, text);
+			}
+			return h("div", { className: "dsh-tavern-subagent-list", role: "list" }, view.entries.map(entry =>
+				h("div", { key: entry.id, className: "dsh-tavern-subagent-item", role: "listitem" },
+					subagentRowContents(entry, subagentStatusLabel(entry.status)))));
 		}
 
 		function SubagentMenuIcon() {
@@ -477,11 +514,7 @@
 										title: disabledReason || (entry.primaryLabel + " · " + statusText),
 										onClick: function () { openChild(entry); },
 									},
-										h("span", { className: "dsh-tavern-subagent-dot is-" + entry.status, "aria-hidden": "true" }),
-										h("span", { className: "dsh-tavern-subagent-copy" },
-											h("span", { className: "dsh-tavern-subagent-label" }, entry.primaryLabel),
-											entry.secondaryLabel ? h("span", { className: "dsh-tavern-subagent-sub" }, entry.secondaryLabel) : null),
-										h("span", { className: "dsh-tavern-subagent-status is-" + entry.status }, statusText));
+									subagentRowContents(entry, statusText));
 								}))) : null;
 
 			const renderedMenu = menuNode

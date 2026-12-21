@@ -46,6 +46,7 @@ function sidebar(stage, plugins) {
     }
   })
   if (plugins) {
+    vm.runInContext(readFileSync(new URL('../tavern-plugin/src/client/modules/session-compat.js', import.meta.url), 'utf8'), context)
     vm.runInContext(readFileSync(new URL('../tavern-plugin/src/client/features/card-plugins.js', import.meta.url), 'utf8'), context)
     context.followTavernPagePlugins(plugins.host)
   }
@@ -107,16 +108,19 @@ test('the game mode list tells the page host which mode the card starts', async 
   assert.equal((await handlers.gameMode({ sessionId: 'other', op: 'list' })).start, '')
 })
 test('new play after an upload outside the page loads the imported game view before creating the chat', async () => {
-  const key = 'test-game:play', views = new Map(), graph = []
+  const key = 'test-game:play', views = new Map(), graph = { entries: [] }
   const page = sidebar(false, {
-    window: new EventTarget(),
+    window: new EventTarget(), CustomEvent,
     tavernUiExtensions: { gameModeView: key => views.get(key) },
-    host: { inject: (_, attach) => attach({ effect: run => run(), modules: { entries: {
-      async sync(entries) { await Promise.resolve(); for (const entry of entries) views.set(entry, 'game page') }
-    } } }) },
-    rpc: async method => method === 'pagePluginGraph' ? { graph } : { scopes: {} }
+    host: { inject: (_, attach) => attach({
+      effect: run => run(), sessions: { list: { subscribe: () => () => {} } },
+      modules: { entries: {
+        async sync({ entries }) { await Promise.resolve(); for (const entry of entries) views.set(entry.id, 'game page') }
+      } }
+    }) },
+    rpc: async method => method === 'pagePluginGraph' ? { graph, settled: true } : { scopes: {} }
   })
-  graph.push(key) // importCardUpload changes the host graph without a local data-change event
+  graph.entries.push({ id: key }) // importCardUpload changes the host graph without a local data-change event
   const game = { path: 'cards/game.json', gameMode: key }
   assert.deepEqual(await page.open(game), ['game page', ['create', null, null, null]])
 })

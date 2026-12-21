@@ -582,6 +582,7 @@ export const RUNTIME_MINIFY_PROTECTED_PACKAGES = new Set([
   'dsh-client-modules',
   'dsh-tool-web',
   'dsh-storage-domain',
+  'dsh-subprocess-local',
   'dsh-tool-cordis',
   'dsh-llm-pi-ai',
   'dsh-llm-deepseek',

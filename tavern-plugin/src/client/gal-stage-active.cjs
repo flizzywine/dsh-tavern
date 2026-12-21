@@ -19,7 +19,7 @@ const galHandover = () => stageNavigation?.galHandover();
 const galHandoverEnd = () => stageNavigation?.galHandoverEnd();
 const galKeyboardFocus = () => stageNavigation?.galKeyboardFocus() || false;
 const galLeave = () => stageNavigation?.galLeave();
-const galStageShortcut = () => stageNavigation.galStageShortcut();
+const galStageShortcut = () => stageNavigation.galStageShortcut(() => Boolean(document.querySelector('dialog.dsh-tavern-game-host-panel[open]')));
 const galStageLifetime = () => stageNavigation.galStageLifetime();
 const galCurrentEntry = () => stageNavigation?.getEntry() || null;
 const galHoldLeave = hold => stageNavigation?.holdLeave(hold) || (() => {});

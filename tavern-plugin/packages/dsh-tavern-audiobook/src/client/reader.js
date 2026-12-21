@@ -198,15 +198,39 @@ function createAudiobook(ui) {
   }
   function finish() {
     light(null); index = -1
+    clearMediaSession()
     set({ status: 'idle', unit: null })
-    if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none'
+  }
+  const mediaActions = { play: () => api.play(), pause: () => api.pause(), previoustrack: () => api.step(-1), nexttrack: () => api.step(1), stop: () => api.pause() }
+  let mediaMetadata = null
+  function ownedMediaSession() {
+    const session = globalThis.navigator?.mediaSession
+    return mediaMetadata && session?.metadata === mediaMetadata ? session : null
+  }
+  function setMediaPlaybackState(state) {
+    const session = ownedMediaSession()
+    if (session) session.playbackState = state
+  }
+  function clearMediaSession() {
+    const session = ownedMediaSession()
+    mediaMetadata = null
+    if (!session) return
+    for (const name of Object.keys(mediaActions)) { try { session.setActionHandler(name, null) } catch (_) {} }
+    session.metadata = null
+    session.playbackState = 'none'
   }
   function mediaSession(unit) {
-    if (typeof navigator === 'undefined' || !navigator.mediaSession || typeof MediaMetadata !== 'function') return
-    navigator.mediaSession.metadata = new MediaMetadata({ title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: unit.floor }) : ('第 ' + unit.floor + ' 楼')), artist: unit.speaker || (globalThis.__dshTavernT?.("common.ed1d855f") ?? "旁白"), album: (globalThis.__dshTavernT?.("common.b60bbe9c") ?? "有声书") })
-    navigator.mediaSession.playbackState = 'playing'
-    const actions = { play: () => api.play(), pause: () => api.pause(), previoustrack: () => api.step(-1), nexttrack: () => api.step(1), stop: () => api.pause() }
-    for (const [name, run] of Object.entries(actions)) { try { navigator.mediaSession.setActionHandler(name, run) } catch (_) {} }
+    const session = globalThis.navigator?.mediaSession
+    if (!session || typeof MediaMetadata !== 'function') return
+    const alreadyOwnsSession = ownedMediaSession() === session
+    mediaMetadata = new MediaMetadata({ title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: unit.floor }) : ('第 ' + unit.floor + ' 楼')), artist: unit.speaker || (globalThis.__dshTavernT?.("common.ed1d855f") ?? "旁白"), album: (globalThis.__dshTavernT?.("common.b60bbe9c") ?? "有声书") })
+    session.metadata = mediaMetadata
+    session.playbackState = 'playing'
+    if (!alreadyOwnsSession) {
+      for (const [name, run] of Object.entries(mediaActions)) {
+        try { session.setActionHandler(name, () => { if (ownedMediaSession()) void run() }) } catch (_) {}
+      }
+    }
   }
   const api = {
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
@@ -235,7 +259,7 @@ function createAudiobook(ui) {
     async play() {
       const gameId = state.gameId
       if (!gameId) return
-      if (state.status === 'paused' && !moved && ui.resumeReading()) { set({ status: 'playing', following: true }); return }
+      if (state.status === 'paused' && !moved && ui.resumeReading()) { setMediaPlaybackState('playing'); set({ status: 'playing', following: true }); return }
       const mine = ++token
       ui.stopReading()
       set({ status: 'loading', error: '', following: true })
@@ -251,7 +275,7 @@ function createAudiobook(ui) {
     pause() {
       if (ui.pauseReading()) set({ status: 'paused' })
       else if (state.status === 'loading') { token++; ui.stopReading(); set({ status: 'paused' }) }
-      if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'
+      setMediaPlaybackState('paused')
     },
     // 上一句 / 下一句: from the sentence before or after the one being read (or last read), playing.
     step(by) {

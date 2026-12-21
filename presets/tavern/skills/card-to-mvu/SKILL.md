@@ -7,6 +7,8 @@ description: "给人物卡加入 MVU 变量、各开场初值、后台更新规�
 
 交付前台写剧情、后台更新变量、面板读取变量的卡片。用 `tavern_apply_mvu` 装配；自己写面板 HTML 或直接编辑文件时，用 `tavern_read_skill_reference` 读取 [MVU 格式约定](references/mvu-format.md)。
 
+有明确的掷骰、资源消费或阶段动作时，读取本 Skill 的 [AI 检定规则](references/dice-rules.md)。已有卡内插件需要接管部分 MVU 路径、根据状态控制世界书或维护 `[mvu_code]` 说明时，加载 `tavern-plugin`，再以该 Skill 名称读取 `references/programmatic-mvu-worldbook.md`。
+
 ## 来源与目标
 
 先用 `tavern_mvu_overview` 看开场首尾、文件结构、世界书、正则、脚本和可能的旧状态协议，再按需读取目标设定、每个开场、实际绑定的世界书，以及相关状态正则和脚本。列清旧显示项、变量路径、类型、初值与更新依据；固定设定留在原文。只读取必要的关联资料。

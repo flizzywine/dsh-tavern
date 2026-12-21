@@ -55,12 +55,7 @@ function ResetButton(props) {
 // A list taller than the room still scrolls, with the edge that has more fading (theme.css 「fork inline edit」).
 // Without a DOM portal (tests, SSR) it stays inline, absolutely positioned.
 function inlinePlace(anchor, size, view, alignEnd) {
-    const gap = 4, edge = 8, below = view.height - anchor.bottom - gap - edge, above = anchor.top - gap - edge, up = size.height > below && above > below;
-    const maxHeight = Math.max(0, Math.floor(up ? above : below)), height = Math.min(size.height, maxHeight);
-    const top = up ? Math.max(edge, anchor.top - gap - height) : Math.max(edge, Math.min(anchor.bottom + gap, view.height - edge - height));
-    const start = alignEnd ? anchor.right - size.width : anchor.left - 6;
-    const left = Math.max(edge, Math.min(start, view.width - edge - size.width));
-    return { top: Math.round(top), left: Math.round(left), maxHeight, up };
+    return placeFloating(anchor, size, view, { mode: "vertical", gap: 4, edge: 8, alignEnd: Boolean(alignEnd), offsetX: -6 });
 }
 function inlineCanPortal() { return typeof ReactDOM !== "undefined" && !!ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && !!document.body; }
 // the one popup stack (ui-design §三.16). Every fork popup — dialogs (Modal, CatSheet,

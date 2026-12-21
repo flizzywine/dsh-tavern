@@ -82,6 +82,15 @@ function DecisionEditor({askConfirm, buttonClassName = "dsh-tavern-btn"}) {
 			failure ? h("span",{role:"alert"},failure) : h("span",{role:"status"},busy ? "处理中…" : notice)));
 }
 
+// 设置 › 模型 › 决策模型: a heading of the same rank as the host's 模型, under 添加模型提供商 through the host's own
+// settings.models.footer slot. The connections are not tied to any one plugin, so they live on the models page.
+function DecisionModelsSection() {
+	const askConfirm = useTavernConfirm();
+	return React.createElement("section", {className:"dsh-decision-sec", "aria-labelledby":"dsh-decision-title"},
+		React.createElement("h2", {id:"dsh-decision-title", className:"dsh-decision-title"}, "决策模型"),
+		React.createElement(DecisionEditor, {askConfirm}));
+}
+
 function decisionProviderName(providers,id) {
 	return ({gemini:"Google Gemini",jev:"Typesafe JEV",openai:"OpenAI"})[providers[id].protocol] + (id.endsWith("-compatible") ? " 兼容接口" : "");
 }

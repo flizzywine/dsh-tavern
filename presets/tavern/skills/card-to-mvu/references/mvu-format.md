@@ -127,7 +127,7 @@ body{margin:0;font:14px/1.6 system-ui,sans-serif;color:var(--dsh-theme-text,Canv
 
 ### 规则类的卡
 
-数是规则算出来的（掷骰、花资源、价目表、换阶段时的一串账），就不要让后台读正文去算：在卡的 `data.extensions["dsh.rules"]` 里声明规则（格式 `dsh-rules` v2，写法见 AI检定模组的 README）。规则里的 `state` 列出归规则管的变量，正文模型在故事走到某个动作时用 `tavern_check` 提交，脚本算数，回复结算时由程序直接写进变量。这样写时：
+掷骰、花资源、价目表和换阶段的公式可声明在卡的 `data.extensions["dsh.rules"]` 中。用 `tavern_read_skill_reference`（`name: "card-to-mvu"`）读取 [AI 检定规则](dice-rules.md)，按 `dsh-rules` v2 格式定义。规则里的 `state` 列出归规则管的变量，正文模型在故事走到某个动作时用 `tavern_check` 提交，脚本算数，回复结算时由程序直接写进变量。这样写时：
 
 - 归规则管的变量，范围只写在规则里；初值的 `$meta.limits` 不再写它们（卡检查会报错）。
 - `[mvu_update]` 只写叙事性的变量（地点、关系进展、任务档案）。不要写「照工具结果记」一类的话：程序已经写了，后台再写这些路径也不作数。

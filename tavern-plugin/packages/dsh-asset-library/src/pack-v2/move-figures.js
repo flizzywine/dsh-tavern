@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import {check,validateUuid} from '../asset-packs/common.js'
 import {jsonBytes} from './validation.js'
-import {trimAuthoringImages,retireFigureBundles} from './image-closure.js'
+import {trimAuthoringImages} from './image-closure.js'
 
 // Host maintenance only: figures change owner pack but keep their ids, sprite keys, bundle keys and outfit keys, so the
 // reference migration (bin/lib/pack-merge-*.mjs) rewrites nothing but the pack half of each (pack, figure) pair.
@@ -70,7 +70,6 @@ export function moveFigureContents(source, target, figureIds) {
   from.manifest.figures = from.manifest.figures.filter(id => !figureIds.includes(id))
   for (const id of figureIds) from.files.delete('figures/'+id+'.json')
   trimAuthoringImages(from.manifest,from.files,source.figures)
-  retireFigureBundles(from.manifest,from.files,moved,from.manifest.figures.map(id => source.figures[id]))
   const remaining = JSON.stringify([from.manifest.figures.map(id => source.figures[id]),from.manifest.assets,from.manifest.voiceLibrary?.voices && Object.entries(from.manifest.voiceLibrary.voices).filter(([id]) => !Object.keys(voices).includes(id)),from.manifest.tagIcons])
   const used = new Set(from.manifest.figures.map(id => source.figures[id].voice?.voice).filter(Boolean))
   for (const id of Object.keys(voices)) if (!used.has(id)) delete from.manifest.voiceLibrary.voices[id]

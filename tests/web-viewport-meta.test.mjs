@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { patchViewportMetaSource } from '../tavern-plugin/lib/domain/web-viewport-meta.js'
 import { findHostViewportPage, installHostViewportPatch, patchHostViewportFile } from '../tavern-plugin/lib/domain/host-viewport-patch.js'
+import { syntheticFixture } from './helpers/synthetic-link-fixture.mjs'
 
 const host = `<!doctype html>
 <html lang="en">
@@ -99,24 +100,20 @@ test('按宿主安装根找到真正下发的那个 index.html', async () => {
   }
 })
 
-test('改写不碰 pnpm store：硬链接的原文件保持原样', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dsh-store-'))
-  try {
-    const store = path.join(dir, 'store-index.html')
-    await writeFile(store, host)
-    const file = path.join(dir, 'index.html')
-    await link(store, file)
-    assert.equal(patchHostViewportFile(file), true)
-    assert.match(await readFile(file, 'utf8'), /interactive-widget=resizes-content/)
-    assert.equal(await readFile(store, 'utf8'), host, 'store 里的共享 inode 不能被就地改掉')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+test('改写不碰 pnpm store：硬链接的原文件保持原样', async t => {
+  const dir = syntheticFixture(t, 'dsh-store-')
+  const store = path.join(dir, 'store-index.html')
+  await writeFile(store, host)
+  const file = path.join(dir, 'index.html')
+  await link(store, file)
+  assert.equal(patchHostViewportFile(file), true)
+  assert.match(await readFile(file, 'utf8'), /interactive-widget=resizes-content/)
+  assert.equal(await readFile(store, 'utf8'), host, 'store 里的共享 inode 不能被就地改掉')
 })
 
 test('发布版运行时的 bin/dsh 是符号链接，也能顺着找到网页外壳', async t => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dsh-runtime-'))
-  try {
+  const dir = syntheticFixture(t, 'dsh-runtime-')
+  {
     // 复刻 runtime/bin/dsh -> ../lib/node_modules/@deepseek-ai/dsh/lib/bin.js 的布局：
     // lib/node_modules 不在 node 的逐级查找路径上，必须靠符号链接的真实位置去拼。
     const bin = path.join(dir, 'bin')
@@ -139,14 +136,11 @@ test('发布版运行时的 bin/dsh 是符号链接，也能顺着找到网页�
     assert.equal(findHostViewportPage(path.join(bin, 'dsh')), realpathSync(page))
     assert.equal(patchHostViewportFile(page), true)
     assert.match(await readFile(page, 'utf8'), /interactive-widget=resizes-content/)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
   }
 })
 
 test('第一个宿主邻居缺网页时继续查找其他宿主邻居', async t => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dsh-viewport-neighbors-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
+  const dir = syntheticFixture(t, 'dsh-viewport-neighbors-')
   const pluginAnchor = path.join(dir, 'plugin', 'package.json')
   const scope = path.join(path.dirname(pluginAnchor), 'node_modules', '@deepseek-ai')
   await mkdir(scope, { recursive: true })

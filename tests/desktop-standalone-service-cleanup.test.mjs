@@ -117,18 +117,20 @@ test('dsh-tavern stop --recorded-only 仅清理记录服务，不因其他程序
   const servicePort = reserve.address().port
   await new Promise(resolve => reserve.close(resolve))
 
-  const serverScript = path.join(root, 'mock-service.mjs')
+  const serverScript = path.join(root, 'runtime', 'bin', 'dsh')
+  mkdirSync(path.dirname(serverScript), { recursive: true })
   writeFileSync(serverScript, `import { createServer } from 'node:http'
 const server = createServer((_req, res) => res.writeHead(200).end('ok'))
 server.listen(${servicePort}, '127.0.0.1', () => console.log('ready'))
 process.on('SIGTERM', () => server.close(() => process.exit(0)))
 `)
-  child = spawn(process.execPath, [serverScript], { stdio: ['ignore', 'pipe', 'ignore'] })
+  child = spawn(process.execPath, [serverScript, '--profile', 'tavern', '--host', '127.0.0.1', '--port', String(servicePort), '--no-open'],
+    { env, stdio: ['ignore', 'pipe', 'ignore'] })
   await new Promise((resolve, reject) => {
     child.once('error', reject)
     child.stdout.once('data', resolve)
   })
-  writeFileSync(pidFile, JSON.stringify({ pid: child.pid, port: servicePort, bindHost: '127.0.0.1', profile: 'tavern' }))
+  writeFileSync(pidFile, JSON.stringify({ pid: child.pid, port: servicePort, bindHost: '127.0.0.1', profile: 'tavern', startedAt: new Date().toISOString() }))
 
   await execFileAsync(process.execPath, [launcher, 'stop', '--recorded-only'], { env, timeout: 10000 })
   assert.equal(existsSync(pidFile), false, '停服后应删除 tavern.pid.json')
