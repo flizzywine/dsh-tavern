@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797831094287,
+  "lastUpdate": 1797832895664,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -972,6 +972,60 @@ window.BENCHMARK_DATA = {
             "value": 57.39,
             "unit": "MB",
             "extra": "min=55.29, max=63.17, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "committer": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "distinct": true,
+          "id": "3326824d15b3a0cefd272b14c827bde84784e944",
+          "message": "Release unwatched session signal projections\n\nCandidate snapshots belong to the coordination watcher lifetime. Reconnect reloads the authoritative projection even when its transport version is unchanged. Drop queued and replayable signals after durable game deletion.",
+          "timestamp": "2026-12-21T13:58:20+08:00",
+          "tree_id": "ba15274748967e8f9e15ac2ed19d5aad3e9517ea",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/3326824d15b3a0cefd272b14c827bde84784e944"
+        },
+        "date": 1797832894357,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 336,
+            "unit": "ms",
+            "extra": "min=332, max=428, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 2137,
+            "unit": "ms",
+            "extra": "min=2112, max=2486, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 327,
+            "unit": "ms",
+            "extra": "min=275, max=383, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 57.47,
+            "unit": "MB",
+            "extra": "min=54.7, max=57.63, runs=3"
           }
         ]
       }
