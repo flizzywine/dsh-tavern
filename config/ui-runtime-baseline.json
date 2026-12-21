@@ -1,0 +1,701 @@
+{
+  "schemaVersion": 1,
+  "modes": {
+    "host-light": {
+      "desktop": {
+        "tokens": {
+          "--dsh-ui-bg": "#ffffff",
+          "--dsh-ui-surface": "#f7f8fa",
+          "--dsh-ui-text": "#111827",
+          "--dsh-ui-border": "#e5e7eb",
+          "--dsh-ui-accent": "#4d6bfe",
+          "--dsh-ui-radius-sm": "6px",
+          "--dsh-ui-radius-md": "10px",
+          "--dsh-ui-radius-lg": "14px",
+          "--dsh-ui-fs-body": "15px"
+        },
+        "elements": {
+          "shell": {
+            "display": "flex",
+            "backgroundColor": "rgb(243, 244, 246)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-default": {
+            "display": "flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(229, 231, 235)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-primary": {
+            "display": "flex",
+            "backgroundColor": "rgb(77, 107, 254)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-panel": {
+            "display": "block",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-input": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "6px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg-close": {
+            "display": "inline-flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(229, 231, 235)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "error-center": {
+            "display": "flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "12px",
+            "fontSize": "16px",
+            "zIndex": "2200",
+            "hasPositiveBox": true
+          },
+          "modal-backdrop": {
+            "display": "grid",
+            "backgroundColor": "rgba(0, 0, 0, 0.32)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "1000",
+            "hasPositiveBox": true
+          },
+          "modal-dialog": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "16px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          }
+        }
+      },
+      "phone": {
+        "tokens": {
+          "--dsh-ui-bg": "#ffffff",
+          "--dsh-ui-surface": "#f7f8fa",
+          "--dsh-ui-text": "#111827",
+          "--dsh-ui-border": "#e5e7eb",
+          "--dsh-ui-accent": "#4d6bfe",
+          "--dsh-ui-radius-sm": "6px",
+          "--dsh-ui-radius-md": "10px",
+          "--dsh-ui-radius-lg": "14px",
+          "--dsh-ui-fs-body": "15px"
+        },
+        "elements": {
+          "shell": {
+            "display": "flex",
+            "backgroundColor": "rgb(243, 244, 246)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-default": {
+            "display": "flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(229, 231, 235)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-primary": {
+            "display": "flex",
+            "backgroundColor": "rgb(77, 107, 254)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-panel": {
+            "display": "block",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-input": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "6px",
+            "fontSize": "14.5px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg-close": {
+            "display": "inline-flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(229, 231, 235)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "error-center": {
+            "display": "flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(17, 24, 39)",
+            "borderTopColor": "rgb(17, 24, 39)",
+            "borderRadius": "12px",
+            "fontSize": "16px",
+            "zIndex": "2200",
+            "hasPositiveBox": true
+          },
+          "modal-backdrop": {
+            "display": "grid",
+            "backgroundColor": "rgba(0, 0, 0, 0.32)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "1000",
+            "hasPositiveBox": true
+          },
+          "modal-dialog": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "16px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          }
+        }
+      }
+    },
+    "host-dark": {
+      "desktop": {
+        "tokens": {
+          "--dsh-ui-bg": "#17171a",
+          "--dsh-ui-surface": "#212226",
+          "--dsh-ui-text": "#f3f4f6",
+          "--dsh-ui-border": "#32353c",
+          "--dsh-ui-accent": "#6b85ff",
+          "--dsh-ui-radius-sm": "6px",
+          "--dsh-ui-radius-md": "10px",
+          "--dsh-ui-radius-lg": "14px",
+          "--dsh-ui-fs-body": "15px"
+        },
+        "elements": {
+          "shell": {
+            "display": "flex",
+            "backgroundColor": "rgb(20, 20, 23)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-default": {
+            "display": "flex",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(50, 53, 60)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-primary": {
+            "display": "flex",
+            "backgroundColor": "rgb(107, 133, 255)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-panel": {
+            "display": "block",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-input": {
+            "display": "block",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "6px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg": {
+            "display": "block",
+            "backgroundColor": "rgb(18, 18, 18)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgb(255, 255, 255)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg-close": {
+            "display": "inline-flex",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(50, 53, 60)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "error-center": {
+            "display": "flex",
+            "backgroundColor": "rgb(18, 18, 18)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "12px",
+            "fontSize": "16px",
+            "zIndex": "2200",
+            "hasPositiveBox": true
+          },
+          "modal-backdrop": {
+            "display": "grid",
+            "backgroundColor": "rgba(0, 0, 0, 0.32)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgb(255, 255, 255)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "1000",
+            "hasPositiveBox": true
+          },
+          "modal-dialog": {
+            "display": "block",
+            "backgroundColor": "rgb(18, 18, 18)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgb(255, 255, 255)",
+            "borderRadius": "16px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          }
+        }
+      },
+      "phone": {
+        "tokens": {
+          "--dsh-ui-bg": "#17171a",
+          "--dsh-ui-surface": "#212226",
+          "--dsh-ui-text": "#f3f4f6",
+          "--dsh-ui-border": "#32353c",
+          "--dsh-ui-accent": "#6b85ff",
+          "--dsh-ui-radius-sm": "6px",
+          "--dsh-ui-radius-md": "10px",
+          "--dsh-ui-radius-lg": "14px",
+          "--dsh-ui-fs-body": "15px"
+        },
+        "elements": {
+          "shell": {
+            "display": "flex",
+            "backgroundColor": "rgb(20, 20, 23)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-default": {
+            "display": "flex",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(50, 53, 60)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-primary": {
+            "display": "flex",
+            "backgroundColor": "rgb(107, 133, 255)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgba(0, 0, 0, 0)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-panel": {
+            "display": "block",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-input": {
+            "display": "block",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "6px",
+            "fontSize": "14.5px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg": {
+            "display": "block",
+            "backgroundColor": "rgb(18, 18, 18)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgb(255, 255, 255)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg-close": {
+            "display": "inline-flex",
+            "backgroundColor": "rgb(23, 23, 26)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(50, 53, 60)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "error-center": {
+            "display": "flex",
+            "backgroundColor": "rgb(18, 18, 18)",
+            "color": "rgb(243, 244, 246)",
+            "borderTopColor": "rgb(243, 244, 246)",
+            "borderRadius": "12px",
+            "fontSize": "16px",
+            "zIndex": "2200",
+            "hasPositiveBox": true
+          },
+          "modal-backdrop": {
+            "display": "grid",
+            "backgroundColor": "rgba(0, 0, 0, 0.32)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgb(255, 255, 255)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "1000",
+            "hasPositiveBox": true
+          },
+          "modal-dialog": {
+            "display": "block",
+            "backgroundColor": "rgb(18, 18, 18)",
+            "color": "rgb(255, 255, 255)",
+            "borderTopColor": "rgb(255, 255, 255)",
+            "borderRadius": "16px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          }
+        }
+      }
+    },
+    "paper-light": {
+      "desktop": {
+        "tokens": {
+          "--dsh-ui-bg": "#FAF9F5",
+          "--dsh-ui-surface": "#FFFDF8",
+          "--dsh-ui-text": "#2E2921",
+          "--dsh-ui-border": "rgba(62,52,38,.16)",
+          "--dsh-ui-accent": "#CC785C",
+          "--dsh-ui-radius-sm": "6px",
+          "--dsh-ui-radius-md": "10px",
+          "--dsh-ui-radius-lg": "14px",
+          "--dsh-ui-fs-body": "15px"
+        },
+        "elements": {
+          "shell": {
+            "display": "flex",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-default": {
+            "display": "flex",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(204, 120, 92)",
+            "borderTopColor": "rgba(204, 120, 92, 0.34)",
+            "borderRadius": "10px",
+            "fontSize": "12px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-primary": {
+            "display": "flex",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(204, 120, 92)",
+            "borderTopColor": "rgba(204, 120, 92, 0.34)",
+            "borderRadius": "10px",
+            "fontSize": "12px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-panel": {
+            "display": "block",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-input": {
+            "display": "block",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "6px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg-close": {
+            "display": "inline-flex",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgba(62, 52, 38, 0.16)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "error-center": {
+            "display": "flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "14px",
+            "fontSize": "16px",
+            "zIndex": "2200",
+            "hasPositiveBox": true
+          },
+          "modal-backdrop": {
+            "display": "grid",
+            "backgroundColor": "rgba(0, 0, 0, 0.32)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "1000",
+            "hasPositiveBox": true
+          },
+          "modal-dialog": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgba(62, 52, 38, 0.1)",
+            "borderRadius": "16px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          }
+        }
+      },
+      "phone": {
+        "tokens": {
+          "--dsh-ui-bg": "#FAF9F5",
+          "--dsh-ui-surface": "#FFFDF8",
+          "--dsh-ui-text": "#2E2921",
+          "--dsh-ui-border": "rgba(62,52,38,.16)",
+          "--dsh-ui-accent": "#CC785C",
+          "--dsh-ui-radius-sm": "6px",
+          "--dsh-ui-radius-md": "10px",
+          "--dsh-ui-radius-lg": "14px",
+          "--dsh-ui-fs-body": "15px"
+        },
+        "elements": {
+          "shell": {
+            "display": "flex",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-default": {
+            "display": "flex",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(204, 120, 92)",
+            "borderTopColor": "rgba(204, 120, 92, 0.34)",
+            "borderRadius": "10px",
+            "fontSize": "12px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "btn-primary": {
+            "display": "flex",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(204, 120, 92)",
+            "borderTopColor": "rgba(204, 120, 92, 0.34)",
+            "borderRadius": "10px",
+            "fontSize": "12px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-panel": {
+            "display": "block",
+            "backgroundColor": "rgba(0, 0, 0, 0)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "settings-input": {
+            "display": "block",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "6px",
+            "fontSize": "14.5px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(0, 0, 0)",
+            "borderTopColor": "rgb(0, 0, 0)",
+            "borderRadius": "0px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "mod-cfg-close": {
+            "display": "inline-flex",
+            "backgroundColor": "rgb(250, 249, 245)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgba(62, 52, 38, 0.16)",
+            "borderRadius": "10px",
+            "fontSize": "13px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          },
+          "error-center": {
+            "display": "flex",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "14px",
+            "fontSize": "16px",
+            "zIndex": "2200",
+            "hasPositiveBox": true
+          },
+          "modal-backdrop": {
+            "display": "grid",
+            "backgroundColor": "rgba(0, 0, 0, 0.32)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgb(46, 41, 33)",
+            "borderRadius": "0px",
+            "fontSize": "16px",
+            "zIndex": "1000",
+            "hasPositiveBox": true
+          },
+          "modal-dialog": {
+            "display": "block",
+            "backgroundColor": "rgb(255, 255, 255)",
+            "color": "rgb(46, 41, 33)",
+            "borderTopColor": "rgba(62, 52, 38, 0.1)",
+            "borderRadius": "16px",
+            "fontSize": "16px",
+            "zIndex": "auto",
+            "hasPositiveBox": true
+          }
+        }
+      }
+    }
+  }
+}

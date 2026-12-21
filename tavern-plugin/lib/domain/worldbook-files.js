@@ -59,6 +59,9 @@ function sliceCodePoints(text, offset, limit) {
   return { text: text.slice(utf16Start, utf16End), nextOffset: hasMore ? targetEnd : null }
 }
 
+export const LOREBOOK_MAX_CANDIDATES = 10
+export const LOREBOOK_MAX_KEYWORD = 500
+export const LOREBOOK_PAGE_SIZE = 8000
 const lookupId = row => worldbookFileDigest(row.path)
 const normalizeKeyword = value => String(value).normalize('NFKC').trim().toLowerCase()
 
@@ -74,12 +77,37 @@ export function readLorebookReceipt(text, meta) {
   }
 }
 
-function titleMatchRank(row, keys, keyword) {
-  const title = normalizeKeyword(row.title)
+function titleMatchRank(title, keys, keyword) {
   if (title === keyword) return 0
   if (keys.some(key => key === keyword)) return 1
   if (title.includes(keyword) || keys.some(key => key.includes(keyword))) return 2
   return Infinity
+}
+
+// Keep authoring checks and play on the same read path, without requiring a
+// file generation (or a live session) for every citation in a manuscript.
+export function createWorldbookLookup(rows, entries) {
+  const keys = new Map(entries.map(entry => [entry.ref, Array.isArray(entry.primaryKeys) ? entry.primaryKeys.map(normalizeKeyword).filter(Boolean) : []]))
+  const indexed = rows.map(row => ({ row, title: normalizeKeyword(row.title), aliases: keys.get(row.ref) }))
+  return (keyword, signal) => {
+    const query = normalizeKeyword(keyword)
+    if (/^[a-f0-9]{20}$/.test(query)) {
+      const selected = rows.find(row => row.path && lookupId(row) === query)
+      if (selected) return [selected]
+    }
+    let matches = [], best = Infinity
+    for (const { row, title, aliases } of indexed) {
+      signal?.throwIfAborted()
+      const rank = titleMatchRank(title, aliases, query)
+      if (!Number.isFinite(rank) || rank > best) continue
+      if (rank < best) { matches = []; best = rank }
+      matches.push(row)
+    }
+    return matches.length ? matches : rows.filter(row => {
+      signal?.throwIfAborted()
+      return normalizeKeyword(row.content).includes(query)
+    })
+  }
 }
 
 // JSON remains authoritative. Immutable content generations can be shared by games;
@@ -126,8 +154,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       groups.push({ key, root, rows: group.map(row => ({ ...row, path: path.join(root, row.filename) })) })
     }
     return { key: worldbookFileDigest(JSON.stringify(groups.map(group => group.key))), root: groups[0].root,
-      directories: groups.map(group => group.root), rows: groups.flatMap(group => group.rows),
-      keys: new Map(entries.map(entry => [entry.ref, Array.isArray(entry.primaryKeys) ? entry.primaryKeys.map(normalizeKeyword).filter(Boolean) : []])) }
+      directories: groups.map(group => group.root), rows: groups.flatMap(group => group.rows), entries }
   }
   async function resource(requested, lookup) {
     const view = await current(lookup)
@@ -161,35 +188,22 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
         files: view.rows.slice(offset, offset + limit).map(({ path, title, category }) => ({ path, title, category })) }
     },
     async readByKeyword({ keyword, offset = 0 }, lookup) {
-      if (typeof keyword !== 'string' || !keyword.trim() || keyword.length > 500) throw Error('keyword 需要 1–500 字符的标题或搜索词')
+      if (typeof keyword !== 'string' || !keyword.trim() || keyword.length > LOREBOOK_MAX_KEYWORD) throw Error(`keyword 需要 1–${LOREBOOK_MAX_KEYWORD} 字符的标题或搜索词`)
       if (!Number.isSafeInteger(offset) || offset < 0) throw Error('offset 必须为非负整数')
-      const view = await viewFor({}, lookup), query = normalizeKeyword(keyword)
-      const selected = /^[a-f0-9]{20}$/.test(query) ? view.rows.find(row => lookupId(row) === query) : undefined
-      let matches = selected ? [selected] : []
-      let best = Infinity
-      if (!selected) for (const row of view.rows) {
-        lookup?.signal?.throwIfAborted()
-        const rank = titleMatchRank(row, view.keys.get(row.ref), query)
-        if (!Number.isFinite(rank) || rank > best) continue
-        if (rank < best) { matches = []; best = rank }
-        matches.push(row)
-      }
-      if (!matches.length) matches = view.rows.filter(row => {
-        lookup?.signal?.throwIfAborted()
-        return normalizeKeyword(row.content).includes(query)
-      })
+      const view = await viewFor({}, lookup)
+      const matches = createWorldbookLookup(view.rows, view.entries)(keyword, lookup?.signal)
       if (!matches.length) return { status: 'not_found' }
       if (matches.length > 1) return { status: 'multiple', total: matches.length,
-        candidates: matches.slice(0, 10).map(row => ({ id: lookupId(row), title: row.title, category: row.category })) }
+        candidates: matches.slice(0, LOREBOOK_MAX_CANDIDATES).map(row => ({ id: lookupId(row), title: row.title, category: row.category })) }
       const [row] = matches
       const heading = '# ' + row.title + '\n\n'
-      const paged = sliceCodePoints(row.content.slice(heading.length, -1), offset, 8000)
+      const paged = sliceCodePoints(row.content.slice(heading.length, -1), offset, LOREBOOK_PAGE_SIZE)
       lookup?.signal?.throwIfAborted()
       return { status: 'found', id: lookupId(row), title: row.title, category: row.category,
         text: paged.text, nextOffset: paged.nextOffset }
     },
     async searchFiles(args, lookup) {
-      if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 500) throw Error('query 需要 1–500 字符的非空搜索文本')
+      if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > LOREBOOK_MAX_KEYWORD) throw Error(`query 需要 1–${LOREBOOK_MAX_KEYWORD} 字符的非空搜索文本`)
       const { offset, limit } = page(args), view = await viewFor(args, lookup)
       const query = args.caseSensitive ? args.query : args.query.toLowerCase()
       const terms = args.exactPhrase ? [query] : query.trim().split(/\s+/)
@@ -197,8 +211,8 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       let skipped = 0
       for (const row of view.rows) {
         lookup?.signal?.throwIfAborted()
-        await files.verify(row.path, row.content)
         const lines = row.content.split('\n')
+        let id
         for (let i = 0; i < lines.length; i++) {
           const line = args.caseSensitive ? lines[i] : lines[i].toLowerCase()
           let position = line.length
@@ -211,8 +225,15 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
             skipped++
             continue
           }
+          // Only rows on this page need their derived copy verified. Match the
+          // authoritative text, never content from an edited file on disk.
+          if (!id) {
+            await files.verify(row.path, row.content)
+            lookup?.signal?.throwIfAborted()
+            id = lookupId(row)
+          }
           const start = Math.max(0, position - 120), end = Math.min(lines[i].length, start + 800)
-          matches.push({ id: lookupId(row), title: row.title, line: i + 1, text: lines[i].slice(start, end) })
+          matches.push({ id, title: row.title, line: i + 1, text: lines[i].slice(start, end) })
           if (matches.length === limit) return matches
         }
       }
@@ -227,7 +248,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       const formatLookupEntry = row => {
         if (row.category !== '静态资料' || !row.rawBody) return null
         const safeTitle = String(row.title || '').slice(0, 120).replaceAll('】', '］')
-        const paged = sliceCodePoints(row.rawBody, 0, 8000)
+        const paged = sliceCodePoints(row.rawBody, 0, LOREBOOK_PAGE_SIZE)
         const body = paged.nextOffset == null ? paged.text : paged.text.trimEnd() + '\n…（已截断）'
         return {
           ref: row.ref,

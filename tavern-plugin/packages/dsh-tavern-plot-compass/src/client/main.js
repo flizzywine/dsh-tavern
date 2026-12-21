@@ -17,6 +17,17 @@ function pcRegisterSafely(ctx, label, factory) {
   }
 }
 
+// The host can reuse a surface when switching chats. Give each chat its own
+// component lifetime for drafts, subscriptions and callbacks from pending work.
+function pcBySession(View) {
+  return props => h(View, { ...props, key: String(props.sessionId || props.gameId || '') })
+}
+
+const PcSessionPanel = pcBySession(PlotCompassPanel)
+const PcSessionDock = pcBySession(PlotCompassComposerDock)
+const PcSessionTool = pcBySession(PlotCompassComposerTool)
+const PcSessionStatus = pcBySession(PlotCompassStatusSection)
+
 function apply(ctx) {
   const ui = ctx && ctx.tavernUi
   if (!ui) return
@@ -34,7 +45,7 @@ function apply(ctx) {
   pcRegisterSafely(ctx, 'plot-compass: panel', () => ui.registerPanel({
     id: PC_PANEL_ID,
     title: (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"),
-    render: ({ gameId, visible } = {}) => h(PlotCompassPanel, { ui, gameId, visible, openTrace })
+    render: ({ gameId, visible } = {}) => h(PcSessionPanel, { ui, gameId, visible, openTrace })
   }))
 
   // 2) 输入框尾部工具区（与模型席、提交键同一行）：只放一个图标，不占停靠区的一行。
@@ -43,13 +54,13 @@ function apply(ctx) {
     pcRegisterSafely(ctx, 'plot-compass: composer tool', () => ui.registerComposerTool({
       id: PC_PANEL_ID,
       modes: ['play'],
-      render: ({ sessionId, busy } = {}) => h(PlotCompassComposerTool, { ui, sessionId, busy })
+      render: ({ sessionId, busy } = {}) => h(PcSessionTool, { ui, sessionId, busy })
     }))
   } else if (typeof ui.registerComposerSlot === 'function') {
     pcRegisterSafely(ctx, 'plot-compass: composer slot', () => ui.registerComposerSlot({
       id: PC_PANEL_ID,
       modes: ['play'],
-      render: ({ sessionId, gameId } = {}) => h(PlotCompassComposerDock, { ui, sessionId, gameId })
+      render: ({ sessionId, gameId } = {}) => h(PcSessionDock, { ui, sessionId, gameId })
     }))
   }
 
@@ -58,9 +69,7 @@ function apply(ctx) {
     pcRegisterSafely(ctx, 'plot-compass: status section', () => ui.registerStatusSection({
       id: 'plot-compass-status',
       title: (globalThis.__dshTavernT?.("common.e515e13e") ?? "剧情罗盘"),
-      render: function RenderPlotCompassStatus({ gameId }) {
-        return PlotCompassStatusSection({ ui, gameId, openTrace })
-      }
+      render: ({ gameId } = {}) => h(PcSessionStatus, { ui, gameId, openTrace })
     }))
   }
 }
@@ -68,10 +77,10 @@ function apply(ctx) {
 exports.name = PC_PLUGIN_ID
 exports.inject = ['tavernUi']
 exports.apply = apply
-exports.PlotCompassPanel = PlotCompassPanel
-exports.PlotCompassComposerDock = PlotCompassComposerDock
-exports.PlotCompassComposerTool = PlotCompassComposerTool
-exports.PlotCompassStatusSection = PlotCompassStatusSection
+exports.PlotCompassPanel = PcSessionPanel
+exports.PlotCompassComposerDock = PcSessionDock
+exports.PlotCompassComposerTool = PcSessionTool
+exports.PlotCompassStatusSection = PcSessionStatus
 exports.__test = {
   PC_PANEL_ID,
   PC_PLUGIN_ID,

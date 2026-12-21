@@ -54,16 +54,16 @@ test('安装脚本内嵌自己的版本号，jsDelivr 下载不接受比它旧�
 
 test('Windows 桌面探测：环境变量里的 node.exe 不算桌面程序；卸载项缺 InstallLocation 时从卸载程序路径找（#250）', () => {
   const source = readFileSync(new URL('install.ps1', root), 'utf8')
-  const candidates = source.slice(source.indexOf('$DesktopCandidates = '), source.indexOf('$OfficialDesktopExecutable = '))
-  assert.match(candidates, /\$DesktopCandidates = @\(\$env:DSH_DESKTOP_APP_EXECUTABLE\)/, 'an explicit app path wins')
-  assert.match(candidates, /DSH_DESKTOP_NODE_EXECUTABLE\) -notmatch '\^node\(\\\.exe\)\?\$'/)
+  assert.match(source, /\$DesktopCandidates = @\(\$env:DSH_DESKTOP_APP_EXECUTABLE\)/, 'an explicit app path wins')
+  assert.match(source, /DSH_DESKTOP_NODE_EXECUTABLE\) -notmatch '\^node\(\\\.exe\)\?\$'/)
+  const candidates = readFileSync(new URL('bin/windows-desktop-discovery.ps1', root), 'utf8')
   assert.match(candidates, /UninstallString/)
   assert.match(candidates, /DisplayIcon/)
 })
 
 test('Windows 桌面探测接受带引号的安装目录并跳过无效的卸载路径（#1294）', { skip: process.platform !== 'win32' }, () => {
   const source = readFileSync(new URL('install.ps1', root), 'utf8')
-  const registryScan = source.match(/^      \$DesktopCandidates \+= @\(\$DesktopUninstallEntries[\s\S]*?^        }\)/m)?.[0]
+  const registryScan = source.match(/^    \$DesktopCandidates \+= @\(\$DesktopUninstallEntries[\s\S]*?^      }\)/m)?.[0]
   assert.ok(registryScan, 'the installer’s uninstall registry scan must be exercised')
   const script = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -86,6 +86,63 @@ $DesktopCandidates | ConvertTo-Json -Compress
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout), ['Quoted Harness', 'Partial Quote Harness', 'Fallback Harness']
     .map(folder => `${process.env.SystemDrive}\\${folder}\\DeepSeek Harness.exe`))
+})
+
+test('Windows discovery shares one order for versioned, registered, legacy and portable hosts', { skip: process.platform !== 'win32' }, () => {
+  const functions = readFileSync(new URL('bin/windows-desktop-discovery.ps1', root), 'utf8')
+  const script = String.raw`
+$ErrorActionPreference = 'Stop'
+${functions}
+function Get-Process { param($Name, $ErrorAction) }
+$Root = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+$env:LOCALAPPDATA = $Root
+$env:ProgramFiles = ''
+function Add-Desktop([string]$Folder) {
+  $Directory = Join-Path $Root $Folder
+  New-Item -ItemType Directory -Path $Directory -Force | Out-Null
+  $Path = Join-Path $Directory 'DeepSeek Harness.exe'
+  [IO.File]::WriteAllText($Path, '')
+  return $Path
+}
+try {
+  $Versioned = Add-Desktop 'Programs\DeepSeekHarness-0.3.0-rc.2'
+  if ((Find-DesktopExecutable @('DeepSeek Harness') @() @()) -ne $Versioned) { throw 'Versioned discovery failed' }
+  $Registered = Add-Desktop 'Registered Apps'
+  $Registry = @([pscustomobject]@{ DisplayName = 'DeepSeek Harness'; UninstallString = '"' + (Join-Path (Split-Path $Registered) 'uninstall.exe') + '" /S' })
+  if ((Find-DesktopExecutable @('DeepSeek Harness') @() $Registry) -ne $Registered) { throw 'Registry precedence changed' }
+  $Legacy = Add-Desktop 'Programs\DeepSeek Harness'
+  if ((Find-DesktopExecutable @('DeepSeek Harness') @() $Registry) -ne $Legacy) { throw 'Legacy precedence changed' }
+  $Portable = Add-Desktop 'Portable Apps'
+  if ((Find-DesktopExecutable @('DeepSeek Harness') @($Portable) $Registry) -ne $Portable) { throw 'Configured portable precedence changed' }
+} finally { Remove-Item -LiteralPath $Root -Recurse -Force }
+`
+  const result = runPowerShell(script)
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('PowerShell bootstrap removes only installer-added proxy variables before service start', { skip: process.platform !== 'win32' }, () => {
+  const source = readFileSync(new URL('install.ps1', root), 'utf8')
+  const clearProxy = source.match(/^function Clear-InstallerProxyVariables \{[\s\S]*?^}/m)?.[0]
+  assert.ok(clearProxy)
+  assert.match(source, /Clear-InstallerProxyVariables\s+Invoke-InstallCommand 'service.start'/)
+  assert.match(source, /\$InstallHost -eq 'cli' -and \$StoppedPreviousCli[^\n]*\n\s*Clear-InstallerProxyVariables\s+& node/)
+  const result = runPowerShell(`
+    $ErrorActionPreference = 'Stop'
+    $parseErrors = $null
+    $tokens = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) 'install.ps1'), [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
+    $env:HTTPS_PROXY = 'http://proxy.example:3128'
+    $env:NO_PROXY = '.internal.test'
+    $env:NODE_USE_ENV_PROXY = '1'
+    $AddedProxyNames = @('NODE_USE_ENV_PROXY')
+    ${clearProxy}
+    Clear-InstallerProxyVariables
+    if ($env:NODE_USE_ENV_PROXY -or $env:HTTPS_PROXY -ne 'http://proxy.example:3128' -or $env:NO_PROXY -ne '.internal.test') { throw 'Incorrect service proxy environment' }
+  `)
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, result.stderr)
 })
 
 test('Windows 桌面探测跳过无法读取的卸载项，仅访问所需字段（#1381）', t => {

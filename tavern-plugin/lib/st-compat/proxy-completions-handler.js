@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { mergeJsonField } from '../domain/merge-json-field.js'
+import { createReadVersions, saveToHost } from './read-versions.js'
 import {
   parseRequestBody,
   readRawBody,
@@ -148,7 +150,7 @@ export function createProxyCompletionsHandler({
   countTokens,
   listAllWorldNames,
   listSessions,
-  saveExtensionSettings,
+  host,
   dataMaidTokenTtlMs = 10 * 60 * 1000,
   dataMaidTokenMaxEntries = 100,
   allowLocalProxy,
@@ -162,6 +164,7 @@ export function createProxyCompletionsHandler({
   completionsGenerateTimeoutMs = 60_000,
 }) {
   const SETTINGS_FILE = 'settings.json'
+  const settingsVersions = createReadVersions()
   const SECRETS_FILE = 'secrets.json'
   const STATS_FILE = 'stats.json'
   const USER_FILE = 'user.json'
@@ -837,15 +840,75 @@ export function createProxyCompletionsHandler({
     }
   }
 
+  async function readSettings(sessionId) {
+    return await storage.readLockedJson(SETTINGS_FILE, {}, async settings => {
+      if (host && sessionId) settings.extension_settings = await host.readExtensionSettings(sessionId)
+      return settings
+    })
+  }
+
+  async function saveSettings(sessionId, incoming, restore = false, windowVersion) {
+    const { _dshReadVersion: source, ...submitted } = incoming
+    const continuing = settingsVersions.isContinuation(sessionId, SETTINGS_FILE, windowVersion, source)
+    const version = continuing || source === undefined ? windowVersion : source
+    const profile = Boolean(host && sessionId)
+    // Legacy unbound clients never received a version in their settings JSON.
+    // Keep their direct replacement semantics until they send a read header.
+    if (!profile && version === undefined) {
+      await storage.writeJson(SETTINGS_FILE, submitted)
+      return { scope: 'compat', _dshReadVersion: settingsVersions.remember(sessionId, SETTINGS_FILE, submitted) }
+    }
+    const base = version === undefined ? {} : settingsVersions.lookup(sessionId, SETTINGS_FILE, version)
+    const next = { ...base, ...submitted }
+    const local = { ...submitted }
+    const original = { ...base }
+    if (profile) {
+      delete local.extension_settings
+      delete original.extension_settings
+    }
+
+    let savedExtensions
+    async function saveExtensions(commit, isCommitted) {
+      if (!profile || !Object.hasOwn(submitted, 'extension_settings')) return commit?.()
+      const extensions = submitted.extension_settings
+      if (!extensions || typeof extensions !== 'object' || Array.isArray(extensions)) {
+        throw Object.assign(new Error('插件设置必须是 JSON 对象'), { status: 400 })
+      }
+      const expected = restore ? await host.readExtensionSettings(sessionId) : base.extension_settings ?? {}
+      next.extension_settings = { ...expected, ...extensions }
+      savedExtensions = await saveToHost(() => host.saveExtensionSettings(
+        sessionId, next.extension_settings, expected, { restore, commit, isCommitted },
+      ))
+    }
+
+    if (Object.keys(local).length || restore) {
+      await storage.updateJson(SETTINGS_FILE, {}, current => {
+        const merged = restore ? { ok: true, value: local }
+          : mergeJsonField(original, current, { ...original, ...local })
+        if (!merged.ok) throw Object.assign(new Error('设置已被其他窗口修改，请重新读取后重试'), { status: 409 })
+        if (profile && Object.hasOwn(current, 'extension_settings')) merged.value.extension_settings = current.extension_settings
+        return merged.value
+      }, { commit: saveExtensions })
+    } else {
+      await storage.readLockedJson(SETTINGS_FILE, {}, () => saveExtensions())
+    }
+    await Promise.resolve().then(() => savedExtensions?.notify?.()).catch(() => {})
+    // Do not advance this writer to values merged from a different window.
+    const scope = profile && Object.hasOwn(submitted, 'extension_settings') ? 'host' : 'compat'
+    return { scope, _dshReadVersion: settingsVersions.remember(sessionId, SETTINGS_FILE, next, { source }) }
+  }
+
   async function handleSettingsAndPresets(req, res, pathname, { sessionId }) {
     if (pathname.startsWith('/api/settings/')) {
       if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }); return true }
       const action = pathname.slice('/api/settings/'.length)
       switch (action) {
         case 'get': {
-          const settings = await storage.readJson(SETTINGS_FILE, {})
+          const settings = await readSettings(sessionId)
+          const version = settingsVersions.remember(sessionId, SETTINGS_FILE, settings, { reuse: true })
+          if (host && sessionId) settings._dshReadVersion = version
           const worldNames = typeof listAllWorldNames === 'function'
-            ? await listAllWorldNames(sessionId).catch(() => [])
+            ? await listAllWorldNames(sessionId)
             : []
           const themes = (await storage.listFiles('themes')).map(f => f.replace(/\.json$/i, ''))
           const quickReplies = (await storage.listFiles('quickReplies')).map(f => f.replace(/\.json$/i, ''))
@@ -859,46 +922,45 @@ export function createProxyCompletionsHandler({
             koboldai_settings: [],
             textgenerationwebui_presets: [],
             proxies: [],
-          })
+          }, { 'X-DSH-Read-Version': version })
           return true
         }
         case 'save': {
           const parsed = await parseRequestBody(req)
           const incoming = parsed.data && typeof parsed.data === 'object' ? parsed.data : {}
-          await storage.writeJson(SETTINGS_FILE, incoming)
-          if (incoming.extension_settings && typeof saveExtensionSettings === 'function') {
-            await saveExtensionSettings(incoming.extension_settings, sessionId).catch(() => {})
-          }
-          sendJson(res, 200, { result: 'ok' })
+          const saved = await saveSettings(sessionId, incoming, false, req.headers?.['x-dsh-read-version'])
+          sendJson(res, 200, { result: 'ok', ...saved }, saved._dshReadVersion ? { 'X-DSH-Read-Version': saved._dshReadVersion } : {})
           return true
         }
         case 'get-snapshots': {
           const files = await storage.listFiles('settingsSnapshots')
+          if (host && sessionId) files.push(...await storage.listFiles('profileSettingsSnapshots'))
           sendJson(res, 200, { snapshots: files })
           return true
         }
         case 'make-snapshot': {
-          const current = await storage.readJson(SETTINGS_FILE, {})
-          const name = `settings-${Date.now()}.json`
-          await storage.writeBinary('settingsSnapshots', name, Buffer.from(JSON.stringify(current, null, 2), 'utf8'))
+          const current = await readSettings(sessionId)
+          const profile = host && sessionId
+          const name = `${profile ? 'profile-' : ''}settings-${Date.now()}.json`
+          await storage.writeBinary(profile ? 'profileSettingsSnapshots' : 'settingsSnapshots', name, Buffer.from(JSON.stringify(current, null, 2), 'utf8'))
           sendJson(res, 200, { ok: true, name })
           return true
         }
-        case 'load-snapshot': {
-          const parsed = await parseRequestBody(req)
-          const name = requireSafeFilename(parsed.data?.name, 'snapshot name')
-          const buf = await storage.readBinary('settingsSnapshots', name)
-          if (!buf) { sendJson(res, 404, { ok: false, error: 'Snapshot not found' }); return true }
-          sendJson(res, 200, JSON.parse(buf.toString('utf8')))
-          return true
-        }
+        case 'load-snapshot':
         case 'restore-snapshot': {
           const parsed = await parseRequestBody(req)
           const name = requireSafeFilename(parsed.data?.name, 'snapshot name')
-          const buf = await storage.readBinary('settingsSnapshots', name)
+          const profile = name.startsWith('profile-')
+          if (profile && (!host || !sessionId)) throw Object.assign(new Error('需要绑定会话才能访问插件设置快照'), { status: 403 })
+          if (profile && action === 'load-snapshot') await host.readExtensionSettings(sessionId)
+          const buf = await storage.readBinary(profile ? 'profileSettingsSnapshots' : 'settingsSnapshots', name)
           if (!buf) { sendJson(res, 404, { ok: false, error: 'Snapshot not found' }); return true }
-          await storage.writeJson(SETTINGS_FILE, JSON.parse(buf.toString('utf8')))
-          sendJson(res, 200, { ok: true })
+          const snapshot = JSON.parse(buf.toString('utf8'))
+          if (action === 'load-snapshot') sendJson(res, 200, snapshot)
+          else {
+            const saved = await saveSettings(profile ? sessionId : '', snapshot, true)
+            sendJson(res, 200, { ok: true, ...saved })
+          }
           return true
         }
         default:

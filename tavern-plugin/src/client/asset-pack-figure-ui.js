@@ -1287,7 +1287,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const tileCalls=tileStable.current;
   if(!importFigureImage)tileCalls.upload=null;else if(tileCalls.upload?.disabled!==!!upload.busy)tileCalls.upload={disabled:!!upload.busy,pick:tileCalls.pick};
   const tileUpload=tileCalls.upload;
-  const nameInput=h(CommitInput,{className:'ap-title-input','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.0adc449a") ?? "人物名称"),value:figure.name,validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"),onCommit:v=>write(()=>({name:v.trim()}))});
+  const nameInput=h(TitleEdit,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.0adc449a") ?? "人物名称"),nameKey:figure.id,value:figure.name,validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"),onCommit:v=>write(()=>({name:v.trim()}))});
   // one lamp replaces the figure's independent enabled switch.
   // the one LampMenu, read as 「● 绿灯 ⌄」 (was the segmented LampSwitch).
   const enable=h('span',{className:'ap-figure-lamp-slot'},h(LampMenu,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.31f567f7") ?? "人物灯"),named:true,mode:outfitLamp(figure),onChange:mode=>write(f=>mode==='off'?{enabled:false}:{enabled:true,recall:{...f.recall,mode}})}));

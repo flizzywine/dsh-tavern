@@ -3,8 +3,6 @@ import { readFile } from 'node:fs/promises'
 import { browserReactScript } from './browser-react.mjs'
 import { chromium } from 'playwright'
 import { readStageClientChunk } from '../../tavern-plugin/packages/dsh-tavern-stage/lib/client-assets.js'
-import { createDamperSettings } from '../../tavern-plugin/lib/domain/damper-settings.js'
-import { presentTavernSettings } from '../../tavern-plugin/lib/domain/tavern-settings.js'
 
 // Exercise the public plugin registration and real React effects/events. Only
 // the DSH host and HTTP boundary are fixtures; no component source extraction.
@@ -53,8 +51,6 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       else if (method === 'checkUserPluginUpdates') result = { plugins: [] }
       else if (method === 'getActiveInterfaceSkin') result = { id: null, css: '' }
       else if (method === 'listInterfaceSkins') result = { active: null, skins: [] }
-      // the 决策模型 group reads the shipped default connection (no key stored)
-      else if (method === 'getNarrativeDamperSettings') result = await createDamperSettings({ readTavernSettings: async () => presentTavernSettings({}, {}), updateTavernSettings() {} }).read(args)
       else if (method === 'getSpeechSettings') result = { enabled: false, provider: 'browser', providers: [{ id: 'browser', label: '浏览器朗读', browser: true, key: false, fields: [], voices: [], voice: '', narratorVoice: '' }] }
       else throw new Error('Unexpected settings request: ' + method)
     }

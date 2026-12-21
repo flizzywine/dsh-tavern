@@ -32,7 +32,7 @@ import { readRowsAt } from './bounded-history.js'
 import { normalizeForegroundToolResults } from './foreground-tool-results.js'
 import { activeHistoryWorldbookEntries, mergeWorldbookHistoryEntries } from './worldbook-auto-injection.js'
 import { isDeepStrictEqual } from 'node:util'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { canonicalJson } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
 
 export const PROMPT_PROSE = Object.freeze({
@@ -491,6 +491,7 @@ export function createTurnOrchestrator(options) {
     const turn = Math.max(0, Number(input.turn) || 0), requestId = str(input.requestId).trim(), userText = str(input.userText).trim()
     const requestCommit = commitForRequest(chat, requestId)
     if (requestCommit !== null) return { ready: false, duplicate: true, committedTurn: Math.max(0, Number(requestCommit.turn) || 0), mode: chat.mode || 'story', cardName: str(chat.cardName) }
+    const action = preview ? input.replayAction : options.playerActions?.actionFor(input, chat)
     const debugPrefix = parseDebugPrefix(userText)
     let runtimeUserText = userText, reusedRuntimeInput = false, foregroundOperation = null, preparedDamperOutcome = null
     const mode = chat.mode || 'story'
@@ -657,6 +658,7 @@ export function createTurnOrchestrator(options) {
     const pluginSections = Object.hasOwn(input, 'pluginSections') && Array.isArray(input.pluginSections)
       ? clone(input.pluginSections)
       : (typeof options.pluginTurnContext === 'function' ? await options.pluginTurnContext({ gameId: input.sessionId, turn, input: userText, signal: input.signal }).catch(() => []) : [])
+    if (action) pluginSections.push({ owner: action.owner, name: action.name, position: 'last', text: action.prompt })
     if (storyGraphVariableDelta) pluginSections.push({ owner: 'dsh-tavern', name: 'story-graph-variable-delta', position: 'after', text: storyGraphVariableDelta })
     const capabilityUpdate = foregroundWorldBook && typeof options.foregroundCapabilityUpdate === 'function' ? await options.foregroundCapabilityUpdate({ chat, userText: runtimeUserText }) : null
     const source = frameSource(chat, card, foregroundOperation)
@@ -792,7 +794,10 @@ export function createTurnOrchestrator(options) {
   }
 
   async function finalize(input) {
-    const result = await persistFinalized(input)
+    let result
+    try { result = await persistFinalized(input) }
+    catch (error) { options.playerActions?.finish(input, error); throw error }
+    options.playerActions?.finish(input, result.saved && result.reply ? null : new Error('行动未提交，请重试'))
     if (result.saved && result.reply) await options.recordSpeakerColors?.(input.sessionId, result.reply.projectionText)
     return result
   }
@@ -832,17 +837,43 @@ export function createTurnOrchestrator(options) {
         if (!rows?.denseMessages || rows.chat.id !== before.id || rows.chat._storageRevision !== revision) { stale = true; return [] }
         return rows.chat.messages
       }
+      async function* recentRows() {
+        for (let end = count, size = 8; end > 0; end -= size, size = Math.min(size * 8, 512)) {
+          const start = Math.max(0, end - size)
+          const rows = await readRows(Array.from({ length: end - start }, (_, i) => start + i))
+          if (stale) return
+          yield { start, rows }
+        }
+      }
+      let requestRow
+      let checkedRequest = false
       const history = {
         userMessage: async index => (await readRows([index]))[0],
+        requestUser: async requestId => {
+          if (!checkedRequest) {
+            checkedRequest = true
+            for await (const { start, rows } of recentRows()) {
+              const offset = rows.findLastIndex(row => matchesRequestUser(row, requestId))
+              if (offset >= 0) { requestRow = { index: start + offset, row: rows[offset] }; break }
+            }
+          }
+          return requestRow
+        },
         previousVariables: async () => {
-          for (let end = count, size = 8; end > 0; end -= size, size = Math.min(size * 8, 512)) {
-            const start = Math.max(0, end - size)
-            const rows = await readRows(Array.from({ length: end - start }, (_, i) => start + i))
-            if (stale) return undefined
+          for await (const { rows } of recentRows()) {
             const found = lastTavernHelperVariables(rows)
             if (found !== undefined) return found
           }
-          return undefined
+        },
+        damperSnapshot: async excludeIndex => {
+          let plain
+          for await (const { start, rows } of recentRows()) {
+            const state = readDamperStateSnapshot({ messages: rows }, { excludeAssistantIndex: excludeIndex - start, defaultForPlain: false })
+            if (state.kind === 'mvu') return state
+            if (state.kind === 'plain-fallback') plain ??= state
+          }
+          const header = readDamperStateSnapshot(before)
+          return header.kind === 'mvu' ? header : plain ?? header
         }
       }
       let next, metadata
@@ -862,10 +893,12 @@ export function createTurnOrchestrator(options) {
         let items = messages
         const inputRequestId = messages[0]?.role === 'user' ? str(messages[0].source?.rpcId).trim() : ''
         if (inputRequestId) {
-          const start = Math.max(0, count - 8)
-          const tail = await readRows(Array.from({ length: count - start }, (_, o) => start + o))
+          const existing = await history.requestUser(inputRequestId)
           if (stale) continue
-          if (tail.some(row => matchesRequestUser(row, inputRequestId))) items = messages.slice(1)
+          if (existing) {
+            changes.push({ op: 'set', path: ['messages', existing.index], value: messages[0] })
+            items = messages.slice(1)
+          }
         }
         if (items.length) changes.push({ op: 'splice', path: ['messages'], index: count, deleteCount: 0, items })
       }
@@ -903,11 +936,13 @@ export function createTurnOrchestrator(options) {
       operation = runningBodyOp(chat, turn)
       const placeholder = chat.timeline?.operations?.[operation?.id]?.placeholder, userIndex = placeholder?.userIndex
       const template = chat.promptTemplateInput?.turn === turn ? chat.promptTemplateInput : null
-      if (validMessageIndex(userIndex)) {
-        const row = history ? await history.userMessage(userIndex) : chat.messages[userIndex]
+      if (validMessageIndex(userIndex) || requestId) {
+        const row = validMessageIndex(userIndex)
+          ? history ? await history.userMessage(userIndex) : chat.messages[userIndex]
+          : history ? (await history.requestUser(requestId))?.row : chat.messages[requestUserIndex(chat.messages, requestId)]
         if (row?.role === 'user' && row.placeholder === true && (!requestId || row.source?.rpcId === requestId)) currentUser = row
       }
-      preserveInputVariables = Boolean(currentUser && (placeholder.inputVariablesDigest ? inputVariablesDigest(currentUser) !== placeholder.inputVariablesDigest : Array.isArray(currentUser.variables)))
+      preserveInputVariables = Boolean(currentUser && (placeholder?.inputVariablesDigest ? inputVariablesDigest(currentUser) !== placeholder.inputVariablesDigest : Array.isArray(currentUser.variables)))
       if (!pluginBody && renderMacros !== null && assistantText.includes('{{')) assistantText = renderMacros(assistantText, chat)
       previousMvuVariables = preserveInputVariables ? lastTavernHelperVariables([currentUser], undefined, { includePlaceholder: true })
         : template ? lastTavernHelperVariables([template.message], undefined, { includePlaceholder: true })
@@ -959,6 +994,7 @@ export function createTurnOrchestrator(options) {
       return { saved: true, mode, changed, chatId: chat.id, cardName: chat.cardName, ...(cardPath === '' ? { createdCard: created === null ? null : { path: created.path, name: created.card.name } } : {}) }
     }
 
+    const action = options.playerActions?.actionFor(input, chat, previousMvuVariables, true)
     if (operation === undefined && input.adopt === true) {
       const begun = timeline.apply({ chat, intent: { kind: 'body.begin', turn, userText } })
       chat = begun.chat; operation = chat.timeline.operations[begun.value.operationId]
@@ -976,6 +1012,14 @@ export function createTurnOrchestrator(options) {
       playScript = await store.readScript(cardPathOf(chat))
       if (!playScript || !Array.isArray(playScript.chunks) || !playScript.chunks.length) throw new Error('剧本文件不存在，请重新为人物卡导入剧本')
     }
+    const adopted = input.adopt === true
+    const activeDamperEntry = !adopted && typeof options.activeDamperRuling === 'function' ? options.activeDamperRuling(chat.id, turn) : null
+    const latestDamperFrameSource = !adopted ? Object.values(chat.foregroundFrames || {}).filter(i => i?.kind === 'foreground' && Number(i.turn) === Number(turn)).at(-1)?.source || null : null
+    const persistedDamper = activeDamperEntry?.ruling || latestDamperFrameSource?.narrativeDamper || null
+    const excludeAssistantIndex = validMessageIndex(placeholder?.assistantIndex) ? placeholder.assistantIndex : -1
+    const priorScopedDamper = history && persistedDamper && persistedDamper.fallbackStateForPlainCards !== false && !usesOfficialMvu(chat)
+      ? await history.damperSnapshot(excludeAssistantIndex)
+      : null
     const completed = timeline.complete({
       chat, operationId: operation.id, basedOn: operation.basedOn, outcome: { status: 'success' },
       apply(draft) {
@@ -984,10 +1028,11 @@ export function createTurnOrchestrator(options) {
           draft.scriptState = committed.state; scriptReference = committed.reference; before.scriptRevision = committed.revision
         }
         if (userText !== '' || attachments.length) {
+          const savedAttachments = attachments.length ? attachments : currentUser?.inputAttachments
           const userMessage = {
             role: 'user', text: userText, ts: now(), native: true,
             ...(requestId ? { source: { kind: 'user', rpcId: requestId } } : {}),
-            ...(attachments.length ? { inputAttachments: attachments } : {})
+            ...(savedAttachments?.length ? { inputAttachments: clone(savedAttachments) } : {})
           }
           if (previousMvuVariables !== undefined) Object.assign(userMessage, { swipeId: 0, swipes: [userText], variables: [clone(previousMvuVariables)] })
           if (draft.promptTemplateInput?.turn === turn) Object.assign(userMessage, clone(draft.promptTemplateInput.message), { templateInputSource: userText })
@@ -1000,10 +1045,10 @@ export function createTurnOrchestrator(options) {
             Object.assign(userMessage, { swipeId: 0, swipes: [userText], variables: [merged] })
             delete draft.pendingOpeningMessageVariables
           }
+          if (action) userMessage.playerActionId = action.requestId
           commitUserMessageRow(draft, placeholder, userMessage)
         }
         delete draft.promptTemplateInput
-        const adopted = input.adopt === true
         const persistedToolResults = !adopted ? normalizeForegroundToolResults(input.foregroundToolResults) : []
         const persistedWorldbookEntries = !adopted
           ? mergeWorldbookHistoryEntries(
@@ -1013,7 +1058,9 @@ export function createTurnOrchestrator(options) {
             )
           : []
         const assistantMessage = {
+          ...(action ? { playerAction: action } : {}),
           role: 'assistant', ...replyProse(reply.sourceText, { ...reply, sessionText: assistantText }), displayMode: 'html',
+          messageUid: randomUUID(),
           ...(adopted ? {} : { stagePageVersion: 2 }), ts: now(), native: true, turn,
           ...(pluginBody ? { bodyRegenerationProcessed: true } : {}),
           ...(hostRegex ? { bodyHostRegexApplied: true } : {}),
@@ -1023,9 +1070,6 @@ export function createTurnOrchestrator(options) {
           ...(input.incomplete === true ? { incomplete: true, incompleteReason: str(input.incompleteReason) || '这次生成被中断，保留了已生成的部分正文' } : {}),
           ...(validAnchor(input.nativeAnchor) && input.nativeAnchor.turn === turn ? { nativeAnchor: { ...input.nativeAnchor } } : {})
         }
-        const activeDamperEntry = !adopted && typeof options.activeDamperRuling === 'function' ? options.activeDamperRuling(draft.id, turn) : null
-        const latestDamperFrameSource = !adopted ? Object.values(draft.foregroundFrames || {}).filter(i => i?.kind === 'foreground' && Number(i.turn) === Number(turn)).at(-1)?.source || null : null
-        const persistedDamper = activeDamperEntry?.ruling || latestDamperFrameSource?.narrativeDamper || null
         let persistedDamperOutcome = activeDamperEntry?.outcome || latestDamperFrameSource?.narrativeDamperOutcome || (persistedDamper ? summarizeDamperRulingOutcome(persistedDamper) : null)
         if (usesOfficialMvu(draft)) Object.assign(assistantMessage, {
           swipeId: 0, swipes: [str(reply.projectionText)], variables: [clone(previousMvuVariables || {})],
@@ -1033,7 +1077,8 @@ export function createTurnOrchestrator(options) {
             : { pending: true, modified: false, diagnostics: [], events: [] }
         })
         else if (!adopted && persistedDamper && persistedDamper.fallbackStateForPlainCards !== false) {
-          const priorPlain = readDamperStateSnapshot(draft, { excludeAssistantIndex: Number.isInteger(placeholder?.assistantIndex) ? placeholder.assistantIndex : -1, fallbackForPlain: true })
+          const draftState = readDamperStateSnapshot(draft, { excludeAssistantIndex: history ? -1 : excludeAssistantIndex })
+          const priorPlain = draftState.kind === 'mvu' ? draftState : priorScopedDamper ?? draftState
           if (priorPlain.kind === 'plain-fallback') {
             const nextPlain = nextPlainDamperState(priorPlain.data, persistedDamper)
             assistantMessage.damperState = [nextPlain]
@@ -1066,6 +1111,7 @@ export function createTurnOrchestrator(options) {
   }
 
   async function recordFailure(input) {
+    options.playerActions?.finish(input, new Error(input.message || '正文生成失败，行动未提交'))
     const target = await store.chatForSession(input.sessionId)
     if (target === undefined || isDetachedRegen(target)) return false
     const turn = Math.max(0, Number(input.turn) || 0)
@@ -1099,6 +1145,7 @@ export function createTurnOrchestrator(options) {
   }
 
   async function discard(input) {
+    options.playerActions?.finish(input, new Error('正文生成已停止，行动未提交'))
     const target = await store.chatForSession(input.sessionId)
     if (target === undefined || isDetachedRegen(target)) return false
     const turn = Math.max(0, Number(input.turn) || 0)
@@ -1145,7 +1192,10 @@ export function createTurnOrchestrator(options) {
     const outputToolCall = !pluginGeneration && (await options.storyToolCall?.(chat)) === true
     const inputToolCall = (await options.storyInputToolCall?.()) === true
     const storyTools = storyToolCallEnabled(chat, outputToolCall || inputToolCall) ? [STORY_SUBMIT_TOOL_NAME] : []
-    if (storyToolCallEnabled(chat, inputToolCall) && (await options.historyLayout?.()) === 'envelope') storyTools.push(STORY_CONTEXT_TOOL_NAME)
+    const provider = typeof options.providerForSession === 'function' ? await options.providerForSession(sessionId) : ''
+    if (storyToolCallEnabled(chat, inputToolCall) && ((await options.historyLayout?.()) === 'envelope' || provider === 'antigravity')) {
+      storyTools.push(STORY_CONTEXT_TOOL_NAME)
+    }
     if (pluginGeneration && isPlayMode(mode)) storyTools.push(STORY_GENERATE_TOOL_NAME)
     if (mode === 'card') {
       const names = [...CARD_MEMORY_TOOLS, 'web_search', 'web_fetch', shellToolName, ...dshFileToolNames, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card']
@@ -1158,7 +1208,11 @@ export function createTurnOrchestrator(options) {
       if (offered || (chat.usedModTools || []).includes(tool.name)) modTools.push(tool.name)
       if (!offered) replayOnly.add(tool.name)
     }
-    const names = playToolNames({ mode, webSearchEnabled: chat.webSearchEnabled, modTools, storyTools })
+    const foregroundPolicy = isPlayMode(mode) && typeof options.mvuForegroundPolicyFor === 'function'
+      ? await options.mvuForegroundPolicyFor(chat, sessionId).catch(() => null)
+      : null
+    const hideVariableDirectory = foregroundPolicy?.hideDirectory === true
+    const names = playToolNames({ mode, webSearchEnabled: chat.webSearchEnabled, modTools, storyTools, hideVariableDirectory })
     const disabled = new Set(normalizeDisabledForegroundTools(chat.disabledForegroundTools))
     if (bodyMode === 'plugin-direct') disabled.delete(STORY_GENERATE_TOOL_NAME)
     if (bodyMode === 'plugin-tool-call' && disabled.has(STORY_GENERATE_TOOL_NAME)) throw new Error('已选择插件生成正文，但本局禁用了正文生成工具')

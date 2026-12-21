@@ -47,6 +47,27 @@ function catalogFor(message, skills, toolName) {
   return { ...message, content: [{ type: 'text', text }], source: { ...message.source, entries } }
 }
 
+// Older hosts check for their native loader in the scoped registry before
+// publishing. Reuse an existing catalog's position or add one to the request.
+export function publishPlaySkillCatalog(messages, allowed) {
+  if (!Array.isArray(messages)) return messages
+  const skills = new Map(allowed.filter(skill => skill.modelInvocable).map(skill => [skill.name, skill]))
+  if (!skills.size) return messages
+  const index = messages.findLastIndex(message => skillMessageKind(message) === 'skill-catalog')
+  const entries = [...skills.keys()].map(name => ({ name }))
+  if (index >= 0) {
+    const message = messages[index]
+    const listed = message.source.entries
+    if (listed?.length === skills.size && listed.every(entry => skills.has(entry.name))) return messages
+    const catalog = catalogFor({ ...message, source: { ...message.source, entries } }, skills, USE_SKILL_TOOL)
+    return messages.with(index, catalog)
+  }
+  const catalog = catalogFor({ id: 'tavern:play-skill-catalog', role: 'user', content: [],
+    source: { kind: 'skill-catalog', form: 'catalog', entries } }, skills, USE_SKILL_TOOL)
+  const start = messages.findIndex(message => message.role !== 'system')
+  return messages.toSpliced(start < 0 ? messages.length : start, 0, catalog)
+}
+
 function calledSkill(block) {
   let args = block.arguments
   if (typeof args === 'string') {

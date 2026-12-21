@@ -12,26 +12,26 @@ export function createStageWorkflow({workflow, chatHeaderForSession, dialogueBub
     const header = await chatHeaderForSession(String(sessionId), ['cardPath','mode','regenInProgress'])
     if (!active || !header?.cardPath || !['story','script'].includes(header.mode) || header.regenInProgress) return false
     const config = await dialogueBubbles.read(header.cardPath)
-    return active && config?.enabled === true
+    return active && (config?.enabled === true || config?.stage?.enabled === true)
   }
   async function directRound(sessionId) {
     if (!await enabled(sessionId)) return
     const chat = await chatForSession(String(sessionId))
     if (!active || !chat || !['story','script'].includes(chat.mode) || chat.regenInProgress) return
     const config = await dialogueBubbles.read(chat.cardPath)
-    if (active && config?.enabled) return stageDirector.get(chat,0,config)
+    if (active && (config?.enabled || config?.stage?.enabled)) return stageDirector.get(chat,0,config)
   }
   const stop = workflow.job({taskInfo:STAGE_DIRECTOR_TASK,id:'stage-director',task:'stage-director',name:'舞台导演',on:'reply-committed',
-    condition:'开启对话气泡与舞台模式时',enabled:({gameId})=>enabled(gameId),run:({gameId})=>directRound(gameId),
+    condition:'开启对话气泡或舞台模式时',enabled:({gameId})=>enabled(gameId),run:({gameId})=>directRound(gameId),
     cancelOn:'turn-discarded',cancel:({gameId,turn})=>{if(active)stageDirector.cancel({sessionId:String(gameId)},turn)}})
   return {
-    // A game node (plugin-game-mode.js, a game declaring director: true) directed like a round, under the same switch: 对话气泡
-    // and 舞台导演 on for the card. Returns the node's record, or null (off, stopped or failed).
+    // A game node (plugin-game-mode.js, a game declaring director: true) directed like a round, under the same switch: 舞台导演
+    // on for the card. Returns the node's record, or null (off, stopped or failed).
     async directGameNode({gameId, key, frameId, lines, previous, signal}) {
       if (!await enabled(gameId) || signal.aborted) return null
       const chat = await chatForSession(String(gameId))
       const config = chat && await dialogueBubbles.read(chat.cardPath)
-      if (!active || signal.aborted || config?.enabled !== true || config.stage?.director !== true) return null
+      if (!active || signal.aborted || config?.stage?.director !== true) return null
       return stageDirector.directGameNode(chat, {key, frameId, lines, previous, signal})
     },
     async settlementQueued(chatId,signal) {

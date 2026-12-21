@@ -62,16 +62,6 @@ async function writeFileAtomic(target, bytes) {
   }
 }
 
-async function raceDeadline(work, deadlineMs) {
-  let timer
-  const late = await Promise.race([
-    work.then(() => false),
-    new Promise(resolve => { timer = setTimeout(resolve, Math.max(0, deadlineMs - performance.now()), true) })
-  ])
-  clearTimeout(timer)
-  return late
-}
-
 async function fsyncDirectoryRaw(dir) {
   if (process.platform === 'win32') return
   const handle = await open(dir, 'r')
@@ -203,7 +193,7 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
   root = path.resolve(root)
   const independentFiles = process.env.DSH_STORAGE_COPY_ONLY === '1'
   const sqlite = createConversationSqliteBackend({ onIO, keepOpenMs })
-  const promotion = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
+  const promotion = createDurableFilePromotion()
   const removing = new Map(), reusing = new Map()
 
   async function reusingName(file, work) {
@@ -849,7 +839,7 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
     const dir = directory(id), { backend } = await detectBackend(dir, true)
     const block = { kind: 'record', value: copy(value) }
     if (backend === 'sqlite') return sqlite.withSession(dir, () => sqlite.writeBlocks(dir, [{ block }])[0])
-    return writeBlock(dir, block)
+    return promotion.withLock(path.join(dir, 'head.json'), () => writeBlock(dir, block))
   }
 
   async function writeRecords(id, values, known, knownBytes) {
@@ -863,7 +853,7 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
       })
       return sqlite.withSession(dir, () => sqlite.writeBlocks(dir, entries))
     }
-    return writePacked(dir, blocks, known, knownBytes)
+    return promotion.withLock(path.join(dir, 'head.json'), () => writePacked(dir, blocks, known, knownBytes))
   }
 
   async function writePacked(dir, blocks, known, knownBytes) {
@@ -1211,32 +1201,29 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
         try { await work } finally { if (removing.get(item.file) === work) removing.delete(item.file) }
       }
       async function removeAll(files) {
-        let straggling = null
         const step = async pointer => {
           const started = performance.now()
-          if (pointer === undefined) { files.length = 0; return }
-          const { headId } = JSON.parse(pointer)
+          if (pointer === undefined) { stopped = true; return }
+          const { headId, format } = parseHeadPointer(pointer)
+          if (format === SQLITE_FORMAT) { stopped = true; return }
           if (headId !== markedHead) { await mark(headId); markedHead = headId }
-          let cursor = 0
-          const workers = Promise.all(Array.from({ length: SWEEP_PARALLEL }, async () => {
-            while (cursor < files.length && performance.now() < started + RELAYOUT_YIELD_MS) {
-              const item = files[cursor++]
-              await removeFile(item)
-            }
-          }))
-          if (await raceDeadline(workers, started + RELAYOUT_STEP_MS - 25)) straggling = workers
-          if (cursor > 0) files.splice(0, cursor)
+          if (signal?.aborted) { stopped = true; return }
+          // Finish every submitted unlink (including on error) before releasing
+          // the head lock. The budget only limits starting another batch.
+          do {
+            await runPool(files.splice(0, SWEEP_PARALLEL), SWEEP_PARALLEL, removeFile)
+          } while (files.length && !signal?.aborted && performance.now() < started + RELAYOUT_YIELD_MS)
           lockHolds++; maxLockMs = Math.max(maxLockMs, Math.round(performance.now() - started))
         }
-        while (files.length) {
+        while (files.length && !stopped) {
           if (signal?.aborted) { stopped = true; return }
           const pointer = await promotion.read(headPath)
-          if (pointer === undefined) return
-          const { headId } = JSON.parse(pointer)
+          if (pointer === undefined) { stopped = true; return }
+          const { headId, format } = parseHeadPointer(pointer)
+          if (format === SQLITE_FORMAT) { stopped = true; return }
           if (headId !== markedHead) { await mark(headId); markedHead = headId }
           if (dryRun) await step(pointer)
           else await exclusive(() => promotion.update(headPath, async currentPointer => { await step(currentPointer); return undefined }))
-          await straggling; straggling = null
         }
       }
       for await (const shards of listed(blocks)) for (const shard of shards) {
@@ -1258,7 +1245,18 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
         if (stopped) break
       }
       if (dryRun) for (const entry of inodes.values()) if (entry.removed >= entry.nlink) bytes += entry.size
-      const repacked = dryRun || stopped ? { packs: 0, bytes: 0 } : await repack(dir, cutoff)
+      let repacked = { packs: 0, bytes: 0 }
+      if (!dryRun && !stopped && !independentFiles) {
+        await exclusive(() => promotion.update(headPath, async pointer => {
+          if (signal?.aborted || pointer === undefined || parseHeadPointer(pointer).format === SQLITE_FORMAT) {
+            stopped = true
+            return
+          }
+          const started = performance.now()
+          repacked = await repack(dir, cutoff)
+          lockHolds++; maxLockMs = Math.max(maxLockMs, Math.round(performance.now() - started))
+        }))
+      }
       return { reachable: marked.size, kept, removed, bytes: bytes + repacked.bytes, repackedPacks: repacked.packs, lockHolds, maxLockMs, stopped }
     })
   }
@@ -1364,27 +1362,32 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
     try {
       while (next < written.length || prepared.length) {
         if (!prepared.length) { await prepare(); continue }
-        let gone = false, straggling = null
+        let gone = false
         const directories = new Set()
         await promotion.update(path.join(dir, 'head.json'), async currentPointer => {
-          if (currentPointer === undefined) { gone = true; return undefined }
-          const started = performance.now()
-          let taken = 0
-          while (!straggling && prepared.length && (!taken || performance.now() < started + RELAYOUT_YIELD_MS)) {
-            const batch = prepared.splice(0, 8)
-            taken += batch.length
-            const renames = Promise.all(batch.map(async ([temporary, destination]) => {
-              try { await rename(temporary, destination); directories.add(path.dirname(destination)); result.relinked++ }
-              catch (error) { await rm(temporary, { force: true }); if (!skipped(error)) throw error }
-            }))
-            if (await raceDeadline(renames, started + RELAYOUT_STEP_MS - 25)) straggling = renames
+          if (currentPointer === undefined || parseHeadPointer(currentPointer).headId !== reference.headId) {
+            gone = true
+            return
           }
+          const started = performance.now()
+          do {
+            await runPool(prepared.splice(0, 8), 8, async ([temporary, destination]) => {
+              try {
+                await stat(destination)
+                await rename(temporary, destination)
+                directories.add(path.dirname(destination))
+                result.relinked++
+              } catch (error) {
+                await rm(temporary, { force: true })
+                if (!skipped(error)) throw error
+              }
+            })
+          } while (prepared.length && performance.now() < started + RELAYOUT_YIELD_MS)
           const held = performance.now() - started
           result.lockHolds++; result.maxLockMs = Math.max(result.maxLockMs, Math.round(held))
           if (held > RELAYOUT_STEP_MS) result.overBudget++
           return undefined
         })
-        await straggling
         for (const d of directories) await syncDirectory(d)
         if (gone) break
       }

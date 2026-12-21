@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 const modulePath = fileURLToPath(new URL('../bin/installation-state.cjs', import.meta.url))
-const { acquireInstallation, readInstallation, requestCancellation, cancellationRequested, releaseStoppedInstallation } = createRequire(import.meta.url)(modulePath)
+const { acquireInstallation, readInstallation, reclaimStaleInstallation, requestCancellation, cancellationRequested, releaseStoppedInstallation } = createRequire(import.meta.url)(modulePath)
 const root = fileURLToPath(new URL('..', import.meta.url))
 function home(t) {
   const directory = mkdtempSync(path.join(tmpdir(), 'tavern-install-owner-'))
@@ -272,7 +272,7 @@ test('a lock whose owner and recorded stage processes all exited is reclaimed', 
   abandoned.retain('window closed')
   const stage = path.join(abandoned.lockDir, 'processes', 'stage-1')
   createRequire(import.meta.url)('node:fs').mkdirSync(stage, { recursive: true })
-  writeFileSync(path.join(stage, `${exited.pid}.json`), JSON.stringify({ pid: exited.pid, ancestors: [] }))
+  writeFileSync(path.join(stage, `${exited.pid}.json`), JSON.stringify({ pid: exited.pid }))
   age(abandoned.lockDir, 5 * 60 * 1000)
   const successor = acquireInstallation({ dshHome })
   assert.equal(successor.created, true)
@@ -280,16 +280,19 @@ test('a lock whose owner and recorded stage processes all exited is reclaimed', 
   successor.release()
 })
 
-test('a lock with a live recorded writer stays busy until it is idle past the stale limit', async t => {
+test('a lock with a live recorded writer stays busy after an hour and is reclaimed when the writer exits', async t => {
   const dshHome = home(t)
   const exited = await child('')
   const abandoned = acquireInstallation({ dshHome, pid: exited.pid })
   const stage = path.join(abandoned.lockDir, 'processes', 'stage-1')
   createRequire(import.meta.url)('node:fs').mkdirSync(stage, { recursive: true })
-  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: process.pid, ancestors: [] }))
+  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: process.pid }))
   age(abandoned.lockDir, 5 * 60 * 1000)
   assert.throws(() => acquireInstallation({ dshHome }), error => error.code === 'INSTALLATION_BUSY' && error.message.includes(abandoned.lockDir))
   age(abandoned.lockDir, 2 * 60 * 60 * 1000)
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  assert.equal(readInstallation(dshHome).generation, abandoned.owner.generation)
+  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: exited.pid }))
   const successor = acquireInstallation({ dshHome })
   assert.equal(successor.created, true)
   successor.release()
@@ -303,6 +306,38 @@ test('a fresh lock with a dead owner is not reclaimed during the startup grace p
   assert.equal(readInstallation(dshHome).attemptId, owner.attemptId)
 })
 
+test('an old lock with incomplete writer evidence requires recovery', async t => {
+  const dshHome = home(t)
+  const exited = await child('')
+  const abandoned = acquireInstallation({ dshHome, pid: exited.pid })
+  const stage = path.join(abandoned.lockDir, 'processes', 'interrupted-stage')
+  fs.mkdirSync(stage, { recursive: true })
+  const registration = path.join(stage, `${exited.pid}.json`)
+  writeFileSync(registration, '{}')
+  age(abandoned.lockDir, 2 * 60 * 60 * 1000)
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  writeFileSync(registration, JSON.stringify({ pid: exited.pid }))
+  acquireInstallation({ dshHome }).release()
+})
+
+test('standalone recovery requires completed cleanup receipts for supervised stages', async t => {
+  const dshHome = home(t)
+  const exited = await child('')
+  const abandoned = acquireInstallation({ dshHome, pid: exited.pid })
+  const stage = path.join(abandoned.lockDir, 'processes', 'stage-1')
+  fs.mkdirSync(stage, { recursive: true })
+  writeFileSync(path.join(stage, 'supervisor.json'), JSON.stringify({ pid: exited.pid }))
+  writeFileSync(path.join(stage, `${exited.pid}.json`), JSON.stringify({ pid: exited.pid, ancestors: [] }))
+  writeFileSync(path.join(stage, `windows-job-${exited.pid}.json`), '{}')
+  writeFileSync(path.join(stage, 'stopping'), '')
+  age(abandoned.lockDir, 5 * 60 * 1000)
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  writeFileSync(path.join(stage, `stopped-${exited.pid}`), '')
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  fs.unlinkSync(path.join(stage, `${exited.pid}.json`))
+  acquireInstallation({ dshHome }).release()
+})
+
 test('an interrupted bootstrap whose shell is still open is reclaimed once its stages exited', async t => {
   // install.ps1 runs inside the user's PowerShell; after Ctrl+C that owner PID stays alive.
   const dshHome = home(t)
@@ -310,10 +345,10 @@ test('an interrupted bootstrap whose shell is still open is reclaimed once its s
   const interrupted = acquireInstallation({ dshHome, pid: process.pid })
   const stage = path.join(interrupted.lockDir, 'processes', 'stage-1')
   createRequire(import.meta.url)('node:fs').mkdirSync(stage, { recursive: true })
-  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: process.pid, ancestors: [] }))
+  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: process.pid }))
   interrupted.retain('Bootstrap interrupted', { ownerDone: true })
   assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
-  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: exited.pid, ancestors: [] }))
+  writeFileSync(path.join(stage, `${process.pid}.json`), JSON.stringify({ pid: exited.pid }))
   const successor = acquireInstallation({ dshHome })
   assert.equal(successor.created, true)
   successor.release()
@@ -323,7 +358,7 @@ test('a retained lock without ownerDone still treats a live owner as a writer', 
   const dshHome = home(t)
   const owner = acquireInstallation({ dshHome, pid: process.pid })
   owner.retain('nested profile cleanup unverified')
-  age(owner.lockDir, 5 * 60 * 1000)
+  age(owner.lockDir, 2 * 60 * 60 * 1000)
   assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
 })
 
@@ -339,4 +374,68 @@ test('an unadopted reservation is reclaimed once its launched updater has exited
   const successor = acquireInstallation({ dshHome })
   assert.equal(successor.created, true)
   successor.release()
+})
+
+test('a reservation without a launcher PID expires after the launch grace period', t => {
+  const dshHome = home(t)
+  const reservation = acquireInstallation({ dshHome, state: 'reserved' })
+  age(reservation.lockDir, 30_000)
+  assert.throws(() => acquireInstallation({ dshHome }), { code: 'INSTALLATION_BUSY' })
+  age(reservation.lockDir, 3 * 60_000)
+  const successor = acquireInstallation({ dshHome })
+  assert.throws(() => reservation.release(), { code: 'INSTALLATION_OWNERSHIP_LOST' })
+  successor.release()
+})
+
+test('an unreadable, aged owner cannot fence stale lock recovery', t => {
+  const dshHome = home(t)
+  const lockDir = path.join(dshHome, '.tavern-install.lock')
+  fs.mkdirSync(lockDir)
+  const past = Date.now() / 1000 - 2 * 3600
+  fs.utimesSync(lockDir, past, past)
+  const snapshot = readInstallation(dshHome)
+  assert.equal(snapshot.state, 'uncertain')
+  fs.rmdirSync(lockDir)
+  const successor = acquireInstallation({ dshHome })
+  assert.equal(reclaimStaleInstallation(dshHome, snapshot), false)
+  successor.assertOwnership()
+  successor.release()
+})
+
+test('release retries sharing violations and only cleans its detached directory', t => {
+  const dshHome = home(t)
+  const owner = acquireInstallation({ dshHome })
+  const rename = fs.renameSync, remove = fs.rmSync
+  let attempts = 0, successor
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === owner.lockDir && ++attempts <= 2) throw Object.assign(new Error('sharing violation'), { code: 'EBUSY' })
+    return rename(from, to)
+  })
+  t.mock.method(fs, 'rmSync', (directory, options) => {
+    if (directory.startsWith(owner.lockDir + '.released-') && !successor) {
+      assert.ok(options.maxRetries > 0)
+      successor = acquireInstallation({ dshHome })
+    }
+    return remove(directory, options)
+  })
+  assert.equal(owner.release(), true)
+  assert.equal(attempts, 3)
+  successor.assertOwnership()
+  successor.release()
+})
+
+test('release rechecks the generation after a transient lock rename failure', t => {
+  const dshHome = home(t)
+  const owner = acquireInstallation({ dshHome })
+  const original = owner.owner
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === owner.lockDir) {
+      writeFileSync(path.join(from, 'owner.json'), JSON.stringify({ ...original, generation: 'new generation' }))
+      throw Object.assign(new Error('sharing violation'), { code: 'EPERM' })
+    }
+    return rename(from, to)
+  })
+  assert.throws(() => owner.release(), { code: 'INSTALLATION_OWNERSHIP_LOST' })
+  assert.equal(readInstallation(dshHome).generation, 'new generation')
 })

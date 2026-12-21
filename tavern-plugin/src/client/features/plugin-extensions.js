@@ -33,6 +33,7 @@
 			const headerTools = [];
 			const modeLaunchers = new Map();
 			const scriptReaderExtensions = [];
+			const variableReceiptSummaries = [];
 			// Latest reply per session, fed by the observer in the composer dock (reply-observer.js):
 			// the card workbench has no transcript in Tavern's session view, so DSH's own Chat
 			// snapshot (running step blocks + finalized nodes) is the source for every mode.
@@ -460,9 +461,27 @@
 			const service = {
 				ctx: undefined,
 				apiVersion: 13,
-				// Tavern's own controls (apiVersion 9), so a plugin's UI looks and behaves like Tavern's: Slider, Segmented,
-				// Switch, SearchBox, Icon (Tavern's icon names), Spinner, EmptyState. Same props as Tavern uses (inline-field.js).
-				get components() { return Object.freeze({ Slider: Slider, Segmented: Segmented, Switch: Switch, SearchBox: SearchBox, Icon: Icon, Spinner: Spinner, EmptyState: EmptyState, DecisionModelField: DecisionModelField }); },
+				// Tavern's own controls (apiVersion 9+, extended in UI Architecture Phase 3), so a plugin's UI looks and behaves
+				// like Tavern's without copying CSS: Slider, Segmented, Switch, SearchBox, Icon, Spinner, EmptyState,
+				// DecisionModelField, plus canonical Button, Badge, Tabs, FieldRow, Section and placeFloating.
+				get components() {
+					return Object.freeze({
+						Slider: Slider,
+						Segmented: Segmented,
+						Switch: Switch,
+						SearchBox: SearchBox,
+						Icon: Icon,
+						Spinner: Spinner,
+						EmptyState: EmptyState,
+						DecisionModelField: DecisionModelField,
+						Button: DshButton,
+						Badge: DshBadge,
+						Tabs: DshTabs,
+						FieldRow: DshFieldRow,
+						Section: DshSection,
+						placeFloating: placeFloating,
+					});
+				},
 				// A small tool in a game's header (apiVersion 9), beside the music player: render({ gameId, menu }) returns
 				// React; on a phone the header folds into the ⋯ menu, where render runs with menu: true and draws a menu row.
 				registerHeaderTool(input) {
@@ -572,6 +591,11 @@
 					return rpc("pluginData", { plugin: owner, op: "save", data: data }).then(function () {});
 				},
 				// A plugin page for the game open beside it (apiVersion 2).
+				registerVariableReceiptSummary(summarize) {
+					if (typeof summarize !== "function") throw new TypeError("registerVariableReceiptSummary requires a function");
+					const entry = { owner: ownerOf(this), summarize };
+					return owned(this, () => addTo(variableReceiptSummaries, entry), "tavernUi.registerVariableReceiptSummary()");
+				},
 				registerPanel(input) {
 					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.c30cfbaf") ?? "registerPanel 的 id 只能用小写字母、数字、点、下划线和连字符"));
 					if (typeof input.title !== "string" || !input.title.trim() || input.title.length > 40) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.328318da") ?? "registerPanel 需要 1–40 字的 title"));
@@ -1059,6 +1083,20 @@
 					const composer = composerFor(input, "setInput");
 					composer.input.setDraft(composer.text);
 				},
+				stageAction(input) {
+					const { gameId } = input || {};
+					const composer = composerFor({ gameId, text: "" }, "stageAction");
+					const owner = ownerOf(this);
+					if (tavernMainSessionId(host.sessions) !== gameId || !tavernPluginAllowed(owner, gameId)) {
+						throw new Error("请先打开这局游戏再加入待发行动。");
+					}
+					return tavernPlayerActionDrafts.stage(gameId, composer.input, owner, input);
+				},
+				async submitAction(input) {
+					const { gameId, name, payload, requestId } = input || {};
+					composerFor({ gameId, text: "" }, "submitAction");
+					return rpc("submitPlayerAction", { plugin: ownerOf(this), name, payload, requestId }, gameId);
+				},
 				// Send text as the player's input; queued behind a reply already being written.
 				submitInput(input) {
 					let composer;
@@ -1263,6 +1301,10 @@
 					for (const [tabId, panel] of panels) if (panel.stage && panel.roundAction && scopes && Object.hasOwn(scopes, panel.owner) && Array.isArray(scopes[panel.owner]) && tavernPluginAllowed(panel.owner, sessionId))
 						rows.push({ owner: panel.owner, id: tabId.slice(tabId.lastIndexOf(":") + 1), roundAction: panel.roundAction });
 					return rows;
+				},
+				variableReceiptSummaries: function (sessionId) {
+					const scopes = tavernCardPluginScopes.get();
+					return variableReceiptSummaries.filter(({ owner }) => Array.isArray(scopes?.[owner]) && tavernPluginAllowed(owner, sessionId));
 				},
 				attachCandidateRunner: function (fn) {
 					candidateRunner = typeof fn === "function" ? fn : null;

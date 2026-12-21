@@ -262,10 +262,12 @@ function titleMenuOf(menu, selected) {
 // Only the public game projection crosses a surface boundary. The live lease owns the action and its rules.
 function gameProjection(game) { return game ? {key:game.key, revision:game.revision, busy:game.busy === true, data:game.data} : null; }
 const gameMark = game => game ? JSON.stringify([game.key, game.revision, game.busy]) : '';
-async function advanceGame(game, input) {
+// answered(game): the game after the action, as the lease's advance answers it, told before the action resolves.
+async function advanceGame(game, input, answered) {
     if (!game) throw new Error('这一局没有在舞台上进行的玩法');
     if (game.busy) throw new Error('玩法正在推进，稍后再试');
-    await game.advance(input ?? null);
+    const after = await game.advance(input ?? null);
+    if (answered && after && typeof after === 'object') answered(gameProjection(after));
     return true;
 }
 // The host PluginPanel admits only a stage panel registered for this card. Both its window and the full-stage reader
@@ -315,9 +317,11 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
     // onGame: told when the revision or busy changes, or the game comes or goes; the lease is published on every render of the game's surface.
     // A new revision (or the game coming or going) is a data push too (onData, data() as it was): a page written for a story's
     // variables refreshes on onData and follows the game without a change of its own.
-    function pushGame() {
+    // A page's own advance hears the game after it first (showGame with the answer), so game() is new when advance resolves.
+    function pushGame() { showGame(gameNow()); }
+    function showGame(game) {
         if (closed) return;
-        const game = gameNow(), mark = gameMark(game);
+        const mark = gameMark(game);
         if (mark === gameSent) return;
         const moved = revisionMark(game) !== gameRevision;
         gameSent = mark; gameRevision = revisionMark(game);
@@ -348,7 +352,7 @@ function openCardPage({sessionId, page, label, size, shortcut, closeControl, sav
         if (perform !== undefined && !PERFORM_METHODS.has(method)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageStatusPanel.2bb60495", { p0: String(method || '') }) : ('演出中的页面只能读取、播放声音和结束（close），不能 ' + String(method || ''))));
         if (pluginPanelShowing?.() && !['asset', 'assets', 'title', 'sound', 'toast', 'opening', 'storeGet', 'storeSet'].includes(method)) throw new Error((globalThis.__dshTavernT?.("stageStatusPanel.cdddaf18") ?? "请先关闭插件面板"));
         // advance(input): the HUD's own advance (the game's one check of input is the plugin's); refused while the game is busy
-        if (method === 'advance') return advanceGame(leasedGame(), args?.input);
+        if (method === 'advance') return advanceGame(leasedGame(), args?.input, showGame);
         if (method === 'storeGet') return store.get(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'storeSet') return store.set(args, {save: sessionId, card: raw?.card?.key});
         if (method === 'title') {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { dshChatToStJsonl } from '../domain/conversation-st-export.js'
+import { detectAndDecodeTextResource } from '../domain/text-encoding.js'
 import {
   parseRequestBody,
   requireSafeFilename,
@@ -7,6 +8,14 @@ import {
   sendJson,
   sendText,
 } from './storage.js'
+
+async function readUploadedTextFile(file) {
+  if (typeof file?.arrayBuffer === 'function') {
+    const buffer = await file.arrayBuffer()
+    try { return detectAndDecodeTextResource(buffer).text } catch {}
+  }
+  return await file.text()
+}
 
 export { dshChatToStJsonl }
 
@@ -156,11 +165,10 @@ export function createChatsHandler({
         if (isGroup) {
           const from = `${requireSafeFilename(orig.replace(/\.jsonl$/i, ''), 'original_file')}.jsonl`
           const to = `${requireSafeFilename(next.replace(/\.jsonl$/i, ''), 'renamed_file')}.jsonl`
-          if (!await storage.exists('groupChats', from)) {
+          if (!await storage.renameBinary('groupChats', from, to, { overwrite: false })) {
             sendJson(res, 404, { ok: false, error: 'Chat not found' })
             return true
           }
-          await storage.renameBinary('groupChats', from, to)
           sendJson(res, 200, { ok: true, sanitizedFileName: to })
           return true
         } else {
@@ -172,11 +180,10 @@ export function createChatsHandler({
             return true
           }
           const fromRel = `${folder}/${from}`
-          if (!await storage.exists('chats', fromRel)) {
+          if (!await storage.renameBinary('chats', fromRel, `${folder}/${to}`, { overwrite: false })) {
             sendJson(res, 404, { ok: false, error: 'Chat not found' })
             return true
           }
-          await storage.renameBinary('chats', fromRel, `${folder}/${to}`)
         }
         sendJson(res, 200, { ok: true, sanitizedFileName: chatFilename(next) })
         return true
@@ -207,9 +214,9 @@ export function createChatsHandler({
         if (parsed.kind === 'multipart') {
           charKey = String(parsed.formData.get('avatar_url') || parsed.formData.get('character_name') || 'default')
           const file = parsed.formData.get('avatar') || parsed.formData.get('file')
-          if (file && typeof file.text === 'function') {
+          if (file && (typeof file.arrayBuffer === 'function' || typeof file.text === 'function')) {
             fileName = String(file.name || fileName).replace(/\.(jsonl|json|txt)$/i, '')
-            const text = await file.text()
+            const text = await readUploadedTextFile(file)
             rows = parseJsonl(text)
             if (!rows.length && text.trim()) {
               try {
@@ -391,9 +398,9 @@ export function createChatsHandler({
         let rows = []
         if (parsed.kind === 'multipart') {
           const file = parsed.formData.get('avatar') || parsed.formData.get('file')
-          if (file && typeof file.text === 'function') {
+          if (file && (typeof file.arrayBuffer === 'function' || typeof file.text === 'function')) {
             id = String(file.name || id).replace(/\.jsonl$/i, '')
-            rows = parseJsonl(await file.text())
+            rows = parseJsonl(await readUploadedTextFile(file))
           }
         } else {
           id = String(parsed.data?.id || id)

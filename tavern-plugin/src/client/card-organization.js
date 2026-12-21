@@ -159,6 +159,7 @@ const TAVERN_CARD_COLLATOR = typeof Intl === 'object' && typeof Intl.Collator ==
 
 function tavernCardSortName(card) { return String(card.displayName || card.name || card.path || ''); }
 
+function normalizeTavernCardFilter(filter) { return tavernCardFilterActive(filter) ? filter : TAVERN_CARD_FILTER_NONE; }
 function tavernCardFilterActive(filter) { return filter.starred || filter.untagged || filter.tags.length > 0; }
 
 // Every ticked condition (收藏, 未打标签, each tag) counts the same; 或 keeps a card that meets any of them, 且 one that
@@ -257,10 +258,10 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
   const [query, setQuery] = React.useState('');
   // Filtering hundreds of rows must not block typing in the search box.
   const deferredQuery = React.useDeferredValue(query);
-  const [filter, setFilterState] = React.useState(() => readTavernCardFilter(place));
+  const [filter, setFilterState] = React.useState(() => normalizeTavernCardFilter(readTavernCardFilter(place)));
   function setFilter(next) {
     setFilterState(previous => {
-      const value = typeof next === 'function' ? next(previous) : next;
+      const value = normalizeTavernCardFilter(typeof next === 'function' ? next(previous) : next);
       try { window.localStorage.setItem('dsh-tavern-card-filter-' + place, JSON.stringify(value)); } catch (_) {}
       return value;
     });
@@ -358,10 +359,9 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, on ? '✓' : ''), h('span', null, label));
   }
   function divider(key) { return h('div', { key, className: 'dsh-tavern-card-menu-divider', role: 'separator' }); }
-  // 或 / 且 / 非 are three more menu rows, worded so they read without help; 或 and 且 only matter once two conditions are
-  // ticked, 非 once one is, so until then they are greyed (the menu keeps its size). Then the two tag tools, quieter.
+  // A single condition needs both inclusion and exclusion; intersection needs two.
   function matchOption(value, label) {
-    const on = filter.match === value, needs = value === 'none' ? 1 : 2;
+    const on = filter.match === value, needs = value === 'all' ? 2 : 1;
     return h('button', { key: 'match-' + value, type: 'button', role: 'menuitemradio', className: 'fork-inline-option', 'aria-checked': on, disabled: ticked < needs,
       title: ticked < needs ? (needs > 1 ? "勾选两个以上条件后生效" : "勾选一个条件后生效") : undefined, onClick: () => setFilter(previous => Object.assign({}, previous, { match: value })) },
       h('span', { className: 'dsh-tavern-card-tag-mark', 'aria-hidden': true }, on ? '✓' : ''), h('span', null, label));
@@ -372,7 +372,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
   }
   function filterRows() {
     return [
-      filterOption('all', allLabel, !active, () => { setFilter(previous => Object.assign({}, TAVERN_CARD_FILTER_NONE, { match: previous.match })); filterPop.close(true); }),
+      filterOption('all', allLabel, !active, () => { setFilter(TAVERN_CARD_FILTER_NONE); filterPop.close(true); }),
       scripts ? null : filterOption('starred', starLabel, filter.starred, () => toggle('starred')),
       filterOption('untagged', untaggedLabel, filter.untagged, () => toggle('untagged')),
       tags.length ? divider('tags') : null,
@@ -475,7 +475,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
             }) : null,
             extra || null)),
         showPills ? h('div', { className: 'dsh-tavern-card-pills', role: 'group', 'aria-label': filterByLabel },
-          dshCardPill({ active: !active, onClick: () => setFilter(previous => Object.assign({}, TAVERN_CARD_FILTER_NONE, { match: previous.match })) }, allLabel),
+          dshCardPill({ active: !active, onClick: () => setFilter(TAVERN_CARD_FILTER_NONE) }, allLabel),
           hasStarred || filter.starred ? dshCardPill({ active: filter.starred, className: excluding && filter.starred ? 'is-excluded' : '', onClick: () => toggle('starred') },
             dshCardIcon(filter.starred ? 'starFilled' : 'star', 12, 'dsh-card-pill-star'), starLabel) : null,
           tags.map(tag => dshCardPill({ key: tag, active: filter.tags.includes(tag), className: excluding && filter.tags.includes(tag) ? 'is-excluded' : '', onClick: () => toggle('tag', tag) }, tag)),

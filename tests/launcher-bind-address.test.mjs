@@ -13,7 +13,6 @@ import { legacyBindHostMatches, isServiceReady, resolveServiceWebUrl, restartBro
 const execute = promisify(execFile)
 const launcher = fileURLToPath(new URL('../bin/dsh-tavern.mjs', import.meta.url))
 const environmentModule = new URL('../bin/launcher-environment.mjs', import.meta.url).href
-const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 
 test('绑定地址保持本机默认，只接受具体 IP，不接受通配、域名、URL 或 IPv6 scope', () => {
   assert.equal(DEFAULT_BIND_HOST, '127.0.0.1')
@@ -105,8 +104,9 @@ for (const bindHost of ['127.0.0.2', '::1']) {
       try { process.kill(JSON.parse(await readFile(pidFile, 'utf8')).pid, 'SIGTERM') } catch {}
       await rm(root, { recursive: true, force: true })
     })
-    const fixture = path.join(root, 'fixture.mjs')
-    await writeFile(fixture, `import { createServer } from 'node:http';
+    const fixture = path.join(bin, 'dsh')
+    await writeFile(fixture, `#!/usr/bin/env node
+import { createServer } from 'node:http';
 const option = name => process.argv[process.argv.indexOf(name) + 1];
 const host = option('--host'), port = Number(option('--port'));
 const origin = 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port;
@@ -116,8 +116,7 @@ const server = createServer((req, res) => {
 });
 server.listen(port, host, () => console.log('dsh web: ' + origin + '/?token=fixture-token'));
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
-`)
-    await writeFile(path.join(bin, 'dsh'), '#!/bin/sh\nexec ' + quote(process.execPath) + ' ' + quote(fixture) + ' "$@"\n', { mode: 0o755 })
+`, { mode: 0o755 })
     await writeFile(path.join(bin, process.platform === 'darwin' ? 'open' : 'xdg-open'), '#!/bin/sh\nprintf "%s" "$1" > "$TAVERN_TEST_OPENED"\n', { mode: 0o755 })
     // Fixture traffic is local-only; an inherited HTTP proxy must not intercept it.
     const env = { ...process.env, NODE_USE_ENV_PROXY: '0', DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_HOME: root, DSH_TAVERN_CLI_HOME: root, DSH_TAVERN_PORT: String(port), DSH_TAVERN_BIND: bindHost, DSH_TAVERN_NO_OPEN: '1', PATH: bin + path.delimiter + process.env.PATH, TAVERN_TEST_OPENED: opened }

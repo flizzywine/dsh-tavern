@@ -1,5 +1,7 @@
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { cardContentDigest } from '../domain/play-card-snapshots.js'
+import { acknowledgeCommittedWrite, rethrowAfterCompensation } from '../domain/commit-recovery.js'
 import { pngCardPayload } from '../domain/card-assets.js'
 import {
   parseRequestBody,
@@ -179,6 +181,7 @@ export function createCharactersHandler({
   updateChat,
   listSessions,
   readCardDefinition,
+  rebuildCardPrefix,
 }) {
   const ALIASES_FILE = 'character-aliases.json'
 
@@ -262,8 +265,9 @@ export function createCharactersHandler({
 
   async function extractDefinitionForDigest(cardPath, fallbackDoc) {
     if (typeof readCardDefinition === 'function') {
-      const def = await readCardDefinition(cardPath).catch(() => null)
-      if (def) return def
+      const def = await readCardDefinition(cardPath)
+      if (!def) throw Object.assign(new Error('人物卡定义已变化，请重新读取'), { status: 409 })
+      return def
     }
     return fallbackDoc?.data || fallbackDoc || null
   }
@@ -274,59 +278,67 @@ export function createCharactersHandler({
    */
   async function syncSessionSnapshotAfterWrite({ sessionId, cardPath, preWriteDefinition, postWriteDefinition }) {
     if (!sessionId || typeof chatForSession !== 'function') return { synced: false, reason: 'no-session' }
-    const chat = await chatForSession(sessionId).catch(() => null)
+    // A failed read before the chat write is safe to compensate. A successful
+    // read of a missing or different session permits a library-only save.
+    const chat = await chatForSession(sessionId)
     if (!chat || String(chat.cardPath || '') !== String(cardPath || '')) {
       return { synced: false, reason: 'different-card' }
     }
 
     const preDigest = cardContentDigest(preWriteDefinition)
-    const sessionDigest = chat.cardContentDigest || (chat.cardDefinitionSnapshot ? cardContentDigest(chat.cardDefinitionSnapshot) : '')
-    const hasDiverged = Boolean(sessionDigest && preDigest && sessionDigest !== preDigest)
-    if (hasDiverged) {
+    const hasDiverged = current => (current.cardContentDigest && current.cardContentDigest !== preDigest)
+      || (current.cardDefinitionSnapshot && cardContentDigest(current.cardDefinitionSnapshot) !== preDigest)
+    if (hasDiverged(chat)) {
       return { synced: false, diverged: true, reason: 'snapshot-diverged' }
     }
 
     const nextSnapshot = structuredClone(postWriteDefinition)
     const nextDigest = cardContentDigest(nextSnapshot)
-
-    if (typeof patchChat === 'function' && Number.isSafeInteger(chat._storageRevision)) {
-      const saved = await patchChat(
-        chat.id,
-        chat._storageRevision,
-        [
-          { op: 'set', path: ['cardDefinitionSnapshot'], value: nextSnapshot },
-          { op: 'set', path: ['cardContentDigest'], value: nextDigest },
-        ],
-        { source: 'st-compat.characters-write', returnProjection: ['id', '_storageRevision'] },
-      )
-      return {
-        synced: true,
-        diverged: false,
-        storageRevision: saved?._storageRevision ?? (chat._storageRevision + 1),
-        cardContentDigest: nextDigest,
-      }
+    const patch = { cardDefinitionSnapshot: nextSnapshot, cardContentDigest: nextDigest }
+    // Plan against the updated definition but retain the game's own worldbook
+    // and variables. The prefix and its revision must commit in the same CAS.
+    if (rebuildCardPrefix && nextDigest !== preDigest) {
+      const prefix = await rebuildCardPrefix({ ...chat, ...patch })
+      if (prefix) Object.assign(patch, prefix, { preparedWorldBook: null, preparedWorldBookContext: '' })
     }
 
-    if (typeof updateChat === 'function') {
-      const saved = await updateChat(
-        chat.id,
-        current => ({
-          ...current,
-          cardDefinitionSnapshot: nextSnapshot,
-          cardContentDigest: nextDigest,
-          _storageRevision: (Number(current._storageRevision) || 0) + 1,
-        }),
-        { source: 'st-compat.characters-write' },
-      )
-      return {
-        synced: true,
-        diverged: false,
-        storageRevision: saved?._storageRevision ?? ((Number(chat._storageRevision) || 0) + 1),
-        cardContentDigest: nextDigest,
-      }
+    const { id, _storageRevision: revision } = chat
+    const source = 'st-compat.characters-write'
+    const fields = Object.entries(patch)
+    const prior = fields.map(([key]) => [key, structuredClone(chat[key])])
+    const canPatch = typeof patchChat === 'function' && Number.isSafeInteger(revision)
+    if (!canPatch && typeof updateChat !== 'function') {
+      return { synced: false, reason: 'no-chat-writer' }
     }
-
-    return { synced: false, reason: 'no-chat-writer' }
+    const saved = await acknowledgeCommittedWrite(async () => {
+      if (canPatch) {
+        return await patchChat(id, revision, fields.map(([key, value]) => ({ op: 'set', path: [key], value })), {
+          source, returnProjection: ['id', '_storageRevision'],
+        })
+      }
+      return await updateChat(id, current => {
+        if (current._storageRevision !== revision || current.cardPath !== cardPath || hasDiverged(current)) {
+          throw Object.assign(new Error('本局已变化，请重新读取人物卡'), { status: 409 })
+        }
+        return { ...current, ...patch }
+      }, { source })
+    }, async error => {
+      // A summary or observer may fail after the CAS actually persisted.
+      const latest = await chatForSession(sessionId).catch(() => null)
+      const sameChat = latest?.id === id && latest.cardPath === cardPath
+      const matches = values => values.every(([key, value]) => isDeepStrictEqual(latest[key], value))
+      if (sameChat && Number.isSafeInteger(revision)) {
+        if (latest._storageRevision === revision + 1 && matches(fields)) return latest
+        if (latest._storageRevision === revision && matches(prior)) return undefined
+      }
+      // A later edit can restore the prior values after a successful commit.
+      // Without the expected revision, keep the library write and report uncertainty.
+      throw Object.assign(new Error('人物卡已保存，本局快照状态无法确认，请重新读取', { cause: error }), {
+        code: 'CARD_SNAPSHOT_COMMIT_UNCONFIRMED',
+      })
+    })
+    if (!saved) return { synced: false, reason: 'revision-conflict' }
+    return { synced: true, diverged: false, storageRevision: saved._storageRevision, cardContentDigest: nextDigest }
   }
 
   async function applyCardMutation(cardPath, workspace, sessionId, mutateDoc) {
@@ -359,11 +371,14 @@ export function createCharactersHandler({
     }
 
     if (typeof updateCard === 'function' && typeof updateCard.withExclusiveEdit === 'function') {
-      return await updateCard.withExclusiveEdit(cardPath, async (latestWs, saveLocked) =>
-        await mutateLocked(latestWs, async (patch, rawOperations) => {
-          await saveLocked(patch, undefined, rawOperations)
-        }),
-      )
+      return await updateCard.withExclusiveEdit(cardPath, async (latestWs, saveLocked, recovery) => {
+        try {
+          return await mutateLocked(latestWs, (patch, rawOperations) => saveLocked(patch, undefined, rawOperations))
+        } catch (error) {
+          if (!recovery?.restoreLastWrite || error.code === 'CARD_SNAPSHOT_COMMIT_UNCONFIRMED') throw error
+          return await rethrowAfterCompensation(error, recovery.restoreLastWrite, '人物卡保存失败，且未能撤销资料库写入，请重新读取')
+        }
+      })
     }
 
     // Keep injected test doubles and older hosts usable. Production card

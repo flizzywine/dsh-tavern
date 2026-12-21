@@ -17,7 +17,7 @@ const executables = []
 const developmentOnly = [
   { prefix: 'bin/build-website.mjs' },
   { prefix: 'bin/sync-wiki-references.mjs' },
-  { prefix: 'android/native/' },
+  { prefix: 'android/native/', keep: ['shims/android-preload.cjs', 'shims/termux-preload.cjs', 'shims/node-addon-require-builtin/lib/index.js', 'shims/node-addon-system/lib/flock.js'] },
   { prefix: 'tavern-plugin/packages/dsh-tavern-image-bundled/src/client/' },
   // These packages run from lib/. Their build inputs stay in source archives.
   { prefix: 'tavern-plugin/packages/dsh-asset-library/src/' },

@@ -317,6 +317,21 @@ test('全局皮肤覆盖大 PR 视觉变量，移除插件后回到基础样式'
   assert.notEqual(await page.evaluate(()=>getComputedStyle(document.body).getPropertyValue('--fork-radius').trim()),'23px')
 })
 
+test('皮肤 effect 清理后可以重新请求并应用皮肤', async t => {
+  const {page, calls} = await openInterfaceSkins(t, {
+    respond: method => method === 'getActiveInterfaceSkin' ? {css: 'body {--restored-skin: loaded}'} : {skins: [], active: null}
+  })
+  const style = page.locator('style[data-plugin-css="dsh-dream-skin/interface-skin"]')
+  await style.waitFor({state: 'attached'})
+  await page.evaluate(() => {
+    window.disposeSkin()
+    if (document.querySelector('style[data-plugin-css="dsh-dream-skin/interface-skin"]')) throw new Error('skin still applied')
+    window.runSkinEffect()
+  })
+  await style.waitFor({state: 'attached'})
+  assert.equal(calls.filter(call => call.method === 'getActiveInterfaceSkin').length, 2)
+})
+
 
 test('精修保留在开局默认功能区', async t => {
   const backend = fixture()
@@ -460,7 +475,16 @@ test('候选项生成集中在独立分组，各项仍按原有范围保存', as
   assert.deepEqual(calls.filter(call=>call.method==='updateTavernSettings').at(-1).args.patch, { defaultPlaySettings: { candidateTabs: false } })
 })
 
-test('决策模型在 DSH Tavern 设置里管理连接和默认决策模型，密钥只交给宿主保存', async t => {
+test('设置 › DSH Tavern 只显示决策模型及其位置，不再重复连接编辑器', async t => {
+  const settings = {defaultPlaySettings:{playerName:'你',backgroundTasks:{}}, narrativeDamper:{model:'gemini-decision-2'}}
+  const {page} = await openTavernSettings(t, {respond: method => method === 'getTavernSettings'
+    ? {settings, modelCatalog:[], modModelSlots:DECISION_SLOTS} : undefined})
+  await page.getByText('gemini-decision-2').waitFor()
+  assert.equal(await page.getByRole('region', { name: '决策模型', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: '保存连接' }).count(), 0)
+})
+
+test('设置 › 模型 底部的决策模型管理连接和默认决策模型，密钥只交给宿主保存', async t => {
   let document = {}
   const keys = []
   const damper = createDamperSettings({ readTavernSettings: async () => presentTavernSettings(document, {}), updateTavernSettings() {},
@@ -474,8 +498,14 @@ test('决策模型在 DSH Tavern 设置里管理连接和默认决策模型，�
     if (method === 'getNarrativeDamperSettings') return damper.read(args)
     if (method === 'setNarrativeDamperKey') { keys.push({ provider: args.provider, value: args.value }); return {} }
   }
-  const { page, calls } = await openTavernSettings(t, { respond })
+  const { page, calls } = await openTavernSettings(t, { respond, section: 'dsh-tavern: decision models on the models page' })
+  assert.deepEqual(await page.evaluate(() => window.__tavernTestSlots), ['settings.models.footer'])
   const group = page.getByRole('region', { name: '决策模型', exact: true })
+  // a heading of the same rank and size as the host's 模型 heading (16px / 500 / 24px)
+  const heading = group.getByRole('heading', { level: 2, name: '决策模型' })
+  await heading.waitFor()
+  await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8') })
+  assert.deepEqual(await heading.evaluate(node => { const s = getComputedStyle(node); return [s.fontSize, s.fontWeight, s.lineHeight] }), ['16px', '500', '24px'])
   await group.getByRole('button', { name: '决策模型：gemini-decision-2' }).waitFor()
   await group.getByRole('button', { name: '服务提供方：Google Gemini' }).waitFor()
   const key = group.getByRole('textbox', { name: 'API Key' })

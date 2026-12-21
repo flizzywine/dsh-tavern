@@ -47,6 +47,18 @@ export function createPerformanceDiagnostics() {
         for (const key of ['startedAt', 'durationMs']) if (Number.isFinite(row[key]) && row[key] >= 0) result[key] = Math.min(key === 'sentAt' || key === 'startedAt' ? Number.MAX_SAFE_INTEGER : 1e12, Math.round(row[key]));
         return result;
       })
+      // Android 原生壳体（NativeAppBridge#getPerformanceSnapshot）的点查快照：帧率/丢帧、内存、电量、温控。
+      // 桌面端或没有壳体时字段缺失，整段不出现；不含任何剧情或标识信息。
+      if (value.nativeApp && typeof value.nativeApp === 'object') {
+        const native = {}
+        for (const key of ['memoryUsedMb', 'memoryAvailMb', 'memoryTotalMb', 'batteryPercent', 'thermalStatus', 'fps', 'jankyFrames', 'frameSamples']) {
+          if (Number.isFinite(value.nativeApp[key]) && value.nativeApp[key] >= 0) native[key] = Math.min(1e9, Math.round(value.nativeApp[key] * 10) / 10)
+        }
+        for (const key of ['memoryLow', 'batteryCharging', 'thermalThrottled']) {
+          if (typeof value.nativeApp[key] === 'boolean') native[key] = value.nativeApp[key]
+        }
+        if (Object.keys(native).length) clean.nativeApp = native
+      }
       if (Object.keys(clean).length) browser = { ...clean, receivedAt: Date.now(), longTaskSupported: value.longTaskSupported === true }
     },
     read() {

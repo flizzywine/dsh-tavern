@@ -23,6 +23,7 @@ export function publicBodyMaterials(materials) {
     reason: materials.target?.kind === 'generate' ? 'normal' : materials.target?.kind === 'failed' ? 'retry' : 'regenerate',
     input: { raw: materials.input?.raw || '', text: materials.input?.projected || '' },
     history: structuredClone(materials.history || []), context,
+    ...(materials.modelHistory ? { modelHistory: structuredClone(materials.modelHistory) } : {}),
     identities: { characterName: materials.card?.name || '', playerName: materials.persona?.name || '你' },
     state: { variables: structuredClone(state.variables ?? null), messageVariables: structuredClone(state.messageVariables ?? null), status: '' },
     guidance: materials.guidance || '',

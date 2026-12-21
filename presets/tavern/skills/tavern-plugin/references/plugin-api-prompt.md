@@ -2,6 +2,8 @@
 
 宿主侧 `ctx.tavern` 中往正文请求、世界书、后台结算、候选和压缩里添加内容，以及插件任务的接口。
 
+用状态控制现有条目，或在结算中计算、派生部分变量时，读取 [程序型 MVU 与世界书闸门](programmatic-mvu-worldbook.md)。
+
 ## `promptSection({ name, text })`
 
 往**游玩时的正文提示词**里添加插件拥有的叙事上下文。舞台表现通过导演命令控制，不在这里引入展示协议。`name` 用小写字母、数字、点、下划线和连字符。`text` 可以是字符串，也可以是函数：每次请求模型前调用，收到 `{ gameId, turn }`（`target: 'call'` 时额外含 `target`、`subject`），返回空字符串就不加。
@@ -109,9 +111,11 @@ ctx.tavern.settlementTool({
 - 插件加载时声明工具。每次开始后台结算时，按本局的插件和工具开关更新工具清单；局中开启的工具从下一次结算起可用，不需要新开后台会话。关闭的工具即使已列在正在进行的结算里，执行时也会被拒绝。
 - 结算任务只列出本次提供给模型的插件工具，并标明哪些为必交。卡内插件的工具只出现在它那张卡的局里，别的卡的局里看不到，也调用不了。
 
-## `candidateSection({ name, text })`（第 2 版）
+## `candidateSection({ name, text, requestOnly? })`（第 2 版）
 
-往后台**候选**任务（生成下一步行动选项）里加一段要求，例如「至少给一个探索类选项」。`text` 是字符串或函数，函数收到 `{ gameId, turn }`。出错时跳过，候选照常生成。
+往候选任务里加一段文字。`text` 是字符串或函数，函数收到 `{ gameId, turn, source, settledReply }`。独立候选的 `source` 为 `background`，随正文生成候选时为 `foreground`。独立候选能确认目标回复当前版本的结算快照时，`settledReply` 提供 `{ messageId, swipeId, variables, textVersion }`，其余情况为 `null`。正文和随文候选共用同一份内容时，可在 `turnSection` 只注入一次。随文候选开启时，该回调额外收到 `foregroundCandidates: true`。
+
+设置 `requestOnly: true` 后，只给独立候选的本次模型请求添文字。这段文字不会保存到可延续的后台会话中。临时插件候选不会调用候选段落。回调出错时跳过该段，候选照常生成。
 
 ## `compactionSection({ name, text })`（第 2 版）
 
@@ -217,6 +221,22 @@ const { text } = await ctx.tavern.runTask({
 - 只需要一次普通的模型调用、不需要游戏背景时，直接用 DSH 的 `llm` 服务更省。
 
 具有独立系统提示词的任务可在 `capabilities.taskHistoryRecall === 1` 时传入 `historyRecall: { turn, textVersion }`。这两个值来自 `getTurnState({ gameId })`。宿主将原生只读工具 `tavern_recall_history` 加入该任务。`{ turn: 12, radius: 0 }` 只查第 12 轮，`{ query: '桥下的钥匙' }` 按关键词检索。工具读取任务开始时本局已完成的正文，正文版本变化后需要重新取锚点。重复召回只在本次任务内去重。
+
+`capabilities.taskPublishedHistoryRecall === 1` 时，可用 `source: 'published'` 让工具只查已发表正文。索引、关键词命中、摘录和按轮读取统一使用已完成、未隐藏楼层的 `getHistory().text` 投影。玩家输入、原稿、候选、未完成楼层和剧情摘要都不进入召回。关键词至少有一个原词命中，支持上面的按轮工具参数。省略 `source` 时沿用旧召回范围（含玩家输入）。
+
+```js
+const { turn, textVersion } = await ctx.tavern.getTurnState({ gameId })
+const { text } = await ctx.tavern.runTask({
+  gameId,
+  system: '你是追更读者，只引用已经发表的情节。',
+  prompt: '用 tavern_recall_history 搜索铜铃。需要核实时按轮读正文，再写一条讨论帖。',
+  historyRecall: { turn, textVersion, source: 'published' },
+})
+```
+
+已发表正文召回使用独立临时会话。直接提供 `system`，省略 `member`、`history`、`opening` 和 `ephemeral`。请求常驻成员或保留会话历史时抛出 `TAVERN_PLUGIN_INVALID`，包含 `history: 'current-task'` 和 `history: 'conversation', ephemeral: true`。`onProgress` 只发送 `session` 事件，模型文本等最终版本检查通过后返回。
+
+上述任务默认不加入人物卡或世界书。回退、编辑或切换同局剧情线等存档版本变化会使旧任务的查询和最终结果失效。宿主在临时会话清理完成后校验版本，用同一次判定发布 `task-finished` 和返回结果。若任务在提交终态前收到取消信号，事件状态为 `cancelled`，调用以该信号的原始 `reason` 拒绝，即使此时剧情版本也已变化。若任务未取消而版本已变化，事件状态为 `failed`，调用以 `TAVERN_PLUGIN_STALE_VERSION` 拒绝，重新获取本局锚点后可发起新任务。成功提交后收到取消信号或发生剧情变更，仍返回已接受的结果。`source` 只限定宿主历史工具，插件自己传入的材料与显式工具由插件控制。
 
 同一任务可显式传入 `variableRead: true`，由宿主提供只读 `tavern_read_variables`。查询限定本局，结果带最近成功结算的变量轮次；未结算或失败的楼层不会成为变量来源。启用此工具必须同时传入 `historyRecall`，正文版本变化后旧任务的查询失效。
 

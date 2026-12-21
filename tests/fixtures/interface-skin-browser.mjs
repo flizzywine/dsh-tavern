@@ -31,7 +31,10 @@ export async function openInterfaceSkins(t, {respond, beforeRender} = {}) {
   await page.evaluate(() => {
     let Settings
     window.skinPlugin.installInterfaceSkinSettings({
-      effect(run) {window.disposeSkin = run()},
+      effect(run) {
+        window.runSkinEffect = () => {window.disposeSkin = run()}
+        window.runSkinEffect()
+      },
       slots:{inject(name,run){return run()},register(spec,Component){Settings=Component;return ()=>{}}}
     },modules.react,window.dshDreamSkin)
     window.skinRoot=modules['react-dom/client'].createRoot(document.querySelector('main'))

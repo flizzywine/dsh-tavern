@@ -35,10 +35,14 @@ export function createPluginTurnReader(deps) {
   async function currentKey(sessionId, turn) { return (await currentTarget(sessionId, turn))?.key ?? null }
 
   // Historical projections share one indexed read instead of reopening the game per turn.
-  async function currentKeys(sessionId, turnNumbers) {
+  async function currentTargets(sessionId, turnNumbers) {
     if (!turnNumbers.length) return new Map()
     const chat = await deps.sceneState(sessionId, turnNumbers)
-    return new Map(turnNumbers.map(turn => [turn, targetFrom(chat, turn)?.key ?? null]))
+    return new Map(turnNumbers.map(turn => [turn, targetFrom(chat, turn)]))
+  }
+
+  async function currentKeys(sessionId, turnNumbers) {
+    return new Map(Array.from(await currentTargets(sessionId, turnNumbers), ([turn, target]) => [turn, target?.key ?? null]))
   }
 
   // A turn is readable once written: an earlier turn always, the latest one
@@ -82,6 +86,15 @@ export function createPluginTurnReader(deps) {
     const sliced = await deps.slice(turn.sessionId, [turn.index])
     return sliced ? sliced.chat?.messages?.[0]
       : ((await deps.fullChat(turn.sessionId))?.messages || []).find(message => message?.role === 'assistant' && storyTurnOf(message) === turn.turn)
+  }
+
+  async function readReceiptAction(turn, diagnosticId) {
+    const row = await turnRow(turn)
+    const receipt = row?.mvu?.receipt
+    if (row?.role !== 'assistant' || storyTurnOf(row) !== turn.turn || row.mvu?.pending === true
+      || receipt?.diagnosticId !== diagnosticId || !['updated', 'partial'].includes(receipt?.status)) return null
+    const variables = row.variables?.[Math.max(0, Number(row.swipeId) || 0)]
+    return row.playerAction && variables?.stat_data ? { action: row.playerAction, statData: variables.stat_data } : null
   }
 
   // Message variables of the shown version after settlement (MVU data under stat_data).
@@ -183,6 +196,8 @@ export function createPluginTurnReader(deps) {
     },
     currentKey,
     currentKeys,
+    currentTarget,
+    currentTargets,
     readTurn: (sessionId, turn) => material(sessionId, turn),
     readHistory,
     readTurnState,
@@ -190,6 +205,7 @@ export function createPluginTurnReader(deps) {
     // The latest turn while its settlement is still to come (plugin tasks that run before it).
     readPendingTurn: sessionId => material(sessionId, undefined, { requireLatest: true, allowPending: true }),
     readCardContext,
+    readReceiptAction,
     readVariables
   })
 }

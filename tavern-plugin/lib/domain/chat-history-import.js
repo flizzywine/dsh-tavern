@@ -86,7 +86,7 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
   const assistantAvatars = new Set()
   for (const { value: row, line } of rows) {
     const fail = reason => { throw new Error(`第 ${line} 行：${reason}`) }
-    if (row.is_system === true || row.extra?.type === 'narrator') { selection.counts.system++; continue }
+    if (selection.skipNonDialogue(row)) continue
     const hasMessageShape = typeof row.is_user === 'boolean' || typeof row.mes === 'string' || Array.isArray(row.swipes)
     if (!hasMessageShape) fail('缺少有效的 is_user 或 mes')
     const selected = selection.select(row, line, legacyJournal)
@@ -121,8 +121,9 @@ export function parseChatHistory(text, { legacyJournal = false } = {}) {
   if (headerMeta?.is_group === true || Boolean(headerMeta?.group_id) || assistantAvatars.size > 1) {
     throw new Error('暂不支持多角色群聊记录')
   }
-  if (!messages.some(m => m.variables !== undefined) && object(headerMeta?.variables) && object(headerMeta.variables.stat_data)) {
-    messages[messages.length - 1].variables = copy(headerMeta.variables)
+  const headerSnapshot = selection.headerSnapshot(headerMeta)
+  if (headerSnapshot && !messages.some(m => m.variables !== undefined)) {
+    messages[messages.length - 1].variables = copy(headerSnapshot)
     messages[messages.length - 1].stateSourceLine = 1
     messages[messages.length - 1].stateInherited = false
   }

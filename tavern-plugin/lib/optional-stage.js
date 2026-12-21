@@ -64,7 +64,7 @@ export async function createOptionalStage(core,{enabled=true,load,onStatus=()=>{
     const raw=(await core.readCardWorkspace(cardPath))?.raw
     const extension=raw && hasCardAssetBindings(raw) ? cardAssetExtensionView(raw) : null
     const effective=extension ? effectiveCardStage(extension,core.assetEngineSettings?.read().values) : null
-    if (effective?.dialogue && state !== 'ready') await core.ensureStage?.()
+    if ((effective?.dialogue || effective?.stage) && state !== 'ready') await core.ensureStage?.()
     return {dialogue:state==='ready' && effective?.dialogue===true,
       stage:state==='ready' && effective?.stage===true,isStageCard:cardStageChoice(extension?.stage,'stage')==='on'}
   }

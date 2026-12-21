@@ -54,27 +54,27 @@ window.__ModuleLoader__.load({
 
     const MB_CSS = `
 .mb-panel, .mb-status-card, .mb-recall-line {
-  --mb-accent: var(--dsh-tavern-accent, var(--dsw-alias-brand-primary, #3b6fd8));
-  --mb-accent-soft: var(--dsh-tavern-accent-soft, color-mix(in srgb, var(--mb-accent) 14%, transparent));
-  --mb-accent-border: var(--dsh-tavern-accent-border, color-mix(in srgb, var(--mb-accent) 42%, transparent));
-  --mb-ink: var(--dsw-alias-label-primary, var(--dsh-tavern-accent-ink, inherit));
-  --mb-muted: var(--dsw-alias-label-secondary, var(--dsh-tavern-accent-muted, color-mix(in srgb, currentColor 66%, transparent)));
-  --mb-subtle: var(--dsw-alias-label-tertiary, color-mix(in srgb, currentColor 50%, transparent));
-  --mb-bg: var(--dsw-alias-bg-base, transparent);
-  --mb-surface: var(--dsw-alias-bg-layer-1, color-mix(in srgb, currentColor 4%, transparent));
-  --mb-surface-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 8%, transparent));
-  --mb-input-bg: var(--dsw-specific-input-major, var(--dsw-alias-bg-base, color-mix(in srgb, currentColor 5%, transparent)));
-  --mb-border: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 18%, transparent));
+  --mb-accent: var(--dsh-ui-accent, var(--dsh-tavern-accent, var(--dsw-alias-brand-primary, #3b6fd8)));
+  --mb-accent-soft: var(--dsh-ui-accent-soft, var(--dsh-tavern-accent-soft, color-mix(in srgb, var(--mb-accent) 14%, transparent)));
+  --mb-accent-border: var(--dsh-ui-accent-border, var(--dsh-tavern-accent-border, color-mix(in srgb, var(--mb-accent) 42%, transparent)));
+  --mb-ink: var(--dsh-ui-text, var(--dsw-alias-label-primary, var(--dsh-tavern-accent-ink, inherit)));
+  --mb-muted: var(--dsh-ui-text-secondary, var(--dsw-alias-label-secondary, var(--dsh-tavern-accent-muted, color-mix(in srgb, currentColor 66%, transparent))));
+  --mb-subtle: var(--dsh-ui-text-muted, var(--dsw-alias-label-tertiary, color-mix(in srgb, currentColor 50%, transparent)));
+  --mb-bg: var(--dsh-ui-bg, var(--dsw-alias-bg-base, transparent));
+  --mb-surface: var(--dsh-ui-surface, var(--dsw-alias-bg-layer-1, color-mix(in srgb, currentColor 4%, transparent)));
+  --mb-surface-hover: var(--dsh-ui-hover, var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 8%, transparent)));
+  --mb-input-bg: var(--dsh-ui-surface-raised, var(--dsw-specific-input-major, var(--dsw-alias-bg-base, color-mix(in srgb, currentColor 5%, transparent))));
+  --mb-border: var(--dsh-ui-border, var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 18%, transparent)));
   --mb-border-soft: color-mix(in srgb, var(--mb-border) 68%, transparent);
-  --mb-ok: var(--dsw-alias-state-success-primary, #248a68);
-  --mb-warn: #c47f17;
-  --mb-err: var(--dsh-tavern-accent-error, var(--dsw-static-red-500, #c64545));
-  --mb-radius-sm: var(--dsh-tavern-radius-sm, 6px);
-  --mb-radius-md: var(--dsh-tavern-radius-md, 8px);
-  --mb-radius-lg: var(--dsh-tavern-radius-lg, 12px);
+  --mb-ok: var(--dsh-ui-success, var(--dsw-alias-state-success-primary, #248a68));
+  --mb-warn: var(--dsh-ui-warn, #c47f17);
+  --mb-err: var(--dsh-ui-error, var(--dsh-tavern-accent-error, var(--dsw-static-red-500, #c64545)));
+  --mb-radius-sm: var(--dsh-ui-radius-sm, var(--dsh-tavern-radius-sm, 6px));
+  --mb-radius-md: var(--dsh-ui-radius-md, var(--dsh-tavern-radius-md, 8px));
+  --mb-radius-lg: var(--dsh-ui-radius-lg, var(--dsh-tavern-radius-lg, 12px));
   --mb-ease: var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   color: var(--mb-ink);
-  font-family: var(--dsh-tavern-font-sans, inherit);
+  font-family: var(--dsh-ui-font-sans, var(--dsh-tavern-font-sans, inherit));
   box-sizing: border-box;
 }
 .mb-panel *, .mb-status-card *, .mb-recall-line * { box-sizing: border-box; }

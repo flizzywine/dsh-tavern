@@ -173,12 +173,66 @@ function Row({icon,label,htmlFor,help,className,children,...rest}) {
     h('div',{className:'ap-form-control'},children));
 }
 // the shared `fork-edit` look (plain text at rest; tint, caret and ✎ on hover).
-function CommitInput({value,onCommit,validate,multiline,count,...props}) {
-  const [draft,setDraft]=React.useState(value),[error,setError]=React.useState(''),last=React.useRef(value);
-  React.useEffect(()=>{if(value!==last.current){last.current=value;setDraft(value);}},[value]);
-  function commit(){const problem=validate?.(draft)||'';setError(problem);if(problem||draft===value)return;last.current=draft;onCommit(draft);}
-  return h(React.Fragment,null,h(multiline?'textarea':'input',{...props,className:'fork-edit'+(props.className?' '+props.className:''),value:draft,'aria-invalid':!!error||undefined,onChange:e=>{setDraft(e.target.value);setError('');},onBlur:commit,
-    onKeyDown:e=>{if(!multiline&&e.key==='Enter'){e.preventDefault();commit();}if(e.key==='Escape'&&draft!==value){e.stopPropagation();setDraft(value);setError('');}}}),count&&h('span',{className:'ap-counter','data-over':[...String(draft||'')].length>count||undefined},[...String(draft||'')].length+' / '+count),error&&h('span',{className:'ap-field-error',role:'alert'},error));
+// `onDone` (TitleEdit): called once the edit is over — saved (Enter, leaving) or put back (Esc, which then never reaches the window).
+function CommitInput({value,onCommit,validate,multiline,count,onDone,...props}) {
+  const [edit,setEdit]=React.useState(null),[error,setError]=React.useState(''),confirmed=React.useRef(null);
+  const draft=edit?.text??value,failure=React.useRef(null);
+  // A success and the next failure can render together. Only a later refresh invalidates that failed edit.
+  React.useEffect(()=>{
+    if(!edit?.failed)failure.current=null;
+    else if(failure.current?.edit!==edit)failure.current={edit,value};
+    else if(failure.current.value!==value)setEdit(null);
+  },[edit,value]);
+  function change(e){
+    const text=e.target.value;
+    setEdit(text===value&&!confirmed.current?null:{text});setError('');
+  }
+  function save(sent){
+    const result=onCommit(sent.text);
+    // Local setters and the optimistic pack title own their value immediately.
+    if(!result?.then){setEdit(null);return;}
+    confirmed.current=sent;
+    result.then(saved=>{
+      // The original writer reads the latest revision. Finish its last confirmed change even
+      // after switching items: useTask can withhold the result when the sheet has closed.
+      const last=confirmed.current;
+      confirmed.current=null;
+      if(last.text!==sent.text)return save(last);
+      setEdit(current=>{
+        if(current!==last)return current;
+        return saved===undefined?{text:last.text,failed:true}:null;
+      });
+    });
+  }
+  function commit(){
+    const problem=validate?.(draft)||'';setError(problem);if(problem)return false;
+    // Only a confirmed edit can follow a pending write, including a return to the old value.
+    if(edit&&confirmed.current)confirmed.current=edit;
+    else if(draft!==value)save(edit);
+    return true;
+  }
+  return h(React.Fragment,null,h(multiline?'textarea':'input',{...props,className:'fork-edit'+(props.className?' '+props.className:''),value:draft,'aria-invalid':!!error||undefined,onChange:change,onBlur:()=>{if(commit())onDone?.('blur');},
+    onKeyDown:e=>{if(!multiline&&e.key==='Enter'){e.preventDefault();if(commit())onDone?.('enter');}
+      if(e.key==='Escape'&&(onDone||draft!==value)){e.stopPropagation();setEdit(null);setError('');onDone?.('escape');}}}),count&&h('span',{className:'ap-counter','data-over':[...String(draft||'')].length>count||undefined},[...String(draft||'')].length+' / '+count),error&&h('span',{className:'ap-field-error',role:'alert'},error));
+}
+// A title (a pack's, an entry's, a figure's name) reads as plain text with a small ✎ beside it (owner 12-19: no box at rest);
+// the ✎ turns it into the name field (CommitInput), focused and selected. Enter or leaving saves, Esc puts it back; either
+// way it is text again, and after a key the ✎ has the focus. `text`: what the title shows at rest (default the value).
+// `nameKey` (an entry's id): openTitleEdit(key) opens that title as soon as it is shown — 新建 opens the new entry named.
+const titleEditAsk={key:null,listeners:new Set()};
+function openTitleEdit(key){titleEditAsk.key=key;titleEditAsk.listeners.forEach(listen=>listen());}
+function TitleEdit({value,text,label,validate,onCommit,nameKey,inputClassName='ap-title-input'}) {
+  const [editing,setEditing]=React.useState(false),pencil=React.useRef(null),refocus=React.useRef(false);
+  React.useEffect(()=>{if(nameKey==null)return;
+    const claim=()=>{if(titleEditAsk.key===nameKey){titleEditAsk.key=null;setEditing(true);}};
+    claim();titleEditAsk.listeners.add(claim);return()=>{titleEditAsk.listeners.delete(claim);};},[nameKey]);
+  React.useEffect(()=>{if(!editing&&refocus.current){refocus.current=false;pencil.current?.focus?.();}},[editing]);
+  if(editing)return h('span',{className:'ap-title is-editing'},
+    h(CommitInput,{className:inputClassName,'aria-label':label,value,validate,onCommit,autoFocus:true,onFocus:e=>e.target.select?.(),
+      onDone:how=>{refocus.current=how!=='blur';setEditing(false);}}));
+  const shown=text??value,editLabel=globalThis.__dshTavernT?.("assetPackCharacterUi.9b5dbc03",{p0:label})??('修改'+label);
+  return h('span',{className:'ap-title'},h('span',{className:'ap-title-text',title:shown},shown),
+    h('button',{ref:pencil,type:'button',className:'ap-icon-button ap-title-pencil','aria-label':editLabel,title:editLabel,onClick:()=>setEditing(true)},h(Glyph,{name:'edit'})));
 }
 // `text` (optional) is a shorter visible caption; the input keeps the full accessible name.
 function UploadButton({label,text,onFile,disabled,primary}) {

@@ -24,3 +24,12 @@ export function isLoopbackHost(host) {
   const address = resolveBindHost(host)
   return address.startsWith('127.') || address === '::1' || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]+$/.test(address)
 }
+
+export function resolveServicePort(value, fallback = 3081) {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback
+  const port = Number(value)
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`DSH_TAVERN_PORT 必须是 1 到 65535 之间的整数，当前值：${value}`)
+  }
+  return port
+}

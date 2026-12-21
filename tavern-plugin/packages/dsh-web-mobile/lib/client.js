@@ -202,7 +202,7 @@ var BASE_CSS = `
    the drawer's own button, and the confirm card is 358px wide starting at x=8). */
 @media (max-width: 1023px) and (pointer: coarse) {
   body[data-mobile-nav-drawer-open] [role="menu"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   /* Host modal dialogs (workspace rename, and any future dialog of the same
      shape) portal to a direct body child that carries the stacking context:
@@ -239,13 +239,13 @@ var BASE_CSS = `
      it sets the same 1400 the dedicated rule below sets. */
   body[data-mobile-nav-modal-band]
     > div:has(> [role="dialog"][aria-modal="true"]) {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   [data-mobile-nav="delete-dialog-backdrop"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   [data-mobile-nav="delete-dialog"] {
-    z-index: 1401 !important;
+    z-index: calc(var(--dsh-z-mobile-overlay, 1400) + 1) !important;
   }
   /* dsh-usage-stats portals its panel to <body> as position: fixed with
      z-index 100 (desktop-designed; the drawer does not exist there). With our
@@ -259,7 +259,7 @@ var BASE_CSS = `
      closed-drawer and desktop stacks keep the plugin's own ordering. */
   body[data-mobile-nav-drawer-open]
     [data-usage-stats-panel] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   /* AppFrame overlayLayer band — the class self-fix of our own layering
      contract (NOT a per-plugin adaptation): plugin and host sheets portal
@@ -277,7 +277,7 @@ var BASE_CSS = `
      host's own ordering. */
   body[data-mobile-nav-drawer-open]
     [class*="_overlayLayer"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
   /* 0.1.7 fullscreen sidebar panels (the sidebar terminal / files / preview /
      browser tabs) state the dockkit cell at z 40 — the host sets
@@ -298,7 +298,7 @@ var BASE_CSS = `
   }
   [data-mobile-nav="frame"][data-mobile-nav-right-open]
     [class*="_overlayLayer"] {
-    z-index: 1400 !important;
+    z-index: var(--dsh-z-mobile-overlay, 1400) !important;
   }
 }
 
@@ -510,7 +510,7 @@ html [data-mobile-nav="frame"]::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 1250;
+  z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
   transition: opacity .28s var(--ds-ease-in-out, ease-in-out);
@@ -529,7 +529,7 @@ html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
 [data-mobile-nav="hit"] {
   position: absolute;
   inset: 0;
-  z-index: 1250;
+  z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: transparent;
   cursor: pointer;
   transition: none;
@@ -764,7 +764,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        at 390px: backdrop [0,0,390,844] z1250 over column [0,0,320,844] z40, and
        elementFromPoint(40,300) returned the backdrop). Keep in sync with the
        backdrop z in base.css. */
-    z-index: 1300 !important;
+    z-index: var(--dsh-z-drawer, 1300) !important;
     transform: translateX(-110%);
     transition: transform .28s var(--ds-ease-in-out, ease-in-out);
     /* Keep the drawer's own content below the status bar / notch and above
@@ -3271,7 +3271,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   [data-mobile-nav="panel-ghost"] {
     position: fixed;
     inset: 0;
-    z-index: 1200;
+    z-index: var(--dsh-z-menu-panel, 1200);
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);
@@ -3978,7 +3978,7 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     position: fixed;
     left: 50%;
     bottom: calc(24px + var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    z-index: 1500;
+    z-index: var(--dsh-z-mobile-modal, 1500);
     max-width: min(90vw, 420px);
     padding: 8px 14px;
     border-radius: 10px;
@@ -4449,7 +4449,7 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    6px 图标间距；行高与「更多」菜单完全一致。 */
 [data-mobile-nav="session-log-menu"] {
   position: fixed;
-  z-index: 1400;
+  z-index: var(--dsh-z-mobile-overlay, 1400);
   box-sizing: border-box;
   min-width: 200px;
   max-width: calc(100vw - 24px);
@@ -9516,9 +9516,6 @@ function apply(ctx) {
     tag.dataset.pluginCss = "dsh-web-mobile/mobile.css";
     tag.textContent = MOBILE_CSS;
     document.head.appendChild(tag);
-    setTimeout(() => {
-      if (tag.isConnected) document.head.appendChild(tag);
-    }, 0);
     restoreConversationScroll();
     return () => {
       rememberConversationScroll();

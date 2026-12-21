@@ -22,7 +22,7 @@ async function mountSound(page) {
       h('div', {className: skin + '-track', role: 'slider', tabIndex: 0, 'aria-label': label}, h('div', {className: skin + '-fill', style: {width: 'var(--at)'}}), h('div', {className: skin + '-thumb', style: {left: 'var(--at)'}})))
     const Icon = ({name}) => h('svg', {className: 'fork-icon', 'data-icon': name, width: 20, height: 20})
     const HelpTip = () => h('button', {type: 'button', className: 'fork-help-tip-button'}, '?')
-    const fieldKit = createStageConfigFields({React, HelpTip, Segmented: () => null, Slider, ResetButton: () => null, FontPicker: () => null, InlineField: () => null, sounds, classify: () => null})
+    const fieldKit = createStageConfigFields({React, HelpTip, Segmented: ({base, label, options, value}) => h('div', {className: base, role: 'radiogroup', 'aria-label': label}, options.map(([v, t]) => h('button', {key: String(v), type: 'button', role: 'radio', 'aria-checked': v === value}, t))), Slider, ResetButton: () => null, FontPicker: () => null, InlineField: () => null, sounds, classify: () => null})
     const levels = {master: .8, voice: 1, music: .6, sfx: .7, ambience: .5, ui: .4, muted: {}, duck: true}
     const audio = {subscribe: none, getSnapshot: () => levels, toggleMute() {}, setVolume() {}, setDucking() {}}
     const mix = createStageMixer({React, Icon, Slider, audio, sounds, entries: null, report: () => {}, icons: {}, fields: fieldKit})

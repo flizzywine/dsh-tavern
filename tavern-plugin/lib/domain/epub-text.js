@@ -1,5 +1,14 @@
 import path from 'node:path'
+import { detectAndDecodeTextResource } from './text-encoding.js'
 import { readZipEntries } from './zip-entries.js'
+
+function decodeEpubTextBuffer(buffer) {
+  try {
+    return detectAndDecodeTextResource(buffer).text
+  } catch {
+    return buffer.toString('utf8')
+  }
+}
 
 function fail(message) {
   throw new Error('EPUB 解析失败：' + message)
@@ -50,11 +59,11 @@ export function extractEpubText(input) {
   const entries = unzipEntries(input)
   const container = entries.get('META-INF/container.xml')
   if (container === undefined) fail('缺少 META-INF/container.xml')
-  const rootfile = /<rootfile\b[^>]*>/i.exec(container.toString('utf8'))
+  const rootfile = /<rootfile\b[^>]*>/i.exec(decodeEpubTextBuffer(container))
   const packagePath = rootfile === null ? '' : attribute(rootfile[0], 'full-path')
   if (packagePath === '' || !entries.has(path.posix.normalize(packagePath))) fail('找不到 OPF 内容清单')
   const normalizedPackagePath = path.posix.normalize(packagePath)
-  const opf = entries.get(normalizedPackagePath).toString('utf8')
+  const opf = decodeEpubTextBuffer(entries.get(normalizedPackagePath))
   const manifest = new Map()
   const manifestOrder = []
   for (const match of opf.matchAll(/<item\b[^>]*>/gi)) {
@@ -80,7 +89,7 @@ export function extractEpubText(input) {
     seen.add(item.path)
     const data = entries.get(item.path)
     if (data === undefined) continue
-    const text = htmlToText(data.toString('utf8'))
+    const text = htmlToText(decodeEpubTextBuffer(data))
     if (text !== '') chapters.push(text)
   }
   const text = chapters.join('\n\n').trim()

@@ -17,7 +17,7 @@ test('对话气泡 and 舞台模式 default off globally: an ordinary card has n
   assert.equal(effectiveCardStage({...ext, stage:{dialogue:true}}, engine).stage, false, 'bubbles alone never enable stage')
   const declared = {...ext, stage:{dialogue:true, stage:true}}
   assert.equal(effectiveCardStage(declared, engine).stage, true)
-  assert.equal(effectiveCardStage({...ext, stage:{stage:true}}, engine).stage, false, 'stage needs the bubbles')
+  assert.deepEqual(mode({...ext, stage:{stage:true}}, engine), [false, true], 'the stage holds without bubbles')
   // Settings saved before the global layer existed read as 全局关闭; saved switches round-trip unchanged.
   const { dialogue: _dialogue, stage: _stage, ...older } = engine.stageToggles
   assert.deepEqual(validateAssetEngineSettings({...structuredClone(engine), stageToggles:older}).stageToggles, engine.stageToggles)
@@ -57,7 +57,7 @@ test('使用舞台 is four-state: the card declaration is its card layer, 本卡
   assert.deepEqual(mode(ext, global), [true, true], 'a card that declares nothing follows 全局开启')
   assert.deepEqual(mode(ext, off), [false, false], 'and 全局关闭')
   assert.deepEqual(mode({...ext, stage:{dialogue:true, stage:false}}, global), [true, false], 'an older card\'s stage:false is 本卡关闭 of 舞台模式')
-  assert.deepEqual(mode(ext, on(off, ['stage'])), [false, false], '舞台模式 needs 对话气泡')
+  assert.deepEqual(mode(ext, on(off, ['stage'])), [false, true], '舞台模式 does not need 对话气泡')
   // an ordinary card (no dsh_tavern extension) never gets a stage from the global layer.
   assert.deepEqual(mode(null, global), [false, false])
   assert.equal(cardBubbleConfig({extensions:{dsh_tavern:ext}}, global).stage.enabled, true)

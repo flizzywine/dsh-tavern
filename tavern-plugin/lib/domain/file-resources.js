@@ -6,7 +6,7 @@ import { createDurableFilePromotion } from '../durable-file-promotion.js'
 import { createResourceMutationJournal } from './resource-mutation-journal.js'
 import { inspectPreset } from './preset-reading.js'
 import { cardPngBytes, isPng, pngWithTextChunks } from './card-assets.js'
-import { DEFAULT_TEXT_RESOURCE_ENCODING_ERROR, decodeTextResourceByEncoding, detectAndDecodeTextResource } from './text-encoding.js'
+import { DEFAULT_TEXT_RESOURCE_ENCODING_ERROR, decodeTextResourceByEncoding, detectAndDecodeTextResource, isSupportedTextResourceHeader } from './text-encoding.js'
 
 const KIND_DIR = Object.freeze({ card: 'cards', preset: 'presets', source: 'materials', script: 'scripts', worldbook: 'worldbooks' })
 const ENCODING_DETECTED_KINDS = new Set(['source', 'script'])
@@ -29,32 +29,9 @@ export function isBinaryMediaResourcePath(relativePath) {
   return ext !== '' && BINARY_MEDIA_EXTENSIONS.has(ext)
 }
 
-function hasKnownBinaryMagic(bytes) {
-  if (!bytes || bytes.length < 4) return false
-  // PNG, JPEG, GIF, RIFF/WEBP, ZIP, PDF
-  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return true
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true
-  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
-    && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return true
-  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
-    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return true
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07) && bytes[3] === 0x04) return true
-  if (bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d) return true
-  return false
-}
-
 export function assertTextResourceHeader(bytes, relativePath = '') {
   if (!bytes || bytes.length === 0) return
-  const hasUtf32Bom = bytes.length >= 4 && (
-    (bytes[0] === 0xff && bytes[1] === 0xfe && bytes[2] === 0 && bytes[3] === 0)
-    || (bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0xfe && bytes[3] === 0xff)
-  )
-  const hasUtf16Bom = bytes.length >= 2 && (
-    (bytes[0] === 0xff && bytes[1] === 0xfe)
-    || (bytes[0] === 0xfe && bytes[1] === 0xff)
-  )
-  if (hasKnownBinaryMagic(bytes) || hasUtf32Bom || (!hasUtf16Bom && bytes.includes(0))) {
+  if (!isSupportedTextResourceHeader(bytes)) {
     const ext = path.posix.extname(str(relativePath).replace(/\\/g, '/')).toLowerCase()
     if (ext === '') {
       throw Object.assign(new Error('不支持以文本方式读取媒体/二进制文件: ' + relativePath), { code: 'DSH_TAVERN_NON_TEXT_RESOURCE' })
@@ -183,10 +160,10 @@ export function createFileResourceStore(options = {}) {
     }
   }
 
-  function rememberTextEncoding(target, version, encoding) {
+  function rememberTextEncoding(target, version, encoding, lossy = false) {
     if (!version) { textEncodingCache.delete(target); return }
     textEncodingCache.delete(target)
-    textEncodingCache.set(target, { version, encoding })
+    textEncodingCache.set(target, { version, encoding, lossy: lossy === true })
     while (textEncodingCache.size > TEXT_ENCODING_CACHE_LIMIT) {
       textEncodingCache.delete(textEncodingCache.keys().next().value)
     }
@@ -203,11 +180,11 @@ export function createFileResourceStore(options = {}) {
     }
   }
 
-  async function writeWorking(relative, data) {
+  async function writeWorking(relative, data, options) {
     const normalized = normalizeResourcePath(relative)
     const target = absolute(normalized)
     forgetTextEncoding(target)
-    await durableFiles.write(target, data)
+    await durableFiles.write(target, data, options)
   }
 
   async function readDirEntries(directory) {
@@ -393,8 +370,8 @@ export function createFileResourceStore(options = {}) {
       const cached = textEncodingCache.get(target)
       if (cached !== undefined && cached.version === version) {
         try {
-          const text = decodeTextResourceByEncoding(bytes, cached.encoding)
-          rememberTextEncoding(target, version, cached.encoding)
+          const text = decodeTextResourceByEncoding(bytes, cached.encoding, undefined, { allowLossy: cached.lossy === true })
+          rememberTextEncoding(target, version, cached.encoding, cached.lossy === true)
           return text
         } catch {
           forgetTextEncoding(target)
@@ -402,7 +379,7 @@ export function createFileResourceStore(options = {}) {
       }
     }
     const decoded = detectAndDecodeTextResource(bytes)
-    rememberTextEncoding(target, version, decoded.encoding)
+    rememberTextEncoding(target, version, decoded.encoding, decoded.lossy === true)
     return decoded.text
   }
 

@@ -427,7 +427,7 @@ export const MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    6px 图标间距；行高与「更多」菜单完全一致。 */
 [data-mobile-nav="session-log-menu"] {
   position: fixed;
-  z-index: 1400;
+  z-index: var(--dsh-z-mobile-overlay, 1400);
   box-sizing: border-box;
   min-width: 200px;
   max-width: calc(100vw - 24px);

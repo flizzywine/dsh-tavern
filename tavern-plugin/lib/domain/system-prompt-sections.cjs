@@ -133,7 +133,12 @@ function buildSystemSectionSpans(systemText, sections) {
         }
         if (!hit) continue;
         cursor = hit.end;
-        spans.push({ name, start: hit.start, end: hit.end });
+        spans.push({
+            name,
+            start: hit.start,
+            end: hit.end,
+            ...(section.writingPreparationTail === true || section.volatile === true ? { volatile: true } : {})
+        });
     }
 
     spans.sort(function (a, b) {

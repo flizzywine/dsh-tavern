@@ -481,7 +481,7 @@ function TndPanel({ ui }) {
 
       h(TndSection, {
         title: (globalThis.__dshTavernT?.("narrativeDamperPanel.policy") ?? "判定参数"),
-        note: (globalThis.__dshTavernT?.("narrativeDamperPanel.location") ?? "在「设置 → DSH Tavern → 决策模型」中管理连接")
+        note: (globalThis.__dshTavernT?.("narrativeDamperPanel.location") ?? "在「设置 → 模型」中管理连接")
       },
         ui.components?.DecisionModelField && h(ui.components.DecisionModelField, {slotId:'damperDecision'}),
         h(TndFormField, {

@@ -16,7 +16,7 @@ import {
   STORY_SUBMIT_TOOL_NAME,
   buildStorySubmitWireSchema
 } from './story-tool-submission.js'
-import { NO_FOREGROUND_TOOLS_PROMPT, pluginToolModeAllows } from './foreground-tools.js'
+import { NO_FOREGROUND_TOOLS_PROMPT, pluginToolModeAllows, READ_ATTACHMENT_TOOL } from './foreground-tools.js'
 import { isPlayMode, selectPlayTools } from './play-request-policy.js'
 import { projectEnvelopeRequest, projectHistoryAsToolCalls } from './history-tool-call.js'
 import { projectCleanHistoryToolTraces } from './history-tool-trace-cleaner.js'
@@ -29,7 +29,7 @@ import { VIRTUAL_WORLDBOOK_SECTION, virtualWorldbookPromptText } from './worldbo
 import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent, openTurnStep, sessionEvents } from './session-events.js'
-import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
+import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, writingSkillInjection, PURE_WRITING_REQUEST } from './pure-writing-request.js'
 import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, sanitizeFallbackPlayMessages, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
@@ -431,6 +431,15 @@ function hostHandoffToolsFor(tools, storyOutputToolCall) {
   const out = []
   if (storyOutputToolCall === true && names.has(STORY_SUBMIT_TOOL_NAME)) out.push(STORY_SUBMIT_TOOL_NAME)
   if (names.has(STORY_GENERATE_TOOL_NAME)) out.push(STORY_GENERATE_TOOL_NAME)
+  return out
+}
+
+function hostStepToolsFor(tools, { includeStoryContext = false } = {}) {
+  if (!Array.isArray(tools) || tools.length === 0) return []
+  const names = new Set(tools.map(tool => str(tool?.name)).filter(Boolean))
+  const out = []
+  if (includeStoryContext === true && names.has(STORY_CONTEXT_TOOL_NAME)) out.push(STORY_CONTEXT_TOOL_NAME)
+  if (names.has(READ_ATTACHMENT_TOOL)) out.push(READ_ATTACHMENT_TOOL)
   return out
 }
 
@@ -963,28 +972,35 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (!staged.preparation) {
       const { provider, model, reasoningEffort } = request
       const foregroundSelection = provider && model ? { provider, model, reasoningEffort } : undefined
+      // Use the native /<skill-name> gesture on the original player input even
+      // on hosts that omit the native Skill reminder from tool-free requests.
+      const skillInvocations = [...staged.rawUserText.matchAll(/(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g)].map(match => match[2])
+      const nativeInvocations = split?.rawTurnContext.filter(message => message.role === 'user'
+        && message.source?.kind === 'skill-invocation' && message.source.form === 'instructions')
+        .map(message => message.source.name) ?? []
       staged.preparation = options.writingPreparation.prepare(staged.pureWriter, {
-        gameId: sessionId, frame, chat: staged.chat, signal: request.signal, context, foregroundSelection
-      }).then(material => {
+        gameId: sessionId, frame, chat: staged.chat, signal: request.signal, context,
+        skillInvocations: [...skillInvocations, ...nativeInvocations], foregroundSelection
+      }).then(({ material, skills }) => {
         request.signal?.throwIfAborted()
         const injection = pureWritingInjection(frame, [frame.source?.worldBook?.automaticContext, material].filter(Boolean).join('\n\n'))
         // The player input is already on the native surface. Append the
         // receipt before the reply so later requests and forks keep its place.
         if (injection) appendSessionEvent(staged.session, 'user/message', injection, { surfaceOp: 'append' })
-        return injection
+        return { injection, skillInjection: writingSkillInjection(frame.frameId, skills) }
       })
     }
     const preparation = staged.preparation
-    let injection
+    let handoff
     try {
-      injection = await preparation
+      handoff = await preparation
     } catch (error) {
       if (staged.preparation === preparation) staged.preparation = undefined
       throw error
     }
-    options.recordFrame(sessionId, frame, { appended: Boolean(injection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
+    options.recordFrame(sessionId, frame, { appended: Boolean(handoff.injection || handoff.skillInjection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
     const allowSubmitStory = staged.storyOutputToolCall === true || staged.pureWriter.keepSubmitStory === true
-    let projected = projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory })
+    let projected = projectPureWritingRequest(request, { context, ...handoff, frame, allowSubmitStory })
     const replayMessages = projectLegacyDeepSeekReasoningReplay(projected.messages, projected)
     if (replayMessages !== projected.messages) projected = Object.assign({}, projected, { messages: replayMessages })
     const passbackMessages = projectDeepSeekThinkingPassback(projected.messages, projected)
@@ -1098,7 +1114,11 @@ export function createNativePlayOrchestrationStrategy(options) {
     const contextDeclared = !Array.isArray(request.tools)
       ? staged.contextToolVisible !== false
       : request.tools.some(tool => tool?.name === STORY_CONTEXT_TOOL_NAME)
-    const useEnvelope = staged.historyToolCall === true && staged.historyLayout === 'envelope' && contextDeclared
+    // Antigravity (dsh-agy-link) flattens synthetic tool-call/tool-result history into plain text,
+    // so when `storyInputToolCall` is enabled on antigravity we skip synthetic history rewriting
+    // and deliver the context via a real `read_story_context` MCP step tool instead.
+    const useAgyContextTool = targetProvider === 'antigravity' && staged.historyToolCall === true && contextDeclared
+    const useEnvelope = !useAgyContextTool && staged.historyToolCall === true && staged.historyLayout === 'envelope' && contextDeclared
 
     if (useEnvelope) {
       const labelledFirst = labelPresetFront(request.messages, frontTexts.get(sessionId))
@@ -1125,7 +1145,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         messages: enveloped.messages
       })
     } else {
-      if (staged.historyToolCall === true) {
+      if (staged.historyToolCall === true && !useAgyContextTool) {
         const source = request.messages
         let inputIndex = -1
         for (let index = source.length - 1; index >= 0; index--) {
@@ -1179,16 +1199,31 @@ export function createNativePlayOrchestrationStrategy(options) {
         ? projectToolsForAgentAdapter(request.tools, targetProvider, { includeThink: staged.storyToolThinking === true })
         : request.tools
       const handoffTools = hostHandoffToolsFor(projectedTools, staged.storyOutputToolCall === true)
+      const stepTools = hostStepToolsFor(projectedTools, { includeStoryContext: useAgyContextTool })
+      const agyFileAttachmentTool = targetProvider === 'antigravity' && stepTools.includes(READ_ATTACHMENT_TOOL)
+        ? READ_ATTACHMENT_TOOL
+        : undefined
       request = Object.assign({}, request, {
         ...(projectedTools !== request.tools ? { tools: projectedTools } : {}),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
         ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
+        ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
+        ...(agyFileAttachmentTool ? { agyFileAttachmentTool } : {}),
+        ...(useAgyContextTool ? { agyStoryContextTool: true } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
     } else {
       const handoffTools = hostHandoffToolsFor(request.tools, false)
-      if (handoffTools.length > 0) {
-        request = Object.assign({}, request, { hostHandoffTools: handoffTools })
+      const stepTools = hostStepToolsFor(request.tools)
+      const agyFileAttachmentTool = targetProvider === 'antigravity' && stepTools.includes(READ_ATTACHMENT_TOOL)
+        ? READ_ATTACHMENT_TOOL
+        : undefined
+      if (handoffTools.length > 0 || stepTools.length > 0) {
+        request = Object.assign({}, request, {
+          ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
+          ...(stepTools.length > 0 ? { hostStepTools: stepTools } : {}),
+          ...(agyFileAttachmentTool ? { agyFileAttachmentTool } : {})
+        })
       }
     }
     if (request === optionsValue) return null
@@ -1224,7 +1259,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       })
     }
     const mode = await options.modeFor(input.sessionId)
-    const visible = new Set(await options.visibleTools(input.sessionId))
+    const visible = new Set(await options.visibleTools(input.sessionId, input.chat))
     const playMode = isPlayMode(mode)
     // Play rules arrive in the foreground frame. Still replace the inherited
     // sections explicitly so removing play-mode cannot restore DSH's persona.
@@ -1316,6 +1351,17 @@ export function createNativePlayOrchestrationStrategy(options) {
         }
       } else if (knownTools && toolNames.size === 0) {
         sections.push({ name: 'tavern:no-foreground-tools', text: NO_FOREGROUND_TOOLS_PROMPT })
+      }
+      if (toolNames.has(READ_ATTACHMENT_TOOL)) {
+        sections.push({
+          name: 'tavern:attachment-access',
+          text: [
+            '<attachment_access>',
+            `本会话已上传文件附件。涉及附件内容时请使用 \`${READ_ATTACHMENT_TOOL}\` 工具：优先用 \`action="search"\` 配合 \`query\` 检索关键词定位，再按命中的 \`offset\` 用 \`action="read"\` 分页读取片段。`,
+            '不要使用内置 `read_file` 或 `bash` 读取附件，也不要跳过查阅直接臆测原文内容。',
+            '</attachment_access>'
+          ].join('\n')
+        })
       }
     }
     if (playMode) {

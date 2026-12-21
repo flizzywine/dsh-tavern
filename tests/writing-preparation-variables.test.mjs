@@ -74,7 +74,7 @@ test('white glove keeps variable lookup receipts private and hands off only subm
     prepare: ({ readVariables, submitVariableFacts, runAgent }) => runAgent({ tools: [readVariables, submitVariableFacts] })
   })
   const entry = await preparation.forGame(args.gameId)
-  const material = await preparation.prepare(entry, { ...args, context: { messages: [] } })
+  const { material } = await preparation.prepare(entry, { ...args, context: { messages: [] } })
   assert.equal(material, '【当前状态】\n林婉是律师，最近在找钥匙。')
 })
 
@@ -95,7 +95,7 @@ test('white glove receives the settled delta before tools run and can hand it of
     })
   })
   const entry = await preparation.forGame(args.gameId)
-  const material = await preparation.prepare(entry, { ...args, context: { messages: [] } })
+  const { material } = await preparation.prepare(entry, { ...args, context: { messages: [] } })
   assert.equal(material, '【当前状态】\n玩家账户里还剩 42 元。')
 })
 
@@ -141,7 +141,7 @@ test('white glove skips unchanged variable tool and triggers single-shot stop on
     })
   })
   const entry = await preparation.forGame(args.gameId)
-  const material = await preparation.prepare(entry, {
+  const { material } = await preparation.prepare(entry, {
     ...args,
     chat: unchangedChat,
     context: { messages: [previousState], preparation: { system: '', snapshot: '' } }

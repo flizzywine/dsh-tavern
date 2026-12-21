@@ -83,18 +83,18 @@ test('CDN 发布只更新分发分支，清单固定引用上一提交的 ZIP，
   }
 })
 
-test('发布期间源码分支继续前进，较旧的任务不会覆盖已发布的新包', { skip: process.platform === 'win32' }, async t => {
+test('分发保留并发发布的顺序，并在 Git 远端读取超时后重试', { skip: process.platform === 'win32' }, async t => {
   const { directory, source } = await fixture(t)
   const remote = path.join(directory, 'origin.git')
   const temporary = path.join(directory, 'runner')
   await mkdir(temporary)
   const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const runStep = (cwd, name) => {
+  const runStep = (cwd, name, env = {}) => {
     const step = workflow.jobs.publish.steps.find(step => step.name === name)
     execFileSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
       cwd, encoding: 'utf8', timeout: 15000,
       env: { ...process.env, RUNNER_TEMP: temporary, GITHUB_REF_NAME: 'main', GITHUB_WORKSPACE: cwd,
-        GITHUB_OUTPUT: path.join(temporary, path.basename(cwd) + '.output') },
+        GITHUB_OUTPUT: path.join(temporary, path.basename(cwd) + '.output'), ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
   }
@@ -146,7 +146,33 @@ test('发布期间源码分支继续前进，较旧的任务不会覆盖已发�
   const newer = { ...initial, revision: sourceHead, releaseSequence: 201 }
   await writeFile(path.join(freshCheckout, 'dsh-tavern-runtime.json'), JSON.stringify(newer))
   runStep(freshCheckout, 'Build runtime archive')
-  runStep(freshCheckout, 'Publish runtime archive')
+  const gitFailures = path.join(directory, 'git-failures.sh')
+  const gitCalls = path.join(directory, 'git-calls')
+  await writeFile(gitFailures, `
+git() {
+  case "$1" in
+    ls-remote|fetch|push)
+      printf '%s\\n' "$1" >> "$GIT_CALLS"
+      ;;
+  esac
+  case "$1" in
+    ls-remote|fetch)
+      if [ ! -f "$RUNNER_TEMP/$1-failed" ]; then
+        touch "$RUNNER_TEMP/$1-failed"
+        echo "fatal: SSL connection timeout" >&2
+        return 128
+      fi
+      ;;
+  esac
+  command git "$@"
+}
+`)
+  runStep(freshCheckout, 'Publish runtime archive', { BASH_ENV: gitFailures, GIT_CALLS: gitCalls })
+  assert.deepEqual((await readFile(gitCalls, 'utf8')).trim().split('\n'), [
+    'ls-remote',
+    'ls-remote', 'fetch',
+    'ls-remote', 'fetch', 'push',
+  ])
   const updatedDistribution = git('--git-dir', remote, 'rev-parse', 'runtime-archive-main')
   const updatedManifest = JSON.parse(git('--git-dir', remote, 'show', updatedDistribution + ':dsh-tavern-runtime.json'))
   assert.notEqual(updatedDistribution, distribution)

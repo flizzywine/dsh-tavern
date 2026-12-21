@@ -18,8 +18,29 @@ import { projectVirtualWorldbookPrefix } from '../tavern-plugin/lib/domain/world
 import { createBoundScriptActivation } from '../tavern-plugin/lib/domain/bound-script-activation.js'
 import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
+import { holdHostSessionTurns } from '../tavern-plugin/lib/host/sessions.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
+
+test('a fenced native Agent rejects followup before the inbox accepts it and can retry after release', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  const chat = await h.open().start(h.input)
+  const { agent, session } = h.target
+  const before = sessionEvents(session).length
+  const input = { id: 'rotation-retry', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '继续' }] }
+  const release = holdHostSessionTurns(session, chat.sessionId)
+  try {
+    assert.throws(() => agent.followup(input), /正在换轨/)
+    await agent.whenIdle()
+    assert.equal(sessionEvents(session).length, before)
+    assert.equal(h.requests.length, 0)
+  } finally { release() }
+  agent.followup(input)
+  await agent.whenIdle()
+  assert.equal(h.requests.length, 1)
+  assert.ok(h.requests[0].messages.some(message => message.id === input.id))
+})
 
 for (const recover of [false, true]) test(recover ? 'an old empty save recovers its opening chooser before selecting a scene' : 'a display-only greeting starts with an opening chooser and can select a scene', native, async t => {
   const marker = '<ScenePicker/>'
@@ -185,7 +206,7 @@ test('原地切换开场可从保存中恢复，第一条模型请求只看到�
   await assert.rejects(initialization.switchOpening(original.sessionId, { swipeId: 0, expectedLifecycleRevision: 2 }), /首轮已开始/)
 })
 
-test('修改玩家称呼同步更新开场和固定前缀里的 {{user}}，保留骰点与存档变量', native, async t => {
+test('修改玩家称呼同步更新开场和固定前缀里的 {{user}}，不注入额外 player-identity 消息，保留骰点与存档变量', native, async t => {
   const source = '{{setvar::gold::30}}玩家站在门外。{{user}}，你好。骰点 {{roll::1d6}}。'
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
     cardOverrides: { first_mes: source, description: '{{user}} 是主角。' }

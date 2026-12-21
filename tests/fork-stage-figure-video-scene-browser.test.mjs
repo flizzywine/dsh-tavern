@@ -52,10 +52,11 @@ async function scenePage(t) {
         speaking: false, audio: null, spriteVoiceKey: '1:0', ...fields,
         figureSizing: { pack: true, version: 1, heightCm: 155, heightBasis: 'standing', source: 'iroha', sourceUrl: 'iroha', outfitKey: 'default', anatomy, assetScale: 1 } }
     }
-    window.scene = stage.create(host, { quality: 'high' })
+    window.backdropReceipts = []
+    window.scene = stage.create(host, { quality: 'high', onBackdrop: revision => backdropReceipts.push(revision) })
     window.darkBackground = () => ({ identity: 'dark', url: 'http://renderer.test/dark.png', scene: 'dark', transition: 'cut', timing: null })
     window.show = (figure, fields = {}) => scene.set({ visit: 1, snap: false, quality: 'high', background: fields.background || null, figureScale: { version: 6, scene: 1, hMax: 155, rescales: 0 }, figures: [figure],
-      figureLayout: { cast: ['iroha'], priority: ['iroha'] }, effects: [], preload: [], camera: { shot: '', target: '' }, figureLighting: fields.figureLighting })
+      figureLayout: { cast: ['iroha'], priority: ['iroha'] }, effects: [], preload: [], camera: { shot: '', target: '' }, figureLighting: fields.figureLighting, presentationRevision: fields.presentationRevision })
   }, ANATOMY)
   return { page, errors }
 }
@@ -84,6 +85,47 @@ test('a static figure paints visible pixels on the stage canvas', { timeout: 120
   assert.deepEqual(errors.filter(text => !/favicon/.test(text)), [])
 })
 
+test('the stage resumes the current scene after WebGL restoration and releases the context on destroy', { timeout: 60000 }, async t => {
+  const { page, errors } = await scenePage(t)
+  await page.evaluate(() => show(figure('before-loss', '#00ff00', {})))
+  await page.waitForFunction(() => scene.debug.stats().figures[0]?.ready)
+  await page.evaluate(() => {
+    const {gl, view} = scene.app.renderer
+    const extension = gl.getExtension('WEBGL_lose_context')
+    const restore = extension.restoreContext.bind(extension)
+    // Hold Pixi's automatic restore until the stage receives its next description.
+    extension.restoreContext = () => {}
+    window.restoreStageContext = () => { extension.restoreContext = restore; restore() }
+    view.addEventListener('webglcontextlost', () => { window.stageContextLost = true }, {once:true})
+    view.addEventListener('webglcontextrestored', () => { window.stageContextRestored = true }, {once:true})
+    extension.loseContext()
+  })
+  await page.waitForFunction(() => window.stageContextLost)
+  await page.evaluate(() => {
+    show(figure('during-loss', '#ff1000', {}), {presentationRevision:2})
+    scene.app.ticker.update(performance.now() + 100)
+    scene.app.render()
+  })
+  await page.waitForTimeout(1000)
+  assert.equal(await page.evaluate(() => backdropReceipts.includes(2)), false)
+  await page.evaluate(() => restoreStageContext())
+  await page.waitForFunction(() => window.stageContextRestored && backdropReceipts.includes(2) && scene.debug.stats().figures[0]?.ready)
+  await page.waitForFunction(() => {
+    const {renderer, stage} = scene.app
+    renderer.render(stage)
+    const pixel = new Uint8Array(4), gl = renderer.gl
+    gl.readPixels(gl.drawingBufferWidth / 2, gl.drawingBufferHeight / 3, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    return pixel[0] > 140 && pixel[1] < 90
+  })
+  assert.deepEqual(await page.evaluate(() => {
+    const {gl, view} = scene.app.renderer
+    const error = scene.debug.error()
+    scene.destroy()
+    return {error, lost:gl.isContextLost(), detached:!view.isConnected}
+  }), {error:'',lost:true,detached:true})
+  assert.deepEqual(errors.filter(text => !/favicon/.test(text)), [])
+})
+
 test('a speaking figure with idle and talking loops keeps the scene frame running and plays its idle loop', { timeout: 120000 }, async t => {
   const { page, errors } = await scenePage(t)
   await page.evaluate(() => show(figure('iroha', '#3b3550', { speaking: true, video: { source: clip('idle'), talk: clip('talk'), rect: [0, 0, 600, 1800] } })))
@@ -101,9 +143,9 @@ test('changing to an image the shown one has a transition into plays the transit
   await page.waitForFunction(() => figureVideos[0] && !figureVideos[0].paused && figureVideos[0].currentTime > 0, null, { timeout: 30000 })
   assert.deepEqual(await page.evaluate(() => figureVideos.map(video => [video.loop, video.paused])), [[true, false], [false, true]], 'the transition is preloaded with the old picture')
   await page.waitForTimeout(400)
-  await page.evaluate(() => show(figure('joy', '#50353b', { video: { outfit: 'school', image: 'joy', source: clip('idle-joy'), rect: [0, 0, 600, 1800], into: {} } })))
-  // The new picture's idle loop and its transition: the transition plays to its end, then the idle loop plays.
-  await page.waitForFunction(() => figureVideos.length === 3 && figureVideos[1].currentTime > 0, null, { timeout: 30000 })
+  // The transition still plays while the new picture's talking loop loads.
+  await page.evaluate(() => show(figure('joy', '#50353b', { speaking: true, video: { outfit: 'school', image: 'joy', source: clip('idle-joy'), talk: clip('talk-joy'), rect: [0, 0, 600, 1800], into: {} } })))
+  await page.waitForFunction(() => figureVideos.length === 4 && figureVideos[1].currentTime > 0, null, { timeout: 30000 })
   assert.equal(await page.evaluate(() => figureVideos[2].paused), true, 'the new idle loop waits for the transition')
   await page.waitForFunction(() => figureVideos[1].ended && !figureVideos[2].paused && figureVideos[2].currentTime > 0, null, { timeout: 30000 })
   // The old picture's loop went with its fade-out.
@@ -111,8 +153,8 @@ test('changing to an image the shown one has a transition into plays the transit
   assert.equal(await page.evaluate(() => scene.debug.stats().figures.length), 1)
   // Back to calm: joy names no transition into it, so the pictures crossfade and calm's idle loop plays at once.
   await page.evaluate(() => show(figure('calm', '#3b3550', { video: { outfit: 'school', image: 'calm', source: clip('idle-calm'), rect: [0, 0, 600, 1800], into: {} } })))
-  await page.waitForFunction(() => figureVideos.length === 4 && !figureVideos[3].paused && figureVideos[3].currentTime > 0, null, { timeout: 30000 })
-  assert.equal(await page.evaluate(() => figureVideos.length), 4, 'no transition clip')
+  await page.waitForFunction(() => figureVideos.length === 5 && !figureVideos[4].paused && figureVideos[4].currentTime > 0, null, { timeout: 30000 })
+  assert.equal(await page.evaluate(() => figureVideos.length), 5, 'no transition clip')
   assert.deepEqual(errors.filter(text => !/favicon/.test(text)), [])
 })
 

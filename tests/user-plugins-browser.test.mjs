@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { openTavernSettings } from './fixtures/tavern-settings-browser.mjs'
+import { openTavernSettings as openSettings } from './fixtures/tavern-settings-browser.mjs'
+
+function openTavernSettings(t, { contextOptions, ...options }) {
+  return openSettings(t, { ...options, contextOptions: { locale: 'zh-CN', ...contextOptions } })
+}
 
 for (const installed of [false, true]) {
   test(`插件获取渠道在${installed ? '已安装插件' : '空列表'}时可见，Discord 在新页面打开`, async t => {
@@ -15,7 +19,7 @@ for (const installed of [false, true]) {
     await page.setViewportSize({ width: installed ? 1280 : 390, height: 844 })
     const link = page.getByRole('link', { name: 'Discord 交流群', exact: true })
     await link.waitFor({ state: 'visible' })
-    assert.equal(await link.getAttribute('href'), 'https://discord.gg/hYAEjKnpra')
+    assert.equal(await link.getAttribute('href'), 'https://discord.gg/dshtavern')
     assert.equal(await link.getAttribute('target'), '_blank')
     assert.deepEqual(new Set((await link.getAttribute('rel')).split(' ')), new Set(['noopener', 'noreferrer']))
     assert.match(await link.locator('..').innerText(), /插件获取：前往 .*的插件分享，查找社区作者发布的插件及使用说明。/)
@@ -28,7 +32,7 @@ for (const installed of [false, true]) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()])
       await popup.waitForLoadState()
-      assert.equal(popup.url(), 'https://discord.gg/hYAEjKnpra')
+      assert.equal(popup.url(), 'https://discord.gg/dshtavern')
       assert.equal(await popup.evaluate(() => window.opener), null)
       await popup.close()
       assert.equal(page.url(), 'http://tavern.test/')

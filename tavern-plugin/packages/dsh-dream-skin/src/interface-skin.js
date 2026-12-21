@@ -19,32 +19,39 @@ function setBloomBackdrop(gradient) {
     else body.style.removeProperty("--dsh-bloom-backdrop");
 }
 
-function installTavernInterfaceSkin(doc, css) {
+function installTavernInterfaceSkin(doc, css, skinId) {
+    const rootEl = doc && doc.documentElement;
     let style = doc.querySelector('style[data-plugin-css="' + TAVERN_INTERFACE_SKIN_ID + '"]');
-    if (!css) { if (style) style.remove(); return; }
+    if (!css) {
+        if (style) style.remove();
+        if (rootEl && rootEl.dataset) delete rootEl.dataset.dshSkin;
+        return;
+    }
+    if (rootEl && rootEl.dataset) rootEl.dataset.dshSkin = skinId || "custom";
     if (!style) {
         style = doc.createElement("style");
         style.dataset.plugin = "dsh-dream-skin";
         style.dataset.pluginCss = TAVERN_INTERFACE_SKIN_ID;
     }
     if (style.textContent !== css) style.textContent = css;
-    // Last in <head>, after Tavern's stylesheet and any host style added since.
-    if (style !== doc.head.lastElementChild) doc.head.appendChild(style);
+    // Place after Tavern's stylesheets and before dsh-web-mobile overrides so order
+    // stays deterministic without a document.head MutationObserver fighting other plugins.
+    const mobileAnchor = doc.head.querySelector('style[data-plugin-css="dsh-web-mobile/mobile.css"]');
+    if (mobileAnchor) {
+        if (style.nextElementSibling !== mobileAnchor) doc.head.insertBefore(style, mobileAnchor);
+    } else if (style !== doc.head.lastElementChild) {
+        doc.head.appendChild(style);
+    }
 }
 
 function createInterfaceSkinModule({ React, rpc, dream, doc = document, target = window }) {
     let disposed = false, generation = 0;
-    const order = new MutationObserver(() => {
-        const style = doc.querySelector('style[data-plugin-css="' + TAVERN_INTERFACE_SKIN_ID + '"]');
-        if (!disposed && style && style !== doc.head.lastElementChild) doc.head.appendChild(style);
-    });
-    order.observe(doc.head, {childList:true});
     async function applyActiveInterfaceSkin() {
         const current = ++generation;
         const result = await rpc("getActiveInterfaceSkin");
         if (disposed || current !== generation) return;
         if (result?.css && dream && !String(dream.current()).startsWith("tavern-terracotta")) dream.setSkin("tavern-terracotta");
-        installTavernInterfaceSkin(doc, result?.css || "");
+        installTavernInterfaceSkin(doc, result?.css || "", result?.id || "");
     }
     function changed() {
         void applyActiveInterfaceSkin().catch(report);
@@ -52,7 +59,7 @@ function createInterfaceSkinModule({ React, rpc, dream, doc = document, target =
     }
     function report(error) { console.warn("dsh-dream-skin: CSS skin unavailable", error); }
     function dispose() {
-        disposed = true; generation++; order.disconnect();
+        disposed = true; generation++;
         installTavernInterfaceSkin(doc, "");
     }
 
@@ -132,17 +139,17 @@ function createInterfaceSkinModule({ React, rpc, dream, doc = document, target =
 }
 
 function installInterfaceSkinSettings(ctx, React, dream) {
-    const controller = new AbortController();
-    async function rpc(method, args) {
-        const response = await fetch('/dream-skin/api', {
-            method:'POST', credentials:'same-origin', signal:controller.signal,
-            headers:{'content-type':'application/json'}, body:JSON.stringify({method, args})
-        });
-        const result = await response.json();
-        if (!response.ok || !result.ok) throw new Error(result.error?.message || '皮肤请求失败');
-        return result.value;
-    }
     ctx.effect(() => {
+        const controller = new AbortController();
+        async function rpc(method, args) {
+            const response = await fetch('/dream-skin/api', {
+                method:'POST', credentials:'same-origin', signal:controller.signal,
+                headers:{'content-type':'application/json'}, body:JSON.stringify({method, args})
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error?.message || '皮肤请求失败');
+            return result.value;
+        }
         let skin, off;
         function dispose() {
             controller.abort();skin?.dispose();

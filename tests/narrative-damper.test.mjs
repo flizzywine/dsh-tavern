@@ -664,6 +664,8 @@ test('故事窗口读取保留 narrativeDamper 与 damperState，前端楼层渲
         mvuReceipts: { '3': mvuReceiptTurn3 }
       }
     }),
+    useTavernUiExtensions: () => 0,
+    tavernUiExtensions: { variableReceiptSummaries: () => [] },
     tavernMvuReceiptForTurn: (view, turn) => view?.mvuReceipts?.[String(turn)] || null,
     tavernProjectionForTurn: () => null,
     tavernLatestProjectionTurn: () => 0

@@ -277,6 +277,23 @@ test('直接放入 materials/ 和 scripts/ 的 GBK/UTF-16 文本自动探测编�
   // 无法解码的二进制/含 NUL 文件应明确拒绝
   await writeFile(path.join(root, 'resources', 'materials', '损坏.txt'), Buffer.from([0x41, 0x00, 0x42, 0x00]))
 
+  // 额外中文编码：Big5 繁体、无 BOM UTF-16LE、UTF-32LE（带 BOM）、HZ-GB-2312
+  const big5Sample = Buffer.from([
+    0xb2, 0xc4, 0xa4, 0x40, 0xb3, 0xb9, 0x20, 0xc1, 0x63, 0xc5, 0xe9, 0xa4, 0xa4, 0xa4, 0xe5,
+    0xa4, 0x70, 0xbb, 0xa1, 0xa1, 0x41, 0xb3, 0x6f, 0xac, 0x4f, 0xb4, 0xfa, 0xb8, 0xd5, 0xa1, 0x43
+  ])
+  await writeFile(path.join(root, 'resources', 'materials', '繁體.txt'), big5Sample)
+  await writeFile(
+    path.join(root, 'resources', 'materials', '无bom-utf16.txt'),
+    Buffer.from('第一章 夜雨重逢\r\n这是无 BOM 的 UTF-16LE 剧本正文。', 'utf16le')
+  )
+  const utf32Text = '第一章 UTF-32 剧本'
+  const utf32Buf = Buffer.alloc(4 + Array.from(utf32Text).length * 4)
+  utf32Buf[0] = 0xff; utf32Buf[1] = 0xfe; utf32Buf[2] = 0x00; utf32Buf[3] = 0x00
+  Array.from(utf32Text).forEach((ch, idx) => utf32Buf.writeUInt32LE(ch.codePointAt(0), 4 + idx * 4))
+  await writeFile(path.join(root, 'resources', 'materials', 'utf32.txt'), utf32Buf)
+  await writeFile(path.join(root, 'resources', 'materials', 'hz.txt'), Buffer.from('~{5ZR;UB~} ~{VPND>g1>~}', 'ascii'))
+
   // 角色卡 JSON 中的 U+FFFD 装饰字符不受影响
   await writeFile(path.join(root, 'resources', 'cards', 'glitch.json'), JSON.stringify({ name: '信号\uFFFD中断' }))
 
@@ -284,6 +301,10 @@ test('直接放入 materials/ 和 scripts/ 的 GBK/UTF-16 文本自动探测编�
   assert.equal(await store.readText('scripts/角色/旧剧本.txt'), '★☆★☆★☆轻小\r\n生命')
   assert.equal(await store.readText('materials/utf16.txt'), '雨夜灯火')
   assert.equal(await store.readText('materials/utf8-bom.txt'), '第一章 启程')
+  assert.equal(await store.readText('materials/繁體.txt'), '第一章 繁體中文小說，這是測試。')
+  assert.equal(await store.readText('materials/无bom-utf16.txt'), '第一章 夜雨重逢\r\n这是无 BOM 的 UTF-16LE 剧本正文。')
+  assert.equal(await store.readText('materials/utf32.txt'), utf32Text)
+  assert.equal(await store.readText('materials/hz.txt'), '第一章 中文剧本')
   await assert.rejects(store.readText('materials/损坏.txt'), err => err?.code === 'DSH_TAVERN_TEXT_ENCODING' && /UTF-8/.test(err.message))
   assert.deepEqual(await store.readCard('cards/glitch.json'), { name: '信号\uFFFD中断' })
 

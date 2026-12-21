@@ -6,6 +6,25 @@
 
 新增界面不必为读局面或取素材更换入口。要查各入口的 `capabilities`、新旧返回值区别和两个可运行示例，用 `tavern_read_skill_reference` 读取 `stage` 技能的 `references/page-contract.md`，看「按界面取用能力」。普通侧栏不会继承同一插件在舞台上的权限；旧的 `render`、`stage.hud` 与卡页接口继续可用。
 
+## `stageAction({ gameId, name, payload, requestId, label, details? })`
+
+在当前游玩输入区的光标处加入一段可整段删除的行动文字，并聚焦输入框。参数沿用 `submitAction`，另加卡片上显示的纯文本 `label`，可通过 `details` 提供点击后展开的明细。同步返回 `true`，每个输入框可暂存一个行动。玩家可用原发送键只发行动，或随前后的文字一起发送。发送时宿主重新校验行动和轮次，在相同位置写入经校验的行动结果。
+
+## `registerVariableReceiptSummary(summarize)`
+
+给绑定了当前人物卡的插件注册楼层变量摘要。回调同步接收 `{ turn, changes, playerAction? }`，注册随插件卸载撤销，也可调用返回的注销函数。
+
+```js
+ctx.tavernUi.registerVariableReceiptSummary?.(({ changes }) => {
+  const balance = changes.find(change => change.path === '/stat_data/钱包/余额')
+  return balance ? { text: '余额 ' + balance.before + ' → ' + balance.after, coveredPaths: [balance.path] } : null
+})
+```
+
+`changes` 是这一楼可见的正式变量变化，每项提供 `{ path, before, after, operation }`。路径为 JSON Pointer，值为弹窗的预览文本。返回 `{ text, coveredPaths }` 时，宿主显示纯文本，并将精确匹配的变化收进可展开的明细。返回 `null` 或抛错时，宿主继续显示原始变化。多个绑定插件注册时，采用第一个适用于该楼的摘要。
+
+已有 `tavern.registerPlayerAction({ name, prepare })` 可选传入同步的 `receiptPaths({ data })`，返回所需的 `/stat_data/…` 指针数组。宿主从所查看楼层的结算快照读取每个指针的可见标量，并只向同一行动所属插件提供 `playerAction: { name, values }`，其中 `values` 以指针为键。回调可能先收到变化，随后再收到行动投影。旧收据、失败结算或权限不足时，`playerAction` 可能缺省。
+
 ## `registerGameModeView({ name, render, presentation?, lobby? })`
 
 为宿主侧 `gameMode` 注册玩法界面，两端插件归属和 `name` 必须一致。注册随插件卸载撤销。
@@ -14,9 +33,40 @@
 - `presentation: 'stage'` 另需 `stage: { scene(props), hud?(props) }`，让玩法借用舞台（见下文「舞台借用」）；舞台不可用时与 `'page'` 完全相同，`render` 仍是页面视图。缺少 `stage.scene` 函数或 `stage.hud` 不是函数时注册直接报错。
 - 可选 `lobby({ busy, start })` 返回开局大厅，调用 `start(input?)` 创建本局；不传参数时服务端 `create` 收到的 `input` 为 `null`，传入可序列化 JSON 参数时会原样透传给服务端 `create({ input })`。卡想跳过大厅、新开一局就开玩（舞台开着时直接在舞台上开局），在人物卡里声明 `dsh_tavern.gameMode`（内置 Skill `create-dsh-card` 的 `references/format-and-stage.md`「新游戏直接开玩法」）；这时大厅只在开局失败时出现，带着报错让玩家重试。若玩法正在进行跨插件 `gameModeHandoff` 交接或被 `reserve()` / `deferAutoStart: true` 抑制自动启动，前端不会抢先触发自动 `create(null)`。
 - `render({ gameId, data, revision, busy, paused, error, resume, advance, page, foreground, Avatar })` 返回 React 元素。`data` 仅为服务端 `project` 的玩家可见投影；`page` 表示独立页面，`foreground` 表示原生正文投射模式。`Avatar({ name, size? })` 画这个名字在聊天里的头像（本卡人物，以及下文「舞台借用」从素材库借来的人物），认不出时是人形剪影，舞台关着时页面也有头像。
-- `advance(input)` 提交结构化行动，成功返回 true，失败返回 false。自动推进应尊重 busy、paused、error，按 revision 去重；`resume()` 清除错误并恢复推进。
+- `advance(input)` 提交结构化行动，成功返回 true，失败返回 false。返回 true 时宿主已采用这一步之后的局面，下一次渲染的 `revision`、`data` 就是新的，不用等下一次读取；按回执放开已答的回合不会再把它交回来。自动推进应尊重 busy、paused、error，按 revision 去重；`resume()` 清除错误并恢复推进。
 
-宿主提供停止、回退和撤销回退控件；停止、失败或回退后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
+正文内界面由宿主放置停止、回退和撤销回退控件。独立页面的 `render` 可接收 `GameControls`，包括 `presentation: 'stage'` 回退到独立页面时。插件决定是否渲染组件以及放置位置，宿主负责当前局的操作和按钮禁用状态。旧宿主可能不提供该组件，直接检查 `typeof GameControls === 'function'`，缺少时隐藏入口或显示自己的备用控件。
+
+```js
+function PageView({ GameControls }) {
+  return typeof GameControls === 'function' ? React.createElement(GameControls) : null
+}
+```
+
+回退和撤销回退成功后，`render` 收到更新的 `data` 和 `revision`。停止、失败或回退后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
+
+### 独立页面的宿主面板
+
+`presentation: 'page'` 的 `render` 可选接收 `hostPanels` 和 `openHostPanel`。`hostPanels` 是当前局可用的只读清单，条目为 `{ id, title, mode: 'readonly' }`。清单可随着玩法推进、回退或调试视图设置变化。浏览器 API 版本仍为 13，直接检查这两个 props。旧宿主可省略它们。
+
+`openHostPanel(id, { gameId, trigger? })` 返回布尔值。传入此次 `render` 的 `gameId`，可用 `trigger` 指定页内触发按钮（`HTMLElement`）。宿主在独立页面上方打开面板并处理滚动、焦点与 Esc，关闭后恢复到触发元素。页面原有输入与场景保持挂载。过时回调、其他局、清单之外的面板或不可用的页面返回 `false`。原来的 `ctx.tavernUi.openPanel` 仍打开原生侧栏。
+
+提交行动、回退等玩法状态变更后，宿主重新读取当前节点。等待期间收起面板，清单在新视图到达后更新。当前节点上的临时进度持续更新，面板可继续查看。
+
+页面若自行在 `window` 或 `document` 注册全局快捷键，在处理按键前检查可选的 `isHostPanelOpen?.()`。返回 `true` 时跳过该玩法的快捷键，让面板处理按键。此方法直接读取本页弹层状态，可由已注册的捕获阶段监听器调用。宿主原有 Tab、Esc 和焦点行为照常。
+
+```js
+function PagePanelButtons({ gameId, hostPanels, openHostPanel }) {
+  if (!Array.isArray(hostPanels) || typeof openHostPanel !== 'function') return null
+  return hostPanels.map(({ id, title }) => React.createElement('button', {
+    key: id,
+    type: 'button',
+    onClick: event => openHostPanel(id, { gameId, trigger: event.currentTarget }),
+  }, title))
+}
+```
+
+当前试点为 `dsh-tavern:game-subagents`（子代理）。启用酒馆的「调试视图」且当前玩法节点已有接纳的角色连续会话时提供入口。宿主只展示本局原生子代理目录中与当前节点历史匹配的角色名称和状态。舞台（含其独立页面回退）、正文内界面和开局大厅沿用各自的接口。
 
 宿主注册、成员代理与存档契约见[玩法 API](plugin-api-game.md)。
 
@@ -46,7 +96,7 @@ ctx.tavernUi.registerGameModeView({
 
 只要这一局没有舞台在消费借用，就渲染 `render` 页面视图，与 `presentation: 'page'` 相同。这包括：玩家关闭舞台（模组四态开关或本卡设置）、舞台未加载、舞台出错、片段导出。`scene()` 抛错时同样回到页面视图，并显示错误。不用舞台的卡不会加载舞台代码。
 
-舞台能演这一局（已加载、本卡舞台开着）时，玩家从舞台退回对话也仍算舞台在消费：对话里不弹页面视图，开场楼层显示「回到舞台」，点了回到舞台上的这一局。
+舞台能演这一局（已加载、本卡舞台开着）时，玩家从舞台退回对话也仍算舞台在消费：对话里不弹页面视图，开场楼层是卡的开场面板（卡封面、卡名、开场白、「回到舞台」按钮，`creator_notes` 非空时可展开「阅读介绍」，按 Markdown 渲染），点按钮回到舞台上的这一局。面板只读卡的标准字段，卡不用另外声明。
 
 **跟这一局的导演**：玩法注册时声明了 `director: true`（见 plugin-api-game.md）的局，每个节点的新台词由舞台导演导一遍，借用时**卡给了就以卡为准，卡没给才跟导演**：不写 `background`（场景和每句都没写）就是导演选的背景和时段，不写 `actors` 就站导演的在场人物（按导演的顺序；写了 `actors`，哪怕是 `[]`，就以卡为准），本卡人物穿导演给的服装；不写 `music`、`look`、`screen` 就是导演的音乐、滤镜和持续画面效果；天气卡不能写，跟导演。台词、HUD、`checks`、`marks`、`beat`、`sfx` 不变。导演还没导完第一个节点时，和没声明一样。
 **`scene(props)` → `StageScene | null`**
@@ -136,7 +186,7 @@ ctx.tavernUi.registerGameModeView({
 
 **卡页面读写玩法**
 
-本卡的卡页面（`extensions.dsh_tavern.pages`，含皮肤、素材、音效、浮起提示和整屏外框）在玩法借用舞台时也能读写这一局：`DshCardPage.game()` 返回 `{key, revision, busy, data}`，`data` 就是 `hud` 收到的那份 `data`（同一份 `project()` 投影，不另投影）；`onGame(fn)` 在 `revision` 或 `busy` 变化时调用；`advance(input)` 就是 `hud` 的 `advance`，走同一个插件 `advance` 与同一处校验，不同的是它在拒绝时让 Promise 失败、报错就是插件抛出的原因（`busy` 时也拒绝），面板上同样显示这条错误。卡页面与 `hud` 权限相同；插件 `advance` 里的校验是唯一一处，卡页面和舞台都不重复。正文模式、未借用时 `game()` 为 `null`；皮肤的演出页没有这三个方法。接口见舞台 Skill 的 `references/page-contract.md`「读写玩法」。
+本卡的卡页面（`extensions.dsh_tavern.pages`，含皮肤、素材、音效、浮起提示和整屏外框）在玩法借用舞台时也能读写这一局：`DshCardPage.game()` 返回 `{key, revision, busy, data}`，`data` 就是 `hud` 收到的那份 `data`（同一份 `project()` 投影，不另投影）；`onGame(fn)` 在 `revision` 或 `busy` 变化时调用；`advance(input)` 就是 `hud` 的 `advance`，走同一个插件 `advance` 与同一处校验，不同的是它在拒绝时让 Promise 失败、报错就是插件抛出的原因（`busy` 时也拒绝），面板上同样显示这条错误；成功时 Promise 兑现前 `game()` 已是这一步之后的局面（`onGame` 也已收到）。卡页面与 `hud` 权限相同；插件 `advance` 里的校验是唯一一处，卡页面和舞台都不重复。正文模式、未借用时 `game()` 为 `null`；皮肤的演出页没有这三个方法。接口见舞台 Skill 的 `references/page-contract.md`「读写玩法」。
 
 面板区域位于顶栏与文本框之间，在皮肤的主题作用域内（`data-device` 标在容器上）。卡的样式**只用 `--gal-ui-*` 令牌**（如 `--gal-ui-ink`、`--gal-ui-muted`、`--gal-ui-surface`、`--gal-ui-surface-2`、`--gal-ui-line`、`--gal-ui-accent`、`--gal-ui-accent-ink`、`--gal-ui-radius`、`--gal-ui-font`、`--gal-ui-shadow`、`--gal-ui-focus`），这样换皮肤自动跟着变。容器是 `pointer-events: none`，点击会穿透到舞台；卡自己的按钮等可交互元素要设回 `pointer-events: auto`。`hud` 抛错时面板显示「玩法面板出错了，舞台仍可继续」，舞台照常运行。
 
@@ -419,6 +469,12 @@ ctx.tavernUi.registerComposerTool({
 - 状态（已启用、正在跑、出错）用图标本身表达：加个小圆点或换图标，不要再展开成一行文字。
 - 活动面板展开时宿主要把这一行收起来（`hidden`），所以承载的功能要能在别处完整操作；点击后用 `openPanel()` 打开完整界面。
 - 宿主版本低于第 10 版时这个方法是 `undefined`：插件应退回 `registerComposerSlot`，不要直接调用。
+
+## `submitAction({ gameId, name, payload, requestId })`
+
+配合同一插件在服务端注册的 `registerPlayerAction` 使用。旧版没有此方法时禁用确认按钮。展示预览时记录本局的 `turn` 和 `textVersion`，确认时随选择一起放入 `payload`。每次确认生成唯一 `requestId`，等待期间禁用重复提交。取消预览不调用此接口。
+
+Promise 在玩家输入、正文与行动一起保存后返回 `{ ok: true, requestId, text, data }`。后台结算另行完成，用 `watchTurnState` 观察。断线或超时用相同请求号和原参数重试，已提交的行动直接返回原结果。版本过期时刷新预览并重新确认。正文已保存但后台失败时只重试结算。已提交的行动输入不能改写，要更换行动请先回退。
 
 ## `setInput({ gameId, text })`、`submitInput({ gameId, text })`（第 2 版）
 

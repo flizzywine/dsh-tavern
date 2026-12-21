@@ -3,6 +3,7 @@ import { createWriteStream, existsSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readZipEntries } from './zip-entries.js'
 import { openZipFile } from './zip-file.js'
 import { DISABLED_FILE, readEnabledBindings, RESTART_FILE, scanUserPlugins, STATUS_FILE, userPluginPaths } from './user-plugins.js'
@@ -81,8 +82,17 @@ async function fetchOk(fetchImpl, url, accept, signal, host = 'GitHub') {
   return response
 }
 
-// 分支名里可能带 '/'，jsDelivr 把 @ 后面的整段当 ref，编码后仍指向同一个分支或标签。
-const jsdelivrVersion = source => encodeURIComponent(source.ref ? String(source.ref) : 'HEAD')
+async function defaultBranchCommit(source, fetchImpl, timeoutMs) {
+  try {
+    return await withDeadline(async signal => {
+      const url = `https://api.github.com/repos/${source.owner}/${source.repo}/commits?per_page=1`
+      const response = await fetchOk(fetchImpl, url, 'application/vnd.github+json', signal)
+      if (!response.ok) return null
+      const [commit] = await response.json()
+      return /^[a-f0-9]{40}$/i.test(commit?.sha) ? commit.sha : null
+    }, Math.min(timeoutMs, 5000), '读取 GitHub 默认分支提交超时')
+  } catch { return null }
+}
 
 // 单个文件的超时不能盖掉整段的截止时间：谁先到都算失败。
 function fileSignal(signal) {
@@ -150,7 +160,12 @@ async function githubArchive(source, { fetchImpl, timeoutMs, file }) {
       for await (const chunk of pluginZipChunks(response)) chunks.push(chunk)
       return Buffer.concat(chunks)
     }, timeoutMs, '下载插件超时（仓库压缩包一直没下载完）', { timeout: true })
-    const content = file ? { archive: await openPluginArchive(file) } : { files: readZipEntries(bytes, { label: '插件 ZIP', fail, ...PLUGIN_ZIP_LIMITS }) }
+    const content = file
+      ? { archive: await openPluginArchive(file).catch(error => {
+        if (error.code === 'TAVERN_PLUGIN_INSTALL') invalidGithubPackage(label, error)
+        throw error
+      }) }
+      : { files: readZipEntries(bytes, { label: '插件 ZIP', fail, ...PLUGIN_ZIP_LIMITS }) }
     return { ...content, ref: ref || 'HEAD', label, warning }
   } catch (error) {
     // 换线路时也要把「为什么没装成 Release」带上，不然回退成功后解释就没了。
@@ -161,14 +176,22 @@ async function githubArchive(source, { fetchImpl, timeoutMs, file }) {
 
 /**
  * 备用线路：GitHub 连不上（国内网络常见只封 github.com）时改从 jsDelivr 拉同一份代码。
- * 版本用 @HEAD（jsDelivr 会解析成默认分支的最新提交）或地址里写死的分支/标签。
+ * 默认分支尽量用同一个提交读取清单和文件；显式 ref 原样传递。
+ * GitHub API 也不可达时，保留 @HEAD 回退，但 CDN 上的别名可能滞后。
  */
 async function jsdelivrArchive(source, { fetchImpl, timeoutMs }) {
-  const version = jsdelivrVersion(source)
-  const specifier = source.ref ? String(source.ref) : 'HEAD'
-  const prefix = `${JSDELIVR_CDN}/${source.owner}/${source.repo}@${version}`
+  const repo = source.owner + '/' + source.repo
+  const requested = source.ref || 'HEAD'
+  const commit = source.ref ? null : await defaultBranchCommit(source, fetchImpl, timeoutMs)
   return withDeadline(async signal => {
-    const listing = await fetchOk(fetchImpl, `${JSDELIVR_API}/${source.owner}/${source.repo}@${version}?structure=flat`, 'application/json', signal, 'jsDelivr')
+    // 分支名可能含有 '/'，编码后仍指向同一个分支。
+    const list = ref => fetchOk(fetchImpl, `${JSDELIVR_API}/${repo}@${encodeURIComponent(ref)}?structure=flat`, 'application/json', signal, 'jsDelivr')
+    let specifier = commit || requested
+    let listing = await list(specifier)
+    if (commit && listing.status === 404) {
+      specifier = requested
+      listing = await list(specifier)
+    }
     if (listing.status === 404) fail('jsDelivr 上找不到 ' + source.owner + '/' + source.repo + '@' + specifier + '，可能仓库不存在或是私有的')
     if (!listing.ok) fail('读取 jsDelivr 文件列表失败（HTTP ' + listing.status + '）')
     let payload
@@ -185,6 +208,7 @@ async function jsdelivrArchive(source, { fetchImpl, timeoutMs }) {
     }
     if (total > JSDELIVR_MAX_TOTAL) fail('插件超过 150 MB，jsDelivr 下载不合适，请下载 ZIP 后上传')
     const files = new Map()
+    const prefix = `${JSDELIVR_CDN}/${repo}@${encodeURIComponent(specifier)}`
     let next = 0
     const worker = async () => {
       while (next < wanted.length) {
@@ -223,8 +247,13 @@ export async function downloadGithubPlugin(source, { fetchImpl = fetch, timeoutM
   }
   // GitHub 那边「连不上」的说明和这里的「已改用 jsDelivr」是同一件事，别在一句话里说两遍。
   const earlier = primary.warning && primary.warning.includes('连不上 GitHub') ? '' : primary.warning
-  const notes = [earlier, '连不上 GitHub，已改用 jsDelivr（' + fallback.ref + '）'].filter(Boolean)
+  const freshness = /^[a-f0-9]{40}$/i.test(fallback.ref) ? '' : '无法确认 jsDelivr 上的引用是否为最新'
+  const notes = [earlier, '连不上 GitHub，已改用 jsDelivr（' + fallback.ref + '）', freshness].filter(Boolean)
   return { ...fallback, warning: notes.join('；') }
+}
+
+function invalidGithubPackage(label, error) {
+  fail(label + ' 的插件包无法安装：' + error.message + '。请从仓库或 Release 下载 ZIP 后上传，确认 ZIP 包含完整插件文件')
 }
 
 function hostEntryOf(pkg) {
@@ -298,24 +327,35 @@ async function openPluginArchive(file) {
   } catch (error) { await zip.close(); throw error }
 }
 
-// Inspect both host and worker modules without evaluating code from a candidate release.
-async function bundledRuntimeImports(archive) {
+// Inspect the relative static import and re-export graph without evaluating plugin code.
+async function runtimeImports(archive, entries, { strict = true } = {}) {
+  const root = '/tavern-plugin'
   const checked = new Set()
-  async function visit(file) {
+  async function visit(file, importer) {
     if (checked.has(file)) return
-    if (!archive.files.has(file)) fail('插件发布包缺少 ' + file)
+    if (!archive.files.has(file)) fail('插件包缺少 ' + file + (importer ? '（由 ' + importer + ' 导入）' : ''))
     checked.add(file)
     if (!/\.m?js$/.test(file)) return
-    const bytes = await archive.readFile(file)
-    const { body } = parse(bytes.toString('utf8'), { ecmaVersion: 'latest', sourceType: 'module' })
+    const bytes = archive.readFile
+      ? await archive.readFile(file, strict ? undefined : PLUGIN_ZIP_LIMITS.maxExpandedBytes)
+      : archive.files.get(file)
+    let body
+    try { ({ body } = parse(bytes.toString('utf8'), { ecmaVersion: 'latest', sourceType: 'module' })) }
+    catch (error) {
+      // Third-party plugins can use CommonJS or syntax outside the bundled JS parser.
+      if (!(error instanceof SyntaxError)) throw error
+      if (!strict) return
+      fail('插件发布包模块语法无效：' + file + '（' + error.message + '）')
+    }
+    const parent = pathToFileURL(root + '/' + file, { windows: false })
     for (const statement of body) {
       const specifier = statement.source?.value
       if (typeof specifier !== 'string' || !/^\.\.?\//.test(specifier)) continue
-      await visit(path.posix.join(path.posix.dirname(file), specifier))
+      const dependency = fileURLToPath(new URL(specifier, parent), { windows: false })
+      await visit(path.posix.relative(root, dependency), file)
     }
   }
-  await visit(path.posix.normalize(hostEntryOf(archive.pkg)))
-  await visit('lib/worker.mjs')
+  for (const entry of entries) await visit(path.posix.normalize(entry))
   return [...checked].sort()
 }
 
@@ -387,7 +427,7 @@ export function createUserPluginInstaller({ dataRoot, fetchImpl = fetch, now = (
             for await (const chunk of await open()) hash.update(chunk)
             if (hash.digest('hex') !== expected) fail('插件运行文件 SHA-256 校验失败：' + name)
           }
-          archive.runtimeImports = await bundledRuntimeImports(archive)
+          archive.runtimeImports = await runtimeImports(archive, [hostEntryOf(archive.pkg), 'lib/worker.mjs'])
         }
         archive.files.delete(CARD_MARKER)
         return await use(archive)
@@ -504,13 +544,20 @@ export function createUserPluginInstaller({ dataRoot, fetchImpl = fetch, now = (
   async function installGithub(source) {
     return temporaryArchive(async file => {
       const downloaded = await downloadGithubPlugin(source, { fetchImpl, timeoutMs: archiveTimeoutMs, file })
-      const archive = downloaded.archive || readPluginFiles(downloaded.files)
+      let archive = downloaded.archive
       try {
+        try {
+          archive ??= readPluginFiles(downloaded.files)
+          await runtimeImports(archive, [hostEntryOf(archive.pkg)], { strict: false })
+        } catch (error) {
+          if (error.code === 'TAVERN_PLUGIN_INSTALL') invalidGithubPackage(downloaded.label, error)
+          throw error
+        }
         return await place(archive, {
           kind: 'github', repo: source.owner + '/' + source.repo, ref: source.ref,
           resolved: downloaded.label, warning: downloaded.warning,
         }, source.repo)
-      } finally { await archive.close?.() }
+      } finally { await archive?.close?.() }
     })
   }
 

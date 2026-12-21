@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "contentSlotExemptIds": [
+    "stage-themes",
+    "phone-view",
+    "mod-stage-css",
+    "external-plugins"
+  ],
+  "totals": {
+    "important": 1392,
+    "hardcodedColors": 1066,
+    "highZIndex": 0
+  },
+  "cssFiles": {
+    "tavern-plugin/lib/client-assets/layered-sprite.css": {
+      "important": 0,
+      "hardcodedColors": 0,
+      "highZIndex": 0
+    },
+    "tavern-plugin/lib/client-assets/mod-config.css": {
+      "important": 0,
+      "hardcodedColors": 0,
+      "highZIndex": 0
+    },
+    "tavern-plugin/lib/client-assets/tavern.css": {
+      "important": 383,
+      "hardcodedColors": 561,
+      "highZIndex": 0
+    },
+    "tavern-plugin/lib/client-assets/theme.css": {
+      "important": 63,
+      "hardcodedColors": 298,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css": {
+      "important": 363,
+      "hardcodedColors": 99,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-dream-skin/src/bloom-appearance.css": {
+      "important": 0,
+      "hardcodedColors": 0,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-dream-skin/src/font-picker.css": {
+      "important": 0,
+      "hardcodedColors": 2,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-tavern-stage/src/client/source-widgets.css": {
+      "important": 1,
+      "hardcodedColors": 0,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-tavern/assets/achievement-art.css": {
+      "important": 0,
+      "hardcodedColors": 51,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/base.css.ts": {
+      "important": 9,
+      "hardcodedColors": 10,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/compat.css.ts": {
+      "important": 38,
+      "hardcodedColors": 8,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/layout.css.ts": {
+      "important": 464,
+      "hardcodedColors": 19,
+      "highZIndex": 0
+    },
+    "tavern-plugin/packages/dsh-web-mobile/src/client/styles/misc.css.ts": {
+      "important": 71,
+      "hardcodedColors": 18,
+      "highZIndex": 0
+    }
+  },
+  "tokenPrefixes": [
+    "--accent",
+    "--am",
+    "--ap",
+    "--bg",
+    "--bgm",
+    "--border",
+    "--bubble",
+    "--chip",
+    "--damper",
+    "--detail",
+    "--dsh-bloom",
+    "--dsh-card",
+    "--dsh-composer",
+    "--dsh-context",
+    "--dsh-ctx",
+    "--dsh-dockkit",
+    "--dsh-frame",
+    "--dsh-motion",
+    "--dsh-play",
+    "--dsh-safe",
+    "--dsh-tab",
+    "--dsh-tavern",
+    "--dsh-theme",
+    "--dsh-ui",
+    "--dsh-wbl",
+    "--dsh-z",
+    "--dsha",
+    "--dsw",
+    "--dti",
+    "--emotion",
+    "--fk",
+    "--font",
+    "--fork",
+    "--gen",
+    "--glass",
+    "--icon",
+    "--lamp",
+    "--live",
+    "--mobile",
+    "--on",
+    "--r",
+    "--raised",
+    "--ratio",
+    "--roll",
+    "--s",
+    "--sidebar",
+    "--stage",
+    "--stop",
+    "--story",
+    "--text",
+    "--tile",
+    "--voice",
+    "--warm",
+    "--wbl",
+    "--white"
+  ],
+  "hostSlotBypasses": {
+    "tavern-plugin/packages/dsh-tavern/client.js": [
+      "slots.register"
+    ]
+  },
+  "mutationObservers": {
+    "mods": 1,
+    "packages/dsh-tavern-stage": 10,
+    "packages/dsh-web-mobile": 12,
+    "packages/other": 3,
+    "src/client": 18
+  }
+}

@@ -250,8 +250,14 @@ export function createDurableTaskMailbox(options = {}) {
   }
 
   // startedBefore: when this process started; a task begun since then is live, not left over by a restart.
-  async function recover(chatId, { startedBefore } = {}) {
+  async function recover(chatId, { startedBefore, prefetchedState } = {}) {
     const leftOver = task => str(task?.status) === 'running' && !(Number(startedBefore) > 0 && Number(task.createdAt) >= Number(startedBefore))
+    if (prefetchedState && !mutationTails.has(str(chatId))) {
+      const mailbox = mailboxOf(prefetchedState)
+      if (!Object.values(mailbox.tasks).some(leftOver)) {
+        return { mailboxVersion: mailbox.version, tasks: Object.values(mailbox.tasks).map(publicTask) }
+      }
+    }
     return await serialize(chatId, async function () {
       if (store.readState) {
         const state = await store.readState(chatId)

@@ -1,6 +1,7 @@
 import { sceneSaveKeyMap } from './scene-save.js'
 import { computeSceneTarget } from './scene-illustration.js'
 import { rebindImportedStage } from './stage-import-rebind.js'
+import { checkpointCompletionRevisions } from './story-checkpoint-revisions.js'
 
 export function assertImportableSave(save) {
   const states = [save.chat, ...save.revisions.map(item => item.state)]
@@ -46,7 +47,8 @@ export function createGameSaveImportContent(save, { chatId, sessionId, cardPath,
     const next = renameJson(state)
     next.id = chatId; next.sessionId = sessionId; next.cardPath = cardPath
     // Background agents, candidates and undo points name the source install's sessions.
-    for (const key of ['forkedFrom', 'regenRecovery', 'regenInProgress', 'rollbackUndo', 'backgroundHistoryIds', 'candidateAgent']) delete next[key]
+    for (const key of ['forkedFrom', 'regenRecovery', 'regenInProgress', 'rollbackUndo', 'backgroundHistoryIds', 'candidateAgent',
+      'retiredForegroundSessionIds', 'retiredForegroundOwner', 'contextCompaction']) delete next[key]
     if (['pending', 'running', 'waiting-runtime'].includes(next.settleStatus)) next.settleStatus = 'idle'
     const scrub = value => {
       if (Array.isArray(value)) { value.forEach(scrub); return }
@@ -61,16 +63,13 @@ export function createGameSaveImportContent(save, { chatId, sessionId, cardPath,
     // A completion may point at this very state. Import owns the new chat and
     // writes one revision at a time, so the state being prepared is next.
     const sourceRevision = revision ?? state._storageRevision
-    const forkRevision = value => {
-      const target = Number(value)
-      if (!Number.isSafeInteger(target) || target <= 0) return undefined
+    const forkRevision = target => {
       return target === sourceRevision ? latestRevision + 1 : revisionMap.get(target)
     }
     for (const checkpoint of next.timeline?.checkpoints || []) {
       const beforeRevision = revisionMap.get(Number(checkpoint.beforeRevision))
       if (beforeRevision === undefined) continue
-      const round = next.timeline.operations?.[checkpoint.operationId]
-      const afterRevision = forkRevision(round?.settledRevision) ?? forkRevision(checkpoint.afterRevision)
+      const afterRevision = checkpointCompletionRevisions(next.timeline, checkpoint).map(forkRevision).find(value => value !== undefined)
       const mapped = { ...checkpoint, beforeRevision }
       if (afterRevision === undefined) delete mapped.afterRevision
       else mapped.afterRevision = afterRevision

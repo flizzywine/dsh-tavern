@@ -105,7 +105,7 @@ async function writeDurableFile(target, content) {
  */
 export async function inspectConversationFormat({ root, chatId, details = true }) {
   const dir = conversationDir(root, chatId)
-  const promotion = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
+  const promotion = createDurableFilePromotion()
   const raw = await promotion.read(path.join(dir, 'head.json'))
   if (raw === undefined) return { status: 'missing', format: null }
   const pointer = JSON.parse(raw)
@@ -143,7 +143,7 @@ export async function migrateConversationToSqlite({
   onProgress = () => {},
 } = {}) {
   const dir = conversationDir(root, chatId)
-  const promotion = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
+  const promotion = createDurableFilePromotion()
   const headPath = path.join(dir, 'head.json')
   const rawPointer = await promotion.read(headPath)
   if (rawPointer === undefined) return { status: 'missing', chatId }
@@ -321,7 +321,7 @@ export async function exportConversationToFormat2({
   onProgress = () => {},
 } = {}) {
   const sourceDir = conversationDir(root, chatId)
-  const promotion = createDurableFilePromotion({ writeLockStaleMs: Number.MAX_SAFE_INTEGER })
+  const promotion = createDurableFilePromotion()
   const rawPointer = await promotion.read(path.join(sourceDir, 'head.json'))
   if (rawPointer === undefined) return { status: 'missing', chatId }
   const pointer = JSON.parse(rawPointer)

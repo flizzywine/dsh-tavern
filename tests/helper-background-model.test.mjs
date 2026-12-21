@@ -6,6 +6,67 @@ import { JSDOM } from 'jsdom'
 
 const source = await readFile(new URL('../tavern-plugin/src/client/helper-model.js', import.meta.url), 'utf8')
 const install = vm.runInNewContext(source + '; installTavernBackgroundModel', { URL, Object, Promise, JSON, Proxy, WeakSet })
+const retainHost = vm.runInNewContext(source + '; retainTavernHostModelFields')
+
+test('legacy model fields use one host observer while card frames are mounted', async () => {
+  const { window } = new JSDOM('<body><iframe></iframe><iframe></iframe></body>')
+  const frames = Array.from(window.document.querySelectorAll('iframe'))
+  const Observer = window.MutationObserver
+  let watching = 0
+  window.MutationObserver = class extends Observer {
+    observe(...args) { super.observe(...args); watching++ }
+    disconnect() { super.disconnect(); watching-- }
+  }
+  function addForm(document) {
+    const form = document.createElement('div')
+    form.innerHTML = '<label><select id="yq-api-model"></select></label><button id="yq-api-copy-chat"></button><button class="feature-switch"></button>'
+    document.body.append(form)
+    return form
+  }
+  function assertAdapted(form) {
+    assert.equal(form.querySelector('select').value, '本局后台模型')
+    assert.equal(form.querySelector('label').hidden, true)
+    assert.equal(form.querySelector('#yq-api-copy-chat').hidden, true)
+    assert.equal(form.querySelector('.feature-switch').hidden, false)
+  }
+  try {
+    const initial = addForm(window.document)
+    const [first, second] = frames.map(frame => {
+      install({ window: frame.contentWindow })
+      return retainHost(window)
+    })
+    assert.equal(watching, 1)
+    assertAdapted(initial)
+    const firstWindow = frames[0].contentWindow
+    const local = addForm(firstWindow.document)
+    await Promise.resolve()
+    assertAdapted(local)
+    firstWindow.dispatchEvent(new firstWindow.Event('pagehide'))
+    const afterPagehide = addForm(firstWindow.document)
+    await Promise.resolve()
+    assert.equal(afterPagehide.querySelector('label').hidden, false)
+    frames[0].remove()
+    first()
+    assert.equal(watching, 1)
+
+    initial.remove()
+    const late = addForm(window.document)
+    await Promise.resolve()
+    assertAdapted(late)
+    second()
+    frames[1].remove()
+    assert.equal(watching, 0)
+    late.remove()
+    const afterUnmount = addForm(window.document)
+    await Promise.resolve()
+    assert.equal(afterUnmount.querySelector('label').hidden, false)
+    const reopened = retainHost(window)
+    assertAdapted(afterUnmount)
+    assert.equal(watching, 1)
+    reopened()
+    assert.equal(watching, 0)
+  } finally { window.close() }
+})
 
 test('MVU settings expose the usable host proxy without persisting its adapter credential', async () => {
   const calls=[]

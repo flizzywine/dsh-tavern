@@ -51,6 +51,9 @@ fs.promises.link = async function link(src, dest) {
   try { return await original.promisesLink(src, dest); }
   catch (error) { if (!LINK_DENIED.has(error.code)) throw error; return linkFallback(src, dest); }
 };
+// The Tavern save upgrader needs strict no-replace publication even when
+// other Android callers still depend on the compatibility fallback.
+Object.defineProperty(fs.promises.link, Symbol.for('dsh-tavern.android.native-link'), { value: original.promisesLink });
 fs.link = function link(src, dest, callback) {
   original.link(src, dest, (error) => {
     if (!error || !LINK_DENIED.has(error.code)) return callback(error);

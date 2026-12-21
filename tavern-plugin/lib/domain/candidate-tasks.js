@@ -199,9 +199,16 @@ export function createCandidateTasks({ chats, generator, backgroundTasks, sessio
     return { operationId: prepared.operationId, basedOn: prepared.basedOn }
   }
 
-  async function recover(chatIds, options) {
-    for (const chatId of chatIds) {
-      const recovered = await taskMailbox.recover(chatId, options)
+  async function recover(chatIds, options = {}) {
+    const { prefetched, shouldYield, isCancelled, ...mailboxOptions } = options || {}
+    for (const chatId of chatIds || []) {
+      if (isCancelled?.()) return
+      if (shouldYield?.()) {
+        await new Promise(resolve => { const t = setTimeout(resolve, 60); t.unref?.() })
+        if (isCancelled?.()) return
+      }
+      const cached = prefetched?.get?.(chatId)
+      const recovered = await taskMailbox.recover(chatId, cached ? { ...mailboxOptions, prefetchedState: cached } : mailboxOptions)
       for (const task of recovered.tasks) {
         if (task.kind === 'candidate' && task.status === 'queued') scheduleCandidateTask(chatId, task)
       }

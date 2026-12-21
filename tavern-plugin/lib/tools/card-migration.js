@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { Worker } from 'node:worker_threads'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { normalizeResourcePath } from '../domain/file-resources.js'
 import { pluginManifestProblem } from '../domain/plugin-manifest.js'
@@ -49,6 +49,31 @@ function resolveUnderRoot(rootDir, relPath, label) {
     throw new Error(label + '超出工作区目录范围: ' + relPath)
   }
   return { clean, resolved }
+}
+
+// 入口 URL 上的时间戳不会传给子模块。每次打包用独立的模块缓存检查整棵依赖树。
+async function smokeTestPlugin(indexPath, pluginId, modeName) {
+  const worker = new Worker(new URL('./card-migration-worker.js', import.meta.url), {
+    workerData: { indexPath, pluginId, modeName },
+    execArgv: [],
+    stdout: true,
+  })
+  // card mcp 的 stdout 只传 JSON-RPC，Worker 不继承主线程的 console 重定向。
+  worker.stdout.pipe(process.stderr, { end: false })
+  let timer
+  try {
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('插件冒烟测试超过 15 秒')), 15000)
+      worker.on('message', message => {
+        if (message?.type === 'dshcard-smoke-passed') resolve(message.members)
+      })
+      worker.once('error', reject)
+      worker.once('exit', code => reject(new Error(`插件冒烟测试提前退出 (code=${code})`)))
+    })
+  } finally {
+    clearTimeout(timer)
+    await worker.terminate()
+  }
 }
 
 export function registerCardMigrationTools({ chatForSession, fileResources, readCardWorkspace, str, tools }) {
@@ -200,37 +225,8 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
         throw new Error('红线失败：client.js 必须返回 { name, inject: ["tavernUi"], apply(ctx) { const ui = ctx.tavernUi; ... } }（禁止使用 register(ui)）')
       }
 
-      // 3. 离线导入冒烟 + 红线自动断言（加时间戳防 ESM 缓存旧版本）
-      const modUrl = pathToFileURL(indexPath).href + '?v=' + Date.now()
-      const mod = await import(modUrl)
-      if (mod.name !== pluginId) throw new Error(`红线 1 失败：index.mjs export const name (${mod.name}) 与 ${pluginId} 不一致`)
-      let registeredGm = null
-      const members = []
-      mod.apply({
-        tavern: {
-          capabilities: { gameMode: true },
-          member: (m) => members.push(m),
-          gameMode: (g) => { registeredGm = g },
-        },
-      })
-      if (!registeredGm || registeredGm.name !== modeName) {
-        throw new Error(`gameMode 注册失败：期望 name="${modeName}"，实际 "${registeredGm?.name || '(未注册)'}"`)
-      }
-      if (members.some(m => (m.tools || []).some(t => t.name === 'speak'))) {
-        throw new Error('红线 3 失败：禁止注册 speak 工具，主演出 Agent 应直接输出叙事正文')
-      }
-      const advisor = members.find(m => m.name === 'choice-advisor')
-      if (advisor && !(advisor.tools || []).some(t => t.name === 'submit_choices')) {
-        throw new Error('红线失败：choice-advisor 必须通过 submit_choices 工具提交结构化候选项')
-      }
-
-      const created = await registeredGm.create()
-      if (!created || !created.state || !Array.isArray(created.state.history)) {
-        throw new Error('红线失败：create() 返回的 state 必须包含统一回合数组 state.history')
-      }
-      const projected = registeredGm.project({ state: created.state })
-      if (!projected || !projected.state) throw new Error('project() 返回异常')
-      JSON.stringify(projected) // 确保完全可序列化
+      // 3. 离线导入冒烟 + 红线自动断言
+      const members = await smokeTestPlugin(indexPath, pluginId, modeName)
 
       // 4. 自动继承原卡封面图与默认开场白
       const sourcePathRaw = str(args.sourceCard).trim() || str(chat.cardPath).trim()
@@ -317,7 +313,7 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
         bytes: zipBytes.length,
         gameMode: gmKey,
         hasCover: Boolean(coverEntry),
-        members: members.map(m => m.name),
+        members,
         entries: zipEntries.map(e => e.path),
         warnings,
       }

@@ -1,19 +1,40 @@
 import { existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
-import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, stopManagedMemoryBook, syncUserPlugins, watchUserPlugins } from './user-plugins.js'
+import { loaderReload, readPatchedUserPlugins, reconcileUserPluginsAtStartup, reloadUpdatedCardPlugins, stopManagedMemoryBook, syncUserPlugins, userPluginPaths, watchUserPlugins } from './user-plugins.js'
 
 export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, loader, fiber, appReady }) {
   const journalPath = path.join(dataRoot, 'card-plugin-update.journal.json')
+  const managedJournalPath = path.join(path.resolve(dataRoot), 'card-plugins', '.managed', 'journal.json')
+  const pluginsDir = userPluginPaths(dataRoot, dshHome).plugins
+  const castRoot = path.join(path.resolve(dataRoot), 'cast-assets')
   let writing = false
   let queued = Promise.resolve()
+  let lastSync = null
+  let lastDirFingerprint = ''
+
+  async function dirFingerprint() {
+    const [pStat, cStat] = await Promise.all([
+      stat(pluginsDir, { bigint: true }).catch(() => null),
+      stat(castRoot, { bigint: true }).catch(() => null),
+    ])
+    return `${pStat ? pStat.mtimeNs + ':' + pStat.ctimeNs : 'none'}|${cStat ? cStat.mtimeNs + ':' + cStat.ctimeNs : 'none'}`
+  }
 
   // Read the patch the host started with before refreshing it. Moved plugin
   // folders may need an explicit reload even after DSH sees the new patch.
   const loaded = await readPatchedUserPlugins({ dataRoot, dshHome })
   const reload = loaderReload(loader, fiber)
-  const syncPatch = beforePatch => syncUserPlugins({
-    dataRoot, dshHome, cardPaths, pending: () => writing || existsSync(journalPath), beforePatch,
-  })
+  const syncPatch = async beforePatch => {
+    const result = await syncUserPlugins({
+      dataRoot, dshHome, cardPaths, pending: () => writing || existsSync(journalPath), beforePatch,
+    })
+    if (result && !result.pending && !result.skipped) {
+      lastSync = result
+      lastDirFingerprint = await dirFingerprint().catch(() => '')
+    }
+    return result
+  }
 
   function enqueue(work) {
     const next = queued.catch(() => {}).then(() => work())
@@ -25,6 +46,21 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
     if (disabling) await stopManagedMemoryBook(loader, fiber, disabling)
     return syncPatch()
   })
+
+  // 切换会话时的轻量同步：若插件目录与 cast-assets 目录均未发生变化且已有成功快照，直接复用上次结果，
+  // 避免每次切会话都全量扫描卡片库与全部插件清单。
+  const syncIfChanged = async () => {
+    if (writing || existsSync(journalPath) || existsSync(managedJournalPath)) {
+      return { pending: true, plugins: [], problems: [] }
+    }
+    if (lastSync && !lastSync.pending && !lastSync.skipped) {
+      const currentFp = await dirFingerprint()
+      if (currentFp === lastDirFingerprint) {
+        return { ...lastSync, changed: false, cached: true }
+      }
+    }
+    return sync()
+  }
 
   async function reloadCommitted(names) {
     let runtime = { reloaded: [], restartRequired: names }
@@ -43,6 +79,7 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
   function commit(write, after) {
     return enqueue(async () => {
       writing = true
+      lastSync = null
       let committed
       try { committed = await write() } finally { writing = false }
       return after(committed, reloadCommitted)
@@ -63,12 +100,12 @@ export async function createCardPluginRuntime({ dataRoot, dshHome, cardPaths, lo
     })
     if (!firedSync) {
       const watch = () => watchUserPlugins({ dataRoot, dshHome, loaded, reload, sync })
-      return { journalPath, commit, sync, watch }
+      return { journalPath, commit, sync, syncIfChanged, watch }
     }
   } else {
     await runStartupSync()
   }
 
   const watch = () => watchUserPlugins({ dataRoot, dshHome, loaded, reload, sync })
-  return { journalPath, commit, sync, watch }
+  return { journalPath, commit, sync, syncIfChanged, watch }
 }

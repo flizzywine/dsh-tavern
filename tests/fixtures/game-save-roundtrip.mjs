@@ -25,11 +25,12 @@ try {
   const book = text => ({ view: { entries: [{ content: text, ref: 'entry:0' }] } })
   const opening = await books.capture({ worldBook: book('opening'), chat: { id: 'source' }, turn: 0 })
   const later = await books.capture({ worldBook: book('later'), chat: { id: 'source' }, turn: 1 })
+  const playerAction = { owner: 'shop', name: 'buy', requestId: 'order-1', text: '买茶', data: { price: 3 }, prompt: '已扣三元' }
   const unanswered = { role: 'user', text: '继续往前走' }
   const mvu = { enabled: true, owner: 'official', openingInitialization: { version: 2, status: 'pending' }, openingStartVariables: { level: 2 } }
   const chat = {
     id: 'source', sessionId: 'source-session', mode: 'story', cardPath: 'cards/hero.json', cardName: 'Hero',
-    messages: [bindSceneWorldbook({ role: 'assistant', turn: 1, text: 'Hello' }, later), unanswered],
+    messages: [bindSceneWorldbook({ role: 'assistant', turn: 1, text: 'Hello', playerAction }, later), unanswered],
     sceneOpeningWorldbook: opening, timeline: { checkpoints: [] }, mvu, settleStatus: 'pending'
   }
   const base = computeSceneTarget(chat, 1).key
@@ -59,6 +60,7 @@ try {
   const exported = await host.rpc('exportGameSave', { sessionId: imported.sessionId })
   const saved = readGameSave(Buffer.from(exported.base64, 'base64'))
   assert.deepEqual(saved.chat.messages, transferredSave.chat.messages)
+  assert.deepEqual(saved.chat.messages[0].playerAction, playerAction)
   assert.deepEqual(saved.chat.mvu, mvu)
   const newBase = computeSceneTarget(saved.chat, 1).key
   for (const slot of [0, 1, 5]) assert.ok(saved.scene.files.some(file => file.path === sceneSlotKey(newBase, slot) + '.json'))

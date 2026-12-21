@@ -170,11 +170,6 @@ test('a read of a broken log repairs it in place and then succeeds', needsHost, 
 
 // #247: replies older versions wrote after their step closed. The repair runs with the
 // installed session patch's catalog, which accepts Tavern's reply replacements.
-async function patchedCatalog() {
-  const { prepareExpandedPatch } = await import('../tavern-plugin/lib/domain/host-session-patch.js')
-  return (await prepareExpandedPatch(fileURLToPath(bootModule).split(path.sep + 'node_modules' + path.sep)[0])).catalog
-}
-
 function lateReplyLog(shape) {
   const model = { kind: 'model', provider: 'fixture', model: 'fixture' }
   const reply = (turn, step, id, text, source = model) => ({ turn, step, stream: [], message: { id, role: 'assistant', content: [{ type: 'text', text }], source } })

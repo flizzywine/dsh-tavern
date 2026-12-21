@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createPlayCardSnapshots, cardContentDigest } from '../tavern-plugin/lib/domain/play-card-snapshots.js'
 import { createPlayCardUpdate } from '../tavern-plugin/lib/domain/card-auto-reload.js'
 import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
+import { migrationsAtStart } from '../tavern-plugin/lib/domain/live-card-update.js'
 
 const oldChat = () => ({ id: 'chat', mode: 'story', messages: [{ text: '既有剧情' }], cardContextSnapshot: '旧前缀', cardContextSnapshotVersion: 5, _storageRevision: 7 })
 
@@ -82,4 +83,18 @@ test('卡片脚本仅写内嵌世界书时同步新条目和常驻前缀，保�
   card = { ...card, description: '修改人物设定' }
   assert.equal((await updates.status(structuredClone(saved))).autoReloading, true)
   assert.equal(jobs.length, 1)
+})
+
+test('a new game records the save migrations its card carries as done: its opening is already their result', async () => {
+  const plan = { id: 'flatten', operations: [{ op: 'move', from: '/特工/玩家', path: '/特工/{{user}}' }] }
+  const card = { name: '迁移', character_book: { entries: [] }, extensions: { dsh_tavern: { stateMigrations: [plan] } } }
+  const worldBooks = createWorldBookLibrary({ normalizePath: p => p, removeStandalone: async () => {},
+    cards: { read: async () => card }, resources: { bindingForCard: async () => ({ kind: 'default' }) } })
+  const api = createPlayCardSnapshots({ worldBooks, planner: { plan: async ({ worldBookContext }) => ({ text: worldBookContext }) },
+    readCard: async () => card, writeChat: async () => {} })
+  const chat = { id: 'new', mode: 'story', cardPath: 'cards/m.json', messages: [{ role: 'assistant', text: '开场' }] }
+  await api.prepare(chat, card)
+  assert.deepEqual(chat.cardStateMigrationIds, ['flatten'])
+  assert.deepEqual(chat.cardStateMigrationsAtStart, migrationsAtStart(card))
+  assert.deepEqual(api.libraryBoundStatus(chat, card).migrations, [], 'nothing pending for a game made on this card')
 })

@@ -5,11 +5,15 @@ import { pathToFileURL } from 'node:url'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import {
   buildMvuForegroundPolicy,
+  filterDirectoryEntriesForForeground,
+  isDirectoryHiddenFromForeground,
   isPathHiddenFromForeground,
   isUpdateHiddenFromForeground,
   validateForegroundHidden,
   validateForegroundVisible
 } from '../tavern-plugin/lib/domain/mvu-foreground-visibility.js'
+import { playToolNames, selectPlayTools } from '../tavern-plugin/lib/domain/play-request-policy.js'
+import { createTurnOrchestrator } from '../tavern-plugin/lib/domain/turn-orchestration.js'
 import {
   PROMPT_PROSE as DIRECTORY_PROSE,
   ensureSessionVariableDirectory,
@@ -585,28 +589,34 @@ test('plugin-api registerMvuController 支持 foregroundHidden 与 hideCodeUpdat
       try { ctx.tavern.registerMvuController({ hideCodeUpdatesFromForeground: 'yes' }) } catch (e) { errors.push(e) }
       try { ctx.tavern.registerMvuController({ hideAllUpdatesFromForeground: 'yes' }) } catch (e) { errors.push(e) }
       try { ctx.tavern.registerMvuController({ foregroundVariableUpdates: 'no' }) } catch (e) { errors.push(e) }
+      try { ctx.tavern.registerMvuController({ hideDirectoryFromForeground: 'yes' }) } catch (e) { errors.push(e) }
+      try { ctx.tavern.registerMvuController({ foregroundVariableDirectory: 'no' }) } catch (e) { errors.push(e) }
 
       ctx.tavern.registerMvuController({
         name: 'fg-guard',
         foregroundHidden: ['/stat_data/生理周期', '/关系/阶段好感上限', '/生理周期'],
         foregroundVisible: ['/stat_data/时空/当前时间', '/时空/当前时间'],
         hideCodeUpdatesFromForeground: false,
-        hideAllUpdatesFromForeground: true
+        hideAllUpdatesFromForeground: true,
+        hideDirectoryFromForeground: true
       })
       ctx.tavern.registerMvuController({
         name: 'fg-alias',
-        foregroundVariableUpdates: false
+        foregroundVariableUpdates: false,
+        foregroundVariableDirectory: false
       })
     }
   })
   await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(errors.length, 6)
+  assert.equal(errors.length, 8)
   assert.match(errors[0].message, /至少需要提供/)
   assert.match(errors[1].message, /foregroundHidden/)
   assert.match(errors[2].message, /foregroundVisible/)
   assert.match(errors[3].message, /布尔值/)
   assert.match(errors[4].message, /布尔值/)
   assert.match(errors[5].message, /布尔值/)
+  assert.match(errors[6].message, /布尔值/)
+  assert.match(errors[7].message, /布尔值/)
 
   const controllers = await api.mvuControllersFor('g1')
   assert.equal(controllers.length, 2)
@@ -616,8 +626,116 @@ test('plugin-api registerMvuController 支持 foregroundHidden 与 hideCodeUpdat
   assert.deepEqual(guardCtrl.foregroundVisible, ['/时空/当前时间'])
   assert.equal(guardCtrl.hideCodeUpdatesFromForeground, false)
   assert.equal(guardCtrl.hideAllUpdatesFromForeground, true)
+  assert.equal(guardCtrl.hideDirectoryFromForeground, true)
   assert.equal(aliasCtrl.hideAllUpdatesFromForeground, true)
+  assert.equal(aliasCtrl.hideDirectoryFromForeground, true)
 
   await fiber.dispose()
   assert.deepEqual(await api.mvuControllersFor('g1'), [])
+})
+
+test('hideDirectoryFromForeground: true（及 foregroundVariableDirectory: false）彻底关闭前台 <variable_directory> 与 tavern_read_variables，老卡默认不变', async () => {
+  const statData = {
+    时间: '周一 08:00',
+    关系: { 好感度: 30, 关系阶段: '初识' }
+  }
+  const chat = makeChat(statData)
+
+  for (const controllerOpt of [{ hideDirectoryFromForeground: true }, { foregroundVariableDirectory: false }]) {
+    const policy = buildMvuForegroundPolicy({ controllers: [controllerOpt] })
+    assert.ok(policy)
+    assert.equal(policy.hideDirectory, true)
+    assert.equal(isDirectoryHiddenFromForeground(policy), true)
+
+    // 1) New session does not freeze or emit <variable_directory>
+    const freshSession = createMemorySession('s-hide-dir-fresh')
+    assert.equal(ensureSessionVariableDirectory(freshSession, chat, policy), null)
+    assert.equal(sessionVariableDirectorySection(freshSession), null)
+    assert.deepEqual(sessionStablePrefixSections(freshSession, '', chat, policy), [])
+
+    // 2) Resumed session that previously froze <variable_directory> omits it when projected under hideDirectory
+    const resumedSession = createMemorySession('s-hide-dir-resumed')
+    ensureSessionVariableDirectory(resumedSession, chat, null)
+    const frozenDir = sessionVariableDirectorySection(resumedSession)
+    assert.ok(frozenDir)
+    assert.equal(projectVariableDirectorySection(frozenDir, chat, policy), null)
+    assert.equal(sessionStablePrefixSections(resumedSession, '', chat, policy).some(s => s.name === 'tavern:variable-directory'), false)
+    assert.equal(sessionStablePrefixSections(resumedSession, '', null, policy).some(s => s.name === 'tavern:variable-directory'), false)
+
+    // 3) Story-graph variable directory delta and directory entry filtering are also suppressed
+    assert.equal(formatVariableDirectoryDelta('第二幕', [{ path: '/关系/好感度', type: 'number' }], policy), '')
+    assert.deepEqual(filterDirectoryEntriesForForeground([{ path: '/关系/好感度', type: 'number' }], policy, statData), [])
+
+    // 4) Foreground request.tools hides tavern_read_variables via turnOrchestrator + selectPlayTools
+    const orchestrator = createTurnOrchestrator({
+      frameBuilder: { build: () => ({}) },
+      store: {
+        headerForSession: async () => ({
+          mode: 'story',
+          cardPath: '/cards/test.json',
+          usedModTools: [],
+          webSearchEnabled: false,
+          storyOutputToolCall: false,
+          disabledForegroundTools: []
+        })
+      },
+      mvuForegroundPolicyFor: async () => policy
+    })
+    const visible = await orchestrator.visibleTools('s-hide-dir-fresh')
+    const callable = await orchestrator.callableTools('s-hide-dir-fresh')
+    assert.equal(visible.includes('tavern_read_variables'), false)
+    assert.equal(callable.includes('tavern_read_variables'), false)
+    const selection = await selectPlayTools({
+      tools: [
+        { name: 'tavern_read_variables' },
+        { name: 'tavern_recall_history' },
+        { name: 'query_lorebook' }
+      ],
+      visible: new Set(visible),
+      declared: new Set(),
+      controlled: new Set(['tavern_read_variables', 'tavern_recall_history', 'query_lorebook']),
+      disabled: []
+    })
+    assert.equal(selection.tools.some(t => t.name === 'tavern_read_variables'), false)
+    assert.equal(selection.tools.some(t => t.name === 'tavern_recall_history'), true)
+
+    // 5) Background readVariables (without foregroundPolicy) remains completely unaffected
+    assert.equal(readVariables(chat, { action: 'read', path: '/关系/好感度' }).value, 30)
+  }
+
+  // Direct playToolNames switch check
+  assert.equal(playToolNames({ mode: 'story', webSearchEnabled: false, modTools: [], storyTools: [], hideVariableDirectory: true }).includes('tavern_read_variables'), false)
+  assert.equal(playToolNames({ mode: 'story', webSearchEnabled: false, modTools: [], storyTools: [] }).includes('tavern_read_variables'), true)
+
+  // Unconfigured / legacy card keeps 100% legacy behavior (<variable_directory> + tavern_read_variables intact)
+  const legacyPolicy = buildMvuForegroundPolicy({})
+  assert.equal(legacyPolicy, null)
+  assert.equal(isDirectoryHiddenFromForeground(legacyPolicy), false)
+  const legacySession = createMemorySession('s-legacy-dir')
+  ensureSessionVariableDirectory(legacySession, chat, legacyPolicy)
+  const legacyDir = sessionVariableDirectorySection(legacySession)
+  assert.ok(legacyDir)
+  assert.match(legacyDir.text, /<variable_directory>/)
+  assert.match(legacyDir.text, /"\/关系\/好感度"/)
+  assert.ok(sessionStablePrefixSections(legacySession, '', chat, legacyPolicy).some(s => s.name === 'tavern:variable-directory'))
+  assert.match(formatVariableDirectoryDelta('第二幕', [{ path: '/关系/好感度', type: 'number' }], legacyPolicy), /<variable_directory_delta>/)
+
+  const legacyOrchestrator = createTurnOrchestrator({
+    frameBuilder: { build: () => ({}) },
+    store: {
+      headerForSession: async () => ({
+        mode: 'story',
+        cardPath: '/cards/legacy.json',
+        usedModTools: [],
+        webSearchEnabled: false,
+        storyOutputToolCall: false,
+        disabledForegroundTools: []
+      })
+    },
+    mvuForegroundPolicyFor: async () => legacyPolicy
+  })
+  const legacyVisible = await legacyOrchestrator.visibleTools('s-legacy-dir')
+  const legacyCallable = await legacyOrchestrator.callableTools('s-legacy-dir')
+  assert.equal(legacyVisible.includes('tavern_read_variables'), true)
+  assert.equal(legacyCallable.includes('tavern_read_variables'), true)
 })

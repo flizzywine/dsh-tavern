@@ -402,7 +402,7 @@ function stageSkinArt(document, files, entry = '') {
     if (!art || !files) return null;
     const dir=entry.includes('/') ? entry.replace(/[^/]*$/,'') : '', file=name => files[dir + name];
     const url=name => 'url("' + file(name).url + '")';
-    const names=[...Object.values(art.textbox?.images || {}),...Object.values(art.textbox?.tint?.masks || {}),...Object.values(art.choices?.images || {}),...[art.choices?.tint,art.choices?.tool?.image,art.choices?.tool?.tint,art.choices?.tool?.send,art.choices?.focus?.image,art.choices?.focus?.alt,art.choices?.hover?.image,art.choices?.hover?.alt,...(art.choices?.tool?.button ? [art.choices.tool.button.normal,art.choices.tool.button.hover,art.choices.tool.button.disabled] : [])].filter(Boolean),...(art.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImage(art.textbox?.next),art.nameplate?.image].filter(Boolean),...Object.values(art.buttons || {}).flatMap(button => [button.image,button.hover,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
+    const names=[...Object.values(art.textbox?.images || {}),...Object.values(art.textbox?.tint?.masks || {}),...Object.values(art.choices?.images || {}),...[art.choices?.tint,art.choices?.tool?.image,art.choices?.tool?.tint,art.choices?.tool?.send,art.choices?.focus?.image,art.choices?.focus?.alt,art.choices?.hover?.image,art.choices?.hover?.alt,...(art.choices?.tool?.button ? [art.choices.tool.button.normal,art.choices.tool.button.hover,art.choices.tool.button.disabled] : [])].filter(Boolean),...(art.textbox?.lamp ? [art.textbox.lamp.image] : []),...[stageSkinImage(art.textbox?.next),art.nameplate?.image].filter(Boolean),...[...Object.values(art.buttons || {}),...Object.values(art.pages || {})].flatMap(button => [button.image,button.hover,button.on,button.disabled,button.tint,button.narrow?.image,button.narrow?.on,button.narrow?.tint].filter(Boolean)),
         ...(art.nameplate?.band ? [art.nameplate.band.image] : []),...Object.values(art.cast || {}).flatMap(entry => [entry.box,entry.plate,entry.band?.image].filter(Boolean)),...(art.decor || []).map(item => item.image),
         ...stageSkinContract.stageSkinScreenFiles(art),...(art.portrait?.frame ? [art.portrait.frame.image,art.portrait.frame.glass,art.portrait.frame.back,art.portrait.frame.speaking,art.portrait.frame.tint].filter(Boolean) : []),...(art.portrait?.placeholder?.image ? [art.portrait.placeholder.image] : []),...(art.item ? [art.item.frame,art.item.gain?.toast?.image].filter(Boolean) : []),
         ...(art.toast ? [...Object.values(art.toast.plates),...Object.values(art.toast.marks || {})] : []),...Object.values(art.parts || {}).map(part => part.image),
@@ -1106,6 +1106,9 @@ function stageSkinArt(document, files, entry = '') {
                 ...(Object.hasOwn(button.narrow,'left') ? {left:button.narrow.left} : {right:button.narrow.right})}))(size(button.narrow.image,button.narrow.scale))} : null)};
     };
     const buttons=Object.entries(art.buttons || {}).map(placeButton);
+    // art.pages: a card page's top-bar button drawn by the skin, keyed by the page's icon (action 'page', icon = the key). The
+    // stage draws one only for a card page with that icon (controller.cjs); placed and laid out on phones with the buttons.
+    const pageButtons=Object.entries(art.pages || {}).map(entry => ({...placeButton(entry),action:'page',icon:entry[0]}));
     // A mode's own buttons (modes.<id>.buttons, stage-skin-adv.md「modes」): drawn with the others while the mode is on.
     // hud.beside timer: one row ending at the timer's left edge, the last declared nearest; dock = the design px from the
     // timer's left edge to the button's right edge (stage-skin-buttons.js measures the timer; own place without one).
@@ -1146,6 +1149,12 @@ function stageSkinArt(document, files, entry = '') {
         marks['data-fk-skin-buttons']='';
         // A drawn menu button stands in for the folded menu control.
         if (art.buttons.menu) marks['data-fk-skin-menu']='';
+    }
+    // the page buttons stand in the same phone unit and HUD reach as the quick buttons (a page button beside LOG keeps the
+    // revealed top bar and the notices clear of it, whether or not the card has that page).
+    const drawnButtons=[...buttons,...pageButtons];
+    if (drawnButtons.length) {
+        const buttons=drawnButtons;
         // Phones: the skin's own buttons stand there too, in one unit
         // that keeps the smallest a 36px touch target (--art-btn-min, theme.css「stage skin: art」), all hanging from the top
         // edge: the portrait screen's bottom is the text box. A top button keeps its place; the buttons placed from the bottom
@@ -1331,7 +1340,7 @@ function stageSkinArt(document, files, entry = '') {
     // (a first-use SVG left the box, plate and frame blank for two frames on a narration -> speaker change).
     const warm=[...new Set([...Object.values(box?.images || {}),art.portrait?.frame?.speaking].filter(Boolean))];
     if (warm.length > 1) tokens['--art-warm']=warm.map(url).join(',');
-    return {marks,tokens,buttons,modeButtons,decor,cast,tintCue:Boolean(box?.tint?.cue),bust,item,timerHide,faceName,placeholder,parts};
+    return {marks,tokens,buttons,pageButtons,modeButtons,decor,cast,tintCue:Boolean(box?.tint?.cue),bust,item,timerHide,faceName,placeholder,parts};
 }
 // the skin's loader art (art.spinner) belongs to the entry veil, not to the skin bundle: the
 // veil leases its images itself (gal-entry.js) and mounts them on its first frame, before the background or any skin

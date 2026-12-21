@@ -1,3 +1,4 @@
+import { generateSchema } from './mvu-schema.generated.js'
 import { promptSection } from './prompt-section.js'
 import { openingSettlementContext } from './settlement-turn.js'
 import { keyForms } from './encoded-keys.js'
@@ -1063,6 +1064,28 @@ function applyOperationsToVariables(value, operations) {
   return variables
 }
 
+// An old closed schema may predate a controller's new top-level field.
+// Admit only that controller's explicit code-only add on the transaction copy.
+// MVU still applies and validates the value, and the saved retry baseline stays intact.
+function tickBaseline(baseline, controller, classification, operations) {
+  const schema = baseline?.schema
+  if (schema?.type !== 'object' || schema.extensible !== false) return baseline
+  let next = baseline
+  for (const op of operations) {
+    if (op.op !== 'add') continue
+    const segments = pointerSegments(op.path)
+    const key = segments[1]
+    if (segments.length !== 2 || !key || ['__proto__', 'constructor', 'prototype', '$meta', '*'].includes(key)
+      || Object.hasOwn(baseline.stat_data || {}, key) || Object.hasOwn(next.schema.properties || {}, key)) continue
+    const rule = controller.classification?.[op.path.slice('/stat_data'.length)]
+    if (rule?.code !== true || rule.llm !== false || !isCodeOwnedPath(classification, op.path)) continue
+    if (next === baseline) next = clone(baseline)
+    next.schema.properties ??= {}
+    next.schema.properties[key] = generateSchema({ [key]: clone(op.value) }).properties[key]
+  }
+  return next
+}
+
 function normalizeControllerOperations(raw) {
   if (!raw) return { operations: [], signals: [] }
   const ops = []
@@ -1215,6 +1238,7 @@ export function createMvuSettlementModule(options = {}) {
     let background
     let allRuleOps = own
     let wireOperations
+    let baselineVariables = input.currentVariables
     let preparedClamped = []
     let preparedUnchanged = new Set()
     let sourceMap = null
@@ -1410,6 +1434,7 @@ export function createMvuSettlementModule(options = {}) {
           if (typeof controller?.tick !== 'function') continue
           try {
             const out = await controller.tick({
+              ...(input.playerAction && input.playerAction.owner === controller.owner ? { playerAction: clone(input.playerAction) } : {}),
               baseline: clone(object(input.currentVariables.stat_data)),
               state: clone(object(workingVariables.stat_data)),
               llmOperations: clone(durableLlmOps),
@@ -1430,6 +1455,7 @@ export function createMvuSettlementModule(options = {}) {
               return !cur.exists || !sameValue(cur.value, op.value)
             })
             if (effective.length) {
+              baselineVariables = tickBaseline(baselineVariables, controller, classification, effective)
               workingVariables = applyOperationsToVariables(workingVariables, effective)
               for (const op of effective) {
                 tickOps.push(op)
@@ -1559,7 +1585,7 @@ export function createMvuSettlementModule(options = {}) {
       chatId: input.chatId, branchId: input.branchId, basedOnRevision: input.basedOnRevision,
       sessionId: input.sessionId, messageId: input.messageId, swipeId: input.swipeId,
       expectedLifecycleRevision: input.expectedLifecycleRevision, diagnosticId,
-      baselineVariables: input.currentVariables,
+      baselineVariables,
       // Card constraints must see the same setup/Helper facts as the model, including durable retries.
       storyText: [...frame.taskRules.helperContext, frame.foregroundOutput.storyText].filter(Boolean).join('\n\n'),
       command: formatMvuUpdateCommand({ operations: wireOperations }),
