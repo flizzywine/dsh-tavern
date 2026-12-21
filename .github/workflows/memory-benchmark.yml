@@ -54,9 +54,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      DSH_BOOT_MODULE: ${{ runner.temp }}/memory-runtime/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js
-      TAVERN_TEST_ARTIFACTS: ${{ runner.temp }}/memory-results
     steps:
       - uses: actions/checkout@v5
         with:
@@ -70,6 +67,11 @@ jobs:
         with:
           node-version: 24.24.0
           cache: pnpm
+
+      - name: Set temporary paths
+        run: |
+          echo "DSH_BOOT_MODULE=$RUNNER_TEMP/memory-runtime/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js" >> "$GITHUB_ENV"
+          echo "TAVERN_TEST_ARTIFACTS=$RUNNER_TEMP/memory-results" >> "$GITHUB_ENV"
 
       - name: Prepare linked baseline checkout
         env:
@@ -132,6 +134,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
         run: |
+          export TAVERN_TEST_ARTIFACTS="$RUNNER_TEMP/memory-results"
           mkdir -p "$TAVERN_TEST_ARTIFACTS"
           options=()
           if [[ "$MODE" == control ]]; then options+=(--allow-control); fi
@@ -151,7 +154,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: memory-results-${{ github.run_attempt }}
-          path: ${{ env.TAVERN_TEST_ARTIFACTS }}/*.json
+          path: ${{ runner.temp }}/memory-results/*.json
           retention-days: 14
           if-no-files-found: error
 

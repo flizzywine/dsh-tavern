@@ -153,14 +153,16 @@ export async function disconnect(_root, sample, control) {
     const iterator = transport.follow(controller.signal, [id])
     let stop
     try {
-      await iterator.next()
+      const initial = await iterator.next()
       stop = publisher.watch(id)
-      const timeout = setTimeout(() => controller.abort(), 5000)
-      let delta
-      try { delta = await iterator.next() } finally { clearTimeout(timeout) }
+      let signal = initial.value?.signals?.find(row => row.kind === 'tavern-state')
+      if (!signal) {
+        const timeout = setTimeout(() => controller.abort(), 5000)
+        try { signal = (await iterator.next()).value?.signal } finally { clearTimeout(timeout) }
+      }
       if (failure) throw failure
-      assert.equal(delta.value?.signal?.sessionId, id)
-      assert.equal(delta.value?.signal?.snapshot?.task?.result?.candidates?.options?.[0]?.text?.length, candidateBytes)
+      assert.equal(signal?.sessionId, id)
+      assert.equal(signal.snapshot?.task?.result?.candidates?.options?.[0]?.text?.length, candidateBytes)
       sample()
     } finally {
       stop?.()
