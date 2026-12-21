@@ -584,3 +584,46 @@ const pin = (): void => {
 - `tests/mobile-animation-optimization.test.mjs`：沙箱补 `isReducedMotion`（源码改走共享判定）。
 - 全量移动端用例：115 条，91 通过 / 22 失败——22 条与改动前逐条一致（改动前 104 条、80 通过 / 22 失败），**零回归**；22 条失败是本机环境既有失败（输入法几何、dsh-go 兜底手势等），与本次改动无关。
 - 产物：`node bin/build-web-mobile.mjs --check` 通过。
+
+---
+
+## 附录 D：第二轮（2026-12-21 晚）——真机验证后的返工与热点收敛
+
+第一轮改完没有停在"测试绿了"：把**真实应用**（`http://127.0.0.1:3081`，390×844 触屏仿真）
+跑起来逐项验证，抓到一处**自己引入的回归**，并借审计把每帧的布局读收敛掉。
+
+### D1 真机抓到的回归：头部按钮按下去不缩放
+
+第一轮写的排除规则是 `:where([aria-haspopup], [aria-expanded], [data-phase] header button, [data-phase] header [role="tab"])` —— 意图是放过「芯片里挂着弹层」的那几颗，实际把**整个头部的按钮**都圈了进去：抽屉开关、Files 按钮按下去只有底色、没有缩放。真机按住读取计算样式才暴露（合成 CSS 测试全绿）。
+
+改法：排除只认触发器自己带的 ARIA 属性（`aria-haspopup` / `aria-expanded`），不再按位置判定；头部那颗 `opacity: .82` 的压暗同步收窄到「带弹层的宿主 + role=tab」，普通头部按钮交给通用按压规则（缩放 + 宿主自己的背景），免得一次按下叠两份信号。
+
+新增回归断言（`tests/mobile-press-feedback.test.mjs`）：排除规则必须按 ARIA 判定、不得按头部位置判定。
+
+### D2 每帧布局读收敛（三处）
+
+| 位置 | 原状 | 改后 |
+|---|---|---|
+| `effects/native-bridge.ts` 触感判定 | 每一层祖先都读 `scrollHeight/clientHeight/scrollWidth/clientWidth`（6 层 = 24 次布局读，首次点按把整棵树的布局逼出来） | 先问样式（`getComputedStyle` 的 `overflow`，不触发布局），只有 `auto/scroll/overlay` 的祖先才读布局；祖先层数放到 12 |
+| `effects/chat-jump.ts` ResizeObserver | 流式输出时 chat 每来一个 token 涨一截 → 每帧触发 `measure()`（读 7 处几何 + 写 `cluster.style.top`） | 按触发者分流：只有 chat 变高时走轻路径（只重算「四颗键放不放得下」，2 次读），带子上下沿变了才整量 |
+| `effects/native-bridge.ts` 横向滚动条渐隐 | 每个 scroll 事件读 3 处几何 | 按帧合并，一次滑动只读一次 |
+
+### D3 面板退场整棵深拷贝：**查清后决定不动**
+
+`effects/panel-exit.ts` 的 `freezePanel()` 用 `panel.cloneNode(true)` 整棵拷贝进 ghost 容器，退场动画跑在拷贝上。是真实的大头，但这一轮**不改**：
+
+- 拷贝本身只是分配，真正的代价是拷贝**不在 frame 内** → 拿不到 frame 作用域的 `content-visibility` 优化 → 文档预览面板（实测 2.3 万节点）退场要全量布局；
+- 推荐方案（搬真节点 + 给 React 的 `removeChild` 打补丁）与本仓既有规矩「宿主 React 节点禁搬」直接冲突（#104 的先例），且本仓**没有任何测试覆盖这条路径**（上游的 `tests/panel-exit-animation.test.ts` 没随包进仓）；
+- 收益未量化（面板子树节点数在本仓没有测量）。
+
+→ 留在下一轮，且必须先有真机测量再动手。
+
+### D4 顺带订正了一条过期契约
+
+`src/client/effects/AGENTS.md` 里 `panel-exit.ts` 那条写的是「退场是先动画后提交：挂 `data-mobile-panel-leaving` → `dsh-web-mobile-panel-out`（220ms）→ animationend 之后才 selectPanel()」。核对代码后确认：**代码里早已没有这两个标记**，现行形状是「同拍提交 + 快照代理」。这条过期文案误导了本方案的第一版（附录 C 之前都按它推理），已按代码订正，并记下两个作废的旧形状与各自的失败原因，避免后人再试回去。
+
+### D5 本轮验收
+
+- 真机（移动仿真）验证：抽屉开关按住时 `scale` 走到 0.94（图标键档），抽屉开合三态正确（收起 / 滑入中 / 全开 / 收回），无新增控制台错误；
+- 移动端全量用例：143 条 → 119 通过 / 22 失败，22 条与改动前逐条一致，**零回归**；
+- `node bin/build-web-mobile.mjs --check` 通过。

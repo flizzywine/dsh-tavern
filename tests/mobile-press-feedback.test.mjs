@@ -45,12 +45,26 @@ const codeCss = allCss
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/^[ \t]*\/\/[^\n]*$/gm, '')
 
-/** Every `:active` rule body in the mobile stylesheets. */
+/** Every `:active` rule body in the mobile stylesheets (brace-aware: a naive
+ *  regex would run past a closing brace and swallow the next rule's body). */
 function activeRules(css) {
   const rules = []
-  const re = /:active[^{]*\{([^}]*)\}/g
-  let match
-  while ((match = re.exec(css)) !== null) rules.push(match[1])
+  let index = 0
+  while (index < css.length) {
+    const open = css.indexOf('{', index)
+    if (open === -1) break
+    const selector = css.slice(index, open)
+    let depth = 1
+    let cursor = open + 1
+    while (cursor < css.length && depth > 0) {
+      if (css[cursor] === '{') depth += 1
+      else if (css[cursor] === '}') depth -= 1
+      cursor += 1
+    }
+    const body = css.slice(open + 1, cursor - 1)
+    if (/:active/.test(selector) && !/^@/.test(selector.trim())) rules.push(body)
+    index = cursor
+  }
   return rules
 }
 
@@ -156,6 +170,20 @@ test('触控热区：抽屉行操作键与折叠三角达到可点尺寸', async
   // 折叠三角：22×22 的视觉 + 44px 命中盒
   assert.ok(/_disclosure"\]\[aria-expanded\]::after/.test(compatCss), '折叠三角没有 44px 命中盒')
   assert.ok(/_disclosure"\]\[aria-expanded\]::after[\s\S]{0,200}inset:\s*-11px/.test(compatCss), '折叠三角命中盒外扩不足 11px')
+})
+
+test('弹层宿主的排除按 ARIA 属性判定，不按位置判定', async () => {
+  // 2026-12 真机回归：排除规则曾写成「头部里的所有 button」，把抽屉开关与
+  // Files 按钮一起吞掉 —— 它们按下去完全不缩放。排除只能按触发器自己带的
+  // aria-haspopup / aria-expanded 判定。
+  assert.ok(
+    /:where\(\[aria-haspopup\], \[aria-expanded\]\):where\(:active\)\s*\{\s*scale:\s*1;/.test(codeCss),
+    '弹层宿主的排除规则不是按 ARIA 属性判定',
+  )
+  assert.ok(
+    !/:where\([^)]*header button[^)]*\):where\(:active\)\s*\{\s*scale:\s*1;/.test(codeCss),
+    '排除规则仍按头部位置判定（会吞掉抽屉开关等普通头部按钮）',
+  )
 })
 
 test('真机浏览器：按下去有合成层反馈，减少动态时安静下来', async t => {

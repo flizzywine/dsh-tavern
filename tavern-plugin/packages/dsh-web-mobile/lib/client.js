@@ -411,8 +411,13 @@ var BASE_CSS = `
     /* Popover hosts keep their geometry: a non-none scale gives
        position:fixed descendants a new containing block, and the host hangs
        its menus/panels inside their trigger (see the header-chip note in
-       layout.css.ts). They keep the tint, they do not move. */
-    :where([aria-haspopup], [aria-expanded], [data-phase] header button, [data-phase] header [role="tab"]):where(:active) {
+       layout.css.ts). They keep the tint, they do not move.
+       The gate is the ARIA attribute the trigger itself carries
+       (aria-haspopup / aria-expanded) — NOT its position in the header. A
+       2026-12 real-app probe caught the header-scoped version swallowing the
+       drawer toggle and the Files button too, which then pressed with no
+       scale at all. */
+    :where([aria-haspopup], [aria-expanded]):where(:active) {
       scale: 1;
     }
     /* 例外（2026-10-20，店主）：头部那两颗芯片不要按压反馈。
@@ -2090,12 +2095,18 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      —— 因为 button 盒比可见胶囊大（芯片文字只占盒的一部分）。所以改成**不改几何**的
      按下效果：整体压暗（.92 ≈ 宿主 token 的观感强度；太淡店主会觉得"没变"）。胶囊类的视觉仍由宿主自己的 chip 背景负责。
      不用 position/伪元素：头部芯片里挂着宿主的弹层，改 position 会挪动包含块。 */
-  [data-mobile-nav="frame"] [data-phase] header button:active,
-  [data-mobile-nav="frame"] [data-phase] header [role="tab"]:active {
-    /* opacity, not filter (2026-12): filter repaints AND creates a containing
-       block, and the host hangs its popover inside these chips — the popover
-       jumped on press. opacity creates a stacking context only, so the chip
-       dims without moving anything. */
+  /* Scoped to the popover hosts (2026-12): a plain header button (the drawer
+     toggle, Files) now gets the global press scale + its own host background,
+     so dimming it here would stack two signals on one press. The chips below
+     cannot scale — they host the host's popover — and they are the ones the
+     owner reported as 「头部 UI，没有触发反馈」, so they keep the dim. */
+  [data-mobile-nav="frame"] [data-phase] header [role="tab"]:active,
+  [data-mobile-nav="frame"] [data-phase] header button[aria-haspopup]:active,
+  [data-mobile-nav="frame"] [data-phase] header button[aria-expanded]:active {
+    /* opacity, not filter: filter repaints AND creates a containing block, and
+       the host hangs its popover inside these chips — the popover jumped on
+       press. opacity creates a stacking context only, so the chip dims without
+       moving anything. */
     opacity: .82;
   }
   /* 头部那些 v 的翻转：**标准模式那个现在会翻** —— 规则在本文件「DSHA 集成层：预设 chip」
@@ -7630,6 +7641,16 @@ function installChatJump(ctx) {
       cluster.dataset.mobileNavShown = shown ? "1" : "0";
     };
     let bandHeight = 0;
+    const fitsNow = () => {
+      const element = scroller;
+      if (!element || !cluster || !flow) return false;
+      const clearance = cluster.offsetHeight / 2 + 6;
+      return ownsFlow(element) && bandHeight >= clearance * 2 && Boolean(flow.querySelector(USER_ROW)) && maxScroll(element) > 1;
+    };
+    const applyFits = (fits) => {
+      cluster?.toggleAttribute("data-mobile-nav-available", fits);
+      if (!fits) setShown(false);
+    };
     const measure = () => {
       const element = scroller;
       const host = cluster?.parentElement;
@@ -7644,17 +7665,21 @@ function installChatJump(ctx) {
       bandHeight = Math.max(0, bottom - top);
       const clearance = cluster.offsetHeight / 2 + 6;
       const fits = ownsFlow(element) && bandHeight >= clearance * 2 && Boolean(flow.querySelector(USER_ROW)) && maxScroll(element) > 1;
-      cluster.toggleAttribute("data-mobile-nav-available", fits);
-      if (!fits) {
-        setShown(false);
-        return;
-      }
+      applyFits(fits);
+      if (!fits) return;
       const center = Math.min(bottom - clearance, Math.max(top + clearance, top + (bottom - top) * 0.7));
       const next = `${center - host.getBoundingClientRect().top - host.clientTop}px`;
       if (cluster.style.top !== next) cluster.style.top = next;
     };
     const viewport = window.visualViewport;
-    const resize = new ResizeObserver(measure);
+    const resize = new ResizeObserver((entries) => {
+      const onlyFlow = entries.length > 0 && entries.every((entry) => entry.target === flow);
+      if (onlyFlow) {
+        applyFits(fitsNow());
+        return;
+      }
+      measure();
+    });
     let seat = null;
     let header = null;
     const refreshHide = () => {
@@ -9233,11 +9258,14 @@ function installNativeBridge(ctx) {
         if (typeof unsub === "function") cleanups.push(unsub);
       }
       const PRESSABLE_SELECTOR = 'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href], summary';
-      const SCROLLABLE_ANCESTOR_LIMIT = 6;
+      const SCROLLABLE_ANCESTOR_LIMIT = 12;
       const inScrollableAncestor = (target) => {
         let node = target;
         for (let depth = 0; depth < SCROLLABLE_ANCESTOR_LIMIT && node !== null; depth += 1) {
-          if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) return true;
+          const style = getComputedStyle(node);
+          if (/auto|scroll|overlay/.test(style.overflowX + style.overflowY)) {
+            if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) return true;
+          }
           node = node.parentElement;
         }
         return false;
@@ -9315,14 +9343,28 @@ function installNativeBridge(ctx) {
         if (entry.target instanceof HTMLElement) updateStripFade(entry.target);
       }
     }) : null;
+    let stripFadeFrame = 0;
+    const pendingFadeStrips = /* @__PURE__ */ new Set();
+    const flushStripFade = () => {
+      stripFadeFrame = 0;
+      for (const el of pendingFadeStrips) updateStripFade(el);
+      pendingFadeStrips.clear();
+    };
     const onStripScroll = (event) => {
       const target = event.target;
-      if (target instanceof HTMLElement && target.matches(HORIZONTAL_STRIP_SELECTOR)) {
-        updateStripFade(target);
-      }
+      if (!(target instanceof HTMLElement) || !target.matches(HORIZONTAL_STRIP_SELECTOR)) return;
+      pendingFadeStrips.add(target);
+      if (stripFadeFrame !== 0) return;
+      stripFadeFrame = requestAnimationFrame(flushStripFade);
     };
     document.addEventListener("scroll", onStripScroll, { capture: true, passive: true });
-    cleanups.push(() => document.removeEventListener("scroll", onStripScroll, true));
+    cleanups.push(() => {
+      document.removeEventListener("scroll", onStripScroll, true);
+      if (stripFadeFrame !== 0) {
+        cancelAnimationFrame(stripFadeFrame);
+        stripFadeFrame = 0;
+      }
+    });
     const bindStrip = (el) => {
       if (!el.isConnected) return;
       updateStripFade(el);

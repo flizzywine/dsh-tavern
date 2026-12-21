@@ -106,6 +106,18 @@ export function installChatJump(ctx: ClientContext): void {
     }
 
     let bandHeight = 0
+    /** 「四颗键放不放得下」这一条判定：只依赖 cluster 自己的高度与滚动区的可滚量，
+     *  不依赖那条带的上下沿。流式输出时只有 chat 变高，走这条轻路径。 */
+    const fitsNow = (): boolean => {
+      const element = scroller
+      if (!element || !cluster || !flow) return false
+      const clearance = cluster.offsetHeight / 2 + 6
+      return ownsFlow(element) && bandHeight >= clearance * 2 && Boolean(flow.querySelector(USER_ROW)) && maxScroll(element) > 1
+    }
+    const applyFits = (fits: boolean): void => {
+      cluster?.toggleAttribute('data-mobile-nav-available', fits)
+      if (!fits) setShown(false)
+    }
     const measure = (): void => {
       const element = scroller
       const host = cluster?.parentElement
@@ -117,17 +129,26 @@ export function installChatJump(ctx: ClientContext): void {
       bandHeight = Math.max(0, bottom - top)
       const clearance = cluster.offsetHeight / 2 + 6
       const fits = ownsFlow(element) && bandHeight >= clearance * 2 && Boolean(flow.querySelector(USER_ROW)) && maxScroll(element) > 1
-      cluster.toggleAttribute('data-mobile-nav-available', fits)
-      if (!fits) {
-        setShown(false)
-        return
-      }
+      applyFits(fits)
+      if (!fits) return
       const center = Math.min(bottom - clearance, Math.max(top + clearance, top + (bottom - top) * .7))
       const next = `${center - host.getBoundingClientRect().top - host.clientTop}px`
       if (cluster.style.top !== next) cluster.style.top = next
     }
     const viewport = window.visualViewport
-    const resize = new ResizeObserver(measure)
+    // 2026-12：流式输出时 chat 每来一个 token 就长高一截，ResizeObserver 因此每帧
+    // 触发一次 measure()——而 measure 要读 7 处几何并写 cluster.style.top。带子的
+    // 上下沿只跟视口/顶栏/座位有关，流式时根本不变；真正可能变的只有「四颗键还
+    // 放不放得下」。于是按触发者分流：只有 chat 变高时走轻路径（1 次高度读 +
+    // 可滚量读），其余照旧整量。
+    const resize = new ResizeObserver((entries) => {
+      const onlyFlow = entries.length > 0 && entries.every((entry) => entry.target === flow)
+      if (onlyFlow) {
+        applyFits(fitsNow())
+        return
+      }
+      measure()
+    })
     let seat: HTMLElement | null = null
     let header: HTMLElement | null = null
 

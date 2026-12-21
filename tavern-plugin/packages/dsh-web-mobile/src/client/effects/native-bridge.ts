@@ -180,11 +180,18 @@ export function installNativeBridge(ctx: ClientContext): void {
       //    手指落下的瞬间就有一记轻震，而不是等抬起。但可滚动容器里的行必须
       //    等到「确实是一次点按」——滑过去的行也震的话，一次滑动就是几十下马达。
       //    所以：不在可滚动祖先里的控件走 pointerdown 即时反馈，其余留给 click。
-      const SCROLLABLE_ANCESTOR_LIMIT = 6
+      // 2026-12：先问样式、再问布局。overflow 是 auto/scroll/overlay 的祖先才可能是
+      // 滚动容器，别的一律不读布局——原来每一层都读 scrollHeight/clientHeight/
+      // scrollWidth/clientWidth（6 层 = 24 次布局读），整棵树的首次布局被这次点按
+      // 逼出来。样式读不触发布局，布局读只留给真正的滚动容器。
+      const SCROLLABLE_ANCESTOR_LIMIT = 12
       const inScrollableAncestor = (target: Element): boolean => {
         let node: Element | null = target
         for (let depth = 0; depth < SCROLLABLE_ANCESTOR_LIMIT && node !== null; depth += 1) {
-          if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) return true
+          const style = getComputedStyle(node)
+          if (/auto|scroll|overlay/.test(style.overflowX + style.overflowY)) {
+            if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) return true
+          }
           node = node.parentElement
         }
         return false
@@ -270,14 +277,30 @@ export function installNativeBridge(ctx: ClientContext): void {
       })
       : null
 
+    // 2026-12：横向滚动时 scroll 事件按帧级频率到达，每帧都要读 scrollLeft/
+    // clientWidth/scrollWidth 三处几何。改成按帧合并：一次滑动只读一次。
+    let stripFadeFrame = 0
+    const pendingFadeStrips = new Set<HTMLElement>()
+    const flushStripFade = (): void => {
+      stripFadeFrame = 0
+      for (const el of pendingFadeStrips) updateStripFade(el)
+      pendingFadeStrips.clear()
+    }
     const onStripScroll = (event: Event): void => {
       const target = event.target
-      if (target instanceof HTMLElement && target.matches(HORIZONTAL_STRIP_SELECTOR)) {
-        updateStripFade(target)
-      }
+      if (!(target instanceof HTMLElement) || !target.matches(HORIZONTAL_STRIP_SELECTOR)) return
+      pendingFadeStrips.add(target)
+      if (stripFadeFrame !== 0) return
+      stripFadeFrame = requestAnimationFrame(flushStripFade)
     }
     document.addEventListener('scroll', onStripScroll, { capture: true, passive: true })
-    cleanups.push(() => document.removeEventListener('scroll', onStripScroll, true))
+    cleanups.push(() => {
+      document.removeEventListener('scroll', onStripScroll, true)
+      if (stripFadeFrame !== 0) {
+        cancelAnimationFrame(stripFadeFrame)
+        stripFadeFrame = 0
+      }
+    })
 
     const bindStrip = (el: HTMLElement): void => {
       if (!el.isConnected) return

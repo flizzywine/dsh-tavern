@@ -1436,12 +1436,18 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
      —— 因为 button 盒比可见胶囊大（芯片文字只占盒的一部分）。所以改成**不改几何**的
      按下效果：整体压暗（.92 ≈ 宿主 token 的观感强度；太淡店主会觉得"没变"）。胶囊类的视觉仍由宿主自己的 chip 背景负责。
      不用 position/伪元素：头部芯片里挂着宿主的弹层，改 position 会挪动包含块。 */
-  [data-mobile-nav="frame"] [data-phase] header button:active,
-  [data-mobile-nav="frame"] [data-phase] header [role="tab"]:active {
-    /* opacity, not filter (2026-12): filter repaints AND creates a containing
-       block, and the host hangs its popover inside these chips — the popover
-       jumped on press. opacity creates a stacking context only, so the chip
-       dims without moving anything. */
+  /* Scoped to the popover hosts (2026-12): a plain header button (the drawer
+     toggle, Files) now gets the global press scale + its own host background,
+     so dimming it here would stack two signals on one press. The chips below
+     cannot scale — they host the host's popover — and they are the ones the
+     owner reported as 「头部 UI，没有触发反馈」, so they keep the dim. */
+  [data-mobile-nav="frame"] [data-phase] header [role="tab"]:active,
+  [data-mobile-nav="frame"] [data-phase] header button[aria-haspopup]:active,
+  [data-mobile-nav="frame"] [data-phase] header button[aria-expanded]:active {
+    /* opacity, not filter: filter repaints AND creates a containing block, and
+       the host hangs its popover inside these chips — the popover jumped on
+       press. opacity creates a stacking context only, so the chip dims without
+       moving anything. */
     opacity: .82;
   }
   /* 头部那些 v 的翻转：**标准模式那个现在会翻** —— 规则在本文件「DSHA 集成层：预设 chip」

@@ -279,8 +279,13 @@ export const BASE_CSS = `
     /* Popover hosts keep their geometry: a non-none scale gives
        position:fixed descendants a new containing block, and the host hangs
        its menus/panels inside their trigger (see the header-chip note in
-       layout.css.ts). They keep the tint, they do not move. */
-    :where([aria-haspopup], [aria-expanded], [data-phase] header button, [data-phase] header [role="tab"]):where(:active) {
+       layout.css.ts). They keep the tint, they do not move.
+       The gate is the ARIA attribute the trigger itself carries
+       (aria-haspopup / aria-expanded) — NOT its position in the header. A
+       2026-12 real-app probe caught the header-scoped version swallowing the
+       drawer toggle and the Files button too, which then pressed with no
+       scale at all. */
+    :where([aria-haspopup], [aria-expanded]):where(:active) {
       scale: 1;
     }
     /* 例外（2026-10-20，店主）：头部那两颗芯片不要按压反馈。
