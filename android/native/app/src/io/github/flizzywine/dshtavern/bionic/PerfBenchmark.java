@@ -477,6 +477,8 @@ final class PerfBenchmark {
             if (page != null) report.put("page", page);
             JSONArray modelLog = readRecentModelLog();
             if (modelLog.length() > 0) report.put("modelLog", modelLog);
+            JSONArray nodeLog = readRecentNodeLog();
+            if (nodeLog.length() > 0) report.put("nodeLog", nodeLog);
             report.put("native", nativeSamples);
         } catch (Exception e) {
             try {
@@ -776,6 +778,30 @@ final class PerfBenchmark {
                     item.put(line.substring(sp + 1));
                     out.put(item);
                     if (out.length() >= 200) break;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /** 服务端日志里的酒馆慢提示/装配耗时行：用来把首片前的等待拆到具体阶段。 */
+    private JSONArray readRecentNodeLog() {
+        JSONArray out = new JSONArray();
+        try {
+            File file = new File(activity.getFilesDir(), "logs/node.log");
+            if (!file.exists()) return out;
+            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
+                long len = raf.length();
+                long from = Math.max(0L, len - 32768L);
+                raf.seek(from);
+                byte[] buf = new byte[(int) (len - from)];
+                raf.readFully(buf);
+                for (String line : new String(buf, StandardCharsets.UTF_8).split("\n")) {
+                    if (line.isEmpty()) continue;
+                    if (!line.contains("dsh-tavern") && !line.contains("耗时") && !line.contains("装配")) continue;
+                    out.put(line.length() > 500 ? line.substring(0, 500) : line);
+                    if (out.length() >= 60) break;
                 }
             }
         } catch (Exception ignored) {

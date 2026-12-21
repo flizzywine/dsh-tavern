@@ -229,7 +229,8 @@ data URI 为结果文件）会触发同一条基准路径：
    `getPerformanceSnapshot()`（Choreographer 帧节奏、PSS、可用内存、电量、温控）并枚举同 UID 进程 PSS。
 4. 结果写入 intent 的 data URI（Test Lab 会收进结果目录）、内部 `files/bench/*.json` 及外部
    `Android/data/<包名>/files/bench/result.json`，并附本次运行的 `modelLog`（基准模型 `stream`/`finish`
-   相对起始墙钟的毫秒数，用于区分首片前的等待与渲染）；随后恢复 profile、extra-env、测试卡并删除基准模型。
+   相对起始墙钟的毫秒数，用于区分首片前的等待与渲染）与 `nodeLog`（服务端日志里的酒馆耗时/装配行）；
+   随后恢复 profile、extra-env、测试卡并删除基准模型。
 
 调参：`TAVERN_BENCH_TOKEN_MS`（分片间隔，默认 24ms）、`TAVERN_BENCH_PARAGRAPHS`（段落数，默认 160），
 在 `files/t/extra-env` 里改后重跑。Test Lab 命令示例：
