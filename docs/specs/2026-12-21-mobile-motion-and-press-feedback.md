@@ -627,3 +627,50 @@ const pin = (): void => {
 - 真机（移动仿真）验证：抽屉开关按住时 `scale` 走到 0.94（图标键档），抽屉开合三态正确（收起 / 滑入中 / 全开 / 收回），无新增控制台错误；
 - 移动端全量用例：143 条 → 119 通过 / 22 失败，22 条与改动前逐条一致，**零回归**；
 - `node bin/build-web-mobile.mjs --check` 通过。
+
+---
+
+## 附录 E：第三轮（2026-12-21）——panel-exit 量化后动手 + will-change 核实
+
+### E1 先量化，再决定动不动
+
+方案里 P2-6「面板退场免深拷贝」原本被我判成「风险高于收益，留到下一轮」。这一轮先把它量化了。
+
+真机（390×844 触屏仿真）上复刻 `freezePanel()` 的动作，5 次取中位：
+
+| 动作 | 耗时 |
+|---|---|
+| 整页强制布局基线（这台无 GPU 的慢环境） | ~110ms |
+| 挂一个**空** ghost 到 body + 强制布局 | 120.6ms |
+| 挂带**拷贝**的 ghost 到 body + 强制布局 | 126.5ms ⇒ **边际 5.9ms** |
+| 挂带**拷贝**的 ghost 到 **frame** + 强制布局 | 121.9ms ⇒ **边际 2.2ms** |
+
+两个结论：
+
+1. **拷贝本身不是主因**（`cloneNode(true)` 只花 0.6ms），主因是**拷贝要整棵布局**；
+2. **快照挂哪儿**决定这笔布局有多贵：挂在 body 上它落在 frame 作用域之外，长会话的 `content-visibility` 规则一条也吃不到；挂进 frame 后同样的内容只花 1/3（面板越大差距越大）。
+
+于是改了 `freezePanel()`：快照挂进 frame（拿不到 frame 时退回 body）。安全性实测过：
+
+- frame 的 `transform: none` / `will-change: auto` / `filter: none` / `isolation: auto` / `contain: none` / `z-index: auto` ⇒ **不产生层叠上下文**，快照的 z-index 仍是根上下文里的 1200；
+- frame 的 `overflow: clip` **不裁剪** fixed 后代（fixed 的包含块是视口）——中心/四角/底部三点命中测试都落在快照上；
+- 挂 frame 而不是中心列：中心列在抽屉移动时带 transform，会变成 fixed 快照的包含块；
+- 清理走 `el.remove()`，与父节点无关，`finishGhost()` 无需改动。
+
+附带收益：挂在 body 上的拷贝**拿不到 frame 作用域的规则**，快照可能与它替换掉的面板长得略有不同；挂进 frame 后两者一致。
+
+新增 `tests/mobile-panel-ghost.test.mjs` 钉住这三条。
+
+### E2 will-change 按需提升：核实后判定**两处都是承重件，不动**
+
+| 位置 | 结论 |
+|---|---|
+| 折叠态抽屉的 `will-change: transform`（`layout.css.ts`） | 承重：「两拍展开」靠它保持合成层，去掉会回到 2026-10 修掉的首帧排版卡顿 |
+| 会话检查器 sticky 表头的 `will-change: transform !important`（`compat.css.ts`） | 承重：sticky 表头不提升合成层，滚动时会每帧重绘 |
+
+顺带验证了 `will-change: transform` 与 `transform` 一样会**生成包含块**（Chromium 实测：fixed 子元素从 x=10 跳到 x=310），这也是为什么打开态抽屉必须 `transform: none` 且不留 `will-change` —— 现有规则已经满足。
+
+### E3 本轮验收
+
+- 移动端全量 146 条 → 122 通过 / 22 失败，与改动前逐条一致，零回归；
+- `node bin/build-web-mobile.mjs --check` 通过。
