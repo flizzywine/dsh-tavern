@@ -251,7 +251,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     if (!baseline || !options.patchChat || !options.resolveChatSlice || settlement.has(str(sessionId))
       || !['message', 'chat', 'script'].includes(option?.type)) return null
     const windowed = baseline.historyWindowVersion === 1 && options.resolveVariableWindow
-    const fields = variableMutationFields(option.type).concat(windowed ? windowedVariableMutationFields : [])
+    const fields = variableMutationFields(option.type).concat(windowed || baseline.displayFrameVersion === 1 ? windowedVariableMutationFields : [])
     let selected = await options.resolveChatSlice(str(sessionId), [], fields)
     const matches = value => value?.denseMessages && (windowed || (value.chat.id === baseline.chatId
       && value.chat._storageRevision === baseline.stateRevision
@@ -278,8 +278,11 @@ export function createTavernScriptHostAdapter(options = {}) {
 
   async function updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, allowSlice = true, source = 'script', admitted = {}) {
     const issueHistory = contextBaseline?.historyWindowVersion === 1 ? options.issueHelperHistoryAccess : undefined
+    const displayFrame = contextBaseline?.displayFrameVersion === 1
+    const matchesScope = chat => mutationIsCurrent(chat, expectedLifecycleRevision)
+      && (!(issueHistory || displayFrame) || contextBaseline.chatId === chat.id)
     const variableContext = async current => {
-      if (issueHistory && !settlement.has(str(sessionId))) {
+      if (issueHistory && !displayFrame && !settlement.has(str(sessionId))) {
         const window = await options.resolveVariableWindow?.(str(sessionId), STORY_OPENING_WINDOW, variableWindowFields)
         if (window) {
           const { chat, from, to, messageCount, revision } = window
@@ -291,9 +294,16 @@ export function createTavernScriptHostAdapter(options = {}) {
         // An unsupported or replaced save must be reloaded before using old floors.
         if (!current || scoped || resourceHeader) current = await resolveChat(sessionId)
       }
-      return { context: await fullContext(current ?? await resolveChat(sessionId)) }
+      // The display protocol can apply a single delta, or a complete compatible
+      // snapshot when a write starts from a different storage revision.
+      if (displayFrame && scoped && current) current = await resolveChat(sessionId)
+      const context = await fullContext(current ?? await resolveChat(sessionId))
+      if (displayFrame && issueHistory) {
+        context.historyAccess = issueHistory({ chatId: context.chatId, revision: context.stateRevision, messageCount: context.messages.length })
+      }
+      return { context }
     }
-    const stale = async current => ({ updated: false, stale: true, ...await variableContext(current) })
+    const stale = async current => ({ updated: false, stale: true, ...(displayFrame ? {} : await variableContext(current)) })
     const scoped = allowSlice ? await variableMutationSlice(sessionId, option, expectedLifecycleRevision, eventId, contextBaseline) : null
     let resourceHeader
     if (['global', 'character'].includes(option?.type) && !settlement.has(str(sessionId))) {
@@ -305,7 +315,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     if (scoped && settlement.has(str(sessionId))) {
       return updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, false, source, admitted)
     }
-    if (!mutationIsCurrent(chat, expectedLifecycleRevision) || (issueHistory && contextBaseline.chatId !== chat.id)) {
+    if (!matchesScope(chat)) {
       return stale(resourceHeader && !issueHistory ? await resolveChat(sessionId) : chat)
     }
     if (option?.type === 'global') {
@@ -381,7 +391,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       Object.assign(chat, header)
       if (row) row.variables = JSON.parse(JSON.stringify(row.variables))
       return null
-    }, stale, issueHistory ? async id =>
+    }, stale, issueHistory || displayFrame ? async id =>
       (await options.resolveChatSlice?.(id, [], variableMutationFields(option?.type)))?.chat ?? await options.resolveChat(id) : undefined)
     if (!outcome.ok) return outcome.stale
     if (outcome.value) return outcome.value
