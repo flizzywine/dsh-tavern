@@ -5,7 +5,10 @@ import {createRequire} from 'node:module'
 import React,{act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {JSDOM} from 'jsdom'
+import {createFakeClock} from './helpers/stage-runtime-harness.mjs'
+import {createStageSfxHarness} from './helpers/stage-sfx-harness.mjs'
 const require=createRequire(import.meta.url)
+const {createStageSfx}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/sfx.cjs')
 const {createStageLeaseHud}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/lease-hud.cjs')
 const {createStageChoices}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/choices.cjs')
 const {createStageChoiceLayout}=require('../tavern-plugin/packages/dsh-tavern-stage/src/client/choice-layout.cjs')
@@ -60,6 +63,26 @@ test('the plugin guide lists preloadSounds on the HUD and explains when to play 
   assert.ok(preload,'missing preloadSounds(urls) reference')
   assert.match(preload,/\bPromise\b/)
   assert.match(preload,/\bplaySound\b/)
+})
+
+test('a leased HUD can await decoding without playing, then start the sound in the animation call',async t=>{
+  const audio=createStageSfxHarness(createStageSfx,{clock:createFakeClock()})
+  t.after(()=>audio.player.dispose())
+  const surfaceSounds={preloadUrls:audio.player.preload,playUrl:audio.player.play}
+  const {StageLeaseHud}=createStageLeaseHud({React,Boundary,surfaceSounds})
+  let card
+  const lease={owner:'cards',hud:props=>{card=props;return null}}
+  await mount(React.createElement(StageLeaseHud,{lease}),async()=>{
+    const url='/shuffle.ogg'
+    await card.preloadSounds([url])
+    assert.deepEqual(audio.decodes,[url])
+    assert.equal(audio.sources.length,0)
+    audio.advance(250)
+    void card.playSound(url)
+    assert.equal(audio.sources[0]?.startedAt,audio.context.currentTime)
+    assert.equal(audio.sources[0].buffer.url,url)
+    assert.deepEqual(audio.reads,[url])
+  })
 })
 
 test('lease Seats draws a medallion per seat in the figure colour, with the card state and a pick for pickable seats',async()=>{
