@@ -319,6 +319,14 @@ export function createResourceHandlers(deps) {
     async getPreset(args) {
       return { preset: await presetLibrary.detail(args && args.path) }
     },
+    async createPresetEntry(args) {
+      return { preset: await presetLibrary.createEntry(args?.path, {
+        name: args?.name,
+        role: args?.role,
+        content: args?.content,
+        revision: args?.revision
+      }) }
+    },
     async exportPreset(args) {
       return await presetLibrary.export(args && args.path)
     },

@@ -168,6 +168,71 @@ export function createPresetEditor(options = {}) {
     }
   }
 
+  async function createEntry(path, input) {
+    const request = input !== null && typeof input === 'object' && !Array.isArray(input) ? input : {}
+    const name = str(request.name).trim()
+    const content = str(request.content)
+    const role = str(request.role) || 'system'
+    if (name === '') throw new Error('条目名称不能为空')
+    if (name.length > 200) throw new Error('条目名称不能超过 200 个字符')
+    if (content.trim() === '') throw new Error('条目内容不能为空')
+    if (!['system', 'user', 'assistant'].includes(role)) throw new Error('预设条目角色必须是 system、user 或 assistant')
+
+    const loaded = await load(path)
+    if (request.revision !== undefined && request.revision !== '') {
+      if (createHash('sha256').update(loaded.text).digest('hex') !== str(request.revision)) throw new Error('预设已变化，请重新打开后再新增条目')
+    }
+    const inspected = inspectPreset(loaded.text, loaded.normalized)
+    if (!inspected.valid || !inspected.recognized) throw new Error(inspected.error || '预设没有可编辑的 prompts 结构')
+    if (!Array.isArray(loaded.document.prompts)) throw new Error('预设没有 prompts 数组')
+
+    const identifiers = new Set(loaded.document.prompts.map(function (prompt) {
+      return str(prompt && prompt.identifier).trim()
+    }).filter(Boolean))
+    let identifier
+    do {
+      identifier = 'dsh_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)
+    } while (identifiers.has(identifier))
+
+    // A middle entry is an enabled depth prompt. Its identifier is also added to the
+    // selected order group so SillyTavern-compatible readers see it; injection_position
+    // puts it in the middle phase even when another order group is selected later.
+    const next = clone(loaded.document)
+    next.prompts.push({
+      identifier,
+      name,
+      role,
+      content,
+      system_prompt: true,
+      marker: false,
+      enabled: true,
+      injection_position: 1,
+      injection_depth: 4,
+      injection_order: 100
+    })
+    if (Array.isArray(next.prompt_order)) {
+      const groups = next.prompt_order.filter(function (group) {
+        return group !== null && typeof group === 'object' && !Array.isArray(group) && Array.isArray(group.order)
+      })
+      const selected = groups.find(function (group) { return Number(group.character_id) === 100001 }) || groups[0]
+      if (selected) selected.order.push({ identifier, enabled: true })
+    }
+
+    const text = JSON.stringify(next, null, 2)
+    const nextInspected = inspectPreset(text, loaded.normalized)
+    if (!nextInspected.valid) throw new Error(nextInspected.error || '新增条目后的预设无效')
+    await writeText(loaded.normalized, text)
+    return {
+      path: loaded.normalized,
+      identifier,
+      valid: nextInspected.valid,
+      recognized: nextInspected.recognized,
+      promptCount: nextInspected.promptCount,
+      regexCount: nextInspected.regexCount,
+      warning: nextInspected.warning
+    }
+  }
+
   async function moveEntry(path, entryKey, phase, beforeEntryKey, revision) {
     const loaded = await load(path)
     if (createHash('sha256').update(loaded.text).digest('hex') !== revision) throw new Error('预设已变化，请重新打开后再移动')
@@ -218,6 +283,7 @@ export function createPresetEditor(options = {}) {
 
   return Object.freeze({ read,
     update: (path, operations) => mutate(path, normalized => update(normalized, operations)),
+    createEntry: (path, input) => mutate(path, normalized => createEntry(normalized, input)),
     updateEntry: (path, key, patch) => mutate(path, normalized => updateEntry(normalized, key, patch)),
     updateRegex: (path, key, patch) => mutate(path, normalized => updateRegex(normalized, key, patch)),
     moveEntry: (path, key, phase, beforeKey, revision) => mutate(path, normalized => moveEntry(normalized, key, phase, beforeKey, revision))
