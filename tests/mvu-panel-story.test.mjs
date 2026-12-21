@@ -16,8 +16,14 @@ test('面板保存后同楼脚本改值并收回可见性，正文只读取仍�
 test('准备正文期间同楼脚本又写入，最终提示按最新存档重建', t => prepareStory(t, 'during'))
 test('准备正文期间隐藏了整楼，变量未变也撤回该楼提示', t => prepareStory(t, 'hide'))
 test('同一轮再次准备时只更新已失效的提示，保留其他请求内容', t => prepareStory(t, 'retry'))
+test('同轮重试读取可见性期间脚本改值并隐藏派生值，仍保留无关提示', t => prepareStory(t, 'retry', { onRead: [false] }))
+test('同轮重试重新读取后脚本再次写入，按最后一份存档核对值和可见性', t => prepareStory(t, 'retry', { onRead: [true, false] }))
+test('重试写回缓存前脚本再次写入，版本冲突后重新核对', t => prepareStory(t, 'retry', { onPatch: 'before' }))
+test('重试写回缓存后返回前又发生写入，仍按最新版本返回', t => prepareStory(t, 'retry', { onPatch: 'after' }))
+test('整局更新路径也核对重试期间的写入', t => prepareStory(t, 'retry', { onRead: [false], full: true }))
+test('重试时存档持续变化，停止准备而不返回旧提示', t => prepareStory(t, 'conflict', { onRead: [true, false, true] }))
 
-async function prepareStory(t, change) {
+async function prepareStory(t, change, { onRead = [], onPatch, full = false } = {}) {
   const { db, adapter, timeline, mutate } = await widgetChatFixture(t)
   const mvuVisibility = { '/total': { mode: 'unlisted', revealWhen: { path: '/open', equals: true } } }
   const controllers = [{
@@ -48,20 +54,28 @@ async function prepareStory(t, change) {
   const saved = await readFloor()
   assert.equal(saved.stat_data.total, 12)
   assert.ok((await db.read('fixture')).variableUpdate.changes.some(c => c.path[0] === 'total' && c.to === 12))
-  async function scriptWrite() {
+  async function scriptWrite(open = false) {
     await handlers.updateTavernHelperVariables({ ...target,
-      variables: { ...saved, stat_data: { ...saved.stat_data, boxes: 3, open: false } } })
-    assert.deepEqual((await readFloor()).stat_data, { ...saved.stat_data, boxes: 3, open: false })
+      variables: { ...saved, stat_data: { ...saved.stat_data, boxes: 3, open } } })
+    assert.deepEqual((await readFloor()).stat_data, { ...saved.stat_data, boxes: 3, open })
   }
   if (change === 'before') await scriptWrite()
 
-  let plans = 0
+  let plans = 0, retrying = false
   const planner = createContextPlanner({ prompt: () => '' })
   const links = async () => ({ fixture: 'fixture' })
   const history = createBoundedHistory({ links, readWindow: db.readWindow, pageSize: 1 })
   const orchestrator = createTurnOrchestrator({
     store: {
-      ...store, patchChat: db.patch, writeChatHeader: db.writeHeader, readWindow: db.readWindow, readChangedSlice: db.readChangedSlice,
+      ...store, writeChatHeader: db.writeHeader, readWindow: db.readWindow, readChangedSlice: db.readChangedSlice,
+      async patchChat(...args) {
+        if (!retrying || !onPatch) return db.patch(...args)
+        if (onPatch === 'before') await scriptWrite()
+        const result = await db.patch(...args)
+        if (onPatch === 'after') await scriptWrite()
+        onPatch = null
+        return result
+      },
       readChatSlice: createSessionSliceReader({ links, readSlice: db.readSlice }),
       async storyContextForSession(sessionId) {
         const window = await history.forSession(sessionId, {
@@ -71,8 +85,9 @@ async function prepareStory(t, change) {
         if (!plans) assert.equal(window.from, 2)
         assert.equal(window.chat.messages[2].is_hidden, false)
         assert.equal(window.chat.messages[2].hidden, false)
-        return window.chat
-      }
+        return full ? db.read('fixture') : window.chat
+      },
+      ...(full ? { patchChat: undefined, readChatSlice: undefined } : {})
     },
     timeline, scripts: createScriptContinuity(), frameBuilder: createForegroundFrameBuilder(),
     planner: { async plan(input) {
@@ -84,17 +99,29 @@ async function prepareStory(t, change) {
       }
       return planner.plan(input)
     } },
-    mvuPanelRulesFor: async () => ({ policy: buildMvuForegroundPolicy({ controllers, mvuVisibility }), visibility: mvuVisibility })
+    async mvuPanelRulesFor() {
+      if (retrying && onRead.length) await scriptWrite(onRead.shift())
+      return { policy: buildMvuForegroundPolicy({ controllers, mvuVisibility }), visibility: mvuVisibility }
+    }
   })
   const input = { sessionId: 'fixture', turn: 3, userText: '继续' }
   let { frame } = await orchestrator.prepare(input)
+  if (change === 'conflict') {
+    retrying = true
+    await assert.rejects(orchestrator.prepare(input), { code: 'TAVERN_PREPARE_CONFLICT' })
+    assert.equal(plans, 1)
+    return
+  }
   if (change === 'retry') {
     const initial = frame
     assert.match(foregroundFrameText(initial), /total：6 → 12/)
-    await scriptWrite()
+    if (!onRead.length) await scriptWrite(Boolean(onPatch))
+    retrying = true
     frame = (await orchestrator.prepare(input)).frame
+    assert.deepEqual((await readFloor()).stat_data, { ...saved.stat_data, boxes: 3, open: false })
     const other = f => f.contributions.filter(c => c.source.sectionKind !== 'variable-update')
     assert.deepEqual(other(frame), other(initial))
+    assert.match(frame.context.currentStateProjection, /balance：20 → 25/)
     assert.doesNotMatch(frame.context.currentStateProjection, /boxes：|total：/)
     assert.deepEqual((await db.read('fixture')).foregroundFrames[frame.operationId], frame)
   }

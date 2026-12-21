@@ -183,6 +183,24 @@ function rememberedFrame(chat, operationId) {
   return isObj(frame) && frame.kind === 'foreground' ? clone(frame) : null
 }
 
+function panelHint(frame) {
+  return frame.contributions?.find(item => item.source?.sectionKind === 'variable-update')
+}
+
+function samePanelSnapshot(left, right) {
+  return isDeepStrictEqual(left.messages, right.messages) && isDeepStrictEqual(left.variableUpdate, right.variableUpdate) &&
+    isDeepStrictEqual(left.promptTemplateInput, right.promptTemplateInput) && isDeepStrictEqual(left.mvuVisibility, right.mvuVisibility)
+}
+
+function refreshPanelHint(frame, hint, update) {
+  const text = update ? variableUpdateText(update) : ''
+  if (text === hint.text) return false
+  if (text) hint.text = text
+  else frame.contributions = frame.contributions.filter(item => item !== hint)
+  frame.context[hint.slot] = foregroundFrameText({ contributions: frame.contributions.filter(item => item.slot === hint.slot) })
+  return true
+}
+
 function compactArchivedFrame(frame) {
   if (!isObj(frame?.source) || (!Object.hasOwn(frame.source, 'regenerationState') && !Object.hasOwn(frame.source, 'regenerationMaterials'))) return frame
   const { regenerationState: _s, regenerationMaterials: _m, ...source } = frame.source
@@ -507,6 +525,39 @@ export function createTurnOrchestrator(options) {
         extractCardMvuVisibility(sourceCard ?? await store.readCard(cardPathOf(state), state))
       return { policy, visibility }
     })
+    async function retryPanelFrame(cached) {
+      const { operationId, basedOn } = foregroundOperation
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const reload = attempt > 0 || chatChanged
+        const state = reload ? await contextForSession(input.sessionId) : chat
+        const frame = reload ? rememberedFrame(state, operationId) : cached
+        if (!frame || state?.id !== chat.id || state.timeline?.branchId !== basedOn.branchId ||
+          state.timeline.revision !== basedOn.revision || state.timeline.operations?.[operationId]?.status !== 'running') {
+          throw preparationConflict('timeline-changed-during-retry')
+        }
+        let revision = state._storageRevision
+        const hint = panelHint(frame)
+        if (hint && refreshPanelHint(frame, hint, await currentUpdate(state))) {
+          const saved = store.patchChat && Number.isSafeInteger(revision)
+            ? await store.patchChat(state.id, revision, [
+              { op: 'set', path: ['foregroundFrames', operationId], value: frame }
+            ], { source: 'foreground.prepare', returnProjection: ['id', '_storageRevision'] })
+            : await store.updateChat(state.id, current => {
+              if (current._storageRevision !== revision || (!Number.isSafeInteger(revision) && !samePanelSnapshot(current, state))) return undefined
+              current.foregroundFrames[operationId] = frame
+              return current
+            }, { source: 'foreground.prepare' })
+          if (!saved) continue
+          revision = saved._storageRevision
+        }
+        // Even an unchanged hint can become stale while its visibility rules are loading.
+        const selected = Number.isSafeInteger(revision) && await store.readChatSlice?.(input.sessionId, [], ['id', '_storageRevision'])
+        const head = selected?.chat ?? await contextForSession(input.sessionId)
+        if (head?.id === state.id && head._storageRevision === revision &&
+          (Number.isSafeInteger(revision) || samePanelSnapshot(head, state))) return frame
+      }
+      throw preparationConflict('revision-retries-exhausted')
+    }
     if (!preview && isPlayMode(mode) && requestId && (userText || inputAttachments(input.userContent).length)) {
       if (!chat.messages.some(row => matchesRequestUser(row, requestId))) {
         await appendUser({ sessionId: input.sessionId, requestId, userText, userContent: input.userContent })
@@ -524,19 +575,6 @@ export function createTurnOrchestrator(options) {
       foregroundOperation = begun.value
       const cachedFrame = preview ? null : rememberedFrame(chat, foregroundOperation.operationId)
       if (cachedFrame !== null) {
-        // A retry keeps the frozen request except for obsolete panel hints.
-        const hint = cachedFrame.contributions?.find(item => item.source?.sectionKind === 'variable-update')
-        if (hint) {
-          const update = await currentUpdate(chat)
-          const text = update ? variableUpdateText(update) : ''
-          if (text !== hint.text) {
-            if (text) hint.text = text
-            else cachedFrame.contributions = cachedFrame.contributions.filter(item => item !== hint)
-            cachedFrame.context[hint.slot] = foregroundFrameText({ contributions: cachedFrame.contributions.filter(item => item.slot === hint.slot) })
-            rememberFrame(chat, cachedFrame)
-            chatChanged = true
-          }
-        }
         if (chatChanged) await savePreparation({ source: 'foreground.prepare' })
         const activeDamper = typeof options.activeDamperRuling === 'function' ? options.activeDamperRuling(chat.id, turn) : null
         const resolvedOutcome = activeDamper?.outcome || (activeDamper?.ruling ? summarizeDamperRulingOutcome(activeDamper.ruling) : null)
@@ -544,7 +582,8 @@ export function createTurnOrchestrator(options) {
         if (resolvedOutcome && operation?.placeholder && JSON.stringify(resolvedOutcome) !== JSON.stringify(cachedFrame.source?.narrativeDamperOutcome ?? null)) {
           await syncPlaceholderDamper(operation.placeholder.assistantIndex, resolvedOutcome)
         }
-        return { ready: true, mode, cardName: str(chat.cardName), userText: frameUserInput(cachedFrame).projectedText, frame: cachedFrame }
+        const frame = panelHint(cachedFrame) ? await retryPanelFrame(cachedFrame) : cachedFrame
+        return { ready: true, mode, cardName: str(chat.cardName), userText: frameUserInput(frame).projectedText, frame }
       }
       chatChanged = true
       const cachedRuntimeInput = runtimeInputFor(chat, turn, userText)
