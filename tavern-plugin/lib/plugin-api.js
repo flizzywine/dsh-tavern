@@ -220,7 +220,7 @@ export function createTavernPluginApi(deps) {
     ...(deps.generateCandidates ? { generateCandidates: 1 } : {}),
     ...(deps.decisionJudge ? { decisionJudge: 1 } : {}),
     ...(deps.damperSettings ? { damperSettings: 1 } : {}),
-    ...(deps.damperSettings?.readGame && deps.damperSettings?.updateGame ? { damperGameConfig: 1 } : {}),
+    ...(typeof deps.damperSettings?.read === 'function' && typeof deps.damperSettings.updateGameConfig === 'function' ? { damperGameConfig: 1 } : {}),
     ...(deps.readCharacterDesign && deps.saveCharacterDesign && deps.removeCharacterDesign ? { characterDesignTools: 1 } : {}),
     ...(deps.narrativeDamper ? { narrativeDamper: 1 } : {}),
     ...(deps.worldBooks ? { worldbookEntryControl: 1 } : {}),
@@ -228,8 +228,8 @@ export function createTavernPluginApi(deps) {
     streamingMedia: 1
   })
 
-  function requireDamperSettings() {
-    if (!deps.damperSettings) throw fail('当前版本不支持叙事阻尼器设置接口', 'TAVERN_PLUGIN_NOT_FOUND')
+  function requireDamperSettings(game = false) {
+    if (!deps.damperSettings || (game && !capabilities.damperGameConfig)) throw fail('当前版本不支持叙事阻尼器设置接口', 'TAVERN_PLUGIN_NOT_FOUND')
     return deps.damperSettings
   }
 
@@ -2101,8 +2101,8 @@ export function createTavernPluginApi(deps) {
     async readDamperSettings() { ownerOf(this); return requireDamperSettings().read() },
     async updateDamperSettings({ patch } = {}) { ownerOf(this); return requireDamperSettings().update(patch) },
     // 这一局自己的开关：读写当前对局，不动别的对局，也不动全局默认。
-    async readDamperGameConfig({ gameId } = {}) { ownerOf(this); const game = await requireGame(gameId); return requireDamperSettings().read({ chatId: game.chatId }) },
-    async updateDamperGameConfig({ gameId, values, reset = false } = {}) { ownerOf(this); const game = await requireGame(gameId); return requireDamperSettings().updateGameConfig(game.chatId, { values, reset }) },
+    async readDamperGameConfig({ gameId } = {}) { ownerOf(this); const game = await requireGame(gameId); return requireDamperSettings(true).read({ chatId: game.chatId }) },
+    async updateDamperGameConfig({ gameId, values, reset = false } = {}) { ownerOf(this); const game = await requireGame(gameId); return requireDamperSettings(true).updateGameConfig(game.chatId, { values, reset }) },
     async setDamperKey({ provider, value } = {}) { ownerOf(this); return requireDamperSettings().setKey({ provider, value }) },
     async testDamperConnection({ config } = {}) { ownerOf(this); return requireDamperSettings().test(config) },
 
