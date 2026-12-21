@@ -20,10 +20,12 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, devices } from 'playwright';
+import { compareMobileBenchPairs, confirmedMobileBenchAlerts, formatMobileBenchComparison, median, mobileBenchMetrics } from './mobile-bench-compare.mjs';
 
 const { values: cli } = parseArgs({
   options: {
     url: { type: 'string', default: 'http://127.0.0.1:3000' },
+    'baseline-url': { type: 'string' },
     runs: { type: 'string', default: '3' },
     'cpu-rate': { type: 'string', default: '4' },
     'mock-port': { type: 'string', default: '18080' },
@@ -31,13 +33,16 @@ const { values: cli } = parseArgs({
     'input-selector': { type: 'string', default: '[data-composer-card] :is(textarea, [contenteditable="true"])' },
     'scroll-selector': { type: 'string', default: '[data-conversation-scroll]' },
     'card-name': { type: 'string', default: '' },
-    'stream-wait-ms': { type: 'string', default: '6000' },
     out: { type: 'string', default: 'web-bench-result.json' },
+    'samples-out': { type: 'string' },
+    'comparison-out': { type: 'string' },
+    'alert-out': { type: 'string' },
   },
 });
 
 const CONFIG = {
   url: cli.url,
+  baselineUrl: cli['baseline-url'],
   runs: Math.max(1, Number.parseInt(cli.runs, 10)),
   cpuRate: Math.max(1, Number.parseFloat(cli['cpu-rate'])),
   mockPort: Number.parseInt(cli['mock-port'], 10),
@@ -45,11 +50,13 @@ const CONFIG = {
   inputSelector: cli['input-selector'],
   scrollSelector: cli['scroll-selector'],
   cardName: cli['card-name'],
-  streamWaitMs: Number.parseInt(cli['stream-wait-ms'], 10),
   out: resolve(cli.out),
+  samplesOut: cli['samples-out'],
 };
 
 const PROMPT = '继续推进剧情，详细描写酒馆里的细节与状态变化。';
+const REPLY_END = '雾港的钟声终于响了三下。';
+const SCROLL_MIN_TURN_AGE_MS = 6000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,11 +77,10 @@ const MOCK_CHUNKS = [
  * 在 Benchmark profile 的 model provider 配置中将 baseURL 指向 http://127.0.0.1:<mock-port>/v1
  */
 function startMockLlmServer(port, intervalMs) {
-  const stats = { chatRequests: 0, modelRequests: 0 };
+  const stats = { chatRequests: 0, completedRequests: 0 };
   return new Promise((resolvePromise, rejectPromise) => {
     const server = createServer((req, res) => {
       if (req.method === 'GET' && req.url?.includes('/models')) {
-        stats.modelRequests += 1;
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           object: 'list',
@@ -104,9 +110,11 @@ function startMockLlmServer(port, intervalMs) {
             })}\n\n`);
             res.write('data: [DONE]\n\n');
             res.end();
+            stats.completedRequests += 1;
             return;
           }
-          const content = MOCK_CHUNKS[idx % MOCK_CHUNKS.length];
+          const content = MOCK_CHUNKS[idx % MOCK_CHUNKS.length] +
+            (idx === totalChunks - 1 ? REPLY_END : '');
           const payload = {
             id: 'chatcmpl-bench',
             object: 'chat.completion.chunk',
@@ -202,17 +210,25 @@ async function submitMessage(page, input) {
     const button = send.first();
     for (let i = 0; i < 20; i++) {
       if (await button.isEnabled().catch(() => false)) {
+        await button.evaluate((el) => {
+          el.addEventListener('click', () => performance.mark('mobile-bench-submit'), { capture: true, once: true });
+        });
         await button.click();
         return 'button';
       }
       await sleep(250);
     }
   }
+  await input.evaluate((el) => {
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') performance.mark('mobile-bench-submit');
+    }, { capture: true, once: true });
+  });
   await input.press('Enter');
   return 'enter';
 }
 
-async function runSingleIteration(browser, stats) {
+async function runSingleIteration(browser, stats, url) {
   const { defaultBrowserType: _ignoreBrowserType, ...iPhone } = devices['iPhone 13'];
   const context = await browser.newContext({
     ...iPhone,
@@ -226,19 +242,16 @@ async function runSingleIteration(browser, stats) {
 
   // 在页面加载前注入 Long Task 监控
   await page.addInitScript(() => {
-    window.__bench = { longTasks: [] };
-    if (typeof PerformanceObserver !== 'undefined') {
-      try {
-        const obs = new PerformanceObserver((list) => {
-          for (const entry of list.getEntries()) {
-            window.__bench.longTasks.push(entry.duration);
-          }
-        });
-        obs.observe({ type: 'longtask', buffered: true });
-      } catch {
-        // 忽略不支持的环境
-      }
-    }
+    const longTasks = [];
+    const append = (entries) => {
+      for (const { startTime, duration } of entries) longTasks.push({ startTime, duration });
+    };
+    const observer = new PerformanceObserver((list) => append(list.getEntries()));
+    observer.observe({ type: 'longtask', buffered: true });
+    window.__bench = { collectLongTasks() {
+      append(observer.takeRecords());
+      return longTasks;
+    } };
   });
 
   const cdp = await context.newCDPSession(page);
@@ -254,56 +267,59 @@ async function runSingleIteration(browser, stats) {
   try {
     // 1. 首次加载并采集 FCP
     // dsh-tavern 的页面持有长连接与轮询，networkidle 不可靠，改用 domcontentloaded。
-    await page.goto(CONFIG.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page
-      .waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 20000 })
-      .catch(() => {});
-    const fcpMs = await page.evaluate(() => {
-      const entry = performance.getEntriesByName('first-contentful-paint')[0];
-      return entry ? entry.startTime : null;
-    });
+      .waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 20000 });
+    const fcpMs = await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0].startTime);
     await updatePeakHeap();
 
-    // 进入聊天界面后清空 Long Task，单独统计流式输出与滚动阶段
     await enterChat(page, { fresh: true });
-    await page.evaluate(() => {
-      window.__bench.longTasks = [];
-    });
 
     // 2. 触发一次对话发送，压测流式渲染
     const input = page.locator(CONFIG.inputSelector).first();
-    await sleep(1500); // 新开局后等 composer 完成初始化，再开始计流式阶段的 Long Task
-    await page.evaluate(() => {
-      window.__bench.longTasks = [];
-    });
+    await sleep(1500); // Allow composer initialization to finish before entering the prompt.
     const chatBefore = stats.chatRequests;
+    const completedBefore = stats.completedRequests;
     await input.fill(PROMPT);
     const typed = await input.evaluate((el) => el.value ?? el.innerText ?? '').catch(() => '');
     if (!typed.trim()) throw new Error('输入框填充后为空，无法发送消息');
     const submitVia = await submitMessage(page, input);
 
-    // 在流式输出期间定时采样 JS Heap 峰值
-    const sampleInterval = 400;
-    const steps = Math.ceil(CONFIG.streamWaitMs / sampleInterval);
-    for (let i = 0; i < steps; i++) {
-      await sleep(sampleInterval);
+    // Wait for the complete mock reply to appear as settled content. The browser clock
+    // defines the window, independent of delays in polling the renderer heap over CDP.
+    const settled = page.waitForFunction((replyEnd) => {
+      if (document.querySelector('[data-streaming]')) return false;
+      const floor = Array.from(document.querySelectorAll('.dsh-tavern-assistant')).at(-1);
+      if (!floor?.textContent.includes(replyEnd)) return false;
+      return performance.mark('mobile-bench-settled').startTime;
+    }, REPLY_END, { timeout: 30000 }).then((handle) => handle.jsonValue());
+    let end = await Promise.race([settled, sleep(400)]);
+    while (end === undefined) {
       await updatePeakHeap();
+      end = await Promise.race([settled, sleep(400)]);
     }
     const streamRequests = stats.chatRequests - chatBefore;
-    if (streamRequests === 0) {
+    if (streamRequests !== 1 || stats.completedRequests - completedBefore !== 1) {
       throw new Error(
-        `发送后仍未收到任何模型请求（submit=${submitVia}）；检查输入框选择器、发送逻辑或 mock provider 配置`,
+        `Expected one completed mock request (submit=${submitVia}, requests=${streamRequests})`,
       );
     }
     await updatePeakHeap();
 
-    // 流式窗口的 Long Task 在开始模拟滚动前收口，避免把滚动阶段的阻塞算进
-    // “Streaming TBT”。滚动阶段的流畅度由 scrollP95Ms 单独度量。
-    const streamLongTasks = await page.evaluate(() => window.__bench.longTasks);
-    await page.evaluate(() => { window.__bench.longTasks = []; });
-    // 流式渲染可能因主线程排队晚于 6s 采样窗口结束；等正文收尾后再滚动，
-    // 避免把流式尾部任务算进滚动帧耗时。
-    await page.waitForFunction(() => !document.querySelector('[data-streaming]'), null, { timeout: 30000 }).catch(() => {});
+    const { start, longTasks } = await page.evaluate(() => ({
+      start: performance.getEntriesByName('mobile-bench-submit')[0]?.startTime,
+      longTasks: window.__bench.collectLongTasks(),
+    }));
+    if (!Number.isFinite(start) || end < start) throw new Error('Missing or invalid browser submit timestamp');
+    // Include the task that delivered the submit event even if its dispatch started
+    // just before the click mark. Timing by entry also excludes late observer deliveries.
+    const turnLongTasks = longTasks
+      .filter(({ startTime, duration }) => startTime < end && startTime + duration > start)
+      .map(({ duration }) => duration);
+
+    // Give post-settlement UI work the same grace period on each page before
+    // estimating scroll frame times. This wait is outside the turn TBT window.
+    await page.waitForFunction((earliest) => performance.now() >= earliest, start + SCROLL_MIN_TURN_AGE_MS);
 
     // 3. 模拟移动端长对话连续滚动，通过 rAF 间隔估算 P95 帧耗时
     const scrollP95Ms = await page.evaluate(async (selector) => {
@@ -334,9 +350,9 @@ async function runSingleIteration(browser, stats) {
     await updatePeakHeap();
 
     // 4. 汇总流式阶段 Long Task 指标（TBT = 所有超过 50ms 任务的超出部分之和）
-    const longTasks = streamLongTasks;
-    const tbtMs = longTasks.reduce((sum, d) => sum + Math.max(0, d - 50), 0);
-    const maxLongTaskMs = longTasks.length > 0 ? Math.max(...longTasks) : 0;
+    const tbtMs = turnLongTasks.reduce((sum, d) => sum + Math.max(0, d - 50), 0);
+    const maxLongTaskMs = turnLongTasks.length > 0 ? Math.max(...turnLongTasks) : 0;
+    if (pageErrors.length) throw new Error(`Browser errors: ${pageErrors.join('; ')}`);
 
     return {
       fcpMs,
@@ -346,8 +362,8 @@ async function runSingleIteration(browser, stats) {
       peakHeapMb,
       submitVia,
       streamRequests,
-      longTaskCount: longTasks.length,
-      pageErrors: pageErrors.length,
+      longTaskCount: turnLongTasks.length,
+      turnWindowMs: end - start,
     };
   } finally {
     await context.close();
@@ -358,10 +374,8 @@ function summarize(values) {
   const valid = values.filter((v) => typeof v === 'number' && Number.isFinite(v));
   if (valid.length === 0) return null;
   const sorted = [...valid].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const median = sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
   return {
-    median: Number(median.toFixed(2)),
+    median: Number(median(sorted).toFixed(2)),
     min: Number(sorted[0].toFixed(2)),
     max: Number(sorted[sorted.length - 1].toFixed(2)),
     n: sorted.length,
@@ -389,38 +403,51 @@ async function main() {
 
   try {
     console.log(`[warmup] running 1 warmup iteration at ${CONFIG.cpuRate}x CPU throttling...`);
-    await runSingleIteration(browser, stats);
+    const urls = { candidate: CONFIG.url };
+    if (CONFIG.baselineUrl) urls.baseline = CONFIG.baselineUrl;
+    for (const url of Object.values(urls)) await runSingleIteration(browser, stats, url);
 
-    const samples = {
-      fcpMs: [],
-      tbtMs: [],
-      maxLongTaskMs: [],
-      scrollP95Ms: [],
-      peakHeapMb: [],
+    const samples = [];
+    const measure = async () => {
+      const block = [];
+      for (let i = 0; i < CONFIG.runs; i++) {
+        const index = samples.length + 1;
+        const order = Object.keys(urls);
+        if (index % 2) order.reverse();
+        const pair = {};
+        for (const name of order) {
+          pair[name] = await runSingleIteration(browser, stats, urls[name]);
+          console.log(`[pair ${index}] ${name} ${JSON.stringify(pair[name])}`);
+        }
+        block.push(pair);
+        samples.push(pair);
+      }
+      return block;
     };
+    const initial = await measure();
 
-    for (let i = 1; i <= CONFIG.runs; i++) {
-      const res = await runSingleIteration(browser, stats);
-      console.log(
-        `[run ${i}/${CONFIG.runs}] FCP=${res.fcpMs?.toFixed(1) ?? 'N/A'}ms, ` +
-          `TBT=${res.tbtMs.toFixed(1)}ms, MaxLongTask=${res.maxLongTaskMs.toFixed(1)}ms, ` +
-          `ScrollP95=${res.scrollP95Ms?.toFixed(1) ?? 'N/A'}ms, PeakHeap=${res.peakHeapMb.toFixed(1)}MB ` +
-          `(submit=${res.submitVia}, streamRequests=${res.streamRequests}, longTasks=${res.longTaskCount})`,
-      );
-      samples.fcpMs.push(res.fcpMs);
-      samples.tbtMs.push(res.tbtMs);
-      samples.maxLongTaskMs.push(res.maxLongTaskMs);
-      samples.scrollP95Ms.push(res.scrollP95Ms);
-      samples.peakHeapMb.push(res.peakHeapMb);
+    if (CONFIG.baselineUrl) {
+      const metrics = compareMobileBenchPairs(initial, CONFIG.cpuRate);
+      let comparison = `## Initial pairs\n\n${formatMobileBenchComparison(metrics)}`;
+      let confirmed = [];
+      if (metrics.some(({ alert }) => alert)) {
+        console.log('[confirm] Repeating the paired benchmark to check initial threshold breaches.');
+        const confirmation = compareMobileBenchPairs(await measure(), CONFIG.cpuRate);
+        confirmed = confirmedMobileBenchAlerts(metrics, confirmation);
+        comparison += `\n## Confirmation pairs\n\n${formatMobileBenchComparison(confirmation)}\n` +
+          (confirmed.length ? `Confirmed: ${confirmed.map(({ name }) => name).join(', ')}.\n` : 'No initial breach repeated.\n');
+      }
+      console.log(comparison);
+      if (cli['comparison-out']) writeFileSync(cli['comparison-out'], comparison);
+      if (cli['alert-out']) {
+        writeFileSync(cli['alert-out'], confirmed.length ? comparison : '');
+      }
     }
-
     const results = [];
-    pushMetric(results, `Mobile Web FCP (${CONFIG.cpuRate}x CPU)`, 'ms', summarize(samples.fcpMs));
-    pushMetric(results, 'Streaming Total Blocking Time (TBT)', 'ms', summarize(samples.tbtMs));
-    pushMetric(results, 'Streaming Max Long Task', 'ms', summarize(samples.maxLongTaskMs));
-    pushMetric(results, 'Mobile Scroll Frame Time P95', 'ms', summarize(samples.scrollP95Ms));
-    pushMetric(results, 'JS Heap Used Peak', 'MB', summarize(samples.peakHeapMb));
-
+    for (const [key, name, unit] of mobileBenchMetrics(CONFIG.cpuRate)) {
+      pushMetric(results, name, unit, summarize(initial.map(({ candidate }) => candidate[key])));
+    }
+    if (CONFIG.samplesOut) writeFileSync(CONFIG.samplesOut, `${JSON.stringify(samples, null, 2)}\n`);
     writeFileSync(CONFIG.out, `${JSON.stringify(results, null, 2)}\n`, 'utf8');
     console.log(`[done] wrote ${results.length} metrics to ${CONFIG.out} (mock chat requests: ${stats.chatRequests})`);
   } finally {
