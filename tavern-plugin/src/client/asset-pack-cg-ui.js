@@ -303,7 +303,7 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
   const help=(label,text)=>h(Help,{text,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))});
   const keywordSuggest=React.useMemo(()=>entryWordCandidates(pack,'cg',a=>a.recall?.keywords),[pack]);
   const title=h('div',{className:'ap-detail-title'+(back?' ap-subhead':'')},back&&h(SubpageBack,back),
-    h(CommitInput,{className:'ap-title-input','aria-label':(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),value:draft.name,validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:v=>set({name:v.trim()})}),
+    h(TitleEdit,{label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),nameKey:asset.id,value:draft.name,validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:v=>set({name:v.trim()})}),
     remove&&h(EntryMoreMenu,{asset,busy:false,items:entryRemoveItem({asset,pack,remove,ask:setConfirm,onError:setError})}));
   const setFocus=next=>setDraft(old=>({...old,variants:{...old.variants,entries:old.variants.entries.map(row=>row.id===variant.id?{...row,content:{...row.content,focusHints:(row.content.focusHints||[]).map(f=>f.key===focusOpen?{...f,...next}:f)}}:row)}}));
   return h('div',{ref:pane,className:'ap-detail-pane ap-cg-editor','data-disabled':draft.enabled===false||undefined},title,h(ErrorBox,{error}),
