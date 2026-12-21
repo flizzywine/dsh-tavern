@@ -2,6 +2,7 @@ import {readDocument, jsonBytes} from './validation.js'
 import {assetContents} from '../shared/asset-variant-content.js'
 
 const figureMedia = figure => new Set(figure.outfits.flatMap(o => [...Object.values(o.avatars || {}), ...Object.values(o.sprite?.assets || {})]))
+const figureModels = figure => figure.outfits.flatMap(outfit => [outfit.live2d?.bundleKey, outfit.spine?.bundleKey]).filter(Boolean)
 const outfitMedia = outfit => new Set([...Object.values(outfit?.avatars || {}), ...Object.values(outfit?.sprite?.assets || {})])
 // Measurements bound to one picture — the figure's face anchors (keyed by media) and an outfit's measured heads
 // (dsh.avatar-heads, per state with its media) — retire with that picture: when this write took a picture the figure had
@@ -35,7 +36,9 @@ export function retireMediaMeasurements(figure, previous) {
   return changed ? next : figure
 }
 
-// Atomic authoring writes retire replaced images. External imports instead reject unused images.
+// Atomic authoring writes retire replaced images, and the models (Live2D / Spine bundles) a figure named before this write
+// and nothing names after it: 删除人物, 删除服装 and 替换模型 alike. A bundle an entry uses, or one no figure named yet (put
+// before the figure edit that names it), stays. External imports instead reject unused images.
 export function trimAuthoringImages(manifest, files, previousFigures) {
   const figures = manifest.figures.map(id => {
     const name = 'figures/' + id + '.json'
@@ -45,6 +48,12 @@ export function trimAuthoringImages(manifest, files, previousFigures) {
     if (kept !== figure) files.set(name, jsonBytes(kept))
     return kept
   })
+  const owned = new Set(Object.values(previousFigures).flatMap(figureModels))
+  const modelsUsed = new Set([...figures.flatMap(figureModels), ...manifest.assets.flatMap(asset => assetContents(asset).map(content => content.bundleKey))])
+  for (const key of owned) if (!modelsUsed.has(key)) {
+    delete manifest.bundles[key]
+    for (const file of [...files.keys()]) if (file.startsWith(`bundles/${key}/`)) files.delete(file)
+  }
   const sprites = new Set(figures.flatMap(figure => figure.outfits.map(outfit => outfit.sprite?.manifestKey).filter(Boolean)))
   for (const [key, file] of Object.entries(manifest.sprites)) if (!sprites.has(key)) {
     delete manifest.sprites[key]
@@ -62,13 +71,3 @@ export function trimAuthoringImages(manifest, files, previousFigures) {
   }
 }
 
-// Removed figures retire their own models (Live2D / Spine bundles); a bundle a remaining figure or an asset uses stays.
-export function retireFigureBundles(manifest, files, removed, remaining) {
-  const owned = new Set(removed.flatMap(figure => figure.outfits.flatMap(outfit => [outfit.live2d?.bundleKey, outfit.spine?.bundleKey])).filter(Boolean))
-  const used = new Set(manifest.assets.flatMap(asset => assetContents(asset).map(content => content.bundleKey)))
-  for (const figure of remaining) for (const outfit of figure.outfits) { used.add(outfit.live2d?.bundleKey); used.add(outfit.spine?.bundleKey) }
-  for (const key of owned) if (!used.has(key)) {
-    delete manifest.bundles[key]
-    for (const file of files.keys()) if (file.startsWith(`bundles/${key}/`)) files.delete(file)
-  }
-}

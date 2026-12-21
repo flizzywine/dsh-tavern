@@ -53,11 +53,13 @@ test('剧情罗盘已加载时，本局开关控制状态区和输入框入口',
     registerStatusSection: entry => { status = entry },
   } })
   assert.equal(panel.title, '剧情罗盘')
-  const renderStatus = () => status.render({ gameId: 'g1' })
-  const renderComposer = () => {
-    const tool = composer.render({ sessionId: 'g1' })
-    return tool.type(tool.props)
+  // Render the registered surface and its session-keyed child in this stub.
+  const render = element => {
+    while (typeof element?.type === 'function') element = element.type(element.props)
+    return element
   }
+  const renderStatus = () => render(status.render({ gameId: 'g1' }))
+  const renderComposer = () => render(composer.render({ sessionId: 'g1' }))
   assert.equal(renderStatus(), null)
   assert.equal(renderComposer(), null)
   enabled = true

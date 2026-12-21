@@ -677,9 +677,176 @@
 						list));
 			}
 
+			const ATTACHMENT_PREVIEW_PAGE_CHARS = 12000;
+			const attachmentPreviewBySession = new Map();
+			const attachmentPreviewListeners = new Set();
+			function setAttachmentPreviewTarget(sessionId, target) {
+				if (!sessionId || !target) return;
+				attachmentPreviewBySession.set(String(sessionId), target);
+				for (const listener of attachmentPreviewListeners) {
+					try { listener(String(sessionId)); } catch (_) {}
+				}
+			}
+
+			function TavernAttachmentPreviewTab(props) {
+				const h = React.createElement, ui = packUi;
+				const sessionId = String(props.sessionId || props.scope?.sessionId || "");
+				const meta = props.tab && props.tab.meta && typeof props.tab.meta === "object" ? props.tab.meta : null;
+				const [target, setTarget] = React.useState(function () {
+					return attachmentPreviewBySession.get(sessionId) || meta || null;
+				});
+				React.useEffect(function () {
+					if (meta && (meta.attachmentId || meta.name)) setTarget(meta);
+				}, [meta && meta.attachmentId, meta && meta.name]);
+				React.useEffect(function () {
+					function onChange(changedSessionId) {
+						if (changedSessionId !== sessionId) return;
+						const next = attachmentPreviewBySession.get(sessionId);
+						if (next) setTarget(next);
+					}
+					attachmentPreviewListeners.add(onChange);
+					return function () { attachmentPreviewListeners.delete(onChange); };
+				}, [sessionId]);
+
+				const [prefs, setPrefs] = React.useState(readScriptReaderPrefs);
+				const [showTypo, setShowTypo] = React.useState(false);
+				const [offset, setOffset] = React.useState(0);
+				const [data, setData] = React.useState(null);
+				const [loading, setLoading] = React.useState(false);
+				const [error, setError] = React.useState("");
+				const [copied, setCopied] = React.useState(false);
+				const [attempt, retry] = React.useState(0);
+				const bodyRef = React.useRef(null);
+				const copyTimerRef = React.useRef(null);
+				React.useEffect(function () { return function () { if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current); }; }, []);
+
+				const targetKey = target ? (String(target.attachmentId || "") + "\0" + String(target.name || "")) : "";
+				React.useEffect(function () { setOffset(0); }, [targetKey]);
+
+				function updatePrefs(patch) {
+					setPrefs(function (current) {
+						const next = Object.assign({}, current, patch);
+						writeScriptReaderPrefs(next);
+						return next;
+					});
+				}
+
+				React.useEffect(function () {
+					if (!sessionId || !target || (!target.attachmentId && !target.name)) {
+						setData(null);
+						setError("");
+						setLoading(false);
+						return;
+					}
+					const controller = new AbortController();
+					const signal = controller.signal;
+					setLoading(true);
+					setError("");
+					rpc("readSessionAttachment", {
+						sessionId: sessionId,
+						attachmentId: target.attachmentId || undefined,
+						name: target.name || undefined,
+						offset: offset,
+						limit: ATTACHMENT_PREVIEW_PAGE_CHARS
+					}, sessionId, { signal }).then(function (result) {
+						if (signal.aborted) return;
+						setData(result);
+						if (bodyRef.current) bodyRef.current.scrollTop = 0;
+					}, function (err) {
+						if (!signal.aborted) setError(String(err && err.message || err));
+					}).finally(function () {
+						if (!signal.aborted) setLoading(false);
+					});
+					return function () { controller.abort(); };
+				}, [sessionId, targetKey, offset, attempt]);
+
+				function copyPage() {
+					if (!data || !data.text) return;
+					DshUi.writeClipboard(data.text).then(function (ok) {
+						if (!ok) return;
+						setCopied(true);
+						if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+						copyTimerRef.current = window.setTimeout(function () { copyTimerRef.current = null; setCopied(false); }, 1200);
+					});
+				}
+
+				const title = (data && data.name) || (target && target.name) || "附件预览";
+				const pageNo = Math.floor(offset / ATTACHMENT_PREVIEW_PAGE_CHARS) + 1;
+				const totalPages = data && !data.binary && data.totalChars > 0
+					? Math.max(1, Math.ceil(data.totalChars / ATTACHMENT_PREVIEW_PAGE_CHARS))
+					: 1;
+				const hasPrev = offset > 0;
+				const hasNext = Boolean(data && data.hasMore);
+
+				const keys = function (event) {
+					if (event.defaultPrevented) return;
+					if (event.target.closest("input, textarea, [aria-haspopup=menu], [role=menu]")) return;
+					if (event.key === "ArrowLeft" && !loading && hasPrev) { event.preventDefault(); setOffset(Math.max(0, offset - ATTACHMENT_PREVIEW_PAGE_CHARS)); }
+					else if (event.key === "ArrowRight" && !loading && hasNext) { event.preventDefault(); setOffset(data.nextOffset); }
+				};
+
+				return h("div", { className: "dsh-tavern-resources dsh-tavern-script-reader", tabIndex: -1, onKeyDown: keys },
+					h("header", { className: "ap-ui dsh-script-reader-head" },
+						h("div", { className: "dsh-card-title-row" },
+							h("h2", { className: "dsh-card-name", title: title }, h("span", { className: "dsh-card-name-text" }, title)),
+							data && !data.binary ? h("span", { className: "dsh-script-reader-count" },
+								totalPages > 1 ? ("第 " + pageNo + " / " + totalPages + " 页") : (formatCharsCompact(data.totalChars) || "1 页")) : null,
+							data && !data.binary && data.text ? h("button", { type: "button", className: "dsh-script-reader-tool", title: copied ? "已复制" : "复制当前页", onClick: copyPage }, copied ? "已复制" : "复制") : null,
+							h("button", { type: "button", className: "dsh-script-reader-tool" + (showTypo ? " active" : ""), "aria-pressed": showTypo, title: "阅读排版设置", onClick: function () { setShowTypo(function (v) { return !v; }); } }, "Aa")),
+						showTypo ? h("div", { className: "dsh-script-reader-typo" },
+							h("span", { className: "dsh-script-reader-typo-group" },
+								"字号",
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小字号", onClick: function () { updatePrefs({ fontSize: Math.max(12, prefs.fontSize - 1) }); } }, "−"),
+								h("span", { className: "dsh-script-reader-typo-val" }, prefs.fontSize),
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大字号", onClick: function () { updatePrefs({ fontSize: Math.min(24, prefs.fontSize + 1) }); } }, "+")),
+							h("span", { className: "dsh-script-reader-typo-group" },
+								"行距",
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "减小行距", onClick: function () { updatePrefs({ lineHeight: Math.max(1.4, Math.round((prefs.lineHeight - 0.1) * 10) / 10) }); } }, "−"),
+								h("span", { className: "dsh-script-reader-typo-val" }, prefs.lineHeight.toFixed(1)),
+								h("button", { type: "button", className: "dsh-script-reader-tool", "aria-label": "增大行距", onClick: function () { updatePrefs({ lineHeight: Math.min(2.4, Math.round((prefs.lineHeight + 0.1) * 10) / 10) }); } }, "+"))) : null),
+					error ? h("div", { className: "ap-ui dsh-script-reader-error", role: "alert" },
+						h(ui.HintLine, { text: error, action: "重试", onAction: function () { retry(function (n) { return n + 1; }); } })) : null,
+					h("div", { ref: bodyRef, key: targetKey + ":" + offset, className: "dsh-tavern-resource-body dsh-tavern-script-reading-area", role: "region", "aria-label": "附件内容", "aria-busy": loading, tabIndex: 0 },
+						!target ? h("p", { className: "dsh-script-reader-toc-empty" }, "在对话中点击文件附件即可在此预览内容。")
+							: loading && !data ? h("p", { role: "status" }, "正在读取附件…")
+							: data && data.binary ? h("p", { className: "dsh-script-reader-toc-empty" }, "该文件为二进制格式，暂不支持纯文本预览。")
+							: data ? h("pre", { className: "dsh-tavern-script-preview", style: { fontSize: "calc(var(--fork-fs-heading) * " + (prefs.fontSize / SCRIPT_READER_DEFAULT_FONT_SIZE) + ")", lineHeight: prefs.lineHeight } }, renderReaderProse(data.text))
+							: null),
+					(hasPrev || hasNext) ? h("nav", { className: "dsh-tavern-script-pages", "aria-label": "附件翻页" },
+						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || !hasPrev, onClick: function () { setOffset(Math.max(0, offset - ATTACHMENT_PREVIEW_PAGE_CHARS)); } }, "上一页"),
+						h("span", { role: "status" }, "第 " + pageNo + " / " + totalPages + " 页"),
+						h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || !hasNext, onClick: function () { if (data && data.hasMore) setOffset(data.nextOffset); } }, "下一页")) : null);
+			}
+
 			function register(input) {
 				const ctx = input.ctx;
 				const appendMention = input.appendMention;
+				ctx.effect(function () {
+					return registerTab(ctx.betterSidebar, {
+						id: "dsh-tavern:attachment-preview",
+						title: "附件预览",
+						order: 12,
+						single: true,
+						component: function (props) {
+							return React.createElement(TavernAttachmentPreviewTab, {
+								sessionId: props.scope.sessionId,
+								tab: props.tab,
+								visible: props.visible
+							});
+						}
+					});
+				}, "dsh-tavern: Better Sidebar attachment preview tab");
+				ctx.effect(function () {
+					if (typeof window === "undefined" || typeof window.addEventListener !== "function") return function () {};
+					function onOpenAttachment(event) {
+						const detail = event && event.detail;
+						if (!detail || !detail.sessionId) return;
+						setAttachmentPreviewTarget(detail.sessionId, detail);
+						openTavernSidebarTab(ctx, { type: "dsh-tavern:attachment-preview", meta: detail }, { sessionId: detail.sessionId });
+					}
+					window.addEventListener("dsh-tavern-open-attachment-preview", onOpenAttachment);
+					return function () { window.removeEventListener("dsh-tavern-open-attachment-preview", onOpenAttachment); };
+				}, "dsh-tavern: open attachment preview listener");
 				return ctx.effect(() => registerTab(ctx.betterSidebar, {
 					id: "dsh-tavern:resources",
 					title: (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库"),

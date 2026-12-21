@@ -145,11 +145,6 @@ export function apply(ctx: ClientContext): void {
     tag.dataset.pluginCss = 'dsh-web-mobile/mobile.css'
     tag.textContent = MOBILE_CSS
     document.head.appendChild(tag)
-    // Keep this stylesheet last in <head> so its overrides win over the
-    // host UI's own styles (some host rules also use !important).
-    setTimeout(() => {
-      if (tag.isConnected) document.head.appendChild(tag)
-    }, 0)
     // 热换后的滚动回位（2026-10-07 店主：「聊到一半突然闪到最上面」）。
     // 宿主热换插件走 client-modules.replace()：tearDown → import → refresh，
     // 我们这张表在窗口里会**整个消失**，长会话的 content-visibility 估算与布局

@@ -1,5 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
+import { tavernSkillBody } from '../domain/tavern-skills.js'
 
 const textOutput = {
   schema: { type: 'object', additionalProperties: false, properties: { content: { type: 'string', required: true } } },
@@ -43,11 +44,17 @@ export function registerSkillTools({
         return readReference(args, exec)
       }
       const skill = await modelSkill(args.name, exec.agent)
-      const native = typeof tools.executable === 'function' ? tools.executable('skill', exec.agent) : tools.get('skill', exec.agent)
-      if (!native) throw new Error('当前 Agent 没有可用的 DSH Skill 加载器')
-      const input = { name: skill.name }
-      const value = await native.execute(input, exec)
-      return { content: native.output.render(input, value).filter(block => block.type === 'text').map(block => block.text).join('') }
+      return { content: [
+        `<skill_content name="${skill.name}">`,
+        '<skill_resources>',
+        'Use `tavern_use_skill` with action `read_reference` to read referenced files when needed.',
+        '</skill_resources>',
+        '',
+        '<skill_instructions>',
+        tavernSkillBody(skill.content),
+        '</skill_instructions>',
+        '</skill_content>'
+      ].join('\n') }
     }
   }))
 

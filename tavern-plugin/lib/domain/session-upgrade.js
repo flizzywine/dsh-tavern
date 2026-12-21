@@ -2,15 +2,17 @@
 // current generation is published, atomically and without replacing newer play.
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { link, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { encodeCurrentGeneration, parseSessionLog } from './session-log-codec.js'
 
 import { SESSION_UPGRADE_EVENT } from './session-upgrade-references.js'
+import { publishStagedSessionFile } from './session-upgrade-publication.js'
 import { findSessionDirectory } from './session-log-repair.js'
 import { isCompactionCheckpoint, STRAY_CHECKPOINT_FORM } from './compaction-checkpoint.js'
 
 const generationName = /^session(?:\.v(\d+))?\.jsonl(\.zstd)?$/
+const PREVIOUS_LINK_REFUSAL = '当前存档目录无法使用硬链接安全发布新版，已保留原存档'
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 
 export function restoreSessionLog(parsed, catalog, validation = 'current') {
@@ -507,16 +509,14 @@ async function unchanged(record) {
   if (digest(await readFile(record.file)) !== record.digest) throw new Error('迁移期间旧存档发生变化，请关闭其他 DSH 后重试')
 }
 
-async function publish(file, bytes, verify) {
+async function publish(file, bytes, verify, publishWithoutLink) {
   const temporary = file + '.tmp-tavern-upgrade-' + randomUUID()
   try {
     const handle = await open(temporary, 'wx')
     try { await handle.writeFile(bytes); await handle.sync() } finally { await handle.close() }
     if (!(await readFile(temporary)).equals(bytes)) throw new Error('新版文件落盘校验失败')
     await verify()
-    // link is atomic and fails on EEXIST on all supported desktop platforms.
-    // Unlike rename, it can never overwrite another process's newer progress.
-    await link(temporary, file)
+    await publishStagedSessionFile(temporary, file, publishWithoutLink)
   } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
 }
 
@@ -532,7 +532,8 @@ export async function migrateSessionDirectory(root, migration, { refused = [] } 
   if (records.every(record => record.version >= currentVersion)) return { ...summary, unchanged: records.length, sessions: records.map(record => sessionOf(record)) }
   const old = records.filter(record => record.version < currentVersion)
   for (const record of old) ({ size: record.size, mtimeMs: record.mtimeMs } = await stat(record.file))
-  const known = old.map(record => refused.find(row => row.file === record.file && row.size === record.size && row.mtimeMs === record.mtimeMs))
+  const known = old.map(record => refused.find(row => row.file === record.file && row.size === record.size
+    && row.mtimeMs === record.mtimeMs && !(migration.publishWithoutLink && row.reason === PREVIOUS_LINK_REFUSAL)))
   if (known.every(Boolean)) {
     const failures = known.map(({ file, size, mtimeMs, reason }) => ({ file, size, mtimeMs, reason }))
     return { ...summary, unchanged: records.length - old.length, refused: old.length, failures, remembered: true,
@@ -573,7 +574,7 @@ export async function migrateSessionDirectory(root, migration, { refused = [] } 
       await publish(target, result.bytes, async () => {
         for (const source of [record, ...children]) { await unchanged(source); await verifyGeneration(source) }
         for (const witness of directories) if (await directoryStamp(witness.directory) !== witness.stamp) throw new Error('迁移期间会话目录发生变化')
-      })
+      }, migration.publishWithoutLink)
       record.published = { file: target, digest: digest(result.bytes) }
       summary.migrated++
     } catch (error) {
@@ -597,8 +598,10 @@ export async function migrateInstalledSessions(dataRoot, loadMigration) {
     if (!summary.remembered) {
       for (const failure of summary.failures) console.warn(`dsh-tavern: 未升级 ${failure.file}：${failure.reason}`)
       const temporary = file + '.tmp-' + randomUUID()
-      await writeFile(temporary, JSON.stringify(summary.failures))
-      await rename(temporary, file)
+      try {
+        await writeFile(temporary, JSON.stringify(summary.failures), { flag: 'wx' })
+        await rename(temporary, file)
+      } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error }) }
     }
     return summary
   } catch (error) {

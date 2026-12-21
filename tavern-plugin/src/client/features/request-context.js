@@ -1168,14 +1168,17 @@
                     knownId: loaded.current?.id || "",
                     knownStatus: loaded.current?.status || "",
                     scope,
-                    includeMeta: true
+                    includeMeta: true,
+                    hasMeta: loaded.current?.hasMeta === true
                 }, props.contextSessionId)
                     .then(value => {
                         if (!active) return;
                         if (value.meta) setMeta(value.meta);
                         if (!value.record?.unchanged) {
                             setRecord(value.record);
-                            loaded.current = value.record ? { cacheTag, sessionId: props.contextSessionId, id: value.record.id, status: value.record.status || "" } : null;
+                            loaded.current = value.record ? { cacheTag, sessionId: props.contextSessionId, id: value.record.id, status: value.record.status || "", hasMeta: Boolean(value.meta) } : null;
+                        } else if (loaded.current && value.meta) {
+                            loaded.current.hasMeta = true;
                         }
                     })
                     .catch(e => { if (active) setError(String(e.message || e)); })
@@ -1388,6 +1391,8 @@
                 return tavernSessionSignals?.subscribe(sessionId, "model-request", reload, undefined, reload);
             }, [sessionId]);
 
+            const panelOpen = Boolean(desktopAnchor || sheetState.open || fullModalOpen);
+
             React.useEffect(() => {
                 if (!sessionId) {
                     setLatest({ record: null, meta: null });
@@ -1396,12 +1401,17 @@
                 }
                 let active = true;
                 if (loadedRef.current?.sessionId !== sessionId) loadedRef.current = null;
+                const wantSummaryOnly = !panelOpen;
+                const upgradeFromSummary = !wantSummaryOnly && loadedRef.current?.summaryOnly === true;
+                const canReuseKnown = Boolean(loadedRef.current && !upgradeFromSummary);
                 rpc("getLatestRequestContext", {
                     sessionId,
-                    knownId: loadedRef.current?.id || "",
-                    knownStatus: loadedRef.current?.status || "",
+                    knownId: canReuseKnown ? (loadedRef.current.id || "") : "",
+                    knownStatus: canReuseKnown ? (loadedRef.current.status || "") : "",
                     scope: "foreground",
-                    includeMeta: true
+                    includeMeta: true,
+                    summaryOnly: wantSummaryOnly,
+                    hasMeta: canReuseKnown && loadedRef.current.hasMeta === true
                 }, sessionId)
                     .then(value => {
                         if (!active || !value) return;
@@ -1409,14 +1419,20 @@
                             const nextRecord = value.record?.unchanged ? prev.record : value.record;
                             const nextMeta = value.meta !== undefined ? value.meta : prev.meta;
                             if (nextRecord) {
-                                loadedRef.current = { sessionId, id: nextRecord.id, status: nextRecord.status || "" };
+                                loadedRef.current = {
+                                    sessionId,
+                                    id: nextRecord.id,
+                                    status: nextRecord.status || "",
+                                    summaryOnly: nextRecord.summaryOnly === true,
+                                    hasMeta: Boolean(nextMeta && (!nextMeta.summaryOnly || wantSummaryOnly))
+                                };
                             }
                             return { record: nextRecord || null, meta: nextMeta || null };
                         });
                     })
                     .catch(() => {});
                 return () => { active = false; };
-            }, [sessionId, refresh]);
+            }, [sessionId, refresh, panelOpen]);
 
             const sections = React.useMemo(() => buildEnrichedSections(latest.record?.request, { systemSections: latest.record?.systemSections }), [latest.record]);
             const summary = React.useMemo(() => {

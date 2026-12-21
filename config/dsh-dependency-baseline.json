@@ -15,7 +15,13 @@
   "bin/chat-reasoning-fold-patch.mjs": [
     "@deepseek-ai/dsh-client-ui-chat"
   ],
+  "bin/chat-stream-batch-patch.mjs": [
+    "@deepseek-ai/dsh-api-session-controller"
+  ],
   "bin/chat-tool-reply-stream-patch.mjs": [
+    "@deepseek-ai/dsh-client-ui-chat"
+  ],
+  "bin/chat-turn-usage-timing-patch.mjs": [
     "@deepseek-ai/dsh-client-ui-chat"
   ],
   "bin/cli-runtime.mjs": [
@@ -51,6 +57,7 @@
     "@deepseek-ai/dsh-web-app"
   ],
   "bin/profile-installation.mjs": [
+    "@deepseek-ai/dsh-api-session-controller",
     "@deepseek-ai/dsh-client-ui-chat",
     "@deepseek-ai/dsh-client-ui-conversation",
     "@deepseek-ai/dsh-client-ui-settings-models",
@@ -119,7 +126,13 @@
     "@deepseek-ai/dsh-client-ui-chat",
     "@deepseek-ai/dsh-client-ui-trajectory"
   ],
+  "tavern-plugin/lib/domain/chat-stream-batch.js": [
+    "@deepseek-ai/dsh-api-session-controller"
+  ],
   "tavern-plugin/lib/domain/chat-tool-reply-stream.js": [
+    "@deepseek-ai/dsh-client-ui-chat"
+  ],
+  "tavern-plugin/lib/domain/chat-turn-usage-timing.js": [
     "@deepseek-ai/dsh-client-ui-chat"
   ],
   "tavern-plugin/lib/domain/director-descriptor-repair.js": [

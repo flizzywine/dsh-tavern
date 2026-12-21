@@ -1,6 +1,7 @@
 // A chat card frame's window.DshCardAssets.asset reads an image of the card's own bound packs, as a stage card page's
 // DshCardPage.asset does: the shim asks the host (getCardAsset), the host locates it through the shared lookup
 // (locateCardFrameAsset → locateCardPageAsset) and hands the thumbnail over as a Blob.
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
@@ -53,7 +54,7 @@ test('another pack\'s image, a missing id or a malformed request rejects', async
 })
 
 test('the frame helper exposes DshCardAssets.asset: one host call per ref, a frame URL of the Blob, a failed ref asked again', async () => {
-  const source = await read('../tavern-plugin/lib/client.js')
+  const source = await readClientSource()
   let descriptor
   clientVm.runInNewContext(source, {window: {__ModuleLoader__: {load(d) { descriptor = d }}}})
   const client = descriptor.factory(() => ({}))

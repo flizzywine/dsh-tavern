@@ -742,6 +742,10 @@ function createTavernStoryTranscriptFeature(deps) {
 			const userText = row.text
 			const templateDisplay = row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey])
 			const userMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0 ? row.absoluteIndex : null
+			const renderedAttachments = typeof renderTavernUserAttachments === 'function' && Array.isArray(row.attachments) && row.attachments.length > 0
+				? renderTavernUserAttachments({ sessionId: props.sessionId, loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot }, row.attachments, 'end')
+				: null
+			const showBubble = Boolean(templateDisplay) || userText !== '' || !renderedAttachments
 			return h('article', Object.assign({}, attributes, {
 				ref: setArticleRef,
 				className: 'dsh-tavern-story-transcript-row dsh-tavern-user-row dsh-tavern-story-input' + (userMessageId !== null ? ' mes' : '') + (row.hidden ? ' dsh-tavern-story-hidden' : ''),
@@ -751,10 +755,11 @@ function createTavernStoryTranscriptFeature(deps) {
 				mesid: userMessageId !== null ? String(userMessageId) : undefined,
 				is_user: userMessageId !== null ? 'true' : undefined
 			}),
-				h('div', { className: 'dsh-tavern-user-bubble' },
+				renderedAttachments,
+				showBubble ? h('div', { className: 'dsh-tavern-user-bubble' },
 					templateDisplay && typeof TavernMessageFrame === 'function'
 						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, trustedCardMode: trustedCardMode, eager: true })
-						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)),
+						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)) : null,
 				h(StoryTranscriptActions, { row: row, transcript: props.transcript, sessionId: props.sessionId, running: props.running }))
 		}
 		if (isRegenWaiting || isGenWaiting) {
@@ -946,11 +951,13 @@ function createTavernStoryTranscriptFeature(deps) {
 								h('span', { className: 'dsh-tavern-story-regen-bar' }),
 								h('span', { className: 'dsh-tavern-story-regen-bar' }),
 								h('span', { className: 'dsh-tavern-story-regen-bar' })))
-						: h('div', { className: 'dsh-tavern-story-body' }, turnBody),
+						: row.greeting && typeof GalStageOpeningEntry === 'function'
+							// the opening floor of a card played on the stage is its opening panel, the greeting inside (stage views.cjs OpeningEntry)
+							? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), h(GalStageOpeningEntry, { sessionId: props.sessionId }, h('div', { className: 'dsh-tavern-story-body' }, turnBody)), h('div', { className: 'dsh-tavern-story-body' }, turnBody))
+							: h('div', { className: 'dsh-tavern-story-body' }, turnBody),
 			row.greeting && !props.running && props.helperView?.tavernHelper?.openingHost
 				? h(TavernOpeningNav, { sessionId: props.sessionId, opening: props.helperView.tavernHelper.openingHost,
 					lifecycleRevision: Number(props.helperView.tavernHelper.lifecycleRevision) || 0 }) : null,
-			row.greeting && typeof GalStageOpeningEntry === 'function' ? tavernStageBoundary((globalThis.__dshTavernT?.("common.0725417d") ?? "舞台入口"), h(GalStageOpeningEntry, { sessionId: props.sessionId })) : null,
 			pluginMediaNode,
 			hasTurn ? h(replyActions.IllustrationDraft, { sessionId: mediaSessionId, turn: projectionTurn, items: pluginMedia.items }) : null,
 			hasTurn ? h(replyActions.PluginActions, { sessionId: mediaSessionId, turn: projectionTurn, settled: true, text: row.text }) : null,
@@ -1381,6 +1388,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				if (deferred) rowWindow.window.remember(row.key, textLength)
 				items.push(h(StoryTranscriptRow, { windowRef: deferred ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
 					sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
+					loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 					showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
 					latest: row === latest, latestTurn: latest?.legacyTurn,
 					host: row === latest ? props.host : null, turnFooter: props.turnFooter }))
@@ -1461,7 +1469,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		return h(React.Fragment, null, error, older,
 			h(TavernStoryTranscriptList, { transcript: transcript, partial: props.partial, running: props.running,
 				runningCalls: props.runningCalls, pendingInputs: props.pendingInputs, emptyLabel: props.emptyLabel, sessionId: props.sessionId, view: props.view,
-				executeSlash: props.executeSlash, frameOwner: props.frameOwner, showPlayProcess: props.showPlayProcess, showDamperStatus: props.showDamperStatus, useChat: props.useChat, host: props.host, turnFooter: props.turnFooter,
+				executeSlash: props.executeSlash, frameOwner: props.frameOwner, loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
+				showPlayProcess: props.showPlayProcess, showDamperStatus: props.showDamperStatus, useChat: props.useChat, host: props.host, turnFooter: props.turnFooter,
 				nativeFlowNodes: props.nativeFlowNodes, nativeTurns: props.nativeTurns, nodeHost: props.nodeHost,
 				compacting: props.compacting, compactionOperation: props.compactionOperation }))
 	}

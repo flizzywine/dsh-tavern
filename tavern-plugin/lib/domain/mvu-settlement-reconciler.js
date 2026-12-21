@@ -87,13 +87,18 @@ export function createMvuSettlementReconciler(options = {}) {
     })
   }
 
-  function scan() {
+  function scan(options = {}) {
     return start(scanKey, async ({ alive, signal }) => {
       const rows = await list({ signal })
       if (!alive()) return false
       // 顺序扫描而非全量并发，避免启动时把所有会话一次性塞满单并发后台读通道。
       for (const row of rows) {
         if (!alive()) return false
+        if (options?.shouldSkip?.(row)) continue
+        if (options?.shouldYield?.()) {
+          await new Promise(resolve => { const t = setTimeout(resolve, 60); t.unref?.() })
+          if (!alive()) return false
+        }
         await wake(row.sessionId)
       }
       return alive()

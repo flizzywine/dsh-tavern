@@ -482,6 +482,13 @@
     const [name,setNameState]=React.useState(''),[wear,setWearState]=React.useState(''),[lamp,setLamp]=React.useState('keyword');
     const [words,setWords]=React.useState(()=>{const short=String(figure?.name||'').split(/[·・]/)[0].trim();return adding&&short?[short]:[];});
     const [sheetFile,setSheetFile]=React.useState(null),[genSheet,setGenSheet]=React.useState(true),[genFirst,setGenFirst]=React.useState(true);
+    const [sheetUrl,setSheetUrl]=React.useState(null);
+    React.useEffect(()=>{
+      if(!sheetFile || typeof URL==='undefined' || !URL.createObjectURL)return;
+      const url=URL.createObjectURL(sheetFile);
+      setSheetUrl({file:sheetFile,url});
+      return ()=>URL.revokeObjectURL(url);
+    },[sheetFile]);
     const refInput=React.useRef(null),sheetInput=React.useRef(null),made=React.useRef(null),submitRef=React.useRef(null),look=useFigureLook(binding,packId,figure?.id);
     const setPrompt=v=>{texts.current.prompt=v;setPromptState(v);setSaved(false);};
     const setName=v=>{texts.current.name=v;setNameState(v);},setWear=v=>{texts.current.wear=v;setWearState(v);};
@@ -521,7 +528,7 @@
       if(!made.current){
         const key=newResourceKey('outfit'),label=t.name.trim(),wearText=t.wear.trim();
         await commitFigure(figure.id,f=>({outfits:[...f.outfits,{key,label,enabled:lamp!=='off',...(first?{defaultEmotion:first}:{}),recall:{mode:lamp==='off'?'keyword':lamp,keywords:words}}]}));
-        made.current=key;if(wearText)await look.writeUpper({key,label},wearText);if(sheetFile)await importSettei(figure.id,key,sheetFile.file);d.onOutfit?.(key);
+        made.current=key;if(wearText)await look.writeUpper({key,label},wearText);if(sheetFile)await importSettei(figure.id,key,sheetFile);d.onOutfit?.(key);
       }
       const key=made.current,at=(k,extra={})=>({packId,figureId:figure.id,outfitKey:key,kind:k,...extra}),input=await inputNow();
       const firstText=firstRow?genBuiltPrompt(firstRow):'',firstFollow=first?[{kind:'avatar',emotionId:first,...(firstText?{userPrompt:firstText}:{}),...(sent()?{style:sent()}:{})}]:[];
@@ -589,12 +596,12 @@
       const pickSheet=()=>sheetInput.current?.click?.();
       side=h('div',{className:'ap-gd-side'},
         h('div',{className:'ap-gd-sheet-slot','data-state':sheetFile?'file':sheetNow?'gen':'empty'},
-          sheetFile?h(React.Fragment,null,sheetFile.url?h('img',{src:sheetFile.url,alt:'',draggable:false}):h(Glyph,{name:'note'}),
+          sheetFile?h(React.Fragment,null,sheetUrl?.file===sheetFile?h('img',{src:sheetUrl.url,alt:'',draggable:false}):h(Glyph,{name:'note'}),
               h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.c14132ed") ?? "移除服装设定图"),className:'ap-icon-button ap-gw-round ap-gd-sheet-x',onClick:()=>setSheetFile(null)})):
             h(React.Fragment,null,sheetNow&&h('span',{className:'ap-gd-sheet-gen'},h(Glyph,{name:'spark'}),h('span',null,(globalThis.__dshTavernT?.("stageAssetPackGenUi.c0fbc4b7") ?? "将生成服装设定图"))),
               h('button',{type:'button',className:'ap-inline-link ap-gd-sheet-up',onClick:pickSheet},h(Glyph,{name:'upload'}),(globalThis.__dshTavernT?.("stageAssetPackGenUi.9e53e3ca") ?? "上传设定图")))),
         h('span',{className:'ap-gd-side-cap'},(globalThis.__dshTavernT?.("stageAssetPackGenUi.a7a26f3c") ?? "服装设定图"),h(Help,{text:GEN_HELP.outfit,label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.9541fd53") ?? "服装设定图 说明")})),
-        genFileInput(sheetInput,(globalThis.__dshTavernT?.("stageAssetPackGenUi.c64c47b7") ?? "上传服装设定图"),f=>setSheetFile({file:f,url:typeof URL!=='undefined'&&URL.createObjectURL?URL.createObjectURL(f):null})));
+        genFileInput(sheetInput,(globalThis.__dshTavernT?.("stageAssetPackGenUi.c64c47b7") ?? "上传服装设定图"),setSheetFile));
       const refUp=anyGen&&room>0&&h(IconButton,{icon:'upload',label:GEN_HELP.wearRef,className:'ap-icon-button ap-gd-wear-ref',onClick:()=>refInput.current?.click?.()});
       const minis=anyGen&&(defaults.length>0||uploads.length>0)&&h('div',{key:'refs',className:'ap-gd-refs is-mini',role:'group','aria-label':(globalThis.__dshTavernT?.("common.5149ae9c") ?? "参考图")},
         defaults.map(r=>h(GenRefChip,{key:r.id,binding,packId,hash:r.hash,name:r.name,wide:true,bare:true,onRemove:()=>setRemoved(x=>[...x,r.id])})),

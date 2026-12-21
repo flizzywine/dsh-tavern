@@ -185,15 +185,8 @@ function ScopeSwitch(props) {
 
 // Placement of the editor next to its anchor: beside it when there is room (a preview hotspot), else under / over it.
 function cfgPlace(a, size, view, placement) {
-    const edge = 8, gap = 10, w = Math.min(size.width, view.width - 2 * edge), height = Math.min(size.height, view.height - 2 * edge);
-    const clampTop = top => Math.max(edge, Math.min(top, view.height - edge - height));
-    if (placement !== "below") {
-        if (a.right + gap + w <= view.width - edge) return { left: Math.round(a.right + gap), top: Math.round(clampTop(a.top - 8)) };
-        if (a.left - gap - w >= edge) return { left: Math.round(a.left - gap - w), top: Math.round(clampTop(a.top - 8)) };
-    }
-    const left = Math.max(edge, Math.min(a.left, view.width - edge - w)), below = view.height - a.bottom - gap - edge, above = a.top - gap - edge;
-    const top = height <= below || below >= above ? Math.min(a.bottom + gap, view.height - edge - height) : a.top - gap - height;
-    return { left: Math.round(left), top: Math.round(Math.max(edge, top)) };
+    const pos = placeFloating(a, size, view, { mode: "beside", gap: 10, edge: 8, offsetY: -8, placement });
+    return { left: pos.left, top: pos.top };
 }
 // Placement of a settings popover (ValueEditor, or a mod's own editor such as the phone's contacts): beside / under
 // p.anchor (beside p.beside when given); a bottom sheet on a narrow window. Follows scrolling, resizing and growth.
@@ -201,7 +194,7 @@ function useCfgPlacement(pop, p, setPlace, setSheet) {
     (React.useLayoutEffect || React.useEffect)(function () {
         if (typeof window === "undefined") return undefined;
         const update = () => {
-            const narrow = !!(window.matchMedia && window.matchMedia("(max-width: 720px)").matches); setSheet(narrow);
+            const narrow = !!(window.matchMedia && window.matchMedia(DSH_PHONE_MEDIA_QUERY).matches); setSheet(narrow);
             const node = pop.current, rect = p.anchor && p.anchor.getBoundingClientRect ? p.anchor.getBoundingClientRect() : null, frame = p.beside && p.beside.getBoundingClientRect ? p.beside.getBoundingClientRect() : null;
             // `beside`: the editor of a preview hotspot sits beside the whole preview, level with the hotspot.
             const anchor = rect && frame ? { left: frame.left, right: frame.right, top: rect.top, bottom: rect.bottom } : rect;

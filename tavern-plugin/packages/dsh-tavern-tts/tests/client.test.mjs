@@ -95,6 +95,21 @@ test('a dropped enabled stream that is reconnecting keeps playback and its audio
   fixture.dispose()
 })
 
+test('malformed enabled events keep the current service and allow later valid updates', async () => {
+  const fixture = await mount(async () => response({}))
+  try {
+    for (const data of ['{"enabled":', 'null', '{}', '{"enabled":"false"}']) {
+      assert.doesNotThrow(() => fixture.events.onmessage({ data }))
+      assert.equal(fixture.provided.get('ttsClient'), fixture.client)
+      assert.equal(fixture.client.available(), true)
+    }
+    await fixture.enabled(false)
+    assert.equal(fixture.client.available(), false)
+    await fixture.enabled(true)
+    assert.equal(fixture.client.available(), true)
+  } finally { fixture.dispose() }
+})
+
 test('client keeps the normal pending job through the host-provided cold-start budget',async()=>{
   let now=0,polls=0
   const {client,dispose}=await mount(async(url,options)=>{

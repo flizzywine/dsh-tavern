@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import fsPromises from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import test from 'node:test'
 import { prepareExpandedPatch } from '../tavern-plugin/lib/domain/host-session-patch.js'
 import { encodeCurrentGeneration, encodeMigratedSessionLog, parseSessionLog } from '../tavern-plugin/lib/domain/session-log-codec.js'
@@ -122,6 +125,153 @@ test('a concurrently created newer save wins over migration output', async t => 
   assert.equal(await readFile(source.target, 'utf8'), 'new user progress')
   assert.deepEqual(await readFile(source.file), source.bytes)
   assert.equal((await readdir(source.directory)).some(name => name.includes('.tmp-')), false)
+})
+
+for (const code of ['ENOTSUP', 'EEXIST']) test(`publication failure ${code} keeps the original and cleans its staging file`, async t => {
+  const directory = await root(t)
+  const source = await save(directory, fixture())
+  const nativeLink = fsPromises.link
+  t.mock.method(fsPromises, 'link', async (from, to) => {
+    if (to !== source.target) return nativeLink(from, to)
+    if (code === 'EEXIST') {
+      await writeFile(to, 'new user progress', { flag: 'wx' })
+      return nativeLink(from, to)
+    }
+    throw Object.assign(new Error('link unsupported'), { code })
+  })
+  syncBuiltinESMExports()
+  let result
+  try { result = await migrateSessionDirectory(directory, { ...migration, publishWithoutLink: undefined }) }
+  finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+  assert.equal(result.refused, 1)
+  assert.deepEqual(await readFile(source.file), source.bytes)
+  assert.equal((await readdir(source.directory)).some(name => name.includes('.tmp-')), false)
+  if (code === 'ENOTSUP') {
+    assert.match(result.failures[0].reason, /缺少可用的原子发布方式/)
+    await assert.rejects(readFile(source.target), { code: 'ENOENT' })
+  } else assert.equal(await readFile(source.target, 'utf8'), 'new user progress')
+})
+
+test('a newly available publisher retries an old hard-link refusal from startup', async t => {
+  const directory = await root(t), sessions = path.join(directory, 'sessions')
+  const source = await save(sessions, fixture())
+  const { size, mtimeMs } = await stat(source.file)
+  await writeFile(path.join(directory, 'session-upgrade-refused.json'), JSON.stringify([{
+    file: source.file, size, mtimeMs,
+    reason: '当前存档目录无法使用硬链接安全发布新版，已保留原存档'
+  }]))
+  let calls = 0
+  const nativeLink = fsPromises.link
+  t.mock.method(fsPromises, 'link', async (from, to) => {
+    if (to === source.target) throw Object.assign(new Error('hard links unsupported'), { code: 'ENOTSUP' })
+    return nativeLink(from, to)
+  })
+  syncBuiltinESMExports()
+  const { prepareSaveUpgrade } = await import('../tavern-plugin/lib/domain/save-upgrade.js')
+  let result
+  try {
+    result = await prepareSaveUpgrade(path.join(directory, 'data'), async () => ({
+      ...migration,
+      async publishWithoutLink(staging, target) {
+        calls++
+        await nativeLink(staging, target)
+      }
+    }))
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+  assert.equal(calls, 1)
+  assert.equal(result.migrated, 1)
+  assert.equal(parseSessionLog(await readFile(source.target)).header.version, 4)
+  assert.deepEqual(await readFile(source.file), source.bytes)
+  assert.deepEqual(await readdir(source.directory).then(names => names.sort()), [
+    path.basename(source.file), path.basename(source.target)
+  ])
+})
+
+for (const legacyPreload of [false, true]) test(`startup upgrade refuses the Android shim fallback (legacy=${legacyPreload})`, async t => {
+  const directory = await root(t), sessions = path.join(directory, 'sessions')
+  const source = await save(sessions, fixture())
+  const hostPatchUrl = new URL('../tavern-plugin/lib/domain/host-session-patch.js', import.meta.url).href
+  const upgradeUrl = new URL('../tavern-plugin/lib/domain/save-upgrade.js', import.meta.url).href
+  const preload = fileURLToPath(new URL('../android/native/shims/android-preload.cjs', import.meta.url))
+  const run = promisify(execFile)
+  const node = process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath
+  const { stdout } = await run(node, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises'
+    import { createRequire, syncBuiltinESMExports } from 'node:module'
+    const [runtime, data, target, preload, legacy] = process.argv.slice(1)
+    const link = fs.link
+    fs.link = async (from, to) => {
+      if (to !== target) return link(from, to)
+      throw Object.assign(new Error('simulated Android link denial'), { code: 'EACCES' })
+    }
+    createRequire(preload)(preload)
+    if (legacy === 'true') {
+      fs.link = fs.link.bind(fs)
+      syncBuiltinESMExports()
+    }
+    const { prepareExpandedPatch } = await import(${JSON.stringify(hostPatchUrl)})
+    const { prepareSaveUpgrade } = await import(${JSON.stringify(upgradeUrl)})
+    const { migration } = await prepareExpandedPatch(runtime)
+    const result = await prepareSaveUpgrade(data, async () => ({ ...migration, publishWithoutLink: undefined }))
+    console.log(JSON.stringify(result))
+  `, runtime, path.join(directory, 'data'), source.target, preload, String(legacyPreload)], {
+    env: { ...process.env, DSH_HOME: directory, DSH_TAVERN_CLI_HOME: directory, DSH_ANDROID_HOST: '1' }
+  })
+  const result = JSON.parse(stdout)
+  assert.equal(result.refused, 1)
+  assert.match(result.failures[0].reason, /缺少可用的原子发布方式/)
+  await assert.rejects(readFile(source.target), { code: 'ENOENT' })
+  assert.deepEqual(await readFile(source.file), source.bytes)
+  assert.deepEqual(await readdir(source.directory), [path.basename(source.file)])
+})
+
+for (const phase of ['writing', 'publishing']) test(`process interruption during ${phase} keeps the old generation retryable`, async t => {
+  const directory = await root(t), sessions = path.join(directory, 'sessions')
+  const source = await save(sessions, fixture())
+  const hostPatchUrl = new URL('../tavern-plugin/lib/domain/host-session-patch.js', import.meta.url).href
+  const upgradeUrl = new URL('../tavern-plugin/lib/domain/save-upgrade.js', import.meta.url).href
+  const run = promisify(execFile)
+  const node = process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath
+  const data = path.join(directory, 'data')
+  await assert.rejects(run(node, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises'
+    import { syncBuiltinESMExports } from 'node:module'
+    const [runtime, data, target, phase] = process.argv.slice(1)
+    if (phase === 'writing') {
+      const open = fs.open
+      fs.open = async (file, ...args) => {
+        const handle = await open(file, ...args)
+        if (String(file).startsWith(target + '.tmp-tavern-upgrade-')) {
+          handle.writeFile = async bytes => {
+            await handle.write(bytes.subarray(0, Math.floor(bytes.length / 2)))
+            await handle.sync()
+            process.exit(42)
+          }
+        }
+        return handle
+      }
+    } else {
+      const link = fs.link
+      fs.link = async (from, to) => {
+        if (to === target) process.exit(42)
+        return link(from, to)
+      }
+    }
+    syncBuiltinESMExports()
+    const { prepareExpandedPatch } = await import(${JSON.stringify(hostPatchUrl)})
+    const { prepareSaveUpgrade } = await import(${JSON.stringify(upgradeUrl)})
+    const { migration } = await prepareExpandedPatch(runtime)
+    await prepareSaveUpgrade(data, async () => migration)
+  `, runtime, data, source.target, phase], {
+    env: { ...process.env, DSH_HOME: directory, DSH_TAVERN_CLI_HOME: directory }
+  }), { code: 42 })
+  await assert.rejects(readFile(source.target), { code: 'ENOENT' })
+  assert.deepEqual(await readFile(source.file), source.bytes)
+  assert.equal((await readdir(source.directory)).filter(name => name.includes('.tmp-tavern-upgrade-')).length, 1)
+  const { prepareSaveUpgrade } = await import('../tavern-plugin/lib/domain/save-upgrade.js')
+  assert.equal((await prepareSaveUpgrade(data, async () => migration)).migrated, 1)
+  assert.equal(parseSessionLog(await readFile(source.target)).header.version, 4)
+  assert.deepEqual(await readFile(source.file), source.bytes)
 })
 
 test('saved story anchors and pending undo counts resolve through the durable coordinate map', async () => {

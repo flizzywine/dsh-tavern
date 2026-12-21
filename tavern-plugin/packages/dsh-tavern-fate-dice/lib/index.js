@@ -966,7 +966,7 @@ export function apply(ctx) {
     } else if (fateTape) {
       await publish(gameId, 'live-roll', { id: `tape-${storyTurn}-${fateTape.createdAt}`, turn: storyTurn, kind: 'tape', tape: fateTape, message: `宿命序列已注入 ${fateTape.slots.length} 组 ${fateTape.rule} 真骰（按需顺位取用）`, animation: 'compact' })
     } else if (setupRequiredReason) {
-      await publish(gameId, 'live-roll', { id: `setup-${storyTurn}-${Date.now()}`, turn: storyTurn, kind: 'setup-required', reason: setupRequiredReason, message: '请先前往酒馆「设置 › DSH Tavern › 决策模型」配置决策模型与 API Key，配好后即可启用 AI 自动检定', animation: settings.animation === 'none' ? 'compact' : settings.animation })
+      await publish(gameId, 'live-roll', { id: `setup-${storyTurn}-${Date.now()}`, turn: storyTurn, kind: 'setup-required', reason: setupRequiredReason, message: '请先前往酒馆「设置 › 模型 › 决策模型」配置决策模型与 API Key，配好后即可启用 AI 自动检定', animation: settings.animation === 'none' ? 'compact' : settings.animation })
     } else if (judged && judged.shouldRoll === false) {
       const prob = Number(judged.needProbability), gate = Number(judged.threshold)
       await publish(gameId, 'live-roll', {

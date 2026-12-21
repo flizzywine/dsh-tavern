@@ -66,11 +66,18 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
     manuallyHandledTurns.set(key, true)
     trimMap(manuallyHandledTurns, 200)
   }
+  const noticeWrites = new Map()
   function publishTurnNotices(gameId) {
     if (disposed || !gameId || typeof tavern.publishState !== 'function') return
     const map = turnNotices.get(gameId)
     const data = map && map.size ? { turns: Object.fromEntries(map) } : null
-    void Promise.resolve().then(() => tavern.publishState({ gameId, name: 'turn-notice', data })).catch(() => {})
+    // 宿主异步校验会话权限。每局按顺序发布整份快照，避免旧进度晚到覆盖结果。
+    const previous = noticeWrites.get(gameId) ?? Promise.resolve()
+    const write = previous.then(() => tavern.publishState({ gameId, name: 'turn-notice', data })).catch(() => {})
+    noticeWrites.set(gameId, write)
+    void write.then(() => {
+      if (noticeWrites.get(gameId) === write) noticeWrites.delete(gameId)
+    })
   }
   function setTurnNotice(gameId, turn, notice) {
     if (!gameId || !Number.isSafeInteger(Number(turn)) || Number(turn) < 1) return
@@ -260,13 +267,32 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
     const pending = new Map()
     let existing = []
     let plan
+    let shouldGenerate = task.manual || task.settings.plannerEnabled
+    let planningNotice
+    function showNotice(text, failed = false) {
+      const notice = { turn, textVersion, text: text.slice(0, 240), failed, at: Date.now() }
+      setTurnNotice(gameId, turn, notice)
+      return notice
+    }
+    function showFailure(reason) {
+      showNotice('配图失败：' + errMsg(reason).slice(0, 210) + '。可点击「配图」重试。', true)
+    }
+    function stopPlanning() {
+      // 旧任务退出时只能撤下自己的进度，不能覆盖重试后的结果。
+      if (planningNotice && turnNotices.get(gameId)?.get(String(turn)) === planningNotice) {
+        setTurnNotice(gameId, turn, null)
+      }
+      planningNotice = null
+    }
     try {
       await assertCurrent(task)
       setTurnNotice(gameId, turn, null)
       if (typeof tavern.list === 'function') existing = (await tavern.list({ gameId, turn }) || []).map(media => structuredClone(media))
+      task.controller.signal.throwIfAborted()
       const cached = task.manual ? null : completed.get(versionKey(task))
       if (cached && cached.jobIds.every(jobId => existing.some(media => media.textVersion === textVersion && media.data?.jobId === jobId && media.status === 'ready' && media.attachment))) {
         plan = { plans: [] }
+        if (cached.result.skipped && cached.result.reason) showNotice('本轮跳过配图：' + cached.result.reason)
         return cached.result
       }
       // 编辑正文后宿主会把已有可见配图迁移到新的 textVersion；自动配图检测到本轮已有成图时不再重复规划生图（手动配图仍照常重画）。
@@ -281,8 +307,12 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
         if (jobId) task.jobIds.add(jobId)
         if (task.controller.signal.aborted) { cancelActiveJob(jobId); return }
         if (pending.has(jobId)) return
+        stopPlanning()
         pending.set(jobId, mountImage(task, item, existing, reservedMount).catch(error => {
-          if (!task.controller.signal.aborted) warn('挂图失败：' + errMsg(error))
+          if (!task.controller.signal.aborted) {
+            task.mountErrors.push(errMsg(error))
+            warn('挂图失败：' + errMsg(error))
+          }
           return 0
         }))
       }
@@ -292,7 +322,11 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       const saveHistory = historyEnabled && !task.instruction
       // 自动配图只在能出图时规划；手动请求照常规划，出图时报出缺什么。
       const ready = task.manual || engine.imageReady?.() !== false
-      const shouldGenerate = config.imageEnabled !== false && (task.manual || config.plannerEnabled !== false && ready)
+      shouldGenerate = config.imageEnabled !== false && (task.manual || config.plannerEnabled !== false && ready)
+      if (shouldGenerate && !task.manual) {
+        planningNotice = showNotice('正在整理画面…')
+        task.controller.signal.addEventListener('abort', stopPlanning, { once: true })
+      }
       const useTavernBackground = Boolean(task.onSubmitted) || (task.manual && backgroundTaskAvailable && config.storyImageInBackground === true)
       const planAndSave = async () => {
         // 可选的宿主口子：宿主这一轮还要先准备好东西（例如刚出场人物的人物库记录）时，规划前等它放行；没有这个口子就照旧。
@@ -348,11 +382,11 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       if (plan?.historyWarning) warn('角色历史容量限制：' + plan.historyWarning)
       const plans = Array.isArray(plan?.plans) ? plan.plans : []
       for (const item of plans) beginImage(item)
+      task.controller.signal.throwIfAborted()
       const collectMountErrors = () => [...new Set([...(plan?.mountWarnings ?? []), ...(task.mountErrors ?? [])].map(text => String(text ?? '').trim()).filter(Boolean))]
       const initialMountErrors = collectMountErrors()
-      if (!task.manual && initialMountErrors.length) {
-        const prefix = plans.length ? '部分正文配图未挂载：' : '正文配图未挂载：'
-        setTurnNotice(gameId, turn, { turn, textVersion, text: (prefix + initialMountErrors[0]).slice(0, 240), failed: plans.length === 0, at: Date.now() })
+      if (!task.manual && plans.length && initialMountErrors.length) {
+        showNotice('部分正文配图未挂载：' + initialMountErrors[0])
       }
       // The host owns planning and submission. Rendering can finish while the story continues.
       if (plans.length) task.report?.('已提交 ' + plans.length + ' 张图。渲染状态在正文占位或画廊继续更新。' + (initialMountErrors.length ? ' 另有未挂载画面：' + initialMountErrors[0] : ''))
@@ -380,9 +414,12 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       else if (!plans.length && shouldGenerate) result.error = '规划没有产出画面'
       const distinctWarnings = [...new Set(warnings.map(text => String(text).slice(0, 200)).filter(text => text && text !== result.error))]
       if (distinctWarnings.length) result.warnings = distinctWarnings
-      if (!task.manual && mountErrors.length) {
-        const prefix = result.attached > 0 ? '部分正文配图未挂载：' : '正文配图未挂载：'
-        setTurnNotice(gameId, turn, { turn, textVersion, text: (prefix + mountErrors[0]).slice(0, 240), failed: result.attached === 0, at: Date.now() })
+      if (shouldGenerate && result.error) {
+        showFailure(result.error)
+      } else if (mountErrors.length && result.attached) {
+        showNotice('部分正文配图未挂载：' + mountErrors[0])
+      } else if (shouldGenerate && !task.manual && result.skipped && result.reason) {
+        showNotice('本轮跳过配图：' + result.reason)
       }
       if (task.manual && result.total > 0 && result.attached === result.total && !plan?.error && !plan?.partial) {
         // A complete redraw replaces the whole prior batch, including items
@@ -398,7 +435,12 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
         trimMap(completed, 200)
       }
       return result
+    } catch (error) {
+      if (shouldGenerate && !disposed && !task.controller.signal.aborted) showFailure(error)
+      throw error
     } finally {
+      task.controller.signal.removeEventListener('abort', stopPlanning)
+      stopPlanning()
       // 规划失败/卸载时也收束已经启动的等待，取消旧占位但保留已完成的可用图片。
       if (!plan) abortTask(task, '规划任务已停止')
       await Promise.all(pending.values())
@@ -528,7 +570,11 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
           return 0
         }
       }
-      if (!attached?.id) { noteAttachment('failed', '未创建正文插图占位'); return 0 }
+      if (!attached?.id) {
+        task.mountErrors.push('未创建正文插图占位')
+        noteAttachment('failed', '未创建正文插图占位')
+        return 0
+      }
 
       if (!jobId) { await tavern.update(attached.id, { status: 'failed', error: '没有拿到作业号' }).catch(() => {}); return 0 }
 
@@ -720,10 +766,13 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
     attachTurn,
     withHistoryLock,
     dispose: () => {
+      for (const gameId of turnNotices.keys()) {
+        turnNotices.delete(gameId)
+        publishTurnNotices(gameId)
+      }
       disposed = true
       syncBackgroundTask()
       previousReplyReads.clear()
-      turnNotices.clear()
       for (const task of running.values()) abortTask(task, '插件已卸载')
       completed.clear()
       manuallyHandledTurns.clear()

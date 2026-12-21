@@ -196,6 +196,7 @@ export function createStCompatGateway(deps = {}) {
     updateChat: deps.updateChat,
     listSessions: deps.listSessions,
     readCardDefinition: deps.readCardDefinition,
+    rebuildCardPrefix: deps.rebuildCardPrefix,
   })
 
   const worldinfo = createWorldInfoHandler({
@@ -205,9 +206,7 @@ export function createStCompatGateway(deps = {}) {
     saveWorldBook: deps.saveWorldBook,
     deleteWorldBook: deps.deleteWorldBook,
     importWorldBook: deps.importWorldBook,
-    chatForSession: deps.chatForSession,
-    patchChat: deps.patchChat,
-    updateChat: deps.updateChat,
+    host: deps.tavernScriptHostAdapter,
   })
 
   const chats = createChatsHandler({
@@ -237,7 +236,7 @@ export function createStCompatGateway(deps = {}) {
     countTokens: deps.countTokens,
     listAllWorldNames: worldinfo.listAllWorldNames,
     listSessions: deps.listSessions,
-    saveExtensionSettings: deps.saveExtensionSettings,
+    host: deps.tavernScriptHostAdapter,
     dataMaidTokenTtlMs: deps.dataMaidTokenTtlMs,
     dataMaidTokenMaxEntries: deps.dataMaidTokenMaxEntries,
     allowLocalProxy: deps.allowLocalProxy,

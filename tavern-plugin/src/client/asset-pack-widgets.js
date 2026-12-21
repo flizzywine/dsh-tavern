@@ -11,7 +11,8 @@ function useStageFold(key,fallback=false) {
   const set=value=>{setState(value);try{localStorage.setItem(STAGE_FOLD_KEY,JSON.stringify({...stageFoldRead(),[key]:!!value}));}catch(_){}};
   return [folded,set];
 }
-const STAGE_REQUIRES={dialogue:[],voice:['dialogue'],stage:['dialogue']};
+// 舞台模式 does not need 对话气泡 (a card whose own play shows on the stage leaves bubbles off, 主人 12-20).
+const STAGE_REQUIRES={dialogue:[],voice:['dialogue'],stage:[]};
 const STAGE_NAMES={dialogue:(globalThis.__dshTavernT?.("assetPackWidgets.2d36381e") ?? "对话气泡"),voice:(globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"),stage:(globalThis.__dshTavernT?.("assetPackWidgets.f1da5eb3") ?? "舞台模式")};
 function stageMissing(key,active) { return [...STAGE_REQUIRES[key],key].filter(k=>!active[k]); }
 // Section with the 「需要… · 去开启」 shortcut; a blocked body stays visible but inert. `help` is a 「?」 beside the title.

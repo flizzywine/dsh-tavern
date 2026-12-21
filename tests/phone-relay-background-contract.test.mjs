@@ -142,6 +142,23 @@ function controlledStream() {
   }
 }
 
+test('resident compaction waits for the active shared stream to drain', async () => {
+  const stream = controlledStream()
+  const f = fixture({ sharedStream: stream.stream })
+  try {
+    await f.baseline()
+    const work = f.runner.runSharedTask({ sessionId: 'parent', anchor, instruction: 'x' })
+    await stream.started
+    let settled = false
+    const compact = f.runner.compact({ sessionId: 'background' }).then(result => { settled = true; return result })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(settled, false)
+    stream.resume()
+    await work
+    assert.equal((await compact).message, 'compacted')
+  } finally { stream.resume(); await f.runner.dispose() }
+})
+
 for (const action of ['cancel', 'releaseFor', 'dispose', 'external']) {
   for (const withSignal of action === 'external' ? [true] : [false, true]) {
     test(`shared stream lifecycle: ${action}, caller signal=${withSignal}`, async () => {
@@ -155,7 +172,6 @@ for (const action of ['cancel', 'releaseFor', 'dispose', 'external']) {
         const rejected = assert.rejects(work, { code: 'BACKGROUND_CANCELLED' })
         await stream.started
         assert.ok(f.runner.activeRequestContext('background'))
-        await assert.rejects(f.runner.compact({ sessionId: 'background' }), /\u6b63\u5728\u6267\u884c\u4efb\u52a1/)
         const queued = assert.rejects(f.runner.runSharedTask({ sessionId: 'parent', anchor, instruction: 'queued' }),
           action === 'dispose' ? /\u7ba1\u7406\u5668\u5df2\u5173\u95ed/ : { code: 'TAVERN_SHARED_SNAPSHOT_UNAVAILABLE' })
         let stopping

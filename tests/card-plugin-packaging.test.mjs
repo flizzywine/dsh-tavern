@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -79,7 +79,9 @@ test('dafeiyu build and distribution compressor produce a card without a plugin 
 
 test('all card packagers reject missing, blank, and non-string identity before reading inputs or writing output', async t => {
   const dir = await temp(t)
-  await symlink(path.join(root, 'tavern-plugin'), path.join(dir, 'tavern-plugin'), process.platform === 'win32' ? 'junction' : 'dir')
+  // The packager imports only these two self-contained modules; copies work without symlink rights.
+  await mkdir(path.join(dir, 'tavern-plugin/lib/domain'), { recursive: true })
+  for (const file of ['zip-entries.js', 'plugin-manifest.js']) await copyFile(path.join(root, 'tavern-plugin/lib/domain', file), path.join(dir, 'tavern-plugin/lib/domain', file))
   for (const relative of ['dshcard-hello/build.mjs']) {
     const script = path.join(dir, 'examples', relative), plugin = path.join(path.dirname(script), 'plugin')
     await mkdir(plugin, { recursive: true })

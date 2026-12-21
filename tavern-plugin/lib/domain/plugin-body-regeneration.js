@@ -8,7 +8,7 @@ import { assertPluginRegenerationTarget } from './last-round-replacement.js'
 import { plainReplyProse, replyProse } from './reply-prose.js'
 import { lastTavernHelperVariables } from './tavern-helper-context.js'
 import { consumeScriptPrompts } from './tavern-script-prompts.js'
-import { findBodyRegenerationFrame } from './body-regeneration-materials.js'
+import { compactionBeforeBodyReplacement, findBodyRegenerationFrame } from './body-regeneration-materials.js'
 import { untilAborted } from './plugin-callback.js'
 import { projectPlayerContent } from './player-input-content.js'
 import { restoreDiscardedRegeneration } from './regeneration-discard.js'
@@ -157,7 +157,7 @@ export function createPluginBodyRegeneration(deps) {
       startedAttempt = attempt
       await phase('generating')
       signal?.throwIfAborted()
-      const fingerprint = createHash('sha256').update(JSON.stringify({ ...materials, digest: undefined,
+      const fingerprint = createHash('sha256').update(JSON.stringify({ ...materials, digest: undefined, modelHistory: undefined,
         outputProcessing: hostRegex ? materials.outputProcessing : undefined,
         target: { ...materials.target, operationId: undefined }, providerId })).digest('hex')
       const reusable = original.bodyGenerationCandidate?.fingerprint === fingerprint && original.bodyGenerationCandidate?.providerId === providerId
@@ -206,6 +206,7 @@ export function createPluginBodyRegeneration(deps) {
       const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = failedMode ? {} : original.messages[index]
       const row = { role: 'assistant', ...prose, native: true, turn: bodyTurn, ts: Date.now(), swipeId: 0, bodyRegenerationProcessed: true,
+        ...(failedMode ? { messageUid: operationId } : {}),
         ...(hostRegex ? { bodyHostRegexApplied: true } : {}),
         ...(candidate?.regexScripts !== undefined || candidate?.projectionWarning ? { bodyPluginProjection: true } : {}),
         swipes: [prose.projectionText], ...(oldRow.nativeAnchor ? { nativeAnchor: clone(oldRow.nativeAnchor) } : {}),
@@ -256,6 +257,11 @@ export function createPluginBodyRegeneration(deps) {
           // Background context can grow while the provider runs. Only a new
           // player input or missing target invalidates the native projection.
           if (playerInputSince(session, eventStart) || (!appendRound && !bodyStillOnSurface(session, oldSeq, oldTurn))) throw error('TAVERN_PLUGIN_STALE_VERSION', '模型会话已经变化')
+          if (!failedMode && current.compaction) {
+            const compaction = compactionBeforeBodyReplacement({ ...original, compaction: current.compaction }, oldTurn, index, inputIndex)
+            if (compaction) current.compaction = compaction
+            else delete current.compaction
+          }
           for (const key of ['messages', 'timeline', 'foregroundFrames', ...INPUT_STATE_FIELDS, 'posture', 'ledger', 'candidates',
             'settleStatus', 'settleError', 'lastSettle', 'foregroundError', 'presentationWarnings', 'candidateAgent',
             ...(failedMode ? ['suppressedDshTurns', 'nativeCommits', 'userInputEdits'] : [])]) {

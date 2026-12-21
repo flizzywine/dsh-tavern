@@ -202,6 +202,11 @@ function tavernStoryTranscriptRows(transcript) {
 		const nextMessage = nextEntry && nextEntry.message && typeof nextEntry.message === 'object' ? nextEntry.message : null
 		const nextReplyTurn = role === 'user' && nextMessage && nextMessage.role === 'assistant' && Number.isSafeInteger(nextMessage.turn) && nextMessage.turn > 0
 			? String(nextMessage.turn) : null
+		const rawAttachments = role === 'user'
+			? (Array.isArray(message.inputAttachments) && message.inputAttachments.length > 0
+				? message.inputAttachments
+				: (Array.isArray(message.content) ? message.content.filter(function (block) { return block && block.type !== 'text' }) : []))
+			: []
 		// 旧存档里同一条提交（同一个请求号）可能被写了两行：一次准备、一次补写。
 		// 视图只画第一行，否则玩家看到两个一模一样的输入气泡。
 		if (role === 'user' && requestId !== null && previousUser !== null
@@ -223,6 +228,7 @@ function tavernStoryTranscriptRows(transcript) {
 				: (typeof message.messageUid === 'string' && message.messageUid ? message.messageUid : null),
 			requestId: requestId,
 			text: text,
+			attachments: rawAttachments.length > 0 ? rawAttachments : null,
 			streaming: streaming,
 			tool: null,
 			toolCalls: entry.toolCalls,
@@ -486,7 +492,25 @@ function tavernStoryTranscriptPendingRows(rows, pendingInputs) {
 		if (!input || typeof input !== 'object') continue
 		const requestId = typeof input.requestId === 'string' ? input.requestId : ''
 		const text = typeof input.text === 'string' ? input.text : ''
-		if (requestId === '' || text.trim() === '' || represented.has(requestId) || seen.has(requestId)) continue
+		const pendingAttachments = Array.isArray(input.attachments) ? input.attachments.map(function (item) {
+			if (!item || typeof item !== 'object') return null
+			if (item.type === 'image' && item.value && typeof item.value === 'object') {
+				return {
+					type: 'image',
+					preview: {
+						url: item.value.previewUrl,
+						...(item.value.name === undefined ? {} : { name: item.value.name }),
+						...(item.value.width === undefined ? {} : { width: item.value.width }),
+						...(item.value.height === undefined ? {} : { height: item.value.height })
+					}
+				}
+			}
+			if (item.type === 'file' && item.value && typeof item.value === 'object') {
+				return { type: 'file', attachment: item.value }
+			}
+			return null
+		}).filter(Boolean) : []
+		if (requestId === '' || (text.trim() === '' && pendingAttachments.length === 0) || represented.has(requestId) || seen.has(requestId)) continue
 		seen.add(requestId)
 		if (next === source) next = source.slice()
 		next.push({
@@ -500,10 +524,11 @@ function tavernStoryTranscriptPendingRows(rows, pendingInputs) {
 			messageUid: null,
 			requestId: requestId,
 			text: text,
+			attachments: pendingAttachments.length > 0 ? pendingAttachments : null,
 			streaming: false,
 			tool: null,
 			projection: null,
-			message: { role: 'user', text: text, placeholder: true, source: { kind: 'user', rpcId: requestId } }
+			message: { role: 'user', text: text, placeholder: true, source: { kind: 'user', rpcId: requestId }, ...(pendingAttachments.length > 0 ? { inputAttachments: pendingAttachments } : {}) }
 		})
 	}
 	return next

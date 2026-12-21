@@ -1,5 +1,5 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 // Android hands `<input type=file>` to the host app, which turns `accept` into the
@@ -7,7 +7,7 @@ import test from 'node:test'
 // 保存/聊天记录 imports could not open the picker at all. File inputs therefore keep
 // `accept` empty and the import validates the extension itself.
 
-const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const client = await readClientSource()
 
 /** Every `type: "file"` element in the bundle, as its options object source. */
 function fileInputs(source) {

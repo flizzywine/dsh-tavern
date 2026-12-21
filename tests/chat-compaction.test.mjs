@@ -5,6 +5,7 @@ import {
   compactChatHistory,
   measureChatContextPressure,
   migrateSessionCompactionToChat,
+  readVerifiedStorySummaries,
   trimChatCompactionForTurn
 } from '../tavern-plugin/lib/domain/chat-compaction.js'
 import { installCompactionPolicy } from '../tavern-plugin/lib/domain/auto-compaction.js'
@@ -80,6 +81,18 @@ test('Chat 侧分卷压缩：保留最近 K 轮原文、产出权威 chat.compac
   assert.equal(res2.compaction.volumes[0].kind, 'overview')
   assert.ok(res2.compaction.volumes[0].text.startsWith('【前情总览'))
   assert.equal(res2.compaction.volumes[1].throughTurn, 7)
+  const saved = { ...chat2, compaction: res2.compaction }
+  assert.deepEqual(readVerifiedStorySummaries(saved, 9).map(({ kind, fromTurn, throughTurn, visibility }) =>
+    [kind, fromTurn, throughTurn, visibility]), [
+    ['overview', 1, 4, 'may-include-private-context'], ['volume', 5, 7, 'may-include-private-context']
+  ])
+  assert.deepEqual(readVerifiedStorySummaries({ ...saved, messages: saved.messages.slice(0, 9) }, 5).map(volume => volume.throughTurn), [4])
+  const edited = structuredClone(saved)
+  edited.messages[2].text = '早期正文被改写，原楼层 UID 保持不变'
+  assert.deepEqual(readVerifiedStorySummaries(edited, 9), [])
+  const withoutProof = structuredClone(saved)
+  for (const volume of withoutProof.compaction.volumes) delete volume.sourceRange
+  assert.deepEqual(readVerifiedStorySummaries(withoutProof, 9), [])
 
   // 回滚到第 5 轮：应丢弃覆盖第 7 轮的新卷，保留截至第 4 轮的总览
   const trimmedTo5 = trimChatCompactionForTurn(res2.compaction, 5, chat2.messages.slice(0, 9))

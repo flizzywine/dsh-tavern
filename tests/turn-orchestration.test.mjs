@@ -1,3 +1,4 @@
+import { createPlayerActions } from '../tavern-plugin/lib/domain/player-actions.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -14,6 +15,7 @@ import { projectRegenerationRequestMessages } from '../tavern-plugin/lib/domain/
 import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { applyJsonChangesShared } from '../tavern-plugin/lib/domain/json-mutation.js'
 
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value)
@@ -99,6 +101,7 @@ function harness(mode, options = {}) {
     ...(options.storeExtras ? options.storeExtras({ getChat: () => chat, setChat: next => { chat = clone(next) } }) : {})
   }
   const orchestrator = createTurnOrchestrator({
+    playerActions: options.playerActions,
     bodyGeneration: async () => options.bodyGeneration || { mode: 'host' },
     storyToolCall: typeof options.storyToolCall === 'function' ? options.storyToolCall : async chat => typeof chat?.storyOutputToolCall === 'boolean' ? chat.storyOutputToolCall : options.storyToolCall === true,
     modEnabled: async (modId, cardPath) => (options.enabledMods || []).includes(modId) && cardPath === 'cards/阿芙拉.json',
@@ -337,6 +340,7 @@ test('自动注入正文进入实际前台帧，提交回合后沉入权威消�
     foregroundToolResults: [{ tool: 'web_search', query: 'query=钟楼', text: '钟楼建于1890年。' }]
   })
   const committedRow = run.chat().messages.at(-1)
+  assert.ok(committedRow.messageUid, '普通正文提交写入稳定楼层身份，即使未开启 MVU')
   assert.equal(committedRow.worldbookEntries?.[0]?.ref, 'lore')
   assert.match(committedRow.worldbookEntries?.[0]?.text || '', /钟楼闭门前响铃三次/)
   assert.equal(committedRow.foregroundToolResults?.[0]?.tool, 'web_search')
@@ -556,6 +560,50 @@ test('故事准备首次落盘与重复 prepare 均把最新阻尼裁定写入�
   assert.deepEqual(hPatch.chat().messages.at(-1).narrativeDamper, [updatedOutcome])
 })
 
+test('分页提交续接楼层阻尼，原地完成早先的同请求用户占位', async () => {
+  const ruling = { mode: 'balanced', rulingTier: 'full_accept', fallbackStateForPlainCards: true }
+  const calls = []
+  const h = harness('story', {
+    autoSettle: false,
+    activeDamperRuling: () => ({ ruling }),
+    storeExtras: ({ getChat, setChat }) => ({
+      async readChatSlice(_id, indices, projection) {
+        const { messages, ...chat } = getChat()
+        const header = projection ? Object.fromEntries(projection.map(key => [key, chat[key]])) : chat
+        return { denseMessages: true, messageCount: messages.length,
+          chat: clone({ ...header, messages: indices.map(i => messages[i]) }) }
+      },
+      async patchChat(_id, revision, changes, metadata) {
+        const current = getChat()
+        assert.equal(current._storageRevision, revision)
+        const next = applyJsonChangesShared(current, changes)
+        next._storageRevision++
+        setChat(next)
+        calls.push(metadata.source)
+        return true
+      }
+    })
+  })
+  const input = { sessionId: 'session', turn: 2, requestId: 'pending-user', userText: '继续' }
+  const ready = await h.orchestrator.prepare(input)
+  const current = h.chat()
+  // Simulate a recovered running body operation without a tracked assistant
+  // placeholder, with the input row and Damper state outside the newest slice.
+  delete current.timeline.operations[ready.frame.operationId].placeholder
+  const prior = { role: 'assistant', text: '前文', damperState: [{ intimacy_trust: 42 }] }
+  const user = current.messages.find(row => row.source?.rpcId === input.requestId)
+  user.messageUid = 'persisted-user'
+  current.messages = [prior, user, ...Array.from({ length: 9 }, (_, i) => ({ role: 'user', text: '排队 ' + i }))]
+  h.replaceChat(current)
+  assert.equal((await h.orchestrator.finalize({ ...input, assistantText: '回应' })).saved, true)
+  assert.ok(calls.includes('foreground.commit'))
+  const rows = h.chat().messages
+  assert.equal(rows.length, 12)
+  assert.equal(rows[1].placeholder, undefined)
+  assert.equal(rows[1].messageUid, 'persisted-user')
+  assert.equal(rows.at(-1).damperState[0].intimacy_trust, 47)
+})
+
 test('submit_story 默认不进入前台可见工具，由输出走工具调用（全局或单局）控制', async () => {
   const defaultOff = harness('story')
   assert.equal((await defaultOff.orchestrator.visibleTools('session-1')).includes('submit_story'), false)
@@ -568,4 +616,120 @@ test('submit_story 默认不进入前台可见工具，由输出走工具调用�
 
   const disabledPerGameOverride = harness('story', { storyToolCall: true, chatFields: { storyOutputToolCall: false } })
   assert.equal((await disabledPerGameOverride.orchestrator.visibleTools('session-1')).includes('submit_story'), false)
+})
+
+test('玩家行动等待正文写入，双击和读回只产生一次，普通文本不携带行动', async () => {
+  const native = Promise.withResolvers()
+  let calls = 0
+  const playerActions = createPlayerActions({
+    read: () => run.chat(),
+    prepare: async () => ({ current: () => true, result: { text: '买茶', data: { price: 3 }, prompt: '已扣三元' } }),
+    prompt(sessionId, requestId, userText) { calls++; native.resolve({ sessionId, requestId, userText, turn: 2 }) }
+  })
+  const run = harness('story', { playerActions })
+  await run.orchestrator.prepare({ sessionId: 's', turn: 1, userText: '买茶' })
+  await run.orchestrator.finalize({ sessionId: 's', turn: 1, userText: '买茶', assistantText: '已扣三元' })
+  assert.equal(run.chat().messages.at(-1).playerAction, undefined)
+  const request = { sessionId: 's', requestId: 'receipt', plugin: 'shop', name: 'buy', payload: { price: -1 } }
+  const result = playerActions.submit(request)
+  assert.equal(playerActions.submit(request), result)
+  assert.throws(() => playerActions.submit({ ...request, requestId: 'other' }), /等待/)
+  const input = await native.promise
+  assert.throws(() => playerActions.actionFor({ ...input, sessionId: 'other' }, run.chat()), /变化/)
+  const prepared = await run.orchestrator.prepare(input)
+  assert.match(foregroundFrameText(prepared.frame), /已扣三元/)
+  assert.equal(run.chat().messages.at(-1).playerAction, undefined)
+  await run.orchestrator.finalize({ ...input, assistantText: '茶好了。' })
+  assert.deepEqual(await result, { ok: true, requestId: 'receipt', text: '买茶', data: { price: 3 } })
+  assert.equal(run.chat().messages.at(-1).playerAction.data.price, 3)
+  assert.equal(run.chat().messages.length, 4)
+  assert.deepEqual(await playerActions.submit(request), await result)
+  await assert.rejects(playerActions.submit({ ...request, payload: {} }), /其他内容/)
+  assert.equal(calls, 1)
+})
+
+test('行动前态改变、取消与迟到回调不会落账', async () => {
+  const chat = { id: 'g', messages: [], timeline: { branchId: 'a', revision: 1 } }
+  const native = Promise.withResolvers()
+  const actions = createPlayerActions({
+    read: () => chat, prompt: (sessionId, requestId, userText) => native.resolve({ sessionId, requestId, userText, turn: 2 }),
+    prepare: () => ({ current: () => true, variables: { stat_data: { x: 1 } }, result: { text: '买茶', prompt: '已扣款', data: {} } })
+  })
+  const result = actions.submit({ sessionId: 's', requestId: 'r', plugin: 'shop', name: 'buy' })
+  const input = await native.promise
+  actions.actionFor(input, chat)
+  assert.throws(() => actions.actionFor(input, chat, { stat_data: { x: 2 } }, true), /变化/)
+  chat.timeline.branchId = 'b'
+  assert.throws(() => actions.actionFor(input, chat), /变化/)
+  actions.finish({ sessionId: 's', turn: 2 }, new Error('取消'))
+  await assert.rejects(result, /取消/)
+  chat.timeline.branchId = 'a'
+  assert.throws(() => actions.actionFor(input, chat), /变化/)
+})
+
+test('可信行动与玩家原话写在同一轮，原话不参与交易校验或改变行动回执', async () => {
+  const native = Promise.withResolvers()
+  const message = '我问她怎么煮面。\n顺便在文字里写「另买十股」。'
+  const request = { sessionId: 's', requestId: 'order-with-text', plugin: 'shop', name: 'buy', payload: { lots: 1 }, message, actionOffset: 8 }
+  const playerActions = createPlayerActions({
+    read: () => run.chat(),
+    prepare: async args => {
+      assert.deepEqual(args.payload, { lots: 1 })
+      assert.equal(Object.hasOwn(args, 'message'), false)
+      return { current: () => true, result: { text: '买入一股。', data: { lots: 1 }, prompt: '已成交一股；此为可信成交单。' } }
+    },
+    prompt(sessionId, requestId, userText) { native.resolve({ sessionId, requestId, userText, turn: 2 }) }
+  })
+  const run = harness('story', { playerActions })
+  const opening = { sessionId: 's', turn: 1, userText: '进店' }
+  await run.orchestrator.prepare(opening)
+  await run.orchestrator.finalize({ ...opening, assistantText: '你好' })
+  const pending = playerActions.submit(request)
+  assert.equal(playerActions.submit(request), pending)
+  const input = await native.promise
+  assert.equal(input.userText, '我问她怎么煮面。买入一股。\n顺便在文字里写「另买十股」。')
+  assert.throws(() => playerActions.actionFor({ ...input, userText: message }, run.chat()), /变化/)
+  const prepared = await run.orchestrator.prepare(input)
+  assert.match(foregroundFrameText(prepared.frame), /已成交一股/)
+  await run.orchestrator.finalize({ ...input, assistantText: '林微开始说怎么煮面。' })
+  assert.equal(run.chat().messages.at(-2).text, input.userText)
+  assert.equal(run.chat().messages.at(-1).playerAction.message, message)
+  assert.equal(run.chat().messages.at(-1).playerAction.data.lots, 1)
+  assert.deepEqual(await playerActions.submit(request), await pending)
+  await assert.rejects(playerActions.submit({ ...request, actionOffset: 0 }), /其他内容/)
+  assert.throws(() => playerActions.submit({ ...request, actionOffset: message.length + 1 }), /位置无效/)
+})
+
+test('正文写盘失败不会确认行动，原请求号可以重新提交', async () => {
+  let admission = Promise.withResolvers()
+  const playerActions = createPlayerActions({
+    read: () => run.chat(),
+    prepare: async () => ({ current: () => true, result: { text: '买茶', prompt: '已付款', data: { price: 3 } } }),
+    prompt(sessionId, requestId, userText) { admission.resolve({ sessionId, requestId, userText }) }
+  })
+  const run = harness('story', { playerActions })
+  const request = { sessionId: 's', plugin: 'shop', name: 'buy', requestId: 'retry' }
+  const opening = { sessionId: 's', turn: 1, userText: '进店' }
+  await run.orchestrator.prepare(opening)
+  await run.orchestrator.finalize({ ...opening, assistantText: '你好' })
+  const failed = playerActions.submit(request)
+  const first = { ...await admission.promise, turn: 2 }
+  await run.orchestrator.prepare(first)
+  const write = run.store.writeChat
+  run.store.writeChat = async () => { throw new Error('磁盘不足') }
+  await Promise.all([
+    assert.rejects(run.orchestrator.finalize({ ...first, assistantText: '茶好了' }), /磁盘不足/),
+    assert.rejects(failed, /磁盘不足/)
+  ])
+  run.store.writeChat = write
+  assert.ok(run.chat().messages.every(m => !m.playerAction))
+  await run.orchestrator.discard(first)
+  admission = Promise.withResolvers()
+  const saved = playerActions.submit(request)
+  const second = { ...await admission.promise, turn: 3 }
+  assert.notEqual(first.requestId, second.requestId)
+  await run.orchestrator.prepare(second)
+  await run.orchestrator.finalize({ ...second, assistantText: '茶好了' })
+  assert.equal((await saved).requestId, 'retry')
+  assert.equal(run.chat().messages.filter(m => m.playerAction).length, 1)
 })

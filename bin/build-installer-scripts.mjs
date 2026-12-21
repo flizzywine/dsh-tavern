@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url'
 
 const root = new URL('../', import.meta.url)
 const modules = [
+  { file: 'bin/windows-desktop-discovery.ps1', targets: [
+    { file: 'install.ps1', pattern: /(# BEGIN WINDOWS DESKTOP DISCOVERY\n)[\s\S]*?(\n# END WINDOWS DESKTOP DISCOVERY\n)/ },
+  ] },
   { file: 'bin/installation-location.cjs', targets: [
     { file: 'install.ps1', pattern: /(\$InstallationLocationModuleSource = @'\n)[\s\S]*?(\n'@\n)/ },
     { file: 'install.sh', pattern: /(<<'DSH_INSTALLATION_LOCATION_MODULE'\n)[\s\S]*?(\nDSH_INSTALLATION_LOCATION_MODULE\n)/ },
@@ -25,8 +28,23 @@ const modules = [
     { file: 'install.ps1', pattern: /(\$InstallationStateModuleSource = @'\n)[\s\S]*?(\n'@\n)/ },
     { file: 'install.sh', pattern: /(<<'DSH_INSTALLATION_STATE_MODULE'\n)[\s\S]*?(\nDSH_INSTALLATION_STATE_MODULE\n)/ },
   ] },
+  { file: 'bin/stop-recorded-cli.mjs', source: embeddedCliStop, targets: [
+    { file: 'install.ps1', pattern: /(\$CliStopModuleSource = @'\n)[\s\S]*?(\n'@\n)/ },
+    { file: 'install.sh', pattern: /(<<'DSH_CLI_STOP_MODULE'\n)[\s\S]*?(\nDSH_CLI_STOP_MODULE\n)/ },
+  ] },
 ]
 const readModule = file => readFileSync(new URL(file, root), 'utf8').replaceAll('\r\n', '\n').replace(/\n+$/, '')
+function embeddedCliStop() {
+  const files = ['service-address.mjs', 'service-process-identity.mjs', 'official-desktop-runtime.cjs', 'service-stop.mjs', 'stop-recorded-cli.mjs']
+  const sources = Object.fromEntries(files.map(file => [file, readModule('bin/' + file) + '\n']))
+  return [
+    "const { writeFileSync } = require('node:fs')",
+    "const { join } = require('node:path')",
+    `const modules = ${JSON.stringify(sources, null, 2)}`,
+    'for (const [file, source] of Object.entries(modules)) writeFileSync(join(__dirname, file), source, { mode: 0o600 })',
+    "import('./stop-recorded-cli.mjs')",
+  ].join('\n')
+}
 // Each installer carries its own release version, so it never installs code older than itself
 // (a stale CDN manifest); bump package.json and rerun this script.
 const versionFields = [
@@ -46,8 +64,8 @@ export function embedModule(source, pattern, moduleSource) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check')
   const stale = []
-  for (const { file: moduleFile, targets } of modules) {
-    const moduleSource = readModule(moduleFile)
+  for (const { file: moduleFile, source, targets } of modules) {
+    const moduleSource = source ? source() : readModule(moduleFile)
     for (const { file, pattern } of targets) {
       const url = new URL(file, root)
       const current = readFileSync(url, 'utf8')

@@ -12,6 +12,7 @@ on:
       - 'tests/host-current-log-reads.test.mjs'
       - 'tests/dsh-contract-check.test.mjs'
       - 'tests/host-sessions.test.mjs'
+      - 'tests/session-upgrade-publication.test.mjs'
       - 'tests/dsh-023-p0-compat.test.mjs'
       - 'tests/dsh-version-policy.test.mjs'
       - 'tests/pi-ai-vertex-stream.test.mjs'
@@ -27,6 +28,7 @@ on:
       - 'tests/host-current-log-reads.test.mjs'
       - 'tests/dsh-contract-check.test.mjs'
       - 'tests/host-sessions.test.mjs'
+      - 'tests/session-upgrade-publication.test.mjs'
       - 'tests/dsh-023-p0-compat.test.mjs'
       - 'tests/dsh-version-policy.test.mjs'
       - 'tests/pi-ai-vertex-stream.test.mjs'
@@ -65,6 +67,56 @@ jobs:
           node --experimental-vm-modules .github/scripts/check-runtime-imports.mjs
       - run: node bin/check-dsh-upgrade.mjs --check-dependencies
       - run: node --test tests/dsh-contract-check.test.mjs tests/host-sessions.test.mjs tests/dsh-023-p0-compat.test.mjs tests/dsh-version-policy.test.mjs tests/pi-ai-vertex-stream.test.mjs tests/runtime-startup-optimization.test.mjs tests/branch-origin.test.mjs tests/host-current-log-reads.test.mjs
+
+  storage-locks:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.3
+      - run: node --test tests/durable-file-promotion.test.mjs tests/conversation-page-store.test.mjs
+      - name: Check native session publication rejects replacement
+        shell: pwsh
+        run: |
+          $env:DSH_TEST_PUBLICATION_KOFFI_ROOT = Join-Path $env:RUNNER_TEMP session-publication
+          npm install --prefix "$env:DSH_TEST_PUBLICATION_KOFFI_ROOT" --ignore-scripts --no-package-lock koffi@3.1.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test tests/session-upgrade-publication.test.mjs
+
+  exfat-publication:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.3
+      - name: Verify atomic publication on a Linux exFAT image
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'if mountpoint -q "$scratch/volume"; then sudo umount "$scratch/volume"; fi; rm -rf "$scratch"' EXIT
+          export DSH_TEST_PUBLICATION_KOFFI_ROOT="$scratch/koffi"
+          export DSH_TEST_PUBLICATION_VOLUME="$scratch/volume"
+          npm install --prefix "$DSH_TEST_PUBLICATION_KOFFI_ROOT" --ignore-scripts --no-package-lock koffi@3.1.1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends exfatprogs
+          kernel="$(uname -r)"
+          echo "Running kernel: $kernel"
+          if ! grep -qw exfat /proc/filesystems && ! sudo modprobe exfat; then
+            # Hosted Azure images may omit the modules-extra package. Install
+            # only the modules built for the running kernel, without rebooting.
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$kernel"
+            sudo modprobe exfat
+          fi
+          grep -w exfat /proc/filesystems
+          mkdir "$DSH_TEST_PUBLICATION_VOLUME"
+          truncate -s 64M "$scratch/exfat.img"
+          mkfs.exfat "$scratch/exfat.img"
+          sudo mount -t exfat -o "loop,uid=$(id -u),gid=$(id -g)" "$scratch/exfat.img" "$DSH_TEST_PUBLICATION_VOLUME"
+          findmnt --mountpoint "$DSH_TEST_PUBLICATION_VOLUME" --types exfat
+          node --test tests/session-upgrade-publication.test.mjs
 
   host-contracts:
     if: github.event_name == 'workflow_dispatch' && inputs.run_host

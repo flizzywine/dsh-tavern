@@ -47,6 +47,7 @@ export function createSaveTransferLoaders({
   displayRuntimeStore,
   performanceDiagnostics,
   requestPerformance,
+  runtimeLogs,
   applicationUpdater,
   fullTemplateRuntime,
   gameFootprint,
@@ -348,6 +349,7 @@ export function createSaveTransferLoaders({
       applicationUpdater,
       fullTemplateRuntime,
       readRuntime: () => ({ hostCompatibility, sessionPatch: sessionPatch.view(), generation: runtimeGeneration }),
+      runtimeLogs,
     })))
     return await fn(...args)
   }

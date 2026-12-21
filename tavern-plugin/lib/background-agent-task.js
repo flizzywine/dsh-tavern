@@ -23,7 +23,7 @@ import { promptSection } from './domain/prompt-section.js'
 import { markRequestHandled, requestHandledBy } from './domain/request-lineage.js'
 import reminders from './domain/system-reminders.cjs'
 
-const CANDIDATE_SETTLEMENT_FILTERED = 'tavern-candidate-settlement-filter'
+const CANDIDATE_REQUEST_PROJECTED = 'tavern-candidate-request-projection'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -287,12 +287,20 @@ export function createBackgroundAgentTask(options) {
       state.ctx = childCtx
       childCtx.on('llm/stream', function (request, next) {
         if (request?.sessionId === state.session?.id && state.input?.task === 'candidate'
-          && !requestHandledBy(request, CANDIDATE_SETTLEMENT_FILTERED) && Array.isArray(request.messages)) {
-          const filtered = filterCandidateSettlementMessages(request.messages)
-          if (filtered !== request.messages) {
-            const rewritten = markRequestHandled({ ...request, messages: filtered }, CANDIDATE_SETTLEMENT_FILTERED)
+          && !requestHandledBy(request, CANDIDATE_REQUEST_PROJECTED) && Array.isArray(request.messages)) {
+          let messages = filterCandidateSettlementMessages(request.messages)
+          const note = state.candidateRequestNote
+          if (note) {
+            // Only change the active task's input on the wire. The shared session
+            // keeps no copy of this round's note for later tasks to inherit.
+            messages = messages.map(message => message.id === note.messageId && Array.isArray(message.content)
+              ? { ...message, content: [...message.content, { type: 'text', text: '\n\n' + note.text }] }
+              : message)
+          }
+          if (messages !== request.messages) {
+            const rewritten = markRequestHandled({ ...request, messages }, CANDIDATE_REQUEST_PROJECTED)
             if (typeof childCtx.llm?.stream === 'function') return childCtx.llm.stream(rewritten)
-            request.messages = filtered
+            request.messages = messages
           }
         }
         return next()
@@ -793,8 +801,10 @@ export function createBackgroundAgentTask(options) {
         settlementText = text
       }
       const candidateNotes = input.task === 'candidate' && input.candidateRequest?.transient !== true && typeof options.pluginCandidate === 'function'
-        ? await options.pluginCandidate()?.sections(pluginContext).catch(() => []) || [] : []
-      const candidateText = candidateNotes.length ? promptSection('plugin_task', promptSection('plugin_choice_requirements', candidateNotes.map(note => note.text).join('\n\n'))) : ''
+        ? await options.pluginCandidate()?.sections({ ...pluginContext, source: 'background', settledReply: input.settledReply }).catch(() => []) || [] : []
+      const requestOnlyText = candidateNotes.filter(note => note.requestOnly).map(note => note.text).join('\n\n')
+      const persistentNotes = candidateNotes.filter(note => !note.requestOnly)
+      const candidateText = persistentNotes.length ? promptSection('plugin_task', promptSection('plugin_choice_requirements', persistentNotes.map(note => note.text).join('\n\n'))) : ''
       const ownTaskText = input.task === 'polish' || input.ownPrefix === true
       const taskText = ownTaskText ? (typeof input.taskText === 'function' ? input.taskText() : input.taskText)
         : backgroundTaskPrompt({ input, turnContext: scriptContext?.turnContext ?? input.turnContext, worldbook: snapshot, worldbookUpdate, systemUpdate,
@@ -810,17 +820,21 @@ export function createBackgroundAgentTask(options) {
           content: [{ type: 'text', text: taskText }],
           source: { kind: 'user' }
         })
-      } else agent.followup({
-        id: randomUUID(),
-        role: 'user',
-        content: [{ type: 'text', text: [firstTaskContext, typeof input.taskContext === 'string' ? input.taskContext.trim() : '', taskText].filter(Boolean).join('\n\n') }],
-        source: { kind: 'plugin:dsh-tavern', ...(input.task ? { task: input.task } : {}), ...(input.writingPreparation ? { form: 'writing-preparation-task' } : {}),
-          ...(systemUpdate || worldbookRecord ? { trace: { ...cardSystemPromptSource(systemUpdate),
-            ...(worldbookRecord ? { backgroundWorldbookSnapshot: worldbookRecord } : {}) } } : {}),
-          ...(snapshot ? { worldbookSnapshot: snapshot } : {}), ...(scriptContext?.body ? {
-          candidateScriptWindow: { version: 1, start: taskText.indexOf(scriptContext.body), length: scriptContext.body.length, digest: scriptContext.digest }
-        } : {}) }
-      })
+      } else {
+        const messageId = randomUUID()
+        if (requestOnlyText) state.candidateRequestNote = { messageId, text: requestOnlyText }
+        agent.followup({
+          id: messageId,
+          role: 'user',
+          content: [{ type: 'text', text: [firstTaskContext, typeof input.taskContext === 'string' ? input.taskContext.trim() : '', taskText].filter(Boolean).join('\n\n') }],
+          source: { kind: 'plugin:dsh-tavern', ...(input.task ? { task: input.task } : {}), ...(input.writingPreparation ? { form: 'writing-preparation-task' } : {}),
+            ...(systemUpdate || worldbookRecord ? { trace: { ...cardSystemPromptSource(systemUpdate),
+              ...(worldbookRecord ? { backgroundWorldbookSnapshot: worldbookRecord } : {}) } } : {}),
+            ...(snapshot ? { worldbookSnapshot: snapshot } : {}), ...(scriptContext?.body ? {
+            candidateScriptWindow: { version: 1, start: taskText.indexOf(scriptContext.body), length: scriptContext.body.length, digest: scriptContext.digest }
+          } : {}) }
+        })
+      }
       await progress.wait(agent.whenIdle())
       input.signal?.throwIfAborted()
       // Transport failure must not become success after an earlier tool submission,
@@ -872,6 +886,7 @@ export function createBackgroundAgentTask(options) {
       state.taskToolNames = undefined
       state.pendingTurnContext = ''
       state.presetTurn = null
+      state.candidateRequestNote = null
       try {
         for (const dispose of settlementToolDisposers.reverse()) await dispose()
       } finally { await removeTaskTools() }

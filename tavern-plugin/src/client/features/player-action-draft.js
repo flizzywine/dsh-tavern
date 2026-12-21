@@ -1,0 +1,192 @@
+const playerActionReference = "tavern-player-action";
+
+function createPlayerActionDrafts(send, allowed) {
+    // The editor carries a native atomic reference and its readable clipboard text.
+    // Only this live input shell owns the staged payload and its occurrence identity.
+    const drafts = new WeakMap();
+    const failed = new WeakMap();
+    const references = snapshot => snapshot.occurrences.filter(ref => ref.source === playerActionReference);
+    const recoverable = input => failed.get(input) || [];
+
+    function spanFor(editor, ref) {
+        let start = ref.offset;
+        for (const atom of [...editor.projection.occurrences, ...editor.projection.quotes]) {
+            if (atom.offset < ref.offset) start -= atom.length - 1;
+        }
+        return { start, end: start + 1 };
+    }
+
+    function bind(gameId, input) {
+        const original = input.submit;
+        const own = Object.hasOwn(input, "submit");
+        function submit(...args) {
+            const draft = drafts.get(input);
+            if (draft?.sending) return;
+            const snapshot = input.state.getSnapshot();
+            const refs = references(snapshot);
+            if (!refs.length) return original.apply(this, args);
+            if (args[1] !== "click" && args[1] !== "enter") {
+                input.notify("error", "请使用输入框的发送键提交待发行动。");
+                return;
+            }
+            if (snapshot.phase !== "plain" || input.editor.isComposing()) return;
+            const [ref] = refs;
+            if (refs.length !== 1 || draft?.gameId !== gameId || draft.ref !== ref.ref || draft.occurrenceId !== ref.occurrenceId) {
+                input.notify("error", "待发行动已失效，请删除后重新加入。");
+                return;
+            }
+            if (snapshot.attachmentIds.length || snapshot.occurrences.length > 1 || input.draftEditor.projection.quotes.length) {
+                input.notify("error", "待发行动可随文字发送，请先移除附件、引用或引文。");
+                return;
+            }
+            void sendDraft(gameId, input, draft, snapshot, ref);
+        }
+        input.submit = submit;
+        return () => {
+            if (input.submit !== submit) return;
+            if (own) input.submit = original;
+            else delete input.submit;
+        };
+    }
+
+    async function sendDraft(gameId, input, draft, snapshot, ref) {
+        draft.sending = true;
+        const before = snapshot.draft.slice(0, ref.offset);
+        const after = snapshot.draft.slice(ref.offset + ref.length);
+        const savedDraft = { text: snapshot.draft, references: [ref] };
+        let clearedRev;
+        try {
+            // Leave Lexical's Enter update before clearing the editor.
+            await Promise.resolve();
+            const current = input.state.getSnapshot();
+            if (current.draftRev !== snapshot.draftRev || current.phase !== "plain" ||
+                current.attachmentIds.length || input.editor.isComposing()) return;
+            if (!allowed(draft.owner, gameId)) throw new Error("此行动已不可用，请删除后重新选择。");
+            const request = send(gameId, { plugin: draft.owner, name: draft.name, requestId: draft.requestId,
+                payload: draft.payload, message: before + after, actionOffset: before.length });
+            input.setDraft("");
+            clearedRev = input.state.getSnapshot().draftRev;
+            input.draftEditor.clearHistory();
+            const result = await request;
+            if (!result?.ok) throw new Error("行动未确认，请重试。");
+            drafts.delete(input);
+        } catch (error) {
+            if (clearedRev !== undefined) {
+                const latest = input.state.getSnapshot();
+                const entry = { draft, savedDraft };
+                if (latest.draftRev === clearedRev && canRestore(input, latest)) restore(input, entry);
+                else {
+                    failed.set(input, [...recoverable(input), entry]);
+                    drafts.delete(input);
+                }
+            }
+            input.notify("error", String(error?.message || error));
+        } finally {
+            draft.sending = false;
+        }
+    }
+
+    function canRestore(input, snapshot) {
+        return snapshot.phase === "plain" && snapshot.draft === "" && snapshot.attachmentIds.length === 0 && !input.editor.isComposing();
+    }
+
+    function restore(input, { draft, savedDraft }) {
+        input.setDraft(savedDraft);
+        draft.occurrenceId = references(input.state.getSnapshot()).find(ref => ref.ref === draft.ref)?.occurrenceId;
+        drafts.set(input, draft);
+    }
+
+    function recover(input, entry) {
+        const entries = recoverable(input);
+        if (!entries.includes(entry)) return;
+        if (drafts.get(input)?.sending || !canRestore(input, input.state.getSnapshot())) {
+            input.notify("error", "请先处理当前输入，再恢复发送失败的草稿。");
+            return;
+        }
+        failed.set(input, entries.filter(item => item !== entry));
+        restore(input, entry);
+        input.focus();
+    }
+
+    function remove(input, occurrenceId) {
+        if (drafts.get(input)?.sending || !input.canInsertReferences() || input.editor.isComposing()) return;
+        const ref = references(input.state.getSnapshot()).find(item => item.occurrenceId === occurrenceId);
+        if (ref && input.draftEditor.replaceText(spanFor(input.draftEditor, ref), "")) input.focus();
+    }
+
+    function stage(gameId, input, owner, { name, payload, requestId, label, details }) {
+        if (drafts.get(input)?.sending) throw new Error("请等待当前行动发送完成。");
+        if (![name, requestId, label].every(value => typeof value === "string" && value.trim() && value.length <= 256) ||
+            typeof payload !== "object" || !payload || Array.isArray(payload)) throw new TypeError("待发行动缺少名称、参数、请求号或展示文字。");
+        const snapshot = input.state.getSnapshot();
+        const editor = input.draftEditor;
+        if (!input.canInsertReferences() || snapshot.phase !== "plain" || input.editor.isComposing() ||
+            !editor?.insertReference || !editor.editor.getRootElement()?.isContentEditable) {
+            throw new Error("请先完成当前输入，再加入待发行动。");
+        }
+        const draft = { gameId, owner, name, requestId, ref: crypto.randomUUID(), payload: JSON.parse(JSON.stringify(payload)) };
+        // Use the shell's reference editor directly to omit the auto-added space
+        // used by file chips. A collapsed span preserves any selected prose.
+        let at = input.caretSpan().end;
+        for (const ref of references(snapshot).reverse()) {
+            const span = spanFor(editor, ref);
+            editor.replaceText(span, "");
+            if (span.start < at) at--;
+        }
+        const fullLabel = label.trim();
+        const detail = typeof details === "string" ? details.trim().slice(0, 512) : "";
+        // Existing order captions end in " × unit price · total". Keep the
+        // full caption for copy and preview, and use the quantity on the chip.
+        const caption = detail ? fullLabel : fullLabel.split(" × ", 1)[0].replaceAll(" · ", " ");
+        const preview = detail ? fullLabel + " · " + detail : fullLabel;
+        if (!editor.insertReference({ start: at, end: at },
+            { source: playerActionReference, ref: draft.ref, label: caption, clipboardText: preview }, " ")) {
+            throw new Error("当前输入框无法加入待发行动。");
+        }
+        draft.occurrenceId = references(input.state.getSnapshot()).find(ref => ref.ref === draft.ref)?.occurrenceId;
+        drafts.set(input, draft);
+        input.focus();
+        return true;
+    }
+    return { bind, stage, remove, references, recover, recoverable };
+}
+
+const tavernPlayerActionDrafts = createPlayerActionDrafts(
+    (gameId, args) => rpc("submitPlayerAction", args, gameId),
+    tavernPluginAllowed
+);
+
+function TavernPlayerActionComposer({ sessionId, input }) {
+    const [chips, setChips] = React.useState([]);
+    const [recovery, setRecovery] = React.useState([]);
+    React.useLayoutEffect(() => tavernPlayerActionDrafts.bind(sessionId, input), [sessionId, input]);
+    React.useLayoutEffect(() => {
+        const editor = input.editor;
+        if (!editor) return;
+        function sync() {
+            const mounts = editor.getRootElement()?.querySelectorAll('[data-composer-chip="' + playerActionReference + '"]');
+            const refs = tavernPlayerActionDrafts.references(input.state.getSnapshot());
+            const next = refs.flatMap((ref, index) => mounts?.[index] ? [{ ref, mount: mounts[index] }] : []);
+            setChips(previous => previous.length === next.length && previous.every((chip, index) =>
+                chip.mount === next[index].mount && chip.ref.occurrenceId === next[index].ref.occurrenceId) ? previous : next);
+            const pending = tavernPlayerActionDrafts.recoverable(input);
+            setRecovery(previous => pending.length === 0 && previous.length === 0 ? previous : pending);
+        }
+        const offRoot = editor.registerRootListener(sync);
+        const offDraft = input.state.subscribe(sync);
+        const offNotice = input.notices.subscribe(sync);
+        return () => { offNotice(); offDraft(); offRoot(); };
+    }, [input]);
+    const h = React.createElement;
+    const portals = chips.map(({ ref, mount }) => ReactDOM.createPortal(
+        h("span", { className: "fork-action-chip", onMouseDown: event => event.preventDefault() },
+            ref.label !== ref.clipboardText
+                ? h(HelpTip, { face: ref.label, label: "查看待发行动明细：" + ref.label, prefer: "up" }, ref.clipboardText)
+                : h("span", { className: "fork-action-chip-label" }, ref.label),
+            h("button", { type: "button", className: "fork-action-chip-remove", "aria-label": "删除待发行动",
+                onClick: event => { event.stopPropagation(); tavernPlayerActionDrafts.remove(input, ref.occurrenceId); } }, "×")),
+        mount, ref.occurrenceId));
+    return [...portals, ...recovery.map(entry => h("button", { type: "button", key: entry.draft.ref,
+        onClick: () => tavernPlayerActionDrafts.recover(input, entry) },
+        "恢复发送失败的草稿：" + entry.savedDraft.references[0].label))];
+}

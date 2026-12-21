@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { comparePluginVersions, createUserPluginInstaller, parseGithubSource, readPluginArchive } from '../tavern-plugin/lib/domain/user-plugin-install.js'
+import { createPluginDataStore, pluginDataFile } from '../tavern-plugin/lib/domain/plugin-data-store.js'
 import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 
 const pluginZip = (files, root = 'author-dsh-tavern-hello-abc123/') => writeZipEntries(Object.entries(files).map(([name, content]) => ({ path: root + name, content: Buffer.from(typeof content === 'string' ? content : JSON.stringify(content)) })))
@@ -87,6 +88,13 @@ test('STcontext 手动检查和更新只接受官方附件，核对包内运行�
     const client = await readFile(path.join(dir, 'client.js'), 'utf8')
     assert.match(client, /slots\.inject\('plugins\.item'/)
     assert.doesNotMatch(client, /slots\.inject\('settings\.section'/)
+  })
+
+  await t.test('发布包模块语法错误保留安装错误码和文件名', async t => {
+    const { installer, digest } = await fixture(t, files => { files['lib/generation.mjs'] = 'export function (' })
+    await assert.rejects(installer.update(folder, 'v0.8.3:' + digest), {
+      code: 'TAVERN_PLUGIN_INSTALL', message: /模块语法无效.*lib\/generation\.mjs/,
+    })
   })
 
   for (const [label, change, reason, status] of [
@@ -438,7 +446,6 @@ test('指定分支时跳过 Release 查询；没有 Release 时正常安装不�
 })
 
 test('删除插件时，插件数据随文件夹一起进备份；更新不动插件数据', async t => {
-  const { createPluginDataStore } = await import('../tavern-plugin/lib/domain/plugin-data-store.js')
   const { installer, dataRoot } = await setup(t)
   const store = createPluginDataStore({ dataRoot })
   await installer.installFromZip(hello(), 'hello.zip')
@@ -505,6 +512,156 @@ const jsdelivrPlugin = version => ({
 })
 const offline = () => { throw Object.assign(new Error('fetch failed'), { cause: { code: 'ECONNRESET' } }) }
 
+const pluginRepo = 'author/dsh-tavern-hello'
+const defaultCommitUrl = 'https://api.github.com/repos/' + pluginRepo + '/commits?per_page=1'
+const cdnListing = ref => 'https://data.jsdelivr.com/v1/packages/gh/' + pluginRepo + '@' + ref + '?structure=flat'
+const cdnFiles = ref => 'https://cdn.jsdelivr.net/gh/' + pluginRepo + '@' + ref
+
+function pluginWithImports(version) {
+  return {
+    ...jsdelivrPlugin(version),
+    '/package.json': JSON.stringify({
+      name: 'dsh-tavern-hello', version, type: 'module', exports: { '.': { import: './index.mjs' } },
+    }),
+    '/index.mjs': "export { apply } from './lib/entry.js'",
+    '/lib/entry.js': [
+      "import 'node:path'",
+      "import { value } from './value%20file.js?v=1#plugin'",
+      "export const loadOptional = () => import('./optional.mjs')",
+      'export function apply() { return value }',
+    ].join('\n'),
+    '/lib/value file.js': "import '../index.mjs'; export const value = 'hello'",
+  }
+}
+
+test('GitHub 默认分支能解析提交时，jsDelivr 清单和单文件使用同一提交', async t => {
+  const sha = '1234567890abcdef'.repeat(2) + '12345678'
+  const files = pluginWithImports('1.0.0')
+  const requests = []
+  const { installer, plugins } = await setup(t, async url => {
+    requests.push(url)
+    if (url.endsWith('/releases/latest')) return new Response(null, { status: 404 })
+    if (url.startsWith('https://codeload.github.com/')) return offline()
+    if (url === defaultCommitUrl) return Response.json([{ sha }])
+    if (url === cdnListing(sha)) return Response.json(jsdelivrTree(files))
+    assert.ok(url.startsWith(cdnFiles(sha) + '/'), url)
+    return new Response(files[decodeURIComponent(url.slice(cdnFiles(sha).length))])
+  })
+  await installer.installFromGithub(pluginRepo)
+  const installed = path.join(plugins, 'dsh-tavern-hello')
+  const source = JSON.parse(await readFile(path.join(installed, '.tavern-source.json'), 'utf8'))
+  assert.equal(source.ref, null, '版本记录仍跟踪默认分支，后续可以继续更新')
+  assert.equal(source.resolved, 'jsDelivr ' + sha)
+  assert.ok(requests.includes(cdnListing(sha)))
+  assert.equal(await readFile(path.join(installed, 'lib', 'value file.js'), 'utf8'), files['/lib/value file.js'])
+})
+
+test('提交尚未出现在 jsDelivr 时，可安装闭包完整的 HEAD 并报告新鲜度未知', async t => {
+  const sha = '1234567890abcdef'.repeat(2) + '12345678'
+  const files = jsdelivrPlugin('1.0.0')
+  const requests = []
+  const { installer } = await setup(t, async url => {
+    requests.push(url)
+    if (url.endsWith('/releases/latest') || url === cdnListing(sha)) return new Response(null, { status: 404 })
+    if (url.startsWith('https://codeload.github.com/')) return offline()
+    if (url === defaultCommitUrl) return Response.json([{ sha }])
+    if (url === cdnListing('HEAD')) return Response.json(jsdelivrTree(files))
+    assert.ok(url.startsWith(cdnFiles('HEAD') + '/'), url)
+    return new Response(files[url.slice(cdnFiles('HEAD').length)])
+  })
+  const result = await installer.installFromGithub(pluginRepo)
+  assert.match(result.warning, /jsDelivr（HEAD）.*无法确认.*是否为最新/)
+  assert.deepEqual(requests.filter(url => url.startsWith('https://data.jsdelivr.com/')), [cdnListing(sha), cdnListing('HEAD')])
+})
+
+test('GitHub 可继续安装 CommonJS main 入口', async t => {
+  const zip = pluginZip({
+    'package.json': { name: 'dsh-tavern-hello', version: '1.0.0', type: 'commonjs', main: './index.js' },
+    'index.js': 'module.exports = { apply() {} }; return;',
+  })
+  const { installer } = await setup(t, async url => {
+    assert.equal(url, 'https://codeload.github.com/' + pluginRepo + '/zip/v1.0.0')
+    return new Response(zip)
+  })
+  const result = await installer.installFromGithub('https://github.com/' + pluginRepo + '/tree/v1.0.0')
+  assert.equal(result.version, '1.0.0')
+})
+
+test('jsDelivr 清单漏宿主入口或静态导入时拒绝安装，提示 ZIP 恢复办法', async t => {
+  for (const [missing, reason] of [
+    ['/index.mjs', /找不到宿主入口 .*index\.mjs/],
+    ['/lib/value file.js', /缺少 lib\/value file\.js.*lib\/entry\.js/],
+  ]) {
+    await t.test(missing, async t => {
+      const files = pluginWithImports('1.0.0')
+      const listing = jsdelivrTree(files)
+      listing.files = listing.files.filter(file => file.name !== missing)
+      const { installer, plugins, syncs } = await setup(t, async url => {
+        if (url.startsWith('https://api.github.com/') || url.startsWith('https://codeload.github.com/')) return offline()
+        if (url === cdnListing('HEAD')) return Response.json(listing)
+        assert.ok(url.startsWith(cdnFiles('HEAD') + '/'), url)
+        return new Response(files[decodeURIComponent(url.slice(cdnFiles('HEAD').length))])
+      })
+      await assert.rejects(installer.installFromGithub(pluginRepo), error => {
+        assert.equal(error.code, 'TAVERN_PLUGIN_INSTALL')
+        assert.match(error.message, /jsDelivr HEAD.*下载 ZIP 后上传/)
+        assert.match(error.message, reason)
+        return true
+      })
+      await assert.rejects(readdir(plugins), { code: 'ENOENT' })
+      assert.equal(syncs(), 0)
+    })
+  }
+})
+
+test('GitHub 更新拒绝缺静态依赖的包并保留已安装文件、来源记录、用户数据和旧备份', async t => {
+  for (const channel of ['jsDelivr', 'GitHub ZIP']) {
+    await t.test(channel, async t => {
+      let version = '1.0.0'
+      const files = () => {
+        const entries = pluginWithImports(version)
+        if (version === '2.0.0') delete entries['/lib/value file.js']
+        return entries
+      }
+      const { installer, dataRoot, plugins, syncs } = await setup(t, async url => {
+        if (url.endsWith('/releases/latest')) return new Response(null, { status: 404 })
+        if (url.startsWith('https://codeload.github.com/')) {
+          if (version === '2.0.0' && channel === 'jsDelivr') return offline()
+          const entries = Object.entries(files()).map(([name, contents]) => [name.slice(1), contents])
+          return new Response(pluginZip(Object.fromEntries(entries)))
+        }
+        if (url === defaultCommitUrl) return offline()
+        if (url === cdnListing('HEAD')) return Response.json(jsdelivrTree(files()))
+        assert.ok(url.startsWith(cdnFiles('HEAD') + '/'), url)
+        return new Response(files()[decodeURIComponent(url.slice(cdnFiles('HEAD').length))])
+      })
+      const { folder } = await installer.installFromGithub(pluginRepo)
+      version = '1.1.0'
+      await installer.update(folder)
+      const installed = path.join(plugins, folder)
+      const status = '.tavern-status.json'
+      await writeFile(path.join(installed, status), '{"ok":true}')
+      const store = createPluginDataStore({ dataRoot })
+      await store.save(folder, { templates: ['续写'] })
+      const dataFile = pluginDataFile(dataRoot, folder)
+      const backups = path.join(dataRoot, 'plugin-backups')
+      const backupNames = await readdir(backups)
+      assert.equal(backupNames.length, 1)
+      const tracked = ['package.json', 'index.mjs', 'lib/entry.js', 'lib/value file.js', '.tavern-source.json', '.tavern-restart.json', status]
+      const snapshot = () => Promise.all([...tracked.map(name => readFile(path.join(installed, name))),
+        readFile(dataFile), readFile(path.join(backups, backupNames[0], 'package.json'))])
+      const before = await snapshot()
+
+      version = '2.0.0'
+      await assert.rejects(installer.update(folder), /缺少 lib\/value file\.js.*lib\/entry\.js.*下载 ZIP 后上传/)
+      assert.deepEqual(await snapshot(), before)
+      assert.deepEqual(await readdir(plugins), [folder])
+      assert.deepEqual(await readdir(backups), backupNames)
+      assert.equal(syncs(), 2)
+    })
+  }
+})
+
 test('连不上 GitHub 时改走 jsDelivr：按文件列表逐个下载，装成同一套插件目录', async t => {
   const calls = []
   let version = '1.0.0'
@@ -555,7 +712,7 @@ test('jsDelivr 只取插件需要的文件：.github、缓存目录都不落地�
   assert.deepEqual(entries, ['.tavern-source.json', 'README.md', 'index.mjs', 'package.json'])
   assert.ok(calls.includes('https://data.jsdelivr.com/v1/packages/gh/author/dsh-tavern-hello@dev%2Fx?structure=flat'))
   // 指定分支时不问 Release，直接换线路下载。
-  assert.ok(!calls.some(url => url.endsWith('/releases/latest')))
+  assert.ok(!calls.some(url => url.startsWith('https://api.github.com/')))
 })
 
 test('两条线路都不通时说清两边原因，并留 ZIP 上传的办法；仓库 404 不会去试备用线路', async t => {

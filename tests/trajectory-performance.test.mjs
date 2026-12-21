@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { loadBootSessionClass } from './fixtures/dsh-session-boot.mjs'
+import { holdHostSessionTurns } from '../tavern-plugin/lib/host/sessions.js'
 import {
   createDetachedSessionPreview,
   openTurnStep,
@@ -36,6 +37,9 @@ import { createBackgroundSessionRetirement } from '../tavern-plugin/lib/domain/b
 import { createForegroundSessionReaper } from '../tavern-plugin/lib/domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from '../tavern-plugin/lib/domain/foreground-session-rotation.js'
 import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
+import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
+import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
+import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
 import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -618,7 +622,9 @@ test('createForegroundSessionReaper 自动卸载非活跃前台长会话，并�
   uninstall()
 })
 
-test('createForegroundSessionRotation 将超长前台会话原子换轨到精简新轨，保留固定背景、轮号与全部权威存档', async t => {
+for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'write notification', 'notification with edit', 'rollback notification',
+  'late turn', 'late native turn', 'late saved turn', 'late commit guard', 'two link publication errors',
+  'after files guard', 'after SQLite guard', 'after compatible guard', 'after journal guard']) test(`foreground rotation preserves story and leases (${failAt ?? 'success'})`, async t => {
   const native = await loadNativeDshSession()
   if (!native) return t.skip('需要原生 DSH Session 运行时')
   const { Session, validateStoredEvents } = native
@@ -640,7 +646,7 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
     source: { kind: 'plugin:dsh-tavern', form: 'snapshot', sections: [{ name: 'tavern:character-card', text: '人物设定正文' }] }
   }, { surfaceOp: 'append' })
   releaseOpeningTurn(oldSession)
-  for (let turn = 2; turn <= 21; turn++) {
+  function appendOldTurn(turn) {
     oldSession.append('turn/start', { turn })
     oldSession.append('step/start', { turn, step: 1 })
     oldSession.append('user/message', { id: `u-${turn}`, role: 'user', content: [{ type: 'text', text: `行动 ${turn}` }], source: { kind: 'user' } }, { surfaceOp: 'append' })
@@ -651,8 +657,13 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
     oldSession.append('step/end', { turn, step: 1 })
     oldSession.append('turn/end', { turn, reason: { kind: 'completed' } })
   }
+  for (let turn = 2; turn <= 21; turn++) appendOldTurn(turn)
 
-  let savedChat = {
+  const legacy = failAt === 'after journal guard' || failAt === 'after compatible guard'
+  const journal = createChatJournalStore({ dataRoot, newConversations: !legacy, conversationFormat: failAt === 'after files guard' ? 2 : 3 })
+  const persistence = createChatPersistence({ store: journal, now: () => 1 })
+  t.after(() => journal.closeAll())
+  await persistence.write({
     id: 'chat-1',
     sessionId: 'fg-old',
     mode: 'story',
@@ -675,18 +686,39 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
       checkpoints: []
     },
     rollbackUndo: { version: 1, ready: true }
-  }
+  })
+  if (failAt === 'after compatible guard') assert.equal((await journal.migrateCompatibility('chat-1', { force: true })).status, 'compatible')
   let linksDoc = { 'fg-old': 'chat-1' }
   let indexDoc = { chats: [{ id: 'chat-1', sessionId: 'fg-old', title: '冒险物语', mode: 'story', createdAt: 1000 }] }
+  let fault = failAt
+  async function checkBindingWrite(part) {
+    if (part === 'links' && fault === 'two link publication errors') {
+      fault = 'second link failure'
+      throw new Error('first link failure')
+    }
+    if (part === 'links' && fault === 'second link failure') {
+      fault = null
+      throw new Error('second link failure')
+    }
+    if (fault === 'concurrent edit' && part === 'index') {
+      await persistence.update('chat-1', current => ({ ...current, title: '并发修改的标题' }))
+      fault = 'index'
+    }
+    if (fault === 'rollback notification' && part === 'index') {
+      fault = 'notify rollback'
+      throw new Error('binding write failed')
+    }
+    if (fault === part) { fault = null; throw new Error('binding write failed') }
+  }
 
   const registry = createTavernConversationRegistry({
     store: {
       readLinks: async () => structuredClone(linksDoc),
-      updateLinks: async fn => { const n = await fn(structuredClone(linksDoc)); if (n !== undefined) linksDoc = n; return linksDoc },
+      updateLinks: async fn => { await checkBindingWrite('links'); const n = await fn(structuredClone(linksDoc)); if (n !== undefined) linksDoc = n; return linksDoc },
       readIndex: async () => structuredClone(indexDoc),
-      updateIndex: async fn => { const n = await fn(structuredClone(indexDoc)); if (n !== undefined) indexDoc = n; return indexDoc },
-      readChat: async id => id === 'chat-1' ? structuredClone(savedChat) : undefined,
-      writeChat: async c => { savedChat = structuredClone(c) },
+      updateIndex: async fn => { await checkBindingWrite('index'); const n = await fn(structuredClone(indexDoc)); if (n !== undefined) indexDoc = n; return indexDoc },
+      readChat: persistence.read,
+      writeChat: persistence.write,
       removeChat: async () => {}
     }
   })
@@ -698,6 +730,7 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
   const retiredBg = []
   const renamed = []
   const signals = []
+  let disposedNew = 0
 
   const reaper = createForegroundSessionReaper({
     agents: { get: id => liveAgents.get(id) },
@@ -714,62 +747,197 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
   })
 
   const footprint = createGameFootprint({ dataRoot, sessionsRoot })
+  const afterGuard = failAt?.startsWith('after ')
+  let lateAdmission
+  const writes = createChatWrites({
+    persistence: { ...persistence, update(id, mutation, metadata) {
+      if (afterGuard && metadata.assertCurrent) {
+        let checks = 0
+        return persistence.update(id, mutation, { ...metadata, assertCurrent() {
+          metadata.assertCurrent()
+          if (++checks !== (legacy ? 1 : 2)) return
+          // Enter after the storage adapter's last check has returned.
+          lateAdmission = Promise.resolve().then(() => {
+            assert.throws(() => oldSession.append('agent/inbox/spliced', { target: 'next-turn', start: 0,
+              inserted: [{ id: 'late-user-input', role: 'user', content: [{ type: 'text', text: '迟到的输入' }], source: { kind: 'user' } }] }), /正在换轨/)
+            const unrelated = Session.create('parallel-session')
+            ensureSessionSystemHead(unrelated)
+            releaseOpeningTurn(unrelated)
+            unrelated.append('turn/start', { turn: 2 })
+            assert.equal(sessionScanState(unrelated).openTurn, 2)
+            try { appendOldTurn(22); return null }
+            catch (error) { return error }
+          })
+        } })
+      }
+      if (fault !== 'late commit guard' || !metadata.assertCurrent) return persistence.update(id, mutation, metadata)
+      let checks = 0
+      return persistence.update(id, mutation, { ...metadata, assertCurrent() {
+        if (++checks === 2) {
+          fault = null
+          appendOldTurn(22)
+        }
+        metadata.assertCurrent()
+      } })
+    } }, isDeleted: () => false,
+    candidatesChanged(_chat, { source }) {
+      if ((fault === 'write notification' && source === 'foreground.rotate') || (fault === 'notify rollback' && source === 'foreground.rotate.recover')) {
+        fault = null
+        throw new Error('subscriber failed after durable write')
+      }
+    },
+    async syncSummary(chat) {
+      if (fault === 'two link publication errors' && chat?.sessionId === 'fg-new') {
+        await persistence.update('chat-1', current => ({ ...current, title: '并发提交' }))
+      }
+      if (fault !== 'notification with edit' || chat?.sessionId !== 'fg-new') return
+      await persistence.update('chat-1', current => {
+        current.title = '并发修改的标题'
+        current.timeline.participants.background = { sessionId: 'new-background', status: 'ready' }
+        return current
+      })
+      fault = 'index'
+      throw new Error('summary failed after durable write and concurrent edit')
+    },
+    publish() {}, syncTemplates() {}, queueCompaction() {}
+  })
+
+  const creationStarted = Promise.withResolvers(), finishCreation = Promise.withResolvers()
+  const lateDuringCreate = ['late turn', 'late native turn', 'late saved turn'].includes(failAt)
   const rotation = createForegroundSessionRotation({
+    holdHostSessionTurns,
     chats: {
-      forSession: async id => savedChat.sessionId === id ? structuredClone(savedChat) : undefined,
-      update: async (_id, fn) => { savedChat = await fn(structuredClone(savedChat)); return structuredClone(savedChat) }
+      forSession: registry.resolve,
+      read: persistence.readReadOnly,
+      update: writes.update
     },
     conversationRegistry: registry,
     sessions: { get: id => liveSessions.get(id), flush: async () => {} },
     agents: {
       get: id => liveAgents.get(id),
       async create({ meta }) {
+        if (fault && lateDuringCreate) {
+          creationStarted.resolve()
+          await finishCreation.promise
+        }
         const s = Session.create('fg-new', undefined, { id: 'fg-new', version: 4, createdAt: 0, isSeeded: false, delegationDepth: 0, ...meta })
         const agent = { id: 'fg-new', session: s, phase: { kind: 'idle', lastTurn: 0 } }
         liveSessions.set('fg-new', s)
         liveAgents.set('fg-new', agent)
-        return { agent, async dispose() { liveAgents.delete('fg-new'); liveSessions.delete('fg-new') } }
+        return { agent, async dispose() { disposedNew++; liveAgents.delete('fg-new'); liveSessions.delete('fg-new') } }
       }
     },
     getSessionController: () => ({
       async rename(args) { renamed.push(args) }
     }),
-    foregroundSessionReaper: reaper,
+    foregroundSessionReaper: failAt === 'no reaper' ? null : reaper,
     backgroundAgentRunner: { async releaseFor(id) { releasedBg.push(id) } },
     backgroundRetirement: { async retire(id, parent) { retiredBg.push([id, parent]) }, async prune() {} },
     gameFootprint: footprint,
     sessionSignals: { publish(id, payload) { signals.push([id, payload.kind, payload.sessionId]) } }
   })
 
-  const result = await rotation.rotate('fg-old')
+  if (failAt === 'two link publication errors') {
+    await assert.rejects(rotation.rotate('fg-old'), /first link failure/)
+    assert.equal(fault, null)
+    assert.equal((await registry.resolve('fg-new'))?.title, '并发提交')
+    assert.deepEqual(linksDoc, { 'fg-new': 'chat-1' })
+    assert.equal(await registry.resolve('fg-old'), undefined)
+    assert.ok(liveSessions.has('fg-new') && liveSessions.has('fg-old'))
+    await access(path.join(sessionsRoot, 'proj-1', 'fg-old'))
+    return
+  }
+
+  const rolledBack = ['index', 'links', 'rollback notification'].includes(failAt)
+  if (rolledBack) {
+    const before = await persistence.read('chat-1')
+    await assert.rejects(rotation.rotate('fg-old'), /binding write failed/)
+    assert.deepEqual(await persistence.read('chat-1'), { ...before, _storageRevision: before._storageRevision + 2 })
+    assert.deepEqual(linksDoc, { 'fg-old': 'chat-1' })
+    assert.equal(indexDoc.chats[0].sessionId, 'fg-old')
+    assert.equal(disposedNew, 1)
+    assert.equal(liveSessions.has('fg-old'), true)
+    assert.deepEqual(retiredBg, [])
+    releasedBg.length = 0
+  }
+  const lateTurn = lateDuringCreate || failAt === 'late commit guard'
+  if (lateTurn) {
+    const rejected = assert.rejects(rotation.rotate('fg-old'), /换轨准备期间.*变化|前台会话正在换轨/)
+    if (lateDuringCreate) {
+      await creationStarted.promise
+      try {
+        if (failAt !== 'late saved turn') {
+          appendOldTurn(22)
+          liveAgents.get('fg-old').phase.lastTurn = 22
+        }
+        if (failAt !== 'late native turn') await persistence.update('chat-1', current => {
+          current.messages.push({ role: 'user', turn: 22, text: '新行动' }, { role: 'assistant', turn: 22, text: '晚交的正文' })
+          current.nativeCommits[22] = { turn: 22 }
+          return current
+        })
+      } finally { fault = null; finishCreation.resolve() }
+    }
+    await rejected
+    if (failAt === 'late commit guard') appendOldTurn(22)
+    assert.equal((await registry.resolve('fg-old')).sessionId, 'fg-old')
+    assert.equal(await registry.resolve('fg-new'), undefined)
+    assert.equal(indexDoc.chats[0].sessionId, 'fg-old')
+    assert.ok(liveSessions.has('fg-old'))
+    await access(path.join(sessionsRoot, 'proj-1', 'fg-old'))
+    assert.equal(disposedNew, 1)
+    assert.deepEqual(evicted, [])
+    releasedBg.length = 0
+  }
+  const result = await rotation.rotate('fg-old', { purgeOld: failAt !== 'no reaper' })
+  if (afterGuard) {
+    assert.match((await lateAdmission)?.message ?? '', /正在换轨/)
+    assert.equal(sessionScanState(oldSession).lastTurnEnd, 21)
+    appendOldTurn(22) // A released lease does not change the native Session class.
+  }
   assert.equal(result.rotated, true)
   assert.equal(result.previousSessionId, 'fg-old')
   assert.equal(result.sessionId, 'fg-new')
-  assert.equal(result.reservedTurns, 21)
+  assert.equal(result.reservedTurns, lateTurn ? 22 : 21)
   assert.ok(result.newEventCount < result.previousEventCount)
+
+  if (failAt === 'no reaper') {
+    assert.equal((await registry.resolve('fg-new')).sessionId, 'fg-new')
+    assert.equal(disposedNew, 0)
+    assert.ok(liveSessions.has('fg-new'))
+    return
+  }
 
   // 新轨合法通过 V4 存储校验，保留固定前缀与变量目录，且 surfaceNodes 精简到极少
   const newSession = liveSessions.get('fg-new')
   validateStoredEvents(newSession.header, structuredClone(newSession.snapshotEvents()))
   assert.equal(readSessionStablePrefix(newSession)?.text, '人物设定正文')
-  assert.equal(liveAgents.get('fg-new').phase.lastTurn, 21)
+  assert.equal(liveAgents.get('fg-new').phase.lastTurn, lateTurn ? 22 : 21)
+  assert.equal(sessionScanState(newSession).lastTurnEnd + 1, lateTurn ? 23 : 22)
   assert.ok(newSession.surface.nodes.length <= 3)
 
   // 权威存档、压缩分卷与映射全部无缝切转
+  const savedChat = await persistence.read('chat-1')
+  assert.deepEqual(await registry.resolve('fg-new'), savedChat)
+  assert.equal(await registry.resolve('fg-old'), undefined)
   assert.equal(savedChat.sessionId, 'fg-new')
+  if (failAt === 'late turn' || failAt === 'late saved turn') assert.equal(savedChat.messages.at(-1).text, '晚交的正文')
+  if (failAt === 'concurrent edit' || failAt === 'notification with edit') assert.equal(savedChat.title, '并发修改的标题')
   assert.deepEqual(savedChat.retiredForegroundSessionIds, ['fg-old'])
   assert.equal(savedChat.compaction.throughTurn, 10)
   assert.equal(savedChat.rollbackUndo, undefined)
-  assert.equal(savedChat.timeline.participants.background.status, 'needs-session')
-  assert.equal(savedChat.timeline.participants.background.sessionId, '')
+  assert.equal(savedChat.timeline.participants.background.status, failAt === 'notification with edit' ? 'ready' : 'needs-session')
+  assert.equal(savedChat.timeline.participants.background.sessionId, failAt === 'notification with edit' ? 'new-background' : '')
   assert.equal(linksDoc['fg-old'], undefined)
   assert.equal(linksDoc['fg-new'], 'chat-1')
   assert.equal(indexDoc.chats[0].sessionId, 'fg-new')
   assert.deepEqual(evicted, ['fg-old'])
   assert.deepEqual(releasedBg, ['fg-old'])
   assert.deepEqual(retiredBg, [['bg-old-1', 'fg-old']])
-  assert.deepEqual(renamed, [{ sessionId: 'fg-new', title: '冒险物语' }])
+  assert.deepEqual(renamed, [{ sessionId: 'fg-new', title: savedChat.title }])
   assert.ok(signals.some(([id, kind, next]) => id === 'fg-old' && kind === 'session-rotated' && next === 'fg-new'))
+  assert.deepEqual(reaper.trackedIds(), ['fg-new'])
+  assert.equal(await reaper.evictNow('fg-new'), true)
+  assert.equal(disposedNew, rolledBack || lateTurn ? 2 : 1)
 
   // 等待异步磁盘清理完成：旧前台目录应已被移除
   await new Promise(resolve => setTimeout(resolve, 30))

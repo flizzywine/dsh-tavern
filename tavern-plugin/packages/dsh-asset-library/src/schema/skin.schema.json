@@ -2278,6 +2278,18 @@
       }
      }
     },
+    "pages": {
+     "type": "object",
+     "description": "A card page's top-bar button drawn as the skin's own button, keyed by the page's icon name (card page `icon`, e.g. calendar) and placed as art.buttons: a card page whose icon has art here opens from this button (its label and shortcut as the title, lit while the page is open) instead of the top bar. Icons without a page in the card draw nothing.",
+     "minProperties": 1,
+     "maxProperties": 16,
+     "propertyNames": {
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+     },
+     "additionalProperties": {
+      "$ref": "#/$defs/artButtonWideMask"
+     }
+    },
     "backlog": {
      "type": "object",
      "description": "The backlog (履历) drawn as the original's log screen on wide stages (needs screenWidth). sheet = an image over the game area; dim = the stage's dim behind it (black at this opacity); title / close = placed images (the words stay the accessible names); list = the scroll viewport [x, y, w, h]; every entry's text at font px on pitch px lines in the column text [left, right] (px from the list's left), top px under its head, entries gap px apart; voice = where the row's voice control stands (drawn by art.voice; omitted = right after the name, centred on it); name = a spoken line's name (left x, top y, height h, font px, head = the height its head takes before the text) over a frame and above a rule image placed in the entry; scrollbar = a drawn position indicator. Design pixels. hover = the one highlight: behind the entry under the pointer / keyboard focus and the current entry (the hover wins: the current entry's steps aside while another row is hovered). The sheet is stretched over the whole panel at any window shape; the placed parts stay on the game area.",
@@ -10002,6 +10014,10 @@
    ],
    "properties": {
     "image": {
+     "$ref": "#/$defs/image"
+    },
+    "hover": {
+     "description": "Image overlaid on pointer hover or keyboard focus, at the same size as the button image.",
      "$ref": "#/$defs/image"
     },
     "on": {

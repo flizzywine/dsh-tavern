@@ -1,4 +1,5 @@
 import { createServerTemplateFixture } from './server-template-runtime.mjs'
+import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { after } from 'node:test'
 import { chromium } from 'playwright'
@@ -22,16 +23,33 @@ async function createRuntime() {
       res.setHeader('Content-Type', 'text/html'); res.end(html)
     } catch (error) { res.statusCode = 500; res.end(String(error)) }
   })
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const browser = await chromium.launch({ headless: true })
-  const page = await browser.newPage()
-  await page.addInitScript(() => { delete globalThis.structuredClone; delete Array.prototype.at })
-  if(process.env.TEMPLATE_DEBUG) page.on('console', message => console.log(message.text()))
-  cleanup = async () => { await browser.close(); await new Promise(resolve => server.close(resolve)) }
-  await page.goto('http://127.0.0.1:' + server.address().port)
-  await page.waitForFunction(() => window.testProject || window.bootError)
-  const error = await page.evaluate(() => window.bootError)
-  if (error) throw new Error(error)
+  let browser, page
+  async function close() {
+    try { await browser?.close() }
+    finally {
+      if (server.listening) {
+        await new Promise((resolve, reject) => {
+          server.close(error => error ? reject(error) : resolve())
+          server.closeAllConnections()
+        })
+      }
+    }
+  }
+  try {
+    await once(server.listen(0, '127.0.0.1'), 'listening')
+    browser = await chromium.launch({ headless: true })
+    page = await browser.newPage()
+    await page.addInitScript(() => { delete globalThis.structuredClone; delete Array.prototype.at })
+    if (process.env.TEMPLATE_DEBUG) page.on('console', message => console.log(message.text()))
+    await page.goto('http://127.0.0.1:' + server.address().port)
+    await page.waitForFunction(() => window.testProject || window.bootError)
+    const error = await page.evaluate(() => window.bootError)
+    if (error) throw new Error(error)
+  } catch (error) {
+    await close().catch(() => {}) // Preserve the startup error if cleanup fails too.
+    throw error
+  }
+  cleanup = close
   let tail = Promise.resolve()
   const run = (operation, input) => {
     const next = tail.then(() => page.evaluate(({ operation, input }) => window.testProject(operation, input), { operation, input: JSON.parse(JSON.stringify(input)) }))

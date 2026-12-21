@@ -64,7 +64,12 @@ test('story compaction summarizes only history before the latest rounds and appe
   const instruction = say('user', '总结指令', { kind: 'plugin', plugin: 'dsh-compaction-basic' })
   const request = { purpose: 'compaction', sessionId: 's', messages: [...history, instruction] }
 
-  const { request: older, appendix } = retainRecentStoryRounds(request, 2)
+  const derived = say('user', 'Derived worldbook settings'.repeat(2000), { kind: 'plugin', plugin: 'dsh-tavern', form: 'worldbook-snapshot' })
+  const withSettings = { ...request, messages: request.messages.flatMap((message, index) => index === 6 ? [derived, message] : [message]) }
+  const { request: older, appendix } = retainRecentStoryRounds(withSettings, 2)
+  assert.doesNotMatch(appendix, /Derived worldbook settings/)
+  assert.deepEqual(retainRecentStoryRounds(withSettings, 2, { budget: 100, estimate: text => text.length }),
+    retainRecentStoryRounds(request, 2, { budget: 100, estimate: text => text.length }), 'derived settings do not consume the original-story retention budget')
   assert.deepEqual(older.messages.map(m => m.content.at(-1).text), ['固定背景', '玩家1', '正文1', '玩家2', '正文2', '总结指令'])
   assert.equal(appendix, '<recent_transcript>\n最近 2 轮原文（未压缩，按时间顺序）\n\n[玩家]\n玩家3\n\n[正文]\n正文3\n\n[玩家]\n玩家4\n\n[正文]\n正文4\n</recent_transcript>')
   // At least one round is always summarized, so capacity recovery makes progress.

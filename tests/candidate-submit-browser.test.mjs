@@ -17,7 +17,7 @@ const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', im
 async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrowser, viewport, hasTouch, completedChoices, savedChoices, choiceSession, trackSubmission } = {}) {
   const browser = sharedBrowser || await chromium.launch({ headless: true })
   if (!sharedBrowser) t.after(() => browser.close())
-  const page = await browser.newPage({ viewport, hasTouch })
+  const page = await browser.newPage({ locale: 'zh-CN', viewport, hasTouch })
   page.setDefaultTimeout(5000)
   const errors = [], calls = [], unexpected = []
   page.on('pageerror', error => errors.push(error.message))
@@ -54,6 +54,7 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
       }
       const responses = {
         listCards: { cards: [] },
+        getFrameStorage: { values: {} }, // card frame storage loads at startup
         getCardOrganization: { organization: { groups: [], assignments: {} } },
         listSessions: { sessions: [{ sessionId: 'game', chatId: 'chat', mode, cardName: '测试' }] },
         listWorkbenchTasks: { tasks: [] },
@@ -89,7 +90,7 @@ async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrow
     const sessionState = { current: '', byId: {} }
     const ctx = {
       inject() { return { dispose() {} } },
-      get() {}, provide() {},
+      get() {}, provide() {}, // stage/UI services register at apply time.
       effect(run, label) {
         if (['dsh-tavern: Tavern workspace browser', 'dsh-tavern: candidate dock actions', 'dsh-tavern: candidate guide panel'].includes(label) || (showResults && label === 'dsh-tavern: candidate question panel')) return run()
         return () => {}

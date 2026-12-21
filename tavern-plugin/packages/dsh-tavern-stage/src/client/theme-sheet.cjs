@@ -1,7 +1,7 @@
 // The stage theme stylesheet (themes.css split by lib/theme-parts.js at build): the base parts always, a family's parts
 // (a built-in theme other than the default, a pack skin's marks) from the first time one of its marks is in the document.
-// MutationObserver callbacks run before the next frame, so a mark never paints without its rules. The sheet keeps the
-// source order; families are only added, never removed, while the stage is active.
+// Inline rules apply before the next frame; external rules apply when their chunk arrives. The sheet keeps the source
+// order; families are only added, never removed, while the stage is active.
 let stageThemeFamiliesCache = null;
 function createStageThemeSheet({style, theme, document, MutationObserver, external: initialExternal, loadFamilies}) {
     const pending = new Map(Object.entries(theme.marks)), loaded = new Set();
@@ -36,30 +36,63 @@ function createStageThemeSheet({style, theme, document, MutationObserver, extern
             console.warn('[dsh-tavern-stage] theme families unavailable', error);
         });
     };
-    const any = () => [...pending.values()].join(',');
-    function scan(nodes) {
-        let added = false;
+    // theme-parts.js emits attribute presence, exact theme values, and class substrings for older UI entry points.
+    // Index them once per pending set so a mutation checks only the attributes actually present or changed.
+    const byAttribute = new Map();
+    function watchPending() {
+        byAttribute.clear();
         for (const [family, marks] of pending) {
-            if (!nodes.some(node => node.matches?.(marks) || node.querySelector?.(marks))) continue;
-            pending.delete(family); loaded.add(family); added = true;
+            for (const [, name, operator, value] of marks.matchAll(/\[([\w-]+)(?:(\*?=)"([^"]*)")?\]/g)) {
+                if (!byAttribute.has(name)) byAttribute.set(name, []);
+                byAttribute.get(name).push({family, operator, value});
+            }
         }
-        if (added) { render(); ensureExternal(); }
-        if (!pending.size) observer.disconnect();
+        if (byAttribute.size) {
+            observer.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:[...byAttribute.keys()]});
+        } else observer.disconnect();
     }
-    const attributeFilter = [...new Set(Object.values(theme.marks).flatMap(marks => [...marks.matchAll(/\[([\w-]+)/g)].map(match => match[1])))];
+    function scanAttribute(node, name) {
+        const marks = byAttribute.get(name);
+        if (!marks) return;
+        const actual = node.getAttribute(name);
+        if (actual === null) return;
+        for (const {family, operator, value} of marks) {
+            if (operator && (operator === '*=' ? !actual.includes(value) : actual !== value)) continue;
+            if (pending.delete(family)) loaded.add(family);
+        }
+    }
+    function scanTree(node) {
+        for (const name of node.getAttributeNames()) scanAttribute(node, name);
+        if (!node.firstElementChild || !pending.size) return;
+        const elements = document.createTreeWalker(node, 1); // NodeFilter.SHOW_ELEMENT
+        while (pending.size && (node = elements.nextNode())) {
+            for (const name of node.getAttributeNames()) scanAttribute(node, name);
+        }
+    }
     const observer = new MutationObserver(records => {
-        const marks = any(), nodes = [];
+        const before = pending.size;
         for (const record of records) {
-            if (record.type === 'attributes') {if (record.target.matches(marks)) nodes.push(record.target);}
-            else for (const node of record.addedNodes) if (node.nodeType === 1 && (node.matches(marks) || node.querySelector(marks))) nodes.push(node);
+            if (!pending.size) break;
+            if (record.type === 'attributes') scanAttribute(record.target, record.attributeName);
+            else for (const node of record.addedNodes) if (node.nodeType === 1 && pending.size) scanTree(node);
         }
-        if (nodes.length) scan(nodes);
+        if (pending.size !== before) {
+            watchPending();
+            render();
+            ensureExternal();
+        }
     });
-    render();
-    if (pending.size) {
-        observer.observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter});
-        scan([document.documentElement]);
+    // At activation a family may already be in use, including a theme on the document element.
+    const root = document.documentElement;
+    for (const [family, marks] of pending) {
+        if (root.matches?.(marks) || root.querySelector?.(marks)) {
+            pending.delete(family);
+            loaded.add(family);
+        }
     }
+    render();
+    ensureExternal();
+    watchPending();
     return () => { disposed = true; observer.disconnect(); };
 }
 // Hard outlines as one SVG filter (themes.css 「outline filters」): an element marked data-fk-outline whose

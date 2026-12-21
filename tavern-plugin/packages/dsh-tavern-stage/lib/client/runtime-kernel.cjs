@@ -219,7 +219,7 @@ const stageAwaitingVoiceDirection = state => !!state.voiceWait && !state.voiceWa
 function stageAwaitingDirection(state) {
     const anchor = state.cursor.anchor, config = state.settings?.config;
     if (!state.source || !anchor || state.cursor.mode !== 'live' || state.interrupted) return false;
-    if (!config || config.enabled === false || config.stage?.director !== true) return false;
+    if (!config || config.stage?.director !== true) return false;
     if (state.director.complete || ['done', 'off', 'error'].includes(state.director.phase) || state.director.through >= anchor.para) return false;
     return state.pending.director || state.pending.text || state.text.streaming;
 }

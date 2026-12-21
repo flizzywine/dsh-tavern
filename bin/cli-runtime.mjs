@@ -1,5 +1,6 @@
 import { copyFileSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { adaptedDshVersion, classifySupportedDshVersion, isKeepCliRuntime } from './dsh-compatibility.mjs'
 import { copyTreeSync, removeTreeSync } from './portable-fs.mjs'
@@ -105,10 +106,9 @@ export function migrateCliHome({ source, target }) {
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
   if (manifest.dshTavern?.host !== 'cli') return false
   if (existsSync(path.join(source, 'logs/tavern.pid.json'))) {
-    const launcher = path.join(manifest.dshTavern.source || '', 'bin/dsh-tavern.mjs')
-    if (!existsSync(launcher)) throw new Error('请先停止旧 CLI 酒馆，再迁移数据；找不到旧启动器。')
-    const stopped = spawnSync(process.execPath, [launcher, 'stop'], { windowsHide: true,
-      stdio: 'inherit', env: { ...process.env, DSH_HOME: source, DSH_TAVERN_CLI_HOME: source, DSH_TAVERN_RUNTIME_HOST: 'cli' },
+    const launcher = fileURLToPath(new URL('./stop-recorded-cli.mjs', import.meta.url))
+    const stopped = spawnSync(process.execPath, [launcher, source], { windowsHide: true,
+      stdio: 'inherit',
     })
     if (stopped.error || stopped.status !== 0) throw new Error('停止旧 CLI 失败，尚未复制数据。请先停止旧酒馆后重试。')
   }

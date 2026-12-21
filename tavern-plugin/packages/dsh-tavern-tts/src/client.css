@@ -1,15 +1,15 @@
-/* 配音 panel. Host --dsw-* tokens only; no Tavern dependency. */
+/* 配音 panel. Prefers --dsh-ui-* semantic tokens when inside Tavern, falling back to host --dsw-* tokens. */
 /* the tokens also serve a provider plugin's own settings page (.dtts-local-page, Tavern settings rows). */
 :is(.dtts, .dtts-local-page, .dtts-endpoints) {
-  --dtts-ink: var(--dsw-alias-label-primary, CanvasText);
-  --dtts-ink-2: var(--dsw-alias-label-secondary, GrayText);
-  --dtts-ink-3: var(--dsw-alias-label-tertiary, GrayText);
-  --dtts-line: var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 14%, transparent));
-  --dtts-line-strong: var(--dsw-alias-border-l3, color-mix(in srgb, currentColor 22%, transparent));
-  --dtts-accent: var(--dsw-alias-brand-primary, var(--dsw-alias-button-info-fill, #4176e6));
-  --dtts-field: var(--dsw-alias-bg-layer-1, Canvas);
-  --dtts-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 7%, transparent));
-  --dtts-error: var(--dsw-alias-state-error-primary, #d93025);
+  --dtts-ink: var(--dsh-ui-text, var(--dsw-alias-label-primary, CanvasText));
+  --dtts-ink-2: var(--dsh-ui-text-secondary, var(--dsw-alias-label-secondary, GrayText));
+  --dtts-ink-3: var(--dsh-ui-text-muted, var(--dsw-alias-label-tertiary, GrayText));
+  --dtts-line: var(--dsh-ui-border, var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 14%, transparent)));
+  --dtts-line-strong: var(--dsh-ui-border-strong, var(--dsw-alias-border-l3, color-mix(in srgb, currentColor 22%, transparent)));
+  --dtts-accent: var(--dsh-ui-accent, var(--dsw-alias-brand-primary, var(--dsw-alias-button-info-fill, #4176e6)));
+  --dtts-field: var(--dsh-ui-surface, var(--dsw-alias-bg-layer-1, Canvas));
+  --dtts-hover: var(--dsh-ui-hover, var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 7%, transparent)));
+  --dtts-error: var(--dsh-ui-error, var(--dsw-alias-state-error-primary, #d93025));
 }
 .dtts {
   box-sizing: border-box;

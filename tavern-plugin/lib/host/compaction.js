@@ -193,7 +193,7 @@ export function installTavernCompaction(ctx, {
     policy: async () => (await readTavernSettings()).contextCompaction,
     activity: chat => backgroundTasks.activity(chat),
     exclusive: backgroundTasks.exclusive,
-    settle: chat => queueSettlement(chat.id),
+    settle: chatId => queueSettlement(chatId),
     pressure: (agent, signal, pendingMessages = [], sessionId) => measureChatForegroundPressure({ agent, sessionId, signal, pendingMessages }),
     checkpoint: async id => {
       if (backgroundAgentRunner.owns(id)) return withCompactionSession(id, agent => agent.session.seq)
@@ -221,8 +221,8 @@ export function installTavernCompaction(ctx, {
       if (participant?.sessionId === target) { participant.requiresNewSessionOnRewind = true; participant.compactionPlannedAt = Date.now() }
       return chat
     }, { source: 'compaction.background' }),
-    async compact(id, side, options, signal) {
-      if (side === 'background') return backgroundAgentRunner.compact({ sessionId: id, signal })
+    async compact(id, side, options, signal, parentSessionId) {
+      if (side === 'background') return backgroundAgentRunner.compact({ sessionId: id, parentSessionId, signal })
       return compactChatForeground(id, { agent: options.agent, signal })
     },
   })

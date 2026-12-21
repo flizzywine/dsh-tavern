@@ -70,7 +70,7 @@ function EnginePage({binding,onBack,focus}) {
     state.value.writable!==false&&h(EngineSkinSection,{binding,value:draft.dialogueTheme,themes:draft.dialogueThemes,disabled:state.busy,onChange:saveSkin}),
     // Keep the original fold key so the renamed section stays collapsed for existing users.
     draft.judge&&h(StageSection,{foldKey:engineFold('智能判断'),title:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.screening") ?? "素材与模组初筛"),className:'ap-engine-judge',reveal:focus==='judge',
-        help:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.27dab9d2") ?? "决策模型根据本轮剧情，补选触发词没命中的绿灯素材，筛出相关模组，再交给导演选择。蓝灯素材和触发词命中的素材始终保留。关闭初筛时，不再补选绿灯素材，可用模组直接交给导演。决策模型的连接在「设置 → DSH Tavern → 决策模型」中管理。")},
+        help:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.27dab9d2") ?? "决策模型根据本轮剧情，补选触发词没命中的绿灯素材，筛出相关模组，再交给导演选择。蓝灯素材和触发词命中的素材始终保留。关闭初筛时，不再补选绿灯素材，可用模组直接交给导演。决策模型的连接在「设置 → 模型」中管理。")},
       h(EngineJudgeFields,{config:draft.judge,busy:state.busy,onPatch:value=>patch({judge:{...draft.judge,...value}})})),
     h(StageSection,{foldKey:engineFold((globalThis.__dshTavernT?.("stageAssetPackEngineUi.1a799ca5") ?? "可用演出")),title:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.1a799ca5") ?? "可用演出"),meta:onCount+' / '+shown.length,className:'ap-engine-commands',reveal:focus==='commands',
         help:(globalThis.__dshTavernT?.("stageAssetPackEngineUi.24a92a40") ?? "导演可以用哪些演出，所有卡通用，点选立即保存。")},

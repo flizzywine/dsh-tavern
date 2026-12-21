@@ -6,20 +6,469 @@
 		// state (蓝 常驻, 绿 非常驻, 灰 禁用). Every change saves itself when it is left (R17): one entry update per change, the book
 		// itself only when an entry is added or deleted; the head says 正在保存… / 已保存.
 		const WORLD_BOOK_CHANNEL_OPTIONS = [
-			{ value: "auto", label: (globalThis.__dshTavernT?.("common.4afad877") ?? "自动") },
-			{ value: "prefix", label: (globalThis.__dshTavernT?.("common.668cf70f") ?? "稳定前缀") },
-			{ value: "tail", label: (globalThis.__dshTavernT?.("common.117ab3d4") ?? "每轮尾部") }
+			{ value: "prefix", label: (globalThis.__dshTavernT?.("worldbookDetail.channelPrefix") ?? "注入头部") },
+			{ value: "tail", label: (globalThis.__dshTavernT?.("worldbookDetail.channelTail") ?? "注入尾部") }
 		];
-		const WORLD_BOOK_CHANNEL_LABELS = { auto: (globalThis.__dshTavernT?.("common.4afad877") ?? "自动"), prefix: (globalThis.__dshTavernT?.("common.668cf70f") ?? "稳定前缀"), tail: (globalThis.__dshTavernT?.("common.117ab3d4") ?? "每轮尾部") };
+		const WORLD_BOOK_CHANNEL_LABELS = {
+			prefix: (globalThis.__dshTavernT?.("worldbookDetail.channelPrefix") ?? "注入头部"),
+			tail: (globalThis.__dshTavernT?.("worldbookDetail.channelTail") ?? "注入尾部")
+		};
 		const WORLD_BOOK_CHANNEL_INHERIT = "";
+		const WORLD_BOOK_CHANNEL_LOCKED_HINT = (globalThis.__dshTavernT?.("worldbookDetail.channelLockedTailHint") ?? "内容含变量、模板或随机，每轮会变化，仅支持注入尾部。");
 		const WORLD_BOOK_CHANNEL_HINTS = {
-			auto: (globalThis.__dshTavernT?.("worldbookDetail.25a44cc5") ?? "静态常驻条目进入稳定前缀。静态非常驻条目按触发词和相关性选择注入，动态条目按运行时规则处理。"),
-			prefix: (globalThis.__dshTavernT?.("worldbookDetail.df8efb89") ?? "稳定前缀：固定设定放这里最省 token，改一次才重建一次；含模板或随机的条目仍走每轮尾部。"),
-			tail: (globalThis.__dshTavernT?.("worldbookDetail.6f1dde5d") ?? "每轮尾部：每轮都贴着最新消息出现，注意力最高；不看触发词、不吃冷却，但同样计入 Token 预算。")
+			prefix: (globalThis.__dshTavernT?.("worldbookDetail.df8efb89") ?? "注入头部：固定设定放这里最省 token，可长期复用前缀缓存，改一次才重建一次。"),
+			tail: (globalThis.__dshTavernT?.("worldbookDetail.6f1dde5d") ?? "注入尾部：每轮都贴着最新消息出现，注意力最高；不看触发词、不吃冷却，但同样计入 Token 预算。")
 		};
 		function worldBookChannelValue(value) {
-			const text = String(value || "auto");
-			return WORLD_BOOK_CHANNEL_LABELS[text] ? text : "auto";
+			return String(value || "") === "tail" ? "tail" : "prefix";
+		}
+		function wbEstimateTokens(value) {
+			const s = value == null ? "" : String(value);
+			let ascii = 0, other = 0;
+			for (let i = 0; i < s.length; i++) {
+				const code = s.charCodeAt(i);
+				if (code < 128) ascii++;
+				else {
+					other++;
+					if (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length) {
+						const next = s.charCodeAt(i + 1);
+						if (next >= 0xDC00 && next <= 0xDFFF) i++;
+					}
+				}
+			}
+			return Math.ceil(ascii / 4 + other * 0.6);
+		}
+		function wbFormatTokens(value) {
+			const n = Math.max(0, Number(value) || 0);
+			return n >= 1000 ? (n / 1000).toFixed(1) + "K" : String(n);
+		}
+		function wbBuildBatchColumns(entries, bookChannel) {
+			const fallbackChannel = worldBookChannelValue(bookChannel);
+			const prefixRaw = [];
+			const tailRaw = [];
+			(entries || []).forEach(function (entry, index) {
+				if (!entry || entry.constant !== true || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry)) return;
+				const lockedToTail = isWorldBookEntryLockedToTail(entry);
+				const inherited = entry.channelInherited !== false;
+				const effectiveChannel = inherited ? fallbackChannel : worldBookChannelValue(entry.channel);
+				const zone = (lockedToTail || effectiveChannel === "tail") ? "tail" : "prefix";
+				const item = {
+					id: entry.ref,
+					entryRef: entry.ref,
+					title: worldBookEntryTitle(entry),
+					content: String(entry.content || ""),
+					enabled: entry.enabled !== false,
+					constant: true,
+					lockedToTail: lockedToTail,
+					channel: effectiveChannel,
+					channelInherited: inherited,
+					order: Number(entry.order ?? 100),
+					displayIndex: Number(entry.displayIndex ?? index),
+					position: entry.position,
+					depth: entry.depth,
+					role: entry.role,
+					placementKey: placementKey(entry),
+					tokens: wbEstimateTokens(entry.content),
+					zone: zone
+				};
+				if (zone === "prefix") prefixRaw.push(item);
+				else tailRaw.push(item);
+			});
+			return {
+				prefix: promptOrder(prefixRaw),
+				tail: promptOrder(tailRaw)
+			};
+		}
+		// 单本世界书常驻条目双栏批量调整大窗口（左：注入头部，右：注入尾部）。
+		// 支持包含禁用但常驻条目、批量勾选转移、跨栏与同栏拖拽、上下微调、立即自动保存与多步撤销。
+		function WorldBookBatchLayoutModal(props) {
+			const h = React.createElement, ui = packUi;
+			const bookName = props.bookName || (globalThis.__dshTavernT?.("worldbookDetail.b8fa090b") ?? "未命名世界书");
+			const cols = wbBuildBatchColumns(props.entries, props.bookChannel);
+			const prefix = cols.prefix, tail = cols.tail;
+			const [query, setQuery] = React.useState("");
+			const [selectedPrefix, setSelectedPrefix] = React.useState(function () { return new Set(); });
+			const [selectedTail, setSelectedTail] = React.useState(function () { return new Set(); });
+			const [notice, setNotice] = React.useState("");
+			const [undoStack, setUndoStack] = React.useState([]);
+			const [dragState, setDragState] = React.useState(null);
+			const [dropTarget, setDropTarget] = React.useState(null);
+			const dragIdsRef = React.useRef([]);
+
+			// 清理已移出对应栏或已变为锁定的勾选 ID，避免产生无效计数。
+			const prefixIdSet = new Set(prefix.map(function (item) { return item.id; }));
+			const tailMovableSet = new Set(tail.filter(function (item) { return !item.lockedToTail; }).map(function (item) { return item.id; }));
+			const activePrefixSelected = [];
+			selectedPrefix.forEach(function (id) { if (prefixIdSet.has(id)) activePrefixSelected.push(id); });
+			const activeTailSelected = [];
+			selectedTail.forEach(function (id) { if (tailMovableSet.has(id)) activeTailSelected.push(id); });
+
+			const needle = String(query || "").trim().toLocaleLowerCase();
+			const matchItem = function (item) {
+				if (!needle) return true;
+				return (item.title + "\n" + item.content).toLocaleLowerCase().includes(needle);
+			};
+			const visiblePrefix = prefix.filter(matchItem);
+			const visibleTail = tail.filter(matchItem);
+			const visibleTailMovable = visibleTail.filter(function (item) { return !item.lockedToTail; });
+
+			const totalCount = prefix.length + tail.length;
+			const enabledCount = prefix.concat(tail).filter(function (item) { return item.enabled; }).length;
+			const disabledCount = totalCount - enabledCount;
+
+			function sumTokens(list) {
+				return list.reduce(function (sum, item) { return sum + (item.enabled ? item.tokens : 0); }, 0);
+			}
+			function countDisabled(list) {
+				return list.reduce(function (sum, item) { return sum + (item.enabled ? 0 : 1); }, 0);
+			}
+
+			function toggleOne(zone, id) {
+				if (zone === "prefix") {
+					setSelectedPrefix(function (prev) {
+						const next = new Set(prev);
+						if (next.has(id)) next.delete(id); else next.add(id);
+						return next;
+					});
+				} else {
+					setSelectedTail(function (prev) {
+						const next = new Set(prev);
+						if (next.has(id)) next.delete(id); else next.add(id);
+						return next;
+					});
+				}
+			}
+
+			function toggleAll(zone) {
+				const list = zone === "prefix" ? visiblePrefix : visibleTailMovable;
+				if (!list.length) return;
+				const currentSet = zone === "prefix" ? selectedPrefix : selectedTail;
+				const allChecked = list.every(function (item) { return currentSet.has(item.id); });
+				const setter = zone === "prefix" ? setSelectedPrefix : setSelectedTail;
+				setter(function (prev) {
+					const next = new Set(prev);
+					list.forEach(function (item) {
+						if (allChecked) next.delete(item.id);
+						else next.add(item.id);
+					});
+					return next;
+				});
+			}
+
+			function executeMove(movedIds, targetZone, targetIndex, successLabel) {
+				if (!movedIds || !movedIds.length || props.pending > 0 || props.deleting) return;
+				const plan = planWorldBookBatchLayoutMove({
+					prefix: prefix,
+					tail: tail,
+					movedIds: movedIds,
+					targetZone: targetZone,
+					targetIndex: targetIndex
+				});
+				if (!plan.ok) {
+					if (plan.reason === "dynamic-locked") setNotice(WORLD_BOOK_CHANNEL_LOCKED_HINT);
+					return;
+				}
+				if (!plan.changed) return;
+				const skippedText = plan.skippedLockedIds && plan.skippedLockedIds.length
+					? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.skippedLocked", { p0: plan.skippedLockedIds.length }) : ("（已跳过 " + plan.skippedLockedIds.length + " 条锁定尾部的动态条目）"))
+					: "";
+				setNotice(successLabel(plan) + skippedText);
+				setUndoStack(function (prev) { return prev.concat([plan.undoEntries]).slice(-30); });
+				// 跨栏移动后清空对应已移动项的勾选，防止连点误移。
+				if (plan.channelChangedCount > 0) {
+					const movedSet = new Set(movedIds);
+					if (targetZone === "tail") {
+						setSelectedPrefix(function (prev) {
+							const next = new Set(prev);
+							movedSet.forEach(function (id) { next.delete(id); });
+							return next;
+						});
+					} else {
+						setSelectedTail(function (prev) {
+							const next = new Set(prev);
+							movedSet.forEach(function (id) { next.delete(id); });
+							return next;
+						});
+					}
+				}
+				props.onApplyOperations(plan.operations, plan.prefix.concat(plan.tail));
+			}
+
+			function moveSelected(fromZone) {
+				const ids = fromZone === "prefix" ? activePrefixSelected : activeTailSelected;
+				const targetZone = fromZone === "prefix" ? "tail" : "prefix";
+				if (!ids.length) return;
+				executeMove(ids, targetZone, null, function (plan) {
+					return targetZone === "tail"
+						? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.movedToTail", { p0: plan.movedCount }) : ("已将 " + plan.movedCount + " 条移至注入尾部并自动保存"))
+						: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.movedToPrefix", { p0: plan.movedCount }) : ("已将 " + plan.movedCount + " 条移至注入头部并自动保存"));
+				});
+			}
+
+			function nudgeItem(zone, id, delta) {
+				const list = zone === "prefix" ? prefix : tail;
+				const at = list.findIndex(function (item) { return item.id === id; });
+				if (at < 0) return;
+				const target = at + delta;
+				if (target < 0 || target >= list.length) return;
+				// 向后移时插入点需跨越目标项，因此 +1。
+				const targetIndex = delta > 0 ? target + 1 : target;
+				executeMove([id], zone, targetIndex, function () {
+					return zone === "prefix"
+						? (globalThis.__dshTavernT?.("worldbookLayout.da98fbf0") ?? "已调整注入头部顺序（下一轮触发一次缓存重建）")
+						: (globalThis.__dshTavernT?.("worldbookLayout.c561a806") ?? "已调整注入尾部顺序（不影响前缀缓存）");
+				});
+			}
+
+			function handleUndo() {
+				if (!undoStack.length || props.pending > 0 || props.deleting) return;
+				const last = undoStack[undoStack.length - 1];
+				setUndoStack(function (prev) { return prev.slice(0, -1); });
+				setNotice(globalThis.__dshTavernT?.("worldbookBatch.undone") ?? "已撤销上一步调整");
+				const ops = last.map(function (item) { return { op: "update", ref: item.ref, patch: item.patch }; });
+				props.onApplyOperations(ops, null);
+			}
+
+			function clearDrag() {
+				dragIdsRef.current = [];
+				setDragState(null);
+				setDropTarget(null);
+			}
+
+			function onItemDragStart(event, zone, item) {
+				const selectedSet = zone === "prefix" ? selectedPrefix : selectedTail;
+				const batch = selectedSet.has(item.id)
+					? (zone === "prefix" ? activePrefixSelected : activeTailSelected)
+					: [item.id];
+				const ids = batch.length ? batch : [item.id];
+				dragIdsRef.current = ids;
+				const allMap = new Map(prefix.concat(tail).map(function (entry) { return [entry.id, entry]; }));
+				const allLocked = ids.every(function (id) { return allMap.get(id)?.lockedToTail === true; });
+				setDragState({ fromZone: zone, ids: ids, count: ids.length, allLocked: allLocked });
+				if (event.dataTransfer) {
+					event.dataTransfer.effectAllowed = "move";
+					try { event.dataTransfer.setData("text/plain", ids.join(",")); } catch (_) {}
+				}
+			}
+
+			function onZoneDragOver(event, zone) {
+				if (!dragState) return;
+				event.preventDefault();
+				const blocked = zone === "prefix" && dragState.allLocked;
+				if (event.dataTransfer) event.dataTransfer.dropEffect = blocked ? "none" : "move";
+				if (!dropTarget || dropTarget.zone !== zone || dropTarget.itemId !== null || dropTarget.blocked !== blocked) {
+					setDropTarget({ zone: zone, itemId: null, pos: "end", blocked: blocked });
+				}
+			}
+
+			function onItemDragOver(event, zone, item) {
+				if (!dragState) return;
+				event.preventDefault();
+				event.stopPropagation();
+				const blocked = zone === "prefix" && dragState.allLocked;
+				if (event.dataTransfer) event.dataTransfer.dropEffect = blocked ? "none" : "move";
+				const rect = event.currentTarget.getBoundingClientRect();
+				const pos = (event.clientY - rect.top) < rect.height / 2 ? "before" : "after";
+				if (!dropTarget || dropTarget.zone !== zone || dropTarget.itemId !== item.id || dropTarget.pos !== pos || dropTarget.blocked !== blocked) {
+					setDropTarget({ zone: zone, itemId: item.id, pos: pos, blocked: blocked });
+				}
+			}
+
+			function onDrop(event, zone, anchorItem, posOverride) {
+				event.preventDefault();
+				event.stopPropagation();
+				const ids = dragIdsRef.current.slice();
+				const currentDrag = dragState;
+				clearDrag();
+				if (!ids.length) return;
+				if (zone === "prefix" && currentDrag && currentDrag.allLocked) {
+					setNotice(WORLD_BOOK_CHANNEL_LOCKED_HINT);
+					return;
+				}
+				const destList = zone === "prefix" ? prefix : tail;
+				let targetIndex = null;
+				if (anchorItem) {
+					const idx = destList.findIndex(function (entry) { return entry.id === anchorItem.id; });
+					if (idx >= 0) targetIndex = posOverride === "after" ? idx + 1 : idx;
+				}
+				const crossed = currentDrag && currentDrag.fromZone !== zone;
+				executeMove(ids, zone, targetIndex, function (plan) {
+					if (crossed || plan.channelChangedCount > 0) {
+						return zone === "tail"
+							? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.movedToTail", { p0: plan.movedCount }) : ("已将 " + plan.movedCount + " 条移至注入尾部并自动保存"))
+							: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.movedToPrefix", { p0: plan.movedCount }) : ("已将 " + plan.movedCount + " 条移至注入头部并自动保存"));
+					}
+					return zone === "prefix"
+						? (globalThis.__dshTavernT?.("worldbookLayout.da98fbf0") ?? "已调整注入头部顺序（下一轮触发一次缓存重建）")
+						: (globalThis.__dshTavernT?.("worldbookLayout.c561a806") ?? "已调整注入尾部顺序（不影响前缀缓存）");
+				});
+			}
+
+			function renderColumn(zone) {
+				const isPrefix = zone === "prefix";
+				const fullList = isPrefix ? prefix : tail;
+				const visibleList = isPrefix ? visiblePrefix : visibleTail;
+				const selectableList = isPrefix ? visiblePrefix : visibleTailMovable;
+				const selectedSet = isPrefix ? selectedPrefix : selectedTail;
+				const selectedCount = isPrefix ? activePrefixSelected.length : activeTailSelected.length;
+				const allChecked = selectableList.length > 0 && selectableList.every(function (item) { return selectedSet.has(item.id); });
+				const someChecked = !allChecked && selectableList.some(function (item) { return selectedSet.has(item.id); });
+				const disabledNum = countDisabled(fullList);
+				const enabledTokens = sumTokens(fullList);
+				const zoneBlocked = dropTarget && dropTarget.zone === zone && dropTarget.blocked;
+				const zoneActive = dropTarget && dropTarget.zone === zone && !dropTarget.blocked;
+				const zoneLabel = isPrefix ? WORLD_BOOK_CHANNEL_LABELS.prefix : WORLD_BOOK_CHANNEL_LABELS.tail;
+				const listAria = isPrefix
+					? (globalThis.__dshTavernT?.("worldbookBatch.prefixListAria") ?? "注入头部常驻条目")
+					: (globalThis.__dshTavernT?.("worldbookBatch.tailListAria") ?? "注入尾部常驻条目");
+
+				return h("section", {
+					className: "dsh-wbb-col",
+					"data-zone": zone,
+					"data-drop-zone": zoneBlocked ? "blocked" : (zoneActive ? "active" : undefined),
+					onDragOver: function (event) { onZoneDragOver(event, zone); },
+					onDrop: function (event) { onDrop(event, zone, null, "end"); }
+				},
+					h("header", { className: "dsh-wbb-col-head" },
+						h("div", { className: "dsh-wbb-col-title-row" },
+							h("label", { className: "dsh-wbb-check-all" },
+								h("input", {
+									type: "checkbox",
+									checked: allChecked,
+									ref: function (el) { if (el) el.indeterminate = someChecked; },
+									disabled: !selectableList.length || props.pending > 0 || props.deleting,
+									"aria-label": isPrefix
+										? (globalThis.__dshTavernT?.("worldbookBatch.selectAllPrefix") ?? "全选注入头部")
+										: (globalThis.__dshTavernT?.("worldbookBatch.selectAllTail") ?? "全选注入尾部（不含锁定条目）"),
+									onChange: function () { toggleAll(zone); }
+								}),
+								h("span", { className: "dsh-wbb-col-title" }, zoneLabel)),
+							h("span", { className: "dsh-wbb-col-meta" },
+								fullList.length + " 条" + (enabledTokens > 0 ? " · " + wbFormatTokens(enabledTokens) + " token" : "") + (disabledNum > 0 ? " · " + disabledNum + " 禁用" : ""))),
+						h("div", { className: "dsh-wbb-col-sub" },
+							selectedCount > 0
+								? h("span", { className: "dsh-wbb-selected-tip" }, "已选 " + selectedCount + " 条")
+								: h("span", { className: "dsh-wbb-zone-hint" }, isPrefix
+									? (globalThis.__dshTavernT?.("worldbookBatch.prefixHint") ?? "可复用前缀缓存，改动后下轮重建一次")
+									: (globalThis.__dshTavernT?.("worldbookBatch.tailHint") ?? "每轮贴近最新消息，计入 Token 预算")),
+							h("button", {
+								type: "button",
+								className: "dsh-wbb-inline-move",
+								disabled: !selectedCount || props.pending > 0 || props.deleting,
+								onClick: function () { moveSelected(zone); }
+							}, isPrefix ? ("→ 移至尾部" + (selectedCount ? " (" + selectedCount + ")" : "")) : ("← 移至头部" + (selectedCount ? " (" + selectedCount + ")" : ""))))),
+					visibleList.length
+						? h("ul", { className: "dsh-wbb-list", "aria-label": listAria },
+							visibleList.map(function (item) {
+								const fullIndex = fullList.findIndex(function (entry) { return entry.id === item.id; });
+								const isChecked = selectedSet.has(item.id);
+								const isDragging = dragState && dragState.ids.includes(item.id);
+								const dropPos = dropTarget && dropTarget.zone === zone && dropTarget.itemId === item.id && !dropTarget.blocked ? dropTarget.pos : undefined;
+								const canMoveZone = !item.lockedToTail || !isPrefix;
+								const titleAttr = item.lockedToTail ? WORLD_BOOK_CHANNEL_LOCKED_HINT : item.title;
+								return h("li", {
+									key: item.id,
+									className: "dsh-wbb-row",
+									"data-checked": isChecked || undefined,
+									"data-disabled": !item.enabled || undefined,
+									"data-locked": item.lockedToTail || undefined,
+									"data-dragging": isDragging || undefined,
+									"data-drop": dropPos,
+									draggable: !(props.pending > 0 || props.deleting),
+									onDragStart: function (event) { onItemDragStart(event, zone, item); },
+									onDragEnd: clearDrag,
+									onDragOver: function (event) { onItemDragOver(event, zone, item); },
+									onDrop: function (event) { onDrop(event, zone, item, dropPos || "before"); }
+								},
+									h("input", {
+										type: "checkbox",
+										className: "dsh-wbb-check",
+										checked: !item.lockedToTail && isChecked,
+										disabled: (isPrefix ? false : item.lockedToTail) || props.pending > 0 || props.deleting,
+										title: item.lockedToTail ? WORLD_BOOK_CHANNEL_LOCKED_HINT : undefined,
+										"aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.selectItem", { p0: item.title }) : ("选择「" + item.title + "」")),
+										onChange: function () { if (canMoveZone) toggleOne(zone, item.id); }
+									}),
+									h("span", { className: "dsh-wbb-grip", "aria-hidden": true, title: "拖拽调序或移至另一栏" }, "⠿"),
+									h("div", { className: "dsh-wbb-main", title: titleAttr },
+										h("span", { className: "dsh-wbb-name" }, item.title),
+										!item.enabled ? h("span", { className: "dsh-wbb-badge is-off" }, "禁用") : null,
+										item.lockedToTail ? h("span", { className: "dsh-wbb-badge is-lock", title: WORLD_BOOK_CHANNEL_LOCKED_HINT }, "锁尾部") : null,
+										!item.lockedToTail && item.channelInherited ? h("span", { className: "dsh-wbb-badge is-inherit" }, "跟随全局") : null),
+									h("span", { className: "dsh-wbb-meta" }, "#" + item.order + " · " + wbFormatTokens(item.tokens)),
+									h("div", { className: "dsh-wbb-nudges" },
+										h("button", {
+											type: "button", className: "dsh-wbb-nudge",
+											disabled: fullIndex <= 0 || props.pending > 0 || props.deleting,
+											"aria-label": "上移「" + item.title + "」",
+											title: "上移",
+											onClick: function () { nudgeItem(zone, item.id, -1); }
+										}, "↑"),
+										h("button", {
+											type: "button", className: "dsh-wbb-nudge",
+											disabled: fullIndex >= fullList.length - 1 || props.pending > 0 || props.deleting,
+											"aria-label": "下移「" + item.title + "」",
+											title: "下移",
+											onClick: function () { nudgeItem(zone, item.id, 1); }
+										}, "↓")));
+							}))
+						: h("div", { className: "dsh-wbb-empty" },
+							needle ? "没有匹配的常驻条目"
+								: isPrefix ? "将右侧条目勾选后移入，或直接拖到这里"
+									: "将左侧条目勾选后移入，或直接拖到这里"));
+			}
+
+			const foot = h("footer", { className: "dsh-wbb-foot" },
+				h("span", { className: "dsh-wbb-foot-note" },
+					globalThis.__dshTavernT?.("worldbookBatch.footNote") ?? "改动立即自动保存，可撤销；跨栏移动将显式写入「注入头部」或「注入尾部」。"),
+				h(ui.Button, { primary: true, onClick: props.onClose }, globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"));
+
+			return h(ui.Modal, {
+				title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookBatch.title", { p0: bookName }) : ("批量调整常驻条目 · " + bookName)),
+				onClose: props.onClose,
+				className: "dsh-wbb-modal",
+				foot: foot
+			},
+				h("div", { className: "dsh-wbb-toolbar" },
+					h(ui.PackSearchBox, {
+						label: globalThis.__dshTavernT?.("worldbookBatch.searchLabel") ?? "筛选常驻条目",
+						placeholder: globalThis.__dshTavernT?.("worldbookBatch.searchPlaceholder") ?? "搜索标题或正文…",
+						value: query,
+						onChange: setQuery
+					}),
+					h("span", { className: "dsh-wbb-summary" },
+						"共 " + totalCount + " 条常驻 · 启用 " + enabledCount + (disabledCount > 0 ? " / 禁用 " + disabledCount : "")),
+					h("button", {
+						type: "button",
+						className: "dsh-wbb-undo",
+						disabled: !undoStack.length || props.pending > 0 || props.deleting,
+						onClick: handleUndo
+					}, "撤销" + (undoStack.length ? " (" + undoStack.length + ")" : "")),
+					props.pending > 0
+						? h("span", { className: "dsh-wbb-status", role: "status" }, "正在保存…")
+						: (notice ? h("span", { className: "dsh-wbb-status is-ok", role: "status" }, notice) : null)),
+				totalCount === 0
+					? h("div", { className: "dsh-wbb-zero" }, "这本书里还没有常驻条目。将条目状态切换为「常驻」后即可在这里批量调整注入位置与顺序。")
+					: h("div", { className: "dsh-wbb-board" },
+						renderColumn("prefix"),
+						h("div", { className: "dsh-wbb-shuttle", "aria-label": "批量移动" },
+							h("button", {
+								type: "button",
+								className: "dsh-wbb-shuttle-btn",
+								disabled: !activePrefixSelected.length || props.pending > 0 || props.deleting,
+								title: "将左侧勾选条目移至注入尾部",
+								"aria-label": "将左侧勾选条目移至注入尾部",
+								onClick: function () { moveSelected("prefix"); }
+							}, "→" + (activePrefixSelected.length ? " " + activePrefixSelected.length : "")),
+							h("button", {
+								type: "button",
+								className: "dsh-wbb-shuttle-btn",
+								disabled: !activeTailSelected.length || props.pending > 0 || props.deleting,
+								title: "将右侧勾选条目移至注入头部",
+								"aria-label": "将右侧勾选条目移至注入头部",
+								onClick: function () { moveSelected("tail"); }
+							}, "←" + (activeTailSelected.length ? " " + activeTailSelected.length : ""))),
+						renderColumn("tail")));
 		}
 		function worldBookEntryTitle(entry) { return entry.comment || entry.title || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"); }
 		function worldBookEntryGateState(entry) {
@@ -73,16 +522,19 @@
 					? h(InlineField, { kind: "text", multiline: true, lines: true, wide: true, hideLabel: true, trim: false, label: (globalThis.__dshTavernT?.("common.163aec91") ?? "内容"), value: props.value, autoEdit: true, onCommit: props.onCommit })
 					: h("div", { className: "dsh-wbd-text-body", "data-empty": (globalThis.__dshTavernT?.("worldbookDetail.b4473300") ?? "还没有内容"), onDoubleClick: readOnly ? undefined : function () { setEditing(true); } }, props.value));
 		}
-		// An entry's fields: 标题 · 状态 · 注入通道 · 触发词 · 内容. Legacy trigger-rule and SillyTavern-compat fields remain in
+		// An entry's fields: 标题 · 状态 · 注入位置 (constant entries only) · 触发词 · 内容. Legacy trigger-rule and SillyTavern-compat fields remain in
 		// the underlying data and runtime activation logic, but are hidden from the entry editor UI. Each field saves when left.
 		function WorldBookEntryEditor(props) {
 			const h = React.createElement, entry = props.entry, codeOnly = isMvuCodeEntry(entry), background = isMvuUpdateEntry(entry) || codeOnly;
 			const set = function (patch) { return props.onPatch(patch); };
 			const help = function (label, text) { return h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label + " 说明")) }, text); };
+			const isConstant = !background && entry.constant === true;
 			const words = !background && entry.constant !== true;
 			const bookChannel = worldBookChannelValue(props.bookChannel);
 			const entryChannel = worldBookChannelValue(entry.channel);
 			const channelInherited = entry.channelInherited !== false;
+			const lockedToTail = isConstant && isWorldBookEntryLockedToTail(entry);
+			const channelLabel = globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置";
 			const gateState = worldBookEntryGateState(entry), gateLabel = worldBookEntryGateLabel(gateState), gateNotice = worldBookEntryGateNotice(gateState);
 			return h("div", { className: "dsh-wbd-editor" },
 				gateState ? h("div", { className: "dsh-wbd-gate-notice", "data-gate": gateState, role: "note" },
@@ -91,17 +543,27 @@
 				h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), columns: 1, className: "dsh-wbd-fields" },
 					h(InlineField, { key: "comment", kind: "text", label: (globalThis.__dshTavernT?.("common.748d7dc7") ?? "标题"), value: entry.comment || "", onCommit: function (value) { return set({ comment: value, title: value }); } }),
 					h(InlineRow, { key: "lamp", label: (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态") }, h(packUi.LampMenu, { named: true, mode: worldBookEntryLamp(entry), onOff: background, words: WORLD_BOOK_LAMP_WORDS, label: (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态"), onChange: props.onLamp })),
-					!background ? h(InlineField, {
-						key: "channel", kind: "menu", label: (globalThis.__dshTavernT?.("worldbookDetail.817f1462") ?? "注入通道"),
-						value: channelInherited ? WORLD_BOOK_CHANNEL_INHERIT : entryChannel,
-						options: [{ value: WORLD_BOOK_CHANNEL_INHERIT, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.dc311cb4", { p0: WORLD_BOOK_CHANNEL_LABELS[bookChannel] }) : ("跟随整本（" + WORLD_BOOK_CHANNEL_LABELS[bookChannel] + "）")) }].concat(WORLD_BOOK_CHANNEL_OPTIONS),
-						help: help((globalThis.__dshTavernT?.("worldbookDetail.817f1462") ?? "注入通道"), (channelInherited ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.75dcb8ad", { p0: WORLD_BOOK_CHANNEL_LABELS[bookChannel] }) : ("跟随整本默认（" + WORLD_BOOK_CHANNEL_LABELS[bookChannel] + "）。")) : "") + WORLD_BOOK_CHANNEL_HINTS[entryChannel]),
-						onCommit: function (value) {
-							return value === WORLD_BOOK_CHANNEL_INHERIT
-								? set({ channel: null, channelInherited: true })
-								: set({ channel: value, channelInherited: false });
-						}
-					}) : null,
+					isConstant ? (lockedToTail
+						? h(InlineField, {
+							key: "channel", kind: "menu", label: channelLabel, disabled: true,
+							value: "tail",
+							options: [{ value: "tail", label: WORLD_BOOK_CHANNEL_LABELS.tail }],
+							title: WORLD_BOOK_CHANNEL_LOCKED_HINT,
+							help: help(channelLabel, WORLD_BOOK_CHANNEL_LOCKED_HINT),
+							trail: h("span", { className: "dsh-wbd-channel-lock-note" }, WORLD_BOOK_CHANNEL_LOCKED_HINT),
+							onCommit: function () {}
+						})
+						: h(InlineField, {
+							key: "channel", kind: "menu", label: channelLabel,
+							value: channelInherited ? WORLD_BOOK_CHANNEL_INHERIT : entryChannel,
+							options: [{ value: WORLD_BOOK_CHANNEL_INHERIT, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.dc311cb4", { p0: WORLD_BOOK_CHANNEL_LABELS[bookChannel] }) : ("跟随当前世界书全局设置（" + WORLD_BOOK_CHANNEL_LABELS[bookChannel] + "）")) }].concat(WORLD_BOOK_CHANNEL_OPTIONS),
+							help: help(channelLabel, (channelInherited ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.75dcb8ad", { p0: WORLD_BOOK_CHANNEL_LABELS[bookChannel] }) : ("跟随当前世界书全局设置（" + WORLD_BOOK_CHANNEL_LABELS[bookChannel] + "）。")) : "") + WORLD_BOOK_CHANNEL_HINTS[channelInherited ? bookChannel : entryChannel]),
+							onCommit: function (value) {
+								return value === WORLD_BOOK_CHANNEL_INHERIT
+									? set({ channel: null, channelInherited: true })
+									: set({ channel: value, channelInherited: false });
+							}
+						})) : null,
 					words ? h(InlineField, { key: "primaryKeys", kind: "chips", label: (globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"), value: entry.primaryKeys || [], help: help((globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"), (globalThis.__dshTavernT?.("worldbookDetail.6314153f") ?? "在本轮输入和近期对话中匹配，默认忽略大小写。可以写 /正则/，也可在触发规则中开启整词匹配。")), onCommit: function (value) { return set({ primaryKeys: value }); } }) : null,
 					words ? h(InlineField, { key: "secondaryKeys", kind: "chips", label: (globalThis.__dshTavernT?.("worldbookDetail.e58134f3") ?? "二级触发词"), hideEmpty: true, value: entry.secondaryKeys || [], onCommit: function (value) { return set({ secondaryKeys: value }); } }) : null),
 				h(WorldBookEntryText, { value: entry.content || "", readOnly: codeOnly, onCommit: function (value) { return set({ content: value }); } }));
@@ -153,6 +615,7 @@
 				setOpenRefs(function (current) { return current.has(props.initialOpenRef) ? current : new Set(current).add(props.initialOpenRef); });
 			}, [props.initialOpenRef]);
 			const [renaming, setRenaming] = React.useState(false);
+			const [batchOpen, setBatchOpen] = React.useState(false);
 			// Writes run one after another. `applyView` (an entry or the name / 说明) is a lean write: the server answers with the
 			// revision and the page keeps its own copy; without it (add, delete) the whole book comes back.
 			const conflict = useRevisionDraft(async function () {
@@ -188,10 +651,10 @@
 							const entries = new Map(confirmedViewRef.current.entries.map(entry => [entry.ref, entry]));
 							const targets = (update.operations || []).filter(op => op.ref).map(({ ref }) => ({ ref, uid: entries.get(ref)?.sourceUid }));
 							const op = update.operations?.[0];
-							const labels = { comment: "标题", content: "内容", enabled: "启用", constant: "常驻", primaryKeys: "触发词", secondaryKeys: "二级触发词", channel: "注入通道", description: "说明", name: "书名" };
+							const labels = { comment: "标题", content: "内容", enabled: "启用", constant: "常驻", primaryKeys: "触发词", secondaryKeys: "二级触发词", channel: "注入位置", description: "说明", name: "书名" };
 							const fields = update.channel ? { channel: update.channel } : op?.patch || update;
 							const preview = op?.op === "add" ? "新增条目" : op?.op === "delete" ? "删除条目：" + entries.get(op.ref)?.title :
-								Object.entries(fields).map(([key, value]) => labels[key] + "：" + (key === "channel" ? WORLD_BOOK_CHANNEL_LABELS[value] || "跟随整本" : typeof value === "boolean" ? (value ? "是" : "否") : String(value) || "（清空）")).join("\n");
+								Object.entries(fields).map(([key, value]) => labels[key] + "：" + (key === "channel" ? WORLD_BOOK_CHANNEL_LABELS[value] || "跟随当前世界书全局设置" : typeof value === "boolean" ? (value ? "是" : "否") : String(value) || "（清空）")).join("\n");
 							conflict.reject({ update, targets, preview });
 						} else if (mountedRef.current) setError(err);
 					}
@@ -233,9 +696,8 @@
 						localPatch.channel = bookChannel;
 						localPatch.channelInherited = true;
 					} else {
-						const nextChannel = worldBookChannelValue(patch.channel);
-						localPatch.channel = nextChannel;
-						localPatch.channelInherited = nextChannel === "auto" && bookChannel === "auto";
+						localPatch.channel = worldBookChannelValue(patch.channel);
+						localPatch.channelInherited = false;
 					}
 				}
 				return Object.assign({}, base, { entries: (base.entries || []).map(function (entry) { return entry.ref === ref ? Object.assign({}, entry, localPatch) : entry; }) });
@@ -247,19 +709,14 @@
 				delete sent.channelInherited;
 				return persist({ operations: [{ op: "update", ref: ref, patch: sent }] }, function (base) { return applyEntryPatch(base, ref, patch); });
 			}
-			// 一次点击把整本默认和全部条目同时改掉，之后仍可在条目里单独覆盖或还原为跟随整本。
+			// 仅更新整本全局注入位置：设为「跟随当前世界书全局设置」的常驻条目自动跟随变化，单独覆盖过的条目保留自身设置。
 			function applyBookChannel(value) {
 				const nextChannel = worldBookChannelValue(value);
-				const inherited = nextChannel === "auto";
-				const currentEntries = draftRef.current.entries || [];
-				return persist({
-					channel: nextChannel,
-					operations: currentEntries.map(function (entry) { return { op: "update", ref: entry.ref, patch: { channel: nextChannel } }; })
-				}, function (base) {
+				return persist({ channel: nextChannel }, function (base) {
 					return Object.assign({}, base, {
 						channel: nextChannel,
 						entries: (base.entries || []).map(function (entry) {
-							return Object.assign({}, entry, { channel: nextChannel, channelInherited: inherited });
+							return entry.channelInherited !== false ? Object.assign({}, entry, { channel: nextChannel, channelInherited: true }) : entry;
 						})
 					});
 				});
@@ -338,14 +795,12 @@
 						onCommit: function (value) { setRenaming(false); if (value.trim()) saveMeta("name", value.trim()); } }))
 				: h("h2", { className: "dsh-card-name" }, h("span", { className: "dsh-card-name-text", title: title }, title),
 					h("button", { type: "button", className: "ap-icon-button dsh-card-rename", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名"), title: (globalThis.__dshTavernT?.("worldbookDetail.4d913176") ?? "改名"), onClick: function () { setRenaming(true); } }, h(ui.Glyph, { name: "edit" })));
-			const from = source.kind === "card" ? "「" + (source.cardName || (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡")) + (globalThis.__dshTavernT?.("worldbookDetail.0bbf8dcd") ?? "」自带") : (globalThis.__dshTavernT?.("common.e1810e12") ?? "独立世界书");
 			const head = h("header", { className: "dsh-wbd-head" },
 				h("div", { className: "dsh-card-title-row" },
 					h("button", { type: "button", className: "ap-icon-button dsh-card-back", "aria-label": (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), title: (globalThis.__dshTavernT?.("common.20f4da75") ?? "返回世界书库"), onClick: props.onBack }, h(ui.Glyph, { name: "back" })),
 					name,
 					pending || saved ? h("span", { className: "ap-save-state dsh-wbd-save", role: "status" }, pending ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")) : null,
-					more),
-				h("p", { className: "dsh-wbd-sub" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.0e2cc005", { p0: from, p1: entries.length }) : (from + " · " + entries.length + " 条"))));
+					more));
 			const notes = h(React.Fragment, null,
 				conflict.notice,
 				props.stale && !conflict.notice ? h(ui.HintLine, { text: (globalThis.__dshTavernT?.("worldbookDetail.fcc8afeb") ?? "这本世界书在别处改过了"), action: (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"), onAction: props.onReload }) : null,
@@ -366,22 +821,43 @@
 				if (chosen && pending === 0) applyBookChannel(chosen.value);
 				if (buttons[next] && buttons[next].focus) buttons[next].focus();
 			};
+			function applyBatchOperations(operations) {
+				if (deletingRef.current || !mountedRef.current || !operations || !operations.length) return;
+				return persist({ operations: operations }, function (base) {
+					return operations.reduce(function (acc, op) {
+						return applyEntryPatch(acc, op.ref, op.patch);
+					}, base);
+				});
+			}
+			const constantBatchCount = entries.filter(function (entry) {
+				return entry && entry.constant === true && !isMvuUpdateEntry(entry) && !isMvuCodeEntry(entry);
+			}).length;
 			const settings = h(ui.StageSection, { key: "settings", title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), foldKey: "worldbook-detail:settings" },
 				source.kind === "standalone" ? h(ui.SwitchRow, { icon: "globe", label: (globalThis.__dshTavernT?.("common.3af2ad9a") ?? "全局生效"), checked: props.globalEnabled, disabled: props.busy, onChange: props.onToggleGlobal,
 					help: (globalThis.__dshTavernT?.("worldbookDetail.0a79e5df") ?? "所有人物卡都使用这本书。新对话直接生效；已有对话要重新载入人物卡和世界书，这会覆盖对话里对世界书的修改。") }) : null,
 				h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), columns: 1, className: "dsh-wbd-fields" },
 					h(InlineRow, {
-						key: "channel", label: (globalThis.__dshTavernT?.("worldbookDetail.817f1462") ?? "注入通道"),
-						help: h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入通道 说明") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: entries.length, p1: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("一键把全部 " + entries.length + " 个条目设为该通道，同时作为整本默认（之后新增的条目自动跟随）；设完还能在条目里单独改成别的通道。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。固定设定用稳定前缀，随时会切换、需要更高注意力的用每轮尾部。")))
-					}, h("div", { className: "ap-segmented dsh-wbd-channel-seg", role: "group", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入通道"), onKeyDown: channelGroupKeys },
-						WORLD_BOOK_CHANNEL_OPTIONS.map(function (option) {
-							return h("button", {
-								key: option.value, type: "button", className: "dsh-wbd-channel-opt",
-								"aria-pressed": currentBookChannel === option.value,
-								disabled: pending > 0 || undefined,
-								onClick: function () { applyBookChannel(option.value); }
-							}, option.label);
-						}))),
+						key: "channel", label: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
+						help: h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。")))
+					}, h("div", { className: "dsh-wbd-channel-row" },
+						h("div", { className: "ap-segmented dsh-wbd-channel-seg", role: "group", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"), onKeyDown: channelGroupKeys },
+							WORLD_BOOK_CHANNEL_OPTIONS.map(function (option) {
+								return h("button", {
+									key: option.value, type: "button", className: "dsh-wbd-channel-opt",
+									"aria-pressed": currentBookChannel === option.value,
+									disabled: pending > 0 || undefined,
+									onClick: function () { applyBookChannel(option.value); }
+								}, option.label);
+							})),
+						h("button", {
+							type: "button",
+							className: "dsh-wbd-batch-btn",
+							disabled: deleting || undefined,
+							onClick: function () { setBatchOpen(true); }
+						},
+							h(ui.Glyph, { name: "layers" }),
+							h("span", null, (globalThis.__dshTavernT?.("worldbookDetail.batchLayoutBtn") ?? "批量调整")),
+							constantBatchCount > 0 ? h("span", { className: "dsh-wbd-batch-count" }, constantBatchCount) : null))),
 					h(InlineField, { key: "description", kind: "text", multiline: true, lines: true, wide: true, hideEmpty: true, label: (globalThis.__dshTavernT?.("common.26670dda") ?? "说明"), value: draft.description || "",
 						onCommit: function (value) { return saveMeta("description", value); } })));
 			const relations = props.associations;
@@ -435,5 +911,14 @@
 			const body = h(React.Fragment, { key: conflict.epoch }, settings, cards,
 				h(ui.StageSection, { key: "entries", title: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), meta: entryCount, foldKey: "worldbook-detail:entries" }, tools, list));
 			return h("div", { className: "fork-tab-scroll dsh-wbd-detail-scroll" },
-				h("section", { className: "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body));
+				h("section", { className: "ap-ui dsh-wbd-detail", "aria-label": title, tabIndex: -1, onKeyDown: keys }, head, notes, body),
+				batchOpen ? h(WorldBookBatchLayoutModal, {
+					bookName: title,
+					entries: entries,
+					bookChannel: currentBookChannel,
+					pending: pending,
+					deleting: deleting,
+					onApplyOperations: applyBatchOperations,
+					onClose: function () { setBatchOpen(false); }
+				}) : null);
 		}

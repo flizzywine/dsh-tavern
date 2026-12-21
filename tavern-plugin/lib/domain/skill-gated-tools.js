@@ -10,7 +10,7 @@ const SKILL_TOOLS = Object.freeze({
   'create-skill': ['tavern_read_skill', 'tavern_save_skill'],
   'create-writing-skill': ['tavern_read_skill', 'tavern_save_skill'],
   'card-to-mvu': ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_validate_card'],
-  'card-to-program-driven': ['tavern_audit_card', 'tavern_pack_dshcard'],
+  'program-driven-card': ['tavern_audit_card', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_validate_card'],
   'create-dsh-card': ['tavern_pack_dshcard', 'tavern_set_card_cover', 'tavern_validate_card'],
   'create-card': ['tavern_set_card_cover', 'tavern_validate_card'],
   'edit-card': ['tavern_set_card_cover', 'tavern_validate_card'],

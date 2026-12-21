@@ -178,10 +178,14 @@ function decodeUpload(value, maxBytes) {
   if (!encoded || encoded.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw fail('REFERENCE_UPLOAD_INVALID', '参考图 Base64 格式无效')
   const bytes = Buffer.from(encoded, 'base64')
   if (bytes.toString('base64') !== encoded) throw fail('REFERENCE_UPLOAD_INVALID', '参考图 Base64 编码不规范')
+  return describeBytes(bytes, value.name, declared, maxBytes)
+}
+
+function describeBytes(bytes, name, declared, maxBytes) {
   if (!bytes.length || bytes.length > maxBytes) throw fail('REFERENCE_IMAGE_TOO_LARGE', '参考图超过允许的字节大小')
   const mediaType = inspectImage(bytes)
   if (declared && mediaType !== declared) throw fail('REFERENCE_MEDIA_TYPE_MISMATCH', '参考图真实类型与声明不一致')
-  return { bytes, descriptor: { id: hash(bytes), mediaType, name: cleanName(value.name), byteLength: bytes.length } }
+  return { bytes, descriptor: { id: hash(bytes), mediaType, name: cleanName(name), byteLength: bytes.length } }
 }
 
 /**
@@ -249,7 +253,9 @@ export function createReferenceImageStore(root, { maxBytes = DEFAULT_MAX_BYTES, 
     return { ...result, referenceImage: { id, mediaType: result.mediaType, name: result.name, byteLength: result.data.length } }
   }
   async function put(value) {
-    const { bytes, descriptor } = decodeUpload(value, maxBytes)
+    const { bytes, descriptor } = Buffer.isBuffer(value?.data)
+      ? describeBytes(value.data, value.name, mediaTypeOf(value.mediaType), maxBytes)
+      : decodeUpload(value, maxBytes)
     const directory = await ready(), file = join(directory, descriptor.id)
     let pending = writes.get(file)
     if (!pending) {

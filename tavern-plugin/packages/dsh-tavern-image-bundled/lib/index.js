@@ -81,10 +81,11 @@ import { createWorkflowRoutes } from './http/workflows.js'
 import { createCharacterRoutes } from './http/characters.js'
 import { createGalleryRoutes } from './http/gallery.js'
 import { createReferenceRoutes } from './http/references.js'
+import { submitImageEdit } from './http/image-edit.js'
 import { createBackupRoutes } from './http/backup.js'
 import { createPromptPreview } from './http/prompt-preview.js'
 import { createStoryPlanner } from './story-planner.js'
-import { createStoryImageAssets } from './story-image-assets.js'
+import { createStoryImageAssets, searchStoryImages } from './story-image-assets.js'
 import { currentStoryAnchor, runBackgroundStoryImageAgent } from './story-image-agent.js'
 import { createPlanStore } from './plan-store.js'
 import { createTaskRegistry, taskLogText } from './task-registry.js'
@@ -405,6 +406,13 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     const referenceStore = createReferenceImageStore(join(ROOT, 'reference-images'), { maxBytes: 32 * 1024 * 1024, refreshUploadTime: true })
     const referenceWrites = serialQueue()
     const putReferenceImage = input => referenceWrites(() => referenceStore.put(input))
+    async function referenceFromJob(id, name) {
+      const job = getJob(String(id))
+      if (!job?.file || job.state !== 'done' || job.trashedAt) throw new Error('原图已不可用，请重新选择')
+      const image = await putReferenceImage({ data: await readFile(job.file), mediaType: job.mediaType, name: name || '已有图片 ' + job.id.slice(0, 8) })
+      job.referenceImageId = image.id
+      return image
+    }
     // A linked figure's 设定图 and borrowed 立绘 stay in the host's asset library (figure-pictures.js): each picture reads
     // them there, and their bytes enter this store (named by sha256, like any 参考图) when a picture or the page first uses them.
     const lentFrom = new Map()
@@ -596,7 +604,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       return { selectedConfig, boundConfig, renderedScene, filled, scenario, modules, backend }
     }
 
-    async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false, preserveSize = false } = {}) {
+    async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false, preserveSize = false, parentJob, editContext, historyReference } = {}) {
       // 浏览器半边只传 tag 和 key，其余（画师串、画幅）由控制台配置兜底。
       const inputPrompt = jobConfig.negativePromptEnabled === false ? stripNegativeBlocks : value => String(value ?? '')
       const promptUsage = normalizePromptUsage(rawParams?.promptUsage, 'story')
@@ -610,10 +618,10 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         promptUsage,
         promptSubjects: rawParams?.promptSubjects,
         ...(rawParams?.loraOverride ? { loraOverride: rawParams.loraOverride } : {}),
-        inheritedArtist: !rawParams?.tryoutStyle && (rawParams?.inheritedArtist === true || !rawParams?.artist),
+        inheritedArtist: rawParams?.inheritedArtist === true || (!rawParams?.tryoutStyle && !rawParams?.artist),
         artist: rawParams?.tryoutStyle?.artist ?? (rawParams?.artist ? String(rawParams.artist) : activeArtist.text),
         artistPosition: rawParams?.tryoutStyle?.position ?? rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtist.position),
-        ...(rawParams?.tryoutStyle && { styleNegative: rawParams.tryoutStyle.negative ?? '' }),
+        ...(rawParams?.tryoutStyle && { styleNegative: rawParams.tryoutStyle.negative ?? '', tryoutStyleId: rawParams.tryoutStyle.id }),
         negative: String(rawParams?.negative ?? ''),
         size: String(rawParams?.size || jobConfig.imageSize || '竖图'),
         // 调用方明确指定了尺寸时，渠道那对默认宽高不许覆盖它。游玩模式不传这个标记，行为不变。
@@ -696,6 +704,8 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const subjects = boundSubjects.length ? [...boundSubjects, ...(Array.isArray(rawParams?.subjects) ? rawParams.subjects.filter(item => !boundIds.has(item?.characterId)) : [])] : rawParams?.subjects
       params.subjects = subjects
       let scopedDefs = cardDefs, referenceState = null, names = null
+      let historyImage
+      if (historyReference && generationMode !== 'reference') throw unsubmittedError('当前渠道或模式无法使用历史插图')
       const unresolvedCharacterIds = new Set()
       if (generationMode === 'reference') {
         const style = rosterStyle(jobConfig, workflow)
@@ -708,11 +718,10 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
             return { kind: 'source', index: index + 1, image, label: image.name || '输入图片 ' + (index + 1) }
           })
           referenceState = { version: 3, references, subjects: [], definitions: structuredClone(scopedDefs), sourceImages: true }
-          params.rawTag = normalizeImageMentions(params.rawTag, references.length)
-          params.tag = normalizeImageMentions(params.tag, references.length)
-          params.referenceText = references.map(item => '<image' + item.index + '> 对应输入图片 ' + item.index + '：' + item.label).join('\n')
         } else if (referenceSnapshot) {
+          if (!referenceSnapshot.definitions) throw unsubmittedError('原参考图资料不完整，请重新选择参考图')
           referenceState = structuredClone(referenceSnapshot)
+          if (referenceState.references?.at(-1)?.kind === 'history') historyImage = referenceState.references.pop()
           scopedDefs = prose && !referenceState.sourceImages
             ? referenceScopedDefinitions(referenceState.definitions, referenceState.references, { subjects: referenceState.subjects, markers: false })
             : referenceState.definitions
@@ -724,9 +733,26 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           scopedDefs = referenceScopedDefinitions(scopedDefs, selected.references, { subjects: selected.subjects, markers: !prose })
           referenceState = { version: prose ? 2 : 1, ...selected, definitions: structuredClone(scopedDefs) }
         }
-        if (!referenceState.references?.length && requestedGenerationMode !== 'auto') throw unsubmittedError('本张图片没有可用的角色或服装参考图；请添加参考图，或明确切换为文生图', 'REFERENCE_IMAGES_REQUIRED')
-        if (referenceState.references?.length) {
+        // Refresh only the roster. A historical picture was chosen separately
+        // and must keep its original purpose even if the roster size changes.
+        const previousImage = parentJob?.referenceSnapshot?.references?.at(-1)
+        if (!referenceSnapshot && previousImage?.kind === 'history' && !referenceState.sourceImages) historyImage = previousImage
+        if (historyReference) {
+          const previous = getJob(historyReference.id)
+          if (!previous?.gameId || previous.gameId !== rawParams.sessionId || !previous.turn || previous.turn > rawParams.turn
+            || jobSource(previous) !== 'play' || previous.trashedAt) throw unsubmittedError('所选历史插图已不可用')
+          historyImage = { kind: 'history', jobId: previous.id, label: historyReference.purpose,
+            image: await referenceFromJob(previous.id, '第' + previous.turn + '轮插图') }
+        }
+        if (!historyImage && !referenceState.references?.length && requestedGenerationMode !== 'auto') throw unsubmittedError('本张图片没有可用的角色或服装参考图；请添加参考图，或明确切换为文生图', 'REFERENCE_IMAGES_REQUIRED')
+        if (historyImage || referenceState.references?.length) {
           params.subjects = structuredClone(referenceState.subjects)
+          if (referenceState.sourceImages) {
+            const { references } = referenceState
+            params.rawTag = normalizeImageMentions(params.rawTag, references.length)
+            params.tag = normalizeImageMentions(params.tag, references.length)
+            params.referenceText = references.map(item => '<image' + item.index + '> 对应输入图片 ' + item.index + '：' + item.label).join('\n')
+          }
           if (prose && !referenceState.sourceImages) {
             params.referenceText = buildStructuredReferenceText(referenceState.references, scopedDefs)
             for (const block of ['【参考图对应与一致性】\n' + params.referenceText, '【参考图对应与一致性】\n' + buildStructuredReferenceText(referenceState.references), buildReferenceText(referenceState.references)]) {
@@ -737,6 +763,14 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
               if (kind !== 'outfit') params.rawTag = stripMarker(params.rawTag, '角色', 'characterId', characterId, '身份参照图')
               if (kind !== 'character') params.rawTag = stripMarker(params.rawTag, '服装', 'outfitId', outfitId, '外观参照图')
             }
+          }
+          if (historyImage) {
+            const capacity = channel ? imageReferenceLimit(channel) : inputCapacity(workflow)
+            const index = referenceState.references.length + 1
+            if (!prose || index > capacity) throw unsubmittedError('当前方案无法再添加历史插图，请检查提示词格式与参考图上限')
+            referenceState.references.push({ ...historyImage, index })
+            const instruction = '仅沿用 <image' + index + '> 的' + historyImage.label + '，其余细节以当前画面描述为准。'
+            params.referenceText = [params.referenceText, instruction].filter(Boolean).join('\n')
           }
         } else {
           generationMode = 'text'; generationModeReason = 'no-references'; referenceState = null; scopedDefs = cardDefs
@@ -835,8 +869,10 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         backend: channel?.provider ?? 'comfyui', channelId: channel?.id ?? '', channelName: channel?.name ?? '',
         providerModel: channel?.model ?? workflow?.label ?? '',
         channelEndpoint: channel ? channelEndpointOf(channel) : '', comfyEndpoint: endpointOf(jobConfig.comfyUrl),
+        ...(parentJob && { parentJobId: parentJob.id, versionRoot: parentJob.versionRoot || parentJob.id }),
+        ...(editContext && { editContext }),
         state: 'pending', percent: 0, seed: compiled.seed, createdAt: Date.now(), queryAt: 0, requestStarted: false,
-        params: { ...params }, key, size: compiled.size, hits: compiled.hits,
+        params: { ...params, styleNegative: params.styleNegative ?? activeArtistText(jobConfig, promptUsage).negative }, key, size: compiled.size, hits: compiled.hits,
         comfyRecipe: workflow && generationMode === 'text' ? makeComfyRecipe(workflow, compiled, rawParams?.frozenComfy) : null,
         generationMode, requestedGenerationMode, generationModeReason, promptMode: compiled.promptMode, promptAssembly: compiled.promptAssembly ?? null,
         referenceSnapshot: referenceState,
@@ -962,26 +998,36 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       if (!original) throw new Error('这张图没有记录提示词，不能重新整理')
       const { provider, model, reasoningEffort } = await resolvePlannerLlm(sessionId, '规划用的模型没定：Tavern 设置里的「默认后台模型」是空的，或者在本插件设置里单独指定一个')
       let story = ''
-      try { story = String((await deps.tavern?.getTurn?.({ gameId: sessionId, turn: Number(turn) }))?.text || '').slice(-3000) } catch {}
+      if (sessionId && turn) {
+        try {
+          const current = await deps.tavern?.getTurn?.({ gameId: sessionId, turn: Number(turn) })
+          if (!textVersion || textVersion === current?.textVersion) story = String(current?.text || '').slice(-3000)
+        } catch {}
+      }
       const structured = /<scene_composition|<character_\d/i.test(original)
       const system = '你是生图提示词编辑。根据原提示词、这一轮正文和玩家意见，写出这张图的新提示词。保持原提示词的写法（标签或自然语言）、画风词和人物外貌；只按意见改动画面内容、构图、镜头或动作。只输出新的提示词本身，不要解释，不要加引号或代码块。'
       const ask = ['原提示词：\n' + original, story ? '这一轮正文：\n' + story : '',
         '玩家意见：\n' + (String(instruction ?? '').trim() || '没有具体意见：人物和场景不变，重新构思构图、镜头和动作，画一个不同的瞬间')].filter(Boolean).join('\n\n')
-      const request = { provider, model, reasoningEffort, system, text: ask, temperature: 0.9, maxTokens: 4000, signal }
+      const format = promptMode === 'structured' ? '保留中文分节结构、角色标识和参考图对应关系，不添加画面任务节。'
+        : promptMode === 'natural' ? '保留原文语言和自然语言段落、图片引用及人物对应关系。'
+        : promptMode === 'tags' && !structured ? '保持原有标签格式。' : ''
+      const request = { provider, model, reasoningEffort, system: [system, format].filter(Boolean).join('\n'), text: ask, temperature: 0.9, maxTokens: 4000, signal }
       let result
       if (config.storyImageAgentEnabled && sessionId && typeof deps.tavern?.runTask === 'function') {
         const card = await currentCard(sessionId, turn)
         const scoped = applyCharacterSnapshot(definitions, characterSnapshot)
         const people = card ? { ...scoped, characters: scopeCharacters(scoped.characters, card) } : scoped
         const assets = createStoryImageAssets({ definitions: () => people, config, outfitsFor: characterOutfits,
+          history: query => searchStoryImages(recentJobs, sessionId, turn, query),
           paragraphs: [{ para: 1, text: story }], promptMode: promptMode || config.promptMode })
         const runAgent = input => deps.tavern.runTask({ ...input, gameId: sessionId })
         const historyRecall = await currentStoryAnchor(deps.tavern, sessionId, turn, textVersion)
         result = await runBackgroundStoryImageAgent(runAgent, request, { assets, limit: 1, historyRecall })
       } else result = await runPlanner(deps.llm, request)
-      let revised = String(result?.text ?? '').replace(/^```\w*\s*|\s*```$/g, '').trim()
+      const revised = String(result?.text ?? '').replace(/^```\w*\s*|\s*```$/g, '').trim()
       if (!revised) throw new Error('模型没有给出新的提示词')
-      return (structured ? preserveCharacterMetadata(original, revised, characters) : revised).slice(0, 12000)
+      const text = structured ? preserveCharacterMetadata(original, revised, characters) : revised
+      return { prompt: text.slice(0, 12000), repaired: structured && !/<character_\d/i.test(revised) }
     }
 
     async function startReplacement({ sourceJobId, prompt, characters = [], negative, channelId, sessionId, turn, textVersion, generationMode, refreshReferences = false, acceptUncertain = false, sameSeed = false } = {}) {
@@ -995,12 +1041,25 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       }
       const jobConfig = replacementConfigFor(source, channelId)
       const explicitTarget = Boolean(channelId)
-      if (explicitTarget && !usesWorldbook(jobConfig)) Object.assign(jobConfig, { activePromptPreset: '', promptDefault: null, promptSelectionResolved: true })
+      if (!usesWorldbook(jobConfig)) {
+        if (!explicitTarget && source.promptTemplate) {
+          const purpose = source.referenceSnapshot?.sourceImages ? 'edit' : 'generate'
+          try {
+            const selected = selectGenerationConfig(jobConfig, usable(), { templateId: source.promptTemplate.id, purpose, keepTarget: true })
+            Object.assign(jobConfig, selected.config)
+          } catch {
+            throw unsubmittedError('原模板「' + source.promptTemplate.name + '」已不可用，请指定其他渠道重画')
+          }
+        } else if (explicitTarget || source.promptSystem === 'workbench') {
+          Object.assign(jobConfig, { activePromptPreset: '', promptDefault: null, promptSelectionResolved: true })
+        }
+      }
       const mode = generationMode ?? source.generationMode ?? source.params?.generationMode ?? 'text'
       if (!['text', 'reference'].includes(mode)) throw unsubmittedError('生图模式无效')
       jobConfig.generationMode = mode
       if (source.promptMode) jobConfig.promptMode = source.promptMode
-      const frozenReferences = mode === 'reference' && !refreshReferences ? source.referenceSnapshot : null
+      const refreshRoster = refreshReferences && !source.referenceSnapshot?.sourceImages
+      const frozenReferences = mode === 'reference' && !refreshRoster ? source.referenceSnapshot : null
       const session = String(sessionId || '')
       const submitted = String(prompt ?? source.params?.rawTag ?? source.params?.tag ?? '')
       const blocks = /<scene_composition|<character_\d/i.test(submitted) ? parsePromptsBlock(submitted) : null
@@ -1025,7 +1084,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       let card
       try { card = await currentCard(session, turn) } catch (error) { error.submissionNotStarted = true; throw error }
       const defs = applyCharacterSnapshot(definitions, characterSnapshot)
-      const subjects = refreshReferences && replacedPrompt ? undefined : source.params?.subjects
+      const subjects = refreshRoster && replacedPrompt ? undefined : source.params?.subjects
       const scoped = applyShotOutfits(card ? { ...defs, characters: scopeCharacters(defs.characters, card) } : defs, subjects)
       const keepComfySource = !explicitTarget && source.backend === 'comfyui' && jobConfig.imageBackend === 'comfyui'
       if (keepComfySource && source.workflowId?.startsWith('simple-')) throw unsubmittedError('该作业来自已停用的 ComfyUI 简易模式；原数据已保留，请导入完整 ComfyUI API workflow 后再重绘', 'COMFY_SIMPLE_RETIRED')
@@ -1036,6 +1095,8 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const redrawTrace = diag.begin({ kind: 'singleRedraw', turn: Number(turn) || null, manual: true, sameSeed: Boolean(storedRecipe) })
       const targetWf = workflow ?? styleWorkflow(jobConfig)
       const style = rosterStyle(jobConfig, targetWf)
+      const originalSize = !explicitTarget && source.params?.size !== '__workflow__' && source.size?.width && source.size?.height
+        ? source.size.width + 'x' + source.size.height : ''
       let fresh
       try {
         fresh = await startJob({
@@ -1044,11 +1105,17 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           rawTag, generationMode: mode, subjects: subjects?.length ? subjects : undefined, characters: characterSource,
           artist: source.params?.artist, promptUsage: source.params?.promptUsage, inputs: source.params?.inputs, promptSubjects: source.params?.promptSubjects,
           loraOverride: workflow ? source.params?.loraOverride : undefined, inheritedArtist: source.params?.inheritedArtist, artistPosition: source.params?.artistPosition,
-          negative: String(negative ?? source.params?.negative ?? ''), size: source.params?.size,
+          negative: String(negative ?? source.params?.negative ?? ''),
+          size: originalSize || source.params?.size,
+          explicitSize: Boolean(originalSize || source.params?.explicitSize || source.params?.moduleSize),
+          exactSize: source.params?.exactSize || source.params?.moduleSize,
+          assetBackground: source.params?.assetBackground, assetQuality: source.params?.assetQuality,
+          ...(source.params?.styleNegative !== undefined && { tryoutStyle: { id: source.params.tryoutStyleId, artist: source.params.artist, negative: source.params.styleNegative, position: source.params.artistPosition } }),
           model: workflow ? workflow.id : explicitTarget ? '' : source.params?.model || '',
           steps: source.params?.steps, cfg: source.params?.cfg, seed: storedRecipe?.seed, frozenComfy: storedRecipe,
           characterSnapshot, textVersion, sessionId: session, turn, key: 'media-replacement:' + randomUUID(),
-        }, { label: '单图重绘', jobConfig, forceWorkflow: workflow || null, keepImageTarget: explicitTarget, referenceSnapshot: frozenReferences, cardRequest: jobSource(source) === 'card', diagTrace: redrawTrace ? { traceId: redrawTrace, imageIndex: 1 } : null })
+        }, { label: '单图重绘', jobConfig, forceWorkflow: workflow || null, keepImageTarget: true, preserveSize: !explicitTarget,
+          parentJob: source, editContext: source.editContext, referenceSnapshot: frozenReferences, cardRequest: jobSource(source) === 'card', diagTrace: redrawTrace ? { traceId: redrawTrace, imageIndex: 1 } : null })
       } catch (error) {
         if (error.requestMayHaveSucceeded !== true) error.submissionNotStarted = true
         throw error
@@ -1235,6 +1302,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       createTaskRegistry({ logger, diag, getJob, publicJob })
 
     const storyPlanner = createStoryPlanner({
+      imageHistory: (gameId, turn, query) => searchStoryImages(recentJobs, gameId, turn, query),
       config, deps, logger, diag, planStore, getDefinitions, beginTask, finishTask, addClientReport,
       usable, backgroundModel, plannerEffortFor, cardContextRaw, usableOnCard, startJob, findJob,
       currentCard, scopeCharacters, lendFigurePictures, worldbooks, defaultStoryAgentWorldbook,
@@ -1428,6 +1496,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         queuePosition: job.queuePosition ?? 0, queuedCount: job.queuedCount ?? 0,
         seed: job.seed, canCompareOriginal: Boolean(job.comfyRecipe && workflows.some(workflow => workflow.id === job.workflowId && !workflow.error)), ...(job.usage ? { usage: structuredClone(job.usage) } : {}), promptSystem: job.promptSystem || 'workbench', promptTemplate: job.promptTemplate || null, workflow: job.workflowId, error: job.error ?? undefined, createdAt: job.createdAt,
         backend: job.backend ?? 'comfyui', channelId: job.channelId ?? '', channelName: job.channelName ?? '',
+        parentJobId: job.parentJobId, versionRoot: job.versionRoot, providerModel: job.providerModel,
         generationMode: job.generationMode ?? 'text', requestedGenerationMode: job.requestedGenerationMode ?? job.generationMode ?? 'text', generationModeReason: job.generationModeReason ?? '', promptMode: job.promptMode ?? '',
         references: structuredClone(job.referenceSnapshot?.references ?? []),
         positive: job.positive ?? '', negative: job.negative ?? '', submittedPrompt: job.submittedPrompt || job.positive || '',
@@ -1594,10 +1663,10 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       } catch (error) { return { ok: false, error: error?.message ?? String(error) } }
     }
 
-    async function sendJobDetail(response, url, hydrate = false) {
+    async function sendJobDetail(response, url) {
       const job = getJob(String(url?.searchParams?.get('id') ?? ''))
       if (!job) { sendJson(response, 404, { ok: false, error: '没有这个作业' }); return }
-      if (hydrate && job.fromCache) await hydrateLegacyJob(job)
+      if (job.fromCache) await hydrateLegacyJob(job)
       sendJson(response, 200, { ok: true, job: consoleJob(job) })
     }
 
@@ -1778,7 +1847,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       jobs, jobSource, recentJobs, consoleJob, galleryWrites, persistJobs, deleteJob, removeJobFile, forgetJobs,
     })
     const referenceRoutes = createReferenceRoutes({
-      config, getDefinitions, referenceStore, referenceWrites, putReferenceImage, storeLentPicture,
+      config, getDefinitions, referenceStore, referenceWrites, putReferenceImage, referenceFromJob, storeLentPicture,
       jobs, jobsFile: JOBS_STORE, readJson, readBody,
     })
     const preview = createPromptPreview({
@@ -1901,46 +1970,28 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           else { const body = await readBody(request, 4096); sendJson(response, 200, await updater.apply(body?.target)) }
         })
       }
-      if (action === 'image-edit') {
-        if (!needMethod('POST')) return
+      if (action === 'image-edit' || action === 'image-edit-status') {
+        if (!needMethod('POST') || !needPanelJson('请从生图面板编辑图片')) return
         return runJson(async () => {
-          if (!isSameOriginJson()) throw new Error('请从生图面板编辑图片')
           const input = await readBody(request, 96 * 1024)
-          let editConfig = config, workflow = null
-          const explicitTarget = Boolean(input.channelId || input.workflowId && !input.templateId)
-          if (explicitTarget && !usesWorldbook(config)) editConfig = { ...config, activePromptPreset: '', promptDefault: null, promptSelectionResolved: true }
-          if (input.channelId) {
-            const channel = config.imageChannels.find(item => item.id === input.channelId)
-            if (!channel || !supportsImageReferences(channel)) throw new Error('所选渠道不可用或不支持图生图')
-            editConfig = { ...editConfig, imageBackend: channel.provider, activeImageChannel: channel.id }
-          } else if (!explicitTarget && !usesWorldbook(config)) {
-            const selected = selectGenerationConfig(config, usable(), { templateId: input.templateId, purpose: 'edit' })
-            editConfig = selected.config; workflow = selected.workflow
+          if (!input || typeof input !== 'object' || Array.isArray(input)) return fail(400, '请求体必须是 JSON 对象')
+          const key = 'image-edit:' + String(input.requestId || randomUUID()).slice(0, 120)
+          const existing = findJob(key)
+          if (action === 'image-edit-status') {
+            if (!existing || (input.id && existing.id !== input.id)) return fail(404, '尚未查到原任务，请稍后再查或到生图平台确认')
+            await refresh(existing, { recoverCancelled: true })
+            return ok({ job: publicJob(existing) })
           }
-          if (!input.channelId && !workflow && (editConfig.imageBackend === 'comfyui' || input.workflowId)) {
-            const candidates = usable().filter(item => inputCapacity(item) > 0)
-            workflow = input.workflowId ? candidates.find(item => item.id === input.workflowId) : candidates.find(item => item.id === editConfig.defaultWorkflow) || candidates[0]
-            if (!workflow) throw new Error('所选方案没有可用的图片输入，请在模板中绑定图生图接口')
-            editConfig = { ...editConfig, imageBackend: 'comfyui', comfyMode: 'workflow', defaultWorkflow: workflow.id }
+          if (existing) return ok({ jobId: existing.id, job: publicJob(existing) })
+          try {
+            const job = await submitImageEdit(input, { key, config, usable, inputCapacity, startJob, getJob, referenceFromJob,
+              bindEdit: deps.mediaActions?.bindEdit, jobSource })
+            ok({ jobId: job.id, job })
+          } catch (error) {
+            const job = findJob(key)
+            if (job) return ok({ jobId: job.id, job: publicJob(job) })
+            fail(400, error, { submissionNotStarted: error.requestMayHaveSucceeded !== true })
           }
-          const source = input.jobId ? getJob(String(input.jobId)) : null
-          const sourceImages = []
-          if (source) {
-            if (source.state !== 'done' || !source.file) throw new Error('原图尚未生成完成')
-            sourceImages.push(await putReferenceImage({ data: (await readFile(source.file)).toString('base64'), mediaType: source.mediaType, name: '已有图片 ' + source.id.slice(0, 8) }))
-          } else if (input.jobId) throw new Error('找不到原图')
-          for (const value of input.sourceImages || []) {
-            const image = normalizeReferenceImage(value)
-            if (!image) throw new Error('请重新添加输入图片')
-            sourceImages.push(image)
-          }
-          if (!sourceImages.length) throw new Error('请添加至少一张输入图片')
-          const tag = String(input.prompt || '').trim() || '保持原图内容，按所选编辑方案处理。'
-          if (tag.length > 16000) throw new Error('请填写编辑指令（最多 16000 字）')
-          const job = await startJob({ tag, rawTag: tag, sourceImages, templateId: input.templateId, imagePurpose: 'edit', generationMode: 'reference', promptUsage: normalizePromptUsage(input.usage, 'plugin'),
-            size: '__workflow__', key: 'image-edit:' + String(input.requestId || randomUUID()).slice(0, 120) },
-            { forceWorkflow: workflow, keepImageTarget: explicitTarget, jobConfig: editConfig, label: '图片编辑', cardRequest: false })
-          ok({ jobId: job.id, job })
         })
       }
       if (Object.hasOwn(referenceRoutes, action)) {
@@ -2069,7 +2120,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       }
 
       if (action === 'img') return sendStoredImage(request, response, _url)
-      if (action === 'job-detail') return sendJobDetail(response, _url, true)
+      if (action === 'job-detail') return sendJobDetail(response, _url)
       if (action === 'redraw') return runJson(async () => {
         const src = getJob(String(body?.jobId ?? ''))
         if (!src) return fail(404, '找不到原图')
@@ -2084,18 +2135,13 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
         ok({ jobId: fresh.id, job: consoleJob(fresh) })
       })
       if (action === 'improve-prompt') return runJson(async () => {
-        const src = getJob(String(body?.jobId ?? '')), current = String(body?.prompt ?? src?.promptText ?? src?.positive ?? ''), instruction = String(body?.instruction ?? '')
-        const { provider, model, reasoningEffort } = await resolvePlannerLlm(body?.sessionId ?? lastSessionId, '还没选规划用的模型，且 Tavern 设置里也没有「默认后台模型」（设置页 → 规划）')
-        const workflow = styleWorkflow()
-        const sectioned = (src?.promptMode || resolvePromptMode(promptConfigForTarget(config, workflow), promptBackendContext(config, workflow))) === 'structured'
-        const system = ['你是绘图提示词编辑。', sectioned ? '保留中文分节结构、角色标识和参考图对应关系；只输出修改后的完整提示词，不要解释，不要添加画面任务节。' : '只输出修改后的英文 Tag 串，一行，不要解释、不要加引号、不要换行。', '保留原有的人物身份与画风 Tag，只按用户要求增删调整。'].join('\n')
-        const ask = ['现有提示词：', current, '', '用户要求：' + (instruction || '让画面更贴合剧情、细节更丰富'), '', '只输出修改后的提示词。'].join('\n')
-        const out = await runPlanner(deps.llm, { provider, model, reasoningEffort, system, text: ask, maxTokens: 1200, temperature: 0.7 })
-        let next = sectioned ? String(out?.text ?? '').trim() : String(out?.text ?? '').split('\n').map(l => l.trim()).filter(Boolean)[0] ?? ''
-        if (!next) return fail(400, '模型没返回内容')
-        const structured = /<scene_composition|<character_\d/i.test(current)
-        if (structured) next = preserveCharacterMetadata(current, next, src?.params?.characters)
-        ok({ prompt: next, repaired: structured && !/<character_\d/i.test(String(out?.text ?? '')) })
+        const src = getJob(String(body?.jobId ?? ''))
+        const revision = await revisePrompt({
+          prompt: body?.prompt ?? (src && editableJobPrompt(src)), instruction: body?.instruction,
+          characters: src?.params?.characters, sessionId: src?.gameId || body?.sessionId,
+          turn: src?.turn, textVersion: src?.textVersion, characterSnapshot: src?.characterSnapshot, promptMode: src?.promptMode,
+        })
+        ok(revision)
       })
       if (action === 'report') {
         try { addClientReport({ at: Date.now(), stage: String(body?.stage ?? 'unknown').slice(0, 80), data: body?.data ?? null }) } catch {}
@@ -2191,7 +2237,8 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
 
     return {
       historyReady, consoleHtml, consoleState, handleConsole, readBody, sendImage,
-      startJob, startReplacement, revisePrompt, cancelJob, refresh, getJob: id => (id ? getJob(id) : null), findJob, publicJob, deleteJob,
+      startJob, startReplacement, revisePrompt: async input => (await revisePrompt(input)).prompt,
+      cancelJob, refresh, getJob: id => (id ? getJob(id) : null), findJob, publicJob, deleteJob,
       planMessage, wardrobePrompt,
       templateMarkerPrompt: () => {
         const workflow = styleWorkflow()

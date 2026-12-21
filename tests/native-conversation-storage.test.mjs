@@ -23,6 +23,59 @@ async function fixture(t){
 }
 const row=gold=>({role:'assistant',text:'reward',variables:[{stat_data:{gold},schema:{}}]})
 
+test('a hidden or discarded candidate cannot become the world source after a persisted patch', async t => {
+ const {root,persistence}=await fixture(t)
+ const saved=await persistence.write({id:'state-visibility',messages:[row(1),row(2),{...row(500),tavernHidden:true}]})
+ const edited=await persistence.patch(saved.id,saved._storageRevision,[
+  {op:'set',path:['messages',1,'regenerationDiscarded'],value:true},
+  {op:'set',path:['messages',2,'variables',0,'stat_data','gold'],value:700},
+ ])
+ const reopened=createChatJournalStore({dataRoot:root})
+ const world=await reopened.readWorldSnapshot(saved.id)
+ assert.equal(world.position,0)
+ assert.equal(world.world.variables.stat_data.gold,1)
+ const state=await reopened.read(saved.id)
+ assert.equal(state._storageRevision,edited._storageRevision)
+ assert.equal(state.messages[2].variables[0].stat_data.gold,700)
+})
+
+for (const newConversations of [false,true]) test(`settlement reopens with the last eligible candidate snapshot (${newConversations?'native':'journal'})`, async t => {
+ const root=await mkdtemp(join(tmpdir(),'mvu-visible-baseline-'))
+ t.after(()=>rm(root,{recursive:true,force:true}))
+ const store=createChatJournalStore({dataRoot:root,newConversations})
+ const persistence=createChatPersistence({store})
+ await persistence.write({id:'settlement-baseline',messages:[
+  row(1),
+  {...row(9),swipeId:5,swipes:['未选','当前'],variables:[row(9).variables[0],row(2).variables[0]]},
+  {...row(6),hidden:true},
+  {...row(7),regenerationDiscarded:true},
+  {...row(8),role:'tavern-helper',tavernRole:'assistant'},
+  {role:'assistant',text:'当前正文'},
+ ]})
+ const reopened=createChatJournalStore({dataRoot:root,newConversations})
+ const base=await reopened.readSettlementBase('settlement-baseline')
+ assert.equal(await base.previousMvu(5),1)
+ assert.equal(base.chat.messages[1].variables[1].stat_data.gold,2)
+})
+
+test('cold reads share materialization and do not queue behind an unpublished write',async t=>{
+ const {root,store}=await fixture(t)
+ await store.update('a',()=>({id:'a',_storageRevision:1,messages:[row(1)]}))
+ let entered,release
+ const waiting=new Promise(resolve=>{entered=resolve}),resume=new Promise(resolve=>{release=resolve})
+ const writing=store.update('a',async chat=>{entered();await resume;return {...chat,_storageRevision:2,messages:[row(2)]}})
+ await waiting
+ try {
+  const io=[],cold=createChatJournalStore({dataRoot:root,onNativeIO:e=>io.push(e)})
+  const reads=await Promise.race([Promise.all(Array.from({length:6},()=>cold.read('a'))),
+   new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('read waited for writer')),3000);timer.unref()})])
+  assert.ok(reads.every(chat=>chat._storageRevision===1))
+  reads[0].messages[0].text='detached'
+  assert.equal(reads[1].messages[0].text,'reward')
+ } finally {release();await writing}
+ assert.equal((await store.read('a'))._storageRevision,2)
+})
+
 test('大量原生记录解码时主动让出事件循环并保持原索引顺序',async()=>{
  let ticked=false
  const tick=new Promise(resolve=>setImmediate(()=>{ticked=true;resolve()}))

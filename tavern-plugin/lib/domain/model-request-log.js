@@ -205,6 +205,7 @@ export function createModelRequestLog(options = {}) {
       frame: coordinates && coordinates.frame ? coordinates.frame : null,
       ...(context && context.window ? { window: { first: context.window.first, through: context.window.through } } : {}),
       ...(systemSections.length ? { systemSections } : {}),
+      ...(input.antigravityCache && typeof input.antigravityCache === 'object' ? { antigravityCache: input.antigravityCache } : {}),
       bypassPlan: {
         id: str(chat.bypassPlanId || chat.runtimePresetSnapshot && chat.runtimePresetSnapshot.planId),
         name: str(chat.runtimePresetSnapshot && chat.runtimePresetSnapshot.planName),
@@ -400,6 +401,14 @@ export function createModelRequestLog(options = {}) {
     const currentStatus = result?.status || 'running'
     const knownStatus = options && typeof options.knownStatus === 'string' ? options.knownStatus : ''
     if (knownId === entry.id && (!knownStatus || knownStatus === currentStatus)) return { unchanged: true, id: entry.id }
+    if (options && options.summaryOnly === true) {
+      return {
+        ...entry,
+        ...(result || {}),
+        version: 1,
+        summaryOnly: true
+      }
+    }
     const record = await readJson(base + entry.id + '.json')
     if (!record) return null
     const full = evidenceRecord(record, result)

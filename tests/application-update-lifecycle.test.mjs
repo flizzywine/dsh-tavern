@@ -3,6 +3,7 @@ import test from 'node:test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { updateApplication } from '../bin/application-update.mjs'
@@ -40,9 +41,10 @@ async function until(operation) {
 }
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 
-for (const cancel of [false, true]) {
+for (const [cancel, releaseFails] of [[false, false], [true, false], [false, true]]) {
   test(cancel ? 'desktop update can be cancelled while both desktop processes are running'
-    : 'desktop update publishes only after the window and host both exit', { skip: process.platform === 'win32' }, async t => {
+    : releaseFails ? 'desktop update relaunches even when a sharing error prevents releasing its lock'
+      : 'desktop update publishes only after the window and host both exit', { skip: process.platform === 'win32' }, async t => {
     const f = await fixture(t)
     const live = path.join(f.sourceRoot, 'plugin.js')
     const finish = path.join(f.root, 'finish')
@@ -85,12 +87,24 @@ ${quote(process.execPath)} --input-type=module -e ${quote(program)}
       const owner = installationState.readInstallation(f.root)
       assert.equal((await f.updater().status()).cancellable, false)
       assert.throws(() => installationState.requestCancellation(f.root, owner.attemptId), { code: 'INSTALLATION_PUBLISHING' })
+      if (releaseFails) {
+        const rename = fs.renameSync
+        t.mock.method(fs, 'renameSync', (from, to) => {
+          if (from === owner.lockDir && to.startsWith(owner.lockDir + '.released-')) {
+            throw Object.assign(new Error('fixture sharing violation'), { code: 'EBUSY' })
+          }
+          return rename(from, to)
+        })
+      }
       await writeFile(finish, '')
       assert.equal(await active, undefined)
       const completed = JSON.parse(await readFile(f.statusFile))
       assert.equal(completed.phase, 'completed')
       assert.equal(completed.requiresRestart, false)
-      assert.equal(installationState.readInstallation(f.root), null)
+      if (releaseFails) {
+        assert.equal(installationState.readInstallation(f.root).generation, owner.generation)
+        assert.match(await readFile(path.join(f.dataRoot, 'update-diagnostics.jsonl'), 'utf8'), /updater.lock-release.failed/)
+      } else assert.equal(installationState.readInstallation(f.root), null)
       assert.deepEqual(relaunches, [[process.execPath, true]])
       assert.equal(JSON.parse(await readFile(path.join(f.root, 'profile-bridge/continue-profile.json'))).profile, 'tavern')
     } finally {

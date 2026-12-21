@@ -21,6 +21,70 @@ function load(extra = {}) {
   return vm.runInNewContext(factory + '; createTavernUiExtensions()', context)
 }
 
+test('only a live action reference supplies a payload and the surrounding text keeps its order', async () => {
+  const file = await readFile(new URL('../tavern-plugin/src/client/features/player-action-draft.js', import.meta.url), 'utf8')
+  const build = vm.runInNewContext(file.slice(0, file.indexOf('const tavernPlayerActionDrafts')) + ';createPlayerActionDrafts', { crypto })
+  const sent = [], notices = []
+  let fail = true, normal = 0, composing = false
+  const drafts = build(async (gameId, args) => {
+    sent.push({ gameId, args })
+    if (fail) throw Error('报价已变化')
+    return { ok: true }
+  }, () => true)
+  let state = { draft: '先走过去。怎么煮面？', occurrences: [], draftRev: 1, phase: 'plain', attachmentIds: [] }
+  const editor = { isComposing: () => composing, getRootElement: () => ({ isContentEditable: true }) }
+  const input = {
+    editor, canInsertReferences: () => true, caretSpan: () => ({ end: 5 }), focus() {},
+    notify: (_, text) => notices.push(text),
+    state: { getSnapshot: () => state },
+    setDraft: draft => {
+      const draftRev = state.draftRev + 1
+      const occurrences = typeof draft === 'string' ? [] : draft.references.map(ref => ({ ...ref, occurrenceId: draftRev }))
+      state = { ...state, draft: typeof draft === 'string' ? draft : draft.text, occurrences, draftRev }
+    },
+    submit: () => normal++,
+    draftEditor: {
+      editor, get projection() { return { occurrences: state.occurrences, quotes: [] } },
+      insertReference({ start }, ref) {
+        state = { ...state, draft: state.draft.slice(0, start) + ref.label + state.draft.slice(start),
+          occurrences: [{ ...ref, offset: start, length: ref.label.length, occurrenceId: state.draftRev }],
+          draftRev: state.draftRev + 1 }
+        return true
+      },
+      clearHistory() {},
+    },
+  }
+  const stage = () => drafts.stage('own-game', input, 'plugin', { name: 'trade', payload: { price: 3 }, requestId: 'r', label: '买入' })
+  const detach = drafts.bind('own-game', input)
+  stage()
+  assert.equal(state.draft, '先走过去。买入怎么煮面？')
+  assert.equal(sent.length, 0)
+  // Pasting the same visible text makes an ordinary draft.
+  input.setDraft(state.draft)
+  input.submit('queue', 'click')
+  assert.equal(normal, 1)
+  stage()
+  composing = true
+  input.submit('queue', 'enter')
+  assert.equal(sent.length, 0)
+  composing = false
+  input.submit('queue', 'click')
+  input.submit('queue', 'enter')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].args.message, '先走过去。买入怎么煮面？')
+  assert.equal(sent[0].args.actionOffset, 5)
+  assert.deepEqual(notices, ['报价已变化'])
+  fail = false
+  input.submit('queue', 'enter')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sent[1].args.requestId, 'r')
+  assert.equal(state.draft, '')
+  detach()
+  input.submit()
+  assert.equal(normal, 2)
+})
+
 test('插件面板：注册为当前游戏的侧栏页，卸载时移除；没有打开游戏时给出提示', () => {
   const ui = load()
   const tabs = new Map()

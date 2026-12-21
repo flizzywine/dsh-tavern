@@ -43,6 +43,27 @@ function shiftSectionIndices(section, offset) {
   return next
 }
 
+function isTavernTailSource(source) {
+  if (!source || typeof source !== 'object') return false
+  const kind = str(source.kind)
+  return kind === 'plugin:dsh-tavern' || kind.startsWith('plugin:dsh-tavern-') || str(source.plugin) === 'dsh-tavern'
+}
+
+function tailPartsOf(message) {
+  const source = message && message.source && typeof message.source === 'object' ? message.source : null
+  if (Array.isArray(source?.tailParts) && source.tailParts.length > 0) return source.tailParts
+  if (!textOnly(message)) return []
+  const text = messageText(message)
+  if (!text.trim()) return []
+  return [{
+    text,
+    isTavern: isTavernTailSource(source),
+    ...(source?.form ? { form: source.form } : {}),
+    ...(Array.isArray(source?.sections) && source.sections.length > 0 ? { sections: source.sections } : {}),
+    ...(Array.isArray(source?.worldbookEntries) && source.worldbookEntries.length > 0 ? { worldbookEntries: source.worldbookEntries } : {})
+  }]
+}
+
 function mergedSource(left, right, leftOffset = 0, rightOffset = 0) {
   const leftSource = left && left.source && typeof left.source === 'object' ? left.source : null
   const rightSource = right && right.source && typeof right.source === 'object' ? right.source : null
@@ -57,6 +78,14 @@ function mergedSource(left, right, leftOffset = 0, rightOffset = 0) {
     sections.push(...(rightOffset ? rightSource.sections.map(s => shiftSectionIndices(s, rightOffset)) : rightSource.sections))
   }
   if (sections.length > 0) source.sections = sections
+  // 合并相邻用户文本且包含酒馆尾部注入块时，无损保留分段结构供有状态渠道做条目级缓存去重。
+  if (
+    left?.role === 'user' && right?.role === 'user'
+    && (isTavernTailSource(leftSource) || isTavernTailSource(rightSource) || Array.isArray(leftSource?.tailParts) || Array.isArray(rightSource?.tailParts))
+  ) {
+    const parts = [...tailPartsOf(left), ...tailPartsOf(right)]
+    if (parts.length > 0) source.tailParts = parts
+  }
   return source
 }
 
@@ -72,19 +101,19 @@ function squashTextRoles(messages) {
       if (textOnly(previous) && textOnly(message)) {
         if (hasIndexedSections(previous) || hasIndexedSections(message)) {
           const offset = previous.content.length
-          previous.content = previous.content.concat(message.content)
           const sourceInfo = mergedSource(previous, message, 0, offset)
+          previous.content = previous.content.concat(message.content)
           if (sourceInfo) previous.source = sourceInfo
         } else {
-          previous.content = [{ type: 'text', text: messageText(previous) + '\n\n' + messageText(message) }]
           const sourceInfo = mergedSource(previous, message)
+          previous.content = [{ type: 'text', text: messageText(previous) + '\n\n' + messageText(message) }]
           if (sourceInfo) previous.source = sourceInfo
         }
         continue
       }
       if (Array.isArray(previous.content) && previous.content.length === 0 && textOnly(message)) {
-        previous.content = message.content
         const sourceInfo = mergedSource(previous, message)
+        previous.content = message.content
         if (sourceInfo) previous.source = sourceInfo
         continue
       }
@@ -111,13 +140,20 @@ export function runtimePresetPhaseMessages(snapshot, phase, options = {}) {
     return str(entry && entry.content).trim() !== ''
   }).map(function (entry) {
     const text = str(entry.content)
+    const entryId = str(entry.id || entry.entryKey || entry.identifier)
+    const entryName = str(entry.name)
     return {
       id: 'dsh-tavern-runtime-preset-' + scope + '-' + phase + '-' + turn + '-' + step + '-' + randomUUID(),
       role: entry.role === 'user' || entry.role === 'assistant' ? entry.role : 'system',
       content: [{ type: 'text', text }],
       source: {
         kind: 'plugin:dsh-tavern', form: 'snapshot',
-        sections: [{ name: 'tavern:runtime-preset-' + phase, text }]
+        sections: [{
+          name: 'tavern:runtime-preset-' + phase,
+          text,
+          ...(entryId ? { entryId } : {}),
+          ...(entryName ? { entryName } : {})
+        }]
       }
     }
   })

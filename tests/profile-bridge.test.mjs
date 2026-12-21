@@ -42,7 +42,9 @@ test('CLI 启动器复用酒馆更新服务并拒绝桌面操作', async t => {
    connection: { rpc: { handle: (_channel, handler) => { handle = handler } } },
    effect() {},
  })
- assert.deepEqual((await handle('status')).value, { host: 'cli', updateSupported: false })
+ const launcherPackage = JSON.parse((await import('node:fs')).readFileSync(new URL('../tavern-plugin/packages/dsh-tavern/package.json', import.meta.url), 'utf8'))
+ const versions = { launcherVersion: launcherPackage.version, nodeVersion: process.versions.node }
+ assert.deepEqual((await handle('status')).value, { host: 'cli', updateSupported: false, ...versions })
  assert.equal((await handle('check-update')).error.code, 'update-unavailable')
  updater = {
    status: async () => ({ phase: 'idle' }),
@@ -50,7 +52,7 @@ test('CLI 启动器复用酒馆更新服务并拒绝桌面操作', async t => {
    start: async () => ({ phase: 'running' }),
    cancel: async () => ({ phase: 'cancelling' }),
  }
- assert.deepEqual((await handle('status')).value, { host: 'cli', updateSupported: true })
+ assert.deepEqual((await handle('status')).value, { host: 'cli', updateSupported: true, ...versions })
  for (const [action, phase] of [
    ['update-status', 'idle'], ['check-update', 'update-available'],
    ['start-update', 'running'], ['cancel-update', 'cancelling'],
@@ -405,5 +407,6 @@ test('酒馆启动器离线安装包预检面板将目标版本作为 React 子�
   assert.doesNotMatch(source, /renderBuild\([^)]*\)\s*\+\s*['"`]\s*·/)
   assert.match(source, /renderBuild\(t,\s*offlineReview\.inspection\?\.version,\s*offlineReview\.inspection\?\.revision\),\s*\n\s*' · ',/)
   assert.match(source, /const offlineGitBlocked = Boolean\(update\?\.gitCheckout\)/)
-  assert.match(source, /disabled:\s*updateButtonsBlocked \|\| offlineGitBlocked/)
+  assert.match(source, /const offlineImportAllowed = .*&& !offlineGitBlocked/)
+  assert.match(source, /disabled:\s*!offlineImportAllowed/)
 })

@@ -27,7 +27,7 @@ export function createMvuSettlementResume(deps) {
     isReady: function (sessionId, chat) {
       if (pendingMvuSettlementState(chat)?.prepared) return true
       const { tavernScriptDispatch, serverScripts, pageInFront } = deps
-      const state = tavernScriptDispatch.status(sessionId)
+      const state = tavernScriptDispatch.status(sessionId, Number(chat.tavernHelperLifecycleRevision) || 0)
       // A waiting settlement with no page in front keeps (or starts) the
       // server runtime until it finishes.
       if (serverScripts && !pageInFront(sessionId)) serverScripts.demand(sessionId)
@@ -48,7 +48,19 @@ export function createMvuSettlementResume(deps) {
 
   return Object.freeze({
     wake: sessionId => reconciler.wake(sessionId),
-    scan: () => reconciler.scan(),
+    scan: (options = {}) => {
+      const prefetchedBySession = options?.prefetchedBySession
+      return reconciler.scan({
+        shouldYield: options?.shouldYield,
+        shouldSkip: prefetchedBySession ? row => {
+          const state = prefetchedBySession.get(row?.sessionId)
+          if (!state || state.timeline?.schemaVersion !== 1) return false
+          // 启动扫描已预读出静止对话的头状态：无活跃/待续结算阶段且无待提交 MVU 时无需再读盘唤醒。
+          const phase = deps.backgroundTasks.activity(state).phase
+          return phase !== 'pending' && phase !== 'running' && !pendingMvuSettlementState(state)?.hasSubmission
+        } : undefined
+      })
+    },
     dispose() { unsubscribeTurnSettled(); unsubscribeRuntimeReady(); reconciler.dispose() }
   })
 }

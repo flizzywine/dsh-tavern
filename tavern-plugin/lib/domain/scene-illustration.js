@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { stripHtmlMarkup } from './html-strip.js'
 import { projectAgentContent } from './runtime-content-projection.js'
 import { ScenePrefixHash } from './scene-prefix-hash.js'
+import { validMessageUid } from './message-uid.js'
 
 // A reply's scene target: the key media of that reply is bound to (plugin pictures, the
 // stage), so it follows the text version shown and a rewound or rewritten branch.
@@ -93,7 +94,7 @@ export function computeSceneTarget(chat, turn) {
   const hasher = getScenePrefixHash(chat.id, messages, index)
   const suffix = '],' + JSON.stringify([index, turn, swipeId, sourceDigest]).slice(1)
   const key = hasher.digest(suffix)
-  return { key, turn: Number(turn), swipeId, sourceDigest, source }
+  return { key, turn: Number(turn), swipeId, sourceDigest, source, ...(validMessageUid(message.messageUid) ? { messageUid: message.messageUid } : {}) }
 }
 
 export function projectedSceneText(source, macroState, options = {}) {

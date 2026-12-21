@@ -1,8 +1,8 @@
   // 画风: one chain 素材包 → 角色卡 → 配图插件. The pack
-  // window's head carries the pack's 画风 tag, a menu: 跟随角色卡 (a card's 自动素材 pack only) / 跟随配图插件 / 无画风, then the
-  // styles by where they come from (角色卡自带, 素材包自带, 配图插件), and last 「按用途分别设 ›」, which opens the five rows
-  // (全部 + 人物 / 设定图 / 背景 / CG), each the same full menu. The figure 生图 tab, a background and a CG show the style their
-  // pictures get on one quiet line that opens the same menu. The card's own value is a section of the card detail (CardGenStyleSection).
+  // window's ⋯ › 画风 opens the pack's 画风 dialog (owner 12-19: no dropdown in the head): five rows (全部 + 人物 / 设定图 /
+  // 背景 / CG), each the full menu — 跟随角色卡 (a card's 自动素材 pack only) / 跟随配图插件 / 无画风, then the styles by where
+  // they come from (角色卡自带, 素材包自带, 配图插件). The figure 生图 tab, a background and a CG show the style their
+  // pictures get on one quiet line that opens the 「全部」 menu, ending in 「按用途分别设 ›」 (the same dialog). The card's own value is a section of the card detail (CardGenStyleSection).
   // What each place resolves to, and from where, is the host's (listAssetGenStyles); the client only lists and writes values.
   const GEN_STYLE_USE_NAMES={figure:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),sheet:(globalThis.__dshTavernT?.("common.add5c88f") ?? "设定图"),background:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"),cg:'CG'};
   const GEN_STYLE_LAYER_NAMES={all:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"),...GEN_STYLE_USE_NAMES};
@@ -38,12 +38,6 @@
     if(perUse)options.push({value:GEN_STYLE_PER_USE,label:(globalThis.__dshTavernT?.("assetPackStyleUi.ab2cf327") ?? "按用途分别设 ›")});
     return options;
   }
-  // A short face for a value: what 「全部」 resolves to for 人物, and whether the uses differ.
-  function genStyleFace(menu,place){
-    const value=(place==='pack'?menu.pack?.value:menu.card?.value)||{},shown=menu.resolved?.figure,name=shown?.name||(globalThis.__dshTavernT?.("assetPackStyleUi.d1a435e2") ?? "无画风");
-    const lead=value.all===undefined?(place==='pack'&&menu.pack?.automatic?(globalThis.__dshTavernT?.("assetPackStyleUi.6b192e6e") ?? "跟随角色卡："):(globalThis.__dshTavernT?.("assetPackStyleUi.cb9b74c4") ?? "跟随配图插件：")):value.all===GEN_STYLE_FOLLOW_PLUGIN?(globalThis.__dshTavernT?.("assetPackStyleUi.cb9b74c4") ?? "跟随配图插件："):'';
-    return lead+name+(Object.keys(value).some(key=>key!=='all')?(globalThis.__dshTavernT?.("assetPackStyleUi.a88ce3af") ?? " · 按用途"):'');
-  }
   // The one picker: a full menu for one layer. `chip` draws its own face; a pick of 「按用途分别设 ›」 calls onPerUse.
   function GenStylePicker({menu,place,layer='all',value,onPick,onPerUse,chip,name=(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风"),disabled}){
     const options=genStyleOptions(menu,{place,layer,perUse:!!onPerUse,value:value||''});
@@ -59,7 +53,7 @@
         trail:layer!=='all'&&menu.resolved?.[layer]?h('span',{className:'ap-style-said'},menu.resolved[layer].name+' · '+genStyleFromText(menu.resolved[layer].from)):null})));
   }
   // The pack window's 画风: read on open and after each change of the pack, written through the window's queue (CAS).
-  // The open pack window publishes its 画风 here; its head tag, the 生图 tab, a background and a CG read it (one window at a time).
+  // The open pack window publishes its 画风 here; its dialog, the 生图 tab, a background and a CG read it (one window at a time).
   const genStyleNow={value:null,listeners:new Set()};
   function publishGenStyle(value){genStyleNow.value=value;genStyleNow.listeners.forEach(listen=>listen(value));}
   function useGenStyleNow(){
@@ -82,21 +76,13 @@
     React.useEffect(()=>()=>publishGenStyle(null),[]);
     return style;
   }
-  // The head's tag (always shown once read).
-  function PackGenStyleTag(){
-    const style=useGenStyleNow();
-    if(!style?.menu)return null;
-    const face=genStyleFace(style.menu,'pack');
-    return h(GenStylePicker,{menu:style.menu,place:'pack',value:style.menu.pack?.value?.all,onPick:style.pick,onPerUse:style.openUses,
-      chip:{props:{className:'ap-style-tag',title:(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风"),'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackStyleUi.48421466", { p0: face }) : ('画风：'+face))},
-        children:[h('span',{key:'k',className:'ap-style-tag-key'},(globalThis.__dshTavernT?.("assetPackStyleUi.9a534147") ?? "画风")),h('span',{key:'v',className:'ap-style-tag-value'},face),h(Glyph,{key:'g',name:'chevDown'})]}});
-  }
-  // 「按用途分别设」 of the pack window.
+  // The pack window's 画风 dialog (⋯ › 画风, or 「按用途分别设 ›」 of a line): read on open, so it may still be loading.
   function PackGenStyleUses(){
     const style=useGenStyleNow();
-    if(!style?.menu||!style.uses)return null;
+    if(!style?.uses)return null;
     return h(Modal,{title:(globalThis.__dshTavernT?.("assetPackStyleUi.91284dbf") ?? "画风 · 按用途"),className:'ap-style-uses-modal',onClose:style.closeUses},
-      h(GenStyleUseRows,{menu:style.menu,place:'pack',onPick:style.pick}),style.error&&h(ErrorBox,{error:style.error}));
+      style.menu?h(GenStyleUseRows,{menu:style.menu,place:'pack',onPick:style.pick}):!style.error&&h(Loading,{shape:'fields',count:5}),
+      style.error&&h(ErrorBox,{error:style.error}));
   }
   // One quiet line: the style the pictures of these uses get, and from where; a click opens the pack's menu. A 设定图
   // style different from the 人物 one is said too.
