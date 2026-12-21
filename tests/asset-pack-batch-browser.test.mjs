@@ -11,7 +11,7 @@ const stylesFile = new URL('../tavern-plugin/lib/client-assets/theme.css', impor
 async function mountPack(t) {
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 375, height: 850 } })
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 375, height: 850 } })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('http://tavern.test/**', route => route.fulfill(route.request().isNavigationRequest()
