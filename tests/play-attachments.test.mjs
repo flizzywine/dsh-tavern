@@ -8,7 +8,8 @@ import {
   collectSessionFileAttachments,
   hasSessionFileAttachments,
   readSessionAttachmentContent,
-  registerAttachmentTools
+  registerAttachmentTools,
+  searchSessionAttachmentContent
 } from '../tavern-plugin/lib/tools/attachments.js'
 import { projectEnvelopeRequest } from '../tavern-plugin/lib/domain/history-tool-call.js'
 import { createStoryTranscriptReader, storyTranscriptMessageFields } from '../tavern-plugin/lib/domain/story-transcript-reader.js'
@@ -256,6 +257,71 @@ test('readSessionAttachmentContent 供前端预览分页读取且同样隔离跨
     readSessionAttachmentContent({ chat, attachments: service, attachmentId: 'sha256:other' }),
     /仅允许读取本会话已上传的附件/
   )
+})
+
+test('attachment reads preserve older size metadata and close the stream on cancellation', async () => {
+  const ref = { attachmentId: 'sha256:older', name: 'guide.txt', bytes: 3 }
+  const chat = { messages: [{ inputAttachments: [{ type: 'file', attachment: ref }] }] }
+  const abort = new AbortController()
+  let opened = 0
+  let closed = 0
+  const attachments = {
+    async *readFileStream(_ref, signal) {
+      opened++
+      try {
+        yield Buffer.from('old')
+        if (signal) abort.abort(new Error('attachment canceled'))
+        yield Buffer.from(' metadata')
+      } finally {
+        closed++
+      }
+    }
+  }
+  const args = { chat, attachments, name: ref.name }
+  assert.equal((await readSessionAttachmentContent(args)).text, 'old metadata')
+  await assert.rejects(readSessionAttachmentContent({ ...args, signal: abort.signal }), /attachment canceled/)
+  await assert.rejects(readSessionAttachmentContent({ ...args, signal: abort.signal }), /attachment canceled/)
+  assert.equal(opened, 2)
+  assert.equal(closed, 2)
+})
+
+test('large attachment searches limit concurrent streams and cancel before a queued read opens', async () => {
+  const ref = { attachmentId: 'sha256:large', name: 'guide.txt', bytes: 32 * 1024 * 1024 }
+  const chat = { messages: [{ inputAttachments: [{ type: 'file', attachment: ref }] }] }
+  const firstReads = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const abort = new AbortController()
+  let started = 0
+  let active = 0
+  let peak = 0
+  const args = { chat, name: ref.name, query: 'needle', attachments: {
+    async *readFileStream() {
+      peak = Math.max(peak, ++active)
+      if (++started === 2) firstReads.resolve()
+      try {
+        await resume.promise
+        yield Buffer.from('one needle')
+      } finally {
+        active--
+      }
+    }
+  } }
+  const calls = [searchSessionAttachmentContent(args), searchSessionAttachmentContent(args)]
+  const canceled = searchSessionAttachmentContent({ ...args, signal: abort.signal })
+  const last = searchSessionAttachmentContent(args)
+  try {
+    await firstReads.promise
+    assert.equal(started, 2)
+    abort.abort(new Error('queued attachment canceled'))
+    await assert.rejects(canceled, /queued attachment canceled/)
+    assert.equal(started, 2)
+  } finally {
+    resume.resolve()
+    await Promise.allSettled([...calls, canceled, last])
+  }
+  assert.deepEqual((await Promise.all([...calls, last])).map(result => result.totalMatches), [1, 1, 1])
+  assert.equal(started, 3)
+  assert.equal(peak, 2)
 })
 
 function encodeLegacyAttachmentBytes(text, encoding) {
