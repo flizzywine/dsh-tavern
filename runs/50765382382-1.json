@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "status": "error",
+  "error": "browserPages failed: node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nlocator.waitFor: Timeout 20000ms exceeded.\nCall log:\n  - waiting for locator('[data-mobile-nav=\"fab\"],[data-mobile-nav=\"toggle\"]').or(getByRole('button', { name: /^(Open sidebar|打开侧边栏)$/ })).filter({ visible: true }).first().or(getByText('Memory benchmark synthetic opening.', { exact: true }).filter({ visible: true }).first()).or(getByRole('button', { name: /选择人物卡.*新开游玩|Select a Character Card.*New Play/ }).filter({ visible: true }).first()).first() to be visible\n\n    at openGame (/home/runner/work/dsh-tavern/dsh-tavern/scripts/memory-benchmark/browser.mjs:87:44)\n    at async Object.run (/home/runner/work/dsh-tavern/dsh-tavern/scripts/memory-benchmark/browser.mjs:169:11)\n    at async run (/home/runner/work/dsh-tavern/dsh-tavern/scripts/memory-benchmark/measure.mjs:47:17)\n    at async file:///home/runner/work/dsh-tavern/dsh-tavern/scripts/memory-benchmark/measure.mjs:61:18 {\n  name: 'TimeoutError'\n}\n\nNode.js v24.24.0\n\n+ actual - expected\n\n+ 'error'\n- 'complete'\n",
+  "revision": "774e2abca6f77bd1737ff53945c423249a92dea7",
+  "run": "50765382382",
+  "attempt": "1"
+}
