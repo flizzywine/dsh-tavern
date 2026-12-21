@@ -753,3 +753,8 @@ const pin = (): void => {
 ### G4 这一轮的方法论
 
 前三轮是「读代码找问题」，这一轮是「先量再改」：两次改动都是 profile 直接指出来的（113ms / 114ms 的具体函数），而不是推测。省下的三次提交（panel-exit 免拷贝、will-change 按需、ink glow）也都是因为**先量/先核实**才没做成——panel-exit 量出来的边际成本只有 5.9ms（省下的是「挂哪儿」那 3.7ms，不是「别拷贝」）；will-change 两处核实后确认都是承重件。
+
+### G5 剩下的两个观察（留给下一轮，没动手）
+
+1. **Live2D 头像在抽屉打开时仍在渲染**：profile 里 `texImage2D` 74ms、`readPixels`/`bufferData` 来自宿主自带的 `live2dcubismcore.min.js`（不是插件的 stage）。抽屉盖住了舞台，但头像的渲染循环是否随「被遮挡」停下，未确认——插件的 `skin-overlay-player` 已有 idle 24fps 降频（既有优化），宿主那只 Cubism 不在插件管辖内。要么找到宿主的暂停接口，要么认了。
+2. **`focus` 115-123ms ×2 归属宿主**：`focusWithoutRing` 在 React layout effect 里调原生 focus，浏览器原生 focus 会带一次布局/滚动。插件的 `focus-gesture-guard` 只拦「不是手势触发的文本聚焦」，宿主这次聚焦的目标不是文本框，规则不拦。动它会碰宿主无障碍语义，本轮不碰。
