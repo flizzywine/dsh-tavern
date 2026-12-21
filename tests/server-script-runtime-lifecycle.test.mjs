@@ -10,6 +10,8 @@ import {createTavernScriptDispatch} from '../tavern-plugin/lib/domain/tavern-scr
 import {registerTavernHttpRoutes} from '../tavern-plugin/lib/http/routes.js'
 import {createTemplateHandlers} from '../tavern-plugin/lib/rpc/template.js'
 import {createHelperHistoryAccess} from '../tavern-plugin/lib/domain/helper-history-access.js'
+import {createSessionResourceAccess} from '../tavern-plugin/lib/domain/session-resource-access.js'
+import {createSessionViewSync} from '../tavern-plugin/lib/domain/session-view-sync.js'
 import {createTavernScriptHostAdapter} from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
 import {HELPER_MESSAGE_FIELDS, projectTavernHelperContext, projectTavernHelperWindow, STORY_OPENING_WINDOW} from '../tavern-plugin/lib/domain/tavern-helper-context.js'
 import {createChatJournalStore} from '../tavern-plugin/lib/domain/chat-journal-store.js'
@@ -241,6 +243,74 @@ test('the card-script worker preserves response bytes, headers and empty status 
     bytes: [...binary], type: 'text/plain; charset=iso-8859-1',
     unicode: { text }, empty: [204, true, 0]
   })
+})
+
+test('the card-script worker applies view deltas and reads deferred worldbooks on demand', { timeout: 15_000 }, async t => {
+  const sessionId = 'fixture-session'
+  const requests = []
+  const worldbookReads = []
+  const reports = []
+  const synchronize = createSessionViewSync()
+  const resources = createSessionResourceAccess({ async read({ kind, revision }) {
+    worldbookReads.push(revision)
+    assert.equal(kind, 'worldbook')
+    return { name: 'Fixture book', entries: [{ uid: revision }] }
+  } })
+  let route, publish, revision = 1, sentDelta = false
+  registerTavernHttpRoutes({
+    ctx: { get: () => undefined }, str: String, runtimeReadiness: { ok: true },
+    exposeHandler: fn => { route = fn }, sessionResources: resources,
+    async dispatch(method, args) {
+      if (method === 'getSession') {
+        requests.push(args)
+        const view = {
+          chatId: 'fixture',
+          tavernHelper: {
+            chatId: 'fixture', messages: [], lifecycleRevision: 1, stateRevision: revision,
+            worldbook: { name: 'Fixture book', resourceAccess: resources.issue('fixture', revision, 'worldbook') }
+          },
+          tavernHelperScripts: [{ id: 'fixture', content: `
+            async function recordBook() {
+              const names = getWorldbookNames();
+              const book = await getWorldbook(names[0]);
+              await replaceVariables({uid: book[0].uid}, {type: 'chat'});
+            }
+            eventOn(tavern_events.GENERATION_ENDED, recordBook);
+            void replaceVariables({loaded: getWorldbookNames()}, {type: 'chat'});
+          ` }]
+        }
+        if (revision > 1) view.tavernHelper.messages = [{ message_id: 0, role: 'assistant', message: 'Generated' }]
+        const result = synchronize(sessionId, view, args.viewCursor, { revision })
+        sentDelta ||= result.viewDelta !== undefined
+        return result
+      }
+      if (method === 'claimTavernScriptWork') return { active: true, ready: args.ready, event: null }
+      if (method === 'updateTavernHelperVariables') reports.push(args.variables)
+      return {}
+    },
+  })
+  const executor = createServerScriptExecutor({
+    handle: route,
+    subscribeSignals: (_id, listener) => { publish = listener; return () => {} },
+    logger: { log(){}, warn(){}, error(){} },
+    spawn(file, args, options) {
+      return fork(file, args, { ...options, execArgv: ['--experimental-vm-modules'], env: { ...options.env, NODE_OPTIONS: process.env.NODE_OPTIONS } })
+    },
+  })
+  t.after(() => executor.dispose())
+  executor.demand(sessionId)
+  for (let attempt = 0; attempt < 100 && !reports.some(value => value.loaded); attempt++) await delay(50)
+  assert.deepEqual(reports.find(value => value.loaded)?.loaded, ['Fixture book'])
+  assert.deepEqual(worldbookReads, [], 'loading or listing names does not fetch entries')
+  assert.ok(requests.every(args => args.resourceSync === 1 && args.helperWorldbookSync === 1))
+
+  revision = 2
+  publish({ sessionId, kind: 'tavern-state', version: 2 })
+  for (let attempt = 0; attempt < 100 && !reports.some(value => value.uid); attempt++) await delay(50)
+  assert.ok(requests.some(args => typeof args.viewCursor === 'string'))
+  assert.equal(sentDelta, true)
+  assert.deepEqual(worldbookReads, [2])
+  assert.equal(reports.find(value => value.uid)?.uid, 2)
 })
 
 test('restricted card scripts synchronize a long save with bounded receipts and synchronous history reads', { timeout: 45_000 }, async t => {
