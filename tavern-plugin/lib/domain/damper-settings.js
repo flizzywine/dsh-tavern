@@ -1,5 +1,14 @@
 import {decisionConnections} from './model-slots.js'
-import { DAMPER_PROVIDERS, DAMPER_KEY_REFS, judgeCapabilitiesForProtocol, damperEndpointUrl, validateNarrativeDamperConfig } from './narrative-damper.js'
+import { DAMPER_PROVIDERS, DAMPER_KEY_REFS, judgeCapabilitiesForProtocol, damperEndpointUrl, validateNarrativeDamperConfig, normalizeDamperGameOverride, applyDamperGameOverride, DAMPER_GAME_OVERRIDE_KEYS } from './narrative-damper.js'
+
+// 这一局的开关存在它自己的插件数据里（随存档导出、分叉一起走），键名与命运之骰、剧情罗盘相同。
+export const DAMPER_GAME_DATA_OWNER = 'dsh-tavern-narrative-damper'
+
+const splitGameValues = values => {
+  const own = {}, shared = {}
+  for (const [key, value] of Object.entries(values || {})) (DAMPER_GAME_OVERRIDE_KEYS.includes(key) ? own : shared)[key] = value
+  return { own, shared }
+}
 
 /**
  * 宿主的决策模型设置管理连接和默认值，各插件独立选用。兼容旧 RPC 与插件接口，
@@ -7,8 +16,12 @@ import { DAMPER_PROVIDERS, DAMPER_KEY_REFS, judgeCapabilitiesForProtocol, damper
  *
  * 密钥只回 `{ configured, source, keyName }`：明文在宿主安全存储里，设置文件与
  * 任何返回给浏览器的结构都不含它。
+ *
+ * 「启用」按对局记忆：`readGame` / `updateGame` 读写某一局自己的覆盖值，没有记录过的
+ * 对局跟随全局 `enabled`；模型连接和其余裁定参数仍然全档共享。
  */
-export function createDamperSettings({ readTavernSettings, updateTavernSettings, damper, str = value => String(value ?? '') } = {}) {
+export function createDamperSettings({ readTavernSettings, updateTavernSettings, damper, pluginData = null, chatIdOfSession = null,
+  gameDataOwner = DAMPER_GAME_DATA_OWNER, str = value => String(value ?? '') } = {}) {
   if (typeof readTavernSettings !== 'function') throw new TypeError('叙事阻尼器设置需要 readTavernSettings')
   if (typeof updateTavernSettings !== 'function') throw new TypeError('叙事阻尼器设置需要 updateTavernSettings')
 
@@ -25,10 +38,46 @@ export function createDamperSettings({ readTavernSettings, updateTavernSettings,
     }
   }
 
+  async function readGame(chatId) {
+    if (!pluginData || !str(chatId)) return null
+    const record = await pluginData.readGame({ chatId: str(chatId), owner: gameDataOwner }).catch(() => null)
+    const values = normalizeDamperGameOverride(record?.config)
+    return Object.keys(values).length ? values : null
+  }
+
+  async function updateGame(chatId, { values, reset = false } = {}) {
+    if (!pluginData || !str(chatId)) throw new Error('叙事阻尼器服务未就绪')
+    if (!reset && (!values || typeof values !== 'object' || Array.isArray(values))) throw new Error('叙事阻尼器本局设置无效')
+    let next = {}
+    if (!reset) {
+      next = { ...(await readGame(chatId) || {}) }
+      for (const [key, value] of Object.entries(values)) {
+        if (typeof value !== 'boolean') throw new Error('本局开关须为布尔值')
+        next[key] = value
+      }
+      next = normalizeDamperGameOverride(next)
+    }
+    await pluginData.saveGame({ chatId: str(chatId), owner: gameDataOwner, data: Object.keys(next).length ? { config: next } : null })
+    return Object.keys(next).length ? next : null
+  }
+
+  async function gameView(chatId) {
+    const values = await readGame(chatId)
+    const global = (await readTavernSettings()).narrativeDamper
+    return { config: applyDamperGameOverride(global, values), game: { values, defaultEnabled: global?.enabled === true } }
+  }
+
   return Object.freeze({
-    async read({catalog,usage} = {}) {
+    readGame, updateGame,
+
+    // 带 chatId 时返回这一局生效的配置，以及它自己的覆盖值（没有则为 null）。
+    async read({catalog,usage,chatId} = {}) {
       const settings = await readTavernSettings()
-      if (!catalog && !usage) return settingsView(settings.narrativeDamper)
+      if (!catalog && !usage) {
+        if (!chatId) return settingsView(settings.narrativeDamper)
+        const view = await gameView(chatId)
+        return { ...await settingsView(view.config), game: view.game }
+      }
       const selections = settings.modModels?.['dsh.core'] || {}
       if (usage) {
         const {provider,model} = settings.narrativeDamper
@@ -49,6 +98,15 @@ export function createDamperSettings({ readTavernSettings, updateTavernSettings,
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('叙事阻尼器设置补丁无效')
       const updated = await updateTavernSettings({ narrativeDamper: patch })
       return settingsView(updated.narrativeDamper)
+    },
+
+    // 只改这一局：开关落到对局数据，其余字段照旧写全局；返回这一局生效的完整视图。
+    async updateGameConfig(chatId, { values = {}, reset = false } = {}) {
+      const { own, shared } = splitGameValues(values)
+      const saved = await updateGame(chatId, { values: own, reset })
+      const sharedView = Object.keys(shared).length ? await this.update(shared) : null
+      const view = await gameView(chatId)
+      return { ...(sharedView || await settingsView(view.config)), config: view.config, game: view.game, saved }
     },
 
     async setKey({ provider, value } = {}) {

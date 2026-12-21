@@ -305,8 +305,9 @@ const TND_HELP = {
   ].join('\n')
 }
 
-function TndPanel({ ui }) {
-  const [state, setState] = useState({ loading: true, busy: false, config: null, error: '', notice: '' })
+function TndPanel({ ui, gameId }) {
+  // game 为 null：面板没挂在某一局下（或宿主只支持全局），开关写全局；否则是这一局自己的覆盖值。
+  const [state, setState] = useState({ loading: true, busy: false, config: null, game: null, error: '', notice: '' })
   const [overviewHelpOpen, setOverviewHelpOpen] = useState(false)
   const overviewHelpRef = React.useRef(null)
   const mounted = React.useRef(true)
@@ -323,28 +324,28 @@ function TndPanel({ ui }) {
 
   useEffect(() => {
     mounted.current = true
-    tndCall(ui, 'narrative-damper:read').then(result => {
+    setState(current => ({ ...current, loading: true, game: null }))
+    tndCall(ui, 'narrative-damper:read', { gameId }).then(result => {
       if (!mounted.current) return
-      if (!result || !result.config) { setState(current => ({ ...current, loading: false, error: (globalThis.__dshTavernT?.("narrativeDamperPanel.75c214d2") ?? "读不到叙事阻尼器设置") })); return }
+      if (!result || !result.config) { setState(current => ({ ...current, loading: false, error: (globalThis.__dshTavernT?.("narrativeDamperPanel.75c214d2") ?? "读不到叙事阻尼器设置"), game: null })); return }
       setState(current => ({
-        ...current, loading: false, config: result.config, error: ''
+        ...current, loading: false, config: result.config, game: result.game || null, error: ''
       }))
     }, error => {
-      if (mounted.current) setState(current => ({ ...current, loading: false, error: String((error && error.message) || error) }))
+      if (mounted.current) setState(current => ({ ...current, loading: false, game: null, error: String((error && error.message) || error) }))
     })
     return () => {
       mounted.current = false
       if (toastTimer.current) clearTimeout(toastTimer.current)
     }
-  }, [])
+  }, [gameId])
 
-  async function savePatch(patch) {
-    if (state.loading || state.busy || !state.config || !patch || !Object.keys(patch).length) return
+  async function runSave(args) {
     setState(current => ({ ...current, busy: true, error: '', notice: '' }))
     try {
-      const result = await tndCall(ui, 'narrative-damper:update', { values: patch })
+      const result = await tndCall(ui, 'narrative-damper:update', { gameId, ...args })
       setState(current => ({
-        ...current, busy: false, config: result?.config || current.config, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")
+        ...current, busy: false, config: result?.config || current.config, game: result?.game || null, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")
       }))
       flashNotice((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
       // 在对话楼层显示裁定结果 这一项就在这批开关里：让楼层的显示偏好立刻重读。
@@ -354,9 +355,21 @@ function TndPanel({ ui }) {
     }
   }
 
+  async function savePatch(patch) {
+    if (state.loading || state.busy || !state.config || !patch || !Object.keys(patch).length) return
+    return runSave({ values: patch })
+  }
+
   const config = state.config
   const disabled = state.loading || state.busy || !config
   const enabled = Boolean(config && config.enabled === true)
+  const ownEnabled = state.game && state.game.values && typeof state.game.values.enabled === 'boolean' ? state.game.values.enabled : null
+  const defaultLabel = state.game && state.game.defaultEnabled === true
+    ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启")
+    : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")
+  // 只换了面板所在的对话：等新对话的配置读完再画，免得拿上一局的开关给这一局保存。
+  if (state.loading && config) return h('div', { className: 'tnd-root tnd-workbench', 'aria-busy': true },
+    h('div', { className: 'tnd-section' }, h('p', { className: 'tnd-empty', role: 'status' }, (globalThis.__dshTavernT?.("narrativeDamperPanel.79fee0de") ?? "正在读取叙事阻尼器设置…"))))
 
   const topHead = h('div', { className: 'tnd-wb-top' },
     h('div', { className: 'tnd-wb-head' },
@@ -371,6 +384,15 @@ function TndPanel({ ui }) {
           onChange: value => { void savePatch({ enabled: value }) }
         }),
         h('span', null, config ? (enabled ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")) : (state.error ? (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败") : (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))))),
+    state.game ? h('div', { className: 'tnd-hint', role: 'status' },
+      ownEnabled === null
+        ? (globalThis.__dshTavernT?.("narrativeDamperPanel.a5879177") ?? "跟随全局默认（{p0}）· 切换后只记住本局").replace('{p0}', defaultLabel)
+        : [
+          (globalThis.__dshTavernT?.("narrativeDamperPanel.e80a7899") ?? "仅本局生效 · 全局默认：{p0}").replace('{p0}', defaultLabel),
+          ' ',
+          h('button', { type: 'button', className: 'tnd-btn', disabled, onClick: () => { void runSave({ reset: true }) } },
+            (globalThis.__dshTavernT?.("narrativeDamperPanel.8b205637") ?? "跟随全局默认")),
+        ]) : null,
     overviewHelpOpen ? tndHelpPop((globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), TND_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null)
 
   if (!config) {
@@ -516,6 +538,7 @@ function TndPanel({ ui }) {
             onCommit: value => { void savePatch({ preamble: value }) }
           }))),
 
-      h('div', { className: 'tnd-hint' }, (globalThis.__dshTavernT?.("common.4d88a9b1") ?? "以上改动即时生效并自动保存，无需手动提交；面板重新打开或切换对话都会保留。"))),
+      h('div', { className: 'tnd-hint' }, (globalThis.__dshTavernT?.("common.4d88a9b1") ?? "以上改动即时生效并自动保存，无需手动提交；面板重新打开或切换对话都会保留。")),
+      state.game ? h('div', { className: 'tnd-hint' }, (globalThis.__dshTavernT?.("narrativeDamperPanel.3c5b504e") ?? "开关只对本局生效；判定模式、阈值等其余设置由所有存档共用。")) : null),
     toast)
 }

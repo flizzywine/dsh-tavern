@@ -322,3 +322,194 @@ test('面板真的会把改动写给宿主：开关、阈值各走一次调用�
   // 卸载放在这里：全局 window/document 的还原在 t.after 里，晚一步 React 就找不到 window.event。
   await act(async () => { root.unmount() })
 })
+
+// 这一局自己的开关：存在对局的插件数据里，读写都按 chatId 隔离。
+function memoryPluginData() {
+  const games = new Map()
+  return {
+    games,
+    async readGame({ chatId, owner }) { return games.get(`${owner}:${chatId}`) || null },
+    async saveGame({ chatId, owner, data }) { data === null ? games.delete(`${owner}:${chatId}`) : games.set(`${owner}:${chatId}`, structuredClone(data)) }
+  }
+}
+
+test('设置服务：开关按对局记忆，没记录过的对局跟随全局，模型与裁定参数全档共享', async () => {
+  let doc = applyTavernSettingsPatch({}, { narrativeDamper: { enabled: true, mode: 'balanced' } })
+  const pluginData = memoryPluginData()
+  const { damper } = memoryCredentials({ DSH_TAVERN_DAMPER_GEMINI: 'test-key' })
+  const service = createDamperSettings({
+    readTavernSettings: async () => presentTavernSettings(doc, {}),
+    updateTavernSettings: async patch => { doc = applyTavernSettingsPatch(doc, patch); return presentTavernSettings(doc, {}) },
+    damper, pluginData
+  })
+
+  // 老存档没记录过：跟随全局默认（这里是开）
+  const legacy = await service.read({ chatId: 'chat-old' })
+  assert.equal(legacy.config.enabled, true)
+  assert.equal(legacy.game.values, null)
+  assert.equal(legacy.game.defaultEnabled, true)
+
+  // 在新存档 A 关掉：只写 A 的对局数据，全局不变
+  const off = await service.updateGameConfig('chat-a', { values: { enabled: false } })
+  assert.equal(off.config.enabled, false)
+  assert.deepEqual(off.game.values, { enabled: false })
+  assert.equal(off.credential.configured, true)
+  assert.equal((await readGlobal(doc)).enabled, true)
+  assert.equal((await service.read({ chatId: 'chat-b' })).config.enabled, true)
+
+  // A 里改阻尼模式：不是对局字段，照旧写全局，所有存档共用
+  const strict = await service.updateGameConfig('chat-a', { values: { mode: 'strict' } })
+  assert.equal(strict.config.mode, 'strict')
+  assert.equal(strict.config.enabled, false)
+  assert.equal((await service.read({ chatId: 'chat-b' })).config.mode, 'strict')
+
+  // 同一局的开关按 chatId 隔离：B 打开、A 保持关闭
+  await service.updateGameConfig('chat-b', { values: { enabled: true } })
+  assert.deepEqual(await service.readGame('chat-a'), { enabled: false })
+  assert.deepEqual(await service.readGame('chat-b'), { enabled: true })
+  assert.equal(await service.readGame('chat-none'), null)
+
+  // 恢复跟随全局：记录清掉后回到全局值
+  const reset = await service.updateGameConfig('chat-a', { reset: true })
+  assert.equal(reset.game.values, null)
+  assert.equal(reset.config.enabled, true)
+  assert.equal(await service.readGame('chat-a'), null)
+
+  await assert.rejects(service.updateGameConfig('chat-a', { values: { enabled: 'yes' } }), /本局开关须为布尔值/)
+  async function readGlobal(current) { return presentTavernSettings(current, {}).narrativeDamper }
+})
+
+test('插件接口：本局开关读写当前对局，不动全局，也不动别的对局', async () => {
+  const pluginData = memoryPluginData()
+  let doc = applyTavernSettingsPatch({}, { narrativeDamper: { enabled: false } })
+  const { damper } = memoryCredentials()
+  const service = createDamperSettings({
+    readTavernSettings: async () => presentTavernSettings(doc, {}),
+    updateTavernSettings: async patch => { doc = applyTavernSettingsPatch(doc, patch); return presentTavernSettings(doc, {}) },
+    damper, pluginData
+  })
+  const api = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    damperSettings: service,
+    resolveGame: async gameId => (gameId === 'g-a' ? { chatId: 'chat-a' } : gameId === 'g-b' ? { chatId: 'chat-b' } : null)
+  })
+  assert.equal(api.capabilities.damperGameConfig, 1)
+
+  // 真实接法：方法要在插件自己的 fiber 里调用，owner 才有名字。
+  const fiber = createPluginFiber(PLUGIN_NAME, api.service)
+  fiber.settle(applyDamperPlugin(fiber.ctx))
+  const tavern = fiber.ctx.tavern
+  await tavern.updateDamperGameConfig({ gameId: 'g-a', values: { enabled: true } })
+  const readA = await tavern.readDamperGameConfig({ gameId: 'g-a' })
+  assert.equal(readA.config.enabled, true)
+  assert.equal((await tavern.readDamperGameConfig({ gameId: 'g-b' })).config.enabled, false)
+  assert.equal((await tavern.readDamperSettings()).config.enabled, false)
+  await assert.rejects(tavern.readDamperGameConfig({ gameId: 'g-none' }), /这一局不存在/)
+  await assert.rejects(tavern.updateDamperGameConfig({ gameId: undefined }), /gameId 必须是非空字符串/)
+})
+
+test('宿主半带着 gameId 时走本局接口，老宿主照旧读写全局', async () => {
+  const calls = []
+  const config = { ...defaultNarrativeDamperConfig(), enabled: false }
+  const view = extra => ({ config, credential: {}, ...extra })
+  const api = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    damperSettings: {
+      read: async ({ chatId } = {}) => { calls.push([chatId ? 'readGame' : 'read', chatId]); return view(chatId ? { game: { values: { enabled: true }, defaultEnabled: false } } : {}) },
+      update: async patch => { calls.push(['update', patch]); return view({}) },
+      updateGameConfig: async (chatId, input) => { calls.push(['updateGame', chatId, input]); return view({ game: { values: input.values, defaultEnabled: false } }) }
+    },
+    resolveGame: async gameId => (gameId === 'g1' ? { chatId: 'chat-1' } : null)
+  })
+  const fiber = createPluginFiber(PLUGIN_NAME, api.service)
+  fiber.settle(applyDamperPlugin(fiber.ctx))
+
+  const game = await api.callHandler('narrative-damper:read', { gameId: 'g1' })
+  assert.equal(game.game.values.enabled, true)
+  assert.deepEqual(calls.at(-1), ['readGame', 'chat-1'])
+  await api.callHandler('narrative-damper:update', { gameId: 'g1', values: { enabled: false } })
+  assert.deepEqual(calls.at(-1), ['updateGame', 'chat-1', { values: { enabled: false }, reset: false }])
+  await api.callHandler('narrative-damper:update', { gameId: 'g1', reset: true })
+  assert.deepEqual(calls.at(-1), ['updateGame', 'chat-1', { values: undefined, reset: true }])
+
+  // 不是游玩对话（没有这一局）：读写退回全局，面板照常可用
+  await api.callHandler('narrative-damper:read', { gameId: 'g-writing' })
+  assert.deepEqual(calls.at(-1), ['read', undefined])
+  await api.callHandler('narrative-damper:update', { values: { enabled: true } })
+  assert.deepEqual(calls.at(-1), ['update', { enabled: true }])
+  assert.equal((await api.callHandler('narrative-damper:read', {})).game, undefined)
+})
+
+test('面板挂在一局下：开关只写本局，标出与全局默认的关系，可恢复跟随默认', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const exported = await loadPanelModule(t)
+  const calls = []
+  const global = { ...defaultNarrativeDamperConfig(), enabled: true }
+  const games = new Map()
+  const ui = {
+    apiVersion: 10,
+    components: {},
+    async callHost(name, args) {
+      calls.push([name, args])
+      const key = `g:${args.gameId}`
+      if (name === 'narrative-damper:read') return { config: { ...global, ...(games.get(key) || {}) }, credential: {}, game: { values: games.get(key) || null, defaultEnabled: true } }
+      const own = {}
+      for (const [field, value] of Object.entries(args.values || {})) if (field === 'enabled') own[field] = value
+      args.reset ? games.delete(key) : games.set(key, { ...(games.get(key) || {}), ...own })
+      return { config: { ...global, ...(games.get(key) || {}) }, credential: {}, game: { values: games.get(key) || null, defaultEnabled: true } }
+    }
+  }
+  const plain = value => JSON.parse(JSON.stringify(value === undefined ? null : value))
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+  const switchOf = label => host.querySelector(`[role="switch"][aria-label="${label}"]`)
+
+  await act(async () => { root.render(React.createElement(exported.TndPanel, { ui, gameId: 'g1' })) })
+  assert.deepEqual(plain(calls[0]), ['narrative-damper:read', { gameId: 'g1' }])
+  assert.match(host.textContent, /跟随全局默认（已开启）/)
+  // 老存档跟着全局开着：在 B 这一局关掉，只发给宿主「本局关闭」
+  await act(async () => { switchOf('启用叙事阻尼器').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.deepEqual(plain(calls.at(-1)), ['narrative-damper:update', { gameId: 'g1', values: { enabled: false } }])
+  assert.equal(switchOf('启用叙事阻尼器').getAttribute('aria-checked'), 'false')
+  assert.match(host.textContent, /仅本局生效 · 全局默认：已开启/)
+  assert.match(host.textContent, /开关只对本局生效/)
+  assert.equal(games.size, 1)
+  assert.equal(global.enabled, true)
+
+  // 切到 A 这一局：A 没记录过，显示跟随全局（开），不带上 B 的状态
+  await act(async () => { root.render(React.createElement(exported.TndPanel, { ui, gameId: 'g2' })) })
+  await act(async () => { root.render(React.createElement(exported.TndPanel, { ui, gameId: 'g2' })) })
+  assert.deepEqual(plain(calls.at(-1)), ['narrative-damper:read', { gameId: 'g2' }])
+  assert.equal(switchOf('启用叙事阻尼器').getAttribute('aria-checked'), 'true')
+  assert.match(host.textContent, /跟随全局默认（已开启）/)
+  assert.doesNotMatch(host.textContent, /仅本局生效/)
+
+  // 回到 B 仍是关闭；点「跟随全局默认」清掉本局记录
+  await act(async () => { root.render(React.createElement(exported.TndPanel, { ui, gameId: 'g1' })) })
+  await act(async () => { root.render(React.createElement(exported.TndPanel, { ui, gameId: 'g1' })) })
+  assert.equal(switchOf('启用叙事阻尼器').getAttribute('aria-checked'), 'false')
+  const resetButton = [...host.querySelectorAll('button')].find(button => button.textContent === '跟随全局默认')
+  assert.ok(resetButton, '单独设置过的对局应当能恢复跟随默认')
+  await act(async () => { resetButton.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.deepEqual(plain(calls.at(-1)), ['narrative-damper:update', { gameId: 'g1', reset: true }])
+  assert.equal(switchOf('启用叙事阻尼器').getAttribute('aria-checked'), 'true')
+  assert.equal(games.size, 0)
+
+  await act(async () => { root.unmount() })
+})

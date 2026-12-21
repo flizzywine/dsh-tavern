@@ -28,6 +28,11 @@ API Key 存在宿主安全凭据库，不写进设置文件；面板只拿到 `{
 | --- | --- | --- |
 | `narrative-damper:read` | `tavern.readDamperSettings()` | 配置 + 凭据状态（不含明文） |
 | `narrative-damper:update` | `tavern.updateDamperSettings({ patch })` | 只发改动字段，校验在宿主 |
+
+面板带 `gameId`（挂在某一局下）时改走本局接口：`read` 是 `tavern.readDamperGameConfig({ gameId })`，
+`update` 是 `tavern.updateDamperGameConfig({ gameId, values, reset })`。「启用」只落在这一局，
+没记录过的对局跟随全局 `enabled`，面板里可以「跟随全局默认」清掉本局记录；模型连接和其余裁定参数仍然写全局。
+老宿主没有本局接口时照旧读写全局。
 | `narrative-damper:set-key` | `tavern.setDamperKey({ provider, value })` | `value: null` 清除；环境变量名转键名引用 |
 | `narrative-damper:test` | `tavern.testDamperConnection({ config })` | 真发一次决策请求 |
 

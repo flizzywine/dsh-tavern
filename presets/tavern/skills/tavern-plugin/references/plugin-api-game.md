@@ -738,6 +738,24 @@ const probe = await ctx.tavern.testDamperConnection({})
 
 宿主接口缺失时调用抛 `TAVERN_PLUGIN_NOT_FOUND`；`decisionJudge` 仍可单独使用。
 
+### 本局开关（`capabilities.damperGameConfig === 1`）
+
+「启用」按对局记忆，和命运之骰、剧情罗盘一致：某一局打开不影响别的对局。模型连接、密钥和
+其余裁定参数仍然全档共用，走上面的 `readDamperSettings` / `updateDamperSettings`。
+没有记录过的对局跟随全局 `enabled`。
+
+```js
+// 这一局生效的配置；game.values 是它自己的覆盖值（null = 跟随全局默认）
+const { config, game } = await ctx.tavern.readDamperGameConfig({ gameId })
+// game => { values: { enabled: true } | null, defaultEnabled: false }
+
+// 只改这一局的开关；reset: true 清掉本局记录，回到跟随全局默认
+const saved = await ctx.tavern.updateDamperGameConfig({ gameId, values: { enabled: true } })
+await ctx.tavern.updateDamperGameConfig({ gameId, reset: true })
+```
+
+`gameId` 不是游玩对话时抛 `TAVERN_PLUGIN_NOT_FOUND`。
+
 ## 叙事阻尼器回合联动（`capabilities.narrativeDamper === 1`）
 
 当 `ctx.tavern.capabilities?.narrativeDamper === 1` 时，插件可参与阻尼器的单轮判定与真骰配额联动：
