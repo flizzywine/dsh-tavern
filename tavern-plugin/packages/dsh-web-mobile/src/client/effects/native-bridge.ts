@@ -55,6 +55,17 @@ export function triggerNativeHaptic(kind: string): void {
   }
 }
 
+/** 抽屉开合触感与点击触感的同拍去重窗口（ms）。点会话到抽屉真正收起要等导航
+ *  落地 + drawer-close 的 280ms 收场动画，都在这个窗口内；点开关按钮则是同帧落地。 */
+const DRAWER_THRESHOLD_DEDUPE_MS = 1000
+
+/** 一次触摸一拍：点击类触感（press/tap/toggle）之后，抽屉开合是这次点按的后续
+ *  副作用，不再补第二记 threshold；只有没有点击触感的手势滑动才由抽屉标记变化
+ *  触发过线触感。 */
+export function shouldFireDrawerThreshold(lastInteractionHapticAt: number, now: number): boolean {
+  return now - lastInteractionHapticAt >= DRAWER_THRESHOLD_DEDUPE_MS
+}
+
 /** 触发原生完成仪式（先轻后重双震 + 柔和完成音，原生侧 5s 去重）。 */
 export function triggerNativeFinished(dedupeKey: string): void {
   try {
@@ -184,6 +195,13 @@ export function installNativeBridge(ctx: ClientContext): void {
       // 滚动容器，别的一律不读布局——原来每一层都读 scrollHeight/clientHeight/
       // scrollWidth/clientWidth（6 层 = 24 次布局读），整棵树的首次布局被这次点按
       // 逼出来。样式读不触发布局，布局读只留给真正的滚动容器。
+      //    一次触摸一拍：点击类触感记下时刻，抽屉标记变化触发的 threshold 在同拍
+      //    窗口内让位（点会话 → 导航落地 → 收抽屉，点开关 → 开抽屉）。
+      let lastInteractionHapticAt = -Infinity
+      const fireInteractionHaptic = (kind: string): void => {
+        lastInteractionHapticAt = performance.now()
+        triggerNativeHaptic(kind)
+      }
       const SCROLLABLE_ANCESTOR_LIMIT = 12
       const inScrollableAncestor = (target: Element): boolean => {
         let node: Element | null = target
@@ -211,9 +229,12 @@ export function installNativeBridge(ctx: ClientContext): void {
         if (inScrollableAncestor(interactive)) return
         pressHapticFired = true
         pressHapticAt = performance.now()
-        triggerNativeHaptic('press')
+        fireInteractionHaptic('press')
       }
       const onClick = (event: MouseEvent): void => {
+        // drawer-close 等桥接会把一次点击重放成 detail=0 的合成 click 来完成导航；
+        // 那不是新的一次触摸，再给一记 tap 就是一次点按震两下。
+        if (!event.isTrusted) return
         const target = event.target instanceof Element ? event.target : null
         if (target === null) return
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
@@ -227,7 +248,7 @@ export function installNativeBridge(ctx: ClientContext): void {
           }
           pressHapticFired = false
           pressHapticAt = 0
-          triggerNativeHaptic('tap')
+          fireInteractionHaptic('tap')
         }
       }
       const onPointerCancel = (): void => {
@@ -238,7 +259,7 @@ export function installNativeBridge(ctx: ClientContext): void {
         const target = event.target instanceof Element ? event.target : null
         if (target === null) return
         if (target.matches('input[type="checkbox"], input[type="radio"], select') || target.closest('[role="switch"]')) {
-          triggerNativeHaptic('toggle')
+          fireInteractionHaptic('toggle')
         }
       }
       const RANGE_HAPTIC_MIN_INTERVAL_MS = 65
@@ -270,6 +291,7 @@ export function installNativeBridge(ctx: ClientContext): void {
       const drawerObserver = new MutationObserver((records) => {
         for (const r of records) {
           if (r.type === 'attributes' && r.attributeName === 'data-mobile-nav-drawer-open') {
+            if (!shouldFireDrawerThreshold(lastInteractionHapticAt, performance.now())) return
             triggerNativeHaptic('threshold')
             break
           }

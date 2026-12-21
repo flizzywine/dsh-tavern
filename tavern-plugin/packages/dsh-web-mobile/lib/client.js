@@ -9203,6 +9203,10 @@ function triggerNativeHaptic(kind) {
   } catch {
   }
 }
+var DRAWER_THRESHOLD_DEDUPE_MS = 1e3;
+function shouldFireDrawerThreshold(lastInteractionHapticAt, now) {
+  return now - lastInteractionHapticAt >= DRAWER_THRESHOLD_DEDUPE_MS;
+}
 function computeHorizontalEdgeFade(scrollLeft, clientWidth, scrollWidth) {
   if (scrollWidth <= clientWidth + 2) return "";
   const leftHidden = scrollLeft > 2;
@@ -9291,6 +9295,11 @@ function installNativeBridge(ctx) {
         if (typeof unsub === "function") cleanups.push(unsub);
       }
       const PRESSABLE_SELECTOR = 'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href], summary';
+      let lastInteractionHapticAt = -Infinity;
+      const fireInteractionHaptic = (kind) => {
+        lastInteractionHapticAt = performance.now();
+        triggerNativeHaptic(kind);
+      };
       const SCROLLABLE_ANCESTOR_LIMIT = 12;
       const inScrollableAncestor = (target) => {
         let node = target;
@@ -9318,9 +9327,10 @@ function installNativeBridge(ctx) {
         if (inScrollableAncestor(interactive)) return;
         pressHapticFired = true;
         pressHapticAt = performance.now();
-        triggerNativeHaptic("press");
+        fireInteractionHaptic("press");
       };
       const onClick = (event) => {
+        if (!event.isTrusted) return;
         const target = event.target instanceof Element ? event.target : null;
         if (target === null) return;
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
@@ -9333,7 +9343,7 @@ function installNativeBridge(ctx) {
           }
           pressHapticFired = false;
           pressHapticAt = 0;
-          triggerNativeHaptic("tap");
+          fireInteractionHaptic("tap");
         }
       };
       const onPointerCancel = () => {
@@ -9344,7 +9354,7 @@ function installNativeBridge(ctx) {
         const target = event.target instanceof Element ? event.target : null;
         if (target === null) return;
         if (target.matches('input[type="checkbox"], input[type="radio"], select') || target.closest('[role="switch"]')) {
-          triggerNativeHaptic("toggle");
+          fireInteractionHaptic("toggle");
         }
       };
       const RANGE_HAPTIC_MIN_INTERVAL_MS = 65;
@@ -9374,6 +9384,7 @@ function installNativeBridge(ctx) {
       const drawerObserver = new MutationObserver((records) => {
         for (const r of records) {
           if (r.type === "attributes" && r.attributeName === "data-mobile-nav-drawer-open") {
+            if (!shouldFireDrawerThreshold(lastInteractionHapticAt, performance.now())) return;
             triggerNativeHaptic("threshold");
             break;
           }

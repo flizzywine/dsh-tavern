@@ -161,6 +161,29 @@ test('触感：按下即给，且覆盖会话行等此前没有触感的控件',
   assert.ok(/pressHapticFired/.test(nativeBridge), '未做「一次触摸一拍」的去重')
 })
 
+test('触感：点会话只震一下（重放的合成 click 不补 tap，抽屉 threshold 与点击同拍去重）', async () => {
+  assert.match(nativeBridge, /if \(!event\.isTrusted\) return/, '未忽略桥接重放的合成 click')
+  assert.match(nativeBridge, /fireInteractionHaptic\('press'\)/, 'pointerdown 的 press 未记入点击触感时刻')
+  assert.match(nativeBridge, /fireInteractionHaptic\('tap'\)/, 'click 的 tap 未记入点击触感时刻')
+  assert.match(
+    nativeBridge,
+    /shouldFireDrawerThreshold\(lastInteractionHapticAt, performance\.now\(\)\)/,
+    '抽屉 threshold 未与点击触感去重',
+  )
+
+  // 从构建产物取出判定函数实跑窗口边界：窗口内（点会话 → 导航落地 → 280ms
+  // 收场动画 → 抽屉标记变化）不再补第二记，窗口外（纯手势滑动）仍给过线触感。
+  const built = await read('lib/client.js')
+  const fn = built.match(/function shouldFireDrawerThreshold\([^)]*\)\s*\{[\s\S]*?\n\}/)
+  assert.ok(fn, '构建产物缺少 shouldFireDrawerThreshold')
+  const windowMs = Number(built.match(/var DRAWER_THRESHOLD_DEDUPE_MS = ([^;]+);/)?.[1])
+  assert.ok(Number.isFinite(windowMs) && windowMs > 0, '构建产物缺少去重窗口常量')
+  const shouldFire = new Function('DRAWER_THRESHOLD_DEDUPE_MS', `${fn[0]}\nreturn shouldFireDrawerThreshold`)(windowMs)
+  assert.equal(shouldFire(1000, 1320), false, '点会话后约 320ms 抽屉收起不应再补 threshold')
+  assert.equal(shouldFire(1000, 1000 + windowMs - 1), false, '窗口内不应补 threshold')
+  assert.equal(shouldFire(1000, 1000 + windowMs), true, '窗口外的抽屉开合仍应给过线触感')
+})
+
 test('触控热区：抽屉行操作键与折叠三角达到可点尺寸', async () => {
   // 手机 + 平板竖屏：行内操作键 40×40
   assert.ok(
