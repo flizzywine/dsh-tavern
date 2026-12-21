@@ -1,11 +1,11 @@
 {
-  "versionCode": 18,
-  "versionName": "v3.7-rc2",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc2.apk",
-  "sha256": "738edadf0150f0c646923c328a4147ed86dbdad087884794165964dd3e5fd727",
-  "size": 559128002,
+  "versionCode": 19,
+  "versionName": "v3.7-rc3",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc3.apk",
+  "sha256": "3909a8594a4f49059a239cf0a86444b0576615a87e107ec188553dd3ec2daa4d",
+  "size": 563867210,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "基于 v3.7 最新版本：优化 DSH 0.3 运行时在 APK 下的启动缓存、冗余插件与 WebView 渲染热路径；为 DSH 原生卡按需隔离 ST 兼容层并优化虚拟 DOM 滚动；修复移动端顶栏标签裁切、+ 按钮右飘与非激活图标隐藏问题，新增右栏多标签下拉总览；兼容 OPPO/ColorOS 线性马达探测并支持流式微震手动覆写",
+  "notes": "基于 v3.7 最新版本：性能基准新增服务端耗时日志 nodeLog，修正基准的阶段统计口径、PSS 合计与模型时间线；修复临时 CLI 数据目录安装改写源码目录安装标记的问题",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
