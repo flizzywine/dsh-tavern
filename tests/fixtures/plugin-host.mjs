@@ -117,7 +117,10 @@ export async function createPluginHost({ withTools = false, composition, config,
           disposers.push(stop)
           return () => { const at = disposers.indexOf(stop); if (at >= 0) { disposers.splice(at, 1); stop() } }
         },
-        on: name => events.add(name),
+        on(name) {
+          events.add(name)
+          return () => events.delete(name)
+        },
         provide(name,value) {services.set(name,value);return () => {if(services.get(name)===value)services.delete(name)}}
       }
       await apply(ctx)
