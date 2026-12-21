@@ -85,7 +85,7 @@ test('planWorldBookBatchLayoutMove：同栏调序仅改 order（不破坏继承�
   assert.ok(reorder.prefix[0].order < reorder.prefix[1].order && reorder.prefix[1].order < reorder.prefix[2].order)
 })
 
-test('真实浏览器（桌面 + 移动端）：世界书详情页批量调整双栏大窗口（含禁用常驻、锁定动态、勾选穿梭、显式写入、撤销、拖拽与持久化）', async t => {
+async function openBatchBook(t) {
   let doc = {
     name: '双栏测试书',
     entries: {
@@ -98,7 +98,7 @@ test('真实浏览器（桌面 + 移动端）：世界书详情页批量调整�
       6: { uid: 6, comment: '[mvu_update] 变量更新', content: '后台规则', constant: true, disable: false, order: 70, position: 0, extensions: {} }
     }
   }
-  let revision = 1
+  let revision = 1, rejectNext = ''
   const source = { kind: 'standalone', path: 'worldbooks/batch.json' }
   const record = () => ({ source, view: inspectWorldBookDocument(doc), revision: String(revision), globalEnabled: false })
   const css = await readFile(new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url), 'utf8') + '\n' +
@@ -131,6 +131,11 @@ test('真实浏览器（桌面 + 移动端）：世界书详情页批量调整�
     if (method === 'getWorldBook') return answer(args.ifRevision === String(revision) ? { unchanged: true } : record())
     if (method === 'getWorldBookAssociations') return answer({ associations: { cards: [], boundCards: [], conflict: false } })
     if (method === 'updateWorldBook') {
+      if (rejectNext) {
+        const errorCode = rejectNext
+        rejectNext = ''
+        return answer({ ok: false, errorCode, error: '保存失败' })
+      }
       doc = updateWorldBookDocument(doc, args.update).document
       revision++
       return answer(record())
@@ -146,6 +151,81 @@ test('真实浏览器（桌面 + 移动端）：世界书详情页批量调整�
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error))
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
+  return { page, pageErrors, saved: () => doc, reject: code => { rejectNext = code } }
+}
+
+test('批量保存：移动和撤销失败都保留原状态，重试只记一次', async t => {
+  const { page, pageErrors, saved, reject } = await openBatchBook(t)
+  await page.locator('button.dsh-wbd-batch-btn').click()
+  const modal = page.locator('.dsh-wbb-modal')
+  const prefixCol = modal.locator('.dsh-wbb-col[data-zone="prefix"]')
+  const prefixNames = () => prefixCol.locator('.dsh-wbb-name').allInnerTexts()
+  const selected = ['世界观', '禁用常驻设定'].map(name => prefixCol.getByRole('checkbox', { name: '选择「' + name + '」' }))
+  for (const item of selected) await item.check()
+  const success = modal.locator('.dsh-wbb-status.is-ok')
+  const error = modal.locator('.ap-hint-line')
+  const before = structuredClone(saved())
+  const toTail = modal.getByRole('button', { name: '将左侧勾选条目移至注入尾部' })
+  const undo = modal.locator('button.dsh-wbb-undo')
+  reject('WRITE_FAILED')
+  await toTail.click()
+  await error.waitFor({ timeout: 5000 })
+  assert.equal(await undo.isDisabled(), true)
+  assert.equal(await success.count(), 0)
+  for (const item of selected) assert.equal(await item.isChecked(), true)
+  assert.deepEqual(await prefixNames(), ['世界观', '禁用常驻设定', '势力规则'])
+  assert.deepEqual(saved(), before)
+  await toTail.click()
+  await success.waitFor()
+  assert.deepEqual(await prefixNames(), ['势力规则'])
+  assert.equal(await undo.innerText(), '撤销 (1)')
+  for (const id of ['0', '1']) assert.equal(saved().entries[id].extensions.tavern_channel, 'tail')
+
+  await modal.getByRole('checkbox', { name: '选择「尾部常驻」' }).check()
+  await modal.getByRole('button', { name: '将右侧勾选条目移至注入头部' }).click()
+  await modal.getByRole('button', { name: '撤销 (2)', exact: true }).waitFor()
+  await success.waitFor()
+  const undoLabel = await undo.innerText()
+  assert.equal(undoLabel, '撤销 (2)')
+  reject('WRITE_FAILED')
+  await undo.click()
+  await error.waitFor({ timeout: 5000 })
+  assert.equal(await undo.innerText(), undoLabel)
+  assert.equal(await success.count(), 0)
+  assert.equal(saved().entries['4'].extensions.tavern_channel, 'prefix')
+  assert.deepEqual(await prefixNames(), ['势力规则', '尾部常驻'])
+  await undo.click()
+  await success.waitFor()
+  assert.equal(await undo.innerText(), '撤销 (1)')
+  assert.equal(await undo.isDisabled(), false)
+  assert.equal(saved().entries['4'].extensions.tavern_channel, 'tail')
+  assert.deepEqual(await prefixNames(), ['势力规则'])
+  assert.deepEqual(pageErrors, [])
+})
+
+test('批量保存：版本冲突时能查看未写入的字段，不产生撤销记录', async t => {
+  const { page, pageErrors, saved, reject } = await openBatchBook(t)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.locator('button.dsh-wbd-batch-btn').click()
+  const modal = page.locator('.dsh-wbb-modal')
+  const tailCol = modal.locator('.dsh-wbb-col[data-zone="tail"]')
+  const before = structuredClone(saved())
+  reject('REVISION_CONFLICT')
+  await tailCol.getByRole('button', { name: '下移「动态变量面板」' }).click()
+  await modal.getByText('查看未保存的改动').click({ timeout: 5000 })
+  const preview = await modal.locator('details').innerText()
+  assert.match(preview, /排序：/)
+  assert.doesNotMatch(preview, /undefined/)
+  assert.match(preview, /动态变量面板/)
+  assert.deepEqual(saved(), before)
+  assert.equal(await modal.locator('button.dsh-wbb-undo').isDisabled(), true)
+  await page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'hidden' })
+  assert.deepEqual(pageErrors, [])
+})
+
+test('真实浏览器（桌面 + 移动端）：世界书详情页批量调整双栏大窗口（含禁用常驻、锁定动态、勾选穿梭、显式写入、撤销、拖拽与持久化）', async t => {
+  const { page, pageErrors, saved } = await openBatchBook(t)
 
   // 1) 在详情页「设置 → 注入位置」行找到带中文名与常驻条数（5：含禁用常驻，排除非常驻与 MVU）的「批量调整」按钮
   const batchBtn = page.locator('button.dsh-wbd-batch-btn')
@@ -180,26 +260,29 @@ test('真实浏览器（桌面 + 移动端）：世界书详情页批量调整�
   await page.waitForFunction(() => document.querySelectorAll('.dsh-wbb-col[data-zone="prefix"] .dsh-wbb-row').length === 1)
   assert.deepEqual(await prefixNames(), ['势力规则'])
   assert.deepEqual(await tailNames(), ['动态变量面板', '尾部常驻', '世界观', '禁用常驻设定'])
-  assert.equal(doc.entries['0'].extensions.tavern_channel, 'tail')
-  assert.equal(doc.entries['1'].extensions.tavern_channel, 'tail')
+  assert.equal(saved().entries['0'].extensions.tavern_channel, 'tail')
+  assert.equal(saved().entries['1'].extensions.tavern_channel, 'tail')
 
   // 5) 勾选右栏「尾部常驻」，点「←」移回注入头部，验证显式写入 'prefix'
   await tailCol.locator('input[aria-label="选择「尾部常驻」"]').check()
   await modal.locator('button.dsh-wbb-shuttle-btn[aria-label="将右侧勾选条目移至注入头部"]').click()
   await page.waitForFunction(() => document.querySelectorAll('.dsh-wbb-col[data-zone="prefix"] .dsh-wbb-row').length === 2)
-  assert.equal(doc.entries['4'].extensions.tavern_channel, 'prefix', '移回注入头部应显式写入 prefix')
+  assert.equal(saved().entries['4'].extensions.tavern_channel, 'prefix', '移回注入头部应显式写入 prefix')
   assert.equal(await prefixCol.locator('.dsh-wbb-row').filter({ hasText: '尾部常驻' }).locator('.dsh-wbb-badge.is-inherit').count(), 0)
 
   // 6) 撤销一步，「尾部常驻」回到右栏并恢复显式 tail
+  await modal.locator('.dsh-wbb-status.is-ok').waitFor()
   await modal.locator('button.dsh-wbb-undo').click()
+  await modal.getByRole('button', { name: '撤销 (1)', exact: true }).waitFor()
+  await modal.locator('.dsh-wbb-status.is-ok').waitFor()
   await page.waitForFunction(() => document.querySelectorAll('.dsh-wbb-col[data-zone="prefix"] .dsh-wbb-row').length === 1)
-  assert.equal(doc.entries['4'].extensions.tavern_channel, 'tail')
+  assert.equal(saved().entries['4'].extensions.tavern_channel, 'tail')
 
   // 7) 拖拽验证：把左栏「势力规则」拖到右栏空白区，验证自动保存并写入 tail
   const srcRow = prefixCol.locator('.dsh-wbb-row').filter({ hasText: '势力规则' })
   await srcRow.dragTo(tailCol)
   await page.waitForFunction(() => document.querySelectorAll('.dsh-wbb-col[data-zone="prefix"] .dsh-wbb-row').length === 0)
-  assert.equal(doc.entries['2'].extensions.tavern_channel, 'tail')
+  assert.equal(saved().entries['2'].extensions.tavern_channel, 'tail')
 
   // 8) 刷新页面回读服务端持久化结果
   await page.reload()
