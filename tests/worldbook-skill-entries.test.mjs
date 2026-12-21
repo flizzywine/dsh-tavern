@@ -30,15 +30,15 @@ test('extractWorldbookSkills extracts descriptions, resolves macros, and attache
         {
           ref: 'e1',
           comment: '[skill] 林夏',
-          primaryKeys: ['林夏', '小姨'],
-          content: '触发：小姨林夏出场或被提及时加载。\n36岁小姨，把{{user}}当小孩看。',
+          primaryKeys: ['小姨林夏出场或被提及时加载'],
+          content: '36岁小姨，把{{user}}当小孩看。',
           constant: false,
           enabled: true,
         },
         {
           ref: 'e2',
           comment: '[skill-ref:林夏] 亲密设定',
-          primaryKeys: ['亲密', '身体'],
+          primaryKeys: [],
           content: '---\ndescription: 当与林夏进入亲密或私密互动时读取\n---\n这里是林夏与{{user}}的亲密反应设定。',
           constant: false,
           enabled: true,
@@ -71,7 +71,7 @@ test('extractWorldbookSkills extracts descriptions, resolves macros, and attache
   const skills = extractWorldbookSkills(worldBook, { userName: '苏千羽', charName: '测试卡' })
   assert.equal(skills.length, 1)
   assert.equal(skills[0].name, '林夏')
-  assert.equal(skills[0].description, '小姨林夏出场或被提及时加载。')
+  assert.equal(skills[0].description, '小姨林夏出场或被提及时加载')
   assert.equal(skills[0].content, '36岁小姨，把苏千羽当小孩看。')
   assert.equal(skills[0].references.length, 2)
   assert.equal(skills[0].references[0].path, '亲密设定')

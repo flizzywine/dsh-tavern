@@ -32,8 +32,8 @@ function firstKeyOf(entry = {}) {
   return ''
 }
 
-function allKeysOf(entry = {}) {
-  const lists = [entry?.primaryKeys, entry?.keys, entry?.secondaryKeys, entry?.secondary_keys, entry?.rawEntry?.keys, entry?.rawEntry?.key, entry?.rawEntry?.secondary_keys, entry?.rawEntry?.keysecondary]
+function primaryKeysOf(entry = {}) {
+  const lists = [entry?.primaryKeys, entry?.keys, entry?.rawEntry?.keys, entry?.rawEntry?.key]
   const seen = new Set()
   const out = []
   for (const list of lists) {
@@ -88,11 +88,15 @@ function splitDescriptionAndBody(rawText, entry) {
   const text = str(rawText).trim()
   if (!text) return { description: '', body: '' }
 
-  // 1. Optional YAML frontmatter with description:
+  // 1. Repurposed worldbook `keys` (触发词) field as the Skill's trigger description
+  const keysDesc = primaryKeysOf(entry).join('；').trim()
+
+  // 2. Optional YAML frontmatter with description:
   const fm = FRONTMATTER_RE.exec(text)
   if (fm) {
     const descMatch = /^description\s*:\s*(.+)$/im.exec(fm[1])
     const body = text.slice(fm[0].length).trim()
+    if (keysDesc) return { description: keysDesc.slice(0, 500), body }
     if (descMatch) {
       const description = cleanLabel(descMatch[1].replace(/^["']|["']$/g, ''))
       if (description) return { description: description.slice(0, 500), body }
@@ -100,7 +104,9 @@ function splitDescriptionAndBody(rawText, entry) {
     return { description: synthesizeDescription(body), body }
   }
 
-  // 2. Explicit first-line description/trigger directive
+  if (keysDesc) return { description: keysDesc.slice(0, 500), body: text }
+
+  // 3. Explicit first-line description/trigger directive (legacy fallback)
   const lines = text.split(/\r?\n/)
   const firstIdx = lines.findIndex(line => line.trim() !== '')
   if (firstIdx >= 0) {
@@ -112,7 +118,7 @@ function splitDescriptionAndBody(rawText, entry) {
     }
   }
 
-  // 3. Auto-synthesized concise description from opening text
+  // 4. Auto-synthesized concise description from opening text
   return { description: synthesizeDescription(text), body: text }
 }
 
