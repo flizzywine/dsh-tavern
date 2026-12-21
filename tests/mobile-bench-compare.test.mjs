@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { compareMobileBenchPairs, formatMobileBenchComparison } from '../scripts/mobile-bench-compare.mjs'
+import { compareMobileBenchPairs, confirmedMobileBenchAlerts, formatMobileBenchComparison } from '../scripts/mobile-bench-compare.mjs'
 
 function sample(value) {
   return { fcpMs: value, tbtMs: value, maxLongTaskMs: value, scrollP95Ms: value, peakHeapMb: value }
@@ -26,4 +26,14 @@ test('zero blocking is comparable and incomplete samples fail the benchmark', ()
   assert.ok(compareMobileBenchPairs([pair(0, 0)], 4).every(metric => metric.ratio === 1 && !metric.alert))
   assert.ok(compareMobileBenchPairs([pair(0, 50)], 4).every(metric => metric.ratio === Infinity && metric.alert))
   assert.throws(() => compareMobileBenchPairs([pair(100, null)], 4), /Invalid mobile benchmark/)
+})
+
+test('only threshold breaches seen again for the same metric are confirmed', () => {
+  const first = compareMobileBenchPairs([pair(100, 130)], 4)
+  const repeat = compareMobileBenchPairs([{
+    baseline: sample(100),
+    candidate: { ...sample(100), tbtMs: 125 },
+  }], 4)
+  assert.deepEqual(confirmedMobileBenchAlerts(first, repeat).map(({ name }) => name), ['Submit to Settled Reply TBT'])
+  assert.deepEqual(confirmedMobileBenchAlerts(repeat, compareMobileBenchPairs([pair(100, 100)], 4)), [])
 })

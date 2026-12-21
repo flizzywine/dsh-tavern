@@ -20,7 +20,7 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, devices } from 'playwright';
-import { compareMobileBenchPairs, formatMobileBenchComparison, median, mobileBenchMetrics } from './mobile-bench-compare.mjs';
+import { compareMobileBenchPairs, confirmedMobileBenchAlerts, formatMobileBenchComparison, median, mobileBenchMetrics } from './mobile-bench-compare.mjs';
 
 const { values: cli } = parseArgs({
   options: {
@@ -56,6 +56,7 @@ const CONFIG = {
 
 const PROMPT = '继续推进剧情，详细描写酒馆里的细节与状态变化。';
 const REPLY_END = '雾港的钟声终于响了三下。';
+const SCROLL_MIN_TURN_AGE_MS = 6000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -316,6 +317,10 @@ async function runSingleIteration(browser, stats, url) {
       .filter(({ startTime, duration }) => startTime < end && startTime + duration > start)
       .map(({ duration }) => duration);
 
+    // Give post-settlement UI work the same grace period on each page before
+    // estimating scroll frame times. This wait is outside the turn TBT window.
+    await page.waitForFunction((earliest) => performance.now() >= earliest, start + SCROLL_MIN_TURN_AGE_MS);
+
     // 3. 模拟移动端长对话连续滚动，通过 rAF 间隔估算 P95 帧耗时
     const scrollP95Ms = await page.evaluate(async (selector) => {
       const target = document.querySelector(selector) || document.scrollingElement || document.body;
@@ -403,32 +408,46 @@ async function main() {
     for (const url of Object.values(urls)) await runSingleIteration(browser, stats, url);
 
     const samples = [];
-    for (let i = 1; i <= CONFIG.runs; i++) {
-      const order = Object.keys(urls);
-      if (i % 2) order.reverse();
-      const pair = {};
-      for (const name of order) {
-        pair[name] = await runSingleIteration(browser, stats, urls[name]);
-        console.log(`[run ${i}/${CONFIG.runs}] ${name} ${JSON.stringify(pair[name])}`);
+    const measure = async () => {
+      const block = [];
+      for (let i = 0; i < CONFIG.runs; i++) {
+        const index = samples.length + 1;
+        const order = Object.keys(urls);
+        if (index % 2) order.reverse();
+        const pair = {};
+        for (const name of order) {
+          pair[name] = await runSingleIteration(browser, stats, urls[name]);
+          console.log(`[pair ${index}] ${name} ${JSON.stringify(pair[name])}`);
+        }
+        block.push(pair);
+        samples.push(pair);
       }
-      samples.push(pair);
-    }
+      return block;
+    };
+    const initial = await measure();
 
-    const results = [];
-    for (const [key, name, unit] of mobileBenchMetrics(CONFIG.cpuRate)) {
-      pushMetric(results, name, unit, summarize(samples.map(({ candidate }) => candidate[key])));
-    }
-    if (CONFIG.samplesOut) writeFileSync(CONFIG.samplesOut, `${JSON.stringify(samples, null, 2)}\n`);
     if (CONFIG.baselineUrl) {
-      const metrics = compareMobileBenchPairs(samples, CONFIG.cpuRate);
-      const comparison = formatMobileBenchComparison(metrics);
+      const metrics = compareMobileBenchPairs(initial, CONFIG.cpuRate);
+      let comparison = `## Initial pairs\n\n${formatMobileBenchComparison(metrics)}`;
+      let confirmed = [];
+      if (metrics.some(({ alert }) => alert)) {
+        console.log('[confirm] Repeating the paired benchmark to check initial threshold breaches.');
+        const confirmation = compareMobileBenchPairs(await measure(), CONFIG.cpuRate);
+        confirmed = confirmedMobileBenchAlerts(metrics, confirmation);
+        comparison += `\n## Confirmation pairs\n\n${formatMobileBenchComparison(confirmation)}\n` +
+          (confirmed.length ? `Confirmed: ${confirmed.map(({ name }) => name).join(', ')}.\n` : 'No initial breach repeated.\n');
+      }
       console.log(comparison);
       if (cli['comparison-out']) writeFileSync(cli['comparison-out'], comparison);
       if (cli['alert-out']) {
-        const alerts = metrics.filter(({ alert }) => alert);
-        writeFileSync(cli['alert-out'], alerts.length ? formatMobileBenchComparison(alerts) : '');
+        writeFileSync(cli['alert-out'], confirmed.length ? comparison : '');
       }
     }
+    const results = [];
+    for (const [key, name, unit] of mobileBenchMetrics(CONFIG.cpuRate)) {
+      pushMetric(results, name, unit, summarize(initial.map(({ candidate }) => candidate[key])));
+    }
+    if (CONFIG.samplesOut) writeFileSync(CONFIG.samplesOut, `${JSON.stringify(samples, null, 2)}\n`);
     writeFileSync(CONFIG.out, `${JSON.stringify(results, null, 2)}\n`, 'utf8');
     console.log(`[done] wrote ${results.length} metrics to ${CONFIG.out} (mock chat requests: ${stats.chatRequests})`);
   } finally {

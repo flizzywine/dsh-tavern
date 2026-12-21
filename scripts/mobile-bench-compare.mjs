@@ -31,6 +31,11 @@ export function compareMobileBenchPairs(pairs, cpuRate) {
   });
 }
 
+export function confirmedMobileBenchAlerts(initial, repeat) {
+  const initialAlerts = new Set(initial.filter(({ alert }) => alert).map(({ name }) => name));
+  return repeat.filter(({ name, alert }) => initialAlerts.has(name) && alert);
+}
+
 export function formatMobileBenchComparison(metrics) {
   const render = (value) => Number.isFinite(value) ? Number(value.toFixed(3)) : '∞';
   const rows = metrics.map(({ name, unit, values, ratio, alert }) =>
