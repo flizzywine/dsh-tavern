@@ -7,6 +7,7 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
+import { createPluginApiBridge } from '../tavern-plugin/lib/host/plugin-api-bridge.js'
 import { createDamperSettings } from '../tavern-plugin/lib/domain/damper-settings.js'
 import { defaultNarrativeDamperConfig } from '../tavern-plugin/lib/domain/narrative-damper.js'
 import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
@@ -376,6 +377,11 @@ test('设置服务：开关按对局记忆，没记录过的对局跟随全局�
   assert.equal(await service.readGame('chat-a'), null)
 
   await assert.rejects(service.updateGameConfig('chat-a', { values: { enabled: 'yes' } }), /本局开关须为布尔值/)
+  await assert.rejects(service.updateGameConfig('chat-a', { values: null }), /本局设置无效/)
+  await assert.rejects(service.updateGameConfig('chat-a', { values: { enabled: false, mode: 'invalid' } }), /阻尼模式无效/)
+  assert.equal(await service.readGame('chat-a'), null)
+  await assert.rejects(service.updateGameConfig('chat-a', { values: { enabled: 'yes', mode: 'balanced' } }), /本局开关须为布尔值/)
+  assert.equal((await readGlobal(doc)).mode, 'strict')
   async function readGlobal(current) { return presentTavernSettings(current, {}).narrativeDamper }
 })
 
@@ -407,6 +413,24 @@ test('插件接口：本局开关读写当前对局，不动全局，也不动�
   assert.equal((await tavern.readDamperSettings()).config.enabled, false)
   await assert.rejects(tavern.readDamperGameConfig({ gameId: 'g-none' }), /这一局不存在/)
   await assert.rejects(tavern.updateDamperGameConfig({ gameId: undefined }), /gameId 必须是非空字符串/)
+})
+
+test('宿主桥把本局设置读写都转给同一对局，保留全局默认', async () => {
+  const service = createDamperSettings({
+    readTavernSettings: async () => ({ narrativeDamper: defaultNarrativeDamperConfig() }),
+    updateTavernSettings: async () => assert.fail('不应写全局设置'), pluginData: memoryPluginData()
+  })
+  const { pluginApi } = createPluginApiBridge({
+    ctx: { get: name => name === 'loader' ? { locate: () => PLUGIN_NAME } : undefined },
+    dataRoot: process.cwd(), backgroundTools: [], presetLibrary: {}, playWorldbooks: {},
+    pluginTurns: { resolveGame: async id => ({ chatId: `chat-${id}` }) }, requireDamperSettings: () => service
+  })
+  assert.equal(pluginApi.capabilities.damperGameConfig, 1)
+  const { tavern } = createPluginFiber(PLUGIN_NAME, pluginApi.service).ctx
+  await tavern.updateDamperGameConfig({ gameId: 'a', values: { enabled: true } })
+  assert.equal((await tavern.readDamperGameConfig({ gameId: 'a' })).config.enabled, true)
+  assert.equal((await tavern.readDamperGameConfig({ gameId: 'b' })).config.enabled, false)
+  assert.equal((await tavern.readDamperSettings()).config.enabled, false)
 })
 
 test('宿主半带着 gameId 时走本局接口，老宿主照旧读写全局', async () => {
@@ -511,5 +535,20 @@ test('面板挂在一局下：开关只写本局，标出与全局默认的关�
   assert.equal(switchOf('启用叙事阻尼器').getAttribute('aria-checked'), 'true')
   assert.equal(games.size, 0)
 
+  // 保存和读取都可能在切局后才返回，旧响应不能覆盖当前局，读失败时不能用旧配置继续操作。
+  const save = Promise.withResolvers(), read = Promise.withResolvers()
+  const call = ui.callHost
+  ui.callHost = (name, args) => name === 'narrative-damper:update' ? save.promise
+    : args.gameId === 'slow' ? read.promise : args.gameId === 'error' ? Promise.reject(new Error('读取失败')) : call(name, args)
+  const open = gameId => act(async () => { root.render(React.createElement(exported.TndPanel, { ui, gameId })) })
+  await act(async () => { switchOf('启用叙事阻尼器').click() })
+  await open('slow')
+  await open('g2')
+  for (const pending of [read, save]) {
+    await act(async () => { pending.resolve({ config: { ...global, enabled: false } }) })
+    assert.equal(switchOf('启用叙事阻尼器').getAttribute('aria-checked'), 'true')
+  }
+  await open('error')
+  assert.ok(switchOf('启用叙事阻尼器').disabled)
   await act(async () => { root.unmount() })
 })

@@ -5,8 +5,9 @@ import { DAMPER_PROVIDERS, DAMPER_KEY_REFS, judgeCapabilitiesForProtocol, damper
 export const DAMPER_GAME_DATA_OWNER = 'dsh-tavern-narrative-damper'
 
 const splitGameValues = values => {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('叙事阻尼器本局设置无效')
   const own = {}, shared = {}
-  for (const [key, value] of Object.entries(values || {})) (DAMPER_GAME_OVERRIDE_KEYS.includes(key) ? own : shared)[key] = value
+  for (const [key, value] of Object.entries(values)) (DAMPER_GAME_OVERRIDE_KEYS.includes(key) ? own : shared)[key] = value
   return { own, shared }
 }
 
@@ -45,20 +46,19 @@ export function createDamperSettings({ readTavernSettings, updateTavernSettings,
     return Object.keys(values).length ? values : null
   }
 
-  async function updateGame(chatId, { values, reset = false } = {}) {
+  async function writeGamePatch(chatId, own, reset, shared = {}) {
     if (!pluginData || !str(chatId)) throw new Error('叙事阻尼器服务未就绪')
-    if (!reset && (!values || typeof values !== 'object' || Array.isArray(values))) throw new Error('叙事阻尼器本局设置无效')
-    let next = {}
-    if (!reset) {
-      next = { ...(await readGame(chatId) || {}) }
-      for (const [key, value] of Object.entries(values)) {
-        if (typeof value !== 'boolean') throw new Error('本局开关须为布尔值')
-        next[key] = value
-      }
-      next = normalizeDamperGameOverride(next)
-    }
-    await pluginData.saveGame({ chatId: str(chatId), owner: gameDataOwner, data: Object.keys(next).length ? { config: next } : null })
-    return Object.keys(next).length ? next : null
+    // 先检查本局开关，再由全局设置服务校验并更新共享参数，避免无效补丁只写入一半。
+    if (!reset && Object.values(own).some(value => typeof value !== 'boolean')) throw new Error('本局开关须为布尔值')
+    if (Object.keys(shared).length) await updateTavernSettings({ narrativeDamper: shared })
+    if (!reset && !Object.keys(own).length) return readGame(chatId)
+    const next = reset ? null : { ...await readGame(chatId), ...own }
+    await pluginData.saveGame({ chatId: str(chatId), owner: gameDataOwner, data: next ? { config: next } : null })
+    return next
+  }
+
+  async function updateGame(chatId, { values, reset = false } = {}) {
+    return writeGamePatch(chatId, reset ? {} : splitGameValues(values).own, reset)
   }
 
   async function gameView(chatId) {
@@ -103,10 +103,9 @@ export function createDamperSettings({ readTavernSettings, updateTavernSettings,
     // 只改这一局：开关落到对局数据，其余字段照旧写全局；返回这一局生效的完整视图。
     async updateGameConfig(chatId, { values = {}, reset = false } = {}) {
       const { own, shared } = splitGameValues(values)
-      const saved = await updateGame(chatId, { values: own, reset })
-      const sharedView = Object.keys(shared).length ? await this.update(shared) : null
+      const saved = await writeGamePatch(chatId, own, reset, shared)
       const view = await gameView(chatId)
-      return { ...(sharedView || await settingsView(view.config)), config: view.config, game: view.game, saved }
+      return { ...await settingsView(view.config), game: view.game, saved }
     },
 
     async setKey({ provider, value } = {}) {

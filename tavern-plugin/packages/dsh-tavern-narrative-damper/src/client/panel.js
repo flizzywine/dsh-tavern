@@ -306,6 +306,11 @@ const TND_HELP = {
 }
 
 function TndPanel({ ui, gameId }) {
+  // 按对局隔离组件状态，旧局的读取、保存回包不能更新新局。
+  return h(TndGamePanel, { key: gameId, ui, gameId })
+}
+
+function TndGamePanel({ ui, gameId }) {
   // game 为 null：面板没挂在某一局下（或宿主只支持全局），开关写全局；否则是这一局自己的覆盖值。
   const [state, setState] = useState({ loading: true, busy: false, config: null, game: null, error: '', notice: '' })
   const [overviewHelpOpen, setOverviewHelpOpen] = useState(false)
@@ -344,6 +349,7 @@ function TndPanel({ ui, gameId }) {
     setState(current => ({ ...current, busy: true, error: '', notice: '' }))
     try {
       const result = await tndCall(ui, 'narrative-damper:update', { gameId, ...args })
+      if (!mounted.current) return
       setState(current => ({
         ...current, busy: false, config: result?.config || current.config, game: result?.game || null, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")
       }))
@@ -351,7 +357,7 @@ function TndPanel({ ui, gameId }) {
       // 在对话楼层显示裁定结果 这一项就在这批开关里：让楼层的显示偏好立刻重读。
       tndNotifySettingsChanged()
     } catch (error) {
-      setState(current => ({ ...current, busy: false, error: String((error && error.message) || error) }))
+      if (mounted.current) setState(current => ({ ...current, busy: false, error: String((error && error.message) || error) }))
     }
   }
 
@@ -367,9 +373,6 @@ function TndPanel({ ui, gameId }) {
   const defaultLabel = state.game && state.game.defaultEnabled === true
     ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启")
     : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")
-  // 只换了面板所在的对话：等新对话的配置读完再画，免得拿上一局的开关给这一局保存。
-  if (state.loading && config) return h('div', { className: 'tnd-root tnd-workbench', 'aria-busy': true },
-    h('div', { className: 'tnd-section' }, h('p', { className: 'tnd-empty', role: 'status' }, (globalThis.__dshTavernT?.("narrativeDamperPanel.79fee0de") ?? "正在读取叙事阻尼器设置…"))))
 
   const topHead = h('div', { className: 'tnd-wb-top' },
     h('div', { className: 'tnd-wb-head' },
@@ -390,7 +393,7 @@ function TndPanel({ ui, gameId }) {
         : [
           (globalThis.__dshTavernT?.("narrativeDamperPanel.e80a7899") ?? "仅本局生效 · 全局默认：{p0}").replace('{p0}', defaultLabel),
           ' ',
-          h('button', { type: 'button', className: 'tnd-btn', disabled, onClick: () => { void runSave({ reset: true }) } },
+          h('button', { key: 'reset', type: 'button', className: 'tnd-btn', disabled, onClick: () => { void runSave({ reset: true }) } },
             (globalThis.__dshTavernT?.("narrativeDamperPanel.8b205637") ?? "跟随全局默认")),
         ]) : null,
     overviewHelpOpen ? tndHelpPop((globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"), TND_HELP.overview, () => setOverviewHelpOpen(false), overviewHelpRef) : null)
