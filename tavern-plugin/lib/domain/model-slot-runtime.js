@@ -20,7 +20,7 @@ export function createModelSlotRuntime({ readTavernSettings, backgroundConfigFor
     if (!context?.sessionId) return rows
     // 阻尼器开关按对局记忆：这一局没开就不列出它用的决策模型。
     const damper = context.sessionId && damperEnabledFor
-      ? await damperEnabledFor(context.sessionId).catch(() => (await readTavernSettings()).narrativeDamper?.enabled === true)
+      ? await damperEnabledFor(context.sessionId).catch(async () => (await readTavernSettings()).narrativeDamper?.enabled === true)
       : (await readTavernSettings()).narrativeDamper?.enabled === true
     const owners = new Set(rows.map(row => row.owner))
     const used = await Promise.all(rows.map(async row => row.kind !== 'decision' || row.id === 'decision' ? true
