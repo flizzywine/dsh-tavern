@@ -9583,7 +9583,8 @@ function createPanelExit(layout) {
     ghost2.dataset.mobileNav = PANEL_GHOST_VALUE;
     ghost2.setAttribute("aria-hidden", "true");
     ghost2.append(panel.cloneNode(true));
-    document.body.append(ghost2);
+    const frame = getFrame();
+    (frame ?? document.body).append(ghost2);
     return ghost2;
   }
   const exit = () => {
