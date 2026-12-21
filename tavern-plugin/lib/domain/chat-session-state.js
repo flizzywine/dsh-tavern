@@ -21,7 +21,7 @@ export function pendingMvuSettlementState(chat) {
 
 const SESSION_STATE_DIRECT_FIELDS = Object.freeze([
   'id', 'sessionId', '_storageRevision', 'mode', 'cardPath', 'cardContextRevision',
-  'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks', 'disabledWritingSkills',
+  'backgroundConfigVersion', 'conversationFeaturesVersion', 'modelSetVersion', 'backgroundTasks', 'disabledWritingSkills',
   'contextCompaction', 'updatedAt', 'timeline', 'candidateAgent', 'cardName', 'requestMode',
   'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'whiteGloveEnabled', 'candidates', 'taskMailbox',
   'regenInProgress', 'settleStatus', 'settleError', 'scriptState', 'ledger', 'ledgerTask',
@@ -503,7 +503,7 @@ export function projectSettlementCheckpoint(chat, messageId, operationId) {
 }
 
 export const sceneImageHeaderFields = Object.freeze([
-  'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion'
+  'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion', 'modelSetVersion'
 ])
 
 // Scene identity needs story text, but never MVU snapshots, card data or display artifacts.
@@ -512,6 +512,7 @@ export function projectSceneImageState(chat) {
     id: chat.id, sessionId: chat.sessionId, mode: chat.mode,
     backgroundConfigVersion: chat.backgroundConfigVersion,
     conversationFeaturesVersion: chat.conversationFeaturesVersion,
+    ...(Object.hasOwn(chat, 'modelSetVersion') ? { modelSetVersion: chat.modelSetVersion } : {}),
     messages: (chat.messages || []).map(message => ({
       role: message.role, turn: message.turn, greeting: message.greeting,
       text: message.text, sourceText: message.sourceText, swipeId: message.swipeId, messageUid: message.messageUid,
