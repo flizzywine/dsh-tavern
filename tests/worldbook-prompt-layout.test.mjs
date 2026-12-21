@@ -134,6 +134,19 @@ test('不变量对照：常驻排布的 prefix 串联正文与实际稳定前缀
   assert.equal(tailStatic.lockedToTail, false)
 })
 
+test('常驻排布与单书批量调整一致：身份宏可以进头部，随机内容锁在尾部', () => {
+  const entries = [
+    { ref: 'names', constant: true, content: '{{char}}认识{{user}}', channel: 'prefix' },
+    { ref: 'tail', constant: true, content: '{{user}}', channel: 'tail' },
+    { ref: 'random', constant: true, content: 'Math.random()', channel: 'prefix' }
+  ]
+  const layout = buildWorldBookPromptLayout({ records: [{ view: { entries } }] })
+  assert.deepEqual(layout.prefix.map(item => item.entryRef), ['names'])
+  assert.equal(layout.prefix[0].lockedToTail, false)
+  assert.equal(layout.tail.find(item => item.entryRef === 'tail').lockedToTail, false)
+  assert.equal(layout.tail.find(item => item.entryRef === 'random').lockedToTail, true)
+})
+
 test('尾部预算挤出判定与 activateWorldBook 一致（高 order 优先入选，低 order 超限时标记 budgetEvicted）', async () => {
   const tightBook = {
     name: '预算测试书',
