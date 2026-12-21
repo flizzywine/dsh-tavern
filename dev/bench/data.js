@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797836188231,
+  "lastUpdate": 1797840751069,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1188,6 +1188,60 @@ window.BENCHMARK_DATA = {
             "value": 58.1,
             "unit": "MB",
             "extra": "min=54.8, max=62.99, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "committer": {
+            "email": "1041958497@qq.com",
+            "name": "flizzywine",
+            "username": "flizzywine"
+          },
+          "distinct": true,
+          "id": "8de2116be252eb8bd197eb851404fe7ae40e61d3",
+          "message": "Bound headless card script session view transfers\n\nUse the existing view cursor and deferred resource protocol in the card script worker. Avoid duplicating the Helper worldbook on the wire and let scripts fetch saved worldbook entries only when requested.\n\nVerified the Issue #2248 synthetic IPC workload with 4,000 entries at the 384 MiB worker heap limit and ran 41 focused tests on DSH 0.2.2-rc.5.",
+          "timestamp": "2026-12-21T16:05:47+08:00",
+          "tree_id": "9f5dc822a2f95af82985fbbc1f5f68b18a4dc064",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/8de2116be252eb8bd197eb851404fe7ae40e61d3"
+        },
+        "date": 1797840750278,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 492,
+            "unit": "ms",
+            "extra": "min=488, max=492, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3153,
+            "unit": "ms",
+            "extra": "min=2997, max=3226, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 632,
+            "unit": "ms",
+            "extra": "min=520, max=683, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 53.71,
+            "unit": "MB",
+            "extra": "min=53.02, max=56.7, runs=3"
           }
         ]
       }
