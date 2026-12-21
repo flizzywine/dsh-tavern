@@ -2015,7 +2015,7 @@ function clipReplayCore() {
 				}
 				if (task === "edit") {
 					const target = targetPath ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e39898b7", { p0: targetPath }) : ("\n\n目标卡：@\"" + targetPath + "\"")) : "";
-					input.setDraft(taskPrompt.replace("/edit-card", "/edit-card" + target) + resourceSection + (supplement ? "\n\n" + supplement : ""));
+					input.setDraft((target ? target.trimStart() + "\n\n" : "") + taskPrompt + resourceSection + (supplement ? "\n\n" + supplement : ""));
 					return;
 				}
 				const taskText = "<card_task>" + label + "</card_task>" + targetSection + "\n\n" + taskPrompt + resourceSection;

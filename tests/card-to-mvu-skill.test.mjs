@@ -12,7 +12,7 @@ const format = (await readFile(new URL('adapt-dsht/references/mvu-format.md', ro
 const panel = format.match(/```html\n([\s\S]*?)\n```/)[1]
 const regexScripts = JSON.parse(format.match(/```json\n(\[[\s\S]*?\])\n```/)[1].replace('（面板 HTML）', () => panel.replace(/\n/g, '\\n').replace(/"/g, '\\"')))
 
-for (const name of ['adapt-dsht', 'edit-card', 'create-card']) test(`${name} 可由 Tavern 内置目录读取，引用资源齐全且默认可调用`, async () => {
+for (const name of ['adapt-dsht', 'create-card']) test(`${name} 可由 Tavern 内置目录读取，引用资源齐全且默认可调用`, async () => {
   const skills = createTavernSkillModule({ directory: fileURLToPath(new URL('../data/skills/', import.meta.url)), builtInDirectory: fileURLToPath(root) })
   const skill = await skills.read(name)
   assert.equal(skill.source, 'builtin')

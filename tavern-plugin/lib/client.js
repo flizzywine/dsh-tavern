@@ -721,7 +721,9 @@ ref: `+String(reference.path)+(globalThis.__dshTavernT?.("sidebar.7cb20307")??`
 
 请排查引用的游玩记录，说明异常原因和修改建议。`),appendMentions();return}if(task==="edit"){const target=targetPath?globalThis.__dshTavernT?globalThis.__dshTavernT("main.e39898b7",{p0:targetPath}):`
 
-目标卡：@"`+targetPath+'"':"";input.setDraft(taskPrompt.replace("/edit-card","/edit-card"+target)+resourceSection+(supplement?`
+目标卡：@"`+targetPath+'"':"";input.setDraft((target?target.trimStart()+`
+
+`:"")+taskPrompt+resourceSection+(supplement?`
 
 `+supplement:""));return}const taskText="<card_task>"+label+"</card_task>"+targetSection+`
 

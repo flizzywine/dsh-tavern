@@ -58,7 +58,7 @@ export async function realCardEditChecks({ page, step, root, data, output, repor
     assert.ok(chat, '卡片工作台对话未创建')
     const composer = page.getByRole('textbox', { name: /下一步行动|Next action|发消息|Message/ })
     await composer.waitFor()
-    // Same draft the "修改卡" task builds (src/client/main.js), so the edit-card skill loads.
+    // Same draft the "修改卡" task builds (src/client/main.js).
     const editPrompt = (await readFile(new URL('../../tavern-plugin/prompts/card-task-edit.md', import.meta.url), 'utf8')).trim()
     // TAVERN_E2E_CARD_EDIT_MODE=mvu sends the same draft as the card library's "转成 MVU 版" (src/client/main.js).
     const mvuMode = process.env.TAVERN_E2E_CARD_EDIT_MODE === 'mvu'
@@ -72,7 +72,7 @@ export async function realCardEditChecks({ page, step, root, data, output, repor
     for (const [index, item] of tasks.entries()) {
       // The workbench session may already hold finished turns (e.g. its opening); count only new ones.
       const baseline = (await events(chat.sessionId)).filter(event => event.type === 'turn/end').length
-      await composer.fill(index === 0 ? (first ?? editPrompt.replace('/edit-card', '/edit-card\n\n目标卡：@"cards/edit-target.json"') + '\n\n' + item) : item)
+      await composer.fill(index === 0 ? (first ?? '目标卡：@"cards/edit-target.json"\n\n' + editPrompt + '\n\n' + item) : item)
       await composer.press('Enter')
       let tick = Date.now()
       const ended = () => list.filter(event => event.type === 'turn/end').length > baseline

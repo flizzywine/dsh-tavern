@@ -1,6 +1,6 @@
 ---
 name: adapt-dsht
-description: "将人物卡适配或升级为 DSH Tavern 版本：按复杂度分两层——标准 MVU 适配（加入 MVU 变量、开场初值、后台更新规则与状态栏，迁移 ERA/旧状态协议并切用内置候选项）或程序化深度适配（MVU + 随卡程序控制插件的 .dshcard 卡包，含 DAG/tick 推算、世界书门控、零 EJS、界面直控交互与侧栏 UI）。也适用于从零制作程序型人物卡；已有卡的局部修改使用 edit-card，故障诊断使用 debug-card，舞台素材演出使用 create-dsh-card / stage。"
+description: "将人物卡适配、改造或局部维护为 DSH Tavern 版本：标准 MVU 适配与局部维护（加入或修改 MVU 变量、开场初值、后台更新规则与状态栏，迁移 ERA/旧状态协议并切用内置候选项），或程序化深度适配（MVU + 随卡程序控制插件的 .dshcard 卡包，含 DAG/tick 推算、世界书门控、零 EJS、界面直控交互与侧栏 UI）。也适用于从零制作程序型人物卡；游玩故障诊断使用 debug-card，舞台素材演出使用 create-dsh-card / stage。"
 ---
 
 # 适配 DSH Tavern 人物卡（标准 MVU / 程序化升级）
@@ -32,6 +32,7 @@ description: "将人物卡适配或升级为 DSH Tavern 版本：按复杂度分
    - 优先用 `tavern_apply_mvu` 一次提交默认初值、各开场差异值、更新规则和面板；工具自动装配开场标记、世界书条目和正则，不必重写开场正文。标准字段也可用 `tavern_update_card.fields`，扩展用 `rawOperations`，世界书用 `tavern_lorebook`（`action: "update"`）；直接编辑 JSON 的 `raw.data` 时保留其他内容。
    - 每个开场末尾写 `<initvar>` 和 `<mvu-status/>`。字段结构一致，值按各自场景填写，不借其他开场补齐；根包含 `"$meta": {"strictSet": true}`，让数组按字面值写入。玩法中会增减的数组和对象须标为可扩展（数组放 `"$__META_EXTENSIBLE__$"` 元素，对象写 `"$meta": {"extensible": true}`），否则后台加不进元素。
    - 世界书 `[mvu_update]` 条目定义字段变化依据，只根据已发生的事实结算；公式和机制来自原卡。增删改名时同步所有开场、规则与面板引用。
+   - **局部修改已有 MVU 卡**：按实际卡片定位初值、更新规则、约束脚本与面板，不假定外部 MVU 卡已采用同一种布局。改开场正文时保留末尾 `<initvar>` 和 `<mvu-status/>`；外部约束脚本无法可靠同步时报告具体缺口，不强行重新转换。
 3. **状态面板与旧逻辑清理**：
    - 标准面板可选主色、分组、字段及 `bar` / `list`（布尔字段可用 `yes` / `no` 指定显示词；未指定 `label` 时取末段，同组重名补最短父路径）；自定义或保留原美化时在 `panel.html` 提供完整 HTML。
    - 状态视图正则的 HTML 读取 MVU 变量并订阅更新事件。已有美化优先保留原观感并适配变量协议，脚本面板也可改造；无原美化时按题材设计窄屏可读面板。无法保留的显示项或交互要明确报告，不用基础列表掩盖缺失。
