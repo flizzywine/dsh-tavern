@@ -11,7 +11,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   const executablePath = browserExecutable || process.env.PLAYWRIGHT_EXECUTABLE_PATH
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(executablePath ? { executablePath } : {}) })
   t.after(() => browser.close())
-  const page = await browser.newPage(contextOptions)
+  const page = await browser.newPage({ locale: 'zh-CN', ...contextOptions })
   page.setDefaultTimeout(5000)
   const calls = [], errors = []
   page.on('pageerror', error => errors.push(error.message))
