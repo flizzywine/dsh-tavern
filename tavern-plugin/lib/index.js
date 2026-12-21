@@ -709,6 +709,7 @@ export async function apply(ctx, config) {
     groupOfMode,
     sessionStore,
     agentRegistry,
+    worldbookSkillsFor: (sessionId, state) => playWorldbooks?.skillsFor?.(sessionId, state) || [],
   })
   const { skillImportFiles, tavernSkills, skillRoleFor, skillEnabledFor, playSkillsFor, addPluginSkillRoot } = skillHostRuntime
 
@@ -3721,6 +3722,7 @@ export async function apply(ctx, config) {
       skillRoleFor,
       tavernSkills,
       tools,
+      worldbookSkillsFor: sessionId => playWorldbooks?.skillsFor?.(sessionId) || [],
     })
 
     registerAttachmentTools({

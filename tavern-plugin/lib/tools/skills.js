@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
 import { tavernSkillBody } from '../domain/tavern-skills.js'
+import { findWorldbookSkillReference, formatWorldbookSkillResources } from '../domain/worldbook-skill-entries.js'
 
 const textOutput = {
   schema: { type: 'object', additionalProperties: false, properties: { content: { type: 'string', required: true } } },
@@ -14,16 +15,33 @@ export function registerSkillTools({
   skillRoleFor,
   tavernSkills,
   tools,
+  worldbookSkillsFor = async () => [],
 }) {
   async function modelSkill(name, agent) {
     const role = await skillRoleFor(agent)
-    const skill = await tavernSkills.read(name)
-    if (!role || !skill?.modelInvocable || !skill.agents.includes(role) || !await skillEnabledFor(skill, agent)) throw new Error('此 Skill 未分配给当前 Agent')
-    return skill
+    if (!role) throw new Error('此 Skill 未分配给当前 Agent')
+    if (role === 'foreground' && agent?.session?.id) {
+      const cardSkills = await worldbookSkillsFor(agent.session.id) || []
+      const matched = cardSkills.find(item => item.name === name)
+      if (matched && await skillEnabledFor(matched, agent)) return matched
+    }
+    let skill = null
+    try {
+      skill = await tavernSkills.read(name)
+    } catch {
+      skill = null
+    }
+    if (skill?.modelInvocable && skill.agents.includes(role) && await skillEnabledFor(skill, agent)) return skill
+    throw new Error('此 Skill 未分配给当前 Agent')
   }
 
   async function readReference({ name, path }, { agent }) {
     const skill = await modelSkill(name, agent)
+    if (skill.source === 'worldbook') {
+      const ref = findWorldbookSkillReference(skill, path)
+      if (!ref) throw new Error(`Skill「${skill.name}」中没有找到参考条目「${path}」`)
+      return { content: ref.content }
+    }
     return { content: await tavernSkills.readReference(skill.name, path) }
   }
 
@@ -44,6 +62,16 @@ export function registerSkillTools({
         return readReference(args, exec)
       }
       const skill = await modelSkill(args.name, exec.agent)
+      if (skill.source === 'worldbook') {
+        return { content: [
+          `<skill_content name="${skill.name}">`,
+          ...formatWorldbookSkillResources(skill),
+          '<skill_instructions>',
+          skill.content,
+          '</skill_instructions>',
+          '</skill_content>'
+        ].join('\n') }
+      }
       return { content: [
         `<skill_content name="${skill.name}">`,
         '<skill_resources>',
