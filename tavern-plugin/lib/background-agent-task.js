@@ -10,10 +10,10 @@ import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { prependSystemInstruction } from './domain/system-append.js'
 import { backgroundSystemPrompt, backgroundTaskPrompt, backgroundWorldbookUpdate, usesSharedBackgroundContext, directorTaskTools, assertDirectorToolSurface } from './domain/background-task-prompt.js'
 import { markTavernSectionsLiteral } from './domain/literal-sections.js'
-import { rewindBackgroundSurface } from './domain/background-surface.js'
+import { rewindBackgroundSurface, surfaceNodesAt } from './domain/background-surface.js'
 import { restoreSurface, sharedSurfacePrefix } from './domain/surface-restoration.js'
 import { upgradeReferences } from './domain/session-upgrade-references.js'
-import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEventAt, sessionEvents } from './domain/session-events.js'
+import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEventAt, sessionEvents, withSurfaceEditTurn } from './domain/session-events.js'
 // expose provider-reported director usage before the temporary agent is disposed.
 import { lastDirectorProviderUsage } from './domain/stage-director-tokens.js'
 import { randomUUID } from 'node:crypto'
@@ -693,11 +693,9 @@ export function createBackgroundAgentTask(options) {
         if (session.surface.nodes.some(seq => seq > boundary)) {
           // A later summary can replace older messages as well as contain future
           // secrets. Restore the surface as it was at the accepted node.
-          const past = session.constructor.fromRestore(session.id, structuredClone(events.filter(event => event.seq <= boundary)),
-            structuredClone(session.header), session.inheritedEventCount, 'detached')
-          const nodes = [...past.surface.nodes]
+          const nodes = surfaceNodesAt(events, boundary)
           if (sharedSurfacePrefix(events, session.surface.nodes, nodes) === nodes.length) rewindBackgroundSurface(session, boundary, agent)
-          else restoreSurface(session, nodes)
+          else withSurfaceEditTurn(session, agent, () => restoreSurface(session, nodes))
         }
       } else rewindBackgroundSurface(agent.session, input.actor ? -1 : input.rewindTo, agent, input.rewindFormatVersion || 3)
     }

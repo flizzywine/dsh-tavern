@@ -821,3 +821,117 @@ test('插件结算工具 required 收卷控制：无必交立刻收卷、同轮�
     assert.deepEqual(r4.missingRequiredTools, ['narrative_anchor_submit'])
   } finally { await runner.dispose() }
 })
+
+test('玩法成员按 checkpoint 回退时不依赖 Session.fromRestore', async () => {
+  const parent = { id: 'parent-session', session: { header: { cwd: '/tmp/tavern', delegationDepth: 0 } } }
+  const source = { kind: 'model', provider: 'test', model: 'scripted' }
+
+  function createSplitLayoutSession(initialEvents) {
+    const events = initialEvents.map(event => structuredClone(event))
+    const nodes = []
+    for (const event of events) {
+      if (event.surfaceOp === 'append') nodes.push(event.seq)
+      else if (event.surfaceOp?.op === 'replace') {
+        const start = event.surfaceOp.startSeq ?? event.surfaceOp.start
+        const end = event.surfaceOp.endSeq ?? event.surfaceOp.end
+        const first = nodes.indexOf(start), last = nodes.indexOf(end)
+        nodes.splice(first, last - first + 1, event.seq)
+      }
+    }
+    class SplitSession {
+      constructor() {
+        this.id = 'actor-session'
+        this.header = { version: 4, cwd: '/tmp/tavern' }
+        this.events = events
+        this.surface = { get nodes() { return nodes } }
+      }
+      eventAt(seq) { return events[seq] }
+      append(type, data, intent) {
+        const seq = events.length
+        const event = { seq, type, data, ...(intent || {}) }
+        events.push(event)
+        if (intent?.surfaceOp === 'append') nodes.push(seq)
+        else if (intent?.surfaceOp?.op === 'replace') {
+          const start = intent.surfaceOp.startSeq ?? intent.surfaceOp.start
+          const end = intent.surfaceOp.endSeq ?? intent.surfaceOp.end
+          const first = nodes.indexOf(start), last = nodes.indexOf(end)
+          nodes.splice(first, last - first + 1, seq)
+        }
+        return event
+      }
+    }
+    assert.equal(typeof SplitSession.fromRestore, 'undefined')
+    return new SplitSession()
+  }
+
+  for (const withLaterSummary of [false, true]) {
+    const baseEvents = [
+      { seq: 0, type: 'turn/start', data: { turn: 1 } },
+      { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
+      { seq: 2, type: 'user/message', surfaceOp: 'append', data: { id: 'u1', role: 'user', content: [{ type: 'text', text: '第一夜' }], source: { kind: 'user' } } },
+      { seq: 3, type: 'assistant/message', surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 'a1', role: 'assistant', source, content: [{ type: 'text', text: '第一夜发言' }] } } },
+      { seq: 4, type: 'step/end', data: { turn: 1, step: 1 } },
+      { seq: 5, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+      { seq: 6, type: 'turn/start', data: { turn: 2 } },
+      { seq: 7, type: 'step/start', data: { turn: 2, step: 1 } },
+      { seq: 8, type: 'user/message', surfaceOp: 'append', data: { id: 'u2', role: 'user', content: [{ type: 'text', text: '第二夜（未来分支）' }], source: { kind: 'user' } } },
+      { seq: 9, type: 'assistant/message', surfaceOp: 'append', data: { turn: 2, step: 1, message: { id: 'a2', role: 'assistant', source, content: [{ type: 'text', text: '第二夜发言' }] } } },
+      ...(withLaterSummary ? [{
+        seq: 10, type: 'user/message', surfaceOp: { op: 'replace', startSeq: 2, endSeq: 9 }, sourceEventSeqs: [2, 3, 8, 9],
+        data: { id: 'summary-1', role: 'user', content: [{ type: 'text', text: '包含未来秘密的摘要' }], source: { kind: 'compact-checkpoint', compactionId: 'c1' } }
+      }] : []),
+      { seq: withLaterSummary ? 11 : 10, type: 'step/end', data: { turn: 2, step: 1 } },
+      { seq: withLaterSummary ? 12 : 11, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+    ]
+    const session = createSplitLayoutSession(baseEvents)
+    let work = Promise.resolve()
+    const agents = {
+      get(id) { return id === parent.id ? parent : undefined },
+      async resume(options) {
+        await options.setup({ systemPrompt: { section() {}, variable() {}, suppressRuntimeContext() {} }, tools: { restrict() {}, register() {} }, on() {} })
+        return {
+          agent: {
+            session,
+            phase: { kind: 'idle', lastTurn: 2 },
+            followup() {
+              work = Promise.resolve().then(() => {
+                session.append('turn/start', { turn: 4 })
+                session.append('step/start', { turn: 4, step: 1 })
+                session.append('assistant/message', { turn: 4, step: 1, message: { id: 'a3', role: 'assistant', source, content: [{ type: 'text', text: '回退后的新发言' }] } }, { surfaceOp: 'append' })
+                session.append('step/end', { turn: 4, step: 1 })
+                session.append('turn/end', { turn: 4, reason: { kind: 'completed' } })
+              })
+            },
+            async whenIdle() { await work }
+          },
+          async dispose() {}
+        }
+      },
+      async create() { throw new Error('不应重建会话') }
+    }
+    const runner = createBackgroundAgentRunner({ agents, id: () => 'unused' })
+    const result = await runner.run({
+      sessionId: parent.id,
+      task: 'actor',
+      actor: { title: '狼人1号' },
+      selection: { provider: 'test', model: 'scripted' },
+      system: '狼人杀角色',
+      messages: [{ role: 'user', content: [{ type: 'text', text: '重试当前行动' }] }],
+      tools: [],
+      persistent: true,
+      persistentSessionId: 'actor-session',
+      checkpoint: { traceSessionId: 'actor-session', traceBoundary: 5 }
+    })
+    assert.equal(result.text, '回退后的新发言')
+    const visibleTexts = session.surface.nodes
+      .map(seq => session.eventAt(seq))
+      .flatMap(event => event?.data?.message?.content ?? event?.data?.content ?? [])
+      .map(block => block?.text)
+      .filter(Boolean)
+    assert.ok(visibleTexts.includes('第一夜'), '应保留边界内的历史消息')
+    assert.ok(visibleTexts.includes('第一夜发言'), '应保留边界内的历史回复')
+    assert.ok(!visibleTexts.includes('第二夜（未来分支）'), '不应残留未来分支消息')
+    assert.ok(!visibleTexts.includes('包含未来秘密的摘要'), '不应残留覆盖旧历史的未来摘要')
+    assert.ok(visibleTexts.includes('回退后的新发言'))
+  }
+})
