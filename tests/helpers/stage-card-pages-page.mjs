@@ -76,7 +76,7 @@ export function startShellSampler() {
 
 export async function openStage(t, {pages = [TITLE, MAP, STATUS], fresh = false, skipTitlePage = false, viewport = {width: 1280, height: 720}, line = '夜色里，旅馆的灯还亮着。', sample = false, sampleShell = false, readDelay = 0, characters = [], figures = []} = {}) {
   const browser = await sharedBrowser(['--mute-audio', '--autoplay-policy=no-user-gesture-required'])
-  const page = await browser.newPage({viewport, deviceScaleFactor: 1})
+  const page = await browser.newPage({viewport, deviceScaleFactor: 1, locale: 'zh-CN'})
   t.after(() => page.close())
   page.setDefaultTimeout(20000)
   const errors = []
