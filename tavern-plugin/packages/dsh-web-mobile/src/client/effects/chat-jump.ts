@@ -141,13 +141,25 @@ export function installChatJump(ctx: ClientContext): void {
     // 上下沿只跟视口/顶栏/座位有关，流式时根本不变；真正可能变的只有「四颗键还
     // 放不放得下」。于是按触发者分流：只有 chat 变高时走轻路径（1 次高度读 +
     // 可滚量读），其余照旧整量。
+    // 拖动期去抖（2026-12）：抽屉推移时滚动区每帧都在变，于是 ResizeObserver
+    // 每帧触发一次 measure()——而此刻布局是脏的（动画正在写 inline transform），
+    // 那 7 处几何读每帧都会逼出一次**额外**的整档布局。改成尾随去抖：动画期间
+    // 只在停下来后量一次，位置与显隐都不会错过（cluster 是侧边四键，晚一帧无感）。
+    let measureTimer = 0
+    const scheduleMeasure = (): void => {
+      if (measureTimer !== 0) return
+      measureTimer = window.setTimeout(() => {
+        measureTimer = 0
+        measure()
+      }, 120)
+    }
     const resize = new ResizeObserver((entries) => {
       const onlyFlow = entries.length > 0 && entries.every((entry) => entry.target === flow)
       if (onlyFlow) {
         applyFits(fitsNow())
         return
       }
-      measure()
+      scheduleMeasure()
     })
     let seat: HTMLElement | null = null
     let header: HTMLElement | null = null
@@ -404,19 +416,23 @@ export function installChatJump(ctx: ClientContext): void {
     }
 
     const removeTask = addReconcilerTask({ name: 'chat-jump', scopes: ['*'], ensure: mount, dispose: detach })
-    window.addEventListener('resize', measure)
-    viewport?.addEventListener('resize', measure)
-    viewport?.addEventListener('scroll', measure)
+    window.addEventListener('resize', scheduleMeasure)
+    viewport?.addEventListener('resize', scheduleMeasure)
+    viewport?.addEventListener('scroll', scheduleMeasure)
     const onMotionChange = (): void => { if (reduced()) stopMotion() }
     motionQuery?.addEventListener('change', onMotionChange)
-    document.addEventListener(VISIBLE_BAND_EVENT, measure)
+    document.addEventListener(VISIBLE_BAND_EVENT, scheduleMeasure)
     return () => {
       removeTask()
       motionQuery?.removeEventListener('change', onMotionChange)
-      window.removeEventListener('resize', measure)
-      viewport?.removeEventListener('resize', measure)
-      viewport?.removeEventListener('scroll', measure)
-      document.removeEventListener(VISIBLE_BAND_EVENT, measure)
+      window.removeEventListener('resize', scheduleMeasure)
+      viewport?.removeEventListener('resize', scheduleMeasure)
+      viewport?.removeEventListener('scroll', scheduleMeasure)
+      document.removeEventListener(VISIBLE_BAND_EVENT, scheduleMeasure)
+      if (measureTimer !== 0) {
+        window.clearTimeout(measureTimer)
+        measureTimer = 0
+      }
     }
   })
 }

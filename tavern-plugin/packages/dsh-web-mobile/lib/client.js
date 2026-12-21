@@ -5686,6 +5686,7 @@ var openFollowArmed = false;
 var openFollowRefused = false;
 var strokeMode = "drawer";
 var strokePhone = false;
+var strokeDirectionRtl = null;
 var lockFilesOpen = false;
 var filesToggleFn = () => false;
 function classifySwipe(t, m, rtl) {
@@ -6189,7 +6190,7 @@ function pushSample(event) {
   while (i < samples.length - 1 && samples[i].t < cutoff) i += 1;
   if (i > 0) samples = samples.slice(i);
 }
-function endStroke(ctx, event, rtl, viewportWidthPx) {
+function endStroke(ctx, event, direction, viewportWidthPx) {
   const wasTracking = tracking;
   const armedOpen = openFollowArmed;
   openFollowArmed = false;
@@ -6222,7 +6223,7 @@ function endStroke(ctx, event, rtl, viewportWidthPx) {
       drawerCloseDistanceRatio: CLOSE_DISTANCE_RATIO
     },
     { dx, dy, velX: vel },
-    rtl
+    direction()
   ) : classifySwipe(
     {
       openDistanceRatio: OPEN_DISTANCE_RATIO,
@@ -6234,7 +6235,7 @@ function endStroke(ctx, event, rtl, viewportWidthPx) {
       drawerOpen: lockDrawerOpen
     },
     { dx, dy, velX: vel },
-    rtl
+    direction()
   );
   revealDrawerContent();
   if (armedOpen) {
@@ -6283,6 +6284,7 @@ function reset() {
   trackingPointer = 0;
   tracking = false;
   strokePhone = false;
+  strokeDirectionRtl = null;
   samples = [];
   strokeMode = "drawer";
   lockFilesOpen = false;
@@ -6291,6 +6293,10 @@ function reset() {
 function frameRtl() {
   const frame = getFrame();
   return frame !== null && getComputedStyle(frame).direction === "rtl";
+}
+function strokeDirection() {
+  if (strokeDirectionRtl === null) strokeDirectionRtl = frameRtl();
+  return strokeDirectionRtl;
 }
 function installSidebarSwipe(ctx, filesToggle) {
   installMobileEffect(ctx, "dsh-web-mobile: sidebar swipe gestures", () => {
@@ -6320,7 +6326,7 @@ function installSidebarSwipe(ctx, filesToggle) {
           reset();
           return;
         }
-        if (tryLock(event, frameRtl())) {
+        if (tryLock(event, strokeDirection())) {
           bindTouchMove();
           pushSample(event);
           applyFollow(ctx, event.clientX - startX, event.clientY - startY);
@@ -6333,7 +6339,7 @@ function installSidebarSwipe(ctx, filesToggle) {
     const onPointerUp = (event) => {
       if (event.pointerId !== trackingPointer) return;
       unbindTouchMove();
-      endStroke(ctx, event, frameRtl(), viewportWidth());
+      endStroke(ctx, event, strokeDirection, viewportWidth());
     };
     const onPointerCancel = (event) => {
       if (event.pointerId !== trackingPointer) return;
@@ -7678,13 +7684,21 @@ function installChatJump(ctx) {
       if (cluster.style.top !== next) cluster.style.top = next;
     };
     const viewport = window.visualViewport;
+    let measureTimer = 0;
+    const scheduleMeasure = () => {
+      if (measureTimer !== 0) return;
+      measureTimer = window.setTimeout(() => {
+        measureTimer = 0;
+        measure();
+      }, 120);
+    };
     const resize = new ResizeObserver((entries) => {
       const onlyFlow = entries.length > 0 && entries.every((entry) => entry.target === flow);
       if (onlyFlow) {
         applyFits(fitsNow());
         return;
       }
-      measure();
+      scheduleMeasure();
     });
     let seat = null;
     let header = null;
@@ -7931,21 +7945,25 @@ function installChatJump(ctx) {
       element.addEventListener("wheel", onWheel, listening);
     };
     const removeTask = addReconcilerTask({ name: "chat-jump", scopes: ["*"], ensure: mount, dispose: detach });
-    window.addEventListener("resize", measure);
-    viewport?.addEventListener("resize", measure);
-    viewport?.addEventListener("scroll", measure);
+    window.addEventListener("resize", scheduleMeasure);
+    viewport?.addEventListener("resize", scheduleMeasure);
+    viewport?.addEventListener("scroll", scheduleMeasure);
     const onMotionChange = () => {
       if (reduced()) stopMotion();
     };
     motionQuery?.addEventListener("change", onMotionChange);
-    document.addEventListener(VISIBLE_BAND_EVENT, measure);
+    document.addEventListener(VISIBLE_BAND_EVENT, scheduleMeasure);
     return () => {
       removeTask();
       motionQuery?.removeEventListener("change", onMotionChange);
-      window.removeEventListener("resize", measure);
-      viewport?.removeEventListener("resize", measure);
-      viewport?.removeEventListener("scroll", measure);
-      document.removeEventListener(VISIBLE_BAND_EVENT, measure);
+      window.removeEventListener("resize", scheduleMeasure);
+      viewport?.removeEventListener("resize", scheduleMeasure);
+      viewport?.removeEventListener("scroll", scheduleMeasure);
+      document.removeEventListener(VISIBLE_BAND_EVENT, scheduleMeasure);
+      if (measureTimer !== 0) {
+        window.clearTimeout(measureTimer);
+        measureTimer = 0;
+      }
     };
   });
 }

@@ -200,6 +200,8 @@ let strokeMode: 'drawer' | 'files' | 'pending' = 'drawer'
 /** 锁轴时判定一次（2026-12）：applyFollow 每帧都跑，之前每帧一次
  *  matchMedia —— 一次媒体查询 + 一次 innerWidth 都在滚动热路径上。 */
 let strokePhone = false
+/** 笔画内的阅读方向缓存（见 strokeDirection）。null = 还没问过。 */
+let strokeDirectionRtl: boolean | null = null
 /** Files-panel visibility at lock time (the mirror of lockDrawerOpen). */
 let lockFilesOpen = false
 /**
@@ -1273,7 +1275,7 @@ function pushSample(event: PointerEvent): void {
 function endStroke(
   ctx: ClientContext,
   event: PointerEvent,
-  rtl: boolean,
+  direction: () => boolean,
   viewportWidthPx: number,
 ): void {
   const wasTracking = tracking
@@ -1331,7 +1333,7 @@ function endStroke(
               drawerCloseDistanceRatio: CLOSE_DISTANCE_RATIO,
             },
             { dx, dy, velX: vel },
-            rtl,
+            direction(),
           )
         : classifySwipe(
             {
@@ -1344,7 +1346,7 @@ function endStroke(
               drawerOpen: lockDrawerOpen,
             },
             { dx, dy, velX: vel },
-            rtl,
+            direction(),
           )
   // The mount-frame split must never survive into a terminal state: reveal
   // the contents (no-op unless armed this stroke) before any release or
@@ -1456,16 +1458,26 @@ function reset(): void {
   trackingPointer = 0
   tracking = false
   strokePhone = false
+  strokeDirectionRtl = null
   samples = []
   strokeMode = 'drawer'
   lockFilesOpen = false
   clearStrokeLocked()
 }
 
-/** The logical reading direction of the frame (RTL support). */
+/** The logical reading direction of the frame (RTL support).
+ *  2026-12：getComputedStyle 逼出**整档样式重算**——真机 CPU profile 里，关闭抽屉
+ *  的那一下光这一行就吃了 113ms（这台慢机器的整档重算约 110ms）。方向在一笔笔画
+ *  内不会变，所以按笔画缓存：第一次用才问，之后复用；笔画结束（reset）就丢。 */
 function frameRtl(): boolean {
   const frame = getFrame()
   return frame !== null && getComputedStyle(frame).direction === 'rtl'
+}
+
+/** 同一笔笔画内的方向：问一次，缓存到笔画结束。 */
+function strokeDirection(): boolean {
+  if (strokeDirectionRtl === null) strokeDirectionRtl = frameRtl()
+  return strokeDirectionRtl
 }
 
 /** Install the gesture layer for the current mobile breakpoint. */
@@ -1523,7 +1535,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
           reset()
           return
         }
-        if (tryLock(event, frameRtl())) {
+        if (tryLock(event, strokeDirection())) {
           bindTouchMove()
           pushSample(event)
           applyFollow(ctx, event.clientX - startX, event.clientY - startY)
@@ -1537,7 +1549,9 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
     const onPointerUp = (event: PointerEvent): void => {
       if (event.pointerId !== trackingPointer) return
       unbindTouchMove()
-      endStroke(ctx, event, frameRtl(), viewportWidth())
+      // 方向惰性读：没锁轴的笔画（点按、竖滑）会在下面的 !wasTracking 早退，
+      // 而 frameRtl() 的 getComputedStyle 会逼出整档样式重算（真机 profile 113ms）。
+      endStroke(ctx, event, strokeDirection, viewportWidth())
     }
 
     const onPointerCancel = (event: PointerEvent): void => {

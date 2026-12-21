@@ -717,3 +717,39 @@ const pin = (): void => {
 - 拖拽面 `.ap-still-canvas` 按住：无缩放（已排除）✓
 - 系统减弱动效：`<html data-dsh-motion="reduced">` 正确落下 ✓
 - 用例：移动端 14 条按压相关全绿；主客户端相关 133 条里 4 条失败，逐条核对为**改动前既有失败**（`card-runtime-lifecycle` 的人物卡读取，与动效无关）。
+
+---
+
+## 附录 G：第五轮（2026-12-21）——用 CPU profile 找剩下的热点
+
+前四轮改的是「看得见的动效」。这一轮换方法：不猜，直接给真实应用装 **CDP Profiler**，
+对「打开抽屉 / 关闭抽屉」采样，看时间到底花在哪。
+
+### G1 profile 出来的三笔账
+
+| 热点 | 自耗时 | 归属 | 处置 |
+|---|---|---|---|
+| `frameRtl` | **113ms**（关闭抽屉那一下） | **我们的** `sidebar-swipe.ts` | 已修：方向按笔画缓存 + 惰性读取 |
+| `measure` | 114ms（打开）/ 44ms（关闭） | 我们的 `chat-jump.ts` | 已修：拖动期尾随去抖 |
+| `focus` | 115-123ms ×2 | **宿主的** `focusWithoutRing`（React layout effect 里调原生 focus） | 不动：宿主行为，且会牵扯宿主无障碍语义 |
+| `(program)` | 442-1056ms | 浏览器内部（样式/布局/绘制/GC） | 这台无 GPU 的慢机器上，整档布局本身就要 ~110ms，属于环境地板 |
+
+### G2 `frameRtl` 为什么这么贵
+
+`frameRtl()` 读 `getComputedStyle(frame).direction` —— **getComputedStyle 会逼出整档样式重算**。而它作为**实参**在每次 `pointerup` 上求值：竖直滑动（最常见的滑动）在 `endStroke` 里会走 `!wasTracking` 早退，方向压根用不到，那 110ms 的样式重算却是白付的。
+
+改法两处：
+1. **按笔画缓存**（`strokeDirection()`）：方向在一笔笔画内不会变，问一次就够；笔画结束（`reset()`）丢弃。
+2. **惰性读取**：`endStroke` 的 `rtl` 形参从 `boolean` 改成 `() => boolean`，只在真正要分类时调用。早退路径一次样式重算都不付。
+
+实测：关闭抽屉那一下的 profile 里 `frameRtl` 条目消失，该次交互总时长 830ms → 697ms。
+
+### G3 `measure` 在抽屉动画里每帧逼出一次额外布局
+
+`chat-jump` 的四颗键靠 `measure()` 定位（读 7 处几何 + 写 `cluster.style.top`）。抽屉推移时滚动区每帧都在变 → ResizeObserver 每帧触发 → 而此刻布局是脏的（动画正在写 inline transform）→ 那 7 处读每帧逼出一次**额外**的整档布局。
+
+改法：拖动期**尾随去抖**（120ms），动画期间不量，停下来后量一次。cluster 是侧边四键，晚一帧无感；显隐（`data-mobile-nav-available`）同理。
+
+### G4 这一轮的方法论
+
+前三轮是「读代码找问题」，这一轮是「先量再改」：两次改动都是 profile 直接指出来的（113ms / 114ms 的具体函数），而不是推测。省下的三次提交（panel-exit 免拷贝、will-change 按需、ink glow）也都是因为**先量/先核实**才没做成——panel-exit 量出来的边际成本只有 5.9ms（省下的是「挂哪儿」那 3.7ms，不是「别拷贝」）；will-change 两处核实后确认都是承重件。
