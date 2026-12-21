@@ -15,7 +15,7 @@ function emit(listener, signal) {
  * tavern-state may carry the matching read-only projection so consumers can
  * render without opening a second connection; version-only signals still work.
  */
-export function createSessionSignalTransport() {
+export function createSessionSignalTransport({ isDeleted = () => false } = {}) {
   const records = new Map()
   const followers = new Set()
 
@@ -29,7 +29,7 @@ export function createSessionSignalTransport() {
     const id = str(sessionId)
     const kind = str(input.kind).trim()
     const version = str(input.version).trim()
-    if (id === '' || kind === '' || version === '') return false
+    if (id === '' || kind === '' || version === '' || isDeleted(id)) return false
     const record = recordFor(id)
     const current = record.latest.get(kind)
     if (current && current.version === version) return false
@@ -45,7 +45,9 @@ export function createSessionSignalTransport() {
   }
 
   function subscribe(sessionId, kinds, listener) {
-    const record = recordFor(sessionId)
+    const id = str(sessionId)
+    if (isDeleted(id)) return () => {}
+    const record = recordFor(id)
     const accepted = new Set((Array.isArray(kinds) ? kinds : [kinds]).map(str).filter(Boolean))
     const subscription = { kinds: accepted, listener }
     record.listeners.add(subscription)
@@ -57,12 +59,33 @@ export function createSessionSignalTransport() {
       if (stopped) return
       stopped = true
       record.listeners.delete(subscription)
+      if (record.listeners.size === 0 && record.latest.size === 0 && records.get(id) === record) records.delete(id)
     }
   }
 
-  function snapshot() {
+  function releaseSnapshot(sessionId, kind) {
+    const record = records.get(sessionId)
+    if (record?.latest.get(kind)?.snapshot === undefined) return
+    // The producer reloads on the next watch. Let an unchanged durable
+    // revision supply its projection again on the new stream.
+    record.latest.delete(kind)
+    if (record.listeners.size === 0 && record.latest.size === 0) records.delete(sessionId)
+  }
+
+  function forgetSession(sessionId) {
+    const record = records.get(sessionId)
+    records.delete(sessionId)
+    record?.latest.clear()
+    record?.listeners.clear()
+    for (const listener of followers) listener.forgetSession(sessionId)
+  }
+
+  function snapshot(sessionIds = null) {
     const signals = []
-    for (const record of records.values()) signals.push(...record.latest.values())
+    const selected = sessionIds === null ? records.values() : Array.from(sessionIds, id => records.get(id))
+    for (const record of selected) {
+      if (record) signals.push(...record.latest.values())
+    }
     return signals.sort(function (left, right) {
       return left.sessionId.localeCompare(right.sessionId) || left.kind.localeCompare(right.kind)
     })
@@ -70,29 +93,31 @@ export function createSessionSignalTransport() {
 
   async function* follow(signal, sessionIds) {
     const filter = Array.isArray(sessionIds) ? new Set(sessionIds.map(str).filter(Boolean)) : null
-    const accepts = function (value) { return filter === null || filter.has(value.sessionId) }
     const pending = new Map()
     let wake
-    let stopped = signal?.aborted === true
+    if (signal?.aborted) return
+    let stopped = false
     const notify = function (value) {
-      if (!accepts(value)) return
+      if (filter !== null && !filter.has(value.sessionId)) return
       pending.set(value.sessionId + '\0' + value.kind, value)
       if (wake) { const resolve = wake; wake = undefined; resolve() }
     }
     const stop = function () {
       stopped = true
+      followers.delete(notify)
+      pending.clear()
       if (wake) { const resolve = wake; wake = undefined; resolve() }
     }
     notify.sessionIds=filter
+    notify.forgetSession = function (sessionId) {
+      for (const [key, value] of pending) {
+        if (value.sessionId === sessionId) pending.delete(key)
+      }
+    }
     followers.add(notify)
     signal?.addEventListener('abort', stop, { once: true })
     try {
-      const signals = snapshot().filter(accepts)
-      for (const value of signals) {
-        const key = value.sessionId + '\0' + value.kind
-        if (pending.get(key)?.version === value.version) pending.delete(key)
-      }
-      yield Object.freeze({ type: 'snapshot', signals })
+      yield Object.freeze({ type: 'snapshot', signals: snapshot(filter) })
       while (!stopped) {
         if (pending.size === 0) await new Promise(function (resolve) { wake = resolve })
         if (stopped) break
@@ -102,11 +127,11 @@ export function createSessionSignalTransport() {
         yield Object.freeze({ type: 'delta', signal: entry[1] })
       }
     } finally {
-      followers.delete(notify)
+      stop()
       signal?.removeEventListener('abort', stop)
     }
   }
 
   const connected=sessionId=>[...followers].some(listener=>listener.sessionIds===null || listener.sessionIds.has(str(sessionId)))
-  return Object.freeze({ publish, subscribe, snapshot, follow, connected })
+  return Object.freeze({ publish, subscribe, snapshot, follow, connected, releaseSnapshot, forgetSession })
 }

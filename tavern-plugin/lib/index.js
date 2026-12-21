@@ -501,7 +501,10 @@ export async function apply(ctx, config) {
   })
   const readNativeEvents = id => readHostSessionEvents(sessionHost, id)
   let compaction = null
-  const sessionSignals = createSessionSignalTransport()
+  let conversationDeletion
+  const sessionSignals = createSessionSignalTransport({
+    isDeleted: sessionId => conversationDeletion?.isSessionDeleted(sessionId) === true
+  })
   let serverScripts = null, tavernHttpHandle = null
   // Sessions whose page last reported being visible, in front, on a desktop.
   const pagesInFront = new Map()
@@ -1062,13 +1065,17 @@ export async function apply(ctx, config) {
       removeChat: async function (chatId) { await chatPersistence.remove(chatId) }
     }
   })
-  const conversationDeletion = createConversationDeletionWorkflow({
+  conversationDeletion = createConversationDeletionWorkflow({
     store: profileData, deletedChatIds, removeCore: conversationRegistry.remove, gameFootprint,
     chats: { read: readChat, readSlice: chatPersistence.readSlice, readIndex, inspect: storyTimeline.inspect },
     sessions: {
       agents: agentRegistry, cancelSettlement,
       open: sessionId => ctx.get('sessionPersistence').open(sessionId, 'read'),
-      notifyRemoved: sessionId => pluginApi.gameRemoved(sessionId),
+      notifyRemoved(sessionId) {
+        sessionSignals.forgetSession(sessionId)
+        pagesInFront.delete(sessionId)
+        pluginApi.gameRemoved(sessionId)
+      },
       async release(sessionId) {
         await apiDiagnostics.forget(sessionId)
         await backgroundAgentRunner.releaseFor(sessionId)
@@ -3283,6 +3290,7 @@ export async function apply(ctx, config) {
     onTick: cardUpdates.notice,
     load: async function (sessionId) { return await candidateTasks.sync(sessionId, { kind: 'candidate' }) },
     publishSignal: function (sessionId, signal) { sessionSignals.publish(sessionId, signal) },
+    onUnwatch: sessionId => sessionSignals.releaseSnapshot(sessionId, 'tavern-state'),
     fallbackIntervalMs: 5000,
     onError(error) { console.warn('dsh-tavern: 协调文件读取失败，将继续重试:', str(error && error.message || error)) }
   })
