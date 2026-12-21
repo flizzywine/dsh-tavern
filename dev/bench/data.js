@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797823591708,
+  "lastUpdate": 1797828650475,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -756,6 +756,60 @@ window.BENCHMARK_DATA = {
             "value": 56.12,
             "unit": "MB",
             "extra": "min=53.33, max=62.82, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "371e5c222b9f32b351f8295367b2b4d6a72b61e7",
+          "message": "fix(client): reposition the story floor rail on resize and chat switches (#2251)",
+          "timestamp": "2026-12-21T13:46:47+09:00",
+          "tree_id": "b59d6205cfd044427f6093f73cafb1a17fc0db58",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/371e5c222b9f32b351f8295367b2b4d6a72b61e7"
+        },
+        "date": 1797828648905,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 532,
+            "unit": "ms",
+            "extra": "min=492, max=612, runs=3"
+          },
+          {
+            "name": "Streaming Total Blocking Time (TBT)",
+            "value": 6123,
+            "unit": "ms",
+            "extra": "min=5529, max=8006, runs=3"
+          },
+          {
+            "name": "Streaming Max Long Task",
+            "value": 677,
+            "unit": "ms",
+            "extra": "min=634, max=1478, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 57.63,
+            "unit": "MB",
+            "extra": "min=57.43, max=62.2, runs=3"
           }
         ]
       }
