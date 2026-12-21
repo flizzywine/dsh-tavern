@@ -24,6 +24,13 @@ async function launch(root) {
   await mkdir(join(data, 'resources/cards'), { recursive: true })
   const { dsh } = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
   await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'tavern-memory-benchmark', private: true, dsh }))
+  await writeFile(join(profile, 'cordis.patch.yml'), [
+    '- id: agent-default-model', '  config:', '    provider: memory-benchmark', '    model: fixed',
+    '- insert:', '    - id: memory-benchmark-model',
+    '      name: ' + JSON.stringify(fileURLToPath(new URL('./browser-model.mjs', import.meta.url))), ''
+  ].join('\n'))
+  const model = { provider: 'memory-benchmark', model: 'fixed' }
+  await writeFile(join(data, 'tavern-settings.json'), JSON.stringify({ defaultForegroundModel: model, defaultBackgroundModel: model }))
   await symlink(join(modules, '@deepseek-ai'), join(deps, '@deepseek-ai'), 'dir')
   for (const name of await readdir(join(source, 'node_modules'))) {
     if (name.startsWith('.') || name === '@deepseek-ai') continue
@@ -36,7 +43,8 @@ async function launch(root) {
     data: { name: card, description: 'Synthetic benchmark fixture', first_mes: opening, extensions: {} } }))
   const child = spawn(process.execPath, [join(modules, '@deepseek-ai/dsh/lib/bin.js'),
     '--profile', 'tavern', '--host', '127.0.0.1', '--port', '0', '--no-open'], {
-    env: { PATH: process.env.PATH, HOME: root, DSH_HOME: root, DSH_CWD: root, TMPDIR: root, DSH_TELEMETRY_DISABLED: '1' },
+    env: { PATH: process.env.PATH, HOME: root, DSH_HOME: root, DSH_CWD: root, TMPDIR: root, DSH_TELEMETRY_DISABLED: '1',
+      DSH_MEMORY_LLM_MODULE: join(modules, '@deepseek-ai/dsh-llm/lib/index.js') },
     stdio: ['ignore', 'pipe', 'pipe']
   })
   let log = '', error

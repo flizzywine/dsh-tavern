@@ -42,3 +42,9 @@ PR 对比合并预览与目标分支 SHA。main push 对比此次推送前的 SH
 只有读数中位数同时超过绝对差、相对差及基线三倍中位绝对偏差，并有至少两次样本越线，才报配对回归。固定预算也需要中位数加两次越线，因此能够拦住缓慢漂移。RSS 预算比可回收堆或 Buffer 的差值更宽，以允许分配器和 Chromium 进程复用。全部预算见 `scripts/memory-benchmark/compare.mjs`。查看告警时先下载当前尝试的 `memory-results-<attempt>` artifact，再通过 Actions 的 **Run workflow** 调度 `aa`、`compare` 或 `control`。注入控制故意产生红灯，应核对告警落在 `disconnect`。
 
 PR 和手动运行只写摘要与 14 天原始 artifact。main push 由独立写入任务追加 [趋势表和逐次报告](https://github.com/flizzywine/dsh-tavern/tree/memory-benchmark-history)，记录通过、回归和可归档的测量错误。历史在专用分支，带运行号及尝试号，冲突按最新提交重试，逐次记录可追溯。预算固定于源码，历史结果用于诊断。
+
+## 首轮校准记录
+
+在 macOS arm64、Node 24.24.0、DSH 0.2.2-rc.5 的三次重复试采中，长档操作的中位峰值堆为 78.1 MiB，GC 后为 25.4 MiB。多局切换后 GC 堆为 21.3 MiB，候选断开后为 5.1 MiB。四路附件搜索的 external 和 ArrayBuffer 峰值分别为 157.9 和 112.8 MiB，GC 后 ArrayBuffer 为 0.3 MiB。图片峰值 RSS 为 202.7 MiB，Chromium 树峰值 RSS 为 883.3 MiB，关页后为 205.8 MiB。单边六个场景共 109.8 秒，包含浏览器冷启动和预热。
+
+关闭候选取消订阅时的快照释放，再跑三次断开夹具，GC 堆达到 29.2 MiB，增长达到约 4.0 MiB/轮。两项同时越过配对差和固定预算。控制只改动快照释放，其余数据复用同次基线报告。Linux 首次 PR 对照和后续 main 数值以对应运行 artifact 为准。
