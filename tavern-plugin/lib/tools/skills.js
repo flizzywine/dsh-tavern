@@ -1,7 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
 import { tavernSkillBody } from '../domain/tavern-skills.js'
-import { findWorldbookSkillReference, formatWorldbookSkillResources } from '../domain/worldbook-skill-entries.js'
+import { findWorldbookSkillReference } from '../domain/worldbook-skill-entries.js'
 
 const textOutput = {
   schema: { type: 'object', additionalProperties: false, properties: { content: { type: 'string', required: true } } },
@@ -62,16 +62,6 @@ export function registerSkillTools({
         return readReference(args, exec)
       }
       const skill = await modelSkill(args.name, exec.agent)
-      if (skill.source === 'worldbook') {
-        return { content: [
-          `<skill_content name="${skill.name}">`,
-          ...formatWorldbookSkillResources(skill),
-          '<skill_instructions>',
-          skill.content,
-          '</skill_instructions>',
-          '</skill_content>'
-        ].join('\n') }
-      }
       return { content: [
         `<skill_content name="${skill.name}">`,
         '<skill_resources>',
@@ -79,7 +69,7 @@ export function registerSkillTools({
         '</skill_resources>',
         '',
         '<skill_instructions>',
-        tavernSkillBody(skill.content),
+        skill.source === 'worldbook' ? skill.content : tavernSkillBody(skill.content),
         '</skill_instructions>',
         '</skill_content>'
       ].join('\n') }

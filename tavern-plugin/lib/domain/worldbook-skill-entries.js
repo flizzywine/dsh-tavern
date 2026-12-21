@@ -97,7 +97,7 @@ function splitDescriptionAndBody(rawText, entry) {
       const description = cleanLabel(descMatch[1].replace(/^["']|["']$/g, ''))
       if (description) return { description: description.slice(0, 500), body }
     }
-    return { description: synthesizeDescription(body, entry), body }
+    return { description: synthesizeDescription(body), body }
   }
 
   // 2. Explicit first-line description/trigger directive
@@ -112,21 +112,16 @@ function splitDescriptionAndBody(rawText, entry) {
     }
   }
 
-  // 3. Auto-synthesized concise description from keys + opening text
-  return { description: synthesizeDescription(text, entry), body: text }
+  // 3. Auto-synthesized concise description from opening text
+  return { description: synthesizeDescription(text), body: text }
 }
 
-function synthesizeDescription(body, entry) {
-  const keys = allKeysOf(entry).slice(0, 8)
+function synthesizeDescription(body) {
   const firstMeaningful = str(body)
     .split(/\r?\n/)
     .map(line => line.trim())
     .find(line => line && !/^#{1,6}\s/.test(line) && !/^---+$/.test(line)) || ''
-  const snippet = cleanLabel(firstMeaningful).slice(0, 120)
-  const parts = []
-  if (keys.length) parts.push(`相关词：${keys.join('、')}`)
-  if (snippet) parts.push(snippet)
-  return (parts.join('；') || '按场景需要加载此设定').slice(0, 500)
+  return (cleanLabel(firstMeaningful).slice(0, 120) || '按场景需要加载此设定').slice(0, 500)
 }
 
 function normalizeRefPath(value) {
@@ -192,16 +187,4 @@ export function findWorldbookSkillReference(skill, requestedPath) {
   const target = normalizeRefPath(exact)
   if (!target) return null
   return skill.references.find(ref => cleanLabel(ref.path) === exact || normalizeRefPath(ref.path) === target) || null
-}
-
-/** Format the `<skill_resources>` section for a worldbook skill when loaded. */
-export function formatWorldbookSkillResources(skill) {
-  if (!skill?.references?.length) return []
-  return [
-    '<skill_resources>',
-    'Available references for this Skill (call `tavern_use_skill` with action `read_reference`, `name: "' + skill.name + '"`, and the exact `path` below when the scene needs it):',
-    ...skill.references.map(ref => `- \`${ref.path}\`: ${ref.description}`),
-    '</skill_resources>',
-    '',
-  ]
 }

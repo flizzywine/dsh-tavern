@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {
   extractWorldbookSkills,
   findWorldbookSkillReference,
-  formatWorldbookSkillResources,
   isWorldbookPromptSkillEntry,
   parseWorldbookSkillTag,
 } from '../tavern-plugin/lib/domain/worldbook-skill-entries.js'
@@ -83,7 +82,6 @@ test('extractWorldbookSkills extracts descriptions, resolves macros, and attache
 
   assert.equal(findWorldbookSkillReference(skills[0], '亲密设定')?.path, '亲密设定')
   assert.equal(findWorldbookSkillReference(skills[0], 'references/亲密设定.md')?.path, '亲密设定')
-  assert.ok(formatWorldbookSkillResources(skills[0]).join('\n').includes('- `亲密设定`: 当与林夏进入亲密或私密互动时读取'))
 })
 
 test('[skill] and [skill-ref] entries are excluded from static constant worldbook prefix', () => {
@@ -143,7 +141,7 @@ test('publishPlaySkillCatalog and registerSkillTools support Chinese worldbook s
 
   const loaded = await useSkill.execute({ action: 'load', name: '林夏' }, { agent })
   assert.match(loaded.content, /<skill_content name="林夏">/)
-  assert.match(loaded.content, /- `亲密设定`: 私密互动时读取/)
+  assert.match(loaded.content, /Use `tavern_use_skill` with action `read_reference`/)
   assert.match(loaded.content, /林夏日常人设正文/)
 
   const refResult = await useSkill.execute({ action: 'read_reference', name: '林夏', path: '亲密设定' }, { agent })
