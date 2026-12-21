@@ -2,6 +2,7 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { landingScrollTop, pickStepRow } from '../core/chat-jump.ts'
 import { NS } from '../i18n/locales.ts'
 import { installMobileEffect } from '../platform/breakpoints.ts'
+import { isReducedMotion, reducedMotionQuery } from '../platform/motion.ts'
 import { VISIBLE_BAND_EVENT } from '../platform/visible-band.ts'
 import { firstPromptCommitted, loadChatJumpPage, USER_ROW } from './chat-jump-history.ts'
 import { addReconcilerTask } from './reconciler-adapter.ts'
@@ -48,7 +49,8 @@ export function installChatJump(ctx: ClientContext): void {
   const requests = new WeakSet<Session>()
   const unconfirmedFirst = new WeakMap<Session, string | undefined>()
   installMobileEffect(ctx, 'dsh-web-mobile: chat jump', (mobile) => {
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const motionQuery = reducedMotionQuery()
+    const reduced = (): boolean => isReducedMotion() || motionQuery?.matches === true
     let scroller: HTMLElement | null = null
     let flow: HTMLElement | null = null
     let owner: string | undefined
@@ -157,7 +159,7 @@ export function installChatJump(ctx: ClientContext): void {
 
     const cueRow = (row: HTMLElement): void => {
       cue?.cancel()
-      if (!reducedMotion.matches) cue = row.animate([{ opacity: .65 }, { opacity: 1 }], { duration: 230, easing: 'ease-out' })
+      if (!reduced()) cue = row.animate([{ opacity: .65 }, { opacity: 1 }], { duration: 230, easing: 'ease-out' })
     }
 
     const cueTail = (): void => {
@@ -182,7 +184,7 @@ export function installChatJump(ctx: ClientContext): void {
       }
       gestureAt = -Infinity
       manualScroll = false
-      const smooth = !paged && distance <= bandHeight && !reducedMotion.matches
+      const smooth = !paged && distance <= bandHeight && !reduced()
       cue?.cancel()
       selection = smooth ? { key: row.dataset.chatFlowKey, top } : null
       element.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' })
@@ -384,12 +386,12 @@ export function installChatJump(ctx: ClientContext): void {
     window.addEventListener('resize', measure)
     viewport?.addEventListener('resize', measure)
     viewport?.addEventListener('scroll', measure)
-    const onMotionChange = (): void => { if (reducedMotion.matches) stopMotion() }
-    reducedMotion.addEventListener('change', onMotionChange)
+    const onMotionChange = (): void => { if (reduced()) stopMotion() }
+    motionQuery?.addEventListener('change', onMotionChange)
     document.addEventListener(VISIBLE_BAND_EVENT, measure)
     return () => {
       removeTask()
-      reducedMotion.removeEventListener('change', onMotionChange)
+      motionQuery?.removeEventListener('change', onMotionChange)
       window.removeEventListener('resize', measure)
       viewport?.removeEventListener('resize', measure)
       viewport?.removeEventListener('scroll', measure)

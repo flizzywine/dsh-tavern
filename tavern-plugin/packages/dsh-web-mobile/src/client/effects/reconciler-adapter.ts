@@ -73,8 +73,13 @@ export function installReconciler(ctx: ClientContext): () => void {
       childList: true,
       subtree: true,
       attributes: true,
+      // 'style' dropped 2026-12: an attribute record routes by attribute name
+      // (core/reconciler-core.ts:50-55), and NO registered task declares 'style'
+      // as a scope — every scope is the tree sentinel '*' or a data-* key. So
+      // the style records were produced, turned into dirty keys nobody listens
+      // for, and cost a MutationRecord per inline write — the drawer writes
+      // inline transforms every frame while dragging.
       attributeFilter: [
-        'style',
         'class',
         'data-phase',
         'data-sidebar-collapsed',

@@ -546,3 +546,41 @@ const pin = (): void => {
 2. `app/lib/ui/web/*.dart` 内 **0 处** `Feel`/`Haptic` 调用 → WebView 内容无触感通道（本仓有 `native-bridge.ts`，但触发时机是抬起）。
 3. 无 `prefers-reduced-motion` 与应用内开关的双轨（本仓只有 OS 偏好）。
 4. 无按压延迟/slop 取消（本仓也缺，但本仓有原生触感通道，补起来比 dsh-go 容易）。
+
+---
+
+## 附录 C：实施记录（2026-12-21 已落地）
+
+本节记录实际落地的改动，以及与上文方案**不一致**的地方（以本节为准）。
+
+### 已落地
+
+| 编号 | 落地位置 | 做了什么 |
+|---|---|---|
+| L1 token 层 | `styles/base.css.ts` 顶部 | `--dsh-m-dur-*` / `--dsh-m-ease-*` / `--dsh-m-press-scale*` / `--dsh-m-tap-min`；12 条硬编码时长全部换成 token；`--ds-ease-out` 的错误 fallback 一并修正 |
+| L2 减少动态双源 | 同上 + `platform/motion.ts` | token 表在 `@media (prefers-reduced-motion: reduce)` 与 `:root[data-dsh-motion="reduced"]` 两处同时归零；CSS 里 7 个原有 reduce 块各补一份属性选择器孪生块；JS 侧统一走 `isReducedMotion()` / `reducedMotionQuery()`（chat-jump、sidebar-swipe） |
+| L3 按压反馈重做 | `styles/base.css.ts` | ①「动」改由 **`scale` 独立属性**承担（不是 `transform`：独立属性与宿主的 `transform` 叠加，不会把宿主自己的 rotate/translate 顶掉）；②`box-shadow` 从过渡列表里摘掉，色相瞬时切换，松手回弹交给合成层；③白名单扩到 switch/checkbox/radio/summary/label/tabindex；④行与菜单项用 .985、图标键用 .94；⑤带弹层的宿主（`[aria-haspopup]` / `[aria-expanded]` / 头部芯片）不参与缩放，只保留底色 |
+| L4 FAB 按压 | `styles/base.css.ts` | 之前只有 `:hover`，手机上等于没有反馈 |
+| L5 头部芯片去 filter | `styles/layout.css.ts` | `filter: brightness(.92)` → `opacity: .82`（filter 会生成包含块，宿主弹层挂在芯片里，按下会跳位） |
+| L6 抽屉去 scaleY | `styles/layout.css.ts` + `effects/drawer-motion.ts` | 中心列的 `scaleY(.96)` 与逐帧的 `scaleY(...)` 全部去掉，只留平移——原来每帧重光栅整棵会话树，正文发虚 |
+| L7 弹层去 max-height | `styles/layout.css.ts` | 设置面板与快捷键卡片的高度过渡改为直接落终值，不再逐帧重排 |
+| L8 手机档设置面板入场 | `styles/base.css.ts` + `styles/layout.css.ts` | 新增 `dsh-web-mobile-content-rise`：只动面板**内部内容**（8px 上移 + 淡入），面板本体与遮罩都不动，避开 #124 的抽屉叠印与「底边露底」两条既有约束 |
+| L9 触控热区 | `styles/compat.css.ts`、`styles/layout.css.ts` | 抽屉会话行操作键 16×16 → 40×40（手机 + 平板竖屏两档，图标仍 16px）；折叠三角 22×22 → 44×44 命中盒；模式选择器 → 44×44 命中盒；文件分享两键 → 44×44 命中盒。视觉尺寸一律保持原样，热区走伪元素外扩 |
+| L10 触感时机 | `effects/native-bridge.ts` | 触感改到 **pointerdown**（按下即有），覆盖会话行（treeitem）、选项、菜单单选、链接、summary；「不在可滚动祖先里的控件」才即时反馈，列表里的行仍走 click（避免一次滑动几十下马达）；一次触摸一拍，按下已震过就不再补 |
+| L11 滚动热路径 | `effects/sidebar-swipe.ts`、`effects/document-scroll-lock.ts` | document 级 `touchmove`（非 passive）改为**锁轴时才挂、笔画结束就摘**；两处 document 级 `touchstart` 补 `passive: true`；滚动锁的捕获监听按事件来源分流，区域内滚动不再触发 `scrollX/scrollY` 读取 |
+| L12 观察器瘦身 | `effects/reconciler-adapter.ts` | `attributeFilter` 去掉 `style`——已逐个核对全部已注册任务的 scopes，没有一个订阅 `style`，抽屉拖拽每帧白付的 MutationRecord 消失 |
+| L13 曲线与节奏 | `styles/layout.css.ts` | 抽屉推移改用 glide 曲线 `cubic-bezier(.32,.72,0,1)`；面板进/出与遮罩淡入统一走 token |
+
+### 与上文方案不一致的地方
+
+1. **按压用 `scale` 而不是 `transform`**。方案写的是 `transform: scale(.97)`；落地改成独立属性 `scale`。原因：`transform` 会顶掉宿主同一元素上的 transform（宿主的 chevron 是 rotate(45deg)），而 `scale` 与 `transform` 叠加，互不干扰。代价：独立属性同样会生成包含块，所以带弹层的宿主（`aria-haspopup` / `aria-expanded` / 头部芯片）被显式排除。
+2. **触感的"按下即给"带了滚动保护**。方案写的是无条件 pointerdown；落地改成「不在可滚动祖先里才即时」，否则滑动列表时每根手指经过一行就震一下。
+3. **灯箱缩放没有接减少动态**。方案把它列为缺口；实测它是 pinch/pan 的直接操纵（用户手指驱动），不是可替代的装饰性动效，减动效开关不应该让用户失去缩放能力。保持原样。
+4. **没有做的**：P1-5（will-change 按需提升）、P2-1（列表入场错开）、P2-5（ink glow 光晕）、P2-6（面板退场免深拷贝）。理由分别是：前两项需要真机 A/B 与宿主列表结构的改动；ink glow 需要动 z 层级（与既有降载块冲突）；面板深拷贝那一处属于**退场**路径，改动风险高于收益，留到下一轮单独处理。
+
+### 验收
+
+- 新增 `tests/mobile-press-feedback.test.mjs`：11 条用例（10 条静态断言 + 1 条真机浏览器用例：按住按钮读到 `scale=0.97`、过渡属性含 `scale`、底色为 inset；应用内开关与 OS 偏好各自把缩放与时长归零）。
+- `tests/mobile-animation-optimization.test.mjs`：沙箱补 `isReducedMotion`（源码改走共享判定）。
+- 全量移动端用例：115 条，91 通过 / 22 失败——22 条与改动前逐条一致（改动前 104 条、80 通过 / 22 失败），**零回归**；22 条失败是本机环境既有失败（输入法几何、dsh-go 兜底手势等），与本次改动无关。
+- 产物：`node bin/build-web-mobile.mjs --check` 通过。

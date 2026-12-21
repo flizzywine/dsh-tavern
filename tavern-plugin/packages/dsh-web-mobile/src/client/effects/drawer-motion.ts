@@ -24,12 +24,14 @@ export function beginPhoneDrawerFollow(frame: HTMLElement, side: 1 | -1, rtl: bo
   return {
     frame,
     move(progress: number): void {
-      const amount = Math.abs(progress)
       if (center !== null) {
         // 8c317ed: radius is a CSS state SNAP (drag=0, open=20px). An animated
         // radius cannot be composited and repaints the whole conversation card
         // every frame, so do NOT write it inline here — transform only.
-        center.style.transform = `translateX(${direction * width * progress}vw) scaleY(${1 - .04 * amount})`
+        // 2026-12: the scaleY arm is gone for the same reason. A changing scale
+        // makes the compositor re-rasterize the whole subtree each frame; the
+        // translation alone stays on the compositor and keeps the text sharp.
+        center.style.transform = `translateX(${direction * width * progress}vw)`
       }
       const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * width}vw`
       for (const pane of panes) pane.style.setProperty('transform', `translateX(${offset})`, 'important')

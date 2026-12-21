@@ -134,6 +134,59 @@ function MobileNavToggle({ toggleSidebar, t }) {
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/styles/base.css.ts
 var BASE_CSS = `
+/* ---------- motion tokens (one table for every duration / curve / scale) ----------
+   Values mirror dsh-go's AppMotion table (app/lib/ui/theme/motion.dart:20-45):
+   press 90ms / quick 160ms / standard 240ms / collapse 280ms / sheetIn 380ms,
+   std cubic-bezier(.4,0,.2,1), glide cubic-bezier(.32,.72,0,1). Host twins
+   (--dsh-motion-dur-*) win when the host ships them, so the mobile shell and
+   the desktop shell share one rhythm instead of two drifting ones.
+   The reduced-motion switch flips the whole table in ONE place: the OS
+   preference through the media query, the in-app toggle through the host's
+   single source of truth :root[data-dsh-motion="reduced"] (written by
+   src/client/gal-stage.js:80-81, exposed as window.__dshTavernMotion). */
+:root {
+  --dsh-m-dur-press: 90ms;
+  --dsh-m-dur-instant: var(--dsh-motion-dur-instant, 120ms);
+  --dsh-m-dur-fast: var(--dsh-motion-dur-fast, 160ms);
+  --dsh-m-dur-base: var(--dsh-motion-dur-normal, 240ms);
+  --dsh-m-dur-slow: 280ms;
+  --dsh-m-dur-sheet-in: 380ms;
+  --dsh-m-dur-sheet-out: 260ms;
+  --dsh-m-ease-standard: var(--dsh-motion-ease-inout, cubic-bezier(.4, 0, .2, 1));
+  --dsh-m-ease-decel: cubic-bezier(0, 0, .2, 1);
+  --dsh-m-ease-glide: cubic-bezier(.32, .72, 0, 1);
+  --dsh-m-press-scale: .97;
+  --dsh-m-press-scale-icon: .94;
+  --dsh-m-press-scale-row: .985;
+  --dsh-m-tap-min: 44px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dsh-m-dur-press: 0ms;
+    --dsh-m-dur-instant: 0ms;
+    --dsh-m-dur-fast: 0ms;
+    --dsh-m-dur-base: 0ms;
+    --dsh-m-dur-slow: 0ms;
+    --dsh-m-dur-sheet-in: 0ms;
+    --dsh-m-dur-sheet-out: 0ms;
+    --dsh-m-press-scale: 1;
+    --dsh-m-press-scale-icon: 1;
+    --dsh-m-press-scale-row: 1;
+  }
+}
+:root[data-dsh-motion="reduced"] {
+  --dsh-m-dur-press: 0ms;
+  --dsh-m-dur-instant: 0ms;
+  --dsh-m-dur-fast: 0ms;
+  --dsh-m-dur-base: 0ms;
+  --dsh-m-dur-slow: 0ms;
+  --dsh-m-dur-sheet-in: 0ms;
+  --dsh-m-dur-sheet-out: 0ms;
+  --dsh-m-press-scale: 1;
+  --dsh-m-press-scale-icon: 1;
+  --dsh-m-press-scale-row: 1;
+}
+
 /* ---------- base control styles (rendered at any width, hidden where unused) ---------- */
 
 [data-mobile-nav="toggle"],
@@ -317,32 +370,56 @@ var BASE_CSS = `
    :focus-visible outlines are untouched. Desktop and narrow mouse windows
    never enter this block (MOBILE_QUERY + hover: none). */
 @media (max-width: 1023px) and (pointer: coarse) {
+  /* The system tap highlight is dropped for EVERY touch-primary width, not only
+     for (hover: none): hybrid laptops and Android-x86 tablets report a coarse
+     pointer WITH hover, and Chromium paints the blue blob there as well. */
+  html,
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
   @media (hover: none) {
-    html,
-    body {
-      -webkit-tap-highlight-color: transparent;
+    /* Pressable set — widened in 2026-12: switch/checkbox/radio, summary,
+       label and focusable non-button nodes were clickable but silent. The
+       tint (below) stays the safe signal; the scale is the moving one. */
+    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])) {
+      /* Only the scale property transitions: it is the individual property, so a host
+         transform on the same element (rotate/translate) is not clobbered,
+         and it never triggers layout. */
+      transition: scale var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
     }
-    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href]) {
-      transition: box-shadow .12s var(--ds-ease-in-out, ease-in-out), transform .12s var(--ds-ease-in-out, ease-in-out);
-    }
-    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href]):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
+    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
       /* 按下当帧就到位（2026-11-05 真机：点账户行开菜单时「开启没有反馈、再点关掉
-         才有灰色」——0.12s 的淡入还没画出来，菜单就把指针状态打断了；下面那条基态
-         transition 只负责松开后的淡出）。 */
-      transition: none;
+         才有灰色」——0.12s 的淡入还没画出来，菜单就把指针状态打断了）。
+         Tint is painted instantly and never transitioned: box-shadow is not a
+         composited property, so the old .12s fade cost a repaint of the whole
+         box on every release. The scale carries the motion instead. */
       box-shadow: inset 0 0 0 100vmax var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 8%, transparent));
+      scale: var(--dsh-m-press-scale);
+      transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
+    }
+    /* Rows and menu items are wide — the full .97 reads as a jump on a
+       full-width row, so they take the lighter row scale (dsh-go uses .985
+       for its session rows). */
+    :where([role="treeitem"], [role="option"], [role="menuitem"], [role="menuitemradio"]):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
+      scale: var(--dsh-m-press-scale-row);
     }
     /* Icon-only buttons (a lone svg child, or a button that carries only an
-       aria-label) also shrink a touch. */
+       aria-label) shrink a touch more — they have no other moving part. */
     :where(button:has(> svg:only-child), button[aria-label]:not(:has(> span, > div))):where(:active):where(:not(:disabled, [aria-disabled="true"])) {
-      transition: none;
-      transform: scale(.96);
+      scale: var(--dsh-m-press-scale-icon);
+    }
+    /* Popover hosts keep their geometry: a non-none scale gives
+       position:fixed descendants a new containing block, and the host hangs
+       its menus/panels inside their trigger (see the header-chip note in
+       layout.css.ts). They keep the tint, they do not move. */
+    :where([aria-haspopup], [aria-expanded], [data-phase] header button, [data-phase] header [role="tab"]):where(:active) {
+      scale: 1;
     }
     /* 例外（2026-10-20，店主）：头部那两颗芯片不要按压反馈。
        症状：点「智能体团队」图标开面板、再点它关闭时，图标周围闪一块浅灰
        （:active 的 inset 填充 + 图标缩到 .96）；「子智能体 / N 个子代理」芯片同样。
        为什么要去掉：这两颗**开启态本来就有宿主自己的反馈** —— 团队图标打开时变粗，
-       子智能体芯片右侧有 chevron；按压灰圈和它们说的是同一件事，等于两份反馈叠在
+       子代理芯片右侧有 chevron；按压灰圈和它们说的是同一件事，等于两份反馈叠在
        一起，功能重复。加上两颗平时没有底色，整块浮灰在浅色壁纸上像一块脏。所以
        只给它们清掉，其它按钮（抽屉行、菜单项、标签页、回形针等）的按压反馈原样保留。
        两个标记都是宿主稳定的 data-*（不是哈希类）；宿主换标记时本块惰性失效，
@@ -350,15 +427,7 @@ var BASE_CSS = `
     [data-team-action] > button:active,
     [data-dsha-lineage-trigger]:active {
       box-shadow: none;
-      transform: none;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href]) {
-        transition: none;
-      }
-      :where(button:has(> svg:only-child), button[aria-label]:not(:has(> span, > div))):where(:active) {
-        transform: none;
-      }
+      scale: 1;
     }
   }
 }
@@ -385,6 +454,12 @@ var BASE_CSS = `
   cursor: pointer;
   box-shadow: 0 2px 12px rgba(0, 0, 0, .18);
   -webkit-tap-highlight-color: transparent;
+  transition: scale var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
+}
+/* 按压反馈（2026-12）：FAB 之前只有 :hover，手机上等于完全没反馈。 */
+[data-mobile-nav="fab"]:active {
+  scale: var(--dsh-m-press-scale-icon);
+  transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
 }
 /* 44px 热区：38×38 的悬浮球外扩 3px。 */
 [data-mobile-nav="fab"]::after {
@@ -414,7 +489,7 @@ var BASE_CSS = `
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .24s var(--ds-ease-in-out, ease-in-out), transform .24s var(--ds-ease-in-out, ease-in-out);
+  transition: opacity var(--dsh-m-dur-base) var(--dsh-m-ease-standard), transform var(--dsh-m-dur-base) var(--dsh-m-ease-standard);
 }
 [data-mobile-nav="chat-jump"][data-mobile-nav-available] {
   visibility: visible;
@@ -460,6 +535,11 @@ var BASE_CSS = `
     transition-property: none;
   }
 }
+:root[data-dsh-motion="reduced"] [data-mobile-nav="chat-jump"] {
+    transform: translateY(-50%);
+    transition-property: none;
+  }
+
 [data-mobile-nav="chat-jump"] > button > svg {
   position: relative;
   width: 16px;
@@ -513,7 +593,7 @@ html [data-mobile-nav="frame"]::after {
   z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
-  transition: opacity .28s var(--ds-ease-in-out, ease-in-out);
+  transition: opacity var(--dsh-m-dur-slow) var(--dsh-m-ease-standard);
   pointer-events: none;
 }
 html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
@@ -524,6 +604,10 @@ html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
     transition: none;
   }
 }
+:root[data-dsh-motion="reduced"] [data-mobile-nav="frame"]::after {
+    transition: none;
+  }
+
 /* Hit target only: paints nothing, no interactive role/aria, no animation.
    The dim comes from the frame's ::after. */
 [data-mobile-nav="hit"] {
@@ -549,6 +633,21 @@ html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
     transform: translateY(14px) scale(.98);
   }
   to {
+    transform: none;
+  }
+}
+/* Content-only rise for the full-screen settings panel (phone tier).
+   The panel box itself is full-screen, so translating it exposes the layer
+   underneath at the bottom edge (owner report 2026-11-05) and fading the
+   mask double-exposed the still-open drawer (issue #124). Moving only the
+   panel's own children keeps the edge and the mask untouched. */
+@keyframes dsh-web-mobile-content-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
     transform: none;
   }
 }
@@ -766,7 +865,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        backdrop z in base.css. */
     z-index: var(--dsh-z-drawer, 1300) !important;
     transform: translateX(-110%);
-    transition: transform .28s var(--ds-ease-in-out, ease-in-out);
+    transition: transform var(--dsh-m-dur-slow) var(--dsh-m-ease-glide);
     /* Keep the drawer's own content below the status bar / notch and above
        the bottom navigation bar / gesture bar: the drawer spans the full frame
        height (its absolute containing block is the frame's padding box, so the
@@ -1001,7 +1100,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       --mobile-drawer-width: 80vw;
       --mobile-drawer-duration: .28s;
       --mobile-drawer-side: 1;
-      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--ds-ease-in-out, ease-in-out);
+      --mobile-drawer-motion: var(--mobile-drawer-duration) var(--dsh-m-ease-glide);
       /* Visual hierarchy (spec 2026-11-28 visual-hierarchy-design): the black
          scrim that used to press the whole main session dark is replaced by a
          light veil so the session reads as faded, not blacked out. The veil
@@ -1051,11 +1150,17 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     }
     [data-mobile-nav="frame"][data-mobile-drawer-drag] > [class*="_centerCol"],
     [data-mobile-nav="frame"][data-mobile-drawer-closing] > [class*="_centerCol"] {
-      transform: translateX(0px) scaleY(1);
+      /* translation only — see the note on the open state below: an animated
+         scale re-rasterizes the whole conversation subtree every frame. */
+      transform: translateX(0px);
       border-radius: 0;
     }
     [data-mobile-nav="frame"]:not([data-sidebar-collapsed], [data-mobile-drawer-closing]) > [class*="_centerCol"] {
-      transform: translateX(calc(var(--mobile-drawer-side) * var(--mobile-drawer-width))) scaleY(.96);
+      /* scaleY(.96) removed 2026-12: a changing scale forces the compositor to
+         re-rasterize the whole conversation subtree every frame of the slide
+         (2101 nodes at 390px), which is what made the text look soft while the
+         drawer moved. Translation alone stays on the compositor. */
+      transform: translateX(calc(var(--mobile-drawer-side) * var(--mobile-drawer-width)));
       border-radius: 20px;
     }
 
@@ -1132,6 +1237,8 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     @media (prefers-reduced-motion: reduce) {
       [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
     }
+    :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
+
   }
 
   /* prefers-reduced-motion: the drawer's .28s slide is motion; drop it
@@ -1142,6 +1249,10 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       transition: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] > [class*="_sidebarCol"] {
+      transition: none !important;
+    }
+
 
   /* Drag handles are useless on touch and would float over the drawer. */
   [data-side="sidebar"],
@@ -1981,7 +2092,11 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      不用 position/伪元素：头部芯片里挂着宿主的弹层，改 position 会挪动包含块。 */
   [data-mobile-nav="frame"] [data-phase] header button:active,
   [data-mobile-nav="frame"] [data-phase] header [role="tab"]:active {
-    filter: brightness(.92);
+    /* opacity, not filter (2026-12): filter repaints AND creates a containing
+       block, and the host hangs its popover inside these chips — the popover
+       jumped on press. opacity creates a stacking context only, so the chip
+       dims without moving anything. */
+    opacity: .82;
   }
   /* 头部那些 v 的翻转：**标准模式那个现在会翻** —— 规则在本文件「DSHA 集成层：预设 chip」
      那一块（搜 data-dsha-agent-preset="header" 的 svg:last-of-type 两条）。这里留一段纠正记录，
@@ -2882,12 +2997,13 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       height: auto;
       max-height: min(800px, calc(100vh - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
       max-height: min(800px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px))));
-      /* Only a real viewport change (rotation / window resize) reaches this now,
-         so the short transition reads as a slide instead of a jump. */
-      transition: max-height .2s var(--ds-ease-out, ease-in-out);
+      /* No max-height transition (2026-12): max-height is a layout property, so
+         the old .2s tween re-laid-out the whole card on every frame. The height
+         now lands on its final value and the sheet-in animation carries the
+         entrance instead. */
       flex-direction: column !important;
       border-radius: 14px !important;
-      animation: dsh-web-mobile-sheet-in .22s var(--ds-ease-out, ease-in-out);
+      animation: dsh-web-mobile-sheet-in var(--dsh-m-dur-fast) var(--dsh-m-ease-decel);
     }
   }
   /* --- 手机档设置全屏（≤767 + coarse，2026-11-05 owner 真机反馈「像另一个界面、不好看」）---
@@ -2903,10 +3019,15 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      ④ 页签条细滚动条：宿主把横滚条的滚动条整个藏掉（display:none），手机上没有「还能往右滑」
         的提示；恢复成 2px 细条（与平板档同一套颜色）。
      配置文件按钮（settings.action 槽）在整个移动档隐藏，见下方同名规则。
-     入场动画：手机档不加。全屏面板上 translateY(14px) 会在底边露出一条底层内容、读起来像
-     整页跳动；淡入在 #124 里被证实会把还开着的抽屉叠印出来。宿主官方形态本身也无动画。
+     入场动画：面板**本体**与遮罩都不动（本体全屏，translateY 会在底边露出底层内容、读起来
+     像整页跳动；遮罩淡入在 #124 里被证实会把还开着的抽屉叠印出来）。2026-12 起只给面板
+     内部内容加一次 8px 的上移淡入（dsh-web-mobile-content-rise）：不动边缘、不碰遮罩，
+     两处既有约束都不触发，瞬时出现时的「像另一个界面」由内容层自己长出来化解。
      选择器只锚宿主自己的 data-shortcut-modal="settings"，不动上面那条 :is() 的形状。 */
   @media (max-width: 767px) and (pointer: coarse) {
+    [aria-modal="true"][data-shortcut-modal="settings"] > * {
+      animation: dsh-web-mobile-content-rise var(--dsh-m-dur-fast) var(--dsh-m-ease-decel) backwards;
+    }
     [aria-modal="true"][data-shortcut-modal="settings"] {
       max-width: none !important;
       box-sizing: border-box !important;
@@ -2940,7 +3061,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      fade never ran once (issue: settings mask, found 2026-09-27 and 2026-10-10).
      scripts/css-structure-check.mjs now fails the build on nested :has(). */
   :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
-    animation: dsh-web-mobile-fade .18s var(--ds-ease-out, ease-in-out);
+    animation: dsh-web-mobile-fade var(--dsh-m-dur-fast) var(--dsh-m-ease-decel);
   }
   @media (prefers-reduced-motion: reduce) {
     [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
@@ -2948,6 +3069,11 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       animation: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [aria-modal="true"]:is([data-shortcut-modal="settings"], :has(> :first-child > :last-child > button + button)):not(:has([role="navigation"])):not(:has([class*="ZuhsRW"])):not([data-shortcut-modal="shortcuts"]),
+:root[data-dsh-motion="reduced"] :has(> [aria-modal="true"][data-shortcut-modal="settings"]) > [class*="_mask"] {
+      animation: none !important;
+    }
+
   /* The export dialog (not the settings sheet) must never overflow the
      viewport: the official centered card can be wider than 390px. */
   [aria-modal="true"]:not(:has(> :first-child > :last-child > button)) {
@@ -3143,7 +3269,8 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     /* 同上：键盘不进这层的高度。这一层下面就是键盘，卡片缩一次就一定被看见，
        所以用「不含键盘的视口高度」定高 → 点搜索框时卡片纹丝不动，键盘盖住下半截。 */
     max-height: min(760px, calc(var(--dsh-web-mobile-vh, 100dvh) - 24px - var(--dsha-safe-area-inset-top, env(safe-area-inset-top, 0px)))) !important;
-    transition: max-height .2s var(--ds-ease-out, ease-in-out);
+    /* max-height transition removed 2026-12 (layout property → per-frame relayout
+       of the whole shortcuts card). The card lands on its final height. */
     transform: none !important;
     border-radius: 14px !important;
     /* 不做透明度淡入。改动前（#124 修法二刀，2026-09-25）设置面板的
@@ -3250,13 +3377,13 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     from { opacity: 0; transform: translateX(-14px); }
   }
   [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > * {
-    animation: dsh-web-mobile-panel-in .28s cubic-bezier(0, 0, .2, 1) backwards;
+    animation: dsh-web-mobile-panel-in var(--dsh-m-dur-slow) var(--dsh-m-ease-decel) backwards;
   }
   [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
     /* ease-out rather than the shared in-out curve: the panel vanishes and the
        conversation appears on the same frame, so the fade has to come up fast
        or the first frames read as a flash of empty background. */
-    animation: dsh-web-mobile-panel-reveal .18s cubic-bezier(0, 0, .2, 1) backwards;
+    animation: dsh-web-mobile-panel-reveal var(--dsh-m-dur-fast) var(--dsh-m-ease-decel) backwards;
   }
   /* ---------- 面板进出：从侧面滑出 / 从原路滑回（2026-10-07 店主两轮报障） ----------
      ① 第一轮：「退出的时候看着跟掉帧一样，直接回到聊天界面」—— 逐帧实测（390×844，插件页）：
@@ -3275,7 +3402,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     pointer-events: none;
     overflow: hidden;
     background: var(--dsw-alias-bg-layer-1, #fff);
-    animation: dsh-web-mobile-panel-ghost-out .28s cubic-bezier(.4, 0, .2, 1) both;
+    animation: dsh-web-mobile-panel-ghost-out var(--dsh-m-dur-slow) var(--dsh-m-ease-standard) both;
   }
   [data-mobile-nav="panel-ghost"] > * {
     width: 100%;
@@ -3325,6 +3452,12 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       animation: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"]:has([class*="panelRow"][aria-current="page"]) [class*="_centerCol"] > * > *,
+:root[data-dsh-motion="reduced"] [data-mobile-nav="panel-ghost"],
+:root[data-dsh-motion="reduced"] [data-mobile-nav="frame"][data-mobile-panel-exit]:not(:has([class*="panelRow"][aria-current="page"])) [class*="_centerCol"] > * > * {
+      animation: none !important;
+    }
+
 
   /* ---------- DSHA 集成层：预设 chip 布局（宿主 @deepseek-ai/dsh-client-ui-agent-preset
      的 DSHA 补丁标记 .dsha-preset-header-anchor / [data-dsha-agent-preset]）。
@@ -3381,7 +3514,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      svg:last-of-type 取 chip 里最后一个 svg（下拉箭头）；只有一个 svg 时同样命中。
      时长 .12s 与子代理 chip 自带的 transition 一致，两个 v 观感统一。 */
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
-    transition: transform .12s;
+    transition: transform var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
   }
   [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"][aria-expanded="true"] > svg:last-of-type {
     transform: rotate(180deg) !important;
@@ -3391,6 +3524,10 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       transition: none !important;
     }
   }
+  :root[data-dsh-motion="reduced"] [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor [data-dsha-agent-preset="header"] > svg:last-of-type {
+      transition: none !important;
+    }
+
   /* ② 真·手机档（CSS 宽 ≤ 767px）才生效的调优值。 */
   @media (max-width: 767px) and (pointer: coarse) {
     [data-mobile-nav="frame"] [data-phase] header .dsha-preset-header-anchor {
@@ -3427,6 +3564,35 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
      不动。 */
   [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] :is([aria-label="归档会话"], [aria-label="取消归档"], [aria-label="置顶会话"], [aria-label="取消置顶"], [aria-label="Archive session"], [aria-label="Unarchive session"], [aria-label="Pin session"], [aria-label="Unpin session"]) {
     display: none !important;
+  }
+
+  /* ---------- 抽屉会话行的行内热区（手机 + 平板竖屏） ----------
+     宿主行内操作按钮只有 16×16（真机实测 2026-10-29：三个按钮彼此相隔 31px，
+     手指点不中）。宽屏触屏档把它提到 40×40（misc.css.ts 的
+     @media (min-width:1024px) and (pointer:coarse)），但那条只覆盖 ≥1024：
+     手机档（≤767）与平板竖屏（768-1023）都还是 16×16，其中平板竖屏连可见性
+     都没有（宿主只在 :hover / menuOpen 显示 _rowActions，而触屏没有 hover）。
+     这里按 MOBILE_QUERY 统一口径：行抬到 44px、按钮盒 40×40、图标仍是 16px。 */
+  @media (max-width: 1023px) and (pointer: coarse) {
+    [data-mobile-nav="frame"] [class*="sessionRow"] {
+      min-height: 44px !important;
+    }
+    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] {
+      display: inline-flex !important;
+      gap: 4px !important;
+    }
+    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] button,
+    [data-mobile-nav="frame"] [class*="sessionRow"] [class*="_rowActions"] [role="button"] {
+      width: 40px !important;
+      height: 40px !important;
+      min-width: 40px !important;
+      min-height: 40px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 0 !important;
+      border-radius: 10px;
+    }
   }
 
   /* ---------- 提问卡（ask-user）头部按钮热区（issue #140） ----------
@@ -3949,10 +4115,20 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [data-mobile-nav="file-share-row"] {
     width: 36px;
     height: 32px;
+    /* 44px 触控热区（2026-12）：视觉尺寸保持 36×32，用 ::after 外扩拿到 44×44。
+       不用 min-width/min-height —— 那会把按钮本身撑大，行高跟着变。 */
+    position: relative;
+  }
+  [data-mobile-nav="file-share-row"]::after,
+  [data-mobile-nav="file-share-preview"]::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   [data-mobile-nav="file-share-preview"] {
     width: 32px;
     height: 32px;
+    position: relative;
     color: var(--dsw-alias-label-secondary, currentColor);
   }
   [data-mobile-nav="file-share-row"] svg,
@@ -4001,6 +4177,14 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     height: 22px !important;
     font-size: 15px !important;
     line-height: 1 !important;
+    /* 44px 触控热区（2026-12）：视觉仍是 22×22 的三角，命中区由 ::after 外扩
+       拿到 44×44。改盒尺寸会把宿主表格行撑高，所以走伪元素。 */
+    position: relative !important;
+  }
+  [class*="GTtnTq_root"] [class*="_disclosure"][aria-expanded]::after {
+    content: '';
+    position: absolute;
+    inset: -11px;
   }
   [class*="GTtnTq_objectTree"] details > summary::marker {
     font-size: 15px !important;
@@ -4009,6 +4193,12 @@ var COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     font-size: 13px !important;
     padding: 4px 6px !important;
     min-height: 32px !important;
+    position: relative !important;
+  }
+  [class*="GTtnTq_modeSelector"]::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   [class*="GTtnTq_table"] {
     border-collapse: separate !important;
@@ -5373,6 +5563,20 @@ function consumeIfGestured(event) {
   return false;
 }
 
+// tavern-plugin/packages/dsh-web-mobile/src/client/platform/motion.ts
+function isReducedMotion() {
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    if (root !== null && root.getAttribute("data-dsh-motion") === "reduced") return true;
+  }
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function reducedMotionQuery() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
+  return window.matchMedia("(prefers-reduced-motion: reduce)");
+}
+
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-motion.ts
 var CLOSING = "data-mobile-drawer-closing";
 var DURATION = "--mobile-drawer-duration";
@@ -5393,9 +5597,8 @@ function beginPhoneDrawerFollow(frame, side, rtl) {
   return {
     frame,
     move(progress) {
-      const amount = Math.abs(progress);
       if (center !== null) {
-        center.style.transform = `translateX(${direction * width * progress}vw) scaleY(${1 - 0.04 * amount})`;
+        center.style.transform = `translateX(${direction * width * progress}vw)`;
       }
       const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * width}vw`;
       for (const pane of panes) pane.style.setProperty("transform", `translateX(${offset})`, "important");
@@ -5469,6 +5672,7 @@ var strokeRtl = false;
 var openFollowArmed = false;
 var openFollowRefused = false;
 var strokeMode = "drawer";
+var strokePhone = false;
 var lockFilesOpen = false;
 var filesToggleFn = () => false;
 function classifySwipe(t, m, rtl) {
@@ -5687,7 +5891,7 @@ function followPhoneDrawer(frame, progress, side) {
 function applyFollow(ctx, dx, dy) {
   if (!tracking) return;
   const travel = strokeRtl ? -dx : dx;
-  const phone = window.matchMedia(PHONE_DRAWER_QUERY).matches ? getFrame() : null;
+  const phone = strokePhone ? getFrame() : null;
   const width = window.innerWidth * PHONE_DRAWER_FRACTION;
   if (phone === null && typeof followEngaged === "object") releaseFollowStyles();
   if (strokeMode === "files") {
@@ -5778,7 +5982,7 @@ function commitWithAnimation(ctx, el, targetTx) {
   if (typeof followEngaged === "object") followEngaged.release();
   const frame = el.parentElement;
   if (frame !== null) holdPhoneDrawerClosed(frame);
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (isReducedMotion()) {
     fadeDimOut();
     cooldownUntil = performance.now() + COOLDOWN_MS;
     pendingCommit = { el, ctx, timer: 0, target: targetTx };
@@ -5814,7 +6018,7 @@ function commitFollowClose(ctx) {
 }
 function closeDrawerAnimated(ctx) {
   if (!drawerOpen()) return false;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  if (isReducedMotion()) return false;
   const drawer = findDrawer();
   if (drawer === null) return false;
   const slot = window.matchMedia(PHONE_DRAWER_QUERY).matches ? 100 : CLOSED_SLOT_PCT;
@@ -5824,7 +6028,7 @@ function closeDrawerAnimated(ctx) {
 }
 function openDrawerAnimated(ctx) {
   if (drawerOpen()) return false;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  if (isReducedMotion()) return false;
   const drawer = findDrawer();
   if (drawer === null || modalOpen() || takeoverActive()) return false;
   if (armRevealRaf !== 0) {
@@ -5941,6 +6145,7 @@ function tryLock(event, rtl) {
     return false;
   }
   tracking = true;
+  strokePhone = window.matchMedia(PHONE_DRAWER_QUERY).matches;
   lockDrawerOpen = drawerOpen();
   if (strokeMode === "pending") {
     const rightward = rtl ? dx < 0 : dx > 0;
@@ -6060,6 +6265,7 @@ function markStrokeConsumed(target) {
 function reset() {
   trackingPointer = 0;
   tracking = false;
+  strokePhone = false;
   samples = [];
   strokeMode = "drawer";
   lockFilesOpen = false;
@@ -6087,15 +6293,18 @@ function installSidebarSwipe(ctx, filesToggle) {
     const onPointerMove = (event) => {
       if (event.pointerId !== trackingPointer) return;
       if (modalOpen() || takeoverActive()) {
+        unbindTouchMove();
         abortStroke(ctx);
         return;
       }
       if (!tracking) {
         if (selectionOwnsStroke()) {
+          unbindTouchMove();
           reset();
           return;
         }
         if (tryLock(event, frameRtl())) {
+          bindTouchMove();
           pushSample(event);
           applyFollow(ctx, event.clientX - startX, event.clientY - startY);
         }
@@ -6106,10 +6315,12 @@ function installSidebarSwipe(ctx, filesToggle) {
     };
     const onPointerUp = (event) => {
       if (event.pointerId !== trackingPointer) return;
+      unbindTouchMove();
       endStroke(ctx, event, frameRtl(), viewportWidth());
     };
     const onPointerCancel = (event) => {
       if (event.pointerId !== trackingPointer) return;
+      unbindTouchMove();
       abortStroke(ctx);
     };
     const onClick = (event) => {
@@ -6125,24 +6336,41 @@ function installSidebarSwipe(ctx, filesToggle) {
       consumedEl = null;
     };
     const onVisibility = () => {
-      if (document.hidden) abortStroke(ctx);
+      if (document.hidden) {
+        unbindTouchMove();
+        abortStroke(ctx);
+      }
     };
     const onTouchMove = (event) => {
       if (trackingPointer === 0) return;
       if (event.touches.length !== 1 || !event.cancelable || document.hidden) {
+        unbindTouchMove();
         abortStroke(ctx);
         return;
       }
       if (!tracking) return;
       event.preventDefault();
     };
+    let touchMoveBound = false;
+    const bindTouchMove = () => {
+      if (touchMoveBound) return;
+      touchMoveBound = true;
+      document.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
+    };
+    const unbindTouchMove = () => {
+      if (!touchMoveBound) return;
+      touchMoveBound = false;
+      document.removeEventListener("touchmove", onTouchMove, { capture: true });
+    };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("pointermove", onPointerMove, true);
     document.addEventListener("pointerup", onPointerUp, true);
     document.addEventListener("pointercancel", onPointerCancel, true);
     document.addEventListener("click", onClick, true);
-    document.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
-    const onBlur = () => abortStroke(ctx);
+    const onBlur = () => {
+      unbindTouchMove();
+      abortStroke(ctx);
+    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("blur", onBlur);
     return () => {
@@ -6151,7 +6379,7 @@ function installSidebarSwipe(ctx, filesToggle) {
       document.removeEventListener("pointerup", onPointerUp, true);
       document.removeEventListener("pointercancel", onPointerCancel, true);
       document.removeEventListener("click", onClick, true);
-      document.removeEventListener("touchmove", onTouchMove, { capture: true });
+      unbindTouchMove();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("blur", onBlur);
       if (armRevealRaf !== 0) {
@@ -6378,8 +6606,13 @@ function installReconciler(ctx) {
       childList: true,
       subtree: true,
       attributes: true,
+      // 'style' dropped 2026-12: an attribute record routes by attribute name
+      // (core/reconciler-core.ts:50-55), and NO registered task declares 'style'
+      // as a scope — every scope is the tree sentinel '*' or a data-* key. So
+      // the style records were produced, turned into dirty keys nobody listens
+      // for, and cost a MutationRecord per inline write — the drawer writes
+      // inline transforms every frame while dragging.
       attributeFilter: [
-        "style",
         "class",
         "data-phase",
         "data-sidebar-collapsed"
@@ -6813,12 +7046,12 @@ function installComposerKeyboardGuard(ctx) {
       target.blur();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("touchstart", onPointerDown, true);
+    document.addEventListener("touchstart", onPointerDown, { capture: true, passive: true });
     document.addEventListener("mousedown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("touchstart", onPointerDown, true);
+      document.removeEventListener("touchstart", onPointerDown, { capture: true });
       document.removeEventListener("mousedown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       restore2();
@@ -6938,16 +7171,21 @@ function installDocumentScrollLock(ctx) {
     const pin = () => {
       if (window.scrollX !== 0 || window.scrollY !== 0) nativeScrollTo(0, 0);
     };
+    const onDocumentScroll = (event) => {
+      const target = event.target;
+      if (target !== document && target !== document.documentElement && target !== document.body) return;
+      pin();
+    };
     window.scrollBy = patchedScrollBy;
     window.scrollTo = patchedScrollTo;
     window.addEventListener("scroll", pin, { passive: true });
-    document.addEventListener("scroll", pin, true);
+    document.addEventListener("scroll", onDocumentScroll, true);
     pin();
     return () => {
       window.scrollBy = nativeScrollBy;
       window.scrollTo = nativeScrollTo;
       window.removeEventListener("scroll", pin);
-      document.removeEventListener("scroll", pin, true);
+      document.removeEventListener("scroll", onDocumentScroll, true);
     };
   });
 }
@@ -7340,7 +7578,8 @@ function installChatJump(ctx) {
   const requests = /* @__PURE__ */ new WeakSet();
   const unconfirmedFirst = /* @__PURE__ */ new WeakMap();
   installMobileEffect(ctx, "dsh-web-mobile: chat jump", (mobile) => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const motionQuery = reducedMotionQuery();
+    const reduced = () => isReducedMotion() || motionQuery?.matches === true;
     let scroller = null;
     let flow = null;
     let owner;
@@ -7443,7 +7682,7 @@ function installChatJump(ctx) {
     };
     const cueRow = (row) => {
       cue?.cancel();
-      if (!reducedMotion.matches) cue = row.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 230, easing: "ease-out" });
+      if (!reduced()) cue = row.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: 230, easing: "ease-out" });
     };
     const cueTail = () => {
       const element = scroller;
@@ -7466,7 +7705,7 @@ function installChatJump(ctx) {
       }
       gestureAt = -Infinity;
       manualScroll = false;
-      const smooth = !paged && distance <= bandHeight && !reducedMotion.matches;
+      const smooth = !paged && distance <= bandHeight && !reduced();
       cue?.cancel();
       selection = smooth ? { key: row.dataset.chatFlowKey, top } : null;
       element.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
@@ -7665,13 +7904,13 @@ function installChatJump(ctx) {
     viewport?.addEventListener("resize", measure);
     viewport?.addEventListener("scroll", measure);
     const onMotionChange = () => {
-      if (reducedMotion.matches) stopMotion();
+      if (reduced()) stopMotion();
     };
-    reducedMotion.addEventListener("change", onMotionChange);
+    motionQuery?.addEventListener("change", onMotionChange);
     document.addEventListener(VISIBLE_BAND_EVENT, measure);
     return () => {
       removeTask();
-      reducedMotion.removeEventListener("change", onMotionChange);
+      motionQuery?.removeEventListener("change", onMotionChange);
       window.removeEventListener("resize", measure);
       viewport?.removeEventListener("resize", measure);
       viewport?.removeEventListener("scroll", measure);
@@ -8237,13 +8476,13 @@ function installFocusGestureGuard(ctx) {
       if (typeof target.blur) target.blur();
     };
     document.addEventListener("pointerdown", record, true);
-    document.addEventListener("touchstart", record, true);
+    document.addEventListener("touchstart", record, { capture: true, passive: true });
     document.addEventListener("mousedown", record, true);
     document.addEventListener("focusin", onFocusIn, true);
     return () => {
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("pointerdown", record, true);
-      document.removeEventListener("touchstart", record, true);
+      document.removeEventListener("touchstart", record, { capture: true });
       document.removeEventListener("mousedown", record, true);
       for (const dispose of disposers) dispose();
     };
@@ -8993,12 +9232,38 @@ function installNativeBridge(ctx) {
         const unsub = sessionsList.subscribe(syncSession);
         if (typeof unsub === "function") cleanups.push(unsub);
       }
+      const PRESSABLE_SELECTOR = 'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href], summary';
+      const SCROLLABLE_ANCESTOR_LIMIT = 6;
+      const inScrollableAncestor = (target) => {
+        let node = target;
+        for (let depth = 0; depth < SCROLLABLE_ANCESTOR_LIMIT && node !== null; depth += 1) {
+          if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) return true;
+          node = node.parentElement;
+        }
+        return false;
+      };
+      let pressHapticFired = false;
+      const onPointerDown = (event) => {
+        pressHapticFired = false;
+        const target = event.target instanceof Element ? event.target : null;
+        if (target === null) return;
+        if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
+        const interactive = target.closest(PRESSABLE_SELECTOR);
+        if (interactive === null) return;
+        if (inScrollableAncestor(interactive)) return;
+        pressHapticFired = true;
+        triggerNativeHaptic("press");
+      };
       const onClick = (event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (target === null) return;
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return;
-        const interactive = target.closest('button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="tab"]');
+        const interactive = target.closest(PRESSABLE_SELECTOR);
         if (interactive !== null) {
+          if (pressHapticFired) {
+            pressHapticFired = false;
+            return;
+          }
           triggerNativeHaptic("tap");
         }
       };
@@ -9021,10 +9286,12 @@ function installNativeBridge(ctx) {
           }
         }
       };
+      document.addEventListener("pointerdown", onPointerDown, true);
       document.addEventListener("click", onClick, true);
       document.addEventListener("change", onChange, true);
       document.addEventListener("input", onInput, true);
       cleanups.push(() => {
+        document.removeEventListener("pointerdown", onPointerDown, true);
         document.removeEventListener("click", onClick, true);
         document.removeEventListener("change", onChange, true);
         document.removeEventListener("input", onInput, true);

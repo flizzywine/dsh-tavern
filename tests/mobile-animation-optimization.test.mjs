@@ -106,6 +106,9 @@ test('dsh-web-mobile 点击展开抽屉改为两拍：先在屏外成帧，再�
       setTimeout: fn => { const id = nextTimerId++; timers.set(id, fn); return id },
       clearTimeout: id => { timers.delete(id) },
     },
+    // 2026-12 起 openDrawerAnimated 走共享的减少动态判定（platform/motion.ts）
+    // 而不是自己问媒体查询，沙箱里要给上同一个函数。
+    isReducedMotion: () => false,
     getComputedStyle: () => ({ transform: 'matrix(1, 0, 0, 1, -393.9, 0)' }),
     drawerOpen: () => isOpen,
     findDrawer: () => drawer,

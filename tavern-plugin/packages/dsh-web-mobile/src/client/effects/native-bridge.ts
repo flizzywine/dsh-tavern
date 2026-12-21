@@ -173,12 +173,45 @@ export function installNativeBridge(ctx: ClientContext): void {
       }
 
       // 3) 轻量事件委托：给移动端常用控件接入马达分档触感
+      //    覆盖范围 2026-12 扩容：会话行是 [role="treeitem"]，之前完全没有触感；
+      //    选项、菜单单选、链接、summary 也一并纳入。
+      const PRESSABLE_SELECTOR = 'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href], summary'
+      //    按下即给（dsh-go 的 Pressable 时机，pressable.dart:96-116）：
+      //    手指落下的瞬间就有一记轻震，而不是等抬起。但可滚动容器里的行必须
+      //    等到「确实是一次点按」——滑过去的行也震的话，一次滑动就是几十下马达。
+      //    所以：不在可滚动祖先里的控件走 pointerdown 即时反馈，其余留给 click。
+      const SCROLLABLE_ANCESTOR_LIMIT = 6
+      const inScrollableAncestor = (target: Element): boolean => {
+        let node: Element | null = target
+        for (let depth = 0; depth < SCROLLABLE_ANCESTOR_LIMIT && node !== null; depth += 1) {
+          if (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) return true
+          node = node.parentElement
+        }
+        return false
+      }
+      let pressHapticFired = false
+      const onPointerDown = (event: PointerEvent): void => {
+        pressHapticFired = false
+        const target = event.target instanceof Element ? event.target : null
+        if (target === null) return
+        if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
+        const interactive = target.closest(PRESSABLE_SELECTOR)
+        if (interactive === null) return
+        if (inScrollableAncestor(interactive)) return
+        pressHapticFired = true
+        triggerNativeHaptic('press')
+      }
       const onClick = (event: MouseEvent): void => {
         const target = event.target instanceof Element ? event.target : null
         if (target === null) return
         if (target.closest('input[type="checkbox"], input[type="radio"], [role="switch"]')) return
-        const interactive = target.closest('button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"]), [role="tab"]')
+        const interactive = target.closest(PRESSABLE_SELECTOR)
         if (interactive !== null) {
+          // 按下已经震过就不再补一记 —— 一次触摸一拍。
+          if (pressHapticFired) {
+            pressHapticFired = false
+            return
+          }
           triggerNativeHaptic('tap')
         }
       }
@@ -201,10 +234,12 @@ export function installNativeBridge(ctx: ClientContext): void {
           }
         }
       }
+      document.addEventListener('pointerdown', onPointerDown, true)
       document.addEventListener('click', onClick, true)
       document.addEventListener('change', onChange, true)
       document.addEventListener('input', onInput, true)
       cleanups.push(() => {
+        document.removeEventListener('pointerdown', onPointerDown, true)
         document.removeEventListener('click', onClick, true)
         document.removeEventListener('change', onChange, true)
         document.removeEventListener('input', onInput, true)

@@ -1,6 +1,7 @@
 import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { foreignModalOpen, getDrawer, getFrame, getRightDrawer } from '../platform/frame.ts'
 import { installMobileEffect, PHONE_DRAWER_FRACTION, PHONE_DRAWER_QUERY } from '../platform/breakpoints.ts'
+import { isReducedMotion } from '../platform/motion.ts'
 import { drawerOpening, releaseTextFocus } from '../platform/drawer-open.ts'
 import { markGestureConsumed, consumeIfGestured, markStrokeLocked, clearStrokeLocked } from './gesture-guard.ts'
 import { beginPhoneDrawerFollow, drawerProgress, finishPhoneDrawerClose, holdPhoneDrawerClosed } from './drawer-motion.ts'
@@ -196,6 +197,9 @@ let openFollowRefused = false
  * Written by beginStroke only; a fresh beginStroke always routes it.
  */
 let strokeMode: 'drawer' | 'files' | 'pending' = 'drawer'
+/** 锁轴时判定一次（2026-12）：applyFollow 每帧都跑，之前每帧一次
+ *  matchMedia —— 一次媒体查询 + 一次 innerWidth 都在滚动热路径上。 */
+let strokePhone = false
 /** Files-panel visibility at lock time (the mirror of lockDrawerOpen). */
 let lockFilesOpen = false
 /**
@@ -833,7 +837,7 @@ function followPhoneDrawer(frame: HTMLElement, progress: number, side: 1 | -1): 
 function applyFollow(ctx: ClientContext, dx: number, dy: number): void {
   if (!tracking) return
   const travel = strokeRtl ? -dx : dx
-  const phone = window.matchMedia(PHONE_DRAWER_QUERY).matches ? getFrame() : null
+  const phone = strokePhone ? getFrame() : null
   const width = window.innerWidth * PHONE_DRAWER_FRACTION
   if (phone === null && typeof followEngaged === 'object') releaseFollowStyles()
   if (strokeMode === 'files') {
@@ -959,7 +963,7 @@ function commitWithAnimation(ctx: ClientContext, el: HTMLElement, targetTx: stri
   const frame = el.parentElement
   if (frame !== null) holdPhoneDrawerClosed(frame)
   // Inline transitions outrank the stylesheet's reduced-motion rule.
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (isReducedMotion()) {
     fadeDimOut()
     cooldownUntil = performance.now() + COOLDOWN_MS
     pendingCommit = { el, ctx, timer: 0, target: targetTx }
@@ -1027,7 +1031,7 @@ function commitFollowClose(ctx: ClientContext): void {
  * reduced motion, where the spec degrades the animation instead of adding one. */
 export function closeDrawerAnimated(ctx: ClientContext): boolean {
   if (!drawerOpen()) return false
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  if (isReducedMotion()) return false
   const drawer = findDrawer()
   if (drawer === null) return false
   const slot = window.matchMedia(PHONE_DRAWER_QUERY).matches ? 100 : CLOSED_SLOT_PCT
@@ -1040,7 +1044,7 @@ export function closeDrawerAnimated(ctx: ClientContext): boolean {
  * before releasing transform so layout/paint never drops the opening slide frame. */
 export function openDrawerAnimated(ctx: ClientContext): boolean {
   if (drawerOpen()) return false
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  if (isReducedMotion()) return false
   const drawer = findDrawer() as (HTMLElement & { __dshOpenWillChangeCleanup?: () => void }) | null
   if (drawer === null || modalOpen() || takeoverActive()) return false
   if (armRevealRaf !== 0) {
@@ -1217,6 +1221,7 @@ function tryLock(event: PointerEvent, rtl: boolean): boolean {
     return false
   }
   tracking = true
+  strokePhone = window.matchMedia(PHONE_DRAWER_QUERY).matches
   lockDrawerOpen = drawerOpen()
   // Closed-state strokes were never routed to a family (issue #268): the
   // direction that decides it is known only here. RTL mirrors the raw delta
@@ -1444,6 +1449,7 @@ function markStrokeConsumed(target: Element): void {
 function reset(): void {
   trackingPointer = 0
   tracking = false
+  strokePhone = false
   samples = []
   strokeMode = 'drawer'
   lockFilesOpen = false
@@ -1496,6 +1502,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       // 缺陷 1's guard, now per-MOVE because B 档 paints a transform the
       // modal must not inherit: abandon and spring the drawer back.
       if (modalOpen() || takeoverActive()) {
+        unbindTouchMove()
         abortStroke(ctx)
         return
       }
@@ -1506,10 +1513,12 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
         // the touchmove preventDefault). Once locked the gesture stays
         // committed — a selection never appears mid-swipe.
         if (selectionOwnsStroke()) {
+          unbindTouchMove()
           reset()
           return
         }
         if (tryLock(event, frameRtl())) {
+          bindTouchMove()
           pushSample(event)
           applyFollow(ctx, event.clientX - startX, event.clientY - startY)
         }
@@ -1521,11 +1530,13 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
 
     const onPointerUp = (event: PointerEvent): void => {
       if (event.pointerId !== trackingPointer) return
+      unbindTouchMove()
       endStroke(ctx, event, frameRtl(), viewportWidth())
     }
 
     const onPointerCancel = (event: PointerEvent): void => {
       if (event.pointerId !== trackingPointer) return
+      unbindTouchMove()
       abortStroke(ctx)
     }
 
@@ -1558,7 +1569,10 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
     }
 
     const onVisibility = (): void => {
-      if (document.hidden) abortStroke(ctx)
+      if (document.hidden) {
+        unbindTouchMove()
+        abortStroke(ctx)
+      }
     }
 
     // Edge-touch priority, from the AXIS LOCK onward only: once the stroke is
@@ -1574,6 +1588,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
     const onTouchMove = (event: TouchEvent): void => {
       if (trackingPointer === 0) return
       if (event.touches.length !== 1 || !event.cancelable || document.hidden) {
+        unbindTouchMove()
         abortStroke(ctx)
         return
       }
@@ -1581,13 +1596,30 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       event.preventDefault()
     }
 
+    // touchmove 只有锁轴之后才需要 preventDefault（非 passive 才能把这一笔从
+    // 浏览器滚动里拿走）。常驻挂载的后果是：每一次滚动起始都要等 JS 回答，
+    // 合成器的快速滚动路径被关掉（2026-12 修复）。所以锁轴时挂、笔画结束就摘。
+    let touchMoveBound = false
+    const bindTouchMove = (): void => {
+      if (touchMoveBound) return
+      touchMoveBound = true
+      document.addEventListener('touchmove', onTouchMove, { capture: true, passive: false })
+    }
+    const unbindTouchMove = (): void => {
+      if (!touchMoveBound) return
+      touchMoveBound = false
+      document.removeEventListener('touchmove', onTouchMove, { capture: true } as EventListenerOptions)
+    }
+
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('pointermove', onPointerMove, true)
     document.addEventListener('pointerup', onPointerUp, true)
     document.addEventListener('pointercancel', onPointerCancel, true)
     document.addEventListener('click', onClick, true)
-    document.addEventListener('touchmove', onTouchMove, { capture: true, passive: false })
-    const onBlur = (): void => abortStroke(ctx)
+    const onBlur = (): void => {
+      unbindTouchMove()
+      abortStroke(ctx)
+    }
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('blur', onBlur)
 
@@ -1597,7 +1629,7 @@ export function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boole
       document.removeEventListener('pointerup', onPointerUp, true)
       document.removeEventListener('pointercancel', onPointerCancel, true)
       document.removeEventListener('click', onClick, true)
-      document.removeEventListener('touchmove', onTouchMove, { capture: true } as EventListenerOptions)
+      unbindTouchMove()
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('blur', onBlur)
       if (armRevealRaf !== 0) {

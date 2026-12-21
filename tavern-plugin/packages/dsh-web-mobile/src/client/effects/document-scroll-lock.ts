@@ -46,16 +46,26 @@ export function installDocumentScrollLock(ctx: ClientContext): void {
     const pin = (): void => {
       if (window.scrollX !== 0 || window.scrollY !== 0) nativeScrollTo(0, 0)
     }
+    // 捕获阶段的 document 滚动监听会命中页面里**每个**可滚动区域的每一次
+    // 滚动（会话列表、文件树、抽屉列表），而 pin() 读的是 window.scrollX/Y
+    // ——布局相关读取，等于把一次布局刷新塞进滚动热路径（2026-12 修复）。
+    // 文档自身的滚动由 window 上的监听负责；这里的捕获监听只处理
+    // target 就是文档/根/body 的那部分，其余（区域内的正常滚动）直接放行。
+    const onDocumentScroll = (event: Event): void => {
+      const target = event.target
+      if (target !== document && target !== document.documentElement && target !== document.body) return
+      pin()
+    }
     window.scrollBy = patchedScrollBy
     window.scrollTo = patchedScrollTo
     window.addEventListener('scroll', pin, { passive: true })
-    document.addEventListener('scroll', pin, true)
+    document.addEventListener('scroll', onDocumentScroll, true)
     pin()
     return () => {
       window.scrollBy = nativeScrollBy as typeof window.scrollBy
       window.scrollTo = nativeScrollTo as typeof window.scrollTo
       window.removeEventListener('scroll', pin)
-      document.removeEventListener('scroll', pin, true)
+      document.removeEventListener('scroll', onDocumentScroll, true)
     }
   })
 }

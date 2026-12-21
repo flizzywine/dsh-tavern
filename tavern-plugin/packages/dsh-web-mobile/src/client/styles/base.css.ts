@@ -2,6 +2,59 @@
 // Do not reorder: styles/index.ts concatenates in this exact order.
 
 export const BASE_CSS = `
+/* ---------- motion tokens (one table for every duration / curve / scale) ----------
+   Values mirror dsh-go's AppMotion table (app/lib/ui/theme/motion.dart:20-45):
+   press 90ms / quick 160ms / standard 240ms / collapse 280ms / sheetIn 380ms,
+   std cubic-bezier(.4,0,.2,1), glide cubic-bezier(.32,.72,0,1). Host twins
+   (--dsh-motion-dur-*) win when the host ships them, so the mobile shell and
+   the desktop shell share one rhythm instead of two drifting ones.
+   The reduced-motion switch flips the whole table in ONE place: the OS
+   preference through the media query, the in-app toggle through the host's
+   single source of truth :root[data-dsh-motion="reduced"] (written by
+   src/client/gal-stage.js:80-81, exposed as window.__dshTavernMotion). */
+:root {
+  --dsh-m-dur-press: 90ms;
+  --dsh-m-dur-instant: var(--dsh-motion-dur-instant, 120ms);
+  --dsh-m-dur-fast: var(--dsh-motion-dur-fast, 160ms);
+  --dsh-m-dur-base: var(--dsh-motion-dur-normal, 240ms);
+  --dsh-m-dur-slow: 280ms;
+  --dsh-m-dur-sheet-in: 380ms;
+  --dsh-m-dur-sheet-out: 260ms;
+  --dsh-m-ease-standard: var(--dsh-motion-ease-inout, cubic-bezier(.4, 0, .2, 1));
+  --dsh-m-ease-decel: cubic-bezier(0, 0, .2, 1);
+  --dsh-m-ease-glide: cubic-bezier(.32, .72, 0, 1);
+  --dsh-m-press-scale: .97;
+  --dsh-m-press-scale-icon: .94;
+  --dsh-m-press-scale-row: .985;
+  --dsh-m-tap-min: 44px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dsh-m-dur-press: 0ms;
+    --dsh-m-dur-instant: 0ms;
+    --dsh-m-dur-fast: 0ms;
+    --dsh-m-dur-base: 0ms;
+    --dsh-m-dur-slow: 0ms;
+    --dsh-m-dur-sheet-in: 0ms;
+    --dsh-m-dur-sheet-out: 0ms;
+    --dsh-m-press-scale: 1;
+    --dsh-m-press-scale-icon: 1;
+    --dsh-m-press-scale-row: 1;
+  }
+}
+:root[data-dsh-motion="reduced"] {
+  --dsh-m-dur-press: 0ms;
+  --dsh-m-dur-instant: 0ms;
+  --dsh-m-dur-fast: 0ms;
+  --dsh-m-dur-base: 0ms;
+  --dsh-m-dur-slow: 0ms;
+  --dsh-m-dur-sheet-in: 0ms;
+  --dsh-m-dur-sheet-out: 0ms;
+  --dsh-m-press-scale: 1;
+  --dsh-m-press-scale-icon: 1;
+  --dsh-m-press-scale-row: 1;
+}
+
 /* ---------- base control styles (rendered at any width, hidden where unused) ---------- */
 
 [data-mobile-nav="toggle"],
@@ -185,32 +238,56 @@ export const BASE_CSS = `
    :focus-visible outlines are untouched. Desktop and narrow mouse windows
    never enter this block (MOBILE_QUERY + hover: none). */
 @media (max-width: 1023px) and (pointer: coarse) {
+  /* The system tap highlight is dropped for EVERY touch-primary width, not only
+     for (hover: none): hybrid laptops and Android-x86 tablets report a coarse
+     pointer WITH hover, and Chromium paints the blue blob there as well. */
+  html,
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
   @media (hover: none) {
-    html,
-    body {
-      -webkit-tap-highlight-color: transparent;
+    /* Pressable set — widened in 2026-12: switch/checkbox/radio, summary,
+       label and focusable non-button nodes were clickable but silent. The
+       tint (below) stays the safe signal; the scale is the moving one. */
+    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])) {
+      /* Only the scale property transitions: it is the individual property, so a host
+         transform on the same element (rotate/translate) is not clobbered,
+         and it never triggers layout. */
+      transition: scale var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
     }
-    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href]) {
-      transition: box-shadow .12s var(--ds-ease-in-out, ease-in-out), transform .12s var(--ds-ease-in-out, ease-in-out);
-    }
-    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href]):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
+    :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, label, [tabindex]:not([tabindex="-1"])):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
       /* 按下当帧就到位（2026-11-05 真机：点账户行开菜单时「开启没有反馈、再点关掉
-         才有灰色」——0.12s 的淡入还没画出来，菜单就把指针状态打断了；下面那条基态
-         transition 只负责松开后的淡出）。 */
-      transition: none;
+         才有灰色」——0.12s 的淡入还没画出来，菜单就把指针状态打断了）。
+         Tint is painted instantly and never transitioned: box-shadow is not a
+         composited property, so the old .12s fade cost a repaint of the whole
+         box on every release. The scale carries the motion instead. */
       box-shadow: inset 0 0 0 100vmax var(--dsw-alias-interactive-bg-active, color-mix(in srgb, currentColor 8%, transparent));
+      scale: var(--dsh-m-press-scale);
+      transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
+    }
+    /* Rows and menu items are wide — the full .97 reads as a jump on a
+       full-width row, so they take the lighter row scale (dsh-go uses .985
+       for its session rows). */
+    :where([role="treeitem"], [role="option"], [role="menuitem"], [role="menuitemradio"]):where(:active):where(:not(:disabled, [aria-disabled="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])) {
+      scale: var(--dsh-m-press-scale-row);
     }
     /* Icon-only buttons (a lone svg child, or a button that carries only an
-       aria-label) also shrink a touch. */
+       aria-label) shrink a touch more — they have no other moving part. */
     :where(button:has(> svg:only-child), button[aria-label]:not(:has(> span, > div))):where(:active):where(:not(:disabled, [aria-disabled="true"])) {
-      transition: none;
-      transform: scale(.96);
+      scale: var(--dsh-m-press-scale-icon);
+    }
+    /* Popover hosts keep their geometry: a non-none scale gives
+       position:fixed descendants a new containing block, and the host hangs
+       its menus/panels inside their trigger (see the header-chip note in
+       layout.css.ts). They keep the tint, they do not move. */
+    :where([aria-haspopup], [aria-expanded], [data-phase] header button, [data-phase] header [role="tab"]):where(:active) {
+      scale: 1;
     }
     /* 例外（2026-10-20，店主）：头部那两颗芯片不要按压反馈。
        症状：点「智能体团队」图标开面板、再点它关闭时，图标周围闪一块浅灰
        （:active 的 inset 填充 + 图标缩到 .96）；「子智能体 / N 个子代理」芯片同样。
        为什么要去掉：这两颗**开启态本来就有宿主自己的反馈** —— 团队图标打开时变粗，
-       子智能体芯片右侧有 chevron；按压灰圈和它们说的是同一件事，等于两份反馈叠在
+       子代理芯片右侧有 chevron；按压灰圈和它们说的是同一件事，等于两份反馈叠在
        一起，功能重复。加上两颗平时没有底色，整块浮灰在浅色壁纸上像一块脏。所以
        只给它们清掉，其它按钮（抽屉行、菜单项、标签页、回形针等）的按压反馈原样保留。
        两个标记都是宿主稳定的 data-*（不是哈希类）；宿主换标记时本块惰性失效，
@@ -218,15 +295,7 @@ export const BASE_CSS = `
     [data-team-action] > button:active,
     [data-dsha-lineage-trigger]:active {
       box-shadow: none;
-      transform: none;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      :where(button, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], [role="treeitem"], a[href]) {
-        transition: none;
-      }
-      :where(button:has(> svg:only-child), button[aria-label]:not(:has(> span, > div))):where(:active) {
-        transform: none;
-      }
+      scale: 1;
     }
   }
 }
@@ -253,6 +322,12 @@ export const BASE_CSS = `
   cursor: pointer;
   box-shadow: 0 2px 12px rgba(0, 0, 0, .18);
   -webkit-tap-highlight-color: transparent;
+  transition: scale var(--dsh-m-dur-instant) var(--dsh-m-ease-standard);
+}
+/* 按压反馈（2026-12）：FAB 之前只有 :hover，手机上等于完全没反馈。 */
+[data-mobile-nav="fab"]:active {
+  scale: var(--dsh-m-press-scale-icon);
+  transition: scale var(--dsh-m-dur-press) var(--dsh-m-ease-decel);
 }
 /* 44px 热区：38×38 的悬浮球外扩 3px。 */
 [data-mobile-nav="fab"]::after {
@@ -282,7 +357,7 @@ export const BASE_CSS = `
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .24s var(--ds-ease-in-out, ease-in-out), transform .24s var(--ds-ease-in-out, ease-in-out);
+  transition: opacity var(--dsh-m-dur-base) var(--dsh-m-ease-standard), transform var(--dsh-m-dur-base) var(--dsh-m-ease-standard);
 }
 [data-mobile-nav="chat-jump"][data-mobile-nav-available] {
   visibility: visible;
@@ -328,6 +403,11 @@ export const BASE_CSS = `
     transition-property: none;
   }
 }
+:root[data-dsh-motion="reduced"] [data-mobile-nav="chat-jump"] {
+    transform: translateY(-50%);
+    transition-property: none;
+  }
+
 [data-mobile-nav="chat-jump"] > button > svg {
   position: relative;
   width: 16px;
@@ -381,7 +461,7 @@ html [data-mobile-nav="frame"]::after {
   z-index: var(--dsh-z-sheet-backdrop, 1250);
   background: rgba(0, 0, 0, .45);
   opacity: 0;
-  transition: opacity .28s var(--ds-ease-in-out, ease-in-out);
+  transition: opacity var(--dsh-m-dur-slow) var(--dsh-m-ease-standard);
   pointer-events: none;
 }
 html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
@@ -392,6 +472,10 @@ html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
     transition: none;
   }
 }
+:root[data-dsh-motion="reduced"] [data-mobile-nav="frame"]::after {
+    transition: none;
+  }
+
 /* Hit target only: paints nothing, no interactive role/aria, no animation.
    The dim comes from the frame's ::after. */
 [data-mobile-nav="hit"] {
@@ -417,6 +501,21 @@ html [data-mobile-nav="frame"][data-mobile-nav-dim="1"]::after {
     transform: translateY(14px) scale(.98);
   }
   to {
+    transform: none;
+  }
+}
+/* Content-only rise for the full-screen settings panel (phone tier).
+   The panel box itself is full-screen, so translating it exposes the layer
+   underneath at the bottom edge (owner report 2026-11-05) and fading the
+   mask double-exposed the still-open drawer (issue #124). Moving only the
+   panel's own children keeps the edge and the mask untouched. */
+@keyframes dsh-web-mobile-content-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
     transform: none;
   }
 }

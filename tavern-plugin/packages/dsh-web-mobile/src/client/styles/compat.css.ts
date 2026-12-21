@@ -93,10 +93,20 @@ export const COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
   [data-mobile-nav="file-share-row"] {
     width: 36px;
     height: 32px;
+    /* 44px 触控热区（2026-12）：视觉尺寸保持 36×32，用 ::after 外扩拿到 44×44。
+       不用 min-width/min-height —— 那会把按钮本身撑大，行高跟着变。 */
+    position: relative;
+  }
+  [data-mobile-nav="file-share-row"]::after,
+  [data-mobile-nav="file-share-preview"]::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   [data-mobile-nav="file-share-preview"] {
     width: 32px;
     height: 32px;
+    position: relative;
     color: var(--dsw-alias-label-secondary, currentColor);
   }
   [data-mobile-nav="file-share-row"] svg,
@@ -145,6 +155,14 @@ export const COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     height: 22px !important;
     font-size: 15px !important;
     line-height: 1 !important;
+    /* 44px 触控热区（2026-12）：视觉仍是 22×22 的三角，命中区由 ::after 外扩
+       拿到 44×44。改盒尺寸会把宿主表格行撑高，所以走伪元素。 */
+    position: relative !important;
+  }
+  [class*="GTtnTq_root"] [class*="_disclosure"][aria-expanded]::after {
+    content: '';
+    position: absolute;
+    inset: -11px;
   }
   [class*="GTtnTq_objectTree"] details > summary::marker {
     font-size: 15px !important;
@@ -153,6 +171,12 @@ export const COMPAT_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
     font-size: 13px !important;
     padding: 4px 6px !important;
     min-height: 32px !important;
+    position: relative !important;
+  }
+  [class*="GTtnTq_modeSelector"]::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   [class*="GTtnTq_table"] {
     border-collapse: separate !important;
