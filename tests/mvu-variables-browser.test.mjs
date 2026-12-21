@@ -103,3 +103,33 @@ test('MVU 面板展开当前楼层、改字段并保留 schema', async () => {
     host.remove()
   }
 })
+
+test('面板派生保存后，视图刷新前重开和连续保存都使用最新结果', async () => {
+  const calls = []
+  const { TavernMvuVariables } = panelFactory()(React, async (_method, args) => {
+    calls.push(args)
+    return { updated: true, panelDerived: true, variables: { stat_data: { ...args.variables.stat_data, 等级: 2 } } }
+  }, { invalidate() {} })
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const click = pattern => act(async () => { Array.from(host.querySelectorAll('button')).find(b => pattern.test(b.textContent)).click() })
+  const edit = value => act(async () => {
+    const input = host.querySelector('.dsh-mvu-field input')
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  try {
+    await act(async () => { root.render(React.createElement(TavernMvuVariables, { sessionId: 'game', view })) })
+    await click(/MVU 变量/)
+    await edit('9')
+    await click(/^保存修改$/)
+    await click(/MVU 变量/)
+    await click(/MVU 变量/)
+    assert.match(host.textContent, /等级/)
+    await edit('8')
+    await click(/^保存修改$/)
+    assert.deepEqual(calls[1].variableUpdate.before, { 生命: 9, 背包: ['药'], 等级: 2 })
+  } finally {
+    await act(async () => { root.unmount() })
+  }
+})

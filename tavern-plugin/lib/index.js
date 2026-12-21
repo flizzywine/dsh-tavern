@@ -3061,6 +3061,8 @@ export async function apply(ctx, config) {
       resolveCardId: cardStorage.resolve,
     }),
     createTemplateHandlers({
+      mvuControllersFor: id => pluginApi.mvuControllersFor(id),
+      sessionVisibility: chat => sessionProjection.visibility(chat),
       agentRegistry, autoChoices, callModel, chatForSession, chatHeaderForSession, chatPersistence, commands, ctx,
       fullTemplateRuntime, helperGenerationPreset, resolveHelperModel, helperGenerationTasks, helperHistoryAccess, messageVisibility, notifyPluginTimeline, openingPreparation,
       pagesInFront, pageInFront, projectOpeningWindow, readCardExtensions, readChatCard, readOpeningWindow, readPromptTemplateGlobalVariables, readSessionMap,

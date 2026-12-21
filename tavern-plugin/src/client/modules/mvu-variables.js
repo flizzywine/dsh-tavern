@@ -8,7 +8,11 @@ function TavernMvuVariables(props) {
     const raw = view.mvuVisibility || (helper && helper.mvuVisibility) || null;
     return typeof normalizeMvuVisibility === 'function' ? normalizeMvuVisibility(raw) : null;
   }, [view.mvuVisibility, helper && helper.mvuVisibility]);
-  const floor = React.useMemo(function () { return readMvuVariableFloor(helper, view.latestAssistantTurn); }, [helper, view.latestAssistantTurn]);
+  const viewFloor = React.useMemo(function () { return readMvuVariableFloor(helper, view.latestAssistantTurn); }, [helper, view.latestAssistantTurn]);
+  // Reopening or saving again can precede the view refresh. Use the reply only for this snapshot.
+  const [saved, setSaved] = React.useState(null);
+  const floor = saved && saved.viewFloor === viewFloor && saved.sessionId === props.sessionId && saved.visibility === visibility
+    ? saved.floor : viewFloor;
   const floorKey = floor ? floor.messageId + ':' + floor.swipeId + ':' + (visibility ? JSON.stringify(visibility) : '') : '';
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState('fields');
@@ -95,8 +99,10 @@ function TavernMvuVariables(props) {
         liveTavernView.invalidate(props.sessionId);
         return;
       }
-      // a value past a limit the card brings back (clamp) is saved brought back: show what was saved
       if (result && result.variables && result.variables.stat_data) statData = result.variables.stat_data;
+      if (result && result.panelDerived) {
+        setSaved({ viewFloor, sessionId: props.sessionId, visibility, floor: Object.assign({}, floor, { statData }) });
+      }
       const nextEditorData = visibility && typeof maskMvuStatDataForEditor === 'function' ? maskMvuStatDataForEditor(statData, visibility) : statData;
       setDraft(mvuCloneJson(nextEditorData));
       setJsonText(serializeMvuStatData(nextEditorData));

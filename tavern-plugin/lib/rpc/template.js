@@ -1,7 +1,9 @@
 import { helperGenerationHistory, validateHelperGenerateConfig } from '../domain/helper-generation-prompts.js'
 import { defaultOrderedRawConfig, generateHelper, generateHelperCompletion, generateHelperRaw, rawCardContextNeeded, rawWorldContextNeeded } from '../domain/helper-generation.js'
 import { sanitizeRuntimeDiagnostics } from '../domain/mvu-diagnostics.js'
-import { hasMvuVisibilityRules, restoreHiddenMvuStatData } from '../domain/mvu-visibility.js'
+import { hasMvuVisibilityRules, maskMvuStatDataForEditor, matchMvuVisibilityRule, restoreHiddenMvuStatData } from '../domain/mvu-visibility.js'
+import { panelChangeFilter, panelDerivedNodes } from '../domain/mvu-panel-derived.js'
+import { buildMvuForegroundPolicy } from '../domain/mvu-foreground-visibility.js'
 import { hydrateTavernHelperMessages } from '../domain/tavern-helper-context.js'
 import { recordVariableUpdate } from '../domain/variable-update.js'
 import { estimateWorldBookTokens } from '../domain/worldbook-activation.js'
@@ -19,14 +21,28 @@ export function createTemplateHandlers(deps) {
   async function writeHelperVariables(args, source) {
     let incomingVariables = args && args.variables
     let variableUpdate = source === 'panel' ? args && args.variableUpdate : undefined
+    let panelEdit, visibility, policy
     // Non-transaction writes (player MVU editor or display frame scripts) must not overwrite
     // hidden attributes with masked placeholders or tamper with locked values.
     if (!args?.eventId && incomingVariables && typeof incomingVariables === 'object' && incomingVariables.stat_data && typeof incomingVariables.stat_data === 'object' && !Array.isArray(incomingVariables.stat_data)) {
+      const controllers = source === 'panel' && args.option?.type === 'message'
+        ? await deps.mvuControllersFor?.(args.sessionId) : null
+      const nodes = panelDerivedNodes(controllers)
+      const fields = ['id', 'cardPath', 'cardId', 'cardDefinitionSnapshot', 'regexOverrides']
+      if (nodes.length) fields.push('mvuVisibility', 'mvu')
       const headerChat = typeof chatHeaderForSession === 'function'
-        ? await chatHeaderForSession(args?.sessionId, ['id', 'cardPath', 'cardId', 'cardDefinitionSnapshot', 'regexOverrides'])
+        ? await chatHeaderForSession(args?.sessionId, fields)
         : await chatForSession(args?.sessionId)
-      const extensions = headerChat?.cardPath ? await readCardExtensions(headerChat.cardPath, headerChat) : null
-      if (hasMvuVisibilityRules(extensions?.mvuVisibility)) {
+      const extensions = headerChat?.cardPath || (nodes.length && (headerChat?.cardId || headerChat?.cardDefinitionSnapshot))
+        ? await readCardExtensions(headerChat.cardPath || headerChat.cardId, headerChat) : null
+      visibility = extensions?.mvuVisibility
+      if (nodes.length) {
+        if (!headerChat || !variableUpdate?.before) return { updated: false, stale: true }
+        visibility ??= deps.sessionVisibility?.(headerChat) ?? headerChat.mvuVisibility ?? headerChat.mvu?.visibility
+        panelEdit = { nodes, before: variableUpdate.before, chatId: headerChat.id, visibility }
+        policy = buildMvuForegroundPolicy({ controllers, mvuVisibility: visibility, classification: extensions?.mvuClassification })
+      }
+      if (hasMvuVisibilityRules(visibility)) {
         const currentChat = headerChat && Array.isArray(headerChat.messages) ? headerChat : await chatForSession(args?.sessionId)
         let authStatData = null
         const opt = args.option && typeof args.option === 'object' ? args.option : { type: 'message' }
@@ -41,7 +57,8 @@ export function createTemplateHandlers(deps) {
           authStatData = msg?.variables?.[swipeId]?.stat_data || null
         }
         if (authStatData && typeof authStatData === 'object' && !Array.isArray(authStatData)) {
-          const restored = restoreHiddenMvuStatData(incomingVariables.stat_data, authStatData, extensions.mvuVisibility, { lockHidden: Boolean(variableUpdate) })
+          if (panelEdit) panelEdit.before = restoreHiddenMvuStatData(panelEdit.before, authStatData, visibility, { lockHidden: true })
+          const restored = restoreHiddenMvuStatData(incomingVariables.stat_data, authStatData, visibility, { lockHidden: Boolean(variableUpdate) })
           incomingVariables = { ...incomingVariables, stat_data: restored }
           if (variableUpdate && typeof variableUpdate === 'object') {
             variableUpdate = { ...variableUpdate, before: authStatData }
@@ -49,7 +66,19 @@ export function createTemplateHandlers(deps) {
         }
       }
     }
-    const result = await tavernScriptHostAdapter.updateVariables(args && args.sessionId, args && args.option, incomingVariables, args && args.expectedLifecycleRevision, args && args.eventId, args && args.contextBaseline, source)
+    const result = await tavernScriptHostAdapter.updateVariables(args && args.sessionId, args && args.option, incomingVariables, args && args.expectedLifecycleRevision, args && args.eventId, args && args.contextBaseline, source, panelEdit)
+    if (panelEdit) {
+      if (!result?.updated || result.stale) return { updated: false, stale: true }
+      const after = result.variables.stat_data
+      const allowChange = panelChangeFilter(policy, visibility, panelEdit.before, after)
+      await recordVariableUpdate({ chatForSession, updateChat, allowChange, chatId: panelEdit.chatId }, args.sessionId,
+        { afterTurn: variableUpdate.afterTurn, before: panelEdit.before }, after)
+        .catch(() => console.warn('dsh-tavern: 记录面板变量更新失败'))
+      const clamped = result.clamped.filter(({ path }) =>
+        !matchMvuVisibilityRule(visibility, path, panelEdit.before) && !matchMvuVisibilityRule(visibility, path, after))
+      return { updated: true, panelDerived: true, variables: { stat_data: maskMvuStatDataForEditor(after, visibility) },
+        clamped: clamped.map(({ path }) => ({ path })) }
+    }
     // The variable panel's edits, saved as the gate corrected them (a clamp limit).
     if (variableUpdate && !result?.stale) {
       await recordVariableUpdate({ chatForSession, updateChat }, args.sessionId, variableUpdate, result?.variables?.stat_data ?? incomingVariables?.stat_data)

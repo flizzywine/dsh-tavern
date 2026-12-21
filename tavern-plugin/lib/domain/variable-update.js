@@ -57,13 +57,17 @@ export function variableUpdateText(update) {
 }
 
 /** Record a panel edit of one reply's stat_data on the game, for the next body request. */
-export async function recordVariableUpdate({ chatForSession, updateChat }, sessionId, { afterTurn, before }, after) {
+export async function recordVariableUpdate({ chatForSession, updateChat, allowChange, chatId }, sessionId, { afterTurn, before }, after) {
   const changes = diffStatData(isPlainObject(before) ? before : {}, isPlainObject(after) ? after : {})
   if (!changes.length) return
   const chat = await chatForSession(sessionId)
-  if (!chat) return
+  if (!chat || (chatId !== undefined && chat.id !== chatId)) return
   await updateChat(chat.id, current => {
-    const next = mergeVariableUpdate(current.variableUpdate, { afterTurn, changes })
+    let next = mergeVariableUpdate(current.variableUpdate, { afterTurn, changes })
+    if (next && allowChange) {
+      next.changes = next.changes.filter(allowChange)
+      if (!next.changes.length) next = null
+    }
     if (same(next, current.variableUpdate ?? null)) return undefined
     if (next) current.variableUpdate = next
     else delete current.variableUpdate
