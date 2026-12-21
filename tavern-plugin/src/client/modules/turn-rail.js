@@ -117,7 +117,7 @@ function createStoryFloorRail(root, options) {
 	// 1500ms 留够阅读「再点一下 · 第 N 楼」并落第二指的时间，不再因 350ms 过短导致反复只闪不跳。
 	const armMs = (options && options.armMs) || 1500;
 	const hintLabel = (options && options.hintLabel) || (globalThis.__dshTavernT?.("turnRail.74287abc") ?? "再点一下 · 第 {floor} 楼");
-	let rail = null, frame = 0, scrollSync = false, floorsKey = "", compact = false;
+	let rail = null, frame = 0, scrollSync = false, floorsKey = null, compact = false;
 	let undoBox = null, undoTimer = 0, flashTimer = 0, undoFrom = 0, undoRow = null;
 	let hintBox = null, armTimer = 0, armedFloor = null, armedScrollTop = 0;
 	let retryTimer = 0, retries = 0;
@@ -264,7 +264,7 @@ function createStoryFloorRail(root, options) {
 		cancelJumpSettle();
 		disarm();
 		const next = findScope();
-		if (next && next !== scope) { scope = next; floorsKey = ""; watch(scope); }
+		if (next && next !== scope) { scope = next; floorsKey = null; watch(scope); }
 		const row = rowOf(floor);
 		if (!row || !scope) return;
 		const from = scope.scrollTop || 0;
@@ -391,7 +391,7 @@ function createStoryFloorRail(root, options) {
 			if (!host || !host.PointerEvent) button.addEventListener("click", function () { if (!dragged) activate(true); dragged = false; });
 			button.addEventListener("touchstart", function (event) {
 				const next = findScope();
-				if (next && next !== scope) { scope = next; floorsKey = ""; watch(scope); }
+				if (next && next !== scope) { scope = next; floorsKey = null; watch(scope); }
 				const touch = event.touches && event.touches[0];
 				touchPending = true;
 				startY = touch ? touch.clientY : startY;
@@ -501,7 +501,7 @@ function createStoryFloorRail(root, options) {
 			if (observer) observer.disconnect();
 			if (resize) resize.disconnect();
 			scope = next;
-			floorsKey = "";
+			floorsKey = null;
 			if (scope) watch(scope);
 		}
 		if (!scope) {
@@ -519,15 +519,16 @@ function createStoryFloorRail(root, options) {
 		} else {
 			releaseHostNavs();
 		}
-		// 宽/窄决定刻度怎么取样，所以也进 key：跨过 900px 时整列重画。
+		// 滚动排队期间也可能换容器或楼层，重建刻度前要按当前尺寸取样、定位。
+		const key = list.map(floorOf).join(",");
+		const wasCompact = compact;
 		let scopeRect = null;
-		if (scrollOnly !== true) {
+		if (scrollOnly !== true || key !== floorsKey) {
 			scopeRect = scope.getBoundingClientRect();
 			const width = scopeRect.width;
 			if (width > 0) compact = width <= narrow;
 		}
-		const key = (compact ? "c|" : "r|") + list.map(floorOf).join(",");
-		if (key !== floorsKey) {
+		if (key !== floorsKey || compact !== wasCompact) {
 			floorsKey = key;
 			hideUndo();
 			disarm();
@@ -637,7 +638,8 @@ function createStoryFloorRail(root, options) {
 		});
 	}
 	const onScroll = function (event) {
-		if (event && event.type === "scroll" && scope && event.target
+		const scrollOnly = event && event.type === "scroll";
+		if (scrollOnly && scope && event.target
 			&& event.target !== host && event.target !== doc && event.target !== doc.documentElement
 			&& event.target !== scope) {
 			if (typeof event.target.contains !== "function" || !event.target.contains(scope)) return;
@@ -645,7 +647,7 @@ function createStoryFloorRail(root, options) {
 		if (armedFloor !== null && scope && (!event || event.target === scope)) {
 			if (Math.abs((scope.scrollTop || 0) - armedScrollTop) > tapSlop) disarm();
 		}
-		schedule(true);
+		schedule(scrollOnly);
 	};
 	const onUserInterrupt = function (event) {
 		if (scope && event && event.target && !isOwnNode(event.target) && typeof scope.contains === "function" && scope.contains(event.target)) {
@@ -677,7 +679,7 @@ function createStoryFloorRail(root, options) {
 		doc.addEventListener("wheel", onUserInterrupt, { passive: true, capture: true });
 	}
 	return {
-		apply: function () { retries = 0; floorsKey = ""; sync(); },
+		apply: function () { retries = 0; floorsKey = null; sync(); },
 		sync: sync,
 		dispose: function () {
 			if (observer) observer.disconnect();
@@ -710,7 +712,7 @@ function createStoryFloorRail(root, options) {
 				for (const nav of Array.from(scope.querySelectorAll("[" + hiddenAttribute + "]"))) nav.removeAttribute(hiddenAttribute);
 			}
 			if (rail) rail.remove();
-			rail = null; ticks.clear(); floorsKey = "";
+			rail = null; ticks.clear(); floorsKey = null;
 		}
 	};
 }
