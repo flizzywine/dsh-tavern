@@ -17,7 +17,7 @@ const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', im
 async function mount(t, outcome, { mode = 'story', settings, browser: sharedBrowser, viewport, hasTouch, completedChoices, savedChoices, choiceSession, trackSubmission } = {}) {
   const browser = sharedBrowser || await chromium.launch({ headless: true })
   if (!sharedBrowser) t.after(() => browser.close())
-  const page = await browser.newPage({ viewport, hasTouch })
+  const page = await browser.newPage({ locale: 'zh-CN', viewport, hasTouch })
   page.setDefaultTimeout(5000)
   const errors = [], calls = [], unexpected = []
   page.on('pageerror', error => errors.push(error.message))
