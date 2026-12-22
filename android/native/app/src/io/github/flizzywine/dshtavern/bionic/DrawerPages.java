@@ -44,6 +44,7 @@ final class DrawerPages {
     private AlertDialog editor;
     private int libraryRequest, command;
     private String commandType;
+    private Runnable commandIdle;
     private final Runnable commandTimeout = () -> complete(false);
     private final Runnable libraryTimeout = () -> finishLibrary(false);
 
@@ -52,14 +53,32 @@ final class DrawerPages {
         nav = new DrawerNavigator(root);
     }
 
-    private TextView button(String title, Runnable run) {
+    /** The tapped control is handed to submit() so the busy state lands on
+     * the same view the finger left, before the round trip starts. */
+    private interface Press { void press(TextView control); }
+
+    private TextView button(String title, Press press) {
         TextView view = root.label(16, true);
         view.setText(title);
         view.setTextColor(root.accent);
         view.setBackground(root.surface(0));
         view.setMinHeight(root.dp(52));
-        view.setOnClickListener(v -> run.run());
+        view.setOnClickListener(v -> press.press(view));
         return view;
+    }
+
+    private TextView button(String title, Runnable run) {
+        return button(title, control -> run.run());
+    }
+
+    private void busy(TextView control, String label) {
+        control.setEnabled(false);
+        control.setText(label);
+    }
+
+    private void idle(TextView control, String label) {
+        control.setEnabled(true);
+        control.setText(label);
     }
 
     private TextView info(String text, int size) {
@@ -194,8 +213,10 @@ final class DrawerPages {
         scroll.addView(panel);
         page.content.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
         if (!card.broken) {
-            TextView start = button(card.form ? "进入开局准备" : "开始游玩", () ->
-                    submit(page, "startCard", card, null));
+            String label = card.form ? "进入开局准备" : "开始游玩";
+            TextView start = button(label, v -> submit(page, "startCard", card, null,
+                    () -> busy(v, card.form ? "正在准备…" : "正在开始…"),
+                    () -> idle(v, label)));
             start.setGravity(Gravity.CENTER);
             start.setBackground(root.surface(root.selected));
             page.content.addView(start, MATCH, WRAP);
@@ -208,8 +229,9 @@ final class DrawerPages {
         LinearLayout box = page.content;
         box.addView(button("打开会话", () -> root.select(row)), MATCH, WRAP);
         if (canEdit) {
-            box.addView(button(row.favorite ? "取消收藏" : "收藏会话",
-                    () -> submit(page, "favorite", row, !row.favorite)), MATCH, WRAP);
+            String favorite = row.favorite ? "取消收藏" : "收藏会话";
+            box.addView(button(favorite, v -> submit(page, "favorite", row, !row.favorite,
+                    () -> busy(v, "正在保存…"), () -> idle(v, favorite))), MATCH, WRAP);
             box.addView(button("重命名", () -> rename(page, row)), MATCH, WRAP);
         }
         box.addView(button("完整侧栏    ›", root::showFull), MATCH, WRAP);
@@ -232,18 +254,35 @@ final class DrawerPages {
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         dialog.show();
         input.requestFocus();
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+        TextView negative = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
+        TextView positive = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        positive.setOnClickListener(v -> {
             String value = input.getText().toString().trim();
             if (!row.play && value.isEmpty()) { input.setError("请输入对话名称"); return; }
-            submit(page, "rename", row, value);
+            submit(page, "rename", row, value,
+                    () -> {
+                        input.setEnabled(false);
+                        negative.setEnabled(false);
+                        positive.setEnabled(false);
+                        positive.setText("正在保存…");
+                    },
+                    () -> {
+                        input.setEnabled(true);
+                        negative.setEnabled(true);
+                        positive.setEnabled(true);
+                        positive.setText("保存");
+                    });
         });
     }
 
-    private void submit(DrawerNavigator.Page page, String type, Row row, Object value) {
+    private void submit(DrawerNavigator.Page page, String type, Row row, Object value,
+                        Runnable busy, Runnable idle) {
         if (command != 0) return;
         actionPage = page;
         command = root.nextRequest();
         commandType = type;
+        commandIdle = idle;
+        busy.run();
         root.postDelayed(commandTimeout, 10000);
         root.channel.send(type, row.id, command, value, "rename".equals(type) ? row.editTitle : null);
     }
@@ -251,6 +290,9 @@ final class DrawerPages {
     private void complete(boolean ok) {
         root.removeCallbacks(commandTimeout);
         command = 0;
+        Runnable idle = commandIdle;
+        commandIdle = null;
+        if (!ok && idle != null) idle.run();
         if ("chooseModel".equals(commandType)) {
             if (ok) {
                 if (nav.isTop(actionPage)) nav.back();
@@ -298,6 +340,9 @@ final class DrawerPages {
         if (editor != null) editor.dismiss();
         root.removeCallbacks(commandTimeout);
         command = 0;
+        Runnable idle = commandIdle;
+        commandIdle = null;
+        if (idle != null) idle.run();
         actionPage = null;
         nav.clear();
     }
@@ -339,7 +384,9 @@ final class DrawerPages {
             list.setEmptyView(empty);
             list.setOnItemClickListener((p, item, i, id) -> {
                 Row row = (Row) item.getTag();
-                if (forModels) submit(page, "chooseModel", row, null);
+                if (forModels) submit(page, "chooseModel", row, null,
+                        () -> { list.setEnabled(false); item.setAlpha(0.45f); },
+                        () -> { list.setEnabled(true); item.setAlpha(1f); });
                 else if (forCards) cardDetail(row);
                 else root.select(row);
             });

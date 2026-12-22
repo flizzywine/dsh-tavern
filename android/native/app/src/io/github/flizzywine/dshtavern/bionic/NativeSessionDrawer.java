@@ -462,6 +462,7 @@ final class NativeSessionDrawer extends FrameLayout {
             }
             Row row = getItem(i);
             cell.setTag(row);
+            cell.setAlpha(1f);
             boolean current = forCards ? row.chosen : active.equals(row.id);
             if (forCards) cell.setBackground(surface(current ? selected : Color.TRANSPARENT));
             else {
