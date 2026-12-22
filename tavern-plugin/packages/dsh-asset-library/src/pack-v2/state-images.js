@@ -162,12 +162,14 @@ export function retainPublishedStateImages(before, after, avatarRewrites = new M
 // This is deliberately separate from artistic replacement, which still creates an identity.
 // Image pools and unmigrated per-state emotions (the state key is the image) share this one transaction.
 export function replaceStateImageResolution(figure, sprites, input) {
-  const {outfitKey,imageId,image,assets,renderer={},avatar,avatarCrop,avatarCropAuto,anatomy,removeImageId}=input
+  const {outfitKey,imageId,image,assets,renderer={},avatar,avatarCrop,avatarCropAuto,anatomy,removeImageId,retained}=input
   const outfit=figure.outfits.find(o=>o.key===outfitKey),sprite=sprites[outfit?.sprite?.manifestKey],table=imageContract.spriteImageTable(sprite),pools=outfit?.sprite?.imagePools
   check(['layered-static-sprites','static-sprites'].includes(sprite?.kind) && table?.[imageId] && (pools ? figure.schemaVersion===2 : !removeImageId && figure.emotions.some(state=>state.id===imageId)),'$.imageId','Resolution replacement requires an existing layered whole image')
   if(pools) {
     const active=Object.values(pools).some(pool=>pool.imageIds.includes(removeImageId||imageId))
-    check(active||removeImageId&&!table[removeImageId]&&Object.values(pools).some(pool=>pool.imageIds.includes(imageId)),'$.imageId','Resolution target must be active')
+    // retained: an image no pool offers any more, kept so old chats still show it; it must be named as such.
+    if(retained)check(!active&&!removeImageId,'$.imageId','A retained image is in no pool')
+    else check(active||removeImageId&&!table[removeImageId]&&Object.values(pools).some(pool=>pool.imageIds.includes(imageId)),'$.imageId','Resolution target must be active')
   }
   for(const [resource,hash] of Object.entries(assets)) {
     check(!outfit.sprite.assets[resource]||outfit.sprite.assets[resource]===hash,'$.assets','Use a new resource path for changed pixels')
