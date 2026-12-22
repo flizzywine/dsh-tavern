@@ -166,6 +166,9 @@
 
 		function TavernSidebar(props) {
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
+            const askUpdateConfirm = useTavernConfirm();
+            const askUpdateConfirmRef = React.useRef(askUpdateConfirm);
+            askUpdateConfirmRef.current = askUpdateConfirm;
 			const collapsed = props.collapsed;
 			// 0.2 hosts dropped the snapshot's top-level current; the main view's retain names it now.
 			const current = props.useSessions(function (state) { return mainSessionId(state) || ""; });
@@ -610,7 +613,12 @@
             const hostCompatibility = useTavernHostCompatibility();
             const updater = React.useRef(null);
             React.useEffect(function () {
-                const controller = createUpdateStatusController({ call, confirm: askConfirm, errors: tavernErrorHub, browser: window });
+                const controller = createUpdateStatusController({
+                    call,
+                    confirm: (...args) => askUpdateConfirmRef.current(...args),
+                    errors: tavernErrorHub,
+                    browser: window,
+                });
                 updater.current = controller;
                 const unsubscribe = controller.subscribe(() => {
                     const status = controller.getSnapshot();
