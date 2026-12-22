@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797944084523,
+  "lastUpdate": 1797944590172,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2052,6 +2052,60 @@ window.BENCHMARK_DATA = {
             "value": 70.33,
             "unit": "MB",
             "extra": "min=63.8, max=74, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "4377dda9d50d2dd98cf8ee6fe03b49966e0691ea",
+          "message": "fix: 桌面切换故事时在封面下直接完成侧栏布局，避免正文横移",
+          "timestamp": "2026-12-22T20:55:01+08:00",
+          "tree_id": "2fad239691ef8b629dfbda2daeeb1c564ccde23a",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/4377dda9d50d2dd98cf8ee6fe03b49966e0691ea"
+        },
+        "date": 1797944589600,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 348,
+            "unit": "ms",
+            "extra": "min=340, max=428, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1653,
+            "unit": "ms",
+            "extra": "min=1612, max=1731, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 353,
+            "unit": "ms",
+            "extra": "min=341, max=360, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=116.6, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.68,
+            "unit": "MB",
+            "extra": "min=69.9, max=73.03, runs=3"
           }
         ]
       }
