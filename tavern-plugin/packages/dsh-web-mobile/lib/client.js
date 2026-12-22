@@ -4726,6 +4726,16 @@ html[data-dsh-native-webview="1"] *::after {
 html[data-dsh-native-webview="1"] [data-mobile-nav="session-log-menu"] {
   background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #fff));
 }
+/* APK 长按由酒馆的操作菜单处理。编辑区保留系统选字和粘贴。 */
+html[data-dsh-native-webview="1"] body :not(input, textarea, [contenteditable], [contenteditable] *) {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+html[data-dsh-native-webview="1"] body :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
 /* 原生 APK 的版本检查与热更新完全由启动页负责，隐藏主界面侧栏底部的检查更新、更新源与离线安装包控件，
    仅保留版本号与宿主「设置」按钮同行展示。 */
 html[data-dsh-native-webview="1"] .dsh-tavern-update-actions,

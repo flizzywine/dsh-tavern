@@ -78,7 +78,7 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       get toggleCalls() { return toggleCalls.slice() },
     }
     const uiWorkspace = interactiveSessions ? {
-      openSession(id) { setCurrentSession(id) },
+      openSession(id) { window.__sidebarTestState.togglesAtOpen = toggleCalls.length; setCurrentSession(id) },
       clearMain() { setCurrentSession('') },
       main: { getSnapshot: () => ({ sessionId: sessionState.current || null }) },
     } : undefined
@@ -655,6 +655,20 @@ test('窄屏删除当前存档后保持左侧边栏打开，手动选择存档�
   // 用户在左侧边栏主动点击选择「存档二」后，应正常收起左侧边栏。
   await row('存档二').locator('.dsh-tavern-side-row-main').click()
   await page.waitForFunction(() => window.__sidebarTestState.toggleCalls.length === 1)
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), ['toggle'])
+  assert.deepEqual(errors, [])
+})
+
+
+test('窄屏点击其他存档在请求主会话之前就收起，完成后不会再次切换侧栏', async t => {
+  const { page, errors } = await mountSidebar(t, {
+    viewport: { width: 390, height: 844 }, interactiveSessions: true, current: 'a', archived: [],
+    initialHistory: ['a', 'b'].map(id => ({ sessionId: id, chatId: id, mode: 'story', cardPath: 'a.png',
+      cardName: '测试卡', title: '存档' + id, createdAt: 1000, preview: { messageCount: 2 } })),
+  })
+  await page.locator('.dsh-tavern-side-row-main').filter({ hasText: '存档b' }).click()
+  await page.waitForFunction(() => window.__sidebarTestState.current === 'b')
+  assert.equal(await page.evaluate(() => window.__sidebarTestState.togglesAtOpen), 1)
   assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), ['toggle'])
   assert.deepEqual(errors, [])
 })

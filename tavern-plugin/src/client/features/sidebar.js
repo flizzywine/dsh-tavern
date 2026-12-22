@@ -600,7 +600,10 @@
 				finally { setBusy(false); }
 			}
 			async function openManagerSession(item) {
-				try { await openSavedConversation(item); setHistoryManagerOpen(false); if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar(); }
+				try {
+					setHistoryManagerOpen(false);
+					await openSidebarConversation(item);
+				}
 				catch (err) { setError(String(err && err.message || err)); }
 			}
             const [updateStatus, setUpdateStatus] = React.useState({ phase: "loading", host: "cli" });
@@ -999,6 +1002,14 @@
 					.then(function () { return refresh(["sessions"]); })
 					.catch(function (error) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.9536c25e", { p0: String(error && error.message || error) }) : ("更新最近打开顺序失败：" + String(error && error.message || error)))); });
 				setError("");
+			}
+			async function openSidebarConversation(item) {
+				if (narrowLayout() && typeof props.closeNarrowSidebar === "function") {
+					props.closeNarrowSidebar();
+					// Give the shell a paint before replacing the main session.
+					await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+				}
+				await openSavedConversation(item);
 			}
 			async function openSavedConversation(item) {
 				await openSessionWhenReady(item.sessionId);
@@ -1880,8 +1891,7 @@
 						if (archived) { setMenuSession(menuOpen ? null : item.sessionId); return; }
 						setMenuSession(null);
 						try {
-							await openSavedConversation(item);
-							if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
+							await openSidebarConversation(item);
 						} catch (err) { setError(String(err && err.message || err)); }
 					} },
 						h("div", { className: "dsh-tavern-side-row-name" },

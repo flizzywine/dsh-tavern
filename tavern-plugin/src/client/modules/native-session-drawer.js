@@ -365,9 +365,25 @@ function connectTavernDrawer(host, port, model) {
 function useTavernNativeDrawer(state) {
 	const model = React.useRef(state);
 	const channel = React.useRef(null);
-	React.useLayoutEffect(() => { model.current = state; });
+	// The host keeps wide=true throughout drawer mode, including off screen.
+	// Read the shell marker synchronously for taps between React commits.
+	const frame = React.useRef(null);
+	React.useLayoutEffect(() => {
+		model.current = {
+			...state,
+			get collapsed() {
+				const shell = frame.current;
+				return shell?.hasAttribute("data-sidebar-drawer")
+					? shell.hasAttribute("data-sidebar-collapsed") : state.collapsed;
+			}
+		};
+	});
 	React.useEffect(() => {
 		if (!window.DshTavernNative || window !== window.top) return;
+		frame.current = window.document?.querySelector('[data-mobile-nav="frame"]')
+			|| window.document?.querySelector("[data-shell-overlay]")?.parentElement;
+		const observer = frame.current && new MutationObserver(() => channel.current?.schedule());
+		observer?.observe(frame.current, { attributes: true, attributeFilter: ["data-sidebar-collapsed", "data-sidebar-drawer"] });
 		function receive(event) {
 			if (!event.isTrusted || event.source !== null || event.data !== "dsh-native-drawer-v1" || event.ports.length !== 1) return;
 			channel.current?.dispose();
@@ -375,6 +391,8 @@ function useTavernNativeDrawer(state) {
 		}
 		window.addEventListener("message", receive);
 		return () => {
+			observer?.disconnect();
+			frame.current = null;
 			window.removeEventListener("message", receive);
 			channel.current?.dispose();
 			channel.current = null;

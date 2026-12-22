@@ -406,3 +406,33 @@ test('发送按钮禁用、被停止替代或网页退到后台时只保留草�
     assert.equal(t.clicks(), 0)
   }
 })
+
+test('手机抽屉一直渲染宽版列表时按宿主折叠标记接管，打开完整侧栏后退出接管', () => {
+  const markers = new Set(['data-sidebar-drawer', 'data-sidebar-collapsed'])
+  const shell = { hasAttribute: name => markers.has(name) }
+  const host = { DshTavernNative: {}, document: { querySelector: () => shell },
+    addEventListener(name, fn) { this.receive = fn }, setTimeout(fn) { this.tick = fn; return 1 } }
+  host.top = host
+  const React = { useRef: current => ({ current }), useLayoutEffect: fn => fn(), useEffect: fn => fn() }
+  let changed
+  class MutationObserver { constructor(fn) { changed = fn } observe(node) { assert.equal(node, shell) } }
+  const use = vm.runInNewContext(source + '\nuseTavernNativeDrawer', { window: host, React, MutationObserver })
+  use({ history: [], collapsed: false })
+  const sent = []
+  const port = { postMessage(data) { sent.push(JSON.parse(data)) } }
+  host.receive({ isTrusted: true, source: null, data: 'dsh-native-drawer-v1', ports: [port] })
+  assert.equal(sent[0].collapsed, true)
+  port.onmessage({ data: '{"type":"attached"}' })
+  assert.equal(host.__dshOpenNativeDrawer(false, false), true)
+  markers.delete('data-sidebar-collapsed')
+  changed()
+  host.tick()
+  assert.equal(sent.at(-1).collapsed, false)
+  assert.equal(host.__dshOpenNativeDrawer(false, false), false)
+  markers.add('data-sidebar-collapsed')
+  changed()
+  host.clearTimeout = () => {}
+  assert.equal(host.__dshOpenNativeDrawer(true, false), true)
+  assert.equal(sent.at(-2).collapsed, true)
+  assert.equal(sent.at(-1).type, 'drag')
+})

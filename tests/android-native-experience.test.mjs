@@ -598,6 +598,14 @@ html,body{margin:0;height:100%}
   })
 
   assert.equal(metrics.nativeAttr, '1')
+  assert.deepEqual(await page.evaluate(() => {
+    const box = document.createElement('div')
+    box.innerHTML = '<p>正文</p><textarea></textarea><input><div contenteditable="true">输入</div>'
+    document.body.appendChild(box)
+    const values = Array.from(box.children, node => getComputedStyle(node).userSelect)
+    box.remove()
+    return values
+  }), ['none', 'text', 'text', 'text'], 'APK 正文长按不选字，输入区仍能复制粘贴')
   assert.equal(metrics.checkVisible, false, '检查更新、离线安装包、进行更新按钮应全部隐藏')
   assert.equal(metrics.sourceVisible, false, '更新源下拉框应隐藏')
   assert.equal(metrics.statusVisible, false, '更新状态行应隐藏')
