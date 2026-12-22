@@ -422,6 +422,7 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 }
 .dsh-story-vignette {
   width: min(100%, 560px, 80dvh); aspect-ratio: 2; position: relative; overflow: hidden;
+  background: url("/api/dsh-tavern/client-assets/story-loading/lake.webp") center 30% / cover no-repeat;
   mask-image: radial-gradient(ellipse closest-side, black 48%, #000e 63%, #0004 86%, transparent);
 }
 .dsh-story-vignette img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }

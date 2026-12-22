@@ -836,3 +836,11 @@ test('缓存命中时正文立即挂载，首帧后交叉淡出，切换取消�
 	assert.equal(scene(), null)
 	assert.ok(main.querySelector('.dsh-tavern-story-body'))
 })
+
+test('故事切换首帧随客户端内置湖景，不依赖封面或插画请求完成', async () => {
+	const bundle = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+	const lake = await readFile(new URL('../tavern-plugin/lib/client-assets/story-loading/lake.webp', import.meta.url))
+	const background = bundle.match(/\.dsh-story-vignette\{[^}]*data:image\/webp;base64,([A-Za-z0-9+/=]+)/)
+	assert.ok(background)
+	assert.deepEqual(Buffer.from(background[1], 'base64'), lake)
+})
