@@ -25,16 +25,17 @@ test('only a live action reference supplies a payload and the surrounding text k
   const file = await readFile(new URL('../tavern-plugin/src/client/features/player-action-draft.js', import.meta.url), 'utf8')
   const build = vm.runInNewContext(file.slice(0, file.indexOf('const tavernPlayerActionDrafts')) + ';createPlayerActionDrafts', { crypto })
   const sent = [], notices = []
-  let fail = true, normal = 0, composing = false
+  let fail = true, normal = 0, composing = false, permitted = true, editable = true
+  let quotes = [], removed
   const drafts = build(async (gameId, args) => {
     sent.push({ gameId, args })
     if (fail) throw Error('报价已变化')
     return { ok: true }
   }, () => true)
   let state = { draft: '先走过去。怎么煮面？', occurrences: [], draftRev: 1, phase: 'plain', attachmentIds: [] }
-  const editor = { isComposing: () => composing, getRootElement: () => ({ isContentEditable: true }) }
+  const editor = { isComposing: () => composing, getRootElement: () => ({ isContentEditable: editable }) }
   const input = {
-    editor, canInsertReferences: () => true, caretSpan: () => ({ end: 5 }), focus() {},
+    editor, canInsertReferences: () => permitted, caretSpan: () => ({ end: 5 }), focus() {},
     notify: (_, text) => notices.push(text),
     state: { getSnapshot: () => state },
     setDraft: draft => {
@@ -44,20 +45,46 @@ test('only a live action reference supplies a payload and the surrounding text k
     },
     submit: () => normal++,
     draftEditor: {
-      editor, get projection() { return { occurrences: state.occurrences, quotes: [] } },
+      editor, get projection() { return { occurrences: state.occurrences, quotes } },
       insertReference({ start }, ref) {
         state = { ...state, draft: state.draft.slice(0, start) + ref.label + state.draft.slice(start),
           occurrences: [{ ...ref, offset: start, length: ref.label.length, occurrenceId: state.draftRev }],
           draftRev: state.draftRev + 1 }
         return true
       },
+      replaceText(span, text) { removed = [span.start, span.end, text]; return true },
       clearHistory() {},
     },
   }
-  const stage = () => drafts.stage('own-game', input, 'plugin', { name: 'trade', payload: { price: 3 }, requestId: 'r', label: '买入' })
+  const stage = (shell = input) => drafts.stage('own-game', shell, 'plugin', { name: 'trade', payload: { price: 3 }, requestId: 'r', label: '买入' })
   const detach = drafts.bind('own-game', input)
+  permitted = false
+  assert.throws(stage, /请先完成当前输入/)
+  permitted = true
+  editable = false
+  assert.throws(stage, /请先完成当前输入/)
+  editable = true
+  state.phase = 'claimed'
+  assert.throws(stage, /请先完成当前输入/)
+  state.phase = 'plain'
   stage()
   assert.equal(state.draft, '先走过去。买入怎么煮面？')
+  assert.equal(sent.length, 0)
+  permitted = false
+  drafts.remove(input, state.occurrences[0].occurrenceId)
+  assert.equal(removed, undefined)
+  input.submit('queue', 'click')
+  permitted = true
+  quotes = [{ offset: 0, length: 3 }]
+  input.submit('queue', 'click')
+  assert.match(notices.pop(), /引文/)
+  drafts.remove(input, state.occurrences[0].occurrenceId)
+  assert.deepEqual(removed, [3, 4, ''])
+  quotes = []
+  state.occurrences[0].invalid = true
+  input.submit('queue', 'enter')
+  assert.match(notices.pop(), /失效/)
+  await Promise.resolve()
   assert.equal(sent.length, 0)
   // Pasting the same visible text makes an ordinary draft.
   input.setDraft(state.draft)
@@ -83,6 +110,11 @@ test('only a live action reference supplies a payload and the surrounding text k
   detach()
   input.submit()
   assert.equal(normal, 2)
+
+  // Missing the capability alone does not establish the desktop contract.
+  const unknown = { ...input }
+  delete unknown.canInsertReferences
+  assert.throws(() => stage(unknown), /请先完成当前输入/)
 })
 
 test('插件面板：注册为当前游戏的侧栏页，卸载时移除；没有打开游戏时给出提示', () => {
