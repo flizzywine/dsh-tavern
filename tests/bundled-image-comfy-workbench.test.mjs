@@ -120,7 +120,8 @@ test('manual mapping survives refresh and reload, writes custom fields and prese
   globalThis.fetch = async () => imageJson({})
   const workflow = {
     source: { class_type: 'AcmeWidget', inputs: { caption: 'old', other: 'keep', x: 512, noise: 10 } },
-    frame: { class_type: 'AcmeFrame', inputs: { y: 768 } },
+    frame: { class_type: 'AcmeFrame', inputs: { y: 768, avoid: '', scale: 4, guide: 2, checkpoint: 'a', count: 8 } },
+    refine: { class_type: 'AcmeRefine', inputs: { avoid: '', scale: 7, checkpoint: 'b', count: 6 } },
     sample: { class_type: 'KSampler', inputs: { seed: ['source', 0], steps: 12 } },
     result: { class_type: 'CustomSink', inputs: { images: ['sample', 0] } },
   }
@@ -129,7 +130,9 @@ test('manual mapping survives refresh and reload, writes custom fields and prese
   assert.equal(preview.body.mapping.options.some(field => field.input === 'caption'), true)
   assert.equal(preview.body.mapping.options.some(field => field.input === 'seed'), false)
   const field = (input, node = 'source') => [{ node, input }]
-  const mapping = { positive: field('caption'), seed: field('noise'), width: field('x'), height: field('y', 'frame'), outputNode: 'result' }
+  const both = input => [...field(input, 'frame'), ...field(input, 'refine')]
+  const mapping = { negative: both('avoid'), model: both('checkpoint'), cfg: both('scale'), guidance: field('guide', 'frame'),
+    positive: field('caption'), seed: field('noise'), width: field('x'), height: field('y', 'frame'), outputNode: 'result' }
   const imported = await runtime.request('workflow-import', { workflow, mapping, outputNode: 'result' })
   assert.equal(imported.status, 200, JSON.stringify(imported.body))
   const file = imported.body.file
@@ -143,6 +146,11 @@ test('manual mapping survives refresh and reload, writes custom fields and prese
   globalThis.fetch = async input => imageJson({ [String(input).split('/').pop()]: { input: { required: {} } } })
   const refreshed = await runtime.request('workflow-bindings', { file, refreshNodes: true })
   assert.deepEqual(refreshed.body.workflow.bindings.steps, [])
+  const mapped = await runtime.request('workflow-bindings', { file, patch: { mapping: { steps: both('count') } } })
+  const saved = await runtime.request('workflow-values', { file, revision: mapped.body.revision,
+    values: { negative: 'blurry', model: 'new.safetensors', steps: 21, cfg: 5.5 } })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  assert.equal((await runtime.request('workflow-values', { file, revision, values: { cfg: 1 } })).body.ok, false)
   await runtime.close()
   const reopened = await fixture.start()
   let submitted
@@ -160,7 +168,7 @@ test('manual mapping survives refresh and reload, writes custom fields and prese
     if (path === '/view') return new Response(IMAGE_PNG, { headers: { 'content-type': 'image/png' } })
     return imageJson({ queue_running: [], queue_pending: [] })
   }
-  const result = await reopened.request('jobs', { tag: 'traveler', size: '832x1216', seed: 42 })
+  const result = await reopened.request('jobs', { tag: 'traveler', negative: 'fog', size: '832x1216', seed: 42 })
   assert.equal(result.status, 200, JSON.stringify(result.body))
   const job = await reopened.terminal(result.body.id)
   assert.equal(job.state, 'done', JSON.stringify(job))
@@ -168,6 +176,14 @@ test('manual mapping survives refresh and reload, writes custom fields and prese
   assert.equal(submitted.source.inputs.caption, 'old')
   assert.deepEqual([submitted.source.inputs.x, submitted.frame.inputs.y], [832, 1216])
   assert.equal(submitted.source.inputs.noise, 42)
+  for (const node of [submitted.frame, submitted.refine]) {
+    assert.equal(node.inputs.checkpoint, 'new.safetensors')
+    assert.equal(node.inputs.scale, 5.5)
+    assert.equal(node.inputs.count, 21)
+    assert.match(node.inputs.avoid, /fog/)
+  }
+  assert.equal(submitted.frame.inputs.guide, 5.5)
+  assert.equal(submitted.sample.inputs.steps, 12)
   assert.deepEqual(submitted.sample.inputs.seed, ['source', 0])
 })
 

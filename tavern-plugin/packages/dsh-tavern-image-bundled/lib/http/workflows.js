@@ -95,6 +95,7 @@ export function createWorkflowRoutes({
       await withWorkflowWrite(path, async () => {
         const raw = await readJson(path, null)
         if (!raw) return fail(404, '找不到这张工作流')
+        if (body.revision && body.revision !== workflowRevision(raw)) throw new Error('工作流已变化，请重新打开后再编辑')
         const prompt = raw.prompt ?? {}
         const b = withComfyPromptMarkers({ ...raw, bindings: completeWorkflowBindings(raw) }).bindings
         const readValue = (key, fallbackInput) => { const it = (b[key] ?? [])[0]; return it ? prompt[it.node]?.inputs?.[it.input || fallbackInput] : undefined }
@@ -110,15 +111,21 @@ export function createWorkflowRoutes({
         if (body?.values && typeof body.values === 'object') {
           const v = body.values, done = [], markers = comfyPromptMarkers(prompt)
           const setIn = (key, fallbackInput, value) => {
-            const it = (b[key] ?? [])[0], n = it && prompt[it.node], input = it?.input || fallbackInput
-            if (!n?.inputs || !Object.hasOwn(n.inputs, input) || Array.isArray(n.inputs[input])) return false
-            n.inputs[input] = value; return true
+            let updated = false
+            for (const item of b[key] || []) {
+              const inputs = prompt[item.node]?.inputs
+              const input = item.input || fallbackInput
+              if (!Object.hasOwn(inputs || {}, input) || typeof inputs[input] !== typeof value) continue
+              inputs[input] = value
+              updated = true
+            }
+            return updated
           }
           if (!markers.positive.length && typeof v.positive === 'string' && setIn('positive', 'text', v.positive)) done.push('正面')
           if (!markers.negative.length && typeof v.negative === 'string' && setIn('negative', 'text', v.negative)) done.push('负面')
           const width = Math.round(Number(v.width)), height = Math.round(Number(v.height))
           const validWidth = Number.isFinite(width) && width > 0, validHeight = Number.isFinite(height) && height > 0
-          if (sizeInputs.length && (validWidth || validHeight)) {
+          if (sizeInputs.some(({ axis }) => axis === 'width' ? validWidth : validHeight)) {
             for (const { node, input, axis } of sizeInputs) {
               if (axis === 'width' && validWidth) prompt[node].inputs[input] = width
               if (axis === 'height' && validHeight) prompt[node].inputs[input] = height
@@ -126,13 +133,18 @@ export function createWorkflowRoutes({
             done.push('尺寸')
           }
           if (Number.isFinite(Number(v.steps)) && setIn('steps', 'steps', Math.round(Number(v.steps)))) done.push('步数')
-          if (Number.isFinite(Number(v.cfg)) && (setIn('cfg', 'cfg', Number(v.cfg)) || setIn('guidance', 'guidance', Number(v.cfg)))) done.push('CFG')
+          if (Number.isFinite(Number(v.cfg))) {
+            const cfg = setIn('cfg', 'cfg', Number(v.cfg))
+            const guidance = setIn('guidance', 'guidance', Number(v.cfg))
+            if (cfg || guidance) done.push('CFG')
+          }
           if (typeof v.model === 'string' && v.model.trim() && setIn('model', 'ckpt_name', v.model)) done.push('底模')
+          if (!done.length) return ok({ changed: done, values, revision: workflowRevision(raw) })
           await writeJsonSafe(path, raw, join(ROOT, 'backups'))
           logger.info?.('dsh-tavern-image: 改了工作流《' + (raw.name ?? file) + '》的 ' + done.join('、'))
           config.workflows = await scanWorkflows(WORKFLOW_DIR, config)
           await loadAllWorkflows()
-          return ok({ changed: done, values, revision: workflowRevision(raw) })
+          return ok({ changed: done, values, revision: workflowRevision(raw), mapping: workflowMapping({ ...raw, bindings: b }, comfyWorkflowFields(raw)) })
         }
         ok({ values })
       })

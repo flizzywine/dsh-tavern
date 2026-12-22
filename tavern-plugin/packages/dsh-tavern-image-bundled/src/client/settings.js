@@ -157,6 +157,7 @@
       }
       return h('details', { className: 'dti-setting-section', open, onToggle: event => setOpen(event.currentTarget.open) },
         settingSummary('手动映射', dirty ? '待保存' : ''),
+        open && disabled && saveMapping ? h('small', null, '请先保存或重新读取快捷参数，再修改映射。') : null,
         open ? h('fieldset', { disabled: disabled || saving, style: { display: 'grid', minWidth: 0, gap: 12, border: 0, padding: 8 } },
           h('small', null, '移除误选的字段后再添加。可将同一参数写入多个节点。连线请选上游字段，占位符请在节点图中修改。'),
           promptField('图片输出节点', h('select', { style: { ...S.input, width: '100%' }, value: draft.outputNode || value.outputNode || '',
@@ -394,6 +395,7 @@
       const [llmModels, setLlmModels] = React.useState({}), [llmReasoning, setLlmReasoning] = React.useState({}), [llmNote, setLlmNote] = React.useState('')
       const [comfyStatus, setComfyStatus] = React.useState(null), [channelSecretDrafts, setChannelSecretDrafts] = React.useState({})
       const [comfySecretDrafts, setComfySecretDrafts] = React.useState({ token: '', pass: '' }), [channelTestStatuses, setChannelTestStatuses] = React.useState({})
+      const workflowRead = React.useRef(0)
       const channelDraftRevisions = React.useRef({}), [wfTestNote, setWfTestNote] = React.useState(''), [wfValues, setWfValues] = React.useState(null)
 
       // 防重入：上一轮 /state 还没回来就不再发（慢网络下会堆请求）
@@ -1952,21 +1954,26 @@
         const detail = (wfDetail && (String(wfDetail.file ?? '') === String(wfOpen) || String(wfDetail.__id ?? '') === String(wfOpen))) ? wfDetail : null
 
         const mappingDirty = Object.keys(detail?.draft || {}).length > 0
+        const valuesDirty = Object.keys(wfValues?.edited || {}).length > 0
         const sizeNodeCount = new Set((detail?.bindings?.size || []).map(item => item.node)).size
 
         async function openWorkflow(file, force = false) {
+          const request = ++workflowRead.current
+          setWfValues(null)
           if (!force && wfOpen === file) { setWfOpen(''); setWfDetail(null); return }
           setWfOpen(file); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
           try {
             const r = await post('/workflow-bindings', { file })
+            if (request !== workflowRead.current) return
             if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: r?.error || '' }) : ('读失败：' + (r?.error || '')))); return }
             setWfDetail({ ...r.workflow, file, mapping: r.mapping, revision: r.revision, fields: r.fields || [], loraOrderPairs: r.loraOrderPairs || [] })
             setWfNote('')
             const baseName = String(file).split(/[\\/]/).pop()
             try {
               const v = await post('/workflow-values', { file: baseName })
+              if (request !== workflowRead.current) return
               setWfValues(v?.ok ? { ...v.values, __file: baseName } : { __file: baseName, __error: String(v?.error || (globalThis.__dshTavernT?.("imageSettings.6add7de7") ?? "接口没返回数据")) })
-            } catch (e) { setWfValues({ __file: baseName, __error: String(e?.message ?? e) }) }
+            } catch (e) { if (request === workflowRead.current) setWfValues({ __file: baseName, __error: String(e?.message ?? e) }) }
             post('/loras-available', {}).then(x => { if (x?.ok && (x.loras || []).length) setLoraList(x.loras) }).catch(() => {})
           } catch (e) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: e?.message ?? e }) : ('读失败：' + (e?.message ?? e)))) }
         }
@@ -2013,19 +2020,19 @@
           if (!wfValues) return
           const v = wfValues
           const payload = {}
-          if (v.positive !== undefined) payload.positive = String(v.positive)
-          if (v.negative !== undefined) payload.negative = String(v.negative)
-          const w = Number(v.width), hgt = Number(v.height), st = Number(v.steps), cf = Number(v.cfg)
-          if (v.widthEdited && Number.isFinite(w) && w > 0) payload.width = w
-          if (v.heightEdited && Number.isFinite(hgt) && hgt > 0) payload.height = hgt
-          if (Number.isFinite(st)) payload.steps = st
-          if (Number.isFinite(cf)) payload.cfg = cf
-          if (v.model !== undefined) payload.model = String(v.model)
+          for (const key of Object.keys(v.edited || {})) {
+            if (['positive', 'negative', 'model'].includes(key)) payload[key] = v[key]
+            else if (v[key] !== '' && Number.isFinite(Number(v[key]))) payload[key] = Number(v[key])
+          }
           try {
-            const r = await post('/workflow-values', { file: v.__file, values: payload })
+            const r = await post('/workflow-values', { file: v.__file, revision: detail.revision, values: payload })
             if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: r?.error || '' }) : ('保存失败：' + (r?.error || '')))); return }
-            setWfDetail(current => current?.file === detail?.file ? { ...current, revision: r.revision } : current)
-            setWfValues(current => current === v ? { ...current, widthEdited: false, heightEdited: false } : current)
+            if (!r.changed?.length) {
+              setWfNote('没有可保存的参数修改，请检查字段映射和输入值')
+              return
+            }
+            setWfDetail(current => current?.file === detail.file ? { ...current, revision: r.revision, mapping: r.mapping || current.mapping } : current)
+            setWfValues(current => current === v ? { ...current, edited: {} } : current)
             setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1389ed8b", { p0: (r.changed || []).join('、') }) : ('✓ 已保存（' + (r.changed || []).join('、') + '）')))
             if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageSettings.d50b81db") ?? "工作流参数已保存"))
             const st2 = await jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' }).catch(() => null)
@@ -2170,7 +2177,7 @@
                 isOpen ? h('div', { className: 'dti-setting-body' },
                   h('div', { className: 'dti-workflow-row-actions' },
                     h('button', { type: 'button', className: 'dti-primary', onClick: () => setWfGraphFile(wf.file) }, (globalThis.__dshTavernT?.("imageSettings.38eb9bc2") ?? "打开节点图")),
-                    detail ? h('button', { type: 'button', disabled: mappingDirty, title: mappingDirty ? '请先保存或撤销映射' : undefined, onClick: () => testWorkflow(wf) }, (globalThis.__dshTavernT?.("imageSettings.084b5dd1") ?? "试跑一张")) : null,
+                    detail ? h('button', { type: 'button', disabled: mappingDirty || valuesDirty, title: mappingDirty || valuesDirty ? '请先保存或撤销修改' : undefined, onClick: () => testWorkflow(wf) }, (globalThis.__dshTavernT?.("imageSettings.084b5dd1") ?? "试跑一张")) : null,
                     wfTestNote ? h('span', { role: 'status', className: 'dti-status-chip',
                       'data-tone': /✗/.test(wfTestNote) ? 'error' : /✓/.test(wfTestNote) ? 'success' : 'neutral' }, wfTestNote) : null),
                   h('div', { className: 'dti-workflow-row-actions dti-workflow-manage', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.6814f0d2") ?? "管理工作流") },
@@ -2203,7 +2210,7 @@
                       h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.d2009d9c", { p0: detail.bindings?.negative?.length ?? 0 }) : ('负面 ' + (detail.bindings?.negative?.length ?? 0)))),
                       h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.426b1578", { p0: sizeNodeCount }) : ('尺寸 ' + sizeNodeCount))),
                       h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.3f7d832e", { p0: detail.bindings?.steps?.length ?? 0 }) : ('步数 ' + (detail.bindings?.steps?.length ?? 0))))),
-                    detail.mapping ? h(WorkflowMapping, { key: detail.file, value: detail, update: setWfDetail, saveMapping }) : null,
+                    detail.mapping ? h(WorkflowMapping, { key: detail.file, value: detail, update: setWfDetail, saveMapping, disabled: valuesDirty }) : null,
                     workflowParameters(detail)),
 
                 ) : null,
@@ -2220,24 +2227,34 @@
           }
           const lbl = (text, extra) => h('span', { style: { ...S.label, minWidth: '74px', ...extra } }, text)
           const areaStyle = { ...S.input, flex: 1, minWidth: '200px', minHeight: '54px', fontFamily: 'ui-monospace, Consolas, monospace', resize: 'vertical', boxSizing: 'border-box' }
+          const editableValue = key => {
+            const mapping = detail.mapping
+            if (!mapping) return true
+            if (mapping.markers[key]?.length) return false
+            return Boolean(mapping.bindings[key]?.length || (key === 'cfg' && mapping.bindings.guidance?.length))
+          }
+          const updateValue = (key, value) => setWfValues(current => ({
+            ...current, [key]: value, edited: { ...current.edited, [key]: true },
+          }))
           const wfPromptRow = (text, key) => h('div', { style: { ...S.row, alignItems: 'flex-start' } }, lbl(text, { paddingTop: '6px' }),
-            h('textarea', { value: wfValues[key] ?? '', style: areaStyle, onChange: e => setWfValues({ ...wfValues, [key]: e.target.value }) }))
-          const wfNum = (key, placeholder, extra = {}) => h('input', { type: 'number', value: wfValues[key] ?? '', placeholder, style: { ...S.input, width: '88px' }, ...extra,
-            onChange: e => setWfValues({ ...wfValues, [key]: e.target.value, ...(extra.editedKey ? { [extra.editedKey]: true } : {}) }) })
+            h('textarea', { disabled: !editableValue(key), value: wfValues[key] ?? '', style: areaStyle, onChange: e => updateValue(key, e.target.value) }))
+          const wfNum = (key, placeholder, extra = {}) => h('input', { type: 'number', disabled: !editableValue(key), value: wfValues[key] ?? '', placeholder, style: { ...S.input, width: '88px' }, ...extra,
+            onChange: e => updateValue(key, e.target.value) })
           return h(React.Fragment, null,
             h('details', { className: 'dti-setting-section' }, settingSummary((globalThis.__dshTavernT?.("imageSettings.9dfb9c07") ?? "快捷参数")),
+              mappingDirty ? h('small', null, '请先保存或撤销手动映射，再修改快捷参数。') :
               wfValues && !wfValues.__error ? h('div', { className: 'dti-workflow-options' },
                 wfPromptRow((globalThis.__dshTavernT?.("common.dee4af59") ?? "正面提示词"), 'positive'),
                 wfPromptRow((globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词"), 'negative'),
                 h('div', { style: S.row }, lbl((globalThis.__dshTavernT?.("imageSettings.94a6711f") ?? "尺寸")),
-                  wfNum('width', (globalThis.__dshTavernT?.("imageSettings.6395f44b") ?? "宽"), { editedKey: 'widthEdited' }),
+                  wfNum('width', (globalThis.__dshTavernT?.("imageSettings.6395f44b") ?? "宽")),
                   h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '×'),
-                  wfNum('height', (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高"), { editedKey: 'heightEdited' })),
+                  wfNum('height', (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高"))),
                 h('div', { style: S.row }, lbl((globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数")),
                   wfNum('steps', (globalThis.__dshTavernT?.("common.bc0d9c65") ?? "步数")),
                   lbl('CFG', { minWidth: '46px', marginLeft: '12px' }), wfNum('cfg', 'CFG', { step: '0.1' })),
                 h('div', { style: S.row }, lbl((globalThis.__dshTavernT?.("imageSettings.4bdd408f") ?? "底模")),
-                  h('input', { type: 'text', value: wfValues.model ?? '', placeholder: (globalThis.__dshTavernT?.("imageSettings.56127008") ?? "比如 anima-turbo-v1.safetensors"), style: { ...S.input, flex: 1, minWidth: '200px' }, onChange: e => setWfValues({ ...wfValues, model: e.target.value }) })),
+                  h('input', { type: 'text', disabled: !editableValue('model'), value: wfValues.model ?? '', placeholder: (globalThis.__dshTavernT?.("imageSettings.56127008") ?? "比如 anima-turbo-v1.safetensors"), style: { ...S.input, flex: 1, minWidth: '200px' }, onChange: e => updateValue('model', e.target.value) })),
                 h('div', { style: S.row },
                   h('button', { style: { ...buttonStyle, borderColor: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 60%, transparent)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }, onClick: saveWfValues }, (globalThis.__dshTavernT?.("imageSettings.255436f0") ?? "💾 保存参数")),
                   h('button', { style: buttonStyle, onClick: async () => {
