@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797925893031,
+  "lastUpdate": 1797929978407,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1944,6 +1944,60 @@ window.BENCHMARK_DATA = {
             "value": 55.51,
             "unit": "MB",
             "extra": "min=53.76, max=55.66, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "63d253400985c2cabbea1c6d91574cc350773050",
+          "message": "修复剧情罗盘关闭附加预设时仍继承宿主后台预设的问题 (#2257)",
+          "timestamp": "2026-12-22T16:52:56+08:00",
+          "tree_id": "de78424a6c308998ccd4151d1b851654f304337f",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/63d253400985c2cabbea1c6d91574cc350773050"
+        },
+        "date": 1797929977332,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 488,
+            "unit": "ms",
+            "extra": "min=464, max=548, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2951,
+            "unit": "ms",
+            "extra": "min=2786, max=2969, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 588,
+            "unit": "ms",
+            "extra": "min=495, max=622, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 53.7,
+            "unit": "MB",
+            "extra": "min=53.07, max=57.57, runs=3"
           }
         ]
       }
