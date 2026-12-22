@@ -5005,6 +5005,20 @@ var en = {
   "chatJumpBottom": "Back to the latest reply"
 };
 
+// tavern-plugin/packages/dsh-web-mobile/src/client/platform/motion.ts
+function isReducedMotion() {
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    if (root !== null && root.getAttribute("data-dsh-motion") === "reduced") return true;
+  }
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function reducedMotionQuery() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
+  return window.matchMedia("(prefers-reduced-motion: reduce)");
+}
+
 // tavern-plugin/packages/dsh-web-mobile/src/client/platform/visible-band.ts
 var VISIBLE_BAND_EVENT = "dsh-mobile-visible-band";
 var NATIVE_IME_EVENT = "dsh-tavern:ime";
@@ -5094,6 +5108,11 @@ function openDrawerAfterKeyboard(open) {
   window.visualViewport?.addEventListener("resize", onResize);
   window.addEventListener("resize", onResize);
   window.addEventListener(NATIVE_IME_EVENT, onResize);
+}
+function openNativeDrawer(drag, frame) {
+  const host = window;
+  if (!host.__dshOpenNativeDrawer || frame && getComputedStyle(frame).direction === "rtl") return false;
+  return host.__dshOpenNativeDrawer(drag, isReducedMotion()) === true;
 }
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-layer.ts
@@ -5578,20 +5597,6 @@ function consumeIfGestured(event) {
     el = isElementLike(el.parentElement) ? el.parentElement : null;
   }
   return false;
-}
-
-// tavern-plugin/packages/dsh-web-mobile/src/client/platform/motion.ts
-function isReducedMotion() {
-  if (typeof document !== "undefined") {
-    const root = document.documentElement;
-    if (root !== null && root.getAttribute("data-dsh-motion") === "reduced") return true;
-  }
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-function reducedMotionQuery() {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
-  return window.matchMedia("(prefers-reduced-motion: reduce)");
 }
 
 // tavern-plugin/packages/dsh-web-mobile/src/client/effects/drawer-motion.ts
@@ -6173,6 +6178,12 @@ function tryLock(event, direction) {
   const rtl = direction();
   if (strokeMode === "pending") {
     const rightward = rtl ? dx < 0 : dx > 0;
+    if (strokePhone && rightward && !rtl && !lockDrawerOpen && !filesPanelOpen() && openNativeDrawer(true)) {
+      releaseTextFocus();
+      if (event.target instanceof Element) markStrokeConsumed(event.target);
+      reset();
+      return false;
+    }
     strokeMode = closedStateStrokeMode(rightward);
   }
   if (strokeMode === "files") {
@@ -6432,6 +6443,7 @@ function toggleDrawer(ctx) {
   const frame = getFrame();
   if (frame !== null && frame.hasAttribute("data-sidebar-collapsed")) {
     openDrawerAfterKeyboard(() => {
+      if (window.matchMedia(PHONE_DRAWER_QUERY).matches && !foreignModalOpen() && !getRightDrawer()?.hasAttribute("data-sidebar-right-open") && openNativeDrawer(false, frame)) return;
       drawerOpening();
       if (openDrawerAnimated(ctx)) return;
       ctx.layout.toggleSidebar();

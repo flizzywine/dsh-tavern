@@ -178,11 +178,17 @@ function createSkinOverlayPlayer({definition, intensity = 2, textures, script, r
         context.restore();
     }
     let frame = null, disposed = false, exiting = false, ended = false, allocation = null, width = 0, height = 0, last = '', dirty = true, nextPaint = 0;
+    // Only stop the idle loop behind an opaque native page. Entry/exit cues,
+    // audio and the actual turn keep their existing clocks.
+    const view = under.ownerDocument?.defaultView;
+    const resume = () => { if (!view.__dshNativePageCovered) invalidate(); };
+    view?.addEventListener?.('dsh-native-page-visibility', resume);
     function paint() {
         frame = null; if (disposed) return;
         // Independent piece clocks can change on every high-refresh vsync. Sample at most
         // 60 times/s during active transitions, and 24 times/s while idling (all collage clocks step <= 12/s).
         const now = foreground.now(), idleSteady = phase === 'idle' && !exiting && !definition.cues?.idle?.ritual;
+        if (idleSteady && view?.__dshNativePageCovered) return;
         const interval = idleSteady ? 1000 / 24 : 1000 / 60;
         if (!dirty && now + 0.5 < nextPaint) {frame=foreground.requestAnimationFrame(paint);return;}
         nextPaint = now > nextPaint + interval ? now + interval : nextPaint + interval;
@@ -234,6 +240,6 @@ function createSkinOverlayPlayer({definition, intensity = 2, textures, script, r
             phase=next;intensity=level;snap=seek;cueOrdinal=ordinal;cueSent=swapSent=false;start=foreground.now()-elapsedMs;
             exiting=next==='exit';ended=false;motion.setPhase({phase:next,level,snap});invalidate();
         },turn() {this.setPhase({phase:'turn',level:3});},exit() {this.setPhase({phase:'exit'});},
-        dispose() {if (disposed) return;disposed=true;off();if (frame !== null) foreground.cancelAnimationFrame(frame);for (const context of contexts) context.clearRect(0,0,width,height);for (const canvas of [under,over]) canvas.width=canvas.height=0;allocation?.release();}};
+        dispose() {if (disposed) return;disposed=true;view?.removeEventListener?.('dsh-native-page-visibility',resume);off();if (frame !== null) foreground.cancelAnimationFrame(frame);for (const context of contexts) context.clearRect(0,0,width,height);for (const canvas of [under,over]) canvas.width=canvas.height=0;allocation?.release();}};
 }
 if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createSkinOverlayPlayer};

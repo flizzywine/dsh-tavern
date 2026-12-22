@@ -1,5 +1,6 @@
 		function createTavernShellFeatureModule() {
 		// @include modules/auto-open-tabs.js
+		// @include modules/native-session-drawer.js
 		// Entering a game opens its settings and status tabs (the 「进入游戏时打开酒馆状态」 setting, on by default).
 		// Only a switch to another game reopens them: readiness flickers while the session list refreshes
 		// (after the first turn, when the sidebar remounts), and reopening then would cover the tab the
@@ -1652,18 +1653,23 @@
 					: await askTavernText({ title: (globalThis.__dshTavernT?.("sidebar.23543b7d") ?? "重命名对话"), initialValue: currentTitle || (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话")), maxLength: 80 });
 				if (title === null || title === (play ? item.title || "" : currentTitle)) return;
 				setBusy(true); setError("");
-				try { await (play ? props.renameChat : props.renameSession)(item.sessionId, title); await refresh(); }
+				try { await saveConversationTitle(item, title); }
 				catch (err) { setError(String(err && err.message || err)); }
 				finally { setBusy(false); }
 			}
+			async function saveConversationTitle(item, title) {
+				const rename = isPlayMode(item.mode || "story") ? props.renameChat : props.renameSession;
+				await rename(item.sessionId, title);
+				await refresh(["sessions"]);
+			}
+			async function saveConversationFavorite(item, favorite) {
+				if (typeof props.favoriteChat === "function") await props.favoriteChat(item.sessionId, favorite);
+				else await call("setConversationFavorite", { sessionId: item.sessionId, favorite });
+				await refresh(["sessions"]);
+			}
 			async function toggleConversationFavorite(item) {
 				setMenuSession(null); setBusy(true); setError("");
-				try {
-					const favorite = !item.favorite;
-					if (typeof props.favoriteChat === "function") await props.favoriteChat(item.sessionId, favorite);
-					else await call("setConversationFavorite", { sessionId: item.sessionId, favorite: favorite });
-					await refresh(["sessions"]);
-				} catch (err) { setError(String(err && err.message || err)); }
+				try { await saveConversationFavorite(item, !item.favorite); } catch (err) { setError(String(err && err.message || err)); }
 				finally { setBusy(false); }
 			}
 			async function changeConversationArchive(item, archive) {
@@ -1760,15 +1766,16 @@
 				const Icon = typeof DshUi !== "undefined" && DshUi && DshUi[name];
 				return typeof Icon === "function" ? h(Icon, { size: size }) : fallback;
 			};
+			function newFromCollapsedSidebar() {
+				props.toggleSidebar();
+				window.setTimeout(function () {
+					if (activePluginMode) launchPluginMode(activePluginMode);
+					else openPicker("cards");
+				}, 180);
+			}
 			const collapsedSidebar = collapsed ? h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-sidebar collapsed" },
-					h("button", { className: "dsh-tavern-side-icon", title: (globalThis.__dshTavernT?.("sidebar.0001c0fa") ?? "新建对话（跟随当前模式）"), onClick: function () {
-						props.toggleSidebar();
-						window.setTimeout(function () {
-							if (activePluginMode) launchPluginMode(activePluginMode);
-							else openPicker("cards");
-						}, 180);
-					} }, sidebarIcon("IconNewChatOutlineRegular", 18, "＋"))
+					h("button", { className: "dsh-tavern-side-icon", title: (globalThis.__dshTavernT?.("sidebar.0001c0fa") ?? "新建对话（跟随当前模式）"), onClick: newFromCollapsedSidebar }, sidebarIcon("IconNewChatOutlineRegular", 18, "＋"))
 				)
 			) : null;
 			const activeHistory = React.useMemo(function () {
@@ -1781,6 +1788,30 @@
 			const orderedActiveHistory = React.useMemo(function () {
 				return orderTavernHistory(activeHistory, summaries, historyOrder);
 			}, [activeHistory, summaries, historyOrder]);
+			useTavernNativeDrawer({
+				current, busy, collapsed, history: orderedActiveHistory,
+				title: item => historyTitle(item, summaries[item.sessionId]),
+				full: () => props.toggleSidebar(),
+				create: newFromCollapsedSidebar,
+				select: openSavedConversation,
+				models: current && props.nativeModels,
+				play: uiMode === "play",
+				rename: saveConversationTitle,
+				favorite: saveConversationFavorite,
+				library: uiMode === "play" && !openingPicker && !pendingChatImport && !picking ? async () => {
+					const result = await call("listCards");
+					return filterOrganizedCards(result.cards || [], TAVERN_CARD_FILTER_NONE, "", readTavernCardSort("play"), readTavernCardSortReversed("play"));
+				} : null,
+				startCard: card => {
+					// Keep the existing prepare form, import checks and stage entry.
+					sidebarStartupHandled = true;
+					props.toggleSidebar();
+					setPicking(true);
+					setMenuSession(null);
+					setError("");
+					void openPlayCard(card).catch(err => setError(String(err && err.message || err)));
+				}
+			});
 			const orderedArchivedHistory = React.useMemo(function () {
 				return orderTavernHistory(archivedHistory, summaries, historyOrder);
 			}, [archivedHistory, summaries, historyOrder]);
@@ -2548,6 +2579,9 @@
 		function register(input) {
 			const ctx = input.ctx;
 			const slots = input.slots;
+			if (typeof window !== "undefined" && window.DshTavernNative) ctx.effect(() => slots.inject("conversation.input.right", () => slots.register({
+				name: "conversation.input.right", id: "dsh-tavern-expand-draft", order: -300
+			}, props => React.createElement(NativeComposerTool, { ...props, ctx }))), "dsh-tavern: native composer");
 			const uiConversation = ctx.get("uiConversation") || ctx.get("conversation");
 			// uiWorkspace 由 dsh-client-ui-workspace 提供；缺失时（老宿主/未加载）退化为 sessions.retain。
 			function resolveUiWorkspace() {
@@ -2636,6 +2670,11 @@
 				{ name: "sidebar.workspaces", priority: -1, children: { "tavern.sidebar.chrome": { kind: "list", scope: "root" } } },
 				function (props) { sidebarWide = Boolean(props.wide); return React.createElement(TavernSidebar, Object.assign({}, props, {
 					collapsed: !props.wide,
+					nativeModels: ctx.modelDirectories && (sessionId => {
+						const session = ctx.sessions.binding(sessionId)?.session;
+						if (!session || session.getSnapshot().removed || ctx.sessions.subagentAddress(sessionId) !== undefined) throw Error();
+						return ctx.modelDirectories.directoryFor(sessionId);
+					}),
 					embedded: true,
 					closeNarrowSidebar: closeNarrowSidebar,
 					sessions: createSessionCompat(ctx.sessions, resolveUiWorkspace(ctx)),

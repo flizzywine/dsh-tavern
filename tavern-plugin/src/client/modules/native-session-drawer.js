@@ -1,0 +1,386 @@
+// This store lives alongside the sidebar, not on window. An older shell can
+// still use the drawer without offering an editor it cannot open.
+let nativeEdit = null;
+const nativeEditListeners = new Set();
+function setNativeEdit(edit) {
+	nativeEdit = edit;
+	for (const notify of nativeEditListeners) notify();
+}
+function subscribeNativeEdit(notify) {
+	nativeEditListeners.add(notify);
+	return () => nativeEditListeners.delete(notify);
+}
+
+function NativeComposerTool({ sessionId, useAccess, ctx }) {
+	const edit = React.useSyncExternalStore(subscribeNativeEdit, () => nativeEdit);
+	const denied = useAccess?.("session/prompt") === false;
+	const ref = React.useRef(null);
+	if (!edit || denied || !sessionId) return null;
+	function expand() {
+		const scope = ctx.sessions.scope(sessionId);
+		if (!scope) return;
+		const input = ctx.get("conversation").input.for(scope);
+		const button = ref.current;
+		const card = button.closest("[data-composer-card]");
+		if (!edit(sessionId, input, card, () => ref.current === button && ctx.sessions.scope(sessionId) === scope)) {
+			input.notify("error", "仅支持普通文字，请在原输入框继续编辑。");
+		}
+	}
+	return React.createElement("div", { className: "dsh-tavern-composer-tool" },
+		React.createElement("button", {
+			type: "button", ref, title: "展开编辑", "aria-label": "展开编辑", onClick: expand,
+			onMouseDown: e => e.preventDefault(),
+			style: { display: "grid", placeItems: "center", width: 36, height: 36, border: 0, padding: 0, background: "none", color: "inherit" }
+		}, React.createElement("svg", { width: 19, height: 19, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+			strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+			React.createElement("path", { d: "M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7" }))));
+}
+
+function plainNativeDraft(input, card) {
+	const root = input.editor?.getRootElement();
+	const state = input.state.getSnapshot();
+	if (!card?.isConnected || !root?.isContentEditable || !card.contains(root) ||
+		!root.getClientRects().length || root.closest("[hidden], [inert]") || input.editor.isComposing() ||
+		state.phase !== "plain" || state.claim || state.attachmentIds.length || state.occurrences.length ||
+		input.draftEditor?.projection?.quotes?.length !== 0 || !Number.isSafeInteger(state.draftRev) ||
+		typeof state.draft !== "string" || state.draft.length > 64000) return null;
+	return state;
+}
+
+// Only Android's main-frame MessagePort carries drawer commands. The mobile
+// gesture layer can request an opening, never issue a session operation.
+function connectTavernDrawer(host, port, model) {
+	let disposed = false;
+	let previous = "";
+	let refresh = 0;
+	let serial = 0;
+	let pending = null;
+	let timer = 0;
+	let frame = 0;
+	let deadline = 0;
+	let action = null;
+	let libraryRequest = 0;
+	const cards = new Map();
+	function covered(value) {
+		if (!!host.__dshNativePageCovered === value) return;
+		host.__dshNativePageCovered = value;
+		host.dispatchEvent(new host.Event("dsh-native-page-visibility"));
+	}
+	const send = message => port.postMessage(JSON.stringify(message));
+	let draft = null, draftSerial = 0, catalog = null;
+	function edit(sessionId, input, card, live) {
+		if (disposed || pending || action || draft || !model.current.collapsed || sessionId !== model.current.current) return false;
+		const snapshot = plainNativeDraft(input, card);
+		if (!snapshot) return false;
+		const id = String(++draftSerial);
+		draft = { id, sessionId, input, card, live, rev: snapshot.draftRev };
+		send({ type: "compose", id, text: snapshot.draft });
+		return true;
+	}
+	function validDraft(entry) {
+		return !disposed && draft === entry && entry.sessionId === model.current.current &&
+			model.current.collapsed && entry.live() && plainNativeDraft(entry.input, entry.card);
+	}
+	async function applyDraft(message) {
+		const entry = draft;
+		if (!entry || entry.id !== message.id || typeof message.value !== "string" || message.value.length > 64000) throw Error();
+		const before = validDraft(entry);
+		if (!before || before.draftRev !== entry.rev) throw Error();
+		if (before.draft !== message.value) entry.input.setDraft(message.value);
+		// Let the host commit the editor projection, pending uploads, and
+		// queue/steer policy. Never submit via a separate prompt RPC.
+		const deadline = Date.now() + 3000;
+		await new Promise(resolve => {
+			const timeout = host.setTimeout(resolve, 3000);
+			host.requestAnimationFrame(() => { host.clearTimeout(timeout); resolve(); });
+		});
+		const after = validDraft(entry);
+		if (!after || after.draft !== message.value) throw Error();
+		draft = null;
+		if (message.type === "sendDraft" && message.value.trim()) {
+			const button = entry.card.querySelector("button[aria-busy]");
+			if (Date.now() >= deadline || host.document.hidden || !button || button.disabled || !button.getClientRects().length ||
+				!/^(发送消息|排队发送|插话发送|Send message|Queue message|Steer message)$/.test(button.getAttribute("aria-label"))) return "savedOnly";
+			button.click();
+		}
+		return "done";
+	}
+	async function loadModels(request, sessionId) {
+		const entry = catalog = { request, sessionId, rows: new Map() };
+		try {
+			const directory = model.current.models(sessionId);
+			const state = await directory.load();
+			if (disposed || catalog !== entry) return;
+			if (sessionId !== model.current.current || !model.current.collapsed || state.status !== "ready") throw Error();
+			entry.directory = directory;
+			entry.before = state.current && { ...state.current };
+			const items = [];
+			for (const group of state.groups) {
+				for (const option of group.models) {
+					const id = request + "-" + items.length;
+					const selected = state.current?.provider === group.id && state.current.model === option.id;
+					entry.rows.set(id, { provider: group.id, model: option.id });
+					items.push({ id, title: String(option.name || option.id).slice(0, 120),
+						card: String(group.name || group.id).slice(0, 100), selected });
+				}
+			}
+			send({ type: "models", request, items, partial: !!state.failures?.length });
+		} catch (_) {
+			if (!disposed && catalog === entry) send({ type: "failed", request });
+		}
+	}
+	async function chooseModel(id) {
+		const entry = catalog;
+		const row = entry?.rows.get(id);
+		if (!row || entry.sessionId !== model.current.current ||
+			entry.directory !== model.current.models(entry.sessionId)) throw Error();
+		const state = entry.directory.store.getSnapshot();
+		const option = state.groups.find(g => g.id === row.provider)?.models.find(m => m.id === row.model);
+		if (!option || state.status !== "ready" || state.current?.provider !== entry.before?.provider ||
+			state.current?.model !== entry.before?.model || state.current?.reasoningEffort !== entry.before?.reasoningEffort) throw Error();
+		if (row.provider === state.current?.provider && row.model === state.current.model) return;
+		const effort = option.reasoning?.defaultEffort;
+		const result = await entry.directory.select(effort === undefined ? row : { ...row, reasoningEffort: effort });
+		if (!result?.ok) throw Error();
+	}
+	function clearPending() {
+		host.clearTimeout(timer);
+		host.clearTimeout(deadline);
+		host.cancelAnimationFrame(frame);
+		pending = null;
+	}
+	function finish(request, ok) {
+		if (disposed || pending !== request) return;
+		clearPending();
+		send({ type: ok ? "ready" : "failed", request: request.request });
+	}
+	function checkVisible(request) {
+		if (disposed || pending !== request) return;
+		const visible = model.current.current === request.id && Array.from(
+			host.document.querySelectorAll("[data-conversation-session]")
+		).some(node => node.getAttribute("data-conversation-session") === request.id &&
+			!node.closest("[hidden], [inert]") && node.getClientRects().length);
+		if (visible) frame = host.requestAnimationFrame(() => finish(request, model.current.current === request.id));
+		else timer = host.setTimeout(() => checkVisible(request), 60);
+	}
+	function publish() {
+		const state = model.current;
+		const snapshot = JSON.stringify({
+			type: "list", active: state.current, collapsed: state.collapsed,
+			navigation: 3, models: !!state.models, play: !!state.play, library: !!state.library,
+			rows: state.history.map(row => ({
+				id: row.sessionId, title: String(state.title(row) || "").slice(0, 120),
+				card: String(row.cardName || "").slice(0, 80), favorite: !!row.favorite,
+				...(state.play ? { editTitle: String(row.title || "").slice(0, 80) } : {})
+			}))
+		});
+		if (snapshot !== previous) {
+			previous = snapshot;
+			port.postMessage(snapshot);
+		}
+	}
+	// Only an opaque, request-scoped key crosses back from Android. Paths,
+	// raw card data, scripts and chat previews stay inside the web app.
+	async function loadCards(request) {
+		libraryRequest = request;
+		cards.clear();
+		try {
+			const list = await model.current.library();
+			if (disposed || libraryRequest !== request) return;
+			if (!model.current.library || !model.current.collapsed) throw Error();
+			const saves = new Map();
+			for (const row of model.current.history) {
+				if (!row.cardPath) continue;
+				if (!saves.has(row.cardPath)) saves.set(row.cardPath, []);
+				saves.get(row.cardPath).push(row.sessionId);
+			}
+			const items = list.map((card, i) => {
+				const id = request + "-" + i;
+				if (!card.readError) cards.set(id, card);
+				return {
+					id, title: String(card.displayName || card.name || "").slice(0, 120),
+					card: (Array.isArray(card.tags) ? card.tags : []).join(" · ").slice(0, 180),
+					favorite: !!card.starred, broken: !!card.readError,
+					script: String(card.script?.title || "").slice(0, 80),
+					form: !!card.hasOpeningForm, played: Number(card.lastPlayedAt) || 0, saves: saves.get(card.path) || []
+				};
+			});
+			// Bound individual messages and avoid parsing a whole library in one Android callback.
+			for (let i = 0; i < items.length; i += 100) {
+				send({ type: "cards", request, items: items.slice(i, i + 100) });
+			}
+			send({ type: "cardsEnd", request });
+		} catch (_) {
+			if (!disposed && libraryRequest === request) send({ type: "failed", request });
+		}
+	}
+	async function perform(message) {
+		const state = model.current;
+		const request = message.request;
+		if (pending || action || state.busy || !state.collapsed) {
+			send({ type: "failed", request });
+			return;
+		}
+		action = message;
+		try {
+			let outcome = "done";
+			if (message.type === "saveDraft" || message.type === "sendDraft") {
+				outcome = await applyDraft(message);
+			} else if (message.type === "chooseModel") {
+				await chooseModel(message.id);
+			} else if (message.type === "startCard") {
+				const card = cards.get(message.id);
+				if (!state.library || !card) throw Error();
+				cards.clear();
+				state.startCard(card);
+			} else {
+				const row = state.history.find(item => item.sessionId === message.id);
+				if (!row) throw Error();
+				if (message.type === "rename") {
+					if (typeof message.value !== "string" || message.value.length > 80) throw Error();
+					const title = message.value.trim();
+					if (!title && !state.play) throw Error();
+					if (message.before !== (state.play ? String(row.title || "") : String(state.title(row) || ""))) throw Error();
+					if (message.before !== title) await state.rename(row, title);
+				} else {
+					if (typeof message.value !== "boolean") throw Error();
+					if (!!row.favorite !== message.value) await state.favorite(row, message.value);
+				}
+			}
+			if (!disposed) send({ type: outcome, request });
+		} catch (_) {
+			if (!disposed) send({ type: "failed", request });
+		} finally { action = null; }
+	}
+	function open(drag, reduced) {
+		if (disposed || !model.current.collapsed || model.current.busy || pending || action) return false;
+		// A tap can precede the coalesced snapshot after closing the full sidebar.
+		if (refresh) {
+			host.clearTimeout(refresh);
+			refresh = 0;
+			publish();
+		}
+		send({ type: drag ? "drag" : "show", reduced });
+		return true;
+	}
+	function dispose() {
+		if (disposed) return;
+		disposed = true;
+		if (nativeEdit === edit) setNativeEdit(null);
+		draft = catalog = null;
+		covered(false);
+		cards.clear();
+		host.clearTimeout(refresh);
+		clearPending();
+		if (host.__dshOpenNativeDrawer === open) delete host.__dshOpenNativeDrawer;
+		send({ type: "detach" });
+		port.onmessage = null;
+		port.close();
+	}
+	port.onmessage = event => {
+		let message;
+		try { message = JSON.parse(event.data); } catch (_) { return; }
+		if (disposed || !message) return;
+		if (message.type === "off") return dispose();
+		if (message.type === "attached") {
+			host.__dshOpenNativeDrawer = open;
+			if (message.value >= 3 && host.matchMedia?.("(max-width: 767px) and (pointer: coarse)").matches) setNativeEdit(edit);
+			return;
+		}
+		const state = model.current;
+		if (message.type === "covered" || message.type === "uncovered") {
+			covered(message.type === "covered");
+			return;
+		}
+		if (message.type === "cancelDraft") {
+			if (draft?.id === message.id) draft = null;
+			return;
+		}
+		if (message.type === "releaseModels") {
+			catalog = null;
+			return;
+		}
+		if (message.type === "releaseCards") {
+			libraryRequest = 0;
+			cards.clear();
+			return;
+		}
+		if (message.type === "full" || message.type === "create") {
+			if (state.collapsed && !pending && !action) {
+				if (message.type === "full") state.full();
+				else if (!state.busy) state.create();
+			}
+			return;
+		}
+		if (!Number.isSafeInteger(message.request) || message.request <= serial) return;
+		serial = message.request;
+		if (message.type === "models") {
+			if (!state.models || message.id !== state.current || !state.collapsed || pending || action) send({ type: "failed", request: serial });
+			else void loadModels(serial, state.current);
+			return;
+		}
+		if (message.type === "library") {
+			if (!state.library || !state.collapsed || state.busy || pending || action) send({ type: "failed", request: serial });
+			else void loadCards(serial);
+			return;
+		}
+		if (["rename", "favorite", "startCard", "chooseModel", "saveDraft", "sendDraft"].includes(message.type)) {
+			void perform(message);
+			return;
+		}
+		if (message.type !== "select") return;
+		// Never overlap two host replaceMain operations. The native loading
+		// surface also blocks taps until the matching request has settled.
+		const row = state.history.find(item => item.sessionId === message.id);
+		if (!row || pending || action || state.busy || !state.collapsed) {
+			send({ type: "failed", request: serial });
+			return;
+		}
+		pending = message;
+		deadline = host.setTimeout(() => finish(message, false), 8000);
+		Promise.resolve().then(() => {
+			if (!disposed && pending === message) return state.select(row);
+		}).then(() => checkVisible(message), async () => {
+			// An opening can fail after replaceMain. Restore only if the failed
+			// target is still selected and the previous save is still available.
+			if (disposed || pending !== message) return;
+			const latest = model.current;
+			const previousRow = latest.history.find(item => item.sessionId === state.current);
+			if (previousRow && state.current !== message.id && latest.current === message.id) {
+				try { await latest.select(previousRow); } catch (_) { /* report failure below */ }
+			}
+			finish(message, false);
+		});
+	};
+	publish();
+	return {
+		schedule() {
+			if (disposed || refresh) return;
+			refresh = host.setTimeout(() => { refresh = 0; publish(); }, 50);
+		},
+		dispose
+	};
+}
+
+function useTavernNativeDrawer(state) {
+	const model = React.useRef(state);
+	const channel = React.useRef(null);
+	React.useLayoutEffect(() => { model.current = state; });
+	React.useEffect(() => {
+		if (!window.DshTavernNative || window !== window.top) return;
+		function receive(event) {
+			if (!event.isTrusted || event.source !== null || event.data !== "dsh-native-drawer-v1" || event.ports.length !== 1) return;
+			channel.current?.dispose();
+			channel.current = connectTavernDrawer(window, event.ports[0], model);
+		}
+		window.addEventListener("message", receive);
+		return () => {
+			window.removeEventListener("message", receive);
+			channel.current?.dispose();
+			channel.current = null;
+		};
+	}, []);
+	React.useEffect(() => {
+		channel.current?.schedule();
+	}, [state.history, state.current, state.collapsed, state.play, !!state.library, !!state.models]);
+}

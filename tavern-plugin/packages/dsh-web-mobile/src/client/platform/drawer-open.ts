@@ -22,6 +22,7 @@
 //    childList record joins the commit's mutation batch, i.e. one reconciler
 //    flush instead of two, and the dim starts on the drawer's first frame.
 
+import { isReducedMotion } from './motion.ts'
 import { NATIVE_IME_EVENT, effectiveVisibleHeight } from './visible-band.ts'
 
 /** Text-entry surfaces whose focus keeps a soft keyboard up. */
@@ -129,4 +130,11 @@ export function openDrawerAfterKeyboard(open: () => void): void {
   window.visualViewport?.addEventListener('resize', onResize)
   window.addEventListener('resize', onResize)
   window.addEventListener(NATIVE_IME_EVENT, onResize)
+}
+
+/** Android owns the motion only after its list has been acknowledged. */
+export function openNativeDrawer(drag: boolean, frame?: HTMLElement): boolean {
+  const host = window as Window & { __dshOpenNativeDrawer?: (drag: boolean, reduced: boolean) => boolean }
+  if (!host.__dshOpenNativeDrawer || (frame && getComputedStyle(frame).direction === 'rtl')) return false
+  return host.__dshOpenNativeDrawer(drag, isReducedMotion()) === true
 }

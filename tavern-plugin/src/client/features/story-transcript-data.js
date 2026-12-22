@@ -364,6 +364,14 @@ function tavernStoryTranscriptStreamText(partial) {
 	return texts.join('\n')
 }
 
+// Preserve the distinction between a reasoning-only chunk and one whose
+// entire text is hidden protocol markup. Only the former keeps the old body.
+function tavernStoryStreamContent(partial) {
+	const raw = tavernStoryTranscriptStreamText(partial)
+	const text = raw === '' ? '' : tavernStripHiddenProtocolBlocks(raw)
+	return { hasText: raw !== '', text, visible: text.trim() !== '' }
+}
+
 function tavernStoryTranscriptReasoningState(blocks, streaming) {
 	const list = Array.isArray(blocks) ? blocks : []
 	const parts = []
@@ -428,7 +436,7 @@ function tavernStoryTranscriptSummarizeSteps(stepsMap, activeStep, active) {
 // regeneratedDshTurns, so the native partial turn cannot identify the row. When
 // messageUid is given only that exact row may be overlaid — rows sharing the
 // story turn, and the turn hint itself, stay untouched.
-function tavernStoryTranscriptStreamRows(rows, partial, runningCalls, storyTurn, allowCommitted, messageUid, reasoningOverride) {
+function tavernStoryTranscriptStreamRows(rows, partial, runningCalls, storyTurn, allowCommitted, messageUid, reasoningOverride, content) {
 	if (!partial) return rows
 	const source = Array.isArray(rows) ? rows : []
 	const streamUid = typeof messageUid === 'string' && messageUid !== '' ? messageUid : null
@@ -445,13 +453,12 @@ function tavernStoryTranscriptStreamRows(rows, partial, runningCalls, storyTurn,
 	if (index < 0 || (!allowCommitted && source[index].streaming !== true)) return rows
 	const calls = Array.isArray(runningCalls) ? runningCalls : []
 	const latestCall = calls.length ? calls[calls.length - 1] : null
-	const rawStreamed = tavernStoryTranscriptStreamText(partial)
-	const streamed = rawStreamed !== '' ? tavernStripHiddenProtocolBlocks(rawStreamed) : ''
+	const streamed = content || tavernStoryStreamContent(partial)
 	const streamedReasoning = reasoningOverride && typeof reasoningOverride === 'object'
 		? { text: typeof reasoningOverride.text === 'string' ? reasoningOverride.text : '', live: reasoningOverride.live === true }
 		: tavernStoryTranscriptReasoningState(partial && partial.blocks, Boolean(partial))
 	const row = source[index]
-	const text = rawStreamed !== '' ? streamed : row.text
+	const text = streamed.hasText ? streamed.text : row.text
 	const reasoningText = streamedReasoning.text !== '' ? streamedReasoning.text : (row.reasoningText || '')
 	const reasoningLive = streamedReasoning.text !== '' ? streamedReasoning.live : false
 	const streamingNativeTurn = reasoningOverride && Number.isInteger(reasoningOverride.nativeTurn) && reasoningOverride.nativeTurn > 0

@@ -259,7 +259,7 @@ test('mobile-layout 点击普通按钮不触发 450ms 逐帧同步布局，且�
   let now = 1000
   const { installVisualViewportPin } = vm.runInNewContext(
     `${mobileLayoutSource}\n;({ installVisualViewportPin })`,
-    { Date: { now: () => now }, composerOffsetPx: () => 0, sheetMaxPx: () => 0 }
+    { DSH_TABLET_MEDIA_QUERY: '(max-width: 1023px)', Date: { now: () => now }, composerOffsetPx: () => 0, sheetMaxPx: () => 0 }
   )
   const release = installVisualViewportPin(doc)
   rectReads = 0
@@ -415,7 +415,8 @@ test('skin-overlay-player 对重复材质启用 CanvasPattern 缓存且 idle 态
     arc() { arcCalls += 1000 },
     fill() {},
   })
-  const under = { width: 0, height: 0, getContext: () => makeCtx() }
+  const view = new EventTarget()
+  const under = { ownerDocument: { defaultView: view }, width: 0, height: 0, getContext: () => makeCtx() }
   const over = { width: 0, height: 0, getContext: () => makeCtx() }
   let now = 0
   const rafs = []
@@ -451,6 +452,13 @@ test('skin-overlay-player 对重复材质启用 CanvasPattern 缓存且 idle 态
   now = 16
   rafs.shift()()
   assert.equal(fillRectCalls, afterFirstIdle, 'idle 态 16ms 内跳过冗余采样')
+  view.__dshNativePageCovered = true
+  now = 120
+  rafs.shift()()
+  assert.equal(rafs.length, 0, '全屏原生页面遮挡后不再空转')
+  view.__dshNativePageCovered = false
+  view.dispatchEvent(new Event('dsh-native-page-visibility'))
+  assert.equal(rafs.length, 1, '返回时恢复绘制')
   player.dispose()
 })
 

@@ -1,0 +1,475 @@
+package io.github.flizzywine.dshtavern.bionic;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.os.SystemClock;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.animation.PathInterpolator;
+import android.webkit.WebView;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** The root watches a stroke without intercepting it until Web has yielded
+ * the horizontal axis. Once handed over, input and animation stay in Android. */
+final class NativeSessionDrawer extends FrameLayout {
+    private static final int MATCH = LayoutParams.MATCH_PARENT;
+    private static final int WRAP = LayoutParams.WRAP_CONTENT;
+    final DrawerChannel channel = new DrawerChannel(this);
+    private final float density;
+    private final int slop;
+    private WebView web;
+    private LinearLayout sheet;
+    private View scrim;
+    private TextView heading, full, create, empty, loading, search, settings, models;
+    private final NativeComposer composer = new NativeComposer(this);
+    private DrawerPages pages;
+    private boolean navigation, library;
+    boolean reduced;
+    private ListView list;
+    private final List<Row> rows = new ArrayList<>();
+    private final Rows adapter = new Rows(rows, false);
+    private String active = "";
+    int bg, ink, accent, muted, selected;
+    private int width, serial, pending;
+    private boolean collapsed, open, dragging, down, eligible, cancelled, startedOpen;
+    private float progress, start, x, y, dx, velocity;
+    private long lastUp;
+    private VelocityTracker tracker;
+    private ValueAnimator animation;
+    private final Runnable timeout = () -> {
+        if (pending != 0) {
+            finish(false);
+            channel.disconnect();
+        }
+    };
+
+    NativeSessionDrawer(Context context) {
+        super(context);
+        density = getResources().getDisplayMetrics().density;
+        slop = ViewConfiguration.get(context).getScaledTouchSlop();
+    }
+
+    int dp(int n) { return Math.round(density * n); }
+
+    void attach(WebView view) {
+        web = view;
+        loading = label(16, true);
+        loading.setGravity(Gravity.CENTER);
+        loading.setClickable(true);
+        loading.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        loading.setVisibility(GONE);
+        addView(loading, new LayoutParams(MATCH, MATCH));
+
+        scrim = new View(getContext());
+        scrim.setBackgroundColor(0x59000000);
+        scrim.setContentDescription("关闭会话侧栏");
+        scrim.setOnClickListener(v -> settle(false));
+        scrim.setVisibility(INVISIBLE);
+        addView(scrim, new LayoutParams(MATCH, MATCH));
+
+        sheet = new LinearLayout(getContext());
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setClickable(true);
+        sheet.setAccessibilityPaneTitle("会话");
+        sheet.setVisibility(INVISIBLE);
+        addView(sheet, new LayoutParams(1, MATCH, Gravity.LEFT));
+        LinearLayout header = new LinearLayout(getContext());
+        heading = label(20, true);
+        heading.setSingleLine();
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(heading, new LinearLayout.LayoutParams(0, MATCH, 1));
+        search = label(15, true);
+        search.setText("搜索");
+        search.setOnClickListener(v -> pages.search());
+        header.addView(search, WRAP, MATCH);
+        sheet.addView(header, MATCH, dp(60));
+        create = label(16, true);
+        create.setText("＋  新建对话");
+        create.setOnClickListener(v -> {
+            if (library) pages.cards();
+            else showPicker();
+        });
+        sheet.addView(create, MATCH, dp(48));
+        list = new ListView(getContext());
+        list.setDivider(null);
+        list.setSelector(android.R.color.transparent);
+        list.setAdapter(adapter);
+        list.setOnItemClickListener((parent, item, index, id) -> select((Row) item.getTag()));
+        list.setOnItemLongClickListener((parent, item, index, id) -> {
+            Row row = (Row) item.getTag();
+            pages.actions(row, navigation);
+            return true;
+        });
+        empty = label(15, false);
+        empty.setText("当前模式还没有会话\n可在完整侧栏中开始新对话");
+        empty.setGravity(Gravity.CENTER);
+        sheet.addView(empty, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        sheet.addView(list, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        list.setEmptyView(empty);
+        full = label(16, true);
+        full.setText("完整侧栏    ›");
+        full.setOnClickListener(v -> showFull());
+        LinearLayout footer = new LinearLayout(getContext());
+        footer.addView(full, new LinearLayout.LayoutParams(0, MATCH, 1));
+        models = label(15, true);
+        models.setText("模型");
+        models.setVisibility(GONE);
+        models.setOnClickListener(v -> pages.models(active));
+        footer.addView(models, WRAP, MATCH);
+        settings = label(15, true);
+        settings.setText("设置");
+        settings.setOnClickListener(v -> pages.settings());
+        footer.addView(settings, WRAP, MATCH);
+        sheet.addView(footer, MATCH, dp(56));
+        pages = new DrawerPages(this);
+        addView(pages.nav, MATCH, MATCH);
+        theme(Color.WHITE, true);
+    }
+
+    TextView label(int size, boolean bold) {
+        TextView v = new TextView(getContext());
+        v.setTextSize(size);
+        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setPadding(dp(16), 0, dp(16), 0);
+        return v;
+    }
+
+    RippleDrawable surface(int color) {
+        GradientDrawable card = new GradientDrawable();
+        card.setColor(color);
+        card.setCornerRadius(dp(14));
+        return new RippleDrawable(ColorStateList.valueOf(0x33889999), card, null);
+    }
+
+    void theme(int background, boolean light) {
+        if (sheet == null || bg == background) return;
+        bg = background;
+        ink = light ? 0xff29201a : 0xfffaf9f5;
+        muted = light ? 0xff71655d : 0xffbdb5ad;
+        accent = light ? 0xff954526 : 0xffefac90;
+        selected = light ? 0x21c27d5d : 0x33d4896c;
+        sheet.setBackgroundColor(bg);
+        loading.setBackgroundColor(bg);
+        loading.setTextColor(ink);
+        heading.setTextColor(ink);
+        empty.setTextColor(muted);
+        create.setTextColor(accent);
+        create.setBackground(surface(Color.TRANSPARENT));
+        for (TextView button : new TextView[]{search, settings, models}) {
+            button.setTextColor(accent);
+            button.setBackground(surface(Color.TRANSPARENT));
+        }
+        full.setTextColor(ink);
+        full.setBackground(surface(Color.TRANSPARENT));
+        adapter.notifyDataSetChanged();
+    }
+
+    void insets(Insets bars, int ime) {
+        if (pages != null) pages.nav.insets(bars, ime);
+        if (sheet != null) sheet.setPadding(bars.left + dp(8), bars.top, dp(8), bars.bottom);
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        if (sheet != null) {
+            width = Math.min(dp(380), Math.round(MeasureSpec.getSize(widthSpec) * .8f));
+            sheet.getLayoutParams().width = width;
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+        super.onSizeChanged(w, h, oldW, oldH);
+        if (sheet == null || w == oldW) return;
+        if (oldW != 0) hide();
+        else move(0);
+    }
+
+    void update(JSONObject data) throws JSONException {
+        JSONArray items = data.getJSONArray("rows");
+        List<Row> next = new ArrayList<>();
+        for (int i = 0; i < items.length(); i++) next.add(new Row(items.getJSONObject(i)));
+        rows.clear();
+        rows.addAll(next);
+        active = data.optString("active");
+        collapsed = data.getBoolean("collapsed");
+        navigation = data.optInt("navigation") >= 2;
+        library = navigation && data.optBoolean("library");
+        models.setVisibility(data.optBoolean("models") && !active.isEmpty() ? VISIBLE : GONE);
+        create.setText(library ? "＋  选择人物卡" : "＋  新建对话");
+        if (!collapsed) hide();
+        heading.setText("会话  ·  " + rows.size());
+        pages.sessionsChanged(active);
+        adapter.notifyDataSetChanged();
+    }
+
+    void receive(String type, JSONObject data) throws JSONException {
+        if ("compose".equals(type)) {
+            if (collapsed && pending == 0 && !open && !pages.nav.active() && web.isShown()) composer.open(data);
+            else channel.send("cancelDraft", data.optString("id"), 0);
+            return;
+        }
+        if (composer.receive(type, data) || pages.receive(type, data)) return;
+        if ("show".equals(type) || "drag".equals(type)) {
+            if (!collapsed || pending != 0 || width == 0 || !web.isShown()) return;
+            reduced = data.optBoolean("reduced");
+            if ("show".equals(type)) settle(true);
+            else if (eligible && !startedOpen && !cancelled) {
+                // A fast fling can have ended before the renderer's lock arrives.
+                if (down) {
+                    dragging = true;
+                    start = 0;
+                    move(DrawerMotion.position(0, dx, width));
+                } else if (SystemClock.uptimeMillis() - lastUp < 300) {
+                    settle(DrawerMotion.settle(DrawerMotion.position(0, dx, width), velocity, false, false));
+                }
+            }
+        } else if (pending != 0 && data.optInt("request") == pending) {
+            if ("ready".equals(type)) finish(true);
+            if ("failed".equals(type)) finish(false);
+        }
+    }
+
+    void blockDrawer(boolean block) {
+        sheet.setImportantForAccessibility(block ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        scrim.setImportantForAccessibility(block ? IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+
+    int nextRequest() { return ++serial; }
+    List<Row> sessions() { return rows; }
+    boolean canEdit() { return navigation; }
+
+    void showPicker() {
+        hide();
+        channel.send("create", null, 0);
+    }
+
+    void showFull() {
+        hide();
+        channel.send("full", null, 0);
+    }
+
+    void select(Row row) {
+        if (pending != 0 || row == null) return;
+        pages.nav.clear();
+        HapticSoundEngine.get(getContext()).haptic("tap");
+        settle(false);
+        if (active.equals(row.id)) return;
+        pending = nextRequest();
+        loading.setText("正在打开\n" + row.title);
+        loading.setVisibility(VISIBLE);
+        loading.setTranslationX(progress * width);
+        postDelayed(timeout, 10000);
+        channel.send("select", row.id, pending);
+    }
+
+    private void finish(boolean ok) {
+        removeCallbacks(timeout);
+        pending = 0;
+        loading.setVisibility(GONE);
+        if (!ok) {
+            Toast.makeText(getContext(), "未能确认会话已打开，请重新选择", Toast.LENGTH_SHORT).show();
+            if (collapsed && web.isShown()) settle(true);
+        }
+        accessibility();
+    }
+
+    boolean back() {
+        if (pages != null && pages.nav.back()) return true;
+        if (progress == 0 && !open && !dragging) return false;
+        dragging = false;
+        eligible = false;
+        settle(false);
+        return true;
+    }
+
+    void reset() {
+        if (web == null) return;
+        composer.clear();
+        hide();
+        finish(true);
+        rows.clear();
+        active = "";
+        collapsed = false;
+        adapter.notifyDataSetChanged();
+    }
+
+    void hide() {
+        if (pages != null) pages.clear();
+        if (animation != null) animation.cancel();
+        dragging = eligible = open = false;
+        move(0);
+    }
+
+    private void move(float fraction) {
+        progress = fraction;
+        int visibility = progress > 0 ? VISIBLE : INVISIBLE;
+        if (sheet.getVisibility() != visibility) {
+            sheet.setVisibility(visibility);
+            scrim.setVisibility(visibility);
+            accessibility();
+        }
+        sheet.setTranslationX((progress - 1) * width);
+        scrim.setAlpha(progress);
+        web.setTranslationX(progress * width);
+        if (pending != 0) loading.setTranslationX(progress * width);
+    }
+
+    private void accessibility() {
+        web.setImportantForAccessibility(progress > 0 || pending != 0
+                ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+
+    private void settle(boolean target) {
+        open = target;
+        if (animation != null) animation.cancel();
+        float end = target ? 1 : 0;
+        if (reduced || progress == end || !ValueAnimator.areAnimatorsEnabled()) {
+            move(end);
+            return;
+        }
+        animation = ValueAnimator.ofFloat(progress, end);
+        animation.setInterpolator(new PathInterpolator(.22f, .75f, .27f, 1f));
+        animation.setDuration(Math.max(80, Math.round((target ? 240 : 200) * Math.abs(end - progress))));
+        animation.addUpdateListener(a -> move((float) a.getAnimatedValue()));
+        animation.start();
+    }
+
+    static final class Row {
+        final String id, title, card, editTitle, script;
+        final boolean favorite, play, broken, form, chosen;
+        final long played;
+        final JSONArray saves;
+        Row(JSONObject item) throws JSONException {
+            id = item.getString("id");
+            title = item.getString("title");
+            card = item.getString("card");
+            chosen = item.optBoolean("selected");
+            favorite = item.optBoolean("favorite");
+            play = item.has("editTitle");
+            editTitle = item.optString("editTitle", title);
+            broken = item.optBoolean("broken");
+            form = item.optBoolean("form");
+            script = item.optString("script");
+            played = item.optLong("played");
+            saves = item.optJSONArray("saves");
+        }
+    }
+
+    final class Rows extends BaseAdapter {
+        private final List<Row> rows;
+        private final boolean forCards;
+        Rows(List<Row> rows, boolean forCards) {
+            this.rows = rows;
+            this.forCards = forCards;
+        }
+        @Override public int getCount() { return rows.size(); }
+        @Override public Row getItem(int i) { return rows.get(i); }
+        @Override public long getItemId(int i) { return i; }
+        @Override public View getView(int i, View reused, ViewGroup parent) {
+            LinearLayout cell = (LinearLayout) reused;
+            if (cell == null) {
+                cell = new LinearLayout(getContext());
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER_VERTICAL);
+                cell.setMinimumHeight(dp(60));
+                cell.setPadding(0, dp(9), 0, dp(9));
+                cell.addView(label(16, false), MATCH, WRAP);
+                cell.addView(label(13, false), MATCH, WRAP);
+                for (int j = 0; j < 2; j++) {
+                    TextView line = (TextView) cell.getChildAt(j);
+                    line.setSingleLine();
+                    line.setEllipsize(TextUtils.TruncateAt.END);
+                }
+            }
+            Row row = getItem(i);
+            cell.setTag(row);
+            boolean current = forCards ? row.chosen : active.equals(row.id);
+            cell.setBackground(surface(current ? selected : Color.TRANSPARENT));
+            TextView title = (TextView) cell.getChildAt(0);
+            title.setText((row.chosen ? "✓  " : row.favorite ? "★  " : "") + row.title);
+            title.setTextColor(current ? accent : ink);
+            title.setTypeface(current ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            TextView card = (TextView) cell.getChildAt(1);
+            card.setText(row.broken ? "无法读取" : row.card);
+            card.setTextColor(muted);
+            card.setVisibility(!row.broken && row.card.isEmpty() ? GONE : VISIBLE);
+            return cell;
+        }
+    }
+
+    private boolean intercepted;
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (!collapsed || pending != 0 || pages.nav.active()) return super.dispatchTouchEvent(e);
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (tracker != null) tracker.recycle();
+            tracker = VelocityTracker.obtain();
+            x = e.getX();
+            y = e.getY();
+            dx = velocity = 0;
+            down = eligible = true;
+            intercepted = cancelled = dragging = false;
+            startedOpen = progress > 0 || open;
+            start = progress;
+        }
+        if (!down) return super.dispatchTouchEvent(e);
+        tracker.addMovement(e);
+        dx = e.getX() - x;
+        float dy = e.getY() - y;
+        if (action == MotionEvent.ACTION_CANCEL || e.getPointerCount() != 1) cancelled = true;
+        if (startedOpen && eligible && !dragging && !cancelled && Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
+            if (Math.abs(dx) <= Math.abs(dy)) eligible = false;
+            else {
+                if (animation != null) animation.cancel();
+                start = progress;
+                dragging = true;
+            }
+        }
+        if (dragging && !intercepted) {
+            MotionEvent cancel = MotionEvent.obtain(e);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            intercepted = true;
+        }
+        if (dragging && !cancelled) move(DrawerMotion.position(start, dx, width));
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            down = false;
+            lastUp = e.getEventTime();
+            tracker.computeCurrentVelocity(1000);
+            velocity = tracker.getXVelocity() / density;
+            tracker.recycle();
+            tracker = null;
+            if (dragging) {
+                dragging = false;
+                settle(DrawerMotion.settle(progress, velocity, startedOpen, cancelled));
+            }
+        }
+        return intercepted || super.dispatchTouchEvent(e);
+    }
+}

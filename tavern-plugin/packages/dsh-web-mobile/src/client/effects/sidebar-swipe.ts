@@ -2,7 +2,7 @@ import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
 import { foreignModalOpen, getDrawer, getFrame, getRightDrawer } from '../platform/frame.ts'
 import { installMobileEffect, PHONE_DRAWER_FRACTION, PHONE_DRAWER_QUERY } from '../platform/breakpoints.ts'
 import { isReducedMotion } from '../platform/motion.ts'
-import { drawerOpening, releaseTextFocus } from '../platform/drawer-open.ts'
+import { drawerOpening, openNativeDrawer, releaseTextFocus } from '../platform/drawer-open.ts'
 import { markGestureConsumed, consumeIfGestured, markStrokeLocked, clearStrokeLocked } from './gesture-guard.ts'
 import { beginPhoneDrawerFollow, drawerProgress, finishPhoneDrawerClose, holdPhoneDrawerClosed } from './drawer-motion.ts'
 import { fadeDimOut } from './drawer-layer.ts'
@@ -1244,6 +1244,15 @@ function tryLock(event: PointerEvent, direction: () => boolean): boolean {
   // the closed-state rule.
   if (strokeMode === 'pending') {
     const rightward = rtl ? dx < 0 : dx > 0
+    // Hand off once, after the web guards (selection, modal, file pane,
+    // horizontal scrollers) have classified the stroke. No per-frame bridge.
+    if (strokePhone && rightward && !rtl && !lockDrawerOpen && !filesPanelOpen() &&
+      openNativeDrawer(true)) {
+      releaseTextFocus()
+      if (event.target instanceof Element) markStrokeConsumed(event.target)
+      reset()
+      return false
+    }
     strokeMode = closedStateStrokeMode(rightward)
   }
   if (strokeMode === 'files') {

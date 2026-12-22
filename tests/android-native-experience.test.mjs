@@ -42,6 +42,9 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(mainSrc, /protected void onPause\(\)/)
   assert.match(mainSrc, /web\.onPause\(\)/)
   assert.match(mainSrc, /web\.onResume\(\)/)
+  assert.match(mainSrc, /toggle\(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render\)/)
+  assert.match(mainSrc, /prefs\(\)\.getBoolean\("nativeSessionDrawer", true\)/)
+  assert.doesNotMatch(mainSrc, /putBoolean\("nativeSessionDrawer"/, '不得在升级时覆盖用户手动关闭的选择')
   assert.match(mainSrc, /new NativeAppBridge\(this, web\)/)
   assert.match(mainSrc, /deferredApkCheck/)
   assert.match(mainSrc, /setDecorFitsSystemWindows\(false\)/)
@@ -120,6 +123,12 @@ test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) 
     const javaFiles = [
       'AboutDialog.java',
       'DataRepair.java',
+      'DrawerChannel.java',
+      'DrawerMotion.java',
+      'DrawerNavigator.java',
+      'DrawerPages.java',
+      'NativeComposer.java',
+      'NativeSessionDrawer.java',
       'FramePerformanceMonitor.java',
       'HapticSoundEngine.java',
       'LanProxy.java',
@@ -346,6 +355,14 @@ public final class ExperienceLogicDriver {
         String settledImeJs = NativeAppBridge.buildImePushJs(320f, 320f, false, 24f, true);
         check(settledImeJs.contains("__dshNativeImeFrame(320,320,false,24,true)")
                 && settledImeJs.contains("dsh-tavern:ime"), "停稳帧同时通知直连回调与 dsh-tavern:ime 事件");
+        check(DrawerMotion.position(0, 120, 300) == .4f, "跟手位移按实际侧栏宽度计算");
+        check(DrawerMotion.position(.4f, -150, 300) == 0 && DrawerMotion.position(.4f, 400, 300) == 1, "反向拖动不能越界");
+        check(DrawerMotion.settle(.4f, 0, false, false) && !DrawerMotion.settle(.6f, 0, true, false), "开合门槛对称");
+        check(!DrawerMotion.settle(.9f, -900, true, false) && DrawerMotion.settle(.1f, 900, false, false), "快速反向滑动按速度收场");
+        check(DrawerMotion.settle(.1f, -900, true, true) && !DrawerMotion.settle(.9f, 900, false, true), "手势取消回原位");
+        check(DrawerMotion.matches("ABC", "中文 · 标签", true, "bc", true), "会话名称忽略大小写");
+        check(DrawerMotion.matches("ABC", "中文 · 标签", false, "标签", false), "标签搜索");
+        check(!DrawerMotion.matches("ABC", "中文", false, "", true), "仅收藏过滤");
         System.out.println("ALL_JAVA_LOGIC_OK");
     }
 }

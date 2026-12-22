@@ -372,7 +372,7 @@ function installVisualViewportPin(doc) {
     // 动画期间 WebView 与外壳保持 100% 高度不重排，仅通过 GPU translate3d 逐帧贴合键盘顶沿；
     // 动画停稳瞬间在同帧内原子清除 transform 并收敛布局高度，零跳动、零白屏。
     let nativeImeHeight = 0, nativeImeTarget = 0, nativeImeAnimating = false, nativeRestSafeBottom = 0;
-    let animActive = false, animCurrentIme = 0, animRestSafeDrop = 0, lastRestSafeDrop = 0;
+    let animActive = false, animCurrentIme = 0, animRestSafeDrop = 0, restLayout = null;
     let animMode = "none", animWasAtBottom = false, animStartLift = 0, animScrollDrop = 0, animOpenMaxScrollShift = 0;
     let animSeat = null, animCard = null, animFixedSheet = null, animScroller = null, animFlow = null;
     let easeFrame = 0, easeStartAt = 0, easeFrom = 0, easeTo = 0, easeLeaving = null;
@@ -464,7 +464,36 @@ function installVisualViewportPin(doc) {
         if (animFixedSheet && animFixedSheet.style) animFixedSheet.style.transform = "";
         if (animFlow && animFlow.style) animFlow.style.transform = "";
     }
+    let restoreClosingFrame = null;
+    function publishFullHeight(fullH) {
+        setValue("--dsh-shell-height", "100%");
+        if (fullH > 0) {
+            setPx("--dsh-vv-height", fullH);
+            if (html.style.getPropertyValue("--dsha-mobile-visible-vh")) {
+                setPx("--dsha-mobile-visible-vh", fullH);
+            }
+        }
+    }
+    function expandClosingFrame(frameEl, drop) {
+        // 根变量会触发主题、消息和嵌入卡片的观察器。收起时仅展开外壳，
+        // 把外壳和输入栏即将恢复的底部留白合并预留，停稳才发布全局高度。
+        const style = frameEl.style;
+        const saved = ["height", "padding-bottom"].map(name =>
+            [name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
+        style.setProperty("height", "100%", "important");
+        style.setProperty("padding-bottom", formatSafeBottomPx(drop), "important");
+        restoreClosingFrame = function () {
+            for (const [name, value, priority] of saved) {
+                if (value) style.setProperty(name, value, priority);
+                else style.removeProperty(name);
+            }
+        };
+    }
     function resetAnimRefs() {
+        if (restoreClosingFrame) {
+            restoreClosingFrame();
+            restoreClosingFrame = null;
+        }
         animSeat = null;
         animCard = null;
         animFixedSheet = null;
@@ -504,6 +533,11 @@ function installVisualViewportPin(doc) {
             animFlow.style.transform = flowLift > 0.25 ? `translate3d(0, ${-Math.round(flowLift * 100) / 100}px, 0)` : "";
         }
     }
+    function reverseImeLift(height) {
+        // 弹起还没停稳，滚动条尚未接手，收起时从消息当前的位移继续。
+        animStartLift = Math.max(0, height - animRestSafeDrop);
+        animScrollDrop = Math.min(animStartLift, animOpenMaxScrollShift);
+    }
     function beginImeAnimation(startIme, targetIme, restSafeBottom) {
         const frameEl = typeof doc.querySelector === "function"
             ? doc.querySelector('[data-slot="root"] > [class*="_frame"], [data-mobile-nav="frame"]')
@@ -531,28 +565,37 @@ function installVisualViewportPin(doc) {
             const prevScrollHeight = currentScroller ? Number(currentScroller.scrollHeight) || 0 : 0;
             const prevClientHeight = currentScroller ? Number(currentScroller.clientHeight) || 0 : 0;
             animWasAtBottom = Boolean(currentScroller && (prevScrollHeight - prevScrollTop - prevClientHeight <= 24));
+            const fullH = Number(view.innerHeight) || 0;
+            const settledIme = nativeImeHeight;
+            const reuseLayout = restLayout && restLayout.frame === frameEl && restLayout.seat === currentSeat
+                && restLayout.bottom === restSafeBottom && restLayout.height === fullH && restLayout.width === view.innerWidth;
             // 原子切回 100% 满屏高度并恢复底部安全区，同时在同一帧用 translate3d 接住原位（视觉位移 0px）。
             animActive = true;
             nativeImeHeight = 0;
-            setNativeSafeBottom(restSafeBottom);
-            setValue("--dsh-shell-height", "100%");
-            const fullH = Number(view.innerHeight) || 0;
-            if (fullH > 0) {
-                setPx("--dsh-vv-height", fullH);
-                if (html.style.getPropertyValue("--dsha-mobile-visible-vh")) {
-                    setPx("--dsha-mobile-visible-vh", fullH);
-                }
+            if (reuseLayout && targetIme === 0 && frameEl?.style && currentSeat && currentScroller && !openSheet) {
+                expandClosingFrame(frameEl, restLayout.drop);
+            } else {
+                setNativeSafeBottom(restSafeBottom);
+                publishFullHeight(fullH);
             }
-            const measuredDrop = computeRestSafeDrop(frameEl, currentSeat, restSafeBottom);
-            animRestSafeDrop = measuredDrop > 0 ? measuredDrop : lastRestSafeDrop;
-            if (animRestSafeDrop > 0) lastRestSafeDrop = animRestSafeDrop;
-            const afterScrollTop = currentScroller ? Number(currentScroller.scrollTop) || 0 : 0;
-            animScrollDrop = Math.max(0, prevScrollTop - afterScrollTop);
-            animStartLift = Math.max(0, startIme - animRestSafeDrop);
+            // 普通收起复用弹起前的安全区，按扩容后的滚动上限计算夹紧量。
+            // 写完根样式再读 padding 或 scrollTop 会让 WebView 在动画首帧同步重排。
+            if (reuseLayout) {
+                animRestSafeDrop = restLayout.drop;
+                const growth = Math.max(0, settledIme - animRestSafeDrop);
+                const nextMax = Math.max(0, prevScrollHeight - prevClientHeight - growth);
+                animScrollDrop = Math.max(0, prevScrollTop - nextMax);
+            } else {
+                // 键盘已打开时进入页面、旋转屏幕或换了输入栏，需要重新测量。
+                animRestSafeDrop = computeRestSafeDrop(frameEl, currentSeat, restSafeBottom);
+                animScrollDrop = currentScroller ? Math.max(0, prevScrollTop - currentScroller.scrollTop) : 0;
+            }
+            animStartLift = Math.max(0, settledIme - animRestSafeDrop);
             animOpenMaxScrollShift = 0;
         } else if (!animActive) {
             animRestSafeDrop = computeRestSafeDrop(frameEl, currentSeat, restSafeBottom);
-            lastRestSafeDrop = animRestSafeDrop;
+            restLayout = { frame: frameEl, seat: currentSeat, bottom: restSafeBottom, drop: animRestSafeDrop,
+                height: Number(view.innerHeight) || 0, width: view.innerWidth };
             animScrollDrop = 0;
             animStartLift = 0;
             animOpenMaxScrollShift = 0;
@@ -582,7 +625,7 @@ function installVisualViewportPin(doc) {
         } else {
             // 动画中途变向（如未完全弹起即手势收回）：从当前帧位置无缝续接。
             if (animMode === "close") {
-                animStartLift = Math.max(0, startIme - animRestSafeDrop);
+                reverseImeLift(startIme);
             }
         }
         applyGpuLift(startIme);
@@ -594,6 +637,7 @@ function installVisualViewportPin(doc) {
         const scrollShift = shouldRestoreBottom ? animOpenMaxScrollShift : 0;
         const scrollerToRestore = shouldRestoreBottom ? animScroller : null;
 
+        if (finalIme < TAVERN_KEYBOARD_INSET_MIN) restLayout = null;
         animActive = false;
         nativeImeAnimating = false;
         nativeImeHeight = Math.max(0, Number(finalIme) || 0);
@@ -604,6 +648,9 @@ function installVisualViewportPin(doc) {
         // 原子收口：同帧清除 GPU 位移、更新安全区与外壳高度、并交接滚动位置。
         clearAnimTransforms();
         setNativeSafeBottom(nativeImeHeight >= TAVERN_KEYBOARD_INSET_MIN ? 0 : nativeRestSafeBottom);
+        if (restoreClosingFrame && nativeImeHeight < TAVERN_KEYBOARD_INSET_MIN) {
+            publishFullHeight(Number(view.innerHeight));
+        }
         resetAnimRefs();
         boxDirty = true;
         sync();
@@ -702,8 +749,13 @@ function installVisualViewportPin(doc) {
             } else {
                 const nextMode = t > h ? "open" : (t < h ? "close" : animMode);
                 if (nextMode !== animMode && nextMode !== "resize") {
+                    // 收起中途重新打开时沿用夹紧量，避免消息先跳回底部再上移。
+                    if (restoreClosingFrame && nextMode === "open") {
+                        animOpenMaxScrollShift = animScrollDrop;
+                        animWasAtBottom = animScrollDrop > 0;
+                    }
                     animMode = nextMode;
-                    if (nextMode === "close") animStartLift = Math.max(0, h - animRestSafeDrop);
+                    if (nextMode === "close") reverseImeLift(h);
                 }
                 applyGpuLift(h);
             }

@@ -794,3 +794,37 @@ test('重生成中途收到未提交的中间版本 transcript 时不提前清�
 	assert.match(settled.textContent, /重生成后的完整新文/)
 	assert.equal(settled.classList.contains('dsh-tavern-story-streaming'), false)
 })
+
+test('长会话追加流式正文时只解析一次新正文，不重扫已提交历史或重估屏外楼层', async t => {
+	class ObserverStub { observe() {} unobserve() {} disconnect() {} }
+	const page = createPage(t, { IntersectionObserver: ObserverStub, ResizeObserver: ObserverStub })
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const messages = Array.from({ length: 101 }, (_, i) => ({ role: 'assistant', turn: i + 1, text: '正文' + i }))
+	messages.push({ role: 'assistant', turn: 102, placeholder: true, text: '' })
+	const saved = story(messages)
+	const view = { mode: 'story' }
+	let scans = 0, estimates = 0, joins = 0
+	const transcript = { ...saved, messages: [...saved.messages] }
+	transcript.messages.findLast = function (find) {
+		scans++
+		return Array.prototype.findLast.call(this, find)
+	}
+	const length = page.context.storyRowTextLength
+	const streamText = page.context.tavernStoryTranscriptStreamText
+	page.context.storyRowTextLength = (...args) => { estimates++; return length(...args) }
+	page.context.tavernStoryTranscriptStreamText = partial => { joins++; return streamText(partial) }
+	const element = partial => React.createElement(feature.StoryTranscriptList, {
+		transcript, view, sessionId: 'stream-cost', partial, running: true
+	})
+	const chunk = text => ({ turn: 102, blocks: [{ kind: 'text', text }] })
+	const root = await mount(page, element(chunk('开头')))
+	assert.ok(scans > 0 && estimates >= 99)
+	scans = estimates = joins = 0
+	const next = chunk('开头，第二段')
+	await act(async () => root.render(element(next)))
+	assert.deepEqual({ scans, estimates, joins }, { scans: 0, estimates: 0, joins: 1 })
+	next.blocks[0].text += '，第三段'
+	await act(async () => root.render(element(next)))
+	assert.match(page.dom.window.document.querySelector('main').textContent, /开头，第二段，第三段/)
+	assert.deepEqual({ scans, estimates, joins }, { scans: 0, estimates: 0, joins: 2 })
+})

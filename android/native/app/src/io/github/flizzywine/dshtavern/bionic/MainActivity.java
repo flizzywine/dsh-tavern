@@ -151,7 +151,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         configureEdgeToEdge();
         applyPalette(resolveDarkMode(getResources().getConfiguration()));
-        root = new FrameLayout(this);
+        root = new NativeSessionDrawer(this);
         root.setBackgroundColor(BG);
         // 全版本（Android 11–15）真正全面屏：
         // - root 铺满整个窗口（不吃系统栏 padding），让壁纸与背景延展到透明状态栏/导航栏下方；
@@ -167,6 +167,7 @@ public final class MainActivity extends Activity {
             lastRootInsets = insets;
             lastCutout = cutout;
             lastBars = bars;
+            root.insets(bars, ime.bottom);
             targetImePx = Math.max(0, ime.bottom);
             lastLauncherPadding = Insets.of(bars.left, bars.top, bars.right, Math.max(bars.bottom, targetImePx));
             applyLauncherInsets();
@@ -242,6 +243,7 @@ public final class MainActivity extends Activity {
         });
         root.addView(buildLauncher());
         root.addView(buildWebView());
+        root.attach(web);
         setContentView(root);
         applyBarColor(BG);
         root.requestApplyInsets();
@@ -273,7 +275,7 @@ public final class MainActivity extends Activity {
     private boolean darkMode;
     private int BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE,
             INK, MUTED, ACCENT, DANGER, OK, WARN, SWITCH_THUMB_OFF, SWITCH_TRACK_OFF;
-    private FrameLayout root;
+    private NativeSessionDrawer root;
     private TextView statusTitle, statusDetail, footerText;
     private View statusDot;
     private Button batteryButton;
@@ -785,6 +787,11 @@ public final class MainActivity extends Activity {
         advancedChevron.setText(advancedVisible ? "⌄" : "›");
         advanced = card(c, 0);
         advanced.setPadding(dp(10), dp(4), dp(10), dp(4));
+        toggle(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render);
+        TextView drawerHint = label(advanced, 12, MUTED, false);
+        drawerHint.setText("在侧栏切换模型、搜索会话和选卡。点聊天栏的展开图标可用原生编辑器。关闭后恢复网页侧栏和输入栏。");
+        drawerHint.setPadding(dp(4), 0, dp(4), dp(10));
+        divider(advanced);
         listRow(advanced, "救援存档", INK, v -> confirmRescueExport());
         TextView rescueHint = label(advanced, 12, MUTED, false);
         rescueHint.setText("不用启动酒馆也能按板块或具体条目导出存档、人物卡、世界书和设置（.dshtransfer，不含 API key），流式写盘防内存溢出；程序损坏时支持原始数据兜底。");
@@ -859,6 +866,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                root.channel.disconnect();
                 if (nativeBridge != null) nativeBridge.resetImeSyncForNavigation();
             }
 
@@ -1037,6 +1045,7 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(color);
         Window w = getWindow();
         boolean light = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) > 150;
+        root.theme(color, light);
         WindowInsetsController c = w.getInsetsController();
         if (c == null) return;
         int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -1119,6 +1128,28 @@ public final class MainActivity extends Activity {
         performanceSampling = enabled;
         if (enabled) nativeBridge.startPerformanceSampling();
         else nativeBridge.stopPerformanceSampling();
+    }
+
+    // Reuse the launcher controls as the single writers of these preferences.
+    void addDrawerSettings(LinearLayout panel, int ink) {
+        Switch[] originals = {feelHaptics, feelSounds, feelStreamHaptics};
+        Switch[] copies = new Switch[originals.length];
+        for (int i = 0; i < originals.length; i++) {
+            Switch original = originals[i];
+            Switch copy = copies[i] = new Switch(this);
+            copy.setText(original.getText());
+            copy.setTextColor(ink);
+            copy.setTextSize(16);
+            copy.setPadding(dp(16), dp(18), dp(16), dp(18));
+            copy.setHapticFeedbackEnabled(false);
+            copy.setChecked(original.isChecked());
+            copy.setEnabled(original.isEnabled());
+            copy.setOnCheckedChangeListener((button, checked) -> {
+                original.setChecked(checked);
+                copies[2].setEnabled(feelStreamHaptics.isEnabled());
+            });
+            panel.addView(copy);
+        }
     }
 
     private void syncFeelControls() {
@@ -1216,6 +1247,7 @@ public final class MainActivity extends Activity {
         boolean wasWeb = web.getVisibility() == View.VISIBLE;
         show(web, showWeb);
         show(launcher, !showWeb);
+        root.channel.sync(web, showWeb && prefs().getBoolean("nativeSessionDrawer", true));
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
         syncPerformanceSampling();
@@ -2737,6 +2769,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (root.back()) return;
         if (web.getVisibility() == View.VISIBLE) {
             cancelBackFallback();
             if (web.canGoBack()) {
@@ -2783,6 +2816,7 @@ public final class MainActivity extends Activity {
         TavernService.uiWebVisible = false;
         unregisterReceiver(installReceiver);
         if (downloads != null) downloads.destroy();
+        root.channel.disconnect();
         web.destroy();
         super.onDestroy();
     }

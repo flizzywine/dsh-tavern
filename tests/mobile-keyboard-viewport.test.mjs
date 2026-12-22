@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
-const layoutSource = await readFile(new URL('../tavern-plugin/src/client/modules/mobile-layout.js', import.meta.url), 'utf8')
+const primitives = await readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8')
+const layoutSource = primitives + '\n' + await readFile(new URL('../tavern-plugin/src/client/modules/mobile-layout.js', import.meta.url), 'utf8')
 const entrySource = await readFile(new URL('../android/dsh-tavern-entry/client.js', import.meta.url), 'utf8')
 const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
 
@@ -472,28 +473,48 @@ test('Android 原生逐帧 IME 同步：动画期间 GPU translate3d 紧贴键�
 
   // 3) 收起动画：首帧原子扩回 100% 并恢复安全区，同时用 translate3d 接住原位（零跳动），随后逐帧回落
   // 模拟浏览器因容器从 480 扩回 800 导致的 scrollTop 自动夹紧
+  scroller.clientHeight = 528
   let expanded = false
+  let readsAfterExpand = 0
+  harness.view.getComputedStyle = el => {
+    if (expanded) readsAfterExpand++
+    return { paddingBottom: el.padBottom + 'px' }
+  }
   Object.defineProperty(scroller, 'scrollTop', {
-    get: () => expanded ? 1200 : 1472,
+    get: () => {
+      if (expanded) readsAfterExpand++
+      return expanded ? 1200 : 1472
+    },
     set: () => {},
     configurable: true,
   })
-  const origSetProperty = style.setProperty.bind(style)
+  frameEl.style = makeStyle()
+  frameEl.style.setProperty('height', '90vh')
+  const writeFrame = frameEl.style.setProperty
+  frameEl.style.setProperty = (name, value) => {
+    writeFrame(name, value)
+    if (name === 'height' && value === '100%') expanded = true
+  }
+  const rootWrites = []
+  const writeRoot = style.setProperty
   style.setProperty = (name, value) => {
-    origSetProperty(name, value)
-    if (name === '--dsh-shell-height' && value === '100%') {
-      expanded = true
-      frameEl.padBottom = 24
-      doc.seat.padBottom = 24
+    rootWrites.push(name)
+    writeRoot(name, value)
+    if (name === '--dsha-safe-area-inset-bottom') {
+      frameEl.padBottom = doc.seat.padBottom = parseFloat(value)
     }
   }
+  style.setProperty('--dsha-mobile-visible-vh', '480px')
+  rootWrites.length = 0
   harness.view.__dshNativeImeFrame(320, 0, true, 24, true)
-  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%', '收起首帧外壳立即扩回 100%，壁纸与正文不留黑边')
-  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px', '收起首帧恢复底部安全区')
+  assert.equal(frameEl.style.getPropertyValue('height'), '100%', '首帧只展开会话外壳')
+  assert.equal(frameEl.style.getPropertyValue('padding-bottom'), '48px', '临时预留外壳和输入栏的安全区')
   assert.equal(doc.seat.style.transform, 'translate3d(0, -272px, 0)', '收起首帧 GPU 位移无缝接住 530px 处，视觉位移 0px')
   assert.equal(flow.style.transform, 'translate3d(0, -272px, 0)', '收起首帧消息流无缝抵消 scrollTop 夹紧量')
 
   harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
+  assert.deepEqual(rootWrites, [], '键盘回落过程中不写根样式，避免唤醒全页观察器')
+  assert.equal(readsAfterExpand, 0, '收起时写入全屏布局后不能同步回读样式或滚动位置')
   assert.equal(doc.seat.style.transform, 'translate3d(0, -136px, 0)', '收起中段 1:1 跟随下降')
   assert.equal(flow.style.transform, 'translate3d(0, -136px, 0)', '消息流按比例平滑下降')
 
@@ -502,7 +523,53 @@ test('Android 原生逐帧 IME 同步：动画期间 GPU translate3d 紧贴键�
   assert.equal(flow.style.transform, '', '收起停稳清除消息流位移')
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
 
+  assert.equal(style.getPropertyValue('--dsha-mobile-visible-vh'), '800px')
+  assert.equal(style.getPropertyValue('--dsha-safe-area-inset-bottom'), '24px')
+  assert.equal(frameEl.style.getPropertyValue('height'), '90vh')
+  assert.equal(frameEl.style.getPropertyValue('padding-bottom'), '')
+
+  // 用户在键盘弹起途中立即返回，消息应沿原路回落。
+  scroller.clientHeight = 800
+  Object.defineProperty(scroller, 'scrollTop', { value: 1200, writable: true })
+  doc.seat.getBoundingClientRect = () => ({ top: 700, width: 390, left: 0 })
+  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
+  harness.view.__dshNativeImeFrame(180, 320, true, 24, true)
+  assert.equal(flow.style.transform, 'translate3d(0, -132px, 0)')
+  harness.view.__dshNativeImeFrame(170, 0, true, 24, true)
+  assert.equal(flow.style.transform, 'translate3d(0, -122px, 0)')
+  harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
+
+  // 阅读旧消息时保持位置，只有超出全屏滚动上限的部分才需要补偿。
+  for (const [top, expected] of [[600, ''], [1300, 'translate3d(0, -50px, 0)']]) {
+    scroller.clientHeight = 800
+    scroller.scrollTop = 600
+    harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
+    harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
+    scroller.clientHeight = 528
+    scroller.scrollTop = top
+    // 首帧可能被原生桥合并，直接收到收起一半时的高度。
+    harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
+    assert.equal(flow.style.transform, expected)
+    harness.view.__dshNativeImeFrame(0, 0, false, 24, true)
+  }
+
+  scroller.clientHeight = 800
+  scroller.scrollTop = 1200
+  harness.view.__dshNativeImeFrame(0, 320, true, 24, true)
+  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
+  scroller.clientHeight = 528
+  harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
+  scroller.scrollTop = 1200
+  harness.view.__dshNativeImeFrame(200, 320, true, 24, true)
+  assert.equal(flow.style.transform, 'translate3d(0, -152px, 0)')
+  harness.view.__dshNativeImeFrame(320, 320, false, 24, true)
+  assert.equal(scroller.scrollTop, 1472)
+  assert.equal(frameEl.style.getPropertyValue('height'), '90vh')
+  harness.view.__dshNativeImeFrame(184, 0, true, 24, true)
+  assert.equal(frameEl.style.getPropertyValue('height'), '100%')
   release()
+  assert.equal(frameEl.style.getPropertyValue('height'), '90vh')
+  assert.equal(frameEl.style.getPropertyValue('padding-bottom'), '')
   assert.deepEqual(syncCalls, [true, false], '卸载时关闭原生同步')
   assert.equal(harness.view.__dshNativeImeFrame, undefined)
 })
