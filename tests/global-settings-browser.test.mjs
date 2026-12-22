@@ -153,6 +153,11 @@ test('状态栏位置是全局显示偏好，保存后通知现有对局刷新',
   assert.equal(await page.evaluate(() => window.__statusSettingsChanged), 1)
 })
 
+test('英文设置也标明状态栏位置对所有对局生效', async t => {
+  const { page } = await openTavernSettings(t, { respond: fixture().respond, contextOptions: { locale: 'en-US' } })
+  await page.getByRole('button', { name: 'Status Bar Position (All Sessions)：Sidebar', exact: true }).waitFor()
+})
+
 test('人物设计已整合进侧边导演，旧的全局显示设置不会恢复入口', async t => {
   const settingsDocument = { showCharacterDesignPanel: true }
   const respond = method => {
