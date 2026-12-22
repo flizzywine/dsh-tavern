@@ -1607,12 +1607,18 @@ function GalStage(props) {
     // same stage speech handle and player (skip is silent: a line shown under SKIP stays silent when the skip stops on it).
     // Taking or releasing the lease cuts what was sounding.
     const leaseVoiced = React.useRef(leasing);
+    const leaseVoiceDue = React.useRef(false);
     React.useEffect(() => {
         if (leaseVoiced.current !== leasing) { leaseVoiced.current = leasing; voicePlayer.stopPlayback(); }
-        // a whole-stage screen (textbox: false) shows no line, so none is read aloud until the box is back
-        if (!leasing || leaseFull || !voice || skipping || !stageRevealed || leaseView.isRead(page)) return;
-        void voice.click({handoff:true, automatic:true});
+        // Only a new presentation arms playback. A jump or release replaces the decision, never queues an old handle.
+        leaseVoiceDue.current = Boolean(leasing && !leaseFull && voice && !skipping && stageRevealed && !leaseView.isRead(page));
     }, [leasing, leaseFull, leaseView.key, current?.lineId, voiceKey, stageRevealed]);
+    React.useEffect(() => {
+        // A line completed under history waits for the box. Opening history on a playing line never rearms it.
+        if (backlog || !leaseVoiceDue.current) return;
+        leaseVoiceDue.current = false;
+        if (!skipping && !leaseView.isRead(page)) void voice.click({handoff:true, automatic:true});
+    });
     // A card's overlay coming up quiets the line under it (still unread, it speaks again when the overlay closes) and ends a SKIP.
     React.useEffect(() => { if (leaseOverlay) { voicePlayer.stopPlayback(); stopSkip(); } }, [leaseOverlay]);
     // 一次性音效 (the lease's sfx): rung once per key. The keys already rung are kept per lease in browser storage, so a re-render,
