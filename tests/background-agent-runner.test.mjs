@@ -118,6 +118,46 @@ test('settlement: with the lookup budget spent the variable submission still goe
   } finally { await runner.dispose() }
 })
 
+test('后台 Agent 过滤宿主注入的 PTC <system-reminder>，保留酒馆任务消息且 cordis.patch.yml 禁用 CUA/PTC', async () => {
+  const { readFileSync } = await import('node:fs')
+  const patchText = readFileSync(new URL('../tavern-plugin/cordis.patch.yml', import.meta.url), 'utf8')
+  assert.match(patchText, /- id: ui-cua\s+disabled: true/)
+  assert.match(patchText, /- id: cua-runtime\s+disabled: true/)
+
+  const preStepHooks = []
+  const session = { id: 'bg-ptc-filter', events: [], append(type, data) { this.events.push({ type, data }) } }
+  let work
+  const runner = createBackgroundAgentRunner({ id: () => session.id, agents: {
+    get: () => ({ session: { header: {} } }),
+    async create(options) {
+      await options.setup({
+        systemPrompt: { section() {}, suppressRuntimeContext() {} },
+        on(event, handler, opts) { if (event === 'agent/pre-step') { if (opts?.prepend) preStepHooks.unshift(handler); else preStepHooks.push(handler) } },
+        tools: { restrict() {}, register() { return () => {} } }
+      })
+      return { agent: { session, followup() { work = Promise.resolve().then(() => {
+        session.append('assistant/message', { message: { content: [{ type: 'text', text: 'ok' }] } })
+      }) }, async whenIdle() { await work } }, async dispose() {} }
+    }
+  } })
+  try {
+    await runner.run({ task: 'plugin', sessionId: 'parent', selection: { provider: 'fixture', model: 'fixture' },
+      ownPrefix: true, system: '系统提示', taskText: '执行后台任务' })
+    assert.ok(preStepHooks.length > 0)
+    const ptcReminder = {
+      role: 'user',
+      content: [{ type: 'text', text: '<system-reminder>\nThis session has a fresh persistent PTC environment for `cua_run_code`.\n</system-reminder>' }]
+    }
+    const tavernTask = {
+      role: 'user',
+      source: { kind: 'plugin:dsh-tavern', task: 'plugin' },
+      content: [{ type: 'text', text: '执行后台任务' }]
+    }
+    const filtered = await preStepHooks[0]({}, async () => ({ kind: 'enter', messages: [ptcReminder, tavernTask] }))
+    assert.deepEqual(filtered.messages, [tavernTask])
+  } finally { await runner.dispose() }
+})
+
 test('a task whose budget closes its tools keeps the submission outside the budget', async () => {
   const registered = new Map()
   const session = { id: 'own-prefix-budget', events: [], append(type, data) { this.events.push({ type, data }) } }

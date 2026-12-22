@@ -347,14 +347,19 @@ export function createBackgroundAgentTask(options) {
         directionCalls.set(chunk.index, call)
         state.input.onToolCallDelta({ ...call })
       })
-      // The native Skill plugin proposes catalog updates as messages. Filter them
-      // before DSH adds them to the session as well as to the next request.
+      // The native Skill plugin and host runtime/PTC plugins propose reminder updates as messages.
+      // Filter unneeded skill catalogs and host-injected <system-reminder> notices (such as PTC
+      // environment resets) before DSH adds them to the session as well as to the next request.
       childCtx.on('agent/pre-step', async function (_payload, next) {
         const decision = await next()
         if (decision.kind !== 'enter') return decision
         const omitCatalog = allowsBackgroundSkillLoader(state.input) ? reminders.tavernIsEmptySkillCatalog : reminders.tavernIsSkillCatalog
-        if (!decision.messages.some(omitCatalog)) return decision
-        return { ...decision, messages: decision.messages.filter(message => !omitCatalog(message)) }
+        const omitHostReminder = message => message?.role === 'user'
+          && !str(message?.source?.kind).startsWith('plugin:dsh-tavern')
+          && reminders.tavernIsHostSystemReminder(message)
+        const shouldOmit = message => omitCatalog(message) || omitHostReminder(message)
+        if (!decision.messages.some(shouldOmit)) return decision
+        return { ...decision, messages: decision.messages.filter(message => !shouldOmit(message)) }
       }, { prepend: true })
       // A background agent can serve several tasks. Reuse a resolved snapshot
       // only during this particular task's tool loop; never retain chat rows.
