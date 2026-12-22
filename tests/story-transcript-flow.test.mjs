@@ -756,3 +756,39 @@ test('点击压缩上下文或自动压缩进行中时，在对话末尾显示�
 
 
 
+
+test('切换时只用目标会话封面，无封面或图片失败时同一次等待保持同一幅插画', async t => {
+	const p = page(t)
+	const sessions = await readFile(new URL('../tavern-plugin/src/client/runtime/host-artifacts.js', import.meta.url), 'utf8')
+	vm.runInContext(sessions.slice(0, sessions.indexOf('function escapeOpeningPreviewText')), p.context)
+	p.context.tavernCardImageUrl = path => '/cover/' + path
+	const items = [
+		{ sessionId: 'a', cardPath: 'a.json', cardName: '甲' },
+		{ sessionId: 'b', cardPath: 'b.json', title: '乙' },
+		{ sessionId: 'c', cardName: '丙' }
+	]
+	p.context.publishSessionModes(items)
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: () => new Promise(() => {}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	const flow = sessionId => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId, useChat: select => select({ legacy: {} }), useSession: select => select({})
+	})
+	const root = await mount(p, flow('a'))
+	const image = () => p.dom.window.document.querySelector('.dsh-story-vignette img')
+	const failed = node => node.dispatchEvent(new p.dom.window.Event('error'))
+	const old = image()
+	assert.equal(old.src, '/cover/a.json')
+	await act(async () => root.render(flow('b')))
+	await act(async () => failed(old))
+	assert.equal(image().src, '/cover/b.json')
+	assert.equal(p.dom.window.document.querySelector('.dsh-tavern-story-loading strong').textContent, '乙')
+	await act(async () => failed(image()))
+	const art = image().src
+	assert.match(art, /story-loading\/(rain|snow|lake|fire)\.webp$/)
+	await act(async () => p.context.publishSessionModes(items))
+	assert.equal(image().src, art)
+	await act(async () => root.render(flow('c')))
+	assert.match(image().src, /story-loading\//)
+	await act(async () => root.render(flow('b')))
+	assert.equal(image().src, '/cover/b.json')
+})

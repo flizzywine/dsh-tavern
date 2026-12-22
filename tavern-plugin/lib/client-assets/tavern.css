@@ -398,6 +398,52 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 }
 .dsh-tavern-story-older { display: flex; justify-content: center; }
 .dsh-tavern-story-loading, .dsh-tavern-story-empty { padding: 20px 0; color: var(--dsw-alias-label-secondary); text-align: center; }
+.dsh-tavern-story-loading {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 65dvh; gap: 14px; animation: dsh-story-arrive .24s .1s backwards;
+}
+.dsh-story-vignette {
+  width: min(100%, 560px, 80dvh); aspect-ratio: 2; position: relative; overflow: hidden;
+  mask-image: radial-gradient(ellipse closest-side, black 48%, #000e 63%, #0004 86%, transparent);
+}
+.dsh-story-vignette img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
+.dsh-tavern-story-loading strong {
+  color: var(--dsw-alias-label-primary); font: 600 clamp(21px, 4vw, 29px)/1.4 "Noto Serif CJK SC", "Songti SC", serif;
+  letter-spacing: .1em; max-width: 95%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.dsh-tavern-story-loading > span { display: flex; align-items: center; gap: 13px; font-size: 13px; letter-spacing: .12em; }
+.dsh-tavern-story-loading > span::before, .dsh-tavern-story-loading > span::after {
+  content: ""; width: 37px; height: 1px; background: linear-gradient(90deg, transparent, currentColor); opacity: .6;
+}
+.dsh-tavern-story-loading > span::after { transform: rotate(180deg); }
+.dsh-story-vignette::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.dsh-story-vignette[data-scene="snow"]::after {
+  background: radial-gradient(circle, #fff9 1px, transparent 2px) 0 0 / 49px 69px,
+              radial-gradient(circle, #fffb 1.5px, transparent 2px) 0 0 / 87px 105px;
+  animation: dsh-story-snow 3s linear infinite;
+}
+.dsh-story-vignette[data-scene="rain"]::after {
+  background: radial-gradient(ellipse 1px 10px, #fff6, transparent) 0 0 / 33px 67px,
+              radial-gradient(ellipse 1px 8px, #fff5, transparent) 0 0 / 51px 97px;
+  transform: skewX(-7deg); animation: dsh-story-rain .65s linear infinite;
+}
+.dsh-story-vignette[data-scene="fire"]::after {
+  background: radial-gradient(circle at 26% 57%, #ffbc47b0, transparent 20%);
+  mix-blend-mode: screen; animation: dsh-story-glow 1.4s ease-in-out infinite alternate;
+}
+.dsh-story-vignette[data-scene="lake"]::after {
+  inset: 75% 42% 5% 52%; background: repeating-linear-gradient(175deg, #fff5ca 0 1px, transparent 2px 5px);
+  animation: dsh-story-glow 2.4s ease-in-out infinite alternate;
+}
+@keyframes dsh-story-arrive { from { opacity: 0; } }
+@keyframes dsh-story-snow { to { background-position: 0 69px, 0 105px; } }
+@keyframes dsh-story-rain { to { background-position: 0 134px, 0 291px; } }
+@keyframes dsh-story-glow { 0%, 44% { opacity: .28; } 25%, 100% { opacity: .9; } }
+:root[data-dsh-motion="reduced"] .dsh-story-vignette::after,
+:root[data-dsh-motion="reduced"] .dsh-tavern-story-loading { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-story-vignette::after, .dsh-tavern-story-loading { animation: none; }
+}
 .dsh-tavern-story-error { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dsh-tavern-accent-error); }
 .dsh-tavern-story-input .dsh-tavern-user-bubble { box-sizing: border-box; max-width: min(525px, 82%); }
 .dsh-tavern-illustration { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }

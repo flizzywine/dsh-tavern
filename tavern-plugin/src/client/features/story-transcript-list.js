@@ -1472,6 +1472,22 @@ function createTavernStoryTranscriptFeature(deps) {
 		}
 	}
 
+	function StoryLoading({ sessionId }) {
+		// The flow subscribes to the session list. Keep one draw across idle → loading and list refreshes.
+		const story = typeof tavernSessionModes !== 'undefined' && tavernSessionModes.stories.get(sessionId)
+		const cover = story?.cardPath ? tavernCardImageUrl(story.cardPath) : ''
+		const [failed, setFailed] = React.useState('')
+		const [fallback] = React.useState(() => ['rain', 'fire', 'snow', 'lake'][Math.floor(Math.random() * 4)])
+		const scene = cover && failed !== cover ? 'cover' : fallback
+		const src = scene === 'cover' ? cover : '/api/dsh-tavern/client-assets/story-loading/' + scene + '.webp'
+		return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: 'status', 'data-story-transcript': 'story' },
+			h('div', { className: 'dsh-story-vignette', 'data-scene': scene, 'aria-hidden': true },
+				h('img', { key: src, alt: '', src, decoding: 'async',
+					onError: scene === 'cover' ? () => setFailed(cover) : undefined })),
+			story?.title ? h('strong', null, story.title) : null,
+			h('span', null, (globalThis.__dshTavernT?.("storyTranscriptList.0bd4a0aa") ?? "正在读取故事…")))
+	}
+
 	function TavernStoryTranscriptContent(props) {
 		const state = props.state
 		const transcript = props.transcript || state.transcript
@@ -1484,7 +1500,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				} }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")) : null)
 		}
 		if (!transcript && (state.status === 'idle' || state.status === 'loading')) {
-			return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: 'status', 'data-story-transcript': 'story' }, (globalThis.__dshTavernT?.("storyTranscriptList.0bd4a0aa") ?? "正在读取故事…"))
+			return h(StoryLoading, { key: props.sessionId, sessionId: props.sessionId })
 		}
 		if (!transcript && state.status === 'error') return error
 		const older = transcript && transcript.from > 0 ? h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-older' },
