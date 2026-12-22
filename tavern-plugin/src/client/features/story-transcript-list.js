@@ -1472,7 +1472,56 @@ function createTavernStoryTranscriptFeature(deps) {
 		}
 	}
 
-	function StoryLoading({ sessionId }) {
+	function StoryLoading({ sessionId, ready }) {
+		// Keep the scene out of the scrolling rows: a warm transcript can mount and
+		// restore its scroll position immediately, even on the very first commit.
+		const anchor = React.useRef(null)
+		const [viewport, setViewport] = React.useState(undefined)
+		const [phase, setPhase] = React.useState('show')
+		const [elapsed, setElapsed] = React.useState(false)
+		React.useLayoutEffect(() => {
+			if (typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
+				setViewport(anchor.current.closest('[data-conversation-scroll]'))
+			}
+		}, [])
+		React.useLayoutEffect(() => {
+			if (!viewport) return
+			// Count from the first frame, not the start of a potentially expensive cached render.
+			let timer
+			const frame = window.requestAnimationFrame(() => {
+				timer = window.setTimeout(() => setElapsed(true), 360)
+			})
+			return () => {
+				window.cancelAnimationFrame(frame)
+				window.clearTimeout(timer)
+			}
+		}, [viewport])
+		React.useLayoutEffect(() => {
+			if (!viewport || !ready || phase === 'done') return
+			if (document.documentElement.dataset.dshMotion === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+				setPhase('done')
+				return
+			}
+			if (phase === 'show') {
+				if (elapsed) setPhase('leave')
+				return
+			}
+			// Fallback when animationend is suppressed.
+			const timer = window.setTimeout(() => setPhase('done'), 400)
+			return () => window.clearTimeout(timer)
+		}, [viewport, ready, elapsed, phase])
+		if (phase === 'done') return null
+		if (viewport === undefined && typeof ReactDOM !== 'undefined' && ReactDOM?.createPortal) {
+			return h('span', { hidden: true, ref: anchor })
+		}
+		if (!viewport) return ready ? null : h(StoryScene, { sessionId })
+		return ReactDOM.createPortal(h(StoryScene, { sessionId, phase, ready,
+			onEnd: event => {
+				if (event.animationName === 'dsh-story-depart') setPhase('done')
+			} }), viewport)
+	}
+
+	function StoryScene({ sessionId, phase, ready, onEnd }) {
 		// The flow subscribes to the session list. Keep one draw across idle → loading and list refreshes.
 		const story = typeof tavernSessionModes !== 'undefined' && tavernSessionModes.stories.get(sessionId)
 		const cover = story?.cardPath ? tavernCardImageUrl(story.cardPath) : ''
@@ -1480,12 +1529,13 @@ function createTavernStoryTranscriptFeature(deps) {
 		const [fallback] = React.useState(() => ['rain', 'fire', 'snow', 'lake'][Math.floor(Math.random() * 4)])
 		const scene = cover && failed !== cover ? 'cover' : fallback
 		const src = scene === 'cover' ? cover : '/api/dsh-tavern/client-assets/story-loading/' + scene + '.webp'
-		return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: 'status', 'data-story-transcript': 'story' },
+		return h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-loading', role: ready ? undefined : 'status',
+			'aria-hidden': ready || undefined, 'data-story-transcript': 'story', 'data-story-phase': phase, onAnimationEnd: onEnd },
 			h('div', { className: 'dsh-story-vignette', 'data-scene': scene, 'aria-hidden': true },
 				h('img', { key: src, alt: '', src, decoding: 'async',
 					onError: scene === 'cover' ? () => setFailed(cover) : undefined })),
 			story?.title ? h('strong', null, story.title) : null,
-			h('span', null, (globalThis.__dshTavernT?.("storyTranscriptList.0bd4a0aa") ?? "正在读取故事…")))
+			h('span', { style: ready ? { opacity: 0 } : undefined }, (globalThis.__dshTavernT?.("storyTranscriptList.0bd4a0aa") ?? "正在读取故事…")))
 	}
 
 	function TavernStoryTranscriptContent(props) {
@@ -1499,14 +1549,13 @@ function createTavernStoryTranscriptFeature(deps) {
 					void props.store.read(props.sessionId, { historyFrom: props.historyFrom, force: true })
 				} }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")) : null)
 		}
-		if (!transcript && (state.status === 'idle' || state.status === 'loading')) {
-			return h(StoryLoading, { key: props.sessionId, sessionId: props.sessionId })
-		}
-		if (!transcript && state.status === 'error') return error
+		const scene = transcript || state.status === 'idle' || state.status === 'loading'
+			? h(StoryLoading, { key: props.sessionId, sessionId: props.sessionId, ready: Boolean(transcript) }) : null
+		if (!transcript && (scene || error)) return h(React.Fragment, null, scene, error)
 		const older = transcript && transcript.from > 0 ? h('div', { className: 'dsh-tavern-story-transcript-row dsh-tavern-story-older' },
 			h('button', { type: 'button', className: 'dsh-tavern-btn', disabled: state.status === 'refreshing', onClick: props.loadOlder },
 				state.status === 'refreshing' ? (globalThis.__dshTavernT?.("storyTranscriptList.2358991e") ?? "正在加载更早…") : (globalThis.__dshTavernT?.("storyTranscriptList.b6cea080") ?? "加载更早"))) : null
-		return h(React.Fragment, null, error, older,
+		return h(React.Fragment, null, scene, error, older,
 			h(TavernStoryTranscriptList, { transcript: transcript, partial: props.partial, running: props.running,
 				runningCalls: props.runningCalls, pendingInputs: props.pendingInputs, emptyLabel: props.emptyLabel, sessionId: props.sessionId, view: props.view,
 				executeSlash: props.executeSlash, frameOwner: props.frameOwner, loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,

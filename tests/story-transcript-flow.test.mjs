@@ -5,6 +5,7 @@ import { withStyleReferenceProtocol } from './helpers/style-reference-source.mjs
 import vm from 'node:vm'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { createPortal } from 'react-dom'
 import { JSDOM } from 'jsdom'
 import { createSessionSignalTransport } from '../tavern-plugin/lib/domain/session-signal-transport.js'
 import { projectStoryTranscript } from '../tavern-plugin/lib/domain/story-transcript.js'
@@ -791,4 +792,47 @@ test('切换时只用目标会话封面，无封面或图片失败时同一次�
 	assert.match(image().src, /story-loading\//)
 	await act(async () => root.render(flow('b')))
 	assert.equal(image().src, '/cover/b.json')
+})
+
+test('缓存命中时正文立即挂载，首帧后交叉淡出，切换取消旧场景，减少动态效果时直接显示', async t => {
+	const p = page(t)
+	p.context.ReactDOM = { createPortal }
+	const { window } = p.dom
+	const main = window.document.querySelector('main')
+	main.setAttribute('data-conversation-scroll', '')
+	let frame
+	window.requestAnimationFrame = fn => { frame = fn; return 1 }
+	window.cancelAnimationFrame = () => { frame = undefined }
+	const timers = new Map()
+	window.setTimeout = (fn, ms) => { timers.set(ms, fn); return ms }
+	window.clearTimeout = id => timers.delete(id)
+	const dataModule = p.context.createTavernStoryTranscriptDataModule({ rpc: async () => ({}) })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule })
+	const warm = sessionId => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId, transcript: transcript(messages), useChat: select => select({ legacy: {} }), useSession: select => select({})
+	})
+	const scene = () => main.querySelector('[data-story-phase]')
+	const root = await mount(p, warm('a'))
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
+	assert.equal(scene().dataset.storyPhase, 'show')
+	frame()
+	await act(async () => timers.get(360)())
+	assert.equal(scene().dataset.storyPhase, 'leave')
+	const old = scene()
+	await act(async () => root.render(warm('b')))
+	assert.equal(old.isConnected, false)
+	assert.equal(timers.has(400), false)
+	assert.equal(scene().dataset.storyPhase, 'show')
+	frame()
+	await act(async () => timers.get(360)())
+	const end = new window.Event('animationend', { bubbles: true })
+	Object.assign(end, { animationName: 'dsh-story-depart' })
+	await act(async () => scene().dispatchEvent(end))
+	assert.equal(scene(), null)
+	await act(async () => root.render(warm('b')))
+	assert.equal(scene(), null)
+	window.document.documentElement.dataset.dshMotion = 'reduced'
+	await act(async () => root.render(warm('c')))
+	assert.equal(scene(), null)
+	assert.ok(main.querySelector('.dsh-tavern-story-body'))
 })
