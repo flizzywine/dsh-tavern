@@ -7559,6 +7559,9 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel] [data-dockkit-tab-title]
 .dsh-wbl-move-badge { position: absolute; top: -10px; right: 10px; z-index: 5; padding: 2px 8px; border-radius: 999px; background: var(--fork-accent-fill); color: var(--fork-on-accent); font-size: var(--fork-fs-meta); font-weight: 700; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px color-mix(in srgb, var(--fork-accent) 36%, transparent); animation: dshWblFloatBadge 1.75s var(--dsh-motion-ease-out) forwards; }
 @keyframes dshWblFloatBadge { 0% { transform: translate3d(0, 7px, 0) scale(0.86); } 14% { transform: translate3d(0, 0, 0) scale(1.03); } 25% { transform: translate3d(0, 0, 0) scale(1); } 78% { transform: translate3d(0, -2px, 0) scale(1); } 100% { visibility: hidden; transform: translate3d(0, -9px, 0) scale(0.95); } }
 
+:root[data-dsh-motion="reduced"] .dsh-wbl-row.is-just-landed,
+:root[data-dsh-motion="reduced"] .dsh-wbl-move-badge { animation: none; }
+
 /* 拖柄与行内小按钮：覆盖 .ap-ui button 默认 30px 胶囊边框，保持干净克制 */
 .ap-ui button.dsh-wbl-handle, .dsh-wbl-drag-ghost button.dsh-wbl-handle { display: inline-flex; align-items: center; justify-content: center; width: 22px; min-width: 0; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); cursor: grab; touch-action: none; }
 .ap-ui button.dsh-wbl-handle:hover:not(:disabled) { color: var(--fork-ink); background: var(--dsh-wbl-track); }
