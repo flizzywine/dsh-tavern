@@ -11,6 +11,7 @@ function cleanOneLine(value, maxChars) {
 }
 
 function isAttentionEventType(type) {
+  if (type === 'approval/policy' || type === 'permission/preset') return false
   const t = String(type || '').toLowerCase()
   return t.includes('question') || t.includes('approval') || t.includes('permission') || t.includes('confirm')
 }
@@ -43,7 +44,7 @@ export function registerAndroidNativeEventBridge({
 } = {}) {
   if (!enabled || !ctx || typeof ctx.on !== 'function') return { activeCount: () => 0 }
 
-  const activeSessions = new Map() // sessionId -> { title, turn, startedAt }
+  const activeSessions = new Map()
   const reportedErrors = new Map() // sessionId -> timestamp
 
   function emit(payload) {
@@ -56,12 +57,19 @@ export function registerAndroidNativeEventBridge({
 
   async function titleFor(session) {
     const id = String(session?.id || '')
-    const cached = activeSessions.get(id)?.title
-    if (cached) return cached
     let resolved = ''
     if (typeof resolveSessionTitle === 'function' && id) {
       try {
-        resolved = String(await resolveSessionTitle(id) || '')
+        // A stalled chat lookup must not hold later lifecycle events indefinitely.
+        let timer
+        try {
+          resolved = String(await Promise.race([
+            resolveSessionTitle(id),
+            new Promise(resolve => { timer = setTimeout(resolve, 1000) }),
+          ]) || '')
+        } finally {
+          clearTimeout(timer)
+        }
       } catch {}
     }
     if (!resolved) {
@@ -88,94 +96,90 @@ export function registerAndroidNativeEventBridge({
     }
   }
 
+  let results = { done: 0, failed: 0, aborted: 0 }
+  let lastFailure
+  let pending = Promise.resolve()
+
+  function beginBatchIfIdle() {
+    if (activeSessions.size) return
+    results = { done: 0, failed: 0, aborted: 0 }
+    lastFailure = null
+  }
+
+  // Freeze membership and counts before title lookups finish. Deliver in lifecycle order.
+  function publish(kind, entry, extra = {}) {
+    const sessions = [...activeSessions.values()]
+      .map(s => ({ ...s }))
+      .sort((a, b) => Number(b.waiting) - Number(a.waiting))
+    const counts = { ...results }
+    const failure = lastFailure
+    pending = pending.then(async () => {
+      const activeSessions = await Promise.all(sessions.map(async s => ({
+        ...s, title: await s.title,
+      })))
+      emit({
+        kind, sessionId: entry.sessionId, title: await entry.title, ...extra,
+        activeCount: activeSessions.length, activeSessions, ...counts,
+        ...(failure && { lastFailureId: failure }),
+      })
+    })
+  }
+
+  function finish(session, reason) {
+    const sessionId = String(session.id)
+    const failed = isErrorReason(reason)
+    if (failed) {
+      if (Date.now() - (reportedErrors.get(sessionId) || 0) < 2000) return
+      reportedErrors.set(sessionId, Date.now())
+    }
+    const entry = activeSessions.get(sessionId)
+    if (!entry && !failed) return
+    beginBatchIfIdle()
+    activeSessions.delete(sessionId)
+    const outcome = failed ? 'failed' : isAbortedReason(reason) ? 'aborted' : 'done'
+    results[outcome]++
+    const target = entry || { sessionId, title: titleFor(session) }
+    if (failed) lastFailure = sessionId
+    publish('turn_' + outcome, target, failed ? {
+      error: cleanOneLine(reason?.error?.message || reason?.error || reason?.message || '', 100),
+    } : {})
+  }
+
   ctx.on('session/event', function (session, event) {
     const sessionId = String(session?.id || '')
     if (!sessionId || !event || ownsBackground(sessionId)) return
     const type = String(event.type || '')
     const turn = event.data?.turn
-
     if (type === 'turn/start') {
       if (isEditTurn(session, turn)) return
+      beginBatchIfIdle()
       reportedErrors.delete(sessionId)
-      const entry = { title: '', turn: turn ?? null, startedAt: Date.now() }
+      const entry = { sessionId, title: titleFor(session), startedAt: Date.now(), waiting: false }
       activeSessions.set(sessionId, entry)
-      void titleFor(session).then(title => {
-        if (activeSessions.has(sessionId)) activeSessions.get(sessionId).title = title
-        emit({
-          kind: 'turn_start',
-          sessionId,
-          title,
-          activeCount: activeSessions.size,
-        })
-      })
-      return
-    }
-
-    if (isAttentionEventType(type) && !type.endsWith('/resolved') && !type.endsWith('/answered') && !type.endsWith('/dismissed')) {
-      void titleFor(session).then(title => {
-        const detail = cleanOneLine(event.data?.question || event.data?.prompt || event.data?.message || '', 80)
-        emit({
-          kind: 'attention',
-          sessionId,
-          title,
-          detail,
-          activeCount: activeSessions.size,
-        })
-      })
-      return
-    }
-
-    if (type === 'turn/end') {
-      if (isEditTurn(session, turn)) return
-      const prev = activeSessions.get(sessionId)
-      activeSessions.delete(sessionId)
-      const reason = event.data?.reason
-      const failed = isErrorReason(reason)
-      const aborted = isAbortedReason(reason)
-      const activeCount = activeSessions.size
-      if (failed) {
-        const lastErrAt = reportedErrors.get(sessionId) || 0
-        if (Date.now() - lastErrAt < 2000) return
-        reportedErrors.set(sessionId, Date.now())
+      publish('turn_start', entry)
+    } else if (type === 'turn/end') {
+      if (!isEditTurn(session, turn)) finish(session, event.data?.reason)
+    } else {
+      const entry = activeSessions.get(sessionId)
+      if (!entry) return
+      if (/^(ask|question|approval|permission|confirm)(\/.*)?\/(resolved|answered|dismissed|decided)$/.test(type)) {
+        if (!entry.waiting) return
+        entry.waiting = false
+        delete entry.detail
+        publish('attention_resolved', entry)
+      } else if (isAttentionEventType(type)) {
+        entry.waiting = true
+        entry.detail = cleanOneLine(event.data?.question || event.data?.prompt || event.data?.message || event.data?.reason || '', 80)
+        publish('attention', entry, { detail: entry.detail })
       }
-      void titleFor(session).then(title => {
-        const finalTitle = title || prev?.title || ''
-        if (aborted) {
-          emit({ kind: 'turn_aborted', sessionId, title: finalTitle, activeCount })
-          return
-        }
-        if (failed) {
-          const errText = cleanOneLine(reason?.error?.message || reason?.error || reason?.message || '', 100)
-          emit({ kind: 'turn_failed', sessionId, title: finalTitle, error: errText, activeCount })
-          return
-        }
-        emit({ kind: 'turn_done', sessionId, title: finalTitle, activeCount })
-      })
     }
   })
 
   ctx.on('agent/error', function (payload) {
     const session = payload?.agent?.session
-    const sessionId = String(session?.id || '')
-    if (!sessionId || ownsBackground(sessionId)) return
-    const lastErrAt = reportedErrors.get(sessionId) || 0
-    if (Date.now() - lastErrAt < 2000) return
-    reportedErrors.set(sessionId, Date.now())
-    const prev = activeSessions.get(sessionId)
-    activeSessions.delete(sessionId)
-    const errText = cleanOneLine(payload?.error?.message || payload?.error || '', 100)
-    void titleFor(session).then(title => {
-      emit({
-        kind: 'turn_failed',
-        sessionId,
-        title: title || prev?.title || '',
-        error: errText,
-        activeCount: activeSessions.size,
-      })
-    })
+    if (!session?.id || ownsBackground(String(session.id))) return
+    finish(session, { kind: 'error', error: payload.error })
   })
 
-  return {
-    activeCount: () => activeSessions.size,
-  }
+  return { activeCount: () => activeSessions.size }
 }

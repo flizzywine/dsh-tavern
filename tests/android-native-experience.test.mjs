@@ -345,6 +345,9 @@ public final class ExperienceLogicDriver {
         check(cap2.supported && cap2.ready && "hyperos".equals(cap2.backend), "HyperOS 焦点通知就绪");
         LiveStatusController.Capability cap3 = LiveStatusController.evaluateCapability(true, true, 2, true, true);
         check(cap3.supported && !cap3.ready && cap3.channelBlocked, "渠道关闭时 ready=false");
+        check("写作中".equals(LiveStatusController.runningChip(1)), "单会话恢复写作中");
+        check("2个生成中".equals(LiveStatusController.runningChip(2)), "胶囊直接展示并发数");
+        check("99+生成中".equals(LiveStatusController.runningChip(100)), "大量会话保持六字以内");
         check("一二三四五六".equals(LiveStatusController.trimChip("一二三四五六七八", LiveStatusController.StateKind.RUNNING)), "短词截断至 6 字");
         check("等你选".equals(LiveStatusController.trimChip("   ", LiveStatusController.StateKind.ATTENTION)), "空词回退默认状态词");
         check(LiveStatusController.shouldHoldOnIdle(LiveStatusController.StateKind.RUNNING, false, false), "RUNNING 转空态短暂缓冲防闪烁");
@@ -480,6 +483,45 @@ test('服务端 android-native-events 桥接：过滤子代理/内部编辑，�
   assert.equal(events[0].title, '清晨书店重逢 第二章')
   assert.equal(events[1].detail, '是否推开书店木门？')
   assert.equal(events[4].error, '上游限流 429')
+})
+
+test('灵动岛并发快照按事件顺序聚合，等待优先，结束后只保留活跃会话', async () => {
+  const handlers = {}
+  const events = []
+  let release
+  const slowTitle = new Promise(resolve => { release = resolve })
+  registerAndroidNativeEventBridge({
+    enabled: true,
+    ctx: { on: (key, fn) => { handlers[key] = fn } },
+    resolveSessionTitle: id => id === 'A' ? slowTitle : '书店',
+    writeLine: line => events.push(JSON.parse(line.slice('DSH_NATIVE_EVENT '.length))),
+  })
+  const send = (id, type, data = {}) => handlers['session/event']({ id }, { type, data })
+  send('A', 'turn/start')
+  send('B', 'turn/start')
+  send('B', 'approval/asked', { reason: '继续吗？' })
+  send('A', 'approval/policy')
+  send('B', 'approval/decided')
+  send('A', 'turn/end', { reason: 'error' })
+  handlers['agent/error']({ agent: { session: { id: 'A' } } })
+  send('B', 'turn/end')
+  send('C', 'turn/start')
+  send('C', 'turn/end', { reason: 'aborted' })
+  release('站台')
+  await new Promise(resolve => setImmediate(resolve))
+
+  assert.deepEqual(events.map(e => e.activeCount), [1, 2, 2, 2, 1, 0, 1, 0])
+  assert.deepEqual(events[1].activeSessions.map(s => s.title), ['站台', '书店'])
+  assert.ok(events[1].activeSessions.every(s => s.startedAt > 0 && !s.waiting))
+  assert.equal(events[2].activeSessions[0].sessionId, 'B')
+  assert.equal(events[2].activeSessions[0].detail, '继续吗？')
+  assert.equal(events[3].kind, 'attention_resolved')
+  assert.ok(events[3].activeSessions.every(s => !s.waiting))
+  assert.equal(events[4].sessionId, 'A')
+  assert.deepEqual(events[4].activeSessions.map(s => s.sessionId), ['B'])
+  assert.equal(events[5].lastFailureId, 'A')
+  assert.deepEqual([events[5].done, events[5].failed], [1, 1])
+  assert.deepEqual([events[7].done, events[7].failed, events[7].aborted], [0, 0, 1])
 })
 
 test('dsh-web-mobile 产物与温控/边缘渐隐样式保持最新同步', async () => {
