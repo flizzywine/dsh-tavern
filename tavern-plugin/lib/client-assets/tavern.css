@@ -406,6 +406,11 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
   position: absolute; inset: 0 0 var(--dsh-composer-height, 0px); min-height: 0;
   z-index: 1; pointer-events: none; overflow: hidden; padding: 0;
 }
+/* Settle desktop columns behind the story cover before the text fades in.
+   Leave the host's ordinary sidebar toggle and mobile drawer motion intact. */
+[data-slot="root"] > [data-animating]:not([data-sidebar-drawer]):not([data-mobile-nav]):has([data-conversation-scroll] > [data-story-phase]) {
+  transition-property: none;
+}
 [data-conversation-scroll]:has(> [data-story-phase="show"]) [data-chat-flow] {
   opacity: 0; pointer-events: none;
 }
