@@ -7659,6 +7659,9 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 /* 条目: search · filter · ＋ on one row that stays in view. */
 .dsh-wbd-tools { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 2px; margin: 0 0 4px; padding: 6px 0; background: var(--fork-surface); }
 .dsh-wbd-tools > .ap-search { flex: 1 1 auto; min-width: 0; }
+/* 按世界书内条目顺序 stays on one line. */
+.dsh-wbd-tools .ap-sort-anchor .ap-popover { min-width: max-content; }
+.dsh-wbd-tools .ap-sort-anchor .ap-menu-item { white-space: nowrap; }
 .dsh-wbd-group.ap-section { padding-top: 6px; }
 .dsh-wbd-entries { margin: 0; padding: 0; list-style: none; }
 .dsh-wbd-entry-row { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px 0 6px; border-radius: var(--fork-radius); cursor: pointer; }
@@ -7685,6 +7688,18 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-wbd-entry-name { flex: 0 1 auto; min-width: 2em; max-width: 75%; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-wbd-entry-hint { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
 .dsh-wbd-entry[data-open] { margin: 2px 0 10px; }
+/* 按注入顺序 a group's rows drag (useListReorder); the grip leads the row. */
+.dsh-wbd-entry[data-reorder-id] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.dsh-wbd-entry[data-reorder-id]:focus-visible { outline: none; }
+.dsh-wbd-entry[data-reorder-id]:focus-visible > .dsh-wbd-entry-row { box-shadow: inset 0 0 0 1.5px var(--fork-accent); }
+.dsh-wbd-entry-grip { flex: none; display: grid; place-items: center; width: 12px; height: 32px; margin: 0 -2px 0 -4px; color: var(--fork-ink-3); cursor: grab; opacity: 0; transition: opacity .15s ease; }
+.dsh-wbd-entry-row:is(:hover, :focus-within) > .dsh-wbd-entry-grip, .dsh-wbd-entry[data-dragging] .dsh-wbd-entry-grip { opacity: 1; }
+@media (hover: none) { .dsh-wbd-entry-grip { opacity: .7; } }
+.dsh-wbd-entry[data-dragging] > .dsh-wbd-entry-row { background: var(--fork-accent-soft); cursor: grabbing; }
+.dsh-wbd-entry[data-drop=before] > .dsh-wbd-entry-row { box-shadow: inset 0 2px 0 var(--fork-accent); }
+.dsh-wbd-entry[data-drop=after] > .dsh-wbd-entry-row { box-shadow: inset 0 -2px 0 var(--fork-accent); }
+.dsh-wbd-entries.is-dragging .dsh-wbd-entry-row { cursor: grabbing; }
+:root[data-dsh-motion="reduced"] .dsh-wbd-entry-grip { transition: none; }
 .dsh-wbd-editor { min-width: 0; }
 .dsh-wbd-entry > .dsh-wbd-editor { padding: 6px 8px 8px 26px; margin-left: 13px; }
 .dsh-wbd-editor > .ap-section { padding-top: 8px; }

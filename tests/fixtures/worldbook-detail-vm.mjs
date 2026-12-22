@@ -15,6 +15,9 @@ export function mountWorldBookDetail(view, { open = true, props: extra = {}, rpc
   const state = [], calls = []
   let index = 0, tree = null
   const named = new Proxy({}, { get: (cache, name) => cache[name] ||= Object.defineProperty(function () {}, 'name', { value: String(name) }) })
+  // Hooks of shared components the page calls (a row's menu, the group reorder): inert here, the browser tests drive them.
+  const packUi = new Proxy(named, { get: (target, name) => name === 'useContextMenu' ? () => ({ target: {}, trigger: {}, layer: null, show() {} }) : target[name] })
+  const useListReorder = () => ({ row: () => ({}), dragging: false })
   const React = {
     Fragment: 'Fragment',
     createElement: (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat() }),
@@ -33,7 +36,7 @@ export function mountWorldBookDetail(view, { open = true, props: extra = {}, rpc
   }
   const page = vm.runInNewContext(code, {
     React, Set, Promise, JSON, setTimeout,
-    packUi: named, InlineGrid: named.InlineGrid, InlineRow: named.InlineRow, InlineField: named.InlineField, Switch: named.Switch,
+    packUi, useListReorder, InlineGrid: named.InlineGrid, InlineRow: named.InlineRow, InlineField: named.InlineField, Switch: named.Switch,
     EmptyState: named.EmptyState, PanelLoading: named.PanelLoading, WorldBookAddMenu: named.WorldBookAddMenu, HelpTip: named.HelpTip,
     useTavernConfirm: () => async () => true, usePersistentError: () => ['', setError || (() => {})], notifyTavernDataChanged() {},
     rpc: async (method, args) => { calls.push([method, args]); return rpc ? rpc(method, args) : {} }

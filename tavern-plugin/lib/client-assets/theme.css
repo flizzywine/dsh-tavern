@@ -3685,6 +3685,12 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 /* the kind filter and the sort sit on the search row — a filter icon (plus
    the chosen kind's short name, in the accent) and the sort icon; a little air separates them from the import / add icons. */
 .ap-kind-anchor, .ap-sort-anchor { flex: none; }
+/* 正序 | 倒序: the direction, one segmented row across the top of the sort menu. */
+.ap-sort-anchor .ap-sort-way { display: flex; margin: 2px 2px 4px; }
+.ap-ui .ap-sort-anchor .ap-sort-way button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; }
+.ap-sort-anchor .ap-sort-way .ap-glyph { width: 13px; height: 13px; }
+@media (pointer: coarse) { .ap-ui .ap-sort-anchor .ap-sort-way button { height: 36px; } }
+.ap-sort-anchor .ap-menu-item > .ap-state-check { margin-left: auto; padding-left: 12px; }
 .ap-pack-toolbar > .ap-sort-anchor { margin-right: 6px; }
 .ap-ui button.ap-kind-menu { display: inline-flex; align-items: center; gap: 4px; min-width: 32px; min-height: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 16px; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 600; white-space: nowrap; }
 .ap-ui button.ap-kind-menu:hover:not(:disabled), .ap-ui button.ap-kind-menu[aria-expanded=true] { background: var(--fork-hover); }
