@@ -1,11 +1,11 @@
 {
-  "versionCode": 20,
-  "versionName": "v3.7-rc4",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc4.apk",
-  "sha256": "b640124dc893efe4fccaf2c5aca73a5c45866bf2a17eb11ff2f57e36adb41009",
-  "size": 565161546,
+  "versionCode": 21,
+  "versionName": "v3.7-rc5",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc5.apk",
+  "sha256": "939bc2ce1d031e32c0c99c210e58325e88bd2f3c7cab27588739a4d7ef593c94",
+  "size": 565587530,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "原生会话侧栏（实验）默认开启：支持原生选卡、切换模型、搜索/收藏/改名会话与消息展开编辑；优化侧栏动效和触感，避免快速切换闪现加载页。内置 dsh-agy-link（Antigravity CLI），可在启动页高级设置中开启。修复预设库新建条目并补齐中段注入。",
+  "notes": "原生会话侧栏（实验）默认开启：支持原生选卡、切换模型、搜索/收藏/改名会话与消息展开编辑；新增短按聊天栏原生输入框并跟随键盘、收起回填草稿；侧栏沿用酒馆手机布局、主题和会话分组，点击即时高亮与忙碌反馈，切换更顺滑。内置 dsh-agy-link（Antigravity CLI），可在启动页高级设置中开启。",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.7"
 }
