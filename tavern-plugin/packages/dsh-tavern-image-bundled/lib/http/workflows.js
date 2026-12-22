@@ -10,7 +10,7 @@ import {
 import { validateComfyImageBindings } from '../comfy-reference-images.js'
 import { deleteWorkflow } from '../workflow-delete.js'
 import { splitTags } from '../prompt-text.js'
-import { detectWorkflow, normalizeWorkflow, scanWorkflows } from '../comfy-workflows.js'
+import { completeWorkflowBindings, applyWorkflowMapping, workflowMapping, detectWorkflow, normalizeWorkflow, scanWorkflows } from '../comfy-workflows.js'
 import { boundSizeInputs, compileJob } from '../job-compiler.js'
 import { errText } from '../diagnostics.js'
 
@@ -95,12 +95,15 @@ export function createWorkflowRoutes({
       await withWorkflowWrite(path, async () => {
         const raw = await readJson(path, null)
         if (!raw) return fail(404, '找不到这张工作流')
-        const prompt = raw.prompt ?? {}, b = withComfyPromptMarkers(raw).bindings
+        const prompt = raw.prompt ?? {}
+        const b = withComfyPromptMarkers({ ...raw, bindings: completeWorkflowBindings(raw) }).bindings
         const readValue = (key, fallbackInput) => { const it = (b[key] ?? [])[0]; return it ? prompt[it.node]?.inputs?.[it.input || fallbackInput] : undefined }
         const sizeInputs = boundSizeInputs(prompt, b.size)
+        const dimensions = {}
+        for (const { node, input, axis } of sizeInputs) dimensions[axis] ??= prompt[node].inputs[input]
         const values = {
           positive: String(readValue('positive', 'text') ?? ''), negative: String(readValue('negative', 'text') ?? ''),
-          width: sizeInputs[0]?.width, height: sizeInputs[0]?.height,
+          width: dimensions.width, height: dimensions.height,
           steps: readValue('steps', 'steps'), cfg: readValue('cfg', 'cfg') ?? readValue('guidance', 'guidance'),
           model: String(readValue('model', 'ckpt_name') ?? ''),
         }
@@ -108,7 +111,7 @@ export function createWorkflowRoutes({
           const v = body.values, done = [], markers = comfyPromptMarkers(prompt)
           const setIn = (key, fallbackInput, value) => {
             const it = (b[key] ?? [])[0], n = it && prompt[it.node], input = it?.input || fallbackInput
-            if (!n?.inputs || !Object.hasOwn(n.inputs, input)) return false
+            if (!n?.inputs || !Object.hasOwn(n.inputs, input) || Array.isArray(n.inputs[input])) return false
             n.inputs[input] = value; return true
           }
           if (!markers.positive.length && typeof v.positive === 'string' && setIn('positive', 'text', v.positive)) done.push('正面')
@@ -116,7 +119,10 @@ export function createWorkflowRoutes({
           const width = Math.round(Number(v.width)), height = Math.round(Number(v.height))
           const validWidth = Number.isFinite(width) && width > 0, validHeight = Number.isFinite(height) && height > 0
           if (sizeInputs.length && (validWidth || validHeight)) {
-            for (const inputs of sizeInputs) { if (validWidth) inputs.width = width; if (validHeight) inputs.height = height }
+            for (const { node, input, axis } of sizeInputs) {
+              if (axis === 'width' && validWidth) prompt[node].inputs[input] = width
+              if (axis === 'height' && validHeight) prompt[node].inputs[input] = height
+            }
             done.push('尺寸')
           }
           if (Number.isFinite(Number(v.steps)) && setIn('steps', 'steps', Math.round(Number(v.steps)))) done.push('步数')
@@ -126,7 +132,7 @@ export function createWorkflowRoutes({
           logger.info?.('dsh-tavern-image: 改了工作流《' + (raw.name ?? file) + '》的 ' + done.join('、'))
           config.workflows = await scanWorkflows(WORKFLOW_DIR, config)
           await loadAllWorkflows()
-          return ok({ changed: done, values })
+          return ok({ changed: done, values, revision: workflowRevision(raw) })
         }
         ok({ values })
       })
@@ -166,8 +172,14 @@ export function createWorkflowRoutes({
       if (norm.outputNode && norm.prompt[norm.outputNode] && !outputs.some(item => item.id === norm.outputNode)) {
         outputs.push({ id: norm.outputNode, label: norm.prompt[norm.outputNode].class_type })
       }
-      if (body.preview === true) return ok({ name: norm.name, nodes: Object.keys(norm.prompt).length, bindings: withComfyPromptMarkers(norm).bindings, outputs, outputNode: norm.outputNode, hasImageInput: comfyWorkflowFields(norm).some(field => field.image) })
-      if (body.outputNode !== undefined) {
+      if (src.bindings) norm.bindings = completeWorkflowBindings(norm)
+      if (body.preview === true) {
+        const mapping = workflowMapping(norm, comfyWorkflowFields(norm))
+        return ok({ name: norm.name, nodes: Object.keys(norm.prompt).length, bindings: mapping.bindings,
+          outputs, outputNode: norm.outputNode, mapping, hasImageInput: mapping.hasImageInput })
+      }
+      if (body.mapping) applyWorkflowMapping(norm, body.mapping)
+      if (body.outputNode !== undefined && body.outputNode !== norm.outputNode) {
         if (!outputs.some(item => item.id === String(body.outputNode))) throw new Error('请选择可用的图片输出节点')
         norm.outputNode = String(body.outputNode)
       }
@@ -244,8 +256,7 @@ export function createWorkflowRoutes({
           if (discovery.recognized) {
             raw.nodeSchemas = { ...raw.nodeSchemas, ...schemas }
             const detected = detectWorkflow(raw.prompt, raw.nodeSchemas)
-            raw.bindings = { ...detected.bindings, ...raw.bindings }
-            for (const role of ['positive', 'negative', 'seed', 'size', 'steps', 'cfg', 'loras']) if (!raw.bindings[role]?.length && detected.bindings[role]?.length) raw.bindings[role] = detected.bindings[role]
+            raw.bindings = completeWorkflowBindings(raw, detected.bindings)
             if (!raw.outputNode) raw.outputNode = detected.outputNode
           }
         }
@@ -268,6 +279,10 @@ export function createWorkflowRoutes({
             }
           }
           raw.bindings ??= {}
+          if (body.patch.mapping) {
+            raw.bindings = completeWorkflowBindings(raw)
+            applyWorkflowMapping(raw, body.patch.mapping)
+          }
           raw.bindings.loras = scanWorkflowLoras(raw.prompt, raw.bindings.loras)
           const swaps = body.patch.loraSwaps ?? (body.patch.loraSwap ? [body.patch.loraSwap] : [])
           const pairs = loraOrderPairs(raw.prompt, raw.bindings.loras)
@@ -295,9 +310,10 @@ export function createWorkflowRoutes({
           await writeJsonAtomic(path, raw)
           await loadAllWorkflows()
         }
-        const workflow = withComfyPromptMarkers(raw)
+        const workflow = withComfyPromptMarkers({ ...raw, bindings: completeWorkflowBindings(raw) })
         workflow.bindings.loras = scanWorkflowLoras(raw.prompt, raw.bindings?.loras)
-        ok({ workflow, revision: workflowRevision(raw), fields: comfyWorkflowFields(raw), discovery, loraOrderPairs: loraOrderPairs(raw.prompt, workflow.bindings.loras) })
+        const fields = comfyWorkflowFields(raw)
+        ok({ workflow, revision: workflowRevision(raw), fields, mapping: workflowMapping(workflow, fields), discovery, loraOrderPairs: loraOrderPairs(raw.prompt, workflow.bindings.loras) })
       })
     }),
 

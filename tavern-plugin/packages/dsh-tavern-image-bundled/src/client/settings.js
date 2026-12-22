@@ -105,6 +105,75 @@
       }
     }
 
+    const mappingLabels = { positive: '正面提示词', negative: '负面提示词', seed: '种子', width: '宽度', height: '高度',
+      steps: '步数', cfg: 'CFG', guidance: 'Guidance', model: '底模' }
+
+    function WorkflowMapping({ value, update, saveMapping, disabled }) {
+      const { mapping, draft = {} } = value
+      const [query, setQuery] = React.useState('')
+      const [open, setOpen] = React.useState(!saveMapping && (!value.outputNode || !mapping.bindings.positive?.length))
+      const [saving, setSaving] = React.useState(false)
+      const [error, setError] = React.useState('')
+      const bindings = { ...mapping.bindings, ...draft }
+      const keyOf = item => JSON.stringify([String(item.node), item.input])
+      const options = React.useMemo(() => new Map(mapping.options.map(field => [keyOf(field), field])), [mapping])
+      const filter = query.trim().toLowerCase()
+      const matches = field => [field.node, field.title, field.classType, field.input, field.preview].join(' ').toLowerCase().includes(filter)
+      const change = patch => {
+        setError('')
+        update(current => ({ ...current, draft: { ...current.draft, ...patch } }))
+      }
+      const valid = (bindings.positive?.length || mapping.hasImageInput) && (draft.outputNode || value.outputNode)
+      const dirty = Object.keys(draft).length > 0
+      async function commit() {
+        setSaving(true)
+        try { await saveMapping(draft) }
+        catch (e) { setError(e.message || String(e)) }
+        finally { setSaving(false) }
+      }
+      function roleRow([role, label]) {
+        const items = bindings[role] || []
+        const locked = mapping.markers[role]?.length
+        const numeric = !['positive', 'negative', 'model'].includes(role)
+        const selected = new Set(items.map(keyOf))
+        const choices = mapping.options.filter(field => field.numeric === numeric && !selected.has(keyOf(field)) && (!filter || matches(field)))
+        const describe = field => '#' + field.node + ' · ' + field.title + ' · ' + field.input + '  ' + field.preview
+        return h('div', { key: role, style: { display: 'grid', gap: 4, minWidth: 0 } },
+          h('strong', null, label),
+          items.map((item, index) => {
+            const field = options.get(keyOf(item))
+            return h('div', { key: keyOf(item), style: { display: 'flex', alignItems: 'center', gap: 6 } },
+              h('span', { style: { flex: 1, overflowWrap: 'anywhere' } }, field ? describe(field) : '#' + item.node + ' · ' + item.input),
+              locked ? h('small', null, '占位符') : h('button', { type: 'button', 'aria-label': '移除' + label + ' ' + item.node + '.' + item.input,
+                onClick: () => change({ [role]: items.filter((_, i) => i !== index) }) }, '移除'))
+          }),
+          locked ? null : h('select', { style: { ...S.input, width: '100%', minWidth: 0 }, value: '', 'aria-label': '添加' + label + '映射',
+            disabled: !choices.length, onChange: event => {
+              const { node, input } = options.get(event.target.value)
+              change({ [role]: [...items, { node, input }] })
+            } },
+            h('option', { value: '' }, choices.length ? '选择节点和输入字段…' : '没有其他匹配字段'),
+            choices.map(field => h('option', { key: keyOf(field), value: keyOf(field) }, describe(field)))))
+      }
+      return h('details', { className: 'dti-setting-section', open, onToggle: event => setOpen(event.currentTarget.open) },
+        settingSummary('手动映射', dirty ? '待保存' : ''),
+        open ? h('fieldset', { disabled: disabled || saving, style: { display: 'grid', minWidth: 0, gap: 12, border: 0, padding: 8 } },
+          h('small', null, '移除误选的字段后再添加。可将同一参数写入多个节点。连线请选上游字段，占位符请在节点图中修改。'),
+          promptField('图片输出节点', h('select', { style: { ...S.input, width: '100%' }, value: draft.outputNode || value.outputNode || '',
+            onChange: event => change({ outputNode: event.target.value }) },
+            h('option', { value: '', disabled: true }, '选择返回图片的节点'),
+            mapping.outputs.map(item => h('option', { key: item.id, value: item.id }, '#' + item.id + ' · ' + item.label)))),
+          h('input', { type: 'search', style: { ...S.input, minWidth: 0 }, placeholder: '搜索节点编号、名称、字段或内容', value: query,
+            onChange: event => setQuery(event.target.value) }),
+          h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 12, alignItems: 'start' } },
+            Object.entries(mappingLabels).map(roleRow)),
+          !valid ? h('small', null, '请选择图片输出节点，并映射正面提示词或提供图片输入。') : null,
+          error ? h('div', { role: 'alert' }, error) : null,
+          h('div', { style: S.row },
+            saveMapping ? h('button', { type: 'button', className: 'dti-primary', disabled: !dirty || !valid, onClick: commit }, saving ? '保存中…' : '保存映射') : null,
+            h('button', { type: 'button', disabled: !dirty, onClick: () => { update(current => ({ ...current, draft: {} })); setError('') } }, '撤销更改'))) : null)
+    }
+
     function SettingsPanel() {
       const [data, setDataState] = React.useState(null)
       const promptDefinitions = React.useMemo(() => ({
@@ -1882,13 +1951,16 @@
         // 判定"读到的详情是不是当前这张"：file 或 id 任一匹配即可（file 由前端补进来）
         const detail = (wfDetail && (String(wfDetail.file ?? '') === String(wfOpen) || String(wfDetail.__id ?? '') === String(wfOpen))) ? wfDetail : null
 
+        const mappingDirty = Object.keys(detail?.draft || {}).length > 0
+        const sizeNodeCount = new Set((detail?.bindings?.size || []).map(item => item.node)).size
+
         async function openWorkflow(file, force = false) {
           if (!force && wfOpen === file) { setWfOpen(''); setWfDetail(null); return }
           setWfOpen(file); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
           try {
             const r = await post('/workflow-bindings', { file })
             if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.f0a9e088", { p0: r?.error || '' }) : ('读失败：' + (r?.error || '')))); return }
-            setWfDetail({ ...r.workflow, file, fields: r.fields || [], loraOrderPairs: r.loraOrderPairs || [] })
+            setWfDetail({ ...r.workflow, file, mapping: r.mapping, revision: r.revision, fields: r.fields || [], loraOrderPairs: r.loraOrderPairs || [] })
             setWfNote('')
             const baseName = String(file).split(/[\\/]/).pop()
             try {
@@ -1907,7 +1979,8 @@
             loras: (current.bindings?.loras || []).map(item => imageLoraKey(item) === key ? { ...item, ...patch } : item) } })
           const write = async () => {
             try {
-              await post('/workflow-bindings', { file, patch: { loras: [{ node: lora.node, slot: lora.slot, ...patch }] } })
+              const result = await post('/workflow-bindings', { file, patch: { loras: [{ node: lora.node, slot: lora.slot, ...patch }] } })
+              setWfDetail(current => current?.file === file ? { ...current, revision: result.revision } : current)
               setWfNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
             } catch (error) {
               setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62647596", { p0: error?.message ?? error }) : ('LoRA 保存失败：' + (error?.message ?? error))))
@@ -1927,7 +2000,7 @@
           const write = async () => {
             try {
               const result = await post('/workflow-bindings', { file, patch: { loraSwaps: swaps } })
-              setWfDetail(current => current?.file !== file ? current : { ...result.workflow, file, loraOrderPairs: result.loraOrderPairs })
+              setWfDetail(current => current?.file !== file ? current : { ...current, ...result.workflow, file, mapping: result.mapping, revision: result.revision, loraOrderPairs: result.loraOrderPairs })
               setWfNote((globalThis.__dshTavernT?.("imageSettings.d1ca8dc6") ?? "已调整 LoRA 顺序"))
             } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.11e4629d", { p0: error?.message ?? error }) : ('排序失败：' + (error?.message ?? error)))); return false }
           }
@@ -1951,6 +2024,7 @@
           try {
             const r = await post('/workflow-values', { file: v.__file, values: payload })
             if (!r?.ok) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: r?.error || '' }) : ('保存失败：' + (r?.error || '')))); return }
+            setWfDetail(current => current?.file === detail?.file ? { ...current, revision: r.revision } : current)
             setWfValues(current => current === v ? { ...current, widthEdited: false, heightEdited: false } : current)
             setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1389ed8b", { p0: (r.changed || []).join('、') }) : ('✓ 已保存（' + (r.changed || []).join('、') + '）')))
             if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageSettings.d50b81db") ?? "工作流参数已保存"))
@@ -2006,11 +2080,23 @@
           finally { setWfImportBusy(false) }
         }
 
+        async function saveMapping(mapping) {
+          const result = await post('/workflow-bindings', { file: detail.file, revision: detail.revision, patch: { mapping } })
+          if (!result?.ok) throw new Error(result?.error || '保存映射失败')
+          await openWorkflow(detail.file, true)
+          const state = await jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' })
+          if (state) receiveState(state)
+          setWfNote('映射已保存')
+        }
+        const importOutput = wfImportPreview?.draft?.outputNode || wfImportPreview?.outputNode
+        const importBindings = { ...wfImportPreview?.bindings, ...wfImportPreview?.draft }
+        const importDimensions = wfImportPreview?.mapping ? ['width', 'height'] : ['size']
         async function doImport() {
-          if (wfImportBusy || !wfImportPreview?.outputNode) return
+          if (wfImportBusy || !importOutput) return
           setWfImportBusy(true)
           try {
-            const r = await post('/workflow-import', { workflow: wfImportPreview.payload, name: wfImportPreview.name, outputNode: wfImportPreview.outputNode })
+            const r = await post('/workflow-import', { workflow: wfImportPreview.payload, name: wfImportPreview.name, outputNode: importOutput,
+              ...(wfImportPreview.draft ? { mapping: wfImportPreview.draft } : {}) })
             setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.175217e3", { p0: r.name }) : ('已导入《' + r.name + '》')))
             setWfImportOpen(false); setWfPaste(''); setWfImportPreview(null)
             const state = await jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' }).catch(() => null)
@@ -2057,15 +2143,16 @@
               promptField((globalThis.__dshTavernT?.("imageSettings.2c447fbe") ?? "工作流名称"), h('input', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.2c447fbe") ?? "工作流名称"), value: wfImportPreview.name,
                 maxLength: 80, disabled: wfImportBusy, onChange: event => setWfImportPreview(value => ({ ...value, name: event.target.value })) })),
               h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.d82a7c54", { p0: wfImportPreview.nodes }) : (wfImportPreview.nodes + ' 个节点'))),
-              h('dl', null, [['positive', (globalThis.__dshTavernT?.("common.70c21950") ?? "正面")], ['negative', (globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")], ['size', (globalThis.__dshTavernT?.("imageSettings.94a6711f") ?? "尺寸")], ['seed', (globalThis.__dshTavernT?.("common.49e80966") ?? "种子")], ['loras', 'LoRA']].map(([key, label]) =>
+              h('dl', null, [['positive', (globalThis.__dshTavernT?.("common.70c21950") ?? "正面")], ['negative', (globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")], ...importDimensions.map(axis => [axis, mappingLabels[axis] || '尺寸']), ['seed', (globalThis.__dshTavernT?.("common.49e80966") ?? "种子")], ['loras', 'LoRA']].map(([key, label]) =>
                 h('div', { key, style: S.row }, h('dt', null, label),
-                  h('dd', { style: { margin: 0 } }, (wfImportPreview.bindings?.[key] || []).map(item => item.node + ' · ' + (item.name || item.input)).join('、') || (globalThis.__dshTavernT?.("imageSettings.face982a") ?? "未识别"))))),
+                  h('dd', { style: { margin: 0 } }, (importBindings[key] || []).map(item => item.node + ' · ' + (item.name || item.input)).join('、') || (globalThis.__dshTavernT?.("imageSettings.face982a") ?? "未识别"))))),
+              wfImportPreview.mapping ? h(WorkflowMapping, { value: wfImportPreview, update: setWfImportPreview, disabled: wfImportBusy }) :
               promptField((globalThis.__dshTavernT?.("imageSettings.96fd5142") ?? "图片输出节点"), h('select', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.96fd5142") ?? "图片输出节点"), value: wfImportPreview.outputNode || '',
                 onChange: event => setWfImportPreview(value => ({ ...value, outputNode: event.target.value })) },
                 h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.57b62ee1") ?? "选择输出节点")),
                 wfImportPreview.outputs?.map(item => h('option', { key: item.id, value: item.id }, item.id + ' · ' + item.label)))),
-              h('button', { type: 'button', style: S.tab(true), disabled: wfImportBusy || !wfImportPreview.outputNode ||
-                (!wfImportPreview.bindings?.positive?.length && !wfImportPreview.hasImageInput), onClick: doImport }, (globalThis.__dshTavernT?.("transfer.de6433b7") ?? "确认导入"))) : null,
+              h('button', { type: 'button', style: S.tab(true), disabled: wfImportBusy || !importOutput ||
+                (!importBindings.positive?.length && !wfImportPreview.hasImageInput), onClick: doImport }, (globalThis.__dshTavernT?.("transfer.de6433b7") ?? "确认导入"))) : null,
           ) : null,
 
           h('div', { className: 'dti-workflow-list' },
@@ -2083,7 +2170,7 @@
                 isOpen ? h('div', { className: 'dti-setting-body' },
                   h('div', { className: 'dti-workflow-row-actions' },
                     h('button', { type: 'button', className: 'dti-primary', onClick: () => setWfGraphFile(wf.file) }, (globalThis.__dshTavernT?.("imageSettings.38eb9bc2") ?? "打开节点图")),
-                    detail ? h('button', { type: 'button', onClick: () => testWorkflow(wf) }, (globalThis.__dshTavernT?.("imageSettings.084b5dd1") ?? "试跑一张")) : null,
+                    detail ? h('button', { type: 'button', disabled: mappingDirty, title: mappingDirty ? '请先保存或撤销映射' : undefined, onClick: () => testWorkflow(wf) }, (globalThis.__dshTavernT?.("imageSettings.084b5dd1") ?? "试跑一张")) : null,
                     wfTestNote ? h('span', { role: 'status', className: 'dti-status-chip',
                       'data-tone': /✗/.test(wfTestNote) ? 'error' : /✓/.test(wfTestNote) ? 'success' : 'neutral' }, wfTestNote) : null),
                   h('div', { className: 'dti-workflow-row-actions dti-workflow-manage', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.6814f0d2") ?? "管理工作流") },
@@ -2114,8 +2201,9 @@
                       h('span', null, (globalThis.__dshTavernT?.("imageSettings.561a750c") ?? "输出节点 ") + (detail.outputNode || (globalThis.__dshTavernT?.("common.8c577dc7") ?? "未指定"))),
                       h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.7bde35b9", { p0: detail.bindings?.positive?.length ?? 0 }) : ('正面 ' + (detail.bindings?.positive?.length ?? 0)))),
                       h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.d2009d9c", { p0: detail.bindings?.negative?.length ?? 0 }) : ('负面 ' + (detail.bindings?.negative?.length ?? 0)))),
-                      h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.426b1578", { p0: detail.bindings?.size?.length ?? 0 }) : ('尺寸 ' + (detail.bindings?.size?.length ?? 0)))),
+                      h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.426b1578", { p0: sizeNodeCount }) : ('尺寸 ' + sizeNodeCount))),
                       h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.3f7d832e", { p0: detail.bindings?.steps?.length ?? 0 }) : ('步数 ' + (detail.bindings?.steps?.length ?? 0))))),
+                    detail.mapping ? h(WorkflowMapping, { key: detail.file, value: detail, update: setWfDetail, saveMapping }) : null,
                     workflowParameters(detail)),
 
                 ) : null,

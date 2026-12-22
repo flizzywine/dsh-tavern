@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import { limitConcurrency } from './concurrency.js'
-import { comfyWorkflowFields, withComfyPromptMarkers } from './comfy-inputs.js'
+import { comfyFieldKey, comfyPromptMarkers, comfyWorkflowFields, withComfyPromptMarkers } from './comfy-inputs.js'
 import { workflowRevision } from './workflow-graph.js'
 import { scanWorkflowLoras } from './comfy-lora.js'
 
@@ -99,10 +99,10 @@ export function detectWorkflow(nodes, nodeSchemas = {}) {
       const targets = srcId && nodes[srcId] ? resolveTextTargets(srcId) : []
       bind[role].push(...targets)
     }
-    if (typeof inp.noise_seed === 'number' || 'noise_seed' in inp) bind.seed.push({ node: id, input: 'noise_seed' })
-    if (typeof inp.seed === 'number' || 'seed' in inp) bind.seed.push({ node: id, input: 'seed' })
-    if ('steps' in inp) bind.steps.push({ node: id, input: 'steps' })
-    if ('cfg' in inp) bind.cfg.push({ node: id, input: 'cfg' })
+    if (typeof inp.noise_seed === 'number') bind.seed.push({ node: id, input: 'noise_seed' })
+    if (typeof inp.seed === 'number') bind.seed.push({ node: id, input: 'seed' })
+    if (typeof inp.steps === 'number') bind.steps.push({ node: id, input: 'steps' })
+    if (typeof inp.cfg === 'number') bind.cfg.push({ node: id, input: 'cfg' })
     if ('sampler_name' in inp || 'scheduler' in inp) bind.sampler.push({ node: id })
   }
 
@@ -195,6 +195,7 @@ export function normalizeWorkflow(raw, fallbackName) {
       format: 'dsh-tavern-image-v1',
       name: String(raw.name ?? fallbackName ?? '导入的工作流'),
       prompt: raw.prompt,
+      ...(Array.isArray(raw.manualBindings) ? { manualBindings: raw.manualBindings } : {}),
       outputNode: String(raw.outputNode ?? ''),
       nodeSchemas: raw.nodeSchemas,
       ...(typeof raw.dynamicImages === 'boolean' ? { dynamicImages: raw.dynamicImages } : {}),
@@ -224,6 +225,91 @@ export function normalizeWorkflow(raw, fallbackName) {
   }
 }
 
+// Older workflows bind both dimensions by node. Custom nodes may expose each axis separately.
+export function sizeFields(bindings) {
+  if (!Array.isArray(bindings)) return []
+  return bindings.flatMap(item => item.axis ? [item] : ['width', 'height'].map(axis => ({ node: String(item.node), input: axis, axis })))
+}
+
+const mappingRoles = ['positive', 'negative', 'seed', 'steps', 'cfg', 'guidance', 'model', 'width', 'height']
+
+// The editor and compiler must see the same defaults for older files with partial bindings.
+export function completeWorkflowBindings(raw, detected = detectWorkflow(raw.prompt, raw.nodeSchemas).bindings) {
+  const bindings = { ...raw.bindings }
+  const reserved = new Set()
+  for (const role of raw.manualBindings || []) {
+    const items = role === 'size' ? sizeFields(bindings.size) : bindings[role]
+    if (Array.isArray(items)) for (const item of items) reserved.add(comfyFieldKey(item))
+  }
+  for (const [role, items] of Object.entries(detected)) {
+    if (bindings[role]?.length || raw.manualBindings?.includes(role)) continue
+    bindings[role] = items.filter(item => !reserved.has(comfyFieldKey(item)))
+  }
+  return bindings
+}
+
+export function workflowMapping(raw, fields) {
+  const bindings = { ...raw.bindings }
+  const targets = sizeFields(bindings.size)
+  const markers = comfyPromptMarkers(raw.prompt)
+  for (const role of ['positive', 'negative']) if (markers[role].length) bindings[role] = markers[role]
+  const options = []
+  for (const field of fields) {
+    if (!field.editable || field.image) continue
+    const value = raw.prompt[field.node].inputs[field.input]
+    if (!['string', 'number'].includes(typeof value)) continue
+    options.push({ node: field.node, input: field.input, title: field.title, classType: field.classType,
+      numeric: typeof value === 'number', preview: String(value).slice(0, 56).replace(/\s+/g, ' ') })
+  }
+  const outputs = Object.entries(raw.prompt)
+    .filter(([id, node]) => id === raw.outputNode || raw.nodeSchemas?.[node.class_type]?.outputNode !== false
+      || /SaveImage|PreviewImage/i.test(node.class_type))
+    .map(([id, node]) => ({ id, label: node._meta?.title || node.class_type }))
+  return { options, outputs, markers, hasImageInput: fields.some(field => field.image),
+    bindings: { ...bindings, ...Object.fromEntries(['width', 'height'].map(axis =>
+      [axis, targets.filter(item => item.axis === axis).map(({ node, input }) => ({ node, input }))])) } }
+}
+
+export function applyWorkflowMapping(raw, patch) {
+  const mapping = workflowMapping(raw, comfyWorkflowFields(raw))
+  const options = new Map(mapping.options.map(field => [comfyFieldKey(field), field]))
+  const manual = new Set(raw.manualBindings || [])
+  const assigned = new Map()
+  for (const role of mappingRoles) {
+    const changed = Object.hasOwn(patch, role)
+    const items = changed ? patch[role] : mapping.bindings[role] || []
+    if (!Array.isArray(items)) throw new Error('映射必须为字段列表')
+    if (changed && mapping.markers[role]?.length) throw new Error('请先在节点图中移除对应的提示词占位符')
+    const selected = []
+    for (const item of items) {
+      const key = comfyFieldKey(item)
+      const field = options.get(key)
+      const previous = assigned.get(key)
+      if (previous && (changed || Object.hasOwn(patch, previous))) throw new Error('字段重复映射：' + item.node + '.' + item.input)
+      assigned.set(key, role)
+      if (!changed) continue
+      const numeric = !['positive', 'negative', 'model'].includes(role)
+      if (!field || field.numeric !== numeric) throw new Error('请选择类型匹配的上游字段，不能覆盖节点连线')
+      selected.push({ node: field.node, input: field.input })
+    }
+    if (!changed) continue
+    mapping.bindings[role] = selected
+    if (role === 'width' || role === 'height') continue
+    raw.bindings[role] = selected
+    manual.add(role)
+  }
+  if (patch.width || patch.height) {
+    raw.bindings.size = ['width', 'height'].flatMap(axis => mapping.bindings[axis].map(item => ({ ...item, axis })))
+    manual.add('size')
+  }
+  if (patch.outputNode !== undefined) {
+    if (!mapping.outputs.some(item => item.id === patch.outputNode)) throw new Error('请选择存在的图片输出节点')
+    raw.outputNode = String(patch.outputNode)
+  }
+  if (!mapping.bindings.positive?.length && !mapping.hasImageInput) throw new Error('请映射正面提示词或使用带图片输入的工作流')
+  raw.manualBindings = [...manual]
+}
+
 function workflowSummary(raw) {
   const nodes = Object.values(raw?.prompt ?? {})
   const pick = (types, keys) => {
@@ -233,17 +319,18 @@ function workflowSummary(raw) {
     }
     return ''
   }
-  const sizeNode = nodes.find(node => typeof node.inputs?.width === 'number' && typeof node.inputs?.height === 'number')
+  const dimensions = {}
+  for (const { node, input, axis } of sizeFields(raw.bindings.size)) dimensions[axis] ??= raw.prompt[node]?.inputs?.[input]
   const peek = arr => {
     const it = Array.isArray(arr) ? arr[0] : null
     return it ? String(raw?.prompt?.[it.node]?.inputs?.[it.input || 'text'] ?? '').replace(/\s+/g, ' ').slice(0, 60) : ''
   }
   return {
     positivePeek: peek(raw?.bindings?.positive), negativePeek: peek(raw?.bindings?.negative),
-    model: pick(['UNETLoader', 'CheckpointLoaderSimple', 'AnimaBoosterLoader'], ['unet_name', 'ckpt_name', 'model_name']),
+    model: peek(raw.bindings.model) || pick(['UNETLoader', 'CheckpointLoaderSimple', 'AnimaBoosterLoader'], ['unet_name', 'ckpt_name', 'model_name']),
     clip: pick(['CLIPLoader', 'DualCLIPLoader'], ['clip_name', 'clip_name1']),
     loras: nodes.filter(node => node.class_type === 'LoraLoader').map(node => node.inputs?.lora_name).filter(Boolean),
-    base: sizeNode ? `${sizeNode.inputs.width}x${sizeNode.inputs.height}` : '',
+    base: dimensions.width && dimensions.height ? `${dimensions.width}x${dimensions.height}` : '',
     nodeCount: nodes.length,
   }
 }
@@ -300,19 +387,12 @@ async function loadWorkflow(entry, readWorkflow) {
     // 补全 bindings：老格式的工作流只绑了正负面，尺寸/步数/CFG/底模/LoRA 都要能读能改。
     // 用自动识别补齐缺的那几类，已有的不动（尊重手工设置）。
     try {
-      const auto = detectWorkflow(raw.prompt, raw.nodeSchemas).bindings
-      const b = Object.assign({}, raw.bindings)
-      for (const key of ['positive', 'negative', 'seed', 'batch', 'size', 'steps', 'cfg', 'model', 'loras']) {
-        const has = Array.isArray(b[key]) ? b[key].length : 0
-        const got = Array.isArray(auto[key]) ? auto[key].length : 0
-        if (!has && got) b[key] = auto[key]
-      }
-      raw.bindings = b
+      raw.bindings = completeWorkflowBindings(raw)
     } catch { /* 补不了就算了，用原来的 */ }
     raw = withComfyPromptMarkers(raw)
     if (!(raw.bindings?.positive ?? []).length && !comfyWorkflowFields(raw).some(field => field.image)) throw new Error('没有提示词映射或图片输入，无法生成图片')
     return {
-      ...metadata, prompt: raw.prompt, nodeSchemas: raw.nodeSchemas, dynamicImages: raw.dynamicImages,
+      ...metadata, prompt: raw.prompt, manualBindings: raw.manualBindings, nodeSchemas: raw.nodeSchemas, dynamicImages: raw.dynamicImages,
       bindings: raw.bindings ?? {}, outputNode: raw.outputNode, digest: raw.digest ?? '',
       summary: workflowSummary(raw), revision: workflowRevision(raw), error: null,
     }
