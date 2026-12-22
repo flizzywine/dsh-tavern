@@ -44,6 +44,43 @@ function isAllowedBackgroundSection(section, allowedToolNames) {
   return false
 }
 
+function isAllowedBackgroundContext(entry) {
+  const name = str(entry?.name)
+  return Boolean(name) && /^tavern(?:-plugin)?:/.test(name)
+}
+
+function stripDisallowedBackgroundSystemSections(message) {
+  if (message?.role !== 'system' || !Array.isArray(message?.source?.sections) || message.source.sections.length === 0) {
+    return message
+  }
+  const sections = message.source.sections
+  const kept = sections.filter(section => {
+    const name = str(section?.name)
+    return name === 'deployment:persona' || /^tavern(?:-plugin)?:/.test(name) || name.startsWith('tool:')
+  })
+  if (kept.length === sections.length) return message
+  if (kept.length === 0) return null
+  const text = kept.map(section => str(section?.text)).filter(Boolean).join('\n\n')
+  if (!text) return null
+  return {
+    ...message,
+    source: { ...message.source, sections: kept },
+    content: [{ type: 'text', text }]
+  }
+}
+
+function filterBackgroundMessages(messages, input) {
+  const result = []
+  let changed = false
+  for (const message of messages) {
+    if (!isAllowedBackgroundMessage(message, input)) { changed = true; continue }
+    const cleaned = stripDisallowedBackgroundSystemSections(message)
+    if (cleaned !== message) changed = true
+    if (cleaned) result.push(cleaned)
+  }
+  return changed ? result : messages
+}
+
 function isAllowedBackgroundMessage(message, input) {
   if (!message || typeof message !== 'object') return false
   const role = message.role
@@ -494,6 +531,9 @@ export function createBackgroundAgentTask(options) {
       childCtx.on('system-prompt/assemble', async function (_assembly, context, next) {
         return hostTools.assemble(await next(), context, async (assembly, tools) => {
           if (tools) assembly.tools = tools
+          if (Array.isArray(assembly.contexts)) {
+            assembly.contexts = assembly.contexts.filter(isAllowedBackgroundContext)
+          }
           if (director && !usesSharedBackgroundContext(state.input)) {
             assembly.sections = (assembly.sections || []).filter(section => isAllowedBackgroundSection(section, null))
             return markTavernSectionsLiteral(assembly)
@@ -519,7 +559,7 @@ export function createBackgroundAgentTask(options) {
           if (!ownsPrefix(input)) prependSystemInstruction(assembly, options.systemAppend?.(input?.sessionId))
           return markTavernSectionsLiteral(assembly)
         })
-      })
+      }, { prepend: true })
       state.refreshConfiguredTools = function () {
         if (director || ownsPrefix(state.input) || state.stableToolDisposers) return
         // Reuse the built-in registrations. Assembly only exposes tools the task can use.
@@ -545,13 +585,13 @@ export function createBackgroundAgentTask(options) {
       }
       state.refreshConfiguredTools()
       // Enforce message allowlist at the LLM boundary as well so resumed resident background
-      // sessions drop any legacy host-injected reminders (e.g., PTC notices from earlier runs).
+      // sessions drop any legacy host-injected reminders (e.g., PTC notices or working-directory contexts).
       childCtx.on('llm/stream', function (request, next) {
         if (request?.sessionId === state.session?.id) {
           if (director) assertDirectorToolSurface(state.input, request.tools, state.directorTools)
           if (request.purpose === undefined && Array.isArray(request.messages) && !requestHandledBy(request, BACKGROUND_CONTEXT_POLICY)) {
-            const allowed = request.messages.filter(message => isAllowedBackgroundMessage(message, state.input))
-            if (allowed.length !== request.messages.length) {
+            const allowed = filterBackgroundMessages(request.messages, state.input)
+            if (allowed !== request.messages) {
               return childCtx.llm.stream(markRequestHandled({ ...request, messages: allowed }, BACKGROUND_CONTEXT_POLICY))
             }
           }

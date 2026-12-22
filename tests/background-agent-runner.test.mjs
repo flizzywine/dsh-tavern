@@ -155,7 +155,7 @@ test('后台 Agent 白名单防御 DSH 宿主注入（PTC/CUA/未来未知插件
     assert.equal(typeof assembleHook, 'function')
     assert.equal(typeof llmStreamHook, 'function')
 
-    // 1. system-prompt/assemble 白名单：拦掉 PTC/CUA/未来未知宿主段，保留 deployment:persona 与 tavern:*
+    // 1. system-prompt/assemble 白名单：拦掉 PTC/CUA/working-directory:current/未来未知宿主段，保留 deployment:persona 与 tavern:*
     const assembled = await assembleHook({}, {}, async () => ({
       sections: [
         { name: 'deployment:persona', text: '后台系统提示' },
@@ -165,9 +165,14 @@ test('后台 Agent 白名单防御 DSH 宿主注入（PTC/CUA/未来未知插件
         { name: 'future-dsh-feature:guide', text: 'Some future DSH feature prompt' },
         { name: 'tool:cua_run_code', text: 'CUA tool prompt' }
       ],
+      contexts: [
+        { name: 'working-directory:current', text: 'Current working directory: "/tmp/resources".' },
+        { name: 'tavern:custom-context', text: '酒馆自定义上下文' }
+      ],
       tools: [{ name: 'cua_run_code' }]
     }))
     assert.deepEqual(assembled.sections.map(s => s.name), ['deployment:persona', 'tavern:system-append'])
+    assert.deepEqual(assembled.contexts.map(c => c.name), ['tavern:custom-context'])
     assert.deepEqual(assembled.tools, [])
 
     // 2. agent/pre-step 白名单：拦掉 PTC reminder、未知宿主 user/developer 注入，保留酒馆任务与玩家消息
@@ -195,9 +200,17 @@ test('后台 Agent 白名单防御 DSH 宿主注入（PTC/CUA/未来未知插件
     }))
     assert.deepEqual(filtered.messages, [tavernTask])
 
-    // 3. llm/stream 模型边界兜底：旧常驻后台会话里已残留的 PTC reminder 同样会被剥离
+    // 3. llm/stream 模型边界兜底：旧常驻后台会话里已残留的 PTC reminder 与 working-directory:current 快照同样会被剥离
+    const legacyWorkingDirSnapshot = {
+      role: 'system',
+      source: {
+        kind: 'system-prompt',
+        sections: [{ name: 'working-directory:current', text: 'Current working directory: "/tmp/resources".' }]
+      },
+      content: [{ type: 'text', text: 'Current working directory: "/tmp/resources".' }]
+    }
     forwardedRequest = null
-    await llmStreamHook({ sessionId: session.id, messages: [ptcReminder, unknownHostInjection, tavernTask] }, () => {})
+    await llmStreamHook({ sessionId: session.id, messages: [legacyWorkingDirSnapshot, ptcReminder, unknownHostInjection, tavernTask] }, () => {})
     assert.deepEqual(forwardedRequest?.messages, [tavernTask])
   } finally { await runner.dispose() }
 })
