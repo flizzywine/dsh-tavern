@@ -284,7 +284,7 @@ ComfyUI 能提供采样步数时，正文插图卡和舞台会显示当前进度
 | ComfyUI | API 格式工作流，支持 Bearer / Basic 鉴权 |
 | NovelAI / 同协议第三方 | NovelAI 生图协议 |
 | OpenAI / Images 兼容中转 | Images 接口，可处理 Base64 和图片 URL 返回 |
-| Google Gemini 原生 | 原生 `generateContent` 图片响应 |
+| Google Gemini 原生 | 默认使用 `generateContent`，也可选择 Google Gemini · Interactions |
 | Banana / Gemini 聊天兼容中转 | `chat/completions` 中的图片内容或链接 |
 | Grok Images | xAI 图片接口 |
 | Seedream / 火山方舟 | Ark 图片接口 |
@@ -293,6 +293,8 @@ ComfyUI 能提供采样步数时，正文插图卡和舞台会显示当前进度
 | DSH AGY / Antigravity | 通过本机 `dsh-agy-image` 生图，支持多张参考图和自动匹配画幅 |
 | SD WebUI / Forge | `sdapi/v1/txt2img` |
 | 自定义 API | 选择 OpenAI Images、Gemini、Gemini Chat、AtlasCloud 原生异步接口、Seedream、Grok、Qwen、Anima、SD WebUI 或 NovelAI 协议 |
+
+新增「Google Gemini 原生」或「Google Gemini · Interactions」渠道时，插件默认填入 `gemini-nano-banana-3`。已有渠道继续使用保存的模型 ID。要切换模型，请在该渠道中修改「模型」，再点「保存并测试连接」。
 
 同一个提供商可以配置多条渠道，分别保存名称、地址、模型和鉴权；自定义 API 渠道可选择受支持的协议，包括 AtlasCloud。可以在自己的服务和不同中转之间切换，无需把原配置删掉再重新填写。复制渠道后，需要给副本填写自己的密钥。
 
