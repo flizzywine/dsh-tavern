@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797944590172,
+  "lastUpdate": 1797945673812,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2106,6 +2106,60 @@ window.BENCHMARK_DATA = {
             "value": 72.68,
             "unit": "MB",
             "extra": "min=69.9, max=73.03, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "73d1f6a0e16f8ce6e8de981b73b2d9e0f2fc810e",
+          "message": "docs(android): 更新原生版 APK 说明到 v3.7-rc5",
+          "timestamp": "2026-12-22T21:14:07+08:00",
+          "tree_id": "ecd45c619f07039900f76317d604faa9abd244fa",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/73d1f6a0e16f8ce6e8de981b73b2d9e0f2fc810e"
+        },
+        "date": 1797945672483,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 508,
+            "unit": "ms",
+            "extra": "min=508, max=576, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 3304,
+            "unit": "ms",
+            "extra": "min=3008, max=3705, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 566,
+            "unit": "ms",
+            "extra": "min=540, max=863, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 71.44,
+            "unit": "MB",
+            "extra": "min=62.84, max=73.7, runs=3"
           }
         ]
       }
