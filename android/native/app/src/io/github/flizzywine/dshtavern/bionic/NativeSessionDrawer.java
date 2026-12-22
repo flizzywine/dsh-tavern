@@ -44,7 +44,7 @@ final class NativeSessionDrawer extends FrameLayout {
     private LinearLayout sheet;
     private NativeSidebar sidebar;
     private View scrim;
-    private TextView heading, full, create, empty, loading, search, settings, models;
+    private TextView heading, full, create, empty, search, settings, models;
     final NativeComposer composer = new NativeComposer(this);
     private DrawerPages pages;
     private boolean navigation, library;
@@ -81,16 +81,6 @@ final class NativeSessionDrawer extends FrameLayout {
     void attach(WebView view) {
         web = view;
         HapticSoundEngine.prepareSelection(getContext());
-        loading = label(16, true);
-        loading.setGravity(Gravity.CENTER);
-        loading.setSingleLine();
-        loading.setEllipsize(TextUtils.TruncateAt.END);
-        loading.setPadding(dp(20), dp(12), dp(20), dp(12));
-        loading.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        loading.setVisibility(INVISIBLE);
-        LayoutParams hint = new LayoutParams(WRAP, WRAP, Gravity.CENTER);
-        hint.setMargins(dp(24), 0, dp(24), 0);
-        addView(loading, hint);
 
         scrim = new View(getContext());
         scrim.setBackgroundColor(0x59000000);
@@ -185,12 +175,6 @@ final class NativeSessionDrawer extends FrameLayout {
         accent = light ? 0xff954526 : 0xffefac90;
         selected = light ? 0x21c27d5d : 0x33d4896c;
         sheet.setBackgroundColor(sidebar.getVisibility() == VISIBLE ? sidebar.background : bg);
-        GradientDrawable hint = new GradientDrawable();
-        hint.setCornerRadius(dp(18));
-        hint.setColor(bg);
-        hint.setStroke(dp(1), selected);
-        loading.setBackground(hint);
-        loading.setTextColor(ink);
         heading.setTextColor(ink);
         empty.setTextColor(muted);
         create.setTextColor(accent);
@@ -340,8 +324,6 @@ final class NativeSessionDrawer extends FrameLayout {
         pages.nav.clear();
         if (!active.equals(row.id)) {
             int request = pending = nextRequest();
-            loading.setText("正在打开  " + row.title);
-            loading.setVisibility(VISIBLE);
             accessibility();
             afterClose = () -> {
                 if (pending != request) return;
@@ -356,7 +338,6 @@ final class NativeSessionDrawer extends FrameLayout {
         removeCallbacks(timeout);
         afterClose = null;
         pending = 0;
-        loading.setVisibility(INVISIBLE);
         if (!ok) {
             Toast.makeText(getContext(), "未能确认会话已打开，请重新选择", Toast.LENGTH_SHORT).show();
             if (collapsed && web.isShown()) settle(true);

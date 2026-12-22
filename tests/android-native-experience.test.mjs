@@ -113,6 +113,7 @@ test('原生会话行按下高亮、松手轻震，侧栏收起提交最后一�
   const select = drawer.slice(drawer.indexOf('void select(Row row)'), drawer.indexOf('private void finish('))
   assert.match(drawer, /shouldDelayChildPressedState\(\) \{ return false;/)
   assert.match(drawer, /cell\.setOnClickListener[\s\S]*cell\.setOnLongClickListener[\s\S]*state_pressed/)
+  assert.doesNotMatch(drawer, /正在打开/, "切换会话时不叠加原生文字提示")
   assert.match(select, /HapticSoundEngine\.sessionSelected\([\s\S]*if \(!active\.equals\(row\.id\)\)/)
   assert.match(select, /afterClose = \(\) -> \{\s*if \(pending != request\) return;[\s\S]*channel\.send\("select", row\.id, request\);\s*\};[\s\S]*settle\(false\)/)
   assert.match(drawer, /if \(progress == 0\) \{\s*flushList\(\);[\s\S]*postOnAnimation\(afterClose\);\s*afterClose = null;/)
