@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { createMvuBackgroundTaskFrame, createMvuSettlementModule, projectMvuBackgroundRequest } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 import { settleToolResults, toolSettlementContext } from '../tavern-plugin/lib/domain/tool-settlement-context.js'
+import { generateSchema } from '../tavern-plugin/lib/domain/mvu-schema.generated.js'
 import { CHECK_BACKFILL, RULES_KEY, backfillRulesCall, rulesPaths, runRulesCall } from '../tavern-plugin/mods/dice/check-tool.js'
 import { compileRulesV2 } from '../tavern-plugin/mods/dice/rules-engine.js'
 import { modTools } from '../tavern-plugin/lib/mod-tools.js'
@@ -47,6 +48,54 @@ function runtime(saved) {
     return { updated: true, validation: request.validate({ before: request.baselineVariables, after }), variables: after }
   } }
 }
+
+test('only scalar leaves declared by the writing tool qualify for missing-key settlement', async () => {
+  const stat_data = { party: { player: { inventory: {} } }, open: {} }
+  const schema = generateSchema(stat_data)
+  schema.properties.open.extensible = true
+  const currentVariables = { stat_data, schema }, original = structuredClone(currentVariables)
+  const replace = (path, value) => ({ op: 'replace', path: '/stat_data/' + path, value })
+  const owns = ['flag', 'party/*/rank', 'party/*/inventory', 'open/name', 'absent/score', 'object', 'container/value', 'foreign'].map(path => '/stat_data/' + path)
+  const allowed = [replace('flag', false), replace('party/player/rank', 3), replace('open/name', 'A')]
+  const blocked = [replace('party/player/inventory/unlisted', 1), replace('absent/score', 2), replace('object', { n: 3 }), replace('container', 4)]
+  const foreign = replace('foreign', 5)
+  let request
+  const module = createMvuSettlementModule({ runtime: { async settleMvuUpdate(input) { request = input; return { deferred: true } } },
+    model: { async run(input) {
+      await input.onToolCall({ name: 'mvu_submit_update', arguments: { operations: [] } })
+      return { text: '' }
+    } } })
+  const result = await module.settleVariables({ ...frameInput, sessionId: 's', currentVariables, backgroundTasks: { posture: false },
+    toolResults: [{ tool: CHECK_BACKFILL.name, operations: [...allowed, ...blocked] }, { tool: 'other', operations: [foreign] }],
+    backfillTools: [{ definition: CHECK_BACKFILL, owns }] })
+  assert.equal(result.receipt.status, 'pending')
+  const wire = JSON.parse(request.command.match(/<JSONPatch>([\s\S]*?)<\/JSONPatch>/)[1])
+  assert.deepEqual(wire, [...allowed.map(op => ({ ...op, op: 'insert' })), ...blocked, foreign].map(op => ({ ...op, path: op.path.slice('/stat_data'.length) })))
+  const expected = structuredClone(original)
+  expected.schema.properties.flag = { type: 'boolean', required: true }
+  expected.schema.properties.party.properties.player.properties.rank = { type: 'number', required: true }
+  assert.deepEqual(request.baselineVariables, expected, 'no value, other field or extensibility flag is injected into the draft')
+  assert.deepEqual(currentVariables, original)
+})
+
+test('rule writes insert missing keys once per batch, in order, until removed', async () => {
+  const write = (op, key, value) => ({ op, path: '/stat_data/' + key, ...(op === 'remove' ? {} : { value }) })
+  const row = (...operations) => ({ tool: CHECK_BACKFILL.name, operations })
+  const saved = []
+  const module = createMvuSettlementModule({ runtime: runtime(saved), model: { run: () => assert.fail('unexpected model call') } })
+  const input = { ...frameInput, sessionId: 's', currentVariables: { stat_data: { existing: 0 } }, submission: { operations: [] },
+    backfillTools: [{ definition: CHECK_BACKFILL, owns: ['/stat_data/score', '/stat_data/flag', '/stat_data/existing'] }],
+    toolResults: [row(write('replace', 'score', 2), write('insert', 'flag', false), write('replace', '%73core', 4)),
+      row(write('replace', 'score', 6), write('replace', 'flag', true), write('replace', 'existing', 1),
+        write('remove', 'score'), write('replace', 'score', 3), write('remove', 'existing'), write('replace', 'existing', 2))] }
+  for (let i = 0; i < 2; i++) await module.resumeVariables(input)
+  assert.deepEqual(saved[0].map(({ op, path, value }) => [op, path, value]), [
+    ['insert', '/score', 2], ['insert', '/flag', false], ['replace', '/score', 4],
+    ['replace', '/score', 6], ['replace', '/flag', true], ['replace', '/existing', 1],
+    ['remove', '/score', undefined], ['insert', '/score', 3], ['remove', '/existing', undefined], ['insert', '/existing', 2]
+  ])
+  assert.deepEqual(saved[1], saved[0], 'retry resolves from its own baseline')
+})
 
 test('a colleague the rules enlisted this reply gets the name and ARC the background writes; her rule-owned numbers stay the rules\'', async () => {
   const page = { 姓名: '', 异常: '', 资质保证: { 专注: 0 } }
