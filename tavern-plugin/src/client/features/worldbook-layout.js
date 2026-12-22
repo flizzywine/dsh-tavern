@@ -221,8 +221,9 @@
 			}
 
 			function triggerFlip(fn, options) {
-				const prev = wblCaptureFlipRects(rootRef.current);
-				pendingFlipRef.current = { prev: prev, options: options || { duration: 380 } };
+				pendingFlipRef.current = document.documentElement.dataset.dshMotion === "reduced"
+					? null
+					: { prev: wblCaptureFlipRects(rootRef.current), options: options || { duration: 380 } };
 				fn();
 			}
 
