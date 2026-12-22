@@ -30,7 +30,7 @@ function executor(start, { refuse = [] } = {}) {
   } } }
 }
 
-async function settle({ variables, limits, submissions, refuse }) {
+async function settle({ variables, limits, submissions, refuse, narrativeDamperRuling }) {
   const replies = []
   const { saved, runtime } = executor(variables, { refuse })
   const module = createMvuSettlementModule({ runtime, model: { async run(request) {
@@ -42,7 +42,7 @@ async function settle({ variables, limits, submissions, refuse }) {
     return { text: '' }
   } } })
   const result = await module.settleVariables({ operationId: 'gate', chatId: 'c', branchId: 'b', basedOnRevision: 1, sessionId: 's', messageId: 0, swipeId: 0,
-    storyText: '正文。', currentVariables: variables, variableLimits: limits, backgroundTasks: { posture: false } })
+    storyText: '正文。', currentVariables: variables, variableLimits: limits, narrativeDamperRuling, backgroundTasks: { posture: false } })
   return { replies, saved, result }
 }
 
@@ -92,6 +92,16 @@ test('segmented settlement: maxStep clamps the final net change from the start o
   assert.equal(replies[1].ok, true)
   assert.equal(saved.length, 1)
   assert.deepEqual(result.variables.stat_data, { ...variables.stat_data, 好感: 54, 信誉: 55, 关系: { 信任: 45 }, 等级: 2 })
+})
+
+test('分段补交重新执行原始增量，叙事调节不再对上限截断后的结果限幅', async () => {
+  const variables = { stat_data: { trust: 50, count: 0 } }
+  const limits = limitsOf({ ...variables.stat_data, $meta: { limits: { trust: { max: 52, clamp: true }, count: { integer: true } } } })
+  const deltas = Array.from({ length: 3 }, () => ['delta', '/stat_data/trust', 1])
+  const { replies, result } = await settle({ variables, limits, narrativeDamperRuling: { deltaBudget: 'frozen' }, submissions: [
+    [...deltas, ['replace', '/stat_data/count', 1.5]], [['replace', '/stat_data/count', 2]]] })
+  assert.deepEqual(replies[0].kept, ['/stat_data/trust'])
+  assert.deepEqual(result.variables.stat_data, { trust: 52, count: 2 })
 })
 
 test('segmented settlement: a kept delta sent again is ignored, and an empty submission gives the rest up', async () => {

@@ -210,12 +210,28 @@ function rejectedOperations(operations, failures, after) {
   }))
 }
 
-// A rejection the background can fix piecewise: every failure lies in one of its own segments. Failures in the rule
-// tools' segment or outside every operation (the card's scripts) fail the batch as before.
-function segmentedRejection(audit) {
+function sameOperationTargets(before, after) {
+  return before.length === after.length && before.every((operation, index) =>
+    variablesPointer(operation.path) === variablesPointer(after[index].path)
+    && sameValue(operationPointers(operation), operationPointers(after[index])))
+}
+
+// Only failures in the model's own segments can be fixed piecewise. If a controller rewrote
+// the targets we cannot tell which proposals should be resubmitted.
+function segmentedRejection(audit, retryInputs) {
+  if (!retryInputs) return null
   const failing = (audit.segments || []).filter(segment => segment.failures.length)
   if (!failing.length || failing.some(segment => segment.id === 'side' || segment.id === 'rules') || audit.failures.some(failure => !failure.segment)) return null
-  return { kept: audit.segments.filter(segment => segment.id !== 'side' && segment.id !== 'rules' && !segment.failures.length).flatMap(segment => segment.operations), rejected: failing }
+  // Replay the model's proposals, including deltas folded into a rule or cancelled to zero.
+  const rejected = failing.map(segment => ({ ...segment, operations: [] }))
+  const kept = []
+  for (const operation of retryInputs) {
+    const pointers = operationPointers(operation)
+    const segment = rejected.find(item => item.pointers.some(path => pointers.some(pointer => pathsOverlap(pointer, path))))
+    if (segment) segment.operations.push(operation)
+    else kept.push(operation)
+  }
+  return rejected.every(segment => segment.operations.length) ? { kept, rejected } : null
 }
 
 // What goes back for each rejected operation: what it sent, the value now, what is allowed and why; nothing else of the state.
@@ -1173,11 +1189,14 @@ export function createMvuSettlementModule(options = {}) {
     const owned = [...claims.map(item => variablesPointer(item.path)), ...frame.taskRules.ownedPaths.map(variablesPointer)]
     if (owned.length) {
       const dropped = []
-      submission = { ...submission, operations: submission.operations.filter(operation => {
+      const unclaimed = operation => {
         const hit = operationPointers(operation).some(pointer => owned.some(item => pathsOverlap(pointer, item)))
         if (hit) dropped.push(operation)
         return !hit
-      }) }
+      }
+      // Backfill between attempts can claim paths that were still the model's on the first pass.
+      kept = kept.filter(unclaimed)
+      submission = { ...submission, operations: submission.operations.filter(unclaimed) }
       if (dropped.length) {
         try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'tool-paths-dropped', operations: dropped }) } catch { /* Diagnostics must not change settlement behaviour. */ }
       }
@@ -1227,6 +1246,7 @@ export function createMvuSettlementModule(options = {}) {
           effect: null,
           damper: null,
           background: activeLlmOps,
+          retryInputs: activeLlmOps,
           ignored,
           clamped: []
         }
@@ -1234,8 +1254,11 @@ export function createMvuSettlementModule(options = {}) {
     }
 
     const baseAfterTools = withToolOperations(input.currentVariables, own)
+    // Recovery reruns limits and controllers. Save their inputs, including earlier accepted segments.
+    const delivery = { operations: activeLlmOps, ...(Object.keys(backfill).length ? { toolBackfill: backfill } : {}) }
     let damper = null
     let background
+    let retryInputs = activeLlmOps
     let allRuleOps = own
     let wireOperations
     let baselineVariables = input.currentVariables
@@ -1247,7 +1270,7 @@ export function createMvuSettlementModule(options = {}) {
     let derivedGraphEval = null
 
     if (!hasPipeline) {
-      // Fast path for legacy cards without classification or MVU controllers: 100% identical to original behaviour.
+      // Fast path for legacy cards without classification or MVU controllers.
       let damperSubmission = { ...submission, operations: activeLlmOps }
       if (!forceBypass && input.narrativeDamperRuling) {
         const clampedResult = clampMvuSubmissionOperationsWithReport(damperSubmission, input.currentVariables, input.narrativeDamperRuling)
@@ -1260,14 +1283,11 @@ export function createMvuSettlementModule(options = {}) {
       background = prepared.operations
       preparedClamped = prepared.clamped
       preparedUnchanged = prepared.unchanged
-      if (input.onSubmission) await input.onSubmission(clone(Object.keys(backfill).length ? { operations: background, toolBackfill: backfill } : { operations: background }))
+      if (input.onSubmission) await input.onSubmission(clone(delivery))
       wireOperations = own.length ? [...own, ...background] : background
     } else {
-      // Durable copy stores Stage 1 LLM operations before Stage 2/3 so deferred recovery replays Stage 2-4 deterministically from the same baseline.
-      const durableLlmOps = clone(activeLlmOps)
-      if (input.onSubmission) {
-        await input.onSubmission(clone(Object.keys(backfill).length ? { operations: durableLlmOps, toolBackfill: backfill } : { operations: durableLlmOps }))
-      }
+      const durableLlmOps = delivery.operations
+      if (input.onSubmission) await input.onSubmission(clone(delivery))
 
       sourceMap = new Map()
       for (const op of own) for (const ptr of operationPointers(op)) sourceMap.set(ptr, 'tool')
@@ -1374,6 +1394,7 @@ export function createMvuSettlementModule(options = {}) {
                 for (const item of out.signals) if (item !== undefined && item !== null && item !== '') narrativeSignals.push(clone(item))
               }
             }
+            if (retryInputs && !sameOperationTargets(retryInputs, currentLlmOps)) retryInputs = null
           } catch (error) {
             try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'mvu-controller-error', controller: controller.owner + ':' + controller.name, hook: 'modulate', error: str(error?.message || error) }) } catch { /* ignore */ }
             throw error
@@ -1591,7 +1612,7 @@ export function createMvuSettlementModule(options = {}) {
       command: formatMvuUpdateCommand({ operations: wireOperations }),
       validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
     })
-    if (applied.deferred === true || applied.stale === true) return { applied, damper, forceBypass, protectedDerivePaths }
+    if (applied.deferred === true || applied.stale === true) return { applied, damper, forceBypass, protectedDerivePaths, delivery }
     const projected = applied.context?.messages?.[input.messageId]
     const after = clone(applied.variables || projected?.variables || {})
     const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
@@ -1604,7 +1625,7 @@ export function createMvuSettlementModule(options = {}) {
     if (audit.warnings?.length) {
       try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'script-writes-out-of-limits', warnings: audit.warnings }) } catch { /* Diagnostics must not change settlement behaviour. */ }
     }
-    return { applied, after, audit, rolledBack, changes, sideEffects, status, effect: applied.effect, damper, background, ignored, clamped: preparedClamped, narrativeSignals, modulated: modulatedReport, forceBypass, protectedDerivePaths, derivedGraphEval }
+    return { applied, after, audit, rolledBack, changes, sideEffects, status, effect: applied.effect, damper, background, retryInputs, ignored, clamped: preparedClamped, narrativeSignals, modulated: modulatedReport, forceBypass, protectedDerivePaths, derivedGraphEval }
   }
 
   function pendingReceipt(applied, diagnosticId, damper = null, forceBypass = false) {
@@ -1627,7 +1648,7 @@ export function createMvuSettlementModule(options = {}) {
       ? clone(input.previousDamperReport)
       : outcome.damper
     if (outcome.applied.deferred === true) {
-      return { frame, submission, variables: clone(input.currentVariables),
+      return { frame, submission: outcome.delivery, variables: clone(input.currentVariables),
         receipt: pendingReceipt(outcome.applied, diagnosticId, resolvedDamper, outcome.forceBypass) }
     }
     if (outcome.applied.stale === true) {
@@ -1758,7 +1779,7 @@ export function createMvuSettlementModule(options = {}) {
         await record('deferred')
         const receipt = pendingReceipt(applied.applied, diagnosticId, applied.damper, applied.forceBypass)
         feedback = { ok: false, retryable: false, deferred: true, deferredReason: receipt.deferredReason, error: receipt.summary }
-        result = { variables: clone(input.currentVariables), submission: { operations: applied.background || submission.operations },
+        result = { variables: clone(input.currentVariables), submission: applied.delivery,
           receipt }
         return feedback
       }
@@ -1793,7 +1814,11 @@ export function createMvuSettlementModule(options = {}) {
           ...(applied.damper ? { damper: applied.damper } : {}) }
       }
       if (input.onPrepared && audit.failures.length === 0) await input.onPrepared(clone(result))
-      const segments = !final && rolledBack && applied.applied.retryable === true ? segmentedRejection(audit) : null
+      const segments = !final && rolledBack && applied.applied.retryable === true ? segmentedRejection(audit, applied.retryInputs) : null
+      if (!segments && rolledBack) {
+        kept = []
+        rejectedRows = []
+      }
       if (segments) {
         kept = segments.kept
         rejectedRows = rejectionRows(segments.rejected, withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))))
@@ -1813,7 +1838,9 @@ export function createMvuSettlementModule(options = {}) {
         ...(applied.ignored.length ? { ignored: [...new Set(applied.ignored.map(operation => operation.path))] } : {}),
         ...(dropped.length ? { dropped } : {}),
         runtimeDiagnostics: applied.applied.diagnostics || [],
-        ...(audit.failures.length === 0 ? {} : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.taskRules.forceBypass ? (frame.authoritativeState.forceHiddenClassification || frame.authoritativeState.derivedClassification) : frame.authoritativeState.variableClassification) }),
+        ...(audit.failures.length === 0 ? {} : applied.retryInputs === null
+          ? { error: '程序调整了操作目标或数量，无法分段保留。请根据 failures 修正后重新提交完整 operations。' }
+          : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.taskRules.forceBypass ? (frame.authoritativeState.forceHiddenClassification || frame.authoritativeState.derivedClassification) : frame.authoritativeState.variableClassification) }),
         attemptsRemaining: maxAttempts - attempt
       }
       await record('result', {
