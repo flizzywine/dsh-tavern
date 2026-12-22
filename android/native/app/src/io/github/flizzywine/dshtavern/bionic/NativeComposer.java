@@ -74,6 +74,7 @@ final class NativeComposer {
     private Insets bars = Insets.NONE;
     private int keyboard;
     private boolean failed;
+    private final Runnable finishClose = this::clear;
 
     boolean inline() { return overlay != null; }
 
@@ -141,8 +142,12 @@ final class NativeComposer {
             root.getWindowInsetsController().hide(WindowInsets.Type.ime());
             return;
         }
-        if (initial.contentEquals(input.getText())) clear();
-        else commit(false);
+        if (!initial.contentEquals(input.getText())) { commit(false); return; }
+        // Unchanged text needs no write. Ask the page to reveal its hidden card.
+        request = root.nextRequest();
+        enable(false);
+        root.postDelayed(finishClose, 500); // Older clients don't acknowledge cancelDraft.
+        root.channel.send("cancelDraft", id, request);
     }
 
     private void cancel() {
@@ -195,7 +200,13 @@ final class NativeComposer {
         if ("done".equals(type) || "savedOnly".equals(type)) {
             if ("savedOnly".equals(type)) Toast.makeText(root.getContext(),
                     "已放回输入框，请确认后发送", Toast.LENGTH_SHORT).show();
-            clear();
+            if (inline()) {
+                root.removeCallbacks(finishClose);
+                root.postDelayed(finishClose, 1000);
+                root.afterWebFrame(request, completed -> {
+                    if (request == completed) clear();
+                });
+            } else clear();
         } else fail("会话或草稿已变化，请复制文字后回到聊天栏核对");
         return true;
     }
@@ -203,6 +214,7 @@ final class NativeComposer {
     void clear() {
         if (input == null) return;
         root.removeCallbacks(timeout);
+        root.removeCallbacks(finishClose);
         request = 0;
         if (confirm != null) confirm.dismiss();
         if (inline()) {

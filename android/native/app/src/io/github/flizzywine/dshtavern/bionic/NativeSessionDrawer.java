@@ -263,14 +263,18 @@ final class NativeSessionDrawer extends FrameLayout {
         }
     }
 
+    // A DOM update can precede Chromium's first drawable frame.
+    void afterWebFrame(int request, java.util.function.LongConsumer ready) {
+        web.postVisualStateCallback(request, new WebView.VisualStateCallback() {
+            @Override public void onComplete(long id) { ready.accept(id); }
+        });
+    }
+
     void receive(String type, JSONObject data) throws JSONException {
         if ("settingsReady".equals(type)) {
             if (settingsRequest != 0 && data.optInt("request") == settingsRequest) {
-                // A DOM update can precede Chromium's first drawable frame.
-                web.postVisualStateCallback(settingsRequest, new WebView.VisualStateCallback() {
-                    @Override public void onComplete(long request) {
-                        if (settingsRequest == request) hide();
-                    }
+                afterWebFrame(settingsRequest, request -> {
+                    if (settingsRequest == request) hide();
                 });
             }
             return;

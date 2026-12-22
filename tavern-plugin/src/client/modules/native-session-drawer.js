@@ -461,7 +461,10 @@ function connectTavernDrawer(host, port, model) {
 			return;
 		}
 		if (message.type === "cancelDraft") {
-			if (draft?.id === message.id) releaseDraft();
+			if (draft?.id === message.id) {
+				releaseDraft();
+				if (message.request) send({ type: "done", request: message.request });
+			}
 			return;
 		}
 		if (message.type === "releaseModels") {
