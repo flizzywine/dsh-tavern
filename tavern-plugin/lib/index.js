@@ -1946,7 +1946,12 @@ export async function apply(ctx, config) {
     systemAppend: sessionId => resolveSystemAppend(sessionId),
     resolveModelSelection: async input => {
       if (input.ownModel || taskPolicy(input).ownModel) return input.selection
-      return backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection
+      const chat = await backgroundConfigForSession(input.sessionId)
+      // A retry can compact only the clerk, with no foreground Agent loaded.
+      if (input.task === 'compaction' && !chat?.backgroundModelSelection) {
+        return withForegroundTaskAgent(input.sessionId, () => backgroundModelSelection(chat))
+      }
+      return backgroundModelSelection(chat) || input.selection
     },
     resolveWebSearch: async input => taskPolicy(input).webSearch !== false && (await backgroundConfigForSession(input.sessionId))?.webSearchEnabled === true,
     resolveWorldbookSkills: async () => true,
@@ -2227,7 +2232,7 @@ export async function apply(ctx, config) {
     lockEvent: event => backgroundAgentRunner.noteLock(event)
   })
   compaction = installTavernCompaction(ctx, {
-    agentRegistry, agentDefaultModel, sessionStore, foregroundSessionHost, wholeReads,
+    agentRegistry, modelSelection, foregroundSessionHost, wholeReads,
     readTavernSettings, runtimePrompt, chatForSession, chatHeaderForSession, sessionStateForSession,
     taskStateReader, chatPersistence, updateChat, updateChatHeader, sessionSignals, storyEvents,
     backgroundTasks, backgroundAgentRunner, getPluginApi: () => pluginApi, queueSettlement,

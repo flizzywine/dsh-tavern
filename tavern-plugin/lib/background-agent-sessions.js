@@ -702,13 +702,15 @@ export function createBackgroundAgentSessions(options, task) {
     if (sessionId === '') throw new Error('缺少后台 Session ID')
     if (compactAgent === null) throw new Error('当前 DSH 没有提供后台压缩能力')
     const resident = residentHandles.get(sessionId)
-    // The caller names the parent for a cold 书记 session, before any handle exists.
-    const parent = resident?.parentSessionId || str(input.parentSessionId)
-    if (parent) return enqueue(resident?.queueKey || parent, parent, () => compactSession(sessionId, input.signal))
-    return compactSession(sessionId, input.signal)
+    // Joint game maintenance names the parent even for a cold clerk. Standalone
+    // commands share the resident queue but keep their own model routing.
+    const parentSessionId = str(input.parentSessionId)
+    const owner = resident?.parentSessionId || parentSessionId
+    const run = () => compactSession(sessionId, parentSessionId, input.signal)
+    return owner ? enqueue(resident?.queueKey || owner, owner, run) : run()
   }
 
-  async function compactSession(sessionId, signal = new AbortController().signal) {
+  async function compactSession(sessionId, parentSessionId, signal = new AbortController().signal) {
     if (stopped) throw new Error('后台 Agent 管理器已关闭')
     signal.throwIfAborted()
     if (activeSessions.has(sessionId)) throw new Error('后台 Agent 正在执行任务，请等待完成后再压缩')
@@ -728,7 +730,18 @@ export function createBackgroundAgentSessions(options, task) {
       }
       signal.throwIfAborted()
       if (typeof agent.whenIdle === 'function') await agent.whenIdle()
-      return await compactAgent(agent, signal)
+      if (!parentSessionId || !options.resolveModelSelection) return await compactAgent(agent, signal)
+      // Native /compact reads the previous request header. Bind the parent's current
+      // choice only while this queued command runs, not to the resident's next turn.
+      const previous = requestContexts.get(sessionId)
+      const selection = await options.resolveModelSelection({ sessionId: parentSessionId, task: 'compaction' })
+      if (!selection) throw new Error('未找到可用的后台压缩模型')
+      requestContexts.set(sessionId, { scope: 'background', task: 'compaction', parentSessionId, selection })
+      try { return await compactAgent(agent, signal) }
+      finally {
+        if (previous) requestContexts.set(sessionId, previous)
+        else requestContexts.delete(sessionId)
+      }
     } finally {
       try {
         if (handle !== null) await handle.dispose()

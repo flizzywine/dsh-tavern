@@ -164,7 +164,9 @@ export function registerModelStreamHooks({
     readHeader: id => (sessionStore.get(id) || agentRegistry.get(id)?.session)?.header
   }))
   installCompactionRequestProjection(ctx, ownsSession, async request => {
-    const prompt = backgroundAgentRunner.requestContext(request.sessionId)?.compactionPrompt
+    const background = backgroundAgentRunner.requestContext(request.sessionId)
+    if (background?.task === 'compaction') return { request: applyCompactionModel(request, background.selection) }
+    const prompt = background?.compactionPrompt
     if (prompt) {
       const projected = replaceCompactionDirective(request, prompt)
       delete projected.system
