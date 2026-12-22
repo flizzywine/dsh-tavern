@@ -1313,6 +1313,53 @@ test('尾部条目水印去重：未变规则/世界书跳过、短预设保鲜�
   assert.match(regen.messages.at(-1).content[0].text, /长文风规范/)
 })
 
+test('白手套尾部注入在 antigravity 适配器下复用会话且按条目水印去重，不触发 history-mutated', async () => {
+  const state = createAntigravityAdapterState()
+  const stableSystem = '<lorebook_constant>\n常驻世界书。\n</lorebook_constant>'
+  const longLore = '【世界书 · 港城律法】\n' + '凡入港商船须登记货单并缴纳关税。'.repeat(40)
+  const newLore = '【世界书 · 码头暗语】\n' + '三声短哨代表货主已到场。'.repeat(25)
+  const opening = { id: 'a0', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '海风吹过港城石阶。' }] }
+  const u1 = { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '走向码头' }] }
+  const inj1 = {
+    id: 'f1:inject',
+    role: 'user',
+    source: { kind: 'plugin:dsh-tavern-pure-writer', form: 'inject', trace: { turn: 1 } },
+    content: [{ type: 'text', text: longLore }]
+  }
+  const t1 = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'google/gemini-4-carbon',
+    sessionId: 'wg-agy-1',
+    system: stableSystem,
+    messages: [opening, u1, inj1]
+  }, state, { isTavernGame: true, forwardSystemPrompt: true, now: 1_000_000 })
+  assert.match(t1.messages.at(-1).content[0].text, /港城律法/)
+
+  const a1 = { id: 'a1', role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: '你走到了码头边缘。' }] }
+  const u2 = { id: 'u2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '吹三声短哨' }] }
+  const inj2 = {
+    id: 'f2:inject',
+    role: 'user',
+    source: { kind: 'plugin:dsh-tavern-pure-writer', form: 'inject', trace: { turn: 2 } },
+    content: [{ type: 'text', text: [longLore, newLore].join('\n\n') }]
+  }
+  const t2 = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'google/gemini-4-carbon',
+    sessionId: 'wg-agy-1',
+    system: stableSystem,
+    messages: [opening, u1, a1, u2, inj2]
+  }, state, { isTavernGame: true, forwardSystemPrompt: true, now: 1_030_000 })
+  const t2Meta = getAntigravityCacheMeta(t2)
+  assert.equal(t2.agySessionLineage, undefined, 'Turn 2 复用原会话，不触发 history-mutated')
+  assert.equal(t2Meta.reusedSession, true)
+  const t2Text = t2.messages.at(-1).content[0].text
+  assert.match(t2Text, /吹三声短哨/)
+  assert.match(t2Text, /码头暗语/, '新增的世界书条目完整发送')
+  assert.doesNotMatch(t2Text, /港城律法/, '上一轮已发送的未变白手套世界书条目被水印跳过')
+  assert.equal(t2Meta.tailSkippedUnits, 1)
+})
+
 test('借冷自动洗盘（Idle-Aware Epoch Rebase）在空闲超 TTL 且累计尾部足够大时自动换代并支持落盘恢复', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-idle-rebase-'))
   try {

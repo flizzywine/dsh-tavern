@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import receipts from './writing-material-receipts.cjs'
+
+const { tavernWritingReceiptSections } = receipts
 
 export const ANTIGRAVITY_PROVIDER_ID = 'antigravity'
 export const ANTIGRAVITY_ADAPTED_REQUEST = 'antigravity-adapted'
@@ -1290,6 +1293,30 @@ function parseTavernTailPartToUnits(part, seqRef) {
       }
     }
     if (units.length > 0) return units
+  }
+
+  if (form === 'inject') {
+    const sections = tavernWritingReceiptSections(text)
+    if (sections.length > 0 && sections.some(section => section.kind !== '')) {
+      const units = []
+      for (const section of sections) {
+        const secText = str(section.text).trim()
+        if (!secText) continue
+        const firstLine = secText.split(/\r?\n/, 1)[0].trim()
+        const secHash = sha256(secText)
+        const key = firstLine
+          ? `wg:${section.kind || 'section'}:${firstLine.slice(0, 80)}`
+          : `wg:${section.kind || 'section'}:h:${secHash.slice(0, 16)}`
+        units.push({
+          key,
+          kind: section.kind === '世界书' ? 'worldbook' : 'white-glove',
+          label: firstLine || section.kind || '白手套注入',
+          text: secText,
+          hash: secHash,
+        })
+      }
+      if (units.length > 0) return units
+    }
   }
 
   const idx = seqRef.value++
