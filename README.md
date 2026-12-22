@@ -5,6 +5,7 @@ Latest 20 main results, newest first. Columns are MiB. All metrics and like-for-
 | Run | Revision | Result | Long save peak heap | Disconnect GC heap | Attachment peak external | Image peak RSS | Chromium peak RSS |
 |---|---|---|---:|---:|---:|---:|---:|
 | [51075945551.1](runs/51075945551-1.json) | 40afdba2a977 | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51075945551/attempts/1) | 85.6 | 5.3 | 136.5 | 215.1 | 932.1 |
+| [51075861965.1](runs/51075861965-1.json) | 3b05f257e162 | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51075861965/attempts/1) | 85.6 | 5.3 | 136.5 | 212.5 | 924.0 |
 | [51072907923.1](runs/51072907923-1.json) | 7222d2fc847b | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51072907923/attempts/1) | 85.6 | 5.3 | 136.5 | 218.1 | 923.1 |
 | [51071963385.1](runs/51071963385-1.json) | 15acf9408d24 | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51071963385/attempts/1) | 85.6 | 5.3 | 147.2 | 214.8 | 919.8 |
 | [51066632513.1](runs/51066632513-1.json) | 73d1f6a0e16f | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/51066632513/attempts/1) | 85.6 | 5.3 | 136.5 | 213.3 | 922.5 |
@@ -23,4 +24,3 @@ Latest 20 main results, newest first. Columns are MiB. All metrics and like-for-
 | [50963919225.1](runs/50963919225-1.json) | e313e00f0268 | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/50963919225/attempts/1) | 85.6 | 5.3 | 136.5 | 212.6 | 902.7 |
 | [50955094804.1](runs/50955094804-1.json) | 5cdc79a2213c | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/50955094804/attempts/1) | 85.6 | 5.3 | 136.5 | 220.0 | 908.0 |
 | [50950551690.1](runs/50950551690-1.json) | ee67e1094d56 | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/50950551690/attempts/1) | 85.5 | 5.3 | 157.8 | 211.3 | 893.1 |
-| [50859558727.1](runs/50859558727-1.json) | 24553fbe9d31 | [passed](https://github.com/flizzywine/dsh-tavern/actions/runs/50859558727/attempts/1) | 85.6 | 5.3 | 157.8 | 209.1 | 905.0 |
