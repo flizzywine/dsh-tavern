@@ -54,7 +54,11 @@ final class NativeSessionDrawer extends FrameLayout {
     private final Rows adapter = new Rows(rows, false);
     private String active = "";
     int bg, ink, accent, muted, selected;
-    private int width, serial, pending;
+    private int width, serial, pending, settingsRequest;
+    private final Runnable settingsTimeout = () -> {
+        settingsRequest = 0;
+        if (!this.collapsed) hide();
+    };
     private boolean collapsed, open, dragging, down, eligible, cancelled, startedOpen;
     private float progress, start, x, y, dx, velocity;
     private long lastUp;
@@ -242,7 +246,7 @@ final class NativeSessionDrawer extends FrameLayout {
         library = navigation && data.optBoolean("library");
         models.setVisibility(data.optBoolean("models") && !active.isEmpty() ? VISIBLE : GONE);
         create.setText(library ? "＋  选择人物卡" : "＋  新建对话");
-        if (!collapsed) hide();
+        if (!collapsed && settingsRequest == 0) hide();
         heading.setText("会话  ·  " + rows.size());
         pages.sessionsChanged(active);
         JSONObject layout = data.optJSONObject("layout");
@@ -260,6 +264,17 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void receive(String type, JSONObject data) throws JSONException {
+        if ("settingsReady".equals(type)) {
+            if (settingsRequest != 0 && data.optInt("request") == settingsRequest) {
+                // A DOM update can precede Chromium's first drawable frame.
+                web.postVisualStateCallback(settingsRequest, new WebView.VisualStateCallback() {
+                    @Override public void onComplete(long request) {
+                        if (settingsRequest == request) hide();
+                    }
+                });
+            }
+            return;
+        }
         if ("compose".equals(type)) {
             if (collapsed && pending == 0 && !open && !pages.nav.active() && web.isShown()) composer.open(data);
             else channel.send("cancelDraft", data.optString("id"), 0);
@@ -299,6 +314,12 @@ final class NativeSessionDrawer extends FrameLayout {
     void createSession() { if (library) pages.cards(); else showPicker(); }
     void searchSessions() { pages.search(); }
     void sessionMenu(Row row) { pages.actions(row, navigation); }
+    void openSettings(String id) {
+        if (settingsRequest != 0) return;
+        settingsRequest = nextRequest();
+        postDelayed(settingsTimeout, 2000);
+        channel.send("sidebar", id, settingsRequest);
+    }
     void nativeSettings() { pages.settings(); }
     void nativeModels() { if (!active.isEmpty() && models.getVisibility() == VISIBLE) pages.models(active); }
 
@@ -346,6 +367,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     boolean back() {
+        if (settingsRequest != 0) { hide(); return true; }
         if (composer.inline()) { composer.save(); return true; }
         if (pages != null && pages.nav.back()) return true;
         if (progress == 0 && !open && !dragging) return false;
@@ -368,6 +390,8 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void hide() {
+        removeCallbacks(settingsTimeout);
+        settingsRequest = 0;
         if (pages != null) pages.clear();
         if (animation != null) animation.cancel();
         dragging = eligible = open = false;
@@ -500,7 +524,7 @@ final class NativeSessionDrawer extends FrameLayout {
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         if (composer.inline()) return super.dispatchTouchEvent(e);
-        if (pending != 0 && web.isShown()) return true;
+        if ((pending != 0 || settingsRequest != 0) && web.isShown()) return true;
         if (!collapsed || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {

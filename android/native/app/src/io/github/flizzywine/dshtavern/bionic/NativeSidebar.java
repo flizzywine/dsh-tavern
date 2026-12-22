@@ -213,10 +213,13 @@ final class NativeSidebar extends LinearLayout {
         bottom.addView(rule, MATCH, dp(1));
         LinearLayout buttons = bar();
         JSONObject settings = data.optJSONObject("settings");
-        TextView prefs = button(settings, 13, true);
+        TextView prefs = button(settings, 13, false);
         prefs.setText("···  设置");
         prefs.setTextColor(ink);
-        if (settings == null) prefs.setOnClickListener(v -> root.showFull());
+        prefs.setOnClickListener(v -> {
+            if (settings == null) root.showFull();
+            else root.openSettings(settings.optString("id"));
+        });
         prefs.setOnLongClickListener(v -> { root.nativeSettings(); return true; });
         buttons.addView(prefs, dp(70), dp(32));
         TextView version = line(data.optString("version"), 11, false);

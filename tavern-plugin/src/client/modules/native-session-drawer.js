@@ -180,6 +180,24 @@ function connectTavernDrawer(host, port, model) {
 	const handles = Object.assign(new WeakMap(), { serial: 0 });
 	const actions = new Map();
 	let layoutEnabled = false;
+	let settingsFrame = 0;
+	function waitForSettings(request) {
+		host.cancelAnimationFrame(settingsFrame);
+		const until = host.performance.now() + 1800;
+		function check() {
+			if (disposed) return;
+			const panel = host.document.querySelector('[data-shortcut-modal="settings"]');
+			const rect = panel?.getBoundingClientRect();
+			if (rect?.width && rect.height && rect.left < host.innerWidth && rect.right > 0 &&
+				rect.top < host.innerHeight && rect.bottom > 0 && !panel.closest("[hidden], [inert]") &&
+				host.getComputedStyle(panel).visibility === "visible" && Number(host.getComputedStyle(panel).opacity) > 0) {
+				send({ type: "settingsReady", request });
+			} else if (host.performance.now() < until) {
+				settingsFrame = host.requestAnimationFrame(check);
+			}
+		}
+		settingsFrame = host.requestAnimationFrame(check);
+	}
 	function covered(value) {
 		if (!!host.__dshNativePageCovered === value) return;
 		host.__dshNativePageCovered = value;
@@ -400,6 +418,7 @@ function connectTavernDrawer(host, port, model) {
 	function dispose() {
 		if (disposed) return;
 		disposed = true;
+		if (settingsFrame) host.cancelAnimationFrame(settingsFrame);
 		if (nativeEdit === edit) setNativeEdit(null);
 		releaseDraft();
 		catalog = null;
@@ -430,7 +449,10 @@ function connectTavernDrawer(host, port, model) {
 		const state = model.current;
 		if (layoutEnabled && ["sidebar", "moreHistory"].includes(message.type)) {
 			if (!state.collapsed || pending || action) return;
-			if (message.type === "sidebar") actions.get(message.id)?.();
+			if (message.type === "sidebar") {
+				actions.get(message.id)?.();
+				if (message.request) waitForSettings(message.request);
+			}
 			if (message.type === "moreHistory") state.growHistoryWindow();
 			return;
 		}

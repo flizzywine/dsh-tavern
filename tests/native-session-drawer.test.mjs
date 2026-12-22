@@ -443,6 +443,7 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   t.after(() => browser.close())
   const page = await browser.newPage()
   await page.setContent(`<div class="dsh-tavern-sidebar" style="color:rgb(20,20,19)">
+    <div data-slot="sidebar.settings"><button>设置</button></div>
     <button class="dsh-tavern-side-collapse">收起</button>
     <div class="dsh-tavern-mode-switch"><button class="active">游玩</button><button>卡片</button><button>创作</button><button disabled>禁用</button></div>
     <button class="dsh-tavern-side-new">选择人物卡 · 新开游玩</button>
@@ -457,7 +458,7 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     <button class="dsh-tavern-update-button" disabled>检查更新</button>
   </div>`)
   await page.addScriptTag({ content: source })
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate(async () => {
     const calls = []
     document.addEventListener('click', e => calls.push(e.target.textContent))
     let snapshot
@@ -476,6 +477,23 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
     document.querySelector('.dsh-tavern-mode-switch').remove()
     press(layout.modes[2])
     press(layout.manage)
+    send({ type: 'sidebar', id: layout.settings.id, request: 17 })
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    await frame()
+    const panel = document.createElement('div')
+    panel.dataset.shortcutModal = 'settings'
+    panel.textContent = '设置页'
+    panel.hidden = true
+    document.body.append(panel)
+    await frame()
+    if (snapshot.type !== 'list') throw Error('设置尚未显示时不能撤掉原生侧栏')
+    panel.hidden = false
+    panel.style.transform = 'translateX(-100vw)'
+    await frame()
+    if (snapshot.type !== 'list') throw Error('设置仍在屏幕外时不能撤掉原生侧栏')
+    panel.style.transform = ''
+    await frame()
+    if (snapshot.type !== 'settingsReady' || snapshot.request !== 17) throw Error('设置显示后应通知对应的原生请求')
     channel.dispose()
     return { layout, calls }
   })
@@ -483,7 +501,7 @@ test('新版 APK 读取原版主题、扩展模式、分组与预览，按钮仅
   assert.equal(result.layout.entries[0].expanded, true)
   assert.equal(result.layout.entries[1].session, 'A')
   assert.equal(result.layout.entries[1].preview, '推门')
-  assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理'])
+  assert.deepEqual(result.calls, ['创作', '书店1', 'full', '管理', 'full', '设置'])
 })
 
 test('新版 Android 短按普通输入框接管，收键盘保存草稿，再次打开或断开均恢复原控件', async () => {
