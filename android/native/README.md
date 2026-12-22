@@ -159,6 +159,7 @@ node android/native/apk-smoke.mjs            # 卸载 → 安装 → 验收；�
   字节数与 SHA-256；再上传 APK、`.sha256`、`dsh-tavern-native.json`，下载回来逐个比对并按公开地址核对字节数，全部通过后才在本地提交
   `latest.json`（不推送）。`NO_UPLOAD=1` 只打包核对，`SKIP_BUILD=1` 复用已打好的包续跑；`RELEASE_NOTES`、`MIN_VERSION_CODE` 透传给发布信息。
   versionCode 不大于 `latest.json` 时拒绝（`FORCE=1` 跳过）；目标标签不是最新 Release 时提醒（1.0.0-beta.1 只读最新 Release）。
+- **v3.7-rc6**（versionCode 22，发布在 `v3.7`）：`WITH_AGY=1` 打包，默认只打 arm64；原生会话侧栏默认开启，灵动岛跟踪并发会话、思考/写作字数/工具/重试/上下文整理和会话配图；内置 dsh-agy-link 0.6.180 与 Antigravity CLI，APK 565,616,202 字节。
 - **v3.7-rc5**（versionCode 21，发布在 `v3.7`）：`WITH_AGY=1` 打包，默认只打 arm64；原生会话侧栏默认开启并沿用酒馆手机布局、主题和会话分组；短按聊天栏使用原生输入框，内置 dsh-agy-link 0.6.180 与 Antigravity CLI，APK 565,587,530 字节。
 - **v3.7-rc4**（versionCode 20，发布在 `v3.7`）：`WITH_AGY=1` 打包，默认只打 arm64；原生会话侧栏默认开启，内置 dsh-agy-link 0.6.180 与 Antigravity CLI，APK 565,161,546 字节。
 - **1.0.0-beta.1**（versionCode 6，发布在 `v3.4`）：模拟器上正式版冒烟通过，首次启动 22 秒就绪、冷启动 6 秒，

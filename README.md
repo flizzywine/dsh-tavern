@@ -220,12 +220,13 @@ curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-arch
 
 #### 原生版 APK（Beta，推荐）
 
-直接安装即玩：[下载 APK（v3.7-rc5）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc5.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
+直接安装即玩：[下载 APK（v3.7-rc6）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc6.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
 
 全新底层重构，**彻底告别 Ubuntu + proot 容器与 Termux 命令行**，用 Android 原生 Node 直接驱动酒馆，**流畅度远超容器方案**：
 
 - **丝滑流畅、响应极快**：摆脱 `proot` 系统调用拦截带来的严重 I/O 拖慢与卡顿，文件读写、模块加载、人物卡打开与 MVU 后台结算全面提速，发热和耗电也明显更低；首次启动约 **20 秒**就绪，日常冷启动仅 **5–6 秒**。
 - **原生会话侧栏**：启动页「高级 → 原生会话侧栏（实验）」默认开启；手机竖屏点左上角或右滑即可选卡、切换模型、搜索、收藏或改名会话，并支持展开编辑消息。短按聊天栏会改用原生输入框并跟随键盘，收起时回填草稿；侧栏沿用酒馆手机布局、主题和会话分组。升级会保留手动关闭的选择。
+- **灵动岛与细节优化**：Android 灵动岛可汇总并发会话并优先提示待确认请求，跟踪思考、写作字数、工具、重试、上下文整理和会话配图；原生侧栏移除切换前的闪烁提示，打开设置不再短暂露出正文，收起键盘时会等待网页输入框就绪。
 - **内置 dsh-agy-link**：随包提供 dsh-agy-link 与 Antigravity CLI，可在启动页「高级」按需开启；当前安装包为 arm64。
 - **体积更轻**：去掉整个 Ubuntu 镜像，当前内置 dsh-agy-link 的 arm64 安装包约 **540 MB**（旧容器版约 686 MB）。
 - **真正离线开箱**：运行依赖、pnpm、元数据缓存及人物卡常用的 20 个 SillyTavern 兼容样式表全部内置，首次启动和打开人物卡无需联网。

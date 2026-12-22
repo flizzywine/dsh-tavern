@@ -220,12 +220,13 @@ Once complete, open DSH NEXT and switch to Tavern from **Settings → Tavern Lau
 
 #### Native APK (Beta, Recommended)
 
-Install and play directly: [Download APK (v3.7-rc5)](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc5.apk) (or visit the [Latest Release](https://github.com/flizzywine/dsh-tavern/releases/latest)).
+Install and play directly: [Download APK (v3.7-rc6)](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc6.apk) (or visit the [Latest Release](https://github.com/flizzywine/dsh-tavern/releases/latest)).
 
 Rebuilt from the ground up — **completely leaving behind Ubuntu + proot containers and Termux CLI**, running Tavern directly on native Android Node.js for dramatically better smoothness:
 
 - **Silky smooth & ultra-responsive**: Eliminates `proot` syscall interception I/O overhead and stutter — file reads/writes, module loading, card opening, and MVU background settlement are all much faster with lower heat and battery drain. First launch takes ~**20 seconds**; daily cold starts take only **5–6 seconds**.
 - **Native session drawer**: Enabled by default under Advanced on the launcher page. In portrait, open it from the top-left button or swipe to pick character cards, switch models, search, favorite, or rename sessions, and expand and edit messages. Short-press the chat bar to use the native composer that follows the keyboard and restores drafts when closed; the drawer follows Tavern's mobile layout, theme, and session grouping. Upgrades keep a manual opt-out.
+- **Live Updates & polish**: Android Live Updates summarize concurrent sessions and prioritize pending confirmations while tracking reasoning, writing progress, tools, retries, context compaction, and session images. The native drawer no longer flashes a message before switching sessions or briefly shows content when opening settings, and waits for the web composer before removing the native bar when the keyboard closes.
 - **Built-in dsh-agy-link**: Bundles dsh-agy-link and the Antigravity CLI, opt-in from Advanced. This build is arm64-only.
 - **Lighter footprint**: Drops the entire Ubuntu image; the current arm64 build with dsh-agy-link is ~**540 MB** (legacy container APK: ~686 MB).
 - **Truly offline out of the box**: Runtime dependencies, pnpm, metadata cache, and 20 common SillyTavern-compatible card stylesheets are all bundled — no internet needed for first launch or opening cards.
