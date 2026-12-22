@@ -59,6 +59,8 @@ final class NativeSessionDrawer extends FrameLayout {
     private long lastUp;
     private VelocityTracker tracker;
     private ValueAnimator animation;
+    private JSONObject deferredList;
+    static final PathInterpolator EASING = new PathInterpolator(.25f, .46f, .28f, 1f);
     private final Runnable timeout = () -> {
         if (pending != 0) {
             finish(false);
@@ -209,6 +211,28 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     void update(JSONObject data) throws JSONException {
+        // Switching sessions can publish several snapshots while the sheet slides away.
+        // Keep the adapter and its backing rows intact until the motion ends or reverses.
+        if (!open && progress > 0 && !dragging && data.getBoolean("collapsed")) {
+            deferredList = data;
+            return;
+        }
+        deferredList = null;
+        applyList(data);
+    }
+
+    private void flushList() {
+        if (deferredList == null) return;
+        JSONObject data = deferredList;
+        deferredList = null;
+        try {
+            applyList(data);
+        } catch (JSONException invalid) {
+            channel.disconnect();
+        }
+    }
+
+    private void applyList(JSONObject data) throws JSONException {
         JSONArray items = data.getJSONArray("rows");
         List<Row> next = new ArrayList<>();
         for (int i = 0; i < items.length(); i++) next.add(new Row(items.getJSONObject(i)));
@@ -274,20 +298,31 @@ final class NativeSessionDrawer extends FrameLayout {
 
     void select(Row row) {
         if (pending != 0 || row == null) return;
-        pages.nav.clear();
-        HapticSoundEngine.get(getContext()).haptic("tap");
         settle(false);
+        pages.nav.clear();
         if (active.equals(row.id)) return;
+        HapticSoundEngine.sessionSelected(getContext());
         pending = nextRequest();
         loading.setText("正在打开\n" + row.title);
+        // Block taps immediately, but don't flash a full-screen placeholder on a fast switch.
+        loading.setAlpha(0f);
         loading.setVisibility(VISIBLE);
-        loading.setTranslationX(progress * width);
+        postDelayed(showLoading, 150);
+        accessibility();
         postDelayed(timeout, 10000);
         channel.send("select", row.id, pending);
     }
 
+    private final Runnable showLoading = () -> {
+        if (pending == 0) return;
+        if (reduced || !ValueAnimator.areAnimatorsEnabled()) loading.setAlpha(1f);
+        else loading.animate().alpha(1f).setDuration(100).start();
+    };
+
     private void finish(boolean ok) {
         removeCallbacks(timeout);
+        removeCallbacks(showLoading);
+        loading.animate().cancel();
         pending = 0;
         loading.setVisibility(GONE);
         if (!ok) {
@@ -308,6 +343,7 @@ final class NativeSessionDrawer extends FrameLayout {
 
     void reset() {
         if (web == null) return;
+        deferredList = null;
         composer.clear();
         hide();
         finish(true);
@@ -334,8 +370,8 @@ final class NativeSessionDrawer extends FrameLayout {
         }
         sheet.setTranslationX((progress - 1) * width);
         scrim.setAlpha(progress);
-        web.setTranslationX(progress * width);
-        if (pending != 0) loading.setTranslationX(progress * width);
+        web.setTranslationX(DrawerMotion.contentOffset(progress, width, dp(32)));
+        if (progress == 0) flushList();
     }
 
     private void accessibility() {
@@ -344,6 +380,7 @@ final class NativeSessionDrawer extends FrameLayout {
     }
 
     private void settle(boolean target) {
+        if (target) flushList();
         open = target;
         if (animation != null) animation.cancel();
         float end = target ? 1 : 0;
@@ -352,8 +389,8 @@ final class NativeSessionDrawer extends FrameLayout {
             return;
         }
         animation = ValueAnimator.ofFloat(progress, end);
-        animation.setInterpolator(new PathInterpolator(.22f, .75f, .27f, 1f));
-        animation.setDuration(Math.max(80, Math.round((target ? 240 : 200) * Math.abs(end - progress))));
+        animation.setInterpolator(EASING);
+        animation.setDuration(DrawerMotion.durationMs(target, end - progress));
         animation.addUpdateListener(a -> move((float) a.getAnimatedValue()));
         animation.start();
     }
@@ -427,6 +464,7 @@ final class NativeSessionDrawer extends FrameLayout {
         if (!collapsed || pending != 0 || pages.nav.active()) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            flushList();
             if (tracker != null) tracker.recycle();
             tracker = VelocityTracker.obtain();
             x = e.getX();

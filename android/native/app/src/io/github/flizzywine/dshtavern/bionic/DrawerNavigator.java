@@ -9,7 +9,6 @@ import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -199,8 +198,8 @@ final class DrawerNavigator extends FrameLayout {
             return;
         }
         animator = ValueAnimator.ofFloat(fraction, end);
-        animator.setDuration(Math.max(70, Math.round(Math.abs(end - fraction) * (pop ? 210 : 255))));
-        animator.setInterpolator(new PathInterpolator(.22f, .75f, .27f, 1f));
+        animator.setDuration(DrawerMotion.durationMs(!pop, end - fraction));
+        animator.setInterpolator(NativeSessionDrawer.EASING);
         animator.addUpdateListener(a -> page.position((float) a.getAnimatedValue()));
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator a) {

@@ -13,6 +13,16 @@ final class DrawerMotion {
         return Math.max(0f, Math.min(1f, start + dx / Math.max(1, width)));
     }
 
+    // Keep short releases controllable and preserve the exact finger position during drags.
+    static int durationMs(boolean opening, float distance) {
+        float remaining = Math.min(1f, Math.abs(distance));
+        return Math.max(90, Math.round((opening ? 285 : 245) * (float) Math.sqrt(remaining)));
+    }
+
+    static float contentOffset(float progress, int width, int limit) {
+        return progress * Math.min(width * .1f, limit);
+    }
+
     static boolean settle(float position, float velocity, boolean wasOpen, boolean cancelled) {
         if (cancelled) return wasOpen;
         if (Math.abs(velocity) >= 650) return velocity > 0;

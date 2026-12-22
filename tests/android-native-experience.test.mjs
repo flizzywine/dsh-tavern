@@ -105,6 +105,19 @@ test('Android 原生源码与清单具备按需持锁、前后台门控、权限
   assert.match(packSrc, /minifyRuntimePackages/)
 })
 
+test('原生会话侧栏先收起，切换才异步轻震，快速完成不闪加载页', () => {
+  const drawer = readFileSync(path.join(BIONIC_DIR, 'NativeSessionDrawer.java'), 'utf8')
+  const haptic = readFileSync(path.join(BIONIC_DIR, 'HapticSoundEngine.java'), 'utf8')
+  const select = drawer.slice(drawer.indexOf('void select(Row row)'), drawer.indexOf('private void finish('))
+  assert.match(select, /settle\(false\);[\s\S]*if \(active\.equals\(row\.id\)\) return;\s*HapticSoundEngine\.sessionSelected\(/)
+  assert.doesNotMatch(select, /\.haptic\(|HapticSoundEngine\.get\(/)
+  assert.match(haptic, /selectionFeedback\.execute\([\s\S]*get\(app\)[\s\S]*!engine\.isHapticsEnabled\(\)[\s\S]*uptimeMillis\(\) > deadline[\s\S]*engine\.emitTap\(0\.32f, true\)/)
+  assert.match(select, /loading\.setAlpha\(0f\);\s*loading\.setVisibility\(VISIBLE\);\s*postDelayed\(showLoading,/)
+  assert.match(drawer, /removeCallbacks\(showLoading\);\s*loading\.animate\(\)\.cancel\(\);/)
+  assert.match(drawer, /if \(progress == 0\) flushList\(\);/)
+  assert.match(drawer, /if \(target\) flushList\(\);/)
+})
+
 test('Android Java 编译、DEX 打包与核心状态机 JVM 行为验收', (t) => {
   const tc = findToolchain()
   if (!tc.ready) {
@@ -355,6 +368,16 @@ public final class ExperienceLogicDriver {
         String settledImeJs = NativeAppBridge.buildImePushJs(320f, 320f, false, 24f, true);
         check(settledImeJs.contains("__dshNativeImeFrame(320,320,false,24,true)")
                 && settledImeJs.contains("dsh-tavern:ime"), "停稳帧同时通知直连回调与 dsh-tavern:ime 事件");
+        check(DrawerMotion.contentOffset(0, 360, 32) == 0, "关闭时正文必须准确归位");
+        check(DrawerMotion.contentOffset(.5f, 300, 32) == 15, "拖动半程正文只轻移");
+        check(DrawerMotion.contentOffset(1, 600, 32) == 32, "宽屏正文位移有上限");
+        check(DrawerMotion.durationMs(false, -1) == DrawerMotion.durationMs(false, 1), "时长不受位移符号影响");
+        check(DrawerMotion.durationMs(false, 1) < DrawerMotion.durationMs(true, 1), "关闭比打开更快");
+        check(DrawerMotion.durationMs(true, .01f) >= 90, "短距离松手不会突然跳到终点");
+        for (int i = 1; i <= 100; i++) {
+            float distance = i / 100f;
+            check(DrawerMotion.durationMs(true, distance) >= DrawerMotion.durationMs(true, distance - .01f), "距离越长时长不减");
+        }
         check(DrawerMotion.position(0, 120, 300) == .4f, "跟手位移按实际侧栏宽度计算");
         check(DrawerMotion.position(.4f, -150, 300) == 0 && DrawerMotion.position(.4f, 400, 300) == 1, "反向拖动不能越界");
         check(DrawerMotion.settle(.4f, 0, false, false) && !DrawerMotion.settle(.6f, 0, true, false), "开合门槛对称");
