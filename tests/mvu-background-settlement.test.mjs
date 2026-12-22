@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { MVU_SUBMIT_UPDATE_TOOL, createMvuSettlementModule, normalizeMvuToolSubmission } from "../tavern-plugin/lib/domain/mvu-background-settlement.js"
+import { validateMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
 
 test('神豪终端清空待办事件后按本轮的终端提交记录核验', async () => {
   const anchor = { branchKey: 'branch', messageId: 3, swipeId: 1, fingerprint: 'source' }
@@ -63,6 +64,93 @@ test('本地 provider 复用 durable submission、官方事务和效果审计；
   assert.equal(prepared.length, 1, 'rejected effects are never marked prepared')
   await assert.rejects(module.resumeProviderVariables({ ...base, submission: { operations: [{ op: 'replace', path: '/stat_data/schema', valueJson: '{}' }] } }), /不能访问 MVU/)
   assert.equal(calls.length, 2, 'invalid paths fail before runtime dispatch')
+})
+
+test('无控制器的卡暂缓后从原始增量重算，避免再次限制已经截断的结果', async () => {
+  const operations = Array.from({ length: 3 }, () => ({ op: 'delta', path: '/stat_data/trust', value: 1 }))
+  const input = {
+    operationId: 'trust', chatId: 'c', branchId: 'b', basedOnRevision: 1, sessionId: 's',
+    messageId: 0, swipeId: 0, storyText: '如约归还借物。', currentVariables: { stat_data: { trust: 50 } },
+    narrativeDamperRuling: { deltaBudget: 'frozen' },
+    variableLimits: validateMvuLimits({ trust: 50, $meta: { limits: { trust: { max: 52, clamp: true } } } }).normalized
+  }
+  const commands = []
+  let saved
+  const module = createMvuSettlementModule({
+    model: { async run({ onToolCall }) {
+      await onToolCall({ name: 'mvu_submit_update', arguments: { operations } })
+      return { text: '' }
+    } },
+    runtime: { async settleMvuUpdate({ command, baselineVariables }) {
+      commands.push(command)
+      if (commands.length === 1) return { deferred: true, deferredReason: 'runtime-busy' }
+      const ops = JSON.parse(command.match(/<JSONPatch>([\s\S]*?)<\/JSONPatch>/)[1])
+      const trust = ops.reduce((value, op) => op.op === 'delta' ? value + op.value : op.value, baselineVariables.stat_data.trust)
+      return { updated: true, variables: { stat_data: { trust } } }
+    } }
+  })
+  const pending = await module.settleVariables({ ...input, onSubmission: value => { saved = value } })
+  assert.equal(pending.receipt.status, 'pending')
+  assert.deepEqual(pending.submission, { operations })
+  assert.deepEqual(saved, pending.submission)
+  const resumed = await module.resumeVariables({ ...input, submission: pending.submission })
+  assert.equal(resumed.receipt.status, 'updated')
+  assert.equal(commands[1], commands[0])
+  assert.equal(resumed.variables.stat_data.trust, 52)
+})
+
+test('分段补交后执行器连续两次暂缓，重投时保留通过项、修正项和规则补记', async () => {
+  const submissions = [], commands = []
+  const ruling = { backfill: true, balance: 80 }
+  let checks = 0, firstReply
+  const input = {
+    operationId: 'purchase', chatId: 'c', branchId: 'b', basedOnRevision: 1, sessionId: 's',
+    messageId: 0, swipeId: 0, storyText: '已结账，提走两箱货物。',
+    currentVariables: { stat_data: { balance: 100, paid: false, boxes: 0 } },
+    variableLimits: validateMvuLimits({ boxes: 0, $meta: { limits: { boxes: { integer: true } } } }).normalized,
+    onSubmission: value => submissions.push(value),
+    backfillTools: [{
+      definition: { name: 'checkout' }, results: [], owns: ['/stat_data/balance'],
+      run() { checks++; return ruling },
+      settle(results) {
+        return { tool: 'checkout', operations: [{ op: 'replace', path: '/stat_data/balance', value: JSON.parse(results[0]).balance }] }
+      }
+    }]
+  }
+  const module = createMvuSettlementModule({
+    model: { async run({ onToolCall }) {
+      const submit = operations => onToolCall({ name: 'mvu_submit_update', arguments: { operations } })
+      const boxes = value => ({ op: 'replace', path: '/stat_data/boxes', valueJson: String(value) })
+      await onToolCall({ name: 'checkout', arguments: {} })
+      firstReply = JSON.parse(await submit([{ op: 'replace', path: '/stat_data/paid', valueJson: 'true' }, boxes(1.5)]))
+      await submit([boxes(2)])
+      return { text: '' }
+    } },
+    runtime: { async settleMvuUpdate({ baselineVariables, command, validate }) {
+      commands.push(command)
+      if ([2, 3].includes(commands.length)) return { deferred: true, deferredReason: 'runtime-busy' }
+      const variables = structuredClone(baselineVariables)
+      for (const op of JSON.parse(command.match(/<JSONPatch>([\s\S]*?)<\/JSONPatch>/)[1])) variables.stat_data[op.path.slice(1)] = op.value
+      const validation = await validate({ before: baselineVariables, after: variables })
+      if (validation.failures.length) return { rejected: true, retryable: true, validation, variables: baselineVariables }
+      return { updated: true, validation, variables }
+    } }
+  })
+  let result = await module.settleVariables(input)
+  assert.equal(firstReply.segmented, true)
+  assert.deepEqual(firstReply.kept, ['/stat_data/paid'])
+  const delivery = submissions.at(-1)
+  assert.deepEqual(delivery.toolBackfill, { checkout: [JSON.stringify(ruling)] })
+  for (let i = 0; i < 2; i++) {
+    assert.equal(result.receipt.status, 'pending')
+    assert.deepEqual(result.variables, input.currentVariables)
+    assert.deepEqual(result.submission, delivery)
+    result = await module.resumeVariables({ ...input, submission: result.submission })
+  }
+  assert.equal(result.receipt.status, 'updated')
+  assert.deepEqual(result.variables.stat_data, { balance: 80, paid: true, boxes: 2 })
+  assert.deepEqual(commands.slice(2), [commands[1], commands[1]])
+  assert.equal(checks, 1)
 })
 
 test('数字与文本互换同样退回重提：漏了引号的 1999 不会悄悄存成数字，文本也进不了数字字段', async () => {

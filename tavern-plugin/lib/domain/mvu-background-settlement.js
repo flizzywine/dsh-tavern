@@ -1234,6 +1234,8 @@ export function createMvuSettlementModule(options = {}) {
     }
 
     const baseAfterTools = withToolOperations(input.currentVariables, own)
+    // Recovery reruns limits and controllers. Save their inputs, including earlier accepted segments.
+    const delivery = { operations: activeLlmOps, ...(Object.keys(backfill).length ? { toolBackfill: backfill } : {}) }
     let damper = null
     let background
     let allRuleOps = own
@@ -1247,7 +1249,7 @@ export function createMvuSettlementModule(options = {}) {
     let derivedGraphEval = null
 
     if (!hasPipeline) {
-      // Fast path for legacy cards without classification or MVU controllers: 100% identical to original behaviour.
+      // Fast path for legacy cards without classification or MVU controllers.
       let damperSubmission = { ...submission, operations: activeLlmOps }
       if (!forceBypass && input.narrativeDamperRuling) {
         const clampedResult = clampMvuSubmissionOperationsWithReport(damperSubmission, input.currentVariables, input.narrativeDamperRuling)
@@ -1260,14 +1262,11 @@ export function createMvuSettlementModule(options = {}) {
       background = prepared.operations
       preparedClamped = prepared.clamped
       preparedUnchanged = prepared.unchanged
-      if (input.onSubmission) await input.onSubmission(clone(Object.keys(backfill).length ? { operations: background, toolBackfill: backfill } : { operations: background }))
+      if (input.onSubmission) await input.onSubmission(clone(delivery))
       wireOperations = own.length ? [...own, ...background] : background
     } else {
-      // Durable copy stores Stage 1 LLM operations before Stage 2/3 so deferred recovery replays Stage 2-4 deterministically from the same baseline.
-      const durableLlmOps = clone(activeLlmOps)
-      if (input.onSubmission) {
-        await input.onSubmission(clone(Object.keys(backfill).length ? { operations: durableLlmOps, toolBackfill: backfill } : { operations: durableLlmOps }))
-      }
+      const durableLlmOps = delivery.operations
+      if (input.onSubmission) await input.onSubmission(clone(delivery))
 
       sourceMap = new Map()
       for (const op of own) for (const ptr of operationPointers(op)) sourceMap.set(ptr, 'tool')
@@ -1591,7 +1590,7 @@ export function createMvuSettlementModule(options = {}) {
       command: formatMvuUpdateCommand({ operations: wireOperations }),
       validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
     })
-    if (applied.deferred === true || applied.stale === true) return { applied, damper, forceBypass, protectedDerivePaths }
+    if (applied.deferred === true || applied.stale === true) return { applied, damper, forceBypass, protectedDerivePaths, delivery }
     const projected = applied.context?.messages?.[input.messageId]
     const after = clone(applied.variables || projected?.variables || {})
     const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
@@ -1627,7 +1626,7 @@ export function createMvuSettlementModule(options = {}) {
       ? clone(input.previousDamperReport)
       : outcome.damper
     if (outcome.applied.deferred === true) {
-      return { frame, submission, variables: clone(input.currentVariables),
+      return { frame, submission: outcome.delivery, variables: clone(input.currentVariables),
         receipt: pendingReceipt(outcome.applied, diagnosticId, resolvedDamper, outcome.forceBypass) }
     }
     if (outcome.applied.stale === true) {
@@ -1758,7 +1757,7 @@ export function createMvuSettlementModule(options = {}) {
         await record('deferred')
         const receipt = pendingReceipt(applied.applied, diagnosticId, applied.damper, applied.forceBypass)
         feedback = { ok: false, retryable: false, deferred: true, deferredReason: receipt.deferredReason, error: receipt.summary }
-        result = { variables: clone(input.currentVariables), submission: { operations: applied.background || submission.operations },
+        result = { variables: clone(input.currentVariables), submission: applied.delivery,
           receipt }
         return feedback
       }
