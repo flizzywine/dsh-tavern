@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797957581420,
+  "lastUpdate": 1797982394172,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -2538,6 +2538,60 @@ window.BENCHMARK_DATA = {
             "value": 73.13,
             "unit": "MB",
             "extra": "min=72.67, max=73.81, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "124561870@qq.com",
+            "name": "kousaka",
+            "username": "jerryzmtz"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "db8dbe4e984ee3c3df6e9a2c713f2fb530099fa9",
+          "message": "chore(stage): update asset-pack-views-module.js and 2 other files (#2277)",
+          "timestamp": "2026-12-23T08:27:10+09:00",
+          "tree_id": "08bc7e453de00b72cf52f1a85fb249380eaf6fa5",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/db8dbe4e984ee3c3df6e9a2c713f2fb530099fa9"
+        },
+        "date": 1797982393333,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 364,
+            "unit": "ms",
+            "extra": "min=356, max=384, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 1663,
+            "unit": "ms",
+            "extra": "min=1595, max=1688, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 346,
+            "unit": "ms",
+            "extra": "min=344, max=348, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.7, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 72.97,
+            "unit": "MB",
+            "extra": "min=72.54, max=73.75, runs=3"
           }
         ]
       }
