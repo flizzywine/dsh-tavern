@@ -1171,9 +1171,17 @@
 				} catch (error) { setError(String(error.message || error)); }
 				finally { setImportProgress(""); setBusy(false); }
 			}
+			function routeBackupImport(file) {
+				if (!/\.dshtransfer$/i.test(file.name)) return false;
+				setError("");
+				closePicker();
+				props.openBackupImport(current, file);
+				return true;
+			}
 			async function previewChatImport(files) {
 				const chosen = Array.prototype.slice.call(files || []);
 				if (!chosen.length || !openingPicker) return;
+				if (chosen.length === 1 && routeBackupImport(chosen[0])) return;
 				const sources = [];
 				for (const file of chosen) {
 					try { sources.push({ fileName: file.name, text: await readChatImportFile(file) }); }
@@ -1183,7 +1191,7 @@
 			}
 			// From the card list: the chat names its character, so a single same-named card is opened directly.
 			async function chooseSillyTavernChat(file) {
-				if (!file || busy) return;
+				if (!file || busy || routeBackupImport(file)) return;
 				setError("");
 				let text;
 				try { text = await readChatImportFile(file); } catch (error) { setError(String(error.message || error)); return; }
@@ -1210,7 +1218,7 @@
 			}, [saveImportMenuOpen]);
 			// A save from another install becomes a new game here; the card comes with it.
 			async function importGameSave(file) {
-				if (busy) return;
+				if (busy || routeBackupImport(file)) return;
 				setBusy(true); setError("");
 				try {
 					const hint = misplacedFileHint(file, true);
@@ -2724,6 +2732,10 @@
 						// Not opened (the player already moved on, or the host refused): try again next time this game is entered.
 						if (!opened) { if (tavernSettingsTabsShownFor === sessionId) tavernSettingsTabsShownFor = ""; return; }
 						expandTavernRightColumn(ctx);
+					},
+					openBackupImport: async function (sessionId, file) {
+						if (narrowLayout()) closeNarrowSidebar();
+						if (await transferFeature.openImport(ctx, sessionId, file)) expandTavernRightColumn(ctx);
 					},
 					openCardLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: null }, { sessionId: sessionId }); },
 					openPresetLibraryTab: function (sessionId) { if (narrowLayout()) return closeNarrowSidebar(); return openTavernSidebarTab(ctx, { type: "dsh-tavern:presets" }, { sessionId: sessionId }); },
