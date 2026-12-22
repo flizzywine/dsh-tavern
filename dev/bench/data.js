@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797929978407,
+  "lastUpdate": 1797944084523,
   "repoUrl": "https://github.com/flizzywine/dsh-tavern",
   "entries": {
     "Mobile Web Benchmark (4x CPU)": [
@@ -1998,6 +1998,60 @@ window.BENCHMARK_DATA = {
             "value": 53.7,
             "unit": "MB",
             "extra": "min=53.07, max=57.57, runs=3"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "committer": {
+            "email": "bigmalove@users.noreply.github.com",
+            "name": "bigmalove",
+            "username": "bigmalove"
+          },
+          "distinct": true,
+          "id": "5091a58a7e3ffc01fff39ce0b0d7e6ad98e5b3f2",
+          "message": "feat: 切换故事会话时展示角色卡封面，缺图时随机展示四幅酒馆插画",
+          "timestamp": "2026-12-22T20:46:32+08:00",
+          "tree_id": "9f456cc5eb74d5b97423cec4df08d6e0bc8eecb3",
+          "url": "https://github.com/flizzywine/dsh-tavern/commit/5091a58a7e3ffc01fff39ce0b0d7e6ad98e5b3f2"
+        },
+        "date": 1797944083327,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Mobile Web FCP (4x CPU)",
+            "value": 404,
+            "unit": "ms",
+            "extra": "min=392, max=408, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply TBT",
+            "value": 2111,
+            "unit": "ms",
+            "extra": "min=2088, max=2212, runs=3"
+          },
+          {
+            "name": "Submit to Settled Reply Max Long Task",
+            "value": 411,
+            "unit": "ms",
+            "extra": "min=405, max=424, runs=3"
+          },
+          {
+            "name": "Mobile Scroll Frame Time P95",
+            "value": 16.8,
+            "unit": "ms",
+            "extra": "min=16.8, max=16.8, runs=3"
+          },
+          {
+            "name": "JS Heap Used Peak",
+            "value": 70.33,
+            "unit": "MB",
+            "extra": "min=63.8, max=74, runs=3"
           }
         ]
       }
